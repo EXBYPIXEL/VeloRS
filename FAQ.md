@@ -56,4 +56,4 @@ Yes — the ECS scheduler parallelizes independent systems across a worker pool,
 See [CONTRIBUTING.md](CONTRIBUTING.md) — there's a list of good starting areas at the bottom of that document, and issues tagged `good-first-issue`.
 
 **Where do feature discussions happen?**
-[GitHub Discussions → Ideas](https://github.com/velors/velors/discussions/categories/ideas), before significant implementation work starts.
+[GitHub Discussions → Ideas](https://github.com/EXBYPIXEL/VeloRS/discussions/categories/ideas), before significant implementation work starts.

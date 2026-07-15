@@ -10,16 +10,15 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/velors/velors/releases"><img src="https://img.shields.io/badge/version-0.1.0--dev-e07a3f?style=for-the-badge" alt="Version"/></a>
+  <a href="https://github.com/EXBYPIXEL/VeloRS/releases"><img src="https://img.shields.io/badge/version-0.1.0--dev-e07a3f?style=for-the-badge" alt="Version"/></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=for-the-badge" alt="License"/></a>
   <a href="https://www.rust-lang.org"><img src="https://img.shields.io/badge/rust-1.79%2B-orange?style=for-the-badge&logo=rust&logoColor=white" alt="Rust"/></a>
   <a href="ROADMAP.md"><img src="https://img.shields.io/badge/status-active%20development-yellow?style=for-the-badge" alt="Status"/></a>
 </p>
 <p align="center">
-  <a href=".github/workflows"><img src="https://img.shields.io/badge/CI-passing-4fbf71?style=for-the-badge&logo=githubactions&logoColor=white" alt="CI"/></a>
   <a href="docs/getting-started.md"><img src="https://img.shields.io/badge/platform-linux%20%7C%20windows%20%7C%20macos-informational?style=for-the-badge" alt="Platform"/></a>
   <a href="docs/index.md"><img src="https://img.shields.io/badge/docs-available-3f7de0?style=for-the-badge&logo=readthedocs&logoColor=white" alt="Docs"/></a>
-  <a href="https://discord.gg/velors"><img src="https://img.shields.io/badge/discord-join%20chat-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Discord"/></a>
+  <a href="https://github.com/EXBYPIXEL/VeloRS/discussions"><img src="https://img.shields.io/badge/discussions-join-5865F2?style=for-the-badge&logo=githubdiscussions&logoColor=white" alt="Discussions"/></a>
 </p>
 
 <p align="center">
@@ -31,11 +30,16 @@
   <img src="https://img.shields.io/badge/-Plugin%20API-1c2130?style=flat-square&logo=plug&logoColor=f2b134" alt="Plugin API"/>
 </p>
 
+<br/>
+
+## Showcase
+
 <div align="center">
 
 <img src="assets/01-chunk-generation.gif" width="720" alt="Fast chunk generation"/>
 
-<h3>Blazing-fast chunk loading and generation, fully vanilla-equivalent by default — and fully tunable in config!</h3>
+<b>Insanely fast chunk generation — full vanilla parity, fully configurable.</b>
+
 <br/><br/>
 
 ---
@@ -44,47 +48,7 @@
 
 <img src="assets/02-mob-ai.gif" width="720" alt="Vanilla-accurate mob AI"/>
 
-<h3>Complete mob AI, just like vanilla Minecraft — smart, natural, and rock-solid, now running inside VeloRS!</h3>
-
-<br/><br/>
-
----
-
-<br/>
-
-<img src="assets/03-multithreading.gif" width="720" alt="Full multithreading"/>
-
-<h3>Multithreaded across every subsystem, from the smallest task to the biggest — real performance, real power!</h3>
-
-<br/><br/>
-
----
-
-<br/>
-
-<img src="assets/04-easy-setup.gif" width="720" alt="Fast, easy setup"/>
-
-<h3>Simple, fast, zero-hassle setup — go from download to a running server in minutes!</h3>
-
-<br/><br/>
-
----
-
-<br/>
-
-<img src="assets/05-plugin-api.gif" width="720" alt="Powerful plugin API"/>
-
-<h3>A powerful, full-featured Plugin API — everything a developer needs to build professional-grade plugins!</h3>
-
-<br/><br/>
-
----
-
-<br/>
-
-<img src="assets/06-pocketmine-compat.gif" width="720" alt="PocketMine plugin compatibility"/>
-
-<h2>Full PocketMine plugin compatibility on VeloRS — port your plugins fast, no headaches, right alongside our native API!</h2>
+<b>Mob AI that feels exactly like vanilla Minecraft — smart, natural, no shortcuts.</b>
 
 </div>
 
@@ -128,6 +92,14 @@ VeloRS is a server software implementation for **Minecraft: Bedrock Edition**, w
 The project is aimed at server operators who want predictable performance under load, and at plugin developers who want a stable, versioned API to build against. VeloRS is not a fork or a wrapper around an existing project — the networking stack, world engine, and entity system are independent implementations built specifically for this codebase.
 
 VeloRS is currently under active development. Core systems (networking, world storage, entity simulation) are functional; gameplay parity with vanilla Bedrock is an ongoing, tracked effort — see [ROADMAP.md](ROADMAP.md) for current status.
+
+<div align="center">
+<br/>
+<img src="assets/04-easy-setup.gif" width="640" alt="Fast, easy setup"/>
+
+<b>Download, configure, run. A working server in minutes.</b>
+<br/><br/>
+</div>
 
 ## Why VeloRS
 
@@ -316,6 +288,13 @@ See [docs/configuration.md](docs/configuration.md) for the full reference.
 
 ## Plugin API
 
+<div align="center">
+<img src="assets/05-plugin-api.gif" width="640" alt="Powerful plugin API"/>
+
+<b>A plugin API built for real development — powerful and complete.</b>
+<br/><br/>
+</div>
+
 The native plugin API is Rust-first: plugins are compiled as dynamic libraries and loaded at startup, communicating with the core server through a stable ABI boundary, an event bus (block/entity/player/world events), and a service registry that lets plugins expose and consume functionality from one another without direct crate dependencies.
 
 ```toml
@@ -345,6 +324,13 @@ Full API reference: [docs/plugin-api.md](docs/plugin-api.md).
 
 ## PocketMine Compatibility Layer
 
+<div align="center">
+<img src="assets/06-pocketmine-compat.gif" width="640" alt="PocketMine plugin compatibility"/>
+
+<b>Bring your PocketMine plugins straight to VeloRS.</b>
+<br/><br/>
+</div>
+
 A large existing ecosystem of plugins is written against PocketMine-MP's plugin API shape (event names, permission structure, and general lifecycle). Rather than asking plugin authors to relearn a new model from scratch, VeloRS ships an optional compatibility layer that maps PMMP-shaped API calls onto VeloRS's native event bus and service registry.
 
 This is a compatibility shim, not a PHP runtime — plugins written in PHP are not executed directly. The layer targets developers **porting** PMMP-style plugin logic to native VeloRS plugins, by keeping the API surface (event names, method signatures, permission model) familiar during the port. See [docs/plugin-api.md#pocketmine-compatibility](docs/plugin-api.md) for the mapping table and current coverage.
@@ -354,6 +340,13 @@ This is a compatibility shim, not a PHP runtime — plugins written in PHP are n
 VeloRS serves resource and behavior packs to clients using Bedrock's chunked pack-transfer protocol: packs are hashed at startup, advertised to connecting clients, and streamed in fixed-size chunks on request. Multiple packs can be stacked with defined priority, and behavior pack entity/item definitions are merged into the world's registry before the world starts accepting connections.
 
 ## Performance
+
+<div align="center">
+<img src="assets/03-multithreading.gif" width="640" alt="Full multithreading"/>
+
+<b>Multithreaded from top to bottom — every module, every tick.</b>
+<br/><br/>
+</div>
 
 Performance work in VeloRS is organized around avoiding two failure modes common in Bedrock server software: unbounded per-tick allocation, and single-threaded world ticking that doesn't scale with core count.
 

@@ -28,7 +28,7 @@ Requirements:
 - Optionally, a Bedrock client for manual testing against a local server
 
 ```bash
-git clone https://github.com/velors/velors.git
+git clone https://github.com/EXBYPIXEL/VeloRS.git
 cd velors
 cargo build --workspace
 cargo test --workspace

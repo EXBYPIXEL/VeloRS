@@ -4,16 +4,16 @@
 
 1. Check [docs/index.md](docs/index.md) — most setup and configuration questions are covered in [docs/getting-started.md](docs/getting-started.md) and [docs/configuration.md](docs/configuration.md).
 2. Check [FAQ.md](FAQ.md) for common questions.
-3. Search existing [GitHub Issues](https://github.com/velors/velors/issues) and [Discussions](https://github.com/velors/velors/discussions) — your question may already be answered.
+3. Search existing [GitHub Issues](https://github.com/EXBYPIXEL/VeloRS/issues) and [Discussions](https://github.com/EXBYPIXEL/VeloRS/discussions) — your question may already be answered.
 
 ## Where to Go
 
 | Need | Where |
 |---|---|
-| "How do I configure X?" / general usage help | [GitHub Discussions → Q&A](https://github.com/velors/velors/discussions/categories/q-a) |
-| Plugin development questions | [GitHub Discussions → Plugin Development](https://github.com/velors/velors/discussions/categories/plugin-development) |
-| A reproducible bug | [Open an Issue](https://github.com/velors/velors/issues/new/choose) using the bug report template |
-| A feature you'd like to see | [Open an Issue](https://github.com/velors/velors/issues/new/choose) using the feature request template |
+| "How do I configure X?" / general usage help | [GitHub Discussions → Q&A](https://github.com/EXBYPIXEL/VeloRS/discussions/categories/q-a) |
+| Plugin development questions | [GitHub Discussions → Plugin Development](https://github.com/EXBYPIXEL/VeloRS/discussions/categories/plugin-development) |
+| A reproducible bug | [Open an Issue](https://github.com/EXBYPIXEL/VeloRS/issues/new/choose) using the bug report template |
+| A feature you'd like to see | [Open an Issue](https://github.com/EXBYPIXEL/VeloRS/issues/new/choose) using the feature request template |
 | A security vulnerability | **Do not open a public issue** — see [SECURITY.md](SECURITY.md) |
 | Real-time chat with the community | [Discord](https://discord.gg/velors), `#help` channel |
 
