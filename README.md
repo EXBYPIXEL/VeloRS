@@ -13,10 +13,21 @@
   <img src="assets/3.png" width="720" alt="VeloRS Showcase"/>
 </p>
 
-![](https://shieldcn.dev/github/stars/EXBYPIXEL/VeloRS.svg)
-![](https://shieldcn.dev/github/license/EXBYPIXEL/VeloRS.svg)
-![](https://shieldcn.dev/github/contributors/EXBYPIXEL/VeloRS.svg)
-![](https://shieldcn.dev/github/last-commit/EXBYPIXEL/VeloRS.svg)
+<p align="center">
+  <a href="https://github.com/EXBYPIXEL/VeloRS">
+    <picture>
+      <source
+        media="(prefers-color-scheme: dark)"
+        srcset="https://shieldcn.dev/group/github/EXBYPIXEL/VeloRS/stars+github/EXBYPIXEL/VeloRS/license+github/EXBYPIXEL/VeloRS/contributors+github/EXBYPIXEL/VeloRS/last-commit.svg?variant=branded&size=xs"
+      />
+      <img
+        alt="VeloRS Stats"
+        src="https://shieldcn.dev/group/github/EXBYPIXEL/VeloRS/stars+github/EXBYPIXEL/VeloRS/license+github/EXBYPIXEL/VeloRS/contributors+github/EXBYPIXEL/VeloRS/last-commit.svg?variant=branded&size=xs&mode=light"
+      />
+    </picture>
+  </a>
+</p>
+
 <p align="center">
 
 <a href="https://github.com/EXBYPIXEL/VeloRS">
