@@ -14,6 +14,25 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/EXBYPIXEL/VeloRS">Homepage</a> ·
+  <a href="https://github.com/EXBYPIXEL/VeloRS/blob/main/docs/index.md">Docs</a> ·
+  <a href="https://github.com/EXBYPIXEL/VeloRS/discussions">Discussions</a> ·
+  <a href="https://discord.gg/velors">Discord</a>
+</p>
+
+<p align="center">
+  <img src="https://shieldcn.dev/github/stars/EXBYPIXEL/VeloRS.svg?variant=outline" alt="stars" />
+  <img src="https://shieldcn.dev/github/license/EXBYPIXEL/VeloRS.svg?variant=outline" alt="license" />
+  <img src="https://shieldcn.dev/github/contributors/EXBYPIXEL/VeloRS.svg?variant=outline" alt="contributors" />
+  <img src="https://shieldcn.dev/github/last-commit/EXBYPIXEL/VeloRS.svg?variant=outline" alt="last commit" />
+</p>
+
+<p align="center">
+  <img src="https://shieldcn.dev/badge/built%20with-Rust-orange.svg?logo=rust&logoColor=white&variant=branded" alt="built with Rust" />
+  <img src="https://shieldcn.dev/badge/Discord-join%20chat-5865F2.svg?logo=discord&logoColor=white&variant=branded" alt="Discord" />
+</p>
+
+<p align="center">
   <a href="https://github.com/EXBYPIXEL/VeloRS/discussions"><img src="https://img.shields.io/badge/discussions-join-5865F2?style=for-the-badge&logo=githubdiscussions&logoColor=white" alt="Discussions"/></a>
 </p>
 
