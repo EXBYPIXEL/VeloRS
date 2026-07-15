@@ -39,38 +39,65 @@
 
 ## Showcase
 
-<table>
-<tr>
-<td align="center">
-<img src="assets/01-chunk-generation.gif" width="440" alt="Fast chunk generation"/><br/>
+## Showcase
+
+<div align="center">
+
+<img src="assets/01-chunk-generation.gif" width="720" alt="Fast chunk generation"/>
+
 <b>Blazing-fast chunk loading and generation, fully vanilla-equivalent by default — and fully tunable in config!</b>
-</td>
-<td align="center">
-<img src="assets/02-mob-ai.gif" width="440" alt="Vanilla-accurate mob AI"/><br/>
+
+<br/><br/>
+
+---
+
+<br/>
+
+<img src="assets/02-mob-ai.gif" width="720" alt="Vanilla-accurate mob AI"/>
+
 <b>Complete mob AI, just like vanilla Minecraft — smart, natural, and rock-solid, now running inside VeloRS!</b>
-</td>
-</tr>
-<tr>
-<td align="center">
-<img src="assets/03-multithreading.gif" width="440" alt="Full multithreading"/><br/>
+
+<br/><br/>
+
+---
+
+<br/>
+
+<img src="assets/03-multithreading.gif" width="720" alt="Full multithreading"/>
+
 <b>Multithreaded across every subsystem, from the smallest task to the biggest — real performance, real power!</b>
-</td>
-<td align="center">
-<img src="assets/04-easy-setup.gif" width="440" alt="Fast, easy setup"/><br/>
+
+<br/><br/>
+
+---
+
+<br/>
+
+<img src="assets/04-easy-setup.gif" width="720" alt="Fast, easy setup"/>
+
 <b>Simple, fast, zero-hassle setup — go from download to a running server in minutes!</b>
-</td>
-</tr>
-<tr>
-<td align="center">
-<img src="assets/05-plugin-api.gif" width="440" alt="Powerful plugin API"/><br/>
+
+<br/><br/>
+
+---
+
+<br/>
+
+<img src="assets/05-plugin-api.gif" width="720" alt="Powerful plugin API"/>
+
 <b>A powerful, full-featured Plugin API — everything a developer needs to build professional-grade plugins!</b>
-</td>
-<td align="center">
-<img src="assets/06-pocketmine-compat.gif" width="440" alt="PocketMine plugin compatibility"/><br/>
+
+<br/><br/>
+
+---
+
+<br/>
+
+<img src="assets/06-pocketmine-compat.gif" width="720" alt="PocketMine plugin compatibility"/>
+
 <b>Full PocketMine plugin compatibility on VeloRS — port your plugins fast, no headaches, right alongside our native API!</b>
-</td>
-</tr>
-</table>
+
+</div>
 
 <br/>
 
