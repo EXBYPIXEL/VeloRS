@@ -2,7 +2,7 @@
   <img src="assets/logo.png" alt="VeloRS" width="640"/>
 </p>
 
-<h1 align="center">VeloRS</h1>
+<h1 align="center">VELORS</h1>
 
 <p align="center">
   <b>A Minecraft: Bedrock Edition server software, written in Rust.</b><br/>
