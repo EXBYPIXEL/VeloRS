@@ -14,14 +14,6 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/EXBYPIXEL/VeloRS/releases"><img src="https://img.shields.io/badge/version-0.1.0--dev-e07a3f?style=for-the-badge" alt="Version"/></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=for-the-badge" alt="License"/></a>
-  <a href="https://www.rust-lang.org"><img src="https://img.shields.io/badge/rust-1.79%2B-orange?style=for-the-badge&logo=rust&logoColor=white" alt="Rust"/></a>
-  <a href="ROADMAP.md"><img src="https://img.shields.io/badge/status-active%20development-yellow?style=for-the-badge" alt="Status"/></a>
-</p>
-<p align="center">
-  <a href="docs/getting-started.md"><img src="https://img.shields.io/badge/platform-linux%20%7C%20windows%20%7C%20macos-informational?style=for-the-badge" alt="Platform"/></a>
-  <a href="docs/index.md"><img src="https://img.shields.io/badge/docs-available-3f7de0?style=for-the-badge&logo=readthedocs&logoColor=white" alt="Docs"/></a>
   <a href="https://github.com/EXBYPIXEL/VeloRS/discussions"><img src="https://img.shields.io/badge/discussions-join-5865F2?style=for-the-badge&logo=githubdiscussions&logoColor=white" alt="Discussions"/></a>
 </p>
 
