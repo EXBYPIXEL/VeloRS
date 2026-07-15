@@ -36,6 +36,7 @@
 <img src="assets/01-chunk-generation.gif" width="720" alt="Fast chunk generation"/>
 
 <h3>Blazing-fast chunk loading and generation, fully vanilla-equivalent by default — and fully tunable in config!</h3>
+<br/><br/>
 ---
 
 <br/>
