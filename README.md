@@ -10,6 +10,10 @@
 </p>
 
 <p align="center">
+  <img src="assets/3.png" width="720" alt="VeloRS Showcase"/>
+</p>
+
+<p align="center">
   <a href="https://github.com/EXBYPIXEL/VeloRS/releases"><img src="https://img.shields.io/badge/version-0.1.0--dev-e07a3f?style=for-the-badge" alt="Version"/></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=for-the-badge" alt="License"/></a>
   <a href="https://www.rust-lang.org"><img src="https://img.shields.io/badge/rust-1.79%2B-orange?style=for-the-badge&logo=rust&logoColor=white" alt="Rust"/></a>
