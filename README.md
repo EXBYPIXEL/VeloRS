@@ -13,6 +13,41 @@
   <img src="assets/3.png" width="720" alt="VeloRS Showcase"/>
 </p>
 
+[
+
+![Homepage](https://shieldcn.dev/badge/Homepage-blue.svg?variant=ghost)
+
+]() · [
+
+![Docs](https://shieldcn.dev/badge/Docs-blue.svg?variant=ghost)
+
+](https://github.com/EXBYPIXEL/VeloRS/blob/main/docs/index.md) · [
+
+![Discussions](https://shieldcn.dev/badge/Discussions-blue.svg?variant=ghost)
+
+](https://github.com/EXBYPIXEL/VeloRS/discussions)
+
+[
+
+![stars](https://shieldcn.dev/github/stars/EXBYPIXEL/VeloRS.svg?variant=outline&logo=ri:StarFill)
+
+](https://github.com/EXBYPIXEL/VeloRS/stargazers)
+[
+
+![license](https://shieldcn.dev/github/license/EXBYPIXEL/VeloRS.svg?variant=outline)
+
+](https://github.com/EXBYPIXEL/VeloRS/blob/main/LICENSE)
+[
+
+![contributors](https://shieldcn.dev/github/contributors/EXBYPIXEL/VeloRS.svg?variant=outline)
+
+](https://github.com/EXBYPIXEL/VeloRS/graphs/contributors)
+[
+
+![last commit](https://shieldcn.dev/github/last-commit/EXBYPIXEL/VeloRS.svg?variant=outline)
+
+](https://github.com/EXBYPIXEL/VeloRS/commits/main)
+
 <p align="center">
   <a href="https://github.com/EXBYPIXEL/VeloRS/discussions"><img src="https://img.shields.io/badge/discussions-join-5865F2?style=for-the-badge&logo=githubdiscussions&logoColor=white" alt="Discussions"/></a>
 </p>
