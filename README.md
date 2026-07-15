@@ -38,7 +38,9 @@
 
 <img src="assets/01-chunk-generation.gif" width="720" alt="Fast chunk generation"/>
 
-<b>Insanely fast chunk generation — full vanilla parity, fully configurable.</b>
+<p align="center">
+  <img src="assets/1.png" width="720" alt="VeloRS Showcase"/>
+</p>
 
 <br/><br/>
 
