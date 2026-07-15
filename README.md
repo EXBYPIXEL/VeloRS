@@ -35,7 +35,7 @@
 
 <img src="assets/01-chunk-generation.gif" width="720" alt="Fast chunk generation"/>
 
-<b>Blazing-fast chunk loading and generation, fully vanilla-equivalent by default — and fully tunable in config!</b>
+<h3>Blazing-fast chunk loading and generation, fully vanilla-equivalent by default — and fully tunable in config!</h3>
 
 <br/><br/>
 
@@ -45,7 +45,7 @@
 
 <img src="assets/02-mob-ai.gif" width="720" alt="Vanilla-accurate mob AI"/>
 
-<h2>Complete mob AI, just like vanilla Minecraft — smart, natural, and rock-solid, now running inside VeloRS!</h2>
+<h3>Complete mob AI, just like vanilla Minecraft — smart, natural, and rock-solid, now running inside VeloRS!</h3>
 
 <br/><br/>
 
@@ -55,7 +55,7 @@
 
 <img src="assets/03-multithreading.gif" width="720" alt="Full multithreading"/>
 
-<b>Multithreaded across every subsystem, from the smallest task to the biggest — real performance, real power!</b>
+<h3>Multithreaded across every subsystem, from the smallest task to the biggest — real performance, real power!</h3>
 
 <br/><br/>
 
@@ -65,7 +65,7 @@
 
 <img src="assets/04-easy-setup.gif" width="720" alt="Fast, easy setup"/>
 
-<b>Simple, fast, zero-hassle setup — go from download to a running server in minutes!</b>
+<h3>Simple, fast, zero-hassle setup — go from download to a running server in minutes!</h3>
 
 <br/><br/>
 
@@ -75,7 +75,7 @@
 
 <img src="assets/05-plugin-api.gif" width="720" alt="Powerful plugin API"/>
 
-<b>A powerful, full-featured Plugin API — everything a developer needs to build professional-grade plugins!</b>
+<h3>A powerful, full-featured Plugin API — everything a developer needs to build professional-grade plugins!</h3>
 
 <br/><br/>
 
@@ -85,7 +85,7 @@
 
 <img src="assets/06-pocketmine-compat.gif" width="720" alt="PocketMine plugin compatibility"/>
 
-<b>Full PocketMine plugin compatibility on VeloRS — port your plugins fast, no headaches, right alongside our native API!</b>
+<h2>Full PocketMine plugin compatibility on VeloRS — port your plugins fast, no headaches, right alongside our native API!</h2>
 
 </div>
 
