@@ -12,12 +12,12 @@
 
 ### Option 1 — Prebuilt binary
 
-Download the latest release for your platform from the [Releases](https://github.com/velors/velors/releases) page, extract it, and you should have a `velors-server` (or `velors-server.exe`) executable plus a `default/` directory with starter configuration.
+Download the latest release for your platform from the [Releases](https://github.com/EXBYPIXEL/VeloRS/releases) page, extract it, and you should have a `velors-server` (or `velors-server.exe`) executable plus a `default/` directory with starter configuration.
 
 ### Option 2 — Build from source
 
 ```bash
-git clone https://github.com/velors/velors.git
+git clone https://github.com/EXBYPIXEL/VeloRS.git
 cd velors
 cargo build --release -p velors-server
 ```
