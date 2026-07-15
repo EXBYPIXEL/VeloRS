@@ -31,12 +31,6 @@
   <img src="https://img.shields.io/badge/-Plugin%20API-1c2130?style=flat-square&logo=plug&logoColor=f2b134" alt="Plugin API"/>
 </p>
 
-<br/>
-
-> **Note on icons:** the badges above use [Shields.io](https://shields.io) / [Simple Icons](https://simpleicons.org), which are openly licensed for this exact use (README badges), instead of arbitrary images pulled from an image search — that keeps things consistent and avoids using anyone's copyrighted artwork without a clear license.
-
-<br/>
-
 <div align="center">
 
 <img src="assets/01-chunk-generation.gif" width="720" alt="Fast chunk generation"/>
