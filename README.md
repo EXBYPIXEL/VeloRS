@@ -14,13 +14,6 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/EXBYPIXEL/VeloRS">Homepage</a> ·
-  <a href="https://github.com/EXBYPIXEL/VeloRS/blob/main/docs/index.md">Docs</a> ·
-  <a href="https://github.com/EXBYPIXEL/VeloRS/discussions">Discussions</a> ·
-  <a href="https://discord.gg/velors">Discord</a>
-</p>
-
-<p align="center">
   <img src="https://shieldcn.dev/github/stars/EXBYPIXEL/VeloRS.svg?variant=outline" alt="stars" />
   <img src="https://shieldcn.dev/github/license/EXBYPIXEL/VeloRS.svg?variant=outline" alt="license" />
   <img src="https://shieldcn.dev/github/contributors/EXBYPIXEL/VeloRS.svg?variant=outline" alt="contributors" />
