@@ -37,6 +37,7 @@
 
 <h3>Blazing-fast chunk loading and generation, fully vanilla-equivalent by default — and fully tunable in config!</h3>
 <br/><br/>
+
 ---
 
 <br/>
