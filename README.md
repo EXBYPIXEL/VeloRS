@@ -45,7 +45,7 @@
 
 <img src="assets/02-mob-ai.gif" width="720" alt="Vanilla-accurate mob AI"/>
 
-<b>Complete mob AI, just like vanilla Minecraft — smart, natural, and rock-solid, now running inside VeloRS!</b>
+<h3>Complete mob AI, just like vanilla Minecraft — smart, natural, and rock-solid, now running inside VeloRS!</h3>
 
 <br/><br/>
 
