@@ -37,10 +37,6 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/EXBYPIXEL/VeloRS/discussions"><img src="https://img.shields.io/badge/discussions-join-5865F2?style=for-the-badge&logo=githubdiscussions&logoColor=white" alt="Discussions"/></a>
-</p>
-
-<p align="center">
   <img src="https://img.shields.io/badge/-Networking-1c2130?style=flat-square&logo=cloudflare&logoColor=e07a3f" alt="Networking"/>
   <img src="https://img.shields.io/badge/-Async%20%2F%20Tokio-1c2130?style=flat-square&logo=rust&logoColor=f2b134" alt="Async"/>
   <img src="https://img.shields.io/badge/-ECS%20World-1c2130?style=flat-square&logo=databricks&logoColor=4fbf71" alt="ECS"/>
