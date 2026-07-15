@@ -13,22 +13,6 @@
   <img src="assets/3.png" width="720" alt="VeloRS Showcase"/>
 </p>
 
-[
-
-![built with Rust](https://shieldcn.dev/badge/built%20with-Rust-orange.svg?logo=rust&logoColor=white&variant=branded)
-
-](https://www.rust-lang.org)
-[
-
-![runtime Tokio](https://shieldcn.dev/badge/runtime-Tokio-blue.svg?logo=rust&logoColor=white&variant=branded)
-
-](https://tokio.rs)
-[
-
-![Discord](https://shieldcn.dev/badge/Discord-join%20chat-5865F2.svg?logo=discord&logoColor=white&variant=branded)
-
-](https://discord.gg/velors)
-
 <p align="center">
   <a href="https://github.com/EXBYPIXEL/VeloRS/discussions"><img src="https://img.shields.io/badge/discussions-join-5865F2?style=for-the-badge&logo=githubdiscussions&logoColor=white" alt="Discussions"/></a>
 </p>
