@@ -21,8 +21,19 @@
 </p>
 
 <p align="center">
-  <img src="https://shieldcn.dev/badge/built%20with-Rust-orange.svg?logo=rust&logoColor=white&variant=branded" alt="built with Rust" />
-  <img src="https://shieldcn.dev/badge/Discord-join%20chat-5865F2.svg?logo=discord&logoColor=white&variant=branded" alt="Discord" />
+
+<a href="https://github.com/EXBYPIXEL/VeloRS">
+  <img src="https://shieldcn.dev/badge/Built%20with-Rust-orange?logo=rust&style=flat" alt="Built with Rust">
+</a>
+
+<a href="https://discord.gg/YOUR_INVITE">
+  <img src="https://shieldcn.dev/badge/Discord-Join%20Chat-5865F2?logo=discord&style=flat" alt="Discord">
+</a>
+
+<a href="https://github.com/EXBYPIXEL/VeloRS/discussions">
+  <img src="https://shieldcn.dev/badge/GitHub-Join%20Discussions-8B5CF6?logo=github&style=flat" alt="GitHub Discussions">
+</a>
+
 </p>
 
 <p align="center">
