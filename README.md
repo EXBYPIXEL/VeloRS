@@ -37,10 +37,6 @@
 
 <br/>
 
-## Showcase
-
-## Showcase
-
 <div align="center">
 
 <img src="assets/01-chunk-generation.gif" width="720" alt="Fast chunk generation"/>
