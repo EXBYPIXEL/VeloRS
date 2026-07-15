@@ -14,12 +14,11 @@
 </p>
 
 <p align="center">
-  <img src="https://shieldcn.dev/github/stars/EXBYPIXEL/VeloRS.svg?variant=outline" alt="stars" />
-  <img src="https://shieldcn.dev/github/license/EXBYPIXEL/VeloRS.svg?variant=outline" alt="license" />
-  <img src="https://shieldcn.dev/github/contributors/EXBYPIXEL/VeloRS.svg?variant=outline" alt="contributors" />
-  <img src="https://shieldcn.dev/github/last-commit/EXBYPIXEL/VeloRS.svg?variant=outline" alt="last commit" />
+<img src="https://img.shields.io/github/license/EXBYPIXEL/VeloRS?style=for-the-badge&labelColor=161B22&color=161B22">
+<img src="https://img.shields.io/github/contributors/EXBYPIXEL/VeloRS?style=for-the-badge&labelColor=161B22&color=161B22">
+<img src="https://img.shields.io/github/last-commit/EXBYPIXEL/VeloRS?style=for-the-badge&labelColor=161B22&color=161B22">
+<img src="https://img.shields.io/github/stars/EXBYPIXEL/VeloRS?style=for-the-badge&labelColor=161B22&color=161B22">
 </p>
-
 <p align="center">
 
 <a href="https://github.com/EXBYPIXEL/VeloRS">
