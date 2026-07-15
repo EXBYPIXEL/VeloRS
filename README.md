@@ -30,17 +30,25 @@
 
 <p align="center">
   <a href="https://github.com/EXBYPIXEL/VeloRS">
-    <img src="https://shieldcn.dev/badge/Built%20with-Rust-orange?logo=rust&style=flat" alt="Built with Rust">
-  </a>&nbsp;&nbsp;
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/Built%20with-Rust-orange.svg?variant=branded&size=xs&logo=rust" />
+      <img alt="Built with Rust" src="https://shieldcn.dev/badge/Built%20with-Rust-orange.svg?variant=branded&size=xs&mode=light&logo=rust" />
+    </picture>
+  </a>
 
   <a href="https://discord.gg/YOUR_INVITE">
-    <img src="https://shieldcn.dev/badge/Discord-Join%20Chat-5865F2?logo=discord&style=flat" alt="Discord">
-  </a>&nbsp;&nbsp;
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/Discord-Join%20Chat-5865F2.svg?variant=branded&size=xs&logo=discord" />
+      <img alt="Discord" src="https://shieldcn.dev/badge/Discord-Join%20Chat-5865F2.svg?variant=branded&size=xs&mode=light&logo=discord" />
+    </picture>
+  </a>
 
   <a href="https://github.com/EXBYPIXEL/VeloRS/discussions">
-    <img src="https://shieldcn.dev/badge/GitHub-Join%20Discussions-8B5CF6?logo=github&style=flat" alt="GitHub Discussions">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/GitHub-Join%20Discussions-8B5CF6.svg?variant=branded&size=xs&logo=github" />
+      <img alt="GitHub Discussions" src="https://shieldcn.dev/badge/GitHub-Join%20Discussions-8B5CF6.svg?variant=branded&size=xs&mode=light&logo=github" />
+    </picture>
   </a>
-</p>
 </p>
 
 <p align="center">
