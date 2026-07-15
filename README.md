@@ -27,26 +27,25 @@
     </picture>
   </a>
 </p>
-
 <p align="center">
   <a href="https://github.com/EXBYPIXEL/VeloRS">
     <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/Built%20with-Rust-orange.svg?variant=branded&size=xs&logo=rust" />
-      <img alt="Built with Rust" src="https://shieldcn.dev/badge/Built%20with-Rust-orange.svg?variant=branded&size=xs&mode=light&logo=rust" />
+      <source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/Built%20with-Rust.svg?variant=branded&size=xs&logo=rust" />
+      <img alt="Built with Rust" src="https://shieldcn.dev/badge/Built%20with-Rust.svg?variant=branded&size=xs&mode=light&logo=rust" />
     </picture>
   </a>
 
   <a href="https://discord.gg/YOUR_INVITE">
     <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/Discord-Join%20Chat-5865F2.svg?variant=branded&size=xs&logo=discord" />
-      <img alt="Discord" src="https://shieldcn.dev/badge/Discord-Join%20Chat-5865F2.svg?variant=branded&size=xs&mode=light&logo=discord" />
+      <source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/Discord-Join%20Chat.svg?variant=branded&size=xs&logo=discord" />
+      <img alt="Discord Join Chat" src="https://shieldcn.dev/badge/Discord-Join%20Chat.svg?variant=branded&size=xs&mode=light&logo=discord" />
     </picture>
   </a>
 
   <a href="https://github.com/EXBYPIXEL/VeloRS/discussions">
     <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/GitHub-Join%20Discussions-8B5CF6.svg?variant=branded&size=xs&logo=github" />
-      <img alt="GitHub Discussions" src="https://shieldcn.dev/badge/GitHub-Join%20Discussions-8B5CF6.svg?variant=branded&size=xs&mode=light&logo=github" />
+      <source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/GitHub-Join%20Discussions.svg?variant=branded&size=xs&logo=github" />
+      <img alt="GitHub Join Discussions" src="https://shieldcn.dev/badge/GitHub-Join%20Discussions.svg?variant=branded&size=xs&mode=light&logo=github" />
     </picture>
   </a>
 </p>
