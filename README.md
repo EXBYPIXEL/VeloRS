@@ -50,8 +50,9 @@
 
 <img src="assets/02-mob-ai.gif" width="720" alt="Vanilla-accurate mob AI"/>
 
-<b>Mob AI that feels exactly like vanilla Minecraft — smart, natural, no shortcuts.</b>
-
+<p align="center">
+  <img src="assets/2.png" width="720" alt="VeloRS Showcase"/>
+</p>
 </div>
 
 <br/>
