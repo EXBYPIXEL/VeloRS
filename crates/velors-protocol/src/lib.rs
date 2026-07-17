@@ -6,9 +6,15 @@
 //! in [`version`]). Packet definitions follow pmmp/BedrockProtocol, cross-checked
 //! against Mojang's bedrock-protocol-docs and CloudburstMC/Protocol.
 //!
-//! Phase 0 ships only the version constants so that every other crate has a single
-//! source of truth from day one; packet types and codecs arrive with Phase 2.
+//! Codecs and the login flow are cross-checked against minecraft-data's 1.21.50
+//! protocol dump and gophertunnel's encryption/login implementations.
 
 #![deny(missing_docs)]
 
+pub mod batch;
+pub mod codec;
+pub mod compress;
+pub mod encrypt;
+pub mod login;
+pub mod packets;
 pub mod version;
