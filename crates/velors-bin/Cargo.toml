@@ -15,6 +15,7 @@ path = "src/main.rs"
 [dependencies]
 velors-config = { workspace = true }
 velors-protocol = { workspace = true }
+velors-raknet = { workspace = true }
 velors-telemetry = { workspace = true }
 
 anyhow = { workspace = true }

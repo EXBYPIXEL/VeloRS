@@ -3,6 +3,7 @@
 //! bootstrap (generate config on first run, refuse to start on invalid config).
 
 mod cli;
+mod network;
 
 use clap::Parser as _;
 use velors_config::{LoadOptions, LoadedConfig};
@@ -106,9 +107,11 @@ fn serve(loaded: &LoadedConfig) -> anyhow::Result<i32> {
     let runtime = runtime.build()?;
 
     runtime.block_on(async {
-        // Subsystems attach here phase by phase (network listener, tick loop, ...).
+        let _online = network::start(config).await?;
+        // Further subsystems attach here phase by phase (tick loop, worlds, ...).
         wait_for_shutdown_signal().await;
-    });
+        Ok::<(), anyhow::Error>(())
+    })?;
 
     tracing::info!("shutting down: {}", config.server.shutdown_message);
     Ok(0)
