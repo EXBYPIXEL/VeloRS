@@ -11,9 +11,11 @@
 pub mod codec;
 pub mod login;
 pub mod session;
+pub mod spawn;
 
 pub use login::{LoginConfig, LoginSequence};
 pub use session::{Session, SessionOutcome};
+pub use spawn::SpawnSequence;
 
 // Re-exported so integration tests and the transport can drive the raw codec.
 pub use velors_protocol;

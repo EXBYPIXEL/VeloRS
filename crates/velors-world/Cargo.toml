@@ -1,0 +1,32 @@
+[package]
+name = "velors-world"
+description = "World storage and chunk encoding: paletted subchunks, biomes, LevelChunk payloads"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+velors-registry = { workspace = true }
+
+thiserror = { workspace = true }
+
+# Own lint table: chunk codecs pack fixed-width integers by the wire spec
+# (paletted-storage words, VarInt palette entries), bounded by construction.
+[lints.rust]
+missing_docs = "warn"
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+doc_markdown = "allow"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+cast_possible_truncation = "allow"
+cast_possible_wrap = "allow"
+cast_sign_loss = "allow"

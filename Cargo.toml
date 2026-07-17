@@ -13,9 +13,12 @@ homepage = "https://github.com/EXBYPIXEL/VeloRS"
 
 [workspace.dependencies]
 velors-config = { path = "crates/velors-config" }
+velors-nbt = { path = "crates/velors-nbt" }
 velors-player = { path = "crates/velors-player" }
 velors-protocol = { path = "crates/velors-protocol" }
+velors-registry = { path = "crates/velors-registry" }
 velors-raknet = { path = "crates/velors-raknet" }
+velors-world = { path = "crates/velors-world" }
 velors-telemetry = { path = "crates/velors-telemetry" }
 
 anyhow = "1.0"

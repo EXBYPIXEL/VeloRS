@@ -2,6 +2,65 @@
 
 Design decisions, guiding references, and self-review outcomes per development phase.
 
+## Phase 3 — Join the void (`velors-nbt`, `velors-registry`, `velors-world`, spawn)
+
+**Delivered:** everything between login completion and a client standing in a
+world — StartGame with correct registries, the biome definition list, creative
+content, chunk streaming with radius negotiation, and the spawn handshake. New
+crates: `velors-nbt` (both Bedrock NBT variants), `velors-registry` (1.21.50
+block/biome constants + the canonical biome table), `velors-world` (paletted
+sections, chunk columns, `LevelChunk` payload encoding).
+
+**References followed:** minecraft-data's 1.21.50 dump for every packet layout
+(StartGame's 79 fields extracted field-by-field, never from memory); dragonfly/
+gophertunnel `encodePalettedStorage` + `chunk.Encode` for the exact paletted
+storage and subchunk-v9 formats; pmmp NBT serializers for both NBT variants;
+pmmp `NetworkSession::beginSpawnSequence` for the packet order; GeyserMC's
+`biome_definitions.dat` (MIT) served verbatim as the biome registry; block
+runtime ids (air 11996, stone 2403, …) looked up in the canonical 1.21.50
+palette, not guessed.
+
+**Key design decisions:**
+
+- **NBT compounds are `BTreeMap`s** — deterministic encoding for the StartGame
+  palette checksum and future save-diffing, tested by a key-order test.
+- **`Section` is the one paletted-storage type** for blocks *and* biomes; its
+  tests decode the wire format independently (bit-packing round-trips at every
+  palette width, uniform single-value fast path).
+- **StartGame is built, not configured**: `StartGame::for_world` takes the few
+  world-varying fields; the other ~70 carry vanilla defaults, with the wire
+  order tested by full encode/decode round-trip.
+- **Spawn is a small state machine** (`SpawnSequence`): the initial burst
+  (StartGame → registries → publisher update → 81 void chunks → PlayerSpawn),
+  then `RequestChunkRadius` clamped to `server.view-distance` (streaming the
+  wider ring on growth) and `SetLocalPlayerAsInitialized` tracking. Unknown
+  post-login packets are ignored, never fatal.
+- The void world has a stone platform at spawn so the player doesn't fall
+  forever; Phase 4's world storage replaces the whole chunk source.
+
+**Forward-aware:** `Chunk`/`Section` are the same structures Phase 4 will decode
+LevelDB subchunks into and Phase 5's generator will fill; `velors-nbt`'s
+LittleEndian variant exists now because world storage needs it; the spawn
+sequence reads the granted radius from config exactly where the real chunk
+pipeline will hook in.
+
+**Acceptance:** at the protocol level — StartGame reflects config
+(gamemode/gamerules), the spawn burst is ordered correctly, radius requests are
+clamped/acknowledged/streamed, and chunk payloads decode bit-exactly in tests
+(118 workspace tests green). Live client verification ("fly around, chunks
+stream by distance") is the user-side check this phase's wire formats are built
+to satisfy.
+
+**Self-review:** correctness — the paletted-storage tests decode the encoding
+independently rather than trusting the encoder; the biome blob decoding through
+velors-nbt cross-validates both. Performance — chunk encode is allocation-lean
+(one Vec per payload); the 81-chunk burst reuses nothing yet (chunk cache lands
+with `[chunks] compression-cache` wiring in Phase 4). Memory — NBT depth/length
+caps; sections are 8 KiB fixed. Debt noted: `LevelChunk` blob-cache path
+unimplemented (cache_enabled always false, as pmmp defaults); creative content
+empty until the item registry (Phase 6); block-palette checksum sent as 0
+(skip), to be computed when the full palette table lands in Phase 4.
+
 ## Phase 2 — Login & session (`velors-protocol` codecs, `velors-player`)
 
 **Delivered:** the full pre-game pipeline — batch framing, compression

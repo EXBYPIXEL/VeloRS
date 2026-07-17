@@ -5,8 +5,17 @@
 //! packets exist yet; world/gameplay packets arrive with their phases.
 
 mod login_flow;
+mod start_game;
+pub mod types;
+mod world;
 
 pub use login_flow::*;
+pub use start_game::{GameRule, GameRuleValue, StartGame};
+pub use types::{BlockPos, Vec2f, Vec3f};
+pub use world::{
+    BiomeDefinitionList, ChunkRadiusUpdated, CreativeContent, LevelChunk,
+    NetworkChunkPublisherUpdate, RequestChunkRadius, SetLocalPlayerAsInitialized, SetTime,
+};
 
 use std::io::{Read, Write};
 

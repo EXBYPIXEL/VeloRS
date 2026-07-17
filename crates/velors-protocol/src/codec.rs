@@ -37,6 +37,9 @@ pub enum CodecError {
         /// Raw value found.
         value: i64,
     },
+    /// An embedded NBT value failed to encode/decode.
+    #[error("nbt: {0}")]
+    Nbt(String),
 }
 
 /// Longest string this decoder will allocate for (Bedrock caps chat/skin data
@@ -222,6 +225,23 @@ pub fn read_byte_array<R: Read>(r: &mut R, what: &'static str) -> Result<Vec<u8>
     let mut bytes = vec![0u8; len];
     r.read_exact(&mut bytes)?;
     Ok(bytes)
+}
+
+/// Writes a network-NBT root compound inline (self-delimiting, no length prefix).
+pub fn write_nbt<W: Write>(w: &mut W, root: &velors_nbt::Compound) -> Result<(), CodecError> {
+    velors_nbt::write_root(w, root, velors_nbt::Variant::Network).map_err(nbt_err)
+}
+
+/// Reads a network-NBT root compound inline, advancing past exactly one tag.
+pub fn read_nbt<R: Read>(r: &mut R) -> Result<velors_nbt::Compound, CodecError> {
+    velors_nbt::read_root(r, velors_nbt::Variant::Network).map_err(nbt_err)
+}
+
+fn nbt_err(err: velors_nbt::NbtError) -> CodecError {
+    match err {
+        velors_nbt::NbtError::Io(e) => CodecError::Io(e),
+        other => CodecError::Nbt(other.to_string()),
+    }
 }
 
 /// Reads a UUID (two big-endian u64 halves, per Bedrock's UUID encoding).

@@ -144,6 +144,8 @@ async fn run_session(mut connection: RakConnection, config: VelorsConfig) {
         match outcome {
             SessionOutcome::Continue => {}
             SessionOutcome::Complete(identity) => {
+                // The session has already queued StartGame + spawn chunks; the
+                // loop keeps relaying so the client spawns into the world.
                 tracing::info!(
                     "{addr}: login complete for {} (xuid {}, xbox-auth {})",
                     identity.display_name,
@@ -154,9 +156,6 @@ async fn run_session(mut connection: RakConnection, config: VelorsConfig) {
                     },
                     identity.xbox_authenticated,
                 );
-                // Phase 3 attaches StartGame + world streaming here. Until then
-                // the session is held open so the client stays connected.
-                break;
             }
             SessionOutcome::Disconnect(reason) => {
                 tracing::info!("{addr}: login rejected: {reason}");
@@ -165,9 +164,6 @@ async fn run_session(mut connection: RakConnection, config: VelorsConfig) {
             }
         }
     }
-
-    // Drain follow-up game packets until the client leaves (Phase 3 consumes them).
-    while connection.recv().await.is_ok() {}
     tracing::info!("RakNet session from {addr} closed");
 }
 

@@ -11,6 +11,8 @@ authors.workspace = true
 [dependencies]
 velors-config = { workspace = true }
 velors-protocol = { workspace = true }
+velors-registry = { workspace = true }
+velors-world = { workspace = true }
 
 thiserror = { workspace = true }
 tracing = { workspace = true }

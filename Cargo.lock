@@ -1294,6 +1294,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "velors-nbt"
+version = "0.1.0"
+dependencies = [
+ "thiserror",
+]
+
+[[package]]
 name = "velors-player"
 version = "0.1.0"
 dependencies = [
@@ -1305,6 +1312,8 @@ dependencies = [
  "tracing",
  "velors-config",
  "velors-protocol",
+ "velors-registry",
+ "velors-world",
 ]
 
 [[package]]
@@ -1323,6 +1332,7 @@ dependencies = [
  "snap",
  "thiserror",
  "uuid",
+ "velors-nbt",
 ]
 
 [[package]]
@@ -1338,6 +1348,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "velors-registry"
+version = "0.1.0"
+dependencies = [
+ "velors-nbt",
+]
+
+[[package]]
 name = "velors-telemetry"
 version = "0.1.0"
 dependencies = [
@@ -1348,6 +1365,14 @@ dependencies = [
  "tracing-appender",
  "tracing-subscriber",
  "velors-config",
+]
+
+[[package]]
+name = "velors-world"
+version = "0.1.0"
+dependencies = [
+ "thiserror",
+ "velors-registry",
 ]
 
 [[package]]
