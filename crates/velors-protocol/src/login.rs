@@ -237,7 +237,7 @@ pub fn verify_login_chain(
             xbox_authenticated = true;
         }
 
-        expected_key = jwt.claims.identity_public_key.clone();
+        expected_key.clone_from(&jwt.claims.identity_public_key);
         last_claims = Some(jwt.claims);
     }
 
@@ -282,7 +282,7 @@ pub fn verify_client_data(
     let signature =
         Signature::from_slice(&signature_bytes).map_err(|_| LoginError::BadSignature)?;
     let signed_len = h.len() + 1 + p.len();
-    key.verify(client_jwt[..signed_len].as_bytes(), &signature)
+    key.verify(&client_jwt.as_bytes()[..signed_len], &signature)
         .map_err(|_| LoginError::BadSignature)?;
 
     let payload = B64URL
