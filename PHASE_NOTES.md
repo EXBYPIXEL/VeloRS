@@ -2,6 +2,81 @@
 
 Design decisions, guiding references, and self-review outcomes per development phase.
 
+## Phase 2 — Login & session (`velors-protocol` codecs, `velors-player`)
+
+**Delivered:** the full pre-game pipeline — batch framing, compression
+negotiation, certificate-chain login verification, the ECDH→AES encryption
+handshake, the resource-pack sequence, and PlayStatus — wired into the server
+binary so a connection now runs a real login instead of being held open. The
+WaterdogPE proxy path is designed in (not bolted on): `Session::new_proxied`
+trusts upstream Xbox auth and drops downstream encryption, matching WaterdogPE's
+default transport, gated by the `[network.proxy]` trusted-IP allowlist.
+
+**References followed:** pmmp/BedrockProtocol + minecraft-data's 1.21.50 dump for
+every packet layout (protocol 766); gophertunnel for the encryption scheme
+(AES-256-CTR + SHA-256 trailer, key = `SHA256(salt‖ECDH)`) and login parse;
+pmmp `ProcessLegacyLoginTask`/`AuthJwtHelper` for chain verification (Mojang root
+anchor, ES384, chain-key continuity, 60s clock drift); pmmp `NetworkSession` for
+the login→handshake→pack→success ordering; bedrock-rs `bedrock_network` for the
+compression method-id framing.
+
+**bedrock-rs usage protocol:** bedrock-rs provides these primitives, but its
+protocol crate targets other versions and its codecs are macro-generated against
+its own type system. Per the protocol, the *behavior* was reused (compression
+framing, encryption math, batch layout — each credited in module docs) while the
+1.21.50 packet definitions and the login state machine were written against the
+authoritative pmmp/minecraft-data references, since that is the feature surface
+Velors must match.
+
+**Key design decisions:**
+
+- **Sans-I/O login state machine.** `LoginSequence` consumes decoded packets and
+  emits an ordered `LoginAction` list (`Send`, `EnableCompression`,
+  `EnableEncryption`, `Complete`, `Disconnect`); the `Session` driver applies
+  them, flushing queued sends *before* each codec transition so a packet is never
+  retroactively re-encoded. This is what makes the tricky ordering correct: the
+  last uncompressed packet is NetworkSettings, and ServerToClientHandshake goes
+  out unencrypted immediately before encryption turns on.
+- **Malformed input never panics.** Every decode failure or out-of-sequence
+  packet becomes a `Disconnect` action with a logged reason; length prefixes are
+  capped, VarInts are width-bounded, and decompression is size-capped — the
+  packet-robustness rule holds from the first byte.
+- **Pluggable trust anchor.** `verify_login_chain` takes a `TrustAnchor`
+  (Mojang for production, a custom key for the proxy path or tests), so the same
+  verified path serves direct and proxied clients and stays unit-testable without
+  Mojang's live keys.
+- **Version constants stay centralized.** NetworkSettings/Login/PlayStatus all
+  read `velors_protocol::version`; a protocol bump still touches one file.
+
+**Forward-aware:** the `GamePacket` trait + header codec are the extension point
+for every world/gameplay packet in later phases; `SessionOutcome::Complete`
+hands Phase 3 the `VerifiedLogin` to build the player from; the codec's
+compression/encryption state is exactly what StartGame and chunk packets will
+flow through unchanged.
+
+**Acceptance verified:** the login flow is driven end-to-end by a scripted client
+in tests — a full unencrypted login, a full **encrypted** login (real P-384 ECDH
+on both sides, AES round-tripping every post-handshake packet), Mojang-anchor
+rejection of a self-rooted chain, and the outdated-client PlayStatus path — plus
+codec round-trips (raw/compressed/encrypted), tampering rejection, and the crypto
+unit tests (chain forgery/expiry/substitution, trailer tampering, handshake
+interop). 96 workspace tests green; the live binary still serves its MOTD and now
+logs real login completions. *(Reaching the client's "Building terrain" screen
+also needs StartGame, which is Phase 3; Phase 2 delivers everything up to that
+handoff.)*
+
+**Self-review:** correctness — the encrypted end-to-end test is the strongest
+signal: independent client/server crypto that must agree bit-for-bit or every
+packet fails. Performance — login is a once-per-session cost; the hot per-packet
+path is buffer moves (no clones of packet bodies through the codec). Memory —
+all inbound lengths capped (string, batch count, packet size, decompressed size,
+chain length). API — `Session` is a 4-method surface; the login internals are
+private. Extensibility — new packets implement one trait; the proxy path and
+custom anchors already have seams. Debt noted: skin/client-data claims are
+verified but not yet parsed into a player profile (Phase 3/6); pack *chunk*
+serving is deferred to Phase 12 (we serve zero packs, so clients reach
+"have all" directly).
+
 ## Phase 1 — RakNet transport (`velors-raknet`)
 
 **Delivered:** the full RakNet 11 transport — offline handshake (unconnected

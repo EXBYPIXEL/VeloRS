@@ -1,15 +1,18 @@
 //! Network bring-up: RakNet listeners (IPv4 + optional IPv6), MOTD refresh,
-//! and the accept loop. The game session layer attaches in Phase 2; until then
-//! accepted connections are held open and their payloads ignored.
+//! the accept loop, and the per-connection login pipeline. Each accepted
+//! connection drives a [`Session`] through the Bedrock login sequence; Phase 3
+//! continues from a completed login with StartGame and world streaming.
 
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use velors_config::{GameMode, VelorsConfig};
-use velors_raknet::io::RakListener;
+use velors_player::{Session, SessionOutcome};
+use velors_raknet::io::{RakConnection, RakListener};
 use velors_raknet::motd::Motd;
+use velors_raknet::types::{RakPriority, RakReliability};
 
 /// Player-count source for the MOTD; the session layer updates it from Phase 2.
 pub type OnlineCounter = Arc<AtomicU32>;
@@ -97,7 +100,7 @@ pub async fn start(config: &VelorsConfig) -> anyhow::Result<OnlineCounter> {
                     accepted = listener.accept() => {
                         let Ok(connection) = accepted else { break };
                         tracing::info!("RakNet session established from {}", connection.addr());
-                        tokio::spawn(hold_connection(connection));
+                        tokio::spawn(run_session(connection, config.clone()));
                     }
                     _ = motd_timer.tick() => {
                         let current = online.load(Ordering::Relaxed);
@@ -113,17 +116,77 @@ pub async fn start(config: &VelorsConfig) -> anyhow::Result<OnlineCounter> {
     Ok(online)
 }
 
-/// Phase 2 replaces this with the login/session pipeline; until then the
-/// connection stays open so the transport layer can be exercised end to end.
-async fn hold_connection(mut connection: velors_raknet::io::RakConnection) {
+/// Drives one RakNet connection through the Bedrock login sequence. Game
+/// payloads flow to a [`Session`]; its outbound payloads and terminal outcome
+/// are relayed back over reliable-ordered RakNet. Phase 3 continues from the
+/// `Complete` outcome with StartGame and chunk streaming.
+async fn run_session(mut connection: RakConnection, config: VelorsConfig) {
     let addr = connection.addr();
+    let from_trusted_proxy = is_trusted_proxy(&config, addr);
+    let now = unix_now();
+    let mut session = if from_trusted_proxy {
+        Session::new_proxied(&config, now)
+    } else {
+        Session::new(&config, now)
+    };
+
     while let Ok(payload) = connection.recv().await {
-        tracing::debug!(
-            "{addr}: {} byte game payload (session layer arrives in Phase 2)",
-            payload.len()
-        );
+        let outcome = session.handle_payload(&payload);
+        while let Some(reply) = session.poll_send() {
+            if connection
+                .send(reply, RakReliability::ReliableOrdered, RakPriority::Normal)
+                .await
+                .is_err()
+            {
+                return;
+            }
+        }
+        match outcome {
+            SessionOutcome::Continue => {}
+            SessionOutcome::Complete(identity) => {
+                tracing::info!(
+                    "{addr}: login complete for {} (xuid {}, xbox-auth {})",
+                    identity.display_name,
+                    if config.logging.log_ips {
+                        identity.xuid.as_str()
+                    } else {
+                        "***"
+                    },
+                    identity.xbox_authenticated,
+                );
+                // Phase 3 attaches StartGame + world streaming here. Until then
+                // the session is held open so the client stays connected.
+                break;
+            }
+            SessionOutcome::Disconnect(reason) => {
+                tracing::info!("{addr}: login rejected: {reason}");
+                let _ = connection.close().await;
+                return;
+            }
+        }
     }
+
+    // Drain follow-up game packets until the client leaves (Phase 3 consumes them).
+    while connection.recv().await.is_ok() {}
     tracing::info!("RakNet session from {addr} closed");
+}
+
+/// Whether identity forwarding from `addr` should be trusted (proxy allowlist).
+fn is_trusted_proxy(config: &VelorsConfig, addr: SocketAddr) -> bool {
+    config.network.proxy.enabled
+        && config
+            .network
+            .proxy
+            .trusted_proxies
+            .iter()
+            .any(|trusted| trusted.parse::<IpAddr>().is_ok_and(|ip| ip == addr.ip()))
+}
+
+fn unix_now() -> i64 {
+    std::time::UNIX_EPOCH
+        .elapsed()
+        .map(|d| i64::try_from(d.as_secs()).unwrap_or(0))
+        .unwrap_or(0)
 }
 
 fn rand_guid() -> u64 {

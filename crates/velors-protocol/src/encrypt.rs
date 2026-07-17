@@ -25,12 +25,20 @@ pub enum EncryptionError {
 ///
 /// Thread affinity: owned by one session task; the two counters make it
 /// stateful, so it must never be shared across packets out of order.
+///
+/// `Debug` deliberately never prints the key or counters.
 pub struct Encryption {
     key: [u8; 32],
     encrypt_cipher: Ctr128BE<Aes256>,
     decrypt_cipher: Ctr128BE<Aes256>,
     encrypt_counter: u64,
     decrypt_counter: u64,
+}
+
+impl std::fmt::Debug for Encryption {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Encryption").finish_non_exhaustive()
+    }
 }
 
 impl Encryption {

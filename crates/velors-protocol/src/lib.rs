@@ -15,6 +15,7 @@ pub mod batch;
 pub mod codec;
 pub mod compress;
 pub mod encrypt;
+pub mod handshake;
 pub mod login;
 pub mod packets;
 pub mod version;

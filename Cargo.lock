@@ -1275,6 +1275,7 @@ dependencies = [
  "tokio",
  "tracing",
  "velors-config",
+ "velors-player",
  "velors-protocol",
  "velors-raknet",
  "velors-telemetry",
@@ -1289,6 +1290,20 @@ dependencies = [
  "tempfile",
  "thiserror",
  "toml",
+ "velors-protocol",
+]
+
+[[package]]
+name = "velors-player"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "p384",
+ "rand_core 0.6.4",
+ "serde_json",
+ "thiserror",
+ "tracing",
+ "velors-config",
  "velors-protocol",
 ]
 
