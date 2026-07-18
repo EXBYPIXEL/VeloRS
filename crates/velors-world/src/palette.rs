@@ -60,6 +60,27 @@ impl Section {
         &self.palette
     }
 
+    /// Builds a section from one value per position in storage order
+    /// (`offset = (x << 8) | (z << 4) | y`). Returns `None` unless exactly
+    /// [`SECTION_VOLUME`] values are given. Used by generators writing whole
+    /// sections at once.
+    pub fn from_values(values: &[u32]) -> Option<Self> {
+        if values.len() != SECTION_VOLUME {
+            return None;
+        }
+        let mut palette = Vec::new();
+        let mut lookup = std::collections::HashMap::new();
+        let mut indices = Box::new([0u16; SECTION_VOLUME]);
+        for (slot, &value) in values.iter().enumerate() {
+            let index = *lookup.entry(value).or_insert_with(|| {
+                palette.push(value);
+                (palette.len() - 1) as u16
+            });
+            indices[slot] = index;
+        }
+        Some(Self { palette, indices })
+    }
+
     /// Rebuilds a section from a decoded palette + per-position indices.
     ///
     /// Returns `None` for an empty palette or an out-of-range index (corrupt

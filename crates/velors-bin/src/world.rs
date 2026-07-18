@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use velors_config::VelorsConfig;
-use velors_world::World;
+use velors_world::{GenerationOptions, World};
 
 use crate::network::SharedWorld;
 
@@ -15,16 +15,32 @@ pub fn open(config: &VelorsConfig) -> anyhow::Result<SharedWorld> {
     let name = &config.world.name;
     let dir = worlds_root().join(name);
     let seed = resolve_seed(&config.world.seed);
+    let options = generation_options(config);
 
-    let world = World::open(&dir, name, seed)
+    let world = World::open(&dir, name, seed, &options)
         .map_err(|e| anyhow::anyhow!("cannot open world \"{name}\" at {}: {e}", dir.display()))?;
     tracing::info!(
-        "world \"{}\" ready at {} (seed {})",
+        "world \"{}\" ready at {} (generator \"{}\", seed {})",
         world.level_dat().name(),
         dir.display(),
+        options.generator,
         world.level_dat().seed(),
     );
     Ok(Arc::new(tokio::sync::Mutex::new(world)))
+}
+
+/// Maps `[world.generation]` config onto the world-storage options. When
+/// generation is disabled, missing chunks load as ephemeral void (lobby
+/// servers), regardless of the configured generator id.
+fn generation_options(config: &VelorsConfig) -> GenerationOptions {
+    let generation = &config.world.generation;
+    GenerationOptions {
+        enabled: generation.enabled,
+        generator: generation.generator.clone(),
+        caves: generation.caves,
+        ores: generation.ores,
+        structures: generation.structures,
+    }
 }
 
 /// Starts the periodic autosave task when `[world.autosave]` enables it.

@@ -2,6 +2,88 @@
 
 Design decisions, guiding references, and self-review outcomes per development phase.
 
+## Phase 5 — World generation (`velors-world::generator`: terrain, biomes, features)
+
+**Delivered:** the `vanilla`, `flat`, and `void` generators behind the
+[`ChunkGenerator`] trait and a `create(id, settings)` factory, wired into
+`World` (config `[world.generation]` selects the generator; disabled →
+ephemeral, never-persisted void). The `vanilla` generator produces classic
+3D-density terrain: a 5×33×5 noise lattice from three octave-Perlin fields,
+biome base-height/variation blending over a 5×5 neighborhood, depth-noise
+perturbation, trilinear expansion to blocks, sea filling to y 62, biome
+surface cover (grass/dirt, sand/sandstone, gravel floors), noise-carved
+caves, ore veins, deepslate below y 0, and a faded bedrock floor. Nine
+biomes (deep ocean → extreme hills) are chosen by a temperature/rainfall +
+continentalness noise table. Generation is pure per `(seed, x, z)` and runs
+across worker threads via `World::preload`, invoked at join and on radius
+growth from the spawn sequence.
+
+**References followed:** Nukkit `Normal` generator (GPL-3.0; itself the
+classic vanilla pipeline "originally adapted from PocketMine-MP") for the
+density-lattice math, biome-weight smoothing, and depth-noise curve;
+Nukkit `NoiseGeneratorImprovedF`/`NoiseGeneratorOctavesF` for the
+permutation-table improved-Perlin noise and octave stacking; Nukkit
+`NukkitRandom` (CRC-32-seeded LCG) re-implemented bit-compatibly so noise
+tables are deterministic; Nukkit `OreType::spawn` for the rotated-ellipsoid
+ore vein shape and its `Normal` ore table (counts/sizes/ranges); Nukkit
+`EnumBiome` for the Bedrock biome ids and the per-biome height constants;
+Nukkit `PopulatorBedrock` for the bedrock-fade floor.
+
+**Key design decisions:**
+
+- **`ChunkGenerator` is a `Send + Sync` trait** with stateless generators, so
+  a single generator instance generates any number of chunks concurrently;
+  `World::preload` fans a missing-chunk ring across N threads via
+  `std::thread::scope` (no rayon dependency needed yet). A test proves
+  parallel output is byte-identical to serial.
+- **Own RNG, not `rand`:** worldgen determinism requires a fixed algorithm
+  across releases, so `WorldRandom` ports NukkitRandom exactly (CRC-32 seed
+  diffusion verified against the standard test vector). Noise octaves consume
+  it in a fixed construction order.
+- **Modern height range adaptation:** the classic pipeline generates y 0..256;
+  Velors keeps that terrain band and fills y -64..0 with deepslate plus the
+  bedrock fade at the floor, documented in the module header as a deliberate
+  extension (no reference generates the extended range the classic way).
+- **Biome selection is Velors's own** two-noise table (the reference's
+  `BiomeSelector` uses a different Voronoi scheme); marked as such in the
+  module doc rather than presented as a vanilla match.
+- **The stored seed wins over config** once a world exists: `World::open`
+  reads `level.dat`'s seed and builds the generator from it, so a world never
+  changes shape because someone edited `[world] seed` after first run.
+- **`flat` = the classic `2;7,2x3,2;1` preset** at the bottom of the modern
+  range (grass at y -61); `void` keeps the spawn platform. Both resolve their
+  block states once at construction.
+
+**Acceptance:** determinism tests (same seed → byte-identical chunks at
+several coordinates; different seeds differ) for the noise, the RNG, and the
+full generator; a chunk-border-continuity test (terrain solidity continues
+across the shared edge); a coherence test (bedrock floor, deepslate depths,
+findable surface, air sky); a feature-toggle test (caves/ores off changes
+output). Throughput: ~570 chunks/sec single-threaded in release (81-chunk
+spawn ring ≈140 ms serial, less in parallel) — an ignored `chunks_per_second`
+measurement prints it. Live smoke: the binary boots with
+`[world.generation] generator = "vanilla"`, hashes a text seed
+deterministically, and logs the world ready with its generator id.
+
+**Known debt (deliberate):** no structures yet (villages/mineshafts/
+strongholds — the `structures` toggle is plumbed and reserved so world
+options don't change shape when they land); no trees/vegetation/decoration
+populators (grass, flowers, ponds) — surface cover only; no Nether/End
+dimensions; caves are noise "cheese" caves only (no ravines or spaghetti
+tunnels); rivers are marked by biome id under water but not carved as
+channels; ice/snow surfaces for freezing biomes are id-only, not block
+placement. `preload` uses raw scoped threads — the Phase 6 tick loop will
+own a shared generation pool.
+
+**Self-review:** every noise constant, biome height, and ore parameter traces
+to a named Nukkit source file; the RNG and noise are verified bit-stable and
+seam-continuous; the generator trait keeps velors-world independent of the
+config crate (the binary maps `[world.generation]` → `GenerationOptions`).
+Correctness of the *look* of terrain can only be fully judged against a live
+client (no automated way to assert "coherent"), so the tests assert the
+invariants that must hold (determinism, seams, floor, surface presence)
+rather than exact block values.
+
 ## Phase 4 — World storage (`velors-world` LevelDB, block edits, persistence)
 
 **Delivered:** the disk side of the world. `velors-registry` gained the full

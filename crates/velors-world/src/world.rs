@@ -8,15 +8,15 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use velors_registry::{BiomeId, RuntimeId, biome, block};
+use velors_registry::{RuntimeId, block};
 
 use crate::chunk::{Chunk, OVERWORLD_MIN_Y, OVERWORLD_SECTIONS, SubChunk};
 use crate::db::Db;
 use crate::disk;
 use crate::error::WorldError;
+use crate::generator::{ChunkGenerator, GeneratorSettings, VoidGenerator, create};
 use crate::key;
 use crate::level_dat::LevelDat;
-use crate::palette::Section;
 
 /// Persistent chunk storage for one dimension of a world directory.
 pub struct WorldStorage {
@@ -129,15 +129,51 @@ impl WorldStorage {
     }
 }
 
-/// The built-in generator used for chunks missing from storage.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Generator {
-    /// An empty void; the spawn chunk gets a stone platform to stand on.
-    Void,
+/// The Y of the platform's surface block layer in a void world.
+pub const VOID_PLATFORM_Y: i32 = crate::generator::VOID_PLATFORM_Y;
+
+/// World-level generation options (mapped from `[world.generation]` config).
+#[derive(Debug, Clone)]
+pub struct GenerationOptions {
+    /// false = missing chunks load as ephemeral void, never persisted.
+    pub enabled: bool,
+    /// Generator id (`vanilla`, `flat`, `void`).
+    pub generator: String,
+    /// Carve caves.
+    pub caves: bool,
+    /// Place ore veins.
+    pub ores: bool,
+    /// Generate structures (reserved; no structures exist yet).
+    pub structures: bool,
 }
 
-/// The Y of the platform's surface block layer in a void world.
-pub const VOID_PLATFORM_Y: i32 = 64;
+impl Default for GenerationOptions {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            generator: "void".into(),
+            caves: true,
+            ores: true,
+            structures: true,
+        }
+    }
+}
+
+fn build_generator(
+    options: &GenerationOptions,
+    seed: i64,
+) -> Result<Box<dyn ChunkGenerator>, WorldError> {
+    let settings = GeneratorSettings {
+        seed,
+        caves: options.caves,
+        ores: options.ores,
+        structures: options.structures,
+    };
+    create(&options.generator, &settings).ok_or_else(|| WorldError::Corrupt {
+        what: "generator id",
+        detail: format!("unknown generator \"{}\"", options.generator),
+    })
+}
 
 struct CachedChunk {
     chunk: Chunk,
@@ -149,14 +185,19 @@ pub struct World {
     level_dat: LevelDat,
     level_dat_path: Option<PathBuf>,
     storage: Option<WorldStorage>,
-    generator: Generator,
-    biome: BiomeId,
+    generator: Box<dyn ChunkGenerator>,
+    generation_enabled: bool,
     chunks: HashMap<(i32, i32), CachedChunk>,
 }
 
 impl World {
-    /// Opens (creating if missing) the world at `dir`.
-    pub fn open(dir: &Path, name: &str, seed: i64) -> Result<Self, WorldError> {
+    /// Opens (creating if missing) the world at `dir` with generation options.
+    pub fn open(
+        dir: &Path,
+        name: &str,
+        seed: i64,
+        options: &GenerationOptions,
+    ) -> Result<Self, WorldError> {
         std::fs::create_dir_all(dir)?;
         let level_dat_path = dir.join("level.dat");
         let level_dat = if level_dat_path.exists() {
@@ -166,26 +207,44 @@ impl World {
             dat.save(&level_dat_path)?;
             dat
         };
+        // The stored seed wins over config once the world exists.
+        let generator = build_generator(options, level_dat.seed())?;
         Ok(Self {
             level_dat,
             level_dat_path: Some(level_dat_path),
             storage: Some(WorldStorage::open(dir, key::DIMENSION_OVERWORLD)?),
-            generator: Generator::Void,
-            biome: biome::DEFAULT,
+            generator,
+            generation_enabled: options.enabled,
             chunks: HashMap::new(),
         })
     }
 
-    /// An unpersisted in-memory world (tests, `--no-save` style usage).
+    /// An unpersisted in-memory void world (tests, lobby usage).
     pub fn in_memory(name: &str, seed: i64) -> Self {
         Self {
             level_dat: LevelDat::create(name, seed),
             level_dat_path: None,
             storage: None,
-            generator: Generator::Void,
-            biome: biome::DEFAULT,
+            generator: Box::new(VoidGenerator::new()),
+            generation_enabled: true,
             chunks: HashMap::new(),
         }
+    }
+
+    /// An unpersisted in-memory world with explicit generation options.
+    pub fn in_memory_with(
+        name: &str,
+        seed: i64,
+        options: &GenerationOptions,
+    ) -> Result<Self, WorldError> {
+        Ok(Self {
+            level_dat: LevelDat::create(name, seed),
+            level_dat_path: None,
+            storage: None,
+            generator: build_generator(options, seed)?,
+            generation_enabled: options.enabled,
+            chunks: HashMap::new(),
+        })
     }
 
     /// The world metadata.
@@ -209,30 +268,17 @@ impl World {
         };
         let (chunk, dirty) = match loaded {
             Some(chunk) => (chunk, false),
-            // Freshly generated chunks are dirty so a save persists them.
-            None => (self.generate(x, z), true),
+            // Freshly generated chunks are dirty so a save persists them;
+            // with generation disabled, missing chunks are ephemeral void
+            // that must never be written back.
+            None if self.generation_enabled => (self.generator.generate(x, z), true),
+            None => (
+                Chunk::empty_overworld(x, z, velors_registry::biome::DEFAULT),
+                false,
+            ),
         };
         self.chunks.insert((x, z), CachedChunk { chunk, dirty });
         Ok(())
-    }
-
-    fn generate(&self, x: i32, z: i32) -> Chunk {
-        let mut chunk = Chunk::empty_overworld(x, z, self.biome);
-        match self.generator {
-            Generator::Void => {
-                if x == 0 && z == 0 {
-                    let mut blocks = Section::uniform(block::AIR.0);
-                    for bx in 0..16 {
-                        for bz in 0..16 {
-                            blocks.set(bx, 0, bz, block::STONE.0);
-                        }
-                    }
-                    let section = ((VOID_PLATFORM_Y - OVERWORLD_MIN_Y) >> 4) as usize;
-                    chunk.set_subchunk(section, SubChunk { blocks });
-                }
-            }
-        }
-        chunk
     }
 
     /// The block at world coordinates, or `None` outside the build range.
@@ -258,6 +304,86 @@ impl World {
             cached.dirty = true;
         }
         Ok(changed)
+    }
+
+    /// The highest non-air block's world Y in a column, or `None` for a
+    /// fully-empty column (used to place spawn on generated terrain).
+    pub fn surface_y(&mut self, x: i32, z: i32) -> Result<Option<i32>, WorldError> {
+        let (cx, cz) = (x >> 4, z >> 4);
+        self.load_or_generate(cx, cz)?;
+        let chunk = &self.chunks[&(cx, cz)].chunk;
+        let air = velors_registry::block::AIR.0;
+        let top = chunk.min_y + (chunk.section_count() as i32) * 16 - 1;
+        for y in (chunk.min_y..=top).rev() {
+            if chunk.block((x & 15) as usize, y, (z & 15) as usize) != Some(air) {
+                return Ok(Some(y));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Loads-or-generates every chunk within `radius` of the center, running
+    /// generation across `threads` worker threads (generators are pure and
+    /// `Sync`). Returns how many chunks were newly generated.
+    pub fn preload(
+        &mut self,
+        center_x: i32,
+        center_z: i32,
+        radius: i32,
+        threads: usize,
+    ) -> Result<usize, WorldError> {
+        let mut missing = Vec::new();
+        for x in (center_x - radius)..=(center_x + radius) {
+            for z in (center_z - radius)..=(center_z + radius) {
+                if self.chunks.contains_key(&(x, z)) {
+                    continue;
+                }
+                let loaded = match &self.storage {
+                    Some(storage) => storage.load_chunk(x, z)?,
+                    None => None,
+                };
+                match loaded {
+                    Some(chunk) => {
+                        self.chunks.insert(
+                            (x, z),
+                            CachedChunk {
+                                chunk,
+                                dirty: false,
+                            },
+                        );
+                    }
+                    None => missing.push((x, z)),
+                }
+            }
+        }
+        if !self.generation_enabled || missing.is_empty() {
+            return Ok(0);
+        }
+
+        let generator = &*self.generator;
+        let generated: Vec<Chunk> = std::thread::scope(|scope| {
+            let workers: Vec<_> = missing
+                .chunks(missing.len().div_ceil(threads.max(1)))
+                .map(|batch| {
+                    scope.spawn(move || {
+                        batch
+                            .iter()
+                            .map(|&(x, z)| generator.generate(x, z))
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+            workers
+                .into_iter()
+                .flat_map(|w| w.join().expect("generator worker panicked"))
+                .collect()
+        });
+        let count = generated.len();
+        for chunk in generated {
+            self.chunks
+                .insert((chunk.x, chunk.z), CachedChunk { chunk, dirty: true });
+        }
+        Ok(count)
     }
 
     /// Saves dirty chunks and level.dat; returns how many chunks were written.
@@ -319,7 +445,8 @@ mod tests {
         let world_dir = dir.path().join("world");
 
         {
-            let mut world = World::open(&world_dir, "persist", 42).unwrap();
+            let mut world =
+                World::open(&world_dir, "persist", 42, &GenerationOptions::default()).unwrap();
             assert!(world.set_block(3, 100, -7, block::GRASS_BLOCK).unwrap());
             assert!(world.set_block(3, -60, -7, block::BEDROCK).unwrap());
             // Overwrite part of the generated platform too.
@@ -327,7 +454,8 @@ mod tests {
             assert!(world.save().unwrap() >= 2);
         }
 
-        let mut world = World::open(&world_dir, "persist", 42).unwrap();
+        let mut world =
+            World::open(&world_dir, "persist", 42, &GenerationOptions::default()).unwrap();
         assert_eq!(world.level_dat().name(), "persist");
         assert_eq!(world.level_dat().seed(), 42);
         assert_eq!(
@@ -356,11 +484,69 @@ mod tests {
     fn unchanged_chunks_are_not_rewritten() {
         let dir = tempfile::tempdir().unwrap();
         let world_dir = dir.path().join("world");
-        let mut world = World::open(&world_dir, "w", 1).unwrap();
+        let mut world = World::open(&world_dir, "w", 1, &GenerationOptions::default()).unwrap();
         let _ = world.chunk(0, 0).unwrap();
         assert_eq!(world.save().unwrap(), 1, "generated chunk saved once");
         assert_eq!(world.save().unwrap(), 0, "clean chunks skipped");
         world.set_block(1, 70, 1, block::STONE).unwrap();
         assert_eq!(world.save().unwrap(), 1, "dirtied chunk saved again");
+    }
+
+    fn vanilla_world(seed: i64) -> World {
+        World::in_memory_with(
+            "gen",
+            seed,
+            &GenerationOptions {
+                enabled: true,
+                generator: "vanilla".into(),
+                caves: true,
+                ores: true,
+                structures: true,
+            },
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn parallel_preload_matches_serial_generation() {
+        // Generating a ring in parallel must produce byte-identical chunks to
+        // generating them one at a time (generators are pure per (seed, x, z)).
+        let radius = 3;
+        let mut parallel = vanilla_world(2024);
+        let count = parallel.preload(0, 0, radius, 4).unwrap();
+        assert_eq!(count as i32, (2 * radius + 1) * (2 * radius + 1));
+
+        let mut serial = vanilla_world(2024);
+        for x in -radius..=radius {
+            for z in -radius..=radius {
+                let expected = serial.chunk(x, z).unwrap().encode_payload();
+                let actual = parallel.chunk(x, z).unwrap().encode_payload();
+                assert_eq!(actual, expected, "parallel vs serial mismatch at ({x},{z})");
+            }
+        }
+    }
+
+    #[test]
+    fn vanilla_terrain_has_a_findable_surface() {
+        let mut world = vanilla_world(99);
+        let surface = world.surface_y(8, 8).unwrap();
+        assert!(surface.is_some(), "generated column has terrain");
+        let y = surface.unwrap();
+        assert!((-64..320).contains(&y), "surface within build range");
+    }
+
+    #[test]
+    fn disabled_generation_yields_ephemeral_void() {
+        let dir = tempfile::tempdir().unwrap();
+        let world_dir = dir.path().join("lobby");
+        let options = GenerationOptions {
+            enabled: false,
+            generator: "vanilla".into(),
+            ..GenerationOptions::default()
+        };
+        let mut world = World::open(&world_dir, "lobby", 1, &options).unwrap();
+        // Missing chunks load as void and are never persisted.
+        assert_eq!(world.chunk(5, 5).unwrap().sent_subchunk_count(), 0);
+        assert_eq!(world.save().unwrap(), 0, "void chunks are not written");
     }
 }

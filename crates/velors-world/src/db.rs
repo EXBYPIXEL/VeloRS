@@ -92,9 +92,29 @@ enum Command {
 }
 
 /// A `Send + Clone` handle to the database thread.
+///
+/// Field order matters: `tx` drops before `joiner`, so when the last clone
+/// drops, the command channel closes, the thread finishes `DB::close`, and
+/// [`ThreadJoiner`] blocks until the file lock is actually released — an
+/// immediate reopen of the same directory must never race the close.
 #[derive(Clone)]
 pub struct Db {
     tx: mpsc::Sender<Command>,
+    // Held only for its `Drop`: the last clone joins the database thread.
+    #[allow(dead_code)]
+    joiner: std::sync::Arc<ThreadJoiner>,
+}
+
+struct ThreadJoiner(std::sync::Mutex<Option<std::thread::JoinHandle<()>>>);
+
+impl Drop for ThreadJoiner {
+    fn drop(&mut self) {
+        if let Ok(mut handle) = self.0.lock()
+            && let Some(handle) = handle.take()
+        {
+            let _ = handle.join();
+        }
+    }
 }
 
 impl Db {
@@ -104,7 +124,7 @@ impl Db {
         let (ready_tx, ready_rx) = mpsc::channel::<Result<(), String>>();
         let path = path.to_path_buf();
 
-        std::thread::Builder::new()
+        let handle = std::thread::Builder::new()
             .name("velors-leveldb".into())
             .spawn(move || {
                 let mut db = match rusty_leveldb::DB::open(&path, bedrock_options()) {
@@ -145,7 +165,10 @@ impl Db {
             .recv()
             .map_err(|_| WorldError::Db("database thread died during open".into()))?
             .map_err(WorldError::Db)?;
-        Ok(Self { tx })
+        Ok(Self {
+            tx,
+            joiner: std::sync::Arc::new(ThreadJoiner(std::sync::Mutex::new(Some(handle)))),
+        })
     }
 
     fn round_trip<T>(

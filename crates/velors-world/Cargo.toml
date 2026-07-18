@@ -20,7 +20,10 @@ thiserror = { workspace = true }
 tempfile = { workspace = true }
 
 # Own lint table: chunk codecs pack fixed-width integers by the wire spec
-# (paletted-storage words, VarInt palette entries), bounded by construction.
+# (paletted-storage words, VarInt palette entries), bounded by construction;
+# the worldgen module is dense numeric noise/terrain math ported from vanilla
+# where lattice indices, single-letter math bindings, and int→float casts are
+# the natural form.
 [lints.rust]
 missing_docs = "warn"
 unsafe_code = "deny"
@@ -36,3 +39,7 @@ missing_panics_doc = "allow"
 cast_possible_truncation = "allow"
 cast_possible_wrap = "allow"
 cast_sign_loss = "allow"
+cast_precision_loss = "allow" # worldgen noise samples on int lattices → f32
+similar_names = "allow"       # min_region/max_region/main_region are the vanilla names
+many_single_char_names = "allow" # perlin math: x/y/z/a/b/t bindings
+struct_excessive_bools = "allow" # GenerationOptions mirrors config toggles

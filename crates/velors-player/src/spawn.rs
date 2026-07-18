@@ -98,6 +98,11 @@ impl SpawnSequence {
             },
             radius: u32::try_from(self.view_radius).unwrap_or(4) * 16,
         }));
+        // Generate the whole spawn ring in parallel before streaming, so the
+        // vanilla generator's per-chunk cost overlaps across worker threads
+        // instead of blocking the join one chunk at a time.
+        let threads = generation_threads(config);
+        let _ = world.preload(0, 0, self.view_radius, threads);
         self.chunk_packets(&mut out, world);
 
         out.push(packets::encode(&PlayStatus::PlayerSpawn));
@@ -156,7 +161,8 @@ impl SpawnSequence {
                         chunk_radius: granted,
                     }));
                     if granted > previous {
-                        // Stream the newly visible ring of chunks.
+                        // Generate the wider ring in parallel, then stream it.
+                        let _ = world.preload(0, 0, granted, generation_threads(config));
                         self.chunk_packets(&mut out, world);
                     }
                 }
@@ -266,6 +272,17 @@ impl SpawnSequence {
     /// True once the client reported itself spawned and initialized.
     pub fn is_initialized(&self) -> bool {
         self.initialized
+    }
+}
+
+/// Worker-thread count for parallel chunk generation: the configured
+/// `[performance] chunk-gen-threads`, or the available parallelism when 0.
+fn generation_threads(config: &VelorsConfig) -> usize {
+    let configured = config.performance.chunk_gen_threads as usize;
+    if configured > 0 {
+        configured
+    } else {
+        std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get)
     }
 }
 

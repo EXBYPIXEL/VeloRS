@@ -29,7 +29,7 @@ whose logic was informed by a specific project say so in their module-level doc 
 | [bedrock-crustaceans/raknet](https://github.com/bedrock-crustaceans/raknet) | Apache-2.0 | **Vendored** (commit `798654f`) into `velors-raknet` per the bedrock-rs usage policy, then fixed/hardened against RakLib behavior; original license retained in `crates/velors-raknet/LICENSE-APACHE` |
 | [Mojang/leveldb-mcpe](https://github.com/Mojang/leveldb-mcpe) | BSD-3-Clause | Bedrock's LevelDB fork; compressor ids (zlib 2, zlib-raw 4) traced via [Amulet-Team/leveldb-mcpe](https://github.com/Amulet-Team/leveldb-mcpe)'s maintained mirror (the Mojang repo is gone) |
 | [rusty-leveldb](https://github.com/dermesser/leveldb-rs) | MIT | Pure-Rust LevelDB used by `velors-world`, with Bedrock's compressors registered via its `CompressorList` |
-| [CloudburstMC/Nukkit](https://github.com/CloudburstMC/Nukkit) | GPL-3.0 | Legacy Bedrock server reference for world format & gameplay |
+| [CloudburstMC/Nukkit](https://github.com/CloudburstMC/Nukkit) | GPL-3.0 | Legacy Bedrock server reference for world format & gameplay; the `Normal` terrain generator, improved-Perlin/octave noise, `NukkitRandom`, ore veins, and biome heights guided `velors-world::generator` (logic re-implemented in Rust) |
 | [wiki.bedrock.dev](https://wiki.bedrock.dev) | CC BY 4.0 | Community Bedrock technical documentation |
 | [Mojang/bedrock-samples](https://github.com/Mojang/bedrock-samples) | Custom (Minecraft usage guidelines) | Canonical vanilla resource/behavior pack JSON schemas |
 | [Minecraft Creator Docs](https://learn.microsoft.com/en-us/minecraft/creator/) | — | Official addon & Script API documentation |
