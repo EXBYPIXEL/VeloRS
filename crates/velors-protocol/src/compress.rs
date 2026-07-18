@@ -38,6 +38,9 @@ pub enum CompressionError {
     /// Compressor/decompressor failure.
     #[error("compression i/o: {0}")]
     Io(#[from] std::io::Error),
+    /// Snappy block codec failure.
+    #[error("snappy: {0}")]
+    Snappy(#[from] snap::Error),
     /// The stream declared an algorithm we did not negotiate.
     #[error("unknown compression method id {0:#04x}")]
     UnknownMethod(u8),
@@ -86,10 +89,12 @@ impl Compression {
                 Ok(out)
             }
             Self::Snappy { .. } => {
-                let mut out = vec![ID_SNAPPY];
-                let mut encoder = snap::write::FrameEncoder::new(&mut out);
-                encoder.write_all(src)?;
-                drop(encoder);
+                // Bedrock uses the raw block format (no stream header), not the
+                // framed streaming format — see pmmp SnappyCompressor.
+                let body = snap::raw::Encoder::new().compress_vec(src)?;
+                let mut out = Vec::with_capacity(body.len() + 1);
+                out.push(ID_SNAPPY);
+                out.extend_from_slice(&body);
                 Ok(out)
             }
             Self::None => unreachable!("handled above"),
@@ -108,10 +113,12 @@ impl Compression {
                 Ok(out)
             }
             ID_SNAPPY => {
-                let mut out = Vec::with_capacity(body.len() * 2);
-                let decoder = snap::read::FrameDecoder::new(body);
-                read_capped(decoder, &mut out)?;
-                Ok(out)
+                // Raw block format: the uncompressed length is a varint prefix,
+                // so cap before allocating to keep the zip-bomb guard.
+                if snap::raw::decompress_len(body)? > MAX_DECOMPRESSED_SIZE {
+                    return Err(CompressionError::TooLarge);
+                }
+                Ok(snap::raw::Decoder::new().decompress_vec(body)?)
             }
             other => Err(CompressionError::UnknownMethod(other)),
         }
@@ -151,6 +158,25 @@ mod tests {
         let compressed = compression.compress(&data).unwrap();
         assert_eq!(compressed[0], ID_SNAPPY);
         assert_eq!(compression.decompress(&compressed).unwrap(), data);
+    }
+
+    #[test]
+    fn snappy_uses_the_raw_block_format() {
+        // Bedrock clients send raw snappy blocks; the body after the id byte
+        // must decode with the raw decoder (the framed decoder would need a
+        // `sNaPpY` stream header). Guards the real-client login path.
+        let compression = Compression::Snappy { threshold: 16 };
+        let data = b"velors raw snappy block format check".repeat(20);
+        let compressed = compression.compress(&data).unwrap();
+        let body = &compressed[1..];
+        let decoded = snap::raw::Decoder::new().decompress_vec(body).unwrap();
+        assert_eq!(decoded, data);
+
+        // And a raw block produced independently decodes through our path.
+        let raw = snap::raw::Encoder::new().compress_vec(&data).unwrap();
+        let mut framed = vec![ID_SNAPPY];
+        framed.extend_from_slice(&raw);
+        assert_eq!(compression.decompress(&framed).unwrap(), data);
     }
 
     #[test]
