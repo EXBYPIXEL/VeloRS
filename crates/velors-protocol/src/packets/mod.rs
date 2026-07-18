@@ -11,9 +11,9 @@ pub mod types;
 mod world;
 
 pub use gameplay::{
-    InventoryAction, InventoryTransaction, ItemStackWrapper, PlayerAction, ReleaseItemData,
-    TransactionData, UpdateBlock, UseItemData, UseItemOnEntityData, action_source, player_action,
-    update_flags, use_item_action,
+    InventoryAction, InventoryTransaction, ItemStackWrapper, PlayerAction, PlayerAuthInput,
+    ReleaseItemData, TransactionData, UpdateBlock, UseItemData, UseItemOnEntityData, action_source,
+    player_action, update_flags, use_item_action,
 };
 pub use login_flow::*;
 pub use start_game::{GameRule, GameRuleValue, ItemTypeEntry, StartGame};

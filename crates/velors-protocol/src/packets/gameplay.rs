@@ -9,8 +9,37 @@
 use std::io::{Read, Write};
 
 use super::GamePacket;
-use super::types::{BlockPos, Vec3f};
+use super::types::{BlockPos, Vec2f, Vec3f};
 use crate::codec::{self, CodecError};
+
+/// Server-authoritative movement input (protocol 766, id 144), sent every
+/// client tick. Velors decodes only the leading movement fields it acts on —
+/// rotation and position; the input bitset and the item/stack/vehicle tails are
+/// intentionally left unparsed until those systems are wired (a partial decode
+/// is safe: each packet is length-delimited by the batch splitter).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PlayerAuthInput {
+    /// Pitch (`x`) and yaw (`z`), degrees.
+    pub rotation: Vec2f,
+    /// Absolute player position.
+    pub position: Vec3f,
+}
+
+impl GamePacket for PlayerAuthInput {
+    const ID: u32 = 144;
+
+    fn encode_body<W: Write>(&self, w: &mut W) -> Result<(), CodecError> {
+        self.rotation.encode(w)?;
+        self.position.encode(w)
+    }
+
+    fn decode_body<R: Read>(r: &mut R) -> Result<Self, CodecError> {
+        Ok(Self {
+            rotation: Vec2f::decode(r)?,
+            position: Vec3f::decode(r)?,
+        })
+    }
+}
 
 /// Tells clients a block changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

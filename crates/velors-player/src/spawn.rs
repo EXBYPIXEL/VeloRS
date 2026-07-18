@@ -11,13 +11,15 @@
 //! answered with `UpdateBlock` — sending the *server's* resulting state also
 //! corrects rejected client predictions.
 
+use std::collections::HashSet;
+
 use velors_config::{Difficulty, GameMode, VelorsConfig};
 use velors_protocol::packets::{
     self, BiomeDefinitionList, BlockPos, ChunkRadiusUpdated, CreativeContent, GamePacket, GameRule,
     GameRuleValue, InventoryTransaction, LevelChunk, NetworkChunkPublisherUpdate, PacketHeader,
-    PlayStatus, PlayerAction, RequestChunkRadius, SetLocalPlayerAsInitialized, SetTime,
-    SignedBlockPos, StartGame, TransactionData, UpdateBlock, Vec3f, player_action, update_flags,
-    use_item_action,
+    PlayStatus, PlayerAction, PlayerAuthInput, RequestChunkRadius, SetLocalPlayerAsInitialized,
+    SetTime, SignedBlockPos, StartGame, TransactionData, UpdateBlock, Vec3f, player_action,
+    update_flags, use_item_action,
 };
 use velors_registry::{RuntimeId, biome, block};
 use velors_world::World;
@@ -34,6 +36,12 @@ pub struct SpawnSequence {
     pub entity_id: i64,
     view_radius: i32,
     initialized: bool,
+    /// Last known player position (updated from `PlayerAuthInput`).
+    position: Vec3f,
+    /// The chunk the view is currently centered on, if any chunks were streamed.
+    center_chunk: Option<(i32, i32)>,
+    /// Chunks already sent to this client, so movement only streams new ones.
+    sent_chunks: HashSet<(i32, i32)>,
 }
 
 /// Packets to send, produced by spawn-sequence steps.
@@ -46,6 +54,13 @@ impl SpawnSequence {
             entity_id,
             view_radius: 4,
             initialized: false,
+            position: Vec3f {
+                x: 0.5,
+                y: SPAWN_Y,
+                z: 0.5,
+            },
+            center_chunk: None,
+            sent_chunks: HashSet::new(),
         }
     }
 
@@ -104,17 +119,22 @@ impl SpawnSequence {
         // instead of blocking the join one chunk at a time.
         let threads = generation_threads(config);
         let _ = world.preload(0, 0, self.view_radius, threads);
-        self.chunk_packets(&mut out, world);
+        self.center_chunk = Some((0, 0));
+        self.stream_new_chunks(0, 0, &mut out, world);
 
         out.push(packets::encode(&PlayStatus::PlayerSpawn));
         SpawnPackets(out)
     }
 
-    /// Streams the chunks around spawn within the current radius.
-    fn chunk_packets(&self, out: &mut Vec<Vec<u8>>, world: &mut World) {
+    /// Streams every chunk within the view radius of `(cx, cz)` that has not been
+    /// sent yet, recording each so a moving player only ever receives new chunks.
+    fn stream_new_chunks(&mut self, cx: i32, cz: i32, out: &mut Vec<Vec<u8>>, world: &mut World) {
         let radius = self.view_radius;
-        for x in -radius..=radius {
-            for z in -radius..=radius {
+        for x in (cx - radius)..=(cx + radius) {
+            for z in (cz - radius)..=(cz + radius) {
+                if !self.sent_chunks.insert((x, z)) {
+                    continue; // already sent to this client
+                }
                 // A chunk that fails to load (storage error) is sent as void
                 // rather than killing the join.
                 let (count, payload) = if let Ok(chunk) = world.chunk(x, z) {
@@ -163,14 +183,20 @@ impl SpawnSequence {
                     }));
                     if granted > previous {
                         // Generate the wider ring in parallel, then stream it.
-                        let _ = world.preload(0, 0, granted, generation_threads(config));
-                        self.chunk_packets(&mut out, world);
+                        let (cx, cz) = self.center_chunk.unwrap_or((0, 0));
+                        let _ = world.preload(cx, cz, granted, generation_threads(config));
+                        self.stream_new_chunks(cx, cz, &mut out, world);
                     }
                 }
             }
             SetLocalPlayerAsInitialized::ID => {
                 if SetLocalPlayerAsInitialized::decode_body(&mut cursor).is_ok() {
                     self.initialized = true;
+                }
+            }
+            PlayerAuthInput::ID => {
+                if let Ok(input) = PlayerAuthInput::decode_body(&mut cursor) {
+                    self.on_move(input.position, config, world, &mut out);
                 }
             }
             PlayerAction::ID => {
@@ -270,10 +296,49 @@ impl SpawnSequence {
         }));
     }
 
+    /// Tracks the player's position; when they cross into a new chunk, moves the
+    /// chunk-publish center and streams the newly visible chunks so the world
+    /// loads as the player walks/flies.
+    fn on_move(
+        &mut self,
+        position: Vec3f,
+        config: &VelorsConfig,
+        world: &mut World,
+        out: &mut Vec<Vec<u8>>,
+    ) {
+        self.position = position;
+        let (cx, cz) = (chunk_of(position.x), chunk_of(position.z));
+        if self.center_chunk == Some((cx, cz)) {
+            return;
+        }
+        self.center_chunk = Some((cx, cz));
+        out.push(packets::encode(&NetworkChunkPublisherUpdate {
+            position: SignedBlockPos {
+                x: cx * 16,
+                y: SPAWN_BLOCK_Y,
+                z: cz * 16,
+            },
+            radius: u32::try_from(self.view_radius).unwrap_or(4) * 16,
+        }));
+        let _ = world.preload(cx, cz, self.view_radius, generation_threads(config));
+        self.stream_new_chunks(cx, cz, out, world);
+    }
+
+    /// The player's last known position.
+    pub fn position(&self) -> Vec3f {
+        self.position
+    }
+
     /// True once the client reported itself spawned and initialized.
     pub fn is_initialized(&self) -> bool {
         self.initialized
     }
+}
+
+/// The chunk coordinate that contains a world block X or Z coordinate.
+#[allow(clippy::cast_possible_truncation)] // float→int saturates; positions are bounded
+fn chunk_of(coord: f32) -> i32 {
+    (coord.floor() as i32).div_euclid(16)
 }
 
 /// The StartGame item table, mapped from the item registry into the wire type.
@@ -622,6 +687,50 @@ mod tests {
             world.block(8, VOID_PLATFORM_Y, 7).unwrap().unwrap(),
             block::STONE,
             "nothing changed server-side"
+        );
+    }
+
+    #[test]
+    fn moving_into_new_chunks_streams_them_once() {
+        let config = VelorsConfig::default();
+        let mut world = world();
+        let mut spawn = SpawnSequence::new(1);
+        let _ = spawn.initial_packets(&config, &mut world);
+
+        // Walk far along +x into fresh chunks.
+        let far = packets::encode(&PlayerAuthInput {
+            rotation: velors_protocol::packets::Vec2f { x: 0.0, z: 0.0 },
+            position: Vec3f {
+                x: 512.0,
+                y: SPAWN_Y,
+                z: 0.0,
+            },
+        });
+        let replies = spawn.handle_packet(&far, &config, &mut world);
+        let ids = decode_ids(&replies);
+        assert!(
+            ids.contains(&NetworkChunkPublisherUpdate::ID),
+            "republishes the view center"
+        );
+        assert!(
+            ids.iter().filter(|&&id| id == LevelChunk::ID).count() > 0,
+            "streams the newly visible chunks"
+        );
+        assert!((spawn.position().x - 512.0).abs() < 1e-6);
+
+        // Staying in the same chunk streams nothing new.
+        let same = packets::encode(&PlayerAuthInput {
+            rotation: velors_protocol::packets::Vec2f { x: 0.0, z: 0.0 },
+            position: Vec3f {
+                x: 513.0,
+                y: SPAWN_Y,
+                z: 1.0,
+            },
+        });
+        let replies = spawn.handle_packet(&same, &config, &mut world);
+        assert!(
+            replies.0.is_empty(),
+            "no new chunks when staying in the same chunk"
         );
     }
 
