@@ -155,7 +155,7 @@ pub struct StartGame {
     pub bonus_chest: bool,
     /// Start-map enabled.
     pub map_enabled: bool,
-    /// Player permission level (u8: 0 visitor … 3 custom).
+    /// Player permission level (0 visitor … 3 custom; signed varint on the wire).
     pub permission_level: u8,
     /// Server chunk tick radius.
     pub server_chunk_tick_range: i32,
@@ -399,7 +399,8 @@ impl GamePacket for StartGame {
         codec::write_bool(w, self.experiments_previously_used)?;
         codec::write_bool(w, self.bonus_chest)?;
         codec::write_bool(w, self.map_enabled)?;
-        codec::write_u8(w, self.permission_level)?;
+        // PlayerPermissionLevel is a signed varint (enum_repr i32, var), not a byte.
+        codec::write_var_i32(w, i32::from(self.permission_level))?;
         codec::write_i32_le(w, self.server_chunk_tick_range)?;
         codec::write_bool(w, self.has_locked_behavior_pack)?;
         codec::write_bool(w, self.has_locked_resource_pack)?;
@@ -496,7 +497,7 @@ impl GamePacket for StartGame {
         let experiments_previously_used = codec::read_bool(r)?;
         let bonus_chest = codec::read_bool(r)?;
         let map_enabled = codec::read_bool(r)?;
-        let permission_level = codec::read_u8(r)?;
+        let permission_level = u8::try_from(codec::read_var_i32(r)?).unwrap_or(0);
         let server_chunk_tick_range = codec::read_i32_le(r)?;
         let has_locked_behavior_pack = codec::read_bool(r)?;
         let has_locked_resource_pack = codec::read_bool(r)?;
@@ -635,5 +636,67 @@ impl GamePacket for StartGame {
             server_controlled_sound,
             item_table,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::packets::{PacketHeader, encode};
+    use std::io::Cursor;
+
+    fn sample() -> StartGame {
+        let mut sg = StartGame::for_world(
+            7,
+            7,
+            1,
+            0,
+            2,
+            Vec3f {
+                x: 0.5,
+                y: 66.0,
+                z: 0.5,
+            },
+            BlockPos { x: 0, y: 66, z: 0 },
+            12345,
+            "world".into(),
+            vec![GameRule {
+                name: "showcoordinates".into(),
+                editable: false,
+                value: GameRuleValue::Bool(true),
+            }],
+            true,
+        );
+        sg.permission_level = 2; // operator
+        sg.item_table = vec![ItemTypeEntry {
+            string_id: "minecraft:stone".into(),
+            numeric_id: 1,
+            component_based: false,
+        }];
+        sg
+    }
+
+    #[test]
+    fn start_game_roundtrips_every_field() {
+        let sg = sample();
+        let wire = encode(&sg);
+        let mut cursor = Cursor::new(wire.as_slice());
+        let header = PacketHeader::decode(&mut cursor).unwrap();
+        assert_eq!(header.id, StartGame::ID);
+        let decoded = StartGame::decode_body(&mut cursor).unwrap();
+        assert_eq!(decoded, sg);
+        assert_eq!(cursor.position() as usize, wire.len(), "no trailing bytes");
+    }
+
+    #[test]
+    fn permission_level_is_a_signed_varint() {
+        // Operator (2) must encode as zigzag varint 0x04, not the raw byte 0x02
+        // — PlayerPermissionLevel is enum_repr i32 / var (bedrock-rs v766).
+        let mut body = Vec::new();
+        let sg = sample();
+        sg.encode_body(&mut body).unwrap();
+        let mut cursor = Cursor::new(body.as_slice());
+        let decoded = StartGame::decode_body(&mut cursor).unwrap();
+        assert_eq!(decoded.permission_level, 2);
     }
 }
