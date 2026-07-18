@@ -8,7 +8,9 @@
 //! `SHA256(salt ‖ shared_secret)` — see [`crate::encrypt`].
 
 use base64::Engine as _;
-use base64::engine::general_purpose::{STANDARD as B64, URL_SAFE_NO_PAD as B64URL};
+use base64::engine::general_purpose::{
+    STANDARD as B64, STANDARD_NO_PAD as B64_STD_NOPAD, URL_SAFE_NO_PAD as B64URL,
+};
 use p384::ecdsa::signature::Signer as _;
 use p384::ecdsa::{Signature, SigningKey};
 use p384::pkcs8::{DecodePublicKey as _, EncodePublicKey as _};
@@ -76,8 +78,11 @@ impl ServerHandshakeKey {
             "alg": "ES384",
             "x5u": self.public_der_b64,
         });
+        // The salt value is standard-base64 (no padding), per gophertunnel's
+        // RawStdEncoding — a real client decodes it as standard base64, so the
+        // url-safe alphabet would desync the derived key.
         let payload = serde_json::json!({
-            "salt": B64URL.encode(salt),
+            "salt": B64_STD_NOPAD.encode(salt),
         });
         let signing_input = format!(
             "{}.{}",
@@ -113,9 +118,12 @@ mod tests {
 
         /// Replays the client's half: verify the JWT, derive the same cipher.
         fn derive(&self, server: &ServerHandshakeKey, token: &str) -> Encryption {
-            // The client verifies the JWT with the server public key it carries.
+            // The client verifies the JWT with the server public key it carries,
+            // then decodes the salt as standard base64 (trimming any padding),
+            // exactly as gophertunnel's client does.
             let claims = verify_client_data(token, &server.public_der_b64).unwrap();
-            let salt = B64URL.decode(claims["salt"].as_str().unwrap()).unwrap();
+            let salt_b64 = claims["salt"].as_str().unwrap().trim_end_matches('=');
+            let salt = B64_STD_NOPAD.decode(salt_b64).unwrap();
 
             let server_public =
                 p384::PublicKey::from_public_key_der(&B64.decode(&server.public_der_b64).unwrap())
@@ -141,6 +149,24 @@ mod tests {
         assert_eq!(client_cipher.decrypt(&wire).unwrap(), b"hello client");
         let wire = client_cipher.encrypt(b"hello server");
         assert_eq!(server_cipher.decrypt(&wire).unwrap(), b"hello server");
+    }
+
+    #[test]
+    fn salt_uses_the_standard_base64_alphabet() {
+        // All-ones bytes encode to '/' groups in standard base64 and '_' in
+        // url-safe; a real client decodes the salt as standard, so it must never
+        // carry url-safe characters.
+        let server = ServerHandshakeKey::generate();
+        let token = server.handshake_jwt(&[0xFF; 16]);
+        let payload = token.split('.').nth(1).unwrap();
+        let json: serde_json::Value =
+            serde_json::from_slice(&B64URL.decode(payload).unwrap()).unwrap();
+        let salt = json["salt"].as_str().unwrap();
+        assert!(
+            !salt.contains('-') && !salt.contains('_'),
+            "salt must use the standard alphabet, got {salt}"
+        );
+        assert_eq!(B64_STD_NOPAD.decode(salt).unwrap(), vec![0xFF; 16]);
     }
 
     #[test]
