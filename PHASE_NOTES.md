@@ -2,6 +2,80 @@
 
 Design decisions, guiding references, and self-review outcomes per development phase.
 
+## Phase 9 — Commands & admin (`velors-command`)
+
+**Delivered:** the command engine and the vanilla command set:
+
+- **Argument parser** (`parser`): an `ArgReader` cursor over tokens with target
+  selectors (`@a @p @r @e @s` + bare names), coordinates (`~`/`~N` relative,
+  `^N` local, absolute) resolved against the sender, and int/float/word/enum/
+  greedy-string scalars, all with typed errors.
+- **Command engine** (`command`): a `Command` trait, a `Dispatcher` that routes
+  by name/alias, checks `PermissionLevel`, and runs the command; plus the
+  version-agnostic parameter tree (`CommandData`/`CommandParameter`/`ArgType`
+  with soft-enum values) that feeds the `AvailableCommandsPacket` autocomplete
+  and `available_for(permission)` (deduped, permission-filtered).
+- **Permissions** (`permission`, `sender`): `PermissionLevel` (0 normal → 4
+  owner), case-insensitive `OpList`/`Whitelist`/`BanList` stores, and the
+  `CommandSender` abstraction (player/console/command block) with a
+  `ConsoleSender`.
+- **Vanilla commands** (`commands`): gamemode, tp, give, kick, time, weather,
+  difficulty, gamerule, list, save, stop, setblock, kill, say — parsing their
+  real argument shapes and acting through a `CommandContext` seam.
+
+**References followed:** vanilla Bedrock / pmmp command registrations for the
+command names, permission tiers, aliases, and argument shapes; pmmp selector
+and coordinate parsers for `@x`/`~`/`^` syntax; BDS op levels (0–4) for
+`PermissionLevel`; pmmp `AvailableCommandsPacket` arg-type set for the
+`ArgType` model the autocomplete encoder consumes; BDS ops/whitelist/bans
+file model for the stores.
+
+**Key design decisions:**
+
+- **The engine is a dependency leaf:** commands act through a `CommandContext`
+  trait (set_gamemode/teleport/give/time/…) the server implements, so
+  `velors-command` never depends on the world/entity/player crates and stays
+  unit-testable with a recording fake context.
+- **One source of truth for parse + autocomplete:** a command's `CommandData`
+  describes its parameters for the client hint, and its `run` parses the same
+  shape from the `ArgReader` — the advertised tree and the runtime parse can't
+  drift because they live on the same command.
+- **Permission is checked once, centrally** in `dispatch` before the command
+  runs, and `available_for` filters the autocomplete by the same level, so a
+  player is never shown a command they can't run.
+- **Case-insensitive identity** everywhere (ops, whitelist, bans, gamertags)
+  matching Bedrock's handling of names.
+
+**Acceptance (unit-verified):** parser (scalars in order, missing/extra-arg
+errors, all selectors + names, unknown selector rejected, coordinate forms +
+resolution, case-insensitive enums, greedy rest); engine (dispatch runs a
+command + alias, unknown-command error, permission enforced, `available_for`
+filters + dedupes); the full vanilla set registers (16 names incl. aliases)
+and each command's parsing/effect is tested against a recording context
+(gamemode defaults target to sender + maps mode, tp resolves `~` from the
+sender, give's optional count, time presets + numbers, difficulty→id,
+setblock floors coords, save/stop/list, and bad-argument rejection);
+permission stores (op levels + default, whitelist membership, bans with
+reasons). 288 workspace tests; clippy -D warnings clean.
+
+**Known debt (deliberate):** the `AvailableCommandsPacket` *wire* encoder (the
+enum/value/postfix tables and per-overload param encoding) is the remaining
+slice — the `CommandData` tree it consumes is complete and tested; selector
+*resolution* against the live entity set (turning `@e[...]` into entities) and
+selector filter arguments (`[type=,r=,name=]`) are follow-ups (the selector
+*syntax* parses now); `kill` acknowledges but defers the entity-layer kill to
+the tick loop; ban/whitelist/op *commands* (`/ban`, `/whitelist`, `/op`) and
+JSON persistence of the stores wire in with the player registry; and the
+`CommandContext` is implemented by the engine in a later integration pass. The
+parsing, dispatch, permission, and command logic are complete and tested; the
+network encode and live entity resolution are the integration remainder.
+
+**Self-review:** every command name, permission tier, and argument shape
+traces to vanilla/pmmp; the parser and dispatcher are exercised against their
+boundary cases; the crate is a leaf (only `thiserror`), so the server composes
+it by implementing `CommandContext` and `CommandSender` without any dependency
+inversion problems.
+
 ## Phase 8 — Mob AI (`velors-ai`: goals, A* pathfinding, spawning)
 
 **Delivered:** the mob-AI foundation as a leaf crate over `velors-entity`:

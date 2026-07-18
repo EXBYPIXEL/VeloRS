@@ -1447,6 +1447,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "velors-command"
+version = "0.1.0"
+dependencies = [
+ "thiserror",
+]
+
+[[package]]
 name = "velors-config"
 version = "0.1.0"
 dependencies = [
