@@ -35,6 +35,9 @@ const EYE_HEIGHT: f32 = 1.62;
 /// trips (creative fast-fly peaks near 1 blk/tick; walking base is 0.5).
 const FLIGHT_BASE_SPEED: f64 = 2.0;
 const WALK_BASE_SPEED: f64 = 0.5;
+/// Inputs accepted without validation right after spawn/teleport, while the
+/// client settles onto the surface (pmmp's `forceMoveSync` grace window).
+const SPAWN_GRACE_INPUTS: u32 = 60;
 
 /// The spawning player's state, produced at login completion and driven by
 /// [`SpawnSequence`].
@@ -51,6 +54,8 @@ pub struct SpawnSequence {
     center_chunk: Option<(i32, i32)>,
     /// Chunks already sent to this client, so movement only streams new ones.
     sent_chunks: HashSet<(i32, i32)>,
+    /// Remaining post-spawn inputs to accept without anti-cheat validation.
+    settle_inputs: u32,
 }
 
 /// Packets to send, produced by spawn-sequence steps.
@@ -71,6 +76,7 @@ impl SpawnSequence {
             rotation: Vec2f { x: 0.0, z: 0.0 },
             center_chunk: None,
             sent_chunks: HashSet::new(),
+            settle_inputs: 0,
         }
     }
 
@@ -81,6 +87,21 @@ impl SpawnSequence {
     pub fn initial_packets(&mut self, config: &VelorsConfig, world: &mut World) -> SpawnPackets {
         let mut out = Vec::new();
 
+        // Spawn on the actual generated surface at (0,0) — standing on top of the
+        // highest block — instead of a fixed height that could be underground.
+        let spawn_block_y = world
+            .surface_y(0, 0)
+            .ok()
+            .flatten()
+            .map_or(SPAWN_BLOCK_Y, |y| y + 1);
+        let spawn = Vec3f {
+            x: 0.5,
+            y: block_y_to_f32(spawn_block_y),
+            z: 0.5,
+        };
+        self.position = spawn;
+        self.settle_inputs = SPAWN_GRACE_INPUTS;
+
         let gamemode = protocol_gamemode(config.world.default_gamemode);
         let mut start_game = StartGame::for_world(
             self.entity_id,
@@ -88,14 +109,10 @@ impl SpawnSequence {
             gamemode,
             gamemode,
             protocol_difficulty(config.world.difficulty),
-            Vec3f {
-                x: 0.5,
-                y: SPAWN_Y,
-                z: 0.5,
-            },
+            spawn,
             BlockPos {
                 x: 0,
-                y: SPAWN_BLOCK_Y,
+                y: spawn_block_y,
                 z: 0,
             },
             world.level_dat().seed().cast_unsigned(),
@@ -119,7 +136,7 @@ impl SpawnSequence {
         out.push(packets::encode(&NetworkChunkPublisherUpdate {
             position: SignedBlockPos {
                 x: 0,
-                y: SPAWN_BLOCK_Y,
+                y: spawn_block_y,
                 z: 0,
             },
             radius: u32::try_from(self.view_radius).unwrap_or(4) * 16,
@@ -328,7 +345,11 @@ impl SpawnSequence {
             z: eye.z,
         };
 
-        if self.movement_rejected(feet, config) {
+        // While settling after spawn/teleport, accept without validation so the
+        // client can reconcile its predicted position without being snapped back.
+        if self.settle_inputs > 0 {
+            self.settle_inputs -= 1;
+        } else if self.movement_rejected(feet, config) {
             out.push(self.correction_packet());
             return;
         }
@@ -429,6 +450,12 @@ impl SpawnSequence {
 #[allow(clippy::cast_possible_truncation)] // float→int saturates; positions are bounded
 fn chunk_of(coord: f32) -> i32 {
     (coord.floor() as i32).div_euclid(16)
+}
+
+/// Widens a world block Y into an `f32` spawn coordinate (Y is small, lossless).
+#[allow(clippy::cast_precision_loss)]
+fn block_y_to_f32(y: i32) -> f32 {
+    y as f32
 }
 
 /// Whether all components of a position are finite (rejects NaN/INF spoofing).
@@ -811,6 +838,7 @@ mod tests {
         let mut world = world();
         let mut spawn = SpawnSequence::new(1);
         let _ = spawn.initial_packets(&config, &mut world);
+        spawn.settle_inputs = 0; // exercise the real validation/streaming path
 
         // Move far along +x into fresh chunks (eye position; feet = y - 1.62).
         let replies = spawn.handle_packet(&auth_input(512.0, SPAWN_Y, 0.0), &config, &mut world);
@@ -843,6 +871,7 @@ mod tests {
         let mut world = world();
         let mut spawn = SpawnSequence::new(1);
         let _ = spawn.initial_packets(&config, &mut world);
+        spawn.settle_inputs = 0; // past the post-spawn grace window
         let start = spawn.position();
 
         // A 400-block single-tick jump is an obvious speed hack.
