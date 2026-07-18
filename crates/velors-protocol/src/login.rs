@@ -211,7 +211,27 @@ pub fn verify_login_chain(
         return Err(LoginError::BadChainLength(blob.chain.len()));
     }
 
-    let root = anchor.key_b64();
+    match verify_chain(&blob, anchor.key_b64(), now) {
+        Ok(verified) => {
+            if require_xbox && !verified.xbox_authenticated {
+                return Err(LoginError::NotXboxAuthenticated);
+            }
+            Ok(verified)
+        }
+        // Online mode demands a fully verified, Mojang-anchored chain.
+        Err(e) if require_xbox => Err(e),
+        // Offline mode (`online-mode = false`) trusts the client's claimed
+        // identity, so a self-signed or otherwise-unverifiable chain is accepted
+        // — identity is read from the last token without verifying signatures.
+        // The caller logs the reason; the returned login is never Xbox-authed.
+        Err(_) => identity_from_chain_unverified(&blob),
+    }
+}
+
+/// Walks the chain, verifying every signature and lifetime and detecting the
+/// Mojang anchor. Returns the identity from the last token; `xbox_authenticated`
+/// is true iff some token was signed by the trust anchor.
+fn verify_chain(blob: &IdentityBlob, root: &str, now: i64) -> Result<VerifiedLogin, LoginError> {
     let mut xbox_authenticated = false;
     let mut expected_key: Option<String> = None;
     let mut last_claims: Option<ChainClaims> = None;
@@ -241,10 +261,6 @@ pub fn verify_login_chain(
         last_claims = Some(jwt.claims);
     }
 
-    if require_xbox && !xbox_authenticated {
-        return Err(LoginError::NotXboxAuthenticated);
-    }
-
     let claims = last_claims.expect("chain verified non-empty");
     let extra = claims.extra_data.ok_or(LoginError::MissingClaims)?;
     let identity_public_key = claims
@@ -257,6 +273,25 @@ pub fn verify_login_chain(
         uuid: extra.identity,
         identity_public_key,
         xbox_authenticated,
+    })
+}
+
+/// Reads the player's identity from the last token without verifying any
+/// signature — the offline-mode path, where the server trusts the client.
+fn identity_from_chain_unverified(blob: &IdentityBlob) -> Result<VerifiedLogin, LoginError> {
+    let last = blob.chain.last().ok_or(LoginError::BadChainLength(0))?;
+    let jwt = split_jwt(last)?;
+    let extra = jwt.claims.extra_data.ok_or(LoginError::MissingClaims)?;
+    let identity_public_key = jwt
+        .claims
+        .identity_public_key
+        .ok_or(LoginError::MissingClaims)?;
+    Ok(VerifiedLogin {
+        xuid: extra.xuid,
+        display_name: extra.display_name,
+        uuid: extra.identity,
+        identity_public_key,
+        xbox_authenticated: false,
     })
 }
 
@@ -452,15 +487,19 @@ mod tests {
         let forged = parts.join(".");
         blob["chain"][2] = serde_json::Value::String(forged);
 
+        let blob_str = blob.to_string();
+        let anchor = TrustAnchor::Key(root.public_b64.clone());
         assert!(matches!(
-            verify_login_chain(
-                &blob.to_string(),
-                &TrustAnchor::Key(root.public_b64.clone()),
-                true,
-                NOW
-            ),
+            verify_login_chain(&blob_str, &anchor, true, NOW),
             Err(LoginError::BadSignature)
         ));
+
+        // Offline mode (require_xbox = false) trusts the client: the same
+        // signature-invalid chain is accepted, identity read from the last token.
+        let login = verify_login_chain(&blob_str, &anchor, false, NOW)
+            .expect("offline mode accepts unverified chains");
+        assert!(!login.xbox_authenticated);
+        assert_eq!(login.display_name, "Mallory");
     }
 
     #[test]

@@ -149,12 +149,12 @@ pub const SCHEMA: &[KeyMeta] = &[
     key(
         "server.xbox-auth",
         Restart,
-        "Require Xbox Live authentication.",
+        "Require Xbox Live authentication (default off for LAN; true for production).",
     ),
     key(
         "server.online-mode",
         Restart,
-        "Verify login chains against Mojang's root key.",
+        "Verify login chains against Mojang's root key (default off for LAN; true for production).",
     ),
     key("server.view-distance", Soft, "View distance in chunks."),
     key(

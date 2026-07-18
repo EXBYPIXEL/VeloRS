@@ -44,8 +44,11 @@ impl Default for ServerConfig {
             motd: "A Velors Server".into(),
             sub_motd: "velors.dev".into(),
             max_players: 100,
-            xbox_auth: true,
-            online_mode: true,
+            // Default off for LAN/dev bring-up so a fresh server is joinable
+            // without an Xbox-Live-authenticated client; set both true for a
+            // public/production server that must authenticate players.
+            xbox_auth: false,
+            online_mode: false,
             view_distance: 10,
             tick_rate: 20,
             language: "en_US".into(),

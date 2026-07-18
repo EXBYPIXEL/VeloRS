@@ -170,9 +170,14 @@ impl LoginSequence {
         };
 
         // The client-data JWT must be signed by the chain-verified identity key.
+        // In offline mode the identity is already trusted, so a failure here is
+        // logged but not fatal (the skin/locale blob is non-security-critical).
         if let Err(e) = login::verify_client_data(&login.client, &verified.identity_public_key) {
-            tracing::warn!("client data rejected: {e}");
-            return self.disconnect("Client data verification failed");
+            if self.config.require_xbox {
+                tracing::warn!("client data rejected: {e}");
+                return self.disconnect("Client data verification failed");
+            }
+            tracing::warn!("offline mode: accepting unverified client data ({e})");
         }
 
         let identity_key = verified.identity_public_key.clone();

@@ -201,6 +201,7 @@ mod tests {
     fn proxied_session_disables_xbox_and_encryption() {
         let mut config = VelorsConfig::default();
         config.server.xbox_auth = true;
+        config.server.online_mode = true;
         config.network.encryption = true;
 
         let direct = login_config(&config, false);
