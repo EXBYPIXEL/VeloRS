@@ -11,7 +11,9 @@
 pub mod biome;
 pub mod block;
 pub mod block_table;
+pub mod item;
 
 pub use biome::{BiomeId, definition_list_nbt};
 pub use block::RuntimeId;
 pub use block_table::{BlockState, BlockTable};
+pub use item::{ItemTable, ItemType, ItemTypeEntry};

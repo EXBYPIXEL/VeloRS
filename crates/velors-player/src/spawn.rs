@@ -57,7 +57,7 @@ impl SpawnSequence {
         let mut out = Vec::new();
 
         let gamemode = protocol_gamemode(config.world.default_gamemode);
-        let start_game = StartGame::for_world(
+        let mut start_game = StartGame::for_world(
             self.entity_id,
             self.entity_id.unsigned_abs(),
             gamemode,
@@ -81,6 +81,7 @@ impl SpawnSequence {
                 velors_config::MovementAuthority::ClientAuth
             ),
         );
+        start_game.item_table = item_table();
         out.push(packets::encode(&start_game));
 
         out.push(packets::encode(&BiomeDefinitionList {
@@ -273,6 +274,19 @@ impl SpawnSequence {
     pub fn is_initialized(&self) -> bool {
         self.initialized
     }
+}
+
+/// The StartGame item table, mapped from the item registry into the wire type.
+fn item_table() -> Vec<velors_protocol::packets::ItemTypeEntry> {
+    velors_registry::ItemTable::global()
+        .start_game_entries()
+        .into_iter()
+        .map(|entry| velors_protocol::packets::ItemTypeEntry {
+            string_id: entry.string_id,
+            numeric_id: entry.numeric_id,
+            component_based: entry.component_based,
+        })
+        .collect()
 }
 
 /// Worker-thread count for parallel chunk generation: the configured

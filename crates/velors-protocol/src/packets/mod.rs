@@ -16,7 +16,7 @@ pub use gameplay::{
     update_flags, use_item_action,
 };
 pub use login_flow::*;
-pub use start_game::{GameRule, GameRuleValue, StartGame};
+pub use start_game::{GameRule, GameRuleValue, ItemTypeEntry, StartGame};
 pub use types::{BlockPos, SignedBlockPos, Vec2f, Vec3f};
 pub use world::{
     BiomeDefinitionList, ChunkRadiusUpdated, CreativeContent, LevelChunk,

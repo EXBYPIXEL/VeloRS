@@ -2,6 +2,102 @@
 
 Design decisions, guiding references, and self-review outcomes per development phase.
 
+## Phase 6 — Entities, items & inventories (`velors-entity`, `velors-inventory`, item table)
+
+**Delivered:** the ECS entity core and the server-side inventory model, plus
+the item registry wired into StartGame so the client receives a real item
+table. New crates:
+
+- **`velors-registry::item`** — the full 1.21.50 item table (1788 items,
+  vendored gzipped minecraft-data `items.json`): string id ↔ network numeric
+  id, max stack size, and the StartGame `ItemTypeEntry` list. StartGame now
+  carries and encodes this table (was an empty count).
+- **`velors-inventory`** — `ItemStack` with vanilla stacking rules (id + meta
+  + NBT gate merges, capped at the item's max stack); `Inventory` slot store
+  with merge-then-fill `add`; the `ContainerType` set covering every vanilla
+  UI (chest, workbench, furnace family, anvil, grindstone, enchanting,
+  smithing, loom, stonecutter, cartography, brewing, beacon, trading,
+  dispenser/dropper/hopper, ...) with server-side slot counts;
+  `PlayerInventory` (36 main incl. hotbar, 4 armor, offhand, cursor);
+  `RecipeBook` with shaped/shapeless matching (bootstrap vanilla recipes);
+  and the `TransactionContext` engine that applies `ItemStackRequest`-style
+  actions (take/place/swap/drop/destroy/craft) atomically — validated on a
+  scratch copy, committed only if every action succeeds.
+- **`velors-entity`** — hecs-backed ECS: components (position, velocity,
+  rotation, health, kind, network ids), the `EntityMetadata` map (flags +
+  typed properties, deterministic wire order), `EntityWorld` (id allocation +
+  spawn/despawn broadcast queues), and dropped-`ItemEntity` behavior (pickup
+  delay, despawn lifetime, same-stack merging).
+
+**References followed:** pmmp `ItemTypeDictionary`/`ItemTypeEntry` for the
+item table wire form (string id, LE i16 numeric id, component bool) and the
+"server table defines session item ids since 1.16.100" mechanic; pmmp
+`Item::canStackWith` + `Inventory` for stacking/merge rules; pmmp
+`WindowTypes` for the `ContainerType` ids; pmmp `ShapedRecipe`/`ShapelessRecipe`
+for the recipe model and offset matching; pmmp inventory-transaction executor
+for the atomic action model; pmmp `ItemStackRequestActionType` for the action
+set; pmmp `ItemEntity` for drop pickup/merge/despawn; Dragonfly's data-oriented
+entity model for the component split; pmmp `EntityMetadataProperties`/`Flags`
+for metadata ids. hecs provides archetypal component storage.
+
+**Key design decisions:**
+
+- **ItemStack is not `Option`:** the empty stack (air, count 0) is a valid
+  value, so slots are always a stack and merge/split math needs no
+  special-casing — the same choice pmmp/Dragonfly make.
+- **Transactions are all-or-nothing:** `apply` runs the action list against a
+  clone and commits only on full success, so a rejected `ItemStackRequest`
+  never leaves a half-applied inventory — matching Bedrock's
+  server-authoritative model where the server echoes the authoritative result.
+- **The item table is data, not code:** built from the registry and attached
+  to StartGame by the spawn layer; velors-protocol defines only the wire type.
+  minecraft-data has no 1.21.50 item dump, so 1.21.60's (the nearest) is
+  vendored, documented in the module header — item ids are stable across these
+  point releases and the client maps by string name regardless.
+- **hecs over bevy_ecs:** hecs is a lightweight archetypal ECS with no
+  scheduler/plugin machinery Velors would fight; the `EntityWorld` wrapper
+  adds exactly the server concerns (Bedrock ids, spawn/despawn queues) hecs
+  omits, keeping the door open to a heavier ECS later behind the same wrapper.
+- **`ContainerType` enumerates every UI now** (with slot counts) even though
+  per-UI processing is progressive, so the window-open and transaction-routing
+  surfaces exist for all of them and later passes fill in behavior without
+  reshaping the API.
+
+**Acceptance (unit-verified — no live client loop):** stacking (cap, id/meta/
+tag gates, unstackables), inventory add/merge/overflow, player layout + hand
+selection, shaped/shapeless recipe matching at offsets with exact-footprint
+rejection, and the transaction engine (merge move, incompatible-slot atomic
+failure, swap, drop→world, insufficient-count rejection, craft consumes grid
++ fills cursor, no-recipe/bad-slot errors). Entity spawn/despawn id allocation
+and broadcast queues, metadata flag packing + sorted entries, item-entity
+pickup/despawn/merge. Live smoke: the binary boots with the ~85 KB item table
+in StartGame and answers the MOTD ping. 217 workspace tests; clippy
+-D warnings clean.
+
+**Known debt (deliberate, honest):** this phase builds the *model and
+foundation*, not every UI's live behavior. Not yet done: the
+`ItemStackRequest`/`ItemStackResponse` **wire** decode/encode (the internal
+action engine is complete; mapping packets onto it is the next slice); item
+*behavior* beyond stacking (durability, food/consumption, tool tiers, armor
+values, enchantment effects); per-UI processing (furnace smelting timers,
+anvil/enchanting cost formulas, brewing, beacon effects, villager trades,
+loom/stonecutter/cartography outputs); the full vanilla recipe set (only
+bootstrap recipes — planks, sticks, table, chest, furnace — are registered;
+the rest is a data-driven load in a later pass); block/tile entities
+(chests persisting contents) and entity↔chunk spatial indexing; AddActor/
+SetActorData packet encoding (metadata + components exist; the packets land
+with the entity broadcast in Phase 7/8); and hooking players/mobs into the
+`EntityWorld` at spawn (the tick loop that owns it arrives with physics).
+
+**Self-review:** every item id, stack size, container id, and metadata id
+traces to a named reference; the inventory and transaction logic is exercised
+by focused unit tests including the atomic-rollback and conservation cases; the
+crates are layered without cycles (registry ← inventory ← entity), and
+velors-protocol gained only the wire `ItemTypeEntry`, keeping game data out of
+the protocol layer. The scope honestly stops at a correct, tested foundation
+rather than emitting unverifiable per-UI behavior, per the "real logic only"
+bar.
+
 ## Phase 5 — World generation (`velors-world::generator`: terrain, biomes, features)
 
 **Delivered:** the `vanilla`, `flat`, and `void` generators behind the

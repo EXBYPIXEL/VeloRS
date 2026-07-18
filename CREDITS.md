@@ -24,6 +24,7 @@ whose logic was informed by a specific project say so in their module-level doc 
 | [PrismarineJS/bedrock-protocol](https://github.com/PrismarineJS/bedrock-protocol) | MIT | Protocol reference and scripted-client integration testing |
 | [PrismarineJS/minecraft-data](https://github.com/PrismarineJS/minecraft-data) | CC0 / MIT | Machine-readable registry data (blocks, items, biomes, entities) |
 | [Valence](https://github.com/valence-rs/valence) | MIT | ECS patterns and packet codegen techniques in Rust |
+| [hecs](https://github.com/Ralith/hecs) | Apache-2.0/MIT | Archetypal ECS crate backing `velors-entity` |
 | [FerrumC](https://github.com/ferrumc-rs/ferrumc) | MIT | Performance techniques, chunk storage ideas |
 | [bedrock-rs](https://github.com/bedrock-crustaceans/bedrock-rs) | MIT | Rust protocol foundation crates |
 | [bedrock-crustaceans/raknet](https://github.com/bedrock-crustaceans/raknet) | Apache-2.0 | **Vendored** (commit `798654f`) into `velors-raknet` per the bedrock-rs usage policy, then fixed/hardened against RakLib behavior; original license retained in `crates/velors-raknet/LICENSE-APACHE` |

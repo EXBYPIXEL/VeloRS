@@ -237,6 +237,20 @@ pub struct StartGame {
     pub block_network_ids_are_hashes: bool,
     /// Server-controlled sounds.
     pub server_controlled_sound: bool,
+    /// The item table: string id → network numeric id (+ component flag).
+    /// Since 1.16.100 this defines the session's item network ids.
+    pub item_table: Vec<ItemTypeEntry>,
+}
+
+/// One StartGame item-table entry (pmmp `ItemTypeEntry`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ItemTypeEntry {
+    /// Namespaced string id (`minecraft:stone`).
+    pub string_id: String,
+    /// Network numeric id.
+    pub numeric_id: i16,
+    /// Data-driven (component-based) item; vanilla items are `false`.
+    pub component_based: bool,
 }
 
 impl StartGame {
@@ -334,6 +348,9 @@ impl StartGame {
             client_side_generation: false,
             block_network_ids_are_hashes: false,
             server_controlled_sound: false,
+            // Populated by the caller from the item registry; empty here so
+            // `for_world` stays a pure world-fields constructor.
+            item_table: Vec::new(),
         }
     }
 }
@@ -416,7 +433,12 @@ impl GamePacket for StartGame {
         codec::write_i64_le(w, self.current_tick)?;
         codec::write_var_i32(w, self.enchantment_seed)?;
         codec::write_var_u32(w, 0)?; // block_properties: varint count = 0
-        codec::write_var_u32(w, 0)?; // itemstates: varint count = 0
+        codec::write_var_u32(w, u32::try_from(self.item_table.len()).unwrap_or(0))?;
+        for entry in &self.item_table {
+            codec::write_string(w, &entry.string_id)?;
+            codec::write_i16_le(w, entry.numeric_id)?;
+            codec::write_bool(w, entry.component_based)?;
+        }
         codec::write_string(w, &self.multiplayer_correlation_id)?;
         codec::write_bool(w, self.server_authoritative_inventory)?;
         codec::write_string(w, &self.engine)?;
@@ -513,10 +535,16 @@ impl GamePacket for StartGame {
             let _ = codec::read_nbt(r)?;
         }
         let item_state_count = codec::read_var_u32(r)?;
+        let mut item_table = Vec::with_capacity(item_state_count.min(4096) as usize);
         for _ in 0..item_state_count {
-            let _ = codec::read_string(r)?;
-            let _ = codec::read_i16_le(r)?;
-            let _ = codec::read_bool(r)?;
+            let string_id = codec::read_string(r)?;
+            let numeric_id = codec::read_i16_le(r)?;
+            let component_based = codec::read_bool(r)?;
+            item_table.push(ItemTypeEntry {
+                string_id,
+                numeric_id,
+                component_based,
+            });
         }
         let multiplayer_correlation_id = codec::read_string(r)?;
         let server_authoritative_inventory = codec::read_bool(r)?;
@@ -605,6 +633,7 @@ impl GamePacket for StartGame {
             client_side_generation,
             block_network_ids_are_hashes,
             server_controlled_sound,
+            item_table,
         })
     }
 }

@@ -1,0 +1,17 @@
+[package]
+name = "velors-entity"
+description = "ECS entity storage, components, metadata, and spawn/despawn tracking"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+velors-inventory = { workspace = true }
+
+hecs = "0.11"
+
+[lints]
+workspace = true
