@@ -1440,6 +1440,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "velors-ai"
+version = "0.1.0"
+dependencies = [
+ "velors-entity",
+]
+
+[[package]]
 name = "velors-config"
 version = "0.1.0"
 dependencies = [

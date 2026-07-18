@@ -2,6 +2,89 @@
 
 Design decisions, guiding references, and self-review outcomes per development phase.
 
+## Phase 8 — Mob AI (`velors-ai`: goals, A* pathfinding, spawning)
+
+**Delivered:** the mob-AI foundation as a leaf crate over `velors-entity`:
+
+- **A* pathfinding** (`pathfind`): `find_path` over a `NavGrid` trait
+  (`is_passable`/`is_solid`/`can_stand`), exploring 4-connected neighbors with
+  one-block step-up and up-to-3-block step-down, a binary-heap open set keyed
+  on integer `f = g + h` (h tie-break for straight paths) and a visit cap.
+- **Goal system** (`goal`): a synchronous `Goal` trait
+  (`controls`/`can_start`/`should_continue`/`start`/`tick`/`stop`) and a
+  `GoalSelector` that starts the highest-priority goal whose `Control` bits
+  (MOVE/LOOK/JUMP/TARGET) are free, preempting lower-priority goals that share
+  a control.
+- **Two-selector AI** (`behavior`): `MobAi` runs a **target selector** then a
+  **goal selector** (vanilla's split), so a mob acquires a target and acts on
+  it in the same tick.
+- **Goals** (`goals`): wander, target-nearest-player, melee-attack (approach +
+  reach-gated cooldown swings), look-at-target.
+- **Mob set** (`mob`): zombie/skeleton/creeper/cow/pig with health, speed,
+  box, hostility, follow range, attack damage, plus `MobState` (the scratch
+  goals mutate: position, target, per-tick move/look/attack intents, a
+  deterministic xorshift for wander).
+- **Spawn rules** (`spawn`): `can_spawn` — hostiles at block light ≤ 7 on a
+  solid floor, animals at light ≥ 7 on grass, gated by `[spawn-limits]`
+  per-category caps.
+
+**References followed:** Paper/Pumpkin `GoalSelector`/`Goal` for the
+priority + control-exclusivity model and the target/goal-selector split;
+Pumpkin `walk_node_evaluator`/vanilla `NodeEvaluator` for the stand-ability
+queries and step-up/step-down neighbor generation; vanilla `MeleeAttackGoal`/
+`WanderAroundGoal`/`NearestAttackableTargetGoal` for the concrete goals;
+vanilla Bedrock spawn rules (wiki.bedrock.dev, pmmp) for the light/floor
+thresholds; pmmp `[spawn-limits]` defaults for the caps.
+
+**Key design decisions:**
+
+- **Synchronous goals, not async:** Pumpkin's goals are `async` futures;
+  Velors's tick model is a synchronous per-tick pass, so `Goal` is a plain
+  trait — simpler, allocation-free per tick, and `Send` for cross-thread mob
+  ticking.
+- **Two selectors fix the same-tick ordering bug:** a single selector kept a
+  wander goal (holding MOVE) alive through the stop phase before targeting
+  resolved, blocking the chase for a tick. Splitting targeting into its own
+  selector that ticks first matches vanilla and makes acquisition instant — a
+  bug found and fixed by the end-to-end chase test.
+- **Pathfinder is world-agnostic:** it queries a `NavGrid` trait, so it is
+  fully unit-testable against hand-built grids and the world crate implements
+  the trait later without the pathfinder depending on it.
+- **AI writes intents, doesn't move:** goals set `move_intent`/`look_at`/
+  `attack` on `MobState`; the tick loop applies them through `velors-physics`,
+  keeping AI decisions and physics execution cleanly separated (and `velors-ai`
+  free of a physics dependency).
+- **Everything is gated by `[entities]` at the tick-loop level** (`mob-ai`,
+  `mob-spawning`), per the config contract — the crate provides the mechanism,
+  the loop provides the on/off.
+
+**Acceptance (unit-verified):** pathfinding (straight line, route around a
+wall, step up a rise, unreachable → None, off-ground start → None, singleton
+path, visit-limit); goal selector (priority wins a shared control, disjoint
+controls run together, blocked goal stays idle); end-to-end (a zombie
+wanders, then acquires and chases a visible player in one tick, then drops a
+lost target and returns to wandering); goals (wander only when untargeted,
+targeting only for in-range hostiles, melee reach + cooldown); spawn rules
+(monsters in dark, animals on lit grass, caps, no-floor/no-space, categories).
+263 workspace tests; clippy -D warnings clean.
+
+**Known debt (deliberate):** the pathfinder is 4-connected (no diagonals) and
+uses full-cube stand queries (sub-cube shapes come with the block-shape
+table); path *following* (turning a `Path` into per-tick `MoveIntent`s with
+node advancement) and the mob tick loop that spawns mobs, feeds
+`visible_player`, and applies intents through `velors-physics` land with the
+Phase 8 engine wiring; ranged (skeleton bow) and special (creeper ignite/
+explode) behaviors are stubbed as melee/none for now; breeding, panic, and
+avoidance goals, and the AddActor/MoveActor packet emission, are follow-ups.
+The AI *decision* logic is complete and tested; the per-tick driver that runs
+it against live entities is the remaining integration.
+
+**Self-review:** every constant (mob stats, spawn light levels, caps,
+attack cooldown) traces to a named reference; the pathfinder and selector are
+exercised against their boundary cases; the same-tick targeting bug was caught
+by a behavioral test and fixed structurally, not patched. The crate depends
+only on `velors-entity` types, so the tick loop composes AI + physics freely.
+
 ## Phase 7 — Physics, movement & PvP (`velors-physics`)
 
 **Delivered:** the server-authoritative motion and combat math, as pure

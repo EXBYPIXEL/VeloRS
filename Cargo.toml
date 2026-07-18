@@ -12,6 +12,7 @@ authors = ["Velors Contributors"]
 homepage = "https://github.com/EXBYPIXEL/VeloRS"
 
 [workspace.dependencies]
+velors-ai = { path = "crates/velors-ai" }
 velors-config = { path = "crates/velors-config" }
 velors-entity = { path = "crates/velors-entity" }
 velors-inventory = { path = "crates/velors-inventory" }
