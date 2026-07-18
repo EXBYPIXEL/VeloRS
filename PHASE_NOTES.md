@@ -2,6 +2,83 @@
 
 Design decisions, guiding references, and self-review outcomes per development phase.
 
+## Phase 10 — Plugin API & docs (`velors-plugin`, mdBook)
+
+**Delivered:** the public plugin surface and the documentation book:
+
+- **Typed event bus** (`bus`, `event`): a `Plugin`-facing `EventBus` that
+  registers handlers per event type (keyed by `TypeId`) at an `EventPriority`
+  (Lowest→Highest, then Monitor), dispatches by downcast, and for cancellable
+  events skips later non-`ignore_cancelled` handlers once cancelled.
+- **Core events** (`events`): `PlayerJoin`/`PlayerQuit`, cancellable
+  `PlayerMove`/`BlockBreak`/`BlockPlace`/`EntityDamage`/`Chat`, and
+  observational `ChunkLoad`/`ServerTick`, carrying plain data (ids, positions,
+  names) so the crate stays independent of the world/entity crates.
+- **Plugin lifecycle** (`plugin`): a `Plugin` trait
+  (`on_load`/`on_enable`/`on_disable`) with a `PluginContext` (event bus +
+  scheduler), and a `PluginManager` that loads plugins, enables them in
+  dependency order (topological, lenient on cycles/missing deps like pmmp), and
+  disables in reverse.
+- **Tick scheduler** (`scheduler`): `run_later`/`run_repeating`/`cancel` with
+  `TaskHandle`s, advanced by `tick()` — the pmmp `TaskScheduler` model.
+- **Example plugin** (`examples/welcome.rs`): a tested plugin that rewrites the
+  join message, brands the chat format, and schedules an announcement — proving
+  a plugin builds against the API with no engine forking.
+- **mdBook** (`docs/`): `book.toml` + `src/SUMMARY.md` with Introduction,
+  Getting Started, Architecture (crate layout, threading, extension traits),
+  Configuration Reference, Plugin Guide (the real event/scheduler API),
+  Protocol Notes, and Performance chapters.
+
+**References followed:** Bukkit/Paper + PocketMine event conventions for
+priority ordering, cancellation, and `ignore_cancelled`; pmmp `HandlerList` for
+the per-type handler model (re-expressed with Rust `TypeId`/downcast instead of
+reflection); pmmp `PluginManager`/`TaskScheduler` for the load/enable/disable
+lifecycle and the delayed/repeating task model; Bukkit `PluginDescriptionFile`
+`depend` for dependency-ordered enabling.
+
+**Key design decisions:**
+
+- **Type-safe events without reflection:** handlers are `FnMut(&mut E)` boxed
+  behind a `&mut dyn Any` downcast, so plugins get compile-time-typed events
+  and the bus stays a single `HashMap<TypeId, Vec<Handler>>` — no string event
+  names, no runtime type errors.
+- **Events carry data, not engine handles:** every event is plain data the
+  engine fills in and reads back, so `velors-plugin` depends on nothing and the
+  concrete world/player/command handles attach to `PluginContext` in the
+  integration slice without breaking the event API.
+- **Priority + cancellation match Bukkit semantics exactly** so plugin authors'
+  intuition transfers: Monitor is observation-only, cancelling stops later
+  mutating handlers, `ignore_cancelled` opts a handler back in.
+- **API stability from v0.1:** the surface is deliberately small and
+  data-oriented so it can stay semver-stable as the engine grows behind it.
+
+**Acceptance (unit-verified):** the example plugin compiles against the API,
+receives `PlayerJoinEvent`/`ChatEvent`, and customizes both (the master
+prompt's plugin acceptance). Bus tests: priority order, event mutation,
+cancellation skipping, `ignore_cancelled`/Monitor still observing, type
+isolation. Lifecycle tests: enable registers handlers, dependencies enable
+before dependents, disable runs in reverse. Scheduler tests: delayed one-shot
+fires at the right tick and drops, repeating fires on its period and stays,
+cancellation stops future runs. 302 workspace tests; clippy -D warnings clean.
+
+**Known debt (deliberate):** the dynamic-library plugin ABI (`abi_stable`/
+versioned FFI loading of `.so`/`.dll` plugins from `plugins/`) is a wrapper over
+this native `Plugin` trait, deferred — native/in-tree plugins work now; the
+`PluginContext` gains world/player/inventory/scoreboard/form/command-registration
+and packet-interception handles as the engine tick loop that owns the bus lands
+(the events and their data are defined; the handles that mutate live state
+attach there); metrics/`/timings` output builds on `velors-telemetry` in the
+same integration; and the mdBook config chapter is hand-written rather than
+generated from the schema (the generator is a later nicety). The plugin API
+contract — events, priorities, lifecycle, scheduler — is complete, tested, and
+stable.
+
+**Self-review:** the event/priority/cancellation model matches the referenced
+Bukkit/pmmp semantics and is exercised across its boundary cases; the crate is
+a true leaf (no `velors-*` deps) so it can never entangle the plugin API with
+engine internals; the example plugin doubles as an executable spec of the
+public surface.
+
 ## Phase 9 — Commands & admin (`velors-command`)
 
 **Delivered:** the command engine and the vanilla command set:
