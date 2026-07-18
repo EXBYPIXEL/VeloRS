@@ -13,16 +13,21 @@ use super::types::{BlockPos, Vec2f, Vec3f};
 use crate::codec::{self, CodecError};
 
 /// Server-authoritative movement input (protocol 766, id 144), sent every
-/// client tick. Velors decodes only the leading movement fields it acts on —
-/// rotation and position; the input bitset and the item/stack/vehicle tails are
-/// intentionally left unparsed until those systems are wired (a partial decode
-/// is safe: each packet is length-delimited by the batch splitter).
+/// client tick. Velors decodes the leading movement fields it acts on —
+/// rotation, position (the client sends *eye* position), move vector and head
+/// yaw; the input bitset and item/stack/vehicle tails are left unparsed until
+/// those systems are wired (a partial decode is safe: each packet is
+/// length-delimited by the batch splitter).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PlayerAuthInput {
     /// Pitch (`x`) and yaw (`z`), degrees.
     pub rotation: Vec2f,
-    /// Absolute player position.
+    /// Absolute eye-level player position (subtract 1.62 for feet).
     pub position: Vec3f,
+    /// Analog move intent (`x` strafe, `z` forward), −1..=1.
+    pub move_vector: Vec2f,
+    /// Head yaw, degrees.
+    pub head_yaw: f32,
 }
 
 impl GamePacket for PlayerAuthInput {
@@ -30,13 +35,80 @@ impl GamePacket for PlayerAuthInput {
 
     fn encode_body<W: Write>(&self, w: &mut W) -> Result<(), CodecError> {
         self.rotation.encode(w)?;
-        self.position.encode(w)
+        self.position.encode(w)?;
+        self.move_vector.encode(w)?;
+        codec::write_f32_le(w, self.head_yaw)
     }
 
     fn decode_body<R: Read>(r: &mut R) -> Result<Self, CodecError> {
         Ok(Self {
             rotation: Vec2f::decode(r)?,
             position: Vec3f::decode(r)?,
+            move_vector: Vec2f::decode(r)?,
+            head_yaw: codec::read_f32_le(r)?,
+        })
+    }
+}
+
+/// `MovePlayer` position modes.
+pub mod move_mode {
+    /// Ordinary interpolated move.
+    pub const NORMAL: u8 = 0;
+    /// Snap the client hard to this position (used for anti-cheat corrections).
+    pub const RESET: u8 = 1;
+    /// Teleport.
+    pub const TELEPORT: u8 = 2;
+    /// Rotation only.
+    pub const ROTATION: u8 = 3;
+}
+
+/// Moves or corrects a player entity (protocol 766, id 19). The server sends
+/// this with [`move_mode::RESET`] to snap a client back after a rejected move.
+/// Position is at *eye* level (feet + 1.62), matching what the client sends.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MovePlayer {
+    /// The moved player's runtime entity id.
+    pub runtime_id: u64,
+    /// Eye-level position.
+    pub position: Vec3f,
+    /// Pitch (`x`) and yaw (`z`), degrees.
+    pub rotation: Vec2f,
+    /// Head yaw, degrees.
+    pub head_yaw: f32,
+    /// Position mode (see [`move_mode`]).
+    pub mode: u8,
+    /// Whether the player is on the ground.
+    pub on_ground: bool,
+    /// Ridden entity runtime id (0 = none).
+    pub riding_runtime_id: u64,
+    /// Server tick.
+    pub tick: u64,
+}
+
+impl GamePacket for MovePlayer {
+    const ID: u32 = 19;
+
+    fn encode_body<W: Write>(&self, w: &mut W) -> Result<(), CodecError> {
+        codec::write_var_u64(w, self.runtime_id)?;
+        self.position.encode(w)?;
+        self.rotation.encode(w)?;
+        codec::write_f32_le(w, self.head_yaw)?;
+        codec::write_u8(w, self.mode)?;
+        codec::write_bool(w, self.on_ground)?;
+        codec::write_var_u64(w, self.riding_runtime_id)?;
+        codec::write_var_u64(w, self.tick)
+    }
+
+    fn decode_body<R: Read>(r: &mut R) -> Result<Self, CodecError> {
+        Ok(Self {
+            runtime_id: codec::read_var_u64(r)?,
+            position: Vec3f::decode(r)?,
+            rotation: Vec2f::decode(r)?,
+            head_yaw: codec::read_f32_le(r)?,
+            mode: codec::read_u8(r)?,
+            on_ground: codec::read_bool(r)?,
+            riding_runtime_id: codec::read_var_u64(r)?,
+            tick: codec::read_var_u64(r)?,
         })
     }
 }
@@ -552,6 +624,38 @@ mod tests {
             position: BlockPos { x: 5, y: 64, z: -5 },
             result_position: BlockPos { x: 5, y: 65, z: -5 },
             face: 1,
+        });
+    }
+
+    #[test]
+    fn player_auth_input_roundtrips_leading_fields() {
+        roundtrip(&PlayerAuthInput {
+            rotation: Vec2f { x: -12.5, z: 90.0 },
+            position: Vec3f {
+                x: 1.5,
+                y: 67.62,
+                z: -8.25,
+            },
+            move_vector: Vec2f { x: 0.0, z: 1.0 },
+            head_yaw: 88.0,
+        });
+    }
+
+    #[test]
+    fn move_player_roundtrips() {
+        roundtrip(&MovePlayer {
+            runtime_id: 1,
+            position: Vec3f {
+                x: 0.5,
+                y: 67.62,
+                z: 0.5,
+            },
+            rotation: Vec2f { x: 0.0, z: 180.0 },
+            head_yaw: 180.0,
+            mode: move_mode::RESET,
+            on_ground: true,
+            riding_runtime_id: 0,
+            tick: 0,
         });
     }
 

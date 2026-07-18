@@ -13,13 +13,14 @@
 
 use std::collections::HashSet;
 
-use velors_config::{Difficulty, GameMode, VelorsConfig};
+use velors_config::{AnticheatAction, Difficulty, GameMode, VelorsConfig};
+use velors_physics::{MovementLimits, MovementVerdict, Position, validate_move};
 use velors_protocol::packets::{
     self, BiomeDefinitionList, BlockPos, ChunkRadiusUpdated, CreativeContent, GamePacket, GameRule,
-    GameRuleValue, InventoryTransaction, LevelChunk, NetworkChunkPublisherUpdate, PacketHeader,
-    PlayStatus, PlayerAction, PlayerAuthInput, RequestChunkRadius, SetLocalPlayerAsInitialized,
-    SetTime, SignedBlockPos, StartGame, TransactionData, UpdateBlock, Vec3f, player_action,
-    update_flags, use_item_action,
+    GameRuleValue, InventoryTransaction, LevelChunk, MovePlayer, NetworkChunkPublisherUpdate,
+    PacketHeader, PlayStatus, PlayerAction, PlayerAuthInput, RequestChunkRadius,
+    SetLocalPlayerAsInitialized, SetTime, SignedBlockPos, StartGame, TransactionData, UpdateBlock,
+    Vec2f, Vec3f, move_mode, player_action, update_flags, use_item_action,
 };
 use velors_registry::{RuntimeId, biome, block};
 use velors_world::World;
@@ -28,6 +29,12 @@ use velors_world::World;
 const SPAWN_BLOCK_Y: i32 = 66;
 #[allow(clippy::cast_precision_loss)] // small integer constant
 const SPAWN_Y: f32 = SPAWN_BLOCK_Y as f32;
+/// Standing eye height: the client reports eye position, the server tracks feet.
+const EYE_HEIGHT: f32 = 1.62;
+/// Base horizontal blocks/tick a flying player may cover before the speed check
+/// trips (creative fast-fly peaks near 1 blk/tick; walking base is 0.5).
+const FLIGHT_BASE_SPEED: f64 = 2.0;
+const WALK_BASE_SPEED: f64 = 0.5;
 
 /// The spawning player's state, produced at login completion and driven by
 /// [`SpawnSequence`].
@@ -36,8 +43,10 @@ pub struct SpawnSequence {
     pub entity_id: i64,
     view_radius: i32,
     initialized: bool,
-    /// Last known player position (updated from `PlayerAuthInput`).
+    /// Last accepted *feet* position (client sends eye level; we store feet).
     position: Vec3f,
+    /// Last accepted rotation: pitch (`x`), yaw (`z`).
+    rotation: Vec2f,
     /// The chunk the view is currently centered on, if any chunks were streamed.
     center_chunk: Option<(i32, i32)>,
     /// Chunks already sent to this client, so movement only streams new ones.
@@ -59,6 +68,7 @@ impl SpawnSequence {
                 y: SPAWN_Y,
                 z: 0.5,
             },
+            rotation: Vec2f { x: 0.0, z: 0.0 },
             center_chunk: None,
             sent_chunks: HashSet::new(),
         }
@@ -196,7 +206,7 @@ impl SpawnSequence {
             }
             PlayerAuthInput::ID => {
                 if let Ok(input) = PlayerAuthInput::decode_body(&mut cursor) {
-                    self.on_move(input.position, config, world, &mut out);
+                    self.on_move(&input, config, world, &mut out);
                 }
             }
             PlayerAction::ID => {
@@ -296,18 +306,98 @@ impl SpawnSequence {
         }));
     }
 
-    /// Tracks the player's position; when they cross into a new chunk, moves the
-    /// chunk-publish center and streams the newly visible chunks so the world
-    /// loads as the player walks/flies.
+    /// Server-authoritative movement handling (logic per pmmp
+    /// `InGamePacketHandler::handlePlayerAuthInput`): reject NaN/INF, convert the
+    /// client's eye position to feet, validate the per-tick delta against the
+    /// `[anticheat]` envelope, and either accept (advancing position + streaming
+    /// chunks) or correct (snapping the client back with [`MovePlayer`]).
     fn on_move(
         &mut self,
-        position: Vec3f,
+        input: &PlayerAuthInput,
         config: &VelorsConfig,
         world: &mut World,
         out: &mut Vec<Vec<u8>>,
     ) {
-        self.position = position;
-        let (cx, cz) = (chunk_of(position.x), chunk_of(position.z));
+        let eye = input.position;
+        if !finite(eye) || !input.rotation.x.is_finite() || !input.rotation.z.is_finite() {
+            return; // malformed movement; drop it rather than corrupt state
+        }
+        let feet = Vec3f {
+            x: eye.x,
+            y: eye.y - EYE_HEIGHT,
+            z: eye.z,
+        };
+
+        if self.movement_rejected(feet, config) {
+            out.push(self.correction_packet());
+            return;
+        }
+
+        self.rotation = input.rotation;
+        self.position = feet;
+        self.stream_on_cross(feet, config, world, out);
+    }
+
+    /// Whether a move to `feet` violates the anti-cheat envelope and must be
+    /// corrected. `false` when the check is disabled or the verdict is log-only.
+    fn movement_rejected(&self, feet: Vec3f, config: &VelorsConfig) -> bool {
+        let ac = &config.anticheat;
+        if !ac.enabled {
+            return false;
+        }
+        let flying = is_flying_gamemode(config.world.default_gamemode);
+        let limits = MovementLimits {
+            speed_tolerance: ac.max_speed_tolerance,
+            base_speed: if flying {
+                FLIGHT_BASE_SPEED
+            } else {
+                WALK_BASE_SPEED
+            },
+            vertical_tolerance: 1.0,
+        };
+        let from = to_position(self.position);
+        let to = to_position(feet);
+        if validate_move(from, to, &limits, !ac.fly_check || flying) == MovementVerdict::Accept {
+            return false;
+        }
+        // Flagged: correct unless the operator only wants it logged.
+        if matches!(ac.action, AnticheatAction::LogOnly) {
+            tracing::debug!("movement flagged (log-only) at {:?}", feet);
+            false
+        } else {
+            tracing::debug!("movement corrected: illegal move to {:?}", feet);
+            true
+        }
+    }
+
+    /// A [`MovePlayer`] that snaps the client back to the last accepted position
+    /// (sent at eye level, matching what the client reports).
+    fn correction_packet(&self) -> Vec<u8> {
+        packets::encode(&MovePlayer {
+            runtime_id: self.entity_id.unsigned_abs(),
+            position: Vec3f {
+                x: self.position.x,
+                y: self.position.y + EYE_HEIGHT,
+                z: self.position.z,
+            },
+            rotation: self.rotation,
+            head_yaw: self.rotation.z,
+            mode: move_mode::RESET,
+            on_ground: true,
+            riding_runtime_id: 0,
+            tick: 0,
+        })
+    }
+
+    /// Streams newly visible chunks when the player crosses into a new chunk.
+    fn stream_on_cross(
+        &mut self,
+        feet: Vec3f,
+        config: &VelorsConfig,
+        world: &mut World,
+        out: &mut Vec<Vec<u8>>,
+    ) {
+        let (cx, cz) = (chunk_of(feet.x), chunk_of(feet.z));
         if self.center_chunk == Some((cx, cz)) {
             return;
         }
@@ -339,6 +429,21 @@ impl SpawnSequence {
 #[allow(clippy::cast_possible_truncation)] // float→int saturates; positions are bounded
 fn chunk_of(coord: f32) -> i32 {
     (coord.floor() as i32).div_euclid(16)
+}
+
+/// Whether all components of a position are finite (rejects NaN/INF spoofing).
+fn finite(v: Vec3f) -> bool {
+    v.x.is_finite() && v.y.is_finite() && v.z.is_finite()
+}
+
+/// Widens a wire `Vec3f` (f32) into the physics [`Position`] (f64, lossless).
+fn to_position(v: Vec3f) -> Position {
+    Position::new(f64::from(v.x), f64::from(v.y), f64::from(v.z))
+}
+
+/// Whether a game mode permits free vertical flight (creative / spectator).
+fn is_flying_gamemode(mode: GameMode) -> bool {
+    matches!(mode, GameMode::Creative | GameMode::Spectator)
 }
 
 /// The StartGame item table, mapped from the item registry into the wire type.
@@ -690,23 +795,25 @@ mod tests {
         );
     }
 
+    fn auth_input(x: f32, y: f32, z: f32) -> Vec<u8> {
+        packets::encode(&PlayerAuthInput {
+            rotation: Vec2f { x: 0.0, z: 0.0 },
+            position: Vec3f { x, y, z },
+            move_vector: Vec2f { x: 0.0, z: 0.0 },
+            head_yaw: 0.0,
+        })
+    }
+
     #[test]
     fn moving_into_new_chunks_streams_them_once() {
-        let config = VelorsConfig::default();
+        let mut config = VelorsConfig::default();
+        config.anticheat.enabled = false; // isolate chunk streaming from the speed check
         let mut world = world();
         let mut spawn = SpawnSequence::new(1);
         let _ = spawn.initial_packets(&config, &mut world);
 
-        // Walk far along +x into fresh chunks.
-        let far = packets::encode(&PlayerAuthInput {
-            rotation: velors_protocol::packets::Vec2f { x: 0.0, z: 0.0 },
-            position: Vec3f {
-                x: 512.0,
-                y: SPAWN_Y,
-                z: 0.0,
-            },
-        });
-        let replies = spawn.handle_packet(&far, &config, &mut world);
+        // Move far along +x into fresh chunks (eye position; feet = y - 1.62).
+        let replies = spawn.handle_packet(&auth_input(512.0, SPAWN_Y, 0.0), &config, &mut world);
         let ids = decode_ids(&replies);
         assert!(
             ids.contains(&NetworkChunkPublisherUpdate::ID),
@@ -717,20 +824,39 @@ mod tests {
             "streams the newly visible chunks"
         );
         assert!((spawn.position().x - 512.0).abs() < 1e-6);
+        assert!(
+            (spawn.position().y - (SPAWN_Y - EYE_HEIGHT)).abs() < 1e-4,
+            "eye position converted to feet"
+        );
 
         // Staying in the same chunk streams nothing new.
-        let same = packets::encode(&PlayerAuthInput {
-            rotation: velors_protocol::packets::Vec2f { x: 0.0, z: 0.0 },
-            position: Vec3f {
-                x: 513.0,
-                y: SPAWN_Y,
-                z: 1.0,
-            },
-        });
-        let replies = spawn.handle_packet(&same, &config, &mut world);
+        let replies = spawn.handle_packet(&auth_input(513.0, SPAWN_Y, 1.0), &config, &mut world);
         assert!(
             replies.0.is_empty(),
             "no new chunks when staying in the same chunk"
+        );
+    }
+
+    #[test]
+    fn illegal_movement_is_corrected_and_position_held() {
+        let config = VelorsConfig::default(); // anticheat on, action = correct
+        let mut world = world();
+        let mut spawn = SpawnSequence::new(1);
+        let _ = spawn.initial_packets(&config, &mut world);
+        let start = spawn.position();
+
+        // A 400-block single-tick jump is an obvious speed hack.
+        let replies = spawn.handle_packet(&auth_input(400.0, SPAWN_Y, 0.0), &config, &mut world);
+        let mut cursor = Cursor::new(replies.0[0].as_slice());
+        let header = PacketHeader::decode(&mut cursor).unwrap();
+        assert_eq!(header.id, MovePlayer::ID, "server snaps the client back");
+        let correction = MovePlayer::decode_body(&mut cursor).unwrap();
+        assert_eq!(correction.mode, move_mode::RESET);
+        // Correction is the last valid position at eye level; the player is held.
+        assert!((correction.position.x - start.x).abs() < 1e-4);
+        assert!(
+            (spawn.position().x - start.x).abs() < 1e-6,
+            "position not advanced"
         );
     }
 

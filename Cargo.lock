@@ -1518,6 +1518,7 @@ dependencies = [
  "thiserror",
  "tracing",
  "velors-config",
+ "velors-physics",
  "velors-protocol",
  "velors-registry",
  "velors-world",
