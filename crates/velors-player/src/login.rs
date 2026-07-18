@@ -101,8 +101,12 @@ impl LoginSequence {
                 ResourcePackClientResponse::ID,
             ) => self.on_pack_response(&mut cursor),
             (State::Done, _) => Vec::new(), // game layer owns post-login packets
-            (_, id) => {
-                self.protocol_error(&format!("unexpected packet {id} in state {:?}", self.state))
+            (state, id) => {
+                // The client interleaves informational packets during login
+                // (e.g. ClientCacheStatus 0x81); ignoring the ones we don't drive
+                // is mandatory — an unexpected packet must never drop the session.
+                tracing::debug!("login: ignoring unexpected packet {id} in state {state:?}");
+                Vec::new()
             }
         }
     }
@@ -135,7 +139,17 @@ impl LoginSequence {
 
     fn on_login(&mut self, cursor: &mut Cursor<&[u8]>) -> Vec<LoginAction> {
         let Ok(login) = Login::decode_body(cursor) else {
-            return self.protocol_error("malformed Login");
+            let raw = *cursor.get_ref();
+            let prefix = raw
+                .iter()
+                .take(24)
+                .map(|b| format!("{b:02x}"))
+                .collect::<Vec<_>>()
+                .join(" ");
+            return self.protocol_error(&format!(
+                "malformed Login ({} bytes, prefix {prefix})",
+                raw.len()
+            ));
         };
 
         if let Some(status) = version_mismatch(login.protocol) {
@@ -275,7 +289,10 @@ impl LoginSequence {
     }
 
     fn protocol_error(&mut self, detail: &str) -> Vec<LoginAction> {
-        tracing::debug!("login protocol error: {detail}");
+        // Surface the detail at a visible level: a rejected login is exactly what
+        // an operator needs to diagnose, and the generic client-facing "Protocol
+        // error" otherwise hides which step failed.
+        tracing::warn!("login protocol error: {detail}");
         self.disconnect("Protocol error")
     }
 
