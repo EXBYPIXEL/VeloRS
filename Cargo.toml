@@ -20,6 +20,7 @@ velors-inventory = { path = "crates/velors-inventory" }
 velors-nbt = { path = "crates/velors-nbt" }
 velors-physics = { path = "crates/velors-physics" }
 velors-plugin = { path = "crates/velors-plugin" }
+velors-pmmp-compat = { path = "crates/velors-pmmp-compat" }
 velors-player = { path = "crates/velors-player" }
 velors-protocol = { path = "crates/velors-protocol" }
 velors-registry = { path = "crates/velors-registry" }

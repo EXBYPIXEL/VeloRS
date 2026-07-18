@@ -1516,6 +1516,13 @@ name = "velors-plugin"
 version = "0.1.0"
 
 [[package]]
+name = "velors-pmmp-compat"
+version = "0.1.0"
+dependencies = [
+ "velors-plugin",
+]
+
+[[package]]
 name = "velors-protocol"
 version = "0.1.0"
 dependencies = [

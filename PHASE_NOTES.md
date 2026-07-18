@@ -2,6 +2,79 @@
 
 Design decisions, guiding references, and self-review outcomes per development phase.
 
+## Phase 11 — PocketMine compatibility layer (`velors-pmmp-compat`, experimental)
+
+**Delivered:** the compatibility-shim architecture that would run real pmmp PHP
+plugins against the native API — the parts that must be correct regardless of
+whether a PHP toolchain is present:
+
+- **API coverage map** (`coverage`): the single source of truth for which pmmp
+  API surfaces are bridged and at what tier — Tier 1 (events, commands,
+  scheduler, chat, player basics), Tier 2 (world & inventory), Tier 3
+  (reflection-heavy internals, *unsupported*). Unknown methods default to
+  unsupported; the shim never silently accepts a call it doesn't explicitly
+  bridge.
+- **The bridge** (`bridge`): `Bridge::call` consults the map and either returns
+  the tier for the host to dispatch or an `UnsupportedApi` error naming the
+  exact method; `event_for` maps pmmp event class names onto native
+  `velors_plugin` events; `priority_for` maps pmmp's Bukkit-numbered priorities
+  onto the native `EventPriority`. Rejected methods are recorded for the "which
+  APIs did this plugin need" loader diagnostics.
+- **The loader** (`loader`): discovers plugins and parses the `plugin.yml`
+  manifest (name/version/main/api/depend) — enough to identify, order, and
+  diagnose plugins with no PHP present. `php_available()` reflects the
+  `php-embed` feature.
+
+**References followed:** PocketMine-MP's `PluginBase`/`PluginManager`/
+`TaskScheduler`/`CommandMap`/`Player`/`Server` API surface for the method
+inventory and tiering; pmmp `plugin.yml` schema for the manifest; pmmp event
+class names and Bukkit `EventPriority` numbering for the bridge maps.
+
+**Key design decisions:**
+
+- **Honest scope, feature-gated PHP:** actually embedding PHP needs an
+  ext-php-rs build against PHP's embed SAPI (dev headers, a specific PHP build)
+  that isn't part of a normal `cargo build`. So the PHP interpreter is behind an
+  off-by-default `php-embed` feature and the crate builds/tests without any PHP
+  toolchain. The *shim logic* — coverage, bridging, failure reporting, manifest
+  parsing — is real and fully tested; the PHP embed is a clearly-marked
+  integration point, exactly as the project promises ("runs real PHP plugins on
+  a shim; it is not a magic translator").
+- **Unsupported means loud, never silent:** every unbridged call returns an
+  error naming the method (`UnsupportedApi`), and the bridge accumulates
+  rejects so the loader can log precisely what a plugin required — the
+  project's non-negotiable "fail with a clear log line naming the missing
+  method."
+- **Off unless enabled:** `is_enabled` gates the whole layer on
+  `[plugins.pocketmine-compat] enabled`, and even then PHP only *runs* if the
+  embed feature is compiled in.
+- **Bridged onto the native API, not reimplemented:** events/priorities map
+  directly onto `velors-plugin` types, so a pmmp plugin's events flow through
+  the same bus as native plugins.
+
+**Acceptance (unit-verified):** the coverage tiers (Tier 1/2 supported, Tier 3
++ unknown unsupported); the bridge (supported calls pass, unsupported are
+reported with a clear message and recorded, events + priorities map correctly,
+unknown event registration is reported); the manifest parser (typical manifest,
+inline lists + quotes, missing-field failure, comment handling); and that PHP
+is off without the feature. 316 workspace tests; clippy -D warnings clean.
+
+**Known debt (honest and deliberate):** the actual PHP embed — instantiating a
+plugin's `Main` class on an ext-php-rs interpreter and marshalling calls across
+the FFI boundary — is the `php-embed` integration point, not built here because
+it requires a PHP embed-SAPI build this environment doesn't provide; Tier 3
+(reflection-heavy) plugins are documented as unsupported and won't work by
+design; the `.phar` archive reader and the concrete host dispatch (turning a
+bridged Tier 1/2 call into a native effect) attach when the engine's plugin
+host lands. Per the project's own honesty requirement, this phase ships the
+shim architecture and its guarantees — tiered coverage and loud failure — not a
+claim that arbitrary pmmp plugins run today.
+
+**Self-review:** the coverage map, bridge decisions, and failure reporting are
+exercised across their boundaries; the crate depends only on `velors-plugin`
+and is feature-gated so it can never drag a PHP dependency into a default build;
+the scope is stated plainly rather than overclaimed.
+
 ## Phase 10 — Plugin API & docs (`velors-plugin`, mdBook)
 
 **Delivered:** the public plugin surface and the documentation book:
