@@ -2,6 +2,79 @@
 
 Design decisions, guiding references, and self-review outcomes per development phase.
 
+## Phase 7 — Physics, movement & PvP (`velors-physics`)
+
+**Delivered:** the server-authoritative motion and combat math, as pure
+functions over entity components:
+
+- **AABB collision** (`aabb`): `Aabb` boxes (entity/block constructors),
+  per-axis motion clipping, and `move_box` — the vanilla clip-Y-then-X-then-Z
+  sweep that stops an entity at a surface and slides it along walls, reporting
+  `on_ground`/`collided`.
+- **Motion integration** (`movement`): `apply_motion` applies gravity, drag,
+  and friction per tick with per-entity `MotionProfile`s (living 0.08/0.02,
+  item 0.04/0.02, projectile 0.05/0.01 drag-before-gravity), plus ground
+  friction so ice/soul-sand behave.
+- **Combat** (`combat`): `apply_knockback` (normalize push, halve motion, add
+  force + upward force clamped to the vertical limit, knockback resistance),
+  `apply_armor` (points × 4%), `apply_enchantment_protection` (EPF capped at
+  80%), and `AttackCooldown` (10-tick window with the "only a stronger hit
+  re-lands, for the excess" rule).
+- **Anti-cheat** (`anticheat`): `validate_move` (horizontal speed envelope +
+  vertical tolerance, flight bypass) returning Accept/Correct, and
+  `within_reach` for attack-distance validation.
+
+**References followed:** PocketMine `Entity::tryChangeMovement` for the
+gravity/drag/friction order and the drag-before/after-gravity split;
+`getInitialGravity`/`getInitialDragMultiplier` for the per-entity constants;
+`Living::knockBack` for the knockback vector math and `DEFAULT_KNOCKBACK_FORCE`
+/`VERTICAL_LIMIT` (0.4/0.4); `Living::applyDamageModifiers` for the
+`points * 0.04` pre-1.9 armor model and enchantment-protection cap;
+`Living::attack`/`attackTime` for the cooldown + greater-damage-overrides
+rule; the vanilla `AxisAlignedBB` move-and-clip model for collision; and
+PocketMine's server-authoritative movement checks for the validation envelope
+(thresholds mapped from `[anticheat]` / `[physics]` config).
+
+**Key design decisions:**
+
+- **Pure functions, not an Entity god-object:** every routine takes plain
+  components (`&mut Velocity`, `Position`, `Aabb`) so the Phase 8 tick loop can
+  call them over hecs queries without the physics crate owning entity state —
+  keeps `velors-physics` a leaf that depends only on `velors-entity` types.
+- **Server-authoritative worst case for anti-cheat/enchant:** where vanilla
+  rolls RNG (knockback-resistance chance, enchant-protection roll), Velors uses
+  the deterministic bound the caller resolves or the attacker's worst case, so
+  combat is reproducible and can't be desynced by client RNG.
+- **Clip order matches vanilla exactly** (Y first) so standing-on-edge and
+  wall-slide behavior reproduces vanilla; `on_ground` is derived from Y being
+  clipped on a downward move, the same signal pmmp uses for friction.
+
+**Acceptance (unit-verified):** collision (land on floor clipped to the gap,
+wall blocks X but slides Z, free motion unclipped, strict intersection);
+motion (gravity pulls down, disabled-gravity drag-only, ground vs air
+friction, projectile drag-before-gravity); combat (knockback pushes away+up,
+vertical clamp, full-resistance cancel, armor 4%/point, enchant cap, cooldown
+blocks weak re-hits / lets stronger through / expires); anti-cheat (walk
+accepted, speed-teleport corrected, jump within tolerance, flight bypass,
+reach bound). 238 workspace tests; clippy -D warnings clean.
+
+**Known debt (deliberate):** step-up over 0.5-block ledges (STEP_CLIP) is not
+yet applied in `move_box` (flat-ground and wall cases are complete); block
+collision boxes are full cubes only (slabs/stairs/fences have vanilla
+sub-boxes to add with the block-shape table); projectile ray-vs-entity hit
+detection and the projectile entities themselves land with the Phase 8 tick
+loop that spawns and moves them; fall damage, fire/lava/drowning damage
+sources, and potion/effect modifiers are follow-ups; and the wiring of these
+functions into a live two-player fight waits on the tick loop and the
+player↔`EntityWorld` hookup (Phase 8). The math and validation are complete
+and tested; only the per-tick driver that calls them is pending.
+
+**Self-review:** every constant (gravity, drag, knockback force/limit, armor
+factor, cooldown length) traces to a named pmmp source; the collision sweep is
+tested against the three canonical cases (floor, wall-slide, free); combat and
+anti-cheat cover the accept/reject boundaries. The crate is a dependency leaf
+(only `velors-entity`), so the tick loop can compose it freely.
+
 ## Phase 6 — Entities, items & inventories (`velors-entity`, `velors-inventory`, item table)
 
 **Delivered:** the ECS entity core and the server-side inventory model, plus

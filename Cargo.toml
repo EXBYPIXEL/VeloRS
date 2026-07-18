@@ -16,6 +16,7 @@ velors-config = { path = "crates/velors-config" }
 velors-entity = { path = "crates/velors-entity" }
 velors-inventory = { path = "crates/velors-inventory" }
 velors-nbt = { path = "crates/velors-nbt" }
+velors-physics = { path = "crates/velors-physics" }
 velors-player = { path = "crates/velors-player" }
 velors-protocol = { path = "crates/velors-protocol" }
 velors-registry = { path = "crates/velors-registry" }

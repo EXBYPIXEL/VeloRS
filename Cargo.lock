@@ -1475,6 +1475,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "velors-physics"
+version = "0.1.0"
+dependencies = [
+ "velors-entity",
+]
+
+[[package]]
 name = "velors-player"
 version = "0.1.0"
 dependencies = [
