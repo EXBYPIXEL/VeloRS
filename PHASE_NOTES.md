@@ -2,6 +2,85 @@
 
 Design decisions, guiding references, and self-review outcomes per development phase.
 
+## Phase 12 — Addons: resource + behavior packs, BDS-style (`velors-addons`)
+
+**Delivered:** the addon layer that lets Velors consume Bedrock resource and
+behavior packs the way BDS does — the parts that must be correct without a live
+client or JS engine, all fully unit-tested:
+
+- **Manifest parsing** (`manifest`): reads `manifest.json` (`format_version`,
+  `header` name/description/uuid/semver `version`, `modules`) and classifies a
+  pack from its module types — a `resources` module is a resource pack; a `data`
+  or `script` module is a behavior pack; `has_script()` flags the Script API.
+- **Pack loading + resource serving** (`pack`): `Pack::load` reads a pack folder's
+  manifest; `load_all` discovers every pack under a directory, skipping folders
+  with no `manifest.json` (BDS's lenient discovery, not an error);
+  `data_files` enumerates a behavior pack's JSON deterministically.
+  `ResourcePackServing` splits a pack into fixed-size chunks
+  (`[resource-packs] max-chunk-size-kb`) with `chunk_count`/`chunk_range`, the
+  pack-download sequence the client drives.
+- **Data-driven behavior definitions** (`behavior`): parses `minecraft:item`
+  (identifier, `max_stack_size`, `minecraft:food` nutrition, component keys),
+  `minecraft:block` (identifier + component keys), and
+  `minecraft:recipe_furnace`/`_shapeless` into intermediate structs the engine
+  compiles into the same registry/ECS structures as vanilla content at load
+  time — zero per-tick JSON.
+- **Script API tier map** (`script`): the experimental `@minecraft/server` /
+  `@minecraft/server-ui` surface tiered exactly as promised — Tier 1 (world,
+  events, entities, players basics, the `system` scheduler), Tier 2 (dynamic
+  properties, UI forms), everything else unsupported. `resolve` returns the tier
+  or a clear error message the JS host throws, naming the exact symbol.
+
+**References followed:** Mojang bedrock-samples + learn.microsoft.com/minecraft/
+creator for the canonical `manifest.json` schema, the data-driven
+`minecraft:item`/`minecraft:block`/`minecraft:recipe_*` JSON formats, and the
+real `@minecraft/server` symbol names; BDS behavior for pack discovery and the
+chunked resource-pack download sequence; Dragonfly/PocketMine resource-pack code
+for the serving model.
+
+**Key design decisions:**
+
+- **Parse now, compile at load, no per-tick JSON:** every definition parses into
+  a plain intermediate struct. The performance rule from the master plan — addon
+  content compiles into the same registry/ECS structures as vanilla at load time
+  — is honored by keeping this layer pure parsing with no runtime reflection.
+- **Lenient discovery like BDS:** a folder without `manifest.json` is skipped,
+  not an error, and a missing packs directory yields an empty list — a fresh
+  server with no packs just starts.
+- **Script API honest + loud:** the tier map is always compiled (the embedded JS
+  engine itself is behind a `script-engine` feature); unsupported symbols never
+  silently no-op — `resolve` produces an error naming the symbol for the host to
+  throw, matching the "unsupported APIs throw with a clear message" requirement.
+  GameTest/editor/net are explicitly out of scope for 1.0.
+- **Robust parsing:** malformed manifests, unknown recipe forms, and missing
+  required fields all return a typed `AddonError` rather than panicking — a bad
+  pack disables itself, it never crashes the server.
+
+**Self-review:** correctness — schemas traced to bedrock-samples/creator docs,
+recipe slot forms (bare string vs `{item}`) both handled, food/stack defaults
+clamped; performance — pure load-time parsing, deterministic sorted file
+discovery, no allocation in hot paths (there are none — this is load-time);
+memory — definitions are small owned structs dropped after they feed the
+registry; API consistency — every module exposes a `parse`/`load` returning
+`Result<_, AddonError>`, mirroring the rest of the workspace; extensibility — new
+component keys are captured generically (`components: Vec<String>`) so the engine
+can grow item/block behavior without reparsing, and new recipe/script symbols are
+one match arm each.
+
+**Acceptance (unit-verified):** resource vs behavior classification from
+modules; script detection; malformed-manifest failure; food + custom-block +
+furnace + shapeless recipe parsing with default/edge cases; pack discovery
+skipping non-pack folders and empty/missing directories; resource-pack chunking
+(count + ranges + past-the-end + empty pack); the Script API tiers (Tier 1/2
+bound, GameTest/net/unknown unsupported with a clear thrown message). 20
+`velors-addons` tests; full workspace suite green; clippy -D warnings clean; fmt
+clean.
+
+**Project status:** Phase 12 completes the 12-phase plan. All twelve crates
+(config, raknet, protocol, nbt, registry, world, worldgen, entity, ai, physics,
+inventory, command, player, plugin, pmmp-compat, addons, telemetry) build, test,
+clippy-clean, and fmt-clean together.
+
 ## Phase 11 — PocketMine compatibility layer (`velors-pmmp-compat`, experimental)
 
 **Delivered:** the compatibility-shim architecture that would run real pmmp PHP

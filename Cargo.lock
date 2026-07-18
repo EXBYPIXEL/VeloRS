@@ -1440,6 +1440,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "velors-addons"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
 name = "velors-ai"
 version = "0.1.0"
 dependencies = [
