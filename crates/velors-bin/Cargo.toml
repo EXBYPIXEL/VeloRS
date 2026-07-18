@@ -18,6 +18,7 @@ velors-player = { workspace = true }
 velors-protocol = { workspace = true }
 velors-raknet = { workspace = true }
 velors-telemetry = { workspace = true }
+velors-world = { workspace = true }
 
 anyhow = { workspace = true }
 clap = { workspace = true }

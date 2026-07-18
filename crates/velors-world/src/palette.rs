@@ -55,6 +55,26 @@ impl Section {
         self.palette.len() == 1
     }
 
+    /// The distinct values in first-seen order.
+    pub fn palette(&self) -> &[u32] {
+        &self.palette
+    }
+
+    /// Rebuilds a section from a decoded palette + per-position indices.
+    ///
+    /// Returns `None` for an empty palette or an out-of-range index (corrupt
+    /// storage must not panic later on lookup).
+    pub fn from_parts(palette: Vec<u32>, indices: Box<[u16; SECTION_VOLUME]>) -> Option<Self> {
+        if palette.is_empty() || palette.len() > u32::MAX as usize {
+            return None;
+        }
+        let max = palette.len() as u16;
+        if indices.iter().any(|&i| i >= max) {
+            return None;
+        }
+        Some(Self { palette, indices })
+    }
+
     fn offset(x: usize, y: usize, z: usize) -> usize {
         (x << 8) | (z << 4) | y
     }
@@ -76,28 +96,102 @@ impl Section {
     pub fn encode(&self, out: &mut Vec<u8>) {
         let bits = self.bits_per_index();
         out.push((bits << 1) | 1);
-
+        self.write_words(bits, out);
         if bits > 0 {
-            let per_word = 32 / usize::from(bits);
-            let word_count = SECTION_VOLUME.div_ceil(per_word);
-            for word_idx in 0..word_count {
-                let mut word: u32 = 0;
-                for slot in 0..per_word {
-                    let pos = word_idx * per_word + slot;
-                    if pos >= SECTION_VOLUME {
-                        break;
-                    }
-                    word |= u32::from(self.indices[pos]) << (slot * usize::from(bits));
-                }
-                out.extend_from_slice(&word.to_le_bytes());
-            }
             write_zigzag32(out, self.palette.len() as i32);
         }
-
         // Single-value sections write their one entry but no count prefix.
         for &value in &self.palette {
             write_zigzag32(out, value as i32);
         }
+    }
+
+    /// Encodes the section as a *disk* paletted storage: header `bits << 1`
+    /// (persistence flag clear), packed words, LE `u32` palette count when
+    /// `bits > 0`, then one entry per palette value via `write_entry`.
+    ///
+    /// Layout per pmmp `LevelDB::serializeBlockPalette` / dragonfly
+    /// `diskEncoding`; block palettes write NBT entries, biome palettes LE
+    /// `u32` ids.
+    pub fn encode_disk(&self, out: &mut Vec<u8>, write_entry: &mut dyn FnMut(&mut Vec<u8>, u32)) {
+        let bits = self.bits_per_index();
+        out.push(bits << 1);
+        self.write_words(bits, out);
+        if bits > 0 {
+            out.extend_from_slice(&(self.palette.len() as u32).to_le_bytes());
+        }
+        for &value in &self.palette {
+            write_entry(out, value);
+        }
+    }
+
+    fn write_words(&self, bits: u8, out: &mut Vec<u8>) {
+        if bits == 0 {
+            return;
+        }
+        let per_word = 32 / usize::from(bits);
+        let word_count = SECTION_VOLUME.div_ceil(per_word);
+        for word_idx in 0..word_count {
+            let mut word: u32 = 0;
+            for slot in 0..per_word {
+                let pos = word_idx * per_word + slot;
+                if pos >= SECTION_VOLUME {
+                    break;
+                }
+                word |= u32::from(self.indices[pos]) << (slot * usize::from(bits));
+            }
+            out.extend_from_slice(&word.to_le_bytes());
+        }
+    }
+
+    /// Decodes a disk paletted storage whose header byte (`bits << 1`) has
+    /// already been consumed; `read_entry` decodes one palette value.
+    pub fn decode_disk<R: std::io::Read>(
+        bits: u8,
+        r: &mut R,
+        read_entry: &mut dyn FnMut(&mut R) -> Result<u32, String>,
+    ) -> Result<Self, String> {
+        if bits != 0 && !ALLOWED_BITS.contains(&bits) {
+            return Err(format!("invalid bits-per-index {bits}"));
+        }
+
+        let mut indices = Box::new([0u16; SECTION_VOLUME]);
+        if bits > 0 {
+            let per_word = 32 / usize::from(bits);
+            let word_count = SECTION_VOLUME.div_ceil(per_word);
+            let mask = (1u32 << bits) - 1;
+            let mut filled = 0;
+            for _ in 0..word_count {
+                let mut buf = [0u8; 4];
+                r.read_exact(&mut buf).map_err(|e| e.to_string())?;
+                let word = u32::from_le_bytes(buf);
+                for slot in 0..per_word {
+                    if filled == SECTION_VOLUME {
+                        break;
+                    }
+                    indices[filled] = ((word >> (slot * usize::from(bits))) & mask) as u16;
+                    filled += 1;
+                }
+            }
+        }
+
+        let count = if bits == 0 {
+            1
+        } else {
+            let mut buf = [0u8; 4];
+            r.read_exact(&mut buf).map_err(|e| e.to_string())?;
+            let count = u32::from_le_bytes(buf);
+            if count == 0 || count as usize > SECTION_VOLUME {
+                return Err(format!("invalid palette entry count {count}"));
+            }
+            count as usize
+        };
+
+        let mut palette = Vec::with_capacity(count);
+        for _ in 0..count {
+            palette.push(read_entry(r)?);
+        }
+        Self::from_parts(palette, indices).ok_or_else(|| "palette index out of range".into())
     }
 }
 

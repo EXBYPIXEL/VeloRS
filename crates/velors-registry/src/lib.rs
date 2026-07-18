@@ -10,6 +10,8 @@
 
 pub mod biome;
 pub mod block;
+pub mod block_table;
 
 pub use biome::{BiomeId, definition_list_nbt};
 pub use block::RuntimeId;
+pub use block_table::{BlockState, BlockTable};

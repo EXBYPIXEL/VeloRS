@@ -2,6 +2,91 @@
 
 Design decisions, guiding references, and self-review outcomes per development phase.
 
+## Phase 4 — World storage (`velors-world` LevelDB, block edits, persistence)
+
+**Delivered:** the disk side of the world. `velors-registry` gained the full
+1.21.50 block-state table (15 162 states, vendored gzipped minecraft-data
+`blockStates.json`; palette index = runtime id; canonical `name[states]` key
+for reverse lookup). `velors-world` gained the Mojang-flavored LevelDB
+(rusty-leveldb + zlib/zlib-raw compressors registered at ids 2/4), the chunk
+record keys, the disk subchunk codec (v9 with LittleEndian-NBT block
+palettes), `Data3D` biome encode/decode with the repeat marker, `level.dat`
+(version-10 header + LE NBT, foreign fields preserved), and a `World` with
+cached chunks, dirty tracking, void generation, block get/set, and batched
+saves. `velors-protocol` gained `UpdateBlock`, `PlayerAction`,
+`InventoryTransaction` (all five transaction-data variants, legacy item-stack
+wrapper), and the session/spawn layer now streams chunks from the shared
+`World` and applies block breaking/placement with `UpdateBlock` corrections.
+The binary opens `worlds/<name>`, autosaves per `[world.autosave]`, and saves
+on shutdown.
+
+**References followed:** pmmp `ChunkDataKey`/`LevelDB.php` + dragonfly
+`mcdb/keys.go`/`db.go` for the record-key layout (LE x, LE z, optional LE
+dimension, tag byte; subchunk key carries the truncated signed section byte);
+pmmp `serializeBlockPalette`/`deserializeBlockPalette` + dragonfly
+`diskEncoding` for the disk paletted storage (`bits << 1` header, LE u32
+palette count, NBT `{name, states, version}` entries); dragonfly
+`leveldat` + pmmp `WorldDataVersions` (STORAGE = 10) for level.dat; the
+leveldb-mcpe fork's `zlib_compressor.h` (via Amulet's maintained mirror, the
+Mojang repo 404s) for the compressor `SERIALIZE_ID`s 2/4; BedrockProtocol
+tag `35.0.3+bedrock-1.21.50` — checked out explicitly, since master tracks a
+newer protocol — for `UpdateBlock`/`PlayerAction`/`InventoryTransaction`/item
+stack wire formats; Nukkit `BlockFace` for face→offset vectors.
+
+**Key design decisions:**
+
+- **Reference disagreements resolved and documented in code:** finalization is
+  written LE u32 = 2 (dragonfly documents vanilla; pmmp writes one byte) and
+  read at either width; subchunks are written v9 like vanilla/dragonfly (pmmp
+  writes v8) and read at v1/v8/v9; chunk version is 41 (`v1_21_40`, the
+  current version for 1.21.50 — pmmp master's 42 is for 1.21.120).
+- **`rusty_leveldb::DB` is single-threaded (`Rc` inside), so the database runs
+  on a dedicated thread** behind a command channel; the `Db` handle is
+  `Send + Clone`, which keeps `World` shareable across session tasks now and
+  drops cleanly into the Phase 6 tick thread.
+- **Unknown disk block states resolve to `info_update`** (the vanilla
+  "update!" block) instead of failing the chunk — pmmp's behavior; corrupt
+  records and unsupported legacy versions produce typed `WorldError`s, never
+  panics.
+- **Fixed two latent Phase 3 wire bugs found by reading the 1.21.50 tag:**
+  `BlockPos` y is the raw two's-complement bits as unsigned VarInt (the old
+  `max(0)` clamp corrupted y < 0), and `NetworkChunkPublisherUpdate` uses the
+  all-ZigZag *signed* block position.
+- **Block edits ride the legacy flow** (`PlayerAction` predict/creative
+  destroy + `UseItem` click/break) matching our StartGame settings; the reply
+  is always the server's resulting state, so rejected predictions roll back
+  client-side. Placement offsets by the clicked face; occupied targets are
+  re-asserted.
+- Saves are per-chunk write batches (version + subchunks + Data3D +
+  finalization); all-air sections delete their record like pmmp. Dirty flags
+  clear only after the flush succeeds.
+
+**Acceptance:** `blocks_persist_across_a_reopen` proves the full loop — open a
+world directory, edit blocks (including negative y and breaking generated
+platform blocks), save, reopen, and read the same states back through the real
+LevelDB with zlib-raw blocks. Spawn tests prove breaking/placing produce
+correct `UpdateBlock`s and mutate the world. Live smoke test: the binary
+creates `worlds/world/` with a valid version-10 `level.dat` (verified
+byte-level) and a LevelDB, logs the seed, answers the MOTD ping, and saves on
+shutdown.
+
+**Known debt (deliberate):** extra subchunk storage layers (waterlogging) are
+decoded but dropped until liquids land; legacy pre-paletted subchunks (< v8
+worlds from 1.2-era saves) are rejected with a typed error rather than
+migrated; block entities/entities records are keyed but not yet read (Phase
+6); `PredictDestroyBlock` breaks without survival timing/tool checks (Phase
+7); multi-session `UpdateBlock` broadcast waits for the player registry
+(Phase 6); the pmmp "CustomItemAPI borked 0-bpb palette" quirk is rejected as
+corrupt rather than repaired.
+
+**Self-review:** every constant in the storage path traces to a named
+reference file; the codecs are exercised against independent decoders or
+byte-level fixtures; malformed input tests cover truncation, bogus versions,
+absurd lengths, and unknown states. The `tokio::sync::Mutex<World>` is a
+Phase 4 simplification — chunk loads briefly block the session task holding
+the lock; the Phase 6 tick loop takes ownership of world scheduling and
+removes that contention point.
+
 ## Phase 3 — Join the void (`velors-nbt`, `velors-registry`, `velors-world`, spawn)
 
 **Delivered:** everything between login completion and a client standing in a

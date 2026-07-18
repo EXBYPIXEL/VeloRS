@@ -9,9 +9,15 @@ repository.workspace = true
 authors.workspace = true
 
 [dependencies]
+velors-nbt = { workspace = true }
 velors-registry = { workspace = true }
 
+flate2 = { workspace = true }
+rusty-leveldb = { workspace = true }
 thiserror = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
 
 # Own lint table: chunk codecs pack fixed-width integers by the wire spec
 # (paletted-storage words, VarInt palette entries), bounded by construction.

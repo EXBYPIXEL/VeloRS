@@ -150,8 +150,9 @@ fn exchange(
     session: &mut Session,
     client: &mut ScriptedClient,
     payload: &[u8],
+    world: &mut velors_world::World,
 ) -> Vec<(u32, Vec<u8>)> {
-    let outcome = session.handle_payload(payload);
+    let outcome = session.handle_payload(payload, world);
     assert!(
         matches!(outcome, SessionOutcome::Continue),
         "unexpected {outcome:?}"
@@ -188,11 +189,15 @@ fn test_session(root_public_b64: &str, encryption: bool) -> Session {
 
 /// Drives NetworkSettings + Login, leaving the session ready for the encryption
 /// handshake (if any) or the resource-pack phase.
-fn negotiate(session: &mut Session, client: &mut ScriptedClient) -> Vec<(u32, Vec<u8>)> {
+fn negotiate(
+    session: &mut Session,
+    client: &mut ScriptedClient,
+    world: &mut velors_world::World,
+) -> Vec<(u32, Vec<u8>)> {
     let payload = client.send(&RequestNetworkSettings {
         client_protocol: PROTOCOL_VERSION,
     });
-    let replies = exchange(session, client, &payload);
+    let replies = exchange(session, client, &payload, world);
     assert_eq!(replies[0].0, NetworkSettings::ID);
     let settings = NetworkSettings::decode_body(&mut Cursor::new(replies[0].1.as_slice())).unwrap();
     client.codec.enable_compression(Compression::Zlib {
@@ -206,25 +211,27 @@ fn negotiate(session: &mut Session, client: &mut ScriptedClient) -> Vec<(u32, Ve
         client: client.client_data.clone(),
     };
     let payload = client.send(&login);
-    exchange(session, client, &payload)
+    exchange(session, client, &payload, world)
 }
 
 /// Runs the resource-pack sequence to completion, returning the login outcome.
 fn finish_packs(
     session: &mut Session,
     client: &mut ScriptedClient,
+    world: &mut velors_world::World,
 ) -> velors_player::VerifiedLogin {
     let payload = client.send(&ResourcePackClientResponse {
         status: PackResponseStatus::HaveAllPacks,
         pack_ids: vec![],
     });
-    let replies = exchange(session, client, &payload);
+    let replies = exchange(session, client, &payload, world);
     assert_eq!(replies[0].0, ResourcePackStack::ID);
 
-    match session.handle_payload(&client.send(&ResourcePackClientResponse {
+    let payload = client.send(&ResourcePackClientResponse {
         status: PackResponseStatus::Completed,
         pack_ids: vec![],
-    })) {
+    });
+    match session.handle_payload(&payload, world) {
         SessionOutcome::Complete(identity) => *identity,
         other => panic!("expected completion, got {other:?}"),
     }
@@ -235,13 +242,14 @@ fn full_login_unencrypted() {
     let (root_signing, root_public) = key_pair();
     let mut client = ScriptedClient::new(&root_signing, &root_public);
     let mut session = test_session(&root_public, false);
+    let mut world = velors_world::World::in_memory("login-tests", 1);
 
-    let replies = negotiate(&mut session, &mut client);
+    let replies = negotiate(&mut session, &mut client, &mut world);
     assert_eq!(replies[0].0, PlayStatus::ID);
     assert_eq!(play_status(&replies[0].1), PlayStatus::LoginSuccess);
     assert_eq!(replies[1].0, ResourcePacksInfo::ID);
 
-    let identity = finish_packs(&mut session, &mut client);
+    let identity = finish_packs(&mut session, &mut client, &mut world);
     assert_eq!(identity.display_name, "Steve");
     assert_eq!(
         identity.uuid.to_string(),
@@ -255,8 +263,9 @@ fn full_login_encrypted() {
     let (root_signing, root_public) = key_pair();
     let mut client = ScriptedClient::new(&root_signing, &root_public);
     let mut session = test_session(&root_public, true);
+    let mut world = velors_world::World::in_memory("login-tests", 1);
 
-    let replies = negotiate(&mut session, &mut client);
+    let replies = negotiate(&mut session, &mut client, &mut world);
     assert_eq!(
         replies[0].0,
         ServerToClientHandshake::ID,
@@ -268,12 +277,12 @@ fn full_login_encrypted() {
 
     // From here the whole conversation is encrypted; the codecs must stay in sync.
     let payload = client.send(&ClientToServerHandshake);
-    let replies = exchange(&mut session, &mut client, &payload);
+    let replies = exchange(&mut session, &mut client, &payload, &mut world);
     assert_eq!(replies[0].0, PlayStatus::ID);
     assert_eq!(play_status(&replies[0].1), PlayStatus::LoginSuccess);
     assert_eq!(replies[1].0, ResourcePacksInfo::ID);
 
-    let identity = finish_packs(&mut session, &mut client);
+    let identity = finish_packs(&mut session, &mut client, &mut world);
     assert_eq!(identity.display_name, "Steve");
     // The chain is anchored at the configured trust anchor, so it counts as
     // authenticated against it (a real server anchors at Mojang's key).
@@ -293,22 +302,24 @@ fn mojang_anchor_rejects_a_self_rooted_chain() {
     config.server.online_mode = true;
     // Default Session::new uses the real Mojang trust anchor.
     let mut session = Session::new(&config, NOW);
+    let mut world = velors_world::World::in_memory("login-tests", 1);
 
     let payload = client.send(&RequestNetworkSettings {
         client_protocol: PROTOCOL_VERSION,
     });
-    let replies = exchange(&mut session, &mut client, &payload);
+    let replies = exchange(&mut session, &mut client, &payload, &mut world);
     let settings = NetworkSettings::decode_body(&mut Cursor::new(replies[0].1.as_slice())).unwrap();
     client.codec.enable_compression(Compression::Zlib {
         threshold: settings.compression_threshold,
         level: 6,
     });
 
-    let outcome = session.handle_payload(&client.send(&Login {
+    let payload = client.send(&Login {
         protocol: PROTOCOL_VERSION,
         identity: client.identity_blob.clone(),
         client: client.client_data.clone(),
-    }));
+    });
+    let outcome = session.handle_payload(&payload, &mut world);
     assert!(
         matches!(outcome, SessionOutcome::Disconnect(_)),
         "forged chain must be refused"
@@ -320,11 +331,13 @@ fn outdated_client_is_told_to_update() {
     let (root_signing, root_public) = key_pair();
     let mut client = ScriptedClient::new(&root_signing, &root_public);
     let mut session = test_session(&root_public, false);
+    let mut world = velors_world::World::in_memory("login-tests", 1);
 
     let mut replies = Vec::new();
-    let _ = session.handle_payload(&client.send(&RequestNetworkSettings {
+    let payload = client.send(&RequestNetworkSettings {
         client_protocol: PROTOCOL_VERSION - 1,
-    }));
+    });
+    let _ = session.handle_payload(&payload, &mut world);
     while let Some(reply) = session.poll_send() {
         replies.extend(client.recv(&reply));
     }

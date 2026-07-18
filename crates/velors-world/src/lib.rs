@@ -1,13 +1,25 @@
-//! World representation and chunk network encoding.
+//! World representation, chunk codecs, and Bedrock LevelDB persistence.
 //!
-//! Phase 3 delivers the in-memory chunk column and its `LevelChunk` payload
-//! (paletted subchunks + biomes), enough to stream an empty world to a client.
-//! LevelDB persistence and world generation attach in Phases 4–5.
+//! Phase 3 delivered the in-memory chunk column and its `LevelChunk` network
+//! payload; Phase 4 adds the disk side: the Mojang-flavored LevelDB (zlib-raw
+//! block compression), chunk record keys, NBT-paletted subchunk records,
+//! `Data3D` biomes, `level.dat`, and a [`World`] with cached chunks, block
+//! get/set, dirty tracking, and save. Real terrain generation lands in
+//! Phase 5.
 
 #![deny(missing_docs)]
 
 pub mod chunk;
+pub mod db;
+pub mod disk;
+pub mod error;
+pub mod key;
+pub mod level_dat;
 pub mod palette;
+pub mod world;
 
 pub use chunk::{Chunk, OVERWORLD_MIN_Y, OVERWORLD_SECTIONS, SubChunk};
+pub use error::WorldError;
+pub use level_dat::LevelDat;
 pub use palette::Section;
+pub use world::{Generator, VOID_PLATFORM_Y, World, WorldStorage};

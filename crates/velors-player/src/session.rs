@@ -4,6 +4,7 @@
 use velors_config::{Compression as ConfigCompression, VelorsConfig};
 use velors_protocol::compress::Compression;
 use velors_protocol::login::{TrustAnchor, VerifiedLogin};
+use velors_world::World;
 
 use crate::codec::{CodecError, SessionCodec};
 use crate::login::{LoginAction, LoginConfig, LoginSequence};
@@ -73,7 +74,9 @@ impl Session {
     }
 
     /// Processes one inbound RakNet payload (a game-packet batch).
-    pub fn handle_payload(&mut self, payload: &[u8]) -> SessionOutcome {
+    ///
+    /// `world` backs the post-login layer: chunk streaming and block edits.
+    pub fn handle_payload(&mut self, payload: &[u8], world: &mut World) -> SessionOutcome {
         let packets = match self.codec.decode(payload) {
             Ok(p) => p,
             Err(CodecError::Empty) => return SessionOutcome::Continue,
@@ -84,11 +87,11 @@ impl Session {
             if let Some(spawn) = self.spawn.as_mut() {
                 // Post-login: the spawn/game layer owns the packet stream.
                 self.pending
-                    .extend(spawn.handle_packet(&packet, &self.config).0);
+                    .extend(spawn.handle_packet(&packet, &self.config, world).0);
                 continue;
             }
             for action in self.login.handle(&packet) {
-                if let Some(outcome) = self.apply(action) {
+                if let Some(outcome) = self.apply(action, world) {
                     self.flush_pending();
                     return outcome;
                 }
@@ -99,7 +102,7 @@ impl Session {
     }
 
     /// Applies one login action; returns a terminal outcome if the sequence ended.
-    fn apply(&mut self, action: LoginAction) -> Option<SessionOutcome> {
+    fn apply(&mut self, action: LoginAction, world: &mut World) -> Option<SessionOutcome> {
         match action {
             LoginAction::Send(packet) => {
                 self.pending.push(packet);
@@ -119,7 +122,8 @@ impl Session {
             }
             LoginAction::Complete(identity) => {
                 let mut spawn = SpawnSequence::new(self.entity_id);
-                self.pending.extend(spawn.initial_packets(&self.config).0);
+                self.pending
+                    .extend(spawn.initial_packets(&self.config, world).0);
                 self.spawn = Some(spawn);
                 Some(SessionOutcome::Complete(identity))
             }

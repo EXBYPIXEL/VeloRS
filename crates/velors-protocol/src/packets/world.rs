@@ -9,7 +9,7 @@
 use std::io::{Read, Write};
 
 use super::GamePacket;
-use super::types::BlockPos;
+use super::types::SignedBlockPos;
 use crate::codec::{self, CodecError};
 
 /// Streams one chunk column's data to the client.
@@ -113,8 +113,8 @@ impl GamePacket for ChunkRadiusUpdated {
 /// Tells the client which area chunks are being published around.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NetworkChunkPublisherUpdate {
-    /// Center block position.
-    pub position: BlockPos,
+    /// Center block position (signed form, all ZigZag).
+    pub position: SignedBlockPos,
     /// Radius in blocks.
     pub radius: u32,
 }
@@ -129,7 +129,7 @@ impl GamePacket for NetworkChunkPublisherUpdate {
     }
 
     fn decode_body<R: Read>(r: &mut R) -> Result<Self, CodecError> {
-        let position = BlockPos::decode(r)?;
+        let position = SignedBlockPos::decode(r)?;
         let radius = codec::read_var_u32(r)?;
         let saved = codec::read_u32_le(r)?;
         for _ in 0..saved {
@@ -261,7 +261,7 @@ mod tests {
         });
         roundtrip(&ChunkRadiusUpdated { chunk_radius: 10 });
         roundtrip(&NetworkChunkPublisherUpdate {
-            position: BlockPos { x: 0, y: 64, z: 0 },
+            position: SignedBlockPos { x: 0, y: -64, z: 0 },
             radius: 160,
         });
         roundtrip(&CreativeContent::default());

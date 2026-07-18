@@ -51,6 +51,27 @@ impl Chunk {
         }
     }
 
+    /// Rebuilds a column from loaded parts. `biomes` is padded/truncated to the
+    /// section count (missing disk biome data falls back to plains).
+    pub fn from_parts(
+        x: i32,
+        z: i32,
+        min_y: i32,
+        subchunks: Vec<Option<SubChunk>>,
+        mut biomes: Vec<Section>,
+    ) -> Self {
+        biomes.resize_with(subchunks.len(), || {
+            Section::uniform(velors_registry::biome::DEFAULT.0)
+        });
+        Self {
+            x,
+            z,
+            min_y,
+            subchunks,
+            biomes,
+        }
+    }
+
     /// Number of sections in this column.
     pub fn section_count(&self) -> usize {
         self.subchunks.len()
@@ -59,6 +80,53 @@ impl Chunk {
     /// Replaces the subchunk at section index `section` (0 = bottom).
     pub fn set_subchunk(&mut self, section: usize, sub: SubChunk) {
         self.subchunks[section] = Some(sub);
+    }
+
+    /// The subchunk at a section index, if present (not all-air).
+    pub fn subchunk(&self, section: usize) -> Option<&SubChunk> {
+        self.subchunks.get(section).and_then(Option::as_ref)
+    }
+
+    /// All sections bottom-up (`None` = all air).
+    pub fn subchunk_entries(&self) -> &[Option<SubChunk>] {
+        &self.subchunks
+    }
+
+    /// The per-section biome storages, bottom-up.
+    pub fn biome_sections(&self) -> &[Section] {
+        &self.biomes
+    }
+
+    /// The block runtime id at chunk-local `x`/`z` (0–15) and world `y`.
+    ///
+    /// Returns `None` outside the build range; absent sections read as air.
+    pub fn block(&self, x: usize, y: i32, z: usize) -> Option<u32> {
+        let section = usize::try_from((y - self.min_y) >> 4).ok()?;
+        if section >= self.subchunks.len() || x > 15 || z > 15 {
+            return None;
+        }
+        let local_y = (y - self.min_y) as usize & 15;
+        Some(match &self.subchunks[section] {
+            Some(sub) => sub.blocks.get(x, local_y, z),
+            None => velors_registry::block::AIR.0,
+        })
+    }
+
+    /// Sets the block at chunk-local `x`/`z` and world `y`; creates the
+    /// section if it was all-air. Returns `false` outside the build range.
+    pub fn set_block(&mut self, x: usize, y: i32, z: usize, value: u32) -> bool {
+        let Ok(section) = usize::try_from((y - self.min_y) >> 4) else {
+            return false;
+        };
+        if section >= self.subchunks.len() || x > 15 || z > 15 {
+            return false;
+        }
+        let local_y = (y - self.min_y) as usize & 15;
+        let sub = self.subchunks[section].get_or_insert_with(|| SubChunk {
+            blocks: Section::uniform(velors_registry::block::AIR.0),
+        });
+        sub.blocks.set(x, local_y, z, value);
+        true
     }
 
     /// The number of subchunks sent — highest non-empty section index + 1.

@@ -4,14 +4,20 @@
 //! 1.21.50 (protocol 766) dump and CloudburstMC/Protocol. Only the login-flow
 //! packets exist yet; world/gameplay packets arrive with their phases.
 
+mod gameplay;
 mod login_flow;
 mod start_game;
 pub mod types;
 mod world;
 
+pub use gameplay::{
+    InventoryAction, InventoryTransaction, ItemStackWrapper, PlayerAction, ReleaseItemData,
+    TransactionData, UpdateBlock, UseItemData, UseItemOnEntityData, action_source, player_action,
+    update_flags, use_item_action,
+};
 pub use login_flow::*;
 pub use start_game::{GameRule, GameRuleValue, StartGame};
-pub use types::{BlockPos, Vec2f, Vec3f};
+pub use types::{BlockPos, SignedBlockPos, Vec2f, Vec3f};
 pub use world::{
     BiomeDefinitionList, ChunkRadiusUpdated, CreativeContent, LevelChunk,
     NetworkChunkPublisherUpdate, RequestChunkRadius, SetLocalPlayerAsInitialized, SetTime,

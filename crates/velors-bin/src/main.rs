@@ -4,6 +4,9 @@
 
 mod cli;
 mod network;
+mod world;
+
+use std::sync::Arc;
 
 use clap::Parser as _;
 use velors_config::{LoadOptions, LoadedConfig};
@@ -106,10 +109,20 @@ fn serve(loaded: &LoadedConfig) -> anyhow::Result<i32> {
     }
     let runtime = runtime.build()?;
 
+    let shared_world = world::open(config)?;
+
     runtime.block_on(async {
-        let _online = network::start(config).await?;
-        // Further subsystems attach here phase by phase (tick loop, worlds, ...).
+        let _online = network::start(config, Arc::clone(&shared_world)).await?;
+        world::spawn_autosave(config, Arc::clone(&shared_world));
+        // Further subsystems attach here phase by phase (tick loop, entities, ...).
         wait_for_shutdown_signal().await;
+
+        if config.world.autosave.on_shutdown {
+            match shared_world.lock().await.save() {
+                Ok(chunks) => tracing::info!("world saved on shutdown ({chunks} chunks written)"),
+                Err(e) => tracing::error!("world save on shutdown failed: {e}"),
+            }
+        }
         Ok::<(), anyhow::Error>(())
     })?;
 

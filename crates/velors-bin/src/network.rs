@@ -13,9 +13,14 @@ use velors_player::{Session, SessionOutcome};
 use velors_raknet::io::{RakConnection, RakListener};
 use velors_raknet::motd::Motd;
 use velors_raknet::types::{RakPriority, RakReliability};
+use velors_world::World;
 
 /// Player-count source for the MOTD; the session layer updates it from Phase 2.
 pub type OnlineCounter = Arc<AtomicU32>;
+
+/// The shared world, locked per packet batch. Sessions and the autosave task
+/// contend on it; the Phase 6 tick loop takes ownership of scheduling.
+pub type SharedWorld = Arc<tokio::sync::Mutex<World>>;
 
 fn motd_for(config: &VelorsConfig, guid: u64, online: u32) -> Motd {
     let gamemode = match config.world.default_gamemode {
@@ -57,7 +62,7 @@ async fn bind(config: &VelorsConfig, addr: SocketAddr, guid: u64) -> anyhow::Res
 /// Starts the RakNet listeners and their accept/MOTD tasks.
 ///
 /// Returns the shared online-player counter (MOTD refresh reads it).
-pub async fn start(config: &VelorsConfig) -> anyhow::Result<OnlineCounter> {
+pub async fn start(config: &VelorsConfig, world: SharedWorld) -> anyhow::Result<OnlineCounter> {
     let online: OnlineCounter = Arc::new(AtomicU32::new(0));
     let guid: u64 = rand_guid();
 
@@ -92,6 +97,7 @@ pub async fn start(config: &VelorsConfig) -> anyhow::Result<OnlineCounter> {
     for mut listener in listeners {
         let config = config.clone();
         let online = Arc::clone(&online);
+        let world = Arc::clone(&world);
 
         tokio::spawn(async move {
             let mut motd_timer = tokio::time::interval(refresh);
@@ -100,7 +106,7 @@ pub async fn start(config: &VelorsConfig) -> anyhow::Result<OnlineCounter> {
                     accepted = listener.accept() => {
                         let Ok(connection) = accepted else { break };
                         tracing::info!("RakNet session established from {}", connection.addr());
-                        tokio::spawn(run_session(connection, config.clone()));
+                        tokio::spawn(run_session(connection, config.clone(), Arc::clone(&world)));
                     }
                     _ = motd_timer.tick() => {
                         let current = online.load(Ordering::Relaxed);
@@ -120,7 +126,7 @@ pub async fn start(config: &VelorsConfig) -> anyhow::Result<OnlineCounter> {
 /// payloads flow to a [`Session`]; its outbound payloads and terminal outcome
 /// are relayed back over reliable-ordered RakNet. Phase 3 continues from the
 /// `Complete` outcome with StartGame and chunk streaming.
-async fn run_session(mut connection: RakConnection, config: VelorsConfig) {
+async fn run_session(mut connection: RakConnection, config: VelorsConfig, world: SharedWorld) {
     let addr = connection.addr();
     let from_trusted_proxy = is_trusted_proxy(&config, addr);
     let now = unix_now();
@@ -131,7 +137,10 @@ async fn run_session(mut connection: RakConnection, config: VelorsConfig) {
     };
 
     while let Ok(payload) = connection.recv().await {
-        let outcome = session.handle_payload(&payload);
+        let outcome = {
+            let mut world = world.lock().await;
+            session.handle_payload(&payload, &mut world)
+        };
         while let Some(reply) = session.poll_send() {
             if connection
                 .send(reply, RakReliability::ReliableOrdered, RakPriority::Normal)
