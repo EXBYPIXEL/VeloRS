@@ -164,14 +164,14 @@ impl LoginSequence {
         ) {
             Ok(v) => v,
             Err(e) => {
-                tracing::debug!("login chain rejected: {e}");
+                tracing::warn!("login chain rejected: {e}");
                 return self.disconnect("Login verification failed");
             }
         };
 
         // The client-data JWT must be signed by the chain-verified identity key.
         if let Err(e) = login::verify_client_data(&login.client, &verified.identity_public_key) {
-            tracing::debug!("client data rejected: {e}");
+            tracing::warn!("client data rejected: {e}");
             return self.disconnect("Client data verification failed");
         }
 

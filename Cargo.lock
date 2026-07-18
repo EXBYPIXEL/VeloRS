@@ -1431,10 +1431,12 @@ dependencies = [
  "clap",
  "tokio",
  "tracing",
+ "velors-command",
  "velors-config",
  "velors-player",
  "velors-protocol",
  "velors-raknet",
+ "velors-registry",
  "velors-telemetry",
  "velors-world",
 ]

@@ -3,6 +3,7 @@
 //! bootstrap (generate config on first run, refuse to start on invalid config).
 
 mod cli;
+mod console;
 mod network;
 mod world;
 
@@ -114,8 +115,18 @@ fn serve(loaded: &LoadedConfig) -> anyhow::Result<i32> {
     runtime.block_on(async {
         let _online = network::start(config, Arc::clone(&shared_world)).await?;
         world::spawn_autosave(config, Arc::clone(&shared_world));
+
+        // The console reads commands from stdin; `stop` triggers this notify,
+        // as does a ctrl-c/SIGTERM, whichever comes first.
+        let shutdown = Arc::new(tokio::sync::Notify::new());
+        console::spawn(Arc::clone(&shared_world), Arc::clone(&shutdown));
+        tracing::info!("console ready — type 'help' or 'stop'");
+
         // Further subsystems attach here phase by phase (tick loop, entities, ...).
-        wait_for_shutdown_signal().await;
+        tokio::select! {
+            () = wait_for_shutdown_signal() => {}
+            () = shutdown.notified() => {}
+        }
 
         if config.world.autosave.on_shutdown {
             match shared_world.lock().await.save() {
