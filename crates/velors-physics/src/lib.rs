@@ -21,3 +21,4 @@ pub use combat::{
     DEFAULT_KNOCKBACK_VERTICAL_LIMIT, apply_armor, apply_enchantment_protection, apply_knockback,
 };
 pub use movement::{DEFAULT_GROUND_FRICTION, MotionProfile, apply_motion};
+pub use velors_entity::Position;

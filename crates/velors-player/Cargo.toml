@@ -10,6 +10,7 @@ authors.workspace = true
 
 [dependencies]
 velors-config = { workspace = true }
+velors-physics = { workspace = true }
 velors-protocol = { workspace = true }
 velors-registry = { workspace = true }
 velors-world = { workspace = true }
