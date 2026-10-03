@@ -1,0 +1,22 @@
+[package]
+name = "velors-pmmp-compat"
+description = "Experimental PocketMine-MP plugin compatibility: API shim bridged to the native plugin API"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+velors-plugin = { workspace = true }
+
+[features]
+# The PHP embed SAPI integration (ext-php-rs) is opt-in: it needs PHP built
+# with the embed SAPI and its dev headers, so it is off by default and the
+# crate builds/tests without a PHP toolchain.
+default = []
+php-embed = []
+
+[lints]
+workspace = true

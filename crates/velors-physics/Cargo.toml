@@ -1,0 +1,15 @@
+[package]
+name = "velors-physics"
+description = "AABB collision, movement, gravity/drag, knockback, damage, and combat"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+velors-entity = { workspace = true }
+
+[lints]
+workspace = true
