@@ -1,0 +1,31 @@
+[package]
+name = "velors"
+description = "Velors — Minecraft Bedrock Edition server software written in Rust"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "velors"
+path = "src/main.rs"
+
+[dependencies]
+velors-command = { workspace = true }
+velors-config = { workspace = true }
+velors-player = { workspace = true }
+velors-protocol = { workspace = true }
+velors-raknet = { workspace = true }
+velors-registry = { workspace = true }
+velors-telemetry = { workspace = true }
+velors-world = { workspace = true }
+
+anyhow = { workspace = true }
+clap = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+
+[lints]
+workspace = true

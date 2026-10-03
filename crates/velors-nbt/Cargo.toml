@@ -1,0 +1,31 @@
+[package]
+name = "velors-nbt"
+description = "Bedrock NBT: little-endian and network (VarInt) variants, plus SNBT"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+thiserror = { workspace = true }
+
+# Own lint table: NBT codecs cast between fixed-width integer types by the wire
+# spec (ZigZag VarInt <-> i32/i64, tag bytes <-> i8), bounded by explicit length
+# caps, so the truncation/wrap/sign pedantry is noise here.
+[lints.rust]
+missing_docs = "warn"
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+doc_markdown = "allow"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+cast_possible_truncation = "allow"
+cast_possible_wrap = "allow"
+cast_sign_loss = "allow"

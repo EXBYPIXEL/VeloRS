@@ -1,0 +1,9 @@
+[book]
+title = "Velors — Minecraft Bedrock Server in Rust"
+authors = ["Velors Contributors"]
+language = "en"
+src = "src"
+
+[output.html]
+default-theme = "navy"
+git-repository-url = "https://github.com/EXBYPIXEL/VeloRS"

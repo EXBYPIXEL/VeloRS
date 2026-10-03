@@ -1,0 +1,28 @@
+[package]
+name = "velors-player"
+description = "Session lifecycle: login handshake, encryption, resource packs, and player state"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+velors-config = { workspace = true }
+velors-physics = { workspace = true }
+velors-protocol = { workspace = true }
+velors-registry = { workspace = true }
+velors-world = { workspace = true }
+
+thiserror = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+base64 = "0.22"
+p384 = { version = "0.13", features = ["ecdh", "ecdsa", "pkcs8"] }
+rand_core = { version = "0.6", features = ["std", "getrandom"] }
+serde_json = "1"
+
+[lints]
+workspace = true
