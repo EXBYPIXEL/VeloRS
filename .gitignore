@@ -1,22 +1,8 @@
-# Build output
 /target
-
-# Reference repositories (STEP ZERO clones; studied locally, never committed)
-/references
-
-# Server runtime state produced by local test runs
-/velors.toml
-/velors.toml.bak
-/conf.d
+/dist
+/tools
+*.keystore
+.velors_history
+*.log
 /logs
-/worlds
-/players
-/plugins
-/resource_packs
-/behavior_packs
-/backups
-
-# Editors
-.idea/
-.vscode/
-*.swp
+.DS_Store
