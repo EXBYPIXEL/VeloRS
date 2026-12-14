@@ -206,7 +206,7 @@ pub static COMMAND_STATUS: &[(&str, &str)] = &[
     ("place", "partial: structure/feature placement from the generator; template/jigsaw unsupported"),
     ("publish", "unsupported: this is already a dedicated server"),
     ("recipe", "partial: give/take stored per player; no crafting UI"),
-    ("reload", "partial: clears generation caches and resyncs; there are no plugins/config files to reload"),
+    ("reload", "full: re-reads server.properties + whitelist/ops/bans, rescans pack folders, flushes chunk cache"),
     ("restart", "partial: saves, then re-executes the server process; under Pydroid this may need a manual restart"),
     ("return", "unsupported outside a datapack function"),
     ("ride", "partial: real SetActorLink packets; no vehicle physics"),
@@ -1876,8 +1876,7 @@ impl Exec {
                 ],
             ),
             "reload" => ok_fx(
-                "Reload complete: generation caches cleared, commands/inventories \
-                 resynced. There are no plugins or config files to reload",
+                "Reloading server.properties...",
                 vec![Effect::Reload],
             ),
             "plugins" => ok(
@@ -6485,8 +6484,7 @@ impl Exec {
         match action.as_str() {
             "version" => self.cmd_version(ctx, &Call { args: &[], ..*c }),
             "reload" => ok_fx(
-                "Reload complete: generation caches cleared, commands/inventories \
-                 resynced. There are no plugins or config files to reload",
+                "Reloading server.properties...",
                 vec![Effect::Reload],
             ),
             "dumpplugins" => ok("Plugins (0): none loaded"),

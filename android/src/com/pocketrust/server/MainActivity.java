@@ -15,6 +15,7 @@ public class MainActivity extends Activity {
     public static native String nativeStop();
     public static native String nativeLog();
     public static native void nativeSetUtcOffset(int minutes);
+    public static native void nativeSetDataDir(String path);
     private static boolean nativeLoaded=false;
     private static String nativeError=null;
     // Native lib name kept as pocketrust (lib crate name, see Cargo.toml).
@@ -38,7 +39,7 @@ public class MainActivity extends Activity {
         title.setTextColor(Color.WHITE); title.setTypeface(Typeface.DEFAULT_BOLD);
         root.addView(title);
         TextView sub=new TextView(this);
-        sub.setText("velors 0.3.0 — سرور ماینکرافت بدراک 1.21.50 با راست — چندنخی");
+        sub.setText("velors 0.4.0 — سرور ماینکرافت بدراک 1.21.50 با راست — چندنخی");
         sub.setTextColor(Color.rgb(180,190,200)); sub.setTextSize(14);
         root.addView(sub);
         statusView=new TextView(this); statusView.setTextSize(16);
@@ -67,10 +68,12 @@ public class MainActivity extends Activity {
         scroll.addView(logView);
         root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         setContentView(root);
-        if(nativeLoaded){ try{ nativeSetUtcOffset(TimeZone.getDefault().getOffset(System.currentTimeMillis())/60000); }catch(Throwable ignored){} }
+        if(nativeLoaded){ try{ nativeSetUtcOffset(TimeZone.getDefault().getOffset(System.currentTimeMillis())/60000); }catch(Throwable ignored){}
+            try{ nativeSetDataDir(getFilesDir().getAbsolutePath()); }catch(Throwable ignored){} }
         if(!nativeLoaded){ appendLog("❌ کتابخانه نیتیو لود نشد:\n"+nativeError); startBtn.setEnabled(false); }
         else appendLog("✅ کتابخانه نیتیو velors لود شد. آماده شروع.");
         appendLog("آدرس: "+localIp()+":19132");
+        appendLog("پوشه داده (server.properties, worlds, plugins...): "+getFilesDir().getAbsolutePath());
         appendLog("در ماینکرافت: Play → Servers → Add Server → همین آدرس و پورت 19132");
         startBtn.setOnClickListener(v->startServer());
         stopBtn.setOnClickListener(v->stopServer());

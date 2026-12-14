@@ -40,7 +40,9 @@ pub use server::{run_server, start_server, ServerHandle};
 // ---------------------------------------------------------------------------
 
 pub mod console {
-    use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+    use std::sync::atomic::{
+        AtomicBool, AtomicI64, AtomicU8, Ordering,
+    };
     use std::sync::OnceLock;
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,6 +81,7 @@ pub mod console {
         ("list", "List online players (count)"),
         ("say", "Broadcast a message as [Server] (say <message>)"),
         ("version", "Show velors / Minecraft / protocol version"),
+        ("reload", "Re-read server.properties and apply live"),
         ("stop", "Stop the server gracefully"),
     ];
 
@@ -375,8 +378,25 @@ pub mod console {
     /// calling thread and module attached. Plain text (no ANSI) so the
     /// Android TextView stays clean; desktop colour is applied by the
     /// console printer in main.rs for its own lines.
+    static MIN_LEVEL: AtomicU8 = AtomicU8::new(2); // info
+
+    /// log-level property: trace|debug|info|warn|error.
+    pub fn set_log_level(name: &str) {
+        let v = match name.to_ascii_lowercase().as_str() {
+            "trace" => 0,
+            "debug" => 1,
+            "warn" | "warning" => 3,
+            "error" => 4,
+            _ => 2,
+        };
+        MIN_LEVEL.store(v, Ordering::Relaxed);
+    }
+
     #[track_caller]
     pub fn log(level: Level, msg: impl Into<String>) {
+        if (level as u8) < MIN_LEVEL.load(Ordering::Relaxed) {
+            return;
+        }
         let msg = msg.into();
         if already_formatted(&msg) {
             crate::server::log_line_raw(msg);
@@ -506,6 +526,50 @@ mod jni_android {
         crate::console::set_utc_offset_minutes(minutes);
     }
 
+    static DATA_DIR: OnceLock<Mutex<Option<std::path::PathBuf>>> =
+        OnceLock::new();
+    fn data_dir() -> &'static Mutex<Option<std::path::PathBuf>> {
+        DATA_DIR.get_or_init(|| Mutex::new(None))
+    }
+
+    // JNI table indices: GetStringUTFChars = 169, Release = 170.
+    unsafe fn read_jstring(env: *mut JNIEnv, s: JString) -> Option<String> {
+        if env.is_null() || s.is_null() {
+            return None;
+        }
+        let table = *(env as *const *const *const c_void);
+        let get: unsafe extern "C" fn(
+            *mut JNIEnv, JString, *mut u8) -> *const c_char =
+            std::mem::transmute(*table.add(169));
+        let release: unsafe extern "C" fn(
+            *mut JNIEnv, JString, *const c_char) =
+            std::mem::transmute(*table.add(170));
+        let ptr = get(env, s, std::ptr::null_mut());
+        if ptr.is_null() {
+            return None;
+        }
+        let text = std::ffi::CStr::from_ptr(ptr)
+            .to_string_lossy().into_owned();
+        release(env, s, ptr);
+        Some(text)
+    }
+
+    /// Java passes getFilesDir() so server.properties, worlds/,
+    /// plugins/ etc. live in app-private storage.
+    #[no_mangle]
+    pub extern "C" fn Java_com_pocketrust_server_MainActivity_nativeSetDataDir(
+        env: *mut JNIEnv,
+        _this: JObject,
+        path: JString,
+    ) {
+        if let Some(text) = unsafe { read_jstring(env, path) } {
+            if !text.trim().is_empty() {
+                *data_dir().lock().unwrap() =
+                    Some(std::path::PathBuf::from(text));
+            }
+        }
+    }
+
     /// Start the server; returns a status line. Panics are caught.
     #[no_mangle]
     pub extern "C" fn Java_com_pocketrust_server_MainActivity_nativeStart(
@@ -519,7 +583,12 @@ mod jni_android {
             if guard.is_some() {
                 return "سرور velors از قبل در حال اجراست".to_string();
             }
-            let mut config = crate::config::Config::default();
+            let hint = data_dir().lock().unwrap().clone();
+            let (mut config, errors) =
+                crate::config::Config::load(hint);
+            for e in &errors {
+                crate::log_line(format!("[config] {}", e));
+            }
             config.port = port;
             match crate::start_server(config) {
                 Ok(h) => {
@@ -593,6 +662,14 @@ mod jni_stubs {
         minutes: JInt,
     ) {
         crate::console::set_utc_offset_minutes(minutes);
+    }
+
+    #[no_mangle]
+    pub extern "C" fn Java_com_pocketrust_server_MainActivity_nativeSetDataDir(
+        _env: *mut JNIEnv,
+        _this: JObject,
+        _path: JString,
+    ) {
     }
 
     #[no_mangle]

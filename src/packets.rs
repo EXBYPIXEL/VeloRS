@@ -305,6 +305,7 @@ pub struct WorldState {
     pub time_of_day: i64,
     /// "clear" | "rain" | "thunder"
     pub weather: String,
+    pub hardcore: bool,
     pub gamerules: Vec<(String, GameRuleValue)>,
     pub world_name: String,
     pub software_version: String,
@@ -320,6 +321,7 @@ impl Default for WorldState {
             spawn: (8.5, 4.0, 8.5),
             time_of_day: 6000,
             weather: "clear".into(),
+            hardcore: false,
             gamerules: default_gamerules(),
             world_name: "velors".into(),
             software_version: "velors".into(),
@@ -614,8 +616,14 @@ pub fn resource_pack_stack_packet() -> Vec<u8> {
 /// NetworkSettings: compression threshold/algorithm + throttling fields,
 /// exactly as Python sends them (threshold 1, zlib, no throttling).
 pub fn network_settings_packet() -> Vec<u8> {
+    network_settings_packet_with(1)
+}
+
+/// NetworkSettings with a configurable compression threshold
+/// (network-compression-threshold).
+pub fn network_settings_packet_with(threshold: u16) -> Vec<u8> {
     let mut w = pkt(PK_NETWORK_SETTINGS);
-    w.le16(1);
+    w.le16(threshold);
     w.le16(0);
     w.bool(false);
     w.u8(0);
@@ -654,11 +662,11 @@ pub fn gamerules_bytes(rules: &[(String, GameRuleValue)], start_game: bool) -> V
             }
             GameRuleValue::Int(i) => {
                 w.varuint(2);
-                if start_game {
-                    w.varuint(*i as u64);
-                } else {
-                    w.le32(*i as u32);
-                }
+                // Varuint32 in both StartGame and GameRulesChanged
+                // (gophertunnel decode error proved LE u32 wrong:
+                // the trailing zero bytes read as rule type 0).
+                let _ = start_game;
+                w.varuint(*i as u64);
             }
         }
     }
@@ -673,7 +681,7 @@ pub fn level_settings_bytes(world: &WorldState) -> Vec<u8> {
     w.varint(0); // spawn settings
     w.varint(if world.flat { 2 } else { 1 }); // generator
     w.varint(world.gamemode as i64);
-    w.bool(false); // hardcore
+    w.bool(world.hardcore); // hardcore
     w.varint(world.difficulty as i64);
     w.block_pos(world.spawn.0 as i32, world.spawn.1 as i32, world.spawn.2 as i32);
     w.bool(true); // achievements disabled

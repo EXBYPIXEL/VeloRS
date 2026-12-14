@@ -534,6 +534,8 @@ pub struct TickContext {
     pub do_mob_loot: bool,
     pub do_mob_spawning: bool,
     pub do_tile_drops: bool,
+    /// lighting-enabled module toggle: off = full daylight everywhere.
+    pub lighting: bool,
 }
 impl Default for TickContext {
     fn default() -> Self {
@@ -546,6 +548,7 @@ impl Default for TickContext {
             do_mob_loot: true,
             do_mob_spawning: true,
             do_tile_drops: true,
+            lighting: true,
         }
     }
 }
@@ -682,9 +685,17 @@ pub fn damage_player_amount(amount: f64, armor_points: i32,
 /// AddActor/RemoveActor visibility hysteresis (Python
 /// `_mob_sync_visibility`): show at <=96, hide at >112.
 pub fn visibility_transition(dist: f64, seen: bool) -> Option<bool> {
-    if !seen && dist <= 96.0 {
+    visibility_transition_at(dist, seen, 96.0)
+}
+
+/// Same hysteresis with a configurable show distance
+/// (entity-visibility-distance); hide at show+16.
+pub fn visibility_transition_at(dist: f64, seen: bool, show: f64)
+    -> Option<bool>
+{
+    if !seen && dist <= show {
         Some(true)
-    } else if seen && dist > 112.0 {
+    } else if seen && dist > show + 16.0 {
         Some(false)
     } else {
         None
@@ -3710,6 +3721,14 @@ pub fn item_pickup_candidate<'a>(e: &ItemEntity,
 pub fn tick_item_entities(items: &mut [ItemEntity],
                           world: &dyn BlockAccess,
                           players: &[PlayerView]) -> Vec<EntityEvent> {
+    tick_item_entities_with(items, world, players, 6000)
+}
+
+/// `despawn_ticks` = item-despawn-seconds * 20 (0 = never despawn).
+pub fn tick_item_entities_with(items: &mut [ItemEntity],
+                               world: &dyn BlockAccess,
+                               players: &[PlayerView],
+                               despawn_ticks: u64) -> Vec<EntityEvent> {
     let mut events = Vec::new();
     for e in items.iter_mut() {
         if e.dead {
@@ -3719,7 +3738,8 @@ pub fn tick_item_entities(items: &mut [ItemEntity],
         if e.pickup_delay > 0 {
             e.pickup_delay -= 1;
         }
-        if e.age >= 6000 && e.stack.name != "minecraft:nether_star" {
+        if despawn_ticks > 0 && e.age >= despawn_ticks
+            && e.stack.name != "minecraft:nether_star" {
             e.dead = true;
             events.push(EntityEvent::RemoveItem { id: e.runtime_id });
             continue;
@@ -4210,6 +4230,9 @@ pub fn tick_xp_orbs(orbs: &mut [XpOrb], world: &dyn BlockAccess,
 /// Approximate light level (Python `_light_level`).
 pub fn light_level(world: &dyn BlockAccess, x: i32, y: i32, z: i32,
                    dimension: i32, ctx: &TickContext) -> i32 {
+    if !ctx.lighting {
+        return 15; // lighting module off: full daylight everywhere
+    }
     let mut base = if dimension == DIM_NETHER {
         7
     } else if dimension == DIM_END {

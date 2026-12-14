@@ -9,7 +9,9 @@ use crate::commands::{
     self, Bossbar, CommandContext, ContextSnapshot, Effect, EntityRef, Objective,
     ScoreboardEffect, Team, World as CommandWorld, WorldBorder,
 };
-use crate::config::{Config, MINECRAFT_VERSION, PROTOCOL_VERSION};
+use crate::config::{
+    self, Config, GenOptions, MINECRAFT_VERSION, PROTOCOL_VERSION,
+};
 use crate::dimensions;
 use crate::entities::{
     self, BlockAccess, EntityEvent, ItemEntity, Mob, PlayerView, Projectile,
@@ -28,7 +30,7 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
 // ---------------------------------------------------------------------------
@@ -50,10 +52,62 @@ pub fn log_line(msg: impl Into<String>) {
     crate::console::log(level, msg);
 }
 
+static LOG_FILE: OnceLock<RwLock<Option<std::fs::File>>> = OnceLock::new();
+static CRASH_DIR: OnceLock<RwLock<Option<std::path::PathBuf>>> =
+    OnceLock::new();
+
+/// Point the file log at logs/latest.log (log-to-file toggle).
+pub fn set_log_file(path: Option<std::path::PathBuf>) {
+    let cell = LOG_FILE.get_or_init(|| RwLock::new(None));
+    let file = path.and_then(|p| {
+        std::fs::OpenOptions::new().create(true).append(true).open(p).ok()
+    });
+    if let Ok(mut guard) = cell.write() {
+        *guard = file;
+    }
+}
+
+/// Install (once) a panic hook writing crash-reports/crash-<ts>.txt.
+pub fn set_crash_reports(dir: Option<std::path::PathBuf>) {
+    let cell = CRASH_DIR.get_or_init(|| RwLock::new(None));
+    if let Ok(mut guard) = cell.write() {
+        *guard = dir;
+    }
+    static HOOK: OnceLock<()> = OnceLock::new();
+    HOOK.get_or_init(|| {
+        let prev = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            if let Some(cell) = CRASH_DIR.get() {
+                if let Ok(guard) = cell.read() {
+                    if let Some(dir) = guard.as_ref() {
+                        let ts = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map(|d| d.as_secs()).unwrap_or(0);
+                        let path = dir.join(format!("crash-{}.txt", ts));
+                        let _ = std::fs::write(&path, format!(
+                            "velors {} crash report\nprotocol {}                              (Minecraft {})\n\n{}\n",
+                            config::SOFTWARE_VERSION, PROTOCOL_VERSION,
+                            MINECRAFT_VERSION, info));
+                    }
+                }
+            }
+            prev(info);
+        }));
+    });
+}
+
 /// Raw sink used by console::log (already formatted): print + buffer.
 pub fn log_line_raw(msg: impl Into<String>) {
     let line = msg.into();
     println!("{}", line);
+    if let Some(cell) = LOG_FILE.get() {
+        if let Ok(mut guard) = cell.write() {
+            if let Some(file) = guard.as_mut() {
+                use std::io::Write;
+                let _ = writeln!(file, "{}", line);
+            }
+        }
+    }
     if let Ok(mut buf) = log_buffer().lock() {
         buf.push(line);
         if buf.len() > 2000 {
@@ -81,6 +135,13 @@ pub fn drain_log() -> String {
 
 pub struct World {
     pub seed: i64,
+    /// Modular generation toggles; swapped live by /reload.
+    options: RwLock<GenOptions>,
+    /// (nether, end) dimension toggles; swapped live by /reload.
+    dimensions_enabled: RwLock<(bool, bool)>,
+    max_cached_chunks: RwLock<usize>,
+    /// Dedicated chunk-generation pool (chunk-generation-threads).
+    chunk_pool: Option<Arc<rayon::ThreadPool>>,
     /// (dim, cx, cz) -> generated chunk (edits applied at generation).
     chunks: DashMap<(i32, i32, i32), Arc<ChunkData>>,
     /// (dim, cx, cz) -> encoded LevelChunk packet.
@@ -99,8 +160,19 @@ fn dim_idx(dim: i32) -> usize {
 
 impl World {
     pub fn new(seed: i64) -> Self {
+        Self::from_config(&Config { world_seed: seed,
+                                    ..Config::default() }, None)
+    }
+
+    pub fn from_config(config: &Config,
+                       chunk_pool: Option<Arc<rayon::ThreadPool>>) -> Self {
         World {
-            seed,
+            seed: config.world_seed,
+            options: RwLock::new(config.gen_options()),
+            dimensions_enabled: RwLock::new(
+                (config.nether_enabled, config.end_enabled)),
+            max_cached_chunks: RwLock::new(config.max_cached_chunks),
+            chunk_pool,
             chunks: DashMap::new(),
             chunk_packets: DashMap::new(),
             edits: [DashMap::new(), DashMap::new(), DashMap::new()],
@@ -110,8 +182,27 @@ impl World {
     }
 
     pub fn spawn_point(&self) -> Vec3 {
-        let (x, y, z) = Gen::new(self.seed).spawn_point();
+        let options = *self.options.read().unwrap();
+        let (x, y, z) =
+            Gen::with_options(self.seed, options).spawn_point();
         (x as f32, y as f32, z as f32)
+    }
+
+    /// Apply reloaded generation toggles and drop cached chunks so
+    /// newly streamed chunks use the new settings. Player edits are
+    /// kept and re-applied on regeneration.
+    pub fn apply_config(&self, config: &Config) {
+        *self.options.write().unwrap() = config.gen_options();
+        *self.dimensions_enabled.write().unwrap() =
+            (config.nether_enabled, config.end_enabled);
+        *self.max_cached_chunks.write().unwrap() =
+            config.max_cached_chunks;
+        self.chunks.clear();
+        self.chunk_packets.clear();
+    }
+
+    pub fn edit_count(&self) -> usize {
+        self.edits.iter().map(|d| d.len()).sum()
     }
 
     fn chunk_edits(&self, dim: i32, cx: i32, cz: i32) -> HashMap<(i32, i32, i32), i32> {
@@ -147,17 +238,26 @@ impl World {
         if let Some(c) = self.chunks.get(&(dim, cx, cz)) {
             return c.clone();
         }
+        let options = *self.options.read().unwrap();
         let mut chunk = if dim == 0 {
-            structures::generate_chunk_with_structures(cx, cz, self.seed)
+            structures::generate_chunk_with_options(
+                cx, cz, self.seed, options)
         } else {
-            dimensions::generate_dimension_chunk(cx, cz, dim, self.seed)
+            let (nether, end) = *self.dimensions_enabled.read().unwrap();
+            let enabled = if dim == dimensions::DIM_NETHER {
+                nether
+            } else {
+                end
+            };
+            dimensions::generate_dimension_chunk_options(
+                cx, cz, dim, self.seed, options, enabled)
         };
         let edits = self.chunk_edits(dim, cx, cz);
         if !edits.is_empty() {
             chunk.apply_edits(&edits);
         }
         let chunk = Arc::new(chunk);
-        if self.chunks.len() > 1024 {
+        if self.chunks.len() > *self.max_cached_chunks.read().unwrap() {
             self.chunks.clear();
             self.chunk_packets.clear();
         }
@@ -195,10 +295,16 @@ impl World {
         coords: &[(i32, i32, i32)],
     ) -> Vec<Arc<Vec<u8>>> {
         let _ = registry();
-        coords
-            .par_iter()
-            .map(|&(dim, cx, cz)| self.chunk_packet(dim, cx, cz))
-            .collect()
+        let work = || {
+            coords
+                .par_iter()
+                .map(|&(dim, cx, cz)| self.chunk_packet(dim, cx, cz))
+                .collect()
+        };
+        match &self.chunk_pool {
+            Some(pool) => pool.install(work),
+            None => work(),
+        }
     }
 
     pub fn cached_chunks(&self) -> usize {
@@ -356,6 +462,10 @@ enum GameMsg {
     Disconnected {
         addr: SocketAddr,
     },
+    /// Console `reload`: re-read server.properties, reply with summary.
+    ReloadConfig {
+        reply: flume::Sender<String>,
+    },
 }
 
 struct SessionHandle {
@@ -366,7 +476,8 @@ struct SessionHandle {
 }
 
 struct Shared {
-    config: Config,
+    /// Live configuration; /reload swaps it atomically.
+    config: RwLock<Config>,
     raknet: RakNetServer,
     sessions: DashMap<SocketAddr, SessionHandle>,
     /// Connected per-peer sockets (also used for ping/OCR replies
@@ -375,6 +486,7 @@ struct Shared {
     peers: DashMap<SocketAddr, PeerSocket>,
     online: AtomicU32,
     stopping: AtomicBool,
+    game_tx: flume::Sender<GameMsg>,
 }
 
 pub struct ServerHandle {
@@ -386,6 +498,20 @@ impl ServerHandle {
     pub fn shutdown(&self) {
         self.shared.stopping.store(true, Ordering::SeqCst);
     }
+    /// Current live configuration (post any /reload).
+    pub fn config(&self) -> Config {
+        self.shared.config.read().unwrap().clone()
+    }
+    /// Re-read server.properties on the tick thread; returns summary.
+    pub fn reload_config(&self) -> String {
+        let (reply_tx, reply_rx) = flume::bounded::<String>(1);
+        if self.shared.game_tx
+            .send(GameMsg::ReloadConfig { reply: reply_tx }).is_err() {
+            return "reload failed: server is stopping".into();
+        }
+        reply_rx.recv_timeout(Duration::from_secs(10))
+            .unwrap_or_else(|_| "reload timed out".into())
+    }
     pub fn online(&self) -> u32 {
         self.shared.online.load(Ordering::Relaxed)
     }
@@ -395,46 +521,101 @@ impl ServerHandle {
 /// thread) and return once the UDP socket is bound.
 pub fn start_server(config: Config) -> std::io::Result<ServerHandle> {
     let _ = registry();
-    // Rayon pool sized to the machine (chunk gen + mob AI).
+    // Data-directory layout: plugins/, datapacks/, resource_packs/,
+    // behavior_packs/, worlds/, config/, logs/, players/,
+    // crash-reports/ (+ README each) and server.properties.
+    match config::ensure_layout(&config) {
+        Ok(report) => {
+            if !report.created_folders.is_empty() {
+                log_line(format!(
+                    "[layout] created folders: {}",
+                    report.created_folders.join(", ")));
+            }
+            if report.properties_created {
+                log_line(format!(
+                    "[layout] wrote default {} ({} properties)",
+                    config.properties_path().display(),
+                    config::PROPERTIES.len()));
+            }
+            for (folder, count) in &report.scanned {
+                log_line(format!("[layout] {}/: {} entr{}",
+                    folder, count, if *count == 1 { "y" } else { "ies" }));
+            }
+        }
+        Err(e) => log_line(format!(
+            "[!] cannot create data layout in {}: {}",
+            config.data_dir.display(), e)),
+    }
+    crate::console::set_log_level(&config.log_level);
+    set_log_file(if config.log_to_file {
+        Some(config.data_dir.join("logs").join("latest.log"))
+    } else {
+        None
+    });
+    set_crash_reports(if config.crash_reports_enabled {
+        Some(config.data_dir.join("crash-reports"))
+    } else {
+        None
+    });
+    if config.online_mode {
+        log_line("[!] online-mode=true but Xbox authentication is not                   implemented yet; logins remain offline");
+    }
+    // Rayon global pool (misc parallel work) + dedicated pools for
+    // chunk generation and entity ticking, sized per subsystem.
     let threads = config.worker_threads();
     let _ = rayon::ThreadPoolBuilder::new()
         .num_threads(threads)
         .thread_name(|i| format!("velors-rayon-{}", i))
         .build_global();
+    let make_pool = |name: &'static str, n: usize| {
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(n.max(1))
+            .thread_name(move |i| format!("{}-{}", name, i))
+            .build()
+            .ok()
+            .map(Arc::new)
+    };
+    let chunk_pool = make_pool("velors-chunk", config.chunk_thread_count());
+    let entity_pool = make_pool("velors-entity", config.entity_thread_count());
+    log_line(format!(
+        "[threads] worker={} network={} chunk-gen={} entity={}",
+        threads, config.network_thread_count(),
+        config.chunk_thread_count(), config.entity_thread_count()));
 
     let guid = (std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos() as i64)
         .unwrap_or(0x504f_434b_4554))
         ^ (std::process::id() as i64) << 17;
+    // Unbounded queues: bounded try_send queues silently discarded
+    // game packets under load on the phone (join burst), which the
+    // client reports as a broken packet. Never drop.
+    let (game_tx, game_rx) = flume::unbounded::<GameMsg>();
+    let bind_ip = config.server_ip.clone();
+    let bind_port = config.port;
+    let world = Arc::new(World::from_config(&config, chunk_pool));
     let shared = Arc::new(Shared {
         raknet: RakNetServer::from_config(&config, guid),
-        config,
+        config: RwLock::new(config),
         sessions: DashMap::new(),
         peers: DashMap::new(),
         online: AtomicU32::new(0),
         stopping: AtomicBool::new(false),
+        game_tx: game_tx.clone(),
     });
 
-    // Unbounded queues: Python blocked on the socket instead of
-    // dropping. Bounded try_send queues silently discarded game
-    // packets / ACK datagrams under load on the phone (join burst),
-    // which the client reports as a broken packet. Never drop.
-    let (game_tx, game_rx) = flume::unbounded::<GameMsg>();
-    let world = Arc::new(World::new(shared.config.world_seed));
-
     // Bind synchronously so callers learn the real port (0 = ephemeral).
-    let std_sock = bind_main_socket(shared.config.port)?;
+    let std_sock = bind_main_socket(&bind_ip, bind_port)?;
     let local_addr = std_sock.local_addr()?;
 
-    // Dedicated tick thread (20 TPS game logic).
+    // Dedicated tick thread (game logic at tick-rate TPS).
     {
         let shared = shared.clone();
         let world = world.clone();
         std::thread::Builder::new()
             .name("velors-tick".into())
             .spawn(move || {
-                let mut game = Game::new(shared.clone(), world);
+                let mut game = Game::new(shared.clone(), world, entity_pool);
                 game.run(game_rx);
             })
             .expect("spawn tick thread");
@@ -447,7 +628,9 @@ pub fn start_server(config: Config) -> std::io::Result<ServerHandle> {
             .name("velors-net".into())
             .spawn(move || {
                 let rt = tokio::runtime::Builder::new_multi_thread()
-                    .worker_threads(shared.config.worker_threads().clamp(2, 8))
+                    .worker_threads(
+                        shared.config.read().unwrap()
+                            .network_thread_count())
                     .thread_name("velors-tokio")
                     .enable_all()
                     .build()
@@ -481,7 +664,7 @@ pub fn run_server(config: Config) -> std::io::Result<()> {
     ));
     log_line(format!(
         "Listening on UDP {} — offline mode, seed {}",
-        handle.local_addr, handle.shared.config.world_seed
+        handle.local_addr, handle.config().world_seed
     ));
     log_line("Add this server in Minecraft Bedrock: Play -> Servers -> Add Server");
     while !handle.shared.stopping.load(Ordering::SeqCst) {
@@ -592,7 +775,7 @@ fn get_or_create_peer(
 
 /// Bind the main UDP socket (SO_REUSEPORT on Unix so per-peer
 /// connected sockets can share the port).
-fn bind_main_socket(port: u16) -> std::io::Result<std::net::UdpSocket> {
+fn bind_main_socket(ip: &str, port: u16) -> std::io::Result<std::net::UdpSocket> {
     #[cfg(unix)]
     {
         let sock = socket2::Socket::new(
@@ -609,13 +792,21 @@ fn bind_main_socket(port: u16) -> std::io::Result<std::net::UdpSocket> {
         let _ = sock.set_recv_buffer_size(4 * 1024 * 1024);
         let _ = sock.set_send_buffer_size(4 * 1024 * 1024);
         sock.set_nonblocking(true)?;
-        let addr: SocketAddr = (std::net::Ipv4Addr::UNSPECIFIED, port).into();
+        let ip_addr: std::net::Ipv4Addr = if ip.trim().is_empty() {
+            std::net::Ipv4Addr::UNSPECIFIED
+        } else {
+            ip.trim().parse().map_err(|_| std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!("server-ip '{}' is not an IPv4 address", ip)))?
+        };
+        let addr: SocketAddr = (ip_addr, port).into();
         sock.bind(&addr.into())?;
         return Ok(sock.into());
     }
     #[allow(unreachable_code)]
     {
-        let sock = std::net::UdpSocket::bind(("0.0.0.0", port))?;
+        let host = if ip.trim().is_empty() { "0.0.0.0" } else { ip.trim() };
+        let sock = std::net::UdpSocket::bind((host, port))?;
         sock.set_nonblocking(true)?;
         Ok(sock)
     }
@@ -659,9 +850,9 @@ async fn socket_task(
             }
         }
         // Offline handshake (ping / OCR1 / OCR2).
-        let motd = shared
-            .raknet
-            .motd_string(&shared.config, shared.online.load(Ordering::Relaxed));
+        let motd = shared.raknet.motd_string(
+            &shared.config.read().unwrap(),
+            shared.online.load(Ordering::Relaxed));
         if let Some(outcome) = shared.raknet.handle_offline_outcome(data, addr, &motd) {
             let peer = if let Some(new) = outcome.new_connection {
                 if let Some(handle) = shared.sessions.get(&addr) {
@@ -875,31 +1066,87 @@ struct Game {
     rng: entities::Rng,
     started: Instant,
     last_mob_move: HashMap<i64, (u64, [f64; 3])>,
+    /// Dedicated entity-tick pool (entity-threads).
+    entity_pool: Option<Arc<rayon::ThreadPool>>,
+    last_autosave: Instant,
+    last_weather_change: u64,
+}
+
+/// Gamerules initialised from server.properties gameplay toggles.
+fn gamerules_from_config(cfg: &Config) -> Vec<(String, GameRuleValue)> {
+    let mut rules = default_gamerules();
+    let set = |rules: &mut Vec<(String, GameRuleValue)>,
+               name: &str, value: GameRuleValue| {
+        if let Some(e) = rules.iter_mut().find(|(n, _)| n == name) {
+            e.1 = value;
+        }
+    };
+    use GameRuleValue::{Bool, Int};
+    set(&mut rules, "pvp", Bool(cfg.pvp));
+    set(&mut rules, "falldamage", Bool(cfg.fall_damage));
+    set(&mut rules, "firedamage", Bool(cfg.fire_damage));
+    set(&mut rules, "drowningdamage", Bool(cfg.drowning_damage));
+    set(&mut rules, "freezedamage", Bool(cfg.freeze_damage));
+    set(&mut rules, "naturalregeneration", Bool(cfg.natural_regeneration));
+    set(&mut rules, "keepinventory", Bool(cfg.keep_inventory));
+    set(&mut rules, "mobgriefing", Bool(cfg.mob_griefing));
+    set(&mut rules, "domobloot", Bool(cfg.do_mob_loot));
+    set(&mut rules, "dotiledrops", Bool(cfg.do_tile_drops));
+    set(&mut rules, "doentitydrops", Bool(cfg.do_entity_drops));
+    set(&mut rules, "tntexplodes", Bool(cfg.tnt_explodes));
+    set(&mut rules, "respawnblocksexplode",
+        Bool(cfg.respawn_blocks_explode));
+    set(&mut rules, "showcoordinates", Bool(cfg.show_coordinates));
+    set(&mut rules, "showdeathmessages", Bool(cfg.show_death_messages));
+    set(&mut rules, "commandblockoutput", Bool(cfg.command_block_output));
+    set(&mut rules, "sendcommandfeedback",
+        Bool(cfg.send_command_feedback));
+    set(&mut rules, "doinsomnia", Bool(cfg.do_insomnia));
+    set(&mut rules, "dodaylightcycle", Bool(cfg.do_daylight_cycle));
+    set(&mut rules, "doweathercycle", Bool(cfg.do_weather_cycle));
+    set(&mut rules, "dofiretick", Bool(cfg.do_fire_tick));
+    set(&mut rules, "doimmediaterespawn", Bool(cfg.immediate_respawn));
+    set(&mut rules, "domobspawning", Bool(cfg.mob_spawning_enabled));
+    set(&mut rules, "randomtickspeed", Int(cfg.random_tick_speed));
+    set(&mut rules, "spawnradius", Int(cfg.spawn_radius));
+    set(&mut rules, "maxcommandchainlength",
+        Int(cfg.max_command_chain_length));
+    rules
 }
 
 impl Game {
-    fn new(shared: Arc<Shared>, world: Arc<World>) -> Self {
+    fn new(shared: Arc<Shared>, world: Arc<World>,
+           entity_pool: Option<Arc<rayon::ThreadPool>>) -> Self {
         let world_spawn = world.spawn_point();
+        let cfg = shared.config.read().unwrap().clone();
+        let mut worldborder = WorldBorder::default();
+        if cfg.max_world_size > 0 {
+            worldborder.size = cfg.max_world_size as f64;
+        }
         Game {
-            default_gamemode: shared.config.gamemode,
+            default_gamemode: cfg.gamemode,
             shared,
             world,
             players: HashMap::new(),
             dims: [DimState::default(), DimState::default(), DimState::default()],
             next_runtime: 1,
-            time_of_day: 6000,
+            time_of_day: cfg.initial_time_of_day.rem_euclid(24000),
             total_ticks: 0,
             weather: "clear".into(),
-            difficulty: 1,
-            gamerules: default_gamerules(),
+            difficulty: cfg.difficulty,
+            gamerules: gamerules_from_config(&cfg),
             world_spawn,
-            bans: HashMap::new(),
+            bans: config::read_name_list(
+                &cfg.data_dir.join("banned-players.txt"))
+                .into_iter().map(|n| (n, "banned".to_string())).collect(),
             ip_bans: HashMap::new(),
-            whitelist_enabled: false,
-            whitelist: HashSet::new(),
-            ops: HashSet::new(),
-            idle_timeout_minutes: 0,
-            worldborder: WorldBorder::default(),
+            whitelist_enabled: cfg.white_list,
+            whitelist: config::read_name_list(
+                &cfg.data_dir.join("whitelist.txt")).into_iter().collect(),
+            ops: config::read_name_list(
+                &cfg.data_dir.join("ops.txt")).into_iter().collect(),
+            idle_timeout_minutes: cfg.player_idle_timeout,
+            worldborder,
             objectives: Vec::new(),
             scores: Vec::new(),
             score_display: Vec::new(),
@@ -910,22 +1157,126 @@ impl Game {
             forceload_chunks: HashSet::new(),
             scheduled: Vec::new(),
             storage_data: Vec::new(),
-            tick_rate: 20.0,
+            tick_rate: cfg.tick_rate,
             tick_frozen: false,
             tick_step_remaining: 0,
             tick_sprint_remaining: 0,
-            save_enabled: true,
+            save_enabled: cfg.autosave_enabled,
             tick_durations: Vec::new(),
             tick_timestamps: Vec::new(),
             command_count: 0,
             rng: entities::Rng::new(0x5eed_2026_1214),
             started: Instant::now(),
             last_mob_move: HashMap::new(),
+            entity_pool,
+            last_autosave: Instant::now(),
+            last_weather_change: 0,
         }
     }
 
-    fn config(&self) -> &Config {
-        &self.shared.config
+    /// Snapshot of the live configuration (cheap enough per use;
+    /// callers that need several fields bind it once).
+    fn config(&self) -> Config {
+        self.shared.config.read().unwrap().clone()
+    }
+
+    /// /reload: re-read server.properties + name lists, apply live.
+    /// Returns a human summary; restart-only changes are named.
+    fn reload_config(&mut self) -> String {
+        let old = self.config();
+        let (fresh, errors, changed) = old.reload();
+        for e in &errors {
+            log_line(format!("[reload] {}", e));
+        }
+        // Layout + pack scan with the new toggles.
+        if let Ok(report) = config::ensure_layout(&fresh) {
+            for (folder, count) in &report.scanned {
+                log_line(format!("[reload] {}/: {} entries",
+                                 folder, count));
+            }
+        }
+        crate::console::set_log_level(&fresh.log_level);
+        set_log_file(if fresh.log_to_file {
+            Some(fresh.data_dir.join("logs").join("latest.log"))
+        } else {
+            None
+        });
+        set_crash_reports(if fresh.crash_reports_enabled {
+            Some(fresh.data_dir.join("crash-reports"))
+        } else {
+            None
+        });
+        // World generation toggles + chunk cache flush.
+        self.world.apply_config(&fresh);
+        // Gameplay state derived from config.
+        self.gamerules = gamerules_from_config(&fresh);
+        self.difficulty = fresh.difficulty;
+        self.default_gamemode = fresh.gamemode;
+        self.whitelist_enabled = fresh.white_list;
+        self.whitelist = config::read_name_list(
+            &fresh.data_dir.join("whitelist.txt")).into_iter().collect();
+        self.ops = config::read_name_list(
+            &fresh.data_dir.join("ops.txt")).into_iter().collect();
+        self.bans = config::read_name_list(
+            &fresh.data_dir.join("banned-players.txt"))
+            .into_iter().map(|n| (n, "banned".to_string())).collect();
+        self.idle_timeout_minutes = fresh.player_idle_timeout;
+        self.tick_rate = fresh.tick_rate;
+        self.save_enabled = fresh.autosave_enabled;
+        if !fresh.weather_enabled {
+            self.weather = "clear".into();
+        }
+        if fresh.max_world_size > 0 {
+            self.worldborder.size = fresh.max_world_size as f64;
+        }
+        *self.shared.config.write().unwrap() = fresh;
+        // Tell clients the new gamerules/difficulty.
+        let pkt = game_rules_changed_packet(&self.gamerules);
+        self.broadcast(pkt, None, None);
+        self.broadcast(
+            set_difficulty_packet(self.difficulty as u64), None, None);
+        let restart: Vec<&str> = changed.iter().map(|c| c.as_str())
+            .filter(|c| config::RESTART_PROPERTIES.contains(c)).collect();
+        let mut summary = if changed.is_empty() {
+            "Reload complete: server.properties re-read, no changes"
+                .to_string()
+        } else {
+            format!("Reload complete: {} changed ({})",
+                    changed.len(), changed.join(", "))
+        };
+        if !restart.is_empty() {
+            summary.push_str(&format!(
+                "; needs restart to fully apply: {}",
+                restart.join(", ")));
+        }
+        if !errors.is_empty() {
+            summary.push_str(&format!(
+                "; {} error(s) - see log", errors.len()));
+        }
+        log_line(format!("[reload] {}", summary));
+        summary
+    }
+
+    /// Autosave / save-all snapshot under worlds/<level-name>/.
+    fn write_snapshot(&self, reason: &str) {
+        let cfg = self.config();
+        let dir = cfg.data_dir.join("worlds").join(&cfg.level_name);
+        let mobs: usize = self.dims.iter().map(|d| d.mobs.len()).sum();
+        let text = format!(
+            "# velors world snapshot ({})\nlevel-name={}\n             level-seed={}\nlevel-type={}\ntime-of-day={}\n             total-ticks={}\nweather={}\ndifficulty={}\n             players-online={}\nmobs={}\nblock-edits={}\n             cached-chunks={}\n",
+            reason, cfg.level_name, cfg.world_seed, cfg.world_type,
+            self.time_of_day, self.total_ticks, self.weather,
+            self.difficulty,
+            self.players.values().filter(|p| p.spawned).count(),
+            mobs, self.world.edit_count(), self.world.cached_chunks());
+        match std::fs::create_dir_all(&dir)
+            .and_then(|_| std::fs::write(
+                dir.join("level-snapshot.txt"), text)) {
+            Ok(()) => log_line(format!(
+                "[save] snapshot written to {}",
+                dir.join("level-snapshot.txt").display())),
+            Err(e) => log_line(format!("[!] snapshot failed: {}", e)),
+        }
     }
 
     fn next_runtime_id(&mut self) -> i64 {
@@ -954,6 +1305,7 @@ impl Game {
             spawn: self.world_spawn,
             time_of_day: self.time_of_day,
             weather: self.weather.clone(),
+            hardcore: self.config().hardcore,
             gamerules: self.gamerules.clone(),
             world_name: self.config().server_name.clone(),
             software_version: "velors".into(),
@@ -1041,12 +1393,35 @@ impl Game {
             GameMsg::Disconnected { addr } => {
                 self.drop_session(addr, "client disconnected");
             }
+            GameMsg::ReloadConfig { reply } => {
+                let summary = self.reload_config();
+                let _ = reply.try_send(summary);
+            }
         }
     }
 
     /// Python `drop_session`: remove + tell same-dimension players.
     fn drop_session(&mut self, addr: SocketAddr, reason: &str) {
         if let Some(player) = self.players.remove(&addr) {
+            let cfg = self.config();
+            if cfg.player_data_saving && player.initialized {
+                let safe: String = player.username().chars()
+                    .map(|c| if c.is_alphanumeric() || c == '_'
+                        { c } else { '_' })
+                    .collect();
+                let path = cfg.data_dir.join("players")
+                    .join(format!("{}.txt", safe));
+                let pos = player.state.position;
+                let text = format!(
+                    "username={}\nuuid={}\ngamemode={}\nhealth={}\n                     hunger={}\ndimension={}\nposition={:.2},{:.2},{:.2}\n",
+                    player.username(),
+                    player.state.uuid.iter()
+                        .map(|b| format!("{:02x}", b)).collect::<String>(),
+                    player.state.gamemode, player.state.health,
+                    player.state.hunger, player.dimension,
+                    pos.0, pos.1, pos.2);
+                let _ = std::fs::write(&path, text);
+            }
             self.shared.sessions.remove(&addr);
             if player.initialized {
                 let packets = vec![
@@ -1142,6 +1517,12 @@ impl Game {
     // -- game packet dispatch (Python handle_game_packet) -------------------
 
     fn handle_game_packet(&mut self, addr: SocketAddr, pkt: &[u8]) {
+        if pkt.len() > self.config().max_packet_size {
+            log_line(format!(
+                "[!] dropping oversized packet ({} bytes) from {}",
+                pkt.len(), addr));
+            return;
+        }
         let mut reader = Reader::new(pkt);
         let Some(pid) = reader.varuint() else { return };
         let pid = pid & 0x3FF;
@@ -1166,8 +1547,11 @@ impl Game {
                     return;
                 }
                 if let Some(player) = self.players.get(&addr) {
-                    player.send_packet(network_settings_packet());
-                    let _ = player.outbound.try_send(Outbound::SetCompression(true));
+                    let cfg = self.config();
+                    player.send_packet(network_settings_packet_with(
+                        cfg.compression_threshold));
+                    let _ = player.outbound.try_send(
+                        Outbound::SetCompression(cfg.compression_enabled));
                 }
             }
             PK_LOGIN => self.handle_login(addr, payload),
@@ -1293,8 +1677,16 @@ impl Game {
             self.disconnect(addr, "You are not white-listed on this server");
             return;
         }
+        let online = self.players.values()
+            .filter(|p| p.initialized || p.spawned).count() as u32;
+        if online >= self.config().max_players
+            && !self.ops.contains(&uname) {
+            self.disconnect(addr, "Server is full");
+            return;
+        }
         let is_op = self.ops.contains(&uname);
         let default_gamemode = self.default_gamemode;
+        let force_gamemode = self.config().force_gamemode;
         let Some(player) = self.players.get_mut(&addr) else {
             return;
         };
@@ -1305,7 +1697,7 @@ impl Game {
         if is_op {
             player.state.op = true;
         }
-        if !player.gamemode_set {
+        if !player.gamemode_set || force_gamemode {
             player.state.gamemode = default_gamemode;
             player.inv.gamemode = default_gamemode;
         }
@@ -1363,7 +1755,7 @@ impl Game {
         };
         self.queue_chunks(addr, true);
         if first {
-            self.flush_chunk_queue(addr, 9);
+            self.flush_chunk_queue(addr, self.config().join_chunk_budget);
             let Some(player) = self.players.get_mut(&addr) else {
                 return;
             };
@@ -1610,6 +2002,9 @@ impl Game {
             .get(&addr)
             .map(|p| p.username().to_string())
             .unwrap_or_default();
+        if !self.config().chat_enabled {
+            return;
+        }
         log_line(format!("[chat] <{}> {}", username, message));
         self.broadcast(text_packet(&message, Some(&username)), None, None);
     }
@@ -1700,6 +2095,9 @@ impl Game {
     }
 
     fn handle_auth_input(&mut self, addr: SocketAddr, payload: &[u8]) {
+        let allow_flight = self.config().allow_flight
+            || self.players.get(&addr)
+                .map(|p| p.state.gamemode != 0).unwrap_or(true);
         let inp = match parse_player_auth_input(payload) {
             Ok(inp) => inp,
             Err(e) => {
@@ -1788,6 +2186,7 @@ impl Game {
             };
             let prev_pos = player.state.position;
             let predicted = player.physics_step(&*world, Some(&inp));
+            let _ = predicted;
             player.state.last_auth_tick = inp.tick;
             player.last_auth_tick = inp.tick;
             player.last_auth_time = Some(Instant::now());
@@ -1803,7 +2202,8 @@ impl Game {
                 } else {
                     player.state.position = predicted;
                 }
-            } else if dist_prev as f64 > MAX_MOVE_PER_PACKET || dist_pred > 3.0 {
+            } else if dist_prev as f64 > MAX_MOVE_PER_PACKET
+                || dist_pred > if allow_flight { 3.0 } else { 1.5 } {
                 player.state.position = predicted;
                 player.force_move_sync = true;
                 correction = true;
@@ -2283,6 +2683,23 @@ impl Game {
         let Some(player) = self.players.get(&addr) else {
             return false;
         };
+        // Spawn protection: non-ops cannot modify blocks near spawn.
+        let cfg = self.config();
+        if cfg.spawn_protection > 0 && !player.state.op
+            && player.dimension == 0 {
+            let dx = (pos.0 as f32 - self.world_spawn.0).abs();
+            let dz = (pos.2 as f32 - self.world_spawn.2).abs();
+            if dx.max(dz) <= cfg.spawn_protection as f32 {
+                return false;
+            }
+        }
+        // Command blocks: operators only, and only when enabled.
+        let block = self.world.block_name(
+            pos.0, pos.1, pos.2, player.dimension);
+        if block.contains("command_block")
+            && (!cfg.command_blocks_enabled || !player.state.op) {
+            return false;
+        }
         let reach = if player.state.gamemode == 1 { 13.0 } else { 7.0 };
         let eye = (
             player.state.position.0,
@@ -3614,6 +4031,23 @@ impl Game {
     // -- damage / death / respawn ---------------------------------------------
 
     fn damage_player(&mut self, addr: SocketAddr, amount: f64, cause: &str) -> f64 {
+        // Gameplay damage toggles (config + matching gamerule).
+        let cfg = self.config();
+        let blocked = match cause {
+            "fall" => !cfg.fall_damage
+                || !self.gamerule_bool("falldamage", true),
+            "fire" | "lava" | "on_fire" | "in_fire" => !cfg.fire_damage
+                || !self.gamerule_bool("firedamage", true),
+            "drown" | "drowning" => !cfg.drowning_damage
+                || !self.gamerule_bool("drowningdamage", true),
+            "freeze" | "freezing" => !cfg.freeze_damage
+                || !self.gamerule_bool("freezedamage", true),
+            "starve" => !cfg.hunger_enabled,
+            _ => false,
+        };
+        if blocked {
+            return 0.0;
+        }
         let (dealt, dead, dim) = {
             let Some(player) = self.players.get_mut(&addr) else {
                 return 0.0;
@@ -3664,7 +4098,13 @@ impl Game {
             } else {
                 format!("{} died ({})", username, cause)
             };
-            self.kill_player(addr, Some(message));
+            let message = if self.config().show_death_messages
+                && self.gamerule_bool("showdeathmessages", true) {
+                Some(message)
+            } else {
+                None
+            };
+            self.kill_player(addr, message);
         }
         dealt
     }
@@ -4400,7 +4840,8 @@ impl Game {
                 .get(&addr)
                 .map(|h| h.last_seen_ms.load(Ordering::Relaxed));
             if let Some(last_seen) = last_seen {
-                if now_ms.saturating_sub(last_seen) > 15_000 {
+                if now_ms.saturating_sub(last_seen)
+                    > self.config().session_timeout_seconds * 1000 {
                     self.drop_session(addr, "timeout");
                     continue;
                 }
@@ -4484,8 +4925,10 @@ impl Game {
             self.tick_worldborder(*addr);
             self.tick_portals(*addr);
         }
-        self.flush_all_chunk_queues(2);
+        self.flush_all_chunk_queues(self.config().chunk_send_budget);
         self.tick_entities();
+        self.tick_weather_cycle();
+        self.tick_autosave();
         if !self.scheduled.is_empty() {
             let now = self.total_ticks;
             let (due, pending): (Vec<_>, Vec<_>) =
@@ -4505,7 +4948,69 @@ impl Game {
         }
     }
 
+    /// Automatic weather changes (weather-enabled + doweathercycle).
+    /// Note: like /weather, this changes server weather state (mob
+    /// logic + StartGame for joiners); a LevelEvent visual update is
+    /// not sent yet.
+    fn tick_weather_cycle(&mut self) {
+        let cfg = self.config();
+        if !cfg.weather_enabled {
+            if self.weather != "clear" {
+                self.weather = "clear".into();
+            }
+            return;
+        }
+        if !self.gamerule_bool("doweathercycle", true) {
+            return;
+        }
+        if self.total_ticks - self.last_weather_change
+            < cfg.weather_cycle_interval_ticks {
+            return;
+        }
+        self.last_weather_change = self.total_ticks;
+        let roll = self.rng.f64();
+        let next = if roll < 0.65 {
+            "clear"
+        } else if roll < 0.9 {
+            "rain"
+        } else {
+            "thunder"
+        };
+        if next != self.weather {
+            self.weather = next.into();
+            log_line(format!("[weather] changed to {}", next));
+        }
+    }
+
+    fn tick_autosave(&mut self) {
+        let cfg = self.config();
+        if !cfg.autosave_enabled || !self.save_enabled {
+            return;
+        }
+        if cfg.autosave_interval_seconds == 0 {
+            return;
+        }
+        if self.last_autosave.elapsed().as_secs()
+            >= cfg.autosave_interval_seconds {
+            self.last_autosave = Instant::now();
+            self.write_snapshot("autosave");
+        }
+    }
+
     fn tick_vitals(&mut self, addr: SocketAddr) {
+        if !self.config().hunger_enabled {
+            // Hunger module off: keep the bar full, no starvation.
+            if let Some(player) = self.players.get_mut(&addr) {
+                if player.spawned && player.state.hunger < 20.0 {
+                    player.state.hunger = 20.0;
+                    player.state.saturation = 5.0;
+                    player.sync_state();
+                    let pkt = update_attributes_packet(&player.state);
+                    player.send_packet(pkt);
+                }
+            }
+            return;
+        }
         let natural_regen = self.gamerule_bool("naturalregeneration", true);
         let difficulty = self.difficulty;
         let mut starve = false;
@@ -4710,6 +5215,7 @@ impl Game {
             do_mob_loot: self.gamerule_bool("domobloot", true),
             do_mob_spawning: self.gamerule_bool("domobspawning", true),
             do_tile_drops: self.gamerule_bool("dotiledrops", true),
+            lighting: self.config().lighting_enabled,
         }
     }
 
@@ -4730,47 +5236,63 @@ impl Game {
         let ctx = self.tick_context();
         let views = self.player_views();
         let world = self.world.clone();
-        let per_dim_events: Vec<Vec<EntityEvent>> = self
-            .dims
-            .par_iter_mut()
-            .map(|dim| {
-                let mut events = Vec::new();
-                if !dim.mobs.is_empty() {
-                    events.extend(entities::tick_mobs_single(
-                        &mut dim.mobs,
-                        &*world,
-                        &views,
-                        &ctx,
-                        0.05,
-                    ));
-                }
-                if !dim.items.is_empty() {
-                    events.extend(entities::tick_item_entities(
-                        &mut dim.items,
-                        &*world,
-                        &views,
-                    ));
-                }
-                if !dim.projectiles.is_empty() {
-                    let mobs_snapshot: Vec<Mob> = dim.mobs.clone();
-                    events.extend(entities::tick_projectiles(
-                        &mut dim.projectiles,
-                        &*world,
-                        &views,
-                        &mobs_snapshot,
-                        &ctx,
-                    ));
-                }
-                if !dim.xp_orbs.is_empty() {
-                    events.extend(entities::tick_xp_orbs(
-                        &mut dim.xp_orbs,
-                        &*world,
-                        &views,
-                    ));
-                }
-                events
-            })
-            .collect();
+        let cfg = self.config();
+        let mob_ai = cfg.mob_ai_enabled;
+        let entities_on = cfg.entities_enabled;
+        let sim_blocks = cfg.simulation_distance as f64 * 16.0;
+        let despawn_ticks = cfg.item_despawn_seconds * 20;
+        let work = |dims: &mut [DimState; 3]| -> Vec<Vec<EntityEvent>> {
+            dims.par_iter_mut()
+                .enumerate()
+                .map(|(dim_idx_, dim)| {
+                    let mut events = Vec::new();
+                    if mob_ai && !dim.mobs.is_empty() {
+                        // Simulation distance: only mobs near a player
+                        // in this dimension tick their AI.
+                        let dim_views: Vec<&PlayerView> = views.iter()
+                            .filter(|v| v.dimension == dim_idx_ as i32)
+                            .collect();
+                        if !dim_views.is_empty() {
+                            let (mut near, far): (Vec<Mob>, Vec<Mob>) =
+                                std::mem::take(&mut dim.mobs)
+                                    .into_iter()
+                                    .partition(|m| {
+                                        dim_views.iter().any(|v| {
+                                            entities::dist(
+                                                m.position, v.position)
+                                                <= sim_blocks
+                                        })
+                                    });
+                            events.extend(entities::tick_mobs_single(
+                                &mut near, &*world, &views, &ctx, 0.05));
+                            near.extend(far);
+                            dim.mobs = near;
+                        }
+                    }
+                    if entities_on && !dim.items.is_empty() {
+                        events.extend(entities::tick_item_entities_with(
+                            &mut dim.items, &*world, &views,
+                            despawn_ticks));
+                    }
+                    if entities_on && !dim.projectiles.is_empty() {
+                        let mobs_snapshot: Vec<Mob> = dim.mobs.clone();
+                        events.extend(entities::tick_projectiles(
+                            &mut dim.projectiles, &*world, &views,
+                            &mobs_snapshot, &ctx));
+                    }
+                    if entities_on && !dim.xp_orbs.is_empty() {
+                        events.extend(entities::tick_xp_orbs(
+                            &mut dim.xp_orbs, &*world, &views));
+                    }
+                    events
+                })
+                .collect()
+        };
+        let per_dim_events: Vec<Vec<EntityEvent>> =
+            match &self.entity_pool {
+                Some(pool) => pool.install(|| work(&mut self.dims)),
+                None => work(&mut self.dims),
+            };
         for events in per_dim_events {
             for event in events {
                 self.apply_entity_event(event);
@@ -4779,7 +5301,9 @@ impl Game {
         // Natural spawning every 20 ticks (vanilla attempt cadence;
         // every-tick filled all mob caps within seconds of join and
         // flooded same-phone clients with AddActor/movement packets).
-        if ctx.do_mob_spawning && !views.is_empty() && self.total_ticks % 20 == 0 {
+        if ctx.do_mob_spawning && cfg.mob_spawning_enabled
+            && !views.is_empty()
+            && self.total_ticks % cfg.natural_spawn_interval_ticks == 0 {
             for dim in 0..3 {
                 let dim_views: Vec<PlayerView> =
                     views.iter().filter(|v| v.dimension == dim).cloned().collect();
@@ -4803,6 +5327,35 @@ impl Game {
                     )
                 };
                 self.next_runtime = next;
+                // spawn-animals/monsters/npcs + peaceful + cap scale.
+                let mut spawned: Vec<Mob> = spawned.into_iter()
+                    .filter(|m| {
+                        let Some(def) = entities::mob_def(&m.kind)
+                        else { return true };
+                        match def.category {
+                            entities::Category::Hostile =>
+                                cfg.spawn_monsters && self.difficulty > 0,
+                            entities::Category::Passive
+                            | entities::Category::Water
+                            | entities::Category::WaterAmbient =>
+                                cfg.spawn_animals,
+                            entities::Category::Neutral =>
+                                if def.behavior
+                                    == entities::Behavior::Villager {
+                                    cfg.spawn_npcs
+                                } else {
+                                    cfg.spawn_animals
+                                        || cfg.spawn_monsters
+                                },
+                        }
+                    })
+                    .collect();
+                if cfg.mob_cap_multiplier < 1.0 {
+                    let keep = ((spawned.len() as f64
+                        * cfg.mob_cap_multiplier).ceil() as usize)
+                        .min(spawned.len());
+                    spawned.truncate(keep);
+                }
                 self.dims[dim_idx(dim)].mobs.extend(spawned);
             }
         }
@@ -5412,6 +5965,7 @@ impl Game {
 
     /// AddActor at <=96 blocks, RemoveActor at >112 (hysteresis).
     fn sync_mob_visibility(&mut self, dim: i32) {
+        let vis_distance = self.config().entity_visibility_distance;
         let mobs: Vec<(i64, [f64; 3], String, Vec<u8>)> = self.dims[dim_idx(dim)]
             .mobs
             .iter()
@@ -5449,7 +6003,8 @@ impl Game {
                     continue;
                 }
                 let dist = entities::dist(ppos, *mpos);
-                match entities::visibility_transition(dist, seen) {
+                match entities::visibility_transition_at(
+                    dist, seen, vis_distance) {
                     Some(true) => {
                         player.seen_mobs.insert(*id);
                         player.send_packet(packet.clone());
@@ -5469,6 +6024,20 @@ impl Game {
             Some(p) => p.view(),
             None => return,
         };
+        // PvP: target is another player (pvp toggle + gamerule).
+        if let Some(target) = self.addr_by_runtime(mob_id) {
+            if target != addr {
+                let cfg = self.config();
+                if cfg.pvp && self.gamerule_bool("pvp", true) {
+                    let damage = view.held_item.as_deref()
+                        .and_then(entities::weapon_damage)
+                        .unwrap_or(1.0);
+                    self.swing_arm(addr);
+                    self.damage_player(target, damage, "player");
+                }
+                return;
+            }
+        }
         let ctx = self.tick_context();
         let world = self.world.clone();
         let events = {
@@ -5800,6 +6369,18 @@ impl Game {
         command_line: &str,
     ) -> commands::CommandResult {
         self.command_count += 1;
+        if !self.config().allow_cheats {
+            let is_op = self.players.get(&addr)
+                .map(|p| p.state.op).unwrap_or(false);
+            if !is_op {
+                return commands::CommandResult {
+                    success: false,
+                    messages: vec![(false,
+                        "Cheats are disabled on this server                          (allow-cheats=false)".into())],
+                    effects: Vec::new(),
+                };
+            }
+        }
         let result = {
             let mut ctx = CmdCtx {
                 game: self,
@@ -6074,7 +6655,12 @@ impl Game {
                 self.broadcast(set_time_packet(self.time_of_day), None, None);
             }
             Effect::SetWeather { weather, .. } => {
-                self.weather = weather;
+                if self.config().weather_enabled {
+                    self.weather = weather;
+                    self.last_weather_change = self.total_ticks;
+                } else {
+                    log_line("[weather] /weather refused:                               weather-enabled=false");
+                }
             }
             Effect::SetDifficulty { difficulty } => {
                 self.difficulty = difficulty;
@@ -6471,7 +7057,8 @@ impl Game {
                 commands::TickEffect::Sprint(n) => self.tick_sprint_remaining = n,
             },
             Effect::SaveAll => {
-                log_line("[save] snapshot requested (in-memory world; nothing persisted)");
+                self.write_snapshot("save-all");
+                self.last_autosave = Instant::now();
             }
             Effect::SetSaveEnabled { enabled } => {
                 self.save_enabled = enabled;
@@ -6480,7 +7067,11 @@ impl Game {
                 log_line("Stopping server");
                 self.shared.stopping.store(true, Ordering::SeqCst);
             }
-            Effect::Reload | Effect::Timings { .. } => {}
+            Effect::Reload => {
+                let summary = self.reload_config();
+                self.broadcast(text_packet(&summary, None), None, None);
+            }
+            Effect::Timings { .. } => {}
         }
     }
 

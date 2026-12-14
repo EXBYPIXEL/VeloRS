@@ -93,6 +93,12 @@ fn execute(line: &str, handle: &ServerHandle, config: &Config) -> bool {
             );
             true
         }
+        "reload" => {
+            console::log(Level::Info, "Reloading server.properties...");
+            let summary = handle.reload_config();
+            console::log(Level::Info, summary);
+            true
+        }
         "stop" => {
             console::log(Level::Info, "Stopping velors server...");
             handle.shutdown();
@@ -284,7 +290,10 @@ fn run_rustyline_console(handle: Arc<ServerHandle>, config: &Config) {
 }
 
 fn main() {
-    let config = Config::from_env_args();
+    let (config, config_errors) = Config::load(None);
+    for e in &config_errors {
+        print_colored(Level::Warn, "velors::config", e);
+    }
     if console::color_stdout() {
         println!("\x1b[1;36m{}\x1b[0m", console::banner());
     } else {

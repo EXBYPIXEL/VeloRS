@@ -22,7 +22,7 @@
 //! subchunk-vs-`generated_block` deepslate-gradient difference).
 
 use crate::codec::Writer;
-use crate::config::SEA_LEVEL;
+use crate::config::{GenOptions, SEA_LEVEL};
 use crate::registry::{registry, StateValue};
 use dashmap::DashMap;
 use rayon::prelude::*;
@@ -314,6 +314,8 @@ fn py_round(v: f64) -> i32 { v.round_ties_even() as i32 }
 // ---------------------------------------------------------------------------
 pub struct Gen {
     pub seed: i64,
+    /// Modular generation toggles (server.properties); default all on.
+    pub options: GenOptions,
     perm: Arc<[u16; 512]>,
     climate_cache: FastMap<(i32, i32), [f64; 5]>,
     column_cache: FastMap<(i32, i32), Column>,
@@ -347,8 +349,12 @@ fn perm_for_seed(seed: i64) -> Arc<[u16; 512]> {
 
 impl Gen {
     pub fn new(seed: i64) -> Self {
+        Self::with_options(seed, GenOptions::default())
+    }
+    pub fn with_options(seed: i64, options: GenOptions) -> Self {
         Gen {
             seed,
+            options,
             perm: perm_for_seed(seed),
             climate_cache: FastMap::default(),
             column_cache: FastMap::default(),
@@ -1166,6 +1172,8 @@ impl Gen {
             }};
         }
 
+        let cave_biome = self.cave_biome_at(cx * 16 + 8, -10, cz * 16 + 8);
+        if self.options.caves {
         for dcx in -3..=3 {
             for dcz in -3..=3 {
                 for &(tx, ty, tz, rx, ry, rz, floor)
@@ -1248,7 +1256,6 @@ impl Gen {
         // cave-biome decoration. Python iterates a set (order depends on
         // CPython set internals); we iterate sorted for determinism —
         // same probabilities, different exact positions. (Fidelity note.)
-        let cave_biome = self.cave_biome_at(cx * 16 + 8, -10, cz * 16 + 8);
         if let Some(cave_biome) = cave_biome {
             if !carved.is_empty() {
                 let air_rt = self.runtime("minecraft:air");
@@ -1306,7 +1313,9 @@ impl Gen {
                 }
             }
         }
+        } // caves
         // ore batches
+        if self.options.ores {
         for &(ore, attempts, size0, y_lo, y_hi, peak, discard, gate)
             in ORE_BATCHES {
             if gate == Some("badlands")
@@ -1368,6 +1377,7 @@ impl Gen {
                 z += rng.randint(-1, 1);
             }
         }
+        } // ores
         // stone pockets + underwater disks
         for pocket in ["minecraft:dirt", "minecraft:gravel",
                        "minecraft:granite", "minecraft:diorite",
@@ -1407,7 +1417,7 @@ impl Gen {
             }
         }
         // amethyst geode (rare)
-        if rng.random() < 0.03 {
+        if self.options.ores && rng.random() < 0.03 {
             let x = cx * 16 + rng.randint(3, 12);
             let z = cz * 16 + rng.randint(3, 12);
             let y = rng.randint(-50, 30);
@@ -1433,7 +1443,7 @@ impl Gen {
             }
         }
         // dungeon (rare cobble room + spawner + chest)
-        if rng.random() < 0.02 {
+        if self.options.structures && rng.random() < 0.02 {
             let x = cx * 16 + rng.randint(3, 12);
             let z = cz * 16 + rng.randint(3, 12);
             let y = rng.randint(-45, 35);
@@ -2208,9 +2218,18 @@ impl Gen {
         let max_density: f64 = cols.iter()
             .map(|c| tree_attempts(c.biome).unwrap_or(0.0))
             .fold(0.0, f64::max);
-        let mut attempts = max_density.floor() as i32;
-        if rng.random() < max_density.fract() { attempts += 1; }
-        if max_density >= 2.0 && rng.random() < 0.1 { attempts += 1; }
+        let mut attempts = if self.options.trees {
+            max_density.floor() as i32
+        } else {
+            0
+        };
+        if self.options.trees && rng.random() < max_density.fract() {
+            attempts += 1;
+        }
+        if self.options.trees && max_density >= 2.0
+            && rng.random() < 0.1 {
+            attempts += 1;
+        }
         for _ in 0..attempts {
             let lx = rng.randint(1, 14);
             let lz = rng.randint(1, 14);
@@ -2252,7 +2271,7 @@ impl Gen {
             self.tree(overlay, bounds, x, col.height + 1, z, kind, &mut rng);
         }
         let center_biome = cols[8 * 16 + 8].biome;
-        if center_biome == BIOME_MUSHROOM {
+        if self.options.trees && center_biome == BIOME_MUSHROOM {
             for _ in 0..rng.randint(1, 3) {
                 let lx = rng.randint(2, 13);
                 let lz = rng.randint(2, 13);
@@ -2268,6 +2287,9 @@ impl Gen {
                 self.canopy(overlay, bounds, x, height + stem_h, z, cap,
                             &[(0, 2), (1, 1)], &mut rng);
             }
+        }
+        if !self.options.decoration {
+            return;
         }
         // Same max-density + proportional-acceptance biome filter
         // as trees, so vegetation density follows each column's
@@ -2508,6 +2530,8 @@ impl Gen {
         let bounds: Bounds = (cx * 16, cz * 16, cx * 16 + 16, cz * 16 + 16);
         for dcx in [-1, 0, 1] {
             for dcz in [-1, 0, 1] {
+                if self.options.caves || self.options.ores
+                    || self.options.structures {
                 for (pos, block) in self.underground_features(cx + dcx,
                                                               cz + dcz) {
                     if bounds.0 <= pos.0 && pos.0 < bounds.2
@@ -2515,6 +2539,8 @@ impl Gen {
                         overlay.insert(pos, block);
                     }
                 }
+                }
+                if self.options.trees || self.options.decoration {
                 for (pos, block) in self.cached_decoration(cx + dcx,
                                                             cz + dcz) {
                     if bounds.0 <= pos.0 && pos.0 < bounds.2
@@ -2522,10 +2548,13 @@ impl Gen {
                         overlay.insert(pos, block);
                     }
                 }
+                }
             }
         }
-        if let Some(hook) = structures {
-            hook.apply(&mut overlay, bounds, cx, cz, self.seed);
+        if self.options.structures {
+            if let Some(hook) = structures {
+                hook.apply(&mut overlay, bounds, cx, cz, self.seed);
+            }
         }
         overlay
     }
@@ -2603,6 +2632,9 @@ impl Gen {
     /// Fill a chunk: terrain (subchunk fast-path rules) + overlay.
     pub fn generate(&mut self, cx: i32, cz: i32,
                     structures: Option<&dyn StructureOverlay>) -> ChunkData {
+        if self.options.is_flat_or_void() {
+            return self.generate_flat_or_void(cx, cz);
+        }
         let cols = self.chunk_columns(cx, cz);
         let overlay = self.chunk_overlay(cx, cz, structures);
         let rt_air = self.runtime("minecraft:air");
@@ -2701,6 +2733,62 @@ impl Gen {
                     cave_biomes, top_y }
     }
 
+    /// Flat (bedrock/stone/dirt/grass, surface y=3) or void (empty,
+    /// 3x3 bedrock spawn platform at y=63 in chunk 0,0) chunk. Used
+    /// when generation-enabled=false or level-type=flat|void.
+    pub fn generate_flat_or_void(&mut self, cx: i32, cz: i32) -> ChunkData {
+        let rt_air = self.runtime("minecraft:air");
+        let mut blocks = vec![rt_air; SUBCHUNKS * 4096];
+        let mut heights = [MIN_Y; 256];
+        let biomes = [BIOME_PLAINS; 256];
+        let cave_biomes = [None; 256];
+        let mut top_y = MIN_Y;
+        let set = |blocks: &mut Vec<i32>, lx: i32, y: i32, lz: i32,
+                       rt: i32| {
+            let sub = ((y - MIN_Y) / 16) as usize;
+            let ly = ((y - MIN_Y) % 16) as usize;
+            blocks[sub * 4096 | (lx as usize) << 8
+                   | (lz as usize) << 4 | ly] = rt;
+        };
+        if self.options.void {
+            if cx == 0 && cz == 0 {
+                let rt_bedrock = self.runtime("minecraft:bedrock");
+                for lx in 7..=9 {
+                    for lz in 7..=9 {
+                        set(&mut blocks, lx, 63, lz, rt_bedrock);
+                        heights[(lx * 16 + lz) as usize] = 63;
+                    }
+                }
+                top_y = 63;
+            }
+        } else {
+            let layers: [(i32, &str); 5] = [
+                (MIN_Y, "minecraft:bedrock"),
+                (0, "minecraft:stone"),
+                (1, "minecraft:dirt"),
+                (2, "minecraft:dirt"),
+                (3, "minecraft:grass_block"),
+            ];
+            // stone fill between bedrock and dirt
+            let rt_stone = self.runtime("minecraft:stone");
+            for lx in 0..16 {
+                for lz in 0..16 {
+                    for y in (MIN_Y + 1)..0 {
+                        set(&mut blocks, lx, y, lz, rt_stone);
+                    }
+                    for (y, name) in layers {
+                        let rt = self.runtime(name);
+                        set(&mut blocks, lx, y, lz, rt);
+                    }
+                    heights[(lx * 16 + lz) as usize] = 3;
+                }
+            }
+            top_y = 3;
+        }
+        ChunkData { cx, cz, seed: self.seed, blocks, heights, biomes,
+                    cave_biomes, top_y }
+    }
+
     /// Python `generated_block` (name, runtime) before edits. Uses the
     /// `_terrain_block_name` deepslate gradient, like Python.
     pub fn generated_block(&mut self, x: i32, y: i32, z: i32,
@@ -2722,6 +2810,12 @@ impl Gen {
 
     /// Python `world_spawn_point`.
     pub fn spawn_point(&mut self) -> (f64, f64, f64) {
+        if self.options.void {
+            return (8.5, 64.0, 8.5);
+        }
+        if self.options.is_flat_or_void() {
+            return (8.5, 4.0, 8.5);
+        }
         let mut radius = 0;
         while radius < 2400 {
             for angle_i in 0..16 {
@@ -2758,6 +2852,15 @@ fn leak_name(name: &str) -> &'static str {
 /// Pure chunk generation (no structures, no edits).
 pub fn generate_chunk(cx: i32, cz: i32, seed: i64) -> ChunkData {
     Gen::new(seed).generate(cx, cz, None)
+}
+
+/// Chunk generation with modular toggles (server.properties).
+pub fn generate_chunk_options(cx: i32, cz: i32, seed: i64,
+                              options: GenOptions,
+                              structures: Option<&dyn StructureOverlay>)
+    -> ChunkData
+{
+    Gen::with_options(seed, options).generate(cx, cz, structures)
 }
 
 pub fn generate_chunk_with(cx: i32, cz: i32, seed: i64,
@@ -2988,6 +3091,70 @@ mod tests {
     use crate::config::WORLD_SEED;
     use std::collections::HashSet;
     use std::time::Instant;
+
+
+    #[test]
+    fn module_toggles_change_generation() {
+        use crate::config::GenOptions;
+        fn count_named(chunk: &ChunkData, needle: &str) -> usize {
+            let reg = registry();
+            chunk.blocks.iter().filter(|rt| {
+                reg.by_hash.get(rt)
+                    .map(|(n, _)| n.contains(needle))
+                    .unwrap_or(false)
+            }).count()
+        }
+        fn aggregate(opts: GenOptions, needle: &str) -> usize {
+            [(-2, -1), (-1, 0), (0, 0), (1, 1), (2, -2), (5, 5)]
+                .iter()
+                .map(|&(cx, cz)| count_named(
+                    &generate_chunk_options(cx, cz, WORLD_SEED, opts, None),
+                    needle))
+                .sum()
+        }
+        let all = GenOptions::default();
+        // ores off -> no ore blocks; on -> some exist
+        assert!(aggregate(all, "_ore") > 0);
+        assert_eq!(aggregate(GenOptions { ores: false, ..all }, "_ore"), 0);
+        // trees off -> no logs; on -> some exist
+        assert!(aggregate(all, "_log") > 0);
+        assert_eq!(aggregate(GenOptions { trees: false, ..all }, "_log"), 0);
+        // caves off -> far less underground air than caves on
+        fn underground_air(opts: GenOptions) -> usize {
+            let reg = registry();
+            let air = reg.runtime_id("minecraft:air", &[]);
+            [(-1, 0), (0, 0), (1, 1)].iter().map(|&(cx, cz)| {
+                let chunk = generate_chunk_options(
+                    cx, cz, WORLD_SEED, opts, None);
+                let mut n = 0;
+                for lx in 0..16 { for lz in 0..16 {
+                    for y in -60..0 {
+                        if chunk.block_at(lx, y, lz) == air { n += 1; }
+                    }
+                }}
+                n
+            }).sum()
+        }
+        assert!(underground_air(GenOptions { caves: false, ..all })
+            < underground_air(all));
+        // generation off -> flat; level-type void -> void + platform
+        let flat = generate_chunk_options(
+            3, 3, WORLD_SEED,
+            GenOptions { generation: false, ..all }, None);
+        assert!(flat.heights.iter().all(|&h| h == 3));
+        let reg = registry();
+        let grass = reg.runtime_id("minecraft:grass_block", &[]);
+        assert_eq!(flat.block_at(0, 3, 0), grass);
+        let void = generate_chunk_options(
+            3, 3, WORLD_SEED,
+            GenOptions { void: true, ..all }, None);
+        let air = reg.runtime_id("minecraft:air", &[]);
+        assert!(void.blocks.iter().all(|&b| b == air));
+        let platform = generate_chunk_options(
+            0, 0, WORLD_SEED,
+            GenOptions { void: true, ..all }, None);
+        assert_eq!(count_named(&platform, "bedrock"), 9);
+    }
 
     #[test]
     fn pyrandom_matches_python() {

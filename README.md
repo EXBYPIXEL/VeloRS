@@ -103,7 +103,7 @@ velors is a server software implementation for **Minecraft: Bedrock Edition 1.21
 
 The project is aimed at server operators who want predictable performance under load — including running the server from an Android phone with the bundled launcher app. velors is not a fork or a wrapper around an existing project — the networking stack, world engine, and entity system are independent implementations built specifically for this codebase, with PaperMC/PocketMine behaviour and PumpkinMC architecture as references.
 
-velors is currently under active development (v0.3.0). Core systems are functional and verified with a real gophertunnel client and a real phone client: joining, movement, inventory and creative menu, block breaking/placing, 87 commands, 23 mobs with AI, nether/end dimensions and portals. Gameplay parity with vanilla Bedrock is an ongoing effort; known limits are listed in [RELEASE_NOTES.md](RELEASE_NOTES.md).
+velors is currently under active development (v0.4.0). Core systems are functional and verified with a real gophertunnel client and a real phone client: joining, movement, inventory and creative menu, block breaking/placing, 87 commands, 23 mobs with AI, nether/end dimensions and portals. Gameplay parity with vanilla Bedrock is an ongoing effort; known limits are listed in [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
 <div align="center">
 <br/>
@@ -287,6 +287,16 @@ Inventory is server-authoritative and follows Bedrock's own transaction protocol
 
 velors runs with sensible defaults out of the box: UDP **19132**, offline mode, view distance negotiated with the client. On Android, the launcher app shows the live log, server address and start/stop controls; on desktop, the Pumpkin-style console accepts commands with tab-completion.
 
+On first startup velors creates its data-directory layout (current directory on desktop, app-private storage on Android), each folder with a README explaining its use:
+
+```
+plugins/  datapacks/  resource_packs/  behavior_packs/
+worlds/   config/     logs/            players/     crash-reports/
+server.properties   whitelist.txt   ops.txt   banned-players.txt
+```
+
+`server.properties` is generated with **95 commented properties**: identity/access, world (seed, level-type vanilla/flat/void, view/simulation distance, tick rate), modular toggles (generation, structures, caves, ores, trees, decoration, mob AI, spawning, lighting, weather, autosave, entities, nether/end, pack scanning), gameplay (gamemode, difficulty, PvP, hunger, fall/fire/drowning/freeze damage, gamerule-backed switches, spawn categories), network (port, bind IP, MTU, compression, session timeout, chunk budgets), per-subsystem threads (worker/network/chunk-generation/entity) and storage/logging. The toggles are wired into the real systems — e.g. `generation-enabled=false` gives a flat world, `mob-ai-enabled=false` freezes mobs, `weather-enabled=false` locks clear weather. Edit the file and run `/reload` in game or `reload` in the console to apply changes live; properties that need a restart are reported by name.
+
 | Platform | Artifact |
 |---|---|
 | Android (arm64) | `velors.apk` — launcher app with live log |
@@ -317,7 +327,7 @@ velors follows PocketMine-MP and PaperMC behaviour where it matters to players a
 
 ## Resource Packs & Behavior Packs
 
-Resource and behavior pack delivery is not implemented yet. The full vanilla registries (blocks, items, biomes, entity identifiers) are embedded, so clients join with correct names, states and creative inventory without extra packs.
+Resource and behavior pack delivery is not implemented yet; `resource_packs/` and `behavior_packs/` folders are created and scanned at startup and on `/reload`, ready for the pack phase. The full vanilla registries (blocks, items, biomes, entity identifiers) are embedded, so clients join with correct names, states and creative inventory without extra packs.
 
 ## Performance
 
