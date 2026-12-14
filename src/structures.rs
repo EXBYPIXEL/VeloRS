@@ -2262,11 +2262,13 @@ mod tests {
     #[test]
     fn chunk_with_structures_includes_village() {
         // Village origin (1496, 88) is in chunk (93, 5); golden
-        // overlay size after the velors worldgen pass.
+        // overlay size after the velors worldgen pass. Re-pinned in
+        // v0.5.1 (4521 -> 4470) when cave ellipsoid radii were
+        // quantized to the cache key for overlay caching.
         let mut gen = Gen::new(WORLD_SEED);
         let overlay = gen.chunk_overlay(93, 5,
                                         Some(&OverworldStructures));
-        assert_eq!(overlay.len(), 4521);
+        assert_eq!(overlay.len(), 4470);
         let mut struct_only = Overlay::default();
         apply_structures(&mut struct_only, (1488, 80, 1504, 96),
                          93, 5, WORLD_SEED);

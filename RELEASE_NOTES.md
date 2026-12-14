@@ -1,41 +1,87 @@
-# velors v0.5.0
+# velors v0.5.1
 
 Fast, multithreaded Minecraft Bedrock 1.21.50 (protocol 766) server in Rust.
 
-## Phase B: Plugin API (Rust / Python / Go / PHP)
+## Phase C: architecture comparison + optimization
 
-- **One API, two transports, identical JSON payloads.** Rust (recommended): native cdylib, versioned C ABI v1, type-safe typed events (`sdk/rust`, `export_plugin!`). Python/Go/PHP: subprocess JSON-RPC over stdio with real interpreters/binaries (`sdk/python/velors.py`, `sdk/go`, `sdk/php/Velors.php`), crash-isolated and hot-reloadable. Minimal boilerplate in every language: `@on`/`@command` (Python), `velors.On`/`velors.Command` (Go), `#[On]`/`#[Command]` (PHP), trait + `EventSpec` (Rust).
-- **Core**: `velors-plugin.toml` manifest, dependency-ordered load/enable/disable/reload, before (cancellable/mutable, priority `lowest->monitor`, `ignore_cancelled`) / after events — `player.pre_login`, `player.join`, `player.quit`, `player.chat`, `player.command`, `block.break`, `block.place`, `entity.spawn`, `entity.damage`, `entity.death`, `player.death`, `player.respawn`, `inventory.click`, custom events. Plugin commands advertised in AvailableCommands with permission checks, tick/async scheduler (per-plugin owned), permission nodes with persisted grants, priority services registry, per-plugin `config.toml` + `data/` + persisted KV, tagged plugin logger. `/plugins [list|info|enable|disable|reload]` in-game and in the console.
-- **Examples**: `examples/plugins/hello-{python,go,php,rust}/` — join greeting, `ping`->`pong` chat trigger, diamond-ore break protection (cancel demo), `/hello` command with KV counter, minute scheduler broadcast.
-- **Docs**: `docs/PLUGINS.md` reference, per-language tutorials in `docs/tutorials/`, `docs/CONFIGURATION.md` (all 95 `server.properties` keys), architecture notes in `ARCHITECTURE.md`, design research in `docs/PLUGIN_API_DESIGN.md`.
-- Handler safety: subprocess deadline (default 250 ms), 3 strikes auto-disable; world-mutating host calls queue and apply after dispatch. Nested host calls (e.g. a service call back into the same plugin) dispatch reentrantly — no deadlock.
+- **New doc: `docs/ARCHITECTURE_COMPARISON.md`** — honest comparison
+  of velors vs Paper/Folia, Pumpkin, PocketMine-MP, BDS,
+  PowerNukkitX and LeviLamina/Endstone: threading model, chunk
+  generation/storage, networking, entity ticking, memory, plugin
+  system, plus where velors is ahead and where it is behind
+  (no persistence/Xbox auth, single tick thread, young plugin API).
+- **Chunk packet encode**: `paletted_storage` rewritten — linear
+  palette with last-value cache instead of a SipHash HashMap per
+  subchunk, stack indices instead of a heap Vec, append directly
+  into the payload, biome storages encoded once and repeated.
+  Packets are byte-identical (golden parity test).
+- **Chunk generation**: underground + decoration feature overlays
+  are pure functions of (seed, options, chunk), so they are now
+  computed once and cached process-wide (shared by all rayon
+  workers, compact Vec form, capped) instead of recomputed for
+  every chunk's 3x3 neighbourhood — caves were ~75% of generation
+  cost. Generator caches (climate/columns/profiles/carvers) persist
+  per worker thread across neighbouring chunks; terrain fill skips
+  the all-air column above the surface.
+- **Cave shape note**: ellipsoid radii are quantized to the cache
+  key (nearest 0.5) so cave carving is a pure, request-order-
+  independent function (previously it depended on call history).
+  Cave boundary voxels shift slightly vs v0.5.0; golden test hashes
+  were re-pinned with the reason documented. Terrain, biomes,
+  trees, ores and structures are unchanged.
+- **Memory**: cached chunks keep only subchunks up to `top_y`
+  (~131 KB typical instead of 393 KB); reads above are air,
+  writes grow the array. Overlay caches are hard-capped.
+- **Benchmark harness**: `examples/bench.rs`
+  (`cargo run --release --example bench`).
 
-## Benchmark (release, build VM)
+## Benchmark (release, 4-core build VM, best of 3, fresh coords)
 
-`cargo test --release bench_dispatch -- --ignored --nocapture`
+| Metric | v0.5.0 | v0.5.1 |
+|---|---|---|
+| Chunk generation, single-thread | 14.44 ms/chunk | ~3.4 ms/chunk |
+| Chunk generation, parallel x100 | 7.98 ms/chunk | ~2.1 ms/chunk |
+| LevelChunk packet encode | 2.16 ms/chunk | ~0.15 ms/chunk |
+| Join burst, 137 chunks (gen+structures+encode) | 1633 ms | ~286 ms |
+| 200-mob tick, parallel (single) | 0.140 (0.252) ms | ~0.13 (~0.25) ms |
+| Cached chunk blocks | 393 KB | ~131 KB typical |
+| RSS after warmup | ~12 MB | ~13 MB |
 
-- `has_listeners` (no listener): **3 ns/op**
-- `fire_before` (no listener): **137 ns/op**
-- `fire_before` with a real Python subprocess handler (full round-trip): **avg 62.0 us, p95 75.6 us**
-- Native Rust handler (direct C ABI call + typed parse + host call): **avg 5.3 us, p95 5.0 us**
-
-Payloads are JSON in API 0.1 (not zero-copy); hooks check `has_listeners` before building payloads on hot paths.
+Phone numbers will differ; please test the APK on a real client.
 
 ## Verified
 
-- `cargo test --lib`: 95 passed, 0 failed (includes plugin lifecycle/priority/cancel/command/service/scheduler/reload integration test with a real Python subprocess plugin).
-- gophertunnel (protocol 766), 0 decode errors, with each example plugin enabled in turn — hello-python, hello-rust (native cdylib), hello-go (subprocess binary): join greeting, `ping`->`pong`, `/hello`, `/plugins`, `/setblock` diamond ore + break attempt cancelled with protection message, `/list`.
-- PHP SDK/example written to the same protocol but **not executed** here (no PHP on the build VM) — please test with PHP 8+.
+- `cargo test --release`: 95 lib tests + 1 integration test
+  passed, 0 failed, 2 ignored.
+- gophertunnel (real protocol-766 client) joined the Linux build:
+  chunks, mobs, chat and `/list` OK, **0 decode errors**
+  (`DONE OK`).
 - Candidate build: please test on a real phone client (APK).
 
 ## Artifacts
 
-- `velors.apk` — Android arm64 launcher (installs as update over previous velors/PocketRust)
+- `velors.apk` — Android arm64 launcher (installs as update over
+  previous velors/PocketRust; versionName 0.5.1)
 - `velors.exe` — Windows x86-64
 - `velors-linux-x86_64` — Linux x86-64
 
 ## Honest limits
 
-Generation is vanilla-like, not byte-for-byte Mojang. No Xbox auth/encryption (`online-mode=true` only warns), no full world persistence yet (autosave is a snapshot file; terrain is deterministic from the seed, block edits are not persisted), datapack/resource-pack/behavior-pack loading is scanned but not executed yet, weather changes do not send a client visual update yet, villager trading and dragon fight partial.
+Generation is vanilla-like, not byte-for-byte Mojang. No Xbox
+auth/encryption (`online-mode=true` only warns), no full world
+persistence yet (autosave is a snapshot file; terrain is
+deterministic from the seed, block edits are not persisted),
+datapack/resource-pack/behavior-pack loading is scanned but not
+executed yet, weather changes do not send a client visual update
+yet, villager trading and dragon fight partial. Single simulation
+tick thread (no Folia-style region threading), no entity activation
+ranges yet.
 
-Plugins: subprocess plugins (Python/PHP/Go) are desktop-only — there is no interpreter inside the Android APK and Android restricts exec; they are reported as failed to load there and the server keeps running. Native Rust plugins are trusted, per-platform builds, share the server address space (a segfault kills velors), and cannot hot-reload (restart to unload). No WASM transport yet (wasmtime Android risk — see design doc), no Bukkit/PocketMine plugin compatibility, no custom blocks/items/entities, no packet-level events or forms API yet; `inventory.click` payload is opaque in API 0.1 and mob-on-mob before-damage inside the mob tick is not fired.
+Plugins: subprocess plugins (Python/PHP/Go) are desktop-only — there
+is no interpreter inside the Android APK and Android restricts exec;
+they are reported as failed to load there and the server keeps
+running. Native Rust plugins are trusted, per-platform builds,
+share the server address space (a segfault kills velors), and cannot
+hot-reload (restart to unload). No WASM transport yet, no
+Bukkit/PocketMine plugin compatibility, no custom
+blocks/items/entities, no packet-level events or forms API yet.

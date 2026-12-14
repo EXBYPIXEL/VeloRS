@@ -322,7 +322,7 @@ pub struct Gen {
     profile_cache: FastMap<(i32, i32), (&'static str, &'static str, i32)>,
     runtime_cache: FastMap<&'static str, i32>,
     carver_cache: FastMap<(i32, i32), Rc<Vec<CarverStep>>>,
-    ellipsoid_cache: FastMap<(i32, i32, i32), Rc<Vec<(i32, i32, i32)>>>, 
+    ellipsoid_cache: FastMap<(i32, i32, i32), Rc<Vec<(i32, i32, i32)>>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -362,6 +362,18 @@ impl Gen {
             runtime_cache: FastMap::default(),
             carver_cache: FastMap::default(),
             ellipsoid_cache: FastMap::default(),
+        }
+    }
+
+    /// Bound cache growth for a long-lived (thread-local) Gen:
+    /// drop the pure-function caches when they get large. Output is
+    /// unaffected; the next chunks simply recompute.
+    pub fn trim_caches(&mut self) {
+        if self.column_cache.len() > 65_536 {
+            self.climate_cache.clear();
+            self.column_cache.clear();
+            self.profile_cache.clear();
+            self.carver_cache.clear();
         }
     }
 
@@ -949,6 +961,56 @@ impl Gen {
 // bounds = (x0, z0, x1, z1) exclusive upper.
 // ---------------------------------------------------------------------------
 pub type Overlay = FastMap<(i32, i32, i32), i32>;
+
+/// Compact cached form of an overlay (16 B/entry vs a HashMap's
+/// ~48 B). chunk_overlay reads the 3x3 neighbourhood, so without
+/// caching every chunk recomputes its neighbours' underground and
+/// decoration features (9x redundant work in a join burst). Both
+/// are pure functions of (seed, options, cx, cz) — seeded RNGs,
+/// pure column/ellipsoid caches — so a process-global cache shared
+/// by all rayon workers cannot change output for a given chunk,
+/// regardless of request order. Two threads may compute the same
+/// overlay concurrently on a cold cache; the loser is discarded.
+pub type OverlayVec = Vec<((i32, i32, i32), i32)>;
+type OverlayKey = (i64, u8, i32, i32);
+type OverlayCache = DashMap<OverlayKey, Arc<OverlayVec>>;
+
+/// Hard cap per overlay cache; cleared wholesale when exceeded
+/// (a join burst needs ~200 entries; 512 covers several players
+/// exploring nearby without unbounded memory growth).
+const OVERLAY_CACHE_CAP: usize = 512;
+
+fn overlay_key(seed: i64, o: GenOptions, cx: i32, cz: i32)
+    -> OverlayKey
+{
+    let bits = (o.generation as u8)
+        | (o.structures as u8) << 1
+        | (o.caves as u8) << 2
+        | (o.ores as u8) << 3
+        | (o.trees as u8) << 4
+        | (o.decoration as u8) << 5
+        | (o.flat as u8) << 6
+        | (o.void as u8) << 7;
+    (seed, bits, cx, cz)
+}
+
+fn decoration_overlay_cache() -> &'static OverlayCache {
+    static CACHE: OnceLock<OverlayCache> = OnceLock::new();
+    CACHE.get_or_init(DashMap::new)
+}
+
+fn underground_overlay_cache() -> &'static OverlayCache {
+    static CACHE: OnceLock<OverlayCache> = OnceLock::new();
+    CACHE.get_or_init(DashMap::new)
+}
+
+fn cache_overlay(cache: &OverlayCache, key: OverlayKey,
+                 value: &Arc<OverlayVec>) {
+    if cache.len() >= OVERLAY_CACHE_CAP {
+        cache.clear();
+    }
+    cache.insert(key, value.clone());
+}
 pub type Bounds = (i32, i32, i32, i32);
 
 impl Gen {
@@ -981,7 +1043,15 @@ impl Gen {
                    (ry * 2.0).round_ties_even() as i32,
                    (rz * 2.0).round_ties_even() as i32);
         if let Some(v) = self.ellipsoid_cache.get(&key) { return v.clone(); }
-        let v = Rc::new(ellipsoid_offsets(rx, ry, rz));
+        // Quantize to the key (nearest 0.5) so offsets are a pure
+        // function of the key. Previously offsets were computed from
+        // the exact radii of whichever call first filled the rounded
+        // key, making cave shapes depend on call history and
+        // blocking underground-overlay caching. Boundary voxels of
+        // some caves shift by design; generation is now fully
+        // order-independent.
+        let v = Rc::new(ellipsoid_offsets(
+            key.0 as f64 / 2.0, key.1 as f64 / 2.0, key.2 as f64 / 2.0));
         self.ellipsoid_cache.insert(key, v.clone());
         v
     }
@@ -1130,7 +1200,23 @@ impl Gen {
     /// Python `_underground_features`: carvers, density caves, aquifers,
     /// ore batches, pockets, geodes, dungeons. Sparse overlay with
     /// one-chunk margin bounds.
-    fn underground_features(&mut self, cx: i32, cz: i32) -> Overlay {
+    fn underground_features(&mut self, cx: i32, cz: i32)
+        -> Arc<OverlayVec>
+    {
+        let key = overlay_key(self.seed, self.options, cx, cz);
+        if let Some(v) = underground_overlay_cache().get(&key) {
+            return v.clone();
+        }
+        let v = Arc::new(
+            self.underground_features_uncached(cx, cz)
+                .into_iter().collect::<OverlayVec>());
+        cache_overlay(underground_overlay_cache(), key, &v);
+        v
+    }
+
+    fn underground_features_uncached(&mut self, cx: i32, cz: i32)
+        -> Overlay
+    {
         let mut rng = PyRandom::new(seed_mix(self.seed, &[
             SeedPart::Str("underground"), SeedPart::Int(cx as i64),
             SeedPart::Int(cz as i64)]));
@@ -2512,12 +2598,20 @@ impl Gen {
         }
     }
 
-    fn cached_decoration(&mut self, cx: i32, cz: i32) -> Overlay {
+    fn cached_decoration(&mut self, cx: i32, cz: i32)
+        -> Arc<OverlayVec>
+    {
+        let key = overlay_key(self.seed, self.options, cx, cz);
+        if let Some(v) = decoration_overlay_cache().get(&key) {
+            return v.clone();
+        }
         let mut blocks = Overlay::default();
         self.decorate_chunk(&mut blocks,
                             (cx * 16 - 4, cz * 16 - 4,
                              cx * 16 + 20, cz * 16 + 20), cx, cz);
-        blocks
+        let v = Arc::new(blocks.into_iter().collect::<OverlayVec>());
+        cache_overlay(decoration_overlay_cache(), key, &v);
+        v
     }
 
     /// Python `_chunk_overlay`: 3x3 underground+decoration, then the
@@ -2532,8 +2626,8 @@ impl Gen {
             for dcz in [-1, 0, 1] {
                 if self.options.caves || self.options.ores
                     || self.options.structures {
-                for (pos, block) in self.underground_features(cx + dcx,
-                                                              cz + dcz) {
+                for &(pos, block) in self
+                    .underground_features(cx + dcx, cz + dcz).iter() {
                     if bounds.0 <= pos.0 && pos.0 < bounds.2
                         && bounds.1 <= pos.2 && pos.2 < bounds.3 {
                         overlay.insert(pos, block);
@@ -2541,8 +2635,8 @@ impl Gen {
                 }
                 }
                 if self.options.trees || self.options.decoration {
-                for (pos, block) in self.cached_decoration(cx + dcx,
-                                                            cz + dcz) {
+                for &(pos, block) in self
+                    .cached_decoration(cx + dcx, cz + dcz).iter() {
                     if bounds.0 <= pos.0 && pos.0 < bounds.2
                         && bounds.1 <= pos.2 && pos.2 < bounds.3 {
                         overlay.insert(pos, block);
@@ -2580,8 +2674,12 @@ pub struct ChunkData {
     pub cx: i32,
     pub cz: i32,
     pub seed: i64,
-    /// SUBCHUNKS*4096 runtime ids; index sub*4096 | lx<<8 | lz<<4 | ly,
-    /// sub = (y+64)/16, ly = (y+64)%16. Same order as paletted storage.
+    /// Runtime ids, index sub*4096 | lx<<8 | lz<<4 | ly,
+    /// sub = (y+64)/16, ly = (y+64)%16. Same order as paletted
+    /// storage. Truncated to the subchunks up to top_y (see
+    /// `truncate`): a typical surface chunk stores ~10 of 24
+    /// subchunks (~160 KB instead of 393 KB); reads above the
+    /// stored range are air, writes grow the array.
     pub blocks: Vec<i32>,
     pub heights: [i32; 256],
     pub biomes: [i32; 256],
@@ -2600,7 +2698,10 @@ impl ChunkData {
         }
         let sub = ((y - MIN_Y) / 16) as usize;
         let ly = ((y - MIN_Y) % 16) as usize;
-        self.blocks[sub * 4096 | (lx as usize) << 8 | (lz as usize) << 4 | ly]
+        self.blocks
+            .get(sub * 4096 | (lx as usize) << 8 | (lz as usize) << 4 | ly)
+            .copied()
+            .unwrap_or_else(crate::registry::air_hash)
     }
     pub fn set_block(&mut self, lx: i32, y: i32, lz: i32, runtime: i32) {
         if !(0..16).contains(&lx) || !(0..16).contains(&lz)
@@ -2609,9 +2710,20 @@ impl ChunkData {
         }
         let sub = ((y - MIN_Y) / 16) as usize;
         let ly = ((y - MIN_Y) % 16) as usize;
+        let need = (sub + 1) * 4096;
+        if self.blocks.len() < need {
+            self.blocks.resize(need, crate::registry::air_hash());
+        }
         self.blocks[sub * 4096 | (lx as usize) << 8 | (lz as usize) << 4 | ly]
             = runtime;
         if y > self.top_y { self.top_y = y; }
+    }
+    /// Drop all-air subchunks above top_y and release the memory.
+    pub fn truncate(&mut self) {
+        let subs = (((self.top_y - MIN_Y) / 16 + 1).max(1) as usize)
+            .min(SUBCHUNKS);
+        self.blocks.truncate(subs * 4096);
+        self.blocks.shrink_to_fit();
     }
     /// Apply player edits (world coords -> runtime id) over generation.
     pub fn apply_edits(&mut self, edits: &HashMap<(i32, i32, i32), i32>) {
@@ -2674,15 +2786,22 @@ impl Gen {
                     | BIOME_DESERT_HILLS | BIOME_BEACH | BIOME_SNOWY_BEACH);
                 let frozen = matches!(col.biome, BIOME_FROZEN_OCEAN
                     | BIOME_DEEP_FROZEN_OCEAN | BIOME_FROZEN_RIVER);
-                for y in MIN_Y..=MAX_Y {
+                // Per-column noise, hoisted out of the y loop.
+                let ice_top = frozen && self.perlin2(
+                    x as f64 / 38.0, z as f64 / 38.0, 227) > -0.55;
+                let band_offset = if badlands {
+                    (self.perlin2(x as f64 / 90.0,
+                                  z as f64 / 90.0, 229) * 3.0) as i32
+                } else { 0 };
+                // Above max(height, sea level) everything is air,
+                // which `blocks` is already filled with — skip the
+                // ~65% of the column that used to be written as air.
+                let y_top = col.height.max(SEA_LEVEL).min(MAX_Y);
+                for y in MIN_Y..=y_top {
                     let runtime = if y > col.height {
-                        if y <= SEA_LEVEL {
-                            if y == SEA_LEVEL && frozen
-                                && self.perlin2(x as f64 / 38.0,
-                                                z as f64 / 38.0, 227) > -0.55 {
-                                rt_ice
-                            } else { rt_water }
-                        } else { rt_air }
+                        if y == SEA_LEVEL && ice_top {
+                            rt_ice
+                        } else { rt_water }
                     } else if y <= -64 {
                         rt_bedrock
                     } else if y < -59
@@ -2693,10 +2812,8 @@ impl Gen {
                         top_rt
                     } else if y > col.height - depth - 1 {
                         if badlands && y < col.height - 1 {
-                            band_rts[((y.div_euclid(3)
-                                + (self.perlin2(x as f64 / 90.0,
-                                                z as f64 / 90.0, 229)
-                                   * 3.0) as i32).rem_euclid(8)) as usize]
+                            band_rts[(y.div_euclid(3) + band_offset)
+                                .rem_euclid(8) as usize]
                         } else if sandy && y == col.height - depth {
                             rt_sandstone
                         } else { filler_rt }
@@ -2729,8 +2846,10 @@ impl Gen {
             blocks[sub * 4096 | lx << 8 | lz << 4 | ly] = rt;
             top_y = top_y.max(y);
         }
-        ChunkData { cx, cz, seed: self.seed, blocks, heights, biomes,
-                    cave_biomes, top_y }
+        let mut chunk = ChunkData { cx, cz, seed: self.seed, blocks,
+                    heights, biomes, cave_biomes, top_y };
+        chunk.truncate();
+        chunk
     }
 
     /// Flat (bedrock/stone/dirt/grass, surface y=3) or void (empty,
@@ -2785,8 +2904,10 @@ impl Gen {
             }
             top_y = 3;
         }
-        ChunkData { cx, cz, seed: self.seed, blocks, heights, biomes,
-                    cave_biomes, top_y }
+        let mut chunk = ChunkData { cx, cz, seed: self.seed, blocks,
+                    heights, biomes, cave_biomes, top_y };
+        chunk.truncate();
+        chunk
     }
 
     /// Python `generated_block` (name, runtime) before edits. Uses the
@@ -2849,9 +2970,42 @@ fn leak_name(name: &str) -> &'static str {
     leaked
 }
 
+thread_local! {
+    /// One reusable Gen per thread. Its caches (climate, columns,
+    /// profiles, carvers, decoration/underground overlays) are pure
+    /// functions of (seed, options), so reusing them across the
+    /// neighbouring chunks of a join burst removes the 3x3-overlap
+    /// recomputation without changing any output. Rayon workers
+    /// each get their own; no locking, no sharing.
+    static CACHED_GEN: std::cell::RefCell<Option<Gen>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Run `f` with this thread's cached Gen for (seed, options),
+/// replacing it when seed/options change. Not reentrant: `f` must
+/// not call back into with_cached_gen (structure building uses its
+/// own Gen for exactly this reason).
+pub fn with_cached_gen<R>(seed: i64, options: GenOptions,
+                          f: impl FnOnce(&mut Gen) -> R) -> R {
+    CACHED_GEN.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        let stale = slot.as_ref()
+            .map(|g| g.seed != seed || g.options != options)
+            .unwrap_or(true);
+        if stale {
+            *slot = Some(Gen::with_options(seed, options));
+        }
+        let gen = slot.as_mut().unwrap();
+        let out = f(gen);
+        gen.trim_caches();
+        out
+    })
+}
+
 /// Pure chunk generation (no structures, no edits).
 pub fn generate_chunk(cx: i32, cz: i32, seed: i64) -> ChunkData {
-    Gen::new(seed).generate(cx, cz, None)
+    with_cached_gen(seed, GenOptions::default(),
+                    |g| g.generate(cx, cz, None))
 }
 
 /// Chunk generation with modular toggles (server.properties).
@@ -2860,7 +3014,7 @@ pub fn generate_chunk_options(cx: i32, cz: i32, seed: i64,
                               structures: Option<&dyn StructureOverlay>)
     -> ChunkData
 {
-    Gen::with_options(seed, options).generate(cx, cz, structures)
+    with_cached_gen(seed, options, |g| g.generate(cx, cz, structures))
 }
 
 pub fn generate_chunk_with(cx: i32, cz: i32, seed: i64,
@@ -2868,7 +3022,8 @@ pub fn generate_chunk_with(cx: i32, cz: i32, seed: i64,
                            edits: Option<&HashMap<(i32, i32, i32), i32>>)
     -> ChunkData
 {
-    let mut chunk = Gen::new(seed).generate(cx, cz, structures);
+    let mut chunk = with_cached_gen(
+        seed, GenOptions::default(), |g| g.generate(cx, cz, structures));
     if let Some(edits) = edits { chunk.apply_edits(edits); }
     chunk
 }
@@ -2924,45 +3079,95 @@ impl ChunkCache {
 // 3D biome palettes, border blocks, LevelChunk packet. Byte-compatible.
 // ---------------------------------------------------------------------------
 
-/// Python `paletted_storage`: 4096 values (or uniform), header byte
-/// (bits<<1)|1, LE u32 words, varint palette length + zigzag entries.
-/// Palette order = first occurrence, like Python dict.fromkeys.
-pub fn paletted_storage(values: &[i32]) -> Vec<u8> {
+/// Append a zigzag varint (Bedrock `varint`) to `out`.
+#[inline]
+fn push_varint(out: &mut Vec<u8>, n: i64) {
+    let mut v = ((n << 1) ^ (n >> 63)) as u64;
+    loop {
+        let b = (v & 0x7F) as u8;
+        v >>= 7;
+        if v != 0 { out.push(b | 0x80); } else { out.push(b); return; }
+    }
+}
+
+/// Append uniform paletted storage (header 0x01 + one palette entry).
+pub fn uniform_storage_into(out: &mut Vec<u8>, value: i32) {
+    out.push(0x01);
+    push_varint(out, value as i64);
+}
+
+/// Python `paletted_storage`, appended to `out`: 4096 values (or
+/// uniform), header byte (bits<<1)|1, LE u32 words, varint palette
+/// length + zigzag entries. Palette order = first occurrence, like
+/// Python dict.fromkeys. Byte-identical to the original HashMap
+/// version; the palette is built by linear search with a last-value
+/// cache (values are column-major, so runs of one block dominate)
+/// and indices live on the stack — no hashing, no allocation.
+pub fn paletted_storage_into(out: &mut Vec<u8>, values: &[i32]) {
     debug_assert_eq!(values.len(), 4096);
-    let mut palette: Vec<i32> = Vec::new();
-    let mut index: HashMap<i32, u32> = HashMap::new();
-    let mut indices: Vec<u32> = Vec::with_capacity(4096);
-    for &v in values {
-        let i = *index.entry(v).or_insert_with(|| {
+    let mut palette: Vec<i32> = Vec::with_capacity(16);
+    let mut indices = [0u16; 4096];
+    let (mut last_v, mut last_i) = (i32::MIN, 0u16);
+    for (n, &v) in values.iter().enumerate() {
+        let i = if v == last_v {
+            last_i
+        } else if let Some(p) = palette.iter().position(|&p| p == v) {
+            p as u16
+        } else {
             palette.push(v);
-            (palette.len() - 1) as u32
-        });
-        indices.push(i);
+            (palette.len() - 1) as u16
+        };
+        last_v = v;
+        last_i = i;
+        indices[n] = i;
     }
     if palette.len() == 1 {
-        let mut w = Writer::new();
-        w.u8(0x01);
-        w.varint(palette[0] as i64);
-        return w.finish();
+        uniform_storage_into(out, palette[0]);
+        return;
     }
-    let mut bits = ((palette.len() as f64).log2().ceil() as u32).max(1);
+    let mut bits = (32 - (palette.len() as u32 - 1).leading_zeros())
+        .max(1);
     if !matches!(bits, 1 | 2 | 3 | 4 | 5 | 6 | 8 | 16) {
         bits = if bits <= 8 { 8 } else { 16 };
     }
     let per_word = (32 / bits) as usize;
-    let mut w = Writer::with_capacity(1 + 4096 / per_word * 4
-                                      + palette.len() * 5);
-    w.u8(((bits << 1) | 1) as u8);
+    out.reserve(1 + 4096 / per_word * 4 + palette.len() * 5);
+    out.push(((bits << 1) | 1) as u8);
     for chunk in indices.chunks(per_word) {
         let mut word: u32 = 0;
         for (j, &idx) in chunk.iter().enumerate() {
-            word |= idx << (j as u32 * bits);
+            word |= (idx as u32) << (j as u32 * bits);
         }
-        w.le32(word);
+        out.extend_from_slice(&word.to_le_bytes());
     }
-    w.varint(palette.len() as i64);
-    for &p in &palette { w.varint(p as i64); }
-    w.finish()
+    push_varint(out, palette.len() as i64);
+    for &p in &palette { push_varint(out, p as i64); }
+}
+
+pub fn paletted_storage(values: &[i32]) -> Vec<u8> {
+    let mut out = Vec::new();
+    paletted_storage_into(&mut out, values);
+    out
+}
+
+/// Append one biome subchunk storage: `columns[lx*16+lz]` repeated
+/// over the 16 y levels of the subchunk. Uniform columns (the common
+/// case) emit the 2-6 byte uniform form without expanding to 4096.
+pub fn biome_storage_into(out: &mut Vec<u8>, columns: &[i32; 256]) {
+    let first = columns[0];
+    if columns.iter().all(|&c| c == first) {
+        uniform_storage_into(out, first);
+        return;
+    }
+    let mut values = [0i32; 4096];
+    for lx in 0..16usize {
+        for lz in 0..16usize {
+            let v = columns[lx * 16 + lz];
+            let base = (lx << 8) | (lz << 4);
+            values[base..base + 16].fill(v);
+        }
+    }
+    paletted_storage_into(out, &values);
 }
 
 /// Decode paletted storage (for tests / sanity checks).
@@ -2997,61 +3202,95 @@ pub fn decode_paletted_storage(data: &[u8]) -> Option<(Vec<i32>, usize)> {
     Some((values, r.pos))
 }
 
-/// Python `subchunk_bytes` for an already-generated chunk.
-pub fn subchunk_bytes(chunk: &ChunkData, sub_y: i32) -> Vec<u8> {
+/// Python `subchunk_bytes`, appended to `out`. Subchunks above the
+/// stored range (see ChunkData::truncate) encode as all-air.
+pub fn subchunk_bytes_into(out: &mut Vec<u8>, chunk: &ChunkData,
+                           sub_y: i32) {
     let sub = (sub_y + 4) as usize;
-    let values = &chunk.blocks[sub * 4096..(sub + 1) * 4096];
     let air = crate::registry::air_hash();
+    let Some(values) = chunk.blocks
+        .get(sub * 4096..(sub + 1) * 4096) else {
+        out.extend_from_slice(&[0x08, 0x00]);
+        return;
+    };
     if values.iter().all(|&v| v == air) {
-        return vec![0x08, 0x00];
+        out.extend_from_slice(&[0x08, 0x00]);
+        return;
     }
-    let mut out = vec![0x08, 0x01];
-    out.extend_from_slice(&paletted_storage(values));
+    out.extend_from_slice(&[0x08, 0x01]);
+    paletted_storage_into(out, values);
+}
+
+pub fn subchunk_bytes(chunk: &ChunkData, sub_y: i32) -> Vec<u8> {
+    let mut out = Vec::new();
+    subchunk_bytes_into(&mut out, chunk, sub_y);
     out
 }
 
 /// Python `build_chunk_payload`: (subchunk_count, payload).
 /// `biome_overrides` mirrors Python BIOME_OVERRIDES (world pos -> biome).
+/// Without overrides the 24 biome storages take only two distinct
+/// forms (cave columns below y=0, surface columns above), so each is
+/// encoded once and repeated — byte-identical output.
 pub fn build_chunk_payload(chunk: &ChunkData,
                            biome_overrides:
                                Option<&HashMap<(i32, i32, i32), i32>>)
     -> (usize, Vec<u8>)
 {
     let top = chunk.top_y.div_euclid(16);
-    let mut payload = Vec::with_capacity(64 * 1024);
+    let mut payload = Vec::with_capacity(16 * 1024);
     let mut sub_count = 0usize;
     for sub_y in -4..=top {
-        payload.extend_from_slice(&subchunk_bytes(chunk, sub_y));
+        subchunk_bytes_into(&mut payload, chunk, sub_y);
         sub_count += 1;
     }
-    for sub in 0..24i32 {
-        let sub_y = sub - 4;
-        let mut biome_values = vec![0i32; 4096];
-        for lx in 0..16i32 {
-            for lz in 0..16i32 {
-                let surface = chunk.biomes[(lx * 16 + lz) as usize];
-                let cave = chunk.cave_biomes[(lx * 16 + lz) as usize];
-                let base_idx = ((lx << 8) | (lz << 4)) as usize;
-                let v = match cave {
-                    None => surface,
-                    Some(_) if sub_y >= 0 => surface,
-                    Some(c) => c,
-                };
-                for ly in 0..16usize {
-                    biome_values[base_idx + ly] = v;
-                }
-                if let Some(overrides) = biome_overrides {
-                    for ly in 0..16i32 {
-                        if let Some(&ov) = overrides.get(&(
-                            chunk.cx * 16 + lx, sub_y * 16 + ly,
-                            chunk.cz * 16 + lz)) {
-                            biome_values[base_idx + ly as usize] = ov;
+    let overrides = biome_overrides.filter(|o| !o.is_empty());
+    match overrides {
+        None => {
+            let mut cave_cols = [0i32; 256];
+            for i in 0..256 {
+                cave_cols[i] = chunk.cave_biomes[i]
+                    .unwrap_or(chunk.biomes[i]);
+            }
+            let mut cave = Vec::new();
+            biome_storage_into(&mut cave, &cave_cols);
+            let mut surface = Vec::new();
+            biome_storage_into(&mut surface, &chunk.biomes);
+            for sub in 0..24 {
+                payload.extend_from_slice(
+                    if sub < 4 { &cave } else { &surface });
+            }
+        }
+        Some(overrides) => {
+            for sub in 0..24i32 {
+                let sub_y = sub - 4;
+                let mut biome_values = [0i32; 4096];
+                for lx in 0..16i32 {
+                    for lz in 0..16i32 {
+                        let surface =
+                            chunk.biomes[(lx * 16 + lz) as usize];
+                        let cave =
+                            chunk.cave_biomes[(lx * 16 + lz) as usize];
+                        let base_idx =
+                            ((lx << 8) | (lz << 4)) as usize;
+                        let v = match cave {
+                            None => surface,
+                            Some(_) if sub_y >= 0 => surface,
+                            Some(c) => c,
+                        };
+                        biome_values[base_idx..base_idx + 16].fill(v);
+                        for ly in 0..16i32 {
+                            if let Some(&ov) = overrides.get(&(
+                                chunk.cx * 16 + lx, sub_y * 16 + ly,
+                                chunk.cz * 16 + lz)) {
+                                biome_values[base_idx + ly as usize] = ov;
+                            }
                         }
                     }
                 }
+                paletted_storage_into(&mut payload, &biome_values);
             }
         }
-        payload.extend_from_slice(&paletted_storage(&biome_values));
     }
     payload.push(0x00); // border blocks count
     (sub_count, payload)
@@ -3313,14 +3552,16 @@ mod tests {
         // hashes pin the current generator against accidental drift.
         // Fresh-process Python (structures disabled):
         //   build_chunk_payload(cx, cz) -> (sub_count, payload)
-        // FNV-1a64 over payload bytes. NOTE: in a long-lived Python
-        // process its global ellipsoid-offset cache (keyed by rounded
-        // radii) makes later chunks differ slightly; Rust's per-chunk
-        // cache matches the fresh-process result deterministically.
+        // FNV-1a64 over payload bytes. NOTE: v0.5.1 quantized cave
+        // ellipsoid radii to the cache key (nearest 0.5) so offsets
+        // are a pure function of the key and underground overlays can
+        // be cached across chunks; cave boundary voxels shifted
+        // slightly vs v0.5.0 and these hashes were re-pinned. Chunk
+        // output is now independent of request order.
         let cases: &[(i32, i32, usize, usize, u64)] = &[
-            (0, 0, 9, 30482, 0xaa0d_33cf_6222_027b),
-            (3, -2, 9, 17728, 0x0fd5_4d77_fac3_5f2e),
-            (-5, 7, 10, 19805, 0xceaf_fbee_6a5b_de3d),
+            (0, 0, 9, 30084, 0x6071_4766_f56d_014b),
+            (3, -2, 9, 17698, 0xd83c_fd31_25c8_0130),
+            (-5, 7, 10, 18571, 0xf52e_94c1_e552_d164),
         ];
         for &(cx, cz, sub, len, fnv) in cases {
             let chunk = generate_chunk(cx, cz, WORLD_SEED);

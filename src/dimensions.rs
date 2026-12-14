@@ -23,7 +23,8 @@ use crate::structures::{
     PlaceOpts,
 };
 use crate::worldgen::{
-    paletted_storage, seed_mix, Bounds, ChunkData, Gen, Overlay, PyRandom,
+    biome_storage_into, paletted_storage_into, seed_mix, Bounds,
+    ChunkData, Gen, Overlay, PyRandom,
     SeedPart, MIN_Y, PK_LEVEL_CHUNK, SUBCHUNKS,
 };
 use dashmap::DashMap;
@@ -1249,10 +1250,12 @@ pub fn generate_dimension_chunk_options(
     } else {
         overlay.keys().map(|k| k.1).max().unwrap_or(63).max(63)
     };
-    ChunkData {
+    let mut chunk = ChunkData {
         cx, cz, seed, blocks, heights, biomes,
         cave_biomes: [None; 256], top_y,
-    }
+    };
+    chunk.truncate();
+    chunk
 }
 
 /// Python `dimension_chunk_payload`: (subchunk_count, payload) for
@@ -1277,36 +1280,46 @@ pub fn dimension_chunk_payload(
     let mut payload = Vec::with_capacity(16 * 1024);
     for &sub_y in &sub_ys {
         let sub = (sub_y - MIN_Y / 16) as usize; // sub_y + 4
-        let values = &chunk.blocks[sub * 4096..(sub + 1) * 4096];
-        if values.iter().all(|&v| v == rt_air) {
+        let values = chunk.blocks.get(sub * 4096..(sub + 1) * 4096);
+        if values.map(|v| v.iter().all(|&b| b == rt_air))
+            .unwrap_or(true) {
             payload.extend_from_slice(&[0x08, 0x00]);
         } else {
             payload.extend_from_slice(&[0x08, 0x01]);
-            payload.extend_from_slice(&paletted_storage(values));
+            paletted_storage_into(&mut payload, values.unwrap());
         }
     }
     let biome_subs = if dim == DIM_NETHER { 8 } else { 16 };
-    for sub in 0..biome_subs {
-        let mut biome_values = vec![0i32; 4096];
-        for lx in 0..16i32 {
-            for lz in 0..16i32 {
-                let biome = chunk.biomes[(lx * 16 + lz) as usize];
-                let base_idx = ((lx << 8) | (lz << 4)) as usize;
-                for ly in 0..16usize {
-                    biome_values[base_idx + ly] = biome;
-                }
-                if let Some(overrides) = biome_overrides {
-                    for ly in 0..16i32 {
-                        if let Some(&ov) = overrides.get(&(
-                            cx * 16 + lx, sub * 16 + ly, cz * 16 + lz))
-                        {
-                            biome_values[base_idx + ly as usize] = ov;
+    // Constant over y: without overrides encode once, repeat.
+    let overrides = biome_overrides.filter(|o| !o.is_empty());
+    match overrides {
+        None => {
+            let mut storage = Vec::new();
+            biome_storage_into(&mut storage, &chunk.biomes);
+            for _ in 0..biome_subs {
+                payload.extend_from_slice(&storage);
+            }
+        }
+        Some(overrides) => {
+            for sub in 0..biome_subs {
+                let mut biome_values = [0i32; 4096];
+                for lx in 0..16i32 {
+                    for lz in 0..16i32 {
+                        let biome = chunk.biomes[(lx * 16 + lz) as usize];
+                        let base_idx = ((lx << 8) | (lz << 4)) as usize;
+                        biome_values[base_idx..base_idx + 16].fill(biome);
+                        for ly in 0..16i32 {
+                            if let Some(&ov) = overrides.get(&(
+                                cx * 16 + lx, sub * 16 + ly,
+                                cz * 16 + lz)) {
+                                biome_values[base_idx + ly as usize] = ov;
+                            }
                         }
                     }
                 }
+                paletted_storage_into(&mut payload, &biome_values);
             }
         }
-        payload.extend_from_slice(&paletted_storage(&biome_values));
     }
     payload.push(0x00); // border blocks count
     (sub_ys.len(), payload)

@@ -402,38 +402,51 @@ fn encode_dimension_chunk(
     let mut payload = Vec::with_capacity(16 * 1024);
     for &sub_y in &sub_ys {
         let sub = (sub_y + 4) as usize;
-        let values = &chunk.blocks[sub * 4096..(sub + 1) * 4096];
-        if values.iter().all(|&v| v == rt_air) {
+        let values = chunk.blocks.get(sub * 4096..(sub + 1) * 4096);
+        if values.map(|v| v.iter().all(|&b| b == rt_air))
+            .unwrap_or(true) {
             payload.extend_from_slice(&[0x08, 0x00]);
         } else {
             payload.extend_from_slice(&[0x08, 0x01]);
-            payload.extend_from_slice(&worldgen::paletted_storage(values));
+            worldgen::paletted_storage_into(
+                &mut payload, values.unwrap());
         }
     }
     let biome_subs = if dim == dimensions::DIM_NETHER { 8 } else { 16 };
-    for sub in 0..biome_subs {
-        let mut biome_values = vec![0i32; 4096];
-        for lx in 0..16i32 {
-            for lz in 0..16i32 {
-                let biome = chunk.biomes[(lx * 16 + lz) as usize];
-                let base_idx = ((lx << 8) | (lz << 4)) as usize;
-                for ly in 0..16usize {
-                    biome_values[base_idx + ly] = biome;
-                }
-                if let Some(overrides) = biome_overrides {
-                    for ly in 0..16i32 {
-                        if let Some(&ov) = overrides.get(&(
-                            chunk.cx * 16 + lx,
-                            sub * 16 + ly,
-                            chunk.cz * 16 + lz,
-                        )) {
-                            biome_values[base_idx + ly as usize] = ov;
+    // Dimension biome is constant over y: without overrides every
+    // biome subchunk is byte-identical, encode once and repeat.
+    let overrides = biome_overrides.filter(|o| !o.is_empty());
+    match overrides {
+        None => {
+            let mut storage = Vec::new();
+            worldgen::biome_storage_into(&mut storage, &chunk.biomes);
+            for _ in 0..biome_subs {
+                payload.extend_from_slice(&storage);
+            }
+        }
+        Some(overrides) => {
+            for sub in 0..biome_subs {
+                let mut biome_values = [0i32; 4096];
+                for lx in 0..16i32 {
+                    for lz in 0..16i32 {
+                        let biome = chunk.biomes[(lx * 16 + lz) as usize];
+                        let base_idx = ((lx << 8) | (lz << 4)) as usize;
+                        biome_values[base_idx..base_idx + 16].fill(biome);
+                        for ly in 0..16i32 {
+                            if let Some(&ov) = overrides.get(&(
+                                chunk.cx * 16 + lx,
+                                sub * 16 + ly,
+                                chunk.cz * 16 + lz,
+                            )) {
+                                biome_values[base_idx + ly as usize] = ov;
+                            }
                         }
                     }
                 }
+                worldgen::paletted_storage_into(
+                    &mut payload, &biome_values);
             }
         }
-        payload.extend_from_slice(&worldgen::paletted_storage(&biome_values));
     }
     payload.push(0x00); // border blocks count
     let mut w = Writer::with_capacity(payload.len() + 16);
