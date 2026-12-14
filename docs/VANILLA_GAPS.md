@@ -6,7 +6,22 @@ Method: registry (`data/item_table.txt`, 1788 items, 84 spawn eggs),
 inspection of `server.rs` / `entities.rs` / `containers.rs` / `crafting.rs`
 / `packets.rs` (busy in parallel — not edited by this audit).
 
-**Honest headline:** the item *registry, inventory transactions, creative
+**0.6.1 update:** interact/container paths below marked LOGIC are
+now wired in server.rs (doors/beds/lever/button/repeater/comparator,
+cake/composter/cauldron/beehive/jukebox/berries/cocoa/respawn
+anchor/decorated pot/campfire, hoe/shovel/axe/shears/bone-meal/
+bucket/bottle/brush/fire-charge, food effects+returns, potion
+drink/splash/lingering with real Bedrock aux values + brewing
+modifiers/form changes, crossbow, trident+riptide, wind charge,
+shield+axe-disable, totem, mob melee enchants incl. fire aspect,
+chest-boat variant, milking, sheep dye, preview-slot clearing +
+2x2 preview, skin resend after PLAYER_SPAWN). Still GAP: redstone
+signal propagation/pistons/dispenser firing, elytra, spyglass,
+bundle contents, name-tag rename storage, absorption pool,
+lingering cloud, CraftingData potion recipes. Candidate for
+real-client test, not vanilla-complete.
+
+**Honest headline (pre-0.6.1):** the item *registry, inventory transactions, creative
 menu, crafting/stations, containers and combat math* are in good shape.
 The big holes are **right-click behaviours**: most "use" actions that are
 not placing a block / eating / shooting a bow simply do nothing in

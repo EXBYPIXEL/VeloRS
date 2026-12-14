@@ -192,6 +192,7 @@ const fn pot(kind: &'static str, effect: &'static str, amp: i32, secs: i64) -> P
 pub const POTIONS: &[PotionDef] = &[
     PotionDef { kind: "water", effect: None, amplifier: 0, duration_ticks: 0 },
     PotionDef { kind: "mundane", effect: None, amplifier: 0, duration_ticks: 0 },
+    PotionDef { kind: "long_mundane", effect: None, amplifier: 0, duration_ticks: 0 },
     PotionDef { kind: "thick", effect: None, amplifier: 0, duration_ticks: 0 },
     PotionDef { kind: "awkward", effect: None, amplifier: 0, duration_ticks: 0 },
     pot("night_vision", "night_vision", 0, 180),
@@ -226,6 +227,7 @@ pub const POTIONS: &[PotionDef] = &[
     pot("strong_strength", "strength", 1, 90),
     pot("weakness", "weakness", 0, 90),
     pot("long_weakness", "weakness", 0, 240),
+    pot("wither", "wither", 0, 40),
     // Turtle master: Resistance III + Slowness IV (second effect via
     // potion_secondary_effect).
     pot("turtle_master", "resistance", 2, 20),
@@ -241,6 +243,38 @@ pub const POTIONS: &[PotionDef] = &[
 
 pub fn potion_def(kind: &str) -> Option<PotionDef> {
     POTIONS.iter().find(|p| p.kind == kind).copied()
+}
+
+/// Bedrock `potion_type` aux (item meta) <-> kind. Values are the
+/// PocketMine BedrockData PotionTypeIds table (verified 2026-12-14
+/// against pmmp apidoc): water 0 .. infested 46, with strong
+/// slowness out of sequence at 42. This is the wire form the client
+/// renders; containers::brew_transform and potion drinking use it.
+pub const POTION_AUX: &[(u32, &str)] = &[
+    (0, "water"), (1, "mundane"), (2, "long_mundane"), (3, "thick"),
+    (4, "awkward"), (5, "night_vision"), (6, "long_night_vision"),
+    (7, "invisibility"), (8, "long_invisibility"), (9, "leaping"),
+    (10, "long_leaping"), (11, "strong_leaping"),
+    (12, "fire_resistance"), (13, "long_fire_resistance"),
+    (14, "swiftness"), (15, "long_swiftness"), (16, "strong_swiftness"),
+    (17, "slowness"), (18, "long_slowness"), (19, "water_breathing"),
+    (20, "long_water_breathing"), (21, "healing"),
+    (22, "strong_healing"), (23, "harming"), (24, "strong_harming"),
+    (25, "poison"), (26, "long_poison"), (27, "strong_poison"),
+    (28, "regeneration"), (29, "long_regeneration"),
+    (30, "strong_regeneration"), (31, "strength"),
+    (32, "long_strength"), (33, "strong_strength"), (34, "weakness"),
+    (35, "long_weakness"), (36, "wither"), (37, "turtle_master"),
+    (38, "long_turtle_master"), (39, "strong_turtle_master"),
+    (40, "slow_falling"), (41, "long_slow_falling"),
+    (42, "strong_slowness"), (43, "wind_charged"), (44, "weaving"),
+    (45, "oozing"), (46, "infested"),
+];
+pub fn potion_kind_from_aux(aux: u32) -> Option<&'static str> {
+    POTION_AUX.iter().find(|(a, _)| *a == aux).map(|(_, k)| *k)
+}
+pub fn potion_aux_from_kind(kind: &str) -> Option<u32> {
+    POTION_AUX.iter().find(|(_, k)| *k == kind).map(|(a, _)| *a)
 }
 
 /// Second simultaneous effect (turtle master slowness), if any.
@@ -496,7 +530,8 @@ pub fn block_interact(block_name: &str) -> BlockInteract {
     let s = short_name(block_name);
     if s == "bed" { return BlockInteract::Bed; }
     if s.ends_with("_door") || s.ends_with("_trapdoor")
-        || s.ends_with("_fence_gate") {
+        || s == "trapdoor" || s.ends_with("_fence_gate")
+        || s == "fence_gate" {
         return BlockInteract::ToggleOpen;
     }
     if s == "lever" || s.ends_with("_button")
@@ -529,11 +564,11 @@ pub fn block_interact(block_name: &str) -> BlockInteract {
     BlockInteract::None
 }
 
-/// Iron door/trapdoor cannot be hand-toggled.
+/// Iron door/trapdoor cannot be hand-toggled; copper ones can
+/// (vanilla: only iron needs redstone).
 pub fn hand_toggleable(block_name: &str) -> bool {
     block_interact(block_name) == BlockInteract::ToggleOpen
         && !short_name(block_name).starts_with("iron_")
-        && !short_name(block_name).starts_with("copper_")
 }
 
 /// Bed use outcome by dimension/time (vanilla rules).
@@ -716,6 +751,64 @@ pub fn totem_effects() -> &'static [FoodEffect] {
     FX_TOTEM
 }
 
+/// Axe-scrape result for copper: waxed -> unwaxed, else one
+/// oxidation stage down (oxidized -> weathered -> exposed -> plain).
+pub fn scraped_variant(block_name: &str) -> Option<String> {
+    let b = short_name(block_name);
+    if !b.contains("copper") { return None; }
+    if let Some(rest) = b.strip_prefix("waxed_") {
+        return Some(format!("minecraft:{}", rest));
+    }
+    for (from, to) in [("oxidized_", "weathered_"),
+                       ("weathered_", "exposed_"), ("exposed_", "")] {
+        if let Some(rest) = b.strip_prefix(from) {
+            return Some(format!("minecraft:{}{}", to, rest));
+        }
+    }
+    None
+}
+
+/// Composter fill chance (vanilla tiers 30/50/65/85/100%).
+pub fn compost_chance(item_name: &str) -> Option<f64> {
+    let s = short_name(item_name);
+    Some(match s {
+        "beetroot_seeds" | "dried_kelp" | "glow_berries" | "grass"
+        | "short_grass" | "kelp" | "melon_seeds" | "pumpkin_seeds"
+        | "seagrass" | "sweet_berries" | "wheat_seeds" | "moss_carpet"
+        | "hanging_roots" | "leaf_litter" => 0.30,
+        "cactus" | "dried_kelp_block" | "flowering_azalea_leaves"
+        | "melon_slice" | "nether_sprouts" | "sugar_cane" | "tall_grass"
+        | "twisting_vines" | "vine" | "weeping_vines" => 0.50,
+        "apple" | "azalea" | "beetroot" | "big_dripleaf" | "carrot"
+        | "cocoa_beans" | "fern" | "large_fern" | "lily_pad" | "melon"
+        | "moss_block" | "mushroom_stem" | "nether_wart" | "potato"
+        | "pumpkin" | "carved_pumpkin" | "sea_pickle" | "shroomlight"
+        | "spore_blossom" | "wheat" => 0.65,
+        "baked_potato" | "bread" | "cookie" | "flowering_azalea"
+        | "hay_block" | "nether_wart_block" | "warped_wart_block"
+        | "brown_mushroom_block" | "red_mushroom_block" => 0.85,
+        "cake" | "pumpkin_pie" => 1.0,
+        _ if s.ends_with("_leaves") || s.ends_with("_sapling")
+            || s.ends_with("_flower") || s.contains("mushroom") => 0.30,
+        _ => return None,
+    })
+}
+
+/// Bedrock dye colour index (sheep/collar/shulker): white 0 .. black 15
+/// in the wool order used by entities::SHEEP_COLORS.
+pub fn dye_color_index(item_name: &str) -> Option<i32> {
+    let s = short_name(item_name);
+    let color = s.strip_suffix("_dye").unwrap_or(s);
+    Some(match color {
+        "white" => 0, "orange" => 1, "magenta" => 2,
+        "light_blue" => 3, "yellow" => 4, "lime" => 5, "pink" => 6,
+        "gray" => 7, "light_gray" => 8, "cyan" => 9, "purple" => 10,
+        "blue" => 11, "brown" => 12, "green" => 13, "red" => 14,
+        "black" => 15, "ink_sac" => 15, "bone_meal" => 0,
+        _ => return None,
+    })
+}
+
 /// Armor set summary for a full set check / HUD.
 pub fn armor_set_points(pieces: &[&str]) -> (i32, f64) {
     let mut points = 0;
@@ -855,6 +948,27 @@ mod tests {
         assert_eq!(item_on_block("minecraft:bone_meal", "minecraft:wheat"), ItemOnBlock::BoneMeal);
         assert!(bone_meal_works("minecraft:oak_sapling"));
         assert_eq!(item_air_use("minecraft:goat_horn"), ItemOnBlock::GoatHorn);
+        // 0.6.1: bare oak names + copper hand-toggle + aux map.
+        assert_eq!(block_interact("minecraft:trapdoor"), BlockInteract::ToggleOpen);
+        assert_eq!(block_interact("minecraft:fence_gate"), BlockInteract::ToggleOpen);
+        assert!(hand_toggleable("minecraft:copper_door"));
+        assert!(hand_toggleable("minecraft:exposed_copper_trapdoor"));
+        assert!(!hand_toggleable("minecraft:iron_trapdoor"));
+        assert_eq!(potion_kind_from_aux(14), Some("swiftness"));
+        assert_eq!(potion_aux_from_kind("strong_slowness"), Some(42));
+        assert_eq!(potion_aux_from_kind("awkward"), Some(4));
+        for (aux, kind) in POTION_AUX {
+            assert_eq!(potion_kind_from_aux(*aux), Some(*kind));
+            assert!(potion_def(kind).is_some(), "no def {}", kind);
+        }
+        assert_eq!(scraped_variant("minecraft:waxed_oxidized_copper")
+            .as_deref(), Some("minecraft:oxidized_copper"));
+        assert_eq!(scraped_variant("minecraft:weathered_cut_copper")
+            .as_deref(), Some("minecraft:exposed_cut_copper"));
+        assert_eq!(scraped_variant("minecraft:copper_block"), None);
+        assert_eq!(compost_chance("minecraft:cake"), Some(1.0));
+        assert_eq!(compost_chance("minecraft:stone"), None);
+        assert_eq!(dye_color_index("minecraft:red_dye"), Some(14));
         assert_eq!(item_air_use("minecraft:blue_bundle"), ItemOnBlock::BundleUse);
         let (pts, tough) = armor_set_points(&["minecraft:diamond_helmet",
             "minecraft:diamond_chestplate", "minecraft:diamond_leggings",

@@ -24,18 +24,14 @@
 //!   algorithm. Horizon is LGPL-3.0-or-later, as is velors; see
 //!   `THIRD_PARTY_NOTICES.md` and `LICENSE`.
 //!
-//! Integration hook (not wired yet; `lib.rs`/`worldgen.rs` untouched):
-//! add `pub mod density;` to `lib.rs`, then in `worldgen.rs` replace
-//! the heightfield approximation in `terrain_height`/`column_at`
-//! with, per chunk, `density_for_seed(seed).chunk(cx, cz)` and fill
-//! solid iff `chunk.density(lx, y, lz) > 0.0` (plus a beardifier term
-//! via `density_with_beardifier` once structures feed density).
-//! `surface_height` / `ChunkDensity::surface_height` give the column
-//! height the old code derived from the offset spline, and
-//! `preliminary_surface_level` is the value aquifers/surface rules
-//! consume. Climate/biome selection can keep using
-//! `vanilla_noise::climate_for_seed`; this engine builds its own
-//! identical `Climate` so it is usable standalone.
+//! Wired into generation (0.6.1): `worldgen::Gen` holds the shared
+//! per-seed engine ([`density_for_seed`]); `column_at` heights come
+//! from [`DensityEngine::surface_height`], `chunk_columns` and the
+//! chunk fill use one [`ChunkDensity`] grid per chunk (solid iff
+//! density > 0, so cheese/spaghetti/noodle caves and overhangs are
+//! real terrain, not a heightfield), and cave-biome depth uses the
+//! density column offset. Beardifier is still 0: structures stamp
+//! after terrain instead of feeding density (known gap).
 
 use crate::terrain_splines::*;
 use crate::vanilla_noise::{Climate, NormalNoise, Splitter, Xoroshiro};
@@ -862,9 +858,51 @@ impl<'a> DensitySampler<'a> {
     }
 
     pub fn surface_height(&mut self, x: i32, z: i32) -> Option<i32> {
-        (MIN_Y..=MAX_Y)
-            .rev()
-            .find(|&y| self.final_density(x, y, z) > 0.0)
+        // Bounded scan: the preliminary surface level sits near the
+        // real surface by design, so start a margin above it instead
+        // of evaluating density at every y from 319 (the old scan was
+        // the column_at hot spot). Exactness is preserved: if the
+        // top of the window is already solid, extend upward; if
+        // nothing in the window is solid, fall back to the full scan
+        // below it (deep cave-entrance columns).
+        let prelim = self.preliminary_surface_level(x, z);
+        // Jagged peaks rise well above the preliminary level
+        // (measured: a solid shelf 47 blocks above it), so the
+        // margin scales with the column's jaggedness.
+        let jagged = self.column(
+            crate::biome_params::quart_origin(x),
+            crate::biome_params::quart_origin(z)).jaggedness;
+        let margin = 48 + (jagged.abs() * 192.0) as i32;
+        let top = if prelim == i32::MAX {
+            MAX_Y
+        } else {
+            (prelim + margin).min(MAX_Y)
+        };
+        let mut y = top;
+        while y >= MIN_Y {
+            if self.final_density(x, y, z) > 0.0 {
+                // Solid at the window top may not be the topmost
+                // solid (jagged peaks); extend to the real top.
+                let mut top_y = y;
+                while top_y < MAX_Y
+                    && self.final_density(x, top_y + 1, z) > 0.0
+                {
+                    top_y += 1;
+                }
+                if y == top && top < MAX_Y {
+                    // There could be a separate solid shelf above a
+                    // gap; only a full upward scan rules it out.
+                    if let Some(h) = (top + 1..=MAX_Y).rev()
+                        .find(|&yy| self.final_density(x, yy, z) > 0.0)
+                    {
+                        return Some(h);
+                    }
+                }
+                return Some(top_y);
+            }
+            y -= 1;
+        }
+        None
     }
 
     pub fn preliminary_surface_level(&mut self, x: i32, z: i32) -> i32 {
@@ -967,6 +1005,41 @@ impl ChunkDensity {
 
     pub fn surface_height(&self, lx: i32, lz: i32) -> Option<i32> {
         (MIN_Y..=MAX_Y).rev().find(|&y| self.is_solid(lx, y, lz))
+    }
+
+    /// All 256 column surface heights (index lx*16+lz) in one
+    /// top-down pass; columns stop being evaluated once found.
+    pub fn surface_heights(&self) -> [Option<i32>; 256] {
+        let mut out = [None; 256];
+        let mut remaining = 256usize;
+        // Highest cell whose top corner can be solid: trilinear
+        // interpolation is a convex combination and squeeze keeps
+        // sign, so no solid exists above the topmost positive core
+        // corner layer (+ its cell height).
+        let mut start_y = MAX_Y;
+        for iy in (0..CORNERS_Y).rev() {
+            let layer = &self.core[iy * CORNERS_XZ * CORNERS_XZ
+                ..(iy + 1) * CORNERS_XZ * CORNERS_XZ];
+            if layer.iter().any(|&v| v > 0.0) {
+                start_y = (MIN_Y + iy as i32 * CELL_Y + CELL_Y - 1)
+                    .min(MAX_Y);
+                break;
+            }
+            if iy == 0 { start_y = MIN_Y - 1; }
+        }
+        for y in (MIN_Y..=start_y).rev() {
+            if remaining == 0 { break; }
+            for lx in 0..16 {
+                for lz in 0..16 {
+                    let idx = (lx * 16 + lz) as usize;
+                    if out[idx].is_none() && self.is_solid(lx, y, lz) {
+                        out[idx] = Some(y);
+                        remaining -= 1;
+                    }
+                }
+            }
+        }
+        out
     }
 }
 
@@ -1187,6 +1260,25 @@ mod tests {
             let mean = sum as f64 / n as f64;
             eprintln!("seed {seed}: 3x3-chunk mean surface height {mean:.1}");
             assert!((lo..=hi).contains(&mean), "seed {seed} mean height {mean}");
+        }
+    }
+
+    #[test]
+    fn bounded_surface_height_matches_brute_force() {
+        // The preliminary-level window must never change the result
+        // vs scanning every y from the top, incl. mountain columns.
+        for seed in [20261214, 42, 12345, -7] {
+            let engine = DensityEngine::new(seed);
+            let mut sampler = engine.sampler();
+            for x in (-512..512).step_by(37) {
+                for z in (-512..512).step_by(41) {
+                    let fast = sampler.surface_height(x, z);
+                    let brute = (MIN_Y..=MAX_Y).rev().find(|&y| {
+                        sampler.final_density(x, y, z) > 0.0
+                    });
+                    assert_eq!(fast, brute, "seed {seed} at {x},{z}");
+                }
+            }
         }
     }
 

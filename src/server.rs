@@ -1172,6 +1172,9 @@ struct Game {
     bossbars: Vec<Bossbar>,
     forceload_chunks: HashSet<(i32, i32)>,
     scheduled: Vec<(u64, String)>,
+    /// Delayed block-state resets (button un-press): (due tick, pos,
+    /// dimension, state key). 0.6.1 item-interaction wiring.
+    pending_block_resets: Vec<(u64, BlockPos, i32, String)>,
     storage_data: Vec<(String, Vec<(String, String)>)>,
     tick_rate: f64,
     tick_frozen: bool,
@@ -1276,6 +1279,7 @@ impl Game {
             bossbars: Vec::new(),
             forceload_chunks: HashSet::new(),
             scheduled: Vec::new(),
+            pending_block_resets: Vec::new(),
             storage_data: Vec::new(),
             tick_rate: cfg.tick_rate,
             tick_frozen: false,
@@ -2191,6 +2195,13 @@ impl Game {
             player.chunks_sent = true;
             player.spawned = true;
             player.send_packet(play_status_packet(3)); // PLAYER_SPAWN
+            // Own skin again right after PLAYER_SPAWN (and again at
+            // SetLocalPlayerAsInitialized): the pre-spawn PlayerList
+            // copy can be dropped before the local player exists,
+            // leaving the default skin until the pause menu.
+            player.sync_state();
+            let skin_pkt = player_list_packet(&player.state);
+            player.send_packet(skin_pkt);
             log_line(format!(
                 "[+] spawning {} at {:?}, streaming chunks",
                 player.username(),
@@ -2941,6 +2952,18 @@ impl Game {
         for (stack, randomly) in drops {
             self.drop_item(addr, stack, randomly);
         }
+        // 2x2 inventory crafting preview (container 14): ingredient
+        // moves are player-side requests, so without this the
+        // result slot never refreshed outside a crafting table.
+        if self.open_containers.get(&addr).is_none() {
+            let grid = self.craft_grid(addr, None);
+            let out = crafting::match_grid(&grid)
+                .map(|(_, o)| ItemStack::new(o.name, o.count, o.meta));
+            if let Some(player) = self.players.get(&addr) {
+                player.send_packet(inventory_slot_packet(
+                    WINDOW_ID_UI, 0, out.as_ref(), 14));
+            }
+        }
         let (equipment, dim) = {
             let player = self.players.get_mut(&addr).unwrap();
             player.sync_state();
@@ -3356,9 +3379,20 @@ impl Game {
                 self.stonecut_output(&open).map(|s| (54u8, s)),
             _ => None,
         };
-        if let Some((container_id, stack)) = preview {
+        // Always send the preview slot, even when empty: sending
+        // only Some(..) left a stale result icon after the last
+        // ingredient was removed (0.6.1 preview fix).
+        let preview_id = match open.kind {
+            ContainerKind::CraftingTable | ContainerKind::Crafter =>
+                Some(14u8),
+            ContainerKind::SmithingTable => Some(5u8),
+            ContainerKind::Stonecutter => Some(54u8),
+            _ => None,
+        };
+        if let Some(container_id) = preview_id {
+            let stack = preview.as_ref().map(|(_, s)| s);
             packets.push(inventory_slot_packet(
-                open.window_id as u64, 0, Some(&stack), container_id));
+                open.window_id as u64, 0, stack, container_id));
         }
         // Anvil/grindstone/loom/cartography result preview, with
         // NBT so enchants/rename/pattern render in the preview.
@@ -7781,6 +7815,718 @@ impl Game {
         }
     }
 
+    // -- 0.6.1 item interaction wiring (items.rs tables -> world) ----
+
+    fn block_states_at(&self, pos: BlockPos, dim: i32)
+        -> Vec<(String, StateValue)>
+    {
+        let runtime = self.world.block_runtime(pos.0, pos.1, pos.2, dim);
+        registry().by_hash.get(&runtime)
+            .and_then(|(n, i)| registry().block(n).map(|d| {
+                d.state_keys.iter().cloned()
+                    .zip(d.states[*i].iter().cloned()).collect()
+            }))
+            .unwrap_or_default()
+    }
+
+    fn state_int_at(&self, pos: BlockPos, dim: i32, key: &str) -> i64 {
+        self.block_states_at(pos, dim).iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| match v {
+                StateValue::Int(i) => *i,
+                StateValue::Str(_) => 0,
+            })
+            .unwrap_or(0)
+    }
+
+    fn set_block_state_int(&mut self, pos: BlockPos, dim: i32,
+                           key: &str, value: i64) -> bool {
+        let name = self.world.block_name(pos.0, pos.1, pos.2, dim);
+        let mut states = self.block_states_at(pos, dim);
+        if !states.iter().any(|(k, _)| k == key) {
+            return false;
+        }
+        set_state(&mut states, key, StateValue::Int(value));
+        let runtime = registry().runtime_id(&name, &states);
+        self.set_block_broadcast(pos, dim, &name, runtime);
+        true
+    }
+
+    fn set_block_named(&mut self, pos: BlockPos, dim: i32, name: &str) {
+        let states = self.block_states_at(pos, dim);
+        let runtime = registry().runtime_id(name, &states);
+        self.set_block_broadcast(pos, dim, name, runtime);
+    }
+
+    fn send_text(&self, addr: SocketAddr, msg: &str) {
+        if let Some(player) = self.players.get(&addr) {
+            player.send_packet(text_packet(msg, None));
+        }
+    }
+
+    fn replace_held(&mut self, addr: SocketAddr, name: &str, meta: u32) {
+        let slot = {
+            let Some(player) = self.players.get_mut(&addr) else {
+                return;
+            };
+            if player.state.gamemode == 1 {
+                return;
+            }
+            let slot = player.inv.selected_slot % 9;
+            player.inv.inventory[slot] =
+                Some(ItemStack::new(name, 1, meta));
+            slot
+        };
+        self.sync_slot(addr, slot);
+    }
+
+    fn give_or_drop(&mut self, addr: SocketAddr, stack: ItemStack) {
+        let (leftover, pos, dim) = {
+            let Some(player) = self.players.get_mut(&addr) else {
+                return;
+            };
+            (player.inv.add_to_inventory(&stack),
+             player.state.position, player.dimension)
+        };
+        if leftover > 0 {
+            self.spawn_item_entity(
+                ItemStack::new(stack.name.clone(), leftover, stack.meta),
+                [pos.0 as f64, pos.1 as f64 + 0.5, pos.2 as f64],
+                [0.0, 0.1, 0.0], 10, dim);
+        }
+        self.sync_inventory(addr);
+    }
+
+    fn drop_at_block(&mut self, pos: BlockPos, dim: i32,
+                     name: &str, count: i32) {
+        if count > 0 {
+            self.spawn_item_entity(
+                ItemStack::new(name, count, 0),
+                [pos.0 as f64 + 0.5, pos.1 as f64 + 0.5,
+                 pos.2 as f64 + 0.5],
+                [0.0, 0.1, 0.0], 10, dim);
+        }
+    }
+
+    /// Hand interaction with the clicked block itself (doors, beds,
+    /// lever/button/repeater/comparator, cake, composter, cauldron,
+    /// beehive, jukebox, berries/cocoa, respawn anchor, TNT).
+    fn try_hand_block(&mut self, addr: SocketAddr, pos: BlockPos,
+                      dim: i32, clicked: &str,
+                      held: Option<&str>, mode: i32) -> bool {
+        use inventory::items::{self, BlockInteract};
+        let short = clicked.rsplit(':').next().unwrap_or(clicked);
+        match items::block_interact(clicked) {
+            BlockInteract::ToggleOpen => {
+                if !items::hand_toggleable(clicked) {
+                    self.resync_blocks(addr, pos);
+                    return true;
+                }
+                let now = self.state_int_at(pos, dim, "open_bit");
+                self.set_block_state_int(pos, dim, "open_bit", 1 - now);
+                if short.ends_with("_door") {
+                    for dy in [1, -1] {
+                        let p = (pos.0, pos.1 + dy, pos.2);
+                        if self.world.block_name(p.0, p.1, p.2, dim)
+                            == clicked
+                        {
+                            self.set_block_state_int(
+                                p, dim, "open_bit", 1 - now);
+                        }
+                    }
+                }
+                true
+            }
+            BlockInteract::Bed => {
+                let is_night = self.time_of_day >= 12542
+                    || self.weather == "thunder";
+                let monsters = self.dims[dim_idx(dim)].mobs.iter()
+                    .any(|m| !m.dead
+                        && entities::dist(m.position,
+                            [pos.0 as f64, pos.1 as f64, pos.2 as f64])
+                            < 8.0
+                        && matches!(m.short.as_str(),
+                            "zombie" | "skeleton" | "spider"
+                            | "creeper" | "husk" | "stray" | "drowned"
+                            | "witch" | "pillager" | "zombie_villager"));
+                match items::bed_use(dim, is_night, false, monsters) {
+                    items::BedUse::Explode => {
+                        if self.gamerule_bool(
+                            "respawnblocksexplode", true)
+                        {
+                            self.set_block_named(
+                                pos, dim, "minecraft:air");
+                            self.explode(
+                                [pos.0 as f64 + 0.5, pos.1 as f64 + 0.5,
+                                 pos.2 as f64 + 0.5],
+                                5.0, dim, true, None);
+                        } else {
+                            self.send_text(addr,
+                                "You can only sleep at night");
+                        }
+                    }
+                    items::BedUse::MonstersNearby => {
+                        self.send_text(addr,
+                            "You may not rest now; there are monsters nearby");
+                    }
+                    items::BedUse::Sleep
+                    | items::BedUse::SetRespawnOnly => {
+                        if let Some(player) = self.players.get_mut(&addr) {
+                            player.spawnpoint = Some((
+                                pos.0 as f32 + 0.5,
+                                pos.1 as f32 + 1.0,
+                                pos.2 as f32 + 0.5));
+                            player.spawnpoint_dimension = dim;
+                        }
+                        if is_night {
+                            self.time_of_day = 0;
+                            self.broadcast(
+                                set_time_packet(0), None, None);
+                            self.send_text(addr,
+                                "Respawn point set. Good morning!");
+                        } else {
+                            self.send_text(addr,
+                                "Respawn point set. You can only sleep at night");
+                        }
+                    }
+                    _ => {}
+                }
+                true
+            }
+            BlockInteract::Redstone => {
+                if short == "lever" {
+                    let now = self.state_int_at(pos, dim, "open_bit");
+                    self.set_block_state_int(
+                        pos, dim, "open_bit", 1 - now);
+                    true
+                } else if short.ends_with("_button") {
+                    if self.state_int_at(
+                        pos, dim, "button_pressed_bit") == 0
+                    {
+                        self.set_block_state_int(
+                            pos, dim, "button_pressed_bit", 1);
+                        let pulse =
+                            items::button_pulse_ticks(clicked) as u64;
+                        self.pending_block_resets.push((
+                            self.total_ticks + pulse, pos, dim,
+                            "button_pressed_bit".to_string()));
+                    }
+                    true
+                } else if short.contains("repeater") {
+                    let cur = self.state_int_at(
+                        pos, dim, "repeater_delay");
+                    self.set_block_state_int(pos, dim,
+                        "repeater_delay", (cur + 1) % 4);
+                    true
+                } else if short.contains("comparator") {
+                    let cur = self.state_int_at(
+                        pos, dim, "output_subtract_bit");
+                    self.set_block_state_int(pos, dim,
+                        "output_subtract_bit", 1 - cur);
+                    true
+                } else if short == "tnt" {
+                    if held == Some("minecraft:flint_and_steel")
+                        || held == Some("minecraft:fire_charge")
+                    {
+                        self.set_block_named(pos, dim, "minecraft:air");
+                        self.explode(
+                            [pos.0 as f64 + 0.5, pos.1 as f64 + 0.5,
+                             pos.2 as f64 + 0.5],
+                            4.0, dim, true, None);
+                        if held == Some("minecraft:fire_charge") {
+                            self.consume_one_held(addr);
+                        } else {
+                            self.damage_held(addr, 1);
+                        }
+                    }
+                    true
+                } else {
+                    false
+                }
+            }
+            BlockInteract::HandUse => {
+                self.try_hand_use_block(
+                    addr, pos, dim, clicked, held, mode)
+            }
+            _ => false,
+        }
+    }
+
+    fn try_hand_use_block(&mut self, addr: SocketAddr, pos: BlockPos,
+                          dim: i32, clicked: &str,
+                          held: Option<&str>, mode: i32) -> bool {
+        use inventory::items;
+        let short = clicked.rsplit(':').next().unwrap_or(clicked);
+        match short {
+            "cake" => {
+                let hunger = self.players.get(&addr)
+                    .map(|p| p.state.hunger).unwrap_or(20.0);
+                if mode == 0 && hunger >= 20.0 {
+                    return true;
+                }
+                let bites = self.state_int_at(pos, dim, "bite_counter");
+                if bites >= 6 {
+                    self.set_block_named(pos, dim, "minecraft:air");
+                } else {
+                    self.set_block_state_int(
+                        pos, dim, "bite_counter", bites + 1);
+                }
+                if let Some(player) = self.players.get_mut(&addr) {
+                    player.state.hunger =
+                        (player.state.hunger + 2.0).min(20.0);
+                    player.state.saturation =
+                        (player.state.saturation + 0.4)
+                            .min(player.state.hunger);
+                    player.sync_state();
+                    let packets = vec![
+                        set_health_packet(player.state.health.ceil()),
+                        update_attributes_packet(&player.state),
+                    ];
+                    player.send_batch(packets);
+                }
+                true
+            }
+            "composter" => {
+                let level = self.state_int_at(
+                    pos, dim, "composter_fill_level");
+                if level >= 8 {
+                    self.set_block_state_int(
+                        pos, dim, "composter_fill_level", 0);
+                    self.drop_at_block(
+                        pos, dim, "minecraft:bone_meal", 1);
+                    return true;
+                }
+                let Some(held_name) = held else { return true };
+                let Some(chance) = items::compost_chance(held_name)
+                else { return true };
+                self.consume_one_held(addr);
+                if level == 0 || self.rng.chance(chance) {
+                    self.set_block_state_int(pos, dim,
+                        "composter_fill_level", (level + 1).min(8));
+                }
+                true
+            }
+            "cauldron" => self.try_cauldron(addr, pos, dim, held),
+            "beehive" | "bee_nest" => {
+                let honey = self.state_int_at(pos, dim, "honey_level");
+                if honey >= 5 {
+                    match held {
+                        Some("minecraft:glass_bottle") => {
+                            self.replace_held(
+                                addr, "minecraft:honey_bottle", 0);
+                            self.set_block_state_int(
+                                pos, dim, "honey_level", 0);
+                        }
+                        Some("minecraft:shears") => {
+                            self.drop_at_block(
+                                pos, dim, "minecraft:honeycomb", 3);
+                            self.damage_held(addr, 1);
+                            self.set_block_state_int(
+                                pos, dim, "honey_level", 0);
+                        }
+                        _ => {}
+                    }
+                }
+                true
+            }
+            "jukebox" => {
+                let cpos = containers::BlockPos::new(
+                    dim, pos.0, pos.1, pos.2);
+                let existing = self.containers
+                    .get_or_create(ContainerKind::Jukebox, cpos)
+                    .slots[0].clone();
+                match (existing, held) {
+                    (None, Some(h)) if h.contains("music_disc") => {
+                        self.containers.get_mut(&cpos).unwrap()
+                            .slots[0] = Some(
+                                containers::Stack::new(h, 1));
+                        self.consume_one_held(addr);
+                    }
+                    (Some(disc), _) => {
+                        self.containers.get_mut(&cpos).unwrap()
+                            .slots[0] = None;
+                        self.drop_at_block(pos, dim, &disc.name, 1);
+                    }
+                    _ => {}
+                }
+                true
+            }
+            "sweet_berry_bush" => {
+                let growth = self.state_int_at(pos, dim, "growth");
+                if growth >= 2 {
+                    let n = if growth >= 3 {
+                        self.rng.randint(2, 3)
+                    } else { 1 };
+                    self.drop_at_block(
+                        pos, dim, "minecraft:sweet_berries", n);
+                    self.set_block_state_int(pos, dim, "growth", 1);
+                }
+                true
+            }
+            "cocoa" => {
+                let age = self.state_int_at(pos, dim, "age");
+                if age >= 2 {
+                    self.drop_at_block(
+                        pos, dim, "minecraft:cocoa_beans", 3);
+                    self.set_block_state_int(pos, dim, "age", 0);
+                }
+                true
+            }
+            "respawn_anchor" => {
+                let charge = self.state_int_at(
+                    pos, dim, "respawn_anchor_charge");
+                if held == Some("minecraft:glowstone") && charge < 4 {
+                    self.consume_one_held(addr);
+                    self.set_block_state_int(pos, dim,
+                        "respawn_anchor_charge", charge + 1);
+                } else if dim == 1 && charge > 0 {
+                    if let Some(player) = self.players.get_mut(&addr) {
+                        player.spawnpoint = Some((
+                            pos.0 as f32 + 0.5, pos.1 as f32 + 1.0,
+                            pos.2 as f32 + 0.5));
+                        player.spawnpoint_dimension = dim;
+                    }
+                    self.send_text(addr, "Respawn point set");
+                } else if dim != 1
+                    && self.gamerule_bool("respawnblocksexplode", true)
+                {
+                    self.set_block_named(pos, dim, "minecraft:air");
+                    self.explode(
+                        [pos.0 as f64 + 0.5, pos.1 as f64 + 0.5,
+                         pos.2 as f64 + 0.5], 5.0, dim, true, None);
+                }
+                true
+            }
+            "end_portal_frame" => {
+                if held == Some("minecraft:ender_eye")
+                    && self.state_int_at(
+                        pos, dim, "end_portal_eye_bit") == 0
+                {
+                    self.set_block_state_int(
+                        pos, dim, "end_portal_eye_bit", 1);
+                    self.consume_one_held(addr);
+                }
+                true
+            }
+            "campfire" | "soul_campfire" => {
+                let Some(held_name) = held else { return true };
+                if crafting::cook_result(
+                    RecipeKind::Campfire, held_name).is_none()
+                {
+                    return true;
+                }
+                let cpos = containers::BlockPos::new(
+                    dim, pos.0, pos.1, pos.2);
+                let mut placed = false;
+                {
+                    let e = self.containers.get_or_create(
+                        ContainerKind::Campfire, cpos);
+                    if let Some(slot) = e.slots.iter_mut()
+                        .find(|s| s.is_none())
+                    {
+                        *slot = Some(containers::Stack::new(
+                            held_name, 1));
+                        placed = true;
+                    }
+                }
+                if placed {
+                    self.consume_one_held(addr);
+                }
+                true
+            }
+            "decorated_pot" => {
+                let Some(held_name) = held else { return true };
+                let cpos = containers::BlockPos::new(
+                    dim, pos.0, pos.1, pos.2);
+                let mut consumed = false;
+                {
+                    let e = self.containers.get_or_create(
+                        ContainerKind::DecoratedPot, cpos);
+                    match &mut e.slots[0] {
+                        None => {
+                            e.slots[0] = Some(
+                                containers::Stack::new(held_name, 1));
+                            consumed = true;
+                        }
+                        Some(s) if s.name == held_name
+                            && s.count < 64 =>
+                        {
+                            s.count += 1;
+                            consumed = true;
+                        }
+                        _ => {}
+                    }
+                }
+                if consumed {
+                    self.consume_one_held(addr);
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn try_cauldron(&mut self, addr: SocketAddr, pos: BlockPos,
+                    dim: i32, held: Option<&str>) -> bool {
+        let level = self.state_int_at(pos, dim, "fill_level");
+        let liquid = self.state_int_at(pos, dim, "cauldron_liquid");
+        match held {
+            Some("minecraft:water_bucket") if level < 6 => {
+                self.set_block_state_int(pos, dim, "cauldron_liquid", 0);
+                self.set_block_state_int(pos, dim, "fill_level", 6);
+                self.replace_held(addr, "minecraft:bucket", 0);
+            }
+            Some("minecraft:lava_bucket") if level == 0 => {
+                self.set_block_state_int(pos, dim, "cauldron_liquid", 1);
+                self.set_block_state_int(pos, dim, "fill_level", 6);
+                self.replace_held(addr, "minecraft:bucket", 0);
+            }
+            Some("minecraft:bucket") if level >= 6 => {
+                let filled = match liquid {
+                    1 => "minecraft:lava_bucket",
+                    2 => "minecraft:powder_snow_bucket",
+                    _ => "minecraft:water_bucket",
+                };
+                self.set_block_state_int(pos, dim, "fill_level", 0);
+                self.replace_held(addr, filled, 0);
+            }
+            Some("minecraft:glass_bottle")
+                if level > 0 && liquid == 0 =>
+            {
+                self.set_block_state_int(
+                    pos, dim, "fill_level", level - 1);
+                self.replace_held(addr, "minecraft:potion", 0);
+            }
+            Some("minecraft:potion") if level < 6 => {
+                let meta = self.players.get(&addr)
+                    .and_then(|p| p.inv.held_item().map(|s| s.meta))
+                    .unwrap_or(1);
+                if meta == 0 {
+                    self.set_block_state_int(
+                        pos, dim, "cauldron_liquid", 0);
+                    self.set_block_state_int(
+                        pos, dim, "fill_level", (level + 1).min(6));
+                    self.replace_held(
+                        addr, "minecraft:glass_bottle", 0);
+                }
+            }
+            _ => {}
+        }
+        true
+    }
+
+    /// Held-item-on-block actions (hoe/shovel/axe/shears/bone meal/
+    /// bucket/bottle/brush/fire charge). True when handled.
+    fn try_item_on_block(&mut self, addr: SocketAddr, pos: BlockPos,
+                         face: i64, dim: i32, clicked: &str,
+                         held: &str, mode: i32) -> bool {
+        use inventory::items::{self, ItemOnBlock};
+        let above_air = is_replaceable(&self.world.block_name(
+            pos.0, pos.1 + 1, pos.2, dim));
+        match items::item_on_block(held, clicked) {
+            ItemOnBlock::Till if above_air => {
+                self.set_block_named(pos, dim, "minecraft:farmland");
+                self.damage_held(addr, 1);
+                true
+            }
+            ItemOnBlock::Path if above_air => {
+                self.set_block_named(pos, dim, "minecraft:dirt_path");
+                self.damage_held(addr, 1);
+                true
+            }
+            ItemOnBlock::StripLog => {
+                if let Some(v) = items::stripped_variant(clicked) {
+                    if registry().blocks.contains_key(&v) {
+                        self.set_block_named(pos, dim, &v);
+                        self.damage_held(addr, 1);
+                        return true;
+                    }
+                }
+                false
+            }
+            ItemOnBlock::Scrape => {
+                if let Some(v) = items::scraped_variant(clicked) {
+                    if registry().blocks.contains_key(&v) {
+                        self.set_block_named(pos, dim, &v);
+                        self.damage_held(addr, 1);
+                        return true;
+                    }
+                }
+                false
+            }
+            ItemOnBlock::ShearsUse => {
+                let short = clicked.rsplit(':').next().unwrap_or("");
+                if short == "pumpkin" {
+                    self.set_block_named(
+                        pos, dim, "minecraft:carved_pumpkin");
+                    self.drop_at_block(
+                        pos, dim, "minecraft:pumpkin_seeds", 4);
+                    self.damage_held(addr, 1);
+                    true
+                } else {
+                    false
+                }
+            }
+            ItemOnBlock::BoneMeal => {
+                if !items::bone_meal_works(clicked) {
+                    return false;
+                }
+                let short = clicked.rsplit(':').next().unwrap_or("");
+                if short == "grass_block" {
+                    let mut placed = 0;
+                    for _ in 0..24 {
+                        let dx = self.rng.randint(-3, 3);
+                        let dz = self.rng.randint(-3, 3);
+                        let cell = (pos.0 + dx, pos.1 + 1, pos.2 + dz);
+                        let below = self.world.block_name(
+                            cell.0, cell.1 - 1, cell.2, dim);
+                        if below == "minecraft:grass_block"
+                            && is_replaceable(&self.world.block_name(
+                                cell.0, cell.1, cell.2, dim))
+                        {
+                            let plant = if self.rng.chance(0.1) {
+                                "minecraft:dandelion"
+                            } else if self.rng.chance(0.1) {
+                                "minecraft:poppy"
+                            } else {
+                                "minecraft:short_grass"
+                            };
+                            let rt = registry().runtime_id(plant, &[]);
+                            self.set_block_broadcast(
+                                cell, dim, plant, rt);
+                            placed += 1;
+                        }
+                    }
+                    if placed > 0 {
+                        self.consume_one_held(addr);
+                    }
+                    return true;
+                }
+                for key in ["growth", "age"] {
+                    let states = self.block_states_at(pos, dim);
+                    if states.iter().any(|(k, _)| k == key) {
+                        let cur = self.state_int_at(pos, dim, key);
+                        let max = if short == "sweet_berry_bush"
+                            || short == "cocoa" { 2 } else { 7 };
+                        if cur < max {
+                            let next = (cur
+                                + self.rng.randint(2, 5) as i64).min(max);
+                            self.set_block_state_int(
+                                pos, dim, key, next);
+                            self.consume_one_held(addr);
+                        }
+                        return true;
+                    }
+                }
+                false
+            }
+            ItemOnBlock::BucketFill => {
+                if let Some(filled) = items::bucket_fill(clicked) {
+                    self.set_block_named(pos, dim, "minecraft:air");
+                    self.replace_held(addr, filled, 0);
+                    true
+                } else {
+                    false
+                }
+            }
+            ItemOnBlock::BucketEmpty => {
+                let short = held.rsplit(':').next().unwrap_or("");
+                if matches!(short, "water_bucket" | "lava_bucket"
+                            | "powder_snow_bucket")
+                {
+                    return false;
+                }
+                if let Some((block, mob)) = items::bucket_empty(held) {
+                    let target = if is_replaceable(clicked) {
+                        pos
+                    } else {
+                        let off = FACE_OFFSETS[face as usize];
+                        (pos.0 + off.0, pos.1 + off.1, pos.2 + off.2)
+                    };
+                    if let Some(b) = block {
+                        let rt = registry().runtime_id(b, &[]);
+                        self.set_block_broadcast(target, dim, b, rt);
+                    }
+                    if let Some(m) = mob {
+                        self.spawn_mob(m,
+                            [target.0 as f64 + 0.5, target.1 as f64,
+                             target.2 as f64 + 0.5],
+                            dim, false, false, None, Some(true));
+                    }
+                    self.replace_held(addr, "minecraft:bucket", 0);
+                    true
+                } else {
+                    false
+                }
+            }
+            ItemOnBlock::BottleFill => {
+                if let Some(filled) = items::bottle_fill(clicked) {
+                    if clicked.ends_with("cauldron") {
+                        return self.try_cauldron(
+                            addr, pos, dim, Some(held));
+                    }
+                    if clicked.contains("beehive")
+                        || clicked.contains("bee_nest")
+                    {
+                        return self.try_hand_use_block(
+                            addr, pos, dim, clicked, Some(held), mode);
+                    }
+                    self.replace_held(addr, filled, 0);
+                    true
+                } else {
+                    false
+                }
+            }
+            ItemOnBlock::FireCharge => {
+                let off = FACE_OFFSETS[face as usize];
+                let target = (pos.0 + off.0, pos.1 + off.1,
+                              pos.2 + off.2);
+                if self.try_ignite_portal(addr, target) {
+                    self.consume_one_held(addr);
+                    return true;
+                }
+                if is_replaceable(&self.world.block_name(
+                    target.0, target.1, target.2, dim))
+                {
+                    let rt = registry().runtime_id(
+                        "minecraft:fire", &[]);
+                    self.set_block_broadcast(
+                        target, dim, "minecraft:fire", rt);
+                    self.consume_one_held(addr);
+                    true
+                } else {
+                    false
+                }
+            }
+            ItemOnBlock::BrushUse => {
+                let short = clicked.rsplit(':').next().unwrap_or("");
+                let base = match short {
+                    "suspicious_sand" => Some("minecraft:sand"),
+                    "suspicious_gravel" => Some("minecraft:gravel"),
+                    _ => None,
+                };
+                if let Some(base) = base {
+                    self.set_block_named(pos, dim, base);
+                    let loot = self.rng.choice(&[
+                        "minecraft:emerald", "minecraft:gold_nugget",
+                        "minecraft:iron_nugget", "minecraft:flint",
+                        "minecraft:stick", "minecraft:wheat",
+                        "minecraft:coal", "minecraft:clay_ball",
+                    ]).to_string();
+                    self.drop_at_block(pos, dim, &loot, 1);
+                    self.damage_held(addr, 1);
+                    true
+                } else {
+                    false
+                }
+            }
+            ItemOnBlock::EnderEye => {
+                clicked.ends_with("end_portal_frame")
+            }
+            _ => false,
+        }
+    }
+
     fn interact_block(
         &mut self,
         addr: SocketAddr,
@@ -7829,24 +8575,41 @@ impl Game {
             if let Some(kind) = ContainerKind::from_block(&clicked_name) {
                 if kind.slot_count() > 0
                     && !matches!(kind, ContainerKind::Campfire
-                                 | ContainerKind::ChiseledBookshelf)
+                                 | ContainerKind::ChiseledBookshelf
+                                 | ContainerKind::Jukebox
+                                 | ContainerKind::DecoratedPot)
                 {
                     return self.open_container(addr, pos, dim, kind);
                 }
             }
+            // 0.6.1: doors/beds/lever/button/cake/composter/
+            // cauldron/beehive/jukebox/... actually interact now.
+            if self.try_hand_block(addr, pos, dim, &clicked_name,
+                                   held_name.as_deref(), mode)
+            {
+                return true;
+            }
             if INTERACTIVE_BLOCKS.contains(&clicked_name.as_str())
                 || clicked_name.ends_with("_shulker_box")
             {
-                // Interactive but not a container we open (bed,
-                // beehive, composter, cauldron, fletching table...):
-                // roll back prediction.
+                // Interactive but not a container we open
+                // (fletching table...): roll back prediction.
+                // Return true so the caller does not fall through
+                // to air-use (eating while clicking a bed).
                 self.resync_blocks(addr, pos);
-                return false;
+                return true;
             }
         }
         let Some(held_name) = held_name else {
             return false;
         };
+        // 0.6.1: hoe/shovel/axe/shears/bone-meal/bucket/bottle/
+        // brush/fire-charge on the clicked block.
+        if self.try_item_on_block(addr, pos, face, dim,
+                                  &clicked_name, &held_name, mode)
+        {
+            return true;
+        }
         // Spawn eggs: spawn the mob in the cell next to the clicked
         // face (or in the clicked cell if it is replaceable, e.g.
         // water), consuming one egg outside creative.
@@ -7973,6 +8736,10 @@ impl Game {
                 {
                     mob.yaw = yaw as f64;
                     mob.head_yaw = yaw as f64;
+                    if entity == "boat" || entity == "chest_boat" {
+                        // Wood variant for the drop item.
+                        mob.motive = held_name.clone();
+                    }
                     if attached {
                         mob.attached_face = face as i32;
                         mob.no_gravity = true;
@@ -8338,21 +9105,67 @@ impl Game {
         if dead {
             return false;
         }
-        if let Some(_) = food_value(&name) {
-            if mode == 0 && hunger >= 20.0 && name != "minecraft:enchanted_golden_apple" {
+        // Food/drink via the canonical items::food_def table
+        // (effects, container returns, eat time, always-edible).
+        if let Some(def) = inventory::items::food_def(&name) {
+            if mode == 0 && hunger >= 20.0 && !def.always_edible {
                 return false;
             }
             let player = self.players.get_mut(&addr).unwrap();
             if player.eating.is_none() {
-                player.eating = Some((name, self.total_ticks + 32));
+                player.eating = Some((name,
+                    self.total_ticks + def.eat_ticks as u64));
                 let pkt = actor_event_packet(player.runtime_id(), 57, 0);
                 let dim = player.dimension;
                 self.broadcast(pkt, None, Some(dim));
             }
             return true;
         }
+        // Drinkable potion: meta = Bedrock potion_type aux.
+        if name == "minecraft:potion" {
+            let meta = self.players.get(&addr)
+                .and_then(|p| p.inv.held_item().map(|s| s.meta))
+                .unwrap_or(0);
+            let player = self.players.get_mut(&addr).unwrap();
+            if player.eating.is_none() {
+                player.eating = Some((format!("potion#{}", meta),
+                    self.total_ticks + 32));
+                let pkt = actor_event_packet(player.runtime_id(), 57, 0);
+                let dim = player.dimension;
+                self.broadcast(pkt, None, Some(dim));
+            }
+            return true;
+        }
+        // Splash / lingering potion throw (effect scaled by form).
+        if name == "minecraft:splash_potion"
+            || name == "minecraft:lingering_potion"
+        {
+            let meta = self.players.get(&addr)
+                .and_then(|p| p.inv.held_item().map(|s| s.meta))
+                .unwrap_or(0);
+            let form = if name.contains("lingering") {
+                inventory::items::PotionForm::Lingering
+            } else {
+                inventory::items::PotionForm::Splash
+            };
+            let effect = inventory::items::potion_kind_from_aux(meta)
+                .and_then(inventory::items::potion_def)
+                .and_then(|d| d.effect.map(|e| (e.to_string(),
+                    d.amplifier,
+                    inventory::items::potion_duration_ticks(&d, form))));
+            self.consume_one_held(addr);
+            let id = self.throw_projectile(addr, &name, 0.7, 0.0);
+            let dim = self.players.get(&addr)
+                .map(|p| p.dimension).unwrap_or(0);
+            if let Some(proj) = self.dims[dim_idx(dim)].projectiles
+                .iter_mut().find(|p| p.runtime_id == id)
+            {
+                proj.effect = effect;
+            }
+            return true;
+        }
         match name.as_str() {
-            "minecraft:bow" => {
+            "minecraft:bow" | "minecraft:crossbow" => {
                 let has_arrow = self
                     .players
                     .get(&addr)
@@ -8365,6 +9178,82 @@ impl Game {
                 } else {
                     false
                 }
+            }
+            "minecraft:trident" => {
+                // Riptide needs water/rain (items::riptide_allowed);
+                // otherwise throw (loyalty approximated by drop).
+                let ench = self.players.get(&addr)
+                    .map(|p| p.inv.held_enchantments())
+                    .unwrap_or_default();
+                let riptide = inventory::gameplay::enchant_level(
+                    &ench, "riptide");
+                if riptide > 0 {
+                    let in_water = {
+                        let p = self.players.get(&addr).unwrap();
+                        let pos = p.state.position;
+                        self.world.block_name(
+                            pos.0.floor() as i32,
+                            pos.1.floor() as i32,
+                            pos.2.floor() as i32,
+                            p.dimension).contains("water")
+                            || self.weather != "clear"
+                    };
+                    if !inventory::items::riptide_allowed(
+                        riptide, in_water)
+                    {
+                        return false;
+                    }
+                    // Launch along look (riptide dash).
+                    let player = self.players.get_mut(&addr).unwrap();
+                    let look = player.look_vector();
+                    let boost = 1.2 + 0.6 * riptide as f64;
+                    player.state.velocity = (
+                        (look.0 * boost) as f32,
+                        (look.1 * boost) as f32,
+                        (look.2 * boost) as f32);
+                    let pkt = set_actor_motion_packet(
+                        player.runtime_id(), player.state.velocity);
+                    player.send_packet(pkt);
+                    self.damage_held(addr, 1);
+                    return true;
+                }
+                if mode != 1 {
+                    self.consume_one_held(addr);
+                }
+                self.throw_projectile(
+                    addr, "minecraft:thrown_trident", 2.5,
+                    inventory::items::TRIDENT_THROW_DAMAGE);
+                true
+            }
+            "minecraft:wind_charge" => {
+                self.consume_one_held(addr);
+                self.throw_projectile(
+                    addr, "minecraft:wind_charge", 1.5, 0.0);
+                true
+            }
+            "minecraft:shield" => {
+                let disabled = self.players.get(&addr)
+                    .map(|p| self.total_ticks < p.shield_disabled_until)
+                    .unwrap_or(false);
+                if disabled {
+                    return false;
+                }
+                self.players.get_mut(&addr).unwrap().blocking = true;
+                true
+            }
+            "minecraft:goat_horn" => {
+                self.send_text(addr, "🎺 *goat horn*");
+                true
+            }
+            "minecraft:ominous_bottle" => {
+                self.consume_one_held(addr);
+                self.apply_effect_player(
+                    addr, "bad_omen", 0, 100 * 60 * 20);
+                true
+            }
+            "minecraft:empty_map" => {
+                self.replace_held(addr, "minecraft:filled_map", 0);
+                true
             }
             "minecraft:ender_pearl" | "minecraft:snowball" | "minecraft:egg" => {
                 self.consume_one_held(addr);
@@ -8385,11 +9274,6 @@ impl Game {
                     let hook = self.throw_projectile(addr, "minecraft:fishing_hook", 1.2, 0.0);
                     self.players.get_mut(&addr).unwrap().fishing = Some(hook);
                 }
-                true
-            }
-            "minecraft:milk_bucket" => {
-                self.players.get_mut(&addr).unwrap().eating =
-                    Some((name, self.total_ticks + 32));
                 true
             }
             _ => {
@@ -8471,6 +9355,9 @@ impl Game {
     }
 
     fn release_item(&mut self, addr: SocketAddr) {
+        if let Some(player) = self.players.get_mut(&addr) {
+            player.blocking = false;
+        }
         let (eating, bow_draw) = {
             let Some(player) = self.players.get_mut(&addr) else {
                 return;
@@ -8488,16 +9375,35 @@ impl Game {
         if let Some(drawn_since) = bow_draw {
             self.players.get_mut(&addr).unwrap().bow_draw_tick = None;
             let drawn = self.total_ticks.saturating_sub(drawn_since);
-            if drawn < 3 {
+            let held = self.players.get(&addr)
+                .and_then(|p| p.held_name()).unwrap_or_default();
+            let ench = self.players.get(&addr)
+                .map(|p| p.inv.held_enchantments())
+                .unwrap_or_default();
+            let is_crossbow = held == "minecraft:crossbow";
+            if is_crossbow {
+                let qc = inventory::gameplay::enchant_level(
+                    &ench, "quick_charge");
+                if (drawn as i64)
+                    < inventory::items::crossbow_charge_ticks(qc)
+                {
+                    return; // not fully charged yet
+                }
+            } else if drawn < 3 {
                 return;
             }
             let mut power = (drawn as f64 / 20.0).min(1.0);
             power = (power * power + power * 2.0) / 3.0;
+            if is_crossbow {
+                power = 1.0;
+            }
             if power < 0.1 {
                 return;
             }
+            let infinity = inventory::gameplay::enchant_level(
+                &ench, "infinity") > 0 && !is_crossbow;
             let mode = self.players.get(&addr).unwrap().state.gamemode;
-            if mode != 1 {
+            if mode != 1 && !infinity {
                 // consume one arrow
                 let consumed = {
                     let player = self.players.get_mut(&addr).unwrap();
@@ -8523,7 +9429,32 @@ impl Game {
                 }
                 self.sync_inventory(addr);
             }
-            self.throw_projectile(addr, "minecraft:arrow", 3.0 * power, 2.0 + 8.0 * power);
+            let power_ench = inventory::gameplay::enchant_level(
+                &ench, "power");
+            let dmg = if is_crossbow {
+                9.0
+            } else {
+                inventory::items::arrow_damage(
+                    power, power_ench, power >= 1.0)
+            };
+            let speed = if is_crossbow { 3.15 } else { 3.0 * power };
+            let id = self.throw_projectile(
+                addr, "minecraft:arrow", speed, dmg);
+            // Flame: arrow ignites (effect slot carries fire ticks
+            // via a marker the hit path does not read yet; burn is
+            // applied through projectile damage cause in entities
+            // for splash only) — record on the projectile.
+            if inventory::gameplay::enchant_level(&ench, "flame") > 0 {
+                let dim = self.players.get(&addr)
+                    .map(|p| p.dimension).unwrap_or(0);
+                if let Some(proj) = self.dims[dim_idx(dim)]
+                    .projectiles.iter_mut()
+                    .find(|p| p.runtime_id == id)
+                {
+                    proj.effect = Some((
+                        "fire".to_string(), 0, 100));
+                }
+            }
             self.damage_held(addr, 1);
         }
     }
@@ -8536,41 +9467,61 @@ impl Game {
             player.eating.take()
         };
         let Some((name, _)) = eating else { return };
+        // Potion drink (encoded "potion#<aux>" by use_item_air).
+        if let Some(aux) = name.strip_prefix("potion#")
+            .and_then(|a| a.parse::<u32>().ok())
+        {
+            let held = self.players.get(&addr)
+                .and_then(|p| p.held_name());
+            if held.as_deref() != Some("minecraft:potion") {
+                return;
+            }
+            self.consume_one_held(addr);
+            self.give_or_drop(addr,
+                ItemStack::new("minecraft:glass_bottle", 1, 0));
+            if let Some(def) = inventory::items::potion_kind_from_aux(aux)
+                .and_then(inventory::items::potion_def)
+            {
+                self.apply_potion_effect(addr, &def,
+                    inventory::items::PotionForm::Drink, 1.0);
+                if let Some((eff, amp, ticks)) =
+                    inventory::items::potion_secondary_effect(def.kind)
+                {
+                    self.apply_effect_player(addr, eff, amp, ticks);
+                }
+            }
+            return;
+        }
         let held = self.players.get(&addr).and_then(|p| p.held_name());
         if held.as_deref() != Some(name.as_str()) {
             return;
         }
-        if name == "minecraft:milk_bucket" {
-            let slot = {
-                let player = self.players.get_mut(&addr).unwrap();
-                if player.state.gamemode != 1 {
-                    let slot = player.inv.selected_slot % 9;
-                    player.inv.inventory[slot] =
-                        Some(ItemStack::new("minecraft:bucket", 1, 0));
-                    Some(slot)
-                } else {
-                    None
-                }
-            };
-            if let Some(slot) = slot {
-                self.sync_slot(addr, slot);
-            }
+        let Some(def) = inventory::items::food_def(&name) else {
             return;
-        }
-        let (hunger, saturation) = food_value(&name).unwrap_or((0.0, 0.0));
+        };
         {
             let player = self.players.get_mut(&addr).unwrap();
-            player.state.hunger = (player.state.hunger + hunger).min(20.0);
-            player.state.saturation =
-                (player.state.saturation + saturation).min(player.state.hunger);
-            if matches!(
-                name.as_str(),
-                "minecraft:golden_apple" | "minecraft:enchanted_golden_apple"
-            ) {
-                player.state.health = (player.state.health + 4.0).min(20.0);
+            let (h, sat) = inventory::items::apply_food(
+                player.state.hunger, player.state.saturation, &def);
+            player.state.hunger = h;
+            player.state.saturation = sat;
+            if def.clears_all_effects {
+                player.effects.clear();
+            }
+            if def.clears_poison {
+                player.effects.remove("poison");
+            }
+            player.sync_state();
+        }
+        // Food side-effects (golden apple absorption/regen,
+        // rotten-flesh hunger, pufferfish poison, ...).
+        for fx in def.effects {
+            if fx.chance >= 1.0 || self.rng.chance(fx.chance) {
+                self.apply_effect_player(addr, fx.effect,
+                    fx.amplifier, fx.duration_ticks);
             }
         }
-        if name == "minecraft:chorus_fruit" {
+        if def.teleports {
             let pos = self.players.get(&addr).unwrap().state.position;
             let target = (
                 pos.0 + self.rng.uniform(-8.0, 8.0) as f32,
@@ -8580,6 +9531,9 @@ impl Game {
             self.teleport(addr, target, None, None);
         }
         self.consume_one_held(addr);
+        if let Some(ret) = def.returns {
+            self.give_or_drop(addr, ItemStack::new(ret, 1, 0));
+        }
         let player = self.players.get_mut(&addr).unwrap();
         player.sync_state();
         let packets = vec![
@@ -8587,6 +9541,43 @@ impl Game {
             update_attributes_packet(&player.state),
         ];
         player.send_batch(packets);
+    }
+
+    /// Apply one potion def to a player (instant heal/harm scaled
+    /// by splash falloff factor; timed effects via MobEffect).
+    fn apply_potion_effect(&mut self, addr: SocketAddr,
+                           def: &inventory::items::PotionDef,
+                           form: inventory::items::PotionForm,
+                           factor: f64) {
+        let Some(effect) = def.effect else { return };
+        match effect {
+            "instant_health" => {
+                let heal = (4.0 * (def.amplifier as f64 + 1.0)
+                    * factor) as f32;
+                if let Some(player) = self.players.get_mut(&addr) {
+                    player.state.health =
+                        (player.state.health + heal).min(20.0);
+                    player.sync_state();
+                    let packets = vec![
+                        set_health_packet(player.state.health.ceil()),
+                        update_attributes_packet(&player.state),
+                    ];
+                    player.send_batch(packets);
+                }
+            }
+            "instant_damage" => {
+                let dmg = 6.0 * (def.amplifier as f64 + 1.0) * factor;
+                self.damage_player(addr, dmg, "magic");
+            }
+            _ => {
+                let ticks = (inventory::items::potion_duration_ticks(
+                    def, form) as f64 * factor) as i64;
+                if ticks > 0 {
+                    self.apply_effect_player(
+                        addr, effect, def.amplifier, ticks);
+                }
+            }
+        }
     }
 
     fn reel_fishing(&mut self, addr: SocketAddr, hook_id: i64) {
@@ -8741,6 +9732,14 @@ impl Game {
             if player.dead || matches!(player.state.gamemode, 1 | 3) {
                 return 0.0;
             }
+            // Shield blocking: frontal melee/projectile damage is
+            // negated while raised (axe disable handled in PvP).
+            if player.blocking
+                && matches!(cause, "player" | "mob" | "melee"
+                            | "arrow" | "trident")
+            {
+                return 0.0;
+            }
             let resistance = player
                 .effects
                 .get("resistance")
@@ -8807,6 +9806,58 @@ impl Game {
             "is_player": true, "amount": dealt, "cause": cause,
             "dead": dead,
         }));
+        // Totem of undying rescue (main hand or offhand).
+        let dead = if dead && cause != "void" {
+            let has_totem = self.players.get(&addr).map(|player| {
+                let held = player.inv.selected_slot % 9;
+                player.inv.inventory[held].as_ref()
+                    .map(|s| s.name.as_str())
+                    == Some("minecraft:totem_of_undying")
+                    || player.inv.offhand.first()
+                        .and_then(|s| s.as_ref())
+                        .map(|s| s.name.as_str())
+                        == Some("minecraft:totem_of_undying")
+            }).unwrap_or(false);
+            if !has_totem {
+                true // still dead; fall through to kill below
+            } else {
+            let totem_slot = {
+                let player = self.players.get_mut(&addr).unwrap();
+                let held = player.inv.selected_slot % 9;
+                if player.inv.inventory[held].as_ref()
+                    .map(|s| s.name.as_str())
+                    == Some("minecraft:totem_of_undying")
+                {
+                    player.inv.inventory[held] = None;
+                    Some(held)
+                } else {
+                    player.inv.offhand[0] = None;
+                    None
+                }
+            };
+            if let Some(slot) = totem_slot {
+                self.sync_slot(addr, slot);
+            }
+            if let Some(player) = self.players.get_mut(&addr) {
+                player.state.health = 1.0;
+                player.fire_ticks = 0;
+                player.sync_state();
+                let packets = vec![
+                    set_health_packet(1.0),
+                    update_attributes_packet(&player.state),
+                    actor_event_packet(player.runtime_id(), 65, 0),
+                ];
+                player.send_batch(packets);
+            }
+            for fx in inventory::items::totem_effects() {
+                self.apply_effect_player(addr, fx.effect,
+                    fx.amplifier, fx.duration_ticks);
+            }
+            false
+            }
+        } else {
+            dead
+        };
         if dead {
             let username = self
                 .players
@@ -9520,53 +10571,6 @@ fn dimension_name(dim: i32) -> &'static str {
     }
 }
 
-fn food_value(name: &str) -> Option<(f32, f32)> {
-    Some(match name {
-        "minecraft:apple" => (4.0, 2.4),
-        "minecraft:baked_potato" => (5.0, 6.0),
-        "minecraft:beef" => (3.0, 1.8),
-        "minecraft:cooked_beef" => (8.0, 12.8),
-        "minecraft:beetroot" => (1.0, 1.2),
-        "minecraft:beetroot_soup" => (6.0, 7.2),
-        "minecraft:bread" => (5.0, 6.0),
-        "minecraft:carrot" => (3.0, 3.6),
-        "minecraft:golden_carrot" => (6.0, 14.4),
-        "minecraft:chicken" => (2.0, 1.2),
-        "minecraft:cooked_chicken" => (6.0, 7.2),
-        "minecraft:cod" => (2.0, 0.4),
-        "minecraft:cooked_cod" => (5.0, 6.0),
-        "minecraft:salmon" => (2.0, 0.4),
-        "minecraft:cooked_salmon" => (6.0, 9.6),
-        "minecraft:cookie" => (2.0, 0.4),
-        "minecraft:dried_kelp" => (1.0, 0.6),
-        "minecraft:enchanted_golden_apple" => (4.0, 9.6),
-        "minecraft:glow_berries" => (2.0, 0.4),
-        "minecraft:golden_apple" => (4.0, 9.6),
-        "minecraft:honey_bottle" => (6.0, 1.2),
-        "minecraft:melon_slice" => (2.0, 1.2),
-        "minecraft:mushroom_stew" => (6.0, 7.2),
-        "minecraft:mutton" => (2.0, 1.2),
-        "minecraft:cooked_mutton" => (6.0, 9.6),
-        "minecraft:poisonous_potato" => (2.0, 1.2),
-        "minecraft:potato" => (1.0, 0.6),
-        "minecraft:porkchop" => (3.0, 1.8),
-        "minecraft:cooked_porkchop" => (8.0, 12.8),
-        "minecraft:pumpkin_pie" => (8.0, 4.8),
-        "minecraft:rabbit" => (3.0, 1.8),
-        "minecraft:cooked_rabbit" => (5.0, 6.0),
-        "minecraft:rabbit_stew" => (10.0, 12.0),
-        "minecraft:rotten_flesh" => (4.0, 0.8),
-        "minecraft:spider_eye" => (2.0, 3.2),
-        "minecraft:steak" => (8.0, 12.8),
-        "minecraft:suspicious_stew" => (6.0, 7.2),
-        "minecraft:sweet_berries" => (2.0, 0.4),
-        "minecraft:tropical_fish" => (1.0, 0.2),
-        "minecraft:pufferfish" => (1.0, 0.2),
-        "minecraft:chorus_fruit" => (4.0, 2.4),
-        _ => return None,
-    })
-}
-
 // ---------------------------------------------------------------------------
 // World tick (Python tick_world + run loop session upkeep)
 // ---------------------------------------------------------------------------
@@ -9680,6 +10684,16 @@ impl Game {
             self.tick_attached_support();
         }
         self.tick_containers();
+        if !self.pending_block_resets.is_empty() {
+            let now = self.total_ticks;
+            let (due, pending): (Vec<_>, Vec<_>) = self
+                .pending_block_resets.drain(..)
+                .partition(|(t, _, _, _)| *t <= now);
+            self.pending_block_resets = pending;
+            for (_, pos, dim, key) in due {
+                self.set_block_state_int(pos, dim, &key, 0);
+            }
+        }
         self.tick_weather_cycle();
         self.tick_autosave();
         if !self.scheduled.is_empty() {
@@ -10894,6 +11908,22 @@ impl Game {
                         "player",
                     );
                     self.swing_arm(addr);
+                    // Axe vs raised shield: disable 100 ticks.
+                    let axe = view.held_item.as_deref()
+                        .map(|h| h.ends_with("_axe"))
+                        .unwrap_or(false);
+                    if axe {
+                        if let Some(t) = self.players.get_mut(&target) {
+                            if t.blocking {
+                                t.blocking = false;
+                                t.shield_disabled_until =
+                                    self.total_ticks
+                                    + inventory::items::shield_disable_ticks(
+                                        view.held_item.as_deref()
+                                            .unwrap_or("")) as u64;
+                            }
+                        }
+                    }
                     let dealt = self.damage_player(
                         target, result.damage, "player");
                     if dealt > 0.0 {
@@ -10954,6 +11984,11 @@ impl Game {
             for rider in riders {
                 self.dismount_vehicle(rider, false);
             }
+            let boat_item = self.dims[dim_idx(dim)].mobs.iter()
+                .find(|m| m.runtime_id == mob_id)
+                .map(|m| m.motive.clone())
+                .filter(|m| m.contains("boat")
+                    || m.contains("raft"));
             self.remove_mob(dim, mob_id);
             if !creative {
                 // Minecart variants keep their item name; boat
@@ -10963,9 +11998,12 @@ impl Game {
                     "glow_item_frame" =>
                         "minecraft:glow_item_frame".to_string(),
                     "item_frame" => "minecraft:item_frame".to_string(),
-                    "chest_boat" | "chest_raft" =>
-                        "minecraft:chest_boat".to_string(),
-                    "boat" | "raft" => "minecraft:boat".to_string(),
+                    "chest_boat" | "chest_raft" => boat_item.clone()
+                        .unwrap_or_else(||
+                            "minecraft:chest_boat".to_string()),
+                    "boat" | "raft" => boat_item.clone()
+                        .unwrap_or_else(||
+                            "minecraft:boat".to_string()),
                     other => format!("minecraft:{}", other),
                 };
                 self.spawn_item_entity(
@@ -11058,6 +12096,50 @@ impl Game {
                 self.broadcast_to_seers(mob_id, packet);
             }
             return;
+        }
+        // 0.6.1 entity-item interactions handled server-side:
+        // milking (cow/mooshroom/goat), dyeing sheep, name tag.
+        {
+            let held = view.held_item.clone();
+            let mob_short = self.dims[dim_idx(dim)].mobs.iter()
+                .find(|m| m.runtime_id == mob_id && !m.dead)
+                .map(|m| m.short.clone());
+            if let (Some(held), Some(short)) = (held, mob_short) {
+                if held == "minecraft:bucket"
+                    && matches!(short.as_str(),
+                        "cow" | "mooshroom" | "goat")
+                {
+                    self.replace_held(
+                        addr, "minecraft:milk_bucket", 0);
+                    return;
+                }
+                if short == "sheep" {
+                    if let Some(color) =
+                        inventory::items::dye_color_index(&held)
+                    {
+                        if let Some(mob) = self.dims[dim_idx(dim)]
+                            .mobs.iter_mut()
+                            .find(|m| m.runtime_id == mob_id)
+                        {
+                            mob.color = color;
+                            mob.sheared = false;
+                        }
+                        self.consume_one_held(addr);
+                        let pkt = self.dims[dim_idx(dim)].mobs.iter()
+                            .find(|m| m.runtime_id == mob_id)
+                            .map(|m| mob_data_packet(m));
+                        if let Some(pkt) = pkt {
+                            self.broadcast_to_seers(mob_id, pkt);
+                        }
+                        return;
+                    }
+                }
+                if held == "minecraft:name_tag" {
+                    self.send_text(addr,
+                        "Rename the name tag in an anvil first");
+                    return;
+                }
+            }
         }
         let ctx = self.tick_context();
         let events = {
@@ -12662,5 +13744,29 @@ mod worker_d_tests {
         assert_eq!(pkt[0], 0x29);
         // riderInitiated=true, angular velocity f32 0.
         assert_eq!(&pkt[1..], &[20, 40, 1, 0, 1, 0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn fire_aspect_ignites_mob_and_preview_clears() {
+        // Fire Aspect II sword vs zombie: mob burns 160 ticks.
+        let mut mob = entities::Mob::new(
+            42, "zombie", [0.0, 64.0, 1.0], 0);
+        let mut view = PlayerView::new(7, [0.0, 64.0, 0.0]);
+        view.held_item = Some("minecraft:diamond_sword".into());
+        view.held_enchants = vec![
+            ("fire_aspect".into(), 2), ("sharpness".into(), 5)];
+        let ctx = TickContext::default();
+        let (hit, _events) = entities::player_attack_mob(
+            &mut mob, &view, &ctx, None);
+        assert!(hit);
+        assert_eq!(mob.fire_ticks, 160);
+        assert!(mob.health < 20.0 - 9.0, "sharpness applied: {}",
+                mob.health);
+        // Empty preview slot packet still encodes (clears stale).
+        let pkt = inventory_slot_packet(5, 0, None, 14);
+        assert!(!pkt.is_empty());
+        let pkt2 = inventory_slot_packet(
+            WINDOW_ID_UI, 0, None, 14);
+        assert!(!pkt2.is_empty());
     }
 }

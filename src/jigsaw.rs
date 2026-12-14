@@ -194,8 +194,10 @@ pub struct AssemblyConfig {
     /// Maximum horizontal distance from the start piece centre
     /// (`max_distance_from_center`).
     pub max_distance: i32,
-    /// Allow pieces to expand the bounding box of the start piece
-    /// (`use_expansion_hack`, villages).
+    /// Vanilla `use_expansion_hack` (villages): the start piece's
+    /// bounding box may grow to contain attached pieces. It does
+    /// NOT lift the depth limit; it only relaxes collision against
+    /// the start piece (streets may overlap the town-centre bbox).
     pub use_expansion_hack: bool,
     /// Hard cap on total pieces (vanilla piece count stays bounded
     /// by pool/connector shape; our synthesized connectors are
@@ -271,7 +273,7 @@ pub fn assemble(
         let (parent_idx, connectors) = queue[head].clone();
         head += 1;
         let parent = placed[parent_idx].clone();
-        if parent.depth >= config.size && !config.use_expansion_hack {
+        if parent.depth >= config.size {
             continue;
         }
         let mut connectors = connectors;
@@ -351,6 +353,8 @@ pub fn assemble(
                         let collides = placed.iter().enumerate()
                             .any(|(i, p)| {
                                 i != parent_idx
+                                    && !(config.use_expansion_hack
+                                         && i == 0)
                                     && bbox_intersects(bbox, p.bbox)
                                     && base_y < p.base_y + p.height
                                     && p.base_y < base_y + mh
@@ -387,6 +391,57 @@ pub fn edge_connectors(name: &'static str, target: &'static str,
         Connector::new(name, target, Dir::West, (-half_w, 0, 0)),
         Connector::new(name, target, Dir::North, (0, 0, -half_d)),
     ]
+}
+
+/// Apply a processor list to a Bedrock block name at a world
+/// position. Deterministic per position (hash, no RNG stream), so
+/// re-stamping the same piece in neighbouring chunks agrees.
+/// `roll` is a caller-supplied hash in [0,1). Returns the possibly
+/// replaced name. Gravity/SeaLevelCap need terrain context and are
+/// handled by the stamper, not here.
+pub fn process_block_name<'a>(name: &'a str,
+                              processors: &[Processor],
+                              roll: f32) -> &'a str {
+    let short = name.strip_prefix("minecraft:").unwrap_or(name);
+    for proc in processors {
+        match *proc {
+            Processor::Mossify(chance) if roll < chance => {
+                return match short {
+                    "stone_bricks" => "minecraft:mossy_stone_bricks",
+                    "cobblestone" => "minecraft:mossy_cobblestone",
+                    "stone_brick_stairs" =>
+                        "minecraft:mossy_stone_brick_stairs",
+                    "stone_brick_slab" | "stone_brick_double_slab" =>
+                        "minecraft:mossy_stone_brick_slab",
+                    "stone_brick_wall" =>
+                        "minecraft:mossy_stone_brick_wall",
+                    "cobblestone_stairs" =>
+                        "minecraft:mossy_cobblestone_stairs",
+                    "cobblestone_slab" | "cobblestone_double_slab" =>
+                        "minecraft:mossy_cobblestone_slab",
+                    "cobblestone_wall" =>
+                        "minecraft:mossy_cobblestone_wall",
+                    _ => name,
+                };
+            }
+            Processor::BlockAge(chance) if roll < chance => {
+                return match short {
+                    "stone_bricks" => "minecraft:cracked_stone_bricks",
+                    "deepslate_bricks" =>
+                        "minecraft:cracked_deepslate_bricks",
+                    "deepslate_tiles" =>
+                        "minecraft:cracked_deepslate_tiles",
+                    "nether_bricks" =>
+                        "minecraft:cracked_nether_bricks",
+                    "polished_blackstone_bricks" =>
+                        "minecraft:cracked_polished_blackstone_bricks",
+                    _ => name,
+                };
+            }
+            _ => {}
+        }
+    }
+    name
 }
 
 #[cfg(test)]
@@ -483,6 +538,43 @@ mod tests {
                              max_pieces: 64 },
             &mut rng, &sizes, &mut |_, _| 64);
         // Depth 1 attaches terminators only, never streets/houses.
+        assert!(pieces.iter().skip(1)
+                    .all(|p| p.template == "term"));
+    }
+
+    #[test]
+    fn processors_mossify_and_age_by_roll() {
+        let moss = [Processor::Mossify(0.2)];
+        assert_eq!(process_block_name(
+            "minecraft:stone_bricks", &moss, 0.1),
+            "minecraft:mossy_stone_bricks");
+        assert_eq!(process_block_name(
+            "minecraft:stone_bricks", &moss, 0.9),
+            "minecraft:stone_bricks");
+        assert_eq!(process_block_name(
+            "minecraft:oak_planks", &moss, 0.0),
+            "minecraft:oak_planks");
+        let age = [Processor::BlockAge(0.5)];
+        assert_eq!(process_block_name(
+            "minecraft:deepslate_tiles", &age, 0.4),
+            "minecraft:cracked_deepslate_tiles");
+    }
+
+    #[test]
+    fn expansion_hack_does_not_lift_depth_limit() {
+        let pools = village_pools();
+        let start = PoolElement::new("center".into(), 1,
+                                     Projection::Rigid)
+            .with_connectors(edge_connectors("street", "streets",
+                                             4, 4));
+        let mut rng = PyRandom::new(7);
+        let pieces = assemble(
+            &pools, &start, 0, 64, 0, 0,
+            AssemblyConfig { size: 1, max_distance: 80,
+                             use_expansion_hack: true,
+                             max_pieces: 64 },
+            &mut rng, &sizes, &mut |_, _| 64);
+        assert!(pieces.iter().all(|p| p.depth <= 1));
         assert!(pieces.iter().skip(1)
                     .all(|p| p.template == "term"));
     }

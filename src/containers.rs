@@ -367,36 +367,79 @@ impl BlockEntity {
     }
 }
 
-/// Potion meta ids are Bedrock `potion_type` aux values; the integrator
-/// maps names<->meta via packets. Here: name-level transform table.
-pub fn brew_transform(potion: &str, meta: u32, ingredient: &str) -> Option<(String, u32)> {
+/// Brewing transform with real Bedrock `potion_type` aux values
+/// (items::POTION_AUX: water 0, mundane 1, long_mundane 2, thick 3,
+/// awkward 4, night_vision 5, ... strong_slowness 42, wind_charged
+/// 43, weaving 44, oozing 45, infested 46). Covers base brewing,
+/// redstone/glowstone modifiers, fermented-spider-eye corruption,
+/// and gunpowder/dragon-breath form changes. Returns
+/// (item name, aux). 0.6.1: replaces the invented internal meta
+/// numbers that made brewed potions render/drink as the wrong kind.
+pub fn brew_transform(potion: &str, meta: u32, ingredient: &str)
+    -> Option<(String, u32)>
+{
+    use crate::inventory::items::{
+        brew_form_change, brew_modifier, potion_aux_from_kind,
+        potion_kind_from_aux, PotionForm,
+    };
     let ing = ingredient.rsplit(':').next().unwrap_or(ingredient);
-    // meta 0 = water bottle in this module's convention.
-    let next = match (meta, ing) {
-        (0, "nether_wart") => 1,          // awkward
-        (0, "redstone") => 2,             // mundane
-        (0, "glowstone_dust") => 3,       // thick
-        (0, "fermented_spider_eye") => 4, // weakness
-        (1, "sugar") => 5,                // swiftness
-        (1, "rabbit_foot") => 6,          // leaping
-        (1, "blaze_powder") => 7,         // strength
-        (1, "glistering_melon_slice") => 8, // healing
-        (1, "spider_eye") => 9,           // poison
-        (1, "ghast_tear") => 10,          // regeneration
-        (1, "magma_cream") => 11,         // fire resistance
-        (1, "pufferfish") => 12,          // water breathing
-        (1, "golden_carrot") => 13,       // night vision
-        (1, "turtle_helmet") => 14,       // turtle master
-        (1, "phantom_membrane") => 15,    // slow falling
-        (13, "fermented_spider_eye") => 16, // invisibility
-        (5, "fermented_spider_eye") => 17,  // slowness
-        (6, "fermented_spider_eye") => 17,
-        (8, "fermented_spider_eye") => 18,  // harming
-        (9, "fermented_spider_eye") => 18,
+    let form = match potion.rsplit(':').next().unwrap_or(potion) {
+        "splash_potion" => PotionForm::Splash,
+        "lingering_potion" => PotionForm::Lingering,
+        _ => PotionForm::Drink,
+    };
+    if let Some(next_form) = brew_form_change(form, ingredient) {
+        let name = match next_form {
+            PotionForm::Splash => "minecraft:splash_potion",
+            PotionForm::Lingering => "minecraft:lingering_potion",
+            _ => "minecraft:potion",
+        };
+        return Some((name.to_string(), meta));
+    }
+    let kind = potion_kind_from_aux(meta)?;
+    // Modifier / corruption step (redstone, glowstone, fermented).
+    if matches!(ing, "redstone" | "glowstone_dust"
+                | "fermented_spider_eye")
+    {
+        if let Some(next) = brew_modifier(kind, ingredient) {
+            return Some((potion.to_string(),
+                         potion_aux_from_kind(next)?));
+        }
+        // Long mundane / weakness-from-base are modifier-shaped but
+        // not in brew_modifier's kind table.
+        let next = match (kind, ing) {
+            ("mundane", "redstone") => "long_mundane",
+            ("water" | "mundane" | "long_mundane" | "thick",
+             "fermented_spider_eye") => {
+                if kind == "long_mundane" { "long_weakness" }
+                else { "weakness" }
+            }
+            _ => return None,
+        };
+        return Some((potion.to_string(), potion_aux_from_kind(next)?));
+    }
+    let next = match (kind, ing) {
+        ("water", "nether_wart") => "awkward",
+        ("water", "redstone") => "mundane",
+        ("water", "glowstone_dust") => "thick",
+        ("awkward", "sugar") => "swiftness",
+        ("awkward", "rabbit_foot") => "leaping",
+        ("awkward", "blaze_powder") => "strength",
+        ("awkward", "glistering_melon_slice") => "healing",
+        ("awkward", "spider_eye") => "poison",
+        ("awkward", "ghast_tear") => "regeneration",
+        ("awkward", "magma_cream") => "fire_resistance",
+        ("awkward", "pufferfish") => "water_breathing",
+        ("awkward", "golden_carrot") => "night_vision",
+        ("awkward", "turtle_helmet") => "turtle_master",
+        ("awkward", "phantom_membrane") => "slow_falling",
+        ("awkward", "breeze_rod") => "wind_charged",
+        ("awkward", "cobweb") => "weaving",
+        ("awkward", "slime_block") => "oozing",
+        ("awkward", "stone") => "infested",
         _ => return None,
     };
-    let _ = potion;
-    Some(("minecraft:potion".to_string(), next))
+    Some((potion.to_string(), potion_aux_from_kind(next)?))
 }
 
 #[derive(Default)]
@@ -727,8 +770,27 @@ mod tests {
         e.slots[3] = Some(Stack::new("minecraft:nether_wart", 1));
         e.slots[4] = Some(Stack::new("minecraft:blaze_powder", 1));
         for _ in 0..402 { e.tick_brewing(); }
-        assert_eq!(e.slots[0].as_ref().unwrap().meta, 1);
+        // Real Bedrock aux: water 0 -> awkward 4 (was invented 1).
+        assert_eq!(e.slots[0].as_ref().unwrap().meta, 4);
         assert!(e.slots[3].is_none());
+        // Modifier + form-change chain: awkward+sugar=swiftness(14),
+        // +redstone=long(15), +gunpowder=splash, +dragon=lingering.
+        assert_eq!(brew_transform("minecraft:potion", 4,
+            "minecraft:sugar"), Some(("minecraft:potion".into(), 14)));
+        assert_eq!(brew_transform("minecraft:potion", 14,
+            "minecraft:redstone"), Some(("minecraft:potion".into(), 15)));
+        assert_eq!(brew_transform("minecraft:potion", 15,
+            "minecraft:gunpowder"),
+            Some(("minecraft:splash_potion".into(), 15)));
+        assert_eq!(brew_transform("minecraft:splash_potion", 15,
+            "minecraft:dragon_breath"),
+            Some(("minecraft:lingering_potion".into(), 15)));
+        assert_eq!(brew_transform("minecraft:potion", 5,
+            "minecraft:fermented_spider_eye"),
+            Some(("minecraft:potion".into(), 7))); // night vis -> invis
+        assert_eq!(brew_transform("minecraft:potion", 0,
+            "minecraft:fermented_spider_eye"),
+            Some(("minecraft:potion".into(), 34))); // water -> weakness
     }
     #[test]
     fn persistence_roundtrip() {

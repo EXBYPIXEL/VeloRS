@@ -108,6 +108,10 @@ pub struct Player {
     pub last_use_item: Option<((i64, BlockPos, (i64, i64, i64)), Instant)>,
     // functional items
     pub eating: Option<(String, u64)>,
+    /// Shield raised (use-item with shield held/offhand).
+    pub blocking: bool,
+    /// Tick until which shield is disabled (axe hit, vanilla 100t).
+    pub shield_disabled_until: u64,
     pub bow_draw_tick: Option<u64>,
     pub fishing: Option<i64>,
     pub regen_timer: i32,
@@ -193,6 +197,8 @@ impl Player {
             last_attacked_block: None,
             last_use_item: None,
             eating: None,
+            blocking: false,
+            shield_disabled_until: 0,
             bow_draw_tick: None,
             fishing: None,
             regen_timer: 0,
@@ -291,6 +297,7 @@ impl Player {
         v.dead = self.dead;
         v.spawned = self.spawned;
         v.held_item = self.held_name();
+        v.held_enchants = self.inv.held_enchantments();
         for i in 0..4 {
             v.armor[i] = self.inv.armor[i].as_ref().map(|s| s.name.clone());
         }

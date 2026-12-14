@@ -1,4 +1,9 @@
-# velors v0.6.0
+# velors v0.6.1
+
+Items/interaction corrective build on top of v0.6.0: see
+CHANGELOG v0.6.1. Candidate for real-client phone test.
+
+# velors v0.6.0 (previous)
 
 Fast, multithreaded Minecraft Bedrock 1.21.50 (protocol 766) server in Rust.
 Android APK (arm64 launcher with live log), Windows exe and Linux binary below.

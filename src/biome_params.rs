@@ -59,22 +59,12 @@
 //! adapted material would be licence-compatible with attribution;
 //! this note is that attribution.
 //!
-//! Integration hook (integrator wires this; nothing here depends on
-//! the rest of the crate):
-//!
-//! ```ignore
-//! // lib.rs:  pub mod biome_params;
-//! // worldgen.rs, replacing select_biome + cave_biome_at:
-//! let climate = self.climate_at(qx << 2, qz << 2); // quart origin
-//! let offset = OFFSET_CONST + eval_spline(OFFSET_NODES, OFFSET_ROOT,
-//!     [climate[2], climate[3], climate[4], folded]);
-//! let depth = biome_params::depth_at(qy << 2, offset);
-//! let biome = searcher.find_climate(
-//!     biome_params::climate_target(climate, depth));
-//! ```
-//!
-//! Keep one [`BiomeSearcher`] per generation thread/column walk so
-//! the previous-result tie behaviour matches vanilla's searcher.
+//! Wired into generation (0.6.1): `worldgen::Gen::column_at` samples
+//! climate at the quart origin and searches with depth 0 through a
+//! per-`Gen` [`BiomeSearcher`]; `Gen::cave_biome_at` searches with
+//! [`depth_at`] (offset from the density column) and keeps only cave
+//! biomes. Keep one searcher per generation thread/column walk so the
+//! previous-result tie behaviour matches vanilla's searcher.
 
 use std::sync::OnceLock;
 
@@ -353,21 +343,52 @@ pub fn fitness(point: &ParameterPoint, target: &TargetPoint) -> i64 {
 /// searcher found last. Query order therefore matters, exactly as in
 /// vanilla; walk quart cells in a stable order.
 pub struct BiomeSearcher {
-    points: Vec<QPoint>,
+    points: Points,
     previous: Option<usize>,
+}
+
+enum Points {
+    Shared(&'static [QPoint]),
+    Owned(Vec<QPoint>),
+}
+
+impl std::ops::Deref for Points {
+    type Target = [QPoint];
+    fn deref(&self) -> &[QPoint] {
+        match self {
+            Points::Shared(p) => p,
+            Points::Owned(p) => p,
+        }
+    }
+}
+
+/// Quantized overworld points, built once and shared by every
+/// searcher (previously each one-shot search re-quantized ~thousands
+/// of points per column).
+fn overworld_qpoints() -> &'static [QPoint] {
+    static POINTS: OnceLock<Vec<QPoint>> = OnceLock::new();
+    POINTS.get_or_init(|| {
+        overworld_points().iter().map(QPoint::from_point).collect()
+    })
 }
 
 impl BiomeSearcher {
     pub fn from_points(points: &[ParameterPoint]) -> Self {
         BiomeSearcher {
-            points: points.iter().map(QPoint::from_point).collect(),
+            points: Points::Owned(
+                points.iter().map(QPoint::from_point).collect()),
             previous: None,
         }
     }
 
-    /// Searcher over the built-in overworld parameter list.
+    /// Searcher over the built-in overworld parameter list (shared
+    /// quantized points; only the previous-result index is per
+    /// searcher).
     pub fn overworld() -> Self {
-        Self::from_points(overworld_points())
+        BiomeSearcher {
+            points: Points::Shared(overworld_qpoints()),
+            previous: None,
+        }
     }
 
     pub fn point_count(&self) -> usize {
@@ -417,6 +438,22 @@ impl BiomeSearcher {
 /// generation loops.
 pub fn biome_at_climate(climate: [f64; 6]) -> i32 {
     BiomeSearcher::overworld().find_climate(climate)
+}
+
+/// Cave biome at a climate/depth, or `None` when the winning
+/// parameter point is a surface biome. This is the vanilla
+/// competition (lush/dripstone depth 0.2..=0.9, deep dark at depth
+/// 1.1) rather than single-axis thresholds: a humid column only
+/// becomes lush caves if that point actually beats the surface
+/// copies at depth 0 and 1.
+pub fn cave_biome_at_climate(climate5: [f64; 5], depth: f64)
+    -> Option<i32>
+{
+    match biome_at_climate(climate_target(climate5, depth)) {
+        b @ (BIOME_LUSH_CAVES | BIOME_DRIPSTONE_CAVES
+             | BIOME_DEEP_DARK) => Some(b),
+        _ => None,
+    }
 }
 
 // ---------------------------------------------------------------------

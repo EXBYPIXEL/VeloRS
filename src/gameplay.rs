@@ -76,9 +76,14 @@ pub fn entity_place_item(item_name: &str) -> Option<String> {
         "hopper_minecart" => "hopper_minecart",
         "tnt_minecart" => "tnt_minecart",
         "command_block_minecart" => "command_block_minecart",
-        _ if short.ends_with("_boat") || short.ends_with("_chest_boat")
-            || short.ends_with("_raft") || short.ends_with("_chest_raft") =>
-        {
+        // Chest boats/rafts keep their chest (entity chest_boat);
+        // plain boats/rafts (incl. legacy minecraft:boat) -> boat.
+        // Wood variant rides in Mob::motive for the drop item.
+        "boat" | "raft" => "boat",
+        "chest_boat" | "chest_raft" => "chest_boat",
+        _ if short.ends_with("_chest_boat")
+            || short.ends_with("_chest_raft") => "chest_boat",
+        _ if short.ends_with("_boat") || short.ends_with("_raft") => {
             "boat"
         }
         _ => return None,
@@ -427,6 +432,19 @@ pub fn protection_epf(list: &EnchantList, kind: &str) -> i32 {
     epf
 }
 
+/// Smite/Bane target class for a mob short name.
+pub fn mob_target_class(short: &str) -> &'static str {
+    match short {
+        "zombie" | "zombie_villager" | "husk" | "drowned" | "skeleton"
+        | "stray" | "wither_skeleton" | "phantom" | "wither"
+        | "zombified_piglin" | "skeleton_horse" | "zombie_horse"
+        | "bogged" => "undead",
+        "spider" | "cave_spider" | "silverfish" | "endermite"
+        | "bee" => "arthropod",
+        _ => "other",
+    }
+}
+
 /// Extra melee damage from weapon enchants. `target_class`:
 /// "undead" | "arthropod" | other.
 pub fn enchant_melee_bonus(list: &EnchantList, target_class: &str) -> f64 {
@@ -656,6 +674,12 @@ mod tests {
     fn armor_stand_is_entity_place() {
         assert_eq!(classify_item_use("minecraft:armor_stand"), ItemUse::EntityPlace);
         assert_eq!(entity_place_item("minecraft:armor_stand").as_deref(), Some("armor_stand"));
+        assert_eq!(entity_place_item("minecraft:oak_boat").as_deref(), Some("boat"));
+        assert_eq!(entity_place_item("minecraft:oak_chest_boat").as_deref(), Some("chest_boat"));
+        assert_eq!(entity_place_item("minecraft:bamboo_chest_raft").as_deref(), Some("chest_boat"));
+        assert_eq!(entity_place_item("minecraft:boat").as_deref(), Some("boat"));
+        assert_eq!(mob_target_class("zombie"), "undead");
+        assert_eq!(mob_target_class("spider"), "arthropod");
         let (pos, yaw) = armor_stand_placement([10, 64, 10], 1, 100.0);
         assert_eq!(pos, [10.5, 65.0, 10.5]);
         assert_eq!(yaw, 90.0);

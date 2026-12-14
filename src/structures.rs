@@ -1019,6 +1019,10 @@ pub struct PlaceOpts {
     pub skip_air: bool,
     pub air_as: Option<&'static str>,
     pub foundation: Option<&'static str>,
+    /// Jigsaw processor list (mossify/block-age), max 2 like the
+    /// vanilla lists used here. Applied deterministically per world
+    /// position while stamping.
+    pub processors: [Option<crate::jigsaw::Processor>; 2],
 }
 
 impl PlaceOpts {
@@ -1027,6 +1031,16 @@ impl PlaceOpts {
     }
     pub fn skip_air(mut self) -> Self {
         self.skip_air = true;
+        self
+    }
+    pub fn with_processors(mut self,
+                           processors: &[crate::jigsaw::Processor])
+        -> Self
+    {
+        for (slot, proc) in self.processors.iter_mut()
+            .zip(processors.iter()) {
+            *slot = Some(*proc);
+        }
         self
     }
 }
@@ -1068,6 +1082,8 @@ pub fn place_template(overlay: &mut Overlay, bounds: Bounds,
         }
     }
     let mut placed = 0usize;
+    let procs: Vec<crate::jigsaw::Processor> = opts.processors
+        .iter().flatten().copied().collect();
     for &(x, y, z, entry_idx) in &template.blocks {
         let (mut lx, mut lz) = (x, z);
         if opts.mirror {
@@ -1091,6 +1107,20 @@ pub fn place_template(overlay: &mut Overlay, bounds: Bounds,
             }
         }
         let (wx, wy, wz) = (min_x + lx, base_y + y, min_z + lz);
+        // Jigsaw processors (previously declared on pool elements
+        // but never applied): deterministic position hash roll.
+        if !procs.is_empty() && block_name != "minecraft:air" {
+            let mut h = (wx as u32).wrapping_mul(374761393)
+                ^ (wy as u32).wrapping_mul(2246822519)
+                ^ (wz as u32).wrapping_mul(668265263);
+            h = (h ^ (h >> 13)).wrapping_mul(1274126177);
+            let roll = ((h ^ (h >> 16)) & 0xFFFF) as f32 / 65536.0;
+            let processed = crate::jigsaw::process_block_name(
+                &block_name, &procs, roll);
+            if processed != block_name.as_str() {
+                runtime = registry().runtime_id(processed, &[]);
+            }
+        }
         if in_bounds(bounds, wx, wz) && (MIN_Y..=MAX_Y).contains(&wy) {
             overlay.insert((wx, wy, wz), runtime);
             placed += 1;
@@ -1719,7 +1749,8 @@ pub fn build_ancient_city(overlay: &mut Overlay, bounds: Bounds,
         place_template(overlay, bounds, &piece.template, piece.cx,
                        piece.base_y + if piece.depth == 0 { 0 } else { 2 },
                        piece.cz,
-                       PlaceOpts::rot(piece.rot).skip_air(), None);
+                       PlaceOpts::rot(piece.rot).skip_air()
+                           .with_processors(&piece.processors), None);
     }
 }
 
@@ -1776,7 +1807,8 @@ pub fn build_trail_ruins(overlay: &mut Overlay, bounds: Bounds,
                    else { rng.randint(1, 3) };
         place_template(overlay, bounds, &piece.template, piece.cx,
                        piece.base_y - height + lift, piece.cz,
-                       PlaceOpts::rot(piece.rot).skip_air(), None);
+                       PlaceOpts::rot(piece.rot).skip_air()
+                           .with_processors(&piece.processors), None);
     }
 }
 
@@ -2091,7 +2123,7 @@ fn structure_origin_uncached(name: &str, region_x: i32, region_z: i32,
             return None;
         }
         if name == "ancient_city"
-            && gen.cave_biome_at(ox, -40, oz) != Some(BIOME_DEEP_DARK)
+            && gen.cave_biome_at(ox, -52, oz) != Some(BIOME_DEEP_DARK)
         {
             return None;
         }

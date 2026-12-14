@@ -1,5 +1,40 @@
 # Changelog
 
+## v0.6.1 — Horizon items subsystem wiring
+
+- Interact paths wired (were logic-only tables): doors/trapdoors/
+  fence gates toggle (incl. bare oak `trapdoor`/`fence_gate`, copper
+  hand-toggleable, iron redstone-only), beds sleep/set respawn/
+  explode in Nether/End, lever/button (timed un-press)/repeater
+  delay/comparator mode, TNT ignite, cake, composter, cauldron
+  fill/scoop/bottle, beehive honey bottle/honeycomb, jukebox disc
+  insert/eject, sweet berries/cocoa harvest, respawn anchor,
+  end-portal-frame eye, decorated pot, campfire hand-cooking.
+- Item-on-block: hoe till, shovel path, axe strip/scrape copper,
+  shears pumpkin, bone meal crops/grass scatter, bucket fill,
+  fish-bucket empty (water + mob), bottle fill, fire charge,
+  brush suspicious sand/gravel.
+- Air use: food effects/container returns/eat times from the
+  canonical table, potion drinking + splash/lingering throws with
+  real Bedrock `potion_type` aux values (brewing transforms fixed
+  from invented meta ids; redstone/glowstone/fermented/gunpowder/
+  dragon-breath steps), crossbow charge/fire, trident throw +
+  riptide dash, wind charge, goat horn, ominous bottle, empty map,
+  shield blocking + axe disable (100t), totem of undying rescue.
+- Combat: weapon enchants now apply against mobs too (sharpness/
+  smite/bane/knockback/fire aspect ignites mobs; previously PvP
+  only). Bow Power/Infinity/Flame recorded, crossbow damage.
+- Entity items: chest boats/rafts keep their chest and wood
+  variant on drop; milking cow/mooshroom/goat; dyeing sheep.
+- Previews/skin: crafting/smithing/stonecutter preview slot is
+  always sent (stale result cleared), 2x2 inventory crafting
+  preview refreshes, own skin re-sent right after PLAYER_SPAWN.
+- Honest limits: redstone signal propagation/pistons/dispensers,
+  elytra flight, spyglass zoom, bundle contents, name-tag rename
+  storage, absorption damage pool, lingering cloud entity, and
+  boat wood rendering variant remain unimplemented. Candidate for
+  real-client phone test; not claimed vanilla-complete.
+
 ## v0.6.0
 
 - Gameplay: 84 spawn eggs and entity-place items, block containers
