@@ -649,6 +649,10 @@ pub struct PlayerView {
     pub dead: bool,
     pub spawned: bool,
     pub held_item: Option<String>,
+    /// Enchantments on the held item (name, level): melee enchants
+    /// (sharpness/smite/bane/knockback/fire aspect) apply in
+    /// player_attack_mob. Filled by player::Player::view.
+    pub held_enchants: Vec<(String, i32)>,
     /// head, chest, legs, feet
     pub armor: [Option<String>; 4],
     pub yaw: f64,
@@ -671,6 +675,7 @@ impl PlayerView {
             dead: false,
             spawned: true,
             held_item: None,
+            held_enchants: Vec::new(),
             armor: [None, None, None, None],
             yaw: 0.0,
             pitch: 0.0,
@@ -2626,22 +2631,29 @@ pub fn player_attack_mob(e: &mut Mob, player: &PlayerView,
     {
         return (false, Vec::new());
     }
-    let mut dmg = player.held_item.as_deref()
-        .and_then(weapon_damage).unwrap_or(1.0);
+    // Vanilla melee incl. weapon enchants (0.6.1: sharpness/smite/
+    // bane/knockback/fire-aspect previously applied only in PvP,
+    // never against mobs — Fire Aspect swords did not ignite mobs).
+    let critical = player.velocity[1] < -0.1 && !player.on_ground
+        && !player.sprinting;
+    let result = crate::inventory::gameplay::melee_attack(
+        player.held_item.as_deref(), &player.held_enchants, critical,
+        player.sprinting, player.strength, player.weakness,
+        crate::inventory::gameplay::mob_target_class(&e.short));
+    let dmg = result.damage;
     let mut events = Vec::new();
-    if player.velocity[1] < -0.1 && !player.on_ground && !player.sprinting {
-        dmg *= 1.5;
+    if critical {
         events.push(EntityEvent::Particle {
             name: "minecraft:critical_hit_emitter".into(),
             position: e.position, dimension: e.dimension,
         });
     }
-    dmg += 3.0 * player.strength as f64 - 4.0 * player.weakness as f64;
-    dmg = dmg.max(0.5);
     let dx = e.position[0] - player.position[0];
     let dz = e.position[2] - player.position[2];
     let norm = (dx * dx + dz * dz).sqrt().max(1e-9);
-    let kb = if player.sprinting { 0.7 } else { 0.4 };
+    // melee_attack knockback is velocity-scale (0.4 base); the mob
+    // path historically used 0.4/0.7 — keep magnitude comparable.
+    let kb = result.knockback;
     events.push(EntityEvent::ActorEvent {
         id: player.runtime_id, event: 0, data: 0,
     }); // swing (animate packet server-side)
@@ -2649,6 +2661,17 @@ pub fn player_attack_mob(e: &mut Mob, player: &PlayerView,
         e, dmg, Some(TargetRef::Player(player.runtime_id)), "melee",
         Some((dx / norm * kb, dz / norm * kb)), ctx, world);
     events.extend(ev);
+    if dealt > 0.0 && result.fire_ticks > 0 && !e.dead {
+        // Fire Aspect: 4s per level (fire-immune mobs handled by
+        // the fire tick / damage cause checks).
+        let immune = e.def().map(|d| d.fire_immune).unwrap_or(false);
+        if !immune {
+            e.fire_ticks = e.fire_ticks.max(result.fire_ticks);
+            events.push(EntityEvent::MobMetadataDirty {
+                id: e.runtime_id,
+            });
+        }
+    }
     if dealt > 0.0
         && player.held_item.as_deref().and_then(weapon_damage).is_some()
     {
@@ -3342,6 +3365,55 @@ fn mob_ai(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
             e.head_yaw = e.yaw;
             return Desired::stop();
         }
+        // Job-site claiming (Horizon/villager POI): an unemployed,
+        // unlocked adult periodically scans for a workstation block
+        // and takes that profession; metadata dirty rebroadcasts the
+        // Bedrock variant. Throttled + staggered by runtime id.
+        if !e.baby && activity != VillagerActivity::Rest
+            && now % 100 == (e.runtime_id.rem_euclid(100)) as u64
+            && e.villager.as_ref().map(|v|
+                v.profession == "none" && !v.locked).unwrap_or(false)
+        {
+            let (bx, by, bz) = (pos[0].floor() as i32,
+                pos[1].floor() as i32, pos[2].floor() as i32);
+            'claim: for dx in -8..=8 {
+                for dz in -8..=8 {
+                    for dy in -2..=2 {
+                        let name = world.block_name(
+                            bx + dx, by + dy, bz + dz, e.dimension);
+                        if let Some(def) =
+                            profession_for_workstation(&name)
+                        {
+                            if let Some(state) = e.villager.as_mut() {
+                                if state.set_profession(def.id,
+                                    Some([bx + dx, by + dy, bz + dz]))
+                                {
+                                    events.push(
+                                        EntityEvent::MobMetadataDirty {
+                                            id: e.runtime_id });
+                                }
+                            }
+                            break 'claim;
+                        }
+                    }
+                }
+            }
+        }
+        // Work sound at the job site during Work hours.
+        if activity == VillagerActivity::Work
+            && now % 200 == (e.runtime_id.rem_euclid(200)) as u64
+            && e.rng.chance(0.5)
+        {
+            if let Some(snd) = e.villager.as_ref()
+                .and_then(|v| profession_work_sound(v.profession))
+            {
+                events.push(EntityEvent::Sound {
+                    name: snd.to_string(), position: pos,
+                    volume: 0.7, pitch: e.rng.uniform(0.9, 1.1),
+                    dimension: e.dimension,
+                });
+            }
+        }
         let anchor = match activity {
             VillagerActivity::Rest => Some(e.home),
             VillagerActivity::Work => Some(
@@ -3501,8 +3573,13 @@ fn mob_ai(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
                 }
             }
         }
-        if e.target.is_none() && e.short == "zombie" {
-            // zombies hunt villagers
+        if e.target.is_none() && (e.short == "zombie"
+            || matches!(e.short.as_str(), "pillager" | "vindicator"
+                | "evocation_illager" | "ravager" | "vex")
+            || (e.short == "witch" && e.tags.contains(RAID_TAG)))
+        {
+            // zombies and illagers hunt villagers (vanilla target
+            // goal); raid witches join in, wild witches do not
             for i in grid.query(e.dimension, pos, 24.0) {
                 let s = &snapshots[i];
                 if s.short == "villager" && !s.dead
@@ -4349,11 +4426,7 @@ fn tick_one_mob(e: &mut Mob, world: &dyn BlockAccess,
                 .fold(None::<f64>, |acc, v| {
                     Some(acc.map_or(v, |a| a.min(v)))
                 });
-            let limit = if d.category == Category::WaterAmbient {
-                64.0
-            } else {
-                128.0
-            };
+            let limit = despawn_limit(d.category);
             match nearest {
                 None => {
                     e.dead = true;
@@ -4479,11 +4552,12 @@ fn tick_mobs_impl(entities: &mut [Mob], world: &dyn BlockAccess,
     for step in 0..steps {
         let mut step_ctx = ctx.clone();
         step_ctx.tick = ctx.tick + step as u64;
-        // peaceful clears hostiles
+        // Peaceful clears every mob Horizon/vanilla does not allow
+        // there (hostiles plus neutral piglin/enderman/hoglin).
         if step_ctx.difficulty == 0 {
             for e in entities.iter_mut() {
-                if !e.dead
-                    && e.def().map(|d| d.category) == Some(Category::Hostile)
+                if !e.dead && e.is_mob()
+                    && !allowed_in_peaceful(&e.short)
                 {
                     e.dead = true;
                     all_events.push(EntityEvent::RemoveMob {
@@ -4972,7 +5046,42 @@ fn projectile_hit(e: &mut Projectile, target: Option<TargetRef>,
                 None => {}
             }
         }
-        "minecraft:splash_potion" => {
+        "minecraft:thrown_trident" => {
+            // 8 damage thrown (items::TRIDENT_THROW_DAMAGE);
+            // loyalty return is approximated by dropping the
+            // trident item at the hit point for pickup.
+            match target {
+                Some(TargetRef::Player(pid)) => {
+                    events.push(EntityEvent::PlayerDamage {
+                        player_id: pid, amount: 8.0,
+                        cause: "trident".into(),
+                        knockback_from: Some(pos),
+                        knockback_strength: 0.3,
+                    });
+                }
+                Some(TargetRef::Mob(mid)) => {
+                    events.push(EntityEvent::MobDamage {
+                        target_id: mid, amount: 8.0, source: thrower,
+                        cause: "trident".into(), knockback: None,
+                    });
+                }
+                None => {}
+            }
+            events.push(EntityEvent::SpawnItem {
+                name: "minecraft:trident".into(), count: 1,
+                position: pos, velocity: [0.0; 3],
+                pickup_delay: 10, dimension: dim,
+            });
+            remove(e, events);
+        }
+        "minecraft:wind_charge" => {
+            remove(e, events);
+            events.push(EntityEvent::Explode {
+                position: pos, power: 0.0, dimension: dim,
+                griefing: false, source: thrower,
+            });
+        }
+        "minecraft:splash_potion" | "minecraft:lingering_potion" => {
             remove(e, events);
             if let Some((name, amplifier, ticks)) = e.effect.clone() {
                 for p in players {
@@ -5582,6 +5691,13 @@ pub fn natural_spawn_tick(entities: &[Mob], players: &[PlayerView],
             continue;
         }
         let dim = player.dimension;
+        // Horizon/vanilla cap scaling: cap * spawnable_chunks / 289.
+        // Each player contributes a 17x17-chunk square; overlapping
+        // squares are not de-duplicated (documented approximation,
+        // single-player cap is exactly the base cap).
+        let spawnable_chunks = 289 * players.iter()
+            .filter(|q| q.spawned && !q.dead && q.dimension == dim)
+            .count();
         let mut counts: HashMap<Category, usize> = HashMap::new();
         for e in entities.iter().chain(spawned.iter()) {
             // Vanilla caps count every mob in the category within
@@ -5616,12 +5732,13 @@ pub fn natural_spawn_tick(entities: &[Mob], players: &[PlayerView],
         for category in attempts {
             let capped = if category == Category::Water {
                 counts.get(&Category::Water).copied().unwrap_or(0)
-                    >= mob_cap(Category::Water)
+                    >= mob_cap_scaled(Category::Water, spawnable_chunks)
                     && counts.get(&Category::WaterAmbient).copied()
-                        .unwrap_or(0) >= mob_cap(Category::WaterAmbient)
+                        .unwrap_or(0) >= mob_cap_scaled(
+                            Category::WaterAmbient, spawnable_chunks)
             } else {
                 counts.get(&category).copied().unwrap_or(0)
-                    >= mob_cap(category)
+                    >= mob_cap_scaled(category, spawnable_chunks)
             };
             if capped {
                 continue;
@@ -5638,7 +5755,8 @@ pub fn natural_spawn_tick(entities: &[Mob], players: &[PlayerView],
                     *counts.entry(cat).or_insert(0) += 1;
                 }
             }
-            spawned.extend(new);
+            spawned.extend(new.into_iter().filter(|m|
+                ctx.difficulty > 0 || allowed_in_peaceful(&m.short)));
         }
     }
     spawned
@@ -6516,6 +6634,91 @@ pub fn raid_spawn_pos(center: [i32; 3], cooldown_ticks: i64,
         center[1],
         center[2] + (angle.sin() * 32.0 * how_far).floor() as i32,
     ]
+}
+
+/// Tag carried by every raider spawned for a raid (server keeps the
+/// [`Raid`] itself; raiders are ordinary mobs in the dim slice).
+pub const RAID_TAG: &str = "velors:raid";
+pub const RAID_LEADER_TAG: &str = "velors:raid_leader";
+
+/// Drive one raid for one tick against the real mob slice — the
+/// entry point `server.rs::tick_entities` calls (see
+/// HORIZON_MOB_AI.md hooks). Counts living tagged raiders and
+/// villagers near the centre, registers nearby players as heroes,
+/// advances the Horizon wave state machine and materialises any
+/// SpawnWave action into real mobs (ground-snapped ring spawn,
+/// riders included as separate mobs beside their ravager — Bedrock
+/// rider seating is a server packet concern). Returns the new mobs
+/// to insert plus the remaining actions (boss bar / horn / victory
+/// hero effect / loss) for the server to realise as packets.
+pub fn tick_raid(raid: &mut Raid, mobs: &[Mob], players: &[PlayerView],
+                 world: &dyn BlockAccess, ctx: &TickContext,
+                 rng: &mut Rng, next_id: &mut dyn FnMut() -> i64)
+    -> (Vec<Mob>, Vec<RaidAction>)
+{
+    let center = [raid.center[0] as f64 + 0.5,
+                  raid.center[1] as f64,
+                  raid.center[2] as f64 + 0.5];
+    let mut raiders_alive = 0usize;
+    let mut raiders_health = 0.0f64;
+    let mut villagers_alive = 0usize;
+    for m in mobs {
+        if m.dead || m.dimension != raid.dimension {
+            continue;
+        }
+        if m.tags.contains(RAID_TAG) {
+            raiders_alive += 1;
+            raiders_health += m.health.max(0.0);
+        } else if m.short == "villager"
+            && dist(m.position, center) <= 64.0
+        {
+            villagers_alive += 1;
+        }
+    }
+    for p in players {
+        if p.spawned && !p.dead && p.dimension == raid.dimension
+            && dist(p.position, center) <= 64.0
+        {
+            raid.add_hero(p.runtime_id);
+        }
+    }
+    let actions = raid.tick(ctx.tick as i64, raiders_alive,
+                            raiders_health, villagers_alive, rng);
+    let mut spawned = Vec::new();
+    let mut rest = Vec::new();
+    for action in actions {
+        match action {
+            RaidAction::SpawnWave { spawns, .. } => {
+                for spawn in spawns {
+                    let kinds: Vec<&str> = std::iter::once(spawn.kind)
+                        .chain(spawn.rider).collect();
+                    for (i, kind) in kinds.into_iter().enumerate() {
+                        let cell = raid_spawn_pos(
+                            raid.center, raid.cooldown_ticks, rng);
+                        let y = find_ground(world, cell[0], cell[2],
+                                            raid.dimension,
+                                            Some(raid.center[1]))
+                            .unwrap_or(raid.center[1]);
+                        let pos = [cell[0] as f64 + 0.5, y as f64,
+                                   cell[2] as f64 + 0.5];
+                        let mut mob = spawn_mob_difficulty(
+                            next_id(), kind, pos, raid.dimension,
+                            false, false, None, Some(true),
+                            raid.difficulty);
+                        mob.tags.insert(RAID_TAG.to_string());
+                        if spawn.leader && i == 0 {
+                            mob.tags.insert(
+                                RAID_LEADER_TAG.to_string());
+                        }
+                        mob.home = center;
+                        spawned.push(mob);
+                    }
+                }
+            }
+            other => rest.push(other),
+        }
+    }
+    (spawned, rest)
 }
 
 // ---------------------------------------------------------------------------
@@ -7648,5 +7851,124 @@ mod tests {
         assert!(!allowed_in_peaceful("ravager"));
         assert!(allowed_in_peaceful("villager"));
         assert!(allowed_in_peaceful("pig"));
+    }
+
+    #[test]
+    fn horizon_wiring_peaceful_and_illager_target() {
+        // Peaceful tick clears neutral piglin/enderman too (Horizon
+        // allowed_in_peaceful), not just Hostile category.
+        let world = FlatWorld::new();
+        let mut mobs: Vec<Mob> = ["piglin", "enderman", "zombie",
+                                  "villager", "pig"]
+            .iter().enumerate().map(|(i, k)| spawn_mob(
+                10 + i as i64, k, [i as f64 * 4.0, 64.0, 0.5],
+                0, false, false, None, None)).collect();
+        let ctx = TickContext { tick: 1, difficulty: 0,
+                                ..Default::default() };
+        tick_mobs_single(&mut mobs, &world, &[], &ctx, 0.05);
+        assert!(mobs[0].dead && mobs[1].dead && mobs[2].dead,
+                "piglin/enderman/zombie cleared on peaceful");
+        assert!(!mobs[3].dead && !mobs[4].dead,
+                "villager/pig survive peaceful");
+        // Illagers hunt villagers with no player around (vanilla).
+        let mut mobs = vec![
+            spawn_mob(20, "vindicator", [0.5, 64.0, 0.5], 0,
+                      false, false, None, None),
+            spawn_mob(21, "villager", [6.5, 64.0, 0.5], 0,
+                      false, false, None, None),
+        ];
+        let ctx = TickContext { tick: 2, ..Default::default() };
+        tick_mobs_single(&mut mobs, &world, &[], &ctx, 0.05);
+        assert_eq!(mobs[0].target, Some(TargetRef::Mob(21)),
+                   "vindicator targets the villager");
+    }
+
+    #[test]
+    fn horizon_wiring_villager_claims_workstation() {
+        struct JobWorld;
+        impl BlockAccess for JobWorld {
+            fn block_name(&self, x: i32, y: i32, z: i32, _dim: i32)
+                -> Cow<'_, str>
+            {
+                if (x, y, z) == (2, 64, 0) {
+                    Cow::Borrowed("minecraft:composter")
+                } else if y < 63 {
+                    Cow::Borrowed("minecraft:dirt")
+                } else if y == 63 {
+                    Cow::Borrowed("minecraft:grass_block")
+                } else {
+                    Cow::Borrowed("minecraft:air")
+                }
+            }
+            fn surface_height(&self, _x: i32, _z: i32, _dim: i32)
+                -> i32 { 63 }
+        }
+        let mut mobs = vec![spawn_mob(100, "villager",
+                                      [0.5, 64.0, 0.5], 0, false,
+                                      false, None, None)];
+        assert_eq!(mobs[0].villager.as_ref().unwrap().profession,
+                   "none");
+        // Work hours; tick aligned with the claim-scan throttle.
+        let ctx = TickContext { tick: 100, time_of_day: 3000,
+                                ..Default::default() };
+        let events = tick_mobs_single(&mut mobs, &JobWorld, &[],
+                                      &ctx, 0.05);
+        let state = mobs[0].villager.as_ref().unwrap();
+        assert_eq!(state.profession, "farmer",
+                   "composter claimed -> farmer");
+        assert_eq!(state.workstation, Some([2, 64, 0]));
+        assert!(!state.offers.is_empty(), "farmer offers built");
+        assert!(events.iter().any(|e| matches!(e,
+            EntityEvent::MobMetadataDirty { id: 100 })),
+            "variant rebroadcast requested");
+    }
+
+    #[test]
+    fn horizon_wiring_raid_driver_end_to_end() {
+        let world = FlatWorld::new();
+        let player = PlayerView::new(7, [4.5, 64.0, 0.5]);
+        let mut mobs = vec![spawn_mob(50, "villager",
+                                      [0.5, 64.0, 0.5], 0, false,
+                                      false, None, None)];
+        let mut raid = Raid::new([0, 64, 0], 0, 1, 0);
+        assert!(raid.absorb_omen(0));
+        let mut rng = Rng::new(999);
+        let mut next = 1000i64;
+        let mut waves = 0;
+        let mut leaders = 0;
+        let mut victory_heroes: Vec<i64> = Vec::new();
+        for t in 0..6000u64 {
+            let ctx = TickContext { tick: t, difficulty: 1,
+                                    ..Default::default() };
+            let mut alloc = || { let id = next; next += 1; id };
+            let (spawned, actions) = tick_raid(
+                &mut raid, &mobs, &[player.clone()], &world, &ctx,
+                &mut rng, &mut alloc);
+            if !spawned.is_empty() {
+                waves += 1;
+                assert!(spawned.iter().all(|m|
+                    m.tags.contains(RAID_TAG) && !m.dead
+                    && m.position[1] >= 64.0),
+                    "wave mobs tagged + ground-snapped");
+                leaders += spawned.iter().filter(|m|
+                    m.tags.contains(RAID_LEADER_TAG)).count();
+                mobs.extend(spawned);
+                // Simulate the wave being killed before next tick.
+                mobs.retain(|m| !m.tags.contains(RAID_TAG));
+            }
+            for a in actions {
+                if let RaidAction::Victory { heroes } = a {
+                    victory_heroes = heroes;
+                }
+            }
+            if raid.is_over() {
+                break;
+            }
+        }
+        assert_eq!(waves, 3, "easy raid = 3 waves");
+        assert_eq!(leaders, 3, "one banner leader per wave");
+        assert_eq!(raid.status, RaidStatus::Victory);
+        assert_eq!(victory_heroes, vec![7],
+                   "nearby player registered as hero");
     }
 }

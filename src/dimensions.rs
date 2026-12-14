@@ -119,12 +119,16 @@ pub fn dim_put_states(overlay: &mut Overlay, bounds: Bounds,
 /// (biome, temperature, humidity, bias): vanilla nether biome
 /// selection is a nearest-point climate lookup; the bias keeps
 /// nether wastes the most common biome, as in vanilla.
+// Vanilla nether biome parameter points (temperature, humidity):
+// wastes (0,0), soul sand valley (-0.5,0), crimson forest (0.4,0),
+// warped forest (0,0.5), basalt deltas (-0.5,-0.5). The bias keeps
+// nether wastes most common, as in vanilla.
 const NETHER_BIOME_POINTS: [(i32, f64, f64, f64); 5] = [
     (BIOME_HELL, 0.0, 0.0, -0.06),
-    (BIOME_SOULSAND_VALLEY, -0.55, 0.15, 0.0),
+    (BIOME_SOULSAND_VALLEY, -0.5, 0.0, 0.0),
     (BIOME_CRIMSON_FOREST, 0.4, 0.0, 0.0),
     (BIOME_WARPED_FOREST, 0.0, 0.5, 0.02),
-    (BIOME_BASALT_DELTAS, -0.3, -0.4, 0.02),
+    (BIOME_BASALT_DELTAS, -0.5, -0.5, 0.02),
 ];
 
 fn nether_biome_cache() -> &'static DashMap<(i32, i32, i64), i32> {
@@ -1384,11 +1388,17 @@ pub fn generate_dimension_chunk_options(
         for lz in 0..16i32 {
             let (x, z) = (cx * 16 + lx, cz * 16 + lz);
             let idx = (lx * 16 + lz) as usize;
-            let (height, biome) = if dim == DIM_NETHER {
-                let col = nether_column(&gen, x, z);
-                (col.0.max(NETHER_LAVA_LEVEL), col.2)
-            } else {
-                (end_column(&gen, x, z).0, BIOME_THE_END)
+            // Column computed once per (x,z); the y loop below
+            // previously recomputed it for every block (128/256x).
+            let nether_col = if dim == DIM_NETHER {
+                Some(nether_column(&gen, x, z))
+            } else { None };
+            let end_col = if dim == DIM_NETHER {
+                None
+            } else { Some(end_column(&gen, x, z)) };
+            let (height, biome) = match nether_col {
+                Some(col) => (col.0.max(NETHER_LAVA_LEVEL), col.2),
+                None => (end_col.unwrap().0, BIOME_THE_END),
             };
             heights[idx] = height;
             biomes[idx] = biome;
@@ -1397,13 +1407,10 @@ pub fn generate_dimension_chunk_options(
                     Some(&rt) => rt,
                     None => {
                         let name = if dim == DIM_NETHER {
-                            nether_terrain_name(
-                                &gen, x, y, z,
-                                Some(nether_column(&gen, x, z)))
+                            nether_terrain_name(&gen, x, y, z,
+                                                nether_col)
                         } else {
-                            end_terrain_name(
-                                &gen, x, y, z,
-                                Some(end_column(&gen, x, z)))
+                            end_terrain_name(&gen, x, y, z, end_col)
                         };
                         dim_rt(name)
                     }

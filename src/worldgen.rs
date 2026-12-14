@@ -2,14 +2,19 @@
 //! (biomes/noise/climate/terrain/surface/ores/carvers/underground/trees/
 //! decorate), chunk encoding 6110-6340, generated_block/overlay 4490-4560.
 //!
-//! Structures (server.py 2529-4653) are NOT ported yet: see
-//! [`StructureOverlay`] hook, invoked where Python calls
-//! `_apply_structures`. Default generation passes no hook.
+//! Structures live in `structures.rs` and stamp through the
+//! [`StructureOverlay`] hook where Python calls `_apply_structures`.
 //!
-//! Fidelity: originally transcribed 1:1 from server.py; the climate,
-//! terrain-shaping and feature-placement stages have since been
-//! reworked toward vanilla structure (still vanilla-*like*, not exact:
-//! no 3D density function, no Mojang noise seeds/RNG). References
+//! Fidelity: originally transcribed 1:1 from server.py; climate,
+//! terrain and features have since been reworked to the vanilla
+//! (Horizon-studied) structure: Xoroshiro/NormalNoise climate sampled
+//! at quart origins, 6-D parameter-point biome search incl. cave
+//! depth, and the full `final_density` stack (sloped cheese, cave
+//! entrances/spaghetti/noodle) evaluated on 4x8x4 cells for both
+//! column heights and chunk fill, so caves/overhangs are density
+//! terrain. Still vanilla-*like*, not byte-exact: no aquifer system
+//! (fluid fill is approximated), no beardifier, structure placement
+//! RNG is Bedrock-approximated. References
 //! consulted: PumpkinMC/Pumpkin (density-function noise router,
 //! quart-cell biome blending, placed-feature modifiers, surface
 //! rules), PaperMC/Paper (generation stage order; vanilla code itself
@@ -324,7 +329,10 @@ pub struct Gen {
     profile_cache: FastMap<(i32, i32), (&'static str, &'static str, i32)>,
     runtime_cache: FastMap<&'static str, i32>,
     carver_cache: FastMap<(i32, i32), Rc<Vec<CarverStep>>>,
-    ellipsoid_cache: FastMap<(i32, i32, i32), Rc<Vec<(i32, i32, i32)>>>, density: crate::density::DensityEngine,
+    ellipsoid_cache: FastMap<(i32, i32, i32), Rc<Vec<(i32, i32, i32)>>>,
+    density: Arc<crate::density::DensityEngine>,
+    density_chunks: FastMap<(i32, i32), Rc<crate::density::ChunkDensity>>,
+    biome_searcher: crate::biome_params::BiomeSearcher,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -363,7 +371,10 @@ impl Gen {
             profile_cache: FastMap::default(),
             runtime_cache: FastMap::default(),
             carver_cache: FastMap::default(),
-            ellipsoid_cache: FastMap::default(), density: crate::density::DensityEngine::new(seed),
+            ellipsoid_cache: FastMap::default(),
+            density: crate::density::density_for_seed(seed),
+            density_chunks: FastMap::default(),
+            biome_searcher: crate::biome_params::BiomeSearcher::overworld(),
         }
     }
 
@@ -376,6 +387,7 @@ impl Gen {
             self.column_cache.clear();
             self.profile_cache.clear();
             self.carver_cache.clear();
+            self.density_chunks.clear();
         }
     }
 
@@ -514,13 +526,44 @@ impl Gen {
         }
         (height, pv)
     }
+    /// Density grid for a chunk, cached per Gen (chunk_columns,
+    /// underground solidity and the fill all share one grid).
+    pub fn chunk_density(&mut self, cx: i32, cz: i32)
+        -> Rc<crate::density::ChunkDensity>
+    {
+        if let Some(g) = self.density_chunks.get(&(cx, cz)) {
+            return g.clone();
+        }
+        if self.density_chunks.len() > 64 {
+            self.density_chunks.clear();
+        }
+        let grid = Rc::new(self.density.chunk(cx, cz));
+        self.density_chunks.insert((cx, cz), grid.clone());
+        grid
+    }
+
+    fn column_with_height(&mut self, x: i32, z: i32,
+                          density_height: Option<i32>) -> Column {
+        // Vanilla samples climate at the quart origin (4x4 cells);
+        // biome borders therefore step in 4-block cells, as in BDS
+        // Data3D biome storage.
+        let qx = crate::biome_params::quart_origin(x);
+        let qz = crate::biome_params::quart_origin(z);
+        let climate = self.climate_at(qx, qz);
+        let height = density_height.map(|h| h.clamp(22, 248))
+            .unwrap_or_else(|| {
+                let (hf, _) = self.terrain_height(x, z, climate);
+                py_round(clamp(hf, 22.0, 248.0))
+            });
+        let biome = self.biome_searcher.find_climate(
+            crate::biome_params::climate_target(climate, 0.0));
+        Column { height, biome, temp: climate[0], humid: climate[1] }
+    }
+
     pub fn column_at(&mut self, x: i32, z: i32) -> Column {
         if let Some(c) = self.column_cache.get(&(x, z)) { return *c; }
-        let climate = self.climate_at(x, z);
-        let height = self.density.surface_height(x, z).map(|h| h.clamp(22,248))
-            .unwrap_or_else(|| { let (hf,_)=self.terrain_height(x,z,climate); py_round(clamp(hf,22.0,248.0)) });
-        let biome = crate::biome_params::biome_at_climate(crate::biome_params::climate_target(climate,0.0));
-        let col = Column { height, biome, temp: climate[0], humid: climate[1] };
+        let density_height = self.density.surface_height(x, z);
+        let col = self.column_with_height(x, z, density_height);
         self.column_cache.insert((x, z), col);
         col
     }
@@ -530,41 +573,42 @@ impl Gen {
     pub fn biome_at(&mut self, x: i32, z: i32) -> i32 {
         self.column_at(x, z).biome
     }
-    /// Columns of a chunk, index lx*16+lz (Python `_chunk_columns`).
+    /// Columns of a chunk, index lx*16+lz. Heights come from the
+    /// shared ChunkDensity grid (one corner evaluation per chunk,
+    /// identical values to per-column `column_at`).
     pub fn chunk_columns(&mut self, cx: i32, cz: i32) -> [Column; 256] {
+        let grid = self.chunk_density(cx, cz);
+        let grid_heights = grid.surface_heights();
         let mut cols = [Column { height: 0, biome: 0, temp: 0.0, humid: 0.0 }; 256];
         for lx in 0..16 {
             for lz in 0..16 {
-                cols[lx * 16 + lz] = self.column_at(cx * 16 + lx as i32,
-                                                    cz * 16 + lz as i32);
+                let (x, z) = (cx * 16 + lx as i32, cz * 16 + lz as i32);
+                cols[lx * 16 + lz] =
+                    if let Some(c) = self.column_cache.get(&(x, z)) {
+                        *c
+                    } else {
+                        let col = self.column_with_height(
+                            x, z, grid_heights[lx * 16 + lz]);
+                        self.column_cache.insert((x, z), col);
+                        col
+                    };
             }
         }
         cols
     }
     pub fn cave_biome_at(&mut self, x: i32, y: i32, z: i32) -> Option<i32> {
-        // Vanilla cave biomes are parameter *intervals* competing by
-        // closeness at a target depth (lush/dripstone depth 0.2..0.9,
-        // deep dark depth 1.1 with erosion -1..-0.375), not the old
-        // single-threshold rules. Depth here is approximated from y
-        // (surface ~64, +1/128 per block down, as in vanilla).
-        let c = self.climate_at(x, z);
-        let (humid, cont, erosion) = (c[1], c[2], c[3]);
-        let depth = (64 - y) as f64 / 128.0;
-        if depth > 0.85 && erosion < -0.375 {
-            return Some(BIOME_DEEP_DARK);
-        }
-        if (0.2..=0.9).contains(&depth) {
-            // Closest interval wins when both could apply.
-            let lush = if humid > 0.7 { humid - 0.7 } else { f64::NEG_INFINITY };
-            let drip = if cont > 0.8 { cont - 0.8 } else { f64::NEG_INFINITY };
-            if lush > drip && lush > f64::NEG_INFINITY {
-                return Some(BIOME_LUSH_CAVES);
-            }
-            if drip > f64::NEG_INFINITY {
-                return Some(BIOME_DRIPSTONE_CAVES);
-            }
-        }
-        None
+        // Vanilla competition at the quart origin: depth from the
+        // density offset (depth_at), then the 6-D parameter search;
+        // only a winning cave point counts. Replaces the old
+        // single-axis humidity/continentalness thresholds.
+        let qx = crate::biome_params::quart_origin(x);
+        let qz = crate::biome_params::quart_origin(z);
+        let climate = self.climate_at(qx, qz);
+        let offset = self.density
+            .column_from_climate(qx, qz, climate).offset;
+        let depth = crate::biome_params::depth_at(
+            crate::biome_params::quart_origin(y), offset);
+        crate::biome_params::cave_biome_at_climate(climate, depth)
     }
 
     fn runtime(&mut self, name: &'static str) -> i32 {
@@ -1310,7 +1354,16 @@ impl Gen {
             h = self.height_at(x, z);
             heights.insert((x, z), h);
         }
-        y < h - 2
+        if y >= h - 2 { return false; }
+        // Density terrain: a block below the surface height can
+        // still be cave air (cheese/spaghetti/noodle). Ores, pockets
+        // and carvers must only touch real solid, or they float in
+        // density caves. When caves are toggled off the fill is a
+        // heightfield, so solidity is the height test alone.
+        if !self.options.caves { return true; }
+        let grid = self.chunk_density(x.div_euclid(16),
+                                      z.div_euclid(16));
+        grid.is_solid(x.rem_euclid(16), y, z.rem_euclid(16))
     }
 
     /// Python `_underground_features`: carvers, density caves, aquifers,
@@ -1394,67 +1447,10 @@ impl Gen {
                 }
             }
         }
-        // density caves: spaghetti/noodle worms
-        let worms = rng.randint(1, 2);
-        for w in 0..worms {
-            let mut x = cx * 16 + rng.randint(0, 15);
-            let mut z = cz * 16 + rng.randint(0, 15);
-            let mut y = if w == 0 && rng.random() < 0.35
-                && center_height > SEA_LEVEL {
-                center_height - rng.randint(1, 4)
-            } else {
-                rng.randint(-48, 40)
-            };
-            let (mut dx, mut dy, mut dz) = (
-                rng.uniform(-1.0, 1.0), rng.uniform(-0.35, 0.35),
-                rng.uniform(-1.0, 1.0));
-            let thin = rng.random() < 0.4;
-            let steps = rng.randint(40, 110);
-            for _ in 0..steps {
-                let radius = if thin || rng.random() < 0.65 { 1 } else { 2 };
-                for ox in -radius..=radius {
-                    for oy in -1..=1 {
-                        for oz in -radius..=radius {
-                            if ox * ox + oz * oz > radius * radius + 1 {
-                                continue;
-                            }
-                            carve!(x + ox, y + oy, z + oz);
-                        }
-                    }
-                }
-                dx += rng.uniform(-0.45, 0.45);
-                dz += rng.uniform(-0.45, 0.45);
-                dy += rng.uniform(-0.18, 0.18);
-                dy = clamp(dy, -0.55, 0.55);
-                if x < cx * 16 - 20 || x > cx * 16 + 36 { dx = -dx; }
-                if z < cz * 16 - 20 || z > cz * 16 + 36 { dz = -dz; }
-                let norm = (dx * dx + dz * dz).sqrt().max(0.2);
-                x += py_round(dx / norm * 2.0);
-                z += py_round(dz / norm * 2.0);
-                y = (y + py_round(dy * 2.0)).clamp(-58, 110);
-            }
-        }
-        // cheese chamber
-        if rng.random() < 0.25 {
-            let x = cx * 16 + rng.randint(2, 13);
-            let z = cz * 16 + rng.randint(2, 13);
-            let y = rng.randint(-45, 25);
-            let (rx, ry, rz) = (rng.randint(4, 8), rng.randint(3, 6),
-                                rng.randint(4, 8));
-            for ox in -rx..=rx {
-                for oy in -ry..=ry {
-                    for oz in -rz..=rz {
-                        let d = (ox as f64 / rx as f64).powi(2)
-                            + (oy as f64 / ry as f64).powi(2)
-                            + (oz as f64 / rz as f64).powi(2);
-                        if d < 1.0
-                            && self.hash3(x + ox, 0, z + oz, 251) < 0.72 {
-                            carve!(x + ox, y + oy, z + oz);
-                        }
-                    }
-                }
-            }
-        }
+        // Density caves (cheese/spaghetti/noodle/entrances) are
+        // carved by the chunk fill from final_density; the old
+        // random-walk worms + cheese ellipsoid that approximated
+        // them are gone. Carvers above remain (vanilla has both).
         // cave-biome decoration. Python iterates a set (order depends on
         // CPython set internals); we iterate sorted for determinism —
         // same probabilities, different exact positions. (Fidelity note.)
@@ -3153,6 +3149,9 @@ impl Gen {
         }
         let cols = self.chunk_columns(cx, cz);
         let overlay = self.chunk_overlay(cx, cz, structures);
+        let density_grid = self.chunk_density(cx, cz);
+        let density_heights = density_grid.surface_heights();
+        let rt_lava = self.runtime("minecraft:lava");
         let rt_air = self.runtime("minecraft:air");
         let rt_water = self.runtime("minecraft:water");
         let rt_ice = self.runtime("minecraft:ice");
@@ -3201,8 +3200,28 @@ impl Gen {
                 // which `blocks` is already filled with — skip the
                 // ~65% of the column that used to be written as air.
                 let y_top = col.height.max(SEA_LEVEL).min(MAX_Y);
+                // Density carving applies only where the grid's own
+                // surface is this column height (not clamped /
+                // fallback columns, whose grid may be all air).
+                let carve_density = self.options.caves
+                    && density_heights[(lx * 16 + lz) as usize]
+                        == Some(col.height);
                 for y in MIN_Y..=y_top {
-                    let runtime = if y > col.height {
+                    let runtime = if carve_density && y < col.height
+                        && y > -59
+                        && !density_grid.is_solid(lx, y, lz) {
+                        // Density cave air; fluid approximation of
+                        // aquifers: lava in the deep, water under
+                        // oceans / below sea level in wet columns.
+                        if y <= -56 {
+                            rt_lava
+                        } else if y < SEA_LEVEL
+                            && col.height < SEA_LEVEL {
+                            rt_water
+                        } else {
+                            rt_air
+                        }
+                    } else if y > col.height {
                         if y == SEA_LEVEL && ice_top {
                             rt_ice
                         } else { rt_water }
@@ -4336,6 +4355,78 @@ mod tests {
     }
 
     #[test]
+    fn chunk_columns_match_column_at_and_quart_biomes() {
+        // The ChunkDensity grid path and the per-column path must
+        // agree exactly (same heights/biomes), and biomes are
+        // constant inside each 4x4 quart cell.
+        let mut gen = Gen::new(WORLD_SEED);
+        let cols = gen.chunk_columns(2, -3);
+        let mut fresh = Gen::new(WORLD_SEED);
+        for lx in 0..16 {
+            for lz in 0..16 {
+                let col = fresh.column_at(2 * 16 + lx, -3 * 16 + lz);
+                assert_eq!(cols[(lx * 16 + lz) as usize], col,
+                           "at {lx},{lz}");
+                if lx % 4 != 0 {
+                    assert_eq!(col.biome,
+                        cols[((lx - lx % 4) * 16 + lz) as usize].biome);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn density_caves_are_real_terrain_air() {
+        // Below-surface air from final_density (not just carver
+        // overlay): across a few chunks some columns must contain
+        // cave air with solid above it, and the surface block stays
+        // solid. Caves toggled off removes density air.
+        let air = crate::registry::air_hash();
+        let mut cave_air = 0usize;
+        for cx in -1..=1 {
+            for cz in -1..=1 {
+                let chunk = generate_chunk(cx, cz, WORLD_SEED);
+                for lx in 0..16 {
+                    for lz in 0..16 {
+                        let h = chunk.heights[(lx * 16 + lz) as usize];
+                        assert_ne!(chunk.block_at(lx, h, lz), air,
+                                   "surface air at {cx},{cz} {lx},{lz}");
+                        for y in -50..h - 4 {
+                            if chunk.block_at(lx, y, lz) == air {
+                                cave_air += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(cave_air > 50, "only {cave_air} cave-air blocks");
+    }
+
+    #[test]
+    fn cave_biome_uses_depth_competition() {
+        // At the surface depth no cave biome may win; deep down a
+        // cave biome, when present, is one of the three.
+        let mut gen = Gen::new(WORLD_SEED);
+        let mut deep_cave = 0;
+        for x in (-4096..4096).step_by(64) {
+            for z in (-4096..4096).step_by(64) {
+                // Depth is offset-relative: inside a tall mountain
+                // y=120 can legitimately be cave depth, but far
+                // above any terrain no cave point may win.
+                assert_eq!(gen.cave_biome_at(x, 300, z), None,
+                           "cave biome at y=300 {x},{z}");
+                if let Some(b) = gen.cave_biome_at(x, -52, z) {
+                    assert!(matches!(b, BIOME_LUSH_CAVES
+                        | BIOME_DRIPSTONE_CAVES | BIOME_DEEP_DARK));
+                    deep_cave += 1;
+                }
+            }
+        }
+        assert!(deep_cave > 0, "no cave biomes deep underground");
+    }
+
+    #[test]
     fn chunk_payload_and_palette_sanity() {
         let chunk = generate_chunk(0, 0, WORLD_SEED);
         let (sub_count, payload) = build_chunk_payload(&chunk, None);
@@ -4478,10 +4569,14 @@ mod tests {
         // Genlab round-1 port: vanilla climate noise + terrain-shaper
         // spline height (vanilla_noise.rs / terrain_splines.rs)
         // intentionally change terrain/biomes; hashes re-pinned.
+        // 0.6.1: quart-cell biome sampling, depth-competition cave
+        // biomes and real final_density chunk fill (density caves /
+        // overhangs, fake worms removed) intentionally change
+        // payloads; hashes re-pinned from printed actuals.
         let cases: &[(i32, i32, usize, usize, u64)] = &[
-            (0, 0, 8, 28827, 0x9e98_5a85_512d_701f),
-            (3, -2, 9, 17683, 0x60b8_24e1_d484_b4e7),
-            (-5, 7, 10, 17613, 0x29e8_6404_d06e_137d),
+            (0, 0, 8, 28787, 0x07ef_b43c_89fb_73da),
+            (3, -2, 9, 16872, 0xf522_3ab9_1c5f_77c2),
+            (-5, 7, 10, 17628, 0x3d7c_7aae_b14a_45ef),
         ];
         // Print all actuals before asserting so a re-pin needs one run.
         let actual: Vec<(usize, usize, u64)> = cases.iter()
