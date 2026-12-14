@@ -115,3 +115,38 @@ before building payloads; measured dispatch: ~3 ns no-listener,
 WASM/wasmtime was evaluated and deferred (Android support tier +
 APK size); the research and the spike plan are in
 `docs/PLUGIN_API_DESIGN.md`.
+
+## Performance pass (Phase C, v0.5.1)
+
+Architecture comparison against Paper/Folia, Pumpkin, PocketMine-MP,
+BDS, PowerNukkitX and LeviLamina/Endstone lives in
+`docs/ARCHITECTURE_COMPARISON.md`. The optimizations it motivated,
+all measured with `examples/bench.rs` (before/after in
+RELEASE_NOTES.md):
+
+- **Chunk packet encode** (`worldgen::paletted_storage_into`):
+  linear-search palette with last-value cache, stack indices,
+  append-into-output; biome storages encoded once and repeated
+  (cave/surface forms overworld, one form dimensions). Byte-identical
+  packets, 2.16 -> 0.15 ms/chunk.
+- **Neighbourhood overlay cache**: underground + decoration feature
+  overlays are pure functions of (seed, options, chunk), so they are
+  computed once and cached process-wide (DashMap, compact Vec form,
+  512-entry cap each) instead of recomputed for every chunk's 3x3
+  neighbourhood. This required quantizing cave ellipsoid radii to
+  the cache key (nearest 0.5) so offsets are a pure function of the
+  key; cave boundary voxels shifted slightly vs v0.5.0 and golden
+  hashes were re-pinned. Generation is now request-order independent.
+- **Thread-local Gen reuse** (`worldgen::with_cached_gen`): climate/
+  column/profile/carver caches persist across neighbouring chunks
+  per rayon worker, with size caps.
+- **Terrain fill** skips the all-air column above max(height, sea).
+- **Chunk storage truncation**: `ChunkData.blocks` keeps only
+  subchunks up to `top_y` (~131 KB typical vs 393 KB); reads above
+  are air, writes grow.
+
+Result on the 4-core build VM: join burst of 137 chunks
+1633 -> ~286 ms, chunk generation 14.4 -> 3.4 ms/chunk
+single-threaded. Known remaining ceilings: single simulation tick
+thread (no Folia-style regions), no entity activation ranges, no
+world persistence or Xbox auth yet.

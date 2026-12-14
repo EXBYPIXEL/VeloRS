@@ -103,7 +103,7 @@ velors is a server software implementation for **Minecraft: Bedrock Edition 1.21
 
 The project is aimed at server operators who want predictable performance under load — including running the server from an Android phone with the bundled launcher app. velors is not a fork or a wrapper around an existing project — the networking stack, world engine, and entity system are independent implementations built specifically for this codebase, with PaperMC/PocketMine behaviour and PumpkinMC architecture as references.
 
-velors is currently under active development (v0.5.0). Core systems are functional and verified with a real gophertunnel client and a real phone client: joining, movement, inventory and creative menu, block breaking/placing, 87 commands, 23 mobs with AI, nether/end dimensions and portals. Gameplay parity with vanilla Bedrock is an ongoing effort; known limits are listed in [RELEASE_NOTES.md](RELEASE_NOTES.md).
+velors is currently under active development (v0.5.1). Core systems are functional and verified with a real gophertunnel client and a real phone client: joining, movement, inventory and creative menu, block breaking/placing, 87 commands, 23 mobs with AI, nether/end dimensions and portals. Gameplay parity with vanilla Bedrock is an ongoing effort; known limits are listed in [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
 <div align="center">
 <br/>
@@ -346,7 +346,8 @@ Concretely:
 
 - Tokio async UDP networking with per-session queues that never silently drop game packets.
 - Chunk generation and mob AI run on rayon worker pools; a dedicated 20 TPS tick thread owns game state.
-- Measured on the build VM: ~13.7 ms per chunk single-threaded, ~8.8 ms parallel; 200-mob tick ~0.25 ms. Plugin event dispatch: ~3 ns with no listener subscribed, ~62 µs average per Python subprocess handler, ~5 µs per native Rust handler. Phone numbers will differ and are reported honestly.
+- Measured on the 4-core build VM (v0.5.1, `cargo run --release --example bench`, best of 3): chunk generation ~3.4 ms/chunk single-threaded, ~2.1 ms/chunk parallel; LevelChunk packet encode ~0.15 ms/chunk; a 137-chunk join burst (generate + structures + encode) ~0.29 s; 200-mob tick ~0.13 ms parallel. Cached chunk blocks ~131 KB typical. Plugin event dispatch: ~3 ns with no listener subscribed, ~62 µs average per Python subprocess handler, ~5 µs per native Rust handler. Phone numbers will differ and are reported honestly.
+- How this architecture compares with Paper/Folia, Pumpkin, PocketMine-MP, BDS, PowerNukkitX and LeviLamina/Endstone — including where velors is behind — is documented in [docs/ARCHITECTURE_COMPARISON.md](docs/ARCHITECTURE_COMPARISON.md).
 
 ## Project Structure
 
@@ -387,6 +388,8 @@ velors/
 | [docs/tutorials/](docs/tutorials/plugin-python.md) | Plugin tutorials per language |
 | [docs/CONFIGURATION.md](docs/CONFIGURATION.md) | Every server.properties key (95) |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Module layout and threading model |
+| [docs/ARCHITECTURE_COMPARISON.md](docs/ARCHITECTURE_COMPARISON.md) | velors vs Paper/Folia, Pumpkin, PocketMine-MP, BDS, PowerNukkitX, LeviLamina/Endstone |
+| [CHANGELOG.md](CHANGELOG.md) | Version history |
 | [RELEASE_NOTES.md](RELEASE_NOTES.md) | What works, known limits, how to join |
 | [README.md](README.md) | This page |
 
