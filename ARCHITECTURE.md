@@ -1,84 +1,64 @@
-# Architecture
+# velors architecture
 
-This document is a deeper technical writeup of VeloRS's internals, aimed at contributors rather than server operators. For a feature-level overview, see the [README](README.md).
+Bedrock-only (1.21.50 / protocol 766, RakNet 11) Rust server, behaviour-ported
+from the Python PocketPython server, architecture patterns adapted from
+PumpkinMC (ideas only; no code copied — Pumpkin is GPL-3.0 and Java/NetherNet
+centric, we are RakNet-only).
 
-## Table of Contents
+## Threading model (core budget, no oversubscription)
 
-- [Workspace Layout](#workspace-layout)
-- [Tick Lifecycle](#tick-lifecycle)
-- [Networking Stack](#networking-stack)
-- [Protocol Translation](#protocol-translation)
-- [ECS Scheduling Model](#ecs-scheduling-model)
-- [World Storage](#world-storage)
-- [Plugin ABI Boundary](#plugin-abi-boundary)
-- [Error Handling Philosophy](#error-handling-philosophy)
+- **tokio multi-thread runtime** — network only: one UDP socket task demuxing
+  datagrams by address into per-session queues, per-session writer tasks fed
+  by bounded flume channels of pre-encoded datagrams. Simulation never runs
+  on async workers.
+- **Dedicated tick thread** (20 TPS, monotonic deadline, park_timeout) —
+  drains inbound game packets with a per-player budget, runs world tick.
+  Dimensions tick in parallel on the simulation rayon pool.
+- **rayon pools with a global core budget**:
+  - chunk generation pool (parallel over chunks; pure functions, DashMap cache)
+  - simulation pool (parallel dimensions, parallel mob AI/pathfinding batches)
+  - compression of large batches happens in session writer path (flate2).
+- **World state**: `DashMap<ChunkPos, Arc<Chunk>>` per dimension, edited-block
+  overlay in DashMap, registries immutable after parallel precompute
+  (15162 block-state hashes), player registry snapshot via RwLock<Vec<Arc<..>>>.
+- Bounded queues everywhere with drop/kick policy instead of unbounded growth.
 
-## Workspace Layout
+## Modules
 
-VeloRS is a Cargo workspace of independently testable crates. Dependency direction is one-way: lower layers (`velors-net`) never depend on higher layers (`velors-entity`, `velors-plugin-api`). This is enforced by crate dependency declarations, not just convention — a circular dependency simply won't compile.
+- `codec` — Bedrock binary primitives + FNV-1a block-state hash (runtime IDs)
+- `registry` — 1253 blocks / 15162 states / 1789 items from embedded data
+- `raknet` — RakNet 11 transport: offline ping, handshake, reliable-ordered
+  frame-sets, split/reassembly, ACK/NACK, batch compression
+- `worldgen` — 5-noise climate, biomes, terrain, caves, ores, trees, decor,
+  chunk encoding; parallel chunk generation
+- `packets` — protocol 766 builders/parsers
+- `server` — sessions, login/spawn flow, movement physics, inventory/creative,
+  block break/place, commands, mobs/AI, dimensions/portals (staged)
 
-```
-velors-net        (no internal deps)
-   ↑
-velors-protocol   (depends on velors-net)
-   ↑
-velors-world, velors-entity, velors-inventory, velors-command
-   ↑
-velors-plugin-api
-   ↑
-velors-server     (binary; wires everything together)
-```
+## Fidelity rule
 
-## Tick Lifecycle
+Behaviour comes from the Python server + PocketMine/wiki references, never
+invented constants. Internal tests passing does not equal vanilla; real-client
+test by EXBY is ground truth.
 
-The server runs a fixed-rate tick loop (20 ticks/second by default, configurable). Each tick:
+## Console / logging
 
-1. **Network ingest** — decode inbound packets already reassembled by `velors-net`, translate them via `velors-protocol` into internal command/input types.
-2. **System scheduling** — the ECS scheduler runs all systems whose component access doesn't conflict with another currently-running system, across the worker pool.
-3. **World mutation** — block updates, entity spawns/despawns, and inventory transactions produced during the tick are applied to authoritative state.
-4. **Network egress** — state changes are diffed against last-broadcast state, translated per recipient's protocol version, and flushed to `velors-net` for transmission.
+Pumpkin-style (pattern studied from Pumpkin-MC/Pumpkin; no code copied —
+Pumpkin is GPL-3.0, velors is MIT): log events are formatted as
+`YYYY-MM-DD HH:MM:SS LEVEL thread-name ThreadId(xx) module: message`
+with coloured levels on a TTY. Implementation lives in the `console`
+module in `src/lib.rs` (formatting, level/module classification, local
+time via TZif on desktop / Java `TimeZone` offset pushed over JNI on
+Android) and the rustyline prompt in `src/main.rs` (tab-completion over
+console + in-game command names, hints, highlighting, history;
+non-TTY stdin falls back to a simple line console). rustyline is a
+desktop-only dependency (`cfg(not(target_os = "android"))`), so the APK
+build is unaffected.
 
-Steps 2 and 4 are where most of the parallelism lives; steps 1 and 3 are intentionally kept simple and mostly single-threaded to avoid subtle ordering bugs in state mutation.
-
-## Networking Stack
-
-`velors-net` owns everything below the packet-semantics layer: UDP socket I/O (via Tokio), RakNet's unconnected handshake, the reliability/ordering layer (reliable, unreliable, and reliable-ordered channels, each with independent sequencing), MTU-aware datagram splitting and reassembly, and acknowledgement/retransmission timers.
-
-This crate has no knowledge of what a "chunk" or "entity" is — its only responsibility is delivering byte buffers with the reliability guarantees the sender asked for. That boundary is what keeps it testable in isolation (see `tests/` for the reliability-layer conformance suite, which runs against simulated packet loss and reordering).
-
-## Protocol Translation
-
-Each supported Bedrock protocol version has its own module under `velors-protocol/src/versions/`, containing that version's packet layouts. A `Translate` trait converts between the internal representation and a specific version's wire format:
-
-```rust
-trait Translate<V: ProtocolVersion> {
-    fn to_wire(&self, ctx: &EncodeContext) -> V::Packet;
-    fn from_wire(packet: V::Packet, ctx: &DecodeContext) -> Result<Self, ProtocolError>
-    where
-        Self: Sized;
-}
-```
-
-Adding a new protocol version means implementing this trait for the new version's packet set, not touching `velors-world` or `velors-entity`. This is the mechanism that allows serving multiple protocol versions in the same world concurrently.
-
-## ECS Scheduling Model
-
-`velors-entity` uses archetype-based storage: entities with the same set of component types are stored together in a single contiguous table, and adding/removing a component type moves the entity to a different archetype table. This trades slightly more expensive structural changes (adding/removing components) for much faster iteration over entities that share a shape — the common case during a tick.
-
-Systems declare their component access (read/write) up front. The scheduler builds a conflict graph across all registered systems for the tick and runs mutually non-conflicting systems concurrently on the worker pool. A system that only reads `Position` and `Health` can run alongside a system that writes `AIState`, but two systems that both write `Position` cannot run concurrently and are ordered deterministically instead.
-
-## World Storage
-
-Chunks are persisted in a LevelDB-backed key/value store, using a key layout compatible with Bedrock's own on-disk chunk format (chunk coordinate + subchunk index → serialized block/biome data). This is a deliberate compatibility choice: worlds are not locked into a VeloRS-specific format.
-
-In memory, a loaded chunk is decoded into a column of subchunks, each holding a palette-compressed block array (a small palette of block states per subchunk, indexed by short integers, rather than storing a full block-state struct per block position). Saves are computed as a diff against the last-persisted state rather than a full rewrite, which keeps save I/O proportional to how much of the world actually changed.
-
-## Plugin ABI Boundary
-
-Plugins are compiled as dynamic libraries (`cdylib`) and loaded at runtime. Because Rust doesn't guarantee a stable ABI across compiler versions, the boundary between core and plugin is kept deliberately narrow and C-compatible: a small set of `extern "C"` entry points (`plugin_enable`, `plugin_disable`, `plugin_event_dispatch`) and an opaque context pointer. Everything richer — the event bus, service registry, typed event payloads — is built as a Rust API *on top of* that narrow boundary, on both sides of the plugin/core split, compiled against the same `velors-plugin-api` version declared in `plugin.toml`.
-
-## Error Handling Philosophy
-
-Debug builds treat internal invariant violations (an inventory transaction that doesn't conserve item count, a chunk index out of range) as bugs and panic with a descriptive message, on the theory that a contributor should see this immediately in local testing rather than have it silently miscorrected.
-
-Release builds handle the same class of error by logging it with context and rejecting the specific operation (e.g. resending authoritative inventory state to a client whose transaction didn't validate) rather than crashing the server process. The rule of thumb: a bug in one player's session should not be able to bring down the server for everyone else on it.
+Known seam: `server.rs` still prints its own log lines raw and does not
+store the originating thread. Lines entering through `crate::log_line`
+carry the real thread/module; buffered server lines are re-formatted
+(timestamp/level/module, thread labelled `velors-server`) when drained
+for Android. Routing `server.rs::log_line` through `console::log`
+closes the seam and also enables a console command queue (`say`
+broadcast, in-game commands from the console).
