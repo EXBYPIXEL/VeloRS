@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.6.4 — black screen: spawn-area warmup
+
+- Byte-diff vs working 0.5.1 (same seed, gophertunnel capture):
+  UpdateAbilities, UpdateAdventureSettings, SetActorData and
+  UpdateAttributes are byte-identical; StartGame differs only in
+  spawn/time. Spawn column is air at feet/head, biome id valid,
+  chunk payload parses clean (11 subchunks, 24 biome storages,
+  no trailing bytes, all block hashes registered).
+- Remaining difference is join load: density chunk generation on
+  demand plus the ~115KB CraftingData in the pre-spawn burst left
+  the phone client on the black loading screen (fly buttons, no
+  hotbar/joystick).
+- Spawn-area chunks (view-distance radius) are now pre-generated
+  in a background warmup thread at server start, nearest-first,
+  so the first join streams from cache. CraftingData moved to
+  after PLAYER_SPAWN. Candidate for real-client phone test:
+  wait for "[warmup] spawn area ready" in the app log, then join.
+
 ## v0.6.3 — black-screen join regression fix
 
 - Root cause: 0.6.x density generation made chunk delivery ~10x
