@@ -1,76 +1,50 @@
-[workspace]
-resolver = "3"
-members = ["crates/*"]
+[package]
+name = "velors"
+version = "0.3.0"
+edition = "2021"
+description = "velors — fast multithreaded Minecraft Bedrock 1.21.50 (protocol 766) server in Rust"
+license = "MIT"
+authors = ["EXBY"]
+keywords = ["minecraft", "bedrock", "server", "raknet"]
+categories = ["network-programming", "game-development"]
 
-[workspace.package]
-version = "0.1.0"
-edition = "2024"
-rust-version = "1.93"
-license = "GPL-3.0-only"
-repository = "https://github.com/EXBYPIXEL/VeloRS"
-authors = ["Velors Contributors"]
-homepage = "https://github.com/EXBYPIXEL/VeloRS"
+# NOTE (rebrand): the library crate keeps its historical name `pocketrust`
+# on purpose. Renaming it would break `tests/join_integration.rs`
+# (`use pocketrust::...`) and change the Android native library file name
+# (`libpocketrust.so`, loaded via System.loadLibrary("pocketrust")).
+# Everything user-visible — package, binary, app label, MOTD — is `velors`.
+# Rename the lib only together with the tests and the Android loader.
+[lib]
+name = "pocketrust"
+path = "src/lib.rs"
+crate-type = ["rlib"]
 
-[workspace.dependencies]
-velors-addons = { path = "crates/velors-addons" }
-velors-ai = { path = "crates/velors-ai" }
-velors-command = { path = "crates/velors-command" }
-velors-config = { path = "crates/velors-config" }
-velors-entity = { path = "crates/velors-entity" }
-velors-inventory = { path = "crates/velors-inventory" }
-velors-nbt = { path = "crates/velors-nbt" }
-velors-physics = { path = "crates/velors-physics" }
-velors-plugin = { path = "crates/velors-plugin" }
-velors-pmmp-compat = { path = "crates/velors-pmmp-compat" }
-velors-player = { path = "crates/velors-player" }
-velors-protocol = { path = "crates/velors-protocol" }
-velors-registry = { path = "crates/velors-registry" }
-velors-raknet = { path = "crates/velors-raknet" }
-velors-world = { path = "crates/velors-world" }
-velors-telemetry = { path = "crates/velors-telemetry" }
+[[bin]]
+name = "velors"
+path = "src/main.rs"
 
-anyhow = "1.0"
-clap = { version = "4.5", features = ["derive"] }
+[dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "sync", "macros", "signal"] }
+rayon = "1"
+dashmap = "6"
+flume = "0.11"
 flate2 = "1"
 parking_lot = "0.12"
-rusty-leveldb = "4"
-serde = { version = "1.0", features = ["derive"] }
-serde_json = "1"
-serde_path_to_error = "0.1"
-thiserror = "2.0"
-tokio = { version = "1", features = [
-    "macros",
-    "net",
-    "rt-multi-thread",
-    "signal",
-    "sync",
-    "time",
-] }
-toml = "0.8"
-tracing = "0.1"
-tracing-appender = "0.2"
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+socket2 = "0.6"
 
-tempfile = "3"
-
-[workspace.lints.rust]
-missing_docs = "warn"
-unsafe_code = "deny"
-
-[workspace.lints.clippy]
-all = { level = "warn", priority = -1 }
-pedantic = { level = "warn", priority = -1 }
-# Pedantic exceptions that fight readability rather than help it.
-doc_markdown = "allow" # would force backticks on product names (RakNet, PocketMine, PvP)
-module_name_repetitions = "allow"
-must_use_candidate = "allow"
-missing_errors_doc = "allow"
-missing_panics_doc = "allow"
-struct_excessive_bools = "allow" # config sections are legitimately bool-heavy
+# Desktop-only console line editing (Pumpkin-style rustyline console).
+# Excluded on Android so the APK build is completely unaffected.
+# Unix desktop only: zig cross-link for Windows cannot link rustyline's
+# windows-sys (duplicate ___chkstk_ms); Windows uses the simple console.
+[target.'cfg(unix)'.dependencies]
+rustyline = { version = "17", default-features = false, features = ["with-file-history"] }
 
 [profile.release]
-lto = "thin"
+opt-level = 3
+lto = "fat"
 codegen-units = 1
+panic = "abort"
+strip = true
 
-[profile.bench]
-debug = true
+[dev-dependencies]
+flate2 = "1"
