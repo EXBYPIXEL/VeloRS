@@ -1,0 +1,47 @@
+<?php
+declare(strict_types=1);
+// Hello plugin (PHP) — copy this folder into plugins/ to enable.
+// Velors.php is the SDK; copy it alongside main.php (docs/PLUGINS.md).
+require __DIR__ . '/Velors.php';
+
+use Velors\{PluginBase, On, Command};
+
+final class Hello extends PluginBase {
+    public function onEnable(): void {
+        $this->logger->info("hello-php enabled");
+        $greeting = $this->config["greeting"] ?? "salam";
+        $this->scheduler->runTimer(
+            fn() => $this->broadcast("[hello] $greeting az plugin!"),
+            20 * 60, 20 * 60);
+    }
+
+    #[On("player.join", phase: "after")]
+    public function join($e): void {
+        $e->player->sendMessage("khosh umadi! /hello ro emtehan kon");
+    }
+
+    #[On("player.chat")]
+    public function chat($e): void {
+        if (strtolower(trim($e->message)) === "ping") {
+            $e->player->sendMessage("pong! (az hello-php)");
+        }
+    }
+
+    #[On("block.break", priority: "high", ignoreCancelled: true)]
+    public function protect($e): void {
+        if ($e->block === "minecraft:diamond_ore") { // demo protection
+            $e->cancel();
+            $e->player->sendMessage("diamond ore protected-e (hello-php)");
+        }
+    }
+
+    #[Command("hello", description: "Say hello from the plugin",
+              params: ["message:message:optional"])]
+    public function hello($sender, array $args): string {
+        $count = (int)$this->kvGet("hellos", 0) + 1;
+        $this->kvSet("hellos", $count);
+        return "salam {$sender->name}! (hello #$count)";
+    }
+}
+
+(new Hello())->run();

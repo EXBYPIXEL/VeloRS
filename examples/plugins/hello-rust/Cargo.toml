@@ -1,0 +1,13 @@
+[package]
+name = "hello-rust"
+version = "1.0.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+velors-plugin-sdk = { path = "../../../sdk/rust" }
+
+[profile.release]
+panic = "unwind"

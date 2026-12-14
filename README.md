@@ -103,7 +103,7 @@ velors is a server software implementation for **Minecraft: Bedrock Edition 1.21
 
 The project is aimed at server operators who want predictable performance under load — including running the server from an Android phone with the bundled launcher app. velors is not a fork or a wrapper around an existing project — the networking stack, world engine, and entity system are independent implementations built specifically for this codebase, with PaperMC/PocketMine behaviour and PumpkinMC architecture as references.
 
-velors is currently under active development (v0.4.0). Core systems are functional and verified with a real gophertunnel client and a real phone client: joining, movement, inventory and creative menu, block breaking/placing, 87 commands, 23 mobs with AI, nether/end dimensions and portals. Gameplay parity with vanilla Bedrock is an ongoing effort; known limits are listed in [RELEASE_NOTES.md](RELEASE_NOTES.md).
+velors is currently under active development (v0.5.0). Core systems are functional and verified with a real gophertunnel client and a real phone client: joining, movement, inventory and creative menu, block breaking/placing, 87 commands, 23 mobs with AI, nether/end dimensions and portals. Gameplay parity with vanilla Bedrock is an ongoing effort; known limits are listed in [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
 <div align="center">
 <br/>
@@ -312,7 +312,9 @@ server.properties   whitelist.txt   ops.txt   banned-players.txt
 <br/><br/>
 </div>
 
-A plugin API is planned but **not implemented yet** — velors today is a complete vanilla-style server, and this section will describe the real API when it lands rather than promising one early.
+The plugin API is **live in v0.5.0**: write plugins in **Rust (recommended, native cdylib, type-safe typed events), Python, Go or PHP** (subprocess JSON-RPC, real interpreters, hot-reloadable) with the same few-lines surface — register an event handler or a command, no boilerplate. Before (cancellable/mutable, priority-ordered) and after events for join/quit/chat/command/block break/place/entity spawn/damage/death/player death/respawn/inventory click, plugin commands in AvailableCommands, tick/async scheduler, permission nodes, services, per-plugin config/data/KV. Manage with `/plugins` in-game or in the console. Measured dispatch: ~3 ns with no listener, ~62 µs per Python handler, ~5 µs per native Rust handler.
+
+Start here: [docs/PLUGINS.md](docs/PLUGINS.md) · tutorials [Python](docs/tutorials/plugin-python.md) / [Go](docs/tutorials/plugin-go.md) / [PHP](docs/tutorials/plugin-php.md) / [Rust](docs/tutorials/plugin-rust.md) · examples in `examples/plugins/hello-{python,go,php,rust}/`. Honest limits: subprocess plugins are desktop-only (no interpreter in the Android APK), native plugins are trusted per-platform builds without hot reload, and there is no Bukkit/PocketMine plugin compatibility.
 
 ## PocketMine Compatibility Layer
 
@@ -323,7 +325,7 @@ A plugin API is planned but **not implemented yet** — velors today is a comple
 <br/><br/>
 </div>
 
-velors follows PocketMine-MP and PaperMC behaviour where it matters to players and operators — movement feel, inventory transactions, command names and permission defaults — so existing knowledge carries over. A plugin compatibility layer is planned alongside the plugin API; PHP plugins are not executed.
+velors follows PocketMine-MP and PaperMC behaviour where it matters to players and operators — movement feel, inventory transactions, command names and permission defaults — so existing knowledge carries over. PHP plugins **are** executed (subprocess SDK, PocketMine-shaped `PluginBase` + `#[On]`/`#[Command]` attributes), but PocketMine `.phar` plugins themselves are not compatible — they target a different API; porting is a rewrite against the velors SDK, usually a small one.
 
 ## Resource Packs & Behavior Packs
 
@@ -344,7 +346,7 @@ Concretely:
 
 - Tokio async UDP networking with per-session queues that never silently drop game packets.
 - Chunk generation and mob AI run on rayon worker pools; a dedicated 20 TPS tick thread owns game state.
-- Measured on the build VM: ~13.7 ms per chunk single-threaded, ~8.8 ms parallel; 200-mob tick ~0.25 ms. Phone numbers will differ and are reported honestly.
+- Measured on the build VM: ~13.7 ms per chunk single-threaded, ~8.8 ms parallel; 200-mob tick ~0.25 ms. Plugin event dispatch: ~3 ns with no listener subscribed, ~62 µs average per Python subprocess handler, ~5 µs per native Rust handler. Phone numbers will differ and are reported honestly.
 
 ## Project Structure
 
@@ -363,11 +365,15 @@ velors/
 │   ├── commands.rs    # 87 commands
 │   ├── player.rs      # player state, movement validation
 │   ├── server.rs      # sessions, tick loop, console
+│   ├── plugins.rs     # plugin API: EventBus, scheduler, transports
 │   ├── lib.rs         # Android JNI bridge
 │   └── main.rs        # desktop entrypoint
 ├── data/              # embedded registries & templates (base64 text)
 ├── android/           # launcher app (live log, start/stop)
 ├── scripts/           # build-apk / build-windows / build-linux
+├── sdk/               # plugin SDKs: rust / python / go / php
+├── examples/plugins/  # hello-{rust,python,go,php} example plugins
+├── docs/              # plugin reference, tutorials, config reference
 ├── tests/             # join integration test (protocol parity)
 └── tools/gophertest/  # real gophertunnel client harness
 ```
@@ -376,6 +382,10 @@ velors/
 
 | Document | Description |
 |---|---|
+| [docs/README.md](docs/README.md) | Documentation index |
+| [docs/PLUGINS.md](docs/PLUGINS.md) | Plugin API reference (Rust/Python/Go/PHP) |
+| [docs/tutorials/](docs/tutorials/plugin-python.md) | Plugin tutorials per language |
+| [docs/CONFIGURATION.md](docs/CONFIGURATION.md) | Every server.properties key (95) |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Module layout and threading model |
 | [RELEASE_NOTES.md](RELEASE_NOTES.md) | What works, known limits, how to join |
 | [README.md](README.md) | This page |

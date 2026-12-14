@@ -12,6 +12,7 @@ pub mod entities;
 pub mod inventory;
 pub mod packets;
 pub mod player;
+pub mod plugins;
 pub mod raknet;
 pub mod registry;
 pub mod server;
@@ -78,6 +79,7 @@ pub mod console {
     /// Console commands executed locally by the desktop console.
     pub const CONSOLE_COMMANDS: &[(&str, &str)] = &[
         ("help", "Show console help (also: ?)"),
+        ("plugins", "List/manage plugins (plugins [list|info|enable|disable|reload] [id])"),
         ("list", "List online players (count)"),
         ("say", "Broadcast a message as [Server] (say <message>)"),
         ("version", "Show velors / Minecraft / protocol version"),

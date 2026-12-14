@@ -330,6 +330,14 @@ pub fn command_defs() -> Vec<CommandDef> {
 /// inputs): enums + soft enums (Item/Player/Block/Entity/Biome/Sound/
 /// Particle) + the 87 command defs.
 pub fn available_commands_def(player_names: &[String]) -> AvailableCommandsDef {
+    available_commands_def_with(player_names, Vec::new())
+}
+
+/// AvailableCommands plus extra (plugin) command definitions.
+pub fn available_commands_def_with(
+    player_names: &[String],
+    extra_commands: Vec<CommandDef>,
+) -> AvailableCommandsDef {
     let reg = registry();
     let item_names: Vec<String> = reg
         .items
@@ -370,7 +378,11 @@ pub fn available_commands_def(player_names: &[String]) -> AvailableCommandsDef {
                 COMMON_PARTICLES.iter().map(|s| s.to_string()).collect(),
             ),
         ],
-        commands: command_defs(),
+        commands: {
+            let mut cmds = command_defs();
+            cmds.extend(extra_commands);
+            cmds
+        },
     }
 }
 
