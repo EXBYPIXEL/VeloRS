@@ -4,12 +4,18 @@
 //! The library crate is still named `pocketrust` internally (see the
 //! note in Cargo.toml); everything user-visible is `velors`.
 
+pub mod biome_params;
 pub mod codec;
+pub mod density;
 pub mod commands;
 pub mod config;
+pub mod containers;
+pub mod crafting;
 pub mod dimensions;
 pub mod entities;
+pub mod features;
 pub mod inventory;
+pub mod jigsaw;
 pub mod packets;
 pub mod player;
 pub mod plugins;
@@ -17,36 +23,33 @@ pub mod raknet;
 pub mod registry;
 pub mod server;
 pub mod structures;
+pub mod terrain_splines;
+pub mod vanilla_noise;
 pub mod worldgen;
 
 pub use server::{run_server, start_server, ServerHandle};
 
 // ---------------------------------------------------------------------------
-// Console / logging (Pumpkin-style, original implementation)
+// Console / logging (Pumpkin replication, docs/CONSOLE_SPEC.md)
 //
-// Pumpkin formats tracing events roughly as:
-//   2026-04-03 17:18:15  INFO main ThreadId(01) pumpkin: Starting ...
-// i.e. timestamp + coloured level + thread name + ThreadId + target/module.
-// velors mirrors that shape without taking a tracing dependency:
+// Default line, byte-for-byte Pumpkin's tracing-subscriber shape:
+//   \x1b[2m15:40:30\x1b[0m \x1b[32m INFO\x1b[0m message
+// i.e. dim HH:MM:SS, right-aligned width-5 non-bold coloured level,
+// then the message (message-internal colour via console::paint /
+// NamedColor). Thread name / ThreadId / target are opt-in
+// (log-threads / log-thread-ids / log-target), exactly like Pumpkin's
+// [logging] defaults. Desktop output goes through rustyline's
+// ExternalPrinter while the `$ ` prompt is live (logs above prompt);
+// the Android in-app log mirrors the same format as plain text and
+// logs/latest.log gets `[LEVEL] message` with ANSI stripped.
 //
-//   2026-12-14 15:42:01  INFO velors-tick ThreadId(07) velors::server: ...
-//
-// Lines that enter through `crate::log_line` / `console::log` carry the
-// *real* calling thread (name + id) and module. Lines produced inside
-// `server.rs` still go through that module's own raw `log_line`
-// (println + buffer); they are re-formatted with timestamp/level/module
-// when drained for Android (`drain_log`), but their originating thread
-// is not stored there, so they are labelled `velors-server` until
-// `server.rs` routes through `console::log` (one-function change there).
 // ---------------------------------------------------------------------------
 
 pub mod console {
-    use std::sync::atomic::{
-        AtomicBool, AtomicI64, AtomicU8, Ordering,
-    };
-    use std::sync::OnceLock;
+    use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU8, AtomicUsize, Ordering};
+    use std::sync::{Mutex, OnceLock};
 
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
     pub enum Level {
         Trace,
         Debug,
@@ -65,47 +68,472 @@ pub mod console {
                 Level::Error => "ERROR",
             }
         }
+        /// Pumpkin/tracing-subscriber FmtLevel colours: plain, NOT bold.
         fn ansi(self) -> &'static str {
             match self {
-                Level::Trace => "\x1b[1;35m", // bold magenta
-                Level::Debug => "\x1b[1;34m", // bold blue
-                Level::Info => "\x1b[1;32m",  // bold green
-                Level::Warn => "\x1b[1;33m",  // bold yellow
-                Level::Error => "\x1b[1;31m", // bold red
+                Level::Trace => "\x1b[35m",
+                Level::Debug => "\x1b[34m",
+                Level::Info => "\x1b[32m",
+                Level::Warn => "\x1b[33m",
+                Level::Error => "\x1b[31m",
+            }
+        }
+        fn rank(self) -> u8 {
+            self as u8
+        }
+    }
+
+    /// Minecraft NamedColor -> ANSI, exactly Pumpkin's
+    /// `to_pretty_console()` table (pumpkin-util text/color.rs).
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum NamedColor {
+        Black,
+        DarkBlue,
+        DarkGreen,
+        DarkAqua,
+        DarkRed,
+        DarkPurple,
+        Gold,
+        Gray,
+        DarkGray,
+        Blue,
+        Green,
+        Aqua,
+        Red,
+        LightPurple,
+        Yellow,
+        White,
+    }
+
+    impl NamedColor {
+        pub fn ansi(self) -> &'static str {
+            match self {
+                NamedColor::Black => "\x1b[30m",
+                NamedColor::DarkBlue => "\x1b[34m",
+                NamedColor::DarkGreen => "\x1b[32m",
+                NamedColor::DarkAqua => "\x1b[36m",
+                NamedColor::DarkRed => "\x1b[31m",
+                NamedColor::DarkPurple => "\x1b[35m",
+                NamedColor::Gold => "\x1b[33m",
+                NamedColor::Gray | NamedColor::DarkGray => "\x1b[90m",
+                NamedColor::Blue => "\x1b[94m",
+                NamedColor::Green => "\x1b[92m",
+                NamedColor::Aqua => "\x1b[96m",
+                NamedColor::Red => "\x1b[91m",
+                NamedColor::LightPurple => "\x1b[95m",
+                NamedColor::Yellow => "\x1b[93m",
+                NamedColor::White => "\x1b[37m",
             }
         }
     }
 
-    /// Console commands executed locally by the desktop console.
-    pub const CONSOLE_COMMANDS: &[(&str, &str)] = &[
-        ("help", "Show console help (also: ?)"),
-        ("plugins", "List/manage plugins (plugins [list|info|enable|disable|reload] [id])"),
-        ("list", "List online players (count)"),
-        ("say", "Broadcast a message as [Server] (say <message>)"),
-        ("version", "Show velors / Minecraft / protocol version"),
-        ("reload", "Re-read server.properties and apply live"),
-        ("stop", "Stop the server gracefully"),
+    /// Colourise `text` for the desktop console; no-op when colour is
+    /// off (pipe / NO_COLOR / log-color=false). The plain Android/file
+    /// copies strip ANSI again, so painted text is safe to log.
+    pub fn paint(color: NamedColor, text: &str) -> String {
+        paint_c(color, text, color_stdout())
+    }
+
+    pub fn paint_c(color: NamedColor, text: &str, on: bool) -> String {
+        if on {
+            format!("{}{}\x1b[0m", color.ansi(), text)
+        } else {
+            text.to_string()
+        }
+    }
+
+    pub fn paint_bold_c(color: NamedColor, text: &str, on: bool) -> String {
+        if on {
+            // NamedColor ansi is "\x1b[<n>m"; bold variant "\x1b[1;<n>m".
+            let code = &color.ansi()[2..color.ansi().len() - 1];
+            format!("\x1b[1;{}m{}\x1b[0m", code, text)
+        } else {
+            text.to_string()
+        }
+    }
+
+    /// OSC 8 hyperlink (Pumpkin `version` links), TTY+colour only.
+    pub fn link_c(url: &str, text: &str, color: NamedColor, on: bool) -> String {
+        if on {
+            format!(
+                "\x1b]8;;{}\x1b\\\x1b[1;4;{}m{}\x1b[0m\x1b]8;;\x1b\\",
+                url,
+                &color.ansi()[2..color.ansi().len() - 1],
+                text
+            )
+        } else {
+            text.to_string()
+        }
+    }
+
+    /// Strip ANSI CSI + OSC sequences (file log / Android plain text).
+    pub fn strip_ansi(s: &str) -> String {
+        let mut out = String::with_capacity(s.len());
+        let mut chars = s.chars().peekable();
+        while let Some(c) = chars.next() {
+            if c != '\x1b' {
+                out.push(c);
+                continue;
+            }
+            match chars.next() {
+                Some('[') => {
+                    for c in chars.by_ref() {
+                        if ('\x40'..='\x7e').contains(&c) {
+                            break;
+                        }
+                    }
+                }
+                Some(']') => {
+                    // OSC ... terminated by BEL or ST (ESC \).
+                    let mut prev = '\0';
+                    for c in chars.by_ref() {
+                        if c == '\x07' || (prev == '\x1b' && c == '\\') {
+                            break;
+                        }
+                        prev = c;
+                    }
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
+    /// File-log sanitisation: a message cannot forge a new log record.
+    fn sanitize_file(s: &str) -> String {
+        strip_ansi(s)
+            .chars()
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .collect()
+    }
+
+    // -- settings (server.properties log-* / console-*, live via /reload)
+    static MIN_LEVEL: AtomicU8 = AtomicU8::new(2); // info; 5 = off
+    static CFG_COLOR: AtomicBool = AtomicBool::new(true);
+    static CFG_TIMESTAMP: AtomicBool = AtomicBool::new(true);
+    static CFG_TS_FORMAT: AtomicU8 = AtomicU8::new(0); // 0 time, 1 datetime, 2 none
+    static CFG_THREADS: AtomicBool = AtomicBool::new(false);
+    static CFG_THREAD_IDS: AtomicBool = AtomicBool::new(false);
+    static CFG_TARGET: AtomicBool = AtomicBool::new(false);
+    static WIDEST_THREAD: AtomicUsize = AtomicUsize::new(0);
+
+    fn level_rank_of(name: &str) -> Option<u8> {
+        // Accept a bare level or EnvFilter-ish "debug,velors=trace" /
+        // "velors=debug": first recognisable level token wins.
+        for part in name.split(',') {
+            let tok = part.trim().rsplit('=').next().unwrap_or("").trim();
+            let r = match tok.to_ascii_lowercase().as_str() {
+                "trace" => Some(0),
+                "debug" => Some(1),
+                "info" => Some(2),
+                "warn" | "warning" => Some(3),
+                "error" => Some(4),
+                "off" => Some(5),
+                _ => None,
+            };
+            if r.is_some() {
+                return r;
+            }
+        }
+        None
+    }
+
+    /// log-level property: trace|debug|info|warn|error|off.
+    /// `VELORS_LOG` / `RUST_LOG` env overrides it (Pumpkin parity).
+    pub fn set_log_level(name: &str) {
+        let env = std::env::var("VELORS_LOG")
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+            .or_else(|| std::env::var("RUST_LOG").ok().filter(|v| !v.trim().is_empty()));
+        let rank = env
+            .as_deref()
+            .and_then(level_rank_of)
+            .or_else(|| level_rank_of(name))
+            .unwrap_or(2);
+        MIN_LEVEL.store(rank, Ordering::Relaxed);
+    }
+
+    pub fn level_enabled(level: Level) -> bool {
+        level.rank() >= MIN_LEVEL.load(Ordering::Relaxed)
+    }
+
+    /// Apply the log-*/console-* config keys (startup + /reload).
+    pub fn configure(config: &crate::config::Config) {
+        set_log_level(&config.log_level);
+        CFG_COLOR.store(config.log_color, Ordering::Relaxed);
+        CFG_TIMESTAMP.store(config.log_timestamp, Ordering::Relaxed);
+        CFG_TS_FORMAT.store(
+            match config.log_timestamp_format.to_ascii_lowercase().as_str() {
+                "datetime" | "full" | "date" => 1,
+                "none" | "off" => 2,
+                _ => 0,
+            },
+            Ordering::Relaxed,
+        );
+        CFG_THREADS.store(config.log_threads, Ordering::Relaxed);
+        CFG_THREAD_IDS.store(config.log_thread_ids, Ordering::Relaxed);
+        CFG_TARGET.store(config.log_target, Ordering::Relaxed);
+    }
+
+    /// True when stdout is a TTY and colour was not disabled
+    /// (`NO_COLOR` / `VELORS_NO_COLOR` / log-color=false).
+    pub fn color_stdout() -> bool {
+        use std::io::IsTerminal;
+        CFG_COLOR.load(Ordering::Relaxed)
+            && std::io::stdout().is_terminal()
+            && std::env::var_os("NO_COLOR").is_none()
+            && std::env::var_os("VELORS_NO_COLOR").is_none()
+    }
+
+    // -- external printer (rustyline): logs print ABOVE the live prompt --
+    type Printer = Box<dyn Fn(String) + Send + Sync>;
+    static PRINTER: OnceLock<Mutex<Option<Printer>>> = OnceLock::new();
+
+    fn printer_cell() -> &'static Mutex<Option<Printer>> {
+        PRINTER.get_or_init(|| Mutex::new(None))
+    }
+
+    /// Register rustyline's ExternalPrinter (desktop console, main.rs).
+    /// The closure receives one full line WITHOUT trailing newline.
+    pub fn set_external_printer(printer: Option<Printer>) {
+        if let Ok(mut guard) = printer_cell().lock() {
+            *guard = printer;
+        }
+    }
+
+    /// Print one (possibly multi-line) desktop line, above the prompt
+    /// when the rustyline console is active, else plain println.
+    pub fn print_desktop(line: &str) {
+        if let Ok(guard) = printer_cell().lock() {
+            if let Some(p) = guard.as_ref() {
+                p(line.to_string());
+                return;
+            }
+        }
+        println!("{}", line);
+    }
+
+    // -- commands ---------------------------------------------------------
+
+    /// Console commands executed locally: (name, description, usage).
+    pub const CONSOLE_COMMANDS: &[(&str, &str, &str)] = &[
+        ("help", "Show console help (also: ?)", "/help [page|command]"),
+        ("plugins", "List/manage plugins", "/plugins [list|info|enable|disable|reload] [id]"),
+        ("list", "List online players (count)", "/list"),
+        ("say", "Broadcast a message as [Server]", "/say <message>"),
+        ("version", "Show velors / Minecraft / protocol version", "/version"),
+        ("reload", "Re-read server.properties and apply live", "/reload"),
+        ("stop", "Stop the server gracefully", "/stop"),
     ];
 
     /// All names offered by tab-completion / hints: console commands plus
     /// every in-game command name and alias from the command registry.
-    /// Only CONSOLE_COMMANDS execute locally; the rest are pass-through
-    /// (see main.rs) until the server exposes a console command queue.
     pub fn command_names() -> Vec<String> {
-        let mut names: Vec<String> = CONSOLE_COMMANDS.iter().map(|(n, _)| n.to_string()).collect();
+        let mut names: Vec<String> =
+            CONSOLE_COMMANDS.iter().map(|(n, _, _)| n.to_string()).collect();
         names.push("?".to_string());
-        for def in crate::commands::command_defs() {
-            names.push(def.name);
-            names.extend(def.aliases);
+        for def in crate::commands::COMMAND_DEFS {
+            names.push(def.0.to_string());
+            names.extend(def.3.iter().map(|a| a.to_string()));
         }
         names.sort();
         names.dedup();
         names
     }
 
+    fn usage_of(def: &crate::commands::StaticCommandDef) -> String {
+        // First overload, Pumpkin usage shape: /gamemode <gameMode> [player]
+        let mut s = format!("/{}", def.0);
+        if let Some(ov) = def.4.first() {
+            for (pname, _, optional) in ov.iter() {
+                if *optional {
+                    s.push_str(&format!(" [{}]", pname));
+                } else {
+                    s.push_str(&format!(" <{}>", pname));
+                }
+            }
+        }
+        s
+    }
+
+    /// (name, description, usage) for `help`: console commands first,
+    /// then in-game commands (console wins on name clashes).
+    pub fn help_entries() -> Vec<(String, String, String)> {
+        let mut out: Vec<(String, String, String)> = CONSOLE_COMMANDS
+            .iter()
+            .map(|(n, d, u)| (n.to_string(), d.to_string(), u.to_string()))
+            .collect();
+        for def in crate::commands::COMMAND_DEFS {
+            if out.iter().any(|(n, _, _)| n == def.0) {
+                continue;
+            }
+            out.push((def.0.to_string(), def.1.to_string(), usage_of(def)));
+        }
+        out
+    }
+
+    pub const HELP_PER_PAGE: usize = 7;
+
+    /// Pumpkin `help` rendering: 7/page, 52-wide rules, gold/yellow/white.
+    /// `arg`: None = page 1, Some("2") = page, Some("gamemode") = command.
+    pub fn render_help(arg: Option<&str>, color: bool) -> String {
+        let entries = help_entries();
+        if let Some(a) = arg.map(str::trim).filter(|a| !a.is_empty()) {
+            if let Ok(page) = a.parse::<usize>() {
+                return render_help_page(&entries, page.max(1), color);
+            }
+            let name = a.trim_start_matches('/');
+            if let Some((n, d, u)) = entries.iter().find(|(n, _, _)| n == name) {
+                let header_text = format!(" Help - /{} ", n);
+                let dashes = 52usize.saturating_sub(header_text.len()) / 2;
+                let mut out = format!(
+                    "{} {}{} {}\n",
+                    paint_c(NamedColor::Yellow, &"-".repeat(dashes), color),
+                    header_text,
+                    "",
+                    paint_c(NamedColor::Yellow, &"-".repeat(dashes), color),
+                );
+                out.push_str(&format!(
+                    "{}{}\n",
+                    paint_c(NamedColor::Aqua, "Command: ", color),
+                    paint_bold_c(NamedColor::Gold, &format!("/{}", n), color)
+                ));
+                out.push_str(&format!(
+                    "{}{}\n",
+                    paint_c(NamedColor::Aqua, "Description: ", color),
+                    paint_c(NamedColor::White, d, color)
+                ));
+                out.push_str(&format!(
+                    "{}{}\n",
+                    paint_c(NamedColor::Aqua, "Usage: ", color),
+                    paint_c(NamedColor::White, u, color)
+                ));
+                out.push_str(&paint_c(NamedColor::Yellow, &"-".repeat(52), color));
+                return out;
+            }
+            return paint_c(
+                NamedColor::Red,
+                &format!("No help for '{}'. Type 'help' for the command list.", name),
+                color,
+            );
+        }
+        render_help_page(&entries, 1, color)
+    }
+
+    fn render_help_page(entries: &[(String, String, String)], page: usize, color: bool) -> String {
+        let total_pages = entries.len().div_ceil(HELP_PER_PAGE).max(1);
+        let page = page.min(total_pages);
+        let header_text = format!(" Help - Page {}/{} ", page, total_pages);
+        // Pumpkin: dashes = (52 - (header_len + 3)) / 2  (3 = one arrow)
+        let dashes = 52usize.saturating_sub(header_text.len() + 3) / 2;
+        let rule = |text: &str| -> String {
+            let la = if page > 1 {
+                paint_c(NamedColor::Aqua, "<<<", color)
+            } else {
+                paint_c(NamedColor::Gray, "<<<", color)
+            };
+            let ra = if page < total_pages {
+                paint_c(NamedColor::Aqua, ">>>", color)
+            } else {
+                paint_c(NamedColor::Gray, ">>>", color)
+            };
+            format!(
+                "{} {}{}{} {}",
+                paint_c(NamedColor::Yellow, &"-".repeat(dashes), color),
+                la,
+                text,
+                ra,
+                paint_c(NamedColor::Yellow, &"-".repeat(dashes), color),
+            )
+        };
+        let mut out = rule(&header_text);
+        out.push('\n');
+        let start = (page - 1) * HELP_PER_PAGE;
+        for (name, desc, usage) in &entries[start..(start + HELP_PER_PAGE).min(entries.len())] {
+            out.push_str(&format!(
+                "{}{}{}\n{}{}\n",
+                paint_c(NamedColor::Gold, &format!("/{}", name), color),
+                paint_c(NamedColor::Yellow, " - ", color),
+                paint_c(NamedColor::White, desc, color),
+                paint_c(NamedColor::Yellow, "    Usage: ", color),
+                paint_c(NamedColor::White, usage, color),
+            ));
+        }
+        out.push_str(&rule(&format!(" Page {}/{} ", page, total_pages)));
+        out
+    }
+
+    /// Tab-completion candidates for the word at `pos` in `line`.
+    /// Returns (word_start, candidates). Completes the command name
+    /// (optional leading `/`), then arguments: `help` pages/commands,
+    /// `plugins` subcommands (+ ids via `plugin_ids`), and in-game
+    /// command enum arguments from COMMAND_DEFS/COMMAND_ENUMS.
+    pub fn complete_candidates(line: &str, pos: usize, plugin_ids: &[String]) -> (usize, Vec<String>) {
+        let upto = &line[..pos.min(line.len())];
+        let word_start = upto.rfind(char::is_whitespace).map(|i| i + 1).unwrap_or(0);
+        let prefix = &upto[word_start..];
+        if word_start == 0 {
+            let p = prefix.trim_start_matches('/');
+            let slash = prefix.len() - p.len();
+            let cands = command_names()
+                .into_iter()
+                .filter(|n| n.starts_with(p))
+                .collect();
+            return (slash, cands);
+        }
+        let mut parts = upto[..word_start].split_whitespace();
+        let cmd = parts.next().unwrap_or("").trim_start_matches('/');
+        let arg_idx = parts.count(); // 0 = first argument
+        let mut pool: Vec<String> = Vec::new();
+        match cmd {
+            "help" | "?" if arg_idx == 0 => {
+                let pages = help_entries().len().div_ceil(HELP_PER_PAGE);
+                pool.extend((1..=pages).map(|p| p.to_string()));
+                pool.extend(command_names());
+            }
+            "plugins" | "pl" if arg_idx == 0 => {
+                pool.extend(
+                    ["list", "info", "enable", "disable", "reload"]
+                        .iter()
+                        .map(|s| s.to_string()),
+                );
+            }
+            "plugins" | "pl" if arg_idx == 1 => {
+                pool.extend(plugin_ids.iter().cloned());
+            }
+            _ => {
+                // In-game command: enum values for this argument position
+                // across all overloads (Pumpkin dispatcher parity).
+                if let Some(def) = crate::commands::COMMAND_DEFS
+                    .iter()
+                    .find(|d| d.0 == cmd || d.3.contains(&cmd))
+                {
+                    for ov in def.4 {
+                        if let Some((_, kind, _)) = ov.get(arg_idx) {
+                            if let crate::commands::ParamKind::Enum(e) = kind {
+                                if let Some((_, values)) = crate::commands::COMMAND_ENUMS
+                                    .iter()
+                                    .find(|(n, _)| n == e)
+                                {
+                                    pool.extend(values.iter().map(|v| v.to_string()));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        pool.sort();
+        pool.dedup();
+        (
+            word_start,
+            pool.into_iter().filter(|n| n.starts_with(prefix)).collect(),
+        )
+    }
+
     pub fn banner() -> String {
         format!(
-            "\n           _                \n __   _____| | ___  _ __ ___ \n \\ \\ / / _ \\ |/ _ \\| '__/ __|\n  \\ V /  __/ | (_) | |  \\__ \\\n   \\_/ \\___|_|\\___/|_|  |___/\n  velors {} — Minecraft Bedrock {} (protocol {}, RakNet {})\n",
+            "\n           _                \n __   _____| | ___  _ __ ___ \n \\ \\ / / _ \\ |/ _ \\| '__/ __|\n  \\ V /  __/ | (_) | |  \\__ \\\n   \\_/ \\___|_|\\___/|_|  |___/\n  velors {} — Minecraft Bedrock {} (protocol {}, RakNet {})\n  https://velors.ir\n",
             crate::config::SOFTWARE_VERSION,
             crate::config::MINECRAFT_VERSION,
             crate::config::PROTOCOL_VERSION,
@@ -171,7 +599,6 @@ pub mod console {
             return None;
         }
         let version = *d.get(4)?;
-        // Header counts: isutcnt, isstdcnt, leapcnt, timecnt, typecnt, charcnt
         let counts = |base: usize| -> Option<[usize; 6]> {
             let mut c = [0usize; 6];
             for (i, slot) in c.iter_mut().enumerate() {
@@ -180,18 +607,17 @@ pub mod console {
             Some(c)
         };
         let block_len = |c: &[usize; 6], time_size: usize| -> usize {
-            c[3] * time_size // transition times
-                + c[3] // transition type indices
-                + c[4] * 6 // ttinfo records
-                + c[5] // abbreviation chars
-                + c[2] * (time_size + 4) // leap seconds
-                + c[1] // std/wall indicators
-                + c[0] // UT indicators
+            c[3] * time_size
+                + c[3]
+                + c[4] * 6
+                + c[5]
+                + c[2] * (time_size + 4)
+                + c[1]
+                + c[0]
         };
         let (mut base, mut time_size) = (44usize, 4usize);
         let mut c = counts(0)?;
         if version >= b'2' {
-            // Skip the v1 block; the real data is the 64-bit second block.
             base = 44 + block_len(&c, 4) + 44;
             c = counts(base - 44)?;
             time_size = 8;
@@ -206,7 +632,6 @@ pub mod console {
             let rec = ttinfo_base + type_idx.min(typecnt - 1) * 6;
             Some(i64::from(be_i32(d, rec)?))
         };
-        // Last transition at or before `now` wins.
         let mut chosen: Option<usize> = None;
         for i in 0..timecnt {
             let t = if time_size == 8 {
@@ -223,7 +648,6 @@ pub mod console {
         if let Some(idx) = chosen {
             return offset_of(idx);
         }
-        // Before the first transition: first non-DST type, else type 0.
         for i in 0..typecnt {
             let is_dst = *d.get(ttinfo_base + i * 6 + 4)?;
             if is_dst == 0 {
@@ -233,29 +657,42 @@ pub mod console {
         offset_of(0)
     }
 
-    /// `YYYY-MM-DD HH:MM:SS` in local time.
-    pub fn now_string() -> String {
-        let epoch = std::time::SystemTime::now()
+    fn epoch_now() -> i64 {
+        std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs() as i64)
-            .unwrap_or(0);
-        format_epoch_local(epoch)
+            .unwrap_or(0)
     }
 
-    fn format_epoch_local(epoch_utc: i64) -> String {
+    /// (YYYY-MM-DD, HH:MM:SS) local for an epoch second.
+    fn local_parts(epoch_utc: i64) -> (String, String) {
         let local = epoch_utc + local_offset_secs(epoch_utc);
         let days = local.div_euclid(86_400);
         let secs = local.rem_euclid(86_400);
         let (y, m, d) = civil_from_days(days);
-        format!(
-            "{:04}-{:02}-{:02} {:02}:{:02}:{:02}",
-            y,
-            m,
-            d,
-            secs / 3600,
-            (secs % 3600) / 60,
-            secs % 60
+        (
+            format!("{:04}-{:02}-{:02}", y, m, d),
+            format!("{:02}:{:02}:{:02}", secs / 3600, (secs % 3600) / 60, secs % 60),
         )
+    }
+
+    /// `YYYY-MM-DD HH:MM:SS` in local time.
+    pub fn now_string() -> String {
+        let (date, time) = local_parts(epoch_now());
+        format!("{} {}", date, time)
+    }
+
+    /// `HH:MM:SS` in local time (Pumpkin default timestamp).
+    pub fn now_time_string() -> String {
+        local_parts(epoch_now()).1
+    }
+
+    pub fn today_string() -> String {
+        local_parts(epoch_now()).0
+    }
+
+    fn yesterday_string() -> String {
+        local_parts(epoch_now() - 86_400).0
     }
 
     /// Howard Hinnant's civil-from-days algorithm.
@@ -282,14 +719,75 @@ pub mod console {
     }
 
     fn thread_id_label() -> String {
-        // ThreadId's Debug form is `ThreadId(7)`; normalise to two digits
-        // like Pumpkin's tracing output (`ThreadId(07)`).
         let dbg = format!("{:?}", std::thread::current().id());
         let num: String = dbg.chars().filter(|c| c.is_ascii_digit()).collect();
         match num.parse::<u64>() {
             Ok(n) => format!("ThreadId({:02})", n),
             Err(_) => dbg,
         }
+    }
+
+    /// Pure formatter (golden-testable). Pumpkin default shape:
+    /// `\x1b[2mHH:MM:SS\x1b[0m \x1b[32m INFO\x1b[0m message`
+    /// Optional segments (threads/thread_ids/target) sit between the
+    /// level and the message, in that order; thread names right-align
+    /// to `widest_thread`, target is dim with a dim colon.
+    #[allow(clippy::too_many_arguments)]
+    pub fn format_with(
+        level: Level,
+        timestamp: Option<&str>,
+        thread_name: &str,
+        thread_id: &str,
+        module: &str,
+        msg: &str,
+        color: bool,
+        show_threads: bool,
+        show_thread_ids: bool,
+        show_target: bool,
+        widest_thread: usize,
+    ) -> String {
+        let mut out = String::new();
+        if let Some(ts) = timestamp {
+            if color {
+                out.push_str(&format!("\x1b[2m{}\x1b[0m ", ts));
+            } else {
+                out.push_str(ts);
+                out.push(' ');
+            }
+        }
+        if color {
+            out.push_str(&format!("{}{:>5}\x1b[0m", level.ansi(), level.as_str()));
+        } else {
+            out.push_str(&format!("{:>5}", level.as_str()));
+        }
+        if show_threads {
+            out.push_str(&format!(" {:>width$}", thread_name, width = widest_thread.max(thread_name.len())));
+        }
+        if show_thread_ids {
+            out.push(' ');
+            out.push_str(thread_id);
+        }
+        if show_target {
+            if color {
+                out.push_str(&format!(" \x1b[2m{}\x1b[0m\x1b[2m:\x1b[0m", module));
+            } else {
+                out.push_str(&format!(" {}:", module));
+            }
+        }
+        out.push(' ');
+        out.push_str(msg);
+        out
+    }
+
+    fn timestamp_for_now() -> Option<String> {
+        if !CFG_TIMESTAMP.load(Ordering::Relaxed) || CFG_TS_FORMAT.load(Ordering::Relaxed) == 2 {
+            return None;
+        }
+        Some(if CFG_TS_FORMAT.load(Ordering::Relaxed) == 1 {
+            now_string()
+        } else {
+            now_time_string()
+        })
     }
 
     pub fn format_event(
@@ -300,38 +798,21 @@ pub mod console {
         msg: &str,
         color: bool,
     ) -> String {
-        let ts = now_string();
-        if color {
-            format!(
-                "\x1b[2m{}\x1b[0m {}{:>5}\x1b[0m \x1b[2m{} {}\x1b[0m \x1b[36m{}\x1b[0m: {}",
-                ts,
-                level.ansi(),
-                level.as_str(),
-                thread_name,
-                thread_id,
-                module,
-                msg
-            )
-        } else {
-            format!(
-                "{} {:>5} {} {} {}: {}",
-                ts,
-                level.as_str(),
-                thread_name,
-                thread_id,
-                module,
-                msg
-            )
-        }
-    }
-
-    /// True when stdout is a TTY and colour was not disabled
-    /// (`NO_COLOR` / `VELORS_NO_COLOR`).
-    pub fn color_stdout() -> bool {
-        use std::io::IsTerminal;
-        std::io::stdout().is_terminal()
-            && std::env::var_os("NO_COLOR").is_none()
-            && std::env::var_os("VELORS_NO_COLOR").is_none()
+        let widest = WIDEST_THREAD.fetch_max(thread_name.len(), Ordering::Relaxed)
+            .max(thread_name.len());
+        format_with(
+            level,
+            timestamp_for_now().as_deref(),
+            thread_name,
+            thread_id,
+            module,
+            msg,
+            color,
+            CFG_THREADS.load(Ordering::Relaxed),
+            CFG_THREAD_IDS.load(Ordering::Relaxed),
+            CFG_TARGET.load(Ordering::Relaxed),
+            widest,
+        )
     }
 
     /// Infer (level, module) from a raw server log line such as
@@ -358,57 +839,155 @@ pub mod console {
 
     fn already_formatted(line: &str) -> bool {
         let b = line.as_bytes();
-        b.len() > 20
+        // New: "HH:MM:SS  INFO ..." / "HH:MM:SS ERROR ..."
+        let time_prefixed = b.len() > 14
+            && b.get(2) == Some(&b':')
+            && b.get(5) == Some(&b':')
+            && b.get(8) == Some(&b' ')
+            && [" INFO", " WARN", "ERROR", "DEBUG", "TRACE"]
+                .iter()
+                .any(|l| line[9..].starts_with(l));
+        // Legacy full-date prefix.
+        let date_prefixed = b.len() > 20
             && b.get(4) == Some(&b'-')
             && b.get(7) == Some(&b'-')
             && b.get(13) == Some(&b':')
-            && b.get(16) == Some(&b':')
+            && b.get(16) == Some(&b':');
+        time_prefixed || date_prefixed
     }
 
-    /// Re-format one raw buffered line (Android drain path). The true
-    /// originating thread is not stored in the server buffer, so these
-    /// are labelled `velors-server ThreadId(--)` — see module docs.
+    /// Re-format one raw buffered line (Android drain path). Android
+    /// mirrors the desktop format as plain text: `HH:MM:SS  INFO msg`
+    /// (no ANSI; thread/target only if enabled in config).
     pub fn format_buffered_line(raw: &str) -> String {
         if already_formatted(raw) || raw.trim().is_empty() {
-            return raw.to_string();
+            return strip_ansi(raw);
         }
         let (level, module) = classify(raw);
         format_event(level, "velors-server", "ThreadId(--)", module, raw, false)
     }
 
-    /// Log through the shared buffer (stdout + Android UI) with the real
-    /// calling thread and module attached. Plain text (no ANSI) so the
-    /// Android TextView stays clean; desktop colour is applied by the
-    /// console printer in main.rs for its own lines.
-    static MIN_LEVEL: AtomicU8 = AtomicU8::new(2); // info
+    // -- file log rotation (Pumpkin: gzip latest.log on startup) ---------
+    static LOG_ROTATED: AtomicBool = AtomicBool::new(false);
+    static LOG_DAY: OnceLock<Mutex<String>> = OnceLock::new();
+    static LOG_PATH: OnceLock<Mutex<Option<std::path::PathBuf>>> = OnceLock::new();
 
-    /// log-level property: trace|debug|info|warn|error.
-    pub fn set_log_level(name: &str) {
-        let v = match name.to_ascii_lowercase().as_str() {
-            "trace" => 0,
-            "debug" => 1,
-            "warn" | "warning" => 3,
-            "error" => 4,
-            _ => 2,
-        };
-        MIN_LEVEL.store(v, Ordering::Relaxed);
+    /// Rotate an existing non-empty latest.log to
+    /// `logs/YYYY-MM-DD-N.log.gz` (yesterday, first free N, max 1000),
+    /// gzip best compression. Returns the archive path if rotated.
+    pub fn rotate_latest_log(path: &std::path::Path) -> Option<std::path::PathBuf> {
+        rotate_latest_log_dated(path, &yesterday_string())
     }
 
+    pub fn rotate_latest_log_dated(
+        path: &std::path::Path,
+        date: &str,
+    ) -> Option<std::path::PathBuf> {
+        let meta = std::fs::metadata(path).ok()?;
+        if !meta.is_file() || meta.len() == 0 {
+            return None;
+        }
+        let dir = path.parent()?;
+        let mut n = 1usize;
+        let archive = loop {
+            if n > 1000 {
+                return None;
+            }
+            let cand = dir.join(format!("{}-{}.log.gz", date, n));
+            if !cand.exists() {
+                break cand;
+            }
+            n += 1;
+        };
+        let data = std::fs::read(path).ok()?;
+        let out = std::fs::File::create(&archive).ok()?;
+        let mut enc = flate2::write::GzEncoder::new(out, flate2::Compression::best());
+        use std::io::Write;
+        enc.write_all(&data).ok()?;
+        enc.finish().ok()?;
+        std::fs::write(path, b"").ok()?;
+        Some(archive)
+    }
+
+    /// Called by server::set_log_file (minimal hook): remember the path
+    /// and rotate the previous run's latest.log once per process.
+    pub fn prepare_log_file(path: &std::path::Path) {
+        if let Ok(mut guard) = LOG_PATH.get_or_init(|| Mutex::new(None)).lock() {
+            *guard = Some(path.to_path_buf());
+        }
+        if let Ok(mut guard) = LOG_DAY.get_or_init(|| Mutex::new(today_string())).lock() {
+            *guard = today_string();
+        }
+        if !LOG_ROTATED.swap(true, Ordering::SeqCst) {
+            let _ = rotate_latest_log(path);
+        }
+    }
+
+    fn maybe_rotate_day_change() {
+        let today = today_string();
+        let day_cell = LOG_DAY.get_or_init(|| Mutex::new(today.clone()));
+        let changed = match day_cell.lock() {
+            Ok(mut guard) if *guard != today => {
+                *guard = today;
+                true
+            }
+            _ => false,
+        };
+        if changed {
+            if let Ok(guard) = LOG_PATH.get_or_init(|| Mutex::new(None)).lock() {
+                if let Some(path) = guard.clone() {
+                    drop(guard);
+                    LOG_ROTATED.store(false, Ordering::SeqCst);
+                    crate::server::set_log_file(Some(path));
+                }
+            }
+        }
+    }
+
+    /// Log one event: coloured desktop line (above the prompt when the
+    /// rustyline console is active), plain mirror for the Android
+    /// in-app log, `[LEVEL] msg` for logs/latest.log.
     #[track_caller]
     pub fn log(level: Level, msg: impl Into<String>) {
-        if (level as u8) < MIN_LEVEL.load(Ordering::Relaxed) {
+        if !level_enabled(level) {
             return;
         }
+        maybe_rotate_day_change();
         let msg = msg.into();
         if already_formatted(&msg) {
-            crate::server::log_line_raw(msg);
+            let plain = strip_ansi(&msg);
+            crate::server::log_sink(msg, plain.clone(), plain);
             return;
         }
         let (thread_name, thread_id) = current_thread_label();
         let module = module_from_file(std::panic::Location::caller().file());
-        crate::server::log_line_raw(format_event(
-            level, &thread_name, &thread_id, &module, &msg, false,
-        ));
+        let desktop = format_event(
+            level,
+            &thread_name,
+            &thread_id,
+            &module,
+            &msg,
+            color_stdout(),
+        );
+        let plain_msg = strip_ansi(&msg);
+        let plain = format_event(
+            level,
+            &thread_name,
+            &thread_id,
+            &module,
+            &plain_msg,
+            false,
+        );
+        let file = format!("[{}] {}", level.as_str(), sanitize_file(&msg));
+        crate::server::log_sink(desktop, plain, file);
+    }
+
+    /// Command reply: NO timestamp/level prefix (Pumpkin rule). Desktop
+    /// (above prompt) + plain Android mirror; not a file-log event.
+    pub fn reply(text: impl Into<String>) {
+        let text = text.into();
+        let plain = strip_ansi(&text);
+        crate::server::log_sink(text, plain, String::new());
     }
 
     fn module_from_file(file: &str) -> String {
@@ -440,11 +1019,108 @@ pub mod console {
         }
 
         #[test]
-        fn buffered_line_gets_timestamp_and_thread() {
+        fn pumpkin_golden_line() {
+            // Byte-for-byte Pumpkin shape (CONSOLE_SPEC §1.1).
+            let out = format_with(
+                Level::Info, Some("15:40:30"), "main", "ThreadId(01)",
+                "velors::server", "Starting velors", true, false, false, false, 4,
+            );
+            assert_eq!(out, "\x1b[2m15:40:30\x1b[0m \x1b[32m INFO\x1b[0m Starting velors");
+            let warn = format_with(
+                Level::Warn, Some("15:40:30"), "main", "ThreadId(01)",
+                "velors::server", "careful", true, false, false, false, 4,
+            );
+            assert_eq!(warn, "\x1b[2m15:40:30\x1b[0m \x1b[33m WARN\x1b[0m careful");
+            let plain = format_with(
+                Level::Error, Some("15:40:30"), "main", "ThreadId(01)",
+                "velors::server", "boom", false, false, false, false, 4,
+            );
+            assert_eq!(plain, "15:40:30 ERROR boom");
+        }
+
+        #[test]
+        fn optional_segments_order_and_alignment() {
+            let out = format_with(
+                Level::Debug, Some("15:42:11"), "main", "ThreadId(01)",
+                "velors::server", "hi", true, true, true, true, 15,
+            );
+            assert_eq!(
+                out,
+                "\x1b[2m15:42:11\x1b[0m \x1b[34mDEBUG\x1b[0m            main ThreadId(01) \x1b[2mvelors::server\x1b[0m\x1b[2m:\x1b[0m hi"
+            );
+        }
+
+        #[test]
+        fn paint_and_strip() {
+            assert_eq!(paint_c(NamedColor::Gold, "velors", true), "\x1b[33mvelors\x1b[0m");
+            assert_eq!(paint_c(NamedColor::Green, "0.5.1", true), "\x1b[92m0.5.1\x1b[0m");
+            assert_eq!(paint_c(NamedColor::Gold, "velors", false), "velors");
+            let linked = link_c("https://velors.ir", "[Website]", NamedColor::Blue, true);
+            assert!(linked.contains("\x1b]8;;https://velors.ir\x1b\\"));
+            assert_eq!(strip_ansi(&linked), "[Website]");
+            assert_eq!(strip_ansi("\x1b[2m15:40:30\x1b[0m \x1b[32m INFO\x1b[0m hi"), "15:40:30  INFO hi");
+        }
+
+        #[test]
+        fn level_filter_ranking() {
+            assert_eq!(level_rank_of("debug"), Some(1));
+            assert_eq!(level_rank_of("off"), Some(5));
+            assert_eq!(level_rank_of("velors=trace"), Some(0));
+            assert_eq!(level_rank_of("nonsense"), None);
+        }
+
+        #[test]
+        fn buffered_line_mirrors_desktop_plain() {
             let out = format_buffered_line("[+] Steve spawned");
-            assert!(out.contains("INFO velors-server ThreadId(--) velors::player: [+] Steve spawned"));
-            // Idempotent: formatting twice must not stack prefixes.
+            assert!(out.contains(" INFO [+] Steve spawned"), "{}", out);
+            assert!(!out.contains('\x1b'));
             assert_eq!(format_buffered_line(&out), out);
+        }
+
+        #[test]
+        fn help_paging_and_arrows() {
+            let p1 = render_help(None, false);
+            assert!(p1.contains("Help - Page 1/"), "{}", p1);
+            assert!(p1.contains("/help - Show console help"));
+            assert!(p1.contains("    Usage: /help [page|command]"));
+            // 7 commands on page 1.
+            assert_eq!(p1.matches("    Usage:").count(), HELP_PER_PAGE);
+            let total = help_entries().len().div_ceil(HELP_PER_PAGE);
+            let last = render_help(Some(&total.to_string()), false);
+            assert!(last.contains(&format!("Page {}/{}", total, total)));
+            // Colour: page-1 left arrow grey(90), right arrow aqua(96).
+            let c1 = render_help(None, true);
+            assert!(c1.contains("\x1b[90m<<<\x1b[0m"), "{:?}", &c1[..120]);
+            assert!(c1.contains("\x1b[96m>>>\x1b[0m"));
+            assert!(c1.contains("\x1b[93m"));
+            assert!(c1.contains("\x1b[33m/help\x1b[0m"));
+            // Single command block.
+            let one = render_help(Some("gamemode"), false);
+            assert!(one.contains("Command: /gamemode"), "{}", one);
+            assert!(one.contains("Usage: /gamemode <gameMode> [player]"), "{}", one);
+        }
+
+        #[test]
+        fn completion_names_and_args() {
+            let (start, cands) = complete_candidates("he", 2, &[]);
+            assert_eq!(start, 0);
+            assert!(cands.iter().any(|c| c == "help"));
+            let (start, cands) = complete_candidates("/he", 3, &[]);
+            assert_eq!(start, 1);
+            assert!(cands.iter().any(|c| c == "help"));
+            // Empty line + Tab lists commands.
+            let (_, cands) = complete_candidates("", 0, &[]);
+            assert!(cands.len() > 80);
+            // Argument completion: gamemode enum, plugins subcommand, help.
+            let (_, cands) = complete_candidates("gamemode cr", 11, &[]);
+            assert_eq!(cands, vec!["creative".to_string()]);
+            let (_, cands) = complete_candidates("plugins re", 10, &[]);
+            assert_eq!(cands, vec!["reload".to_string()]);
+            let ids = vec!["my-plugin".to_string()];
+            let (_, cands) = complete_candidates("plugins info my", 15, &ids);
+            assert_eq!(cands, ids);
+            let (_, cands) = complete_candidates("help ga", 7, &[]);
+            assert!(cands.iter().any(|c| c == "gamemode"));
         }
 
         #[test]
@@ -452,6 +1128,26 @@ pub mod console {
             let names = command_names();
             assert!(names.iter().any(|n| n == "stop"));
             assert!(names.iter().any(|n| n == "gamemode"));
+        }
+
+        #[test]
+        fn file_rotation_gzips_and_truncates() {
+            let dir = std::env::temp_dir().join(format!("velors-logrot-{}", std::process::id()));
+            let _ = std::fs::create_dir_all(&dir);
+            let latest = dir.join("latest.log");
+            std::fs::write(&latest, "[INFO] hello\n").unwrap();
+            let archive = rotate_latest_log_dated(&latest, "2026-12-13").unwrap();
+            assert_eq!(archive.file_name().unwrap(), "2026-12-13-1.log.gz");
+            assert_eq!(std::fs::metadata(&latest).unwrap().len(), 0);
+            let gz = std::fs::read(&archive).unwrap();
+            let mut dec = flate2::read::GzDecoder::new(&gz[..]);
+            let mut text = String::new();
+            use std::io::Read;
+            dec.read_to_string(&mut text).unwrap();
+            assert_eq!(text, "[INFO] hello\n");
+            // Empty latest.log does not rotate again.
+            assert!(rotate_latest_log_dated(&latest, "2026-12-13").is_none());
+            let _ = std::fs::remove_dir_all(&dir);
         }
     }
 }
@@ -592,6 +1288,12 @@ mod jni_android {
                 crate::log_line(format!("[config] {}", e));
             }
             config.port = port;
+            crate::console::configure(&config);
+            if config.log_to_file {
+                let logs = config.data_dir.join("logs");
+                let _ = std::fs::create_dir_all(&logs);
+                crate::server::set_log_file(Some(logs.join("latest.log")));
+            }
             match crate::start_server(config) {
                 Ok(h) => {
                     let addr = h.local_addr;
@@ -602,11 +1304,16 @@ mod jni_android {
                         }
                     }
                     crate::log_line(format!(
-                        "velors {} listening on UDP {} (Minecraft {}, protocol {})",
+                        "Starting velors {} Minecraft Bedrock {} (Protocol {}, RakNet {})",
                         crate::config::SOFTWARE_VERSION,
-                        addr,
                         crate::config::MINECRAFT_VERSION,
-                        crate::config::PROTOCOL_VERSION
+                        crate::config::PROTOCOL_VERSION,
+                        crate::config::RAKNET_PROTOCOL
+                    ));
+                    crate::log_line("Website: https://velors.ir");
+                    crate::log_line(format!(
+                        "Server is now running. Connect using port: Bedrock Edition: {}",
+                        addr
                     ));
                     format!("✅ سرور velors شروع شد — پورت {}", port)
                 }
@@ -625,7 +1332,7 @@ mod jni_android {
         let result = std::panic::catch_unwind(|| {
             let mut guard = handle().lock().unwrap();
             match guard.take() {
-                Some(h) => { h.shutdown(); crate::log_line("velors stopped — سرور متوقف شد"); "⏹ سرور velors متوقف شد".to_string() }
+                Some(h) => { h.shutdown(); crate::log_line("The server has stopped. — سرور متوقف شد"); "⏹ سرور velors متوقف شد".to_string() }
                 None => "سرور velors در حال اجرا نیست".to_string(),
             }
         });
@@ -633,8 +1340,8 @@ mod jni_android {
         unsafe { new_string_utf(env, &msg) }
     }
 
-    /// Drain the global log buffer for the Android UI. Lines carry
-    /// timestamp, level, thread label and module (see `drain_log`).
+    /// Drain the global log buffer for the Android UI. Lines mirror
+    /// the desktop console format as plain text (see `drain_log`).
     #[no_mangle]
     pub extern "C" fn Java_com_pocketrust_server_MainActivity_nativeLog(
         env: *mut JNIEnv,

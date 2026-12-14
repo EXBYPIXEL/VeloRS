@@ -72,6 +72,14 @@ pub struct Config {
     // -- World
     pub level_name: String,
     pub world_seed: i64,
+    /// True when level-seed was set manually (properties/env).
+    /// Empty level-seed parses to a random i64 seed (vanilla);
+    /// resolve_world_seed persists it in
+    /// worlds/<level-name>/seed.txt for a new world and reuses
+    /// the persisted seed on later starts.
+    pub seed_specified: bool,
+    /// How world_seed was resolved: manual|persisted|random|default.
+    pub seed_source: String,
     pub world_type: String,
     pub gamemode: i32,
     pub force_gamemode: bool,
@@ -140,8 +148,16 @@ pub struct Config {
     pub command_blocks_enabled: bool,
     pub entity_visibility_distance: f64,
     pub item_despawn_seconds: u64,
-    // -- Storage & logging
+    // -- Storage & logging (Pumpkin-style console, docs/CONSOLE_SPEC.md)
     pub log_level: String,
+    pub log_color: bool,
+    pub log_timestamp: bool,
+    pub log_timestamp_format: String,
+    pub log_threads: bool,
+    pub log_thread_ids: bool,
+    pub log_target: bool,
+    pub console_tty: bool,
+    pub console_enabled: bool,
     // -- Network
     pub max_packet_size: usize,
     // -- World
@@ -182,6 +198,8 @@ impl Default for Config {
             allow_cheats: true,
             level_name: "world".into(),
             world_seed: WORLD_SEED,
+            seed_specified: false,
+            seed_source: "default".into(),
             world_type: "vanilla".into(),
             gamemode: 0,
             force_gamemode: false,
@@ -249,6 +267,14 @@ impl Default for Config {
             entity_visibility_distance: 96.0,
             item_despawn_seconds: 300,
             log_level: "info".into(),
+            log_color: true,
+            log_timestamp: true,
+            log_timestamp_format: "time".into(),
+            log_threads: false,
+            log_thread_ids: false,
+            log_target: false,
+            console_tty: true,
+            console_enabled: true,
             max_packet_size: 1048576,
             initial_time_of_day: 6000,
             port: 19132,
@@ -273,7 +299,7 @@ impl Default for Config {
     }
 }
 
-/// (section, key, comment) for every server.properties entry (95).
+/// (section, key, comment) for every server.properties entry.
 pub const PROPERTIES: &[(&str, &str, &str)] = &[
     ("Server identity & access", "server-name", "Name shown in the server list / StartGame world name."),
     ("Server identity & access", "motd", "Message of the day shown under the server name."),
@@ -283,7 +309,7 @@ pub const PROPERTIES: &[(&str, &str, &str)] = &[
     ("Server identity & access", "op-all-players", "Give every joining player operator permission (handy for a private phone server)."),
     ("Server identity & access", "allow-cheats", "Allow operator commands from in-game chat (false = ops only via console/files)."),
     ("World", "level-name", "World folder name under worlds/ (autosave snapshot lives there)."),
-    ("World", "level-seed", "World generation seed. Changing it needs a restart + fresh chunks."),
+    ("World", "level-seed", "World generation seed. Empty = random i64 seed for a new world, persisted in worlds/<level-name>/seed.txt and reused on later starts (delete seed.txt + keep empty for a fresh random world). A value (number, or text hashed like vanilla) pins that exact world. Changing it needs a restart + fresh chunks."),
     ("World", "level-type", "vanilla | flat | void. Flat = bedrock/dirt/grass plains, void = empty + spawn platform."),
     ("World", "gamemode", "Default game mode: survival|creative|adventure|spectator (or 0-3)."),
     ("World", "force-gamemode", "Force the default gamemode on every join, ignoring the saved one."),
@@ -350,7 +376,15 @@ pub const PROPERTIES: &[(&str, &str, &str)] = &[
     ("Gameplay", "command-blocks-enabled", "Command blocks may be placed/used by operators."),
     ("Gameplay", "entity-visibility-distance", "Distance in blocks at which mobs are shown to players (hidden beyond +16)."),
     ("Gameplay", "item-despawn-seconds", "Seconds before dropped items despawn (vanilla 300; 0 = never)."),
-    ("Storage & logging", "log-level", "Minimum log level: trace|debug|info|warn|error."),
+    ("Storage & logging", "log-level", "Minimum log level: trace|debug|info|warn|error|off. VELORS_LOG/RUST_LOG env overrides."),
+    ("Storage & logging", "log-color", "Coloured console output (auto-off when stdout is not a TTY or NO_COLOR is set)."),
+    ("Storage & logging", "log-timestamp", "Timestamp in console log lines."),
+    ("Storage & logging", "log-timestamp-format", "time (HH:MM:SS, Pumpkin) | datetime (YYYY-MM-DD HH:MM:SS) | none."),
+    ("Storage & logging", "log-threads", "Show the calling thread name in log lines (Pumpkin default: off)."),
+    ("Storage & logging", "log-thread-ids", "Show ThreadId(nn) in log lines (Pumpkin default: off)."),
+    ("Storage & logging", "log-target", "Show the module/target in log lines, dim (Pumpkin default: off)."),
+    ("Storage & logging", "console-tty", "Interactive rustyline console ($ prompt, tab completion) when stdin is a TTY; false = plain stdin lines (panels)."),
+    ("Storage & logging", "console-enabled", "Accept console commands at all (false disables console input)."),
     ("Network", "max-packet-size", "Largest accepted game packet in bytes; bigger packets are dropped."),
     ("World", "initial-time-of-day", "Time of day at startup (0-23999; 6000 = noon)."),
     ("Network", "server-port", "UDP port to listen on. Changing it needs a restart."),
@@ -367,7 +401,7 @@ pub const PROPERTIES: &[(&str, &str, &str)] = &[
     ("Threads & performance", "entity-threads", "Rayon pool for per-dimension entity ticking (0 = worker-threads). Needs a restart."),
     ("Threads & performance", "max-cached-chunks", "Generated-chunk cache size before it is flushed."),
     ("Storage & logging", "autosave-interval-seconds", "Seconds between autosave snapshots (when autosave-enabled)."),
-    ("Storage & logging", "log-to-file", "Also write log lines to logs/latest.log."),
+    ("Storage & logging", "log-to-file", "Also write logs/latest.log ([LEVEL] message, ANSI stripped, previous run gzipped to logs/YYYY-MM-DD-N.log.gz)."),
     ("Storage & logging", "player-data-saving", "Write players/<name>.txt when a player leaves."),
     ("Storage & logging", "crash-reports-enabled", "Write crash-reports/crash-<time>.txt on panic."),
 ];
@@ -412,7 +446,11 @@ impl Config {
             "op-all-players" => self.op_all_players.to_string(),
             "allow-cheats" => self.allow_cheats.to_string(),
             "level-name" => self.level_name.clone(),
-            "level-seed" => self.world_seed.to_string(),
+            "level-seed" => if self.seed_specified {
+                self.world_seed.to_string()
+            } else {
+                String::new()
+            },
             "level-type" => self.world_type.clone(),
             "gamemode" => gamemode_name(self.gamemode).to_string(),
             "force-gamemode" => self.force_gamemode.to_string(),
@@ -480,6 +518,14 @@ impl Config {
             "entity-visibility-distance" => self.entity_visibility_distance.to_string(),
             "item-despawn-seconds" => self.item_despawn_seconds.to_string(),
             "log-level" => self.log_level.clone(),
+            "log-color" => self.log_color.to_string(),
+            "log-timestamp" => self.log_timestamp.to_string(),
+            "log-timestamp-format" => self.log_timestamp_format.clone(),
+            "log-threads" => self.log_threads.to_string(),
+            "log-thread-ids" => self.log_thread_ids.to_string(),
+            "log-target" => self.log_target.to_string(),
+            "console-tty" => self.console_tty.to_string(),
+            "console-enabled" => self.console_enabled.to_string(),
             "max-packet-size" => self.max_packet_size.to_string(),
             "initial-time-of-day" => self.initial_time_of_day.to_string(),
             "server-port" => self.port.to_string(),
@@ -517,7 +563,31 @@ impl Config {
             "op-all-players" => { self.op_all_players = parse_bool(v).ok_or_else(|| bad(key, v, "true|false"))?; }
             "allow-cheats" => { self.allow_cheats = parse_bool(v).ok_or_else(|| bad(key, v, "true|false"))?; }
             "level-name" => { self.level_name = v.to_string(); }
-            "level-seed" => { self.world_seed = v.parse().map_err(|_| bad(key, v, "i64"))?; }
+            "level-seed" => {
+                let v = v.trim();
+                if v.is_empty() {
+                    // Vanilla: empty level-seed = random seed.
+                    // Roll the random i64 at parse time;
+                    // resolve_world_seed() then either replaces
+                    // it with the persisted seed of an existing
+                    // world or persists this roll for a new one.
+                    self.world_seed = Self::random_seed_i64();
+                    self.seed_specified = false;
+                    self.seed_source = "random".into();
+                } else {
+                    // Numeric seed as-is; text seed hashed with
+                    // Java String.hashCode, like vanilla.
+                    self.world_seed = v.parse::<i64>().unwrap_or_else(|_| {
+                        let mut h: i32 = 0;
+                        for u in v.encode_utf16() {
+                            h = h.wrapping_mul(31).wrapping_add(u as i32);
+                        }
+                        h as i64
+                    });
+                    self.seed_specified = true;
+                    self.seed_source = "manual".into();
+                }
+            }
             "level-type" => { self.world_type = match v.to_ascii_lowercase().as_str() {
                 "vanilla" | "normal" | "default" => "vanilla".into(),
                 "flat" | "superflat" => "flat".into(),
@@ -590,6 +660,17 @@ impl Config {
             "entity-visibility-distance" => { self.entity_visibility_distance = v.parse().map_err(|_| bad(key, v, "f64"))?; }
             "item-despawn-seconds" => { self.item_despawn_seconds = v.parse().map_err(|_| bad(key, v, "u64"))?; }
             "log-level" => { self.log_level = v.to_string(); }
+            "log-color" => { self.log_color = parse_bool(v).ok_or_else(|| bad(key, v, "true|false"))?; }
+            "log-timestamp" => { self.log_timestamp = parse_bool(v).ok_or_else(|| bad(key, v, "true|false"))?; }
+            "log-timestamp-format" => { self.log_timestamp_format = match v.to_ascii_lowercase().as_str() {
+                "time" | "datetime" | "none" => v.to_ascii_lowercase(),
+                _ => return Err(bad(key, v, "time|datetime|none")),
+            }; }
+            "log-threads" => { self.log_threads = parse_bool(v).ok_or_else(|| bad(key, v, "true|false"))?; }
+            "log-thread-ids" => { self.log_thread_ids = parse_bool(v).ok_or_else(|| bad(key, v, "true|false"))?; }
+            "log-target" => { self.log_target = parse_bool(v).ok_or_else(|| bad(key, v, "true|false"))?; }
+            "console-tty" => { self.console_tty = parse_bool(v).ok_or_else(|| bad(key, v, "true|false"))?; }
+            "console-enabled" => { self.console_enabled = parse_bool(v).ok_or_else(|| bad(key, v, "true|false"))?; }
             "max-packet-size" => { self.max_packet_size = v.parse().map_err(|_| bad(key, v, "usize"))?; }
             "initial-time-of-day" => { self.initial_time_of_day = v.parse().map_err(|_| bad(key, v, "i64"))?; }
             "server-port" => { self.port = v.parse().map_err(|_| bad(key, v, "u16"))?; }
@@ -951,6 +1032,72 @@ impl Config {
         (fresh, errors, changed)
     }
 
+    /// Resolve the effective world seed and persist it in the
+    /// world folder. Manual level-seed wins and is written to
+    /// worlds/<level-name>/seed.txt; empty level-seed (parsed as
+    /// a random i64) reuses the persisted seed when the world
+    /// already has one, otherwise that random roll is persisted
+    /// for the new world. A missing level-seed line behaves like
+    /// empty. Returns a human-readable source description.
+    pub fn resolve_world_seed(&mut self) -> std::io::Result<String> {
+        let dir = self.data_dir.join("worlds").join(&self.level_name);
+        std::fs::create_dir_all(&dir)?;
+        let path = dir.join("seed.txt");
+        if self.seed_specified {
+            std::fs::write(&path, format!("{}\n", self.world_seed))?;
+            self.seed_source = "manual".into();
+        } else if let Ok(text) = std::fs::read_to_string(&path) {
+            if let Ok(seed) = text.trim().parse::<i64>() {
+                self.world_seed = seed;
+                self.seed_source = "persisted".into();
+                return Ok(format!("seed {} (persisted in {})",
+                                  seed, path.display()));
+            }
+            self.persist_random_seed(&path)?;
+        } else {
+            self.persist_random_seed(&path)?;
+        }
+        Ok(format!("seed {} ({}, persisted in {})",
+                   self.world_seed, self.seed_source, path.display()))
+    }
+
+    /// Random i64 world seed (empty level-seed, vanilla-style):
+    /// wall-clock nanos + pid + a per-process counter through a
+    /// splitmix64 finalizer, so back-to-back parses in one
+    /// process still roll different seeds.
+    fn random_seed_i64() -> i64 {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(0);
+        let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let mut x = nanos
+            ^ ((std::process::id() as u64) << 32)
+            ^ n.wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            ^ 0xD1B5_4A32_D192_ED03;
+        // splitmix64 finalizer for a well-mixed i64 seed.
+        x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        x ^= x >> 31;
+        x as i64
+    }
+
+    /// Persist the random seed for a new world: the roll made
+    /// when empty level-seed was parsed, or a fresh roll when
+    /// level-seed was absent entirely (seed_source "default",
+    /// world_seed still the built-in placeholder).
+    fn persist_random_seed(&mut self, path: &Path)
+        -> std::io::Result<()>
+    {
+        if self.seed_source != "random" {
+            self.world_seed = Self::random_seed_i64();
+        }
+        self.seed_source = "random".into();
+        std::fs::write(path, format!("{}\n", self.world_seed))
+    }
+
     pub fn worker_threads(&self) -> usize {
         if self.threads > 0 { self.threads } else { auto_threads() }
     }
@@ -1018,6 +1165,52 @@ mod tests {
         assert!(c.apply("view-distance", "banana").is_err());
         c.apply("view-distance", "999").unwrap();
         assert_eq!(c.view_distance, 32); // clamped
+    }
+
+    #[test]
+    fn seed_empty_random_persisted_manual_pinned() {
+        let dir = std::env::temp_dir()
+            .join(format!("velors-seed-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        // Empty level-seed: random, persisted, reused next start.
+        let mut c = Config::default();
+        c.data_dir = dir.clone();
+        c.apply("level-seed", "").unwrap();
+        assert!(!c.seed_specified);
+        assert_eq!(c.seed_source, "random");
+        assert_eq!(c.value_of("level-seed").unwrap(), "");
+        // Empty parses to a random i64 immediately; a second
+        // empty parse rolls a different one.
+        let provisional = c.world_seed;
+        let mut c_roll = Config::default();
+        c_roll.apply("level-seed", "").unwrap();
+        assert_ne!(c_roll.world_seed, provisional);
+        let msg = c.resolve_world_seed().unwrap();
+        assert!(msg.contains("random"), "{msg}");
+        // The parse-time roll is what gets persisted.
+        let rolled = c.world_seed;
+        assert_eq!(rolled, provisional);
+        assert!(dir.join("worlds/world/seed.txt").exists());
+        let mut c2 = Config::default();
+        c2.data_dir = dir.clone();
+        let msg2 = c2.resolve_world_seed().unwrap();
+        assert!(msg2.contains("persisted"), "{msg2}");
+        assert_eq!(c2.world_seed, rolled);
+        // Manual numeric seed pins and overwrites the persisted one.
+        let mut c3 = Config::default();
+        c3.data_dir = dir.clone();
+        c3.apply("level-seed", "20261214").unwrap();
+        assert!(c3.seed_specified);
+        c3.resolve_world_seed().unwrap();
+        assert_eq!(c3.world_seed, 20261214);
+        assert_eq!(std::fs::read_to_string(
+            dir.join("worlds/world/seed.txt")).unwrap().trim(),
+            "20261214");
+        // Text seed: Java hashCode like vanilla ("abc" -> 96354).
+        let mut c4 = Config::default();
+        c4.apply("level-seed", "abc").unwrap();
+        assert_eq!(c4.world_seed, 96354);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

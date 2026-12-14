@@ -1,87 +1,44 @@
-# velors v0.5.1
+# velors v0.6.0
 
 Fast, multithreaded Minecraft Bedrock 1.21.50 (protocol 766) server in Rust.
+Android APK (arm64 launcher with live log), Windows exe and Linux binary below.
+Site: https://velors.ir · License: LGPL-3.0-or-later (changed from MIT)
 
-## Phase C: architecture comparison + optimization
+## Gameplay: items, containers, crafting, PvP
+- Spawn eggs (84) and entity-place items (armor stand with snapped yaw,
+  boats, minecarts, painting/frames, end crystal) work.
+- Block containers: chest/double chest, barrel, ender chest, shulker,
+  furnace/blast/smoker with real smelting + ContainerSetData progress
+  bars, brewing, hopper, dispenser/dropper, campfire; contents drop on
+  break/explosion/setblock; persisted per world.
+- Crafting: 1,072 vanilla recipes sent in CraftingData (shaped,
+  shapeless, furnace family, stonecutter, smithing); crafting table
+  3x3 and inventory 2x2 result previews consume inputs.
+- Stations: anvil, grindstone, loom, cartography previews; enchanting
+  table options with bookshelf power, lapis and level costs.
+- Enchants stored and applied (protection EPF, sharpness family,
+  unbreaking, efficiency, knockback, fire aspect ignites players with
+  burn ticks/extinguish), armor toughness formula, PvP validation +
+  crit/sprint knockback, boat/minecart riding and physics.
+- Creative menu in vanilla tab order.
+- Player skin loads on join (no pause-menu reload needed).
 
-- **New doc: `docs/ARCHITECTURE_COMPARISON.md`** — honest comparison
-  of velors vs Paper/Folia, Pumpkin, PocketMine-MP, BDS,
-  PowerNukkitX and LeviLamina/Endstone: threading model, chunk
-  generation/storage, networking, entity ticking, memory, plugin
-  system, plus where velors is ahead and where it is behind
-  (no persistence/Xbox auth, single tick thread, young plugin API).
-- **Chunk packet encode**: `paletted_storage` rewritten — linear
-  palette with last-value cache instead of a SipHash HashMap per
-  subchunk, stack indices instead of a heap Vec, append directly
-  into the payload, biome storages encoded once and repeated.
-  Packets are byte-identical (golden parity test).
-- **Chunk generation**: underground + decoration feature overlays
-  are pure functions of (seed, options, chunk), so they are now
-  computed once and cached process-wide (shared by all rayon
-  workers, compact Vec form, capped) instead of recomputed for
-  every chunk's 3x3 neighbourhood — caves were ~75% of generation
-  cost. Generator caches (climate/columns/profiles/carvers) persist
-  per worker thread across neighbouring chunks; terrain fill skips
-  the all-air column above the surface.
-- **Cave shape note**: ellipsoid radii are quantized to the cache
-  key (nearest 0.5) so cave carving is a pure, request-order-
-  independent function (previously it depended on call history).
-  Cave boundary voxels shift slightly vs v0.5.0; golden test hashes
-  were re-pinned with the reason documented. Terrain, biomes,
-  trees, ores and structures are unchanged.
-- **Memory**: cached chunks keep only subchunks up to `top_y`
-  (~131 KB typical instead of 393 KB); reads above are air,
-  writes grow the array. Overlay caches are hard-capped.
-- **Benchmark harness**: `examples/bench.rs`
-  (`cargo run --release --example bench`).
-
-## Benchmark (release, 4-core build VM, best of 3, fresh coords)
-
-| Metric | v0.5.0 | v0.5.1 |
-|---|---|---|
-| Chunk generation, single-thread | 14.44 ms/chunk | ~3.4 ms/chunk |
-| Chunk generation, parallel x100 | 7.98 ms/chunk | ~2.1 ms/chunk |
-| LevelChunk packet encode | 2.16 ms/chunk | ~0.15 ms/chunk |
-| Join burst, 137 chunks (gen+structures+encode) | 1633 ms | ~286 ms |
-| 200-mob tick, parallel (single) | 0.140 (0.252) ms | ~0.13 (~0.25) ms |
-| Cached chunk blocks | 393 KB | ~131 KB typical |
-| RSS after warmup | ~12 MB | ~13 MB |
-
-Phone numbers will differ; please test the APK on a real client.
-
-## Verified
-
-- `cargo test --release`: 95 lib tests + 1 integration test
-  passed, 0 failed, 2 ignored.
-- gophertunnel (real protocol-766 client) joined the Linux build:
-  chunks, mobs, chat and `/list` OK, **0 decode errors**
-  (`DONE OK`).
-- Candidate build: please test on a real phone client (APK).
-
-## Artifacts
-
-- `velors.apk` — Android arm64 launcher (installs as update over
-  previous velors/PocketRust; versionName 0.5.1)
-- `velors.exe` — Windows x86-64
-- `velors-linux-x86_64` — Linux x86-64
+## Generation + mob AI
+- Vanilla noise/density terrain with six-dimensional biome search
+  (including depth), feature fix pass (nothing floats / dry
+  seagrass removed), jigsaw structures with vanilla spacing/salt,
+  stronghold rings, and reworked nether/end generation.
+- Seed: empty level-seed = random per new world (persisted), manual
+  seed pinned. Measured against a local BDS 1.21.50 world on
+  multiple seeds: biome match 95.0–96.8%, height MAE 1.30–3.36
+  blocks, underground histogram overlap up to 82.4%. Tuning rounds
+  continue after release, validated on held-out seeds.
+- 30 mobs with AI: target memory/last-known chase, hazard-aware
+  pathfinding, creeper defuse, witch line-of-sight, piglin/hoglin,
+  separation, vanilla spawn equipment and rules.
 
 ## Honest limits
-
-Generation is vanilla-like, not byte-for-byte Mojang. No Xbox
-auth/encryption (`online-mode=true` only warns), no full world
-persistence yet (autosave is a snapshot file; terrain is
-deterministic from the seed, block edits are not persisted),
-datapack/resource-pack/behavior-pack loading is scanned but not
-executed yet, weather changes do not send a client visual update
-yet, villager trading and dragon fight partial. Single simulation
-tick thread (no Folia-style region threading), no entity activation
-ranges yet.
-
-Plugins: subprocess plugins (Python/PHP/Go) are desktop-only — there
-is no interpreter inside the Android APK and Android restricts exec;
-they are reported as failed to load there and the server keeps
-running. Native Rust plugins are trusted, per-platform builds,
-share the server address space (a segfault kills velors), and cannot
-hot-reload (restart to unload). No WASM transport yet, no
-Bukkit/PocketMine plugin compatibility, no custom
-blocks/items/entities, no packet-level events or forms API yet.
+Candidate for real-client phone test. Item NBT display lost on full
+inventory sync; anvil prior-work penalty, real map data, banner
+persistence, boat variants, enchant RNG simplified; generation is
+vanilla-like, not yet byte-identical Bedrock (BDS diff above).

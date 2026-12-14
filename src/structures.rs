@@ -27,10 +27,14 @@ use crate::worldgen::{
     BIOME_DEEP_DARK, BIOME_DEEP_FROZEN_OCEAN, BIOME_DEEP_LUKEWARM_OCEAN,
     BIOME_DEEP_OCEAN, BIOME_DEEP_WARM_OCEAN, BIOME_DESERT, BIOME_DARK_FOREST,
     BIOME_FROZEN_OCEAN, BIOME_JUNGLE, BIOME_LUKEWARM_OCEAN,
-    BIOME_MANGROVE_SWAMP, BIOME_MEADOW, BIOME_OCEAN, BIOME_OLD_GROWTH_PINE,
-    BIOME_PALE_GARDEN, BIOME_PLAINS, BIOME_SAVANNA, BIOME_SNOWY_PLAINS,
+    BIOME_MEADOW, BIOME_OCEAN, BIOME_OLD_GROWTH_PINE,
+    BIOME_PALE_GARDEN, BIOME_PLAINS, BIOME_SAVANNA, BIOME_SNOWY_BEACH, BIOME_SNOWY_PLAINS,
     BIOME_SNOWY_SLOPES, BIOME_SNOWY_TAIGA, BIOME_SWAMP, BIOME_TAIGA,
-    BIOME_WARM_OCEAN, MAX_Y, MIN_Y,
+    BIOME_WARM_OCEAN, BIOME_FOREST, BIOME_GROVE, BIOME_ICE_SPIKES,
+    BIOME_JUNGLE_HILLS, BIOME_MANGROVE_SWAMP, BIOME_MOUNTAINS,
+    BIOME_OLD_GROWTH_SPRUCE, BIOME_SAVANNA_PLATEAU, BIOME_SPARSE_JUNGLE,
+    BIOME_STONY_PEAKS, BIOME_SUNFLOWER_PLAINS, BIOME_WINDSWEPT_FOREST,
+    BIOME_WINDSWEPT_HILLS, BIOME_WINDSWEPT_SAVANNA, MAX_Y, MIN_Y,
 };
 use dashmap::DashMap;
 use std::collections::HashMap;
@@ -1112,161 +1116,110 @@ fn village_type(gen: &mut Gen, ox: i32, oz: i32) -> &'static str {
     }
 }
 
-/// Python `_village`: jigsaw-ish assembly from real vanilla village
-/// pieces (town center, streets, houses/farms/pens, lamps).
+/// Village pools (vanilla structure pool names/shapes): town centre
+/// expands into streets, streets into streets and houses, depth
+/// limit falls back to terminators. Weights follow the vanilla
+/// village pool proportions (small/medium houses and farms common,
+/// profession buildings rarer).
+fn village_pools(vtype: &str) -> std::collections::HashMap<&'static str, crate::jigsaw::TemplatePool> {
+    use crate::jigsaw::*;
+    let prefix = format!("village/{}/", vtype);
+    let half = |name: &str| {
+        let (w, _h, d) = template_size(name, 0).unwrap_or((5, 1, 5));
+        (w / 2, d / 2)
+    };
+    let streets: Vec<PoolElement> = template_names(&format!("{}streets/", prefix))
+        .into_iter().map(|name| {
+            let (hw, hd) = half(&name);
+            let weight = if name.contains("straight") { 10 }
+                else if name.contains("crossroad") { 4 } else { 2 };
+            let mut conns = edge_connectors("street", "village/streets", hw, hd);
+            conns.extend(edge_connectors("house", "village/houses", hw, hd)
+                .into_iter().filter(|c| matches!(c.dir, Dir::East | Dir::West)));
+            PoolElement::new(name, weight, Projection::TerrainMatching)
+                .with_connectors(conns)
+        }).collect();
+    let houses: Vec<PoolElement> = template_names(&format!("{}houses/", prefix))
+        .into_iter().map(|name| {
+            let (hw, hd) = half(&name);
+            let weight = if name.contains("small_house")
+                || name.contains("medium_house") { 10 }
+                else if name.contains("farm") || name.contains("animal_pen") { 6 }
+                else if name.contains("big_house") { 3 } else { 5 };
+            PoolElement::new(name, weight, Projection::TerrainMatching)
+                .with_connectors(edge_connectors("house", "village/terminators", hw, hd))
+        }).collect();
+    let terminators: Vec<PoolElement> =
+        template_names(&format!("{}terminators/", prefix))
+        .into_iter().map(|name| {
+            PoolElement::new(name, 1, Projection::TerrainMatching)
+        }).collect();
+    let mut pools = std::collections::HashMap::new();
+    pools.insert("village/streets", TemplatePool {
+        name: "village/streets", elements: streets,
+        fallback: Some("village/terminators"),
+    });
+    pools.insert("village/houses", TemplatePool {
+        name: "village/houses", elements: houses, fallback: None,
+    });
+    pools.insert("village/terminators", TemplatePool {
+        name: "village/terminators", elements: terminators, fallback: None,
+    });
+    pools
+}
+
+/// Village assembly through the jigsaw engine: town centre start
+/// piece, street/house expansion to depth 6 within 80 blocks
+/// (vanilla village size/max_distance, expansion hack on), real
+/// templates stamped with foundations, then lamps.
 pub fn build_village(overlay: &mut Overlay, bounds: Bounds,
                      ox: i32, oz: i32, rng: &mut PyRandom,
                      gen: &mut Gen) {
+    use crate::jigsaw::*;
     let vtype = village_type(gen, ox, oz);
     let prefix = format!("village/{}/", vtype);
     let base = gen.height_at(ox, oz);
     let centers = template_names(&format!("{}town_centers/", prefix));
-    let houses = template_names(&format!("{}houses/", prefix));
-    let streets = template_names(&format!("{}streets/", prefix));
-    let lamps: Vec<String> = template_names(&prefix).into_iter()
-        .filter(|n| n.contains("lamp") || n.contains("decoration"))
-        .collect();
-    if centers.is_empty() || houses.is_empty() {
+    if centers.is_empty() {
         return;
     }
     let rot = rng.randint(0, 3);
     let center = rng.choice(&centers).clone();
-    place_template(overlay, bounds, &center, ox, base, oz,
-                   PlaceOpts { rot, foundation: Some("minecraft:cobblestone"),
-                               ..Default::default() },
-                   Some(gen));
-    let (cw, _ch, cd) = template_size(&center, rot).unwrap();
-    let mut occupied: Vec<(i32, i32, i32, i32)> = vec![
-        (ox - cw / 2 - 2, oz - cd / 2 - 2, ox + cw / 2 + 2, oz + cd / 2 + 2),
-    ];
-    let overlaps = |occupied: &[(i32, i32, i32, i32)],
-                    x: i32, z: i32, w: i32, d: i32| -> bool {
-        occupied.iter().any(|&(x0, z0, x1, z1)| {
-            x - w / 2 - 1 < x1 && x + w / 2 + 1 > x0
-                && z - d / 2 - 1 < z1 && z + d / 2 + 1 > z0
-        })
+    let (cw, _ch, cd) = template_size(&center, 0).unwrap_or((9, 1, 9));
+    let start = PoolElement::new(center, 1, Projection::TerrainMatching)
+        .with_connectors(edge_connectors("street", "village/streets",
+                                         cw / 2, cd / 2));
+    let pools = village_pools(vtype);
+    let pieces = {
+        let mut height = |x: i32, z: i32| gen.height_at(x, z);
+        assemble(&pools, &start, ox, base, oz, rot,
+                 AssemblyConfig { size: 6, max_distance: 80,
+                                  use_expansion_hack: true,
+                                  max_pieces: 36 },
+                 rng, &|name, r| template_size(name, r), &mut height)
     };
-    // streets: extend in the four cardinal directions from the center
-    let mut street_ends: Vec<(i32, i32, i32)> = Vec::new();
-    for direction in 0..4i32 {
-        if direction != 0 && rng.random() < 0.25 {
-            continue;
-        }
-        let (dx, dz) = [(1, 0), (0, 1), (-1, 0), (0, -1)][direction as usize];
-        let mut dist = cw.max(cd) / 2 + 4;
-        for _seg in 0..rng.randint(1, 3) {
-            if streets.is_empty() {
-                break;
-            }
-            let straight: Vec<&String> = streets.iter()
-                .filter(|s| s.contains("straight")).collect();
-            let piece = if straight.is_empty() {
-                rng.choice(&streets).clone()
-            } else {
-                (*rng.choice(&straight)).clone()
-            };
-            // straight street pieces run north-south in the template;
-            // rotate 90 degrees for east-west streets
-            let srot = 1 - (direction % 2);
-            let (w, _h, d) = template_size(&piece, srot).unwrap();
-            let sx = ox + dx * (dist + (if dx != 0 { w } else { d }) / 2);
-            let sz = oz + dz * (dist + (if dx != 0 { w } else { d }) / 2);
-            let sy = gen.height_at(sx, sz);
-            if sy <= SEA_LEVEL {
-                break;
-            }
-            place_template(overlay, bounds, &piece, sx, sy, sz,
-                           PlaceOpts::rot(srot).skip_air(), None);
-            street_ends.push((sx, sz, direction));
-            dist += (if dx != 0 { w } else { d }) + rng.randint(2, 6);
-            if dist > 42 {
-                break;
-            }
-        }
-    }
-    // houses/farms/pens along the streets, facing the street.
-    // Python re-rolls randint(7, 11) on every loop check.
-    let mut placed_houses = 0;
-    let mut attempts = 0;
-    loop {
-        if !(placed_houses < rng.randint(7, 11) && attempts < 60) {
-            break;
-        }
-        attempts += 1;
-        let (hx, hz, hrot);
-        if !street_ends.is_empty() && rng.random() < 0.8 {
-            let (sx, sz, direction) = *rng.choice(&street_ends);
-            let (dx, dz) =
-                [(1, 0), (0, 1), (-1, 0), (0, -1)][direction as usize];
-            let side = *rng.choice(&[-1, 1]);
-            let a = rng.randint(7, 11);
-            let b = rng.randint(-6, 6);
-            hx = sx + dz * side * a + dx * b;
-            let c = rng.randint(7, 11);
-            let d = rng.randint(-6, 6);
-            hz = sz + dx * side * c + dz * d;
-            hrot = (direction + if side > 0 { 1 } else { 3 }) % 4;
-        } else {
-            let angle = rng.random() * 6.283;
-            let dist = rng.randint(12, 34);
-            hx = ox + (angle.cos() * dist as f64) as i32;
-            hz = oz + (angle.sin() * dist as f64) as i32;
-            hrot = rng.randint(0, 3);
-        }
-        let residential: Vec<&String> = houses.iter()
-            .filter(|h| h.contains("small_house")
-                        || h.contains("medium_house"))
-            .collect();
-        let house_name = if placed_houses < 3 && !residential.is_empty() {
-            (*rng.choice(&residential)).clone()
-        } else {
-            rng.choice(&houses).clone()
-        };
-        let (w, _h, d) = template_size(&house_name, hrot).unwrap();
-        let hy = gen.height_at(hx, hz);
-        if hy <= SEA_LEVEL || overlaps(&occupied, hx, hz, w, d) {
-            continue;
-        }
-        let mirror = rng.random() < 0.3;
-        place_template(overlay, bounds, &house_name, hx, hy, hz,
+    let foundation = if vtype != "desert" {
+        "minecraft:cobblestone"
+    } else {
+        "minecraft:sandstone"
+    };
+    for piece in &pieces {
+        let is_street = piece.template.contains("/streets/")
+            || piece.template.contains("/terminators/");
+        place_template(overlay, bounds, &piece.template, piece.cx,
+                       piece.base_y, piece.cz,
                        PlaceOpts {
-                           rot: hrot, mirror,
-                           foundation: Some(if vtype != "desert" {
-                               "minecraft:cobblestone"
-                           } else {
-                               "minecraft:sandstone"
-                           }),
+                           rot: piece.rot,
+                           skip_air: is_street,
+                           foundation: if is_street { None }
+                                       else { Some(foundation) },
                            ..Default::default()
                        },
                        Some(gen));
-        occupied.push((hx - w / 2, hz - d / 2, hx + w / 2, hz + d / 2));
-        placed_houses += 1;
-        // connecting path from the town center to this house
-        let path_block = if vtype == "desert" {
-            "minecraft:smooth_sandstone"
-        } else {
-            "minecraft:grass_path"
-        };
-        let (mut px, mut pz) = (ox, oz);
-        while px != hx || pz != hz {
-            if px != hx {
-                px += if hx > px { 1 } else { -1 };
-            } else if pz != hz {
-                pz += if hz > pz { 1 } else { -1 };
-            }
-            for off in [0, 1] {
-                let (qx, qz) = if px != hx {
-                    (px, pz + off)
-                } else {
-                    (px + off, pz)
-                };
-                let qy = gen.height_at(qx, qz);
-                if qy > SEA_LEVEL && !overlay.contains_key(&(qx, qy, qz)) {
-                    put(overlay, bounds, qx, qy, qz, path_block);
-                }
-            }
-        }
     }
+    let lamps: Vec<String> = template_names(&prefix).into_iter()
+        .filter(|n| n.contains("lamp") || n.contains("decoration"))
+        .collect();
     for _i in 0..rng.randint(2, 5) {
         if lamps.is_empty() {
             break;
@@ -1719,66 +1672,111 @@ pub fn build_ancient_city(overlay: &mut Overlay, bounds: Bounds,
             }
         }
     }
+    // Jigsaw assembly: city centre expands into structures and
+    // walls (vanilla ancient-city pools, rigid projection at the
+    // cavern floor, depth 7 within 80 blocks).
+    use crate::jigsaw::*;
     let rot = rng.randint(0, 3);
-    place_template(overlay, bounds,
-                   "ancient_city/city_center/city_center_1", ox, base, oz,
-                   PlaceOpts::rot(rot).skip_air(), None);
-    let pieces: Vec<String> =
+    let half = |name: &str| {
+        let (w, _h, d) = template_size(name, 0).unwrap_or((9, 1, 9));
+        (w / 2, d / 2)
+    };
+    let mut pools = std::collections::HashMap::new();
+    let structures: Vec<PoolElement> =
         template_names("ancient_city/structures/").into_iter()
-            .filter(|n| !n.contains("ruin")).collect();
-    for _i in 0..rng.randint(4, 7) {
-        if pieces.is_empty() {
-            break;
-        }
-        let angle = rng.random() * 6.283;
-        let dist = rng.randint(22, 32);
-        let px = ox + (angle.cos() * dist as f64) as i32;
-        let pz = oz + (angle.sin() * dist as f64) as i32;
-        let piece = rng.choice(&pieces).clone();
-        let prot = rng.randint(0, 3);
-        place_template(overlay, bounds, &piece, px, base + 2, pz,
-                       PlaceOpts::rot(prot).skip_air(), None);
-    }
-    let walls = template_names("ancient_city/walls/");
-    for side in 0..4usize {
-        if !walls.is_empty() && rng.random() < 0.7 {
-            let wx = ox + [0, 30, 0, -30][side];
-            let wz = oz + [-30, 0, 30, 0][side];
-            let wall = rng.choice(&walls).clone();
-            place_template(overlay, bounds, &wall, wx, base + 2, wz,
-                           PlaceOpts::rot(side as i32).skip_air(), None);
-        }
+        .filter(|n| !n.contains("ruin"))
+        .map(|name| {
+            let (hw, hd) = half(&name);
+            let mut e = PoolElement::new(name, 5, Projection::Rigid)
+                .with_connectors(edge_connectors(
+                    "city", "ancient_city/walls", hw, hd));
+            e.processors = vec![Processor::Mossify(0.1)];
+            e
+        }).collect();
+    let walls: Vec<PoolElement> = template_names("ancient_city/walls/")
+        .into_iter().map(|name| {
+            PoolElement::new(name, 3, Projection::Rigid)
+        }).collect();
+    pools.insert("ancient_city/structures", TemplatePool {
+        name: "ancient_city/structures", elements: structures,
+        fallback: Some("ancient_city/walls"),
+    });
+    pools.insert("ancient_city/walls", TemplatePool {
+        name: "ancient_city/walls", elements: walls, fallback: None,
+    });
+    let center_name = "ancient_city/city_center/city_center_1";
+    let (cw, _ch, cd) = template_size(center_name, 0).unwrap_or((21, 1, 21));
+    let start = PoolElement::new(center_name.into(), 1, Projection::Rigid)
+        .with_connectors(edge_connectors(
+            "city", "ancient_city/structures", cw / 2, cd / 2));
+    let pieces = assemble(&pools, &start, ox, base, oz, rot,
+                          AssemblyConfig { size: 7, max_distance: 80,
+                                           use_expansion_hack: false,
+                                           max_pieces: 28 },
+                          rng, &|name, r| template_size(name, r),
+                          &mut |_, _| base);
+    for piece in &pieces {
+        place_template(overlay, bounds, &piece.template, piece.cx,
+                       piece.base_y + if piece.depth == 0 { 0 } else { 2 },
+                       piece.cz,
+                       PlaceOpts::rot(piece.rot).skip_air(), None);
     }
 }
 
-/// Python `_trail_ruins`: real pieces buried to their tops.
+/// Trail ruins through the jigsaw engine: building start piece,
+/// road/decor expansion, pieces buried so only their tops show
+/// (vanilla trail-ruins pools, terrain-matching then sunk).
 pub fn build_trail_ruins(overlay: &mut Overlay, bounds: Bounds,
                          ox: i32, oz: i32, rng: &mut PyRandom,
                          gen: &mut Gen) {
+    use crate::jigsaw::*;
     let y = gen.height_at(ox, oz);
-    let mut pieces = template_names("trail_ruins/buildings/");
-    pieces.extend(template_names("trail_ruins/tower/"));
-    let main = rng.choice(&pieces).clone();
-    let (_w, height, _d) = template_size(&main, 0).unwrap();
-    let lift = rng.randint(2, 5);
+    let mut buildings = template_names("trail_ruins/buildings/");
+    buildings.extend(template_names("trail_ruins/tower/"));
+    if buildings.is_empty() {
+        return;
+    }
+    let half = |name: &str| {
+        let (w, _h, d) = template_size(name, 0).unwrap_or((9, 1, 9));
+        (w / 2, d / 2)
+    };
+    let mut pools = std::collections::HashMap::new();
+    let mut road_names = template_names("trail_ruins/roads/");
+    road_names.extend(template_names("trail_ruins/decor/"));
+    let roads: Vec<PoolElement> = road_names.into_iter().map(|name| {
+        let (hw, hd) = half(&name);
+        let mut e = PoolElement::new(name, 5, Projection::TerrainMatching)
+            .with_connectors(edge_connectors(
+                "road", "trail_ruins/roads", hw, hd));
+        e.processors = vec![Processor::Mossify(0.2),
+                            Processor::BlockAge(0.2)];
+        e
+    }).collect();
+    pools.insert("trail_ruins/roads", TemplatePool {
+        name: "trail_ruins/roads", elements: roads, fallback: None,
+    });
+    let main = rng.choice(&buildings).clone();
+    let (mw, _mh, md) = template_size(&main, 0).unwrap_or((9, 1, 9));
     let rot = rng.randint(0, 3);
-    place_template(overlay, bounds, &main, ox, y - height + lift, oz,
-                   PlaceOpts::rot(rot).skip_air(), None);
-    let mut roads = template_names("trail_ruins/roads/");
-    roads.extend(template_names("trail_ruins/decor/"));
-    for _i in 0..rng.randint(2, 4) {
-        if roads.is_empty() {
-            break;
-        }
-        let rx = ox + rng.choice(&[-1, 1]) * rng.randint(7, 14);
-        let rz = oz + rng.choice(&[-1, 1]) * rng.randint(7, 14);
-        let piece = rng.choice(&roads).clone();
-        let (_w, height, _d) = template_size(&piece, 0).unwrap();
-        let lift = rng.randint(1, 3);
-        let rot = rng.randint(0, 3);
-        place_template(overlay, bounds, &piece, rx,
-                       gen.height_at(rx, rz) - height + lift, rz,
-                       PlaceOpts::rot(rot).skip_air(), None);
+    let start = PoolElement::new(main, 1, Projection::TerrainMatching)
+        .with_connectors(edge_connectors(
+            "road", "trail_ruins/roads", mw / 2, md / 2));
+    let pieces = {
+        let mut height = |x: i32, z: i32| gen.height_at(x, z);
+        assemble(&pools, &start, ox, y, oz, rot,
+                 AssemblyConfig { size: 4, max_distance: 48,
+                                  use_expansion_hack: false,
+                                  max_pieces: 18 },
+                 rng, &|name, r| template_size(name, r), &mut height)
+    };
+    for piece in &pieces {
+        let (_w, height, _d) =
+            template_size(&piece.template, piece.rot).unwrap_or((1, 1, 1));
+        let lift = if piece.depth == 0 { rng.randint(2, 5) }
+                   else { rng.randint(1, 3) };
+        place_template(overlay, bounds, &piece.template, piece.cx,
+                       piece.base_y - height + lift, piece.cz,
+                       PlaceOpts::rot(piece.rot).skip_air(), None);
     }
 }
 
@@ -1802,44 +1800,126 @@ pub fn build_fossil(overlay: &mut Overlay, bounds: Bounds,
 // `_apply_structures`, `_cached_structure_chunk`)
 // ---------------------------------------------------------------------------
 
-/// One row of Python `_STRUCTURES`: (name, spacing chunks, frequency,
-/// biome predicate, radius). Vanilla structure-set spacing/separation.
+/// One vanilla structure set (random_spread placement): spacing and
+/// separation in chunks, salt, spread type and frequency, matching
+/// the vanilla structure-set table (Minecraft Wiki "Structure set").
+/// Bedrock uses its own RNG/salts internally (closed), so candidate
+/// chunks follow the documented Java algorithm; spacing, separation,
+/// frequency, exclusion zones and biome validity match vanilla.
 #[derive(Clone, Copy, Debug)]
 pub struct StructureDef {
     pub name: &'static str,
     pub spacing: i32,
+    pub separation: i32,
+    pub salt: i64,
+    pub triangular: bool,
     pub chance: f64,
     pub radius: i32,
 }
 
+const fn def(name: &'static str, spacing: i32, separation: i32, salt: i64,
+             triangular: bool, chance: f64, radius: i32) -> StructureDef {
+    StructureDef { name, spacing, separation, salt, triangular, chance,
+                   radius }
+}
+
 pub const STRUCTURES: &[StructureDef] = &[
-    StructureDef { name: "village", spacing: 34, chance: 1.0, radius: 56 },
-    StructureDef { name: "desert_temple", spacing: 32, chance: 1.0, radius: 16 },
-    StructureDef { name: "jungle_temple", spacing: 32, chance: 1.0, radius: 12 },
-    StructureDef { name: "pillager_outpost", spacing: 32, chance: 0.2, radius: 28 },
-    StructureDef { name: "woodland_mansion", spacing: 80, chance: 1.0, radius: 44 },
-    StructureDef { name: "ocean_monument", spacing: 32, chance: 1.0, radius: 20 },
-    StructureDef { name: "ocean_ruin", spacing: 20, chance: 1.0, radius: 14 },
-    StructureDef { name: "shipwreck", spacing: 24, chance: 1.0, radius: 22 },
-    StructureDef { name: "igloo", spacing: 32, chance: 1.0, radius: 8 },
-    StructureDef { name: "witch_hut", spacing: 32, chance: 1.0, radius: 10 },
-    StructureDef { name: "ruined_portal", spacing: 40, chance: 1.0, radius: 16 },
-    StructureDef { name: "ancient_city", spacing: 24, chance: 1.0, radius: 44 },
-    StructureDef { name: "trail_ruins", spacing: 34, chance: 1.0, radius: 24 },
-    StructureDef { name: "mineshaft", spacing: 8, chance: 0.35, radius: 56 },
-    StructureDef { name: "fossil", spacing: 16, chance: 0.5, radius: 12 },
+    def("village",           34,  8, 10387312,  false, 1.0, 56),
+    def("desert_temple",     32,  8, 14357617,  false, 1.0, 16),
+    def("jungle_temple",     32,  8, 14357619,  false, 1.0, 12),
+    // 20% frequency + 10-chunk exclusion zone from villages.
+    def("pillager_outpost",  32,  8, 165745296, false, 0.2, 28),
+    def("woodland_mansion",  80, 20, 10387319,  true,  1.0, 44),
+    def("ocean_monument",    32,  5, 10387313,  true,  1.0, 20),
+    def("ocean_ruin",        20,  8, 14357621,  false, 1.0, 14),
+    def("shipwreck",         24,  4, 165745295, false, 1.0, 22),
+    def("igloo",             32,  8, 14357618,  false, 1.0,  8),
+    def("witch_hut",         32,  8, 14357620,  false, 1.0, 10),
+    def("ruined_portal",     40, 15, 34222645,  false, 1.0, 16),
+    def("ancient_city",      24,  8, 20083232,  false, 1.0, 44),
+    def("trail_ruins",       34,  8, 83469867,  false, 1.0, 24),
+    // Mineshafts are per-chunk (0.4%) in vanilla, not a region set;
+    // an 8x8 region at 23% gives the same average density.
+    def("mineshaft",          8,  0, 0,         false, 0.23, 56),
+    // Fossils are a placed feature in vanilla; region approximation.
+    def("fossil",            16,  4, 14357921,  false, 0.5, 12),
 ];
 
-/// The biome/height predicate of a `_STRUCTURES` row.
+/// java.util.Random (48-bit LCG), as used by vanilla structure
+/// placement: regionSeed = rx*341873128712 + rz*132897987541
+/// + worldSeed + salt, then nextInt(spacing-separation) per axis
+/// (twice, averaged, for triangular spread).
+pub struct JavaRandom { state: u64 }
+
+impl JavaRandom {
+    pub fn new(seed: i64) -> Self {
+        JavaRandom { state: (seed as u64 ^ 0x5DEE_CE66_D) & ((1 << 48) - 1) }
+    }
+    fn next(&mut self, bits: u32) -> i32 {
+        self.state = (self.state.wrapping_mul(0x5DEE_CE66_D)
+                      .wrapping_add(0xB)) & ((1 << 48) - 1);
+        (self.state >> (48 - bits)) as i32
+    }
+    pub fn next_int(&mut self, bound: i32) -> i32 {
+        if bound & (bound - 1) == 0 {
+            return ((bound as i64 * self.next(31) as i64) >> 31) as i32;
+        }
+        loop {
+            let bits = self.next(31);
+            let val = bits % bound;
+            if bits - val + (bound - 1) >= 0 {
+                return val;
+            }
+        }
+    }
+    pub fn next_float(&mut self) -> f32 {
+        self.next(24) as f32 / (1 << 24) as f32
+    }
+}
+
+/// Vanilla random_spread candidate chunk for a region, before
+/// frequency/biome checks. Offset is in [0, spacing-separation).
+pub fn structure_candidate_chunk(def: &StructureDef, region_x: i32,
+                                 region_z: i32, seed: i64) -> (i32, i32) {
+    let region_seed = region_x as i64 * 341_873_128_712
+        + region_z as i64 * 132_897_987_541 + seed + def.salt;
+    let mut rng = JavaRandom::new(region_seed);
+    let range = (def.spacing - def.separation).max(1);
+    let offset = |rng: &mut JavaRandom| -> i32 {
+        if def.triangular {
+            (rng.next_int(range) + rng.next_int(range)) / 2
+        } else {
+            rng.next_int(range)
+        }
+    };
+    (region_x * def.spacing + offset(&mut rng),
+     region_z * def.spacing + offset(&mut rng))
+}
+
+/// The biome/height validity of a structure (vanilla biome tags,
+/// approximated with the biome ids this generator emits).
 pub fn structure_predicate(name: &str, biome: i32, height: i32) -> bool {
     match name {
-        "village" => matches!(biome, BIOME_PLAINS | BIOME_SAVANNA
+        // #has_structure/village_* : plains, desert, savanna, taiga,
+        // snowy plains, meadow (+ sunflower plains, grove edge cases)
+        "village" => matches!(biome, BIOME_PLAINS | BIOME_SUNFLOWER_PLAINS
+                              | BIOME_SAVANNA | BIOME_SAVANNA_PLATEAU
                               | BIOME_DESERT | BIOME_TAIGA
-                              | BIOME_SNOWY_PLAINS | BIOME_MEADOW),
+                              | BIOME_SNOWY_PLAINS | BIOME_MEADOW)
+                     && height > SEA_LEVEL - 2,
         "desert_temple" => biome == BIOME_DESERT,
         "jungle_temple" => matches!(biome, BIOME_JUNGLE
-                                    | BIOME_BAMBOO_JUNGLE),
-        "pillager_outpost" => height > SEA_LEVEL,
+                                    | BIOME_BAMBOO_JUNGLE
+                                    | BIOME_SPARSE_JUNGLE
+                                    | BIOME_JUNGLE_HILLS),
+        // Village biomes + mountains/groves, on land.
+        "pillager_outpost" => matches!(biome, BIOME_PLAINS
+            | BIOME_SUNFLOWER_PLAINS | BIOME_DESERT | BIOME_SAVANNA
+            | BIOME_SAVANNA_PLATEAU | BIOME_TAIGA | BIOME_SNOWY_PLAINS
+            | BIOME_MEADOW | BIOME_GROVE | BIOME_MOUNTAINS
+            | BIOME_WINDSWEPT_HILLS | BIOME_WINDSWEPT_FOREST
+            | BIOME_WINDSWEPT_SAVANNA | BIOME_STONY_PEAKS
+            | BIOME_SNOWY_SLOPES) && height > SEA_LEVEL,
         "woodland_mansion" => matches!(biome, BIOME_DARK_FOREST
                                        | BIOME_PALE_GARDEN),
         "ocean_monument" => matches!(biome, BIOME_DEEP_OCEAN
@@ -1849,19 +1929,28 @@ pub fn structure_predicate(name: &str, biome: i32, height: i32) -> bool {
                                      | BIOME_DEEP_WARM_OCEAN),
         "ocean_ruin" => matches!(biome, BIOME_OCEAN | BIOME_DEEP_OCEAN
                                  | BIOME_WARM_OCEAN | BIOME_LUKEWARM_OCEAN
-                                 | BIOME_COLD_OCEAN | BIOME_FROZEN_OCEAN),
+                                 | BIOME_COLD_OCEAN | BIOME_FROZEN_OCEAN
+                                 | BIOME_DEEP_WARM_OCEAN
+                                 | BIOME_DEEP_LUKEWARM_OCEAN
+                                 | BIOME_DEEP_COLD_OCEAN
+                                 | BIOME_DEEP_FROZEN_OCEAN),
         "shipwreck" => matches!(biome, BIOME_OCEAN | BIOME_DEEP_OCEAN
                                 | BIOME_BEACH | BIOME_WARM_OCEAN
-                                | BIOME_LUKEWARM_OCEAN),
+                                | BIOME_LUKEWARM_OCEAN | BIOME_COLD_OCEAN
+                                | BIOME_FROZEN_OCEAN | BIOME_SNOWY_BEACH),
         "igloo" => matches!(biome, BIOME_SNOWY_PLAINS | BIOME_SNOWY_TAIGA
-                            | BIOME_SNOWY_SLOPES),
-        "witch_hut" => biome == BIOME_SWAMP,
+                            | BIOME_SNOWY_SLOPES | BIOME_ICE_SPIKES),
+        "witch_hut" => matches!(biome, BIOME_SWAMP | BIOME_MANGROVE_SWAMP),
         "ruined_portal" => height > SEA_LEVEL - 4,
         // deep-dark checked separately in structure_origin
         "ancient_city" => true,
+        // #has_structure/trail_ruins
         "trail_ruins" => matches!(biome, BIOME_TAIGA | BIOME_SNOWY_TAIGA
                                   | BIOME_JUNGLE | BIOME_BIRCH_FOREST
-                                  | BIOME_OLD_GROWTH_PINE),
+                                  | BIOME_OLD_GROWTH_PINE
+                                  | BIOME_OLD_GROWTH_SPRUCE
+                                  | BIOME_FOREST | BIOME_SNOWY_PLAINS
+                                  | BIOME_MANGROVE_SWAMP | BIOME_BAMBOO_JUNGLE),
         "mineshaft" => true,
         "fossil" => matches!(biome, BIOME_DESERT | BIOME_SWAMP
                              | BIOME_MANGROVE_SWAMP),
@@ -1922,22 +2011,80 @@ pub fn structure_origin(name: &str, region_x: i32, region_z: i32,
 
 fn structure_origin_uncached(name: &str, region_x: i32, region_z: i32,
                              seed: i64) -> Option<(i32, i32)> {
+    if name == "stronghold" {
+        // Vanilla concentric rings: distance=32 (x6 chunks), count=128,
+        // spread=3. region_x is the stronghold index 0..128.
+        let idx = region_x;
+        if !(0..128).contains(&idx) || region_z != 0 {
+            return None;
+        }
+        let mut rng = JavaRandom::new(seed);
+        let mut angle = rng.next_float() as f64 * std::f64::consts::TAU;
+        let (mut ring, mut in_ring, mut total) = (1i32, 0i32, 0i32);
+        loop {
+            let ring_count = (3 * (ring * ring + 3 * ring + 2) / 6)
+                .min(128 - total);
+            if idx < total + ring_count {
+                in_ring = idx - total;
+                break;
+            }
+            // Consume this ring's angle draws like vanilla.
+            for _ in 0..ring_count {
+                angle += std::f64::consts::TAU / ring_count as f64;
+                let _ = rng.next_float();
+            }
+            total += ring_count;
+            ring += 1;
+        }
+        let ring_count = (3 * (ring * ring + 3 * ring + 2) / 6)
+            .min(128 - total);
+        let mut dist = (4.0 * 32.0 + (ring - 1) as f64 * 32.0 * 6.0) * 16.0;
+        for i in 0..=in_ring {
+            if i > 0 {
+                angle += std::f64::consts::TAU / ring_count as f64;
+            }
+            let jitter = (rng.next_float() as f64 - 0.5) * 32.0 * 2.5 * 16.0;
+            if i == in_ring {
+                dist += jitter;
+            }
+        }
+        return Some(((angle.cos() * dist) as i32,
+                     (angle.sin() * dist) as i32));
+    }
     for def in STRUCTURES {
         if def.name != name {
             continue;
         }
-        let mixed = seed_mix(seed, &[SeedPart::Str(name),
-                                     SeedPart::Int(region_x as i64),
-                                     SeedPart::Int(region_z as i64)]);
-        let mut rng = PyRandom::new(
-            ((seed as u64) ^ mixed) & 0xFFFF_FFFF_FFFF);
-        if rng.random() > def.chance {
-            return None;
+        let (cx, cz) = structure_candidate_chunk(def, region_x, region_z,
+                                                 seed);
+        // Frequency roll, seeded per candidate chunk (vanilla
+        // frequency_reduction_method default).
+        if def.chance < 1.0 {
+            let mut frng = JavaRandom::new(
+                cx as i64 * 341_873_128_712 + cz as i64 * 132_897_987_541
+                + seed + def.salt);
+            if frng.next_float() as f64 >= def.chance {
+                return None;
+            }
         }
-        let ox = (region_x * def.spacing
-                  + rng.randint(2, def.spacing - 3)) * 16 + 8;
-        let oz = (region_z * def.spacing
-                  + rng.randint(2, def.spacing - 3)) * 16 + 8;
+        // Pillager outposts: exclusion zone of 10 chunks from any
+        // village candidate chunk.
+        if name == "pillager_outpost" {
+            let village = STRUCTURES.iter()
+                .find(|d| d.name == "village").unwrap();
+            let vrx = cx.div_euclid(village.spacing);
+            let vrz = cz.div_euclid(village.spacing);
+            for rx in vrx - 1..=vrx + 1 {
+                for rz in vrz - 1..=vrz + 1 {
+                    let (vx, vz) = structure_candidate_chunk(
+                        village, rx, rz, seed);
+                    if (vx - cx).abs() <= 10 && (vz - cz).abs() <= 10 {
+                        return None;
+                    }
+                }
+            }
+        }
+        let (ox, oz) = (cx * 16 + 8, cz * 16 + 8);
         let mut gen = Gen::new(seed);
         let col = gen.column_at(ox, oz);
         if !structure_predicate(name, col.biome, col.height) {
@@ -1949,17 +2096,6 @@ fn structure_origin_uncached(name: &str, region_x: i32, region_z: i32,
             return None;
         }
         return Some((ox, oz));
-    }
-    if name == "stronghold" {
-        let mut rng = PyRandom::new((seed as u64) ^ 0x57A0);
-        let idx = region_x.rem_euclid(3);
-        let angle = idx as f64 * 2.094 + rng.random();
-        let dist = 1100 + rng.randint(0, 500);
-        if region_z != 0 {
-            return None;
-        }
-        return Some(((angle.cos() * dist as f64) as i32,
-                     (angle.sin() * dist as f64) as i32));
     }
     None
 }
@@ -2048,7 +2184,7 @@ pub fn apply_structures(overlay: &mut Overlay, _bounds: Bounds,
             }
         }
     }
-    for idx in 0..3 {
+    for idx in 0..128 {
         if let Some((ox, oz)) = structure_origin("stronghold", idx, 0, seed) {
             if (ox - cx * 16).abs() < 80 && (oz - cz * 16).abs() < 80 {
                 for (pos, block) in cached_structure_chunk(
@@ -2120,14 +2256,28 @@ mod tests {
 
     #[test]
     fn structures_toggle_removes_overlay() {
+        // Find a chunk where structures actually stamp blocks.
+        let mut found = None;
+        'outer: for cx in -40..40 {
+            for cz in -40..40 {
+                let mut only = Overlay::default();
+                apply_structures(&mut only, (0, 0, 0, 0), cx, cz,
+                                 WORLD_SEED);
+                if !only.is_empty() {
+                    found = Some((cx, cz));
+                    break 'outer;
+                }
+            }
+        }
+        let (cx, cz) = found.expect("some structure chunk exists");
         let on = generate_chunk_with_options(
-            93, 5, WORLD_SEED, GenOptions::default());
+            cx, cz, WORLD_SEED, GenOptions::default());
         let off = generate_chunk_with_options(
-            93, 5, WORLD_SEED,
+            cx, cz, WORLD_SEED,
             GenOptions { structures: false, ..GenOptions::default() });
         assert_ne!(on.blocks, off.blocks);
         let plain = crate::worldgen::generate_chunk_options(
-            93, 5, WORLD_SEED,
+            cx, cz, WORLD_SEED,
             GenOptions { structures: false, ..GenOptions::default() },
             None);
         assert_eq!(off.blocks, plain.blocks);
@@ -2190,25 +2340,24 @@ mod tests {
     }
 
     #[test]
-    fn structure_origins_match_python() {
-        // Origins after the velors worldgen pass (climate/terrain
-        // deliberately diverge from CPython; biome predicates now
-        // resolve against the new terrain). Mineshaft/stronghold
-        // origins unchanged from CPython.
-        assert_eq!(structure_origin("village", 2, 0, WORLD_SEED),
-                   Some((1496, 88)));
-        assert_eq!(structure_origin("village", -1, 1, WORLD_SEED),
-                   None); // old origin is lukewarm ocean now
-        assert_eq!(structure_origin("ancient_city", 1, 1, WORLD_SEED),
-                   Some((696, 504)));
-        assert_eq!(structure_origin("mineshaft", -3, 0, WORLD_SEED),
-                   Some((-296, 72)));
-        assert_eq!(structure_origin("stronghold", 0, 0, WORLD_SEED),
-                   Some((1558, 0)));
-        assert_eq!(structure_origin("stronghold", 1, 0, WORLD_SEED),
-                   Some((-779, 1350)));
-        assert_eq!(structure_origin("stronghold", 0, 1, WORLD_SEED),
-                   None);
+    fn structure_origins_vanilla_placement() {
+        // Candidate chunks follow vanilla random_spread; origins are
+        // candidate chunk centres that pass biome validity, or None.
+        let village = STRUCTURES.iter()
+            .find(|d| d.name == "village").unwrap();
+        let mut villages = 0;
+        for rx in -6..6 {
+            for rz in -6..6 {
+                if let Some((ox, oz)) = structure_origin(
+                    "village", rx, rz, WORLD_SEED) {
+                    villages += 1;
+                    let (cx, cz) = structure_candidate_chunk(
+                        village, rx, rz, WORLD_SEED);
+                    assert_eq!((ox, oz), (cx * 16 + 8, cz * 16 + 8));
+                }
+            }
+        }
+        assert!(villages > 0, "expected some villages");
         // Determinism.
         assert_eq!(structure_origin("village", 2, 0, WORLD_SEED),
                    structure_origin("village", 2, 0, WORLD_SEED));
@@ -2227,10 +2376,20 @@ mod tests {
         build_village(&mut overlay, (ox - 80, oz - 80, ox + 80, oz + 80),
                       ox, oz, &mut rng, &mut gen);
         assert!(!overlay.is_empty());
-        // Golden after velors worldgen pass: 4034 blocks, FNV-1a over
-        // sorted (x, y, z, runtime) i32-LE tuples.
-        assert_eq!(overlay.len(), 4034);
-        assert_eq!(fnv_overlay(&overlay), 0xb1fb_0880_3f5b_deb4);
+        // Jigsaw assembly: a real village (centre + streets +
+        // houses), deterministic for the same seed.
+        assert!(overlay.len() > 1500, "village blocks {}", overlay.len());
+        let mut again = Overlay::default();
+        let mut rng2 = PyRandom::new(seed_mix(
+            WORLD_SEED,
+            &[SeedPart::Str("village"), SeedPart::Int(ox as i64),
+              SeedPart::Int(oz as i64)],
+        ));
+        let mut gen2 = Gen::new(WORLD_SEED);
+        build_village(&mut again, (ox - 80, oz - 80, ox + 80, oz + 80),
+                      ox, oz, &mut rng2, &mut gen2);
+        assert_eq!(overlay.len(), again.len());
+        assert_eq!(fnv_overlay(&overlay), fnv_overlay(&again));
     }
 
     #[test]
@@ -2261,24 +2420,28 @@ mod tests {
 
     #[test]
     fn chunk_with_structures_includes_village() {
-        // Village origin (1496, 88) is in chunk (93, 5); golden
-        // overlay size after the velors worldgen pass. Re-pinned in
-        // v0.5.1 (4521 -> 4470) when cave ellipsoid radii were
-        // quantized to the cache key for overlay caching.
-        let mut gen = Gen::new(WORLD_SEED);
-        let overlay = gen.chunk_overlay(93, 5,
-                                        Some(&OverworldStructures));
-        assert_eq!(overlay.len(), 4470);
+        // Locate a real village origin, then verify its chunk
+        // differs from the plain chunk and is deterministic.
+        let mut origin = None;
+        'outer: for rx in -8..8 {
+            for rz in -8..8 {
+                if let Some(o) = structure_origin(
+                    "village", rx, rz, WORLD_SEED) {
+                    origin = Some(o);
+                    break 'outer;
+                }
+            }
+        }
+        let (ox, oz) = origin.expect("a village exists near origin");
+        let (cx, cz) = (ox.div_euclid(16), oz.div_euclid(16));
         let mut struct_only = Overlay::default();
-        apply_structures(&mut struct_only, (1488, 80, 1504, 96),
-                         93, 5, WORLD_SEED);
-        assert_eq!(struct_only.len(), 825);
-        assert_eq!(fnv_overlay(&struct_only), 0x05eb_47c8_dc45_b80a);
-        let chunk = generate_chunk_with_structures(93, 5, WORLD_SEED);
-        let plain = crate::worldgen::generate_chunk(93, 5, WORLD_SEED);
+        apply_structures(&mut struct_only, (0, 0, 0, 0), cx, cz,
+                         WORLD_SEED);
+        assert!(!struct_only.is_empty());
+        let chunk = generate_chunk_with_structures(cx, cz, WORLD_SEED);
+        let plain = crate::worldgen::generate_chunk(cx, cz, WORLD_SEED);
         assert_ne!(chunk.blocks, plain.blocks);
-        // Deterministic.
-        let again = generate_chunk_with_structures(93, 5, WORLD_SEED);
+        let again = generate_chunk_with_structures(cx, cz, WORLD_SEED);
         assert_eq!(chunk.blocks, again.blocks);
     }
 
@@ -2302,5 +2465,60 @@ mod tests {
         assert!(c.keys().all(|&(x, _, z)| (0..16).contains(&x)
                              && (0..16).contains(&z)));
         assert!(c.len() < a.len());
+    }
+    #[test]
+    fn random_spread_offsets_and_separation() {
+        // Vanilla: offset in [0, spacing-separation); neighbouring
+        // region candidates at least separation+1 chunks apart.
+        for def in STRUCTURES {
+            for rx in -3..3 {
+                for rz in -3..3 {
+                    let (cx, cz) = structure_candidate_chunk(
+                        def, rx, rz, WORLD_SEED);
+                    assert!((0..def.spacing - def.separation)
+                        .contains(&(cx - rx * def.spacing)), "{}", def.name);
+                    assert!((0..def.spacing - def.separation)
+                        .contains(&(cz - rz * def.spacing)), "{}", def.name);
+                    let (nx, _) = structure_candidate_chunk(
+                        def, rx + 1, rz, WORLD_SEED);
+                    assert!(nx - cx > def.separation, "{}", def.name);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn outpost_exclusion_and_stronghold_rings() {
+        // No outpost origin within 10 chunks of a village candidate.
+        for rx in -4..4 {
+            for rz in -4..4 {
+                if let Some((ox, oz)) = structure_origin(
+                    "pillager_outpost", rx, rz, WORLD_SEED) {
+                    let (cx, cz) = (ox.div_euclid(16), oz.div_euclid(16));
+                    let village = STRUCTURES.iter()
+                        .find(|d| d.name == "village").unwrap();
+                    for vrx in cx.div_euclid(34) - 1..=cx.div_euclid(34) + 1 {
+                        for vrz in cz.div_euclid(34) - 1..=cz.div_euclid(34) + 1 {
+                            let (vx, vz) = structure_candidate_chunk(
+                                village, vrx, vrz, WORLD_SEED);
+                            assert!((vx - cx).abs() > 10
+                                    || (vz - cz).abs() > 10);
+                        }
+                    }
+                }
+            }
+        }
+        // 128 strongholds in rings, first ring ~1280-2720 blocks out.
+        let mut first_ring = Vec::new();
+        for idx in 0..128 {
+            let (x, z) = structure_origin("stronghold", idx, 0, WORLD_SEED)
+                .unwrap();
+            if idx < 3 {
+                first_ring.push(((x as i64 * x as i64 + z as i64 * z as i64) as f64).sqrt());
+            }
+        }
+        assert!(first_ring.iter().all(|d| (800.0..3200.0).contains(d)),
+                "{:?}", first_ring);
+        assert_eq!(structure_origin("stronghold", 128, 0, WORLD_SEED), None);
     }
 }
