@@ -1,3 +1,7 @@
+# velors v0.6.2
+
+Black-screen-on-join fix: spawn is lifted above the highest solid block of the assembled chunk so the camera cannot start inside terrain. Fresh native library verified in APK. Candidate for real-client phone test; if still black, send the in-app log.
+
 # velors v0.6.1
 
 Items/interaction corrective build on top of v0.6.0: see

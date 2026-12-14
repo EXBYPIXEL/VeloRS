@@ -206,7 +206,26 @@ impl World {
         let options = *self.options.read().unwrap();
         let (x, y, z) =
             Gen::with_options(self.seed, options).spawn_point();
-        (x as f32, y as f32, z as f32)
+        // Black-screen guard (0.6.1 real-client report): the column
+        // height used for spawn can disagree with the assembled
+        // chunk (density carving, tree/structure overlay), leaving
+        // the camera inside a solid block — first frame renders,
+        // then the screen goes black without a disconnect. Lift
+        // spawn above the highest solid block in the actual chunk
+        // column so feet/head are always in air.
+        let (bx, bz) = (x.floor() as i32, z.floor() as i32);
+        let mut safe_y = y as i32;
+        for yy in (safe_y - 2)..=320 {
+            let solid = |dy: i32| {
+                crate::entities::is_solid_block_name(
+                    &self.block_name(bx, dy, bz, 0))
+            };
+            if !solid(yy) && !solid(yy + 1) {
+                safe_y = yy;
+                break;
+            }
+        }
+        (x as f32, safe_y as f32, z as f32)
     }
 
     /// Apply reloaded generation toggles and drop cached chunks so
