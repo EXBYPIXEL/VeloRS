@@ -1261,6 +1261,45 @@ impl Game {
            entity_pool: Option<Arc<rayon::ThreadPool>>) -> Self {
         let world_spawn = world.spawn_point();
         let cfg = shared.config.read().unwrap().clone();
+        // Pre-generate the spawn area in the background: density
+        // generation is heavy enough on a phone that generating the
+        // join chunks on demand left the client on the black
+        // loading screen (fly buttons, no hotbar/joystick) long
+        // after PLAYER_SPAWN. Warm packets are cached in World, so
+        // the first join streams from cache.
+        {
+            let world = world.clone();
+            let radius = cfg.view_distance.clamp(2, 10);
+            let (scx, scz) = ((world_spawn.0 as i32).div_euclid(16),
+                              (world_spawn.2 as i32).div_euclid(16));
+            std::thread::Builder::new()
+                .name("velors-warmup".into())
+                .spawn(move || {
+                    let t = std::time::Instant::now();
+                    let mut keys = Vec::new();
+                    for dx in -radius..=radius {
+                        for dz in -radius..=radius {
+                            if dx * dx + dz * dz <= radius * radius + radius {
+                                keys.push((0, scx + dx, scz + dz));
+                            }
+                        }
+                    }
+                    keys.sort_by_key(|&(_, cx, cz)| {
+                        (cx - scx) * (cx - scx) + (cz - scz) * (cz - scz)
+                    });
+                    let n = keys.len();
+                    // Nearest-first in small batches so a player
+                    // joining mid-warmup still gets spawn chunks
+                    // from cache first.
+                    for batch in keys.chunks(12) {
+                        let _ = world.chunk_packets_parallel(batch);
+                    }
+                    log_line(format!(
+                        "[warmup] spawn area ready: {n} chunks in {:?}",
+                        t.elapsed()));
+                })
+                .ok();
+        }
         let mut worldborder = WorldBorder::default();
         if cfg.max_world_size > 0 {
             worldborder.size = cfg.max_world_size as f64;
@@ -2186,10 +2225,9 @@ impl Game {
         packets.push(mob_equipment_packet(state));
         packets.push(player_hotbar_packet(state));
         packets.push(creative_content_packet());
-        // Full recipe book (packets::crafting_data_packet): the
-        // client needs network recipe ids for crafting-grid
-        // previews and CraftRecipe stack actions.
-        packets.push(crafting_data_packet());
+        // CraftingData (~115KB recipe book) is sent after
+        // PLAYER_SPAWN (see send_chunks): in the pre-spawn burst it
+        // stalls the client on the black loading screen.
         packets.push(player_list_packet(state));
         packets.push(set_time_packet(world.time_of_day));
         packets.push(set_spawn_position_packet(world.spawn));
@@ -2214,6 +2252,8 @@ impl Game {
             player.chunks_sent = true;
             player.spawned = true;
             player.send_packet(play_status_packet(3)); // PLAYER_SPAWN
+            // Full recipe book after spawn (see pre-spawn note).
+            player.send_packet(crafting_data_packet());
             // Own skin again right after PLAYER_SPAWN (and again at
             // SetLocalPlayerAsInitialized): the pre-spawn PlayerList
             // copy can be dropped before the local player exists,

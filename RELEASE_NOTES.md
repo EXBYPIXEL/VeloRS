@@ -1,3 +1,11 @@
+# velors v0.6.4
+
+Black-screen join fix, round 2: spawn-area chunks pre-generated in
+the background at server start (wait for "[warmup] spawn area ready"
+in the log before joining), CraftingData moved after PLAYER_SPAWN.
+Abilities/adventure/metadata packets verified byte-identical to the
+working 0.5.1. Candidate for real-client phone test.
+
 # velors v0.6.3
 
 Black-screen-on-join fix: chunk generation/delivery was ~10x slower
