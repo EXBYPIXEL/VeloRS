@@ -1,3 +1,13 @@
+# velors v0.6.3
+
+Black-screen-on-join fix: chunk generation/delivery was ~10x slower
+than 0.5.1, leaving the client on the black loading screen without
+movement controls. Generation hot paths cached (density grid heights,
+quart climate/biome), streaming budget raised to 12 chunks/tick.
+Measured on desktop with the reported seed: first chunk 0.47s (was
+3.76s), all 137 chunks in 5.44s. Fresh native library verified in
+APK. Candidate for real-client phone test.
+
 # velors v0.6.2
 
 Black-screen-on-join fix: spawn is lifted above the highest solid block of the assembled chunk so the camera cannot start inside terrain. Fresh native library verified in APK. Candidate for real-client phone test; if still black, send the in-app log.
