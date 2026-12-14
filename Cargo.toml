@@ -1,6 +1,6 @@
 [package]
 name = "velors"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
 description = "velors — fast multithreaded Minecraft Bedrock 1.21.50 (protocol 766) server in Rust"
 license = "MIT"

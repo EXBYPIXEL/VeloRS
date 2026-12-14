@@ -16,7 +16,7 @@
 //! same convention as worldgen. Caches that Python kept in plain
 //! dicts are DashMaps here, so every public function is parallel-safe.
 
-use crate::config::SEA_LEVEL;
+use crate::config::{GenOptions, SEA_LEVEL};
 use crate::registry::{
     dimension_templates, registry, vanilla_templates, StateValue,
 };
@@ -2083,6 +2083,19 @@ pub fn generate_chunk_with_structures(cx: i32, cz: i32,
     generate_chunk_with(cx, cz, seed, Some(&OverworldStructures), None)
 }
 
+/// Overworld chunk honouring the modular generation toggles;
+/// structures are only overlaid when `options.structures` is on.
+pub fn generate_chunk_with_options(cx: i32, cz: i32, seed: i64,
+                                   options: GenOptions) -> ChunkData {
+    let hook: Option<&dyn crate::worldgen::StructureOverlay> =
+        if options.structures {
+            Some(&OverworldStructures)
+        } else {
+            None
+        };
+    crate::worldgen::generate_chunk_options(cx, cz, seed, options, hook)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2102,6 +2115,22 @@ mod tests {
             }
         }
         h
+    }
+
+
+    #[test]
+    fn structures_toggle_removes_overlay() {
+        let on = generate_chunk_with_options(
+            93, 5, WORLD_SEED, GenOptions::default());
+        let off = generate_chunk_with_options(
+            93, 5, WORLD_SEED,
+            GenOptions { structures: false, ..GenOptions::default() });
+        assert_ne!(on.blocks, off.blocks);
+        let plain = crate::worldgen::generate_chunk_options(
+            93, 5, WORLD_SEED,
+            GenOptions { structures: false, ..GenOptions::default() },
+            None);
+        assert_eq!(off.blocks, plain.blocks);
     }
 
     #[test]

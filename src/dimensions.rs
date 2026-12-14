@@ -1181,6 +1181,27 @@ pub fn dimension_generated_block(x: i32, y: i32, z: i32, dim: i32,
 /// Python's payload rule: 127 nether, max(63, overlay top) end).
 pub fn generate_dimension_chunk(cx: i32, cz: i32, dim: i32,
                                 seed: i64) -> ChunkData {
+    generate_dimension_chunk_options(cx, cz, dim, seed,
+                                     crate::config::GenOptions::default(),
+                                     true)
+}
+
+/// Dimension chunk honouring generation toggles: generation off /
+/// flat / void, or the dimension itself disabled, yields the same
+/// flat/void fallback as the overworld.
+pub fn generate_dimension_chunk_options(
+    cx: i32, cz: i32, dim: i32, seed: i64,
+    options: crate::config::GenOptions, dimension_enabled: bool,
+) -> ChunkData {
+    if !dimension_enabled || options.is_flat_or_void() {
+        let mut opts = options;
+        if !dimension_enabled {
+            opts.void = true;
+            opts.flat = false;
+        }
+        return crate::worldgen::Gen::with_options(seed, opts)
+            .generate_flat_or_void(cx, cz);
+    }
     let gen = Gen::new(seed);
     let overlay = dim_chunk_overlay(dim, cx, cz, seed);
     let rt_air = air_hash();

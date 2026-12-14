@@ -62,3 +62,22 @@ carry the real thread/module; buffered server lines are re-formatted
 for Android. Routing `server.rs::log_line` through `console::log`
 closes the seam and also enables a console command queue (`say`
 broadcast, in-game commands from the console).
+
+## Configuration & data layout (v0.4.0, Phase A)
+
+`src/config.rs` owns the operator surface: a 95-property
+`server.properties` (generated with comments from one property table so
+spec, rendered file and parser cannot drift), the data-directory layout
+(`plugins/ datapacks/ resource_packs/ behavior_packs/ worlds/ config/
+logs/ players/ crash-reports/`, each with a README), and live `/reload`.
+Loading order: defaults < server.properties < `VELORS_*` env < CLI
+(`velors [port] [--data-dir <path>]`); on Android the data directory is
+app-private storage passed from Java (`getFilesDir()` via JNI
+`nativeSetDataDir`). Modular toggles flow into the systems as typed
+options: `GenOptions` into worldgen/structures/dimensions, dedicated
+rayon pools sized by `chunk-generation-threads` / `entity-threads`,
+tokio workers by `network-threads`, and gameplay switches into the tick
+thread (mob AI, spawning, lighting, weather cycle, autosave snapshot).
+The live `Config` sits behind an `RwLock` in `Shared`; reload swaps it,
+flushes the chunk cache and re-derives gamerules/difficulty/whitelist,
+reporting restart-only properties by name.
