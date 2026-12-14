@@ -1,6 +1,6 @@
 [package]
 name = "velors"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
 description = "velors — fast multithreaded Minecraft Bedrock 1.21.50 (protocol 766) server in Rust"
 license = "MIT"
@@ -31,6 +31,11 @@ flume = "0.11"
 flate2 = "1"
 parking_lot = "0.12"
 socket2 = "0.6"
+# Plugin API (Phase B): JSON payloads shared by all transports,
+# TOML manifests/config, native cdylib loading (trusted Rust plugins).
+serde_json = "1"
+toml = "0.8"
+libloading = "0.8"
 
 # Desktop-only console line editing (Pumpkin-style rustyline console).
 # Excluded on Android so the APK build is completely unaffected.

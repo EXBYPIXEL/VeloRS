@@ -1,0 +1,20 @@
+id = "hello-php"
+name = "Hello (PHP)"
+version = "1.0.0"
+api = "0.1"
+authors = ["EXBY"]
+description = "Example PHP plugin: join/chat/block-break/command/scheduler"
+
+[runtime]
+kind = "subprocess"
+entry = "main.php"
+
+[[commands]]
+name = "hello"
+description = "Say hello from the plugin"
+usage = "/hello [message]"
+params = ["message:message:optional"]
+
+[permissions."hello.use"]
+description = "Use /hello"
+default = "everyone"

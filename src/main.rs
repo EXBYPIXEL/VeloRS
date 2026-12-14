@@ -99,6 +99,15 @@ fn execute(line: &str, handle: &ServerHandle, config: &Config) -> bool {
             console::log(Level::Info, summary);
             true
         }
+        "plugins" | "pl" => {
+            let argv: Vec<String> =
+                args.split_whitespace().map(str::to_string).collect();
+            let out = handle.plugins_command(argv);
+            for line in out.lines() {
+                console::log(Level::Info, line.to_string());
+            }
+            true
+        }
         "stop" => {
             console::log(Level::Info, "Stopping velors server...");
             handle.shutdown();

@@ -1,0 +1,20 @@
+id = "hello-rust"
+name = "Hello (Rust)"
+version = "1.0.0"
+api = "0.1"
+authors = ["EXBY"]
+description = "Example Rust native plugin: join/chat/block-break/command/scheduler"
+
+[runtime]
+kind = "native"
+entry = "libhello_rust.so"
+
+[[commands]]
+name = "hello"
+description = "Say hello from the plugin"
+usage = "/hello [message]"
+params = ["message:message:optional"]
+
+[permissions."hello.use"]
+description = "Use /hello"
+default = "everyone"

@@ -309,7 +309,7 @@ pub const PROPERTIES: &[(&str, &str, &str)] = &[
     ("Modules (modular toggles)", "entities-enabled", "Item/projectile/XP-orb entity ticking (mob AI has its own toggle)."),
     ("Modules (modular toggles)", "nether-enabled", "Nether dimension. Off = nether chunks generate as void."),
     ("Modules (modular toggles)", "end-enabled", "The End dimension. Off = end chunks generate as void."),
-    ("Modules (modular toggles)", "plugins-enabled", "Scan plugins/ at startup/reload (plugin runtime itself is a later phase)."),
+    ("Modules (modular toggles)", "plugins-enabled", "Load plugins from plugins/ at startup (Rust/Python/Go/PHP, see docs/PLUGINS.md). Manage with /plugins."),
     ("Modules (modular toggles)", "datapacks-enabled", "Scan datapacks/ at startup/reload (datapack loading is a later phase)."),
     ("Modules (modular toggles)", "resource-packs-enabled", "Scan resource_packs/ at startup/reload (pack sending is a later phase)."),
     ("Modules (modular toggles)", "behavior-packs-enabled", "Scan behavior_packs/ at startup/reload (pack loading is a later phase)."),
@@ -756,10 +756,12 @@ fn canonical_key(key: &str) -> &str {
 /// (folder, README text) created on every startup when missing.
 pub const LAYOUT_FOLDERS: &[(&str, &str)] = &[
     ("plugins",
-     "# plugins/\n\nDrop velors plugins here. The folder is scanned at \
-      startup and on /reload and the count is logged; the plugin \
-      runtime itself lands in a later phase, so files here do not \
-      execute yet. Disable scanning with plugins-enabled=false.\n"),
+     "# plugins/\n\nDrop velors plugins here: one folder per plugin \
+      with velors-plugin.toml (Rust native, or Python/Go/PHP \
+      subprocess). Loaded at startup; manage in-game or from the \
+      console with /plugins [list|info|enable|disable|reload]. \
+      Examples: examples/plugins/ in the repo. Docs: docs/PLUGINS.md. \
+      Disable with plugins-enabled=false.\n"),
     ("datapacks",
      "# datapacks/\n\nMinecraft data packs (functions, loot tables, \
       recipes). Scanned at startup and on /reload; loading lands in \

@@ -81,3 +81,37 @@ thread (mob AI, spawning, lighting, weather cycle, autosave snapshot).
 The live `Config` sits behind an `RwLock` in `Shared`; reload swaps it,
 flushes the chunk cache and re-derives gamerules/difficulty/whitelist,
 reporting restart-only properties by name.
+
+## Plugin API (Phase B, v0.5.0)
+
+One API, two transports, identical JSON payloads (`src/plugins.rs`,
+reference in `docs/PLUGINS.md`):
+
+- **Native cdylib, C ABI v1** (`libloading`) — Rust recommended path
+  (`sdk/rust`, typed events, `export_plugin!`). In-process on the tick
+  thread, trusted only, no unload/reload (restart required). The host
+  function table is `'static`; host calls from a handler are serviced
+  through a thread-local manager pointer set around every native call.
+- **Subprocess JSON-RPC over stdio** — Python/PHP/Go with real
+  interpreters/binaries (`sdk/python`, `sdk/php`, `sdk/go`),
+  crash-isolated, hot-reloadable, desktop only (no interpreter in the
+  Android APK). Full-duplex pipe: `host.call` requests arriving while
+  awaiting an event response are serviced inline, and SDKs dispatch
+  interleaved requests (e.g. a service call back into the same
+  plugin) reentrantly, so nested calls cannot deadlock.
+
+Core model: manifest `velors-plugin.toml`, dependency-ordered
+load/enable/disable, before (cancellable/mutable, priority ordered,
+`ignore_cancelled`, monitor observe-only) / after events, plugin
+commands in AvailableCommands, per-plugin tick/async scheduler
+(async callbacks delivered on the tick thread), permission nodes
+with persisted grants, priority services registry, per-plugin
+`config.toml` + `data/` + persisted KV. World-mutating host calls
+queue as actions applied by `server.rs` after dispatch — handlers
+never mutate the world mid-event. Hot paths check `has_listeners`
+before building payloads; measured dispatch: ~3 ns no-listener,
+~62 µs Python handler, ~5 µs native handler (see RELEASE_NOTES).
+
+WASM/wasmtime was evaluated and deferred (Android support tier +
+APK size); the research and the spike plan are in
+`docs/PLUGIN_API_DESIGN.md`.

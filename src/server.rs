@@ -20,6 +20,8 @@ use crate::entities::{
 use crate::inventory::{self, SlotRef, TransactionOutcome};
 use crate::packets::*;
 use crate::player::{Outbound, Player, PlayerStateKind, MAX_MOVE_PER_PACKET};
+use crate::plugins::{player_json, PluginManager};
+use serde_json::{json, Value as Json};
 use crate::raknet::{monotonic_now, Connection, ConnectionEvent, RakNetServer};
 use crate::registry::{air_hash, registry, StateValue};
 use crate::structures;
@@ -466,6 +468,11 @@ enum GameMsg {
     ReloadConfig {
         reply: flume::Sender<String>,
     },
+    /// Console `plugins ...`: run on the tick thread, reply summary.
+    PluginsCommand {
+        args: Vec<String>,
+        reply: flume::Sender<String>,
+    },
 }
 
 struct SessionHandle {
@@ -511,6 +518,16 @@ impl ServerHandle {
         }
         reply_rx.recv_timeout(Duration::from_secs(10))
             .unwrap_or_else(|_| "reload timed out".into())
+    }
+    /// Console /plugins management on the tick thread.
+    pub fn plugins_command(&self, args: Vec<String>) -> String {
+        let (reply_tx, reply_rx) = flume::bounded::<String>(1);
+        if self.shared.game_tx
+            .send(GameMsg::PluginsCommand { args, reply: reply_tx }).is_err() {
+            return "plugins command failed: server is stopping".into();
+        }
+        reply_rx.recv_timeout(Duration::from_secs(15))
+            .unwrap_or_else(|_| "plugins command timed out".into())
     }
     pub fn online(&self) -> u32 {
         self.shared.online.load(Ordering::Relaxed)
@@ -1070,6 +1087,8 @@ struct Game {
     entity_pool: Option<Arc<rayon::ThreadPool>>,
     last_autosave: Instant,
     last_weather_change: u64,
+    /// Plugin API runtime (Phase B); tick-thread owned.
+    plugins: PluginManager,
 }
 
 /// Gamerules initialised from server.properties gameplay toggles.
@@ -1171,6 +1190,8 @@ impl Game {
             entity_pool,
             last_autosave: Instant::now(),
             last_weather_change: 0,
+            plugins: PluginManager::new(
+                cfg.data_dir.clone(), cfg.plugins_enabled),
         }
     }
 
@@ -1178,6 +1199,231 @@ impl Game {
     /// callers that need several fields bind it once).
     fn config(&self) -> Config {
         self.shared.config.read().unwrap().clone()
+    }
+
+
+    // -- plugin API glue (Phase B) --------------------------------------
+
+    fn plugin_player_json(&self, addr: SocketAddr) -> Json {
+        match self.players.get(&addr) {
+            Some(p) => player_json(
+                p.runtime_id(), p.username(),
+                &p.state.uuid.iter().map(|b| format!("{:02x}", b))
+                    .collect::<String>(),
+                p.state.op, p.state.gamemode, p.dimension,
+                p.state.position, p.state.health),
+            None => json!({"id": 0, "name": "", "op": false}),
+        }
+    }
+
+    fn plugin_snapshot(&mut self) {
+        let players: Vec<Json> = self.players.values()
+            .filter(|p| p.initialized)
+            .map(|p| player_json(
+                p.runtime_id(), p.username(),
+                &p.state.uuid.iter().map(|b| format!("{:02x}", b))
+                    .collect::<String>(),
+                p.state.op, p.state.gamemode, p.dimension,
+                p.state.position, p.state.health))
+            .collect();
+        let cfg = self.config();
+        let server = json!({
+            "name": cfg.server_name, "motd": cfg.motd,
+            "version": crate::config::SOFTWARE_VERSION,
+            "minecraft_version": MINECRAFT_VERSION,
+            "protocol": PROTOCOL_VERSION,
+            "players_online": players.len(),
+            "max_players": cfg.max_players,
+            "tick": self.total_ticks,
+            "time_of_day": self.time_of_day,
+            "weather": self.weather,
+        });
+        self.plugins.set_snapshot(Json::Array(players), server);
+    }
+
+    fn addr_by_name(&self, name: &str) -> Option<SocketAddr> {
+        self.players.values()
+            .find(|p| p.username().eq_ignore_ascii_case(name))
+            .map(|p| p.addr)
+    }
+
+    fn addr_by_plugin_ref(&self, v: &Json) -> Option<SocketAddr> {
+        if let Some(name) = v.as_str() {
+            return self.addr_by_name(name);
+        }
+        if let Some(id) = v.as_i64() {
+            return self.addr_by_runtime(id);
+        }
+        if let Some(name) = v.get("name").and_then(|n| n.as_str()) {
+            return self.addr_by_name(name);
+        }
+        if let Some(id) = v.get("id").and_then(|n| n.as_i64()) {
+            return self.addr_by_runtime(id);
+        }
+        None
+    }
+
+    /// Apply queued world-mutating host actions (see plugins.rs).
+    fn apply_plugin_actions(&mut self) {
+        for action in self.plugins.drain_actions() {
+            let kind = action.get("action")
+                .and_then(|a| a.as_str()).unwrap_or("").to_string();
+            let msg = action.get("message")
+                .and_then(|m| m.as_str()).unwrap_or("").to_string();
+            match kind.as_str() {
+                "broadcast" => {
+                    self.broadcast(text_packet(&msg, None), None, None);
+                }
+                "player.send_message" => {
+                    if let Some(addr) = action.get("player")
+                        .and_then(|p| self.addr_by_plugin_ref(p))
+                    {
+                        if let Some(p) = self.players.get(&addr) {
+                            p.send_packet(text_packet(&msg, None));
+                        }
+                    }
+                }
+                "player.send_title" => {
+                    if let Some(addr) = action.get("player")
+                        .and_then(|p| self.addr_by_plugin_ref(p))
+                    {
+                        let title = action.get("title")
+                            .and_then(|t| t.as_str()).unwrap_or("");
+                        let subtitle = action.get("subtitle")
+                            .and_then(|t| t.as_str()).unwrap_or("");
+                        if let Some(p) = self.players.get(&addr) {
+                            if !subtitle.is_empty() {
+                                p.send_packet(set_title_packet(
+                                    3, subtitle, 10, 70, 20));
+                            }
+                            p.send_packet(set_title_packet(
+                                2, title, 10, 70, 20));
+                        }
+                    }
+                }
+                "player.kick" => {
+                    if let Some(addr) = action.get("player")
+                        .and_then(|p| self.addr_by_plugin_ref(p))
+                    {
+                        let reason = action.get("reason")
+                            .and_then(|r| r.as_str())
+                            .unwrap_or("Kicked by a plugin");
+                        self.disconnect(addr, reason);
+                    }
+                }
+                "player.teleport" => {
+                    if let Some(addr) = action.get("player")
+                        .and_then(|p| self.addr_by_plugin_ref(p))
+                    {
+                        let pos = action.get("position")
+                            .cloned().unwrap_or_else(|| json!({}));
+                        let get = |k: &str| pos.get(k)
+                            .and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+                        self.teleport(
+                            addr, (get("x"), get("y"), get("z")),
+                            None, None);
+                    }
+                }
+                "player.give" => {
+                    if let Some(addr) = action.get("player")
+                        .and_then(|p| self.addr_by_plugin_ref(p))
+                    {
+                        let item = action.get("item")
+                            .and_then(|i| i.as_str()).unwrap_or("");
+                        let count = action.get("count")
+                            .and_then(|c| c.as_i64()).unwrap_or(1) as i32;
+                        if let Some(name) = resolve_item_name(item) {
+                            let stack = ItemStack::new(name, count, 0);
+                            let leftover = {
+                                let player =
+                                    self.players.get_mut(&addr).unwrap();
+                                player.inv.add_to_inventory(&stack)
+                            };
+                            if leftover > 0 {
+                                let mut rest = stack.clone();
+                                rest.count = leftover;
+                                self.drop_item(addr, rest, false);
+                            }
+                            self.sync_inventory(addr);
+                        }
+                    }
+                }
+                "player.set_gamemode" => {
+                    if let Some(addr) = action.get("player")
+                        .and_then(|p| self.addr_by_plugin_ref(p))
+                    {
+                        let mode = action.get("gamemode")
+                            .and_then(|g| g.as_i64()).unwrap_or(0) as i32;
+                        self.set_gamemode(addr, mode);
+                    }
+                }
+                "world.set_block" => {
+                    let pos = action.get("position")
+                        .cloned().unwrap_or_else(|| json!({}));
+                    let get = |k: &str| pos.get(k)
+                        .and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+                    let dim = action.get("dimension")
+                        .and_then(|d| d.as_i64()).unwrap_or(0) as i32;
+                    let block = action.get("block")
+                        .and_then(|b| b.as_str()).unwrap_or("minecraft:air");
+                    let runtime = registry().runtime_id(block, &[]);
+                    self.set_block_broadcast(
+                        (get("x"), get("y"), get("z")), dim, block, runtime);
+                }
+                "command.dispatch" => {
+                    let line = action.get("command")
+                        .and_then(|c| c.as_str()).unwrap_or("")
+                        .to_string();
+                    if let Some(addr) = action.get("player")
+                        .and_then(|p| self.addr_by_plugin_ref(p))
+                    {
+                        let result = self.execute_command(addr, &line);
+                        if let Some(p) = self.players.get(&addr) {
+                            for (_, text) in &result.messages {
+                                p.send_packet(text_packet(text, None));
+                            }
+                        }
+                    } else {
+                        log_line(format!(
+                            "[plugins] command.dispatch (console): {}",
+                            line));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn fire_plugin_before(&mut self, event: &str, data: Json) -> Json {
+        if !self.plugins.has_listeners(event, "before") {
+            let mut data = data;
+            if data.get("cancelled").is_none() {
+                data["cancelled"] = json!(false);
+            }
+            return data;
+        }
+        self.plugin_snapshot();
+        let out = self.plugins.fire_before(event, data);
+        self.apply_plugin_actions();
+        out
+    }
+
+    fn fire_plugin_after(&mut self, event: &str, data: Json) {
+        if !self.plugins.has_listeners(event, "after") {
+            return;
+        }
+        self.plugin_snapshot();
+        self.plugins.fire_after(event, data);
+        self.apply_plugin_actions();
+    }
+
+    fn resend_available_commands(&mut self) {
+        let names: Vec<String> = self.players.values()
+            .map(|p| p.username().to_string()).collect();
+        let pkt = available_commands_packet(
+            &commands::available_commands_def_with(
+                &names, self.plugins.command_defs()));
+        self.broadcast(pkt, None, None);
     }
 
     /// /reload: re-read server.properties + name lists, apply live.
@@ -1313,6 +1559,9 @@ impl Game {
     }
 
     fn run(&mut self, game_rx: flume::Receiver<GameMsg>) {
+        self.plugin_snapshot();
+        self.plugins.load_all();
+        self.apply_plugin_actions();
         let mut next_tick = Instant::now();
         loop {
             if self.shared.stopping.load(Ordering::SeqCst) {
@@ -1397,11 +1646,28 @@ impl Game {
                 let summary = self.reload_config();
                 let _ = reply.try_send(summary);
             }
+            GameMsg::PluginsCommand { args, reply } => {
+                self.plugin_snapshot();
+                let arg_refs: Vec<&str> =
+                    args.iter().map(|a| a.as_str()).collect();
+                let out = self.plugins.plugins_command(&arg_refs);
+                self.apply_plugin_actions();
+                self.resend_available_commands();
+                let _ = reply.try_send(out);
+            }
         }
     }
 
     /// Python `drop_session`: remove + tell same-dimension players.
     fn drop_session(&mut self, addr: SocketAddr, reason: &str) {
+        // Plugin event: player.quit (after, observe-only).
+        if self.players.get(&addr).map(|p| p.initialized).unwrap_or(false) {
+            let data = json!({
+                "player": self.plugin_player_json(addr),
+                "reason": reason,
+            });
+            self.fire_plugin_after("player.quit", data);
+        }
         if let Some(player) = self.players.remove(&addr) {
             let cfg = self.config();
             if cfg.player_data_saving && player.initialized {
@@ -1684,6 +1950,24 @@ impl Game {
             self.disconnect(addr, "Server is full");
             return;
         }
+        // Plugin event: player.pre_login (cancellable).
+        {
+            let ev = self.fire_plugin_before("player.pre_login", json!({
+                "player": {"name": info.username.clone(),
+                           "uuid": info.uuid.iter()
+                               .map(|b| format!("{:02x}", b))
+                               .collect::<String>()},
+                "address": addr.to_string(),
+                "kick_message": "Kicked by a plugin",
+            }));
+            if ev.get("cancelled").and_then(|c| c.as_bool()).unwrap_or(false) {
+                let msg = ev.get("kick_message")
+                    .and_then(|m| m.as_str())
+                    .unwrap_or("Kicked by a plugin").to_string();
+                self.disconnect(addr, &msg);
+                return;
+            }
+        }
         let is_op = self.ops.contains(&uname);
         let default_gamemode = self.default_gamemode;
         let force_gamemode = self.config().force_gamemode;
@@ -1725,7 +2009,9 @@ impl Game {
             available_actor_identifiers_packet(),
             biome_definition_list_packet(),
             update_attributes_packet(state),
-            available_commands_packet(&commands::available_commands_def(&names)),
+            available_commands_packet(
+                &commands::available_commands_def_with(
+                    &names, self.plugins.command_defs())),
             update_abilities_packet(state),
             update_adventure_settings_packet(&AdventureSettings::default()),
             set_actor_data_packet(state),
@@ -1944,12 +2230,29 @@ impl Game {
             .map(|p| p.username().to_string())
             .collect();
         self.broadcast(update_soft_enum_packet("Player", &names), None, None);
-        let join = text_packet(&format!("§e{} joined the game", username), None);
+        // Plugin events: player.join before (mutable join_message,
+        // cancellable -> kick) + after.
+        let join_ev = self.fire_plugin_before("player.join", json!({
+            "player": self.plugin_player_json(addr),
+            "join_message": format!("§e{} joined the game", username),
+        }));
+        if join_ev.get("cancelled").and_then(|c| c.as_bool()).unwrap_or(false) {
+            self.disconnect(addr, "Kicked by a plugin");
+            return;
+        }
+        let join_message = join_ev.get("join_message")
+            .and_then(|m| m.as_str())
+            .unwrap_or("").to_string();
+        let join = text_packet(&join_message, None);
         if let Some(player) = self.players.get(&addr) {
             player.send_packet(join.clone());
         }
         self.broadcast(join, Some(addr), None);
         log_line(format!("[+] {} spawned", username));
+        self.fire_plugin_after("player.join", json!({
+            "player": self.plugin_player_json(addr),
+            "join_message": join_message,
+        }));
     }
 
     fn set_selected_slot(&mut self, addr: SocketAddr, slot: usize) {
@@ -2005,8 +2308,25 @@ impl Game {
         if !self.config().chat_enabled {
             return;
         }
+        // Plugin event: player.chat before (mutable message).
+        let ev = self.fire_plugin_before("player.chat", json!({
+            "player": self.plugin_player_json(addr),
+            "message": message,
+        }));
+        if ev.get("cancelled").and_then(|c| c.as_bool()).unwrap_or(false) {
+            return;
+        }
+        let message = ev.get("message").and_then(|m| m.as_str())
+            .unwrap_or("").to_string();
+        if message.trim().is_empty() {
+            return;
+        }
         log_line(format!("[chat] <{}> {}", username, message));
         self.broadcast(text_packet(&message, Some(&username)), None, None);
+        self.fire_plugin_after("player.chat", json!({
+            "player": self.plugin_player_json(addr),
+            "message": message,
+        }));
     }
 
     fn handle_move(&mut self, addr: SocketAddr, payload: &[u8]) {
@@ -2369,6 +2689,20 @@ impl Game {
     }
 
     fn handle_inventory_transaction(&mut self, addr: SocketAddr, payload: &[u8]) {
+        // Plugin event: inventory.click before (cancellable; the
+        // transaction payload is opaque in API 0.1 — cancelling
+        // resyncs the inventory, it does not apply the click).
+        if self.plugins.has_listeners("inventory.click", "before") {
+            let ev = self.fire_plugin_before("inventory.click", json!({
+                "player": self.plugin_player_json(addr),
+            }));
+            if ev.get("cancelled").and_then(|c| c.as_bool())
+                .unwrap_or(false)
+            {
+                self.sync_inventory(addr);
+                return;
+            }
+        }
         let txn = match parse_inventory_transaction(payload) {
             Ok(txn) => txn,
             Err(e) => {
@@ -3009,6 +3343,21 @@ impl Game {
         if hardness < 0.0 && mode != 1 {
             return false;
         }
+        // Plugin event: block.break before (cancellable, drop_items).
+        let break_ev = self.fire_plugin_before("block.break", json!({
+            "player": self.plugin_player_json(addr),
+            "block": name, "dimension": dim,
+            "position": {"x": pos.0, "y": pos.1, "z": pos.2},
+            "drop_items": true,
+        }));
+        if break_ev.get("cancelled").and_then(|c| c.as_bool())
+            .unwrap_or(false)
+        {
+            self.resync_blocks(addr, pos);
+            return false;
+        }
+        let plugin_drop_items = break_ev.get("drop_items")
+            .and_then(|d| d.as_bool()).unwrap_or(true);
         self.close_current_window(addr);
         if self
             .players
@@ -3040,7 +3389,7 @@ impl Game {
         if mode == 0 && hardness > 0.0 {
             self.damage_held(addr, 1);
         }
-        if mode == 0 && self.gamerule_bool("dotiledrops", true) {
+        if mode == 0 && plugin_drop_items && self.gamerule_bool("dotiledrops", true) {
             let held = self.players.get(&addr).and_then(|p| p.held_name());
             for (item_name, count) in self.block_drops(&name, held.as_deref()) {
                 if count <= 0 || resolve_item_name(&item_name).is_none() {
@@ -3060,6 +3409,11 @@ impl Game {
                 );
             }
         }
+        self.fire_plugin_after("block.break", json!({
+            "player": self.plugin_player_json(addr),
+            "block": name, "dimension": dim,
+            "position": {"x": pos.0, "y": pos.1, "z": pos.2},
+        }));
         true
     }
 
@@ -3444,8 +3798,26 @@ impl Game {
                 }
             }
         }
+        // Plugin event: block.place before (cancellable).
+        let place_ev = self.fire_plugin_before("block.place", json!({
+            "player": self.plugin_player_json(addr),
+            "block": block_name, "dimension": dim,
+            "position": {"x": target.0, "y": target.1, "z": target.2},
+            "clicked": {"x": pos.0, "y": pos.1, "z": pos.2},
+        }));
+        if place_ev.get("cancelled").and_then(|c| c.as_bool())
+            .unwrap_or(false)
+        {
+            self.resync_blocks(addr, target);
+            return false;
+        }
         let runtime = registry().runtime_id(&block_name, &states);
         self.set_block_broadcast(target, dim, &block_name, runtime);
+        self.fire_plugin_after("block.place", json!({
+            "player": self.plugin_player_json(addr),
+            "block": block_name, "dimension": dim,
+            "position": {"x": target.0, "y": target.1, "z": target.2},
+        }));
         if let Some((cell, ps)) = partner {
             let runtime = registry().runtime_id(&block_name, &ps);
             self.set_block_broadcast(cell, dim, &block_name, runtime);
@@ -4048,6 +4420,22 @@ impl Game {
         if blocked {
             return 0.0;
         }
+        // Plugin event: entity.damage before (player target,
+        // mutable amount, cancellable).
+        let amount = if self.plugins.has_listeners("entity.damage", "before") {
+            let ev = self.fire_plugin_before("entity.damage", json!({
+                "entity": self.plugin_player_json(addr),
+                "is_player": true, "amount": amount, "cause": cause,
+            }));
+            if ev.get("cancelled").and_then(|c| c.as_bool())
+                .unwrap_or(false)
+            {
+                return 0.0;
+            }
+            ev.get("amount").and_then(|a| a.as_f64()).unwrap_or(amount)
+        } else {
+            amount
+        };
         let (dealt, dead, dim) = {
             let Some(player) = self.players.get_mut(&addr) else {
                 return 0.0;
@@ -4087,6 +4475,11 @@ impl Game {
             (dealt, dead, player.dimension)
         };
         let _ = dim;
+        self.fire_plugin_after("entity.damage", json!({
+            "entity": self.plugin_player_json(addr),
+            "is_player": true, "amount": dealt, "cause": cause,
+            "dead": dead,
+        }));
         if dead {
             let username = self
                 .players
@@ -4156,14 +4549,20 @@ impl Game {
                 dim,
             );
         }
-        self.broadcast(
-            text_packet(
-                &message.unwrap_or_else(|| format!("{} died", username)),
-                None,
-            ),
-            None,
-            None,
-        );
+        let death_message =
+            message.unwrap_or_else(|| format!("{} died", username));
+        // Plugin events: player.death + entity.death (after).
+        let death_data = json!({
+            "player": self.plugin_player_json(addr),
+            "entity": self.plugin_player_json(addr),
+            "is_player": true,
+            "death_message": death_message,
+            "dimension": dim,
+            "position": {"x": pos.0, "y": pos.1, "z": pos.2},
+        });
+        self.fire_plugin_after("player.death", death_data.clone());
+        self.fire_plugin_after("entity.death", death_data);
+        self.broadcast(text_packet(&death_message, None), None, None);
     }
 
     fn handle_respawn(&mut self, addr: SocketAddr, payload: &[u8]) {
@@ -4199,6 +4598,12 @@ impl Game {
         } else {
             self.teleport(addr, spawn, None, None);
         }
+        // Plugin event: player.respawn (after).
+        self.fire_plugin_after("player.respawn", json!({
+            "player": self.plugin_player_json(addr),
+            "dimension": spawn_dim,
+            "position": {"x": spawn.0, "y": spawn.1, "z": spawn.2},
+        }));
     }
 
     // -- gamemode / teleport / dimensions -------------------------------------
@@ -4888,6 +5293,10 @@ impl Game {
     fn tick_world(&mut self) {
         let tick_start = Instant::now();
         self.total_ticks += 1;
+        // Plugin scheduler + unsolicited host calls (Phase B).
+        self.plugin_snapshot();
+        self.plugins.tick(self.total_ticks);
+        self.apply_plugin_actions();
         self.tick_timestamps.push(monotonic_now());
         if self.tick_timestamps.len() > 18000 {
             self.tick_timestamps.drain(..9000);
@@ -5464,6 +5873,31 @@ impl Game {
                 cause,
                 knockback,
             } => {
+                // Plugin event: entity.damage before (mob target).
+                // Note: mob-on-mob damage resolved inside tick_mobs
+                // does not pass through here (API 0.1 limit).
+                let amount = if self.plugins
+                    .has_listeners("entity.damage", "before")
+                {
+                    let ev = self.fire_plugin_before("entity.damage", json!({
+                        "entity": {"id": target_id},
+                        "is_player": false, "amount": amount,
+                        "cause": cause,
+                    }));
+                    if ev.get("cancelled").and_then(|c| c.as_bool())
+                        .unwrap_or(false)
+                    {
+                        return;
+                    }
+                    ev.get("amount").and_then(|a| a.as_f64())
+                        .unwrap_or(amount)
+                } else {
+                    amount
+                };
+                self.fire_plugin_after("entity.damage", json!({
+                    "entity": {"id": target_id},
+                    "is_player": false, "amount": amount, "cause": cause,
+                }));
                 // tick_mobs already applies these in its post-phase;
                 // projectile hits arrive here.
                 let ctx = self.tick_context();
@@ -5493,7 +5927,17 @@ impl Game {
             EntityEvent::MobHurt { id } => {
                 self.broadcast_to_seers(id, actor_event_packet(id, 2, 0));
             }
-            EntityEvent::MobDied { .. } => {}
+            EntityEvent::MobDied { id, kind, position, dimension, cause } => {
+                // Plugin event: entity.death (after, mob).
+                self.fire_plugin_after("entity.death", json!({
+                    "entity": {"id": id,
+                               "kind": format!("minecraft:{}", kind)},
+                    "is_player": false, "cause": cause,
+                    "dimension": dimension,
+                    "position": {"x": position[0], "y": position[1],
+                                 "z": position[2]},
+                }));
+            }
             EntityEvent::RemoveMob { id } => {
                 for dim in 0..3 {
                     self.dims[dim_idx(dim)]
@@ -5945,10 +6389,32 @@ impl Game {
         size: Option<i32>,
         persistent: Option<bool>,
     ) -> i64 {
+        // Plugin event: entity.spawn before (cancellable -> id 0).
+        // Natural spawning is frequent; has_listeners keeps this
+        // free when no plugin subscribes.
+        if self.plugins.has_listeners("entity.spawn", "before") {
+            let ev = self.fire_plugin_before("entity.spawn", json!({
+                "entity": {"kind": format!("minecraft:{}", kind)},
+                "dimension": dim, "natural": natural,
+                "position": {"x": position[0], "y": position[1],
+                             "z": position[2]},
+            }));
+            if ev.get("cancelled").and_then(|c| c.as_bool())
+                .unwrap_or(false)
+            {
+                return 0;
+            }
+        }
         let id = self.next_runtime_id();
         let mob = entities::spawn_mob(id, kind, position, dim, natural, baby, size, persistent);
         self.dims[dim_idx(dim)].mobs.push(mob);
         self.sync_mob_visibility(dim);
+        self.fire_plugin_after("entity.spawn", json!({
+            "entity": {"id": id, "kind": format!("minecraft:{}", kind)},
+            "dimension": dim, "natural": natural,
+            "position": {"x": position[0], "y": position[1],
+                         "z": position[2]},
+        }));
         id
     }
 
@@ -6369,6 +6835,106 @@ impl Game {
         command_line: &str,
     ) -> commands::CommandResult {
         self.command_count += 1;
+        // Plugin event: player.command before (cancellable/rewrite),
+        // then /plugins + plugin-registered commands.
+        let command_line_owned: String;
+        let command_line = if self.plugins
+            .has_listeners("player.command", "before")
+        {
+            let ev = self.fire_plugin_before("player.command", json!({
+                "player": self.plugin_player_json(addr),
+                "command": command_line,
+            }));
+            if ev.get("cancelled").and_then(|c| c.as_bool())
+                .unwrap_or(false)
+            {
+                return commands::CommandResult {
+                    success: false,
+                    messages: vec![(false,
+                        "Command cancelled by a plugin".into())],
+                    effects: Vec::new(),
+                };
+            }
+            command_line_owned = ev.get("command")
+                .and_then(|c| c.as_str()).unwrap_or(command_line)
+                .to_string();
+            &command_line_owned
+        } else {
+            command_line
+        };
+        {
+            let trimmed = command_line.trim().trim_start_matches('/');
+            let mut parts = trimmed.split_whitespace();
+            let head = parts.next().unwrap_or("").to_lowercase();
+            let rest: Vec<&str> = parts.collect();
+            let is_op = self.players.get(&addr)
+                .map(|p| p.state.op).unwrap_or(false);
+            let player_name = self.players.get(&addr)
+                .map(|p| p.username().to_string()).unwrap_or_default();
+            if head == "plugins" || head == "pl" {
+                if !is_op
+                    && !self.plugins.has_permission(
+                        &player_name, "velors.plugins", false)
+                {
+                    return commands::CommandResult {
+                        success: false,
+                        messages: vec![(false,
+                            "You do not have permission to use this                              command".into())],
+                        effects: Vec::new(),
+                    };
+                }
+                self.plugin_snapshot();
+                let out = self.plugins.plugins_command(&rest);
+                self.apply_plugin_actions();
+                self.resend_available_commands();
+                return commands::CommandResult {
+                    success: true,
+                    messages: out.lines()
+                        .map(|l| (true, l.to_string())).collect(),
+                    effects: Vec::new(),
+                };
+            }
+            if let Some((plugin_id, cmd)) =
+                self.plugins.find_command(&head)
+            {
+                if let Some(node) = &cmd.permission {
+                    if !self.plugins.has_permission(
+                        &player_name, node, is_op)
+                    {
+                        return commands::CommandResult {
+                            success: false,
+                            messages: vec![(false, format!(
+                                "You do not have permission ({})", node))],
+                            effects: Vec::new(),
+                        };
+                    }
+                }
+                self.plugin_snapshot();
+                let sender = self.plugin_player_json(addr);
+                let args: Vec<String> =
+                    rest.iter().map(|a| a.to_string()).collect();
+                let result = self.plugins.execute_plugin_command(
+                    &plugin_id, &cmd.name, sender, args);
+                self.apply_plugin_actions();
+                return match result {
+                    Ok(message) => commands::CommandResult {
+                        success: true,
+                        messages: if message.is_empty() {
+                            Vec::new()
+                        } else {
+                            message.lines()
+                                .map(|l| (true, l.to_string())).collect()
+                        },
+                        effects: Vec::new(),
+                    },
+                    Err(e) => commands::CommandResult {
+                        success: false,
+                        messages: vec![(false, e)],
+                        effects: Vec::new(),
+                    },
+                };
+            }
+        }
         if !self.config().allow_cheats {
             let is_op = self.players.get(&addr)
                 .map(|p| p.state.op).unwrap_or(false);
