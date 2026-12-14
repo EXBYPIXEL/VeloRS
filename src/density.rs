@@ -949,7 +949,10 @@ impl ChunkDensity {
     pub fn new(engine: &DensityEngine, cx: i32, cz: i32) -> Self {
         let mut sampler = engine.sampler();
         let mut core = vec![0.0; CORNERS_XZ * CORNERS_Y * CORNERS_XZ];
-        let mut noodle = vec![[0.0; 4]; CORNERS_XZ * CORNERS_Y * CORNERS_XZ];
+        // Default noodle parts combine to +64 (gate < 0), so
+        // min(main, noodle) == main wherever we skip evaluation.
+        let mut noodle = vec![[-1.0, 0.0, 0.0, 0.0];
+                              CORNERS_XZ * CORNERS_Y * CORNERS_XZ];
         for iy in 0..CORNERS_Y {
             let y = MIN_Y + iy as i32 * CELL_Y;
             for iz in 0..CORNERS_XZ {
@@ -958,7 +961,37 @@ impl ChunkDensity {
                     let x = cx * 16 + ix as i32 * CELL_XZ;
                     let idx = (iy * CORNERS_XZ + iz) * CORNERS_XZ + ix;
                     core[idx] = sampler.core_corner(x, y, z);
-                    noodle[idx] = sampler.noodle_corner(x, y, z);
+                }
+            }
+        }
+        // Noodle caves can only carve where interpolated main
+        // density is positive; evaluating the cave noise stack at
+        // every corner (most of them high above terrain) was the
+        // dominant chunk-generation cost. Evaluate only corners
+        // adjacent to a positive core corner, which is exactly the
+        // set that can influence a solid cell.
+        for iy in 0..CORNERS_Y {
+            let y = MIN_Y + iy as i32 * CELL_Y;
+            for iz in 0..CORNERS_XZ {
+                let z = cz * 16 + iz as i32 * CELL_XZ;
+                for ix in 0..CORNERS_XZ {
+                    let near_solid = (iy.saturating_sub(1)
+                        ..=(iy + 1).min(CORNERS_Y - 1)).any(|jy| {
+                        (iz.saturating_sub(1)
+                            ..=(iz + 1).min(CORNERS_XZ - 1)).any(|jz| {
+                            (ix.saturating_sub(1)
+                                ..=(ix + 1).min(CORNERS_XZ - 1)).any(|jx| {
+                                core[(jy * CORNERS_XZ + jz)
+                                     * CORNERS_XZ + jx] > 0.0
+                            })
+                        })
+                    });
+                    if near_solid {
+                        let x = cx * 16 + ix as i32 * CELL_XZ;
+                        let idx = (iy * CORNERS_XZ + iz)
+                            * CORNERS_XZ + ix;
+                        noodle[idx] = sampler.noodle_corner(x, y, z);
+                    }
                 }
             }
         }

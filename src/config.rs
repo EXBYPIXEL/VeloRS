@@ -283,7 +283,7 @@ impl Default for Config {
             compression_enabled: true,
             compression_threshold: 1,
             session_timeout_seconds: 15,
-            chunk_send_budget: 2,
+            chunk_send_budget: 12,
             join_chunk_budget: 9,
             threads: 0,
             network_threads: 0,
@@ -707,8 +707,12 @@ impl Config {
             self.natural_spawn_interval_ticks.max(1);
         self.weather_cycle_interval_ticks =
             self.weather_cycle_interval_ticks.max(20);
-        self.chunk_send_budget = self.chunk_send_budget.clamp(1, 64);
-        self.join_chunk_budget = self.join_chunk_budget.clamp(1, 128);
+        // Minimums guard existing installs whose server.properties
+        // still carries the old 2/9 budgets: at those rates the
+        // client sat on a black loading screen with no movement
+        // controls while chunks trickled in (0.6.2 regression).
+        self.chunk_send_budget = self.chunk_send_budget.clamp(12, 64);
+        self.join_chunk_budget = self.join_chunk_budget.clamp(9, 128);
         self.max_cached_chunks = self.max_cached_chunks.max(16);
         if self.level_name.trim().is_empty() {
             self.level_name = "world".into();

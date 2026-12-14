@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.6.3 — black-screen join regression fix
+
+- Root cause: 0.6.x density generation made chunk delivery ~10x
+  slower than 0.5.1 (first chunk 3.76s vs 0.11s, 113/137 chunks in
+  10s on desktop; far worse on phone), so the client sat on the
+  black loading screen without movement controls.
+- `column_at` now reads surface height from the cached chunk
+  density grid instead of re-scanning the cave stack per column;
+  climate/biome results cached per quart cell; noodle caves only
+  evaluated where they can carve.
+- Streaming budget 2 -> 12 chunks/tick (clamped for existing
+  installs); join budget stays 9 so PLAYER_SPAWN is not delayed.
+- Measured (EXBY seed, radius 6, desktop): first chunk 0.47s,
+  all 137 chunks 5.44s, gophertunnel protocol 766 spawn/chat/list
+  OK, zero decode errors. Candidate for real-client phone test.
+
 ## v0.6.1 — Horizon items subsystem wiring
 
 - Interact paths wired (were logic-only tables): doors/trapdoors/

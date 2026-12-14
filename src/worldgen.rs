@@ -333,6 +333,7 @@ pub struct Gen {
     density: Arc<crate::density::DensityEngine>,
     density_chunks: FastMap<(i32, i32), Rc<crate::density::ChunkDensity>>,
     biome_searcher: crate::biome_params::BiomeSearcher,
+    biome_cache: FastMap<(i32, i32), i32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -375,6 +376,7 @@ impl Gen {
             density: crate::density::density_for_seed(seed),
             density_chunks: FastMap::default(),
             biome_searcher: crate::biome_params::BiomeSearcher::overworld(),
+            biome_cache: FastMap::default(),
         }
     }
 
@@ -384,6 +386,7 @@ impl Gen {
     pub fn trim_caches(&mut self) {
         if self.column_cache.len() > 65_536 {
             self.climate_cache.clear();
+            self.biome_cache.clear();
             self.column_cache.clear();
             self.profile_cache.clear();
             self.carver_cache.clear();
@@ -483,7 +486,16 @@ impl Gen {
     pub fn climate_at(&mut self, x: i32, z: i32) -> [f64; 5] {
         // Vanilla climate noise stack (Xoroshiro + NormalNoise),
         // verified against BDS output; see vanilla_noise.rs.
-        crate::vanilla_noise::climate_for_seed(self.seed).sample(x, z)
+        // Cached per quart origin: a chunk has only 16 distinct
+        // quart cells but 256 columns, and the uncached sample was
+        // a major join-time cost (0.6.2 black-screen regression).
+        let key = (crate::biome_params::quart_origin(x),
+                   crate::biome_params::quart_origin(z));
+        if let Some(c) = self.climate_cache.get(&key) { return *c; }
+        let climate = crate::vanilla_noise::climate_for_seed(self.seed)
+            .sample(key.0, key.1);
+        self.climate_cache.insert(key, climate);
+        climate
     }
     fn terrain_height(&self, x: i32, z: i32, climate: [f64; 5]) -> (f64, f64) {
         // Vanilla terrain shaper: offset/factor/jaggedness splines
@@ -555,14 +567,26 @@ impl Gen {
                 let (hf, _) = self.terrain_height(x, z, climate);
                 py_round(clamp(hf, 22.0, 248.0))
             });
-        let biome = self.biome_searcher.find_climate(
-            crate::biome_params::climate_target(climate, 0.0));
+        let biome = if let Some(b) = self.biome_cache.get(&(qx, qz)) {
+            *b
+        } else {
+            let b = self.biome_searcher.find_climate(
+                crate::biome_params::climate_target(climate, 0.0));
+            self.biome_cache.insert((qx, qz), b);
+            b
+        };
         Column { height, biome, temp: climate[0], humid: climate[1] }
     }
 
     pub fn column_at(&mut self, x: i32, z: i32) -> Column {
         if let Some(c) = self.column_cache.get(&(x, z)) { return *c; }
-        let density_height = self.density.surface_height(x, z);
+        // Grid lookup, not a per-column density scan: the scan
+        // re-evaluated the whole cave stack at ~24 heights and was
+        // the dominant join cost (overlay asks height_at for
+        // thousands of neighbour columns).
+        let grid = self.chunk_density(x.div_euclid(16), z.div_euclid(16));
+        let density_height = grid.surface_height(
+            x.rem_euclid(16), z.rem_euclid(16));
         let col = self.column_with_height(x, z, density_height);
         self.column_cache.insert((x, z), col);
         col
