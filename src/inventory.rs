@@ -22,6 +22,14 @@ use crate::packets::{
     CONTAINER_CURSOR, CONTAINER_HOTBAR, CONTAINER_INVENTORY, CONTAINER_OFFHAND, WINDOW_ID_UI,
 };
 use crate::registry::registry;
+
+/// 0.5.5 gameplay logic (spawn eggs, enchants, PvP, creative order).
+#[path = "gameplay.rs"]
+pub mod gameplay;
+/// Vanilla item/system tables (food/potions/buckets/tools/redstone/
+/// doors/beds), audit 2026-12-14; see docs/VANILLA_GAPS.md.
+#[path = "items.rs"]
+pub mod items;
 use std::collections::HashMap;
 
 pub use crate::packets::{
@@ -156,6 +164,12 @@ pub fn max_durability(name: &str) -> i64 {
         "minecraft:shield" => return 336,
         "minecraft:elytra" => return 432,
         "minecraft:turtle_helmet" => return 275,
+        "minecraft:crossbow" => return 465,
+        "minecraft:brush" => return 64,
+        "minecraft:mace" => return 500,
+        "minecraft:carrot_on_a_stick" => return 25,
+        "minecraft:warped_fungus_on_a_stick" => return 100,
+        "minecraft:wolf_armor" => return 64,
         _ => {}
     }
     const MAT: &[(&str, i64)] = &[
@@ -226,6 +240,17 @@ pub fn armor_info(name: &str) -> Option<(usize, i32)> {
 /// Creative entry templates; entry_id = index + 1 (Python CREATIVE_ITEMS).
 pub fn creative_content_list() -> &'static [ItemStack] {
     creative_items()
+}
+
+/// Creative list in vanilla tab order (construction/nature/equipment/
+/// items, families grouped). NOTE: entry ids sent to the client come
+/// from packets::creative_items order; packets must sort by
+/// gameplay::creative_sort_key for the menu to show this order
+/// (PARALLEL_NOTES.md).
+pub fn creative_content_list_sorted() -> Vec<ItemStack> {
+    let mut list: Vec<ItemStack> = creative_items().to_vec();
+    list.sort_by_key(|s| gameplay::creative_sort_key(&s.name));
+    list
 }
 
 /// Python `_in_creative`.
@@ -376,6 +401,9 @@ pub struct Inventory {
     /// ItemStack has no damage field, so it rides alongside and is
     /// transferred whenever a stack is re-idded by `set_slot`).
     pub damage: HashMap<i64, i64>,
+    /// Enchantments by stack_id, same side-table pattern as damage
+    /// (ItemStack has no NBT field yet; see PARALLEL_NOTES.md).
+    pub enchantments: HashMap<i64, gameplay::EnchantList>,
     /// Set when a stack request touched the held slot (Python
     /// `_stack_held_dirty`): server re-asserts MobEquipment+hotbar.
     pub held_dirty: bool,
@@ -399,6 +427,7 @@ impl Inventory {
             selected_slot: 0,
             gamemode,
             damage: HashMap::new(),
+            enchantments: HashMap::new(),
             held_dirty: false,
         }
     }
@@ -465,11 +494,17 @@ impl Inventory {
         let stack = match stack {
             Some(s) if s.count > 0 => {
                 let dmg = self.damage.get(&s.stack_id).copied();
+                let ench = self.enchantments.get(&s.stack_id).cloned();
                 let mut s = s;
                 s.stack_id = new_stack_id();
                 if let Some(d) = dmg {
                     if d != 0 {
                         self.damage.insert(s.stack_id, d);
+                    }
+                }
+                if let Some(e) = ench {
+                    if !e.is_empty() {
+                        self.enchantments.insert(s.stack_id, e);
                     }
                 }
                 Some(s)
@@ -678,6 +713,55 @@ impl Inventory {
         total
     }
 
+    /// Enchantments stored on a stack (empty if none).
+    pub fn enchantments_of(&self, stack: &ItemStack) -> gameplay::EnchantList {
+        self.enchantments.get(&stack.stack_id).cloned().unwrap_or_default()
+    }
+
+    pub fn held_enchantments(&self) -> gameplay::EnchantList {
+        self.held_item().map(|s| self.enchantments_of(s)).unwrap_or_default()
+    }
+
+    /// Enchant the held item (server hook for /enchant + anvil/table).
+    pub fn enchant_held(
+        &mut self,
+        enchant: &str,
+        level: i32,
+        allow_any: bool,
+    ) -> Result<(), String> {
+        let slot = SlotRef::Inventory(self.selected_slot % 9);
+        let stack = self.get_ref(slot).cloned()
+            .ok_or_else(|| "no held item".to_string())?;
+        let mut list = self.enchantments_of(&stack);
+        gameplay::apply_enchantment(&mut list, &stack.name, enchant, level, allow_any)?;
+        self.enchantments.insert(stack.stack_id, list);
+        Ok(())
+    }
+
+    /// Total armor toughness of worn pieces (diamond 2, netherite 3).
+    pub fn armor_toughness_total(&self) -> f64 {
+        self.armor.iter().flatten()
+            .map(|s| gameplay::armor_toughness(&s.name)).sum()
+    }
+
+    /// Total enchantment protection factor for a damage kind.
+    pub fn protection_epf_total(&self, kind: &str) -> i32 {
+        self.armor.iter().flatten()
+            .map(|s| gameplay::protection_epf(&self.enchantments_of(s), kind))
+            .sum::<i32>().min(20)
+    }
+
+    /// Vanilla damage after armor+toughness+EPF+resistance.
+    pub fn damage_after_armor(&self, amount: f64, kind: &str, resistance: i32) -> f64 {
+        gameplay::damage_after_armor(
+            amount,
+            self.armor_points(),
+            self.armor_toughness_total(),
+            self.protection_epf_total(kind),
+            resistance,
+        )
+    }
+
     /// Python `_damage_stack` on a resolved slot. True if it broke.
     pub fn damage_ref(&mut self, slot: SlotRef, amount: i64) -> bool {
         if self.gamemode == 1 {
@@ -691,16 +775,35 @@ impl Inventory {
         if limit == 0 {
             return false;
         }
+        // Unbreaking: chance the durability point is not consumed
+        // (deterministic per stack+damage so tests are stable; server
+        // may replace with rng roll, same probability table).
+        let unbreaking = self.enchantments.get(&sid)
+            .map(|l| gameplay::enchant_level(l, "unbreaking")).unwrap_or(0);
+        if unbreaking > 0 {
+            let is_armor = armor_info(&name).is_some();
+            let chance = gameplay::durability_consume_chance(unbreaking, is_armor);
+            let cur = self.damage.get(&sid).copied().unwrap_or(0);
+            let roll = ((sid.wrapping_mul(2654435761) ^ cur.wrapping_mul(40503))
+                .rem_euclid(1000)) as f64 / 1000.0;
+            if roll >= chance {
+                return false;
+            }
+        }
         let dmg = self.damage.get(&sid).copied().unwrap_or(0) + amount;
         if dmg >= limit {
             self.set_ref(slot, None);
             true
         } else {
             self.damage.insert(sid, dmg);
+            let ench = self.enchantments.get(&sid).cloned();
             if let Some(s) = self.get_ref_mut(slot) {
                 s.stack_id = new_stack_id();
                 let new_sid = s.stack_id;
                 self.damage.insert(new_sid, dmg);
+                if let Some(e) = ench {
+                    self.enchantments.insert(new_sid, e);
+                }
             }
             false
         }
@@ -1779,5 +1882,34 @@ mod tests {
         assert_eq!(inv.count_item("minecraft:stone"), 2);
         assert!(inv.clear_items(None, -1) > 0);
         assert_eq!(inv.count_item("minecraft:diamond_block"), 0);
+    }
+
+    #[test]
+    fn enchant_held_and_armor_math() {
+        let mut inv = Inventory::new(0);
+        inv.inventory[0] = Some(ItemStack::new("minecraft:diamond_sword", 1, 0));
+        inv.enchant_held("sharpness", 5, false).unwrap();
+        assert!(inv.enchant_held("smite", 5, false).is_err());
+        assert_eq!(gameplay::enchant_level(&inv.held_enchantments(), "sharpness"), 5);
+        // survives set_ref re-id
+        let stack = inv.inventory[0].clone().unwrap();
+        inv.set_ref(SlotRef::Inventory(1), Some(stack));
+        let moved = inv.inventory[1].as_ref().unwrap();
+        assert_eq!(gameplay::enchant_level(&inv.enchantments_of(moved), "sharpness"), 5);
+        // full diamond + protection
+        for (i, piece) in ["diamond_helmet","diamond_chestplate","diamond_leggings","diamond_boots"].iter().enumerate() {
+            inv.armor[i] = Some(ItemStack::new(format!("minecraft:{}", piece), 1, 0));
+        }
+        assert_eq!(inv.armor_points(), 20);
+        assert_eq!(inv.armor_toughness_total(), 8.0);
+        assert!((inv.damage_after_armor(10.0, "player", 0) - 3.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn creative_sorted_grouped() {
+        let list = creative_content_list_sorted();
+        assert_eq!(list.len(), creative_content_list().len());
+        let cats: Vec<i32> = list.iter().map(|s| creative_category(&s.name)).collect();
+        assert!(cats.windows(2).all(|w| w[0] <= w[1]));
     }
 }

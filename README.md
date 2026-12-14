@@ -6,7 +6,11 @@
 
 <p align="center">
   <b>A Minecraft: Bedrock Edition server software, written in Rust.</b><br/>
-  Multithreaded networking, vanilla-like world generation, mob AI and a Pumpkin-style console — targeting Minecraft 1.21.50 (protocol 766), RakNet 11, offline mode.
+  Multithreaded networking, vanilla-like world generation, mob AI and a live console — targeting Minecraft 1.21.50 (protocol 766), RakNet 11, offline mode.
+</p>
+
+<p align="center">
+  🌐 Website: <a href="https://velors.ir">velors.ir</a> (coming soon — the site goes live when velors is complete)
 </p>
 
 <p align="center">
@@ -101,9 +105,9 @@
 
 velors is a server software implementation for **Minecraft: Bedrock Edition 1.21.50 (protocol 766)**, written from the ground up in Rust. It implements the RakNet networking stack, world generation, entity simulation, and gameplay systems required to host a multiplayer world that real Bedrock clients can join, without depending on Mojang's server binaries.
 
-The project is aimed at server operators who want predictable performance under load — including running the server from an Android phone with the bundled launcher app. velors is not a fork or a wrapper around an existing project — the networking stack, world engine, and entity system are independent implementations built specifically for this codebase, with PaperMC/PocketMine behaviour and PumpkinMC architecture as references.
+The project is aimed at server operators who want predictable performance under load — including running the server from an Android phone with the bundled launcher app. velors is not a fork or a wrapper around an existing project — the networking stack, world engine, and entity system are independent implementations built specifically for this codebase, with PaperMC/PocketMine behaviour and modern server architecture as reference.
 
-velors is currently under active development (v0.5.1). Core systems are functional and verified with a real gophertunnel client and a real phone client: joining, movement, inventory and creative menu, block breaking/placing, 87 commands, 23 mobs with AI, nether/end dimensions and portals. Gameplay parity with vanilla Bedrock is an ongoing effort; known limits are listed in [RELEASE_NOTES.md](RELEASE_NOTES.md).
+velors is currently under active development (v0.6.0). Core systems are functional and verified with a real gophertunnel client and a real phone client: joining, movement, inventory and creative menu, block breaking/placing, 87 commands, 30 mobs with AI, nether/end dimensions and portals. Gameplay parity with vanilla Bedrock is an ongoing effort; known limits are listed in [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
 <div align="center">
 <br/>
@@ -153,12 +157,12 @@ None of this is presented as a replacement for existing projects in the ecosyste
 | Protocol | Exact protocol 766 | Minecraft 1.21.50, offline-mode login, gophertunnel-verified |
 | World | Chunk-based world engine | On-demand parallel generation, edited-block overlay, 3 dimensions |
 | World | Vanilla-like generation | 64 overworld biomes, 278 real vanilla structure templates, caves, ores |
-| Entities | Parallel entity system | 23 mob types, goal-priority AI, budgeted A* pathfinding |
+| Entities | Parallel entity system | 30 mob types, goal-priority AI, spawn equipment, budgeted A* pathfinding |
 | Physics | AABB collision & tick-based movement | Shared model for players, mobs, and projectiles |
 | AI | Goal-based mob AI | Vanilla behaviours: creeper fuse, enderman stare, witch potions, piglin barter |
 | Inventory | Transactional inventory system | Server-authoritative, matches Bedrock's transaction packets |
 | Commands | 87 commands | Paper-style set with autocomplete, selectors, permission defaults |
-| Console | Pumpkin-style console | Thread-tagged coloured log, tab-completion, command hints |
+| Console | Live console | Thread-tagged coloured log, tab-completion, command hints |
 | Mobile | Android launcher app | Start/stop, live in-app log, copy/share log, join from the same phone |
 | Content | Full registries | 1,253 blocks / 15,162 states / 1,789 items, creative inventory |
 | Ops | Simple configuration | Sensible defaults, offline mode, UDP 19132 |
@@ -184,7 +188,7 @@ velors is organized as clean modules in one crate. Each module has one job — t
 </tr>
 <tr>
 <td align="center"><img src="https://img.shields.io/badge/-ecs-1c2130?style=flat-square&logo=databricks&logoColor=4fbf71" alt=""/></td>
-<td><b>Entity System</b><br/>23 mob types with goal-priority AI and budgeted A* pathfinding, ticked in parallel. See <a href="#entity-system">Entity System</a>.</td>
+<td><b>Entity System</b><br/>30 mob types with goal-priority AI, vanilla spawn equipment and budgeted A* pathfinding, ticked in parallel. See <a href="#entity-system">Entity System</a>.</td>
 </tr>
 <tr>
 <td align="center"><img src="https://img.shields.io/badge/-ai-1c2130?style=flat-square&logo=googlebard&logoColor=f2b134" alt=""/></td>
@@ -200,7 +204,7 @@ velors is organized as clean modules in one crate. Each module has one job — t
 </tr>
 <tr>
 <td align="center"><img src="https://img.shields.io/badge/-plugin-1c2130?style=flat-square&logo=plug&logoColor=f2b134" alt=""/></td>
-<td><b>Console</b><br/>Pumpkin-style live console: thread-tagged coloured logs, tab-completion and command hints, mirrored in the Android app. See <a href="#plugin-api">Plugin API</a>.</td>
+<td><b>Console</b><br/>Live console: thread-tagged coloured logs, tab-completion and command hints, mirrored in the Android app. See <a href="#plugin-api">Plugin API</a>.</td>
 </tr>
 <tr>
 <td align="center"><img src="https://img.shields.io/badge/-pack-1c2130?style=flat-square&logo=box&logoColor=4fbf71" alt=""/></td>
@@ -237,7 +241,7 @@ velors is organized as clean modules in one crate. Each module has one job — t
   <text x="375" y="266" fill="#f4f4f5" font-family="Consolas, monospace" font-size="12">commands.rs — 87 commands</text>
 
   <rect x="20" y="298" width="640" height="50" rx="6" fill="#1c2130" stroke="url(#layerA)" stroke-width="1.5"/>
-  <text x="35" y="328" fill="#f4f4f5" font-family="Consolas, monospace" font-size="13">server.rs — sessions, tick loop, Pumpkin-style console</text>
+  <text x="35" y="328" fill="#f4f4f5" font-family="Consolas, monospace" font-size="13">server.rs — sessions, tick loop, console</text>
 
   <line x1="340" y1="100" x2="340" y2="112" stroke="#4a4f5a"/>
   <line x1="340" y1="162" x2="340" y2="174" stroke="#4a4f5a"/>
@@ -265,7 +269,9 @@ Edited blocks live in a per-dimension overlay, so breaking and placing works eve
 
 ### Entity System
 
-23 mob types ship with goal-priority AI: passive animals, villagers, squid and fish; hostiles like zombie, skeleton, spider, creeper, enderman, witch, blaze, ghast, piglin, hoglin and shulker — each with its vanilla behaviour (creeper fuse and explosion, enderman stare-aggro and teleport, witch potion throwing, piglin gold-armour neutrality and bartering). Natural spawning follows vanilla caps and light/biome/dimension rules.
+30 mob types ship with goal-priority AI: passive animals, villagers, squid and fish; hostiles like zombie, husk, drowned, skeleton, stray, wither skeleton, spider, creeper, witch, slime, magma cube, blaze, ghast, piglin, hoglin, zombified piglin, pillager and shulker — each with its vanilla behaviour (creeper fuse and explosion, enderman stare-aggro and teleport, witch potion throwing, piglin gold-armour neutrality and bartering, hazard avoidance so mobs do not walk into lava or deep water). Mobs spawn with vanilla equipment chances (skeleton bows, zombie armour/swords, piglin gold gear, pillager crossbows) sent via MobEquipment/MobArmourEquipment. Natural spawning follows vanilla caps and light/biome/dimension rules (hostiles only at light 0, husks in deserts, strays in snow, drowned in night water). See [docs/MOB_AI.md](docs/MOB_AI.md).
+
+World features are validated against vanilla survival rules before a chunk ships — plants need valid soil and support, seagrass/kelp/coral only underwater, cactus and sugarcane follow their placement rules, snow layers cover snowy biomes, and nothing floats: an automated audit over six biome regions reports zero violations (`examples/qa_scan.rs`).
 
 ### Physics
 
@@ -285,7 +291,7 @@ Inventory is server-authoritative and follows Bedrock's own transaction protocol
 
 ## Configuration
 
-velors runs with sensible defaults out of the box: UDP **19132**, offline mode, view distance negotiated with the client. On Android, the launcher app shows the live log, server address and start/stop controls; on desktop, the Pumpkin-style console accepts commands with tab-completion.
+velors runs with sensible defaults out of the box: UDP **19132**, offline mode, view distance negotiated with the client. On Android, the launcher app shows the live log, server address and start/stop controls; on desktop, the live console accepts commands with tab-completion.
 
 On first startup velors creates its data-directory layout (current directory on desktop, app-private storage on Android), each folder with a README explaining its use:
 
@@ -359,9 +365,12 @@ velors/
 │   ├── packets.rs     # exact protocol 766 packets
 │   ├── registry.rs    # 1,253 blocks / 15,162 states / 1,789 items
 │   ├── worldgen.rs    # climate, biomes, terrain, caves, ores
+│   ├── vanilla_noise.rs / density.rs / biome_params.rs # vanilla noise + density
+│   ├── containers.rs / crafting.rs / items.rs / gameplay.rs # gameplay systems
+│   ├── jigsaw.rs    # structure assembly
 │   ├── structures.rs  # 278 real vanilla templates
 │   ├── dimensions.rs  # nether, end, portals
-│   ├── entities.rs    # 23 mobs, AI, physics, pathfinding
+│   ├── entities.rs    # 30 mobs, AI, equipment, physics, pathfinding
 │   ├── inventory.rs   # transactions, creative menu, item use
 │   ├── commands.rs    # 87 commands
 │   ├── player.rs      # player state, movement validation
@@ -395,7 +404,7 @@ velors/
 
 ## Roadmap
 
-Near-term: world persistence across restarts, block containers (chest/furnace/crafting), villager trading, the ender-dragon fight, and Xbox authentication/encryption. Generation is vanilla-like, not byte-for-byte Mojang, and keeps improving against PaperMC/PumpkinMC references.
+Near-term: fuller world persistence across restarts, villager trading depth, the ender-dragon fight, and Xbox authentication/encryption. Generation is vanilla-like, not yet byte-for-byte Mojang, and keeps improving with measured tuning rounds.
 
 ## Contributing
 
@@ -415,4 +424,12 @@ For usage questions, open a GitHub issue or discussion on this repository. For v
 
 ## License
 
-velors is licensed under the [MIT License](LICENSE).
+velors is licensed under the [GNU Lesser General Public License v3.0 or later](LICENSE) (LGPL-3.0-or-later).
+
+## Sources
+
+velors is built with reference to open-source Minecraft server projects,
+including [Horizon](https://github.com/horizon-rust/horizon) and
+[Pumpkin](https://github.com/Pumpkin-MC/Pumpkin), alongside Paper,
+PocketMine-MP and the Minecraft Wiki. Third-party licenses are noted
+in [NOTICE.md](NOTICE.md).

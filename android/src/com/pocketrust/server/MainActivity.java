@@ -39,7 +39,7 @@ public class MainActivity extends Activity {
         title.setTextColor(Color.WHITE); title.setTypeface(Typeface.DEFAULT_BOLD);
         root.addView(title);
         TextView sub=new TextView(this);
-        sub.setText("velors 0.4.0 — سرور ماینکرافت بدراک 1.21.50 با راست — چندنخی");
+        sub.setText("velors — سرور ماینکرافت بدراک 1.21.50 با راست — چندنخی\n🌐 velors.ir");
         sub.setTextColor(Color.rgb(180,190,200)); sub.setTextSize(14);
         root.addView(sub);
         statusView=new TextView(this); statusView.setTextSize(16);
@@ -59,7 +59,7 @@ public class MainActivity extends Activity {
         row2.addView(shareBtn,new LinearLayout.LayoutParams(0,-2,1));
         row2.addView(clearBtn,new LinearLayout.LayoutParams(0,-2,1));
         root.addView(row2);
-        TextView lt=new TextView(this); lt.setText("لاگ زنده velors (زمان + سطح + ترد + ماژول):");
+        TextView lt=new TextView(this); lt.setText("لاگ زنده velors (HH:MM:SS + سطح، مثل کنسول دسکتاپ):");
         lt.setTextColor(Color.WHITE); lt.setPadding(0,16,0,4); root.addView(lt);
         logView=new TextView(this); logView.setTextSize(12);
         logView.setTextColor(Color.rgb(220,225,230));

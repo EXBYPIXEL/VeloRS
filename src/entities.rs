@@ -12,6 +12,11 @@
 //! `MobFire`) are already applied by [`tick_mobs`] itself in a
 //! sequential post-phase; they are still returned for broadcasting.
 //!
+//! Villager professions/trading/gossip, raids, goal priorities
+//! and spawn-cap scaling (bottom of file) are adapted from
+//! Horizon (horizon-rust/horizon, LGPL-3.0-or-later) — see the
+//! attribution block above that section and NOTICE.md.
+//!
 //! Parallelism / spatial partitioning: each tick first builds an
 //! immutable snapshot of all mobs plus a uniform spatial grid
 //! (16x16-block cells, keyed by dimension). [`tick_mobs`] then runs
@@ -24,7 +29,10 @@
 //! parallel phase so the budget holds under rayon too.
 
 use crate::codec::Writer;
-use crate::packets::{max_stack_size, ActorState, ItemEntityState, ItemStack};
+use crate::packets::{
+    max_stack_size, mob_armor_equipment_packet, mob_equipment_raw,
+    ActorState, ItemEntityState, ItemStack,
+};
 use crate::registry::registry;
 use rayon::prelude::*;
 use std::borrow::Cow;
@@ -305,7 +313,11 @@ const fn mob(name: &'static str, hp: f64, speed: f64, dmg: [f64; 3],
 use Behavior as B;
 use Category as C;
 
-/// All 23 mob definitions, values exact from Python `MOB_DEFS`.
+/// All 34 mob definitions. The original 23 are exact from Python
+/// `MOB_DEFS`; Phase D added the vanilla variants that spawn
+/// equipment / biome variants need (husk, drowned, stray, wither
+/// skeleton, zombified piglin, pillager, magma cube) with wiki
+/// health/damage/speed values.
 pub const MOB_DEFS: &[MobDef] = &[
     // --- passive ---
     mob("pig", 10.0, 2.0, [0.0, 0.0, 0.0], (1, 3), C::Passive, B::Animal,
@@ -418,6 +430,61 @@ pub const MOB_DEFS: &[MobDef] = &[
         0.4, 0.3, 16.0, &[], &[], false, false, false),
     mob("endermite", 8.0, 2.8, [2.0, 2.0, 3.0], (3, 3), C::Hostile, B::Melee,
         0.4, 0.3, 16.0, &[], &[], false, false, false),
+    // --- Phase D vanilla variants ---
+    mob("husk", 20.0, 2.35, [2.0, 3.0, 4.0], (5, 5), C::Hostile, B::Melee,
+        0.6, 1.95, 35.0,
+        &[drop("minecraft:rotten_flesh", 0, 2, 1.0, None),
+          drop("minecraft:iron_ingot", 1, 1, 0.025, None),
+          drop("minecraft:carrot", 1, 1, 0.025, None),
+          drop("minecraft:potato", 1, 1, 0.025, None)], &[],
+        false, false, false), // husks do not burn in daylight
+    mob("drowned", 20.0, 2.35, [2.0, 3.0, 4.0], (5, 5), C::Hostile, B::Melee,
+        0.6, 1.95, 35.0,
+        &[drop("minecraft:rotten_flesh", 0, 2, 1.0, None),
+          drop("minecraft:copper_ingot", 1, 1, 0.11, None),
+          drop("minecraft:gold_ingot", 1, 1, 0.025, None)], &[],
+        true, false, false),
+    mob("stray", 20.0, 2.5, [2.0, 2.0, 2.0], (5, 5), C::Hostile, B::Ranged,
+        0.6, 1.99, 16.0,
+        &[drop("minecraft:bone", 0, 2, 1.0, None),
+          drop("minecraft:arrow", 0, 2, 1.0, None)], &[],
+        true, false, false),
+    mob("wither_skeleton", 20.0, 2.5, [4.0, 5.0, 9.0], (5, 5),
+        C::Hostile, B::Melee, 0.7, 2.4, 16.0,
+        &[drop("minecraft:coal", 0, 1, 1.0, None),
+          drop("minecraft:bone", 0, 2, 1.0, None),
+          drop("minecraft:wither_skeleton_skull", 1, 1, 0.025, None)],
+        &[], false, false, true),
+    mob("zombified_piglin", 20.0, 2.35, [5.0, 9.0, 13.0], (5, 5),
+        C::Neutral, B::Melee, 0.6, 1.95, 35.0,
+        &[drop("minecraft:rotten_flesh", 0, 1, 1.0, None),
+          drop("minecraft:gold_nugget", 0, 1, 1.0, None)], &[],
+        false, false, true),
+    mob("pillager", 24.0, 2.5, [0.0, 0.0, 0.0], (5, 5), C::Hostile,
+        B::Ranged, 0.6, 1.95, 32.0,
+        &[drop("minecraft:arrow", 0, 2, 1.0, None)], &[],
+        false, false, false),
+    mob("magma_cube", 16.0, 1.6, [3.0, 4.0, 6.0], (4, 4), C::Hostile,
+        B::Slime, 1.02, 1.02, 16.0,
+        &[drop("minecraft:magma_cream", 0, 1, 1.0, None)], &[],
+        false, false, true),
+    // --- raid mobs (Horizon raid.rs RaiderType; Bedrock values) ---
+    mob("vindicator", 24.0, 2.8, [7.0, 13.0, 19.0], (5, 5),
+        C::Hostile, B::Melee, 0.6, 1.95, 32.0,
+        &[drop("minecraft:emerald", 0, 1, 1.0, None)], &[],
+        false, false, false),
+    mob("evocation_illager", 24.0, 2.5, [0.0, 0.0, 0.0], (10, 10),
+        C::Hostile, B::Ranged, 0.6, 1.95, 32.0,
+        &[drop("minecraft:totem_of_undying", 1, 1, 1.0, None),
+          drop("minecraft:emerald", 0, 1, 1.0, None)], &[],
+        false, false, false),
+    mob("ravager", 100.0, 2.6, [7.0, 12.0, 18.0], (20, 20),
+        C::Hostile, B::Melee, 1.95, 2.2, 32.0,
+        &[drop("minecraft:saddle", 1, 1, 1.0, None)], &[],
+        false, false, false),
+    mob("vex", 16.0, 3.2, [5.0, 9.0, 13.0], (3, 3),
+        C::Hostile, B::Melee, 0.4, 0.8, 32.0, &[], &[],
+        false, true, false),
 ];
 
 pub fn mob_def(name: &str) -> Option<&'static MobDef> {
@@ -488,6 +555,14 @@ pub fn mob_sound_base(short: &str) -> Option<&'static str> {
         "silverfish" => "mob.silverfish",
         "endermite" => "mob.endermite",
         "squid" => "mob.squid",
+        "husk" => "mob.husk",
+        "drowned" => "mob.drowned",
+        "stray" => "mob.stray",
+        "wither_skeleton" => "mob.wither_skeleton",
+        "zombified_piglin" => "mob.zombiepig",
+        "pillager" => "mob.pillager",
+        "magma_cube" => "mob.magmacube",
+        "cod" | "salmon" => "mob.fish",
         _ => return None,
     })
 }
@@ -810,6 +885,35 @@ pub struct Mob {
     pub los_until: u64,
     pub los_result: bool,
     pub los_goal: Option<(i64, i64)>,
+    /// Spawn equipment (Phase D): held item + armor
+    /// [helmet, chestplate, leggings, boots], broadcast with
+    /// MobEquipment / MobArmourEquipment after AddActor.
+    pub held_item: Option<String>,
+    pub armor: [Option<String>; 4],
+    /// Vanilla knockback resistance 0..1 (zombies 0-0.05,
+    /// hoglin 0.6); also sent as the actor attribute.
+    pub knockback_resistance: f64,
+    pub can_pick_up_loot: bool,
+    /// Paper target-goal memory (`mustSee` / unseen ticks): last
+    /// tick the current target was actually visible and where it
+    /// was then. Mobs chase the last known position, not through
+    /// walls, and forget the target after the memory window.
+    pub target_last_seen: u64,
+    pub target_last_known: Option<DVec3>,
+    /// Vehicle state (boat/minecart): runtime id of the controlling
+    /// rider, if any. Physics + seat sync live in server.rs
+    /// (`tick_vehicles`); the generic gravity tick skips vehicles.
+    pub rider_id: Option<i64>,
+    /// Painting/item-frame attachment: block face clicked at
+    /// placement (2 north, 3 south, 4 west, 5 east, 0 down,
+    /// 1 up), -1 = not attached. Attached entities never fall.
+    pub attached_face: i32,
+    /// Painting motive title (AddPainting), empty for others.
+    pub motive: String,
+    /// Item frame displayed item (name, meta, rotation 0-7).
+    pub displayed_item: Option<(String, u32, i32)>,
+    /// Villager profession/trades/gossip (villagers only).
+    pub villager: Option<VillagerState>,
     pub rng: Rng,
     /// Transient A* budget token, assigned each tick before the
     /// parallel phase.
@@ -858,6 +962,19 @@ impl Mob {
         if short == "sheep" && rng.chance(0.18) {
             color = *rng.choice(&[7, 8, 12, 15, 6]);
         }
+        // Wall-attached / static object entities never fall
+        // (vanilla painting, item frame, end crystal). Boats and
+        // minecarts keep gravity but are ticked by the vehicle
+        // physics in server.rs, not the generic gravity path.
+        let no_gravity = matches!(
+            short.as_str(),
+            "painting" | "item_frame" | "glow_item_frame"
+                | "end_crystal" | "ender_crystal");
+        let villager = if short == "villager" {
+            Some(VillagerState::default())
+        } else {
+            None
+        };
         Mob {
             runtime_id, kind, short, position,
             velocity: [0.0; 3],
@@ -865,7 +982,7 @@ impl Mob {
             yaw, pitch: 0.0, head_yaw: yaw,
             age: 0, on_ground: false, custom_name: None,
             tags: HashSet::new(), team: None, dead: false, dimension,
-            no_gravity: false, target: None, goal: Goal::Idle,
+            no_gravity, target: None, goal: Goal::Idle,
             path: None, path_index: 0, repath_tick: 0,
             wander_target: None, idle_until: 0,
             attack_cooldown: 0, shoot_cooldown: 0, fuse: 0,
@@ -882,6 +999,12 @@ impl Mob {
             admire_until: 0, look_target: None, hop_cooldown: 0,
             air_ticks: 0, despawn_idle: 0, variant: 0, jump_cooldown: 0,
             los_until: 0, los_result: false, los_goal: None,
+            held_item: None, armor: [None, None, None, None],
+            knockback_resistance: 0.0, can_pick_up_loot: false,
+            target_last_seen: 0, target_last_known: None,
+            rider_id: None, attached_face: -1, motive: String::new(),
+            displayed_item: None,
+            villager,
             rng, path_token: false,
         }
     }
@@ -899,6 +1022,33 @@ impl Mob {
         self.def().map(|d| d.height).unwrap_or(1.8) * self.scale
     }
 
+    /// MobEquipment + MobArmourEquipment packets for this mob's
+    /// spawn equipment, sent right after AddActor (empty when the
+    /// mob is ungeared). Without these the client renders a
+    /// skeleton with no bow and a piglin with empty hands.
+    pub fn equipment_packets(&self) -> Vec<Vec<u8>> {
+        let mut out = Vec::new();
+        // Item frame displayed item rides MobEquipment in Bedrock.
+        if let Some((name, meta, _)) = &self.displayed_item {
+            let stack = ItemStack::new(name.clone(), 1, *meta);
+            out.push(mob_equipment_raw(self.runtime_id, Some(&stack),
+                                       0, 0, 0));
+        }
+        if let Some(held) = &self.held_item {
+            let stack = ItemStack::new(held.clone(), 1, 0);
+            out.push(mob_equipment_raw(self.runtime_id, Some(&stack),
+                                       0, 0, 0));
+        }
+        if self.armor.iter().any(|a| a.is_some()) {
+            let armor: [Option<ItemStack>; 4] = std::array::from_fn(
+                |i| self.armor[i].as_ref()
+                    .map(|n| ItemStack::new(n.clone(), 1, 0)));
+            out.push(mob_armor_equipment_packet(self.runtime_id,
+                                                &armor));
+        }
+        out
+    }
+
     /// Packet-ready state for `packets::add_actor_packet` (Python
     /// `add_actor_packet` attribute set + mob metadata).
     pub fn actor_state(&self) -> ActorState {
@@ -911,7 +1061,8 @@ impl Mob {
                  (d.unwrap().speed / 43.17) as f32, 3.4e38),
                 ("minecraft:follow_range".into(), 0.0,
                  d.unwrap().follow as f32, 2048.0),
-                ("minecraft:knockback_resistance".into(), 0.0, 0.0, 1.0),
+                ("minecraft:knockback_resistance".into(), 0.0,
+                 self.knockback_resistance as f32, 1.0),
             ]
         } else {
             Vec::new()
@@ -935,10 +1086,24 @@ impl Mob {
     }
 }
 
-/// Python `spawn_mob`: baby/slime-size/baby-zombie/piglin-variant rules.
+/// Python `spawn_mob`: baby/slime-size/baby-zombie/piglin-variant
+/// rules, at normal difficulty for spawn equipment.
 pub fn spawn_mob(runtime_id: i64, kind: &str, position: DVec3,
                  dimension: i32, natural: bool, baby: bool,
                  size: Option<i32>, persistent: Option<bool>) -> Mob {
+    spawn_mob_difficulty(runtime_id, kind, position, dimension,
+                         natural, baby, size, persistent, 2)
+}
+
+/// [`spawn_mob`] with the world difficulty (1 easy, 2 normal,
+/// 3 hard) driving vanilla geared-mob equipment chances.
+#[allow(clippy::too_many_arguments)]
+pub fn spawn_mob_difficulty(runtime_id: i64, kind: &str,
+                            position: DVec3, dimension: i32,
+                            natural: bool, baby: bool,
+                            size: Option<i32>,
+                            persistent: Option<bool>,
+                            difficulty: i32) -> Mob {
     let mut e = Mob::new(runtime_id, kind, position, dimension);
     e.natural = natural;
     e.persistent = persistent.unwrap_or(!natural);
@@ -947,20 +1112,193 @@ pub fn spawn_mob(runtime_id: i64, kind: &str, position: DVec3,
         e.scale = 0.5;
         e.growth = 0;
     }
-    if e.short == "slime" {
+    if e.short == "slime" || e.short == "magma_cube" {
         e.size = size.unwrap_or_else(|| *e.rng.choice(&[1, 2, 2, 4]));
         e.scale = e.size as f64 * 0.51;
         e.max_health = (e.size * e.size) as f64;
         e.health = e.max_health;
     }
-    if e.short == "zombie" && natural && e.rng.chance(0.05) {
+    if matches!(e.short.as_str(), "zombie" | "husk" | "drowned")
+        && natural && e.rng.chance(0.05)
+    {
         e.baby = true;
         e.scale = 0.5;
     }
-    if e.short == "piglin" && e.rng.chance(0.5) {
-        e.variant = 1;
+    if e.short == "piglin" && natural && e.rng.chance(0.05) {
+        e.baby = true; // Bedrock baby piglin chance
+        e.scale = 0.5;
     }
+    roll_spawn_equipment(&mut e, difficulty);
     e
+}
+
+/// Armor points of one armor item name (vanilla table).
+pub fn armor_points_of(name: &str) -> i32 {
+    let short = name.rsplit(':').next().unwrap_or(name);
+    if short == "turtle_helmet" {
+        return 2;
+    }
+    const MATS: &[(&str, [i32; 4])] = &[
+        ("leather", [1, 3, 2, 1]),
+        ("chainmail", [2, 5, 4, 1]),
+        ("iron", [2, 6, 5, 2]),
+        ("golden", [2, 5, 3, 1]),
+        ("diamond", [3, 8, 6, 3]),
+        ("netherite", [3, 8, 6, 3]),
+    ];
+    for (mat, points) in MATS {
+        if let Some(piece) = short.strip_prefix(&format!("{mat}_")) {
+            let slot = match piece {
+                "helmet" => 0,
+                "chestplate" => 1,
+                "leggings" => 2,
+                "boots" => 3,
+                _ => continue,
+            };
+            return points[slot];
+        }
+    }
+    0
+}
+
+/// Total armor points: natural armor (zombie family 2) + worn
+/// equipment. Used for damage reduction in [`damage_mob`].
+pub fn mob_armor_points(e: &Mob) -> i32 {
+    let natural = match e.short.as_str() {
+        "zombie" | "husk" | "drowned" => 2,
+        _ => 0,
+    };
+    natural + e.armor.iter().flatten()
+        .map(|n| armor_points_of(n)).sum::<i32>()
+}
+
+/// Vanilla geared-mob spawn equipment (Minecraft Wiki "Geared
+/// mobs", Bedrock piece order helmet->chest->legs->boots):
+/// - skeleton/stray: always a bow; armor 0% easy, ~7.5% normal,
+///   15% hard (wiki range is 0-15% by regional difficulty, which
+///   velors does not track yet; normal uses the midpoint).
+/// - zombie/husk/drowned (adult): iron sword/shovel 1% easy/
+///   normal, 5% hard; same armor roll. Drowned instead rolls a
+///   trident (6.25%).
+/// - piglin (adult): golden sword or crossbow 50/50, each golden
+///   armor slot independently 10% (34.39% at least one piece).
+/// - wither skeleton: stone sword. Zombified piglin: golden
+///   sword. Pillager: crossbow. Witch: no permanent held item
+///   (vanilla only shows the potion while drinking/throwing).
+/// Armor material weights (pre-copper, 1.21.50): leather 37.06%,
+/// gold 48.73%, chainmail 12.90%, iron 1.27%, diamond 0.04%.
+/// Babies never spawn geared. Also rolls knockback resistance
+/// (zombie family uniform 0-5%, hoglin 60%) and can-pick-up-loot.
+pub fn roll_spawn_equipment(e: &mut Mob, difficulty: i32) {
+    e.knockback_resistance = match e.short.as_str() {
+        "zombie" | "husk" | "drowned" | "zombified_piglin" => {
+            e.rng.uniform(0.0, 0.05)
+        }
+        "hoglin" => 0.6,
+        "ravager" => 0.75,
+        _ => 0.0,
+    };
+    if e.baby {
+        return;
+    }
+    let armor_chance = match difficulty {
+        1 => 0.0,
+        3 => 0.15,
+        _ => 0.075,
+    };
+    let roll_armor = |e: &mut Mob| {
+        if !e.rng.chance(armor_chance) {
+            return;
+        }
+        let roll = e.rng.f64();
+        let mat = if roll < 0.3706 {
+            "leather"
+        } else if roll < 0.3706 + 0.4873 {
+            "golden"
+        } else if roll < 0.3706 + 0.4873 + 0.1290 {
+            "chainmail"
+        } else if roll < 0.9996 {
+            "iron"
+        } else {
+            "diamond"
+        };
+        let next_chance = if difficulty == 3 { 0.90 } else { 0.75 };
+        for (slot, piece) in ["helmet", "chestplate", "leggings",
+                              "boots"].iter().enumerate() {
+            if slot > 0 && !e.rng.chance(next_chance) {
+                break;
+            }
+            e.armor[slot] = Some(format!("minecraft:{mat}_{piece}"));
+        }
+    };
+    match e.short.as_str() {
+        "skeleton" | "stray" => {
+            e.held_item = Some("minecraft:bow".into());
+            roll_armor(e);
+        }
+        "zombie" | "husk" => {
+            let weapon_chance = if difficulty == 3 { 0.05 } else { 0.01 };
+            if e.rng.chance(weapon_chance) {
+                e.held_item = Some(
+                    if e.rng.chance(0.5) {
+                        "minecraft:iron_sword"
+                    } else {
+                        "minecraft:iron_shovel"
+                    }.into());
+            }
+            roll_armor(e);
+        }
+        "drowned" => {
+            if e.rng.chance(0.0625) {
+                e.held_item = Some("minecraft:trident".into());
+            } else if e.rng.chance(
+                if difficulty == 3 { 0.05 } else { 0.01 }) {
+                e.held_item = Some("minecraft:iron_sword".into());
+            }
+            roll_armor(e);
+        }
+        "piglin" => {
+            if e.rng.chance(0.5) {
+                e.variant = 1;
+                e.held_item = Some("minecraft:crossbow".into());
+            } else {
+                e.variant = 0;
+                e.held_item = Some("minecraft:golden_sword".into());
+            }
+            for (slot, piece) in ["helmet", "chestplate", "leggings",
+                                  "boots"].iter().enumerate() {
+                if e.rng.chance(0.10) {
+                    e.armor[slot] =
+                        Some(format!("minecraft:golden_{piece}"));
+                }
+            }
+        }
+        "wither_skeleton" => {
+            e.held_item = Some("minecraft:stone_sword".into());
+        }
+        "zombified_piglin" => {
+            e.held_item = Some("minecraft:golden_sword".into());
+        }
+        "pillager" => {
+            e.held_item = Some("minecraft:crossbow".into());
+        }
+        "vindicator" => {
+            e.held_item = Some("minecraft:iron_axe".into());
+        }
+        "vex" => {
+            e.held_item = Some("minecraft:iron_sword".into());
+        }
+        _ => {}
+    }
+    if matches!(e.short.as_str(),
+                "zombie" | "husk" | "drowned" | "skeleton" | "stray")
+    {
+        e.can_pick_up_loot = e.rng.chance(match difficulty {
+            1 => 0.0,
+            3 => 0.55,
+            _ => 0.275,
+        });
+    }
 }
 
 /// Vanilla (width, height) for entities without a [`MobDef`]
@@ -982,10 +1320,28 @@ pub fn generic_entity_size(short: &str) -> (f64, f64) {
         "boat" | "chest_boat" => (1.375, 0.5625),
         "minecart" | "chest_minecart" | "hopper_minecart"
         | "tnt_minecart" | "command_block_minecart" => (0.98, 0.7),
-        "ender_crystal" => (2.0, 2.0),
+        "ender_crystal" | "end_crystal" => (2.0, 2.0),
+        "painting" => (1.0, 1.0),
+        "item_frame" | "glow_item_frame" => (0.75, 0.75),
         "lightning_bolt" | "area_effect_cloud" => (0.0, 0.0),
         _ => (0.6, 1.8),
     }
+}
+
+/// Rideable vehicle entities (server.rs `tick_vehicles` owns their
+/// physics; the generic gravity tick must not fight it).
+pub fn is_vehicle(short: &str) -> bool {
+    matches!(
+        short,
+        "boat" | "chest_boat" | "minecart" | "chest_minecart"
+            | "hopper_minecart" | "tnt_minecart"
+            | "command_block_minecart")
+}
+
+/// Wall-attached object entities (no gravity, pop off when the
+/// support block goes away).
+pub fn is_attached_object(short: &str) -> bool {
+    matches!(short, "painting" | "item_frame" | "glow_item_frame")
 }
 
 /// Entity metadata bytes (Python `mob_metadata_bytes`), incl. count
@@ -1034,6 +1390,14 @@ pub fn mob_metadata_bytes(e: &Mob) -> Vec<u8> {
     if e.short == "sheep" {
         enc(3, 0, &|w| { w.u8((e.color & 0xFF) as u8); });
     }
+    if e.short == "villager" {
+        // VARIANT (key 2): Bedrock profession id, so the client
+        // renders the right profession clothing.
+        let variant = e.villager.as_ref()
+            .and_then(|v| profession_def(v.profession))
+            .map(|p| p.bedrock_variant).unwrap_or(0);
+        enc(2, 2, &move |w| { w.varint(variant as i64); });
+    }
     if let Some(name) = &e.custom_name {
         let name = name.clone();
         enc(4, 4, &move |w| { w.string(&name); });
@@ -1068,6 +1432,34 @@ pub fn mob_metadata_bytes(e: &Mob) -> Vec<u8> {
         enc(16, 2, &|w| { w.varint(0); });
         enc(17, 2, &|w| { w.varint(0); });
         enc(18, 0, &|w| { w.u8(0); }); // no display block inside
+    }
+    if is_attached_object(&e.short) && e.attached_face >= 0 {
+        // ATTACH_FACE (key 65, byte): face of the support block
+        // the object hangs on; without it the client orients
+        // frames flat against nothing. Frame item rotation rides
+        // in VARIANT (key 2, varint 0-7).
+        let face = e.attached_face as u8;
+        enc(65, 0, &move |w| { w.u8(face); });
+        if let Some((_, _, rotation)) = &e.displayed_item {
+            let rotation = *rotation as i64;
+            enc(2, 2, &move |w| { w.varint(rotation); });
+        }
+    }
+    if is_vehicle(&e.short) {
+        // SEAT_OFFSET (key 56, vec3): where the rider sits
+        // relative to the vehicle origin. Boat driver sits
+        // slightly forward, minecart rider centred; both raised
+        // so the sitting pose clears the hull/cart rim.
+        let seat: [f32; 3] = if e.short.contains("boat") {
+            [0.0, 0.35, -0.2]
+        } else {
+            [0.0, 0.35, 0.0]
+        };
+        enc(56, 8, &move |w| {
+            w.lef32(seat[0]); w.lef32(seat[1]); w.lef32(seat[2]);
+        });
+        // CONTROLLING_SEAT_INDEX (key 74, byte) = 0 (driver).
+        enc(74, 0, &|w| { w.u8(0); });
     }
     let mut w = Writer::new();
     w.varuint(entries.len() as u64);
@@ -1451,23 +1843,53 @@ fn dist_xz(a: DVec3, b: DVec3) -> f64 {
 pub fn mob_walkable(world: &dyn BlockAccess, dim: i32, short: &str,
                     height_cells: i32, can_open_doors: bool,
                     x: i32, y: i32, z: i32) -> bool {
+    // Vanilla pathfinding danger costs, as hard rejects here:
+    // lava/fire/soul fire/cactus/magma/campfire underfoot or at
+    // feet, sweet berry bush and powder snow at feet. Fire-immune
+    // mobs (blaze/ghast/magma cube/wither skeleton/zombified
+    // piglin) may path over lava/magma.
+    let fire_immune = mob_def(short).map(|d| d.fire_immune)
+        .unwrap_or(false);
     let below = world.block_name(x, y - 1, z, dim);
-    if matches!(&*below, "minecraft:lava" | "minecraft:flowing_lava"
-                | "minecraft:fire" | "minecraft:soul_fire"
-                | "minecraft:cactus" | "minecraft:magma_block") {
-        return false;
-    }
-    let feet = world.block_name(x, y, z, dim);
-    if matches!(&*feet, "minecraft:lava" | "minecraft:flowing_lava"
-                | "minecraft:fire" | "minecraft:soul_fire") {
-        return false;
-    }
-    if !is_solid_block_name(&below)
-        && !matches!(&*below, "minecraft:water" | "minecraft:flowing_water")
+    if matches!(&*below, "minecraft:fire" | "minecraft:soul_fire"
+                | "minecraft:cactus" | "minecraft:campfire"
+                | "minecraft:soul_campfire")
+        || (!fire_immune && matches!(&*below, "minecraft:lava"
+                | "minecraft:flowing_lava" | "minecraft:magma_block"))
     {
         return false;
     }
-    let _ = short;
+    let feet = world.block_name(x, y, z, dim);
+    if matches!(&*feet, "minecraft:fire" | "minecraft:soul_fire"
+                | "minecraft:cactus" | "minecraft:campfire"
+                | "minecraft:soul_campfire"
+                | "minecraft:sweet_berry_bush"
+                | "minecraft:powder_snow")
+        || (!fire_immune && matches!(&*feet, "minecraft:lava"
+                | "minecraft:flowing_lava"))
+    {
+        return false;
+    }
+    let feet_water = matches!(&*feet, "minecraft:water"
+                              | "minecraft:flowing_water");
+    let below_water = matches!(&*below, "minecraft:water"
+                               | "minecraft:flowing_water");
+    if !is_solid_block_name(&below) && !below_water {
+        return false;
+    }
+    // Deep water is not walkable for land mobs (vanilla water
+    // path cost): wading (water at feet, solid below) is fine,
+    // swimming depth is avoided unless the mob belongs in water
+    // or is a zombie-family mob that seeks water. Enderman and
+    // blaze take water damage and never path into it.
+    let aquatic = matches!(short, "squid" | "cod" | "salmon"
+                           | "drowned");
+    if feet_water && below_water && !aquatic {
+        return false;
+    }
+    if feet_water && matches!(short, "enderman" | "blaze") {
+        return false;
+    }
     for dy in 0..height_cells {
         let name = world.block_name(x, y + dy, z, dim);
         if is_solid_block_name(&name) {
@@ -1562,9 +1984,6 @@ pub fn find_path(world: &dyn BlockAccess, dim: i32, short: &str,
                            (1, 1), (1, -1), (-1, 1), (-1, -1)] {
             for ddy in [0, 1, -1, -2, -3] {
                 let nxt = (x + ddx, y + ddy, z + ddz);
-                if came.contains_key(&nxt) {
-                    break;
-                }
                 if (nxt.0 - start.0).abs() > 26
                     || (nxt.2 - start.2).abs() > 26
                     || (nxt.1 - start.1).abs() > 12
@@ -1580,8 +1999,22 @@ pub fn find_path(world: &dyn BlockAccess, dim: i32, short: &str,
                 {
                     break; // no corner cutting
                 }
+                // Vanilla path malus: jumping up, falling and
+                // wading all cost extra, so A* prefers flat dry
+                // routes and only drops off ledges when needed
+                // (fall damage starts past 3 blocks).
+                let feet = world.block_name(nxt.0, nxt.1, nxt.2, dim);
+                let water_cost = if matches!(&*feet, "minecraft:water"
+                        | "minecraft:flowing_water") { 1.5 } else { 0.0 };
                 let step = ((ddx * ddx + ddz * ddz) as f64).sqrt()
-                    + if ddy == 1 { 0.6 } else { 0.3 * ddy.abs() as f64 };
+                    + match ddy {
+                        1 => 0.6,
+                        -1 => 0.2,
+                        -2 => 1.2,
+                        -3 => 3.0,
+                        _ => 0.0,
+                    }
+                    + water_cost;
                 let ng = g + step;
                 if ng < *cost.get(&nxt).unwrap_or(&f64::INFINITY) {
                     cost.insert(nxt, ng);
@@ -1821,6 +2254,17 @@ pub fn damage_mob(e: &mut Mob, mut amount: f64,
     {
         amount *= 0.2; // closed shell: 20 armor points
     }
+    // Worn + natural armor reduces damage like player armor
+    // (4%/point, cap 80%), except causes armor does not stop.
+    if !matches!(cause, "fall" | "suffocation" | "drowning"
+                 | "void" | "magic" | "starve")
+        && !cause.starts_with("command")
+    {
+        let points = mob_armor_points(e);
+        if points > 0 {
+            amount = damage_player_amount(amount, points, 0);
+        }
+    }
     let now = ctx.tick;
     if now < e.invuln_until {
         if amount <= e.last_damage {
@@ -1838,10 +2282,10 @@ pub fn damage_mob(e: &mut Mob, mut amount: f64,
         events.push(s);
     }
     if let Some((kx, kz)) = knockback {
-        let resist = if e.short == "hoglin" || e.short == "iron_golem" {
+        let resist = if e.short == "iron_golem" {
             0.6
         } else {
-            0.0
+            e.knockback_resistance
         };
         e.velocity[0] += kx * (1.0 - resist);
         e.velocity[1] = e.velocity[1].max(0.35 * (1.0 - resist));
@@ -1858,8 +2302,12 @@ pub fn damage_mob(e: &mut Mob, mut amount: f64,
                     e.angry = true;
                     if source.is_some() {
                         e.target = source;
+                        // HurtByTargetGoal: attacker position is
+                        // known even without line of sight.
+                        e.target_last_seen = now;
                     }
-                    if e.short == "piglin" {
+                    if matches!(e.short.as_str(),
+                                "piglin" | "zombified_piglin") {
                         events.push(EntityEvent::PiglinAggro {
                             position: e.position, dimension: e.dimension,
                             source,
@@ -1919,10 +2367,12 @@ pub fn kill_mob(e: &mut Mob, source: Option<TargetRef>, cause: &str,
     if let Some(s) = sound_event(e, "death", 1.0, None) {
         events.push(s);
     }
-    if e.short == "slime" && e.size > 1 {
+    if matches!(e.short.as_str(), "slime" | "magma_cube")
+        && e.size > 1
+    {
         for _ in 0..e.rng.randint(2, 4) {
             events.push(EntityEvent::SpawnMob {
-                kind: "minecraft:slime".into(),
+                kind: e.kind.clone(),
                 position: [pos[0] + e.rng.uniform(-0.5, 0.5), pos[1],
                            pos[2] + e.rng.uniform(-0.5, 0.5)],
                 dimension: dim, baby: false, size: Some(e.size / 2),
@@ -1937,8 +2387,10 @@ pub fn kill_mob(e: &mut Mob, source: Option<TargetRef>, cause: &str,
         if !e.baby && ctx.do_mob_loot && cause != "despawn" {
             let mut drops: Vec<(String, i32)> = Vec::new();
             for dr in d.drops {
-                if e.short == "slime" && e.size > 1 {
-                    continue; // only small slimes drop balls
+                if matches!(e.short.as_str(), "slime" | "magma_cube")
+                    && e.size > 1
+                {
+                    continue; // only small slimes/cubes drop
                 }
                 if e.rng.chance(dr.chance) {
                     let count = e.rng.randint(dr.lo, dr.hi);
@@ -1958,6 +2410,18 @@ pub fn kill_mob(e: &mut Mob, source: Option<TargetRef>, cause: &str,
             }
             if e.short == "creeper" && cause == "skeleton" {
                 drops.push(("minecraft:music_disc_13".into(), 1));
+            }
+            // Naturally spawned equipment drops at 8.5% per piece
+            // when killed by a player (vanilla geared-mob rule).
+            if matches!(source, Some(TargetRef::Player(_))) {
+                let gear: Vec<String> = e.held_item.iter().cloned()
+                    .chain(e.armor.iter().flatten().cloned())
+                    .collect();
+                for name in gear {
+                    if e.rng.chance(0.085) {
+                        drops.push((name, 1));
+                    }
+                }
             }
             for (name, count) in drops {
                 events.push(EntityEvent::SpawnItem {
@@ -2252,10 +2716,44 @@ pub fn interact_mob(e: &mut Mob, player: &PlayerView, ctx: &TickContext)
         return (true, events);
     }
     if e.short == "villager" {
+        // Trading hook: state/offers live in entities.rs; the
+        // Bedrock trade UI packet itself is server.rs/packets.rs
+        // work, so for now report profession/level/offers and
+        // mark the trading partner (villager stands still).
+        let (profession, level, offers) = {
+            let state =
+                e.villager.get_or_insert_with(Default::default);
+            if !(e.baby || state.profession == "nitwit"
+                 || state.profession == "none")
+            {
+                state.trading_with = Some(player.runtime_id);
+            }
+            (state.profession, state.level,
+             state.offers.iter()
+                 .filter(|o| !o.is_out_of_stock()).count())
+        };
+        if e.baby || profession == "nitwit" || profession == "none" {
+            if let Some(s) = sound_event(e, "no", 1.0, None) {
+                events.push(s);
+            }
+            events.push(EntityEvent::Message {
+                player_id: player.runtime_id,
+                text: if e.baby {
+                    "Villager: too young to trade".into()
+                } else if profession == "nitwit" {
+                    "Villager: nitwit, cannot trade".into()
+                } else {
+                    "Villager: unemployed (no job site claimed)".into()
+                },
+            });
+            return (true, events);
+        }
         events.push(EntityEvent::Message {
             player_id: player.runtime_id,
-            text: "Villager: trading UI is not implemented yet \
-                   (villager wanders/flees/opens doors)".into(),
+            text: format!(
+                "Villager: {} level {} ({} offers in stock; \
+                 trade UI packet pending)",
+                profession, level, offers),
         });
         if let Some(s) = sound_event(e, "haggle", 1.0, None) {
             events.push(s);
@@ -2377,6 +2875,26 @@ fn move_toward(e: &mut Mob, world: &dyn BlockAccess, goal: DVec3,
     Desired { dx: dx / norm, dz: dz / norm, speed, vy: None }
 }
 
+/// Feet Y a mob could stand at in column (x,z) near its current
+/// height, or None if the column is lava/deep water/a cliff drop
+/// of more than 3 / a wall. Used to validate wander/flee targets.
+fn standable_y(e: &Mob, world: &dyn BlockAccess, x: f64, z: f64)
+    -> Option<f64>
+{
+    let (bx, bz) = (x.floor() as i32, z.floor() as i32);
+    let base = e.position[1].floor() as i32;
+    let height_cells = e.height().ceil() as i32;
+    for dy in [0, 1, -1, 2, -2, -3] {
+        let y = base + dy;
+        if mob_walkable(world, e.dimension, &e.short, height_cells,
+                        e.short == "villager", bx, y, bz)
+        {
+            return Some(y as f64);
+        }
+    }
+    None
+}
+
 fn wander(e: &mut Mob, world: &dyn BlockAccess, speed_mult: f64,
           ctx: &TickContext) -> Desired {
     let now = ctx.tick;
@@ -2387,10 +2905,29 @@ fn wander(e: &mut Mob, world: &dyn BlockAccess, speed_mult: f64,
             e.wander_target = None;
             return Desired::stop();
         }
-        let angle = e.rng.uniform(0.0, std::f64::consts::TAU);
-        let d = e.rng.uniform(4.0, 12.0);
-        e.wander_target = Some([pos[0] + angle.cos() * d, pos[1],
-                                pos[2] + angle.sin() * d]);
+        // Pick a destination the mob can actually stand on:
+        // vanilla wander uses a land-position search, so targets
+        // in lava/deep water/off a cliff are rejected and retried
+        // (dumb suicidal wandering was a Phase D bug).
+        let mut chosen = None;
+        for _ in 0..6 {
+            let angle = e.rng.uniform(0.0, std::f64::consts::TAU);
+            let d = e.rng.uniform(4.0, 12.0);
+            let tx = pos[0] + angle.cos() * d;
+            let tz = pos[2] + angle.sin() * d;
+            if let Some(ty) = standable_y(e, world, tx, tz) {
+                chosen = Some([tx, ty, tz]);
+                break;
+            }
+        }
+        match chosen {
+            Some(target) => e.wander_target = Some(target),
+            None => {
+                e.idle_until = now + e.rng.randint(40, 120) as u64;
+                e.wander_target = None;
+                return Desired::stop();
+            }
+        }
         e.idle_until = now + e.rng.randint(100, 300) as u64;
         e.path = None;
         e.repath_tick = 0;
@@ -2485,6 +3022,29 @@ fn away_from(pos: DVec3, threat: DVec3) -> DVec3 {
     [pos[0] * 2.0 - threat[0], pos[1], pos[2] * 2.0 - threat[2]]
 }
 
+/// Flee destination away from a threat that the mob can stand on:
+/// try the direct away direction, then rotate in 45-degree steps
+/// (panic used to run straight into lava/water/off cliffs).
+fn safe_away(e: &Mob, world: &dyn BlockAccess, threat: DVec3)
+    -> DVec3
+{
+    let pos = e.position;
+    let dx = pos[0] - threat[0];
+    let dz = pos[2] - threat[2];
+    let dist = (dx * dx + dz * dz).sqrt().max(1.0);
+    let flee_dist = dist.max(8.0);
+    let base_angle = dz.atan2(dx);
+    for step in [0.0, 0.785, -0.785, 1.571, -1.571, 2.356, -2.356] {
+        let angle = base_angle + step;
+        let tx = pos[0] + angle.cos() * flee_dist;
+        let tz = pos[2] + angle.sin() * flee_dist;
+        if let Some(ty) = standable_y(e, world, tx, tz) {
+            return [tx, ty, tz];
+        }
+    }
+    away_from(pos, threat)
+}
+
 /// Goal AI. Priorities (Python): environmental (burn/wet) >
 /// panic/flee > love/breed > tempt > combat target > wander/look-at.
 #[allow(clippy::too_many_arguments)]
@@ -2566,9 +3126,11 @@ fn mob_ai(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
             events.push(EntityEvent::MobMetadataDirty { id: e.runtime_id });
         }
     }
-    // daylight burning (zombie/skeleton)
+    // daylight burning (zombie/skeleton/stray/drowned); a worn
+    // helmet prevents it (vanilla, at helmet durability cost).
     if d.burns && ctx.is_day() && sky_exposed(e, world)
         && !in_water(e, world) && ctx.weather == Weather::Clear
+        && e.armor[0].is_none()
         && e.rng.chance(0.5)
     {
         e.fire_ticks = e.fire_ticks.max(160);
@@ -2587,12 +3149,143 @@ fn mob_ai(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
             enderman_teleport(e, world, ctx, events);
         }
     }
+    // Environmental flee (highest goal priority, vanilla):
+    // a mob in lava or on fire runs for water / out of the lava
+    // instead of calmly continuing its wander/combat goal.
+    if !d.fire_immune && (in_lava(e, world)
+            || (e.fire_ticks > 0 && !d.burns))
+        && d.behavior != Behavior::Swim
+    {
+        e.goal = Goal::Flee;
+        // Nearest water cell in a small search box.
+        let (bx, by, bz) = (pos[0].floor() as i32,
+                            pos[1].floor() as i32,
+                            pos[2].floor() as i32);
+        let mut best: Option<(i32, DVec3)> = None;
+        for dx in -8..=8i32 {
+            for dz in -8..=8i32 {
+                for dy in -2..=1i32 {
+                    let name = world.block_name(bx + dx, by + dy,
+                                                bz + dz, e.dimension);
+                    if matches!(&*name, "minecraft:water"
+                                | "minecraft:flowing_water") {
+                        let score = dx * dx + dz * dz;
+                        if best.map(|(b, _)| score < b).unwrap_or(true) {
+                            best = Some((score,
+                                [(bx + dx) as f64 + 0.5,
+                                 (by + dy) as f64,
+                                 (bz + dz) as f64 + 0.5]));
+                        }
+                    }
+                }
+            }
+        }
+        if let Some((_, water)) = best {
+            return move_toward(e, world, water, 1.7, ctx);
+        }
+        if in_lava(e, world) {
+            // No water nearby: get to the nearest standable land.
+            for ring in 1..=6i32 {
+                for (dx, dz) in [(ring, 0), (-ring, 0), (0, ring),
+                                 (0, -ring), (ring, ring),
+                                 (-ring, ring), (ring, -ring),
+                                 (-ring, -ring)] {
+                    let tx = pos[0] + dx as f64;
+                    let tz = pos[2] + dz as f64;
+                    if let Some(ty) = standable_y(e, world, tx, tz) {
+                        return move_toward(e, world, [tx, ty, tz],
+                                           1.7, ctx);
+                    }
+                }
+            }
+        }
+        return wander(e, world, 1.7, ctx);
+    }
+    // piglins flee soul fire / soul torches (vanilla repellent)
+    if e.short == "piglin"
+        && now % 10 == (e.runtime_id.rem_euclid(10)) as u64
+    {
+        let (bx, by, bz) = (pos[0].floor() as i32,
+                            pos[1].floor() as i32,
+                            pos[2].floor() as i32);
+        for dx in -4..=4i32 {
+            for dz in -4..=4i32 {
+                for dy in -1..=1i32 {
+                    let name = world.block_name(bx + dx, by + dy,
+                                                bz + dz, e.dimension);
+                    if matches!(&*name, "minecraft:soul_fire"
+                                | "minecraft:soul_torch"
+                                | "minecraft:soul_lantern"
+                                | "minecraft:soul_campfire") {
+                        e.goal = Goal::Flee;
+                        let threat = [(bx + dx) as f64 + 0.5, pos[1],
+                                      (bz + dz) as f64 + 0.5];
+                        let away = safe_away(e, world, threat);
+                        return move_toward(e, world, away, 1.4, ctx);
+                    }
+                }
+            }
+        }
+    }
+    // FleeSunGoal (Paper): burning undead without a helmet seek
+    // shade or water instead of standing in daylight dying.
+    if d.burns && ((ctx.is_day() && sky_exposed(e, world)
+            && ctx.weather == Weather::Clear && e.armor[0].is_none())
+            || e.fire_ticks > 0)
+        && !in_water(e, world)
+    {
+        let (bx, by, bz) = (pos[0].floor() as i32,
+                            pos[1].floor() as i32,
+                            pos[2].floor() as i32);
+        let mut best: Option<(i32, DVec3)> = None;
+        for dx in -12..=12i32 {
+            for dz in -12..=12i32 {
+                let (cx, cz) = (bx + dx, bz + dz);
+                if let Some(cy) = standable_y(e, world,
+                        cx as f64 + 0.5, cz as f64 + 0.5) {
+                    let cyi = cy as i32;
+                    let roof = (cyi + 2..=cyi + 6).any(|ry| {
+                        world.is_solid(cx, ry, cz, e.dimension)
+                    });
+                    let wet = matches!(
+                        &*world.block_name(cx, cyi, cz, e.dimension),
+                        "minecraft:water" | "minecraft:flowing_water");
+                    if roof || wet {
+                        let score = dx * dx + dz * dz;
+                        if best.map(|(b, _)| score < b).unwrap_or(true) {
+                            best = Some((score,
+                                [cx as f64 + 0.5, cy, cz as f64 + 0.5]));
+                        }
+                    }
+                }
+            }
+        }
+        if let Some((_, shade)) = best {
+            if dist_xz(shade, pos) > 0.8 {
+                e.goal = Goal::Flee;
+                return move_toward(e, world, shade, 1.3, ctx);
+            }
+            return Desired::stop();
+        }
+    }
+    // Endermen take rain damage and teleport away (vanilla).
+    if e.short == "enderman" && ctx.weather != Weather::Clear
+        && sky_exposed(e, world) && now % 20 == 0
+    {
+        let (_, ev) = damage_mob(e, 1.0, None, "water", None, ctx,
+                                 Some(world));
+        events.extend(ev);
+        if e.dead {
+            return Desired::stop();
+        }
+        enderman_teleport(e, world, ctx, events);
+    }
     // panic / flee
     if now < e.panic_until {
         e.goal = Goal::Panic;
         if let Some(threat) = resolve_target(e.last_hurt_by, players,
                                              snapshots) {
-            let away = away_from(pos, threat.position);
+            let away = safe_away(e, world, threat.position);
             return move_toward(e, world, away, 1.6, ctx);
         }
         return wander(e, world, 1.6, ctx);
@@ -2605,15 +3298,72 @@ fn mob_ai(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
                 && dist(s.position, pos) < 12.0
             {
                 e.goal = Goal::Flee;
-                let away = away_from(pos, s.position);
+                let away = safe_away(e, world, s.position);
                 return move_toward(e, world, away, 1.7, ctx);
             }
+        }
+    }
+    // villager schedule (Horizon activity_at): trade partner
+    // holds it still; Rest -> home, Work -> job site/home,
+    // Meet/Idle fall through to wander. Daily gossip decay and
+    // job-site restock (max 2/day) ride along.
+    if e.short == "villager" {
+        let day = (ctx.tick / 24000) as i64;
+        let activity = villager_activity(e.baby, ctx.time_of_day);
+        let mut trading_pos = None;
+        if let Some(state) = e.villager.as_mut() {
+            if state.last_gossip_decay_day != day {
+                if state.last_gossip_decay_day >= 0 {
+                    state.decay_gossips();
+                }
+                state.last_gossip_decay_day = day;
+            }
+            if activity == VillagerActivity::Work {
+                state.restock(day);
+            }
+            if let Some(pid) = state.trading_with {
+                trading_pos = players.iter()
+                    .find(|p| p.runtime_id == pid && !p.dead
+                              && p.dimension == e.dimension)
+                    .map(|p| p.position);
+                if trading_pos
+                    .map(|p| dist(p, pos) > 8.0).unwrap_or(true)
+                {
+                    state.trading_with = None;
+                    trading_pos = None;
+                }
+            }
+        }
+        if let Some(p) = trading_pos {
+            e.goal = Goal::Idle;
+            e.look_target = None;
+            e.yaw = (p[0] - pos[0]).atan2(p[2] - pos[2])
+                .to_degrees();
+            e.head_yaw = e.yaw;
+            return Desired::stop();
+        }
+        let anchor = match activity {
+            VillagerActivity::Rest => Some(e.home),
+            VillagerActivity::Work => Some(
+                e.villager.as_ref()
+                    .and_then(|v| v.workstation)
+                    .map(|w| [w[0] as f64 + 0.5, w[1] as f64,
+                              w[2] as f64 + 0.5])
+                    .unwrap_or(e.home)),
+            _ => None,
+        };
+        if let Some(anchor) = anchor {
+            if dist_xz(anchor, pos) > 2.5 {
+                e.goal = Goal::Wander;
+                return move_toward(e, world, anchor, 0.9, ctx);
+            }
+            return Desired::stop();
         }
     }
     // rabbit flees nearby players
     if e.short == "rabbit" {
         if let Some(near) = nearest_player(e, world, players, 6.0, false) {
-            let away = away_from(pos, near.position);
+            let away = safe_away(e, world, near.position);
             e.goal = Goal::Flee;
             return move_toward(e, world, away, 1.8, ctx);
         }
@@ -2680,6 +3430,28 @@ fn mob_ai(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
                 return Desired::stop();
             }
             return move_toward(e, world, partner.position, 1.2, ctx);
+        }
+    }
+    // baby animals follow the nearest adult of their species
+    if e.baby && d.category == Category::Passive {
+        let parent = grid.query(e.dimension, pos, 10.0).into_iter()
+            .map(|i| &snapshots[i])
+            .filter(|s| s.runtime_id != e.runtime_id
+                    && s.short == e.short && !s.baby && !s.dead
+                    && dist(s.position, pos) < 10.0)
+            .min_by(|a, b| {
+                dist(a.position, pos).partial_cmp(
+                    &dist(b.position, pos))
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+            .cloned();
+        if let Some(parent) = parent {
+            if dist(parent.position, pos) > 1.8 {
+                e.goal = Goal::Tempt;
+                return move_toward(e, world, parent.position, 1.3,
+                                   ctx);
+            }
+            return Desired::stop();
         }
     }
     // tempt: follow player holding food
@@ -2785,6 +3557,44 @@ fn mob_ai(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
                 e.angry = true;
             }
         }
+        // Piglins hunt hoglins for food (vanilla).
+        if e.target.is_none() {
+            let prey = grid.query(e.dimension, pos, 16.0).into_iter()
+                .map(|i| &snapshots[i])
+                .filter(|s| s.short == "hoglin" && !s.dead
+                        && dist(s.position, pos) < 16.0)
+                .min_by(|a, b| dist(a.position, pos)
+                    .partial_cmp(&dist(b.position, pos))
+                    .unwrap_or(std::cmp::Ordering::Equal));
+            if let Some(prey) = prey {
+                e.target = Some(TargetRef::Mob(prey.runtime_id));
+            }
+        }
+    }
+    // Target memory: track visibility; forget after 60 unseen
+    // ticks (180 when hurt by that target), defusing creepers.
+    if let Some(t) = resolve_target(e.target, players, snapshots) {
+        let eye = [pos[0],
+                   pos[1] + d.height * 0.85, pos[2]];
+        let seen = dist(t.position, pos) < 4.0
+            || line_of_sight(world, e.dimension, eye,
+                [t.position[0], t.position[1] + 1.2, t.position[2]]);
+        if seen || e.target_last_known.is_none() {
+            e.target_last_seen = now;
+            e.target_last_known = Some(t.position);
+        } else {
+            let memory = if e.last_hurt_by == e.target {
+                180
+            } else {
+                60
+            };
+            if now.saturating_sub(e.target_last_seen) > memory {
+                e.target = None;
+                e.angry = false;
+                e.fuse = 0;
+                e.target_last_known = None;
+            }
+        }
     }
     // ---- combat behaviours ----
     if let Some(target) = resolve_target(e.target, players, snapshots) {
@@ -2795,11 +3605,22 @@ fn mob_ai(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
             e.look_target = Some(target.target_ref);
             let diff_idx = (ctx.difficulty.clamp(1, 3) - 1) as usize;
             let mut melee_dmg = d.dmg[diff_idx];
-            if e.short == "slime" {
+            if matches!(e.short.as_str(), "slime" | "magma_cube") {
                 melee_dmg = [0.0, 2.0, 3.0][diff_idx]
                     * (e.size / 2).max(1) as f64;
-                if e.size == 1 {
-                    melee_dmg = 0.0;
+                if e.size == 1 && e.short == "slime" {
+                    melee_dmg = 0.0; // small slimes are harmless
+                }
+            }
+            // A geared zombie-family mob hits harder with its
+            // weapon (piglin/wither-skeleton tables already
+            // include their always-held weapon).
+            if matches!(e.short.as_str(), "zombie" | "husk" | "drowned")
+            {
+                if let Some(held) = &e.held_item {
+                    if let Some(wd) = weapon_damage(held) {
+                        melee_dmg += (wd - 1.0).max(0.0) * 0.5;
+                    }
                 }
             }
             let reach = 1.6 + d.width / 2.0;
@@ -2809,7 +3630,26 @@ fn mob_ai(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
                     .map(|p| p.velocity).unwrap_or([0.0; 3]),
                 TargetRef::Mob(_) => [0.0; 3],
             };
+            // Unseen target: go to last known position instead of
+            // tracking through walls; no attacks/shots blind.
+            if now.saturating_sub(e.target_last_seen) > 10 {
+                if let Some(known) = e.target_last_known {
+                    if behavior == Behavior::Creeper {
+                        e.fuse = (e.fuse - 2).max(0);
+                    }
+                    if dist_xz(known, pos) > 1.2 {
+                        return move_toward(e, world, known, 1.0, ctx);
+                    }
+                    return Desired::stop();
+                }
+            }
             if behavior == Behavior::Creeper || ignited {
+                if tdist > 7.0 {
+                    // Defuse when the target escapes (vanilla).
+                    e.fuse = (e.fuse - 2).max(0);
+                    return move_toward(e, world, target.position, 1.0,
+                                       ctx);
+                }
                 if tdist < 3.0 || ignited {
                     if e.fuse == 0 {
                         if let Some(s) = sound_event(e, "fuse", 1.0, None) {
@@ -2838,36 +3678,91 @@ fn mob_ai(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
                         });
                         return Desired::stop();
                     }
-                    if tdist > 7.0 && !ignited {
-                        e.fuse = (e.fuse - 2).max(0);
-                    }
                     return Desired::stop();
                 }
                 e.fuse = (e.fuse - 1).max(0);
                 return move_toward(e, world, target.position, 1.0, ctx);
             }
-            if behavior == Behavior::Ranged {
-                // skeleton
-                if now % 40 == 0 {
-                    e.strafe_dir = *e.rng.choice(&[-1, 1]);
-                }
-                if tdist < 15.0 && e.shoot_cooldown <= 0
+            if behavior == Behavior::Ranged
+                && e.short == "evocation_illager"
+            {
+                // Evoker: summon vexes / fang strike instead of
+                // shooting (approximation; no fang entity yet).
+                if tdist < 16.0 && e.shoot_cooldown <= 0
                     && line_of_sight(world, e.dimension, pos,
                                      target.position)
                 {
-                    e.shoot_cooldown = 40; // every 2s
-                    let arrow_dmg = [2.0, 3.0, 4.0][diff_idx];
+                    e.shoot_cooldown = 100;
+                    if e.rng.chance(0.5) {
+                        for _ in 0..2 {
+                            events.push(EntityEvent::SpawnMob {
+                                kind: "minecraft:vex".into(),
+                                position: [pos[0], pos[1] + 1.0,
+                                           pos[2]],
+                                dimension: e.dimension, baby: false,
+                                size: None, persistent: false,
+                                natural: false,
+                                velocity: [0.0; 3], color: None,
+                            });
+                        }
+                    } else if let TargetRef::Player(pid) =
+                        target.target_ref
+                    {
+                        events.push(EntityEvent::PlayerDamage {
+                            player_id: pid,
+                            amount: 6.0,
+                            cause: "evocation_illager".into(),
+                            knockback_from: Some(pos),
+                            knockback_strength: 0.4,
+                        });
+                    } else {
+                        let TargetRef::Mob(mid) = target.target_ref
+                        else { unreachable!() };
+                        events.push(EntityEvent::MobDamage {
+                            target_id: mid,
+                            amount: 6.0,
+                            source: Some(TargetRef::Mob(e.runtime_id)),
+                            cause: "evocation_illager".into(),
+                            knockback: None,
+                        });
+                    }
+                }
+            } else if behavior == Behavior::Ranged {
+                // skeleton/stray (bow) and pillager (crossbow:
+                // slower cycle, harder hit, longer range)
+                if now % 40 == 0 {
+                    e.strafe_dir = *e.rng.choice(&[-1, 1]);
+                }
+                let pillager = e.short == "pillager";
+                let range = if pillager { 24.0 } else { 15.0 };
+                if tdist < range && e.shoot_cooldown <= 0
+                    && line_of_sight(world, e.dimension, pos,
+                                     target.position)
+                {
+                    e.shoot_cooldown = if pillager { 60 } else { 40 };
+                    let arrow_dmg = if pillager {
+                        [3.0, 4.0, 5.0][diff_idx]
+                    } else {
+                        [2.0, 3.0, 4.0][diff_idx]
+                    };
+                    // Stray arrows inflict Slowness (30s vanilla).
+                    let effect = if e.short == "stray" {
+                        Some(("slowness".to_string(), 0, 600))
+                    } else {
+                        None
+                    };
                     mob_shoot(e, &target, target_vel, "minecraft:arrow",
-                              1.6, arrow_dmg, 0.03, 0.012, None, events);
+                              1.6, arrow_dmg, 0.03, 0.012, effect,
+                              events);
                     if let Some(s) = sound_event(e, "shoot", 1.0, None) {
                         events.push(s);
                     }
                 }
                 if tdist < 7.0 {
-                    let away = away_from(pos, target.position);
+                    let away = safe_away(e, world, target.position);
                     return move_toward(e, world, away, 1.0, ctx);
                 }
-                if tdist > 14.0 {
+                if tdist > range - 1.0 {
                     return move_toward(e, world, target.position, 1.0, ctx);
                 }
                 let dx = target.position[0] - pos[0];
@@ -2880,13 +3775,23 @@ fn mob_ai(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
                 };
             }
             if behavior == Behavior::Witch {
+                if e.fire_ticks > 0 && e.rng.chance(0.05) {
+                    // Fire-resistance potion (vanilla witch).
+                    e.fire_ticks = 0;
+                    events.push(EntityEvent::ActorEvent {
+                        id: e.runtime_id, event: 29, data: 0,
+                    });
+                }
                 if e.health < e.max_health * 0.5 && e.rng.chance(0.01) {
                     e.health = (e.health + 6.0).min(e.max_health);
                     events.push(EntityEvent::ActorEvent {
                         id: e.runtime_id, event: 29, data: 0,
                     }); // drink potion
                 }
-                if tdist < 12.0 && e.shoot_cooldown <= 0 {
+                if tdist < 12.0 && e.shoot_cooldown <= 0
+                    && line_of_sight(world, e.dimension, pos,
+                                     target.position)
+                {
                     e.shoot_cooldown = 60;
                     let effect = if target.is_player
                         && target.health.unwrap_or(0.0) > 14.0
@@ -2907,7 +3812,7 @@ fn mob_ai(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
                     }); // throw potion
                 }
                 if tdist < 6.0 {
-                    let away = away_from(pos, target.position);
+                    let away = safe_away(e, world, target.position);
                     return move_toward(e, world, away, 1.0, ctx);
                 }
                 if tdist > 11.0 {
@@ -2935,7 +3840,7 @@ fn mob_ai(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
                 let mut mv = if tdist > 10.0 {
                     move_toward(e, world, target.position, 1.0, ctx)
                 } else if tdist < 5.0 {
-                    let away = away_from(pos, target.position);
+                    let away = safe_away(e, world, target.position);
                     move_toward(e, world, away, 1.0, ctx)
                 } else {
                     Desired::stop()
@@ -2975,7 +3880,7 @@ fn mob_ai(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
                 let mut mv = if tdist > 30.0 {
                     move_toward(e, world, target.position, 1.0, ctx)
                 } else if tdist < 12.0 {
-                    let away = away_from(pos, target.position);
+                    let away = safe_away(e, world, target.position);
                     move_toward(e, world, away, 1.0, ctx)
                 } else {
                     wander(e, world, 0.7, ctx)
@@ -3011,9 +3916,23 @@ fn mob_ai(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
                     return move_toward(e, world, target.position, 1.0, ctx);
                 }
                 if tdist < 6.0 {
-                    let away = away_from(pos, target.position);
+                    let away = safe_away(e, world, target.position);
                     return move_toward(e, world, away, 1.0, ctx);
                 }
+                return Desired::stop();
+            }
+            // drowned with a trident throws it at range (vanilla)
+            if e.short == "drowned"
+                && e.held_item.as_deref() == Some("minecraft:trident")
+                && tdist > 4.0 && tdist < 16.0
+                && e.shoot_cooldown <= 0
+                && line_of_sight(world, e.dimension, pos,
+                                 target.position)
+            {
+                e.shoot_cooldown = 60;
+                mob_shoot(e, &target, target_vel,
+                          "minecraft:thrown_trident", 1.4, 8.0, 0.02,
+                          0.01, None, events);
                 return Desired::stop();
             }
             // melee family (zombie/spider/enderman/slime/hoglin/
@@ -3038,6 +3957,20 @@ fn mob_ai(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
                                 knockback_strength:
                                     if e.short == "hoglin" { 0.9 } else { 0.4 },
                             });
+                            // Husk hunger / wither-skeleton wither.
+                            let effect = match e.short.as_str() {
+                                "husk" => Some(("hunger", 600)),
+                                "wither_skeleton" =>
+                                    Some(("wither", 200)),
+                                _ => None,
+                            };
+                            if let Some((name, ticks)) = effect {
+                                events.push(EntityEvent::PlayerEffect {
+                                    player_id: pid,
+                                    name: name.to_string(),
+                                    amplifier: 0, ticks,
+                                });
+                            }
                         }
                         TargetRef::Mob(mid) => {
                             events.push(EntityEvent::MobDamage {
@@ -3138,6 +4071,26 @@ fn mob_physics(e: &mut Mob, desired: Desired, world: &dyn BlockAccess,
     if water && !swimmer {
         want_vx *= 0.6;
         want_vz *= 0.6;
+    }
+    // Entity separation (vanilla push): mobs do not stack into
+    // one point; nearby mobs push each other apart gently.
+    for s in snapshots {
+        if s.runtime_id == e.runtime_id || s.dead
+            || s.dimension != e.dimension
+        {
+            continue;
+        }
+        let dx = start[0] - s.position[0];
+        let dz = start[2] - s.position[2];
+        let d2 = dx * dx + dz * dz;
+        if d2 > 0.0001 && d2 < 0.64
+            && (start[1] - s.position[1]).abs() < 1.5
+        {
+            let d = d2.sqrt();
+            let push = (0.8 - d) * 0.04;
+            want_vx += dx / d * push;
+            want_vz += dz / d * push;
+        }
     }
     let blend = if flies || swimmer {
         0.25
@@ -3335,14 +4288,24 @@ fn tick_one_mob(e: &mut Mob, world: &dyn BlockAccess,
     // generic /summon entity without AI: simple gravity
     if e.def().is_none() {
         e.age += 1;
-        if e.no_gravity {
+        // Vehicles are ticked by server.rs vehicle physics
+        // (buoyancy / rails / rider input); attached paintings and
+        // frames and other no-gravity objects stay put (vanilla:
+        // they only pop off when their support block is removed,
+        // handled server-side on block change).
+        if e.no_gravity || e.attached_face >= 0
+            || is_vehicle(&e.short)
+        {
+            e.velocity = [0.0; 3];
             return events;
         }
         let start = e.position;
         let mut v = e.velocity;
         v[1] = ((v[1] - GRAVITY) * (1.0 - DRAG)).max(TERMINAL_VELOCITY);
+        let (width, height) = generic_entity_size(&e.short);
         let mv = move_with_collision(world, e.dimension, start, v,
-                                     1.8, 0.6, true, 1.0, false);
+                                     height.max(0.1), width.max(0.1),
+                                     true, 1.0, false);
         e.on_ground = mv.hit_down;
         if mv.hit_down {
             v[1] = 0.0;
@@ -3373,8 +4336,9 @@ fn tick_one_mob(e: &mut Mob, world: &dyn BlockAccess,
     if e.jump_cooldown > 0 {
         e.jump_cooldown -= 1;
     }
-    // despawn rules (natural mobs only; passive/villager persist)
-    if e.natural && !e.persistent {
+    // despawn rules (natural mobs only; passive/villager persist;
+    // name-tagged mobs never despawn, vanilla)
+    if e.natural && !e.persistent && e.custom_name.is_none() {
         if matches!(d.category, Category::Hostile | Category::Neutral
                     | Category::Water | Category::WaterAmbient)
         {
@@ -3601,7 +4565,9 @@ pub fn apply_cross_mob_events(entities: &mut [Mob],
             }
             EntityEvent::PiglinAggro { position, dimension, source } => {
                 for m in entities.iter_mut() {
-                    if m.short == "piglin" && m.dimension == *dimension
+                    if matches!(m.short.as_str(),
+                                "piglin" | "zombified_piglin")
+                        && m.dimension == *dimension
                         && dist(m.position, *position) < 16.0
                     {
                         m.angry = true;
@@ -4239,23 +5205,24 @@ pub fn light_level(world: &dyn BlockAccess, x: i32, y: i32, z: i32,
         0
     } else {
         let surface = world.surface_height(x, z, dimension);
-        if y >= surface - 1 {
+        if y >= surface {
+            // Sky light at the surface: day 15, dawn/dusk 7,
+            // night 0 (hostile spawns need light 0 in vanilla
+            // Bedrock; the old night=4 model forced a <=7 fudge).
             let t = ctx.time_of_day;
             let mut b = if (0..12000).contains(&t) {
                 15
             } else if t < 13000 || t >= 23000 {
-                9
+                7
             } else {
-                4
+                0
             };
             if ctx.weather == Weather::Thunder {
-                b = b.min(9);
+                b = b.min(7);
             }
             b
-        } else if y >= surface - 6 {
-            4
         } else {
-            0
+            0 // underground/cave: no sky light
         }
     };
     const EMISSIVE: &[&str] = &[
@@ -4282,17 +5249,40 @@ pub fn light_level(world: &dyn BlockAccess, x: i32, y: i32, z: i32,
     base
 }
 
-/// Weighted natural spawn table (Python `_spawn_types`).
+/// Weighted natural spawn table. Phase D vanilla rules:
+/// - overworld hostiles only at light 0 (night/caves), never in
+///   mushroom fields; desert zombies are husks, snowy skeletons
+///   are strays, swamp gets slimes, ocean/river water gets
+///   drowned at night;
+/// - passive land animals at light >= 9 on grass (checked by the
+///   caller), never villagers (villagers do not natural-spawn),
+///   nothing passive in mushroom fields (mooshroom not modelled);
+/// - nether biome tables incl. zombified piglin, magma cube and
+///   fortress wither skeletons; end enderman/shulker.
 pub fn spawn_types(dimension: i32, biome: i32, light: i32,
                    fortress: bool, end_city: bool, in_water: bool)
     -> Vec<(&'static str, i32)>
 {
     use crate::worldgen as wg;
     if in_water {
-        return vec![("cod", 4), ("salmon", 3), ("squid", 2)];
+        let mut types = vec![("cod", 4), ("salmon", 3), ("squid", 2)];
+        if dimension == DIM_OVERWORLD && light == 0
+            && matches!(biome, wg::BIOME_OCEAN | wg::BIOME_DEEP_OCEAN
+                        | wg::BIOME_RIVER | wg::BIOME_WARM_OCEAN
+                        | wg::BIOME_LUKEWARM_OCEAN
+                        | wg::BIOME_COLD_OCEAN
+                        | wg::BIOME_DEEP_LUKEWARM_OCEAN
+                        | wg::BIOME_DEEP_COLD_OCEAN
+                        | wg::BIOME_FROZEN_OCEAN
+                        | wg::BIOME_DEEP_FROZEN_OCEAN)
+        {
+            types.push(("drowned", 3));
+        }
+        return types;
     }
     if dimension == DIM_NETHER {
-        let mut types = vec![("piglin", 4), ("ghast", 1)];
+        let mut types = vec![("zombified_piglin", 5), ("piglin", 4),
+                             ("ghast", 1), ("magma_cube", 2)];
         if biome == BIOME_CRIMSON_FOREST {
             types.extend([("hoglin", 4), ("piglin", 3)]);
         } else if biome == BIOME_WARPED_FOREST {
@@ -4301,7 +5291,8 @@ pub fn spawn_types(dimension: i32, biome: i32, light: i32,
             types.extend([("skeleton", 4), ("ghast", 2)]);
         }
         if fortress {
-            types.extend([("blaze", 6), ("skeleton", 2)]);
+            types.extend([("blaze", 6), ("wither_skeleton", 4),
+                          ("skeleton", 2)]);
         }
         return types;
     }
@@ -4315,7 +5306,8 @@ pub fn spawn_types(dimension: i32, biome: i32, light: i32,
     if light >= 9 {
         if matches!(biome, wg::BIOME_OCEAN | wg::BIOME_DEEP_OCEAN
                     | wg::BIOME_RIVER | wg::BIOME_WARM_OCEAN
-                    | wg::BIOME_LUKEWARM_OCEAN | wg::BIOME_COLD_OCEAN) {
+                    | wg::BIOME_LUKEWARM_OCEAN | wg::BIOME_COLD_OCEAN
+                    | wg::BIOME_MUSHROOM) {
             return Vec::new();
         }
         let mut types = vec![("pig", 4), ("cow", 4), ("sheep", 4),
@@ -4324,14 +5316,26 @@ pub fn spawn_types(dimension: i32, biome: i32, light: i32,
                     | wg::BIOME_TAIGA | wg::BIOME_SAVANNA | wg::BIOME_MEADOW) {
             types.push(("rabbit", 3));
         }
-        if matches!(biome, wg::BIOME_PLAINS | wg::BIOME_SAVANNA
-                    | wg::BIOME_DESERT | wg::BIOME_TAIGA) {
-            types.push(("villager", 1));
-        }
         return types;
     }
-    if light <= 7 && biome != wg::BIOME_MUSHROOM {
-        let mut types = vec![("zombie", 5), ("skeleton", 4),
+    if light == 0 && biome != wg::BIOME_MUSHROOM {
+        let zombie_kind = if matches!(biome, wg::BIOME_DESERT
+                                      | wg::BIOME_DESERT_HILLS) {
+            "husk"
+        } else {
+            "zombie"
+        };
+        let skeleton_kind = if matches!(biome, wg::BIOME_SNOWY_PLAINS
+                                        | wg::BIOME_SNOWY_TAIGA
+                                        | wg::BIOME_SNOWY_SLOPES
+                                        | wg::BIOME_GROVE
+                                        | wg::BIOME_FROZEN_PEAKS
+                                        | wg::BIOME_ICE_SPIKES) {
+            "stray"
+        } else {
+            "skeleton"
+        };
+        let mut types = vec![(zombie_kind, 5), (skeleton_kind, 4),
                              ("spider", 4), ("creeper", 4),
                              ("enderman", 1), ("witch", 1)];
         if matches!(biome, wg::BIOME_SWAMP | wg::BIOME_MANGROVE_SWAMP) {
@@ -4447,8 +5451,10 @@ fn try_natural_spawn(player: &PlayerView, category: Category,
             Category::Hostile => matches!(cat, Some(Category::Hostile)
                                           | Some(Category::Neutral)),
             Category::Passive => cat == Some(Category::Passive),
+            // Water attempts also roll night drowned (hostile).
             Category::Water => matches!(cat, Some(Category::Water)
-                                        | Some(Category::WaterAmbient)),
+                                        | Some(Category::WaterAmbient))
+                || *name == "drowned",
             _ => false,
         }
     }).collect();
@@ -4462,8 +5468,20 @@ fn try_natural_spawn(player: &PlayerView, category: Category,
             return Vec::new();
         }
     }
-    if category == Category::Hostile && dim == DIM_OVERWORLD && light > 7 {
+    if category == Category::Hostile && dim == DIM_OVERWORLD
+        && light > 0
+    {
         return Vec::new();
+    }
+    // Solid spawn surface, never lava/magma/cactus underfoot.
+    if category != Category::Water {
+        let below = world.block_name(x, spawn_y - 1, z, dim);
+        if matches!(&*below, "minecraft:lava" | "minecraft:flowing_lava"
+                    | "minecraft:magma_block" | "minecraft:cactus"
+                    | "minecraft:fire" | "minecraft:soul_fire"
+                    | "minecraft:bedrock") {
+            return Vec::new();
+        }
     }
     let total_weight: i32 = filtered.iter().map(|(_, w)| w).sum();
     let mut roll = rng.randint(0, total_weight - 1);
@@ -4476,19 +5494,77 @@ fn try_natural_spawn(player: &PlayerView, category: Category,
         roll -= w;
     }
     let pos = [x as f64 + 0.5, spawn_y as f64, z as f64 + 0.5];
-    let pack = if matches!(name, "zombie" | "skeleton" | "pig" | "cow"
+    let pack = if matches!(name, "zombie" | "husk" | "drowned"
+                           | "skeleton" | "stray" | "pig" | "cow"
                            | "sheep" | "chicken" | "piglin" | "hoglin"
-                           | "cod" | "salmon") && rng.chance(0.5)
+                           | "zombified_piglin" | "cod" | "salmon")
+        && rng.chance(0.5)
     {
         rng.randint(2, 4)
     } else {
         1
     };
-    (0..pack).map(|_| {
-        let p = [pos[0] + rng.uniform(-2.0, 2.0), pos[1],
-                 pos[2] + rng.uniform(-2.0, 2.0)];
-        spawn_mob(next_id(), name, p, dim, true, false, None, None)
-    }).collect()
+    // Every pack member is validated on its own column (ground,
+    // headroom, not in lava/water for land mobs) instead of being
+    // scattered blindly around the pack centre.
+    let mut out = Vec::new();
+    for i in 0..pack {
+        let (mx, mz) = if i == 0 {
+            (x, z)
+        } else {
+            (x + rng.randint(-2, 2), z + rng.randint(-2, 2))
+        };
+        let my = if in_water {
+            if matches!(&*world.block_name(mx, spawn_y, mz, dim),
+                        "minecraft:water" | "minecraft:flowing_water")
+            {
+                spawn_y
+            } else {
+                continue;
+            }
+        } else {
+            match find_ground(world, mx, mz, dim, Some(spawn_y)) {
+                Some(gy) if (gy - spawn_y).abs() <= 4 => gy,
+                _ => continue,
+            }
+        };
+        if !in_water && matches!(
+            &*world.block_name(mx, my, mz, dim),
+            "minecraft:water" | "minecraft:flowing_water"
+            | "minecraft:lava" | "minecraft:flowing_lava")
+        {
+            continue;
+        }
+        // Wide/tall mobs need their whole AABB clear, not just
+        // the centre column (spider/hoglin/ghast suffocated in
+        // walls); ghasts spawn in open air above the ground.
+        let def = mob_def(name);
+        let (w, h) = def.map(|d| (d.width, d.height))
+            .unwrap_or((0.6, 1.8));
+        let mut my = my;
+        if name == "ghast" {
+            my += rng.randint(6, 14);
+        }
+        let half = (w / 2.0).ceil() as i32;
+        let mut clear = true;
+        for dx in -half..=half {
+            for dz in -half..=half {
+                for dy in 0..(h.ceil() as i32) {
+                    if world.is_solid(mx + dx, my + dy, mz + dz, dim) {
+                        clear = false;
+                    }
+                }
+            }
+        }
+        if !clear {
+            continue;
+        }
+        out.push(spawn_mob_difficulty(
+            next_id(), name, [mx as f64 + 0.5, my as f64,
+                              mz as f64 + 0.5],
+            dim, true, false, None, None, ctx.difficulty));
+    }
+    out
 }
 
 /// One natural-spawn attempt round (Python `_natural_spawn_tick`;
@@ -4508,7 +5584,9 @@ pub fn natural_spawn_tick(entities: &[Mob], players: &[PlayerView],
         let dim = player.dimension;
         let mut counts: HashMap<Category, usize> = HashMap::new();
         for e in entities.iter().chain(spawned.iter()) {
-            if e.dead || e.persistent || e.dimension != dim {
+            // Vanilla caps count every mob in the category within
+            // range, persistent/summoned included.
+            if e.dead || e.dimension != dim {
                 continue;
             }
             if let Some(d) = e.def() {
@@ -4567,8 +5645,1022 @@ pub fn natural_spawn_tick(entities: &[Mob], players: &[PlayerView],
 }
 
 // ---------------------------------------------------------------------------
+// Villager professions / trading / gossip, raids, goal priorities and
+// spawn-cap scaling.
+//
+// Adapted from Horizon (horizon-rust/horizon, HEAD 9fdce81,
+// LGPL-3.0-or-later; velors is LGPL-3.0-or-later too, see NOTICE.md):
+//   * profession table + work sounds + farmer requested items:
+//     crates/horizon-client/src/mobs/villager_professions.rs
+//     (`ResolvedProfessions::vanilla`, `vanilla_definition`)
+//   * daily activity schedule: mobs/villager.rs `activity_at`
+//   * gossip types/weights/caps/decay: src/gossip.rs `GossipType`
+//   * raid waves/omen/bonus wave/enchant odds: src/raid.rs
+//     (`RaiderType::spawns`, `num_groups`, `wave_count`,
+//     `compose_wave`, `absorb_omen`, `enchant_odds`)
+//   * goal flags + priority arbitration model: mobs/goals.rs
+//     (`GoalSelector`, MOVE/LOOK/JUMP/TARGET)
+//   * spawn categories/caps/128-block range:
+//     game/mobs/natural_spawning.rs
+// Horizon targets Java 26.3 and loads its trade offers from the
+// player's game files (they are not in its repo), so the trade
+// tables below are velors' own Bedrock 1.21.50-flavoured subset:
+// representative vanilla emerald-economy offers per profession and
+// level, without the randomised enchanted-book/armor variants.
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProfessionDef {
+    pub id: &'static str,
+    /// Bedrock actor-data VARIANT value for this profession
+    /// (0 none, 1 farmer, ..., 14 nitwit).
+    pub bedrock_variant: i32,
+    /// Job-site block that grants the profession (None: none/nitwit).
+    pub workstation: Option<&'static str>,
+}
+
+/// The 15 vanilla professions, in Horizon's table order.
+pub const PROFESSIONS: &[ProfessionDef] = &[
+    ProfessionDef { id: "none", bedrock_variant: 0, workstation: None },
+    ProfessionDef { id: "armorer", bedrock_variant: 8,
+                    workstation: Some("minecraft:blast_furnace") },
+    ProfessionDef { id: "butcher", bedrock_variant: 11,
+                    workstation: Some("minecraft:smoker") },
+    ProfessionDef { id: "cartographer", bedrock_variant: 6,
+                    workstation: Some("minecraft:cartography_table") },
+    ProfessionDef { id: "cleric", bedrock_variant: 7,
+                    workstation: Some("minecraft:brewing_stand") },
+    ProfessionDef { id: "farmer", bedrock_variant: 1,
+                    workstation: Some("minecraft:composter") },
+    ProfessionDef { id: "fisherman", bedrock_variant: 2,
+                    workstation: Some("minecraft:barrel") },
+    ProfessionDef { id: "fletcher", bedrock_variant: 4,
+                    workstation: Some("minecraft:fletching_table") },
+    ProfessionDef { id: "leatherworker", bedrock_variant: 12,
+                    workstation: Some("minecraft:cauldron") },
+    ProfessionDef { id: "librarian", bedrock_variant: 5,
+                    workstation: Some("minecraft:lectern") },
+    ProfessionDef { id: "mason", bedrock_variant: 13,
+                    workstation: Some("minecraft:stonecutter") },
+    ProfessionDef { id: "nitwit", bedrock_variant: 14, workstation: None },
+    ProfessionDef { id: "shepherd", bedrock_variant: 3,
+                    workstation: Some("minecraft:loom") },
+    ProfessionDef { id: "toolsmith", bedrock_variant: 10,
+                    workstation: Some("minecraft:smithing_table") },
+    ProfessionDef { id: "weaponsmith", bedrock_variant: 9,
+                    workstation: Some("minecraft:grindstone") },
+];
+
+pub fn profession_def(id: &str) -> Option<&'static ProfessionDef> {
+    let short = id.rsplit(':').next().unwrap_or(id);
+    PROFESSIONS.iter().find(|p| p.id == short)
+}
+
+/// Profession granted by claiming this job-site block, if any.
+pub fn profession_for_workstation(block: &str)
+    -> Option<&'static ProfessionDef>
+{
+    PROFESSIONS.iter().find(|p| p.workstation == Some(block))
+}
+
+/// Work sound while at the job site (Horizon `work_sound`); Bedrock
+/// uses the same `mob.villager.*` family as `mob_sound_base`.
+pub fn profession_work_sound(id: &str) -> Option<&'static str> {
+    match id {
+        "armorer" => Some("mob.villager.work_armorer"),
+        "butcher" => Some("mob.villager.work_butcher"),
+        "cartographer" => Some("mob.villager.work_cartographer"),
+        "cleric" => Some("mob.villager.work_cleric"),
+        "farmer" => Some("mob.villager.work_farmer"),
+        "fisherman" => Some("mob.villager.work_fisherman"),
+        "fletcher" => Some("mob.villager.work_fletcher"),
+        "leatherworker" => Some("mob.villager.work_leatherworker"),
+        "librarian" => Some("mob.villager.work_librarian"),
+        "mason" => Some("mob.villager.work_mason"),
+        "shepherd" => Some("mob.villager.work_shepherd"),
+        "toolsmith" => Some("mob.villager.work_toolsmith"),
+        "weaponsmith" => Some("mob.villager.work_weaponsmith"),
+        _ => None,
+    }
+}
+
+/// Items a villager of this profession picks up / asks neighbours
+/// for (Horizon `requestedItems`; only the farmer has any vanilla).
+pub fn profession_requested_items(id: &str) -> &'static [&'static str] {
+    if id == "farmer" {
+        &["minecraft:wheat", "minecraft:wheat_seeds",
+          "minecraft:beetroot_seeds", "minecraft:bone_meal"]
+    } else {
+        &[]
+    }
+}
+
+/// Villager level (1 novice .. 5 master) for accumulated trade XP
+/// (vanilla thresholds 0/10/70/150/250).
+pub fn villager_level_for_xp(xp: i32) -> u8 {
+    match xp {
+        i32::MIN..=9 => 1,
+        10..=69 => 2,
+        70..=149 => 3,
+        150..=249 => 4,
+        _ => 5,
+    }
+}
+
+/// One trade offer. `buy` is what the player pays (usually
+/// emeralds or a bulk good), `sell` what the villager gives.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TradeOffer {
+    pub level: u8,
+    pub buy: &'static str,
+    pub buy_count: i32,
+    pub sell: &'static str,
+    pub sell_count: i32,
+    pub uses: i32,
+    pub max_uses: i32,
+    pub villager_xp: i32,
+    /// Demand/reputation price sensitivity (vanilla 0.05 for most
+    /// emerald buys, 0.2 for bulk-good buys).
+    pub price_multiplier: f64,
+    pub demand: i32,
+}
+impl TradeOffer {
+    pub fn is_out_of_stock(&self) -> bool {
+        self.uses >= self.max_uses
+    }
+    /// Price in `buy` items after demand and the player's
+    /// reputation (gossip) with this villager: positive reputation
+    /// discounts, negative surcharges, never below 1. Simplified
+    /// from vanilla's demand + reputation formula.
+    pub fn price(&self, reputation: i32) -> i32 {
+        let demand_adj = (self.buy_count as f64
+            * self.demand.max(0) as f64
+            * self.price_multiplier).floor() as i32;
+        let rep_adj = (-reputation as f64 * self.price_multiplier)
+            .floor() as i32;
+        (self.buy_count + demand_adj + rep_adj).max(1)
+    }
+}
+
+/// (level, buy, buy_count, sell, sell_count, max_uses, villager_xp)
+type TradeDef = (u8, &'static str, i32, &'static str, i32, i32, i32);
+const E: &str = "minecraft:emerald";
+
+/// Representative Bedrock trade table for a profession (two offers
+/// per level; vanilla picks a randomised subset and adds enchanted
+/// variants — see section header). Empty for none/nitwit.
+pub fn trade_table(profession: &str) -> &'static [TradeDef] {
+    match profession {
+        "farmer" => &[
+            (1, "minecraft:wheat", 20, E, 1, 16, 2),
+            (1, E, 1, "minecraft:bread", 6, 16, 1),
+            (2, "minecraft:potato", 26, E, 1, 16, 5),
+            (2, E, 1, "minecraft:pumpkin_pie", 4, 12, 5),
+            (3, "minecraft:carrot", 22, E, 1, 16, 10),
+            (3, E, 3, "minecraft:cookie", 18, 12, 10),
+            (4, "minecraft:beetroot", 15, E, 1, 16, 15),
+            (4, E, 1, "minecraft:cake", 1, 12, 15),
+            (5, "minecraft:melon", 4, E, 1, 12, 30),
+            (5, E, 3, "minecraft:golden_carrot", 3, 12, 30),
+        ],
+        "fisherman" => &[
+            (1, "minecraft:string", 20, E, 1, 16, 2),
+            (1, E, 1, "minecraft:cod", 6, 16, 1),
+            (2, "minecraft:cod", 15, E, 1, 16, 5),
+            (2, E, 1, "minecraft:cooked_cod", 6, 16, 5),
+            (3, "minecraft:salmon", 13, E, 1, 16, 10),
+            (3, E, 1, "minecraft:cooked_salmon", 6, 16, 10),
+            (4, "minecraft:tropical_fish", 6, E, 1, 12, 15),
+            (4, E, 8, "minecraft:campfire", 1, 12, 15),
+            (5, "minecraft:pufferfish", 4, E, 1, 12, 30),
+            (5, E, 3, "minecraft:fishing_rod", 1, 3, 30),
+        ],
+        "shepherd" => &[
+            (1, "minecraft:white_wool", 18, E, 1, 16, 2),
+            (1, E, 2, "minecraft:shears", 1, 12, 1),
+            (2, "minecraft:brown_dye", 12, E, 1, 16, 5),
+            (2, E, 1, "minecraft:white_wool", 1, 16, 5),
+            (3, "minecraft:black_dye", 12, E, 1, 16, 10),
+            (3, E, 1, "minecraft:white_carpet", 4, 16, 10),
+            (4, "minecraft:blue_dye", 12, E, 1, 16, 15),
+            (4, E, 2, "minecraft:white_bed", 1, 12, 15),
+            (5, "minecraft:pink_dye", 12, E, 1, 16, 30),
+            (5, E, 4, "minecraft:painting", 1, 3, 30),
+        ],
+        "fletcher" => &[
+            (1, "minecraft:stick", 32, E, 1, 16, 2),
+            (1, E, 1, "minecraft:arrow", 16, 16, 1),
+            (2, "minecraft:flint", 26, E, 1, 16, 5),
+            (2, E, 2, "minecraft:bow", 1, 12, 5),
+            (3, "minecraft:string", 14, E, 1, 16, 10),
+            (3, E, 3, "minecraft:crossbow", 1, 3, 10),
+            (4, "minecraft:feather", 24, E, 1, 16, 15),
+            (4, E, 2, "minecraft:tipped_arrow", 5, 12, 15),
+            (5, "minecraft:gravel", 10, E, 1, 16, 30),
+            (5, E, 8, "minecraft:bow", 1, 3, 30),
+        ],
+        "librarian" => &[
+            (1, "minecraft:paper", 24, E, 1, 16, 2),
+            (1, E, 9, "minecraft:bookshelf", 1, 12, 1),
+            (2, "minecraft:book", 4, E, 1, 16, 5),
+            (2, E, 1, "minecraft:lantern", 1, 12, 5),
+            (3, "minecraft:ink_sac", 5, E, 1, 16, 10),
+            (3, E, 1, "minecraft:glass", 4, 16, 10),
+            (4, "minecraft:writable_book", 2, E, 1, 12, 15),
+            (4, E, 5, "minecraft:clock", 1, 12, 15),
+            (5, E, 20, "minecraft:name_tag", 1, 12, 30),
+            (5, E, 12, "minecraft:enchanted_book", 1, 3, 30),
+        ],
+        "cartographer" => &[
+            (1, "minecraft:paper", 24, E, 1, 16, 2),
+            (1, E, 7, "minecraft:map", 1, 12, 1),
+            (2, "minecraft:glass_pane", 11, E, 1, 16, 5),
+            (2, E, 13, "minecraft:ocean_explorer_map", 1, 12, 5),
+            (3, "minecraft:compass", 1, E, 1, 12, 10),
+            (3, E, 14, "minecraft:woodland_explorer_map", 1, 12, 10),
+            (4, E, 3, "minecraft:item_frame", 1, 12, 15),
+            (4, E, 7, "minecraft:banner_pattern", 1, 12, 15),
+            (5, E, 8, "minecraft:globe_banner_pattern", 1, 12, 30),
+            (5, E, 4, "minecraft:compass", 1, 12, 30),
+        ],
+        "cleric" => &[
+            (1, "minecraft:rotten_flesh", 32, E, 1, 16, 2),
+            (1, E, 1, "minecraft:redstone", 2, 16, 1),
+            (2, "minecraft:gold_ingot", 3, E, 1, 16, 5),
+            (2, E, 1, "minecraft:lapis_lazuli", 1, 16, 5),
+            (3, "minecraft:rabbit_foot", 2, E, 1, 12, 10),
+            (3, E, 4, "minecraft:glowstone", 1, 12, 10),
+            (4, "minecraft:scute", 4, E, 1, 12, 15),
+            (4, E, 5, "minecraft:ender_pearl", 1, 12, 15),
+            (5, "minecraft:glass_bottle", 9, E, 1, 16, 30),
+            (5, E, 3, "minecraft:experience_bottle", 1, 12, 30),
+        ],
+        "armorer" => &[
+            (1, "minecraft:coal", 15, E, 1, 16, 2),
+            (1, E, 5, "minecraft:iron_leggings", 1, 12, 1),
+            (2, "minecraft:iron_ingot", 4, E, 1, 16, 5),
+            (2, E, 4, "minecraft:chainmail_boots", 1, 12, 5),
+            (3, "minecraft:lava_bucket", 1, E, 1, 12, 10),
+            (3, E, 7, "minecraft:shield", 1, 12, 10),
+            (4, "minecraft:diamond", 1, E, 1, 12, 15),
+            (4, E, 13, "minecraft:diamond_leggings", 1, 3, 15),
+            (5, E, 19, "minecraft:diamond_chestplate", 1, 3, 30),
+            (5, E, 8, "minecraft:bell", 1, 12, 30),
+        ],
+        "weaponsmith" => &[
+            (1, "minecraft:coal", 15, E, 1, 16, 2),
+            (1, E, 3, "minecraft:iron_axe", 1, 12, 1),
+            (2, "minecraft:iron_ingot", 4, E, 1, 16, 5),
+            (2, E, 7, "minecraft:iron_sword", 1, 12, 5),
+            (3, "minecraft:flint", 24, E, 1, 16, 10),
+            (3, E, 24, "minecraft:diamond_axe", 1, 3, 10),
+            (4, "minecraft:diamond", 1, E, 1, 12, 15),
+            (4, E, 13, "minecraft:diamond_sword", 1, 3, 15),
+            (5, E, 8, "minecraft:bell", 1, 12, 30),
+            (5, E, 3, "minecraft:iron_sword", 1, 3, 30),
+        ],
+        "toolsmith" => &[
+            (1, "minecraft:coal", 15, E, 1, 16, 2),
+            (1, E, 1, "minecraft:stone_axe", 1, 16, 1),
+            (2, "minecraft:iron_ingot", 4, E, 1, 16, 5),
+            (2, E, 1, "minecraft:bell", 1, 12, 5),
+            (3, "minecraft:flint", 30, E, 1, 16, 10),
+            (3, E, 8, "minecraft:diamond_hoe", 1, 3, 10),
+            (4, "minecraft:diamond", 1, E, 1, 12, 15),
+            (4, E, 13, "minecraft:diamond_axe", 1, 3, 15),
+            (5, E, 12, "minecraft:diamond_pickaxe", 1, 3, 30),
+            (5, E, 10, "minecraft:diamond_shovel", 1, 3, 30),
+        ],
+        "butcher" => &[
+            (1, "minecraft:chicken", 14, E, 1, 16, 2),
+            (1, E, 1, "minecraft:cooked_chicken", 8, 16, 1),
+            (2, "minecraft:rabbit", 4, E, 1, 16, 5),
+            (2, E, 1, "minecraft:cooked_porkchop", 5, 16, 5),
+            (3, "minecraft:porkchop", 7, E, 1, 16, 10),
+            (3, E, 1, "minecraft:cooked_beef", 5, 16, 10),
+            (4, "minecraft:beef", 10, E, 1, 16, 15),
+            (4, E, 6, "minecraft:dried_kelp_block", 1, 12, 15),
+            (5, "minecraft:mutton", 7, E, 1, 16, 30),
+            (5, E, 1, "minecraft:cooked_mutton", 5, 16, 30),
+        ],
+        "leatherworker" => &[
+            (1, "minecraft:leather", 6, E, 1, 16, 2),
+            (1, E, 3, "minecraft:leather_leggings", 1, 12, 1),
+            (2, "minecraft:flint", 26, E, 1, 16, 5),
+            (2, E, 7, "minecraft:leather_chestplate", 1, 12, 5),
+            (3, "minecraft:rabbit_hide", 9, E, 1, 16, 10),
+            (3, E, 4, "minecraft:leather_helmet", 1, 12, 10),
+            (4, "minecraft:scute", 4, E, 1, 12, 15),
+            (4, E, 6, "minecraft:leather_horse_armor", 1, 12, 15),
+            (5, E, 8, "minecraft:saddle", 1, 12, 30),
+            (5, E, 5, "minecraft:leather_boots", 1, 3, 30),
+        ],
+        "mason" => &[
+            (1, "minecraft:clay_ball", 10, E, 1, 16, 2),
+            (1, E, 1, "minecraft:brick", 10, 16, 1),
+            (2, "minecraft:stone", 20, E, 1, 16, 5),
+            (2, E, 1, "minecraft:chiseled_stone_bricks", 4, 16, 5),
+            (3, "minecraft:granite", 16, E, 1, 16, 10),
+            (3, E, 1, "minecraft:polished_granite", 4, 16, 10),
+            (4, "minecraft:quartz", 12, E, 1, 16, 15),
+            (4, E, 1, "minecraft:quartz_block", 1, 16, 15),
+            (5, E, 1, "minecraft:glazed_terracotta", 1, 16, 30),
+            (5, E, 1, "minecraft:terracotta", 1, 16, 30),
+        ],
+        _ => &[],
+    }
+}
+
+/// Gossip kinds (Horizon `GossipType`, vanilla values).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GossipType {
+    MajorNegative,
+    MinorNegative,
+    MinorPositive,
+    MajorPositive,
+    Trading,
+}
+impl GossipType {
+    pub const ALL: [Self; 5] = [
+        Self::MajorNegative, Self::MinorNegative, Self::MinorPositive,
+        Self::MajorPositive, Self::Trading,
+    ];
+    pub fn weight(self) -> i32 {
+        match self {
+            Self::MajorNegative => -5,
+            Self::MinorNegative => -1,
+            Self::MinorPositive => 1,
+            Self::MajorPositive => 5,
+            Self::Trading => 1,
+        }
+    }
+    pub fn max(self) -> i32 {
+        match self {
+            Self::MajorNegative => 100,
+            Self::MinorNegative => 200,
+            Self::MinorPositive | Self::Trading => 25,
+            Self::MajorPositive => 20,
+        }
+    }
+    pub fn decay_per_day(self) -> i32 {
+        match self {
+            Self::MajorNegative => 10,
+            Self::MinorNegative => 20,
+            Self::MinorPositive => 1,
+            Self::MajorPositive => 0,
+            Self::Trading => 2,
+        }
+    }
+}
+
+/// Per-villager state (profession, trades, gossip). Stored on
+/// [`Mob::villager`]; `None` for non-villagers.
+#[derive(Clone, Debug)]
+pub struct VillagerState {
+    pub profession: &'static str,
+    pub level: u8,
+    pub xp: i32,
+    pub offers: Vec<TradeOffer>,
+    /// Once traded with, the profession can never change (vanilla).
+    pub locked: bool,
+    pub workstation: Option<[i32; 3]>,
+    pub trading_with: Option<i64>,
+    pub restocks_today: u8,
+    pub last_restock_day: i64,
+    /// Food points in inventory (breed/golem willingness input).
+    pub food_level: i32,
+    /// player runtime id -> gossip values by `GossipType::ALL` index.
+    pub gossips: HashMap<i64, [i32; 5]>,
+    pub last_gossip_decay_day: i64,
+}
+impl Default for VillagerState {
+    fn default() -> Self {
+        VillagerState {
+            profession: "none", level: 1, xp: 0, offers: Vec::new(),
+            locked: false, workstation: None, trading_with: None,
+            restocks_today: 0, last_restock_day: -1, food_level: 0,
+            gossips: HashMap::new(), last_gossip_decay_day: -1,
+        }
+    }
+}
+impl VillagerState {
+    pub fn new(profession: &'static str) -> Self {
+        let mut s = VillagerState { profession, ..Default::default() };
+        s.refresh_offers();
+        s
+    }
+    /// (Re)build offers for all unlocked levels, preserving use
+    /// counts of offers that already existed.
+    pub fn refresh_offers(&mut self) {
+        let old = std::mem::take(&mut self.offers);
+        self.offers = trade_table(self.profession).iter()
+            .filter(|d| d.0 <= self.level)
+            .map(|d| {
+                let uses = old.iter()
+                    .find(|o| o.level == d.0 && o.buy == d.1
+                              && o.sell == d.3)
+                    .map(|o| o.uses).unwrap_or(0);
+                TradeOffer {
+                    level: d.0, buy: d.1, buy_count: d.2, sell: d.3,
+                    sell_count: d.4, uses, max_uses: d.5,
+                    villager_xp: d.6,
+                    price_multiplier: if d.1 == E { 0.05 } else { 0.2 },
+                    demand: 0,
+                }
+            }).collect();
+    }
+    /// Assign a profession from a claimed job site. Refused for
+    /// nitwits and once locked by trading (vanilla); a fresh
+    /// profession forgets the old offers.
+    pub fn set_profession(&mut self, profession: &'static str,
+                          workstation: Option<[i32; 3]>) -> bool {
+        if self.locked || self.profession == "nitwit"
+            || profession_def(profession).is_none()
+        {
+            return false;
+        }
+        if self.profession != profession {
+            self.profession = profession;
+            self.xp = 0;
+            self.level = 1;
+            self.offers.clear();
+            self.refresh_offers();
+        }
+        self.workstation = workstation;
+        true
+    }
+    pub fn add_gossip(&mut self, player: i64, kind: GossipType,
+                      amount: i32) {
+        let entry = self.gossips.entry(player).or_insert([0; 5]);
+        let i = kind as usize;
+        entry[i] = (entry[i] + amount).clamp(0, kind.max());
+    }
+    /// Weighted reputation of a player with this villager.
+    pub fn reputation(&self, player: i64) -> i32 {
+        match self.gossips.get(&player) {
+            None => 0,
+            Some(values) => GossipType::ALL.iter()
+                .map(|k| values[*k as usize] * k.weight()).sum(),
+        }
+    }
+    /// Daily gossip decay (values below the discard threshold of
+    /// 2 are forgotten, vanilla `GossipContainer`).
+    pub fn decay_gossips(&mut self) {
+        for values in self.gossips.values_mut() {
+            for kind in GossipType::ALL {
+                let i = kind as usize;
+                values[i] -= kind.decay_per_day();
+                if values[i] < 2 {
+                    values[i] = 0;
+                }
+            }
+        }
+        self.gossips.retain(|_, v| v.iter().any(|x| *x != 0));
+    }
+    /// Restock at the job site: at most twice per day (vanilla).
+    /// Returns true when a restock happened.
+    pub fn restock(&mut self, day: i64) -> bool {
+        if day != self.last_restock_day {
+            self.last_restock_day = day;
+            self.restocks_today = 0;
+        }
+        if self.restocks_today >= 2
+            || !self.offers.iter().any(|o| o.uses > 0)
+        {
+            return false;
+        }
+        for offer in &mut self.offers {
+            if offer.uses > 0 {
+                offer.demand += 1;
+            }
+            offer.uses = 0;
+        }
+        self.restocks_today += 1;
+        true
+    }
+}
+
+/// Result of one completed trade, for the server to apply to the
+/// player's inventory.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TradeOutcome {
+    pub buy: &'static str,
+    pub paid: i32,
+    pub sell: &'static str,
+    pub sell_count: i32,
+    pub leveled_up: bool,
+}
+
+/// Execute offer `index` for `player` (inventory checks/charges
+/// are the server's job; this updates uses, XP, level, gossip and
+/// the profession lock). None when out of stock / no such offer.
+pub fn execute_trade(state: &mut VillagerState, index: usize,
+                     player: i64) -> Option<TradeOutcome> {
+    let reputation = state.reputation(player);
+    let offer = state.offers.get_mut(index)?;
+    if offer.is_out_of_stock() {
+        return None;
+    }
+    let paid = offer.price(reputation);
+    offer.uses += 1;
+    let (buy, sell, sell_count, xp) =
+        (offer.buy, offer.sell, offer.sell_count, offer.villager_xp);
+    state.locked = true;
+    state.xp += xp;
+    // Horizon: REPUTATION_CHANGE_PER_TRADE = 2.
+    state.add_gossip(player, GossipType::Trading, 2);
+    let new_level = villager_level_for_xp(state.xp);
+    let leveled_up = new_level > state.level;
+    if leveled_up {
+        state.level = new_level;
+        state.refresh_offers();
+    }
+    Some(TradeOutcome { buy, paid, sell, sell_count, leveled_up })
+}
+
+/// Villager daily activity (Horizon `activity_at`, vanilla
+/// schedule; times are time-of-day ticks 0..24000).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VillagerActivity {
+    Idle,
+    Work,
+    Play,
+    Meet,
+    Rest,
+}
+pub fn villager_activity(baby: bool, time_of_day: i32)
+    -> VillagerActivity
+{
+    let t = time_of_day.rem_euclid(24000);
+    if baby {
+        match t {
+            10..3000 | 6000..10000 => VillagerActivity::Idle,
+            3000..6000 | 10000..12000 => VillagerActivity::Play,
+            _ => VillagerActivity::Rest,
+        }
+    } else {
+        match t {
+            10..2000 | 11000..12000 => VillagerActivity::Idle,
+            2000..9000 => VillagerActivity::Work,
+            9000..11000 => VillagerActivity::Meet,
+            _ => VillagerActivity::Rest,
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Raids (adapted from Horizon src/raid.rs; Bedrock raider ids)
+// ---------------------------------------------------------------------------
+
+pub const RAID_MAX_OMEN_LEVEL: i32 = 5;
+pub const RAID_PRE_TICKS: i64 = 300;
+pub const RAID_TIMEOUT_TICKS: i64 = 48_000;
+pub const RAID_CELEBRATION_TICKS: i64 = 600;
+pub const RAID_HERO_DURATION: i32 = 48_000;
+/// Raiders further than this from the centre leave the raid.
+pub const RAID_REMOVAL_RADIUS: f64 = 112.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RaiderType {
+    Vindicator,
+    Evoker,
+    Pillager,
+    Witch,
+    Ravager,
+}
+impl RaiderType {
+    pub const ALL: [Self; 5] = [
+        Self::Vindicator, Self::Evoker, Self::Pillager, Self::Witch,
+        Self::Ravager,
+    ];
+    /// Bedrock actor id (evoker is `evocation_illager` on Bedrock).
+    pub fn entity(self) -> &'static str {
+        match self {
+            Self::Vindicator => "minecraft:vindicator",
+            Self::Evoker => "minecraft:evocation_illager",
+            Self::Pillager => "minecraft:pillager",
+            Self::Witch => "minecraft:witch",
+            Self::Ravager => "minecraft:ravager",
+        }
+    }
+    pub fn health(self) -> f64 {
+        match self {
+            Self::Witch => 26.0,
+            Self::Ravager => 100.0,
+            _ => 24.0,
+        }
+    }
+    pub fn can_be_leader(self) -> bool {
+        !matches!(self, Self::Witch | Self::Ravager)
+    }
+    /// `spawnsPerWaveBeforeBonus`, indexed by wave (0 unused).
+    fn spawns(self) -> [i32; 8] {
+        match self {
+            Self::Vindicator => [0, 0, 2, 0, 1, 4, 2, 5],
+            Self::Evoker => [0, 0, 0, 0, 0, 1, 1, 2],
+            Self::Pillager => [0, 4, 3, 3, 4, 4, 4, 2],
+            Self::Witch => [0, 0, 0, 0, 3, 0, 0, 1],
+            Self::Ravager => [0, 0, 0, 1, 0, 1, 0, 2],
+        }
+    }
+}
+
+/// Waves per difficulty (0 peaceful .. 3 hard).
+pub fn raid_num_groups(difficulty: i32) -> i32 {
+    match difficulty {
+        1 => 3,
+        2 => 5,
+        3 => 7,
+        _ => 0,
+    }
+}
+
+/// One raider to spawn, with an optional rider (ravagers).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RaidSpawn {
+    pub kind: &'static str,
+    pub leader: bool,
+    pub rider: Option<&'static str>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RaidStatus {
+    Ongoing,
+    Victory,
+    Loss,
+    Stopped,
+}
+
+/// Side effects for the server (spawn packets, boss bar, hero
+/// effect), mirroring Horizon's transport-free `Action` design.
+#[derive(Clone, Debug, PartialEq)]
+pub enum RaidAction {
+    SpawnWave { wave: i32, spawns: Vec<RaidSpawn>, center: [i32; 3] },
+    BossBar { progress: f64 },
+    Horn,
+    Victory { heroes: Vec<i64> },
+    Loss,
+}
+
+#[derive(Clone, Debug)]
+pub struct Raid {
+    pub center: [i32; 3],
+    pub dimension: i32,
+    pub difficulty: i32,
+    pub omen_level: i32,
+    pub groups_spawned: i32,
+    pub num_groups: i32,
+    pub cooldown_ticks: i64,
+    pub status: RaidStatus,
+    pub total_health: f64,
+    pub heroes: Vec<i64>,
+    pub started_tick: i64,
+    post_ticks: i64,
+    celebration_ticks: i64,
+}
+impl Raid {
+    pub fn new(center: [i32; 3], dimension: i32, difficulty: i32,
+               started_tick: i64) -> Self {
+        Raid {
+            center, dimension, difficulty, omen_level: 0,
+            groups_spawned: 0,
+            num_groups: raid_num_groups(difficulty),
+            cooldown_ticks: RAID_PRE_TICKS,
+            status: RaidStatus::Ongoing, total_health: 0.0,
+            heroes: Vec::new(), started_tick, post_ticks: 0,
+            celebration_ticks: 0,
+        }
+    }
+    pub fn is_over(&self) -> bool {
+        self.status != RaidStatus::Ongoing
+    }
+    fn has_bonus_wave(&self) -> bool {
+        self.omen_level > 1
+    }
+    fn has_more_waves(&self) -> bool {
+        if self.has_bonus_wave() {
+            self.groups_spawned <= self.num_groups
+        } else {
+            self.groups_spawned < self.num_groups
+        }
+    }
+    /// Absorb a player's raid omen (amplifier 0..4). True when
+    /// this omen triggers the raid (no wave spawned yet).
+    pub fn absorb_omen(&mut self, amplifier: i32) -> bool {
+        self.omen_level = (self.omen_level + amplifier + 1)
+            .clamp(0, RAID_MAX_OMEN_LEVEL);
+        self.groups_spawned == 0
+    }
+    /// Leader gear enchant odds by omen level (vanilla).
+    pub fn enchant_odds(&self) -> f64 {
+        match self.omen_level {
+            2 => 0.1,
+            3 => 0.25,
+            4 => 0.5,
+            5 => 0.75,
+            _ => 0.0,
+        }
+    }
+    pub fn add_hero(&mut self, player: i64) {
+        if !self.heroes.contains(&player) {
+            self.heroes.push(player);
+        }
+    }
+    fn wave_count(&self, kind: RaiderType, wave: i32, bonus: bool,
+                  rng: &mut Rng) -> i32 {
+        let index = if bonus { self.num_groups } else { wave };
+        let base = kind.spawns()[(index.max(0) as usize).min(7)];
+        let easy = self.difficulty == 1;
+        let normal = self.difficulty == 2;
+        let extra = match kind {
+            RaiderType::Vindicator | RaiderType::Pillager => {
+                if easy {
+                    return base + rng.randint(0, 1);
+                } else if normal {
+                    1
+                } else {
+                    2
+                }
+            }
+            RaiderType::Evoker => return base,
+            RaiderType::Witch => {
+                if easy || wave <= 2 || wave == 4 {
+                    return base;
+                }
+                1
+            }
+            RaiderType::Ravager => i32::from(!easy && bonus),
+        };
+        base + if extra > 0 { rng.randint(0, extra) } else { 0 }
+    }
+    /// Compose one wave: counted spawns per type in vanilla order,
+    /// first able raider leads (banner), ravagers carry a pillager
+    /// (wave 5) or evoker/vindicators (wave 7+).
+    pub fn compose_wave(&self, wave: i32, bonus: bool,
+                        rng: &mut Rng) -> Vec<RaidSpawn> {
+        let mut out = Vec::new();
+        let mut leader_set = false;
+        for kind in RaiderType::ALL {
+            let count = self.wave_count(kind, wave, bonus, rng);
+            let mut ravagers = 0;
+            for _ in 0..count {
+                let leader = !leader_set && kind.can_be_leader();
+                leader_set |= leader;
+                let mut rider = None;
+                if kind == RaiderType::Ravager {
+                    if wave == raid_num_groups(2) {
+                        rider = Some(RaiderType::Pillager.entity());
+                    } else if wave >= raid_num_groups(3) {
+                        rider = Some(if ravagers == 0 {
+                            RaiderType::Evoker.entity()
+                        } else {
+                            RaiderType::Vindicator.entity()
+                        });
+                    }
+                    ravagers += 1;
+                }
+                out.push(RaidSpawn {
+                    kind: kind.entity(), leader, rider,
+                });
+            }
+        }
+        out
+    }
+    /// Advance the raid one tick. The caller reports the living
+    /// raiders of this raid and whether any villager remains near
+    /// the centre; spawning/boss-bar/hero effects come back as
+    /// [`RaidAction`]s.
+    pub fn tick(&mut self, now: i64, raiders_alive: usize,
+                raiders_health: f64, villagers_alive: usize,
+                rng: &mut Rng) -> Vec<RaidAction> {
+        let mut actions = Vec::new();
+        if self.is_over() {
+            return actions;
+        }
+        if now - self.started_tick > RAID_TIMEOUT_TICKS
+            || self.num_groups == 0
+        {
+            self.status = RaidStatus::Stopped;
+            return actions;
+        }
+        if self.groups_spawned > 0 && villagers_alive == 0 {
+            self.status = RaidStatus::Loss;
+            actions.push(RaidAction::Loss);
+            return actions;
+        }
+        if self.cooldown_ticks > 0 {
+            self.cooldown_ticks -= 1;
+            if self.cooldown_ticks == 0 && self.has_more_waves()
+                && raiders_alive == 0
+            {
+                actions.push(RaidAction::Horn);
+            }
+            return actions;
+        }
+        if raiders_alive == 0 && self.has_more_waves() {
+            let bonus = self.groups_spawned == self.num_groups;
+            let wave = self.groups_spawned + 1;
+            let spawns = self.compose_wave(wave, bonus, rng);
+            self.total_health = spawns.iter()
+                .map(|s| RaiderType::ALL.iter()
+                    .find(|t| t.entity() == s.kind)
+                    .map(|t| t.health()).unwrap_or(24.0)
+                    + s.rider.map(|_| 24.0).unwrap_or(0.0))
+                .sum();
+            self.groups_spawned += 1;
+            // Between waves vanilla re-arms a short countdown.
+            self.cooldown_ticks = if self.has_more_waves() {
+                RAID_PRE_TICKS
+            } else {
+                0
+            };
+            actions.push(RaidAction::SpawnWave {
+                wave, spawns, center: self.center,
+            });
+            actions.push(RaidAction::BossBar { progress: 1.0 });
+            return actions;
+        }
+        if raiders_alive == 0 && !self.has_more_waves()
+            && self.groups_spawned > 0
+        {
+            self.post_ticks += 1;
+            if self.post_ticks >= 40 {
+                self.status = RaidStatus::Victory;
+                self.celebration_ticks = RAID_CELEBRATION_TICKS;
+                actions.push(RaidAction::Victory {
+                    heroes: self.heroes.clone(),
+                });
+            }
+            return actions;
+        }
+        if self.total_health > 0.0 {
+            actions.push(RaidAction::BossBar {
+                progress: (raiders_health / self.total_health)
+                    .clamp(0.0, 1.0),
+            });
+        }
+        actions
+    }
+}
+
+/// Wave spawn position: a ring around the centre that closes in
+/// as the pre-raid countdown runs down (Horizon `find_spawn_pos`,
+/// without its chunk/village checks — the caller validates ground).
+pub fn raid_spawn_pos(center: [i32; 3], cooldown_ticks: i64,
+                      rng: &mut Rng) -> [i32; 3] {
+    let seconds = (cooldown_ticks / 20) as f64;
+    let how_far = (0.22 * seconds - 0.24).max(0.0);
+    let angle = rng.uniform(0.0, std::f64::consts::TAU);
+    [
+        center[0] + (angle.cos() * 32.0 * how_far).floor() as i32,
+        center[1],
+        center[2] + (angle.sin() * 32.0 * how_far).floor() as i32,
+    ]
+}
+
+// ---------------------------------------------------------------------------
+// Goal priorities (Horizon goals.rs arbitration model)
+// ---------------------------------------------------------------------------
+
+/// Goal control flags: a running goal locks its flags; a new goal
+/// replaces it only with a strictly lower priority number.
+pub const GOAL_MOVE: u8 = 1;
+pub const GOAL_LOOK: u8 = 2;
+pub const GOAL_JUMP: u8 = 4;
+pub const GOAL_TARGET: u8 = 8;
+
+impl Goal {
+    /// Vanilla-style priority (lower wins). The early-return order
+    /// in `mob_ai` follows this table.
+    pub fn priority(&self) -> i32 {
+        match self {
+            Goal::Flee => 1,
+            Goal::Panic => 2,
+            Goal::Fuse => 3,
+            Goal::Combat => 4,
+            Goal::Love => 5,
+            Goal::Tempt => 6,
+            Goal::Wander => 7,
+            Goal::Idle => 8,
+        }
+    }
+    pub fn flags(&self) -> u8 {
+        match self {
+            Goal::Idle => GOAL_LOOK,
+            Goal::Combat => GOAL_MOVE | GOAL_LOOK | GOAL_TARGET,
+            _ => GOAL_MOVE | GOAL_LOOK,
+        }
+    }
+}
+
+/// Registered goal set (priority, name) for a mob kind, following
+/// vanilla registration order (Float 0 first). Documentation /
+/// plugin-API surface; `mob_ai` implements the same order.
+pub fn goal_priorities(short: &str) -> &'static [(i32, &'static str)] {
+    match short {
+        "villager" => &[
+            (0, "float"), (1, "panic"), (1, "avoid_hostile"),
+            (2, "trade_with_player"), (3, "work_at_job_site"),
+            (4, "meet_villagers"), (5, "rest_at_home"),
+            (6, "stroll"), (7, "look_at_player"), (8, "look_around"),
+        ],
+        "zombie" | "husk" | "drowned" | "vindicator" | "ravager"
+        | "silverfish" | "endermite" | "wither_skeleton" | "hoglin"
+        | "vex" => &[
+            (0, "float"), (1, "melee_attack"), (2, "move_towards_target"),
+            (3, "stroll"), (4, "look_at_player"), (5, "look_around"),
+            (1, "hurt_by_target"), (2, "nearest_attackable_target"),
+        ],
+        "skeleton" | "stray" | "pillager" | "witch"
+        | "evocation_illager" => &[
+            (0, "float"), (1, "ranged_attack"), (2, "stroll"),
+            (3, "look_at_player"), (4, "look_around"),
+            (1, "hurt_by_target"), (2, "nearest_attackable_target"),
+        ],
+        "creeper" => &[
+            (0, "float"), (1, "swell"), (2, "avoid_ocelot_cat"),
+            (3, "melee_attack"), (4, "stroll"), (5, "look_at_player"),
+            (6, "look_around"), (1, "hurt_by_target"),
+            (2, "nearest_attackable_target"),
+        ],
+        "pig" | "cow" | "sheep" | "chicken" | "rabbit" => &[
+            (0, "float"), (1, "panic"), (2, "breed"), (3, "tempt"),
+            (4, "follow_parent"), (5, "stroll"), (6, "look_at_player"),
+            (7, "look_around"),
+        ],
+        _ => &[
+            (0, "float"), (1, "panic"), (5, "stroll"),
+            (6, "look_at_player"), (7, "look_around"),
+        ],
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Spawn-cap scaling / peaceful rules (Horizon natural_spawning.rs)
+// ---------------------------------------------------------------------------
+
+/// Ticks between natural-spawn passes per category (vanilla:
+/// monsters every tick, creatures every 400).
+pub fn spawn_pass_interval(category: Category) -> u64 {
+    match category {
+        Category::Passive => 400,
+        _ => 1,
+    }
+}
+
+/// Category cap scaled by spawnable chunks around players:
+/// `cap * chunks / 289` (17x17 chunk square), at least the base
+/// cap for a single player area.
+pub fn mob_cap_scaled(category: Category, spawnable_chunks: usize)
+    -> usize
+{
+    let base = mob_cap(category);
+    (base * spawnable_chunks / 289).max(base)
+}
+
+/// Instant-despawn distance from the nearest player (vanilla 128;
+/// water-ambient 64). Random despawn starts beyond 32.
+pub fn despawn_limit(category: Category) -> f64 {
+    if category == Category::WaterAmbient { 64.0 } else { 128.0 }
+}
+
+/// Mobs that may exist/spawn on peaceful (Horizon
+/// `allowed_in_peaceful`, Bedrock subset).
+pub fn allowed_in_peaceful(short: &str) -> bool {
+    !matches!(short,
+        "zombie" | "husk" | "drowned" | "skeleton" | "stray"
+        | "wither_skeleton" | "creeper" | "spider" | "witch"
+        | "blaze" | "ghast" | "slime" | "magma_cube" | "silverfish"
+        | "endermite" | "shulker" | "pillager" | "vindicator"
+        | "evocation_illager" | "ravager" | "vex" | "hoglin"
+        | "piglin" | "enderman")
+}
+
+// ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
+
+
+// Horizon brain-mob machinery adapted to Bedrock: warden anger and
+// villager/piglin activity schedules (vanilla values).
+pub fn warden_anger_after(current: i32, stimulus: &str) -> i32 {
+    let add = match stimulus { "projectile" => 10, "melee" => 20,
+        "vibration" => 35, "sculk_shrieker" => 10, _ => 0 };
+    (current + add).clamp(0, 150)
+}
+pub fn warden_anger_decay(current: i32, ticks: i64) -> i32 {
+    (current - (ticks / 20) as i32).max(0) // 1 anger/second
+}
+pub fn warden_hostile(anger: i32) -> bool { anger >= 80 }
+pub fn brain_activity(mob: &str, time_of_day: i64) -> &'static str {
+    let t = time_of_day.rem_euclid(24000);
+    match mob {
+        "villager" => match t { 0..=1999 => "idle", 2000..=8999 => "work",
+            9000..=10999 => "meet", 11000..=11999 => "idle", _ => "rest" },
+        "piglin" => if t < 12000 { "hunt" } else { "rest" },
+        _ => "idle",
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -4627,7 +6719,7 @@ mod tests {
 
     #[test]
     fn mob_defs_exact_count_and_values() {
-        assert_eq!(MOB_DEFS.len(), 23);
+        assert_eq!(MOB_DEFS.len(), 34);
         let z = mob_def("zombie").unwrap();
         assert_eq!((z.hp, z.speed, z.dmg, z.xp), (20.0, 2.35, [2.0, 3.0, 4.0], (5, 5)));
         assert!(z.burns && z.follow == 35.0);
@@ -4646,7 +6738,7 @@ mod tests {
             let m = spawn_mob(100 + i as i64, d.name, [0.5, 64.0, 0.5],
                               0, false, false, None, None);
             assert!(m.is_mob());
-            if d.name != "slime" {
+            if !matches!(d.name, "slime" | "magma_cube") {
                 assert_eq!(m.health, d.hp, "{}", d.name);
             }
             let s = m.actor_state();
@@ -4948,7 +7040,7 @@ mod tests {
         let day = spawn_types(0, crate::worldgen::BIOME_PLAINS, 15,
                               false, false, false);
         assert!(day.iter().any(|(n, _)| *n == "pig"));
-        let night = spawn_types(0, crate::worldgen::BIOME_PLAINS, 4,
+        let night = spawn_types(0, crate::worldgen::BIOME_PLAINS, 0,
                                 false, false, false);
         assert!(night.iter().any(|(n, _)| *n == "zombie"));
         let water = spawn_types(0, crate::worldgen::BIOME_OCEAN, 15,
@@ -4958,6 +7050,322 @@ mod tests {
                                  false, false);
         assert!(nether.iter().any(|(n, _)| *n == "hoglin"));
         assert!(nether.iter().any(|(n, _)| *n == "blaze"));
+    }
+
+
+    #[test]
+    fn spawn_equipment_vanilla_rules() {
+        // Skeleton/stray always hold a bow; armor only above easy.
+        for i in 0..200i64 {
+            let sk = spawn_mob_difficulty(1000 + i, "skeleton",
+                [0.5, 64.0, 0.5], 0, true, false, None, None, 1);
+            assert_eq!(sk.held_item.as_deref(), Some("minecraft:bow"));
+            assert!(sk.armor.iter().all(|a| a.is_none()),
+                    "easy: no armor");
+            assert_eq!(sk.equipment_packets().len(), 1);
+            assert_eq!(sk.equipment_packets()[0][0], 0x1F);
+        }
+        let armored = (0..400i64).filter(|i| {
+            spawn_mob_difficulty(2000 + i, "skeleton",
+                [0.5, 64.0, 0.5], 0, true, false, None, None, 3)
+                .armor.iter().any(|a| a.is_some())
+        }).count();
+        assert!(armored > 20 && armored < 120,
+                "hard armor ~15%: {armored}/400");
+        // Armor packet id + piece order (helmet first).
+        let mut geared = spawn_mob(7, "zombie", [0.5, 64.0, 0.5], 0,
+                                   false, false, None, None);
+        geared.armor[0] = Some("minecraft:iron_helmet".into());
+        let packets = geared.equipment_packets();
+        assert_eq!(packets.last().unwrap()[0], 0x20);
+        assert_eq!(mob_armor_points(&geared), 2 + 2);
+        // Piglin: always armed, gold armor slots ~10% each.
+        let mut crossbows = 0;
+        let mut gold_pieces = 0;
+        for i in 0..400i64 {
+            let pg = spawn_mob_difficulty(3000 + i, "piglin",
+                [0.5, 64.0, 0.5], 1, true, false, None, None, 2);
+            if pg.baby {
+                assert!(pg.held_item.is_none());
+                continue;
+            }
+            assert!(matches!(pg.held_item.as_deref(),
+                             Some("minecraft:golden_sword")
+                             | Some("minecraft:crossbow")));
+            if pg.held_item.as_deref() == Some("minecraft:crossbow") {
+                crossbows += 1;
+                assert_eq!(pg.variant, 1);
+            }
+            gold_pieces += pg.armor.iter().flatten()
+                .filter(|n| n.starts_with("minecraft:golden_"))
+                .count();
+        }
+        assert!(crossbows > 120 && crossbows < 280,
+                "piglin crossbow ~50%: {crossbows}");
+        assert!(gold_pieces > 80 && gold_pieces < 260,
+                "piglin gold pieces ~0.4/mob: {gold_pieces}");
+        // Guaranteed weapons.
+        for (kind, held) in [("wither_skeleton",
+                              "minecraft:stone_sword"),
+                             ("zombified_piglin",
+                              "minecraft:golden_sword"),
+                             ("pillager", "minecraft:crossbow")] {
+            let m = spawn_mob(9, kind, [0.5, 64.0, 0.5], 0, false,
+                              false, None, None);
+            assert_eq!(m.held_item.as_deref(), Some(held), "{kind}");
+        }
+        // Zombie knockback resistance 0-5%.
+        for i in 0..50i64 {
+            let z = spawn_mob(4000 + i, "zombie", [0.5, 64.0, 0.5],
+                              0, true, false, None, None);
+            assert!((0.0..=0.05).contains(&z.knockback_resistance));
+        }
+    }
+
+    #[test]
+    fn armor_reduces_mob_damage_and_helmet_stops_burning() {
+        let ctx = night_ctx(100);
+        let mut bare = spawn_mob(2, "zombie", [0.5, 64.0, 0.5], 0,
+                                 false, false, None, None);
+        bare.armor = [None, None, None, None];
+        let (dealt_bare, _) = damage_mob(
+            &mut bare, 10.0, Some(TargetRef::Player(1)), "melee",
+            None, &ctx, None);
+        // Natural armor 2 -> 8% reduction.
+        assert!((dealt_bare - 9.2).abs() < 0.01, "{dealt_bare}");
+        let mut geared = spawn_mob(3, "zombie", [0.5, 64.0, 0.5], 0,
+                                   false, false, None, None);
+        geared.armor = [Some("minecraft:diamond_helmet".into()),
+                        Some("minecraft:diamond_chestplate".into()),
+                        Some("minecraft:diamond_leggings".into()),
+                        Some("minecraft:diamond_boots".into())];
+        let (dealt_geared, _) = damage_mob(
+            &mut geared, 10.0, Some(TargetRef::Player(1)), "melee",
+            None, &ctx, None);
+        assert!(dealt_geared < dealt_bare - 3.0,
+                "diamond armor: {dealt_geared} vs {dealt_bare}");
+        // Helmet: no daylight burning. Bare zombie burns.
+        let world = FlatWorld::new();
+        let day = TickContext { tick: 0, time_of_day: 6000,
+                                ..Default::default() };
+        let mut helmeted = vec![geared];
+        for t in 0..40 {
+            let c = TickContext { tick: t, ..day.clone() };
+            tick_mobs(&mut helmeted, &world, &[], &c, 0.05);
+        }
+        assert_eq!(helmeted[0].fire_ticks, 0, "helmet prevents burn");
+        let mut exposed = vec![spawn_mob(4, "zombie",
+            [0.5, 64.0, 0.5], 0, false, false, None, None)];
+        exposed[0].armor = [None, None, None, None];
+        exposed[0].held_item = None;
+        for t in 0..40 {
+            let c = TickContext { tick: t, ..day.clone() };
+            tick_mobs(&mut exposed, &world, &[], &c, 0.05);
+        }
+        assert!(exposed[0].fire_ticks > 0
+                || exposed[0].health < exposed[0].max_health,
+                "bare zombie burns in daylight");
+    }
+
+    /// World with a lava strip east of spawn and water west.
+    struct HazardWorld;
+    impl BlockAccess for HazardWorld {
+        fn block_name(&self, x: i32, y: i32, _z: i32, _d: i32)
+            -> Cow<'_, str>
+        {
+            if y == 63 && x >= 4 {
+                Cow::Borrowed("minecraft:lava")
+            } else if y == 63 && x <= -6 {
+                Cow::Borrowed("minecraft:water")
+            } else if y <= 63 {
+                Cow::Borrowed("minecraft:grass_block")
+            } else {
+                Cow::Borrowed("minecraft:air")
+            }
+        }
+        fn surface_height(&self, _x: i32, _z: i32, _d: i32) -> i32 {
+            63
+        }
+    }
+
+    #[test]
+    fn mob_behavior_scenario_hazards_and_goals() {
+        // 1) Wander never targets lava/deep water; pig stays west
+        //    of the lava strip over a long wander.
+        let world = HazardWorld;
+        let mut pig = vec![spawn_mob(2, "pig", [0.5, 64.0, 0.5], 0,
+                                     false, false, None, None)];
+        run_ticks(&mut pig, &world, &[], 0, 400);
+        assert!(pig[0].position[0] < 4.0,
+                "pig avoided lava: {:?}", pig[0].position);
+        assert!(!pig[0].dead);
+        // 2) Panic flee does not run into lava: hurt pig with the
+        //    attacker west (flee direction east = lava) must veer.
+        let mut pig2 = vec![spawn_mob(3, "pig", [2.5, 64.0, 0.5], 0,
+                                      false, false, None, None)];
+        let attacker = PlayerView::new(1, [-2.5, 64.0, 0.5]);
+        let ctx = night_ctx(0);
+        damage_mob(&mut pig2[0], 1.0, Some(TargetRef::Player(1)),
+                   "melee", None, &ctx, Some(&world));
+        run_ticks(&mut pig2, &world, &[attacker], 1, 60);
+        assert!(pig2[0].position[0] < 4.0,
+                "panic avoided lava: {:?}", pig2[0].position);
+        // 3) Zombie pathfinding around lava strip to reach player
+        //    on the other side via the gap is not required; the
+        //    zombie must at least not walk into the lava.
+        let mut zombie = vec![spawn_mob(4, "zombie",
+            [0.5, 64.0, 0.5], 0, false, false, None, None)];
+        zombie[0].armor = [None, None, None, None];
+        let player = PlayerView::new(1, [10.5, 64.0, 0.5]);
+        run_ticks(&mut zombie, &world, &[player], 0, 200);
+        assert!(zombie[0].position[0] < 4.5
+                || zombie[0].position[1] > 63.5,
+                "zombie not in lava: {:?}", zombie[0].position);
+        // 4) On fire: pig runs west to water and extinguishes.
+        let mut burning = vec![spawn_mob(5, "pig",
+            [0.5, 64.0, 0.5], 0, false, false, None, None)];
+        burning[0].fire_ticks = 200;
+        run_ticks(&mut burning, &world, &[], 0, 200);
+        assert!(burning[0].position[0] < -3.0,
+                "burning pig reached water side: {:?}",
+                burning[0].position);
+        // 5) Baby follows parent.
+        let flat = FlatWorld::new();
+        let mut family = vec![
+            spawn_mob(6, "cow", [8.5, 64.0, 0.5], 0, false, false,
+                      None, None),
+            spawn_mob(7, "cow", [0.5, 64.0, 0.5], 0, false, true,
+                      None, None),
+        ];
+        let start = dist(family[1].position, family[0].position);
+        run_ticks(&mut family, &flat, &[], 0, 100);
+        let end = dist(family[1].position, family[0].position);
+        assert!(end < start - 2.0,
+                "baby followed parent: {start} -> {end}");
+        // 6) Pillager shoots crossbow arrows at range; stray
+        //    arrows carry slowness.
+        let player = PlayerView::new(1, [12.5, 64.0, 0.5]);
+        let mut pillager = vec![spawn_mob(8, "pillager",
+            [0.5, 64.0, 0.5], 0, false, false, None, None)];
+        let events = run_ticks(&mut pillager, &flat,
+                               &[player.clone()], 0, 5);
+        assert!(events.iter().any(|e| matches!(e,
+            EntityEvent::SpawnProjectile { kind, damage, .. }
+            if kind == "minecraft:arrow" && *damage >= 4.0)),
+            "pillager crossbow shot");
+        let mut stray = vec![spawn_mob(9, "stray",
+            [0.5, 64.0, 0.5], 0, false, false, None, None)];
+        let events = run_ticks(&mut stray, &flat, &[player], 0, 5);
+        assert!(events.iter().any(|e| matches!(e,
+            EntityEvent::SpawnProjectile { effect, .. }
+            if effect.as_ref().map(|(n, _, _)| n.as_str())
+                == Some("slowness"))),
+            "stray slowness arrow");
+    }
+
+    #[test]
+    fn spawn_tables_phase_d() {
+        use crate::worldgen as wg;
+        // Hostiles only at light 0; dusk (7) spawns nothing.
+        assert!(spawn_types(0, wg::BIOME_PLAINS, 7, false, false,
+                            false).is_empty());
+        let desert = spawn_types(0, wg::BIOME_DESERT, 0, false,
+                                 false, false);
+        assert!(desert.iter().any(|(n, _)| *n == "husk"));
+        assert!(!desert.iter().any(|(n, _)| *n == "zombie"));
+        let snowy = spawn_types(0, wg::BIOME_SNOWY_PLAINS, 0, false,
+                                false, false);
+        assert!(snowy.iter().any(|(n, _)| *n == "stray"));
+        // No villagers / passive in mushroom fields.
+        let day = spawn_types(0, wg::BIOME_PLAINS, 15, false, false,
+                              false);
+        assert!(!day.iter().any(|(n, _)| *n == "villager"));
+        assert!(spawn_types(0, wg::BIOME_MUSHROOM, 15, false, false,
+                            false).is_empty());
+        assert!(spawn_types(0, wg::BIOME_MUSHROOM, 0, false, false,
+                            false).is_empty());
+        // Night ocean water: drowned joins fish.
+        let ocean = spawn_types(0, wg::BIOME_OCEAN, 0, false, false,
+                                true);
+        assert!(ocean.iter().any(|(n, _)| *n == "drowned"));
+        let ocean_day = spawn_types(0, wg::BIOME_OCEAN, 15, false,
+                                    false, true);
+        assert!(!ocean_day.iter().any(|(n, _)| *n == "drowned"));
+        // Nether fortress: wither skeletons.
+        let fort = spawn_types(1, BIOME_HELL, 7, true, false, false);
+        assert!(fort.iter().any(|(n, _)| *n == "wither_skeleton"));
+        assert!(fort.iter().any(|(n, _)| *n == "zombified_piglin"));
+    }
+
+    #[test]
+    fn paper_ai_memory_shade_witch_creeper_piglin() {
+        let flat = FlatWorld::new();
+        // Witch does not throw through a wall.
+        let mut walls = HashSet::new();
+        for y in [64, 65, 66] {
+            for z in -6..=6 { walls.insert((3, y, z)); }
+        }
+        let walled = FlatWorld { walls, water: false };
+        let player = PlayerView::new(1, [8.5, 64.0, 0.5]);
+        let mut witch = vec![spawn_mob(2, "witch", [0.5, 64.0, 0.5],
+                                       0, false, false, None, None)];
+        witch[0].target = Some(TargetRef::Player(1));
+        witch[0].target_last_seen = 0;
+        witch[0].target_last_known = Some(player.position);
+        let events = run_ticks(&mut witch, &walled, &[player], 1, 30);
+        assert!(!events.iter().any(|e| matches!(e,
+            EntityEvent::SpawnProjectile { kind, .. }
+            if kind == "minecraft:splash_potion")),
+            "witch must not throw through walls");
+        // Creeper defuses when target escapes beyond 7 blocks.
+        let far = PlayerView::new(1, [12.5, 64.0, 0.5]);
+        let mut creeper = vec![spawn_mob(3, "creeper",
+            [0.5, 64.0, 0.5], 0, false, false, None, None)];
+        creeper[0].fuse = 20;
+        creeper[0].target = Some(TargetRef::Player(1));
+        run_ticks(&mut creeper, &flat, &[far], 0, 5);
+        assert!(creeper[0].fuse < 20 && !creeper[0].dead,
+                "creeper defused: fuse {}", creeper[0].fuse);
+        // Target memory expires without line of sight.
+        let mut zombie = vec![spawn_mob(4, "zombie",
+            [0.5, 64.0, 0.5], 0, false, false, None, None)];
+        zombie[0].target = Some(TargetRef::Player(1));
+        zombie[0].target_last_seen = 100;
+        zombie[0].target_last_known = Some([8.5, 64.0, 0.5]);
+        let hidden = PlayerView::new(1, [8.5, 64.0, 0.5]);
+        run_ticks(&mut zombie, &walled, &[hidden], 200, 3);
+        assert!(zombie[0].target.is_none(),
+                "zombie forgot unseen target");
+        // Piglin hunts hoglin when no player is around.
+        let mut pair = vec![
+            spawn_mob(5, "piglin", [0.5, 64.0, 0.5], 1, false,
+                      false, None, None),
+            spawn_mob(6, "hoglin", [8.5, 64.0, 0.5], 1, false,
+                      false, None, None),
+        ];
+        pair[0].baby = false;
+        pair[0].scale = 1.0;
+        run_ticks(&mut pair, &flat, &[], 0, 3);
+        assert_eq!(pair[0].target, Some(TargetRef::Mob(6)),
+                   "piglin targets hoglin");
+        // Burning undead seek shade (roof east) in daylight.
+        let mut roof_walls = HashSet::new();
+        for x in 6..=10 {
+            for z in -2..=2 {
+                roof_walls.insert((x, 67, z));
+            }
+        }
+        let roofed = FlatWorld { walls: roof_walls, water: false };
+        let mut undead = vec![spawn_mob(7, "zombie",
+            [0.5, 64.0, 0.5], 0, false, false, None, None)];
+        undead[0].armor = [None, None, None, None];
+        for t in 0..160u64 {
+            let ctx = TickContext { tick: t, time_of_day: 6000,
+                                    ..Default::default() };
+            tick_mobs(&mut undead, &roofed, &[], &ctx, 0.05);
+        }
+        assert!(undead[0].position[0] > 3.0,
+                "zombie sought shade: {:?}", undead[0].position);
     }
 
     #[test]
@@ -5009,5 +7417,236 @@ mod tests {
         assert!(single_ms > 0.0 && par_ms > 0.0);
         assert!(mobs.iter().any(|m| dist(m.position, [0.5, 64.0, 0.5])
                                    < 20.0));
+    }
+
+    #[test]
+    fn villager_professions_and_workstations() {
+        assert_eq!(PROFESSIONS.len(), 15);
+        assert_eq!(profession_for_workstation("minecraft:lectern")
+                   .unwrap().id, "librarian");
+        assert_eq!(profession_for_workstation("minecraft:composter")
+                   .unwrap().bedrock_variant, 1);
+        assert!(profession_for_workstation("minecraft:stone")
+                .is_none());
+        assert_eq!(profession_requested_items("farmer").len(), 4);
+        assert!(profession_requested_items("cleric").is_empty());
+        assert!(profession_work_sound("farmer").is_some());
+        assert!(profession_work_sound("nitwit").is_none());
+        // every trading profession has 2 offers x 5 levels
+        for p in PROFESSIONS {
+            let table = trade_table(p.id);
+            if matches!(p.id, "none" | "nitwit") {
+                assert!(table.is_empty(), "{}", p.id);
+            } else {
+                assert_eq!(table.len(), 10, "{}", p.id);
+                for level in 1..=5u8 {
+                    assert_eq!(table.iter()
+                               .filter(|d| d.0 == level).count(), 2,
+                               "{} level {}", p.id, level);
+                }
+            }
+        }
+        assert_eq!(villager_level_for_xp(0), 1);
+        assert_eq!(villager_level_for_xp(10), 2);
+        assert_eq!(villager_level_for_xp(70), 3);
+        assert_eq!(villager_level_for_xp(150), 4);
+        assert_eq!(villager_level_for_xp(250), 5);
+    }
+
+    #[test]
+    fn villager_trading_locks_levels_and_restocks() {
+        let mut v = VillagerState::new("farmer");
+        assert_eq!(v.offers.len(), 2, "level 1 offers only");
+        let out = execute_trade(&mut v, 0, 42).unwrap();
+        assert_eq!((out.buy, out.sell), ("minecraft:wheat",
+                                         "minecraft:emerald"));
+        assert_eq!(out.paid, 20);
+        assert!(v.locked, "profession locks after first trade");
+        assert!(!v.set_profession("cleric", None));
+        assert_eq!(v.reputation(42), 2, "trading gossip +2");
+        // exhaust the offer, then restock twice max per day
+        for _ in 0..15 {
+            execute_trade(&mut v, 0, 42).unwrap();
+        }
+        assert!(execute_trade(&mut v, 0, 42).is_none(),
+                "out of stock at max_uses");
+        assert!(v.restock(1));
+        assert_eq!(v.offers[0].uses, 0);
+        assert!(v.offers[0].demand > 0, "demand rises on restock");
+        execute_trade(&mut v, 0, 42).unwrap();
+        assert!(v.restock(1), "second restock same day");
+        execute_trade(&mut v, 0, 42).unwrap();
+        assert!(!v.restock(1), "third restock refused");
+        assert!(v.restock(2), "new day restocks again");
+        // XP from trades levelled the villager and unlocked offers
+        assert!(v.level >= 2, "level {}", v.level);
+        assert!(v.offers.len() >= 4);
+        // reputation discount: major positive gossip cuts price
+        let mut v2 = VillagerState::new("librarian");
+        v2.add_gossip(7, GossipType::MajorPositive, 20);
+        assert_eq!(v2.reputation(7), 100);
+        let price = v2.offers[1].price(v2.reputation(7));
+        assert!(price < v2.offers[1].buy_count,
+                "hero discount {} < {}", price,
+                v2.offers[1].buy_count);
+        v2.decay_gossips();
+        assert_eq!(v2.reputation(7), 100,
+                   "major positive never decays");
+        v2.add_gossip(7, GossipType::MinorNegative, 200);
+        assert_eq!(v2.reputation(7), -100);
+        v2.decay_gossips();
+        assert_eq!(v2.reputation(7), -80, "minor negative -20/day");
+    }
+
+    #[test]
+    fn villager_schedule_and_metadata_variant() {
+        assert_eq!(villager_activity(false, 5000),
+                   VillagerActivity::Work);
+        assert_eq!(villager_activity(false, 10000),
+                   VillagerActivity::Meet);
+        assert_eq!(villager_activity(false, 14000),
+                   VillagerActivity::Rest);
+        assert_eq!(villager_activity(true, 4000),
+                   VillagerActivity::Play);
+        let mut m = spawn_mob(9, "villager", [0.5, 64.0, 0.5], 0,
+                              false, false, None, None);
+        m.villager.as_mut().unwrap()
+            .set_profession("farmer", Some([1, 64, 1]));
+        let meta = metadata_map(&m.actor_state().metadata);
+        assert_eq!(meta[&2].1, vec![2], "farmer variant 1, zigzag varint");
+        // at night the villager heads home instead of wandering off
+        let world = FlatWorld::new();
+        let mut mobs = vec![m];
+        mobs[0].home = [20.5, 64.0, 0.5];
+        let start = dist(mobs[0].position, mobs[0].home);
+        for t in 0..60u64 {
+            let ctx = TickContext {
+                tick: t, time_of_day: 14000,
+                ..Default::default()
+            };
+            tick_mobs(&mut mobs, &world, &[], &ctx, 0.05);
+        }
+        assert!(dist(mobs[0].position, mobs[0].home) < start - 2.0,
+                "villager goes home at night");
+    }
+
+    #[test]
+    fn raid_waves_omen_and_victory() {
+        assert_eq!(raid_num_groups(0), 0);
+        assert_eq!(raid_num_groups(1), 3);
+        assert_eq!(raid_num_groups(2), 5);
+        assert_eq!(raid_num_groups(3), 7);
+        let mut rng = Rng::new(12345);
+        let mut raid = Raid::new([0, 64, 0], 0, 2, 0);
+        assert!(raid.absorb_omen(0), "first omen triggers");
+        assert_eq!(raid.omen_level, 1);
+        assert_eq!(raid.enchant_odds(), 0.0);
+        raid.absorb_omen(4);
+        assert_eq!(raid.omen_level, 5, "omen clamps at 5");
+        assert_eq!(raid.enchant_odds(), 0.75);
+        // wave 1 normal: pillagers only (4 + 0..1), first leads
+        let wave1 = raid.compose_wave(1, false, &mut rng);
+        assert!((4..=5).contains(&wave1.len()), "{:?}", wave1);
+        assert!(wave1.iter().all(|s| s.kind
+                                  == "minecraft:pillager"));
+        assert!(wave1[0].leader);
+        assert_eq!(wave1.iter().filter(|s| s.leader).count(), 1);
+        // wave 5: ravager carries a pillager, evoker present
+        let wave5 = raid.compose_wave(5, false, &mut rng);
+        assert!(wave5.iter().any(|s| s.kind
+                                 == "minecraft:evocation_illager"));
+        assert!(wave5.iter().any(|s| s.kind == "minecraft:ravager"
+            && s.rider == Some("minecraft:pillager")));
+        // full run: omen 1, normal -> 5 waves then victory
+        let mut raid = Raid::new([0, 64, 0], 0, 2, 0);
+        raid.absorb_omen(0);
+        raid.add_hero(42);
+        let mut waves = 0;
+        let mut victory = false;
+        for t in 0..20000i64 {
+            let actions = raid.tick(t, 0, 0.0, 3, &mut rng);
+            for a in actions {
+                match a {
+                    RaidAction::SpawnWave { .. } => waves += 1,
+                    RaidAction::Victory { heroes } => {
+                        victory = true;
+                        assert_eq!(heroes, vec![42]);
+                    }
+                    _ => {}
+                }
+            }
+            if victory {
+                break;
+            }
+        }
+        assert_eq!(waves, 5, "normal raid waves");
+        assert!(victory);
+        assert_eq!(raid.status, RaidStatus::Victory);
+        // omen 2 -> bonus wave (6 spawns on normal)
+        let mut raid = Raid::new([0, 64, 0], 0, 2, 0);
+        raid.absorb_omen(1);
+        let mut waves = 0;
+        for t in 0..30000i64 {
+            for a in raid.tick(t, 0, 0.0, 3, &mut rng) {
+                if matches!(a, RaidAction::SpawnWave { .. }) {
+                    waves += 1;
+                }
+            }
+            if raid.is_over() {
+                break;
+            }
+        }
+        assert_eq!(waves, 6, "bonus wave with omen > 1");
+        // no villagers left -> loss; peaceful -> stopped
+        let mut raid = Raid::new([0, 64, 0], 0, 2, 0);
+        raid.groups_spawned = 1;
+        let actions = raid.tick(10, 3, 50.0, 0, &mut rng);
+        assert!(actions.contains(&RaidAction::Loss));
+        let mut raid = Raid::new([0, 64, 0], 0, 0, 0);
+        raid.tick(10, 0, 0.0, 3, &mut rng);
+        assert_eq!(raid.status, RaidStatus::Stopped);
+        // raid mobs exist with vanilla health
+        assert_eq!(mob_def("ravager").unwrap().hp, 100.0);
+        assert_eq!(mob_def("vindicator").unwrap().hp, 24.0);
+        let v = spawn_mob(11, "vindicator", [0.5, 64.0, 0.5], 0,
+                          false, false, None, None);
+        assert_eq!(v.held_item.as_deref(),
+                   Some("minecraft:iron_axe"));
+        let r = spawn_mob(12, "ravager", [0.5, 64.0, 0.5], 0,
+                          false, false, None, None);
+        assert_eq!(r.knockback_resistance, 0.75);
+    }
+
+    #[test]
+    fn horizon_brain_warden_and_schedule() {
+        assert_eq!(warden_anger_after(70, "melee"), 90);
+        assert!(warden_hostile(90));
+        assert_eq!(warden_anger_decay(90, 200), 80);
+        assert_eq!(brain_activity("villager", 3000), "work");
+        assert_eq!(brain_activity("villager", 13000), "rest");
+        assert_eq!(brain_activity("piglin", 1000), "hunt");
+    }
+
+    #[test]
+    fn goal_priorities_and_spawn_caps() {
+        assert!(Goal::Flee.priority() < Goal::Panic.priority());
+        assert!(Goal::Combat.priority() < Goal::Wander.priority());
+        assert_eq!(Goal::Combat.flags(),
+                   GOAL_MOVE | GOAL_LOOK | GOAL_TARGET);
+        let villager = goal_priorities("villager");
+        assert_eq!(villager[0], (0, "float"));
+        assert!(villager.iter().any(|(_, n)| *n == "work_at_job_site"));
+        assert_eq!(spawn_pass_interval(Category::Passive), 400);
+        assert_eq!(spawn_pass_interval(Category::Hostile), 1);
+        assert_eq!(mob_cap_scaled(Category::Hostile, 289), 70);
+        assert_eq!(mob_cap_scaled(Category::Hostile, 289 * 4), 280);
+        assert_eq!(mob_cap_scaled(Category::Passive, 10), 10,
+                   "never below base cap");
+        assert_eq!(despawn_limit(Category::Hostile), 128.0);
+        assert_eq!(despawn_limit(Category::WaterAmbient), 64.0);
+        assert!(!allowed_in_peaceful("zombie"));
+        assert!(!allowed_in_peaceful("ravager"));
+        assert!(allowed_in_peaceful("villager"));
+        assert!(allowed_in_peaceful("pig"));
     }
 }

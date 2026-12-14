@@ -12,6 +12,8 @@ use crate::commands::{
 use crate::config::{
     self, Config, GenOptions, MINECRAFT_VERSION, PROTOCOL_VERSION,
 };
+use crate::containers::{self, ContainerKind, ContainerStore};
+use crate::crafting::{self, RecipeKind};
 use crate::dimensions;
 use crate::entities::{
     self, BlockAccess, EntityEvent, ItemEntity, Mob, PlayerView, Projectile,
@@ -60,6 +62,11 @@ static CRASH_DIR: OnceLock<RwLock<Option<std::path::PathBuf>>> =
 
 /// Point the file log at logs/latest.log (log-to-file toggle).
 pub fn set_log_file(path: Option<std::path::PathBuf>) {
+    // Pumpkin parity: gzip the previous run's latest.log once per
+    // process (console owns the rotation; see docs/CONSOLE_SPEC.md).
+    if let Some(p) = &path {
+        crate::console::prepare_log_file(p);
+    }
     let cell = LOG_FILE.get_or_init(|| RwLock::new(None));
     let file = path.and_then(|p| {
         std::fs::OpenOptions::new().create(true).append(true).open(p).ok()
@@ -98,25 +105,37 @@ pub fn set_crash_reports(dir: Option<std::path::PathBuf>) {
     });
 }
 
-/// Raw sink used by console::log (already formatted): print + buffer.
-pub fn log_line_raw(msg: impl Into<String>) {
-    let line = msg.into();
-    println!("{}", line);
-    if let Some(cell) = LOG_FILE.get() {
-        if let Ok(mut guard) = cell.write() {
-            if let Some(file) = guard.as_mut() {
-                use std::io::Write;
-                let _ = writeln!(file, "{}", line);
+/// Three-way log sink used by console::log / console::reply:
+/// `desktop` (coloured, printed above the rustyline prompt),
+/// `plain` (Android in-app log mirror), `file` (`[LEVEL] msg` for
+/// logs/latest.log; empty = not a file-log event, e.g. replies).
+pub fn log_sink(desktop: String, plain: String, file: String) {
+    crate::console::print_desktop(&desktop);
+    if !file.is_empty() {
+        if let Some(cell) = LOG_FILE.get() {
+            if let Ok(mut guard) = cell.write() {
+                if let Some(f) = guard.as_mut() {
+                    use std::io::Write;
+                    let _ = writeln!(f, "{}", file);
+                }
             }
         }
     }
     if let Ok(mut buf) = log_buffer().lock() {
-        buf.push(line);
+        for line in plain.lines() {
+            buf.push(line.to_string());
+        }
         if buf.len() > 2000 {
             let excess = buf.len() - 2000;
             buf.drain(..excess);
         }
     }
+}
+
+/// Raw sink (already formatted): print + buffer + file, same text.
+pub fn log_line_raw(msg: impl Into<String>) {
+    let line = msg.into();
+    log_sink(line.clone(), line.clone(), line);
 }
 
 /// Drain the log buffer (JNI `nativeLog`).
@@ -549,8 +568,16 @@ impl ServerHandle {
 
 /// Start the server on background threads (tokio runtime + tick
 /// thread) and return once the UDP socket is bound.
-pub fn start_server(config: Config) -> std::io::Result<ServerHandle> {
+pub fn start_server(mut config: Config) -> std::io::Result<ServerHandle> {
     let _ = registry();
+    // Seed: manual level-seed pins the world; empty rolls/persists
+    // a random seed in worlds/<level-name>/seed.txt.
+    match config.resolve_world_seed() {
+        Ok(msg) => log_line(format!("[world] {}", msg)),
+        Err(e) => log_line(format!(
+            "[!] cannot persist world seed: {} (using {})",
+            e, config.world_seed)),
+    }
     // Data-directory layout: plugins/, datapacks/, resource_packs/,
     // behavior_packs/, worlds/, config/, logs/, players/,
     // crash-reports/ (+ README each) and server.properties.
@@ -576,7 +603,7 @@ pub fn start_server(config: Config) -> std::io::Result<ServerHandle> {
             "[!] cannot create data layout in {}: {}",
             config.data_dir.display(), e)),
     }
-    crate::console::set_log_level(&config.log_level);
+    crate::console::configure(&config);
     set_log_file(if config.log_to_file {
         Some(config.data_dir.join("logs").join("latest.log"))
     } else {
@@ -1054,10 +1081,71 @@ struct DimState {
     xp_orbs: Vec<XpOrb>,
 }
 
+/// A block container a player currently has open (server.rs-side
+/// tracking; `Player` only knows the window id/type).
+#[derive(Clone, Debug)]
+struct OpenContainer {
+    pos: containers::BlockPos,
+    kind: ContainerKind,
+    window_id: u8,
+    /// Owner name for ender-chest contents.
+    player_name: String,
+}
+
+/// One enchanting-table option as sent in PlayerEnchantOptions
+/// (protocol 766, gophertunnel `protocol.EnchantmentOption`).
+/// The client echoes `recipe_network_id` in a CraftRecipe stack
+/// action when the option is clicked.
+/// Enchants/name/damage/patterns riding alongside a container slot.
+#[derive(Clone, Debug, Default)]
+struct ContainerSideData {
+    enchants: Vec<(String, i32)>,
+    name: Option<String>,
+    damage: i64,
+    patterns: Vec<(String, u32)>,
+}
+
+#[derive(Clone, Debug)]
+struct EnchantOptionState {
+    /// XP levels required (also the lapis count, vanilla).
+    cost: i32,
+    enchants: Vec<(String, i32)>,
+    recipe_network_id: u32,
+}
+
 struct Game {
     shared: Arc<Shared>,
     world: Arc<World>,
     players: HashMap<SocketAddr, Player>,
+    /// Block entities / containers (chests, furnaces, hoppers, ...).
+    containers: ContainerStore,
+    open_containers: HashMap<SocketAddr, OpenContainer>,
+    /// Container to open once the current window-close handshake acks.
+    pending_open_container:
+        HashMap<SocketAddr, (containers::BlockPos, ContainerKind)>,
+    /// Enchanting options last sent to each player (option index ->
+    /// cost/enchants/recipe network id), validated on selection.
+    enchant_options: HashMap<SocketAddr, Vec<EnchantOptionState>>,
+    /// Brewing stand fuel: brews remaining from the current blaze
+    /// powder (vanilla 20 per powder; containers.rs does not track
+    /// the counter, so the server owns it for ContainerSetData).
+    brew_fuel: HashMap<containers::BlockPos, i32>,
+    /// Custom item names (anvil rename) by stack id. ItemStack has
+    /// no NBT field; names are re-emitted as display NBT in the
+    /// inline InventorySlot packets built in this file.
+    item_names: HashMap<i64, String>,
+    /// Banner patterns (loom) by stack id: (pattern id, dye meta).
+    banner_patterns: HashMap<i64, Vec<(String, u32)>>,
+    /// Per-container-slot side data (enchants/name/damage/patterns)
+    /// that containers::Stack cannot carry. Keyed by
+    /// (player name for ender-chest isolation, container pos,
+    /// view slot index). Captured when a stack moves into a
+    /// container, injected back when it moves out, so an enchanted
+    /// sword stored in a chest / put on an anvil keeps its enchants.
+    container_side: HashMap<
+        (String, containers::BlockPos, usize), ContainerSideData>,
+    /// Loom pattern last selected per player (CraftLoom action).
+    loom_pattern: HashMap<SocketAddr, String>,
     dims: [DimState; 3],
     next_runtime: i64,
     time_of_day: i64,
@@ -1205,6 +1293,32 @@ impl Game {
             last_weather_change: 0,
             plugins: PluginManager::new(
                 cfg.data_dir.clone(), cfg.plugins_enabled),
+            containers: {
+                // Restore persisted block entities (written by
+                // write_snapshot); missing file = fresh world.
+                let path = cfg.data_dir.join("worlds")
+                    .join(&cfg.level_name).join("containers.txt");
+                match std::fs::read_to_string(&path) {
+                    Ok(text) => {
+                        let store = ContainerStore::deserialize(&text);
+                        log_line(format!(
+                            "[containers] restored {} block entities, \
+                             {} ender chests from {}",
+                            store.entities.len(), store.ender_chests.len(),
+                            path.display()));
+                        store
+                    }
+                    Err(_) => ContainerStore::new(),
+                }
+            },
+            open_containers: HashMap::new(),
+            pending_open_container: HashMap::new(),
+            enchant_options: HashMap::new(),
+            brew_fuel: HashMap::new(),
+            item_names: HashMap::new(),
+            banner_patterns: HashMap::new(),
+            container_side: HashMap::new(),
+            loom_pattern: HashMap::new(),
         }
     }
 
@@ -1380,6 +1494,8 @@ impl Game {
                     let block = action.get("block")
                         .and_then(|b| b.as_str()).unwrap_or("minecraft:air");
                     let runtime = registry().runtime_id(block, &[]);
+                    self.on_block_replaced(
+                        (get("x"), get("y"), get("z")), dim, block);
                     self.set_block_broadcast(
                         (get("x"), get("y"), get("z")), dim, block, runtime);
                 }
@@ -1454,7 +1570,7 @@ impl Game {
                                  folder, count));
             }
         }
-        crate::console::set_log_level(&fresh.log_level);
+        crate::console::configure(&fresh);
         set_log_file(if fresh.log_to_file {
             Some(fresh.data_dir.join("logs").join("latest.log"))
         } else {
@@ -1528,6 +1644,12 @@ impl Game {
             self.difficulty,
             self.players.values().filter(|p| p.spawned).count(),
             mobs, self.world.edit_count(), self.world.cached_chunks());
+        // Persist block entities alongside the snapshot so chest /
+        // furnace contents survive restarts (loaded in Game::new).
+        if std::fs::create_dir_all(&dir).is_ok() {
+            let _ = std::fs::write(
+                dir.join("containers.txt"), self.containers.serialize());
+        }
         match std::fs::create_dir_all(&dir)
             .and_then(|_| std::fs::write(
                 dir.join("level-snapshot.txt"), text)) {
@@ -1673,6 +1795,8 @@ impl Game {
 
     /// Python `drop_session`: remove + tell same-dimension players.
     fn drop_session(&mut self, addr: SocketAddr, reason: &str) {
+        self.dismount_vehicle(addr, false);
+        self.forget_open_container(addr);
         // Plugin event: player.quit (after, observe-only).
         if self.players.get(&addr).map(|p| p.initialized).unwrap_or(false) {
             let data = json!({
@@ -1891,6 +2015,9 @@ impl Game {
                         .unwrap_or(false);
                     if interact.action == 6 && is_self {
                         self.open_main_inventory(addr);
+                    } else if interact.action == 3 {
+                        // Leave vehicle.
+                        self.dismount_vehicle(addr, true);
                     }
                 }
             }
@@ -2036,7 +2163,10 @@ impl Game {
         packets.push(mob_equipment_packet(state));
         packets.push(player_hotbar_packet(state));
         packets.push(creative_content_packet());
-        packets.push(crafting_data_empty_packet());
+        // Full recipe book (packets::crafting_data_packet): the
+        // client needs network recipe ids for crafting-grid
+        // previews and CraftRecipe stack actions.
+        packets.push(crafting_data_packet());
         packets.push(player_list_packet(state));
         packets.push(set_time_packet(world.time_of_day));
         packets.push(set_spawn_position_packet(world.spawn));
@@ -2201,6 +2331,16 @@ impl Game {
                 ],
             )
         };
+        // Re-send the newcomer's own PlayerList entry to themselves.
+        // The pre-spawn copy goes out before PLAYER_SPAWN, while the
+        // local player entity does not exist yet, and the client
+        // then keeps the default skin until the pause menu reloads
+        // it. SetLocalPlayerAsInitialized is the first moment the
+        // local player is guaranteed to exist. (No AddPlayer to
+        // self: the local player is created by StartGame.)
+        if let Some(player) = self.players.get(&addr) {
+            player.send_packet(newcomer_packets[0].clone());
+        }
         // Existing players <-> newcomer see each other (same dimension).
         let others: Vec<SocketAddr> = self
             .players
@@ -2506,6 +2646,37 @@ impl Game {
             self.broadcast(meta, Some(addr), Some(dim));
         }
 
+        // Riding a boat/minecart: capture steering input, sneak
+        // dismounts, and the vehicle tick owns the position
+        // (client-predicted vehicle movement is not trusted).
+        let riding = self.players.get(&addr)
+            .map(|p| p.riding.is_some()).unwrap_or(false);
+        if riding {
+            if auth_flag(flags, FLAG_START_SNEAKING) {
+                self.dismount_vehicle(addr, true);
+            } else {
+                let f = |flag: u32| {
+                    if auth_flag(flags, flag) { 1.0f32 } else { 0.0 }
+                };
+                let mut fwd = f(FLAG_UP) - f(FLAG_DOWN);
+                let mut strafe = f(FLAG_RIGHT) - f(FLAG_LEFT);
+                if fwd == 0.0 && strafe == 0.0 {
+                    fwd = inp.move_vec.1;
+                    strafe = -inp.move_vec.0;
+                }
+                if let Some(player) = self.players.get_mut(&addr) {
+                    player.vehicle_input = (
+                        fwd.clamp(-1.0, 1.0),
+                        strafe.clamp(-1.0, 1.0));
+                    player.state.last_auth_tick = inp.tick;
+                    player.last_auth_tick = inp.tick;
+                    player.last_auth_time = Some(Instant::now());
+                }
+                self.handle_auth_tail(addr, &inp);
+                return;
+            }
+        }
+
         let client_feet = (
             inp.position.0,
             inp.position.1 - EYE_HEIGHT,
@@ -2601,7 +2772,20 @@ impl Game {
         }
         if let Some(request) = &inp.item_stack_request {
             let request = request.clone();
-            self.apply_stack_requests(addr, &[request]);
+            // Station actions embedded in auth input: packets.rs
+            // collapsed them to Noop (recipe id / loom pattern
+            // lost), but rename filter strings survive, and
+            // grindstone/loom need no id. Enchant option choice
+            // needs the recipe id, which only the standalone
+            // ItemStackRequest packet path preserves.
+            let raw = raw_from_parsed(&request);
+            if raw.special().is_some()
+                && self.handle_station_request(addr, &raw)
+            {
+                // handled
+            } else {
+                self.apply_stack_requests(addr, &[request]);
+            }
         }
         for action in &inp.block_actions {
             self.handle_block_action(addr, action.action, action.block_pos, action.face);
@@ -2648,40 +2832,104 @@ impl Game {
     }
 
     fn handle_item_stack_request(&mut self, addr: SocketAddr, payload: &[u8]) {
+        // Station actions first, parsed raw (recipe ids, loom
+        // pattern, grindstone field order — see worker-D block).
+        let mut handled_ids: Vec<i64> = Vec::new();
+        if let Some(raw_requests) = parse_raw_stack_requests(payload) {
+            for raw in &raw_requests {
+                if raw.special().is_some()
+                    && self.handle_station_request(addr, raw)
+                {
+                    handled_ids.push(raw.request_id);
+                }
+            }
+            if handled_ids.len() == raw_requests.len()
+                && !handled_ids.is_empty()
+            {
+                return;
+            }
+        }
         match parse_item_stack_request(payload) {
-            Ok(requests) => self.apply_stack_requests(addr, &requests),
+            Ok(requests) => {
+                let rest: Vec<StackRequest> = requests.into_iter()
+                    .filter(|r| !handled_ids.contains(&r.request_id))
+                    .collect();
+                if !rest.is_empty() {
+                    self.apply_stack_requests(addr, &rest);
+                }
+            }
             Err(e) => {
-                log_line(format!("[stack-req] unparseable packet ({})", e));
-                self.sync_inventory(addr);
+                if handled_ids.is_empty() {
+                    log_line(format!(
+                        "[stack-req] unparseable packet ({})", e));
+                    self.sync_inventory(addr);
+                }
             }
         }
     }
 
     fn apply_stack_requests(&mut self, addr: SocketAddr, requests: &[StackRequest]) {
-        let mut entries = Vec::new();
+        // Requests touching the open container (or the crafting
+        // output preview) go through the unified container path;
+        // pure player-inventory requests keep the inventory.rs path.
+        let mut entry_bytes: Vec<Vec<u8>> = Vec::new();
         let mut drops: Vec<(ItemStack, bool)> = Vec::new();
+        let mut container_touched = false;
         let held_dirty;
         {
-            let Some(player) = self.players.get_mut(&addr) else {
+            if !self.players.contains_key(&addr) {
                 return;
-            };
-            player.inv.held_dirty = false;
-            for request in requests {
-                let outcome = player.inv.apply_stack_request(request);
-                for note in &outcome.notes {
-                    log_line(format!("[stack-req] {} {}", player.username(), note));
-                }
-                drops.extend(outcome.drops);
-                entries.push(outcome.response);
             }
-            held_dirty = player.inv.held_dirty;
+            if let Some(player) = self.players.get_mut(&addr) {
+                player.inv.held_dirty = false;
+            }
+            for request in requests {
+                let touches_container = request.actions.iter().any(|a| {
+                    match a {
+                        StackAction::Move { src, dst, .. } =>
+                            self.is_container_side(addr, *src)
+                                || self.is_container_side(addr, *dst),
+                        StackAction::Swap { src, dst } =>
+                            self.is_container_side(addr, *src)
+                                || self.is_container_side(addr, *dst),
+                        StackAction::Drop { src, .. }
+                        | StackAction::Destroy { src, .. } =>
+                            self.is_container_side(addr, *src),
+                        _ => false,
+                    }
+                });
+                if touches_container {
+                    container_touched = true;
+                    let (bytes, d) =
+                        self.apply_container_stack_request(addr, request);
+                    entry_bytes.push(bytes);
+                    drops.extend(d);
+                } else if let Some(player) = self.players.get_mut(&addr) {
+                    let outcome = player.inv.apply_stack_request(request);
+                    for note in &outcome.notes {
+                        log_line(format!(
+                            "[stack-req] {} {}", player.username(), note));
+                    }
+                    drops.extend(outcome.drops);
+                    entry_bytes.push(
+                        stack_response_entry_bytes(&outcome.response));
+                }
+            }
+            let player = self.players.get_mut(&addr).unwrap();
+            held_dirty = player.inv.held_dirty || container_touched;
             player.inv.held_dirty = false;
             player.sync_state();
         }
         if let Some(player) = self.players.get(&addr) {
-            player.send_packet(item_stack_response_packet(&entries));
+            let mut w = Writer::new();
+            w.packet(PK_ITEM_STACK_RESPONSE);
+            w.varuint(entry_bytes.len() as u64);
+            for bytes in &entry_bytes {
+                w.bytes(bytes);
+            }
+            player.send_packet(w.finish());
             if held_dirty {
-                let mut p = self.players.get_mut(&addr).unwrap();
+                let p = self.players.get_mut(&addr).unwrap();
                 p.sync_state();
                 let packets = vec![
                     mob_equipment_packet(&p.state),
@@ -2699,6 +2947,21 @@ impl Game {
             (mob_equipment_packet(&player.state), player.dimension)
         };
         self.broadcast(equipment, Some(addr), Some(dim));
+        if container_touched {
+            // Refresh contents + result preview for the viewer and
+            // any other viewers of the same container.
+            let pos = self.open_containers.get(&addr).map(|o| o.pos);
+            if let Some(pos) = pos {
+                let viewers: Vec<SocketAddr> = self.open_containers
+                    .iter()
+                    .filter(|(_, o)| o.pos == pos)
+                    .map(|(a, _)| *a)
+                    .collect();
+                for viewer in viewers {
+                    self.sync_container(viewer);
+                }
+            }
+        }
     }
 
     fn handle_inventory_transaction(&mut self, addr: SocketAddr, payload: &[u8]) {
@@ -2724,6 +2987,51 @@ impl Game {
                 return;
             }
         };
+        // Legacy normal transaction against an open block container:
+        // actions whose window is the container window set container
+        // slots directly (inventory.rs would misread them as player
+        // inventory slots); the rest delegate to inventory.rs.
+        if txn.transaction_type == 0 {
+            if let Some(open) = self.open_containers.get(&addr).cloned() {
+                let touches = txn.actions.iter().any(|a| {
+                    a.window == Some(open.window_id as i64)
+                });
+                if touches {
+                    let mut drops = Vec::new();
+                    for action in &txn.actions {
+                        if action.window == Some(open.window_id as i64)
+                            && matches!(action.source, 0 | 99999)
+                        {
+                            let idx = action.slot as usize;
+                            let valid = action.new_item.as_ref()
+                                .map(|s| s.count
+                                    <= max_stack_size(&s.name))
+                                .unwrap_or(true);
+                            if valid {
+                                self.container_set(
+                                    &open, idx, action.new_item.clone());
+                            }
+                        } else if let Some(player) =
+                            self.players.get_mut(&addr)
+                        {
+                            let out = player.inv.apply_legacy_actions(
+                                std::slice::from_ref(action), None);
+                            drops.extend(out.drops);
+                        }
+                    }
+                    for stack in drops {
+                        self.drop_item(addr, stack, false);
+                    }
+                    self.sync_inventory(addr);
+                    self.sync_container(addr);
+                    if txn.request_id != 0 {
+                        self.send_legacy_response(
+                            addr, txn.request_id, &txn.changed_slots);
+                    }
+                    return;
+                }
+            }
+        }
         let outcome = {
             let Some(player) = self.players.get_mut(&addr) else {
                 return;
@@ -2816,6 +3124,1124 @@ impl Game {
     }
 
     // -- containers ---------------------------------------------------------
+    //
+    // Block containers (containers.rs) wired to the wire protocol:
+    // ContainerOpen carries the REAL block position (packets::
+    // container_open_packet hardcodes 0,0,0, so it is built here),
+    // InventoryContent carries the container's stacks, and slot
+    // transactions (ItemStackRequest + legacy InventoryTransaction)
+    // are applied against the open container + player inventory.
+    // Chest-family slots use the dynamic container id (63) with a
+    // position-derived dynamic id, echoed back in stack responses.
+
+    /// Window type for ContainerOpen (gophertunnel ContainerType*;
+    /// containers::ContainerKind::window_type lacks the last two).
+    fn container_window_type(kind: ContainerKind) -> i32 {
+        match kind {
+            ContainerKind::DecoratedPot => 35,
+            ContainerKind::Crafter => 36,
+            _ => kind.window_type(),
+        }
+    }
+
+    /// Primary FullContainerName id for InventoryContent.
+    fn container_name_id(kind: ContainerKind) -> u8 {
+        match kind {
+            ContainerKind::Barrel => 58,
+            ContainerKind::ShulkerBox => 30,
+            ContainerKind::Crafter => 62,
+            ContainerKind::Furnace => 25,       // furnace_ingredient
+            ContainerKind::BlastFurnace => 45,  // blast_furnace_ingredient
+            ContainerKind::Smoker => 46,        // smoker_ingredient
+            ContainerKind::BrewingStand => 10,  // brewing_result
+            ContainerKind::EnchantingTable => 22,
+            ContainerKind::Anvil => 0,
+            ContainerKind::SmithingTable => 3,
+            ContainerKind::Grindstone => 50,
+            ContainerKind::Stonecutter => 53,
+            ContainerKind::CartographyTable => 55,
+            ContainerKind::Loom => 41,
+            ContainerKind::Beacon => 8,
+            ContainerKind::CraftingTable => 13, // crafting_input
+            // chest / trapped / ender / hopper / dispenser / dropper /
+            // lectern / jukebox / decorated pot: dynamic container.
+            _ => 63,
+        }
+    }
+
+    fn container_dynamic_id(pos: containers::BlockPos) -> u32 {
+        let mut h: u32 = 0x9e37_79b9;
+        for v in [pos.dimension, pos.x, pos.y, pos.z] {
+            h = (h ^ v as u32).wrapping_mul(0x85eb_ca6b);
+            h ^= h >> 13;
+        }
+        h.max(1)
+    }
+
+    /// Deterministic stack id for a container slot, so InventoryContent
+    /// and ItemStackResponse agree (containers::Stack has no stack_id).
+    fn container_stack_id(
+        pos: containers::BlockPos,
+        slot: usize,
+        stack: &containers::Stack,
+    ) -> i64 {
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        let mut mix = |b: u8| {
+            h ^= b as u64;
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        };
+        for v in [pos.dimension, pos.x, pos.y, pos.z, slot as i32,
+                  stack.count, stack.meta as i32] {
+            for b in v.to_le_bytes() { mix(b); }
+        }
+        for b in stack.name.bytes() { mix(b); }
+        (h & 0x3fff_ffff_ffff) as i64 + 1
+    }
+
+    fn cstack_to_item(
+        pos: containers::BlockPos,
+        slot: usize,
+        stack: &containers::Stack,
+    ) -> ItemStack {
+        ItemStack::with_id(
+            stack.name.clone(), stack.count, stack.meta,
+            Self::container_stack_id(pos, slot, stack))
+    }
+
+    fn item_to_cstack(stack: &ItemStack) -> containers::Stack {
+        containers::Stack {
+            name: stack.name.clone(),
+            count: stack.count,
+            meta: stack.meta,
+        }
+    }
+
+    /// ContainerOpen with the real block position.
+    fn container_open_at_packet(
+        window_id: u8,
+        window_type: i32,
+        pos: containers::BlockPos,
+        runtime_id: i64,
+    ) -> Vec<u8> {
+        let mut w = Writer::new();
+        w.packet(PK_CONTAINER_OPEN);
+        w.u8(window_id);
+        w.u8(window_type as u8);
+        w.block_pos(pos.x, pos.y, pos.z);
+        w.varint(runtime_id);
+        w.finish()
+    }
+
+    /// InventoryContent for an open container (dynamic id included
+    /// for chest-family containers).
+    fn container_content_packet(
+        window_id: u8,
+        stacks: &[Option<ItemStack>],
+        kind: ContainerKind,
+        pos: containers::BlockPos,
+    ) -> Vec<u8> {
+        let mut w = Writer::new();
+        w.packet(PK_INVENTORY_CONTENT);
+        w.varuint(window_id as u64);
+        w.varuint(stacks.len() as u64);
+        for stack in stacks {
+            w.bytes(&item_wrapper_bytes(stack.as_ref()));
+        }
+        let name_id = Self::container_name_id(kind);
+        w.u8(name_id);
+        if name_id == 63 {
+            w.u8(1); // dynamic id present
+            w.le32(Self::container_dynamic_id(pos));
+        } else {
+            w.u8(0);
+        }
+        w.bytes(&item_wrapper_bytes(None)); // storage item
+        w.finish()
+    }
+
+    /// Full slot view of an open container (double chest = 54,
+    /// ender chest = the player's per-player store).
+    fn container_view(&mut self, open: &OpenContainer)
+        -> Vec<Option<ItemStack>>
+    {
+        let raw: Vec<Option<containers::Stack>> = match open.kind {
+            ContainerKind::EnderChest => self.containers
+                .ender_slots(&open.player_name).clone(),
+            ContainerKind::Chest | ContainerKind::TrappedChest => {
+                self.containers.try_pair_chest(open.pos);
+                self.containers.chest_slots(&open.pos)
+            }
+            _ => self.containers.get(&open.pos)
+                .map(|e| e.slots.clone())
+                .unwrap_or_else(|| vec![None; open.kind.slot_count()]),
+        };
+        raw.iter().enumerate().map(|(i, s)| {
+            s.as_ref().filter(|s| !s.is_empty())
+                .map(|s| Self::cstack_to_item(open.pos, i, s))
+        }).collect()
+    }
+
+    fn container_get(&mut self, open: &OpenContainer, idx: usize)
+        -> Option<ItemStack>
+    {
+        self.container_view(open).into_iter().nth(idx).flatten()
+    }
+
+    fn container_set(
+        &mut self,
+        open: &OpenContainer,
+        idx: usize,
+        stack: Option<ItemStack>,
+    ) -> bool {
+        let value = stack.as_ref()
+            .filter(|s| s.count > 0)
+            .map(Self::item_to_cstack);
+        match open.kind {
+            ContainerKind::EnderChest => {
+                let slots = self.containers.ender_slots(&open.player_name);
+                match slots.get_mut(idx) {
+                    Some(cell) => { *cell = value; true }
+                    None => false,
+                }
+            }
+            ContainerKind::Chest | ContainerKind::TrappedChest
+                if idx >= 27 =>
+            {
+                let partner = self.containers.get(&open.pos)
+                    .and_then(|e| e.paired_with);
+                match partner {
+                    Some(p) => match self.containers.get_mut(&p) {
+                        Some(e) => match e.slots.get_mut(idx - 27) {
+                            Some(cell) => {
+                                *cell = value;
+                                e.dirty = true;
+                                true
+                            }
+                            None => false,
+                        },
+                        None => false,
+                    },
+                    None => false,
+                }
+            }
+            _ => {
+                let e = self.containers.get_or_create(open.kind, open.pos);
+                match e.slots.get_mut(idx) {
+                    Some(cell) => {
+                        *cell = value;
+                        e.dirty = true;
+                        true
+                    }
+                    None => false,
+                }
+            }
+        }
+    }
+
+    /// Send the open container's current contents (+ result preview
+    /// for crafting/smithing/stonecutter) to its viewer.
+    fn sync_container(&mut self, addr: SocketAddr) {
+        let Some(open) = self.open_containers.get(&addr).cloned() else {
+            return;
+        };
+        let view = self.container_view(&open);
+        let mut packets = vec![Self::container_content_packet(
+            open.window_id, &view, open.kind, open.pos)];
+        let preview = match open.kind {
+            ContainerKind::CraftingTable | ContainerKind::Crafter =>
+                self.craft_output(Some(&open)).map(|s| (14u8, s)),
+            ContainerKind::SmithingTable =>
+                self.smithing_output(&open).map(|s| (5u8, s)),
+            ContainerKind::Stonecutter =>
+                self.stonecut_output(&open).map(|s| (54u8, s)),
+            _ => None,
+        };
+        if let Some((container_id, stack)) = preview {
+            packets.push(inventory_slot_packet(
+                open.window_id as u64, 0, Some(&stack), container_id));
+        }
+        // Anvil/grindstone/loom/cartography result preview, with
+        // NBT so enchants/rename/pattern render in the preview.
+        if let Some(preview_id) = Self::station_preview_id(open.kind) {
+            let output = self.station_output(addr, &open, None, None);
+            let (stack, side) = match &output {
+                Some(o) => (Some(&o.stack), o.side.clone()),
+                None => (None, ContainerSideData::default()),
+            };
+            packets.push(inventory_slot_nbt_packet(
+                open.window_id as u64, 0, preview_id, stack, &side));
+        }
+        // Furnace/brewing progress bars.
+        packets.extend(self.container_data_packets(&open));
+        if let Some(player) = self.players.get(&addr) {
+            player.send_batch(packets);
+        }
+        // Enchanting options follow every input change.
+        if open.kind == ContainerKind::EnchantingTable {
+            self.sync_enchant_options(addr);
+        }
+    }
+
+    /// Forget a player's open container (viewer count--).
+    fn forget_open_container(&mut self, addr: SocketAddr) {
+        if let Some(open) = self.open_containers.remove(&addr) {
+            if let Some(e) = self.containers.get_mut(&open.pos) {
+                e.viewers = e.viewers.saturating_sub(1);
+            }
+        }
+        self.pending_open_container.remove(&addr);
+    }
+
+    /// Open a block container for a player. If another window is
+    /// open, close it first and open after the close ack (same
+    /// handshake as open_main_inventory).
+    fn open_container(
+        &mut self,
+        addr: SocketAddr,
+        pos: BlockPos,
+        dim: i32,
+        kind: ContainerKind,
+    ) -> bool {
+        let cpos = containers::BlockPos::new(dim, pos.0, pos.1, pos.2);
+        let (pending_close, current) = match self.players.get(&addr) {
+            Some(p) => (p.pending_close_window_id.is_some(),
+                        p.current_window_id),
+            None => return false,
+        };
+        if pending_close {
+            self.pending_open_container.insert(addr, (cpos, kind));
+            return true;
+        }
+        if current.is_some() {
+            self.pending_open_container.insert(addr, (cpos, kind));
+            self.close_current_window(addr);
+            // close_current_window clears pending_open_container via
+            // forget_open_container; restore the queued open.
+            self.pending_open_container.insert(addr, (cpos, kind));
+            return true;
+        }
+        self.do_open_container(addr, cpos, kind)
+    }
+
+    fn do_open_container(
+        &mut self,
+        addr: SocketAddr,
+        cpos: containers::BlockPos,
+        kind: ContainerKind,
+    ) -> bool {
+        // Materialise the block entity (worldgen containers have no
+        // entity until first opened/placed).
+        self.containers.get_or_create(kind, cpos);
+        if matches!(kind, ContainerKind::Chest
+                    | ContainerKind::TrappedChest) {
+            self.containers.try_pair_chest(cpos);
+        }
+        if let Some(e) = self.containers.get_mut(&cpos) {
+            e.viewers += 1;
+        }
+        let window_type = Self::container_window_type(kind);
+        let (window_id, player_name, runtime_id) = {
+            let Some(player) = self.players.get_mut(&addr) else {
+                return false;
+            };
+            player.next_window_id =
+                ((player.next_window_id as u16 + 1) % 100).max(1) as u8;
+            let window_id = player.next_window_id;
+            player.current_window_id = Some(window_id);
+            player.current_window_type = window_type;
+            (window_id, player.username().to_string(),
+             player.runtime_id())
+        };
+        self.open_containers.insert(addr, OpenContainer {
+            pos: cpos, kind, window_id, player_name,
+        });
+        let pkt = Self::container_open_at_packet(
+            window_id, window_type, cpos, runtime_id);
+        if let Some(player) = self.players.get(&addr) {
+            player.send_packet(pkt);
+        }
+        self.sync_inventory(addr);
+        self.sync_container(addr);
+        true
+    }
+
+    /// Per-tick container logic: furnaces (crafting cook/fuel),
+    /// brewing stands, hoppers (containers::tick_all), campfire
+    /// cooking, lit-block swaps, content refresh for viewers
+    /// whose container changed, and ContainerSetData progress
+    /// bars (furnace smelt/flame, brewing bubbles/fuel) sent to
+    /// viewers every tick while values move.
+    fn tick_containers(&mut self) {
+        if self.containers.entities.is_empty() {
+            return;
+        }
+        // Brewing fuel bookkeeping: snapshot ingredient counts so
+        // a completed brew (ingredient consumed by tick_all) can
+        // decrement the 20-brews-per-blaze-powder counter.
+        let brew_before: Vec<(containers::BlockPos, i32)> = self
+            .containers.entities.values()
+            .filter(|e| e.kind == ContainerKind::BrewingStand)
+            .map(|e| (e.pos, e.slots.get(3)
+                .and_then(|s| s.as_ref())
+                .map(|s| s.count).unwrap_or(0)))
+            .collect();
+        let cook = |kind: ContainerKind, input: &str| {
+            let rk = match kind {
+                ContainerKind::Furnace => RecipeKind::Smelting,
+                ContainerKind::BlastFurnace => RecipeKind::Blasting,
+                ContainerKind::Smoker => RecipeKind::Smoking,
+                _ => return None,
+            };
+            crafting::cook_result(rk, input)
+                .map(|r| (r.output.name.clone(), r.cook_ticks, r.xp))
+        };
+        let lit_changed = self.containers.tick_all(
+            &cook, &crafting::fuel_ticks, &|n| max_stack_size(n));
+        for cpos in lit_changed {
+            let (name, runtime) =
+                self.world.block(cpos.x, cpos.y, cpos.z, cpos.dimension);
+            let lit = self.containers.get(&cpos)
+                .map(|e| e.is_lit()).unwrap_or(false);
+            let new_name = match (name.as_str(), lit) {
+                ("minecraft:furnace", true) => "minecraft:lit_furnace",
+                ("minecraft:lit_furnace", false) => "minecraft:furnace",
+                ("minecraft:blast_furnace", true) =>
+                    "minecraft:lit_blast_furnace",
+                ("minecraft:lit_blast_furnace", false) =>
+                    "minecraft:blast_furnace",
+                ("minecraft:smoker", true) => "minecraft:lit_smoker",
+                ("minecraft:lit_smoker", false) => "minecraft:smoker",
+                _ => continue,
+            };
+            // Preserve facing etc. from the current block state.
+            let states: Vec<(String, StateValue)> = registry()
+                .by_hash.get(&runtime)
+                .and_then(|(n, i)| registry().block(n).map(|d| {
+                    d.state_keys.iter().cloned()
+                        .zip(d.states[*i].iter().cloned())
+                        .collect::<Vec<_>>()
+                }))
+                .unwrap_or_default();
+            let new_runtime = registry().runtime_id(new_name, &states);
+            self.set_block_broadcast(
+                (cpos.x, cpos.y, cpos.z), cpos.dimension,
+                new_name, new_runtime);
+        }
+        // Campfire cooking (not in containers::tick_all): shared
+        // 600-tick timer, one item per slot per cycle.
+        let campfires: Vec<containers::BlockPos> = self.containers
+            .entities.values()
+            .filter(|e| e.kind == ContainerKind::Campfire)
+            .map(|e| e.pos)
+            .collect();
+        for cpos in campfires {
+            let done: Vec<String> = {
+                let Some(e) = self.containers.get_mut(&cpos) else {
+                    continue;
+                };
+                let cookable = e.slots.iter().flatten().any(|s| {
+                    crafting::cook_result(RecipeKind::Campfire, &s.name)
+                        .is_some()
+                });
+                if !cookable {
+                    e.cook_progress = 0;
+                    continue;
+                }
+                e.cook_progress += 1;
+                if e.cook_progress < 600 {
+                    continue;
+                }
+                e.cook_progress = 0;
+                let mut done: Vec<(usize, String)> = Vec::new();
+                for (i, slot) in e.slots.iter().enumerate() {
+                    if let Some(s) = slot {
+                        if let Some(r) = crafting::cook_result(
+                            RecipeKind::Campfire, &s.name)
+                        {
+                            done.push((i, r.output.name.clone()));
+                        }
+                    }
+                }
+                let mut outs = Vec::new();
+                for (i, out) in done {
+                    e.take_slot(i, 1);
+                    outs.push(out);
+                }
+                outs
+            };
+            for out in done {
+                // Cooked food pops off the campfire (vanilla).
+                self.spawn_item_entity(
+                    ItemStack::new(out, 1, 0),
+                    [cpos.x as f64 + 0.5, cpos.y as f64 + 0.5,
+                     cpos.z as f64 + 0.5],
+                    [0.0, 0.1, 0.0], 10, cpos.dimension);
+            }
+        }
+        // Refresh viewers of containers whose contents changed
+        // (furnace finished, hopper moved an item, ...).
+        let dirty: Vec<containers::BlockPos> = self.containers
+            .entities.values()
+            .filter(|e| e.dirty)
+            .map(|e| e.pos)
+            .collect();
+        if !dirty.is_empty() {
+            for cpos in &dirty {
+                if let Some(e) = self.containers.get_mut(cpos) {
+                    e.dirty = false;
+                }
+            }
+            let viewers: Vec<SocketAddr> = self.open_containers
+                .iter()
+                .filter(|(_, o)| dirty.contains(&o.pos)
+                    || self.containers.get(&o.pos)
+                        .and_then(|e| e.paired_with)
+                        .map(|p| dirty.contains(&p)).unwrap_or(false))
+                .map(|(a, _)| *a)
+                .collect();
+            for addr in viewers {
+                self.sync_container(addr);
+            }
+        }
+        // Brewing fuel: a completed brew consumed one ingredient;
+        // count it against the blaze powder (20 brews each,
+        // vanilla), consuming the powder when the counter empties.
+        for (cpos, before) in brew_before {
+            let after = self.containers.get(&cpos)
+                .and_then(|e| e.slots.get(3).cloned().flatten())
+                .map(|s| s.count).unwrap_or(0);
+            if after < before {
+                let left = self.brew_fuel.get(&cpos).copied()
+                    .unwrap_or(20) - 1;
+                if left <= 0 {
+                    if let Some(e) = self.containers.get_mut(&cpos) {
+                        e.take_slot(4, 1);
+                        e.dirty = true;
+                    }
+                    self.brew_fuel.remove(&cpos);
+                } else {
+                    self.brew_fuel.insert(cpos, left);
+                }
+            }
+        }
+        // Progress bars: ContainerSetData to furnace/brewing
+        // viewers every tick (values move every tick while lit).
+        let progress_viewers: Vec<SocketAddr> = self.open_containers
+            .iter()
+            .filter(|(_, o)| matches!(
+                o.kind,
+                ContainerKind::Furnace
+                    | ContainerKind::BlastFurnace
+                    | ContainerKind::Smoker
+                    | ContainerKind::BrewingStand))
+            .map(|(a, _)| *a)
+            .collect();
+        for addr in progress_viewers {
+            if let Some(open) =
+                self.open_containers.get(&addr).cloned()
+            {
+                let packets = self.container_data_packets(&open);
+                if let Some(player) = self.players.get(&addr) {
+                    player.send_batch(packets);
+                }
+            }
+        }
+    }
+
+    // -- container slot transactions -------------------------------------
+    //
+    // ItemStackRequest actions that reference the open container
+    // (or the crafting output preview) are applied here against a
+    // unified player-inventory + container slot space; everything
+    // else keeps going through inventory::apply_stack_request.
+
+    /// Crafting grid stacks (3x3 table/crafter, else 2x2 inventory).
+    fn craft_grid(&mut self, addr: SocketAddr,
+                  open: Option<&OpenContainer>)
+        -> Vec<Option<crafting::Stack>>
+    {
+        let items: Vec<Option<ItemStack>> = match open {
+            Some(o) if matches!(o.kind, ContainerKind::CraftingTable
+                                 | ContainerKind::Crafter) =>
+                self.container_view(o),
+            _ => self.players.get(&addr)
+                .map(|p| p.inv.crafting.clone())
+                .unwrap_or_else(|| vec![None; 4]),
+        };
+        items.iter().map(|s| s.as_ref().map(|s| crafting::Stack {
+            name: s.name.clone(), count: s.count, meta: s.meta,
+        })).collect()
+    }
+
+    fn craft_output(&mut self, open: Option<&OpenContainer>)
+        -> Option<ItemStack>
+    {
+        // Address-less variant for sync_container preview: table
+        // grids only (2x2 preview needs the player, handled in
+        // unified_get via craft_grid).
+        let open = open?;
+        let grid = self.craft_grid(SocketAddr::from(([0, 0, 0, 0], 0)),
+                                   Some(open));
+        crafting::match_grid(&grid)
+            .map(|(_, out)| ItemStack::new(out.name, out.count, out.meta))
+    }
+
+    fn smithing_output(&mut self, open: &OpenContainer)
+        -> Option<ItemStack>
+    {
+        let view = self.container_view(open);
+        let name = |i: usize| view.get(i).and_then(|s| s.as_ref())
+            .map(|s| s.name.clone());
+        let (t, b, a) = (name(0)?, name(1)?, name(2)?);
+        crafting::smithing_result(&t, &b, &a)
+            .map(|r| ItemStack::new(
+                r.output.name.clone(), r.output.count, r.output.meta))
+    }
+
+    fn stonecut_output(&mut self, open: &OpenContainer)
+        -> Option<ItemStack>
+    {
+        let input = self.container_get(open, 0)?;
+        crafting::stonecut_results(&input.name).first()
+            .map(|r| ItemStack::new(
+                r.output.name.clone(), r.output.count, r.output.meta))
+    }
+
+    /// Translate a client container_id/slot to an open-container
+    /// slot index. None = player-side slot (inventory.rs handles).
+    /// Some(None) = result-preview slot (read-only, computed).
+    fn container_slot_index(
+        kind: ContainerKind,
+        container_id: u8,
+        slot: u8,
+    ) -> Option<Option<usize>> {
+        let slot = slot as usize;
+        let real = |i: usize| Some(Some(i));
+        match container_id {
+            // Player-side containers (inventory::resolve_slot).
+            6 | 12 | 28 | 29 | 34 | 59 | 60 => None,
+            15..=21 | 64..=66 => None, // recipe book grids
+            13 => {
+                // crafting_input: table grid when a table is open,
+                // else the 2x2 inventory grid (player-side).
+                if matches!(kind, ContainerKind::CraftingTable
+                            | ContainerKind::Crafter) {
+                    if slot < 9 {
+                        real(slot)
+                    } else if (32..=40).contains(&slot) {
+                        real(slot - 32)
+                    } else {
+                        Some(None)
+                    }
+                } else {
+                    None
+                }
+            }
+            14 => Some(None), // crafting_output_preview
+            // Furnace family: ingredient/fuel/result.
+            25 | 45 | 46 => real(0),
+            24 => real(1),
+            26 => real(2),
+            // Brewing: result bottles 0-2, ingredient, fuel.
+            10 => real(slot.min(2)),
+            9 => real(3),
+            11 => real(4),
+            // Enchanting input/material.
+            22 => real(0),
+            23 => real(1),
+            // Anvil input/material, result preview.
+            0 => real(0),
+            1 => real(1),
+            2 => Some(None),
+            // Smithing template/input/material, result preview.
+            61 => real(0),
+            3 => real(1),
+            4 => real(2),
+            5 => Some(None),
+            // Grindstone input/additional, preview.
+            50 => real(0),
+            51 => real(1),
+            52 => Some(None),
+            // Stonecutter input, preview.
+            53 => real(0),
+            54 => Some(None),
+            // Cartography input/additional, preview.
+            55 => real(0),
+            56 => real(1),
+            57 => Some(None),
+            // Loom input/dye/material, preview.
+            41 => real(0),
+            42 => real(1),
+            43 => real(2),
+            44 => Some(None),
+            // Beacon payment.
+            8 => real(0),
+            // Barrel / shulker / crafter / dynamic (chest family):
+            // slot is the container slot index directly.
+            58 | 30 | 62 | 63 => real(slot),
+            // Anything else unresolvable while a container is open
+            // is treated as a direct container slot.
+            _ => real(slot),
+        }
+    }
+
+    /// Is this SlotInfo container-side for the player's open
+    /// container (or a crafting-output take with no container)?
+    fn is_container_side(
+        &self,
+        addr: SocketAddr,
+        info: SlotInfo,
+    ) -> bool {
+        if info.container_id == 14 {
+            return true; // crafting output preview (2x2 or table)
+        }
+        match self.open_containers.get(&addr) {
+            Some(open) => Self::container_slot_index(
+                open.kind, info.container_id, info.slot).is_some(),
+            None => false,
+        }
+    }
+
+    fn unified_get(
+        &mut self,
+        addr: SocketAddr,
+        open: Option<&OpenContainer>,
+        info: SlotInfo,
+    ) -> Option<ItemStack> {
+        if info.container_id == 14 {
+            let grid = self.craft_grid(addr, open);
+            return crafting::match_grid(&grid).map(|(_, out)| {
+                ItemStack::new(out.name, out.count, out.meta)
+            });
+        }
+        if let Some(open) = open {
+            if let Some(mapped) = Self::container_slot_index(
+                open.kind, info.container_id, info.slot)
+            {
+                return match mapped {
+                    Some(idx) => {
+                        let stack = self.container_get(open, idx);
+                        // Register side data under the handed-out
+                        // stack id so moving it back to the player
+                        // restores enchants/rename/damage/patterns.
+                        if let Some(stack) = &stack {
+                            self.inject_side(addr, open, idx, stack);
+                        }
+                        stack
+                    }
+                    None => match info.container_id {
+                        5 => self.smithing_output(open),
+                        54 => self.stonecut_output(open),
+                        // Anvil 2 / grindstone 52 / loom 44 /
+                        // cartography 57 result previews.
+                        2 | 52 | 44 | 57 => self
+                            .station_output(addr, open, None, None)
+                            .map(|o| o.stack),
+                        _ => None,
+                    },
+                };
+            }
+        }
+        self.players.get(&addr)
+            .and_then(|p| p.inv.get_slot(info.container_id, info.slot))
+            .cloned()
+    }
+
+    fn unified_set(
+        &mut self,
+        addr: SocketAddr,
+        open: Option<&OpenContainer>,
+        info: SlotInfo,
+        stack: Option<ItemStack>,
+    ) -> bool {
+        if info.container_id == 14 {
+            return false; // output preview is read-only
+        }
+        if let Some(open) = open {
+            if let Some(mapped) = Self::container_slot_index(
+                open.kind, info.container_id, info.slot)
+            {
+                return match mapped {
+                    Some(idx) => {
+                        // Preserve enchants/rename/damage/patterns
+                        // the container stack itself cannot hold.
+                        self.capture_side(
+                            addr, open, idx, stack.as_ref());
+                        self.container_set(open, idx, stack)
+                    }
+                    None => false, // preview slot
+                };
+            }
+        }
+        // Player-side delivery: restore side data recorded under
+        // the stack id the container handed out.
+        match self.players.get_mut(&addr) {
+            Some(p) => p.inv.set_slot(info.container_id, info.slot, stack),
+            None => false,
+        }
+    }
+
+    /// Take crafted/smithed/stonecut output into `dst`, consuming
+    /// the inputs. Returns items delivered (0 = cannot).
+    fn take_result_output(
+        &mut self,
+        addr: SocketAddr,
+        open: Option<&OpenContainer>,
+        src: SlotInfo,
+        dst: SlotInfo,
+        count: i32,
+    ) -> i32 {
+        // Anvil/grindstone/loom/cartography preview take (the
+        // CraftRecipeOptional/Grindstone/Loom action path is
+        // handle_station_request; this covers plain moves).
+        if matches!(src.container_id, 2 | 52 | 44 | 57) {
+            let Some(open) = open else { return 0 };
+            let Some(output) =
+                self.station_output(addr, open, None, None)
+            else {
+                return 0;
+            };
+            let gamemode = self.players.get(&addr)
+                .map(|p| p.state.gamemode).unwrap_or(0);
+            if gamemode != 1
+                && (output.xp_cost >= 40
+                    || self.xp_level(addr) < output.xp_cost as i64)
+            {
+                return 0;
+            }
+            self.consume_station_inputs(open, output.consumed);
+            self.deduct_xp_levels(addr, output.xp_cost);
+            let delivered = self.deliver_output(
+                addr, Some(open), dst, &output);
+            if output.xp_gain > 0 {
+                let (pos, dim) = self.players.get(&addr)
+                    .map(|p| (p.state.position, p.dimension))
+                    .unwrap_or(((0.0, 64.0, 0.0), 0));
+                self.spawn_xp_orbs(
+                    [pos.0 as f64, pos.1 as f64 + 0.5, pos.2 as f64],
+                    output.xp_gain, dim);
+            }
+            if open.kind == ContainerKind::Anvil {
+                self.degrade_anvil(open);
+            }
+            if let Some(stack) = delivered {
+                let n = stack.count;
+                self.send_output_nbt_slot(addr, dst, &stack,
+                                          &output.side);
+                return n;
+            }
+            return 0;
+        }
+        let mut delivered = 0;
+        // Repeat crafts while the client asked for more than one
+        // output stack (shift-click sends one request per craft
+        // usually; cap the loop regardless).
+        for _ in 0..64 {
+            if delivered >= count.max(1) && delivered > 0 {
+                break;
+            }
+            let Some(output) = self.unified_get(addr, open, src) else {
+                break;
+            };
+            let dst_stack = self.unified_get(addr, open, dst);
+            let room = max_stack_size(&output.name)
+                - dst_stack.as_ref().map(|d| d.count).unwrap_or(0);
+            if room < output.count {
+                break;
+            }
+            if let Some(d) = &dst_stack {
+                if !d.same_item(&output) {
+                    break;
+                }
+            }
+            // Consume inputs.
+            match src.container_id {
+                14 => {
+                    let mut grid = self.craft_grid(addr, open);
+                    let Some((recipe, _)) =
+                        crafting::match_grid(&grid) else { break };
+                    let recipe = recipe.clone();
+                    let remainders =
+                        crafting::consume_grid(&mut grid, &recipe);
+                    // Write the grid back.
+                    match open {
+                        Some(o) if matches!(
+                            o.kind, ContainerKind::CraftingTable
+                            | ContainerKind::Crafter) => {
+                            for (i, cell) in grid.iter().enumerate() {
+                                self.container_set(o, i, cell.as_ref()
+                                    .map(|s| ItemStack::new(
+                                        s.name.clone(), s.count, s.meta)));
+                            }
+                        }
+                        _ => {
+                            if let Some(p) = self.players.get_mut(&addr) {
+                                for (i, cell) in grid.iter().enumerate() {
+                                    if i < p.inv.crafting.len() {
+                                        p.inv.crafting[i] =
+                                            cell.as_ref().map(|s| {
+                                                ItemStack::new(
+                                                    s.name.clone(),
+                                                    s.count, s.meta)
+                                            });
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    for rem in remainders {
+                        let stack = ItemStack::new(
+                            rem.name, rem.count, rem.meta);
+                        let leftover = self.players.get_mut(&addr)
+                            .map(|p| p.inv.add_to_inventory(&stack))
+                            .unwrap_or(stack.count);
+                        if leftover > 0 {
+                            self.drop_item(addr, ItemStack::new(
+                                stack.name.clone(), leftover, stack.meta),
+                                false);
+                        }
+                    }
+                }
+                5 => {
+                    // Smithing: template + base + addition, one each.
+                    let Some(o) = open else { break };
+                    for i in 0..3 {
+                        if let Some(mut s) = self.container_get(o, i) {
+                            s.count -= 1;
+                            self.container_set(o, i,
+                                (s.count > 0).then_some(s));
+                        }
+                    }
+                }
+                54 => {
+                    let Some(o) = open else { break };
+                    if let Some(mut s) = self.container_get(o, 0) {
+                        s.count -= 1;
+                        self.container_set(o, 0,
+                            (s.count > 0).then_some(s));
+                    }
+                }
+                _ => break,
+            }
+            // Deliver output to dst.
+            let new_dst = match dst_stack {
+                Some(mut d) => {
+                    d.count += output.count;
+                    d
+                }
+                None => output.clone(),
+            };
+            if !self.unified_set(addr, open, dst, Some(new_dst)) {
+                break;
+            }
+            delivered += output.count;
+        }
+        delivered
+    }
+
+    /// Apply one ItemStackRequest that touches the open container
+    /// (or crafting output). Builds the ItemStackResponse entry
+    /// bytes directly so dynamic container ids are echoed.
+    fn apply_container_stack_request(
+        &mut self,
+        addr: SocketAddr,
+        request: &StackRequest,
+    ) -> (Vec<u8>, Vec<(ItemStack, bool)>) {
+        let open = self.open_containers.get(&addr).cloned();
+        let mut touched: Vec<(u8, Option<[u8; 4]>, u8)> = Vec::new();
+        let mut drops: Vec<(ItemStack, bool)> = Vec::new();
+        let touch = |touched: &mut Vec<(u8, Option<[u8; 4]>, u8)>,
+                         info: SlotInfo| {
+            let key = (info.container_id, info.dynamic_id, info.slot);
+            if !touched.contains(&key) {
+                touched.push(key);
+            }
+        };
+        for action in &request.actions {
+            match action {
+                StackAction::Move { count, src, dst, .. } => {
+                    let (count, src, dst) =
+                        (*count as i32, *src, *dst);
+                    touch(&mut touched, src);
+                    touch(&mut touched, dst);
+                    // Result-preview take (crafting/smithing/stone).
+                    let src_is_preview = src.container_id == 14
+                        || open.as_ref().map(|o| {
+                            matches!(Self::container_slot_index(
+                                o.kind, src.container_id, src.slot),
+                                Some(None))
+                        }).unwrap_or(false);
+                    if src_is_preview {
+                        self.take_result_output(
+                            addr, open.as_ref(), src, dst, count);
+                        continue;
+                    }
+                    let Some(src_stack) =
+                        self.unified_get(addr, open.as_ref(), src)
+                    else { continue };
+                    if count <= 0 {
+                        continue;
+                    }
+                    let dst_stack =
+                        self.unified_get(addr, open.as_ref(), dst);
+                    if let Some(d) = &dst_stack {
+                        if !d.same_item(&src_stack) {
+                            if count >= src_stack.count {
+                                // Click-swap expressed as a place.
+                                self.unified_set(addr, open.as_ref(),
+                                    src, Some(d.clone()));
+                                self.unified_set(addr, open.as_ref(),
+                                    dst, Some(src_stack.clone()));
+                            }
+                            continue;
+                        }
+                    }
+                    let room = max_stack_size(&src_stack.name)
+                        - dst_stack.as_ref().map(|d| d.count)
+                            .unwrap_or(0);
+                    let moved = count.min(src_stack.count).min(room);
+                    if moved <= 0 {
+                        continue;
+                    }
+                    let new_dst = match dst_stack {
+                        Some(mut d) => { d.count += moved; d }
+                        None => src_stack.clone_count(moved),
+                    };
+                    if !self.unified_set(
+                        addr, open.as_ref(), dst, Some(new_dst))
+                    {
+                        continue;
+                    }
+                    let mut new_src = src_stack.clone();
+                    new_src.count -= moved;
+                    self.unified_set(addr, open.as_ref(), src,
+                        (new_src.count > 0).then_some(new_src));
+                }
+                StackAction::Swap { src, dst } => {
+                    let (a, b) = (*src, *dst);
+                    touch(&mut touched, a);
+                    touch(&mut touched, b);
+                    let stack_a =
+                        self.unified_get(addr, open.as_ref(), a);
+                    let stack_b =
+                        self.unified_get(addr, open.as_ref(), b);
+                    self.unified_set(addr, open.as_ref(), a, stack_b);
+                    self.unified_set(addr, open.as_ref(), b, stack_a);
+                }
+                StackAction::Drop { count, src, randomly } => {
+                    touch(&mut touched, *src);
+                    if let Some(stack) =
+                        self.unified_get(addr, open.as_ref(), *src)
+                    {
+                        let dropped =
+                            (*count as i32).min(stack.count);
+                        if dropped > 0 {
+                            drops.push((
+                                stack.clone_count(dropped), *randomly));
+                            let mut rest = stack.clone();
+                            rest.count -= dropped;
+                            self.unified_set(addr, open.as_ref(), *src,
+                                (rest.count > 0).then_some(rest));
+                        }
+                    }
+                }
+                StackAction::Destroy { count, src, .. } => {
+                    touch(&mut touched, *src);
+                    if let Some(mut stack) =
+                        self.unified_get(addr, open.as_ref(), *src)
+                    {
+                        stack.count -= *count as i32;
+                        self.unified_set(addr, open.as_ref(), *src,
+                            (stack.count > 0).then_some(stack));
+                    }
+                }
+                // Creative create / mine-block / craft-recipe etc.:
+                // delegate to the inventory implementation.
+                other => {
+                    if let Some(player) = self.players.get_mut(&addr) {
+                        let (_, _, d) = player.inv
+                            .apply_stack_actions(std::slice::from_ref(other));
+                        drops.extend(d);
+                    }
+                }
+            }
+        }
+        // Response entry: confirm touched slots with final
+        // count/stack-id (dynamic container ids echoed verbatim).
+        let mut containers_out:
+            Vec<(u8, Option<[u8; 4]>, Vec<(u8, u8, i64)>)> = Vec::new();
+        for (container_id, dynamic_id, slot) in &touched {
+            if inventory::is_created_container(*container_id) {
+                continue;
+            }
+            let info = SlotInfo {
+                container_id: *container_id,
+                slot: *slot,
+                stack_id: 0,
+                dynamic_id: *dynamic_id,
+            };
+            let stack = self.unified_get(addr, open.as_ref(), info);
+            let entry = match containers_out.iter_mut().find(|(c, d, _)| {
+                c == container_id && d == dynamic_id
+            }) {
+                Some(e) => e,
+                None => {
+                    containers_out.push(
+                        (*container_id, *dynamic_id, Vec::new()));
+                    containers_out.last_mut().unwrap()
+                }
+            };
+            if entry.2.iter().any(|(s, _, _)| s == slot) {
+                continue;
+            }
+            entry.2.push((
+                *slot,
+                stack.as_ref().map(|s| s.count as u8).unwrap_or(0),
+                stack.as_ref().map(|s| s.stack_id).unwrap_or(0),
+            ));
+        }
+        let mut w = Writer::new();
+        w.u8(0); // result OK
+        w.varint(request.request_id);
+        w.varuint(containers_out.len() as u64);
+        for (container_id, dynamic_id, slots) in &containers_out {
+            w.u8(*container_id);
+            match dynamic_id {
+                Some(bytes) => { w.u8(1); w.bytes(bytes); }
+                None => { w.u8(0); }
+            }
+            w.varuint(slots.len() as u64);
+            for (slot, count, stack_id) in slots {
+                w.u8(*slot);
+                w.u8(*slot);
+                w.u8(*count);
+                w.varint(*stack_id);
+                w.string("");
+                w.string("");
+                w.varint(0); // damage
+            }
+        }
+        (w.finish(), drops)
+    }
+
+    /// Vanilla: closing a crafting table returns the grid items.
+    fn evacuate_table_grid(&mut self, addr: SocketAddr) -> Vec<ItemStack> {
+        let Some(open) = self.open_containers.get(&addr).cloned() else {
+            return Vec::new();
+        };
+        if !matches!(open.kind, ContainerKind::CraftingTable
+                      | ContainerKind::Crafter) {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        for i in 0..9 {
+            if let Some(stack) = self.container_get(&open, i) {
+                self.container_set(&open, i, None);
+                out.push(stack);
+            }
+        }
+        out
+    }
 
     fn open_main_inventory(&mut self, addr: SocketAddr) {
         let Some(player) = self.players.get_mut(&addr) else {
@@ -2832,6 +4258,11 @@ impl Game {
             player.pending_open_inventory = true;
             let pkt = container_close_packet(window_id, player.current_window_type, true);
             player.send_packet(pkt);
+            let grid = self.evacuate_table_grid(addr);
+            self.forget_open_container(addr);
+            for stack in grid {
+                self.drop_item(addr, stack, false);
+            }
             return;
         }
         player.next_window_id = ((player.next_window_id as u16 + 1) % 100).max(1) as u8;
@@ -2843,6 +4274,11 @@ impl Game {
     }
 
     fn close_current_window(&mut self, addr: SocketAddr) {
+        let grid = self.evacuate_table_grid(addr);
+        self.forget_open_container(addr);
+        for stack in grid {
+            self.drop_item(addr, stack, false);
+        }
         let Some(player) = self.players.get_mut(&addr) else {
             return;
         };
@@ -2885,9 +4321,2646 @@ impl Game {
         for stack in drops {
             self.drop_item(addr, stack, false);
         }
+        // Container closed by the client: forget it (table grid
+        // items return to the world, vanilla-style).
+        let grid = self.evacuate_table_grid(addr);
+        let pending_container = self.pending_open_container
+            .get(&addr).copied();
+        self.forget_open_container(addr);
+        for stack in grid {
+            self.drop_item(addr, stack, false);
+        }
         self.sync_inventory(addr);
         if reopen {
             self.open_main_inventory(addr);
+        } else if let Some((cpos, kind)) = pending_container {
+            self.do_open_container(addr, cpos, kind);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Worker D: station previews (anvil/grindstone/loom/cartography),
+// enchanting options, ContainerSetData progress bars, vehicle
+// physics/riding, painting/frame attachment, player fire state,
+// container-content drops on block removal.
+//
+// Packet ids / layouts verified against gophertunnel v1.43.0
+// (protocol 766) in tools/gopath module cache:
+//   ContainerSetData   0x33  packet/container_set_data.go
+//   PlayerEnchantOptions 0x92 packet/player_enchant_options.go
+//   AddPainting        0x16  packet/add_painting.go
+//   SetActorLink       0x29  packet/set_actor_link.go + entity_link.go
+//   ItemStackRequest actions protocol/item_stack.go
+// Behaviour references: PocketMine-MP (Furnace/BrewingStand tile
+// syncData properties, Painting facing data, anvil/grindstone/
+// loom/cartography inventories), PowerNukkitX, Paper (enchanting
+// level formula, grindstone XP, boat/minecart physics constants).
+// packets.rs is owned by another worker, so these packets are
+// built inline here.
+// ---------------------------------------------------------------------------
+
+const PK_CONTAINER_SET_DATA: u64 = 0x33;
+const PK_PLAYER_ENCHANT_OPTIONS: u64 = 0x92;
+const PK_ADD_PAINTING: u64 = 0x16;
+
+/// ContainerSetData (766): window id u8, property varint32,
+/// value varint32. Furnace properties (PocketMine
+/// ContainerSetDataPacket): 0 smelt progress ticks, 1 remaining
+/// fuel ticks, 2 max fuel ticks, 3 stored XP, 4 fuel aux.
+/// Brewing: 0 brew ticks left, 1 fuel amount (brews left),
+/// 2 fuel total.
+fn container_set_data_packet(window_id: u8, key: i32, value: i32)
+    -> Vec<u8>
+{
+    let mut w = Writer::new();
+    w.packet(PK_CONTAINER_SET_DATA);
+    w.u8(window_id);
+    w.varint(key as i64);
+    w.varint(value as i64);
+    w.finish()
+}
+
+/// SetActorLink (766) with correct immediate/rider-initiated
+/// flags (packets::set_actor_link_packet hardcodes immediate=true,
+/// which is the dismount form). Link type: 0 remove, 1 rider
+/// (controlling, minecart/boat driver), 2 passenger (boat rear).
+fn set_actor_link_packet_d(
+    vehicle_id: i64,
+    rider_id: i64,
+    link_type: u8,
+    immediate: bool,
+) -> Vec<u8> {
+    let mut w = Writer::new();
+    w.packet(PK_SET_ACTOR_LINK);
+    w.varint(vehicle_id);
+    w.varint(rider_id);
+    w.u8(link_type);
+    w.bool(immediate);
+    w.bool(true); // rider initiated
+    w.lef32(0.0); // vehicle angular velocity
+    w.finish()
+}
+
+/// AddPainting (766): unique id varint64, runtime id varuint64,
+/// position vec3, direction varint32 (0 south, 1 west, 2 north,
+/// 3 east — PocketMine Painting::FACING_TO_DATA), title string.
+/// SetActorData for a mob (frame rotation / attach face updates).
+fn mob_data_packet(mob: &Mob) -> Vec<u8> {
+    let mut w = Writer::new();
+    w.packet(PK_SET_ACTOR_DATA);
+    w.varuint(mob.runtime_id as u64);
+    w.bytes(&entities::mob_metadata_bytes(mob));
+    w.varuint(0);
+    w.varuint(0);
+    w.varuint(0);
+    w.finish()
+}
+
+fn add_painting_packet(mob: &Mob) -> Vec<u8> {
+    let direction = match mob.attached_face {
+        3 => 0, // south
+        4 => 1, // west
+        2 => 2, // north
+        5 => 3, // east
+        _ => 0,
+    };
+    let title = if mob.motive.is_empty() {
+        "Kebab"
+    } else {
+        mob.motive.as_str()
+    };
+    let mut w = Writer::new();
+    w.packet(PK_ADD_PAINTING);
+    w.varint(mob.runtime_id);
+    w.varuint(mob.runtime_id as u64);
+    w.vec3(mob.position[0] as f32, mob.position[1] as f32,
+           mob.position[2] as f32);
+    w.varint(direction);
+    w.string(title);
+    w.finish()
+}
+
+// -- item NBT (enchants / custom name / banner patterns / damage) --
+//
+// packets::write_stack_extra always emits empty extra data, so
+// enchanted/renamed/patterned items rendered plain. The inline
+// builders below emit real ItemStackExtraData per gophertunnel
+// Writer.Item: extra = [lei16 -1, u8 version 1, LE NBT compound,
+// u32 can-place count, u32 can-destroy count, shield tick?],
+// sent as a varuint-length byte string after the wrapper fields.
+
+fn nbt_name(out: &mut Vec<u8>, name: &str) {
+    out.extend_from_slice(&(name.len() as u16).to_le_bytes());
+    out.extend_from_slice(name.as_bytes());
+}
+
+/// LE NBT compound for a stack's side data, or None when plain.
+fn stack_nbt_bytes(
+    enchants: &[(String, i32)],
+    custom_name: Option<&str>,
+    patterns: &[(String, u32)],
+    damage: i64,
+) -> Option<Vec<u8>> {
+    if enchants.is_empty() && custom_name.is_none()
+        && patterns.is_empty() && damage <= 0
+    {
+        return None;
+    }
+    let mut out = vec![0x0A, 0x00, 0x00]; // compound, root name ""
+    if !enchants.is_empty() {
+        out.push(0x09); // list
+        nbt_name(&mut out, "ench");
+        out.push(0x0A); // of compounds
+        out.extend_from_slice(&(enchants.len() as i32).to_le_bytes());
+        for (name, level) in enchants {
+            if let Some(id) =
+                inventory::gameplay::enchant_id(name)
+            {
+                out.push(0x02); // short
+                nbt_name(&mut out, "id");
+                out.extend_from_slice(&(id as i16).to_le_bytes());
+                out.push(0x02);
+                nbt_name(&mut out, "lvl");
+                out.extend_from_slice(
+                    &(*level as i16).to_le_bytes());
+                out.push(0x00);
+            }
+        }
+    }
+    if let Some(name) = custom_name {
+        out.push(0x0A);
+        nbt_name(&mut out, "display");
+        out.push(0x08); // string
+        nbt_name(&mut out, "Name");
+        nbt_name(&mut out, name);
+        out.push(0x00);
+    }
+    if !patterns.is_empty() {
+        out.push(0x09);
+        nbt_name(&mut out, "Patterns");
+        out.push(0x0A);
+        out.extend_from_slice(&(patterns.len() as i32).to_le_bytes());
+        for (pattern, color) in patterns {
+            out.push(0x08);
+            nbt_name(&mut out, "Pattern");
+            nbt_name(&mut out, pattern);
+            out.push(0x03); // int
+            nbt_name(&mut out, "Color");
+            out.extend_from_slice(&(*color as i32).to_le_bytes());
+            out.push(0x00);
+        }
+    }
+    if damage > 0 {
+        out.push(0x03);
+        nbt_name(&mut out, "Damage");
+        out.extend_from_slice(&(damage as i32).to_le_bytes());
+    }
+    out.push(0x00);
+    Some(out)
+}
+
+/// ItemStackWrapper bytes with real NBT extra data.
+fn item_wrapper_nbt_bytes(
+    stack: Option<&ItemStack>,
+    enchants: &[(String, i32)],
+    custom_name: Option<&str>,
+    patterns: &[(String, u32)],
+    damage: i64,
+) -> Vec<u8> {
+    let mut w = Writer::new();
+    let Some(s) = stack.filter(|s| s.count > 0) else {
+        w.varint(0);
+        return w.finish();
+    };
+    w.varint(s.numeric_id() as i64);
+    w.le16(s.count.min(0xFFFF) as u16);
+    w.varuint(s.meta as u64);
+    w.bool(s.stack_id != 0);
+    if s.stack_id != 0 {
+        w.varint(s.stack_id);
+    }
+    w.varint(block_runtime_id_for_item(&s.name) as i64);
+    let mut extra = Vec::new();
+    match stack_nbt_bytes(enchants, custom_name, patterns, damage) {
+        Some(nbt) => {
+            extra.extend_from_slice(&(-1i16).to_le_bytes());
+            extra.push(1); // NBT version
+            extra.extend_from_slice(&nbt);
+        }
+        None => extra.extend_from_slice(&0i16.to_le_bytes()),
+    }
+    extra.extend_from_slice(&0u32.to_le_bytes()); // can place on
+    extra.extend_from_slice(&0u32.to_le_bytes()); // can destroy
+    if s.name == "minecraft:shield" {
+        extra.extend_from_slice(&0i64.to_le_bytes());
+    }
+    w.varuint(extra.len() as u64);
+    w.bytes(&extra);
+    w.finish()
+}
+
+/// InventorySlot packet carrying NBT side data (preview slots and
+/// station outputs, so enchants/rename/pattern actually render).
+fn inventory_slot_nbt_packet(
+    window_id: u64,
+    slot: u64,
+    container_id: u8,
+    stack: Option<&ItemStack>,
+    side: &ContainerSideData,
+) -> Vec<u8> {
+    let mut w = Writer::new();
+    w.packet(PK_INVENTORY_SLOT);
+    w.varuint(window_id);
+    w.varuint(slot);
+    w.bytes(&full_container_name(container_id));
+    w.bytes(&item_wrapper_bytes(None)); // storage item
+    w.bytes(&item_wrapper_nbt_bytes(
+        stack, &side.enchants, side.name.as_deref(),
+        &side.patterns, side.damage));
+    w.finish()
+}
+
+/// Result of an anvil/grindstone/loom/cartography operation.
+#[derive(Clone, Debug)]
+struct StationOutput {
+    stack: ItemStack,
+    side: ContainerSideData,
+    /// Items consumed from input slots 0, 1, 2.
+    consumed: [i32; 3],
+    /// XP levels charged (anvil/cartography rename).
+    xp_cost: i32,
+    /// XP points granted as orbs (grindstone disenchant).
+    xp_gain: i32,
+}
+
+/// Repair material for a gear item (vanilla anvil unit repair).
+fn repair_material(item: &str) -> Option<&'static str> {
+    let short = item.rsplit(':').next().unwrap_or(item);
+    let mat = short.split('_').next().unwrap_or("");
+    Some(match mat {
+        "wooden" => "minecraft:oak_planks",
+        "stone" => "minecraft:cobblestone",
+        "iron" | "chainmail" => "minecraft:iron_ingot",
+        "golden" => "minecraft:gold_ingot",
+        "diamond" => "minecraft:diamond",
+        "netherite" => "minecraft:netherite_ingot",
+        "leather" => "minecraft:leather",
+        "turtle" => "minecraft:scute",
+        _ => return None,
+    })
+}
+
+fn is_banner(name: &str) -> bool {
+    name == "minecraft:banner" || name.ends_with("_banner")
+}
+
+/// Dye item -> Bedrock dye colour id (banner pattern Color).
+fn dye_color(name: &str, meta: u32) -> Option<u32> {
+    let short = name.rsplit(':').next().unwrap_or(name);
+    let color = match short {
+        "white_dye" | "bone_meal" => 0,
+        "orange_dye" => 1,
+        "magenta_dye" => 2,
+        "light_blue_dye" => 3,
+        "yellow_dye" | "dandelion_yellow" => 4,
+        "lime_dye" => 5,
+        "pink_dye" => 6,
+        "gray_dye" => 7,
+        "light_gray_dye" | "silver_dye" => 8,
+        "cyan_dye" => 9,
+        "purple_dye" => 10,
+        "blue_dye" | "lapis_lazuli" => 11,
+        "brown_dye" | "cocoa_beans" => 12,
+        "green_dye" | "cactus_green" => 13,
+        "red_dye" | "rose_red" => 14,
+        "black_dye" | "ink_sac" => 15,
+        "dye" => meta, // legacy meta dye
+        _ => return None,
+    };
+    Some(color)
+}
+
+/// Special loom pattern items (vanilla: not consumed).
+fn loom_pattern_item(name: &str) -> Option<&'static str> {
+    Some(match name.rsplit(':').next().unwrap_or(name) {
+        "creeper_charge_banner_pattern" => "creeper",
+        "skull_charge_banner_pattern" => "skull",
+        "flower_charge_banner_pattern" => "flower",
+        "mojang_banner_pattern" => "mojang",
+        "globe_banner_pattern" => "globe",
+        "piglin_banner_pattern" => "piglin",
+        "flow_banner_pattern" => "flow",
+        "guster_banner_pattern" => "guster",
+        _ => return None,
+    })
+}
+
+const LOOM_PATTERNS: &[&str] = &[
+    "border", "bricks", "circle", "creeper", "cross",
+    "curly_border", "diagonal_left", "diagonal_right",
+    "diagonal_up_left", "diagonal_up_right", "flower", "gradient",
+    "gradient_up", "half_horizontal", "half_horizontal_bottom",
+    "half_vertical", "half_vertical_right", "mojang", "rhombus",
+    "skull", "small_stripes", "square_bottom_left",
+    "square_bottom_right", "square_top_left", "square_top_right",
+    "straight_cross", "stripe_bottom", "stripe_center",
+    "stripe_downleft", "stripe_downright", "stripe_left",
+    "stripe_middle", "stripe_right", "stripe_top",
+    "triangle_bottom", "triangle_top", "triangles_bottom",
+    "triangles_top", "globe", "piglin", "flow", "guster",
+];
+
+/// Anvil result (Paper/PocketMine semantics, simplified prior-work
+/// penalty: velors items carry no repair-cost NBT, so the vanilla
+/// doubling penalty is not tracked — base costs only).
+/// `rename` is the filter-string name when taking the result;
+/// previews pass the current name (cost shows once renamed).
+fn anvil_output(
+    base: &ItemStack,
+    base_side: &ContainerSideData,
+    material: Option<&ItemStack>,
+    material_side: &ContainerSideData,
+    rename: Option<&str>,
+) -> Option<StationOutput> {
+    let mut side = base_side.clone();
+    let mut consumed = [1, 0, 0];
+    let mut cost = 0i32;
+    let max_dur = inventory::max_durability(&base.name);
+    let mut did_work = false;
+    if let Some(mat) = material {
+        if mat.name == "minecraft:enchanted_book" {
+            if material_side.enchants.is_empty() {
+                return None;
+            }
+            let (combined, combine_cost) =
+                inventory::gameplay::combine_enchants(
+                    &side.enchants, &material_side.enchants);
+            if combined == side.enchants {
+                return None;
+            }
+            side.enchants = combined;
+            cost += (combine_cost / 2).max(1); // books: half price
+            consumed[1] = 1;
+            did_work = true;
+        } else if mat.name == base.name && max_dur > 0 {
+            // Combine two damaged items: durability sums + 12%.
+            let remaining = (max_dur - side.damage)
+                + (max_dur - material_side.damage)
+                + max_dur * 12 / 100;
+            side.damage = (max_dur - remaining).max(0);
+            let (combined, combine_cost) =
+                inventory::gameplay::combine_enchants(
+                    &side.enchants, &material_side.enchants);
+            side.enchants = combined;
+            cost += 2 + combine_cost;
+            consumed[1] = 1;
+            did_work = true;
+        } else if repair_material(&base.name) == Some(mat.name.as_str())
+            && max_dur > 0 && side.damage > 0
+        {
+            // Unit repair: each material restores 25% durability.
+            let per = (max_dur / 4).max(1);
+            let needed =
+                ((side.damage + per - 1) / per).min(mat.count as i64);
+            if needed <= 0 {
+                return None;
+            }
+            side.damage = (side.damage - per * needed).max(0);
+            cost += needed as i32;
+            consumed[1] = needed as i32;
+            did_work = true;
+        } else {
+            return None;
+        }
+    }
+    if let Some(name) = rename {
+        let name = name.trim();
+        if !name.is_empty() && side.name.as_deref() != Some(name) {
+            side.name = Some(name.chars().take(50).collect());
+            cost += 1;
+            did_work = true;
+        }
+    }
+    if !did_work {
+        return None;
+    }
+    Some(StationOutput {
+        stack: ItemStack::new(base.name.clone(), 1, base.meta),
+        side,
+        consumed,
+        xp_cost: cost.max(1),
+        xp_gain: 0,
+    })
+}
+
+/// Grindstone result: strip non-curse enchants for XP; two items
+/// also merge durability (+5% bonus, vanilla).
+fn grindstone_output(
+    first: &ItemStack,
+    first_side: &ContainerSideData,
+    second: Option<&ItemStack>,
+    second_side: &ContainerSideData,
+) -> Option<StationOutput> {
+    let curses: Vec<(String, i32)> = first_side.enchants.iter()
+        .filter(|(n, _)| n.starts_with("curse_"))
+        .cloned().collect();
+    let mut xp = 0i32;
+    for (name, level) in first_side.enchants.iter()
+        .chain(second_side.enchants.iter())
+    {
+        if !name.starts_with("curse_") {
+            // Paper disenchant XP approximation: 5 per level.
+            xp += level * 5;
+        }
+    }
+    let max_dur = inventory::max_durability(&first.name);
+    let mut side = ContainerSideData {
+        enchants: curses,
+        name: first_side.name.clone(),
+        damage: first_side.damage,
+        patterns: first_side.patterns.clone(),
+    };
+    let mut consumed = [1, 0, 0];
+    if let Some(second) = second {
+        if second.name != first.name {
+            return None;
+        }
+        consumed[1] = 1;
+        if max_dur > 0 {
+            let remaining = (max_dur - first_side.damage)
+                + (max_dur - second_side.damage)
+                + max_dur * 5 / 100;
+            side.damage = (max_dur - remaining).max(0);
+        }
+    } else if first_side.enchants.iter()
+        .all(|(n, _)| n.starts_with("curse_"))
+        && side.damage == 0
+    {
+        return None; // nothing to grind
+    }
+    Some(StationOutput {
+        stack: ItemStack::new(first.name.clone(), 1, first.meta),
+        side,
+        consumed,
+        xp_cost: 0,
+        xp_gain: xp,
+    })
+}
+
+/// Loom result: banner + dye + pattern (max 6 patterns, vanilla).
+fn loom_output(
+    banner: &ItemStack,
+    banner_side: &ContainerSideData,
+    dye: &ItemStack,
+    pattern_item: Option<&ItemStack>,
+    selected_pattern: &str,
+) -> Option<StationOutput> {
+    if !is_banner(&banner.name)
+        || banner_side.patterns.len() >= 6
+    {
+        return None;
+    }
+    let color = dye_color(&dye.name, dye.meta)?;
+    let pattern = match pattern_item {
+        Some(item) => loom_pattern_item(&item.name)?.to_string(),
+        None => {
+            // Creeper/skull/flower/mojang/globe/piglin/flow/guster
+            // need their banner-pattern item in the third slot.
+            if matches!(
+                selected_pattern,
+                "creeper" | "skull" | "flower" | "mojang"
+                    | "globe" | "piglin" | "flow" | "guster")
+            {
+                return None;
+            }
+            if LOOM_PATTERNS.contains(&selected_pattern) {
+                selected_pattern.to_string()
+            } else {
+                "border".to_string()
+            }
+        }
+    };
+    let mut side = banner_side.clone();
+    side.patterns.push((pattern, color));
+    Some(StationOutput {
+        stack: ItemStack::new(banner.name.clone(), 1, banner.meta),
+        side,
+        consumed: [1, 1, 0],
+        xp_cost: 0,
+        xp_gain: 0,
+    })
+}
+
+/// Cartography result: paper zooms out, glass pane locks, empty
+/// map clones, compass makes a locator map; rename costs 1 level.
+/// Map data/scale/lock NBT is not modelled by velors items yet —
+/// the item transform + costs are vanilla, the map contents are
+/// the honest remaining limit.
+fn cartography_output(
+    input: &ItemStack,
+    input_side: &ContainerSideData,
+    additional: Option<&ItemStack>,
+    rename: Option<&str>,
+) -> Option<StationOutput> {
+    let is_map = matches!(
+        input.name.as_str(),
+        "minecraft:filled_map" | "minecraft:map");
+    if !is_map {
+        return None;
+    }
+    let mut side = input_side.clone();
+    let mut consumed = [1, 0, 0];
+    let mut cost = 0i32;
+    let mut count = 1;
+    // Bedrock cartography operations cost 1 level.
+    match additional.map(|a| a.name.as_str()) {
+        Some("minecraft:paper") => { consumed[1] = 1; cost = 1; }
+        Some("minecraft:glass_pane") => { consumed[1] = 1; cost = 1; }
+        Some("minecraft:empty_map") => {
+            consumed[1] = 1;
+            cost = 1;
+            count = 2; // clone
+        }
+        Some("minecraft:compass") => { consumed[1] = 1; cost = 1; }
+        Some(_) => return None,
+        None => {}
+    }
+    if let Some(name) = rename {
+        let name = name.trim();
+        if !name.is_empty() && side.name.as_deref() != Some(name) {
+            side.name = Some(name.chars().take(50).collect());
+            cost += 1;
+        }
+    }
+    if consumed[1] == 0 && cost == 0 {
+        return None;
+    }
+    Some(StationOutput {
+        stack: ItemStack::new(
+            "minecraft:filled_map", count, input.meta),
+        side,
+        consumed,
+        xp_cost: cost,
+        xp_gain: 0,
+    })
+}
+
+/// Enchantability by material (vanilla table, abbreviated).
+fn enchantability(item: &str) -> i32 {
+    let short = item.rsplit(':').next().unwrap_or(item);
+    if short == "book" {
+        return 1;
+    }
+    let mat = short.split('_').next().unwrap_or("");
+    match mat {
+        "wooden" | "leather" => 15,
+        "stone" => 5,
+        "iron" | "chainmail" => 14,
+        "golden" => 22,
+        "diamond" => 10,
+        "netherite" => 15,
+        _ => 10,
+    }
+}
+
+/// Deterministic xorshift for enchant option generation.
+fn enchant_rng(seed: i64, salt: u64) -> impl FnMut(u64) -> u64 {
+    let mut state = (seed as u64)
+        ^ salt.wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        | 1;
+    move |bound| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        if bound == 0 { 0 } else { state % bound }
+    }
+}
+
+const GALACTIC_WORDS: &[&str] = &[
+    "elder", "scrolls", "klaatu", "berata", "niktu", "xyzzy",
+    "bless", "curse", "light", "darkness", "fire", "air", "earth",
+    "water", "hot", "dry", "cold", "wet", "ignite", "snuff",
+    "embiggen", "twist", "shorten", "stretch", "fiddle", "destroy",
+    "imbue", "galvanize", "enchant", "free", "limited", "range",
+    "of", "towards", "inside", "sphere", "cube", "self", "other",
+    "ball", "mental", "physical", "grow", "shrink", "demon",
+    "elemental", "spirit", "animal", "creature", "beast",
+    "humanoid", "undead", "fresh", "stale",
+];
+
+/// Generate the three enchanting options for an item (Paper
+/// formula): base level from bookshelf power, slot costs
+/// base/3, 2base/3+1, max(base, 2*power); modified level from
+/// enchantability picks enchant + level, extra enchants possible
+/// at high modified level. Treasure enchants (mending, frost
+/// walker, soul speed, swift sneak, curses) never appear.
+fn generate_enchant_options(
+    item: &str,
+    bookshelves: i32,
+    seed: i64,
+) -> Vec<EnchantOptionState> {
+    let power = bookshelves.clamp(0, 15);
+    let mut salt = 0u64;
+    for b in item.bytes() {
+        salt = salt.wrapping_mul(31).wrapping_add(b as u64);
+    }
+    let mut rand = enchant_rng(seed, salt);
+    let base = 1 + rand(8) as i32 + power / 2
+        + rand((power + 1) as u64) as i32;
+    let costs = [
+        (base / 3).max(1),
+        base * 2 / 3 + 1,
+        base.max(power * 2),
+    ];
+    // Applicable, non-treasure enchants with rarity weights.
+    let candidates: Vec<(&str, i32, u64)> =
+        inventory::gameplay::ENCHANTMENTS.iter()
+            .filter(|(name, _, id)| {
+                id.is_some()
+                    && !matches!(
+                        *name,
+                        "mending" | "frost_walker" | "soul_speed"
+                            | "swift_sneak" | "curse_of_binding"
+                            | "curse_of_vanishing")
+                    && inventory::gameplay::enchant_applicable(
+                        name, item)
+            })
+            .map(|(name, max, _)| {
+                let weight = match *name {
+                    "protection" | "sharpness" | "efficiency"
+                    | "power" | "unbreaking" => 10,
+                    "fire_protection" | "feather_falling"
+                    | "blast_protection" | "projectile_protection"
+                    | "smite" | "bane_of_arthropods" | "knockback"
+                    | "looting" | "fortune" | "respiration"
+                    | "depth_strider" | "luck_of_the_sea"
+                    | "lure" | "impaling" | "quick_charge" => 5,
+                    _ => 2,
+                };
+                (*name, *max, weight)
+            })
+            .collect();
+    if candidates.is_empty() {
+        return Vec::new();
+    }
+    let ench = enchantability(item);
+    let mut options = Vec::new();
+    for (slot, cost) in costs.iter().enumerate() {
+        // Modified level (vanilla): cost + rand(ench/2+1)*2 + 1,
+        // then +-15% swing. Drives enchant level choice.
+        let mut modified = *cost
+            + (rand((ench / 2 + 1) as u64) as i32
+                + rand((ench / 2 + 1) as u64) as i32)
+            + 1;
+        let swing = (modified as f64
+            * (rand(30) as f64 - 15.0) / 100.0) as i32;
+        modified = (modified + swing).max(1);
+        let pick = |rand: &mut dyn FnMut(u64) -> u64,
+                    pool: &[(&str, i32, u64)]|
+         -> Option<(String, i32)> {
+            let total: u64 = pool.iter().map(|c| c.2).sum();
+            if total == 0 {
+                return None;
+            }
+            let mut roll = rand(total);
+            for (name, max, weight) in pool {
+                if roll < *weight {
+                    // Level: modified level mapped onto 1..=max,
+                    // top level reachable around modified 30+.
+                    let level = if *max == 1 {
+                        1
+                    } else {
+                        (1 + modified * (*max - 1) / 30)
+                            .clamp(1, *max)
+                    };
+                    return Some((name.to_string(), level));
+                }
+                roll -= weight;
+            }
+            None
+        };
+        let mut enchants = Vec::new();
+        if let Some(first) = pick(&mut rand, &candidates) {
+            enchants.push(first);
+        }
+        // Extra enchants: vanilla halves modified level and
+        // rolls again while it stays high.
+        let mut extra_level = modified;
+        while rand(50) < extra_level as u64 && enchants.len() < 3 {
+            let pool: Vec<(&str, i32, u64)> = candidates.iter()
+                .filter(|(name, _, _)| {
+                    !enchants.iter().any(|(n, _)| {
+                        n == name
+                            || inventory::gameplay::enchants_conflict(
+                                n, name)
+                    })
+                })
+                .copied().collect();
+            match pick(&mut rand, &pool) {
+                Some(e) => enchants.push(e),
+                None => break,
+            }
+            extra_level /= 2;
+        }
+        if enchants.is_empty() {
+            continue;
+        }
+        options.push(EnchantOptionState {
+            cost: *cost,
+            enchants,
+            // Far above crafting recipe network ids (1..N).
+            recipe_network_id: 0x7F00_0000 + slot as u32,
+        });
+    }
+    options
+}
+
+/// PlayerEnchantOptions (766): slice of options; each is
+/// varuint cost, ItemEnchantments (lei32 slot, 3 slices of
+/// (u8 type, u8 level)), string galactic name, varuint recipe
+/// network id. Empty slice clears the table UI (vanilla sends
+/// this on open / when the input is removed).
+fn player_enchant_options_packet(
+    options: &[EnchantOptionState],
+    seed: i64,
+) -> Vec<u8> {
+    let mut w = Writer::new();
+    w.packet(PK_PLAYER_ENCHANT_OPTIONS);
+    w.varuint(options.len() as u64);
+    for (slot, option) in options.iter().enumerate() {
+        w.varuint(option.cost.max(0) as u64);
+        w.lei32(slot as i32);
+        // Three activation slices (gophertunnel enchant.go):
+        // armour enchants, weapon/tool enchants, the rest.
+        let slice_of = |name: &str| -> usize {
+            match name {
+                "protection" | "fire_protection"
+                | "feather_falling" | "blast_protection"
+                | "projectile_protection" | "thorns"
+                | "respiration" | "depth_strider"
+                | "aqua_affinity" | "frost_walker"
+                | "soul_speed" => 0,
+                "sharpness" | "smite" | "bane_of_arthropods"
+                | "fire_aspect" | "looting" | "silk_touch"
+                | "unbreaking" | "fortune" | "flame"
+                | "luck_of_the_sea" | "impaling" => 1,
+                _ => 2,
+            }
+        };
+        for slice in 0..3 {
+            let entries: Vec<&(String, i32)> = option.enchants
+                .iter()
+                .filter(|(n, _)| slice_of(n) == slice)
+                .collect();
+            w.varuint(entries.len() as u64);
+            for (name, level) in entries {
+                let id = inventory::gameplay::enchant_id(name)
+                    .unwrap_or(0);
+                w.u8(id as u8);
+                w.u8(*level as u8);
+            }
+        }
+        let mut rand = enchant_rng(seed, slot as u64 + 7);
+        let words = 2 + rand(3) as usize;
+        let mut name = String::new();
+        for _ in 0..words {
+            name.push_str(
+                GALACTIC_WORDS[rand(GALACTIC_WORDS.len() as u64)
+                    as usize]);
+            name.push(' ');
+        }
+        w.string(&name);
+        w.varuint(option.recipe_network_id as u64);
+    }
+    w.finish()
+}
+
+impl Game {
+    /// ContainerSetData progress-bar packets for an open furnace /
+    /// brewing stand (empty for other kinds).
+    fn container_data_packets(&self, open: &OpenContainer)
+        -> Vec<Vec<u8>>
+    {
+        let Some(entity) = self.containers.get(&open.pos) else {
+            return Vec::new();
+        };
+        let window = open.window_id;
+        if open.kind.is_furnace() {
+            vec![
+                container_set_data_packet(
+                    window, 0, entity.cook_progress as i32),
+                container_set_data_packet(
+                    window, 1, entity.burn_ticks_left as i32),
+                container_set_data_packet(
+                    window, 2, entity.burn_ticks_total as i32),
+                container_set_data_packet(
+                    window, 3, entity.xp_stored as i32),
+                container_set_data_packet(window, 4, 0),
+            ]
+        } else if open.kind == ContainerKind::BrewingStand {
+            let fuel = self.brew_fuel.get(&open.pos).copied()
+                .unwrap_or_else(|| {
+                    // Powder present but counter not started yet:
+                    // a fresh powder is worth 20 brews (vanilla).
+                    let has_powder = entity.slots.get(4)
+                        .and_then(|s| s.as_ref())
+                        .map(|s| s.name.ends_with("blaze_powder"))
+                        .unwrap_or(false);
+                    if has_powder { 20 } else { 0 }
+                });
+            vec![
+                container_set_data_packet(
+                    window, 0, entity.brew_ticks_left as i32),
+                container_set_data_packet(window, 1, fuel),
+                container_set_data_packet(window, 2, 20),
+            ]
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// Side data currently stored for a container view slot.
+    fn side_data(
+        &self,
+        open: &OpenContainer,
+        idx: usize,
+    ) -> ContainerSideData {
+        self.container_side
+            .get(&(open.player_name.clone(), open.pos, idx))
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// Capture enchants/name/damage/patterns of a stack moving
+    /// INTO a container slot (from the player's side tables).
+    fn capture_side(
+        &mut self,
+        addr: SocketAddr,
+        open: &OpenContainer,
+        idx: usize,
+        stack: Option<&ItemStack>,
+    ) {
+        let key = (open.player_name.clone(), open.pos, idx);
+        let Some(stack) = stack.filter(|s| s.count > 0) else {
+            self.container_side.remove(&key);
+            return;
+        };
+        let (enchants, damage) = self.players.get(&addr)
+            .map(|p| (p.inv.enchantments_of(stack),
+                      p.inv.damage_of(stack)))
+            .unwrap_or_default();
+        let side = ContainerSideData {
+            enchants,
+            name: self.item_names.get(&stack.stack_id).cloned(),
+            damage,
+            patterns: self.banner_patterns
+                .get(&stack.stack_id).cloned().unwrap_or_default(),
+        };
+        if side.enchants.is_empty() && side.name.is_none()
+            && side.damage == 0 && side.patterns.is_empty()
+        {
+            self.container_side.remove(&key);
+        } else {
+            self.container_side.insert(key, side);
+        }
+    }
+
+    /// Inject a container slot's side data into the player's side
+    /// tables under the stack id being handed out, so it survives
+    /// the move into the player inventory (set_slot copies the
+    /// enchantment/damage tables across re-ids).
+    fn inject_side(
+        &mut self,
+        addr: SocketAddr,
+        open: &OpenContainer,
+        idx: usize,
+        stack: &ItemStack,
+    ) {
+        let side = self.side_data(open, idx);
+        if side.enchants.is_empty() && side.name.is_none()
+            && side.damage == 0 && side.patterns.is_empty()
+        {
+            return;
+        }
+        if let Some(player) = self.players.get_mut(&addr) {
+            if !side.enchants.is_empty() {
+                player.inv.enchantments
+                    .insert(stack.stack_id, side.enchants.clone());
+            }
+            if side.damage != 0 {
+                player.inv.damage
+                    .insert(stack.stack_id, side.damage);
+            }
+        }
+        if let Some(name) = &side.name {
+            self.item_names.insert(stack.stack_id, name.clone());
+        }
+        if !side.patterns.is_empty() {
+            self.banner_patterns
+                .insert(stack.stack_id, side.patterns.clone());
+        }
+    }
+
+    /// Register output side data under a stack id about to be
+    /// delivered to the player (enchant/anvil/loom results).
+    fn register_output_side(
+        &mut self,
+        addr: SocketAddr,
+        stack: &ItemStack,
+        side: &ContainerSideData,
+    ) {
+        if let Some(player) = self.players.get_mut(&addr) {
+            if !side.enchants.is_empty() {
+                player.inv.enchantments
+                    .insert(stack.stack_id, side.enchants.clone());
+            }
+            if side.damage != 0 {
+                player.inv.damage
+                    .insert(stack.stack_id, side.damage);
+            }
+        }
+        if let Some(name) = &side.name {
+            self.item_names.insert(stack.stack_id, name.clone());
+        }
+        if !side.patterns.is_empty() {
+            self.banner_patterns
+                .insert(stack.stack_id, side.patterns.clone());
+        }
+    }
+
+    /// Station result for the open anvil/grindstone/loom/
+    /// cartography table. `rename`/`pattern` override the stored
+    /// selection when taking the result.
+    fn station_output(
+        &mut self,
+        addr: SocketAddr,
+        open: &OpenContainer,
+        rename: Option<&str>,
+        pattern: Option<&str>,
+    ) -> Option<StationOutput> {
+        let first = self.container_get(open, 0)?;
+        let first_side = self.side_data(open, 0);
+        let second = self.container_get(open, 1);
+        let second_side = self.side_data(open, 1);
+        match open.kind {
+            ContainerKind::Anvil => anvil_output(
+                &first, &first_side, second.as_ref(),
+                &second_side, rename),
+            ContainerKind::Grindstone => grindstone_output(
+                &first, &first_side, second.as_ref(), &second_side),
+            ContainerKind::Loom => {
+                let dye = second?;
+                let pattern_item = self.container_get(open, 2);
+                let selected = pattern.map(|p| p.to_string())
+                    .or_else(|| self.loom_pattern.get(&addr).cloned())
+                    .unwrap_or_else(|| "border".to_string());
+                loom_output(
+                    &first, &first_side, &dye,
+                    pattern_item.as_ref(), &selected)
+            }
+            ContainerKind::CartographyTable => cartography_output(
+                &first, &first_side, second.as_ref(), rename),
+            _ => None,
+        }
+    }
+
+    /// Preview container id for station result slots.
+    fn station_preview_id(kind: ContainerKind) -> Option<u8> {
+        Some(match kind {
+            ContainerKind::Anvil => 2,
+            ContainerKind::Grindstone => 52,
+            ContainerKind::Loom => 44,
+            ContainerKind::CartographyTable => 57,
+            _ => return None,
+        })
+    }
+
+    /// Bookshelves powering an enchanting table (vanilla: ring at
+    /// Chebyshev distance 2, same level and one above, with an
+    /// air gap at distance 1; capped at 15).
+    fn bookshelf_power(&self, pos: containers::BlockPos) -> i32 {
+        let mut count = 0;
+        for dy in 0..=1i32 {
+            for dx in -2..=2i32 {
+                for dz in -2..=2i32 {
+                    if dx.abs() != 2 && dz.abs() != 2 {
+                        continue;
+                    }
+                    let name = self.world.block_name(
+                        pos.x + dx, pos.y + dy, pos.z + dz,
+                        pos.dimension);
+                    if name != "minecraft:bookshelf" {
+                        continue;
+                    }
+                    // Air gap between table and shelf.
+                    let gap = self.world.block_name(
+                        pos.x + dx / 2, pos.y + dy, pos.z + dz / 2,
+                        pos.dimension);
+                    if gap == "minecraft:air"
+                        || gap == "minecraft:cave_air"
+                    {
+                        count += 1;
+                    }
+                }
+            }
+        }
+        count.min(15)
+    }
+
+    /// (Re)generate + send enchanting options for the open table.
+    /// Called from sync_container, so every input/lapis change
+    /// refreshes the UI; the seed only rerolls after a successful
+    /// enchant (vanilla), keeping options stable while browsing.
+    fn sync_enchant_options(&mut self, addr: SocketAddr) {
+        let Some(open) = self.open_containers.get(&addr).cloned()
+        else {
+            return;
+        };
+        if open.kind != ContainerKind::EnchantingTable {
+            return;
+        }
+        let input = self.container_get(&open, 0);
+        let seed = {
+            let Some(player) = self.players.get_mut(&addr) else {
+                return;
+            };
+            if player.enchant_seed == 0 {
+                player.enchant_seed =
+                    (self.total_ticks as i64) ^ 0x5EED_1234;
+            }
+            player.enchant_seed
+        };
+        let options = match &input {
+            Some(stack)
+                if self.side_data(&open, 0).enchants.is_empty() =>
+            {
+                generate_enchant_options(
+                    &stack.name,
+                    self.bookshelf_power(open.pos),
+                    seed)
+            }
+            _ => Vec::new(),
+        };
+        let packet =
+            player_enchant_options_packet(&options, seed);
+        self.enchant_options.insert(addr, options);
+        if let Some(player) = self.players.get(&addr) {
+            player.send_packet(packet);
+        }
+    }
+
+    /// Player XP level (from total XP, packets formula).
+    fn xp_level(&self, addr: SocketAddr) -> i64 {
+        self.players.get(&addr)
+            .map(|p| xp_level_and_progress(p.state.xp_total).0)
+            .unwrap_or(0)
+    }
+
+    /// Deduct XP levels, preserving progress fraction (vanilla
+    /// enchanting/anvil behaviour). Creative pays nothing.
+    fn deduct_xp_levels(&mut self, addr: SocketAddr, levels: i32) {
+        if levels <= 0 {
+            return;
+        }
+        let Some(player) = self.players.get_mut(&addr) else {
+            return;
+        };
+        if player.state.gamemode == 1 {
+            return;
+        }
+        let (level, progress) =
+            xp_level_and_progress(player.state.xp_total);
+        let new_level = (level - levels as i64).max(0);
+        let span = xp_total_for_level(new_level + 1)
+            - xp_total_for_level(new_level);
+        player.state.xp_total = xp_total_for_level(new_level)
+            + (progress * span as f32) as i64;
+        player.sync_state();
+        let pkt = update_attributes_packet(&player.state);
+        player.send_packet(pkt);
+    }
+
+    /// Consume station inputs per `consumed`, clearing side data
+    /// for slots that empty out.
+    fn consume_station_inputs(
+        &mut self,
+        open: &OpenContainer,
+        consumed: [i32; 3],
+    ) {
+        for (idx, count) in consumed.iter().enumerate() {
+            if *count <= 0 {
+                continue;
+            }
+            if let Some(mut stack) = self.container_get(open, idx) {
+                stack.count -= count;
+                let remaining = (stack.count > 0).then_some(stack);
+                if remaining.is_none() {
+                    self.container_side.remove(&(
+                        open.player_name.clone(), open.pos, idx));
+                }
+                self.container_set(open, idx, remaining);
+            }
+        }
+    }
+
+    /// Vanilla anvil wear: 12% chance to degrade one stage per
+    /// use (anvil -> chipped -> damaged -> break with contents).
+    fn degrade_anvil(&mut self, open: &OpenContainer) {
+        if !self.rng.chance(0.12) {
+            return;
+        }
+        let pos = (open.pos.x, open.pos.y, open.pos.z);
+        let dim = open.pos.dimension;
+        let name = self.world.block_name(pos.0, pos.1, pos.2, dim);
+        let next = match name.as_str() {
+            "minecraft:anvil" => Some("minecraft:chipped_anvil"),
+            "minecraft:chipped_anvil" => {
+                Some("minecraft:damaged_anvil")
+            }
+            "minecraft:damaged_anvil" => None,
+            _ => return,
+        };
+        match next {
+            Some(next) => {
+                // Preserve facing states from the current block.
+                let runtime = self.world
+                    .block_runtime(pos.0, pos.1, pos.2, dim);
+                let states: Vec<(String, StateValue)> = registry()
+                    .by_hash.get(&runtime)
+                    .and_then(|(n, i)| registry().block(n).map(|d| {
+                        d.state_keys.iter().cloned()
+                            .zip(d.states[*i].iter().cloned())
+                            .collect::<Vec<_>>()
+                    }))
+                    .unwrap_or_default();
+                let new_runtime =
+                    registry().runtime_id(next, &states);
+                self.set_block_broadcast(pos, dim, next, new_runtime);
+            }
+            None => {
+                // Anvil breaks: contents drop, window closes.
+                self.drop_container_contents(pos, dim);
+                self.set_block_broadcast(
+                    pos, dim, "minecraft:air", air_hash());
+            }
+        }
+    }
+}
+
+// -- raw ItemStackRequest parsing (station actions) ----------------
+//
+// packets::StackAction collapses craft_recipe /
+// craft_recipe_optional / grindstone / loom into Noop and drops
+// the recipe id / pattern / cost — and its grindstone field order
+// (recipe, cost, byte) does not match gophertunnel 766 (recipe,
+// number-of-crafts byte, cost varint), which would desync the
+// whole packet. These actions are therefore parsed raw here
+// (protocol/item_stack.go) and handled before the normal path.
+
+#[derive(Clone, Debug)]
+enum RawStackAction {
+    Move { count: u8, src: SlotInfo, dst: SlotInfo },
+    Swap { src: SlotInfo, dst: SlotInfo },
+    Drop { count: u8, src: SlotInfo },
+    Destroy { count: u8, src: SlotInfo },
+    /// 12 craft_recipe (enchanting option selection)
+    CraftRecipe { recipe_id: u64 },
+    /// 15 craft_recipe_optional (anvil / cartography)
+    CraftOptional { recipe_id: u64, filter_index: i32 },
+    /// 16 grindstone
+    Grindstone { recipe_id: u64, cost: i64 },
+    /// 17 loom
+    Loom { pattern: String },
+    Other { raw_type: u8 },
+}
+
+#[derive(Clone, Debug)]
+struct RawStackRequest {
+    request_id: i64,
+    actions: Vec<RawStackAction>,
+    filter_strings: Vec<String>,
+}
+
+impl RawStackRequest {
+    fn special(&self) -> Option<&RawStackAction> {
+        self.actions.iter().find(|a| matches!(
+            a,
+            RawStackAction::CraftRecipe { .. }
+                | RawStackAction::CraftOptional { .. }
+                | RawStackAction::Grindstone { .. }
+                | RawStackAction::Loom { .. }))
+    }
+    /// Destination the client expects the result in: last move
+    /// into a player-side slot (cursor / inventory / hotbar).
+    fn result_dst(&self) -> SlotInfo {
+        let mut dst = SlotInfo {
+            container_id: CONTAINER_CURSOR,
+            slot: 0,
+            stack_id: 0,
+            dynamic_id: None,
+        };
+        for action in &self.actions {
+            if let RawStackAction::Move { dst: d, .. } = action {
+                if matches!(d.container_id, 59 | 12 | 28 | 29) {
+                    dst = *d;
+                }
+            }
+        }
+        dst
+    }
+}
+
+fn raw_slot_info(r: &mut Reader) -> Option<SlotInfo> {
+    let container_id = r.u8()?;
+    let has_dynamic = r.bool()?;
+    let dynamic_id = if has_dynamic {
+        let b = r.bytes(4)?;
+        Some([b[0], b[1], b[2], b[3]])
+    } else {
+        None
+    };
+    let slot = r.u8()?;
+    let stack_id = r.varint()?;
+    Some(SlotInfo { container_id, slot, stack_id, dynamic_id })
+}
+
+fn raw_skip_ingredient(r: &mut Reader) -> Option<()> {
+    match r.u8()? {
+        1 => {
+            let nid = r.lei16()?;
+            if nid != 0 {
+                r.bytes(2)?;
+            }
+        }
+        2 => {
+            r.string()?;
+            r.u8()?;
+        }
+        3 | 5 => {
+            r.string()?;
+        }
+        4 => {
+            r.string()?;
+            r.bytes(2)?;
+        }
+        _ => {}
+    }
+    r.varint()?;
+    Some(())
+}
+
+fn raw_stack_action(r: &mut Reader) -> Option<RawStackAction> {
+    let raw_type = r.u8()?;
+    Some(match raw_type {
+        0 | 1 | 7 | 8 => {
+            let count = r.u8()?;
+            let src = raw_slot_info(r)?;
+            let dst = raw_slot_info(r)?;
+            RawStackAction::Move { count, src, dst }
+        }
+        2 => {
+            let src = raw_slot_info(r)?;
+            let dst = raw_slot_info(r)?;
+            RawStackAction::Swap { src, dst }
+        }
+        3 => {
+            let count = r.u8()?;
+            let src = raw_slot_info(r)?;
+            r.bool()?;
+            RawStackAction::Drop { count, src }
+        }
+        4 | 5 => {
+            let count = r.u8()?;
+            let src = raw_slot_info(r)?;
+            RawStackAction::Destroy { count, src }
+        }
+        6 => {
+            r.u8()?;
+            RawStackAction::Other { raw_type }
+        }
+        9 | 18 => RawStackAction::Other { raw_type },
+        10 => {
+            r.varint()?;
+            r.varint()?;
+            RawStackAction::Other { raw_type }
+        }
+        11 => {
+            r.varint()?;
+            r.varint()?;
+            r.varint()?;
+            RawStackAction::Other { raw_type }
+        }
+        12 => {
+            let recipe_id = r.varuint()?;
+            r.u8()?; // number of crafts
+            RawStackAction::CraftRecipe { recipe_id }
+        }
+        13 => {
+            r.varuint()?;
+            r.bytes(2)?;
+            let ingredients = r.u8()?;
+            for _ in 0..ingredients {
+                raw_skip_ingredient(r)?;
+            }
+            RawStackAction::Other { raw_type }
+        }
+        14 => {
+            r.varuint()?;
+            r.u8()?;
+            RawStackAction::Other { raw_type }
+        }
+        15 => {
+            let recipe_id = r.varuint()?;
+            let filter_index = r.lei32()?;
+            RawStackAction::CraftOptional {
+                recipe_id, filter_index }
+        }
+        16 => {
+            // gophertunnel CraftGrindstoneRecipeStackRequestAction:
+            // recipe varuint, crafts byte, cost varint.
+            let recipe_id = r.varuint()?;
+            r.u8()?;
+            let cost = r.varint()?;
+            RawStackAction::Grindstone { recipe_id, cost }
+        }
+        17 => {
+            let pattern = r.string()?;
+            r.u8()?;
+            RawStackAction::Loom { pattern }
+        }
+        19 => {
+            // Deprecated results: plain stacks + iterations.
+            let results = r.varuint()?;
+            for _ in 0..results {
+                let nid = r.varint()?;
+                if nid != 0 {
+                    r.le16()?;
+                    r.varuint()?;
+                    r.varint()?;
+                    let extra_len = r.varuint()? as usize;
+                    r.bytes(extra_len)?;
+                }
+            }
+            r.u8()?;
+            RawStackAction::Other { raw_type }
+        }
+        _ => return None,
+    })
+}
+
+fn raw_stack_request(r: &mut Reader) -> Option<RawStackRequest> {
+    let request_id = r.varint()?;
+    let action_count = r.varuint()?;
+    if action_count > 128 {
+        return None;
+    }
+    let mut actions = Vec::new();
+    for _ in 0..action_count {
+        actions.push(raw_stack_action(r)?);
+    }
+    let filter_count = r.varuint()?;
+    if filter_count > 64 {
+        return None;
+    }
+    let mut filter_strings = Vec::new();
+    for _ in 0..filter_count {
+        filter_strings.push(r.string()?);
+    }
+    r.lei32()?; // filter cause
+    Some(RawStackRequest {
+        request_id, actions, filter_strings })
+}
+
+/// Parse a standalone ItemStackRequest packet payload raw.
+fn parse_raw_stack_requests(payload: &[u8])
+    -> Option<Vec<RawStackRequest>>
+{
+    let mut r = Reader::new(payload);
+    let count = r.varuint()?;
+    let mut out = Vec::new();
+    for _ in 0..count {
+        out.push(raw_stack_request(&mut r)?);
+    }
+    Some(out)
+}
+
+/// Rebuild a raw request from the packets.rs parse (auth-input
+/// embedded requests). Station actions arrive as Noop; recipe id
+/// and loom pattern are unrecoverable there (0 / empty), filter
+/// strings (anvil rename) survive.
+fn raw_from_parsed(request: &StackRequest) -> RawStackRequest {
+    let actions = request.actions.iter().map(|a| match a {
+        StackAction::Move { count, src, dst, .. } =>
+            RawStackAction::Move {
+                count: *count, src: *src, dst: *dst },
+        StackAction::Swap { src, dst } =>
+            RawStackAction::Swap { src: *src, dst: *dst },
+        StackAction::Drop { count, src, .. } =>
+            RawStackAction::Drop { count: *count, src: *src },
+        StackAction::Destroy { count, src, .. } =>
+            RawStackAction::Destroy { count: *count, src: *src },
+        StackAction::Noop { raw_type: 12 } =>
+            RawStackAction::CraftRecipe { recipe_id: 0 },
+        StackAction::Noop { raw_type: 15 } =>
+            RawStackAction::CraftOptional {
+                recipe_id: 0, filter_index: 0 },
+        StackAction::Noop { raw_type: 16 } =>
+            RawStackAction::Grindstone { recipe_id: 0, cost: 0 },
+        StackAction::Noop { raw_type: 17 } =>
+            RawStackAction::Loom { pattern: String::new() },
+        other => RawStackAction::Other {
+            raw_type: other.raw_type() },
+    }).collect();
+    RawStackRequest {
+        request_id: request.request_id,
+        actions,
+        filter_strings: request.filter_strings.clone(),
+    }
+}
+
+impl Game {
+    /// ItemStackResponse entry bytes confirming `touched` slots
+    /// with their final count/stack-id (same shape as
+    /// apply_container_stack_request's response).
+    fn stack_response_entry(
+        &mut self,
+        addr: SocketAddr,
+        open: Option<&OpenContainer>,
+        request_id: i64,
+        result: u8,
+        touched: &[SlotInfo],
+    ) -> Vec<u8> {
+        let mut containers_out:
+            Vec<(u8, Option<[u8; 4]>, Vec<(u8, u8, i64)>)> = Vec::new();
+        for info in touched {
+            if inventory::is_created_container(info.container_id) {
+                continue;
+            }
+            let stack = self.unified_get(addr, open, *info);
+            let entry = match containers_out.iter_mut()
+                .find(|(c, d, _)| {
+                    *c == info.container_id
+                        && *d == info.dynamic_id
+                }) {
+                Some(e) => e,
+                None => {
+                    containers_out.push(
+                        (info.container_id, info.dynamic_id,
+                         Vec::new()));
+                    containers_out.last_mut().unwrap()
+                }
+            };
+            if entry.2.iter().any(|(s, _, _)| *s == info.slot) {
+                continue;
+            }
+            entry.2.push((
+                info.slot,
+                stack.as_ref().map(|s| s.count as u8).unwrap_or(0),
+                stack.as_ref().map(|s| s.stack_id).unwrap_or(0),
+            ));
+        }
+        let mut w = Writer::new();
+        w.u8(result);
+        w.varint(request_id);
+        w.varuint(containers_out.len() as u64);
+        for (container_id, dynamic_id, slots) in &containers_out {
+            w.u8(*container_id);
+            match dynamic_id {
+                Some(bytes) => { w.u8(1); w.bytes(bytes); }
+                None => { w.u8(0); }
+            }
+            w.varuint(slots.len() as u64);
+            for (slot, count, stack_id) in slots {
+                w.u8(*slot);
+                w.u8(*slot);
+                w.u8(*count);
+                w.varint(*stack_id);
+                w.string("");
+                w.string("");
+                w.varint(0);
+            }
+        }
+        w.finish()
+    }
+
+    fn send_stack_response(&self, addr: SocketAddr, entries: Vec<Vec<u8>>) {
+        if let Some(player) = self.players.get(&addr) {
+            let mut w = Writer::new();
+            w.packet(PK_ITEM_STACK_RESPONSE);
+            w.varuint(entries.len() as u64);
+            for entry in &entries {
+                w.bytes(entry);
+            }
+            player.send_packet(w.finish());
+        }
+    }
+
+    /// Deliver a station/enchant output to `dst`, merging with a
+    /// matching stack when possible. Returns the delivered stack
+    /// (post re-id) for the NBT slot packet, or drops it at the
+    /// player's feet when the destination cannot take it.
+    fn deliver_output(
+        &mut self,
+        addr: SocketAddr,
+        open: Option<&OpenContainer>,
+        dst: SlotInfo,
+        output: &StationOutput,
+    ) -> Option<ItemStack> {
+        let existing = self.unified_get(addr, open, dst);
+        let can_merge = existing.as_ref().map(|e| {
+            e.same_item(&output.stack)
+                && e.count + output.stack.count
+                    <= max_stack_size(&e.name)
+                && output.side.enchants.is_empty()
+        }).unwrap_or(false);
+        if existing.is_some() && !can_merge {
+            // Destination occupied by something else: drop output
+            // rather than deleting either stack (vanilla would
+            // have rejected the request; the client predicted the
+            // cursor, so this is a desync safety net).
+            self.register_output_side(addr, &output.stack,
+                                      &output.side);
+            self.drop_item(addr, output.stack.clone(), false);
+            return None;
+        }
+        let delivered = match existing {
+            Some(mut e) => {
+                e.count += output.stack.count;
+                e
+            }
+            None => output.stack.clone(),
+        };
+        self.register_output_side(addr, &delivered, &output.side);
+        if self.unified_set(addr, open, dst, Some(delivered)) {
+            self.unified_get(addr, open, dst)
+        } else {
+            self.drop_item(addr, output.stack.clone(), false);
+            None
+        }
+    }
+
+    /// Handle one stack request carrying a station action
+    /// (enchant / anvil / grindstone / loom / cartography).
+    /// Returns true when handled (response already sent).
+    fn handle_station_request(
+        &mut self,
+        addr: SocketAddr,
+        request: &RawStackRequest,
+    ) -> bool {
+        let Some(special) = request.special().cloned() else {
+            return false;
+        };
+        let Some(open) = self.open_containers.get(&addr).cloned()
+        else {
+            return false;
+        };
+        let gamemode = self.players.get(&addr)
+            .map(|p| p.state.gamemode).unwrap_or(0);
+        let dst = request.result_dst();
+        // Touched slots for the response: every move/swap/drop/
+        // destroy slot the client mentioned, plus station inputs,
+        // preview and destination.
+        let mut touched: Vec<SlotInfo> = Vec::new();
+        let touch = |touched: &mut Vec<SlotInfo>, info: SlotInfo| {
+            if !touched.iter().any(|t| {
+                t.container_id == info.container_id
+                    && t.slot == info.slot
+            }) {
+                touched.push(info);
+            }
+        };
+        for action in &request.actions {
+            match action {
+                RawStackAction::Move { src, dst, .. }
+                | RawStackAction::Swap { src, dst } => {
+                    touch(&mut touched, *src);
+                    touch(&mut touched, *dst);
+                }
+                RawStackAction::Drop { src, .. }
+                | RawStackAction::Destroy { src, .. } => {
+                    touch(&mut touched, *src);
+                }
+                _ => {}
+            }
+        }
+        touch(&mut touched, dst);
+        let input_ids: &[u8] = match open.kind {
+            ContainerKind::EnchantingTable => &[22, 23],
+            ContainerKind::Anvil => &[0, 1, 2],
+            ContainerKind::Grindstone => &[50, 51, 52],
+            ContainerKind::Loom => &[41, 42, 43, 44],
+            ContainerKind::CartographyTable => &[55, 56, 57],
+            _ => &[],
+        };
+        for id in input_ids {
+            touch(&mut touched, SlotInfo {
+                container_id: *id, slot: 0, stack_id: 0,
+                dynamic_id: None,
+            });
+        }
+
+        let fail = |game: &mut Game| {
+            let entry = game.stack_response_entry(
+                addr, Some(&open), request.request_id, 1, &touched);
+            game.send_stack_response(addr, vec![entry]);
+            game.sync_container(addr);
+            game.sync_inventory(addr);
+            true
+        };
+
+        match (&special, open.kind) {
+            (RawStackAction::CraftRecipe { recipe_id },
+             ContainerKind::EnchantingTable) => {
+                let options = self.enchant_options
+                    .get(&addr).cloned().unwrap_or_default();
+                let Some((slot, option)) = options.iter().enumerate()
+                    .find(|(_, o)| {
+                        o.recipe_network_id as u64 == *recipe_id
+                    })
+                    .map(|(i, o)| (i, o.clone()))
+                else {
+                    return fail(self);
+                };
+                let Some(input) = self.container_get(&open, 0)
+                else {
+                    return fail(self);
+                };
+                let lapis = self.container_get(&open, 1);
+                let lapis_needed = slot as i32 + 1;
+                let lapis_ok = gamemode == 1 || lapis.as_ref()
+                    .map(|l| l.name == "minecraft:lapis_lazuli"
+                        && l.count >= lapis_needed)
+                    .unwrap_or(false);
+                if !lapis_ok
+                    || (gamemode != 1
+                        && self.xp_level(addr) < option.cost as i64)
+                {
+                    return fail(self);
+                }
+                let output_name = if input.name == "minecraft:book" {
+                    "minecraft:enchanted_book".to_string()
+                } else {
+                    input.name.clone()
+                };
+                let output = StationOutput {
+                    stack: ItemStack::new(output_name, 1, input.meta),
+                    side: ContainerSideData {
+                        enchants: option.enchants.clone(),
+                        name: self.side_data(&open, 0).name,
+                        damage: self.side_data(&open, 0).damage,
+                        patterns: Vec::new(),
+                    },
+                    consumed: [1, lapis_needed, 0],
+                    xp_cost: option.cost,
+                    xp_gain: 0,
+                };
+                self.consume_station_inputs(&open, output.consumed);
+                self.deduct_xp_levels(addr, option.cost);
+                // Vanilla rerolls the seed after enchanting.
+                if let Some(player) = self.players.get_mut(&addr) {
+                    player.enchant_seed = player.enchant_seed
+                        .wrapping_mul(6364136223846793005)
+                        .wrapping_add(1442695040888963407);
+                }
+                let delivered = self.deliver_output(
+                    addr, Some(&open), dst, &output);
+                let entry = self.stack_response_entry(
+                    addr, Some(&open), request.request_id, 0,
+                    &touched);
+                self.send_stack_response(addr, vec![entry]);
+                self.sync_container(addr);
+                if let Some(stack) = delivered {
+                    self.send_output_nbt_slot(addr, dst, &stack,
+                                              &output.side);
+                }
+                true
+            }
+            (RawStackAction::CraftOptional { filter_index, .. },
+             ContainerKind::Anvil
+             | ContainerKind::CartographyTable) => {
+                let rename = request.filter_strings
+                    .get(*filter_index as usize)
+                    .map(|s| s.as_str());
+                let Some(output) = self.station_output(
+                    addr, &open, rename, None)
+                else {
+                    return fail(self);
+                };
+                // Vanilla: >= 40 levels is "Too Expensive" in
+                // survival; creative bypasses cost entirely.
+                if gamemode != 1
+                    && (output.xp_cost >= 40
+                        || self.xp_level(addr)
+                            < output.xp_cost as i64)
+                {
+                    return fail(self);
+                }
+                self.consume_station_inputs(&open, output.consumed);
+                self.deduct_xp_levels(addr, output.xp_cost);
+                let delivered = self.deliver_output(
+                    addr, Some(&open), dst, &output);
+                let entry = self.stack_response_entry(
+                    addr, Some(&open), request.request_id, 0,
+                    &touched);
+                self.send_stack_response(addr, vec![entry]);
+                if open.kind == ContainerKind::Anvil {
+                    self.degrade_anvil(&open);
+                }
+                self.sync_container(addr);
+                if let Some(stack) = delivered {
+                    self.send_output_nbt_slot(addr, dst, &stack,
+                                              &output.side);
+                }
+                true
+            }
+            (RawStackAction::Grindstone { .. },
+             ContainerKind::Grindstone) => {
+                let Some(output) =
+                    self.station_output(addr, &open, None, None)
+                else {
+                    return fail(self);
+                };
+                self.consume_station_inputs(&open, output.consumed);
+                let delivered = self.deliver_output(
+                    addr, Some(&open), dst, &output);
+                let entry = self.stack_response_entry(
+                    addr, Some(&open), request.request_id, 0,
+                    &touched);
+                self.send_stack_response(addr, vec![entry]);
+                if output.xp_gain > 0 {
+                    let (pos, dim) = self.players.get(&addr)
+                        .map(|p| (p.state.position, p.dimension))
+                        .unwrap_or(((0.0, 64.0, 0.0), 0));
+                    self.spawn_xp_orbs(
+                        [pos.0 as f64, pos.1 as f64 + 0.5,
+                         pos.2 as f64],
+                        output.xp_gain, dim);
+                }
+                self.sync_container(addr);
+                if let Some(stack) = delivered {
+                    self.send_output_nbt_slot(addr, dst, &stack,
+                                              &output.side);
+                }
+                true
+            }
+            (RawStackAction::Loom { pattern },
+             ContainerKind::Loom) => {
+                // Empty pattern = auth-input path where packets.rs
+                // dropped it; fall back to the stored selection.
+                let pattern = if pattern.is_empty() {
+                    self.loom_pattern.get(&addr).cloned()
+                        .unwrap_or_default()
+                } else {
+                    self.loom_pattern
+                        .insert(addr, pattern.clone());
+                    pattern.clone()
+                };
+                let Some(output) = self.station_output(
+                    addr, &open, None, Some(&pattern))
+                else {
+                    return fail(self);
+                };
+                self.consume_station_inputs(&open, output.consumed);
+                let delivered = self.deliver_output(
+                    addr, Some(&open), dst, &output);
+                let entry = self.stack_response_entry(
+                    addr, Some(&open), request.request_id, 0,
+                    &touched);
+                self.send_stack_response(addr, vec![entry]);
+                self.sync_container(addr);
+                if let Some(stack) = delivered {
+                    self.send_output_nbt_slot(addr, dst, &stack,
+                                              &output.side);
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Re-send a delivered output slot with NBT so the client
+    /// renders enchants / rename / banner pattern immediately
+    /// (the plain sync packets carry empty extra data).
+    fn send_output_nbt_slot(
+        &mut self,
+        addr: SocketAddr,
+        dst: SlotInfo,
+        stack: &ItemStack,
+        side: &ContainerSideData,
+    ) {
+        if side.enchants.is_empty() && side.name.is_none()
+            && side.patterns.is_empty() && side.damage == 0
+        {
+            return;
+        }
+        let (window, slot) = match dst.container_id {
+            CONTAINER_CURSOR => (WINDOW_ID_UI, 0),
+            12 | 28 | 29 => (0, dst.slot as u64),
+            _ => return,
+        };
+        let packet = inventory_slot_nbt_packet(
+            window, slot, 0, Some(stack), side);
+        if let Some(player) = self.players.get(&addr) {
+            player.send_packet(packet);
+        }
+    }
+}
+
+impl Game {
+    /// Drop a block container's contents (explosion, setblock
+    /// destroy, anvil breaking, support removal): viewers are
+    /// closed, contents spill as item entities, stored furnace XP
+    /// pops out as orbs. Shulker/ender contents stay stored
+    /// (containers::break_block). Returns true if a container
+    /// entity existed at the position.
+    fn drop_container_contents(
+        &mut self,
+        pos: BlockPos,
+        dim: i32,
+    ) -> bool {
+        let cpos = containers::BlockPos::new(dim, pos.0, pos.1, pos.2);
+        if self.containers.get(&cpos).is_none() {
+            return false;
+        }
+        let viewers: Vec<SocketAddr> = self.open_containers.iter()
+            .filter(|(_, o)| o.pos == cpos)
+            .map(|(a, _)| *a)
+            .collect();
+        for viewer in viewers {
+            self.close_current_window(viewer);
+        }
+        let Some((entity, drops)) =
+            self.containers.break_block(&cpos)
+        else {
+            return false;
+        };
+        self.brew_fuel.remove(&cpos);
+        self.container_side.retain(|(_, p, _), _| *p != cpos);
+        for stack in drops {
+            if resolve_item_name(&stack.name).is_none() {
+                continue;
+            }
+            let velocity = [
+                self.rng.uniform(-0.05, 0.05),
+                0.15,
+                self.rng.uniform(-0.05, 0.05),
+            ];
+            self.spawn_item_entity(
+                ItemStack::new(stack.name, stack.count, stack.meta),
+                [pos.0 as f64 + 0.5, pos.1 as f64 + 0.5,
+                 pos.2 as f64 + 0.5],
+                velocity, 10, dim);
+        }
+        if entity.xp_stored >= 1.0 {
+            self.spawn_xp_orbs(
+                [pos.0 as f64 + 0.5, pos.1 as f64 + 0.5,
+                 pos.2 as f64 + 0.5],
+                entity.xp_stored as i32, dim);
+        }
+        true
+    }
+
+    /// A block at `pos` is being replaced by `new_name`: if it
+    /// held a container of a different kind, spill its contents
+    /// first. Same-kind swaps (furnace <-> lit furnace, anvil
+    /// degradation) keep contents. Also pops paintings/frames
+    /// whose support block this was.
+    fn on_block_replaced(
+        &mut self,
+        pos: BlockPos,
+        dim: i32,
+        new_name: &str,
+    ) {
+        let old_name =
+            self.world.block_name(pos.0, pos.1, pos.2, dim);
+        if old_name == new_name {
+            return;
+        }
+        let old_kind = ContainerKind::from_block(&old_name);
+        let new_kind = ContainerKind::from_block(new_name);
+        if old_kind.is_some() && old_kind != new_kind {
+            self.drop_container_contents(pos, dim);
+        }
+        if !entities::is_solid_block_name(new_name) {
+            self.pop_attached_at(pos, dim);
+        }
+    }
+
+    /// Paintings/frames attached to the block at `pos` pop off
+    /// and drop as items (vanilla support removal).
+    fn pop_attached_at(&mut self, pos: BlockPos, dim: i32) {
+        let idx = dim_idx(dim);
+        let mut popped: Vec<(i64, String, [f64; 3],
+                             Option<(String, u32, i32)>)> = Vec::new();
+        for mob in &self.dims[idx].mobs {
+            if mob.dead || !entities::is_attached_object(&mob.short)
+                || mob.attached_face < 0
+            {
+                continue;
+            }
+            let support = attached_support(mob);
+            if support == pos {
+                popped.push((
+                    mob.runtime_id, mob.short.clone(), mob.position,
+                    mob.displayed_item.clone()));
+            }
+        }
+        for (id, short, position, displayed) in popped {
+            self.remove_mob(dim, id);
+            let item = match short.as_str() {
+                "painting" => "minecraft:painting",
+                "glow_item_frame" => "minecraft:glow_item_frame",
+                _ => "minecraft:item_frame",
+            };
+            self.spawn_item_entity(
+                ItemStack::new(item, 1, 0), position,
+                [0.0, 0.1, 0.0], 10, dim);
+            if let Some((name, meta, _)) = displayed {
+                self.spawn_item_entity(
+                    ItemStack::new(name, 1, meta), position,
+                    [0.0, 0.1, 0.0], 10, dim);
+            }
+        }
+    }
+
+    /// Periodic support check for attached objects (covers block
+    /// changes that bypass on_block_replaced: commands, plugins,
+    /// worldgen edits).
+    fn tick_attached_support(&mut self) {
+        for dim in 0..3 {
+            let idx = dim_idx(dim);
+            let supports: Vec<BlockPos> = self.dims[idx].mobs
+                .iter()
+                .filter(|m| {
+                    !m.dead
+                        && entities::is_attached_object(&m.short)
+                        && m.attached_face >= 0
+                })
+                .map(|m| attached_support(m))
+                .collect();
+            for support in supports {
+                let name = self.world.block_name(
+                    support.0, support.1, support.2, dim);
+                if !entities::is_solid_block_name(&name) {
+                    self.pop_attached_at(support, dim);
+                }
+            }
+        }
+    }
+}
+
+/// Painting motives by size (width x height in blocks), vanilla.
+const PAINTING_MOTIVES: &[(&str, i32, i32)] = &[
+    ("Kebab", 1, 1), ("Aztec", 1, 1), ("Alban", 1, 1),
+    ("Aztec2", 1, 1), ("Bomb", 1, 1), ("Plant", 1, 1),
+    ("Wasteland", 1, 1),
+    ("Wanderer", 1, 2), ("Graham", 1, 2),
+    ("Pool", 2, 1), ("Courbet", 2, 1), ("Sunset", 2, 1),
+    ("Sea", 2, 1), ("Creeber", 2, 1),
+    ("Match", 2, 2), ("Bust", 2, 2), ("Stage", 2, 2),
+    ("Void", 2, 2), ("SkullAndRoses", 2, 2), ("Wither", 2, 2),
+    ("Fighters", 4, 2),
+    ("Skeleton", 4, 3), ("DonkeyKong", 4, 3),
+    ("Pointer", 4, 4), ("Pigscene", 4, 4), ("BurningSkull", 4, 4),
+];
+
+impl Game {
+    /// Largest painting motive fitting the wall at `pos` facing
+    /// `face` (support solid + front cells free), random among
+    /// that size. Clicked cell is the bottom-left anchor row.
+    fn pick_painting_motive(
+        &mut self,
+        pos: BlockPos,
+        face: i32,
+        dim: i32,
+    ) -> String {
+        // Horizontal axis along the wall.
+        let horiz = if matches!(face, 2 | 3) { (1, 0) } else { (0, 1) };
+        let off = FACE_OFFSETS[face as usize];
+        let fits = |w: i32, h: i32| -> bool {
+            for i in 0..w {
+                for j in 0..h {
+                    let cell = (
+                        pos.0 + horiz.0 * i,
+                        pos.1 + j,
+                        pos.2 + horiz.1 * i,
+                    );
+                    let support = self.world.block_name(
+                        cell.0, cell.1, cell.2, dim);
+                    if !entities::is_solid_block_name(&support) {
+                        return false;
+                    }
+                    let front = self.world.block_name(
+                        cell.0 + off.0, cell.1 + off.1,
+                        cell.2 + off.2, dim);
+                    if entities::is_solid_block_name(&front) {
+                        return false;
+                    }
+                }
+            }
+            true
+        };
+        let mut best_area = 0;
+        let mut candidates: Vec<&str> = Vec::new();
+        for (name, w, h) in PAINTING_MOTIVES {
+            if fits(*w, *h) {
+                let area = w * h;
+                if area > best_area {
+                    best_area = area;
+                    candidates = vec![name];
+                } else if area == best_area {
+                    candidates.push(name);
+                }
+            }
+        }
+        if candidates.is_empty() {
+            return "Kebab".to_string();
+        }
+        let pick = (self.rng.next_u64() as usize) % candidates.len();
+        candidates[pick].to_string()
+    }
+}
+
+/// Support block cell of an attached painting/frame: the cell
+/// behind its face.
+fn attached_support(mob: &Mob) -> BlockPos {
+    let off = FACE_OFFSETS[mob.attached_face as usize];
+    (
+        (mob.position[0] - off.0 as f64 * 0.5).floor() as i32,
+        (mob.position[1] - off.1 as f64 * 0.5).floor() as i32,
+        (mob.position[2] - off.2 as f64 * 0.5).floor() as i32,
+    )
+}
+
+impl Game {
+    /// On-fire metadata (SetActorData, flags key 0 bit 0) built
+    /// inline: packets::entity_metadata_bytes has no fire flag.
+    /// Sent to the player and broadcast to the dimension on
+    /// ignite/extinguish transitions.
+    fn broadcast_fire_state(&mut self, addr: SocketAddr) {
+        let (packet, dim) = {
+            let Some(player) = self.players.get(&addr) else {
+                return;
+            };
+            let mut flags: i64 =
+                (1 << 14) | (1 << 35) | (1i64 << 48) | (1i64 << 49);
+            if player.fire_ticks > 0 {
+                flags |= 1 << 0; // ON_FIRE
+            }
+            if player.state.sneaking {
+                flags |= 1 << 1;
+            }
+            if player.state.sprinting {
+                flags |= 1 << 3;
+            }
+            if matches!(player.state.gamemode, 1 | 3) {
+                flags |= 1 << 21;
+            }
+            if player.state.gamemode == 3 {
+                flags |= 1 << 5;
+            }
+            let mut meta = Writer::new();
+            meta.varuint(1);
+            meta.varuint(0); // FLAGS key
+            meta.varuint(7); // long type
+            meta.varint(flags);
+            let mut w = Writer::new();
+            w.packet(PK_SET_ACTOR_DATA);
+            w.varuint(player.runtime_id() as u64);
+            w.bytes(&meta.finish());
+            w.varuint(0);
+            w.varuint(0);
+            w.varuint(0);
+            (w.finish(), player.dimension)
+        };
+        self.broadcast(packet, None, Some(dim));
+    }
+
+    /// Ignite a player (Fire Aspect, lava, fire block, flame
+    /// projectile): never shortens an existing burn.
+    fn ignite_player(&mut self, addr: SocketAddr, ticks: i64) {
+        let ignited = self.players.get_mut(&addr)
+            .map(|p| p.ignite(ticks))
+            .unwrap_or(false);
+        if ignited {
+            self.broadcast_fire_state(addr);
+        }
+    }
+
+    /// Per-tick player fire state: burn damage 1 per 20 ticks,
+    /// extinguish in water / rain (sky-exposed) / fire
+    /// resistance, ignite standing in lava or fire blocks.
+    fn tick_player_fire(&mut self, addr: SocketAddr) {
+        let (pos, dim, gamemode, dead, spawned, fire_resistant) = {
+            let Some(player) = self.players.get(&addr) else {
+                return;
+            };
+            (
+                player.state.position,
+                player.dimension,
+                player.state.gamemode,
+                player.dead,
+                player.spawned,
+                player.effects.contains_key("fire_resistance"),
+            )
+        };
+        if !spawned || dead {
+            return;
+        }
+        let feet = (
+            pos.0.floor() as i32,
+            pos.1.floor() as i32,
+            pos.2.floor() as i32,
+        );
+        let block_at = |dy: i32| {
+            self.world.block_name(feet.0, feet.1 + dy, feet.2, dim)
+        };
+        let in_water = [block_at(0), block_at(1)].iter().any(|n| {
+            matches!(
+                n.as_str(),
+                "minecraft:water" | "minecraft:flowing_water"
+                    | "minecraft:bubble_column")
+        });
+        let in_lava = [block_at(0), block_at(1)].iter().any(|n| {
+            matches!(
+                n.as_str(),
+                "minecraft:lava" | "minecraft:flowing_lava")
+        });
+        let in_fire = [block_at(0), block_at(1)].iter().any(|n| {
+            matches!(
+                n.as_str(),
+                "minecraft:fire" | "minecraft:soul_fire")
+        });
+        // Rain extinguishes when sky-exposed (overworld only;
+        // biome dryness is not tracked, honest simplification).
+        let in_rain = dim == 0
+            && matches!(self.weather.as_str(), "rain" | "thunder")
+            && self.world.surface_height(feet.0, feet.2, dim)
+                <= feet.1;
+        if in_water || in_rain || fire_resistant
+            || matches!(gamemode, 1 | 3)
+        {
+            let was = self.players.get_mut(&addr)
+                .map(|p| p.extinguish())
+                .unwrap_or(false);
+            if was {
+                self.broadcast_fire_state(addr);
+            }
+            if !in_lava {
+                return;
+            }
+        }
+        if in_lava {
+            // Lava damage itself is applied by the environment
+            // damage path; here it (re)ignites for 15s vanilla.
+            self.ignite_player(addr, 300);
+        } else if in_fire {
+            self.ignite_player(addr, 160);
+        }
+        let mut burn_damage = false;
+        let mut extinguished = false;
+        if let Some(player) = self.players.get_mut(&addr) {
+            if player.fire_ticks > 0 {
+                player.fire_ticks -= 1;
+                if player.fire_ticks % 20 == 0 {
+                    burn_damage = true;
+                }
+                if player.fire_ticks <= 0 {
+                    extinguished = true;
+                }
+            }
+        }
+        if burn_damage {
+            self.damage_player(addr, 1.0, "on_fire");
+        }
+        if extinguished {
+            self.broadcast_fire_state(addr);
+        }
+    }
+}
+
+/// Shortest signed angle from `from` to `to` in degrees.
+fn angle_delta(from: f64, to: f64) -> f64 {
+    (to - from + 180.0).rem_euclid(360.0) - 180.0
+}
+
+impl Game {
+    /// Mount a player on a boat/minecart (SetActorLink to the
+    /// whole dimension; driver = link type 1, boat passenger = 2).
+    fn mount_vehicle(
+        &mut self,
+        addr: SocketAddr,
+        vehicle_id: i64,
+    ) -> bool {
+        let (dim, rider_id, already) = {
+            let Some(player) = self.players.get(&addr) else {
+                return false;
+            };
+            (player.dimension, player.runtime_id(), player.riding)
+        };
+        if already.is_some() {
+            return false;
+        }
+        let idx = dim_idx(dim);
+        let Some(mob) = self.dims[idx].mobs.iter()
+            .find(|m| m.runtime_id == vehicle_id && !m.dead)
+        else {
+            return false;
+        };
+        if !entities::is_vehicle(&mob.short) {
+            return false;
+        }
+        let seats = if mob.short.contains("boat") { 2 } else { 1 };
+        let riders = self.players.values()
+            .filter(|p| p.riding == Some(vehicle_id))
+            .count();
+        if riders >= seats {
+            return false;
+        }
+        let link_type = if riders == 0 { 1 } else { 2 };
+        if let Some(mob) = self.dims[idx].mobs.iter_mut()
+            .find(|m| m.runtime_id == vehicle_id)
+        {
+            if link_type == 1 {
+                mob.rider_id = Some(rider_id);
+            }
+        }
+        if let Some(player) = self.players.get_mut(&addr) {
+            player.riding = Some(vehicle_id);
+            player.fall_distance = 0.0;
+            player.state.velocity = (0.0, 0.0, 0.0);
+        }
+        let packet = set_actor_link_packet_d(
+            vehicle_id, rider_id, link_type, false);
+        self.broadcast(packet, None, Some(dim));
+        true
+    }
+
+    /// Dismount (sneak / leave-vehicle interact / death /
+    /// teleport): link removed, player placed beside the vehicle
+    /// with a small hop, vanilla-style.
+    fn dismount_vehicle(&mut self, addr: SocketAddr, hop: bool) {
+        let (vehicle_id, rider_id, dim) = {
+            let Some(player) = self.players.get(&addr) else {
+                return;
+            };
+            let Some(vehicle_id) = player.riding else {
+                return;
+            };
+            (vehicle_id, player.runtime_id(), player.dimension)
+        };
+        let idx = dim_idx(dim);
+        let vehicle_pos = self.dims[idx].mobs.iter()
+            .find(|m| m.runtime_id == vehicle_id)
+            .map(|m| m.position);
+        if let Some(mob) = self.dims[idx].mobs.iter_mut()
+            .find(|m| m.runtime_id == vehicle_id)
+        {
+            if mob.rider_id == Some(rider_id) {
+                mob.rider_id = None;
+            }
+        }
+        if let Some(player) = self.players.get_mut(&addr) {
+            player.riding = None;
+            player.vehicle_input = (0.0, 0.0);
+            if hop {
+                if let Some(vp) = vehicle_pos {
+                    // Step out to the side of the vehicle.
+                    let yaw = player.state.yaw as f64;
+                    let side = (
+                        (yaw.to_radians()).cos(),
+                        (yaw.to_radians()).sin(),
+                    );
+                    player.state.position = (
+                        vp[0] as f32 + side.0 as f32 * 1.2,
+                        vp[1] as f32 + 0.6,
+                        vp[2] as f32 + side.1 as f32 * 1.2,
+                    );
+                }
+                player.state.velocity = (0.0, 0.25, 0.0);
+                player.force_move_sync = true;
+                player.sync_state();
+                let pkt = move_player_packet(
+                    &player.state, 1, player.last_auth_tick);
+                player.send_packet(pkt);
+            }
+        }
+        let packet = set_actor_link_packet_d(
+            vehicle_id, rider_id, 0, false);
+        self.broadcast(packet, None, Some(dim));
+        self.broadcast_movement(addr, true);
+    }
+
+    /// Rail state at a cell: (rail_direction, powered).
+    fn rail_state(
+        &self,
+        x: i32,
+        y: i32,
+        z: i32,
+        dim: i32,
+    ) -> Option<(i64, bool)> {
+        let (name, runtime) = self.world.block(x, y, z, dim);
+        if !name.contains("rail") {
+            return None;
+        }
+        let mut direction = 0i64;
+        let mut powered = false;
+        if let Some((n, i)) = registry().by_hash.get(&runtime) {
+            if let Some(def) = registry().block(n) {
+                for (key, value) in def.state_keys.iter()
+                    .zip(def.states[*i].iter())
+                {
+                    match (key.as_str(), value) {
+                        ("rail_direction", StateValue::Int(v)) => {
+                            direction = *v;
+                        }
+                        ("rail_data_bit", StateValue::Int(v)) => {
+                            powered = *v != 0;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        Some((direction, powered))
+    }
+
+    /// Boat + minecart physics and rider seat sync, once per tick.
+    ///
+    /// Boat (Paper/PocketMine constants, simplified): buoyancy to
+    /// the water surface, water drag, rider forward thrust and
+    /// A/D turning, land friction. Minecart: rail-axis constrained
+    /// movement from rail_direction, powered-rail boost, slope
+    /// acceleration, rider push, off-rail gravity/friction.
+    fn tick_vehicles(&mut self) {
+        for dim in 0..3 {
+            let idx = dim_idx(dim);
+            let vehicle_ids: Vec<i64> = self.dims[idx].mobs.iter()
+                .filter(|m| !m.dead && entities::is_vehicle(&m.short))
+                .map(|m| m.runtime_id)
+                .collect();
+            for vehicle_id in vehicle_ids {
+                self.tick_one_vehicle(dim, vehicle_id);
+            }
+        }
+    }
+
+    fn tick_one_vehicle(&mut self, dim: i32, vehicle_id: i64) {
+        let idx = dim_idx(dim);
+        let Some(mob) = self.dims[idx].mobs.iter()
+            .find(|m| m.runtime_id == vehicle_id)
+            .cloned()
+        else {
+            return;
+        };
+        // Riders in mount order (driver first).
+        let mut riders: Vec<SocketAddr> = self.players.iter()
+            .filter(|(_, p)| {
+                p.riding == Some(vehicle_id) && p.dimension == dim
+            })
+            .map(|(a, _)| *a)
+            .collect();
+        riders.sort_by_key(|a| {
+            let rid = self.players.get(a)
+                .map(|p| p.runtime_id()).unwrap_or(0);
+            if Some(rid) == mob.rider_id { 0 } else { 1 }
+        });
+        let driver = riders.first().copied();
+        let (input_fwd, input_strafe, driver_yaw) = driver
+            .and_then(|a| self.players.get(&a))
+            .map(|p| (p.vehicle_input.0 as f64,
+                      p.vehicle_input.1 as f64,
+                      p.state.yaw as f64))
+            .unwrap_or((0.0, 0.0, mob.yaw));
+        let world = self.world.clone();
+        let mut pos = mob.position;
+        let mut vel = mob.velocity;
+        let mut yaw = mob.yaw;
+        let is_boat = mob.short.contains("boat");
+        let (width, height) =
+            entities::generic_entity_size(&mob.short);
+
+        if is_boat {
+            // Water surface in the boat's column.
+            let (bx, bz) =
+                (pos[0].floor() as i32, pos[2].floor() as i32);
+            let mut surface: Option<f64> = None;
+            for y in (pos[1].floor() as i32 - 3
+                ..=pos[1].floor() as i32 + 2).rev()
+            {
+                let name = world.block_name(bx, y, bz, dim);
+                if matches!(
+                    name.as_str(),
+                    "minecraft:water" | "minecraft:flowing_water")
+                {
+                    surface = Some(y as f64 + 0.875);
+                    break;
+                }
+            }
+            let in_water = surface
+                .map(|s| pos[1] < s + 0.1)
+                .unwrap_or(false);
+            if driver.is_some() {
+                // Turn toward the driver's look while rowing,
+                // A/D adds direct turning (Bedrock steering).
+                yaw += angle_delta(yaw, driver_yaw)
+                    * if input_fwd.abs() > 0.05 { 0.08 } else { 0.0 };
+                yaw += input_strafe * 2.5;
+                let fwd = (
+                    -yaw.to_radians().sin(),
+                    yaw.to_radians().cos(),
+                );
+                let thrust = if in_water { 0.035 } else { 0.008 };
+                vel[0] += fwd.0 * input_fwd * thrust;
+                vel[2] += fwd.1 * input_fwd * thrust;
+            }
+            // Drag: water is slippery, land is not.
+            let drag = if in_water { 0.92 } else { 0.72 };
+            vel[0] *= drag;
+            vel[2] *= drag;
+            // Cap near vanilla boat top speed (~8 m/s).
+            let speed = (vel[0] * vel[0] + vel[2] * vel[2]).sqrt();
+            if speed > 0.4 {
+                vel[0] *= 0.4 / speed;
+                vel[2] *= 0.4 / speed;
+            }
+            if let Some(surface) = surface.filter(|_| in_water) {
+                // Buoyancy: settle with the hull in the water.
+                let target = surface - 0.35;
+                vel[1] += (target - pos[1]) * 0.12;
+                vel[1] *= 0.7;
+            } else {
+                vel[1] = ((vel[1] - entities::GRAVITY)
+                    * (1.0 - entities::DRAG))
+                    .max(entities::TERMINAL_VELOCITY);
+            }
+        } else {
+            // Minecart.
+            let cell = (
+                pos[0].floor() as i32,
+                pos[1].floor() as i32,
+                pos[2].floor() as i32,
+            );
+            let rail = self.rail_state(cell.0, cell.1, cell.2, dim)
+                .map(|r| (cell.1, r))
+                .or_else(|| self.rail_state(
+                    cell.0, cell.1 - 1, cell.2, dim)
+                    .map(|r| (cell.1 - 1, r)));
+            if let Some((rail_y, (direction, powered))) = rail {
+                // Axis from rail_direction: 0/4/5 = north-south,
+                // 1/2/3 = east-west, 6-9 curves (pick by velocity).
+                let axis_x = match direction {
+                    1 | 2 | 3 => true,
+                    0 | 4 | 5 => false,
+                    _ => vel[0].abs() >= vel[2].abs(),
+                };
+                let mut speed =
+                    if axis_x { vel[0] } else { vel[2] };
+                // Rider push along the rail.
+                if driver.is_some() && input_fwd.abs() > 0.05 {
+                    let look = (
+                        -driver_yaw.to_radians().sin(),
+                        driver_yaw.to_radians().cos(),
+                    );
+                    let along = if axis_x { look.0 } else { look.1 };
+                    speed += input_fwd * along.signum() * 0.012;
+                }
+                // Powered rail boost / brake (vanilla).
+                let rail_name = world.block_name(
+                    cell.0, rail_y, cell.2, dim);
+                if rail_name.contains("powered_rail") {
+                    if powered {
+                        if speed.abs() < 0.02 && driver.is_some() {
+                            let look = (
+                                -driver_yaw.to_radians().sin(),
+                                driver_yaw.to_radians().cos(),
+                            );
+                            let along = if axis_x {
+                                look.0
+                            } else {
+                                look.1
+                            };
+                            speed = along.signum() * 0.05;
+                        }
+                        speed += speed.signum() * 0.06;
+                    } else {
+                        speed *= 0.5; // unpowered: brake
+                    }
+                }
+                // Slope acceleration on ascending rails.
+                match direction {
+                    2 => speed += 0.008, // ascending east
+                    3 => speed -= 0.008, // ascending west
+                    5 => speed += 0.008, // ascending south
+                    4 => speed -= 0.008, // ascending north
+                    _ => {}
+                }
+                speed *= if riders.is_empty() { 0.96 } else { 0.995 };
+                speed = speed.clamp(-0.4, 0.4); // 8 m/s vanilla
+                if axis_x {
+                    vel[0] = speed;
+                    vel[2] *= 0.5;
+                    // Centre on the rail.
+                    pos[2] += (cell.2 as f64 + 0.5 - pos[2]) * 0.3;
+                    yaw = if speed >= 0.0 { 270.0 } else { 90.0 };
+                } else {
+                    vel[2] = speed;
+                    vel[0] *= 0.5;
+                    pos[0] += (cell.0 as f64 + 0.5 - pos[0]) * 0.3;
+                    yaw = if speed >= 0.0 { 0.0 } else { 180.0 };
+                }
+                // Sit on the rail (step-up handles slopes).
+                let target_y = rail_y as f64 + 0.0625;
+                if pos[1] < target_y {
+                    pos[1] = target_y;
+                }
+                vel[1] = vel[1].max(-0.1);
+                if pos[1] <= target_y + 0.01 {
+                    vel[1] = 0.0;
+                }
+            } else {
+                vel[1] = ((vel[1] - entities::GRAVITY)
+                    * (1.0 - entities::DRAG))
+                    .max(entities::TERMINAL_VELOCITY);
+                vel[0] *= 0.85;
+                vel[2] *= 0.85;
+                if driver.is_some() && input_fwd.abs() > 0.05 {
+                    let fwd = (
+                        -driver_yaw.to_radians().sin(),
+                        driver_yaw.to_radians().cos(),
+                    );
+                    vel[0] += fwd.0 * input_fwd * 0.01;
+                    vel[2] += fwd.1 * input_fwd * 0.01;
+                }
+            }
+        }
+
+        let mv = entities::move_with_collision(
+            &*world, dim, pos, vel, height, width,
+            true, 1.0, false);
+        pos = mv.position;
+        if mv.hit_x {
+            vel[0] = 0.0;
+        }
+        if mv.hit_z {
+            vel[2] = 0.0;
+        }
+        if mv.hit_down && vel[1] < 0.0 {
+            vel[1] = 0.0;
+        }
+        let on_ground = mv.hit_down;
+        let moved = entities::dist(pos, mob.position) > 0.0005
+            || angle_delta(mob.yaw, yaw).abs() > 0.05;
+        if let Some(m) = self.dims[idx].mobs.iter_mut()
+            .find(|m| m.runtime_id == vehicle_id)
+        {
+            m.position = pos;
+            m.velocity = vel;
+            m.yaw = yaw.rem_euclid(360.0);
+            m.head_yaw = m.yaw;
+            m.on_ground = on_ground;
+            m.age += 1;
+        }
+        if moved {
+            let packet = move_actor_absolute_raw(
+                vehicle_id,
+                (pos[0] as f32,
+                 pos[1] as f32
+                     + entity_wire_y_offset(&mob.kind),
+                 pos[2] as f32),
+                on_ground,
+                0.0,
+                yaw as f32,
+                yaw as f32,
+            );
+            self.broadcast_to_seers(vehicle_id, packet);
+        }
+        // Seat sync: rider feet at the seat offset, rotated by
+        // vehicle yaw (driver front, boat passenger behind).
+        for (seat, rider_addr) in riders.iter().enumerate() {
+            let back = if is_boat {
+                if seat == 0 { -0.2 } else { 0.55 }
+            } else {
+                0.0
+            };
+            let fwd = (
+                -yaw.to_radians().sin(),
+                yaw.to_radians().cos(),
+            );
+            let seat_pos = (
+                (pos[0] - fwd.0 * back) as f32,
+                pos[1] as f32 + 0.35,
+                (pos[2] - fwd.1 * back) as f32,
+            );
+            if let Some(player) = self.players.get_mut(rider_addr) {
+                player.state.position = seat_pos;
+                player.state.velocity =
+                    (vel[0] as f32, vel[1] as f32, vel[2] as f32);
+                player.state.on_ground = on_ground;
+                player.fall_distance = 0.0;
+            }
+            self.broadcast_movement(*rider_addr, false);
         }
     }
 }
@@ -3381,7 +7454,44 @@ impl Game {
             self.stop_break(addr, Some(pos));
         }
         self.swing_arm(addr);
+        // Container contents drop with the block (shulker/ender keep
+        // theirs, per containers::break_block); viewers are closed.
+        // Contents drop even in creative / doTileDrops=false, as in
+        // vanilla; furnace stored XP pops out as orbs.
+        let cpos = containers::BlockPos::new(dim, pos.0, pos.1, pos.2);
+        let viewers: Vec<SocketAddr> = self.open_containers.iter()
+            .filter(|(_, o)| o.pos == cpos)
+            .map(|(a, _)| *a)
+            .collect();
+        for viewer in viewers {
+            self.close_current_window(viewer);
+        }
+        let container_drops = self.containers.break_block(&cpos)
+            .map(|(entity, drops)| (entity.xp_stored, drops));
         self.set_block_broadcast(pos, dim, "minecraft:air", air_hash());
+        if let Some((xp_stored, drops)) = container_drops {
+            for stack in drops {
+                if resolve_item_name(&stack.name).is_none() {
+                    continue;
+                }
+                let velocity = [
+                    self.rng.uniform(-0.05, 0.05),
+                    0.15,
+                    self.rng.uniform(-0.05, 0.05),
+                ];
+                self.spawn_item_entity(
+                    ItemStack::new(stack.name, stack.count, stack.meta),
+                    [pos.0 as f64 + 0.5, pos.1 as f64 + 0.5,
+                     pos.2 as f64 + 0.5],
+                    velocity, 10, dim);
+            }
+            if xp_stored >= 1.0 {
+                self.spawn_xp_orbs(
+                    [pos.0 as f64 + 0.5, pos.1 as f64 + 0.5,
+                     pos.2 as f64 + 0.5],
+                    xp_stored as i32, dim);
+            }
+        }
         if name == "minecraft:obsidian" || name == "minecraft:portal" {
             for (dx, dy, dz) in FACE_OFFSETS {
                 let neighbour = (pos.0 + dx, pos.1 + dy, pos.2 + dz);
@@ -3711,17 +7821,177 @@ impl Game {
             }
             return false;
         }
-        if (INTERACTIVE_BLOCKS.contains(&clicked_name.as_str())
-            || clicked_name.ends_with("_shulker_box"))
-            && !sneaking
-        {
-            // Block containers are not implemented; roll back prediction.
-            self.resync_blocks(addr, pos);
-            return false;
+        if !sneaking {
+            // Block containers open for real (ContainerOpen with the
+            // block position + InventoryContent). Campfire and
+            // chiseled bookshelf have slots but no window in vanilla
+            // (items are placed by hand), so they fall through.
+            if let Some(kind) = ContainerKind::from_block(&clicked_name) {
+                if kind.slot_count() > 0
+                    && !matches!(kind, ContainerKind::Campfire
+                                 | ContainerKind::ChiseledBookshelf)
+                {
+                    return self.open_container(addr, pos, dim, kind);
+                }
+            }
+            if INTERACTIVE_BLOCKS.contains(&clicked_name.as_str())
+                || clicked_name.ends_with("_shulker_box")
+            {
+                // Interactive but not a container we open (bed,
+                // beehive, composter, cauldron, fletching table...):
+                // roll back prediction.
+                self.resync_blocks(addr, pos);
+                return false;
+            }
         }
         let Some(held_name) = held_name else {
             return false;
         };
+        // Spawn eggs: spawn the mob in the cell next to the clicked
+        // face (or in the clicked cell if it is replaceable, e.g.
+        // water), consuming one egg outside creative.
+        if let Some(entity) =
+            inventory::gameplay::spawn_egg_entity(&held_name)
+        {
+            let target = if is_replaceable(&clicked_name) {
+                pos
+            } else {
+                let off = FACE_OFFSETS[face as usize];
+                (pos.0 + off.0, pos.1 + off.1, pos.2 + off.2)
+            };
+            let id = self.spawn_mob(
+                &entity,
+                [target.0 as f64 + 0.5, target.1 as f64,
+                 target.2 as f64 + 0.5],
+                dim, false, false, None, Some(true));
+            if id != 0 {
+                self.consume_one_held(addr);
+                return true;
+            }
+            self.resync_blocks(addr, pos);
+            return false;
+        }
+        // Entity-placing items (armor stand, boats, minecarts,
+        // paintings/frames, end crystal): these are not blocks, so
+        // item_to_block_name returns None and placement used to
+        // silently resync. Spawn via the mob/entity path with
+        // vanilla attachment: paintings/frames stick to the
+        // clicked face (no gravity, pop off if support goes),
+        // minecarts snap onto rails, boats float via tick_vehicles.
+        if let Some(entity) =
+            inventory::gameplay::entity_place_item(&held_name)
+        {
+            let short = held_name.rsplit(':').next().unwrap_or("");
+            let kind: &str = match entity.as_str() {
+                // Keep the exact minecart variant; boats collapse to
+                // the generic boat entity (wood variant not modelled).
+                "minecart" | "chest_minecart" | "hopper_minecart"
+                | "tnt_minecart" | "command_block_minecart" => short,
+                "item_frame" => "item_frame",
+                "glow_item_frame" => "glow_item_frame",
+                other => other,
+            };
+            let attached = entity == "painting"
+                || entity.ends_with("item_frame");
+            // Paintings need a wall; frames any solid face.
+            if attached {
+                let support_ok = entities::is_solid_block_name(
+                    &clicked_name)
+                    && (entity != "painting" || (2..=5).contains(&face));
+                if !support_ok {
+                    self.resync_blocks(addr, pos);
+                    return false;
+                }
+            }
+            let player_yaw = self.players.get(&addr)
+                .map(|p| p.state.yaw).unwrap_or(0.0);
+            let (position, yaw) = if entity == "armor_stand" {
+                let (p, snapped) =
+                    inventory::gameplay::armor_stand_placement(
+                        [pos.0, pos.1, pos.2], face, player_yaw);
+                (p, snapped)
+            } else if attached {
+                let off = FACE_OFFSETS[face as usize];
+                let yaw = match face {
+                    2 => 180.0, // north
+                    3 => 0.0,   // south
+                    4 => 90.0,  // west
+                    5 => 270.0, // east
+                    _ => player_yaw as f64,
+                };
+                ([pos.0 as f64 + 0.5 + off.0 as f64 * 0.56,
+                  pos.1 as f64 + 0.5 + off.1 as f64 * 0.56,
+                  pos.2 as f64 + 0.5 + off.2 as f64 * 0.56],
+                 yaw as f32)
+            } else {
+                let target = if is_replaceable(&clicked_name) {
+                    pos
+                } else {
+                    let off = FACE_OFFSETS[face as usize];
+                    (pos.0 + off.0, pos.1 + off.1, pos.2 + off.2)
+                };
+                // Minecart snaps onto the rail it was placed on.
+                let rail_y = if kind.contains("minecart") {
+                    [target, pos].iter()
+                        .find(|c| self.world.block_name(
+                            c.0, c.1, c.2, dim).contains("rail"))
+                        .map(|c| (c.0, c.1, c.2))
+                } else {
+                    None
+                };
+                match rail_y {
+                    Some(c) => (
+                        [c.0 as f64 + 0.5, c.1 as f64 + 0.0625,
+                         c.2 as f64 + 0.5],
+                        player_yaw),
+                    None => (
+                        [target.0 as f64 + 0.5, target.1 as f64,
+                         target.2 as f64 + 0.5],
+                        player_yaw),
+                }
+            };
+            let cell = (position[0].floor() as i32,
+                        position[1].floor() as i32,
+                        position[2].floor() as i32);
+            if entities::is_solid_block_name(
+                &self.world.block_name(cell.0, cell.1, cell.2, dim))
+                && !attached
+            {
+                self.resync_blocks(addr, pos);
+                return false;
+            }
+            let motive = if entity == "painting" {
+                self.pick_painting_motive(pos, face as i32, dim)
+            } else {
+                String::new()
+            };
+            let id = self.spawn_mob(
+                kind, position, dim, false, false, None, Some(true));
+            if id != 0 {
+                if let Some(mob) = self.dims[dim_idx(dim)].mobs
+                    .iter_mut().find(|m| m.runtime_id == id)
+                {
+                    mob.yaw = yaw as f64;
+                    mob.head_yaw = yaw as f64;
+                    if attached {
+                        mob.attached_face = face as i32;
+                        mob.no_gravity = true;
+                        mob.velocity = [0.0; 3];
+                        mob.motive = motive;
+                        if face == 1 {
+                            mob.pitch = -90.0; // floor frame
+                        } else if face == 0 {
+                            mob.pitch = 90.0; // ceiling frame
+                        }
+                    }
+                }
+                self.sync_mob_visibility(dim);
+                self.consume_one_held(addr);
+                return true;
+            }
+            self.resync_blocks(addr, pos);
+            return false;
+        }
         let Some(mut block_name) = inventory::item_to_block_name(&held_name) else {
             self.resync_blocks(addr, pos);
             return false;
@@ -3834,6 +8104,21 @@ impl Game {
         if let Some((cell, ps)) = partner {
             let runtime = registry().runtime_id(&block_name, &ps);
             self.set_block_broadcast(cell, dim, &block_name, runtime);
+        }
+        // Placing a container block creates its block entity right
+        // away (chests pair into double chests; a hopper's output
+        // faces the block it was placed against).
+        if let Some(kind) = ContainerKind::from_block(&block_name) {
+            let cpos = containers::BlockPos::new(
+                dim, target.0, target.1, target.2);
+            let e = self.containers.get_or_create(kind, cpos);
+            if kind == ContainerKind::Hopper {
+                e.facing = FACE_OFFSETS[opposite_face(face) as usize];
+            }
+            if matches!(kind, ContainerKind::Chest
+                        | ContainerKind::TrappedChest) {
+                self.containers.try_pair_chest(cpos);
+            }
         }
         self.consume_held_for_place(addr, &held_name);
         true
@@ -4461,11 +8746,32 @@ impl Game {
                 .get("resistance")
                 .map(|(a, _)| a + 1)
                 .unwrap_or(0);
-            let dealt = entities::damage_player_amount(
-                amount,
-                player.inv.armor_points(),
-                resistance,
-            );
+            // Vanilla armor + toughness + enchantment EPF via
+            // inventory/gameplay. Fall/starve/wither/drown/freeze/
+            // worldborder/ender-pearl bypass armor points (feather
+            // falling EPF still applies to fall).
+            let dealt = match cause {
+                "fall" => inventory::gameplay::damage_after_armor(
+                    amount, 0, 0.0,
+                    player.inv.protection_epf_total("fall"),
+                    resistance),
+                // Fire/lava bypass armor points; Fire Protection
+                // EPF still applies (vanilla).
+                "fire" | "lava" | "on_fire" | "in_fire" => {
+                    inventory::gameplay::damage_after_armor(
+                        amount, 0, 0.0,
+                        player.inv.protection_epf_total("fire"),
+                        resistance)
+                }
+                "starve" | "wither" | "drown" | "drowning"
+                | "freeze" | "freezing" | "worldborder"
+                | "ender_pearl" | "void" | "magic" => {
+                    inventory::gameplay::damage_after_armor(
+                        amount, 0, 0.0, 0, resistance)
+                }
+                _ => player.inv.damage_after_armor(
+                    amount, cause, resistance),
+            };
             if dealt <= 0.0 {
                 return 0.0;
             }
@@ -4488,6 +8794,14 @@ impl Game {
             (dealt, dead, player.dimension)
         };
         let _ = dim;
+        // Lava/fire-block damage ignites (burn state + visuals).
+        if !dead {
+            match cause {
+                "lava" => self.ignite_player(addr, 300),
+                "fire" | "in_fire" => self.ignite_player(addr, 160),
+                _ => {}
+            }
+        }
         self.fire_plugin_after("entity.damage", json!({
             "entity": self.plugin_player_json(addr),
             "is_player": true, "amount": dealt, "cause": cause,
@@ -4516,6 +8830,11 @@ impl Game {
     }
 
     fn kill_player(&mut self, addr: SocketAddr, message: Option<String>) {
+        self.dismount_vehicle(addr, false);
+        if let Some(player) = self.players.get_mut(&addr) {
+            player.fire_ticks = 0;
+        }
+        self.close_current_window(addr);
         let keep_inventory = self.gamerule_bool("keepinventory", false);
         let (drops, dim, pos, username) = {
             let Some(player) = self.players.get_mut(&addr) else {
@@ -4656,6 +8975,7 @@ impl Game {
     }
 
     fn teleport(&mut self, addr: SocketAddr, position: Vec3, yaw: Option<f32>, pitch: Option<f32>) {
+        self.dismount_vehicle(addr, false);
         let world = self.world.clone();
         {
             let Some(player) = self.players.get_mut(&addr) else {
@@ -4784,6 +9104,11 @@ impl Game {
         {
             let player = self.players.get_mut(&addr).unwrap();
             player.sync_state();
+            // Own skin again after PLAYER_SPAWN, same as join: the
+            // dimension change recreates the local player, and
+            // without a fresh PlayerList entry it falls back to the
+            // default skin until the pause menu reloads it.
+            packets.push(player_list_packet(&player.state));
             packets.push(move_player_packet(&player.state, 2, player.last_auth_tick));
             packets.push(set_actor_motion_packet(runtime, (0.0, 0.0, 0.0)));
             packets.push(set_time_packet(self.time_of_day));
@@ -5344,11 +9669,17 @@ impl Game {
             }
             self.tick_vitals(*addr);
             self.tick_effects(*addr);
+            self.tick_player_fire(*addr);
             self.tick_worldborder(*addr);
             self.tick_portals(*addr);
         }
         self.flush_all_chunk_queues(self.config().chunk_send_budget);
         self.tick_entities();
+        self.tick_vehicles();
+        if self.total_ticks % 20 == 0 {
+            self.tick_attached_support();
+        }
+        self.tick_containers();
         self.tick_weather_cycle();
         self.tick_autosave();
         if !self.scheduled.is_empty() {
@@ -6162,6 +10493,10 @@ impl Game {
                 name,
                 dimension,
             } => {
+                // Explosions / zombie doors / fire spread removing
+                // a container spill its contents (vanilla), and
+                // attached paintings/frames pop off.
+                self.on_block_replaced((x, y, z), dimension, &name);
                 let runtime = registry().runtime_id(&name, &[]);
                 self.set_block_broadcast((x, y, z), dimension, &name, runtime);
             }
@@ -6419,7 +10754,9 @@ impl Game {
             }
         }
         let id = self.next_runtime_id();
-        let mob = entities::spawn_mob(id, kind, position, dim, natural, baby, size, persistent);
+        let mob = entities::spawn_mob_difficulty(
+            id, kind, position, dim, natural, baby, size, persistent,
+            self.difficulty);
         self.dims[dim_idx(dim)].mobs.push(mob);
         self.sync_mob_visibility(dim);
         self.fire_plugin_after("entity.spawn", json!({
@@ -6445,17 +10782,22 @@ impl Game {
     /// AddActor at <=96 blocks, RemoveActor at >112 (hysteresis).
     fn sync_mob_visibility(&mut self, dim: i32) {
         let vis_distance = self.config().entity_visibility_distance;
-        let mobs: Vec<(i64, [f64; 3], String, Vec<u8>)> = self.dims[dim_idx(dim)]
+        // AddActor plus spawn-equipment packets (bow/armor/...),
+        // sent together when a mob becomes visible.
+        let mobs: Vec<(i64, [f64; 3], String, Vec<Vec<u8>>)> =
+            self.dims[dim_idx(dim)]
             .mobs
             .iter()
             .filter(|m| !m.dead)
             .map(|m| {
-                (
-                    m.runtime_id,
-                    m.position,
-                    m.short.clone(),
-                    add_actor_packet(&m.actor_state()),
-                )
+                // Paintings spawn via AddPainting, not AddActor.
+                let mut packets = if m.short == "painting" {
+                    vec![add_painting_packet(m)]
+                } else {
+                    vec![add_actor_packet(&m.actor_state())]
+                };
+                packets.extend(m.equipment_packets());
+                (m.runtime_id, m.position, m.short.clone(), packets)
             })
             .collect();
         for player in self.players.values_mut() {
@@ -6472,12 +10814,14 @@ impl Game {
                 player.state.position.1 as f64,
                 player.state.position.2 as f64,
             ];
-            for (id, mpos, short, packet) in &mobs {
+            for (id, mpos, short, packets) in &mobs {
                 let seen = player.seen_mobs.contains(id);
                 if short == "ender_dragon" || short == "ender_crystal" {
                     if !seen {
                         player.seen_mobs.insert(*id);
-                        player.send_packet(packet.clone());
+                        for packet in packets {
+                            player.send_packet(packet.clone());
+                        }
                     }
                     continue;
                 }
@@ -6486,7 +10830,9 @@ impl Game {
                     dist, seen, vis_distance) {
                     Some(true) => {
                         player.seen_mobs.insert(*id);
-                        player.send_packet(packet.clone());
+                        for packet in packets {
+                            player.send_packet(packet.clone());
+                        }
                     }
                     Some(false) => {
                         player.seen_mobs.remove(id);
@@ -6503,19 +10849,135 @@ impl Game {
             Some(p) => p.view(),
             None => return,
         };
-        // PvP: target is another player (pvp toggle + gamerule).
+        // PvP: target is another player (pvp toggle + gamerule,
+        // reach/dimension/gamemode validation, vanilla melee:
+        // weapon + sharpness etc. + strength/weakness + crit,
+        // knockback incl. Knockback enchant + sprint bonus,
+        // Fire Aspect ignites the target).
         if let Some(target) = self.addr_by_runtime(mob_id) {
             if target != addr {
                 let cfg = self.config();
-                if cfg.pvp && self.gamerule_bool("pvp", true) {
-                    let damage = view.held_item.as_deref()
-                        .and_then(entities::weapon_damage)
-                        .unwrap_or(1.0);
+                let pvp_enabled =
+                    cfg.pvp && self.gamerule_bool("pvp", true);
+                let (attacker, target_view) = match (
+                    self.players.get(&addr),
+                    self.players.get(&target),
+                ) {
+                    (Some(a), Some(t)) => (
+                        (a.state.position, a.dimension,
+                         a.state.gamemode, a.dead,
+                         a.state.velocity, a.state.on_ground,
+                         a.state.sprinting,
+                         a.inv.held_enchantments()),
+                        (t.state.position, t.dimension,
+                         t.state.gamemode, t.dead),
+                    ),
+                    _ => return,
+                };
+                let (apos, adim, amode, adead, avel, aground,
+                     asprint, enchants) = attacker;
+                let (tpos, tdim, tmode, tdead) = target_view;
+                let apos3 = [apos.0 as f64, apos.1 as f64, apos.2 as f64];
+                let tpos3 = [tpos.0 as f64, tpos.1 as f64, tpos.2 as f64];
+                if inventory::gameplay::can_attack_player(
+                    apos3, adim, amode, adead,
+                    tpos3, tdim, tmode, tdead, pvp_enabled)
+                {
+                    let critical = !aground && avel.1 < 0.0;
+                    let result = inventory::gameplay::melee_attack(
+                        view.held_item.as_deref(),
+                        &enchants,
+                        critical,
+                        asprint,
+                        view.strength,
+                        view.weakness,
+                        "player",
+                    );
                     self.swing_arm(addr);
-                    self.damage_player(target, damage, "player");
+                    let dealt = self.damage_player(
+                        target, result.damage, "player");
+                    if dealt > 0.0 {
+                        self.knockback_player(
+                            target, apos3, result.knockback);
+                        if result.fire_ticks > 0 {
+                            self.ignite_player(
+                                target, result.fire_ticks);
+                        }
+                        if amode == 0 {
+                            self.damage_held(addr, 1);
+                        }
+                    }
                 }
                 return;
             }
+        }
+        // Vehicles / paintings / frames: vanilla pop-off rules
+        // instead of mob combat (frame drops its item first,
+        // second hit drops the frame; creative breaks instantly;
+        // boat/minecart drop as items, riders dismount).
+        let special = self.dims[dim_idx(dim)].mobs.iter()
+            .find(|m| m.runtime_id == mob_id && !m.dead)
+            .filter(|m| entities::is_vehicle(&m.short)
+                || entities::is_attached_object(&m.short))
+            .map(|m| (m.short.clone(), m.position,
+                      m.displayed_item.clone()));
+        if let Some((short, position, displayed)) = special {
+            self.swing_arm(addr);
+            let creative = view.gamemode == 1;
+            if entities::is_attached_object(&short)
+                && displayed.is_some() && !creative
+            {
+                if let Some(mob) = self.dims[dim_idx(dim)]
+                    .mobs.iter_mut()
+                    .find(|m| m.runtime_id == mob_id)
+                {
+                    mob.displayed_item = None;
+                }
+                let (name, meta, _) = displayed.unwrap();
+                self.spawn_item_entity(
+                    ItemStack::new(name, 1, meta), position,
+                    [0.0, 0.1, 0.0], 10, dim);
+                let packets = self.dims[dim_idx(dim)].mobs.iter()
+                    .find(|m| m.runtime_id == mob_id)
+                    .map(|m| m.equipment_packets())
+                    .unwrap_or_default();
+                for packet in packets {
+                    self.broadcast_to_seers(mob_id, packet);
+                }
+                return;
+            }
+            // Dismount riders before the vehicle disappears.
+            let riders: Vec<SocketAddr> = self.players.iter()
+                .filter(|(_, p)| p.riding == Some(mob_id))
+                .map(|(a, _)| *a)
+                .collect();
+            for rider in riders {
+                self.dismount_vehicle(rider, false);
+            }
+            self.remove_mob(dim, mob_id);
+            if !creative {
+                // Minecart variants keep their item name; boat
+                // wood variant was collapsed at placement.
+                let item = match short.as_str() {
+                    "painting" => "minecraft:painting".to_string(),
+                    "glow_item_frame" =>
+                        "minecraft:glow_item_frame".to_string(),
+                    "item_frame" => "minecraft:item_frame".to_string(),
+                    "chest_boat" | "chest_raft" =>
+                        "minecraft:chest_boat".to_string(),
+                    "boat" | "raft" => "minecraft:boat".to_string(),
+                    other => format!("minecraft:{}", other),
+                };
+                self.spawn_item_entity(
+                    ItemStack::new(item, 1, 0), position,
+                    [0.0, 0.1, 0.0], 10, dim);
+                if let Some((name, meta, _)) = displayed {
+                    self.spawn_item_entity(
+                        ItemStack::new(name, 1, meta), position,
+                        [0.0, 0.1, 0.0], 10, dim);
+                }
+            }
+            return;
         }
         let ctx = self.tick_context();
         let world = self.world.clone();
@@ -6542,6 +11004,61 @@ impl Game {
             Some(p) => p.view(),
             None => return,
         };
+        // Boat/minecart: mount (SetActorLink + seat sync).
+        let special = self.dims[dim_idx(dim)].mobs.iter()
+            .find(|m| m.runtime_id == mob_id && !m.dead)
+            .filter(|m| entities::is_vehicle(&m.short)
+                || matches!(m.short.as_str(),
+                    "item_frame" | "glow_item_frame"))
+            .map(|m| (m.short.clone(), m.displayed_item.clone()));
+        if let Some((short, displayed)) = special {
+            if entities::is_vehicle(&short) {
+                self.mount_vehicle(addr, mob_id);
+                return;
+            }
+            // Item frame: place held item, or rotate displayed.
+            match displayed {
+                None => {
+                    let held = self.players.get(&addr)
+                        .and_then(|p| p.inv.held_item().cloned());
+                    if let Some(stack) = held {
+                        if let Some(mob) = self.dims[dim_idx(dim)]
+                            .mobs.iter_mut()
+                            .find(|m| m.runtime_id == mob_id)
+                        {
+                            mob.displayed_item = Some((
+                                stack.name.clone(),
+                                stack.meta as u32, 0));
+                        }
+                        if view.gamemode != 1 {
+                            let name = stack.name.clone();
+                            self.consume_held_for_place(addr, &name);
+                        }
+                    }
+                }
+                Some((name, meta, rotation)) => {
+                    if let Some(mob) = self.dims[dim_idx(dim)]
+                        .mobs.iter_mut()
+                        .find(|m| m.runtime_id == mob_id)
+                    {
+                        mob.displayed_item = Some((
+                            name, meta, (rotation + 1) % 8));
+                    }
+                }
+            }
+            let packets = self.dims[dim_idx(dim)].mobs.iter()
+                .find(|m| m.runtime_id == mob_id)
+                .map(|m| {
+                    let mut p = m.equipment_packets();
+                    p.push(mob_data_packet(m));
+                    p
+                })
+                .unwrap_or_default();
+            for packet in packets {
+                self.broadcast_to_seers(mob_id, packet);
+            }
+            return;
+        }
         let ctx = self.tick_context();
         let events = {
             let Some(mob) = self.dims[dim_idx(dim)]
@@ -6583,6 +11100,8 @@ impl CommandWorld for CmdCtx<'_> {
         name: &str,
         states: &[(String, String)],
     ) -> i32 {
+        // /setblock destroy semantics: container contents spill.
+        self.game.on_block_replaced(pos, dimension, name);
         let runtime = commands::block_runtime_for(name, states);
         self.game
             .world
@@ -6595,6 +11114,7 @@ impl CommandWorld for CmdCtx<'_> {
         name: &str,
         runtime_id: i32,
     ) -> i32 {
+        self.game.on_block_replaced(pos, dimension, name);
         self.game
             .world
             .set_block(pos.0, pos.1, pos.2, dimension, name, runtime_id)
@@ -7139,8 +11659,23 @@ impl Game {
                     player.send_batch(packets);
                 }
             }
-            Effect::EnchantHeld { .. } => {
-                // No enchantment storage (matches Python partial).
+            Effect::EnchantHeld { target, enchantment, level } => {
+                // Real enchantment storage (inventory side table);
+                // applicability/conflicts enforced like vanilla
+                // /enchant. Tooltip NBT is not encoded yet, so the
+                // glint/tooltip may not show client-side.
+                if let Some(addr) = self.addr_by_runtime(target as i64) {
+                    let result = self.players.get_mut(&addr)
+                        .map(|p| p.inv.enchant_held(
+                            &enchantment, level, false));
+                    match result {
+                        Some(Ok(())) => self.sync_inventory(addr),
+                        Some(Err(e)) => log_line(format!(
+                            "[enchant] {} {} {} failed: {}",
+                            addr, enchantment, level, e)),
+                        None => {}
+                    }
+                }
             }
             Effect::SetXp { target, total } => {
                 if let Some(addr) = self.addr_by_runtime(target as i64) {
@@ -7944,5 +12479,188 @@ impl Game {
                 player.runtime_id(),
             ));
         }
+    }
+}
+
+#[cfg(test)]
+mod worker_d_tests {
+    use super::*;
+
+    fn stack(name: &str, count: i32) -> ItemStack {
+        ItemStack::new(name, count, 0)
+    }
+
+    #[test]
+    fn container_set_data_bytes() {
+        // Window 7, key 0 (smelt progress), value 100:
+        // packet id varuint 0x33, u8 window, varint key, varint value
+        // (zigzag: 100 -> 200 = 0xC8 0x01).
+        let pkt = container_set_data_packet(7, 0, 100);
+        assert_eq!(pkt, vec![0x33, 7, 0, 0xC8, 0x01]);
+        let pkt = container_set_data_packet(3, 2, 20);
+        assert_eq!(pkt, vec![0x33, 3, 4, 40]);
+    }
+
+    #[test]
+    fn crafting_grid_slot_mapping() {
+        // 3x3 table: UI slots 32-40 and direct 0-8 both map to
+        // grid cells; output preview 14 is read-only.
+        for slot in 0..9u8 {
+            assert_eq!(
+                Game::container_slot_index(
+                    ContainerKind::CraftingTable, 13, slot),
+                Some(Some(slot as usize)));
+            assert_eq!(
+                Game::container_slot_index(
+                    ContainerKind::CraftingTable, 13, slot + 32),
+                Some(Some(slot as usize)));
+        }
+        assert_eq!(
+            Game::container_slot_index(
+                ContainerKind::CraftingTable, 14, 0),
+            Some(None));
+        // No table open: crafting_input is player-side (2x2 grid
+        // slots 28-31 handled by inventory::resolve_slot).
+        assert_eq!(
+            Game::container_slot_index(
+                ContainerKind::Chest, 13, 28),
+            None);
+        // Station previews are read-only slots.
+        assert_eq!(
+            Game::container_slot_index(ContainerKind::Anvil, 2, 0),
+            Some(None));
+        assert_eq!(
+            Game::container_slot_index(
+                ContainerKind::Grindstone, 52, 0),
+            Some(None));
+        assert_eq!(
+            Game::container_slot_index(ContainerKind::Loom, 44, 0),
+            Some(None));
+        assert_eq!(
+            Game::container_slot_index(
+                ContainerKind::CartographyTable, 57, 0),
+            Some(None));
+    }
+
+    #[test]
+    fn anvil_rename_and_book_combine() {
+        let side = ContainerSideData::default();
+        let sword = stack("minecraft:diamond_sword", 1);
+        let out = anvil_output(&sword, &side, None, &side,
+                               Some("Excalibur")).unwrap();
+        assert_eq!(out.xp_cost, 1);
+        assert_eq!(out.side.name.as_deref(), Some("Excalibur"));
+        // Enchanted book onto sword carries enchants.
+        let book = stack("minecraft:enchanted_book", 1);
+        let book_side = ContainerSideData {
+            enchants: vec![("sharpness".into(), 5)],
+            ..Default::default()
+        };
+        let out = anvil_output(&sword, &side, Some(&book),
+                               &book_side, None).unwrap();
+        assert_eq!(out.side.enchants,
+                   vec![("sharpness".to_string(), 5)]);
+        assert!(out.xp_cost > 0 && out.xp_cost < 40);
+        // Nothing to do -> no output.
+        assert!(anvil_output(&sword, &side, None, &side, None)
+            .is_none());
+    }
+
+    #[test]
+    fn grindstone_strips_non_curse() {
+        let sword = stack("minecraft:diamond_sword", 1);
+        let side = ContainerSideData {
+            enchants: vec![
+                ("sharpness".into(), 5),
+                ("curse_of_vanishing".into(), 1),
+            ],
+            ..Default::default()
+        };
+        let empty = ContainerSideData::default();
+        let out = grindstone_output(&sword, &side, None, &empty)
+            .unwrap();
+        assert_eq!(out.side.enchants,
+                   vec![("curse_of_vanishing".to_string(), 1)]);
+        assert!(out.xp_gain > 0);
+        // Unenchanted single item: no output.
+        assert!(grindstone_output(&sword, &empty, None, &empty)
+            .is_none());
+    }
+
+    #[test]
+    fn loom_and_cartography() {
+        let banner = stack("minecraft:banner", 1);
+        let side = ContainerSideData::default();
+        let dye = stack("minecraft:red_dye", 3);
+        let out = loom_output(&banner, &side, &dye, None, "border")
+            .unwrap();
+        assert_eq!(out.side.patterns.len(), 1);
+        assert_eq!(out.consumed, [1, 1, 0]);
+        // Pattern needing an item without it: no output.
+        assert!(loom_output(&banner, &side, &dye, None, "creeper")
+            .is_none());
+        let map = stack("minecraft:filled_map", 1);
+        let paper = stack("minecraft:paper", 1);
+        let out = cartography_output(&map, &side, Some(&paper),
+                                     None).unwrap();
+        assert_eq!(out.stack.name, "minecraft:filled_map");
+        assert_eq!(out.xp_cost, 1);
+    }
+
+    #[test]
+    fn enchant_options_shape() {
+        let sword = stack("minecraft:diamond_sword", 1);
+        let options =
+            generate_enchant_options(&sword.name, 15, 12345);
+        assert_eq!(options.len(), 3);
+        assert!(options[0].cost >= 1);
+        assert!(options[2].cost >= options[0].cost);
+        assert!(options.iter().all(|o| !o.enchants.is_empty()));
+        assert_ne!(options[0].recipe_network_id,
+                   options[1].recipe_network_id);
+        // Packet starts with id 0x92 varuint (0x92 0x01) + count 3.
+        let pkt = player_enchant_options_packet(&options, 12345);
+        assert_eq!(&pkt[..3], &[0x92, 0x01, 3]);
+        // Empty options packet (input removed).
+        let pkt = player_enchant_options_packet(&[], 0);
+        assert_eq!(pkt, vec![0x92, 0x01, 0]);
+    }
+
+    #[test]
+    fn raw_grindstone_request_parse() {
+        // One request: grindstone action (recipe 7, crafts 1,
+        // cost 0) + move preview->cursor. Built with Writer to
+        // mirror gophertunnel field order.
+        let mut w = Writer::new();
+        w.varuint(1); // request count
+        w.varint(-3); // request id
+        w.varuint(2); // action count
+        w.u8(16); // grindstone
+        w.varuint(7);
+        w.u8(1);
+        w.varint(0);
+        w.u8(0); // take
+        w.u8(1); // count
+        // src preview 52 slot 0
+        w.u8(52); w.u8(0); w.u8(0); w.varint(0);
+        // dst cursor 59 slot 0
+        w.u8(59); w.u8(0); w.u8(0); w.varint(0);
+        w.varuint(0); // filter strings
+        w.lei32(0);
+        let parsed = parse_raw_stack_requests(&w.finish()).unwrap();
+        assert_eq!(parsed.len(), 1);
+        assert!(matches!(
+            parsed[0].special(),
+            Some(RawStackAction::Grindstone { recipe_id: 7, .. })));
+        assert_eq!(parsed[0].result_dst().container_id, 59);
+    }
+
+    #[test]
+    fn set_actor_link_bytes() {
+        // vehicle 10, rider 20, type 1, not immediate.
+        let pkt = set_actor_link_packet_d(10, 20, 1, false);
+        assert_eq!(pkt[0], 0x29);
+        // riderInitiated=true, angular velocity f32 0.
+        assert_eq!(&pkt[1..], &[20, 40, 1, 0, 1, 0, 0, 0, 0]);
     }
 }

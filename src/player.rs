@@ -75,6 +75,20 @@ pub struct Player {
     pub last_activity: Instant,
     pub spectating: Option<String>,
     pub riding: Option<i64>,
+    /// Remaining burn ticks (Fire Aspect / lava / fire block).
+    /// Vanilla: 1 damage per 20 ticks while > 0, extinguished by
+    /// water, rain, or fire resistance. Ticked in server.rs
+    /// `tick_player_fire`; the on-fire metadata flag (bit 0) is
+    /// broadcast on transitions.
+    pub fire_ticks: i64,
+    /// Last vehicle steering input from PlayerAuthInput:
+    /// (forward -1..1, strafe -1..1). Boat/minecart physics in
+    /// server.rs reads this while `riding` is set.
+    pub vehicle_input: (f32, f32),
+    /// Enchanting-table seed (vanilla rerolls after each enchant
+    /// and when the input item changes); drives the deterministic
+    /// option generation in server.rs.
+    pub enchant_seed: i64,
     pub display_name: Option<String>,
     // inventory window handshake
     pub current_window_id: Option<u8>,
@@ -160,6 +174,9 @@ impl Player {
             last_activity: Instant::now(),
             spectating: None,
             riding: None,
+            fire_ticks: 0,
+            vehicle_input: (0.0, 0.0),
+            enchant_seed: 0,
             display_name: None,
             current_window_id: None,
             current_window_type: WINDOW_TYPE_INVENTORY,
@@ -226,6 +243,30 @@ impl Player {
 
     pub fn held_name(&self) -> Option<String> {
         self.inv.held_item().map(|s| s.name.clone())
+    }
+
+    /// Set the player on fire for at least `ticks` (vanilla
+    /// `setOnFire` never shortens an existing burn). Returns true
+    /// when this ignited a previously unburning player, so the
+    /// caller can broadcast the on-fire metadata flag.
+    pub fn ignite(&mut self, ticks: i64) -> bool {
+        if ticks <= 0 || self.dead
+            || matches!(self.state.gamemode, 1 | 3)
+            || self.effects.contains_key("fire_resistance")
+        {
+            return false;
+        }
+        let was_burning = self.fire_ticks > 0;
+        self.fire_ticks = self.fire_ticks.max(ticks);
+        !was_burning
+    }
+
+    /// Extinguish (water / rain / fire resistance). Returns true
+    /// when the player was burning, for the metadata broadcast.
+    pub fn extinguish(&mut self) -> bool {
+        let was_burning = self.fire_ticks > 0;
+        self.fire_ticks = 0;
+        was_burning
     }
 
     /// Snapshot for mob AI / entity ticking.

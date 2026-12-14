@@ -46,6 +46,7 @@ pub mod ids {
     pub const PK_UPDATE_ATTRIBUTES: u64 = 0x1D;
     pub const PK_INVENTORY_TRANSACTION: u64 = 0x1E;
     pub const PK_MOB_EQUIPMENT: u64 = 0x1F;
+    pub const PK_MOB_ARMOR_EQUIPMENT: u64 = 0x20;
     pub const PK_INTERACT: u64 = 0x21;
     pub const PK_BLOCK_PICK_REQUEST: u64 = 0x22;
     pub const PK_ACTOR_PICK_REQUEST: u64 = 0x23;
@@ -148,8 +149,46 @@ pub fn new_stack_id() -> i64 {
     NEXT_STACK_ID.fetch_add(1, Ordering::Relaxed)
 }
 
-/// Skin/client-data claims from the login JWT (fields skin_bytes uses).
+/// One AnimatedImageData entry from the login JWT.
 #[derive(Clone, Debug, Default)]
+pub struct SkinAnimationClaim {
+    pub image_width: i32,
+    pub image_height: i32,
+    /// Base64 RGBA pixels, exactly as the client sent them.
+    pub image_b64: String,
+    pub animation_type: i32,
+    pub frames: f32,
+    pub expression_type: i32,
+}
+
+/// One PersonaPieces entry from the login JWT.
+#[derive(Clone, Debug, Default)]
+pub struct PersonaPieceClaim {
+    pub piece_id: String,
+    pub piece_type: String,
+    pub pack_id: String,
+    pub is_default: bool,
+    pub product_id: String,
+}
+
+/// One PieceTintColors entry from the login JWT.
+#[derive(Clone, Debug, Default)]
+pub struct PersonaPieceTintClaim {
+    pub piece_type: String,
+    pub colors: Vec<String>,
+}
+
+/// Skin/client-data claims from the login JWT (fields skin_bytes uses).
+///
+/// NOTE: in the login ClientData JWT, SkinResourcePatch,
+/// SkinGeometryData, SkinGeometryDataEngineVersion and
+/// SkinAnimationData are *base64-encoded* documents (gophertunnel
+/// login.ClientData, PocketMine ClientDataToSkinDataHelper), while
+/// the PlayerList SerializedSkin carries them as raw bytes.
+/// skin_bytes() decodes them; forwarding the base64 text verbatim
+/// made the client reject the geometry, so the skin only appeared
+/// after opening the pause menu (which reloads the local skin).
+#[derive(Clone, Debug)]
 pub struct SkinClaims {
     pub skin_id: String,
     pub play_fab_id: String,
@@ -167,8 +206,44 @@ pub struct SkinClaims {
     pub arm_size: String,
     pub skin_color: String,
     pub device_os: i32,
+    pub premium_skin: bool,
+    pub persona_skin: bool,
+    pub cape_on_classic_skin: bool,
+    pub animations: Vec<SkinAnimationClaim>,
+    pub persona_pieces: Vec<PersonaPieceClaim>,
+    pub piece_tint_colors: Vec<PersonaPieceTintClaim>,
     /// Any other string claims, verbatim.
     pub extra: Vec<(String, String)>,
+}
+
+impl Default for SkinClaims {
+    fn default() -> Self {
+        Self {
+            skin_id: String::new(),
+            play_fab_id: String::new(),
+            skin_resource_patch: String::new(),
+            skin_data_b64: String::new(),
+            skin_image_width: 0,
+            skin_image_height: 0,
+            cape_data_b64: String::new(),
+            cape_image_width: 0,
+            cape_image_height: 0,
+            skin_geometry_data: String::new(),
+            skin_geometry_data_engine_version: String::new(),
+            skin_animation_data: String::new(),
+            cape_id: String::new(),
+            arm_size: String::new(),
+            skin_color: String::new(),
+            device_os: 0,
+            premium_skin: false,
+            persona_skin: false,
+            cape_on_classic_skin: false,
+            animations: Vec::new(),
+            persona_pieces: Vec::new(),
+            piece_tint_colors: Vec::new(),
+            extra: Vec::new(),
+        }
+    }
 }
 
 /// Minimal player state the builders need (mirrors Python Session fields).
@@ -768,6 +843,250 @@ pub fn crafting_data_empty_packet() -> Vec<u8> {
     w.finish()
 }
 
+// ---------------------------------------------------------------------------
+// CraftingData (protocol 766) from crate::crafting
+//
+// Wire format verified against gophertunnel v1.43.0 (= protocol 766)
+// in tools/gophertest's module cache:
+//   minecraft/protocol/packet/crafting_data.go  (packet layout)
+//   minecraft/protocol/recipe.go                (recipe types/fields)
+//   minecraft/protocol/writer.go                (Recipe, Item,
+//                                                ItemDescriptorCount)
+//   minecraft/protocol/item_descriptor.go       (descriptor kinds)
+//   minecraft/protocol/io.go                    (Slice = varuint len)
+//
+// Packet: varuint recipe count + recipes, varuint potion recipes,
+// varuint potion-container-change recipes, varuint material reducers,
+// bool clear-recipes. Each recipe starts with a varint (zigzag) type:
+// 0 shapeless, 1 shaped, 2 furnace, 3 furnace-data, 8 smithing
+// transform. ItemDescriptorCount = u8 descriptor kind (0 invalid /
+// empty cell, 1 default) + [lei16 network id + lei16 metadata if id
+// != 0] + varint count. Outputs are plain Items (write_plain_stack),
+// exactly gophertunnel's Writer.Item. Shaped/shapeless carry: string
+// recipe id, [varint width/height + width*height descriptors | varuint
+// descriptor count + descriptors], varuint output count + outputs,
+// 16-byte UUID (zero), string station block (no "minecraft:" prefix),
+// varint priority, [bool assume-symmetry], unlock requirement
+// (u8 context; 1 = always unlocked, no ingredient list), varuint
+// recipe network id (unique, never 0). Furnace recipes are only:
+// varint input network id, output Item, string station block.
+// Smithing transform: string id, template/base/addition descriptors,
+// result Item, string block, varuint network id.
+//
+// Kind mapping (crate::crafting::RecipeKind -> wire):
+//   Shaped     -> 1, block "crafting_table"
+//   Shapeless  -> 0, block "crafting_table" (inputs expanded to one
+//                 count-1 descriptor per grid cell, matching
+//                 crafting::match_grid's multiset semantics)
+//   Stonecutting -> 0, block "stonecutter"
+//   Smelting/Blasting/Smoking/Campfire -> 2, block
+//                 "furnace"/"blast_furnace"/"smoker"/"campfire"
+//   Smithing   -> 8, block "smithing_table", inputs are
+//                 [template, base, addition] in that order
+//
+// Known risks / deliberate choices (needs a real-client check):
+// - Ingredient metadata is sent as exact 0, not the 32767 wildcard
+//   vanilla uses for meta-variant ingredients; our recipe model is
+//   name-based, so meta-variant ingredients would not match client
+//   side. Outputs keep crafting::Stack.meta (0 today, so e.g. dyed
+//   bed/banner recipes show the meta-0 variant in the recipe book).
+// - assume-symmetry = true for every shaped recipe (vanilla recipe
+//   JSON default; also matches match_grid's horizontal mirroring).
+// - Empty shaped cells are invalid descriptors with count 0.
+// - Potion / potion-container-change / material-reducer lists are
+//   empty (brewing is handled server-side in containers); with
+//   clear-recipes = true the client drops its built-in potion data.
+// - Recipes naming items missing from the registry (numeric id 0),
+//   oversized patterns (>3x3) or >9 shapeless cells are skipped
+//   rather than sent broken; see crafting_data_stats().
+// - Duplicate recipe ids from crate::crafting are made unique with a
+//   "_2"/"_3" suffix (ids must be unique across all recipe types).
+// ---------------------------------------------------------------------------
+
+fn recipe_item_id(name: &str) -> Option<i16> {
+    match registry().item_by_name.get(name).copied() {
+        Some(id) if id != 0 => Some(id),
+        _ => None,
+    }
+}
+
+/// One ItemDescriptorCount. None = invalid/empty descriptor.
+fn write_recipe_descriptor(w: &mut Writer, name: Option<&str>, count: i32) {
+    match name.and_then(recipe_item_id) {
+        Some(id) => {
+            w.u8(1); // ItemDescriptorDefault
+            w.lei16(id);
+            w.lei16(0); // metadata (exact; see risk note above)
+            w.varint(count as i64);
+        }
+        None => {
+            w.u8(0); // ItemDescriptorInvalid
+            w.varint(0);
+        }
+    }
+}
+
+fn write_recipe_output(w: &mut Writer, out: &crate::crafting::Stack) {
+    let stack = ItemStack::with_id(out.name.clone(), out.count, out.meta, 0);
+    write_plain_stack(w, Some(&stack));
+}
+
+/// A recipe is only sent if every name it mentions resolves to a real
+/// network id and its shape fits the client grid.
+fn recipe_encodable(r: &crate::crafting::Recipe) -> bool {
+    use crate::crafting::RecipeKind::*;
+    if r.output.count <= 0 || recipe_item_id(&r.output.name).is_none() {
+        return false;
+    }
+    match r.kind {
+        Shaped => match &r.pattern {
+            Some((width, height, cells)) => {
+                (1..=3).contains(width)
+                    && (1..=3).contains(height)
+                    && cells.len() == width * height
+                    && cells
+                        .iter()
+                        .flatten()
+                        .all(|n| recipe_item_id(n).is_some())
+            }
+            None => false,
+        },
+        Shapeless => {
+            let cells: i32 = r.inputs.iter().map(|(_, c)| *c).sum();
+            (1..=9).contains(&cells)
+                && r.inputs
+                    .iter()
+                    .all(|(n, c)| *c > 0 && recipe_item_id(n).is_some())
+        }
+        Stonecutting | Smelting | Blasting | Smoking | Campfire => {
+            r.inputs.len() == 1 && recipe_item_id(&r.inputs[0].0).is_some()
+        }
+        Smithing => {
+            r.inputs.len() == 3
+                && r.inputs.iter().all(|(n, _)| recipe_item_id(n).is_some())
+        }
+    }
+}
+
+static CRAFTING_PACKET: OnceLock<(Vec<u8>, usize, usize)> = OnceLock::new();
+
+fn crafting_data_cached() -> &'static (Vec<u8>, usize, usize) {
+    use crate::crafting::RecipeKind::*;
+    CRAFTING_PACKET.get_or_init(|| {
+        let all = crate::crafting::recipes();
+        let encodable: Vec<&crate::crafting::Recipe> =
+            all.iter().filter(|r| recipe_encodable(r)).collect();
+        let skipped = all.len() - encodable.len();
+
+        let mut w = Writer::with_capacity(256_000);
+        w.packet(PK_CRAFTING_DATA);
+        w.varuint(encodable.len() as u64);
+        let mut seen_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let mut next_network_id: u64 = 1; // must be unique and never 0
+        for r in &encodable {
+            // Recipe ids must be unique across all types on the wire.
+            let mut recipe_id = r.id.clone();
+            if !seen_ids.insert(recipe_id.clone()) {
+                let mut n = 2;
+                loop {
+                    recipe_id = format!("{}_{}", r.id, n);
+                    if seen_ids.insert(recipe_id.clone()) {
+                        break;
+                    }
+                    n += 1;
+                }
+            }
+            match r.kind {
+                Shaped => {
+                    let (width, height, cells) = r.pattern.as_ref().unwrap();
+                    w.varint(1); // RecipeShaped
+                    w.string(&recipe_id);
+                    w.varint(*width as i64);
+                    w.varint(*height as i64);
+                    for cell in cells {
+                        write_recipe_descriptor(&mut w, cell.as_deref(), 1);
+                    }
+                    w.varuint(1); // one output stack
+                    write_recipe_output(&mut w, &r.output);
+                    w.bytes(&[0u8; 16]); // UUID (unused since CraftingEvent)
+                    w.string("crafting_table");
+                    w.varint(0); // priority
+                    w.bool(true); // assume symmetry
+                    w.u8(1); // unlock: always unlocked
+                    w.varuint(next_network_id);
+                    next_network_id += 1;
+                }
+                Shapeless | Stonecutting => {
+                    w.varint(0); // RecipeShapeless
+                    w.string(&recipe_id);
+                    let cells: i32 = r.inputs.iter().map(|(_, c)| *c).sum();
+                    w.varuint(cells as u64);
+                    for (name, count) in &r.inputs {
+                        for _ in 0..*count {
+                            write_recipe_descriptor(&mut w, Some(name), 1);
+                        }
+                    }
+                    w.varuint(1);
+                    write_recipe_output(&mut w, &r.output);
+                    w.bytes(&[0u8; 16]);
+                    w.string(if r.kind == Stonecutting {
+                        "stonecutter"
+                    } else {
+                        "crafting_table"
+                    });
+                    w.varint(0);
+                    w.u8(1);
+                    w.varuint(next_network_id);
+                    next_network_id += 1;
+                }
+                Smelting | Blasting | Smoking | Campfire => {
+                    w.varint(2); // RecipeFurnace (any input metadata)
+                    w.varint(recipe_item_id(&r.inputs[0].0).unwrap() as i64);
+                    write_recipe_output(&mut w, &r.output);
+                    w.string(match r.kind {
+                        Smelting => "furnace",
+                        Blasting => "blast_furnace",
+                        Smoking => "smoker",
+                        _ => "campfire",
+                    });
+                }
+                Smithing => {
+                    w.varint(8); // RecipeSmithingTransform
+                    w.string(&recipe_id);
+                    for (name, _) in &r.inputs {
+                        write_recipe_descriptor(&mut w, Some(name), 1);
+                    }
+                    write_recipe_output(&mut w, &r.output);
+                    w.string("smithing_table");
+                    w.varuint(next_network_id);
+                    next_network_id += 1;
+                }
+            }
+        }
+        w.varuint(0); // potion recipes
+        w.varuint(0); // potion container change recipes
+        w.varuint(0); // material reducers
+        w.bool(true); // clear recipes: only ours are active client-side
+        (w.finish(), encodable.len(), skipped)
+    })
+}
+
+/// Full CraftingData packet with every encodable recipe from
+/// `crate::crafting` (shaped/shapeless/stonecutting/furnace-family/
+/// smithing). Cached; see the encoding/risk notes above.
+/// NOTE: server.rs still sends `crafting_data_empty_packet()` in the
+/// spawn burst — the integrator should switch it to this packet.
+pub fn crafting_data_packet() -> Vec<u8> {
+    crafting_data_cached().0.clone()
+}
+
+/// (recipes encoded in `crafting_data_packet`, recipes skipped because
+/// a name is missing from the registry or the shape cannot be sent).
+pub fn crafting_data_stats() -> (usize, usize) {
+    let (_, encoded, skipped) = crafting_data_cached();
+    (*encoded, *skipped)
+}
+
 /// UpdateAdventureSettings as sent in the pre-spawn burst.
 #[derive(Clone, Copy, Debug)]
 pub struct AdventureSettings {
@@ -1206,7 +1525,31 @@ fn skin_image(w: &mut Writer, width: i32, height: i32, data: &[u8]) {
     write_byte_string(w, data);
 }
 
-/// SkinData encoding from login claims (fallback: blank 64x64 classic).
+/// Decode a login-JWT document claim (resource patch / geometry /
+/// engine version / animation data) to the raw bytes SerializedSkin
+/// carries. Real clients base64-encode these; a value that already
+/// looks like a raw document is passed through untouched.
+fn skin_document(raw: &str) -> Vec<u8> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Vec::new();
+    }
+    if trimmed.starts_with('{') || trimmed.starts_with('[') {
+        return trimmed.as_bytes().to_vec();
+    }
+    let decoded = base64_decode(trimmed);
+    if decoded.is_empty() {
+        // Not base64 either (e.g. a bare version string): send as-is
+        // rather than dropping the field.
+        return trimmed.as_bytes().to_vec();
+    }
+    decoded
+}
+
+/// SerializedSkin encoding from login claims, field order matching
+/// gophertunnel v1.43 protocol.Skin.Marshal (protocol 766) and
+/// PocketMine ClientDataToSkinDataHelper::fromClientData.
+/// Fallback skin image: blank 64x64 classic.
 pub fn skin_bytes(skin: &SkinClaims) -> Vec<u8> {
     let mut skin_data = base64_decode(&skin.skin_data_b64);
     let (mut skin_w, mut skin_h) = (
@@ -1214,9 +1557,22 @@ pub fn skin_bytes(skin: &SkinClaims) -> Vec<u8> {
         if skin.skin_image_height != 0 { skin.skin_image_height } else { 64 },
     );
     if skin_data.len() as i64 != skin_w as i64 * skin_h as i64 * 4 {
-        skin_w = 64;
-        skin_h = 64;
-        skin_data = vec![0u8; 64 * 64 * 4];
+        // Dimensions missing/wrong but pixels present: infer a known
+        // skin size instead of blanking the whole texture.
+        let inferred = [(64, 64), (64, 32), (128, 128), (128, 64)]
+            .into_iter()
+            .find(|(w, h)| skin_data.len() == (w * h * 4) as usize);
+        match inferred {
+            Some((w, h)) => {
+                skin_w = w;
+                skin_h = h;
+            }
+            None => {
+                skin_w = 64;
+                skin_h = 64;
+                skin_data = vec![0u8; 64 * 64 * 4];
+            }
+        }
     }
     let mut cape_data = base64_decode(&skin.cape_data_b64);
     let (mut cape_w, mut cape_h) = (skin.cape_image_width, skin.cape_image_height);
@@ -1226,27 +1582,86 @@ pub fn skin_bytes(skin: &SkinClaims) -> Vec<u8> {
         cape_data = Vec::new();
     }
     fn or<'a>(s: &'a str, d: &'a str) -> &'a str { if s.is_empty() { d } else { s } }
+    // Resource patch must be raw JSON naming the geometry; without a
+    // usable one the client cannot build the model at all.
+    let mut resource_patch = skin_document(&skin.skin_resource_patch);
+    if !resource_patch.starts_with(b"{") {
+        let geometry = if skin.arm_size == "slim" {
+            "geometry.humanoid.customSlim"
+        } else {
+            "geometry.humanoid.custom"
+        };
+        resource_patch =
+            format!("{{\"geometry\":{{\"default\":\"{}\"}}}}", geometry).into_bytes();
+    }
+    let animations: Vec<(i32, i32, Vec<u8>, &SkinAnimationClaim)> = skin
+        .animations
+        .iter()
+        .filter_map(|anim| {
+            let data = base64_decode(&anim.image_b64);
+            if anim.image_width > 0
+                && anim.image_height > 0
+                && data.len() as i64
+                    == anim.image_width as i64 * anim.image_height as i64 * 4
+            {
+                Some((anim.image_width, anim.image_height, data, anim))
+            } else {
+                None
+            }
+        })
+        .collect();
     let mut w = Writer::new();
     w.string(or(&skin.skin_id, "Standard_Custom"));
-    w.string(&skin.play_fab_id);
-    w.string(or(&skin.skin_resource_patch, "{\"geometry\":{\"default\":\"geometry.humanoid.custom\"}}"));
+    // PocketMine blanks PlayFabId and FullID when relaying a login
+    // skin; echoing the client's values back can make the client
+    // treat the entry as a marketplace skin it must re-fetch.
+    w.string("");
+    write_byte_string(&mut w, &resource_patch);
     skin_image(&mut w, skin_w, skin_h, &skin_data);
-    w.lei32(0); // animations
+    w.lei32(animations.len() as i32);
+    for (anim_w, anim_h, data, anim) in &animations {
+        skin_image(&mut w, *anim_w, *anim_h, data);
+        w.lei32(anim.animation_type);
+        w.lef32(anim.frames);
+        w.lei32(anim.expression_type);
+    }
     skin_image(&mut w, cape_w, cape_h, &cape_data);
-    w.string(&skin.skin_geometry_data);
-    w.string(&skin.skin_geometry_data_engine_version);
-    w.string(&skin.skin_animation_data);
+    write_byte_string(&mut w, &skin_document(&skin.skin_geometry_data));
+    write_byte_string(
+        &mut w,
+        &skin_document(&skin.skin_geometry_data_engine_version),
+    );
+    write_byte_string(&mut w, &skin_document(&skin.skin_animation_data));
     w.string(&skin.cape_id);
-    w.string(&skin.skin_id);
+    w.string(""); // FullID (see PlayFabId note above)
     w.string(or(&skin.arm_size, "wide"));
     w.string(or(&skin.skin_color, "#0"));
-    w.lei32(0);
-    w.lei32(0); // persona pieces / tints
-    w.bool(false);
-    w.bool(false);
-    w.bool(false);
-    w.bool(false);
-    w.bool(true); // premium/persona/cape/classic/override
+    w.lei32(skin.persona_pieces.len() as i32);
+    for piece in &skin.persona_pieces {
+        w.string(&piece.piece_id);
+        w.string(&piece.piece_type);
+        w.string(&piece.pack_id);
+        w.bool(piece.is_default);
+        w.string(&piece.product_id);
+    }
+    w.lei32(skin.piece_tint_colors.len() as i32);
+    for tint in &skin.piece_tint_colors {
+        w.string(&tint.piece_type);
+        w.lei32(tint.colors.len() as i32);
+        for color in &tint.colors {
+            w.string(color);
+        }
+    }
+    w.bool(skin.premium_skin);
+    w.bool(skin.persona_skin);
+    w.bool(skin.cape_on_classic_skin);
+    w.bool(true); // PrimaryUser (PocketMine relays login skins as such)
+    // OverrideAppearance: always true for a relayed login skin.
+    // With false the client rejects the PlayerList skin and keeps
+    // its locally equipped one (gophertunnel protocol.Skin), which
+    // is exactly the "skin appears after pause" symptom; some
+    // clients also send OverrideSkin=false in login claims.
+    w.bool(true);
     w.finish()
 }
 
@@ -1264,7 +1679,11 @@ pub fn player_list_packet(player: &PlayerState) -> Vec<u8> {
     w.bool(false);
     w.bool(false);
     w.bool(false); // teacher/host/sub-client
-    w.bool(true); // skin verified
+    // Skin.Trusted trailer (gophertunnel packet.PlayerList writes it
+    // after all entries). PocketMine hardcodes true for relayed
+    // login skins; false makes clients fall back to a default skin
+    // for custom/imported skins.
+    w.bool(true);
     w.finish()
 }
 
@@ -1405,6 +1824,22 @@ pub fn ui_inventory_packets(player: &PlayerState) -> Vec<Vec<u8>> {
 pub fn mob_equipment_packet(player: &PlayerState) -> Vec<u8> {
     let slot = (player.selected_slot % 9) as u8;
     mob_equipment_raw(player.runtime_id, player.held_item(), slot, slot, 0)
+}
+/// MobArmourEquipment (0x20): armor worn by an entity (zombie /
+/// skeleton / piglin spawn equipment, other players). Wire order
+/// per gophertunnel v1.43.0 `MobArmourEquipment.Marshal`:
+/// runtime id, helmet, chestplate, leggings, boots, body items.
+pub fn mob_armor_equipment_packet(
+    runtime_id: i64,
+    armor: &[Option<ItemStack>; 4],
+) -> Vec<u8> {
+    let mut w = pkt(PK_MOB_ARMOR_EQUIPMENT);
+    w.varuint(runtime_id as u64);
+    for piece in armor {
+        write_item_wrapper(&mut w, piece.as_ref());
+    }
+    write_item_wrapper(&mut w, None); // body (horse armor etc.)
+    w.finish()
 }
 pub fn mob_equipment_raw(
     runtime_id: i64,
@@ -1729,16 +2164,25 @@ static CREATIVE_PACKET: OnceLock<Vec<u8>> = OnceLock::new();
 
 /// Creative entry templates; entry_id = index + 1. Templates carry
 /// stack_id 0 — clone with a fresh id when staging a creative pick.
+///
+/// Sorted by `inventory::gameplay::creative_sort_key` (vanilla tab
+/// order: construction / nature / equipment / items, families grouped)
+/// so the entry ids sent in CreativeContent — and therefore the order
+/// the client menu shows — follow tab order, not registry order.
+/// `inventory::creative_content_list_sorted` re-sorts with the same key
+/// (stable), so both views agree.
 pub fn creative_items() -> &'static [ItemStack] {
     CREATIVE_ITEMS.get_or_init(|| {
-        registry()
+        let mut items: Vec<ItemStack> = registry()
             .items
             .iter()
             .filter(|(name, _, _)| in_creative(name))
             .map(|(name, _, _)| {
                 ItemStack::with_id(name.clone(), max_stack_size(name), 0, 0)
             })
-            .collect()
+            .collect();
+        items.sort_by_cached_key(|s| crate::inventory::gameplay::creative_sort_key(&s.name));
+        items
     })
 }
 
@@ -2673,12 +3117,67 @@ fn decode_jwt_claims(token: &str) -> Option<Json> {
 fn skin_claims_from_json(claims: &Json) -> SkinClaims {
     let s = |k: &str| claims.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
     let i = |k: &str| claims.get(k).and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+    let b = |k: &str| matches!(claims.get(k), Some(Json::Bool(true)));
     let known = [
         "SkinId", "PlayFabId", "SkinResourcePatch", "SkinData", "SkinImageWidth",
         "SkinImageHeight", "CapeData", "CapeImageWidth", "CapeImageHeight",
         "SkinGeometryData", "SkinGeometryDataEngineVersion", "SkinAnimationData",
-        "CapeId", "ArmSize", "SkinColor", "DeviceOS",
+        "CapeId", "ArmSize", "SkinColor", "DeviceOS", "PremiumSkin",
+        "PersonaSkin", "CapeOnClassicSkin", "TrustedSkin", "OverrideSkin",
+        "AnimatedImageData", "PersonaPieces", "PieceTintColors",
     ];
+    let obj_s = |v: &Json, k: &str| {
+        v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string()
+    };
+    let obj_i = |v: &Json, k: &str| {
+        v.get(k).and_then(|x| x.as_i64()).unwrap_or(0) as i32
+    };
+    let animations = match claims.get("AnimatedImageData") {
+        Some(Json::Arr(items)) => items
+            .iter()
+            .map(|anim| SkinAnimationClaim {
+                image_width: obj_i(anim, "ImageWidth"),
+                image_height: obj_i(anim, "ImageHeight"),
+                image_b64: obj_s(anim, "Image"),
+                animation_type: obj_i(anim, "Type"),
+                frames: match anim.get("Frames") {
+                    Some(Json::Num(n)) => *n as f32,
+                    _ => 0.0,
+                },
+                expression_type: obj_i(anim, "AnimationExpression"),
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    let persona_pieces = match claims.get("PersonaPieces") {
+        Some(Json::Arr(items)) => items
+            .iter()
+            .map(|piece| PersonaPieceClaim {
+                piece_id: obj_s(piece, "PieceId"),
+                piece_type: obj_s(piece, "PieceType"),
+                pack_id: obj_s(piece, "PackId"),
+                is_default: matches!(piece.get("IsDefault"), Some(Json::Bool(true))),
+                product_id: obj_s(piece, "ProductId"),
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    let piece_tint_colors = match claims.get("PieceTintColors") {
+        Some(Json::Arr(items)) => items
+            .iter()
+            .map(|tint| PersonaPieceTintClaim {
+                piece_type: obj_s(tint, "PieceType"),
+                colors: match tint.get("Colors") {
+                    Some(Json::Arr(colors)) => colors
+                        .iter()
+                        .filter_map(|c| c.as_str().map(|s| s.to_string()))
+                        .collect(),
+                    _ => Vec::new(),
+                },
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
     let mut extra = Vec::new();
     if let Json::Obj(pairs) = claims {
         for (k, v) in pairs {
@@ -2706,6 +3205,12 @@ fn skin_claims_from_json(claims: &Json) -> SkinClaims {
         arm_size: s("ArmSize"),
         skin_color: s("SkinColor"),
         device_os: i("DeviceOS"),
+        premium_skin: b("PremiumSkin"),
+        persona_skin: b("PersonaSkin"),
+        cape_on_classic_skin: b("CapeOnClassicSkin"),
+        animations,
+        persona_pieces,
+        piece_tint_colors,
         extra,
     }
 }
@@ -3834,6 +4339,7 @@ mod tests {
             (PK_AVAILABLE_ACTOR_IDENTIFIERS, available_actor_identifiers_packet()),
             (PK_CREATIVE_CONTENT, creative_content_packet()),
             (PK_CRAFTING_DATA, crafting_data_empty_packet()),
+            (PK_CRAFTING_DATA, crafting_data_packet()),
             (PK_INVENTORY_CONTENT, inventory_content_packet(0, &p.inventory, 0)),
             (PK_INVENTORY_SLOT, inventory_slot_packet(0, 0, p.held_item(), 0)),
             (PK_PLAYER_HOTBAR, player_hotbar_packet(&p)),
@@ -4221,6 +4727,122 @@ mod tests {
     }
 
     #[test]
+    fn skin_login_claims_decode_to_serialized_skin() {
+        // Regression: login ClientData carries SkinResourcePatch /
+        // SkinGeometryData / engine version / animation data as
+        // base64, but PlayerList SerializedSkin carries raw bytes.
+        // Forwarding the base64 text made the client reject the
+        // geometry (default skin until the pause menu). Decode the
+        // produced packet in exact gophertunnel v1.43
+        // protocol.Skin / packet.PlayerList field order.
+        let patch = br#"{"geometry":{"default":"geometry.persona_test"}}"#;
+        let geometry = br#"{"format_version":"1.12.0","minecraft:geometry":[]}"#;
+        let skin_pixels: Vec<u8> = (0..64 * 64 * 4).map(|i| (i % 251) as u8).collect();
+        let anim_pixels = vec![7u8; 32 * 32 * 4];
+        let client_claims = format!(
+            concat!(
+                r#"{{"DeviceOS":7,"SkinId":"persona-test","PlayFabId":"abc123","#,
+                r#""SkinResourcePatch":"{}","SkinData":"{}","#,
+                r#""SkinImageWidth":64,"SkinImageHeight":64,"#,
+                r#""CapeData":"","CapeImageWidth":0,"CapeImageHeight":0,"#,
+                r#""SkinGeometryData":"{}","SkinGeometryDataEngineVersion":"{}","#,
+                r#""SkinAnimationData":"{}","CapeId":"cape-1","ArmSize":"slim","#,
+                r##""SkinColor":"#b37b62","PremiumSkin":true,"PersonaSkin":true,"##,
+                r#""CapeOnClassicSkin":false,"TrustedSkin":true,"#,
+                r#""AnimatedImageData":[{{"ImageWidth":32,"ImageHeight":32,"#,
+                r#""Image":"{}","Type":1,"Frames":2,"AnimationExpression":1}}],"#,
+                r#""PersonaPieces":[{{"PieceId":"piece-1","PieceType":"persona_body","#,
+                r#""PackId":"pack-1","IsDefault":true,"ProductId":""}}],"#,
+                r#""PieceTintColors":[{{"PieceType":"persona_eyes","#,
+                r##""Colors":["#ffa12722","#0","#0","#0"]}}]}}"##
+            ),
+            b64url(patch),
+            b64url(&skin_pixels),
+            b64url(geometry),
+            b64url(b"1.12.0"),
+            b64url(b""),
+            b64url(&anim_pixels),
+        );
+        let claims = parse_json(&client_claims).unwrap();
+        let skin = skin_claims_from_json(&claims);
+        assert!(skin.premium_skin && skin.persona_skin);
+        assert_eq!(skin.persona_pieces.len(), 1);
+        assert_eq!(skin.piece_tint_colors[0].colors.len(), 4);
+        assert_eq!(skin.animations.len(), 1);
+
+        let bytes = skin_bytes(&skin);
+        let mut r = Reader::new(&bytes);
+        let byte_string = |r: &mut Reader| {
+            let len = r.varuint().unwrap() as usize;
+            r.bytes(len).unwrap().to_vec()
+        };
+        assert_eq!(r.string().unwrap(), "persona-test"); // SkinID
+        assert_eq!(r.string().unwrap(), ""); // PlayFabID (blanked, PMMP)
+        assert_eq!(byte_string(&mut r), patch); // raw JSON, not base64
+        assert_eq!(r.lei32().unwrap(), 64);
+        assert_eq!(r.lei32().unwrap(), 64);
+        assert_eq!(byte_string(&mut r), skin_pixels);
+        assert_eq!(r.lei32().unwrap(), 1); // animations
+        assert_eq!(r.lei32().unwrap(), 32);
+        assert_eq!(r.lei32().unwrap(), 32);
+        assert_eq!(byte_string(&mut r), anim_pixels);
+        assert_eq!(r.lei32().unwrap(), 1); // animation type
+        assert_eq!(r.lef32().unwrap(), 2.0); // frames
+        assert_eq!(r.lei32().unwrap(), 1); // expression type
+        assert_eq!(r.lei32().unwrap(), 0); // cape width
+        assert_eq!(r.lei32().unwrap(), 0); // cape height
+        assert!(byte_string(&mut r).is_empty()); // cape data
+        assert_eq!(byte_string(&mut r), geometry); // raw JSON, not base64
+        assert_eq!(byte_string(&mut r), b"1.12.0"); // engine version
+        assert!(byte_string(&mut r).is_empty()); // animation data
+        assert_eq!(r.string().unwrap(), "cape-1");
+        assert_eq!(r.string().unwrap(), ""); // FullID (blanked, PMMP)
+        assert_eq!(r.string().unwrap(), "slim");
+        assert_eq!(r.string().unwrap(), "#b37b62");
+        assert_eq!(r.lei32().unwrap(), 1); // persona pieces
+        assert_eq!(r.string().unwrap(), "piece-1");
+        assert_eq!(r.string().unwrap(), "persona_body");
+        assert_eq!(r.string().unwrap(), "pack-1");
+        assert!(r.bool().unwrap());
+        assert_eq!(r.string().unwrap(), "");
+        assert_eq!(r.lei32().unwrap(), 1); // piece tint colours
+        assert_eq!(r.string().unwrap(), "persona_eyes");
+        assert_eq!(r.lei32().unwrap(), 4);
+        assert_eq!(r.string().unwrap(), "#ffa12722");
+        assert_eq!(r.string().unwrap(), "#0");
+        assert_eq!(r.string().unwrap(), "#0");
+        assert_eq!(r.string().unwrap(), "#0");
+        assert!(r.bool().unwrap()); // PremiumSkin
+        assert!(r.bool().unwrap()); // PersonaSkin
+        assert!(!r.bool().unwrap()); // PersonaCapeOnClassicSkin
+        assert!(r.bool().unwrap()); // PrimaryUser
+        assert!(r.bool().unwrap()); // OverrideAppearance
+        assert_eq!(r.remaining(), 0, "no trailing bytes in SerializedSkin");
+
+        // PlayerList wrapper: trusted-skin trailer after the entry.
+        let mut player = sample_player();
+        player.skin = skin;
+        let packet = player_list_packet(&player);
+        let mut r = Reader::new(&packet);
+        assert_eq!(r.varuint().unwrap(), PK_PLAYER_LIST);
+        assert_eq!(r.u8().unwrap(), 0); // ADD
+        assert_eq!(r.varuint().unwrap(), 1); // entries
+        assert!(r.bytes(16).is_some()); // uuid
+        assert_eq!(r.varint().unwrap(), player.runtime_id);
+        assert_eq!(r.string().unwrap(), player.username);
+        assert_eq!(r.string().unwrap(), ""); // xuid
+        assert_eq!(r.string().unwrap(), ""); // platform chat id
+        assert_eq!(r.lei32().unwrap(), player.build_platform);
+        // Skip the SerializedSkin (same bytes as above).
+        assert!(r.bytes(bytes.len()).is_some());
+        assert!(!r.bool().unwrap()); // teacher
+        assert!(!r.bool().unwrap()); // host
+        assert!(!r.bool().unwrap()); // sub-client
+        assert!(r.bool().unwrap()); // Skin.Trusted trailer
+        assert_eq!(r.remaining(), 0, "no trailing bytes in PlayerList");
+    }
+
+    #[test]
     fn small_parsers() {
         assert_eq!(parse_request_network_settings(&766u32.to_be_bytes()).unwrap(), 766);
         let text = text_packet("hello", Some("Steve"));
@@ -4289,5 +4911,175 @@ mod tests {
         let mut r = Reader::new(&packet);
         assert_eq!(r.varuint(), Some(PK_CREATIVE_CONTENT));
         assert_eq!(r.varuint(), Some(items.len() as u64));
+    }
+
+    #[test]
+    fn creative_sorted_by_gameplay_key() {
+        let items = creative_items();
+        let keys: Vec<_> = items
+            .iter()
+            .map(|s| crate::inventory::gameplay::creative_sort_key(&s.name))
+            .collect();
+        assert!(
+            keys.windows(2).all(|w| w[0] <= w[1]),
+            "creative entry ids must follow gameplay::creative_sort_key order"
+        );
+        // Same set as the inventory-side sorted view.
+        let sorted = crate::inventory::creative_content_list_sorted();
+        assert_eq!(sorted.len(), items.len());
+        assert!(sorted
+            .iter()
+            .zip(items.iter())
+            .all(|(a, b)| a.name == b.name));
+    }
+
+    // --- CraftingData decoding, mirroring gophertunnel v1.43.0 ---
+    fn skip_descriptor(r: &mut Reader) {
+        match r.u8().expect("descriptor kind") {
+            0 => {} // invalid: no payload
+            1 => {
+                let id = r.lei16().expect("descriptor network id");
+                if id != 0 {
+                    r.lei16().expect("descriptor metadata");
+                }
+            }
+            other => panic!("unexpected descriptor kind {other}"),
+        }
+        r.varint().expect("descriptor count");
+    }
+
+    fn skip_plain_item(r: &mut Reader) {
+        let id = r.varint().expect("item network id");
+        assert_ne!(id, 0, "recipe output must not be air");
+        r.le16().expect("item count");
+        r.varuint().expect("item metadata");
+        r.varint().expect("item block runtime id");
+        let extra_len = r.varuint().expect("item extra len") as usize;
+        r.bytes(extra_len).expect("item extra data");
+    }
+
+    /// Decode the whole packet; returns (type, recipe id, station)
+    /// per recipe (furnace recipes have no id -> empty string).
+    fn decode_crafting_data(packet: &[u8]) -> Vec<(i64, String, String)> {
+        let mut r = Reader::new(packet);
+        assert_eq!(r.varuint(), Some(PK_CRAFTING_DATA));
+        let count = r.varuint().expect("recipe count") as usize;
+        let mut out = Vec::with_capacity(count);
+        let mut network_ids = std::collections::HashSet::new();
+        for _ in 0..count {
+            let ty = r.varint().expect("recipe type");
+            match ty {
+                0 => {
+                    // shapeless / stonecutting
+                    let id = r.string().expect("recipe id");
+                    let inputs = r.varuint().expect("input count");
+                    assert!((1..=9).contains(&inputs), "{id}: {inputs} inputs");
+                    for _ in 0..inputs {
+                        skip_descriptor(&mut r);
+                    }
+                    let outputs = r.varuint().expect("output count");
+                    for _ in 0..outputs {
+                        skip_plain_item(&mut r);
+                    }
+                    r.bytes(16).expect("uuid");
+                    let block = r.string().expect("station block");
+                    r.varint().expect("priority");
+                    assert_eq!(r.u8(), Some(1), "{id}: unlock context");
+                    let nid = r.varuint().expect("network id");
+                    assert!(nid != 0 && network_ids.insert(nid), "{id}: network id {nid}");
+                    out.push((ty, id, block));
+                }
+                1 => {
+                    // shaped
+                    let id = r.string().expect("recipe id");
+                    let width = r.varint().expect("width");
+                    let height = r.varint().expect("height");
+                    assert!((1..=3).contains(&width) && (1..=3).contains(&height), "{id}");
+                    for _ in 0..(width * height) {
+                        skip_descriptor(&mut r);
+                    }
+                    let outputs = r.varuint().expect("output count");
+                    for _ in 0..outputs {
+                        skip_plain_item(&mut r);
+                    }
+                    r.bytes(16).expect("uuid");
+                    let block = r.string().expect("station block");
+                    r.varint().expect("priority");
+                    r.bool().expect("assume symmetry");
+                    assert_eq!(r.u8(), Some(1), "{id}: unlock context");
+                    let nid = r.varuint().expect("network id");
+                    assert!(nid != 0 && network_ids.insert(nid), "{id}: network id {nid}");
+                    out.push((ty, id, block));
+                }
+                2 => {
+                    // furnace family
+                    let input = r.varint().expect("furnace input id");
+                    assert_ne!(input, 0);
+                    skip_plain_item(&mut r);
+                    let block = r.string().expect("station block");
+                    out.push((ty, String::new(), block));
+                }
+                8 => {
+                    // smithing transform
+                    let id = r.string().expect("recipe id");
+                    for _ in 0..3 {
+                        skip_descriptor(&mut r);
+                    }
+                    skip_plain_item(&mut r);
+                    let block = r.string().expect("station block");
+                    let nid = r.varuint().expect("network id");
+                    assert!(nid != 0 && network_ids.insert(nid), "{id}: network id {nid}");
+                    out.push((ty, id, block));
+                }
+                other => panic!("unexpected recipe type {other}"),
+            }
+        }
+        assert_eq!(r.varuint(), Some(0), "potion recipes");
+        assert_eq!(r.varuint(), Some(0), "potion container change recipes");
+        assert_eq!(r.varuint(), Some(0), "material reducers");
+        assert_eq!(r.bool(), Some(true), "clear recipes");
+        assert_eq!(r.remaining(), 0, "trailing bytes after CraftingData");
+        out
+    }
+
+    #[test]
+    fn crafting_data_packet_decodes_fully() {
+        let (encoded, skipped) = crafting_data_stats();
+        let total = crate::crafting::recipes().len();
+        assert_eq!(encoded + skipped, total);
+        assert!(encoded > 800, "only {encoded}/{total} recipes encoded ({skipped} skipped)");
+
+        let recipes = decode_crafting_data(&crafting_data_packet());
+        assert_eq!(recipes.len(), encoded);
+
+        // Unique recipe ids on the wire (furnace recipes have none).
+        let mut ids = std::collections::HashSet::new();
+        for (_, id, _) in &recipes {
+            if !id.is_empty() {
+                assert!(ids.insert(id.clone()), "duplicate recipe id {id}");
+            }
+        }
+        let has = |ty: i64, block: &str| {
+            recipes.iter().any(|(t, _, b)| *t == ty && b == block)
+        };
+        assert!(has(1, "crafting_table"), "shaped recipes present");
+        assert!(has(0, "crafting_table"), "shapeless recipes present");
+        assert!(has(0, "stonecutter"), "stonecutting recipes present");
+        assert!(has(2, "furnace"), "smelting recipes present");
+        assert!(has(2, "blast_furnace"), "blasting recipes present");
+        assert!(has(2, "smoker"), "smoking recipes present");
+        assert!(has(2, "campfire"), "campfire recipes present");
+        assert!(has(8, "smithing_table"), "smithing recipes present");
+        assert!(ids.contains("minecraft:stick"), "stick recipe present");
+        assert!(ids.contains("minecraft:crafting_table"), "crafting table recipe present");
+    }
+
+    #[test]
+    fn crafting_data_empty_unchanged() {
+        // Compat packet: id + 4 empty lists + clear=true.
+        assert_eq!(
+            crafting_data_empty_packet(),
+            vec![PK_CRAFTING_DATA as u8, 0, 0, 0, 0, 1]
+        );
     }
 }

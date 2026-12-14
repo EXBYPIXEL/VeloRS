@@ -1,5 +1,11 @@
 # velors documentation
 
+🌐 Website: [velors.ir](https://velors.ir) — future home of docs and
+downloads; not live yet (the site goes live when velors is complete).
+
+- [CONSOLE_SPEC.md](CONSOLE_SPEC.md) — console design spec
+  (implemented: `$ ` prompt, dim `HH:MM:SS`, coloured levels, help paging)
+
 - [PLUGINS.md](PLUGINS.md) — Plugin API reference (Rust/Python/Go/PHP)
 - Tutorials: [Python](tutorials/plugin-python.md) ·
   [Go](tutorials/plugin-go.md) · [PHP](tutorials/plugin-php.md) ·

@@ -1,10 +1,12 @@
 [package]
 name = "velors"
-version = "0.5.1"
+version = "0.6.0"
 edition = "2021"
 description = "velors — fast multithreaded Minecraft Bedrock 1.21.50 (protocol 766) server in Rust"
-license = "MIT"
+license = "LGPL-3.0-or-later"
 authors = ["EXBY"]
+homepage = "https://velors.ir"
+repository = "https://github.com/EXBYPIXEL/VeloRS"
 keywords = ["minecraft", "bedrock", "server", "raknet"]
 categories = ["network-programming", "game-development"]
 

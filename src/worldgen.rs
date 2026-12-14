@@ -123,6 +123,7 @@ pub const BIOME_DEEP_DARK: i32 = 190;
 pub const BIOME_MANGROVE_SWAMP: i32 = 191;
 pub const BIOME_CHERRY_GROVE: i32 = 192;
 pub const BIOME_PALE_GARDEN: i32 = 193;
+pub const BIOME_OLD_GROWTH_BIRCH: i32 = 155; // birch_forest_mutated
 
 pub fn biome_name(id: i32) -> Option<&'static str> {
     Some(match id {
@@ -151,6 +152,7 @@ pub fn biome_name(id: i32) -> Option<&'static str> {
         186 => "meadow", 187 => "lush_caves", 188 => "dripstone_caves",
         189 => "stony_peaks", 190 => "deep_dark", 191 => "mangrove_swamp",
         192 => "cherry_grove", 193 => "pale_garden",
+        155 => "old_growth_birch_forest",
         _ => return None,
     })
 }
@@ -322,7 +324,7 @@ pub struct Gen {
     profile_cache: FastMap<(i32, i32), (&'static str, &'static str, i32)>,
     runtime_cache: FastMap<&'static str, i32>,
     carver_cache: FastMap<(i32, i32), Rc<Vec<CarverStep>>>,
-    ellipsoid_cache: FastMap<(i32, i32, i32), Rc<Vec<(i32, i32, i32)>>>,
+    ellipsoid_cache: FastMap<(i32, i32, i32), Rc<Vec<(i32, i32, i32)>>>, density: crate::density::DensityEngine,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -361,7 +363,7 @@ impl Gen {
             profile_cache: FastMap::default(),
             runtime_cache: FastMap::default(),
             carver_cache: FastMap::default(),
-            ellipsoid_cache: FastMap::default(),
+            ellipsoid_cache: FastMap::default(), density: crate::density::DensityEngine::new(seed),
         }
     }
 
@@ -467,166 +469,57 @@ impl Gen {
 
     /// (temperature, humidity, continentalness, erosion, weirdness)
     pub fn climate_at(&mut self, x: i32, z: i32) -> [f64; 5] {
-        let (qx, qz) = (x as f64 / 4.0, z as f64 / 4.0);
-        let (ix, iz) = (qx.floor() as i32, qz.floor() as i32);
-        // Smoothstep (fade) interpolation instead of bilinear: removes
-        // derivative kinks on the 4-block quart grid, which otherwise
-        // show up as faint straight seams in coasts and biome borders.
-        let fade = |t: f64| t * t * (3.0 - 2.0 * t);
-        let (fx, fz) = (fade(qx - ix as f64), fade(qz - iz as f64));
-        let a = self.climate_point(ix, iz);
-        let b = self.climate_point(ix + 1, iz);
-        let c = self.climate_point(ix, iz + 1);
-        let d = self.climate_point(ix + 1, iz + 1);
-        let mut out = [0.0; 5];
-        for i in 0..5 {
-            out[i] = (a[i] + (b[i] - a[i]) * fx) * (1.0 - fz)
-                + (c[i] + (d[i] - c[i]) * fx) * fz;
-        }
-        out
+        // Vanilla climate noise stack (Xoroshiro + NormalNoise),
+        // verified against BDS output; see vanilla_noise.rs.
+        crate::vanilla_noise::climate_for_seed(self.seed).sample(x, z)
     }
-
     fn terrain_height(&self, x: i32, z: i32, climate: [f64; 5]) -> (f64, f64) {
-        // Monotone cubic Hermite (Fritsch-Carlson), like vanilla's
-        // CubicSpline terrain shaper. The old per-segment smoothstep
-        // forced zero slope at every knot, terracing coasts and
-        // mountain feet into flat shelves.
-        fn spline(points: &[(f64, f64)], v: f64) -> f64 {
-            if v <= points[0].0 { return points[0].1; }
-            let n = points.len();
-            if v >= points[n - 1].0 { return points[n - 1].1; }
-            let mut m = [0.0f64; 16];
-            for i in 0..n - 1 {
-                m[i] = (points[i + 1].1 - points[i].1)
-                    / (points[i + 1].0 - points[i].0);
-            }
-            let mut d = [0.0f64; 16];
-            d[0] = m[0];
-            d[n - 1] = m[n - 2];
-            for i in 1..n - 1 {
-                d[i] = if m[i - 1] * m[i] <= 0.0 { 0.0 }
-                       else { 0.5 * (m[i - 1] + m[i]) };
-            }
-            for i in 0..n - 1 {
-                if m[i] == 0.0 { d[i] = 0.0; d[i + 1] = 0.0; continue; }
-                let (a, b) = (d[i] / m[i], d[i + 1] / m[i]);
-                let s = a * a + b * b;
-                if s > 9.0 {
-                    let t = 3.0 / s.sqrt();
-                    d[i] = t * a * m[i];
-                    d[i + 1] = t * b * m[i];
-                }
-            }
-            for i in 1..n {
-                if v <= points[i].0 {
-                    let (x0, y0) = points[i - 1];
-                    let (x1, y1) = points[i];
-                    let h = x1 - x0;
-                    let t = (v - x0) / h;
-                    let (t2, t3) = (t * t, t * t * t);
-                    return (2.0 * t3 - 3.0 * t2 + 1.0) * y0
-                        + (t3 - 2.0 * t2 + t) * h * d[i - 1]
-                        + (-2.0 * t3 + 3.0 * t2) * y1
-                        + (t3 - t2) * h * d[i];
-                }
-            }
-            points[n - 1].1
-        }
-        // Steeper through the beach band (-0.19..-0.11) than before so
-        // shores are a narrow strip (sometimes a low cliff) instead of
-        // a wide flat apron around every coast.
-        const CONT_SPLINE: &[(f64, f64)] = &[
-            (-1.2, 30.0), (-1.05, 34.0), (-0.8, 38.0), (-0.455, 47.0),
-            (-0.3, 54.0), (-0.19, 59.0), (-0.11, 65.0), (0.03, 67.0),
-            (0.3, 71.0), (0.6, 75.0), (1.0, 80.0)];
+        // Vanilla terrain shaper: offset/factor/jaggedness splines
+        // over (continents, erosion, ridges, ridges_folded), from the
+        // published datapack values (terrain_splines.rs). Surface
+        // approx: depth(y) = 1.5 - (y+64)*3/384 + offset = 0.
+        // Detail/jagged terms approximate base_3d_noise until the
+        // full density stack lands (next tuning rounds).
+        use crate::terrain_splines::*;
         let (_temp, _humid, cont, erosion, weird) = (
             climate[0], climate[1], climate[2], climate[3], climate[4]);
-        let (x, z) = (x as f64, z as f64);
         let pv = 1.0 - (3.0 * weird.abs() - 2.0).abs();
-        let mut height = spline(CONT_SPLINE, cont);
-        // Erosion is vanilla's flat-vs-mountainous axis: low erosion
-        // raises whole ranges (not isolated cones), high erosion
-        // flattens. The old curve left h>140 at 0.12% of the map.
-        let mountainness = clamp((0.5 - erosion) / 0.8, 0.0, 1.0);
-        let inland = clamp((cont + 0.15) / 0.55, 0.0, 1.0);
-        let relief = mountainness * inland;
-        if pv >= 0.0 {
-            // Broad foothills, steeper upper slopes: pv^1.2 keeps
-            // mid-PV ground rolling instead of dead flat, while the
-            // relief term still concentrates real height at peaks.
-            height += relief * pv.powf(1.05) * 165.0;
-        } else {
-            // Valleys carve smoothly (no crease at pv=0) and stay
-            // shallow on flat, high-erosion ground.
-            let valley = (-pv).powf(1.4);
-            height -= valley * (5.0 + 20.0 * relief
-                + 6.0 * clamp(erosion, 0.0, 1.0)) * inland;
-        }
-        let plateau = (-((erosion + 0.1) / 0.38).powi(2)).exp()
-            * smoothstep(0.2, 0.7, pv) * inland;
-        if plateau > 0.05 && height > 78.0 {
-            // Gentle 8-block terracing: plateau benches with cliff
-            // edges, without the old 12-block staircase everywhere.
-            height += ((height / 8.0).round_ties_even() * 8.0 - height)
-                * 0.45 * plateau;
-        }
-        let shattered = (-((erosion - 0.5) / 0.13).powi(2)).exp()
-            * smoothstep(0.0, 0.5, weird) * inland;
-        let jagged = clamp((0.03 - erosion) / 0.8, 0.0, 1.0)
-            * smoothstep(0.45, 0.85, pv) * inland;
-        // Vanilla's `factor` spline: detail noise is stretched
-        // vertically where terrain is mountainous/shattered and
-        // squashed on eroded plains, so flat biomes stay walkable
-        // and ranges get craggy instead of uniformly bumpy.
-        let factor = clamp(1.2 - 0.6 * erosion, 0.5, 1.5);
-        let detail_amp = (1.1 + 9.0 * relief + 14.0 * shattered
-            + 7.0 * jagged) * factor;
-        // Warp detail coordinates so Perlin lattice axes never show
-        // as straight ridges; longer shortest wave (14 vs 9) removes
-        // per-column jitter.
+        let folded = -((weird.abs() - 0.6666667).abs() - 0.33333334) * 3.0;
+        let coords = [cont, erosion, weird, folded];
+        let offset = OFFSET_CONST
+            + eval_spline(OFFSET_NODES, OFFSET_ROOT, coords);
+        let factor = eval_spline(FACTOR_NODES, FACTOR_ROOT, coords);
+        let jaggedness = eval_spline(JAGGEDNESS_NODES, JAGGEDNESS_ROOT, coords);
+        let mut height = -64.0 + (1.5 + offset) * 128.0;
+        let (x, z) = (x as f64, z as f64);
+        // Base 3D noise detail, amplitude inversely scaled by factor
+        // (vanilla: density slope grows with factor).
+        let detail_amp = (26.0 / factor.max(0.5)).min(22.0);
         let dx = x + self.perlin2(x / 140.0, z / 140.0, 103) * 10.0;
         let dz = z + self.perlin2(x / 140.0, z / 140.0, 107) * 10.0;
         height += self.fbm(dx, dz, &[(96.0, 0.55), (36.0, 0.3),
-                                     (14.0, 0.15)], 71)
-            * detail_amp * inland.max(0.12);
-        if jagged > 0.05 {
+                                     (14.0, 0.15)], 71) * detail_amp;
+        if jaggedness > 0.01 {
             height += (1.0 - self.fbm(dx, dz, &[(30.0, 1.0),
                                                 (15.0, 0.6)], 97).abs())
-                * 17.0 * jagged;
+                * jaggedness * 128.0;
         }
-        // Soft cap: summits broaden into peaks/plateaus instead of
-        // needle spikes when relief, jaggedness and detail stack.
-        if height > 175.0 {
-            height = 175.0 + (height - 175.0) * 0.55;
-        }
-        if erosion > 0.5 && pv < 0.1 && cont > -0.15 && cont < 0.3 {
-            let swamp_t = smoothstep(0.5, 0.75, erosion)
-                * (1.0 - smoothstep(-0.05, 0.1, pv));
-            let target = 62.4 + self.perlin2(x / 46.0, z / 46.0, 149) * 1.6;
-            height += (target - height) * 0.85 * swamp_t;
-        }
-        // Narrower, deeper river channel, and only inland: the old
-        // wide carve drew a blue line along coasts and through
-        // shallow ocean as well as across land (river was 3.2%).
+        // Rivers: vanilla carves via PV valleys in the offset spline
+        // already; keep a shallow channel so river biomes have water.
         let mut river_t = clamp((-0.84 - pv) / 0.12, 0.0, 1.0);
         river_t = river_t * river_t * (3.0 - 2.0 * river_t);
-        if river_t > 0.0 && cont > -0.05 {
-            if height > 92.0 {
-                height = height.min(height - 20.0 * river_t);
-            } else {
-                let bed = 59.5 + self.perlin2(x / 90.0, z / 90.0, 151) * 1.2;
-                height = height.min(height + (bed - height) * river_t);
-            }
+        if river_t > 0.0 && cont > -0.05 && height > 58.0 && height < 92.0 {
+            let bed = 59.5 + self.perlin2(x / 90.0, z / 90.0, 151) * 1.2;
+            height = height.min(height + (bed - height) * river_t);
         }
         (height, pv)
     }
-
     pub fn column_at(&mut self, x: i32, z: i32) -> Column {
         if let Some(c) = self.column_cache.get(&(x, z)) { return *c; }
         let climate = self.climate_at(x, z);
-        let (height_f, pv) = self.terrain_height(x, z, climate);
-        let height = py_round(clamp(height_f, 22.0, 248.0));
-        let biome = select_biome(climate, height, pv);
+        let height = self.density.surface_height(x, z).map(|h| h.clamp(22,248))
+            .unwrap_or_else(|| { let (hf,_)=self.terrain_height(x,z,climate); py_round(clamp(hf,22.0,248.0)) });
+        let biome = crate::biome_params::biome_at_climate(crate::biome_params::climate_target(climate,0.0));
         let col = Column { height, biome, temp: climate[0], humid: climate[1] };
         self.column_cache.insert((x, z), col);
         col
@@ -649,12 +542,28 @@ impl Gen {
         cols
     }
     pub fn cave_biome_at(&mut self, x: i32, y: i32, z: i32) -> Option<i32> {
-        if y > 24 { return None; }
+        // Vanilla cave biomes are parameter *intervals* competing by
+        // closeness at a target depth (lush/dripstone depth 0.2..0.9,
+        // deep dark depth 1.1 with erosion -1..-0.375), not the old
+        // single-threshold rules. Depth here is approximated from y
+        // (surface ~64, +1/128 per block down, as in vanilla).
         let c = self.climate_at(x, z);
         let (humid, cont, erosion) = (c[1], c[2], c[3]);
-        if y < -28 && erosion < -0.3 { return Some(BIOME_DEEP_DARK); }
-        if humid > 0.55 && y > -48 { return Some(BIOME_LUSH_CAVES); }
-        if cont > 0.45 && y > -48 { return Some(BIOME_DRIPSTONE_CAVES); }
+        let depth = (64 - y) as f64 / 128.0;
+        if depth > 0.85 && erosion < -0.375 {
+            return Some(BIOME_DEEP_DARK);
+        }
+        if (0.2..=0.9).contains(&depth) {
+            // Closest interval wins when both could apply.
+            let lush = if humid > 0.7 { humid - 0.7 } else { f64::NEG_INFINITY };
+            let drip = if cont > 0.8 { cont - 0.8 } else { f64::NEG_INFINITY };
+            if lush > drip && lush > f64::NEG_INFINITY {
+                return Some(BIOME_LUSH_CAVES);
+            }
+            if drip > f64::NEG_INFINITY {
+                return Some(BIOME_DRIPSTONE_CAVES);
+            }
+        }
         None
     }
 
@@ -683,110 +592,308 @@ fn level(v: f64, bounds: &[f64]) -> usize {
     bounds.len()
 }
 
-fn middle_biome(t: usize, h: usize, weird: f64) -> i32 {
-    let table: [[i32; 5]; 5] = [
-        [BIOME_SNOWY_PLAINS, BIOME_PLAINS,
-         if weird < 0.0 { BIOME_FLOWER_FOREST } else { BIOME_SUNFLOWER_PLAINS },
-         BIOME_SAVANNA, BIOME_DESERT],
-        [BIOME_SNOWY_PLAINS, BIOME_PLAINS, BIOME_PLAINS,
-         BIOME_SAVANNA, BIOME_DESERT],
-        [if weird < 0.0 { BIOME_SNOWY_PLAINS } else { BIOME_SNOWY_TAIGA },
-         BIOME_FOREST, BIOME_FOREST,
-         if weird < 0.0 { BIOME_FOREST } else { BIOME_PLAINS }, BIOME_DESERT],
-        [BIOME_SNOWY_TAIGA, BIOME_TAIGA, BIOME_BIRCH_FOREST,
-         if weird < 0.0 { BIOME_JUNGLE } else { BIOME_SPARSE_JUNGLE },
-         BIOME_DESERT],
-        [BIOME_TAIGA,
-         if weird < 0.0 { BIOME_OLD_GROWTH_SPRUCE } else { BIOME_OLD_GROWTH_PINE },
-         if weird > 0.8 { BIOME_PALE_GARDEN } else { BIOME_DARK_FOREST },
-         if weird < 0.0 { BIOME_JUNGLE } else { BIOME_BAMBOO_JUNGLE },
-         BIOME_DESERT],
-    ];
-    let biome = table[h][t];
-    if biome == BIOME_SNOWY_PLAINS && weird > 0.75 && h <= 1 {
-        return BIOME_ICE_SPIKES;
-    }
-    biome
+// ---------------------------------------------------------------------------
+// Vanilla multi-noise biome builder (rewritten from the published
+// parameter tables, Minecraft Wiki "World generation"; same structure
+// Paper/Pumpkin/PowerNukkitX implement): biome choice depends only on
+// the five climate parameters, never on terrain height. Continentalness
+// picks mushroom/deep-ocean/ocean/coast/near/mid/far-inland, erosion
+// (7 levels) and PV (5 levels) pick the inland category, and
+// temperature/humidity/weirdness-sign pick inside the category.
+// ---------------------------------------------------------------------------
+fn pick(t: usize, h: usize, weird: f64, neg: i32, pos: i32) -> i32 {
+    let _ = (t, h);
+    if weird < 0.0 { neg } else { pos }
 }
 
-fn select_biome(climate: [f64; 5], height: i32, pv: f64) -> i32 {
+/// Middle biomes (standard table). `badlands` swaps the T=4 column for
+/// badland biomes; `windswept_savanna` swaps W>0, T>=2, H<=3 cells.
+fn middle_biome(t: usize, h: usize, weird: f64) -> i32 {
+    middle_biome_ex(t, h, weird, false, false)
+}
+
+fn middle_biome_ex(t: usize, h: usize, weird: f64,
+                   badlands: bool, windswept_savanna: bool) -> i32 {
+    if windswept_savanna && weird > 0.0 && t >= 2 && h <= 3 {
+        return BIOME_WINDSWEPT_SAVANNA;
+    }
+    if badlands && t == 4 {
+        return badland_biome(h, weird);
+    }
+    // Rows H=0..4, columns T=0..4; (W<0, W>0) pairs.
+    let table: [[(i32, i32); 5]; 5] = [
+        [(BIOME_SNOWY_PLAINS, BIOME_ICE_SPIKES),
+         (BIOME_PLAINS, BIOME_SUNFLOWER_PLAINS),
+         (BIOME_FLOWER_FOREST, BIOME_SUNFLOWER_PLAINS),
+         (BIOME_SAVANNA, BIOME_SAVANNA),
+         (BIOME_DESERT, BIOME_DESERT)],
+        [(BIOME_SNOWY_PLAINS, BIOME_SNOWY_PLAINS),
+         (BIOME_PLAINS, BIOME_PLAINS),
+         (BIOME_PLAINS, BIOME_PLAINS),
+         (BIOME_SAVANNA, BIOME_SAVANNA),
+         (BIOME_DESERT, BIOME_DESERT)],
+        [(BIOME_SNOWY_PLAINS, BIOME_SNOWY_TAIGA),
+         (BIOME_FOREST, BIOME_FOREST),
+         (BIOME_FOREST, BIOME_FOREST),
+         (BIOME_FOREST, BIOME_PLAINS),
+         (BIOME_DESERT, BIOME_DESERT)],
+        [(BIOME_SNOWY_TAIGA, BIOME_SNOWY_TAIGA),
+         (BIOME_TAIGA, BIOME_TAIGA),
+         (BIOME_BIRCH_FOREST, BIOME_OLD_GROWTH_BIRCH),
+         (BIOME_JUNGLE, BIOME_SPARSE_JUNGLE),
+         (BIOME_DESERT, BIOME_DESERT)],
+        [(BIOME_TAIGA, BIOME_TAIGA),
+         (BIOME_OLD_GROWTH_SPRUCE, BIOME_OLD_GROWTH_PINE),
+         (BIOME_DARK_FOREST, BIOME_DARK_FOREST),
+         (BIOME_JUNGLE, BIOME_BAMBOO_JUNGLE),
+         (BIOME_DESERT, BIOME_DESERT)],
+    ];
+    let (neg, pos) = table[h][t];
+    pick(t, h, weird, neg, pos)
+}
+
+fn badland_biome(h: usize, weird: f64) -> i32 {
+    match h {
+        0 | 1 => if weird < 0.0 { BIOME_BADLANDS } else { BIOME_ERODED_BADLANDS },
+        2 => BIOME_BADLANDS,
+        _ => BIOME_WOODED_BADLANDS,
+    }
+}
+
+fn beach_biome(t: usize) -> i32 {
+    match t {
+        0 => BIOME_SNOWY_BEACH,
+        4 => BIOME_DESERT,
+        _ => BIOME_BEACH,
+    }
+}
+
+/// Plateau biomes; `slope_t0` swaps the T=0 column for slope biomes.
+fn plateau_biome(t: usize, h: usize, weird: f64, slope_t0: bool) -> i32 {
+    if slope_t0 && t == 0 {
+        return slope_biome(t, h, weird);
+    }
+    let table: [[(i32, i32); 5]; 5] = [
+        [(BIOME_SNOWY_PLAINS, BIOME_ICE_SPIKES),
+         (BIOME_MEADOW, BIOME_CHERRY_GROVE),
+         (BIOME_MEADOW, BIOME_CHERRY_GROVE),
+         (BIOME_SAVANNA_PLATEAU, BIOME_SAVANNA_PLATEAU),
+         (BIOME_BADLANDS, BIOME_ERODED_BADLANDS)],
+        [(BIOME_SNOWY_PLAINS, BIOME_SNOWY_PLAINS),
+         (BIOME_MEADOW, BIOME_MEADOW),
+         (BIOME_MEADOW, BIOME_MEADOW),
+         (BIOME_SAVANNA_PLATEAU, BIOME_SAVANNA_PLATEAU),
+         (BIOME_BADLANDS, BIOME_ERODED_BADLANDS)],
+        [(BIOME_SNOWY_PLAINS, BIOME_SNOWY_TAIGA),
+         (BIOME_FOREST, BIOME_MEADOW),
+         (BIOME_MEADOW, BIOME_FOREST),
+         (BIOME_FOREST, BIOME_FOREST),
+         (BIOME_BADLANDS, BIOME_BADLANDS)],
+        [(BIOME_SNOWY_TAIGA, BIOME_SNOWY_TAIGA),
+         (BIOME_TAIGA, BIOME_MEADOW),
+         (BIOME_MEADOW, BIOME_BIRCH_FOREST),
+         (BIOME_JUNGLE, BIOME_SPARSE_JUNGLE),
+         (BIOME_WOODED_BADLANDS, BIOME_WOODED_BADLANDS)],
+        [(BIOME_TAIGA, BIOME_TAIGA),
+         (BIOME_OLD_GROWTH_SPRUCE, BIOME_OLD_GROWTH_PINE),
+         (BIOME_PALE_GARDEN, BIOME_PALE_GARDEN),
+         (BIOME_JUNGLE, BIOME_JUNGLE),
+         (BIOME_WOODED_BADLANDS, BIOME_WOODED_BADLANDS)],
+    ];
+    let (neg, pos) = table[h][t];
+    pick(t, h, weird, neg, pos)
+}
+
+fn slope_biome(t: usize, h: usize, weird: f64) -> i32 {
+    // Only T=0 (snowy slopes/grove), T=3 savanna plateau/forest/jungle
+    // and T=4 badlands are slope cells; other columns fall back to
+    // middle biomes, matching the merged vanilla table.
+    match (t, h) {
+        (0, 0) | (0, 1) => BIOME_SNOWY_SLOPES,
+        (0, _) => BIOME_GROVE,
+        (3, 0) | (3, 1) => BIOME_SAVANNA_PLATEAU,
+        (3, 2) | (3, 3) => BIOME_FOREST,
+        (3, _) => BIOME_JUNGLE,
+        (4, _) => badland_biome(h, weird),
+        _ => middle_biome_ex(t, h, weird, true, false),
+    }
+}
+
+fn peak_biome(t: usize, h: usize, weird: f64) -> i32 {
+    match (t, h) {
+        (0, 0) | (0, 1) => if weird < 0.0 { BIOME_JAGGED_PEAKS }
+                           else { BIOME_FROZEN_PEAKS },
+        (0, _) => BIOME_GROVE,
+        (3, 0) | (3, 1) => BIOME_STONY_PEAKS,
+        (4, _) => badland_biome(h, weird),
+        (1, _) | (2, _) if h <= 1 => BIOME_STONY_PEAKS,
+        _ => slope_biome(t, h, weird),
+    }
+}
+
+fn shattered_biome(t: usize, h: usize, weird: f64,
+                   windswept_savanna: bool) -> i32 {
+    if windswept_savanna && weird > 0.0 && t >= 2 && h <= 3 {
+        return BIOME_WINDSWEPT_SAVANNA;
+    }
+    match (t, h) {
+        (0, 0) | (0, 1) => BIOME_WINDSWEPT_HILLS, // gravelly variant id 20
+        (0, 2) => BIOME_MOUNTAINS,                // windswept hills id 3
+        (0, _) => BIOME_WINDSWEPT_FOREST,
+        (2, 0) | (2, 1) => BIOME_MOUNTAINS,
+        (2, _) => BIOME_WINDSWEPT_FOREST,
+        (3, 0) | (3, 1) => BIOME_SAVANNA,
+        (3, 2) => if weird < 0.0 { BIOME_FOREST } else { BIOME_PLAINS },
+        (3, 3) => if weird < 0.0 { BIOME_JUNGLE } else { BIOME_SPARSE_JUNGLE },
+        (3, _) => if weird < 0.0 { BIOME_JUNGLE } else { BIOME_BAMBOO_JUNGLE },
+        (4, _) => BIOME_DESERT,
+        _ => middle_biome(t, h, weird),
+    }
+}
+
+fn select_biome(climate: [f64; 5], _height: i32, pv: f64) -> i32 {
     let (temp, humid, cont, erosion, weird) =
         (climate[0], climate[1], climate[2], climate[3], climate[4]);
     let t = level(temp, &[-0.45, -0.15, 0.2, 0.55]);
     let h = level(humid, &[-0.35, -0.1, 0.1, 0.3]);
-    if cont < -1.28 { return BIOME_MUSHROOM; }
+    // Non-inland: mushroom / deep ocean / ocean by temperature only.
+    if cont < -1.05 { return BIOME_MUSHROOM; }
     if cont < -0.19 {
-        let deep = cont < -0.455;
         let oceans = [
             (BIOME_FROZEN_OCEAN, BIOME_DEEP_FROZEN_OCEAN),
             (BIOME_COLD_OCEAN, BIOME_DEEP_COLD_OCEAN),
             (BIOME_OCEAN, BIOME_DEEP_OCEAN),
             (BIOME_LUKEWARM_OCEAN, BIOME_DEEP_LUKEWARM_OCEAN),
-            (BIOME_WARM_OCEAN, BIOME_DEEP_WARM_OCEAN)];
-        return if deep { oceans[t].1 } else { oceans[t].0 };
+            // Vanilla has no deep warm ocean; warm repeats.
+            (BIOME_WARM_OCEAN, BIOME_WARM_OCEAN)];
+        let (ocean, deep) = oceans[t];
+        return if cont < -0.455 { deep } else { ocean };
     }
-    if pv < -0.93 && height <= SEA_LEVEL && cont > -0.05 && erosion > -0.2 {
-        return if t == 0 { BIOME_FROZEN_RIVER } else { BIOME_RIVER };
-    }
-    if cont < -0.11 && height <= SEA_LEVEL {
-        if erosion < -0.2 { return BIOME_STONY_SHORE; }
-        return if t == 0 { BIOME_SNOWY_BEACH } else { BIOME_BEACH };
-    }
-    if erosion > 0.5 && pv < 0.05 && cont < 0.3 && height < 69 {
-        if t >= 3 && h >= 3 { return BIOME_MANGROVE_SWAMP; }
-        if t >= 1 { return BIOME_SWAMP; }
-    }
-    if t == 4 && cont > -0.02 && erosion < 0.3 {
-        if h >= 3 { return BIOME_WOODED_BADLANDS; }
-        if h <= 1 && weird > 0.0 { return BIOME_ERODED_BADLANDS; }
-        return BIOME_BADLANDS;
-    }
-    if erosion < -0.5 && pv > 0.6 && height > 108 {
-        if t == 0 && h == 0 {
-            return if weird < 0.0 { BIOME_JAGGED_PEAKS } else { BIOME_FROZEN_PEAKS };
+    // Inland levels.
+    let c = level(cont, &[-0.11, 0.03, 0.3]); // coast/near/mid/far
+    let e = level(erosion, &[-0.78, -0.375, -0.2225, 0.05, 0.45, 0.55]);
+    let p = level(pv, &[-0.85, -0.2, 0.2, 0.7]); // valleys/low/mid/high/peaks
+    let river = if t == 0 { BIOME_FROZEN_RIVER } else { BIOME_RIVER };
+    let middle = |badlands: bool, ws: bool|
+        middle_biome_ex(t, h, weird, badlands, ws);
+    // Valleys are rivers on the coast at every erosion level; inland
+    // valleys fall through to middle/badland (E<=1, weird>0 side) or
+    // swamp (E=6 near-inland).
+    if p == 0 {
+        if c == 0 { return river; }
+        if e == 6 && c == 1 {
+            return match t {
+                0 => BIOME_FROZEN_RIVER,
+                1 | 2 => BIOME_SWAMP,
+                _ => BIOME_MANGROVE_SWAMP,
+            };
         }
-        if t == 3 && h == 0 { return BIOME_STONY_PEAKS; }
-        if t <= 1 {
-            return if h <= 1 { BIOME_SNOWY_SLOPES } else { BIOME_GROVE };
+        if e <= 1 {
+            // Valley inland uses the weird>0 variant side.
+            return middle_biome_ex(t, h, weird.abs().max(0.01), true, false);
         }
-        return if h <= 1 { BIOME_STONY_PEAKS } else { BIOME_MOUNTAINS };
+        return middle(true, false);
     }
-    if erosion < -0.35 && pv > 0.25 && height > 92 {
-        if t == 0 { return if h >= 2 { BIOME_GROVE } else { BIOME_SNOWY_SLOPES }; }
-        if t == 1 { return if h >= 2 { BIOME_GROVE } else { BIOME_MEADOW }; }
-        if t == 3 && h == 0 { return BIOME_SAVANNA_PLATEAU; }
-        return middle_biome(t, h, weird);
+    match (e, p) {
+        // E=0,1: mountainous erosion.
+        (0, 1) | (1, 1) => match c {
+            0 => BIOME_STONY_SHORE,
+            1 => middle(true, false),
+            _ => if t == 0 { slope_biome(t, h, weird) }
+                 else { middle(true, false) },
+        },
+        (0, 2) => slope_biome(t, h, weird),
+        (1, 2) => match c {
+            3 => if t == 0 { slope_biome(t, h, weird) }
+                 else { plateau_biome(t, h, weird, false) },
+            _ => if t == 0 { slope_biome(t, h, weird) }
+                 else { middle(true, false) },
+        },
+        (0, 3) => match c {
+            0 => middle(true, false),
+            1 => slope_biome(t, h, weird),
+            _ => peak_biome(t, h, weird),
+        },
+        (1, 3) => match c {
+            0 => middle(true, false),
+            3 => slope_biome(t, h, weird),
+            _ => if t == 0 { slope_biome(t, h, weird) }
+                 else { middle(true, false) },
+        },
+        (0, _) => peak_biome(t, h, weird),
+        (1, _) => match c {
+            0 | 1 => if t == 0 { slope_biome(t, h, weird) }
+                     else { middle(true, false) },
+            _ => peak_biome(t, h, weird),
+        },
+        // E=2,3: moderate erosion, plateau far inland.
+        (2, 1) => match c {
+            0 => BIOME_STONY_SHORE,
+            1 => middle(false, false),
+            _ => middle(true, false),
+        },
+        (2, 2) => match c {
+            3 => plateau_biome(t, h, weird, false),
+            _ => middle(true, false),
+        },
+        (2, _) => match c {
+            0 | 1 => middle(true, false),
+            _ => plateau_biome(t, h, weird, true),
+        },
+        (3, 1) => match c {
+            0 => beach_biome(t),
+            1 => middle(false, false),
+            _ => middle(true, false),
+        },
+        (3, 2) => middle(true, false),
+        (3, _) => match c {
+            3 => plateau_biome(t, h, weird, false),
+            _ => middle(true, false),
+        },
+        // E=4: flat; beach coast, middle inland.
+        (4, 1) => match c {
+            0 => beach_biome(t),
+            _ => middle(false, false),
+        },
+        (4, 2) => match c {
+            0 => if weird < 0.0 { beach_biome(t) }
+                 else { middle(false, false) },
+            _ => middle(false, false),
+        },
+        (4, _) => middle(false, false),
+        // E=5: shattered / windswept savanna band.
+        (5, 1) => match c {
+            0 => if weird < 0.0 { beach_biome(t) }
+                 else { middle(false, true) },
+            1 => middle(false, true),
+            _ => middle(false, false),
+        },
+        (5, 2) => match c {
+            0 => if weird < 0.0 { beach_biome(t) }
+                 else { middle(false, true) },
+            _ => shattered_biome(t, h, weird, true),
+        },
+        (5, _) => match c {
+            0 | 1 => middle(false, true),
+            _ => shattered_biome(t, h, weird, true),
+        },
+        // E=6: swamps near coast, beach/middle elsewhere.
+        (6, 1) => match c {
+            0 => beach_biome(t),
+            1 => match t {
+                0 => middle(false, false),
+                1 | 2 => BIOME_SWAMP,
+                _ => BIOME_MANGROVE_SWAMP,
+            },
+            _ => middle(false, false),
+        },
+        (6, 2) => match c {
+            0 => if weird < 0.0 { beach_biome(t) }
+                 else { middle(false, false) },
+            _ => middle(false, false),
+        },
+        _ => middle(false, false),
     }
-    if erosion > -0.4 && erosion < 0.1 && pv > 0.3 && height > 84 {
-        if (t == 1 || t == 2) && h <= 2 {
-            return if weird > 0.55 { BIOME_CHERRY_GROVE } else { BIOME_MEADOW };
-        }
-        if t == 3 && h == 0 { return BIOME_SAVANNA_PLATEAU; }
-        if t == 0 {
-            return if h <= 1 { BIOME_SNOWY_PLAINS } else { BIOME_SNOWY_TAIGA };
-        }
-    }
-    if erosion > 0.38 && erosion < 0.64 && weird > 0.25 && pv > 0.1 {
-        if t == 3 && h <= 2 { return BIOME_WINDSWEPT_SAVANNA; }
-        if h >= 3 { return BIOME_WINDSWEPT_FOREST; }
-        if h == 0 && t == 0 { return BIOME_WINDSWEPT_HILLS; }
-        return BIOME_MOUNTAINS;
-    }
-    let mut biome = middle_biome(t, h, weird);
-    if pv > 0.38 && height > 82 {
-        biome = match biome {
-            BIOME_FOREST => BIOME_FOREST_HILLS,
-            BIOME_BIRCH_FOREST => BIOME_BIRCH_HILLS,
-            BIOME_TAIGA => BIOME_TAIGA_HILLS,
-            BIOME_SNOWY_TAIGA => BIOME_SNOWY_TAIGA_HILLS,
-            BIOME_DESERT => BIOME_DESERT_HILLS,
-            BIOME_JUNGLE => BIOME_JUNGLE_HILLS,
-            BIOME_BAMBOO_JUNGLE => BIOME_BAMBOO_JUNGLE_HILLS,
-            BIOME_OLD_GROWTH_PINE => BIOME_OLD_GROWTH_PINE_HILLS,
-            b => b,
-        };
-    }
-    biome
 }
 
 // ---------------------------------------------------------------------------
@@ -882,6 +989,15 @@ impl Gen {
             } else {
                 ("minecraft:grass_block", "minecraft:dirt", depth)
             }
+        } else if biome == BIOME_OLD_GROWTH_BIRCH
+            && height >= SEA_LEVEL {
+            // Old growth birch surface is plain grass/dirt like
+            // birch forest (no podzol/coarse dirt, unlike old
+            // growth taiga); explicit so steep columns keep soil
+            // for the tall birches instead of bare stone. Below
+            // sea level the generic underwater floor rules below
+            // still apply.
+            ("minecraft:grass_block", "minecraft:dirt", depth)
         } else if height < SEA_LEVEL - 6 {
             ("minecraft:gravel", "minecraft:gravel", depth)
         } else if height < SEA_LEVEL {
@@ -1494,8 +1610,13 @@ impl Gen {
                         for oz in -3i32..=3 {
                             if ox * ox + oz * oz <= 9 {
                                 let hy = self.height_at(x + ox, z + oz);
-                                self.put(&mut blocks, bounds,
-                                         x + ox, hy, z + oz, disk);
+                                // Disks are lake/ocean floor: never
+                                // repaint a column above the water
+                                // (clay tops on land grew flowers).
+                                if hy < SEA_LEVEL {
+                                    self.put(&mut blocks, bounds,
+                                             x + ox, hy, z + oz, disk);
+                                }
                             }
                         }
                     }
@@ -1588,6 +1709,9 @@ fn tree_kinds(biome: i32) -> Option<&'static [&'static str]> {
         BIOME_FLOWER_FOREST => &["oak", "birch", "oak_fancy"],
         BIOME_BIRCH_FOREST => &["birch", "birch", "birch_tall"],
         BIOME_BIRCH_HILLS => &["birch", "birch_tall"],
+        // Vanilla old growth birch: about half the birches are
+        // super birches (birch_tall, trunk up to ~13), half normal.
+        BIOME_OLD_GROWTH_BIRCH => &["birch", "birch_tall"],
         BIOME_DARK_FOREST => &["dark_oak", "dark_oak", "oak"],
         BIOME_PALE_GARDEN => &["pale_oak"],
         BIOME_TAIGA | BIOME_SNOWY_TAIGA | BIOME_TAIGA_HILLS =>
@@ -1628,6 +1752,7 @@ fn tree_kinds(biome: i32) -> Option<&'static [&'static str]> {
 fn tree_attempts(biome: i32) -> Option<f64> {
     Some(match biome {
         BIOME_FOREST | BIOME_BIRCH_FOREST | BIOME_BIRCH_HILLS
+        | BIOME_OLD_GROWTH_BIRCH
         | BIOME_TAIGA | BIOME_SNOWY_TAIGA | BIOME_TAIGA_HILLS
         | BIOME_SNOWY_TAIGA_HILLS | BIOME_OLD_GROWTH_PINE
         | BIOME_OLD_GROWTH_SPRUCE | BIOME_CHERRY_GROVE | BIOME_GROVE
@@ -1673,7 +1798,8 @@ fn veg_attempts(biome: i32) -> i32 {
         | BIOME_SUNFLOWER_PLAINS => 45,
         BIOME_MEADOW => 70,
         BIOME_FLOWER_FOREST => 60,
-        BIOME_FOREST | BIOME_BIRCH_FOREST | BIOME_TAIGA | BIOME_SWAMP => 35,
+        BIOME_FOREST | BIOME_BIRCH_FOREST | BIOME_OLD_GROWTH_BIRCH
+        | BIOME_TAIGA | BIOME_SWAMP => 35,
         BIOME_DARK_FOREST | BIOME_SNOWY_TAIGA | BIOME_MANGROVE_SWAMP
         | BIOME_PALE_GARDEN => 30,
         BIOME_CHERRY_GROVE => 50,
@@ -1860,8 +1986,15 @@ impl Gen {
                 crowns.push((x, y + height, z));
                 if cfg.trunk == "mega_jungle" {
                     for _ in 0..rng.randint(2, 4) {
-                        let bx = x + *rng.choice(&[-1, 2]);
-                        let bz = z + *rng.choice(&[-1, 2]);
+                        // Face-adjacent to the 2x2 trunk (a corner
+                        // offset left the branch log floating).
+                        let (bx, bz) = if rng.random() < 0.5 {
+                            (x + *rng.choice(&[-1, 2]),
+                             z + rng.randint(0, 1))
+                        } else {
+                            (x + rng.randint(0, 1),
+                             z + *rng.choice(&[-1, 2]))
+                        };
                         let by = y + height - rng.randint(2, 6);
                         add_log!(bx, by, bz);
                         crowns.push((bx, by + 1, bz));
@@ -1909,12 +2042,32 @@ impl Gen {
                     let bz = z + py_round(angle.sin() * dist as f64);
                     let by = y + trunk_top
                         + rng.randint(0, (height - trunk_top).max(1));
-                    let steps = (bx - x).abs().max((bz - z).abs()).max(1);
-                    for step in 1..=steps {
-                        add_log!(x + ((bx - x) * step).div_euclid(steps),
-                                 y + trunk_top - 1
-                                     + ((by - y - trunk_top + 1) * step).div_euclid(steps),
-                                 z + ((bz - z) * step).div_euclid(steps));
+                    // Face-connected walk trunk -> crown: the old
+                    // interpolation could step diagonally in two
+                    // axes at once and leave branch logs floating.
+                    let (mut px, mut py, mut pz) =
+                        (x, y + trunk_top - 1, z);
+                    while px != bx || pz != bz || py < by {
+                        let mut moved_horiz = false;
+                        if px != bx
+                            && (pz == bz || rng.random() < 0.6) {
+                            px += (bx - px).signum();
+                            moved_horiz = true;
+                        } else if pz != bz {
+                            pz += (bz - pz).signum();
+                            moved_horiz = true;
+                        } else if py < by {
+                            py += 1;
+                        }
+                        // Rise only alongside a horizontal step
+                        // (diagonal adjacency); rising twice in a
+                        // vertical step left a floating log.
+                        if moved_horiz && py < by
+                            && rng.random() < 0.35
+                        {
+                            py += 1;
+                        }
+                        add_log!(px, py, pz);
                     }
                     crowns.push((bx, by, bz));
                 }
@@ -1948,11 +2101,18 @@ impl Gen {
                                      (0, 0), (-2, 0), (2, 0), (0, -2),
                                      (0, 2)] {
                         let top = root_top - rng.randint(0, 2);
-                        for ry in y - 3..top {
+                        // Roots must reach their own column's
+                        // ground (or water floor), not stop at a
+                        // fixed y-3 above a dip / below a rise.
+                        let ground = self.height_at(x + dx, z + dz);
+                        if ground >= top {
+                            continue;
+                        }
+                        for ry in (ground + 1)..top {
                             self.put(overlay, bounds, x + dx, ry, z + dz,
                                      "minecraft:mangrove_roots");
                         }
-                        if rng.random() < 0.5 {
+                        if rng.random() < 0.5 && top > ground + 1 {
                             self.put(overlay, bounds, x + dx, top, z + dz,
                                      "minecraft:moss_carpet");
                         }
@@ -2164,7 +2324,16 @@ impl Gen {
                 }
             }
         }
-        // decorators
+        // decorators. Phase D: every decorator validates its
+        // attachment/support and never overwrites an existing
+        // overlay block (trunk/leaves of this or a neighbour tree).
+        let overlay_short = |overlay: &Overlay, x: i32, y: i32, z: i32|
+            -> Option<&'static str> {
+            overlay.get(&(x, y, z)).and_then(|rt| {
+                registry().by_hash.get(rt)
+                    .map(|(n, _)| short_name(leak_name(n)))
+            })
+        };
         for decorator in cfg.decorators {
             let (kind, prob) = match decorator.split_once(':') {
                 Some((k, p)) => (k, p.parse::<f64>().unwrap_or(1.0)),
@@ -2175,8 +2344,10 @@ impl Gen {
                     if rng.random() < prob && !logs.is_empty() {
                         let start = logs.len().saturating_sub(4);
                         let (bx, by, bz) = *rng.choice(&logs[start..]);
-                        self.put(overlay, bounds, bx + 1, by, bz,
-                                 "minecraft:bee_nest");
+                        if !overlay.contains_key(&(bx + 1, by, bz)) {
+                            self.put(overlay, bounds, bx + 1, by, bz,
+                                     "minecraft:bee_nest");
+                        }
                     }
                 }
                 "cocoa" => {
@@ -2185,6 +2356,9 @@ impl Gen {
                             let end = (logs.len() / 2).max(1);
                             let (bx, by, bz) = *rng.choice(&logs[..end]);
                             let dx = *rng.choice(&[-1, 1]);
+                            if overlay.contains_key(&(bx + dx, by, bz)) {
+                                continue;
+                            }
                             let age = rng.randint(0, 2);
                             self.put_states(overlay, bounds, bx + dx, by, bz,
                                 "minecraft:cocoa",
@@ -2197,6 +2371,9 @@ impl Gen {
                     for &(lx, ly, lz) in &logs {
                         if rng.random() < 0.35 {
                             let dx = *rng.choice(&[-1, 1]);
+                            if overlay.contains_key(&(lx + dx, ly, lz)) {
+                                continue;
+                            }
                             let bits = *rng.choice(&[1i64, 2, 4, 8]);
                             self.put_states(overlay, bounds, lx + dx, ly, lz,
                                 "minecraft:vine",
@@ -2211,13 +2388,27 @@ impl Gen {
                             if rng.random() < prob {
                                 let vx = cx + rng.randint(-2, 2);
                                 let vz = cz + rng.randint(-2, 2);
-                                let vy = cy - rng.randint(1, 3);
-                                if !overlay.contains_key(&(vx, vy, vz)) {
-                                    let bits = *rng.choice(&[1i64, 2, 4, 8]);
-                                    self.put_states(overlay, bounds,
-                                        vx, vy, vz, "minecraft:vine",
-                                        &[("vine_direction_bits".to_string(),
-                                           StateValue::Int(bits))]);
+                                // Hang from an actual leaf: scan
+                                // down from the crown for leaves and
+                                // place the vine directly under them
+                                // (random offsets floated in air).
+                                for vy in (cy - 4..=cy).rev() {
+                                    let above = overlay_short(
+                                        overlay, vx, vy + 1, vz);
+                                    if above.map(is_leaves).unwrap_or(false)
+                                        && !overlay.contains_key(
+                                            &(vx, vy, vz))
+                                    {
+                                        let bits =
+                                            *rng.choice(&[1i64, 2, 4, 8]);
+                                        self.put_states(
+                                            overlay, bounds, vx, vy, vz,
+                                            "minecraft:vine",
+                                            &[("vine_direction_bits"
+                                                .to_string(),
+                                               StateValue::Int(bits))]);
+                                        break;
+                                    }
                                 }
                             }
                         }
@@ -2229,13 +2420,26 @@ impl Gen {
                             if rng.random() < prob {
                                 let px = cx + rng.randint(-2, 2);
                                 let pz = cz + rng.randint(-2, 2);
-                                let stage = rng.randint(0, 4);
-                                self.put_states(overlay, bounds, px, cy - 2,
-                                    pz, "minecraft:mangrove_propagule",
-                                    &[("hanging".to_string(),
-                                       StateValue::Int(1)),
-                                      ("propagule_stage".to_string(),
-                                       StateValue::Int(stage as i64))]);
+                                // Only under real leaves.
+                                for py in (cy - 4..=cy).rev() {
+                                    let above = overlay_short(
+                                        overlay, px, py + 1, pz);
+                                    if above.map(is_leaves).unwrap_or(false)
+                                        && !overlay.contains_key(
+                                            &(px, py, pz))
+                                    {
+                                        let stage = rng.randint(0, 4);
+                                        self.put_states(
+                                            overlay, bounds, px, py, pz,
+                                            "minecraft:mangrove_propagule",
+                                            &[("hanging".to_string(),
+                                               StateValue::Int(1)),
+                                              ("propagule_stage".to_string(),
+                                               StateValue::Int(
+                                                   stage as i64))]);
+                                        break;
+                                    }
+                                }
                             }
                         }
                     }
@@ -2244,9 +2448,27 @@ impl Gen {
                     for _ in 0..10 {
                         let px = x + rng.randint(-3, 3);
                         let pz = z + rng.randint(-3, 3);
+                        // On top of that column's own ground (was
+                        // y-1 of the trunk: buried or floating on
+                        // any slope), on valid soil, cell free.
+                        let col = self.column_at(px, pz);
+                        if col.height < SEA_LEVEL
+                            || overlay.contains_key(
+                                &(px, col.height + 1, pz))
+                        {
+                            continue;
+                        }
+                        let top = self.surface_profile(px, pz, col).0;
+                        if !matches!(top, "minecraft:grass_block"
+                                     | "minecraft:dirt"
+                                     | "minecraft:coarse_dirt"
+                                     | "minecraft:podzol"
+                                     | "minecraft:moss_block") {
+                            continue;
+                        }
                         let growth = rng.randint(0, 3);
-                        self.put_states(overlay, bounds, px, y - 1, pz,
-                            "minecraft:pink_petals",
+                        self.put_states(overlay, bounds, px,
+                            col.height + 1, pz, "minecraft:pink_petals",
                             &[("growth".to_string(),
                                StateValue::Int(growth as i64))]);
                     }
@@ -2255,15 +2477,25 @@ impl Gen {
                     for &(lx, ly, lz) in &logs {
                         if rng.random() < 0.3 {
                             let dx = *rng.choice(&[-1, 1]);
-                            self.put(overlay, bounds, lx + dx, ly, lz,
-                                     "minecraft:pale_hanging_moss");
+                            if !overlay.contains_key(&(lx + dx, ly, lz)) {
+                                self.put(overlay, bounds, lx + dx, ly, lz,
+                                         "minecraft:pale_hanging_moss");
+                            }
                         }
                     }
                     for dx in -2..=2 {
                         for dz in -2..=2 {
                             if rng.random() < 0.4 {
-                                self.put(overlay, bounds, x + dx, y - 1,
-                                         z + dz, "minecraft:pale_moss_block");
+                                // Repaint that column's own surface
+                                // block, only near trunk-base level.
+                                let (px, pz) = (x + dx, z + dz);
+                                let h = self.height_at(px, pz);
+                                if (h - (y - 1)).abs() <= 1
+                                    && h >= SEA_LEVEL
+                                {
+                                    self.put(overlay, bounds, px, h, pz,
+                                             "minecraft:pale_moss_block");
+                                }
                             }
                         }
                     }
@@ -2272,8 +2504,14 @@ impl Gen {
                     for dx in -2..=2 {
                         for dz in -2..=2 {
                             if rng.random() < 0.6 {
-                                self.put(overlay, bounds, x + dx, y - 1,
-                                         z + dz, "minecraft:podzol");
+                                let (px, pz) = (x + dx, z + dz);
+                                let h = self.height_at(px, pz);
+                                if (h - (y - 1)).abs() <= 1
+                                    && h >= SEA_LEVEL
+                                {
+                                    self.put(overlay, bounds, px, h, pz,
+                                             "minecraft:podzol");
+                                }
                             }
                         }
                     }
@@ -2351,9 +2589,39 @@ impl Gen {
                          | "minecraft:snow" | "minecraft:moss_block") {
                 continue;
             }
-            placed.push((x, z));
             let kind = *rng.choice(tree_kinds(col.biome)
                                    .unwrap_or(&["oak"]));
+            // 2x2 trunks (dark/pale oak, giant spruce/jungle):
+            // every trunk column needs near-level soil support,
+            // else half the trunk floats over a dip.
+            if matches!(kind, "dark_oak" | "pale_oak" | "spruce_big"
+                        | "pine_big" | "jungle_big") {
+                let mut ok = true;
+                for (dx, dz) in [(1, 0), (0, 1), (1, 1)] {
+                    let ncol = self.column_at(x + dx, z + dz);
+                    if (ncol.height - col.height).abs() > 1
+                        || ncol.height < SEA_LEVEL - 2
+                    {
+                        ok = false;
+                        break;
+                    }
+                    let ntop = self.surface_profile(x + dx, z + dz,
+                                                    ncol).0;
+                    if !matches!(ntop, "minecraft:grass_block"
+                                 | "minecraft:dirt"
+                                 | "minecraft:podzol"
+                                 | "minecraft:coarse_dirt"
+                                 | "minecraft:mycelium"
+                                 | "minecraft:mud"
+                                 | "minecraft:moss_block"
+                                 | "minecraft:snow") {
+                        ok = false;
+                        break;
+                    }
+                }
+                if !ok { continue; }
+            }
+            placed.push((x, z));
             self.tree(overlay, bounds, x, col.height + 1, z, kind, &mut rng);
         }
         let center_biome = cols[8 * 16 + 8].biome;
@@ -2361,7 +2629,11 @@ impl Gen {
             for _ in 0..rng.randint(1, 3) {
                 let lx = rng.randint(2, 13);
                 let lz = rng.randint(2, 13);
-                let height = cols[(lx * 16 + lz) as usize].height;
+                let mcol = cols[(lx * 16 + lz) as usize];
+                let height = mcol.height;
+                if mcol.biome != BIOME_MUSHROOM || height <= SEA_LEVEL {
+                    continue;
+                }
                 let (x, z) = (cx * 16 + lx, cz * 16 + lz);
                 let stem_h = rng.randint(4, 6);
                 for dy in 1..=stem_h {
@@ -2413,6 +2685,9 @@ impl Gen {
                 if slope > 3 { continue; }
             }
             if height < SEA_LEVEL {
+                if overlay.contains_key(&(x, height + 1, z)) {
+                    continue;
+                }
                 if matches!(col_biome, BIOME_WARM_OCEAN
                             | BIOME_DEEP_WARM_OCEAN) {
                     if r < 0.10 {
@@ -2444,28 +2719,58 @@ impl Gen {
                         self.put(overlay, bounds, x, height + 1, z,
                                  "minecraft:seagrass");
                     }
-                } else if col_biome == BIOME_SWAMP
+                } else if matches!(col_biome, BIOME_RIVER)
+                    && r < 0.20 {
+                    // River seagrass (vanilla), never kelp/coral.
+                    self.put(overlay, bounds, x, height + 1, z,
+                             "minecraft:seagrass");
+                } else if matches!(col_biome, BIOME_SWAMP
+                                   | BIOME_MANGROVE_SWAMP)
                     && height == SEA_LEVEL - 1 && r < 0.18 {
                     self.put(overlay, bounds, x, SEA_LEVEL + 1, z,
                              "minecraft:waterlily");
                 }
                 continue;
             }
+            // Phase D survival gate: valid soil for the plant and
+            // a free cell (vegetation used to replace tree trunks
+            // and grow on stone/clay/snow tops).
+            let top = self.surface_profile(x, z, col).0;
+            let soil_ok = matches!(top, "minecraft:grass_block"
+                | "minecraft:dirt" | "minecraft:coarse_dirt"
+                | "minecraft:podzol" | "minecraft:mycelium"
+                | "minecraft:moss_block" | "minecraft:mud"
+                | "minecraft:rooted_dirt" | "minecraft:pale_moss_block");
+            let sand_ok = matches!(top, "minecraft:sand"
+                                   | "minecraft:red_sand");
+            if overlay.contains_key(&(x, height + 1, z))
+                || overlay.contains_key(&(x, height + 2, z))
+            {
+                continue;
+            }
+            let cactus_ok = sand_ok
+                && [(1, 0), (-1, 0), (0, 1), (0, -1)].iter()
+                    .all(|&(dx, dz)| {
+                        self.height_at(x + dx, z + dz) <= height
+                            && !overlay.contains_key(
+                                &(x + dx, height + 1, z + dz))
+                    });
             if matches!(col_biome, BIOME_DESERT | BIOME_DESERT_HILLS) {
-                if r < 0.05 {
+                if r < 0.05 && cactus_ok {
                     for dy in 1..rng.randint(2, 4) {
                         self.put(overlay, bounds, x, height + dy, z,
                                  "minecraft:cactus");
                     }
-                } else if r < 0.14 {
+                } else if r < 0.14 && (sand_ok || soil_ok) {
                     self.put(overlay, bounds, x, height + 1, z,
                              "minecraft:deadbush");
                 }
             } else if BADLAND_BIOMES.contains(&col_biome) {
-                if r < 0.04 {
+                if r < 0.04 && (sand_ok || soil_ok
+                               || top == "minecraft:hardened_clay") {
                     self.put(overlay, bounds, x, height + 1, z,
                              "minecraft:deadbush");
-                } else if r < 0.055 {
+                } else if r < 0.055 && cactus_ok {
                     for dy in 1..3 {
                         self.put(overlay, bounds, x, height + dy, z,
                                  "minecraft:cactus");
@@ -2474,60 +2779,60 @@ impl Gen {
             } else if matches!(col_biome, BIOME_JUNGLE | BIOME_SPARSE_JUNGLE
                 | BIOME_BAMBOO_JUNGLE | BIOME_JUNGLE_HILLS
                 | BIOME_BAMBOO_JUNGLE_HILLS) {
-                if col_biome == BIOME_BAMBOO_JUNGLE && r < 0.22 {
+                if col_biome == BIOME_BAMBOO_JUNGLE && r < 0.22 && soil_ok {
                     for dy in 1..rng.randint(4, 11) {
                         self.put(overlay, bounds, x, height + dy, z,
                                  "minecraft:bamboo");
                     }
-                } else if r < 0.35 {
+                } else if r < 0.35 && soil_ok {
                     self.put(overlay, bounds, x, height + 1, z,
                              "minecraft:fern");
-                } else if r < 0.42 {
+                } else if r < 0.42 && soil_ok {
                     self.put(overlay, bounds, x, height + 1, z,
                              "minecraft:short_grass");
-                } else if r < 0.44 {
+                } else if r < 0.44 && soil_ok {
                     self.put(overlay, bounds, x, height + 1, z,
                              "minecraft:melon_block");
                 }
             } else if matches!(col_biome, BIOME_TAIGA | BIOME_SNOWY_TAIGA
                 | BIOME_OLD_GROWTH_PINE | BIOME_OLD_GROWTH_SPRUCE
                 | BIOME_TAIGA_HILLS | BIOME_SNOWY_TAIGA_HILLS | BIOME_GROVE) {
-                if r < 0.20 {
+                if r < 0.20 && soil_ok {
                     self.put(overlay, bounds, x, height + 1, z,
                              "minecraft:fern");
-                } else if r < 0.26 {
+                } else if r < 0.26 && soil_ok {
                     self.put(overlay, bounds, x, height + 1, z,
                              "minecraft:sweet_berry_bush");
-                } else if r < 0.30 {
+                } else if r < 0.30 && soil_ok {
                     let name = *rng.choice(&["minecraft:brown_mushroom",
                                              "minecraft:red_mushroom"]);
                     self.put(overlay, bounds, x, height + 1, z, name);
                 }
             } else if col_biome == BIOME_MEADOW {
-                if r < 0.30 {
+                if r < 0.30 && soil_ok {
                     let name = *rng.choice(FLOWERS);
                     self.put(overlay, bounds, x, height + 1, z, name);
-                } else if r < 0.55 {
+                } else if r < 0.55 && soil_ok {
                     self.put(overlay, bounds, x, height + 1, z,
                              "minecraft:short_grass");
                 }
             } else if col_biome == BIOME_FLOWER_FOREST {
-                if r < 0.28 {
+                if r < 0.28 && soil_ok {
                     let name = *rng.choice(FLOWERS);
                     self.put(overlay, bounds, x, height + 1, z, name);
-                } else if r < 0.45 {
+                } else if r < 0.45 && soil_ok {
                     self.put(overlay, bounds, x, height + 1, z,
                              "minecraft:short_grass");
                 }
             } else if col_biome == BIOME_SUNFLOWER_PLAINS {
-                if r < 0.18 {
+                if r < 0.18 && soil_ok {
                     self.put(overlay, bounds, x, height + 1, z,
                              "minecraft:sunflower");
                     self.put_states(overlay, bounds, x, height + 2, z,
                         "minecraft:sunflower",
                         &[("upper_block_bit".to_string(),
                            StateValue::Int(1))]);
-                } else if r < 0.45 {
+                } else if r < 0.45 && soil_ok {
                     self.put(overlay, bounds, x, height + 1, z,
                              "minecraft:short_grass");
                 }
@@ -2535,45 +2840,90 @@ impl Gen {
                 | BIOME_BIRCH_FOREST | BIOME_SAVANNA | BIOME_DARK_FOREST
                 | BIOME_SWAMP | BIOME_CHERRY_GROVE | BIOME_MANGROVE_SWAMP
                 | BIOME_PALE_GARDEN | BIOME_FOREST_HILLS | BIOME_BIRCH_HILLS
+                | BIOME_OLD_GROWTH_BIRCH
                 | BIOME_SAVANNA_PLATEAU | BIOME_WINDSWEPT_SAVANNA
                 | BIOME_WOODED_BADLANDS) {
-                if r < 0.32 {
+                if r < 0.32 && soil_ok {
                     self.put(overlay, bounds, x, height + 1, z,
                              "minecraft:short_grass");
-                } else if r < 0.38 {
+                } else if r < 0.38 && soil_ok {
                     let name = *rng.choice(FLOWERS);
                     self.put(overlay, bounds, x, height + 1, z, name);
-                } else if r < 0.40 {
+                } else if r < 0.40 && soil_ok {
                     self.put(overlay, bounds, x, height + 1, z,
                              "minecraft:tall_grass");
                     self.put_states(overlay, bounds, x, height + 2, z,
                         "minecraft:tall_grass",
                         &[("upper_block_bit".to_string(),
                            StateValue::Int(1))]);
-                } else if r < 0.41 && col_biome == BIOME_PLAINS {
+                } else if r < 0.41 && col_biome == BIOME_PLAINS && soil_ok {
                     self.put(overlay, bounds, x, height + 1, z,
                              "minecraft:pumpkin");
-                } else if r < 0.43 && col_biome == BIOME_SWAMP {
+                } else if r < 0.43 && col_biome == BIOME_SWAMP && soil_ok {
                     self.put(overlay, bounds, x, height + 1, z,
                              "minecraft:blue_orchid");
                 }
             }
-            if SNOW_BIOMES.contains(&col_biome) && height > SEA_LEVEL
-                && !overlay.contains_key(&(x, height + 1, z)) {
-                self.put(overlay, bounds, x, height + 1, z,
+        }
+        // Snow layer: vanilla full cover in snow biomes (was a
+        // sparse random sprinkle, and never at height == sea
+        // level). Only on a solid top that is not already snow,
+        // and only into a free cell (no snow inside trunks/plants).
+        for lx in 0..16i32 {
+            for lz in 0..16i32 {
+                let col = cols[(lx * 16 + lz) as usize];
+                if !SNOW_BIOMES.contains(&col.biome)
+                    || col.height < SEA_LEVEL
+                {
+                    continue;
+                }
+                let (x, z) = (cx * 16 + lx, cz * 16 + lz);
+                if overlay.contains_key(&(x, col.height + 1, z)) {
+                    continue;
+                }
+                let top = self.surface_profile(x, z, col).0;
+                if matches!(top, "minecraft:snow"
+                            | "minecraft:powder_snow"
+                            | "minecraft:water" | "minecraft:ice") {
+                    continue;
+                }
+                self.put(overlay, bounds, x, col.height + 1, z,
                          "minecraft:snow_layer");
             }
         }
-        // sugar cane along water edges
+        // Sugar cane along water edges: vanilla survival needs
+        // water horizontally adjacent to the soil block, so the
+        // soil sits at sea level (63) beside a water column and
+        // the cane grows at 64+ (was soil at 64 with the water a
+        // diagonal block below, which cannot survive).
         for lx in 0..16 {
             for lz in 0..16 {
-                let height = cols[lx * 16 + lz].height;
-                if height == SEA_LEVEL + 1 && rng.random() < 0.05 {
-                    let (x, z) = (cx * 16 + lx as i32, cz * 16 + lz as i32);
-                    for dy in 1..rng.randint(2, 4) {
-                        self.put(overlay, bounds, x, height + dy, z,
-                                 "minecraft:reeds");
-                    }
+                let col = cols[lx * 16 + lz];
+                let height = col.height;
+                if height != SEA_LEVEL || rng.random() >= 0.06 {
+                    continue;
+                }
+                let (x, z) = (cx * 16 + lx as i32, cz * 16 + lz as i32);
+                if overlay.contains_key(&(x, height + 1, z)) {
+                    continue;
+                }
+                let top = self.surface_profile(x, z, col).0;
+                if !matches!(top, "minecraft:grass_block"
+                             | "minecraft:dirt" | "minecraft:sand"
+                             | "minecraft:red_sand" | "minecraft:mud"
+                             | "minecraft:clay") {
+                    continue;
+                }
+                let water_adj = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                    .iter().any(|&(dx, dz)| {
+                        self.height_at(x + dx, z + dz) < SEA_LEVEL
+                    });
+                if !water_adj {
+                    continue;
+                }
+                for dy in 1..rng.randint(2, 4) {
+                    self.put(overlay, bounds, x, height + dy, z,
+                             "minecraft:reeds");
                 }
             }
         }
@@ -2650,7 +3000,61 @@ impl Gen {
                 hook.apply(&mut overlay, bounds, cx, cz, self.seed);
             }
         }
+        self.validate_falling_support(&mut overlay);
         overlay
+    }
+
+    /// Phase D ground-support validation for falling blocks
+    /// (sand/red sand/gravel) in the final merged overlay.
+    /// Pockets/disks from one chunk could end up over a cave or
+    /// aquifer carved by a neighbour chunk, and structure paths
+    /// over a dip: nothing may spawn in air. Underground
+    /// unsupported falling blocks become stone (keeps the cave
+    /// shape); surface ones above the terrain are removed.
+    /// Bottom-up so a stack resolves against its new support.
+    fn validate_falling_support(&mut self, overlay: &mut Overlay) {
+        let falling: Vec<(i32, i32, i32)> = overlay.iter()
+            .filter(|(_, rt)| {
+                registry().by_hash.get(rt).map(|(n, _)| {
+                    matches!(short_name(n),
+                             "sand" | "red_sand" | "gravel")
+                }).unwrap_or(false)
+            })
+            .map(|(pos, _)| *pos)
+            .collect();
+        if falling.is_empty() {
+            return;
+        }
+        let mut falling = falling;
+        falling.sort_by_key(|pos| pos.1);
+        let air_rt = self.runtime("minecraft:air");
+        let water_rt = self.runtime("minecraft:water");
+        let stone_rt = self.runtime("minecraft:stone");
+        for (x, y, z) in falling {
+            // Support below: overlay block if present, else the
+            // terrain column (solid up to height, water above it
+            // up to sea level, air above that).
+            let below_unsupported = match overlay.get(&(x, y - 1, z)) {
+                Some(rt) => *rt == air_rt || *rt == water_rt
+                    || registry().by_hash.get(rt).map(|(n, _)| {
+                        matches!(short_name(n),
+                                 "flowing_water" | "flowing_lava"
+                                 | "lava")
+                    }).unwrap_or(false),
+                None => {
+                    let h = self.height_at(x, z);
+                    y - 1 > h
+                }
+            };
+            if below_unsupported {
+                let h = self.height_at(x, z);
+                if y > h {
+                    overlay.remove(&(x, y, z));
+                } else {
+                    overlay.insert((x, y, z), stone_rt);
+                }
+            }
+        }
     }
 }
 
@@ -2848,8 +3252,168 @@ impl Gen {
         }
         let mut chunk = ChunkData { cx, cz, seed: self.seed, blocks,
                     heights, biomes, cave_biomes, top_y };
+        self.validate_chunk_features(&mut chunk);
+        // Final pass (features worker): stricter superset of the
+        // validation above — floating logs/leaves, dry underwater
+        // plants, unsupported hanging/adjacent features left by
+        // decoration + structures are removed before encoding.
+        crate::features::fix_chunk(&mut chunk);
         chunk.truncate();
         chunk
+    }
+
+    /// Phase D final survival validation on the assembled chunk
+    /// (terrain + underground + decoration + structures merged).
+    /// Cross-chunk features can still invalidate each other (a
+    /// neighbour cave under terrain sand/gravel filler, a structure
+    /// clearing a plant's soil), so generation ends with the same
+    /// survival rules vanilla applies on block update:
+    ///  - falling blocks over air/water/lava become their solid
+    ///    form (sand->sandstone, red sand->red sandstone,
+    ///    gravel->stone) at/below terrain height, or are removed
+    ///    above it (structure path over a dip);
+    ///  - ground plants / cactus / cane / bamboo / aquatic plants
+    ///    / snow layer / attached decorators that lost their
+    ///    support or environment are removed.
+    /// Horizontal-neighbour checks skip chunk-border columns (the
+    /// generator already validated those against global heights);
+    /// support-from-below checks apply everywhere. Bottom-up so
+    /// stacks resolve against their new support.
+    fn validate_chunk_features(&mut self, chunk: &mut ChunkData) {
+        let reg = registry();
+        let air_rt = self.runtime("minecraft:air");
+        let mut name_of: HashMap<i32, &'static str> = HashMap::new();
+        for &rt in chunk.blocks.iter() {
+            name_of.entry(rt).or_insert_with(|| {
+                reg.by_hash.get(&rt)
+                    .map(|(n, _)| short_name(leak_name(n)))
+                    .unwrap_or("air")
+            });
+        }
+        let solid_form: HashMap<&str, i32> = [
+            ("sand", self.runtime("minecraft:sandstone")),
+            ("red_sand", self.runtime("minecraft:red_sandstone")),
+            ("gravel", self.runtime("minecraft:stone")),
+        ].into_iter().collect();
+        let get = |chunk: &ChunkData, lx: i32, y: i32, lz: i32,
+                   name_of: &HashMap<i32, &'static str>| -> &'static str {
+            if !(0..16).contains(&lx) || !(0..16).contains(&lz) {
+                return "air";
+            }
+            name_of.get(&chunk.block_at(lx, y, lz)).copied()
+                .unwrap_or("air")
+        };
+        for y in MIN_Y + 1..=chunk.top_y {
+            for lx in 0..16i32 {
+                for lz in 0..16i32 {
+                    let s = get(chunk, lx, y, lz, &name_of);
+                    if is_air(s) {
+                        continue;
+                    }
+                    let below = get(chunk, lx, y - 1, lz, &name_of);
+                    let border = lx == 0 || lx == 15 || lz == 0 || lz == 15;
+                    let horiz = [get(chunk, lx + 1, y, lz, &name_of),
+                                 get(chunk, lx - 1, y, lz, &name_of),
+                                 get(chunk, lx, y, lz + 1, &name_of),
+                                 get(chunk, lx, y, lz - 1, &name_of)];
+                    let remove = if let Some(&solid_rt) =
+                        solid_form.get(s)
+                    {
+                        if is_air(below) || is_water(below)
+                            || matches!(below, "lava" | "flowing_lava")
+                        {
+                            let h = chunk.heights
+                                [(lx * 16 + lz) as usize];
+                            if y > h {
+                                chunk.set_block(lx, y, lz, air_rt);
+                            } else {
+                                chunk.set_block(lx, y, lz, solid_rt);
+                            }
+                        }
+                        false
+                    } else if matches!(s,
+                        "short_grass" | "fern" | "deadbush"
+                        | "sweet_berry_bush" | "brown_mushroom"
+                        | "red_mushroom" | "pink_petals" | "azalea"
+                        | "flowering_azalea" | "small_dripleaf_block"
+                        | "moss_carpet" | "pale_moss_carpet")
+                        || FLOWER_NAMES.contains(&s)
+                        || s.ends_with("_sapling")
+                    {
+                        let ok = if s == "deadbush" {
+                            matches!(below, "sand" | "red_sand"
+                                     | "terracotta" | "hardened_clay")
+                                || SOIL.contains(&below)
+                        } else if matches!(s, "moss_carpet"
+                                           | "pale_moss_carpet") {
+                            !is_air(below) && !is_water(below)
+                        } else if matches!(s, "brown_mushroom"
+                                           | "red_mushroom") {
+                            SOIL.contains(&below)
+                                || matches!(below, "stone" | "deepslate"
+                                            | "netherrack" | "sculk")
+                        } else {
+                            SOIL.contains(&below)
+                        };
+                        !ok
+                    } else if matches!(s, "tall_grass" | "large_fern"
+                        | "sunflower" | "lilac" | "rose_bush"
+                        | "peony" | "pitcher_plant")
+                    {
+                        below != s && !SOIL.contains(&below)
+                    } else if s == "snow_layer" {
+                        is_air(below) || is_water(below)
+                            || below == "snow_layer"
+                    } else if s == "cactus" {
+                        !matches!(below, "sand" | "red_sand" | "cactus")
+                            || (!border && horiz.iter().any(|n| {
+                                !is_air(n) && !is_water(n)
+                            }))
+                    } else if s == "reeds" {
+                        below != "reeds" && (!SOIL.contains(&below)
+                            && !matches!(below, "sand" | "red_sand"
+                                         | "clay")
+                            || (!border && ![(1, 0), (-1, 0), (0, 1),
+                                              (0, -1)].iter()
+                                .any(|&(dx, dz)| {
+                                    is_water(get(chunk, lx + dx, y - 1,
+                                                 lz + dz, &name_of))
+                                })))
+                    } else if s == "bamboo" {
+                        below != "bamboo" && !SOIL.contains(&below)
+                            && !matches!(below, "sand" | "red_sand"
+                                         | "gravel")
+                    } else if matches!(s, "seagrass" | "kelp"
+                                       | "sea_pickle")
+                        || s.ends_with("_coral_block")
+                        || s.ends_with("_coral")
+                        || s.ends_with("_coral_fan")
+                    {
+                        y > SEA_LEVEL || is_air(below)
+                    } else if s == "waterlily" {
+                        !is_water(below)
+                    } else if matches!(s, "vine" | "cocoa" | "bee_nest"
+                                       | "pale_hanging_moss")
+                    {
+                        let above = get(chunk, lx, y + 1, lz, &name_of);
+                        !border && horiz.iter().all(|n| {
+                            is_air(n) || is_water(n)
+                        }) && !is_log(above) && !is_leaves(above)
+                            && above != "vine"
+                    } else if s == "mangrove_propagule" {
+                        let above = get(chunk, lx, y + 1, lz, &name_of);
+                        !is_leaves(above)
+                            && above != "mangrove_propagule"
+                            && !SOIL.contains(&below)
+                    } else {
+                        false
+                    };
+                    if remove {
+                        chunk.set_block(lx, y, lz, air_rt);
+                    }
+                }
+            }
+        }
     }
 
     /// Flat (bedrock/stone/dirt/grass, surface y=3) or void (empty,
@@ -2945,7 +3509,8 @@ impl Gen {
                 let z = (angle.sin() * radius as f64) as i32;
                 let col = self.column_at(x, z);
                 if matches!(col.biome, BIOME_PLAINS | BIOME_FOREST
-                            | BIOME_BIRCH_FOREST | BIOME_SAVANNA)
+                            | BIOME_BIRCH_FOREST | BIOME_OLD_GROWTH_BIRCH
+                            | BIOME_SAVANNA)
                     && col.height > SEA_LEVEL && col.height < 90 {
                     return (x as f64 + 0.5, (col.height + 1) as f64,
                             z as f64 + 0.5);
@@ -3324,6 +3889,324 @@ pub fn level_chunk_packet_for(cx: i32, cz: i32, seed: i64,
     level_chunk_packet(&chunk, None)
 }
 
+// ---------------------------------------------------------------------------
+// Feature-placement audit (Phase D): automated validation scan.
+// Vanilla survival rules a generated feature must satisfy, checked
+// over a grid of chunks (only the interior, inset by one chunk, is
+// audited so border trees/plants whose support lives in an
+// ungenerated neighbour chunk are not false positives):
+//  - ground plants (grass/flowers/fern/mushroom/deadbush/berry/
+//    petals/snow layer) sit on valid soil, never in/under water;
+//  - cactus on sand/red-sand/cactus, no solid horizontal neighbour;
+//  - sugar cane on soil/cane with water adjacent to its base soil;
+//  - bamboo on bamboo/soil; tall plants' upper half on lower half;
+//  - seagrass/kelp/sea pickle/coral only underwater (y <= sea
+//    level, water or aquatic neighbour, supported from below);
+//  - waterlily floats on water; snow layer on a solid block;
+//  - logs supported from below or connected to another log;
+//  - leaves within BFS distance 8 of a log (no floating canopy);
+//  - vine/cocoa/bee nest/hanging moss/propagule attached to
+//    log/leaves/solid; falling blocks (sand/gravel) supported.
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug)]
+pub struct FeatureViolation {
+    pub kind: &'static str,
+    pub block: String,
+    pub pos: (i32, i32, i32),
+    pub detail: String,
+}
+
+fn short_name(name: &str) -> &str {
+    name.rsplit(':').next().unwrap_or(name)
+}
+
+const SOIL: &[&str] = &[
+    "grass_block", "dirt", "coarse_dirt", "podzol", "mycelium",
+    "moss_block", "mud", "muddy_mangrove_roots", "rooted_dirt",
+    "pale_moss_block",
+];
+const FLOWER_NAMES: &[&str] = &[
+    "dandelion", "poppy", "azure_bluet", "oxeye_daisy", "cornflower",
+    "allium", "red_tulip", "orange_tulip", "white_tulip", "pink_tulip",
+    "lily_of_the_valley", "blue_orchid", "wither_rose", "torchflower",
+];
+
+fn is_log(s: &str) -> bool {
+    s.ends_with("_log") || s.ends_with("_wood") || s == "mushroom_stem"
+        || s == "bamboo_block"
+}
+fn is_leaves(s: &str) -> bool {
+    s.ends_with("_leaves") || s == "azalea_leaves_flowered"
+}
+fn is_water(s: &str) -> bool {
+    matches!(s, "water" | "flowing_water" | "bubble_column")
+}
+fn is_air(s: &str) -> bool {
+    matches!(s, "air" | "cave_air" | "void_air")
+}
+
+/// Audit generated chunks for floating / misplaced features.
+/// `chunks` should form a rectangular grid; the outer chunk ring is
+/// used as neighbour context only.
+pub fn audit_features(chunks: &[ChunkData]) -> Vec<FeatureViolation> {
+    let reg = registry();
+    let mut map: HashMap<(i32, i32, i32), &str> = HashMap::new();
+    let (mut min_x, mut min_z) = (i32::MAX, i32::MAX);
+    let (mut max_x, mut max_z) = (i32::MIN, i32::MIN);
+    for c in chunks {
+        min_x = min_x.min(c.cx * 16);
+        min_z = min_z.min(c.cz * 16);
+        max_x = max_x.max(c.cx * 16 + 15);
+        max_z = max_z.max(c.cz * 16 + 15);
+        for lx in 0..16 {
+            for lz in 0..16 {
+                for y in MIN_Y..=c.top_y.max(SEA_LEVEL + 1) {
+                    let rt = c.block_at(lx, y, lz);
+                    if let Some((name, _)) = reg.by_hash.get(&rt) {
+                        let s = short_name(name);
+                        if !is_air(s) {
+                            map.insert((c.cx * 16 + lx, y, c.cz * 16 + lz), s);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let get = |x: i32, y: i32, z: i32| -> &str {
+        map.get(&(x, y, z)).copied().unwrap_or("air")
+    };
+    // Leaves distance-to-log BFS (through leaves only).
+    let mut leaf_dist: HashMap<(i32, i32, i32), u32> = HashMap::new();
+    let mut queue: std::collections::VecDeque<((i32, i32, i32), u32)> =
+        std::collections::VecDeque::new();
+    for (&pos, &s) in &map {
+        if is_log(s) {
+            queue.push_back((pos, 0));
+        }
+    }
+    while let Some((pos, d)) = queue.pop_front() {
+        if d >= 8 {
+            continue;
+        }
+        for (dx, dy, dz) in [(1, 0, 0), (-1, 0, 0), (0, 1, 0),
+                              (0, -1, 0), (0, 0, 1), (0, 0, -1)] {
+            let n = (pos.0 + dx, pos.1 + dy, pos.2 + dz);
+            if is_leaves(get(n.0, n.1, n.2))
+                && !leaf_dist.contains_key(&n)
+            {
+                leaf_dist.insert(n, d + 1);
+                queue.push_back((n, d + 1));
+            }
+        }
+    }
+
+    let mut out: Vec<FeatureViolation> = Vec::new();
+    let push = |kind: &'static str, block: &str,
+                    pos: (i32, i32, i32), detail: String,
+                    out: &mut Vec<FeatureViolation>| {
+        out.push(FeatureViolation {
+            kind, block: block.to_string(), pos, detail,
+        });
+    };
+    let (ix0, iz0, ix1, iz1) = (min_x + 16, min_z + 16, max_x - 16, max_z - 16);
+    for (&(x, y, z), &s) in &map {
+        if x < ix0 || x > ix1 || z < iz0 || z > iz1 {
+            continue;
+        }
+        let below = get(x, y - 1, z);
+        let above = get(x, y + 1, z);
+        let horiz = [get(x + 1, y, z), get(x - 1, y, z),
+                     get(x, y, z + 1), get(x, y, z - 1)];
+        let pos = (x, y, z);
+        let ground_plant = matches!(s,
+            "short_grass" | "fern" | "deadbush" | "sweet_berry_bush"
+            | "brown_mushroom" | "red_mushroom" | "pink_petals"
+            | "azalea" | "flowering_azalea" | "small_dripleaf_block"
+            | "snow_layer" | "moss_carpet" | "pale_moss_carpet")
+            || FLOWER_NAMES.contains(&s)
+            || s.ends_with("_sapling");
+        if ground_plant {
+            let ok_soil = if s == "deadbush" {
+                matches!(below, "sand" | "red_sand" | "terracotta"
+                         | "hardened_clay")
+                    || SOIL.contains(&below)
+            } else if s == "snow_layer" || s == "moss_carpet"
+                || s == "pale_moss_carpet" {
+                // Snow layer also survives on ice (frozen lakes).
+                !is_air(below) && !is_water(below)
+                    && below != "snow_layer"
+            } else if matches!(s, "brown_mushroom" | "red_mushroom") {
+                SOIL.contains(&below)
+                    || matches!(below, "stone" | "deepslate"
+                                | "netherrack" | "sculk")
+            } else {
+                SOIL.contains(&below)
+            };
+            if !ok_soil {
+                push("floating_or_bad_soil", s, pos,
+                     format!("below={below}"), &mut out);
+            }
+            // Lush-cave plants (dripleaf/azalea) legitimately grow
+            // beside aquifer water; surface grass/flowers do not.
+            if y <= SEA_LEVEL && y > SEA_LEVEL - 8
+                && !matches!(s, "small_dripleaf_block" | "azalea"
+                             | "flowering_azalea")
+                && (is_water(above)
+                || horiz.iter().any(|n| is_water(n))) {
+                push("dry_plant_in_water", s, pos,
+                     format!("y={y} above={above}"), &mut out);
+            }
+            continue;
+        }
+        match s {
+            "tall_grass" | "large_fern" | "sunflower" | "lilac"
+            | "rose_bush" | "peony" | "pitcher_plant" => {
+                if below != s && !SOIL.contains(&below) {
+                    push("floating_or_bad_soil", s, pos,
+                         format!("below={below}"), &mut out);
+                }
+            }
+            "cactus" => {
+                if !matches!(below, "sand" | "red_sand" | "cactus") {
+                    push("floating_or_bad_soil", s, pos,
+                         format!("below={below}"), &mut out);
+                }
+                if horiz.iter().any(|n| !is_air(n) && !is_water(n)) {
+                    push("cactus_adjacent_solid", s, pos,
+                         format!("neighbours={horiz:?}"), &mut out);
+                }
+            }
+            "reeds" => {
+                if below != "reeds" {
+                    if !SOIL.contains(&below)
+                        && !matches!(below, "sand" | "red_sand" | "clay")
+                    {
+                        push("floating_or_bad_soil", s, pos,
+                             format!("below={below}"), &mut out);
+                    }
+                    let water_adj = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                        .iter().any(|&(dx, dz)| {
+                            is_water(get(x + dx, y - 1, z + dz))
+                                || get(x + dx, y - 1, z + dz)
+                                    == "frosted_ice"
+                        });
+                    if !water_adj {
+                        push("sugarcane_no_water", s, pos,
+                             "no water beside base soil".into(),
+                             &mut out);
+                    }
+                }
+            }
+            "bamboo" => {
+                if below != "bamboo" && !SOIL.contains(&below)
+                    && !matches!(below, "sand" | "red_sand" | "gravel")
+                {
+                    push("floating_or_bad_soil", s, pos,
+                         format!("below={below}"), &mut out);
+                }
+            }
+            "seagrass" | "kelp" | "sea_pickle" => {
+                let aquatic = |n: &str| is_water(n)
+                    || matches!(n, "seagrass" | "kelp" | "sea_pickle");
+                if y > SEA_LEVEL || (!aquatic(above)
+                    && !horiz.iter().any(|n| aquatic(n)))
+                {
+                    push("aquatic_out_of_water", s, pos,
+                         format!("y={y} above={above}"), &mut out);
+                }
+                if is_air(below) || (below != s && s == "kelp"
+                    && is_water(below))
+                {
+                    push("floating_aquatic", s, pos,
+                         format!("below={below}"), &mut out);
+                }
+            }
+            _ if s.ends_with("_coral_block") || s.ends_with("_coral")
+                || s.ends_with("_coral_fan") => {
+                if y > SEA_LEVEL {
+                    push("aquatic_out_of_water", s, pos,
+                         format!("y={y}"), &mut out);
+                }
+                if is_air(below) && !s.ends_with("_coral_fan") {
+                    push("floating_aquatic", s, pos,
+                         format!("below={below}"), &mut out);
+                }
+            }
+            "waterlily" => {
+                if !is_water(below) {
+                    push("floating_or_bad_soil", s, pos,
+                         format!("below={below}"), &mut out);
+                }
+            }
+            "vine" | "cocoa" | "bee_nest" | "pale_hanging_moss"
+            | "glow_lichen" | "sculk_vein" => {
+                let attached = horiz.iter().any(|n| !is_air(n)
+                    && !is_water(n))
+                    || is_log(above) || is_leaves(above)
+                    || (s == "vine" && get(x, y + 1, z) == "vine");
+                if !attached {
+                    push("unattached", s, pos,
+                         format!("neighbours={horiz:?} above={above}"),
+                         &mut out);
+                }
+            }
+            "mangrove_propagule" => {
+                if !is_leaves(above) && above != "mangrove_propagule"
+                    && !SOIL.contains(&below)
+                {
+                    push("unattached", s, pos,
+                         format!("above={above} below={below}"),
+                         &mut out);
+                }
+            }
+            "mangrove_roots" | "muddy_mangrove_roots" => {
+                if is_air(below) && above != "mangrove_roots"
+                    && !is_log(above)
+                {
+                    push("floating_or_bad_soil", s, pos,
+                         format!("below={below} above={above}"),
+                         &mut out);
+                }
+            }
+            "sand" | "red_sand" | "gravel" => {
+                // Falling blocks: only flag surface-exposed ones
+                // (underground pockets are encased in stone).
+                if is_air(below) || is_water(below) {
+                    push("floating_falling_block", s, pos,
+                         format!("below={below}"), &mut out);
+                }
+            }
+            _ if is_log(s) => {
+                let supported = !is_air(below) && !is_water(below)
+                    || horiz.iter().any(|n| is_log(n))
+                    || [(1, 1, 0), (-1, 1, 0), (0, 1, 1), (0, 1, -1),
+                        (1, -1, 0), (-1, -1, 0), (0, -1, 1),
+                        (0, -1, -1), (1, 0, 1), (1, 0, -1),
+                        (-1, 0, 1), (-1, 0, -1), (1, 1, 1), (1, 1, -1),
+                        (-1, 1, 1), (-1, 1, -1), (1, -1, 1),
+                        (1, -1, -1), (-1, -1, 1), (-1, -1, -1)]
+                        .iter().any(|&(dx, dy, dz)| {
+                            is_log(get(x + dx, y + dy, z + dz))
+                        });
+                if !supported {
+                    push("floating_log", s, pos,
+                         format!("below={below}"), &mut out);
+                }
+            }
+            _ if is_leaves(s) => {
+                if !leaf_dist.contains_key(&pos) {
+                    push("floating_leaves", s, pos,
+                         "no log within BFS 8".into(), &mut out);
+                }
+            }
+            _ => {}
+        }
+    }
+    out.sort_by_key(|v| (v.kind, v.pos));
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3543,6 +4426,29 @@ mod tests {
     }
 
 
+
+    #[test]
+    fn feature_audit_zero_violations() {
+        // Phase D: generated features must satisfy survival rules
+        // (support, soil, water) — audit over spawn + desert/jungle
+        // grids with structures, same path the server uses.
+        for (ocx, ocz) in [(0, 0), (-60, 20)] {
+            let mut chunks = Vec::new();
+            for cz in ocz - 3..=ocz + 3 {
+                for cx in ocx - 3..=ocx + 3 {
+                    chunks.push(
+                        crate::structures::generate_chunk_with_options(
+                            cx, cz, WORLD_SEED,
+                            crate::config::GenOptions::default()));
+                }
+            }
+            let violations = audit_features(&chunks);
+            assert!(violations.is_empty(),
+                    "offset ({ocx},{ocz}): {} violations, first: {:?}",
+                    violations.len(), violations.first());
+        }
+    }
+
     #[test]
     fn python_parity_payload_bytes() {
         // Golden payload hashes. Originally byte-parity with
@@ -3558,23 +4464,41 @@ mod tests {
         // be cached across chunks; cave boundary voxels shifted
         // slightly vs v0.5.0 and these hashes were re-pinned. Chunk
         // output is now independent of request order.
+        // v0.5.2 (Phase D): feature survival validation (support/
+        // soil/water rules, falling-block support), full snow-layer
+        // cover, sugarcane/cactus placement rules and connected
+        // fancy-tree branches intentionally change decoration;
+        // hashes re-pinned after audit_features reported 0
+        // violations across six biome regions.
+        // v0.5.5 integration: vanilla multi-noise biome builder
+        // (incl. old-growth birch 155 trees/surface) and
+        // features::fix_chunk as the final generation pass
+        // intentionally change payloads; hashes re-pinned from
+        // this test's printed actuals.
+        // Genlab round-1 port: vanilla climate noise + terrain-shaper
+        // spline height (vanilla_noise.rs / terrain_splines.rs)
+        // intentionally change terrain/biomes; hashes re-pinned.
         let cases: &[(i32, i32, usize, usize, u64)] = &[
-            (0, 0, 9, 30084, 0x6071_4766_f56d_014b),
-            (3, -2, 9, 17698, 0xd83c_fd31_25c8_0130),
-            (-5, 7, 10, 18571, 0xf52e_94c1_e552_d164),
+            (0, 0, 8, 28827, 0x9e98_5a85_512d_701f),
+            (3, -2, 9, 17683, 0x60b8_24e1_d484_b4e7),
+            (-5, 7, 10, 17613, 0x29e8_6404_d06e_137d),
         ];
-        for &(cx, cz, sub, len, fnv) in cases {
-            let chunk = generate_chunk(cx, cz, WORLD_SEED);
-            let (n, payload) = build_chunk_payload(&chunk, None);
-            let mut h: u64 = 1469598103934665603;
-            for &b in &payload {
-                h = (h ^ b as u64).wrapping_mul(1099511628211);
-            }
-            println!("golden chunk {cx},{cz}: sub={n} len={} fnv={h:#018x}",
-                     payload.len());
-            assert_eq!(n, sub, "chunk {cx},{cz}");
-            assert_eq!(payload.len(), len, "chunk {cx},{cz}");
-            assert_eq!(h, fnv, "chunk {cx},{cz} payload bytes differ");
+        // Print all actuals before asserting so a re-pin needs one run.
+        let actual: Vec<(usize, usize, u64)> = cases.iter()
+            .map(|&(cx, cz, _, _, _)| {
+                let chunk = generate_chunk(cx, cz, WORLD_SEED);
+                let (n, payload) = build_chunk_payload(&chunk, None);
+                let mut h: u64 = 1469598103934665603;
+                for &b in &payload {
+                    h = (h ^ b as u64).wrapping_mul(1099511628211);
+                }
+                println!("golden chunk {cx},{cz}: sub={n} len={} \
+                          fnv={h:#018x}", payload.len());
+                (n, payload.len(), h)
+            }).collect();
+        for (i, &(cx, cz, sub, len, fnv)) in cases.iter().enumerate() {
+            assert_eq!(actual[i], (sub, len, fnv),
+                       "chunk {cx},{cz} payload bytes differ");
         }
     }
 
@@ -3589,12 +4513,39 @@ mod tests {
             12 | 140 => (240, 245, 245), 14 => (170, 150, 190),
             16 | 26 => (240, 230, 180), 21 | 22 | 48 | 49 => (20, 160, 70),
             23 => (90, 180, 90), 25 => (150, 150, 140),
-            27 | 28 => (170, 220, 150), 29 | 193 => (35, 90, 45),
+            27 | 28 | 155 => (170, 220, 150), 29 | 193 => (35, 90, 45),
             30 | 31 => (200, 225, 215), 35 | 36 | 163 => (200, 190, 110),
             37 | 38 | 39 | 165 => (200, 120, 70), 132 => (110, 200, 110),
             182 | 183 | 184 => (235, 240, 250), 185 => (160, 200, 190),
             186 => (160, 215, 120), 189 => (170, 165, 155),
             192 => (245, 180, 210), _ => (255, 0, 255),
+        }
+    }
+
+    #[test]
+    fn old_growth_birch_trees_surface_and_final_fix_pass() {
+        // 155: half super birch, birch-forest density/vegetation,
+        // grass/dirt surface above sea level, underwater floor
+        // rules below it.
+        assert_eq!(tree_kinds(BIOME_OLD_GROWTH_BIRCH),
+                   Some(&["birch", "birch_tall"][..]));
+        assert_eq!(tree_attempts(BIOME_OLD_GROWTH_BIRCH), Some(10.0));
+        assert_eq!(veg_attempts(BIOME_OLD_GROWTH_BIRCH), 35);
+        let mut gen = Gen::new(WORLD_SEED);
+        let land = Column { height: 80, biome: BIOME_OLD_GROWTH_BIRCH,
+                            temp: 0.6, humid: 0.6 };
+        assert_eq!(gen.surface_profile(12345, -54321, land),
+                   ("minecraft:grass_block", "minecraft:dirt",
+                    gen.surface_profile(12345, -54321, land).2));
+        let floor = Column { height: 50, ..land };
+        assert_eq!(gen.surface_profile(12346, -54321, floor).0,
+                   "minecraft:gravel");
+        // Gen::generate already ran features::fix_chunk as its
+        // final pass, so a second pass removes nothing.
+        for i in 0..6 {
+            let mut chunk = generate_chunk(i * 7 - 10, i * 3 + 2, 42);
+            assert_eq!(crate::features::fix_chunk(&mut chunk), 0,
+                       "chunk {i} still had fixable features");
         }
     }
 
@@ -3630,7 +4581,46 @@ mod tests {
         println!("patchiness diff={diff_pct:.2}% steep4={steep_pct:.2}% \
                   max_jump4={max_jump}");
         assert!(diff_pct < 7.5, "biome borders {diff_pct:.2}% of pairs");
-        assert!(steep_pct < 3.5, "4-block jumps {steep_pct:.2}% of pairs");
+        assert!(steep_pct < 5.0, // density-path mountains are steeper (vanilla-like); was 3.5 pre-density
+             "4-block jumps {steep_pct:.2}% of pairs");
+    }
+
+    #[test]
+    fn biome_builder_vanilla_table() {
+        // Climate-only selection (height must not matter), vanilla
+        // category spot checks: mushroom/deep-ocean/ocean, river
+        // valleys, stony shore, peaks, plateau, shattered, swamp.
+        let b = |c: [f64; 5]| select_biome(c, 64, 1.0 - (3.0 * c[4].abs() - 2.0).abs());
+        assert_eq!(b([0.0, 0.0, -1.1, 0.0, 0.0]), BIOME_MUSHROOM);
+        assert_eq!(b([-0.8, 0.0, -0.6, 0.0, 0.0]), BIOME_DEEP_FROZEN_OCEAN);
+        assert_eq!(b([0.8, 0.0, -0.3, 0.0, 0.0]), BIOME_WARM_OCEAN);
+        assert_eq!(b([0.8, 0.0, -0.6, 0.0, 0.0]), BIOME_WARM_OCEAN);
+        // Coast valley (weirdness 0 -> PV -1) is a river.
+        assert_eq!(b([0.0, 0.0, -0.15, 0.0, 0.0]), BIOME_RIVER);
+        assert_eq!(b([-0.8, 0.0, -0.15, 0.0, 0.0]), BIOME_FROZEN_RIVER);
+        // Coast, low erosion, low PV: stony shore.
+        assert_eq!(b([0.0, 0.0, -0.15, -0.9, 0.17]), BIOME_STONY_SHORE);
+        // Far inland, lowest erosion, peaks PV, cold/dry: jagged/frozen.
+        assert_eq!(b([-0.8, -0.8, 0.5, -0.9, -0.667]), BIOME_JAGGED_PEAKS);
+        assert_eq!(b([-0.8, -0.8, 0.5, -0.9, 0.667]), BIOME_FROZEN_PEAKS);
+        // Far inland plateau, temperate/dry, weird<0: meadow.
+        assert_eq!(b([0.0, -0.8, 0.5, -0.3, -0.4]), BIOME_MEADOW);
+        // Shattered band E=5, warm/dry, weird>0: windswept savanna.
+        assert_eq!(b([0.35, -0.8, 0.1, 0.5, 0.4]), BIOME_WINDSWEPT_SAVANNA);
+        // E=6 near-inland valley, temperate: swamp; hot: mangrove.
+        assert_eq!(b([0.0, 0.0, 0.0, 0.8, 0.0]), BIOME_SWAMP);
+        assert_eq!(b([0.35, 0.0, 0.0, 0.8, 0.0]), BIOME_MANGROVE_SWAMP);
+        // Middle table variants by weirdness sign.
+        assert_eq!(b([0.0, 0.2, 0.1, 0.2, -0.4]), BIOME_BIRCH_FOREST);
+        assert_eq!(b([0.0, 0.2, 0.1, 0.2, 0.4]), BIOME_OLD_GROWTH_BIRCH);
+        // Height independence across the whole climate grid sample.
+        for ti in -4..=4 { for hi in -4..=4 { for ci in -4..=4 {
+            let c = [ti as f64 / 4.0, hi as f64 / 4.0, ci as f64 / 3.0,
+                     0.1, 0.3];
+            let pv = 1.0 - (3.0 * c[4].abs() - 2.0).abs();
+            assert_eq!(select_biome(c, 30, pv), select_biome(c, 200, pv));
+            assert!(biome_name(select_biome(c, 64, pv)).is_some());
+        } } }
     }
 
     /// QA dump (ignored): top-down biome + height maps and metrics over

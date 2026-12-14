@@ -1,5 +1,81 @@
 # Changelog
 
+## v0.6.0
+
+- Gameplay: 84 spawn eggs and entity-place items, block containers
+  with progress bars and persistence, 1,072 crafting recipes,
+  station previews, stored enchants, armor toughness, PvP
+  validation/knockback, boat/minecart riding, vanilla creative tabs.
+- Generation: vanilla noise/density terrain, six-dimensional biome
+  search with depth, jigsaw structures, reworked nether/end;
+  measured against local BDS 1.21.50 on multiple seeds (biome match
+  95.0–96.8%, height MAE 1.30–3.36 blocks).
+- Mob AI: 30 mobs, target memory, hazard-aware pathfinding,
+  vanilla spawn equipment and rules.
+- Player skin loads on join without a pause-menu reload.
+- Console: coloured levels, `$ ` prompt, argument completion,
+  paginated `help`, log rotation; Android log mirrors desktop.
+- License changed from MIT to LGPL-3.0-or-later; sources are listed
+  at the bottom of the README.
+
+## v0.5.2 — Phase D: mob AI + generation vanilla
+
+- 7 new mobs with full AI (23 → 30): husk, drowned, stray,
+  wither skeleton, zombified piglin, pillager, magma cube.
+- Spawn equipment with vanilla chances (skeleton/stray bow,
+  zombie/husk armour + iron weapon, drowned trident, piglin
+  golden sword/crossbow + gold armour, wither skeleton stone
+  sword, pillager crossbow), sent via MobEquipment +
+  MobArmourEquipment (0x20); armour reduces damage, helmets
+  prevent daylight burning, 8.5% equipment drop chance,
+  zombie knockback resistance 0-5%.
+- Hazard avoidance: pathfinding rejects lava/fire/cactus/magma/
+  campfire/berry/powder snow and deep water for land mobs;
+  wander/panic/flee validate destinations; burning mobs run to
+  water; piglins flee soul fire; babies follow parents.
+- Spawning: hostiles only at light 0, husks in deserts, strays
+  in snow, drowned in night ocean/river water, magma cubes and
+  zombified piglins in the nether, wither skeletons in
+  fortresses, no villager natural spawns, nothing in mushroom
+  fields, per-member pack validation, caps count all mobs,
+  name-tagged mobs never despawn.
+- Generation feature audit (`worldgen::audit_features` +
+  `examples/qa_scan.rs`): support/soil/water survival rules for
+  every placed feature; six biome regions went from 487-1982
+  violations each to 0. Fixes: vegetation soil/occupancy gates,
+  cactus neighbour rule, sugarcane water-adjacency, aquatic
+  placement, full snow-layer cover, tree decorator attachment,
+  connected fancy/mega tree branches, falling-block support.
+- Seed rules: empty `level-seed` (new default) rolls a random
+  seed for a new world and persists it in
+  `worlds/<level-name>/seed.txt`; a manual number/text seed
+  (Java hashCode for text, like vanilla) pins that exact world.
+- Generation QA: `examples/gen_metrics.rs` (biome census /
+  height / ocean / nether / end metrics over wide areas),
+  `tools/bds_diff.py` (BDS black-box dump diff harness;
+  minecraft.net is unreachable from the build VM, so BDS itself
+  could not be downloaded there), `docs/GENERATION.md`
+  (Paper/Java overworld + Nukkit/PowerNukkitX nether/end
+  reference strategy, rewritten in Rust, no code copied).
+- Golden payload hashes and village overlay size re-pinned
+  (decoration intentionally changed; structure overlay
+  unchanged). New doc `docs/MOB_AI.md`.
+
+## Console (included in v0.6.0)
+
+- Console (docs/CONSOLE_SPEC.md): dim
+  `HH:MM:SS`, right-aligned non-bold coloured levels, `$ ` rustyline
+  prompt with logs printed above it (ExternalPrinter), argument tab
+  completion, paginated coloured `help` (7/page), startup/shutdown lines, `version` block with OSC 8 links
+  (velors.ir), replies without log prefix, CTRL-C/CTRL-D log lines.
+- New `server.properties` keys: `log-color`, `log-timestamp`,
+  `log-timestamp-format`, `log-threads`, `log-thread-ids`,
+  `log-target`, `console-tty`, `console-enabled`; `VELORS_LOG` /
+  `RUST_LOG` override `log-level`.
+- `logs/latest.log` is now `[LEVEL] message` (ANSI stripped) with
+  gzip rotation of the previous run; Android in-app log mirrors the
+  desktop format as plain text.
+
 ## v0.5.1 — Phase C: architecture comparison + optimization
 
 - New `docs/ARCHITECTURE_COMPARISON.md`: honest comparison of velors
@@ -34,13 +110,12 @@
 
 ## v0.4.0 — Phase A: configuration & data layout
 
-- 95-property commented `server.properties`, Paper/Pumpkin-style
-  data directories (plugins/datapacks/resource_packs/worlds/config/
+- 95-property commented `server.properties`, modern data directories (plugins/datapacks/resource_packs/worlds/config/
   logs/players/crash-reports), modular generation/gameplay toggles,
   live `/reload`.
 
 ## v0.3.0 — first public release
 
 - velors published on GitHub (EXBYPIXEL/VeloRS) with Android APK,
-  Windows exe and Linux builds; Pumpkin-style console with thread
+  Windows exe and Linux builds; console with thread
   names, command completion and history.

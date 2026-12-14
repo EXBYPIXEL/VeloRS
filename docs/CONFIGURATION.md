@@ -24,7 +24,7 @@ restart to fully apply; `/reload` names them instead of ignoring them.
 | Property | Default | Description |
 |---|---|---|
 | `level-name` | `world` | World folder name under worlds/ (autosave snapshot lives there). |
-| `level-seed` **(restart)** | `20261214` | World generation seed. Changing it needs a restart + fresh chunks. |
+| `level-seed` **(restart)** | *(empty)* | World generation seed. Empty = random seed for a new world, persisted in `worlds/<level-name>/seed.txt` and reused. A number (or text, hashed like vanilla) pins that exact world. Changing it needs a restart + fresh chunks. |
 | `level-type` **(restart)** | `vanilla` | vanilla | flat | void. Flat = bedrock/dirt/grass plains, void = empty + spawn platform. |
 | `gamemode` | `survival` | Default game mode: survival|creative|adventure|spectator (or 0-3). |
 | `force-gamemode` | `false` | Force the default gamemode on every join, ignoring the saved one. |
@@ -106,7 +106,15 @@ restart to fully apply; `/reload` names them instead of ignoring them.
 
 | Property | Default | Description |
 |---|---|---|
-| `log-level` | `info` | Minimum log level: trace|debug|info|warn|error. |
+| `log-level` | `info` | Minimum log level: trace\|debug\|info\|warn\|error\|off. `VELORS_LOG`/`RUST_LOG` env overrides. |
+| `log-color` | `true` | Coloured console output (auto-off when stdout is not a TTY or `NO_COLOR` is set). |
+| `log-timestamp` | `true` | Timestamp in console log lines. |
+| `log-timestamp-format` | `time` | `time` (HH:MM:SS, Pumpkin) \| `datetime` \| `none`. |
+| `log-threads` | `false` | Show the calling thread name in log lines (Pumpkin default: off). |
+| `log-thread-ids` | `false` | Show `ThreadId(nn)` in log lines (Pumpkin default: off). |
+| `log-target` | `false` | Show the module/target in log lines, dim (Pumpkin default: off). |
+| `console-tty` | `true` | Interactive rustyline console (`$ ` prompt, tab completion) when stdin is a TTY; false = plain stdin lines (panels). |
+| `console-enabled` | `true` | Accept console commands at all (false disables console input). |
 
 ## Network
 
@@ -148,7 +156,7 @@ restart to fully apply; `/reload` names them instead of ignoring them.
 | Property | Default | Description |
 |---|---|---|
 | `autosave-interval-seconds` | `300` | Seconds between autosave snapshots (when autosave-enabled). |
-| `log-to-file` | `true` | Also write log lines to logs/latest.log. |
+| `log-to-file` | `true` | Also write `logs/latest.log` (`[LEVEL] message`, ANSI stripped, previous run gzipped to `logs/YYYY-MM-DD-N.log.gz`). |
 | `player-data-saving` | `true` | Write players/<name>.txt when a player leaves. |
 | `crash-reports-enabled` | `true` | Write crash-reports/crash-<time>.txt on panic. |
 

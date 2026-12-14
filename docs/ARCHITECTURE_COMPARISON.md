@@ -123,7 +123,8 @@ only quoted where they publish them, and are not directly comparable
 
 ## Entity ticking
 
-- **velors** — 23 mob types with custom AI; mob tick parallelised
+- **velors** — 30 mob types with custom AI (v0.5.2: vanilla spawn
+  equipment, hazard avoidance, light-0 hostile spawning); mob tick parallelised
   with rayon over the mob slice (200 mobs: 0.12 ms/tick parallel,
   0.24 single, 4 cores). No activation-range throttling: every mob
   ticks fully every tick. Cheap today because the AI is simpler
