@@ -40,7 +40,20 @@ final class Hello extends PluginBase {
     public function hello($sender, array $args): string {
         $count = (int)$this->kvGet("hellos", 0) + 1;
         $this->kvSet("hellos", $count);
-        return "salam {$sender->name}! (hello #$count)";
+        // New read/UI API in a few lines (raw hostCall).
+        try {
+            $block = $this->hostCall("world.get_block",
+                ["x" => 0, "y" => 64, "z" => 0])["block"] ?? "?";
+        } catch (\Throwable) {
+            $block = "?";
+        }
+        if ($sender->name !== "CONSOLE") {
+            $this->hostCall("player.send_form", [
+                "player" => $sender->name, "title" => "Hello",
+                "content" => "block@0,64,0: $block",
+                "buttons" => ["OK"]]);
+        }
+        return "salam {$sender->name}! (hello #$count, block=$block)";
     }
 }
 

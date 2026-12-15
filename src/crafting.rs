@@ -263,7 +263,8 @@ fn build() -> Vec<Recipe> {
         b.shaped(&format!("chest_from_{w}"), &["PPP", "P P", "PPP"],
             &[('P', &format!("{w}_planks"))], "chest", 1);
     }
-    b.shaped("barrel", &["P P", "P P", "PPP"], &[('P', "oak_planks")], "barrel", 1);
+    b.shaped("barrel", &["PSP", "P P", "PSP"],
+        &[('P', "oak_planks"), ('S', "oak_slab")], "barrel", 1);
     b.shaped("furnace", &["CCC", "C C", "CCC"], &[('C', "cobblestone")], "furnace", 1);
     b.shaped("blast_furnace", &["III", "IFI", "SSS"],
         &[('I', "iron_ingot"), ('F', "furnace"), ('S', "smooth_stone")], "blast_furnace", 1);
@@ -392,10 +393,10 @@ fn build() -> Vec<Recipe> {
         ("tnt", &["GSG", "SGS", "GSG"], &[('G', "gunpowder"), ('S', "sand")], "tnt", 1),
         ("enchanting_table", &[" B ", "DOD", "OOO"], &[('B', "book"), ('D', "diamond"), ('O', "obsidian")], "enchanting_table", 1),
         ("anvil", &["III", " i ", "iii"], &[('I', "iron_block"), ('i', "iron_ingot")], "anvil", 1),
-        ("grindstone", &["S S", "PPP"], &[('S', "stick"), ('P', "oak_planks")], "grindstone", 1),
+        ("grindstone", &["SBS", "P P"], &[('S', "stick"), ('B', "stone_slab"), ('P', "oak_planks")], "grindstone", 1),
         ("stonecutter", &[" I ", "SSS"], &[('I', "iron_ingot"), ('S', "stone")], "stonecutter", 1),
         ("smithing_table", &["II", "PP", "PP"], &[('I', "iron_ingot"), ('P', "oak_planks")], "smithing_table", 1),
-        ("cartography_table", &["PP", "PP", "PP"], &[('P', "paper")], "cartography_table", 1),
+        ("cartography_table", &["PP", "WW", "WW"], &[('P', "paper"), ('W', "oak_planks")], "cartography_table", 1),
         ("fletching_table", &["FF", "PP", "PP"], &[('F', "flint"), ('P', "oak_planks")], "fletching_table", 1),
         ("loom", &["SS", "PP"], &[('S', "string"), ('P', "oak_planks")], "loom", 1),
         ("brewing_stand", &[" B ", "CCC"], &[('B', "blaze_rod"), ('C', "cobblestone")], "brewing_stand", 1),
@@ -415,7 +416,7 @@ fn build() -> Vec<Recipe> {
         ("item_frame", &["SSS", "SLS", "SSS"], &[('S', "stick"), ('L', "leather")], "item_frame", 1),
         ("glow_item_frame", &["G", "F"], &[('G', "glow_ink_sac"), ('F', "item_frame")], "glow_item_frame", 1),
         ("painting", &["SSS", "SWS", "SSS"], &[('S', "stick"), ('W', "white_wool")], "painting", 1),
-        ("armor_stand", &["SSS", " S ", "S S"], &[('S', "stick")], "armor_stand", 1),
+        ("armor_stand", &["SSS", " S ", "SBS"], &[('S', "stick"), ('B', "smooth_stone_slab")], "armor_stand", 1),
         ("end_rod", &["P", "C"], &[('P', "popped_chorus_fruit"), ('C', "blaze_rod")], "end_rod", 4),
         ("lantern", &["III", "ITI", "III"], &[('I', "iron_nugget"), ('T', "torch")], "lantern", 1),
         ("soul_lantern", &["III", "ITI", "III"], &[('I', "iron_nugget"), ('T', "soul_torch")], "soul_lantern", 1),
@@ -428,8 +429,6 @@ fn build() -> Vec<Recipe> {
         ("glass_bottle", &["G G", " G "], &[('G', "glass")], "glass_bottle", 3),
         ("candle", &["S", "H"], &[('S', "string"), ('H', "honeycomb")], "candle", 1),
         ("lead", &["SS ", "SS ", "  S"], &[('S', "string")], "lead", 2),
-        ("name_tag", &[" P", "P "], &[('P', "paper")], "name_tag", 1),
-        ("saddle", &["LLL", "L L"], &[('L', "leather")], "saddle", 1),
         ("minecart", &["I I", "III"], &[('I', "iron_ingot")], "minecart", 1),
         ("chest_minecart", &["C", "M"], &[('C', "chest"), ('M', "minecart")], "chest_minecart", 1),
         ("hopper_minecart", &["H", "M"], &[('H', "hopper"), ('M', "minecart")], "hopper_minecart", 1),
@@ -465,7 +464,6 @@ fn build() -> Vec<Recipe> {
         ("fermented_spider_eye", &["M", "S", "E"], &[('M', "brown_mushroom"), ('S', "sugar"), ('E', "spider_eye")], "fermented_spider_eye", 1),
         ("magma_cream", &["B", "S"], &[('B', "blaze_powder"), ('S', "slime_ball")], "magma_cream", 1),
         ("ender_eye", &["P", "B"], &[('P', "ender_pearl"), ('B', "blaze_powder")], "ender_eye", 1),
-        ("firework_rocket", &["P", "G", "S"], &[('P', "paper"), ('G', "gunpowder"), ('S', "stick")], "firework_rocket", 3),
     ];
     for (id, rows, key, out, count) in shaped_core {
         b.shaped(id, rows, key, out, *count);
@@ -474,12 +472,14 @@ fn build() -> Vec<Recipe> {
     // ---- shapeless core --------------------------------------------------
     let shapeless_core: &[(&str, &[(&str, i32)], &str, i32)] = &[
         ("paper", &[("sugar_cane", 3)], "paper", 3),
+        ("firework_rocket", &[("paper", 1), ("gunpowder", 1)], "firework_rocket", 3),
+        ("firework_rocket_2", &[("paper", 1), ("gunpowder", 2)], "firework_rocket", 3),
+        ("firework_rocket_3", &[("paper", 1), ("gunpowder", 3)], "firework_rocket", 3),
         ("book", &[("paper", 3), ("leather", 1)], "book", 1),
         ("sugar", &[("sugar_cane", 1)], "sugar", 1),
         ("bone_meal", &[("bone", 1)], "bone_meal", 3),
         ("blaze_powder", &[("blaze_rod", 1)], "blaze_powder", 2),
         ("ender_pearl_from", &[("ender_pearl", 1)], "ender_pearl", 1),
-        ("flint_from_gravel", &[("gravel", 1)], "flint", 1),
         ("clay_ball_from_clay", &[("clay", 1)], "clay_ball", 4),
         ("snowball_from_snow_block", &[("snow_block", 1)], "snowball", 4),
         ("wheat_from_hay_block", &[("hay_block", 1)], "wheat", 9),
@@ -520,8 +520,6 @@ fn build() -> Vec<Recipe> {
         ("honey_block", &[("honey_bottle", 4)], "honey_block", 1),
         ("honeycomb_block", &[("honeycomb", 4)], "honeycomb_block", 1),
         ("nether_wart_block", &[("nether_wart", 9)], "nether_wart_block", 1),
-        ("warped_wart_block", &[("warped_roots", 9)], "warped_wart_block", 1),
-        ("shroomlight", &[("glowstone_dust", 1)], "shroomlight", 1),
         ("iron_ingot_from_block", &[("iron_block", 1)], "iron_ingot", 9),
         ("gold_ingot_from_block", &[("gold_block", 1)], "gold_ingot", 9),
         ("diamond_from_block", &[("diamond_block", 1)], "diamond", 9),
@@ -538,7 +536,6 @@ fn build() -> Vec<Recipe> {
         ("netherite_ingot", &[("netherite_scrap", 4), ("gold_ingot", 4)], "netherite_ingot", 1),
         ("lodestone_compass", &[("compass", 1)], "compass", 1),
         ("recovery_compass", &[("compass", 1), ("echo_shard", 8)], "recovery_compass", 1),
-        ("tinted_glass_from", &[("glass", 1), ("amethyst_shard", 4)], "tinted_glass", 2),
         ("mud", &[("dirt", 1), ("water_bucket", 1)], "mud", 1),
         ("packed_mud", &[("mud", 1), ("wheat", 1)], "packed_mud", 1),
         ("coarse_dirt", &[("dirt", 2), ("gravel", 2)], "coarse_dirt", 4),
@@ -549,14 +546,12 @@ fn build() -> Vec<Recipe> {
         ("diorite", &[("cobblestone", 2), ("quartz", 2)], "diorite", 2),
         ("andesite", &[("diorite", 1), ("cobblestone", 1)], "andesite", 2),
         ("blackstone_from", &[("blackstone", 1)], "blackstone", 1),
-        ("soul_soil_from", &[("soul_sand", 1)], "soul_soil", 1),
         ("nether_bricks_from", &[("nether_brick_item", 4)], "nether_bricks", 1),
         ("red_nether_bricks", &[("nether_brick_item", 2), ("nether_wart", 2)], "red_nether_bricks", 1),
         ("end_stone_bricks", &[("end_stone", 4)], "end_stone_bricks", 4),
         ("purpur_block", &[("popped_chorus_fruit", 4)], "purpur_block", 4),
         ("sandstone", &[("sand", 4)], "sandstone", 1),
         ("red_sandstone", &[("red_sand", 4)], "red_sandstone", 1),
-        ("smooth_sandstone_from", &[("sandstone", 1)], "smooth_sandstone", 1),
         ("bricks", &[("brick", 4)], "bricks", 1),
         ("mud_bricks", &[("packed_mud", 4)], "mud_bricks", 4),
         ("resin_bricks", &[("resin_brick", 4)], "resin_bricks", 1),
@@ -575,7 +570,6 @@ fn build() -> Vec<Recipe> {
         ("cut_copper", &[("copper_block", 4)], "cut_copper", 4),
         ("waxed_copper_block", &[("copper_block", 1), ("honeycomb", 1)], "waxed_copper_block", 1),
         ("quartz_bricks", &[("quartz_block", 4)], "quartz_bricks", 4),
-        ("smooth_quartz_from", &[("quartz_block", 1)], "smooth_quartz", 1),
         ("chiseled_quartz_block", &[("quartz_slab", 2)], "chiseled_quartz_block", 1),
         ("quartz_pillar", &[("quartz_block", 2)], "quartz_pillar", 2),
         ("chiseled_stone_bricks", &[("stone_brick_slab", 2)], "chiseled_stone_bricks", 1),
@@ -589,9 +583,6 @@ fn build() -> Vec<Recipe> {
         ("chiseled_resin_bricks", &[("resin_brick_slab", 2)], "chiseled_resin_bricks", 1),
         ("chiseled_tuff_bricks", &[("tuff_brick_slab", 2)], "chiseled_tuff_bricks", 1),
         ("chiseled_copper", &[("cut_copper_slab", 2)], "chiseled_copper", 1),
-        ("ochre_froglight", &[("pearlescent_froglight", 1)], "ochre_froglight", 1),
-        ("verdant_froglight", &[("ochre_froglight", 1)], "verdant_froglight", 1),
-        ("pearlescent_froglight", &[("verdant_froglight", 1)], "pearlescent_froglight", 1),
     ];
     for (id, inputs, out, count) in shapeless_core {
         // Skip identity placeholder recipes (kept above only as docs).
@@ -665,6 +656,7 @@ fn build() -> Vec<Recipe> {
                 else if *base == "polished_blackstone_bricks" { "polished_blackstone_brick_wall".to_string() }
                 else { format!("{base}_wall") };
             b.shaped(&wall, &["BBB", "BBB"], &[('B', base)], &wall, 6);
+            b.stonecut(base, &wall, 1);
         }
         // stonecutting: slab x2, stairs, wall where applicable
         b.stonecut(base, &slab, 2);
@@ -690,6 +682,11 @@ fn build() -> Vec<Recipe> {
         ("exposed_copper", "exposed_cut_copper", 4), ("weathered_copper", "weathered_cut_copper", 4),
         ("oxidized_copper", "oxidized_cut_copper", 4),
         ("end_stone", "end_stone_bricks", 1),
+        ("stone", "smooth_stone", 1),
+        ("sandstone", "smooth_sandstone", 1),
+        ("red_sandstone", "smooth_red_sandstone", 1),
+        ("mossy_cobblestone", "mossy_cobblestone_wall", 1),
+        ("mossy_stone_bricks", "mossy_stone_brick_wall", 1),
         ("granite", "polished_granite", 1), ("diorite", "polished_diorite", 1),
         ("andesite", "polished_andesite", 1),
     ];
@@ -704,6 +701,24 @@ fn build() -> Vec<Recipe> {
         ("raw_copper", "copper_ingot", 0.7), ("copper_ore", "copper_ingot", 0.7),
         ("deepslate_copper_ore", "copper_ingot", 0.7),
         ("ancient_debris", "netherite_scrap", 2.0),
+        ("diamond_ore", "diamond", 1.0),
+        ("deepslate_diamond_ore", "diamond", 1.0),
+        ("emerald_ore", "emerald", 1.0),
+        ("deepslate_emerald_ore", "emerald", 1.0),
+        ("redstone_ore", "redstone", 0.7),
+        ("deepslate_redstone_ore", "redstone", 0.7),
+        ("lapis_ore", "lapis_lazuli", 0.2),
+        ("deepslate_lapis_ore", "lapis_lazuli", 0.2),
+        ("coal_ore", "coal", 0.1),
+        ("deepslate_coal_ore", "coal", 0.1),
+        ("quartz_ore", "quartz", 0.2),
+        ("nether_quartz_ore", "quartz", 0.2),
+        ("gilded_blackstone", "gold_nugget", 1.0),
+        ("stone_bricks", "cracked_stone_bricks", 0.1),
+        ("deepslate_bricks", "cracked_deepslate_bricks", 0.1),
+        ("deepslate_tiles", "cracked_deepslate_tiles", 0.1),
+        ("nether_bricks", "cracked_nether_bricks", 0.1),
+        ("polished_blackstone_bricks", "cracked_polished_blackstone_bricks", 0.1),
         ("sand", "glass", 0.1), ("red_sand", "glass", 0.1),
         ("cobblestone", "stone", 0.1), ("stone", "smooth_stone", 0.1),
         ("sandstone", "smooth_sandstone", 0.1), ("red_sandstone", "smooth_red_sandstone", 0.1),
@@ -738,8 +753,23 @@ fn build() -> Vec<Recipe> {
     for (i, o, xp) in smelt {
         b.cook(RecipeKind::Smelting, i, o, *xp, 200);
         // ores/raw metals also blast at half time
-        if i.contains("ore") || i.starts_with("raw_") || *i == "ancient_debris" {
+        if i.contains("ore") || i.starts_with("raw_")
+            || *i == "ancient_debris" || o.ends_with("_nugget") {
             b.cook(RecipeKind::Blasting, i, o, *xp, 100);
+        }
+    }
+    for w in WOODS {
+        let variants: Vec<String> = if *w == "bamboo" {
+            vec!["bamboo_block".into(), "stripped_bamboo_block".into()]
+        } else if *w == "crimson" || *w == "warped" {
+            vec![format!("{w}_stem"), format!("stripped_{w}_stem"),
+                 format!("{w}_hyphae"), format!("stripped_{w}_hyphae")]
+        } else {
+            vec![format!("stripped_{w}_log"), format!("{w}_wood"),
+                 format!("stripped_{w}_wood")]
+        };
+        for v in &variants {
+            b.cook(RecipeKind::Smelting, v, "charcoal", 0.15, 200);
         }
     }
     let food: &[(&str, &str, f32)] = &[
@@ -769,10 +799,24 @@ fn build() -> Vec<Recipe> {
         "tide", "snout", "rib", "spire", "wayfinder", "shaper", "silence",
         "raiser", "host", "flow", "bolt"];
     for t in trims {
+        let base = match t {
+            "dune" => "sandstone",
+            "wild" => "mossy_cobblestone",
+            "ward" | "silence" => "cobbled_deepslate",
+            "eye" => "end_stone",
+            "tide" => "prismarine",
+            "snout" => "blackstone",
+            "rib" => "netherrack",
+            "spire" => "purpur_block",
+            "wayfinder" | "shaper" | "raiser" | "host" => "terracotta",
+            "flow" => "breeze_rod",
+            "bolt" => "copper_block",
+            _ => "cobblestone", // sentry, coast, vex
+        };
         b.shaped(&format!("{t}_armor_trim_smithing_template_copy"),
             &["DTD", "DBD", "DDD"],
             &[('D', "diamond"), ('T', &format!("{t}_armor_trim_smithing_template")),
-              ('B', "cobblestone")],
+              ('B', base)],
             &format!("{t}_armor_trim_smithing_template"), 2);
     }
     b.shaped("netherite_upgrade_smithing_template_copy",
@@ -823,6 +867,105 @@ pub fn recipes_of(kind: RecipeKind) -> Vec<&'static Recipe> {
     recipes().iter().filter(|r| r.kind == kind).collect()
 }
 
+
+fn short_name(name: &str) -> &str {
+    name.rsplit(':').next().unwrap_or(name)
+}
+fn is_any_planks(name: &str) -> bool {
+    let n = short_name(name);
+    WOODS.iter().any(|w| n == format!("{w}_planks"))
+}
+fn is_any_log(name: &str) -> bool {
+    let n = short_name(name);
+    matches!(n, "bamboo_block" | "stripped_bamboo_block")
+        || WOODS.iter().any(|w| {
+            n == format!("{w}_log") || n == format!("stripped_{w}_log")
+                || n == format!("{w}_wood")
+                || n == format!("stripped_{w}_wood")
+                || n == format!("{w}_stem")
+                || n == format!("stripped_{w}_stem")
+                || n == format!("{w}_hyphae")
+                || n == format!("stripped_{w}_hyphae")
+        })
+}
+fn is_any_wooden_slab(name: &str) -> bool {
+    let n = short_name(name);
+    n == "bamboo_mosaic_slab"
+        || WOODS.iter().any(|w| n == format!("{w}_slab"))
+}
+/// Vanilla ingredient-tag matching for the recipe model, whose
+/// patterns store one representative item (usually oak/cobblestone).
+/// The representative is a tag only where vanilla uses a tag and the
+/// output is not wood-specific: any planks/logs/wooden slabs may be
+/// mixed cell-by-cell (barrel, shield, bookshelf, smoker, campfire,
+/// lectern, composter, piston, stations, ...), stone tools/furnace
+/// accept cobblestone/cobbled deepslate/blackstone, painting accepts
+/// any wool, TNT any sand, campfire coal or charcoal. CraftingData
+/// still sends the representative recipe; the server-side matcher
+/// and recipe-book planner accept the full tag (integrator note:
+/// client recipe-book highlighting for non-oak variants needs
+/// generated variant recipes or descriptor tags in packets.rs).
+pub fn ingredient_matches(recipe: &Recipe, want: &str, got: &str) -> bool {
+    if want == got {
+        return true;
+    }
+    let w = short_name(want);
+    let g = short_name(got);
+    let out = short_name(&recipe.output.name);
+    let wood_specific_output = WOODS.iter()
+        .any(|wood| out.starts_with(&format!("{wood}_")));
+    match w {
+        "oak_planks" if !wood_specific_output => is_any_planks(got),
+        "oak_log" if !wood_specific_output => is_any_log(got),
+        "oak_slab" if !wood_specific_output => is_any_wooden_slab(got),
+        "cobblestone" => {
+            matches!(g, "cobbled_deepslate" | "blackstone")
+                && (out == "furnace"
+                    || matches!(out, "stone_pickaxe" | "stone_axe"
+                        | "stone_shovel" | "stone_hoe" | "stone_sword"))
+        }
+        "white_wool" => out == "painting" && g.ends_with("_wool"),
+        "sand" => out == "tnt" && g == "red_sand",
+        "coal" => out == "campfire" && g == "charcoal",
+        _ => false,
+    }
+}
+fn shapeless_matches(recipe: &Recipe, present: &[&Stack]) -> bool {
+    let mut wants: Vec<&str> = Vec::new();
+    for (name, count) in &recipe.inputs {
+        for _ in 0..*count {
+            wants.push(name.as_str());
+        }
+    }
+    if wants.len() != present.len() {
+        return false;
+    }
+    fn assign(recipe: &Recipe, wants: &[&str], present: &[&Stack],
+              used: &mut [bool], idx: usize) -> bool {
+        if idx == wants.len() {
+            return true;
+        }
+        // Exact matches first so tag ingredients do not steal a cell
+        // another exact ingredient needs.
+        for exact_pass in [true, false] {
+            for (i, got) in present.iter().enumerate() {
+                if used[i] || (got.name == wants[idx]) != exact_pass {
+                    continue;
+                }
+                if ingredient_matches(recipe, wants[idx], &got.name) {
+                    used[i] = true;
+                    if assign(recipe, wants, present, used, idx + 1) {
+                        return true;
+                    }
+                    used[i] = false;
+                }
+            }
+        }
+        false
+    }
+    assign(recipe, &wants, present, &mut vec![false; present.len()], 0)
+}
+
 /// Match a crafting grid (4 cells = 2x2 inventory, 9 = 3x3 table).
 /// Returns the recipe and output. Shaped patterns may sit anywhere in
 /// the grid and may be mirrored horizontally (vanilla behaviour).
@@ -846,7 +989,7 @@ pub fn match_grid(grid: &[Option<Stack>]) -> Option<(&'static Recipe, Stack)> {
                                 match (want, got) {
                                     (None, None) => true,
                                     (None, Some(g)) => g.is_empty(),
-                                    (Some(w), Some(g)) => &g.name == w && g.count >= 1,
+                                    (Some(w), Some(g)) => ingredient_matches(r, w, &g.name) && g.count >= 1,
                                     (Some(_), None) => false,
                                 }
                             }));
@@ -866,16 +1009,7 @@ pub fn match_grid(grid: &[Option<Stack>]) -> Option<(&'static Recipe, Stack)> {
                 if present.len() != r.inputs.iter().map(|(_, c)| *c as usize).sum::<usize>() {
                     continue;
                 }
-                let mut need: HashMap<&str, i32> = HashMap::new();
-                for (n, c) in &r.inputs { *need.entry(n.as_str()).or_insert(0) += c; }
-                let mut ok = true;
-                for g in &present {
-                    match need.get_mut(g.name.as_str()) {
-                        Some(n) if *n > 0 => *n -= 1,
-                        _ => { ok = false; break; }
-                    }
-                }
-                if ok && need.values().all(|n| *n == 0) {
+                if shapeless_matches(r, &present) {
                     return Some((r, r.output.clone()));
                 }
             }
@@ -889,13 +1023,18 @@ pub fn match_grid(grid: &[Option<Stack>]) -> Option<(&'static Recipe, Stack)> {
 /// (empty bucket/bottle) that vanilla leaves behind.
 pub fn consume_grid(grid: &mut [Option<Stack>], recipe: &Recipe) -> Vec<Stack> {
     let mut remainders = Vec::new();
-    let mut to_take: HashMap<&str, i32> = HashMap::new();
-    for (n, c) in &recipe.inputs { *to_take.entry(n.as_str()).or_insert(0) += c; }
+    let mut to_take: Vec<(String, i32)> = recipe.inputs.clone();
     for cell in grid.iter_mut() {
         if let Some(g) = cell {
-            if let Some(n) = to_take.get_mut(g.name.as_str()) {
-                if *n > 0 {
-                    *n -= 1;
+            // Exact ingredient first, then any tag equivalent.
+            let take_idx = to_take.iter().position(|(n, c)| {
+                *c > 0 && *n == g.name
+            }).or_else(|| to_take.iter().position(|(n, c)| {
+                *c > 0 && ingredient_matches(recipe, n, &g.name)
+            }));
+            if let Some(idx) = take_idx {
+                {
+                    to_take[idx].1 -= 1;
                     if g.name.ends_with("milk_bucket") || g.name.ends_with("water_bucket")
                         || g.name.ends_with("lava_bucket") {
                         remainders.push(Stack::new("minecraft:bucket", 1));
@@ -922,7 +1061,8 @@ pub fn crafting_preview(grid: &[Option<Stack>])
     let mut times = i32::MAX;
     for (name, need) in &recipe.inputs {
         let have: i32 = grid.iter().flatten()
-            .filter(|s| &s.name == name).map(|s| s.count).sum();
+            .filter(|s| ingredient_matches(recipe, name, &s.name))
+            .map(|s| s.count).sum();
         times = times.min(have / (*need).max(1));
     }
     // Shaped: each pattern cell holds its own stack, so the minimum
@@ -953,40 +1093,581 @@ pub fn smithing_result(template: &str, base: &str, addition: &str) -> Option<&'s
     recipes().iter().find(|r| r.kind == RecipeKind::Smithing
         && r.inputs[0].0 == t && r.inputs[1].0 == ba && r.inputs[2].0 == a)
 }
+// ---------------------------------------------------------------------------
+// Recipe-book craft handling data (0.7.0): pure planning for the
+// craft_recipe (12) / craft_recipe_auto (13) stack actions. The
+// server resolves the recipe network id (packets::recipe_by_network_id),
+// gathers the player's available counts, and applies the plan:
+// manual click -> place `grid_cells` into the crafting grid;
+// auto (shift-click) -> consume `consume`, deliver `output`.
+// ---------------------------------------------------------------------------
+
+pub fn recipe_by_id(id: &str) -> Option<&'static Recipe> {
+    let id = s(id);
+    recipes().iter().find(|r| r.id == id)
+}
+/// Grid recipes are the shaped/shapeless ones the recipe book
+/// crafts in the 2x2 / 3x3 grid (stonecutting/smithing have their
+/// own stations and selection flow).
+pub fn is_grid_recipe(recipe: &Recipe) -> bool {
+    matches!(recipe.kind, RecipeKind::Shaped | RecipeKind::Shapeless)
+}
+/// Smallest grid (2 or 3) the recipe fits in; None if not a grid
+/// recipe or larger than 3x3.
+pub fn grid_size_needed(recipe: &Recipe) -> Option<usize> {
+    match recipe.kind {
+        RecipeKind::Shaped => {
+            let (w, h, _) = recipe.pattern.as_ref()?;
+            let need = (*w).max(*h);
+            if need <= 2 { Some(2) } else if need <= 3 { Some(3) }
+            else { None }
+        }
+        RecipeKind::Shapeless => {
+            let cells: i32 = recipe.inputs.iter().map(|(_, c)| *c).sum();
+            if cells <= 4 { Some(2) }
+            else if cells <= 9 { Some(3) }
+            else { None }
+        }
+        _ => None,
+    }
+}
+/// Total counts per item name from a stack slice (inventory+grid).
+pub fn available_counts(stacks: &[Option<Stack>])
+    -> Vec<(String, i32)>
+{
+    let mut out: Vec<(String, i32)> = Vec::new();
+    for stack in stacks.iter().flatten().filter(|s| !s.is_empty()) {
+        match out.iter_mut().find(|(n, _)| *n == stack.name) {
+            Some(entry) => entry.1 += stack.count,
+            None => out.push((stack.name.clone(), stack.count)),
+        }
+    }
+    out
+}
+fn count_of(available: &[(String, i32)], name: &str) -> i32 {
+    available.iter().find(|(n, _)| n == name)
+        .map(|(_, c)| *c).unwrap_or(0)
+}
+/// How many times the recipe can craft from `available` counts.
+pub fn max_crafts(recipe: &Recipe, available: &[(String, i32)]) -> i32 {
+    let mut times = i32::MAX;
+    for (name, need) in &recipe.inputs {
+        if *need <= 0 { continue; }
+        let have: i32 = available.iter()
+            .filter(|(n, _)| ingredient_matches(recipe, name, n))
+            .map(|(_, c)| *c).sum();
+        times = times.min(have / need);
+    }
+    if times == i32::MAX { 0 } else { times.max(0) }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct CraftPlan {
+    pub crafts: i32,
+    /// Total ingredients to consume (name, count).
+    pub consume: Vec<(String, i32)>,
+    /// Total output stack.
+    pub output: Stack,
+    /// Grid placement for a manual recipe-book click: row-major
+    /// grid_size*grid_size cells, one ingredient per occupied cell
+    /// (shaped pattern at top-left; shapeless expanded row-major).
+    pub grid_cells: Vec<Option<String>>,
+    /// Container remainders left per craft (bucket/bottle), total.
+    pub remainders: Vec<Stack>,
+}
+
+/// Plan a recipe-book craft. `grid_size` is 2 (inventory) or 3
+/// (table/crafter); `requested` is the client's number-of-crafts
+/// (0/1 for a plain click); `auto` is shift-click (craft as many
+/// as possible, capped so the output fits one 64 stack).
+/// None = recipe does not fit the grid / not enough ingredients.
+pub fn plan_recipe_book_craft(recipe: &Recipe, grid_size: usize,
+                              available: &[(String, i32)],
+                              requested: i32, auto: bool)
+    -> Option<CraftPlan>
+{
+    if !is_grid_recipe(recipe)
+        || grid_size_needed(recipe)? > grid_size {
+        return None;
+    }
+    let possible = max_crafts(recipe, available);
+    if possible <= 0 {
+        return None;
+    }
+    let crafts = if auto {
+        let by_output = (64 / recipe.output.count.max(1)).max(1);
+        possible.min(by_output)
+    } else {
+        requested.max(1).min(possible)
+    };
+    let output = Stack {
+        count: recipe.output.count * crafts,
+        ..recipe.output.clone()
+    };
+    // Desired grid cells (position, representative ingredient).
+    let mut desired: Vec<(usize, String)> = Vec::new();
+    match recipe.kind {
+        RecipeKind::Shaped => {
+            let (w, h, cells) = recipe.pattern.as_ref().unwrap();
+            for y in 0..*h {
+                for x in 0..*w {
+                    if let Some(name) = &cells[y * w + x] {
+                        desired.push((y * grid_size + x, name.clone()));
+                    }
+                }
+            }
+        }
+        _ => {
+            let mut idx = 0;
+            for (name, count) in &recipe.inputs {
+                for _ in 0..*count {
+                    desired.push((idx, name.clone()));
+                    idx += 1;
+                }
+            }
+        }
+    }
+    let mut remaining: Vec<(String, i32)> = available.to_vec();
+    let mut consume: Vec<(String, i32)> = Vec::new();
+    let mut add_consume = |consume: &mut Vec<(String, i32)>,
+                           name: &str, count: i32| {
+        if let Some(e) = consume.iter_mut().find(|(n, _)| n == name) {
+            e.1 += count;
+        } else {
+            consume.push((name.to_string(), count));
+        }
+    };
+    let mut grid_cells: Vec<Option<String>> =
+        vec![None; grid_size * grid_size];
+    if auto {
+        // Consume totals, allocating actual tag-equivalent items.
+        for (want, need) in &recipe.inputs {
+            let mut left = need * crafts;
+            // Exact item first, then equivalents.
+            for exact_pass in [true, false] {
+                for entry in remaining.iter_mut() {
+                    if left <= 0 { break; }
+                    if (entry.0 == *want) != exact_pass
+                        || !ingredient_matches(recipe, want, &entry.0) {
+                        continue;
+                    }
+                    let take = entry.1.min(left);
+                    if take > 0 {
+                        entry.1 -= take;
+                        left -= take;
+                        add_consume(&mut consume, &entry.0.clone(), take);
+                    }
+                }
+            }
+            if left > 0 {
+                return None;
+            }
+        }
+        for (pos, want) in &desired {
+            grid_cells[*pos] = Some(want.clone());
+        }
+    } else {
+        // Manual click: each grid cell gets `crafts` of one actual
+        // ingredient (mixed woods stay mixed, cell by cell).
+        for (pos, want) in &desired {
+            let candidate = remaining.iter().enumerate()
+                .filter(|(_, (name, count))| {
+                    *count >= crafts
+                        && ingredient_matches(recipe, want, name)
+                })
+                .max_by_key(|(_, (name, count))| {
+                    (name == want, *count)
+                })
+                .map(|(i, _)| i)?;
+            let name = remaining[candidate].0.clone();
+            remaining[candidate].1 -= crafts;
+            add_consume(&mut consume, &name, crafts);
+            grid_cells[*pos] = Some(name);
+        }
+    }
+    let mut remainders = Vec::new();
+    for (name, count) in &consume {
+        let remainder = if name.ends_with("milk_bucket")
+            || name.ends_with("water_bucket")
+            || name.ends_with("lava_bucket") {
+            Some("minecraft:bucket")
+        } else if name.ends_with("honey_bottle") {
+            Some("minecraft:glass_bottle")
+        } else {
+            None
+        };
+        if let Some(r) = remainder {
+            remainders.push(Stack::new(r, *count));
+        }
+    }
+    Some(CraftPlan { crafts, consume, output, grid_cells, remainders })
+}
+
+/// Stonecutter selection by index into `stonecut_results(input)`
+/// (client recipe selection; index from the recipe network id
+/// order — see packets::recipe_by_network_id).
+pub fn stonecut_recipe(input: &str, index: usize)
+    -> Option<&'static Recipe>
+{
+    stonecut_results(input).into_iter().nth(index)
+}
+
+// ---------------------------------------------------------------------------
+// Smithing armor trims (data only): template + armor + material.
+// The server applies the trim as item side-NBT; output item is the
+// base armor unchanged in name/count.
+// ---------------------------------------------------------------------------
+
+pub const TRIM_MATERIALS: &[(&str, &str)] = &[
+    ("minecraft:quartz", "quartz"),
+    ("minecraft:iron_ingot", "iron"),
+    ("minecraft:netherite_ingot", "netherite"),
+    ("minecraft:redstone", "redstone"),
+    ("minecraft:copper_ingot", "copper"),
+    ("minecraft:gold_ingot", "gold"),
+    ("minecraft:emerald", "emerald"),
+    ("minecraft:diamond", "diamond"),
+    ("minecraft:lapis_lazuli", "lapis"),
+    ("minecraft:amethyst_shard", "amethyst"),
+    ("minecraft:resin_brick", "resin"),
+];
+#[derive(Clone, Debug, PartialEq)]
+pub struct TrimPlan {
+    /// Output item name (= base armor).
+    pub output: String,
+    /// Trim pattern id, e.g. "sentry".
+    pub pattern: String,
+    /// Trim material id, e.g. "gold".
+    pub material: String,
+}
+pub fn trim_pattern_of(template: &str) -> Option<String> {
+    let short = template.rsplit(':').next().unwrap_or(template);
+    short.strip_suffix("_armor_trim_smithing_template")
+        .map(|p| p.to_string())
+}
+pub fn is_trimmable_armor(item: &str) -> bool {
+    let n = item.rsplit(':').next().unwrap_or(item);
+    ["_helmet", "_chestplate", "_leggings", "_boots"]
+        .iter().any(|s| n.ends_with(s))
+        || n == "turtle_helmet"
+}
+pub fn trim_plan(template: &str, base: &str, addition: &str)
+    -> Option<TrimPlan>
+{
+    let pattern = trim_pattern_of(template)?;
+    if !is_trimmable_armor(base) {
+        return None;
+    }
+    let material = TRIM_MATERIALS.iter()
+        .find(|(item, _)| *item == s(addition))
+        .map(|(_, id)| id.to_string())?;
+    Some(TrimPlan {
+        output: s(base), pattern, material })
+}
+
+// ---------------------------------------------------------------------------
+// Special (non-grid-table) recipe data: banner patterns, map
+// clone/zoom/lock, book copying, firework composition. Pure
+// planners; the server applies side-NBT (patterns, map data).
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct BannerPatternPlan {
+    /// Pattern id applied (e.g. "creeper", "border", "stripe_top").
+    pub pattern: String,
+    /// Dye colour id 0..=15 (Bedrock dye order).
+    pub color: u32,
+}
+/// Dye item -> Bedrock colour id (white 0 .. black 15).
+pub fn dye_color_id(item: &str) -> Option<u32> {
+    let n = item.rsplit(':').next().unwrap_or(item);
+    Some(match n {
+        "white_dye" | "bone_meal" => 0,
+        "orange_dye" => 1,
+        "magenta_dye" => 2,
+        "light_blue_dye" => 3,
+        "yellow_dye" => 4,
+        "lime_dye" => 5,
+        "pink_dye" => 6,
+        "gray_dye" => 7,
+        "light_gray_dye" => 8,
+        "cyan_dye" => 9,
+        "purple_dye" => 10,
+        "blue_dye" | "lapis_lazuli" => 11,
+        "brown_dye" | "cocoa_beans" => 12,
+        "green_dye" => 13,
+        "red_dye" => 14,
+        "black_dye" | "ink_sac" => 15,
+        _ => return None,
+    })
+}
+/// Banner + dye (+ optional pattern item) in a grid/loom. Pattern
+/// items: creeper/skull/flower/mojang/globe/piglin banner_pattern;
+/// without one the pattern comes from the loom selection or the
+/// grid shape (server supplies `shape_pattern`).
+pub fn banner_pattern_plan(banner: &str, dye: &str,
+                           pattern_item: Option<&str>,
+                           shape_pattern: Option<&str>,
+                           current_patterns: usize)
+    -> Option<BannerPatternPlan>
+{
+    let short = |n: &str| n.rsplit(':').next().unwrap_or(n).to_string();
+    if !(short(banner) == "banner" || short(banner).ends_with("_banner")) {
+        return None;
+    }
+    if current_patterns >= 6 {
+        return None; // vanilla pattern cap
+    }
+    let color = dye_color_id(dye)?;
+    let pattern = match pattern_item {
+        Some(item) => short(item)
+            .strip_suffix("_banner_pattern")?.to_string(),
+        None => shape_pattern?.to_string(),
+    };
+    Some(BannerPatternPlan { pattern, color })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MapPlan {
+    /// Filled map + empty map -> clone (same map id/scale).
+    Clone,
+    /// Filled map + paper (cartography) -> zoom out one level.
+    Zoom { new_scale: u8 },
+    /// Filled map + glass pane (cartography) -> lock.
+    Lock,
+}
+pub fn map_plan(map: &str, addition: &str, scale: u8, locked: bool)
+    -> Option<MapPlan>
+{
+    fn short<'a>(n: &'a str) -> &'a str {
+        n.rsplit(':').next().unwrap_or(n)
+    }
+    if !matches!(short(map), "map" | "filled_map") {
+        return None;
+    }
+    match short(addition) {
+        "empty_map" => Some(MapPlan::Clone),
+        "paper" if !locked && scale < 4 =>
+            Some(MapPlan::Zoom { new_scale: scale + 1 }),
+        "glass_pane" if !locked => Some(MapPlan::Lock),
+        _ => None,
+    }
+}
+/// Written book + writable books -> copies (generation +1, max
+/// generation 2 copyable in vanilla: original/copy copyable,
+/// copy-of-copy not).
+pub fn book_copy_plan(book: &str, writable_count: i32,
+                      generation: u32) -> Option<i32> {
+    let short = book.rsplit(':').next().unwrap_or(book);
+    if short != "written_book" || writable_count <= 0
+        || generation >= 2 {
+        return None;
+    }
+    Some(writable_count.min(64))
+}
+/// Firework rocket: paper + 1-3 gunpowder (+ stars). Flight
+/// duration = gunpowder count.
+pub fn firework_flight_duration(paper: i32, gunpowder: i32)
+    -> Option<u8>
+{
+    if paper >= 1 && (1..=3).contains(&gunpowder) {
+        Some(gunpowder as u8)
+    } else {
+        None
+    }
+}
+
+/// Tool/armor repair by combining two damaged items of the same
+/// type in the grid (vanilla: remaining durabilities add, plus a
+/// 5%-of-max bonus, capped at max; enchantments are lost in the
+/// grid, unlike the anvil). Returns remaining durability.
+pub fn repair_combine_remaining(max_durability: i32,
+                                remaining_a: i32,
+                                remaining_b: i32) -> Option<i32> {
+    if max_durability <= 0
+        || remaining_a < 0 || remaining_b < 0
+        || remaining_a >= max_durability
+        || remaining_b >= max_durability {
+        return None;
+    }
+    let bonus = (max_durability as f64 * 0.05).floor() as i32;
+    Some((remaining_a + remaining_b + bonus).min(max_durability))
+}
+/// Tipped arrows: 8 arrows around a lingering potion -> 8 tipped
+/// arrows (potion effect/duration is side-NBT for the server).
+pub fn tipped_arrow_plan(arrows: i32, lingering_potions: i32)
+    -> Option<i32>
+{
+    if arrows >= 8 && lingering_potions >= 1 { Some(8) } else { None }
+}
+/// Firework star: gunpowder + dye(s) (+ optional shape/trail/
+/// twinkle modifiers). Returns (dye count, has modifier).
+pub fn firework_star_plan(gunpowder: i32, dyes: i32,
+                          modifiers: i32) -> Option<(i32, bool)> {
+    if gunpowder >= 1 && (1..=8).contains(&dyes) && modifiers <= 3 {
+        Some((dyes, modifiers > 0))
+    } else {
+        None
+    }
+}
+/// Suspicious stew flower -> (effect, duration ticks), Bedrock
+/// 1.21.50 table (wave-2: corrected +20-tick drift, added
+/// eyeblossom; mirrors items::suspicious_stew_effect).
+pub fn suspicious_stew_effect(flower: &str)
+    -> Option<(&'static str, i32)>
+{
+    Some(match short_name(flower) {
+        "poppy" => ("night_vision", 100),
+        "blue_orchid" | "dandelion" => ("saturation", 6),
+        "allium" => ("fire_resistance", 60),
+        "azure_bluet" | "open_eyeblossom" => ("blindness", 140),
+        "closed_eyeblossom" => ("nausea", 140),
+        "red_tulip" | "orange_tulip" | "white_tulip"
+        | "pink_tulip" => ("weakness", 140),
+        "oxeye_daisy" => ("regeneration", 140),
+        "cornflower" => ("jump_boost", 100),
+        "lily_of_the_valley" => ("poison", 220),
+        "wither_rose" => ("wither", 140),
+        "torchflower" => ("night_vision", 100),
+        _ => return None,
+    })
+}
+/// Empty map, Bedrock split (wiki W43; wave-2 fix — this was the
+/// Java form): 9 paper = map without player marker (Some(false)),
+/// 8 paper + compass = locator map (Some(true)).
+pub fn empty_map_plan(paper: i32, compasses: i32) -> Option<bool> {
+    if paper >= 8 && compasses >= 1 {
+        Some(true) // locator map
+    } else if paper >= 9 {
+        Some(false) // plain map, no marker
+    } else {
+        None
+    }
+}
+/// Waxing copper with honeycomb (any unwaxed copper variant,
+/// including bulbs/grates/doors/trapdoors/cut/chiseled forms).
+pub fn waxed_copper_variant(item: &str) -> Option<String> {
+    let n = short_name(item);
+    if n.contains("copper") && !n.starts_with("waxed_")
+        && !n.contains("_ore") && !n.starts_with("raw_")
+        && n != "copper_ingot" {
+        Some(format!("minecraft:waxed_{n}"))
+    } else {
+        None
+    }
+}
+/// Leather dyeing: leather armor/horse armor + 1..8 dyes. The
+/// server blends dye colours into the item colour side-NBT.
+pub fn leather_dye_plan(item: &str, dyes: i32) -> Option<i32> {
+    let n = short_name(item);
+    if (n.starts_with("leather_") || n == "leather_horse_armor")
+        && (1..=8).contains(&dyes) {
+        Some(dyes)
+    } else {
+        None
+    }
+}
+
 /// Fuel burn time in ticks (vanilla). 0 = not fuel.
+/// Furnace fuel burn ticks (Bedrock 1.21.50 vanilla table; Horizon
+/// horizon-items cooking-fuel shape, values harmonised: wool/banner
+/// are NOT fuel, wooden slabs 150, doors/signs 200, boats 1200).
 pub fn fuel_ticks(item: &str) -> u32 {
     let n = item.rsplit(':').next().unwrap_or(item);
+    let wood = |s: &str| WOODS.iter().any(|w| s.starts_with(w));
     match n {
         "lava_bucket" => 20_000,
         "coal_block" => 16_000,
         "dried_kelp_block" => 4_001,
         "blaze_rod" => 2_400,
         "coal" | "charcoal" => 1_600,
-        "bamboo_block" | "stripped_bamboo_block" => 300,
         "scaffolding" => 400,
+        "bamboo_block" | "stripped_bamboo_block" | "bamboo_mosaic" => 300,
         "bamboo" => 50,
         "stick" | "bowl" => 100,
-        // Worker-3 vanilla fuel additions (were 0 = not fuel).
-        "ladder" | "bow" | "fishing_rod" => 300,
+        "ladder" | "bow" | "fishing_rod" | "crossbow" | "composter"
+        | "beehive" | "bee_nest" | "loom" | "cartography_table"
+        | "fletching_table" | "smithing_table" | "chiseled_bookshelf"
+        | "bamboo_mosaic_stairs" => 300,
         "wooden_sword" | "wooden_pickaxe" | "wooden_axe"
         | "wooden_shovel" | "wooden_hoe" => 200,
         _ if n.ends_with("_carpet") => 67,
-        _ if n.ends_with("_log") || n.ends_with("_wood") || n.ends_with("_stem")
-            || n.ends_with("_hyphae") || n.ends_with("_planks")
-            || n.ends_with("_slab") && !n.contains("stone") && !n.contains("brick")
-            || n.ends_with("_stairs") && WOODS.iter().any(|w| n.starts_with(w))
-            || n.ends_with("_fence") || n.ends_with("_fence_gate")
-            || n.ends_with("_door") && !n.contains("iron") && !n.contains("copper")
-            || n.ends_with("_trapdoor") && !n.contains("iron") && !n.contains("copper")
-            || n.ends_with("_sign") || n.ends_with("_boat") && !n.contains("chest")
-            || n.ends_with("_button") && WOODS.iter().any(|w| n.starts_with(w))
-            || n == "crafting_table" || n == "bookshelf" || n == "chest"
-            || n == "trapped_chest" || n == "barrel" || n == "lectern"
-            || n == "jukebox" || n == "note_block" || n == "daylight_detector"
-            || n == "banner" || n.ends_with("_banner")
-            || n.ends_with("_wool") || n.ends_with("_carpet") => 300,
-        _ if n.ends_with("_sapling") || n == "azalea" || n == "flowering_azalea" => 100,
+        _ if n.ends_with("_boat") || n.ends_with("_raft") => 1_200,
+        _ if n.ends_with("_hanging_sign") => 800,
+        _ if n.ends_with("_slab") && wood(n) => 150,
+        _ if n == "bamboo_mosaic_slab" => 150,
+        _ if n.ends_with("_door") && !n.contains("iron")
+            && !n.contains("copper") => 200,
+        _ if n.ends_with("_sign") && wood(n) => 200,
+        _ if n.ends_with("_log") || n.ends_with("_wood")
+            || n.ends_with("_stem") || n.ends_with("_hyphae")
+            || n.ends_with("_planks")
+            || n.ends_with("_stairs") && wood(n)
+            || n.ends_with("_fence") && wood(n)
+            || n.ends_with("_fence_gate") && wood(n)
+            || n.ends_with("_trapdoor") && !n.contains("iron")
+                && !n.contains("copper")
+            || n.ends_with("_button") && wood(n)
+            || n.ends_with("_pressure_plate") && wood(n)
+            || matches!(n, "crafting_table" | "bookshelf" | "chest"
+                | "trapped_chest" | "barrel" | "lectern" | "jukebox"
+                | "note_block" | "daylight_detector") => 300,
+        _ if n.ends_with("_sapling") || n == "azalea"
+            || n == "flowering_azalea" || n.ends_with("_leaves") => 100,
         _ => 0,
+    }
+}
+
+/// XP per smelted item (vanilla; furnace/blast/smoker/campfire share
+/// the recipe XP, campfire grants none in Bedrock survival UI terms
+/// but the recipe value is kept for the integrator).
+pub fn cook_xp(output: &str) -> f32 {
+    let n = output.rsplit(':').next().unwrap_or(output);
+    match n {
+        "iron_ingot" | "copper_ingot" => 0.7,
+        "gold_ingot" => 1.0,
+        "netherite_scrap" => 2.0,
+        "diamond" | "emerald" => 1.0,
+        "redstone" => 0.7,
+        "lapis_lazuli" | "quartz" => 0.2,
+        "coal" => 0.1,
+        "iron_nugget" | "gold_nugget" => 0.1,
+        "cooked_beef" | "cooked_porkchop" | "cooked_chicken"
+        | "cooked_mutton" | "cooked_rabbit" | "cooked_cod"
+        | "cooked_salmon" | "baked_potato" | "dried_kelp" => 0.35,
+        "glass" | "stone" | "smooth_stone" | "terracotta"
+        | "brick" | "nether_brick" | "charcoal" | "green_dye" => 0.1,
+        "sponge" => 0.15,
+        _ if n.ends_with("_ingot") => 0.7,
+        _ => 0.0,
+    }
+}
+
+/// Remaining fuel ticks -> items that can still smelt (200t each,
+/// blast/smoker 100t): integrator helper for furnace UI math.
+pub fn fuel_smelt_capacity(fuel_ticks_left: u32, cook_ticks: u32) -> u32 {
+    if cook_ticks == 0 { 0 } else { fuel_ticks_left / cook_ticks }
+}
+
+#[cfg(test)]
+mod tests_071_fuel {
+    use super::*;
+    #[test]
+    fn fuel_table_vanilla() {
+        assert_eq!(fuel_ticks("minecraft:oak_slab"), 150);
+        assert_eq!(fuel_ticks("minecraft:oak_door"), 200);
+        assert_eq!(fuel_ticks("minecraft:oak_sign"), 200);
+        assert_eq!(fuel_ticks("minecraft:oak_hanging_sign"), 800);
+        assert_eq!(fuel_ticks("minecraft:oak_boat"), 1_200);
+        assert_eq!(fuel_ticks("minecraft:white_wool"), 0);
+        assert_eq!(fuel_ticks("minecraft:white_banner"), 0);
+        assert_eq!(fuel_ticks("minecraft:stone_slab"), 0);
+        assert_eq!(fuel_ticks("minecraft:iron_door"), 0);
+        assert_eq!(fuel_ticks("minecraft:composter"), 300);
+        assert_eq!(fuel_ticks("minecraft:crossbow"), 300);
+        assert_eq!(fuel_ticks("minecraft:red_carpet"), 67);
+        assert_eq!(cook_xp("minecraft:iron_ingot"), 0.7);
+        assert_eq!(fuel_smelt_capacity(1600, 200), 8);
     }
 }
 
@@ -1097,5 +1778,413 @@ mod tests {
         let (_, _, times) = crafting_preview(&g).unwrap();
         assert_eq!(times, 1);
         assert!(crafting_preview(&grid9(&[None; 9])).is_none());
+    }
+    #[test]
+    fn recipe_book_plan_manual_and_auto() {
+        // Pickaxe needs the 3x3 grid; 2x2 refuses.
+        let pick = recipes().iter().find(|r|
+            r.output.name == "minecraft:diamond_pickaxe"
+            && r.kind == RecipeKind::Shaped).unwrap();
+        assert_eq!(grid_size_needed(pick), Some(3));
+        let avail = vec![
+            ("minecraft:diamond".to_string(), 7),
+            ("minecraft:stick".to_string(), 5)];
+        assert_eq!(max_crafts(pick, &avail), 2);
+        assert!(plan_recipe_book_craft(pick, 2, &avail, 1, false)
+            .is_none());
+        let manual = plan_recipe_book_craft(pick, 3, &avail, 1, false)
+            .unwrap();
+        assert_eq!(manual.crafts, 1);
+        assert_eq!(manual.output.count, 1);
+        assert_eq!(manual.grid_cells.len(), 9);
+        assert_eq!(manual.grid_cells[0].as_deref(),
+            Some("minecraft:diamond"));
+        assert_eq!(manual.grid_cells[4].as_deref(),
+            Some("minecraft:stick"));
+        // Auto crafts as many as ingredients allow (2), not 64.
+        let auto = plan_recipe_book_craft(pick, 3, &avail, 1, true)
+            .unwrap();
+        assert_eq!(auto.crafts, 2);
+        assert_eq!(auto.output.count, 2);
+        assert!(auto.consume.contains(
+            &("minecraft:diamond".to_string(), 6)));
+        // Planks fit 2x2; auto capped by output stack (64).
+        let planks = recipes().iter().find(|r|
+            r.output.name == "minecraft:oak_planks"
+            && r.inputs.len() == 1).unwrap();
+        assert_eq!(grid_size_needed(planks), Some(2));
+        let logs = vec![("minecraft:oak_log".to_string(), 64)];
+        let auto = plan_recipe_book_craft(planks, 2, &logs, 1, true)
+            .unwrap();
+        assert_eq!(auto.output.count, 64);
+        assert_eq!(auto.crafts, 16);
+        // Not enough ingredients -> None.
+        assert!(plan_recipe_book_craft(planks, 2, &[], 1, false)
+            .is_none());
+        // Cake remainders: 3 buckets back.
+        let cake = recipes().iter().find(|r|
+            r.output.name == "minecraft:cake").unwrap();
+        let avail = available_counts(&[
+            Some(Stack::new("minecraft:milk_bucket", 3)),
+            Some(Stack::new("minecraft:sugar", 2)),
+            Some(Stack::new("minecraft:egg", 1)),
+            Some(Stack::new("minecraft:wheat", 3)),
+        ]);
+        let plan = plan_recipe_book_craft(cake, 3, &avail, 1, false)
+            .unwrap();
+        assert_eq!(plan.remainders,
+            vec![Stack::new("minecraft:bucket", 3)]);
+    }
+    #[test]
+    fn special_recipe_plans() {
+        let plan = banner_pattern_plan("minecraft:banner",
+            "minecraft:red_dye",
+            Some("minecraft:creeper_banner_pattern"), None, 0).unwrap();
+        assert_eq!(plan.pattern, "creeper");
+        assert_eq!(plan.color, 14);
+        assert!(banner_pattern_plan("minecraft:banner",
+            "minecraft:red_dye", None, Some("border"), 6).is_none());
+        assert_eq!(map_plan("minecraft:filled_map",
+            "minecraft:paper", 2, false),
+            Some(MapPlan::Zoom { new_scale: 3 }));
+        assert_eq!(map_plan("minecraft:filled_map",
+            "minecraft:paper", 4, false), None);
+        assert_eq!(map_plan("minecraft:filled_map",
+            "minecraft:glass_pane", 0, false), Some(MapPlan::Lock));
+        assert_eq!(book_copy_plan("minecraft:written_book", 3, 0),
+            Some(3));
+        assert_eq!(book_copy_plan("minecraft:written_book", 3, 2),
+            None);
+        assert_eq!(firework_flight_duration(1, 3), Some(3));
+        assert_eq!(firework_flight_duration(1, 4), None);
+    }
+
+    #[test]
+    fn systems_072_crafting() {
+        // Barrel: mixed planks/slabs (vanilla tags), correct shape.
+        let g = grid9(&[
+            Some("spruce_planks"), Some("birch_slab"),
+            Some("jungle_planks"), Some("acacia_planks"), None,
+            Some("dark_oak_planks"), Some("mangrove_planks"),
+            Some("cherry_slab"), Some("bamboo_planks")]);
+        assert_eq!(match_grid(&g).unwrap().1.name, "minecraft:barrel");
+        // Shield with mixed planks; stone pickaxe with deepslate/
+        // blackstone; furnace from blackstone.
+        let g = grid9(&[
+            Some("spruce_planks"), Some("iron_ingot"),
+            Some("birch_planks"), Some("jungle_planks"),
+            Some("acacia_planks"), Some("dark_oak_planks"), None,
+            Some("mangrove_planks"), None]);
+        assert_eq!(match_grid(&g).unwrap().1.name, "minecraft:shield");
+        let g = grid9(&[
+            Some("cobbled_deepslate"), Some("blackstone"),
+            Some("cobblestone"), None, Some("stick"), None, None,
+            Some("stick"), None]);
+        assert_eq!(match_grid(&g).unwrap().1.name,
+            "minecraft:stone_pickaxe");
+        let g = grid9(&[
+            Some("blackstone"), Some("blackstone"),
+            Some("blackstone"), Some("blackstone"), None,
+            Some("blackstone"), Some("blackstone"),
+            Some("blackstone"), Some("blackstone")]);
+        assert_eq!(match_grid(&g).unwrap().1.name, "minecraft:furnace");
+        // Non-craftable vanilla items have no grid recipe.
+        assert!(!recipes().iter().any(|r|
+            matches!(r.kind, RecipeKind::Shaped | RecipeKind::Shapeless)
+            && matches!(r.output.name.as_str(),
+                "minecraft:name_tag" | "minecraft:saddle")));
+        // Firework rocket: paper + 2 gunpowder, no stick.
+        let g = grid9(&[Some("paper"), Some("gunpowder"),
+            Some("gunpowder"), None, None, None, None, None, None]);
+        let (_, out) = match_grid(&g).unwrap();
+        assert_eq!((out.name.as_str(), out.count),
+            ("minecraft:firework_rocket", 3));
+        // Smelting/blasting additions + XP consistency.
+        assert_eq!(cook_result(RecipeKind::Smelting, "diamond_ore")
+            .unwrap().output.name, "minecraft:diamond");
+        assert_eq!(cook_result(RecipeKind::Blasting, "iron_sword")
+            .unwrap().output.name, "minecraft:iron_nugget");
+        assert_eq!(cook_result(RecipeKind::Smelting, "stripped_oak_wood")
+            .unwrap().output.name, "minecraft:charcoal");
+        assert_eq!(cook_xp("minecraft:gold_ingot"), 1.0);
+        // Stonecutting walls exist.
+        assert!(stonecut_results("cobblestone").iter()
+            .any(|r| r.output.name == "minecraft:cobblestone_wall"));
+        // Trim duplication base varies (dune = sandstone).
+        let dune = recipes().iter().find(|r|
+            r.id == "minecraft:dune_armor_trim_smithing_template_copy")
+            .unwrap();
+        assert!(dune.inputs.iter()
+            .any(|(n, _)| n == "minecraft:sandstone"));
+        // Recipe-book plan allocates actual mixed-tag ingredients.
+        let shield = recipes().iter().find(|r|
+            r.output.name == "minecraft:shield").unwrap();
+        let avail = vec![
+            ("minecraft:spruce_planks".to_string(), 6),
+            ("minecraft:iron_ingot".to_string(), 1)];
+        let plan = plan_recipe_book_craft(shield, 3, &avail, 1, false)
+            .unwrap();
+        assert!(plan.consume.contains(
+            &("minecraft:spruce_planks".to_string(), 6)));
+        assert!(plan.grid_cells.iter().flatten()
+            .any(|n| n == "minecraft:spruce_planks"));
+        // Special planners.
+        assert_eq!(repair_combine_remaining(100, 40, 40), Some(85));
+        assert_eq!(tipped_arrow_plan(8, 1), Some(8));
+        assert_eq!(suspicious_stew_effect("minecraft:poppy"),
+            Some(("night_vision", 100)));
+        assert_eq!(waxed_copper_variant("minecraft:copper_bulb")
+            .as_deref(), Some("minecraft:waxed_copper_bulb"));
+        assert_eq!(leather_dye_plan("minecraft:leather_helmet", 2),
+            Some(2));
+    }
+    #[test]
+    fn trim_and_stonecut_selection() {
+        let plan = trim_plan(
+            "minecraft:sentry_armor_trim_smithing_template",
+            "minecraft:diamond_chestplate",
+            "minecraft:gold_ingot").unwrap();
+        assert_eq!(plan.pattern, "sentry");
+        assert_eq!(plan.material, "gold");
+        assert_eq!(plan.output, "minecraft:diamond_chestplate");
+        assert!(trim_plan(
+            "minecraft:netherite_upgrade_smithing_template",
+            "minecraft:diamond_chestplate",
+            "minecraft:gold_ingot").is_none());
+        assert!(trim_plan(
+            "minecraft:sentry_armor_trim_smithing_template",
+            "minecraft:diamond_sword",
+            "minecraft:gold_ingot").is_none());
+        let first = stonecut_recipe("stone", 0).unwrap();
+        assert_eq!(first.kind, RecipeKind::Stonecutting);
+        assert!(stonecut_recipe("stone", 999).is_none());
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 072-wave2-A: recipe unlock tracking (wiki W92, checklist #195)
+// and smithing-template duplication (W45). Pure logic; packet /
+// gamerule wiring in PARALLEL_NOTES "072-wave2-A".
+// ---------------------------------------------------------------------------
+
+/// Per-player unlocked-recipe set. Vanilla Bedrock: picking up an
+/// ingredient unlocks every recipe that uses it (toast +
+/// recipe-book entry), gated by the `recipesunlock` gamerule;
+/// `showrecipemessages` controls the toast. Crafting itself is
+/// never blocked by lock state in Bedrock survival — unlock only
+/// drives the book/toast. Knowledge book unlocks its stored set.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RecipeUnlocks {
+    unlocked: std::collections::HashSet<String>,
+}
+
+impl RecipeUnlocks {
+    pub fn new() -> Self {
+        Self::default()
+    }
+    pub fn is_unlocked(&self, recipe_id: &str) -> bool {
+        self.unlocked.contains(recipe_id)
+    }
+    pub fn len(&self) -> usize {
+        self.unlocked.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.unlocked.is_empty()
+    }
+    /// Unlock one recipe; true when newly unlocked (send toast +
+    /// unlock packet then, if gamerules allow).
+    pub fn unlock(&mut self, recipe_id: &str) -> bool {
+        self.unlocked.insert(recipe_id.to_string())
+    }
+    /// Ingredient pickup: unlock every grid/station recipe using
+    /// `item` as an ingredient. Returns newly unlocked ids in
+    /// recipe-table order (toast order). Tag ingredients match via
+    /// `ingredient_matches` representatives.
+    pub fn unlock_for_ingredient(&mut self, item: &str) -> Vec<String> {
+        let mut newly = Vec::new();
+        for recipe in recipes() {
+            if self.unlocked.contains(&recipe.id) {
+                continue;
+            }
+            let uses = recipe.inputs.iter().any(|(want, _)| {
+                ingredient_matches(recipe, want, item)
+            });
+            if uses && self.unlock(&recipe.id) {
+                newly.push(recipe.id.clone());
+            }
+        }
+        newly
+    }
+    /// Knowledge book / command grant of an explicit id list.
+    pub fn unlock_many<'a>(
+        &mut self,
+        ids: impl Iterator<Item = &'a str>,
+    ) -> Vec<String> {
+        let mut newly = Vec::new();
+        for id in ids {
+            if recipe_by_id(id).is_some() && self.unlock(id) {
+                newly.push(id.to_string());
+            }
+        }
+        newly
+    }
+    pub fn unlock_all(&mut self) -> usize {
+        let mut n = 0;
+        for recipe in recipes() {
+            if self.unlock(&recipe.id) {
+                n += 1;
+            }
+        }
+        n
+    }
+    /// Recipe-book filter: unlocked AND currently craftable from
+    /// `available` counts (the book's craftable toggle).
+    pub fn craftable_unlocked(
+        &self,
+        available: &[(String, i32)],
+    ) -> Vec<&'static Recipe> {
+        recipes()
+            .iter()
+            .filter(|r| {
+                self.is_unlocked(&r.id)
+                    && is_grid_recipe(r)
+                    && max_crafts(r, available) > 0
+            })
+            .collect()
+    }
+    /// Persistence: sorted ids, one per line.
+    pub fn serialize(&self) -> String {
+        let mut ids: Vec<&String> = self.unlocked.iter().collect();
+        ids.sort();
+        ids.into_iter()
+            .map(|s| s.as_str())
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+    pub fn deserialize(text: &str) -> Self {
+        let mut out = Self::new();
+        for line in text.lines() {
+            let id = line.trim();
+            if !id.is_empty() {
+                out.unlocked.insert(id.to_string());
+            }
+        }
+        out
+    }
+}
+
+/// Smithing-template duplication (W45): template + 7 diamonds +
+/// the template's base block -> 2 templates. Returns the required
+/// base block for a template, if it is duplicable.
+pub fn template_duplication_base(template: &str) -> Option<&'static str> {
+    Some(match short_name(template) {
+        "netherite_upgrade_smithing_template" => "minecraft:netherrack",
+        "sentry_armor_trim_smithing_template" => {
+            "minecraft:cobblestone"
+        }
+        "dune_armor_trim_smithing_template" => "minecraft:sandstone",
+        "coast_armor_trim_smithing_template" => {
+            "minecraft:cobblestone"
+        }
+        "wild_armor_trim_smithing_template" => {
+            "minecraft:mossy_cobblestone"
+        }
+        "ward_armor_trim_smithing_template" => {
+            "minecraft:cobbled_deepslate"
+        }
+        "eye_armor_trim_smithing_template" => "minecraft:end_stone",
+        "vex_armor_trim_smithing_template" => {
+            "minecraft:cobblestone"
+        }
+        "tide_armor_trim_smithing_template" => "minecraft:prismarine",
+        "snout_armor_trim_smithing_template" => {
+            "minecraft:blackstone"
+        }
+        "rib_armor_trim_smithing_template" => "minecraft:netherrack",
+        "spire_armor_trim_smithing_template" => {
+            "minecraft:purpur_block"
+        }
+        "wayfinder_armor_trim_smithing_template" => {
+            "minecraft:terracotta"
+        }
+        "shaper_armor_trim_smithing_template" => {
+            "minecraft:terracotta"
+        }
+        "silence_armor_trim_smithing_template" => {
+            "minecraft:cobbled_deepslate"
+        }
+        "raiser_armor_trim_smithing_template" => {
+            "minecraft:terracotta"
+        }
+        "host_armor_trim_smithing_template" => "minecraft:terracotta",
+        "flow_armor_trim_smithing_template" => "minecraft:breeze_rod",
+        "bolt_armor_trim_smithing_template" => {
+            "minecraft:copper_block"
+        }
+        _ => return None,
+    })
+}
+
+pub const TEMPLATE_DUPLICATION_DIAMONDS: i32 = 7;
+
+#[cfg(test)]
+mod tests_072_wave2_crafting {
+    use super::*;
+
+    #[test]
+    fn recipe_unlock_flow() {
+        let mut u = RecipeUnlocks::new();
+        assert!(u.is_empty());
+        // Picking up oak planks unlocks plank-using recipes once.
+        let first = u.unlock_for_ingredient("minecraft:oak_planks");
+        assert!(!first.is_empty());
+        assert!(u.unlock_for_ingredient("minecraft:oak_planks")
+            .is_empty());
+        // Any-planks tag: spruce planks unlock the same family set
+        // (already unlocked here, so nothing new for shared ids).
+        let spruce = u.unlock_for_ingredient("minecraft:spruce_planks");
+        assert!(spruce.iter().all(|id| u.is_unlocked(id)));
+        // Knowledge-book grant ignores unknown ids.
+        let some_id = recipes()[0].id.clone();
+        let mut u2 = RecipeUnlocks::new();
+        let granted = u2.unlock_many(
+            [some_id.as_str(), "minecraft:no_such_recipe"].into_iter(),
+        );
+        assert_eq!(granted, vec![some_id]);
+        // Serialize round-trip.
+        let back = RecipeUnlocks::deserialize(&u.serialize());
+        assert_eq!(back.len(), u.len());
+        // Craftable filter needs both unlock and ingredients.
+        let avail = vec![("minecraft:oak_planks".to_string(), 64)];
+        let craftable = u.craftable_unlocked(&avail);
+        assert!(!craftable.is_empty());
+        assert!(craftable
+            .iter()
+            .all(|r| u.is_unlocked(&r.id) && is_grid_recipe(r)));
+    }
+
+    #[test]
+    fn map_split_and_template_duplication() {
+        assert_eq!(empty_map_plan(9, 0), Some(false));
+        assert_eq!(empty_map_plan(8, 1), Some(true));
+        assert_eq!(empty_map_plan(8, 0), None);
+        assert_eq!(
+            template_duplication_base(
+                "minecraft:netherite_upgrade_smithing_template"
+            ),
+            Some("minecraft:netherrack")
+        );
+        assert_eq!(
+            template_duplication_base(
+                "minecraft:flow_armor_trim_smithing_template"
+            ),
+            Some("minecraft:breeze_rod")
+        );
+        assert_eq!(template_duplication_base("minecraft:stick"), None);
+        assert_eq!(TEMPLATE_DUPLICATION_DIAMONDS, 7);
+        assert_eq!(
+            suspicious_stew_effect("minecraft:open_eyeblossom"),
+            Some(("blindness", 140))
+        );
     }
 }

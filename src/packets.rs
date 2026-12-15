@@ -42,6 +42,7 @@ pub mod ids {
     pub const PK_MOVE_PLAYER: u64 = 0x13;
     pub const PK_UPDATE_BLOCK: u64 = 0x15;
     pub const PK_LEVEL_EVENT: u64 = 0x19;
+    pub const PK_BLOCK_EVENT: u64 = 0x1A;
     pub const PK_MOB_EFFECT: u64 = 0x1C;
     pub const PK_UPDATE_ATTRIBUTES: u64 = 0x1D;
     pub const PK_INVENTORY_TRANSACTION: u64 = 0x1E;
@@ -63,12 +64,15 @@ pub mod ids {
     pub const PK_PLAYER_HOTBAR: u64 = 0x30;
     pub const PK_INVENTORY_CONTENT: u64 = 0x31;
     pub const PK_INVENTORY_SLOT: u64 = 0x32;
+    pub const PK_CONTAINER_SET_DATA: u64 = 0x33;
     pub const PK_CRAFTING_DATA: u64 = 0x34;
+    pub const PK_BLOCK_ACTOR_DATA: u64 = 0x38;
     pub const PK_LEVEL_CHUNK: u64 = 0x3A;
     pub const PK_SET_DIFFICULTY: u64 = 0x3C;
     pub const PK_CHANGE_DIMENSION: u64 = 0x3D;
     pub const PK_SET_PLAYER_GAME_TYPE: u64 = 0x3E;
     pub const PK_PLAYER_LIST: u64 = 0x3F;
+    pub const PK_PLAYER_SKIN: u64 = 0x5D;
     pub const PK_REQUEST_CHUNK_RADIUS: u64 = 0x45;
     pub const PK_CHUNK_RADIUS_UPDATED: u64 = 0x46;
     pub const PK_GAME_RULES_CHANGED: u64 = 0x48;
@@ -102,6 +106,8 @@ pub mod ids {
     pub const PK_UPDATE_ADVENTURE_SETTINGS: u64 = 0xBC;
     pub const PK_REQUEST_NETWORK_SETTINGS: u64 = 0xC1;
     pub const PK_SERVERBOUND_LOADING_SCREEN: u64 = 0x138;
+    pub const PK_COMPLETED_USING_ITEM: u64 = 0x8E;
+    pub const PK_LEVEL_SOUND_EVENT: u64 = 0x7B;
     // ActorEvent is defined out of order in Python (after AddActor).
     pub const PK_ACTOR_EVENT: u64 = 0x1B;
 }
@@ -121,15 +127,22 @@ pub struct ItemStack {
     pub count: i32,
     pub meta: u32,
     pub stack_id: i64,
+    /// Catalog block-state form (072-creative): non-zero overrides
+    /// the default block runtime id on the wire so walls/slabs/
+    /// candles/heads render in their vanilla menu pose.
+    pub block_runtime_id: i32,
+    /// LE-NBT item data (enchanted book/banner/firework forms);
+    /// written as FF FF 01 + NBT in the stack extra data.
+    pub nbt: Option<Vec<u8>>,
 }
 
 impl ItemStack {
     /// Like Python make_stack: fresh stack id from the global counter.
     pub fn new(name: impl Into<String>, count: i32, meta: u32) -> Self {
-        Self { name: name.into(), count, meta, stack_id: new_stack_id() }
+        Self { name: name.into(), count, meta, stack_id: new_stack_id(), block_runtime_id: 0, nbt: None }
     }
     pub fn with_id(name: impl Into<String>, count: i32, meta: u32, stack_id: i64) -> Self {
-        Self { name: name.into(), count, meta, stack_id }
+        Self { name: name.into(), count, meta, stack_id, block_runtime_id: 0, nbt: None }
     }
     pub fn clone_count(&self, count: i32) -> Self {
         let mut s = self.clone();
@@ -283,6 +296,18 @@ pub struct PlayerState {
     pub build_platform: i32,
     pub skin: SkinClaims,
     pub last_auth_tick: u64,
+    /// 072-animations pose state (metadata flags): without
+    /// these, bow/eat/shield/sleep/swim/glide poses are
+    /// invisible to other clients.
+    pub using_item: bool,
+    pub blocking: bool,
+    pub sleeping: bool,
+    pub gliding: bool,
+    pub swimming: bool,
+    pub crawling: bool,
+    pub on_fire: bool,
+    pub riding: bool,
+    pub bed_position: Option<BlockPos>,
 }
 
 impl Default for PlayerState {
@@ -318,6 +343,9 @@ impl Default for PlayerState {
             build_platform: 0,
             skin: SkinClaims::default(),
             last_auth_tick: 0,
+            using_item: false, blocking: false, sleeping: false,
+            gliding: false, swimming: false, crawling: false,
+            on_fire: false, riding: false, bed_position: None,
         }
     }
 }
@@ -550,12 +578,56 @@ fn write_byte_string(w: &mut Writer, b: &[u8]) {
 /// blocking tick after can-place/can-destroy (gophertunnel protocol
 /// 766 Reader.Item); omitting it makes CreativeContent decode EOF.
 fn write_stack_extra(w: &mut Writer, stack: &ItemStack) {
+    // 072-creative: NBT form = FF FF 01 + LE-NBT, else 00 00; then
+    // can-place/can-destroy u32 lengths (0), then shield tick.
+    let mut extra: Vec<u8> = match &stack.nbt {
+        Some(nbt) => {
+            let mut v = vec![0xFF, 0xFF, 0x01];
+            v.extend_from_slice(nbt);
+            v
+        }
+        None => vec![0, 0],
+    };
+    extra.extend_from_slice(&[0u8; 8]);
     if stack.name == "minecraft:shield" {
-        let mut extra = EMPTY_EXTRA_DATA.to_vec();
         extra.extend_from_slice(&0i64.to_le_bytes());
-        write_byte_string(w, &extra);
+    }
+    write_byte_string(w, &extra);
+}
+
+/// Wire block runtime id for a stack: catalog form wins (072).
+fn stack_block_runtime_id(stack: &ItemStack) -> i32 {
+    if stack.block_runtime_id != 0 {
+        stack.block_runtime_id
     } else {
-        write_byte_string(w, &EMPTY_EXTRA_DATA);
+        block_runtime_id_for_item(&stack.name)
+    }
+}
+
+/// Stack network id as it may appear on the wire. Every stack-id
+/// field in protocol 766 is a Varint32 (gophertunnel
+/// Reader.ItemInstance / StackResponseSlotInfo: `Varint32`), whose
+/// reader consumes at most 5 bytes. A wider zigzag varint (e.g.
+/// server.rs `container_stack_id`, masked to 46 bits) leaves
+/// trailing bytes inside the packet, misaligns everything after
+/// it, and the real client disconnects with a broken packet —
+/// exactly what happened when an ingredient was placed in a
+/// crafting-table grid and sync_container sent the grid contents
+/// (0.7.1, EXBY phone + gophertest crafting scenario).
+///
+/// This guard maps any id into positive i32 range (identity for
+/// ids already in 1..=i32::MAX, 0 stays 0) so encoding can never
+/// produce a malformed packet. It is a safety net, not the fix
+/// for id consistency: callers must generate ids in wire range
+/// (mask container_stack_id to 0x7fff_ffff) so the id the client
+/// echoes back in ItemStackRequest matches the server's record.
+pub fn wire_stack_id(stack_id: i64) -> i64 {
+    if stack_id == 0 {
+        0
+    } else if (1..=i32::MAX as i64).contains(&stack_id) {
+        stack_id
+    } else {
+        (((stack_id as u64) & 0x7fff_fffe) as i64) + 1
     }
 }
 
@@ -572,9 +644,9 @@ fn write_item_wrapper(w: &mut Writer, stack: Option<&ItemStack>) {
     w.varuint(s.meta as u64);
     w.bool(s.stack_id != 0);
     if s.stack_id != 0 {
-        w.varint(s.stack_id);
+        w.varint(wire_stack_id(s.stack_id));
     }
-    w.varint(block_runtime_id_for_item(&s.name) as i64);
+    w.varint(stack_block_runtime_id(s) as i64);
     write_stack_extra(w, s);
 }
 
@@ -603,9 +675,9 @@ fn write_item_descriptor(w: &mut Writer, stack: Option<&ItemStack>) {
     w.varuint(s.meta as u64);
     w.bool(s.stack_id != 0);
     if s.stack_id != 0 {
-        w.varint(s.stack_id);
+        w.varint(wire_stack_id(s.stack_id));
     }
-    w.varuint(block_runtime_id_for_item(&s.name) as u32 as u64);
+    w.varuint(stack_block_runtime_id(s) as u32 as u64);
     write_stack_extra(w, s);
 }
 
@@ -628,7 +700,7 @@ fn write_plain_stack(w: &mut Writer, stack: Option<&ItemStack>) {
     w.varint(s.numeric_id() as i64);
     w.le16(s.count.min(0xFFFF) as u16);
     w.varuint(s.meta as u64);
-    w.varint(block_runtime_id_for_item(&s.name) as i64);
+    w.varint(stack_block_runtime_id(s) as i64);
     write_stack_extra(w, s);
 }
 
@@ -885,10 +957,9 @@ pub fn crafting_data_empty_packet() -> Vec<u8> {
 //                 [template, base, addition] in that order
 //
 // Known risks / deliberate choices (needs a real-client check):
-// - Ingredient metadata is sent as exact 0, not the 32767 wildcard
-//   vanilla uses for meta-variant ingredients; our recipe model is
-//   name-based, so meta-variant ingredients would not match client
-//   side. Outputs keep crafting::Stack.meta (0 today, so e.g. dyed
+// - Ingredient metadata is the 32767 wildcard (0.7.0; was exact 0,
+//   which made meta-variant ingredients never match client-side).
+//   Outputs keep crafting::Stack.meta (0 today, so e.g. dyed
 //   bed/banner recipes show the meta-0 variant in the recipe book).
 // - assume-symmetry = true for every shaped recipe (vanilla recipe
 //   JSON default; also matches match_grid's horizontal mirroring).
@@ -916,7 +987,11 @@ fn write_recipe_descriptor(w: &mut Writer, name: Option<&str>, count: i32) {
         Some(id) => {
             w.u8(1); // ItemDescriptorDefault
             w.lei16(id);
-            w.lei16(0); // metadata (exact; see risk note above)
+            // 32767 = wildcard metadata (vanilla): our recipe model
+            // is name-based, so exact-0 metadata made meta-variant
+            // ingredients (dyed bed/banner, potions) never match
+            // client-side in the recipe book.
+            w.lei16(32767);
             w.varint(count as i64);
         }
         None => {
@@ -1087,6 +1162,40 @@ pub fn crafting_data_stats() -> (usize, usize) {
     (*encoded, *skipped)
 }
 
+/// Recipe network ids as assigned in `crafting_data_packet`:
+/// sequential from 1 over encodable recipes in `crafting::recipes()`
+/// order, except furnace-family recipes which carry no network id
+/// on the wire. This is the id the client sends back in
+/// craft_recipe / craft_recipe_auto stack actions.
+fn recipe_network_index() -> &'static Vec<&'static crate::crafting::Recipe> {
+    use crate::crafting::RecipeKind::*;
+    static INDEX: OnceLock<Vec<&'static crate::crafting::Recipe>> =
+        OnceLock::new();
+    INDEX.get_or_init(|| {
+        crate::crafting::recipes().iter()
+            .filter(|r| recipe_encodable(r))
+            .filter(|r| !matches!(r.kind,
+                Smelting | Blasting | Smoking | Campfire))
+            .collect()
+    })
+}
+/// Resolve a client-sent recipe network id to the recipe
+/// (recipe-book click, stonecutter selection, smithing).
+pub fn recipe_by_network_id(network_id: u64)
+    -> Option<&'static crate::crafting::Recipe>
+{
+    if network_id == 0 {
+        return None;
+    }
+    recipe_network_index().get((network_id - 1) as usize).copied()
+}
+/// Network id of a recipe, if it is sent in CraftingData with one.
+pub fn recipe_network_id(recipe: &crate::crafting::Recipe) -> Option<u64> {
+    recipe_network_index().iter()
+        .position(|r| std::ptr::eq(*r, recipe))
+        .map(|i| i as u64 + 1)
+}
+
 /// UpdateAdventureSettings as sent in the pre-spawn burst.
 #[derive(Clone, Copy, Debug)]
 pub struct AdventureSettings {
@@ -1210,13 +1319,47 @@ pub fn level_event_packet(event: i64, pos: Vec3, data: i64) -> Vec<u8> {
     w.finish()
 }
 
-pub fn update_block_packet(x: i32, y: i32, z: i32, runtime_id: i32) -> Vec<u8> {
+/// UpdateBlock flags (gophertunnel update_block.go /
+/// PocketMine UpdateBlockPacket): FLAG_NEIGHBORS=1,
+/// FLAG_NETWORK=2, FLAG_NOGRAPHIC=4, FLAG_PRIORITY=8.
+pub const UPDATE_BLOCK_FLAG_NEIGHBORS: u64 = 1;
+pub const UPDATE_BLOCK_FLAG_NETWORK: u64 = 2;
+pub const UPDATE_BLOCK_FLAG_NO_GRAPHIC: u64 = 4;
+pub const UPDATE_BLOCK_FLAG_PRIORITY: u64 = 8;
+/// PocketMine FLAG_ALL: neighbours + network.
+pub const UPDATE_BLOCK_FLAGS_ALL: u64 =
+    UPDATE_BLOCK_FLAG_NEIGHBORS | UPDATE_BLOCK_FLAG_NETWORK;
+/// PocketMine FLAG_ALL_PRIORITY: for player-caused changes and
+/// prediction resyncs (door/trapdoor toggle, rejected placement),
+/// so the client applies the authoritative state immediately
+/// instead of keeping its predicted one.
+pub const UPDATE_BLOCK_FLAGS_ALL_PRIORITY: u64 =
+    UPDATE_BLOCK_FLAGS_ALL | UPDATE_BLOCK_FLAG_PRIORITY;
+
+pub fn update_block_packet_flags(
+    x: i32, y: i32, z: i32, runtime_id: i32, flags: u64,
+) -> Vec<u8> {
     let mut w = pkt(PK_UPDATE_BLOCK);
-    w.block_pos(x, y, z);
+    w.block_pos(x, y, z); // UBlockPos
     w.varuint(runtime_id as u32 as u64);
-    w.varuint(3); // flags: neighbors | network
+    w.varuint(flags);
     w.varuint(0); // data layer
     w.finish()
+}
+
+pub fn update_block_packet(x: i32, y: i32, z: i32, runtime_id: i32) -> Vec<u8> {
+    update_block_packet_flags(
+        x, y, z, runtime_id, UPDATE_BLOCK_FLAGS_ALL)
+}
+
+/// UpdateBlock with FLAG_ALL_PRIORITY — use for hand toggles
+/// (door/trapdoor/fence gate/lever) and resync_blocks so a
+/// client-predicted open/close is reconciled in the same frame.
+pub fn update_block_priority_packet(
+    x: i32, y: i32, z: i32, runtime_id: i32,
+) -> Vec<u8> {
+    update_block_packet_flags(
+        x, y, z, runtime_id, UPDATE_BLOCK_FLAGS_ALL_PRIORITY)
 }
 
 pub fn set_health_packet(health: f32) -> Vec<u8> {
@@ -1255,6 +1398,188 @@ pub fn change_dimension_packet(
         }
     };
     w.finish()
+}
+
+
+// ---------------------------------------------------------------------------
+// Dimension-change stagger (End/Nether black screen, 0.7.2)
+//
+// Join black-screen root cause (EXBY testD/E, 2026-12-15): heavy
+// packets in one burst while the phone client is on a loading
+// screen. change_dimension in server.rs repeated the same shape
+// in ONE tick: removals + ChangeDimension + StopSound, chunk
+// publisher + 9 LevelChunks, PlayerAction ack + PlayStatus
+// PLAYER_SPAWN + PlayerList (own skin, ~19KB) + MovePlayer +
+// other players' PlayerList/AddPlayer + every AddItemActor +
+// sync_mob_visibility (all mobs in the new dimension). Nothing
+// gated on dimension_change_pending, and the client's
+// ServerBoundLoadingScreen (0x138) was ignored. Going to the End
+// black-screened the phone the same way join used to.
+//
+// Stagger design (mirrors tick_join_packets: one heavy step
+// every ~3s after spawn; essential small packets stay prompt so
+// the loading screen can finish):
+//   t+0s  Initial: removals + ChangeDimension + StopSound.
+//         Nothing else in this batch.
+//   t+1s  FirstChunks: NetworkChunkPublisherUpdate + first
+//         DIMENSION_FIRST_CHUNK_BUDGET (9) LevelChunks. The
+//         remaining chunk queue keeps the normal per-tick
+//         budget (flush_all_chunk_queues) — do not flush the
+//         whole radius at once. May fire earlier if the client
+//         sends ServerBoundLoadingScreen type=Start with the
+//         matching loading_screen_id; the 1s timer is the
+//         fallback when it never does.
+//   then  SpawnAck (immediately after FirstChunks, same step):
+//         PlayerAction DIMENSION_CHANGE_ACK (14) + PlayStatus
+//         PLAYER_SPAWN + MovePlayer(teleport) + SetActorMotion
+//         + SetTime. All small; the client needs these to clear
+//         the loading screen.
+//   t+3s  OwnPlayerList: PlayerList with own skin (heavy).
+//   t+6s  WorldActors: other players' PlayerList+AddPlayer,
+//         AddItemActor for dimension items, mob visibility.
+// Heavy steps (OwnPlayerList, WorldActors) keep >=3s spacing
+// from ChangeDimension even if the client acks early, exactly
+// like the join stagger; a second dimension change (or respawn
+// dimension change) cancels/replaces the pending plan, and
+// disconnect drops it. dimension_change_pending stays true
+// until SpawnAck has been sent AND the client acks (PlayerAction
+// 14 or ServerBoundLoadingScreen type=End), whichever the
+// integrator can observe; portal ticks must not re-trigger
+// while a plan is pending.
+
+/// Seconds between heavy dimension-change steps (join parity).
+pub const DIMENSION_HEAVY_STAGGER_SECS: u64 = 3;
+/// Delay before the first chunk batch after ChangeDimension.
+pub const DIMENSION_FIRST_CHUNKS_DELAY_MS: u64 = 1000;
+/// LevelChunks in the first dimension-change batch (3x3 around
+/// the arrival point, same as join_chunk_budget's floor).
+pub const DIMENSION_FIRST_CHUNK_BUDGET: usize = 9;
+/// PlayerAction action id: dimension change done/ack.
+pub const ACTION_DIMENSION_CHANGE_DONE: i64 = 14;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DimensionChangeStep {
+    /// Removals + ChangeDimension + StopSound (t+0).
+    Initial,
+    /// Publisher update + first chunks, then spawn ack batch.
+    FirstChunks,
+    /// Own PlayerList/skin (heavy, t+3s).
+    OwnPlayerList,
+    /// Other players, item actors, mob visibility (t+6s).
+    WorldActors,
+}
+
+impl DimensionChangeStep {
+    /// Earliest offset from ChangeDimension, milliseconds.
+    pub fn delay_ms(self) -> u64 {
+        match self {
+            DimensionChangeStep::Initial => 0,
+            DimensionChangeStep::FirstChunks => {
+                DIMENSION_FIRST_CHUNKS_DELAY_MS
+            }
+            DimensionChangeStep::OwnPlayerList => {
+                DIMENSION_HEAVY_STAGGER_SECS * 1000
+            }
+            DimensionChangeStep::WorldActors => {
+                DIMENSION_HEAVY_STAGGER_SECS * 2000
+            }
+        }
+    }
+    pub fn next(self) -> Option<DimensionChangeStep> {
+        match self {
+            DimensionChangeStep::Initial => {
+                Some(DimensionChangeStep::FirstChunks)
+            }
+            DimensionChangeStep::FirstChunks => {
+                Some(DimensionChangeStep::OwnPlayerList)
+            }
+            DimensionChangeStep::OwnPlayerList => {
+                Some(DimensionChangeStep::WorldActors)
+            }
+            DimensionChangeStep::WorldActors => None,
+        }
+    }
+    /// Heavy steps must never share a batch/tick with another
+    /// heavy step or with ChangeDimension itself.
+    pub fn is_heavy(self) -> bool {
+        matches!(self,
+            DimensionChangeStep::OwnPlayerList
+            | DimensionChangeStep::WorldActors)
+    }
+}
+
+/// The full ordered stagger plan for one dimension change.
+pub fn dimension_change_plan() -> [DimensionChangeStep; 4] {
+    use DimensionChangeStep::*;
+    [Initial, FirstChunks, OwnPlayerList, WorldActors]
+}
+
+/// Step 0 batch: actor removals, ChangeDimension, StopSound.
+/// Send alone; do not append chunks/PlayerList/mob spawns.
+pub fn dimension_change_initial_packets(
+    removals: Vec<Vec<u8>>,
+    dimension: i64,
+    position: Vec3,
+    respawn: bool,
+    loading_screen_id: u32,
+) -> Vec<Vec<u8>> {
+    let mut packets = removals;
+    packets.push(change_dimension_packet(
+        dimension, position, respawn, Some(loading_screen_id)));
+    packets.push(stop_sound_packet("", true));
+    packets
+}
+
+/// Spawn-ack batch, sent right after the first chunk batch:
+/// PlayerAction ack, PLAYER_SPAWN, teleport MovePlayer,
+/// zero motion, world time. Deliberately no PlayerList/skin,
+/// no AddPlayer/AddActor — those are the staggered heavy steps.
+pub fn dimension_change_spawn_packets(
+    player: &PlayerState,
+    position: Vec3,
+    time_of_day: i64,
+    last_auth_tick: u64,
+) -> Vec<Vec<u8>> {
+    vec![
+        player_action_packet(
+            player.runtime_id,
+            ACTION_DIMENSION_CHANGE_DONE,
+            (position.0 as i32, position.1 as i32,
+             position.2 as i32),
+            0,
+        ),
+        play_status_packet(3), // PLAYER_SPAWN
+        move_player_packet(player, 2, last_auth_tick),
+        set_actor_motion_packet(player.runtime_id, (0.0, 0.0, 0.0)),
+        set_time_packet(time_of_day),
+    ]
+}
+
+/// ServerBoundLoadingScreen (client -> server, 0x138):
+/// varint32 type (0 unknown, 1 start, 2 end) + optional LE u32
+/// loading screen id (gophertunnel
+/// packet/server_bound_loading_screen.go).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LoadingScreenEvent {
+    pub kind: i64,
+    pub loading_screen_id: Option<u32>,
+}
+pub const LOADING_SCREEN_START: i64 = 1;
+pub const LOADING_SCREEN_END: i64 = 2;
+
+pub fn parse_server_bound_loading_screen(
+    payload: &[u8],
+) -> ParseResult<LoadingScreenEvent> {
+    let mut r = Reader::new(payload);
+    let kind = rd_varint(&mut r)?;
+    let has_id = rd_bool(&mut r)?;
+    let loading_screen_id = if has_id {
+        let b = rd_bytes(&mut r, 4)?;
+        Some(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    } else {
+        None
+    };
+    Ok(LoadingScreenEvent { kind, loading_screen_id })
 }
 
 pub fn transfer_packet(address: &str, port: u16) -> Vec<u8> {
@@ -1455,7 +1780,20 @@ pub fn entity_metadata_bytes(player: &PlayerState, full: bool) -> Vec<u8> {
     }
     if player.gamemode == 3 {
         flags |= 1 << 5;
+        flags &= !(1i64 << 48); // spectator: no collision
     }
+    // 072-animations pose flags (PMMP numbering).
+    if player.on_fire { flags |= 1 << 0; }
+    if player.riding { flags |= 1 << 2; }
+    if player.using_item || player.blocking { flags |= 1 << 4; }
+    if player.gliding { flags |= 1i64 << 32; }
+    if player.swimming { flags |= 1i64 << 57; }
+    // Extended word (key 92, bit flag-64): blocking 72,
+    // sleeping 76, crawling 114.
+    let mut flags_ext: i64 = 0;
+    if player.blocking { flags_ext |= 1 << (72 - 64); }
+    if player.sleeping { flags_ext |= 1 << (76 - 64); }
+    if player.crawling { flags_ext |= 1i64 << (114 - 64); }
     let mut entries: Vec<(u64, u64, Vec<u8>)> = Vec::new();
     let push_varint = |entries: &mut Vec<(u64, u64, Vec<u8>)>, k: u64, t: u64, v: i64| {
         let mut w = Writer::new();
@@ -1463,7 +1801,16 @@ pub fn entity_metadata_bytes(player: &PlayerState, full: bool) -> Vec<u8> {
         entries.push((k, t, w.finish()));
     };
     push_varint(&mut entries, 0, 7, flags);
-    push_varint(&mut entries, 92, 7, 0);
+    push_varint(&mut entries, 92, 7, flags_ext);
+    entries.push((25, 0, vec![
+        (player.using_item || player.blocking) as u8]));
+    if player.sleeping {
+        if let Some(bed) = player.bed_position {
+            let mut w = Writer::new();
+            w.block_pos(bed.0, bed.1, bed.2);
+            entries.push((28, 6, w.finish()));
+        }
+    }
     if full {
         let f32e = |v: f32| v.to_le_bytes().to_vec();
         let stre = |s: &str| {
@@ -1505,6 +1852,17 @@ pub fn set_actor_data_packet(player: &PlayerState) -> Vec<u8> {
     w.finish()
 }
 
+/// CompletedUsingItem (0x8E): ends the local eat/drink/use
+/// animation. lei16 item network id + lei32 use method.
+pub fn completed_using_item_packet(
+    item_network_id: i16, use_method: i32) -> Vec<u8>
+{
+    let mut w = pkt(PK_COMPLETED_USING_ITEM);
+    w.lei16(item_network_id);
+    w.lei32(use_method);
+    w.finish()
+}
+
 pub fn set_actor_data_movement_packet(player: &PlayerState) -> Vec<u8> {
     let mut w = pkt(PK_SET_ACTOR_DATA);
     w.varuint(player.runtime_id as u64);
@@ -1512,6 +1870,352 @@ pub fn set_actor_data_movement_packet(player: &PlayerState) -> Vec<u8> {
     w.varuint(0);
     w.varuint(0);
     w.varuint(0);
+    w.finish()
+}
+
+// ---------------------------------------------------------------------------
+// Villager skins (072-villager-skins, worker P): exclusive biome +
+// profession clothing, trade-tier badge, baby / zombie villager.
+//
+// Bedrock client rendering is data-driven from actor metadata
+// (PocketMine-MP EntityMetadataProperties / VillagerV2, protocol
+// 766 / 1.21.50 values):
+//   VARIANT       key 2   int  profession 0..=14 (clothing overlay)
+//   MARK_VARIANT  key 43  int  biome type 0..=6 (base clothing/skin)
+//   TRADE_TIER    key 101 int  0 novice ..= 4 master (badge)
+//   MAX_TRADE_TIER key 102 int 4
+//   TRADE_XP      key 103 int  accumulated trade experience
+//   SKIN_ID       key 104 int  base skin 0..=5 (zombie: 0..=6)
+//   FLAGS         key 0   long BABY = bit 11, CONVERTING = bit 12
+// Before this section only VARIANT was sent (entities.rs
+// mob_metadata_bytes), so every villager rendered plains clothing
+// with no level badge regardless of village biome or trade level.
+// These helpers are the single encoder; entities.rs only has to
+// call apply_villager_skin_entries (see PARALLEL_NOTES 072).
+// ---------------------------------------------------------------------------
+
+pub const META_KEY_FLAGS: u64 = 0;
+pub const META_KEY_VARIANT: u64 = 2;
+pub const META_KEY_MARK_VARIANT: u64 = 43;
+pub const META_KEY_TRADE_TIER: u64 = 101;
+pub const META_KEY_MAX_TRADE_TIER: u64 = 102;
+pub const META_KEY_TRADE_XP: u64 = 103;
+pub const META_KEY_SKIN_ID: u64 = 104;
+/// Metadata value type for int entries (zigzag varint).
+pub const META_TYPE_INT: u64 = 2;
+/// Metadata value type for long entries (flags).
+pub const META_TYPE_LONG: u64 = 7;
+pub const META_FLAG_BABY: u32 = 11;
+pub const META_FLAG_CONVERTING: u32 = 12;
+pub const VILLAGER_MAX_TRADE_TIER: i32 = 4;
+
+/// Villager biome clothing type. Discriminants are the exact
+/// Bedrock MARK_VARIANT values (PocketMine VillagerV2:
+/// plains, desert, jungle, savanna, snow, swamp, taiga) — do not
+/// reorder. Note this is NOT village-generation order and NOT
+/// alphabetical: jungle=2 and snow=4/swamp=5 are the easy traps.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[repr(i32)]
+pub enum VillagerBiome {
+    #[default]
+    Plains = 0,
+    Desert = 1,
+    Jungle = 2,
+    Savanna = 3,
+    Snow = 4,
+    Swamp = 5,
+    Taiga = 6,
+}
+
+impl VillagerBiome {
+    pub const ALL: [VillagerBiome; 7] = [
+        VillagerBiome::Plains, VillagerBiome::Desert,
+        VillagerBiome::Jungle, VillagerBiome::Savanna,
+        VillagerBiome::Snow, VillagerBiome::Swamp,
+        VillagerBiome::Taiga,
+    ];
+
+    pub fn mark_variant(self) -> i32 {
+        self as i32
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            VillagerBiome::Plains => "plains",
+            VillagerBiome::Desert => "desert",
+            VillagerBiome::Jungle => "jungle",
+            VillagerBiome::Savanna => "savanna",
+            VillagerBiome::Snow => "snow",
+            VillagerBiome::Swamp => "swamp",
+            VillagerBiome::Taiga => "taiga",
+        }
+    }
+
+    pub fn from_mark_variant(v: i32) -> VillagerBiome {
+        VillagerBiome::ALL.get(v.clamp(0, 6) as usize)
+            .copied().unwrap_or_default()
+    }
+
+    /// Village-type / biome-variant strings as produced by
+    /// structures.rs (`plains|desert|savanna|taiga|snowy`) plus
+    /// the swamp/jungle types villages never generate in but
+    /// breeding / curing / summoning can produce. Unknown names
+    /// fall back to plains, the Bedrock default.
+    pub fn from_name(name: &str) -> VillagerBiome {
+        let short = name.rsplit(':').next().unwrap_or(name);
+        match short {
+            "desert" | "desert_hills" | "badlands"
+            | "eroded_badlands" | "wooded_badlands"
+            | "badlands_plateau" => VillagerBiome::Desert,
+            "jungle" | "jungle_hills" | "sparse_jungle"
+            | "bamboo_jungle" | "bamboo_jungle_hills" => {
+                VillagerBiome::Jungle
+            }
+            "savanna" | "savanna_plateau" | "windswept_savanna"
+            | "shattered_savanna" => VillagerBiome::Savanna,
+            // structures.rs village type is "snowy"; Bedrock
+            // biome type name is "snow".
+            "snow" | "snowy" | "snowy_plains" | "ice_plains"
+            | "ice_spikes" | "snowy_mountains" | "snowy_beach"
+            | "cold_beach" | "snowy_slopes" | "frozen_peaks"
+            | "jagged_peaks" | "grove" => VillagerBiome::Snow,
+            "swamp" | "mangrove_swamp" | "swampland" => {
+                VillagerBiome::Swamp
+            }
+            "taiga" | "taiga_hills" | "snowy_taiga"
+            | "cold_taiga" | "snowy_taiga_hills"
+            | "old_growth_pine_taiga" | "old_growth_spruce_taiga"
+            | "mega_taiga" => VillagerBiome::Taiga,
+            _ => VillagerBiome::Plains,
+        }
+    }
+
+    /// Bedrock biome id (worldgen::BIOME_* / commands::BIOME_NAMES
+    /// numbering) -> villager clothing type, for villagers born /
+    /// cured / summoned outside a generated village. Biomes with
+    /// no exclusive villager type (forest, ocean, nether, end,
+    /// mushroom, cherry, pale garden, ...) use plains, matching
+    /// the Bedrock default when no biome type is assigned.
+    pub fn from_biome_id(id: i32) -> VillagerBiome {
+        match id {
+            2 | 17 | 37 | 38 | 39 | 165 => VillagerBiome::Desert,
+            21 | 22 | 23 | 48 | 49 => VillagerBiome::Jungle,
+            35 | 36 | 163 => VillagerBiome::Savanna,
+            // 185 meadow is plains-clothed in vanilla (default
+            // arm), despite the altitude.
+            12 | 13 | 26 | 140 | 183 | 184 => VillagerBiome::Snow,
+            6 | 191 => VillagerBiome::Swamp,
+            5 | 19 | 30 | 31 | 32 | 160 => VillagerBiome::Taiga,
+            _ => VillagerBiome::Plains,
+        }
+    }
+}
+
+/// Bedrock VARIANT value for a profession id, or None for ids the
+/// villager clothing table does not know (e.g. wandering_trader,
+/// which has its own actor/texture and must not get a villager
+/// profession overlay). Must stay in sync with
+/// entities::PROFESSIONS `bedrock_variant` (same 15 values).
+pub fn villager_profession_variant(profession: &str) -> Option<i32> {
+    let short = profession.rsplit(':').next().unwrap_or(profession);
+    Some(match short {
+        "none" | "unemployed" => 0,
+        "farmer" => 1,
+        "fisherman" => 2,
+        "shepherd" => 3,
+        "fletcher" => 4,
+        "librarian" => 5,
+        "cartographer" => 6,
+        "cleric" => 7,
+        "armorer" => 8,
+        "weaponsmith" => 9,
+        "toolsmith" => 10,
+        "butcher" => 11,
+        "leatherworker" => 12,
+        "mason" => 13,
+        "nitwit" => 14,
+        _ => return None,
+    })
+}
+
+/// Deterministic individual base-skin roll (SKIN_ID): stable for a
+/// given per-villager seed (entities VillagerState::trade_seed),
+/// so the same villager keeps its face across relogs/restarts
+/// once the seed is persisted, while a village still shows the
+/// vanilla mix instead of six identical clones. Villagers roll
+/// 0..=5, zombie villagers 0..=6 (PocketMine SKIN_COUNT 6 / 7).
+pub fn villager_skin_id_for_seed(seed: u64, zombie: bool) -> i32 {
+    let mut h = seed ^ 0x9E37_79B9_7F4A_7C15;
+    h ^= h >> 33;
+    h = h.wrapping_mul(0xFF51_AFD7_ED55_8CCD);
+    h ^= h >> 33;
+    (h % if zombie { 7 } else { 6 }) as i32
+}
+
+/// Everything the client needs to render one villager /
+/// zombie-villager skin. Plain data: entities.rs fills it from
+/// Mob + VillagerState, packets.rs owns the wire encoding.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VillagerSkin {
+    /// Profession clothing (VARIANT 0..=14).
+    pub profession_variant: i32,
+    /// Biome clothing (MARK_VARIANT 0..=6).
+    pub biome: VillagerBiome,
+    /// Trade level 1 novice ..= 5 master (entities level);
+    /// encoded on the wire as tier = level - 1.
+    pub trade_level: u8,
+    /// Accumulated trade XP (TRADE_XP).
+    pub trade_xp: i32,
+    /// Individual base skin (SKIN_ID), clamped on encode.
+    pub skin_id: i32,
+    /// Baby: FLAGS bit 11 (scale itself rides SCALE/bbox, which
+    /// entities already sends from Mob::scale = 0.5).
+    pub baby: bool,
+    /// Zombie villager: same profession/biome clothing on the
+    /// zombie actor; widens the SKIN_ID clamp to 0..=6.
+    pub zombie: bool,
+    /// Currently converting (curing zombie villager / zombifying):
+    /// FLAGS bit 12, the client shake/flash driver.
+    pub converting: bool,
+}
+
+impl Default for VillagerSkin {
+    fn default() -> Self {
+        VillagerSkin {
+            profession_variant: 0,
+            biome: VillagerBiome::Plains,
+            trade_level: 1,
+            trade_xp: 0,
+            skin_id: 0,
+            baby: false,
+            zombie: false,
+            converting: false,
+        }
+    }
+}
+
+impl VillagerSkin {
+    pub fn new(profession: &str, biome: VillagerBiome) -> VillagerSkin {
+        VillagerSkin {
+            profession_variant: villager_profession_variant(profession)
+                .unwrap_or(0),
+            biome,
+            ..Default::default()
+        }
+    }
+
+    /// Wire trade tier (badge): 0 novice ..= 4 master. Babies,
+    /// unemployed and nitwits still report tier 0; the client
+    /// only draws a badge for employed professions, so sending
+    /// the tier unconditionally is safe and keeps level-ups a
+    /// pure metadata resend.
+    pub fn trade_tier(&self) -> i32 {
+        (self.trade_level.clamp(1, 5) as i32 - 1)
+            .clamp(0, VILLAGER_MAX_TRADE_TIER)
+    }
+
+    pub fn clamped_skin_id(&self) -> i32 {
+        self.skin_id.clamp(0, if self.zombie { 6 } else { 5 })
+    }
+
+    /// FLAGS long with BABY/CONVERTING applied over the caller's
+    /// base flags (collision, gravity, nametag, ...). Never
+    /// build villager flags from zero: SetActorData replaces the
+    /// whole FLAGS value client-side.
+    pub fn flags(&self, base_flags: i64) -> i64 {
+        let mut flags = base_flags;
+        if self.baby {
+            flags |= 1i64 << META_FLAG_BABY;
+        } else {
+            flags &= !(1i64 << META_FLAG_BABY);
+        }
+        if self.converting {
+            flags |= 1i64 << META_FLAG_CONVERTING;
+        } else {
+            flags &= !(1i64 << META_FLAG_CONVERTING);
+        }
+        flags
+    }
+}
+
+/// Metadata entries (key, type, encoded value) — the exact tuple
+/// shape entities::mob_metadata_bytes builds — for the villager
+/// skin keys only. FLAGS is deliberately not included: the baby /
+/// converting bits belong in the caller's existing FLAGS entry
+/// (see VillagerSkin::flags), and a second key-0 entry would be
+/// ambiguous on the wire.
+pub fn villager_skin_metadata_entries(
+    skin: &VillagerSkin,
+) -> Vec<(u64, u64, Vec<u8>)> {
+    let int_entry = |key: u64, v: i32| {
+        let mut w = Writer::new();
+        w.varint(v as i64);
+        (key, META_TYPE_INT, w.finish())
+    };
+    vec![
+        int_entry(META_KEY_VARIANT,
+                  skin.profession_variant.clamp(0, 14)),
+        int_entry(META_KEY_MARK_VARIANT, skin.biome.mark_variant()),
+        int_entry(META_KEY_TRADE_TIER, skin.trade_tier()),
+        int_entry(META_KEY_MAX_TRADE_TIER, VILLAGER_MAX_TRADE_TIER),
+        int_entry(META_KEY_TRADE_XP, skin.trade_xp.max(0)),
+        int_entry(META_KEY_SKIN_ID, skin.clamped_skin_id()),
+    ]
+}
+
+/// Merge the villager skin entries into an existing metadata
+/// entry list, replacing any stale entries for the same keys
+/// (entities.rs already pushes VARIANT today; without dedup the
+/// client would see key 2 twice). This is the one-line hook for
+/// mob_metadata_bytes.
+pub fn apply_villager_skin_entries(
+    entries: &mut Vec<(u64, u64, Vec<u8>)>,
+    skin: &VillagerSkin,
+) {
+    let fresh = villager_skin_metadata_entries(skin);
+    entries.retain(|(key, _, _)| {
+        !fresh.iter().any(|(fresh_key, _, _)| fresh_key == key)
+    });
+    entries.extend(fresh);
+}
+
+/// Count-prefixed metadata bytes for AddActor / SetActorData:
+/// FLAGS (base + baby/converting) followed by the skin entries.
+pub fn villager_metadata_bytes(
+    skin: &VillagerSkin,
+    base_flags: i64,
+) -> Vec<u8> {
+    let mut entries: Vec<(u64, u64, Vec<u8>)> = Vec::new();
+    let mut w = Writer::new();
+    w.varint(skin.flags(base_flags));
+    entries.push((META_KEY_FLAGS, META_TYPE_LONG, w.finish()));
+    entries.extend(villager_skin_metadata_entries(skin));
+    let mut w = Writer::new();
+    w.varuint(entries.len() as u64);
+    for (key, typ, value) in entries {
+        w.varuint(key);
+        w.varuint(typ);
+        w.bytes(&value);
+    }
+    w.finish()
+}
+
+/// SetActorData (0x27) resending only the villager skin state —
+/// profession claimed/lost, biome assigned at spawn, trade
+/// level-up badge, baby growth, cure conversion. `base_flags`
+/// must be the mob's current full FLAGS value (see
+/// VillagerSkin::flags).
+pub fn set_actor_data_villager_packet(
+    runtime_id: i64,
+    skin: &VillagerSkin,
+    base_flags: i64,
+) -> Vec<u8> {
+    let mut w = pkt(PK_SET_ACTOR_DATA);
+    w.varuint(runtime_id as u64);
+    w.bytes(&villager_metadata_bytes(skin, base_flags));
+    w.varuint(0);
+    w.varuint(0); // synced int/float props
+    w.varuint(0); // tick
     w.finish()
 }
 
@@ -1546,75 +2250,290 @@ fn skin_document(raw: &str) -> Vec<u8> {
     decoded
 }
 
-/// SerializedSkin encoding from login claims, field order matching
-/// gophertunnel v1.43 protocol.Skin.Marshal (protocol 766) and
-/// PocketMine ClientDataToSkinDataHelper::fromClientData.
-/// Fallback skin image: blank 64x64 classic.
-pub fn skin_bytes(skin: &SkinClaims) -> Vec<u8> {
-    let mut skin_data = base64_decode(&skin.skin_data_b64);
-    let (mut skin_w, mut skin_h) = (
-        if skin.skin_image_width != 0 { skin.skin_image_width } else { 64 },
-        if skin.skin_image_height != 0 { skin.skin_image_height } else { 64 },
-    );
-    if skin_data.len() as i64 != skin_w as i64 * skin_h as i64 * 4 {
-        // Dimensions missing/wrong but pixels present: infer a known
-        // skin size instead of blanking the whole texture.
-        let inferred = [(64, 64), (64, 32), (128, 128), (128, 64)]
-            .into_iter()
-            .find(|(w, h)| skin_data.len() == (w * h * 4) as usize);
-        match inferred {
-            Some((w, h)) => {
-                skin_w = w;
-                skin_h = h;
-            }
-            None => {
-                skin_w = 64;
-                skin_h = 64;
-                skin_data = vec![0u8; 64 * 64 * 4];
+/// Procedural Steve texture (64x64 classic layout, opaque): the
+/// fallback when the login skin is missing/invalid. The old fallback
+/// was an all-zero (fully transparent) 64x64 image, which renders as
+/// invisible/black instead of a default player. Painted in the
+/// standard 64x64 UV layout (head/hat/torso/arms/legs, overlays left
+/// transparent) with Steve's colours: brown hair, teal shirt, blue
+/// trousers, grey shoes. Not a Mojang texture copy.
+pub fn default_steve_skin_data() -> Vec<u8> {
+    type Rgba = [u8; 4];
+    const SKIN: Rgba = [198, 145, 102, 255];
+    const SKIN_DARK: Rgba = [170, 120, 82, 255];
+    const HAIR: Rgba = [46, 31, 16, 255];
+    const SHIRT: Rgba = [0, 168, 168, 255];
+    const SHIRT_DARK: Rgba = [0, 140, 140, 255];
+    const PANTS: Rgba = [62, 62, 176, 255];
+    const SHOES: Rgba = [104, 104, 104, 255];
+    const WHITE: Rgba = [255, 255, 255, 255];
+    const IRIS: Rgba = [82, 61, 137, 255];
+    const MOUTH: Rgba = [128, 84, 62, 255];
+    let mut data = vec![0u8; 64 * 64 * 4];
+    let mut rect = |data: &mut Vec<u8>, x: usize, y: usize, w: usize, h: usize, c: Rgba| {
+        for yy in y..y + h {
+            for xx in x..x + w {
+                let i = (yy * 64 + xx) * 4;
+                data[i..i + 4].copy_from_slice(&c);
             }
         }
+    };
+    // Head (base 0,0; 8x8x8): top/bottom/right/front/left/back.
+    rect(&mut data, 8, 0, 8, 8, HAIR); // top
+    rect(&mut data, 16, 0, 8, 8, SKIN_DARK); // bottom
+    for fx in [0usize, 8, 16, 24] {
+        rect(&mut data, fx, 8, 8, 8, SKIN);
+        rect(&mut data, fx, 8, 8, 2, HAIR); // hairline
     }
-    let mut cape_data = base64_decode(&skin.cape_data_b64);
-    let (mut cape_w, mut cape_h) = (skin.cape_image_width, skin.cape_image_height);
-    if cape_data.len() as i64 != cape_w as i64 * cape_h as i64 * 4 {
-        cape_w = 0;
-        cape_h = 0;
-        cape_data = Vec::new();
+    rect(&mut data, 24, 10, 8, 4, HAIR); // hair down the back
+    rect(&mut data, 0, 10, 2, 3, HAIR);
+    rect(&mut data, 22, 10, 2, 3, HAIR);
+    // Face on the front (8,8): brows, eyes, nose, mouth.
+    rect(&mut data, 9, 11, 2, 1, HAIR);
+    rect(&mut data, 13, 11, 2, 1, HAIR);
+    rect(&mut data, 9, 12, 1, 1, WHITE);
+    rect(&mut data, 10, 12, 1, 1, IRIS);
+    rect(&mut data, 13, 12, 1, 1, IRIS);
+    rect(&mut data, 14, 12, 1, 1, WHITE);
+    rect(&mut data, 11, 13, 2, 1, SKIN_DARK); // nose
+    rect(&mut data, 10, 14, 4, 1, MOUTH);
+    // Hat overlay (base 32,0): hair cap only, face stays clear.
+    rect(&mut data, 40, 0, 8, 8, HAIR);
+    for fx in [32usize, 40, 48, 56] {
+        rect(&mut data, fx, 8, 8, 2, HAIR);
     }
-    fn or<'a>(s: &'a str, d: &'a str) -> &'a str { if s.is_empty() { d } else { s } }
-    // Resource patch must be raw JSON naming the geometry; without a
-    // usable one the client cannot build the model at all.
-    let mut resource_patch = skin_document(&skin.skin_resource_patch);
-    if !resource_patch.starts_with(b"{") {
-        let geometry = if skin.arm_size == "slim" {
-            "geometry.humanoid.customSlim"
-        } else {
-            "geometry.humanoid.custom"
-        };
-        resource_patch =
-            format!("{{\"geometry\":{{\"default\":\"{}\"}}}}", geometry).into_bytes();
-    }
-    let animations: Vec<(i32, i32, Vec<u8>, &SkinAnimationClaim)> = skin
-        .animations
-        .iter()
-        .filter_map(|anim| {
-            let data = base64_decode(&anim.image_b64);
-            if anim.image_width > 0
-                && anim.image_height > 0
-                && data.len() as i64
-                    == anim.image_width as i64 * anim.image_height as i64 * 4
-            {
-                Some((anim.image_width, anim.image_height, data, anim))
-            } else {
-                None
+    rect(&mut data, 56, 10, 8, 4, HAIR);
+    // Torso (base 16,16; 8 wide, 4 deep, 12 tall): teal shirt.
+    rect(&mut data, 20, 16, 8, 4, SHIRT_DARK); // top
+    rect(&mut data, 28, 16, 8, 4, PANTS); // bottom
+    rect(&mut data, 16, 20, 4, 12, SHIRT_DARK); // right
+    rect(&mut data, 20, 20, 8, 12, SHIRT); // front
+    rect(&mut data, 28, 20, 4, 12, SHIRT_DARK); // left
+    rect(&mut data, 32, 20, 8, 12, SHIRT); // back
+    // Limbs (4x4x12) at their 64x64 bases: right leg (0,16),
+    // right arm (40,16), left leg (16,48), left arm (32,48).
+    let limb = |data: &mut Vec<u8>, bx: usize, by: usize, upper: Rgba, lower: Rgba, split: usize| {
+        let mut r = |data: &mut Vec<u8>, x: usize, y: usize, w: usize, h: usize, c: Rgba| {
+            for yy in y..y + h {
+                for xx in x..x + w {
+                    let i = (yy * 64 + xx) * 4;
+                    data[i..i + 4].copy_from_slice(&c);
+                }
             }
-        })
-        .collect();
+        };
+        r(data, bx + 4, by, 4, 4, upper); // top
+        r(data, bx + 8, by, 4, 4, lower); // bottom
+        for fx in [bx, bx + 4, bx + 8, bx + 12] {
+            r(data, fx, by + 4, 4, split, upper);
+            r(data, fx, by + 4 + split, 4, 12 - split, lower);
+        }
+    };
+    limb(&mut data, 0, 16, PANTS, SHOES, 9); // right leg
+    limb(&mut data, 16, 48, PANTS, SHOES, 9); // left leg
+    limb(&mut data, 40, 16, SHIRT, SKIN, 4); // right arm (sleeve)
+    limb(&mut data, 32, 48, SHIRT, SKIN, 4); // left arm (sleeve)
+    data
+}
+
+/// Accepted skin image sizes (PocketMine Skin::ACCEPTED_SKIN_SIZES
+/// plus the 128x64 persona variant clients also send).
+const SKIN_SIZES: [(i32, i32); 4] = [(64, 64), (64, 32), (128, 128), (128, 64)];
+
+/// True when the login claims carry a skin texture the client can
+/// actually render: a known size whose pixels are not all
+/// transparent. Anything else must fall back to Steve instead of
+/// relaying garbage the client silently replaces with a default.
+pub fn skin_is_usable(skin: &SkinClaims) -> bool {
+    let data = base64_decode(&skin.skin_data_b64);
+    SKIN_SIZES.iter().any(|(w, h)| data.len() == (w * h * 4) as usize)
+        && data.chunks_exact(4).any(|px| px[3] != 0)
+}
+
+/// One-line skin diagnostic for the login log (server.rs hook):
+/// makes the next phone test show exactly what the client sent.
+pub fn skin_summary(skin: &SkinClaims) -> String {
+    let data = base64_decode(&skin.skin_data_b64);
+    let patch = skin_document(&skin.skin_resource_patch);
+    format!(
+        "skin id={:?} usable={} data={}B {}x{} cape={}B {}x{} patch={}B geom={}B \
+         premium={} persona={} pieces={} anims={} arm={:?}",
+        skin.skin_id,
+        skin_is_usable(skin),
+        data.len(),
+        skin.skin_image_width,
+        skin.skin_image_height,
+        base64_decode(&skin.cape_data_b64).len(),
+        skin.cape_image_width,
+        skin.cape_image_height,
+        patch.len(),
+        skin_document(&skin.skin_geometry_data).len(),
+        skin.premium_skin,
+        skin.persona_skin,
+        skin.persona_pieces.len(),
+        skin.animations.len(),
+        skin.arm_size,
+    )
+}
+
+/// FullID for SerializedSkin. PocketMine SkinData generates a random
+/// UUID here ("this has to be unique or the client will do stupid
+/// things"); the very old Python server sent SkinId. Sending "" (the
+/// previous velors behaviour) lets the client cache/reject the entry
+/// as an already-seen empty skin. Deterministic per skin content:
+/// same skin -> same FullID (cache hit on resend), changed skin ->
+/// new FullID (client reloads).
+fn skin_full_id(skin_id: &str, skin_data: &[u8], resource_patch: &[u8]) -> String {
+    let mut material = Vec::with_capacity(skin_id.len() + skin_data.len() + resource_patch.len());
+    material.extend_from_slice(skin_id.as_bytes());
+    material.extend_from_slice(skin_data);
+    material.extend_from_slice(resource_patch);
+    let digest = sha1(&material);
+    let hex: String = digest.iter().map(|b| format!("{:02x}", b)).collect();
+    uuid_to_string(&uuid5_oid(&format!("velors-skin:{}", hex)))
+}
+
+/// SerializedSkin encoding from login claims, field order matching
+/// gophertunnel v1.43 protocol.Skin.Marshal (protocol 766) and
+/// PocketMine ClientDataToSkinDataHelper::fromClientData (which
+/// base64-decodes the JWT documents; PlayFabId blanked, FullID a
+/// fresh unique UUID, isVerified/PrimaryUser/Override true).
+///
+/// Missing/invalid login skin -> Steve fallback (valid 64x64
+/// texture, geometry.humanoid.custom, wide arms, no
+/// cape/persona/premium flags), never a transparent blank.
+pub fn skin_bytes(skin: &SkinClaims) -> Vec<u8> {
+    let usable = skin_is_usable(skin);
+    let (skin_id, skin_w, skin_h, skin_data);
+    let mut cape_data = Vec::new();
+    let (mut cape_w, mut cape_h) = (0, 0);
+    let mut cape_id = String::new();
+    let mut cape_on_classic = false;
+    let resource_patch;
+    let mut geometry_data = Vec::new();
+    let mut engine_version = b"1.21.50".to_vec();
+    let mut animation_data = Vec::new();
+    let arm_size;
+    let skin_color;
+    let (premium, persona);
+    if usable {
+        let data = base64_decode(&skin.skin_data_b64);
+        // Dimensions missing/wrong but pixels present: infer the
+        // known skin size instead of blanking the whole texture.
+        let (w, h) = if SKIN_SIZES.contains(&(skin.skin_image_width, skin.skin_image_height))
+            && data.len() == (skin.skin_image_width * skin.skin_image_height * 4) as usize
+        {
+            (skin.skin_image_width, skin.skin_image_height)
+        } else {
+            *SKIN_SIZES
+                .iter()
+                .find(|(w, h)| data.len() == (w * h * 4) as usize)
+                .unwrap_or(&(64, 64))
+        };
+        skin_id = if skin.skin_id.is_empty() {
+            "Standard_Custom".to_string()
+        } else {
+            skin.skin_id.clone()
+        };
+        skin_w = w;
+        skin_h = h;
+        skin_data = data;
+        arm_size = if skin.arm_size == "slim" { "slim" } else { "wide" };
+        // Cape only when the image is a real cape size; a CapeId
+        // without valid pixels makes the client hunt for a cape it
+        // cannot render, so drop both together.
+        let cape = base64_decode(&skin.cape_data_b64);
+        if [(64, 32), (128, 64)].contains(&(skin.cape_image_width, skin.cape_image_height))
+            && cape.len() == (skin.cape_image_width * skin.cape_image_height * 4) as usize
+            && cape.chunks_exact(4).any(|px| px[3] != 0)
+        {
+            cape_w = skin.cape_image_width;
+            cape_h = skin.cape_image_height;
+            cape_data = cape;
+            cape_id = skin.cape_id.clone();
+            cape_on_classic = skin.cape_on_classic_skin;
+        }
+        // Resource patch must be raw JSON naming the default
+        // geometry; without a usable one the client cannot build
+        // the model at all. A replaced patch also drops the custom
+        // geometry data, which would no longer match the named
+        // built-in humanoid geometry.
+        let patch = skin_document(&skin.skin_resource_patch);
+        let patch_ok = patch.starts_with(b"{")
+            && patch.windows(9).any(|win| win == b"\"default\"");
+        if patch_ok {
+            resource_patch = patch;
+            let geom = skin_document(&skin.skin_geometry_data);
+            if geom.starts_with(b"{") {
+                geometry_data = geom;
+            }
+        } else {
+            let geometry = if arm_size == "slim" {
+                "geometry.humanoid.customSlim"
+            } else {
+                "geometry.humanoid.custom"
+            };
+            resource_patch =
+                format!("{{\"geometry\":{{\"default\":\"{}\"}}}}", geometry).into_bytes();
+        }
+        let version = skin_document(&skin.skin_geometry_data_engine_version);
+        if !version.is_empty() {
+            engine_version = version;
+        }
+        let anim_doc = skin_document(&skin.skin_animation_data);
+        if anim_doc.starts_with(b"{") || anim_doc.starts_with(b"[") {
+            animation_data = anim_doc;
+        }
+        skin_color = if skin.skin_color.is_empty() {
+            "#0".to_string()
+        } else {
+            skin.skin_color.clone()
+        };
+        premium = skin.premium_skin;
+        persona = skin.persona_skin;
+    } else {
+        // Steve/default fallback: a complete, valid classic skin.
+        skin_id = "Standard_Custom".to_string();
+        skin_w = 64;
+        skin_h = 64;
+        skin_data = default_steve_skin_data();
+        arm_size = "wide";
+        resource_patch =
+            br#"{"geometry":{"default":"geometry.humanoid.custom"}}"#.to_vec();
+        skin_color = "#b37b62".to_string();
+        premium = false;
+        persona = false;
+    }
+    let animations: Vec<(i32, i32, Vec<u8>, &SkinAnimationClaim)> = if usable {
+        skin.animations
+            .iter()
+            .filter_map(|anim| {
+                let data = base64_decode(&anim.image_b64);
+                // Animation types 1..=3 (face/body32/body128) and a
+                // positive finite frame count, as login validation
+                // in gophertunnel requires.
+                if (1..=3).contains(&anim.animation_type)
+                    && anim.frames.is_finite()
+                    && anim.frames > 0.0
+                    && anim.image_width > 0
+                    && anim.image_height > 0
+                    && data.len() as i64
+                        == anim.image_width as i64 * anim.image_height as i64 * 4
+                {
+                    Some((anim.image_width, anim.image_height, data, anim))
+                } else {
+                    None
+                }
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
     let mut w = Writer::new();
-    w.string(or(&skin.skin_id, "Standard_Custom"));
-    // PocketMine blanks PlayFabId and FullID when relaying a login
-    // skin; echoing the client's values back can make the client
-    // treat the entry as a marketplace skin it must re-fetch.
+    w.string(&skin_id);
+    // PocketMine blanks PlayFabId when relaying a login skin;
+    // echoing the client's value back can make the client treat
+    // the entry as a marketplace skin it must re-fetch. FullID is
+    // the opposite: it must be present and unique (skin_full_id).
     w.string("");
     write_byte_string(&mut w, &resource_patch);
     skin_image(&mut w, skin_w, skin_h, &skin_data);
@@ -1623,38 +2542,41 @@ pub fn skin_bytes(skin: &SkinClaims) -> Vec<u8> {
         skin_image(&mut w, *anim_w, *anim_h, data);
         w.lei32(anim.animation_type);
         w.lef32(anim.frames);
-        w.lei32(anim.expression_type);
+        w.lei32(anim.expression_type.clamp(0, 1));
     }
     skin_image(&mut w, cape_w, cape_h, &cape_data);
-    write_byte_string(&mut w, &skin_document(&skin.skin_geometry_data));
-    write_byte_string(
-        &mut w,
-        &skin_document(&skin.skin_geometry_data_engine_version),
-    );
-    write_byte_string(&mut w, &skin_document(&skin.skin_animation_data));
-    w.string(&skin.cape_id);
-    w.string(""); // FullID (see PlayFabId note above)
-    w.string(or(&skin.arm_size, "wide"));
-    w.string(or(&skin.skin_color, "#0"));
-    w.lei32(skin.persona_pieces.len() as i32);
-    for piece in &skin.persona_pieces {
+    write_byte_string(&mut w, &geometry_data);
+    write_byte_string(&mut w, &engine_version);
+    write_byte_string(&mut w, &animation_data);
+    w.string(&cape_id);
+    w.string(&skin_full_id(&skin_id, &skin_data, &resource_patch));
+    w.string(arm_size);
+    w.string(&skin_color);
+    // Persona pieces/tints only make sense on a usable persona
+    // skin; the Steve fallback carries none. Tint colours are
+    // always exactly four on the wire (pad with "#0").
+    let pieces: &[PersonaPieceClaim] = if usable { &skin.persona_pieces } else { &[] };
+    w.lei32(pieces.len().min(64) as i32);
+    for piece in pieces.iter().take(64) {
         w.string(&piece.piece_id);
         w.string(&piece.piece_type);
         w.string(&piece.pack_id);
         w.bool(piece.is_default);
         w.string(&piece.product_id);
     }
-    w.lei32(skin.piece_tint_colors.len() as i32);
-    for tint in &skin.piece_tint_colors {
+    let tints: &[PersonaPieceTintClaim] =
+        if usable { &skin.piece_tint_colors } else { &[] };
+    w.lei32(tints.len().min(64) as i32);
+    for tint in tints.iter().take(64) {
         w.string(&tint.piece_type);
-        w.lei32(tint.colors.len() as i32);
-        for color in &tint.colors {
-            w.string(color);
+        w.lei32(4);
+        for i in 0..4 {
+            w.string(tint.colors.get(i).map(|s| s.as_str()).unwrap_or("#0"));
         }
     }
-    w.bool(skin.premium_skin);
-    w.bool(skin.persona_skin);
-    w.bool(skin.cape_on_classic_skin);
+    w.bool(premium);
+    w.bool(persona);
+    w.bool(cape_on_classic);
     w.bool(true); // PrimaryUser (PocketMine relays login skins as such)
     // OverrideAppearance: always true for a relayed login skin.
     // With false the client rejects the PlayerList skin and keeps
@@ -1665,6 +2587,18 @@ pub fn skin_bytes(skin: &SkinClaims) -> Vec<u8> {
     w.finish()
 }
 
+/// PlayerList TYPE_ADD with the player's (relayed or Steve
+/// fallback) skin. TIMING (server.rs hook, 072-skin): the local
+/// player's own entry must reach the client BEFORE PLAYER_SPAWN —
+/// PocketMine syncPlayerList runs in PreSpawnPacketHandler and the
+/// old Python server put player_list_packet in send_pre_spawn,
+/// which is when EXBY's skin loaded. Sending the first own entry
+/// ~9s after spawn (staggered heavy step 2) leaves the already
+/// created local player on the default skin; a late ADD does not
+/// re-skin it. Keep the other heavy packets staggered, but put
+/// this one back in the pre-spawn burst (it is ~19KB, far smaller
+/// than AvailableCommands/CraftingData), and use
+/// player_skin_packet for any post-spawn refresh.
 pub fn player_list_packet(player: &PlayerState) -> Vec<u8> {
     let mut w = pkt(PK_PLAYER_LIST);
     w.u8(0); // TYPE_ADD
@@ -1684,6 +2618,25 @@ pub fn player_list_packet(player: &PlayerState) -> Vec<u8> {
     // login skins; false makes clients fall back to a default skin
     // for custom/imported skins.
     w.bool(true);
+    w.finish()
+}
+
+/// PlayerSkin (0x5D): the skin *update* packet (PocketMine
+/// Human::setSkin broadcast; gophertunnel packet.PlayerSkin).
+/// Unlike a late PlayerList ADD, this re-skins a player who is
+/// already in the player list, including the local player.
+/// Server.rs hooks: send to self right after PLAYER_SPAWN /
+/// SetLocalPlayerAsInitialized and after dimension change/respawn
+/// (in place of, or in addition to, the PlayerList resend), and
+/// broadcast to other players when a skin changes. The entry must
+/// already be in the recipient's player list.
+pub fn player_skin_packet(player: &PlayerState) -> Vec<u8> {
+    let mut w = pkt(PK_PLAYER_SKIN);
+    w.uuid(&player.uuid);
+    w.bytes(&skin_bytes(&player.skin));
+    w.string(""); // new skin name (unused)
+    w.string(""); // old skin name (unused)
+    w.bool(true); // Skin.Trusted trailer
     w.finish()
 }
 
@@ -1751,11 +2704,33 @@ pub fn full_container_name(container_id: u8) -> [u8; 2] {
     [container_id, 0] // no dynamic id
 }
 
-/// stacks: window 0 = main inventory, 120 = armor, 119 = offhand.
-pub fn inventory_content_packet(
+/// FullContainerName with an optional dynamic container id
+/// (gophertunnel protocol/container.go: container id byte +
+/// optional LE u32 dynamic id; present only for id 63).
+pub fn full_container_name_dynamic(container_id: u8,
+                                   dynamic_id: Option<u32>)
+    -> Vec<u8>
+{
+    let mut out = vec![container_id];
+    match dynamic_id {
+        Some(id) => {
+            out.push(1);
+            out.extend_from_slice(&id.to_le_bytes());
+        }
+        None => out.push(0),
+    }
+    out
+}
+
+/// InventoryContent (0x31) full form: dynamic id + StorageItem.
+/// StorageItem identifies the dynamic container item type (chest
+/// vs barrel vs ...); empty for non-dynamic containers.
+pub fn inventory_content_packet_storage(
     window_id: u64,
     stacks: &[Option<ItemStack>],
     container_id: u8,
+    dynamic_id: Option<u32>,
+    storage_item: Option<&ItemStack>,
 ) -> Vec<u8> {
     let mut w = pkt(PK_INVENTORY_CONTENT);
     w.varuint(window_id);
@@ -1763,8 +2738,36 @@ pub fn inventory_content_packet(
     for stack in stacks {
         write_item_wrapper(&mut w, stack.as_ref());
     }
-    w.bytes(&full_container_name(container_id));
-    write_item_wrapper(&mut w, None); // storage item (empty)
+    w.bytes(&full_container_name_dynamic(container_id, dynamic_id));
+    write_item_wrapper(&mut w, storage_item);
+    w.finish()
+}
+
+/// stacks: window 0 = main inventory, 120 = armor, 119 = offhand.
+pub fn inventory_content_packet(
+    window_id: u64,
+    stacks: &[Option<ItemStack>],
+    container_id: u8,
+) -> Vec<u8> {
+    inventory_content_packet_storage(
+        window_id, stacks, container_id, None, None)
+}
+
+/// InventorySlot (0x32) full form: dynamic id + StorageItem.
+pub fn inventory_slot_packet_storage(
+    window_id: u64,
+    slot: u64,
+    stack: Option<&ItemStack>,
+    container_id: u8,
+    dynamic_id: Option<u32>,
+    storage_item: Option<&ItemStack>,
+) -> Vec<u8> {
+    let mut w = pkt(PK_INVENTORY_SLOT);
+    w.varuint(window_id);
+    w.varuint(slot);
+    w.bytes(&full_container_name_dynamic(container_id, dynamic_id));
+    write_item_wrapper(&mut w, storage_item);
+    write_item_wrapper(&mut w, stack);
     w.finish()
 }
 
@@ -1774,13 +2777,63 @@ pub fn inventory_slot_packet(
     stack: Option<&ItemStack>,
     container_id: u8,
 ) -> Vec<u8> {
-    let mut w = pkt(PK_INVENTORY_SLOT);
-    w.varuint(window_id);
-    w.varuint(slot);
-    w.bytes(&full_container_name(container_id));
-    write_item_wrapper(&mut w, None); // storage item (empty)
-    write_item_wrapper(&mut w, stack);
-    w.finish()
+    inventory_slot_packet_storage(
+        window_id, slot, stack, container_id, None, None)
+}
+
+/// StorageItem stack for a dynamic container kind (None = the
+/// container is not dynamic / has a named sub-container).
+pub fn storage_item_for(kind: crate::containers::ContainerKind)
+    -> Option<ItemStack>
+{
+    kind.storage_item_name()
+        .map(|name| ItemStack::with_id(name, 1, 0, 0))
+}
+
+/// One InventoryContent packet per named sub-container of `kind`
+/// (containers::ContainerKind::sub_containers), slicing `view`
+/// (the container's full slot view; 54 for a double chest, whose
+/// dynamic container carries all 54 in one packet). This replaces
+/// the old single packet that named every station slot after the
+/// first sub-container (furnace fuel/result rendered empty).
+pub fn container_sync_packets(
+    window_id: u64,
+    kind: crate::containers::ContainerKind,
+    view: &[Option<ItemStack>],
+    dynamic_id: Option<u32>,
+) -> Vec<Vec<u8>> {
+    let storage = storage_item_for(kind);
+    kind.sub_containers().iter().map(|&(container_id, first, len)| {
+        // Double chest: the dynamic view is 54, not the 27 of one
+        // half — send the whole view when it is larger.
+        let len = if container_id == 63 && view.len() > len {
+            view.len() - first.min(view.len())
+        } else {
+            len
+        };
+        let mut stacks: Vec<Option<ItemStack>> = view.iter()
+            .skip(first).take(len).cloned().collect();
+        stacks.resize(len, None);
+        inventory_content_packet_storage(
+            window_id, &stacks, container_id,
+            if container_id == 63 { dynamic_id } else { None },
+            if container_id == 63 { storage.as_ref() } else { None })
+    }).collect()
+}
+
+/// Player inventory sync with correct FullContainerName ids
+/// (combined 12 / armor 6 / offhand 34; the old sync sent
+/// anvil_input 0 for everything).
+pub fn player_inventory_packets(
+    inventory: &[Option<ItemStack>],
+    armor: &[Option<ItemStack>],
+    offhand: &[Option<ItemStack>],
+) -> Vec<Vec<u8>> {
+    vec![
+        inventory_content_packet(0, inventory, CONTAINER_COMBINED),
+        inventory_content_packet(120, armor, CONTAINER_ARMOR),
+        inventory_content_packet(119, offhand, CONTAINER_OFFHAND),
+    ]
 }
 
 pub fn player_hotbar_packet(player: &PlayerState) -> Vec<u8> {
@@ -1794,13 +2847,447 @@ pub fn player_hotbar_raw(selected_slot: u64) -> Vec<u8> {
     w.finish()
 }
 
+/// ContainerOpen for an ENTITY container (player inventory,
+/// horse, chest minecart/boat, trade): position is (0,0,0) and
+/// the last field is the entity's unique id.
 pub fn container_open_packet(window_id: u8, window_type: i32, runtime_id: i64) -> Vec<u8> {
+    container_open_at_packet(window_id, window_type, (0, 0, 0), runtime_id)
+}
+
+/// ContainerOpen (0x2E) raw form: window id byte, window type
+/// byte, UBlockPos, varint64 target actor id
+/// (gophertunnel container_open.go).
+///
+/// WARNING (0.7.1 chest root cause): for a BLOCK container the
+/// target actor id must be -1 (PocketMine
+/// `ContainerOpenPacket::blockInv`, actorUniqueId default -1).
+/// Sending the clicking player's runtime id makes the real
+/// client treat it as that entity's container and silently
+/// ignore the block position — the chest never opens on the
+/// phone, while a protocol-level test client that only reads
+/// the position field still passes. Use
+/// `container_open_block_packet` for every block container;
+/// reserve a real id for entity containers only.
+pub fn container_open_at_packet(
+    window_id: u8,
+    window_type: i32,
+    pos: BlockPos,
+    runtime_id: i64,
+) -> Vec<u8> {
     let mut w = pkt(PK_CONTAINER_OPEN);
     w.u8(window_id);
     w.u8(window_type as u8);
-    w.block_pos(0, 0, 0);
+    w.block_pos(pos.0, pos.1, pos.2); // UBlockPos
     w.varint(runtime_id);
     w.finish()
+}
+
+/// ContainerOpen for a BLOCK container (chest, furnace, ...):
+/// real block position + target actor id -1. The position must
+/// point to a block entity that actually has a container
+/// client-side (send block_actor_data_packet first, and make
+/// sure the chunk carried / was followed by its BE data) or
+/// the client silently ignores the packet.
+pub fn container_open_block_packet(
+    window_id: u8,
+    window_type: i32,
+    pos: BlockPos,
+) -> Vec<u8> {
+    container_open_at_packet(window_id, window_type, pos, -1)
+}
+
+/// BlockEvent (0x1A): UBlockPos + varint event type + varint data
+/// (gophertunnel block_event.go). Type 1 = change chest state,
+/// data 1 = lid open / 0 = lid closed.
+pub fn block_event_packet(pos: BlockPos, event_type: i64,
+                          event_data: i64) -> Vec<u8>
+{
+    let mut w = pkt(PK_BLOCK_EVENT);
+    w.block_pos(pos.0, pos.1, pos.2);
+    w.varint(event_type);
+    w.varint(event_data);
+    w.finish()
+}
+pub fn chest_lid_event_packet(pos: BlockPos, open: bool) -> Vec<u8> {
+    block_event_packet(pos, 1, open as i64)
+}
+
+/// ContainerSetData (0x33): window id byte + varint key + varint
+/// value (furnace/brewing/beacon progress properties).
+pub fn container_set_data_packet(window_id: u8, key: i64, value: i64)
+    -> Vec<u8>
+{
+    let mut w = pkt(PK_CONTAINER_SET_DATA);
+    w.u8(window_id);
+    w.varint(key);
+    w.varint(value);
+    w.finish()
+}
+
+/// Progress-bar ContainerSetData set for an open furnace/brewing/
+/// beacon window. Keys per gophertunnel container_set_data.go:
+/// furnace tick-count 0, lit-time 1, lit-duration 2, fuel-aux 4;
+/// brewing brew-time 0, fuel-amount 1, fuel-total 2. Beacon uses
+/// keys 0..=2 for levels/primary/secondary in PocketMine.
+pub fn container_data_packets(
+    window_id: u8,
+    entity: &crate::containers::BlockEntity,
+) -> Vec<Vec<u8>> {
+    use crate::containers::ContainerKind::*;
+    let pairs: Vec<(i64, i64)> = match entity.kind {
+        Furnace | BlastFurnace | Smoker => vec![
+            (0, entity.cook_progress as i64),
+            (1, entity.burn_ticks_left as i64),
+            (2, entity.burn_ticks_total as i64),
+            (4, 0),
+        ],
+        BrewingStand => vec![
+            (0, entity.brew_ticks_left as i64),
+            (1, entity.brew_fuel as i64),
+            (2, 20),
+        ],
+        Beacon => vec![
+            (0, entity.beacon_levels as i64),
+            (1, entity.beacon_primary as i64),
+            (2, entity.beacon_secondary as i64),
+        ],
+        _ => Vec::new(),
+    };
+    pairs.into_iter()
+        .map(|(k, v)| container_set_data_packet(window_id, k, v))
+        .collect()
+}
+
+
+// ---------------------------------------------------------------------------
+// BlockActorData (0x38) + block-entity NBT (0.7.0)
+//
+// Wire format verified against gophertunnel v1.43.0 (protocol 766)
+// in tools/gopath:
+//   packet/block_actor_data.go  UBlockPos + NBT(NetworkLittleEndian)
+//   nbt/encoding.go             network NBT: int32/int64 are zigzag
+//                               varints, string/tag-name lengths are
+//                               varuints, short is fixed LE i16,
+//                               list length is a zigzag-varint int32
+//   packet/container_open.go    "The position must point to a block
+//                               entity that actually has a container.
+//                               If that is not the case, the window
+//                               will not be opened and the packet
+//                               will be ignored."
+// This was the root cause of "chests don't open": no BE data ever
+// reached the client (no chunk BE tail, no placement/open send).
+//
+// NBT field names follow PocketMine-MP tile save data (the Bedrock
+// reference velors already mirrors): id/x/y/z/isMovable/CustomName,
+// Items list of {Slot byte, Name string, Count byte, Damage short},
+// pairx/pairz/pairlead, BurnTime/CookTime shorts, BrewTime short,
+// FuelAmount byte, beacon primary/secondary/Levels ints, lectern
+// book/page/totalPages, jukebox RecordItem, shulker facing byte,
+// sign FrontText/BackText compounds, bed color byte, banner
+// Base/Patterns, campfire Item1..4/ItemTime1..4, crafter
+// disabled_slots int. Ender chest / beacon / enchanting / lectern /
+// jukebox carry no Items list in vanilla (per-player contents,
+// payment slot, book/record compounds instead).
+// ---------------------------------------------------------------------------
+
+struct NbtWriter(Vec<u8>);
+impl NbtWriter {
+    fn name(&mut self, name: &str) {
+        // Network NBT: varuint length prefix.
+        let mut w = Writer::new();
+        w.varuint(name.len() as u64);
+        self.0.extend_from_slice(&w.finish());
+        self.0.extend_from_slice(name.as_bytes());
+    }
+    fn tag(&mut self, tag: u8, name: &str) {
+        self.0.push(tag);
+        self.name(name);
+    }
+    fn byte(&mut self, name: &str, v: i8) {
+        self.tag(1, name);
+        self.0.push(v as u8);
+    }
+    fn short(&mut self, name: &str, v: i16) {
+        self.tag(2, name);
+        self.0.extend_from_slice(&v.to_le_bytes());
+    }
+    fn int(&mut self, name: &str, v: i32) {
+        self.tag(3, name);
+        let mut w = Writer::new();
+        w.varint(v as i64); // zigzag varint (network NBT)
+        self.0.extend_from_slice(&w.finish());
+    }
+    fn string(&mut self, name: &str, v: &str) {
+        self.tag(8, name);
+        self.name(v); // same varuint-length encoding
+    }
+    fn compound_start(&mut self, name: &str) {
+        self.tag(10, name);
+    }
+    fn list_start(&mut self, name: &str, elem_tag: u8, len: usize) {
+        self.tag(9, name);
+        self.0.push(elem_tag);
+        let mut w = Writer::new();
+        w.varint(len as i64);
+        self.0.extend_from_slice(&w.finish());
+    }
+    fn end(&mut self) {
+        self.0.push(0);
+    }
+}
+
+/// One item compound body (no tag/name header): the PocketMine
+/// Item::nbtSerialize shape used inside BE Items lists.
+fn nbt_item_body(w: &mut NbtWriter, slot: Option<usize>,
+                 stack: &crate::containers::Stack) {
+    if let Some(slot) = slot {
+        w.byte("Slot", slot as i8);
+    }
+    w.string("Name", &stack.name);
+    w.byte("Count", stack.count.clamp(0, 127) as i8);
+    w.short("Damage", stack.meta.min(i16::MAX as u32) as i16);
+    w.end();
+}
+fn nbt_items_list(w: &mut NbtWriter,
+                  slots: &[Option<crate::containers::Stack>]) {
+    let filled: Vec<(usize, &crate::containers::Stack)> = slots
+        .iter().enumerate()
+        .filter_map(|(i, s)| s.as_ref()
+            .filter(|s| !s.is_empty()).map(|s| (i, s)))
+        .collect();
+    w.list_start("Items", 10, filled.len());
+    for (i, stack) in filled {
+        nbt_item_body(w, Some(i), stack);
+    }
+}
+fn facing_byte(facing: (i32, i32, i32)) -> i8 {
+    match facing {
+        (0, -1, 0) => 0, // down
+        (0, 1, 0) => 1,  // up
+        (0, 0, -1) => 2, // north
+        (0, 0, 1) => 3,  // south
+        (-1, 0, 0) => 4, // west
+        (1, 0, 0) => 5,  // east
+        _ => 1,
+    }
+}
+
+/// Network-NBT compound bytes for a block entity (root compound,
+/// empty root name). None for kinds with no Bedrock block entity
+/// (anvil/grindstone/loom/... — nothing to send).
+pub fn block_entity_nbt_bytes(
+    entity: &crate::containers::BlockEntity,
+) -> Option<Vec<u8>> {
+    use crate::containers::ContainerKind::*;
+    let id = entity.kind.block_entity_id()?;
+    let mut w = NbtWriter(Vec::with_capacity(256));
+    w.0.push(10); // root compound
+    w.name("");
+    w.string("id", id);
+    w.int("x", entity.pos.x);
+    w.int("y", entity.pos.y);
+    w.int("z", entity.pos.z);
+    w.byte("isMovable", entity.is_movable as i8);
+    if let Some(name) = &entity.custom_name {
+        w.string("CustomName", name);
+    }
+    match entity.kind {
+        Chest | TrappedChest => {
+            if let Some(partner) = entity.paired_with {
+                w.int("pairx", partner.x);
+                w.int("pairz", partner.z);
+                let lead = (entity.pos.x, entity.pos.z)
+                    <= (partner.x, partner.z);
+                w.byte("pairlead", lead as i8);
+            }
+            nbt_items_list(&mut w, &entity.slots);
+        }
+        Barrel | Hopper | Dispenser | Dropper | Crafter
+        | ChiseledBookshelf => {
+            nbt_items_list(&mut w, &entity.slots);
+            if entity.kind == Crafter {
+                w.int("disabled_slots", entity.disabled_slots as i32);
+                w.byte("triggered", 0);
+                w.int("crafting_ticks_remaining", 0);
+            }
+            if entity.kind == ChiseledBookshelf {
+                w.int("LastInteractedSlot", -1);
+            }
+        }
+        Furnace | BlastFurnace | Smoker => {
+            nbt_items_list(&mut w, &entity.slots);
+            w.short("BurnTime",
+                entity.burn_ticks_left.min(i16::MAX as u32) as i16);
+            w.short("CookTime",
+                entity.cook_progress.min(i16::MAX as u32) as i16);
+            w.short("CookTimeTotal",
+                entity.cook_total.min(i16::MAX as u32) as i16);
+        }
+        BrewingStand => {
+            nbt_items_list(&mut w, &entity.slots);
+            w.short("BrewTime",
+                entity.brew_ticks_left.min(i16::MAX as u32) as i16);
+            w.byte("FuelAmount", entity.brew_fuel as i8);
+            w.byte("FuelTotal", 20);
+        }
+        ShulkerBox => {
+            nbt_items_list(&mut w, &entity.slots);
+            w.byte("facing", facing_byte(entity.facing));
+        }
+        Beacon => {
+            w.int("primary", entity.beacon_primary);
+            w.int("secondary", entity.beacon_secondary);
+            w.int("Levels", entity.beacon_levels as i32);
+        }
+        Lectern => {
+            if let Some(book) = entity.slots.first()
+                .and_then(|s| s.as_ref()).filter(|s| !s.is_empty()) {
+                w.compound_start("book");
+                nbt_item_body(&mut w, None, book);
+            }
+            w.int("page", entity.page as i32);
+            w.int("totalPages", (entity.page + 1) as i32);
+        }
+        Jukebox => {
+            if let Some(record) = entity.slots.first()
+                .and_then(|s| s.as_ref()).filter(|s| !s.is_empty()) {
+                w.compound_start("RecordItem");
+                nbt_item_body(&mut w, None, record);
+            }
+        }
+        DecoratedPot => {
+            if let Some(item) = entity.slots.first()
+                .and_then(|s| s.as_ref()).filter(|s| !s.is_empty()) {
+                w.compound_start("item");
+                nbt_item_body(&mut w, None, item);
+            }
+            w.list_start("sherds", 8, 0);
+        }
+        Campfire => {
+            for i in 0..4 {
+                if let Some(item) = entity.slots.get(i)
+                    .and_then(|s| s.as_ref())
+                    .filter(|s| !s.is_empty()) {
+                    w.compound_start(&format!("Item{}", i + 1));
+                    nbt_item_body(&mut w, None, item);
+                    w.int(&format!("ItemTime{}", i + 1),
+                        entity.cook_progress as i32);
+                }
+            }
+        }
+        Sign => {
+            for (key, lines) in [
+                ("FrontText", &entity.sign_lines),
+                ("BackText", &entity.sign_back_lines),
+            ] {
+                w.compound_start(key);
+                w.string("Text", &lines.join("\n"));
+                w.int("SignTextColor", -16777216); // black ARGB
+                w.byte("IgnoreLighting", 0);
+                w.byte("PersistFormatting", 1);
+                w.byte("HideGlowOutline", 0);
+                w.end();
+            }
+            w.byte("IsWaxed", 0);
+        }
+        Bed => {
+            w.byte("color", entity.color as i8);
+        }
+        Banner => {
+            w.int("Base", entity.color as i32);
+            w.list_start("Patterns", 10, entity.patterns.len());
+            for (pattern, color) in &entity.patterns {
+                w.string("Pattern", pattern);
+                w.int("Color", *color as i32);
+                w.end();
+            }
+        }
+        // EnderChest (per-player contents), EnchantingTable:
+        // BE existence is all the client needs to open the window.
+        _ => {}
+    }
+    w.end();
+    Some(w.0)
+}
+
+/// BlockActorData (0x38) from raw NBT bytes: UBlockPos + NBT.
+pub fn block_actor_data_packet_raw(pos: BlockPos, nbt: &[u8])
+    -> Vec<u8>
+{
+    let mut w = pkt(PK_BLOCK_ACTOR_DATA);
+    w.block_pos(pos.0, pos.1, pos.2); // UBlockPos
+    w.bytes(nbt);
+    w.finish()
+}
+
+/// BlockActorData (0x38) for a container block entity. None when
+/// the kind has no Bedrock block entity. Send on placement, right
+/// before ContainerOpen, and on content/lid change for viewers.
+pub fn block_actor_data_packet(
+    entity: &crate::containers::BlockEntity,
+) -> Option<Vec<u8>> {
+    let nbt = block_entity_nbt_bytes(entity)?;
+    Some(block_actor_data_packet_raw(
+        (entity.pos.x, entity.pos.y, entity.pos.z), &nbt))
+}
+
+/// Chunk-payload block-entity tail: concatenated network-NBT
+/// compounds, appended after the border-blocks byte in the
+/// LevelChunk raw payload (subchunks, biomes, border blocks, then
+/// tile entities — gophertunnel level_chunk.go RawPayload note).
+/// Kinds without a BE are skipped.
+pub fn chunk_block_entity_tail(
+    entities: &[&crate::containers::BlockEntity],
+) -> Vec<u8> {
+    let mut out = Vec::new();
+    for entity in entities {
+        if let Some(nbt) = block_entity_nbt_bytes(entity) {
+            out.extend_from_slice(&nbt);
+        }
+    }
+    out
+}
+
+/// The full, correctly ordered packet sequence to open a BLOCK
+/// container on the real client, as ONE batch:
+///   1. BlockActorData for the clicked half (+ partner half of a
+///      double chest) — the BE must exist client-side first;
+///   2. ContainerOpen with the real position and actor id -1
+///      (see container_open_block_packet);
+///   3. InventoryContent per sub-container (dynamic id +
+///      StorageItem for the chest family, 54 slots for a double
+///      chest view).
+/// Send the returned Vec with a single send_batch so nothing
+/// (player-inventory sync, mob equipment, a staggered join
+/// packet) can interleave between open and content. Player
+/// inventory sync, if wanted, goes in a separate batch AFTER
+/// this one. `view` is the full slot view (double chest = 54);
+/// `dynamic_id` is required iff kind.is_dynamic_container()
+/// (use containers::dynamic_container_id(pos)).
+pub fn container_open_block_sequence(
+    entity: &crate::containers::BlockEntity,
+    partner: Option<&crate::containers::BlockEntity>,
+    window_id: u8,
+    view: &[Option<ItemStack>],
+    dynamic_id: Option<u32>,
+) -> Vec<Vec<u8>> {
+    let mut packets = Vec::new();
+    if let Some(pkt) = block_actor_data_packet(entity) {
+        packets.push(pkt);
+    }
+    if let Some(partner) = partner {
+        if let Some(pkt) = block_actor_data_packet(partner) {
+            packets.push(pkt);
+        }
+    }
+    packets.push(container_open_block_packet(
+        window_id,
+        entity.kind.window_type(),
+        (entity.pos.x, entity.pos.y, entity.pos.z),
+    ));
+    packets.extend(container_sync_packets(
+        window_id as u64, entity.kind, view, dynamic_id));
+    packets
 }
 
 pub fn container_close_packet(window_id: u8, window_type: i32, server_initiated: bool) -> Vec<u8> {
@@ -1811,12 +3298,17 @@ pub fn container_close_packet(window_id: u8, window_type: i32, server_initiated:
     w.finish()
 }
 
-/// Cursor (UI slot 0) + 2x2 crafting grid (UI slots 28-31).
+/// Cursor (UI slot 0) + 2x2 crafting grid (UI slots 28-31), with
+/// their real FullContainerName ids (cursor 59, crafting_input 13;
+/// previously both were sent as anvil_input 0).
 pub fn ui_inventory_packets(player: &PlayerState) -> Vec<Vec<u8>> {
-    let mut packets = vec![inventory_slot_packet(WINDOW_ID_UI, 0, player.cursor.as_ref(), 0)];
+    let mut packets = vec![inventory_slot_packet(
+        WINDOW_ID_UI, 0, player.cursor.as_ref(), CONTAINER_CURSOR)];
     for i in 0..4 {
         let stack = player.crafting.get(i).and_then(|s| s.as_ref());
-        packets.push(inventory_slot_packet(WINDOW_ID_UI, 28 + i as u64, stack, 0));
+        packets.push(inventory_slot_packet(
+            WINDOW_ID_UI, 28 + i as u64, stack,
+            CONTAINER_CRAFTING_INPUT));
     }
     packets
 }
@@ -2125,65 +3617,19 @@ pub fn move_item_actor_packet(entity: &ItemEntityState) -> Vec<u8> {
 // Builders: creative content
 // ---------------------------------------------------------------------------
 
-fn in_creative(name: &str) -> bool {
-    const EXCLUDE: &[&str] = &[
-        "minecraft:air", "minecraft:fire", "minecraft:soul_fire",
-        "minecraft:portal", "minecraft:end_portal", "minecraft:end_gateway",
-        "minecraft:piston_head", "minecraft:moving_piston",
-        "minecraft:moving_block", "minecraft:flowing_water",
-        "minecraft:flowing_lava", "minecraft:water", "minecraft:lava",
-        "minecraft:bubble_column", "minecraft:structure_void",
-        "minecraft:light_block", "minecraft:lit_furnace",
-        "minecraft:lit_blast_furnace", "minecraft:lit_smoker",
-        "minecraft:lit_redstone_lamp", "minecraft:lit_redstone_ore",
-        "minecraft:unlit_redstone_torch", "minecraft:powered_repeater",
-        "minecraft:powered_comparator", "minecraft:frosted_ice",
-        "minecraft:standing_banner", "minecraft:wall_banner",
-        "minecraft:piston_arm_collision", "minecraft:sticky_piston_arm_collision",
-        "minecraft:cave_vines_body_with_berries", "minecraft:cave_vines_head_with_berries",
-        "minecraft:client_request_placeholder_block", "minecraft:invisible_bedrock",
-        "minecraft:reserved6",
-    ];
-    if EXCLUDE.contains(&name) {
-        return false;
-    }
-    let short = name.rsplit(':').next().unwrap_or(name);
-    if short.starts_with("item.") || short.starts_with("light_block_") {
-        return false;
-    }
-    if name.ends_with("_double_slab") || name.ends_with("_wall_sign")
-        || name.ends_with("_standing_sign") || name.ends_with("_candle_cake")
-    {
-        return false;
-    }
-    true
-}
-
 static CREATIVE_ITEMS: OnceLock<Vec<ItemStack>> = OnceLock::new();
 static CREATIVE_PACKET: OnceLock<Vec<u8>> = OnceLock::new();
 
-/// Creative entry templates; entry_id = index + 1. Templates carry
-/// stack_id 0 — clone with a fresh id when staging a creative pick.
-///
-/// Sorted by `inventory::gameplay::creative_sort_key` (vanilla tab
-/// order: construction / nature / equipment / items, families grouped)
-/// so the entry ids sent in CreativeContent — and therefore the order
-/// the client menu shows — follow tab order, not registry order.
-/// `inventory::creative_content_list_sorted` re-sorts with the same key
-/// (stable), so both views agree.
+/// Creative entry templates; entry_id = index + 1 (catalog order).
+/// Templates carry stack_id 0 — clone with a fresh id when staging
+/// a creative pick; meta/block form/NBT ride along on the clone.
 pub fn creative_items() -> &'static [ItemStack] {
-    CREATIVE_ITEMS.get_or_init(|| {
-        let mut items: Vec<ItemStack> = registry()
-            .items
-            .iter()
-            .filter(|(name, _, _)| in_creative(name))
-            .map(|(name, _, _)| {
-                ItemStack::with_id(name.clone(), max_stack_size(name), 0, 0)
-            })
-            .collect();
-        items.sort_by_cached_key(|s| crate::inventory::gameplay::creative_sort_key(&s.name));
-        items
-    })
+    // 072-creative: exact vanilla catalog (1713 entries, menu
+    // order, meta + block-state form + NBT form per entry).
+    // Protocol 766 CreativeContent has no group field; packet
+    // order IS the in-tab order, so catalog order is the fix
+    // for the messy/textureless menu. Entry id = index + 1.
+    CREATIVE_ITEMS.get_or_init(crate::inventory::creative_catalog_stacks)
 }
 
 pub fn creative_item(entry_id: u64) -> Option<&'static ItemStack> {
@@ -2413,25 +3859,85 @@ pub struct StackResponseEntry {
     pub containers: Vec<StackResponseContainer>,
 }
 
+fn write_stack_response_slots(
+    w: &mut Writer,
+    slots: &[StackResponseSlot],
+) {
+    w.varuint(slots.len() as u64);
+    for slot in slots {
+        w.u8(slot.slot);
+        w.u8(slot.slot);
+        w.u8(slot.count);
+        // Varint32 on the wire: see wire_stack_id.
+        w.varint(wire_stack_id(slot.stack_id));
+        w.string(&slot.custom_name);
+        w.string(&slot.filtered_custom_name);
+        w.varint(slot.damage.clamp(i32::MIN as i64, i32::MAX as i64));
+    }
+}
+
 pub fn stack_response_entry_bytes(entry: &StackResponseEntry) -> Vec<u8> {
     let mut w = Writer::new();
     w.u8(entry.result);
     w.varint(entry.request_id);
+    // Non-OK status carries NO container info on the wire
+    // (gophertunnel protocol.ItemStackResponse.Marshal only
+    // writes ContainerInfo when Status == OK). Writing even an
+    // empty container count after a failure status leaves
+    // trailing bytes: "decode packet *packet.ItemStackResponse:
+    // 1 unread bytes" in gophertest, broken-packet disconnect
+    // on the real client (recipe-book click the server rejects).
     if entry.result == 0 {
         w.varuint(entry.containers.len() as u64);
         for container in &entry.containers {
             w.bytes(&full_container_name(container.container_id));
-            w.varuint(container.slots.len() as u64);
-            for slot in &container.slots {
-                w.u8(slot.slot);
-                w.u8(slot.slot);
-                w.u8(slot.count);
-                w.varint(slot.stack_id);
-                w.string(&slot.custom_name);
-                w.string(&slot.filtered_custom_name);
-                w.varint(slot.damage);
-            }
+            write_stack_response_slots(&mut w, &container.slots);
         }
+    }
+    w.finish()
+}
+
+/// ItemStackResponse entry with dynamic container ids (chest
+/// family, container 63). `containers` is
+/// (container_id, dynamic_id, slots); dynamic_id is written as
+/// the FullContainerName optional LE u32 when present. Same
+/// non-OK rule as above: failure entries are exactly
+/// result byte + request id, nothing else.
+///
+/// server.rs must use this (or stack_response_entry_bytes) for
+/// ALL three of its inline response builders
+/// (apply_container_stack_request, stack_response_entry,
+/// send_legacy_response): the inline copies write the container
+/// list unconditionally and raw 46-bit stack ids, which is the
+/// 0.7.1 crafting broken packet.
+pub fn stack_response_entry_dynamic_bytes(
+    request_id: i64,
+    result: u8,
+    containers: &[(u8, Option<u32>, Vec<StackResponseSlot>)],
+) -> Vec<u8> {
+    let mut w = Writer::new();
+    w.u8(result);
+    w.varint(request_id);
+    if result == 0 {
+        w.varuint(containers.len() as u64);
+        for (container_id, dynamic_id, slots) in containers {
+            w.bytes(&full_container_name_dynamic(
+                *container_id, *dynamic_id));
+            write_stack_response_slots(&mut w, slots);
+        }
+    }
+    w.finish()
+}
+
+/// Whole ItemStackResponse packet from pre-built entry bytes
+/// (stack_response_entry_bytes / _dynamic_bytes).
+pub fn item_stack_response_packet_from_entries(
+    entries: &[Vec<u8>],
+) -> Vec<u8> {
+    let mut w = pkt(PK_ITEM_STACK_RESPONSE);
+    w.varuint(entries.len() as u64);
+    for entry in entries {
+        w.bytes(entry);
     }
     w.finish()
 }
@@ -2469,9 +3975,15 @@ pub fn effect_id(name: &str) -> Option<i64> {
         "invisibility" => 14, "blindness" => 15, "night_vision" => 16,
         "hunger" => 17, "weakness" => 18, "poison" => 19, "wither" => 20,
         "health_boost" => 21, "absorption" => 22, "saturation" => 23,
-        "levitation" => 24, "fatal_poison" => 25, "slow_falling" => 27,
-        "conduit_power" => 28, "bad_omen" => 29, "hero_of_the_village" => 30,
-        "darkness" => 31,
+        // Bedrock ids (072-wiki W40): conduit 26, slow falling
+        // 27, bad omen 28 ... infested 36. Java-shaped table was
+        // off by one and missing 1.21 effects.
+        "levitation" => 24, "fatal_poison" => 25,
+        "conduit_power" => 26, "slow_falling" => 27,
+        "bad_omen" => 28, "hero_of_the_village" => 29,
+        "darkness" => 30, "trial_omen" => 31, "raid_omen" => 32,
+        "wind_charged" => 33, "weaving" => 34, "oozing" => 35,
+        "infested" => 36,
         _ => return None,
     })
 }
@@ -2736,6 +4248,8 @@ fn stack_from_id(nid: i64, count: i32, meta: u32, stack_id: i64) -> Option<ItemS
         count,
         meta,
         stack_id: if stack_id != 0 { stack_id } else { new_stack_id() },
+        block_runtime_id: 0,
+        nbt: None,
     })
 }
 
@@ -3449,11 +4963,23 @@ pub const ACTION_STOP_BREAK: i64 = 2;
 pub const ACTION_DIMENSION_CHANGE_ACK: i64 = 14;
 pub const ACTION_CREATIVE_DESTROY_BLOCK: i64 = 13;
 pub const ACTION_CRACK_BLOCK: i64 = 18;
-pub const ACTION_INTERACT_BLOCK: i64 = 25;
+/// 25 is PlayerActionStartBuildingBlock (gophertunnel player.go),
+/// not an interact action; it carries no position in auth-input
+/// block actions. Kept under the old name for compatibility.
+pub const ACTION_START_BUILDING_BLOCK: i64 = 25;
+pub const ACTION_INTERACT_BLOCK: i64 = ACTION_START_BUILDING_BLOCK;
 pub const ACTION_PREDICT_DESTROY_BLOCK: i64 = 26;
 pub const ACTION_CONTINUE_DESTROY_BLOCK: i64 = 27;
 pub const ACTION_START_ITEM_USE_ON: i64 = 28;
 pub const ACTION_STOP_ITEM_USE_ON: i64 = 29;
+/// Block actions that carry block_pos + face in PlayerAuthInput
+/// (gophertunnel protocol.PlayerBlockAction.Marshal); every other
+/// action is a bare varint with no payload.
+pub fn block_action_has_pos(action: i64) -> bool {
+    matches!(action,
+        ACTION_START_BREAK | ACTION_ABORT_BREAK | ACTION_CRACK_BLOCK
+        | ACTION_PREDICT_DESTROY_BLOCK | ACTION_CONTINUE_DESTROY_BLOCK)
+}
 
 pub fn parse_player_action(payload: &[u8]) -> ParseResult<PlayerAction> {
     let mut r = Reader::new(payload);
@@ -3931,35 +5457,125 @@ impl StackAction {
     }
 }
 
-fn skip_recipe_ingredient(r: &mut Reader) -> ParseResult<()> {
+/// One ingredient descriptor from a craft_recipe_auto action
+/// (gophertunnel ItemDescriptorCount: descriptor + varint count).
+#[derive(Clone, Debug, PartialEq)]
+pub struct RecipeIngredient {
+    /// Resolved item name for default/deferred descriptors.
+    pub name: Option<String>,
+    pub meta: i32,
+    pub count: i64,
+}
+
+/// Station / recipe-book stack actions with their data preserved
+/// (0.7.0). `StackAction` keeps collapsing these to Noop for the
+/// existing inventory path (its shape is matched exhaustively in
+/// inventory.rs); the data rides alongside in `StackRequestEx` /
+/// `PlayerAuthInput::craft_actions` for the server station and
+/// recipe-book handlers. Field order per gophertunnel
+/// protocol/item_stack.go — note grindstone is
+/// recipe, number-of-crafts byte, cost varint (the old parse had
+/// cost/byte swapped, desyncing the packet), and the auto-craft
+/// ingredient list is varuint-length (FuncSlice), not a byte.
+#[derive(Clone, Debug, PartialEq)]
+pub enum CraftStackAction {
+    /// 6 create_result: results slot index.
+    CreateResult { result_slot: u8 },
+    /// 10 beacon_payment: selected primary/secondary effects.
+    BeaconPayment { primary: i64, secondary: i64 },
+    /// 12 craft_recipe: recipe-book click / enchanting option.
+    CraftRecipe { recipe_network_id: u64, number_of_crafts: u8 },
+    /// 13 craft_recipe_auto: shift-click recipe-book craft.
+    CraftRecipeAuto {
+        recipe_network_id: u64,
+        number_of_crafts: u8,
+        times_crafted: u8,
+        ingredients: Vec<RecipeIngredient>,
+    },
+    /// 15 craft_recipe_optional: anvil / cartography rename;
+    /// filter_string_index indexes StackRequest::filter_strings.
+    CraftRecipeOptional {
+        recipe_network_id: u64,
+        filter_string_index: i32,
+    },
+    /// 16 grindstone.
+    CraftGrindstone {
+        recipe_network_id: u64,
+        number_of_crafts: u8,
+        cost: i64,
+    },
+    /// 17 loom: pattern identifier.
+    CraftLoom { pattern: String, times_crafted: u8 },
+}
+impl CraftStackAction {
+    pub fn raw_type(&self) -> u8 {
+        match self {
+            Self::CreateResult { .. } => 6,
+            Self::BeaconPayment { .. } => 10,
+            Self::CraftRecipe { .. } => 12,
+            Self::CraftRecipeAuto { .. } => 13,
+            Self::CraftRecipeOptional { .. } => 15,
+            Self::CraftGrindstone { .. } => 16,
+            Self::CraftLoom { .. } => 17,
+        }
+    }
+    pub fn recipe_network_id(&self) -> Option<u64> {
+        match self {
+            Self::CraftRecipe { recipe_network_id, .. }
+            | Self::CraftRecipeAuto { recipe_network_id, .. }
+            | Self::CraftRecipeOptional { recipe_network_id, .. }
+            | Self::CraftGrindstone { recipe_network_id, .. } =>
+                Some(*recipe_network_id),
+            _ => None,
+        }
+    }
+}
+
+fn read_recipe_ingredient(r: &mut Reader)
+    -> ParseResult<RecipeIngredient>
+{
     let dtype = rd_u8(r)?;
-    match dtype {
+    let (name, meta) = match dtype {
         1 => {
+            // DefaultItemDescriptor: lei16 network id, lei16 meta
+            // (meta absent when id == 0).
             let nid = rd_lei16(r)?;
-            if nid != 0 {
-                let _meta = rd_bytes(r, 2)?;
-            }
+            let meta = if nid != 0 {
+                rd_lei16(r)? as i32
+            } else {
+                0
+            };
+            (registry().item_by_id.get(&nid).cloned(), meta)
         }
         2 => {
-            let _s = rd_string(r)?;
+            let expr = rd_string(r)?;
             let _version = rd_u8(r)?;
+            (Some(expr), 0)
         }
-        3 | 5 => {
-            let _s = rd_string(r)?;
-        }
+        3 | 5 => (Some(rd_string(r)?), 0),
         4 => {
-            let _s = rd_string(r)?;
-            let _meta = rd_bytes(r, 2)?;
+            let name = rd_string(r)?;
+            let meta = rd_lei16(r)? as i32;
+            (Some(name), meta)
         }
-        _ => {}
-    }
-    let _count = rd_varint(r)?;
-    Ok(())
+        _ => (None, 0),
+    };
+    let count = rd_varint(r)?;
+    Ok(RecipeIngredient { name, meta, count })
 }
 
 pub fn read_stack_action(r: &mut Reader) -> ParseResult<StackAction> {
+    Ok(read_stack_action_ex(r)?.0)
+}
+
+/// Like `read_stack_action`, also returning the preserved
+/// station/recipe-book data when the action carries any.
+pub fn read_stack_action_ex(r: &mut Reader)
+    -> ParseResult<(StackAction, Option<CraftStackAction>)>
+{
     let action_type = rd_u8(r)?;
-    Ok(match action_type {
+    let mut craft = None;
+    let action = match action_type {
         0 | 1 | 7 | 8 => {
             let count = rd_u8(r)?;
             let src = read_slot_info(r)?;
@@ -3994,42 +5610,63 @@ pub fn read_stack_action(r: &mut Reader) -> ParseResult<StackAction> {
         },
         9 | 18 => StackAction::Noop { raw_type: action_type },
         6 => {
-            let _result_index = rd_u8(r)?;
+            craft = Some(CraftStackAction::CreateResult {
+                result_slot: rd_u8(r)? });
             StackAction::Noop { raw_type: action_type }
         }
         10 => {
-            let _a = rd_varint(r)?;
-            let _b = rd_varint(r)?;
+            craft = Some(CraftStackAction::BeaconPayment {
+                primary: rd_varint(r)?,
+                secondary: rd_varint(r)?,
+            });
             StackAction::Noop { raw_type: action_type }
         }
         12 => {
-            let _recipe = rd_varuint(r)?;
-            let _repetitions = rd_u8(r)?;
+            craft = Some(CraftStackAction::CraftRecipe {
+                recipe_network_id: rd_varuint(r)?,
+                number_of_crafts: rd_u8(r)?,
+            });
             StackAction::Noop { raw_type: action_type }
         }
         13 => {
-            let _recipe = rd_varuint(r)?;
-            let _ = rd_bytes(r, 2)?; // repetitions, sent twice
-            let ingredients = rd_u8(r)?;
-            for _ in 0..ingredients {
-                skip_recipe_ingredient(r)?;
+            let recipe_network_id = rd_varuint(r)?;
+            let number_of_crafts = rd_u8(r)?;
+            let times_crafted = rd_u8(r)?;
+            let count = rd_varuint(r)?; // FuncSlice length
+            if count > 64 {
+                return err("too many auto-craft ingredients");
             }
+            let mut ingredients = Vec::new();
+            for _ in 0..count {
+                ingredients.push(read_recipe_ingredient(r)?);
+            }
+            craft = Some(CraftStackAction::CraftRecipeAuto {
+                recipe_network_id, number_of_crafts,
+                times_crafted, ingredients,
+            });
             StackAction::Noop { raw_type: action_type }
         }
         15 => {
-            let _recipe = rd_varuint(r)?;
-            let _ = rd_bytes(r, 4)?; // filtered string index i32
+            craft = Some(CraftStackAction::CraftRecipeOptional {
+                recipe_network_id: rd_varuint(r)?,
+                filter_string_index: rd_lei32(r)?,
+            });
             StackAction::Noop { raw_type: action_type }
         }
         16 => {
-            let _recipe = rd_varuint(r)?;
-            let _cost = rd_varint(r)?;
-            let _ = rd_u8(r)?;
+            // gophertunnel order: recipe, crafts byte, cost varint.
+            let recipe_network_id = rd_varuint(r)?;
+            let number_of_crafts = rd_u8(r)?;
+            let cost = rd_varint(r)?;
+            craft = Some(CraftStackAction::CraftGrindstone {
+                recipe_network_id, number_of_crafts, cost });
             StackAction::Noop { raw_type: action_type }
         }
         17 => {
-            let _pattern = rd_string(r)?;
-            let _ = rd_u8(r)?;
+            craft = Some(CraftStackAction::CraftLoom {
+                pattern: rd_string(r)?,
+                times_crafted: rd_u8(r)?,
+            });
             StackAction::Noop { raw_type: action_type }
         }
         19 => {
@@ -4041,7 +5678,8 @@ pub fn read_stack_action(r: &mut Reader) -> ParseResult<StackAction> {
             StackAction::Noop { raw_type: action_type }
         }
         _ => return Err(format!("unsupported stack action {}", action_type)),
-    })
+    };
+    Ok((action, craft))
 }
 
 #[derive(Clone, Debug)]
@@ -4052,15 +5690,32 @@ pub struct StackRequest {
     pub filter_cause: i32,
 }
 
+/// A stack request plus its preserved station/recipe-book actions.
+#[derive(Clone, Debug)]
+pub struct StackRequestEx {
+    pub request: StackRequest,
+    pub craft_actions: Vec<CraftStackAction>,
+}
+
 pub fn read_stack_request(r: &mut Reader) -> ParseResult<StackRequest> {
+    Ok(read_stack_request_ex(r)?.request)
+}
+pub fn read_stack_request_ex(r: &mut Reader)
+    -> ParseResult<StackRequestEx>
+{
     let request_id = rd_varint(r)?;
     let action_count = rd_varuint(r)?;
     if action_count > 128 {
         return err("too many stack actions");
     }
     let mut actions = Vec::new();
+    let mut craft_actions = Vec::new();
     for _ in 0..action_count {
-        actions.push(read_stack_action(r)?);
+        let (action, craft) = read_stack_action_ex(r)?;
+        actions.push(action);
+        if let Some(craft) = craft {
+            craft_actions.push(craft);
+        }
     }
     let filter_count = rd_varuint(r)?;
     if filter_count > 64 {
@@ -4071,16 +5726,27 @@ pub fn read_stack_request(r: &mut Reader) -> ParseResult<StackRequest> {
         filter_strings.push(rd_string(r)?);
     }
     let filter_cause = rd_lei32(r)?;
-    Ok(StackRequest { request_id, actions, filter_strings, filter_cause })
+    Ok(StackRequestEx {
+        request: StackRequest {
+            request_id, actions, filter_strings, filter_cause },
+        craft_actions,
+    })
 }
 
 /// Standalone ItemStackRequest packet payload: varuint count + requests.
 pub fn parse_item_stack_request(payload: &[u8]) -> ParseResult<Vec<StackRequest>> {
+    Ok(parse_item_stack_request_ex(payload)?
+        .into_iter().map(|r| r.request).collect())
+}
+/// Like `parse_item_stack_request`, preserving craft/station data.
+pub fn parse_item_stack_request_ex(payload: &[u8])
+    -> ParseResult<Vec<StackRequestEx>>
+{
     let mut r = Reader::new(payload);
     let count = rd_varuint(&mut r)?;
     let mut requests = Vec::new();
     for _ in 0..count {
-        requests.push(read_stack_request(&mut r)?);
+        requests.push(read_stack_request_ex(&mut r)?);
     }
     Ok(requests)
 }
@@ -4155,6 +5821,10 @@ pub struct PlayerAuthInput {
     pub delta: Vec3,
     pub item_interaction: Option<ItemInteraction>,
     pub item_stack_request: Option<StackRequest>,
+    /// Station/recipe-book data from the embedded stack request
+    /// (craft_recipe id, loom pattern, ...), preserved 0.7.0 so
+    /// auth-input station actions are no longer lost as Noop.
+    pub craft_actions: Vec<CraftStackAction>,
     pub block_actions: Vec<BlockAction>,
     /// Set when the optional tail failed to parse; movement fields are
     /// still valid (Python behaviour).
@@ -4164,6 +5834,7 @@ pub struct PlayerAuthInput {
 struct AuthTail {
     item_interaction: Option<ItemInteraction>,
     item_stack_request: Option<StackRequest>,
+    craft_actions: Vec<CraftStackAction>,
     block_actions: Vec<BlockAction>,
 }
 
@@ -4178,6 +5849,7 @@ fn parse_auth_tail(
     let mut out = AuthTail {
         item_interaction: None,
         item_stack_request: None,
+        craft_actions: Vec::new(),
         block_actions: Vec::new(),
     };
     if auth_flag(flags, FLAG_PERFORM_ITEM_INTERACTION) {
@@ -4192,7 +5864,9 @@ fn parse_auth_tail(
         out.item_interaction = Some(ItemInteraction { request_id, changed_slots, actions, data });
     }
     if auth_flag(flags, FLAG_PERFORM_ITEM_STACK_REQUEST) {
-        out.item_stack_request = Some(read_stack_request(&mut r)?);
+        let ex = read_stack_request_ex(&mut r)?;
+        out.craft_actions = ex.craft_actions;
+        out.item_stack_request = Some(ex.request);
     }
     if auth_flag(flags, FLAG_PERFORM_BLOCK_ACTIONS) {
         let count = rd_varint(&mut r)?;
@@ -4201,21 +5875,22 @@ fn parse_auth_tail(
         }
         for _ in 0..count {
             let action = rd_varint(&mut r)?;
-            if matches!(
-                action,
-                ACTION_START_BREAK | ACTION_ABORT_BREAK | ACTION_CRACK_BLOCK
-                    | ACTION_PREDICT_DESTROY_BLOCK | ACTION_CONTINUE_DESTROY_BLOCK
-            ) {
+            if block_action_has_pos(action) {
                 let block_pos = rd_block_pos(&mut r)?;
                 let face = rd_varint(&mut r)?;
                 if !(0..=5).contains(&face) {
                     return Err(format!("bad block action face {}", face));
                 }
                 out.block_actions.push(BlockAction { action, block_pos, face });
-            } else if action == ACTION_STOP_BREAK {
-                out.block_actions.push(BlockAction { action, block_pos: (0, 0, 0), face: 0 });
             } else {
-                return Err(format!("unexpected block action {}", action));
+                // 0.7.0: accept every other action (start-building
+                // 25, start/stop item-use-on 28/29, jump, sprint,
+                // sneak, glide, swim, crawl, fly, ...). They carry
+                // no pos/face payload; rejecting them discarded the
+                // whole tail, including the item interaction parsed
+                // before it — a tap on a chest could vanish.
+                out.block_actions.push(BlockAction {
+                    action, block_pos: (0, 0, 0), face: 0 });
             }
         }
     }
@@ -4261,6 +5936,7 @@ pub fn parse_player_auth_input(payload: &[u8]) -> ParseResult<PlayerAuthInput> {
         delta,
         item_interaction: None,
         item_stack_request: None,
+        craft_actions: Vec::new(),
         block_actions: Vec::new(),
         tail_error: None,
     };
@@ -4276,6 +5952,7 @@ pub fn parse_player_auth_input(payload: &[u8]) -> ParseResult<PlayerAuthInput> {
                 Ok(tail) => {
                     result.item_interaction = tail.item_interaction;
                     result.item_stack_request = tail.item_stack_request;
+                    result.craft_actions = tail.craft_actions;
                     result.block_actions = tail.block_actions;
                     result.tail_error = None;
                     parsed = true;
@@ -4795,8 +6472,10 @@ mod tests {
         assert_eq!(byte_string(&mut r), geometry); // raw JSON, not base64
         assert_eq!(byte_string(&mut r), b"1.12.0"); // engine version
         assert!(byte_string(&mut r).is_empty()); // animation data
-        assert_eq!(r.string().unwrap(), "cape-1");
-        assert_eq!(r.string().unwrap(), ""); // FullID (blanked, PMMP)
+        assert_eq!(r.string().unwrap(), ""); // CapeId dropped: no valid cape pixels (072-skin)
+        let full_id = r.string().unwrap(); // FullID: present + unique (PMMP uuid4)
+        assert_eq!(full_id.len(), 36, "FullID must be a UUID, got {full_id:?}");
+        assert!(parse_uuid_str(&full_id).is_some());
         assert_eq!(r.string().unwrap(), "slim");
         assert_eq!(r.string().unwrap(), "#b37b62");
         assert_eq!(r.lei32().unwrap(), 1); // persona pieces
@@ -4840,6 +6519,126 @@ mod tests {
         assert!(!r.bool().unwrap()); // sub-client
         assert!(r.bool().unwrap()); // Skin.Trusted trailer
         assert_eq!(r.remaining(), 0, "no trailing bytes in PlayerList");
+    }
+
+    #[test]
+    fn skin_072_steve_fallback_and_full_id() {
+        // 072-skin: missing/invalid login skin -> valid Steve, never
+        // the old all-transparent blank; FullID present, stable for
+        // the same skin, different for a different skin.
+        let decode = |bytes: &[u8]| {
+            let mut r = Reader::new(bytes);
+            let byte_string = |r: &mut Reader| {
+                let len = r.varuint().unwrap() as usize;
+                r.bytes(len).unwrap().to_vec()
+            };
+            let skin_id = r.string().unwrap();
+            assert_eq!(r.string().unwrap(), ""); // PlayFabID blanked
+            let patch = byte_string(&mut r);
+            let (w, h) = (r.lei32().unwrap(), r.lei32().unwrap());
+            let pixels = byte_string(&mut r);
+            assert_eq!(r.lei32().unwrap(), 0); // animations
+            let (cw, ch) = (r.lei32().unwrap(), r.lei32().unwrap());
+            let cape = byte_string(&mut r);
+            let geom = byte_string(&mut r);
+            let version = byte_string(&mut r);
+            let _anim_doc = byte_string(&mut r);
+            let cape_id = r.string().unwrap();
+            let full_id = r.string().unwrap();
+            let arm = r.string().unwrap();
+            let _color = r.string().unwrap();
+            assert_eq!(r.lei32().unwrap(), 0); // persona pieces
+            assert_eq!(r.lei32().unwrap(), 0); // piece tints
+            let premium = r.bool().unwrap();
+            let persona = r.bool().unwrap();
+            let _cape_classic = r.bool().unwrap();
+            assert!(r.bool().unwrap()); // PrimaryUser
+            assert!(r.bool().unwrap()); // OverrideAppearance
+            assert_eq!(r.remaining(), 0, "no trailing SerializedSkin bytes");
+            (skin_id, patch, w, h, pixels, cw, ch, cape, geom, version,
+             cape_id, full_id, arm, premium, persona)
+        };
+
+        // No skin at all (default claims): Steve.
+        let empty = SkinClaims::default();
+        assert!(!skin_is_usable(&empty));
+        let (id, patch, w, h, pixels, cw, ch, cape, geom, version,
+             cape_id, full_id, arm, premium, persona) =
+            decode(&skin_bytes(&empty));
+        assert_eq!(id, "Standard_Custom");
+        assert_eq!(patch, br#"{"geometry":{"default":"geometry.humanoid.custom"}}"#);
+        assert_eq!((w, h), (64, 64));
+        assert_eq!(pixels, default_steve_skin_data());
+        assert!(pixels.chunks_exact(4).any(|px| px[3] == 255),
+            "Steve fallback must be opaque, not the old blank");
+        // Face/shirt/trousers spot checks in classic UV layout.
+        let px = |x: usize, y: usize| &pixels[(y * 64 + x) * 4..(y * 64 + x) * 4 + 4];
+        assert_eq!(px(10, 12), [82, 61, 137, 255]); // eye iris
+        assert_eq!(px(24, 26), [0, 168, 168, 255]); // torso front shirt
+        assert_eq!(px(6, 24), [62, 62, 176, 255]); // right leg front trousers
+        assert_eq!((cw, ch), (0, 0));
+        assert!(cape.is_empty() && geom.is_empty() && cape_id.is_empty());
+        assert_eq!(version, b"1.21.50");
+        assert_eq!(arm, "wide");
+        assert!(!premium && !persona);
+        assert!(parse_uuid_str(&full_id).is_some(), "FullID {full_id:?}");
+        // Stable across resends, different for a different skin.
+        assert_eq!(decode(&skin_bytes(&empty)).11, full_id);
+        let mut other = SkinClaims::default();
+        other.skin_data_b64 = b64url(&vec![9u8; 64 * 64 * 4]);
+        other.skin_image_width = 64;
+        other.skin_image_height = 64;
+        assert!(skin_is_usable(&other));
+        assert_ne!(decode(&skin_bytes(&other)).11, full_id);
+
+        // Invalid sizes / all-transparent pixels also fall back.
+        for bad in [
+            vec![1u8; 100],
+            vec![0u8; 64 * 64 * 4],
+        ] {
+            let mut claims = SkinClaims::default();
+            claims.skin_data_b64 = b64url(&bad);
+            claims.skin_image_width = 64;
+            claims.skin_image_height = 64;
+            claims.premium_skin = true;
+            claims.persona_skin = true;
+            claims.cape_id = "orphan-cape".into();
+            let out = decode(&skin_bytes(&claims));
+            assert_eq!(out.4, default_steve_skin_data());
+            assert_eq!(out.10, "", "orphan CapeId dropped with fallback");
+            assert!(!out.13 && !out.14, "no premium/persona on Steve");
+        }
+
+        // Valid skin + invalid cape: cape and CapeId dropped together.
+        let mut claims = SkinClaims::default();
+        claims.skin_id = "custom-1".into();
+        claims.skin_data_b64 = b64url(&vec![7u8; 64 * 32 * 4]);
+        claims.skin_image_width = 64;
+        claims.skin_image_height = 32;
+        claims.cape_data_b64 = b64url(&vec![3u8; 10]);
+        claims.cape_image_width = 64;
+        claims.cape_image_height = 32;
+        claims.cape_id = "cape-x".into();
+        let out = decode(&skin_bytes(&claims));
+        assert_eq!(out.0, "custom-1");
+        assert_eq!((out.2, out.3), (64, 32));
+        assert_eq!((out.5, out.6), (0, 0));
+        assert!(out.7.is_empty());
+        assert_eq!(out.10, "");
+
+        // PlayerSkin update packet: uuid + skin + names + trusted.
+        let mut player = sample_player();
+        player.skin = SkinClaims::default();
+        let packet = player_skin_packet(&player);
+        let mut r = Reader::new(&packet);
+        assert_eq!(r.varuint().unwrap(), PK_PLAYER_SKIN);
+        assert!(r.bytes(16).is_some()); // uuid
+        let skin = skin_bytes(&player.skin);
+        assert!(r.bytes(skin.len()).is_some());
+        assert_eq!(r.string().unwrap(), ""); // new skin name
+        assert_eq!(r.string().unwrap(), ""); // old skin name
+        assert!(r.bool().unwrap()); // trusted trailer
+        assert_eq!(r.remaining(), 0, "no trailing PlayerSkin bytes");
     }
 
     #[test]
@@ -4915,22 +6714,24 @@ mod tests {
 
     #[test]
     fn creative_sorted_by_gameplay_key() {
+        // 072-creative: entry ids follow the exact vanilla catalog
+        // order (1713 entries, first oak_planks); the inventory-side
+        // sorted view is the same list.
         let items = creative_items();
-        let keys: Vec<_> = items
-            .iter()
-            .map(|s| crate::inventory::gameplay::creative_sort_key(&s.name))
-            .collect();
-        assert!(
-            keys.windows(2).all(|w| w[0] <= w[1]),
-            "creative entry ids must follow gameplay::creative_sort_key order"
-        );
-        // Same set as the inventory-side sorted view.
+        assert_eq!(items.len(), 1713);
+        assert_eq!(items[0].name, "minecraft:oak_planks");
+        let catalog = crate::inventory::creative_catalog();
+        assert!(items.iter().zip(catalog.iter()).all(|(a, b)| {
+            a.name == b.name && a.meta == b.meta
+                && a.block_runtime_id == b.block_runtime_id()
+                && a.nbt.is_some() == b.nbt_b64.is_some()
+        }));
         let sorted = crate::inventory::creative_content_list_sorted();
         assert_eq!(sorted.len(), items.len());
         assert!(sorted
             .iter()
             .zip(items.iter())
-            .all(|(a, b)| a.name == b.name));
+            .all(|(a, b)| a.name == b.name && a.meta == b.meta));
     }
 
     // --- CraftingData decoding, mirroring gophertunnel v1.43.0 ---
@@ -5075,11 +6876,749 @@ mod tests {
     }
 
     #[test]
+    fn container_open_block_actor_id_minus_one() {
+        // 0.7.1 chest root cause: a BLOCK container open must
+        // carry target actor id -1 (PocketMine blockInv), not
+        // the clicking player's runtime id — the real client
+        // otherwise treats it as an entity container and the
+        // chest silently never opens.
+        // window 1, type 0 (container), pos (1,64,-2), id -1:
+        // UBlockPos = varint(1)=02, varuint(64)=40,
+        // varint(-2)=03; varint(-1)=01.
+        assert_eq!(
+            container_open_block_packet(1, 0, (1, 64, -2)),
+            vec![PK_CONTAINER_OPEN as u8, 1, 0, 0x02, 0x40, 0x03, 0x01]);
+        // Entity form keeps the real id (player inventory).
+        let pkt = container_open_packet(1, WINDOW_TYPE_INVENTORY, 12345);
+        assert_eq!(pkt[1], 1);
+        assert_eq!(pkt[2], 0xFF); // type -1 as byte
+        assert!(pkt.len() > 7);
+        // Window types pinned to gophertunnel ContainerType*.
+        use crate::containers::ContainerKind::*;
+        assert_eq!(Chest.window_type(), 0);
+        assert_eq!(TrappedChest.window_type(), 0);
+        assert_eq!(EnderChest.window_type(), 0);
+        assert_eq!(Barrel.window_type(), 0);
+        assert_eq!(CraftingTable.window_type(), 1);
+        assert_eq!(Furnace.window_type(), 2);
+        assert_eq!(Hopper.window_type(), 8);
+        assert_eq!(ChestMinecart.window_type(), 10);
+        assert_eq!(SmithingTable.window_type(), 33);
+        assert_eq!(Crafter.window_type(), 36);
+    }
+
+    #[test]
+    fn container_open_block_sequence_order() {
+        use crate::containers::{
+            dynamic_container_id, BlockEntity, BlockPos,
+            ContainerKind};
+        // Single chest: BlockActorData, ContainerOpen(-1),
+        // InventoryContent(27, dynamic 63 + storage item).
+        let e = BlockEntity::new(ContainerKind::Chest,
+            BlockPos::new(0, 1, 64, -2));
+        let view: Vec<Option<ItemStack>> = vec![None; 27];
+        let dyn_id = dynamic_container_id(e.pos);
+        let seq = container_open_block_sequence(
+            &e, None, 5, &view, Some(dyn_id));
+        assert_eq!(seq.len(), 3);
+        assert_eq!(seq[0][0], PK_BLOCK_ACTOR_DATA as u8);
+        assert_eq!(seq[1],
+            container_open_block_packet(5, 0, (1, 64, -2)));
+        assert_eq!(seq[2][0], PK_INVENTORY_CONTENT as u8);
+        assert_eq!(seq[2][1], 5); // window id
+        assert_eq!(seq[2][2], 27); // slot count
+        // Dynamic id + storage item tail present.
+        let tail = &seq[2][3 + 27..];
+        assert_eq!(tail[0], 63);
+        assert_eq!(tail[1], 1);
+        assert_eq!(&tail[2..6], &dyn_id.to_le_bytes());
+        assert!(tail.len() > 7, "storage item: {tail:?}");
+        // Double chest: both BEs first, one 54-slot content.
+        let mut a = BlockEntity::new(ContainerKind::Chest,
+            BlockPos::new(0, 0, 64, 0));
+        let mut b = BlockEntity::new(ContainerKind::Chest,
+            BlockPos::new(0, 1, 64, 0));
+        a.paired_with = Some(b.pos);
+        b.paired_with = Some(a.pos);
+        let view54: Vec<Option<ItemStack>> = vec![None; 54];
+        let seq = container_open_block_sequence(
+            &a, Some(&b), 6, &view54,
+            Some(dynamic_container_id(a.pos)));
+        assert_eq!(seq.len(), 4);
+        assert_eq!(seq[0][0], PK_BLOCK_ACTOR_DATA as u8);
+        assert_eq!(seq[1][0], PK_BLOCK_ACTOR_DATA as u8);
+        assert_eq!(seq[2][0], PK_CONTAINER_OPEN as u8);
+        assert_eq!(seq[3][0], PK_INVENTORY_CONTENT as u8);
+        assert_eq!(seq[3][2], 54);
+        // Non-BE station (crafting table): no BlockActorData,
+        // open still carries actor id -1.
+        let t = BlockEntity::new(ContainerKind::CraftingTable,
+            BlockPos::new(0, 0, 64, 0));
+        let view9: Vec<Option<ItemStack>> = vec![None; 9];
+        let seq = container_open_block_sequence(
+            &t, None, 7, &view9, None);
+        assert_eq!(seq.len(), 2);
+        assert_eq!(seq[0],
+            container_open_block_packet(7, 1, (0, 64, 0)));
+    }
+
+    #[test]
+    fn update_block_flags_exact_bytes() {
+        // pos (1,64,-2), runtime 123: flags byte differs only.
+        let base = update_block_packet(1, 64, -2, 123);
+        assert_eq!(base, vec![
+            PK_UPDATE_BLOCK as u8, 0x02, 0x40, 0x03, 123,
+            UPDATE_BLOCK_FLAGS_ALL as u8, 0]);
+        let prio = update_block_priority_packet(1, 64, -2, 123);
+        assert_eq!(prio, vec![
+            PK_UPDATE_BLOCK as u8, 0x02, 0x40, 0x03, 123,
+            UPDATE_BLOCK_FLAGS_ALL_PRIORITY as u8, 0]);
+        assert_eq!(UPDATE_BLOCK_FLAGS_ALL, 3);
+        assert_eq!(UPDATE_BLOCK_FLAGS_ALL_PRIORITY, 11);
+    }
+
+    #[test]
+    fn block_actor_data_chest_exact_bytes() {
+        use crate::containers::{BlockEntity, BlockPos, ContainerKind};
+        let e = BlockEntity::new(ContainerKind::Chest,
+            BlockPos::new(0, 1, 64, -2));
+        let pkt = block_actor_data_packet(&e).unwrap();
+        // 0x38 | UBlockPos(1,64,-2) | network NBT compound:
+        // id="Chest", x=1, y=64, z=-2, isMovable=1, Items=[]
+        // (int = zigzag varint, string len = varuint).
+        let mut want = vec![0x38, 0x02, 0x40, 0x03, 0x0A, 0x00];
+        want.extend_from_slice(b"\x08\x02id\x05Chest");
+        want.extend_from_slice(b"\x03\x01x\x02");
+        want.extend_from_slice(b"\x03\x01y\x80\x01");
+        want.extend_from_slice(b"\x03\x01z\x03");
+        want.extend_from_slice(b"\x01\x09isMovable\x01");
+        want.extend_from_slice(b"\x09\x05Items\x0A\x00");
+        want.push(0x00);
+        assert_eq!(pkt, want);
+        // Non-BE stations send nothing.
+        let anvil = BlockEntity::new(ContainerKind::Anvil,
+            BlockPos::new(0, 0, 64, 0));
+        assert!(block_actor_data_packet(&anvil).is_none());
+        assert!(block_entity_nbt_bytes(&anvil).is_none());
+    }
+
+    #[test]
+    fn block_entity_nbt_kinds() {
+        use crate::containers::{
+            BlockEntity, BlockPos, ContainerKind, Stack};
+        let has = |e: &BlockEntity, needle: &[u8]| {
+            block_entity_nbt_bytes(e).unwrap()
+                .windows(needle.len()).any(|w| w == needle)
+        };
+        // Double chest pair fields + item entry.
+        let mut chest = BlockEntity::new(ContainerKind::Chest,
+            BlockPos::new(0, 0, 64, 0));
+        chest.paired_with = Some(BlockPos::new(0, 1, 64, 0));
+        chest.slots[3] = Some(Stack::new("minecraft:diamond", 5));
+        chest.custom_name = Some("Loot".into());
+        assert!(has(&chest, b"pairx"));
+        assert!(has(&chest, b"pairlead"));
+        assert!(has(&chest, b"minecraft:diamond"));
+        assert!(has(&chest, b"CustomName"));
+        // Furnace burn/cook shorts, brewing fuel, beacon levels.
+        let mut furnace = BlockEntity::new(ContainerKind::Furnace,
+            BlockPos::new(0, 0, 64, 0));
+        furnace.burn_ticks_left = 100;
+        assert!(has(&furnace, b"BurnTime"));
+        assert!(has(&furnace, b"CookTime"));
+        let mut brew = BlockEntity::new(ContainerKind::BrewingStand,
+            BlockPos::new(0, 0, 64, 0));
+        brew.brew_fuel = 17;
+        assert!(has(&brew, b"BrewTime"));
+        assert!(has(&brew, b"FuelAmount"));
+        let mut beacon = BlockEntity::new(ContainerKind::Beacon,
+            BlockPos::new(0, 0, 64, 0));
+        beacon.beacon_levels = 4;
+        assert!(has(&beacon, b"Levels"));
+        assert!(!has(&beacon, b"Items"));
+        // Ender chest: BE exists, no Items (per-player contents).
+        let ender = BlockEntity::new(ContainerKind::EnderChest,
+            BlockPos::new(0, 0, 64, 0));
+        assert!(has(&ender, b"EnderChest"));
+        assert!(!has(&ender, b"Items"));
+        // Sign front/back text, shulker facing, crafter disabled.
+        let mut sign = BlockEntity::new(ContainerKind::Sign,
+            BlockPos::new(0, 0, 64, 0));
+        sign.sign_lines[0] = "hello".into();
+        assert!(has(&sign, b"FrontText"));
+        assert!(has(&sign, b"hello"));
+        let shulker = BlockEntity::new(ContainerKind::ShulkerBox,
+            BlockPos::new(0, 0, 64, 0));
+        assert!(has(&shulker, b"facing"));
+        let mut crafter = BlockEntity::new(ContainerKind::Crafter,
+            BlockPos::new(0, 0, 64, 0));
+        crafter.disabled_slots = 0b101;
+        assert!(has(&crafter, b"disabled_slots"));
+        // Chunk tail concatenates compounds, skips non-BE kinds.
+        let anvil = BlockEntity::new(ContainerKind::Anvil,
+            BlockPos::new(0, 2, 64, 0));
+        let tail = chunk_block_entity_tail(&[&chest, &anvil, &ender]);
+        assert_eq!(tail.len(),
+            block_entity_nbt_bytes(&chest).unwrap().len()
+            + block_entity_nbt_bytes(&ender).unwrap().len());
+        assert_eq!(tail[0], 0x0A);
+    }
+
+    #[test]
+    fn container_sync_sub_containers_and_storage() {
+        use crate::containers::ContainerKind;
+        // Furnace: 3 packets, one per named sub-container.
+        let view: Vec<Option<ItemStack>> = vec![None; 3];
+        let packets = container_sync_packets(
+            7, ContainerKind::Furnace, &view, None);
+        assert_eq!(packets.len(), 3);
+        for (pkt, container_id) in
+            packets.iter().zip([25u8, 24, 26]) {
+            assert_eq!(pkt, &vec![
+                PK_INVENTORY_CONTENT as u8, 7, 1, 0,
+                container_id, 0, 0]);
+        }
+        // Brewing: bottles(3) + ingredient + fuel.
+        let view: Vec<Option<ItemStack>> = vec![None; 5];
+        let packets = container_sync_packets(
+            7, ContainerKind::BrewingStand, &view, None);
+        assert_eq!(packets.len(), 3);
+        assert_eq!(packets[0][2], 3); // 3 bottle slots
+        assert_eq!(packets[0][6], 10); // brewing_result
+        // Double chest: one dynamic packet, 54 slots, dynamic id
+        // present, StorageItem = chest (non-empty tail).
+        let view: Vec<Option<ItemStack>> = vec![None; 54];
+        let packets = container_sync_packets(
+            7, ContainerKind::Chest, &view, Some(0x11223344));
+        assert_eq!(packets.len(), 1);
+        let pkt = &packets[0];
+        assert_eq!(&pkt[..3], &[PK_INVENTORY_CONTENT as u8, 7, 54]);
+        let tail = &pkt[3 + 54..];
+        assert_eq!(&tail[..6],
+            &[63, 1, 0x44, 0x33, 0x22, 0x11]);
+        assert!(tail.len() > 7, "storage item present: {tail:?}");
+        // Player sync container ids.
+        let packets = player_inventory_packets(
+            &vec![None; 36], &vec![None; 4], &vec![None; 1]);
+        assert_eq!(packets.len(), 3);
+        // UI packets: cursor 59, crafting_input 13.
+        let ui = ui_inventory_packets(&PlayerState::default());
+        assert!(ui[0].windows(2).any(|w| w == [59, 0]));
+        assert!(ui[1].windows(2).any(|w| w == [13, 0]));
+    }
+
+    #[test]
+    fn craft_stack_actions_preserved() {
+        // craft_recipe(12) + grindstone(16) + loom(17) +
+        // beacon_payment(10) in one request.
+        let mut w = Writer::new();
+        w.varuint(1); // request count
+        w.varint(-5); // request id
+        w.varuint(4); // action count
+        w.u8(12); w.varuint(42); w.u8(1);
+        w.u8(16); w.varuint(7); w.u8(1); w.varint(3); // grindstone
+        w.u8(17); w.string("creeper"); w.u8(1);
+        w.u8(10); w.varint(1); w.varint(0);
+        w.varuint(0); // filter strings
+        w.lei32(0);
+        let payload = w.finish();
+        let reqs = parse_item_stack_request_ex(&payload).unwrap();
+        assert_eq!(reqs[0].craft_actions, vec![
+            CraftStackAction::CraftRecipe {
+                recipe_network_id: 42, number_of_crafts: 1 },
+            CraftStackAction::CraftGrindstone {
+                recipe_network_id: 7, number_of_crafts: 1, cost: 3 },
+            CraftStackAction::CraftLoom {
+                pattern: "creeper".into(), times_crafted: 1 },
+            CraftStackAction::BeaconPayment {
+                primary: 1, secondary: 0 },
+        ]);
+        // Legacy parse still works and sees Noops.
+        let legacy = parse_item_stack_request(&payload).unwrap();
+        assert_eq!(legacy[0].actions.len(), 4);
+        // Auto-craft with one ingredient descriptor.
+        let mut w = Writer::new();
+        w.varuint(1);
+        w.varint(-6);
+        w.varuint(1);
+        w.u8(13); w.varuint(9); w.u8(2); w.u8(2);
+        w.varuint(1); // ingredient count (FuncSlice)
+        w.u8(4); // deferred descriptor
+        w.string("minecraft:oak_log");
+        w.lei16(0);
+        w.varint(2);
+        w.varuint(0);
+        w.lei32(0);
+        let reqs = parse_item_stack_request_ex(&w.finish()).unwrap();
+        match &reqs[0].craft_actions[0] {
+            CraftStackAction::CraftRecipeAuto {
+                recipe_network_id, times_crafted, ingredients, ..
+            } => {
+                assert_eq!(*recipe_network_id, 9);
+                assert_eq!(*times_crafted, 2);
+                assert_eq!(ingredients[0].name.as_deref(),
+                    Some("minecraft:oak_log"));
+                assert_eq!(ingredients[0].count, 2);
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    #[test]
+    fn recipe_network_id_mapping() {
+        let stick = crate::crafting::recipes().iter().find(|r|
+            r.id == "minecraft:stick").unwrap();
+        let id = recipe_network_id(stick).expect("stick has id");
+        assert!(id > 0);
+        let back = recipe_by_network_id(id).unwrap();
+        assert!(std::ptr::eq(back, stick));
+        assert!(recipe_by_network_id(0).is_none());
+        assert!(recipe_by_network_id(u64::MAX).is_none());
+        // Furnace recipes carry no network id on the wire.
+        let smelt = crate::crafting::recipes().iter().find(|r|
+            r.kind == crate::crafting::RecipeKind::Smelting).unwrap();
+        assert!(recipe_network_id(smelt).is_none());
+    }
+
+    #[test]
+    fn auth_tail_accepts_interact_actions() {
+        // Block actions 25/28/29 (no payload) must not discard
+        // the tail; a craft_recipe in the embedded stack request
+        // must survive with its recipe id.
+        let flags = (1u64 << FLAG_PERFORM_BLOCK_ACTIONS)
+            | (1u64 << FLAG_PERFORM_ITEM_STACK_REQUEST);
+        let mut w = Writer::new();
+        w.lef32(0.0); w.lef32(0.0);
+        w.vec3(0.5, 65.62, 0.5);
+        w.lef32(0.0); w.lef32(0.0);
+        w.lef32(0.0);
+        w.varuint(flags);
+        w.varuint(1); w.varuint(0); w.varuint(0);
+        w.lef32(0.0); w.lef32(0.0);
+        w.varuint(99);
+        w.vec3(0.0, 0.0, 0.0);
+        // Embedded stack request: craft_recipe 42.
+        w.varint(-7);
+        w.varuint(1);
+        w.u8(12); w.varuint(42); w.u8(1);
+        w.varuint(0);
+        w.lei32(0);
+        // Block actions: 25, 28, 29, then start-break with pos.
+        w.varint(4);
+        w.varint(ACTION_START_BUILDING_BLOCK);
+        w.varint(ACTION_START_ITEM_USE_ON);
+        w.varint(ACTION_STOP_ITEM_USE_ON);
+        w.varint(ACTION_START_BREAK);
+        w.block_pos(1, 64, 2);
+        w.varint(1);
+        for _ in 0..7 { w.lef32(0.0); }
+        let inp = parse_player_auth_input(&w.finish()).unwrap();
+        assert!(inp.tail_error.is_none(), "{:?}", inp.tail_error);
+        assert_eq!(inp.block_actions.len(), 4);
+        assert_eq!(inp.block_actions[3].block_pos, (1, 64, 2));
+        assert_eq!(inp.craft_actions, vec![
+            CraftStackAction::CraftRecipe {
+                recipe_network_id: 42, number_of_crafts: 1 }]);
+        assert!(inp.item_stack_request.is_some());
+    }
+
+
+
+    #[test]
     fn crafting_data_empty_unchanged() {
         // Compat packet: id + 4 empty lists + clear=true.
         assert_eq!(
             crafting_data_empty_packet(),
             vec![PK_CRAFTING_DATA as u8, 0, 0, 0, 0, 1]
         );
+    }
+
+    /// Strict Varint32 reader mirroring gophertunnel: at most
+    /// 5 bytes; returns (value, bytes consumed). A 46-bit stack
+    /// id encoded as zigzag64 leaves bytes unconsumed here,
+    /// which is exactly the broken-packet misalignment.
+    fn read_varint32_strict(bytes: &[u8]) -> (i32, usize) {
+        let mut ux: u32 = 0;
+        for i in 0..5 {
+            let b = bytes[i];
+            ux |= ((b & 0x7f) as u32) << (i * 7);
+            if b & 0x80 == 0 {
+                let v = (ux >> 1) as i32;
+                return (if ux & 1 != 0 { !v } else { v }, i + 1);
+            }
+        }
+        panic!("varint32 longer than 5 bytes: {bytes:02x?}");
+    }
+
+    #[test]
+    fn wire_stack_id_always_varint32() {
+        assert_eq!(wire_stack_id(0), 0);
+        assert_eq!(wire_stack_id(1), 1);
+        assert_eq!(wire_stack_id(12345), 12345);
+        assert_eq!(wire_stack_id(i32::MAX as i64), i32::MAX as i64);
+        // server.rs container_stack_id range (46-bit mask).
+        for huge in [0x3fff_ffff_ffffi64, 0x1234_5678_9abci64,
+                     i64::MAX, -42] {
+            let id = wire_stack_id(huge);
+            assert!((1..=i32::MAX as i64).contains(&id),
+                "huge {huge} -> {id} out of wire range");
+            assert_eq!(id, wire_stack_id(huge), "deterministic");
+        }
+    }
+
+    #[test]
+    fn huge_stack_id_item_wrapper_decodes_strictly() {
+        // Crafting-table grid contents: container stack id in
+        // the 46-bit range server.rs generates today.
+        let stack = ItemStack::with_id(
+            "minecraft:oak_planks", 8, 0, 0x2abc_def0_1234);
+        let bytes = item_wrapper_bytes(Some(&stack));
+        let mut r = Reader::new(&bytes);
+        let back = read_item_wrapper(&mut r).unwrap().unwrap();
+        assert_eq!(r.remaining(), 0, "trailing bytes: {bytes:02x?}");
+        assert_eq!(back.stack_id,
+            wire_stack_id(0x2abc_def0_1234));
+        // The stack-id field itself fits Varint32 (<=5 bytes):
+        // re-encode just the id and strict-read it.
+        let mut w = Writer::new();
+        w.varint(wire_stack_id(0x2abc_def0_1234));
+        let enc = w.finish();
+        assert!(enc.len() <= 5);
+        let (v, used) = read_varint32_strict(&enc);
+        assert_eq!(used, enc.len());
+        assert_eq!(v as i64, wire_stack_id(0x2abc_def0_1234));
+        // Descriptor form too (InventoryTransaction actions).
+        let bytes = item_descriptor_bytes(Some(&stack));
+        let mut r = Reader::new(&bytes);
+        assert!(read_item_descriptor(&mut r).unwrap().is_some());
+        assert_eq!(r.remaining(), 0);
+    }
+
+    #[test]
+    fn stack_response_failure_has_no_trailing_bytes() {
+        // Recipe-book click the server rejects: result=1 entry
+        // is exactly [1, varint(request_id)] — no container
+        // count, even when containers were touched. The inline
+        // server.rs builder wrote the count and gophertunnel
+        // reported "1 unread bytes" (real client: disconnect).
+        let slot = StackResponseSlot {
+            slot: 0, count: 4, stack_id: 0x2abc_def0_1234,
+            ..Default::default()
+        };
+        let entry = stack_response_entry_dynamic_bytes(
+            -1004, 1,
+            &[(59, None, vec![slot.clone()]),
+              (63, Some(0xdead_beef), vec![slot.clone()])]);
+        let mut expect = vec![1u8];
+        let mut w = Writer::new();
+        w.varint(-1004);
+        expect.extend(w.finish());
+        assert_eq!(entry, expect);
+        // Same through the non-dynamic builder.
+        let entry2 = stack_response_entry_bytes(&StackResponseEntry {
+            request_id: -1004,
+            result: 1,
+            containers: vec![StackResponseContainer {
+                container_id: 59,
+                slots: vec![slot],
+            }],
+        });
+        assert_eq!(entry2, expect);
+    }
+
+    #[test]
+    fn stack_response_ok_dynamic_and_huge_id() {
+        let slot = StackResponseSlot {
+            slot: 32, count: 8, stack_id: 0x3fff_ffff_ffff,
+            ..Default::default()
+        };
+        let pkt = item_stack_response_packet_from_entries(&[
+            stack_response_entry_dynamic_bytes(
+                -7, 0, &[(63, Some(0x0102_0304), vec![slot])]),
+        ]);
+        // id, 1 entry, result 0, varint(-7)=0x0d, 1 container,
+        // container 63, has-dynamic 1, LE id, 1 slot,
+        // slot/hotbar/count, varint32 stack id, "", "", damage 0.
+        // Header varuint 0x94 = [0x94, 0x01].
+        assert_eq!(&pkt[0..2], &[0x94, 0x01]);
+        assert_eq!(&pkt[2..7], &[1, 0, 0x0d, 1, 63]);
+        assert_eq!(pkt[7], 1);
+        assert_eq!(&pkt[8..12], &[4, 3, 2, 1]);
+        assert_eq!(&pkt[12..16], &[1, 32, 32, 8]);
+        let (id, used) = read_varint32_strict(&pkt[16..]);
+        assert_eq!(id as i64, wire_stack_id(0x3fff_ffff_ffff));
+        assert_eq!(&pkt[16 + used..], &[0, 0, 0],
+            "custom name, filtered name, damage");
+    }
+
+    #[test]
+    fn dimension_change_stagger_plan() {
+        use DimensionChangeStep::*;
+        let plan = dimension_change_plan();
+        assert_eq!(plan, [Initial, FirstChunks, OwnPlayerList,
+                          WorldActors]);
+        // Monotonic delays; heavy steps >=3s apart and never
+        // in the ChangeDimension tick (join-stagger parity).
+        assert_eq!(Initial.delay_ms(), 0);
+        assert_eq!(FirstChunks.delay_ms(), 1000);
+        assert!(OwnPlayerList.delay_ms() >= 3000);
+        assert!(WorldActors.delay_ms()
+            - OwnPlayerList.delay_ms() >= 3000);
+        assert!(!Initial.is_heavy() && !FirstChunks.is_heavy());
+        assert!(OwnPlayerList.is_heavy());
+        assert!(WorldActors.is_heavy());
+        assert_eq!(Initial.next(), Some(FirstChunks));
+        assert_eq!(WorldActors.next(), None);
+        assert_eq!(DIMENSION_FIRST_CHUNK_BUDGET, 9);
+    }
+
+    #[test]
+    fn dimension_change_initial_and_spawn_batches() {
+        let initial = dimension_change_initial_packets(
+            vec![vec![PK_REMOVE_ACTOR as u8, 1]],
+            2, (100.5, 49.0, 0.5), false, 7);
+        // removals, ChangeDimension, StopSound — nothing heavy.
+        assert_eq!(initial.len(), 3);
+        assert_eq!(initial[1][0], PK_CHANGE_DIMENSION as u8);
+        assert_eq!(initial[2][0], PK_STOP_SOUND as u8);
+        for pkt in &initial {
+            assert_ne!(pkt[0], PK_PLAYER_LIST as u8);
+            assert_ne!(pkt[0], PK_LEVEL_CHUNK as u8);
+            assert_ne!(pkt[0], PK_CRAFTING_DATA as u8);
+        }
+        // ChangeDimension exact tail: respawn bool, optional
+        // loading id present + LE u32.
+        let cd = &initial[1];
+        assert_eq!(&cd[cd.len() - 6..], &[0, 1, 7, 0, 0, 0]);
+
+        let player = PlayerState::default();
+        let spawn = dimension_change_spawn_packets(
+            &player, (100.5, 49.0, 0.5), 6000, 42);
+        let ids: Vec<u8> = spawn.iter().map(|p| p[0]).collect();
+        assert_eq!(ids, vec![
+            PK_PLAYER_ACTION as u8,
+            PK_PLAY_STATUS as u8,
+            PK_MOVE_PLAYER as u8,
+            PK_SET_ACTOR_MOTION as u8,
+            PK_SET_TIME as u8,
+        ]);
+        assert!(!ids.contains(&(PK_PLAYER_LIST as u8)),
+            "skin PlayerList is a staggered heavy step");
+    }
+
+    #[test]
+    fn loading_screen_event_parse() {
+        // type=1 (start, zigzag 0x02), has id, LE 7.
+        let ev = parse_server_bound_loading_screen(
+            &[0x02, 1, 7, 0, 0, 0]).unwrap();
+        assert_eq!(ev.kind, LOADING_SCREEN_START);
+        assert_eq!(ev.loading_screen_id, Some(7));
+        // type=2 (end, zigzag 0x04), no id.
+        let ev = parse_server_bound_loading_screen(&[0x04, 0])
+            .unwrap();
+        assert_eq!(ev.kind, LOADING_SCREEN_END);
+        assert_eq!(ev.loading_screen_id, None);
+        assert!(parse_server_bound_loading_screen(&[]).is_err());
+        assert_eq!(PK_SERVERBOUND_LOADING_SCREEN, 0x138);
+    }
+
+    #[test]
+    fn villager_biome_mark_variant_order() {
+        // Exact Bedrock MARK_VARIANT order (PocketMine VillagerV2).
+        let expected = [
+            (VillagerBiome::Plains, 0, "plains"),
+            (VillagerBiome::Desert, 1, "desert"),
+            (VillagerBiome::Jungle, 2, "jungle"),
+            (VillagerBiome::Savanna, 3, "savanna"),
+            (VillagerBiome::Snow, 4, "snow"),
+            (VillagerBiome::Swamp, 5, "swamp"),
+            (VillagerBiome::Taiga, 6, "taiga"),
+        ];
+        for (biome, mark, name) in expected {
+            assert_eq!(biome.mark_variant(), mark);
+            assert_eq!(biome.name(), name);
+            assert_eq!(VillagerBiome::from_mark_variant(mark), biome);
+            assert_eq!(VillagerBiome::from_name(name), biome);
+        }
+        // structures.rs village type + biome-name aliases.
+        assert_eq!(VillagerBiome::from_name("snowy"),
+                   VillagerBiome::Snow);
+        assert_eq!(VillagerBiome::from_name("minecraft:snowy_plains"),
+                   VillagerBiome::Snow);
+        assert_eq!(VillagerBiome::from_name("mangrove_swamp"),
+                   VillagerBiome::Swamp);
+        assert_eq!(VillagerBiome::from_name("bamboo_jungle"),
+                   VillagerBiome::Jungle);
+        assert_eq!(VillagerBiome::from_name("windswept_savanna"),
+                   VillagerBiome::Savanna);
+        assert_eq!(VillagerBiome::from_name("old_growth_pine_taiga"),
+                   VillagerBiome::Taiga);
+        assert_eq!(VillagerBiome::from_name("nether_wastes"),
+                   VillagerBiome::Plains);
+        // Bedrock biome ids.
+        assert_eq!(VillagerBiome::from_biome_id(1),
+                   VillagerBiome::Plains);
+        assert_eq!(VillagerBiome::from_biome_id(2),
+                   VillagerBiome::Desert);
+        assert_eq!(VillagerBiome::from_biome_id(21),
+                   VillagerBiome::Jungle);
+        assert_eq!(VillagerBiome::from_biome_id(35),
+                   VillagerBiome::Savanna);
+        assert_eq!(VillagerBiome::from_biome_id(12),
+                   VillagerBiome::Snow);
+        assert_eq!(VillagerBiome::from_biome_id(6),
+                   VillagerBiome::Swamp);
+        assert_eq!(VillagerBiome::from_biome_id(5),
+                   VillagerBiome::Taiga);
+        assert_eq!(VillagerBiome::from_biome_id(191),
+                   VillagerBiome::Swamp);
+        assert_eq!(VillagerBiome::from_biome_id(8),
+                   VillagerBiome::Plains);
+    }
+
+    #[test]
+    fn villager_profession_variant_table() {
+        // Must match entities::PROFESSIONS bedrock_variant.
+        let table = [
+            ("none", 0), ("farmer", 1), ("fisherman", 2),
+            ("shepherd", 3), ("fletcher", 4), ("librarian", 5),
+            ("cartographer", 6), ("cleric", 7), ("armorer", 8),
+            ("weaponsmith", 9), ("toolsmith", 10), ("butcher", 11),
+            ("leatherworker", 12), ("mason", 13), ("nitwit", 14),
+        ];
+        for (id, variant) in table {
+            assert_eq!(villager_profession_variant(id), Some(variant),
+                       "{id}");
+        }
+        assert_eq!(villager_profession_variant("unemployed"), Some(0));
+        assert_eq!(villager_profession_variant("wandering_trader"),
+                   None);
+    }
+
+    fn decode_int_entries(
+        entries: &[(u64, u64, Vec<u8>)],
+    ) -> Vec<(u64, u64, i64)> {
+        entries.iter().map(|(key, typ, value)| {
+            let mut r = Reader::new(value);
+            let v = r.varint().expect("varint value");
+            assert_eq!(r.remaining(), 0, "key {key} trailing bytes");
+            (*key, *typ, v)
+        }).collect()
+    }
+
+    #[test]
+    fn villager_skin_entries_desert_master_farmer() {
+        let skin = VillagerSkin {
+            trade_level: 5,
+            trade_xp: 250,
+            skin_id: 3,
+            ..VillagerSkin::new("farmer", VillagerBiome::Desert)
+        };
+        assert_eq!(decode_int_entries(
+                       &villager_skin_metadata_entries(&skin)),
+                   vec![
+                       (META_KEY_VARIANT, META_TYPE_INT, 1),
+                       (META_KEY_MARK_VARIANT, META_TYPE_INT, 1),
+                       (META_KEY_TRADE_TIER, META_TYPE_INT, 4),
+                       (META_KEY_MAX_TRADE_TIER, META_TYPE_INT, 4),
+                       (META_KEY_TRADE_XP, META_TYPE_INT, 250),
+                       (META_KEY_SKIN_ID, META_TYPE_INT, 3),
+                   ]);
+        // Every biome x profession combination stays in range.
+        for biome in VillagerBiome::ALL {
+            for variant in 0..=14 {
+                let s = VillagerSkin {
+                    profession_variant: variant,
+                    biome,
+                    ..Default::default()
+                };
+                let entries = decode_int_entries(
+                    &villager_skin_metadata_entries(&s));
+                assert_eq!(entries[0].2, variant as i64);
+                assert_eq!(entries[1].2, biome.mark_variant() as i64);
+            }
+        }
+    }
+
+    #[test]
+    fn villager_skin_baby_zombie_and_clamps() {
+        let base: i64 = (1 << 14) | (1 << 35) | (1i64 << 48)
+            | (1i64 << 49) | (1 << META_FLAG_BABY);
+        let baby = VillagerSkin {
+            baby: true, skin_id: 99, trade_level: 0,
+            ..VillagerSkin::new("none", VillagerBiome::Taiga)
+        };
+        assert_eq!(baby.flags(base) & (1 << META_FLAG_BABY),
+                   1 << META_FLAG_BABY);
+        assert_eq!(baby.clamped_skin_id(), 5);
+        assert_eq!(baby.trade_tier(), 0);
+        let grown = VillagerSkin { baby: false, ..baby };
+        assert_eq!(grown.flags(base) & (1 << META_FLAG_BABY), 0,
+                   "growth clears BABY, keeps other flags");
+        assert_eq!(grown.flags(base) & (1i64 << 48), 1i64 << 48);
+        // Zombie villager keeps profession + biome clothing,
+        // wider skin clamp, converting bit while curing.
+        let zombie = VillagerSkin {
+            zombie: true, converting: true, skin_id: 99,
+            trade_level: 3,
+            ..VillagerSkin::new("librarian", VillagerBiome::Swamp)
+        };
+        assert_eq!(zombie.clamped_skin_id(), 6);
+        assert_eq!(zombie.trade_tier(), 2);
+        assert_ne!(zombie.flags(0) & (1 << META_FLAG_CONVERTING), 0);
+        let entries = decode_int_entries(
+            &villager_skin_metadata_entries(&zombie));
+        assert_eq!(entries[0], (META_KEY_VARIANT, META_TYPE_INT, 5));
+        assert_eq!(entries[1],
+                   (META_KEY_MARK_VARIANT, META_TYPE_INT, 5));
+        // Seed roll: stable, in range, actually varied.
+        let rolls: std::collections::HashSet<i32> = (0..64u64)
+            .map(|s| villager_skin_id_for_seed(s, false)).collect();
+        assert!(rolls.iter().all(|v| (0..=5).contains(v)));
+        assert!(rolls.len() > 1, "village faces must vary");
+        assert_eq!(villager_skin_id_for_seed(42, false),
+                   villager_skin_id_for_seed(42, false));
+        assert!((0..=6).contains(&villager_skin_id_for_seed(42, true)));
+    }
+
+    #[test]
+    fn villager_skin_apply_dedups_and_packet_decodes() {
+        // Existing entities.rs list already carries a stale
+        // VARIANT entry; apply must replace, never duplicate.
+        let mut stale = Writer::new();
+        stale.varint(0);
+        let mut entries: Vec<(u64, u64, Vec<u8>)> = vec![
+            (0, META_TYPE_LONG, vec![0]),
+            (META_KEY_VARIANT, META_TYPE_INT, stale.finish()),
+        ];
+        let skin = VillagerSkin::new("mason", VillagerBiome::Snow);
+        apply_villager_skin_entries(&mut entries, &skin);
+        let keys: Vec<u64> = entries.iter().map(|e| e.0).collect();
+        let mut unique = keys.clone();
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!(keys.len(), unique.len(), "duplicate metadata key");
+        assert_eq!(decode_int_entries(&entries[1..])[0].2, 13);
+
+        // SetActorData packet: id, runtime, count, entries, tail.
+        let pkt = set_actor_data_villager_packet(77, &skin, 1 << 14);
+        let mut r = Reader::new(&pkt);
+        assert_eq!(r.varuint(), Some(PK_SET_ACTOR_DATA));
+        assert_eq!(r.varuint(), Some(77));
+        assert_eq!(r.varuint(), Some(7)); // FLAGS + 6 skin entries
+        let mut seen = Vec::new();
+        for _ in 0..7 {
+            let key = r.varuint().unwrap();
+            let typ = r.varuint().unwrap();
+            let value = r.varint().unwrap();
+            seen.push((key, typ, value));
+        }
+        assert_eq!(seen[0], (META_KEY_FLAGS, META_TYPE_LONG, 1 << 14));
+        assert_eq!(seen[2],
+                   (META_KEY_MARK_VARIANT, META_TYPE_INT, 4));
+        assert_eq!(r.varuint(), Some(0));
+        assert_eq!(r.varuint(), Some(0));
+        assert_eq!(r.varuint(), Some(0));
+        assert_eq!(r.remaining(), 0);
     }
 }

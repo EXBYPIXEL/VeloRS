@@ -1,7 +1,11 @@
 //! Simulated Bedrock client over UDP loopback: offline ping,
 //! OCR1/OCR2, RakNet connection request, RequestNetworkSettings,
 //! Login, resource-pack flow, RequestChunkRadius; asserts
-//! StartGame + LevelChunk + PLAYER_SPAWN PlayStatus arrive.
+//! StartGame + LevelChunk + PLAYER_SPAWN PlayStatus arrive, and
+//! that the heavy join packets (AvailableCommands, CreativeContent,
+//! PlayerList, CraftingData) are staggered ~3 s apart *after*
+//! PLAYER_SPAWN instead of bursting pre-spawn (black-screen fix,
+//! EXBY testD/E 2026-12-15).
 
 use std::collections::HashMap;
 use std::io::Read;
@@ -16,6 +20,17 @@ const PK_LEVEL_CHUNK: u64 = 0x3A;
 const PK_NETWORK_SETTINGS: u64 = 0x8F;
 const PK_RESOURCE_PACKS_INFO: u64 = 0x06;
 const PK_RESOURCE_PACK_STACK: u64 = 0x07;
+// Heavy join packets, staggered after PLAYER_SPAWN (tick_join_packets).
+const PK_AVAILABLE_COMMANDS: u64 = 0x4C;
+const PK_CREATIVE_CONTENT: u64 = 0x91;
+const PK_PLAYER_LIST: u64 = 0x3F;
+const PK_CRAFTING_DATA: u64 = 0x34;
+const HEAVY_JOIN: [u64; 4] = [
+    PK_AVAILABLE_COMMANDS,
+    PK_CREATIVE_CONTENT,
+    PK_PLAYER_LIST,
+    PK_CRAFTING_DATA,
+];
 
 fn varuint(mut v: u64, out: &mut Vec<u8>) {
     loop {
@@ -83,8 +98,8 @@ struct Client {
     /// We must send batches with the 0xFF stored marker after that.
     client_compression: bool,
     splits: HashMap<u16, (u32, HashMap<u32, Vec<u8>>)>,
-    /// (packet id, full packet bytes) in arrival order.
-    packets: Vec<(u64, Vec<u8>)>,
+    /// (packet id, full packet bytes, arrival instant) in arrival order.
+    packets: Vec<(u64, Vec<u8>, Instant)>,
     /// RakNet-internal payload ids (e.g. 0x10 connection accepted).
     raknet_ids: Vec<u8>,
 }
@@ -206,7 +221,7 @@ impl Client {
                     self.server_compression = true;
                     self.client_compression = true;
                 }
-                self.packets.push((id, pkt));
+                self.packets.push((id, pkt, Instant::now()));
             }
         }
     }
@@ -280,13 +295,22 @@ impl Client {
 
     /// Pump datagrams until `pred` holds or the deadline passes.
     fn wait_until<F: Fn(&Client) -> bool>(&mut self, what: &str, pred: F) {
-        let deadline = Instant::now() + Duration::from_secs(30);
+        self.wait_until_timeout(what, Duration::from_secs(30), pred)
+    }
+
+    fn wait_until_timeout<F: Fn(&Client) -> bool>(
+        &mut self,
+        what: &str,
+        timeout: Duration,
+        pred: F,
+    ) {
+        let deadline = Instant::now() + timeout;
         while !pred(self) {
             assert!(
                 Instant::now() < deadline,
                 "timed out waiting for {}; packets seen: {:?}, raknet: {:?}",
                 what,
-                self.packets.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
+                self.packets.iter().map(|(id, _, _)| *id).collect::<Vec<_>>(),
                 self.raknet_ids
             );
             if let Some(d) = self.recv_raw() {
@@ -296,14 +320,22 @@ impl Client {
     }
 
     fn has_packet(&self, id: u64) -> bool {
-        self.packets.iter().any(|(p, _)| *p == id)
+        self.packets.iter().any(|(p, _, _)| *p == id)
+    }
+
+    /// Index + arrival instant of the first packet with this id.
+    fn first_packet(&self, id: u64) -> Option<(usize, Instant)> {
+        self.packets
+            .iter()
+            .position(|(p, _, _)| *p == id)
+            .map(|i| (i, self.packets[i].2))
     }
 
     fn play_statuses(&self) -> Vec<i32> {
         self.packets
             .iter()
-            .filter(|(id, _)| *id == PK_PLAY_STATUS)
-            .filter_map(|(_, pkt)| {
+            .filter(|(id, _, _)| *id == PK_PLAY_STATUS)
+            .filter_map(|(_, pkt, _)| {
                 let mut pos = 0usize;
                 read_varuint(pkt, &mut pos)?;
                 let b: [u8; 4] = pkt.get(pos..pos + 4)?.try_into().ok()?;
@@ -330,6 +362,14 @@ fn simulated_client_joins_and_receives_chunks() {
     let mut config = Config::default();
     config.port = 0; // ephemeral
     config.view_distance = 4;
+    // Isolate from the repo working tree (worlds/, players/, logs/)
+    // and pin the seed so spawn terrain is deterministic.
+    config.data_dir = std::env::temp_dir().join(format!(
+        "velors-join-integration-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&config.data_dir);
+    config.seed_specified = true;
     let handle = pocketrust::start_server(config).expect("server starts");
     let server = SocketAddr::from(([127, 0, 0, 1], handle.local_addr.port()));
     let mut c = Client::new(server);
@@ -449,34 +489,126 @@ fn simulated_client_joins_and_receives_chunks() {
         c.has_packet(PK_LEVEL_CHUNK) && c.play_statuses().contains(&3)
     });
 
-    // 8b. Join-burst parity regression (diffed against the Python
-    // server with the same login/seed/spawn): packet ids and order
-    // through NetworkChunkPublisherUpdate must match exactly, then
-    // 9 LevelChunks, then PLAYER_SPAWN. PlayerList must carry the
-    // real username from the Token JWT.
-    let expected_prefix: [u64; 29] = [
-        0x8F, 0x02, 0x06, 0x07, 0x0B, 0x77, 0x7A, 0x1D, 0x4C, 0xBB,
-        0xBC, 0x27, 0x31, 0x31, 0x31, 0x32, 0x32, 0x32, 0x32, 0x32,
-        0x1F, 0x30, 0x91, 0x34, 0x3F, 0x0A, 0x2B, 0x46, 0x79,
+    // 8b. Staggered join regression (black-screen fix, testD/E):
+    // the pre-spawn burst must NOT contain the heavy packets
+    // (AvailableCommands 0x4C, CreativeContent 0x91, PlayerList
+    // 0x3F, CraftingData 0x34); they arrive one every ~3 s after
+    // PLAYER_SPAWN, in that order. Packet ids/order through
+    // NetworkChunkPublisherUpdate are exact, then 9 LevelChunks,
+    // then PLAYER_SPAWN.
+    let expected_prefix: [u64; 25] = [
+        0x8F, // NetworkSettings
+        0x02, // PlayStatus LOGIN_SUCCESS
+        0x06, // ResourcePacksInfo
+        0x07, // ResourcePackStack
+        0x0B, // StartGame
+        0x77, // AvailableActorIdentifiers
+        0x7A, // BiomeDefinitionList
+        0x1D, // UpdateAttributes
+        0xBB, // UpdateAbilities
+        0xBC, // UpdateAdventureSettings
+        0x27, // SetActorData
+        0x31, 0x31, 0x31, // InventoryContent inv/armor/offhand
+        0x32, 0x32, 0x32, 0x32, 0x32, // InventorySlot UI cursor + 2x2
+        0x1F, // MobEquipment
+        0x30, // PlayerHotbar
+        0x0A, // SetTime
+        0x2B, // SetSpawnPosition
+        0x46, // ChunkRadiusUpdated
+        0x79, // NetworkChunkPublisherUpdate
     ];
-    let ids: Vec<u64> = c.packets.iter().map(|(id, _)| *id).collect();
-    assert_eq!(&ids[..29], &expected_prefix[..], "join burst prefix");
+    let ids: Vec<u64> = c.packets.iter().map(|(id, _, _)| *id).collect();
     assert!(
-        ids[29..38].iter().all(|id| *id == PK_LEVEL_CHUNK),
-        "9 nearest chunks before PLAYER_SPAWN, got {:?}",
-        &ids[29..40]
+        ids.len() >= 35,
+        "expected prefix + 9 chunks + PLAYER_SPAWN, got {:?}",
+        ids
     );
-    assert_eq!(ids[38], PK_PLAY_STATUS, "PLAYER_SPAWN after chunks");
-    let player_list = &c.packets[24].1;
+    assert_eq!(&ids[..25], &expected_prefix[..], "pre-spawn prefix");
+    assert!(
+        ids[25..34].iter().all(|id| *id == PK_LEVEL_CHUNK),
+        "9 nearest chunks before PLAYER_SPAWN, got {:?}",
+        &ids[25..35]
+    );
+    assert_eq!(ids[34], PK_PLAY_STATUS, "PLAYER_SPAWN after chunks");
+    let spawn_at = c.packets[34].2;
+    for heavy in HEAVY_JOIN {
+        assert!(
+            !ids[..=34].contains(&heavy),
+            "heavy packet {:#04x} must not arrive before/at PLAYER_SPAWN; ids: {:?}",
+            heavy,
+            &ids[..=34]
+        );
+    }
+
+    // 9. SetLocalPlayerAsInitialized should not break the session
+    //    (own-skin PlayerList resend is suppressed while the heavy
+    //    steps are pending, so it must not jump the queue either).
+    c.send_batch(&[packet(0x71, &1u64.to_le_bytes())]);
+
+    // 10. Heavy packets: scheduled +3/+6/+9/+12 s after
+    //     PLAYER_SPAWN, first-seen order exact, each at least 2 s
+    //     after the previous one (no re-bursting). The wait/upper
+    //     bounds are generous because a debug build on a loaded
+    //     machine ticks slowly (observed: only 2 of 4 heavies in
+    //     20 s while chunk generation saturated the tick); the
+    //     lower bound is the actual black-screen regression guard.
+    c.wait_until_timeout(
+        "staggered heavy join packets",
+        Duration::from_secs(60),
+        |c| HEAVY_JOIN.iter().all(|id| c.has_packet(*id)),
+    );
+    let mut prev_at = spawn_at;
+    let mut prev_id = PK_PLAY_STATUS;
+    for heavy in HEAVY_JOIN {
+        let (idx, at) = c
+            .first_packet(heavy)
+            .unwrap_or_else(|| panic!("heavy packet {:#04x} never arrived", heavy));
+        assert!(
+            idx > 34,
+            "heavy packet {:#04x} at index {} (before PLAYER_SPAWN)",
+            heavy,
+            idx
+        );
+        assert!(
+            at >= prev_at,
+            "heavy packet {:#04x} arrived before {:#04x}; \
+             staggered order must be AvailableCommands -> \
+             CreativeContent -> PlayerList -> CraftingData",
+            heavy,
+            prev_id
+        );
+        let gap = at.duration_since(prev_at);
+        assert!(
+            gap >= Duration::from_millis(2000),
+            "heavy packet {:#04x} arrived only {:?} after {:#04x}; \
+             staggered join must space them ~3 s apart",
+            heavy,
+            gap,
+            prev_id
+        );
+        assert!(
+            gap <= Duration::from_secs(25),
+            "heavy packet {:#04x} arrived {:?} after {:#04x}; \
+             staggered step stalled (expected ~3 s)",
+            heavy,
+            gap,
+            prev_id
+        );
+        prev_at = at;
+        prev_id = heavy;
+    }
+    // PlayerList (step 3) must carry the real username from the
+    // Token JWT, not the fallback "Player".
+    let (player_list_idx, _) = c.first_packet(PK_PLAYER_LIST).unwrap();
+    let player_list = &c.packets[player_list_idx].1;
     assert!(
         player_list.windows(10).any(|w| w == b"TestPlayer"),
         "PlayerList carries Token username"
     );
 
-    // 9. SetLocalPlayerAsInitialized should not break the session;
-    //    a chat packet afterwards still gets processed (echoed back
-    //    as a Text packet 0x09).
-    c.send_batch(&[packet(0x71, &1u64.to_le_bytes())]);
+    // 11. Chat after the staggered join still gets processed and
+    //     echoed back as a Text packet (0x09) containing the
+    //     message (the join Text alone must not satisfy this).
     let mut text_payload = vec![1u8]; // type chat
     text_payload.push(0); // needs translation
     // source name string
@@ -488,7 +620,11 @@ fn simulated_client_joins_and_receives_chunks() {
     varuint(0, &mut text_payload); // platform chat id
     text_payload.push(0); // filtered message present flag-ish
     c.send_batch(&[packet(0x09, &text_payload)]);
-    c.wait_until("chat echo Text packet", |c| c.has_packet(0x09));
+    c.wait_until("chat echo Text packet", |c| {
+        c.packets.iter().any(|(id, pkt, _)| {
+            *id == 0x09 && pkt.windows(5).any(|w| w == b"hello")
+        })
+    });
 
     handle.shutdown();
 }

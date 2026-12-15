@@ -230,7 +230,7 @@ pub static COMMON_SOUNDS: &[&str] = &["random.levelup", "random.orb", "random.po
 pub static COMMON_PARTICLES: &[&str] = &["minecraft:basic_flame_particle", "minecraft:basic_smoke_particle", "minecraft:heart_particle", "minecraft:critical_hit_emitter", "minecraft:explosion_particle", "minecraft:water_splash_particle", "minecraft:lava_particle", "minecraft:portal_particle", "minecraft:endrod", "minecraft:villager_happy", "minecraft:villager_angry", "minecraft:note_particle", "minecraft:enchanting_table_particle", "minecraft:mob_portal", "minecraft:totem_particle", "minecraft:soul_particle", "minecraft:sonic_explosion", "minecraft:falling_border_dust_particle"];
 pub static ENCHANTMENTS: &[(&str, i32)] = &[("protection",4), ("fire_protection",4), ("feather_falling",4), ("blast_protection",4), ("projectile_protection",4), ("thorns",3), ("respiration",3), ("depth_strider",3), ("aqua_affinity",1), ("sharpness",5), ("smite",5), ("bane_of_arthropods",5), ("knockback",2), ("fire_aspect",2), ("looting",3), ("sweeping_edge",3), ("efficiency",5), ("silk_touch",1), ("unbreaking",3), ("fortune",3), ("power",5), ("punch",2), ("flame",1), ("infinity",1), ("luck_of_the_sea",3), ("lure",3), ("frost_walker",2), ("mending",1), ("curse_of_binding",1), ("curse_of_vanishing",1), ("impaling",5), ("riptide",3), ("loyalty",3), ("channeling",1), ("multishot",1), ("quick_charge",3), ("piercing",4), ("soul_speed",3), ("swift_sneak",3), ("wind_burst",3), ("density",5), ("breach",4)];
 pub static ATTRIBUTE_NAMES: &[(&str, &str)] = &[("max_health","minecraft:health"), ("movement_speed","minecraft:movement"), ("attack_damage","minecraft:attack_damage"), ("knockback_resistance","minecraft:knockback_resistance"), ("follow_range","minecraft:follow_range"), ("armor","minecraft:armor"), ("armor_toughness","minecraft:armor_toughness"), ("attack_speed","minecraft:attack_speed"), ("luck","minecraft:luck"), ("scale","minecraft:scale"), ("gravity","minecraft:gravity"), ("jump_strength","minecraft:jump_strength"), ("block_break_speed","minecraft:block_break_speed"), ("safe_fall_distance","minecraft:safe_fall_distance")];
-pub static STRUCTURE_ALIASES: &[(&str, &str)] = &[("village","village"), ("village_plains","village"), ("village_desert","village"), ("village_savanna","village"), ("village_snowy","village"), ("village_taiga","village"), ("desert_pyramid","desert_temple"), ("desert_temple","desert_temple"), ("jungle_pyramid","jungle_temple"), ("jungle_temple","jungle_temple"), ("pillager_outpost","pillager_outpost"), ("outpost","pillager_outpost"), ("mansion","woodland_mansion"), ("woodland_mansion","woodland_mansion"), ("monument","ocean_monument"), ("ocean_monument","ocean_monument"), ("ocean_ruin","ocean_ruin"), ("ocean_ruin_warm","ocean_ruin"), ("ocean_ruin_cold","ocean_ruin"), ("shipwreck","shipwreck"), ("igloo","igloo"), ("swamp_hut","witch_hut"), ("witch_hut","witch_hut"), ("ruined_portal","ruined_portal"), ("ancient_city","ancient_city"), ("trail_ruins","trail_ruins"), ("mineshaft","mineshaft"), ("stronghold","stronghold"), ("fossil","fossil"), ("fortress","nether_fortress"), ("nether_fortress","nether_fortress"), ("bastion_remnant","bastion_remnant"), ("bastion","bastion_remnant"), ("end_city","end_city")];
+pub static STRUCTURE_ALIASES: &[(&str, &str)] = &[("village","village"), ("village_plains","village"), ("village_desert","village"), ("village_savanna","village"), ("village_snowy","village"), ("village_taiga","village"), ("desert_pyramid","desert_temple"), ("desert_temple","desert_temple"), ("jungle_pyramid","jungle_temple"), ("jungle_temple","jungle_temple"), ("pillager_outpost","pillager_outpost"), ("outpost","pillager_outpost"), ("mansion","woodland_mansion"), ("woodland_mansion","woodland_mansion"), ("monument","ocean_monument"), ("ocean_monument","ocean_monument"), ("ocean_ruin","ocean_ruin"), ("ocean_ruin_warm","ocean_ruin"), ("ocean_ruin_cold","ocean_ruin"), ("shipwreck","shipwreck"), ("igloo","igloo"), ("swamp_hut","witch_hut"), ("witch_hut","witch_hut"), ("ruined_portal","ruined_portal"), ("ancient_city","ancient_city"), ("trail_ruins","trail_ruins"), ("mineshaft","mineshaft"), ("stronghold","stronghold"), ("fossil","fossil"), ("fortress","nether_fortress"), ("nether_fortress","nether_fortress"), ("bastion_remnant","bastion_remnant"), ("bastion","bastion_remnant"), ("end_city","end_city"), ("buried_treasure","buried_treasure"), ("trial_chambers","trial_chambers"), ("trial_chamber","trial_chambers")];
 pub static EFFECT_ALIASES: &[(&str, &str)] = &[("jump","jump_boost"), ("fatigue","mining_fatigue"), ("healing","instant_health"), ("harming","instant_damage"), ("confusion","nausea"), ("regen","regeneration"), ("damage_resistance","resistance"), ("village_hero","hero_of_the_village")];
 pub static BIOME_NAMES: &[(i32, &str)] = &[(0,"ocean"), (1,"plains"), (2,"desert"), (3,"windswept_hills"), (4,"forest"), (5,"taiga"), (6,"swamp"), (7,"river"), (11,"frozen_river"), (12,"snowy_plains"), (13,"snowy_mountains"), (14,"mushroom_fields"), (16,"beach"), (17,"desert_hills"), (18,"forest_hills"), (19,"taiga_hills"), (20,"windswept_gravelly_hills"), (21,"jungle"), (22,"jungle_hills"), (23,"sparse_jungle"), (24,"deep_ocean"), (25,"stony_shore"), (26,"snowy_beach"), (27,"birch_forest"), (28,"birch_forest_hills"), (29,"dark_forest"), (30,"snowy_taiga"), (31,"snowy_taiga_hills"), (32,"old_growth_pine_taiga"), (33,"old_growth_pine_hills"), (34,"windswept_forest"), (35,"savanna"), (36,"savanna_plateau"), (37,"badlands"), (38,"wooded_badlands"), (39,"badlands_plateau"), (40,"warm_ocean"), (41,"deep_warm_ocean"), (42,"lukewarm_ocean"), (43,"deep_lukewarm_ocean"), (44,"cold_ocean"), (45,"deep_cold_ocean"), (46,"frozen_ocean"), (47,"deep_frozen_ocean"), (48,"bamboo_jungle"), (49,"bamboo_jungle_hills"), (129,"sunflower_plains"), (132,"flower_forest"), (140,"ice_spikes"), (160,"old_growth_spruce_taiga"), (163,"windswept_savanna"), (165,"eroded_badlands"), (182,"jagged_peaks"), (183,"frozen_peaks"), (184,"snowy_slopes"), (185,"grove"), (186,"meadow"), (187,"lush_caves"), (188,"dripstone_caves"), (189,"stony_peaks"), (190,"deep_dark"), (191,"mangrove_swamp"), (192,"cherry_grove"), (193,"pale_garden"), (8,"nether_wastes"), (9,"the_end"), (178,"soul_sand_valley"), (179,"crimson_forest"), (180,"warped_forest"), (181,"basalt_deltas")];
 
@@ -613,6 +613,8 @@ pub struct ContextSnapshot {
     pub mspt_max: f64,
     pub tick_samples: usize,
     pub command_count: u64,
+    /// 072-perf phase report appended to /mspt and /spark.
+    pub perf_report: String,
     /// Seed for command RNG (loot/random/spread/particle jitter).
     pub random_seed: u64,
 }
@@ -662,6 +664,7 @@ impl Default for ContextSnapshot {
             mspt_max: 0.0,
             tick_samples: 0,
             command_count: 0,
+            perf_report: String::new(),
             random_seed: 0x5eed,
         }
     }
@@ -1132,13 +1135,14 @@ pub fn parse_block_arg(token: &str) -> Result<(String, Vec<(String, String)>), S
         let inner = rest.trim_end_matches(']');
         for piece in inner.split(',') {
             if let Some((key, value)) = piece.split_once('=') {
-                let key = match key.trim() {
+                let key = match key.trim().trim_matches('"') {
                     "axis" => "pillar_axis",
                     "half" => "vertical_half",
                     "facing" => "minecraft:cardinal_direction",
                     other => other,
                 };
-                states.push((key.to_string(), value.trim().to_string()));
+                states.push((key.to_string(),
+                             value.trim().trim_matches('"').to_string()));
             }
         }
     }
@@ -1151,12 +1155,57 @@ pub fn parse_block_arg(token: &str) -> Result<(String, Vec<(String, String)>), S
     Ok((name, states))
 }
 
+/// Bedrock block-state argument: `["minecraft:cardinal_direction"
+/// ="east","open_bit"=true]` as its own command token
+/// (072-wave2-D: setblock/fill ignored it, so repeater/comparator/
+/// piston always decoded with default south/down states).
+pub fn parse_block_states_arg(token: &str)
+    -> Vec<(String, String)>
+{
+    let inner = token.trim().trim_start_matches('[')
+        .trim_end_matches(']');
+    let mut out = Vec::new();
+    for piece in inner.split(',') {
+        if let Some((key, value)) = piece.split_once('=') {
+            let key = key.trim().trim_matches('"');
+            let key = match key {
+                "axis" => "pillar_axis",
+                "half" => "vertical_half",
+                "facing" => "minecraft:cardinal_direction",
+                other => other,
+            };
+            out.push((key.to_string(),
+                      value.trim().trim_matches('"').to_string()));
+        }
+    }
+    out
+}
+
 /// Runtime id for a block name + string states (ints/bools converted).
+/// Keys/values are coerced against the block's real state table:
+/// `minecraft:facing_direction="east"` on a piston (int state
+/// `facing_direction`) and `facing_direction=5` on a block whose
+/// state is the string form both resolve instead of silently
+/// falling back to the default state.
 pub fn block_runtime_for(name: &str, states: &[(String, String)]) -> i32 {
+    let def = registry().blocks.get(name);
     let plain: Vec<(String, StateValue)> = states
         .iter()
         .map(|(k, v)| {
-            let value = match v.as_str() {
+            let mut key = k.clone();
+            if let Some(d) = def {
+                if !d.state_keys.contains(&key) {
+                    let stripped = key.strip_prefix("minecraft:")
+                        .unwrap_or(&key).to_string();
+                    let prefixed = format!("minecraft:{}", stripped);
+                    if d.state_keys.contains(&stripped) {
+                        key = stripped;
+                    } else if d.state_keys.contains(&prefixed) {
+                        key = prefixed;
+                    }
+                }
+            }
+            let mut value = match v.as_str() {
                 "true" => StateValue::Int(1),
                 "false" => StateValue::Int(0),
                 _ => match v.parse::<i64>() {
@@ -1164,7 +1213,44 @@ pub fn block_runtime_for(name: &str, states: &[(String, String)]) -> i32 {
                     Err(_) => StateValue::Str(v.clone()),
                 },
             };
-            (k.clone(), value)
+            if let Some(d) = def {
+                if let Some(i) = d.state_keys.iter()
+                    .position(|x| *x == key)
+                {
+                    match (&d.states[d.default_index][i], &value) {
+                        (StateValue::Int(_), StateValue::Str(sv)) => {
+                            let dir = match sv.as_str() {
+                                "down" => Some(0),
+                                "up" => Some(1),
+                                "north" => Some(2),
+                                "south" => Some(3),
+                                "west" => Some(4),
+                                "east" => Some(5),
+                                _ => None,
+                            };
+                            if let Some(dir) = dir {
+                                value = StateValue::Int(dir);
+                            }
+                        }
+                        (StateValue::Str(_), StateValue::Int(iv)) => {
+                            let dir = match iv {
+                                0 => Some("down"),
+                                1 => Some("up"),
+                                2 => Some("north"),
+                                3 => Some("south"),
+                                4 => Some("west"),
+                                5 => Some("east"),
+                                _ => None,
+                            };
+                            if let Some(dir) = dir {
+                                value = StateValue::Str(dir.into());
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            (key, value)
         })
         .collect();
     registry().runtime_id(name, &plain)
@@ -1904,9 +1990,14 @@ impl Exec {
                     ok("MSPT: no tick samples yet")
                 } else {
                     ok(format!(
-                        "MSPT: avg {:.2}ms, min {:.2}ms, max {:.2}ms ({} samples)",
+                        "MSPT: avg {:.2}ms, min {:.2}ms, max {:.2}ms ({} samples){}",
                         self.snap.mspt, self.snap.mspt_min, self.snap.mspt_max,
-                        self.snap.tick_samples
+                        self.snap.tick_samples,
+                        if self.snap.perf_report.is_empty() {
+                            String::new()
+                        } else {
+                            format!("\n{}", self.snap.perf_report)
+                        }
                     ))
                 }
             }
@@ -2888,13 +2979,21 @@ impl Exec {
         }
         let pos = pos.unwrap();
         let block_pos = (pos.0 as i32, pos.1 as i32, pos.2 as i32);
-        let (name, states) = match parse_block_arg(&c.args[3]) {
+        let (name, mut states) = match parse_block_arg(&c.args[3]) {
             Ok(v) => v,
             Err(e) => return err(e),
         };
+        // Bedrock: /setblock <pos> <block> [states] [mode]
+        let mut mode_idx = 4;
+        if let Some(tok) = c.args.get(4) {
+            if tok.starts_with('[') {
+                states.extend(parse_block_states_arg(tok));
+                mode_idx = 5;
+            }
+        }
         let mode = c
             .args
-            .get(4)
+            .get(mode_idx)
             .map(|s| s.to_lowercase())
             .unwrap_or_else(|| "replace".into());
         let current = ctx.block_name(block_pos, c.dim);
@@ -2930,18 +3029,26 @@ impl Exec {
             );
         }
         let (start, end) = (start.unwrap(), end.unwrap());
-        let (name, states) = match parse_block_arg(&c.args[6]) {
+        let (name, mut states) = match parse_block_arg(&c.args[6]) {
             Ok(v) => v,
             Err(e) => return err(e),
         };
+        // Bedrock: /fill <from> <to> <block> [states] [mode] [filter]
+        let mut mode_idx = 7;
+        if let Some(tok) = c.args.get(7) {
+            if tok.starts_with('[') {
+                states.extend(parse_block_states_arg(tok));
+                mode_idx = 8;
+            }
+        }
         let mode = c
             .args
-            .get(7)
+            .get(mode_idx)
             .map(|s| s.to_lowercase())
             .unwrap_or_else(|| "replace".into());
         let mut filter_name = None;
-        if mode == "replace" && c.args.len() > 8 {
-            match parse_block_arg(&c.args[8]) {
+        if mode == "replace" && c.args.len() > mode_idx + 1 {
+            match parse_block_arg(&c.args[mode_idx + 1]) {
                 Ok((f, _)) => filter_name = Some(f),
                 Err(e) => return err(e),
             }
@@ -3444,8 +3551,21 @@ impl Exec {
         if c.args.len() < 2 {
             return err("Usage: /effect <give|clear> <player> [effect] [seconds] [amplifier]");
         }
-        let action = c.args[0].to_lowercase();
-        let targets = self.targets(c.sender, Some(&c.args[1]));
+        // Bedrock syntax: /effect <player> <effect> [seconds]
+        // [amplifier] [hideParticles] and /effect <player> clear
+        // [effect]. Java form /effect <give|clear> <player> ...
+        // also accepted (072-wave2-D: "@s speed" parsed the
+        // selector as the action and "speed" as the player).
+        let first = c.args[0].to_lowercase();
+        let (action, target_arg, base) =
+            if first == "give" || first == "clear" {
+                (first, c.args[1].clone(), 2usize)
+            } else if c.args[1].eq_ignore_ascii_case("clear") {
+                ("clear".to_string(), c.args[0].clone(), 2usize)
+            } else {
+                ("give".to_string(), c.args[0].clone(), 1usize)
+            };
+        let targets = self.targets(c.sender, Some(&target_arg));
         if targets.is_empty() {
             return err("No player was found");
         }
@@ -3463,10 +3583,10 @@ impl Exec {
             }
         };
         if action == "clear" {
-            let name = if c.args.len() > 2 {
-                match resolve_effect(&c.args[2]) {
+            let name = if c.args.len() > base {
+                match resolve_effect(&c.args[base]) {
                     Some(n) => Some(n),
-                    None => return err(format!("Unknown effect: {}", c.args[2])),
+                    None => return err(format!("Unknown effect: {}", c.args[base])),
                 }
             } else {
                 None
@@ -3493,23 +3613,23 @@ impl Exec {
                 effects,
             );
         }
-        if action != "give" || c.args.len() < 3 {
+        if action != "give" || c.args.len() <= base {
             return err(
                 "Usage: /effect give <player> <effect> [seconds] [amplifier] [hideParticles]",
             );
         }
-        let name = match resolve_effect(&c.args[2]) {
+        let name = match resolve_effect(&c.args[base]) {
             Some(n) => n,
-            None => return err(format!("Unknown effect: {}", c.args[2])),
+            None => return err(format!("Unknown effect: {}", c.args[base])),
         };
-        let seconds: i64 = match c.args.get(3) {
+        let seconds: i64 = match c.args.get(base + 1) {
             Some(a) => match a.parse() {
                 Ok(v) => v,
                 Err(_) => return err("Seconds/amplifier must be numbers"),
             },
             None => 30,
         };
-        let amplifier: i32 = match c.args.get(4) {
+        let amplifier: i32 = match c.args.get(base + 2) {
             Some(a) => match a.parse() {
                 Ok(v) => v,
                 Err(_) => return err("Seconds/amplifier must be numbers"),
@@ -3518,7 +3638,7 @@ impl Exec {
         };
         let hide = c
             .args
-            .get(5)
+            .get(base + 3)
             .map(|a| a.to_lowercase() == "true")
             .unwrap_or(false);
         let amplifier = amplifier.clamp(0, 255);
@@ -6465,12 +6585,17 @@ impl Exec {
         match action.as_str() {
             "tps" | "healthreport" | "health" => ok(format!(
                 "spark: TPS {:.1}, MSPT {:.2}ms, {} player(s), {} summoned, {} item \
-                 entities",
+                 entities{}",
                 self.snap.tps,
                 self.snap.mspt,
                 self.snap.players.len(),
                 self.snap.entities.len(),
-                self.snap.item_entity_count
+                self.snap.item_entity_count,
+                if self.snap.perf_report.is_empty() {
+                    String::new()
+                } else {
+                    format!("\n{}", self.snap.perf_report)
+                }
             )),
             "gc" => ok("spark gc: collected 0 unreachable object(s) (no GC in Rust)"),
             "profiler" | "heapdump" | "heapsummary" => err(

@@ -107,7 +107,7 @@ velors is a server software implementation for **Minecraft: Bedrock Edition 1.21
 
 The project is aimed at server operators who want predictable performance under load — including running the server from an Android phone with the bundled launcher app. velors is not a fork or a wrapper around an existing project — the networking stack, world engine, and entity system are independent implementations built specifically for this codebase, with PaperMC/PocketMine behaviour and modern server architecture as reference.
 
-velors is currently under active development (v0.6.5). Core systems are functional and verified with a real gophertunnel client and a real phone client: joining, movement, inventory and creative menu, block breaking/placing, 87 commands, 81 mobs with AI, village/jigsaw structures, nether/end dimensions and portals. Gameplay parity with vanilla Bedrock is an ongoing effort; known limits are listed in [RELEASE_NOTES.md](RELEASE_NOTES.md).
+velors is currently under active development (v0.7.0). Core systems are functional and verified with a real gophertunnel client and a real phone client: joining, movement, inventory and creative menu, block breaking/placing, 87 commands, 81 mobs with AI, village/jigsaw structures, nether/end dimensions and portals. Gameplay parity with vanilla Bedrock is an ongoing effort; known limits are listed in [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
 <div align="center">
 <br/>

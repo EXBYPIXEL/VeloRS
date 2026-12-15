@@ -12,6 +12,14 @@ pub const ITEM_TABLE_TXT: &str = include_str!("../data/item_table.txt");
 // Binary registry/template data is stored base64-encoded as text in
 // data/*.b64 so the source tree stays text-only (snapshot pushes and
 // code review); decoded once at first use.
+/// Base64 decode for embedded data blobs (registry templates and the
+/// creative catalog's block-state / item-NBT payloads in
+/// inventory.rs). Invalid characters decode as 0; callers that need
+/// strictness validate the decoded bytes (the creative tests do).
+pub fn decode_base64(text: &str) -> Vec<u8> {
+    decode_b64(text)
+}
+
 fn decode_b64(text: &str) -> Vec<u8> {
     fn val(c: u8) -> u32 {
         match c {
@@ -229,6 +237,16 @@ impl Registry {
 
     pub fn block(&self, name: &str) -> Option<&BlockDef> { self.blocks.get(name) }
 
+    /// Canonical state index matching plain overrides exactly (after
+    /// default fill), or None when the override set is not a real
+    /// state of the block. `runtime_id` silently falls back to the
+    /// default state; creative-catalog validation uses this strict
+    /// form so a wrong block-state payload (which renders with the
+    /// wrong / missing texture in the creative menu) cannot pass.
+    pub fn state_index(&self, name: &str, plain: &[(String, StateValue)]) -> Option<usize> {
+        self.blocks.get(name)?.find_state(plain)
+    }
+
     pub fn runtime_id(&self, name: &str, plain: &[(String, StateValue)]) -> i32 {
         match self.blocks.get(name) {
             Some(d) => {
@@ -261,6 +279,62 @@ impl Registry {
 }
 
 pub fn air_hash() -> i32 { block_hash("minecraft:air", &[]) }
+
+/// Parse a little-endian NBT compound of scalar block states — the
+/// exact payload PocketMine BedrockData stores base64-encoded in
+/// creativeitems.json `block_states`, and the same LE-NBT form the
+/// client expects inside item extra data. Only the scalar tags block
+/// states use are accepted (byte / int / string); anything else, a
+/// truncated buffer, or trailing garbage returns None.
+pub fn parse_block_states_nbt(bytes: &[u8]) -> Option<Vec<(String, StateValue)>> {
+    fn u16le(b: &[u8], p: &mut usize) -> Option<usize> {
+        let v = u16::from_le_bytes([*b.get(*p)?, *b.get(*p + 1)?]) as usize;
+        *p += 2;
+        Some(v)
+    }
+    fn text(b: &[u8], p: &mut usize) -> Option<String> {
+        let n = u16le(b, p)?;
+        let s = std::str::from_utf8(b.get(*p..*p + n)?).ok()?.to_string();
+        *p += n;
+        Some(s)
+    }
+    if bytes.first() != Some(&10) {
+        return None;
+    }
+    let mut p = 1usize;
+    let _root_name = text(bytes, &mut p)?;
+    let mut out = Vec::new();
+    loop {
+        let tag = *bytes.get(p)?;
+        p += 1;
+        if tag == 0 {
+            break;
+        }
+        let name = text(bytes, &mut p)?;
+        let value = match tag {
+            1 => {
+                let v = *bytes.get(p)? as i8;
+                p += 1;
+                StateValue::Int(v as i64)
+            }
+            3 => {
+                let v = i32::from_le_bytes([
+                    *bytes.get(p)?, *bytes.get(p + 1)?,
+                    *bytes.get(p + 2)?, *bytes.get(p + 3)?,
+                ]);
+                p += 4;
+                StateValue::Int(v as i64)
+            }
+            8 => StateValue::Str(text(bytes, &mut p)?),
+            _ => return None,
+        };
+        out.push((name, value));
+    }
+    if p != bytes.len() {
+        return None;
+    }
+    Some(out)
+}
 
 #[cfg(test)]
 mod tests {

@@ -73,6 +73,27 @@ impl Dir {
     pub fn is_horizontal(self) -> bool {
         !matches!(self, Dir::Up | Dir::Down)
     }
+    pub fn name(self) -> &'static str {
+        match self {
+            Dir::East => "east",
+            Dir::South => "south",
+            Dir::West => "west",
+            Dir::North => "north",
+            Dir::Up => "up",
+            Dir::Down => "down",
+        }
+    }
+    pub fn from_name(name: &str) -> Option<Dir> {
+        Some(match name {
+            "east" => Dir::East,
+            "south" => Dir::South,
+            "west" => Dir::West,
+            "north" => Dir::North,
+            "up" => Dir::Up,
+            "down" => Dir::Down,
+            _ => return None,
+        })
+    }
 }
 
 /// How a piece's Y is chosen when it attaches (vanilla
@@ -162,6 +183,16 @@ pub fn fits_container(bbox: (i32, i32, i32, i32),
 
 /// Structure processors applied while stamping (vanilla processor
 /// lists, reduced to the ones Bedrock structures use).
+///
+/// Processor semantics adapted from Horizon's
+/// `crates/horizon-world/src/worldgen/structure/processor.rs`
+/// (horizon-rust/horizon @ 239cc6f, LGPL-3.0-or-later; velors is
+/// LGPL-3.0-or-later too, see NOTICE.md): `BlockRot` is Horizon's
+/// `Processor::BlockRot` (keep a block when the position roll is
+/// <= integrity), `BlackstoneReplace` its `blackstone()` table,
+/// `Gravity` its heightmap-relative placement (here: falling
+/// blocks settle on the terrain, attachments follow their support
+/// in `structures::place_template`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Processor {
     /// Gravity-affected blocks fall to the ground (ruined portal).
@@ -172,6 +203,21 @@ pub enum Processor {
     BlockAge(f32),
     /// Cap Y at sea level, waterlog below (ocean ruins).
     SeaLevelCap,
+    /// Vanilla `block_rot`: each block survives with probability
+    /// `integrity` (ocean-ruin decay 0.9/0.8/0.7/0.5, ruined
+    /// portal mossiness decay). Deterministic position roll in
+    /// the stamper; attachments whose template support rots away
+    /// are dropped with it, never left floating.
+    BlockRot(f32),
+    /// Vanilla `blackstone_replace` (nether ruined portals /
+    /// bastion variants): cobble/stone family becomes blackstone
+    /// family, states preserved by the stamper.
+    BlackstoneReplace,
+    /// Copper ageing (trial chambers / trail ruins templates):
+    /// unwaxed copper advances one oxidation stage with this
+    /// probability (copper -> exposed -> weathered ->
+    /// oxidized). Waxed copper never ages. Wave-2 lane B.
+    CopperOxidize(f32),
 }
 
 /// One weighted element of a template pool.
@@ -570,12 +616,32 @@ pub fn edge_connector(name: &'static str, target: &'static str,
         .into_iter().find(|c| c.dir == dir).unwrap()
 }
 
+/// Whether the Gravity processor drops this block (vanilla
+/// gravity-affected blocks: sand, gravel, concrete powder,
+/// anvils, dragon egg, scaffolding, pointed dripstone).
+pub fn gravity_affected(name: &str) -> bool {
+    let short = name.strip_prefix("minecraft:").unwrap_or(name);
+    matches!(short,
+             "sand" | "red_sand" | "gravel" | "suspicious_sand"
+             | "suspicious_gravel" | "anvil" | "chipped_anvil"
+             | "damaged_anvil" | "dragon_egg" | "scaffolding"
+             | "pointed_dripstone")
+        || short.ends_with("_concrete_powder")
+}
+
+/// Whether the SeaLevelCap processor clips a block at `y`
+/// (ocean-ruin pieces never poke above sea level).
+pub fn sea_level_capped(y: i32, sea_level: i32) -> bool {
+    y > sea_level
+}
+
 /// Apply a processor list to a Bedrock block name at a world
 /// position. Deterministic per position (hash, no RNG stream), so
 /// re-stamping the same piece in neighbouring chunks agrees.
 /// `roll` is a caller-supplied hash in [0,1). Returns the possibly
 /// replaced name. Gravity/SeaLevelCap need terrain context and are
-/// handled by the stamper, not here.
+/// handled by the stamper (see [`gravity_affected`] /
+/// [`sea_level_capped`]), not here.
 pub fn process_block_name<'a>(name: &'a str,
                               processors: &[Processor],
                               roll: f32) -> &'a str {
@@ -608,13 +674,122 @@ pub fn process_block_name<'a>(name: &'a str,
                         "minecraft:cracked_deepslate_bricks",
                     "deepslate_tiles" =>
                         "minecraft:cracked_deepslate_tiles",
-                    "nether_bricks" =>
+                    "nether_brick" | "nether_bricks" =>
                         "minecraft:cracked_nether_bricks",
                     "polished_blackstone_bricks" =>
                         "minecraft:cracked_polished_blackstone_bricks",
+                    // Vanilla block-age also mossifies cobble
+                    // family blocks.
+                    "cobblestone" => "minecraft:mossy_cobblestone",
+                    "cobblestone_stairs" =>
+                        "minecraft:mossy_cobblestone_stairs",
+                    "cobblestone_slab" | "cobblestone_double_slab" =>
+                        "minecraft:mossy_cobblestone_slab",
+                    "cobblestone_wall" =>
+                        "minecraft:mossy_cobblestone_wall",
+                    "stone_brick_stairs" =>
+                        "minecraft:mossy_stone_brick_stairs",
+                    "stone_brick_slab" | "stone_brick_double_slab" =>
+                        "minecraft:mossy_stone_brick_slab",
+                    "stone_brick_wall" =>
+                        "minecraft:mossy_stone_brick_wall",
                     _ => name,
                 };
             }
+            // BlackstoneReplaceProcessor's block map, adapted from
+            // Horizon `processor.rs::blackstone` (LGPL-3.0-or-later)
+            // with Bedrock names (`nether_brick` singular, chain is
+            // `iron_chain` in the 1.21.50 registry).
+            Processor::BlackstoneReplace => {
+                return match short {
+                    "cobblestone" | "mossy_cobblestone" =>
+                        "minecraft:blackstone",
+                    "stone" => "minecraft:polished_blackstone",
+                    "stone_bricks" | "mossy_stone_bricks" =>
+                        "minecraft:polished_blackstone_bricks",
+                    "cobblestone_stairs" | "mossy_cobblestone_stairs" =>
+                        "minecraft:blackstone_stairs",
+                    "stone_stairs" =>
+                        "minecraft:polished_blackstone_stairs",
+                    "stone_brick_stairs" | "mossy_stone_brick_stairs" =>
+                        "minecraft:polished_blackstone_brick_stairs",
+                    "cobblestone_slab" | "mossy_cobblestone_slab" =>
+                        "minecraft:blackstone_slab",
+                    "smooth_stone_slab" | "stone_slab" =>
+                        "minecraft:polished_blackstone_slab",
+                    "stone_brick_slab" | "mossy_stone_brick_slab" =>
+                        "minecraft:polished_blackstone_brick_slab",
+                    "stone_brick_wall" | "mossy_stone_brick_wall" =>
+                        "minecraft:polished_blackstone_brick_wall",
+                    "cobblestone_wall" | "mossy_cobblestone_wall" =>
+                        "minecraft:blackstone_wall",
+                    "chiseled_stone_bricks" =>
+                        "minecraft:chiseled_polished_blackstone",
+                    "cracked_stone_bricks" =>
+                        "minecraft:cracked_polished_blackstone_bricks",
+                    "iron_bars" => "minecraft:iron_chain",
+                    _ => name,
+                };
+            }
+            Processor::CopperOxidize(chance) if roll < chance => {
+                // One oxidation stage; waxed stays waxed at
+                // its stage (vanilla waxing stops ageing).
+                if short.starts_with("waxed_") {
+                    return name;
+                }
+                return match short {
+                    "copper_block" => "minecraft:exposed_copper",
+                    "exposed_copper" => "minecraft:weathered_copper",
+                    "weathered_copper" => "minecraft:oxidized_copper",
+                    "cut_copper" => "minecraft:exposed_cut_copper",
+                    "exposed_cut_copper" =>
+                        "minecraft:weathered_cut_copper",
+                    "weathered_cut_copper" =>
+                        "minecraft:oxidized_cut_copper",
+                    "cut_copper_slab" =>
+                        "minecraft:exposed_cut_copper_slab",
+                    "exposed_cut_copper_slab" =>
+                        "minecraft:weathered_cut_copper_slab",
+                    "weathered_cut_copper_slab" =>
+                        "minecraft:oxidized_cut_copper_slab",
+                    "cut_copper_stairs" =>
+                        "minecraft:exposed_cut_copper_stairs",
+                    "exposed_cut_copper_stairs" =>
+                        "minecraft:weathered_cut_copper_stairs",
+                    "weathered_cut_copper_stairs" =>
+                        "minecraft:oxidized_cut_copper_stairs",
+                    "chiseled_copper" =>
+                        "minecraft:exposed_chiseled_copper",
+                    "exposed_chiseled_copper" =>
+                        "minecraft:weathered_chiseled_copper",
+                    "weathered_chiseled_copper" =>
+                        "minecraft:oxidized_chiseled_copper",
+                    "copper_grate" => "minecraft:exposed_copper_grate",
+                    "exposed_copper_grate" =>
+                        "minecraft:weathered_copper_grate",
+                    "weathered_copper_grate" =>
+                        "minecraft:oxidized_copper_grate",
+                    "copper_bulb" => "minecraft:exposed_copper_bulb",
+                    "exposed_copper_bulb" =>
+                        "minecraft:weathered_copper_bulb",
+                    "weathered_copper_bulb" =>
+                        "minecraft:oxidized_copper_bulb",
+                    "copper_door" => "minecraft:exposed_copper_door",
+                    "exposed_copper_door" =>
+                        "minecraft:weathered_copper_door",
+                    "weathered_copper_door" =>
+                        "minecraft:oxidized_copper_door",
+                    "copper_trapdoor" =>
+                        "minecraft:exposed_copper_trapdoor",
+                    "exposed_copper_trapdoor" =>
+                        "minecraft:weathered_copper_trapdoor",
+                    "weathered_copper_trapdoor" =>
+                        "minecraft:oxidized_copper_trapdoor",
+                    _ => name,
+                };
+            }
+            // BlockRot / Gravity / SeaLevelCap need placement
+            // context (skip / move / clip), handled by the stamper.
             _ => {}
         }
     }
@@ -828,4 +1003,87 @@ mod tests {
                 "steep houses placed: {:?}", pieces);
         assert!(pieces.iter().skip(1).all(|p| p.base_y >= 63));
     }
+    #[test]
+    fn gravity_and_sea_level_cap_helpers() {
+        assert!(gravity_affected("minecraft:sand"));
+        assert!(gravity_affected("minecraft:red_concrete_powder"));
+        assert!(gravity_affected("gravel"));
+        assert!(!gravity_affected("minecraft:obsidian"));
+        assert!(!gravity_affected("minecraft:stone_bricks"));
+        assert!(sea_level_capped(64, 63));
+        assert!(!sea_level_capped(63, 63));
+        assert!(!sea_level_capped(40, 63));
+    }
+
+    #[test]
+    fn processor_outputs_are_registered_blocks() {
+        let reg = crate::registry::registry();
+        for proc in [Processor::Mossify(1.0), Processor::BlockAge(1.0),
+                     Processor::BlackstoneReplace] {
+            for name in [
+                "minecraft:stone_bricks", "minecraft:cobblestone",
+                "minecraft:stone_brick_stairs",
+                "minecraft:stone_brick_slab",
+                "minecraft:stone_brick_wall",
+                "minecraft:cobblestone_stairs",
+                "minecraft:cobblestone_slab",
+                "minecraft:cobblestone_wall",
+                "minecraft:deepslate_bricks",
+                "minecraft:deepslate_tiles",
+                "minecraft:nether_brick",
+                "minecraft:polished_blackstone_bricks",
+                "minecraft:oak_planks",
+            ] {
+                let out = process_block_name(name, &[proc], 0.0);
+                assert!(reg.blocks.contains_key(out),
+                        "{:?} {} -> {} not registered", proc, name, out);
+            }
+        }
+        // Block-age mossifies the cobble family too.
+        assert_eq!(process_block_name(
+            "minecraft:cobblestone", &[Processor::BlockAge(0.5)], 0.1),
+            "minecraft:mossy_cobblestone");
+    }
+
+    #[test]
+    fn dir_names_round_trip() {
+        for dir in [Dir::East, Dir::South, Dir::West, Dir::North,
+                    Dir::Up, Dir::Down] {
+            assert_eq!(Dir::from_name(dir.name()), Some(dir));
+        }
+        assert_eq!(Dir::from_name("sideways"), None);
+    }
+
+    #[test]
+    fn copper_oxidize_wave2_b() {
+        let proc = [Processor::CopperOxidize(0.5)];
+        assert_eq!(process_block_name(
+            "minecraft:copper_block", &proc, 0.1),
+            "minecraft:exposed_copper");
+        assert_eq!(process_block_name(
+            "minecraft:weathered_cut_copper_stairs", &proc, 0.1),
+            "minecraft:oxidized_cut_copper_stairs");
+        // Waxed never ages; roll above chance keeps the block.
+        assert_eq!(process_block_name(
+            "minecraft:waxed_copper_block", &proc, 0.0),
+            "minecraft:waxed_copper_block");
+        assert_eq!(process_block_name(
+            "minecraft:copper_block", &proc, 0.9),
+            "minecraft:copper_block");
+        // Every mapped output is a registered Bedrock block.
+        let reg = crate::registry::registry();
+        for name in ["minecraft:copper_block",
+                     "minecraft:exposed_copper",
+                     "minecraft:cut_copper",
+                     "minecraft:chiseled_copper",
+                     "minecraft:copper_grate",
+                     "minecraft:copper_bulb",
+                     "minecraft:copper_door",
+                     "minecraft:copper_trapdoor"] {
+            let out = process_block_name(name, &proc, 0.0);
+            assert!(reg.blocks.contains_key(out),
+                    "{} -> {} not registered", name, out);
+        }
+    }
+
 }

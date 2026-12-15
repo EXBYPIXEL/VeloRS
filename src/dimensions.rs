@@ -3,10 +3,12 @@
 //! Generation follows the staged approach used by Nukkit /
 //! PowerNukkitX (biome map -> terrain -> features/population),
 //! rewritten in Rust from the algorithms and vanilla parameters,
-//! not copied code: nether height 0..127 with 5-layer bedrock
-//! floor/ceiling, lava sea at y31, biome-independent cavern terrain
-//! (3D density carving) whose surface material/features come from
-//! the five nether biomes; end height 0..255, main island, ~1000
+//! not copied code: nether height 0..127 with bedrock-gradient
+//! floor/ceiling, lava sea volume at/below y31, biome-independent
+//! cavern terrain from a 3D density field (solid under the sea,
+//! open cavern band, thick ceiling mass) whose surface material
+//! and features come from the five nether biomes; end height
+//! 0..255, thick main island, ~1000
 //! block void ring, outer highland/midland/barren islands plus
 //! small islands between them (Bedrock reports one End biome).
 //!
@@ -28,8 +30,9 @@
 use crate::codec::Writer;
 use crate::registry::{air_hash, registry, StateValue};
 use crate::structures::{
-    cached_structure_chunk, place_template, template_names, template_size,
-    PlaceOpts,
+    cached_structure_chunk, place_template, records_from_overlay,
+    repair_floating_attachments, template_names, template_size,
+    PlaceOpts, StructureRecords,
 };
 use crate::worldgen::{
     biome_storage_into, paletted_storage_into, seed_mix, Bounds,
@@ -67,6 +70,108 @@ pub const END_PILLARS: [(i32, i32, i32, i32, bool); 10] = [
     (-33, -24, 5, 94, false), (-12, -39, 6, 97, false),
     (12, -39, 3, 100, false), (33, -24, 4, 103, true),
 ];
+
+// ---------------------------------------------------------------------------
+// End portal construction / activation (0.7.2, EXBY: portal never
+// activated). Pure helpers; the server applies the placements.
+//
+// SERVER HOOK (exact, integrator): in `try_hand_block`'s
+// "end_portal_frame" arm, after `set_block_state_int(...,
+// "end_portal_eye_bit", 1)` and consuming the eye, scan the 12
+// candidate centres around the clicked frame (the frame is one of
+// the 12 ring cells: centre = pos - ring_offset for each ring
+// offset), read each ring cell's (name, minecraft:cardinal_direction,
+// end_portal_eye_bit) from the world, and call
+// `end_portal_activation(centre, &ring)`. On Some(cells), set each
+// cell to minecraft:end_portal (broadcast), play the vanilla
+// portal-open sound/particles, and do NOT consume the eye when the
+// frame already had one (already handled) or when placement would
+// be in the End/nether (vanilla frames only activate in the
+// overworld). Player-placed frames must get
+// `minecraft:cardinal_direction` facing
+// the placer (eye slot toward the player), or activation rightly
+// fails: check the generic placement direction for
+// end_portal_frame in interact/place code.
+// ---------------------------------------------------------------------------
+
+/// Bedrock `minecraft:cardinal_direction` state for a frame at
+/// ring offset (dx, dz) from the portal centre, facing the
+/// centre. (1.21.50 frames carry cardinal_direction, NOT the old
+/// `direction` int: the stronghold builder set `direction`, the
+/// registry silently dropped it, and every generated frame faced
+/// the default south -- a portal that could never activate.)
+/// Ring cells are |dx|==2 or |dz|==2, corners excluded.
+pub fn end_portal_frame_direction(dx: i32, dz: i32) -> &'static str {
+    if dx == -2 {
+        "east" // west side faces east, into the portal
+    } else if dx == 2 {
+        "west" // east side faces west
+    } else if dz == -2 {
+        "south" // north side faces south
+    } else {
+        "north" // south side faces north
+    }
+}
+
+/// The 12 ring offsets of an end portal, corners excluded.
+pub const END_PORTAL_RING: [(i32, i32); 12] = [
+    (-2, -1), (-2, 0), (-2, 1),
+    (2, -1), (2, 0), (2, 1),
+    (-1, -2), (0, -2), (1, -2),
+    (-1, 2), (0, 2), (1, 2),
+];
+
+/// One ring cell as the server reads it from the world:
+/// (is_end_portal_frame, minecraft:cardinal_direction, has_eye).
+pub type EndPortalRingCell = (bool, &'static str, bool);
+
+/// Vanilla activation check: all 12 frames present, every frame
+/// facing the centre, every eye inserted. Returns the 3x3 portal
+/// cells to fill with `minecraft:end_portal` at the centre's Y.
+pub fn end_portal_activation(
+    centre: (i32, i32, i32),
+    ring: &[EndPortalRingCell; 12],
+) -> Option<[(i32, i32, i32); 9]> {
+    for (i, &(dx, dz)) in END_PORTAL_RING.iter().enumerate() {
+        let (is_frame, direction, has_eye) = ring[i];
+        if !is_frame || !has_eye
+            || direction != end_portal_frame_direction(dx, dz)
+        {
+            return None;
+        }
+    }
+    let mut cells = [(0, 0, 0); 9];
+    let mut n = 0;
+    for dx in -1..=1 {
+        for dz in -1..=1 {
+            cells[n] = (centre.0 + dx, centre.1, centre.2 + dz);
+            n += 1;
+        }
+    }
+    Some(cells)
+}
+
+/// Cells of the End spawn platform as (pos, block name): 5x5
+/// obsidian at END_SPAWN_PLATFORM with 3 air layers above.
+/// SERVER HOOK: vanilla regenerates this platform on every End
+/// entry (clearing blocks players placed in the air layers);
+/// apply these placements in `travel_end_portal` / the
+/// `/dimension the_end` path before `change_dimension`, and spawn
+/// the player at (100.5, 50.0, 0.5) facing west toward the island.
+pub fn end_spawn_platform_cells() -> Vec<((i32, i32, i32), &'static str)> {
+    let (sx, sy, sz) = END_SPAWN_PLATFORM;
+    let mut cells = Vec::with_capacity(100);
+    for dx in -2..=2 {
+        for dz in -2..=2 {
+            cells.push(((sx + dx, sy, sz + dz), "minecraft:obsidian"));
+            for dy in 1..=3 {
+                cells.push(((sx + dx, sy + dy, sz + dz),
+                            "minecraft:air"));
+            }
+        }
+    }
+    cells
+}
 
 /// Facing: 0 down, 1 up, 2 north, 3 south, 4 west, 5 east.
 pub const FACE_OFFSETS: [(i32, i32, i32); 6] = [
@@ -123,12 +228,17 @@ pub fn dim_put_states(overlay: &mut Overlay, bounds: Bounds,
 // wastes (0,0), soul sand valley (-0.5,0), crimson forest (0.4,0),
 // warped forest (0,0.5), basalt deltas (-0.5,-0.5). The bias keeps
 // nether wastes most common, as in vanilla.
+// Biases tuned against the BDS black-box census (docs/gaps-070/
+// generation-070.md): warped forest was 8.5% at the measured origin
+// vs 49.1% in BDS, so warped/crimson get a small pull and wastes a
+// smaller one; wastes stays the most common biome overall, basalt
+// deltas stays the rarest.
 const NETHER_BIOME_POINTS: [(i32, f64, f64, f64); 5] = [
-    (BIOME_HELL, 0.0, 0.0, -0.06),
-    (BIOME_SOULSAND_VALLEY, -0.5, 0.0, 0.0),
-    (BIOME_CRIMSON_FOREST, 0.4, 0.0, 0.0),
-    (BIOME_WARPED_FOREST, 0.0, 0.5, 0.02),
-    (BIOME_BASALT_DELTAS, -0.5, -0.5, 0.02),
+    (BIOME_HELL, 0.0, 0.0, -0.03),
+    (BIOME_SOULSAND_VALLEY, -0.5, 0.0, -0.01),
+    (BIOME_CRIMSON_FOREST, 0.4, 0.0, -0.02),
+    (BIOME_WARPED_FOREST, 0.0, 0.5, -0.04),
+    (BIOME_BASALT_DELTAS, -0.5, -0.5, -0.01),
 ];
 
 fn nether_biome_cache() -> &'static DashMap<(i32, i32, i64), i32> {
@@ -150,7 +260,7 @@ pub fn nether_biome_at(gen: &Gen, x: i32, z: i32) -> i32 {
     let temp = gen.fbm(qx as f64, qz as f64,
                        &[(256.0, 1.0), (128.0, 0.5)], 501) * 1.7;
     let humid = gen.fbm(qx as f64, qz as f64,
-                        &[(256.0, 1.0), (128.0, 0.5)], 502) * 1.7;
+                        &[(256.0, 1.0), (128.0, 0.5)], 502) * 1.9;
     let mut best = BIOME_HELL;
     let mut best_dist = f64::INFINITY;
     for (candidate, bt, bh, bias) in NETHER_BIOME_POINTS {
@@ -175,6 +285,50 @@ fn nether_column_cache()
     CACHE.get_or_init(DashMap::new)
 }
 
+/// Vertical density bias of the nether cavern field, piecewise
+/// linear in y. Vanilla nether terrain is a 3D density field, not a
+/// floor/ceiling heightmap: solid probability is high under the
+/// lava sea, lowest in the open cavern band around y40-55, then
+/// rises steadily into the thick ceiling mass. The old heightmap
+/// model had no lava-sea volume (solid below y32, 1.1% lava-surface
+/// columns vs BDS 99.3% at the measured origin) and an empty
+/// y64-95 band (0.2% solid vs BDS 65%); these knots target the BDS
+/// band census 70/13/65/97% solid (y0-31/32-63/64-95/96-127,
+/// docs/gaps-070/generation-070.md) without fitting one seed: the
+/// origin sample is a lava ocean under a high warped plateau, so
+/// the mid band is aimed a little above its 13%.
+fn nether_density_bias(y: i32) -> f64 {
+    const KNOTS: [(f64, f64); 11] = [
+        (0.0, 0.70), (12.0, 0.30), (24.0, 0.08), (31.0, -0.06),
+        (40.0, -0.28), (52.0, -0.42), (64.0, -0.18), (76.0, 0.05),
+        (88.0, 0.32), (100.0, 0.60), (127.0, 1.20),
+    ];
+    let y = y as f64;
+    for w in KNOTS.windows(2) {
+        if y <= w[1].0 {
+            let t = (y - w[0].0) / (w[1].0 - w[0].0);
+            return w[0].1 + (w[1].1 - w[0].1) * t;
+        }
+    }
+    1.20
+}
+
+/// 3D density of nether terrain at a block; > 0 is solid rock.
+/// Non-solid at y <= 31 is the lava sea (full volume, not just a
+/// surface), non-solid above it is cavern air. The two noise
+/// octaves carve shelves, overhangs, pillars and layered caverns
+/// inside the ceiling mass the way vanilla's density functions do.
+pub fn nether_density(gen: &Gen, x: i32, y: i32, z: i32) -> f64 {
+    noise3(gen, x as f64 / 34.0, y as f64 / 24.0, z as f64 / 34.0, 615)
+        + 0.45 * noise3(gen, x as f64 / 12.0, y as f64 / 9.0,
+                        z as f64 / 12.0, 616)
+        + nether_density_bias(y)
+}
+
+pub fn nether_solid(gen: &Gen, x: i32, y: i32, z: i32) -> bool {
+    (0..=127).contains(&y) && nether_density(gen, x, y, z) > 0.0
+}
+
 pub fn nether_column(gen: &Gen, x: i32, z: i32) -> NetherColumn {
     let key = (x, z, gen.seed);
     if let Some(col) = nether_column_cache().get(&key) {
@@ -184,18 +338,38 @@ pub fn nether_column(gen: &Gen, x: i32, z: i32) -> NetherColumn {
         nether_column_cache().clear();
     }
     let biome = nether_biome_at(gen, x, z);
-    let mut floor = 36.0 + gen.fbm(x as f64, z as f64,
-                                   &[(96.0, 1.0), (32.0, 0.4)], 511) * 30.0;
-    if biome == BIOME_SOULSAND_VALLEY {
-        floor = 33.0 + (floor - 36.0) * 0.55;
-    } else if biome == BIOME_BASALT_DELTAS {
-        floor += gen.hash2(x.div_euclid(3), z.div_euclid(3), 513) * 4.0;
+    // Density profile of the column, sampled once.
+    let mut solid = [false; 128];
+    for (y, s) in solid.iter_mut().enumerate() {
+        *s = nether_density(gen, x, y as i32, z) > 0.0;
     }
-    let floor = floor.clamp(14.0, 74.0) as i32;
-    let ceiling = 102.0 + gen.fbm(x as f64, z as f64,
-                                  &[(96.0, 1.0), (32.0, 0.4)], 512) * 18.0;
-    let ceiling = ceiling.min(120.0).max((floor + 18) as f64) as i32;
-    let pillar = gen.fbm(x as f64, z as f64, &[(56.0, 1.0)], 514) > 0.52;
+    // Cavern floor: highest walkable surface (solid with 3 air
+    // above) at or below y100, matching the BDS metric definition;
+    // the lava surface y31 when the column is open lava ocean.
+    let mut floor = NETHER_LAVA_LEVEL;
+    for y in (NETHER_LAVA_LEVEL + 1..=100).rev() {
+        if solid[y as usize]
+            && !solid[y as usize + 1]
+            && !solid[y as usize + 2]
+            && !solid[y as usize + 3]
+        {
+            floor = y;
+            break;
+        }
+    }
+    // Ceiling underside: bottom of the contiguous solid run that
+    // touches y127 (121 when the run is broken near the roof).
+    let mut ceiling = 121;
+    if solid[127] {
+        let mut y = 127;
+        while y > 0 && solid[y as usize - 1] {
+            y -= 1;
+        }
+        ceiling = y.clamp(40, 121);
+    }
+    // Pillar: no walkable surface and the ceiling mass reaches
+    // down toward the lava (solid through the cavern band).
+    let pillar = floor <= NETHER_LAVA_LEVEL && ceiling < 70;
     let col = (floor, ceiling, biome, pillar);
     nether_column_cache().insert(key, col);
     col
@@ -235,119 +409,148 @@ pub fn nether_surface_height(gen: &Gen, x: i32, z: i32) -> i32 {
     nether_column(gen, x, z).0.max(NETHER_LAVA_LEVEL)
 }
 
-/// Python `_nether_terrain_name`.
+/// Terrain block at a nether position: bedrock gradients at floor
+/// and roof (BDS-measured ~3.5 and ~3.0 bedrock per column), then
+/// the density field decides solid vs lava-sea/air, then surface
+/// material by biome on every exposed cavern floor (not just one
+/// heightmap floor: warped nylium was 16/chunk vs BDS 219 partly
+/// because shelf surfaces inside the ceiling mass got netherrack).
 pub fn nether_terrain_name(gen: &Gen, x: i32, y: i32, z: i32,
                            col: Option<NetherColumn>) -> &'static str {
     if !(0..=127).contains(&y) {
         return "minecraft:air";
     }
-    if y == 0 || y == 127 {
+    // Bedrock floor/roof gradients.
+    let bedrock = match y {
+        0 | 127 => true,
+        1 => gen.hash3(x, y, z, 601) > -0.8,
+        2 => gen.hash3(x, y, z, 601) > -0.5,
+        3 => gen.hash3(x, y, z, 601) > -0.1,
+        4 => gen.hash3(x, y, z, 601) > 0.4,
+        123 => gen.hash3(x, y, z, 602) > 0.7,
+        124 => gen.hash3(x, y, z, 602) > 0.3,
+        125 => gen.hash3(x, y, z, 602) > -0.3,
+        126 => gen.hash3(x, y, z, 602) > -0.7,
+        _ => false,
+    };
+    if bedrock {
         return "minecraft:bedrock";
     }
-    if y <= 4 && gen.hash3(x, y, z, 601) > y as f64 * 0.55 - 1.4 {
-        return "minecraft:bedrock";
-    }
-    if y >= 123
-        && gen.hash3(x, y, z, 602) > (127 - y) as f64 * 0.55 - 1.4
-    {
-        return "minecraft:bedrock";
-    }
-    let (floor, ceiling, biome, pillar) =
-        col.unwrap_or_else(|| nether_column(gen, x, z));
-    // 3D density carving: pockets/overhangs inside the solid mass
-    // and rock shelves jutting into the cavern, strongest away from
-    // the floor/ceiling surfaces so spawn heights stay sane.
-    let density = noise3(gen, x as f64 / 24.0, y as f64 / 18.0,
-                         z as f64 / 24.0, 615)
-        + 0.5 * noise3(gen, x as f64 / 9.0, y as f64 / 7.0,
-                       z as f64 / 9.0, 616);
-    let carved = !pillar && y > 6 && y < 121
-        && ((y < floor - 3 && density > 0.95)
-            || (y > ceiling + 3 && density > 0.95));
-    if carved {
+    if !nether_solid(gen, x, y, z) {
+        // Open volume: lava sea at/below y31 (full depth wherever
+        // the rock dips under it), cavern air above.
         return if y <= NETHER_LAVA_LEVEL {
             "minecraft:lava"
         } else {
             "minecraft:air"
         };
     }
-    let shelf = !pillar && y > floor + 6 && y < ceiling - 6
-        && density < -1.25;
-    if y <= floor || y >= ceiling || pillar || shelf {
-        if y == floor && !pillar {
-            match biome {
-                BIOME_CRIMSON_FOREST => {
-                    return if gen.hash2(x, z, 603) > -0.55 {
-                        "minecraft:crimson_nylium"
-                    } else {
-                        "minecraft:netherrack"
-                    };
-                }
-                BIOME_WARPED_FOREST => {
-                    return if gen.hash2(x, z, 603) > -0.55 {
-                        "minecraft:warped_nylium"
-                    } else {
-                        "minecraft:netherrack"
-                    };
-                }
-                BIOME_SOULSAND_VALLEY => {
-                    return if gen.hash2(x, z, 604) > -0.2 {
-                        "minecraft:soul_sand"
-                    } else {
-                        "minecraft:soul_soil"
-                    };
-                }
-                BIOME_BASALT_DELTAS => {
-                    return if gen.hash2(x, z, 605) > -0.3 {
-                        "minecraft:basalt"
-                    } else {
-                        "minecraft:blackstone"
-                    };
-                }
-                _ => {
-                    // nether wastes: gravel / soul sand near the lava
-                    if floor <= NETHER_LAVA_LEVEL + 3 {
-                        let h = gen.hash2(x.div_euclid(4),
-                                          z.div_euclid(4), 606);
-                        if h > 0.45 {
-                            return "minecraft:gravel";
-                        }
-                        if h < -0.55 {
-                            return "minecraft:soul_sand";
-                        }
+    let (_floor, _ceiling, biome, _pillar) =
+        col.unwrap_or_else(|| nether_column(gen, x, z));
+    // Exposed surface: non-solid (air or lava) directly above.
+    let surface = y < 121 && !nether_solid(gen, x, y + 1, z);
+    if surface && y >= NETHER_LAVA_LEVEL + 1 {
+        match biome {
+            BIOME_CRIMSON_FOREST => {
+                return if gen.hash2(x, z, 603) > -0.5 {
+                    "minecraft:crimson_nylium"
+                } else {
+                    "minecraft:netherrack"
+                };
+            }
+            BIOME_WARPED_FOREST => {
+                return if gen.hash2(x, z, 603) > -0.5 {
+                    "minecraft:warped_nylium"
+                } else {
+                    "minecraft:netherrack"
+                };
+            }
+            BIOME_SOULSAND_VALLEY => {
+                return if gen.hash2(x, z, 604) > -0.2 {
+                    "minecraft:soul_sand"
+                } else {
+                    "minecraft:soul_soil"
+                };
+            }
+            BIOME_BASALT_DELTAS => {
+                let h = gen.hash2(x.div_euclid(3), z.div_euclid(3), 605);
+                return if h > 0.55 {
+                    "minecraft:magma"
+                } else if h > -0.35 {
+                    "minecraft:basalt"
+                } else {
+                    "minecraft:blackstone"
+                };
+            }
+            _ => {
+                // Nether wastes lava shore: gravel and magma
+                // patches where the rock meets the sea (BDS origin:
+                // gravel 116/chunk, magma 72/chunk, soul sand 0;
+                // the old model made 5 and 0.3). Patches are
+                // 3-block cells so shores read as patches, not
+                // speckle.
+                if y <= NETHER_LAVA_LEVEL + 5 {
+                    let h = gen.hash2(x.div_euclid(3),
+                                      z.div_euclid(3), 606);
+                    if h > -0.1 {
+                        return "minecraft:gravel";
                     }
-                    return "minecraft:netherrack";
+                    return "minecraft:magma";
                 }
+                return "minecraft:netherrack";
             }
         }
-        if biome == BIOME_BASALT_DELTAS && y <= floor {
-            return if (y / 3) % 2 == 0 {
-                "minecraft:basalt"
-            } else {
-                "minecraft:blackstone"
-            };
+    }
+    if surface && y >= 24 {
+        // Shore rock under the lava surface: magma/gravel crust
+        // where the sea floor rises toward y31.
+        let h = gen.hash2(x.div_euclid(3), z.div_euclid(3), 606);
+        if biome == BIOME_BASALT_DELTAS || h <= -0.1 {
+            return "minecraft:magma";
         }
-        if biome == BIOME_SOULSAND_VALLEY && floor - 3 <= y && y < floor {
-            return "minecraft:soul_soil";
-        }
-        if gen.hash2(x.div_euclid(4) + (y / 8) * 57,
-                     z.div_euclid(4) - (y / 8) * 31, 607) > 0.78
-        {
-            return "minecraft:blackstone";
-        }
-        // Hidden lava: rare single lava blocks buried in netherrack
-        // (vanilla terrain feature), never touching the cavern.
-        if y < floor - 2 && y > 8
-            && gen.hash3(x, y, z, 617) > 0.9985
-        {
-            return "minecraft:lava";
+        if biome == BIOME_HELL {
+            return "minecraft:gravel";
         }
         return "minecraft:netherrack";
     }
-    if y <= NETHER_LAVA_LEVEL {
+    // Subsurface.
+    if biome == BIOME_BASALT_DELTAS {
+        // Delta interior: mostly basalt, blackstone in thinner
+        // bands than the old every-other-layer rule.
+        return if (y / 3) % 3 == 0 {
+            "minecraft:blackstone"
+        } else {
+            "minecraft:basalt"
+        };
+    }
+    if biome == BIOME_SOULSAND_VALLEY && surface {
+        return "minecraft:soul_soil";
+    }
+    // Gravel disks buried in the sea floor (wastes, below the
+    // lava): BDS counts 116 gravel/chunk at the origin, shore
+    // patches alone only reach about half of that.
+    if biome == BIOME_HELL && y < 36
+        && gen.hash3(x.div_euclid(2), y.div_euclid(3),
+                     z.div_euclid(2), 608) > 0.982
+    {
+        return "minecraft:gravel";
+    }
+    // Blackstone blobs outside deltas are rare in vanilla (BDS
+    // origin 125/chunk with no delta biome present; the old
+    // 4x8-cell rule at >0.78 made 1,626/chunk, 13x too much).
+    if gen.hash3(x.div_euclid(2), y.div_euclid(4), z.div_euclid(2),
+                 607) > 0.987
+    {
+        return "minecraft:blackstone";
+    }
+    // Hidden lava: rare single lava blocks buried in netherrack
+    // (vanilla terrain feature), never touching the cavern.
+    if y > 8 && y < 110 && !surface
+        && gen.hash3(x, y, z, 617) > 0.9985
+    {
         return "minecraft:lava";
     }
-    "minecraft:air"
+    "minecraft:netherrack"
 }
 
 // ---------------------------------------------------------------------------
@@ -372,14 +575,20 @@ pub fn end_column(gen: &Gen, x: i32, z: i32) -> EndColumn {
         end_column_cache().clear();
     }
     let r = (x as f64).hypot(z as f64);
-    let col = if r < 62.0 {
-        let t = r / 62.0;
-        let mut top = 64.0 - t * t * 12.0
-            + gen.fbm(x as f64, z as f64, &[(32.0, 2.0), (16.0, 1.0)], 711);
+    let col = if r < 66.0 {
+        // Main island: BDS main-island chunks carry 8,354 end stone
+        // per chunk vs the old model's 2,889 on identical coords —
+        // the island was a thin shell. Vanilla's island is a thick
+        // lens: ~48 blocks at the centre tapering to a blunt rim,
+        // top sloping from y63 at the portal to ~y52 at the edge.
+        let t = r / 66.0;
+        let mut top = 64.5 - t * t * 13.0
+            + gen.fbm(x as f64, z as f64, &[(32.0, 2.5), (16.0, 1.2)], 711);
         if r < 9.0 {
             top = 63.0; // flat arena around the exit portal
         }
-        let thick = 4.0 + 20.0 * (1.0 - t * t);
+        let thick = 8.0 + 38.0 * (1.0 - t * t).powf(0.75)
+            + gen.fbm(x as f64, z as f64, &[(40.0, 1.0)], 713) * 5.0;
         (top as i32, (top - thick) as i32)
     } else if r < 1000.0 {
         (-1, 0) // the void ring around the main island
@@ -404,7 +613,9 @@ pub fn end_column(gen: &Gen, x: i32, z: i32) -> EndColumn {
                 + gen.fbm(x as f64, z as f64,
                           &[(32.0, 3.0), (16.0, 1.5)], 712))
                 .clamp(40.0, 96.0);
-            let thick = 3.0 + (n - 0.16) * 45.0;
+            // Outer islands are the same thick lens shape as the
+            // main island, not the old 3-15 block shell.
+            let thick = 7.0 + (n - 0.16) * 75.0;
             (top as i32, (top - thick) as i32)
         }
     };
@@ -489,17 +700,33 @@ fn nether_fungus_tree(overlay: &mut Overlay, bounds: Bounds,
             }
         }
     }
-    let vine = if kind == "crimson" {
-        "minecraft:weeping_vines"
+    if kind == "crimson" {
+        // Weeping vines hang from the cap: only start a strand
+        // where a cap block actually stamped above it (corner cap
+        // cells are randomly skipped, which left floating vines).
+        for _i in 0..rng.randint(2, 5) {
+            let vx = x + rng.randint(-2, 2);
+            let vz = z + rng.randint(-2, 2);
+            if !overlay.contains_key(&(vx, top, vz)) {
+                continue;
+            }
+            let length = rng.randint(2, 6);
+            for dy in 0..length {
+                dim_put(overlay, bounds, vx, top - 1 - dy, vz,
+                        "minecraft:weeping_vines");
+            }
+        }
     } else {
-        "minecraft:twisting_vines"
-    };
-    for _i in 0..rng.randint(2, 5) {
-        let vx = x + rng.randint(-2, 2);
-        let vz = z + rng.randint(-2, 2);
-        let length = rng.randint(2, 6);
-        for dy in 0..length {
-            dim_put(overlay, bounds, vx, top - 1 - dy, vz, vine);
+        // Twisting vines grow UP from the ground in vanilla;
+        // they were hanging from the warped cap like weeping.
+        for _i in 0..rng.randint(2, 5) {
+            let vx = x + rng.randint(-2, 2);
+            let vz = z + rng.randint(-2, 2);
+            let length = rng.randint(2, 6);
+            for dy in 0..length {
+                dim_put(overlay, bounds, vx, y + dy, vz,
+                        "minecraft:twisting_vines");
+            }
         }
     }
 }
@@ -512,10 +739,12 @@ fn nether_decorate(overlay: &mut Overlay, bounds: Bounds,
           SeedPart::Int(cz as i64)],
     ));
     let cols = nether_columns(gen, cx, cz);
-    // ores: quartz + gold veins, ancient debris (buried, y8..22)
+    // Ores: quartz + gold veins (vanilla counts/sizes: quartz 16
+    // veins of up to 14, gold 10 of up to 10; the old size 7/6 gave
+    // quartz 22.8/chunk vs BDS 115.8), ancient debris (buried).
     for (ore, veins, size, y_lo, y_hi) in [
-        ("minecraft:quartz_ore", 16, 7, 10, 117),
-        ("minecraft:nether_gold_ore", 10, 6, 10, 117),
+        ("minecraft:quartz_ore", 16, 14, 10, 117),
+        ("minecraft:nether_gold_ore", 10, 10, 10, 117),
         // Ancient debris: one larger buried vein + one small vein.
         ("minecraft:ancient_debris", 1, 3, 8, 22),
         ("minecraft:ancient_debris", 1, 2, 8, 22),
@@ -524,10 +753,13 @@ fn nether_decorate(overlay: &mut Overlay, bounds: Bounds,
             let vx = cx * 16 + rng.randint(0, 15);
             let vz = cz * 16 + rng.randint(0, 15);
             let vy = rng.randint(y_lo, y_hi);
-            for _b in 0..rng.randint(1, size) {
-                let x = vx + rng.randint(-1, 1);
-                let y = (vy + rng.randint(-1, 1)).clamp(5, 122);
-                let z = vz + rng.randint(-1, 1);
+            // Vanilla vein size is the blob size, not a 1..size
+            // roll; large veins spread over a 5x5x5 box.
+            let spread = if size > 6 { 2 } else { 1 };
+            for _b in 0..size {
+                let x = vx + rng.randint(-spread, spread);
+                let y = (vy + rng.randint(-spread, spread)).clamp(5, 122);
+                let z = vz + rng.randint(-spread, spread);
                 if nether_terrain_name(gen, x, y, z, None)
                     != "minecraft:netherrack"
                 {
@@ -549,19 +781,30 @@ fn nether_decorate(overlay: &mut Overlay, bounds: Bounds,
             }
         }
     }
-    // glowstone clusters hanging from the ceiling
-    for _i in 0..rng.randint(2, 6) {
+    // Glowstone clusters hanging from the ceiling: usually none or
+    // one small cluster per chunk (BDS 6.4/chunk; the old 2-6 big
+    // clusters made 40.2/chunk). Only into open cavern air.
+    let clusters = if rng.random() < 0.30 {
+        0
+    } else if rng.random() < 0.85 {
+        1
+    } else {
+        2
+    };
+    for _i in 0..clusters {
         let (lx, lz) = (rng.randint(0, 15), rng.randint(0, 15));
         let ceiling = cols[(lx * 16 + lz) as usize].1;
         let (x, z) = (cx * 16 + lx, cz * 16 + lz);
-        for dx in -1..=1 {
-            for dz in -1..=1 {
-                for dy in 0..rng.randint(1, 3) {
-                    if rng.random() < 0.55 {
-                        dim_put(overlay, bounds, x + dx,
-                                ceiling - 1 - dy, z + dz,
-                                "minecraft:glowstone");
-                    }
+        for (dx, dz) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1),
+                         (1, 1), (-1, -1), (1, -1), (-1, 1)] {
+            for dy in 0..rng.randint(1, 3) {
+                let (gx, gy, gz) = (x + dx, ceiling - 1 - dy, z + dz);
+                if rng.random() < 0.45
+                    && nether_terrain_name(gen, gx, gy, gz, None)
+                        == "minecraft:air"
+                {
+                    dim_put(overlay, bounds, gx, gy, gz,
+                            "minecraft:glowstone");
                 }
             }
         }
@@ -569,16 +812,19 @@ fn nether_decorate(overlay: &mut Overlay, bounds: Bounds,
     // surface features per biome
     for _i in 0..28 {
         let (lx, lz) = (rng.randint(0, 15), rng.randint(0, 15));
-        let (floor, _ceiling, biome, pillar) =
+        let (floor, ceiling, biome, pillar) =
             cols[(lx * 16 + lz) as usize];
         if pillar || floor <= NETHER_LAVA_LEVEL {
             continue;
         }
         let (x, z, y) = (cx * 16 + lx, cz * 16 + lz, floor + 1);
         let roll = rng.random();
+        // Huge fungi need headroom under the ceiling mass; on low
+        // shelf floors only ground cover grows.
+        let headroom = ceiling - floor >= 14;
         match biome {
             BIOME_CRIMSON_FOREST => {
-                if roll < 0.16 {
+                if roll < 0.16 && headroom {
                     nether_fungus_tree(overlay, bounds, x, y, z,
                                        "crimson", &mut rng);
                 } else if roll < 0.45 {
@@ -591,7 +837,7 @@ fn nether_decorate(overlay: &mut Overlay, bounds: Bounds,
                 }
             }
             BIOME_WARPED_FOREST => {
-                if roll < 0.13 {
+                if roll < 0.13 && headroom {
                     nether_fungus_tree(overlay, bounds, x, y, z,
                                        "warped", &mut rng);
                 } else if roll < 0.42 {
@@ -919,6 +1165,11 @@ pub fn build_bastion(overlay: &mut Overlay, bounds: Bounds,
                    None);
     dim_put(overlay, bounds, ox, base + 12, oz, "minecraft:gold_block");
     dim_put(overlay, bounds, ox + 2, base + 12, oz, "minecraft:chest");
+    // Overlapping bastion pieces (walls/corners/extensions stamped
+    // over each other) can orphan lanterns/banners: validate.
+    repair_floating_attachments(overlay, &|x, y, z| {
+        y <= nether_column(gen, x, z).0
+    });
 }
 
 /// Python `_nether_ruined_portal`.
@@ -931,10 +1182,19 @@ pub fn build_nether_ruined_portal(overlay: &mut Overlay, bounds: Bounds,
     let name = rng.choice(&names).clone();
     let rot = rng.randint(0, 3);
     let mirror = rng.random() < 0.5;
-    place_template(overlay, bounds, &name, ox, y, oz,
-                   PlaceOpts { rot, mirror, skip_air: true,
-                               ..Default::default() },
-                   None);
+    // Nether ruined portals use the blackstone-replace variant
+    // with mossiness decay (Horizon ruined_portal.rs setups).
+    place_template(
+        overlay, bounds, &name, ox, y, oz,
+        PlaceOpts { rot, mirror, skip_air: true, ..Default::default() }
+            .with_processors(&[
+                crate::jigsaw::Processor::BlackstoneReplace,
+                crate::jigsaw::Processor::Mossify(0.2),
+            ]),
+        None);
+    repair_floating_attachments(overlay, &|x, yy, z| {
+        yy <= nether_column(gen, x, z).0
+    });
 }
 
 /// End city through the jigsaw engine: base floor expands upward
@@ -1010,15 +1270,26 @@ pub fn build_end_city(overlay: &mut Overlay, bounds: Bounds,
         place_template(overlay, bounds, "end_city/ship", ox + 40,
                        by - 4, oz, PlaceOpts::rot(1).skip_air(), None);
     }
+    repair_floating_attachments(overlay, &|x, y, z| {
+        y <= end_column(gen, x, z).0
+    });
 }
 
 /// Exit portal + obsidian pillars (bedrock caps, iron-bar cages on
 /// two; Python places no end-crystal blocks) + spawn platform +
 /// gateway. Bounds are widened like Python so the platform/gateway
 /// outside +-80 are included.
+///
+/// NOTE (server state): vanilla's exit portal is inactive (bedrock
+/// fountain, no portal blocks, no dragon egg) until the dragon
+/// dies. This builder has no dragon state, so it stamps the
+/// post-dragon form; the server must clear the 3x3 portal cells
+/// and the egg on first End entry and restore them on dragon
+/// death, or accept the always-open exit as a deliberate
+/// simplification. Do not silently ship either without deciding.
 pub fn build_end_main_island(overlay: &mut Overlay, _bounds: Bounds,
                              _ox: i32, _oz: i32, _rng: &mut PyRandom,
-                             _gen: &Gen) {
+                             gen: &Gen) {
     let bounds: Bounds = (-130, -130, 140, 130);
     for dx in -3..=3i32 {
         for dz in -3..=3i32 {
@@ -1039,10 +1310,16 @@ pub fn build_end_main_island(overlay: &mut Overlay, _bounds: Bounds,
     for (px, pz, radius, top, caged) in END_PILLARS {
         for dx in -radius..=radius {
             for dz in -radius..=radius {
-                if dx * dx + dz * dz > radius * radius + radius {
+                // Exact disc radius, and the pillar foot sits at
+                // the island underside instead of running to y0:
+                // BDS main-island chunks carry 3,019 obsidian/chunk
+                // vs the old model's 5,402 on identical coords.
+                if dx * dx + dz * dz > radius * radius {
                     continue;
                 }
-                for y in 0..top {
+                let foot = (end_column(gen, px + dx, pz + dz).1 - 2)
+                    .max(12);
+                for y in foot..top {
                     dim_put(overlay, bounds, px + dx, y, pz + dz,
                             "minecraft:obsidian");
                 }
@@ -1205,6 +1482,68 @@ fn dim_structures(dim: i32) -> &'static [(&'static str, i32)] {
                         ("ruined_portal_nether", 24)],
         DIM_END => &[("end_city", 72)],
         _ => &[],
+    }
+}
+
+/// Which dimension structure (if any) reaches chunk (`cx`, `cz`),
+/// with its origin. SERVER HOOK (loot/spawner correctness): the
+/// chunk materialiser's fallback scan currently gives every
+/// nether chest `nether_fortress` loot and every nether spawner
+/// blaze, so bastion chests/spawners are wrong. Use this to name
+/// the structure, then `structures::records_from_overlay(name,
+/// origin, overlay)` / `loot_table_for_structure` /
+/// `spawner_mob_for` for the exact vanilla table/mob
+/// (bastion_other + magma_cube, nether_bridge + blaze,
+/// end_city_treasure, ruined_portal).
+pub fn dimension_structure_at(dim: i32, cx: i32, cz: i32, seed: i64)
+    -> Option<(&'static str, (i32, i32))>
+{
+    for &(name, radius) in dim_structures(dim) {
+        let spacing = match name {
+            "nether_fortress" | "bastion_remnant" => 27,
+            "ruined_portal_nether" => 40,
+            _ => 20,
+        };
+        let reach = radius / 16 + 1;
+        for rx in (cx - reach).div_euclid(spacing)
+            ..=(cx + reach).div_euclid(spacing)
+        {
+            for rz in (cz - reach).div_euclid(spacing)
+                ..=(cz + reach).div_euclid(spacing)
+            {
+                if let Some((ox, oz)) =
+                    dimension_structure_origin(name, rx, rz, seed)
+                {
+                    if (ox - (cx * 16 + 8)).abs() <= radius + 16
+                        && (oz - (cz * 16 + 8)).abs() <= radius + 16
+                    {
+                        return Some((name, (ox, oz)));
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Structure records (loot/spawners/POIs) for the dimension
+/// structure reaching chunk (`cx`, `cz`), derived from its
+/// stamped overlay slice — the one-call server hook that
+/// replaces the materialiser fallback scan (every nether
+/// chest = fortress loot, every spawner = blaze). Returns
+/// records already filtered to this chunk; materialise once
+/// per record key, exactly like overworld
+/// `structure_records_for_chunk`. Wave-2 lane B.
+pub fn dimension_structure_records(
+    dim: i32, cx: i32, cz: i32, seed: i64, overlay: &Overlay,
+) -> Option<StructureRecords> {
+    let (name, origin) = dimension_structure_at(dim, cx, cz, seed)?;
+    let records = records_from_overlay(name, origin, overlay)
+        .in_chunk(cx, cz);
+    if records.is_empty() {
+        None
+    } else {
+        Some(records)
     }
 }
 
@@ -1509,8 +1848,22 @@ pub fn dimension_level_chunk_packet(
     edits: Option<&HashMap<(i32, i32, i32), i32>>,
     biome_overrides: Option<&HashMap<(i32, i32, i32), i32>>,
 ) -> Vec<u8> {
-    let (sub_count, payload) =
+    dimension_level_chunk_packet_with_tail(
+        cx, cz, dim, seed, edits, biome_overrides, &[])
+}
+
+/// Dimension LevelChunk with block-entity NBT tail (0.7.0): the
+/// tail is appended after the border-blocks byte, mirroring
+/// `worldgen::level_chunk_packet_with_tail`.
+pub fn dimension_level_chunk_packet_with_tail(
+    cx: i32, cz: i32, dim: i32, seed: i64,
+    edits: Option<&HashMap<(i32, i32, i32), i32>>,
+    biome_overrides: Option<&HashMap<(i32, i32, i32), i32>>,
+    block_entity_tail: &[u8],
+) -> Vec<u8> {
+    let (sub_count, mut payload) =
         dimension_chunk_payload(cx, cz, dim, seed, edits, biome_overrides);
+    payload.extend_from_slice(block_entity_tail);
     let mut w = Writer::with_capacity(payload.len() + 16);
     w.packet(PK_LEVEL_CHUNK);
     w.varint(cx as i64);
@@ -1723,7 +2076,8 @@ where
 }
 
 /// Nearest existing portal block in `dim` within the vanilla search
-/// radius of `target` (128 overworld / 16 nether); returns arrival
+/// radius of `target` (Bedrock: 128 in BOTH dimensions,
+/// 072-wiki W104; Java 128/16 was leakage); returns arrival
 /// feet pos or None. `candidates` is Python's CREATED_PORTALS[dim]
 /// followed by edited-block positions in that dimension, in order.
 pub fn find_destination_portal<F>(
@@ -1733,7 +2087,8 @@ pub fn find_destination_portal<F>(
 where
     F: Fn(i32, i32, i32) -> String,
 {
-    let radius: i64 = if dim == DIM_OVERWORLD { 128 } else { 16 };
+    let _ = dim;
+    let radius: i64 = 128;
     let mut best: Option<(i32, i32, i32)> = None;
     let mut best_dist: Option<i64> = None;
     let mut seen: HashSet<(i32, i32, i32)> = HashSet::new();
@@ -1766,8 +2121,16 @@ pub fn safe_portal_y(dim: i32, x: i32, z: i32, seed: i64) -> i32 {
     let mut gen = Gen::new(seed);
     if dim == DIM_NETHER {
         let (floor, ceiling, _biome, _pillar) = nether_column(&gen, x, z);
-        let y = (NETHER_LAVA_LEVEL + 1).max(floor + 1);
-        y.min(ceiling - 6).min(110).max(33)
+        // Interior bottom just above the cavern floor (or the lava
+        // surface); the floor scan guarantees 3 air above a real
+        // floor, and the ceiling cap only applies when it still
+        // leaves the portal above the floor.
+        let y = (floor + 1).clamp(NETHER_LAVA_LEVEL + 2, 110);
+        if ceiling - 4 >= y {
+            y.min(ceiling - 4)
+        } else {
+            y
+        }
     } else {
         (gen.height_at(x, z) + 1).max(5)
     }
@@ -1822,11 +2185,13 @@ mod tests {
     #[test]
     fn nether_columns_and_biome_variety() {
         let gen = Gen::new(WORLD_SEED);
-        // Column sanity: floor below ceiling, inside 0..127.
+        // Column sanity: cavern floor is the lava surface or a
+        // walkable shelf at/below y100, ceiling underside above it.
         for (x, z) in [(0, 0), (100, 50), (-300, 200), (1000, -1000)] {
             let (floor, ceiling, biome, _) = nether_column(&gen, x, z);
-            assert!((14..=74).contains(&floor), "{}", floor);
-            assert!(ceiling > floor && ceiling <= 120);
+            assert!((31..=100).contains(&floor), "{}", floor);
+            assert!(ceiling > floor && ceiling <= 121,
+                    "floor {} ceiling {}", floor, ceiling);
             assert!(NETHER_BIOMES.contains(&biome));
         }
         // All five biomes appear over a wide sample.
@@ -1859,10 +2224,16 @@ mod tests {
     }
 
     #[test]
-    fn end_columns_match_python() {
+    fn end_columns_thick_main_island() {
         let gen = Gen::new(WORLD_SEED);
-        assert_eq!(end_column(&gen, 0, 0), (63, 39));
-        assert_eq!(end_column(&gen, 50, 0), (56, 45));
+        // Thick lens island (was (63, 39) / (56, 45) in the thin
+        // shell model; BDS end_stone/chunk was 2.9x the old model).
+        let (top, bottom) = end_column(&gen, 0, 0);
+        assert_eq!(top, 63);
+        assert!(top - bottom >= 40, "centre thickness {}", top - bottom);
+        let (top, bottom) = end_column(&gen, 50, 0);
+        assert!((52..=62).contains(&top), "top {}", top);
+        assert!(top - bottom >= 22, "r50 thickness {}", top - bottom);
         assert_eq!(end_column(&gen, 100, 0), (-1, 0)); // void gap
         assert_eq!(end_column(&gen, 500, 0), (-1, 0));
         // Outer islands exist somewhere beyond the gap.
@@ -1924,7 +2295,10 @@ mod tests {
         let cases: [(&str, i32, i32, usize); 4] = [
             ("fortress", 0, 0, 3000),
             ("bastion", 0, 0, 5000),
-            ("end_main", 0, 0, 60000),
+            // Pillars now foot at the island underside (BDS
+            // obsidian/chunk), so the overlay is smaller than the
+            // old run-to-y0 pillars.
+            ("end_main", 0, 0, 35000),
             ("end_city", 1032, 1160, 1000),
         ];
         for (name, ox, oz, want) in cases {
@@ -2051,4 +2425,271 @@ mod tests {
         let wastes = counts[&BIOME_HELL];
         assert!(counts.values().all(|&c| wastes >= c), "{:?}", counts);
     }
+
+    /// Distributional regression vs the BDS black-box census in
+    /// docs/gaps-070/generation-070.md (seed 20261214, nether origin
+    /// 28 chunks / end main island 10 chunks, same-coord subsets).
+    /// Bounds are directional with wide margins, not seed-fitted
+    /// exact values: BDS nether blocks/chunk 22,538, lava 2,404,
+    /// lava-surface cols 99.3%, blackstone 125, warped nylium 219,
+    /// magma 72, gravel 116, quartz 116, glowstone 6.4, band solid
+    /// 70/13/65/97%, air y5-122 33.9%, warped biome 49.1% there.
+    /// Old velors: 17,006 / 10 / 1.1% / 1,626 / 16 / 0.3 / 5 / 22.8
+    /// / 40.2 / 100-24-0.2-83 / 52.2% / 8.5%. End BDS end_stone
+    /// 8,354 + obsidian 3,019 per chunk; old velors 2,889 / 5,402.
+    #[test]
+    fn dimension_distribution_vs_bds_census() {
+        use std::collections::HashMap;
+        fn census(dim: i32, seed: i64, range: std::ops::RangeInclusive<i32>)
+            -> (HashMap<String, u64>, [u64; 4], u64, u64, HashMap<i32, u64>, usize)
+        {
+            let reg = registry();
+            let mut hist: HashMap<String, u64> = HashMap::new();
+            let mut band_solid = [0u64; 4];
+            let mut lava_surface = 0u64;
+            let mut air_mid = 0u64;
+            let mut biomes: HashMap<i32, u64> = HashMap::new();
+            let mut chunks = 0usize;
+            for cx in range.clone() {
+                for cz in range.clone() {
+                    chunks += 1;
+                    let chunk = generate_dimension_chunk(cx, cz, dim, seed);
+                    for &b in &chunk.biomes {
+                        *biomes.entry(b).or_default() += 1;
+                    }
+                    for lx in 0..16 {
+                        for lz in 0..16 {
+                            let name_at = |y: i32| {
+                                reg.by_hash.get(&chunk.block_at(lx, y, lz))
+                                    .map(|(n, _)| n.as_str())
+                                    .unwrap_or("?")
+                            };
+                            if dim == DIM_NETHER
+                                && name_at(31) == "minecraft:lava"
+                                && name_at(32) == "minecraft:air"
+                            {
+                                lava_surface += 1;
+                            }
+                            for y in 0..=127 {
+                                let name = name_at(y);
+                                if name == "minecraft:air" {
+                                    if (5..=122).contains(&y) {
+                                        air_mid += 1;
+                                    }
+                                    continue;
+                                }
+                                *hist.entry(name.to_string())
+                                    .or_default() += 1;
+                                if dim == DIM_NETHER
+                                    && name != "minecraft:lava"
+                                    && name != "minecraft:flowing_lava"
+                                {
+                                    band_solid[(y / 32) as usize] += 1;
+                                }
+                            }
+                            if dim == DIM_END {
+                                for y in 128..=160 {
+                                    let name = name_at(y);
+                                    if name != "minecraft:air" {
+                                        *hist.entry(name.to_string())
+                                            .or_default() += 1;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            (hist, band_solid, lava_surface, air_mid, biomes, chunks)
+        }
+        let per = |hist: &HashMap<String, u64>, chunks: usize, name: &str| {
+            *hist.get(name).unwrap_or(&0) as f64 / chunks as f64
+        };
+        // Nether origin area, measured seed.
+        let (hist, bands, lava_surf, air_mid, biomes, chunks) =
+            census(DIM_NETHER, WORLD_SEED, -2..=2);
+        let cols = (chunks * 256) as f64;
+        let blocks: u64 = hist.values().sum();
+        let band_pct: Vec<f64> = bands.iter()
+            .map(|&b| 100.0 * b as f64 / (cols * 32.0)).collect();
+        eprintln!("nether origin: blocks/chunk {:.0} lava {:.0} \
+                   lava_surf {:.1}% blackstone {:.0} warped_nylium {:.0} \
+                   magma {:.0} gravel {:.0} quartz {:.0} glowstone {:.1} \
+                   bands {:?} air {:.1}% biomes {:?}",
+                  blocks as f64 / chunks as f64,
+                  per(&hist, chunks, "minecraft:lava"),
+                  100.0 * lava_surf as f64 / cols,
+                  per(&hist, chunks, "minecraft:blackstone"),
+                  per(&hist, chunks, "minecraft:warped_nylium"),
+                  per(&hist, chunks, "minecraft:magma"),
+                  per(&hist, chunks, "minecraft:gravel"),
+                  per(&hist, chunks, "minecraft:quartz_ore"),
+                  per(&hist, chunks, "minecraft:glowstone"),
+                  band_pct.iter().map(|v| format!("{v:.0}"))
+                      .collect::<Vec<_>>(),
+                  100.0 * air_mid as f64 / (cols * 118.0),
+                  biomes.iter().map(|(b, n)| (*b, format!(
+                      "{:.1}%", 100.0 * *n as f64 / cols)))
+                      .collect::<Vec<_>>());
+        assert!(blocks as f64 / chunks as f64 > 19_000.0);
+        assert!(per(&hist, chunks, "minecraft:lava") > 900.0,
+                "lava sea volume");
+        assert!(100.0 * lava_surf as f64 / cols > 25.0,
+                "lava surface columns");
+        assert!(per(&hist, chunks, "minecraft:blackstone") < 450.0);
+        assert!(band_pct[2] > 35.0, "ceiling mass band y64-95");
+        assert!(band_pct[0] < 92.0, "under-lava volume not all rock");
+        assert!(100.0 * air_mid as f64 / (cols * 118.0) < 46.0);
+        assert!(per(&hist, chunks, "minecraft:glowstone") < 20.0);
+        assert!(per(&hist, chunks, "minecraft:quartz_ore") > 45.0);
+        // Same shape on an unrelated seed (not origin-fitted).
+        let (hist, bands, lava_surf, _, _, chunks) =
+            census(DIM_NETHER, 42, -1..=1);
+        let cols = (chunks * 256) as f64;
+        eprintln!("nether seed42: lava/chunk {:.0} lava_surf {:.1}% \
+                   blackstone {:.0} band64-95 {:.0}%",
+                  per(&hist, chunks, "minecraft:lava"),
+                  100.0 * lava_surf as f64 / cols,
+                  per(&hist, chunks, "minecraft:blackstone"),
+                  100.0 * bands[2] as f64 / (cols * 32.0));
+        assert!(per(&hist, chunks, "minecraft:lava") > 700.0);
+        assert!(100.0 * bands[2] as f64 / (cols * 32.0) > 30.0);
+        assert!(per(&hist, chunks, "minecraft:blackstone") < 600.0);
+        // Warped share over a wide sample (not just the origin):
+        // clearly above the old ~8-15%, wastes still most common.
+        let gen = Gen::new(WORLD_SEED);
+        let mut counts: HashMap<i32, u64> = HashMap::new();
+        for x in (-3000..3000).step_by(29) {
+            for z in (-3000..3000).step_by(31) {
+                *counts.entry(nether_biome_at(&gen, x, z))
+                    .or_default() += 1;
+            }
+        }
+        let total: u64 = counts.values().sum();
+        let warped = 100.0 * counts[&BIOME_WARPED_FOREST] as f64
+            / total as f64;
+        eprintln!("biome shares: {:?}", counts.iter().map(|(b, n)| {
+            (*b, format!("{:.1}%", 100.0 * *n as f64 / total as f64))
+        }).collect::<Vec<_>>());
+        assert!(warped > 13.0, "warped share {warped:.1}%");
+        assert!(counts[&BIOME_HELL] >= counts[&BIOME_WARPED_FOREST]);
+        // End main island totals over the whole island footprint
+        // (pillars sit at r42-45, outside the central chunks; BDS
+        // per-chunk figures are over its 10 sampled island chunks).
+        let (hist, _, _, _, _, chunks) =
+            census(DIM_END, WORLD_SEED, -3..=3);
+        let end_stone = *hist.get("minecraft:end_stone").unwrap_or(&0);
+        let obsidian = *hist.get("minecraft:obsidian").unwrap_or(&0);
+        eprintln!("end main totals ({chunks} chunks): end_stone \
+                   {end_stone} obsidian {obsidian}");
+        assert!(end_stone > 300_000, "main island thickness");
+        assert!((20_000..55_000).contains(&obsidian),
+                "pillar volume {obsidian}");
+    }
+
+    #[test]
+    fn end_portal_activation_072() {
+        let centre = (44, -20, 0);
+        let good: [EndPortalRingCell; 12] = END_PORTAL_RING.map(
+            |(dx, dz)| (true, end_portal_frame_direction(dx, dz), true));
+        let cells = end_portal_activation(centre, &good)
+            .expect("complete ring activates");
+        assert_eq!(cells.len(), 9);
+        assert!(cells.contains(&centre));
+        assert!(cells.iter().all(|c| c.1 == centre.1));
+        // Missing eye, wrong facing, missing frame: no activation.
+        for i in 0..12 {
+            let mut ring = good;
+            ring[i].2 = false;
+            assert!(end_portal_activation(centre, &ring).is_none(),
+                    "eye {} missing", i);
+            let mut ring = good;
+            ring[i].1 = match ring[i].1 {
+                "east" => "south", "south" => "west",
+                "west" => "north", _ => "east",
+            };
+            assert!(end_portal_activation(centre, &ring).is_none(),
+                    "frame {} misdirected", i);
+            let mut ring = good;
+            ring[i].0 = false;
+            assert!(end_portal_activation(centre, &ring).is_none(),
+                    "frame {} missing", i);
+        }
+        // Direction encoding faces the centre on every side.
+        assert_eq!(end_portal_frame_direction(-2, 0), "east");
+        assert_eq!(end_portal_frame_direction(2, 0), "west");
+        assert_eq!(end_portal_frame_direction(0, -2), "south");
+        assert_eq!(end_portal_frame_direction(0, 2), "north");
+    }
+
+    #[test]
+    fn end_spawn_platform_072() {
+        let cells = end_spawn_platform_cells();
+        assert_eq!(cells.len(), 100);
+        let obsidian = cells.iter()
+            .filter(|(_, n)| *n == "minecraft:obsidian").count();
+        assert_eq!(obsidian, 25);
+        assert!(cells.iter().all(|((x, y, z), n)| {
+            (98..=102).contains(x) && (-2..=2).contains(z)
+                && if *n == "minecraft:obsidian" {
+                    *y == END_SPAWN_PLATFORM.1
+                } else {
+                    (END_SPAWN_PLATFORM.1 + 1
+                     ..=END_SPAWN_PLATFORM.1 + 3).contains(y)
+                }
+        }));
+        // The generated main island actually contains the platform
+        // and the exit portal.
+        let mut overlay = Overlay::default();
+        let mut rng = PyRandom::new(1);
+        let gen = Gen::new(WORLD_SEED);
+        build_end_main_island(&mut overlay, (-130, -130, 140, 130),
+                              0, 0, &mut rng, &gen);
+        let name_at = |pos: (i32, i32, i32)| {
+            overlay.get(&pos)
+                .and_then(|rt| registry().by_hash.get(rt))
+                .map(|(n, _)| n.as_str())
+        };
+        assert_eq!(name_at(END_SPAWN_PLATFORM),
+                   Some("minecraft:obsidian"));
+        assert_eq!(name_at((0, END_EXIT_PORTAL_Y, 0)),
+                   Some("minecraft:end_portal"));
+    }
+
+
+    #[test]
+    fn dimension_structure_records_wave2_b() {
+        // Empty overlay / no structure: no records, no panic.
+        let overlay = Overlay::default();
+        assert!(dimension_structure_records(
+            DIM_OVERWORLD, 0, 0, WORLD_SEED, &overlay).is_none());
+        // A fortress chunk overlay yields fortress-named loot /
+        // blaze spawner records through the one-call hook.
+        let mut found = false;
+        'outer: for cx in -40..40 {
+            for cz in -40..40 {
+                if let Some((name, _)) = dimension_structure_at(
+                    DIM_NETHER, cx, cz, WORLD_SEED)
+                {
+                    if name != "nether_fortress" {
+                        continue;
+                    }
+                    let ov = dim_chunk_overlay(
+                        DIM_NETHER, cx, cz, WORLD_SEED);
+                    if let Some(records) = dimension_structure_records(
+                        DIM_NETHER, cx, cz, WORLD_SEED, &ov)
+                    {
+                        assert!(records.loot.iter().all(
+                            |l| l.loot_table.contains("nether")));
+                        assert!(records.spawners.iter().all(
+                            |s| s.mob == "minecraft:blaze"));
+                        found = true;
+                        break 'outer;
+                    }
+                }
+            }
+        }
+        assert!(found, "a fortress chunk with records exists");
+    }
+
 }

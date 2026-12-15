@@ -62,7 +62,21 @@ impl Plugin for Hello {
     ) -> Result<String, String> {
         let count = ctx.kv_get("hellos").as_i64().unwrap_or(0) + 1;
         ctx.kv_set("hellos", serde_json::json!(count));
-        Ok(format!("salam {}! (hello #{})", cmd.sender.name, count))
+        // New read/UI API in a few lines (raw host_call).
+        let block = ctx.host_call(
+            "world.get_block",
+            serde_json::json!({"x": 0, "y": 64, "z": 0}));
+        let block = block.get("block").and_then(|b| b.as_str())
+            .unwrap_or("?");
+        if cmd.sender.name != "CONSOLE" {
+            ctx.host_call("player.send_form", serde_json::json!({
+                "player": cmd.sender.name, "title": "Hello",
+                "content": format!("block@0,64,0: {}", block),
+                "buttons": ["OK"]}));
+        }
+        Ok(format!(
+            "salam {}! (hello #{}, block={})",
+            cmd.sender.name, count, block))
     }
 }
 
