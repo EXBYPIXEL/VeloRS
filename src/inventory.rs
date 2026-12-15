@@ -233,6 +233,33 @@ pub fn armor_info(name: &str) -> Option<(usize, i32)> {
     None
 }
 
+/// Equipment slot an item right-click-equips into (worker-3):
+/// 0 helmet, 1 chestplate, 2 leggings, 3 boots, 4 offhand.
+/// Elytra is chest, carved pumpkin/mob heads are helmet, shield and
+/// totem go offhand; armor_info alone missed all of those.
+pub fn equip_slot(name: &str) -> Option<usize> {
+    if let Some((slot, _)) = armor_info(name) {
+        return Some(slot);
+    }
+    let short = name.rsplit(':').next().unwrap_or(name);
+    match short {
+        "elytra" => Some(1),
+        "carved_pumpkin" => Some(0),
+        "shield" | "totem_of_undying" => Some(4),
+        _ if short.ends_with("_head") || short.ends_with("_skull") => Some(0),
+        _ => None,
+    }
+}
+
+/// Bedrock offhand whitelist (much narrower than Java): shield,
+/// totem, maps, arrows/fireworks for crossbow/bow, nautilus shell.
+pub fn offhand_allowed(name: &str) -> bool {
+    let short = name.rsplit(':').next().unwrap_or(name);
+    matches!(short, "shield" | "totem_of_undying" | "filled_map"
+        | "empty_map" | "arrow" | "tipped_arrow" | "spectral_arrow"
+        | "firework_rocket" | "nautilus_shell")
+}
+
 // ---------------------------------------------------------------------------
 // Creative content (Python 8429-8510; list itself built in packets)
 // ---------------------------------------------------------------------------
@@ -491,6 +518,22 @@ impl Inventory {
     /// Python `_set_slot`: clones, assigns a FRESH stack id, count<=0
     /// becomes empty. Returns false for an unresolvable slot.
     pub fn set_ref(&mut self, slot: SlotRef, stack: Option<ItemStack>) -> bool {
+        // Vanilla slot validation: armor slots only accept their
+        // equip_slot piece (elytra=chest, pumpkin/heads=helmet),
+        // offhand only the Bedrock whitelist.
+        if let Some(s) = &stack {
+            if s.count > 0 {
+                match slot {
+                    SlotRef::Armor(i) if equip_slot(&s.name) != Some(i) => {
+                        return false;
+                    }
+                    SlotRef::Offhand if !offhand_allowed(&s.name) => {
+                        return false;
+                    }
+                    _ => {}
+                }
+            }
+        }
         let stack = match stack {
             Some(s) if s.count > 0 => {
                 let dmg = self.damage.get(&s.stack_id).copied();

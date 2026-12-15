@@ -887,7 +887,7 @@ pub fn build_bastion(overlay: &mut Overlay, bounds: Bounds,
                     .unwrap_or((9, 1, 9));
                 PoolElement::new(name, 5, Projection::Rigid)
                     .with_connectors(edge_connectors(
-                        "bastion", "bastion/extensions", w / 2, d / 2))
+                        "bastion", "bastion/extensions", w, d))
             }).collect();
         if !elements.is_empty() {
             let mut pools = std::collections::HashMap::new();
@@ -898,12 +898,12 @@ pub fn build_bastion(overlay: &mut Overlay, bounds: Bounds,
                 "bastion/treasure/bases/lava_basin".into(), 1,
                 Projection::Rigid)
                 .with_connectors(edge_connectors(
-                    "bastion", "bastion/extensions", 15, 15));
+                    "bastion", "bastion/extensions", 31, 31));
             let pieces = assemble(
                 &pools, &start, ox, base + 4, oz, rot,
                 AssemblyConfig { size: 2, max_distance: 48,
                                  use_expansion_hack: false,
-                                 max_pieces: 12 },
+                                 min_base_y: None, max_pieces: 12 },
                 rng, &|name, r| template_size(name, r),
                 &mut |_, _| base + 4);
             for piece in pieces.iter().skip(1) {
@@ -981,7 +981,7 @@ pub fn build_end_city(overlay: &mut Overlay, bounds: Bounds,
     let pieces = assemble(&pools, &start, ox, base, oz, rot,
                           AssemblyConfig { size: 5, max_distance: 48,
                                            use_expansion_hack: false,
-                                           max_pieces: 12 },
+                                           min_base_y: None, max_pieces: 12 },
                           rng, &|name, r| template_size(name, r),
                           &mut |_, _| base);
     for piece in &pieces {

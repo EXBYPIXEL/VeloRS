@@ -12,6 +12,18 @@
 //! itself still stamps the real templates through
 //! `structures::place_template`, so block conversion, rotation and
 //! foundations are shared with every other structure.
+//!
+//! Provenance: `can_attach` and the container-fit check are copied
+//! from Horizon's `crates/horizon-world/src/worldgen/structure/
+//! jigsaw.rs` (horizon-rust/horizon, LGPL-3.0-or-later; see
+//! NOTICE.md) and adapted to synthesized connectors, marked at
+//! each site. The remaining assembly semantics (junction-height
+//! terrain matching, target-then-fallback candidate order,
+//! expansion hack not exempting the start piece) follow the same
+//! Horizon file / vanilla `JigsawPlacement`, rewritten for
+//! Bedrock because our templates carry no jigsaw blocks, so
+//! connectors are synthesized per category instead of read from
+//! template block entities.
 
 use crate::worldgen::PyRandom;
 use std::collections::HashMap;
@@ -111,6 +123,43 @@ impl Connector {
     }
 }
 
+/// Whether a target connector may attach to a source connector.
+///
+/// Copied from Horizon (`crates/horizon-world/src/worldgen/
+/// structure/jigsaw.rs`, `can_attach`, horizon-rust/horizon,
+/// LGPL-3.0-or-later) and adapted to our synthesized connectors:
+/// Horizon compares the target jigsaw's name against the source
+/// jigsaw's target pool name; our connectors carry the category
+/// name on both sides ("street"/"house"/...), so the name check
+/// is name == name. The facing and rollable/aligned checks are
+/// Horizon's, unchanged.
+pub fn can_attach(source: &Connector, target: &Connector,
+                  source_dir: Dir, target_dir: Dir) -> bool {
+    source_dir == target_dir.opposite()
+        && (source.joint == Joint::Rollable
+            || source.name == target.name)
+        && target.name == source.name
+}
+
+/// Free space for children: an inclusive container box minus placed
+/// boxes. Copied from Horizon (same file, `Free::fits`,
+/// LGPL-3.0-or-later) and adapted to our exclusive-max 2D
+/// footprints plus a Y range: a piece fits when its whole
+/// footprint and height lie inside the container (vanilla
+/// `max_distance_from_center` is a box around the start centre,
+/// not a centre-distance check) and it intersects no placed piece.
+pub fn fits_container(bbox: (i32, i32, i32, i32),
+                      base_y: i32, height: i32,
+                      centre: (i32, i32, i32),
+                      max_distance: i32) -> bool {
+    bbox.0 >= centre.0 - max_distance
+        && bbox.2 - 1 <= centre.0 + max_distance
+        && bbox.1 >= centre.2 - max_distance
+        && bbox.3 - 1 <= centre.2 + max_distance
+        && base_y >= centre.1 - max_distance
+        && base_y + height - 1 <= centre.1 + max_distance
+}
+
 /// Structure processors applied while stamping (vanilla processor
 /// lists, reduced to the ones Bedrock structures use).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -133,17 +182,28 @@ pub struct PoolElement {
     pub projection: Projection,
     pub connectors: Vec<Connector>,
     pub processors: Vec<Processor>,
+    /// Terrain-matching pieces only: reject placement when the
+    /// terrain height range across the footprint exceeds this
+    /// (rigid houses on a cliff edge end up floating/buried even
+    /// with a foundation pad; gravity-projected streets leave it
+    /// None because each column follows the terrain).
+    pub max_slope: Option<i32>,
 }
 
 impl PoolElement {
     pub fn new(template: String, weight: i32,
                projection: Projection) -> PoolElement {
         PoolElement { template, weight, projection,
-                      connectors: Vec::new(), processors: Vec::new() }
+                      connectors: Vec::new(), processors: Vec::new(),
+                      max_slope: None }
     }
     pub fn with_connectors(mut self,
                            connectors: Vec<Connector>) -> PoolElement {
         self.connectors = connectors;
+        self
+    }
+    pub fn with_max_slope(mut self, max_slope: i32) -> PoolElement {
+        self.max_slope = Some(max_slope);
         self
     }
 }
@@ -194,11 +254,16 @@ pub struct AssemblyConfig {
     /// Maximum horizontal distance from the start piece centre
     /// (`max_distance_from_center`).
     pub max_distance: i32,
-    /// Vanilla `use_expansion_hack` (villages): the start piece's
-    /// bounding box may grow to contain attached pieces. It does
-    /// NOT lift the depth limit; it only relaxes collision against
-    /// the start piece (streets may overlap the town-centre bbox).
+    /// Vanilla `use_expansion_hack` (villages): a child piece's
+    /// bounding box may grow upward to contain ITS children. It
+    /// does NOT lift the depth limit and does NOT exempt the start
+    /// piece from collision (an earlier version did, which let
+    /// streets/houses overlap the town centre).
     pub use_expansion_hack: bool,
+    /// Reject terrain-matching pieces whose base Y is below this
+    /// (villages: sea level, so pieces never assemble on a lake or
+    /// ocean floor where the heightmap is under water).
+    pub min_base_y: Option<i32>,
     /// Hard cap on total pieces (vanilla piece count stays bounded
     /// by pool/connector shape; our synthesized connectors are
     /// denser, so cap explicitly).
@@ -208,7 +273,8 @@ pub struct AssemblyConfig {
 impl Default for AssemblyConfig {
     fn default() -> Self {
         AssemblyConfig { size: 6, max_distance: 80,
-                         use_expansion_hack: false, max_pieces: 64 }
+                         use_expansion_hack: false, min_base_y: None,
+                         max_pieces: 64 }
     }
 }
 
@@ -257,6 +323,7 @@ pub fn assemble(
     size_of: &dyn Fn(&str, i32) -> Option<(i32, i32, i32)>,
     height_at: &mut dyn FnMut(i32, i32) -> i32,
 ) -> Vec<PlacedPiece> {
+    let base_y_start = base_y;
     let (sw, sh, sd) = size_of(&start.template, start_rot)
         .unwrap_or((1, 1, 1));
     let mut placed: Vec<PlacedPiece> = vec![PlacedPiece {
@@ -279,19 +346,24 @@ pub fn assemble(
         let mut connectors = connectors;
         rng.shuffle(&mut connectors);
         for conn in &connectors {
+            // Vanilla candidate order: below the depth limit the
+            // target pool is tried first and the fallback pool
+            // second (so a street that cannot fit still ends in a
+            // terminator); at the limit only the fallback may
+            // attach.
             let at_limit = parent.depth + 1 >= config.size;
-            let pool_name = if at_limit {
-                match pools.get(conn.target)
-                    .and_then(|p| p.fallback) {
-                    Some(fb) => fb,
-                    None => continue,
-                }
+            let fallback = pools.get(conn.target)
+                .and_then(|p| p.fallback);
+            let pool_names: Vec<&'static str> = if at_limit {
+                fallback.into_iter().collect()
             } else {
-                conn.target
-            };
-            let pool = match pools.get(pool_name) {
-                Some(p) if p.total_weight() > 0 => p,
-                _ => continue,
+                let mut v = vec![conn.target];
+                if let Some(fb) = fallback {
+                    if fb != conn.target {
+                        v.push(fb);
+                    }
+                }
+                v
             };
             let (co_x, co_y, co_z) = conn.rotated_offset(parent.rot);
             let conn_pos = (parent.cx + co_x,
@@ -299,13 +371,24 @@ pub fn assemble(
                             parent.cz + co_z);
             let conn_dir = conn.dir.rotated(parent.rot);
             let (dvx, dvy, dvz) = conn_dir.vec();
-            'elements: for elem_idx in pool.trial_order(rng) {
+            'elements: for pool_name in pool_names {
+              let pool = match pools.get(pool_name) {
+                Some(p) if p.total_weight() > 0 => p,
+                _ => continue,
+              };
+              'elem: for elem_idx in pool.trial_order(rng) {
                 let elem = &pool.elements[elem_idx];
-                // Candidate connectors that can mate: opposite
-                // facing, and (for aligned joints) same name.
+                // Candidate connectors that can mate: same name
+                // (vanilla can_attach: the target jigsaw's name
+                // must match what the source points at; without
+                // this a street attaches through its house-side
+                // connector and runs sideways, and a house
+                // attaches through its back wall), matching
+                // horizontal/vertical axis.
                 let mut mates: Vec<&Connector> = elem.connectors.iter()
-                    .filter(|c| c.dir.is_horizontal()
-                                == conn_dir.is_horizontal())
+                    .filter(|c| c.name == conn.name
+                                && c.dir.is_horizontal()
+                                    == conn_dir.is_horizontal())
                     .collect();
                 rng.shuffle(&mut mates);
                 for mate in mates {
@@ -320,41 +403,118 @@ pub fn assemble(
                         continue;
                     };
                     for rot in rots {
-                        if conn.joint == Joint::Aligned
-                            && mate.name != conn.name
-                        {
+                        if !can_attach(conn, mate, conn_dir,
+                                       mate.dir.rotated(rot)) {
                             continue;
                         }
                         let (mw, mh, md) =
                             match size_of(&elem.template, rot) {
                                 Some(s) => s,
-                                None => continue 'elements,
+                                None => continue 'elem,
                             };
                         let (mo_x, mo_y, mo_z) =
                             mate.rotated_offset(rot);
-                        // Mate connector sits one step beyond the
-                        // parent connector, facing back.
-                        let cx = conn_pos.0 + dvx - mo_x;
-                        let cz = conn_pos.2 + dvz - mo_z;
-                        if (cx - ox).abs() > config.max_distance
-                            || (cz - oz).abs() > config.max_distance
-                        {
-                            continue;
-                        }
+                        // Horizontal placement by bbox adjacency:
+                        // the child's footprint edge sits flush
+                        // against the parent connector column.
+                        // Connector-offset arithmetic is off by
+                        // one for even-sized pieces rotated 180
+                        // degrees (east edge offset (w-1)/2 vs
+                        // west -w/2), which overlapped streets
+                        // by a row; adjacency is flush for every
+                        // parity/rotation. Perpendicular axis
+                        // keeps connector alignment. Vertical
+                        // stacking keeps offset arithmetic.
+                        // Adjacency is measured from the parent
+                        // bbox edge, not the connector column:
+                        // a rotated even-sized parent's connector
+                        // sits one column inside its edge.
+                        let (cx, cz) = if conn_dir.is_horizontal() {
+                            let cx = match conn_dir {
+                                Dir::East =>
+                                    parent.bbox.2 + mw / 2,
+                                Dir::West =>
+                                    parent.bbox.0 - mw + mw / 2,
+                                _ => conn_pos.0 - mo_x,
+                            };
+                            let cz = match conn_dir {
+                                Dir::South =>
+                                    parent.bbox.3 + md / 2,
+                                Dir::North =>
+                                    parent.bbox.1 - md + md / 2,
+                                _ => conn_pos.2 - mo_z,
+                            };
+                            (cx, cz)
+                        } else {
+                            (conn_pos.0 + dvx - mo_x,
+                             conn_pos.2 + dvz - mo_z)
+                        };
+                        // Terrain matching projects at the
+                        // JUNCTION (the source connector column),
+                        // not the piece centre: vanilla
+                        // JigsawPlacement uses the heightmap at
+                        // the source jigsaw position. Centre
+                        // projection put houses a street-width
+                        // away from the height they attach at,
+                        // floating or buried on any slope.
+                        // height_at is the top solid block, which
+                        // is template layer 0 (the ground layer).
                         let base_y = match elem.projection {
                             Projection::TerrainMatching => {
-                                height_at(cx, cz)
+                                height_at(conn_pos.0, conn_pos.2)
+                                    - mo_y
                             }
                             Projection::Rigid => {
                                 conn_pos.1 + dvy - mo_y
                             }
                         };
+                        if elem.projection
+                            == Projection::TerrainMatching
+                        {
+                            if let Some(min_y) = config.min_base_y {
+                                if base_y < min_y {
+                                    continue;
+                                }
+                            }
+                            if let Some(max_slope) = elem.max_slope {
+                                let (x0, z0) = (cx - mw / 2,
+                                                cz - md / 2);
+                                let (x1, z1) = (x0 + mw - 1,
+                                                z0 + md - 1);
+                                let mut lo = i32::MAX;
+                                let mut hi = i32::MIN;
+                                for (sx, sz) in [
+                                    (x0, z0), (x1, z0), (x0, z1),
+                                    (x1, z1), (cx, cz),
+                                    ((x0 + x1) / 2, z0),
+                                    ((x0 + x1) / 2, z1),
+                                    (x0, (z0 + z1) / 2),
+                                    (x1, (z0 + z1) / 2),
+                                ] {
+                                    let h = height_at(sx, sz);
+                                    lo = lo.min(h);
+                                    hi = hi.max(h);
+                                }
+                                if hi - lo > max_slope {
+                                    continue;
+                                }
+                            }
+                        }
                         let bbox = bbox_of(cx, cz, mw, md);
+                        if !fits_container(bbox, base_y, mh,
+                                           (ox, base_y_start, oz),
+                                           config.max_distance) {
+                            continue;
+                        }
+                        // No start-piece exemption: the expansion
+                        // hack grows a child's box upward for its
+                        // own children, it never lets a piece
+                        // overlap the town centre. The parent is
+                        // exempt only as junction-adjacency
+                        // tolerance for synthesized connectors.
                         let collides = placed.iter().enumerate()
                             .any(|(i, p)| {
                                 i != parent_idx
-                                    && !(config.use_expansion_hack
-                                         && i == 0)
                                     && bbox_intersects(bbox, p.bbox)
                                     && base_y < p.base_y + p.height
                                     && p.base_y < base_y + mh
@@ -374,6 +534,7 @@ pub fn assemble(
                         break 'elements;
                     }
                 }
+              }
             }
         }
     }
@@ -382,15 +543,31 @@ pub fn assemble(
 
 /// Edge-centre connectors on all four sides of a piece, the common
 /// shape for village streets/houses and ancient-city pieces.
-/// `half_w`/`half_d` are the unrotated half extents.
+/// `width`/`depth` are the piece's full unrotated footprint; the
+/// connector sits on the edge column itself. With the centre
+/// convention of `bbox_of`/`place_template` (min = centre - size/2)
+/// the east/south edge offset is (size-1)/2 and the west/north
+/// offset is -size/2; using size/2 on both sides (the old code)
+/// left a one-block gap or overlap for every even-sized piece.
 pub fn edge_connectors(name: &'static str, target: &'static str,
-                       half_w: i32, half_d: i32) -> Vec<Connector> {
+                       width: i32, depth: i32) -> Vec<Connector> {
     vec![
-        Connector::new(name, target, Dir::East, (half_w, 0, 0)),
-        Connector::new(name, target, Dir::South, (0, 0, half_d)),
-        Connector::new(name, target, Dir::West, (-half_w, 0, 0)),
-        Connector::new(name, target, Dir::North, (0, 0, -half_d)),
+        Connector::new(name, target, Dir::East,
+                       ((width - 1) / 2, 0, 0)),
+        Connector::new(name, target, Dir::South,
+                       (0, 0, (depth - 1) / 2)),
+        Connector::new(name, target, Dir::West, (-width / 2, 0, 0)),
+        Connector::new(name, target, Dir::North,
+                       (0, 0, -depth / 2)),
     ]
+}
+
+/// One edge-centre connector on a single side (a house's door side,
+/// a straight street's two ends).
+pub fn edge_connector(name: &'static str, target: &'static str,
+                      dir: Dir, width: i32, depth: i32) -> Connector {
+    edge_connectors(name, target, width, depth)
+        .into_iter().find(|c| c.dir == dir).unwrap()
 }
 
 /// Apply a processor list to a Bedrock block name at a world
@@ -467,9 +644,8 @@ mod tests {
             elements: vec![PoolElement::new(
                 "street".into(), 10, Projection::TerrainMatching)
                 .with_connectors({
-                    let mut c = edge_connectors("street", "streets",
-                                                2, 4);
-                    c.extend(edge_connectors("house", "houses", 3, 0)
+                    let mut c = edge_connectors("street", "streets", 5, 9);
+                    c.extend(edge_connectors("house", "houses", 5, 9)
                         .into_iter().filter(|k| {
                             matches!(k.dir, Dir::East | Dir::West)
                         }));
@@ -482,7 +658,7 @@ mod tests {
             elements: vec![PoolElement::new(
                 "house".into(), 10, Projection::TerrainMatching)
                 .with_connectors(edge_connectors(
-                    "house", "terminators", 3, 3))],
+                    "house", "terminators", 7, 7))],
         });
         pools.insert("terminators", TemplatePool {
             name: "terminators",
@@ -498,8 +674,7 @@ mod tests {
         let pools = village_pools();
         let start = PoolElement::new("center".into(), 1,
                                      Projection::TerrainMatching)
-            .with_connectors(edge_connectors("street", "streets",
-                                             4, 4));
+            .with_connectors(edge_connectors("street", "streets", 9, 9));
         let mut rng = PyRandom::new(42);
         let pieces = assemble(&pools, &start, 0, 64, 0, 0,
                               AssemblyConfig::default(), &mut rng,
@@ -528,14 +703,13 @@ mod tests {
         let pools = village_pools();
         let start = PoolElement::new("center".into(), 1,
                                      Projection::Rigid)
-            .with_connectors(edge_connectors("street", "streets",
-                                             4, 4));
+            .with_connectors(edge_connectors("street", "streets", 9, 9));
         let mut rng = PyRandom::new(7);
         let pieces = assemble(
             &pools, &start, 0, 64, 0, 0,
             AssemblyConfig { size: 1, max_distance: 80,
                              use_expansion_hack: false,
-                             max_pieces: 64 },
+                             min_base_y: None, max_pieces: 64 },
             &mut rng, &sizes, &mut |_, _| 64);
         // Depth 1 attaches terminators only, never streets/houses.
         assert!(pieces.iter().skip(1)
@@ -565,14 +739,13 @@ mod tests {
         let pools = village_pools();
         let start = PoolElement::new("center".into(), 1,
                                      Projection::Rigid)
-            .with_connectors(edge_connectors("street", "streets",
-                                             4, 4));
+            .with_connectors(edge_connectors("street", "streets", 9, 9));
         let mut rng = PyRandom::new(7);
         let pieces = assemble(
             &pools, &start, 0, 64, 0, 0,
             AssemblyConfig { size: 1, max_distance: 80,
                              use_expansion_hack: true,
-                             max_pieces: 64 },
+                             min_base_y: None, max_pieces: 64 },
             &mut rng, &sizes, &mut |_, _| 64);
         assert!(pieces.iter().all(|p| p.depth <= 1));
         assert!(pieces.iter().skip(1)
@@ -593,5 +766,66 @@ mod tests {
         let order = pool.trial_order(&mut rng);
         assert_eq!(order.len(), 2);
         assert!(order.contains(&0) && order.contains(&1));
+    }
+
+    #[test]
+    fn even_sized_pieces_attach_flush() {
+        // 10-wide parent + 8-wide child: old size/2 offsets left a
+        // one-block gap; edge-column offsets are flush both ways.
+        let east = edge_connector("s", "t", Dir::East, 10, 6);
+        assert_eq!(east.offset, (4, 0, 0));
+        let west = edge_connector("s", "t", Dir::West, 8, 6);
+        assert_eq!(west.offset, (-4, 0, 0));
+        // parent centre 0, bbox [-5,5); child centre =
+        // conn(4) + 1 - mate(-4) = 9, bbox [5,13): flush.
+        assert_eq!(bbox_of(0, 0, 10, 6).2, bbox_of(9, 0, 8, 6).0);
+        let south = edge_connector("s", "t", Dir::South, 10, 6);
+        assert_eq!(south.offset, (0, 0, 2));
+        let north = edge_connector("s", "t", Dir::North, 10, 6);
+        assert_eq!(north.offset, (0, 0, -3));
+    }
+
+    #[test]
+    fn terrain_matching_projects_at_junction_not_centre() {
+        let pools = village_pools();
+        let start = PoolElement::new("center".into(), 1,
+                                     Projection::TerrainMatching)
+            .with_connectors(edge_connectors("street", "streets",
+                                             9, 9));
+        let mut rng = PyRandom::new(3);
+        // Slope rising to the east: height = 64 + x/2.
+        let pieces = assemble(&pools, &start, 0, 64, 0, 0,
+                              AssemblyConfig::default(), &mut rng,
+                              &sizes, &mut |x, _| 64 + x / 2);
+        assert!(pieces.len() > 1);
+        for piece in &pieces[1..] {
+            // Base Y tracks terrain near the piece, never the
+            // far-away centre height of a big offset.
+            let centre_h = 64 + piece.cx / 2;
+            assert!((piece.base_y - centre_h).abs() <= 6,
+                    "{:?} centre_h {centre_h}", piece);
+        }
+    }
+
+    #[test]
+    fn min_base_y_and_slope_reject_pieces() {
+        let mut pools = village_pools();
+        // Houses refuse steep ground.
+        for e in &mut pools.get_mut("houses").unwrap().elements {
+            e.max_slope = Some(2);
+        }
+        let start = PoolElement::new("center".into(), 1,
+                                     Projection::TerrainMatching)
+            .with_connectors(edge_connectors("street", "streets",
+                                             9, 9));
+        let mut rng = PyRandom::new(3);
+        let pieces = assemble(
+            &pools, &start, 0, 64, 0, 0,
+            AssemblyConfig { min_base_y: Some(63),
+                             ..AssemblyConfig::default() },
+            &mut rng, &sizes, &mut |x, _| 64 + x);
+        assert!(pieces.iter().all(|p| p.template != "house"),
+                "steep houses placed: {:?}", pieces);
+        assert!(pieces.iter().skip(1).all(|p| p.base_y >= 63));
     }
 }

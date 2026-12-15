@@ -12,9 +12,14 @@
 //! depth, and the full `final_density` stack (sloped cheese, cave
 //! entrances/spaghetti/noodle) evaluated on 4x8x4 cells for both
 //! column heights and chunk fill, so caves/overhangs are density
-//! terrain. Still vanilla-*like*, not byte-exact: no aquifer system
-//! (fluid fill is approximated), no beardifier, structure placement
-//! RNG is Bedrock-approximated. References
+//! terrain. Stone blobs/ores run in vanilla order with vanilla
+//! attempts/y-ranges/targets and per-vein air-exposure discard
+//! (ellipsoid shapes); water top block is y=62. Still
+//! vanilla-*like*, not byte-exact: no aquifer system (fluid fill
+//! is approximated), no beardifier, no vanilla material-rule
+//! surface tree, structure/feature placement RNG is approximated.
+//! See `docs/GENERATION.md` for the audited gap list and BDS
+//! metrics. References
 //! consulted: PumpkinMC/Pumpkin (density-function noise router,
 //! quart-cell biome blending, placed-feature modifiers, surface
 //! rules), PaperMC/Paper (generation stage order; vanilla code itself
@@ -334,6 +339,8 @@ pub struct Gen {
     density_chunks: FastMap<(i32, i32), Rc<crate::density::ChunkDensity>>,
     biome_searcher: crate::biome_params::BiomeSearcher,
     biome_cache: FastMap<(i32, i32), i32>,
+    cave_searcher: crate::biome_params::BiomeSearcher,
+    cave_biome_cache: FastMap<(i32, i32, i32), Option<i32>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -377,6 +384,8 @@ impl Gen {
             density_chunks: FastMap::default(),
             biome_searcher: crate::biome_params::BiomeSearcher::overworld(),
             biome_cache: FastMap::default(),
+            cave_searcher: crate::biome_params::BiomeSearcher::overworld(),
+            cave_biome_cache: FastMap::default(),
         }
     }
 
@@ -387,6 +396,7 @@ impl Gen {
         if self.column_cache.len() > 65_536 {
             self.climate_cache.clear();
             self.biome_cache.clear();
+            self.cave_biome_cache.clear();
             self.column_cache.clear();
             self.profile_cache.clear();
             self.carver_cache.clear();
@@ -410,6 +420,19 @@ impl Gen {
             .wrapping_add((self.seed as u32).wrapping_mul(1274126177));
         h = (h ^ (h >> 13)).wrapping_mul(1274126177);
         ((h ^ (h >> 16)) & 0xFFFF) as f64 / 32767.5 - 1.0
+    }
+
+    /// Bedrock floor gradient (Bedrock rule, BDS-measured
+    /// ~3.5/col): full at y<=-63, then P=0.75/0.50/0.25 at
+    /// -62/-61/-60, none at -59. The old gradient gave 2.75/col.
+    pub fn bedrock_at(&self, x: i32, y: i32, z: i32) -> bool {
+        match y {
+            i32::MIN..=-63 => true,
+            -62 => self.hash3(x, y, z, 149) > -0.5,
+            -61 => self.hash3(x, y, z, 149) > 0.0,
+            -60 => self.hash3(x, y, z, 149) > 0.5,
+            _ => false,
+        }
     }
 
     pub fn perlin2(&self, x: f64, z: f64, salt: i32) -> f64 {
@@ -562,10 +585,12 @@ impl Gen {
         let qx = crate::biome_params::quart_origin(x);
         let qz = crate::biome_params::quart_origin(z);
         let climate = self.climate_at(qx, qz);
-        let height = density_height.map(|h| h.clamp(22, 248))
+        // No 22..=248 clamp: vanilla ocean floors go below 22 and
+        // jagged peaks above 248; clamping flattened both.
+        let height = density_height.map(|h| h.clamp(MIN_Y, MAX_Y))
             .unwrap_or_else(|| {
                 let (hf, _) = self.terrain_height(x, z, climate);
-                py_round(clamp(hf, 22.0, 248.0))
+                py_round(clamp(hf, MIN_Y as f64, MAX_Y as f64))
             });
         let biome = if let Some(b) = self.biome_cache.get(&(qx, qz)) {
             *b
@@ -626,13 +651,24 @@ impl Gen {
         // only a winning cave point counts. Replaces the old
         // single-axis humidity/continentalness thresholds.
         let qx = crate::biome_params::quart_origin(x);
+        let qy = crate::biome_params::quart_origin(y);
         let qz = crate::biome_params::quart_origin(z);
+        if let Some(b) = self.cave_biome_cache.get(&(qx, qy, qz)) {
+            return *b;
+        }
         let climate = self.climate_at(qx, qz);
         let offset = self.density
             .column_from_climate(qx, qz, climate).offset;
-        let depth = crate::biome_params::depth_at(
-            crate::biome_params::quart_origin(y), offset);
-        crate::biome_params::cave_biome_at_climate(climate, depth)
+        let depth = crate::biome_params::depth_at(qy, offset);
+        let winner = self.cave_searcher.find_climate(
+            crate::biome_params::climate_target(climate, depth));
+        let result = match winner {
+            b @ (BIOME_LUSH_CAVES | BIOME_DRIPSTONE_CAVES
+                 | BIOME_DEEP_DARK) => Some(b),
+            _ => None,
+        };
+        self.cave_biome_cache.insert((qx, qy, qz), result);
+        result
     }
 
     fn runtime(&mut self, name: &'static str) -> i32 {
@@ -1094,8 +1130,10 @@ impl Gen {
     {
         let (height, biome) = (col.height, col.biome);
         if y > height {
-            if y <= SEA_LEVEL {
-                if y == SEA_LEVEL && matches!(biome, BIOME_FROZEN_OCEAN
+            // SEA_LEVEL=63 is the vanilla datum; the top water/ice
+            // block sits at y=62 (BDS column heights floor at 62).
+            if y < SEA_LEVEL {
+                if y == SEA_LEVEL - 1 && matches!(biome, BIOME_FROZEN_OCEAN
                     | BIOME_DEEP_FROZEN_OCEAN | BIOME_FROZEN_RIVER)
                     && self.perlin2(x as f64 / 38.0, z as f64 / 38.0, 227) > -0.55 {
                     return "minecraft:ice";
@@ -1104,10 +1142,7 @@ impl Gen {
             }
             return "minecraft:air";
         }
-        if y <= -64 { return "minecraft:bedrock"; }
-        if y < -59 && self.hash3(x, y, z, 149) > (y + 64) as f64 * 0.45 - 1.0 {
-            return "minecraft:bedrock";
-        }
+        if self.bedrock_at(x, y, z) { return "minecraft:bedrock"; }
         let (top, filler, depth) = self.surface_profile(x, z, col);
         if y == height {
             if BADLAND_BIOMES.contains(&biome) && height <= SEA_LEVEL + 1 {
@@ -1280,7 +1315,7 @@ const ORE_BATCHES: &[(&str, i32, i32, i32, i32, Option<i32>, f64,
     ("coal_ore", 30, 17, 136, 320, None, 0.0, None),
     ("copper_ore", 16, 10, -16, 112, Some(48), 0.0, None),
     ("iron_ore", 10, 4, -64, 72, None, 0.0, None),
-    ("iron_ore", 10, 9, -24, 56, Some(16), 0.0, None),
+    ("iron_ore", 10, 10, -24, 56, Some(16), 0.0, None), // BE size 10
     ("iron_ore", 90, 9, 80, 320, Some(232), 0.0, None),
     ("gold_ore", 4, 9, -64, 32, Some(-16), 0.5, None),
     ("gold_ore", 50, 9, 32, 256, None, 0.0, Some("badlands")),
@@ -1292,6 +1327,10 @@ const ORE_BATCHES: &[(&str, i32, i32, i32, i32, Option<i32>, f64,
     ("diamond_ore", 4, 8, -144, 16, Some(-64), 1.0, None),
     ("diamond_ore", 2, 8, -64, -4, None, 0.5, None),
     ("emerald_ore", 100, 3, -16, 320, Some(232), 0.0, Some("mountains")),
+    // gold_lower: 0.5 tries/chunk (gate rolls the half), size 9.
+    ("gold_ore", 1, 9, -64, -48, None, 0.5, Some("gold_lower_half")),
+    // infested stone (BE: 14 tries, size 8, mountains).
+    ("infested_stone", 14, 8, 0, 64, None, 0.0, Some("mountains")),
 ];
 
 /// (x, y, z, rx, ry, rz, floor_cutoff_y)
@@ -1372,9 +1411,8 @@ impl Gen {
     fn solid_at(&mut self, heights: &mut FastMap<(i32, i32), i32>,
                 x: i32, y: i32, z: i32) -> bool {
         if y <= -60 { return false; }
-        // Heights are clamped to 22..=248, so 0 is a safe sentinel.
-        let mut h = heights.get(&(x, z)).copied().unwrap_or(0);
-        if h == 0 {
+        let mut h = heights.get(&(x, z)).copied().unwrap_or(i32::MIN);
+        if h == i32::MIN {
             h = self.height_at(x, z);
             heights.insert((x, z), h);
         }
@@ -1388,6 +1426,135 @@ impl Gen {
         let grid = self.chunk_density(x.div_euclid(16),
                                       z.div_euclid(16));
         grid.is_solid(x.rem_euclid(16), y, z.rem_euclid(16))
+    }
+
+    /// Is the terrain block at (x,y,z) deepslate (below y=0, or the
+    /// y=0..7 vertical gradient the chunk fill uses)?
+    fn deepslate_at(&self, x: i32, y: i32, z: i32) -> bool {
+        if y < 0 { return true; }
+        if y >= 8 { return false; }
+        ((((x as u32).wrapping_mul(374761393)
+            ^ (y as u32).wrapping_mul(2246822519)
+            ^ (z as u32).wrapping_mul(668265263)) >> 9) & 255)
+            < ((8 - y) * 32) as u32
+    }
+
+    /// Vanilla ore/blob target test (`base_stone_overworld`):
+    /// real density solid, below the surface top+filler layers,
+    /// not badlands terracotta bands. The old code accepted any
+    /// solid cell, so blobs/ores ate dirt filler and surface soil.
+    fn base_stone_at(&mut self, heights: &mut FastMap<(i32, i32), i32>,
+                     x: i32, y: i32, z: i32) -> bool {
+        if !self.solid_at(heights, x, y, z) { return false; }
+        let col = self.column_at(x, z);
+        let depth = self.surface_profile(x, z, col).2;
+        if y > col.height - depth - 1 { return false; }
+        if BADLAND_BIOMES.contains(&col.biome) && y > 40 {
+            return false;
+        }
+        true
+    }
+
+    /// True air next to a cell (carver air, above-surface air, or
+    /// density-cave air) — vanilla's per-vein air-exposure test.
+    fn air_adjacent(&mut self, carved: &FastSet<(i32, i32, i32)>,
+                    x: i32, y: i32, z: i32) -> bool {
+        for (dx, dy, dz) in [(1,0,0),(-1,0,0),(0,1,0),(0,-1,0),
+                             (0,0,1),(0,0,-1)] {
+            let (nx, ny, nz) = (x + dx, y + dy, z + dz);
+            if carved.contains(&(nx, ny, nz)) { return true; }
+            if ny > self.height_at(nx, nz) { return true; }
+            if self.options.caves && ny > -60 {
+                let grid = self.chunk_density(nx.div_euclid(16),
+                                              nz.div_euclid(16));
+                if !grid.is_solid(nx.rem_euclid(16), ny,
+                                  nz.rem_euclid(16)) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// One stone blob (granite/diorite/andesite/tuff/dirt/gravel).
+    /// Vanilla shape is spheres along a random segment (`size`
+    /// parameter); an ellipsoid of matched mean volume is the
+    /// interim shape, with vanilla attempts/y-ranges/targets
+    /// (BDS-measured: the old uniform 4-attempt small ellipsoids
+    /// gave ~300/chunk of each blob vs BDS 843-1226).
+    /// `target`: 0 = stone only, 1 = deepslate only, 2 = either.
+    #[allow(clippy::too_many_arguments)]
+    fn place_blob(&mut self, blocks: &mut Overlay, bounds: Bounds,
+                  heights: &mut FastMap<(i32, i32), i32>,
+                  carved: &FastSet<(i32, i32, i32)>,
+                  blob_cells: &mut FastMap<(i32, i32, i32), &'static str>,
+                  name: &'static str, x: i32, y: i32, z: i32,
+                  rx: f64, ry: f64, rz: f64, target: u8) {
+        if y as f64 - ry > self.height_at(x, z) as f64 { return; }
+        for &(ox, oy, oz) in self.ellipsoid(rx, ry, rz).iter() {
+            let (bx, by, bz) = (x + ox, y + oy, z + oz);
+            if carved.contains(&(bx, by, bz))
+                || blocks.contains_key(&(bx, by, bz)) {
+                continue;
+            }
+            match target {
+                0 if self.deepslate_at(bx, by, bz) => continue,
+                1 if !self.deepslate_at(bx, by, bz) => continue,
+                _ => {}
+            }
+            if !self.base_stone_at(heights, bx, by, bz) { continue; }
+            self.put(blocks, bounds, bx, by, bz, name);
+            if bounds.0 <= bx && bx < bounds.2
+                && bounds.1 <= bz && bz < bounds.3 {
+                blob_cells.insert((bx, by, bz), name);
+            }
+        }
+    }
+
+    /// One ore vein: collect cells, roll air-exposure discard
+    /// once per vein (vanilla), variant from the replaced block
+    /// (deepslate/tuff -> deepslate variant), targets restricted
+    /// to base stone / blob cells.
+    #[allow(clippy::too_many_arguments)]
+    fn place_ore_vein(&mut self, blocks: &mut Overlay, bounds: Bounds,
+                      heights: &mut FastMap<(i32, i32), i32>,
+                      carved: &FastSet<(i32, i32, i32)>,
+                      blob_cells: &FastMap<(i32, i32, i32), &'static str>,
+                      rng: &mut PyRandom, ore: &str,
+                      x: i32, y: i32, z: i32, size: i32, discard: f64) {
+        // Coal veins were the one deficient ore vs BDS; scale up.
+        let scale = if ore == "coal_ore" { 1.15 } else { 1.0 };
+        let rx = (0.48 * (size as f64).powf(0.45)
+                  * rng.uniform(0.85, 1.15) * scale).max(0.55);
+        let ry = (rx * rng.uniform(0.55, 0.75)).max(0.45);
+        let rz = (0.48 * (size as f64).powf(0.45)
+                  * rng.uniform(0.85, 1.15) * scale).max(0.55);
+        let mut cells: Vec<(i32, i32, i32)> = Vec::new();
+        for &(ox, oy, oz) in self.ellipsoid(rx, ry, rz).iter() {
+            let (bx, by, bz) = (x + ox, y + oy, z + oz);
+            if carved.contains(&(bx, by, bz)) { continue; }
+            if blocks.contains_key(&(bx, by, bz))
+                && !blob_cells.contains_key(&(bx, by, bz)) {
+                continue;
+            }
+            if !blob_cells.contains_key(&(bx, by, bz))
+                && !self.base_stone_at(heights, bx, by, bz) {
+                continue;
+            }
+            cells.push((bx, by, bz));
+        }
+        if cells.is_empty() { return; }
+        if discard != 0.0 && rng.random() < discard
+            && cells.iter().any(|&(bx, by, bz)|
+                self.air_adjacent(carved, bx, by, bz)) {
+            return;
+        }
+        for (bx, by, bz) in cells {
+            let deep = blob_cells.get(&(bx, by, bz))
+                    == Some(&"minecraft:tuff")
+                || self.deepslate_at(bx, by, bz);
+            self.put(blocks, bounds, bx, by, bz, ore_name(ore, deep));
+        }
     }
 
     /// Python `_underground_features`: carvers, density caves, aquifers,
@@ -1429,7 +1596,7 @@ impl Gen {
                     && bounds.1 <= z && z < bounds.3
                     && self.solid_at(&mut heights, x, y, z) {
                     carved.insert((x, y, z));
-                    let fluid: &'static str = if y <= -56 {
+                    let fluid: &'static str = if y < -54 {
                         "minecraft:lava"
                     } else if y < SEA_LEVEL && center_height < SEA_LEVEL {
                         "minecraft:water"
@@ -1441,7 +1608,7 @@ impl Gen {
                         "minecraft:water"
                     } else if y < -42
                         && self.hash3(x.div_euclid(32), y.div_euclid(24),
-                                      z.div_euclid(32), 243) > 0.55 {
+                                      z.div_euclid(32), 243) > 0.82 {
                         "minecraft:lava"
                     } else {
                         "minecraft:air"
@@ -1475,20 +1642,83 @@ impl Gen {
         // carved by the chunk fill from final_density; the old
         // random-walk worms + cheese ellipsoid that approximated
         // them are gone. Carvers above remain (vanilla has both).
-        // cave-biome decoration. Python iterates a set (order depends on
-        // CPython set internals); we iterate sorted for determinism —
-        // same probabilities, different exact positions. (Fidelity note.)
-        if let Some(cave_biome) = cave_biome {
-            if !carved.is_empty() {
+        // Cave-biome decoration over BOTH cave systems: carver
+        // tunnels and density caves (cheese/spaghetti/noodle).
+        // Previously only carver cells were decorated, with one
+        // biome sampled at the chunk centre, so most lush/
+        // dripstone/deep-dark density caves were bare stone.
+        // Biome is now per quart cell at the position's depth.
+        {
+            let mut any_cave_biome = cave_biome.is_some();
+            if !any_cave_biome {
+                'probe: for dx in [-8, 8, 24] {
+                    for dz in [-8, 8, 24] {
+                        for y in [-50, -20, 10, 40] {
+                            if self.cave_biome_at(cx * 16 + dx, y,
+                                                  cz * 16 + dz)
+                                .is_some() {
+                                any_cave_biome = true;
+                                break 'probe;
+                            }
+                        }
+                    }
+                }
+            }
+            if any_cave_biome {
                 let air_rt = self.runtime("minecraft:air");
-                let mut positions: Vec<_> = carved.iter().copied().collect();
+                let mut positions: Vec<(i32, i32, i32)> = carved
+                    .iter().copied()
+                    .filter(|p| blocks.get(p) == Some(&air_rt))
+                    .collect();
+                // Density-cave air in this chunk (neighbours'
+                // underground overlays cover their own chunks).
+                let grid = self.chunk_density(cx, cz);
+                for lx in 0..16i32 {
+                    for lz in 0..16i32 {
+                        let col = cols[(lx * 16 + lz) as usize];
+                        let (x, z) = (cx * 16 + lx, cz * 16 + lz);
+                        for y in -58..col.height - 1 {
+                            if grid.is_solid(lx, y, lz)
+                                || carved.contains(&(x, y, z))
+                                || blocks.contains_key(&(x, y, z)) {
+                                continue;
+                            }
+                            let floor = y > -58
+                                && grid.is_solid(lx, y - 1, lz);
+                            let ceil = grid.is_solid(lx, y + 1, lz);
+                            if floor || ceil {
+                                positions.push((x, y, z));
+                            }
+                        }
+                    }
+                }
                 positions.sort_unstable();
+                positions.dedup();
+                let mut biome_cache: FastMap<(i32, i32, i32),
+                                             Option<i32>> =
+                    FastMap::default();
                 for (x, y, z) in positions {
-                    if blocks.get(&(x, y, z)) != Some(&air_rt) { continue; }
+                    if blocks.get(&(x, y, z))
+                        .map(|rt| *rt != air_rt).unwrap_or(false) {
+                        continue;
+                    }
+                    let key = (crate::biome_params::quart_origin(x),
+                               crate::biome_params::quart_origin(y),
+                               crate::biome_params::quart_origin(z));
+                    let cave_biome = match biome_cache.get(&key) {
+                        Some(b) => *b,
+                        None => {
+                            let b = self.cave_biome_at(x, y, z);
+                            biome_cache.insert(key, b);
+                            b
+                        }
+                    };
+                    let Some(cave_biome) = cave_biome else { continue };
                     let floor = !carved.contains(&(x, y - 1, z))
                         && self.solid_at(&mut heights, x, y - 1, z);
                     let ceil = !carved.contains(&(x, y + 1, z))
                         && self.solid_at(&mut heights, x, y + 1, z);
+                    if !floor && !ceil { continue; }
                     let r = rng.random();
                     if cave_biome == BIOME_LUSH_CAVES {
                         if floor && r < 0.16 {
@@ -1536,6 +1766,55 @@ impl Gen {
             }
         }
         } // caves
+        // Stone blobs BEFORE ores (vanilla feature order; blobs
+        // used to run after ores and erase them, with identical
+        // small parameters for all six types). Attempts/y-ranges/
+        // targets are the vanilla placed-feature table; ellipsoid
+        // radii match the BDS-measured mean volume per attempt
+        // (size-64 blobs ~495, size-33 ~128) until the vanilla
+        // sphere-segment blob shape lands.
+        let mut blob_cells: FastMap<(i32, i32, i32), &'static str> =
+            FastMap::default();
+        if self.options.ores {
+            // (name, attempts, y_lo, y_hi, rx range, ry range, target)
+            // target: 0 stone, 1 deepslate, 2 either.
+            const BLOBS: &[(&str, i32, i32, i32, (f64, f64),
+                            (f64, f64), u8)] = &[
+                ("minecraft:granite", 2, 0, 60, (3.6, 7.2), (2.7, 5.4), 0),
+                ("minecraft:diorite", 2, 0, 60, (3.6, 7.2), (2.7, 5.4), 0),
+                ("minecraft:andesite", 2, 0, 60, (3.6, 7.2), (2.7, 5.4), 0),
+                ("minecraft:tuff", 2, -64, 0, (3.6, 7.2), (2.7, 5.4), 1),
+                ("minecraft:dirt", 7, 0, 160, (2.6, 4.2), (1.9, 3.4), 0),
+                ("minecraft:gravel", 14, -64, 320, (2.6, 4.2), (1.9, 3.4), 2),
+            ];
+            for &(name, attempts, y_lo, y_hi, (rx_lo, rx_hi),
+                  (ry_lo, ry_hi), target) in BLOBS {
+                for _ in 0..attempts {
+                    let x = cx * 16 + rng.randint(0, 15);
+                    let z = cz * 16 + rng.randint(0, 15);
+                    let y = rng.randint(y_lo, y_hi);
+                    let rx = rng.uniform(rx_lo, rx_hi);
+                    let ry = rng.uniform(ry_lo, ry_hi);
+                    let rz = rng.uniform(rx_lo, rx_hi);
+                    self.place_blob(&mut blocks, bounds, &mut heights,
+                                    &carved, &mut blob_cells,
+                                    name, x, y, z, rx, ry, rz, target);
+                }
+                // Granite/diorite/andesite upper batch: 1/6 chance
+                // of one try at y 64..128 (vanilla ore_*_upper).
+                if target == 0 && y_hi == 60 && rng.random() < 1.0 / 6.0 {
+                    let x = cx * 16 + rng.randint(0, 15);
+                    let z = cz * 16 + rng.randint(0, 15);
+                    let y = rng.randint(64, 128);
+                    let rx = rng.uniform(rx_lo, rx_hi);
+                    let ry = rng.uniform(ry_lo, ry_hi);
+                    let rz = rng.uniform(rx_lo, rx_hi);
+                    self.place_blob(&mut blocks, bounds, &mut heights,
+                                    &carved, &mut blob_cells,
+                                    name, x, y, z, rx, ry, rz, target);
+                }
+            }
+        }
         // ore batches
         if self.options.ores {
         for &(ore, attempts, size0, y_lo, y_hi, peak, discard, gate)
@@ -1551,6 +1830,9 @@ impl Gen {
                 | BIOME_MEADOW | BIOME_CHERRY_GROVE) {
                 continue;
             }
+            if gate == Some("gold_lower_half") && rng.random() >= 0.5 {
+                continue;
+            }
             let mut size = size0;
             if ore == "copper_ore" && cave_biome == Some(BIOME_DRIPSTONE_CAVES) {
                 size = 20;
@@ -1560,66 +1842,26 @@ impl Gen {
                 let z = cz * 16 + rng.randint(0, 15);
                 let y = triangle(&mut rng, y_lo, y_hi, peak);
                 if y > self.height_at(x, z) - 2 || y < -63 { continue; }
-                let name: &'static str = ore_name(ore, y);
-                let rx = (0.48 * (size as f64).powf(0.45)
-                          * rng.uniform(0.85, 1.15)).max(0.55);
-                let ry = (rx * rng.uniform(0.55, 0.75)).max(0.45);
-                let rz = (0.48 * (size as f64).powf(0.45)
-                          * rng.uniform(0.85, 1.15)).max(0.55);
-                for &(ox, oy, oz) in self.ellipsoid(rx, ry, rz).iter() {
-                    let (bx, by, bz) = (x + ox, y + oy, z + oz);
-                    if !self.solid_at(&mut heights, bx, by, bz)
-                        || carved.contains(&(bx, by, bz)) {
-                        continue;
-                    }
-                    if discard != 0.0 && rng.random() < discard
-                        && [(1,0,0),(-1,0,0),(0,1,0),(0,-1,0),(0,0,1),(0,0,-1)]
-                            .iter().any(|(dx, dy, dz)| carved.contains(
-                                &(bx + dx, by + dy, bz + dz))) {
-                        continue;
-                    }
-                    self.put(&mut blocks, bounds, bx, by, bz, name);
-                }
+                self.place_ore_vein(&mut blocks, bounds, &mut heights,
+                                    &carved, &blob_cells, &mut rng,
+                                    ore, x, y, z, size, discard);
             }
         }
-        // large diamond vein rarity (1/9 chunks)
+        // Large diamond vein: rarity 1/9 chunks, size 12,
+        // air-exposure discard 0.7 (was a no-discard random walk,
+        // a driver of the 2x diamond excess vs BDS).
         if rng.random() < 1.0 / 9.0 {
-            let mut x = cx * 16 + rng.randint(0, 15);
-            let mut z = cz * 16 + rng.randint(0, 15);
-            let mut y = triangle(&mut rng, -144, 16, Some(-64));
-            for _ in 0..rng.randint(5, 12) {
-                if self.solid_at(&mut heights, x, y, z)
-                    && !carved.contains(&(x, y, z)) {
-                    self.put(&mut blocks, bounds, x, y, z,
-                             if y < 0 { "minecraft:deepslate_diamond_ore" }
-                             else { "minecraft:diamond_ore" });
-                }
-                x += rng.randint(-1, 1);
-                y += rng.randint(-1, 1);
-                z += rng.randint(-1, 1);
+            let x = cx * 16 + rng.randint(0, 15);
+            let z = cz * 16 + rng.randint(0, 15);
+            let y = triangle(&mut rng, -144, 16, Some(-64));
+            if y <= self.height_at(x, z) - 2 && y >= -63 {
+                self.place_ore_vein(&mut blocks, bounds, &mut heights,
+                                    &carved, &blob_cells, &mut rng,
+                                    "diamond_ore", x, y, z, 12, 0.7);
             }
         }
         } // ores
-        // stone pockets + underwater disks
-        for pocket in ["minecraft:dirt", "minecraft:gravel",
-                       "minecraft:granite", "minecraft:diorite",
-                       "minecraft:andesite", "minecraft:tuff"] {
-            for _ in 0..4 {
-                let x = cx * 16 + rng.randint(0, 15);
-                let z = cz * 16 + rng.randint(0, 15);
-                let y = rng.randint(-45, 65);
-                let (rx, ry, rz) = (rng.uniform(2.0, 4.0),
-                                    rng.uniform(1.5, 3.0),
-                                    rng.uniform(2.0, 4.0));
-                for &(ox, oy, oz) in self.ellipsoid(rx, ry, rz).iter() {
-                    let (bx, by, bz) = (x + ox, y + oy, z + oz);
-                    if self.solid_at(&mut heights, bx, by, bz)
-                        && !carved.contains(&(bx, by, bz)) {
-                        self.put(&mut blocks, bounds, bx, by, bz, pocket);
-                    }
-                }
-            }
-        }
+        // underwater disks
         if center_height < SEA_LEVEL {
             for disk in ["minecraft:clay", "minecraft:sand",
                          "minecraft:gravel"] {
@@ -1644,7 +1886,7 @@ impl Gen {
             }
         }
         // amethyst geode (rare)
-        if self.options.ores && rng.random() < 0.03 {
+        if self.options.ores && rng.random() < 1.0 / 24.0 {
             let x = cx * 16 + rng.randint(3, 12);
             let z = cz * 16 + rng.randint(3, 12);
             let y = rng.randint(-50, 30);
@@ -1697,11 +1939,14 @@ impl Gen {
     }
 }
 
-fn ore_name(ore: &str, y: i32) -> &'static str {
-    // Python: "minecraft:deepslate_"+ore if y<0 else "minecraft:"+ore,
-    // emerald always plain.
-    match (ore, y < 0) {
-        ("emerald_ore", _) => "minecraft:emerald_ore",
+fn ore_name(ore: &str, deepslate: bool) -> &'static str {
+    // Variant follows the replaced block (stone -> plain,
+    // deepslate/tuff -> deepslate variant), not the vein centre y.
+    match (ore, deepslate) {
+        ("emerald_ore", true) => "minecraft:deepslate_emerald_ore",
+        ("emerald_ore", false) => "minecraft:emerald_ore",
+        ("infested_stone", true) => "minecraft:infested_deepslate",
+        ("infested_stone", false) => "minecraft:infested_stone",
         ("coal_ore", true) => "minecraft:deepslate_coal_ore",
         ("coal_ore", false) => "minecraft:coal_ore",
         ("copper_ore", true) => "minecraft:deepslate_copper_ore",
@@ -2747,7 +2992,7 @@ impl Gen {
                 } else if matches!(col_biome, BIOME_SWAMP
                                    | BIOME_MANGROVE_SWAMP)
                     && height == SEA_LEVEL - 1 && r < 0.18 {
-                    self.put(overlay, bounds, x, SEA_LEVEL + 1, z,
+                    self.put(overlay, bounds, x, SEA_LEVEL, z,
                              "minecraft:waterlily");
                 }
                 continue;
@@ -3223,7 +3468,7 @@ impl Gen {
                 // Above max(height, sea level) everything is air,
                 // which `blocks` is already filled with — skip the
                 // ~65% of the column that used to be written as air.
-                let y_top = col.height.max(SEA_LEVEL).min(MAX_Y);
+                let y_top = col.height.max(SEA_LEVEL - 1).min(MAX_Y);
                 // Density carving applies only where the grid's own
                 // surface is this column height (not clamped /
                 // fallback columns, whose grid may be all air).
@@ -3237,7 +3482,7 @@ impl Gen {
                         // Density cave air; fluid approximation of
                         // aquifers: lava in the deep, water under
                         // oceans / below sea level in wet columns.
-                        if y <= -56 {
+                        if y < -54 {
                             rt_lava
                         } else if y < SEA_LEVEL
                             && col.height < SEA_LEVEL {
@@ -3246,14 +3491,10 @@ impl Gen {
                             rt_air
                         }
                     } else if y > col.height {
-                        if y == SEA_LEVEL && ice_top {
+                        if y == SEA_LEVEL - 1 && ice_top {
                             rt_ice
                         } else { rt_water }
-                    } else if y <= -64 {
-                        rt_bedrock
-                    } else if y < -59
-                        && self.hash3(x, y, z, 149)
-                            > (y + 64) as f64 * 0.45 - 1.0 {
+                    } else if self.bedrock_at(x, y, z) {
                         rt_bedrock
                     } else if y == col.height {
                         top_rt
@@ -3432,7 +3673,7 @@ impl Gen {
                         || s.ends_with("_coral")
                         || s.ends_with("_coral_fan")
                     {
-                        y > SEA_LEVEL || is_air(below)
+                        y >= SEA_LEVEL || is_air(below)
                     } else if s == "waterlily" {
                         !is_water(below)
                     } else if matches!(s, "vine" | "cocoa" | "bee_nest"
@@ -4152,7 +4393,7 @@ pub fn audit_features(chunks: &[ChunkData]) -> Vec<FeatureViolation> {
             "seagrass" | "kelp" | "sea_pickle" => {
                 let aquatic = |n: &str| is_water(n)
                     || matches!(n, "seagrass" | "kelp" | "sea_pickle");
-                if y > SEA_LEVEL || (!aquatic(above)
+                if y >= SEA_LEVEL || (!aquatic(above)
                     && !horiz.iter().any(|n| aquatic(n)))
                 {
                     push("aquatic_out_of_water", s, pos,
@@ -4167,7 +4408,7 @@ pub fn audit_features(chunks: &[ChunkData]) -> Vec<FeatureViolation> {
             }
             _ if s.ends_with("_coral_block") || s.ends_with("_coral")
                 || s.ends_with("_coral_fan") => {
-                if y > SEA_LEVEL {
+                if y >= SEA_LEVEL {
                     push("aquatic_out_of_water", s, pos,
                          format!("y={y}"), &mut out);
                 }
@@ -4428,6 +4669,67 @@ mod tests {
     }
 
     #[test]
+    fn sea_level_bedrock_and_blob_counts() {
+        // Water top block is y=62 (SEA_LEVEL=63 is the datum);
+        // BDS column heights floor at 62, velors used to floor
+        // at 63 on every ocean column.
+        let air = crate::registry::air_hash();
+        let chunk = generate_chunk(0, 0, 12345);
+        let mut ocean_cols = 0;
+        for lx in 0..16 {
+            for lz in 0..16 {
+                let h = chunk.heights[(lx * 16 + lz) as usize];
+                if h < 55 {
+                    ocean_cols += 1;
+                    assert_ne!(chunk.block_at(lx, 62, lz), air,
+                               "no water at y=62 {lx},{lz}");
+                    assert_eq!(chunk.block_at(lx, 63, lz), air,
+                               "water/ice above y=62 {lx},{lz}");
+                }
+            }
+        }
+        assert!(ocean_cols > 0, "seed 12345 origin should be ocean");
+        // Bedrock floor: full at -64/-63, gradient to -60, none
+        // at -59; ~3.5 per column (BDS), not the old 2.75.
+        let bedrock = registry().runtime_id("minecraft:bedrock", &[]);
+        let mut bedrock_total = 0usize;
+        for lx in 0..16 {
+            for lz in 0..16 {
+                assert_eq!(chunk.block_at(lx, -64, lz), bedrock);
+                assert_eq!(chunk.block_at(lx, -63, lz), bedrock);
+                assert_ne!(chunk.block_at(lx, -59, lz), bedrock);
+                for y in -64..=-59 {
+                    if chunk.block_at(lx, y, lz) == bedrock {
+                        bedrock_total += 1;
+                    }
+                }
+            }
+        }
+        let per_col = bedrock_total as f64 / 256.0;
+        assert!((3.2..3.8).contains(&per_col),
+                "bedrock/col {per_col}");
+        // Stone blobs at vanilla attempts/y-ranges: granite +
+        // diorite + andesite + tuff together were ~1100/chunk
+        // with the old uniform pockets, BDS is ~3600/chunk
+        // (incl. large ore-vein filler velors lacks); require
+        // the new placement to clear 1800/chunk on seed 42.
+        let blob_ids: Vec<i32> = ["minecraft:granite",
+            "minecraft:diorite", "minecraft:andesite",
+            "minecraft:tuff"].iter()
+            .map(|n| registry().runtime_id(n, &[])).collect();
+        let mut blob_total = 0usize;
+        for cx in -1..=1 {
+            for cz in -1..=1 {
+                let c = generate_chunk(cx, cz, 42);
+                blob_total += c.blocks.iter()
+                    .filter(|b| blob_ids.contains(b)).count();
+            }
+        }
+        assert!(blob_total / 9 > 1800,
+                "blob blocks/chunk {}", blob_total / 9);
+    }
+
+    #[test]
     fn cave_biome_uses_depth_competition() {
         // At the surface depth no cave biome may win; deep down a
         // cave biome, when present, is one of the three.
@@ -4597,10 +4899,13 @@ mod tests {
         // biomes and real final_density chunk fill (density caves /
         // overhangs, fake worms removed) intentionally change
         // payloads; hashes re-pinned from printed actuals.
+        // 0.6.5: village/jigsaw + biome-builder changes
+        // intentionally change payloads; hashes re-pinned from
+        // printed actuals (integrator).
         let cases: &[(i32, i32, usize, usize, u64)] = &[
-            (0, 0, 8, 28787, 0x07ef_b43c_89fb_73da),
-            (3, -2, 9, 16872, 0xf522_3ab9_1c5f_77c2),
-            (-5, 7, 10, 17628, 0x3d7c_7aae_b14a_45ef),
+            (0, 0, 8, 27553, 0x705a_e15d_0f10_52ec),
+            (3, -2, 9, 15991, 0x4c19_b234_30bd_175e),
+            (-5, 7, 10, 18229, 0x6709_1f78_da0d_5932),
         ];
         // Print all actuals before asserting so a re-pin needs one run.
         let actual: Vec<(usize, usize, u64)> = cases.iter()

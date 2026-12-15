@@ -1,3 +1,15 @@
+# velors v0.6.5
+
+Black-screen join fix made permanent (heavy join packets staggered
+after spawn, ~3s apart — creative menu/recipes/commands appear a
+few seconds after joining), village/jigsaw structure fixes, mob AI
+expanded to 81 mobs, and item mechanics wired: absorption hearts,
+lingering clouds, item-on-entity (name tag/saddle/lead/armor/dye/
+shear/milk/bucket-catch/tame), elytra glide + firework boost,
+bundle basics, redstone basics (lever/button -> wire ->
+dispenser/dropper/TNT with fuse). Known limits in CHANGELOG.
+Candidate for real-client phone test.
+
 # velors v0.6.4
 
 Black-screen join fix, round 2: spawn-area chunks pre-generated in
