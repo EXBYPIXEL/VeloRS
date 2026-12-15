@@ -1098,6 +1098,14 @@ struct DimState {
     items: Vec<ItemEntity>,
     projectiles: Vec<Projectile>,
     xp_orbs: Vec<XpOrb>,
+    /// Active raid (Horizon raid state machine in entities.rs,
+    /// adapted LGPL-3.0-or-later; see NOTICE.md). Was previously
+    /// never stored or ticked, so raids could not happen at all.
+    raid: Option<entities::Raid>,
+    raid_boss_shown: bool,
+    /// Lingering potion clouds: (cloud, pos, effect, amplifier, ticks).
+    clouds: Vec<(inventory::items::LingeringCloud, [f64; 3],
+                 String, i32, i64)>,
 }
 
 /// A block container a player currently has open (server.rs-side
@@ -1194,6 +1202,8 @@ struct Game {
     /// Delayed block-state resets (button un-press): (due tick, pos,
     /// dimension, state key). 0.6.1 item-interaction wiring.
     pending_block_resets: Vec<(u64, BlockPos, i32, String)>,
+    /// Primed TNT: (explode tick, pos, dim). Fuse 80t, power 4.
+    pending_explosions: Vec<(u64, [f64; 3], i32)>,
     storage_data: Vec<(String, Vec<(String, String)>)>,
     tick_rate: f64,
     tick_frozen: bool,
@@ -1338,6 +1348,7 @@ impl Game {
             forceload_chunks: HashSet::new(),
             scheduled: Vec::new(),
             pending_block_resets: Vec::new(),
+            pending_explosions: Vec::new(),
             storage_data: Vec::new(),
             tick_rate: cfg.tick_rate,
             tick_frozen: false,
@@ -2206,14 +2217,19 @@ impl Game {
         };
         player.sync_state();
         let state = &player.state;
+        let _ = &names;
+        // Black-screen fix (permanent, EXBY testD/E 2026-12-15):
+        // heavy packets AvailableCommands (~94KB), CreativeContent
+        // (~35KB), PlayerList (~19KB skin) and CraftingData (~115KB)
+        // are NOT in the pre-spawn burst; they are sent stepwise
+        // after PLAYER_SPAWN, one every ~3s (tick_join_packets).
+        // Packet contents were proven fine; the simultaneous burst
+        // during join left the phone client on the black screen.
         let mut packets = vec![
             start_game_packet(state, &world),
             available_actor_identifiers_packet(),
             biome_definition_list_packet(),
             update_attributes_packet(state),
-            available_commands_packet(
-                &commands::available_commands_def_with(
-                    &names, self.plugins.command_defs())),
             update_abilities_packet(state),
             update_adventure_settings_packet(&AdventureSettings::default()),
             set_actor_data_packet(state),
@@ -2224,11 +2240,6 @@ impl Game {
         packets.extend(ui_inventory_packets(state));
         packets.push(mob_equipment_packet(state));
         packets.push(player_hotbar_packet(state));
-        packets.push(creative_content_packet());
-        // CraftingData (~115KB recipe book) is sent after
-        // PLAYER_SPAWN (see send_chunks): in the pre-spawn burst it
-        // stalls the client on the black loading screen.
-        packets.push(player_list_packet(state));
         packets.push(set_time_packet(world.time_of_day));
         packets.push(set_spawn_position_packet(world.spawn));
         player.send_batch(packets);
@@ -2252,15 +2263,12 @@ impl Game {
             player.chunks_sent = true;
             player.spawned = true;
             player.send_packet(play_status_packet(3)); // PLAYER_SPAWN
-            // Full recipe book after spawn (see pre-spawn note).
-            player.send_packet(crafting_data_packet());
-            // Own skin again right after PLAYER_SPAWN (and again at
-            // SetLocalPlayerAsInitialized): the pre-spawn PlayerList
-            // copy can be dropped before the local player exists,
-            // leaving the default skin until the pause menu.
-            player.sync_state();
-            let skin_pkt = player_list_packet(&player.state);
-            player.send_packet(skin_pkt);
+            // Heavy join packets stepwise after spawn (testE):
+            // AvailableCommands, CreativeContent, PlayerList (own
+            // skin), CraftingData — one every ~3s.
+            player.join_step = Some(0);
+            player.join_next_at =
+                Some(Instant::now() + Duration::from_secs(3));
             log_line(format!(
                 "[+] spawning {} at {:?}, streaming chunks",
                 player.username(),
@@ -2408,8 +2416,16 @@ impl Game {
         // it. SetLocalPlayerAsInitialized is the first moment the
         // local player is guaranteed to exist. (No AddPlayer to
         // self: the local player is created by StartGame.)
-        if let Some(player) = self.players.get(&addr) {
-            player.send_packet(newcomer_packets[0].clone());
+        // While the staggered join packets are still pending, the
+        // PlayerList step sends the own-skin entry; an extra copy
+        // here would re-create the burst. After the steps finish
+        // this resend keeps the skin fix.
+        if self.players.get(&addr)
+            .map(|p| p.join_step.is_none()).unwrap_or(false)
+        {
+            if let Some(player) = self.players.get(&addr) {
+                player.send_packet(newcomer_packets[0].clone());
+            }
         }
         // Existing players <-> newcomer see each other (same dimension).
         let others: Vec<SocketAddr> = self
@@ -2640,7 +2656,8 @@ impl Game {
     fn handle_auth_input(&mut self, addr: SocketAddr, payload: &[u8]) {
         let allow_flight = self.config().allow_flight
             || self.players.get(&addr)
-                .map(|p| p.state.gamemode != 0).unwrap_or(true);
+                .map(|p| p.state.gamemode != 0 || p.gliding)
+                .unwrap_or(true);
         let inp = match parse_player_auth_input(payload) {
             Ok(inp) => inp,
             Err(e) => {
@@ -2697,6 +2714,21 @@ impl Game {
                 player.sync_state();
                 let pkt = update_attributes_packet(&player.state);
                 player.send_packet(pkt);
+            }
+        }
+        // Elytra: jump while airborne with elytra on chest starts
+        // gliding; landing stops it (tick_world glide step).
+        if auth_flag(flags, FLAG_START_JUMPING) {
+            if let Some(player) = self.players.get_mut(&addr) {
+                let elytra = player.inv.armor.get(1)
+                    .and_then(|s| s.as_ref())
+                    .map(|s| s.name.as_str())
+                    == Some("minecraft:elytra");
+                if elytra && !player.state.on_ground
+                    && !player.state.flying
+                {
+                    player.gliding = true;
+                }
             }
         }
         if auth_flag(flags, FLAG_START_FLYING) {
@@ -4026,10 +4058,19 @@ impl Game {
             return 0;
         }
         let mut delivered = 0;
+        // crafting_preview caps repeat crafts to what the grid can
+        // actually produce (shift-click / recipe book).
+        let max_crafts = if src.container_id == 14 {
+            let grid = self.craft_grid(addr, open);
+            crafting::crafting_preview(&grid)
+                .map(|(_, _, times)| times).unwrap_or(0)
+        } else {
+            64
+        };
         // Repeat crafts while the client asked for more than one
         // output stack (shift-click sends one request per craft
         // usually; cap the loop regardless).
-        for _ in 0..64 {
+        for _ in 0..max_crafts.min(64) {
             if delivered >= count.max(1) && delivered > 0 {
                 break;
             }
@@ -7967,6 +8008,184 @@ impl Game {
         }
     }
 
+    /// Prime TNT: remove block, explode after the vanilla fuse.
+    fn prime_tnt(&mut self, pos: BlockPos, dim: i32) {
+        self.set_block_named(pos, dim, "minecraft:air");
+        self.pending_explosions.push((
+            self.total_ticks
+                + inventory::items::TNT_FUSE_TICKS as u64,
+            [pos.0 as f64 + 0.5, pos.1 as f64 + 0.5,
+             pos.2 as f64 + 0.5], dim));
+    }
+
+    /// Redstone basics: lever/button power propagates through
+    /// adjacent redstone wire (items::propagate_wire, decay 1/wire)
+    /// and triggers dispenser/dropper/TNT touching a powered cell.
+    /// No repeater/comparator/piston execution yet (honest limit).
+    fn redstone_trigger(&mut self, source: BlockPos, dim: i32) {
+        use std::collections::HashSet;
+        let mut wires: HashSet<(i32, i32, i32)> = HashSet::new();
+        for dx in -16..=16 {
+            for dy in -4..=4 {
+                for dz in -16..=16 {
+                    let p = (source.0 + dx, source.1 + dy,
+                             source.2 + dz);
+                    if self.world.block_name(p.0, p.1, p.2, dim)
+                        == "minecraft:redstone_wire"
+                    {
+                        wires.insert(p);
+                    }
+                }
+            }
+        }
+        let powered = inventory::items::propagate_wire(
+            &[(source, 15)], &wires);
+        let mut cells: Vec<BlockPos> = vec![source];
+        cells.extend(powered.keys().copied());
+        let mut targets: Vec<BlockPos> = Vec::new();
+        for c in cells {
+            for d in [(1,0,0),(-1,0,0),(0,1,0),(0,-1,0),
+                      (0,0,1),(0,0,-1)] {
+                let p = (c.0 + d.0, c.1 + d.1, c.2 + d.2);
+                let name = self.world.block_name(p.0, p.1, p.2, dim);
+                let short = name.rsplit(':').next().unwrap_or(&name);
+                if matches!(short, "dispenser" | "dropper" | "tnt")
+                    && !targets.contains(&p)
+                {
+                    targets.push(p);
+                }
+            }
+        }
+        for p in targets {
+            let name = self.world.block_name(p.0, p.1, p.2, dim);
+            let short = name.rsplit(':').next().unwrap_or(&name)
+                .to_string();
+            match short.as_str() {
+                "tnt" => self.prime_tnt(p, dim),
+                "dispenser" | "dropper" => {
+                    self.dispense_from(p, dim, &short)
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// One dispenser/dropper shot (containers::dispense_one +
+    /// items::dispenser_action). Facing: +Z front approximation
+    /// (block facing state not decoded yet).
+    fn dispense_from(&mut self, pos: BlockPos, dim: i32, short: &str) {
+        use inventory::items::DispenserAction;
+        let kind = if short == "dropper" {
+            ContainerKind::Dropper
+        } else {
+            ContainerKind::Dispenser
+        };
+        let cpos = containers::BlockPos::new(dim, pos.0, pos.1, pos.2);
+        let seed = self.total_ticks.wrapping_mul(2654435761)
+            ^ (pos.0 as u64) << 16 ^ (pos.2 as u64);
+        let shot = {
+            let e = self.containers.get_or_create(kind, cpos);
+            e.dispense_one(seed)
+        };
+        let Some((stack, action)) = shot else { return };
+        let front = [pos.0 as f64 + 0.5, pos.1 as f64 + 0.5,
+                     pos.2 as f64 + 1.5];
+        match action {
+            DispenserAction::ShootArrow
+            | DispenserAction::ShootFirework
+            | DispenserAction::ThrowPotion
+            | DispenserAction::ThrowEggSnowball
+            | DispenserAction::ThrowXpBottle
+            | DispenserAction::ThrowWindCharge => {
+                let kind_name = match action {
+                    DispenserAction::ShootArrow => "minecraft:arrow",
+                    DispenserAction::ShootFirework =>
+                        "minecraft:firework_rocket",
+                    DispenserAction::ThrowEggSnowball => {
+                        if stack.name.contains("egg") {
+                            "minecraft:egg"
+                        } else { "minecraft:snowball" }
+                    }
+                    DispenserAction::ThrowXpBottle =>
+                        "minecraft:xp_bottle",
+                    DispenserAction::ThrowWindCharge =>
+                        "minecraft:wind_charge",
+                    _ => stack.name.as_str(),
+                }.to_string();
+                let id = self.next_runtime_id();
+                let mut proj = Projectile::new(
+                    id, &kind_name, front, [0.0, 0.1, 1.5],
+                    None, 9.0, dim);
+                proj.dimension = dim;
+                if action == DispenserAction::ThrowPotion {
+                    let form = if stack.name.contains("lingering") {
+                        inventory::items::PotionForm::Lingering
+                    } else {
+                        inventory::items::PotionForm::Splash
+                    };
+                    proj.effect = inventory::items::
+                        potion_kind_from_aux(stack.meta)
+                        .and_then(inventory::items::potion_def)
+                        .and_then(|d| d.effect.map(|e| (
+                            e.to_string(), d.amplifier,
+                            inventory::items::potion_duration_ticks(
+                                &d, form))));
+                }
+                let packet = add_actor_packet(&proj.actor_state());
+                self.dims[dim_idx(dim)].projectiles.push(proj);
+                self.broadcast(packet, None, Some(dim));
+            }
+            DispenserAction::Ignite => {
+                let p = (pos.0, pos.1, pos.2 + 1);
+                if self.world.block_name(p.0, p.1, p.2, dim)
+                    == "minecraft:air"
+                {
+                    self.set_block_named(p, dim, "minecraft:fire");
+                }
+            }
+            DispenserAction::SpawnMob => {
+                if stack.name == "minecraft:tnt" {
+                    self.pending_explosions.push((
+                        self.total_ticks
+                            + inventory::items::TNT_FUSE_TICKS as u64,
+                        front, dim));
+                } else if let Some(mob) =
+                    inventory::gameplay::spawn_egg_entity(&stack.name)
+                {
+                    self.spawn_mob(&mob, front, dim,
+                        false, false, None, None);
+                }
+            }
+            DispenserAction::PlaceFluid => {
+                if let Some((Some(block), mob)) =
+                    inventory::items::bucket_empty(&stack.name)
+                {
+                    let p = (pos.0, pos.1, pos.2 + 1);
+                    self.set_block_named(p, dim, block);
+                    if let Some(mob) = mob {
+                        self.spawn_mob(mob, front, dim,
+                            false, false, None, None);
+                    }
+                }
+                // Empty bucket returns to the dispenser.
+                let e = self.containers.get_or_create(kind, cpos);
+                for slot in e.slots.iter_mut() {
+                    if slot.is_none() {
+                        *slot = Some(containers::Stack::new(
+                            "minecraft:bucket", 1));
+                        break;
+                    }
+                }
+            }
+            _ => {
+                self.spawn_item_entity(
+                    ItemStack::new(stack.name.clone(), stack.count,
+                        stack.meta),
+                    front, [0.0, 0.1, 0.2], 10, dim);
+            }
+        }
+    }
+
     /// Hand interaction with the clicked block itself (doors, beds,
     /// lever/button/repeater/comparator, cake, composter, cauldron,
     /// beehive, jukebox, berries/cocoa, respawn anchor, TNT).
@@ -8057,6 +8276,9 @@ impl Game {
                     let now = self.state_int_at(pos, dim, "open_bit");
                     self.set_block_state_int(
                         pos, dim, "open_bit", 1 - now);
+                    if now == 0 {
+                        self.redstone_trigger(pos, dim);
+                    }
                     true
                 } else if short.ends_with("_button") {
                     if self.state_int_at(
@@ -8069,6 +8291,7 @@ impl Game {
                         self.pending_block_resets.push((
                             self.total_ticks + pulse, pos, dim,
                             "button_pressed_bit".to_string()));
+                        self.redstone_trigger(pos, dim);
                     }
                     true
                 } else if short.contains("repeater") {
@@ -8087,11 +8310,7 @@ impl Game {
                     if held == Some("minecraft:flint_and_steel")
                         || held == Some("minecraft:fire_charge")
                     {
-                        self.set_block_named(pos, dim, "minecraft:air");
-                        self.explode(
-                            [pos.0 as f64 + 0.5, pos.1 as f64 + 0.5,
-                             pos.2 as f64 + 0.5],
-                            4.0, dim, true, None);
+                        self.prime_tnt(pos, dim);
                         if held == Some("minecraft:fire_charge") {
                             self.consume_one_held(addr);
                         } else {
@@ -9325,6 +9544,81 @@ impl Game {
                 self.throw_projectile(addr, "minecraft:xp_bottle", 0.7, 0.0);
                 true
             }
+            "minecraft:firework_rocket" => {
+                // Elytra boost while gliding; otherwise launch.
+                let gliding = self.players.get(&addr)
+                    .map(|p| p.gliding).unwrap_or(false);
+                self.consume_one_held(addr);
+                if gliding {
+                    let player = self.players.get_mut(&addr).unwrap();
+                    let look = player.look_vector();
+                    let v = player.state.velocity;
+                    let boosted = inventory::items::firework_boost(
+                        (v.0 as f64, v.1 as f64, v.2 as f64), look, 1);
+                    player.state.velocity = (boosted.0 as f32,
+                        boosted.1 as f32, boosted.2 as f32);
+                    let pkt = set_actor_motion_packet(
+                        player.runtime_id(), player.state.velocity);
+                    player.send_packet(pkt);
+                } else {
+                    self.throw_projectile(
+                        addr, "minecraft:firework_rocket", 1.0, 0.0);
+                }
+                true
+            }
+            "minecraft:bundle" => {
+                // Basic bundle: air-use inserts the first fitting
+                // inventory stack (bundle_fits weight), or empties
+                // one stored stack back when nothing fits / full.
+                // Contents are per-player (no stack NBT yet).
+                let weight: i32 = self.players.get(&addr)
+                    .map(|p| p.bundle_contents.iter().map(|s|
+                        inventory::items::bundle_weight_per_piece(
+                            max_stack_size(&s.name)) * s.count).sum())
+                    .unwrap_or(0);
+                let candidate = self.players.get(&addr).and_then(|p| {
+                    let held = p.inv.selected_slot % 9;
+                    p.inv.inventory.iter().enumerate()
+                        .find(|(i, s)| *i != held && s.as_ref()
+                            .map(|s| s.name != "minecraft:bundle")
+                            .unwrap_or(false))
+                        .and_then(|(i, s)| s.clone().map(|s| (i, s)))
+                });
+                let inserted = match candidate {
+                    Some((idx, stack)) => {
+                        let fits = inventory::items::bundle_fits(
+                            weight, &stack.name,
+                            max_stack_size(&stack.name), stack.count);
+                        if fits > 0 {
+                            let player =
+                                self.players.get_mut(&addr).unwrap();
+                            if fits >= stack.count {
+                                player.inv.inventory[idx] = None;
+                            } else if let Some(s) =
+                                &mut player.inv.inventory[idx]
+                            {
+                                s.count -= fits;
+                            }
+                            player.bundle_contents.push(
+                                ItemStack::new(stack.name.clone(),
+                                    fits, stack.meta));
+                            true
+                        } else { false }
+                    }
+                    None => false,
+                };
+                if !inserted {
+                    let out = self.players.get_mut(&addr)
+                        .and_then(|p| p.bundle_contents.pop());
+                    if let Some(stack) = out {
+                        self.give_or_drop(addr, stack);
+                    } else {
+                        self.send_text(addr, "Bundle is empty");
+                    }
+                }
+                self.sync_inventory(addr);
+                true
+            }
             "minecraft:fishing_rod" => {
                 let fishing = self.players.get(&addr).and_then(|p| p.fishing);
                 if let Some(hook_id) = fishing {
@@ -9336,13 +9630,27 @@ impl Game {
                 true
             }
             _ => {
-                if let Some((slot, _points)) = inventory::armor_info(&name) {
+                // Right-click equip: armor, elytra (chest), carved
+                // pumpkin / mob heads (helmet), shield/totem
+                // (offhand) via inventory::equip_slot.
+                if let Some(slot) = inventory::equip_slot(&name) {
                     let player = self.players.get_mut(&addr).unwrap();
                     let held_slot = player.inv.selected_slot % 9;
                     let held_stack = player.inv.inventory[held_slot].take();
-                    let old_armor = player.inv.armor[slot].take();
-                    player.inv.armor[slot] = held_stack;
-                    player.inv.inventory[held_slot] = old_armor;
+                    let old = if slot == 4 {
+                        if player.inv.offhand.is_empty() {
+                            player.inv.offhand.push(None);
+                        }
+                        player.inv.offhand[0].take()
+                    } else {
+                        player.inv.armor[slot].take()
+                    };
+                    if slot == 4 {
+                        player.inv.offhand[0] = held_stack;
+                    } else {
+                        player.inv.armor[slot] = held_stack;
+                    }
+                    player.inv.inventory[held_slot] = old;
                     player.inv.held_dirty = true;
                     self.sync_inventory(addr);
                     return true;
@@ -9832,6 +10140,23 @@ impl Game {
             };
             if dealt <= 0.0 {
                 return 0.0;
+            }
+            // Absorption hearts eat damage before health (void
+            // bypasses, vanilla). Golden apple / totem / effect
+            // grant the pool in apply_effect_player.
+            let dealt = if cause == "void" {
+                dealt
+            } else {
+                let (pool, to_health) = inventory::items::
+                    damage_through_absorption(player.absorption, dealt);
+                player.absorption = pool;
+                to_health
+            };
+            if dealt <= 0.0 {
+                player.sync_state();
+                let pkt = update_attributes_packet(&player.state);
+                player.send_packet(pkt);
+                return amount;
             }
             player.state.health -= dealt as f32;
             // Armor durability on hit (Python damage_player).
@@ -10635,7 +10960,48 @@ fn dimension_name(dim: i32) -> &'static str {
 // ---------------------------------------------------------------------------
 
 impl Game {
+    /// Staggered heavy join packets (black-screen fix, testE):
+    /// one packet every ~3s after PLAYER_SPAWN.
+    fn tick_join_packets(&mut self) {
+        let now = Instant::now();
+        let due: Vec<SocketAddr> = self.players.values()
+            .filter(|p| p.join_step.is_some()
+                && p.join_next_at.map(|t| t <= now).unwrap_or(false))
+            .map(|p| p.addr).collect();
+        for addr in due {
+            let step = self.players.get(&addr)
+                .and_then(|p| p.join_step).unwrap_or(4);
+            let names: Vec<String> = self.players.values()
+                .map(|p| p.username().to_string()).collect();
+            let pkt = match step {
+                0 => available_commands_packet(
+                    &commands::available_commands_def_with(
+                        &names, self.plugins.command_defs())),
+                1 => creative_content_packet(),
+                2 => {
+                    let Some(player) = self.players.get_mut(&addr)
+                    else { continue };
+                    player.sync_state();
+                    player_list_packet(&player.state)
+                }
+                _ => crafting_data_packet(),
+            };
+            if let Some(player) = self.players.get_mut(&addr) {
+                player.send_packet(pkt);
+                if step >= 3 {
+                    player.join_step = None;
+                    player.join_next_at = None;
+                } else {
+                    player.join_step = Some(step + 1);
+                    player.join_next_at =
+                        Some(now + Duration::from_secs(3));
+                }
+            }
+        }
+    }
+
     fn tick_sessions(&mut self) {
+        self.tick_join_packets();
         // Idle physics + 15s timeout + idle-timeout kick.
         let now_ms = (monotonic_now() * 1000.0) as u64;
         let addrs: Vec<SocketAddr> = self.players.keys().copied().collect();
@@ -10730,6 +11096,7 @@ impl Game {
             if eating_done {
                 self.complete_eating(*addr);
             }
+            self.tick_glide(*addr);
             self.tick_vitals(*addr);
             self.tick_effects(*addr);
             self.tick_player_fire(*addr);
@@ -10743,6 +11110,19 @@ impl Game {
             self.tick_attached_support();
         }
         self.tick_containers();
+        if !self.pending_explosions.is_empty() {
+            let now = self.total_ticks;
+            let (due, pending): (Vec<_>, Vec<_>) = self
+                .pending_explosions.drain(..)
+                .partition(|(t, _, _)| *t <= now);
+            self.pending_explosions = pending;
+            for (_, pos, dim) in due {
+                if self.gamerule_bool("tntexplodes", true) {
+                    self.explode(pos,
+                        inventory::items::TNT_POWER, dim, true, None);
+                }
+            }
+        }
         if !self.pending_block_resets.is_empty() {
             let now = self.total_ticks;
             let (due, pending): (Vec<_>, Vec<_>) = self
@@ -10821,6 +11201,34 @@ impl Game {
             self.last_autosave = Instant::now();
             self.write_snapshot("autosave");
         }
+    }
+
+    /// Elytra glide step (items::elytra_glide_step); stops on
+    /// ground / elytra removed. Client also predicts gliding.
+    fn tick_glide(&mut self, addr: SocketAddr) {
+        let Some(player) = self.players.get_mut(&addr) else {
+            return;
+        };
+        if !player.gliding {
+            return;
+        }
+        let elytra = player.inv.armor.get(1)
+            .and_then(|s| s.as_ref())
+            .map(|s| s.name.as_str()) == Some("minecraft:elytra");
+        if !elytra || player.state.on_ground || player.dead {
+            player.gliding = false;
+            return;
+        }
+        let look = player.look_vector();
+        let v = player.state.velocity;
+        let nv = inventory::items::elytra_glide_step(
+            (v.0 as f64, v.1 as f64, v.2 as f64), look);
+        player.state.velocity =
+            (nv.0 as f32, nv.1 as f32, nv.2 as f32);
+        player.fall_distance = 0.0;
+        let pkt = set_actor_motion_packet(
+            player.runtime_id(), player.state.velocity);
+        player.send_packet(pkt);
     }
 
     fn tick_vitals(&mut self, addr: SocketAddr) {
@@ -10911,6 +11319,9 @@ impl Game {
                     }
                 }
                 if expired {
+                    if name == "absorption" {
+                        player.absorption = 0.0;
+                    }
                     player.effects.remove(&name);
                     player.sync_state();
                     let mut packets = Vec::new();
@@ -11124,6 +11535,7 @@ impl Game {
                 self.apply_entity_event(event);
             }
         }
+        self.tick_lingering_clouds();
         // Natural spawning every 20 ticks (vanilla attempt cadence;
         // every-tick filled all mob caps within seconds of join and
         // flooded same-phone clients with AddActor/movement packets).
@@ -11185,6 +11597,7 @@ impl Game {
                 self.dims[dim_idx(dim)].mobs.extend(spawned);
             }
         }
+        self.tick_raids(&ctx, &views);
         // Reap dead entities + sync visibility / item movement.
         for dim in 0..3 {
             let idx = dim_idx(dim);
@@ -11240,6 +11653,204 @@ impl Game {
         }
     }
 
+    /// Raid wiring (HORIZON_MOB_AI.md hooks 1-2): Bad Omen near a
+    /// villager starts a raid at the villager; each tick advances
+    /// the Horizon wave machine and realises its actions as
+    /// packets (boss bar, horn, Hero of the Village, loss text).
+    /// Lingering clouds: shrink over 30s, re-apply effect every
+    /// 5 ticks to players inside radius (instant effects damage).
+    fn tick_lingering_clouds(&mut self) {
+        for dim in 0..3 {
+            let mut applies: Vec<([f64; 3], f64, String, i32, i64)> =
+                Vec::new();
+            {
+                let clouds = &mut self.dims[dim_idx(dim)].clouds;
+                clouds.retain_mut(|(cloud, pos, name, amp, ticks)| {
+                    if cloud.tick() {
+                        applies.push((*pos, cloud.radius,
+                            name.clone(), *amp, *ticks));
+                    }
+                    cloud.ticks_left > 0
+                });
+            }
+            for (pos, radius, name, amp, ticks) in applies {
+                let targets: Vec<SocketAddr> = self.players.values()
+                    .filter(|p| p.dimension == dim && p.spawned
+                        && !p.dead
+                        && entities::dist(
+                            [p.state.position.0 as f64,
+                             p.state.position.1 as f64,
+                             p.state.position.2 as f64], pos)
+                            <= radius + 0.5)
+                    .map(|p| p.addr).collect();
+                for addr in targets {
+                    if name == "instant_damage" {
+                        self.damage_player(addr, 3.0, "magic");
+                    } else if name == "instant_health" {
+                        if let Some(p) = self.players.get_mut(&addr) {
+                            p.state.health = (p.state.health + 2.0)
+                                .min(20.0);
+                            p.sync_state();
+                            let pkt = update_attributes_packet(&p.state);
+                            p.send_packet(pkt);
+                        }
+                    } else {
+                        // Refresh with remaining-ish duration; do
+                        // not shorten a longer existing effect.
+                        let cur = self.players.get(&addr)
+                            .and_then(|p| p.effects.get(&name)
+                                .map(|(_, t)| *t)).unwrap_or(0);
+                        if ticks > cur {
+                            self.apply_effect_player(
+                                addr, &name, amp, ticks);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn tick_raids(&mut self, ctx: &TickContext, views: &[PlayerView]) {
+        // Trigger: checked once a second, overworld only, not in
+        // peaceful (vanilla: raid omen does nothing there).
+        if self.total_ticks % 20 == 0 && self.difficulty > 0
+            && self.dims[dim_idx(0)].raid.is_none()
+        {
+            let mut trigger: Option<(SocketAddr, i32, [i32; 3])> = None;
+            for (addr, player) in self.players.iter() {
+                if !player.spawned || player.dimension != 0 {
+                    continue;
+                }
+                let Some((amp, _)) = player.effects.get("bad_omen")
+                else { continue };
+                let pos = player.state.position;
+                if let Some(v) = self.dims[dim_idx(0)].mobs.iter()
+                    .find(|m| m.short == "villager" && !m.dead
+                        && entities::dist(m.position,
+                            [pos.0 as f64, pos.1 as f64, pos.2 as f64])
+                            <= 32.0)
+                {
+                    trigger = Some((*addr, *amp, [
+                        v.position[0].floor() as i32,
+                        v.position[1].floor() as i32,
+                        v.position[2].floor() as i32,
+                    ]));
+                    break;
+                }
+            }
+            if let Some((addr, amp, center)) = trigger {
+                let mut raid = entities::Raid::new(
+                    center, 0, self.difficulty, ctx.tick as i64);
+                raid.absorb_omen(amp);
+                let idx = dim_idx(0);
+                self.dims[idx].raid = Some(raid);
+                self.dims[idx].raid_boss_shown = false;
+                // Consume the omen (vanilla).
+                if let Some(player) = self.players.get_mut(&addr) {
+                    player.effects.remove("bad_omen");
+                    player.sync_state();
+                    let mut packets = Vec::new();
+                    if let Some(pkt) = mob_effect_packet(
+                        &player.state, 3, "bad_omen", 0, false, 0)
+                    {
+                        packets.push(pkt);
+                    }
+                    packets.push(update_attributes_packet(&player.state));
+                    player.send_batch(packets);
+                }
+                self.broadcast(
+                    text_packet("§cA raid is approaching the village!", None),
+                    None, Some(0));
+            }
+        }
+        for dim in 0..3 {
+            let idx = dim_idx(dim);
+            let Some(mut raid) = self.dims[idx].raid.take()
+            else { continue };
+            let mut next = self.next_runtime;
+            let (spawned, actions) = {
+                let mut alloc = || {
+                    let id = next;
+                    next += 1;
+                    id
+                };
+                entities::tick_raid(
+                    &mut raid, &self.dims[idx].mobs, views,
+                    &*self.world, ctx, &mut self.rng, &mut alloc)
+            };
+            self.next_runtime = next;
+            self.dims[idx].mobs.extend(spawned);
+            let over = raid.is_over();
+            let omen = raid.omen_level;
+            for action in actions {
+                match action {
+                    entities::RaidAction::BossBar { progress } => {
+                        let event = if self.dims[idx].raid_boss_shown {
+                            1
+                        } else {
+                            self.dims[idx].raid_boss_shown = true;
+                            0
+                        };
+                        for player in self.players.values() {
+                            if player.spawned && player.dimension == dim {
+                                player.send_packet(boss_event_packet(
+                                    -7_000_000 - dim as i64, event,
+                                    "Raid", progress as f32, 4, 0,
+                                    player.runtime_id()));
+                            }
+                        }
+                    }
+                    entities::RaidAction::Horn => {
+                        self.broadcast(play_sound_packet(
+                            "raid.horn",
+                            (raid.center[0] as f32,
+                             raid.center[1] as f32,
+                             raid.center[2] as f32),
+                            4.0, 1.0), None, Some(dim));
+                    }
+                    entities::RaidAction::Victory { heroes } => {
+                        for hero in heroes {
+                            if let Some(addr) =
+                                self.addr_by_runtime(hero)
+                            {
+                                // Hero of the Village, 40 min
+                                // (vanilla), level = omen - 1.
+                                self.apply_effect_player(
+                                    addr, "hero_of_the_village",
+                                    (omen - 1).clamp(0, 4),
+                                    40 * 60 * 20);
+                            }
+                        }
+                        self.broadcast(
+                            text_packet("§aVictory! The village is safe.", None),
+                            None, Some(dim));
+                    }
+                    entities::RaidAction::Loss => {
+                        self.broadcast(
+                            text_packet("§cThe raid has taken the village.", None),
+                            None, Some(dim));
+                    }
+                    entities::RaidAction::SpawnWave { .. } => {}
+                }
+            }
+            if over {
+                if self.dims[idx].raid_boss_shown {
+                    for player in self.players.values() {
+                        if player.spawned && player.dimension == dim {
+                            player.send_packet(boss_event_packet(
+                                -7_000_000 - dim as i64, 2, "Raid",
+                                0.0, 4, 0, player.runtime_id()));
+                        }
+                    }
+                }
+                self.dims[idx].raid_boss_shown = false;
+                // raid dropped (is_over)
+            } else {
+                self.dims[idx].raid = Some(raid);
+            }
+        }
+    }
+
     fn apply_entity_event(&mut self, event: EntityEvent) {
         match event {
             EntityEvent::PlayerDamage {
@@ -11265,6 +11876,13 @@ impl Game {
                 if let Some(addr) = self.addr_by_runtime(player_id) {
                     self.apply_effect_player(addr, &name, amplifier, ticks);
                 }
+            }
+            EntityEvent::LingeringCloud {
+                position, dimension, name, amplifier, ticks,
+            } => {
+                self.dims[dim_idx(dimension)].clouds.push((
+                    inventory::items::LingeringCloud::new(),
+                    position, name, amplifier, ticks));
             }
             EntityEvent::PlayerTeleport {
                 player_id,
@@ -11694,6 +12312,10 @@ impl Game {
             Some(p) => p,
             None => return,
         };
+        if name == "absorption" {
+            player.absorption = inventory::items::grant_absorption(
+                player.absorption, amplifier);
+        }
         player
             .effects
             .insert(name.to_string(), (amplifier, ticks));
@@ -12156,46 +12778,159 @@ impl Game {
             }
             return;
         }
-        // 0.6.1 entity-item interactions handled server-side:
-        // milking (cow/mooshroom/goat), dyeing sheep, name tag.
+        // Item-on-entity dispatch (items::item_on_entity): milk,
+        // dye, name tag (renamed in anvil), saddle, lead, horse/
+        // wolf armor, shear, bucket-catch, tame, carrot stick.
+        // Saddle/lead/tamed/armor state rides mob tags (no rider
+        // physics yet — honest limit).
         {
+            use inventory::items::ItemOnEntity;
             let held = view.held_item.clone();
             let mob_short = self.dims[dim_idx(dim)].mobs.iter()
                 .find(|m| m.runtime_id == mob_id && !m.dead)
                 .map(|m| m.short.clone());
             if let (Some(held), Some(short)) = (held, mob_short) {
-                if held == "minecraft:bucket"
-                    && matches!(short.as_str(),
-                        "cow" | "mooshroom" | "goat")
-                {
-                    self.replace_held(
-                        addr, "minecraft:milk_bucket", 0);
-                    return;
-                }
-                if short == "sheep" {
-                    if let Some(color) =
-                        inventory::items::dye_color_index(&held)
-                    {
+                let action = inventory::items::item_on_entity(
+                    &held, &short);
+                let creative = view.gamemode == 1;
+                let mut consume = false;
+                let mut handled = true;
+                match action {
+                    ItemOnEntity::Milk => {
+                        self.replace_held(
+                            addr, "minecraft:milk_bucket", 0);
+                    }
+                    ItemOnEntity::Dye => {
+                        if let Some(color) = inventory::items::
+                            dye_color_index(&held)
+                        {
+                            if let Some(mob) = self.dims[dim_idx(dim)]
+                                .mobs.iter_mut()
+                                .find(|m| m.runtime_id == mob_id)
+                            {
+                                mob.color = color;
+                                if short == "sheep" {
+                                    mob.sheared = false;
+                                }
+                            }
+                            consume = true;
+                        }
+                    }
+                    ItemOnEntity::NameTag => {
+                        let name = self.players.get(&addr)
+                            .and_then(|p| p.inv.held_item()
+                                .map(|s| s.stack_id))
+                            .and_then(|id|
+                                self.item_names.get(&id).cloned());
+                        match name {
+                            Some(name) => {
+                                if let Some(mob) =
+                                    self.dims[dim_idx(dim)].mobs
+                                        .iter_mut()
+                                        .find(|m| m.runtime_id == mob_id)
+                                {
+                                    mob.custom_name = Some(name);
+                                    mob.persistent = true;
+                                }
+                                consume = true;
+                            }
+                            None => self.send_text(addr,
+                                "Rename the name tag in an anvil first"),
+                        }
+                    }
+                    ItemOnEntity::Saddle
+                    | ItemOnEntity::Lead
+                    | ItemOnEntity::HorseArmor
+                    | ItemOnEntity::WolfArmor => {
+                        let tag = match action {
+                            ItemOnEntity::Saddle => "velors:saddled",
+                            ItemOnEntity::Lead => "velors:leashed",
+                            _ => "velors:armored",
+                        };
+                        let mut already = false;
                         if let Some(mob) = self.dims[dim_idx(dim)]
                             .mobs.iter_mut()
                             .find(|m| m.runtime_id == mob_id)
                         {
-                            mob.color = color;
-                            mob.sheared = false;
+                            already = !mob.tags.insert(tag.to_string());
+                            if action == ItemOnEntity::Lead && already {
+                                mob.tags.remove(tag);
+                                already = false; // unleash, no consume
+                                handled = true;
+                            }
                         }
-                        self.consume_one_held(addr);
-                        let pkt = self.dims[dim_idx(dim)].mobs.iter()
+                        consume = !already
+                            && action != ItemOnEntity::Lead
+                            || (action == ItemOnEntity::Lead
+                                && !already);
+                        if already { handled = false; }
+                    }
+                    ItemOnEntity::Shear => {
+                        // Sheep shear lives in entities::interact_mob;
+                        // mooshroom/snow golem/bogged basics here.
+                        if short == "sheep" {
+                            handled = false;
+                        } else {
+                            let drop = match short.as_str() {
+                                "mooshroom" => "minecraft:red_mushroom",
+                                "snow_golem" => "minecraft:carved_pumpkin",
+                                _ => "minecraft:mushroom",
+                            };
+                            let pos = self.dims[dim_idx(dim)].mobs
+                                .iter()
+                                .find(|m| m.runtime_id == mob_id)
+                                .map(|m| m.position);
+                            if let Some(pos) = pos {
+                                self.spawn_item_entity(
+                                    ItemStack::new(drop, 1, 0),
+                                    pos, [0.0, 0.1, 0.0], 10, dim);
+                            }
+                            self.damage_held(addr, 1);
+                        }
+                    }
+                    ItemOnEntity::BucketCatch => {
+                        if let Some(filled) = inventory::items::
+                            bucket_fill(&short)
+                        {
+                            self.replace_held(addr, filled, 0);
+                            self.dims[dim_idx(dim)].mobs.retain(
+                                |m| m.runtime_id != mob_id);
+                            self.broadcast(
+                                remove_actor_packet(mob_id),
+                                None, Some(dim));
+                        }
+                    }
+                    ItemOnEntity::Tame => {
+                        let mut tamed = false;
+                        if let Some(mob) = self.dims[dim_idx(dim)]
+                            .mobs.iter_mut()
                             .find(|m| m.runtime_id == mob_id)
-                            .map(|m| mob_data_packet(m));
-                        if let Some(pkt) = pkt {
-                            self.broadcast_to_seers(mob_id, pkt);
+                        {
+                            tamed = mob.tags.insert(
+                                "velors:tamed".to_string());
                         }
-                        return;
+                        consume = true;
+                        if tamed {
+                            self.send_text(addr, "Tamed!");
+                        }
+                    }
+                    ItemOnEntity::CarrotStick
+                    | ItemOnEntity::Feed
+                    | ItemOnEntity::Breed
+                    | ItemOnEntity::None => {
+                        handled = false;
                     }
                 }
-                if held == "minecraft:name_tag" {
-                    self.send_text(addr,
-                        "Rename the name tag in an anvil first");
+                if consume && !creative {
+                    self.consume_one_held(addr);
+                }
+                if handled {
+                    let pkt = self.dims[dim_idx(dim)].mobs.iter()
+                        .find(|m| m.runtime_id == mob_id)
+                        .map(|m| mob_data_packet(m));
+                    if let Some(pkt) = pkt {
+                        self.broadcast_to_seers(mob_id, pkt);
+                    }
                     return;
                 }
             }

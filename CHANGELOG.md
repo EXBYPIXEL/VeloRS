@@ -1,5 +1,45 @@
 # Changelog
 
+## v0.6.5 — black-screen fix permanent, village/jigsaw, 81-mob AI, item mechanics
+
+- Black screen fixed permanently (EXBY testD/E diagnosis): packet
+  contents were fine; the simultaneous heavy join burst stalled the
+  phone client. AvailableCommands, CreativeContent, PlayerList
+  (own skin) and CraftingData are now sent stepwise after
+  PLAYER_SPAWN, one every ~3 seconds, instead of in the pre-spawn
+  burst. Expect the creative menu / recipe book / commands to
+  appear a few seconds after joining.
+- Village/jigsaw structures fixed: edge connectors use full
+  width/depth (even sizes were off by one), house door-side
+  connectors read from templates, streets connect at ends and house
+  sides, crossroads/turns, terminators attach, rigid pieces get
+  terrain pad/foundation, streets follow terrain per column, lamps
+  on street corners, structure radius widened so edge pieces are
+  not cut in far chunks.
+- Mob AI: roster 34 -> 81 mobs (wolf/cat/fox/bee/horse/goat/
+  iron+snow golem/warden/wither/breeze/creaking/...), goal-selector
+  flag arbitration, brain memories/sensors, neutral mobs no longer
+  auto-aggro, golems hunt hostiles, villagers summon golems,
+  warden anger/sonic boom, guardian beam, phantom swoop, biome
+  spawn tables, width-aware pathfinding.
+- Item mechanics wired server-side: absorption hearts (golden
+  apple/totem/effect pool eaten before health), lingering potion
+  clouds (shrinking radius, periodic effect), item-on-entity
+  (name tag from anvil rename, saddle, lead, horse/wolf armor,
+  dye, shear, milk, bucket-catch fish/axolotl, tame), right-click
+  equip incl. elytra/pumpkin/heads and shield/totem to offhand,
+  armor/offhand slot validation, crafting repeat-craft cap from
+  crafting preview, elytra glide (jump while airborne) + firework
+  boost, basic bundle insert/extract, redstone basics (lever/
+  button -> wire propagation -> dispenser/dropper/TNT, TNT now
+  primes with an 80-tick fuse instead of exploding instantly).
+- Known limits: generation is vanilla-like, not byte-for-byte
+  Mojang; no repeater/comparator/piston execution yet; dispenser
+  facing is a +Z approximation; saddle/lead/tamed state has no
+  rider/owner physics yet; bundle contents are per-player (no
+  stack NBT); villager trade UI packet still pending.
+- Candidate for real-client phone test.
+
 ## v0.6.4 — black screen: spawn-area warmup
 
 - Byte-diff vs working 0.5.1 (same seed, gophertunnel capture):

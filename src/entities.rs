@@ -17,6 +17,17 @@
 //! Horizon (horizon-rust/horizon, LGPL-3.0-or-later) — see the
 //! attribution block above that section and NOTICE.md.
 //!
+//! Mob-AI round (2026-12-15): the goal-selector flag arbitration
+//! (MOVE/LOOK/JUMP/TARGET, lower priority pre-empts, non-
+//! interruptable goals hold their flags), brain memories with
+//! expiry + sensors (nearest hostile / hurt-by / walk target),
+//! and the stroll/avoid/sensor structure follow Horizon's
+//! `crates/horizon-client/src/mobs/{goals.rs,brain.rs,
+//! villager_brain/hostile_sensor.rs,goals/stroll.rs}` (HEAD
+//! 0e83be0, read as text only; nothing copied or executed).
+//! Rewritten for Bedrock 1.21.50 entities/values in velors'
+//! own tick path; LGPL-3.0-or-later, see NOTICE.md.
+//!
 //! Parallelism / spatial partitioning: each tick first builds an
 //! immutable snapshot of all mobs plus a uniform spatial grid
 //! (16x16-block cells, keyed by dimension). [`tick_mobs`] then runs
@@ -55,9 +66,9 @@ pub const JUMP_VELOCITY: f64 = 0.42;
 pub const STEP_HEIGHT: f64 = 0.6;
 pub const TERMINAL_VELOCITY: f64 = -3.92;
 /// Max A* searches per tick (Python `_PATH_BUDGET`).
-pub const PATH_BUDGET: usize = 6;
+pub const PATH_BUDGET: usize = 12;
 /// A* node cap (Python `_mob_path`).
-pub const PATH_NODE_CAP: usize = 256;
+pub const PATH_NODE_CAP: usize = 768;
 
 // Nether biome ids not in worldgen's overworld table (server.py 889-893).
 pub const BIOME_HELL: i32 = 8;
@@ -313,7 +324,7 @@ const fn mob(name: &'static str, hp: f64, speed: f64, dmg: [f64; 3],
 use Behavior as B;
 use Category as C;
 
-/// All 34 mob definitions. The original 23 are exact from Python
+/// All mob definitions (34 original + full vanilla roster). The original 23 are exact from Python
 /// `MOB_DEFS`; Phase D added the vanilla variants that spawn
 /// equipment / biome variants need (husk, drowned, stray, wither
 /// skeleton, zombified piglin, pillager, magma cube) with wiki
@@ -485,6 +496,194 @@ pub const MOB_DEFS: &[MobDef] = &[
     mob("vex", 16.0, 3.2, [5.0, 9.0, 13.0], (3, 3),
         C::Hostile, B::Melee, 0.4, 0.8, 32.0, &[], &[],
         false, true, false),
+    // --- full vanilla roster (2026-12-15 mob-AI round) ---
+    // Bedrock 1.21.50 health/damage/size values (wiki); speeds are
+    // blocks/s approximations of the vanilla movement attribute.
+    // Before this, every mob below fell into the generic-gravity
+    // path in tick_one_mob: summoned, rendered, and brain-dead.
+    mob("mooshroom", 10.0, 1.8, [0.0, 0.0, 0.0], (1, 3), C::Passive,
+        B::Animal, 0.9, 1.4, 16.0,
+        &[drop("minecraft:beef", 1, 3, 1.0, Some("minecraft:cooked_beef")),
+          drop("minecraft:leather", 0, 2, 1.0, None)],
+        &["minecraft:wheat"], false, false, false),
+    mob("horse", 30.0, 5.5, [0.0, 0.0, 0.0], (1, 3), C::Passive,
+        B::Animal, 1.4, 1.6, 16.0,
+        &[drop("minecraft:leather", 0, 2, 1.0, None)],
+        &["minecraft:golden_carrot", "minecraft:golden_apple",
+          "minecraft:apple", "minecraft:hay_block"],
+        false, false, false),
+    mob("donkey", 30.0, 4.5, [0.0, 0.0, 0.0], (1, 3), C::Passive,
+        B::Animal, 1.4, 1.5, 16.0,
+        &[drop("minecraft:leather", 0, 2, 1.0, None)],
+        &["minecraft:golden_carrot", "minecraft:golden_apple"],
+        false, false, false),
+    mob("mule", 30.0, 4.5, [0.0, 0.0, 0.0], (1, 3), C::Passive,
+        B::Animal, 1.4, 1.6, 16.0,
+        &[drop("minecraft:leather", 0, 2, 1.0, None)], &[],
+        false, false, false),
+    mob("skeleton_horse", 15.0, 5.5, [0.0, 0.0, 0.0], (1, 3),
+        C::Passive, B::Animal, 1.4, 1.6, 16.0,
+        &[drop("minecraft:bone", 0, 2, 1.0, None)], &[],
+        false, false, false),
+    mob("zombie_horse", 15.0, 5.5, [0.0, 0.0, 0.0], (1, 3),
+        C::Passive, B::Animal, 1.4, 1.6, 16.0,
+        &[drop("minecraft:rotten_flesh", 0, 2, 1.0, None)], &[],
+        true, false, false),
+    mob("llama", 30.0, 3.2, [1.0, 1.0, 1.0], (1, 3), C::Neutral,
+        B::Ranged, 0.9, 1.87, 16.0,
+        &[drop("minecraft:leather", 0, 2, 1.0, None)],
+        &["minecraft:hay_block"], false, false, false),
+    mob("trader_llama", 30.0, 3.2, [1.0, 1.0, 1.0], (1, 3),
+        C::Neutral, B::Ranged, 0.9, 1.87, 16.0,
+        &[drop("minecraft:leather", 0, 2, 1.0, None)],
+        &["minecraft:hay_block"], false, false, false),
+    mob("wandering_trader", 20.0, 2.0, [0.0, 0.0, 0.0], (0, 0),
+        C::Passive, B::Animal, 0.6, 1.95, 32.0, &[], &[],
+        false, false, false),
+    mob("cat", 10.0, 3.0, [3.0, 3.0, 3.0], (1, 3), C::Passive,
+        B::Animal, 0.6, 0.7, 16.0,
+        &[drop("minecraft:string", 0, 2, 1.0, None)],
+        &["minecraft:cod", "minecraft:salmon"], false, false, false),
+    mob("ocelot", 10.0, 3.2, [0.0, 0.0, 0.0], (1, 3), C::Passive,
+        B::Animal, 0.6, 0.7, 16.0, &[],
+        &["minecraft:cod", "minecraft:salmon"], false, false, false),
+    mob("wolf", 20.0, 3.4, [3.0, 4.0, 6.0], (1, 3), C::Neutral,
+        B::Melee, 0.6, 0.85, 16.0, &[],
+        &["minecraft:bone"], false, false, false),
+    mob("fox", 10.0, 3.4, [2.0, 2.0, 3.0], (1, 3), C::Passive,
+        B::Animal, 0.6, 0.7, 16.0, &[],
+        &["minecraft:sweet_berries", "minecraft:glow_berries"],
+        false, false, false),
+    mob("bee", 10.0, 3.0, [2.0, 2.0, 3.0], (1, 3), C::Neutral,
+        B::Melee, 0.7, 0.6, 16.0, &[],
+        &["minecraft:dandelion", "minecraft:poppy"],
+        false, true, false),
+    mob("parrot", 6.0, 3.0, [0.0, 0.0, 0.0], (1, 3), C::Passive,
+        B::Animal, 0.5, 0.9, 16.0,
+        &[drop("minecraft:feather", 1, 2, 1.0, None)],
+        &["minecraft:wheat_seeds", "minecraft:melon_seeds",
+          "minecraft:pumpkin_seeds", "minecraft:beetroot_seeds"],
+        false, true, false),
+    mob("bat", 6.0, 3.0, [0.0, 0.0, 0.0], (0, 0), C::Passive,
+        B::Animal, 0.5, 0.9, 16.0, &[], &[], false, true, false),
+    mob("panda", 20.0, 2.2, [4.0, 6.0, 9.0], (1, 3), C::Neutral,
+        B::Animal, 1.3, 1.25, 16.0,
+        &[drop("minecraft:bamboo", 0, 2, 1.0, None)],
+        &["minecraft:bamboo"], false, false, false),
+    mob("polar_bear", 30.0, 3.0, [4.0, 6.0, 9.0], (1, 3), C::Neutral,
+        B::Melee, 1.4, 1.4, 16.0,
+        &[drop("minecraft:cod", 0, 2, 1.0, Some("minecraft:cooked_cod"))],
+        &[], false, false, false),
+    mob("goat", 10.0, 3.0, [1.0, 2.0, 3.0], (1, 3), C::Neutral,
+        B::Melee, 0.9, 1.3, 16.0, &[],
+        &["minecraft:wheat"], false, false, false),
+    mob("frog", 10.0, 2.4, [0.0, 0.0, 0.0], (1, 3), C::Passive,
+        B::Animal, 0.5, 0.5, 16.0, &[],
+        &["minecraft:slime_ball"], false, false, false),
+    mob("tadpole", 6.0, 1.6, [0.0, 0.0, 0.0], (1, 3),
+        C::WaterAmbient, B::Swim, 0.4, 0.3, 16.0, &[], &[],
+        false, false, false),
+    mob("axolotl", 14.0, 2.4, [2.0, 2.0, 2.0], (1, 3), C::Passive,
+        B::Swim, 0.75, 0.42, 16.0, &[],
+        &["minecraft:tropical_fish_bucket"], false, false, false),
+    mob("allay", 20.0, 3.0, [0.0, 0.0, 0.0], (0, 0), C::Passive,
+        B::Animal, 0.35, 0.6, 16.0, &[], &[], false, true, false),
+    mob("camel", 32.0, 4.0, [0.0, 0.0, 0.0], (1, 3), C::Passive,
+        B::Animal, 0.9, 2.375, 16.0, &[],
+        &["minecraft:cactus"], false, false, false),
+    mob("sniffer", 14.0, 2.0, [0.0, 0.0, 0.0], (1, 3), C::Passive,
+        B::Animal, 1.9, 1.75, 16.0, &[],
+        &["minecraft:torchflower_seeds"], false, false, false),
+    mob("armadillo", 12.0, 2.2, [0.0, 0.0, 0.0], (1, 3), C::Passive,
+        B::Animal, 0.7, 0.65, 16.0, &[],
+        &["minecraft:spider_eye"], false, false, false),
+    mob("turtle", 30.0, 1.2, [0.0, 0.0, 0.0], (1, 3), C::Passive,
+        B::Animal, 1.2, 0.4, 16.0,
+        &[drop("minecraft:seagrass", 0, 2, 1.0, None)],
+        &["minecraft:seagrass"], false, false, false),
+    mob("dolphin", 10.0, 4.0, [2.0, 3.0, 4.0], (1, 3), C::Neutral,
+        B::Swim, 0.9, 0.6, 16.0,
+        &[drop("minecraft:cod", 0, 1, 1.0, Some("minecraft:cooked_cod"))],
+        &["minecraft:cod", "minecraft:salmon"], false, false, false),
+    mob("glow_squid", 10.0, 1.6, [0.0, 0.0, 0.0], (1, 3), C::Water,
+        B::Swim, 0.8, 0.8, 16.0,
+        &[drop("minecraft:glow_ink_sac", 1, 3, 1.0, None)], &[],
+        false, false, false),
+    mob("tropical_fish", 3.0, 1.8, [0.0, 0.0, 0.0], (1, 2),
+        C::WaterAmbient, B::Swim, 0.5, 0.4, 16.0,
+        &[drop("minecraft:tropical_fish", 1, 1, 1.0, None)], &[],
+        false, false, false),
+    mob("pufferfish", 3.0, 1.6, [1.0, 2.0, 3.0], (1, 2),
+        C::WaterAmbient, B::Swim, 0.7, 0.7, 16.0,
+        &[drop("minecraft:pufferfish", 1, 1, 1.0, None)], &[],
+        false, false, false),
+    mob("strider", 20.0, 2.4, [0.0, 0.0, 0.0], (1, 3), C::Passive,
+        B::Animal, 0.9, 1.7, 16.0,
+        &[drop("minecraft:string", 2, 5, 1.0, None)],
+        &["minecraft:warped_fungus"], false, false, true),
+    mob("iron_golem", 100.0, 2.5, [7.0, 15.0, 21.0], (0, 0),
+        C::Neutral, B::Melee, 1.4, 2.7, 16.0,
+        &[drop("minecraft:iron_ingot", 3, 5, 1.0, None),
+          drop("minecraft:poppy", 0, 2, 1.0, None)], &[],
+        false, false, false),
+    mob("snow_golem", 4.0, 2.2, [0.0, 0.0, 0.0], (0, 0), C::Passive,
+        B::Ranged, 0.7, 1.9, 16.0,
+        &[drop("minecraft:snowball", 0, 15, 1.0, None)], &[],
+        false, false, false),
+    // --- hostile additions ---
+    mob("cave_spider", 12.0, 3.4, [2.0, 2.0, 3.0], (5, 5), C::Hostile,
+        B::Spider, 0.7, 0.5, 16.0,
+        &[drop("minecraft:string", 0, 2, 1.0, None),
+          drop("minecraft:spider_eye", 1, 1, 0.33, None)], &[],
+        false, false, false),
+    mob("zombie_villager", 20.0, 2.35, [2.0, 3.0, 4.0], (5, 5),
+        C::Hostile, B::Melee, 0.6, 1.95, 35.0,
+        &[drop("minecraft:rotten_flesh", 0, 2, 1.0, None)], &[],
+        true, false, false),
+    mob("bogged", 16.0, 2.5, [2.0, 2.0, 2.0], (5, 5), C::Hostile,
+        B::Ranged, 0.6, 1.99, 16.0,
+        &[drop("minecraft:bone", 0, 2, 1.0, None),
+          drop("minecraft:arrow", 0, 2, 1.0, None)], &[],
+        true, false, false),
+    mob("guardian", 30.0, 2.6, [4.0, 6.0, 9.0], (10, 10), C::Hostile,
+        B::Ranged, 0.85, 0.85, 16.0,
+        &[drop("minecraft:prismarine_shard", 0, 2, 1.0, None),
+          drop("minecraft:cod", 0, 1, 1.0, Some("minecraft:cooked_cod"))],
+        &[], false, false, false),
+    mob("elder_guardian", 80.0, 2.6, [5.0, 8.0, 12.0], (10, 10),
+        C::Hostile, B::Ranged, 1.9975, 1.9975, 16.0,
+        &[drop("minecraft:wet_sponge", 1, 1, 1.0, None),
+          drop("minecraft:prismarine_shard", 0, 2, 1.0, None)], &[],
+        false, false, false),
+    mob("phantom", 20.0, 3.6, [4.0, 6.0, 9.0], (5, 5), C::Hostile,
+        B::Melee, 0.9, 0.5, 64.0,
+        &[drop("minecraft:phantom_membrane", 0, 1, 1.0, None)], &[],
+        true, true, false),
+    mob("piglin_brute", 50.0, 3.2, [7.0, 13.0, 19.0], (20, 20),
+        C::Hostile, B::Melee, 0.6, 1.95, 16.0, &[], &[],
+        false, false, false),
+    mob("zoglin", 40.0, 3.2, [5.0, 8.0, 12.0], (5, 5), C::Hostile,
+        B::Melee, 1.4, 1.4, 16.0,
+        &[drop("minecraft:rotten_flesh", 1, 3, 1.0, None)], &[],
+        false, false, false),
+    mob("illusioner", 32.0, 2.5, [0.0, 0.0, 0.0], (5, 5), C::Hostile,
+        B::Ranged, 0.6, 1.95, 32.0,
+        &[drop("minecraft:emerald", 0, 1, 1.0, None)], &[],
+        false, false, false),
+    mob("breeze", 30.0, 3.2, [0.0, 0.0, 0.0], (10, 10), C::Hostile,
+        B::Ranged, 0.6, 1.77, 24.0,
+        &[drop("minecraft:breeze_rod", 1, 2, 1.0, None)], &[],
+        false, true, false),
+    mob("creaking", 1.0, 2.6, [2.0, 3.0, 4.0], (0, 0), C::Hostile,
+        B::Melee, 0.9, 2.7, 32.0, &[], &[], false, false, false),
+    mob("warden", 500.0, 3.0, [16.0, 30.0, 45.0], (5, 5), C::Hostile,
+        B::Melee, 0.9, 2.9, 16.0,
+        &[drop("minecraft:sculk_catalyst", 1, 1, 1.0, None)], &[],
+        false, false, false),
+    mob("wither", 300.0, 3.0, [0.0, 0.0, 0.0], (50, 50), C::Hostile,
+        B::Ranged, 0.9, 3.5, 40.0,
+        &[drop("minecraft:nether_star", 1, 1, 1.0, None)], &[],
+        false, true, false),
 ];
 
 pub fn mob_def(name: &str) -> Option<&'static MobDef> {
@@ -563,6 +762,28 @@ pub fn mob_sound_base(short: &str) -> Option<&'static str> {
         "pillager" => "mob.pillager",
         "magma_cube" => "mob.magmacube",
         "cod" | "salmon" => "mob.fish",
+        "wolf" => "mob.wolf", "cat" => "mob.cat",
+        "ocelot" => "mob.ocelot", "fox" => "mob.fox",
+        "bee" => "mob.bee", "horse" | "donkey" | "mule" => "mob.horse",
+        "llama" | "trader_llama" => "mob.llama",
+        "iron_golem" => "mob.irongolem",
+        "snow_golem" => "mob.snowgolem",
+        "guardian" | "elder_guardian" => "mob.guardian",
+        "phantom" => "mob.phantom", "warden" => "mob.warden",
+        "wither" => "mob.wither", "breeze" => "mob.breeze",
+        "frog" => "mob.frog", "axolotl" => "mob.axolotl",
+        "allay" => "mob.allay", "camel" => "mob.camel",
+        "goat" => "mob.goat", "panda" => "mob.panda",
+        "polar_bear" => "mob.polarbear", "dolphin" => "mob.dolphin",
+        "turtle" => "mob.turtle", "parrot" => "mob.parrot",
+        "bat" => "mob.bat", "mooshroom" => "mob.mooshroom",
+        "cave_spider" => "mob.spider",
+        "zombie_villager" => "mob.zombie_villager",
+        "bogged" => "mob.bogged", "piglin_brute" => "mob.piglin_brute",
+        "zoglin" => "mob.zoglin", "creaking" => "mob.creaking",
+        "armadillo" => "mob.armadillo", "sniffer" => "mob.sniffer",
+        "strider" => "mob.strider", "glow_squid" => "mob.glow_squid",
+        "wandering_trader" => "mob.wanderingtrader",
         _ => return None,
     })
 }
@@ -748,6 +969,10 @@ pub enum EntityEvent {
     ConsumeHeld { player_id: i64 },
     DamageHeld { player_id: i64 },
     Message { player_id: i64, text: String },
+    /// Lingering potion landed: server spawns a shrinking cloud
+    /// (items::LingeringCloud) applying the effect periodically.
+    LingeringCloud { position: DVec3, dimension: i32,
+                     name: String, amplifier: i32, ticks: i64 },
 }
 
 /// Vanilla player damage after armor (4%/point, cap 80%) and
@@ -786,7 +1011,7 @@ pub fn visibility_transition_at(dist: f64, seen: bool, show: f64)
 // Entity state
 // ---------------------------------------------------------------------------
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Goal {
     Idle,
     Panic,
@@ -809,6 +1034,139 @@ impl Goal {
             Goal::Love => "love",
             Goal::Flee => "flee",
         }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Brain memories + goal-selector arbitration.
+//
+// Structure adapted from Horizon (LGPL-3.0-or-later, HEAD 0e83be0,
+// read as text): `mobs/brain.rs` (memories with expiry, forgotten
+// at tick start; walk targets; activity schedules) and
+// `mobs/goals.rs` `GoalSelector::tick` (a running goal that can no
+// longer continue stops; a candidate starts only if every flag it
+// needs is free or held by an interruptable lower-priority goal,
+// which it then stops). Rewritten for velors' Goal enum and
+// Bedrock mobs; sensors below write the memories the decision
+// code reads (villager/golem nearest-hostile, warden/bee anger,
+// golem-summon cooldown), so this is live state, not decoration.
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug)]
+pub struct BrainMemory {
+    pub target: Option<TargetRef>,
+    pub pos: Option<DVec3>,
+    pub expires: u64,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Brain {
+    pub memories: HashMap<&'static str, BrainMemory>,
+    /// Warden anger (0..150, hostile at >=80) / bee anger ticks.
+    pub anger: i32,
+    pub activity: &'static str,
+}
+impl Brain {
+    pub fn set(&mut self, name: &'static str, target: Option<TargetRef>,
+               pos: Option<DVec3>, now: u64, ttl: u64) {
+        self.memories.insert(name, BrainMemory {
+            target, pos, expires: now + ttl });
+    }
+    pub fn get(&self, name: &str, now: u64) -> Option<BrainMemory> {
+        self.memories.get(name).copied()
+            .filter(|m| now <= m.expires)
+    }
+    pub fn erase(&mut self, name: &str) {
+        self.memories.remove(name);
+    }
+    /// `Brain.forgetOutdatedMemories`, once per tick.
+    pub fn forget_outdated(&mut self, now: u64) {
+        self.memories.retain(|_, m| now <= m.expires);
+    }
+}
+
+/// One candidate goal for [`GoalSelector::tick`].
+#[derive(Clone, Copy, Debug)]
+pub struct GoalCandidate {
+    pub goal: Goal,
+    pub priority: i32,
+    pub flags: u8,
+    pub interruptable: bool,
+    pub can_use: bool,
+    pub can_continue: bool,
+}
+
+/// Vanilla/Horizon goal arbitration over MOVE/LOOK/JUMP/TARGET
+/// flag locks. Lower priority number wins; a non-interruptable
+/// running goal (creeper swell) holds its flags against all
+/// lower-priority candidates.
+#[derive(Clone, Debug, Default)]
+pub struct GoalSelector {
+    pub running: Vec<GoalCandidate>,
+    pub locked: [Option<Goal>; 4],
+    pub disabled: u8,
+}
+impl GoalSelector {
+    pub fn is_running(&self, goal: Goal) -> bool {
+        self.running.iter().any(|g| g.goal == goal)
+    }
+    /// Arbitrate one tick. Returns goals that started this tick.
+    pub fn tick(&mut self, candidates: &[GoalCandidate]) -> Vec<Goal> {
+        // Stop running goals that can no longer continue (or whose
+        // flags were disabled), freeing their locks.
+        let cont: HashMap<Goal, bool> = candidates.iter()
+            .map(|c| (c.goal, c.can_continue)).collect();
+        self.running.retain(|g| {
+            g.flags & self.disabled == 0
+                && cont.get(&g.goal).copied().unwrap_or(false)
+        });
+        let running_goals: Vec<Goal> =
+            self.running.iter().map(|g| g.goal).collect();
+        for slot in &mut self.locked {
+            if let Some(g) = *slot {
+                if !running_goals.contains(&g) {
+                    *slot = None;
+                }
+            }
+        }
+        let mut started = Vec::new();
+        for cand in candidates {
+            if self.is_running(cand.goal) || !cand.can_use
+                || cand.flags & self.disabled != 0
+            {
+                continue;
+            }
+            // Every needed flag must be free, or held by an
+            // interruptable goal of strictly lower priority.
+            let replaceable = (0..4)
+                .filter(|b| cand.flags & (1 << b) != 0)
+                .all(|b| match self.locked[b] {
+                    None => true,
+                    Some(holder) => self.running.iter()
+                        .find(|g| g.goal == holder)
+                        .map(|g| g.interruptable
+                             && cand.priority < g.priority)
+                        .unwrap_or(true),
+                });
+            if !replaceable {
+                continue;
+            }
+            for b in 0..4 {
+                if cand.flags & (1 << b) != 0 {
+                    if let Some(holder) = self.locked[b] {
+                        self.running.retain(|g| g.goal != holder);
+                    }
+                    self.locked[b] = Some(cand.goal);
+                }
+            }
+            self.running.push(*cand);
+            started.push(cand.goal);
+        }
+        started
+    }
+    pub fn stop_all(&mut self) {
+        self.running.clear();
+        self.locked = [None; 4];
     }
 }
 
@@ -839,6 +1197,12 @@ pub struct Mob {
     pub goal: Goal,
     pub path: Option<Vec<DVec3>>,
     pub path_index: usize,
+    /// Goal the cached `path` was computed for; repathing is
+    /// skipped while the goal stays near it (Horizon navigation
+    /// keeps a valid path instead of recomputing every few ticks,
+    /// which starved the shared A* budget and left most mobs
+    /// steering straight into walls).
+    pub path_goal: Option<DVec3>,
     pub repath_tick: u64,
     pub wander_target: Option<DVec3>,
     pub idle_until: u64,
@@ -919,6 +1283,10 @@ pub struct Mob {
     pub displayed_item: Option<(String, u32, i32)>,
     /// Villager profession/trades/gossip (villagers only).
     pub villager: Option<VillagerState>,
+    /// Brain memories/sensors/anger (Horizon-style, see above).
+    pub brain: Brain,
+    /// Goal-selector flag locks for the running goal set.
+    pub selector: GoalSelector,
     pub rng: Rng,
     /// Transient A* budget token, assigned each tick before the
     /// parallel phase.
@@ -988,7 +1356,7 @@ impl Mob {
             age: 0, on_ground: false, custom_name: None,
             tags: HashSet::new(), team: None, dead: false, dimension,
             no_gravity, target: None, goal: Goal::Idle,
-            path: None, path_index: 0, repath_tick: 0,
+            path: None, path_index: 0, path_goal: None, repath_tick: 0,
             wander_target: None, idle_until: 0,
             attack_cooldown: 0, shoot_cooldown: 0, fuse: 0,
             panic_until: 0, love_until: 0, breed_cooldown: 0,
@@ -1010,6 +1378,8 @@ impl Mob {
             rider_id: None, attached_face: -1, motive: String::new(),
             displayed_item: None,
             villager,
+            brain: Brain::default(),
+            selector: GoalSelector::default(),
             rng, path_token: false,
         }
     }
@@ -1199,8 +1569,11 @@ pub fn roll_spawn_equipment(e: &mut Mob, difficulty: i32) {
         "zombie" | "husk" | "drowned" | "zombified_piglin" => {
             e.rng.uniform(0.0, 0.05)
         }
-        "hoglin" => 0.6,
+        "hoglin" | "zoglin" => 0.6,
         "ravager" => 0.75,
+        "iron_golem" => 0.6,
+        "warden" => 1.0,
+        "wither" => 0.4,
         _ => 0.0,
     };
     if e.baby {
@@ -1292,6 +1665,15 @@ pub fn roll_spawn_equipment(e: &mut Mob, difficulty: i32) {
         }
         "vex" => {
             e.held_item = Some("minecraft:iron_sword".into());
+        }
+        "piglin_brute" => {
+            e.held_item = Some("minecraft:golden_axe".into());
+        }
+        "bogged" | "illusioner" => {
+            e.held_item = Some("minecraft:bow".into());
+        }
+        "zombie_villager" => {
+            roll_armor(e);
         }
         _ => {}
     }
@@ -1848,6 +2230,47 @@ fn dist_xz(a: DVec3, b: DVec3) -> f64 {
 pub fn mob_walkable(world: &dyn BlockAccess, dim: i32, short: &str,
                     height_cells: i32, can_open_doors: bool,
                     x: i32, y: i32, z: i32) -> bool {
+    mob_walkable_wide(world, dim, short, height_cells, can_open_doors,
+                      x, y, z, 0.6)
+}
+
+/// Width-aware walkable: every cell overlapped by the mob's
+/// footprint (centred on the cell) must be walkable, so wide
+/// mobs (spider/hoglin/ravager/iron golem) no longer path
+/// through 1-wide gaps and wedge in walls. Horizon navigation
+/// node evaluators size nodes by the mob's bounding box; this
+/// is the Bedrock-grid equivalent.
+#[allow(clippy::too_many_arguments)]
+pub fn mob_walkable_wide(world: &dyn BlockAccess, dim: i32, short: &str,
+                    height_cells: i32, can_open_doors: bool,
+                    x: i32, y: i32, z: i32, width: f64) -> bool {
+    if width > 1.0 {
+        let half = width / 2.0;
+        let cx = x as f64 + 0.5;
+        let cz = z as f64 + 0.5;
+        for bx in (cx - half).floor() as i32
+            ..=(cx + half - 0.001).floor() as i32
+        {
+            for bz in (cz - half).floor() as i32
+                ..=(cz + half - 0.001).floor() as i32
+            {
+                if (bx, bz) != (x, z) && !mob_walkable_cell(
+                    world, dim, short, height_cells, can_open_doors,
+                    bx, y, bz)
+                {
+                    return false;
+                }
+            }
+        }
+    }
+    mob_walkable_cell(world, dim, short, height_cells,
+                      can_open_doors, x, y, z)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn mob_walkable_cell(world: &dyn BlockAccess, dim: i32, short: &str,
+                    height_cells: i32, can_open_doors: bool,
+                    x: i32, y: i32, z: i32) -> bool {
     // Vanilla pathfinding danger costs, as hard rejects here:
     // lava/fire/soul fire/cactus/magma/campfire underfoot or at
     // feet, sweet berry bush and powder snow at feet. Fire-immune
@@ -1934,6 +2357,19 @@ impl Ord for OpenNode {
 pub fn find_path(world: &dyn BlockAccess, dim: i32, short: &str,
                  height_cells: i32, can_open_doors: bool,
                  start_pos: DVec3, goal: DVec3) -> Option<Vec<DVec3>> {
+    find_path_wide(world, dim, short, height_cells, can_open_doors,
+                   start_pos, goal, 0.6)
+}
+
+/// [`find_path`] sized by the mob's footprint width, with
+/// line-of-sight shortcut smoothing of the waypoint list
+/// (vanilla navigation follows smoothed path nodes, not every
+/// grid cell, so mobs stop zig-zagging cell to cell).
+#[allow(clippy::too_many_arguments)]
+pub fn find_path_wide(world: &dyn BlockAccess, dim: i32, short: &str,
+                 height_cells: i32, can_open_doors: bool,
+                 start_pos: DVec3, goal: DVec3, width: f64)
+    -> Option<Vec<DVec3>> {
     let start = (start_pos[0].floor() as i32, start_pos[1].floor() as i32,
                  start_pos[2].floor() as i32);
     let (mut gx, gy, mut gz) = (goal[0].floor() as i32,
@@ -1957,8 +2393,8 @@ pub fn find_path(world: &dyn BlockAccess, dim: i32, short: &str,
     let walkable = |x: i32, y: i32, z: i32,
                         cache: &mut HashMap<(i32, i32, i32), bool>| {
         *cache.entry((x, y, z)).or_insert_with(|| {
-            mob_walkable(world, dim, short, height_cells, can_open_doors,
-                         x, y, z)
+            mob_walkable_wide(world, dim, short, height_cells,
+                              can_open_doors, x, y, z, width)
         })
     };
     let mut open = BinaryHeap::new();
@@ -2043,7 +2479,36 @@ pub fn find_path(world: &dyn BlockAccess, dim: i32, short: &str,
         }
     }
     path.reverse();
-    Some(path)
+    Some(smooth_path(world, dim, start_pos, path))
+}
+
+/// Greedy LOS shortcut: from the current point, jump to the
+/// farthest waypoint still visible at feet+0.5 height.
+fn smooth_path(world: &dyn BlockAccess, dim: i32, start: DVec3,
+               path: Vec<DVec3>) -> Vec<DVec3> {
+    if path.len() <= 2 {
+        return path;
+    }
+    let mut out = Vec::new();
+    let mut from = start;
+    let mut i = 0;
+    while i < path.len() {
+        let mut j = path.len() - 1;
+        while j > i {
+            let a = [from[0], from[1] + 0.5, from[2]];
+            let b = [path[j][0], path[j][1] + 0.5, path[j][2]];
+            if (path[j][1] - from[1]).abs() <= 1.0
+                && line_of_sight(world, dim, a, b)
+            {
+                break;
+            }
+            j -= 1;
+        }
+        out.push(path[j]);
+        from = path[j];
+        i = j + 1;
+    }
+    out
 }
 
 /// Sampled line of sight (Python `_los`).
@@ -2305,6 +2770,13 @@ pub fn damage_mob(e: &mut Mob, mut amount: f64,
                 }
                 Category::Hostile | Category::Neutral => {
                     e.angry = true;
+                    if e.short == "warden" {
+                        e.brain.anger = warden_anger_after(
+                            e.brain.anger, "melee");
+                    }
+                    if e.short == "bee" {
+                        e.brain.anger = 400;
+                    }
                     if source.is_some() {
                         e.target = source;
                         // HurtByTargetGoal: attacker position is
@@ -2342,6 +2814,14 @@ pub fn damage_mob(e: &mut Mob, mut amount: f64,
             if e.short == "villager" {
                 e.panic_until = now + 60;
                 e.goal = Goal::Panic;
+            }
+            if matches!(e.short.as_str(), "snow_golem" | "panda")
+                && source.is_some()
+            {
+                e.panic_until = 0;
+                e.angry = true;
+                e.target = source;
+                e.target_last_seen = now;
             }
             if e.short == "squid" {
                 events.push(EntityEvent::Particle {
@@ -2783,6 +3263,35 @@ pub fn interact_mob(e: &mut Mob, player: &PlayerView, ctx: &TickContext)
         }
         return (true, events);
     }
+    if e.short == "iron_golem" && held == Some("minecraft:iron_ingot")
+        && e.health < e.max_health
+    {
+        e.health = (e.health + 25.0).min(e.max_health);
+        events.push(EntityEvent::ConsumeHeld {
+            player_id: player.runtime_id });
+        events.push(EntityEvent::ActorEvent {
+            id: e.runtime_id, event: 60, data: 0 });
+        return (true, events);
+    }
+    if matches!(e.short.as_str(), "wolf" | "cat")
+        && held.map(|h| e.def().map(|d| d.food.contains(&h))
+                        .unwrap_or(false)).unwrap_or(false)
+        && !e.persistent
+    {
+        // Taming attempt (bone/fish): 1/3 chance, then the mob
+        // is persistent and calm. Owner-follow needs a server
+        // owner field (noted in PARALLEL_NOTES).
+        events.push(EntityEvent::ConsumeHeld {
+            player_id: player.runtime_id });
+        if e.rng.chance(1.0 / 3.0) {
+            e.persistent = true;
+            e.angry = false;
+            e.target = None;
+            events.push(EntityEvent::ActorEvent {
+                id: e.runtime_id, event: 21, data: 0 });
+        }
+        return (true, events);
+    }
     if let (Some(d), Some(name)) = (e.def(), held) {
         if d.food.contains(&name) {
             if e.baby {
@@ -2865,14 +3374,26 @@ fn move_toward(e: &mut Mob, world: &dyn BlockAccess, goal: DVec3,
         false
     };
     if !has_los {
-        if now >= e.repath_tick && e.path_token {
+        // Cached path still leads to (near) this goal and has
+        // waypoints left: keep following it, push the repath out,
+        // and leave the A* budget for mobs that truly need it.
+        let cached_ok = e.path.as_ref().map(|path| {
+            e.path_index < path.len()
+                && e.path_goal.map(|g| dist_xz(g, goal) <= 2.5)
+                    .unwrap_or(false)
+        }).unwrap_or(false);
+        if cached_ok && now >= e.repath_tick {
+            e.repath_tick = now + 10;
+        }
+        if !cached_ok && now >= e.repath_tick && e.path_token {
             e.path_token = false;
             e.repath_tick = now + e.rng.randint(10, 20) as u64;
             let can_doors = e.short == "villager"
                 || (e.short == "zombie" && ctx.difficulty == 3);
-            e.path = find_path(world, e.dimension, &e.short,
+            e.path = find_path_wide(world, e.dimension, &e.short,
                                e.height().ceil() as i32, can_doors,
-                               e.position, goal);
+                               e.position, goal, e.width());
+            e.path_goal = Some(goal);
             e.path_index = 0;
         }
         if let Some(path) = &e.path {
@@ -2909,8 +3430,8 @@ fn standable_y(e: &Mob, world: &dyn BlockAccess, x: f64, z: f64)
     let height_cells = e.height().ceil() as i32;
     for dy in [0, 1, -1, 2, -2, -3] {
         let y = base + dy;
-        if mob_walkable(world, e.dimension, &e.short, height_cells,
-                        e.short == "villager", bx, y, bz)
+        if mob_walkable_wide(world, e.dimension, &e.short, height_cells,
+                        e.short == "villager", bx, y, bz, e.width())
         {
             return Some(y as f64);
         }
@@ -2953,6 +3474,7 @@ fn wander(e: &mut Mob, world: &dyn BlockAccess, speed_mult: f64,
         }
         e.idle_until = now + e.rng.randint(100, 300) as u64;
         e.path = None;
+        e.path_goal = None;
         e.repath_tick = 0;
     }
     let target = e.wander_target.unwrap();
@@ -3068,10 +3590,48 @@ fn safe_away(e: &Mob, world: &dyn BlockAccess, threat: DVec3)
     away_from(pos, threat)
 }
 
+/// Goal AI entry: run the priority chain, then arbitrate the
+/// chosen goal through the Horizon-style [`GoalSelector`] flag
+/// locks. A non-interruptable running goal (creeper swell) holds
+/// MOVE/LOOK against a lower-priority candidate, so e.g. a
+/// primed creeper does not wander off mid-fuse; higher-priority
+/// goals (flee/panic/combat) pre-empt wander/love/tempt.
+#[allow(clippy::too_many_arguments)]
+fn mob_ai(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
+          snapshots: &[MobSnapshot], grid: &SpatialGrid,
+          ctx: &TickContext, events: &mut Vec<EntityEvent>) -> Desired {
+    let desired = mob_ai_inner(e, world, players, snapshots, grid,
+                               ctx, events);
+    let goal = e.goal;
+    let cand = GoalCandidate {
+        goal,
+        priority: goal.priority(),
+        flags: goal.flags(),
+        interruptable: goal != Goal::Fuse,
+        can_use: true,
+        can_continue: true,
+    };
+    // Keep a still-valid running goal in the candidate list so the
+    // selector can decide pre-emption instead of forgetting it.
+    let mut cands = vec![cand];
+    for g in e.selector.running.clone() {
+        if g.goal != goal {
+            cands.push(GoalCandidate { can_use: false,
+                                       can_continue: true, ..g });
+        }
+    }
+    e.selector.tick(&cands);
+    if !e.selector.is_running(goal) {
+        // Blocked by a non-interruptable holder: stand still.
+        return Desired::stop();
+    }
+    desired
+}
+
 /// Goal AI. Priorities (Python): environmental (burn/wet) >
 /// panic/flee > love/breed > tempt > combat target > wander/look-at.
 #[allow(clippy::too_many_arguments)]
-fn mob_ai(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
+fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
           snapshots: &[MobSnapshot], grid: &SpatialGrid,
           ctx: &TickContext, events: &mut Vec<EntityEvent>) -> Desired {
     let d = match e.def() {
@@ -3080,6 +3640,90 @@ fn mob_ai(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
     };
     let now = ctx.tick;
     let pos = e.position;
+    // --- brain sensors (Horizon brain.rs / villager hostile
+    // sensor): forget outdated memories, then sense. Staggered
+    // by runtime id so a village does not scan on the same tick.
+    e.brain.forget_outdated(now);
+    e.brain.activity = brain_activity(&e.short, ctx.time_of_day as i64);
+    if now % 10 == (e.runtime_id.rem_euclid(10)) as u64 {
+        let mut nearest_hostile: Option<(i64, DVec3, f64)> = None;
+        for i in grid.query(e.dimension, pos, 24.0) {
+            let s = &snapshots[i];
+            if s.runtime_id == e.runtime_id || s.dead
+                || s.category != Some(Category::Hostile)
+            {
+                continue;
+            }
+            // Iron golems do not target creepers (vanilla: avoid
+            // blowing up the village they defend).
+            if e.short == "iron_golem" && s.short == "creeper" {
+                continue;
+            }
+            let dd = dist(s.position, pos);
+            if dd < 24.0 && nearest_hostile
+                .map(|(_, _, bd)| dd < bd).unwrap_or(true)
+            {
+                nearest_hostile = Some((s.runtime_id, s.position, dd));
+            }
+        }
+        match nearest_hostile {
+            Some((id, p, _)) => e.brain.set(
+                "nearest_hostile", Some(TargetRef::Mob(id)),
+                Some(p), now, 30),
+            None => e.brain.erase("nearest_hostile"),
+        }
+        if let Some(pl) = nearest_player(e, world, players, 24.0, false) {
+            e.brain.set("nearest_player",
+                        Some(TargetRef::Player(pl.runtime_id)),
+                        Some(pl.position), now, 30);
+        } else {
+            e.brain.erase("nearest_player");
+        }
+    }
+    // Warden anger decays 1/s; bee anger counts down and the bee
+    // calms (and forgets its target) when it runs out.
+    if e.short == "warden" && now % 20 == 0 && e.brain.anger > 0 {
+        e.brain.anger = warden_anger_decay(e.brain.anger, 20);
+        if !warden_hostile(e.brain.anger) {
+            e.target = None;
+            e.angry = false;
+        }
+    }
+    if e.short == "bee" && e.brain.anger > 0 {
+        e.brain.anger -= 1;
+        if e.brain.anger == 0 {
+            e.target = None;
+            e.angry = false;
+        }
+    }
+    // Creaking only moves while no player is looking at it.
+    if e.short == "creaking" {
+        for pl in players {
+            if pl.dimension != e.dimension || pl.dead || !pl.spawned
+                || dist(pl.position, pos) > 32.0
+            {
+                continue;
+            }
+            let look = pl.look_vector();
+            let to = [pos[0] - pl.position[0],
+                      pos[1] + 1.4 - (pl.position[1] + EYE_HEIGHT),
+                      pos[2] - pl.position[2]];
+            let norm = (to[0].powi(2) + to[1].powi(2) + to[2].powi(2))
+                .sqrt().max(1e-9);
+            let dot = (look[0] * to[0] + look[1] * to[1]
+                       + look[2] * to[2]) / norm;
+            if dot > 0.98 && line_of_sight(
+                world, e.dimension,
+                [pl.position[0], pl.position[1] + EYE_HEIGHT,
+                 pl.position[2]],
+                [pos[0], pos[1] + 1.4, pos[2]])
+            {
+                e.goal = Goal::Idle;
+                e.look_target = Some(TargetRef::Player(pl.runtime_id));
+                return Desired::stop();
+            }
+        }
+    }
     // barter payout
     if e.admire_until != 0 && now >= e.admire_until {
         e.admire_until = 0;
@@ -3092,6 +3736,34 @@ fn mob_ai(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
             events.push(EntityEvent::SpawnItem {
                 name: loot, count, position: pos, velocity: [0.0, 0.2, 0.0],
                 pickup_delay: 10, dimension: e.dimension,
+            });
+        }
+    }
+    // A stung bee dies when its stung memory expires.
+    if e.short == "bee" {
+        if let Some(mem) = e.brain.memories.get("stung").copied() {
+            if now > mem.expires {
+                let ev = kill_mob(e, None, "sting", ctx);
+                events.extend(ev);
+                return Desired::stop();
+            }
+        }
+    }
+    // Snow golems leave a snow layer trail (vanilla, not in heat).
+    if e.short == "snow_golem" && e.on_ground && ctx.mob_griefing
+        && now % 5 == 0
+    {
+        let (bx, by, bz) = (pos[0].floor() as i32,
+                            pos[1].floor() as i32,
+                            pos[2].floor() as i32);
+        if &*world.block_name(bx, by, bz, e.dimension)
+                == "minecraft:air"
+            && world.is_solid(bx, by - 1, bz, e.dimension)
+        {
+            events.push(EntityEvent::SetBlock {
+                x: bx, y: by, z: bz,
+                name: "minecraft:snow_layer".into(),
+                dimension: e.dimension,
             });
         }
     }
@@ -3313,16 +3985,85 @@ fn mob_ai(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
         }
         return wander(e, world, 1.6, ctx);
     }
-    // villager flees hostiles
+    // villager flees hostiles (brain nearest_hostile sensor)
     if e.short == "villager" {
-        for i in grid.query(e.dimension, pos, 12.0) {
+        if let Some(mem) = e.brain.get("nearest_hostile", now) {
+            if let Some(hp) = mem.pos {
+                if dist(hp, pos) < 12.0 {
+                    // Panicking villagers summon an iron golem
+                    // (vanilla: enough villagers nearby + gossip;
+                    // here >=3 villagers in 16 blocks, 5-min
+                    // per-villager cooldown memory).
+                    let villagers = grid.query(e.dimension, pos, 16.0)
+                        .into_iter().map(|i| &snapshots[i])
+                        .filter(|s| s.short == "villager" && !s.dead
+                                && dist(s.position, pos) < 16.0)
+                        .count();
+                    let golem_near = grid.query(e.dimension, pos, 32.0)
+                        .into_iter().map(|i| &snapshots[i])
+                        .any(|s| s.short == "iron_golem" && !s.dead);
+                    if villagers >= 3 && !golem_near
+                        && e.brain.get("golem_summoned", now).is_none()
+                        && e.rng.chance(0.02)
+                    {
+                        e.brain.set("golem_summoned", None, Some(pos),
+                                    now, 6000);
+                        events.push(EntityEvent::SpawnMob {
+                            kind: "minecraft:iron_golem".into(),
+                            position: [pos[0] + e.rng.uniform(-4.0, 4.0),
+                                       pos[1],
+                                       pos[2] + e.rng.uniform(-4.0, 4.0)],
+                            dimension: e.dimension, baby: false,
+                            size: None, persistent: true,
+                            natural: false, velocity: [0.0; 3],
+                            color: None,
+                        });
+                    }
+                    e.goal = Goal::Flee;
+                    let away = safe_away(e, world, hp);
+                    return move_toward(e, world, away, 1.7, ctx);
+                }
+            }
+        }
+    }
+    // Creepers/phantoms avoid cats & ocelots (vanilla avoid goal);
+    // cats/ocelots/foxes flee untamed players and wolves.
+    if matches!(e.short.as_str(), "creeper" | "phantom") {
+        for i in grid.query(e.dimension, pos, 16.0) {
             let s = &snapshots[i];
-            if s.category == Some(Category::Hostile) && !s.dead
-                && dist(s.position, pos) < 12.0
+            if matches!(s.short.as_str(), "cat" | "ocelot") && !s.dead
+                && dist(s.position, pos) < 16.0
             {
                 e.goal = Goal::Flee;
+                e.fuse = 0;
                 let away = safe_away(e, world, s.position);
-                return move_toward(e, world, away, 1.7, ctx);
+                return move_toward(e, world, away, 1.4, ctx);
+            }
+        }
+    }
+    if matches!(e.short.as_str(), "cat" | "ocelot" | "fox") {
+        if let Some(near) = nearest_player(e, world, players, 8.0, false) {
+            // Tempt food overrides shyness (handled later by tempt
+            // only when close); a player holding food may approach.
+            let tempted = near.held_item.as_ref()
+                .map(|h| d.food.contains(&h.as_str()))
+                .unwrap_or(false);
+            if !tempted {
+                e.goal = Goal::Flee;
+                let away = safe_away(e, world, near.position);
+                return move_toward(e, world, away, 1.6, ctx);
+            }
+        }
+        if e.short == "fox" {
+            for i in grid.query(e.dimension, pos, 12.0) {
+                let s = &snapshots[i];
+                if s.short == "wolf" && !s.dead
+                    && dist(s.position, pos) < 12.0
+                {
+                    e.goal = Goal::Flee;
+                    let away = safe_away(e, world, s.position);
+                    return move_toward(e, world, away, 1.7, ctx);
+                }
             }
         }
     }
@@ -3556,15 +4297,23 @@ fn mob_ai(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
         e.target = None;
         e.angry = false;
     }
-    if matches!(behavior, Behavior::Melee | Behavior::Ranged
+    // Only hostile-category mobs auto-acquire players. Neutral
+    // mobs (wolf, bee, polar bear, goat, llama, zombified
+    // piglin, iron golem...) fight back via hurt-by-target in
+    // damage_mob; the old behaviour-only gate made every neutral
+    // melee/ranged mob attack on sight, which read as "dumb".
+    let auto_aggro = d.category == Category::Hostile
+        && e.short != "warden";
+    if auto_aggro
+        && matches!(behavior, Behavior::Melee | Behavior::Ranged
                 | Behavior::Spider | Behavior::Creeper | Behavior::Witch
                 | Behavior::Blaze | Behavior::Ghast | Behavior::Shulker
                 | Behavior::Slime)
-        || e.short == "hoglin"
     {
         if e.target.is_none() && ctx.difficulty > 0 {
             // spider is neutral in daylight
-            let daylight_neutral = e.short == "spider" && ctx.is_day()
+            let daylight_neutral = matches!(e.short.as_str(),
+                    "spider" | "cave_spider") && ctx.is_day()
                 && sky_exposed(e, world);
             if !daylight_neutral {
                 if let Some(p) = nearest_player(e, world, players,
@@ -3646,6 +4395,81 @@ fn mob_ai(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
             if let Some(prey) = prey {
                 e.target = Some(TargetRef::Mob(prey.runtime_id));
             }
+        }
+    }
+    // Defenders & hunters acquire mob targets from the brain
+    // sensor / prey scan (not players).
+    if e.target.is_none() && ctx.difficulty > 0 {
+        match e.short.as_str() {
+            "iron_golem" | "snow_golem" => {
+                if let Some(mem) = e.brain.get("nearest_hostile", now) {
+                    if mem.pos.map(|p| dist(p, pos) < 24.0)
+                        .unwrap_or(false)
+                    {
+                        e.target = mem.target;
+                    }
+                }
+            }
+            "wolf" | "fox" | "cat" | "ocelot" | "axolotl" => {
+                let prey: &[&str] = match e.short.as_str() {
+                    "wolf" => &["skeleton", "stray", "bogged",
+                                "rabbit", "sheep", "fox"],
+                    "fox" => &["chicken", "rabbit", "cod", "salmon"],
+                    "axolotl" => &["drowned", "guardian",
+                                   "elder_guardian", "cod", "salmon",
+                                   "tropical_fish", "pufferfish",
+                                   "squid", "glow_squid"],
+                    _ => &["chicken", "rabbit"],
+                };
+                let found = grid.query(e.dimension, pos, 16.0)
+                    .into_iter().map(|i| &snapshots[i])
+                    .filter(|s| prey.contains(&s.short.as_str())
+                            && !s.dead && dist(s.position, pos) < 16.0)
+                    .min_by(|a, b| dist(a.position, pos)
+                        .partial_cmp(&dist(b.position, pos))
+                        .unwrap_or(std::cmp::Ordering::Equal));
+                if let Some(s) = found {
+                    e.target = Some(TargetRef::Mob(s.runtime_id));
+                }
+            }
+            "polar_bear" if !e.baby => {
+                // Adults defend cubs: attack players close to a
+                // baby polar bear (vanilla), otherwise neutral.
+                let cub_near = grid.query(e.dimension, pos, 12.0)
+                    .into_iter().map(|i| &snapshots[i])
+                    .any(|s| s.short == "polar_bear" && s.baby
+                         && !s.dead);
+                if cub_near {
+                    if let Some(pl) = nearest_player(
+                        e, world, players, 12.0, false)
+                    {
+                        e.target = Some(
+                            TargetRef::Player(pl.runtime_id));
+                        e.angry = true;
+                    }
+                }
+            }
+            "warden" => {
+                // Vibration sense: sprinting/close players raise
+                // anger; hostile only past the vanilla threshold.
+                if let Some(pl) = nearest_player(
+                    e, world, players, 16.0, false)
+                {
+                    let dd = dist(pl.position, pos);
+                    if (pl.sprinting && dd < 16.0) || dd < 6.0 {
+                        if now % 20 == 0 {
+                            e.brain.anger = warden_anger_after(
+                                e.brain.anger, "vibration");
+                        }
+                        if warden_hostile(e.brain.anger) {
+                            e.target = Some(
+                                TargetRef::Player(pl.runtime_id));
+                            e.angry = true;
+                        }
+                    }
+                }
+            }
+            _ => {}
         }
     }
     // Target memory: track visibility; forget after 60 unseen
@@ -3804,38 +4628,106 @@ fn mob_ai(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
                         });
                     }
                 }
+            } else if behavior == Behavior::Ranged
+                && matches!(e.short.as_str(),
+                            "guardian" | "elder_guardian")
+            {
+                // Guardian laser: charge ~3s while keeping line of
+                // sight, then beam damage (vanilla GuardianAttack).
+                if tdist < 16.0 && line_of_sight(
+                    world, e.dimension, pos, target.position)
+                {
+                    e.charge += 1;
+                    if e.charge >= 60 {
+                        e.charge = 0;
+                        let beam = if e.short == "elder_guardian" {
+                            [5.0, 8.0, 12.0][diff_idx]
+                        } else {
+                            [4.0, 6.0, 9.0][diff_idx]
+                        };
+                        match target.target_ref {
+                            TargetRef::Player(pid) => events.push(
+                                EntityEvent::PlayerDamage {
+                                    player_id: pid, amount: beam,
+                                    cause: e.short.clone(),
+                                    knockback_from: Some(pos),
+                                    knockback_strength: 0.2 }),
+                            TargetRef::Mob(mid) => events.push(
+                                EntityEvent::MobDamage {
+                                    target_id: mid, amount: beam,
+                                    source: Some(TargetRef::Mob(
+                                        e.runtime_id)),
+                                    cause: e.short.clone(),
+                                    knockback: None }),
+                        }
+                    }
+                } else {
+                    e.charge = 0;
+                }
+                if tdist > 12.0 {
+                    let mut mv = move_toward(
+                        e, world, target.position, 1.0, ctx);
+                    mv.vy = Some(((target.position[1] - pos[1])
+                                  * 0.05).clamp(-0.1, 0.1));
+                    return mv;
+                }
+                return Desired { vy: Some(0.0), ..Desired::stop() };
             } else if behavior == Behavior::Ranged {
-                // skeleton/stray (bow) and pillager (crossbow:
-                // slower cycle, harder hit, longer range)
+                // skeleton/stray/bogged (bow), pillager (crossbow),
+                // snow golem (snowball), llama (spit), breeze
+                // (wind charge), wither (skull), illusioner (bow).
                 if now % 40 == 0 {
                     e.strafe_dir = *e.rng.choice(&[-1, 1]);
                 }
                 let pillager = e.short == "pillager";
-                let range = if pillager { 24.0 } else { 15.0 };
+                let range = match e.short.as_str() {
+                    "pillager" | "breeze" | "wither" => 24.0,
+                    "snow_golem" => 10.0,
+                    "llama" | "trader_llama" => 12.0,
+                    _ => 15.0,
+                };
                 if tdist < range && e.shoot_cooldown <= 0
                     && line_of_sight(world, e.dimension, pos,
                                      target.position)
                 {
-                    e.shoot_cooldown = if pillager { 60 } else { 40 };
+                    e.shoot_cooldown = match e.short.as_str() {
+                        "pillager" => 60,
+                        "snow_golem" => 20,
+                        "llama" | "trader_llama" => 40,
+                        "breeze" => 40,
+                        "wither" => 20,
+                        _ => 40,
+                    };
                     let arrow_dmg = if pillager {
                         [3.0, 4.0, 5.0][diff_idx]
                     } else {
                         [2.0, 3.0, 4.0][diff_idx]
                     };
-                    // Stray arrows inflict Slowness (30s vanilla).
-                    let effect = if e.short == "stray" {
-                        Some(("slowness".to_string(), 0, 600))
-                    } else {
-                        None
+                    // Stray: Slowness; bogged: Poison (vanilla).
+                    let effect = match e.short.as_str() {
+                        "stray" => Some(("slowness".to_string(), 0, 600)),
+                        "bogged" => Some(("poison".to_string(), 0, 100)),
+                        _ => None,
                     };
-                    mob_shoot(e, &target, target_vel, "minecraft:arrow",
-                              1.6, arrow_dmg, 0.03, 0.012, effect,
-                              events);
+                    let (kind, dmg, speed, arc) = match e.short.as_str() {
+                        "snow_golem" => ("minecraft:snowball", 0.0, 1.2, 0.01),
+                        "llama" | "trader_llama" =>
+                            ("minecraft:llama_spit", 1.0, 1.4, 0.01),
+                        "breeze" => ("minecraft:wind_charge", 0.0, 1.4, 0.0),
+                        "wither" => ("minecraft:fireball", 8.0, 1.2, 0.0),
+                        _ => ("minecraft:arrow", arrow_dmg, 1.6, 0.012),
+                    };
+                    mob_shoot(e, &target, target_vel, kind,
+                              speed, dmg, 0.03, arc, effect, events);
                     if let Some(s) = sound_event(e, "shoot", 1.0, None) {
                         events.push(s);
                     }
                 }
-                if tdist < 7.0 {
+                if tdist < 7.0
+                    && !matches!(e.short.as_str(),
+                                 "snow_golem" | "llama" | "trader_llama"
+                                 | "breeze" | "wither")
+                {
                     let away = safe_away(e, world, target.position);
                     return move_toward(e, world, away, 1.0, ctx);
                 }
@@ -4012,8 +4904,34 @@ fn mob_ai(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
                           0.01, None, events);
                 return Desired::stop();
             }
+            // Warden sonic boom when the target is out of melee
+            // reach but in range (vanilla: bypasses armor/shield,
+            // approximated as plain damage here).
+            if e.short == "warden" && tdist > 4.0 && tdist < 16.0
+                && e.shoot_cooldown <= 0
+                && line_of_sight(world, e.dimension, pos,
+                                 target.position)
+            {
+                e.shoot_cooldown = 100;
+                if let Some(s) = sound_event(e, "sonic_boom", 3.0, None) {
+                    events.push(s);
+                }
+                match target.target_ref {
+                    TargetRef::Player(pid) => events.push(
+                        EntityEvent::PlayerDamage {
+                            player_id: pid, amount: 10.0,
+                            cause: "warden".into(),
+                            knockback_from: Some(pos),
+                            knockback_strength: 0.6 }),
+                    TargetRef::Mob(mid) => events.push(
+                        EntityEvent::MobDamage {
+                            target_id: mid, amount: 10.0,
+                            source: Some(TargetRef::Mob(e.runtime_id)),
+                            cause: "warden".into(), knockback: None }),
+                }
+            }
             // melee family (zombie/spider/enderman/slime/hoglin/
-            // piglin/silverfish/endermite)
+            // piglin/silverfish/endermite/wolf/golem/bee/phantom)
             if e.short == "enderman" && tdist > 20.0 && e.rng.chance(0.02) {
                 enderman_teleport(e, world, ctx, events);
             }
@@ -4058,9 +4976,17 @@ fn mob_ai(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
                         }
                     }
                 }
+                if e.short == "bee" && e.attack_cooldown >= 20 {
+                    // A bee that stings loses its stinger and dies
+                    // shortly after (vanilla).
+                    e.brain.set("stung", None, Some(pos), now, 200);
+                    e.target = None;
+                    e.angry = false;
+                }
                 return Desired::stop();
             }
-            if e.short == "spider" && tdist > 2.0 && tdist < 5.0
+            if matches!(e.short.as_str(), "spider" | "cave_spider")
+                && tdist > 2.0 && tdist < 5.0
                 && e.on_ground && e.rng.chance(0.05)
             {
                 let dx = target.position[0] - pos[0];
@@ -4068,7 +4994,21 @@ fn mob_ai(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
                 let norm = (dx * dx + dz * dz).sqrt().max(1e-9);
                 e.velocity = [dx / norm * 0.5, 0.4, dz / norm * 0.5];
             }
-            return move_toward(e, world, target.position, 1.0, ctx);
+            let mut mv = move_toward(e, world, target.position,
+                                     1.0, ctx);
+            if d.flies {
+                // Phantom swoops down at the target then climbs;
+                // other flyers (bee/vex/wither) track its height.
+                let want_y = if e.short == "phantom"
+                    && dist_xz(target.position, pos) > 4.0 {
+                    target.position[1] + 6.0
+                } else {
+                    target.position[1] + 0.5
+                };
+                mv.vy = Some(((want_y - pos[1]) * 0.08)
+                             .clamp(-0.35, 0.25));
+            }
+            return mv;
         }
     }
     // enderman idle block pickup/place (mobGriefing)
@@ -4116,7 +5056,11 @@ fn mob_ai(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
     if behavior == Behavior::Shulker {
         return Desired::stop();
     }
-    if behavior == Behavior::Swim {
+    if behavior == Behavior::Swim
+        || (matches!(e.short.as_str(), "guardian" | "elder_guardian"
+                     | "turtle" | "frog" | "axolotl")
+            && in_water(e, world))
+    {
         return swim_wander(e, world, ctx, events);
     }
     // look at nearby player while idle
@@ -4133,6 +5077,7 @@ fn mob_ai(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
 
 fn mob_physics(e: &mut Mob, desired: Desired, world: &dyn BlockAccess,
                players: &[PlayerView], snapshots: &[MobSnapshot],
+               grid: &SpatialGrid,
                ctx: &TickContext, events: &mut Vec<EntityEvent>) {
     let d = e.def();
     let width = e.width();
@@ -4151,7 +5096,8 @@ fn mob_physics(e: &mut Mob, desired: Desired, world: &dyn BlockAccess,
     }
     // Entity separation (vanilla push): mobs do not stack into
     // one point; nearby mobs push each other apart gently.
-    for s in snapshots {
+    for i in grid.query(e.dimension, start, 2.0) {
+        let s = &snapshots[i];
         if s.runtime_id == e.runtime_id || s.dead
             || s.dimension != e.dimension
         {
@@ -4303,15 +5249,35 @@ fn mob_physics(e: &mut Mob, desired: Desired, world: &dyn BlockAccess,
     }
     e.position = pos;
     e.velocity = [vx, vy, vz];
-    // facing
+    // facing: turn at a bounded rate instead of snapping
+    // (vanilla look control rotates the head/body over ticks;
+    // instant yaw flips read as robotic/dumb).
+    fn turn_toward(current: f64, target: f64, max_step: f64) -> f64 {
+        let mut diff = (target - current).rem_euclid(360.0);
+        if diff > 180.0 {
+            diff -= 360.0;
+        }
+        (current + diff.clamp(-max_step, max_step)).rem_euclid(360.0)
+    }
     if desired.speed > 0.1 && (desired.dx != 0.0 || desired.dz != 0.0) {
-        e.yaw = (-desired.dx).atan2(desired.dz).to_degrees().rem_euclid(360.0);
-        e.head_yaw = e.yaw;
+        let want = (-desired.dx).atan2(desired.dz)
+            .to_degrees().rem_euclid(360.0);
+        e.yaw = turn_toward(e.yaw, want, 35.0);
+        e.head_yaw = turn_toward(e.head_yaw, want, 45.0);
     } else if let Some(t) = resolve_target(e.look_target, players,
                                            snapshots) {
-        e.head_yaw = (-(t.position[0] - pos[0]))
-            .atan2(t.position[2] - pos[2]).to_degrees().rem_euclid(360.0);
-        e.yaw = e.head_yaw;
+        let want = (-(t.position[0] - pos[0]))
+            .atan2(t.position[2] - pos[2]).to_degrees()
+            .rem_euclid(360.0);
+        e.head_yaw = turn_toward(e.head_yaw, want, 30.0);
+        e.yaw = turn_toward(e.yaw, e.head_yaw, 15.0);
+        // pitch toward the look target's eye level
+        let dy = (t.position[1] + 1.4) - (pos[1] + height * 0.85);
+        let dxz = dist_xz(t.position, pos).max(0.1);
+        let want_pitch = (-dy.atan2(dxz).to_degrees()).clamp(-60.0, 60.0);
+        e.pitch += (want_pitch - e.pitch).clamp(-15.0, 15.0);
+    } else {
+        e.pitch += (0.0 - e.pitch).clamp(-10.0, 10.0);
     }
     // stuck detection -> clear path
     if desired.speed > 0.0 && e.on_ground {
@@ -4320,6 +5286,7 @@ fn mob_physics(e: &mut Mob, desired: Desired, world: &dyn BlockAccess,
             if e.stuck_ticks > 30 {
                 e.stuck_ticks = 0;
                 e.path = None;
+                e.path_goal = None;
                 e.repath_tick = 0;
                 e.wander_target = None;
             }
@@ -4499,7 +5466,8 @@ fn tick_one_mob(e: &mut Mob, world: &dyn BlockAccess,
     if e.dead {
         return events;
     }
-    mob_physics(e, desired, world, players, snapshots, ctx, &mut events);
+    mob_physics(e, desired, world, players, snapshots, grid, ctx,
+                &mut events);
     if e.dead {
         return events;
     }
@@ -4566,14 +5534,29 @@ fn tick_mobs_impl(entities: &mut [Mob], world: &dyn BlockAccess,
                 }
             }
         }
-        // assign A* budget tokens before the parallel phase
-        let mut budget = PATH_BUDGET;
+        // Assign A* budget tokens before the parallel phase.
+        // Horizon/vanilla goal arbitration: combat, flee and panic
+        // goals outrank wander, so they get pathfinding first;
+        // slice order used to let idle wanderers starve chasing
+        // hostiles, which then steered straight into walls.
+        // Within a tier, the most overdue repath wins.
         for e in entities.iter_mut() {
             e.path_token = false;
-            if !e.dead && step_ctx.tick >= e.repath_tick && budget > 0 {
-                e.path_token = true;
-                budget -= 1;
-            }
+        }
+        let mut order: Vec<usize> = entities.iter().enumerate()
+            .filter(|(_, e)| !e.dead && step_ctx.tick >= e.repath_tick)
+            .map(|(i, _)| i)
+            .collect();
+        order.sort_by_key(|&i| {
+            let e = &entities[i];
+            (e.goal.priority(),
+             std::cmp::Reverse(step_ctx.tick - e.repath_tick))
+        });
+        // Budget scales with population (capped): a fixed 6/tick
+        // starved every mob past the first few in a village.
+        let budget = PATH_BUDGET.max(entities.len() / 8).min(32);
+        for &i in order.iter().take(budget) {
+            entities[i].path_token = true;
         }
         let snapshots: Vec<MobSnapshot> =
             entities.iter().map(snapshot_of).collect();
@@ -5081,7 +6064,20 @@ fn projectile_hit(e: &mut Projectile, target: Option<TargetRef>,
                 griefing: false, source: thrower,
             });
         }
-        "minecraft:splash_potion" | "minecraft:lingering_potion" => {
+        "minecraft:lingering_potion" => {
+            remove(e, events);
+            if let Some((name, amplifier, ticks)) = e.effect.clone() {
+                events.push(EntityEvent::LingeringCloud {
+                    position: pos, dimension: dim,
+                    name, amplifier, ticks,
+                });
+            }
+            events.push(EntityEvent::Particle {
+                name: "minecraft:basic_smoke_particle".into(),
+                position: pos, dimension: dim,
+            });
+        }
+        "minecraft:splash_potion" => {
             remove(e, events);
             if let Some((name, amplifier, ticks)) = e.effect.clone() {
                 for p in players {
@@ -5218,6 +6214,22 @@ fn projectile_hit(e: &mut Projectile, target: Option<TargetRef>,
                         velocity: [0.0; 3], color: None,
                     });
                 }
+            }
+            remove(e, events);
+        }
+        "minecraft:llama_spit" => {
+            match target {
+                Some(TargetRef::Player(pid)) => events.push(
+                    EntityEvent::PlayerDamage {
+                        player_id: pid, amount: 1.0,
+                        cause: "llama".into(),
+                        knockback_from: Some(pos),
+                        knockback_strength: 0.2 }),
+                Some(TargetRef::Mob(mid)) => events.push(
+                    EntityEvent::MobDamage {
+                        target_id: mid, amount: 1.0, source: thrower,
+                        cause: "llama".into(), knockback: None }),
+                None => {}
             }
             remove(e, events);
         }
@@ -5374,7 +6386,30 @@ pub fn spawn_types(dimension: i32, biome: i32, light: i32,
 {
     use crate::worldgen as wg;
     if in_water {
-        let mut types = vec![("cod", 4), ("salmon", 3), ("squid", 2)];
+        // Biome water tables (vanilla): warm oceans get tropical
+        // fish/pufferfish, cold/deep get glow squid, open ocean
+        // dolphins, lush caves axolotls, rivers salmon.
+        let mut types = match biome {
+            wg::BIOME_WARM_OCEAN | wg::BIOME_DEEP_WARM_OCEAN => vec![
+                ("tropical_fish", 6), ("pufferfish", 2),
+                ("cod", 2), ("dolphin", 1)],
+            wg::BIOME_LUKEWARM_OCEAN | wg::BIOME_DEEP_LUKEWARM_OCEAN =>
+                vec![("cod", 4), ("tropical_fish", 3),
+                     ("pufferfish", 1), ("dolphin", 1), ("squid", 2)],
+            wg::BIOME_DEEP_OCEAN | wg::BIOME_DEEP_COLD_OCEAN
+            | wg::BIOME_DEEP_FROZEN_OCEAN => vec![
+                ("glow_squid", 3), ("cod", 4), ("salmon", 2),
+                ("dolphin", 1)],
+            wg::BIOME_LUSH_CAVES => vec![
+                ("axolotl", 4), ("tropical_fish", 3), ("glow_squid", 2)],
+            wg::BIOME_RIVER | wg::BIOME_FROZEN_RIVER => vec![
+                ("salmon", 5), ("cod", 2), ("squid", 1)],
+            wg::BIOME_OCEAN | wg::BIOME_COLD_OCEAN
+            | wg::BIOME_FROZEN_OCEAN => vec![
+                ("cod", 5), ("salmon", 3), ("squid", 2),
+                ("dolphin", 1)],
+            _ => vec![("cod", 4), ("salmon", 3), ("squid", 2)],
+        };
         if dimension == DIM_OVERWORLD && light == 0
             && matches!(biome, wg::BIOME_OCEAN | wg::BIOME_DEEP_OCEAN
                         | wg::BIOME_RIVER | wg::BIOME_WARM_OCEAN
@@ -5413,17 +6448,83 @@ pub fn spawn_types(dimension: i32, biome: i32, light: i32,
         return types;
     }
     if light >= 9 {
+        if biome == wg::BIOME_MUSHROOM {
+            // Mushroom fields: mooshrooms only (vanilla).
+            return vec![("mooshroom", 8)];
+        }
         if matches!(biome, wg::BIOME_OCEAN | wg::BIOME_DEEP_OCEAN
                     | wg::BIOME_RIVER | wg::BIOME_WARM_OCEAN
                     | wg::BIOME_LUKEWARM_OCEAN | wg::BIOME_COLD_OCEAN
-                    | wg::BIOME_MUSHROOM) {
+                    | wg::BIOME_DEEP_WARM_OCEAN
+                    | wg::BIOME_DEEP_LUKEWARM_OCEAN
+                    | wg::BIOME_DEEP_COLD_OCEAN
+                    | wg::BIOME_FROZEN_OCEAN
+                    | wg::BIOME_DEEP_FROZEN_OCEAN) {
             return Vec::new();
         }
+        // Biome passive tables (vanilla spawn potentials,
+        // simplified weights): the world should not be only
+        // pig/cow/sheep/chicken everywhere.
         let mut types = vec![("pig", 4), ("cow", 4), ("sheep", 4),
                              ("chicken", 4)];
-        if matches!(biome, wg::BIOME_DESERT | wg::BIOME_SNOWY_PLAINS
-                    | wg::BIOME_TAIGA | wg::BIOME_SAVANNA | wg::BIOME_MEADOW) {
-            types.push(("rabbit", 3));
+        match biome {
+            wg::BIOME_PLAINS | wg::BIOME_SUNFLOWER_PLAINS => {
+                types.extend([("horse", 2), ("donkey", 1),
+                              ("bee", 1)]);
+            }
+            wg::BIOME_SAVANNA | wg::BIOME_SAVANNA_PLATEAU
+            | wg::BIOME_WINDSWEPT_SAVANNA => {
+                types.extend([("horse", 2), ("donkey", 1),
+                              ("llama", 2), ("armadillo", 2),
+                              ("rabbit", 2)]);
+            }
+            wg::BIOME_DESERT | wg::BIOME_DESERT_HILLS => {
+                types = vec![("rabbit", 4), ("camel", 1)];
+            }
+            wg::BIOME_TAIGA | wg::BIOME_SNOWY_TAIGA
+            | wg::BIOME_OLD_GROWTH_PINE | wg::BIOME_OLD_GROWTH_SPRUCE
+            | wg::BIOME_TAIGA_HILLS | wg::BIOME_SNOWY_TAIGA_HILLS => {
+                types.extend([("wolf", 3), ("fox", 2),
+                              ("rabbit", 2), ("bee", 1)]);
+            }
+            wg::BIOME_FOREST | wg::BIOME_BIRCH_FOREST
+            | wg::BIOME_FLOWER_FOREST | wg::BIOME_DARK_FOREST
+            | wg::BIOME_OLD_GROWTH_BIRCH | wg::BIOME_CHERRY_GROVE
+            | wg::BIOME_MEADOW => {
+                types.extend([("wolf", 1), ("bee", 3),
+                              ("rabbit", 1)]);
+            }
+            wg::BIOME_JUNGLE | wg::BIOME_JUNGLE_HILLS
+            | wg::BIOME_SPARSE_JUNGLE => {
+                types.extend([("ocelot", 2), ("parrot", 3),
+                              ("chicken", 2)]);
+            }
+            wg::BIOME_BAMBOO_JUNGLE | wg::BIOME_BAMBOO_JUNGLE_HILLS => {
+                types.extend([("panda", 3), ("ocelot", 1),
+                              ("parrot", 2)]);
+            }
+            wg::BIOME_SNOWY_PLAINS | wg::BIOME_ICE_SPIKES
+            | wg::BIOME_SNOWY_BEACH | wg::BIOME_FROZEN_PEAKS
+            | wg::BIOME_GROVE => {
+                types = vec![("rabbit", 3), ("polar_bear", 2),
+                             ("fox", 1)];
+            }
+            wg::BIOME_MOUNTAINS | wg::BIOME_WINDSWEPT_HILLS
+            | wg::BIOME_JAGGED_PEAKS | wg::BIOME_STONY_PEAKS
+            | wg::BIOME_SNOWY_SLOPES => {
+                types.extend([("goat", 3), ("llama", 1)]);
+            }
+            wg::BIOME_SWAMP | wg::BIOME_MANGROVE_SWAMP => {
+                types.extend([("frog", 3)]);
+            }
+            wg::BIOME_BEACH => {
+                types = vec![("turtle", 3), ("chicken", 1)];
+            }
+            wg::BIOME_BADLANDS | wg::BIOME_WOODED_BADLANDS
+            | wg::BIOME_BADLANDS_PLATEAU | wg::BIOME_ERODED_BADLANDS => {
+                types.extend([("armadillo", 2)]);
+            }
+            _ => {}
         }
         return types;
     }
@@ -5446,9 +6547,18 @@ pub fn spawn_types(dimension: i32, biome: i32, light: i32,
         };
         let mut types = vec![(zombie_kind, 5), (skeleton_kind, 4),
                              ("spider", 4), ("creeper", 4),
-                             ("enderman", 1), ("witch", 1)];
+                             ("enderman", 1), ("witch", 1),
+                             ("phantom", 1)];
         if matches!(biome, wg::BIOME_SWAMP | wg::BIOME_MANGROVE_SWAMP) {
-            types.push(("slime", 3));
+            types.extend([("slime", 3), ("bogged", 3)]);
+        }
+        if biome == wg::BIOME_PALE_GARDEN {
+            types.push(("creaking", 2));
+        }
+        if biome == wg::BIOME_DEEP_DARK {
+            // Wardens come from shriekers, not ambient spawning;
+            // deep dark ambient table stays sparse (vanilla).
+            types.retain(|(n, _)| *n == "enderman");
         }
         return types;
     }
@@ -5571,8 +6681,19 @@ fn try_natural_spawn(player: &PlayerView, category: Category,
         return Vec::new();
     }
     if category == Category::Passive {
-        if &*world.block_name(x, spawn_y - 1, z, dim)
-            != "minecraft:grass_block" || light < 9
+        // Vanilla spawnable ground is wider than grass: turtles
+        // on sand, polar bears on snow/ice, goats on stone,
+        // mooshrooms on mycelium, frogs on mud/dirt.
+        let ground = world.block_name(x, spawn_y - 1, z, dim);
+        if !matches!(&*ground, "minecraft:grass_block"
+                     | "minecraft:dirt" | "minecraft:coarse_dirt"
+                     | "minecraft:podzol" | "minecraft:mycelium"
+                     | "minecraft:sand" | "minecraft:red_sand"
+                     | "minecraft:snow" | "minecraft:snow_block"
+                     | "minecraft:ice" | "minecraft:packed_ice"
+                     | "minecraft:stone" | "minecraft:gravel"
+                     | "minecraft:mud" | "minecraft:moss_block")
+            || light < 9
         {
             return Vec::new();
         }
@@ -5606,7 +6727,10 @@ fn try_natural_spawn(player: &PlayerView, category: Category,
     let pack = if matches!(name, "zombie" | "husk" | "drowned"
                            | "skeleton" | "stray" | "pig" | "cow"
                            | "sheep" | "chicken" | "piglin" | "hoglin"
-                           | "zombified_piglin" | "cod" | "salmon")
+                           | "zombified_piglin" | "cod" | "salmon"
+                           | "wolf" | "horse" | "bee" | "tropical_fish"
+                           | "glow_squid" | "dolphin" | "frog"
+                           | "rabbit" | "llama" | "mooshroom")
         && rng.chance(0.5)
     {
         rng.randint(2, 4)
@@ -6791,6 +7915,30 @@ pub fn goal_priorities(short: &str) -> &'static [(i32, &'static str)] {
             (4, "follow_parent"), (5, "stroll"), (6, "look_at_player"),
             (7, "look_around"),
         ],
+        "iron_golem" | "snow_golem" => &[
+            (0, "float"), (1, "melee_attack"), (2, "move_back_to_village"),
+            (3, "stroll_in_village"), (4, "look_at_player"),
+            (5, "look_around"), (1, "hurt_by_target"),
+            (2, "nearest_hostile_target"),
+        ],
+        "wolf" | "fox" | "cat" | "ocelot" => &[
+            (0, "float"), (1, "panic"), (2, "avoid_player"),
+            (3, "melee_attack"), (4, "breed"), (5, "tempt"),
+            (6, "follow_parent"), (7, "stroll"),
+            (8, "look_at_player"), (9, "look_around"),
+            (1, "hurt_by_target"), (2, "prey_target"),
+        ],
+        "warden" => &[
+            (0, "brain:dig"), (1, "brain:sonic_boom"),
+            (2, "brain:melee_attack"), (3, "brain:investigate"),
+            (4, "brain:stroll"), (5, "brain:look_at_player"),
+        ],
+        "bee" | "parrot" | "bat" | "allay" | "phantom" => &[
+            (0, "float"), (1, "panic"), (2, "melee_attack"),
+            (3, "breed"), (4, "tempt"), (5, "flying_stroll"),
+            (6, "look_at_player"), (7, "look_around"),
+            (1, "hurt_by_target"),
+        ],
         _ => &[
             (0, "float"), (1, "panic"), (5, "stroll"),
             (6, "look_at_player"), (7, "look_around"),
@@ -6836,7 +7984,10 @@ pub fn allowed_in_peaceful(short: &str) -> bool {
         | "blaze" | "ghast" | "slime" | "magma_cube" | "silverfish"
         | "endermite" | "shulker" | "pillager" | "vindicator"
         | "evocation_illager" | "ravager" | "vex" | "hoglin"
-        | "piglin" | "enderman")
+        | "piglin" | "enderman" | "cave_spider" | "zombie_villager"
+        | "bogged" | "guardian" | "elder_guardian" | "phantom"
+        | "piglin_brute" | "zoglin" | "illusioner" | "breeze"
+        | "creaking" | "warden" | "wither" | "zombified_piglin")
 }
 
 // ---------------------------------------------------------------------------
@@ -6921,8 +8072,44 @@ mod tests {
     }
 
     #[test]
+    fn combat_mob_gets_path_budget_before_wanderers() {
+        // Regression: A* tokens were handed out in slice order, so
+        // idle wanderers starved a chasing zombie, which then
+        // steered straight into the wall (dumb mob AI).
+        let mut world = FlatWorld::new();
+        for z in -10..=10 {
+            for y in 64..=66 {
+                world.walls.insert((5, y, z));
+            }
+        }
+        let mut mobs: Vec<Mob> = (0..12).map(|i| {
+            let mut pig = Mob::new(i + 1, "minecraft:pig",
+                [0.5, 64.0, i as f64 - 6.0 + 0.5], 0);
+            pig.goal = Goal::Wander;
+            pig.wander_target =
+                Some([10.5, 64.0, i as f64 - 6.0 + 0.5]);
+            pig.idle_until = 10_000;
+            pig.repath_tick = 0;
+            pig
+        }).collect();
+        let mut zombie = Mob::new(99, "minecraft:zombie",
+            [0.5, 64.0, 0.5], 0);
+        zombie.goal = Goal::Combat;
+        zombie.target = Some(TargetRef::Player(1));
+        zombie.target_last_seen = 100;
+        zombie.repath_tick = 0;
+        mobs.push(zombie); // last in slice on purpose
+        let players = vec![PlayerView::new(1, [10.5, 64.0, 0.5])];
+        run_ticks(&mut mobs, &world, &players, 100, 1);
+        let z = mobs.last().unwrap();
+        assert!(z.path.as_ref().map(|p| !p.is_empty()).unwrap_or(false),
+            "combat zombie must receive an A* path around the wall");
+        assert_eq!(z.path_goal.map(|g| g[0]), Some(10.5));
+    }
+
+    #[test]
     fn mob_defs_exact_count_and_values() {
-        assert_eq!(MOB_DEFS.len(), 34);
+        assert_eq!(MOB_DEFS.len(), 81);
         let z = mob_def("zombie").unwrap();
         assert_eq!((z.hp, z.speed, z.dmg, z.xp), (20.0, 2.35, [2.0, 3.0, 4.0], (5, 5)));
         assert!(z.burns && z.follow == 35.0);
@@ -7248,7 +8435,7 @@ mod tests {
         assert!(night.iter().any(|(n, _)| *n == "zombie"));
         let water = spawn_types(0, crate::worldgen::BIOME_OCEAN, 15,
                                 false, false, true);
-        assert_eq!(water.len(), 3);
+        assert_eq!(water.len(), 4); // cod/salmon/squid/dolphin
         let nether = spawn_types(1, BIOME_CRIMSON_FOREST, 7, true,
                                  false, false);
         assert!(nether.iter().any(|(n, _)| *n == "hoglin"));
@@ -7483,8 +8670,10 @@ mod tests {
         let day = spawn_types(0, wg::BIOME_PLAINS, 15, false, false,
                               false);
         assert!(!day.iter().any(|(n, _)| *n == "villager"));
-        assert!(spawn_types(0, wg::BIOME_MUSHROOM, 15, false, false,
-                            false).is_empty());
+        // Mushroom fields: mooshrooms only, no hostiles/passives.
+        assert_eq!(spawn_types(0, wg::BIOME_MUSHROOM, 15, false,
+                               false, false),
+                   vec![("mooshroom", 8)]);
         assert!(spawn_types(0, wg::BIOME_MUSHROOM, 0, false, false,
                             false).is_empty());
         // Night ocean water: drowned joins fish.
@@ -7970,5 +9159,184 @@ mod tests {
         assert_eq!(raid.status, RaidStatus::Victory);
         assert_eq!(victory_heroes, vec![7],
                    "nearby player registered as hero");
+    }
+
+    #[test]
+    fn goal_selector_flag_arbitration() {
+        // Horizon GoalSelector: lower priority pre-empts an
+        // interruptable holder; a non-interruptable holder
+        // (creeper fuse) blocks lower-priority candidates.
+        let cand = |goal: Goal, prio: i32, inter: bool| GoalCandidate {
+            goal, priority: prio, flags: goal.flags(),
+            interruptable: inter, can_use: true, can_continue: true };
+        let mut sel = GoalSelector::default();
+        sel.tick(&[cand(Goal::Wander, 7, true)]);
+        assert!(sel.is_running(Goal::Wander));
+        sel.tick(&[cand(Goal::Combat, 4, true),
+                   GoalCandidate { can_use: false, ..cand(Goal::Wander, 7, true) }]);
+        assert!(sel.is_running(Goal::Combat));
+        assert!(!sel.is_running(Goal::Wander), "combat pre-empts wander");
+        let mut sel2 = GoalSelector::default();
+        sel2.tick(&[cand(Goal::Fuse, 3, false)]);
+        sel2.tick(&[cand(Goal::Wander, 7, true),
+                    GoalCandidate { can_use: false, ..cand(Goal::Fuse, 3, false) }]);
+        assert!(sel2.is_running(Goal::Fuse));
+        assert!(!sel2.is_running(Goal::Wander),
+                "non-interruptable fuse holds MOVE/LOOK");
+        // brain memory expiry
+        let mut brain = Brain::default();
+        brain.set("nearest_hostile", Some(TargetRef::Mob(9)),
+                  Some([1.0, 64.0, 1.0]), 100, 30);
+        assert!(brain.get("nearest_hostile", 130).is_some());
+        assert!(brain.get("nearest_hostile", 131).is_none());
+        brain.forget_outdated(131);
+        assert!(brain.memories.is_empty());
+    }
+
+    #[test]
+    fn neutral_mobs_do_not_auto_aggro_but_defenders_hunt_hostiles() {
+        let world = FlatWorld::new();
+        let player = PlayerView::new(1, [4.5, 64.0, 0.5]);
+        // Wolf/bee/zombified piglin next to a player: no target.
+        for kind in ["wolf", "bee", "zombified_piglin", "polar_bear",
+                     "llama", "goat"] {
+            let mut mobs = vec![spawn_mob(2, kind, [0.5, 64.0, 0.5],
+                                          0, false, false, None, None)];
+            run_ticks(&mut mobs, &world, &[player.clone()], 0, 30);
+            assert!(mobs[0].target.is_none(),
+                    "{kind} must not auto-aggro: {:?}", mobs[0].target);
+        }
+        // Iron golem acquires the zombie, not the player, and hits it.
+        let mut mobs = vec![
+            spawn_mob(2, "iron_golem", [0.5, 64.0, 0.5], 0,
+                      false, false, None, None),
+            spawn_mob(3, "zombie", [5.5, 64.0, 0.5], 0,
+                      false, false, None, None),
+        ];
+        let events = run_ticks(&mut mobs, &world, &[player], 0, 120);
+        assert!(events.iter().any(|e| matches!(e,
+            EntityEvent::MobDamage { target_id: 3, .. })),
+            "golem damaged the zombie");
+        assert!(!events.iter().any(|e| matches!(e,
+            EntityEvent::PlayerDamage { cause, .. }
+            if cause == "iron_golem")),
+            "golem never hit the player");
+    }
+
+    #[test]
+    fn new_roster_mobs_move_and_fight() {
+        let world = FlatWorld::new();
+        let player = PlayerView::new(1, [30.5, 64.0, 0.5]);
+        // Every def: ticks without panic and (ground mobs) can move.
+        for (i, d) in MOB_DEFS.iter().enumerate() {
+            let mut mobs = vec![spawn_mob(500 + i as i64, d.name,
+                [0.5, 70.0, 0.5], 0, false, false, None, None)];
+            run_ticks(&mut mobs, &world, &[player.clone()], 0, 40);
+            assert!(mobs[0].position.iter().all(|v| v.is_finite()),
+                    "{} finite position", d.name);
+        }
+        // Phantom swoops toward the player and hits.
+        let mut mobs = vec![spawn_mob(2, "phantom", [0.5, 74.0, 0.5],
+                                      0, false, false, None, None)];
+        let p2 = PlayerView::new(1, [6.5, 64.0, 0.5]);
+        let events = run_ticks(&mut mobs, &world, &[p2], 0, 200);
+        assert!(events.iter().any(|e| matches!(e,
+            EntityEvent::PlayerDamage { cause, .. }
+            if cause == "phantom")),
+            "phantom landed a swoop hit: pos={:?} target={:?} goal={:?}",
+            mobs[0].position, mobs[0].target, mobs[0].goal);
+        // Snow golem throws snowballs at a zombie.
+        let mut mobs = vec![
+            spawn_mob(2, "snow_golem", [0.5, 64.0, 0.5], 0,
+                      false, false, None, None),
+            spawn_mob(3, "zombie", [6.5, 64.0, 0.5], 0,
+                      false, false, None, None),
+        ];
+        let events = run_ticks(&mut mobs, &world, &[], 0, 60);
+        assert!(events.iter().any(|e| matches!(e,
+            EntityEvent::SpawnProjectile { kind, .. }
+            if kind == "minecraft:snowball")),
+            "snow golem threw a snowball");
+        // Warden: calm player ignored, sprinting player angers it.
+        let mut mobs = vec![spawn_mob(2, "warden", [0.5, 64.0, 0.5],
+                                      0, false, false, None, None)];
+        let calm = PlayerView::new(1, [10.5, 64.0, 0.5]);
+        run_ticks(&mut mobs, &world, &[calm], 0, 60);
+        assert!(mobs[0].target.is_none(), "warden ignores calm player");
+        let mut sprinter = PlayerView::new(1, [10.5, 64.0, 0.5]);
+        sprinter.sprinting = true;
+        run_ticks(&mut mobs, &world, &[sprinter], 60, 120);
+        assert!(mobs[0].brain.anger >= 80 || mobs[0].target.is_some(),
+                "warden angered by sprinting: {}", mobs[0].brain.anger);
+    }
+
+    #[test]
+    fn wide_mobs_do_not_path_through_one_wide_gaps() {
+        // Wall with a 1-wide gap at z=0; a 0.6-wide zombie paths
+        // through, a 1.4-wide spider must go around the ends
+        // (or fail), never through the gap cell.
+        let mut world = FlatWorld::new();
+        for z in -6..=6 {
+            if z == 0 { continue; }
+            for y in 64..=66 {
+                world.walls.insert((5, y, z));
+            }
+        }
+        let narrow = find_path_wide(&world, 0, "zombie", 2, false,
+            [0.5, 64.0, 0.5], [10.5, 64.0, 0.5], 0.6).unwrap();
+        assert!(narrow.iter().any(|w| w[0] > 5.0),
+                "zombie reaches past the wall");
+        if let Some(wide) = find_path_wide(&world, 0, "spider", 1,
+            false, [0.5, 64.0, 0.5], [10.5, 64.0, 0.5], 1.4)
+        {
+            assert!(!wide.iter().any(|w|
+                (w[0] - 5.5).abs() < 0.6 && w[2].abs() < 1.0),
+                "spider path must not use the 1-wide gap: {wide:?}");
+        }
+        // Smoothing keeps endpoints and shortens open-ground paths.
+        let open = FlatWorld::new();
+        let p = find_path(&open, 0, "zombie", 2, false,
+            [0.5, 64.0, 0.5], [10.5, 64.0, 10.5]).unwrap();
+        assert!(p.len() <= 3, "smoothed diagonal: {p:?}");
+    }
+
+    #[test]
+    fn biome_spawn_tables_cover_new_mobs() {
+        use crate::worldgen as wg;
+        let names = |v: Vec<(&'static str, i32)>|
+            v.into_iter().map(|(n, _)| n).collect::<Vec<_>>();
+        assert!(names(spawn_types(0, wg::BIOME_MUSHROOM, 15,
+                                  false, false, false))
+                .contains(&"mooshroom"));
+        assert!(names(spawn_types(0, wg::BIOME_TAIGA, 15,
+                                  false, false, false))
+                .contains(&"wolf"));
+        assert!(names(spawn_types(0, wg::BIOME_SAVANNA, 15,
+                                  false, false, false))
+                .contains(&"armadillo"));
+        assert!(names(spawn_types(0, wg::BIOME_WARM_OCEAN, 15,
+                                  false, false, true))
+                .contains(&"tropical_fish"));
+        assert!(names(spawn_types(0, wg::BIOME_SWAMP, 0,
+                                  false, false, false))
+                .contains(&"bogged"));
+        assert!(names(spawn_types(0, wg::BIOME_PALE_GARDEN, 0,
+                                  false, false, false))
+                .contains(&"creaking"));
+        // every spawn-table name is a real def
+        for biome in [wg::BIOME_PLAINS, wg::BIOME_DESERT, wg::BIOME_TAIGA,
+                      wg::BIOME_JUNGLE, wg::BIOME_BAMBOO_JUNGLE,
+                      wg::BIOME_SNOWY_PLAINS, wg::BIOME_MOUNTAINS,
+                      wg::BIOME_SWAMP, wg::BIOME_BEACH, wg::BIOME_BADLANDS,
+                      wg::BIOME_MUSHROOM, wg::BIOME_WARM_OCEAN,
+                      wg::BIOME_DEEP_OCEAN, wg::BIOME_LUSH_CAVES] {
+            for (n, _) in spawn_types(0, biome, 15, false, false, false)
+                .into_iter()
+                .chain(spawn_types(0, biome, 0, false, false, false))
+                .chain(spawn_types(0, biome, 15, false, false, true))
+            {
+                assert!(mob_def(n).is_some(), "spawn def {n}");
+            }
+        }
     }
 }

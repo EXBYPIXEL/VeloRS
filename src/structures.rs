@@ -1019,6 +1019,19 @@ pub struct PlaceOpts {
     pub skip_air: bool,
     pub air_as: Option<&'static str>,
     pub foundation: Option<&'static str>,
+    /// Vanilla terrain-matching gravity processor (adapted from
+    /// Horizon's jigsaw placement, LGPL-3.0-or-later): every
+    /// template column is shifted so its base sits on the terrain
+    /// surface at that column, instead of the whole piece sitting
+    /// at one flat Y. Streets/paths use this; rigid houses do not
+    /// (they use `terrain_pad`). Needs `gen`.
+    pub terrain_gravity: bool,
+    /// Beardifier-lite terrain adaptation for rigid pieces: fill
+    /// under the footprint (and a one-block ring) up to the floor
+    /// with this material where the ground is lower, and clear
+    /// terrain above the floor where the ground is higher, so the
+    /// piece is neither floating nor buried. Needs `gen`.
+    pub terrain_pad: Option<&'static str>,
     /// Jigsaw processor list (mossify/block-age), max 2 like the
     /// vanilla lists used here. Applied deterministically per world
     /// position while stamping.
@@ -1062,12 +1075,75 @@ pub fn place_template(overlay: &mut Overlay, bounds: Bounds,
     let (width, _height, depth) = template_size(name, opts.rot).unwrap();
     let min_x = cx - width / 2;
     let min_z = cz - depth / 2;
-    if let (Some(foundation), Some(gen)) = (opts.foundation, gen) {
+    let mut gen = gen;
+    // Terrain pad first, so template blocks stamp over it.
+    if let (Some(pad), Some(gen)) = (opts.terrain_pad, gen.as_deref_mut()) {
+        for fx in min_x - 1..min_x + width + 1 {
+            for fz in min_z - 1..min_z + depth + 1 {
+                let ring = fx == min_x - 1 || fx == min_x + width
+                    || fz == min_z - 1 || fz == min_z + depth;
+                let ground = gen.height_at(fx, fz);
+                if ground < base_y {
+                    // Fill up to just under the floor (footprint)
+                    // or to floor level (ring step outside).
+                    let top = if ring { base_y } else { base_y - 1 };
+                    for fy in (ground + 1).max(base_y - 10)..=top {
+                        put(overlay, bounds, fx, fy, fz, pad);
+                    }
+                } else if ground > base_y {
+                    // Cut the slope away: footprint from the floor
+                    // up, ring from just above floor level so the
+                    // door step stays at base_y.
+                    let from = if ring { base_y + 1 } else { base_y };
+                    for fy in from..=ground {
+                        put(overlay, bounds, fx, fy, fz,
+                            "minecraft:air");
+                    }
+                    if ring {
+                        put(overlay, bounds, fx, base_y, fz, pad);
+                    }
+                }
+            }
+        }
+    }
+    // Per-column terrain heights for the gravity processor.
+    let column_delta: std::collections::HashMap<(i32, i32), i32> =
+        if opts.terrain_gravity {
+            match gen.as_deref_mut() {
+                Some(gen) => {
+                    let mut map = std::collections::HashMap::new();
+                    for fx in min_x..min_x + width {
+                        for fz in min_z..min_z + depth {
+                            let ground = gen.height_at(fx, fz);
+                            // Never sink a path under water and
+                            // never jump more than a few blocks
+                            // from the junction height: a column
+                            // far off the piece level is a cliff
+                            // or pond edge, where a step reads
+                            // better than a buried/floating path.
+                            let delta = if ground < SEA_LEVEL - 1 {
+                                0
+                            } else {
+                                (ground - base_y).clamp(-3, 3)
+                            };
+                            map.insert((fx, fz), delta);
+                        }
+                    }
+                    map
+                }
+                None => std::collections::HashMap::new(),
+            }
+        } else {
+            std::collections::HashMap::new()
+        };
+    if let (Some(foundation), Some(gen)) =
+        (opts.foundation, gen.as_deref_mut())
+    {
         // perimeter columns only (interior fill is invisible)
         for fx in min_x..min_x + width {
             for fz in [min_z, min_z + depth - 1] {
                 let ground = gen.height_at(fx, fz);
-                for fy in (ground + 1).max(base_y - 6)..base_y {
+                for fy in (ground + 1).max(base_y - 12)..base_y {
                     put(overlay, bounds, fx, fy, fz, foundation);
                 }
             }
@@ -1075,7 +1151,7 @@ pub fn place_template(overlay: &mut Overlay, bounds: Bounds,
         for fz in min_z..min_z + depth {
             for fx in [min_x, min_x + width - 1] {
                 let ground = gen.height_at(fx, fz);
-                for fy in (ground + 1).max(base_y - 6)..base_y {
+                for fy in (ground + 1).max(base_y - 12)..base_y {
                     put(overlay, bounds, fx, fy, fz, foundation);
                 }
             }
@@ -1106,7 +1182,9 @@ pub fn place_template(overlay: &mut Overlay, bounds: Bounds,
                 runtime = registry().runtime_id(air_as, &[]);
             }
         }
-        let (wx, wy, wz) = (min_x + lx, base_y + y, min_z + lz);
+        let (wx, wz) = (min_x + lx, min_z + lz);
+        let wy = base_y + y
+            + column_delta.get(&(wx, wz)).copied().unwrap_or(0);
         // Jigsaw processors (previously declared on pool elements
         // but never applied): deterministic position hash roll.
         if !procs.is_empty() && block_name != "minecraft:air" {
@@ -1146,43 +1224,137 @@ fn village_type(gen: &mut Gen, ox: i32, oz: i32) -> &'static str {
     }
 }
 
+/// Which side of a template its door is on, read from the template
+/// blocks themselves (the embedded templates carry no jigsaw
+/// blocks, but the door is where vanilla puts the building
+/// entrance connector). None for doorless pieces (farms, pens).
+fn template_door_dir(name: &str) -> Option<crate::jigsaw::Dir> {
+    use crate::jigsaw::Dir;
+    let all = templates();
+    let template = all.map.get(name)?;
+    let (sx, _sy, sz) = template.size;
+    let (mut sum_x, mut sum_z, mut count) = (0i32, 0i32, 0i32);
+    for &(x, _y, z, idx) in &template.blocks {
+        let entry = &all.palette[idx as usize].name;
+        if entry.ends_with("_door") && !entry.contains("trapdoor") {
+            sum_x += x;
+            sum_z += z;
+            count += 1;
+        }
+    }
+    if count == 0 {
+        return None;
+    }
+    // Door centroid relative to the template centre, in
+    // half-block units so even sizes compare cleanly.
+    let dx = 2 * sum_x / count - (sx - 1);
+    let dz = 2 * sum_z / count - (sz - 1);
+    Some(if dx.abs() >= dz.abs() {
+        if dx >= 0 { Dir::East } else { Dir::West }
+    } else if dz >= 0 {
+        Dir::South
+    } else {
+        Dir::North
+    })
+}
+
 /// Village pools (vanilla structure pool names/shapes): town centre
 /// expands into streets, streets into streets and houses, depth
 /// limit falls back to terminators. Weights follow the vanilla
 /// village pool proportions (small/medium houses and farms common,
 /// profession buildings rarer).
+///
+/// Connector shapes approximate the vanilla jigsaw blocks:
+/// straight streets connect at their two ends and offer houses
+/// along their long sides, crossroads connect on all sides, turns
+/// on two adjacent sides; a house connects only through its door
+/// side (so it always fronts the street), and terminators can
+/// mate with a street end but expand no further.
 fn village_pools(vtype: &str) -> std::collections::HashMap<&'static str, crate::jigsaw::TemplatePool> {
     use crate::jigsaw::*;
     let prefix = format!("village/{}/", vtype);
-    let half = |name: &str| {
+    let full = |name: &str| {
         let (w, _h, d) = template_size(name, 0).unwrap_or((5, 1, 5));
-        (w / 2, d / 2)
+        (w, d)
     };
     let streets: Vec<PoolElement> = template_names(&format!("{}streets/", prefix))
         .into_iter().map(|name| {
-            let (hw, hd) = half(&name);
-            let weight = if name.contains("straight") { 10 }
-                else if name.contains("crossroad") { 4 } else { 2 };
-            let mut conns = edge_connectors("street", "village/streets", hw, hd);
-            conns.extend(edge_connectors("house", "village/houses", hw, hd)
-                .into_iter().filter(|c| matches!(c.dir, Dir::East | Dir::West)));
+            let (w, d) = full(&name);
+            let long_is_z = d >= w;
+            let ends = if long_is_z {
+                [Dir::North, Dir::South]
+            } else {
+                [Dir::East, Dir::West]
+            };
+            let sides = if long_is_z {
+                [Dir::East, Dir::West]
+            } else {
+                [Dir::North, Dir::South]
+            };
+            let (weight, mut conns) = if name.contains("crossroad") {
+                (4, edge_connectors("street", "village/streets", w, d))
+            } else if name.contains("turn") || name.contains("corner") {
+                let mut c = vec![
+                    edge_connector("street", "village/streets",
+                                   ends[0], w, d),
+                    edge_connector("street", "village/streets",
+                                   sides[0], w, d),
+                ];
+                c.push(edge_connector("house", "village/houses",
+                                      sides[1], w, d));
+                (2, c)
+            } else {
+                // Straight (and any other) street: ends continue
+                // the road, long sides offer houses.
+                let mut c: Vec<Connector> = ends.iter()
+                    .map(|&dir| edge_connector(
+                        "street", "village/streets", dir, w, d))
+                    .collect();
+                c.extend(sides.iter().map(|&dir| edge_connector(
+                    "house", "village/houses", dir, w, d)));
+                (10, c)
+            };
+            if name.contains("crossroad") {
+                conns.extend(sides.iter().map(|&dir| edge_connector(
+                    "house", "village/houses", dir, w, d)));
+            }
             PoolElement::new(name, weight, Projection::TerrainMatching)
                 .with_connectors(conns)
         }).collect();
     let houses: Vec<PoolElement> = template_names(&format!("{}houses/", prefix))
         .into_iter().map(|name| {
-            let (hw, hd) = half(&name);
+            let (w, d) = full(&name);
             let weight = if name.contains("small_house")
                 || name.contains("medium_house") { 10 }
                 else if name.contains("farm") || name.contains("animal_pen") { 6 }
                 else if name.contains("big_house") { 3 } else { 5 };
+            // Door side only, pointing back at the street pool
+            // like vanilla building_entrance; doorless pieces
+            // (farms/pens) may attach on any side.
+            let conns = match template_door_dir(&name) {
+                Some(dir) => vec![edge_connector(
+                    "house", "village/streets", dir, w, d)],
+                None => edge_connectors("house", "village/streets",
+                                        w, d),
+            };
             PoolElement::new(name, weight, Projection::TerrainMatching)
-                .with_connectors(edge_connectors("house", "village/terminators", hw, hd))
+                .with_connectors(conns)
+                .with_max_slope(7)
         }).collect();
     let terminators: Vec<PoolElement> =
         template_names(&format!("{}terminators/", prefix))
         .into_iter().map(|name| {
+            let (w, d) = full(&name);
+            // Mate with a street/house end, expand no further:
+            // the target pool does not exist, so expansion stops.
+            // (Previously terminators had no connectors at all and
+            // could never attach.)
+            let mut conns = edge_connectors("street", "village/empty",
+                                            w, d);
+            conns.extend(edge_connectors("house", "village/empty",
+                                         w, d));
             PoolElement::new(name, 1, Projection::TerrainMatching)
+                .with_connectors(conns)
         }).collect();
     let mut pools = std::collections::HashMap::new();
     pools.insert("village/streets", TemplatePool {
@@ -1200,8 +1372,13 @@ fn village_pools(vtype: &str) -> std::collections::HashMap<&'static str, crate::
 
 /// Village assembly through the jigsaw engine: town centre start
 /// piece, street/house expansion to depth 6 within 80 blocks
-/// (vanilla village size/max_distance, expansion hack on), real
-/// templates stamped with foundations, then lamps.
+/// (vanilla village size/max_distance, expansion hack on).
+/// Terrain adaptation follows vanilla terrain_matching: pieces
+/// project at their junction height, streets are gravity-projected
+/// per column onto the terrain, and rigid houses/centre get a
+/// levelled pad (fill below, cut above) so nothing floats or is
+/// buried on a slope. Pieces never assemble at/below sea level or
+/// (houses) across a steep height range.
 pub fn build_village(overlay: &mut Overlay, bounds: Bounds,
                      ox: i32, oz: i32, rng: &mut PyRandom,
                      gen: &mut Gen) {
@@ -1209,6 +1386,9 @@ pub fn build_village(overlay: &mut Overlay, bounds: Bounds,
     let vtype = village_type(gen, ox, oz);
     let prefix = format!("village/{}/", vtype);
     let base = gen.height_at(ox, oz);
+    if base < SEA_LEVEL - 1 {
+        return;
+    }
     let centers = template_names(&format!("{}town_centers/", prefix));
     if centers.is_empty() {
         return;
@@ -1218,50 +1398,74 @@ pub fn build_village(overlay: &mut Overlay, bounds: Bounds,
     let (cw, _ch, cd) = template_size(&center, 0).unwrap_or((9, 1, 9));
     let start = PoolElement::new(center, 1, Projection::TerrainMatching)
         .with_connectors(edge_connectors("street", "village/streets",
-                                         cw / 2, cd / 2));
+                                         cw, cd));
     let pools = village_pools(vtype);
     let pieces = {
         let mut height = |x: i32, z: i32| gen.height_at(x, z);
         assemble(&pools, &start, ox, base, oz, rot,
                  AssemblyConfig { size: 6, max_distance: 80,
                                   use_expansion_hack: true,
-                                  max_pieces: 36 },
+                                  min_base_y: Some(SEA_LEVEL - 1),
+                                  max_pieces: 48 },
                  rng, &|name, r| template_size(name, r), &mut height)
     };
-    let foundation = if vtype != "desert" {
+    let pad = if vtype != "desert" {
         "minecraft:cobblestone"
     } else {
         "minecraft:sandstone"
     };
-    for piece in &pieces {
-        let is_street = piece.template.contains("/streets/")
-            || piece.template.contains("/terminators/");
+    let is_street = |piece: &PlacedPiece| {
+        piece.template.contains("/streets/")
+            || piece.template.contains("/terminators/")
+    };
+    // Rigid pieces first with their terrain pad, then re-stamped
+    // plain so a neighbour's pad ring cannot eat a wall, then
+    // gravity-projected streets over the pad edges, then lamps.
+    for pass in 0..2 {
+        for piece in pieces.iter().filter(|p| !is_street(p)) {
+            place_template(overlay, bounds, &piece.template, piece.cx,
+                           piece.base_y, piece.cz,
+                           PlaceOpts {
+                               rot: piece.rot,
+                               terrain_pad: if pass == 0 {
+                                   Some(pad)
+                               } else {
+                                   None
+                               },
+                               ..Default::default()
+                           },
+                           Some(gen));
+        }
+    }
+    for piece in pieces.iter().filter(|p| is_street(p)) {
         place_template(overlay, bounds, &piece.template, piece.cx,
                        piece.base_y, piece.cz,
                        PlaceOpts {
                            rot: piece.rot,
-                           skip_air: is_street,
-                           foundation: if is_street { None }
-                                       else { Some(foundation) },
+                           skip_air: true,
+                           terrain_gravity: true,
                            ..Default::default()
                        },
                        Some(gen));
     }
+    // Lamps on street corners, not scattered at random (the old
+    // scatter put them inside houses and in ponds).
     let lamps: Vec<String> = template_names(&prefix).into_iter()
-        .filter(|n| n.contains("lamp") || n.contains("decoration"))
+        .filter(|n| n.contains("lamp"))
         .collect();
-    for _i in 0..rng.randint(2, 5) {
-        if lamps.is_empty() {
-            break;
-        }
-        let lx = ox + rng.randint(-24, 24);
-        let lz = oz + rng.randint(-24, 24);
-        let ly = gen.height_at(lx, lz);
-        if ly > SEA_LEVEL {
-            let lamp = rng.choice(&lamps).clone();
-            let lrot = rng.randint(0, 3);
-            place_template(overlay, bounds, &lamp, lx, ly, lz,
-                           PlaceOpts::rot(lrot).skip_air(), None);
+    if !lamps.is_empty() {
+        for piece in pieces.iter().filter(|p| is_street(p)) {
+            if rng.random() >= 0.35 {
+                continue;
+            }
+            let (lx, lz) = (piece.bbox.0 + 1, piece.bbox.1 + 1);
+            let ly = gen.height_at(lx, lz);
+            if ly >= SEA_LEVEL - 1 {
+                let lamp = rng.choice(&lamps).clone();
+                let lrot = rng.randint(0, 3);
+                place_template(overlay, bounds, &lamp, lx, ly, lz,
+                               PlaceOpts::rot(lrot).skip_air(), None);
+            }
         }
     }
 }
@@ -1707,16 +1911,16 @@ pub fn build_ancient_city(overlay: &mut Overlay, bounds: Bounds,
     // cavern floor, depth 7 within 80 blocks).
     use crate::jigsaw::*;
     let rot = rng.randint(0, 3);
-    let half = |name: &str| {
+    let full = |name: &str| {
         let (w, _h, d) = template_size(name, 0).unwrap_or((9, 1, 9));
-        (w / 2, d / 2)
+        (w, d)
     };
     let mut pools = std::collections::HashMap::new();
     let structures: Vec<PoolElement> =
         template_names("ancient_city/structures/").into_iter()
         .filter(|n| !n.contains("ruin"))
         .map(|name| {
-            let (hw, hd) = half(&name);
+            let (hw, hd) = full(&name);
             let mut e = PoolElement::new(name, 5, Projection::Rigid)
                 .with_connectors(edge_connectors(
                     "city", "ancient_city/walls", hw, hd));
@@ -1725,7 +1929,12 @@ pub fn build_ancient_city(overlay: &mut Overlay, bounds: Bounds,
         }).collect();
     let walls: Vec<PoolElement> = template_names("ancient_city/walls/")
         .into_iter().map(|name| {
+            let (w, d) = full(&name);
+            // Mate with a structure piece, expand no further
+            // (no connectors at all meant walls never attached).
             PoolElement::new(name, 3, Projection::Rigid)
+                .with_connectors(edge_connectors(
+                    "city", "ancient_city/empty", w, d))
         }).collect();
     pools.insert("ancient_city/structures", TemplatePool {
         name: "ancient_city/structures", elements: structures,
@@ -1738,11 +1947,11 @@ pub fn build_ancient_city(overlay: &mut Overlay, bounds: Bounds,
     let (cw, _ch, cd) = template_size(center_name, 0).unwrap_or((21, 1, 21));
     let start = PoolElement::new(center_name.into(), 1, Projection::Rigid)
         .with_connectors(edge_connectors(
-            "city", "ancient_city/structures", cw / 2, cd / 2));
+            "city", "ancient_city/structures", cw, cd));
     let pieces = assemble(&pools, &start, ox, base, oz, rot,
                           AssemblyConfig { size: 7, max_distance: 80,
                                            use_expansion_hack: false,
-                                           max_pieces: 28 },
+                                           min_base_y: None, max_pieces: 28 },
                           rng, &|name, r| template_size(name, r),
                           &mut |_, _| base);
     for piece in &pieces {
@@ -1767,15 +1976,15 @@ pub fn build_trail_ruins(overlay: &mut Overlay, bounds: Bounds,
     if buildings.is_empty() {
         return;
     }
-    let half = |name: &str| {
+    let full = |name: &str| {
         let (w, _h, d) = template_size(name, 0).unwrap_or((9, 1, 9));
-        (w / 2, d / 2)
+        (w, d)
     };
     let mut pools = std::collections::HashMap::new();
     let mut road_names = template_names("trail_ruins/roads/");
     road_names.extend(template_names("trail_ruins/decor/"));
     let roads: Vec<PoolElement> = road_names.into_iter().map(|name| {
-        let (hw, hd) = half(&name);
+        let (hw, hd) = full(&name);
         let mut e = PoolElement::new(name, 5, Projection::TerrainMatching)
             .with_connectors(edge_connectors(
                 "road", "trail_ruins/roads", hw, hd));
@@ -1791,13 +2000,13 @@ pub fn build_trail_ruins(overlay: &mut Overlay, bounds: Bounds,
     let rot = rng.randint(0, 3);
     let start = PoolElement::new(main, 1, Projection::TerrainMatching)
         .with_connectors(edge_connectors(
-            "road", "trail_ruins/roads", mw / 2, md / 2));
+            "road", "trail_ruins/roads", mw, md));
     let pieces = {
         let mut height = |x: i32, z: i32| gen.height_at(x, z);
         assemble(&pools, &start, ox, y, oz, rot,
                  AssemblyConfig { size: 4, max_distance: 48,
                                   use_expansion_hack: false,
-                                  max_pieces: 18 },
+                                  min_base_y: None, max_pieces: 18 },
                  rng, &|name, r| template_size(name, r), &mut height)
     };
     for piece in &pieces {
@@ -1856,7 +2065,7 @@ const fn def(name: &'static str, spacing: i32, separation: i32, salt: i64,
 }
 
 pub const STRUCTURES: &[StructureDef] = &[
-    def("village",           34,  8, 10387312,  false, 1.0, 56),
+    def("village",           34,  8, 10387312,  false, 1.0, 80),
     def("desert_temple",     32,  8, 14357617,  false, 1.0, 16),
     def("jungle_temple",     32,  8, 14357619,  false, 1.0, 12),
     // 20% frequency + 10-chunk exclusion zone from villages.
@@ -1868,8 +2077,8 @@ pub const STRUCTURES: &[StructureDef] = &[
     def("igloo",             32,  8, 14357618,  false, 1.0,  8),
     def("witch_hut",         32,  8, 14357620,  false, 1.0, 10),
     def("ruined_portal",     40, 15, 34222645,  false, 1.0, 16),
-    def("ancient_city",      24,  8, 20083232,  false, 1.0, 44),
-    def("trail_ruins",       34,  8, 83469867,  false, 1.0, 24),
+    def("ancient_city",      24,  8, 20083232,  false, 1.0, 80),
+    def("trail_ruins",       34,  8, 83469867,  false, 1.0, 48),
     // Mineshafts are per-chunk (0.4%) in vanilla, not a region set;
     // an 8x8 region at 23% gives the same average density.
     def("mineshaft",          8,  0, 0,         false, 0.23, 56),
@@ -2396,8 +2605,99 @@ mod tests {
     }
 
     #[test]
+    fn village_assembly_pieces_do_not_overlap_and_houses_front_streets() {
+        use crate::jigsaw::*;
+        // Door side is readable from real house templates.
+        let houses = template_names("village/plains/houses/");
+        assert!(!houses.is_empty());
+        let with_door = houses.iter()
+            .filter(|n| template_door_dir(n).is_some()).count();
+        assert!(with_door >= houses.len() / 2,
+                "only {with_door}/{} houses have a door side",
+                houses.len());
+        // Assemble on flat ground through the real pools.
+        let pools = village_pools("plains");
+        let centers = template_names("village/plains/town_centers/");
+        let (cw, _ch, cd) = template_size(&centers[0], 0).unwrap();
+        let start = PoolElement::new(centers[0].clone(), 1,
+                                     Projection::TerrainMatching)
+            .with_connectors(edge_connectors("street",
+                                             "village/streets",
+                                             cw, cd));
+        let mut rng = PyRandom::new(12345);
+        let pieces = assemble(
+            &pools, &start, 0, 70, 0, 0,
+            AssemblyConfig { size: 6, max_distance: 80,
+                             use_expansion_hack: true,
+                             min_base_y: Some(SEA_LEVEL - 1),
+                             max_pieces: 48 },
+            &mut rng, &|name, r| template_size(name, r),
+            &mut |_, _| 70);
+        let streets = pieces.iter()
+            .filter(|p| p.template.contains("/streets/")).count();
+        let houses_n = pieces.iter()
+            .filter(|p| p.template.contains("/houses/")).count();
+        assert!(streets >= 3, "streets {streets}: {pieces:?}");
+        assert!(houses_n >= 2, "houses {houses_n}: {pieces:?}");
+        assert!(pieces.iter().all(|p| p.base_y == 70));
+        for (i, a) in pieces.iter().enumerate() {
+            for b in &pieces[i + 1..] {
+                let overlap = a.bbox.0 < b.bbox.2 && b.bbox.0 < a.bbox.2
+                    && a.bbox.1 < b.bbox.3 && b.bbox.1 < a.bbox.3;
+                assert!(!overlap, "overlap {a:?} vs {b:?}\nall: {pieces:?}");
+            }
+        }
+        // Every house touches a street/centre piece on its door
+        // side (bbox adjacency in the door direction after rot).
+        for house in pieces.iter()
+            .filter(|p| p.template.contains("/houses/"))
+        {
+            let Some(door) = template_door_dir(&house.template)
+            else { continue };
+            let dir = door.rotated(house.rot);
+            let (dx, _dy, dz) = dir.vec();
+            let touches = pieces.iter().any(|other| {
+                if std::ptr::eq(other, house) {
+                    return false;
+                }
+                // Adjacent bbox in the door direction with
+                // overlapping span on the other axis.
+                match (dx, dz) {
+                    (1, 0) => other.bbox.0 == house.bbox.2
+                        && other.bbox.1 < house.bbox.3
+                        && house.bbox.1 < other.bbox.3,
+                    (-1, 0) => other.bbox.2 == house.bbox.0
+                        && other.bbox.1 < house.bbox.3
+                        && house.bbox.1 < other.bbox.3,
+                    (0, 1) => other.bbox.1 == house.bbox.3
+                        && other.bbox.0 < house.bbox.2
+                        && house.bbox.0 < other.bbox.2,
+                    _ => other.bbox.3 == house.bbox.1
+                        && other.bbox.0 < house.bbox.2
+                        && house.bbox.0 < other.bbox.2,
+                }
+            });
+            assert!(touches, "house door not facing a piece: {house:?}");
+        }
+    }
+
+    #[test]
     fn village_placement_matches_python() {
-        let (ox, oz) = (1496, 88);
+        // A real village origin (passes biome/height predicate);
+        // the old hardcoded Python-parity origin now sits below
+        // sea level under the density terrain and correctly
+        // builds nothing.
+        let mut origin = None;
+        'outer: for rx in -8..8 {
+            for rz in -8..8 {
+                if let Some(o) = structure_origin(
+                    "village", rx, rz, WORLD_SEED) {
+                    origin = Some(o);
+                    break 'outer;
+                }
+            }
+        }
+        let (ox, oz) = origin.expect("a village exists near origin");
         let mut overlay = Overlay::default();
         let mut rng = PyRandom::new(seed_mix(
             WORLD_SEED,

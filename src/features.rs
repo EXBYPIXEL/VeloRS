@@ -33,6 +33,7 @@ use std::collections::HashMap;
 use crate::registry::registry;
 use crate::worldgen::{ChunkData, MIN_Y};
 
+/// Vanilla sea-level datum; top water block is y=62.
 pub const SEA_LEVEL: i32 = 63;
 
 // ---------------------------------------------------------------------------
@@ -58,7 +59,7 @@ pub const ORE_BATCHES: &[OreBatch] = &[
     OreBatch { ore: "coal_ore", attempts: 30, size: 17, y_lo: 136, y_hi: 320, peak: None, air_discard: 0.0, biome_gate: None },
     OreBatch { ore: "copper_ore", attempts: 16, size: 10, y_lo: -16, y_hi: 112, peak: Some(48), air_discard: 0.0, biome_gate: None },
     OreBatch { ore: "iron_ore", attempts: 10, size: 4, y_lo: -64, y_hi: 72, peak: None, air_discard: 0.0, biome_gate: None },
-    OreBatch { ore: "iron_ore", attempts: 10, size: 9, y_lo: -24, y_hi: 56, peak: Some(16), air_discard: 0.0, biome_gate: None },
+    OreBatch { ore: "iron_ore", attempts: 10, size: 10, y_lo: -24, y_hi: 56, peak: Some(16), air_discard: 0.0, biome_gate: None },
     OreBatch { ore: "iron_ore", attempts: 90, size: 9, y_lo: 80, y_hi: 320, peak: Some(232), air_discard: 0.0, biome_gate: None },
     OreBatch { ore: "gold_ore", attempts: 4, size: 9, y_lo: -64, y_hi: 32, peak: Some(-16), air_discard: 0.5, biome_gate: None },
     OreBatch { ore: "gold_ore", attempts: 50, size: 9, y_lo: 32, y_hi: 256, peak: None, air_discard: 0.0, biome_gate: Some("badlands") },
@@ -70,6 +71,9 @@ pub const ORE_BATCHES: &[OreBatch] = &[
     OreBatch { ore: "diamond_ore", attempts: 4, size: 8, y_lo: -144, y_hi: 16, peak: Some(-64), air_discard: 1.0, biome_gate: None },
     OreBatch { ore: "diamond_ore", attempts: 2, size: 8, y_lo: -64, y_hi: -4, peak: None, air_discard: 0.5, biome_gate: None },
     OreBatch { ore: "emerald_ore", attempts: 100, size: 3, y_lo: -16, y_hi: 320, peak: Some(232), air_discard: 0.0, biome_gate: Some("mountains") },
+    // gold_lower: 0.5 tries/chunk in worldgen (gate rolls the half).
+    OreBatch { ore: "gold_ore", attempts: 1, size: 9, y_lo: -64, y_hi: -48, peak: None, air_discard: 0.5, biome_gate: Some("gold_lower_half") },
+    OreBatch { ore: "infested_stone", attempts: 14, size: 8, y_lo: 0, y_hi: 64, peak: None, air_discard: 0.0, biome_gate: Some("mountains") },
 ];
 
 /// Rough expected ore blocks per chunk for a batch (veins lose
@@ -258,7 +262,7 @@ pub fn audit_names<F: Fn(i32, i32, i32) -> &'static str>(
                 {
                     // The dry-seagrass bug: underwater plants above
                     // sea level or with air below them.
-                    (y > SEA_LEVEL || is_air(below))
+                    (y >= SEA_LEVEL || is_air(below))
                         .then_some(IssueKind::DryUnderwater)
                 } else if s == "waterlily" {
                     (!is_water(below)).then_some(IssueKind::DryUnderwater)

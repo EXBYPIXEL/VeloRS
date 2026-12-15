@@ -911,6 +911,32 @@ pub fn consume_grid(grid: &mut [Option<Stack>], recipe: &Recipe) -> Vec<Stack> {
     remainders
 }
 
+/// Crafting preview for shift-click / recipe book: how many times
+/// the current grid can craft, and the total output. Times is
+/// limited by the scarcest ingredient cell count (each occupied
+/// cell supplies one per craft for shaped, inputs for shapeless).
+pub fn crafting_preview(grid: &[Option<Stack>])
+    -> Option<(&'static Recipe, Stack, i32)>
+{
+    let (recipe, output) = match_grid(grid)?;
+    let mut times = i32::MAX;
+    for (name, need) in &recipe.inputs {
+        let have: i32 = grid.iter().flatten()
+            .filter(|s| &s.name == name).map(|s| s.count).sum();
+        times = times.min(have / (*need).max(1));
+    }
+    // Shaped: each pattern cell holds its own stack, so the minimum
+    // cell count caps crafts even when totals look sufficient.
+    if recipe.kind == RecipeKind::Shaped {
+        let min_cell = grid.iter().flatten().filter(|s| !s.is_empty())
+            .map(|s| s.count).min().unwrap_or(0);
+        times = times.min(min_cell);
+    }
+    if times <= 0 { return None; }
+    let total = Stack { count: output.count * times, ..output };
+    Some((recipe, total, times))
+}
+
 /// Furnace-family lookup by station kind.
 pub fn cook_result(kind: RecipeKind, input: &str) -> Option<&'static Recipe> {
     let input = s(input);
@@ -939,7 +965,12 @@ pub fn fuel_ticks(item: &str) -> u32 {
         "bamboo_block" | "stripped_bamboo_block" => 300,
         "scaffolding" => 400,
         "bamboo" => 50,
-        "stick" => 100,
+        "stick" | "bowl" => 100,
+        // Worker-3 vanilla fuel additions (were 0 = not fuel).
+        "ladder" | "bow" | "fishing_rod" => 300,
+        "wooden_sword" | "wooden_pickaxe" | "wooden_axe"
+        | "wooden_shovel" | "wooden_hoe" => 200,
+        _ if n.ends_with("_carpet") => 67,
         _ if n.ends_with("_log") || n.ends_with("_wood") || n.ends_with("_stem")
             || n.ends_with("_hyphae") || n.ends_with("_planks")
             || n.ends_with("_slab") && !n.contains("stone") && !n.contains("brick")
@@ -1042,5 +1073,29 @@ mod tests {
         assert_eq!(fuel_ticks("minecraft:lava_bucket"), 20_000);
         assert_eq!(fuel_ticks("minecraft:oak_planks"), 300);
         assert_eq!(fuel_ticks("minecraft:stone"), 0);
+        // Worker-3 fuel additions.
+        assert_eq!(fuel_ticks("minecraft:ladder"), 300);
+        assert_eq!(fuel_ticks("minecraft:wooden_pickaxe"), 200);
+        assert_eq!(fuel_ticks("minecraft:bowl"), 100);
+        assert_eq!(fuel_ticks("minecraft:red_carpet"), 67);
+    }
+    #[test]
+    fn crafting_preview_times() {
+        // 3 logs in one cell -> 3 crafts -> 12 planks.
+        let mut g = grid9(&[Some("oak_log"), None, None, None, None,
+                            None, None, None, None]);
+        g[0].as_mut().unwrap().count = 3;
+        let (_, total, times) = crafting_preview(&g).unwrap();
+        assert_eq!((total.name.as_str(), total.count, times),
+                   ("minecraft:oak_planks", 12, 3));
+        // Shaped pickaxe: scarcest cell (2 sticks in one cell,
+        // diamonds x1 each) caps at 1.
+        let mut g = grid9(&[Some("diamond"), Some("diamond"),
+            Some("diamond"), None, Some("stick"), None,
+            None, Some("stick"), None]);
+        g[4].as_mut().unwrap().count = 5;
+        let (_, _, times) = crafting_preview(&g).unwrap();
+        assert_eq!(times, 1);
+        assert!(crafting_preview(&grid9(&[None; 9])).is_none());
     }
 }

@@ -120,6 +120,19 @@ pub struct Player {
     pub last_broadcast_rot: Option<(f32, f32)>,
     /// Mob runtime ids this client currently sees (AddActor sent).
     pub seen_mobs: HashSet<i64>,
+    /// Absorption hearts pool (golden apple / totem / effect);
+    /// damage eats this before health (items::damage_through_absorption).
+    pub absorption: f64,
+    /// Staggered heavy join packets (black-screen fix, testE):
+    /// step 0..4 = AvailableCommands, CreativeContent, PlayerList,
+    /// CraftingData; None = all sent / not spawned yet.
+    pub join_step: Option<u8>,
+    pub join_next_at: Option<Instant>,
+    /// Elytra gliding (chest elytra + jump while airborne).
+    pub gliding: bool,
+    /// Bundle contents (per-player approximation: ItemStack has no
+    /// NBT yet, so one bundle inventory per player; see notes).
+    pub bundle_contents: Vec<ItemStack>,
     /// Set when the tick thread should drop this session.
     pub drop_reason: Option<String>,
 }
@@ -205,6 +218,11 @@ impl Player {
             last_broadcast_pos: None,
             last_broadcast_rot: None,
             seen_mobs: HashSet::new(),
+            absorption: 0.0,
+            join_step: None,
+            join_next_at: None,
+            gliding: false,
+            bundle_contents: Vec::new(),
             drop_reason: None,
         }
     }

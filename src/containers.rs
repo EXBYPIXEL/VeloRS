@@ -260,6 +260,31 @@ impl BlockEntity {
         self.dirty = true;
         Some(out)
     }
+    /// Dispenser/dropper fire: pick a random non-empty slot (seeded
+    /// by caller tick/rng), remove one item, classify the action.
+    /// Dropper always DropItem. Bucket/flint/shears remainders stay
+    /// in the dispenser in vanilla; caller re-inserts via add_item
+    /// when the action consumes differently (see PARALLEL_NOTES).
+    pub fn dispense_one(&mut self, seed: u64)
+        -> Option<(Stack, crate::inventory::items::DispenserAction)>
+    {
+        if !matches!(self.kind,
+            ContainerKind::Dispenser | ContainerKind::Dropper) {
+            return None;
+        }
+        let filled: Vec<usize> = self.slots.iter().enumerate()
+            .filter(|(_, s)| s.as_ref().map_or(false, |s| !s.is_empty()))
+            .map(|(i, _)| i).collect();
+        if filled.is_empty() { return None; }
+        let idx = filled[(seed % filled.len() as u64) as usize];
+        let stack = self.take_slot(idx, 1)?;
+        let action = if self.kind == ContainerKind::Dropper {
+            crate::inventory::items::DispenserAction::DropItem
+        } else {
+            crate::inventory::items::dispenser_action(&stack.name)
+        };
+        Some((stack, action))
+    }
     pub fn contents(&self) -> Vec<Stack> {
         self.slots.iter().flatten().filter(|s| !s.is_empty()).cloned().collect()
     }
@@ -332,8 +357,16 @@ impl BlockEntity {
     pub fn tick_brewing(&mut self) -> bool {
         if self.kind != ContainerKind::BrewingStand { return false; }
         let ingredient = self.slots[3].clone().filter(|s| !s.is_empty());
-        let has_bottle = self.slots[..3].iter().flatten()
-            .any(|s| s.name.contains("potion"));
+        // Vanilla: brewing only starts when the ingredient actually
+        // transforms at least one bottle (worker-3 fix; before, any
+        // ingredient+bottle burned 400 ticks and did nothing).
+        let has_bottle = match &ingredient {
+            Some(ing) => self.slots[..3].iter().flatten().any(|s| {
+                s.name.contains("potion")
+                    && brew_transform(&s.name, s.meta, &ing.name).is_some()
+            }),
+            None => false,
+        };
         let fuel_ok = self.slots[4].as_ref()
             .map_or(false, |s| s.name.ends_with("blaze_powder") && s.count > 0);
         if ingredient.is_none() || !has_bottle || !fuel_ok {
@@ -791,6 +824,34 @@ mod tests {
         assert_eq!(brew_transform("minecraft:potion", 0,
             "minecraft:fermented_spider_eye"),
             Some(("minecraft:potion".into(), 34))); // water -> weakness
+    }
+    #[test]
+    fn brewing_invalid_ingredient_never_starts_and_dispense() {
+        // Worker-3: dirt in a water bottle is not a brew.
+        let mut e = BlockEntity::new(ContainerKind::BrewingStand,
+            BlockPos::new(0, 0, 64, 0));
+        e.slots[0] = Some(Stack { name: "minecraft:potion".into(),
+            count: 1, meta: 0 });
+        e.slots[3] = Some(Stack::new("minecraft:dirt", 1));
+        e.slots[4] = Some(Stack::new("minecraft:blaze_powder", 1));
+        for _ in 0..500 { assert!(!e.tick_brewing()); }
+        assert_eq!(e.brew_ticks_left, 0);
+        assert_eq!(e.slots[3].as_ref().unwrap().count, 1);
+        // Dispenser picks a filled slot and classifies; dropper drops.
+        let mut d = BlockEntity::new(ContainerKind::Dispenser,
+            BlockPos::new(0, 0, 64, 0));
+        d.slots[4] = Some(Stack::new("minecraft:arrow", 3));
+        let (stack, action) = d.dispense_one(7).unwrap();
+        assert_eq!(stack.count, 1);
+        assert_eq!(action,
+            crate::inventory::items::DispenserAction::ShootArrow);
+        assert_eq!(d.slots[4].as_ref().unwrap().count, 2);
+        let mut dr = BlockEntity::new(ContainerKind::Dropper,
+            BlockPos::new(0, 0, 64, 0));
+        dr.slots[0] = Some(Stack::new("minecraft:arrow", 1));
+        assert_eq!(dr.dispense_one(0).unwrap().1,
+            crate::inventory::items::DispenserAction::DropItem);
+        assert!(dr.dispense_one(0).is_none());
     }
     #[test]
     fn persistence_roundtrip() {

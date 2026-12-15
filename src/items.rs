@@ -838,6 +838,347 @@ pub fn sweeping_damage(main_damage: f64, level: i32) -> f64 {
     if level <= 0 { 1.0 } else { 1.0 + main_damage * level as f64 / (level as f64 + 1.0) }
 }
 
+// ---------------------------------------------------------------------------
+// Worker-3 additions (2026-12-15): mechanics that were GAP in
+// VANILLA_GAPS.md after 0.6.1 wiring. Pure logic, Bedrock 1.21.50
+// values; server.rs hooks are listed in PARALLEL_NOTES.md. No Horizon
+// code copied in this pass (clone unavailable/blocked); table shape
+// attribution in the file header still applies.
+// ---------------------------------------------------------------------------
+
+/// Absorption pool: 4 HP per level (I=4 .. IV=16). Granting does not
+/// stack below the current pool (vanilla takes the max), damage eats
+/// the pool before health. Returns (new_pool, damage_to_health).
+pub fn absorption_pool(amplifier: i32) -> f64 { 4.0 * (amplifier.max(0) + 1) as f64 }
+pub fn grant_absorption(current: f64, amplifier: i32) -> f64 {
+    current.max(absorption_pool(amplifier))
+}
+pub fn damage_through_absorption(pool: f64, damage: f64) -> (f64, f64) {
+    let absorbed = pool.min(damage.max(0.0));
+    (pool - absorbed, damage.max(0.0) - absorbed)
+}
+
+/// Suspicious stew effect by flower used (Bedrock durations).
+pub fn suspicious_stew_effect(flower: &str) -> Option<FoodEffect> {
+    Some(match short_name(flower) {
+        "allium" => fe("fire_resistance", 0, 4, 1.0),
+        "azure_bluet" => fe("blindness", 0, 8, 1.0),
+        "blue_orchid" | "dandelion" => fe("saturation", 0, 1, 1.0),
+        "cornflower" => fe("jump_boost", 0, 6, 1.0),
+        "lily_of_the_valley" => fe("poison", 0, 12, 1.0),
+        "oxeye_daisy" => fe("regeneration", 0, 8, 1.0),
+        "poppy" => fe("night_vision", 0, 5, 1.0),
+        "tulip" | "red_tulip" | "orange_tulip" | "white_tulip"
+        | "pink_tulip" => fe("weakness", 0, 9, 1.0),
+        "wither_rose" => fe("wither", 0, 8, 1.0),
+        "torchflower" => fe("night_vision", 0, 5, 1.0),
+        _ => return None,
+    })
+}
+
+/// Item used on a mob (right-click entity) classification.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ItemOnEntity {
+    NameTag, Lead, Saddle, HorseArmor, WolfArmor, Dye, Shear,
+    Milk, Feed, Breed, Tame, BucketCatch, CarrotStick, None,
+}
+pub fn item_on_entity(item_name: &str, mob_name: &str) -> ItemOnEntity {
+    let i = short_name(item_name);
+    let m = short_name(mob_name);
+    match i {
+        "name_tag" => return ItemOnEntity::NameTag,
+        "lead" => return ItemOnEntity::Lead,
+        "saddle" if matches!(m, "horse" | "donkey" | "mule" | "pig"
+            | "strider" | "camel") => return ItemOnEntity::Saddle,
+        "bucket" if matches!(m, "cow" | "mooshroom" | "goat") =>
+            return ItemOnEntity::Milk,
+        "bucket" if bucket_fill(mob_name).is_some() =>
+            return ItemOnEntity::BucketCatch,
+        "shears" if matches!(m, "sheep" | "mooshroom" | "snow_golem"
+            | "bogged") => return ItemOnEntity::Shear,
+        "carrot_on_a_stick" if m == "pig" => return ItemOnEntity::CarrotStick,
+        "warped_fungus_on_a_stick" if m == "strider" =>
+            return ItemOnEntity::CarrotStick,
+        _ => {}
+    }
+    if i.ends_with("_horse_armor") && m == "horse" {
+        return ItemOnEntity::HorseArmor;
+    }
+    if i == "wolf_armor" && m == "wolf" { return ItemOnEntity::WolfArmor; }
+    if dye_color_index(item_name).is_some()
+        && matches!(m, "sheep" | "wolf" | "cat") {
+        return ItemOnEntity::Dye;
+    }
+    if (m == "wolf" && i == "bone") || (m == "cat" && matches!(i, "cod" | "salmon"))
+        || (m == "parrot" && matches!(i, "wheat_seeds" | "melon_seeds"
+            | "pumpkin_seeds" | "beetroot_seeds" | "torchflower_seeds"
+            | "pitcher_pod")) {
+        return ItemOnEntity::Tame;
+    }
+    ItemOnEntity::None
+}
+
+/// Bundle: 64 weight units; an item costs 64/max_stack per piece
+/// (shulker box = full bundle). Returns pieces that fit.
+pub fn bundle_weight_per_piece(max_stack: i32) -> i32 {
+    if max_stack <= 0 { 64 } else { (64 / max_stack).max(1) }
+}
+pub fn bundle_fits(current_weight: i32, item_name: &str,
+                   max_stack: i32, count: i32) -> i32 {
+    if short_name(item_name).ends_with("shulker_box") {
+        return if current_weight == 0 && count > 0 { 1 } else { 0 };
+    }
+    let per = bundle_weight_per_piece(max_stack);
+    ((64 - current_weight).max(0) / per).min(count.max(0))
+}
+
+/// Elytra glide step (vanilla-ish): pitch steers speed<->height,
+/// gravity 0.08/tick mostly cancelled while gliding, drag 0.99/0.98.
+/// Input/output velocity blocks/tick, look = unit vector.
+pub fn elytra_glide_step(vel: (f64, f64, f64), look: (f64, f64, f64))
+    -> (f64, f64, f64)
+{
+    let horiz = (look.0 * look.0 + look.2 * look.2).sqrt().max(1e-6);
+    let speed_h = (vel.0 * vel.0 + vel.2 * vel.2).sqrt();
+    let mut vx = vel.0 * 0.99;
+    let mut vz = vel.2 * 0.99;
+    // Diving converts height to horizontal speed, climbing bleeds it.
+    let lift = -look.1 * 0.04;
+    if horiz > 0.0 && speed_h > 0.0 {
+        vx += look.0 / horiz * lift * speed_h.max(0.1);
+        vz += look.2 / horiz * lift * speed_h.max(0.1);
+    }
+    let vy = (vel.1 * 0.98 - 0.08 + look.1.abs() * 0.04).max(-1.5);
+    (vx, vy, vz)
+}
+/// Firework rocket boost while gliding: accelerate toward look.
+pub fn firework_boost(vel: (f64, f64, f64), look: (f64, f64, f64),
+                      flight_duration: i32) -> (f64, f64, f64) {
+    let power = 0.5 + 0.25 * flight_duration.clamp(1, 3) as f64;
+    (vel.0 + look.0 * power, vel.1 + look.1 * power,
+     vel.2 + look.2 * power)
+}
+pub const ELYTRA_DURABILITY: i64 = 432;
+
+/// Lingering potion cloud: radius 3 shrinking to 0 over 30s, applies
+/// every 5 ticks to entities inside, instant effects once on entry.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LingeringCloud {
+    pub radius: f64,
+    pub ticks_left: i64,
+    pub age: i64,
+}
+impl LingeringCloud {
+    pub fn new() -> Self {
+        Self { radius: LINGERING_RADIUS, ticks_left: LINGERING_TICKS, age: 0 }
+    }
+    /// Advance one tick; true when effects should (re)apply now.
+    pub fn tick(&mut self) -> bool {
+        if self.ticks_left <= 0 { return false; }
+        self.ticks_left -= 1;
+        self.age += 1;
+        self.radius = (LINGERING_RADIUS
+            * self.ticks_left as f64 / LINGERING_TICKS as f64).max(0.0);
+        self.age % 5 == 0
+    }
+    pub fn contains(&self, dist: f64) -> bool {
+        self.ticks_left > 0 && dist <= self.radius
+    }
+}
+
+/// Crossbow / arrow rules: multishot fires 3 (only centre pickup-able),
+/// piercing passes through level+1 entities, tipped arrow carries the
+/// potion at 1/8 duration, infinity arrows are not pickup-able.
+pub fn crossbow_projectiles(multishot: bool) -> i32 {
+    if multishot { 3 } else { 1 }
+}
+pub fn piercing_max_hits(piercing_level: i32) -> i32 {
+    1 + piercing_level.max(0)
+}
+pub fn arrow_pickupable(infinity: bool, multishot_side: bool,
+                        creative: bool) -> bool {
+    !infinity && !multishot_side && !creative
+}
+pub fn tipped_arrow_effect(aux: u32) -> Option<(PotionDef, i64)> {
+    let def = potion_kind_from_aux(aux).and_then(potion_def)?;
+    Some((def, potion_duration_ticks(&def, PotionForm::TippedArrow)))
+}
+
+// --- Redstone basics: propagation, piston, dispenser ------------------
+
+pub type BlockCoord = (i32, i32, i32);
+const DIRS6: [BlockCoord; 6] = [(1,0,0),(-1,0,0),(0,1,0),(0,-1,0),(0,0,1),(0,0,-1)];
+
+/// Wire power map: BFS from powered sources through wire cells,
+/// decaying 1 per wire (vanilla). Sources not on wire still power
+/// adjacent wire at full strength; result only contains wire cells
+/// with power > 0.
+pub fn propagate_wire(
+    sources: &[(BlockCoord, i32)],
+    wires: &std::collections::HashSet<BlockCoord>,
+) -> std::collections::HashMap<BlockCoord, i32> {
+    use std::collections::{HashMap, VecDeque};
+    let mut power: HashMap<BlockCoord, i32> = HashMap::new();
+    let mut queue: VecDeque<(BlockCoord, i32)> = VecDeque::new();
+    for (pos, strength) in sources {
+        let s = (*strength).clamp(0, 15);
+        if s == 0 { continue; }
+        if wires.contains(pos) {
+            queue.push_back((*pos, s));
+        } else {
+            for d in DIRS6 {
+                let n = (pos.0 + d.0, pos.1 + d.1, pos.2 + d.2);
+                if wires.contains(&n) { queue.push_back((n, s)); }
+            }
+        }
+    }
+    while let Some((pos, s)) = queue.pop_front() {
+        if power.get(&pos).copied().unwrap_or(0) >= s { continue; }
+        power.insert(pos, s);
+        if s <= 1 { continue; }
+        for d in DIRS6 {
+            let n = (pos.0 + d.0, pos.1 + d.1, pos.2 + d.2);
+            if wires.contains(&n)
+                && power.get(&n).copied().unwrap_or(0) < s - 1 {
+                queue.push_back((n, s - 1));
+            }
+        }
+    }
+    power
+}
+
+/// Blocks a piston cannot move (vanilla immovable set, Bedrock).
+pub fn piston_immovable(block_name: &str) -> bool {
+    let s = short_name(block_name);
+    matches!(s, "bedrock" | "obsidian" | "crying_obsidian"
+        | "reinforced_deepslate" | "end_portal_frame" | "end_portal"
+        | "nether_portal" | "command_block" | "chain_command_block"
+        | "repeating_command_block" | "structure_block" | "barrier"
+        | "light_block" | "jigsaw" | "spawner" | "mob_spawner"
+        | "enchanting_table" | "ender_chest" | "respawn_anchor"
+        | "lodestone" | "crafter")
+        || s.ends_with("shulker_box") || s.contains("piston")
+        && s.contains("extended")
+}
+/// Blocks destroyed (dropped) instead of pushed.
+pub fn piston_breakable(block_name: &str) -> bool {
+    let s = short_name(block_name);
+    matches!(s, "torch" | "soul_torch" | "redstone_torch" | "lever"
+        | "tripwire" | "cobweb" | "flower_pot" | "sugar_cane"
+        | "bamboo" | "cactus" | "melon" | "pumpkin" | "carved_pumpkin")
+        || s.ends_with("_button") || s.ends_with("_pressure_plate")
+        || s.ends_with("_sapling") || s.ends_with("_flower")
+        || s.ends_with("_carpet") || s.ends_with("_rail")
+        || s == "redstone_wire" || s == "snow_layer"
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PistonMove {
+    /// Cells whose block moves one step in `dir`, front-to-back order
+    /// is the caller's apply order (apply reversed to avoid overwrite).
+    pub moved: Vec<BlockCoord>,
+    pub destroyed: Vec<BlockCoord>,
+}
+/// Compute a piston push: up to 12 blocks, fails (None) on immovable
+/// or >12. `block_at` returns None/"air" for empty. Glazed terracotta
+/// is not pulled by sticky pistons (see piston_pullable).
+pub fn piston_push(
+    head: BlockCoord, dir: BlockCoord,
+    block_at: &dyn Fn(BlockCoord) -> Option<String>,
+) -> Option<PistonMove> {
+    let mut moved = Vec::new();
+    let mut destroyed = Vec::new();
+    let mut cur = (head.0 + dir.0, head.1 + dir.1, head.2 + dir.2);
+    loop {
+        match block_at(cur) {
+            None => break,
+            Some(name) if short_name(&name) == "air" => break,
+            Some(name) if piston_breakable(&name) => {
+                destroyed.push(cur);
+                break;
+            }
+            Some(name) if piston_immovable(&name) => return None,
+            Some(_) => {
+                moved.push(cur);
+                if moved.len() > 12 { return None; }
+                cur = (cur.0 + dir.0, cur.1 + dir.1, cur.2 + dir.2);
+            }
+        }
+    }
+    Some(PistonMove { moved, destroyed })
+}
+pub fn piston_pullable(block_name: &str) -> bool {
+    !piston_immovable(block_name) && !piston_breakable(block_name)
+        && !short_name(block_name).contains("glazed_terracotta")
+}
+
+/// What a dispenser does with an item (dropper always just drops).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DispenserAction {
+    ShootArrow, ShootFirework, ThrowPotion, ThrowEggSnowball,
+    ThrowXpBottle, ThrowWindCharge, Ignite, PlaceFluid, ScoopFluid,
+    Bonemeal, Shear, EquipArmor, PlaceBoatMinecart, SpawnMob,
+    UseBucketOnMob, DropItem,
+}
+pub fn dispenser_action(item_name: &str) -> DispenserAction {
+    let s = short_name(item_name);
+    match s {
+        "arrow" | "tipped_arrow" | "spectral_arrow" =>
+            DispenserAction::ShootArrow,
+        "firework_rocket" => DispenserAction::ShootFirework,
+        "splash_potion" | "lingering_potion" =>
+            DispenserAction::ThrowPotion,
+        "egg" | "snowball" => DispenserAction::ThrowEggSnowball,
+        "experience_bottle" => DispenserAction::ThrowXpBottle,
+        "wind_charge" => DispenserAction::ThrowWindCharge,
+        "flint_and_steel" | "fire_charge" => DispenserAction::Ignite,
+        "water_bucket" | "lava_bucket" | "powder_snow_bucket"
+        | "cod_bucket" | "salmon_bucket" | "tropical_fish_bucket"
+        | "pufferfish_bucket" | "axolotl_bucket" | "tadpole_bucket" =>
+            DispenserAction::PlaceFluid,
+        "bucket" => DispenserAction::ScoopFluid,
+        "bone_meal" => DispenserAction::Bonemeal,
+        "shears" => DispenserAction::Shear,
+        "tnt" => DispenserAction::SpawnMob, // primed TNT entity
+        _ if s.ends_with("_spawn_egg") => DispenserAction::SpawnMob,
+        _ if s.ends_with("_boat") || s.ends_with("_minecart")
+            || s == "minecart" => DispenserAction::PlaceBoatMinecart,
+        _ if crate::inventory::armor_info(item_name).is_some()
+            || s == "elytra" || s == "carved_pumpkin"
+            || s.ends_with("_head") || s.ends_with("_skull") =>
+            DispenserAction::EquipArmor,
+        _ => DispenserAction::DropItem,
+    }
+}
+
+/// Observer pulse 2 ticks; target block signal scales with hit
+/// accuracy 0..1 (centre = 15); tripwire/plate already covered above.
+pub const OBSERVER_PULSE_TICKS: i64 = 2;
+pub fn target_signal(accuracy: f64) -> i32 {
+    (accuracy.clamp(0.0, 1.0) * 15.0).round() as i32
+}
+/// Adapted from Horizon (horizon-rust/horizon HEAD, LGPL-3.0-or-later)
+/// `crates/horizon-client/src/game/items/glide_wear.rs`
+/// (`gliding_slots`/`canGlideUsing`): elytra glides from chest slot
+/// (Bedrock also accepts it held only for equip, so hands return
+/// false here; Horizon's Java check includes both hands).
+pub fn can_glide_using(item_name: &str, slot: &str) -> bool {
+    short_name(item_name) == "elytra" && slot == "chest"
+}
+/// Adapted from Horizon `.../game/items/bundles.rs`
+/// (`ScrollWheelHandler::next_selection`, LGPL-3.0-or-later):
+/// wheel over a bundle cycles the selected shown item, wrapping;
+/// -1 = no selection when nothing is shown.
+pub fn bundle_next_selection(selected: i32, shown: i32, wheel: f64) -> i32 {
+    if shown <= 0 { return -1; }
+    let step = if wheel > 0.0 { -1 } else if wheel < 0.0 { 1 } else { 0 };
+    (selected + step).rem_euclid(shown)
+}
+
+/// TNT primed by redstone/flint: 80-tick fuse, power 4 (Bedrock).
+pub const TNT_FUSE_TICKS: i64 = 80;
+pub const TNT_POWER: f64 = 4.0;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -975,5 +1316,101 @@ mod tests {
             "minecraft:diamond_boots"]);
         assert_eq!(pts, 20);
         assert_eq!(tough, 8.0);
+    }
+
+    #[test]
+    fn items_worker3_mechanics() {
+        // Absorption: golden apple I=4, enchanted IV=16, no down-stack.
+        assert_eq!(grant_absorption(0.0, 0), 4.0);
+        assert_eq!(grant_absorption(10.0, 0), 10.0);
+        assert_eq!(grant_absorption(0.0, 3), 16.0);
+        assert_eq!(damage_through_absorption(4.0, 6.0), (0.0, 2.0));
+        assert_eq!(damage_through_absorption(4.0, 3.0), (1.0, 0.0));
+        // Suspicious stew + entity use + bundle.
+        assert_eq!(suspicious_stew_effect("minecraft:oxeye_daisy")
+            .unwrap().effect, "regeneration");
+        assert_eq!(item_on_entity("minecraft:name_tag", "minecraft:zombie"),
+            ItemOnEntity::NameTag);
+        assert_eq!(item_on_entity("minecraft:saddle", "minecraft:horse"),
+            ItemOnEntity::Saddle);
+        assert_eq!(item_on_entity("minecraft:bucket", "minecraft:cod"),
+            ItemOnEntity::BucketCatch);
+        assert_eq!(item_on_entity("minecraft:red_dye", "minecraft:sheep"),
+            ItemOnEntity::Dye);
+        assert_eq!(bundle_fits(0, "minecraft:stone", 64, 100), 64);
+        assert_eq!(bundle_fits(32, "minecraft:egg", 16, 100), 8);
+        assert_eq!(bundle_fits(1, "minecraft:red_shulker_box", 1, 1), 0);
+        assert_eq!(bundle_fits(0, "minecraft:red_shulker_box", 1, 1), 1);
+        // Elytra/firework/lingering/crossbow.
+        let v = elytra_glide_step((1.0, 0.0, 0.0), (1.0, 0.0, 0.0));
+        assert!(v.0 > 0.9 && v.1 < 0.0 && v.1 > -0.1);
+        assert!(firework_boost((0.0,0.0,0.0), (0.0,1.0,0.0), 1).1 > 0.5);
+        let mut cloud = LingeringCloud::new();
+        assert!(cloud.contains(3.0));
+        let mut applies = 0;
+        for _ in 0..600 { if cloud.tick() { applies += 1; } }
+        assert_eq!(applies, 120);
+        assert!(!cloud.contains(0.0));
+        assert_eq!(crossbow_projectiles(true), 3);
+        assert_eq!(piercing_max_hits(4), 5);
+        assert!(!arrow_pickupable(true, false, false));
+        let (def, ticks) = tipped_arrow_effect(14).unwrap();
+        assert_eq!((def.kind, ticks), ("swiftness", 450));
+    }
+
+    #[test]
+    fn items_worker3_redstone_piston_dispenser() {
+        use std::collections::{HashMap, HashSet};
+        // Wire line x=0..20, source 15 at x=-1: decay 1/wire.
+        let wires: HashSet<BlockCoord> =
+            (0..20).map(|x| (x, 64, 0)).collect();
+        let power = propagate_wire(&[((-1, 64, 0), 15)], &wires);
+        assert_eq!(power[&(0, 64, 0)], 15);
+        assert_eq!(power[&(14, 64, 0)], 1);
+        assert!(!power.contains_key(&(15, 64, 0)));
+        // Second weaker source does not override stronger path.
+        let power = propagate_wire(
+            &[((-1, 64, 0), 15), ((20, 64, 0), 15)], &wires);
+        assert_eq!(power[&(19, 64, 0)], 15);
+        // Piston: 12 ok, 13 fails, obsidian fails, torch destroyed.
+        let world = |n: i32, name: &'static str| {
+            let map: HashMap<BlockCoord, String> = (1..=n)
+                .map(|x| ((x, 64, 0), name.to_string())).collect();
+            move |p: BlockCoord| map.get(&p).cloned()
+        };
+        let m = piston_push((0, 64, 0), (1, 0, 0),
+            &world(12, "minecraft:stone")).unwrap();
+        assert_eq!(m.moved.len(), 12);
+        assert!(piston_push((0, 64, 0), (1, 0, 0),
+            &world(13, "minecraft:stone")).is_none());
+        assert!(piston_push((0, 64, 0), (1, 0, 0),
+            &world(1, "minecraft:obsidian")).is_none());
+        let m = piston_push((0, 64, 0), (1, 0, 0),
+            &world(1, "minecraft:torch")).unwrap();
+        assert_eq!(m.destroyed.len(), 1);
+        assert!(!piston_pullable("minecraft:white_glazed_terracotta"));
+        assert!(piston_pullable("minecraft:stone"));
+        // Dispenser classification.
+        assert_eq!(dispenser_action("minecraft:arrow"),
+            DispenserAction::ShootArrow);
+        assert_eq!(dispenser_action("minecraft:water_bucket"),
+            DispenserAction::PlaceFluid);
+        assert_eq!(dispenser_action("minecraft:bucket"),
+            DispenserAction::ScoopFluid);
+        assert_eq!(dispenser_action("minecraft:bone_meal"),
+            DispenserAction::Bonemeal);
+        assert_eq!(dispenser_action("minecraft:zombie_spawn_egg"),
+            DispenserAction::SpawnMob);
+        assert_eq!(dispenser_action("minecraft:diamond_chestplate"),
+            DispenserAction::EquipArmor);
+        assert_eq!(dispenser_action("minecraft:stone"),
+            DispenserAction::DropItem);
+        assert!(can_glide_using("minecraft:elytra", "chest"));
+        assert!(!can_glide_using("minecraft:elytra", "mainhand"));
+        assert_eq!(bundle_next_selection(0, 3, -1.0), 1);
+        assert_eq!(bundle_next_selection(0, 3, 1.0), 2);
+        assert_eq!(bundle_next_selection(0, 0, 1.0), -1);
+        assert_eq!(target_signal(1.0), 15);
+        assert_eq!(target_signal(0.0), 0);
     }
 }
