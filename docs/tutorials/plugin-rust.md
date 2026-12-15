@@ -1,7 +1,7 @@
 # Writing a velors plugin in Rust (recommended)
 
 Rust plugins are native `cdylib`s loaded in-process: fastest
-dispatch (~5 µs/handler measured), type-safe typed events, full
+dispatch, type-safe typed events, full
 API. Trusted code only — a segfault kills the server, and reload
 needs a restart. Full reference: [../PLUGINS.md](../PLUGINS.md).
 Example: `examples/plugins/hello-rust/`, SDK: `sdk/rust/`.
@@ -106,3 +106,41 @@ TOML
 
 Restart velors. Native plugins are per-platform builds and cannot
 hot-reload (`/plugins reload` says so honestly).
+
+## 4. Capabilities, typed args, console, new API
+
+Declare what you use in the manifest (undeclared sensitive calls
+are denied; no section = legacy unrestricted):
+
+```toml
+[capabilities]
+chat_send = true
+world_read = true
+ui_forms = true
+kv = true
+config = true
+scheduler = true
+```
+
+Command params are typed and validated before your handler runs
+(`.params(&["count:int", "mode:enum(easy|hard):optional"])`;
+typed values ride in `sender.typed_args` until the SDK surfaces
+them). Commands also run from the server console
+(`cmd.sender.name == "CONSOLE"`) unless the manifest sets
+`console = false`. World/UI in a few lines:
+
+```rust
+let block = ctx.host_call("world.get_block",
+    serde_json::json!({"x": 0, "y": 64, "z": 0}));
+ctx.host_call("player.send_form", serde_json::json!({
+    "player": cmd.sender.name, "title": "Hi",
+    "content": "salam!", "buttons": ["OK"]}));
+// answer arrives via on_event as form.response
+```
+
+Native handlers are timed: over the manifest deadline (default
+250 ms, cap 1000 ms) the watchdog logs the stuck handler, the
+result is discarded and a strike counts (3 = auto-disable). A
+handler that never returns still freezes the server — trusted
+code. Desktop only (no Android transport yet — see
+../PLUGINS.md).

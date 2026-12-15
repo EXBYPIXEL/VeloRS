@@ -18,3 +18,13 @@ params = ["message:message:optional"]
 [permissions."hello.use"]
 description = "Use /hello"
 default = "everyone"
+
+[capabilities]
+chat_send = true
+player_read = true
+world_read = true
+ui_forms = true
+ui_scoreboard = true
+kv = true
+config = true
+scheduler = true

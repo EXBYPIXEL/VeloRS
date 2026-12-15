@@ -28,6 +28,105 @@
 //! Rewritten for Bedrock 1.21.50 entities/values in velors'
 //! own tick path; LGPL-3.0-or-later, see NOTICE.md.
 //!
+//! 0.7.0 mob-AI/death round: corpse state (`death_ticks`, ~20
+//! ticks of fall-over before RemoveMob + poof, following
+//! Horizon's `death_time` model in `mobs/ai.rs`), single hurt
+//! trigger with health-sync data for the server's
+//! UpdateAttributes packet, concurrent Float/LookAt goals in
+//! the selector, brain memories that are actually read
+//! (walk/look/hurt-by/attack target, villager POIs), villager
+//! bed/bell/sleep/farming/breeding/gossip sharing, owner /
+//! tame / sit / saddle / lead / ride state, conversions
+//! (piglin/hoglin zombify, zombie->drowned, husk->zombie,
+//! skeleton->stray, villager->zombie villager, curing,
+//! lightning), illager patrols + wandering trader spawners,
+//! loot pickup, and per-mob specials. Adapted from Horizon
+//! (LGPL-3.0-or-later) goal/brain structure and vanilla
+//! values, rewritten for Bedrock; see NOTICE.md.
+//!
+//! 072 mob/items round (2026-12-15): Looting + player-credit
+//! loot/XP, environmental block damage (cactus/berry/magma/
+//! campfire/wither-rose/powder-snow freeze/suffocation/drowning/
+//! void), status-effect completeness (instant/absorption/fire
+//! resistance/invisibility/levitation/slow-falling/water-breathing,
+//! vanilla poison/wither/regen intervals), despawn guards, and
+//! interact completeness (sheep dye, snow-golem/bogged shear,
+//! mooshroom/goat milk + stew, armadillo brush, horse/wolf armor,
+//! llama carpet, bucket-catch). Horizon clone was not on disk this
+//! round (/tmp/horizon empty; a fresh clone failed the execution-
+//! risk check, read as text only, nothing executed/copied);
+//! Pumpkin (GPL) used as behaviour/value reference only. Values
+//! are vanilla Bedrock 1.21.50, harmonized — not a transplant.
+//!
+//! 071 mob-AI round (2026-12-15, Horizon HEAD 350c892 read as
+//! text only, LGPL-3.0-or-later): visibility-scaled detection
+//! (mob heads, `mobs/visibility.rs`), nearest-villager prey
+//! selection, hazard-guarded direct steering + need-based A*
+//! token priority (navigation reuse, `mobs/nav.rs`), safe
+//! staggered ranged strafe, melee circling during attack
+//! cooldown, grazer + villager POI stroll (`goals/stroll.rs`
+//! interval model), persistent repellent flee memories and a
+//! cached panic flee target. Adapted/rewritten for Bedrock
+//! 1.21.50; see NOTICE.md / HORIZON_MOB_AI.md.
+//!
+//! 072 TNT round (2026-12-15): primed TNT is a real entity again
+//! (EXBY: no explosion animation — `server::prime_tnt` removed the
+//! block and queued an invisible timer, so no actor ever spawned).
+//! [`prime_tnt_entity`] / `spawn_mob("tnt", .., size = fuse)` create
+//! the actor; [`tick_one_mob`] counts the 80-tick fuse down with
+//! vanilla gravity/drag/bounce, smoke particles and per-tick
+//! metadata (IGNITED flag, FUSE_LENGTH remaining, scale pulsation
+//! in the last 10 ticks — the client white-flash is driven by
+//! ignited+fuse), then emits RemoveMob + Explode(power 4).
+//! [`explode`] is now the vanilla ray model (16^3 shell rays,
+//! blast-resistance decay, water shielding, exposure-scaled
+//! damage): TNT blocks caught in the blast chain-prime with a
+//! random 10..=29 tick fuse instead of dropping, other blocks drop
+//! with chance 1/power, and primed TNT in the blast is pushed, not
+//! damaged. Server/packet hooks: PARALLEL_NOTES 072-tnt.
+//!
+//! 072 mob-AI-deep round (2026-12-15, EXBY: skeletons dumb,
+//! creeper no explosion animation, environmental damage far
+//! above vanilla): skeleton/stray/bogged/illusioner now draw
+//! the bow for 20 ticks with using-item metadata before the
+//! first shot (no instant shot on sight), require continuous
+//! eye-to-chest line of sight, strafe in a 4..12 band instead
+//! of fleeing inside 7, and lead targets by projectile flight
+//! time; pillagers charge the crossbow 25 ticks. Creeper fuse
+//! keeps swelling while the target stays within 7 blocks once
+//! primed inside 3 (vanilla SwellGoal; it used to defuse in
+//! the 3..7 band), defuses 1/tick with metadata resent every
+//! tick (swell 19 + old-swell 20 + direction 21 + IGNITED
+//! flag), hiss only on prime, flint-ignited creepers cannot
+//! defuse and explode with no target. Explosion exposure now
+//! raycasts against any solid block (was: only blast
+//! resistance >= 100, so a stone wall gave no protection) and
+//! damage distance is feet-to-centre like vanilla. Mob
+//! environmental damage audited to the vanilla table in
+//! [`env_damage_spec`] (shared player hook): lava no longer
+//! stacks with on-fire damage, cactus contact is a real AABB
+//! overlap, fall damage uses ceil(dist-3) with landing-block
+//! reductions. Horizon clone on disk this round is a sparse
+//! top-level checkout only (README/LICENSE read as text; no
+//! crates/, nothing executed or copied) — goal/brain structure
+//! follows the Horizon model documented above, values are
+//! vanilla Bedrock 1.21.50, harmonized, not a transplant;
+//! LGPL-3.0-or-later, see NOTICE.md.
+//!
+//! Wave-2 lane B (2026-12-15): breeze (Bedrock 16-block range,
+//! 30-tick cooldown, 1/1/1.5 wind-charge damage, leap physics,
+//! projectile deflection, fall immunity), wind burst (was a
+//! power-0 explosion = sound only; now knockback-only burst),
+//! creaking (heart-linked invulnerability + resin marker,
+//! 60-degree freeze cone, 32-block leash, dawn despawn),
+//! villager Bedrock trade demand (2*uses-maxUses), reputation
+//! price (positive-only discount), hero discount, restock
+//! bed-link, bed POI name fix (`minecraft:bed`, not `*_bed`),
+//! iron-golem village spawn rule helper (Bedrock, no Java
+//! panic summon), wandering-trader pale-garden offers.
+//! Horizon trial/creaking shape adapted, LGPL-3.0-or-later;
+//! Bedrock values win. Wiring: PARALLEL_NOTES 072-wave2-B.
+//!
 //! Parallelism / spatial partitioning: each tick first builds an
 //! immutable snapshot of all mobs plus a uniform spatial grid
 //! (16x16-block cells, keyed by dimension). [`tick_mobs`] then runs
@@ -784,6 +883,15 @@ pub fn mob_sound_base(short: &str) -> Option<&'static str> {
         "armadillo" => "mob.armadillo", "sniffer" => "mob.sniffer",
         "strider" => "mob.strider", "glow_squid" => "mob.glow_squid",
         "wandering_trader" => "mob.wanderingtrader",
+        "vindicator" => "mob.vindicator",
+        "evocation_illager" => "mob.evocation_illager",
+        "ravager" => "mob.ravager", "vex" => "mob.vex",
+        "skeleton_horse" => "mob.skeletonhorse",
+        "zombie_horse" => "mob.zombiehorse",
+        "tadpole" => "mob.tadpole",
+        "tropical_fish" => "mob.fish",
+        "pufferfish" => "mob.pufferfish",
+        "illusioner" => "mob.illusioner",
         _ => return None,
     })
 }
@@ -933,7 +1041,18 @@ pub enum EntityEvent {
     /// [`apply_mob_damage_events`]).
     MobDamage { target_id: i64, amount: f64, source: Option<TargetRef>,
                 cause: String, knockback: Option<(f64, f64)> },
+    /// Single hurt trigger (ActorEvent 2) AND health-sync point:
+    /// the server reads the mob's current health/max (see
+    /// [`Mob::health_sync`]) and broadcasts UpdateAttributes for
+    /// the mob alongside the hurt event. Emitted exactly once
+    /// per landed hit; the old duplicate raw ActorEvent 2 is
+    /// gone. Heals ride `MobMetadataDirty` (same health sync).
     MobHurt { id: i64 },
+    /// Death started: health is 0, ActorEvent 3 + drops/XP were
+    /// already emitted, and the corpse stays in the mob list
+    /// for [`DEATH_TICKS`] ticks (fall-over animation) before
+    /// `RemoveMob`. Server must NOT reap `dead` mobs until
+    /// [`Mob::is_removable`].
     MobDied { id: i64, kind: String, position: DVec3, dimension: i32,
               cause: String },
     RemoveMob { id: i64 },
@@ -1021,6 +1140,16 @@ pub enum Goal {
     Tempt,
     Love,
     Flee,
+    /// Vanilla FloatGoal: concurrent JUMP-flag goal, land mobs
+    /// swim up / bob at the surface instead of sinking.
+    Float,
+    /// Concurrent LOOK-flag goal: head tracks a nearby player
+    /// or the combat target while MOVE goals run.
+    LookAt,
+    /// Follow owner (tamed) / parent (baby).
+    Follow,
+    /// Villager sleeping in a claimed bed / bat hanging.
+    Sleep,
 }
 impl Goal {
     pub fn as_str(&self) -> &'static str {
@@ -1033,9 +1162,19 @@ impl Goal {
             Goal::Tempt => "tempt",
             Goal::Love => "love",
             Goal::Flee => "flee",
+            Goal::Float => "float",
+            Goal::LookAt => "look_at",
+            Goal::Follow => "follow",
+            Goal::Sleep => "sleep",
         }
     }
 }
+
+/// Corpse duration in ticks between ActorEvent 3 (death) and
+/// RemoveMob: the client plays the fall-over death animation
+/// over ~20 ticks (Horizon `death_time` counts to 20; Bedrock
+/// vanilla corpse lifetime, verify on phone).
+pub const DEATH_TICKS: u32 = 20;
 
 // ---------------------------------------------------------------------------
 // Brain memories + goal-selector arbitration.
@@ -1057,6 +1196,8 @@ pub struct BrainMemory {
     pub target: Option<TargetRef>,
     pub pos: Option<DVec3>,
     pub expires: u64,
+    /// Scalar payload (food points, anger snapshot, POI kind…).
+    pub value: i32,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1069,8 +1210,16 @@ pub struct Brain {
 impl Brain {
     pub fn set(&mut self, name: &'static str, target: Option<TargetRef>,
                pos: Option<DVec3>, now: u64, ttl: u64) {
+        self.set_value(name, target, pos, now, ttl, 0);
+    }
+    pub fn set_value(&mut self, name: &'static str,
+                     target: Option<TargetRef>, pos: Option<DVec3>,
+                     now: u64, ttl: u64, value: i32) {
         self.memories.insert(name, BrainMemory {
-            target, pos, expires: now + ttl });
+            target, pos, expires: now + ttl, value });
+    }
+    pub fn has(&self, name: &str, now: u64) -> bool {
+        self.get(name, now).is_some()
     }
     pub fn get(&self, name: &str, now: u64) -> Option<BrainMemory> {
         self.memories.get(name).copied()
@@ -1190,6 +1339,11 @@ pub struct Mob {
     pub tags: HashSet<String>,
     pub team: Option<String>,
     pub dead: bool,
+    /// Corpse age in ticks once `dead` (0 on the death tick,
+    /// counts to [`DEATH_TICKS`], then RemoveMob is emitted).
+    /// Instant removals (despawn/peaceful/creeper explosion)
+    /// set this to DEATH_TICKS so [`Mob::is_removable`] holds.
+    pub death_ticks: u32,
     pub dimension: i32,
     pub no_gravity: bool,
     // --- AI state ---
@@ -1281,6 +1435,46 @@ pub struct Mob {
     pub motive: String,
     /// Item frame displayed item (name, meta, rotation 0-7).
     pub displayed_item: Option<(String, u32, i32)>,
+    /// Owner player runtime id (tamed wolf/cat/parrot/allay,
+    /// broken horse family, camel). None = wild.
+    pub owner: Option<i64>,
+    /// Sitting (tamed wolf/cat, camel, fox/armadillo rest).
+    pub sitting: bool,
+    pub saddled: bool,
+    /// Player runtime id holding the lead, if leashed.
+    pub leashed_by: Option<i64>,
+    /// Donkey/mule/llama chest.
+    pub chested: bool,
+    /// Wolf/horse armour worn (tag-synced from server items).
+    pub armored: bool,
+    /// Charged creeper (lightning).
+    pub charged: bool,
+    /// Horse-family temper 0..100 (breaking progress).
+    pub temper: i32,
+    /// Individual speed multiplier (horse variance, 1.0 norm).
+    pub move_speed_mult: f64,
+    /// Horse jump strength 0.4..1.0 (ride physics, server).
+    pub jump_strength: f64,
+    /// Ticks accumulated toward a conversion (zombify/drown/
+    /// stray/cure); 0 = not converting.
+    pub conversion_ticks: i64,
+    /// Weakness effect ticks (zombie-villager curing gate).
+    pub weakness_ticks: i64,
+    /// Bee carrying nectar back to a hive.
+    pub has_nectar: bool,
+    /// 072: Looting level of the last player weapon that hit this
+    /// mob (set by player_attack_mob; server hook for projectile/
+    /// direct damage paths in PARALLEL_NOTES 072).
+    pub looting_level: i32,
+    /// 072: tick until which a player is credited for loot/XP
+    /// (vanilla lastHurtByPlayer window, 100 ticks).
+    pub player_credit_until: u64,
+    /// 072: powder-snow freeze timer (0..=140, damage at full).
+    pub freeze_ticks: i64,
+    /// 072: absorption hearts pool (absorbs damage before health).
+    pub absorption: f64,
+    /// Dinnerbone/Grumm name easter egg state.
+    pub upside_down: bool,
     /// Villager profession/trades/gossip (villagers only).
     pub villager: Option<VillagerState>,
     /// Brain memories/sensors/anger (Horizon-style, see above).
@@ -1331,6 +1525,9 @@ impl Mob {
         let egg_timer = rng.randint(6000, 12000) as i64;
         // /summon experience_orb is documented as a 7-XP orb.
         let xp_value = if short == "xp_orb" { 7 } else { 0 };
+        // Primed TNT counts DOWN from the vanilla 80-tick fuse
+        // (creeper fuse counts up; the two never share a mob).
+        let fuse = if short == "tnt" { TNT_FUSE_TICKS } else { 0 };
         let mut color = 0;
         if short == "sheep" && rng.chance(0.18) {
             color = *rng.choice(&[7, 8, 12, 15, 6]);
@@ -1343,22 +1540,58 @@ impl Mob {
             short.as_str(),
             "painting" | "item_frame" | "glow_item_frame"
                 | "end_crystal" | "ender_crystal");
-        let villager = if short == "villager" {
-            Some(VillagerState::default())
+        let villager = if matches!(short.as_str(),
+            "villager" | "zombie_villager" | "wandering_trader")
+        {
+            let mut state = VillagerState::default();
+            state.trade_seed = rng.next_u64();
+            state.skin_id = crate::packets::villager_skin_id_for_seed(
+                state.trade_seed, short == "zombie_villager");
+            if short == "wandering_trader" {
+                state.profession = "wandering_trader";
+                state.refresh_offers();
+            }
+            Some(state)
         } else {
             None
         };
+        // Individual variance: horse-family health/speed/jump
+        // and cosmetic variants (cat/fox/parrot/axolotl/frog/
+        // panda/llama/horse coat) rolled once at spawn.
+        let variant = match short.as_str() {
+            "cat" => rng.randint(0, 10),
+            "parrot" => rng.randint(0, 4),
+            "axolotl" => rng.randint(0, 4),
+            "frog" => rng.randint(0, 2),
+            "panda" => rng.randint(0, 6),
+            "fox" => if rng.chance(0.05) { 1 } else { 0 },
+            "horse" => rng.randint(0, 6),
+            "llama" | "trader_llama" => rng.randint(0, 3),
+            "mooshroom" => if rng.chance(0.0001) { 1 } else { 0 },
+            _ => 0,
+        };
+        let (move_speed_mult, jump_strength) =
+            if matches!(short.as_str(),
+                        "horse" | "donkey" | "mule" | "camel")
+            {
+                // Speed/jump vary per individual; health
+                // variance rolls on natural spawn (below).
+                (rng.uniform(0.8, 1.35), rng.uniform(0.4, 1.0))
+            } else {
+                (1.0, 0.7)
+            };
         Mob {
             runtime_id, kind, short, position,
             velocity: [0.0; 3],
             health: max_health, max_health,
             yaw, pitch: 0.0, head_yaw: yaw,
             age: 0, on_ground: false, custom_name: None,
-            tags: HashSet::new(), team: None, dead: false, dimension,
+            tags: HashSet::new(), team: None, dead: false,
+            death_ticks: 0, dimension,
             no_gravity, target: None, goal: Goal::Idle,
             path: None, path_index: 0, path_goal: None, repath_tick: 0,
             wander_target: None, idle_until: 0,
-            attack_cooldown: 0, shoot_cooldown: 0, fuse: 0,
+            attack_cooldown: 0, shoot_cooldown: 0, fuse,
             panic_until: 0, love_until: 0, breed_cooldown: 0,
             baby: false, growth: 0, egg_timer, sheared: false, color,
             size: 2, scale: 1.0, angry: false, last_hurt_by: None,
@@ -1370,13 +1603,20 @@ impl Mob {
             home: position, burst: 0, charge: 0, xp_value,
             fall_distance: 0.0, in_love: false, climbing: false,
             admire_until: 0, look_target: None, hop_cooldown: 0,
-            air_ticks: 0, despawn_idle: 0, variant: 0, jump_cooldown: 0,
+            air_ticks: 0, despawn_idle: 0, variant, jump_cooldown: 0,
             los_until: 0, los_result: false, los_goal: None,
             held_item: None, armor: [None, None, None, None],
             knockback_resistance: 0.0, can_pick_up_loot: false,
             target_last_seen: 0, target_last_known: None,
             rider_id: None, attached_face: -1, motive: String::new(),
             displayed_item: None,
+            owner: None, sitting: false, saddled: false,
+            leashed_by: None, chested: false, armored: false,
+            charged: false, temper: 0, move_speed_mult,
+            jump_strength, conversion_ticks: 0, weakness_ticks: 0,
+            has_nectar: false, upside_down: false,
+            looting_level: 0, player_credit_until: 0,
+            freeze_ticks: 0, absorption: 0.0,
             villager,
             brain: Brain::default(),
             selector: GoalSelector::default(),
@@ -1389,6 +1629,49 @@ impl Mob {
     }
     pub fn is_mob(&self) -> bool {
         self.def().is_some()
+    }
+    /// Dead but still present as a corpse playing the death
+    /// animation: non-targetable, non-colliding, no AI.
+    pub fn is_corpse(&self) -> bool {
+        self.dead && self.death_ticks < DEATH_TICKS
+    }
+    /// Server reap gate: only remove the mob (RemoveActor)
+    /// once the corpse has finished, or for instant removals.
+    pub fn is_removable(&self) -> bool {
+        self.dead && self.death_ticks >= DEATH_TICKS
+    }
+    pub fn is_tamed(&self) -> bool {
+        self.owner.is_some() || self.tags.contains("velors:tamed")
+    }
+    /// Health attribute triple (min, current, max) for the
+    /// server's mob UpdateAttributes packet, sent on MobHurt /
+    /// MobMetadataDirty / MobDied. Current is clamped to
+    /// [0, max] so the client death state matches the corpse.
+    pub fn health_sync(&self) -> (f32, f32, f32) {
+        (0.0,
+         self.health.clamp(0.0, self.max_health) as f32,
+         self.max_health as f32)
+    }
+    /// All actor attributes (name, min, current, max) for
+    /// UpdateAttributes: health + movement/follow/knockback,
+    /// mirroring the AddActor set in [`Mob::actor_state`].
+    pub fn attribute_sync(&self)
+        -> Vec<(&'static str, f32, f32, f32)>
+    {
+        let mut out = vec![{
+            let (min, cur, max) = self.health_sync();
+            ("minecraft:health", min, cur, max)
+        }];
+        if let Some(d) = self.def() {
+            out.push(("minecraft:movement", 0.0,
+                      (d.speed * self.move_speed_mult / 43.17) as f32,
+                      3.4e38));
+            out.push(("minecraft:follow_range", 0.0,
+                      d.follow as f32, 2048.0));
+            out.push(("minecraft:knockback_resistance", 0.0,
+                      self.knockback_resistance as f32, 1.0));
+        }
+        out
     }
     pub fn width(&self) -> f64 {
         self.def().map(|d| d.width).unwrap_or(0.6) * self.scale
@@ -1433,7 +1716,8 @@ impl Mob {
                 ("minecraft:health".into(), 0.0, self.health as f32,
                  self.max_health as f32),
                 ("minecraft:movement".into(), 0.0,
-                 (d.unwrap().speed / 43.17) as f32, 3.4e38),
+                 (d.unwrap().speed * self.move_speed_mult
+                  / 43.17) as f32, 3.4e38),
                 ("minecraft:follow_range".into(), 0.0,
                  d.unwrap().follow as f32, 2048.0),
                 ("minecraft:knockback_resistance".into(), 0.0,
@@ -1498,10 +1782,34 @@ pub fn spawn_mob_difficulty(runtime_id: i64, kind: &str,
     {
         e.baby = true;
         e.scale = 0.5;
+        // Chicken jockey chance: server hook spawns the chicken
+        // and links the rider (SetActorLink).
+        if e.rng.chance(0.05) {
+            e.tags.insert("velors:chicken_jockey".into());
+        }
     }
     if e.short == "piglin" && natural && e.rng.chance(0.05) {
         e.baby = true; // Bedrock baby piglin chance
         e.scale = 0.5;
+    }
+    if natural && matches!(e.short.as_str(),
+                           "horse" | "donkey" | "mule" | "camel")
+    {
+        // Vanilla horse health 15..30 (avg ~22.5).
+        e.max_health = 15.0 + e.rng.randint(0, 8) as f64
+            + e.rng.randint(0, 7) as f64;
+        e.health = e.max_health;
+    }
+    if e.short == "tnt" {
+        // `size` carries the fuse for primed TNT (chain priming
+        // passes 10..=29 via EntityEvent::SpawnMob, whose server
+        // handler forwards size here); None = vanilla 80.
+        if let Some(f) = size {
+            e.fuse = f.clamp(1, TNT_FUSE_TICKS as i32) as i64;
+        }
+        e.yaw = 0.0;
+        e.head_yaw = 0.0;
+        e.persistent = true;
     }
     roll_spawn_equipment(&mut e, difficulty);
     e
@@ -1541,6 +1849,10 @@ pub fn armor_points_of(name: &str) -> i32 {
 pub fn mob_armor_points(e: &Mob) -> i32 {
     let natural = match e.short.as_str() {
         "zombie" | "husk" | "drowned" => 2,
+        // Wolf armour / horse armour worn (field or server tag).
+        "wolf" if e.armored || e.tags.contains("velors:armored") => 11,
+        "horse" | "donkey" | "mule"
+            if e.armored || e.tags.contains("velors:armored") => 7,
         _ => 0,
     };
     natural + e.armor.iter().flatten()
@@ -1725,6 +2037,144 @@ pub fn is_vehicle(short: &str) -> bool {
             | "command_block_minecart")
 }
 
+// ---------------------------------------------------------------------------
+// Primed TNT (072): vanilla Bedrock 1.21.50 values. The actor is a
+// generic (non-MOB_DEFS) Mob with short == "tnt"; `fuse` counts down.
+// ---------------------------------------------------------------------------
+
+/// Vanilla primed-TNT fuse: 80 ticks (4 s) when lit by redstone,
+/// flint & steel, fire charge, fire, dispenser or projectile.
+pub const TNT_FUSE_TICKS: i64 = 80;
+/// Vanilla TNT explosion power (radius for damage = 2 * power).
+pub const TNT_POWER: f64 = 4.0;
+/// Chain-primed fuse range: TNT lit by another explosion gets a
+/// random fuse of 10..=29 ticks (0.5-1.45 s), not a fresh 80.
+pub const TNT_CHAIN_FUSE_MIN: i64 = 10;
+pub const TNT_CHAIN_FUSE_MAX: i64 = 29;
+/// Fuse hiss at prime time (PlaySound name, Bedrock id).
+pub const TNT_PRIME_SOUND: &str = "random.fuse";
+/// Explosion boom (PlaySound name, Bedrock id).
+pub const EXPLOSION_SOUND: &str = "random.explode";
+/// Per-tick smoke wisp while the fuse burns (SpawnParticleEffect).
+pub const TNT_SMOKE_PARTICLE: &str = "minecraft:basic_smoke_particle";
+/// Explosion flash/smoke burst (SpawnParticleEffect).
+pub const EXPLOSION_PARTICLE: &str = "minecraft:explosion_particle";
+
+pub fn tnt_chain_fuse(rng: &mut Rng) -> i64 {
+    rng.randint(TNT_CHAIN_FUSE_MIN as i32,
+                TNT_CHAIN_FUSE_MAX as i32) as i64
+}
+
+/// Initial hop when a TNT block primes (vanilla): small random
+/// horizontal nudge, vy = 0.2, so it pops up and settles instead of
+/// sitting perfectly still in the cell it occupied as a block.
+pub fn tnt_prime_velocity(angle_rad: f64) -> DVec3 {
+    [-angle_rad.sin() * 0.02, 0.2, -angle_rad.cos() * 0.02]
+}
+
+/// Render scale pulsation in the last 10 fuse ticks (vanilla TNT
+/// renderer: grows to ~1.3x on the final tick). Sent as SCALE
+/// metadata (key 38); the collision box does not grow.
+pub fn tnt_anim_scale(fuse_remaining: i64) -> f64 {
+    if fuse_remaining >= 10 {
+        return 1.0;
+    }
+    let g = (1.0 - fuse_remaining.max(0) as f64 / 10.0).clamp(0.0, 1.0);
+    1.0 + g.powi(4) * 0.3
+}
+
+/// White-flash phase the client shows for ignited TNT: on for
+/// 5 ticks, off for 5, driven by the fuse countdown. Exposed for
+/// tests / integrator checks; the flash itself is client-side
+/// (IGNITED flag + FUSE_LENGTH metadata), no packet per flash.
+pub fn tnt_flash_on(fuse_remaining: i64) -> bool {
+    fuse_remaining > 0 && (fuse_remaining / 5) % 2 == 0
+}
+
+/// Build a primed-TNT actor ready for AddActor: fuse set, prime
+/// hop velocity, feet position = block cell bottom centre
+/// (`[x + 0.5, y, z + 0.5]` for a block at (x, y, z); packets.rs
+/// adds the +0.49 wire Y offset for tnt). `source` is credited for
+/// the explosion damage/death messages. The caller broadcasts
+/// AddActor + the `random.fuse` PlaySound (see PARALLEL_NOTES
+/// 072-tnt for the exact server hook).
+pub fn prime_tnt_entity(runtime_id: i64, position: DVec3,
+                        dimension: i32, fuse: i64, angle_rad: f64,
+                        source: Option<TargetRef>) -> Mob {
+    let mut e = Mob::new(runtime_id, "minecraft:tnt", position,
+                         dimension);
+    e.fuse = fuse.clamp(1, TNT_FUSE_TICKS);
+    e.velocity = tnt_prime_velocity(angle_rad);
+    e.yaw = 0.0;
+    e.head_yaw = 0.0;
+    e.persistent = true;
+    e.last_hurt_by = source;
+    e
+}
+
+/// Blast resistance of a block (vanilla table, common blocks;
+/// heuristic default for the rest). Infinite = never destroyed.
+pub fn blast_resistance(name: &str) -> f64 {
+    let s = name.rsplit(':').next().unwrap_or(name);
+    match s {
+        "bedrock" | "end_portal" | "end_portal_frame"
+        | "end_gateway" | "nether_portal" | "portal"
+        | "command_block" | "chain_command_block"
+        | "repeating_command_block" | "structure_block"
+        | "structure_void" | "jigsaw" | "barrier"
+        | "light_block" | "reinforced_deepslate" => f64::INFINITY,
+        "obsidian" | "crying_obsidian" | "ancient_debris"
+        | "netherite_block" | "respawn_anchor" | "anvil"
+        | "chipped_anvil" | "damaged_anvil"
+        | "enchanting_table" => 1200.0,
+        "ender_chest" => 600.0,
+        // Fluids shield everything behind them (vanilla 100).
+        "water" | "flowing_water" | "lava" | "flowing_lava" => 100.0,
+        "tnt" => 0.0,
+        "end_stone" | "end_stone_bricks" => 9.0,
+        "stone" | "cobblestone" | "mossy_cobblestone"
+        | "stone_bricks" | "bricks" | "iron_block" | "gold_block"
+        | "diamond_block" | "emerald_block" | "lapis_block"
+        | "deepslate" | "cobbled_deepslate" | "blackstone"
+        | "basalt" | "smooth_basalt" | "andesite" | "diorite"
+        | "granite" | "tuff" | "calcite" | "dripstone_block" => 6.0,
+        "sandstone" | "red_sandstone" | "cut_sandstone" => 0.8,
+        "netherrack" => 0.4,
+        "dirt" | "grass_block" | "podzol" | "mycelium" | "sand"
+        | "red_sand" | "gravel" | "clay" | "mud" | "soul_sand"
+        | "soul_soil" | "snow" | "snow_layer" | "farmland"
+        | "dirt_path" | "coarse_dirt" | "rooted_dirt" => 0.5,
+        "glass" | "glass_pane" | "ice" | "packed_ice"
+        | "blue_ice" | "frosted_ice" => 0.3,
+        s if s.ends_with("_leaves") => 0.2,
+        s if s.ends_with("_planks") || s.ends_with("_fence")
+            || s.ends_with("_fence_gate") || s.ends_with("_door")
+            || s.ends_with("_trapdoor") || s.ends_with("_sign")
+            || s.ends_with("_stairs") && s.contains("wood") => 3.0,
+        s if s.ends_with("_log") || s.ends_with("_wood")
+            || s.ends_with("_stem") || s.ends_with("_hyphae") => 2.0,
+        s if s.ends_with("_stairs") || s.ends_with("_slab")
+            || s.ends_with("_wall") || s.contains("concrete")
+            || s.contains("terracotta") || s.contains("prismarine")
+            || s.contains("quartz") || s.contains("purpur") => 6.0,
+        "air" | "cave_air" | "void_air" | "fire" | "soul_fire"
+        | "redstone_wire" | "torch" | "soul_torch"
+        | "redstone_torch" | "unlit_redstone_torch" | "lever"
+        | "rail" | "golden_rail" | "detector_rail"
+        | "activator_rail" | "tripwire" | "cobweb" => 0.0,
+        s if s.ends_with("_button") || s.ends_with("_carpet")
+            || s.ends_with("_sapling") || s.ends_with("_flower")
+            || s.ends_with("_pressure_plate") => 0.0,
+        _ => 3.0,
+    }
+}
+
+/// Chance a block destroyed by an explosion drops as an item
+/// (vanilla drop decay: 1 / power; TNT 4 -> 25%, creeper 3 -> 33%).
+pub fn explosion_drop_chance(power: f64) -> f64 {
+    if power <= 0.0 { 0.0 } else { (1.0 / power).min(1.0) }
+}
+
 /// Wall-attached object entities (no gravity, pop off when the
 /// support block goes away).
 pub fn is_attached_object(short: &str) -> bool {
@@ -1750,10 +2200,56 @@ pub fn mob_metadata_bytes(e: &Mob) -> Vec<u8> {
     if d.map(|d| d.flies).unwrap_or(false) { flags |= 1 << 21; }
     if d.map(|d| d.behavior) == Some(Behavior::Swim) { flags |= 1 << 20; }
     if e.custom_name.is_some() { flags |= 1 << 15; }
-    if e.short == "tnt" { flags |= 1 << 10; } // IGNITED
+    if e.short == "tnt" && e.fuse > 0 && !e.dead {
+        flags |= 1 << 10; // IGNITED (client white-flash driver)
+    }
+    // Creeper swelling: IGNITED drives the white flash; without
+    // it (only swell keys were sent) the client showed no
+    // explosion animation at all (EXBY report).
+    if e.short == "creeper" && e.fuse > 0 && !e.dead {
+        flags |= 1 << 10; // IGNITED
+    }
+    // Bow/crossbow draw pose: USING_ITEM flag (4) + key 25.
+    // `charge` is the draw timer for ranged mobs (see mob_ai).
+    let drawing = e.charge > 0 && !e.dead && matches!(
+        e.short.as_str(),
+        "skeleton" | "stray" | "bogged" | "illusioner"
+        | "pillager");
+    if drawing {
+        flags |= 1 << 4; // USING_ITEM
+    }
+    // Bedrock actor flags (PocketMine/BDS numbering, consistent
+    // with sheared=31 / breathing=35 / collision=48 above):
+    if e.saddled || e.tags.contains("velors:saddled") {
+        flags |= 1 << 8; // SADDLED
+    }
+    if e.charged { flags |= 1 << 9; } // POWERED (charged creeper)
+    if e.conversion_ticks > 0 { flags |= 1 << 12; } // CONVERTING
+    if e.sitting { flags |= 1 << 24; } // SITTING
+    if e.is_tamed() { flags |= 1 << 28; } // TAMED
+    if e.leashed_by.is_some() || e.tags.contains("velors:leashed") {
+        flags |= 1 << 30; // LEASHED
+    }
+    if e.chested { flags |= 1 << 36; } // CHESTED
+    if e.is_corpse() {
+        // Corpse: no collision so players/mobs pass through the
+        // falling body; gravity stays for the settle.
+        flags &= !(1 << 48);
+    }
     let (def_w, def_h) = generic_entity_size(&e.short);
-    let width = d.map(|d| d.width).unwrap_or(def_w) * e.scale;
-    let height = d.map(|d| d.height).unwrap_or(def_h) * e.scale;
+    // Primed TNT: the scale pulsation is render-only; the
+    // collision box stays 0.98x0.98 (vanilla bbox never grows).
+    let (width, height) = if e.short == "tnt" {
+        (def_w, def_h)
+    } else {
+        (d.map(|d| d.width).unwrap_or(def_w) * e.scale,
+         d.map(|d| d.height).unwrap_or(def_h) * e.scale)
+    };
+    let meta_scale = if e.short == "tnt" {
+        tnt_anim_scale(e.fuse)
+    } else {
+        e.scale
+    };
 
     // (key, type, encoded value) — type 7 varint, 3 f32, 0 byte,
     // 1 i16, 2 varint, 4 string
@@ -1765,37 +2261,112 @@ pub fn mob_metadata_bytes(e: &Mob) -> Vec<u8> {
     };
     enc(0, 7, &|w| { w.varint(flags); });
     enc(92, 7, &|w| { w.varint(0); });
-    enc(38, 3, &|w| { w.lef32(e.scale as f32); });
+    enc(38, 3, &|w| { w.lef32(meta_scale as f32); }); // SCALE
     enc(53, 3, &|w| { w.lef32(width as f32); });
     enc(54, 3, &|w| { w.lef32(height as f32); });
     enc(81, 0, &|w| { w.u8(0); });
-    enc(37, 7, &|w| { w.varint(-1); });
-    enc(5, 7, &|w| { w.varint(-1); });
+    // TARGET_EID (key 37): guardian beam / shulker target so
+    // the client draws the beam to the right actor.
+    let target_eid = if matches!(e.short.as_str(),
+            "guardian" | "elder_guardian" | "shulker")
+    {
+        match e.target {
+            Some(TargetRef::Player(id)) | Some(TargetRef::Mob(id)) => id,
+            None => -1,
+        }
+    } else {
+        -1
+    };
+    enc(37, 7, &move |w| { w.varint(target_eid); });
+    // LEAD_HOLDER_EID (key 5).
+    let lead_holder = e.leashed_by.unwrap_or(-1);
+    enc(5, 7, &move |w| { w.varint(lead_holder); });
     enc(6, 7, &|w| { w.varint(-1); });
     enc(7, 1, &|w| { w.lei16(400); });
     enc(42, 1, &|w| { w.lei16(400); });
-    if e.short == "sheep" {
+    if matches!(e.short.as_str(),
+                "sheep" | "wolf" | "cat" | "llama" | "trader_llama")
+    {
+        // COLOR (key 3): wool / collar / carpet colour.
         enc(3, 0, &|w| { w.u8((e.color & 0xFF) as u8); });
     }
-    if e.short == "villager" {
-        // VARIANT (key 2): Bedrock profession id, so the client
-        // renders the right profession clothing.
-        let variant = e.villager.as_ref()
-            .and_then(|v| profession_def(v.profession))
-            .map(|p| p.bedrock_variant).unwrap_or(0);
-        enc(2, 2, &move |w| { w.varint(variant as i64); });
+    if e.short == "villager" || e.short == "zombie_villager" {
+        // 072-villager-skins: profession VARIANT + biome
+        // MARK_VARIANT + trade tier badge + skin id (was
+        // profession only = plains clothing, no badge).
+        let v = e.villager.as_ref();
+        // (entries is borrowed by the enc closure; push the
+        // pre-encoded skin entries through it instead.)
+        for (key, typ, value) in
+            crate::packets::villager_skin_metadata_entries(
+            &crate::packets::VillagerSkin {
+                profession_variant: v
+                    .and_then(|v| profession_def(v.profession))
+                    .map(|p| p.bedrock_variant).unwrap_or(0),
+                biome: v.map(|v| v.biome).unwrap_or_default(),
+                trade_level: v.map(|v| v.level).unwrap_or(1),
+                trade_xp: v.map(|v| v.xp).unwrap_or(0),
+                skin_id: v.map(|v| v.skin_id).unwrap_or(0),
+                baby: e.baby,
+                zombie: e.short == "zombie_villager",
+                converting: e.conversion_ticks > 0,
+            })
+        {
+            enc(key, typ, &move |w| { w.bytes(&value); });
+        }
+    } else if matches!(e.short.as_str(),
+            "cat" | "fox" | "parrot" | "axolotl" | "frog" | "panda"
+            | "horse" | "llama" | "trader_llama" | "mooshroom"
+            | "pufferfish" | "tropical_fish" | "strider")
+    {
+        // VARIANT (key 2): coat/pattern/puff state.
+        let variant = e.variant as i64;
+        enc(2, 2, &move |w| { w.varint(variant); });
+    }
+    if e.short == "iron_golem" {
+        // Crack stage by health fraction (client crack overlay
+        // rides the variant in Bedrock golem rendering).
+        let frac = if e.max_health > 0.0 {
+            e.health / e.max_health
+        } else {
+            1.0
+        };
+        let stage = if frac > 0.75 { 0 }
+            else if frac > 0.5 { 1 }
+            else if frac > 0.25 { 2 } else { 3 };
+        enc(2, 2, &move |w| { w.varint(stage); });
     }
     if let Some(name) = &e.custom_name {
         let name = name.clone();
         enc(4, 4, &move |w| { w.string(&name); });
     }
     if e.short == "creeper" {
-        let swell = e.fuse;
+        // SWELL 19 / OLD_SWELL 20 / SWELL_DIRECTION 21: the
+        // client interpolates old->swell for the grow + flash;
+        // old-swell was never sent, so the animation had no
+        // start point. Direction 1 = swelling, 0 = idle/defuse.
+        let swell = e.fuse.clamp(0, CREEPER_FUSE_TICKS);
         enc(19, 2, &|w| { w.varint(swell); });
+        enc(20, 2, &|w| { w.varint((swell - 1).max(0)); });
         enc(21, 0, &|w| { w.u8(if swell != 0 { 1 } else { 0 }); });
     }
+    if matches!(e.short.as_str(),
+        "skeleton" | "stray" | "bogged" | "illusioner"
+        | "pillager")
+    {
+        // Always send key 25 for ranged mobs so lowering the
+        // bow clears the pose client-side.
+        enc(25, 0, &|w| { w.u8(if drawing { 1 } else { 0 }); });
+    }
     if e.short == "shulker" {
-        enc(64, 2, &|w| { w.varint(30); });
+        // Shell peek: open (30) while it has a target, closed
+        // (0) idle — was a static 30 forever.
+        let peek: i64 = if e.target.is_some() && !e.dead {
+            30
+        } else {
+            0
+        };
+        enc(64, 2, &move |w| { w.varint(peek); });
         enc(65, 0, &|w| { w.u8(0); });
     }
     if e.short == "xp_orb" || e.short == "experience_orb" {
@@ -1803,8 +2374,12 @@ pub fn mob_metadata_bytes(e: &Mob) -> Vec<u8> {
         enc(15, 2, &|w| { w.varint(v); }); // EXPERIENCE_VALUE
     }
     if e.short == "tnt" {
-        // FUSE_LENGTH (key 55): vanilla primed TNT fuse is 80 ticks.
-        enc(55, 2, &|w| { w.varint(80); });
+        // FUSE_LENGTH (key 55): ticks REMAINING, resent as it
+        // counts down (MobMetadataDirty) so a client that joins
+        // mid-fuse, or a chain-primed short fuse, flashes at the
+        // right rate instead of restarting at 80.
+        let remaining = e.fuse.clamp(0, TNT_FUSE_TICKS);
+        enc(55, 2, &move |w| { w.varint(remaining); });
     }
     if e.short == "falling_block" {
         // DISPLAY_TILE_RUNTIME_ID (key 16): without it the client
@@ -2543,6 +3118,16 @@ pub struct MobSnapshot {
     pub baby: bool,
     pub in_love: bool,
     pub health: f64,
+    pub color: i32,
+    pub owner: Option<i64>,
+    pub sitting: bool,
+    /// Villager POI claims (exclusive workstation/bed), so two
+    /// villagers never claim the same block.
+    pub claimed_workstation: Option<[i32; 3]>,
+    pub claimed_bed: Option<[i32; 3]>,
+    /// Villager food points (breeding willingness).
+    pub villager_food: i32,
+    pub villager_profession: &'static str,
 }
 
 pub struct SpatialGrid {
@@ -2590,6 +3175,16 @@ fn snapshot_of(m: &Mob) -> MobSnapshot {
         baby: m.baby,
         in_love: m.in_love,
         health: m.health,
+        color: m.color,
+        owner: m.owner,
+        sitting: m.sitting,
+        claimed_workstation: m.villager.as_ref()
+            .and_then(|v| v.workstation),
+        claimed_bed: m.villager.as_ref().and_then(|v| v.bed),
+        villager_food: m.villager.as_ref()
+            .map(|v| v.food_level).unwrap_or(0),
+        villager_profession: m.villager.as_ref()
+            .map(|v| v.profession).unwrap_or("none"),
     }
 }
 
@@ -2609,7 +3204,7 @@ fn resolve_target(target: Option<TargetRef>, players: &[PlayerView],
                                   position: p.position,
                                   health: Some(p.health), is_player: true }),
         TargetRef::Mob(id) => snapshots.iter()
-            .find(|s| s.runtime_id == id)
+            .find(|s| s.runtime_id == id && !s.dead)
             .map(|s| TargetInfo { target_ref: TargetRef::Mob(id),
                                   position: s.position,
                                   health: Some(s.health), is_player: false }),
@@ -2647,6 +3242,22 @@ fn nearest_player<'a>(e: &Mob, world: &dyn BlockAccess,
             continue;
         }
         let d = dist(p.position, e.position);
+        // Visibility-scaled detection (Horizon visibility.rs /
+        // vanilla getVisibilityPercent): wearing the matching
+        // mob head halves this species' detection range (floor
+        // 2 blocks), so a skeleton skull actually fools
+        // skeletons instead of being pure decoration.
+        let head = p.armor[0].as_deref().unwrap_or("");
+        let visibility = match (head, e.short.as_str()) {
+            ("minecraft:skeleton_skull", "skeleton")
+            | ("minecraft:zombie_head", "zombie")
+            | ("minecraft:creeper_head", "creeper")
+            | ("minecraft:piglin_head", "piglin") => 0.5,
+            _ => 1.0,
+        };
+        if d >= (max_dist * visibility).max(2.0) {
+            continue;
+        }
         if d < best_dist {
             if need_los && d > 4.0 && !line_of_sight(
                 world, e.dimension, eye,
@@ -2704,6 +3315,99 @@ fn sound_event(e: &Mob, suffix: &str, volume: f64,
 /// death drops + XP. Returns damage dealt; events carry drops/XP/
 /// sounds/spawns for the server. `world` enables enderman/shulker
 /// teleport reactions when available.
+/// Creaking heart link tag: `velors:heart=x,y,z`. A creaking
+/// spawned by a heart carries it (server sets it on spawn from
+/// `structures::creaking_heart_state`); a spawn-egg / command
+/// creaking has none and is unprotected (1 HP, killable).
+pub const CREAKING_HEART_TAG: &str = "velors:heart=";
+pub const CREAKING_LEASH: f64 = 32.0;
+pub const CREAKING_RESIN_COOLDOWN_TICKS: u64 = 100; // 5 s
+
+pub fn creaking_heart_pos(e: &Mob) -> Option<[i32; 3]> {
+    e.tags.iter().find_map(|t| {
+        let rest = t.strip_prefix(CREAKING_HEART_TAG)?;
+        let mut it = rest.split(',');
+        Some([it.next()?.parse().ok()?,
+              it.next()?.parse().ok()?,
+              it.next()?.parse().ok()?])
+    })
+}
+
+pub fn link_creaking_heart(e: &mut Mob, heart: [i32; 3]) {
+    e.tags.retain(|t| !t.starts_with(CREAKING_HEART_TAG));
+    e.tags.insert(format!(
+        "{}{},{},{}", CREAKING_HEART_TAG,
+        heart[0], heart[1], heart[2]));
+    e.persistent = true;
+}
+
+/// Resin clump placement spots when a protected creaking is
+/// hit: 2-3 clumps on pale-oak logs within 2 blocks of the
+/// heart (vanilla), on a free face of the log. Returns
+/// (clump cell, face direction bit) pairs for the server to
+/// stamp as `minecraft:resin_clump` (`multi_face_direction_
+/// bits`); empty when no log face is free. Cooldown (5 s per
+/// heart) is the caller's, via the brain memory stamped in
+/// `damage_mob`.
+pub fn creaking_resin_spots(
+    world: &dyn BlockAccess, dimension: i32, heart: [i32; 3],
+    rng: &mut Rng,
+) -> Vec<([i32; 3], i32)> {
+    let mut candidates: Vec<([i32; 3], i32)> = Vec::new();
+    for dx in -2..=2i32 {
+        for dy in -2..=2i32 {
+            for dz in -2..=2i32 {
+                let cell = [heart[0] + dx, heart[1] + dy,
+                            heart[2] + dz];
+                let name = world.block_name(
+                    cell[0], cell[1], cell[2], dimension);
+                if !crate::structures::is_pale_oak_log(&name) {
+                    continue;
+                }
+                // Free faces: down/up/north/south/west/east
+                // bits 0..5 (Bedrock multi-face bits).
+                for (bit, off) in [(0, [0, -1, 0]), (1, [0, 1, 0]),
+                                   (2, [0, 0, -1]), (3, [0, 0, 1]),
+                                   (4, [-1, 0, 0]), (5, [1, 0, 0])]
+                {
+                    let at = [cell[0] + off[0], cell[1] + off[1],
+                              cell[2] + off[2]];
+                    let there = world.block_name(
+                        at[0], at[1], at[2], dimension);
+                    if &*there == "minecraft:air" {
+                        candidates.push((at, 1 << bit));
+                    }
+                }
+            }
+        }
+    }
+    for i in (1..candidates.len()).rev() {
+        let j = rng.randint(0, i as i32) as usize;
+        candidates.swap(i, j);
+    }
+    candidates.truncate(rng.randint(2, 3) as usize);
+    candidates
+}
+
+/// Iron-golem village spawn (Bedrock W55): >=20 beds, >=10
+/// villagers, >=75% worked in the past day, 100% bed-linked,
+/// at most 1 golem per 10 villagers, 1/700 chance per check
+/// tick in a 17x13x17 box around the village centre. There
+/// is NO Java panic/gossip summon in Bedrock. `roll` is
+/// 0.0..1.0; the server runs this per village per tick (or
+/// scaled) and spawns on true.
+pub fn iron_golem_village_spawn(
+    beds: usize, villagers: usize, worked_fraction: f64,
+    bed_linked_fraction: f64, existing_golems: usize,
+    roll: f64,
+) -> bool {
+    beds >= 20 && villagers >= 10
+        && worked_fraction >= 0.75
+        && bed_linked_fraction >= 1.0
+        && existing_golems < villagers / 10
+        && roll < 1.0 / 700.0
+}
+
 pub fn damage_mob(e: &mut Mob, mut amount: f64,
                   source: Option<TargetRef>, cause: &str,
                   knockback: Option<(f64, f64)>,
@@ -2715,19 +3419,98 @@ pub fn damage_mob(e: &mut Mob, mut amount: f64,
     if e.dead || amount <= 0.0 {
         return (0.0, events);
     }
+    // Primed TNT is not damageable (vanilla: punching / shooting /
+    // blasting it only pushes it — see explode()); /kill still works.
+    if e.short == "tnt" && !cause.starts_with("command") {
+        return (0.0, events);
+    }
+    // Creaking: heart-linked = fully protected (vanilla). The
+    // hit still registers: hurt sound, particle trail toward
+    // the heart, target memory, and a resin marker for the
+    // server (2-3 resin clumps on logs near the heart, 5 s
+    // cooldown) — but health never moves. Only breaking the
+    // heart (or /kill) ends it. Unlinked creakings take
+    // damage normally.
+    if e.short == "creaking" && !cause.starts_with("command") {
+        if let Some(heart) = creaking_heart_pos(e) {
+            e.last_hurt_by = source;
+            if matches!(source, Some(TargetRef::Player(_))) {
+                e.player_credit_until = ctx.tick + 100;
+                e.target = source;
+                e.angry = true;
+            }
+            if let Some(s) = sound_event(e, "hurt", 1.0, None) {
+                events.push(s);
+            }
+            events.push(EntityEvent::Particle {
+                name: "minecraft:creaking_trail_particle".into(),
+                position: [heart[0] as f64 + 0.5,
+                           heart[1] as f64 + 0.5,
+                           heart[2] as f64 + 0.5],
+                dimension: e.dimension,
+            });
+            let resin_ready = !e.brain.has(
+                "creaking_resin_cooldown", ctx.tick);
+            if resin_ready
+                && matches!(source, Some(TargetRef::Player(_)))
+            {
+                e.brain.set("creaking_resin_cooldown", None,
+                            None, ctx.tick,
+                            CREAKING_RESIN_COOLDOWN_TICKS);
+                if let Some(TargetRef::Player(pid)) = source {
+                    events.push(EntityEvent::Message {
+                        player_id: pid,
+                        text: format!(
+                            "velors:creaking_hit:{},{},{}",
+                            heart[0], heart[1], heart[2]),
+                    });
+                }
+            }
+            return (0.0, events);
+        }
+    }
+    // Breezes take no damage from other breezes' wind charges.
+    if e.short == "breeze" && cause == "wind_charge" {
+        return (0.0, events);
+    }
     let d = e.def();
     if cause == "fire" && d.map(|d| d.fire_immune).unwrap_or(false) {
         return (0.0, events);
+    }
+    // 072: fire resistance blocks fire/lava/campfire/magma damage
+    // (vanilla); poison does not affect undead.
+    if matches!(cause, "fire" | "lava" | "campfire" | "magma")
+        && e.brain.has("effect_fire_resistance", ctx.tick)
+    {
+        return (0.0, events);
+    }
+    if cause == "poison"
+        && crate::inventory::gameplay::mob_target_class(&e.short)
+            == "undead"
+    {
+        return (0.0, events);
+    }
+    // 072: player credit window for loot/XP (vanilla
+    // lastHurtByPlayer, 100 ticks) — a mob knocked off a cliff
+    // by a player still drops XP/loot as a player kill.
+    if matches!(source, Some(TargetRef::Player(_))) {
+        e.player_credit_until = ctx.tick + 100;
     }
     if e.short == "shulker" && cause != "explosion"
         && !cause.starts_with("command")
     {
         amount *= 0.2; // closed shell: 20 armor points
     }
+    if e.short == "armadillo" && e.sitting
+        && !cause.starts_with("command")
+    {
+        amount *= 0.5; // rolled up: shell halves damage
+    }
     // Worn + natural armor reduces damage like player armor
     // (4%/point, cap 80%), except causes armor does not stop.
     if !matches!(cause, "fall" | "suffocation" | "drowning"
-                 | "void" | "magic" | "starve")
+                 | "void" | "magic" | "starve" | "freeze"
+                 | "cactus" | "sweet_berry_bush" | "wither")
         && !cause.starts_with("command")
     {
         let points = mob_armor_points(e);
@@ -2744,9 +3527,27 @@ pub fn damage_mob(e: &mut Mob, mut amount: f64,
     }
     e.invuln_until = now + 10;
     e.last_damage = amount;
+    // 072: Resistance effect (amplifier not stored on mobs yet;
+    // level I = -20%, vanilla) then absorption pool absorbs
+    // before health (except void, vanilla).
+    if e.brain.has("effect_resistance", now)
+        && !cause.starts_with("command")
+    {
+        amount *= 0.8;
+    }
+    if e.absorption > 0.0 && cause != "void" {
+        let absorbed = e.absorption.min(amount);
+        e.absorption -= absorbed;
+        amount -= absorbed;
+    }
     e.health -= amount;
     e.last_hurt_by = source;
-    events.push(EntityEvent::ActorEvent { id: e.runtime_id, event: 2, data: 0 });
+    // Brain hurt-by memory (HurtByTargetGoal reads this; also
+    // drives wolf-pack / bee group anger in the post-phase).
+    e.brain.set("hurt_by", source, Some(e.position), now, 200);
+    // Exactly ONE hurt trigger: MobHurt (server sends
+    // ActorEvent 2 + UpdateAttributes health). The duplicate
+    // raw ActorEvent 2 that used to ride along is gone.
     events.push(EntityEvent::MobHurt { id: e.runtime_id });
     if let Some(s) = sound_event(e, "hurt", 1.0, None) {
         events.push(s);
@@ -2758,8 +3559,50 @@ pub fn damage_mob(e: &mut Mob, mut amount: f64,
             e.knockback_resistance
         };
         e.velocity[0] += kx * (1.0 - resist);
-        e.velocity[1] = e.velocity[1].max(0.35 * (1.0 - resist));
+        // Vertical launch scales with horizontal strength
+        // (sprint / Knockback enchant / hoglin / golem hits
+        // pop the mob higher than a plain 0.4 tap).
+        let mag = (kx * kx + kz * kz).sqrt();
+        let vy = (0.35 + (mag - 0.4).max(0.0) * 0.3).min(0.65);
+        e.velocity[1] = e.velocity[1].max(vy * (1.0 - resist));
         e.velocity[2] += kz * (1.0 - resist);
+    }
+    // Villager gossip: hitting a villager is remembered
+    // (minor negative); killing is major negative for
+    // witnesses (see villager_witness_kill / post-phase).
+    if e.short == "villager" {
+        if let Some(TargetRef::Player(pid)) = source {
+            if let Some(state) = e.villager.as_mut() {
+                state.add_gossip(pid, GossipType::MinorNegative, 25);
+            }
+        }
+        if let Some(state) = e.villager.as_mut() {
+            state.sleeping = false;
+        }
+    }
+    // Axolotl play-dead: hurt axolotls flop and regenerate.
+    if e.short == "axolotl" && e.health > 0.0
+        && e.health < e.max_health * 0.5 && e.rng.chance(0.5)
+    {
+        e.brain.set("play_dead", None, Some(e.position), now, 200);
+        e.target = None;
+        e.angry = false;
+    }
+    // Armadillo rolls up when hurt.
+    if e.short == "armadillo" && e.health > 0.0 {
+        e.sitting = true;
+        e.brain.set("rolled", None, Some(e.position), now, 120);
+        events.push(EntityEvent::MobMetadataDirty { id: e.runtime_id });
+    }
+    // Ravager roar on hurt: knockback pulse to nearby players
+    // (vanilla roars after a blocked attack; approximated).
+    if e.short == "ravager" && e.health > 0.0 && e.rng.chance(0.25) {
+        if let Some(s) = sound_event(e, "roar", 2.0, None) {
+            events.push(s);
+        }
+        events.push(EntityEvent::ActorEvent {
+            id: e.runtime_id, event: 62, data: 0,
+        });
     }
     if let Some(d) = d {
         if !e.dead {
@@ -2823,10 +3666,20 @@ pub fn damage_mob(e: &mut Mob, mut amount: f64,
                 e.target = source;
                 e.target_last_seen = now;
             }
-            if e.short == "squid" {
+            if matches!(e.short.as_str(), "squid" | "glow_squid") {
+                // Ink cloud + jet escape.
                 events.push(EntityEvent::Particle {
                     name: "minecraft:basic_smoke_particle".into(),
                     position: e.position, dimension: e.dimension,
+                });
+                e.velocity = [e.rng.uniform(-0.5, 0.5), 0.2,
+                              e.rng.uniform(-0.5, 0.5)];
+            }
+            // A sitting tamed mob stands when hurt (vanilla).
+            if e.sitting && e.owner.is_some() {
+                e.sitting = false;
+                events.push(EntityEvent::MobMetadataDirty {
+                    id: e.runtime_id,
                 });
             }
         }
@@ -2840,6 +3693,15 @@ pub fn damage_mob(e: &mut Mob, mut amount: f64,
 /// Kill a mob (Python `kill_mob`): slime split, loot-table drops
 /// (cooked when on fire, sheep wool, creeper disc), XP only when a
 /// player (or their projectile — caller resolves thrower) killed it.
+///
+/// Death sequence (0.7.0): health -> 0, ONE ActorEvent 3 (death
+/// fall-over) + death sound + drops/XP immediately, then the
+/// corpse stays in the mob list for [`DEATH_TICKS`] ticks
+/// (ticked by [`tick_one_mob`]/[`tick_death_timers`]) before
+/// the poof particles + RemoveMob. The old same-tick RemoveMob
+/// is what made mobs vanish with no death animation. Instant
+/// exceptions: ender crystal (explodes), despawn, and a
+/// villager converting to a zombie villager.
 pub fn kill_mob(e: &mut Mob, source: Option<TargetRef>, cause: &str,
                 ctx: &TickContext) -> Vec<EntityEvent> {
     let mut events = Vec::new();
@@ -2848,6 +3710,46 @@ pub fn kill_mob(e: &mut Mob, source: Option<TargetRef>, cause: &str,
     }
     let pos = e.position;
     let dim = e.dimension;
+    e.health = 0.0;
+    e.target = None;
+    e.look_target = None;
+    e.angry = false;
+    e.goal = Goal::Idle;
+    e.selector.stop_all();
+    e.sitting = false;
+    if let Some(state) = e.villager.as_mut() {
+        state.sleeping = false;
+        state.trading_with = None;
+    }
+    // Villager killed by a zombie converts (easy 0%, normal
+    // 50%, hard 100% — vanilla). Cause carries the attacker
+    // kind for mob melee. No corpse/drops: it transforms.
+    if e.short == "villager" && !e.baby
+        && matches!(cause, "zombie" | "husk" | "drowned"
+                    | "zombie_villager")
+    {
+        let chance = match ctx.difficulty {
+            3 => 1.0,
+            2 => 0.5,
+            _ => 0.0,
+        };
+        if e.rng.chance(chance) {
+            e.dead = true;
+            e.death_ticks = DEATH_TICKS;
+            events.push(EntityEvent::SpawnMob {
+                kind: "minecraft:zombie_villager".into(),
+                position: pos, dimension: dim, baby: false,
+                size: None, persistent: true, natural: false,
+                velocity: [0.0; 3], color: None,
+            });
+            events.push(EntityEvent::MobDied {
+                id: e.runtime_id, kind: e.kind.clone(), position: pos,
+                dimension: dim, cause: cause.to_string(),
+            });
+            events.push(EntityEvent::RemoveMob { id: e.runtime_id });
+            return events;
+        }
+    }
     events.push(EntityEvent::ActorEvent { id: e.runtime_id, event: 3, data: 0 });
     if let Some(s) = sound_event(e, "death", 1.0, None) {
         events.push(s);
@@ -2868,6 +3770,12 @@ pub fn kill_mob(e: &mut Mob, source: Option<TargetRef>, cause: &str,
             });
         }
     }
+    // 072: Looting + player credit. Looting only counts for a
+    // player-credited kill; rare drops gain +1%/level chance,
+    // common drops gain +0..=level count (gameplay helpers).
+    let player_credited = matches!(source, Some(TargetRef::Player(_)))
+        || ctx.tick <= e.player_credit_until;
+    let looting = if player_credited { e.looting_level } else { 0 };
     if let Some(d) = e.def() {
         if !e.baby && ctx.do_mob_loot && cause != "despawn" {
             let mut drops: Vec<(String, i32)> = Vec::new();
@@ -2877,8 +3785,24 @@ pub fn kill_mob(e: &mut Mob, source: Option<TargetRef>, cause: &str,
                 {
                     continue; // only small slimes/cubes drop
                 }
-                if e.rng.chance(dr.chance) {
-                    let count = e.rng.randint(dr.lo, dr.hi);
+                let chance = if crate::inventory::gameplay::
+                    looting_is_rare(dr.chance)
+                {
+                    crate::inventory::gameplay::looting_rare_chance(
+                        dr.chance, looting)
+                } else {
+                    dr.chance
+                };
+                if e.rng.chance(chance) {
+                    let mut count = e.rng.randint(dr.lo, dr.hi);
+                    if looting > 0 && count > 0
+                        && !crate::inventory::gameplay::
+                            looting_is_rare(dr.chance)
+                    {
+                        count += crate::inventory::gameplay::
+                            looting_bonus_count(
+                                looting, e.rng.uniform(0.0, 1.0));
+                    }
                     if count > 0 {
                         let name = if e.fire_ticks > 0 {
                             dr.cooked.unwrap_or(dr.item)
@@ -2893,17 +3817,46 @@ pub fn kill_mob(e: &mut Mob, source: Option<TargetRef>, cause: &str,
                 drops.push((format!("minecraft:{}_wool",
                                     SHEEP_COLORS[(e.color.rem_euclid(16)) as usize]), 1));
             }
-            if e.short == "creeper" && cause == "skeleton" {
+            // Skeleton-family arrow kill drops a disc (vanilla:
+            // any skeleton/stray/bogged; disc is random in
+            // vanilla — 13 kept, table hook in notes).
+            if e.short == "creeper"
+                && matches!(cause, "skeleton" | "stray" | "bogged")
+            {
                 drops.push(("minecraft:music_disc_13".into(), 1));
             }
-            // Naturally spawned equipment drops at 8.5% per piece
-            // when killed by a player (vanilla geared-mob rule).
-            if matches!(source, Some(TargetRef::Player(_))) {
+            // Charged creeper killed by a charged-creeper
+            // explosion drops a head (cause carries the killer).
+            if cause == "charged_creeper"
+                && matches!(e.short.as_str(), "zombie" | "skeleton"
+                            | "creeper" | "piglin" | "wither_skeleton")
+            {
+                let head = match e.short.as_str() {
+                    "zombie" => "minecraft:zombie_head",
+                    "skeleton" => "minecraft:skeleton_skull",
+                    "creeper" => "minecraft:creeper_head",
+                    "piglin" => "minecraft:piglin_head",
+                    _ => "minecraft:wither_skeleton_skull",
+                };
+                drops.push((head.into(), 1));
+            }
+            // Picked-up loot always drops (vanilla); spawn gear
+            // only at 8.5% (below).
+            if e.tags.contains("velors:picked_up_loot") {
+                if let Some(held) = e.held_item.take() {
+                    drops.push((held, 1));
+                }
+            }
+            // Naturally spawned equipment drops at 8.5% +1%/
+            // Looting level per piece on a player-credited kill
+            // (vanilla geared-mob rule).
+            if player_credited {
                 let gear: Vec<String> = e.held_item.iter().cloned()
                     .chain(e.armor.iter().flatten().cloned())
                     .collect();
                 for name in gear {
-                    if e.rng.chance(0.085) {
+                    if e.rng.chance(crate::inventory::gameplay::
+                        equipment_drop_chance(looting)) {
                         drops.push((name, 1));
                     }
                 }
@@ -2918,7 +3871,7 @@ pub fn kill_mob(e: &mut Mob, source: Option<TargetRef>, cause: &str,
                 });
             }
         }
-        if !e.baby && matches!(source, Some(TargetRef::Player(_))) {
+        if !e.baby && player_credited {
             let (lo, hi) = d.xp;
             if hi > 0 {
                 events.push(EntityEvent::SpawnXp {
@@ -2934,12 +3887,109 @@ pub fn kill_mob(e: &mut Mob, source: Option<TargetRef>, cause: &str,
             source,
         });
     }
+    // Wither rose: a mob killed by the wither effect/boss.
+    if cause == "wither" && ctx.do_mob_loot && !e.baby {
+        events.push(EntityEvent::SpawnItem {
+            name: "minecraft:wither_rose".into(), count: 1,
+            position: [pos[0], pos[1] + 0.5, pos[2]],
+            velocity: [0.0, 0.2, 0.0], pickup_delay: 10,
+            dimension: dim,
+        });
+    }
+    if e.short == "ender_dragon" && ctx.do_mob_loot {
+        // Dragon death: XP fountain + dragon egg (portal/egg
+        // placement is server worldgen work).
+        events.push(EntityEvent::SpawnXp {
+            position: pos, total: 12000, dimension: dim,
+        });
+        events.push(EntityEvent::SpawnItem {
+            name: "minecraft:dragon_egg".into(), count: 1,
+            position: [0.5, 68.0, 0.5], velocity: [0.0; 3],
+            pickup_delay: 10, dimension: dim,
+        });
+    }
     e.dead = true;
+    // Corpse state: RemoveMob is deferred DEATH_TICKS ticks
+    // (see tick_corpse). Instant only for crystal/despawn.
+    let instant = e.short == "ender_crystal" || cause == "despawn"
+        || e.def().is_none();
+    e.death_ticks = if instant { DEATH_TICKS } else { 0 };
     events.push(EntityEvent::MobDied {
         id: e.runtime_id, kind: e.kind.clone(), position: pos,
         dimension: dim, cause: cause.to_string(),
     });
-    events.push(EntityEvent::RemoveMob { id: e.runtime_id });
+    if instant {
+        events.push(EntityEvent::RemoveMob { id: e.runtime_id });
+    }
+    events
+}
+
+/// Advance one corpse tick: gravity settle + friction, no AI,
+/// no collision with other mobs. At [`DEATH_TICKS`] emits the
+/// death poof particles + RemoveMob exactly once.
+fn tick_corpse(e: &mut Mob, world: Option<&dyn BlockAccess>)
+    -> Vec<EntityEvent>
+{
+    let mut events = Vec::new();
+    if !e.dead || e.death_ticks >= DEATH_TICKS {
+        return events;
+    }
+    e.age += 1;
+    e.death_ticks += 1;
+    if let Some(world) = world {
+        // Settle: keep knockback slide, fall to the ground.
+        let start = e.position;
+        let mut v = e.velocity;
+        if !e.no_gravity {
+            v[1] = ((v[1] - GRAVITY) * (1.0 - DRAG))
+                .max(TERMINAL_VELOCITY);
+        }
+        v[0] *= 0.8;
+        v[2] *= 0.8;
+        let mv = move_with_collision(
+            world, e.dimension, start, v,
+            e.height().max(0.1), e.width().max(0.1),
+            true, 0.6, false);
+        e.position = mv.position;
+        e.on_ground = mv.hit_down;
+        if mv.hit_down {
+            v[1] = 0.0;
+        }
+        e.velocity = v;
+        if dist(e.position, start) > 0.001 {
+            events.push(EntityEvent::MobMoved {
+                id: e.runtime_id, position: e.position, yaw: e.yaw,
+                head_yaw: e.head_yaw, pitch: e.pitch,
+                on_ground: e.on_ground,
+            });
+        }
+    }
+    if e.death_ticks >= DEATH_TICKS {
+        // Vanilla death poof at corpse expiry.
+        events.push(EntityEvent::Particle {
+            name: "minecraft:basic_smoke_particle".into(),
+            position: [e.position[0],
+                       e.position[1] + e.height() * 0.5,
+                       e.position[2]],
+            dimension: e.dimension,
+        });
+        events.push(EntityEvent::RemoveMob { id: e.runtime_id });
+    }
+    events
+}
+
+/// Advance corpse timers for mobs the server did NOT tick this
+/// tick (simulation-distance far partition), so a corpse never
+/// gets stuck when its killer walks away. Call ONLY on the
+/// far partition (near mobs advance via `tick_mobs`); returns
+/// poof + RemoveMob events to apply.
+pub fn tick_death_timers(mobs: &mut [Mob]) -> Vec<EntityEvent> {
+    let mut events = Vec::new();
+    for e in mobs.iter_mut() {
+        if e.is_corpse() {
+            events.extend(tick_corpse(e, None));
+        }
+    }
     events
 }
 
@@ -3000,100 +4050,429 @@ fn shulker_teleport(e: &mut Mob, world: &dyn BlockAccess,
     false
 }
 
-/// Explosion (Python `explode`): vanilla-ish damage falloff +
-/// knockback, block destruction respecting mobGriefing
-/// (bedrock/obsidian/portals/water survive). Mob damage is applied
-/// directly; player damage and block writes are events.
+/// Vanilla creeper fuse: 30 ticks (1.5 s) of swell/flash/hiss.
+pub const CREEPER_FUSE_TICKS: i64 = 30;
+/// Vanilla bow draw before a skeleton-family shot (full draw).
+pub const BOW_DRAW_TICKS: i32 = 20;
+/// Vanilla crossbow charge before a pillager shot.
+pub const CROSSBOW_CHARGE_TICKS: i32 = 25;
+
+/// Vanilla environmental-damage table (Bedrock 1.21.50),
+/// shared by the mob tick here and the player hook
+/// (player.rs `tick_survival` / server.rs `damage_player`
+/// should read amounts/intervals from this table instead of
+/// open-coding them — player magma/campfire currently tick
+/// every 10 ticks, i.e. double vanilla rate; see
+/// PARALLEL_NOTES 072-mob-ai-deep).
+/// Returns (amount, interval_ticks, ignite_ticks).
+pub fn env_damage_spec(cause: &str) -> Option<(f64, u64, i64)> {
+    Some(match cause {
+        // On fire: 1 per second while burning.
+        "fire" | "on_fire" => (1.0, 20, 0),
+        // In fire block: 1 per 0.5 s (i-frames), ignites 8 s.
+        "in_fire" => (1.0, 10, 160),
+        // Lava: 4 per 0.5 s (i-frames), ignites 15 s. While in
+        // lava the on-fire tick does NOT stack on top.
+        "lava" => (4.0, 10, 300),
+        "cactus" => (1.0, 10, 0),
+        "sweet_berry_bush" => (1.0, 10, 0),
+        // Magma block: 1 per second standing on it (sneaking /
+        // Frost Walker exempt for players).
+        "magma" => (1.0, 20, 0),
+        "campfire" => (1.0, 20, 160),
+        "soul_campfire" => (2.0, 20, 160),
+        "suffocation" => (1.0, 10, 0),
+        // Drowning: 2 per second once air is gone.
+        "drowning" | "drown" => (2.0, 20, 0),
+        "freeze" => (1.0, 40, 0),
+        "void" => (4.0, 10, 0),
+        _ => return None,
+    })
+}
+
+/// Vanilla fall damage for a mob: ceil(dist - 3), landing
+/// blocks reduce/negate (hay/honey 20%, bed halves distance,
+/// water/cobweb/powder snow/sweet berry/scaffolding/slime
+/// negate), fall-immune species take none. Player hook:
+/// player.rs `fall_damage_amount` already matches this.
+pub fn mob_fall_damage(short: &str, fall_distance: f64,
+                       landing_block: &str) -> f64 {
+    if matches!(short, "chicken" | "slime" | "magma_cube"
+                | "cat" | "ocelot" | "iron_golem" | "snow_golem"
+                | "bat" | "bee" | "parrot" | "allay" | "vex"
+                | "wither" | "ender_dragon" | "shulker"
+                | "blaze" | "ghast" | "phantom" | "breeze")
+    {
+        return 0.0;
+    }
+    let landing = landing_block.strip_prefix("minecraft:")
+        .unwrap_or(landing_block);
+    if matches!(landing, "water" | "flowing_water"
+                | "bubble_column" | "cobweb" | "powder_snow"
+                | "sweet_berry_bush" | "scaffolding" | "slime_block"
+                | "ladder" | "vine" | "cave_vines"
+                | "twisting_vines" | "weeping_vines")
+    {
+        return 0.0;
+    }
+    let (mut dist, mult) = match landing {
+        "hay_block" | "honey_block" => (fall_distance, 0.2),
+        "bed" => (fall_distance * 0.5, 1.0),
+        _ => (fall_distance, 1.0),
+    };
+    if short == "goat" {
+        dist = (dist - 10.0).max(0.0); // goat safe fall +10
+    }
+    let raw = (dist - 3.0) * mult;
+    if raw <= 0.0 {
+        0.0
+    } else {
+        (raw - 1e-4).ceil()
+    }
+}
+
+/// Vanilla explosion damage (Bedrock difficulty scaling:
+/// easy dmg/2+1, hard dmg*1.5 — creeper point-blank maxima
+/// 22.5 / 43 / 64.5). `exposure` is the unblocked fraction
+/// of rays centre->victim; 0 exposure = no damage.
+pub fn explosion_damage(power: f64, distance: f64,
+                        exposure: f64, difficulty: i32) -> f64 {
+    let radius = power * 2.0;
+    if radius <= 0.0 || distance >= radius || exposure <= 0.0 {
+        return 0.0;
+    }
+    let impact = ((1.0 - distance / radius) * exposure)
+        .clamp(0.0, 1.0);
+    let mut dmg = ((impact * impact + impact) / 2.0) * 7.0
+        * radius + 1.0;
+    if difficulty == 1 {
+        dmg = dmg / 2.0 + 1.0;
+    } else if difficulty >= 3 {
+        dmg *= 1.5;
+    }
+    dmg
+}
+
+/// Explosion, vanilla ray model: 16^3 shell rays with intensity
+/// power*(0.7..1.3) decayed by (blast_resistance/5 + 0.3)*0.3 per
+/// 0.3-block step decide destroyed blocks, so obsidian/water shield
+/// what is behind them and a TNT crater is ragged, not a sphere.
+/// Damage falls off over radius 2*power and is scaled by exposure
+/// (rays from the centre to the victim not blocked by solid
+/// blocks). TNT blocks caught in the blast chain-prime (random
+/// 10..=29 tick fuse, prime hop) instead of dropping; other
+/// destroyed blocks drop with chance 1/power when doTileDrops.
+/// Primed TNT already in the blast is pushed, not damaged.
+/// `griefing` is the caller's block-destruction decision: TNT
+/// always passes true (mobGriefing does not gate TNT in vanilla;
+/// underwater TNT passes false), creeper/fireball pass
+/// ctx.mob_griefing at their emission sites.
 #[allow(clippy::too_many_arguments)]
+/// Blocks a wind burst toggles (vanilla): non-iron doors and
+/// trapdoors, buttons, levers, fence gates; lit candles are
+/// extinguished instead. The server applies the state flip
+/// for blocks within the burst radius.
+pub fn wind_burst_toggleable(name: &str) -> bool {
+    let short = name.strip_prefix("minecraft:").unwrap_or(name);
+    (is_door_block(name) && short != "iron_door")
+        || (short.ends_with("_trapdoor") && short != "iron_trapdoor")
+        || short.ends_with("_button") || short == "button"
+        || short == "lever"
+        || short.ends_with("_fence_gate")
+}
+
 pub fn explode(entities: &mut [Mob], players: &[PlayerView],
                world: &dyn BlockAccess, pos: DVec3, power: f64,
                dimension: i32, griefing: bool,
                source: Option<TargetRef>, ctx: &TickContext,
                rng: &mut Rng) -> Vec<EntityEvent> {
+    // Wind burst sentinel: negative power (breeze -3.0,
+    // player -1.2, mace wind-burst enchants may reuse it).
+    // Vanilla wind burst is an explosion with NO block damage
+    // and NO entity damage — knockback only, scaled by
+    // exposure, plus toggling doors/trapdoors/buttons/levers/
+    // fence gates and extinguishing candles (server hook via
+    // `wind_burst_toggleable`; block state writes are the
+    // server's). This used to be power 0.0 = sound only, so
+    // wind charges did literally nothing.
+    if power < 0.0 {
+        let burst = -power;
+        let knock_mult = if burst >= 3.0 { 1.0 } else { 1.22 };
+        let radius = burst * 1.6;
+        let mut events = vec![
+            EntityEvent::Sound {
+                name: "entity.wind_charge.wind_burst".into(),
+                position: pos, volume: 1.0, pitch: 1.0,
+                dimension },
+            EntityEvent::Particle {
+                name: "minecraft:wind_burst_particle".into(),
+                position: pos, dimension },
+        ];
+        for p in players {
+            if p.dimension != dimension || !p.spawned || p.dead
+                || p.gamemode == 3
+            {
+                continue;
+            }
+            let d = dist(p.position, pos);
+            if d < radius {
+                let strength = (1.0 - d / radius) * knock_mult;
+                events.push(EntityEvent::PlayerDamage {
+                    player_id: p.runtime_id, amount: 0.0,
+                    cause: "wind_burst".into(),
+                    knockback_from: Some(pos),
+                    knockback_strength: strength,
+                });
+            }
+        }
+        for e in entities.iter_mut() {
+            if e.dimension != dimension || e.dead {
+                continue;
+            }
+            let d = dist(e.position, pos);
+            if d >= radius {
+                continue;
+            }
+            let dx = e.position[0] - pos[0];
+            let dz = e.position[2] - pos[2];
+            let norm = (dx * dx + dz * dz).sqrt().max(1e-9);
+            let strength =
+                (1.0 - d / radius) * knock_mult * 0.8;
+            e.velocity[0] += dx / norm * strength;
+            e.velocity[1] = e.velocity[1]
+                .max(strength * 0.7);
+            e.velocity[2] += dz / norm * strength;
+            e.fall_distance = 0.0;
+            events.push(EntityEvent::MobMoved {
+                id: e.runtime_id, position: e.position,
+                yaw: e.yaw, head_yaw: e.head_yaw,
+                pitch: e.pitch, on_ground: e.on_ground,
+            });
+        }
+        return events;
+    }
     let mut events = vec![
-        EntityEvent::Sound { name: "random.explode".into(), position: pos,
-                             volume: 4.0, pitch: 0.9, dimension },
-        EntityEvent::Particle { name: "minecraft:explosion_particle".into(),
+        EntityEvent::Sound { name: EXPLOSION_SOUND.into(),
+                             position: pos, volume: 4.0,
+                             pitch: rng.uniform(0.8, 1.0), dimension },
+        EntityEvent::Particle { name: EXPLOSION_PARTICLE.into(),
                                 position: pos, dimension },
     ];
+    if power == 0.0 {
+        return events;
+    }
     let radius = power * 2.0;
-    let dmg_for = |dist: f64| {
-        let impact = 1.0 - dist / radius;
-        let mut dmg = ((impact * impact + impact) / 2.0) * 7.0 * radius + 1.0;
-        if ctx.difficulty == 1 {
-            dmg = dmg / 2.0 + 1.0;
-        } else if ctx.difficulty == 3 {
-            dmg *= 1.5;
+    // Exposure: fraction of sample rays centre->victim bbox that
+    // reach it without crossing a solid, blast-stopping block.
+    let exposure = |target: DVec3, half_w: f64, height: f64| -> f64 {
+        let mut clear = 0;
+        let mut total = 0;
+        for dx in [-half_w, 0.0, half_w] {
+            for dy in [0.1, height * 0.5, height - 0.1] {
+                for dz in [-half_w, 0.0, half_w] {
+                    total += 1;
+                    let end = [target[0] + dx, target[1] + dy,
+                               target[2] + dz];
+                    let d = dist(pos, end).max(1e-9);
+                    let steps = (d / 0.15).ceil() as i32;
+                    let mut blocked = false;
+                    for i in 1..steps {
+                        let t = i as f64 / steps as f64;
+                        let p = [pos[0] + (end[0] - pos[0]) * t,
+                                 pos[1] + (end[1] - pos[1]) * t,
+                                 pos[2] + (end[2] - pos[2]) * t];
+                        // Vanilla exposure raycast: ANY solid
+                        // block between centre and victim
+                        // blocks the ray (stone wall = cover).
+                        // The old blast-resistance>=100 gate
+                        // meant only obsidian/water shielded,
+                        // so explosions dealt near-full damage
+                        // through walls (EXBY: far above
+                        // vanilla).
+                        if world.is_solid(
+                            p[0].floor() as i32,
+                            p[1].floor() as i32,
+                            p[2].floor() as i32, dimension)
+                        {
+                            blocked = true;
+                            break;
+                        }
+                    }
+                    if !blocked {
+                        clear += 1;
+                    }
+                }
+            }
         }
-        (impact, dmg)
+        clear as f64 / total as f64
+    };
+    let dmg_for = |dist_: f64, seen: f64| {
+        let impact = ((1.0 - dist_ / radius) * seen)
+            .clamp(0.0, 1.0);
+        (impact, explosion_damage(power, dist_, seen,
+                                  ctx.difficulty))
     };
     for p in players {
-        if p.dimension != dimension || p.dead || !p.spawned {
+        if p.dimension != dimension || !p.spawned
+            || !crate::inventory::gameplay::explosion_can_damage_player(
+                p.gamemode, p.dead)
+        {
             continue;
         }
+        // Vanilla distance is explosion centre to the
+        // victim's feet position, not the chest (the +0.9
+        // centre inflated close-range damage).
         let d = dist(p.position, pos);
         if d < radius {
-            let (impact, dmg) = dmg_for(d);
+            let seen = exposure(p.position, 0.3, 1.8);
+            if seen <= 0.0 {
+                continue;
+            }
+            let (impact, dmg) = dmg_for(d, seen);
             events.push(EntityEvent::PlayerDamage {
                 player_id: p.runtime_id, amount: dmg,
                 cause: "explosion".into(), knockback_from: Some(pos),
-                knockback_strength: impact * 0.8,
+                knockback_strength: impact,
             });
         }
     }
     for e in entities.iter_mut() {
         if e.dimension != dimension || e.dead
-            || e.short == "xp_orb" || e.short == "ender_crystal"
+            || e.short == "xp_orb" || e.short == "item"
         {
             continue;
         }
+        let centre = [e.position[0], e.position[1] + 0.49,
+                      e.position[2]];
         let d = dist(e.position, pos);
-        if d < radius {
-            let (impact, dmg) = dmg_for(d);
-            let dx = e.position[0] - pos[0];
-            let dz = e.position[2] - pos[2];
-            let norm = (dx * dx + dz * dz).sqrt().max(1e-9);
-            let (_, ev) = damage_mob(
-                e, dmg, source, "explosion",
-                Some((dx / norm * impact * 0.8, dz / norm * impact * 0.8)),
-                ctx, Some(world));
-            events.extend(ev);
+        if d >= radius {
+            continue;
         }
+        let dx = e.position[0] - pos[0];
+        let dy = centre[1] - pos[1];
+        let dz = e.position[2] - pos[2];
+        let norm = (dx * dx + dy * dy + dz * dz).sqrt().max(1e-9);
+        if e.short == "tnt" {
+            // Blasted primed TNT flies, fuse unchanged (vanilla).
+            let seen = exposure(e.position, 0.49, 0.98);
+            let impact = (1.0 - d / radius) * seen;
+            e.velocity[0] += dx / norm * impact;
+            e.velocity[1] += dy / norm * impact;
+            e.velocity[2] += dz / norm * impact;
+            events.push(EntityEvent::MobMoved {
+                id: e.runtime_id, position: e.position, yaw: e.yaw,
+                head_yaw: e.head_yaw, pitch: e.pitch,
+                on_ground: e.on_ground,
+            });
+            continue;
+        }
+        let (w, h) = generic_entity_size(&e.short);
+        let seen = exposure(e.position, w / 2.0, h);
+        if seen <= 0.0 {
+            continue;
+        }
+        let (impact, dmg) = dmg_for(d, seen);
+        let hnorm = (dx * dx + dz * dz).sqrt().max(1e-9);
+        let (_, ev) = damage_mob(
+            e, dmg, source, "explosion",
+            Some((dx / hnorm * impact, dz / hnorm * impact)),
+            ctx, Some(world));
+        events.extend(ev);
     }
-    if griefing && ctx.mob_griefing {
-        let r = power.ceil() as i32;
-        let (cx, cy, cz) = (pos[0].floor() as i32, pos[1].floor() as i32,
-                            pos[2].floor() as i32);
-        for bx in cx - r..=cx + r {
-            for by in cy - r..=cy + r {
-                for bz in cz - r..=cz + r {
-                    let d = dist([bx as f64 + 0.5, by as f64 + 0.5,
-                                  bz as f64 + 0.5], pos);
-                    if d > power * rng.uniform(0.7, 1.3) {
+    if griefing {
+        // Vanilla ray cast over the 16^3 shell.
+        let mut destroyed: HashSet<(i32, i32, i32)> = HashSet::new();
+        for i in 0..16 {
+            for j in 0..16 {
+                for k in 0..16 {
+                    if i != 0 && i != 15 && j != 0 && j != 15
+                        && k != 0 && k != 15
+                    {
                         continue;
                     }
-                    let name = world.block_name(bx, by, bz, dimension);
-                    if matches!(&*name, "minecraft:air" | "minecraft:bedrock"
-                                | "minecraft:obsidian" | "minecraft:end_portal"
-                                | "minecraft:end_portal_frame"
-                                | "minecraft:portal" | "minecraft:water"
-                                | "minecraft:flowing_water") {
-                        continue;
-                    }
-                    events.push(EntityEvent::SetBlock {
-                        x: bx, y: by, z: bz,
-                        name: "minecraft:air".into(), dimension,
-                    });
-                    if ctx.do_tile_drops && rng.chance(0.3) {
-                        events.push(EntityEvent::SpawnItem {
-                            name: name.into_owned(), count: 1,
-                            position: [bx as f64 + 0.5, by as f64 + 0.5,
-                                       bz as f64 + 0.5],
-                            velocity: [0.0, 0.2, 0.0], pickup_delay: 10,
-                            dimension,
-                        });
+                    let dir = [i as f64 / 7.5 - 1.0,
+                               j as f64 / 7.5 - 1.0,
+                               k as f64 / 7.5 - 1.0];
+                    let len = (dir[0] * dir[0] + dir[1] * dir[1]
+                        + dir[2] * dir[2]).sqrt().max(1e-9);
+                    let step = [dir[0] / len * 0.3,
+                                dir[1] / len * 0.3,
+                                dir[2] / len * 0.3];
+                    let mut intensity = power * rng.uniform(0.7, 1.3);
+                    let mut p = pos;
+                    while intensity > 0.0 {
+                        let cell = (p[0].floor() as i32,
+                                    p[1].floor() as i32,
+                                    p[2].floor() as i32);
+                        let name = world.block_name(
+                            cell.0, cell.1, cell.2, dimension);
+                        let res = blast_resistance(&name);
+                        if res.is_finite() && !matches!(&*name,
+                            "minecraft:air" | "minecraft:cave_air"
+                            | "minecraft:void_air")
+                        {
+                            intensity -= (res / 5.0 + 0.3) * 0.3;
+                            if intensity > 0.0 {
+                                destroyed.insert(cell);
+                            }
+                        }
+                        p = [p[0] + step[0], p[1] + step[1],
+                             p[2] + step[2]];
+                        intensity -= 0.3 * 0.75;
                     }
                 }
+            }
+        }
+        // Deterministic order (chain primes / drops reproducible).
+        let mut cells: Vec<(i32, i32, i32)> =
+            destroyed.into_iter().collect();
+        cells.sort();
+        for (bx, by, bz) in cells {
+            let name = world.block_name(bx, by, bz, dimension)
+                .into_owned();
+            if matches!(name.as_str(), "minecraft:air"
+                        | "minecraft:cave_air" | "minecraft:void_air"
+                        | "minecraft:water" | "minecraft:flowing_water"
+                        | "minecraft:lava" | "minecraft:flowing_lava")
+            {
+                continue;
+            }
+            events.push(EntityEvent::SetBlock {
+                x: bx, y: by, z: bz,
+                name: "minecraft:air".into(), dimension,
+            });
+            if name == "minecraft:tnt" {
+                // Chain prime: short random fuse + hop + hiss,
+                // never an item drop.
+                let fuse = tnt_chain_fuse(rng);
+                let angle = rng.uniform(0.0, std::f64::consts::TAU);
+                let at = [bx as f64 + 0.5, by as f64,
+                          bz as f64 + 0.5];
+                events.push(EntityEvent::Sound {
+                    name: TNT_PRIME_SOUND.into(), position: at,
+                    volume: 1.0, pitch: 1.0, dimension,
+                });
+                events.push(EntityEvent::SpawnMob {
+                    kind: "minecraft:tnt".into(), position: at,
+                    dimension, baby: false,
+                    // size = fuse ticks for tnt (see
+                    // spawn_mob_difficulty).
+                    size: Some(fuse as i32), persistent: true,
+                    natural: false,
+                    velocity: tnt_prime_velocity(angle),
+                    color: None,
+                });
+            } else if ctx.do_tile_drops
+                && rng.chance(explosion_drop_chance(power))
+            {
+                events.push(EntityEvent::SpawnItem {
+                    name, count: 1,
+                    position: [bx as f64 + 0.5, by as f64 + 0.5,
+                               bz as f64 + 0.5],
+                    velocity: [rng.uniform(-0.1, 0.1), 0.2,
+                               rng.uniform(-0.1, 0.1)],
+                    pickup_delay: 10, dimension,
+                });
             }
         }
     }
@@ -3108,6 +4487,8 @@ pub fn player_attack_mob(e: &mut Mob, player: &PlayerView,
 {
     if e.dead || e.dimension != player.dimension
         || dist(player.position, e.position) > 7.0
+        || !crate::inventory::gameplay::can_attack_mob(
+            player.gamemode, player.dead)
     {
         return (false, Vec::new());
     }
@@ -3134,9 +4515,12 @@ pub fn player_attack_mob(e: &mut Mob, player: &PlayerView,
     // melee_attack knockback is velocity-scale (0.4 base); the mob
     // path historically used 0.4/0.7 — keep magnitude comparable.
     let kb = result.knockback;
-    events.push(EntityEvent::ActorEvent {
-        id: player.runtime_id, event: 0, data: 0,
-    }); // swing (animate packet server-side)
+    // Swing is server::swing_arm (Animate); the old bogus
+    // ActorEvent 0 here double-played (072-animations).
+    // 072: record Looting for kill_mob (previously the enchant
+    // had no effect on mob drops at all).
+    e.looting_level = crate::inventory::gameplay::enchant_level(
+        &player.held_enchants, "looting");
     let (dealt, ev) = damage_mob(
         e, dmg, Some(TargetRef::Player(player.runtime_id)), "melee",
         Some((dx / norm * kb, dz / norm * kb)), ctx, world);
@@ -3162,17 +4546,371 @@ pub fn player_attack_mob(e: &mut Mob, player: &PlayerView,
 
 /// Right-click a mob (Python `interact_mob`): feed/breed, shear, milk,
 /// barter, ignite creeper, villager message.
+/// Mobs a player can saddle/ride (server sends SetActorLink +
+/// seat sync when `rider_id` becomes the player; see the
+/// `velors:mount` message marker in [`interact_mob`]).
+pub fn is_rideable(short: &str) -> bool {
+    matches!(short, "horse" | "donkey" | "mule" | "skeleton_horse"
+             | "zombie_horse" | "camel" | "pig" | "strider"
+             | "llama" | "trader_llama")
+}
+
+/// Dye item -> Bedrock colour index (collar/wool).
+pub fn dye_color_of(item: &str) -> Option<i32> {
+    let short = item.rsplit(':').next().unwrap_or(item);
+    let name = short.strip_suffix("_dye")?;
+    SHEEP_COLORS.iter().position(|c| *c == name)
+        .map(|i| i as i32)
+}
+
+/// Apply a status effect to a mob (server splash/lingering
+/// hook): weakness gates zombie-villager curing, poison/
+/// wither tick via fire-style damage in tick_one_mob timers
+/// stored as brain memories.
+pub fn apply_mob_effect(e: &mut Mob, name: &str, ticks: i64,
+                        ctx: &TickContext) {
+    // 072: instant effects + absorption + the timed effects that
+    // used to be silently dropped. Amplifier is not in this
+    // signature (server hook: pass it for level-scaled values);
+    // level-I values are used.
+    let undead = crate::inventory::gameplay::mob_target_class(&e.short)
+        == "undead";
+    match name {
+        "weakness" => e.weakness_ticks = e.weakness_ticks.max(ticks),
+        // Instant Health heals living, harms undead (vanilla);
+        // Instant Damage is the reverse. Level I = 4 / 6.
+        "instant_health" | "healing" => {
+            if undead {
+                let _ = damage_mob(e, 4.0, None, "magic", None,
+                                   ctx, None);
+            } else if !e.dead {
+                e.health = (e.health + 4.0).min(e.max_health);
+            }
+        }
+        "instant_damage" | "harming" => {
+            if undead {
+                if !e.dead {
+                    e.health = (e.health + 4.0).min(e.max_health);
+                }
+            } else {
+                let _ = damage_mob(e, 6.0, None, "magic", None,
+                                   ctx, None);
+            }
+        }
+        "absorption" => {
+            e.absorption = e.absorption.max(4.0);
+            e.brain.set("effect_absorption", None,
+                        Some(e.position), ctx.tick,
+                        ticks.max(0) as u64);
+        }
+        "poison" | "wither" | "regeneration" | "slowness"
+        | "speed" | "strength" | "fire_resistance"
+        | "invisibility" | "levitation" | "slow_falling"
+        | "water_breathing" | "resistance" | "jump_boost"
+        | "night_vision" | "haste" | "mining_fatigue"
+        | "blindness" | "nausea" | "hunger" | "health_boost"
+        | "conduit_power" | "dolphins_grace" | "bad_omen"
+        | "hero_of_the_village" | "darkness" | "glowing"
+        | "luck" | "unluck" | "saturation" => {
+            // Poison/regen do not affect undead (vanilla).
+            if undead && matches!(name, "poison" | "regeneration") {
+                return;
+            }
+            let key: &'static str = match name {
+                "poison" => "effect_poison",
+                "wither" => "effect_wither",
+                "regeneration" => "effect_regeneration",
+                "slowness" => "effect_slowness",
+                "speed" => "effect_speed",
+                "strength" => "effect_strength",
+                "fire_resistance" => "effect_fire_resistance",
+                "invisibility" => "effect_invisibility",
+                "levitation" => "effect_levitation",
+                "slow_falling" => "effect_slow_falling",
+                "water_breathing" => "effect_water_breathing",
+                "resistance" => "effect_resistance",
+                "jump_boost" => "effect_jump_boost",
+                "night_vision" => "effect_night_vision",
+                "haste" => "effect_haste",
+                "mining_fatigue" => "effect_mining_fatigue",
+                "blindness" => "effect_blindness",
+                "nausea" => "effect_nausea",
+                "hunger" => "effect_hunger",
+                "health_boost" => "effect_health_boost",
+                "conduit_power" => "effect_conduit_power",
+                "dolphins_grace" => "effect_dolphins_grace",
+                "bad_omen" => "effect_bad_omen",
+                "hero_of_the_village" => "effect_hero",
+                "darkness" => "effect_darkness",
+                "glowing" => "effect_glowing",
+                "luck" => "effect_luck",
+                "unluck" => "effect_unluck",
+                _ => "effect_saturation",
+            };
+            e.brain.set(key, None, Some(e.position), ctx.tick,
+                        ticks.max(0) as u64);
+        }
+        _ => {}
+    }
+}
+
 pub fn interact_mob(e: &mut Mob, player: &PlayerView, ctx: &TickContext)
     -> (bool, Vec<EntityEvent>)
 {
     let mut events = Vec::new();
     if e.dead || e.dimension != player.dimension
         || dist(player.position, e.position) > 7.0
+        || !crate::inventory::gameplay::can_interact_entity(
+            player.gamemode, player.dead)
     {
         return (false, events);
     }
     let held = player.held_item.as_deref();
     let pos = e.position;
+    // --- owner / tame / sit / collar ---
+    if matches!(e.short.as_str(), "wolf" | "cat" | "parrot")
+        && e.owner == Some(player.runtime_id)
+    {
+        if let Some(color) = held.and_then(dye_color_of) {
+            e.color = color;
+            events.push(EntityEvent::ConsumeHeld {
+                player_id: player.runtime_id });
+            events.push(EntityEvent::MobMetadataDirty {
+                id: e.runtime_id });
+            return (true, events);
+        }
+        let is_food = held.map(|h| e.def()
+            .map(|d| d.food.contains(&h)).unwrap_or(false))
+            .unwrap_or(false);
+        if is_food && e.health < e.max_health {
+            // Feeding a hurt tamed mob heals it (wolf meat).
+            e.health = (e.health + 4.0).min(e.max_health);
+            events.push(EntityEvent::ConsumeHeld {
+                player_id: player.runtime_id });
+            events.push(EntityEvent::ActorEvent {
+                id: e.runtime_id, event: 60, data: 0 });
+            events.push(EntityEvent::MobMetadataDirty {
+                id: e.runtime_id });
+            return (true, events);
+        }
+        if held.is_none() && e.short != "parrot" {
+            e.sitting = !e.sitting;
+            e.target = None;
+            events.push(EntityEvent::MobMetadataDirty {
+                id: e.runtime_id });
+            return (true, events);
+        }
+    }
+    // --- lead attach / detach ---
+    if held == Some("minecraft:lead")
+        && !matches!(e.short.as_str(), "villager" | "wandering_trader")
+        && e.leashed_by.is_none()
+    {
+        e.leashed_by = Some(player.runtime_id);
+        e.tags.insert("velors:leashed".into());
+        e.persistent = true;
+        events.push(EntityEvent::ConsumeHeld {
+            player_id: player.runtime_id });
+        events.push(EntityEvent::MobMetadataDirty { id: e.runtime_id });
+        return (true, events);
+    }
+    if held.is_none() && e.leashed_by == Some(player.runtime_id)
+        && !is_rideable(&e.short)
+        && e.owner != Some(player.runtime_id)
+    {
+        e.leashed_by = None;
+        e.tags.remove("velors:leashed");
+        events.push(EntityEvent::SpawnItem {
+            name: "minecraft:lead".into(), count: 1, position: pos,
+            velocity: [0.0, 0.2, 0.0], pickup_delay: 10,
+            dimension: e.dimension,
+        });
+        events.push(EntityEvent::MobMetadataDirty { id: e.runtime_id });
+        return (true, events);
+    }
+    // --- saddle / chest / mount / horse breaking ---
+    if is_rideable(&e.short) && !e.baby {
+        if held == Some("minecraft:saddle") && !e.saddled
+            && !matches!(e.short.as_str(), "llama" | "trader_llama")
+        {
+            e.saddled = true;
+            e.tags.insert("velors:saddled".into());
+            e.persistent = true;
+            events.push(EntityEvent::ConsumeHeld {
+                player_id: player.runtime_id });
+            events.push(EntityEvent::MobMetadataDirty {
+                id: e.runtime_id });
+            return (true, events);
+        }
+        if held == Some("minecraft:chest") && !e.chested
+            && matches!(e.short.as_str(),
+                        "donkey" | "mule" | "llama" | "trader_llama")
+        {
+            e.chested = true;
+            e.persistent = true;
+            events.push(EntityEvent::ConsumeHeld {
+                player_id: player.runtime_id });
+            events.push(EntityEvent::MobMetadataDirty {
+                id: e.runtime_id });
+            return (true, events);
+        }
+        if held.is_none() || held == Some("minecraft:carrot_on_a_stick")
+            || held == Some("minecraft:warped_fungus_on_a_stick")
+        {
+            let horse_family = matches!(e.short.as_str(),
+                "horse" | "donkey" | "mule" | "camel"
+                | "skeleton_horse" | "zombie_horse");
+            if horse_family && e.owner.is_none()
+                && !matches!(e.short.as_str(),
+                             "skeleton_horse" | "zombie_horse")
+            {
+                // Breaking: each mount attempt raises temper;
+                // success chance = temper/100 (vanilla).
+                e.temper = (e.temper + 5).min(100);
+                if e.rng.chance(e.temper as f64 / 100.0) {
+                    e.owner = Some(player.runtime_id);
+                    e.persistent = true;
+                    e.tags.insert("velors:tamed".into());
+                    events.push(EntityEvent::ActorEvent {
+                        id: e.runtime_id, event: 21, data: 0 });
+                    events.push(EntityEvent::MobMetadataDirty {
+                        id: e.runtime_id });
+                } else {
+                    // Bucked off.
+                    e.velocity = [e.rng.uniform(-0.3, 0.3), 0.4,
+                                  e.rng.uniform(-0.3, 0.3)];
+                    if let Some(s) = sound_event(e, "angry", 1.0, None) {
+                        events.push(s);
+                    }
+                    return (true, events);
+                }
+            }
+            if e.saddled || matches!(e.short.as_str(),
+                    "llama" | "trader_llama" | "skeleton_horse"
+                    | "zombie_horse")
+            {
+                // Mount: server hook turns rider_id + this
+                // marker into SetActorLink/seat packets.
+                e.rider_id = Some(player.runtime_id);
+                e.sitting = false;
+                events.push(EntityEvent::Message {
+                    player_id: player.runtime_id,
+                    text: format!("velors:mount:{}", e.runtime_id),
+                });
+                events.push(EntityEvent::MobMetadataDirty {
+                    id: e.runtime_id });
+                return (true, events);
+            }
+            if horse_family {
+                events.push(EntityEvent::Message {
+                    player_id: player.runtime_id,
+                    text: "Saddle it first to ride".into(),
+                });
+                return (true, events);
+            }
+        }
+    }
+    // Camel sit toggle (owner, empty hand, not riding).
+    if e.short == "camel" && held.is_none()
+        && e.owner == Some(player.runtime_id)
+        && e.rider_id.is_none()
+    {
+        e.sitting = !e.sitting;
+        events.push(EntityEvent::MobMetadataDirty { id: e.runtime_id });
+        return (true, events);
+    }
+    // --- zombie villager curing: weakness + golden apple ---
+    if e.short == "zombie_villager"
+        && held == Some("minecraft:golden_apple")
+    {
+        if e.weakness_ticks > 0 && e.conversion_ticks == 0 {
+            e.conversion_ticks = 1; // curing timer runs in AI
+            e.brain.set("curing", None, Some(pos), ctx.tick,
+                        e.rng.randint(3600, 6000) as u64);
+            events.push(EntityEvent::ConsumeHeld {
+                player_id: player.runtime_id });
+            events.push(EntityEvent::MobMetadataDirty {
+                id: e.runtime_id });
+            if let Some(s) = sound_event(e, "cure", 1.0, None) {
+                events.push(s);
+            }
+        } else {
+            events.push(EntityEvent::Message {
+                player_id: player.runtime_id,
+                text: "It needs weakness first".into(),
+            });
+        }
+        return (true, events);
+    }
+    // --- allay: give it an item to seek, it bonds to you ---
+    if e.short == "allay" {
+        if let Some(item) = held {
+            e.held_item = Some(item.to_string());
+            e.owner = Some(player.runtime_id);
+            e.persistent = true;
+            events.push(EntityEvent::ConsumeHeld {
+                player_id: player.runtime_id });
+            events.push(EntityEvent::ActorEvent {
+                id: e.runtime_id, event: 21, data: 0 });
+            events.push(EntityEvent::MobMetadataDirty {
+                id: e.runtime_id });
+            return (true, events);
+        }
+        if e.held_item.is_some() {
+            let item = e.held_item.take().unwrap();
+            events.push(EntityEvent::SpawnItem {
+                name: item, count: 1, position: pos,
+                velocity: [0.0, 0.2, 0.0], pickup_delay: 10,
+                dimension: e.dimension,
+            });
+            events.push(EntityEvent::MobMetadataDirty {
+                id: e.runtime_id });
+            return (true, events);
+        }
+    }
+    // --- mooshroom shear -> cow + mushrooms ---
+    if e.short == "mooshroom" && held == Some("minecraft:shears")
+        && !e.baby
+    {
+        events.push(EntityEvent::DamageHeld {
+            player_id: player.runtime_id });
+        for _ in 0..5 {
+            events.push(EntityEvent::SpawnItem {
+                name: if e.variant == 1 {
+                    "minecraft:brown_mushroom".into()
+                } else {
+                    "minecraft:red_mushroom".into()
+                },
+                count: 1, position: pos,
+                velocity: [e.rng.uniform(-0.1, 0.1), 0.2,
+                           e.rng.uniform(-0.1, 0.1)],
+                pickup_delay: 10, dimension: e.dimension,
+            });
+        }
+        events.extend(convert_mob(e, "cow"));
+        return (true, events);
+    }
+    // --- villager food gift (breeding willingness) ---
+    if e.short == "villager" && !e.baby {
+        let food_value = match held {
+            Some("minecraft:bread") => 4,
+            Some("minecraft:carrot") | Some("minecraft:potato")
+            | Some("minecraft:beetroot") => 1,
+            Some("minecraft:cooked_beef")
+            | Some("minecraft:cooked_porkchop") => 4,
+            _ => 0,
+        };
+        if food_value > 0 {
+            if let Some(state) = e.villager.as_mut() {
+                state.food_level += food_value;
+            }
+            events.push(EntityEvent::ConsumeHeld {
+                player_id: player.runtime_id });
+            events.push(EntityEvent::ActorEvent {
+                id: e.runtime_id, event: 21, data: 0 });
+            return (true, events);
+        }
+    }
     if e.short == "sheep" && held == Some("minecraft:shears")
         && !e.sheared && !e.baby
     {
@@ -3191,16 +4929,177 @@ pub fn interact_mob(e: &mut Mob, player: &PlayerView, ctx: &TickContext)
         events.push(EntityEvent::MobMetadataDirty { id: e.runtime_id });
         return (true, events);
     }
-    if e.short == "cow" && held == Some("minecraft:bucket") && !e.baby {
-        // Server swaps bucket -> milk_bucket in inventory.
+    if matches!(e.short.as_str(), "cow" | "mooshroom" | "goat")
+        && held == Some("minecraft:bucket") && !e.baby
+    {
+        // 072: marker for server to swap bucket -> milk_bucket
+        // (the old "milk" text leaked into chat if reached).
         events.push(EntityEvent::Message {
-            player_id: player.runtime_id, text: "milk".into(),
+            player_id: player.runtime_id,
+            text: "velors:replace_held:minecraft:milk_bucket".into(),
         });
         return (true, events);
     }
+    // --- 072 interact completeness ---
+    // Sheep dye (wool colour; sheared sheep regrow dyed wool —
+    // do NOT un-shear, that was a server pre-dispatch bug).
+    if e.short == "sheep" {
+        if let Some(color) = held.and_then(dye_color_of) {
+            if color != e.color {
+                e.color = color;
+                events.push(EntityEvent::ConsumeHeld {
+                    player_id: player.runtime_id });
+                events.push(EntityEvent::MobMetadataDirty {
+                    id: e.runtime_id });
+                return (true, events);
+            }
+            return (false, events);
+        }
+    }
+    // Snow golem shear: carved pumpkin once only.
+    if e.short == "snow_golem" && held == Some("minecraft:shears")
+        && !e.tags.contains("velors:pumpkin_sheared")
+    {
+        e.tags.insert("velors:pumpkin_sheared".into());
+        events.push(EntityEvent::DamageHeld {
+            player_id: player.runtime_id });
+        events.push(EntityEvent::SpawnItem {
+            name: "minecraft:carved_pumpkin".into(), count: 1,
+            position: pos, velocity: [0.0, 0.2, 0.0],
+            pickup_delay: 10, dimension: e.dimension,
+        });
+        events.push(EntityEvent::MobMetadataDirty { id: e.runtime_id });
+        return (true, events);
+    }
+    // Bogged shear: mushrooms once only.
+    if e.short == "bogged" && held == Some("minecraft:shears")
+        && !e.tags.contains("velors:mushrooms_sheared")
+    {
+        e.tags.insert("velors:mushrooms_sheared".into());
+        events.push(EntityEvent::DamageHeld {
+            player_id: player.runtime_id });
+        for name in ["minecraft:red_mushroom",
+                     "minecraft:brown_mushroom"] {
+            events.push(EntityEvent::SpawnItem {
+                name: name.into(), count: 1, position: pos,
+                velocity: [0.0, 0.2, 0.0], pickup_delay: 10,
+                dimension: e.dimension,
+            });
+        }
+        events.push(EntityEvent::MobMetadataDirty { id: e.runtime_id });
+        return (true, events);
+    }
+    // Mooshroom + bowl -> mushroom stew (brown mooshroom with
+    // flower stew is NBT-dependent; plain stew here).
+    if e.short == "mooshroom" && held == Some("minecraft:bowl")
+        && !e.baby
+    {
+        events.push(EntityEvent::Message {
+            player_id: player.runtime_id,
+            text: "velors:replace_held:minecraft:mushroom_stew"
+                .into(),
+        });
+        return (true, events);
+    }
+    // Armadillo brush -> scute (brush takes durability).
+    if e.short == "armadillo" && held == Some("minecraft:brush") {
+        events.push(EntityEvent::DamageHeld {
+            player_id: player.runtime_id });
+        events.push(EntityEvent::SpawnItem {
+            name: "minecraft:armadillo_scute".into(), count: 1,
+            position: pos, velocity: [0.0, 0.2, 0.0],
+            pickup_delay: 10, dimension: e.dimension,
+        });
+        if let Some(snd) = sound_event(e, "brush", 1.0, None) {
+            events.push(snd);
+        }
+        return (true, events);
+    }
+    // Horse armor equip (horse only; stored as tag + armored
+    // flag, metadata sync is the server hook).
+    if e.short == "horse" && !e.armored
+        && held.map(|h| h.ends_with("_horse_armor")).unwrap_or(false)
+    {
+        e.armored = true;
+        e.tags.insert(format!("velors:horse_armor:{}",
+                              held.unwrap()));
+        e.persistent = true;
+        events.push(EntityEvent::ConsumeHeld {
+            player_id: player.runtime_id });
+        events.push(EntityEvent::MobMetadataDirty { id: e.runtime_id });
+        return (true, events);
+    }
+    // Wolf armor equip (tamed wolf).
+    if e.short == "wolf" && e.owner.is_some() && !e.armored
+        && held == Some("minecraft:wolf_armor")
+    {
+        e.armored = true;
+        e.tags.insert("velors:wolf_armor".into());
+        events.push(EntityEvent::ConsumeHeld {
+            player_id: player.runtime_id });
+        events.push(EntityEvent::MobMetadataDirty { id: e.runtime_id });
+        return (true, events);
+    }
+    // Llama carpet decoration (colour from carpet dye).
+    if matches!(e.short.as_str(), "llama" | "trader_llama") {
+        if let Some(h) = held {
+            if h.ends_with("_carpet") {
+                let dye = h.trim_end_matches("_carpet")
+                    .rsplit(':').next().unwrap_or("");
+                if let Some(color) = SHEEP_COLORS.iter()
+                    .position(|c| *c == dye)
+                {
+                    e.color = color as i32;
+                    e.tags.insert(format!("velors:carpet:{}", h));
+                    events.push(EntityEvent::ConsumeHeld {
+                        player_id: player.runtime_id });
+                    events.push(EntityEvent::MobMetadataDirty {
+                        id: e.runtime_id });
+                    return (true, events);
+                }
+            }
+        }
+    }
+    // Bucket-catch aquatic mobs (fish/axolotl/tadpole): mob is
+    // removed, held bucket becomes the filled bucket (marker).
+    if held == Some("minecraft:bucket") {
+        if let Some(filled) = crate::inventory::items::
+            bucket_fill(&e.kind)
+        {
+            if matches!(e.short.as_str(),
+                        "cod" | "salmon" | "tropical_fish"
+                        | "pufferfish" | "axolotl" | "tadpole")
+            {
+                e.dead = true;
+                e.death_ticks = DEATH_TICKS;
+                events.push(EntityEvent::Message {
+                    player_id: player.runtime_id,
+                    text: format!("velors:replace_held:{}", filled),
+                });
+                events.push(EntityEvent::RemoveMob {
+                    id: e.runtime_id });
+                return (true, events);
+            }
+        }
+    }
     if e.short == "creeper" && held == Some("minecraft:flint_and_steel") {
+        // Flint-ignited: cannot defuse, explodes even with no
+        // target (vanilla). The tag survives the combat branch
+        // overwriting goal=Fuse with Combat every tick, which
+        // used to silently un-ignite it.
+        e.tags.insert("velors:ignited".into());
+        if e.fuse == 0 {
+            if let Some(snd) = sound_event(e, "fuse", 1.0, None) {
+                events.push(snd);
+            }
+            events.push(EntityEvent::ActorEvent {
+                id: e.runtime_id, event: 32, data: 0,
+            }); // creeper prime
+        }
         e.fuse = e.fuse.max(1);
         e.goal = Goal::Fuse;
+        events.push(EntityEvent::MobMetadataDirty {
+            id: e.runtime_id });
         events.push(EntityEvent::DamageHeld { player_id: player.runtime_id });
         return (true, events);
     }
@@ -3218,11 +5117,12 @@ pub fn interact_mob(e: &mut Mob, player: &PlayerView, ctx: &TickContext)
         ]).to_string());
         return (true, events);
     }
-    if e.short == "villager" {
-        // Trading hook: state/offers live in entities.rs; the
-        // Bedrock trade UI packet itself is server.rs/packets.rs
-        // work, so for now report profession/level/offers and
-        // mark the trading partner (villager stands still).
+    if e.short == "villager" || e.short == "wandering_trader" {
+        // Trading: mark the partner (villager stands still and
+        // faces them); the server builds the Bedrock
+        // UpdateTrade packet from `trade_ui_data(e, player)`
+        // when it sees the `velors:trade:<id>` marker (and
+        // applies execute_trade on the client's trade packet).
         let (profession, level, offers) = {
             let state =
                 e.villager.get_or_insert_with(Default::default);
@@ -3230,6 +5130,7 @@ pub fn interact_mob(e: &mut Mob, player: &PlayerView, ctx: &TickContext)
                  || state.profession == "none")
             {
                 state.trading_with = Some(player.runtime_id);
+                state.sleeping = false;
             }
             (state.profession, state.level,
              state.offers.iter()
@@ -3253,9 +5154,12 @@ pub fn interact_mob(e: &mut Mob, player: &PlayerView, ctx: &TickContext)
         }
         events.push(EntityEvent::Message {
             player_id: player.runtime_id,
+            text: format!("velors:trade:{}", e.runtime_id),
+        });
+        events.push(EntityEvent::Message {
+            player_id: player.runtime_id,
             text: format!(
-                "Villager: {} level {} ({} offers in stock; \
-                 trade UI packet pending)",
+                "Villager: {} level {} ({} offers in stock)",
                 profession, level, offers),
         });
         if let Some(s) = sound_event(e, "haggle", 1.0, None) {
@@ -3271,31 +5175,49 @@ pub fn interact_mob(e: &mut Mob, player: &PlayerView, ctx: &TickContext)
             player_id: player.runtime_id });
         events.push(EntityEvent::ActorEvent {
             id: e.runtime_id, event: 60, data: 0 });
+        // Health sync + crack-stage metadata refresh.
+        events.push(EntityEvent::MobMetadataDirty { id: e.runtime_id });
         return (true, events);
     }
-    if matches!(e.short.as_str(), "wolf" | "cat")
+    if matches!(e.short.as_str(), "wolf" | "cat" | "parrot")
         && held.map(|h| e.def().map(|d| d.food.contains(&h))
                         .unwrap_or(false)).unwrap_or(false)
-        && !e.persistent
+        && e.owner.is_none()
     {
-        // Taming attempt (bone/fish): 1/3 chance, then the mob
-        // is persistent and calm. Owner-follow needs a server
-        // owner field (noted in PARALLEL_NOTES).
+        // Taming attempt (bone/fish/seeds): 1/3 chance, then
+        // the mob is owned, persistent, calm and sits (wolf).
         events.push(EntityEvent::ConsumeHeld {
             player_id: player.runtime_id });
         if e.rng.chance(1.0 / 3.0) {
+            e.owner = Some(player.runtime_id);
             e.persistent = true;
             e.angry = false;
             e.target = None;
+            e.brain.anger = 0;
+            e.tags.insert("velors:tamed".into());
+            if e.short == "wolf" {
+                e.sitting = true;
+                e.max_health = 40.0; // tamed wolf health (Bedrock)
+                e.health = e.max_health;
+            }
             events.push(EntityEvent::ActorEvent {
                 id: e.runtime_id, event: 21, data: 0 });
+            events.push(EntityEvent::MobMetadataDirty {
+                id: e.runtime_id });
+        } else {
+            events.push(EntityEvent::Particle {
+                name: "minecraft:basic_smoke_particle".into(),
+                position: pos, dimension: e.dimension,
+            });
         }
         return (true, events);
     }
     if let (Some(d), Some(name)) = (e.def(), held) {
         if d.food.contains(&name) {
             if e.baby {
-                e.growth += 2400;
+                // Vanilla: feeding a baby cuts remaining growth
+                // time by 10% (not a flat amount).
+                e.growth += (24000u64.saturating_sub(e.growth)) / 10;
                 events.push(EntityEvent::ConsumeHeld {
                     player_id: player.runtime_id,
                 });
@@ -3345,7 +5267,17 @@ impl Desired {
 /// (Python `_move_toward`).
 fn move_toward(e: &mut Mob, world: &dyn BlockAccess, goal: DVec3,
                speed_mult: f64, ctx: &TickContext) -> Desired {
-    let mut speed = e.def().map(|d| d.speed).unwrap_or(2.0) * speed_mult;
+    // Brain walk-target memory: every steering decision is
+    // recorded (read by investigate/POI logic + plugins).
+    e.brain.set("walk_target", None, Some(goal), ctx.tick, 20);
+    let mut speed = e.def().map(|d| d.speed).unwrap_or(2.0)
+        * speed_mult * e.move_speed_mult;
+    if e.brain.has("effect_slowness", ctx.tick) {
+        speed *= 0.85;
+    }
+    if e.brain.has("effect_speed", ctx.tick) {
+        speed *= 1.2;
+    }
     if e.baby && e.short == "zombie" {
         speed *= 1.5;
     }
@@ -3372,6 +5304,44 @@ fn move_toward(e: &mut Mob, world: &dyn BlockAccess, goal: DVec3,
         }
     } else {
         false
+    };
+    // Direct steering must not walk a straight line over lava /
+    // fire / cactus / magma just because the eye line is clear
+    // (vanilla navigation costs those cells; A* already rejects
+    // them, the LOS shortcut bypassed it). Sample the ground
+    // along the segment; a hazard forces the path branch.
+    let has_los = has_los && {
+        let fire_immune = e.def().map(|d| d.fire_immune)
+            .unwrap_or(false);
+        let steps = ((d * 2.0) as i32).clamp(1, 24);
+        let mut clear = true;
+        for i in 1..steps {
+            let t = i as f64 / steps as f64;
+            let sx = pos[0] + (goal[0] - pos[0]) * t;
+            let sz = pos[2] + (goal[2] - pos[2]) * t;
+            let sy = (pos[1] + (goal[1] - pos[1]) * t).floor() as i32;
+            for yy in [sy, sy - 1] {
+                let name = world.block_name(
+                    sx.floor() as i32, yy, sz.floor() as i32,
+                    e.dimension);
+                if matches!(&*name, "minecraft:fire"
+                        | "minecraft:soul_fire" | "minecraft:cactus"
+                        | "minecraft:campfire"
+                        | "minecraft:soul_campfire"
+                        | "minecraft:sweet_berry_bush"
+                        | "minecraft:powder_snow")
+                    || (!fire_immune && matches!(&*name,
+                        "minecraft:lava" | "minecraft:flowing_lava"
+                        | "minecraft:magma_block"))
+                {
+                    clear = false;
+                }
+            }
+            if !clear {
+                break;
+            }
+        }
+        clear
     };
     if !has_los {
         // Cached path still leads to (near) this goal and has
@@ -3407,6 +5377,32 @@ fn move_toward(e: &mut Mob, world: &dyn BlockAccess, goal: DVec3,
             }
             if e.path_index < path.len() {
                 waypoint = path[e.path_index];
+                // Navigation stuck timeout (Horizon nav.rs
+                // timeout_node/timer): if the same waypoint is
+                // still the target after ~5s, the path is stale
+                // (door closed, block placed, wedged corner) —
+                // abandon it and force a repath instead of
+                // pushing against the obstacle forever.
+                let key = [waypoint[0].round(), waypoint[1],
+                           waypoint[2].round()];
+                match e.brain.get("path_waypoint", now) {
+                    Some(mem) if mem.pos == Some(key) => {
+                        if now.saturating_sub(mem.value as u64) > 100
+                        {
+                            e.path = None;
+                            e.path_goal = None;
+                            e.path_index = 0;
+                            e.repath_tick = 0;
+                            e.brain.erase("path_waypoint");
+                            waypoint = goal;
+                        }
+                    }
+                    _ => {
+                        e.brain.set_value("path_waypoint", None,
+                                          Some(key), now, 200,
+                                          now as i32);
+                    }
+                }
             }
         }
     }
@@ -3516,6 +5512,15 @@ fn swim_wander(e: &mut Mob, world: &dyn BlockAccess, ctx: &TickContext,
         e.idle_until = now + e.rng.randint(60, 200) as u64;
     }
     let target = e.wander_target.unwrap();
+    if world.is_solid(target[0].floor() as i32,
+                      target[1].floor() as i32,
+                      target[2].floor() as i32, e.dimension)
+    {
+        // Don't wedge into walls: pick a new swim target.
+        e.wander_target = None;
+        e.idle_until = 0;
+        return Desired { vy: Some(0.0), ..Desired::stop() };
+    }
     let dx = target[0] - pos[0];
     let dz = target[2] - pos[2];
     let dy = target[1] - pos[1];
@@ -3529,6 +5534,16 @@ fn swim_wander(e: &mut Mob, world: &dyn BlockAccess, ctx: &TickContext,
         speed: e.def().map(|d| d.speed).unwrap_or(1.6),
         vy: Some((dy * 0.05).clamp(-0.08, 0.08)),
     }
+}
+
+/// Horizontal knockback vector from `from` toward `to`.
+fn knockback_toward(from: DVec3, to: DVec3, strength: f64)
+    -> Option<(f64, f64)>
+{
+    let dx = to[0] - from[0];
+    let dz = to[2] - from[2];
+    let norm = (dx * dx + dz * dz).sqrt().max(1e-9);
+    Some((dx / norm * strength, dz / norm * strength))
 }
 
 /// Fire a projectile at a target (Python `_mob_shoot`): eye height,
@@ -3546,8 +5561,14 @@ fn mob_shoot(e: &mut Mob, target: &TargetInfo,
     let mut aim = [target.position[0], target.position[1] + 1.2,
                    target.position[2]];
     if target.is_player {
-        aim[0] += target_velocity[0] * 6.0;
-        aim[2] += target_velocity[2] * 6.0;
+        // Lead by projectile flight time (dist/speed ticks),
+        // not a fixed 6 ticks: point-blank shots used to lead
+        // a strafing player by over a block, long shots not
+        // at all. Cap the lead so a sprinting target at max
+        // range is not over-led into a wall.
+        let flight = (dist(eye, aim) / speed.max(0.1)).min(20.0);
+        aim[0] += target_velocity[0] * flight;
+        aim[2] += target_velocity[2] * flight;
     }
     let d = [aim[0] - eye[0], aim[1] - eye[1], aim[2] - eye[2]];
     let dist = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt().max(1e-9);
@@ -3590,6 +5611,969 @@ fn safe_away(e: &Mob, world: &dyn BlockAccess, threat: DVec3)
     away_from(pos, threat)
 }
 
+/// Panic/flee steering with a cached destination: recomputing
+/// `safe_away` every tick made the flee target flip side to
+/// side as the threat moved, so panicking mobs jittered in
+/// place instead of running. Reuse the brain flee target while
+/// it is still away from the threat and not yet reached.
+fn flee_desired(e: &mut Mob, world: &dyn BlockAccess,
+                threat: DVec3, speed_mult: f64,
+                ctx: &TickContext) -> Desired {
+    let now = ctx.tick;
+    let pos = e.position;
+    let cached = e.brain.get("flee_target", now)
+        .and_then(|m| m.pos)
+        .filter(|t| dist_xz(*t, pos) > 1.2
+            && dist_xz(*t, threat) > dist_xz(pos, threat) + 2.0);
+    let target = match cached {
+        Some(t) => t,
+        None => {
+            let t = safe_away(e, world, threat);
+            e.brain.set("flee_target", None, Some(t), now, 30);
+            t
+        }
+    };
+    move_toward(e, world, target, speed_mult, ctx)
+}
+
+/// Sheep wool colour genetics (vanilla dye mixing subset).
+pub fn sheep_color_mix(a: i32, b: i32, rng: &mut Rng) -> i32 {
+    if a == b {
+        return a;
+    }
+    // (white,black)->gray, (white,red)->pink,
+    // (red,yellow)->orange, (blue,white)->light_blue,
+    // (blue,green)->cyan, (red,blue)->purple, …
+    let pair = (a.min(b), a.max(b));
+    match pair {
+        (0, 15) => 7,   // white + black = gray
+        (0, 14) => 6,   // white + red = pink
+        (4, 14) => 1,   // yellow + red = orange
+        (0, 11) => 3,   // white + blue = light blue
+        (5, 11) => 9,   // lime/green + blue = cyan
+        (11, 14) => 10, // blue + red = purple
+        (0, 7) => 8,    // white + gray = light gray
+        _ => if rng.chance(0.5) { a } else { b },
+    }
+}
+
+/// Convert a mob into another kind (zombify/drown/cure/…).
+/// The client cannot change an actor's type in place, so this
+/// spawns the new kind at the same spot and removes the old
+/// actor instantly (no corpse). Baby/persistent/colour carry
+/// over via SpawnMob; name/equipment/trades do not (server
+/// hook could preserve them by intercepting the pair).
+pub fn convert_mob(e: &mut Mob, new_short: &str) -> Vec<EntityEvent> {
+    let mut events = Vec::new();
+    if e.dead || e.short == new_short {
+        return events;
+    }
+    events.push(EntityEvent::SpawnMob {
+        kind: format!("minecraft:{}", new_short),
+        position: e.position, dimension: e.dimension,
+        baby: e.baby, size: None, persistent: e.persistent,
+        natural: false, velocity: e.velocity,
+        color: Some(e.color),
+    });
+    events.push(EntityEvent::Particle {
+        name: "minecraft:basic_smoke_particle".into(),
+        position: e.position, dimension: e.dimension,
+    });
+    e.dead = true;
+    e.death_ticks = DEATH_TICKS;
+    e.conversion_ticks = 0;
+    events.push(EntityEvent::RemoveMob { id: e.runtime_id });
+    events
+}
+
+/// Lightning strike on a mob (server hook on lightning bolt):
+/// pig -> zombified piglin, villager -> witch, mooshroom
+/// red<->brown, creeper -> charged. Returns events.
+pub fn lightning_strike_mob(e: &mut Mob) -> Vec<EntityEvent> {
+    let mut events = Vec::new();
+    if e.dead {
+        return events;
+    }
+    match e.short.as_str() {
+        "pig" => events.extend(convert_mob(e, "zombified_piglin")),
+        "villager" => events.extend(convert_mob(e, "witch")),
+        "mooshroom" => {
+            e.variant = if e.variant == 1 { 0 } else { 1 };
+            events.push(EntityEvent::MobMetadataDirty {
+                id: e.runtime_id });
+        }
+        "creeper" => {
+            e.charged = true;
+            events.push(EntityEvent::MobMetadataDirty {
+                id: e.runtime_id });
+        }
+        _ => {}
+    }
+    events
+}
+
+/// Sync server item tags (velors:saddled/leashed/tamed/
+/// armored, set by server.rs item-on-entity) into typed
+/// fields, plus name easter eggs. Runs each AI tick; cheap.
+fn sync_tag_state(e: &mut Mob, ctx: &TickContext,
+                  events: &mut Vec<EntityEvent>) {
+    if e.tags.contains("velors:saddled") {
+        e.saddled = true;
+    }
+    if e.tags.contains("velors:armored") {
+        e.armored = true;
+    }
+    if e.tags.contains("velors:tamed") && e.owner.is_none() {
+        // Server tamed it without recording the owner (old
+        // path): keep it persistent/calm; owner-follow needs
+        // the server to set `owner` (reported hook).
+        e.persistent = true;
+    }
+    if e.short == "illusioner" && e.color == -999 {
+        e.tags.insert("velors:illusion".into());
+        e.max_health = 1.0;
+        e.health = e.health.min(1.0);
+    }
+    match e.custom_name.as_deref() {
+        Some("Dinnerbone") | Some("Grumm") => e.upside_down = true,
+        Some("jeb_") if e.short == "sheep"
+            && ctx.tick % 25 == 0 =>
+        {
+            e.color = (e.color + 1).rem_euclid(16);
+            events.push(EntityEvent::MobMetadataDirty {
+                id: e.runtime_id });
+        }
+        _ => {}
+    }
+}
+
+/// Conversion timers (vanilla): piglin/hoglin/brute zombify
+/// after 15s in the overworld, zombie drowns after 30s
+/// submerged, husk -> zombie in water, skeleton -> stray in
+/// powder snow, zombie villager curing (weakness + apple).
+/// Returns true when the mob converted (caller stops AI).
+fn conversion_tick(e: &mut Mob, world: &dyn BlockAccess,
+                   ctx: &TickContext,
+                   events: &mut Vec<EntityEvent>) -> bool {
+    let now = ctx.tick;
+    if e.weakness_ticks > 0 {
+        e.weakness_ticks -= 1;
+    }
+    // Curing in progress (brain memory expiry = cure time).
+    if e.short == "zombie_villager" && e.conversion_ticks > 0 {
+        if e.brain.get("curing", now).is_none() {
+            // Cured: major-positive gossip is the server's to
+            // grant the curer; here the villager returns.
+            let ev = convert_mob(e, "villager");
+            events.extend(ev);
+            return true;
+        }
+        if now % 20 == 0 {
+            events.push(EntityEvent::MobMetadataDirty {
+                id: e.runtime_id });
+        }
+        return false;
+    }
+    let (target, needed): (Option<&str>, i64) = match e.short.as_str() {
+        "piglin" | "piglin_brute" if e.dimension == DIM_OVERWORLD =>
+            (Some("zombified_piglin"), 300),
+        "hoglin" if e.dimension == DIM_OVERWORLD =>
+            (Some("zoglin"), 300),
+        "zombie" if in_water(e, world) => (Some("drowned"), 600),
+        "husk" if in_water(e, world) => (Some("zombie"), 600),
+        "skeleton" if matches!(
+            &*world.block_name(e.position[0].floor() as i32,
+                e.position[1].floor() as i32,
+                e.position[2].floor() as i32, e.dimension),
+            "minecraft:powder_snow") => (Some("stray"), 140),
+        _ => (None, 0),
+    };
+    match target {
+        Some(new_kind) => {
+            e.conversion_ticks += 1;
+            if e.conversion_ticks >= needed {
+                let ev = convert_mob(e, new_kind);
+                events.extend(ev);
+                return true;
+            }
+            // Shaking while converting (metadata CONVERTING).
+            if e.conversion_ticks == 1
+                || (needed - e.conversion_ticks) < 100
+                    && now % 20 == 0
+            {
+                events.push(EntityEvent::MobMetadataDirty {
+                    id: e.runtime_id });
+            }
+        }
+        None => {
+            // Piglin/hoglin timers reset outside the overworld;
+            // water/powder-snow conversions pause (bobbing at
+            // the surface must not restart the 30s drown timer).
+            if e.conversion_ticks > 0
+                && matches!(e.short.as_str(),
+                            "piglin" | "piglin_brute" | "hoglin")
+            {
+                e.conversion_ticks = 0;
+                events.push(EntityEvent::MobMetadataDirty {
+                    id: e.runtime_id });
+            }
+        }
+    }
+    false
+}
+
+/// Villager POI scan: claim an unclaimed workstation (when
+/// unemployed), bed and bell within 16 blocks; release POIs
+/// whose block is gone. Exclusive claims come from the
+/// snapshot, so two villagers never take the same block.
+fn villager_poi_scan(e: &mut Mob, world: &dyn BlockAccess,
+                     snapshots: &[MobSnapshot],
+                     events: &mut Vec<EntityEvent>) {
+    let pos = e.position;
+    let (bx, by, bz) = (pos[0].floor() as i32,
+                        pos[1].floor() as i32,
+                        pos[2].floor() as i32);
+    let claimed_ws: Vec<[i32; 3]> = snapshots.iter()
+        .filter(|s| s.runtime_id != e.runtime_id && !s.dead)
+        .filter_map(|s| s.claimed_workstation).collect();
+    let claimed_beds: Vec<[i32; 3]> = snapshots.iter()
+        .filter(|s| s.runtime_id != e.runtime_id && !s.dead)
+        .filter_map(|s| s.claimed_bed).collect();
+    // Validate existing POIs.
+    if let Some(state) = e.villager.as_mut() {
+        if let Some(w) = state.workstation {
+            let name = world.block_name(w[0], w[1], w[2], e.dimension);
+            if profession_for_workstation(&name)
+                .map(|d| d.id) != Some(state.profession)
+            {
+                state.workstation = None;
+                if !state.locked && state.profession != "nitwit" {
+                    state.profession = "none";
+                    state.offers.clear();
+                    state.xp = 0;
+                    state.level = 1;
+                    events.push(EntityEvent::MobMetadataDirty {
+                        id: e.runtime_id });
+                }
+            }
+        }
+        if let Some(b) = state.bed {
+            let name = world.block_name(b[0], b[1], b[2], e.dimension);
+            // Bedrock bed id is `minecraft:bed` (colour is
+            // block-actor data); `*_bed` is the Java form and
+            // never matched, so beds were never claimed.
+            if &*name != "minecraft:bed"
+                && !name.ends_with("_bed") {
+                state.bed = None;
+                state.sleeping = false;
+            }
+        }
+        if let Some(b) = state.bell {
+            if &*world.block_name(b[0], b[1], b[2], e.dimension)
+                != "minecraft:bell"
+            {
+                state.bell = None;
+            }
+        }
+    }
+    let need_ws = !e.baby && e.villager.as_ref().map(|v|
+        v.profession == "none" && !v.locked).unwrap_or(false);
+    let need_bed = e.villager.as_ref()
+        .map(|v| v.bed.is_none()).unwrap_or(false);
+    let need_bell = e.villager.as_ref()
+        .map(|v| v.bell.is_none()).unwrap_or(false);
+    if !need_ws && !need_bed && !need_bell {
+        return;
+    }
+    // Nearest-first scan in expanding rings (bounded).
+    let mut best_ws: Option<(i32, [i32; 3], &'static str)> = None;
+    let mut best_bed: Option<(i32, [i32; 3])> = None;
+    let mut best_bell: Option<(i32, [i32; 3])> = None;
+    'scan: for dx in -16..=16i32 {
+        for dz in -16..=16i32 {
+            if (!need_ws || best_ws.is_some())
+                && (!need_bed || best_bed.is_some())
+                && (!need_bell || best_bell.is_some())
+                && (dx * dx + dz * dz) > 64
+            {
+                // Everything found reasonably near; stop.
+                break 'scan;
+            }
+            let score = dx * dx + dz * dz;
+            for dy in -3..=3i32 {
+                let cell = [bx + dx, by + dy, bz + dz];
+                let name = world.block_name(
+                    cell[0], cell[1], cell[2], e.dimension);
+                if need_ws {
+                    if let Some(def) =
+                        profession_for_workstation(&name)
+                    {
+                        if !claimed_ws.contains(&cell)
+                            && best_ws.map(|(b, _, _)| score < b)
+                                .unwrap_or(true)
+                        {
+                            best_ws = Some((score, cell, def.id));
+                        }
+                    }
+                }
+                if need_bed && (&*name == "minecraft:bed"
+                    || name.ends_with("_bed"))
+                    && !claimed_beds.contains(&cell)
+                    && best_bed.map(|(b, _)| score < b)
+                        .unwrap_or(true)
+                {
+                    best_bed = Some((score, cell));
+                }
+                if need_bell && &*name == "minecraft:bell"
+                    && best_bell.map(|(b, _)| score < b)
+                        .unwrap_or(true)
+                {
+                    best_bell = Some((score, cell));
+                }
+            }
+        }
+    }
+    if let Some(state) = e.villager.as_mut() {
+        if let Some((_, cell, prof)) = best_ws {
+            if state.set_profession(prof, Some(cell)) {
+                events.push(EntityEvent::MobMetadataDirty {
+                    id: e.runtime_id });
+            }
+        }
+        if let Some((_, cell)) = best_bed {
+            state.bed = Some(cell);
+            e.home = [cell[0] as f64 + 0.5, cell[1] as f64,
+                      cell[2] as f64 + 0.5];
+        }
+        if let Some((_, cell)) = best_bell {
+            state.bell = Some(cell);
+        }
+    }
+}
+
+/// Farmer work: harvest mature crops / plant seeds on empty
+/// farmland near the job site. Block names carry no growth
+/// stage in this layer, so harvest is cooldown-gated per
+/// farmer (brain memory) instead of per-crop maturity.
+fn farmer_tick(e: &mut Mob, world: &dyn BlockAccess,
+               ctx: &TickContext,
+               events: &mut Vec<EntityEvent>) -> Option<Desired> {
+    let now = ctx.tick;
+    if now % 20 != (e.runtime_id.rem_euclid(20)) as u64 {
+        return None;
+    }
+    let pos = e.position;
+    let (bx, by, bz) = (pos[0].floor() as i32,
+                        pos[1].floor() as i32,
+                        pos[2].floor() as i32);
+    let seeds = e.villager.as_ref().map(|v| v.seeds).unwrap_or(0);
+    let mut target: Option<(i32, [i32; 3], &'static str)> = None;
+    for dx in -6..=6i32 {
+        for dz in -6..=6i32 {
+            for dy in -1..=1i32 {
+                let cell = [bx + dx, by + dy, bz + dz];
+                let name = world.block_name(
+                    cell[0], cell[1], cell[2], e.dimension);
+                let action = match &*name {
+                    "minecraft:wheat" => Some("harvest_wheat"),
+                    "minecraft:carrots" => Some("harvest_carrot"),
+                    "minecraft:potatoes" => Some("harvest_potato"),
+                    "minecraft:beetroots" => Some("harvest_beetroot"),
+                    "minecraft:farmland" if seeds > 0
+                        && &*world.block_name(cell[0], cell[1] + 1,
+                            cell[2], e.dimension) == "minecraft:air" =>
+                        Some("plant"),
+                    _ => None,
+                };
+                if let Some(action) = action {
+                    let score = dx * dx + dz * dz;
+                    if target.map(|(b, _, _)| score < b)
+                        .unwrap_or(true)
+                    {
+                        target = Some((score, cell, action));
+                    }
+                }
+            }
+        }
+    }
+    let (_, cell, action) = target?;
+    let cell_pos = [cell[0] as f64 + 0.5, cell[1] as f64,
+                    cell[2] as f64 + 0.5];
+    if dist_xz(cell_pos, pos) > 1.8 {
+        e.goal = Goal::Wander;
+        e.brain.set("walk_target", None, Some(cell_pos), now, 40);
+        return Some(move_toward(e, world, cell_pos, 0.9, ctx));
+    }
+    if e.brain.has("farm_cooldown", now) {
+        return Some(Desired::stop());
+    }
+    e.brain.set("farm_cooldown", None, Some(cell_pos), now, 40);
+    e.goal = Goal::Idle;
+    if action == "plant" {
+        if let Some(state) = e.villager.as_mut() {
+            state.seeds -= 1;
+        }
+        events.push(EntityEvent::SetBlock {
+            x: cell[0], y: cell[1] + 1, z: cell[2],
+            name: "minecraft:wheat".into(), dimension: e.dimension,
+        });
+    } else {
+        // Harvest + replant the same crop (farmer keeps the
+        // field going); yield becomes food points + seeds.
+        let crop = match action {
+            "harvest_carrot" => "minecraft:carrots",
+            "harvest_potato" => "minecraft:potatoes",
+            "harvest_beetroot" => "minecraft:beetroots",
+            _ => "minecraft:wheat",
+        };
+        events.push(EntityEvent::SetBlock {
+            x: cell[0], y: cell[1], z: cell[2],
+            name: crop.into(), dimension: e.dimension,
+        });
+        if let Some(state) = e.villager.as_mut() {
+            state.food_level += 4;
+            state.seeds += 1;
+            // Compost excess seeds into food points at the
+            // job site (composter is the farmer workstation).
+            if state.seeds > 16 {
+                state.seeds -= 8;
+                state.food_level += 2;
+            }
+        }
+        events.push(EntityEvent::Particle {
+            name: "minecraft:villager_happy".into(),
+            position: cell_pos, dimension: e.dimension,
+        });
+    }
+    Some(Desired::stop())
+}
+
+/// Follow-owner / lead / patrol-anchor / golem-village
+/// steering. Returns Some(desired) when it takes over.
+#[allow(clippy::too_many_arguments)]
+fn follow_desired(e: &mut Mob, world: &dyn BlockAccess,
+                  players: &[PlayerView], ctx: &TickContext,
+                  events: &mut Vec<EntityEvent>)
+    -> Option<Desired>
+{
+    let pos = e.position;
+    // Leashed: follow the holder, teleport if stretched >16.
+    if let Some(holder) = e.leashed_by {
+        if let Some(p) = players.iter().find(|p|
+            p.runtime_id == holder && !p.dead
+                && p.dimension == e.dimension)
+        {
+            let d = dist(p.position, pos);
+            if d > 16.0 {
+                e.position = [p.position[0] + 1.0, p.position[1],
+                              p.position[2] + 1.0];
+                e.velocity = [0.0; 3];
+                events.push(EntityEvent::MobMoved {
+                    id: e.runtime_id, position: e.position,
+                    yaw: e.yaw, head_yaw: e.head_yaw,
+                    pitch: e.pitch, on_ground: e.on_ground,
+                });
+                return Some(Desired::stop());
+            }
+            if d > 3.0 {
+                e.goal = Goal::Follow;
+                return Some(move_toward(e, world, p.position, 1.3,
+                                        ctx));
+            }
+        }
+    }
+    // Tamed follow-owner (wolf/cat/parrot/allay): teleport
+    // when left far behind, trot when >3 blocks away.
+    if let Some(owner) = e.owner {
+        if matches!(e.short.as_str(),
+                    "wolf" | "cat" | "parrot" | "allay")
+            && !e.sitting && e.target.is_none()
+        {
+            if let Some(p) = players.iter().find(|p|
+                p.runtime_id == owner && !p.dead && p.spawned
+                    && p.dimension == e.dimension)
+            {
+                let d = dist(p.position, pos);
+                e.look_target =
+                    Some(TargetRef::Player(p.runtime_id));
+                if d > 12.0 {
+                    // Teleport to a spot beside the owner.
+                    for (dx, dz) in [(1.0, 0.0), (-1.0, 0.0),
+                                     (0.0, 1.0), (0.0, -1.0)] {
+                        let tx = p.position[0] + dx;
+                        let tz = p.position[2] + dz;
+                        if let Some(ty) =
+                            standable_y(e, world, tx, tz)
+                        {
+                            e.position = [tx, ty, tz];
+                            e.velocity = [0.0; 3];
+                            e.path = None;
+                            events.push(EntityEvent::MobMoved {
+                                id: e.runtime_id,
+                                position: e.position, yaw: e.yaw,
+                                head_yaw: e.head_yaw,
+                                pitch: e.pitch,
+                                on_ground: e.on_ground,
+                            });
+                            break;
+                        }
+                    }
+                    return Some(Desired::stop());
+                }
+                if d > 3.0 {
+                    e.goal = Goal::Follow;
+                    let mut mv = move_toward(
+                        e, world, p.position, 1.4, ctx);
+                    if e.def().map(|d| d.flies).unwrap_or(false) {
+                        mv.vy = Some(((p.position[1] + 1.5
+                                       - pos[1]) * 0.08)
+                                     .clamp(-0.25, 0.25));
+                    }
+                    return Some(mv);
+                }
+                e.goal = Goal::Idle;
+                return Some(Desired::stop());
+            }
+        }
+    }
+    // Patrol anchor: illagers patrol around their home point
+    // (set at spawn near the target village/player).
+    if e.tags.contains("velors:patrol") && e.target.is_none() {
+        if dist_xz(e.home, pos) > 20.0 {
+            e.goal = Goal::Wander;
+            return Some(move_toward(e, world, e.home, 1.0, ctx));
+        }
+    }
+    // Iron golem returns to its village anchor when it has
+    // wandered too far chasing hostiles.
+    if e.short == "iron_golem" && e.target.is_none()
+        && dist_xz(e.home, pos) > 32.0
+    {
+        e.goal = Goal::Wander;
+        return Some(move_toward(e, world, e.home, 1.0, ctx));
+    }
+    None
+}
+
+/// Per-mob specials that run before target acquisition.
+/// Returns Some(desired) when the special takes over movement.
+#[allow(clippy::too_many_arguments)]
+fn mob_specials(e: &mut Mob, world: &dyn BlockAccess,
+                players: &[PlayerView], snapshots: &[MobSnapshot],
+                grid: &SpatialGrid, ctx: &TickContext,
+                events: &mut Vec<EntityEvent>) -> Option<Desired> {
+    let now = ctx.tick;
+    let pos = e.position;
+    match e.short.as_str() {
+        "bee" => {
+            // Pollination: visit flowers, carry nectar to a
+            // hive/bee nest, repeat. Group anger is post-phase.
+            if e.target.is_none() && now % 20
+                == (e.runtime_id.rem_euclid(20)) as u64
+            {
+                let (bx, by, bz) = (pos[0].floor() as i32,
+                                    pos[1].floor() as i32,
+                                    pos[2].floor() as i32);
+                for dx in -6..=6i32 {
+                    for dz in -6..=6i32 {
+                        for dy in -3..=3i32 {
+                            let name = world.block_name(
+                                bx + dx, by + dy, bz + dz,
+                                e.dimension);
+                            let is_flower = matches!(&*name,
+                                "minecraft:dandelion"
+                                | "minecraft:poppy"
+                                | "minecraft:blue_orchid"
+                                | "minecraft:allium"
+                                | "minecraft:azure_bluet"
+                                | "minecraft:red_tulip"
+                                | "minecraft:orange_tulip"
+                                | "minecraft:white_tulip"
+                                | "minecraft:pink_tulip"
+                                | "minecraft:oxeye_daisy"
+                                | "minecraft:cornflower"
+                                | "minecraft:lily_of_the_valley"
+                                | "minecraft:sunflower"
+                                | "minecraft:sweet_berry_bush");
+                            let is_hive = matches!(&*name,
+                                "minecraft:bee_nest"
+                                | "minecraft:beehive");
+                            let cell = [(bx + dx) as f64 + 0.5,
+                                        (by + dy) as f64,
+                                        (bz + dz) as f64 + 0.5];
+                            if is_hive && e.has_nectar {
+                                e.brain.set("hive", None, Some(cell),
+                                            now, 1200);
+                            }
+                            if is_flower && !e.has_nectar {
+                                e.brain.set("flower", None,
+                                            Some(cell), now, 600);
+                            }
+                        }
+                    }
+                }
+            }
+            if e.target.is_none() {
+                let goal_mem = if e.has_nectar { "hive" }
+                    else { "flower" };
+                if let Some(mem) = e.brain.get(goal_mem, now) {
+                    if let Some(cell) = mem.pos {
+                        if dist(cell, pos) < 1.5 {
+                            if e.has_nectar {
+                                e.has_nectar = false;
+                                events.push(EntityEvent::Particle {
+                                    name: "minecraft:villager_happy"
+                                        .into(),
+                                    position: pos,
+                                    dimension: e.dimension,
+                                });
+                            } else {
+                                e.has_nectar = true;
+                            }
+                            e.brain.erase(goal_mem);
+                            return Some(Desired {
+                                vy: Some(0.0), ..Desired::stop() });
+                        }
+                        e.goal = Goal::Wander;
+                        let mut mv = move_toward(
+                            e, world, cell, 1.0, ctx);
+                        mv.vy = Some(((cell[1] + 1.0 - pos[1])
+                                      * 0.08).clamp(-0.2, 0.2));
+                        return Some(mv);
+                    }
+                }
+            }
+        }
+        "goat" => {
+            // Ram: charge a player/mob in line, big knockback.
+            if e.fuse > 0 {
+                e.fuse -= 1;
+                if let Some(mem) = e.brain.get("ram_target", now) {
+                    if let Some(tp) = mem.pos {
+                        if dist(tp, pos) < 1.8 {
+                            if let Some(TargetRef::Player(pid)) =
+                                mem.target
+                            {
+                                events.push(
+                                    EntityEvent::PlayerDamage {
+                                        player_id: pid, amount: 2.0,
+                                        cause: "goat".into(),
+                                        knockback_from: Some(pos),
+                                        knockback_strength: 0.9,
+                                    });
+                            }
+                            e.fuse = 0;
+                            e.shoot_cooldown = 200;
+                            return Some(Desired::stop());
+                        }
+                        e.goal = Goal::Combat;
+                        return Some(move_toward(
+                            e, world, tp, 2.2, ctx));
+                    }
+                }
+            } else if e.shoot_cooldown <= 0 && e.rng.chance(0.002) {
+                if let Some(p) = nearest_player(
+                    e, world, players, 16.0, true)
+                {
+                    if dist(p.position, pos) > 4.0 {
+                        e.fuse = 60;
+                        e.brain.set("ram_target",
+                            Some(TargetRef::Player(p.runtime_id)),
+                            Some(p.position), now, 80);
+                        if let Some(s) =
+                            sound_event(e, "ram", 1.0, None)
+                        {
+                            events.push(s);
+                        }
+                    }
+                }
+            }
+        }
+        "sniffer" => {
+            // Dig up ancient seeds on grass/dirt/mud.
+            if e.charge > 0 {
+                e.charge -= 1;
+                e.goal = Goal::Idle;
+                if e.charge == 0 {
+                    let seed = if e.rng.chance(0.5) {
+                        "minecraft:torchflower_seeds"
+                    } else {
+                        "minecraft:pitcher_pod"
+                    };
+                    events.push(EntityEvent::SpawnItem {
+                        name: seed.into(), count: 1, position: pos,
+                        velocity: [0.0, 0.2, 0.0],
+                        pickup_delay: 10, dimension: e.dimension,
+                    });
+                    e.shoot_cooldown = 1200;
+                }
+                return Some(Desired::stop());
+            }
+            if e.shoot_cooldown <= 0 && e.on_ground
+                && e.rng.chance(0.001)
+            {
+                let below = world.block_name(
+                    pos[0].floor() as i32,
+                    pos[1].floor() as i32 - 1,
+                    pos[2].floor() as i32, e.dimension);
+                if matches!(&*below, "minecraft:grass_block"
+                            | "minecraft:dirt" | "minecraft:mud"
+                            | "minecraft:moss_block"
+                            | "minecraft:podzol")
+                {
+                    e.charge = 80;
+                    if let Some(s) =
+                        sound_event(e, "digging", 1.0, None)
+                    {
+                        events.push(s);
+                    }
+                    return Some(Desired::stop());
+                }
+            }
+        }
+        "panda" => {
+            // Baby panda sneeze (rare slime ball).
+            if e.baby && e.rng.chance(0.0005) {
+                if let Some(s) = sound_event(e, "sneeze", 1.0, None) {
+                    events.push(s);
+                }
+                events.push(EntityEvent::ActorEvent {
+                    id: e.runtime_id, event: 63, data: 0,
+                });
+                if e.rng.chance(0.005) {
+                    events.push(EntityEvent::SpawnItem {
+                        name: "minecraft:slime_ball".into(),
+                        count: 1, position: pos,
+                        velocity: [0.0, 0.2, 0.0],
+                        pickup_delay: 10, dimension: e.dimension,
+                    });
+                }
+            }
+        }
+        "bat" => {
+            // Hang from a ceiling in daylight, wake near players.
+            let ceiling = world.is_solid(
+                pos[0].floor() as i32, pos[1].floor() as i32 + 2,
+                pos[2].floor() as i32, e.dimension);
+            let player_near = nearest_player(
+                e, world, players, 4.0, false).is_some();
+            if ceiling && ctx.is_day() && !player_near {
+                e.goal = Goal::Sleep;
+                e.velocity = [0.0; 3];
+                return Some(Desired { vy: Some(0.0),
+                                      ..Desired::stop() });
+            }
+        }
+        "fox" => {
+            // Daytime sleep when idle.
+            if ctx.is_day() && e.target.is_none()
+                && e.rng.chance(0.001)
+            {
+                e.sitting = true;
+                e.brain.set("rolled", None, Some(pos), now, 600);
+                events.push(EntityEvent::MobMetadataDirty {
+                    id: e.runtime_id });
+            }
+            if e.sitting && e.brain.has("rolled", now) {
+                e.goal = Goal::Sleep;
+                return Some(Desired::stop());
+            }
+            if e.sitting && !e.brain.has("rolled", now) {
+                e.sitting = false;
+                events.push(EntityEvent::MobMetadataDirty {
+                    id: e.runtime_id });
+            }
+        }
+        "parrot" => {
+            // Dance near a jukebox.
+            if now % 40 == (e.runtime_id.rem_euclid(40)) as u64 {
+                let (bx, by, bz) = (pos[0].floor() as i32,
+                                    pos[1].floor() as i32,
+                                    pos[2].floor() as i32);
+                'scan: for dx in -3..=3i32 {
+                    for dz in -3..=3i32 {
+                        for dy in -2..=2i32 {
+                            if &*world.block_name(bx + dx, by + dy,
+                                    bz + dz, e.dimension)
+                                == "minecraft:jukebox"
+                            {
+                                events.push(EntityEvent::Particle {
+                                    name: "minecraft:note_particle"
+                                        .into(),
+                                    position: [pos[0],
+                                               pos[1] + 1.0,
+                                               pos[2]],
+                                    dimension: e.dimension,
+                                });
+                                e.brain.set("dancing", None,
+                                            Some(pos), now, 60);
+                                break 'scan;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        "dolphin" => {
+            // Dolphin's Grace for nearby swimmers.
+            if now % 40 == 0 {
+                for p in players {
+                    if p.dimension == e.dimension && !p.dead
+                        && dist(p.position, pos) < 9.0
+                        && matches!(
+                            &*world.block_name(
+                                p.position[0].floor() as i32,
+                                p.position[1].floor() as i32,
+                                p.position[2].floor() as i32,
+                                e.dimension),
+                            "minecraft:water"
+                            | "minecraft:flowing_water")
+                    {
+                        events.push(EntityEvent::PlayerEffect {
+                            player_id: p.runtime_id,
+                            name: "dolphins_grace".into(),
+                            amplifier: 0, ticks: 100,
+                        });
+                    }
+                }
+            }
+        }
+        "elder_guardian" => {
+            // Mining fatigue curse pulse.
+            if now % 1200 == (e.runtime_id.rem_euclid(1200)) as u64
+                && now > 0
+            {
+                for p in players {
+                    if p.dimension == e.dimension && !p.dead
+                        && dist(p.position, pos) < 50.0
+                    {
+                        events.push(EntityEvent::PlayerEffect {
+                            player_id: p.runtime_id,
+                            name: "mining_fatigue".into(),
+                            amplifier: 2, ticks: 6000,
+                        });
+                        events.push(EntityEvent::ActorEvent {
+                            id: e.runtime_id, event: 64, data: 0,
+                        });
+                    }
+                }
+            }
+        }
+        "pufferfish" => {
+            // Inflate near players/mobs, poison on touch.
+            let threat = nearest_player(e, world, players, 2.5,
+                                        false)
+                .map(|p| (p.runtime_id, p.position));
+            let new_variant = if threat.is_some() { 2 } else { 0 };
+            if new_variant != e.variant {
+                e.variant = new_variant;
+                events.push(EntityEvent::MobMetadataDirty {
+                    id: e.runtime_id });
+            }
+            if let Some((pid, ppos)) = threat {
+                if dist(ppos, pos) < 1.2 && now % 20 == 0 {
+                    events.push(EntityEvent::PlayerDamage {
+                        player_id: pid, amount: 1.0,
+                        cause: "pufferfish".into(),
+                        knockback_from: Some(pos),
+                        knockback_strength: 0.2,
+                    });
+                    events.push(EntityEvent::PlayerEffect {
+                        player_id: pid, name: "poison".into(),
+                        amplifier: 0, ticks: 120,
+                    });
+                }
+            }
+        }
+        "snow_golem" => {
+            // Melt in hot biomes / rain.
+            let biome = world.biome_at(pos[0].floor() as i32,
+                                       pos[2].floor() as i32,
+                                       e.dimension);
+            let hot = matches!(biome,
+                crate::worldgen::BIOME_DESERT
+                | crate::worldgen::BIOME_DESERT_HILLS
+                | crate::worldgen::BIOME_JUNGLE
+                | crate::worldgen::BIOME_JUNGLE_HILLS);
+            if (hot || ctx.weather != Weather::Clear
+                    && sky_exposed(e, world))
+                && now % 20 == 0
+            {
+                let (_, ev) = damage_mob(e, 1.0, None, "fire",
+                                         None, ctx, Some(world));
+                events.extend(ev);
+            }
+        }
+        "cat" => {
+            // Morning gift from a tamed cat near its owner.
+            if e.owner.is_some() && ctx.time_of_day == 100
+                && e.rng.chance(0.7)
+            {
+                let gift = *e.rng.choice(&[
+                    "minecraft:rabbit_foot", "minecraft:string",
+                    "minecraft:feather", "minecraft:phantom_membrane",
+                    "minecraft:rabbit_hide",
+                ]);
+                events.push(EntityEvent::SpawnItem {
+                    name: gift.into(), count: 1, position: pos,
+                    velocity: [0.0, 0.2, 0.0], pickup_delay: 10,
+                    dimension: e.dimension,
+                });
+            }
+        }
+        "witch" => {
+            // Put the potion away after drinking/throwing.
+            if e.held_item.as_deref()
+                == Some("minecraft:splash_potion")
+                && e.shoot_cooldown < 30
+            {
+                e.held_item = None;
+                events.push(EntityEvent::MobMetadataDirty {
+                    id: e.runtime_id });
+            }
+        }
+        "strider" => {
+            // Shiver (cold variant) out of lava.
+            let cold = if in_lava(e, world) { 0 } else { 1 };
+            if cold != e.variant {
+                e.variant = cold;
+                events.push(EntityEvent::MobMetadataDirty {
+                    id: e.runtime_id });
+            }
+        }
+        "turtle" => {
+            // Return to home beach at night / when far.
+            if e.target.is_none() && dist_xz(e.home, pos) > 24.0 {
+                e.goal = Goal::Wander;
+                let mut mv = move_toward(e, world, e.home, 1.0, ctx);
+                if in_water(e, world) {
+                    mv.vy = Some(((e.home[1] - pos[1]) * 0.05)
+                                 .clamp(-0.08, 0.08));
+                }
+                return Some(mv);
+            }
+        }
+        "warden" => {
+            // Investigate vibrations before full hostility:
+            // walk to the last sensed position (brain memory).
+            if e.target.is_none() && e.brain.anger > 0 {
+                if let Some(mem) = e.brain.get("investigate", now) {
+                    if let Some(ip) = mem.pos {
+                        if dist_xz(ip, pos) > 2.0 {
+                            e.goal = Goal::Wander;
+                            return Some(move_toward(
+                                e, world, ip, 0.9, ctx));
+                        }
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    let _ = (snapshots, grid);
+    None
+}
+
 /// Goal AI entry: run the priority chain, then arbitrate the
 /// chosen goal through the Horizon-style [`GoalSelector`] flag
 /// locks. A non-interruptable running goal (creeper swell) holds
@@ -3600,27 +6584,80 @@ fn safe_away(e: &Mob, world: &dyn BlockAccess, threat: DVec3)
 fn mob_ai(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
           snapshots: &[MobSnapshot], grid: &SpatialGrid,
           ctx: &TickContext, events: &mut Vec<EntityEvent>) -> Desired {
+    // Pre-arbitration state for the concurrent goals, sensed
+    // BEFORE the decision chain runs (Float/LookAt validity
+    // must not depend on side effects of the inner chain).
+    let d = e.def();
+    let land_mob = d.map(|d| !d.flies
+        && d.behavior != Behavior::Swim).unwrap_or(false)
+        && e.short != "drowned";
+    let float_valid = land_mob && in_water(e, world);
     let desired = mob_ai_inner(e, world, players, snapshots, grid,
                                ctx, events);
+    if e.dead {
+        e.selector.stop_all();
+        return Desired::stop();
+    }
     let goal = e.goal;
-    let cand = GoalCandidate {
-        goal,
-        priority: goal.priority(),
-        flags: goal.flags(),
-        interruptable: goal != Goal::Fuse,
-        can_use: true,
-        can_continue: true,
-    };
-    // Keep a still-valid running goal in the candidate list so the
-    // selector can decide pre-emption instead of forgetting it.
-    let mut cands = vec![cand];
+    // Candidate set: the decision chain's goal plus the
+    // concurrent Float (JUMP) and LookAt (LOOK) goals.
+    // can_continue is REAL validity now — a running goal that
+    // is no longer a candidate stops and frees its flags
+    // (previously running goals were fed can_continue: true
+    // forever, so a stale Fuse could hold MOVE/LOOK).
+    let look_valid = e.look_target.is_some()
+        && goal != Goal::Fuse && goal != Goal::Sleep;
+    let mut cands = vec![
+        GoalCandidate {
+            goal: Goal::Float, priority: Goal::Float.priority(),
+            flags: Goal::Float.flags(), interruptable: true,
+            can_use: float_valid, can_continue: float_valid,
+        },
+        GoalCandidate {
+            goal, priority: goal.priority(), flags: goal.flags(),
+            interruptable: goal != Goal::Fuse
+                && goal != Goal::Sleep,
+            can_use: true, can_continue: true,
+        },
+        GoalCandidate {
+            goal: Goal::LookAt, priority: Goal::LookAt.priority(),
+            flags: Goal::LookAt.flags(), interruptable: true,
+            can_use: look_valid, can_continue: look_valid,
+        },
+    ];
+    // A still-running non-interruptable goal (creeper swell /
+    // sleep) that the chain moved away from keeps its locks
+    // until it can no longer continue (fuse defused / woke).
     for g in e.selector.running.clone() {
-        if g.goal != goal {
-            cands.push(GoalCandidate { can_use: false,
-                                       can_continue: true, ..g });
+        if !cands.iter().any(|c| c.goal == g.goal) {
+            let can_continue = match g.goal {
+                Goal::Fuse => e.fuse > 0,
+                Goal::Sleep => e.sitting
+                    || e.villager.as_ref()
+                        .map(|v| v.sleeping).unwrap_or(false),
+                _ => false,
+            };
+            cands.push(GoalCandidate {
+                can_use: false, can_continue, ..g });
         }
     }
+    cands.sort_by_key(|c| c.priority);
     e.selector.tick(&cands);
+    // Brain look/attack target memories mirror the live state.
+    if let Some(lt) = e.look_target {
+        let p = resolve_target(Some(lt), players, snapshots)
+            .map(|t| t.position);
+        e.brain.set("look_target", Some(lt), p, ctx.tick, 20);
+    } else {
+        e.brain.erase("look_target");
+    }
+    if let Some(t) = e.target {
+        let p = resolve_target(Some(t), players, snapshots)
+            .map(|t| t.position);
+        e.brain.set("attack_target", Some(t), p, ctx.tick, 40);
+    } else {
+        e.brain.erase("attack_target");
+    }
     if !e.selector.is_running(goal) {
         // Blocked by a non-interruptable holder: stand still.
         return Desired::stop();
@@ -3640,6 +6677,42 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
     };
     let now = ctx.tick;
     let pos = e.position;
+    // Flint-ignited creeper with no (or a lost) target still
+    // swells and explodes (vanilla); the combat branch below
+    // only runs with a resolved target.
+    if e.short == "creeper" && e.tags.contains("velors:ignited")
+        && ctx.difficulty > 0
+        && resolve_target(e.target, players, snapshots).is_none()
+    {
+        e.goal = Goal::Fuse;
+        e.fuse += 1;
+        events.push(EntityEvent::MobMetadataDirty {
+            id: e.runtime_id });
+        if e.fuse >= CREEPER_FUSE_TICKS {
+            e.dead = true;
+            e.death_ticks = DEATH_TICKS;
+            events.push(EntityEvent::RemoveMob {
+                id: e.runtime_id });
+            events.push(EntityEvent::Explode {
+                position: pos,
+                power: if e.charged { 6.0 } else { 3.0 },
+                dimension: e.dimension,
+                griefing: ctx.mob_griefing && !in_water(e, world),
+                source: Some(TargetRef::Mob(e.runtime_id)),
+            });
+        }
+        return Desired::stop();
+    }
+    // Lower a drawn bow when the target is gone, else the
+    // using-item pose sticks forever.
+    if e.charge > 0 && e.target.is_none()
+        && matches!(e.short.as_str(), "skeleton" | "stray"
+                    | "bogged" | "illusioner" | "pillager")
+    {
+        e.charge = 0;
+        events.push(EntityEvent::MobMetadataDirty {
+            id: e.runtime_id });
+    }
     // --- brain sensors (Horizon brain.rs / villager hostile
     // sensor): forget outdated memories, then sense. Staggered
     // by runtime id so a village does not scan on the same tick.
@@ -3696,10 +6769,96 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
             e.angry = false;
         }
     }
-    // Creaking only moves while no player is looking at it.
+    // Tag sync + name easter eggs + conversions + mob effects.
+    sync_tag_state(e, ctx, events);
+    if conversion_tick(e, world, ctx, events) {
+        return Desired::stop();
+    }
+    // Poison/wither/regeneration effect memories tick down
+    // via brain expiry. 072 vanilla level-I intervals: poison
+    // 25t (never kills), wither 40t (kills), regen 50t.
+    let phase = e.runtime_id.rem_euclid(200) as u64;
+    if now % 25 == phase % 25
+        && e.brain.has("effect_poison", now) && e.health > 1.0
+    {
+        let (_, ev) = damage_mob(e, 1.0, None, "poison", None,
+                                 ctx, Some(world));
+        events.extend(ev);
+        if e.dead {
+            return Desired::stop();
+        }
+    }
+    if now % 40 == phase % 40 && e.brain.has("effect_wither", now) {
+        let (_, ev) = damage_mob(e, 1.0, None, "wither", None,
+                                 ctx, Some(world));
+        events.extend(ev);
+        if e.dead {
+            return Desired::stop();
+        }
+    }
+    if now % 50 == phase % 50
+        && e.brain.has("effect_regeneration", now)
+        && e.health < e.max_health
+    {
+        e.health = (e.health + 1.0).min(e.max_health);
+        events.push(EntityEvent::MobMetadataDirty {
+            id: e.runtime_id });
+    }
+    // Absorption pool expires with its effect memory.
+    if e.absorption > 0.0
+        && !e.brain.has("effect_absorption", now)
+    {
+        e.absorption = 0.0;
+    }
+    // Levitation: rise ~0.9 blocks/s at level I (vanilla);
+    // slow falling caps fall speed and cancels fall damage.
+    if e.brain.has("effect_levitation", now) {
+        e.velocity[1] = (e.velocity[1] + 0.05).min(0.045);
+        e.fall_distance = 0.0;
+    }
+    if e.brain.has("effect_slow_falling", now) {
+        e.velocity[1] = e.velocity[1].max(-0.125);
+        e.fall_distance = 0.0;
+    }
+    // Wandering trader + llamas despawn after ~40 min;
+    // illusioner clones after 10s.
+    if (matches!(e.short.as_str(),
+                 "wandering_trader" | "trader_llama")
+            && e.age > 48_000)
+        || (e.tags.contains("velors:illusion") && e.age > 200)
+        || (e.short == "vex" && e.age > 2400)
+    {
+        e.dead = true;
+        e.death_ticks = DEATH_TICKS;
+        events.push(EntityEvent::RemoveMob { id: e.runtime_id });
+        return Desired::stop();
+    }
+    // Creaking: heart-linked ones despawn at dawn / when
+    // forced past their 32-block leash, and freeze while any
+    // survival/adventure player looks at them (vanilla view
+    // cone ~60 degrees with line of sight — the old dot>0.98
+    // was an 11-degree cone, so it kept walking while stared
+    // at). Spectators/creative do not freeze it.
     if e.short == "creaking" {
+        if let Some(heart) = creaking_heart_pos(e) {
+            let heart_pos = [heart[0] as f64 + 0.5,
+                             heart[1] as f64,
+                             heart[2] as f64 + 0.5];
+            let awake = crate::structures::creaking_active(
+                ctx.time_of_day,
+                ctx.weather == Weather::Thunder,
+                e.dimension == DIM_OVERWORLD);
+            if !awake || dist(pos, heart_pos) > CREAKING_LEASH {
+                e.dead = true;
+                e.death_ticks = DEATH_TICKS;
+                events.push(EntityEvent::RemoveMob {
+                    id: e.runtime_id });
+                return Desired::stop();
+            }
+        }
         for pl in players {
             if pl.dimension != e.dimension || pl.dead || !pl.spawned
+                || pl.gamemode == 1 || pl.gamemode == 3
                 || dist(pl.position, pos) > 32.0
             {
                 continue;
@@ -3712,7 +6871,8 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
                 .sqrt().max(1e-9);
             let dot = (look[0] * to[0] + look[1] * to[1]
                        + look[2] * to[2]) / norm;
-            if dot > 0.98 && line_of_sight(
+            // cos(60 deg) = 0.5 view cone.
+            if dot > 0.5 && line_of_sight(
                 world, e.dimension,
                 [pl.position[0], pl.position[1] + EYE_HEIGHT,
                  pl.position[2]],
@@ -3720,6 +6880,7 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
             {
                 e.goal = Goal::Idle;
                 e.look_target = Some(TargetRef::Player(pl.runtime_id));
+                e.velocity = [0.0, e.velocity[1].min(0.0), 0.0];
                 return Desired::stop();
             }
         }
@@ -3807,11 +6968,26 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
         let (bx, by, bz) = (pos[0].floor() as i32,
                             pos[1].floor() as i32 - 1,
                             pos[2].floor() as i32);
-        if &*world.block_name(bx, by, bz, e.dimension)
-            == "minecraft:grass_block"
-        {
+        let graze_block = world.block_name(bx, by, bz, e.dimension)
+            .into_owned();
+        let feet_block = world.block_name(
+            bx, by + 1, bz, e.dimension).into_owned();
+        // Vanilla sheep also graze tall grass / fern at feet.
+        let (gx, gy, gz, gname) =
+            if graze_block == "minecraft:grass_block" {
+                (bx, by, bz, "minecraft:dirt")
+            } else if matches!(feet_block.as_str(),
+                               "minecraft:tall_grass"
+                               | "minecraft:fern"
+                               | "minecraft:short_grass")
+            {
+                (bx, by + 1, bz, "minecraft:air")
+            } else {
+                (bx, by, bz, "")
+            };
+        if !gname.is_empty() {
             events.push(EntityEvent::SetBlock {
-                x: bx, y: by, z: bz, name: "minecraft:dirt".into(),
+                x: gx, y: gy, z: gz, name: gname.into(),
                 dimension: e.dimension,
             });
             e.sheared = false;
@@ -3896,7 +7072,21 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
         }
         return wander(e, world, 1.7, ctx);
     }
-    // piglins flee soul fire / soul torches (vanilla repellent)
+    // piglins flee soul fire / soul torches (vanilla repellent).
+    // The scan is staggered, but the flee itself rides a brain
+    // memory: previously the piglin fled only on its scan tick
+    // and walked straight back toward the soul fire on the
+    // other nine ticks.
+    if e.short == "piglin" {
+        if let Some(mem) = e.brain.get("repellent", now) {
+            if let Some(threat) = mem.pos {
+                if dist(threat, pos) < 8.0 {
+                    e.goal = Goal::Flee;
+                    return flee_desired(e, world, threat, 1.4, ctx);
+                }
+            }
+        }
+    }
     if e.short == "piglin"
         && now % 10 == (e.runtime_id.rem_euclid(10)) as u64
     {
@@ -3915,8 +7105,9 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
                         e.goal = Goal::Flee;
                         let threat = [(bx + dx) as f64 + 0.5, pos[1],
                                       (bz + dz) as f64 + 0.5];
-                        let away = safe_away(e, world, threat);
-                        return move_toward(e, world, away, 1.4, ctx);
+                        e.brain.set("repellent", None, Some(threat),
+                                    now, 40);
+                        return flee_desired(e, world, threat, 1.4, ctx);
                     }
                 }
             }
@@ -3978,48 +7169,74 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
     // panic / flee
     if now < e.panic_until {
         e.goal = Goal::Panic;
+        if let Some(state) = e.villager.as_mut() {
+            state.sleeping = false;
+        }
         if let Some(threat) = resolve_target(e.last_hurt_by, players,
                                              snapshots) {
-            let away = safe_away(e, world, threat.position);
-            return move_toward(e, world, away, 1.6, ctx);
+            return flee_desired(e, world, threat.position, 1.6, ctx);
         }
         return wander(e, world, 1.6, ctx);
+    }
+    // Sitting tamed mob / rolled armadillo / play-dead
+    // axolotl: stay put (panic above already woke them).
+    if e.sitting && e.owner.is_some() {
+        e.goal = Goal::Idle;
+        e.look_target = e.brain.get("nearest_player", now)
+            .and_then(|m| m.target);
+        return Desired::stop();
+    }
+    if e.short == "armadillo" && e.sitting {
+        if e.brain.has("rolled", now) {
+            e.goal = Goal::Idle;
+            return Desired::stop();
+        }
+        e.sitting = false;
+        events.push(EntityEvent::MobMetadataDirty { id: e.runtime_id });
+    }
+    if e.short == "axolotl" && e.brain.has("play_dead", now) {
+        e.goal = Goal::Idle;
+        if now % 20 == 0 && e.health < e.max_health {
+            e.health = (e.health + 1.0).min(e.max_health);
+            events.push(EntityEvent::MobMetadataDirty {
+                id: e.runtime_id });
+        }
+        return Desired::stop();
+    }
+    // Ridden mob: server ride physics drives it; no AI.
+    if e.rider_id.is_some() && is_rideable(&e.short) {
+        e.goal = Goal::Idle;
+        return Desired::stop();
     }
     // villager flees hostiles (brain nearest_hostile sensor)
     if e.short == "villager" {
         if let Some(mem) = e.brain.get("nearest_hostile", now) {
+            if let Some(state) = e.villager.as_mut() {
+                if mem.pos.map(|hp| dist(hp, pos) < 12.0)
+                    .unwrap_or(false)
+                {
+                    state.sleeping = false;
+                }
+            }
             if let Some(hp) = mem.pos {
                 if dist(hp, pos) < 12.0 {
-                    // Panicking villagers summon an iron golem
-                    // (vanilla: enough villagers nearby + gossip;
-                    // here >=3 villagers in 16 blocks, 5-min
-                    // per-villager cooldown memory).
-                    let villagers = grid.query(e.dimension, pos, 16.0)
-                        .into_iter().map(|i| &snapshots[i])
-                        .filter(|s| s.short == "villager" && !s.dead
-                                && dist(s.position, pos) < 16.0)
-                        .count();
-                    let golem_near = grid.query(e.dimension, pos, 32.0)
-                        .into_iter().map(|i| &snapshots[i])
-                        .any(|s| s.short == "iron_golem" && !s.dead);
-                    if villagers >= 3 && !golem_near
-                        && e.brain.get("golem_summoned", now).is_none()
-                        && e.rng.chance(0.02)
-                    {
-                        e.brain.set("golem_summoned", None, Some(pos),
-                                    now, 6000);
-                        events.push(EntityEvent::SpawnMob {
-                            kind: "minecraft:iron_golem".into(),
-                            position: [pos[0] + e.rng.uniform(-4.0, 4.0),
-                                       pos[1],
-                                       pos[2] + e.rng.uniform(-4.0, 4.0)],
-                            dimension: e.dimension, baby: false,
-                            size: None, persistent: true,
-                            natural: false, velocity: [0.0; 3],
-                            color: None,
-                        });
-                    }
+                    // Bedrock: no Java panic-summon of iron
+                    // golems (072-wiki); golems spawn from
+                    // village population rules elsewhere.
                     e.goal = Goal::Flee;
+                    // Panic to the bell / home POI when it is
+                    // away from the threat (vanilla), else flee
+                    // directly away.
+                    let refuge = e.villager.as_ref().and_then(|v| {
+                        v.bell.or(v.bed)
+                    }).map(|b| [b[0] as f64 + 0.5, b[1] as f64,
+                                b[2] as f64 + 0.5])
+                        .filter(|r| dist(*r, hp) > 6.0);
+                    if let Some(r) = refuge {
+                        e.brain.set("panic_refuge", None, Some(r),
+                                    now, 100);
+                        return move_toward(e, world, r, 1.7, ctx);
+                    }
                     let away = safe_away(e, world, hp);
                     return move_toward(e, world, away, 1.7, ctx);
                 }
@@ -4035,7 +7252,13 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
                 && dist(s.position, pos) < 16.0
             {
                 e.goal = Goal::Flee;
-                e.fuse = 0;
+                if e.fuse > 0
+                    && !e.tags.contains("velors:ignited")
+                {
+                    e.fuse = 0;
+                    events.push(EntityEvent::MobMetadataDirty {
+                        id: e.runtime_id });
+                }
                 let away = safe_away(e, world, s.position);
                 return move_toward(e, world, away, 1.4, ctx);
             }
@@ -4067,10 +7290,11 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
             }
         }
     }
-    // villager schedule (Horizon activity_at): trade partner
-    // holds it still; Rest -> home, Work -> job site/home,
-    // Meet/Idle fall through to wander. Daily gossip decay and
-    // job-site restock (max 2/day) ride along.
+    // Villager schedule (Horizon activity_at + POI brains):
+    // trade partner holds it still; Rest -> claimed bed and
+    // sleep, Work -> job site (farmer farms), Meet -> bell,
+    // Idle/Play wander. POI claims are exclusive via snapshot
+    // claims; gossip decay + restock ride along.
     if e.short == "villager" {
         let day = (ctx.tick / 24000) as i64;
         let activity = villager_activity(e.baby, ctx.time_of_day);
@@ -4084,6 +7308,9 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
             }
             if activity == VillagerActivity::Work {
                 state.restock(day);
+            }
+            if activity != VillagerActivity::Rest {
+                state.sleeping = false;
             }
             if let Some(pid) = state.trading_with {
                 trading_pos = players.iter()
@@ -4106,38 +7333,24 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
             e.head_yaw = e.yaw;
             return Desired::stop();
         }
-        // Job-site claiming (Horizon/villager POI): an unemployed,
-        // unlocked adult periodically scans for a workstation block
-        // and takes that profession; metadata dirty rebroadcasts the
-        // Bedrock variant. Throttled + staggered by runtime id.
-        if !e.baby && activity != VillagerActivity::Rest
-            && now % 100 == (e.runtime_id.rem_euclid(100)) as u64
-            && e.villager.as_ref().map(|v|
-                v.profession == "none" && !v.locked).unwrap_or(false)
-        {
-            let (bx, by, bz) = (pos[0].floor() as i32,
-                pos[1].floor() as i32, pos[2].floor() as i32);
-            'claim: for dx in -8..=8 {
-                for dz in -8..=8 {
-                    for dy in -2..=2 {
-                        let name = world.block_name(
-                            bx + dx, by + dy, bz + dz, e.dimension);
-                        if let Some(def) =
-                            profession_for_workstation(&name)
-                        {
-                            if let Some(state) = e.villager.as_mut() {
-                                if state.set_profession(def.id,
-                                    Some([bx + dx, by + dy, bz + dz]))
-                                {
-                                    events.push(
-                                        EntityEvent::MobMetadataDirty {
-                                            id: e.runtime_id });
-                                }
-                            }
-                            break 'claim;
-                        }
-                    }
-                }
+        // POI scan (staggered): claim workstation (unemployed,
+        // exclusive), bed (exclusive) and bell (shared meeting
+        // point); validate existing POIs still exist.
+        if now % 100 == (e.runtime_id.rem_euclid(100)) as u64 {
+            villager_poi_scan(e, world, snapshots, events);
+        }
+        // Mirror POIs into brain memories (read below + panic).
+        if let Some(state) = e.villager.as_ref() {
+            let poi = |b: Option<[i32; 3]>| b.map(|b|
+                [b[0] as f64 + 0.5, b[1] as f64, b[2] as f64 + 0.5]);
+            if let Some(p) = poi(state.bed) {
+                e.brain.set("home", None, Some(p), now, 200);
+            }
+            if let Some(p) = poi(state.workstation) {
+                e.brain.set("job_site", None, Some(p), now, 200);
+            }
+            if let Some(p) = poi(state.bell) {
+                e.brain.set("meeting_point", None, Some(p), now, 200);
             }
         }
         // Work sound at the job site during Work hours.
@@ -4155,22 +7368,172 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
                 });
             }
         }
+        // Farmer harvests/plants during Work.
+        if activity == VillagerActivity::Work && !e.baby
+            && e.villager.as_ref()
+                .map(|v| v.profession == "farmer").unwrap_or(false)
+        {
+            if let Some(desired) = farmer_tick(e, world, ctx, events) {
+                return desired;
+            }
+        }
+        // Breeding: two willing adults (food >= 12) with a
+        // claimed bed nearby during Meet/Idle make a baby;
+        // partner food/cooldown reset via BreedComplete.
+        if !e.baby && matches!(activity,
+                VillagerActivity::Meet | VillagerActivity::Idle)
+            && now >= e.villager.as_ref()
+                .map(|v| v.breed_cooldown_until).unwrap_or(0)
+            && e.villager.as_ref()
+                .map(|v| v.food_level >= 12 && v.bed.is_some())
+                .unwrap_or(false)
+        {
+            let partner = grid.query(e.dimension, pos, 4.0)
+                .into_iter().map(|i| &snapshots[i])
+                .find(|s| s.runtime_id != e.runtime_id
+                      && s.short == "villager" && !s.baby && !s.dead
+                      && s.villager_food >= 12
+                      && dist(s.position, pos) < 3.0)
+                .cloned();
+            if let Some(partner) = partner {
+                if e.runtime_id < partner.runtime_id {
+                    if let Some(state) = e.villager.as_mut() {
+                        state.food_level -= 12;
+                        state.breed_cooldown_until = now + 6000;
+                    }
+                    events.push(EntityEvent::SpawnMob {
+                        kind: "minecraft:villager".into(),
+                        position: pos, dimension: e.dimension,
+                        baby: true, size: None, persistent: true,
+                        natural: false, velocity: [0.0; 3],
+                        color: None,
+                    });
+                    events.push(EntityEvent::ActorEvent {
+                        id: e.runtime_id, event: 21, data: 0,
+                    });
+                    events.push(EntityEvent::BreedComplete {
+                        parent_a: e.runtime_id,
+                        parent_b: partner.runtime_id,
+                    });
+                }
+                e.goal = Goal::Love;
+                return Desired::stop();
+            }
+        }
         let anchor = match activity {
-            VillagerActivity::Rest => Some(e.home),
-            VillagerActivity::Work => Some(
-                e.villager.as_ref()
-                    .and_then(|v| v.workstation)
-                    .map(|w| [w[0] as f64 + 0.5, w[1] as f64,
-                              w[2] as f64 + 0.5])
+            VillagerActivity::Rest => Some(
+                e.brain.get("home", now).and_then(|m| m.pos)
                     .unwrap_or(e.home)),
+            VillagerActivity::Work => Some(
+                e.brain.get("job_site", now).and_then(|m| m.pos)
+                    .unwrap_or(e.home)),
+            VillagerActivity::Meet => e.brain
+                .get("meeting_point", now).and_then(|m| m.pos),
             _ => None,
         };
         if let Some(anchor) = anchor {
             if dist_xz(anchor, pos) > 2.5 {
                 e.goal = Goal::Wander;
+                if let Some(state) = e.villager.as_mut() {
+                    state.sleeping = false;
+                }
                 return move_toward(e, world, anchor, 0.9, ctx);
             }
+            // At the anchor: sleep in the claimed bed at Rest.
+            if activity == VillagerActivity::Rest
+                && e.villager.as_ref()
+                    .map(|v| v.bed.is_some()).unwrap_or(false)
+            {
+                let was_sleeping = e.villager.as_ref()
+                    .map(|v| v.sleeping).unwrap_or(false);
+                if let Some(state) = e.villager.as_mut() {
+                    state.sleeping = true;
+                }
+                if !was_sleeping {
+                    events.push(EntityEvent::MobMetadataDirty {
+                        id: e.runtime_id });
+                }
+                e.goal = Goal::Sleep;
+                return Desired::stop();
+            }
+            // At a Work/Meet anchor a villager strolls around
+            // its POI (Horizon stroll interval model) instead
+            // of standing statue-still all day: pick a
+            // standable spot within ~4 blocks of the anchor,
+            // walk there slowly, pause, repeat. Rest without a
+            // bed keeps the old idle-at-home behaviour.
+            if matches!(activity, VillagerActivity::Work
+                        | VillagerActivity::Meet)
+            {
+                let stroll_ok = e.wander_target
+                    .map(|t| dist_xz(t, anchor) <= 5.0)
+                    .unwrap_or(false);
+                if stroll_ok && now < e.idle_until {
+                    let t = e.wander_target.unwrap();
+                    if dist_xz(t, pos) > 0.8 {
+                        e.goal = Goal::Wander;
+                        return move_toward(e, world, t, 0.55, ctx);
+                    }
+                    e.goal = Goal::Idle;
+                    e.look_target = e.brain
+                        .get("nearest_player", now)
+                        .and_then(|m| m.target);
+                    return Desired::stop();
+                }
+                if e.rng.chance(0.02) {
+                    for _ in 0..6 {
+                        let angle = e.rng.uniform(
+                            0.0, std::f64::consts::TAU);
+                        let r = e.rng.uniform(1.5, 4.0);
+                        let tx = anchor[0] + angle.cos() * r;
+                        let tz = anchor[2] + angle.sin() * r;
+                        if let Some(ty) =
+                            standable_y(e, world, tx, tz)
+                        {
+                            e.wander_target = Some([tx, ty, tz]);
+                            e.idle_until = now
+                                + e.rng.randint(100, 240) as u64;
+                            e.path = None;
+                            e.path_goal = None;
+                            e.repath_tick = 0;
+                            e.goal = Goal::Wander;
+                            return move_toward(
+                                e, world, [tx, ty, tz], 0.55, ctx);
+                        }
+                    }
+                }
+            }
+            e.goal = Goal::Idle;
+            e.look_target = e.brain.get("nearest_player", now)
+                .and_then(|m| m.target);
             return Desired::stop();
+        }
+    }
+    // Prey flee their predators (vanilla AvoidEntityGoal):
+    // sheep from wolves, chickens from foxes/ocelots/cats,
+    // rabbits from wolves/foxes. Previously prey calmly
+    // grazed while their predator walked up and ate them.
+    {
+        let predators: &[&str] = match e.short.as_str() {
+            "sheep" => &["wolf"],
+            "chicken" => &["fox", "ocelot", "cat"],
+            "rabbit" => &["wolf", "fox"],
+            "pig" => &["wolf"],
+            _ => &[],
+        };
+        if !predators.is_empty() {
+            let threat = grid.query(e.dimension, pos, 12.0)
+                .into_iter().map(|i| &snapshots[i])
+                .filter(|s| predators.contains(&s.short.as_str())
+                        && !s.dead && dist(s.position, pos) < 12.0)
+                .min_by(|a, b| dist(a.position, pos)
+                    .partial_cmp(&dist(b.position, pos))
+                    .unwrap_or(std::cmp::Ordering::Equal))
+                .map(|s| s.position);
+            if let Some(threat) = threat {
+                e.goal = Goal::Flee;
+                return flee_desired(e, world, threat, 1.6, ctx);
+            }
         }
     }
     // rabbit flees nearby players
@@ -4181,20 +7544,36 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
             return move_toward(e, world, away, 1.8, ctx);
         }
     }
-    // hoglin flees warped fungus
-    if e.short == "hoglin" && now % 20 == (e.runtime_id.rem_euclid(20)) as u64 {
-        for dx in -4..=4 {
-            for dz in -4..=4 {
-                if &*world.block_name(pos[0].floor() as i32 + dx,
-                                      pos[1].floor() as i32,
-                                      pos[2].floor() as i32 + dz,
-                                      e.dimension)
-                    == "minecraft:warped_fungus"
-                {
-                    let away = [pos[0] - dx as f64 * 3.0, pos[1],
-                                pos[2] - dz as f64 * 3.0];
+    // hoglin flees warped fungus (same persistent-memory flee
+    // as piglin repellents; the old raw offset could point
+    // into lava/a cliff and only applied on the scan tick)
+    if e.short == "hoglin" {
+        if let Some(mem) = e.brain.get("repellent", now) {
+            if let Some(threat) = mem.pos {
+                if dist(threat, pos) < 8.0 {
                     e.goal = Goal::Flee;
-                    return move_toward(e, world, away, 1.4, ctx);
+                    return flee_desired(e, world, threat, 1.4, ctx);
+                }
+            }
+        }
+        if now % 20 == (e.runtime_id.rem_euclid(20)) as u64 {
+            for dx in -4..=4 {
+                for dz in -4..=4 {
+                    if &*world.block_name(pos[0].floor() as i32 + dx,
+                                          pos[1].floor() as i32,
+                                          pos[2].floor() as i32 + dz,
+                                          e.dimension)
+                        == "minecraft:warped_fungus"
+                    {
+                        let threat = [
+                            (pos[0].floor() as i32 + dx) as f64 + 0.5,
+                            pos[1],
+                            (pos[2].floor() as i32 + dz) as f64 + 0.5];
+                        e.brain.set("repellent", None, Some(threat),
+                                    now, 40);
+                        e.goal = Goal::Flee;
+                        return flee_desired(e, world, threat, 1.4, ctx);
+                    }
                 }
             }
         }
@@ -4202,25 +7581,40 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
     // love: seek partner, breed
     if e.in_love {
         e.goal = Goal::Love;
+        // Same species, plus horse x donkey -> mule (vanilla).
+        let compatible = |a: &str, b: &str| {
+            a == b || matches!((a, b),
+                ("horse", "donkey") | ("donkey", "horse"))
+        };
         let partner = grid.query(e.dimension, pos, 10.0).into_iter()
             .map(|i| &snapshots[i])
-            .find(|s| s.runtime_id != e.runtime_id && s.short == e.short
+            .find(|s| s.runtime_id != e.runtime_id
+                      && compatible(&e.short, &s.short)
                       && s.in_love && !s.baby && !s.dead
                       && dist(s.position, pos) < 10.0)
             .cloned();
         if let Some(partner) = partner {
             if dist(partner.position, pos) < 1.6 {
                 if e.runtime_id < partner.runtime_id && now % 50 == 0 {
+                    let baby_kind = if e.short != partner.short {
+                        "minecraft:mule".to_string()
+                    } else {
+                        e.kind.clone()
+                    };
+                    // Sheep colour genetics: same colour
+                    // breeds true, mixes blend, else a parent.
+                    let baby_color = if e.short == "sheep" {
+                        Some(sheep_color_mix(e.color, partner.color,
+                                             &mut e.rng))
+                    } else {
+                        None
+                    };
                     events.push(EntityEvent::SpawnMob {
-                        kind: e.kind.clone(), position: pos,
+                        kind: baby_kind, position: pos,
                         dimension: e.dimension, baby: true, size: None,
                         persistent: true, natural: false,
                         velocity: [0.0; 3],
-                        color: if e.short == "sheep" {
-                            Some(e.color)
-                        } else {
-                            None
-                        },
+                        color: baby_color,
                     });
                     events.push(EntityEvent::SpawnXp {
                         position: pos, total: e.rng.randint(1, 7),
@@ -4287,6 +7681,23 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
             }
         }
     }
+    // Follow owner/lead/patrol/golem anchor, then per-mob
+    // specials (bee/goat/sniffer/…), before combat targeting.
+    if e.target.is_none() {
+        if let Some(desired) = follow_desired(
+            e, world, players, ctx, events)
+        {
+            return desired;
+        }
+    }
+    if let Some(desired) = mob_specials(
+        e, world, players, snapshots, grid, ctx, events)
+    {
+        return desired;
+    }
+    if e.dead {
+        return Desired::stop();
+    }
     // ---- target acquisition ----
     let behavior = d.behavior;
     if !valid_target(e, e.target, players, snapshots)
@@ -4328,15 +7739,19 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
             || (e.short == "witch" && e.tags.contains(RAID_TAG)))
         {
             // zombies and illagers hunt villagers (vanilla target
-            // goal); raid witches join in, wild witches do not
-            for i in grid.query(e.dimension, pos, 24.0) {
-                let s = &snapshots[i];
-                if s.short == "villager" && !s.dead
-                    && dist(s.position, pos) < 24.0
-                {
-                    e.target = Some(TargetRef::Mob(s.runtime_id));
-                    break;
-                }
+            // goal); raid witches join in, wild witches do not.
+            // Nearest villager, not first in grid order: a zombie
+            // used to walk past the villager beside it toward
+            // one 23 blocks away because of slice ordering.
+            let prey = grid.query(e.dimension, pos, 24.0)
+                .into_iter().map(|i| &snapshots[i])
+                .filter(|s| s.short == "villager" && !s.dead
+                        && dist(s.position, pos) < 24.0)
+                .min_by(|a, b| dist(a.position, pos)
+                    .partial_cmp(&dist(b.position, pos))
+                    .unwrap_or(std::cmp::Ordering::Equal));
+            if let Some(s) = prey {
+                e.target = Some(TargetRef::Mob(s.runtime_id));
             }
         }
     } else if e.short == "enderman" && e.target.is_none() {
@@ -4394,6 +7809,35 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
                     .unwrap_or(std::cmp::Ordering::Equal));
             if let Some(prey) = prey {
                 e.target = Some(TargetRef::Mob(prey.runtime_id));
+            }
+        }
+    }
+    // Johnny vindicator attacks everything (vanilla easter egg).
+    if e.short == "vindicator"
+        && e.custom_name.as_deref() == Some("Johnny")
+        && e.target.is_none()
+    {
+        let prey = grid.query(e.dimension, pos, 16.0).into_iter()
+            .map(|i| &snapshots[i])
+            .filter(|s| s.runtime_id != e.runtime_id && !s.dead
+                    && dist(s.position, pos) < 16.0)
+            .min_by(|a, b| dist(a.position, pos)
+                .partial_cmp(&dist(b.position, pos))
+                .unwrap_or(std::cmp::Ordering::Equal));
+        if let Some(s) = prey {
+            e.target = Some(TargetRef::Mob(s.runtime_id));
+            e.angry = true;
+        }
+    }
+    // Tamed wolf/cat attacks the owner's target (brain memory
+    // set by set_owner_target / post-phase on owner damage).
+    if matches!(e.short.as_str(), "wolf" | "cat")
+        && e.owner.is_some() && e.target.is_none() && !e.sitting
+    {
+        if let Some(mem) = e.brain.get("owner_target", now) {
+            if valid_target(e, mem.target, players, snapshots) {
+                e.target = mem.target;
+                e.angry = true;
             }
         }
     }
@@ -4461,6 +7905,9 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
                             e.brain.anger = warden_anger_after(
                                 e.brain.anger, "vibration");
                         }
+                        e.brain.set("investigate",
+                            Some(TargetRef::Player(pl.runtime_id)),
+                            Some(pl.position), now, 200);
                         if warden_hostile(e.brain.anger) {
                             e.target = Some(
                                 TargetRef::Player(pl.runtime_id));
@@ -4492,7 +7939,13 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
             if now.saturating_sub(e.target_last_seen) > memory {
                 e.target = None;
                 e.angry = false;
-                e.fuse = 0;
+                if e.fuse > 0
+                    && !e.tags.contains("velors:ignited")
+                {
+                    e.fuse = 0;
+                    events.push(EntityEvent::MobMetadataDirty {
+                        id: e.runtime_id });
+                }
                 e.target_last_known = None;
             }
         }
@@ -4500,7 +7953,7 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
     // ---- combat behaviours ----
     if let Some(target) = resolve_target(e.target, players, snapshots) {
         if ctx.difficulty > 0 {
-            let ignited = e.goal == Goal::Fuse;
+            let ignited = e.tags.contains("velors:ignited");
             e.goal = Goal::Combat;
             let tdist = dist(target.position, pos);
             e.look_target = Some(target.target_ref);
@@ -4533,10 +7986,18 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
             };
             // Unseen target: go to last known position instead of
             // tracking through walls; no attacks/shots blind.
-            if now.saturating_sub(e.target_last_seen) > 10 {
+            if now.saturating_sub(e.target_last_seen) > 10
+                && !ignited
+            {
                 if let Some(known) = e.target_last_known {
-                    if behavior == Behavior::Creeper {
-                        e.fuse = (e.fuse - 2).max(0);
+                    if behavior == Behavior::Creeper && e.fuse > 0 {
+                        // Lost sight: defuse 1/tick (vanilla
+                        // swell direction -1), resent so the
+                        // client shrinks instead of staying
+                        // swollen forever.
+                        e.fuse = (e.fuse - 1).max(0);
+                        events.push(EntityEvent::MobMetadataDirty {
+                            id: e.runtime_id });
                     }
                     if dist_xz(known, pos) > 1.2 {
                         return move_toward(e, world, known, 1.0, ctx);
@@ -4545,44 +8006,89 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
                 }
             }
             if behavior == Behavior::Creeper || ignited {
-                if tdist > 7.0 {
-                    // Defuse when the target escapes (vanilla).
-                    e.fuse = (e.fuse - 2).max(0);
-                    return move_toward(e, world, target.position, 1.0,
-                                       ctx);
-                }
-                if tdist < 3.0 || ignited {
+                // Vanilla SwellGoal: prime inside 3 blocks,
+                // keep swelling while the target stays within
+                // 7 (the old 3..7 defuse band let a player
+                // backpedal slightly and cancel every fuse),
+                // defuse 1/tick beyond 7 / without sight.
+                // Flint-ignited never defuses.
+                let swelling = ignited || tdist < 3.0
+                    || (e.fuse > 0 && tdist <= 7.0);
+                if swelling {
+                    e.goal = Goal::Fuse;
                     if e.fuse == 0 {
-                        if let Some(s) = sound_event(e, "fuse", 1.0, None) {
-                            events.push(s);
+                        if let Some(snd) =
+                            sound_event(e, "fuse", 1.0, None)
+                        {
+                            events.push(snd);
                         }
                         events.push(EntityEvent::ActorEvent {
                             id: e.runtime_id, event: 32, data: 0,
-                        }); // creeper prime
+                        }); // creeper prime (hiss + flash start)
                     }
                     e.fuse += 1;
-                    if e.fuse % 5 == 0 {
-                        events.push(EntityEvent::MobMetadataDirty {
-                            id: e.runtime_id,
-                        });
-                    }
-                    if e.fuse >= 30 {
-                        // 1.5s fuse; removed without drops, then explode
+                    // Metadata EVERY tick: swell/old-swell/
+                    // direction + IGNITED drive the client
+                    // grow-and-flash; every-2-ticks (and never
+                    // on defuse) left it invisible/stuck.
+                    events.push(EntityEvent::MobMetadataDirty {
+                        id: e.runtime_id,
+                    });
+                    if e.fuse >= CREEPER_FUSE_TICKS {
+                        // Removed without drops, then explode
+                        // (charged = double power, vanilla).
+                        // Centre in water destroys no blocks.
                         e.dead = true;
+                        e.death_ticks = DEATH_TICKS;
                         events.push(EntityEvent::RemoveMob {
                             id: e.runtime_id,
                         });
                         events.push(EntityEvent::Explode {
-                            position: pos, power: 3.0,
-                            dimension: e.dimension, griefing: true,
+                            position: pos,
+                            power: if e.charged { 6.0 } else { 3.0 },
+                            dimension: e.dimension,
+                            griefing: ctx.mob_griefing
+                                && !in_water(e, world),
                             source: Some(TargetRef::Mob(e.runtime_id)),
                         });
                         return Desired::stop();
                     }
                     return Desired::stop();
                 }
-                e.fuse = (e.fuse - 1).max(0);
+                if e.fuse > 0 {
+                    e.fuse = (e.fuse - 1).max(0);
+                    events.push(EntityEvent::MobMetadataDirty {
+                        id: e.runtime_id,
+                    });
+                }
                 return move_toward(e, world, target.position, 1.0, ctx);
+            }
+            if e.short == "illusioner"
+                && !e.tags.contains("velors:illusion")
+                && tdist < 16.0 && e.shoot_cooldown <= 0
+                && e.rng.chance(0.01)
+            {
+                // Mirror clones + blindness (vanilla illusioner).
+                e.shoot_cooldown = 200;
+                for _ in 0..2 {
+                    events.push(EntityEvent::SpawnMob {
+                        kind: "minecraft:illusioner".into(),
+                        position: [pos[0] + e.rng.uniform(-3.0, 3.0),
+                                   pos[1],
+                                   pos[2] + e.rng.uniform(-3.0, 3.0)],
+                        dimension: e.dimension, baby: false,
+                        size: None, persistent: false,
+                        natural: false, velocity: [0.0; 3],
+                        // colour -999 = illusion-clone marker
+                        color: Some(-999),
+                    });
+                }
+                if let TargetRef::Player(pid) = target.target_ref {
+                    events.push(EntityEvent::PlayerEffect {
+                        player_id: pid, name: "blindness".into(),
+                        amplifier: 0, ticks: 100,
+                    });
+                }
             }
             if behavior == Behavior::Ranged
                 && e.short == "evocation_illager"
@@ -4624,7 +8130,24 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
                             amount: 6.0,
                             source: Some(TargetRef::Mob(e.runtime_id)),
                             cause: "evocation_illager".into(),
-                            knockback: None,
+                            knockback: knockback_toward(
+                                pos, target.position, 0.4),
+                        });
+                    }
+                    // Fang line particles toward the target.
+                    for i in 1..=5 {
+                        let t = i as f64 / 5.0;
+                        events.push(EntityEvent::Particle {
+                            name: "minecraft:basic_smoke_particle"
+                                .into(),
+                            position: [
+                                pos[0] + (target.position[0] - pos[0])
+                                    * t,
+                                target.position[1] + 0.2,
+                                pos[2] + (target.position[2] - pos[2])
+                                    * t,
+                            ],
+                            dimension: e.dimension,
                         });
                     }
                 }
@@ -4658,7 +8181,8 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
                                     source: Some(TargetRef::Mob(
                                         e.runtime_id)),
                                     cause: e.short.clone(),
-                                    knockback: None }),
+                                    knockback: knockback_toward(
+                                        pos, target.position, 0.2) }),
                         }
                     }
                 } else {
@@ -4673,30 +8197,94 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
                 }
                 return Desired { vy: Some(0.0), ..Desired::stop() };
             } else if behavior == Behavior::Ranged {
-                // skeleton/stray/bogged (bow), pillager (crossbow),
-                // snow golem (snowball), llama (spit), breeze
-                // (wind charge), wither (skull), illusioner (bow).
-                if now % 40 == 0 {
+                // skeleton/stray/bogged/illusioner (bow),
+                // pillager (crossbow), snow golem (snowball),
+                // llama (spit), breeze (wind charge), wither
+                // (skull). Vanilla RangedBowAttackGoal model
+                // (Horizon goals structure, Bedrock values):
+                // draw/charge first with the using-item pose,
+                // continuous eye-to-chest sight required, then
+                // shoot; strafe inside the band, approach
+                // outside it, back off only point-blank. The
+                // old code shot instantly on first sight with
+                // no draw pose, feet-to-feet LOS, and fled
+                // whenever the target was inside 7 blocks.
+                if (now + e.runtime_id.rem_euclid(40) as u64) % 40 == 0
+                {
                     e.strafe_dir = *e.rng.choice(&[-1, 1]);
                 }
                 let pillager = e.short == "pillager";
+                let bow = matches!(e.short.as_str(),
+                    "skeleton" | "stray" | "bogged" | "illusioner");
                 let range = match e.short.as_str() {
-                    "pillager" | "breeze" | "wither" => 24.0,
+                    // Breeze wind-charge range is 16 (vanilla),
+                    // not the pillager/wither 24.
+                    "breeze" => 16.0,
+                    "pillager" | "wither" => 24.0,
                     "snow_golem" => 10.0,
                     "llama" | "trader_llama" => 12.0,
                     _ => 15.0,
                 };
-                if tdist < range && e.shoot_cooldown <= 0
-                    && line_of_sight(world, e.dimension, pos,
-                                     target.position)
-                {
+                let eye = [pos[0], pos[1] + d.height * 0.85, pos[2]];
+                let chest = [target.position[0],
+                             target.position[1] + 1.2,
+                             target.position[2]];
+                let sees = tdist < range
+                    && line_of_sight(world, e.dimension, eye, chest);
+                // Draw/charge state machine for bow/crossbow.
+                let draw_needed = if pillager {
+                    CROSSBOW_CHARGE_TICKS
+                } else if bow {
+                    BOW_DRAW_TICKS
+                } else {
+                    0
+                };
+                let mut ready = sees && e.shoot_cooldown <= 0;
+                if draw_needed > 0 {
+                    if sees && e.shoot_cooldown <= 0 {
+                        // Charge first, then dirty: metadata
+                        // encoded with charge still 0 never
+                        // showed the bow pose (graphical QA).
+                        e.charge += 1;
+                        if e.charge == 1 {
+                            events.push(
+                                EntityEvent::MobMetadataDirty {
+                                    id: e.runtime_id });
+                        }
+                        ready = e.charge >= draw_needed;
+                    } else {
+                        // Lost sight / cooling down: lower the
+                        // bow instead of holding a full draw
+                        // forever and firing the tick a target
+                        // reappears around a corner.
+                        if e.charge > 0 {
+                            e.charge = 0;
+                            events.push(
+                                EntityEvent::MobMetadataDirty {
+                                    id: e.runtime_id });
+                        }
+                        ready = false;
+                    }
+                }
+                if ready {
+                    e.charge = 0;
+                    if draw_needed > 0 {
+                        events.push(EntityEvent::MobMetadataDirty {
+                            id: e.runtime_id });
+                    }
+                    // Cycle incl. draw: bow 40 ticks easy/normal,
+                    // 20 hard (vanilla skeleton); crossbow
+                    // charge 25 + 35 hold; others unchanged.
                     e.shoot_cooldown = match e.short.as_str() {
-                        "pillager" => 60,
+                        "pillager" => 35,
                         "snow_golem" => 20,
                         "llama" | "trader_llama" => 40,
-                        "breeze" => 40,
+                        // Bedrock breeze cooldown 30 ticks
+                        // (Java 32).
+                        "breeze" => 30,
                         "wither" => 20,
-                        _ => 40,
+                        _ if ctx.difficulty >= 3 => 0,
+                        _ => 20,
                     };
                     let arrow_dmg = if pillager {
                         [3.0, 4.0, 5.0][diff_idx]
@@ -4713,35 +8301,72 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
                         "snow_golem" => ("minecraft:snowball", 0.0, 1.2, 0.01),
                         "llama" | "trader_llama" =>
                             ("minecraft:llama_spit", 1.0, 1.4, 0.01),
-                        "breeze" => ("minecraft:wind_charge", 0.0, 1.4, 0.0),
+                        // Direct-hit damage 1 / 1 / 1.5 by
+                        // difficulty; the burst itself only
+                        // knocks back (see wind burst below).
+                        "breeze" => ("minecraft:wind_charge",
+                                     [1.0, 1.0, 1.5][diff_idx],
+                                     1.4, 0.0),
                         "wither" => ("minecraft:fireball", 8.0, 1.2, 0.0),
-                        _ => ("minecraft:arrow", arrow_dmg, 1.6, 0.012),
+                        _ => ("minecraft:arrow", arrow_dmg, 1.6, 0.015),
+                    };
+                    // Aim error by difficulty (vanilla skeleton
+                    // inaccuracy): easy sloppy, hard tight.
+                    let spread = if bow || pillager {
+                        [0.05, 0.03, 0.015][diff_idx]
+                    } else {
+                        0.03
                     };
                     mob_shoot(e, &target, target_vel, kind,
-                              speed, dmg, 0.03, arc, effect, events);
-                    if let Some(s) = sound_event(e, "shoot", 1.0, None) {
-                        events.push(s);
+                              speed, dmg, spread, arc, effect, events);
+                    if let Some(snd) = sound_event(e, "shoot", 1.0, None) {
+                        events.push(snd);
                     }
                 }
-                if tdist < 7.0
+                // Movement band: approach beyond 12 (bow) /
+                // range-1 (others), strafe 4..12, back off
+                // only inside 4 — and never while drawing at
+                // point blank (vanilla keeps shooting).
+                let approach_at = if bow || e.short == "breeze" {
+                    12.0
+                } else {
+                    range - 1.0
+                };
+                if tdist > approach_at {
+                    return move_toward(e, world, target.position, 1.0, ctx);
+                }
+                if tdist < 4.0
                     && !matches!(e.short.as_str(),
                                  "snow_golem" | "llama" | "trader_llama"
                                  | "breeze" | "wither")
+                    && e.charge == 0
                 {
                     let away = safe_away(e, world, target.position);
                     return move_toward(e, world, away, 1.0, ctx);
                 }
-                if tdist > range - 1.0 {
-                    return move_toward(e, world, target.position, 1.0, ctx);
-                }
                 let dx = target.position[0] - pos[0];
                 let dz = target.position[2] - pos[2];
                 let norm = (dx * dx + dz * dz).sqrt().max(1e-9);
-                return Desired {
-                    dx: -dz / norm * e.strafe_dir as f64,
-                    dz: dx / norm * e.strafe_dir as f64,
-                    speed: d.speed * 0.6, vy: None,
-                };
+                // Strafe only onto standable ground: blind
+                // strafing walked skeletons into walls, lava
+                // and off ledges. Flip once if this side is
+                // unsafe; stand and shoot if both are.
+                for attempt in 0..2 {
+                    let sx = -dz / norm * e.strafe_dir as f64;
+                    let sz = dx / norm * e.strafe_dir as f64;
+                    if standable_y(e, world, pos[0] + sx * 1.6,
+                                   pos[2] + sz * 1.6).is_some()
+                    {
+                        return Desired {
+                            dx: sx, dz: sz,
+                            speed: d.speed * 0.6, vy: None,
+                        };
+                    }
+                    if attempt == 0 {
+                        e.strafe_dir = -e.strafe_dir;
+                    }
+                }
+                return Desired::stop();
             }
             if behavior == Behavior::Witch {
                 if e.fire_ticks > 0 && e.rng.chance(0.05) {
@@ -4753,9 +8378,13 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
                 }
                 if e.health < e.max_health * 0.5 && e.rng.chance(0.01) {
                     e.health = (e.health + 6.0).min(e.max_health);
+                    e.held_item =
+                        Some("minecraft:splash_potion".into());
                     events.push(EntityEvent::ActorEvent {
                         id: e.runtime_id, event: 29, data: 0,
                     }); // drink potion
+                    events.push(EntityEvent::MobMetadataDirty {
+                        id: e.runtime_id });
                 }
                 if tdist < 12.0 && e.shoot_cooldown <= 0
                     && line_of_sight(world, e.dimension, pos,
@@ -4927,7 +8556,9 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
                         EntityEvent::MobDamage {
                             target_id: mid, amount: 10.0,
                             source: Some(TargetRef::Mob(e.runtime_id)),
-                            cause: "warden".into(), knockback: None }),
+                            cause: "warden".into(),
+                            knockback: knockback_toward(
+                                pos, target.position, 0.6) }),
                 }
             }
             // melee family (zombie/spider/enderman/slime/hoglin/
@@ -4968,10 +8599,21 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
                             }
                         }
                         TargetRef::Mob(mid) => {
+                            // Mob-on-mob melee knockback (was
+                            // None: only players/explosions
+                            // knocked mobs back).
+                            let kb_strength = match e.short.as_str() {
+                                "hoglin" | "zoglin" => 0.9,
+                                "iron_golem" | "ravager" => 0.7,
+                                "warden" => 0.8,
+                                _ => 0.4,
+                            };
                             events.push(EntityEvent::MobDamage {
                                 target_id: mid, amount: melee_dmg,
                                 source: Some(TargetRef::Mob(e.runtime_id)),
-                                cause: e.short.clone(), knockback: None,
+                                cause: e.short.clone(),
+                                knockback: knockback_toward(
+                                    pos, target.position, kb_strength),
                             });
                         }
                     }
@@ -4983,9 +8625,40 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
                     e.target = None;
                     e.angry = false;
                 }
+                // During the attack cooldown, circle the target
+                // at reach instead of standing frozen (vanilla
+                // melee mobs keep pressing in; a statue-still
+                // zombie between hits reads as dumb). Only onto
+                // standable ground, and keep facing via
+                // look_target.
+                if e.attack_cooldown > 4
+                    && !matches!(e.short.as_str(),
+                                 "bee" | "warden" | "ravager")
+                    && d.behavior == Behavior::Melee
+                {
+                    if (now + e.runtime_id.rem_euclid(30) as u64)
+                        % 30 == 0
+                    {
+                        e.strafe_dir = *e.rng.choice(&[-1, 1]);
+                    }
+                    let dx = target.position[0] - pos[0];
+                    let dz = target.position[2] - pos[2];
+                    let norm = (dx * dx + dz * dz).sqrt().max(1e-9);
+                    let sx = -dz / norm * e.strafe_dir as f64;
+                    let sz = dx / norm * e.strafe_dir as f64;
+                    if standable_y(e, world, pos[0] + sx * 1.4,
+                                   pos[2] + sz * 1.4).is_some()
+                    {
+                        return Desired {
+                            dx: sx, dz: sz,
+                            speed: d.speed * 0.45, vy: None,
+                        };
+                    }
+                }
                 return Desired::stop();
             }
-            if matches!(e.short.as_str(), "spider" | "cave_spider")
+            if matches!(e.short.as_str(),
+                        "spider" | "cave_spider" | "fox")
                 && tdist > 2.0 && tdist < 5.0
                 && e.on_ground && e.rng.chance(0.05)
             {
@@ -4996,6 +8669,12 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
             }
             let mut mv = move_toward(e, world, target.position,
                                      1.0, ctx);
+            if e.short == "drowned" && in_water(e, world) {
+                // True swim chase: track target depth.
+                mv.vy = Some(((target.position[1] - pos[1]) * 0.08)
+                             .clamp(-0.2, 0.2));
+                mv.speed *= 1.2;
+            }
             if d.flies {
                 // Phantom swoops down at the target then climbs;
                 // other flyers (bee/vex/wither) track its height.
@@ -5031,7 +8710,10 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
                     x: bx, y: by, z: bz, name: "minecraft:air".into(),
                     dimension: e.dimension,
                 });
+                e.held_item = Some(name.clone());
                 e.held_block = Some(name);
+                events.push(EntityEvent::MobMetadataDirty {
+                    id: e.runtime_id });
             }
         } else if &*world.block_name(bx, by, bz, e.dimension)
             == "minecraft:air"
@@ -5042,6 +8724,9 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
                 name: e.held_block.take().unwrap(),
                 dimension: e.dimension,
             });
+            e.held_item = None;
+            events.push(EntityEvent::MobMetadataDirty {
+                id: e.runtime_id });
         }
     }
     // flyers wander in the air
@@ -5063,9 +8748,57 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
     {
         return swim_wander(e, world, ctx, events);
     }
-    // look at nearby player while idle
-    e.look_target = nearest_player(e, world, players, 8.0, false)
-        .map(|p| TargetRef::Player(p.runtime_id));
+    // Grazing (sheep/cow/mooshroom/goat): head-down eating on
+    // grass between wanders, not only sheared-sheep wool
+    // regrowth. Brain memory holds the graze; pitch is set
+    // every tick because physics relaxes it toward level.
+    if matches!(e.short.as_str(),
+                "sheep" | "cow" | "mooshroom" | "goat")
+        && e.on_ground && e.target.is_none()
+    {
+        if e.brain.has("grazing", now) {
+            e.goal = Goal::Idle;
+            e.look_target = None;
+            e.pitch = 45.0;
+            return Desired::stop();
+        }
+        let (bx, by, bz) = (pos[0].floor() as i32,
+                            pos[1].floor() as i32 - 1,
+                            pos[2].floor() as i32);
+        if &*world.block_name(bx, by, bz, e.dimension)
+                == "minecraft:grass_block"
+            && now % 20 == (e.runtime_id.rem_euclid(20)) as u64
+            && e.rng.chance(0.25)
+        {
+            e.brain.set("grazing", None, Some(pos), now,
+                        e.rng.randint(30, 60) as u64);
+            e.goal = Goal::Idle;
+            e.look_target = None;
+            e.pitch = 45.0;
+            if e.short == "sheep" && e.sheared && ctx.mob_griefing {
+                events.push(EntityEvent::SetBlock {
+                    x: bx, y: by, z: bz,
+                    name: "minecraft:dirt".into(),
+                    dimension: e.dimension,
+                });
+                e.sheared = false;
+                events.push(EntityEvent::ActorEvent {
+                    id: e.runtime_id, event: 10, data: 0,
+                });
+                events.push(EntityEvent::MobMetadataDirty {
+                    id: e.runtime_id });
+            }
+            return Desired::stop();
+        }
+    }
+    // Look at nearby player while idle, from the brain
+    // nearest-player sensor memory (fallback: direct scan).
+    e.look_target = e.brain.get("nearest_player", now)
+        .filter(|m| m.pos.map(|p| dist(p, pos) < 8.0)
+            .unwrap_or(false))
+        .and_then(|m| m.target)
+        .or_else(|| nearest_player(e, world, players, 8.0, false)
+            .map(|p| TargetRef::Player(p.runtime_id)));
     e.goal = Goal::Wander;
     wander(e, world, 0.55, ctx)
 }
@@ -5124,6 +8857,29 @@ fn mob_physics(e: &mut Mob, desired: Desired, world: &dyn BlockAccess,
     };
     vx += (want_vx - vx) * blend;
     vz += (want_vz - vz) * blend;
+    // Breeze leap: compress-and-jump movement (vanilla: up to
+    // ~15 blocks horizontal / 5 vertical, 10-tick pause
+    // between leaps, 2 ticks right after being hurt; in lava
+    // only a 1-block hop). It does not walk between leaps.
+    if e.short == "breeze" && e.on_ground && desired.speed > 0.0 {
+        e.hop_cooldown -= 1;
+        if e.hop_cooldown <= 0 {
+            e.hop_cooldown =
+                if ctx.tick < e.invuln_until { 2 } else { 10 };
+            let in_lava = in_lava(e, world);
+            vy = if in_lava { 0.42 } else { 0.85 };
+            vx = (want_vx * 6.0).clamp(-0.9, 0.9);
+            vz = (want_vz * 6.0).clamp(-0.9, 0.9);
+            events.push(EntityEvent::Sound {
+                name: "mob.breeze.jump".into(),
+                position: start, volume: 1.0, pitch: 1.0,
+                dimension: e.dimension,
+            });
+        } else {
+            vx *= 0.4;
+            vz *= 0.4;
+        }
+    }
     // hopping mobs move in hops
     if (e.short == "slime" || e.short == "rabbit") && e.on_ground
         && desired.speed > 0.0
@@ -5147,9 +8903,29 @@ fn mob_physics(e: &mut Mob, desired: Desired, world: &dyn BlockAccess,
         vy += (desired.vy.unwrap_or(0.0) - vy) * 0.25;
     } else if swimmer && water {
         vy += (desired.vy.unwrap_or(0.0) - vy) * 0.25;
+    } else if e.short == "strider" && in_lava(e, world) {
+        // Striders walk on lava: buoyant + faster there.
+        vy = (vy + 0.06).min(0.1) * 0.9;
+        vx *= 1.05;
+        vz *= 1.05;
     } else if water {
-        // land mobs float/swim up
-        vy = (vy + 0.04).min(0.09) * 0.9;
+        // FloatGoal (selector JUMP lock): land mobs swim up;
+        // stronger push while the head is submerged so they
+        // bob at the surface and can climb out on a bank
+        // instead of sinking/wedging.
+        let head_water = matches!(
+            &*world.block_name(start[0].floor() as i32,
+                (start[1] + height * 0.85).floor() as i32,
+                start[2].floor() as i32, e.dimension),
+            "minecraft:water" | "minecraft:flowing_water");
+        if head_water {
+            vy = (vy + 0.08).min(0.14) * 0.9;
+        } else {
+            // Bob at the surface: gentle rise only, so the
+            // mob stays in the water (conversion timers,
+            // swimming) instead of launching out and falling.
+            vy = (vy + 0.02).min(0.03) * 0.9;
+        }
     } else {
         vy = ((vy - GRAVITY) * (1.0 - DRAG)).max(TERMINAL_VELOCITY);
         if e.short == "chicken" && vy < -0.12 {
@@ -5160,8 +8936,10 @@ fn mob_physics(e: &mut Mob, desired: Desired, world: &dyn BlockAccess,
         vy = 0.0;
     }
     let passable_doors = e.short == "villager";
+    // Vanilla step height 0.6: full blocks need a jump (below),
+    // fences/walls can no longer be stepped onto.
     let mv = move_with_collision(world, e.dimension, start, [vx, vy, vz],
-                                 height, width, true, 1.0, passable_doors);
+                                 height, width, true, 0.6, passable_doors);
     let was_ground = e.on_ground;
     let mut pos = mv.position;
     e.on_ground = mv.hit_down || (vy <= 0.0 && aabb_collides(
@@ -5172,11 +8950,21 @@ fn mob_physics(e: &mut Mob, desired: Desired, world: &dyn BlockAccess,
         e.fall_distance += -vy;
     }
     if e.on_ground && !was_ground {
-        if e.fall_distance > 3.5
-            && !matches!(e.short.as_str(), "chicken" | "slime"
-                         | "enderman" | "spider")
-        {
-            let dmg = (e.fall_distance - 3.0).floor();
+        // Vanilla ceil(dist-3) with landing-block reductions
+        // (mob_fall_damage); spiders/endermen DO take fall
+        // damage in vanilla and are no longer exempt.
+        let landing = world.block_name(
+            pos[0].floor() as i32, pos[1].floor() as i32 - 1,
+            pos[2].floor() as i32, e.dimension).into_owned();
+        let feet_block = world.block_name(
+            pos[0].floor() as i32, pos[1].floor() as i32,
+            pos[2].floor() as i32, e.dimension).into_owned();
+        let dmg = mob_fall_damage(&e.short, e.fall_distance,
+                                  &landing)
+            .min(mob_fall_damage(&e.short, e.fall_distance,
+                                 &feet_block));
+        if dmg > 0.0 {
+            let dmg = dmg;
             e.position = pos;
             e.velocity = [vx, vy, vz];
             let (_, ev) = damage_mob(e, dmg, None, "fall", None, ctx,
@@ -5195,11 +8983,28 @@ fn mob_physics(e: &mut Mob, desired: Desired, world: &dyn BlockAccess,
     if e.on_ground {
         e.fall_distance = 0.0;
     }
-    // blocked horizontally: jump / climb / door-break
+    // Ladder/vine climbing for any land mob steering into it.
     e.climbing = false;
+    if desired.speed > 0.0 && !flies {
+        let feet = world.block_name(pos[0].floor() as i32,
+            pos[1].floor() as i32, pos[2].floor() as i32, e.dimension);
+        if matches!(&*feet, "minecraft:ladder" | "minecraft:vine"
+                    | "minecraft:scaffolding"
+                    | "minecraft:twisting_vines"
+                    | "minecraft:weeping_vines"
+                    | "minecraft:cave_vines")
+        {
+            e.climbing = true;
+            vy = 0.2;
+            pos[1] += 0.15;
+            e.on_ground = false;
+            e.fall_distance = 0.0;
+        }
+    }
+    // blocked horizontally: jump / climb / door-break
     if (mv.hit_x || mv.hit_z) && desired.speed > 0.0 {
-        if e.short == "spider" {
-            // spider wall climb
+        if matches!(e.short.as_str(), "spider" | "cave_spider") {
+            // spider wall climb (cave spiders too, vanilla)
             e.climbing = true;
             vy = 0.2;
             pos[1] += 0.2;
@@ -5209,8 +9014,12 @@ fn mob_physics(e: &mut Mob, desired: Desired, world: &dyn BlockAccess,
             e.jump_cooldown = 10;
             e.on_ground = false;
         }
-        // zombie door breaking (hard only, ~5-12s)
-        if e.short == "zombie" && ctx.difficulty == 3 && ctx.mob_griefing {
+        // Door breaking: zombie (hard only), vindicator and
+        // ravager (any difficulty, faster) — vanilla.
+        let door_breaker = (e.short == "zombie"
+                && ctx.difficulty == 3)
+            || matches!(e.short.as_str(), "vindicator" | "ravager");
+        if door_breaker && ctx.mob_griefing {
             let bx = (pos[0] + desired.dx).floor() as i32;
             let bz = (pos[2] + desired.dz).floor() as i32;
             for by in [pos[1].floor() as i32, pos[1].floor() as i32 + 1] {
@@ -5223,7 +9032,14 @@ fn mob_physics(e: &mut Mob, desired: Desired, world: &dyn BlockAccess,
                             dimension: e.dimension,
                         });
                     }
-                    if e.door_progress >= 240 {
+                    let needed = if e.short == "ravager" {
+                        60
+                    } else if e.short == "vindicator" {
+                        120
+                    } else {
+                        240
+                    };
+                    if e.door_progress >= needed {
                         e.door_progress = 0;
                         for dy in [0, 1] {
                             events.push(EntityEvent::SetBlock {
@@ -5263,7 +9079,22 @@ fn mob_physics(e: &mut Mob, desired: Desired, world: &dyn BlockAccess,
         let want = (-desired.dx).atan2(desired.dz)
             .to_degrees().rem_euclid(360.0);
         e.yaw = turn_toward(e.yaw, want, 35.0);
-        e.head_yaw = turn_toward(e.head_yaw, want, 45.0);
+        // Concurrent LookAt goal: head tracks the look target
+        // while the body follows movement.
+        if e.selector.is_running(Goal::LookAt) {
+            if let Some(t) = resolve_target(e.look_target, players,
+                                            snapshots)
+            {
+                let look_want = (-(t.position[0] - pos[0]))
+                    .atan2(t.position[2] - pos[2]).to_degrees()
+                    .rem_euclid(360.0);
+                e.head_yaw = turn_toward(e.head_yaw, look_want, 40.0);
+            } else {
+                e.head_yaw = turn_toward(e.head_yaw, want, 45.0);
+            }
+        } else {
+            e.head_yaw = turn_toward(e.head_yaw, want, 45.0);
+        }
     } else if let Some(t) = resolve_target(e.look_target, players,
                                            snapshots) {
         let want = (-(t.position[0] - pos[0]))
@@ -5296,6 +9127,277 @@ fn mob_physics(e: &mut Mob, desired: Desired, world: &dyn BlockAccess,
     }
 }
 
+/// 072: can this mob breathe underwater indefinitely (vanilla
+/// canBreatheUnderwater / undead / aquatic)? Others drown.
+pub fn can_breathe_underwater(short: &str) -> bool {
+    matches!(short,
+        "cod" | "salmon" | "tropical_fish" | "pufferfish" | "squid"
+        | "glow_squid" | "dolphin" | "turtle" | "axolotl" | "frog"
+        | "tadpole" | "guardian" | "elder_guardian" | "drowned"
+        | "zombie" | "husk" | "zombie_villager" | "skeleton"
+        | "stray" | "wither_skeleton" | "bogged" | "phantom"
+        | "wither" | "zombified_piglin" | "skeleton_horse"
+        | "zombie_horse" | "allay" | "vex" | "enderman")
+}
+
+/// 072: environmental damage tick (vanilla block-contact /
+/// suffocation / drowning / freezing / void). Previously mobs
+/// took none of these: a zombie pushed into cactus, a cow in a
+/// berry bush, a pig buried in stone or held underwater, and
+/// anything falling into the void lived forever.
+fn environmental_tick(e: &mut Mob, world: &dyn BlockAccess,
+                      ctx: &TickContext,
+                      events: &mut Vec<EntityEvent>) {
+    let now = ctx.tick;
+    let (bx, by, bz) = (e.position[0].floor() as i32,
+                        e.position[1].floor() as i32,
+                        e.position[2].floor() as i32);
+    let dim = e.dimension;
+    let feet = world.block_name(bx, by, bz, dim).into_owned();
+    let below = world.block_name(bx, by - 1, bz, dim).into_owned();
+    let eye_y = (e.position[1] + e.height() * 0.85).floor() as i32;
+    let head = world.block_name(bx, eye_y, bz, dim).into_owned();
+    let fire_immune = e.def().map(|d| d.fire_immune).unwrap_or(false);
+    let moving = e.velocity[0].abs() + e.velocity[2].abs() > 0.01;
+
+    // Void: 4 damage/tick below the world (invuln frames
+    // throttle to ~2/s in this engine; bosses exempt, vanilla).
+    if e.position[1] < -64.0
+        && !matches!(e.short.as_str(), "ender_dragon" | "wither")
+    {
+        let (_, ev) = damage_mob(e, 4.0, None, "void", None, ctx,
+                                 Some(world));
+        events.extend(ev);
+        if e.dead { return; }
+    }
+    // Block contact (feet / standing-on). Cactus also hurts from
+    // the side, approximated by the feet cell + neighbours at
+    // feet level when the mob is pressed against it.
+    let mut contact: Option<(f64, &'static str, u64)> = None;
+    for name in [&feet, &below] {
+        if let Some(c) = crate::inventory::items::
+            block_contact_damage(name, moving)
+        {
+            contact = Some(c);
+            break;
+        }
+    }
+    if contact.is_none() {
+        // Cactus side contact = real AABB overlap with the
+        // inset cactus box (0.0625), feet and head level.
+        // The old neighbour+fract check hurt mobs merely
+        // standing in the next cell (and used the x fraction
+        // for z neighbours too).
+        let half = e.def().map(|d| d.width).unwrap_or(0.6) / 2.0;
+        'cactus: for dy in 0..2 {
+            for dx in -1..=1 {
+                for dz in -1..=1 {
+                    let (cx, cy, cz) =
+                        (bx + dx, by + dy, bz + dz);
+                    if &*world.block_name(cx, cy, cz, dim)
+                        != "minecraft:cactus"
+                    {
+                        continue;
+                    }
+                    let inset = 0.0625;
+                    if e.position[0] + half > cx as f64 + inset
+                        && e.position[0] - half
+                            < cx as f64 + 1.0 - inset
+                        && e.position[2] + half > cz as f64 + inset
+                        && e.position[2] - half
+                            < cz as f64 + 1.0 - inset
+                        && e.position[1] + e.height() > cy as f64
+                        && e.position[1] < cy as f64 + 1.0
+                    {
+                        contact = crate::inventory::items::
+                            block_contact_damage(
+                                "minecraft:cactus", moving);
+                        break 'cactus;
+                    }
+                }
+            }
+        }
+    }
+    if let Some((amount, cause, interval)) = contact {
+        let exempt = fire_immune
+            && matches!(cause, "magma" | "campfire");
+        // Foxes/rabbits etc. still take berry damage in vanilla;
+        // only the interval gate applies.
+        if !exempt && now % interval
+            == (e.runtime_id.rem_euclid(interval as i64)) as u64
+        {
+            let (_, ev) = damage_mob(e, amount, None, cause, None,
+                                     ctx, Some(world));
+            events.extend(ev);
+            if e.dead { return; }
+        }
+    }
+    // Wither rose: applies wither while standing in it.
+    if feet == "minecraft:wither_rose"
+        && !matches!(e.short.as_str(), "wither" | "wither_skeleton")
+    {
+        apply_mob_effect(e, "wither", 40, ctx);
+    }
+    // Powder snow freezing: timer to 140 (7s), then 1 damage
+    // every 2s (vanilla freeze damage; leather armor exempt —
+    // mobs wearing leather pieces are exempt too).
+    let leather = e.armor.iter().flatten()
+        .any(|a| a.contains("leather_"));
+    if (feet == "minecraft:powder_snow"
+        || head == "minecraft:powder_snow")
+        && !leather && e.fire_ticks <= 0 && !fire_immune
+        && !matches!(e.short.as_str(),
+                     "stray" | "polar_bear" | "snow_golem" | "wither"
+                     | "skeleton" | "zombie" | "husk" | "drowned"
+                     | "zombie_villager" | "wither_skeleton" | "bogged"
+                     | "phantom" | "zombified_piglin")
+    {
+        e.freeze_ticks = (e.freeze_ticks + 1).min(140);
+        if e.freeze_ticks >= 140 && now % 40 == 0 {
+            let (_, ev) = damage_mob(e, 1.0, None, "freeze", None,
+                                     ctx, Some(world));
+            events.extend(ev);
+            if e.dead { return; }
+        }
+    } else if e.freeze_ticks > 0 {
+        e.freeze_ticks = (e.freeze_ticks - 2).max(0);
+    }
+    // Suffocation: head inside an opaque solid block.
+    if is_solid_block_name(&head)
+        && !matches!(e.short.as_str(), "vex" | "allay" | "bat"
+                     | "endermite" | "silverfish")
+        && e.rider_id.is_none()
+    {
+        let (_, ev) = damage_mob(e, 1.0, None, "suffocation",
+                                 None, ctx, Some(world));
+        events.extend(ev);
+        if e.dead { return; }
+    }
+    // Drowning: head underwater, air 300t (15s), then 2 damage
+    // every 20t (vanilla). Water-breathing/conduit exempt.
+    let head_in_water = matches!(head.as_str(),
+        "minecraft:water" | "minecraft:flowing_water");
+    if head_in_water && !can_breathe_underwater(&e.short)
+        && !e.brain.has("effect_water_breathing", now)
+        && !e.brain.has("effect_conduit_power", now)
+    {
+        e.air_ticks += 1;
+        if e.air_ticks > 300 && e.air_ticks % 20 == 0 {
+            let (_, ev) = damage_mob(e, 2.0, None, "drowning",
+                                     None, ctx, Some(world));
+            events.extend(ev);
+            if e.dead { return; }
+        }
+    } else if e.air_ticks > 0
+        && e.def().map(|d| d.behavior) != Some(Behavior::Swim)
+    {
+        // Air refills fast out of water (vanilla +4/tick);
+        // swim mobs manage air_ticks in their flop logic.
+        e.air_ticks = (e.air_ticks - 4).max(0);
+    }
+}
+
+
+/// One tick of primed TNT (vanilla): fuse counts down from 80
+/// (chain-primed 10..=29); gravity 0.04/tick, drag 0.98, ground
+/// friction 0.7 horizontal with a -0.5 vertical bounce; smoke
+/// particle every tick; metadata resent so FUSE_LENGTH / SCALE /
+/// IGNITED stay in sync for the client flash + pulsation. At
+/// fuse 0 the actor is removed first, then Explode(power 4)
+/// fires at its centre — in water the explosion still damages
+/// but destroys no blocks (vanilla).
+fn tick_primed_tnt(e: &mut Mob, world: &dyn BlockAccess)
+    -> Vec<EntityEvent>
+{
+    let mut events = Vec::new();
+    e.age += 1;
+    if e.fuse <= 0 {
+        e.fuse = 1; // defensive: a 0-fuse actor still explodes once
+    }
+    e.fuse -= 1;
+    // Motion (also on the final tick, vanilla moves then explodes).
+    let centre_block = world.block_name(
+        e.position[0].floor() as i32,
+        (e.position[1] + 0.49).floor() as i32,
+        e.position[2].floor() as i32, e.dimension);
+    let in_water = matches!(&*centre_block,
+        "minecraft:water" | "minecraft:flowing_water");
+    let start = e.position;
+    let mut v = e.velocity;
+    if in_water {
+        // Buoyant drag: sinks slowly, horizontal motion dies fast.
+        v[1] = (v[1] - 0.01).max(-0.1);
+        v[0] *= 0.8;
+        v[2] *= 0.8;
+    } else {
+        v[1] = (v[1] - 0.04).max(TERMINAL_VELOCITY);
+    }
+    let mv = move_with_collision(world, e.dimension, start, v,
+                                 0.98, 0.98, false, 0.0, false);
+    e.position = mv.position;
+    e.on_ground = mv.hit_down;
+    if mv.hit_down {
+        v[0] *= 0.7;
+        v[2] *= 0.7;
+        v[1] *= -0.5;
+        if v[1].abs() < 0.01 {
+            v[1] = 0.0;
+        }
+    }
+    if mv.hit_x {
+        v[0] = 0.0;
+    }
+    if mv.hit_z {
+        v[2] = 0.0;
+    }
+    if !in_water {
+        v[0] *= 0.98;
+        v[1] *= 0.98;
+        v[2] *= 0.98;
+    }
+    e.velocity = v;
+    if dist(e.position, start) > 0.0001 {
+        events.push(EntityEvent::MobMoved {
+            id: e.runtime_id, position: e.position, yaw: e.yaw,
+            head_yaw: e.head_yaw, pitch: e.pitch,
+            on_ground: e.on_ground,
+        });
+    }
+    if e.fuse <= 0 {
+        e.dead = true;
+        e.death_ticks = DEATH_TICKS;
+        let pos = [e.position[0], e.position[1] + 0.49,
+                   e.position[2]];
+        // RemoveActor BEFORE the explosion burst so the client
+        // never renders the TNT inside its own explosion.
+        events.push(EntityEvent::RemoveMob { id: e.runtime_id });
+        events.push(EntityEvent::Explode {
+            position: pos, power: TNT_POWER, dimension: e.dimension,
+            // Underwater TNT destroys no blocks; mobgriefing does
+            // not gate TNT (see explode()).
+            griefing: !in_water,
+            source: e.last_hurt_by,
+        });
+        return events;
+    }
+    // Fuse smoke wisp from the top of the block, every tick.
+    events.push(EntityEvent::Particle {
+        name: TNT_SMOKE_PARTICLE.into(),
+        position: [e.position[0], e.position[1] + 1.0,
+                   e.position[2]],
+        dimension: e.dimension,
+    });
+    // Metadata sync: every tick in the last 20 (fast flash +
+    // scale pulsation), every 5 ticks before that (flash phase /
+    // late joiners). Server turns this into SetActorData.
+    if e.fuse <= 20 || e.fuse % 5 == 0 {
+        events.push(EntityEvent::MobMetadataDirty {
+            id: e.runtime_id,
+        });
+    }
+    events
+}
+
 fn tick_one_mob(e: &mut Mob, world: &dyn BlockAccess,
                 players: &[PlayerView], snapshots: &[MobSnapshot],
                 grid: &SpatialGrid, ctx: &TickContext)
@@ -5303,7 +9405,9 @@ fn tick_one_mob(e: &mut Mob, world: &dyn BlockAccess,
 {
     let mut events = Vec::new();
     if e.dead {
-        return events;
+        // Corpse: settle + count to DEATH_TICKS, then poof +
+        // RemoveMob (death animation window).
+        return tick_corpse(e, Some(world));
     }
     // ender dragon: circles the island, perches, takes off
     if e.short == "ender_dragon" {
@@ -5328,6 +9432,10 @@ fn tick_one_mob(e: &mut Mob, world: &dyn BlockAccess,
             head_yaw: e.head_yaw, pitch: e.pitch, on_ground: false,
         });
         return events;
+    }
+    // Primed TNT: fuse countdown + animation metadata + motion.
+    if e.short == "tnt" {
+        return tick_primed_tnt(e, world);
     }
     // generic /summon entity without AI: simple gravity
     if e.def().is_none() {
@@ -5381,8 +9489,21 @@ fn tick_one_mob(e: &mut Mob, world: &dyn BlockAccess,
         e.jump_cooldown -= 1;
     }
     // despawn rules (natural mobs only; passive/villager persist;
-    // name-tagged mobs never despawn, vanilla)
-    if e.natural && !e.persistent && e.custom_name.is_none() {
+    // name-tagged / tamed / leashed / saddled mobs never
+    // despawn, vanilla)
+    if e.natural && !e.persistent && e.custom_name.is_none()
+        && e.owner.is_none() && e.leashed_by.is_none()
+        && !e.saddled && !e.tags.contains("velors:leashed")
+        && !e.tags.contains("velors:patrol")
+        // 072 guards: ridden / trading / actively targeting a
+        // player / recently hurt by a player mobs do not despawn
+        // (vanilla persistence conditions).
+        && e.rider_id.is_none()
+        && !matches!(e.target, Some(TargetRef::Player(_)))
+        && now > e.player_credit_until
+        && !e.villager.as_ref()
+            .map(|v| v.trading_with.is_some()).unwrap_or(false)
+    {
         if matches!(d.category, Category::Hostile | Category::Neutral
                     | Category::Water | Category::WaterAmbient)
         {
@@ -5397,11 +9518,13 @@ fn tick_one_mob(e: &mut Mob, world: &dyn BlockAccess,
             match nearest {
                 None => {
                     e.dead = true;
+                    e.death_ticks = DEATH_TICKS;
                     events.push(EntityEvent::RemoveMob { id: e.runtime_id });
                     return events;
                 }
                 Some(n) if n > limit => {
                     e.dead = true;
+                    e.death_ticks = DEATH_TICKS;
                     events.push(EntityEvent::RemoveMob { id: e.runtime_id });
                     return events;
                 }
@@ -5409,6 +9532,7 @@ fn tick_one_mob(e: &mut Mob, world: &dyn BlockAccess,
                     e.despawn_idle += 1;
                     if e.despawn_idle > 600 && e.rng.chance(1.0 / 800.0) {
                         e.dead = true;
+                        e.death_ticks = DEATH_TICKS;
                         events.push(EntityEvent::RemoveMob {
                             id: e.runtime_id,
                         });
@@ -5420,20 +9544,30 @@ fn tick_one_mob(e: &mut Mob, world: &dyn BlockAccess,
         }
         if e.short == "endermite" && e.age > 2400 {
             e.dead = true;
+            e.death_ticks = DEATH_TICKS;
             events.push(EntityEvent::RemoveMob { id: e.runtime_id });
             return events;
         }
     }
-    // fire / lava
+    // Fire / lava (vanilla table: env_damage_spec). In lava
+    // the 4-per-0.5s lava tick supersedes the 1-per-second
+    // on-fire tick — they used to stack, and the global
+    // `now % 20` phase made every burning mob take damage on
+    // the same tick. Phase is per-mob now.
+    let lava_now = in_lava(e, world) && !d.fire_immune;
     if e.fire_ticks > 0 {
         if in_water(e, world) {
             e.fire_ticks = 0;
             events.push(EntityEvent::MobMetadataDirty { id: e.runtime_id });
         } else {
             e.fire_ticks -= 1;
-            if now % 20 == 0 && !d.fire_immune {
-                let (_, ev) = damage_mob(e, 1.0, None, "fire", None, ctx,
-                                         Some(world));
+            let (amount, interval, _) =
+                env_damage_spec("fire").unwrap();
+            if !lava_now && !d.fire_immune
+                && e.fire_ticks % interval as i64 == 0
+            {
+                let (_, ev) = damage_mob(e, amount, None, "fire",
+                                         None, ctx, Some(world));
                 events.extend(ev);
                 if e.dead {
                     return events;
@@ -5441,22 +9575,33 @@ fn tick_one_mob(e: &mut Mob, world: &dyn BlockAccess,
             }
         }
     }
-    if in_lava(e, world) && !d.fire_immune {
+    if lava_now {
         e.fire_ticks = e.fire_ticks.max(300);
-        if now % 10 == 0 {
-            let (_, ev) = damage_mob(e, 4.0, None, "lava", None, ctx,
-                                     Some(world));
+        let (amount, interval, _) = env_damage_spec("lava").unwrap();
+        if (now + e.runtime_id.rem_euclid(interval as i64) as u64)
+            % interval == 0
+        {
+            let (_, ev) = damage_mob(e, amount, None, "lava", None,
+                                     ctx, Some(world));
             events.extend(ev);
             if e.dead {
                 return events;
             }
         }
     }
-    // ambient sound occasionally
+    // 072: cactus/berry/magma/campfire/wither-rose/freeze/
+    // suffocation/drowning/void.
+    environmental_tick(e, world, ctx, &mut events);
+    if e.dead {
+        return events;
+    }
+    // ambient sound occasionally (not while sleeping)
     if now % 20 == (e.runtime_id.rem_euclid(20)) as u64
         && e.rng.chance(0.02)
+        && !e.villager.as_ref().map(|v| v.sleeping).unwrap_or(false)
     {
-        let pitch = e.rng.uniform(0.9, 1.1);
+        let pitch = e.rng.uniform(0.9, 1.1)
+            * if e.baby { 1.5 } else { 1.0 };
         if let Some(s) = sound_event(e, "say", 0.7, Some(pitch)) {
             events.push(s);
         }
@@ -5528,6 +9673,7 @@ fn tick_mobs_impl(entities: &mut [Mob], world: &dyn BlockAccess,
                     && !allowed_in_peaceful(&e.short)
                 {
                     e.dead = true;
+                    e.death_ticks = DEATH_TICKS;
                     all_events.push(EntityEvent::RemoveMob {
                         id: e.runtime_id,
                     });
@@ -5549,7 +9695,24 @@ fn tick_mobs_impl(entities: &mut [Mob], world: &dyn BlockAccess,
             .collect();
         order.sort_by_key(|&i| {
             let e = &entities[i];
-            (e.goal.priority(),
+            // Effective priority, not last tick's goal alone: a
+            // mob that just acquired a target (goal still
+            // Wander) or just started panicking/burning must
+            // not queue behind idle wanderers for its first
+            // path. Mobs with no usable cached path outrank
+            // mobs merely refreshing one, so tokens are not
+            // wasted on paths that would be reused anyway.
+            let mut prio = e.goal.priority();
+            if e.target.is_some() {
+                prio = prio.min(Goal::Combat.priority());
+            }
+            if step_ctx.tick < e.panic_until || e.fire_ticks > 0 {
+                prio = prio.min(Goal::Panic.priority());
+            }
+            let needs_path = e.path.as_ref()
+                .map(|p| e.path_index >= p.len())
+                .unwrap_or(true);
+            (prio, !needs_path,
              std::cmp::Reverse(step_ctx.tick - e.repath_tick))
         });
         // Budget scales with population (capped): a fixed 6/tick
@@ -5578,6 +9741,10 @@ fn tick_mobs_impl(entities: &mut [Mob], world: &dyn BlockAccess,
         let extra = apply_cross_mob_events(entities, &step_events,
                                            &step_ctx, world);
         step_events.extend(extra);
+        // Villager gossip/food sharing (Meet), every 10s.
+        if step_ctx.tick % 200 == 0 {
+            villager_social_tick(entities);
+        }
         all_events.extend(step_events);
     }
     all_events
@@ -5597,12 +9764,58 @@ pub fn apply_cross_mob_events(entities: &mut [Mob],
         match ev {
             EntityEvent::MobDamage { target_id, amount, source, cause,
                                      knockback } => {
+                let mut victim: Option<(String, DVec3, i32, bool,
+                                        Option<i64>)> = None;
                 if let Some(m) = entities.iter_mut()
                     .find(|m| m.runtime_id == *target_id)
                 {
                     let (_, ev2) = damage_mob(m, *amount, *source, cause,
                                               *knockback, ctx, Some(world));
                     extra.extend(ev2);
+                    victim = Some((m.short.clone(), m.position,
+                                   m.dimension, m.dead, m.owner));
+                }
+                if let Some((short, vpos, vdim, vdead, vowner)) =
+                    victim
+                {
+                    // Group anger: wolves/bees defend their own.
+                    if matches!(short.as_str(), "wolf" | "bee")
+                        && source.is_some()
+                    {
+                        for m in entities.iter_mut() {
+                            if m.short == short && !m.dead
+                                && m.runtime_id != *target_id
+                                && m.dimension == vdim
+                                && dist(m.position, vpos) < 16.0
+                                && m.owner != match source {
+                                    Some(TargetRef::Player(pid)) =>
+                                        Some(*pid),
+                                    _ => None,
+                                }
+                            {
+                                m.angry = true;
+                                m.target = *source;
+                                m.sitting = false;
+                                if short == "bee" {
+                                    m.brain.anger = 400;
+                                }
+                            }
+                        }
+                    }
+                    // Owner's pets join the owner's fight.
+                    if let Some(TargetRef::Player(pid)) = source {
+                        set_owner_target(entities, *pid,
+                            TargetRef::Mob(*target_id), ctx.tick);
+                    }
+                    // Villager killed by a player: witnesses
+                    // gossip major-negative about the killer.
+                    if short == "villager" && vdead {
+                        if let Some(TargetRef::Player(pid)) = source {
+                            villager_witness_kill(
+                                entities, vpos, vdim, *pid);
+                        }
+                    }
+                    let _ = vowner;
                 }
             }
             EntityEvent::BreedComplete { parent_b, .. } => {
@@ -5612,6 +9825,12 @@ pub fn apply_cross_mob_events(entities: &mut [Mob],
                     m.in_love = false;
                     m.love_until = 0;
                     m.breed_cooldown = ctx.tick + 6000;
+                    if let Some(state) = m.villager.as_mut() {
+                        // Villager partner pays food + cooldown.
+                        state.food_level =
+                            (state.food_level - 12).max(0);
+                        state.breed_cooldown_until = ctx.tick + 6000;
+                    }
                     extra.push(EntityEvent::ActorEvent {
                         id: m.runtime_id, event: 21, data: 0,
                     });
@@ -5652,6 +9871,104 @@ pub fn apply_cross_mob_events(entities: &mut [Mob],
         }
     }
     extra
+}
+
+/// Point a player's tamed wolves/cats at a target (owner
+/// attacked it / was attacked). Server hook + post-phase.
+pub fn set_owner_target(entities: &mut [Mob], owner: i64,
+                        target: TargetRef, now: u64) {
+    for m in entities.iter_mut() {
+        if m.owner == Some(owner) && !m.dead && !m.sitting
+            && matches!(m.short.as_str(), "wolf" | "cat")
+            && target != TargetRef::Mob(m.runtime_id)
+        {
+            m.brain.set("owner_target", Some(target),
+                        Some(m.position), now, 200);
+        }
+    }
+}
+
+/// Villagers near a player-killed villager gossip
+/// major-negative about the killer (vanilla witness rule).
+pub fn villager_witness_kill(entities: &mut [Mob], pos: DVec3,
+                             dimension: i32, killer: i64) {
+    for m in entities.iter_mut() {
+        if m.short == "villager" && !m.dead
+            && m.dimension == dimension
+            && dist(m.position, pos) < 16.0
+        {
+            if let Some(state) = m.villager.as_mut() {
+                state.add_gossip(killer,
+                                 GossipType::MajorNegative, 25);
+            }
+        }
+    }
+}
+
+/// Gossip sharing + food sharing between nearby villagers
+/// (Meet behaviour): reputations merge toward the max,
+/// fed villagers share with hungry ones. Called periodically
+/// from tick_mobs post-phase.
+pub fn villager_social_tick(entities: &mut [Mob]) {
+    let idx: Vec<usize> = entities.iter().enumerate()
+        .filter(|(_, m)| m.short == "villager" && !m.dead
+                && !m.baby)
+        .map(|(i, _)| i).collect();
+    for a in 0..idx.len() {
+        for b in (a + 1)..idx.len() {
+            let (i, j) = (idx[a], idx[b]);
+            if entities[i].dimension != entities[j].dimension
+                || dist(entities[i].position,
+                        entities[j].position) > 8.0
+            {
+                continue;
+            }
+            // Merge gossip both ways (max per type/player).
+            let (ga, gb) = (
+                entities[i].villager.as_ref()
+                    .map(|v| v.gossips.clone())
+                    .unwrap_or_default(),
+                entities[j].villager.as_ref()
+                    .map(|v| v.gossips.clone())
+                    .unwrap_or_default(),
+            );
+            for (dst, src) in [(i, &gb), (j, &ga)] {
+                if let Some(state) =
+                    entities[dst].villager.as_mut()
+                {
+                    for (player, values) in src {
+                        let entry = state.gossips
+                            .entry(*player).or_insert([0; 5]);
+                        for k in 0..5 {
+                            entry[k] = entry[k].max(values[k]);
+                        }
+                    }
+                }
+            }
+            // Food sharing: rich -> hungry.
+            let (fa, fb) = (
+                entities[i].villager.as_ref()
+                    .map(|v| v.food_level).unwrap_or(0),
+                entities[j].villager.as_ref()
+                    .map(|v| v.food_level).unwrap_or(0),
+            );
+            if fa >= 24 && fb < 12 {
+                if let Some(s) = entities[i].villager.as_mut() {
+                    s.food_level -= 12;
+                }
+                if let Some(s) = entities[j].villager.as_mut() {
+                    s.food_level += 12;
+                }
+            } else if fb >= 24 && fa < 12 {
+                if let Some(s) = entities[j].villager.as_mut() {
+                    s.food_level -= 12;
+                }
+                if let Some(s) = entities[i].villager.as_mut() {
+                    s.food_level += 12;
+                }
+            }
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -5904,7 +10221,12 @@ fn tick_one_projectile(e: &mut Projectile, world: &dyn BlockAccess,
             {
                 continue;
             }
-            if thrower_is_mob && (p.gamemode == 1 || p.gamemode == 3) {
+            // 072-gamemode: spectator passed through always;
+            // creative not hit by mob projectiles.
+            if !crate::inventory::gameplay::projectile_can_hit_player(
+                    p.gamemode, p.dead)
+                && (thrower_is_mob || p.gamemode == 3)
+            {
                 continue;
             }
             if (next[0] - p.position[0]).abs() < 0.4
@@ -5968,12 +10290,45 @@ fn projectile_hit(e: &mut Projectile, target: Option<TargetRef>,
             .find(|m| m.runtime_id == id).map(|m| m.short.clone()),
         _ => None,
     };
+    // Breeze projectile deflection (vanilla
+    // #deflects_projectiles): every projectile that hits a
+    // breeze is sent back at full speed except wind charges
+    // (and splash/lingering potions + fireworks, whose blast
+    // still affects it). The deflected projectile can hit its
+    // shooter; thrower becomes the breeze for credit.
+    if target_mob_short.as_deref() == Some("breeze")
+        && !matches!(e.kind.as_str(),
+                     "minecraft:wind_charge"
+                     | "minecraft:splash_potion"
+                     | "minecraft:lingering_potion"
+                     | "minecraft:firework_rocket")
+    {
+        e.velocity = [-e.velocity[0], -e.velocity[1].abs()
+                      .max(0.1), -e.velocity[2]];
+        e.position = [pos[0] + e.velocity[0] * 0.5,
+                      pos[1] + 0.2,
+                      pos[2] + e.velocity[2] * 0.5];
+        e.in_ground = false;
+        e.age = 0;
+        if let Some(TargetRef::Mob(mid)) = target {
+            e.thrower = Some(TargetRef::Mob(mid));
+        }
+        events.push(EntityEvent::Sound {
+            name: "mob.breeze.deflect".into(), position: pos,
+            volume: 1.0, pitch: 1.0, dimension: dim,
+        });
+        events.push(EntityEvent::ProjectileMoved {
+            id: e.runtime_id, position: e.position,
+            on_ground: false,
+        });
+        return;
+    }
     match e.kind.as_str() {
         "minecraft:fireball" => {
             remove(e, events);
             events.push(EntityEvent::Explode {
-                position: pos, power: 1.0, dimension: dim, griefing: true,
-                source: thrower,
+                position: pos, power: 1.0, dimension: dim,
+                griefing: ctx.mob_griefing, source: thrower,
             });
         }
         "minecraft:small_fireball" => {
@@ -6059,9 +10414,45 @@ fn projectile_hit(e: &mut Projectile, target: Option<TargetRef>,
         }
         "minecraft:wind_charge" => {
             remove(e, events);
+            // Direct hit: breeze-thrown charges deal 1/1/1.5
+            // (damage set at shoot time); player-thrown deal
+            // none. The burst itself is knockback-only.
+            if e.damage > 0.0 {
+                match target {
+                    Some(TargetRef::Player(pid)) => {
+                        events.push(EntityEvent::PlayerDamage {
+                            player_id: pid, amount: e.damage,
+                            cause: "wind_charge".into(),
+                            knockback_from: Some(pos),
+                            knockback_strength: 0.4,
+                        });
+                    }
+                    Some(TargetRef::Mob(mid))
+                        if target_mob_short.as_deref()
+                            != Some("breeze") =>
+                    {
+                        events.push(EntityEvent::MobDamage {
+                            target_id: mid, amount: e.damage,
+                            source: thrower,
+                            cause: "wind_charge".into(),
+                            knockback: None,
+                        });
+                    }
+                    _ => {}
+                }
+            }
+            // Wind burst: negative Explode power is the
+            // documented sentinel `explode` decodes as a
+            // knockback-only burst (no block/entity damage).
+            // Breeze burst power 3 / knockback x1.0, player
+            // burst power 1.2 / knockback x1.22 (vanilla).
+            let breeze_thrown = matches!(
+                thrower, Some(TargetRef::Mob(_)));
             events.push(EntityEvent::Explode {
-                position: pos, power: 0.0, dimension: dim,
-                griefing: false, source: thrower,
+                position: pos,
+                power: if breeze_thrown { -3.0 } else { -1.2 },
+                dimension: dim, griefing: false,
+                source: thrower,
             });
         }
         "minecraft:lingering_potion" => {
@@ -6262,7 +10653,9 @@ pub fn tick_xp_orbs(orbs: &mut [XpOrb], world: &dyn BlockAccess,
         }
         let mut v = e.velocity;
         let nearest = players.iter()
-            .filter(|p| p.spawned && !p.dead && p.dimension == e.dimension)
+            .filter(|p| p.spawned && !p.dead && p.dimension == e.dimension
+                && crate::inventory::gameplay::can_pickup_xp(
+                    p.gamemode, p.dead))
             .map(|p| (p, dist(p.position, e.position)))
             .filter(|(_, d)| *d < 8.0)
             .min_by(|a, b| a.1.partial_cmp(&b.1)
@@ -6886,6 +11279,224 @@ pub fn natural_spawn_tick(entities: &[Mob], players: &[PlayerView],
     spawned
 }
 
+/// Illager patrol spawn (vanilla: daytime, after the first
+/// days, a captain with banner + 1-4 pillagers/vindicators
+/// patrolling near a player/village). Server calls this on
+/// its patrol cadence (e.g. every 12000 ticks with a chance
+/// roll); `force` skips the cadence/chance gates for tests
+/// and commands. Members carry `velors:patrol`, the captain
+/// `velors:raid_leader` + banner helmet, and `home` is the
+/// patrol anchor they return to.
+pub fn patrol_spawn(players: &[PlayerView], world: &dyn BlockAccess,
+                    ctx: &TickContext, rng: &mut Rng,
+                    next_id: &mut dyn FnMut() -> i64,
+                    force: bool) -> Vec<Mob> {
+    let mut out = Vec::new();
+    if ctx.difficulty == 0 || !ctx.do_mob_spawning {
+        return out;
+    }
+    if !force && (!ctx.is_day() || !rng.chance(0.2)) {
+        return out;
+    }
+    let Some(player) = players.iter().find(|p|
+        p.spawned && !p.dead && p.dimension == DIM_OVERWORLD)
+    else {
+        return out;
+    };
+    let angle = rng.uniform(0.0, std::f64::consts::TAU);
+    let dist = rng.uniform(32.0, 48.0);
+    let cx = (player.position[0] + angle.cos() * dist).floor() as i32;
+    let cz = (player.position[2] + angle.sin() * dist).floor() as i32;
+    let Some(cy) = find_ground(world, cx, cz, DIM_OVERWORLD, None)
+    else {
+        return out;
+    };
+    let anchor = [player.position[0], player.position[1],
+                  player.position[2]];
+    let members = rng.randint(2, 5);
+    for i in 0..members {
+        let mx = cx + rng.randint(-2, 2);
+        let mz = cz + rng.randint(-2, 2);
+        let Some(my) = find_ground(world, mx, mz, DIM_OVERWORLD,
+                                   Some(cy))
+        else {
+            continue;
+        };
+        let kind = if i == 0 || rng.chance(0.7) {
+            "pillager"
+        } else {
+            "vindicator"
+        };
+        let mut m = spawn_mob_difficulty(
+            next_id(), kind,
+            [mx as f64 + 0.5, my as f64, mz as f64 + 0.5],
+            DIM_OVERWORLD, true, false, None, Some(true),
+            ctx.difficulty);
+        m.home = anchor;
+        m.tags.insert("velors:patrol".into());
+        if i == 0 {
+            m.tags.insert(RAID_LEADER_TAG.into());
+            m.armor[0] = Some("minecraft:white_banner".into());
+        }
+        out.push(m);
+    }
+    out
+}
+
+/// Wandering trader + two trader llamas spawn (vanilla:
+/// near a player, despawns after ~40 min — age gate in AI).
+/// Server calls on its trader cadence; `force` for tests.
+pub fn wandering_trader_spawn(players: &[PlayerView],
+                              world: &dyn BlockAccess,
+                              ctx: &TickContext, rng: &mut Rng,
+                              next_id: &mut dyn FnMut() -> i64,
+                              force: bool) -> Vec<Mob> {
+    let mut out = Vec::new();
+    if !ctx.do_mob_spawning || (!force && !rng.chance(0.025)) {
+        return out;
+    }
+    let Some(player) = players.iter().find(|p|
+        p.spawned && !p.dead && p.dimension == DIM_OVERWORLD)
+    else {
+        return out;
+    };
+    let angle = rng.uniform(0.0, std::f64::consts::TAU);
+    let dist = rng.uniform(24.0, 48.0);
+    let cx = (player.position[0] + angle.cos() * dist).floor() as i32;
+    let cz = (player.position[2] + angle.sin() * dist).floor() as i32;
+    let Some(cy) = find_ground(world, cx, cz, DIM_OVERWORLD, None)
+    else {
+        return out;
+    };
+    let mut trader = spawn_mob_difficulty(
+        next_id(), "wandering_trader",
+        [cx as f64 + 0.5, cy as f64, cz as f64 + 0.5],
+        DIM_OVERWORLD, true, false, None, Some(true),
+        ctx.difficulty);
+    trader.home = player.position;
+    let trader_id = trader.runtime_id;
+    out.push(trader);
+    for i in 0..2 {
+        let mut llama = spawn_mob_difficulty(
+            next_id(), "trader_llama",
+            [cx as f64 + 1.5 + i as f64, cy as f64,
+             cz as f64 + 0.5],
+            DIM_OVERWORLD, true, false, None, Some(true),
+            ctx.difficulty);
+        llama.leashed_by = Some(trader_id);
+        llama.tags.insert("velors:leashed".into());
+        llama.home = player.position;
+        out.push(llama);
+    }
+    out
+}
+
+/// Mob loot pickup (can_pick_up_loot zombies/skeletons +
+/// allay seeking its held item kind). Server calls each tick
+/// with the dimension's mobs + item entities; returns events
+/// (RemoveItem, SpawnItem for swapped-out gear,
+/// MobMetadataDirty — server also resends equipment packets
+/// on that). Picked-up gear always drops on death.
+pub fn mob_loot_pickup(mobs: &mut [Mob], items: &mut [ItemEntity],
+                       ctx: &TickContext) -> Vec<EntityEvent> {
+    let mut events = Vec::new();
+    for item in items.iter_mut() {
+        if item.dead || item.pickup_delay > 0 {
+            continue;
+        }
+        let name = item.stack.name.clone();
+        for m in mobs.iter_mut() {
+            if m.dead || m.dimension != item.dimension
+                || dist(m.position, item.position) > 1.6
+            {
+                continue;
+            }
+            // Allay collects more of what it holds for its owner.
+            if m.short == "allay"
+                && m.held_item.as_deref() == Some(name.as_str())
+            {
+                item.dead = true;
+                events.push(EntityEvent::RemoveItem {
+                    id: item.runtime_id });
+                events.push(EntityEvent::Particle {
+                    name: "minecraft:villager_happy".into(),
+                    position: m.position, dimension: m.dimension,
+                });
+                break;
+            }
+            if !m.can_pick_up_loot {
+                continue;
+            }
+            let armor_slot = if name.ends_with("_helmet") {
+                Some(0)
+            } else if name.ends_with("_chestplate") {
+                Some(1)
+            } else if name.ends_with("_leggings") {
+                Some(2)
+            } else if name.ends_with("_boots") {
+                Some(3)
+            } else {
+                None
+            };
+            if let Some(slot) = armor_slot {
+                let new_points = armor_points_of(&name);
+                let old_points = m.armor[slot].as_deref()
+                    .map(armor_points_of).unwrap_or(0);
+                if new_points > old_points {
+                    if let Some(old) = m.armor[slot].take() {
+                        if m.tags.contains("velors:picked_up_loot") {
+                            events.push(EntityEvent::SpawnItem {
+                                name: old, count: 1,
+                                position: m.position,
+                                velocity: [0.0, 0.2, 0.0],
+                                pickup_delay: 40,
+                                dimension: m.dimension,
+                            });
+                        }
+                    }
+                    m.armor[slot] = Some(name.clone());
+                    m.tags.insert("velors:picked_up_loot".into());
+                    item.dead = true;
+                    events.push(EntityEvent::RemoveItem {
+                        id: item.runtime_id });
+                    events.push(EntityEvent::MobMetadataDirty {
+                        id: m.runtime_id });
+                    break;
+                }
+                continue;
+            }
+            if weapon_damage(&name).is_some() {
+                let new_dmg = weapon_damage(&name).unwrap_or(0.0);
+                let old_dmg = m.held_item.as_deref()
+                    .and_then(weapon_damage).unwrap_or(0.0);
+                if new_dmg > old_dmg {
+                    if let Some(old) = m.held_item.take() {
+                        if m.tags.contains("velors:picked_up_loot") {
+                            events.push(EntityEvent::SpawnItem {
+                                name: old, count: 1,
+                                position: m.position,
+                                velocity: [0.0, 0.2, 0.0],
+                                pickup_delay: 40,
+                                dimension: m.dimension,
+                            });
+                        }
+                    }
+                    m.held_item = Some(name.clone());
+                    m.tags.insert("velors:picked_up_loot".into());
+                    item.dead = true;
+                    events.push(EntityEvent::RemoveItem {
+                        id: item.runtime_id });
+                    events.push(EntityEvent::MobMetadataDirty {
+                        id: m.runtime_id });
+                    break;
+                }
+            }
+        }
+    }
+    let _ = ctx;
+    events
+}
+
 // ---------------------------------------------------------------------------
 // Villager professions / trading / gossip, raids, goal priorities and
 // spawn-cap scaling.
@@ -7016,8 +11627,15 @@ pub struct TradeOffer {
     pub level: u8,
     pub buy: &'static str,
     pub buy_count: i32,
+    /// Second buy item (vanilla: enchanted book = emeralds +
+    /// book, explorer maps = emeralds + compass, …).
+    pub buy_b: Option<&'static str>,
+    pub buy_b_count: i32,
     pub sell: &'static str,
     pub sell_count: i32,
+    /// Rolled enchantment for enchanted book/armour/tool
+    /// offers (name, level), stable per villager.
+    pub enchant: Option<(&'static str, i32)>,
     pub uses: i32,
     pub max_uses: i32,
     pub villager_xp: i32,
@@ -7035,12 +11653,31 @@ impl TradeOffer {
     /// discounts, negative surcharges, never below 1. Simplified
     /// from vanilla's demand + reputation formula.
     pub fn price(&self, reputation: i32) -> i32 {
+        self.price_with_hero(reputation, 0)
+    }
+    /// Bedrock price: demand surcharge
+    /// floor(base * max(0,demand) * multiplier), reputation
+    /// discount floor(max(0,reputation) * multiplier) —
+    /// Bedrock reputation ONLY lowers prices (negative gossip
+    /// does not surcharge, unlike Java) — plus Hero of the
+    /// Village discount 30% + 6.25% per extra level, clamped
+    /// to 1..=64.
+    pub fn price_with_hero(&self, reputation: i32,
+                           hero_level: i32) -> i32 {
         let demand_adj = (self.buy_count as f64
             * self.demand.max(0) as f64
             * self.price_multiplier).floor() as i32;
-        let rep_adj = (-reputation as f64 * self.price_multiplier)
-            .floor() as i32;
-        (self.buy_count + demand_adj + rep_adj).max(1)
+        let rep_adj = (reputation.max(0) as f64
+            * self.price_multiplier).floor() as i32;
+        let hero_adj = if hero_level > 0 {
+            (self.buy_count as f64
+                * (0.30 + 0.0625 * (hero_level - 1) as f64))
+                .floor() as i32
+        } else {
+            0
+        };
+        (self.buy_count + demand_adj - rep_adj - hero_adj)
+            .clamp(1, 64)
     }
 }
 
@@ -7209,6 +11846,24 @@ pub fn trade_table(profession: &str) -> &'static [TradeDef] {
             (5, E, 1, "minecraft:glazed_terracotta", 1, 16, 30),
             (5, E, 1, "minecraft:terracotta", 1, 16, 30),
         ],
+        // Wandering trader: emerald buys only, one use each for
+        // the rare stock (vanilla trader economy).
+        "wandering_trader" => &[
+            (1, E, 1, "minecraft:fern", 1, 8, 1),
+            (1, E, 1, "minecraft:dandelion", 1, 8, 1),
+            (1, E, 3, "minecraft:glowstone", 1, 8, 1),
+            (1, E, 5, "minecraft:packed_ice", 1, 8, 1),
+            (1, E, 1, "minecraft:kelp", 1, 8, 1),
+            (1, E, 5, "minecraft:nautilus_shell", 1, 8, 1),
+            (1, E, 1, "minecraft:birch_sapling", 1, 8, 1),
+            (1, E, 6, "minecraft:blue_ice", 1, 8, 1),
+            // 1.21.50 pale-garden stock (W05).
+            (1, E, 5, "minecraft:pale_oak_sapling", 1, 8, 1),
+            (1, E, 1, "minecraft:closed_eyeblossom", 1, 8, 1),
+            (1, E, 1, "minecraft:open_eyeblossom", 1, 8, 1),
+            (1, E, 1, "minecraft:pale_moss_block", 1, 8, 1),
+            (1, E, 1, "minecraft:pale_hanging_moss", 1, 8, 1),
+        ],
         _ => &[],
     }
 }
@@ -7266,6 +11921,22 @@ pub struct VillagerState {
     /// Once traded with, the profession can never change (vanilla).
     pub locked: bool,
     pub workstation: Option<[i32; 3]>,
+    /// Claimed bed POI (exclusive) and bell/meeting point
+    /// (shared village POI).
+    pub bed: Option<[i32; 3]>,
+    pub bell: Option<[i32; 3]>,
+    pub sleeping: bool,
+    /// Seeds carried for planting (farmer).
+    pub seeds: i32,
+    /// Deterministic per-villager trade randomisation seed
+    /// (enchanted book/armour variants stay stable across
+    /// restocks instead of rerolling).
+    pub trade_seed: u64,
+    /// 072-villager-skins: biome clothing (MARK_VARIANT) and
+    /// base face roll (SKIN_ID), stable per villager.
+    pub biome: crate::packets::VillagerBiome,
+    pub skin_id: i32,
+    pub breed_cooldown_until: u64,
     pub trading_with: Option<i64>,
     pub restocks_today: u8,
     pub last_restock_day: i64,
@@ -7279,7 +11950,11 @@ impl Default for VillagerState {
     fn default() -> Self {
         VillagerState {
             profession: "none", level: 1, xp: 0, offers: Vec::new(),
-            locked: false, workstation: None, trading_with: None,
+            locked: false, workstation: None, bed: None, bell: None,
+            sleeping: false, seeds: 0, trade_seed: 0,
+            biome: crate::packets::VillagerBiome::Plains,
+            skin_id: 0,
+            breed_cooldown_until: 0, trading_with: None,
             restocks_today: 0, last_restock_day: -1, food_level: 0,
             gossips: HashMap::new(), last_gossip_decay_day: -1,
         }
@@ -7295,19 +11970,57 @@ impl VillagerState {
     /// counts of offers that already existed.
     pub fn refresh_offers(&mut self) {
         let old = std::mem::take(&mut self.offers);
+        let seed = self.trade_seed;
         self.offers = trade_table(self.profession).iter()
             .filter(|d| d.0 <= self.level)
             .map(|d| {
-                let uses = old.iter()
+                let prev = old.iter()
                     .find(|o| o.level == d.0 && o.buy == d.1
-                              && o.sell == d.3)
-                    .map(|o| o.uses).unwrap_or(0);
+                              && o.sell == d.3);
+                let uses = prev.map(|o| o.uses).unwrap_or(0);
+                let demand = prev.map(|o| o.demand).unwrap_or(0);
+                // Second buy item + rolled enchantment, stable
+                // per villager via trade_seed (vanilla randomised
+                // enchanted book/armour offers).
+                let (buy_b, buy_b_count) = match d.3 {
+                    "minecraft:enchanted_book" =>
+                        (Some("minecraft:book"), 1),
+                    "minecraft:ocean_explorer_map"
+                    | "minecraft:woodland_explorer_map" =>
+                        (Some("minecraft:compass"), 1),
+                    _ => (None, 0),
+                };
+                let enchant = prev.and_then(|o| o.enchant).or_else(|| {
+                    const ENCHANTS: &[(&str, i32)] = &[
+                        ("mending", 1), ("unbreaking", 3),
+                        ("efficiency", 5), ("sharpness", 5),
+                        ("protection", 4), ("fortune", 3),
+                        ("silk_touch", 1), ("looting", 3),
+                        ("power", 5), ("infinity", 1),
+                    ];
+                    let h = seed ^ (d.0 as u64).wrapping_mul(
+                        0x9E37_79B9_7F4A_7C15)
+                        ^ (d.3.len() as u64);
+                    match d.3 {
+                        "minecraft:enchanted_book" =>
+                            Some(ENCHANTS[(h as usize)
+                                          % ENCHANTS.len()]),
+                        s if s.contains("diamond_")
+                            || s == "minecraft:bow"
+                            || s == "minecraft:crossbow"
+                            || s == "minecraft:fishing_rod" =>
+                            Some(ENCHANTS[(h as usize)
+                                          % ENCHANTS.len()]),
+                        _ => None,
+                    }
+                });
                 TradeOffer {
-                    level: d.0, buy: d.1, buy_count: d.2, sell: d.3,
-                    sell_count: d.4, uses, max_uses: d.5,
+                    level: d.0, buy: d.1, buy_count: d.2,
+                    buy_b, buy_b_count, sell: d.3,
+                    sell_count: d.4, enchant, uses, max_uses: d.5,
                     villager_xp: d.6,
                     price_multiplier: if d.1 == E { 0.05 } else { 0.2 },
-                    demand: 0,
+                    demand,
                 }
             }).collect();
     }
@@ -7359,8 +12072,12 @@ impl VillagerState {
         }
         self.gossips.retain(|_, v| v.iter().any(|x| *x != 0));
     }
-    /// Restock at the job site: at most twice per day (vanilla).
-    /// Returns true when a restock happened.
+    /// Restock at the job site: at most twice per day
+    /// (vanilla). Bedrock also requires a linked bed (not
+    /// sleep); wandering traders are exempt. Demand update is
+    /// vanilla `demand += 2*uses - maxUses` per offer (was
+    /// +1, which made prices climb far too slowly and never
+    /// fall after a quiet day). Returns true on a restock.
     pub fn restock(&mut self, day: i64) -> bool {
         if day != self.last_restock_day {
             self.last_restock_day = day;
@@ -7368,13 +12085,15 @@ impl VillagerState {
         }
         if self.restocks_today >= 2
             || !self.offers.iter().any(|o| o.uses > 0)
+            || (self.profession != "wandering_trader"
+                && self.bed.is_none())
         {
             return false;
         }
         for offer in &mut self.offers {
-            if offer.uses > 0 {
-                offer.demand += 1;
-            }
+            offer.demand = (offer.demand + 2 * offer.uses
+                            - offer.max_uses)
+                .clamp(-offer.max_uses, offer.max_uses * 2);
             offer.uses = 0;
         }
         self.restocks_today += 1;
@@ -7388,9 +12107,85 @@ impl VillagerState {
 pub struct TradeOutcome {
     pub buy: &'static str,
     pub paid: i32,
+    pub buy_b: Option<&'static str>,
+    pub paid_b: i32,
     pub sell: &'static str,
     pub sell_count: i32,
+    pub enchant: Option<(&'static str, i32)>,
     pub leveled_up: bool,
+}
+
+/// Packet-ready trade data for the server's Bedrock
+/// UpdateTrade packet (protocol 766): everything the trade UI
+/// needs, prices already adjusted for demand + reputation.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TradeUiOffer {
+    pub index: usize,
+    pub buy: &'static str,
+    pub buy_count: i32,
+    pub buy_b: Option<&'static str>,
+    pub buy_b_count: i32,
+    pub sell: &'static str,
+    pub sell_count: i32,
+    pub enchant: Option<(&'static str, i32)>,
+    pub uses: i32,
+    pub max_uses: i32,
+    pub out_of_stock: bool,
+    pub villager_xp: i32,
+    pub price_multiplier: f64,
+    pub demand: i32,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct TradeUiData {
+    pub villager_id: i64,
+    pub profession: &'static str,
+    pub level: u8,
+    pub xp: i32,
+    pub reputation: i32,
+    pub offers: Vec<TradeUiOffer>,
+}
+
+/// Trade UI data for `player` interacting with villager `e`,
+/// or None when it cannot trade (baby/nitwit/unemployed/not a
+/// villager). Wandering traders always can.
+pub fn trade_ui_data(e: &Mob, player: i64) -> Option<TradeUiData> {
+    if e.dead || e.baby {
+        return None;
+    }
+    let state = e.villager.as_ref()?;
+    if state.profession == "nitwit" || state.profession == "none" {
+        return None;
+    }
+    let reputation = state.reputation(player);
+    Some(TradeUiData {
+        villager_id: e.runtime_id,
+        profession: state.profession,
+        level: state.level,
+        xp: state.xp,
+        reputation,
+        offers: state.offers.iter().enumerate().map(|(index, o)| {
+            TradeUiOffer {
+                index,
+                buy: o.buy,
+                buy_count: o.price(reputation),
+                buy_b: o.buy_b,
+                buy_b_count: o.buy_b_count,
+                sell: o.sell,
+                sell_count: o.sell_count,
+                enchant: o.enchant,
+                uses: o.uses,
+                max_uses: o.max_uses,
+                out_of_stock: o.is_out_of_stock(),
+                villager_xp: o.villager_xp,
+                price_multiplier: o.price_multiplier,
+                demand: o.demand,
+            }
+        }).collect(),
+    })
+}
+
+pub fn villager_can_trade(e: &Mob) -> bool {
+    trade_ui_data(e, 0).is_some()
 }
 
 /// Execute offer `index` for `player` (inventory checks/charges
@@ -7405,8 +12200,9 @@ pub fn execute_trade(state: &mut VillagerState, index: usize,
     }
     let paid = offer.price(reputation);
     offer.uses += 1;
-    let (buy, sell, sell_count, xp) =
-        (offer.buy, offer.sell, offer.sell_count, offer.villager_xp);
+    let (buy, buy_b, paid_b, sell, sell_count, enchant, xp) = (
+        offer.buy, offer.buy_b, offer.buy_b_count, offer.sell,
+        offer.sell_count, offer.enchant, offer.villager_xp);
     state.locked = true;
     state.xp += xp;
     // Horizon: REPUTATION_CHANGE_PER_TRADE = 2.
@@ -7417,7 +12213,10 @@ pub fn execute_trade(state: &mut VillagerState, index: usize,
         state.level = new_level;
         state.refresh_offers();
     }
-    Some(TradeOutcome { buy, paid, sell, sell_count, leveled_up })
+    Some(TradeOutcome {
+        buy, paid, buy_b, paid_b, sell, sell_count, enchant,
+        leveled_up,
+    })
 }
 
 /// Villager daily activity (Horizon `activity_at`, vanilla
@@ -7577,7 +12376,9 @@ impl Raid {
         self.status != RaidStatus::Ongoing
     }
     fn has_bonus_wave(&self) -> bool {
-        self.omen_level > 1
+        // Bedrock raid (072-wiki W69): waves 3/5/7 by difficulty
+        // only; omen level adds NO bonus wave (Java rule removed).
+        false
     }
     fn has_more_waves(&self) -> bool {
         if self.has_bonus_wave() {
@@ -7593,15 +12394,10 @@ impl Raid {
             .clamp(0, RAID_MAX_OMEN_LEVEL);
         self.groups_spawned == 0
     }
-    /// Leader gear enchant odds by omen level (vanilla).
+    /// Bedrock: omen level does not change enchant odds
+    /// (Java rule removed, 072-wiki W69).
     pub fn enchant_odds(&self) -> f64 {
-        match self.omen_level {
-            2 => 0.1,
-            3 => 0.25,
-            4 => 0.5,
-            5 => 0.75,
-            _ => 0.0,
-        }
+        0.0
     }
     pub fn add_hero(&mut self, player: i64) {
         if !self.heroes.contains(&player) {
@@ -7861,21 +12657,30 @@ impl Goal {
     /// in `mob_ai` follows this table.
     pub fn priority(&self) -> i32 {
         match self {
+            Goal::Float => 0,
             Goal::Flee => 1,
             Goal::Panic => 2,
             Goal::Fuse => 3,
             Goal::Combat => 4,
             Goal::Love => 5,
             Goal::Tempt => 6,
+            Goal::Follow => 6,
             Goal::Wander => 7,
-            Goal::Idle => 8,
+            Goal::Sleep => 7,
+            Goal::LookAt => 8,
+            Goal::Idle => 9,
         }
     }
     pub fn flags(&self) -> u8 {
+        // MOVE goals no longer lock LOOK, so the concurrent
+        // LookAt goal can track a player/target while moving
+        // (vanilla runs float+look+move simultaneously).
         match self {
-            Goal::Idle => GOAL_LOOK,
-            Goal::Combat => GOAL_MOVE | GOAL_LOOK | GOAL_TARGET,
-            _ => GOAL_MOVE | GOAL_LOOK,
+            Goal::Idle | Goal::LookAt => GOAL_LOOK,
+            Goal::Float => GOAL_JUMP,
+            Goal::Combat => GOAL_MOVE | GOAL_TARGET,
+            Goal::Fuse | Goal::Sleep => GOAL_MOVE | GOAL_LOOK,
+            _ => GOAL_MOVE,
         }
     }
 }
@@ -8108,6 +12913,77 @@ mod tests {
     }
 
     #[test]
+    fn mob_ai_071_targeting_graze_repellent_and_circle() {
+        let world = FlatWorld::new();
+        // 1) Zombie hunts the NEAREST villager, not the first in
+        // slice/grid order (far villager deliberately first).
+        let mut mobs = vec![
+            spawn_mob(10, "villager", [20.5, 64.0, 0.5], 0,
+                      false, false, None, None),
+            spawn_mob(11, "villager", [5.5, 64.0, 0.5], 0,
+                      false, false, None, None),
+            spawn_mob(12, "zombie", [0.5, 64.0, 0.5], 0,
+                      false, false, None, None),
+        ];
+        run_ticks(&mut mobs, &world, &[], 0, 1);
+        assert_eq!(mobs[2].target, Some(TargetRef::Mob(11)),
+                   "zombie picked nearest villager");
+        // 2) Skeleton skull halves skeleton detection (Horizon
+        // visibility): player at 12 blocks is unseen with the
+        // skull (range 16 -> 8), seen without it.
+        let mut player = PlayerView::new(1, [12.5, 64.0, 0.5]);
+        player.armor[0] = Some("minecraft:skeleton_skull".into());
+        let mut skel = vec![spawn_mob(2, "skeleton",
+            [0.5, 64.0, 0.5], 0, false, false, None, None)];
+        run_ticks(&mut skel, &world, &[player.clone()], 0, 5);
+        assert_eq!(skel[0].target, None,
+                   "skull fooled the skeleton at 12 blocks");
+        player.armor[0] = None;
+        let mut skel2 = vec![spawn_mob(3, "skeleton",
+            [0.5, 64.0, 0.5], 0, false, false, None, None)];
+        run_ticks(&mut skel2, &world, &[player], 0, 5);
+        assert_eq!(skel2[0].target, Some(TargetRef::Player(1)));
+        // 3) Cow grazes head-down on grass (brain memory + pitch).
+        let mut cow = vec![spawn_mob(4, "cow", [0.5, 64.0, 0.5],
+                                     0, false, false, None, None)];
+        cow[0].on_ground = true;
+        let mut grazed = false;
+        for t in 0..1200u64 {
+            let ctx = night_ctx(t);
+            tick_mobs(&mut cow, &world, &[], &ctx, 0.05);
+            if cow[0].brain.has("grazing", t) && cow[0].pitch > 20.0 {
+                grazed = true;
+                break;
+            }
+        }
+        assert!(grazed, "cow grazed head-down on grass");
+        // 4) Piglin repellent flee persists between scans: seed
+        // the memory, it must keep fleeing on non-scan ticks.
+        let mut piglin = vec![spawn_mob(5, "piglin",
+            [0.5, 64.0, 0.5], 0, false, false, None, None)];
+        piglin[0].brain.set("repellent", None, Some([3.5, 64.0, 0.5]),
+                            100, 40);
+        let start_x = piglin[0].position[0];
+        run_ticks(&mut piglin, &world, &[], 101, 20);
+        assert!(piglin[0].position[0] < start_x - 0.5,
+                "piglin kept fleeing soul fire: {} -> {}",
+                start_x, piglin[0].position[0]);
+        // 5) Melee zombie circles during attack cooldown instead
+        // of standing frozen at reach.
+        let player = PlayerView::new(1, [1.5, 64.0, 0.5]);
+        let mut zombie = vec![spawn_mob(6, "zombie",
+            [0.5, 64.0, 0.5], 0, false, false, None, None)];
+        zombie[0].target = Some(TargetRef::Player(1));
+        zombie[0].target_last_seen = 0;
+        zombie[0].attack_cooldown = 18;
+        let before = zombie[0].position;
+        run_ticks(&mut zombie, &world, &[player], 0, 10);
+        assert!(dist(zombie[0].position, before) > 0.15,
+                "zombie circled during cooldown: {:?} -> {:?}",
+                before, zombie[0].position);
+    }
+
+    #[test]
     fn mob_defs_exact_count_and_values() {
         assert_eq!(MOB_DEFS.len(), 81);
         let z = mob_def("zombie").unwrap();
@@ -8178,6 +13054,92 @@ mod tests {
     }
 
     #[test]
+    fn creeper_keeps_swelling_in_3_to_7_band_and_defuses_beyond() {
+        // Vanilla SwellGoal: prime <3, keep swelling to 7,
+        // defuse 1/tick beyond 7 with metadata resent.
+        let world = FlatWorld::new();
+        let mut mobs = vec![spawn_mob(2, "creeper", [0.5, 64.0, 0.5], 0,
+                                      false, false, None, None)];
+        let near = PlayerView::new(1, [2.5, 64.0, 0.5]);
+        run_ticks(&mut mobs, &world, &[near], 0, 5);
+        assert!(mobs[0].fuse >= 4, "primed: {}", mobs[0].fuse);
+        // Player backpedals to 5 blocks: fuse must KEEP growing
+        // (old code defused here, so it never exploded).
+        let mid = PlayerView::new(1, [5.5, 64.0, 0.5]);
+        let ev = run_ticks(&mut mobs, &world, &[mid], 5, 10);
+        assert!(mobs[0].fuse >= 14,
+                "keeps swelling at 5 blocks: {}", mobs[0].fuse);
+        assert!(ev.iter().any(|e| matches!(e,
+            EntityEvent::MobMetadataDirty { .. })),
+            "swell metadata resent every tick");
+        let meta = metadata_map(&mob_metadata_bytes(&mobs[0]));
+        for k in [19u64, 20, 21] {
+            assert!(meta.contains_key(&k), "swell key {}", k);
+        }
+        // Beyond 7: defuse 1/tick, no explosion.
+        let far = PlayerView::new(1, [12.5, 64.0, 0.5]);
+        let before = mobs[0].fuse;
+        run_ticks(&mut mobs, &world, &[far], 15, 5);
+        assert!(mobs[0].fuse < before && !mobs[0].dead,
+                "defusing beyond 7: {} -> {}", before, mobs[0].fuse);
+    }
+
+    #[test]
+    fn explosion_wall_blocks_damage_and_vanilla_maxima() {
+        // Point-blank maxima by difficulty (Bedrock wiki).
+        assert!((explosion_damage(3.0, 0.0, 1.0, 1) - 22.5).abs() < 0.01);
+        assert!((explosion_damage(3.0, 0.0, 1.0, 2) - 43.0).abs() < 0.01);
+        assert!((explosion_damage(3.0, 0.0, 1.0, 3) - 64.5).abs() < 0.01);
+        assert_eq!(explosion_damage(3.0, 6.0, 1.0, 2), 0.0);
+        assert_eq!(explosion_damage(3.0, 1.0, 0.0, 2), 0.0);
+        // Stone wall between explosion and player: exposure 0,
+        // no damage (old code: only obsidian/water shielded).
+        let mut world = FlatWorld::new();
+        for z in -3..=3 {
+            for y in 63..=67 {
+                world.walls.insert((3, y, z));
+            }
+        }
+        let player = PlayerView::new(1, [5.5, 64.0, 0.5]);
+        let ctx = night_ctx(0);
+        let mut rng = Rng::new(7);
+        let ev = explode(&mut [], &[player.clone()], &world,
+                         [0.5, 64.0, 0.5], 3.0, 0, false, None,
+                         &ctx, &mut rng);
+        assert!(!ev.iter().any(|e| matches!(e,
+            EntityEvent::PlayerDamage { .. })),
+            "wall fully shields: {:?}", ev.len());
+        // Same setup, no wall: damage lands.
+        let open = FlatWorld::new();
+        let ev = explode(&mut [], &[player], &open,
+                         [0.5, 64.0, 0.5], 3.0, 0, false, None,
+                         &ctx, &mut rng);
+        assert!(ev.iter().any(|e| matches!(e,
+            EntityEvent::PlayerDamage { amount, .. }
+            if *amount > 1.0 && *amount < 43.0)),
+            "open ground damage in vanilla range");
+    }
+
+    #[test]
+    fn environmental_damage_matches_vanilla_table() {
+        assert_eq!(env_damage_spec("lava"), Some((4.0, 10, 300)));
+        assert_eq!(env_damage_spec("fire"), Some((1.0, 20, 0)));
+        assert_eq!(env_damage_spec("magma"), Some((1.0, 20, 0)));
+        assert_eq!(env_damage_spec("campfire"), Some((1.0, 20, 160)));
+        assert_eq!(env_damage_spec("soul_campfire"),
+                   Some((2.0, 20, 160)));
+        assert_eq!(env_damage_spec("cactus"), Some((1.0, 10, 0)));
+        // Fall: ceil(dist-3), landing reductions, immunities.
+        assert_eq!(mob_fall_damage("zombie", 3.0, "minecraft:stone"), 0.0);
+        assert_eq!(mob_fall_damage("zombie", 4.0, "minecraft:stone"), 1.0);
+        assert_eq!(mob_fall_damage("zombie", 10.0, "minecraft:stone"), 7.0);
+        assert_eq!(mob_fall_damage("zombie", 10.0, "minecraft:hay_block"), 2.0);
+        assert_eq!(mob_fall_damage("zombie", 10.0, "minecraft:water"), 0.0);
+        assert_eq!(mob_fall_damage("chicken", 50.0, "minecraft:stone"), 0.0);
+        assert_eq!(mob_fall_damage("spider", 10.0, "minecraft:stone"), 7.0);
+    }
+
+    #[test]
     fn skeleton_shoot_cooldown() {
         let world = FlatWorld::new();
         let player = PlayerView::new(1, [10.5, 64.0, 0.5]);
@@ -8186,13 +13148,22 @@ mod tests {
         let count_arrows = |evs: &[EntityEvent]| evs.iter().filter(|e|
             matches!(e, EntityEvent::SpawnProjectile { kind, .. }
                      if kind == "minecraft:arrow")).count();
-        let first = run_ticks(&mut mobs, &world, &[player.clone()], 0, 1);
-        assert_eq!(count_arrows(&first), 1, "shoots immediately in range");
-        assert_eq!(mobs[0].shoot_cooldown, 40);
-        let quiet = run_ticks(&mut mobs, &world, &[player.clone()], 1, 20);
+        // Vanilla: 20-tick bow draw first (no instant shot on
+        // sight), using-item metadata while drawing.
+        let first = run_ticks(&mut mobs, &world, &[player.clone()], 0, 10);
+        assert_eq!(count_arrows(&first), 0, "still drawing the bow");
+        assert!(mobs[0].charge > 0, "draw timer running");
+        let meta = metadata_map(&mob_metadata_bytes(&mobs[0]));
+        assert!(meta.contains_key(&25), "using-item key while drawing");
+        let shot = run_ticks(&mut mobs, &world, &[player.clone()], 10, 15);
+        assert_eq!(count_arrows(&shot), 1, "shoots after full draw");
+        assert_eq!(mobs[0].charge, 0, "bow lowered after shot");
+        // 40-tick cycle incl. draw on normal: next shot ~40
+        // ticks after the first, not immediately.
+        let quiet = run_ticks(&mut mobs, &world, &[player.clone()], 25, 20);
         assert_eq!(count_arrows(&quiet), 0, "cooldown suppresses shots");
-        let later = run_ticks(&mut mobs, &world, &[player], 21, 25);
-        assert_eq!(count_arrows(&later), 1, "shoots again after 40 ticks");
+        let later = run_ticks(&mut mobs, &world, &[player], 45, 25);
+        assert_eq!(count_arrows(&later), 1, "shoots again on cycle");
     }
 
     fn metadata_map(bytes: &[u8]) -> HashMap<u64, (u64, Vec<u8>)> {
@@ -8637,15 +13608,17 @@ mod tests {
         let player = PlayerView::new(1, [12.5, 64.0, 0.5]);
         let mut pillager = vec![spawn_mob(8, "pillager",
             [0.5, 64.0, 0.5], 0, false, false, None, None)];
+        // Crossbow charge 25 ticks before the shot (vanilla).
         let events = run_ticks(&mut pillager, &flat,
-                               &[player.clone()], 0, 5);
+                               &[player.clone()], 0, 40);
         assert!(events.iter().any(|e| matches!(e,
             EntityEvent::SpawnProjectile { kind, damage, .. }
             if kind == "minecraft:arrow" && *damage >= 4.0)),
             "pillager crossbow shot");
         let mut stray = vec![spawn_mob(9, "stray",
             [0.5, 64.0, 0.5], 0, false, false, None, None)];
-        let events = run_ticks(&mut stray, &flat, &[player], 0, 5);
+        // Bow draw 20 ticks before the shot (vanilla).
+        let events = run_ticks(&mut stray, &flat, &[player], 0, 30);
         assert!(events.iter().any(|e| matches!(e,
             EntityEvent::SpawnProjectile { effect, .. }
             if effect.as_ref().map(|(n, _, _)| n.as_str())
@@ -8862,6 +13835,9 @@ mod tests {
         }
         assert!(execute_trade(&mut v, 0, 42).is_none(),
                 "out of stock at max_uses");
+        // Bedrock: no linked bed = no restock (wave-2 lane B).
+        assert!(!v.restock(1), "bedless villager never restocks");
+        v.bed = Some([0, 64, 0]);
         assert!(v.restock(1));
         assert_eq!(v.offers[0].uses, 0);
         assert!(v.offers[0].demand > 0, "demand rises on restock");
@@ -8935,7 +13911,7 @@ mod tests {
         assert_eq!(raid.enchant_odds(), 0.0);
         raid.absorb_omen(4);
         assert_eq!(raid.omen_level, 5, "omen clamps at 5");
-        assert_eq!(raid.enchant_odds(), 0.75);
+        assert_eq!(raid.enchant_odds(), 0.0); // Bedrock W69
         // wave 1 normal: pillagers only (4 + 0..1), first leads
         let wave1 = raid.compose_wave(1, false, &mut rng);
         assert!((4..=5).contains(&wave1.len()), "{:?}", wave1);
@@ -8974,7 +13950,7 @@ mod tests {
         assert_eq!(waves, 5, "normal raid waves");
         assert!(victory);
         assert_eq!(raid.status, RaidStatus::Victory);
-        // omen 2 -> bonus wave (6 spawns on normal)
+        // omen 2 -> still 5 waves on normal (Bedrock W69)
         let mut raid = Raid::new([0, 64, 0], 0, 2, 0);
         raid.absorb_omen(1);
         let mut waves = 0;
@@ -8988,7 +13964,7 @@ mod tests {
                 break;
             }
         }
-        assert_eq!(waves, 6, "bonus wave with omen > 1");
+        assert_eq!(waves, 5, "Bedrock: no bonus wave (W69)");
         // no villagers left -> loss; peaceful -> stopped
         let mut raid = Raid::new([0, 64, 0], 0, 2, 0);
         raid.groups_spawned = 1;
@@ -9023,8 +13999,12 @@ mod tests {
     fn goal_priorities_and_spawn_caps() {
         assert!(Goal::Flee.priority() < Goal::Panic.priority());
         assert!(Goal::Combat.priority() < Goal::Wander.priority());
-        assert_eq!(Goal::Combat.flags(),
-                   GOAL_MOVE | GOAL_LOOK | GOAL_TARGET);
+        // Combat locks MOVE+TARGET; LOOK stays free for the
+        // concurrent LookAt goal (vanilla runs them together).
+        assert_eq!(Goal::Combat.flags(), GOAL_MOVE | GOAL_TARGET);
+        assert_eq!(Goal::LookAt.flags(), GOAL_LOOK);
+        assert_eq!(Goal::Float.flags(), GOAL_JUMP);
+        assert_eq!(Goal::Float.priority(), 0);
         let villager = goal_priorities("villager");
         assert_eq!(villager[0], (0, "float"));
         assert!(villager.iter().any(|(_, n)| *n == "work_at_job_site"));
@@ -9339,4 +14319,804 @@ mod tests {
             }
         }
     }
+    // ---- 0.7.0 mob AI / death ----
+
+    struct BlockWorld {
+        blocks: HashMap<(i32, i32, i32), &'static str>,
+    }
+    impl BlockWorld {
+        fn new(blocks: &[((i32, i32, i32), &'static str)]) -> Self {
+            BlockWorld { blocks: blocks.iter().copied().collect() }
+        }
+    }
+    impl BlockAccess for BlockWorld {
+        fn block_name(&self, x: i32, y: i32, z: i32, _dim: i32)
+            -> Cow<'_, str>
+        {
+            if let Some(b) = self.blocks.get(&(x, y, z)) {
+                return Cow::Borrowed(b);
+            }
+            if y < 63 {
+                Cow::Borrowed("minecraft:dirt")
+            } else if y == 63 {
+                Cow::Borrowed("minecraft:grass_block")
+            } else {
+                Cow::Borrowed("minecraft:air")
+            }
+        }
+        fn surface_height(&self, _x: i32, _z: i32, _dim: i32) -> i32 {
+            63
+        }
+    }
+
+    fn count_actor_event(events: &[EntityEvent], code: u8) -> usize {
+        events.iter().filter(|e| matches!(e,
+            EntityEvent::ActorEvent { event, .. } if *event == code))
+            .count()
+    }
+
+    #[test]
+    fn death_sequence_corpse_20_ticks() {
+        let world = FlatWorld::new();
+        let ctx = night_ctx(100);
+        let mut pig = spawn_mob(2, "pig", [0.5, 64.0, 0.5], 0,
+                                false, false, None, None);
+        let (_, events) = damage_mob(
+            &mut pig, 50.0, Some(TargetRef::Player(1)), "melee",
+            Some((0.4, 0.0)), &ctx, None);
+        assert!(pig.dead && pig.is_corpse() && !pig.is_removable());
+        assert_eq!(pig.health, 0.0);
+        assert_eq!(pig.health_sync(), (0.0, 0.0, 10.0));
+        assert_eq!(count_actor_event(&events, 3), 1,
+                   "death event exactly once");
+        assert_eq!(events.iter().filter(|e| matches!(e,
+            EntityEvent::MobHurt { .. })).count(), 1);
+        assert!(!events.iter().any(|e| matches!(e,
+            EntityEvent::RemoveMob { .. })),
+            "no same-tick RemoveMob: corpse must animate");
+        assert!(events.iter().any(|e| matches!(e,
+            EntityEvent::SpawnItem { .. })), "drops at death");
+        assert!(events.iter().any(|e| matches!(e,
+            EntityEvent::MobDied { .. })));
+        // Corpse cannot be damaged again.
+        let (dealt, ev) = damage_mob(&mut pig, 5.0,
+            Some(TargetRef::Player(1)), "melee", None, &ctx, None);
+        assert_eq!(dealt, 0.0);
+        assert!(ev.is_empty());
+        // 19 corpse ticks: still present, no removal.
+        let mut mobs = vec![pig];
+        let ev = run_ticks(&mut mobs, &world, &[], 101, 19);
+        assert!(!ev.iter().any(|e| matches!(e,
+            EntityEvent::RemoveMob { .. })));
+        assert!(mobs[0].is_corpse());
+        // Tick 20: poof + RemoveMob exactly once.
+        let ev = run_ticks(&mut mobs, &world, &[], 120, 1);
+        assert_eq!(ev.iter().filter(|e| matches!(e,
+            EntityEvent::RemoveMob { .. })).count(), 1);
+        assert!(ev.iter().any(|e| matches!(e,
+            EntityEvent::Particle { .. })), "death poof");
+        assert!(mobs[0].is_removable());
+        let ev = run_ticks(&mut mobs, &world, &[], 121, 5);
+        assert!(!ev.iter().any(|e| matches!(e,
+            EntityEvent::RemoveMob { .. })), "removal only once");
+    }
+
+    #[test]
+    fn hurt_dedup_and_health_sync() {
+        let ctx = night_ctx(100);
+        let mut pig = spawn_mob(2, "pig", [0.5, 64.0, 0.5], 0,
+                                false, false, None, None);
+        let (_, events) = damage_mob(&mut pig, 4.0,
+            Some(TargetRef::Player(1)), "melee", None, &ctx, None);
+        assert_eq!(events.iter().filter(|e| matches!(e,
+            EntityEvent::MobHurt { .. })).count(), 1);
+        assert_eq!(count_actor_event(&events, 2), 0,
+                   "duplicate ActorEvent 2 gone");
+        assert_eq!(pig.health_sync(), (0.0, 6.0, 10.0));
+        assert!(pig.attribute_sync().iter().any(|(n, _, cur, max)|
+            *n == "minecraft:health" && *cur == 6.0 && *max == 10.0));
+        assert!(pig.brain.has("hurt_by", 100));
+    }
+
+    #[test]
+    fn mob_melee_knockback_and_brain_targets() {
+        let world = FlatWorld::new();
+        let mut zombie = spawn_mob(10, "zombie", [0.5, 64.0, 0.5],
+                                   0, false, false, None, None);
+        let villager = spawn_mob(11, "villager", [1.5, 64.0, 0.5],
+                                 0, false, false, None, None);
+        zombie.target = Some(TargetRef::Mob(11));
+        let mut mobs = vec![zombie, villager];
+        let events = run_ticks(&mut mobs, &world, &[], 100, 30);
+        assert!(events.iter().any(|e| matches!(e,
+            EntityEvent::MobDamage { knockback: Some(_), .. })),
+            "mob-on-mob melee carries knockback");
+        assert!(mobs[0].brain.has("attack_target", 129)
+                || mobs[0].brain.has("walk_target", 129));
+    }
+
+    #[test]
+    fn float_goal_runs_concurrently() {
+        let world = FlatWorld { walls: HashSet::new(), water: true };
+        let pig = spawn_mob(2, "pig", [0.5, 64.0, 0.5], 0,
+                            false, false, None, None);
+        let player = PlayerView::new(1, [3.5, 64.0, 0.5]);
+        let mut mobs = vec![pig];
+        run_ticks(&mut mobs, &world, &[player], 100, 3);
+        assert!(mobs[0].selector.is_running(Goal::Float),
+                "land mob in water runs FloatGoal: {:?}",
+                mobs[0].selector.running);
+    }
+
+    #[test]
+    fn goal_selector_real_can_continue() {
+        let mut sel = GoalSelector::default();
+        let fuse = GoalCandidate {
+            goal: Goal::Fuse, priority: 3,
+            flags: Goal::Fuse.flags(), interruptable: false,
+            can_use: true, can_continue: true,
+        };
+        sel.tick(&[fuse]);
+        assert!(sel.is_running(Goal::Fuse));
+        // Wander cannot pre-empt a continuing fuse.
+        let wander = GoalCandidate {
+            goal: Goal::Wander, priority: 7,
+            flags: Goal::Wander.flags(), interruptable: true,
+            can_use: true, can_continue: true,
+        };
+        sel.tick(&[GoalCandidate { can_continue: true, ..fuse },
+                   wander]);
+        assert!(sel.is_running(Goal::Fuse));
+        assert!(!sel.is_running(Goal::Wander));
+        // Fuse defused: it stops and wander starts (previously
+        // running goals were fed can_continue=true forever).
+        sel.tick(&[GoalCandidate { can_use: false,
+                                   can_continue: false, ..fuse },
+                   wander]);
+        assert!(!sel.is_running(Goal::Fuse));
+        assert!(sel.is_running(Goal::Wander));
+    }
+
+    #[test]
+    fn villager_poi_claim_exclusive_and_sleep() {
+        let world = BlockWorld::new(&[
+            ((1, 64, 0), "minecraft:white_bed"),
+            ((4, 64, 0), "minecraft:bell"),
+            ((0, 64, 3), "minecraft:composter"),
+        ]);
+        let v1 = spawn_mob(20, "villager", [0.5, 64.0, 0.5], 0,
+                           false, false, None, None);
+        let v2 = spawn_mob(21, "villager", [2.5, 64.0, 0.5], 0,
+                           false, false, None, None);
+        let mut mobs = vec![v1, v2];
+        // Rest time (night ctx): claim POIs, go to bed, sleep.
+        run_ticks(&mut mobs, &world, &[], 100, 300);
+        let beds: Vec<_> = mobs.iter()
+            .filter_map(|m| m.villager.as_ref().and_then(|v| v.bed))
+            .collect();
+        assert!(!beds.is_empty(), "a villager claimed the bed");
+        assert!(beds.len() == 1
+                || beds[0] != beds[1],
+                "bed claim is exclusive: {beds:?}");
+        assert!(mobs.iter().any(|m| m.villager.as_ref()
+            .map(|v| v.sleeping).unwrap_or(false)),
+            "villager sleeps in claimed bed at rest");
+        assert!(mobs.iter().any(|m| m.villager.as_ref()
+            .map(|v| v.bell.is_some()).unwrap_or(false)),
+            "bell meeting point claimed");
+    }
+
+    #[test]
+    fn farmer_harvests_and_trade_ui_data() {
+        let world = BlockWorld::new(&[
+            ((1, 64, 0), "minecraft:wheat"),
+            ((1, 63, 0), "minecraft:farmland"),
+        ]);
+        let mut farmer = spawn_mob(30, "villager", [0.5, 64.0, 0.5],
+                                   0, false, false, None, None);
+        farmer.villager = Some(VillagerState::new("farmer"));
+        let mut mobs = vec![farmer];
+        for t in 0..200u64 {
+            let ctx = TickContext {
+                tick: 100 + t, time_of_day: 3000,
+                ..Default::default()
+            };
+            tick_mobs(&mut mobs, &world, &[], &ctx, 0.05);
+        }
+        let state = mobs[0].villager.as_ref().unwrap();
+        assert!(state.food_level > 0 || state.seeds > 0,
+                "farmer harvested: food {} seeds {}",
+                state.food_level, state.seeds);
+        // Trade UI data: second buy + enchant on book offer.
+        let mut lib = spawn_mob(31, "villager", [0.5, 64.0, 0.5],
+                                0, false, false, None, None);
+        let mut state = VillagerState::new("librarian");
+        state.level = 5;
+        state.trade_seed = 42;
+        state.refresh_offers();
+        lib.villager = Some(state);
+        let ui = trade_ui_data(&lib, 7).expect("trade data");
+        let book = ui.offers.iter()
+            .find(|o| o.sell == "minecraft:enchanted_book")
+            .expect("enchanted book offer");
+        assert_eq!(book.buy_b, Some("minecraft:book"));
+        assert!(book.enchant.is_some());
+        let idx = book.index;
+        let outcome = execute_trade(
+            lib.villager.as_mut().unwrap(), idx, 7).unwrap();
+        assert_eq!(outcome.buy_b, Some("minecraft:book"));
+        assert_eq!(outcome.paid_b, 1);
+        assert!(outcome.enchant.is_some());
+    }
+
+    #[test]
+    fn tame_owner_sit_follow_and_horse_mount() {
+        let ctx = night_ctx(100);
+        let mut wolf = spawn_mob(40, "wolf", [0.5, 64.0, 0.5], 0,
+                                 false, false, None, None);
+        let mut player = PlayerView::new(9, [1.5, 64.0, 0.5]);
+        player.held_item = Some("minecraft:bone".into());
+        for _ in 0..60 {
+            if wolf.owner.is_some() {
+                break;
+            }
+            interact_mob(&mut wolf, &player, &ctx);
+        }
+        assert_eq!(wolf.owner, Some(9), "wolf tamed with owner");
+        assert!(wolf.sitting, "tamed wolf sits");
+        assert_eq!(wolf.max_health, 40.0);
+        // Empty-hand interact toggles sit.
+        player.held_item = None;
+        interact_mob(&mut wolf, &player, &ctx);
+        assert!(!wolf.sitting);
+        // Follow-owner teleport when left far behind.
+        wolf.position = [40.5, 64.0, 0.5];
+        let world = FlatWorld::new();
+        let mut mobs = vec![wolf];
+        run_ticks(&mut mobs, &world, &[player.clone()], 200, 3);
+        assert!(dist(mobs[0].position, player.position) < 4.0,
+                "wolf teleported to owner: {:?}",
+                mobs[0].position);
+        // Horse breaking + saddle + mount.
+        let mut horse = spawn_mob(41, "horse", [0.5, 64.0, 0.5],
+                                  0, false, false, None, None);
+        assert!(horse.max_health >= 15.0
+                && horse.max_health <= 30.0);
+        player.held_item = None;
+        for _ in 0..80 {
+            if horse.owner.is_some() {
+                break;
+            }
+            interact_mob(&mut horse, &player, &ctx);
+        }
+        assert_eq!(horse.owner, Some(9), "horse broken");
+        player.held_item = Some("minecraft:saddle".into());
+        interact_mob(&mut horse, &player, &ctx);
+        assert!(horse.saddled);
+        player.held_item = None;
+        let (_, events) = interact_mob(&mut horse, &player, &ctx);
+        assert_eq!(horse.rider_id, Some(9));
+        assert!(events.iter().any(|e| matches!(e,
+            EntityEvent::Message { text, .. }
+            if text.starts_with("velors:mount:"))));
+    }
+
+    #[test]
+    fn conversions_zombify_drown_cure_lightning() {
+        let world = FlatWorld::new();
+        // Piglin in the overworld zombifies after 15s.
+        let piglin = spawn_mob(50, "piglin", [0.5, 64.0, 0.5], 0,
+                               false, false, None, None);
+        let mut mobs = vec![piglin];
+        let events = run_ticks(&mut mobs, &world, &[], 100, 320);
+        assert!(events.iter().any(|e| matches!(e,
+            EntityEvent::SpawnMob { kind, .. }
+            if kind == "minecraft:zombified_piglin")),
+            "piglin zombified");
+        // Zombie submerged drowns after 30s.
+        let wet = FlatWorld { walls: HashSet::new(), water: true };
+        let zombie = spawn_mob(51, "zombie", [0.5, 64.0, 0.5], 0,
+                               false, false, None, None);
+        let mut mobs = vec![zombie];
+        // 600 submerged ticks; surface bobbing pauses the
+        // timer, so allow extra wall-clock ticks.
+        let events = run_ticks(&mut mobs, &wet, &[], 100, 900);
+        assert!(events.iter().any(|e| matches!(e,
+            EntityEvent::SpawnMob { kind, .. }
+            if kind == "minecraft:drowned")), "zombie drowned");
+        // Curing: weakness + golden apple, timer expiry.
+        let ctx = night_ctx(100);
+        let mut zv = spawn_mob(52, "zombie_villager",
+                               [0.5, 64.0, 0.5], 0, false, false,
+                               None, None);
+        apply_mob_effect(&mut zv, "weakness", 600, &ctx);
+        let mut player = PlayerView::new(9, [1.5, 64.0, 0.5]);
+        player.held_item = Some("minecraft:golden_apple".into());
+        let (ok, _) = interact_mob(&mut zv, &player, &ctx);
+        assert!(ok && zv.conversion_ticks > 0, "curing started");
+        zv.brain.set("curing", None, Some(zv.position), 100, 2);
+        let mut mobs = vec![zv];
+        let events = run_ticks(&mut mobs, &world, &[], 200, 10);
+        assert!(events.iter().any(|e| matches!(e,
+            EntityEvent::SpawnMob { kind, .. }
+            if kind == "minecraft:villager")), "cured villager");
+        // Lightning conversions.
+        let mut pig = spawn_mob(53, "pig", [0.5, 64.0, 0.5], 0,
+                                false, false, None, None);
+        let events = lightning_strike_mob(&mut pig);
+        assert!(events.iter().any(|e| matches!(e,
+            EntityEvent::SpawnMob { kind, .. }
+            if kind == "minecraft:zombified_piglin")));
+        let mut creeper = spawn_mob(54, "creeper", [0.5, 64.0, 0.5],
+                                    0, false, false, None, None);
+        lightning_strike_mob(&mut creeper);
+        assert!(creeper.charged);
+    }
+
+    #[test]
+    fn patrol_trader_and_loot_pickup() {
+        let world = FlatWorld::new();
+        let ctx = TickContext { tick: 100, time_of_day: 3000,
+                                ..Default::default() };
+        let player = PlayerView::new(9, [0.5, 64.0, 0.5]);
+        let mut rng = Rng::new(7);
+        let mut next = 1000i64;
+        let mut alloc = || { next += 1; next };
+        let patrol = patrol_spawn(&[player.clone()], &world, &ctx,
+                                  &mut rng, &mut alloc, true);
+        assert!(patrol.len() >= 2, "patrol members: {}",
+                patrol.len());
+        assert!(patrol.iter().any(|m|
+            m.tags.contains(RAID_LEADER_TAG)
+            && m.armor[0].is_some()), "captain with banner");
+        assert!(patrol.iter().all(|m|
+            m.tags.contains("velors:patrol")));
+        let trader = wandering_trader_spawn(
+            &[player], &world, &ctx, &mut rng, &mut alloc, true);
+        assert_eq!(trader.len(), 3);
+        assert!(trade_ui_data(&trader[0], 9).is_some());
+        // Loot pickup: geared zombie upgrades its weapon.
+        let mut zombie = spawn_mob(60, "zombie", [0.5, 64.0, 0.5],
+                                   0, false, false, None, None);
+        zombie.can_pick_up_loot = true;
+        zombie.held_item = None;
+        let mut mobs = vec![zombie];
+        let mut items = vec![ItemEntity::new(
+            61, ItemStack::new("minecraft:iron_sword", 1, 0),
+            [0.5, 64.0, 0.5], [0.0; 3], 0, 0)];
+        let events = mob_loot_pickup(&mut mobs, &mut items, &ctx);
+        assert_eq!(mobs[0].held_item.as_deref(),
+                   Some("minecraft:iron_sword"));
+        assert!(items[0].dead);
+        assert!(events.iter().any(|e| matches!(e,
+            EntityEvent::RemoveItem { .. })));
+    }
+
+    #[test]
+    fn gossip_share_witness_and_hurt() {
+        let mut v1 = spawn_mob(70, "villager", [0.5, 64.0, 0.5], 0,
+                               false, false, None, None);
+        let v2 = spawn_mob(71, "villager", [1.5, 64.0, 0.5], 0,
+                           false, false, None, None);
+        v1.villager.as_mut().unwrap()
+            .add_gossip(9, GossipType::MajorNegative, 25);
+        v1.villager.as_mut().unwrap().food_level = 24;
+        let mut mobs = vec![v1, v2];
+        villager_social_tick(&mut mobs);
+        assert!(mobs[1].villager.as_ref().unwrap()
+            .reputation(9) < 0, "gossip shared");
+        assert_eq!(mobs[1].villager.as_ref().unwrap().food_level,
+                   12, "food shared");
+        villager_witness_kill(&mut mobs, [0.5, 64.0, 0.5], 0, 12);
+        assert!(mobs[0].villager.as_ref().unwrap()
+            .reputation(12) < 0, "witness gossip");
+        // Hitting a villager records minor-negative gossip.
+        let ctx = night_ctx(100);
+        let mut v = spawn_mob(72, "villager", [0.5, 64.0, 0.5], 0,
+                              false, false, None, None);
+        damage_mob(&mut v, 2.0, Some(TargetRef::Player(9)),
+                   "melee", None, &ctx, None);
+        assert!(v.villager.as_ref().unwrap().reputation(9) < 0);
+        assert_eq!(sheep_color_mix(0, 15, &mut Rng::new(1)), 7);
+        assert_eq!(sheep_color_mix(14, 14, &mut Rng::new(1)), 14);
+    }
+
+    #[test]
+    fn mob_072_looting_credit_env_effects_interact() {
+        let ctx = night_ctx(1000);
+        // Player credit: XP even when the killing blow is a fall
+        // shortly after a player hit; none without credit.
+        let mut z = spawn_mob(900, "zombie", [0.5, 64.0, 0.5], 0,
+                              false, false, None, None);
+        damage_mob(&mut z, 1.0, Some(TargetRef::Player(9)),
+                   "melee", None, &ctx, None);
+        assert!(z.player_credit_until >= 1100);
+        let ev = kill_mob(&mut z, None, "fall", &ctx);
+        assert!(ev.iter().any(|e| matches!(e,
+            EntityEvent::SpawnXp { .. })), "credited XP");
+        let mut z2 = spawn_mob(901, "zombie", [0.5, 64.0, 0.5], 0,
+                               false, false, None, None);
+        let ev2 = kill_mob(&mut z2, None, "fall", &ctx);
+        assert!(!ev2.iter().any(|e| matches!(e,
+            EntityEvent::SpawnXp { .. })), "no credit, no XP");
+        // Looting III raises common-drop totals over many kills.
+        let total = |looting: i32| -> i32 {
+            let mut sum = 0;
+            for i in 0..200 {
+                let mut m = spawn_mob(1000 + i, "zombie",
+                    [0.5, 64.0, 0.5], 0, false, false, None, None);
+                m.looting_level = looting;
+                m.player_credit_until = 2000;
+                for e in kill_mob(&mut m, None, "melee", &ctx) {
+                    if let EntityEvent::SpawnItem { name, count, .. }
+                        = e
+                    {
+                        if name == "minecraft:rotten_flesh" {
+                            sum += count;
+                        }
+                    }
+                }
+            }
+            sum
+        };
+        assert!(total(3) > total(0) + 100,
+                "looting adds drops: {} vs {}", total(3), total(0));
+
+        // Environmental damage: magma underfoot, suffocation,
+        // drowning, void.
+        struct EnvWorld(&'static str);
+        impl BlockAccess for EnvWorld {
+            fn block_name(&self, _x: i32, y: i32, _z: i32, _d: i32)
+                -> Cow<'_, str>
+            {
+                if y <= 64 { Cow::Borrowed(self.0) }
+                else { Cow::Borrowed("minecraft:air") }
+            }
+            fn surface_height(&self, _x: i32, _z: i32, _d: i32)
+                -> i32 { 63 }
+        }
+        let hurt_after = |block: &'static str, y: f64| -> f64 {
+            let world = EnvWorld(block);
+            let mut mobs = vec![spawn_mob(2000, "pig",
+                [0.5, y, 0.5], 0, false, false, None, None)];
+            let hp0 = mobs[0].health;
+            run_ticks(&mut mobs, &world, &[], 2000, 60);
+            hp0 - mobs[0].health
+        };
+        assert!(hurt_after("minecraft:magma_block", 65.0) > 0.0,
+                "magma hurts");
+        assert!(hurt_after("minecraft:stone", 64.0) > 0.0,
+                "suffocation hurts");
+        // Drowning needs >300t air; pre-fill air_ticks.
+        {
+            let world = EnvWorld("minecraft:water");
+            let mut mobs = vec![spawn_mob(2001, "pig",
+                [0.5, 61.0, 0.5], 0, false, false, None, None)];
+            mobs[0].air_ticks = 319;
+            let hp0 = mobs[0].health;
+            run_ticks(&mut mobs, &world, &[], 3000, 10);
+            assert!(mobs[0].health < hp0, "drowning hurts");
+        }
+        assert!(can_breathe_underwater("cod"));
+        assert!(!can_breathe_underwater("pig"));
+
+        // Effects: instant health harms undead, absorption
+        // absorbs, fire resistance blocks fire.
+        let mut z3 = spawn_mob(2100, "zombie", [0.5, 64.0, 0.5], 0,
+                               false, false, None, None);
+        let hp = z3.health;
+        apply_mob_effect(&mut z3, "instant_health", 0, &ctx);
+        assert!(z3.health < hp, "instant health harms undead");
+        let mut pig = spawn_mob(2101, "pig", [0.5, 64.0, 0.5], 0,
+                                false, false, None, None);
+        apply_mob_effect(&mut pig, "absorption", 600, &ctx);
+        assert_eq!(pig.absorption, 4.0);
+        let hp = pig.health;
+        damage_mob(&mut pig, 3.0, None, "melee", None, &ctx, None);
+        assert_eq!(pig.health, hp, "absorption absorbed");
+        assert_eq!(pig.absorption, 1.0);
+        apply_mob_effect(&mut pig, "fire_resistance", 600, &ctx);
+        let (dealt, _) = damage_mob(&mut pig, 5.0, None, "fire",
+                                    None, &ctx, None);
+        assert_eq!(dealt, 0.0, "fire resistance blocks fire");
+
+        // Interact: sheep dye, snow-golem shear once, armadillo
+        // brush, mooshroom bowl marker.
+        let mut player = PlayerView::new(9, [0.5, 64.0, 1.5]);
+        player.held_item = Some("minecraft:red_dye".into());
+        let mut sheep = spawn_mob(2200, "sheep", [0.5, 64.0, 0.5],
+                                  0, false, false, None, None);
+        sheep.sheared = true;
+        let (ok, _) = interact_mob(&mut sheep, &player, &ctx);
+        assert!(ok && sheep.color == 14 && sheep.sheared,
+                "dye keeps sheared state");
+        player.held_item = Some("minecraft:shears".into());
+        let mut golem = spawn_mob(2201, "snow_golem",
+            [0.5, 64.0, 0.5], 0, false, false, None, None);
+        let (ok, ev) = interact_mob(&mut golem, &player, &ctx);
+        assert!(ok && ev.iter().any(|e| matches!(e,
+            EntityEvent::SpawnItem { name, .. }
+            if name == "minecraft:carved_pumpkin")));
+        let (ok2, _) = interact_mob(&mut golem, &player, &ctx);
+        assert!(!ok2, "pumpkin shear only once");
+        player.held_item = Some("minecraft:brush".into());
+        let mut arm = spawn_mob(2202, "armadillo", [0.5, 64.0, 0.5],
+                                0, false, false, None, None);
+        let (ok, ev) = interact_mob(&mut arm, &player, &ctx);
+        assert!(ok && ev.iter().any(|e| matches!(e,
+            EntityEvent::SpawnItem { name, .. }
+            if name == "minecraft:armadillo_scute")));
+        player.held_item = Some("minecraft:bowl".into());
+        let mut moo = spawn_mob(2203, "mooshroom", [0.5, 64.0, 0.5],
+                                0, false, false, None, None);
+        let (ok, ev) = interact_mob(&mut moo, &player, &ctx);
+        assert!(ok && ev.iter().any(|e| matches!(e,
+            EntityEvent::Message { text, .. }
+            if text.contains("mushroom_stew"))));
+    }
+
+    // --- 072 TNT ---
+    struct TntWorld {
+        blocks: HashMap<(i32, i32, i32), &'static str>,
+    }
+    impl BlockAccess for TntWorld {
+        fn block_name(&self, x: i32, y: i32, z: i32, _dim: i32)
+            -> Cow<'_, str>
+        {
+            if let Some(n) = self.blocks.get(&(x, y, z)) {
+                return Cow::Borrowed(n);
+            }
+            if y <= 63 {
+                Cow::Borrowed("minecraft:stone")
+            } else {
+                Cow::Borrowed("minecraft:air")
+            }
+        }
+        fn surface_height(&self, _x: i32, _z: i32, _dim: i32) -> i32 {
+            63
+        }
+    }
+
+    #[test]
+    fn tnt_072_fuse_80_then_explodes_with_animation_events() {
+        let world = FlatWorld::new();
+        let mut mobs = vec![prime_tnt_entity(
+            10, [0.5, 64.0, 0.5], 0, TNT_FUSE_TICKS, 0.0, None)];
+        assert_eq!(mobs[0].fuse, 80);
+        assert!((mobs[0].velocity[1] - 0.2).abs() < 1e-9, "prime hop");
+        // Metadata at spawn: ignited flag, fuse remaining, scale 1.
+        let meta = metadata_map(&mobs[0].actor_state().metadata);
+        assert!(meta.contains_key(&55), "fuse key");
+        assert!(meta.contains_key(&38), "scale key");
+        let flags = {
+            let mut r = crate::codec::Reader::new(&meta[&0].1);
+            r.varint().unwrap()
+        };
+        assert!(flags & (1 << 10) != 0, "IGNITED flag set");
+        // 79 ticks: still burning, smoke every tick, no explosion.
+        let ev = run_ticks(&mut mobs, &world, &[], 0, 79);
+        assert!(!mobs[0].dead);
+        assert_eq!(mobs[0].fuse, 1);
+        assert!(!ev.iter().any(|e| matches!(e,
+            EntityEvent::Explode { .. })), "no early explosion");
+        let smoke = ev.iter().filter(|e| matches!(e,
+            EntityEvent::Particle { name, .. }
+            if name == TNT_SMOKE_PARTICLE)).count();
+        assert_eq!(smoke, 79, "smoke wisp every fuse tick");
+        assert!(ev.iter().any(|e| matches!(e,
+            EntityEvent::MobMetadataDirty { .. })),
+            "metadata sync for flash/scale");
+        // Scale pulsation is live in the last 10 ticks.
+        assert!(tnt_anim_scale(1) > 1.19);
+        assert_eq!(tnt_anim_scale(10), 1.0);
+        assert!(tnt_flash_on(80) && !tnt_flash_on(75));
+        // Tick 80: RemoveMob then Explode power 4.
+        let ev = run_ticks(&mut mobs, &world, &[], 79, 1);
+        assert!(mobs[0].dead && mobs[0].is_removable());
+        let rm = ev.iter().position(|e| matches!(e,
+            EntityEvent::RemoveMob { id: 10 })).unwrap();
+        let ex = ev.iter().position(|e| matches!(e,
+            EntityEvent::Explode { power, griefing: true, .. }
+            if *power == TNT_POWER)).unwrap();
+        assert!(rm < ex, "actor removed before explosion burst");
+    }
+
+    #[test]
+    fn tnt_072_motion_gravity_bounce_and_chain_fuse_spawn() {
+        let world = FlatWorld::new();
+        // Dropped from height: falls, lands on ground top y=64.
+        let mut mobs = vec![spawn_mob(11, "tnt", [0.5, 70.0, 0.5],
+                                      0, false, false, None, None)];
+        run_ticks(&mut mobs, &world, &[], 0, 40);
+        assert!((mobs[0].position[1] - 64.0).abs() < 0.05,
+                "settles on ground: {}", mobs[0].position[1]);
+        assert!(mobs[0].on_ground);
+        // Chain fuse via size (SpawnMob path): 10..=29 honoured.
+        let chained = spawn_mob(12, "tnt", [0.5, 64.0, 0.5],
+                                0, false, false, Some(17), None);
+        assert_eq!(chained.fuse, 17);
+        let mut rng = Rng::new(42);
+        for _ in 0..200 {
+            let f = tnt_chain_fuse(&mut rng);
+            assert!((10..=29).contains(&f), "chain fuse {}", f);
+        }
+        // Primed TNT takes no damage (only pushed).
+        let mut t = chained;
+        let ctx = TickContext::default();
+        let (dealt, _) = damage_mob(&mut t, 50.0, None, "explosion",
+                                    None, &ctx, None);
+        assert_eq!(dealt, 0.0);
+        assert!(!t.dead);
+    }
+
+    #[test]
+    fn tnt_072_explosion_chain_primes_and_shields() {
+        // TNT block next to the blast chain-primes; obsidian
+        // survives; stone behind obsidian survives; drops decay.
+        let mut blocks = HashMap::new();
+        blocks.insert((2, 64, 0), "minecraft:tnt");
+        blocks.insert((-2, 64, 0), "minecraft:obsidian");
+        blocks.insert((-3, 64, 0), "minecraft:stone");
+        blocks.insert((0, 64, 2), "minecraft:dirt");
+        let world = TntWorld { blocks };
+        let ctx = TickContext::default();
+        let mut rng = Rng::new(7);
+        let mut mobs: Vec<Mob> = Vec::new();
+        let player = PlayerView::new(1, [3.5, 64.0, 0.5]);
+        let ev = explode(&mut mobs, &[player], &world,
+                         [0.5, 64.5, 0.5], TNT_POWER, 0, true, None,
+                         &ctx, &mut rng);
+        assert!(ev.iter().any(|e| matches!(e,
+            EntityEvent::Sound { name, .. } if name == EXPLOSION_SOUND)));
+        assert!(ev.iter().any(|e| matches!(e,
+            EntityEvent::Particle { name, .. }
+            if name == EXPLOSION_PARTICLE)));
+        // Chain prime, not a drop.
+        let chain: Vec<i32> = ev.iter().filter_map(|e| match e {
+            EntityEvent::SpawnMob { kind, size, .. }
+                if kind == "minecraft:tnt" => *size,
+            _ => None,
+        }).collect();
+        assert_eq!(chain.len(), 1, "one chain-primed TNT: {:?}", chain);
+        assert!((10..=29).contains(&chain[0]));
+        assert!(!ev.iter().any(|e| matches!(e,
+            EntityEvent::SpawnItem { name, .. }
+            if name == "minecraft:tnt")), "TNT never drops");
+        assert!(ev.iter().any(|e| matches!(e,
+            EntityEvent::Sound { name, .. }
+            if name == TNT_PRIME_SOUND)), "chain hiss");
+        // Obsidian + shielded stone not destroyed.
+        assert!(!ev.iter().any(|e| matches!(e,
+            EntityEvent::SetBlock { x: -2, y: 64, z: 0, .. })));
+        assert!(!ev.iter().any(|e| matches!(e,
+            EntityEvent::SetBlock { x: -3, y: 64, z: 0, .. })));
+        // Player in range takes explosion damage.
+        assert!(ev.iter().any(|e| matches!(e,
+            EntityEvent::PlayerDamage { cause, amount, .. }
+            if cause == "explosion" && *amount > 1.0)));
+        assert_eq!(explosion_drop_chance(4.0), 0.25);
+        assert!(blast_resistance("minecraft:obsidian") > 1000.0);
+        assert!(blast_resistance("minecraft:bedrock").is_infinite());
+    }
+
+    #[test]
+    fn tnt_072_underwater_no_block_damage() {
+        let mut blocks = HashMap::new();
+        blocks.insert((0, 64, 0), "minecraft:water");
+        blocks.insert((0, 65, 0), "minecraft:water");
+        let world = TntWorld { blocks };
+        let mut mobs = vec![prime_tnt_entity(
+            13, [0.5, 64.0, 0.5], 0, 1, 0.0, None)];
+        let ev = run_ticks(&mut mobs, &world, &[], 0, 1);
+        assert!(ev.iter().any(|e| matches!(e,
+            EntityEvent::Explode { griefing: false, .. })),
+            "underwater TNT: damage only, no crater");
+    }
+    #[test]
+    fn breeze_creaking_wave2_b() {
+        assert_eq!(mob_fall_damage("breeze", 30.0, "minecraft:stone"),
+                   0.0);
+        assert!(wind_burst_toggleable("minecraft:oak_door"));
+        assert!(wind_burst_toggleable("minecraft:lever"));
+        assert!(!wind_burst_toggleable("minecraft:iron_door"));
+        assert!(!wind_burst_toggleable("minecraft:iron_trapdoor"));
+        let mut rng = Rng::new(7);
+        let world = FlatWorld::new();
+        let ctx = night_ctx(0);
+        let mut mobs = vec![spawn_mob(
+            1, "breeze", [0.5, 65.0, 0.5], 0, false, false,
+            None, None)];
+        let hp = mobs[0].health;
+        let ev = explode(&mut mobs, &[], &world, [0.5, 65.0, 0.5],
+                         -3.0, 0, false, None, &ctx, &mut rng);
+        assert_eq!(mobs[0].health, hp,
+                   "wind burst deals no damage");
+        assert!(ev.iter().any(|e| matches!(e,
+            EntityEvent::Sound { name, .. }
+            if name.contains("wind_burst"))));
+        // Unlinked creaking takes damage; heart-linked does not
+        // and asks the server for resin once per cooldown.
+        let mut c = spawn_mob(2, "creaking", [0.5, 65.0, 0.5], 0,
+                              false, false, None, None);
+        let (dealt, _) = damage_mob(
+            &mut c, 10.0, Some(TargetRef::Player(9)), "player",
+            None, &ctx, Some(&world));
+        assert_eq!(dealt, 10.0);
+        let mut c2 = spawn_mob(3, "creaking", [0.5, 65.0, 0.5], 0,
+                               false, false, None, None);
+        link_creaking_heart(&mut c2, [5, 64, 5]);
+        assert_eq!(creaking_heart_pos(&c2), Some([5, 64, 5]));
+        let hp2 = c2.health;
+        let (dealt, ev) = damage_mob(
+            &mut c2, 10.0, Some(TargetRef::Player(9)), "player",
+            None, &ctx, Some(&world));
+        assert_eq!(dealt, 0.0);
+        assert_eq!(c2.health, hp2);
+        assert!(ev.iter().any(|e| matches!(e,
+            EntityEvent::Message { text, .. }
+            if text == "velors:creaking_hit:5,64,5")),
+            "resin marker");
+        let (_, ev) = damage_mob(
+            &mut c2, 10.0, Some(TargetRef::Player(9)), "player",
+            None, &ctx, Some(&world));
+        assert!(!ev.iter().any(|e| matches!(e,
+            EntityEvent::Message { .. })),
+            "resin cooldown suppresses second marker");
+        // Resin spots on free faces of pale logs near the heart.
+        struct PaleWorld;
+        impl BlockAccess for PaleWorld {
+            fn block_name(&self, x: i32, y: i32, z: i32, _dim: i32)
+                -> Cow<'_, str>
+            {
+                if (x, y, z) == (5, 64, 5) {
+                    Cow::Borrowed("minecraft:creaking_heart")
+                } else if x == 5 && z == 5 && (62..=66).contains(&y) {
+                    Cow::Borrowed("minecraft:pale_oak_log")
+                } else if y < 60 {
+                    Cow::Borrowed("minecraft:stone")
+                } else {
+                    Cow::Borrowed("minecraft:air")
+                }
+            }
+            fn surface_height(&self, _x: i32, _z: i32, _dim: i32)
+                -> i32 { 63 }
+        }
+        let spots = creaking_resin_spots(
+            &PaleWorld, 0, [5, 64, 5], &mut rng);
+        assert!((2..=3).contains(&spots.len()),
+                "resin spots {:?}", spots);
+        assert!(spots.iter().all(|(_, bits)| *bits != 0));
+        // Iron golem village rule boundaries (Bedrock).
+        assert!(iron_golem_village_spawn(20, 10, 0.75, 1.0, 0, 0.0));
+        assert!(!iron_golem_village_spawn(19, 10, 1.0, 1.0, 0, 0.0));
+        assert!(!iron_golem_village_spawn(20, 10, 0.74, 1.0, 0, 0.0));
+        assert!(!iron_golem_village_spawn(20, 10, 1.0, 0.99, 0, 0.0));
+        assert!(!iron_golem_village_spawn(30, 10, 1.0, 1.0, 1, 0.0));
+    }
+
+    #[test]
+    fn trade_price_wave2_b() {
+        let mut offer = TradeOffer {
+            level: 1, buy: "minecraft:paper", buy_count: 24,
+            buy_b: None, buy_b_count: 0,
+            sell: "minecraft:emerald", sell_count: 1,
+            enchant: None, uses: 0, max_uses: 16, villager_xp: 2,
+            price_multiplier: 0.05, demand: 0,
+        };
+        assert_eq!(offer.price(0), 24);
+        offer.demand = 10;
+        assert_eq!(offer.price(0), 36, "demand surcharge");
+        assert_eq!(offer.price(-100), 36,
+                   "Bedrock negative reputation never surcharges");
+        assert_eq!(offer.price(100), 31, "reputation discount");
+        offer.demand = 0;
+        assert_eq!(offer.price_with_hero(0, 1), 17);
+        assert_eq!(offer.price_with_hero(0, 5), 11);
+        let trader = VillagerState::new("wandering_trader");
+        assert!(trader.offers.iter().any(
+            |o| o.sell == "minecraft:pale_oak_sapling"));
+        assert!(trader.offers.iter().any(
+            |o| o.sell == "minecraft:open_eyeblossom"));
+    }
+
 }

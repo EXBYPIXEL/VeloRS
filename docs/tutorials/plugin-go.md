@@ -63,3 +63,38 @@ func main() {
 `/plugins reload`. Config: `velors.Config` / `velors.GetConfig()`.
 State: `velors.KVGet/KVSet`. Log to stderr or `velors.Log`
 (stdout is the protocol channel).
+
+## 4. Capabilities, typed args, console, new API
+
+Declare what you use in the manifest (undeclared sensitive calls
+are denied; no section = legacy unrestricted):
+
+```toml
+[capabilities]
+chat_send = true
+world_read = true
+ui_forms = true
+kv = true
+config = true
+scheduler = true
+```
+
+Command params are typed and validated before your handler runs
+(`Params: []string{"count:int", "mode:enum(easy|hard):optional"}`).
+Commands also run from the server console (`sender.Name ==
+"CONSOLE"`) unless the manifest sets `console = false`. World/UI
+in a few lines:
+
+```go
+block := velors.HostCall("world.get_block",
+    map[string]any{"x": 0, "y": 64, "z": 0})
+velors.HostCall("player.send_form", map[string]any{
+    "player": sender.Name, "title": "Hi",
+    "content": "salam!", "buttons": []string{"OK"}})
+// answer arrives as the form.response after-event
+_ = block
+```
+
+Hot reload is transactional: broken new code rolls back to the
+running version. Desktop only (no Android transport yet — see
+../PLUGINS.md).

@@ -4,7 +4,9 @@
 //! The library crate is still named `pocketrust` internally (see the
 //! note in Cargo.toml); everything user-visible is `velors`.
 
+pub mod animations;
 pub mod biome_params;
+pub mod block_tick;
 pub mod codec;
 pub mod density;
 pub mod commands;
@@ -17,9 +19,11 @@ pub mod features;
 pub mod inventory;
 pub mod jigsaw;
 pub mod packets;
+pub mod perf;
 pub mod player;
 pub mod plugins;
 pub mod raknet;
+pub mod redstone;
 pub mod registry;
 pub mod server;
 pub mod structures;

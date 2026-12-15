@@ -1,5 +1,119 @@
 # Changelog
 
+## v0.7.2 — EXBY phone-bug wave: crafting packet, skin, End portal, TNT/lever, creative catalog, animations, TPS, spectator, villager skins, plugin events
+
+Candidate for real-client phone test (not yet phone-verified, not
+released, no GitHub push until EXBY confirms).
+
+- Crafting broken packet root causes fixed: stack ids are Varint32
+  on the wire (46-bit mask removed), non-OK ItemStackResponse
+  carries no container info, inventory container ids corrected
+  (combined 12, armor 6, offhand 34, cursor 59, crafting input 13),
+  recipe-book manual fill refreshes the 2x2 output preview.
+- Skin: own PlayerList is now pre-spawn (last in the burst) plus a
+  post-spawn PlayerSkin packet; heavy join packets stay staggered
+  ~3 s apart after spawn (black-screen guard kept).
+- Dimensions: ChangeDimension stagger plan (initial batch, first
+  chunks +1 s, PlayerSkin +3 s, world actors +6 s), End spawn
+  platform regenerated, End portal frame activation (12 frames +
+  eyes, cardinal direction), exit portal inactive until dragon
+  death, nether portal search 128 in both dimensions (Bedrock).
+- TNT is a primed entity (fuse/flash/smoke, chain prime, underwater
+  no block damage); lever placement direction + toggle priority
+  update/click; door/trapdoor/gate/button/bell sounds.
+- Creative menu: exact vanilla catalog (1713 entries, menu order,
+  meta/block-state form/NBT per entry) instead of registry dump.
+- Animations: pose metadata (eat/drink/bow/shield/sleep/swim/
+  crawl/glide/fire/riding), hurt/death/totem/crit broadcasts,
+  chest lid BlockEvent + heartbeat + trapped-chest signal.
+- Performance: tick thread never waits for chunk generation
+  (packet-cache sends + pool prefetch), mob visibility transitions
+  only, one thread-pool budget reserving tick+client cores on
+  Android, phone defaults (view 4, entity visibility 64, cache
+  384), phase profiler in /mspt and /spark.
+- Gamemode guards: spectator cannot attack/interact/mount/pick up/
+  modify inventory; adventure place/break gates; void/kill damage
+  lands on creative/spectator; projectile/explosion hit rules.
+- Villager biome + profession skins (metadata variant/mark-variant/
+  trade tier/skin id, persisted), trade badge updates.
+- Mob AI: skeleton bow draw/LOS/strafe/spread, pillager charge,
+  creeper swell/defuse/ignited, explosion exposure + difficulty
+  maxima, environmental damage table, mob fall damage, looting +
+  player-credit, interact table (milk/dye/shear/bucket/tame/armor).
+- Systems: comparator signals, furnace/brewing/campfire/hopper
+  bookkeeping, recipe corrections, fluids/waterlogging, surface
+  material rules (bare-dirt shore), village foundation blend (no
+  stone square), floating torch repair, structure loot/spawner
+  exact tables, igloo snow pad.
+- Plugin API: 129-event catalog, 19 more events wired (move,
+  teleport, dimension/gamemode change, interact, item use/consume/
+  drop/pickup, held change, inventory open/close, mount/dismount,
+  kick, weather, explosion, server.tick) and all queued host
+  actions applied (actionbar/velocity/effects/inventory/entity/
+  world/server/teams).
+- Bedrock-not-Java fixes (wiki audit): effect ids + 1.21 effects,
+  ominous bottle levels + Raid Omen conversion, raid waves by
+  difficulty only, no panic golem summon, no saturation fast
+  regen, cauldron bottle = 2 of 6 levels.
+- Known missing/partial (honest): trial chambers, trial spawner/
+  vault, creaking heart link, generation not byte-for-byte Mojang
+  (biome ~95%, land height gap, no aquifers), block-light model,
+  plugin Android/WASM transport, vanilla LevelDB format. Full
+  list: docs/gaps-072/VERSION_REPORT.md + checklist + WIKI_DETAILS.
+
+## v0.7.0 — containers open for real, block ticks + redstone engines, structure life, survival
+
+Candidate for real-client phone test (not yet phone-verified).
+
+- Containers: BlockActorData is now sent on chunk send, on
+  placement and before ContainerOpen — the root cause of generated
+  chests/furnaces ignoring clicks on the real client. Per-sub-
+  container InventoryContent sync (furnace fuel/result, brewing
+  bottles, dynamic chest storage item), server-side slot
+  validation (fuel/result/shulker-in-shulker), auto-close beyond
+  8 blocks / dimension change / death, chest blocked by solid
+  block or sitting cat, ender chest keyed by player UUID, shulker
+  contents travel with the dropped item, structure loot fills once
+  on first open, recipe-book craft (manual grid fill + shift-click
+  auto) and stonecutter selection by recipe.
+- Block tick engine wired: scheduled/neighbour/random ticks,
+  fluids, fire spread, gravity blocks, crop/plant growth,
+  support checks, ice/snow, note blocks, daylight detectors,
+  crafter firing. Redstone engine wired: wire power graph,
+  torches, repeaters, comparators (incl. container fullness),
+  pistons/sticky pistons, observers, pressure plates, tripwire,
+  target, lever/button both edges. Dispenser/dropper/TNT/note
+  effects execute from engine events.
+- Structures come alive: village/structure records materialise
+  once (persisted) — villagers with profession/home/workstation/
+  bell, POI registry (beds/job sites/bells with claims), loot
+  tables/seeds, live mob spawners with vanilla activation, bed/
+  banner block entities; alive structure mobs persist across
+  restarts. Generated block entities are scanned per chunk.
+- Mobs: death animation (corpse ~20 ticks before removal, never
+  AddActor'd fresh), health attribute sync on hurt/death,
+  villager trade UI (UpdateTrade) with offer execution, mount
+  marker routed to riding.
+- Player survival: unified tick (hunger/starve/regen, effects
+  cadence, drowning, suffocation, freeze, void, contact damage),
+  fall damage from authoritative position, hurt i-frames, shield
+  raise delay + frontal arc + durability, full death drops
+  (armor/offhand/cursor/grid, Curse of Vanishing, XP orbs),
+  respawn reset, real sleeping with playersSleepingPercentage
+  night skip, occupied-bed and monster checks.
+- Mining: Efficiency, Haste/Fatigue, water/airborne multipliers,
+  Silk Touch/Fortune drops, ore XP.
+- Join packet staggering from 0.6.5 preserved unchanged.
+- Known limits: generation vanilla-like, not byte-for-byte
+  Mojang; falling blocks land instantly (no falling entity);
+  tree growth shape is a small approximation; trade offers NBT
+  and execution path need phone verification; dimension
+  structure records use chunk scan + generic loot (no per-
+  structure records for nether/end yet); block light not
+  modelled (sky light by time of day); shulker contents keyed by
+  stack id in memory (placed shulkers persist, dropped-item
+  contents do not survive a server restart).
+
 ## v0.6.5 — black-screen fix permanent, village/jigsaw, 81-mob AI, item mechanics
 
 - Black screen fixed permanently (EXBY testD/E diagnosis): packet

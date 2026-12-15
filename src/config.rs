@@ -6,9 +6,15 @@
 //! then `VELORS_*` env vars (legacy `POCKETRUST_*` fallback), then CLI
 //! `velors [port] [--data-dir <path>]`.
 //!
-//! The data directory is the current directory on desktop and the
-//! app-private storage directory on Android (Java passes
-//! `getFilesDir()` via JNI, see lib.rs). `/reload` re-reads
+//! Data directory precedence: `--data-dir` CLI, then
+//! `VELORS_DATA_DIR`, then the Android app-private storage hint
+//! (Java passes `getFilesDir()` via JNI, see lib.rs), then an
+//! existing install in the working directory (back-compat), then
+//! the per-OS data directory for a fresh desktop install
+//! (Windows `%APPDATA%\velors`, macOS
+//! `~/Library/Application Support/velors`, Linux
+//! `$XDG_DATA_HOME/velors` or `~/.local/share/velors`); see
+//! [`persistence::resolve_data_dir`]. `/reload` re-reads
 //! server.properties live; properties that need a restart (port,
 //! threads, seed...) are reported by name instead of silently ignored.
 //!
@@ -17,6 +23,13 @@
 //! edit the table in the generator, not the match arms by hand.
 
 use std::path::{Path, PathBuf};
+
+/// Crash-safe persistence (atomic writes, backups, player/entity/
+/// snapshot formats, per-OS data dirs). Mounted here until lib.rs
+/// grows `pub mod persistence;`; then remove this mount so there is
+/// exactly one copy of the types.
+#[path = "persistence.rs"]
+pub mod persistence;
 
 /// User-visible software name (binary, app label, MOTD, banner).
 pub const SOFTWARE_NAME: &str = "velors";
@@ -182,8 +195,21 @@ pub struct Config {
     pub log_to_file: bool,
     pub player_data_saving: bool,
     pub crash_reports_enabled: bool,
+    /// Keep `<file>.bak` previous-generation copies on save.
+    pub save_backups: bool,
+    /// Snapshot + save online players on clean shutdown.
+    pub save_on_shutdown: bool,
+    /// Persist entities (villagers, tamed, named, ...) in snapshots.
+    pub entity_persistence: bool,
+    /// Refuse to start when another instance holds the data dir.
+    pub world_lock: bool,
     /// Data directory (not a server.properties key; CLI/env/JNI).
     pub data_dir: PathBuf,
+    /// How data_dir was chosen (for the startup log).
+    pub data_dir_source: String,
+    /// Port pinned by CLI (`velors 19133` / `--port`); survives
+    /// /reload, unlike a server.properties edit.
+    pub cli_port: Option<u16>,
 }
 
 impl Default for Config {
@@ -205,7 +231,7 @@ impl Default for Config {
             force_gamemode: false,
             difficulty: 1,
             hardcore: false,
-            view_distance: 6,
+            view_distance: if cfg!(target_os = "android") { 4 } else { 6 }, // 072-perf phone defaults
             simulation_distance: 4,
             tick_rate: 20.0,
             spawn_protection: 0,
@@ -256,7 +282,7 @@ impl Default for Config {
             spawn_monsters: true,
             spawn_npcs: true,
             natural_spawn_interval_ticks: 20,
-            mob_cap_multiplier: 1.0,
+            mob_cap_multiplier: if cfg!(target_os = "android") { 0.7 } else { 1.0 },
             random_tick_speed: 1,
             spawn_radius: 5,
             max_command_chain_length: 65536,
@@ -264,7 +290,7 @@ impl Default for Config {
             allow_flight: true,
             chat_enabled: true,
             command_blocks_enabled: true,
-            entity_visibility_distance: 96.0,
+            entity_visibility_distance: if cfg!(target_os = "android") { 64.0 } else { 96.0 },
             item_despawn_seconds: 300,
             log_level: "info".into(),
             log_color: true,
@@ -289,12 +315,18 @@ impl Default for Config {
             network_threads: 0,
             chunk_generation_threads: 0,
             entity_threads: 0,
-            max_cached_chunks: 1024,
+            max_cached_chunks: if cfg!(target_os = "android") { 384 } else { 1024 },
             autosave_interval_seconds: 300,
             log_to_file: true,
             player_data_saving: true,
             crash_reports_enabled: true,
+            save_backups: true,
+            save_on_shutdown: true,
+            entity_persistence: true,
+            world_lock: true,
             data_dir: PathBuf::from("."),
+            data_dir_source: "working directory".into(),
+            cli_port: None,
         }
     }
 }
@@ -400,16 +432,23 @@ pub const PROPERTIES: &[(&str, &str, &str)] = &[
     ("Threads & performance", "chunk-generation-threads", "Rayon pool for chunk generation/encoding (0 = worker-threads). Needs a restart."),
     ("Threads & performance", "entity-threads", "Rayon pool for per-dimension entity ticking (0 = worker-threads). Needs a restart."),
     ("Threads & performance", "max-cached-chunks", "Generated-chunk cache size before it is flushed."),
-    ("Storage & logging", "autosave-interval-seconds", "Seconds between autosave snapshots (when autosave-enabled)."),
+    ("Storage & logging", "autosave-interval-seconds", "Seconds between autosave snapshots (when autosave-enabled; 0 = no periodic autosave)."),
     ("Storage & logging", "log-to-file", "Also write logs/latest.log ([LEVEL] message, ANSI stripped, previous run gzipped to logs/YYYY-MM-DD-N.log.gz)."),
     ("Storage & logging", "player-data-saving", "Write players/<name>.txt when a player leaves."),
     ("Storage & logging", "crash-reports-enabled", "Write crash-reports/crash-<time>.txt on panic."),
+    ("Storage & logging", "save-backups", "Keep the previous generation of every save file as <file>.bak; a torn/corrupt save is healed from it on load."),
+    ("Storage & logging", "save-on-shutdown", "Write a world snapshot and save online players on clean shutdown (stop / Ctrl-C)."),
+    ("Storage & logging", "entity-persistence", "Persist villagers, tamed/named/leashed/saddled and structure mobs in world snapshots (plain natural spawns still despawn)."),
+    ("Storage & logging", "world-lock", "Refuse to start if another velors instance already holds this data directory (velors.lock); prevents two servers corrupting one world."),
 ];
 
 /// Properties whose new value only fully applies after a restart.
 pub const RESTART_PROPERTIES: &[&str] = &[
     "chunk-generation-threads",
     "entity-threads",
+    // Changing level-name live would split the loaded world from
+    // the snapshot folder; it needs a restart like the seed.
+    "level-name",
     "level-seed",
     "level-type",
     "max-mtu",
@@ -434,6 +473,18 @@ impl Config {
     }
     pub fn properties_path(&self) -> PathBuf {
         self.data_dir.join("server.properties")
+    }
+    /// worlds/<level-name>/ (level_name is sanitised to one safe
+    /// component in clamp(), so this cannot escape data_dir).
+    pub fn world_dir(&self) -> PathBuf {
+        self.data_dir.join("worlds").join(&self.level_name)
+    }
+    pub fn players_dir(&self) -> PathBuf {
+        self.data_dir.join("players")
+    }
+    /// Atomic-write options honouring save-backups.
+    pub fn atomic_options(&self) -> persistence::AtomicOptions {
+        persistence::AtomicOptions { backup: self.save_backups }
     }
     /// Current value of a property as written in server.properties.
     pub fn value_of(&self, key: &str) -> Option<String> {
@@ -545,6 +596,10 @@ impl Config {
             "log-to-file" => self.log_to_file.to_string(),
             "player-data-saving" => self.player_data_saving.to_string(),
             "crash-reports-enabled" => self.crash_reports_enabled.to_string(),
+            "save-backups" => self.save_backups.to_string(),
+            "save-on-shutdown" => self.save_on_shutdown.to_string(),
+            "entity-persistence" => self.entity_persistence.to_string(),
+            "world-lock" => self.world_lock.to_string(),
             _ => return None,
         })
     }
@@ -690,6 +745,10 @@ impl Config {
             "log-to-file" => { self.log_to_file = parse_bool(v).ok_or_else(|| bad(key, v, "true|false"))?; }
             "player-data-saving" => { self.player_data_saving = parse_bool(v).ok_or_else(|| bad(key, v, "true|false"))?; }
             "crash-reports-enabled" => { self.crash_reports_enabled = parse_bool(v).ok_or_else(|| bad(key, v, "true|false"))?; }
+            "save-backups" => { self.save_backups = parse_bool(v).ok_or_else(|| bad(key, v, "true|false"))?; }
+            "save-on-shutdown" => { self.save_on_shutdown = parse_bool(v).ok_or_else(|| bad(key, v, "true|false"))?; }
+            "entity-persistence" => { self.entity_persistence = parse_bool(v).ok_or_else(|| bad(key, v, "true|false"))?; }
+            "world-lock" => { self.world_lock = parse_bool(v).ok_or_else(|| bad(key, v, "true|false"))?; }
             _ => return Err(format!("unknown property '{}'", key)),
         }
         self.clamp();
@@ -700,9 +759,46 @@ impl Config {
         self.max_players = self.max_players.clamp(1, 1000);
         self.view_distance = self.view_distance.clamp(2, 32);
         self.simulation_distance = self.simulation_distance.clamp(2, 32);
+        // "NaN"/"inf" parse as f64; a NaN tick-rate used to reach
+        // Duration::from_secs_f64 in the tick loop and panic.
+        if !self.tick_rate.is_finite() {
+            self.tick_rate = 20.0;
+        }
         self.tick_rate = self.tick_rate.clamp(1.0, 100.0);
         self.max_mtu = self.max_mtu.clamp(400, 65535);
+        if !self.mob_cap_multiplier.is_finite() {
+            self.mob_cap_multiplier = 1.0;
+        }
         self.mob_cap_multiplier = self.mob_cap_multiplier.clamp(0.1, 10.0);
+        if !self.entity_visibility_distance.is_finite() {
+            self.entity_visibility_distance = 96.0;
+        }
+        self.entity_visibility_distance =
+            self.entity_visibility_distance.clamp(16.0, 512.0);
+        self.gamemode = self.gamemode.clamp(0, 3);
+        self.difficulty = self.difficulty.clamp(0, 3);
+        self.spawn_protection = self.spawn_protection.max(0);
+        self.max_world_size = self.max_world_size.max(0);
+        self.player_idle_timeout = self.player_idle_timeout.max(0);
+        self.random_tick_speed = self.random_tick_speed.clamp(0, 10000);
+        self.spawn_radius = self.spawn_radius.clamp(0, 1000);
+        self.max_command_chain_length =
+            self.max_command_chain_length.max(0);
+        self.initial_time_of_day =
+            self.initial_time_of_day.rem_euclid(24000);
+        self.max_packet_size =
+            self.max_packet_size.clamp(1024, 64 * 1024 * 1024);
+        self.session_timeout_seconds =
+            self.session_timeout_seconds.clamp(1, 3600);
+        // 0 = periodic autosave off (tick_autosave); cap the rest.
+        self.autosave_interval_seconds =
+            self.autosave_interval_seconds.min(86400);
+        // Absurd thread counts fail pool creation / exhaust memory.
+        self.threads = self.threads.min(256);
+        self.network_threads = self.network_threads.min(256);
+        self.chunk_generation_threads =
+            self.chunk_generation_threads.min(256);
+        self.entity_threads = self.entity_threads.min(256);
         self.natural_spawn_interval_ticks =
             self.natural_spawn_interval_ticks.max(1);
         self.weather_cycle_interval_ticks =
@@ -714,11 +810,24 @@ impl Config {
         self.chunk_send_budget = self.chunk_send_budget.clamp(12, 64);
         self.join_chunk_budget = self.join_chunk_budget.clamp(9, 128);
         self.max_cached_chunks = self.max_cached_chunks.max(16);
-        if self.level_name.trim().is_empty() {
-            self.level_name = "world".into();
+        // level-name becomes a folder name: exactly one safe
+        // component. ".." used to escape worlds/ into the data
+        // directory itself; "CON"/trailing dots break on Windows.
+        self.level_name =
+            persistence::safe_component(self.level_name.trim(), "world");
+        // Newlines in identity strings would corrupt the rendered
+        // server.properties and the server-list ping.
+        for text in [&mut self.server_name, &mut self.motd] {
+            *text = text
+                .chars()
+                .filter(|c| !c.is_control())
+                .collect::<String>()
+                .trim()
+                .to_string();
         }
-        // level-name becomes a folder name; keep it a single component.
-        self.level_name = self.level_name.replace(['/', '\\'], "_");
+        if self.server_name.is_empty() {
+            self.server_name = "velors".into();
+        }
     }
 
     /// Parse server.properties text; returns per-line errors.
@@ -864,9 +973,11 @@ pub const LAYOUT_FOLDERS: &[(&str, &str)] = &[
     ("worlds",
      "# worlds/\n\nOne folder per world (level-name in \
       server.properties). Autosave snapshots are written to \
-      worlds/<level-name>/level-snapshot.txt. Full world persistence \
-      (chunk storage) is a later phase; generation is deterministic \
-      from level-seed, so terrain itself needs no storage.\n"),
+      worlds/<level-name>/ (snapshot-manifest.txt is the commit \
+      point; every save keeps a .bak previous generation). \
+      Generation is deterministic from level-seed, so terrain \
+      itself needs no storage; block edits, containers, entities \
+      and structure records are what snapshots persist.\n"),
     ("config",
      "# config/\n\nExtra configuration files. The main settings live \
       in ../server.properties; whitelist.txt, ops.txt and \
@@ -876,9 +987,11 @@ pub const LAYOUT_FOLDERS: &[(&str, &str)] = &[
      "# logs/\n\nServer logs. logs/latest.log receives every log line \
       when log-to-file=true in server.properties.\n"),
     ("players",
-     "# players/\n\nPer-player data files (<name>.txt: position, \
-      gamemode, health) written when a player leaves, if \
-      player-data-saving=true.\n"),
+     "# players/\n\nPer-player data files \
+      (<name>-<uuid8>.txt: position, gamemode, vitals, XP, \
+      inventory, spawnpoint) written atomically with a .bak \
+      backup when a player leaves and on autosave/shutdown, \
+      loaded on join, if player-data-saving=true.\n"),
     ("crash-reports",
      "# crash-reports/\n\ncrash-<timestamp>.txt reports written when \
       the server panics, if crash-reports-enabled=true. Attach one \
@@ -900,24 +1013,29 @@ pub struct LayoutReport {
 pub fn ensure_layout(config: &Config) -> std::io::Result<LayoutReport> {
     let mut report = LayoutReport::default();
     std::fs::create_dir_all(&config.data_dir)?;
+    // Leftover temp files from a crashed atomic write (>1h old so
+    // a concurrently running instance is never disturbed).
+    persistence::cleanup_stale_tmp(&config.data_dir, 3600);
+    persistence::cleanup_stale_tmp(&config.world_dir(), 3600);
     for (folder, readme) in LAYOUT_FOLDERS {
         let dir = config.data_dir.join(folder);
-        if !dir.exists() {
-            std::fs::create_dir_all(&dir)?;
+        let existed = dir.exists();
+        std::fs::create_dir_all(&dir)?;
+        if !existed {
             report.created_folders.push(folder.to_string());
         }
-        let readme_path = dir.join("README.md");
-        if !readme_path.exists() {
-            std::fs::write(&readme_path, readme)?;
+        // create_new: never overwrite, even if another instance
+        // created the file between our check and write.
+        if write_if_missing(&dir.join("README.md"), readme)? {
             report.created_readmes.push(folder.to_string());
         }
     }
     // worlds/<level-name>/ for the autosave snapshot.
-    std::fs::create_dir_all(
-        config.data_dir.join("worlds").join(&config.level_name))?;
-    let props = config.properties_path();
-    if !props.exists() {
-        std::fs::write(&props, config.render_properties())?;
+    std::fs::create_dir_all(config.world_dir())?;
+    if write_if_missing(
+        &config.properties_path(),
+        &config.render_properties(),
+    )? {
         report.properties_created = true;
     }
     for (folder, enabled) in [
@@ -941,17 +1059,61 @@ pub fn ensure_layout(config: &Config) -> std::io::Result<LayoutReport> {
     Ok(report)
 }
 
+/// Write `contents` only when `path` does not exist yet
+/// (atomic create-new + fsync). Returns true when written.
+fn write_if_missing(path: &Path, contents: &str) -> std::io::Result<bool> {
+    use std::io::Write;
+    match std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+    {
+        Ok(mut f) => {
+            f.write_all(contents.as_bytes())?;
+            f.sync_all()?;
+            Ok(true)
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            Ok(false)
+        }
+        Err(e) => Err(e),
+    }
+}
+
 /// Read a one-name-per-line list file (whitelist.txt / ops.txt /
-/// banned-players.txt). `#` starts a comment; names are lowercased.
+/// banned-players.txt), reporting read errors. `#` starts a
+/// comment; names are lowercased and de-duplicated. A missing file
+/// is an empty list; an unreadable/invalid-UTF-8 file is an error
+/// (the old code silently returned empty, which for whitelist.txt
+/// could lock everyone out — or, read the other way, hide that the
+/// operator's list never loaded).
+pub fn read_name_list_checked(
+    path: &Path,
+) -> std::io::Result<Vec<String>> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(Vec::new())
+        }
+        Err(e) => return Err(e),
+    };
+    let mut out: Vec<String> = Vec::new();
+    for name in text
+        .lines()
+        .map(|l| l.split('#').next().unwrap_or("").trim().to_lowercase())
+        .filter(|l| !l.is_empty())
+    {
+        if !out.contains(&name) {
+            out.push(name);
+        }
+    }
+    Ok(out)
+}
+
+/// Back-compat wrapper: empty list on any error. Prefer
+/// [`read_name_list_checked`] and log the error.
 pub fn read_name_list(path: &Path) -> Vec<String> {
-    std::fs::read_to_string(path)
-        .map(|text| {
-            text.lines()
-                .map(|l| l.split('#').next().unwrap_or("").trim().to_lowercase())
-                .filter(|l| !l.is_empty())
-                .collect()
-        })
-        .unwrap_or_default()
+    read_name_list_checked(path).unwrap_or_default()
 }
 
 impl Config {
@@ -959,37 +1121,42 @@ impl Config {
     /// `data_dir_hint` is the Android app-storage path from JNI.
     pub fn load(data_dir_hint: Option<PathBuf>) -> (Self, Vec<String>) {
         let mut c = Self::default();
-        if let Some(dir) = data_dir_hint {
-            c.data_dir = dir;
-        }
-        // CLI first pass: --data-dir decides where properties live.
-        let args: Vec<String> = std::env::args().collect();
-        let mut i = 1;
-        while i < args.len() {
-            if args[i] == "--data-dir" {
-                if let Some(v) = args.get(i + 1) {
-                    c.data_dir = PathBuf::from(v);
-                    i += 1;
-                }
-            }
-            i += 1;
-        }
-        if let Some(dir) = env_any(&["VELORS_DATA_DIR", "POCKETRUST_DATA_DIR"]) {
-            if !dir.trim().is_empty() {
-                c.data_dir = PathBuf::from(dir);
-            }
-        }
-        let mut errors = Vec::new();
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        let (cli_dir, cli_port, mut errors) = parse_cli(&args);
+        let env_dir = env_any(&["VELORS_DATA_DIR", "POCKETRUST_DATA_DIR"])
+            .filter(|d| !d.trim().is_empty())
+            .map(PathBuf::from);
+        // CLI > env > Android hint > existing cwd install >
+        // per-OS default. (The old order let VELORS_DATA_DIR
+        // silently override an explicit --data-dir.)
+        let (dir, source) = persistence::resolve_data_dir(
+            cli_dir,
+            env_dir,
+            data_dir_hint,
+            persistence::looks_like_install(Path::new(".")),
+            persistence::platform_data_dir(std::env::consts::OS, |k| {
+                std::env::var(k).ok()
+            }),
+        );
+        c.data_dir = dir;
+        c.data_dir_source = source.describe().to_string();
+        c.cli_port = cli_port;
         match std::fs::read_to_string(c.properties_path()) {
-            Ok(text) => errors = c.apply_properties_text(&text),
-            Err(_) => {} // first run: ensure_layout creates it
+            Ok(text) => errors.extend(c.apply_properties_text(&text)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                // first run: ensure_layout creates it
+            }
+            Err(e) => errors.push(format!(
+                "cannot read {}: {} (using defaults)",
+                c.properties_path().display(),
+                e
+            )),
         }
-        c.apply_env();
-        // CLI port: first bare numeric argument (legacy `velors 19133`).
-        if let Some(p) = args.iter().skip(1)
-            .find_map(|a| a.parse::<u16>().ok()) {
-            c.port = p;
+        errors.extend(c.apply_env());
+        if let Some(port) = cli_port {
+            c.port = port;
         }
+        c.clamp();
         (c, errors)
     }
 
@@ -998,8 +1165,9 @@ impl Config {
         Self::load(None).0
     }
 
-    fn apply_env(&mut self) {
+    fn apply_env(&mut self) -> Vec<String> {
         // VELORS_* is canonical; POCKETRUST_* is the pre-rebrand fallback.
+        let mut errors = Vec::new();
         for (env, key) in [
             ("PORT", "server-port"), ("SEED", "level-seed"),
             ("THREADS", "worker-threads"), ("NAME", "server-name"),
@@ -1010,10 +1178,13 @@ impl Config {
                          format!("POCKETRUST_{}", env)];
             if let Some(v) = env_any(&[&names[0], &names[1]]) {
                 if !v.trim().is_empty() {
-                    let _ = self.apply(key, &v);
+                    if let Err(e) = self.apply(key, &v) {
+                        errors.push(format!("env {}: {}", names[0], e));
+                    }
                 }
             }
         }
+        errors
     }
 
     /// Re-read server.properties into a fresh config (for /reload).
@@ -1021,13 +1192,28 @@ impl Config {
     pub fn reload(&self) -> (Self, Vec<String>, Vec<String>) {
         let mut fresh = Self::default();
         fresh.data_dir = self.data_dir.clone();
+        fresh.data_dir_source = self.data_dir_source.clone();
+        fresh.cli_port = self.cli_port;
         let mut errors = Vec::new();
         match std::fs::read_to_string(self.properties_path()) {
             Ok(text) => errors = fresh.apply_properties_text(&text),
             Err(e) => errors.push(format!(
                 "cannot read {}: {}", self.properties_path().display(), e)),
         }
-        fresh.apply_env();
+        errors.extend(fresh.apply_env());
+        // An empty/absent level-seed parses to a fresh random roll;
+        // the running world keeps its resolved seed until restart
+        // (the old code silently swapped in the new roll, so e.g.
+        // the snapshot/StartGame seed diverged from the terrain).
+        if !fresh.seed_specified {
+            fresh.world_seed = self.world_seed;
+            fresh.seed_specified = self.seed_specified;
+            fresh.seed_source = self.seed_source.clone();
+        }
+        if let Some(port) = self.cli_port {
+            fresh.port = port;
+        }
+        fresh.clamp();
         let changed = PROPERTIES.iter()
             .map(|(_, k, _)| *k)
             .filter(|k| self.value_of(k) != fresh.value_of(k))
@@ -1044,25 +1230,63 @@ impl Config {
     /// for the new world. A missing level-seed line behaves like
     /// empty. Returns a human-readable source description.
     pub fn resolve_world_seed(&mut self) -> std::io::Result<String> {
-        let dir = self.data_dir.join("worlds").join(&self.level_name);
+        let dir = self.world_dir();
         std::fs::create_dir_all(&dir)?;
         let path = dir.join("seed.txt");
-        if self.seed_specified {
-            std::fs::write(&path, format!("{}\n", self.world_seed))?;
-            self.seed_source = "manual".into();
-        } else if let Ok(text) = std::fs::read_to_string(&path) {
-            if let Ok(seed) = text.trim().parse::<i64>() {
+        let existing = match std::fs::read_to_string(&path) {
+            Ok(text) => Some(text),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            // Unreadable is not "absent": never overwrite a seed we
+            // could not read (that would silently change the world).
+            Err(e) => return Err(e),
+        };
+        let persisted = existing
+            .as_deref()
+            .and_then(|t| t.trim().parse::<i64>().ok());
+        if !self.seed_specified {
+            if let Some(seed) = persisted {
                 self.world_seed = seed;
                 self.seed_source = "persisted".into();
                 return Ok(format!("seed {} (persisted in {})",
                                   seed, path.display()));
             }
-            self.persist_random_seed(&path)?;
-        } else {
-            self.persist_random_seed(&path)?;
         }
-        Ok(format!("seed {} ({}, persisted in {})",
-                   self.world_seed, self.seed_source, path.display()))
+        // Chosen seed: manual value, or the random roll from parse
+        // time (fresh roll when level-seed was absent entirely).
+        if !self.seed_specified && self.seed_source != "random" {
+            self.world_seed = Self::random_seed_i64();
+        }
+        if !self.seed_specified {
+            self.seed_source = "random".into();
+        } else {
+            self.seed_source = "manual".into();
+        }
+        let mut note = String::new();
+        if existing.is_some() {
+            if persisted.is_none() {
+                // Corrupt seed.txt: quarantine, never silently
+                // destroy the only record of the world's seed.
+                let kept = persistence::quarantine(&path)?;
+                note = format!(
+                    "; corrupt seed.txt quarantined to {}",
+                    kept.display()
+                );
+            }
+        }
+        // Atomic write, skipped when the file already says this
+        // (manual seed used to be rewritten on every start).
+        if existing.as_deref().map(|t| t.trim())
+            != Some(self.world_seed.to_string().as_str())
+        {
+            persistence::atomic_write_str(
+                &path,
+                &format!("{}\n", self.world_seed),
+                self.atomic_options(),
+            )?;
+        }
+        Ok(format!("seed {} ({}, persisted in {}){}",
+                   self.world_seed, self.seed_source, path.display(),
+                   note))
     }
 
     /// Random i64 world seed (empty level-seed, vanilla-style):
@@ -1086,20 +1310,6 @@ impl Config {
         x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
         x ^= x >> 31;
         x as i64
-    }
-
-    /// Persist the random seed for a new world: the roll made
-    /// when empty level-seed was parsed, or a fresh roll when
-    /// level-seed was absent entirely (seed_source "default",
-    /// world_seed still the built-in placeholder).
-    fn persist_random_seed(&mut self, path: &Path)
-        -> std::io::Result<()>
-    {
-        if self.seed_source != "random" {
-            self.world_seed = Self::random_seed_i64();
-        }
-        self.seed_source = "random".into();
-        std::fs::write(path, format!("{}\n", self.world_seed))
     }
 
     pub fn worker_threads(&self) -> usize {
@@ -1126,6 +1336,58 @@ impl Config {
             self.worker_threads()
         }
     }
+}
+
+/// Parse CLI args (without argv[0]): `--data-dir <path>` /
+/// `--data-dir=<path>`, `--port <n>` / `--port=<n>`, and the legacy
+/// bare numeric port (`velors 19133`). A bare number that is a
+/// flag's value is never mistaken for the port, and malformed
+/// known flags are errors instead of being silently ignored.
+pub fn parse_cli(
+    args: &[String],
+) -> (Option<PathBuf>, Option<u16>, Vec<String>) {
+    let mut data_dir = None;
+    let mut port = None;
+    let mut errors = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        let arg = &args[i];
+        if arg == "--data-dir" || arg == "--port" {
+            match args.get(i + 1) {
+                Some(v) => {
+                    if arg == "--data-dir" {
+                        data_dir = Some(PathBuf::from(v));
+                    } else {
+                        match v.parse::<u16>() {
+                            Ok(p) => port = Some(p),
+                            Err(_) => errors.push(format!(
+                                "--port: '{}' is not a valid port", v)),
+                        }
+                    }
+                    i += 1;
+                }
+                None => errors.push(format!("{} needs a value", arg)),
+            }
+        } else if let Some(v) = arg.strip_prefix("--data-dir=") {
+            if v.is_empty() {
+                errors.push("--data-dir= needs a value".to_string());
+            } else {
+                data_dir = Some(PathBuf::from(v));
+            }
+        } else if let Some(v) = arg.strip_prefix("--port=") {
+            match v.parse::<u16>() {
+                Ok(p) => port = Some(p),
+                Err(_) => errors.push(format!(
+                    "--port: '{}' is not a valid port", v)),
+            }
+        } else if port.is_none() {
+            if let Ok(p) = arg.parse::<u16>() {
+                port = Some(p);
+            }
+        }
+        i += 1;
+    }
+    (data_dir, port, errors)
 }
 
 fn auto_threads() -> usize {
@@ -1242,5 +1504,123 @@ mod tests {
             dir.join("server.properties")).unwrap(), "motd=edited\n");
         let _ = std::fs::remove_dir_all(&dir);
     }
-}
 
+    #[test]
+    fn level_name_cannot_escape_worlds() {
+        let mut c = Config::default();
+        c.apply("level-name", "..").unwrap();
+        assert_eq!(c.level_name, "world");
+        c.apply("level-name", "../../etc").unwrap();
+        assert!(!c.level_name.contains('/'));
+        assert_ne!(c.level_name, "..");
+        c.apply("level-name", "CON").unwrap();
+        assert_eq!(c.level_name, "_CON");
+        c.apply("level-name", "دنیای من").unwrap();
+        assert_eq!(c.level_name, "دنیای من");
+    }
+
+    #[test]
+    fn nan_and_absurd_values_clamped() {
+        let mut c = Config::default();
+        c.apply("tick-rate", "NaN").unwrap();
+        assert_eq!(c.tick_rate, 20.0);
+        c.apply("mob-cap-multiplier", "inf").unwrap();
+        assert_eq!(c.mob_cap_multiplier, 1.0);
+        c.apply("worker-threads", "99999").unwrap();
+        assert_eq!(c.threads, 256);
+        c.apply("initial-time-of-day", "-100").unwrap();
+        assert_eq!(c.initial_time_of_day, 23900);
+        c.apply("session-timeout-seconds", "0").unwrap();
+        assert_eq!(c.session_timeout_seconds, 1);
+    }
+
+    #[test]
+    fn parse_cli_forms() {
+        let args: Vec<String> = ["--data-dir", "123", "19133"]
+            .iter().map(|s| s.to_string()).collect();
+        let (dir, port, errors) = parse_cli(&args);
+        assert_eq!(dir, Some(PathBuf::from("123")));
+        assert_eq!(port, Some(19133));
+        assert!(errors.is_empty());
+        let args: Vec<String> = ["--data-dir=/srv/velors", "--port=19134"]
+            .iter().map(|s| s.to_string()).collect();
+        let (dir, port, errors) = parse_cli(&args);
+        assert_eq!(dir, Some(PathBuf::from("/srv/velors")));
+        assert_eq!(port, Some(19134));
+        assert!(errors.is_empty());
+        let args: Vec<String> = ["--data-dir"]
+            .iter().map(|s| s.to_string()).collect();
+        assert_eq!(parse_cli(&args).2.len(), 1);
+        let args: Vec<String> = ["--port", "banana"]
+            .iter().map(|s| s.to_string()).collect();
+        assert_eq!(parse_cli(&args).2.len(), 1);
+    }
+
+    #[test]
+    fn reload_preserves_seed_and_cli_port() {
+        let dir = std::env::temp_dir()
+            .join(format!("velors-reload-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("server.properties"),
+                       "level-seed=\nserver-port=19132\nmotd=x\n")
+            .unwrap();
+        let mut c = Config::default();
+        c.data_dir = dir.clone();
+        c.world_seed = 424242;
+        c.seed_source = "persisted".into();
+        c.cli_port = Some(19199);
+        c.port = 19199;
+        let (fresh, errors, _changed) = c.reload();
+        assert!(errors.is_empty(), "{:?}", errors);
+        assert_eq!(fresh.world_seed, 424242);
+        assert_eq!(fresh.port, 19199);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn corrupt_seed_quarantined_not_destroyed() {
+        let dir = std::env::temp_dir()
+            .join(format!("velors-seed-corrupt-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let world = dir.join("worlds").join("world");
+        std::fs::create_dir_all(&world).unwrap();
+        std::fs::write(world.join("seed.txt"), "not-a-seed\n").unwrap();
+        let mut c = Config::default();
+        c.data_dir = dir.clone();
+        let msg = c.resolve_world_seed().unwrap();
+        assert!(msg.contains("quarantined"), "{msg}");
+        let kept: Vec<_> = std::fs::read_dir(&world).unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy()
+                .contains("corrupt"))
+            .collect();
+        assert_eq!(kept.len(), 1);
+        assert_eq!(
+            std::fs::read_to_string(kept[0].path()).unwrap(),
+            "not-a-seed\n");
+        // New seed.txt parses and is reused.
+        let mut c2 = Config::default();
+        c2.data_dir = dir.clone();
+        c2.resolve_world_seed().unwrap();
+        assert_eq!(c2.world_seed, c.world_seed);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn name_list_checked_dedupes_and_errors() {
+        let dir = std::env::temp_dir()
+            .join(format!("velors-names-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(read_name_list_checked(&dir.join("missing.txt"))
+            .unwrap().is_empty());
+        std::fs::write(dir.join("ops.txt"), "Zuri\n# comment\nzuri\nEXBY # x\n")
+            .unwrap();
+        assert_eq!(read_name_list_checked(&dir.join("ops.txt")).unwrap(),
+                   vec!["zuri".to_string(), "exby".to_string()]);
+        std::fs::write(dir.join("bad.txt"), [0xff, 0xfe]).unwrap();
+        assert!(read_name_list_checked(&dir.join("bad.txt")).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

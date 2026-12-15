@@ -97,6 +97,40 @@ pub const CARVERS: &[CarverConfig] = &[
     CarverConfig { kind: "canyon", probability: 0.01, y_lo: 10, y_hi: 67 },
 ];
 
+/// One underground stone blob batch. Mirrors the `BLOBS` table
+/// in `worldgen::underground_features_uncached` (vanilla
+/// attempts/y-ranges/targets; ellipsoid radii calibrated so the
+/// placed counts match BDS histograms — size-64 granite/
+/// diorite/andesite/tuff ran 15-40% low at the old radii).
+pub struct BlobBatch {
+    pub block: &'static str,
+    pub attempts: i32,
+    pub y_lo: i32,
+    pub y_hi: i32,
+    /// Horizontal ellipsoid radius range.
+    pub rx: (f64, f64),
+    /// Vertical ellipsoid radius range.
+    pub ry: (f64, f64),
+    /// 0 = stone only, 1 = deepslate only, 2 = either.
+    pub target: u8,
+}
+
+pub const STONE_BLOBS: &[BlobBatch] = &[
+    BlobBatch { block: "granite", attempts: 2, y_lo: 0, y_hi: 60, rx: (4.0, 8.0), ry: (3.0, 6.0), target: 0 },
+    BlobBatch { block: "diorite", attempts: 2, y_lo: 0, y_hi: 60, rx: (4.0, 8.0), ry: (3.0, 6.0), target: 0 },
+    BlobBatch { block: "andesite", attempts: 2, y_lo: 0, y_hi: 60, rx: (4.0, 8.0), ry: (3.0, 6.0), target: 0 },
+    BlobBatch { block: "tuff", attempts: 2, y_lo: -64, y_hi: 0, rx: (4.2, 8.4), ry: (3.15, 6.3), target: 1 },
+    BlobBatch { block: "dirt", attempts: 7, y_lo: 0, y_hi: 160, rx: (2.6, 4.2), ry: (1.9, 3.4), target: 0 },
+    BlobBatch { block: "gravel", attempts: 14, y_lo: -64, y_hi: 320, rx: (2.6, 4.2), ry: (1.9, 3.4), target: 2 },
+];
+
+/// Mean ellipsoid volume of a blob batch before clipping.
+pub fn blob_mean_volume(batch: &BlobBatch) -> f64 {
+    let rx = (batch.rx.0 + batch.rx.1) / 2.0;
+    let ry = (batch.ry.0 + batch.ry.1) / 2.0;
+    4.0 / 3.0 * std::f64::consts::PI * rx * ry * rx
+}
+
 // ---------------------------------------------------------------------------
 // Placement / support rules
 // ---------------------------------------------------------------------------
@@ -546,5 +580,44 @@ mod tests {
             assert!(expected_ore_blocks(b) > 0.0);
         }
         assert_eq!(CARVERS.len(), 3);
+    }
+
+    #[test]
+    fn blob_table_and_cold_surface_support() {
+        // Blob table mirrors worldgen: size-64 stone blobs are
+        // much larger than size-33 dirt/gravel, tuff is the
+        // deepslate-target batch.
+        assert_eq!(STONE_BLOBS.len(), 6);
+        for b in STONE_BLOBS {
+            assert!(b.attempts > 0 && b.y_lo < b.y_hi, "{}", b.block);
+            assert!(blob_mean_volume(b) > 100.0, "{}", b.block);
+        }
+        let tuff = STONE_BLOBS.iter().find(|b| b.block == "tuff").unwrap();
+        assert_eq!(tuff.target, 1);
+        assert!(blob_mean_volume(tuff) > 600.0);
+        // freeze_top_layer output must survive the audit: snow
+        // layer on spruce canopy and on packed ice, pointed
+        // dripstone stacked on a dripstone_block base (floor
+        // stalagmite and ceiling stalactite), moss carpet on
+        // moss block.
+        let g = grid(&[
+            ((8, 69, 8), "grass_block"),
+            ((8, 70, 8), "spruce_log"),
+            ((8, 71, 8), "spruce_leaves"),
+            ((7, 71, 8), "spruce_leaves"),
+            ((8, 72, 8), "snow_layer"),
+            ((4, 62, 4), "packed_ice"),
+            ((4, 63, 4), "snow_layer"),
+            ((5, 40, 5), "dripstone_block"),
+            ((5, 41, 5), "pointed_dripstone"),
+            ((5, 42, 5), "pointed_dripstone"),
+            ((6, 50, 6), "dripstone_block"),
+            ((6, 49, 6), "pointed_dripstone"),
+            ((6, 48, 6), "pointed_dripstone"),
+            ((9, 30, 9), "moss_block"),
+            ((9, 31, 9), "moss_carpet"),
+        ]);
+        let issues = audit_names(g, 90);
+        assert!(issues.is_empty(), "{issues:?}");
     }
 }

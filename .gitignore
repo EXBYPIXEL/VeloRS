@@ -1,6 +1,15 @@
 /target
 /dist
-/tools
+# Local toolchains/caches under tools/ stay ignored, but the
+# gophertunnel harness source is version-controlled so a fresh
+# clone (and CI) can run the strict packet-decode regression.
+/tools/*
+!/tools/gophertest/
+/tools/gophertest/*
+!/tools/gophertest/main.go
+!/tools/gophertest/go.mod
+!/tools/gophertest/go.sum
+!/tools/gophertest/README.md
 *.keystore
 .velors_history
 *.log

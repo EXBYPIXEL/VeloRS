@@ -39,7 +39,19 @@ class Hello(Plugin):
     def hello(self, sender, args):
         count = self.kv_get("hellos", 0) + 1
         self.kv_set("hellos", count)
-        return f"salam {sender.name}! (hello #{count})"
+        # New read/UI API in a few lines (raw host_call; typed
+        # SDK wrappers are a follow-up). Guarded: get_block
+        # needs server snapshot/callback data.
+        try:
+            block = self.host_call(
+                "world.get_block", x=0, y=64, z=0).get("block", "?")
+        except Exception:
+            block = "?"
+        if sender.name != "CONSOLE":
+            self.host_call("player.send_form", player=sender.name,
+                           title="Hello", content=f"block@0,64,0: {block}",
+                           buttons=["OK"])
+        return f"salam {sender.name}! (hello #{count}, block={block})"
 
 
 if __name__ == "__main__":

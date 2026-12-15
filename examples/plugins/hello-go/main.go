@@ -42,6 +42,15 @@ func main() {
 		}
 		count++
 		velors.KVSet("hellos", count)
+		// New read/UI API in a few lines (raw HostCall).
+		block := velors.HostCall("world.get_block",
+			map[string]any{"x": 0, "y": 64, "z": 0})
+		if sender.Name != "CONSOLE" {
+			velors.HostCall("player.send_form", map[string]any{
+				"player": sender.Name, "title": "Hello",
+				"content": "salam!", "buttons": []string{"OK"}})
+		}
+		_ = block
 		return "salam " + sender.Name + "!"
 	})
 	velors.Run()

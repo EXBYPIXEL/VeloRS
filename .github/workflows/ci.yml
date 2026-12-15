@@ -5,6 +5,10 @@ on:
   pull_request:
   workflow_dispatch:
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   CARGO_TERM_COLOR: always
 
@@ -16,7 +20,47 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      # Includes tests/join_integration.rs: staggered heavy join
+      # packets (~13 s of the run is the +3/+6/+9/+12 s steps).
       - run: cargo test --release
+      - name: version sync (Cargo.toml vs AndroidManifest)
+        run: bash scripts/verify-dist.sh
+
+  gophertest:
+    name: gophertunnel strict decode + gameplay scenario
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+          cache-dependency-path: tools/gophertest/go.sum
+      - run: cargo build --release --bin velors
+      - name: build gophertest harness
+        working-directory: tools/gophertest
+        run: go build -o gophertest .
+      - name: run server + harness (default probe, then full scenario)
+        run: |
+          set -e
+          DATA="$(mktemp -d)"
+          echo GopherTest > "$DATA/ops.txt"
+          # Fixed seed: scenario terrain (land spawn, chest, fall)
+          # was verified on this seed; random seed could spawn in
+          # water and make fall-damage legitimately not apply.
+          VELORS_DATA_DIR="$DATA" VELORS_SEED=-1166428025966243623 \
+            ./target/release/velors 19199 > "$DATA/server.log" 2>&1 &
+          SERVER_PID=$!
+          trap 'kill $SERVER_PID || true; tail -n 50 "$DATA/server.log" || true' EXIT
+          sleep 5
+          kill -0 $SERVER_PID
+          # Default: 20 s window, zero decode errors, staggered
+          # heavy join packets, chat echo, /list. Non-zero exit
+          # on any decode error / failed assertion.
+          ./tools/gophertest/gophertest 127.0.0.1:19199
+          # Full: chest open, craft data, pig death + loot, fall.
+          ./tools/gophertest/gophertest -scenario full 127.0.0.1:19199
 
   build-linux:
     name: build linux binary
@@ -26,6 +70,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: bash scripts/build-linux.sh
+      - run: bash scripts/verify-dist.sh --require linux
       - uses: actions/upload-artifact@v4
         with:
           name: velors-linux-x86_64
@@ -42,6 +87,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-x86-64
       - run: bash scripts/build-windows.sh
+      - run: bash scripts/verify-dist.sh --require windows
       - uses: actions/upload-artifact@v4
         with:
           name: velors-windows-x86_64
@@ -66,6 +112,10 @@ jobs:
           targets: aarch64-linux-android
       - uses: Swatinem/rust-cache@v2
       - run: bash scripts/build-apk.sh
+      # .so hash vs target/, ZIP_STORED, version sync (0.6.0 trap).
+      # Note: CI APK is signed with a fresh debug keystore, so it
+      # cannot update-install over a locally signed APK.
+      - run: bash scripts/verify-dist.sh --require apk
       - uses: actions/upload-artifact@v4
         with:
           name: velors-android-apk
