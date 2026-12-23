@@ -2168,6 +2168,26 @@ impl TransportWindow {
     pub fn lan_default() -> Self {
         Self::new(16 * 1400, 4 * 1400, 256 * 1400)
     }
+    /// Desktop/server profile: a wired host serving remote
+    /// clients starts with a real flight (128 datagrams) and
+    /// may grow to 2048 (~2.9 MB in flight) instead of the
+    /// phone/LAN ceiling of 256, which throttled chunk
+    /// streaming to a trickle and let the outbound queue --
+    /// not the wire -- become the latency. AIMD loss/stall
+    /// handling is identical; only the bounds differ.
+    pub fn desktop_default() -> Self {
+        Self::new(128 * 1400, 16 * 1400, 2048 * 1400)
+    }
+    /// Profile for this build target: Android keeps the
+    /// phone/LAN window, every desktop/server build gets
+    /// the larger one.
+    pub fn platform_default() -> Self {
+        if cfg!(target_os = "android") {
+            Self::lan_default()
+        } else {
+            Self::desktop_default()
+        }
+    }
     pub fn window_bytes(&self) -> usize { self.window_bytes }
     /// Bytes that may still go out given `in_flight_bytes` unacked.
     pub fn allowance(&self, in_flight_bytes: usize) -> usize {

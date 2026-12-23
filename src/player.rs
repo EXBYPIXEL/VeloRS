@@ -354,6 +354,22 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
+/// Per-session outbound queue byte cap for *bulk* traffic
+/// (chunk-stream batches). Gameplay packets are never
+/// dropped by this cap; chunk enqueue pauses while the
+/// session already holds this many unsent bytes, so a slow
+/// client cannot accumulate minutes of stale chunks ahead
+/// of chat/movement (the 2026-12-23 lag: chat RTT grew
+/// linearly to 57s behind an unbounded queue). Desktop
+/// hosts can afford a deeper queue than a phone hosting
+/// its own client.
+pub const OUTBOUND_BULK_CAP_BYTES: usize =
+    if cfg!(target_os = "android") {
+        512 * 1024
+    } else {
+        2 * 1024 * 1024
+    };
+
 /// Messages from the tick thread to a session task.
 #[derive(Debug)]
 pub enum Outbound {
@@ -363,6 +379,23 @@ pub enum Outbound {
     SetCompression(bool),
     /// Flush everything queued before this, then close the session.
     Close,
+}
+
+impl Outbound {
+    /// Wire bytes this entry will occupy (batch payload;
+    /// control entries are free). Used for the per-session
+    /// queued-bytes accounting that backpressures chunk
+    /// enqueue: incremented by the producer in
+    /// `Player::send_batch`, decremented by the session
+    /// task when the batch is actually taken to send.
+    pub fn queued_bytes(&self) -> usize {
+        match self {
+            Outbound::Batch(packets) => {
+                packets.iter().map(|p| p.len()).sum()
+            }
+            _ => 0,
+        }
+    }
 }
 
 /// Login/spawn lifecycle (Python `session.state`).
@@ -378,6 +411,12 @@ pub enum PlayerStateKind {
 pub struct Player {
     pub addr: SocketAddr,
     pub outbound: flume::Sender<Outbound>,
+    /// Unsent outbound bytes for this session (producer
+    /// increments, session task decrements on actual send).
+    /// Shared with the session task; chunk streaming reads
+    /// it for backpressure. See OUTBOUND_BULK_CAP_BYTES.
+    pub outbound_queued_bytes:
+        std::sync::Arc<std::sync::atomic::AtomicUsize>,
     /// Packet-builder view (username/uuid/position/vitals/...).
     pub state: PlayerState,
     /// Authoritative inventory (mirrored into `state` on demand).
@@ -763,6 +802,8 @@ impl Player {
         Player {
             addr,
             outbound,
+            outbound_queued_bytes: std::sync::Arc::new(
+                std::sync::atomic::AtomicUsize::new(0)),
             state,
             inv,
             phase: PlayerStateKind::Raknet,
@@ -1275,7 +1316,45 @@ impl Player {
         if packets.is_empty() {
             return;
         }
-        let _ = self.outbound.try_send(Outbound::Batch(packets));
+        let bytes: usize =
+            packets.iter().map(|p| p.len()).sum();
+        // Count BEFORE handing to the session task: it may
+        // take and send the batch (decrementing) before a
+        // post-send increment lands, leaking the count
+        // permanently (observed: exactly one StartGame
+        // batch stuck in the queue accounting).
+        self.outbound_queued_bytes.fetch_add(
+            bytes,
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        if self
+            .outbound
+            .try_send(Outbound::Batch(packets))
+            .is_err()
+        {
+            self.outbound_queued_bytes.fetch_sub(
+                bytes,
+                std::sync::atomic::Ordering::Relaxed,
+            );
+        }
+    }
+
+    /// Unsent outbound bytes currently queued for this
+    /// session (see `outbound_queued_bytes`).
+    pub fn queued_outbound_bytes(&self) -> usize {
+        self.outbound_queued_bytes
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// May another bulk (chunk-stream) batch be enqueued
+    /// for this session? False while the unsent queue is
+    /// at/over the bulk cap: the chunk stays in the
+    /// player's chunk queue (not marked sent) and streams
+    /// once the session drains, instead of piling stale
+    /// chunks ahead of gameplay packets.
+    pub fn bulk_enqueue_allowed(&self) -> bool {
+        self.queued_outbound_bytes()
+            < OUTBOUND_BULK_CAP_BYTES
     }
     pub fn send_packet(&self, packet: Vec<u8>) {
         self.send_batch(vec![packet]);

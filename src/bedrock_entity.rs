@@ -301,7 +301,80 @@ struct Client {
     stdout: BufReader<std::process::ChildStdout>,
 }
 
-static SHARED: OnceLock<Mutex<Option<Client>>> = OnceLock::new();
+/// Worker-thread client: the sidecar roundtrip runs on
+/// its own thread so the tick thread can time out after
+/// TICK_DECISION_TIMEOUT and reuse the previous tick's
+/// decisions instead of blocking on a slow sidecar.
+struct Worker {
+    req_tx: std::sync::mpsc::Sender<String>,
+    resp_rx: std::sync::mpsc::Receiver<Result<String, String>>,
+    /// A request is in flight whose reply has not been
+    /// collected yet (its decisions become `last` when it
+    /// lands, one tick late at worst).
+    pending: bool,
+    last: Vec<Decision>,
+}
+
+static SHARED: OnceLock<Mutex<Option<Worker>>> = OnceLock::new();
+
+/// Max time the tick thread waits for sidecar decisions
+/// per tick. Past this, last tick's decisions stand.
+const TICK_DECISION_TIMEOUT: Duration = Duration::from_millis(25);
+
+fn spawn_worker() -> Result<Worker, String> {
+    let (req_tx, req_rx) =
+        std::sync::mpsc::channel::<String>();
+    let (resp_tx, resp_rx) =
+        std::sync::mpsc::channel::<Result<String, String>>();
+    std::thread::Builder::new()
+        .name("velors-mobai-sidecar".into())
+        .spawn(move || {
+            let mut client: Option<Client> = None;
+            while let Ok(req) = req_rx.recv() {
+                if req == "__shutdown__" {
+                    if let Some(mut c) = client.take() {
+                        let _ = c.stdin.write_all(
+                            b"{\"type\":\"shutdown\"}\n");
+                        let _ = c.stdin.flush();
+                        let _ = c.child.wait();
+                    }
+                    return;
+                }
+                if client.is_none() {
+                    match spawn() {
+                        Ok(c) => client = Some(c),
+                        Err(e) => {
+                            if resp_tx.send(Err(e)).is_err() {
+                                return;
+                            }
+                            continue;
+                        }
+                    }
+                }
+                if req == "__hello__" {
+                    if resp_tx
+                        .send(Ok(
+                            "{\"decisions\":[]}".to_string()))
+                        .is_err()
+                    {
+                        return;
+                    }
+                    continue;
+                }
+                let c = client.as_mut().unwrap();
+                let res = c.roundtrip(&req);
+                if res.is_err() {
+                    let _ = c.child.kill();
+                    client = None;
+                }
+                if resp_tx.send(res).is_err() {
+                    return;
+                }
+            }
+        })
+        .map_err(|e| format!("spawn mobai worker thread: {e}"))?;
+    Ok(Worker { req_tx, resp_rx, pending: false, last: Vec::new() })
+}
 static COOLDOWN: OnceLock<Mutex<Option<Instant>>> = OnceLock::new();
 
 /// Sidecar binary search order after the
@@ -413,7 +486,12 @@ fn spawn() -> Result<Client, String> {
     let stdout = BufReader::new(child.stdout.take().unwrap());
     let mut client = Client { child, stdin, stdout };
     let hello = client.roundtrip("{\"type\":\"hello\"}")?;
-    if !hello.contains("bedrock-entity") {
+    // Sidecar renamed bedrock-entity -> helix-entity;
+    // accept both hello identities (deployed sidecars in
+    // the field carry either name).
+    if !hello.contains("bedrock-entity")
+        && !hello.contains("helix-entity")
+    {
         return Err(format!("bad hello from entity sidecar: {hello}"));
     }
     Ok(client)
@@ -632,22 +710,72 @@ pub fn tick_decisions(
     let slot = SHARED.get_or_init(|| Mutex::new(None));
     let mut guard = slot.lock().unwrap();
     if guard.is_none() {
-        match spawn() {
-            Ok(c) => *guard = Some(c),
+        match spawn_worker() {
+            Ok(w) => *guard = Some(w),
             Err(e) => {
                 arm_cooldown();
                 return Err(e);
             }
         }
     }
-    let client = guard.as_mut().unwrap();
-    match client.roundtrip(&req) {
-        Ok(line) => parse_decisions(&line),
-        Err(e) => {
-            let _ = client.child.kill();
-            *guard = None;
+    let worker = guard.as_mut().unwrap();
+    // Collect a late reply from an earlier tick first: it
+    // becomes the standing decision set. Waiting is
+    // bounded by the same timeout -- a hung sidecar costs
+    // the tick at most TICK_DECISION_TIMEOUT, never a
+    // full roundtrip stall.
+    if worker.pending {
+        match worker.resp_rx.recv_timeout(TICK_DECISION_TIMEOUT) {
+            Ok(Ok(line)) => {
+                worker.pending = false;
+                match parse_decisions(&line) {
+                    Ok(d) => worker.last = d,
+                    Err(e) => return Err(e),
+                }
+            }
+            Ok(Err(e)) => {
+                worker.pending = false;
+                arm_cooldown();
+                return Err(e);
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                return Ok(worker.last.clone());
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                *guard = None;
+                arm_cooldown();
+                return Err(
+                    "bedrock entity sidecar worker died".into());
+            }
+        }
+    }
+    if worker.req_tx.send(req).is_err() {
+        *guard = None;
+        arm_cooldown();
+        return Err("bedrock entity sidecar worker died".into());
+    }
+    worker.pending = true;
+    match worker.resp_rx.recv_timeout(TICK_DECISION_TIMEOUT) {
+        Ok(Ok(line)) => {
+            worker.pending = false;
+            let decisions = parse_decisions(&line)?;
+            worker.last = decisions.clone();
+            Ok(decisions)
+        }
+        Ok(Err(e)) => {
+            worker.pending = false;
             arm_cooldown();
             Err(e)
+        }
+        // Timeout = previous decisions stand; the late
+        // reply is collected at the next tick.
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+            Ok(worker.last.clone())
+        }
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+            *guard = None;
+            arm_cooldown();
+            Err("bedrock entity sidecar worker died".into())
         }
     }
 }
@@ -665,23 +793,53 @@ pub fn ensure_started() -> Result<String, String> {
     let slot = SHARED.get_or_init(|| Mutex::new(None));
     let mut guard = slot.lock().unwrap();
     if guard.is_none() {
-        match spawn() {
-            Ok(c) => *guard = Some(c),
+        match spawn_worker() {
+            Ok(w) => *guard = Some(w),
             Err(e) => {
                 arm_cooldown();
                 return Err(e);
             }
         }
     }
-    Ok("bedrock mob engine answering hello".to_string())
+    let worker = guard.as_mut().unwrap();
+    if worker.pending {
+        // A tick request is already in flight; the sidecar
+        // is demonstrably started.
+        return Ok("bedrock mob engine answering hello".to_string());
+    }
+    if worker.req_tx.send("__hello__".to_string()).is_err() {
+        *guard = None;
+        arm_cooldown();
+        return Err("bedrock entity sidecar worker died".into());
+    }
+    worker.pending = true;
+    // Startup warmup may wait for the sidecar spawn+hello.
+    match worker.resp_rx.recv_timeout(Duration::from_secs(15)) {
+        Ok(Ok(_)) => {
+            worker.pending = false;
+            Ok("bedrock mob engine answering hello".to_string())
+        }
+        Ok(Err(e)) => {
+            worker.pending = false;
+            arm_cooldown();
+            Err(e)
+        }
+        Err(_) => {
+            // Leave pending set: the late hello reply is
+            // collected (and discarded as a decision parse
+            // would fail, so clear last) -- instead mark a
+            // cooldown and report not-ready; tick_decisions
+            // collects the pending reply next tick.
+            arm_cooldown();
+            Err("bedrock entity sidecar hello timed out".into())
+        }
+    }
 }
 
 pub fn shutdown_shared() {
     if let Some(slot) = SHARED.get() {
-        if let Some(mut client) = slot.lock().unwrap().take() {
-            let _ = client.stdin.write_all(b"{\"type\":\"shutdown\"}\n");
-            let _ = client.stdin.flush();
-            let _ = client.child.wait();
+        if let Some(worker) = slot.lock().unwrap().take() {
+            let _ = worker.req_tx.send("__shutdown__".to_string());
         }
     }
 }

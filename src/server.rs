@@ -2085,6 +2085,25 @@ impl World {
         chunk.block_at(x.rem_euclid(16), y, z.rem_euclid(16))
     }
 
+    /// Runtime id only if already known (edit overlay or
+    /// cached chunk); never generates. Block-update
+    /// broadcast uses this: a change in a chunk nobody has
+    /// loaded needs no packet, and generating that chunk
+    /// synchronously on the tick thread to describe it was
+    /// pure lag.
+    pub fn block_runtime_if_cached(
+        &self, x: i32, y: i32, z: i32, dim: i32,
+    ) -> Option<i32> {
+        let (x, z) = self.alias.block(x, z);
+        if let Some(e) = self.edits[dim_idx(dim)].get(&(x, y, z)) {
+            return Some(e.0);
+        }
+        let chunk = self.chunk_if_cached(
+            dim, x.div_euclid(16), z.div_euclid(16))?;
+        Some(chunk.block_at(
+            x.rem_euclid(16), y, z.rem_euclid(16)))
+    }
+
     /// Write an edited block; patches the cached chunk in place
     /// and invalidates the cached packet.
     pub fn set_block(&self, x: i32, y: i32, z: i32, dim: i32, name: &str, runtime: i32) -> i32 {
@@ -3404,6 +3423,9 @@ enum GameMsg {
         addr: SocketAddr,
         outbound: flume::Sender<Outbound>,
         session_gen: u64,
+        /// Shared unsent-bytes counter: producer (Player)
+        /// increments, session task decrements on send.
+        queued_bytes: Arc<std::sync::atomic::AtomicUsize>,
     },
     Packet {
         addr: SocketAddr,
@@ -5028,6 +5050,8 @@ fn spawn_session(
     let (inbound_tx, inbound_rx) =
         flume::bounded::<Vec<u8>>(4096);
     let (outbound_tx, outbound_rx) = flume::unbounded::<Outbound>();
+    let queued_bytes =
+        Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let last_seen_ms = Arc::new(AtomicU64::new((monotonic_now() * 1000.0) as u64));
     let peer = get_or_create_peer(sock, shared, peer_tx, addr);
     let session_gen =
@@ -5051,6 +5075,7 @@ fn spawn_session(
         addr,
         outbound: outbound_tx,
         session_gen,
+        queued_bytes: queued_bytes.clone(),
     });
     let shared = shared.clone();
     let game_tx = game_tx.clone();
@@ -5067,6 +5092,7 @@ fn spawn_session(
             inbound_rx,
             outbound_rx,
             last_seen_ms,
+            queued_bytes,
         )
         .await;
     });
@@ -5644,16 +5670,137 @@ fn purge_heavy_outbound(pending: &mut VecDeque<Outbound>) {
 /// heavy back-to-back ahead of the disconnect. The
 /// non-heavy packets sharing a piece with a heavy survive
 /// (see strip_heavy_packets).
+/// Read up to `n` LEB128 varuints after the packet id.
+/// Raw encoded values are enough as identity keys
+/// (zigzag is a bijection), so coalescing never needs to
+/// decode signed coordinates.
+fn packet_varuints(packet: &[u8], n: usize) -> Option<Vec<u64>> {
+    let mut i = packet_id_len(packet)?;
+    let mut out = Vec::with_capacity(n);
+    for _ in 0..n {
+        let mut v: u64 = 0;
+        let mut shift = 0;
+        loop {
+            let b = *packet.get(i)?;
+            i += 1;
+            v |= ((b & 0x7f) as u64) << shift;
+            if b & 0x80 == 0 {
+                break;
+            }
+            shift += 7;
+            if shift > 63 {
+                return None;
+            }
+        }
+        out.push(v);
+    }
+    Some(out)
+}
+
+/// Identity of an UpdateBlock packet: its encoded block
+/// position. A newer update for the same cell supersedes
+/// any still-queued older one.
+fn update_block_key(packet: &[u8]) -> Option<(u64, u64, u64)> {
+    if packet_id_of(packet) != Some(PK_UPDATE_BLOCK) {
+        return None;
+    }
+    let v = packet_varuints(packet, 3)?;
+    Some((v[0], v[1], v[2]))
+}
+
+/// Identity of a LevelChunk packet: encoded (cx, cz).
+fn level_chunk_key(packet: &[u8]) -> Option<(u64, u64)> {
+    if packet_id_of(packet) != Some(PK_LEVEL_CHUNK) {
+        return None;
+    }
+    let v = packet_varuints(packet, 2)?;
+    Some((v[0], v[1]))
+}
+
+/// Latency-critical small packets that may jump queued
+/// chunk-stream batches: chat, time, command output,
+/// movement/correction, health. They carry no chunk/block
+/// state, so overtaking LevelChunks cannot resurrect
+/// stale terrain -- it only stops them queueing behind
+/// megabytes of chunks (chat RTT grew to 57s that way).
+fn is_latency_batch(packets: &[Vec<u8>]) -> bool {
+    !packets.is_empty()
+        && packets.iter().all(|pkt| {
+            matches!(
+                packet_id_of(pkt),
+                Some(PK_TEXT)
+                    | Some(PK_SET_TIME)
+                    | Some(PK_COMMAND_OUTPUT)
+                    | Some(PK_MOVE_PLAYER)
+                    | Some(PK_MOVE_ACTOR_ABSOLUTE)
+                    | Some(PK_CORRECT_PLAYER_MOVE_PREDICTION)
+                    | Some(PK_SET_HEALTH)
+            )
+        })
+}
+
 fn queue_outbound(
     pending: &mut VecDeque<Outbound>,
     outbound: Outbound,
     drop_heavies: bool,
-) {
+) -> usize {
+    // Bytes removed from the queue by coalescing/dedupe
+    // below; the session task subtracts them from the
+    // shared queued-bytes accounting.
+    let mut dropped = 0usize;
     match outbound {
         Outbound::Batch(packets) => {
+            // Coalesce: a fresh UpdateBlock supersedes any
+            // still-queued update for the same cell (fluid/
+            // redstone churn re-updated the same cells many
+            // times while queued), and a fresh LevelChunk
+            // supersedes a still-queued older copy of the
+            // same chunk (resend while the first copy never
+            // left). Only the stale copy is dropped; the
+            // fresh one always queues, so no hole is made.
+            let block_keys: Vec<(u64, u64, u64)> = packets
+                .iter()
+                .filter_map(|p| update_block_key(p))
+                .collect();
+            let chunk_keys: Vec<(u64, u64)> = packets
+                .iter()
+                .filter_map(|p| level_chunk_key(p))
+                .collect();
+            if !block_keys.is_empty() || !chunk_keys.is_empty() {
+                let mut kept: VecDeque<Outbound> =
+                    VecDeque::with_capacity(pending.len());
+                for entry in pending.drain(..) {
+                    match entry {
+                        Outbound::Batch(mut ps) => {
+                            ps.retain(|pkt| {
+                                let stale = update_block_key(pkt)
+                                    .map(|k| block_keys.contains(&k))
+                                    .unwrap_or(false)
+                                    || level_chunk_key(pkt)
+                                        .map(|k| {
+                                            chunk_keys.contains(&k)
+                                        })
+                                        .unwrap_or(false);
+                                if stale {
+                                    dropped += pkt.len();
+                                }
+                                !stale
+                            });
+                            if !ps.is_empty() {
+                                kept.push_back(Outbound::Batch(ps));
+                            }
+                        }
+                        other => kept.push_back(other),
+                    }
+                }
+                *pending = kept;
+            }
             for piece in split_heavy_batch(packets) {
                 let piece = if drop_heavies {
-                    strip_heavy_packets(piece)
+                    let stripped = strip_heavy_packets(piece.clone());
+                    dropped += piece.iter().map(|p| p.len()).sum::<usize>()
+                        - stripped.iter().map(|p| p.len()).sum::<usize>();
+                    stripped
                 } else {
                     piece
                 };
@@ -5664,6 +5811,7 @@ fn queue_outbound(
         }
         other => pending.push_back(other),
     }
+    dropped
 }
 
 /// RequestNetworkSettings is the first game packet of a
@@ -5732,6 +5880,25 @@ fn take_next_outbound_windowed(
     now: Instant,
     window: Option<(&crate::perf::TransportWindow, usize)>,
 ) -> Option<Outbound> {
+    // Latency jump: a small latency-critical batch queued
+    // behind chunk-stream batches goes now. It never jumps
+    // a heavy, a control entry, or any other gameplay
+    // batch -- the scan stops at the first non-chunk entry
+    // that is not itself latency traffic. This is the fix
+    // for chunk_blocked locking the whole queue: chat /
+    // SetTime / corrections no longer wait for the chunk
+    // window to reopen.
+    for i in 0..pending.len() {
+        match &pending[i] {
+            Outbound::Batch(p) if is_latency_batch(p) => {
+                return pending.remove(i);
+            }
+            Outbound::Batch(p) if is_chunk_stream_batch(p) => {
+                continue;
+            }
+            _ => break,
+        }
+    }
     let control_queued = pending.iter().any(|o| matches!(
         o, Outbound::Close | Outbound::SetCompression(_)));
     let chunk_blocked = |packets: &[Vec<u8>]| -> bool {
@@ -5843,6 +6010,18 @@ fn take_next_outbound_windowed(
                 if i > 0 {
                     if let Outbound::Batch(p) = &pending[0] {
                         if chunk_blocked(p) {
+                            // Blocked chunk at the front must
+                            // not lock the queue: latency
+                            // traffic behind it still flows.
+                            for j in 1..pending.len() {
+                                if let Outbound::Batch(p) =
+                                    &pending[j]
+                                {
+                                    if is_latency_batch(p) {
+                                        return pending.remove(j);
+                                    }
+                                }
+                            }
                             return None;
                         }
                     }
@@ -5891,6 +6070,7 @@ async fn session_task(
     inbound_rx: flume::Receiver<Vec<u8>>,
     outbound_rx: flume::Receiver<Outbound>,
     last_seen_ms: Arc<AtomicU64>,
+    queued_bytes: Arc<std::sync::atomic::AtomicUsize>,
 ) {
     enum Event {
         Datagram(Vec<u8>),
@@ -5937,7 +6117,7 @@ async fn session_task(
     // Datagram/Outbound/Tick branches). HeavyGate pacing of
     // heavy join batches is unchanged and independent: the
     // window only defers chunk-stream batches.
-    let mut transport = crate::perf::TransportWindow::lan_default();
+    let mut transport = crate::perf::TransportWindow::platform_default();
     // BH-laneH anti-starvation: laneE drained pending with
     // strict outbound priority, so under a continuous chunk
     // flood inbound datagrams (auth input, ACKs) and the
@@ -6009,7 +6189,14 @@ async fn session_task(
         // behind chunk batches instead of discovering it only
         // after the whole backlog has been sent.
         while let Ok(o) = outbound_rx.try_recv() {
-            queue_outbound(&mut pending, o, close_after_flush);
+            let dropped =
+                queue_outbound(&mut pending, o, close_after_flush);
+            if dropped > 0 {
+                queued_bytes.fetch_sub(
+                    dropped.min(queued_bytes.load(Ordering::Relaxed)),
+                    Ordering::Relaxed,
+                );
+            }
         }
         // ACK-hold poll every iteration (not only when a
         // heavy is pending, else a heavy queued minutes
@@ -6159,11 +6346,26 @@ async fn session_task(
                 }
             }
             Event::Queued(o) => {
-                queue_outbound(
+                let dropped = queue_outbound(
                     &mut pending, o, close_after_flush);
+                if dropped > 0 {
+                    queued_bytes.fetch_sub(
+                        dropped.min(
+                            queued_bytes.load(Ordering::Relaxed)),
+                        Ordering::Relaxed,
+                    );
+                }
             }
             Event::Outbound(Outbound::Batch(packets)) => {
                 outbound_streak += 1;
+                // Backpressure accounting: these bytes leave
+                // the unsent queue now (actual send below),
+                // which is what re-opens chunk enqueue.
+                queued_bytes.fetch_sub(
+                    packets.iter().map(|p| p.len()).sum::<usize>()
+                        .min(queued_bytes.load(Ordering::Relaxed)),
+                    Ordering::Relaxed,
+                );
                 let is_heavy = is_heavy_join_batch(&packets);
                 if bh_debug_timing() && pending.len() > 20 {
                     log_line(format!(
@@ -6230,6 +6432,8 @@ async fn session_task(
             Event::Outbound(Outbound::SetCompression(on)) => conn.set_compression(on),
             Event::Outbound(Outbound::Close) => {
                 close_after_flush = true;
+                let before: usize = pending.iter()
+                    .map(|o| o.queued_bytes()).sum();
                 // Held heavies are moot once disconnecting:
                 // strip them rather than flushing them
                 // back-to-back or delaying the close. The
@@ -6237,6 +6441,13 @@ async fn session_task(
                 // (trailing UpdateBlock, the disconnect
                 // packet itself) survive the purge.
                 purge_heavy_outbound(&mut pending);
+                let after: usize = pending.iter()
+                    .map(|o| o.queued_bytes()).sum();
+                queued_bytes.fetch_sub(
+                    before.saturating_sub(after)
+                        .min(queued_bytes.load(Ordering::Relaxed)),
+                    Ordering::Relaxed,
+                );
             }
             Event::Tick => {
                 outbound_streak = 0;
@@ -6812,6 +7023,19 @@ struct Game {
     /// Delayed block-state resets (button un-press): (due tick, pos,
     /// dimension, state key). 0.6.1 item-interaction wiring.
     pending_block_resets: Vec<(u64, BlockPos, i32, String)>,
+    /// Coalesced block updates awaiting the per-tick flush:
+    /// (dim, pos) -> latest runtime id. Interior mutability
+    /// because broadcast_block_update is &self (called from
+    /// many &self paths); Game lives on the tick thread.
+    /// One entry per cell per tick, flushed as ONE batch
+    /// per player (only cells in chunks that player has
+    /// loaded) instead of one batch per change broadcast
+    /// dimension-wide -- the 35k-UpdateBlock flood shape.
+    pending_block_updates: std::cell::RefCell<
+        HashMap<(i32, BlockPos), i32>>,
+    /// Block-update production counter for the periodic
+    /// [net] queue log (coalesced entries flushed).
+    block_updates_flushed: std::cell::Cell<u64>,
     /// Primed TNT: (explode tick, pos, dim). Fuse 80t, power 4.
     storage_data: Vec<(String, Vec<(String, String)>)>,
     /// Named `/random` sequences (velors-items owner).
@@ -8671,6 +8895,9 @@ impl Game {
             forceload_chunks: HashSet::new(),
             scheduled: Vec::new(),
             pending_block_resets: Vec::new(),
+            pending_block_updates:
+                std::cell::RefCell::new(HashMap::new()),
+            block_updates_flushed: std::cell::Cell::new(0),
             storage_data: Vec::new(),
             random_sequences: Default::default(),
             tick_rate: cfg.tick_rate,
@@ -12934,6 +13161,9 @@ impl Game {
                     Err(_) => break,
                 }
             }
+            if processed > 0 {
+                self.flush_block_updates();
+            }
             let now = Instant::now();
             let interval = if self.tick_sprint_remaining > 0 {
                 Duration::ZERO
@@ -12961,7 +13191,10 @@ impl Game {
                 // Sleep until the next tick or the next message.
                 let wait = (next_tick - now).min(Duration::from_millis(5));
                 match game_rx.recv_timeout(wait) {
-                    Ok(msg) => self.handle_msg(msg),
+                    Ok(msg) => {
+                        self.handle_msg(msg);
+                        self.flush_block_updates();
+                    }
                     Err(_) => {}
                 }
             }
@@ -12970,7 +13203,7 @@ impl Game {
 
     fn handle_msg(&mut self, msg: GameMsg) {
         match msg {
-            GameMsg::NewSession { addr, outbound, session_gen } => {
+            GameMsg::NewSession { addr, outbound, session_gen, queued_bytes } => {
                 match self.player_session_gen.get(&addr) {
                     // Duplicate NewSession for the live
                     // session, or a stale one arriving after
@@ -12992,7 +13225,7 @@ impl Game {
                     None => {}
                 }
                 let runtime = self.next_runtime_id();
-                let player = Player::new(
+                let mut player = Player::new(
                     addr,
                     runtime,
                     self.world_spawn,
@@ -13001,6 +13234,7 @@ impl Game {
                     self.config().view_distance,
                     outbound,
                 );
+                player.outbound_queued_bytes = queued_bytes;
                 self.players.insert(addr, player);
                 self.player_session_gen.insert(addr, session_gen);
             }
@@ -14336,6 +14570,15 @@ impl Game {
             if player.chunk_queue.is_empty() {
                 continue;
             }
+            // Backpressure: while this session already holds
+            // a full bulk queue of unsent bytes, do not pop
+            // or mark more chunks sent. They stay queued
+            // (nearest-first, rebuilt on move) and stream as
+            // the session drains -- instead of 240 chunks/s
+            // piling stale terrain ahead of gameplay.
+            if !player.bulk_enqueue_allowed() {
+                continue;
+            }
             let dim = player.dimension;
             let mut keys = std::collections::VecDeque::new();
             while keys.len() < budget {
@@ -14553,6 +14796,7 @@ mod chunk_stream_tests {
         PK_CRAFTING_DATA, PK_CREATIVE_CONTENT, PK_DISCONNECT,
         PK_LEVEL_CHUNK, PK_PLAY_STATUS, PK_PLAYER_LIST,
         PK_PLAYER_SKIN, PK_START_GAME, PK_UPDATE_BLOCK,
+        PK_TEXT, PK_SET_TIME,
     };
     use std::time::{Duration, Instant};
     use crate::player::{Outbound, PlayerStateKind};
@@ -15198,6 +15442,63 @@ mod chunk_stream_tests {
                 - Duration::from_millis(1)));
         assert!(gate.is_ready_for(
             &skin, t0 + HEAVY_STAGGER * 3));
+    }
+
+    #[test]
+    fn lagfix_latency_jumps_blocked_chunks_and_coalesce() {
+        // Chat/SetTime queued behind chunk batches go
+        // first even when the chunk window is full
+        // (chunk_blocked used to lock the whole queue).
+        let t0 = Instant::now();
+        let gate = ready_gate(t0);
+        let window = crate::perf::TransportWindow::lan_default();
+        let mut pending: VecDeque<Outbound> = VecDeque::new();
+        pending.push_back(Outbound::Batch(vec![
+            pkt(PK_LEVEL_CHUNK)]));
+        pending.push_back(Outbound::Batch(vec![
+            pkt(PK_LEVEL_CHUNK)]));
+        pending.push_back(Outbound::Batch(vec![pkt(PK_TEXT)]));
+        pending.push_back(Outbound::Batch(vec![
+            pkt(PK_SET_TIME)]));
+        // Window completely full of unacked bytes.
+        let full = window.window_bytes();
+        match super::take_next_outbound_windowed(
+            &mut pending, &gate, t0, Some((&window, full)))
+        {
+            Some(Outbound::Batch(p)) => {
+                assert_eq!(p, vec![pkt(PK_TEXT)]);
+            }
+            _ => panic!("chat must jump blocked chunks"),
+        }
+        match super::take_next_outbound_windowed(
+            &mut pending, &gate, t0, Some((&window, full)))
+        {
+            Some(Outbound::Batch(p)) => {
+                assert_eq!(p, vec![pkt(PK_SET_TIME)]);
+            }
+            _ => panic!("SetTime must jump blocked chunks"),
+        }
+        // Only blocked chunks remain: nothing sendable.
+        assert!(super::take_next_outbound_windowed(
+            &mut pending, &gate, t0, Some((&window, full)))
+            .is_none());
+        assert_eq!(pending.len(), 2);
+
+        // Coalesce: a fresh UpdateBlock for a cell drops
+        // the still-queued older update for that cell.
+        // [id, x=1, y=64, z=-2, runtime, flags, layer]
+        let ub = vec![0x15u8, 2, 64, 3, 100, 3, 0];
+        let mut pending: VecDeque<Outbound> = VecDeque::new();
+        queue_outbound(
+            &mut pending,
+            Outbound::Batch(vec![ub.clone()]),
+            false);
+        let dropped = queue_outbound(
+            &mut pending,
+            Outbound::Batch(vec![ub.clone()]),
+            false);
+        assert_eq!(pending.len(), 1);
+        assert_eq!(dropped, ub.len());
     }
 
     #[test]
@@ -25752,12 +26053,60 @@ impl Game {
     }
 
     fn broadcast_block_update(&self, pos: BlockPos, dim: i32) {
-        let runtime = self.world.block_runtime(pos.0, pos.1, pos.2, dim);
-        self.broadcast(
-            update_block_packet(pos.0, pos.1, pos.2, runtime),
-            None,
-            Some(dim),
-        );
+        // Coalesce into the per-tick flush (see
+        // pending_block_updates). Cached-only runtime: an
+        // unloaded chunk's change needs no packet (the
+        // LevelChunk will carry the latest state when it
+        // streams) and must not generate synchronously.
+        let Some(runtime) = self.world.block_runtime_if_cached(
+            pos.0, pos.1, pos.2, dim)
+        else {
+            return;
+        };
+        self.pending_block_updates
+            .borrow_mut()
+            .insert((dim, pos), runtime);
+    }
+
+    /// Flush coalesced block updates: one batch per spawned
+    /// player, only cells inside chunks that player has
+    /// actually been sent (sent_chunks) in that dimension.
+    /// Called at the end of tick_world and after inbound
+    /// packet drains, so a player's own edit still echoes
+    /// within the same tick window.
+    fn flush_block_updates(&self) {
+        let updates: Vec<((i32, BlockPos), i32)> = {
+            let mut map = self.pending_block_updates.borrow_mut();
+            if map.is_empty() {
+                return;
+            }
+            map.drain().collect()
+        };
+        self.block_updates_flushed.set(
+            self.block_updates_flushed.get()
+                + updates.len() as u64);
+        for player in self.players.values() {
+            if !player.spawned {
+                continue;
+            }
+            let packets: Vec<Vec<u8>> = updates
+                .iter()
+                .filter(|((dim, pos), _)| {
+                    *dim == player.dimension
+                        && player.sent_chunks.contains(&(
+                            pos.0.div_euclid(16),
+                            pos.2.div_euclid(16),
+                        ))
+                })
+                .map(|((_, pos), runtime)| {
+                    update_block_packet(
+                        pos.0, pos.1, pos.2, *runtime)
+                })
+                .collect();
+            if !packets.is_empty() {
+                player.send_batch(packets);
+            }
+        }
     }
 
     fn set_block_broadcast(&self, pos: BlockPos, dim: i32, name: &str, runtime: i32) {
@@ -40634,6 +40983,28 @@ impl Game {
         if self.tick_durations.len() > 1200 {
             self.tick_durations.drain(..600);
         }
+        self.flush_block_updates();
+        // Periodic queue-health log: unsent bytes per player
+        // + coalesced block-update rate, so lag reports name
+        // the queue instead of guessing.
+        if self.total_ticks % 200 == 0 && !self.players.is_empty() {
+            let queues: Vec<String> = self.players.values()
+                .filter(|p| p.spawned)
+                .map(|p| format!(
+                    "{}:{}B/chunkq{}",
+                    p.username(),
+                    p.queued_outbound_bytes(),
+                    p.chunk_queue.len()))
+                .collect();
+            if !queues.is_empty() {
+                log_line(format!(
+                    "[net] tick {} outbound queues [{}] \
+                     block-updates flushed total {}",
+                    self.total_ticks,
+                    queues.join(", "),
+                    self.block_updates_flushed.get()));
+            }
+        }
     }
 
     /// Automatic weather changes (weather-enabled + doweathercycle).
@@ -41380,6 +41751,7 @@ impl Game {
             do_tile_drops: self.gamerule_bool("dotiledrops", true),
             lighting: self.config().lighting_enabled,
             pvp: self.config().pvp && self.gamerule_bool("pvp", true),
+            simulation_distance: self.config().simulation_distance,
         }
     }
 
@@ -41413,7 +41785,7 @@ impl Game {
     /// as air in the sidecar, so follow-range targeting
     /// beyond +-24 blocks is the honest grid limit.
     fn bedrock_block_grid(
-        world: &dyn BlockAccess,
+        world: &World,
         dimension: i32,
         snaps: &[crate::bedrock_entity::MobSnapshot],
     ) -> crate::bedrock_entity::BlockGrid {
@@ -41432,9 +41804,130 @@ impl Game {
             centre[1].floor() as i32 - 12,
             centre[2].floor() as i32 - 24,
         ];
+        // Cached chunks only, fetched once per chunk column
+        // (not per cell), and palette/flags computed once
+        // per distinct runtime id. The old per-cell
+        // block_name() generated uncached chunks
+        // synchronously on the tick thread and re-derived
+        // flags 60,025 times every 4 ticks. Uncached cells
+        // read as air, matching the sidecar's outside-grid
+        // rule; edits are already patched into cached
+        // chunks by set_block.
         let mut palette: Vec<(String, u32)> = Vec::new();
+        let mut palette_by_runtime: HashMap<i32, u16> =
+            HashMap::new();
+        let air_runtime = air_hash();
         let mut cells: Vec<u16> =
             Vec::with_capacity(size[0] * size[1] * size[2]);
+        // Chunk columns covering the grid, fetched once.
+        let cx0 = origin[0].div_euclid(16);
+        let cz0 = origin[2].div_euclid(16);
+        let cx1 = (origin[0] + size[0] as i32 - 1).div_euclid(16);
+        let cz1 = (origin[2] + size[2] as i32 - 1).div_euclid(16);
+        let mut columns: HashMap<(i32, i32), Option<Arc<ChunkData>>> =
+            HashMap::new();
+        for cx in cx0..=cx1 {
+            for cz in cz0..=cz1 {
+                columns.insert(
+                    (cx, cz),
+                    world.chunk_if_cached(dimension, cx, cz));
+            }
+        }
+        let palette_idx = |runtime: i32,
+                               palette: &mut Vec<(String, u32)>,
+                               by_runtime: &mut HashMap<i32, u16>|
+         -> u16 {
+            if let Some(&idx) = by_runtime.get(&runtime) {
+                return idx;
+            }
+            let (name, flags) = if runtime == air_runtime {
+                ("minecraft:air".to_string(), 0)
+            } else {
+                let (name, state_idx) = registry()
+                    .by_hash
+                    .get(&runtime)
+                    .map(|(n, i)| (n.clone(), *i))
+                    .unwrap_or_else(|| {
+                        ("minecraft:air".to_string(), 0)
+                    });
+                let short = name.strip_prefix("minecraft:")
+                    .unwrap_or(&name);
+                let mut flags = 0u32;
+                if entities::is_solid_block_name(&name) {
+                    flags |= bf::SOLID;
+                }
+                match short {
+                    "water" | "flowing_water" => flags |= bf::WATER,
+                    "lava" | "flowing_lava" => flags |= bf::LAVA,
+                    "ladder" | "vine" | "scaffolding"
+                    | "twisting_vines" | "weeping_vines"
+                    | "cave_vines" => flags |= bf::CLIMBABLE,
+                    "cactus" | "magma" | "fire" | "soul_fire"
+                    | "campfire" | "soul_campfire"
+                    | "sweet_berry_bush" | "wither_rose" => {
+                        flags |= bf::HURTS;
+                    }
+                    _ => {}
+                }
+                if short.ends_with("_door") {
+                    flags |= bf::DOOR;
+                }
+                if short.ends_with("_fence")
+                    || short == "nether_brick_fence"
+                    || short.ends_with("_wall")
+                {
+                    flags |= bf::FENCE;
+                }
+                if short.ends_with("_slab")
+                    || short.ends_with("_double_slab")
+                {
+                    flags |= bf::SLAB;
+                }
+                if short.ends_with("_stairs") {
+                    flags |= bf::STAIRS;
+                }
+                if short.ends_with("_trapdoor") {
+                    flags |= bf::TRAPDOOR;
+                }
+                if short.ends_with("_leaves") {
+                    flags |= bf::LEAVES;
+                }
+                if short.ends_with("_fence_gate") {
+                    flags |= bf::GATE;
+                }
+                if flags & (bf::DOOR | bf::GATE | bf::TRAPDOOR)
+                    != 0
+                {
+                    // open_bit from the runtime's own state
+                    // row -- no per-cell world read.
+                    let open = registry().block(&name)
+                        .and_then(|def| {
+                            let key = def.state_keys.iter()
+                                .position(|k| k == "open_bit")?;
+                            def.states.get(state_idx)?
+                                .get(key)
+                        })
+                        .map(|v| matches!(
+                            v, StateValue::Int(1)))
+                        .unwrap_or(false);
+                    if open {
+                        flags |= bf::OPEN;
+                    }
+                }
+                (name, flags)
+            };
+            let idx = match palette.iter()
+                .position(|(n, f)| *n == name && *f == flags)
+            {
+                Some(i) => i,
+                None => {
+                    palette.push((name, flags));
+                    palette.len() - 1
+                }
+            };
+            by_runtime.insert(runtime, idx as u16);
+            idx as u16
+        };
         for y in 0..size[1] {
             for z in 0..size[2] {
                 for x in 0..size[0] {
@@ -41443,71 +41936,18 @@ impl Game {
                         origin[1] + y as i32,
                         origin[2] + z as i32,
                     );
-                    let name = world.block_name(
-                        bx, by, bz, dimension).into_owned();
-                    let short = name.strip_prefix("minecraft:")
-                        .unwrap_or(&name);
-                    let mut flags = 0u32;
-                    if entities::is_solid_block_name(&name) {
-                        flags |= bf::SOLID;
-                    }
-                    match short {
-                        "water" | "flowing_water" => flags |= bf::WATER,
-                        "lava" | "flowing_lava" => flags |= bf::LAVA,
-                        "ladder" | "vine" | "scaffolding"
-                        | "twisting_vines" | "weeping_vines"
-                        | "cave_vines" => flags |= bf::CLIMBABLE,
-                        "cactus" | "magma" | "fire" | "soul_fire"
-                        | "campfire" | "soul_campfire"
-                        | "sweet_berry_bush" | "wither_rose" => {
-                            flags |= bf::HURTS;
-                        }
-                        _ => {}
-                    }
-                    if short.ends_with("_door") {
-                        flags |= bf::DOOR;
-                    }
-                    if short.ends_with("_fence")
-                        || short == "nether_brick_fence"
-                        || short.ends_with("_wall")
-                    {
-                        flags |= bf::FENCE;
-                    }
-                    if short.ends_with("_slab")
-                        || short.ends_with("_double_slab")
-                    {
-                        flags |= bf::SLAB;
-                    }
-                    if short.ends_with("_stairs") {
-                        flags |= bf::STAIRS;
-                    }
-                    if short.ends_with("_trapdoor") {
-                        flags |= bf::TRAPDOOR;
-                    }
-                    if short.ends_with("_leaves") {
-                        flags |= bf::LEAVES;
-                    }
-                    if short.ends_with("_fence_gate") {
-                        flags |= bf::GATE;
-                    }
-                    if flags & (bf::DOOR | bf::GATE | bf::TRAPDOOR)
-                        != 0
-                        && world.block_prop(
-                            bx, by, bz, dimension, "open_bit")
-                            .as_deref() == Some("1")
-                    {
-                        flags |= bf::OPEN;
-                    }
-                    let idx = match palette.iter()
-                        .position(|(n, f)| *n == name && *f == flags)
-                    {
-                        Some(i) => i,
-                        None => {
-                            palette.push((name, flags));
-                            palette.len() - 1
-                        }
-                    };
-                    cells.push(idx as u16);
+                    let runtime = columns
+                        .get(&(bx.div_euclid(16),
+                               bz.div_euclid(16)))
+                        .and_then(|c| c.as_ref())
+                        .map(|chunk| chunk.block_at(
+                            bx.rem_euclid(16), by,
+                            bz.rem_euclid(16)))
+                        .unwrap_or(air_runtime);
+                    cells.push(palette_idx(
+                        runtime,
+                        &mut palette,
+                        &mut palette_by_runtime));
                 }
             }
         }
@@ -45909,9 +46349,28 @@ impl Game {
         let keys: Vec<(i32, i32, i32)> =
             chunks.iter().map(|&(cx, cz)| (dim, cx, cz)).collect();
         let packets = self.world.chunk_packets_parallel(&keys);
-        for player in self.players.values() {
-            if player.spawned && player.dimension == dim {
-                player.send_batch(packets.iter().map(|p| (**p).clone()).collect());
+        for player in self.players.values_mut() {
+            if !player.spawned || player.dimension != dim {
+                continue;
+            }
+            // One batch per chunk (never one mega-batch the
+            // client must fully reassemble), only chunks the
+            // player actually has loaded, and under the same
+            // bulk backpressure: a full queue requeues the
+            // chunk for normal streaming instead of piling
+            // a stale copy ahead of gameplay packets.
+            for (i, &(_, cx, cz)) in keys.iter().enumerate() {
+                if !player.sent_chunks.contains(&(cx, cz)) {
+                    continue;
+                }
+                if player.bulk_enqueue_allowed() {
+                    player.send_batch(vec![(*packets[i]).clone()]);
+                } else {
+                    player.sent_chunks.remove(&(cx, cz));
+                    if !player.chunk_queue.contains(&(cx, cz)) {
+                        player.chunk_queue.push_front((cx, cz));
+                    }
+                }
             }
         }
     }

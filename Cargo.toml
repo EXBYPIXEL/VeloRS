@@ -3,7 +3,7 @@
 # The server package stays the default member: a plain `cargo build` still
 # builds only velors and the path dependencies it names.
 [workspace]
-members = ["crates/*"]
+members = ["crates/velors-*"]
 exclude = ["crates/velors-client"]
 default-members = ["."]
 resolver = "2"
