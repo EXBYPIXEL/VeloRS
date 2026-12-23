@@ -425,11 +425,3 @@ For usage questions, open a GitHub issue or discussion on this repository. For v
 ## License
 
 velors is licensed under the [GNU Lesser General Public License v3.0 or later](LICENSE) (LGPL-3.0-or-later).
-
-## Sources
-
-velors is built with reference to open-source Minecraft server projects,
-including [Horizon](https://github.com/horizon-rust/horizon) and
-[Pumpkin](https://github.com/Pumpkin-MC/Pumpkin), alongside Paper,
-PocketMine-MP and the Minecraft Wiki. Third-party licenses are noted
-in [NOTICE.md](NOTICE.md).
