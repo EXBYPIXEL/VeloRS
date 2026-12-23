@@ -2,8 +2,8 @@
 # Build bedrock-horizon Android APK (arm64-v8a) without Gradle:
 # cargo cdylib -> javac -> d8 -> aapt2 link -> zipalign -> apksigner (debug key)
 # Optional Helix payload: BH_INCLUDE_HELIX=1 also cross-compiles the
-# Go sidecar as lib/arm64-v8a/libhelix_sidecar.so and packages its
-# registry data + Helix license files under assets/helix/. Packaging
+# Go sidecar as lib/arm64-v8a/libvelors_engine.so and packages its
+# registry data + Helix license files under assets/velors/. Packaging
 # alone does not wire Android runtime spawn/data extraction; see the
 # warnings printed by this script and tools/helix-sidecar/README.md.
 set -euo pipefail
@@ -77,7 +77,7 @@ if [ "$BH_INCLUDE_HELIX" = 1 ]; then
     [ -s "$HELIX_SIDECAR_DIR/$f" ] || { echo "ERROR missing Helix license file: $HELIX_SIDECAR_DIR/$f" >&2; missing=1; }
   done
   grep -q 'android:extractNativeLibs="true"' android/AndroidManifest.xml || {
-    echo 'ERROR android/AndroidManifest.xml must set android:extractNativeLibs="true" for libhelix_sidecar.so' >&2
+    echo 'ERROR android/AndroidManifest.xml must set android:extractNativeLibs="true" for libvelors_engine.so' >&2
     missing=1
   }
   helix_actual_commit="$(git -C "$HELIX_SIDECAR_DIR/.helix/worldgen" rev-parse HEAD 2>/dev/null || true)"
@@ -105,24 +105,24 @@ bh_acquire_build_slot "build-apk"
 rm -rf dist/apk
 mkdir -p dist/apk/lib/arm64-v8a dist/apk/classes
 if [ "$BH_INCLUDE_HELIX" = 1 ]; then
-  echo "== Helix sidecar GOOS=android GOARCH=arm64 -> libhelix_sidecar.so"
-  mkdir -p dist/apk/assets/helix/data dist/apk/assets/helix/licenses
+  echo "== Helix sidecar GOOS=android GOARCH=arm64 -> libvelors_engine.so"
+  mkdir -p dist/apk/assets/velors/data dist/apk/assets/velors/licenses
   # Exact Android form from tools/helix-sidecar/README.md: a CGO-free
   # PIE executable named lib*.so so Android extracts it as a real file
   # in nativeLibraryDir. GOTOOLCHAIN=auto lets an older local Go fetch
   # or reuse the go.mod toolchain instead of silently using the wrong one.
   (cd "$HELIX_SIDECAR_DIR" && CGO_ENABLED=0 GOOS=android GOARCH=arm64 GOTOOLCHAIN="${GOTOOLCHAIN:-auto}" \
     "$GO_BIN" build -trimpath -ldflags="-s -w" \
-    -o "$ROOT/dist/apk/lib/arm64-v8a/libhelix_sidecar.so" .)
-  chmod 755 dist/apk/lib/arm64-v8a/libhelix_sidecar.so
-  echo "== Helix entity sidecar GOOS=android GOARCH=arm64 -> libhelix_entity_sidecar.so"
+    -o "$ROOT/dist/apk/lib/arm64-v8a/libvelors_engine.so" .)
+  chmod 755 dist/apk/lib/arm64-v8a/libvelors_engine.so
+  echo "== Helix entity sidecar GOOS=android GOARCH=arm64 -> libvelors_mob.so"
   (cd "$ROOT/tools/helix-entity-sidecar" && CGO_ENABLED=0 GOOS=android GOARCH=arm64 GOTOOLCHAIN="${GOTOOLCHAIN:-auto}" \
     "$GO_BIN" build -trimpath -ldflags="-s -w" \
-    -o "$ROOT/dist/apk/lib/arm64-v8a/libhelix_entity_sidecar.so" .)
-  chmod 755 dist/apk/lib/arm64-v8a/libhelix_entity_sidecar.so
+    -o "$ROOT/dist/apk/lib/arm64-v8a/libvelors_mob.so" .)
+  chmod 755 dist/apk/lib/arm64-v8a/libvelors_mob.so
   python3 - <<'PY'
 import struct
-path = "dist/apk/lib/arm64-v8a/libhelix_sidecar.so"
+path = "dist/apk/lib/arm64-v8a/libvelors_engine.so"
 with open(path, "rb") as f:
     hdr = f.read(20)
 if len(hdr) != 20 or hdr[:4] != b"\x7fELF" or hdr[4] != 2 or hdr[5] != 1:
@@ -133,21 +133,21 @@ if e_type != 3 or e_machine != 183:  # ET_DYN (PIE), EM_AARCH64
 print(f"Helix sidecar ELF OK: {path} (PIE, AArch64)")
 PY
   for f in "${HELIX_DATA_FILES[@]}"; do
-    cp "$HELIX_DATA_SRC/$f" "dist/apk/assets/helix/data/$f"
+    cp "$HELIX_DATA_SRC/$f" "dist/apk/assets/velors/data/$f"
   done
   for f in "${HELIX_LICENSE_FILES[@]}"; do
-    cp "$HELIX_SIDECAR_DIR/$f" "dist/apk/assets/helix/licenses/$f"
-    cp "$ROOT/tools/helix-entity-sidecar/$f" "dist/apk/assets/helix/licenses/entity-$f"
+    cp "$HELIX_SIDECAR_DIR/$f" "dist/apk/assets/velors/licenses/engine-$(echo $f | sed s/.helix//)"
+    cp "$ROOT/tools/helix-entity-sidecar/$f" "dist/apk/assets/velors/licenses/entity-$(echo $f | sed s/.helix//)"
   done
   {
-    echo "helix_commit=$HELIX_PINNED_COMMIT"
-    echo "sidecar=lib/arm64-v8a/libhelix_sidecar.so"
-    echo "data_dir_asset=assets/helix/data"
-    echo "licenses_asset=assets/helix/licenses"
-    (cd dist/apk && sha256sum lib/arm64-v8a/libhelix_sidecar.so assets/helix/data/* assets/helix/licenses/*)
-  } > dist/apk/assets/helix/payload-manifest.txt
-  ls -lh dist/apk/lib/arm64-v8a/libhelix_sidecar.so
-  sha256sum dist/apk/lib/arm64-v8a/libhelix_sidecar.so
+    echo "engine_commit=$HELIX_PINNED_COMMIT"
+    echo "sidecar=lib/arm64-v8a/libvelors_engine.so"
+    echo "data_dir_asset=assets/velors/data"
+    echo "licenses_asset=assets/velors/licenses"
+    (cd dist/apk && sha256sum lib/arm64-v8a/libvelors_engine.so assets/velors/data/* assets/velors/licenses/*)
+  } > dist/apk/assets/velors/payload-manifest.txt
+  ls -lh dist/apk/lib/arm64-v8a/libvelors_engine.so
+  sha256sum dist/apk/lib/arm64-v8a/libvelors_engine.so
 fi
 echo "== cargo build aarch64-linux-android (release, -j$BH_JOBS)"
 # Root-package lib cdylib: root build.rs applies here too, so the
@@ -163,8 +163,11 @@ javac -encoding UTF-8 -source 17 -target 17 -cp "$SDK/platforms/android-34/andro
 echo "== d8"
 "$BT/d8" --lib "$SDK/platforms/android-34/android.jar" --output dist/apk dist/apk/classes/com/pocketrust/server/*.class
 echo "== aapt2 link"
+mkdir -p dist/apk/res-compiled
+"$BT/aapt2" compile --dir android/res -o dist/apk/res-compiled/res.zip
 "$BT/aapt2" link -o dist/apk/base.apk -I "$SDK/platforms/android-34/android.jar" \
-  --manifest android/AndroidManifest.xml --min-sdk-version 26 --target-sdk-version 34
+  --manifest android/AndroidManifest.xml --min-sdk-version 26 --target-sdk-version 34 \
+  dist/apk/res-compiled/res.zip
 cd dist/apk
 python3 - <<'PY'
 import os, zipfile
@@ -172,12 +175,12 @@ with zipfile.ZipFile('base.apk','a') as z:
     z.write('classes.dex','classes.dex',zipfile.ZIP_DEFLATED)
     # Native libs MUST be stored uncompressed + page-aligned so Android
     # can mmap/extract them (compressed .so = UnsatisfiedLinkError crash;
-    # compressed libhelix_sidecar.so would not extract as an executable).
+    # compressed libvelors_engine.so would not extract as an executable).
     z.write('lib/arm64-v8a/libpocketrust.so','lib/arm64-v8a/libpocketrust.so',zipfile.ZIP_STORED)
     if os.environ.get('BH_INCLUDE_HELIX') == '1':
-        z.write('lib/arm64-v8a/libhelix_sidecar.so','lib/arm64-v8a/libhelix_sidecar.so',zipfile.ZIP_STORED)
-        z.write('lib/arm64-v8a/libhelix_entity_sidecar.so','lib/arm64-v8a/libhelix_entity_sidecar.so',zipfile.ZIP_STORED)
-        for root, dirs, files in os.walk('assets/helix'):
+        z.write('lib/arm64-v8a/libvelors_engine.so','lib/arm64-v8a/libvelors_engine.so',zipfile.ZIP_STORED)
+        z.write('lib/arm64-v8a/libvelors_mob.so','lib/arm64-v8a/libvelors_mob.so',zipfile.ZIP_STORED)
+        for root, dirs, files in os.walk('assets/velors'):
             dirs.sort()
             for name in sorted(files):
                 path = os.path.join(root, name)
@@ -212,12 +215,12 @@ apk = "dist/bedrock-horizon.apk"
 staging = "dist/apk"
 data = ["block_palette.nbt", "block_types.json", "block_light.json",
         "block_translucency.json", "biomes.json"]
-licenses = ["LICENSE.helix", "NOTICE.helix.md", "ADDITIONAL-PERMISSIONS.helix.md"]
-expected = {"lib/arm64-v8a/libhelix_sidecar.so": True,
-            "lib/arm64-v8a/libhelix_entity_sidecar.so": True,
-            "assets/helix/payload-manifest.txt": False}
-expected.update({f"assets/helix/data/{f}": False for f in data})
-expected.update({f"assets/helix/licenses/{f}": False for f in licenses})
+licenses = ["engine-LICENSE", "engine-NOTICE.md", "engine-ADDITIONAL-PERMISSIONS.md", "entity-LICENSE", "entity-NOTICE.md", "entity-ADDITIONAL-PERMISSIONS.md"]
+expected = {"lib/arm64-v8a/libvelors_engine.so": True,
+            "lib/arm64-v8a/libvelors_mob.so": True,
+            "assets/velors/payload-manifest.txt": False}
+expected.update({f"assets/velors/data/{f}": False for f in data})
+expected.update({f"assets/velors/licenses/{f}": False for f in licenses})
 with zipfile.ZipFile(apk) as z:
     infos = z.infolist()
     names = [i.filename for i in infos]

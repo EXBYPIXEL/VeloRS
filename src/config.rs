@@ -4741,21 +4741,15 @@ pub const LAYOUT_FOLDERS: &[(&str, &str)] = &[
      "# crash-reports/\n\ncrash-<timestamp>.txt reports written when \
       the server panics, if crash-reports-enabled=true. Attach one \
       to a bug report.\n"),
-    ("worldgen-bundle",
-     "# worldgen-bundle/\n\nVanilla data bundle for the java \
-      (Horizon) engine, downloaded and converted automatically \
-      on first run when missing (the official Mojang server jar \
-      is fetched and checked against its pinned sha1; nothing \
-      here is redistributed with velors). Copy a complete bundle \
-      here to run fully offline, or set VELORS_BUNDLE_FETCH=off \
-      to disable the download. The bedrock (Helix) engine does \
-      not need this folder to generate or run mob AI.\n"),
-    ("horizon-resources",
-     "# horizon-resources/\n\nHorizon resource tables for the \
-      java (Horizon) engine, produced by the same automatic \
-      first-run bundle install that fills ../worldgen-bundle/. \
-      Copy prepared resources here to run fully offline. The \
-      bedrock (Helix) engine does not need this folder.\n"),
+    (".velors/java-bundle",
+     "# internal java engine data, downloaded automatically \
+      on first run when missing. Nothing here is redistributed \
+      with velors.
+"),
+    (".velors/java-resources",
+     "# internal java engine resource tables, produced by the \
+      same automatic first-run install.
+"),
 ];
 
 /// (file, contents) created in the data-directory root on every

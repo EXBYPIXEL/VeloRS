@@ -34,6 +34,7 @@ use crate::entities::{
     TargetRef, TickContext, Weather, XpOrb,
 };
 use crate::inventory::{self, SlotRef, TransactionOutcome};
+use crate::multiprotocol::{self, JoinKind, SessionAdapter};
 use crate::packets::*;
 use crate::player::{
     BlockStateProps, Outbound, Player, PlayerStateKind,
@@ -881,14 +882,14 @@ impl World {
             )
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| {
-                config.data_dir.join("worldgen-bundle")
+                config.data_dir.join(".velors/java-bundle")
             }),
             horizon_resources_dir: std::env::var_os(
                 "BH_HORIZON_RESOURCES",
             )
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| {
-                config.data_dir.join("horizon-resources")
+                config.data_dir.join(".velors/java-resources")
             }),
             horizon_fallback_logged: AtomicBool::new(false),
             horizon_ready_logged: AtomicBool::new(false),
@@ -1067,9 +1068,8 @@ impl World {
             // and registry translation produced the terrain.
             let hello = crate::helix_sidecar::shared_hello()
                 .map(|h| format!(
-                    "Helix {} commit {} ({} block states, \
+                    "bedrock engine ({} block states, \
                      {} biomes)",
-                    h.game_version, h.helix_commit,
                     h.state_count, h.biome_count))
                 .unwrap_or_else(|e| format!("hello unavailable: {e}"));
             let table = crate::helix_sidecar::embedded_block_table()
@@ -1152,8 +1152,7 @@ impl World {
             }));
         if !self.horizon_ready_logged.swap(true, Ordering::SeqCst) {
             log_line(format!(
-                "[worldgen] worldgenerator=java live: Horizon \
-                 wholesale generator + Bedrock adapter; proto \
+                "[worldgen] worldgenerator=java live:                  wholesale generator + Bedrock adapter; proto \
                  extras carried to materialise (first chunk: \
                  {n_be} block-entities/{n_ent} entities/\
                  {n_struct} structure starts)"
@@ -3986,9 +3985,9 @@ mod worldgenerator_tests {
             ..Config::default()
         };
         let mut world = World::from_config(&config, None);
-        world.horizon_bundle_dir = dir.join("worldgen-bundle");
+        world.horizon_bundle_dir = dir.join(".velors/java-bundle");
         world.horizon_resources_dir =
-            dir.join("horizon-resources");
+            dir.join(".velors/java-resources");
         world.set_worldgenerator(WorldGenerator::Java);
         world.set_strict_engines(true);
         let result = std::panic::catch_unwind(
@@ -4508,13 +4507,13 @@ pub fn start_server(mut config: Config) -> std::io::Result<ServerHandle> {
                     &bundle_mode
                 {
                     let error = format!(
-                        "worldgenerator=java (Horizon) selected but the vanilla bundle is incomplete ({why}); refusing to start on local generation -- connect to the network with a JDK 25 installed so the bundle downloads itself, copy a complete bundle beside the server, or set worldgenerator=bedrock");
+                        "worldgenerator=java selected but the vanilla bundle is incomplete ({why}); refusing to start on local generation -- connect to the network with a JDK 25 installed so the bundle downloads itself, copy a complete bundle beside the server, or set worldgenerator=bedrock");
                     log_line(format!("[worldgen] [!] {error}"));
                     return Err(std::io::Error::new(
                         std::io::ErrorKind::InvalidInput, error));
                 }
                 log_line(
-                    "[worldgen] worldgenerator=java live: Horizon generation only (bundle complete)"
+                    "[worldgen] worldgenerator=java live (bundle complete)"
                         .to_string());
             }
             WorldGenerator::Bedrock => {
@@ -4536,8 +4535,7 @@ pub fn start_server(mut config: Config) -> std::io::Result<ServerHandle> {
                     Ok(None) => {}
                     Err(e) => {
                         let error = format!(
-                            "worldgenerator=bedrock (Helix) \
-                             selected but {e}; refusing to \
+                            "worldgenerator=bedrock selected but {e}; refusing to \
                              fall back to java/local \
                              generation"
                         );
@@ -4556,13 +4554,12 @@ pub fn start_server(mut config: Config) -> std::io::Result<ServerHandle> {
                 // silent java substitution.
                 match crate::helix_sidecar::shared_hello() {
                     Ok(h) => log_line(format!(
-                        "[worldgen] worldgenerator=bedrock live: Helix {} commit {} ({} block states, {} block names, {} biomes); Helix generation only",
-                        h.game_version, h.helix_commit,
+                        "[worldgen] worldgenerator=bedrock live ({} block states, {} block names, {} biomes)",
                         h.state_count, h.block_name_count,
                         h.biome_count)),
                     Err(e) => {
                         let error = format!(
-                            "worldgenerator=bedrock (Helix) selected but the Helix sidecar is unavailable: {e}; refusing to fall back to java/local generation -- install the Helix sidecar beside the server or set worldgenerator=java");
+                            "worldgenerator=bedrock selected but the bedrock engine is unavailable: {e}; refusing to fall back to java/local generation");
                         log_line(format!("[worldgen] [!] {error}"));
                         return Err(std::io::Error::new(
                             std::io::ErrorKind::InvalidInput,
@@ -4583,10 +4580,10 @@ pub fn start_server(mut config: Config) -> std::io::Result<ServerHandle> {
         GenerationEngine::Bedrock if config.mob_ai_enabled => {
             match crate::helix_entity::ensure_started() {
                 Ok(hello) => log_line(format!(
-                    "[mobai] mobai=bedrock live: Helix entity sidecar owns mob AI ({hello}); targeting/movement/combat from Helix, velors physics applies only")),
+                    "[mobai] mobai=bedrock live: bedrock engine owns mob AI; targeting/movement/combat from the bedrock engine")),
                 Err(e) => {
                     let error = format!(
-                        "mobai=bedrock (Helix) selected but the Helix entity sidecar is unavailable: {e}; refusing to fall back to java mob AI -- install helix-entity-sidecar beside the server or set mobai=java");
+                        "mobai=bedrock selected but the bedrock mob engine is unavailable: {e}; refusing to fall back to java mob AI");
                     log_line(format!("[mobai] [!] {error}"));
                     return Err(std::io::Error::new(
                         std::io::ErrorKind::InvalidInput, error));
@@ -4597,7 +4594,7 @@ pub fn start_server(mut config: Config) -> std::io::Result<ServerHandle> {
             "[mobai] mobai=bedrock selected but mob-ai is disabled in config; no mob AI engine runs"
                 .to_string()),
         GenerationEngine::Java => log_line(
-            "[mobai] mobai=java live: Horizon mob AI only (in-process)"
+            "[mobai] mobai=java live (in-process)"
                 .to_string()),
     }
     let world = Arc::new(World::from_config(&config, chunk_pool));
@@ -8392,7 +8389,7 @@ impl Game {
         #[cfg(bedrock_horizon_gameplay)]
         villager_state.load_spawner_pair(trader_saved_pair);
         #[cfg(bedrock_horizon_gameplay)]
-        log_line("[trader] Horizon DirectVillagerState clock \
+        log_line("[trader] villager clock \
                   live (fallback idle)");
         // BH managed lane (EndDragonFight): restore the
         // persisted kill count ONCE; missing/corrupt file =
@@ -8834,7 +8831,7 @@ impl Game {
         let dir = std::env::var_os("BH_HORIZON_RESOURCES")
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| {
-                cfg.data_dir.join("horizon-resources")
+                cfg.data_dir.join(".velors/java-resources")
             });
         match game.block_tick.try_attach_horizon(
             &dir, cfg.world_seed)
@@ -8864,7 +8861,7 @@ impl Game {
         // Bedrock FeatureWorld adapter yet). Never fatal.
         let bundle_dir = std::env::var_os("BH_WORLGEN_BUNDLE")
             .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| cfg.data_dir.join("worldgen-bundle"));
+            .unwrap_or_else(|| cfg.data_dir.join(".velors/java-bundle"));
         // Geyser item table: feed the fetched geyser_items.json
         // ensure_bundle just guaranteed (or honestly could not)
         // into GeyserItemTable, classify its pairs through the
@@ -13322,6 +13319,21 @@ impl Game {
         }
         let pid = pid as u64;
         let payload = &pkt[reader.pos..];
+        // Multi-version gate: a translated (non-native) session
+        // may only run the join-flow packets whose shape is
+        // version-stable; its gameplay packets are not
+        // translated yet and must not reach the native parsers
+        // (they could corrupt world state). Native sessions and
+        // sessions whose protocol is not known yet pass through.
+        if let Some(adapter) = self
+            .players
+            .get(&addr)
+            .and_then(|p| p.adapter.as_ref())
+        {
+            if !multiprotocol::inbound_allowed(adapter, pid) {
+                return;
+            }
+        }
         match pid {
             PK_REQUEST_NETWORK_SETTINGS => {
                 // Phase guard: only the first packet of a
@@ -13341,10 +13353,27 @@ impl Game {
                 {
                     return;
                 }
-                let Ok(proto) = parse_request_network_settings(payload) else {
+                // Peek the client protocol from this first
+                // packet and dispatch on it: native 766 keeps
+                // the full existing path; every other supported
+                // version (1.21.0..=1.26.60, same port) gets a
+                // lazy translated session (login + StartGame +
+                // spawn, no gameplay packets yet — see
+                // multiprotocol module docs); anything outside
+                // the supported set keeps the old mismatch
+                // answer. The adapter is created here, only
+                // because this player actually connected: a
+                // version nobody joins costs nothing.
+                if payload.len() != 4 {
+                    return;
+                }
+                let Some(proto) =
+                    multiprotocol::peek_protocol_from_packet(pkt)
+                else {
                     return;
                 };
-                if proto != PROTOCOL_VERSION {
+                let Some(join_kind) = multiprotocol::classify(proto)
+                else {
                     let status = if proto < PROTOCOL_VERSION { 1 } else { 2 };
                     if let Some(player) = self.players.get(&addr) {
                         player.send_packet(play_status_packet(status));
@@ -13357,6 +13386,18 @@ impl Game {
                         ),
                     );
                     return;
+                };
+                if join_kind == JoinKind::Translated {
+                    log_line(format!(
+                        "[join] client protocol {} (Minecraft {}) \
+                         on the main port: translated session \
+                         (login + start game + spawn; gameplay \
+                         packets are not translated for this \
+                         version yet)",
+                        proto,
+                        multiprotocol::game_version(proto)
+                            .unwrap_or("unknown")
+                    ));
                 }
                 let cfg = self.config();
                 // BDS compression-algorithm selection (master
@@ -13385,6 +13426,8 @@ impl Game {
                         }
                     };
                 if let Some(player) = self.players.get_mut(&addr) {
+                    player.adapter =
+                        Some(SessionAdapter::for_protocol(proto));
                     player.send_packet(network_settings_packet_with(
                         cfg.compression_threshold));
                     let _ = player.outbound.try_send(
@@ -13412,7 +13455,16 @@ impl Game {
                     3 => {
                         // HAVE_ALL_PACKS
                         if let Some(player) = self.players.get(&addr) {
-                            player.send_packet(resource_pack_stack_packet());
+                            let protocol = player
+                                .adapter
+                                .as_ref()
+                                .map(|a| a.protocol())
+                                .unwrap_or(PROTOCOL_VERSION);
+                            player.send_packet(
+                                multiprotocol::resource_pack_stack_packet_for(
+                                    protocol,
+                                ),
+                            );
                         }
                     }
                     4 => self.send_pre_spawn(addr), // COMPLETED
@@ -13470,6 +13522,39 @@ impl Game {
                 let Ok(radius) = parse_request_chunk_radius(payload) else {
                     return;
                 };
+                // Translated session: answer the radius and
+                // send PlayerSpawn once; no chunks follow (the
+                // chunk/biome/block registries for this version
+                // do not exist yet — sending native chunks
+                // would be wrong ids, not a world). The session
+                // stays unspawned in world terms, so broadcasts
+                // and tick gameplay never target it.
+                let translated = self
+                    .players
+                    .get(&addr)
+                    .and_then(|p| p.adapter.as_ref())
+                    .map(|a| !a.is_native())
+                    .unwrap_or(false);
+                if translated {
+                    let radius = radius
+                        .clamp(2, self.config().view_distance as i64);
+                    if let Some(player) = self.players.get_mut(&addr) {
+                        player.chunk_radius = radius as i32;
+                        player.send_packet(
+                            chunk_radius_updated_packet(radius));
+                        if !player.translated_spawn_sent {
+                            player.translated_spawn_sent = true;
+                            player.send_packet(play_status_packet(3));
+                            log_line(format!(
+                                "[join] {} player spawn sent \
+                                 (translated session, no chunks \
+                                 for this version yet)",
+                                player.username()
+                            ));
+                        }
+                    }
+                    return;
+                }
                 let requested = radius;
                 let radius = radius.clamp(2, self.config().view_distance as i64);
                 // server-build-radius-ratio: client keeps its
@@ -13737,6 +13822,27 @@ impl Game {
             return;
         }
         let info = parse_login(payload);
+        // Translated session: the Login packet must carry the
+        // same protocol the peek dispatched on; a mismatch means
+        // the session's adapter would encode for the wrong
+        // version, so refuse instead of guessing.
+        if let Some(adapter) = self
+            .players
+            .get(&addr)
+            .and_then(|p| p.adapter.as_ref())
+        {
+            if !adapter.is_native()
+                && info.protocol != 0
+                && info.protocol != adapter.protocol()
+            {
+                self.disconnect(
+                    addr,
+                    "Protocol mismatch between network settings \
+                     and login",
+                );
+                return;
+            }
+        }
         let uname = info.username.to_lowercase();
         if let Some(reason) = self.bans.get(&uname).cloned() {
             self.disconnect(addr, &format!("You are banned from this server: {}", reason));
@@ -13769,8 +13875,24 @@ impl Game {
         for dup in duplicates {
             self.disconnect(dup, "Logged in from another location");
         }
+        // Translated sessions never become initialized/spawned
+        // in world terms, but they hold a slot from the packs
+        // phase on, so max-players counts them too.
         let online = self.players.values()
-            .filter(|p| p.initialized || p.spawned).count() as u32;
+            .filter(|p| {
+                p.initialized
+                    || p.spawned
+                    || (p.adapter
+                        .as_ref()
+                        .map(|a| !a.is_native())
+                        .unwrap_or(false)
+                        && matches!(
+                            p.phase,
+                            PlayerStateKind::Packs
+                                | PlayerStateKind::Spawn
+                        ))
+            })
+            .count() as u32;
         if online >= self.config().max_players
             && !self.ops.contains(&uname) {
             self.disconnect(addr, "Server is full");
@@ -13833,12 +13955,67 @@ impl Game {
         };
         log_line(format!("[+] {} logging in (offline mode) skin: {}", player.username(), skin_summary(&player.state.skin)));
         player.send_packet(play_status_packet(0)); // LOGIN_SUCCESS
-        player.send_packet(resource_packs_info_packet());
+        // ResourcePacksInfo in the client's own protocol shape
+        // (native delegates to the existing encoder unchanged).
+        let protocol = player
+            .adapter
+            .as_ref()
+            .map(|a| a.protocol())
+            .unwrap_or(PROTOCOL_VERSION);
+        player.send_packet(
+            multiprotocol::resource_packs_info_packet_for(protocol));
+        if let Some(voxel) =
+            multiprotocol::voxel_shapes_packet_for(protocol)
+        {
+            player.send_packet(voxel);
+        }
         player.phase = PlayerStateKind::Packs;
     }
 
     /// Python `send_pre_spawn`: PocketMine PreSpawnPacketHandler order.
     fn send_pre_spawn(&mut self, addr: SocketAddr) {
+        // Translated session: StartGame in the client's own
+        // protocol shape from the real world/player/config
+        // state, and nothing else from the native burst — the
+        // identifiers/biome/abilities/inventory/skin packets
+        // and the heavy join packets are native-shaped and
+        // their per-version registries do not exist yet, so
+        // sending them would be a broken-packet kick, not a
+        // join. PlayerSpawn follows on RequestChunkRadius
+        // (see that arm); the session never becomes
+        // spawned/initialized in world terms.
+        let translated_protocol = self
+            .players
+            .get(&addr)
+            .and_then(|p| p.adapter.as_ref())
+            .filter(|a| !a.is_native())
+            .map(|a| a.protocol());
+        if let Some(protocol) = translated_protocol {
+            let world = self.world_state();
+            let mut start_cfg =
+                StartGameConfig::from_config(&self.config());
+            start_cfg.bonus_chest = self.bonus_chest_level_settings;
+            if let Some(player) = self.players.get_mut(&addr) {
+                player.sync_state();
+                let packet = multiprotocol::start_game_packet_for(
+                    protocol,
+                    &player.state,
+                    &world,
+                    &start_cfg,
+                );
+                player.send_packet(packet);
+                player.phase = PlayerStateKind::Spawn;
+                log_line(format!(
+                    "[join] {} start game sent for protocol {} \
+                     (Minecraft {}); waiting for chunk radius",
+                    player.username(),
+                    protocol,
+                    multiprotocol::game_version(protocol)
+                        .unwrap_or("unknown")
+                ));
+            }
+            return;
+        }
         let world = self.world_state();
         // StartGame config snapshot once per join (before the
         // player borrow): a /reload mid-join cannot split
@@ -41616,8 +41793,7 @@ impl Game {
                     true, std::sync::atomic::Ordering::SeqCst)
                 {
                     log_line(format!(
-                        "[mobai] mobai=bedrock live: Helix entity \
-                         sidecar deciding for {} mob(s) \
+                        "[mobai] mobai=bedrock live: bedrock engine deciding for {} mob(s) \
                          (movement/combat/targeting)",
                         snaps.len()));
                 }
@@ -41635,8 +41811,7 @@ impl Game {
             Err(e) => {
                 if !e.contains("cooldown") {
                     log_line(format!(
-                        "[mobai] [!] mobai=bedrock (Helix) \
-                         unavailable: {e}; mob AI idle this \
+                        "[mobai] [!] mobai=bedrock                          unavailable: {e}; mob AI idle this \
                          tick, no java fallback"));
                 }
             }

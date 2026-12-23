@@ -1,4 +1,4 @@
-//! Bedrock Horizon 0.0.0-beta — Minecraft Bedrock 1.21.50
+//! velors 0.8.0 — Minecraft Bedrock 1.21.50
 //! (protocol 766) server in Rust: vendored Horizon gameplay/world
 //! crates (under `crates/`, LGPL-3.0-or-later) adapted onto the
 //! velors Bedrock core. This is a candidate tree, not a velors
@@ -78,7 +78,7 @@
 //!   tests/horizon_gameplay_items_wiring.rs (re-export count == 0);
 //!   flip it only together with that pin and PROVENANCE.md.
 //!
-//! Module map notes: 34 mounts below — 33 `src/*.rs` file modules
+//! Module map notes: 35 mounts below — 34 `src/*.rs` file modules
 //! plus the `live48` directory module (`src/live48/mod.rs`,
 //! mounted by the integrator; do not remove) — plus the inline
 //! `console` module and the private `jni_text` helper further
@@ -246,6 +246,7 @@ pub mod live48;
 pub mod mob_ai;
 pub mod mob_hostile;
 pub mod mob_passive;
+pub mod multiprotocol;
 pub mod packets;
 pub mod perf;
 pub mod player;
@@ -2062,7 +2063,7 @@ pub use jni_stubs::*;
 //
 // These pin only what lib.rs itself claims: exactly six crate
 // re-exports (five vendored upstream + the mod_api shim), no
-// horizon_client_lib re-export, and the 34 mounts (33 file
+// horizon_client_lib re-export, and the 35 mounts (34 file
 // modules + the live48 directory module)
 // with gameplay/items/persistence intentionally NOT top-level.
 // They do not prove any system is live or vanilla; direct-ref
@@ -2119,11 +2120,11 @@ mod reexport_audit_tests {
             "config",
             "containers", "crafting", "density", "dimensions", "entities", "features",
             "helix_sidecar", "horizon_adapter", "inventory", "jigsaw", "live48", "mob_ai",
-            "mob_hostile", "mob_passive",
+            "mob_hostile", "mob_passive", "multiprotocol",
             "packets", "perf", "player", "plugins", "raknet", "redstone", "registry", "server",
             "structures", "terrain_splines", "vanilla_noise", "villager", "worldgen",
         ];
-        assert_eq!(mounts.len(), 34);
+        assert_eq!(mounts.len(), 35);
         for name in mounts {
             assert_eq!(
                 count_code(&format!("pub mod {};", name)),

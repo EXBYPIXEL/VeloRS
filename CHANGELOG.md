@@ -1,11 +1,11 @@
 # Changelog
 
-## 0.0.0-beta — merged three-platform build (2026-12-23)
+## 0.8.1 — three-platform release (2026-12-23)
 
 - Merged Helix mob AI completion (171/178 goals), portable
   boot/layout fixes with self-installing Helix registry data
   and background bundle install, and the new Android panel
-  (versionCode 28) into one tree; Linux, Windows and Android
+  (versionCode 30) into one tree; Linux, Windows and Android
   builds produced from it.
 - Fixed a pre-existing test-only compile error in
   `src/redstone.rs` (shared `lever` fixture cfg).

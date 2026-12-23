@@ -321,6 +321,10 @@ pub fn entity_sidecar_candidates(
     );
     let mut out = Vec::new();
     if let Some(dir) = exe_dir {
+        out.push(dir.join(".velors/bin").join(format!(
+            "velors-engine-mob{}",
+            std::env::consts::EXE_SUFFIX
+        )));
         out.push(dir.join(&exe_name));
         out.push(
             dir.join("tools/helix-entity-sidecar").join(&exe_name),
@@ -357,7 +361,7 @@ fn discover_from(
     }
     if let Some(dir) = env_native_library_dir {
         let path =
-            PathBuf::from(dir).join("libhelix_entity_sidecar.so");
+            PathBuf::from(dir).join("libvelors_mob.so");
         if is_file(&path) {
             return Ok(path);
         }
@@ -368,10 +372,7 @@ fn discover_from(
         }
     }
     Err(
-        "helix entity sidecar not found beside the executable \
-         or in tools/helix-entity-sidecar (set \
-         HELIX_ENTITY_SIDECAR_BIN or build \
-         tools/helix-entity-sidecar)"
+        "bedrock mob engine not found beside the executable"
             .to_string(),
     )
 }
@@ -672,7 +673,7 @@ pub fn ensure_started() -> Result<String, String> {
             }
         }
     }
-    Ok("helix-entity sidecar answering hello".to_string())
+    Ok("bedrock mob engine answering hello".to_string())
 }
 
 pub fn shutdown_shared() {

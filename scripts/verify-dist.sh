@@ -281,14 +281,14 @@ include = sys.argv[2] == "1"
 strict = sys.argv[3] == "1"  # apk in scope: problems FAIL, else WARN
 data = ["block_palette.nbt", "block_types.json", "block_light.json",
         "block_translucency.json", "biomes.json"]
-licenses = ["LICENSE.helix", "NOTICE.helix.md",
-            "ADDITIONAL-PERMISSIONS.helix.md"]
-sidecar = "lib/arm64-v8a/libhelix_sidecar.so"
-manifest = "assets/helix/payload-manifest.txt"
+licenses = ["engine-LICENSE", "engine-NOTICE.md",
+            "engine-ADDITIONAL-PERMISSIONS.md", "entity-LICENSE",
+            "entity-NOTICE.md", "entity-ADDITIONAL-PERMISSIONS.md"]
+sidecar = "lib/arm64-v8a/libvelors_engine.so"
+manifest = "assets/velors/payload-manifest.txt"
 expected = [sidecar, manifest]
-expected += [f"assets/helix/data/{f}" for f in data]
-expected += [f"assets/helix/licenses/{f}" for f in licenses]
-expected += [f"assets/helix/licenses/entity-{f}" for f in licenses]
+expected += [f"assets/velors/data/{f}" for f in data]
+expected += [f"assets/velors/licenses/{f}" for f in licenses]
 problems = []
 def bad(msg):
     problems.append(msg)
@@ -358,7 +358,7 @@ if z is not None:
                     bad(f"helix: {sidecar} ELF type/machine "
                         f"{e_type}/{e_machine}, want PIE/AArch64 3/183")
         for f in data:
-            entry = f"assets/helix/data/{f}"
+            entry = f"assets/velors/data/{f}"
             if entry in present and f.endswith(".json"):
                 try:
                     parsed = json.loads(z.read(entry))

@@ -14,7 +14,7 @@ import android.util.Log;
  * notification can never disagree with the activity UI.
  */
 public class ServerService extends Service {
-    private static final String TAG="BedrockHorizon";
+    private static final String TAG="velors";
     private PowerManager.WakeLock wakeLock;
 
     @Override public int onStartCommand(Intent i,int f,int id){

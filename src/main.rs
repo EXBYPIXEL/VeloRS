@@ -6,7 +6,7 @@
 //! are an error (exit 2), never silently ignored into a server
 //! start the operator did not ask for.
 //!
-//! Naming: the binary/package is Bedrock Horizon (0.0.0-beta);
+//! Naming: the binary/package is velors (0.8.0);
 //! the library crate keeps its historical name `pocketrust` and a
 //! few on-disk names owned by other modules (`velors.lock`,
 //! `snapshot-manifest.txt`) stay as-is for compatibility — this
@@ -87,7 +87,7 @@ use std::sync::Arc;
 /// this tree is built on): Cargo.toml's package description is
 /// "Bedrock Horizon — …", and startup/`version` must match the
 /// binary the operator actually launched.
-const SOFTWARE_DISPLAY_NAME: &str = "Bedrock Horizon";
+const SOFTWARE_DISPLAY_NAME: &str = "velors";
 
 fn usage() -> String {
     format!(
@@ -434,7 +434,7 @@ fn execute(line: &str, handle: &ServerHandle, config: &Config) -> bool {
                 ),
                 console::paint_c(
                     NamedColor::White,
-                    "Fast multithreaded Minecraft Bedrock server in Rust (velors core, Horizon gameplay).",
+                    "Fast multithreaded Minecraft Bedrock server in Rust.",
                     color,
                 ),
                 console::paint_c(
@@ -1638,14 +1638,14 @@ fn main() {
     if cfg!(debug_assertions) {
         console::log(
             Level::Warn,
-            "Bedrock Horizon is running an unoptimized debug build. Do not use this build for performance testing; run `cargo run --release` or use a release binary.",
+            "velors is running an unoptimized debug build. Do not use this build for performance testing; run `cargo run --release` or use a release binary.",
         );
     }
     console::log(
         Level::Warn,
         paint(
             NamedColor::DarkRed,
-            "Bedrock Horizon is currently under heavy development (0.0.0-beta, not a release)!",
+            "velors 0.8.1",
         ),
     );
     console::log(
@@ -1696,7 +1696,7 @@ fn main() {
     console::log(
         Level::Info,
         format!(
-            "Catalogs warmed in {}: {} creative entries, {} recipes ({} Horizon, {} encodable / {} skipped in CraftingData), {} item-catalog entries, CreativeContent packet {} bytes, biome definitions {} bytes, actor identifiers {} bytes; desktop first join pays none of these builds (other lazy caches still build on first use)",
+            "Catalogs warmed in {}: {} creative entries, {} recipes ({} java, {} encodable / {} skipped in CraftingData), {} item-catalog entries, CreativeContent packet {} bytes, biome definitions {} bytes, actor identifiers {} bytes; desktop first join pays none of these builds (other lazy caches still build on first use)",
             paint(
                 NamedColor::Gold,
                 &format!("{}ms", warm_started.elapsed().as_millis())

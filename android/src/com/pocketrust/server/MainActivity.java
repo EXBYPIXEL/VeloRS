@@ -1,5 +1,5 @@
 // Package id kept stable across rebrands (update installs); visible
-// texts are Bedrock Horizon / velors. Shared constants live in
+// texts are velors. Shared constants live in
 // ServerConfig; the version string comes from AndroidManifest.xml.
 //
 // Mobile panel: design language adapted from the owner's own
@@ -158,7 +158,7 @@ public class MainActivity extends Activity {
             uiLog("INFO","📦 باندل وانیلا کامل کنار سرور هست؛ موتور java آماده است (worldgenerator=java).");
         else
             uiLog("INFO","📦 باندل وانیلا کامل نیست ("+missing.size()
-                +" مورد کم است)؛ برای موتور java از داشبورد Import bundle را بزن. پیش‌فرض bedrock/Helix بدون باندل هم کار می‌کند.");
+                +" مورد کم است)؛ برای موتور java از داشبورد Import bundle را بزن. پیش‌فرض bedrock بدون باندل هم کار می‌کند.");
         showTab(TAB_HOME);
         updateStatus();
     }
@@ -247,16 +247,16 @@ public class MainActivity extends Activity {
         // Engines: segmented bedrock|java, written to server.properties.
         LinearLayout engines=PanelTheme.cardBox(this,"موتورها");
         engines.addView(PanelTheme.text(this,"جنریشن دنیا (worldgenerator)",13,PanelTheme.MUTED,true));
-        genBedrockBtn=PanelTheme.pillButton(this,"bedrock · Helix","ghost");
-        genJavaBtn=PanelTheme.pillButton(this,"java · Horizon","ghost");
+        genBedrockBtn=PanelTheme.pillButton(this,"bedrock","ghost");
+        genJavaBtn=PanelTheme.pillButton(this,"java","ghost");
         genBedrockBtn.setOnClickListener(v->setEngine(PanelStore.KEY_WORLDGEN,PanelStore.ENGINE_BEDROCK));
         genJavaBtn.setOnClickListener(v->setEngine(PanelStore.KEY_WORLDGEN,PanelStore.ENGINE_JAVA));
         LinearLayout gr=rowOf(genBedrockBtn,genJavaBtn);
         gr.setPadding(0,dp(6),0,dp(12));
         engines.addView(gr);
         engines.addView(PanelTheme.text(this,"هوش ماب‌ها (mobai)",13,PanelTheme.MUTED,true));
-        mobBedrockBtn=PanelTheme.pillButton(this,"bedrock · Helix","ghost");
-        mobJavaBtn=PanelTheme.pillButton(this,"java · Horizon","ghost");
+        mobBedrockBtn=PanelTheme.pillButton(this,"bedrock","ghost");
+        mobJavaBtn=PanelTheme.pillButton(this,"java","ghost");
         mobBedrockBtn.setOnClickListener(v->setEngine(PanelStore.KEY_MOBAI,PanelStore.ENGINE_BEDROCK));
         mobJavaBtn.setOnClickListener(v->setEngine(PanelStore.KEY_MOBAI,PanelStore.ENGINE_JAVA));
         LinearLayout mr=rowOf(mobBedrockBtn,mobJavaBtn);
@@ -724,7 +724,7 @@ public class MainActivity extends Activity {
     }
 
     /** Helix (worldgenerator=bedrock, the default) runs as a separate
-     *  Go sidecar: libhelix_sidecar.so in nativeLibraryDir (Android 10+
+     *  Go sidecar: libvelors_engine.so in nativeLibraryDir (Android 10+
      *  blocks exec from app data), registry data extracted from
      *  assets/helix/data into filesDir. Env vars are read by the native
      *  side (src/helix_sidecar.rs discover_sidecar/shared_config) and
@@ -733,19 +733,19 @@ public class MainActivity extends Activity {
     private void setupHelix(){
         try{
             String nativeDir=getApplicationInfo().nativeLibraryDir;
-            File sidecar=new File(nativeDir,"libhelix_sidecar.so");
+            File sidecar=new File(nativeDir,"libvelors_engine.so");
             if(!sidecar.isFile()){
-                uiLog("WARN","⚠️ Helix sidecar در APK نیست؛ جنریشن bedrock به java برمی‌گردد.");
+                uiLog("WARN","⚠️ موتور bedrock در APK نیست.");
                 return;
             }
-            File helixDir=new File(getFilesDir(),"helix");
-            extractAssets("helix/data",new File(helixDir,"data"));
-            extractAssets("helix/licenses",new File(helixDir,"licenses"));
+            File helixDir=new File(getFilesDir(),".velors");
+            extractAssets("velors/data",new File(helixDir,"data"));
+            extractAssets("velors/licenses",new File(helixDir,"licenses"));
             Os.setenv("HELIX_NATIVE_LIBRARY_DIR",nativeDir,true);
             Os.setenv("HELIX_DATA_DIR",new File(helixDir,"data").getAbsolutePath(),true);
-            uiLog("INFO","✅ Helix آماده است (worldgenerator پیش‌فرض: bedrock).");
+            uiLog("INFO","✅ موتور bedrock آماده است (worldgenerator پیش‌فرض: bedrock).");
         }catch(Throwable t){
-            uiLog("ERROR","❌ آماده‌سازی Helix ناموفق: "+t);
+            uiLog("ERROR","❌ آماده‌سازی موتور bedrock ناموفق: "+t);
         }
     }
     private void extractAssets(String assetDir,File outDir) throws IOException{
@@ -800,7 +800,7 @@ public class MainActivity extends Activity {
         }).start();
     }
 
-    // ---- Bundle import (java/Horizon engine) ---------------------------
+    // ---- Bundle import (java engine) ---------------------------
     // The vanilla bundle is fetch-at-install data: never inside the APK.
     // On Android there is no JVM for the datagen leg and filesDir is
     // private, so the operator imports the prepared bundle zip here.

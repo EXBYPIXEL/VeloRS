@@ -152,7 +152,7 @@ Honest status at this snapshot:
   superseded and must not be quoted. Line counts say nothing about
   live behaviour, vanilla parity, or phone verification.
   Wired into the graph is not the same as live: most
-  `horizon_gameplay::` calls in `src/entities.rs` / `src/villager.rs`
+  gameplay calls in `src/entities.rs` / `src/villager.rs`
   remain behind `#[cfg(bedrock_horizon_gameplay)]`, which no
   default build sets, so the Bedrock fallback adapters still run
   there; un-gated direct calls exist for items/command/mod_api and
@@ -491,28 +491,21 @@ velors is licensed under the [GNU Lesser General Public License v3.0 or later](L
 
 ## Sources
 
-velors is built with reference to open-source Minecraft server projects,
-including [Horizon](https://github.com/horizon-rust/horizon) and
-[Pumpkin](https://github.com/Pumpkin-MC/Pumpkin), alongside Paper,
-PocketMine-MP and the Minecraft Wiki. Third-party licenses are noted
-in [NOTICE.md](NOTICE.md).
+velors is built with reference to open-source Minecraft server
+projects, alongside Paper, PocketMine-MP and the Minecraft Wiki.
+Third-party licenses and attributions are noted in
+[NOTICE.md](NOTICE.md).
 
 Generation and mob AI are each selectable in
-`server.properties`: `bedrock` (the default) is Helix, `java`
-is Horizon, and the selection is exact — the chosen engine
-is live or the server refuses to start, with no silent
-fallback to the other engine or to local logic. Helix runs
-as separate sidecar programs (`helix-sidecar` for world
-generation, `helix-entity-sidecar` for mob AI; sources under
-`tools/` with their license files) shipped beside the
-desktop builds, and packaged into the Android APK only by
-an explicitly opted-in build (`BH_INCLUDE_HELIX=1` in
-`scripts/build-apk.sh`). Helix is a Go library used under
-the PolyForm Noncommercial License with additional
-permissions from its authors; neither Helix nor its
-registry data is vendored in this repository — on first
-run the registry data self-installs from the pinned Helix
-commit and is kept locally beside the server.
+`server.properties` (`bedrock` by default, or `java`), and the
+selection is exact — the chosen engine is live or the server
+refuses to start, with no silent fallback to the other engine
+or to local logic. The `bedrock` engine runs as separate
+sidecar programs shipped beside the desktop builds and
+packaged into the Android APK; their license files ship
+with them (see [NOTICE.md](NOTICE.md)), and their registry
+data self-installs on first run and is kept locally beside
+the server.
 
 Java-to-Bedrock block, item and biome translation tables come from
 [GeyserMC/mappings](https://github.com/GeyserMC/mappings), used under

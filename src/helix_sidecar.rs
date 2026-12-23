@@ -345,7 +345,7 @@ impl HelixSidecar {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         // Name the program in the error: a discovered
-        // Android libhelix_sidecar.so that cannot exec
+        // Android libvelors_engine.so that cannot exec
         // (not extracted executable, wrong ABI) must be
         // identifiable from the fallback log alone. The
         // io error kind is preserved for callers/tests
@@ -1828,7 +1828,7 @@ fn generate_timeout() -> Duration {
 /// APK ships it yet; packaging (cross-compiled
 /// `android/arm64` sidecar, `extractNativeLibs`, launcher
 /// passing `nativeLibraryDir`) is separate APK work.
-pub const ANDROID_SIDECAR_LIB_NAME: &str = "libhelix_sidecar.so";
+pub const ANDROID_SIDECAR_LIB_NAME: &str = "libvelors_engine.so";
 
 /// Env var the Android launcher sets to
 /// `ApplicationInfo.nativeLibraryDir` before starting
@@ -1850,6 +1850,10 @@ pub fn sidecar_candidates(exe_dir: Option<&Path>, cwd: &Path) -> Vec<PathBuf> {
     let exe_name = format!("helix-sidecar{}", std::env::consts::EXE_SUFFIX);
     let mut out = Vec::new();
     if let Some(dir) = exe_dir {
+        out.push(dir.join(".velors/bin").join(format!(
+            "velors-engine-bedrock{}",
+            std::env::consts::EXE_SUFFIX
+        )));
         out.push(dir.join(&exe_name));
         out.push(dir.join(ANDROID_SIDECAR_LIB_NAME));
         out.push(dir.join("tools/helix-sidecar").join(&exe_name));
@@ -1885,7 +1889,7 @@ fn discover_sidecar_from(
         if !Path::new(dir).is_absolute() {
             // nativeLibraryDir is always absolute. An empty
             // or relative value is a launcher bug: joining
-            // it would resolve libhelix_sidecar.so against
+            // it would resolve libvelors_engine.so against
             // the process cwd (not the install dir on
             // Android) and could silently pick a stray
             // binary there, so refuse it by name instead.
@@ -1901,7 +1905,7 @@ fn discover_sidecar_from(
         // Android route, authoritative like HELIX_SIDECAR_BIN:
         // the launcher said where nativeLibraryDir is, so a
         // missing .so there is an APK packaging bug (sidecar
-        // not packaged as lib/<abi>/libhelix_sidecar.so, or
+        // not packaged as lib/<abi>/libvelors_engine.so, or
         // not extracted) and must fail loud naming the exact
         // expected path — never silently fall through to some
         // other binary that happens to exist.
@@ -1929,7 +1933,7 @@ fn discover_sidecar_from(
     Err(Error::Spawn(std::io::Error::new(
         std::io::ErrorKind::NotFound,
         format!(
-            "helix-sidecar binary not found; tried: {} \
+            "bedrock engine binary not found; tried: {} \
              (set HELIX_SIDECAR_BIN, or on Android set \
              {HELIX_NATIVE_LIBRARY_DIR_ENV} to nativeLibraryDir \
              containing {ANDROID_SIDECAR_LIB_NAME})",
@@ -1947,7 +1951,7 @@ fn discover_sidecar_from(
 /// error naming it, never a silent fallthrough to another
 /// binary. Next, `HELIX_NATIVE_LIBRARY_DIR` (the Android
 /// launcher passing `ApplicationInfo.nativeLibraryDir`)
-/// resolves to `libhelix_sidecar.so` inside it, likewise
+/// resolves to `libvelors_engine.so` inside it, likewise
 /// authoritative and fail-loud (an empty/relative value
 /// is refused, never resolved against the cwd). Without
 /// either, the first
@@ -2529,7 +2533,7 @@ mod tests {
     #[test]
     fn discover_sidecar_android_native_library_dir_route() {
         // Regression: on Android the sidecar only exists as
-        // libhelix_sidecar.so inside nativeLibraryDir, which
+        // libvelors_engine.so inside nativeLibraryDir, which
         // neither current_exe() nor cwd points at; the
         // launcher passes it via HELIX_NATIVE_LIBRARY_DIR.
         let native_dir = "/data/app/com.example.velors-1/lib/arm64";
@@ -2567,7 +2571,7 @@ mod tests {
 
         // Empty/relative nativeLibraryDir is a launcher bug,
         // not a route: joining it would resolve
-        // libhelix_sidecar.so against the process cwd and
+        // libvelors_engine.so against the process cwd and
         // could silently pick a stray binary there. It must
         // fail loud naming the env var even when that
         // relative .so (or a cwd candidate) exists.
@@ -2609,12 +2613,12 @@ mod tests {
 
     #[test]
     fn spawn_failure_names_the_program_path() {
-        // On Android a discovered libhelix_sidecar.so can
+        // On Android a discovered libvelors_engine.so can
         // still fail to exec (not extracted executable,
         // wrong ABI): the log must name the exact path
         // that failed, not a bare OS error.
         let program =
-            "/data/app/com.example.velors-1/lib/arm64/libhelix_sidecar.so";
+            "/data/app/com.example.velors-1/lib/arm64/libvelors_engine.so";
         let err = match HelixSidecar::spawn(SidecarConfig::new(program)) {
             Ok(_) => panic!("missing program must fail to spawn"),
             Err(e) => e.to_string(),

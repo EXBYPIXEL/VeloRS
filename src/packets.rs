@@ -1708,7 +1708,7 @@ impl StartGameConfig {
 
     /// Wire MovementType for PlayerMovementSettings
     /// (gophertunnel p766 PlayerMovementMode*).
-    fn movement_type_wire(&self) -> i64 {
+    pub(crate) fn movement_type_wire(&self) -> i64 {
         use config::ServerAuthoritativeMovement::*;
         match self.server_authoritative_movement {
             ClientAuth => 0,
@@ -1719,7 +1719,7 @@ impl StartGameConfig {
 
     /// Wire ChatRestrictionLevel (gophertunnel p766
     /// ChatRestrictionLevel* constants).
-    fn chat_restriction_wire(&self) -> u8 {
+    pub(crate) fn chat_restriction_wire(&self) -> u8 {
         use config::ChatRestriction::*;
         match self.chat_restriction {
             None => 0,

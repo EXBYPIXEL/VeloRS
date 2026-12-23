@@ -1003,28 +1003,30 @@ pub fn ensure_helix_registry_data(
     // it here mirrors that search closely enough to stay
     // silent on a stock zip install.
     let mut searched: Vec<PathBuf> = vec![PathBuf::from(
-        ".helix/worldgen/overworld/testdata",
+        ".velors/bedrock/worldgen/overworld/testdata",
     )];
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
             searched.push(
-                dir.join(".helix/worldgen/overworld/testdata"),
+                dir.join(".velors/bedrock/worldgen/overworld/testdata"),
             );
             if let Some(parent) = dir.parent() {
                 searched.push(
                     parent
-                        .join(".helix/worldgen/overworld/testdata"),
+                        .join(".velors/bedrock/worldgen/overworld/testdata"),
                 );
             }
         }
     }
-    if searched
+    if let Some(d) = searched
         .iter()
-        .any(|d| d.join("block_palette.nbt").is_file())
+        .find(|d| d.join("block_palette.nbt").is_file())
     {
-        return Ok(None);
+        // Point the engine at the packaged internal data dir
+        // explicitly; its own default search names differ.
+        return Ok(Some(d.clone()));
     }
-    let worldgen_dir = data_dir.join(".helix").join("worldgen");
+    let worldgen_dir = data_dir.join(".velors/bedrock").join("worldgen");
     let testdata = worldgen_dir.join("overworld").join("testdata");
     if helix_registry_complete(&testdata) {
         return Ok(Some(testdata));
@@ -1033,17 +1035,14 @@ pub fn ensure_helix_registry_data(
         .is_ok_and(|v| v.eq_ignore_ascii_case("off"))
     {
         return Err(format!(
-            "Helix registry data missing ({} has no \
+            "bedrock engine data missing ({} has no \
              block_palette.nbt) and downloads are disabled \
-             by VELORS_BUNDLE_FETCH=off; copy the .helix \
-             folder from the velors zip beside the server, \
-             or set HELIX_WORLDGEN_DIR to a Helix worldgen \
-             checkout",
+             by VELORS_BUNDLE_FETCH=off; let velors download it once with internet access",
             testdata.display()
         ));
     }
     eprintln!(
-        "[helix] registry data missing; downloading it once \
+        "[velors] engine data missing; downloading it once \
          from the pinned Helix commit {} into {}",
         &HELIX_WORLDGEN_COMMIT[..12],
         testdata.display()
@@ -1096,13 +1095,13 @@ pub fn ensure_helix_registry_data(
         // but it is named in the log, never silent.
         if let Err(e) = fetch(name, pin, &worldgen_dir.join(name)) {
             eprintln!(
-                "[helix] warning: could not fetch {name} \
+                "[velors] warning: could not fetch {name} \
                  beside the registry data: {e}"
             );
         }
     }
     eprintln!(
-        "[helix] registry data installed in {}",
+        "[velors] registry data installed in {}",
         testdata.display()
     );
     Ok(Some(testdata))
@@ -1111,10 +1110,10 @@ pub fn ensure_helix_registry_data(
 fn ensure_bundle_inner(data_dir: &Path) -> BundleMode {
     let bundle_dir = std::env::var_os("BH_WORLGEN_BUNDLE")
         .map(PathBuf::from)
-        .unwrap_or_else(|| data_dir.join("worldgen-bundle"));
+        .unwrap_or_else(|| data_dir.join(".velors/java-bundle"));
     let resources_dir = std::env::var_os("BH_HORIZON_RESOURCES")
         .map(PathBuf::from)
-        .unwrap_or_else(|| data_dir.join("horizon-resources"));
+        .unwrap_or_else(|| data_dir.join(".velors/java-resources"));
     let missing = missing_legs(&bundle_dir, &resources_dir);
     if missing.is_empty() {
         eprintln!(
@@ -1618,7 +1617,7 @@ fn fetch_and_convert(
     bundle_dir: &Path,
     resources_dir: &Path,
 ) -> Result<(), String> {
-    let cache = data_dir.join(".vanilla-bundle");
+    let cache = data_dir.join(".velors/cache");
     std::fs::create_dir_all(&cache)
         .map_err(|e| format!("create {}: {e}", cache.display()))?;
     // Legs already done are skipped, so a partial bundle
@@ -3158,8 +3157,8 @@ mod tests {
             "velors-bundle-fetch-test-{}",
             std::process::id()
         ));
-        let bundle = dir.join("worldgen-bundle");
-        let resources = dir.join("horizon-resources");
+        let bundle = dir.join(".velors/java-bundle");
+        let resources = dir.join(".velors/java-resources");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&bundle).unwrap();
         std::fs::create_dir_all(&resources).unwrap();
@@ -3905,7 +3904,7 @@ mod tests {
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&dir);
-        let bundle = dir.join("worldgen-bundle");
+        let bundle = dir.join(".velors/java-bundle");
         convert_jar(&synthetic_jar(None), &bundle).unwrap();
         assert!(load_loot_tables(&bundle)
             .unwrap()
@@ -3925,7 +3924,7 @@ mod tests {
         // still-absent legs (facts, Geyser) are.
         let missing = missing_legs(
             &bundle,
-            &dir.join("horizon-resources"),
+            &dir.join(".velors/java-resources"),
         );
         for file in [LOOT_TABLES_FILE, PREDICATES_FILE]
             .into_iter()
@@ -4038,7 +4037,7 @@ mod tests {
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&dir);
-        let bundle = dir.join("worldgen-bundle");
+        let bundle = dir.join(".velors/java-bundle");
         std::fs::create_dir_all(&bundle).unwrap();
         let write_maps = |stone: &str| {
             for (file, _) in STOCK_LOOT_MAPS {
@@ -4169,7 +4168,7 @@ mod tests {
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&dir);
-        let bundle = dir.join("worldgen-bundle");
+        let bundle = dir.join(".velors/java-bundle");
         let operator = bundle
             .join("datapack/data/minecraft/loot_table");
         std::fs::create_dir_all(&operator).unwrap();
@@ -4223,8 +4222,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let mode = local_fallback(
             "no network".to_string(),
-            &dir.join("worldgen-bundle"),
-            &dir.join("horizon-resources"),
+            &dir.join(".velors/java-bundle"),
+            &dir.join(".velors/java-resources"),
         );
         let line = mode.describe();
         assert!(line.contains("no network"), "{line}");
@@ -4285,8 +4284,8 @@ mod tests {
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&dir);
-        let bundle = dir.join("worldgen-bundle");
-        let resources = dir.join("horizon-resources");
+        let bundle = dir.join(".velors/java-bundle");
+        let resources = dir.join(".velors/java-resources");
         std::fs::create_dir_all(&bundle).unwrap();
         assert!(install_block_tags(&bundle, &resources).is_err());
         std::fs::write(

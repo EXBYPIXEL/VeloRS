@@ -383,6 +383,19 @@ pub struct Player {
     /// Authoritative inventory (mirrored into `state` on demand).
     pub inv: Inventory,
     pub phase: PlayerStateKind,
+    /// Multi-version session adapter, created lazily at
+    /// RequestNetworkSettings once the client protocol is
+    /// known (None before that, and for a session that never
+    /// gets that far). Native 766 is a unit variant; other
+    /// supported versions carry their shared substitute table
+    /// (built on that version's first join only). See
+    /// `crate::multiprotocol` for what a translated session
+    /// does and does not get.
+    pub adapter: Option<crate::multiprotocol::SessionAdapter>,
+    /// Translated session only: PlayerSpawn has been sent (the
+    /// session stays unspawned/uninitialized in world terms, so
+    /// no native gameplay packets are broadcast to it).
+    pub translated_spawn_sent: bool,
     pub dimension: i32,
     pub dimension_positions: HashMap<i32, Vec3>,
     pub portal_ticks: i32,
@@ -753,6 +766,8 @@ impl Player {
             state,
             inv,
             phase: PlayerStateKind::Raknet,
+            adapter: None,
+            translated_spawn_sent: false,
             dimension: 0,
             dimension_positions: HashMap::new(),
             portal_ticks: 0,

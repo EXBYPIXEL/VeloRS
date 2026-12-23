@@ -12,7 +12,7 @@ import java.util.regex.*;
  * no native calls, so it stays trivially reviewable.
  *
  * Engine keys are the native ones (src/config.rs): worldgenerator
- * and mobai, each bedrock|java (bedrock = Helix, java = Horizon).
+ * and mobai, each bedrock|java.
  * Both are restart-only on the native side, so the panel writes the
  * file and tells the operator to restart — it never pretends a
  * running server switched engines live.
@@ -22,8 +22,8 @@ final class PanelStore {
 
     static final String KEY_WORLDGEN = "worldgenerator";
     static final String KEY_MOBAI = "mobai";
-    static final String ENGINE_BEDROCK = "bedrock"; // Helix
-    static final String ENGINE_JAVA = "java";       // Horizon
+    static final String ENGINE_BEDROCK = "bedrock";
+    static final String ENGINE_JAVA = "java";
 
     static File propertiesFile(File dataDir) {
         return new File(dataDir, "server.properties");
@@ -85,7 +85,7 @@ final class PanelStore {
     }
 
     static String engineLabel(String engine) {
-        return ENGINE_JAVA.equals(engine) ? "java — Horizon" : "bedrock — Helix";
+        return ENGINE_JAVA.equals(engine) ? "java" : "bedrock";
     }
 
     // ---- files ------------------------------------------------------

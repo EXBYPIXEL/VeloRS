@@ -18,7 +18,7 @@ import android.content.pm.PackageInfo;
 final class ServerConfig {
     private ServerConfig() {}
 
-    static final String APP_NAME = "Bedrock Horizon";
+    static final String APP_NAME = "velors";
     /** Display only; keep in sync with src/config.rs MINECRAFT_VERSION. */
     static final String MINECRAFT_VERSION = "1.21.50";
     /** Bedrock default; nativeStart receives this exact port. */
@@ -26,7 +26,7 @@ final class ServerConfig {
 
     static final String CHANNEL_ID = "srv";
     static final int NOTIFICATION_ID = 1;
-    static final String WAKELOCK_TAG = "bedrock-horizon:srv";
+    static final String WAKELOCK_TAG = "velors:srv";
 
     /**
      * Cap for the in-app log (chars). The native buffer is drained every
@@ -58,7 +58,7 @@ final class ServerConfig {
         }
     }
 
-    /** "Bedrock Horizon 0.0.0-beta" (version omitted if unknown). */
+    /** "velors 0.8.0" (version omitted if unknown). */
     static String appTitle(Context ctx) {
         String v = versionName(ctx);
         return v.isEmpty() ? APP_NAME : APP_NAME + " " + v;
