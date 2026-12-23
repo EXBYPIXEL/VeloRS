@@ -1,9 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- package id kept stable across the velors rebrand for update installs -->
+<!-- package id kept stable across the Bedrock Horizon rebrand for update installs.
+     versionCode continues the velors sequence (0.7.2 was 24, first Bedrock
+     Horizon candidate 25 already sent to phone): resetting it to 1 made
+     Android refuse the candidate as a downgrade. Bump on every candidate
+     sent to a phone that already has an older build (28 = pmpanel-style mobile panel (dock tabs, engines, files, plugins, players); 27 = lane16 UI/log
+     harmonize; not yet built or sent).
+     versionName here is the single source of truth: the activity title,
+     subtitle and service notification read it back via PackageManager
+     (ServerConfig.versionName), so never duplicate it in Java. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.pocketrust.server"
-    android:versionCode="24"
-    android:versionName="0.7.2">
+    android:versionCode="28"
+    android:versionName="0.0.0-beta">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34"/>
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
@@ -13,13 +21,17 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <application
-        android:label="velors"
+        android:label="Bedrock Horizon"
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:extractNativeLibs="true"
         android:usesCleartextTraffic="true"
+        android:supportsRtl="true"
         android:allowBackup="false">
+        <!-- fontScale/density/uiMode included so a system font or theme
+             change does not recreate the activity and wipe the live log;
+             the layout is programmatic and reflows on its own. -->
         <activity android:name=".MainActivity" android:exported="true"
-            android:configChanges="orientation|screenSize|keyboardHidden">
+            android:configChanges="orientation|screenSize|keyboardHidden|fontScale|density|uiMode">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>

@@ -1,0 +1,4 @@
+/.helix/
+/helix-sidecar
+/gen-substitutes
+*.test

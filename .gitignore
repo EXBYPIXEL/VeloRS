@@ -1,15 +1,23 @@
 /target
 /dist
 # Local toolchains/caches under tools/ stay ignored, but the
-# gophertunnel harness source is version-controlled so a fresh
-# clone (and CI) can run the strict packet-decode regression.
+# gophertunnel harness and the Helix sidecar sources are
+# version-controlled: the sidecars are separate Go programs with
+# their own license files, built at install time. Helix itself
+# and its registry data are never vendored (see .helix/ below).
 /tools/*
 !/tools/gophertest/
-/tools/gophertest/*
-!/tools/gophertest/main.go
-!/tools/gophertest/go.mod
-!/tools/gophertest/go.sum
-!/tools/gophertest/README.md
+!/tools/helix-sidecar/
+!/tools/helix-entity-sidecar/
+# Built sidecar/harness binaries and cloned Helix checkouts
+# (with Mojang-derived registry data) stay out of the repo.
+/tools/gophertest/gophertest
+/tools/gophertest/gophertest-f
+/tools/helix-sidecar/helix-sidecar
+/tools/helix-sidecar/gen-substitutes
+/tools/helix-entity-sidecar/helix-entity-sidecar
+/tools/helix-sidecar/.helix/
+/tools/helix-entity-sidecar/.helix/
 *.keystore
 .velors_history
 *.log
@@ -17,3 +25,17 @@
 .DS_Store
 **/target/
 __pycache__/
+# Vanilla data bundle downloaded from Mojang at install/first run.
+# Mojang files are never committed or redistributed in this repo.
+/.local-bundle/
+/worldgen-bundle/
+/horizon-resources/
+# Portable server data created beside the executable at runtime.
+/worlds/
+/players/
+/crash-reports/
+/.helix/
+whitelist.txt
+ops.txt
+banned-players.txt
+velors.lock

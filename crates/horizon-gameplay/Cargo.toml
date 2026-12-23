@@ -1,0 +1,39 @@
+[package]
+name = "horizon-gameplay"
+version = "0.1.0"
+edition = "2024"
+license = "LGPL-3.0-or-later"
+description = "Vanilla's logical side: the gameplay the server jar holds, common code included"
+
+[dependencies]
+horizon-assets = { path = "../horizon-assets" }
+horizon-client-core = { path = "../horizon-client-core" }
+horizon-client-lib = { path = "../horizon-client-lib", default-features = false }
+horizon-command = { path = "../horizon-command" }
+horizon-core = { path = "../horizon-core" }
+horizon-engine-slots = { path = "../horizon-engine-slots" }
+horizon-items = { path = "../horizon-items" }
+horizon-mod-package = { path = "../horizon-mod-package", default-features = false }
+horizon-mod-runtime = { path = "../horizon-mod-runtime" }
+horizon-protocol = { path = "../horizon-protocol" }
+horizon-threads = { path = "../horizon-threads" }
+horizon-world = { path = "../horizon-world" }
+log = "0.4"
+mod_api = { package = "horizon-mod-vocab", path = "../horizon-mod-vocab" }
+serde_json = { version = "1.0.151", features = ["raw_value"] }
+
+[features]
+# Source retention only, as in horizon-client: the helper-thread profiling hooks.
+upstream-parallel-mobs = []
+# Counters horizon-client's tests read (`api_values::damage`, `api_values::loot_values`, `boats::TYPE_BUILDS`); never in a game build.
+test-support = ["horizon-client-lib/test-support"]
+
+
+[dev-dependencies]
+# The cfg(test) minecart save/load body drives horizon-client-lib's
+# gated save item slot-list re-export.
+horizon-client-lib = { path = "../horizon-client-lib", features = ["test-support"] }
+# custom_spawner tests construct `SectionPos::new` and the cfg(test)
+# Dim::from_name body/test drive `LevelName::new`/`vanilla_index`,
+# public only under horizon-core's test-support feature.
+horizon-core = { path = "../horizon-core", features = ["test-support"] }

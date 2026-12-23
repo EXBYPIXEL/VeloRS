@@ -1,23 +1,251 @@
-//! velors — fast multithreaded Minecraft Bedrock 1.21.50
-//! (protocol 766) server in Rust.
+//! Bedrock Horizon 0.0.0-beta — Minecraft Bedrock 1.21.50
+//! (protocol 766) server in Rust: vendored Horizon gameplay/world
+//! crates (under `crates/`, LGPL-3.0-or-later) adapted onto the
+//! velors Bedrock core. This is a candidate tree, not a velors
+//! release: it has not replaced velors 0.7.2, and nothing here is
+//! phone-verified until EXBY's client test passes (see
+//! PROVENANCE.md for the honest copy/shim/rewrite audit).
 //!
-//! The library crate is still named `pocketrust` internally (see the
-//! note in Cargo.toml); everything user-visible is `velors`.
+//! Naming, exactly as it stands: the Cargo package is
+//! `bedrock-horizon`, this library crate keeps its historical name
+//! `pocketrust` (tests and the Android `libpocketrust.so` loader
+//! depend on it — see Cargo.toml), and the user-visible name is
+//! still `velors` (config::SOFTWARE_NAME, banner, JNI strings).
+//! Do not describe this file as rebranded.
+//!
+//! Provenance of what this crate exposes:
+//! - The `src/` modules below are velors core plus adapted/rewritten
+//!   Bedrock logic. No `src/*.rs` gameplay file is a verbatim
+//!   upstream Horizon copy; `horizon_adapter` is the hand-written
+//!   bridge between the two worlds.
+//! - `horizon_command`, `horizon_core`, `horizon_gameplay`,
+//!   `horizon_items` and `horizon_world` are vendored upstream
+//!   crates re-exported so tests/adapters can name them through
+//!   `pocketrust::…`. A re-export (or a root dependency) is a
+//!   compile-graph fact only: it is not proof a system is called
+//!   on the live tick/join path, behaves like vanilla, or works on
+//!   a phone. Every root Horizon dependency is named by live
+//!   `src/` code (non-comment lines in `src/*.rs`, excluding
+//!   lib.rs/main.rs — a naming fact, NOT a live-call or
+//!   vanilla-behaviour count; exact line counts drift as lanes
+//!   land and are pinned, where needed, in
+//!   tests/horizon_gameplay_items_wiring.rs, not here):
+//!   horizon_world and horizon_core across many files,
+//!   horizon_items in several, mod_api in plugins.rs and
+//!   crafting.rs (the `mod_api::Ingredient` boundary),
+//!   horizon_command in commands.rs only, horizon_client_lib in
+//!   a few (not re-exported, below).
+//!   The bulk of the horizon_gameplay references (entities.rs,
+//!   villager.rs, plus the cat-spawner delegation in
+//!   mob_passive.rs) sit in `#[cfg(bedrock_horizon_gameplay)]`
+//!   sections (build.rs turns that cfg ON by default; opt-out
+//!   `BH_NO_HORIZON_GAMEPLAY=1`; see HORIZON_GAMEPLAY_ENABLED),
+//!   while gameplay.rs, player.rs (the `*_horizon` vehicle
+//!   methods), horizon_adapter.rs and two villager.rs fallback
+//!   calls (`village_siege::is_village`,
+//!   `wandering_trader::find_first_poi`) name it ungated
+//!   (mob_hostile.rs names it in comments only). So "mostly
+//!   cfg-gated" is true, but direct ungated callers exist —
+//!   which is why the re-export above is unconditional: gating
+//!   it on the cfg would break those callers in an opt-out
+//!   build. See PROVENANCE.md.
+//! - The other workspace crates under `crates/` (assets,
+//!   client-core, engine-slots, guest-stack, mod-api-macros,
+//!   mod-package, mod-runtime, protocol, simd, threads) are
+//!   transitive dependencies of the vendored crates, NOT root
+//!   dependencies: `src/` cannot name them and this file cannot
+//!   re-export them without a Cargo.toml dependency first
+//!   (adding such a `pub use` alone is a compile error, not
+//!   wiring). No `src/` file names them today.
+//! - `mod_api` is NOT upstream: it is the hand-written Bedrock shim
+//!   crate `horizon-mod-vocab`, depended on under Horizon's own
+//!   alias so vendored callers read unchanged. It contains
+//!   documented stubs and must never be counted as copied code.
+//! - `horizon_client_lib` is deliberately NOT re-exported here.
+//!   It is a root dependency because vendored gameplay needs it
+//!   and `src/` names it on 19 code lines (wave-2 audit,
+//!   2026-12-16; non-comment lines excl. lib.rs/main.rs, counts
+//!   drift as lanes land): 15 ungated in villager.rs (the
+//!   `gossip` container and `mobs::villager` profession state
+//!   behind its Bedrock boundary types), 2 cfg-gated in
+//!   entities.rs, 1 `Species` use in inventory::gameplay
+//!   (gameplay.rs), and 1 ungated `Species::Zombie` in player.rs
+//!   (`can_ride_cart_horizon`). It is a shim/mixed crate with
+//!   stubs, not an upstream copy, and no external consumer needs
+//!   it through `pocketrust::…`.
+//!   Re-exporting it would present a stubbed shim as public
+//!   upstream surface. This decision is pinned by
+//!   tests/horizon_gameplay_items_wiring.rs (re-export count == 0);
+//!   flip it only together with that pin and PROVENANCE.md.
+//!
+//! Module map notes: 34 mounts below — 33 `src/*.rs` file modules
+//! plus the `live48` directory module (`src/live48/mod.rs`,
+//! mounted by the integrator; do not remove) — plus the inline
+//! `console` module and the private `jni_text` helper further
+//! down. Mounted is not live: `live48` declares 48 submodules
+//! (`generator` mounted as tripwire, lane group C; `long_set`
+//! mounted by lane group D after its visibility blocker was
+//! cleared at the vendored owner — see `live48/mod.rs`), some
+//! are compiled-not-live by its own header.
+//! - `live48/generator.rs` is a mounted DO-NOT-WIRE tripwire
+//!   (lane group C: declared in `live48/mod.rs`, verdict checked
+//!   by `worldgen::generate_chunk_options`), not a
+//!   wrapper: the vendored generator is Java 26.3 / protocol
+//!   777 against this server's Bedrock 1.21.50 / protocol 766,
+//!   no worldgen bundle ships in repo/APK for
+//!   `GeneratorData::load`, and no Java `ProtoChunk` ->
+//!   Bedrock `ChunkData` mapping exists. Adoption is wholesale
+//!   only (bundle shipped + content pinned/mapped to
+//!   1.21.50 + the live pipeline deleted, not run beside it +
+//!   BDS 1.21.50 diff passed); until then the piecemeal
+//!   Horizon calls already in worldgen/density/features/
+//!   structures/jigsaw/biome_params/dimensions are the route.
+//! - `live48/long_set.rs` was blocked on visibility (the
+//!   vendored `horizon_world::worldgen::long_set` module is
+//!   private); lane group D cleared it at the owner with the
+//!   narrow re-export `long_set_iteration_order` in
+//!   `crates/horizon-world/src/worldgen.rs`, deleted the copied
+//!   algorithm that had landed in `src/` in favour of delegation,
+//!   mounted the module in `live48/mod.rs`, and wired its caller
+//!   in source: `generator_structures::references` now reorders
+//!   each structure's starts into vanilla `LongOpenHashSet`
+//!   order (its B6 divergence retired). Still not live
+//!   generation through `long_set`: only the pure cores of
+//!   `generator_structures` (`group_by_step`,
+//!   `box_references_chunk`, the writable-box and bundle-contract
+//!   checks) have production callers, in `structures.rs`'
+//!   `apply_structures` stamp path; `references` /
+//!   `reorder_by_long_set` — the actual `long_set` consumer —
+//!   has none (full StructureState adapter still blocked,
+//!   B1/B2/B3), so `long_set` is mounted-but-unreachable from
+//!   production today. PROVENANCE.md / the integrator queue
+//!   still describe the pre-unblock state (superseded on this
+//!   point by `docs/audit-freeze/live48-gd.md`).
+//! Neither `generator` nor `long_set` may be `#[path]`-mounted
+//! from this file as a
+//! workaround: that bypasses the single-mount decision
+//! (`src/live48/mod.rs` + the one `pub mod live48;` below),
+//! creates a non-canonical second module identity (duplicate
+//! types if `live48/mod.rs` later declares it canonically),
+//! and would compile a decision record while wiring nothing.
+//! The pin in `reexport_audit_tests` below asserts both mounts
+//! exactly once and the generator verdict still blocked. For
+//! the
+//! rest of `live48`, a submodule counts as wired only when a
+//! production
+//! caller consumes it AND the local duplicate it replaces is
+//! deleted (docs/LIVE48_INTEGRATOR_QUEUE.md). That dedupe is
+//! still owed per-system in the caller files
+//! (worldgen/features/dimensions/density/biome_params); this
+//! mount alone deletes no duplicate and proves no vanilla
+//! behaviour. `src/gameplay.rs` and
+//! `src/items.rs` are
+//! mounted once as `inventory::gameplay` / `inventory::items`
+//! (from inventory.rs), and `src/persistence.rs` once as
+//! `config::persistence` (from config.rs). They are intentionally
+//! not top-level modules here — a second mount would create
+//! distinct duplicate types. The console/logging implementation
+//! and the Android JNI entry points live further down this file.
+//!
+//! Android cfg notes (compile-risk audit, no cargo run): the JNI
+//! module is `cfg(target_os = "android")` with symbol-identical
+//! non-Android stubs, so the exported surface does not change
+//! shape between targets. Symbol-identical is not
+//! behaviour-identical: the stubs are link/test placeholders
+//! (no data-dir store, no stop/restart parity — see jni_stubs),
+//! so a desktop stub call proves nothing about the APK. This file never names `rustyline`
+//! (only a `Box<dyn Fn(String)>` printer closure), so the lib
+//! itself is insulated from it — but Cargo.toml gates that
+//! dependency on `cfg(unix)`, which INCLUDES Android, contrary
+//! to its "excluded on Android" comment: the APK build graph
+//! still compiles rustyline until the Cargo lane narrows it to
+//! `all(unix, not(target_os = "android"))` (owed there, not
+//! fixable from this file; the Android build only needs the
+//! lib/cdylib, but Cargo still builds the package's normal
+//! dependencies for it). Do not claim the APK graph is
+//! rustyline-free until that flag lands and is verified in a
+//! real Android build, which this lane did not run. Likewise the
+//! release profile's `panic = "abort"` means the JNI
+//! `catch_unwind` guards only help unwind builds; in the APK a
+//! panic aborts the process either way, so JNI code below is
+//! written to avoid panicking (poison-tolerant locks, checked
+//! table/function pointers, modified-UTF-8 conversion) rather
+//! than relying on catching.
+
+/// Vendored upstream Horizon Brigadier command crate.
+pub use horizon_command;
+/// Vendored upstream Horizon core crate.
+pub use horizon_core;
+/// Vendored upstream Horizon gameplay crate; most of its
+/// direct references in `src/` are cfg-gated (cfg ON by
+/// default via build.rs), some are ungated — re-export ≠ live
+/// behaviour (see crate docs).
+pub use horizon_gameplay;
+/// Vendored upstream Horizon items/enchant/mining/cooldown crate.
+pub use horizon_items;
+/// Vendored upstream Horizon world/generation crate.
+pub use horizon_world;
+/// Horizon's mod-API vocabulary — hand-written Bedrock shim crate
+/// `horizon-mod-vocab` (stubs included), under Horizon's own alias
+/// `mod_api`. Not an upstream copy.
+pub use mod_api;
+// NOTE: `horizon_client_lib` intentionally has no re-export here;
+// see the crate-level docs for the decision and its test pin.
+
+/// Whether the Horizon gameplay cfg was compiled in.
+///
+/// Default ON: `build.rs` (wired via `build = "build.rs"` in
+/// Cargo.toml) emits `--cfg bedrock_horizon_gameplay` for every
+/// build of this package — lib, bin, tests, Android cdylib — so
+/// the cfg-gated `horizon_gameplay` sections in entities.rs /
+/// villager.rs are in the default build with no RUSTFLAGS.
+/// The only opt-out is `BH_NO_HORIZON_GAMEPLAY=1` at build time
+/// (bisect/fallback comparison; then this is `false` and the
+/// Bedrock fallback adapters run instead).
+///
+/// Compile-time fact only: `true` proves the gated code was
+/// compiled in, not that any given system is reached on the
+/// live tick/join path, behaves like vanilla, or works on a
+/// phone (see crate docs / PROVENANCE.md).
+pub const HORIZON_GAMEPLAY_ENABLED: bool = cfg!(bedrock_horizon_gameplay);
 
 pub mod animations;
 pub mod biome_params;
 pub mod block_tick;
+/// Fetch-at-install vanilla data bundle: downloads the pinned
+/// bundle once from Mojang's official source, verifies and
+/// converts it locally under the data dir, and never ships
+/// Mojang files in the repo/binary. `server` calls
+/// `bundle_fetch::ensure_bundle` at start; an incomplete
+/// bundle under `worldgenerator=java` is a startup error,
+/// never a silent local-generation fallback.
+pub mod bundle_fetch;
 pub mod codec;
-pub mod density;
 pub mod commands;
 pub mod config;
 pub mod containers;
 pub mod crafting;
+pub mod density;
 pub mod dimensions;
 pub mod entities;
 pub mod features;
+/// Std-only IPC client for the Helix worldgen sidecar process
+/// (`tools/helix-sidecar/`, a separate Go binary built at install
+/// time; no Helix code is vendored into this crate). Wired into
+/// chunk generation by `server` for `worldgenerator=bedrock`
+/// (Helix only): a missing, crashed or timed-out sidecar is
+/// a clear error, never a silent java/local substitution.
+pub mod helix_sidecar;
+/// IPC client for the Helix entity sidecar (mob AI), selected by
+/// `mobai=bedrock` (default); see module docs for phase-1 scope.
+pub mod helix_entity;
+pub mod horizon_adapter;
 pub mod inventory;
 pub mod jigsaw;
+pub mod live48;
+pub mod mob_ai;
+pub mod mob_hostile;
+pub mod mob_passive;
 pub mod packets;
 pub mod perf;
 pub mod player;
@@ -29,6 +257,7 @@ pub mod server;
 pub mod structures;
 pub mod terrain_splines;
 pub mod vanilla_noise;
+pub mod villager;
 pub mod worldgen;
 
 pub use server::{run_server, start_server, ServerHandle};
@@ -324,17 +553,22 @@ pub mod console {
         ("help", "Show console help (also: ?)", "/help [page|command]"),
         ("plugins", "List/manage plugins", "/plugins [list|info|enable|disable|reload] [id]"),
         ("list", "List online players (count)", "/list"),
+        ("tps", "Show tick rate (TPS), ticks this run, uptime", "/tps"),
         ("say", "Broadcast a message as [Server]", "/say <message>"),
         ("version", "Show velors / Minecraft / protocol version", "/version"),
         ("reload", "Re-read server.properties and apply live", "/reload"),
+        ("noai", "Show/set the Horizon No AI switch", "/noai [on|off|status]"),
         ("stop", "Stop the server gracefully", "/stop"),
     ];
 
     /// All names offered by tab-completion / hints: console commands plus
     /// every in-game command name and alias from the command registry.
     pub fn command_names() -> Vec<String> {
-        let mut names: Vec<String> =
-            CONSOLE_COMMANDS.iter().map(|(n, _, _)| n.to_string()).collect();
+        let mut names: Vec<String> = CONSOLE_COMMANDS
+            .iter()
+            .chain(crate::horizon_gameplay::dedicated::CONSOLE_ENTRIES.iter())
+            .map(|(n, _, _)| n.to_string())
+            .collect();
         names.push("?".to_string());
         for def in crate::commands::COMMAND_DEFS {
             names.push(def.0.to_string());
@@ -365,6 +599,7 @@ pub mod console {
     pub fn help_entries() -> Vec<(String, String, String)> {
         let mut out: Vec<(String, String, String)> = CONSOLE_COMMANDS
             .iter()
+            .chain(crate::horizon_gameplay::dedicated::CONSOLE_ENTRIES.iter())
             .map(|(n, d, u)| (n.to_string(), d.to_string(), u.to_string()))
             .collect();
         for def in crate::commands::COMMAND_DEFS {
@@ -383,7 +618,7 @@ pub mod console {
     pub fn render_help(arg: Option<&str>, color: bool) -> String {
         let entries = help_entries();
         if let Some(a) = arg.map(str::trim).filter(|a| !a.is_empty()) {
-            if let Ok(page) = a.parse::<usize>() {
+            if let Some(page) = horizon_command::args::bedrock_usize(a) {
                 return render_help_page(&entries, page.max(1), color);
             }
             let name = a.trim_start_matches('/');
@@ -473,22 +708,33 @@ pub mod console {
     /// `plugins` subcommands (+ ids via `plugin_ids`), and in-game
     /// command enum arguments from COMMAND_DEFS/COMMAND_ENUMS.
     pub fn complete_candidates(line: &str, pos: usize, plugin_ids: &[String]) -> (usize, Vec<String>) {
-        let upto = &line[..pos.min(line.len())];
+        // `pos` is a byte offset from the line editor; clamp it to a
+        // char boundary so a stale/mid-char offset cannot panic the
+        // console thread (Persian/emoji input makes this reachable).
+        let mut end = pos.min(line.len());
+        while end > 0 && !line.is_char_boundary(end) {
+            end -= 1;
+        }
+        let upto = &line[..end];
         let word_start = upto.rfind(char::is_whitespace).map(|i| i + 1).unwrap_or(0);
         let prefix = &upto[word_start..];
         if word_start == 0 {
             let p = prefix.trim_start_matches('/');
             let slash = prefix.len() - p.len();
-            let cands = command_names()
-                .into_iter()
-                .filter(|n| n.starts_with(p))
-                .collect();
+            // Upstream SharedSuggestionProvider matching via
+            // horizon_command::args (local starts_with filter deleted).
+            let cands =
+                horizon_command::args::bedrock_suggest_words(&command_names(), p);
             return (slash, cands);
         }
         let mut parts = upto[..word_start].split_whitespace();
         let cmd = parts.next().unwrap_or("").trim_start_matches('/');
         let arg_idx = parts.count(); // 0 = first argument
         let mut pool: Vec<String> = Vec::new();
+        // Enum candidates arrive already prefix-matched from
+        // upstream ArgType::Enum::suggest; `pool` holds the
+        // runtime word lists matched below the same way.
+        let mut matched: Vec<String> = Vec::new();
         match cmd {
             "help" | "?" if arg_idx == 0 => {
                 let pages = help_entries().len().div_ceil(HELP_PER_PAGE);
@@ -519,7 +765,11 @@ pub mod console {
                                     .iter()
                                     .find(|(n, _)| n == e)
                                 {
-                                    pool.extend(values.iter().map(|v| v.to_string()));
+                                    matched.extend(
+                                        horizon_command::args::bedrock_suggest_enum(
+                                            values, prefix,
+                                        ),
+                                    );
                                 }
                             }
                         }
@@ -527,12 +777,12 @@ pub mod console {
                 }
             }
         }
-        pool.sort();
-        pool.dedup();
-        (
-            word_start,
-            pool.into_iter().filter(|n| n.starts_with(prefix)).collect(),
-        )
+        matched.extend(horizon_command::args::bedrock_suggest_words(
+            &pool, prefix,
+        ));
+        matched.sort();
+        matched.dedup();
+        (word_start, matched)
     }
 
     pub fn banner() -> String {
@@ -844,13 +1094,17 @@ pub mod console {
     fn already_formatted(line: &str) -> bool {
         let b = line.as_bytes();
         // New: "HH:MM:SS  INFO ..." / "HH:MM:SS ERROR ..."
+        // `get(9..)` keeps this total even if the byte checks above
+        // are ever reordered/relaxed for multibyte raw lines.
         let time_prefixed = b.len() > 14
             && b.get(2) == Some(&b':')
             && b.get(5) == Some(&b':')
             && b.get(8) == Some(&b' ')
-            && [" INFO", " WARN", "ERROR", "DEBUG", "TRACE"]
-                .iter()
-                .any(|l| line[9..].starts_with(l));
+            && line.get(9..).is_some_and(|rest| {
+                [" INFO", " WARN", "ERROR", "DEBUG", "TRACE"]
+                    .iter()
+                    .any(|l| rest.starts_with(l))
+            });
         // Legacy full-date prefix.
         let date_prefixed = b.len() > 20
             && b.get(4) == Some(&b'-')
@@ -904,12 +1158,19 @@ pub mod console {
             n += 1;
         };
         let data = std::fs::read(path).ok()?;
-        let out = std::fs::File::create(&archive).ok()?;
+        // Horizon no_follow: the archive name was just found
+        // free, so create_new + no-follow refuses a link (or
+        // file) planted there meanwhile instead of truncating
+        // through it; clearing latest.log replaces a link at
+        // its name rather than emptying what it points at.
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        let out = horizon_core::no_follow::open(&options, &archive).ok()?;
         let mut enc = flate2::write::GzEncoder::new(out, flate2::Compression::best());
         use std::io::Write;
         enc.write_all(&data).ok()?;
         enc.finish().ok()?;
-        std::fs::write(path, b"").ok()?;
+        horizon_core::no_follow::write(path, b"", false).ok()?;
         Some(archive)
     }
 
@@ -1005,7 +1266,7 @@ pub mod console {
         }
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "core-tests"))]
     mod tests {
         use super::*;
 
@@ -1079,6 +1340,19 @@ pub mod console {
             assert!(out.contains(" INFO [+] Steve spawned"), "{}", out);
             assert!(!out.contains('\x1b'));
             assert_eq!(format_buffered_line(&out), out);
+        }
+
+        #[test]
+        fn multibyte_lines_do_not_panic_formatting_or_completion() {
+            // Multibyte raw line that merely resembles a timestamp.
+            let raw = "é:é: éé INFO not-a-timestamp";
+            let out = format_buffered_line(raw);
+            assert!(out.contains(raw), "{}", out);
+            // Mid-char completion offset clamps instead of panicking
+            // (byte 2 is inside 'é'; clamped prefix is "h").
+            let (start, cands) = complete_candidates("héllo", 2, &[]);
+            assert_eq!(start, 0);
+            assert!(cands.iter().any(|c| c == "help"));
         }
 
         #[test]
@@ -1179,6 +1453,242 @@ pub fn drain_log() -> String {
         .join("\n")
 }
 
+/// Counts observed while warming the startup catalogs, for the
+/// one measured startup log line (numbers come from the
+/// catalogs themselves, never hand-typed).
+#[derive(Debug, PartialEq, Eq)]
+struct WarmedCatalogs {
+    blocks: usize,
+    block_states: usize,
+    items: usize,
+    creative_entries: usize,
+    recipes: usize,
+    horizon_recipes: usize,
+    item_catalog_entries: usize,
+}
+
+/// Warm every `OnceLock` catalog the first join / first tick
+/// would otherwise build lazily, so that cost lands at startup
+/// instead of on the join path — the heavy-packet sequence
+/// (CreativeContent, CraftingData) must not also pay catalog
+/// construction. This is the Android/start-path twin of the
+/// desktop binary's `warm_startup_catalogs` in `src/main.rs`
+/// (Telegram 2007: desktop warmed `item_catalog`, the Android
+/// JNI entry in this file reached `start_server` with no warm
+/// step, so the APK built these catalogs lazily on first
+/// join). Same catalogs, same order as desktop: registry,
+/// creative catalog + its first-index, Horizon item catalog +
+/// its audit, recipes + Horizon recipes + their id index.
+/// Read-only and idempotent: each getter is `get_or_init` on
+/// a shared `OnceLock`, so a second call (restart in the same
+/// process, or a future warm inside `start_server` itself)
+/// returns the same allocations and counts and pays ~nothing.
+/// DEDUPE OWED (not done here): `src/main.rs` carries a twin
+/// copy of this struct/function/test for the desktop binary,
+/// and its header still claims the Android entry has no warm
+/// step — stale since this copy landed. The clean end state is
+/// one warm (inside `start_server`, or a public lib function
+/// main.rs calls) with both twins and the stale claim deleted;
+/// that touches main.rs/server.rs, outside this file's lane,
+/// so until the integrator lands it the two copies must be
+/// kept catalog-for-catalog in sync by hand.
+/// Callers must invoke this AFTER `console::configure` and
+/// log-file setup (so the measured line is visible in the
+/// in-app log and `logs/latest.log`) and BEFORE
+/// `start_server` spawns the tick/join paths.
+fn warm_startup_catalogs() -> WarmedCatalogs {
+    let started = std::time::Instant::now();
+    let reg = crate::registry::registry();
+    let creative = crate::inventory::creative_catalog();
+    // Horizon item catalog + its audit share one OnceLock build;
+    // calling both warms it and yields the measured entry count.
+    let item_catalog = crate::inventory::items::item_catalog();
+    let item_catalog_audit =
+        crate::inventory::items::item_catalog_audit();
+    debug_assert_eq!(
+        item_catalog_audit.entries,
+        item_catalog.items.len()
+    );
+    // Build the first-index OnceLock too: a lookup for a name
+    // that is never in the menu still runs its `get_or_init`,
+    // and gameplay's creative-rank lookup hits it on join.
+    let _ = crate::inventory::creative_catalog_index("");
+    let recipes = crate::crafting::recipes();
+    let horizon_recipes = crate::crafting::horizon_recipes();
+    // Same for the Horizon-recipe id index OnceLock.
+    let _ = crate::crafting::horizon_recipe_by_id("");
+    let warmed = WarmedCatalogs {
+        blocks: reg.blocks.len(),
+        block_states: reg.state_count,
+        items: reg.items.len(),
+        creative_entries: creative.len(),
+        recipes: recipes.len(),
+        horizon_recipes: horizon_recipes.len(),
+        item_catalog_entries: item_catalog_audit.entries,
+    };
+    // Measured line via the existing log path (console::log
+    // through log_line: desktop sink, Android plain mirror and
+    // file log all see it; classify() keeps it at INFO).
+    log_line(format!(
+        "Catalogs warmed in {}ms: {} blocks, {} block states, {} items, {} creative entries, {} recipes ({} Horizon), {} item-catalog entries; first join pays no catalog build",
+        started.elapsed().as_millis(),
+        warmed.blocks,
+        warmed.block_states,
+        warmed.items,
+        warmed.creative_entries,
+        warmed.recipes,
+        warmed.horizon_recipes,
+        warmed.item_catalog_entries,
+    ));
+    warmed
+}
+
+#[cfg(all(test, feature = "core-tests"))]
+mod warm_startup_catalogs_tests {
+    use super::*;
+
+    #[test]
+    fn warm_startup_catalogs_is_idempotent_and_nonempty() {
+        // Warming is get_or_init on shared OnceLocks: a second
+        // call returns the same counts and the same catalog
+        // allocations (restart-in-process pays no rebuild).
+        let first = warm_startup_catalogs();
+        let second = warm_startup_catalogs();
+        assert_eq!(first, second);
+        assert!(first.blocks > 0);
+        assert!(first.block_states > 0);
+        assert!(first.items > 0);
+        assert!(first.creative_entries > 0);
+        assert!(first.recipes > 0);
+        assert!(first.horizon_recipes > 0);
+        assert!(first.item_catalog_entries > 0);
+        assert_eq!(
+            first.item_catalog_entries,
+            crate::inventory::items::item_catalog_audit().entries
+        );
+        assert_eq!(
+            first.item_catalog_entries,
+            crate::inventory::items::item_catalog().items.len()
+        );
+        assert!(std::ptr::eq(
+            crate::inventory::items::item_catalog(),
+            crate::inventory::items::item_catalog()
+        ));
+        assert!(std::ptr::eq(
+            crate::registry::registry(),
+            crate::registry::registry()
+        ));
+        assert!(std::ptr::eq(
+            crate::inventory::creative_catalog(),
+            crate::inventory::creative_catalog()
+        ));
+    }
+}
+
+// ---------------------------------------------------------------------------
+// JNI modified UTF-8 (private; compiled on every target so desktop
+// tests cover the Android conversion). NewStringUTF /
+// GetStringUTFChars do NOT speak standard UTF-8: U+0000 is encoded
+// as C0 80 and supplementary characters (emoji in log lines /
+// player names) as UTF-16 surrogate pairs, each surrogate in
+// 3-byte form (CESU-8). Feeding plain UTF-8 to NewStringUTF
+// garbles or rejects such strings on the JVM side, and reading a
+// CESU-8 path back with from_utf8_lossy mangles it.
+// ---------------------------------------------------------------------------
+mod jni_text {
+    /// Encode as JNI modified UTF-8. The output never contains a
+    /// 0x00 byte, so it is always a valid C string body.
+    #[allow(dead_code)]
+    pub fn encode_modified_utf8(s: &str) -> Vec<u8> {
+        let mut out = Vec::with_capacity(s.len());
+        let mut buf = [0u16; 2];
+        for ch in s.chars() {
+            if ch == '\0' {
+                out.extend_from_slice(&[0xC0, 0x80]);
+            } else if (ch as u32) < 0x80 {
+                out.push(ch as u8);
+            } else if (ch as u32) < 0x800 {
+                let u = ch as u32;
+                out.push(0xC0 | (u >> 6) as u8);
+                out.push(0x80 | (u & 0x3F) as u8);
+            } else {
+                // BMP chars encode as themselves; supplementary
+                // chars as their two surrogates (each 3 bytes).
+                for unit in ch.encode_utf16(&mut buf) {
+                    let u = u32::from(*unit);
+                    out.push(0xE0 | (u >> 12) as u8);
+                    out.push(0x80 | ((u >> 6) & 0x3F) as u8);
+                    out.push(0x80 | (u & 0x3F) as u8);
+                }
+            }
+        }
+        out
+    }
+
+    /// Decode JNI modified UTF-8; `None` on malformed input (the
+    /// caller falls back to lossy standard UTF-8). Surrogate
+    /// pairs recombine; a lone surrogate decodes to U+FFFD.
+    #[allow(dead_code)]
+    pub fn decode_modified_utf8(bytes: &[u8]) -> Option<String> {
+        let mut units: Vec<u16> = Vec::with_capacity(bytes.len());
+        let mut i = 0;
+        while i < bytes.len() {
+            let b = bytes[i];
+            if b < 0x80 {
+                units.push(u16::from(b));
+                i += 1;
+            } else if b & 0xE0 == 0xC0 {
+                let b2 = *bytes.get(i + 1)?;
+                if b2 & 0xC0 != 0x80 {
+                    return None;
+                }
+                units.push((u16::from(b & 0x1F) << 6) | u16::from(b2 & 0x3F));
+                i += 2;
+            } else if b & 0xF0 == 0xE0 {
+                let (b2, b3) = (*bytes.get(i + 1)?, *bytes.get(i + 2)?);
+                if b2 & 0xC0 != 0x80 || b3 & 0xC0 != 0x80 {
+                    return None;
+                }
+                units.push(
+                    (u16::from(b & 0x0F) << 12)
+                        | (u16::from(b2 & 0x3F) << 6)
+                        | u16::from(b3 & 0x3F),
+                );
+                i += 3;
+            } else {
+                // 4-byte sequences never occur in modified UTF-8.
+                return None;
+            }
+        }
+        Some(String::from_utf16_lossy(&units))
+    }
+
+    #[cfg(all(test, feature = "core-tests"))]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn modified_utf8_round_trip() {
+            for s in ["", "plain", "سرور velors ✅", "emoji 😀 end", "a\0b"] {
+                let enc = encode_modified_utf8(s);
+                assert!(!enc.contains(&0), "{s:?}");
+                assert_eq!(decode_modified_utf8(&enc).as_deref(), Some(s));
+            }
+            // U+1F600 = surrogates D83D DE00, each 3-byte CESU-8;
+            // plain UTF-8 (F0 9F 98 80) is what NewStringUTF rejects.
+            assert_eq!(
+                encode_modified_utf8("😀"),
+                vec![0xED, 0xA0, 0xBD, 0xED, 0xB8, 0x80]
+            );
+            assert_eq!(encode_modified_utf8("\0"), vec![0xC0, 0x80]);
+            // BMP (incl. Persian) is byte-identical to UTF-8.
+            assert_eq!(encode_modified_utf8("سرور"), "سرور".as_bytes());
+            assert_eq!(decode_modified_utf8(&[0xF0, 0x9F]), None);
+            assert_eq!(decode_modified_utf8(&[0xC0]), None);
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // JNI entry points (Android): raw JNI types, no jni crate.
 // Java side: com.pocketrust.server.MainActivity
@@ -1186,6 +1696,9 @@ pub fn drain_log() -> String {
 //   native String nativeStop();
 //   native String nativeLog();
 //   native void   nativeSetUtcOffset(int minutes);
+//   native void   nativeSetDataDir(String path);
+// (All five verified against MainActivity.java declarations;
+// the non-Android stubs below export the same five symbols.)
 // The package id com.pocketrust.server is kept stable across the velors
 // rebrand so the APK installs as an update over the previous version;
 // only the visible label/texts changed to velors.
@@ -1194,9 +1707,29 @@ pub fn drain_log() -> String {
 #[cfg(target_os = "android")]
 mod jni_android {
     use std::ffi::{c_char, c_void, CString};
-    use std::sync::{Mutex, OnceLock};
+    use std::sync::{Mutex, MutexGuard, OnceLock};
     static HANDLE: OnceLock<Mutex<Option<crate::ServerHandle>>> = OnceLock::new();
     fn handle() -> &'static Mutex<Option<crate::ServerHandle>> { HANDLE.get_or_init(|| Mutex::new(None)) }
+
+    /// Poison-tolerant lock: with `panic = "abort"` in the release
+    /// profile a poisoned `unwrap()` would kill the app on the
+    /// next JNI call; the guarded state (an Option) stays usable.
+    fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+        m.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// JNI function-table entry, or null if env/table/entry is
+    /// null (a broken env must yield a null return, not UB).
+    unsafe fn table_fn(env: *mut JNIEnv, idx: usize) -> *const c_void {
+        if env.is_null() {
+            return std::ptr::null();
+        }
+        let table = *(env as *const *const *const c_void);
+        if table.is_null() {
+            return std::ptr::null();
+        }
+        *table.add(idx)
+    }
 
     pub type JNIEnv = c_void;
     pub type JObject = *mut c_void;
@@ -1207,14 +1740,18 @@ mod jni_android {
     const IDX_NEW_STRING_UTF: usize = 167;
 
     unsafe fn new_string_utf(env: *mut JNIEnv, s: &str) -> JString {
-        if env.is_null() {
+        let f = table_fn(env, IDX_NEW_STRING_UTF);
+        if f.is_null() {
             return std::ptr::null_mut();
         }
-        let table = *(env as *const *const *const c_void);
-        let f = *table.add(IDX_NEW_STRING_UTF);
         let new_string: unsafe extern "C" fn(*mut JNIEnv, *const c_char) -> JString =
             std::mem::transmute(f);
-        let c = CString::new(s).unwrap_or_else(|_| CString::new("").unwrap());
+        // Modified UTF-8, not plain UTF-8 (see jni_text): log
+        // lines carry emoji/player names the JVM would garble.
+        // The encoding contains no 0x00, so CString cannot fail;
+        // the fallback keeps this panic-free regardless.
+        let c = CString::new(crate::jni_text::encode_modified_utf8(s))
+            .unwrap_or_else(|_| CString::new("").unwrap());
         new_string(env, c.as_ptr())
     }
 
@@ -1225,7 +1762,11 @@ mod jni_android {
         _this: JObject,
         minutes: JInt,
     ) {
-        crate::console::set_utc_offset_minutes(minutes);
+        // Atomic stores only (cannot panic in practice); guarded
+        // anyway so every JNI entry has the same no-unwind rule.
+        let _ = std::panic::catch_unwind(|| {
+            crate::console::set_utc_offset_minutes(minutes);
+        });
     }
 
     static DATA_DIR: OnceLock<Mutex<Option<std::path::PathBuf>>> =
@@ -1236,22 +1777,32 @@ mod jni_android {
 
     // JNI table indices: GetStringUTFChars = 169, Release = 170.
     unsafe fn read_jstring(env: *mut JNIEnv, s: JString) -> Option<String> {
-        if env.is_null() || s.is_null() {
+        if s.is_null() {
             return None;
         }
-        let table = *(env as *const *const *const c_void);
+        let (get_fn, release_fn) = (table_fn(env, 169), table_fn(env, 170));
+        if get_fn.is_null() || release_fn.is_null() {
+            return None;
+        }
         let get: unsafe extern "C" fn(
             *mut JNIEnv, JString, *mut u8) -> *const c_char =
-            std::mem::transmute(*table.add(169));
+            std::mem::transmute(get_fn);
         let release: unsafe extern "C" fn(
             *mut JNIEnv, JString, *const c_char) =
-            std::mem::transmute(*table.add(170));
+            std::mem::transmute(release_fn);
         let ptr = get(env, s, std::ptr::null_mut());
         if ptr.is_null() {
+            // GetStringUTFChars may leave a pending JVM exception
+            // (e.g. OOM); it is deliberately not cleared here, so
+            // it propagates to the Java caller on return instead
+            // of being silently swallowed.
             return None;
         }
-        let text = std::ffi::CStr::from_ptr(ptr)
-            .to_string_lossy().into_owned();
+        // Modified UTF-8 in, real String out (see jni_text);
+        // lossy standard UTF-8 only as a malformed-input fallback.
+        let bytes = std::ffi::CStr::from_ptr(ptr).to_bytes();
+        let text = crate::jni_text::decode_modified_utf8(bytes)
+            .unwrap_or_else(|| String::from_utf8_lossy(bytes).into_owned());
         release(env, s, ptr);
         Some(text)
     }
@@ -1264,12 +1815,16 @@ mod jni_android {
         _this: JObject,
         path: JString,
     ) {
-        if let Some(text) = unsafe { read_jstring(env, path) } {
-            if !text.trim().is_empty() {
-                *data_dir().lock().unwrap() =
-                    Some(std::path::PathBuf::from(text));
+        // No panic may cross the FFI boundary (unwind builds;
+        // release is panic=abort, hence the panic-free code).
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            if let Some(text) = unsafe { read_jstring(env, path) } {
+                if !text.trim().is_empty() {
+                    *lock(data_dir()) =
+                        Some(std::path::PathBuf::from(text));
+                }
             }
-        }
+        }));
     }
 
     /// Start the server; returns a status line. Panics are caught.
@@ -1281,11 +1836,11 @@ mod jni_android {
     ) -> JString {
         let port = if (1..=65535).contains(&port) { port as u16 } else { 19132 };
         let result = std::panic::catch_unwind(move || {
-            let mut guard = handle().lock().unwrap();
+            let mut guard = lock(handle());
             if guard.is_some() {
                 return "سرور velors از قبل در حال اجراست".to_string();
             }
-            let hint = data_dir().lock().unwrap().clone();
+            let hint = lock(data_dir()).clone();
             let (mut config, errors) =
                 crate::config::Config::load(hint);
             for e in &errors {
@@ -1298,6 +1853,22 @@ mod jni_android {
                 let _ = std::fs::create_dir_all(&logs);
                 crate::server::set_log_file(Some(logs.join("latest.log")));
             }
+            // Warm the OnceLock catalogs (registry, creative,
+            // recipes, Horizon item catalog) now that console +
+            // file log are configured (so the measured warm
+            // line lands in both) and before start_server
+            // spawns the tick/join paths: the Android first
+            // player join must not pay catalog construction
+            // inside the heavy-packet sequence, matching the
+            // desktop binary (src/main.rs). Idempotent on
+            // restart in the same process (shared OnceLocks).
+            // Still inside the HANDLE guard, so a concurrent
+            // nativeStart cannot race a second start past the
+            // already-running check above. Trade-off, known:
+            // nativeStop blocks on the same guard for the whole
+            // warm+start, so Stop during startup waits rather
+            // than cancelling it.
+            let _ = crate::warm_startup_catalogs();
             match crate::start_server(config) {
                 Ok(h) => {
                     let addr = h.local_addr;
@@ -1334,10 +1905,47 @@ mod jni_android {
         _this: JObject,
     ) -> JString {
         let result = std::panic::catch_unwind(|| {
-            let mut guard = handle().lock().unwrap();
+            let mut guard = lock(handle());
             match guard.take() {
-                Some(h) => { h.shutdown(); crate::log_line("The server has stopped. — سرور متوقف شد"); "⏹ سرور velors متوقف شد".to_string() }
-                None => "سرور velors در حال اجرا نیست".to_string(),
+                Some(h) => {
+                    h.shutdown();
+                    // Mirror desktop shutdown (src/main.rs): give
+                    // in-flight Horizon cache-snapshot writes
+                    // (horizon_core::background_writes) a bounded
+                    // chance to land before reporting stopped, so
+                    // the next start finds them instead of
+                    // re-parsing; a stuck write cannot hang Stop.
+                    if let Some(left) =
+                        crate::horizon_core::background_writes::wait_idle_or_report(
+                            std::time::Duration::from_secs(10),
+                        )
+                    {
+                        crate::log_line(format!(
+                            "Stopped with {left} background cache write(s) still in flight; the next start may re-parse those tables"
+                        ));
+                    }
+                    crate::log_line("The server has stopped. — سرور متوقف شد");
+                    "⏹ سرور velors متوقف شد".to_string()
+                }
+                None => {
+                    // No handle does not mean no writes: a failed
+                    // start, or an earlier Stop that gave up at its
+                    // limit, can leave counted cache writes
+                    // (horizon_core::background_writes) in flight,
+                    // and this process stays alive for the next
+                    // start. Drain them (bounded) before reporting
+                    // not running, mirroring the Some branch.
+                    if let Some(left) =
+                        crate::horizon_core::background_writes::wait_idle_or_report(
+                            std::time::Duration::from_secs(10),
+                        )
+                    {
+                        crate::log_line(format!(
+                            "Stopped with {left} background cache write(s) still in flight; the next start may re-parse those tables"
+                        ));
+                    }
+                    "سرور velors در حال اجرا نیست".to_string()
+                }
             }
         });
         let msg = result.unwrap_or_else(|_| "❌ خطای داخلی هنگام توقف velors".to_string());
@@ -1351,7 +1959,8 @@ mod jni_android {
         env: *mut JNIEnv,
         _this: JObject,
     ) -> JString {
-        let log = crate::drain_log();
+        let log = std::panic::catch_unwind(crate::drain_log)
+            .unwrap_or_default();
         unsafe { new_string_utf(env, &log) }
     }
 }
@@ -1360,6 +1969,11 @@ mod jni_android {
 pub use jni_android::*;
 
 /// Non-Android stubs so the symbols exist for linking/tests.
+/// NOT behaviour parity with Android: nativeSetDataDir stores
+/// nothing, nativeStop stops nothing, nativeLog returns null
+/// without draining, and nativeStart spawns at most once per
+/// process (no restart). Desktop tests must not read stub
+/// behaviour as APK behaviour.
 #[cfg(not(target_os = "android"))]
 mod jni_stubs {
     use std::ffi::c_void;
@@ -1396,11 +2010,24 @@ mod jni_stubs {
         } else {
             19132
         };
+        // One spawn per process: a second stub start would race
+        // two servers onto the same port/world. (Android tracks
+        // a real handle and supports stop/restart; this stub
+        // deliberately does not pretend to.)
+        static SPAWNED: std::sync::atomic::AtomicBool =
+            std::sync::atomic::AtomicBool::new(false);
+        if SPAWNED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            return std::ptr::null_mut();
+        }
         std::thread::Builder::new()
             .name("velors-server".into())
             .spawn(move || {
                 let mut config = crate::config::Config::default();
                 config.port = port;
+                // Same start-path warm as the Android JNI entry
+                // (inside the spawned thread, so the stub caller
+                // is not blocked on catalog construction).
+                let _ = crate::warm_startup_catalogs();
                 if let Err(e) = crate::run_server(config) {
                     crate::log_line(format!("[!] velors server failed: {}", e));
                 }
@@ -1420,10 +2047,185 @@ mod jni_stubs {
         _env: *mut JNIEnv,
         _this: JObject,
     ) -> JString {
-        let _ = crate::drain_log();
+        // No drain: discarding the buffer here would silently
+        // eat log lines a desktop caller could still read via
+        // crate::drain_log(). Android drains for real.
         std::ptr::null_mut()
     }
 }
 
 #[cfg(not(target_os = "android"))]
 pub use jni_stubs::*;
+
+// ---------------------------------------------------------------------------
+// Re-export / module-map audit pins (2026-12-15).
+//
+// These pin only what lib.rs itself claims: exactly six crate
+// re-exports (five vendored upstream + the mod_api shim), no
+// horizon_client_lib re-export, and the 34 mounts (33 file
+// modules + the live48 directory module)
+// with gameplay/items/persistence intentionally NOT top-level.
+// They do not prove any system is live or vanilla; direct-ref
+// counts in other src/ files are documented in the crate docs
+// and pinned (where still current) by
+// tests/horizon_gameplay_items_wiring.rs. Needles are built with
+// format! so this test's own source cannot inflate the counts.
+// ---------------------------------------------------------------------------
+#[cfg(all(test, feature = "core-tests"))]
+mod reexport_audit_tests {
+    // Compile-level proof the six re-exports resolve through crate::.
+    #[allow(unused_imports)]
+    use crate::{
+        horizon_command, horizon_core, horizon_gameplay, horizon_items, horizon_world, mod_api,
+    };
+
+    const LIB: &str = include_str!("lib.rs");
+
+    fn count_code(needle: &str) -> usize {
+        LIB.lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+            .filter(|line| line.contains(needle))
+            .count()
+    }
+
+    #[test]
+    fn exactly_six_crate_reexports_and_no_client_lib() {
+        for name in [
+            "horizon_command",
+            "horizon_core",
+            "horizon_gameplay",
+            "horizon_items",
+            "horizon_world",
+            "mod_api",
+        ] {
+            assert_eq!(
+                count_code(&format!("pub use {};", name)),
+                1,
+                "src/lib.rs: expected exactly one re-export of {name}"
+            );
+        }
+        assert_eq!(
+            count_code(&format!("pub use {};", "horizon_client_lib")),
+            0,
+            "src/lib.rs must not re-export the horizon_client_lib shim; \
+             flip only with the wiring pin and PROVENANCE.md"
+        );
+    }
+
+    #[test]
+    fn module_map_mounts() {
+        let mounts = [
+            "animations", "biome_params", "block_tick", "bundle_fetch", "codec", "commands",
+            "config",
+            "containers", "crafting", "density", "dimensions", "entities", "features",
+            "helix_sidecar", "horizon_adapter", "inventory", "jigsaw", "live48", "mob_ai",
+            "mob_hostile", "mob_passive",
+            "packets", "perf", "player", "plugins", "raknet", "redstone", "registry", "server",
+            "structures", "terrain_splines", "vanilla_noise", "villager", "worldgen",
+        ];
+        assert_eq!(mounts.len(), 34);
+        for name in mounts {
+            assert_eq!(
+                count_code(&format!("pub mod {};", name)),
+                1,
+                "src/lib.rs: expected exactly one mount of {name}"
+            );
+        }
+        // Mounted once elsewhere (inventory:: / config::), never here:
+        // a second top-level mount would duplicate their types.
+        for name in ["gameplay", "items", "persistence"] {
+            assert_eq!(
+                count_code(&format!("pub mod {};", name)),
+                0,
+                "src/lib.rs: {name} must stay mounted only via inventory/config"
+            );
+        }
+    }
+
+    #[test]
+    fn nested_mounts_exist_exactly_once() {
+        // The three non-top-level file modules are mounted once,
+        // in their parent file — no dead (unmounted) module and
+        // no duplicate mount. Needles via format! so this test's
+        // own source cannot inflate the lib.rs counts above.
+        let inventory = include_str!("inventory.rs");
+        let config = include_str!("config.rs");
+        let count_in = |text: &str, needle: &str| {
+            text.lines()
+                .filter(|line| !line.trim_start().starts_with("//"))
+                .filter(|line| line.contains(needle))
+                .count()
+        };
+        for name in ["gameplay", "items"] {
+            assert_eq!(
+                count_in(inventory, &format!("pub mod {};", name)),
+                1,
+                "src/inventory.rs: expected exactly one mount of {name}"
+            );
+            assert_eq!(count_in(config, &format!("pub mod {};", name)), 0);
+        }
+        assert_eq!(
+            count_in(config, &format!("pub mod {};", "persistence")),
+            1,
+            "src/config.rs: expected exactly one mount of persistence"
+        );
+        assert_eq!(
+            count_in(inventory, &format!("pub mod {};", "persistence")),
+            0
+        );
+    }
+
+    #[test]
+    fn generator_tripwire_and_long_set_delegation_mounted_once() {
+        // generator (mounted tripwire, lane group C) and
+        // long_set (mounted after owner-side unblock, lane
+        // group D): each declared exactly once in
+        // live48/mod.rs, never mounted/path-mounted here, and
+        // the generator verdict must stay blocked until
+        // wholesale adoption deletes the live pipeline.
+        // Needles via format! so this test's own source cannot
+        // inflate the counts.
+        let live48_mod = include_str!("live48/mod.rs");
+        assert_eq!(
+            crate::live48::generator::verdict(
+                crate::live48::generator::CURRENT_FACTS),
+            crate::live48::generator::Verdict::BlockedDeleteDuplicate,
+            "generator adoption facts must stay blocked until              wholesale replacement"
+        );
+        for name in ["generator", "long_set"] {
+            assert_eq!(
+                count_code(&format!("pub mod {};", name)),
+                0,
+                "src/lib.rs: live48 record {name} must not be mounted here"
+            );
+            assert_eq!(
+                count_code(&format!("#[path = \"live48/{}.rs\"]", name)),
+                0,
+                "src/lib.rs: live48 record {name} must not be path-mounted here"
+            );
+            assert_eq!(
+                live48_mod
+                    .lines()
+                    .filter(|line| line.trim_start()
+                        .starts_with(&format!("pub mod {};", name)))
+                    .count(),
+                1,
+                "src/live48/mod.rs: {name} mounted exactly once"
+            );
+        }
+    }
+
+    #[test]
+    fn horizon_gameplay_flag_const_matches_cfg() {
+        // Pins the public const to the cfg build.rs controls
+        // (default ON; BH_NO_HORIZON_GAMEPLAY=1 opts out). This
+        // deliberately does not assert `true`: an intentional
+        // opt-out build must still pass its own tests. The
+        // default-on behaviour itself is pinned against build.rs
+        // by tests/horizon_gameplay_items_wiring.rs.
+        assert_eq!(
+            crate::HORIZON_GAMEPLAY_ENABLED,
+            cfg!(bedrock_horizon_gameplay)
+        );
+    }
+}

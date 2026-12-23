@@ -14,7 +14,10 @@
 //! * surface biomes: depth point `0.0`, and a second copy at `1.0`;
 //! * lush caves: depth `0.2..=0.9`, humidity `0.7..=1.0`;
 //! * dripstone caves: depth `0.2..=0.9`, continentalness `0.8..=1.0`;
-//! * deep dark: depth point `1.1`, erosion `-1.0..=-0.375`.
+//! * deep dark: depth point `1.1`, erosion `-1.0..=-0.375`;
+//! * sulfur caves: depth `0.2..=0.9`, continentalness
+//!   `-0.19..=0.55`, erosion `0.45..=1.0`, weirdness
+//!   `-1.1..=-0.85` (the bundle's single point, verbatim).
 //!
 //! (All other axes of the cave points span the full `-1.0..=1.0`.)
 //! Because the surface biome also exists at depth 1.0, deep-dark
@@ -43,33 +46,850 @@
 //! cell enumeration; it only differs from vanilla's own merged list
 //! where vanilla's category assignment or span caps differ from the
 //! published tables. Known simplifications vs. vanilla's builder:
-//! every offset is 0 (vanilla overworld offsets are 0 or near it),
+//! every offset is 0 — unverified, NOT a claim about vanilla's
+//! offsets (no preset/offset list exists in-repo; see below),
 //! full spans cap at ±1.0, and the outermost weirdness slices
 //! (±0.9333..±1.5) take the "mid" PV category, as in the builder's
 //! slice table, instead of following PV back down to valleys.
+//! Cell-filling is the other structural difference: the builder
+//! adds no point for some inland combos (notably inland valleys
+//! above erosion 1 and some high/peaks coast cells), so vanilla
+//! nearest-neighbour trades axes there, while a filled cell here
+//! has fitness 0 at its centre. Inland valley rivers (erosion
+//! >= 2) are kept anyway: that is a Bedrock/BDS-tuned divergence
+//! from the Java builder, not an oversight (see `cell_biome`).
+//! Wave-2 in-repo audit (2026-12-16): the whole tree was searched
+//! for a transcribable vanilla list — vendored Horizon crates
+//! (climate search/codec/debug bands only; its biome-source
+//! runtime explicitly does not execute built-in preset builders
+//! and no preset table is present), `docs/`, and the BDS
+//! behaviour packs under `tools/bds-compare/` (Bedrock biome
+//! definitions carry no climate parameter points). No overworld
+//! preset entries and no offset values exist in-repo, so no
+//! offset could be transcribed: every offset below is still the
+//! builder-form constant 0.0, unverified against vanilla's list
+//! (not a claim that vanilla's are all zero). What did move
+//! closer is structure, fitness-preservingly: point construction
+//! now goes through builder-form helpers mirroring vanilla's
+//! `addSurfaceBiome` (depth points 0 and 1), `addUndergroundBiome`
+//! (depth 0.2..=0.9) and `addBottomBiome` (depth point 1.1), each
+//! taking an explicit offset, and the off-coast biomes
+//! (mushroom fields, deep/ocean by temperature band, warm ocean
+//! spanning both ocean continentalness bands since there is no
+//! deep warm ocean) are explicit single boxes with full
+//! humidity/erosion spans instead of enumerated cells. Their
+//! weirdness span is the full span (-1.0..=1.0, `Span::full`),
+//! not the merged-cell union (-1.5..=1.5) cell enumeration
+//! produced: vanilla's ocean boxes carry the full-range
+//! weirdness span +-1.0 (pinned downstream in
+//! `live48::biome::overworld_points_with_vanilla_ocean_weirdness`,
+//! whose cap is now a no-op on generated ocean points), and
+//! mushroom fields is the same full-range box construction
+//! (full temperature/humidity/erosion, only continentalness
+//! restricted; full spans cap at +-1.0 above), so it takes
+//! the same +-1.0. Off-coast queries at |weirdness| > 1.0
+//! therefore pay weirdness distance instead of reading
+//! fitness 0 on that axis; inland weirdness slices still
+//! reach +-1.5. Inland points remain generated
+//! from the published bands/tables and merged; vanilla's ~7.6k
+//! merged list, its real offsets, and its skipped-cell pattern
+//! remain untranscribed (checklist gaps-072 #4 stays PARTIAL).
+//! Category audit (2026-12-15) against the published inland
+//! erosion x PV x continentalness table fixed six cells that
+//! contradicted it: E=0 mid coast and E=1 mid coast are middle
+//! biomes (not slope), E=1 high mid-inland is slope for every
+//! temperature (not middle above T=0), E=2 high/peaks plateau
+//! includes T=0 plateau biomes (not slope), E=5 mid near-inland
+//! is middle/windswept-savanna (shattered starts at mid-inland),
+//! and E=5 peaks coast/near-inland are shattered (not middle).
+//! Whether coast middle cells at E=0..3 take badlands at T=4 is
+//! ambiguous in the published table's labelling; the existing
+//! badlands-if-hot choice there is kept unchanged.
 //!
-//! Provenance / licence: the algorithm structure (quantized 6-D
-//! parameter points + offset, depth copies, previous-result tie
-//! handling) was studied from `HORIZON_RESEARCH.md` (Horizon is
-//! LGPL-3.0-or-later; no Horizon code was copied — this is an
-//! independent implementation from the published algorithm and the
-//! Minecraft Wiki parameter tables, per `NOISE_RESEARCH.md` §7) and
-//! the band/category tables are Mojang's published worldgen values.
-//! Velors itself is LGPL-3.0-or-later (see `Cargo.toml`), so even
-//! adapted material would be licence-compatible with attribution;
-//! this note is that attribution.
+//! Provenance / licence: Horizon is LGPL-3.0-or-later and this tree
+//! is too (see `Cargo.toml`); this note is the attribution. The
+//! search itself is no longer a local rewrite: quantization,
+//! target construction, point fitness and the nearest-point search
+//! (vanilla `Climate.RTree` with previous-result tie handling) are
+//! direct calls into the vendored Horizon crates
+//! (`horizon_world::worldgen::climate::{quantize, unquantize,
+//! TargetPoint, ParameterPoint::fitness, ClimateSearch}`
+//! (index/search now reached via `live48::biome`, below) and `horizon_core::biome::noise_quart_axis`).
+//! What remains local Bedrock adaptation is the point *list*
+//! (generated below from Mojang's published band/category tables,
+//! per `NOISE_RESEARCH.md` §7 — Horizon vendors no
+//! `OverworldBiomeBuilder` / overworld preset entries to call, so
+//! vanilla's ~7.6k merged list with its real offsets is still NOT
+//! transcribed; checklist gaps-072 #4/#6 stay PARTIAL for that and
+//! for cave decoration RNG, which lives in `worldgen.rs`), the
+//! Bedrock biome-id table, and the f64 helpers Horizon does not
+//! export (`peaks_and_valleys`/`ridges_folded` exist only as an
+//! unexported f32 fn in Horizon's private `climate::debug` module
+//! — same formula and f32 constants, evaluated in f64 here).
+//! The depth gradient is a direct Horizon call
+//! (`horizon_core::density::GradientSampler`, clamped y gradient;
+//! its factor -3/384 = -1/128 is exact in f32 and f64, so the
+//! result is bit-identical to the old local f64 formula). The F3
+//! biome-builder debug line, which Horizon does export, is a
+//! direct call ([`biome_builder_line`]). The band edges
+//! below were re-checked against that Horizon module
+//! (`crates/horizon-world/src/worldgen/climate/debug.rs`):
+//! temperature/humidity/erosion maxima and the continentalness
+//! range maxima match exactly. Horizon vendors no point list to
+//! copy instead: its biome-source runtime resolves presets from
+//! external quantized tables and explicitly does not execute
+//! vanilla's built-in preset builders, and no such table is
+//! present in this tree.
 //!
-//! Wired into generation (0.6.1): `worldgen::Gen::column_at` samples
+//! Adapter/codec wiring (2026-12-16): point/target conversion and
+//! quart<->block conversion are no longer local duplicates — they
+//! delegate to `crate::horizon_adapter`
+//! (`horizon_climate_point`/`horizon_climate_target`/
+//! `bedrock_quart_from_block`/`bedrock_block_from_quart`), which
+//! call the vendored Horizon climate/quart code directly. The
+//! documented multi-noise datapack *format* is also wired:
+//! [`parameter_point_from_json`]/[`parameter_span_from_json`] are
+//! Horizon's climate codec, and decoded points enter
+//! [`BiomeSearcher::from_horizon_points`] in Horizon's quantized
+//! form without a lossy f32 round-trip. That is format/semantics
+//! wiring for our own invented points only (gap doc Option B in
+//! `docs/BIOME_PRESET_DATA_GAP.md`): no vanilla preset contents
+//! are available from any lawful in-repo source, none were
+//! decompiled or dumped, `BUILDER_OFFSET` stays the unverified
+//! 0.0, and gaps-072 #4 stays PARTIAL.
+//!
+//!
+//! live48 wiring (wave5 audit 2026-12-16, grep-verified, no
+//! cargo run in this lane, so no compile/live/phone claim):
+//! mount is present (`src/lib.rs` `pub mod live48;`), and
+//! `worldgen::Gen` holds two [`BiomeSearcher`]s (surface/cave).
+//! [`BiomeSearcher`] — the type `worldgen::Gen` already calls for
+//! surface (`column_with_height`) and cave (`cave_biome_at`)
+//! biomes — now delegates its winner decision to
+//! `crate::live48::biome::BedrockBiomeSource`
+//! (Horizon `MultiNoiseBiomeSource` + `ClimateSearch`, previous-
+//! result ties included); the local chunked `ClimateIndex`
+//! search machinery it replaces is deleted. That module is the
+//! ONE overworld authority: `live48::biome_source`'s overworld
+//! arm wraps this same `BiomeSearcher`, so routing overworld
+//! through it would recurse — biome_source is wired here only
+//! for what it alone decides ([`fixed_biome_at_quart`],
+//! [`checkerboard_biome_at_quart`]); End generation calls
+//! `live48::biome_source::end_biome_diagnostic_for_seed`
+//! directly from `dimensions` (the dead End tuple wrappers
+//! that lived here are deleted).
+//! [`spawn_search_centre`] wires `live48::spawn_finder`;
+//! [`VANILLA_SPAWN_TARGET`] flipped to the transcribed
+//! vanilla intervals by group E (2026-12-16), so the spiral
+//! centre is Horizon's radial-search column (BDS spawn
+//! comparison + phone join still owed). Biome-lane audit
+//! (2026-12-16, grep-verified, no cargo): production climate
+//! path is `worldgen::Gen::climate_at` (`vanilla_noise`
+//! sample at the quart origin) -> surface depth-0 / cave
+//! [`depth_at`] search above, plus fixed (flat/void) and
+//! spawn; checkerboard has no world-type caller anywhere.
+//! Two gaps closed inside this file (caller swaps in
+//! `dimensions.rs` have since landed — see the audit
+//! continuation at the end of this header): the nether's five
+//! vanilla multi-noise points now search through Horizon's
+//! `MultiNoiseBiomeSource` (live48's nether searcher) instead
+//! of only existing as a local f64 Euclidean loop in
+//! `dimensions::nether_biome_at` — direct Horizon, because
+//! `live48::biome`'s construction validation is overworld-
+//! table-only and would reject the real nether ids, and
+//! merging nether names into [`BEDROCK_BIOME_NAMES`] would
+//! falsely list them as overworld-producible; and End
+//! generation calls live48's diagnostic entry directly,
+//! which assembles the candidate erosion sampler itself
+//! (identity still unproven,
+//! [`VANILLA_END_EROSION_IDENTITY_PROVEN`] is `false`,
+//! wire id stays 9). Blockers:
+//! preset points/offsets are still our generated list with
+//! `BUILDER_OFFSET = 0.0` unverified
+//! ([`VANILLA_OFFSETS_TRANSCRIBED`] is `false`, gaps-072 #4
+//! PARTIAL, `docs/BIOME_PRESET_DATA_GAP.md`); the spawn call
+//! site IS wired (`worldgen::Gen::spawn_point` centres its
+//! spiral on [`vanilla_spawn_search_centre`]); the
+//! checkerboard wrapper below still has no production caller
+//! (fixed does — see the alignment note below), and although
+//! `live48::biome_source::end_erosion_sampler` constructs
+//! Horizon's end-island field and the diagnostic entry
+//! assembles it, its identity with the vanilla router
+//! `erosion` slot is unproven in-repo (centre circle
+//! answers without a sampler).
+//!
+//! Wired into generation: `worldgen::Gen::column_with_height` samples
 //! climate at the quart origin and searches with depth 0 through a
 //! per-`Gen` [`BiomeSearcher`]; `Gen::cave_biome_at` searches with
 //! [`depth_at`] (offset from the density column) and keeps only cave
 //! biomes. Keep one searcher per generation thread/column walk so the
 //! previous-result tie behaviour matches vanilla's searcher.
+//!
+//! Density-climate alignment (2026-12-16, grep-verified, no cargo
+//! in this lane — candidate, not compile/live/phone-verified):
+//! `density::DensityEngine::climate(x, z)` documents the five-root
+//! drop-in shape `[temperature, vegetation, continents, erosion,
+//! ridges]` at a block column, caller quart-snapping — exactly
+//! [`DensityClimate`] here (vegetation = the humidity axis,
+//! continents = continentalness, ridges = weirdness; depth is NOT
+//! in the five, it stays the caller's [`depth_at`] value). The
+//! production sample is still `vanilla_noise::Climate::sample` via
+//! `Gen::climate_at`, whose order is identical, so the new
+//! [`BiomeSearcher::find_density_climate`] (depth 0 = surface) /
+//! [`BiomeSearcher::find_cave_density_climate`] entries accept
+//! either source unchanged; that is shape alignment only, NOT the
+//! router-climate switch — density.rs keeps that BDS-diff-gated,
+//! and router climate must not be claimed the biome authority
+//! until the gate and EXBY's phone test pass. The cave entry
+//! delegates to live48's `cave_bedrock_id_at_climate`, which the
+//! production wrapper previously did not expose (worldgen still
+//! hand-filters the three cave ids; swapping its surface/cave
+//! calls to the density-climate entries is behaviour-identical
+//! and owed in `worldgen.rs`, not this lane). Fixed IS wired
+//! now (`worldgen::generate_flat_or_void` samples
+//! [`fixed_biome_at_quart`] per column quart), correcting the
+//! older note above that grouped it with End/checkerboard.
+//!
+//! Audit continuation (2026-12-16, grep-verified, no cargo in
+//! this lane — candidate, not compile/live/phone-verified):
+//! the two `dimensions` caller swaps this header used to list
+//! as owed have landed there (not this lane's file):
+//! `dimensions::nether_biome_at` searches through
+//! live48's nether searcher (fresh searcher per cache miss, its
+//! local Euclidean loop deleted) and End chunk generation
+//! calls `dimensions::end_biome_diagnostic`, which routes
+//! through `live48::biome_source::end_biome_diagnostic_for_seed`
+//! once per chunk
+//! (wire id still 9, error falls back to 9; the five-way
+//! variant is diagnostics only while
+//! [`VANILLA_END_EROSION_IDENTITY_PROVEN`] is `false`).
+//! Checkerboard still has no production caller anywhere.
+//! `BUILDER_OFFSET` honesty re-audit: the tree was re-searched
+//! for transcribable offset data (vendored Horizon crates
+//! incl. `datafix` and `climate::debug`, `docs/`, BDS packs);
+//! still no overworld preset entries and no offset values
+//! exist in-repo, so `BUILDER_OFFSET` stays the unverified
+//! 0.0, [`VANILLA_OFFSETS_TRANSCRIBED`] stays `false`, and
+//! gaps-072 #4 stays PARTIAL — builder-form structure and the
+//! landed caller swaps do NOT close it. Scope note: that
+//! constant covers the OVERWORLD list only; the five nether
+//! points are a separate, published preset (temperature/
+//! humidity points, other axes 0, warped/basalt offsets
+//! 0.375/0.175 — see `NETHER_POINTS`), which neither proves
+//! nor is covered by the overworld claim. A test pins all three facts so none can drift
+//! silently (`builder_offset_honesty_pin`).
+//!
+//! Watchdog lane 0520 re-audit (2026-12-16, grep-verified, no
+//! cargo in this lane — candidate, not compile/live/phone-
+//! verified): production output effect re-confirmed at every
+//! call site — `worldgen::Gen::column_with_height` puts the
+//! depth-0 winner in `Column.biome` (quart-origin climate,
+//! per-`Gen` searcher + quart cache), `Gen::cave_biome_at`
+//! returns the depth-competition winner only when it is a
+//! cave biome (still hand-filtered there; the
+//! `find_cave_density_climate` swap remains owed in
+//! `worldgen.rs`), `generate_flat_or_void` fills its biome
+//! array from [`fixed_biome_at_quart`], `Gen::spawn_point`
+//! centres its spiral on [`vanilla_spawn_search_centre`],
+//! `dimensions::nether_biome_at` caches
+//! the live48 nether searcher's winner, and End generation
+//! routes its diagnostic through live48's diagnostic
+//! entry directly (wire id still 9). The
+//! density-climate entries, the datapack codec, the
+//! checkerboard wrapper and [`biome_builder_line`] still
+//! have no production caller outside this file (tests
+//! only) — API surface, not live generation. The tree was
+//! re-searched for preset data: still no
+//! `OverworldBiomeBuilder` point list or offset values
+//! anywhere (Horizon carries only the debug band maxima,
+//! the climate search/codec, and preset *names*), so
+//! `BUILDER_OFFSET` stays the unverified 0.0 and gaps-072
+//! #4 stays PARTIAL. What this lane added: the band edges
+//! are now pinned exactly against Horizon's
+//! `climate::debug` maxima by test
+//! (`band_edges_match_horizon_climate_debug`), not merely
+//! checked contiguous, and two stale pre-flip spawn
+//! comments/names were corrected. No behaviour change.
+//!
+//! Audit continuation (2026-12-16, grep-verified, no cargo
+//! in this lane — candidate, not compile/live/phone-
+//! verified): preset-data absence re-confirmed (the only
+//! `OverworldBiomeBuilder` hits outside this file are
+//! Horizon's debug-band comments and audit docs recording
+//! the absence), so `BUILDER_OFFSET` / gaps-072 #4 are
+//! unchanged. Production callers re-checked: surface/cave
+//! still enter via `find_climate(climate_target(..))` in
+//! `worldgen` (the density-climate entry swap is still
+//! owed there, behaviour-identical), fixed/spawn/nether/
+//! End-diagnostic as above, checkerboard/codec/density
+//! entries still test-only. What this lane added is a
+//! stronger pin on the generated list itself
+//! (`point_list_partition_and_cell_centre_coverage`): no
+//! duplicate quantized box (so no two biomes can tie on an
+//! identical claim), the depth-0/depth-1 surface copies
+//! pair up as exact multisets (not just equal counts),
+//! every inland cell centre and off-coast box centre is
+//! won at fitness 0 by its assigned biome through the
+//! production searcher, and the overworld/nether name
+//! tables are id- and name-disjoint with the End id in
+//! neither. No behaviour change.
+//!
+//! Audit continuation (2026-12-16, grep-verified, no cargo
+//! in this lane — candidate, not compile/live/phone-
+//! verified): two pins added, no behaviour change.
+//! `surface_points_partition_climate_box_by_volume` proves
+//! the depth-0 (and depth-1) surface boxes tile their
+//! capped climate region exactly (inland weirdness to
+//! +-1.5, off-coast full weirdness only +-1.0) — summed box
+//! volume equals that region's volume with every span
+//! inside the caps, so no interior overlap and no
+//! uncovered hole can hide between
+//! the cell centres the previous pin sampled (merging
+//! included: a merge that widened a box would break the
+//! sum). `cave_overlap_and_depth_crossover_ties_follow_
+//! previous_result` pins the two places fitness alone does
+//! not decide the winner on the real list: lush/dripstone
+//! overlap (humidity >= 0.7 and continentalness >= 0.8 at
+//! cave depth, both fitness 0) and the deep-dark/surface
+//! crossover at depth exactly 1.05 (both gaps 0.05), where
+//! the previous winner holds — so cave/surface borders in
+//! those zones are walk-order dependent exactly as in
+//! vanilla's searcher, and `worldgen` must keep one
+//! searcher per walk (it does) rather than rebuilding per
+//! quart. Preset/offset absence and gaps-072 #4 PARTIAL
+//! are unchanged; nothing here transcribes vanilla data.
+//!
+//! Audit continuation (2026-12-16, grep-verified, no cargo
+//! in this lane — candidate, not compile/live/phone-
+//! verified): that pin's "the two places" understated the
+//! tie set. The underground span (depth 0.2..=0.9) crosses
+//! the surface copies at depth exactly 0.10 (gap 0.10 to
+//! both the span and the depth-0 copy) and 0.95 (gap 0.05
+//! to both the span and the depth-1 copy), and deep dark
+//! at its depth point 1.1 crosses the depth-1 surface copy
+//! at erosion exactly -0.275 (erosion gap 0.10 past its
+//! -0.375 cap vs the surface copy's depth gap 0.10) — all
+//! exact in quantized units, all previous-result decided.
+//! `cave_span_and_erosion_crossover_ties_follow_previous_
+//! result` pins those three borders plus one quantized
+//! step either side, where the nearer point wins outright
+//! regardless of history. Production callers re-checked
+//! unchanged (`worldgen` surface/cave still enter via
+//! `find_climate(climate_target(..))`, cave still
+//! hand-filtered there; the density-climate swap remains
+//! owed in `worldgen.rs`), preset/offset absence
+//! re-confirmed (only Horizon's debug-band comments name
+//! `OverworldBiomeBuilder`), so `BUILDER_OFFSET` stays the
+//! unverified 0.0 and gaps-072 #4 stays PARTIAL. No
+//! behaviour change.
+//!
+//! Audit continuation (2026-12-16, grep-verified, no cargo
+//! in this lane — candidate, not compile/live/phone-
+//! verified): two more pins, no behaviour change.
+//! `nether_offset_crossovers_are_exact_in_quantized_units`
+//! pins where the published warped/basalt offsets actually
+//! hand territory back to nether wastes — humidity
+//! 0.3906/0.3907 and temperature -0.2806/-0.2807, one
+//! quantized step either side, decided outright (the
+//! continuous crossovers 0.390625/-0.280625 quantize to
+//! the wastes side, so no previous-result tie hides
+//! there); the 0.1 grid in the nether test above never
+//! samples those borders. And
+//! `point_list_has_no_mergeable_pair_left` pins that the
+//! final list (builder boxes added after `merge_adjacent`
+//! included) contains no two same-biome/same-offset boxes
+//! identical except for adjacent spans on one axis, so
+//! the merge really ran to its fixpoint and a future
+//! builder box cannot silently change the point count /
+//! tree tie order by being mergeable. Preset/offset
+//! absence re-confirmed again (only Horizon's debug-band
+//! comments name `OverworldBiomeBuilder` outside this
+//! file); `BUILDER_OFFSET` stays the unverified 0.0 and
+//! gaps-072 #4 stays PARTIAL.
+//!
+//! Audit continuation (2026-12-16, grep-verified, no cargo
+//! in this lane — candidate, not compile/live/phone-
+//! verified): the nether searcher had no way to clear
+//! its previous-result tie state between walks, unlike
+//! `BiomeSearcher::reset_previous`, even though its docs
+//! say to keep one searcher per generation walk — a hoisted
+//! nether searcher would have carried the last walk's
+//! winner into the next walk's exact ties. It now retains
+//! the shared Horizon source and
+//! live48's `reset_previous` rebuilds the
+//! `ClimateSearch` from it, pinned by
+//! `nether_searcher_reset_previous_clears_tie_state`
+//! (primed tie holds, reset tie answers exactly as a fresh
+//! searcher, in both priming directions). No production
+//! caller yet: `dimensions::nether_biome_at` still builds a
+//! fresh searcher per cache miss, so this is API parity for
+//! a future hoist, not a live-behaviour change. Preset/
+//! offset absence and gaps-072 #4 PARTIAL are unchanged.
+//!
+//! Audit continuation (2026-12-16, grep-verified, no cargo
+//! in this lane — candidate, not compile/live/phone-
+//! verified): the header's load-bearing claim that merging
+//! adjacent cells "never changes a biome's fitness" had no
+//! test behind it — the partition/volume/no-mergeable-pair
+//! pins prove the merged list's shape, not that
+//! `merge_adjacent` preserved every biome's fitness
+//! function. `merge_adjacent_preserves_per_biome_fitness`
+//! now rebuilds the unmerged list (same off-coast boxes,
+//! inland cells emitted through the surface wrapper without
+//! merging, same cave points) and pins exact equality of
+//! the per-biome minimum fitness between merged and
+//! unmerged lists over deterministic pseudo-random targets
+//! spanning past every span cap, in quantized units through
+//! Horizon's fitness. A merge that widened, dropped, or
+//! mis-assigned a box would move some biome's minimum and
+//! fail it. Production callers re-checked unchanged
+//! (`worldgen` surface/cave via `find_climate`, cave still
+//! hand-filtered there; fixed/spawn/nether/End-diagnostic
+//! as above; checkerboard/codec/density entries still
+//! test-only), preset/offset absence re-confirmed (only
+//! Horizon's debug-band comments name
+//! `OverworldBiomeBuilder` outside this file), so
+//! `BUILDER_OFFSET` stays the unverified 0.0 and gaps-072
+//! #4 stays PARTIAL. No behaviour change.
+//!
+//! Audit continuation (2026-12-16, grep-verified, no cargo
+//! in this lane — candidate, not compile/live/phone-
+//! verified): the unverified-offset honesty pin was
+//! test-only and compared with `==`, which `-0.0` passes
+//! and which nothing in the production path enforced — an
+//! invented nonzero offset could have shipped silently
+//! under [`VANILLA_OFFSETS_TRANSCRIBED`] `= false` until
+//! someone ran the tests. `build_overworld_points` now
+//! validates the finished list through
+//! `preset_offsets_match_honesty_flag` before it can be
+//! searched: while the flag is `false` every offset must
+//! be exactly `+0.0` by bit pattern (so `-0.0`, NaN and
+//! any invented value are rejected, not merely unequal),
+//! and in either state every offset must be finite and in
+//! the datapack codec's `[0, 1]` range. A compile-time
+//! assert couples the constant itself to the flag the
+//! same way. This validates the *labelling*, not vanilla:
+//! no vanilla offset value was found in-repo, none was
+//! invented, `BUILDER_OFFSET` stays the unverified 0.0,
+//! and gaps-072 #4 stays PARTIAL. Transcribing real
+//! offsets later must flip the flag, cite the source, and
+//! update the pins in the same change.
+//!
+//! Audit continuation (2026-12-16, grep-verified, no cargo
+//! in this lane — candidate, not compile/live/phone-
+//! verified): the empty-searcher contract was only half
+//! pinned and its one test was misnamed —
+//! `empty_searcher_panics_on_find` actually called
+//! `find_climate`, so [`BiomeSearcher::find`] itself, the
+//! density/surface/cave entries, the
+//! [`BiomeSearcher::from_horizon_points`] empty path, and
+//! `reset_previous` on an empty searcher (a no-op that must
+//! not resurrect a source) had no pin, and only `find`'s
+//! docs mentioned the panic. The docs now state the empty
+//! contract on every entry and the tests pin each one
+//! (`empty_searcher_*`); no behaviour change, preset/
+//! offset absence unchanged, `BUILDER_OFFSET` stays the
+//! unverified 0.0 and gaps-072 #4 stays PARTIAL.
+//!
+//! Audit continuation (2026-12-16, grep-verified, no cargo
+//! in this lane — candidate, not compile/live/phone-
+//! verified): the non-empty construction failures were
+//! the mirror gap — [`BiomeSearcher::from_points`] had no
+//! doc comment at all and
+//! [`BiomeSearcher::from_horizon_points`] did not state
+//! its panic contract, and neither failure was pinned:
+//! a point naming a Bedrock id with no Java name in
+//! [`BEDROCK_BIOME_NAMES`] (the real nether/End ids
+//! included — they belong to their separate tables and
+//! sources, not this overworld searcher), or a list over
+//! Horizon's 65,536-entry index limit, panics at
+//! construction rather than at first query, with no
+//! entry silently dropped. Both constructors now state
+//! that contract and `searcher_construction_panics_*`
+//! pins each path (mixed valid+unmapped list included,
+//! so validation is whole-list). No behaviour change,
+//! preset/offset absence unchanged, `BUILDER_OFFSET`
+//! stays the unverified 0.0 and gaps-072 #4 stays
+//! PARTIAL.
+//!
+//! Audit continuation (2026-12-16, grep-verified, no cargo
+//! in this lane — candidate, not compile/live/phone-
+//! verified): three entry-point contracts the docs either
+//! omitted or left unpinned. The name-table lookups
+//! ([`bedrock_id_for_java_name`] /
+//! [`java_name_for_bedrock_id`]) had no doc comments at
+//! all, although callers rely on their strictness:
+//! exactly one optional `minecraft:` prefix, no case,
+//! whitespace, or foreign-namespace normalization, and
+//! `None` — never a substituted id — for the nether/End
+//! names this overworld table deliberately does not carry
+//! (live48 layers those on separately). The searcher's
+//! `find` ignoring a hand-built nonzero seventh
+//! target lane was pinned only through `fitness`, not
+//! through the search decision, its fitness/index
+//! reporting, or the previous-result state it leaves
+//! behind. And `find_cave_density_climate` returning
+//! `None` still records the surface winner as the
+//! previous result (the filter runs after
+//! the search, exactly as `worldgen`'s hand-filter does),
+//! so a `None` cave answer is not a state-free query —
+//! the density-entry swap owed in `worldgen.rs` depends
+//! on that equivalence. Docs now state all three and
+//! `name_lookup_is_strict_and_overworld_only` /
+//! `find_ignores_hand_built_seventh_lane` /
+//! `cave_none_still_advances_previous_result` pin them.
+//! No behaviour change, preset/offset absence
+//! re-confirmed (only Horizon's debug-band comments name
+//! `OverworldBiomeBuilder` outside this file),
+//! `BUILDER_OFFSET` stays the unverified 0.0 and
+//! gaps-072 #4 stays PARTIAL.
+//!
+//! Audit continuation (2026-12-16, grep-verified, no cargo
+//! in this lane — candidate, not compile/live/phone-
+//! verified): two wrapper contracts the docs understated
+//! and one stale cross-file claim. The checkerboard
+//! wrapper's `scale` is validated to the vanilla codec
+//! range `0..=62` at entry
+//! ([`BiomeSourceLaneError::InvalidCheckerboardScale`]
+//! naming an out-of-range scale); within that range the
+//! shift is still `scale + 2` with Java/Horizon masked
+//! shift distance (so scale 30 and the maximum 62 both
+//! shift by 0 — cell size does not keep growing past
+//! scale 29). [`checkerboard_biome_at_quart`]'s docs state
+//! that and `checkerboard_scale_validated_0_to_62` pins
+//! the boundaries; checkerboard still has no production
+//! caller. `spawn_search_centre(seed,
+//! Some(&[]))` was documented as the no-target `[0, 0]`
+//! answer but only the `None` form was pinned in this
+//! file; both are now. And the biome-id section header
+//! claimed the same numbering as `worldgen.rs`'s
+//! `BIOME_*` consts, which is false by name: the ids here
+//! match the `worldgen::biome_name` / `commands` name
+//! tables, but worldgen then named id 20
+//! `BIOME_WINDSWEPT_HILLS` — this file's
+//! [`BIOME_WINDSWEPT_GRAVELLY_HILLS`] — while
+//! [`BIOME_WINDSWEPT_HILLS`] here is 3 (worldgen's
+//! `BIOME_MOUNTAINS`); worldgen's const has since been
+//! renamed to `BIOME_WINDSWEPT_GRAVELLY_HILLS` (G1), so
+//! the collision is gone, only the dual name for id 3
+//! remains. No behaviour change,
+//! preset/offset absence re-confirmed as above,
+//! `BUILDER_OFFSET` stays the unverified 0.0 and
+//! gaps-072 #4 stays PARTIAL.
+//!
+//! Audit continuation (2026-12-16, grep-verified, no cargo
+//! in this lane — candidate, not compile/live/phone-
+//! verified): hand-built non-finite points were the one
+//! silent-corruption path left in this file's searcher
+//! construction. Quantization is the vanilla cast, so a
+//! NaN span endpoint or offset became exactly 0 (a point
+//! claim at the climate centre / no offset penalty), a
+//! `-inf` span measured distance 0 from the centre, and
+//! a `+inf` offset saturated to `i64::MAX` whose square
+//! wraps to fitness 1 — each silently maximally
+//! competitive, none producible by the datapack codec
+//! (range-checked) or the generated list (finite, and
+//! offset-validated above). [`BiomeSearcher::from_points`]
+//! now rejects any non-finite span endpoint or offset at
+//! construction, whole-list, like its unmapped-id and
+//! index-limit failures; finite inverted spans and
+//! finite offsets above the codec's `[0, 1]` keep their
+//! existing semantics (only finiteness is new).
+//! [`fitness`] itself stays the pure Horizon delegation
+//! and does not validate — its docs now state the
+//! non-finite values instead of leaving them to be
+//! discovered, and `non_finite_hand_built_points_*` pins
+//! both halves. Direct `live48::biome::
+//! BedrockBiomeSource::from_bedrock_points` callers
+//! bypass this check (that lane's file, not this one);
+//! production here is the finite generated list, so no
+//! production behaviour changes. Preset/offset absence
+//! re-confirmed (only Horizon's debug-band comments name
+//! `OverworldBiomeBuilder` outside this file),
+//! `BUILDER_OFFSET` stays the unverified 0.0 and
+//! gaps-072 #4 stays PARTIAL.
+//!
+//! Audit continuation (2026-12-16, grep-verified, no cargo
+//! in this lane — candidate, not compile/live/phone-
+//! verified): the quantized mirror of that path was still
+//! open. [`BiomeSearcher::from_horizon_points`] accepted
+//! any hand-built [`HorizonParameterPoint`], although its
+//! documented input is points decoded by
+//! [`parameter_point_from_json`], whose codec bounds every
+//! endpoint to `[-2, 2]`, requires `min <= max`, and bounds
+//! the offset to `[0, 1]`. A hand-built point outside that
+//! set could be silently maximally competitive in the
+//! wrapping fitness arithmetic — an offset of `i64::MAX`
+//! squares to 1, a span at `i64::MIN` measures distance 0
+//! from the centre — exactly the corruption the local
+//! non-finite rejection above removed, reached by
+//! constructing the quantized form directly. Construction
+//! now rejects, whole-list, any point the codec could not
+//! have produced (quantized endpoints outside
+//! `[-20000, 20000]`, inverted spans, offset outside
+//! `[0, 10000]`); decoded points, the generated overworld
+//! list (widest span `-1.5..=1.5`, offset 0) and the nether
+//! preset all sit inside that set, so no production
+//! behaviour changes, and
+//! `horizon_points_outside_codec_range_panic_at_construction`
+//! pins both the rejections and the codec-boundary
+//! acceptance. This validates the *format*, not vanilla:
+//! preset/offset absence re-confirmed (outside this file
+//! `OverworldBiomeBuilder` is named only by Horizon's
+//! debug-band comments and live48 audit comments recording
+//! the absence), no vanilla value was invented,
+//! `BUILDER_OFFSET` stays the unverified 0.0 and
+//! gaps-072 #4 stays PARTIAL.
+//!
+//! Audit continuation (2026-12-16, grep-verified, no cargo
+//! in this lane — candidate, not compile/live/phone-
+//! verified): the finiteness rejection above still left
+//! the same wrapping-fitness corruption reachable with
+//! *finite* hand-built values. An offset of 400_000.0 is
+//! finite, quantizes to 4_000_000_000, and its square
+//! wraps to a negative fitness — maximally competitive,
+//! worse than the `+inf` case's wrapped 1 — and a finite
+//! 1e30 span endpoint saturates quantization exactly
+//! like `+inf`. The query side had the mirror hole: a
+//! NaN climate axis quantizes to a 0 claim at the centre,
+//! an infinite or huge axis saturates/wraps, and
+//! [`BiomeSearcher::find_climate`] /
+//! the nether `find_climate` answered a biome
+//! for all of them silently. Both sides now share one
+//! arithmetic bound, not a vanilla value: every point
+//! endpoint/offset and every query lane must quantize
+//! within ±500_000_000 (±50_000.0 unquantized, far past
+//! the codec's ±2 and any climate noise), which caps
+//! each axis distance at 1_000_000_000 and total fitness
+//! at 6·(10^9)^2 + (5·10^8)^2 = 6.25·10^18 < i64::MAX,
+//! so the wrapping arithmetic cannot wrap. Finite
+//! wider-than-codec spans/offsets inside the bound keep
+//! their semantics; [`fitness`] and [`TargetPoint::new`]
+//! stay pure unvalidated delegations (documented), and
+//! direct `live48` callers bypass this check (that
+//! lane's files). Generated overworld/nether points and
+//! production climate samples sit orders of magnitude
+//! inside the bound, so no production behaviour changes;
+//! `huge_finite_*` / `non_finite_or_huge_*` pin both
+//! halves. Preset/offset absence re-confirmed (outside
+//! this file `OverworldBiomeBuilder` is named only by
+//! Horizon's debug-band comments and live48 audit
+//! comments recording the absence), no vanilla value
+//! was invented, `BUILDER_OFFSET` stays the unverified
+//! 0.0 and gaps-072 #4 stays PARTIAL.
+//!
+//! Audit continuation (2026-12-16, grep-verified, no cargo
+//! in this lane — candidate, not compile/live/phone-
+//! verified): fitness-wrap cluster only. The bound above
+//! was stated as arithmetic in the header and exercised
+//! at its edge only with a point whose spans already
+//! contained the query (offset square alone), so the
+//! claimed maximum itself was never pinned; and
+//! [`fitness`]'s docs told direct callers to keep the
+//! *point* inside the bound while omitting the *target*
+//! — a hand-built target lane at `i64::MAX`/`i64::MIN`
+//! against an ordinary full-span point wraps to fitness
+//! ~10^8, silently competitive, exactly what
+//! [`BiomeSearcher::find`] rejects but the pure
+//! delegation does not. [`fitness`] and
+//! [`TargetPoint::new`] docs now state both sides (the
+//! ignored seventh lane exempt, even at the extremes),
+//! and `fitness_bound_maximum_is_exact_and_target_side_
+//! wraps` pins the exact maximum
+//! 6·(10^9)^2 + (5·10^8)^2 = 6_250_000_000_000_000_000
+//! at opposite bound corners — normal spans, inverted
+//! spans, and a negative offset alike — through both
+//! [`fitness`] and the searcher's reported fitness, plus
+//! the target-side wrap values. No behaviour change:
+//! the only `fitness` caller outside this file is a
+//! live48 test over ordinary climates, production
+//! search entries already reject out-of-bound lanes,
+//! preset/offset absence re-confirmed as above, no
+//! vanilla value was invented, `BUILDER_OFFSET` stays
+//! the unverified 0.0 and gaps-072 #4 stays PARTIAL.
+//!
+//! Audit continuation (2026-12-16, grep-verified, no cargo
+//! in this lane — candidate, not compile/live/phone-
+//! verified): searcher tie-breaking cluster only. The
+//! query-side fitness-bound rejection above was pinned
+//! for *answering* (a corrupt lane panics instead of
+//! returning a biome) but not for its effect on the
+//! previous-result tie state a generation walk carries:
+//! every entry validates before it touches the Horizon
+//! searcher (`find` / `find_climate` /
+//! `find_cave_density_climate`, the density/surface
+//! wrappers through `find_climate`, and
+//! the nether `find_climate` over the preset
+//! points), so a rejected query is state-free — the
+//! primed winner still holds the next exact tie and the
+//! searcher stays usable — unlike a cave `None`, which
+//! searches first and does advance the state (pinned
+//! earlier). The docs on those entries now state that
+//! contrast and `rejected_query_preserves_previous_
+//! result_tie_state` pins it per entry, with bad lanes
+//! chosen so an unvalidated search would have installed
+//! a different winner (desert over primed plains;
+//! wastes/basalt over primed crimson), making the
+//! preservation observable rather than vacuous. No
+//! behaviour change, preset/offset absence re-confirmed
+//! as above, no vanilla value was invented,
+//! `BUILDER_OFFSET` stays the unverified 0.0 and
+//! gaps-072 #4 stays PARTIAL.
+//!
+//! End quart wrapping (live48's centre gate mirrors
+//! Horizon's `wrapping_shl(2)` quart -> block test) is
+//! the diagnostic entry's contract now; production
+//! quarts derive via [`quart_from_block`] from i32 block
+//! coords, bounded to [-2^29, 2^29), where the shift is
+//! exact and no aliasing occurs.
+//!
+//! Audit continuation (2026-12-16, grep-verified, no cargo
+//! in this lane — candidate, not compile/live/phone-
+//! verified): spawn-target wrapper cluster only. The
+//! flipped vanilla target, the `None`/outer-empty
+//! no-target answer and a wide valid interval were
+//! pinned, but [`spawn_search_centre`]'s docs read as if
+//! every degenerate target answered `[0, 0]`. It does
+//! not: an inner-empty point (`Some(&[&])`) reaches
+//! Horizon's search with fitness 0 everywhere and only
+//! therefore answers the origin, while an inverted,
+//! non-finite or same-point-duplicated interval is a
+//! [`SpawnFinderError`] — whole-list, so a valid or
+//! inner-empty point beside an invalid one does not
+//! rescue it, and the `[0, 0]` fallback in
+//! `worldgen::Gen::spawn_point` is that caller's
+//! `unwrap_or`, not this wrapper's. The same field in
+//! different points stays legal (the vanilla target's
+//! two-point shape). Docs now state that split and
+//! `spawn_search_centre_invalid_target_errors_not_origin_
+//! fallback` pins it through this wrapper. No behaviour
+//! change, preset/offset absence re-confirmed as above,
+//! no vanilla value was invented, `BUILDER_OFFSET` stays
+//! the unverified 0.0 and gaps-072 #4 stays PARTIAL.
+//!
+//! Audit continuation (2026-12-16, grep-verified, no cargo
+//! in this lane — candidate, not compile/live/phone-
+//! verified): datapack JSON codec wrapper cluster only.
+//! [`parameter_span_from_json`] /
+//! [`parameter_point_from_json`] documented the three
+//! interval forms and the `[-2, 2]` / `[0, 1]` ranges, but
+//! only the array form, an inverted span, an out-of-range
+//! endpoint and an offset of 1.5 were pinned. Reading
+//! Horizon's codec (`climate/codec.rs`): the bounds are
+//! inclusive, arrays must have exactly two elements,
+//! `min`/`max` and all six axes plus `offset` are
+//! required with `null` counting as missing, extra object
+//! fields are ignored, string numbers are not coerced,
+//! and endpoints quantize truncating toward zero. Its
+//! `total_cmp` bound/order checks also make signed zero
+//! observable: an offset of `-0` is rejected as below 0
+//! and `[0, -0]` as inverted, while `[-0, 0]` is accepted
+//! and quantizes to `(0, 0)`. Docs now state that split
+//! and `horizon_codec_wrapper_boundaries_and_signed_zero`
+//! pins it through these wrappers. No behaviour change,
+//! preset/offset absence re-confirmed as above, no
+//! vanilla value was invented, `BUILDER_OFFSET` stays
+//! the unverified 0.0 and gaps-072 #4 stays PARTIAL.
+//!
+//! Audit continuation (2026-12-16, grep-verified, no cargo
+//! in this lane — candidate, not compile/live/phone-
+//! verified): scalar-helper extremes cluster only. The
+//! band-edge values of [`peaks_and_valleys`] /
+//! [`ridges_folded`], the clamped [`depth_at`] gradient
+//! over y=-1000..=1000, and ordinary quantize/unquantize
+//! round-trips were pinned, but the helpers' contracts
+//! past the climate range were not stated: PV is NOT
+//! clamped to [-1, 1] (it keeps falling linearly past
+//! |w| = 1, so a spline coordinate fed a corrupt
+//! weirdness does not saturate at the valley value),
+//! NaN/infinite weirdness propagates (infinite reads as
+//! -inf, not a peak), `depth_at` clamps only its
+//! gradient — a NaN/infinite offset value propagates
+//! unchanged at every y, including the i32 extremes,
+//! where the gradient itself is the clamped endpoint —
+//! and [`unquantize_coord`] of the i64 extremes is a
+//! finite f32 whose re-quantization saturates back to
+//! the same extreme instead of round-tripping. Docs on
+//! those helpers now state that split and
+//! `scalar_helper_extremes_are_unclamped_and_propagate`
+//! pins it. Production inputs are finite climate noise
+//! and spline offsets orders of magnitude inside these
+//! extremes (and the search entries reject non-finite
+//! lanes before searching), so no production behaviour
+//! changes; preset/offset absence re-confirmed as above,
+//! no vanilla value was invented, `BUILDER_OFFSET`
+//! stays the unverified 0.0 and gaps-072 #4 stays
+//! PARTIAL.
+//!
+//! Integrator re-audit (2026-12-16, grep-verified, no cargo
+//! in this lane — candidate, not compile/live/phone-
+//! verified): spawn/biome caller wiring re-checked end to
+//! end. Spawn is live as documented above
+//! (`worldgen::Gen::spawn_point` -> [`vanilla_spawn_search_
+//! centre`] -> `live48::spawn_finder`, target flipped, pin
+//! `live48_spawn_finder_vanilla_target_flipped`; the
+//! misleading pre-flip pin name
+//! `live48_spawn_finder_no_vanilla_target_yet` is absent
+//! tree-wide, already renamed — nothing to rename here).
+//! Its scope is wider than "fresh world": `server` computes
+//! spawn unconditionally and only overrides it from NBT
+//! level state, so a KV-loaded world also keeps the finder
+//! column (docs on [`VANILLA_SPAWN_TARGET`] corrected).
+//! Overworld surface/cave still delegate through
+//! `live48::biome` via [`BiomeSearcher`]; fixed still enters
+//! via [`fixed_biome_at_quart`] (`live48::biome_source`);
+//! checkerboard still has no production caller. One
+//! superseded claim corrected: End generation routes
+//! through `dimensions::end_biome_diagnostic`, which calls
+//! `live48::biome_source::end_biome_diagnostic_for_seed`
+//! directly; the dead End tuple wrappers that lived here
+//! are deleted (zero production callers). Nether still
+//! searches through
+//! live48's nether source from `dimensions` (the
+//! `biome_params` thin holder since deleted, G1
+//! integrator). No data,
+//! behaviour or test change; spawn target stays candidate
+//! data with BDS comparison + phone join owed, preset/
+//! offset absence unchanged, `BUILDER_OFFSET` stays the
+//! unverified 0.0 and gaps-072 #4 stays PARTIAL.
+//!
+//! Audit continuation (2026-12-18, grep-verified, no cargo
+//! in this lane — candidate, not compile/live/phone-
+//! verified): duplicate query validation removed.
+//! [`BiomeSearcher::find`] / [`BiomeSearcher::find_climate`]
+//! each ran the fitness-bound predicate locally and then
+//! delegated to live48, which runs the identical
+//! predicate before searching — every production query
+//! quantized/bound-checked all six lanes twice. The
+//! non-empty path now delegates validation to live48
+//! (its `ClimateOutOfBound` rejection still happens
+//! before the search, so a rejected query remains
+//! state-free exactly as pinned earlier) and maps that
+//! error back to the same panic messages; the empty
+//! searcher, which has no live48 searcher to delegate
+//! to, keeps the local check so the bound panic still
+//! precedes the empty-list panic. Panic messages,
+//! precedence, tie-state behaviour and winners are
+//! unchanged, pinned by
+//! `delegated_bound_rejection_preserves_panic_contract`
+//! plus the existing rejection/tie pins. Preset/offset
+//! absence unchanged, `BUILDER_OFFSET` stays the
+//! unverified 0.0 and gaps-072 #4 stays PARTIAL.
 
 use std::sync::OnceLock;
 
 // ---------------------------------------------------------------------
-// Bedrock biome ids (same numbering as `worldgen.rs` BIOME_* consts).
+// Bedrock biome ids (numbering matches
+// [`BEDROCK_DEFINITION_BIOMES`] below, which worldgen
+// delegates to and commands re-exports directly as
+// `commands::BIOME_NAMES`. Id 20
+// is `extreme_hills_edge`
+// ([`BIOME_EXTREME_HILLS_EDGE`], no Java alias); Java
+// `windswept_gravelly_hills` is the mutated biome,
+// id 131 ([`BIOME_WINDSWEPT_GRAVELLY_HILLS`]) -- the
+// two were conflated at 20 before the G1 fold. Id 3
+// is `BIOME_WINDSWEPT_HILLS` here, `BIOME_MOUNTAINS`
+// in worldgen -- dual name, same id, no collision).
 // ---------------------------------------------------------------------
 pub const BIOME_OCEAN: i32 = 0;
 pub const BIOME_PLAINS: i32 = 1;
@@ -95,6 +915,40 @@ pub const BIOME_SAVANNA: i32 = 35;
 pub const BIOME_SAVANNA_PLATEAU: i32 = 36;
 pub const BIOME_BADLANDS: i32 = 37;
 pub const BIOME_WOODED_BADLANDS: i32 = 38;
+/// Bedrock 39 `mesa_plateau` (legacy Java name
+/// `badlands_plateau`, carried in [`JAVA_BIOME_ALIASES`]):
+/// a shipped definition with NO climate producer -- the
+/// published plateau/middle tables emit only
+/// [`BIOME_BADLANDS`]/[`BIOME_WOODED_BADLANDS`]/
+/// [`BIOME_ERODED_BADLANDS`] at T=4, so it is deliberately
+/// absent from [`BEDROCK_BIOME_NAMES`] and no overworld
+/// parameter point targets it (pinned by
+/// `badlands_plateau_39_no_climate_producer_but_pinned_member`).
+/// It is NOT dead weight to delete: `/fillbiome` and
+/// imported/foreign columns can still carry id 39, and
+/// badlands gates must treat it as badlands (see
+/// [`BADLANDS_BIOME_IDS`]). Inventing a climate producer
+/// for it would diverge from the vanilla tables; removing
+/// the definition/alias rows would silently drop those
+/// columns out of badlands treatment instead.
+pub const BIOME_BADLANDS_PLATEAU: i32 = 39;
+/// Canonical Bedrock badlands membership, plateau 39
+/// included. This is NOT the vanilla Java-shaped
+/// `#minecraft:is_badlands` tag: that tag names only
+/// {badlands, wooded_badlands, eroded_badlands} =
+/// {37, 38, 165} -- modern Java has no badlands-plateau
+/// biome for it to name -- so swapping a resolved tag set
+/// in for this set DROPS [`BIOME_BADLANDS_PLATEAU`]
+/// silently. Any tag-lane replacement must union the
+/// plateau id back in, or deliberately update this const
+/// and its pin test in the same change; the difference
+/// between the two sets is exactly {39}, asserted there.
+pub const BADLANDS_BIOME_IDS: &[i32] = &[
+    BIOME_BADLANDS,
+    BIOME_WOODED_BADLANDS,
+    BIOME_BADLANDS_PLATEAU,
+    BIOME_ERODED_BADLANDS,
+];
 pub const BIOME_WARM_OCEAN: i32 = 40;
 pub const BIOME_LUKEWARM_OCEAN: i32 = 42;
 pub const BIOME_DEEP_LUKEWARM_OCEAN: i32 = 43;
@@ -113,88 +967,492 @@ pub const BIOME_ERODED_BADLANDS: i32 = 165;
 pub const BIOME_JUNGLE: i32 = 21;
 pub const BIOME_SPARSE_JUNGLE: i32 = 23;
 pub const BIOME_DEEP_OCEAN: i32 = 24;
-pub const BIOME_WINDSWEPT_GRAVELLY_HILLS: i32 = 20;
+/// Bedrock 20 `extreme_hills_edge`: a shipped
+/// definition with no modern Java counterpart, hence
+/// no [`JAVA_BIOME_ALIASES`] row and no overworld
+/// parameter point targets it.
+pub const BIOME_EXTREME_HILLS_EDGE: i32 = 20;
+/// Java `windswept_gravelly_hills` = Bedrock 131
+/// `extreme_hills_mutated` (mutated variant of
+/// `extreme_hills` 3), never 20 `extreme_hills_edge`.
+pub const BIOME_WINDSWEPT_GRAVELLY_HILLS: i32 = 131;
 pub const BIOME_JAGGED_PEAKS: i32 = 182;
 pub const BIOME_FROZEN_PEAKS: i32 = 183;
 pub const BIOME_SNOWY_SLOPES: i32 = 184;
 pub const BIOME_GROVE: i32 = 185;
 pub const BIOME_MEADOW: i32 = 186;
-pub const BIOME_LUSH_CAVES: i32 = 187;
-pub const BIOME_DRIPSTONE_CAVES: i32 = 188;
+/// Cave ids: single owner `crate::live48::biome::CAVE_BIOMES`
+/// (G1); these constants derive from it. The Java-name table
+/// rows below derive from the Horizon owner table instead
+/// (see [`BEDROCK_BIOME_NAMES`]) — no literal cave id/name
+/// duplicate here.
+pub const BIOME_LUSH_CAVES: i32 = crate::live48::biome::CAVE_BIOMES[0].0;
+pub const BIOME_DRIPSTONE_CAVES: i32 = crate::live48::biome::CAVE_BIOMES[1].0;
 pub const BIOME_STONY_PEAKS: i32 = 189;
-pub const BIOME_DEEP_DARK: i32 = 190;
+pub const BIOME_DEEP_DARK: i32 = crate::live48::biome::CAVE_BIOMES[2].0;
 pub const BIOME_MANGROVE_SWAMP: i32 = 191;
 pub const BIOME_CHERRY_GROVE: i32 = 192;
 pub const BIOME_PALE_GARDEN: i32 = 193;
+/// Bundle biomes (present in `worldgen-bundle/biomes.json`,
+/// `biome_parameters/overworld.json` and `geyser_biomes.json`,
+/// whose `bedrock_id`s these are; same rows in the owner
+/// table `horizon_world::worldgen::biome::BEDROCK_BIOME_IDS`
+/// and the 1.26.70 substitute table). Not in the older BDS
+/// definition set under `tools/bds-compare/`.
+pub const BIOME_SULFUR_CAVES: i32 = 194;
+pub const BIOME_DAPPLED_FOREST: i32 = 195;
 
-/// Bedrock id <-> Java biome name for every biome the overworld
-/// parameter list can produce. (Bedrock splits some Java biomes into
-/// hill/mutated variants; the multi-noise builder only ever targets
-/// the base biome, so those variant ids never appear here.)
-pub static BEDROCK_BIOME_NAMES: &[(i32, &str)] = &[
-    (BIOME_OCEAN, "ocean"),
-    (BIOME_PLAINS, "plains"),
-    (BIOME_DESERT, "desert"),
-    (BIOME_WINDSWEPT_HILLS, "windswept_hills"),
-    (BIOME_FOREST, "forest"),
-    (BIOME_TAIGA, "taiga"),
-    (BIOME_SWAMP, "swamp"),
-    (BIOME_RIVER, "river"),
-    (BIOME_FROZEN_RIVER, "frozen_river"),
-    (BIOME_SNOWY_PLAINS, "snowy_plains"),
-    (BIOME_MUSHROOM_FIELDS, "mushroom_fields"),
-    (BIOME_BEACH, "beach"),
-    (BIOME_JUNGLE, "jungle"),
-    (BIOME_SPARSE_JUNGLE, "sparse_jungle"),
-    (BIOME_DEEP_OCEAN, "deep_ocean"),
-    (BIOME_STONY_SHORE, "stony_shore"),
-    (BIOME_SNOWY_BEACH, "snowy_beach"),
-    (BIOME_BIRCH_FOREST, "birch_forest"),
-    (BIOME_DARK_FOREST, "dark_forest"),
-    (BIOME_SNOWY_TAIGA, "snowy_taiga"),
-    (BIOME_OLD_GROWTH_PINE_TAIGA, "old_growth_pine_taiga"),
-    (BIOME_WINDSWEPT_FOREST, "windswept_forest"),
-    (BIOME_SAVANNA, "savanna"),
-    (BIOME_SAVANNA_PLATEAU, "savanna_plateau"),
-    (BIOME_BADLANDS, "badlands"),
-    (BIOME_WOODED_BADLANDS, "wooded_badlands"),
-    (BIOME_WARM_OCEAN, "warm_ocean"),
-    (BIOME_LUKEWARM_OCEAN, "lukewarm_ocean"),
-    (BIOME_DEEP_LUKEWARM_OCEAN, "deep_lukewarm_ocean"),
-    (BIOME_COLD_OCEAN, "cold_ocean"),
-    (BIOME_DEEP_COLD_OCEAN, "deep_cold_ocean"),
-    (BIOME_FROZEN_OCEAN, "frozen_ocean"),
-    (BIOME_DEEP_FROZEN_OCEAN, "deep_frozen_ocean"),
-    (BIOME_BAMBOO_JUNGLE, "bamboo_jungle"),
-    (BIOME_SUNFLOWER_PLAINS, "sunflower_plains"),
-    (BIOME_FLOWER_FOREST, "flower_forest"),
-    (BIOME_ICE_SPIKES, "ice_spikes"),
-    (BIOME_OLD_GROWTH_BIRCH_FOREST, "old_growth_birch_forest"),
-    (BIOME_OLD_GROWTH_SPRUCE_TAIGA, "old_growth_spruce_taiga"),
-    (BIOME_WINDSWEPT_SAVANNA, "windswept_savanna"),
-    (BIOME_ERODED_BADLANDS, "eroded_badlands"),
-    (BIOME_WINDSWEPT_GRAVELLY_HILLS, "windswept_gravelly_hills"),
-    (BIOME_JAGGED_PEAKS, "jagged_peaks"),
-    (BIOME_FROZEN_PEAKS, "frozen_peaks"),
-    (BIOME_SNOWY_SLOPES, "snowy_slopes"),
-    (BIOME_GROVE, "grove"),
-    (BIOME_MEADOW, "meadow"),
-    (BIOME_LUSH_CAVES, "lush_caves"),
-    (BIOME_DRIPSTONE_CAVES, "dripstone_caves"),
-    (BIOME_STONY_PEAKS, "stony_peaks"),
-    (BIOME_DEEP_DARK, "deep_dark"),
-    (BIOME_MANGROVE_SWAMP, "mangrove_swamp"),
-    (BIOME_CHERRY_GROVE, "cherry_grove"),
-    (BIOME_PALE_GARDEN, "pale_garden"),
-];
-
-pub fn bedrock_id_for_java_name(name: &str) -> Option<i32> {
-    let name = name.strip_prefix("minecraft:").unwrap_or(name);
-    BEDROCK_BIOME_NAMES.iter().find(|(_, n)| *n == name).map(|(id, _)| *id)
+/// One dimension's slice of the single owner table
+/// `horizon_world::worldgen::biome::BEDROCK_BIOME_IDS`
+/// (63 Java-name rows, sorted by id): `nether == false`
+/// keeps the 57 overworld rows, `nether == true` keeps
+/// the five nether rows; `the_end` (9) is in neither
+/// (it is not overworld- or nether-producible). Const-
+/// evaluated from the owner, so no literal id/name row
+/// is duplicated in this file; if the owner table gains
+/// or loses a row, the `N` at the call site must change
+/// with it or const evaluation fails here, loudly,
+/// instead of silently truncating/padding a table.
+const fn owner_biome_subset<const N: usize>(nether: bool) -> [(i32, &'static str); N] {
+    let owner = horizon_world::worldgen::biome::BEDROCK_BIOME_IDS;
+    let mut out = [(0, ""); N];
+    let mut written = 0;
+    let mut i = 0;
+    while i < owner.len() {
+        let (id, name) = owner[i];
+        let is_nether = matches!(
+            id,
+            BIOME_NETHER_WASTES
+                | BIOME_SOUL_SAND_VALLEY
+                | BIOME_CRIMSON_FOREST
+                | BIOME_WARPED_FOREST
+                | BIOME_BASALT_DELTAS
+        );
+        if id != BIOME_THE_END && is_nether == nether {
+            out[written] = (id, name);
+            written += 1;
+        }
+        i += 1;
+    }
+    assert!(written == N, "owner biome subset size changed");
+    out
 }
 
+/// Bedrock id <-> Java biome name for every biome the
+/// overworld parameter list can produce, plus
+/// `snowy_mountains` (13) so BDS diagnostics can name it
+/// even though the builder never targets it. (Bedrock
+/// splits some Java biomes into hill/mutated variants;
+/// the multi-noise builder only ever targets the base
+/// biome, so those other variant ids never appear here.)
+/// Derived at compile time from the single owner
+/// `horizon_world::worldgen::biome::BEDROCK_BIOME_IDS`
+/// (G1 integrator: the literal duplicate table that
+/// lived here is deleted; rows are the owner's, in
+/// owner id order, nether/End rows excluded — see
+/// `owner_biome_subset`).
+pub static BEDROCK_BIOME_NAMES: &[(i32, &str)] = &owner_biome_subset::<57>(false);
+
+/// Every shipped Bedrock biome definition: `(id, bare
+/// Bedrock identifier)`, sorted by id, 89 entries. This
+/// is the ONE full Bedrock name table (G1 integrator:
+/// folded here from the `live48::biome` staging copy,
+/// replacing the old 71-entry Java-named table (its
+/// compatibility alias is deleted; callers read this
+/// table directly); the staging duplicate in
+/// `live48::biome` is deleted — this table is the one
+/// owner and `live48::biome` holds no name table of its
+/// own, only lookups over this table and
+/// [`JAVA_BIOME_ALIASES`]). The identifiers are the 87 definitions
+/// in `tools/bds-compare/bds/definitions/biomes/
+/// *.biome.json`, plus `sulfur_caves` (194) and
+/// `dappled_forest` (195), which that older BDS set does not
+/// carry: both are in the worldgen bundle
+/// (`biomes.json` + `biome_parameters/overworld.json` +
+/// `geyser_biomes.json` `bedrock_id` 194/195), the owner
+/// table, and the 1.26.70 substitute table (same set as
+/// `data/biome_definitions.nbt.b64`, which carries
+/// names/properties but no numeric ids). Id provenance,
+/// in-repo only: the 71 ids the old table carried,
+/// renamed to the shipped identifier for the same
+/// biome (3 `windswept_hills` -> `extreme_hills`, 8
+/// `nether_wastes` -> `hell`, 178 `soul_sand_valley`
+/// -> `soulsand_valley`, 20 -> `extreme_hills_edge`);
+/// `crate::registry::REGISTRY_BIOME_NAME_IDS` (161
+/// `redwood_taiga_hills_mutated`); the remaining
+/// mutated variants at base+128, each pair named by
+/// the base definition's `mutate_transformation`
+/// (130/131/133/134/149/151/156/157/158/162/164/166/
+/// 167; Horizon's vendored
+/// `datafix::fixes_cliffs::biome_by_id` lists the same
+/// mutated ids); and `legacy_frozen_ocean` 10 /
+/// `mushroom_island_shore` 15 filling the only gaps in
+/// the 0..=49 run (`biome_by_id` likewise lists 10/15
+/// as those slots). Java names are NOT rows here: they
+/// live in [`JAVA_BIOME_ALIASES`]. In particular the
+/// old table's `(20, "windswept_gravelly_hills")`
+/// conflated Bedrock 20 `extreme_hills_edge` with 131
+/// `extreme_hills_mutated`; Java
+/// `windswept_gravelly_hills` is the mutated biome and
+/// resolves to 131, never 20 (see
+/// [`BIOME_WINDSWEPT_GRAVELLY_HILLS`]).
+/// [`BEDROCK_BIOME_NAMES`] stays the separate
+/// overworld-producible Java-name subset the
+/// multi-noise builder targets.
+pub static BEDROCK_DEFINITION_BIOMES: &[(i32, &str)] = &[
+    (0, "ocean"),
+    (1, "plains"),
+    (2, "desert"),
+    (3, "extreme_hills"),
+    (4, "forest"),
+    (5, "taiga"),
+    (6, "swampland"),
+    (7, "river"),
+    (8, "hell"),
+    (9, "the_end"),
+    (10, "legacy_frozen_ocean"),
+    (11, "frozen_river"),
+    (12, "ice_plains"),
+    (13, "ice_mountains"),
+    (14, "mushroom_island"),
+    (15, "mushroom_island_shore"),
+    (16, "beach"),
+    (17, "desert_hills"),
+    (18, "forest_hills"),
+    (19, "taiga_hills"),
+    (20, "extreme_hills_edge"),
+    (21, "jungle"),
+    (22, "jungle_hills"),
+    (23, "jungle_edge"),
+    (24, "deep_ocean"),
+    (25, "stone_beach"),
+    (26, "cold_beach"),
+    (27, "birch_forest"),
+    (28, "birch_forest_hills"),
+    (29, "roofed_forest"),
+    (30, "cold_taiga"),
+    (31, "cold_taiga_hills"),
+    (32, "mega_taiga"),
+    (33, "mega_taiga_hills"),
+    (34, "extreme_hills_plus_trees"),
+    (35, "savanna"),
+    (36, "savanna_plateau"),
+    (37, "mesa"),
+    (38, "mesa_plateau_stone"),
+    (BIOME_BADLANDS_PLATEAU, "mesa_plateau"),
+    (40, "warm_ocean"),
+    (41, "deep_warm_ocean"),
+    (42, "lukewarm_ocean"),
+    (43, "deep_lukewarm_ocean"),
+    (44, "cold_ocean"),
+    (45, "deep_cold_ocean"),
+    (46, "frozen_ocean"),
+    (47, "deep_frozen_ocean"),
+    (48, "bamboo_jungle"),
+    (49, "bamboo_jungle_hills"),
+    (129, "sunflower_plains"),
+    (130, "desert_mutated"),
+    (131, "extreme_hills_mutated"),
+    (132, "flower_forest"),
+    (133, "taiga_mutated"),
+    (134, "swampland_mutated"),
+    (140, "ice_plains_spikes"),
+    (149, "jungle_mutated"),
+    (151, "jungle_edge_mutated"),
+    (155, "birch_forest_mutated"),
+    (156, "birch_forest_hills_mutated"),
+    (157, "roofed_forest_mutated"),
+    (158, "cold_taiga_mutated"),
+    (160, "redwood_taiga_mutated"),
+    (161, "redwood_taiga_hills_mutated"),
+    (162, "extreme_hills_plus_trees_mutated"),
+    (163, "savanna_mutated"),
+    (164, "savanna_plateau_mutated"),
+    (165, "mesa_bryce"),
+    (166, "mesa_plateau_stone_mutated"),
+    (167, "mesa_plateau_mutated"),
+    (178, "soulsand_valley"),
+    (179, "crimson_forest"),
+    (180, "warped_forest"),
+    (181, "basalt_deltas"),
+    (182, "jagged_peaks"),
+    (183, "frozen_peaks"),
+    (184, "snowy_slopes"),
+    (185, "grove"),
+    (186, "meadow"),
+    crate::live48::biome::CAVE_BIOMES[0],
+    crate::live48::biome::CAVE_BIOMES[1],
+    (189, "stony_peaks"),
+    crate::live48::biome::CAVE_BIOMES[2],
+    (191, "mangrove_swamp"),
+    (192, "cherry_grove"),
+    (193, "pale_garden"),
+    (BIOME_SULFUR_CAVES, "sulfur_caves"),
+    (BIOME_DAPPLED_FOREST, "dappled_forest"),
+];
+
+/// Java biome name -> Bedrock id, only where the Java
+/// name differs from the shipped Bedrock identifier in
+/// [`BEDROCK_DEFINITION_BIOMES`] (27 entries; folded
+/// with that table from the `live48::biome` staging
+/// copy, G1 integrator). In particular
+/// `windswept_gravelly_hills` is 131
+/// `extreme_hills_mutated`, never 20
+/// `extreme_hills_edge`, which has no Java alias
+/// (modern Java has no such biome). One legacy
+/// (pre-rename) Java name is also carried, matching
+/// `live48::biome`: `redwood_taiga` -> 32, the
+/// old-growth pine taiga shipped as `mega_taiga` --
+/// not 160 `redwood_taiga_mutated`, the old-growth
+/// spruce taiga, which is the mutated variant.
+/// Bijectivity exception (sole one, pinned in
+/// `definition_table_and_java_aliases_folded`): the
+/// map is name-injective but not id-injective --
+/// 27 rows cover 26 distinct ids, id 32 alone being
+/// shared by `old_growth_pine_taiga` (modern) and
+/// `redwood_taiga` (legacy) -- and not onto the 89
+/// definitions: 63 ids have no alias row at all, so
+/// no inverse id -> Java-name lookup can be derived
+/// from this table alone.
+pub static JAVA_BIOME_ALIASES: &[(&str, i32)] = &[
+    ("windswept_hills", 3),
+    ("swamp", 6),
+    ("nether_wastes", 8),
+    ("snowy_plains", 12),
+    ("snowy_mountains", 13),
+    ("mushroom_fields", 14),
+    ("mushroom_field_shore", 15),
+    ("sparse_jungle", 23),
+    ("stony_shore", 25),
+    ("snowy_beach", 26),
+    ("dark_forest", 29),
+    ("snowy_taiga", 30),
+    ("snowy_taiga_hills", 31),
+    ("old_growth_pine_taiga", 32),
+    ("redwood_taiga", 32),
+    ("old_growth_pine_hills", 33),
+    ("windswept_forest", 34),
+    ("badlands", 37),
+    ("wooded_badlands", 38),
+    ("badlands_plateau", BIOME_BADLANDS_PLATEAU),
+    ("windswept_gravelly_hills", 131),
+    ("ice_spikes", 140),
+    ("old_growth_birch_forest", 155),
+    ("old_growth_spruce_taiga", 160),
+    ("windswept_savanna", 163),
+    ("eroded_badlands", 165),
+    ("soul_sand_valley", 178),
+];
+
+/// Byte-lexicographic `a < b` for biome names, usable in
+/// const evaluation (`str`'s `Ord` is not const); identical
+/// ordering to `str::cmp`, which is byte order, so an index
+/// sorted by this is sorted for `binary_search_by` too.
+const fn biome_name_lt(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    let mut i = 0;
+    while i < a.len() && i < b.len() {
+        if a[i] != b[i] {
+            return a[i] < b[i];
+        }
+        i += 1;
+    }
+    a.len() < b.len()
+}
+
+/// Insertion-sort `(name, id)` rows by name in const
+/// evaluation (89/27 rows, compile time only, no runtime
+/// cost or allocation).
+const fn sort_biome_name_rows<const N: usize>(
+    rows: &mut [(&'static str, i32); N],
+) {
+    let mut i = 1;
+    while i < N {
+        let mut j = i;
+        while j > 0 && biome_name_lt(rows[j].0, rows[j - 1].0) {
+            let tmp = rows[j];
+            rows[j] = rows[j - 1];
+            rows[j - 1] = tmp;
+            j -= 1;
+        }
+        i += 1;
+    }
+}
+
+/// [`BEDROCK_DEFINITION_BIOMES`] flipped to `(name, id)`
+/// and sorted by name at compile time, so
+/// [`bedrock_definition_id`] binary-searches instead of
+/// linearly scanning 89 rows (worst case 89 string
+/// comparisons, and every alias hit paid that full scan
+/// first through [`bedrock_biome_id_for_name`]). Derived
+/// from the table itself, never a second literal copy; if
+/// the table gains or loses a row the size assert fails
+/// const evaluation loudly instead of truncating/padding
+/// the index, the same contract as `owner_biome_subset`.
+const fn definition_name_index() -> [(&'static str, i32); 89] {
+    assert!(
+        BEDROCK_DEFINITION_BIOMES.len() == 89,
+        "definition biome table size changed; resize the name index"
+    );
+    let mut rows = [("", 0); 89];
+    let mut i = 0;
+    while i < 89 {
+        rows[i] = (
+            BEDROCK_DEFINITION_BIOMES[i].1,
+            BEDROCK_DEFINITION_BIOMES[i].0,
+        );
+        i += 1;
+    }
+    sort_biome_name_rows(&mut rows);
+    rows
+}
+
+/// [`JAVA_BIOME_ALIASES`] sorted by alias name at compile
+/// time; the [`java_alias_bedrock_id`] counterpart of
+/// [`definition_name_index`], same size-assert contract.
+const fn java_alias_name_index() -> [(&'static str, i32); 27] {
+    assert!(
+        JAVA_BIOME_ALIASES.len() == 27,
+        "java alias table size changed; resize the name index"
+    );
+    let mut rows = [("", 0); 27];
+    let mut i = 0;
+    while i < 27 {
+        rows[i] = JAVA_BIOME_ALIASES[i];
+        i += 1;
+    }
+    sort_biome_name_rows(&mut rows);
+    rows
+}
+
+static DEFINITION_NAME_INDEX: [(&str, i32); 89] =
+    definition_name_index();
+static JAVA_ALIAS_NAME_INDEX: [(&str, i32); 27] =
+    java_alias_name_index();
+
+/// Bedrock id for `name` in a name-sorted `(name, id)`
+/// index ([`DEFINITION_NAME_INDEX`],
+/// [`JAVA_ALIAS_NAME_INDEX`]), by binary search. Names in
+/// both indexes are unique (pinned by
+/// `name_indexes_binary_search_boundaries` and the table
+/// fold test), so the one match binary search returns is
+/// the row the old linear scan found.
+fn biome_id_by_name(index: &[(&str, i32)], name: &str) -> Option<i32> {
+    index
+        .binary_search_by(|row| row.0.cmp(name))
+        .ok()
+        .map(|found| index[found].1)
+}
+
+/// Whether `id` is a row of an id-sorted `(id, name)`
+/// table ([`BEDROCK_DEFINITION_BIOMES`],
+/// [`BEDROCK_BIOME_NAMES`]), by binary search instead of
+/// a linear scan. Both tables are strictly increasing by
+/// id (the definition table by construction above, the
+/// overworld subset because `owner_biome_subset`
+/// preserves the owner table's id order); that
+/// precondition is pinned by
+/// `sorted_id_lookups_binary_search_boundaries`, since
+/// binary search on an unsorted table would silently
+/// miss present ids.
+fn sorted_biome_id_present(table: &[(i32, &str)], id: i32) -> bool {
+    table
+        .binary_search_by_key(&id, |(entry_id, _)| *entry_id)
+        .is_ok()
+}
+
+/// Bare shipped Bedrock identifier for `id`, or `None`
+/// -- never a substituted fallback -- for an id with
+/// no shipped definition.
+pub fn bedrock_definition_name(id: i32) -> Option<&'static str> {
+    BEDROCK_DEFINITION_BIOMES
+        .binary_search_by_key(&id, |(entry_id, _)| *entry_id)
+        .ok()
+        .map(|index| BEDROCK_DEFINITION_BIOMES[index].1)
+}
+
+/// Bedrock id for a shipped definition identifier,
+/// bare or with exactly one `minecraft:` prefix. Java
+/// names do not resolve here (see
+/// [`java_alias_bedrock_id`]); unknown names are
+/// `None`, never a substituted id.
+pub fn bedrock_definition_id(name: &str) -> Option<i32> {
+    let name = name.strip_prefix("minecraft:").unwrap_or(name);
+    biome_id_by_name(&DEFINITION_NAME_INDEX, name)
+}
+
+/// Bedrock id for a Java biome name that differs from
+/// the shipped identifier ([`JAVA_BIOME_ALIASES`]),
+/// bare or with exactly one `minecraft:` prefix;
+/// `None` for Bedrock identifiers themselves and
+/// unknown names. `windswept_gravelly_hills` resolves
+/// to 131 here, never 20.
+pub fn java_alias_bedrock_id(name: &str) -> Option<i32> {
+    let name = name.strip_prefix("minecraft:").unwrap_or(name);
+    biome_id_by_name(&JAVA_ALIAS_NAME_INDEX, name)
+}
+
+/// Bedrock id for a biome name in either vocabulary:
+/// a shipped Bedrock identifier
+/// ([`bedrock_definition_id`]) or a differing Java
+/// name ([`java_alias_bedrock_id`]), bare or with
+/// exactly one `minecraft:` prefix. The two
+/// vocabularies are disjoint (no alias shadows a
+/// shipped identifier, pinned by test), so the order
+/// cannot change the answer; unknown names are `None`.
+/// This is the resolver command-side callers that used
+/// to match Java names against the old 71-entry table
+/// re-point to.
+pub fn bedrock_biome_id_for_name(name: &str) -> Option<i32> {
+    // Strip the one optional prefix once, then search
+    // both indexes directly: routing through
+    // [`bedrock_definition_id`] /
+    // [`java_alias_bedrock_id`] re-ran the same
+    // `strip_prefix` scan on every alias hit and every
+    // unknown name. Exactly one prefix is stripped, so
+    // `minecraft:minecraft:plains` still resolves to
+    // `None` (pinned in
+    // `name_indexes_binary_search_boundaries`).
+    let name = name.strip_prefix("minecraft:").unwrap_or(name);
+    biome_id_by_name(&DEFINITION_NAME_INDEX, name)
+        .or_else(|| biome_id_by_name(&JAVA_ALIAS_NAME_INDEX, name))
+}
+
+/// Bedrock id for a Java overworld biome name, bare
+/// (`plains`) or with exactly one `minecraft:` prefix.
+/// Strict by design: no case, whitespace, or
+/// foreign-namespace normalization, and `None` — never a
+/// substituted id — for unknown names and for the
+/// nether/End names this overworld table deliberately
+/// does not carry (callers that accept those layer them
+/// on separately; see [`NETHER_BIOME_NAMES`]).
+pub fn bedrock_id_for_java_name(name: &str) -> Option<i32> {
+    // Single owner lookup (`bedrock_biome_id` strips the
+    // one optional `minecraft:` prefix itself); the
+    // overworld-subset filter keeps the nether/End names
+    // the owner also carries at `None` here.
+    horizon_world::worldgen::biome::bedrock_biome_id(name)
+        .filter(|id| sorted_biome_id_present(BEDROCK_BIOME_NAMES, *id))
+}
+
+/// Bare Java overworld biome name (no namespace) for a
+/// Bedrock id, or `None` for ids the overworld table
+/// does not carry — the nether/End ids included.
 pub fn java_name_for_bedrock_id(id: i32) -> Option<&'static str> {
-    BEDROCK_BIOME_NAMES.iter().find(|(i, _)| *i == id).map(|(_, n)| *n)
+    // Direct binary search of the overworld subset
+    // (id-sorted, see [`sorted_biome_id_present`]): its
+    // rows are const-derived from the single owner table,
+    // so the name found here is the owner's name for the
+    // id, and nether/End/unknown ids -- absent from the
+    // subset -- stay `None` (see
+    // [`bedrock_id_for_java_name`]). The previous form
+    // paid an owner-table lookup and then this same
+    // binary search only as a presence gate, discarding
+    // the row it had already located.
+    BEDROCK_BIOME_NAMES
+        .binary_search_by_key(&id, |(entry_id, _)| *entry_id)
+        .ok()
+        .map(|index| BEDROCK_BIOME_NAMES[index].1)
 }
 
 // ---------------------------------------------------------------------
@@ -243,7 +1501,87 @@ pub struct ParameterPoint {
 /// matching the Java cast for the values climate noise produces).
 #[inline]
 pub fn quantize_coord(value: f32) -> i64 {
-    (value * 10000.0) as i64
+    // BH-lane6: direct Horizon call
+    // (`horizon_world::worldgen::climate::quantize`).
+    horizon_world::worldgen::climate::quantize(value)
+}
+
+/// Inverse of [`quantize_coord`] (Horizon climate `unquantize`):
+/// plain `value as f32 / 10000.0`, no range check. The i64
+/// extremes stay finite in f32 (~±9.22e14) but do not
+/// round-trip: re-quantizing them saturates back to the
+/// same extreme. Inside the module's fitness bound
+/// (±500_000_000) it is exact at the bound (±50_000.0).
+#[inline]
+pub fn unquantize_coord(value: i64) -> f32 {
+    // BH-lane6: direct Horizon call (`climate::unquantize`).
+    horizon_world::worldgen::climate::unquantize(value)
+}
+
+/// Vanilla peaks-and-valleys from weirdness (valleys ~-1 at w=0,
+/// peaks ~1 at |w|=2/3, mid ~0 at |w|=1). This is the same
+/// function as [`ridges_folded`]: Horizon's
+/// `climate::debug::peaks_and_valleys` and the datapack
+/// `ridges_folded` density function share the formula
+/// `-3 * (||w| - 0.6666667| - 0.33333334)` with those f32
+/// constants, so the exact-fraction form `1 - |3|w| - 2|` is
+/// deliberately not used — it differs by ~1e-7 at the band edges
+/// (e.g. PV(0) is -1.00000003, not -1). The constants must be
+/// widened from f32, not written as f64 literals: the f64
+/// literal `0.6666667` is a different number from
+/// `0.6666667f32 as f64` (by ~1.3e-8, tripled by the -3), and
+/// using it silently moved every band-edge value (PV(0) came
+/// out -1.00000008). The fold itself is owned by Horizon's
+/// `climate::debug` module and re-exported as
+/// `climate::peaks_and_valleys_f64` (the f64 form, since
+/// narrowing callers' f64 spline coordinates to f32 would
+/// change band-boundary behaviour); this wrapper only keeps the
+/// local name. Not clamped to [-1, 1]: past |w| = 1 the value
+/// keeps falling linearly (PV(1.5) ~ -1.5, PV(2) ~ -3), and
+/// non-finite input propagates — NaN stays NaN and either
+/// infinity (or a finite magnitude whose triple overflows)
+/// reads as -inf, never as a saturated peak/valley. Callers
+/// feeding spline coordinates must keep weirdness finite
+/// themselves; the search entries' lane rejection does not
+/// cover this helper.
+#[inline]
+pub fn peaks_and_valleys(weirdness: f64) -> f64 {
+    horizon_world::worldgen::climate::peaks_and_valleys_f64(weirdness)
+}
+
+/// Vanilla `ridges_folded` spline coordinate: identical to
+/// [`peaks_and_valleys`] (see its docs for the Horizon source).
+#[inline]
+pub fn ridges_folded(weirdness: f64) -> f64 {
+    peaks_and_valleys(weirdness)
+}
+
+/// The four cave biome ids that compete on the depth
+/// axis, in builder order (lush, dripstone, deep dark,
+/// sulfur caves). The first three derive from the owner
+/// `crate::live48::biome::CAVE_BIOMES` (G1); sulfur caves
+/// (194, the bundle point in `build_overworld_points`) is
+/// not in that owner table yet, so it is appended here —
+/// without it the cave filter silently dropped the sulfur
+/// winner the unfiltered search returns. The name tables
+/// / overworld points are pinned to carry each id exactly
+/// once (see tests).
+pub const CAVE_BIOME_IDS: [i32; 4] = [
+    crate::live48::biome::CAVE_BIOMES[0].0,
+    crate::live48::biome::CAVE_BIOMES[1].0,
+    crate::live48::biome::CAVE_BIOMES[2].0,
+    BIOME_SULFUR_CAVES,
+];
+
+/// True for the four cave biomes that compete on the
+/// depth axis: the owner's three
+/// (`crate::live48::biome::is_cave_biome`, scanning
+/// `CAVE_BIOMES`) plus sulfur caves (194), which that
+/// table does not carry yet (see [`CAVE_BIOME_IDS`]).
+#[inline]
+pub const fn is_cave_biome(biome: i32) -> bool {
+    biome == BIOME_SULFUR_CAVES
+        || crate::live48::biome::is_cave_biome(biome)
 }
 
 /// A sampled climate target, quantized, with the constant 0 the
@@ -255,205 +1593,1164 @@ impl TargetPoint {
     /// Order: temperature, humidity, continentalness, erosion,
     /// depth, weirdness. Inputs are the raw density-function values
     /// (f64 in 1.21); vanilla casts each to f32 before quantizing.
+    /// Pure quantization, no validation: a NaN lane becomes 0
+    /// and an infinite/huge lane saturates, so the result can
+    /// sit far outside the module's fitness bound — the search
+    /// entries reject such lanes, and direct [`fitness`]
+    /// callers must keep the target inside the bound
+    /// themselves (see [`fitness`]).
     pub fn new(climate: [f64; 6]) -> Self {
-        let mut q = [0i64; 7];
-        for i in 0..6 {
-            q[i] = quantize_coord(climate[i] as f32);
-        }
-        TargetPoint(q)
+        // BH-lane6: direct Horizon call — Horizon's climate
+        // `TargetPoint::from_values` quantizes the six axes and
+        // `parameters()` appends the zero offset axis, exactly
+        // this module's [i64; 7] layout. Bedrock adaptation is
+        // only the f64 -> f32 narrowing vanilla does first.
+        TargetPoint(
+            horizon_world::worldgen::climate::TargetPoint::from_values(
+                climate.map(|v| v as f32))
+            .parameters())
     }
 }
 
-/// Assemble the 6-D target from velors' 5-value climate sample
-/// (temperature, humidity, continentalness, erosion, weirdness) and
-/// a depth value (see [`depth_at`]).
-pub fn climate_target(climate5: [f64; 5], depth: f64) -> [f64; 6] {
-    [climate5[0], climate5[1], climate5[2], climate5[3], depth, climate5[4]]
+/// Largest quantized magnitude a parameter-point endpoint,
+/// offset, or query lane may carry into a search in this
+/// module: 500_000_000, i.e. ±50_000.0 unquantized. This is
+/// an arithmetic bound, not a vanilla value — far past the
+/// datapack codec's ±2 endpoints / `[0, 1]` offset and any
+/// climate noise — chosen so fitness cannot wrap: with
+/// point and target lanes both inside it, each axis
+/// distance is at most 1_000_000_000 and total fitness at
+/// most 6·(10^9)^2 + (5·10^8)^2 = 6.25·10^18 < i64::MAX.
+/// Without it, finite-but-huge values corrupt the search
+/// exactly as non-finite ones did (an offset of 400_000.0
+/// squares to a negative fitness; 1e30 saturates
+/// quantization like `+inf`), and a NaN query axis reads
+/// as a 0 claim at the climate centre.
+/// Single owner: Horizon's climate index module
+/// (`BEDROCK_MAX_QUANTIZED_CLIMATE_MAGNITUDE`), shared with
+/// `live48::biome` so the two sides cannot drift; the restated
+/// constant that lived here is deleted.
+
+/// Whether one unquantized point/query value is finite
+/// (after the f32 narrowing vanilla applies to f64
+/// samples, so a finite f64 past f32 range also fails)
+/// and quantizes inside
+/// `BEDROCK_MAX_QUANTIZED_CLIMATE_MAGNITUDE`.
+fn quantized_within_fitness_bound(value: f32) -> bool {
+    value.is_finite()
+        && horizon_world::worldgen::climate::bedrock_quantized_within_bound(
+            quantize_coord(value),
+        )
+}
+
+/// Panic message for a climate query lane outside the
+/// fitness bound, shared by the local empty-searcher
+/// check below and the delegated live48 rejection in
+/// [`BiomeSearcher::find_climate`], so the contract's
+/// wording cannot drift between the two paths.
+const CLIMATE_QUERY_BOUND_PANIC: &str =
+    "climate query lanes must be finite and quantize \
+     within ±500000000 (±50000.0 unquantized); outside \
+     it the wrapping fitness arithmetic is silently \
+     competitive";
+
+/// Panic message for a quantized target lane outside
+/// the fitness bound; the [`BiomeSearcher::find`]
+/// counterpart of [`CLIMATE_QUERY_BOUND_PANIC`].
+const CLIMATE_TARGET_BOUND_PANIC: &str =
+    "climate target lanes must quantize within \
+     ±500000000; outside it the wrapping fitness \
+     arithmetic is silently competitive";
+
+/// Reject a hand-built/sampled climate query whose lanes
+/// would quantize outside the fitness bound above (NaN
+/// included: it quantizes to a centre claim). Only the
+/// empty searcher still checks locally (to keep the
+/// bound panic ahead of the empty-list panic, as
+/// before); a non-empty search delegates the identical
+/// predicate to live48, which validates before
+/// searching, instead of quantizing every lane twice
+/// per query. The pure [`TargetPoint::new`]
+/// quantization does not validate.
+fn assert_climate_query_within_fitness_bound(climate: [f64; 6]) {
+    assert!(
+        climate
+            .iter()
+            .all(|v| quantized_within_fitness_bound(*v as f32)),
+        "{}",
+        CLIMATE_QUERY_BOUND_PANIC
+    );
+}
+
+/// Quantized-target counterpart of
+/// [`assert_climate_query_within_fitness_bound`]: the
+/// six climate lanes must sit inside the fitness
+/// bound, the seventh (ignored) lane is exempt. Same
+/// empty-searcher-only local use; live48's
+/// `check_target_within_bound` is the delegated check
+/// for a non-empty searcher.
+fn assert_target_within_fitness_bound(target: &TargetPoint) {
+    assert!(
+        target.0[..6].iter().all(|lane| {
+            horizon_world::worldgen::climate::bedrock_quantized_within_bound(*lane)
+        }),
+        "{}",
+        CLIMATE_TARGET_BOUND_PANIC
+    );
+}
+
+/// The five-value climate sample in `density::DensityEngine::
+/// climate(x, z)` order — `[temperature, vegetation, continents,
+/// erosion, ridges]` — which is also `vanilla_noise::Climate::
+/// sample` / `worldgen::Gen::climate_at` order (temperature,
+/// humidity, continentalness, erosion, weirdness): vegetation is
+/// the humidity axis, continents the continentalness axis, ridges
+/// the weirdness axis. Depth is deliberately not a lane: it is
+/// the caller's y-gradient value (see [`depth_at`]), inserted
+/// between erosion and ridges by [`climate_target`]. The sample
+/// is at a block column; quart-snapping to the cell origin is
+/// the caller's job, exactly as density.rs documents for
+/// `climate()` and `Gen::climate_at` already does. Accepting
+/// this shape does not make router climate the biome authority:
+/// production still samples `vanilla_noise` until density.rs's
+/// BDS-diff gate passes (see module docs).
+pub type DensityClimate = [f64; 5];
+
+/// Lane indices into a [`DensityClimate`] (density-router names;
+/// the humidity/continentalness/weirdness aliases name the same
+/// lanes in biome-parameter terms).
+pub const CLIMATE_TEMPERATURE: usize = 0;
+pub const CLIMATE_VEGETATION: usize = 1;
+pub const CLIMATE_HUMIDITY: usize = CLIMATE_VEGETATION;
+pub const CLIMATE_CONTINENTS: usize = 2;
+pub const CLIMATE_CONTINENTALNESS: usize = CLIMATE_CONTINENTS;
+pub const CLIMATE_EROSION: usize = 3;
+pub const CLIMATE_RIDGES: usize = 4;
+pub const CLIMATE_WEIRDNESS: usize = CLIMATE_RIDGES;
+
+/// Assemble the 6-D target from a [`DensityClimate`] sample and
+/// a depth value (see [`depth_at`]): depth goes between erosion
+/// and ridges/weirdness, matching the parameter-point axis order
+/// ([`AXIS_DEPTH`] before [`AXIS_WEIRDNESS`]).
+pub fn climate_target(climate: DensityClimate, depth: f64) -> [f64; 6] {
+    // Single axis-order owner: Horizon climate module (depth inserted
+    // between erosion and weirdness/ridges).
+    horizon_world::worldgen::climate::bedrock_climate_values(climate, depth)
 }
 
 /// Vanilla depth density function: a y-clamped gradient from 1.5 at
 /// y=-64 to -1.5 at y=320, plus the terrain-shaper offset function
 /// value (`OFFSET_CONST + offset spline`, *not* the raw spline).
 /// Depth is ~0 at the surface and grows 1/128 per block downward.
+/// Direct Horizon call: the gradient is Horizon's
+/// `density::GradientSampler` (the vendored y-clamped-gradient
+/// density function) sampled at `y`; only adding the caller's
+/// offset value is local. The sampler's factor is -3/384 = -1/128,
+/// exact in f32, and every gradient value is a multiple of 1/128
+/// offset from 1.5, also exact, so widening to f64 loses nothing
+/// against the previous local f64 formula (pinned by test over
+/// the full y range). Only the gradient clamps: at the i32
+/// y extremes it is exactly the 1.5 / -1.5 endpoint, while a
+/// NaN or infinite `offset_fn` propagates unchanged at
+/// every y (the cave search entry then rejects the NaN
+/// depth lane instead of reading it as depth 0).
 pub fn depth_at(y: i32, offset_fn: f64) -> f64 {
-    let t = ((y as f64 + 64.0) / 384.0).clamp(0.0, 1.0);
-    1.5 - 3.0 * t + offset_fn
+    // The gradient's parameters never vary, and Horizon's
+    // sampler is immutable (`compute` takes `&self`), so it
+    // is built once and shared instead of re-running its
+    // construction (period/factor division) on every call;
+    // the sampled values are identical either way, pinned
+    // bit-for-bit over the full y range, concurrently, by
+    // `depth_and_quart_helpers`.
+    static GRADIENT: OnceLock<horizon_core::density::GradientSampler> =
+        OnceLock::new();
+    let gradient = GRADIENT.get_or_init(|| {
+        horizon_core::density::GradientSampler::new(
+            horizon_core::geometry::Axis::Y,
+            horizon_core::density::TilingMode::ClampToEdge,
+            -64,
+            320,
+            1.5,
+            -1.5,
+        )
+    });
+    // ClampToEdge never errors (only a zero-period repeating
+    // gradient does), and the period here is 384.
+    let depth = gradient
+        .compute(y)
+        .expect("clamped Horizon depth gradient");
+    depth as f64 + offset_fn
 }
 
 /// Quart-cell origin of a block coordinate: vanilla samples climate
 /// at `(qx<<2, qy<<2, qz<<2)` for the quart cell containing the block.
 #[inline]
 pub fn quart_origin(block: i32) -> i32 {
-    (block >> 2) << 2
+    crate::horizon_adapter::bedrock_quart_origin_axis(block)
 }
 
-// Quantized point used by the searcher (endpoints pre-quantized once).
-#[derive(Clone, Copy)]
-struct QPoint {
-    // [axis][min, max], axis 6 = offset interval [offset, offset]
-    bounds: [[i64; 2]; 7],
-    biome: i32,
+/// Quart-cell origin of a block position, all axes in one Horizon
+/// call (`biome::quart_origin_at_block` via the adapter).
+#[inline]
+pub fn quart_origin3(block: [i32; 3]) -> [i32; 3] {
+    crate::horizon_adapter::bedrock_quart_origin(block)
 }
 
-impl QPoint {
-    fn from_point(p: &ParameterPoint) -> Self {
-        let mut bounds = [[0i64; 2]; 7];
-        for i in 0..6 {
-            bounds[i] = [quantize_coord(p.spans[i].min), quantize_coord(p.spans[i].max)];
-        }
-        let off = quantize_coord(p.offset);
-        bounds[6] = [off, off];
-        QPoint { bounds, biome: p.biome }
-    }
-
-    /// Squared interval distance; early-outs once `>= limit` since
-    /// the caller only cares whether this beats the incumbent.
-    #[inline]
-    fn fitness_below(&self, target: &TargetPoint, limit: i64) -> i64 {
-        let mut sum: i64 = 0;
-        for i in 0..7 {
-            let v = target.0[i];
-            let d = if v < self.bounds[i][0] {
-                self.bounds[i][0] - v
-            } else if v > self.bounds[i][1] {
-                v - self.bounds[i][1]
-            } else {
-                0
-            };
-            sum += d * d;
-            if sum >= limit {
-                return sum;
-            }
-        }
-        sum
-    }
+/// Quart-cell index of a block coordinate (vanilla `QuartPos.fromBlock`).
+/// Direct Horizon call via the adapter:
+/// `horizon_core::biome::noise_quart_axis` is exactly `block >> 2`
+/// (arithmetic shift, floors for negatives).
+#[inline]
+pub fn quart_from_block(block: i32) -> i32 {
+    crate::horizon_adapter::bedrock_quart_from_block(block)
 }
 
-/// Exact fitness of one parameter point against a target (no
-/// early-out), in quantized units². 0 means the target is inside the
-/// point's box (and its offset is 0).
+/// Block origin of a quart cell (vanilla `QuartPos.toBlock`,
+/// wrapping shift as in Horizon climate sampling).
+#[inline]
+pub fn block_from_quart(quart: i32) -> i32 {
+    crate::horizon_adapter::bedrock_block_from_quart(quart)
+}
+
+// ---------------------------------------------------------------------
+// Horizon climate search (direct calls, no local rewrite)
+// ---------------------------------------------------------------------
+
+/// Horizon's quantized climate interval (re-exported so callers
+/// of [`parameter_span_from_json`] need not name `horizon-world`).
+pub use horizon_world::worldgen::climate::Parameter as HorizonParameter;
+/// Horizon's quantized climate parameter point (re-exported for
+/// [`parameter_point_from_json`] /
+/// [`BiomeSearcher::from_horizon_points`]).
+pub use crate::horizon_adapter::HorizonParameterPoint;
+use crate::horizon_adapter::HorizonTargetPoint;
+
+/// Bedrock adaptation of one local point into Horizon's quantized
+/// point. Construction is Horizon's own `Parameter::span`
+/// (quantizes both endpoints itself) for every valid span
+/// (`min <= max`, everything the builder emits). The fallback
+/// keeps this module's `Span` contract for hand-built inverted
+/// spans, which `span` rejects but the old local code accepted:
+/// `Parameter::new` does not validate endpoint order, and the
+/// quantized bounds are then identical to the old local code.
+fn horizon_point(p: &ParameterPoint) -> HorizonParameterPoint {
+    crate::horizon_adapter::horizon_climate_point(
+        p.spans.map(|s| (s.min, s.max)),
+        p.offset,
+    )
+}
+
+/// Local target -> Horizon target. The seventh local lane is the
+/// constant 0 the offset is matched against (see [`TargetPoint`]);
+/// Horizon appends that zero itself, so a hand-built nonzero
+/// seventh lane is ignored, exactly as in vanilla.
+fn horizon_target(t: &TargetPoint) -> HorizonTargetPoint {
+    crate::horizon_adapter::horizon_climate_target([
+        t.0[AXIS_TEMPERATURE],
+        t.0[AXIS_HUMIDITY],
+        t.0[AXIS_CONTINENTALNESS],
+        t.0[AXIS_EROSION],
+        t.0[AXIS_DEPTH],
+        t.0[AXIS_WEIRDNESS],
+    ])
+}
+
+/// Decode one climate interval from the documented multi-noise
+/// datapack format (scalar, `[min, max]`, or `{"min":..,"max":..}`,
+/// each endpoint in [-2, 2]) via Horizon's climate codec. This is
+/// format wiring for points we author ourselves; it carries no
+/// vanilla preset data (see module docs / gap doc Option B).
+/// Horizon's checks, exactly: the [-2, 2] bounds are inclusive,
+/// an array must have exactly two elements, the object form
+/// requires both `min` and `max` (`null` counts as missing)
+/// and ignores extra fields, and endpoints must be JSON
+/// numbers — a string like `"0.25"` is not coerced. Decoded
+/// endpoints are quantized truncating toward zero. The
+/// codec's `total_cmp` order check makes signed zero
+/// observable: `[0, -0]` is rejected as inverted while
+/// `[-0, 0]` is accepted and quantizes to `(0, 0)`.
+pub fn parameter_span_from_json(
+    json: &str,
+) -> Result<HorizonParameter, horizon_world::worldgen::DecodeError> {
+    horizon_world::worldgen::climate::decode_parameter(json)
+}
+
+/// Decode one parameter point (six required climate intervals plus
+/// a required `offset` in [0, 1]) from the documented multi-noise
+/// datapack format via Horizon's climate codec. The result stays
+/// in Horizon's quantized form — converting it back to local f32
+/// spans would not round-trip at |value| > ~1 — and can be
+/// searched exactly with [`BiomeSearcher::from_horizon_points`].
+/// Format/semantics only: no vanilla preset contents are decoded
+/// here, and a preset *name* is not a point list. All six axes
+/// and `offset` are required (`null` counts as missing, extra
+/// fields are ignored); the offset range [0, 1] is inclusive
+/// at both ends, but Horizon's `total_cmp` bound check
+/// rejects `-0` as below 0.
+pub fn parameter_point_from_json(
+    json: &str,
+) -> Result<HorizonParameterPoint, horizon_world::worldgen::DecodeError> {
+    horizon_world::worldgen::climate::decode_parameter_point(json)
+}
+
+/// Exact fitness of one parameter point against a target, in
+/// quantized units². 0 means the target is inside the point's box
+/// (and its offset is 0). Direct Horizon call
+/// (`climate::ParameterPoint::fitness`: squared interval distances
+/// plus squared offset, wrapping i64 as in vanilla). This pure
+/// delegation does NOT validate the point: a hand-built NaN span
+/// endpoint or offset quantizes to 0, a `-inf` span measures
+/// distance 0 from a centre target, and a `+inf` offset's
+/// saturated square wraps to 1, so non-finite points read as
+/// maximally competitive here. Finite-but-huge values do the
+/// same (an offset of 400_000.0 squares to a negative
+/// fitness). [`BiomeSearcher::from_points`] rejects both at
+/// construction; direct callers of this function must supply
+/// BOTH the point (every span endpoint and the offset) and
+/// the target's six climate lanes inside the module's
+/// quantized fitness bound (±500_000_000) themselves — the
+/// target side wraps just as silently (a hand-built lane at
+/// `i64::MAX`/`i64::MIN` against a full-span point reads as
+/// fitness ~10^8, not a huge penalty), which is why
+/// [`BiomeSearcher::find`] rejects out-of-bound lanes. The
+/// target's seventh lane is exempt: it is ignored, even at
+/// `i64::MAX`/`i64::MIN`. Inside the bound on both sides,
+/// fitness is exact and at most
+/// 6·(10^9)^2 + (5·10^8)^2 = 6_250_000_000_000_000_000.
 pub fn fitness(point: &ParameterPoint, target: &TargetPoint) -> i64 {
-    QPoint::from_point(point).fitness_below(target, i64::MAX)
+    horizon_point(point).fitness(horizon_target(target))
 }
 
-/// Nearest-point searcher over a parameter list, with vanilla's
-/// previous-result tie behaviour: the previous winner is evaluated
-/// first and is only replaced by a strictly smaller fitness, so ties
-/// (common on band boundaries) resolve to whichever biome the
-/// searcher found last. Query order therefore matters, exactly as in
-/// vanilla; walk quart cells in a stable order.
-pub struct BiomeSearcher {
-    points: Points,
-    previous: Option<usize>,
+/// F3 `Biome builder` debug line for a sampled target
+/// (`PV: .. C: .. E: .. T: .. H: ..` band names). Direct Horizon
+/// call (`climate::biome_builder_line`, the one part of its
+/// private `climate::debug` module Horizon re-exports); band
+/// naming uses Horizon's builder band maxima, which the local
+/// band arrays below were checked against.
+pub fn biome_builder_line(target: &TargetPoint) -> String {
+    horizon_world::worldgen::climate::biome_builder_line(
+        horizon_target(target))
 }
 
-enum Points {
-    Shared(&'static [QPoint]),
-    Owned(Vec<QPoint>),
+/// Exact key of one cached Horizon point list: the 13
+/// quantized lanes (six span pairs plus offset) and the
+/// Bedrock id per point, in list order. Allocated only
+/// when a distinct list is first cached (see
+/// [`BiomeSearcher::from_horizon_points_cached`]); the
+/// per-call hit path compares against the stored key in
+/// place instead of rebuilding and hashing a fresh copy
+/// of it on every call.
+type HorizonPointsCacheKey = Vec<([i64; 13], i32)>;
+
+fn horizon_points_cache_key(
+    points: &[(HorizonParameterPoint, i32)],
+) -> HorizonPointsCacheKey {
+    points
+        .iter()
+        .map(|(point, biome)| {
+            let mut lanes = [0i64; 13];
+            for (i, span) in point.coordinates.iter().enumerate() {
+                lanes[2 * i] = span.min;
+                lanes[2 * i + 1] = span.max;
+            }
+            lanes[12] = point.offset;
+            (lanes, *biome)
+        })
+        .collect()
 }
 
-impl std::ops::Deref for Points {
-    type Target = [QPoint];
-    fn deref(&self) -> &[QPoint] {
-        match self {
-            Points::Shared(p) => p,
-            Points::Owned(p) => p,
+/// Whether a stored cache key is exactly `points` (same
+/// length, order, lanes, offsets and ids), compared
+/// without allocating a candidate key.
+fn horizon_points_key_matches(
+    key: &[([i64; 13], i32)],
+    points: &[(HorizonParameterPoint, i32)],
+) -> bool {
+    key.len() == points.len()
+        && key.iter().zip(points).all(
+            |((lanes, biome), (point, point_biome))| {
+                biome == point_biome
+                    && lanes[12] == point.offset
+                    && point.coordinates.iter().enumerate().all(
+                        |(i, span)| {
+                            lanes[2 * i] == span.min
+                                && lanes[2 * i + 1] == span.max
+                        },
+                    )
+            },
+        )
+}
+
+/// Codec-range validation of a Horizon point list (the
+/// same predicate [`BiomeSearcher::from_horizon_points`]
+/// asserts) fused with a cheap FxHash-style mix of every
+/// lane, offset and id: `None` on the first out-of-range
+/// point, else the mix. The mix is only a prefilter for
+/// the cached constructor's lookup — a hit still requires
+/// [`horizon_points_key_matches`], so a mix collision can
+/// cost one exact comparison but can never share the
+/// wrong source.
+fn validated_horizon_points_hash(
+    points: &[(HorizonParameterPoint, i32)],
+) -> Option<u64> {
+    const MIX: u64 = 0x517c_c1b7_2722_0a95;
+    let mut hash = 0u64;
+    let mut mix = |value: u64| {
+        hash = (hash.rotate_left(5) ^ value).wrapping_mul(MIX);
+    };
+    mix(points.len() as u64);
+    for (point, biome) in points {
+        if !((0..=10_000).contains(&point.offset)
+            && point.coordinates.iter().all(|span| {
+                (-20_000..=20_000).contains(&span.min)
+                    && (-20_000..=20_000).contains(&span.max)
+                    && span.min <= span.max
+            }))
+        {
+            return None;
         }
+        for span in &point.coordinates {
+            mix(span.min as u64);
+            mix(span.max as u64);
+        }
+        mix(point.offset as u64);
+        mix(*biome as i64 as u64);
     }
+    Some(hash)
 }
 
-/// Quantized overworld points, built once and shared by every
-/// searcher (previously each one-shot search re-quantized ~thousands
-/// of points per column).
-fn overworld_qpoints() -> &'static [QPoint] {
-    static POINTS: OnceLock<Vec<QPoint>> = OnceLock::new();
-    POINTS.get_or_init(|| {
-        overworld_points().iter().map(QPoint::from_point).collect()
-    })
+/// Nearest-point searcher over a parameter list. The winner
+/// decision is `crate::live48::biome`'s: Horizon
+/// `MultiNoiseBiomeSource` owns the index and its
+/// `ClimateSearch` owns the previous-result tie state (only a
+/// strictly smaller fitness replaces the previous winner), so
+/// query order matters exactly as in vanilla — walk quart cells
+/// in a stable order, one searcher per generation walk, surface
+/// and cave separate. This type is the production caller
+/// `worldgen::Gen` already holds (`biome_searcher` /
+/// `cave_searcher`); the local chunked-`ClimateIndex` search
+/// machinery that used to sit here is deleted, not kept as a
+/// second authority. What stays local is only the point list
+/// itself (generated below; offsets unverified — see module
+/// docs). [`Self::find`]'s fitness/index reporting,
+/// [`Self::on_cache_trim`] (the production tie-state
+/// reset; bare `reset_previous` is test-only, below) and
+/// [`Self::point_count`] delegate
+/// to the live48 searcher, which serves them from Horizon's
+/// own index entries (G1 integrator wiring, 2026-12-16): the
+/// retained `Arc<[(HorizonParameterPoint, i32)]>` entry copy,
+/// the local minimum-fitness reporting scan, and the
+/// source-retention-for-reset this type used to carry are
+/// deleted — one entry list, owned by Horizon's index. The
+/// reported index names a point of the returned biome at the
+/// minimum fitness, not necessarily the exact previous-result
+/// leaf (live48's documented contract, identical to the
+/// deleted local scan's).
+///
+/// Behaviour changes vs. the deleted local searcher, all from
+/// adopting Horizon's source: a list over Horizon's 65,536-
+/// entry index limit, or naming a Bedrock id with no Java name
+/// in [`BEDROCK_BIOME_NAMES`] (hill/mutated variants), now
+/// fails construction (panic here, since this API is
+/// infallible and no production caller builds such a list)
+/// instead of being chunked/searched locally. The overworld
+/// list is far below the limit and fully mapped. Custom
+/// sources are leaked to `'static` (the live48 searcher
+/// borrows its source; the overworld source is already a
+/// shared static) — bounded by the number of custom searchers
+/// a process builds, which today is tests/datapack loads, not
+/// per-chunk generation.
+pub struct BiomeSearcher {
+    searcher: Option<crate::live48::biome::BedrockBiomeSearcher<'static>>,
 }
 
 impl BiomeSearcher {
-    pub fn from_points(points: &[ParameterPoint]) -> Self {
+    fn from_source(
+        source: &'static crate::live48::biome::BedrockBiomeSource,
+    ) -> Self {
         BiomeSearcher {
-            points: Points::Owned(
-                points.iter().map(QPoint::from_point).collect()),
-            previous: None,
+            searcher: Some(source.searcher()),
         }
+    }
+
+    fn empty() -> Self {
+        BiomeSearcher { searcher: None }
+    }
+
+    /// The live48 searcher, panicking on the empty
+    /// searcher exactly as every query entry documents.
+    fn searcher_mut(
+        &mut self,
+    ) -> &mut crate::live48::biome::BedrockBiomeSearcher<'static> {
+        self.searcher
+            .as_mut()
+            .expect("BiomeSearcher::find on an empty point list")
+    }
+
+    /// Searcher over local parameter points. An empty list
+    /// builds the empty searcher (queries panic — see
+    /// [`Self::find`]). Panics at construction, not at
+    /// first query and with no entry silently dropped, if
+    /// any point names a Bedrock id with no Java name in
+    /// [`BEDROCK_BIOME_NAMES`] (the nether/End ids
+    /// included: they belong to their separate tables and
+    /// sources, not this overworld searcher), if the
+    /// list exceeds Horizon's 65,536-entry index limit,
+    /// or if any span endpoint or offset is non-finite
+    /// or quantizes past the module's fitness bound
+    /// (±500_000_000, ±50_000.0 unquantized):
+    /// quantization would silently turn NaN into a 0
+    /// claim at the climate centre, a `-inf` span into
+    /// distance 0, and a `+inf` offset into wrapped
+    /// fitness 1 (see [`fitness`]) — and finite-but-huge
+    /// values wrap/saturate the same way (offset
+    /// 400_000.0 squares negative) — none of which the
+    /// range-checked datapack codec or the generated
+    /// overworld list can produce. Finite inverted spans
+    /// and finite offsets outside the codec's `[0, 1]`
+    /// inside the bound are not rejected.
+    pub fn from_points(points: &[ParameterPoint]) -> Self {
+        if points.is_empty() {
+            return Self::empty();
+        }
+        assert!(
+            points.iter().all(|point| {
+                quantized_within_fitness_bound(point.offset)
+                    && point.spans.iter().all(|span| {
+                        quantized_within_fitness_bound(span.min)
+                            && quantized_within_fitness_bound(span.max)
+                    })
+            }),
+            "biome parameter points must be finite and \
+             quantize within ±500000000 (±50000.0 \
+             unquantized); outside it span endpoints/\
+             offsets quantize to silently competitive \
+             values"
+        );
+        let source = crate::live48::biome::BedrockBiomeSource::from_bedrock_points(points)
+            .expect("biome points map to Bedrock ids within Horizon index limits");
+        Self::from_source(Box::leak(Box::new(source)))
+    }
+
+    /// Searcher over already-quantized Horizon points paired with
+    /// Bedrock biome ids — e.g. points decoded by
+    /// [`parameter_point_from_json`] from our own datapack-format
+    /// data. No f32 span round-trip, so decoded endpoints and
+    /// offsets are searched exactly as Horizon quantized them. An
+    /// empty list builds the empty searcher (queries
+    /// panic — see [`Self::find`]); like
+    /// [`Self::from_points`], an unmapped Bedrock id or a
+    /// list over Horizon's 65,536-entry index limit
+    /// panics at construction, with no entry dropped.
+    /// So does any point the datapack codec could not
+    /// have produced — a quantized endpoint outside
+    /// `[-20000, 20000]` (codec `[-2, 2]`), an inverted
+    /// span, or an offset outside `[0, 10000]` (codec
+    /// `[0, 1]`): hand-building the quantized form must
+    /// not bypass the codec's range checks into the
+    /// wrapping fitness arithmetic, where an offset of
+    /// `i64::MAX` squares to 1 and a span at `i64::MIN`
+    /// measures distance 0 from the centre. Points that
+    /// need wider finite spans belong on
+    /// [`Self::from_points`], whose contract allows them.
+    pub fn from_horizon_points(
+        points: &[(HorizonParameterPoint, i32)],
+    ) -> Self {
+        if points.is_empty() {
+            return Self::empty();
+        }
+        assert!(
+            points.iter().all(|(point, _)| {
+                (0..=10_000).contains(&point.offset)
+                    && point.coordinates.iter().all(|span| {
+                        (-20_000..=20_000).contains(&span.min)
+                            && (-20_000..=20_000).contains(&span.max)
+                            && span.min <= span.max
+                    })
+            }),
+            "horizon biome parameter points must be within \
+             the datapack codec range (quantized endpoints \
+             in [-20000, 20000], min <= max, offset in \
+             [0, 10000]); outside it the wrapping fitness \
+             arithmetic is silently competitive"
+        );
+        let named: Vec<(HorizonParameterPoint, String)> = points
+            .iter()
+            .map(|&(point, biome)| {
+                let name = java_name_for_bedrock_id(biome).unwrap_or_else(|| {
+                    panic!("no Java biome name for Bedrock biome id {biome}")
+                });
+                (point, format!("minecraft:{name}"))
+            })
+            .collect();
+        let source =
+            crate::live48::biome::BedrockBiomeSource::from_horizon_entries(named)
+                .expect("biome points map to Bedrock ids within Horizon index limits");
+        Self::from_source(Box::leak(Box::new(source)))
+    }
+
+    /// [`Self::from_horizon_points`] over a process-wide
+    /// cache keyed by the exact quantized points + ids:
+    /// the leaked Horizon source is built once per
+    /// distinct point list, and every call returns a
+    /// fresh searcher (own previous-result tie state)
+    /// over that shared source. For callers that rebuild
+    /// a definition-selected source per chunk (the
+    /// config biome-source seam), where the plain
+    /// constructor would leak one source per chunk.
+    /// Same validation/panics as
+    /// [`Self::from_horizon_points`], checked before the
+    /// cache is consulted. A construction panic (e.g. an
+    /// unmapped id) does not poison the cache: the lock
+    /// is never held across construction, so a later
+    /// valid list still builds and caches normally.
+    pub fn from_horizon_points_cached(
+        points: &[(HorizonParameterPoint, i32)],
+    ) -> Self {
+        if points.is_empty() {
+            return Self::empty();
+        }
+        // Validate exactly as from_horizon_points does,
+        // before any cache hit can skip it; the same pass
+        // mixes the lookup prefilter hash, so a hit needs
+        // no fresh key allocation and no hashing of a
+        // 112-byte-per-entry key copy.
+        let Some(hash) = validated_horizon_points_hash(points) else {
+            panic!(
+                "horizon biome parameter points must be within \
+                 the datapack codec range (quantized endpoints \
+                 in [-20000, 20000], min <= max, offset in \
+                 [0, 10000]); outside it the wrapping fitness \
+                 arithmetic is silently competitive"
+            );
+        };
+        // Distinct cached lists are bounded by the number
+        // of definition-selected sources a process builds,
+        // so a Vec scanned by prefilter hash (exact key
+        // comparison on a hash match) replaces the HashMap
+        // whose key had to be rebuilt per call.
+        struct CachedSource {
+            hash: u64,
+            key: HorizonPointsCacheKey,
+            source: &'static crate::live48::biome::BedrockBiomeSource,
+        }
+        static CACHE: std::sync::Mutex<Vec<CachedSource>> =
+            std::sync::Mutex::new(Vec::new());
+        // The cache lock is never held across
+        // construction: building can panic (unmapped id,
+        // index limit), and a panic under the lock would
+        // poison the Mutex, making every later cached
+        // call panic on `lock().unwrap()` even for a
+        // valid list -- one bad config-selected source
+        // would break this seam for the process lifetime.
+        // A poisoned lock is also recovered rather than
+        // propagated: the Vec is only mutated by a
+        // completed insert below, so its contents stay
+        // valid across a panic elsewhere.
+        let lock_cache = || {
+            CACHE
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+        };
+        let cached_source = |cache: &[CachedSource]| {
+            cache
+                .iter()
+                .find(|entry| {
+                    entry.hash == hash
+                        && horizon_points_key_matches(&entry.key, points)
+                })
+                .map(|entry| entry.source)
+        };
+        let hit = {
+            let cache = lock_cache();
+            cached_source(&cache)
+        };
+        if let Some(source) = hit {
+            return Self::from_source(source);
+        }
+        // Cache miss: build outside the lock through the
+        // plain constructor (its leak is the one cached
+        // copy) and recover the leaked source reference
+        // from the searcher it built, so later calls
+        // share it. The exact key is allocated only here,
+        // once per distinct list.
+        let built = Self::from_horizon_points(points);
+        let source = built
+            .searcher
+            .as_ref()
+            .expect("non-empty points build a searcher")
+            .source_ref();
+        let mut cache = lock_cache();
+        if let Some(existing) = cached_source(&cache) {
+            // Another thread cached this exact list while
+            // this one built: share that source. The
+            // duplicate built above stays leaked, bounded
+            // by concurrent first builds of one list.
+            return Self::from_source(existing);
+        }
+        cache.push(CachedSource {
+            hash,
+            key: horizon_points_cache_key(points),
+            source,
+        });
+        built
     }
 
     /// Searcher over the built-in overworld parameter list (shared
-    /// quantized points; only the previous-result index is per
-    /// searcher).
+    /// live48/Horizon source built once from
+    /// [`overworld_points`]; only the previous-result state is
+    /// per searcher). Points are our generated list with
+    /// unverified 0.0 offsets — not a vanilla preset.
     pub fn overworld() -> Self {
-        BiomeSearcher {
-            points: Points::Shared(overworld_qpoints()),
-            previous: None,
+        Self::from_source(
+            crate::live48::biome::BedrockBiomeSource::overworld(),
+        )
+    }
+
+    /// Number of parameter points in Horizon's index (0 for
+    /// the empty searcher).
+    pub fn point_count(&self) -> usize {
+        self.searcher
+            .as_ref()
+            .map_or(0, |searcher| searcher.point_count())
+    }
+
+    /// Clear the previous-result tie state (live48 rebuilds
+    /// Horizon's `ClimateSearch` from its index). On an empty
+    /// searcher this is a no-op; queries still panic as
+    /// documented.
+    ///
+    /// Test-only: grep-verified 2026-12-16, no production
+    /// caller of the bare reset exists (only tests here and
+    /// in `density`). Production tie-state reset is
+    /// [`Self::on_cache_trim`], wired by `worldgen::Gen`
+    /// (`trim_caches` / checkerboard install) in the same
+    /// operation as the cache clear it must accompany; a
+    /// second production reset entry would be a duplicate
+    /// authority with no cache epoch to attach to. Pinned by
+    /// `reset_previous_is_test_only_on_cache_trim_is_production_pin`.
+    #[cfg(all(test, feature = "core-tests"))]
+    pub fn reset_previous(&mut self) {
+        if let Some(searcher) = self.searcher.as_mut() {
+            searcher.reset_previous();
         }
     }
 
-    pub fn point_count(&self) -> usize {
-        self.points.len()
-    }
-
-    pub fn reset_previous(&mut self) {
-        self.previous = None;
+    /// Reset-on-trim hook, delegating to live48's
+    /// `BedrockBiomeSearcher::on_cache_trim`: the caller
+    /// MUST call this, in the same operation that
+    /// trims/clears a result cache this searcher fed, on
+    /// every such searcher (surface and cave searchers are
+    /// separate instances — trimming one cache does not
+    /// reset the other). Without it, the first post-trim
+    /// cache miss inherits the previous-result tie state
+    /// primed by whatever pre-trim queries ran last, so the
+    /// same quart can resolve an exact tie differently
+    /// depending on pre-trim query order. With it, post-trim
+    /// answers equal a brand-new searcher's; within the new
+    /// cache epoch vanilla previous-result tie behaviour is
+    /// unchanged. Idempotent; touches only the tie state
+    /// (point list / `point_count` unchanged, non-tie
+    /// winners unchanged). On an empty searcher this is a
+    /// no-op, like the test-only `reset_previous`; queries still
+    /// panic as documented.
+    pub fn on_cache_trim(&mut self) {
+        if let Some(searcher) = self.searcher.as_mut() {
+            searcher.on_cache_trim();
+        }
     }
 
     /// Returns (Bedrock biome id, fitness, point index).
+    /// The target's seventh lane is the constant 0 the
+    /// offset is matched against; a hand-built nonzero
+    /// value there is ignored (Horizon appends its own
+    /// zero), in the decision, the reporting, and the
+    /// previous-result state alike. Panics if built from
+    /// an empty point list (the old linear scan panicked
+    /// there too; Horizon rejects empty indices), or if
+    /// any of the six climate lanes quantizes past the
+    /// module's fitness bound (±500_000_000; a hand-built
+    /// `i64::MAX` lane would wrap its squared distance
+    /// to 1). The seventh lane is exempt: it is ignored.
+    /// That rejection happens before the search, so it
+    /// leaves the previous-result tie state untouched
+    /// and the searcher usable for the next query.
     pub fn find(&mut self, target: &TargetPoint) -> (i32, i64, usize) {
-        let mut best_idx = 0usize;
-        let mut best = i64::MAX;
-        if let Some(prev) = self.previous {
-            best = self.points[prev].fitness_below(target, i64::MAX);
-            best_idx = prev;
-            if best == 0 {
-                return (self.points[prev].biome, 0, prev);
+        // Bound validation is delegated: live48's
+        // `find_target_report` runs the identical
+        // six-lane check before searching (rejection
+        // leaves the tie state untouched), so checking
+        // here too only repeated it per query. The
+        // empty searcher has no live48 searcher to
+        // delegate to, so it keeps the local check to
+        // preserve the panic precedence (bound message
+        // ahead of the empty-list panic).
+        if self.searcher.is_none() {
+            assert_target_within_fitness_bound(target);
+        }
+        // Decision and fitness/index reporting are both
+        // live48/Horizon's, served from Horizon's index
+        // entries (see struct docs); no local entry copy.
+        match self
+            .searcher_mut()
+            .find_target_report(horizon_target(target))
+        {
+            Ok(report) => report,
+            Err(
+                crate::live48::biome::BedrockBiomeError::ClimateOutOfBound,
+            ) => panic!("{}", CLIMATE_TARGET_BOUND_PANIC),
+            Err(_) => {
+                panic!("biome source validated at construction")
             }
         }
-        for (i, p) in self.points.iter().enumerate() {
-            if Some(i) == self.previous {
-                continue;
-            }
-            let f = p.fitness_below(target, best);
-            if f < best {
-                best = f;
-                best_idx = i;
-                if best == 0 {
-                    break;
-                }
-            }
-        }
-        self.previous = Some(best_idx);
-        (self.points[best_idx].biome, best, best_idx)
     }
 
     /// Convenience: raw 6-D climate (see [`climate_target`]) -> biome id.
+    /// Panics if built from an empty point list, like [`Self::find`],
+    /// or if any lane is non-finite (after f32 narrowing) or
+    /// quantizes past the fitness bound (±50_000.0
+    /// unquantized): a NaN lane would otherwise read as a
+    /// 0 claim at the climate centre and a huge lane
+    /// would wrap its squared distance, silently
+    /// answering some biome for a corrupt sample. The
+    /// density/stateless wrappers inherit this
+    /// through here; production climate noise is finite
+    /// and orders of magnitude inside the bound. The
+    /// rejection is before the search, so — unlike a
+    /// cave `None` answer, which does advance it — a
+    /// rejected query leaves the previous-result tie
+    /// state untouched and the searcher usable.
     pub fn find_climate(&mut self, climate: [f64; 6]) -> i32 {
-        self.find(&TargetPoint::new(climate)).0
+        // Bound validation is delegated, as in
+        // [`Self::find`]: live48's `find_climate` runs
+        // the identical finite-plus-quantized-bound
+        // predicate on every lane before searching, so
+        // the local check only quantized all six lanes
+        // a second time per query. The empty searcher
+        // keeps the local check for panic precedence.
+        if self.searcher.is_none() {
+            assert_climate_query_within_fitness_bound(climate);
+        }
+        match self.searcher_mut().find_climate(climate) {
+            Ok(id) => id,
+            Err(
+                crate::live48::biome::BedrockBiomeError::ClimateOutOfBound,
+            ) => panic!("{}", CLIMATE_QUERY_BOUND_PANIC),
+            Err(_) => {
+                panic!("biome source validated at construction")
+            }
+        }
+    }
+
+    /// Biome id for a [`DensityClimate`] sample (the
+    /// `density::DensityEngine::climate()` five-root shape, same
+    /// order as the live `Gen::climate_at` sample) plus the
+    /// caller's depth value. Depth 0 is the surface query
+    /// (`column_with_height`): surface points also exist at
+    /// depth 1, and depth 0 is what makes the surface copy,
+    /// not a cave point, the intended winner — there is no
+    /// separate surface wrapper. Previous-result tie state is this
+    /// searcher's, as with [`Self::find_climate`]. Panics if
+    /// built from an empty point list, like [`Self::find`].
+    pub fn find_density_climate(
+        &mut self,
+        climate: DensityClimate,
+        depth: f64,
+    ) -> i32 {
+        self.find_climate(climate_target(climate, depth))
+    }
+
+    /// Cave biome id for a [`DensityClimate`] sample at depth,
+    /// or `None` when the winning point is a surface biome —
+    /// the vanilla depth competition: the Horizon search
+    /// (via [`Self::find_climate`]) plus this module's cave
+    /// filter ([`is_cave_biome`], sulfur caves included).
+    /// Not live48's `cave_bedrock_id_at_climate`: its cave
+    /// set is the owner's three and would filter the sulfur
+    /// winner back out. This is the
+    /// `Gen::cave_biome_at` query shape: quart-origin climate,
+    /// depth from [`depth_at`]. The search runs (and its
+    /// winner becomes the previous result) before the cave
+    /// filter, exactly as `worldgen`'s hand-filtered
+    /// `find_climate` call does today, so a `None` answer
+    /// still advances this searcher's tie state — it is
+    /// not a state-free query. Panics if built from an
+    /// empty point list, like [`Self::find`] — `None`
+    /// means a surface winner, never an empty searcher —
+    /// or on a non-finite/huge climate or depth lane,
+    /// like [`Self::find_climate`] (whose validation this
+    /// entry inherits; a NaN depth from [`depth_at`] with
+    /// a NaN offset value fails here instead of reading
+    /// as depth 0). That
+    /// rejection is before the search, so it — unlike
+    /// the `None` answer above — leaves the
+    /// previous-result tie state untouched.
+    pub fn find_cave_density_climate(
+        &mut self,
+        climate: DensityClimate,
+        depth: f64,
+    ) -> Option<i32> {
+        // Search first (previous-result advances even on a
+        // surface winner), then filter with this module's
+        // cave set — live48's filter lacks sulfur caves.
+        let winner =
+            self.find_climate(climate_target(climate, depth));
+        is_cave_biome(winner).then_some(winner)
     }
 }
 
 /// Stateless one-shot search over the overworld list (no previous
-/// result; first point wins ties). Prefer [`BiomeSearcher`] in
-/// generation loops.
+/// result; equal-fitness ties resolve in Horizon's tree order, as
+/// in vanilla). Prefer [`BiomeSearcher`] in generation loops.
 pub fn biome_at_climate(climate: [f64; 6]) -> i32 {
     BiomeSearcher::overworld().find_climate(climate)
 }
 
+/// Stateless [`DensityClimate`] + depth search; see
+/// [`biome_at_climate`] for the tie caveat.
+pub fn biome_at_density_climate(climate: DensityClimate, depth: f64) -> i32 {
+    BiomeSearcher::overworld().find_density_climate(climate, depth)
+}
+
 /// Cave biome at a climate/depth, or `None` when the winning
 /// parameter point is a surface biome. This is the vanilla
-/// competition (lush/dripstone depth 0.2..=0.9, deep dark at depth
-/// 1.1) rather than single-axis thresholds: a humid column only
+/// competition (lush/dripstone/sulfur depth 0.2..=0.9, deep dark
+/// at depth 1.1) rather than single-axis thresholds: a humid column only
 /// becomes lush caves if that point actually beats the surface
-/// copies at depth 0 and 1.
-pub fn cave_biome_at_climate(climate5: [f64; 5], depth: f64)
+/// copies at depth 0 and 1. Stateless (fresh searcher, no
+/// previous-result tie state); generation loops should keep a
+/// [`BiomeSearcher`] and filter with [`is_cave_biome`] instead,
+/// as `worldgen::Gen::cave_biome_at` does.
+pub fn cave_biome_at_climate(climate: DensityClimate, depth: f64)
     -> Option<i32>
 {
-    match biome_at_climate(climate_target(climate5, depth)) {
-        b @ (BIOME_LUSH_CAVES | BIOME_DRIPSTONE_CAVES
-             | BIOME_DEEP_DARK) => Some(b),
-        _ => None,
+    BiomeSearcher::overworld().find_cave_density_climate(climate, depth)
+}
+
+// ---------------------------------------------------------------------
+// live48 biome_source / spawn_finder entry points
+//
+// Structure wired, data blockers labelled: Horizon decides
+// End/fixed/checkerboard and the spawn radial search. This
+// module supplies no vanilla overworld preset or offset
+// values (none exist in-repo — see module docs); the
+// spawn_target it re-exports is the transcribed candidate
+// in `live48::spawn_finder`, labelled as such below.
+// ---------------------------------------------------------------------
+
+/// Whether the overworld points' offsets were transcribed from
+/// vanilla's preset list. They were not: every offset is the
+/// local `BUILDER_OFFSET = 0.0`, unverified against vanilla.
+/// Re-exported from `live48::biome_source` so callers of this
+/// module cannot mistake the wiring above for vanilla-exact
+/// multi-noise data (gaps-072 #4 stays PARTIAL). Overworld
+/// scope only: the nether preset's published offsets
+/// (warped 0.375, basalt 0.175) are not evidence for this
+/// list.
+pub const VANILLA_OFFSETS_TRANSCRIBED: bool =
+    crate::live48::biome_source::VANILLA_OFFSETS_TRANSCRIBED;
+
+/// The five Java End biomes Horizon's End source chooses
+/// between (Bedrock collapses all to `the_end`, id 9).
+pub use crate::live48::biome_source::EndBiome;
+/// Failure from the biome-source entry points below.
+pub use crate::live48::biome_source::BiomeSourceLaneError;
+/// One caller-supplied `spawn_target` interval (see
+/// [`spawn_search_centre`]).
+pub use crate::live48::spawn_finder::{ClimateField, SpawnFinderError, TargetInterval};
+
+/// Fixed biome source at a quart cell (Horizon
+/// `FixedBiomeSource` via `live48::biome_source`). The caller
+/// supplies the Bedrock id (e.g. a flat/void world's biome);
+/// Horizon decides the sample, this module invents no id.
+pub fn fixed_biome_at_quart(
+    bedrock_id: i32,
+    quart: [i32; 3],
+) -> Result<i32, BiomeSourceLaneError> {
+    crate::live48::biome_source::BedrockBiomeSource::fixed(bedrock_id)?
+        .sample_quart(quart, &mut crate::live48::biome_source::SampleInputs::none())
+}
+
+/// Checkerboard biome source at a quart cell (Horizon
+/// `CheckerboardBiomeSource` via `live48::biome_source`).
+/// `scale` must be in the vanilla codec range `0..=62`,
+/// validated first at entry: an out-of-range scale is
+/// [`BiomeSourceLaneError::InvalidCheckerboardScale`]
+/// naming it, even though Horizon's runtime scale is
+/// unrestricted. Within that range the cell is
+/// `(qx >> (scale + 2)) + (qz >> (scale + 2))` with
+/// Java/Horizon masked shift distance (the shift wraps
+/// modulo 32), so scale 29 shifts by 31 (sign only) and
+/// scale 30 and the maximum 62 both shift by 0 (4-block
+/// cells, not ever-larger ones). An empty id list is
+/// refused at construction at any in-range scale.
+pub fn checkerboard_biome_at_quart(
+    bedrock_ids: Vec<i32>,
+    scale: i32,
+    quart: [i32; 3],
+) -> Result<i32, BiomeSourceLaneError> {
+    crate::live48::biome_source::BedrockBiomeSource::checkerboard(bedrock_ids, scale)?
+        .sample_quart(quart, &mut crate::live48::biome_source::SampleInputs::none())
+}
+
+/// Whether the candidate End erosion field
+/// (`live48::biome_source::end_erosion_sampler`, Horizon's
+/// `minecraft:end_outer_islands`) is proven to be the vanilla
+/// router `erosion` slot. It is not (no in-repo vanilla
+/// `noise_settings/end` document); re-exported here so the
+/// End diagnostic entry (`dimensions::end_biome_diagnostic`,
+/// calling live48 directly) cannot be mistaken for
+/// vanilla-exact End biomes. The Bedrock wire id is 9
+/// either way.
+pub const VANILLA_END_EROSION_IDENTITY_PROVEN: bool =
+    crate::live48::biome_source::VANILLA_END_EROSION_IDENTITY_PROVEN;
+
+// ---------------------------------------------------------------------
+// Nether multi-noise points (Horizon search, Bedrock ids)
+// ---------------------------------------------------------------------
+
+/// Bedrock nether biome ids (same numbering as
+/// `dimensions.rs` BIOME_HELL / BIOME_SOULSAND_VALLEY /
+/// BIOME_CRIMSON_FOREST / BIOME_WARPED_FOREST /
+/// BIOME_BASALT_DELTAS, and BIOME_THE_END).
+pub const BIOME_NETHER_WASTES: i32 = 8;
+pub const BIOME_THE_END: i32 = 9;
+pub const BIOME_SOUL_SAND_VALLEY: i32 = 178;
+pub const BIOME_CRIMSON_FOREST: i32 = 179;
+pub const BIOME_WARPED_FOREST: i32 = 180;
+pub const BIOME_BASALT_DELTAS: i32 = 181;
+
+/// Bedrock id <-> Java name for the five nether biomes.
+/// Deliberately separate from [`BEDROCK_BIOME_NAMES`]: that
+/// table is the overworld-producible list (it backs the
+/// overworld source's possible-biome reporting), and merging
+/// nether names into it would claim the overworld can
+/// produce them. Derived at compile time from the single
+/// owner `horizon_world::worldgen::biome::BEDROCK_BIOME_IDS`
+/// (G1 integrator: literal duplicate rows deleted; see
+/// `owner_biome_subset`).
+pub static NETHER_BIOME_NAMES: &[(i32, &str)] = &owner_biome_subset::<5>(true);
+
+const fn nether_point(
+    temperature: f32,
+    humidity: f32,
+    offset: f32,
+    biome: i32,
+) -> ParameterPoint {
+    // Vanilla nether preset shape: temperature/humidity points,
+    // every other axis the point 0, plus the preset offset.
+    ParameterPoint {
+        spans: [
+            Span::point(temperature),
+            Span::point(humidity),
+            Span::point(0.0),
+            Span::point(0.0),
+            Span::point(0.0),
+            Span::point(0.0),
+        ],
+        offset,
+        biome,
     }
+}
+
+/// The published vanilla nether preset (temperature, humidity,
+/// offset per biome; Minecraft Wiki, World generation, Nether
+/// table — the same published-table source class as the
+/// overworld bands above, since vendored Horizon carries no
+/// preset list to copy). Audit fix (2026-12-16): soul sand
+/// valley is (0, -0.5), not (-0.5, 0); basalt deltas is
+/// (-0.5, 0) with offset 0.175, not (-0.5, -0.5) offset 0;
+/// warped forest carries offset 0.375, not 0. The offsets are
+/// real fitness penalties (squared, matched against 0), so
+/// warped/basalt lose territory a pure nearest-point search
+/// over the old coordinates gave them.
+static NETHER_POINTS: [ParameterPoint; 5] = [
+    nether_point(0.0, 0.0, 0.0, BIOME_NETHER_WASTES),
+    nether_point(0.0, -0.5, 0.0, BIOME_SOUL_SAND_VALLEY),
+    nether_point(0.4, 0.0, 0.0, BIOME_CRIMSON_FOREST),
+    nether_point(0.0, 0.5, 0.375, BIOME_WARPED_FOREST),
+    nether_point(-0.5, 0.0, 0.175, BIOME_BASALT_DELTAS),
+];
+
+/// The five vanilla nether parameter points (searched
+/// via `live48::biome::BedrockBiomeSource::nether()`).
+pub fn nether_points() -> &'static [ParameterPoint] {
+    &NETHER_POINTS
+}
+
+// G1 integrator: `NetherBiomeSearcher` + the
+// `nether_biome_at_climate` one-shot that lived here are
+// deleted — they were a thin holder over live48's shared
+// nether source, and the sole production caller
+// (`dimensions::nether_biome_at`) now queries
+// `live48::biome::BedrockBiomeSource::nether().searcher()`
+// directly with target `[temp, humidity, 0, 0, 0, 0]`
+// (the preset varies only those two axes; winners resolve
+// through [`NETHER_BIOME_NAMES`] only, validated at source
+// construction, so a search cannot return an unmapped
+// biome and no fallback is substituted). Versus the local
+// f64 Euclidean loop that path replaced: fitness is
+// vanilla's quantized (x10000, truncated) squared distance
+// plus the squared preset offset (warped/basalt), and
+// exact ties keep the previous winner instead of
+// first-in-list — the vanilla multi-noise semantics,
+// pinned by the nether tests below through live48
+// directly.
+
+/// Vanilla overworld `spawn_target` intervals, transcribed
+/// with provenance in `live48::spawn_finder` (datapack.wiki
+/// noise-settings example, cross-checked kore.ayfri.com;
+/// land continentalness from -0.11, ridges away from 0).
+/// Flipped from `None` by group E (2026-12-16): production
+/// spawn search now centres on Horizon's NoiseSpawnFinder
+/// column instead of always `[0, 0]` — fresh worlds and
+/// KV-loaded worlds alike, since `server` only overrides
+/// the computed spawn from NBT level state. Candidate data, not
+/// BDS 1.21.50-verified: a spawn comparison across seeds
+/// plus EXBY's phone join are still owed before claiming
+/// vanilla spawn (spawn_finder header).
+pub const VANILLA_SPAWN_TARGET: Option<&[&[TargetInterval]]> =
+    crate::live48::spawn_finder::FLIPPED_VANILLA_SPAWN_TARGET;
+
+/// Spawn search centre column `[x, z]` from Horizon's
+/// NoiseSpawnFinder via `live48::spawn_finder`, for a
+/// caller-supplied target (`None`/outer-empty = no
+/// target). With no target Horizon answers `[0, 0]`; with
+/// [`VANILLA_SPAWN_TARGET`] it answers the radial-search
+/// column `worldgen::Gen::spawn_point` centres its Bedrock
+/// spiral on (group E flip, 2026-12-16). Degenerate is
+/// not the same as invalid: an inner-empty point
+/// (`Some(&[&])`) is a real target point with fitness
+/// 0 at every column, so the search itself answers the
+/// origin, while an inverted, non-finite or
+/// same-point-duplicated interval errors with
+/// [`SpawnFinderError`] — whole-list, with no partial
+/// search and no `[0, 0]` fallback in this wrapper (the
+/// fallback `worldgen` applies is its own `unwrap_or`).
+/// The same field in different points is legal: that is
+/// the vanilla target's two-point shape. The finder
+/// returns a column only: the spiral's biome allow-list,
+/// height band and Y choice stay Bedrock-side in
+/// `worldgen` (not this lane's file).
+pub fn spawn_search_centre(
+    seed: i64,
+    target: Option<&[&[TargetInterval]]>,
+) -> Result<[i32; 2], SpawnFinderError> {
+    match target {
+        Some(points) if !points.is_empty() => {
+            crate::live48::spawn_finder::spawn_column_for_seed(seed, points)
+        }
+        _ => crate::live48::spawn_finder::spawn_column(&[]),
+    }
+}
+
+/// [`spawn_search_centre`] with [`VANILLA_SPAWN_TARGET`] —
+/// Horizon's NoiseSpawnFinder column for the seed (the
+/// Bedrock spiral/Y fixup stays in `worldgen`).
+pub fn vanilla_spawn_search_centre(
+    seed: i64,
+) -> Result<[i32; 2], SpawnFinderError> {
+    spawn_search_centre(seed, VANILLA_SPAWN_TARGET)
 }
 
 // ---------------------------------------------------------------------
@@ -572,10 +2869,7 @@ fn beach_biome(t: usize) -> i32 {
     }
 }
 
-fn plateau_biome(t: usize, h: usize, pos: bool, slope_t0: bool) -> i32 {
-    if slope_t0 && t == 0 {
-        return slope_biome(t, h, pos);
-    }
+fn plateau_biome(t: usize, h: usize, pos: bool) -> i32 {
     let table: [[(i32, i32); 5]; 5] = [
         [(BIOME_SNOWY_PLAINS, BIOME_ICE_SPIKES),
          (BIOME_MEADOW, BIOME_CHERRY_GROVE),
@@ -649,8 +2943,10 @@ fn shattered_biome(t: usize, h: usize, pos: bool, windswept_savanna: bool) -> i3
     }
 }
 
-/// Biome for one climate-band cell. `cont` is the continentalness
-/// band 0..=6 (mushroom..far-inland), `e` erosion level 0..=6,
+/// Biome for one inland climate-band cell. `cont` is the
+/// continentalness band 3..=6 (coast..far-inland; off-coast bands
+/// 0..=2 are explicit builder boxes in `add_off_coast_biomes`,
+/// not cells), `e` erosion level 0..=6,
 /// `p` PV level 0..=4, `pos` the weirdness sign (the valley slice
 /// counts as positive, matching the builder's variant choice for a
 /// span that crosses zero). Inland category assignment follows the
@@ -658,21 +2954,7 @@ fn shattered_biome(t: usize, h: usize, pos: bool, windswept_savanna: bool) -> i3
 /// round 1's categorical `select_biome` used, now per cell so the
 /// nearest-point search can trade axes off at band boundaries.
 fn cell_biome(t: usize, h: usize, cont: usize, e: usize, p: usize, pos: bool) -> i32 {
-    if cont == 0 {
-        return BIOME_MUSHROOM_FIELDS;
-    }
-    if cont <= 2 {
-        // (ocean, deep ocean) by temperature; no deep warm ocean.
-        let oceans = [
-            (BIOME_FROZEN_OCEAN, BIOME_DEEP_FROZEN_OCEAN),
-            (BIOME_COLD_OCEAN, BIOME_DEEP_COLD_OCEAN),
-            (BIOME_OCEAN, BIOME_DEEP_OCEAN),
-            (BIOME_LUKEWARM_OCEAN, BIOME_DEEP_LUKEWARM_OCEAN),
-            (BIOME_WARM_OCEAN, BIOME_WARM_OCEAN),
-        ];
-        let (ocean, deep) = oceans[t];
-        return if cont == 1 { deep } else { ocean };
-    }
+    debug_assert!((3..7).contains(&cont), "inland bands only, cont={cont}");
     let c = cont - 3; // 0 coast, 1 near, 2 mid, 3 far
     let river = if t == 0 { BIOME_FROZEN_RIVER } else { BIOME_RIVER };
     let middle = |badlands: bool, ws: bool| middle_biome(t, h, pos, badlands, ws);
@@ -712,13 +2994,22 @@ fn cell_biome(t: usize, h: usize, cont: usize, e: usize, p: usize, pos: bool) ->
                 }
             }
         },
-        (0, 2) => slope_biome(t, h, pos),
+        // Mid slice, E=0: coast is middle/badlands, slope starts
+        // at near-inland (published inland table).
+        (0, 2) => match c {
+            0 => middle(true, false),
+            _ => slope_biome(t, h, pos),
+        },
         (1, 2) => match c {
+            // Coast is middle/badlands for every temperature;
+            // the T=0 slope substitution applies near/mid-inland
+            // and at far-inland (slope instead of plateau).
+            0 => middle(true, false),
             3 => {
                 if t == 0 {
                     slope_biome(t, h, pos)
                 } else {
-                    plateau_biome(t, h, pos, false)
+                    plateau_biome(t, h, pos)
                 }
             }
             _ => {
@@ -736,14 +3027,16 @@ fn cell_biome(t: usize, h: usize, cont: usize, e: usize, p: usize, pos: bool) ->
         },
         (1, 3) => match c {
             0 => middle(true, false),
-            3 => slope_biome(t, h, pos),
-            _ => {
+            // Near-inland keeps the T=0 slope substitution, but
+            // mid/far-inland are slope for every temperature.
+            1 => {
                 if t == 0 {
                     slope_biome(t, h, pos)
                 } else {
                     middle(true, false)
                 }
             }
+            _ => slope_biome(t, h, pos),
         },
         (0, _) => peak_biome(t, h, pos),
         (1, _) => match c {
@@ -762,12 +3055,15 @@ fn cell_biome(t: usize, h: usize, cont: usize, e: usize, p: usize, pos: bool) ->
             _ => middle(true, false),
         },
         (2, 2) => match c {
-            3 => plateau_biome(t, h, pos, false),
+            3 => plateau_biome(t, h, pos),
             _ => middle(true, false),
         },
+        // High/peaks E=2: plateau includes the T=0 plateau
+        // biomes; the T=0 slope substitution is E=1 far-inland
+        // only (see (1, 2) above).
         (2, _) => match c {
             0 | 1 => middle(true, false),
-            _ => plateau_biome(t, h, pos, true),
+            _ => plateau_biome(t, h, pos),
         },
         (3, 1) => match c {
             0 => beach_biome(t),
@@ -776,7 +3072,7 @@ fn cell_biome(t: usize, h: usize, cont: usize, e: usize, p: usize, pos: bool) ->
         },
         (3, 2) => middle(true, false),
         (3, _) => match c {
-            3 => plateau_biome(t, h, pos, false),
+            3 => plateau_biome(t, h, pos),
             _ => middle(true, false),
         },
         (4, 1) => match c {
@@ -813,12 +3109,19 @@ fn cell_biome(t: usize, h: usize, cont: usize, e: usize, p: usize, pos: bool) ->
                     beach_biome(t)
                 }
             }
+            // Shattered starts at mid-inland in the mid slice;
+            // near-inland is middle/windswept-savanna, as in the
+            // low and high slices.
+            1 => middle(false, true),
             _ => shattered_biome(t, h, pos, true),
         },
-        (5, _) => match c {
+        (5, 3) => match c {
             0 | 1 => middle(false, true),
             _ => shattered_biome(t, h, pos, true),
         },
+        // Peaks E=5: shattered/windswept-savanna at the coast
+        // too, not middle biomes.
+        (5, _) => shattered_biome(t, h, pos, true),
         (6, 1) => match c {
             0 => beach_biome(t),
             1 => match t {
@@ -842,42 +3145,158 @@ fn cell_biome(t: usize, h: usize, cont: usize, e: usize, p: usize, pos: bool) ->
     }
 }
 
-/// Merge points that are identical except for adjacent spans on one
-/// axis (same biome, same offset). Fitness-preserving; repeat until
-/// stable. Axis order prefers collapsing weirdness/continentalness
-/// first, which is where vanilla's own list merges most.
+/// Whether the inland cell (`cont` band 3..=6, erosion level
+/// `e`, weirdness slice `w`) at temperature band 1 x humidity
+/// band 0 is `dappled_forest` in the bundle. Transcribed from
+/// the bundle's 92 dappled points (46 surface boxes, each at
+/// depth 0 and 1; every one temperature `-0.45..=-0.15`,
+/// humidity `-1.0..=-0.35`, offset 0.0): bit `w` of
+/// `MASKS[cont - 3][e]` is set iff a bundle dappled box covers
+/// that cell's centre. 89 cells in total. The bundle boxes
+/// align with this file's bands except truncated edges
+/// (weirdness 0.2666/0.5666/0.7666/0.9333, erosion -0.7799,
+/// weirdness capped at 1.0), so centre coverage is exact and
+/// no cell is partially covered in a way the centre misses;
+/// merged points then carry this file's band edges, exactly
+/// as for every other generated biome. Weirdness slices with
+/// the same PV level differ (e.g. coast E=0: slices 9 and 11
+/// are dappled, 10 is peaks and 12 is not), which is why this
+/// is keyed by slice, not by PV level/sign like `cell_biome`.
+fn dappled_forest_cell(cont: usize, e: usize, w: usize) -> bool {
+    const MASKS: [[u16; 7]; 4] = [
+        // coast, near-inland, mid-inland, far-inland; E=0..=6
+        [0x0a00, 0x0e00, 0x0e00, 0x0f00, 0x0f00, 0x0b80, 0x0f00],
+        [0x0080, 0x0f80, 0x0f80, 0x0f80, 0x0f80, 0x0b80, 0x0e00],
+        [0x00c0, 0x01c0, 0x0180, 0x0f80, 0x0f80, 0x0080, 0x0e00],
+        [0x00c0, 0x00c0, 0x0080, 0x0180, 0x0f80, 0x0080, 0x0e00],
+    ];
+    debug_assert!((3..7).contains(&cont) && e < 7 && w < 13);
+    MASKS[cont - 3][e] & (1u16 << w) != 0
+}
+
+/// Biome for one inland cell by weirdness slice `w`
+/// (0..=12): the bundle dappled-forest override at
+/// temperature band 1 x humidity band 0 (see
+/// [`dappled_forest_cell`]) on top of the category table
+/// ([`cell_biome`], keyed by the slice's PV level and
+/// sign; the valley slice counts as positive). Single
+/// owner of that composition: point generation and the
+/// cell-centre / merge-equivalence tests all read the
+/// assignment through here, so a future bundle override
+/// cannot land in production while the tests keep
+/// expecting the pre-override table (as happened when
+/// dappled forest landed: both sweeps still expected
+/// `cell_biome` alone and contradicted production).
+fn inland_cell_biome(
+    t: usize,
+    h: usize,
+    cont: usize,
+    e: usize,
+    w: usize,
+) -> i32 {
+    if t == 1 && h == 0 && dappled_forest_cell(cont, e, w) {
+        BIOME_DAPPLED_FOREST
+    } else {
+        cell_biome(t, h, cont, e, PV_LEVEL[w], w >= 6)
+    }
+}
+
+/// Sort key order for one [`merge_adjacent`] axis pass:
+/// biome, offset (`total_cmp`, so `-0.0` sorts before
+/// `+0.0`), then every other axis's `(min, max)` in axis
+/// order, then the merge axis's `min` — deliberately not
+/// its `max` (see [`merge_adjacent`]). Early-exits on the
+/// first deciding field instead of evaluating all twelve
+/// `total_cmp`s per pair (`Ordering::then` evaluates its
+/// argument eagerly, and most pairs already differ on
+/// biome); the resulting order is identical, pinned
+/// against the eager key in
+/// `merge_point_order_matches_eager_key_order`.
+fn merge_point_order(
+    a: &ParameterPoint,
+    b: &ParameterPoint,
+    axis: usize,
+) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    let ord = a.biome.cmp(&b.biome);
+    if ord != Ordering::Equal {
+        return ord;
+    }
+    let ord = a.offset.total_cmp(&b.offset);
+    if ord != Ordering::Equal {
+        return ord;
+    }
+    for k in 0..6 {
+        if k == axis {
+            continue;
+        }
+        let ord = a.spans[k].min.total_cmp(&b.spans[k].min);
+        if ord != Ordering::Equal {
+            return ord;
+        }
+        let ord = a.spans[k].max.total_cmp(&b.spans[k].max);
+        if ord != Ordering::Equal {
+            return ord;
+        }
+    }
+    a.spans[axis].min.total_cmp(&b.spans[axis].min)
+}
+
+/// Merge points that are identical except for touching or
+/// overlapping spans on one axis (same biome, same offset).
+/// Fitness-preserving: for normal (`min <= max`) spans whose
+/// union is one interval, distance to the union is the min of
+/// the distances, so a contained duplicate or a partially
+/// overlapping span collapses into the wider interval instead
+/// of surviving as a redundant index entry (the old
+/// exact-adjacency test left both, and whether the wider span
+/// absorbed its neighbour then depended on input order among
+/// equal sort keys, since the sort key carries the axis `min`
+/// but not its `max`). Inverted spans are never absorbed:
+/// their fitness shape is not an interval union. The
+/// `last.min <= p.min` guard matters because `total_cmp`
+/// sorting splits numerically-equal groups (`-0.0` offset or
+/// span endpoint sorts before `+0.0`, while `==` treats them
+/// as the same group), so the previous output point can start
+/// after `p` even though the spans overlap numerically.
+/// Repeat until stable. Axis order prefers collapsing
+/// weirdness/continentalness first, which is where vanilla's
+/// own list merges most. The generated inland cells are a
+/// partition, so on that input this only ever meets exact
+/// adjacency and the output list is unchanged.
 fn merge_adjacent(points: &mut Vec<ParameterPoint>) {
+    // One scratch buffer for every axis pass and round: after
+    // the swap it holds the drained input Vec, capacity intact,
+    // instead of allocating a fresh full-size Vec per pass.
+    let mut out: Vec<ParameterPoint> = Vec::with_capacity(points.len());
     loop {
         let mut merged_any = false;
         for axis in [AXIS_WEIRDNESS, AXIS_CONTINENTALNESS, AXIS_EROSION, AXIS_HUMIDITY, AXIS_TEMPERATURE] {
-            points.sort_by(|a, b| {
-                a.biome
-                    .cmp(&b.biome)
-                    .then(a.offset.total_cmp(&b.offset))
-                    .then((0..6).filter(|&k| k != axis).fold(
-                        std::cmp::Ordering::Equal,
-                        |ord, k| {
-                            ord.then(a.spans[k].min.total_cmp(&b.spans[k].min))
-                                .then(a.spans[k].max.total_cmp(&b.spans[k].max))
-                        },
-                    ))
-                    .then(a.spans[axis].min.total_cmp(&b.spans[axis].min))
-            });
-            let mut out: Vec<ParameterPoint> = Vec::with_capacity(points.len());
+            points.sort_by(|a, b| merge_point_order(a, b, axis));
+            out.clear();
             for p in points.drain(..) {
                 if let Some(last) = out.last_mut() {
                     let same_elsewhere = last.biome == p.biome
                         && last.offset == p.offset
                         && (0..6).all(|k| k == axis || last.spans[k] == p.spans[k]);
-                    if same_elsewhere && last.spans[axis].max == p.spans[axis].min {
-                        last.spans[axis].max = p.spans[axis].max;
+                    let last_span = last.spans[axis];
+                    let span = p.spans[axis];
+                    if same_elsewhere
+                        && last_span.min <= last_span.max
+                        && span.min <= span.max
+                        && last_span.min <= span.min
+                        && span.min <= last_span.max
+                    {
+                        if span.max > last_span.max {
+                            last.spans[axis].max = span.max;
+                        }
                         merged_any = true;
                         continue;
                     }
                 }
                 out.push(p);
             }
-            *points = out;
+            std::mem::swap(points, &mut out);
         }
         if !merged_any {
             break;
@@ -885,15 +3304,297 @@ fn merge_adjacent(points: &mut Vec<ParameterPoint>) {
     }
 }
 
+/// UNVERIFIED preset offset carried by every builder-form
+/// point below. No vanilla offset values exist in-repo to
+/// transcribe (see module docs, wave-2 audit), so this stays
+/// 0.0 — unverified against vanilla's merged list, NOT a
+/// claim that vanilla's offsets are all 0, and not a value
+/// to tune by feel: any nonzero replacement without a cited
+/// transcribed source is an invented vanilla value. The
+/// coupling to [`VANILLA_OFFSETS_TRANSCRIBED`] is enforced
+/// at compile time here and over the finished point list by
+/// [`preset_offsets_match_honesty_flag`] (called from
+/// `build_overworld_points`), so the labelling cannot drift
+/// from the data silently.
+const BUILDER_OFFSET: f32 = 0.0;
+
+// While offsets are untranscribed the constant must be
+// exactly +0.0 (bit pattern, so -0.0 does not pass).
+const _: () = assert!(
+    VANILLA_OFFSETS_TRANSCRIBED || BUILDER_OFFSET.to_bits() == 0
+);
+
+/// Citation of the lawful source the overworld offsets were
+/// transcribed from, once they are. `None` today: no vanilla
+/// preset/offset list exists in-repo (see module docs), so
+/// there is nothing lawful to cite and nothing transcribed.
+const OFFSET_TRANSCRIPTION_EVIDENCE: Option<&str> = None;
+
+/// Whether an offsets-transcribed claim carries evidence: a
+/// `true` claim requires a non-blank citation; a `false`
+/// claim requires none. This checks only that a citation is
+/// present, never that it is correct — correctness is the
+/// point-for-point transcription test a real landing must
+/// add. `const fn` so the compile-time pin below and the
+/// test beside it judge by one definition.
+const fn offset_flag_has_evidence(
+    offsets_transcribed: bool,
+    evidence: Option<&str>,
+) -> bool {
+    match evidence {
+        Some(citation) => {
+            let bytes = citation.as_bytes();
+            let mut i = 0;
+            while i < bytes.len() {
+                if !matches!(bytes[i], b' ' | b'\t' | b'\n' | b'\r') {
+                    return true;
+                }
+                i += 1;
+            }
+            !offsets_transcribed
+        }
+        None => !offsets_transcribed,
+    }
+}
+
+// Evidence coupling, compile time: flipping the origin flag
+// in `live48::biome_source` to `true` without citing a
+// transcribed source here does not compile. Synthetic
+// citations below pin the truth table only; none of them is
+// vanilla evidence.
+const _: () = assert!(offset_flag_has_evidence(
+    VANILLA_OFFSETS_TRANSCRIBED,
+    OFFSET_TRANSCRIPTION_EVIDENCE
+));
+const _: () = assert!(!offset_flag_has_evidence(true, None));
+const _: () = assert!(!offset_flag_has_evidence(true, Some("")));
+const _: () = assert!(!offset_flag_has_evidence(true, Some(" \t")));
+const _: () = assert!(offset_flag_has_evidence(
+    true,
+    Some("cited-source")
+));
+const _: () = assert!(offset_flag_has_evidence(false, None));
+
+// Current-state pin, also compile time, at the point-list
+// owner: offsets untranscribed, no evidence cited, and
+// `BUILDER_OFFSET` exactly +0.0. The assert above alone
+// would let a flag flip plus an invented citation relabel
+// this same all-zero list; this pin makes any flip break
+// compilation until a real transcription deliberately
+// replaces it in the same change that (a) cites the lawful
+// source in `OFFSET_TRANSCRIPTION_EVIDENCE`, (b) lands the
+// transcribed values with a point-for-point test, and
+// (c) updates the preset provenance pin in
+// `live48::biome` (its preset flag is private there, so
+// not mirrored here — a second copy could drift; its
+// preset => offsets assert means this pin also blocks a
+// preset-only flip).
+const _: () = assert!(
+    !VANILLA_OFFSETS_TRANSCRIBED
+        && matches!(OFFSET_TRANSCRIPTION_EVIDENCE, None)
+        && BUILDER_OFFSET.to_bits() == 0
+);
+
+#[cfg(all(test, feature = "core-tests"))]
+mod offset_flag_guard_tests {
+    use super::*;
+
+    #[test]
+    fn unverified_offset_state_is_pinned() {
+        // Runtime half of the compile-time pins above: the
+        // unverified state itself, and every point actually
+        // searched carrying exactly +0.0 under it.
+        assert!(!VANILLA_OFFSETS_TRANSCRIBED);
+        assert!(OFFSET_TRANSCRIPTION_EVIDENCE.is_none());
+        assert_eq!(BUILDER_OFFSET.to_bits(), 0);
+        assert!(overworld_points()
+            .iter()
+            .all(|p| p.offset.to_bits() == 0));
+        // Evidence truth table (synthetic citations only,
+        // NOT vanilla data): a `true` claim with no or a
+        // blank citation is exactly the accidental flip
+        // this guard exists to reject.
+        assert!(offset_flag_has_evidence(false, None));
+        assert!(!offset_flag_has_evidence(true, None));
+        assert!(!offset_flag_has_evidence(true, Some("")));
+        assert!(!offset_flag_has_evidence(true, Some(" \t")));
+        assert!(offset_flag_has_evidence(
+            true,
+            Some("cited-source")
+        ));
+    }
+}
+
+/// Whether a finished overworld point list's offsets match
+/// their honesty labelling: non-empty, every offset finite
+/// and in the datapack codec's `[0, 1]` range, and — while
+/// [`VANILLA_OFFSETS_TRANSCRIBED`] is `false` — every offset
+/// exactly `+0.0` by bit pattern. This deliberately does
+/// NOT validate against vanilla (no vanilla offset list
+/// exists in-repo to validate against); it only guarantees
+/// no invented nonzero offset can hide under the
+/// unverified label. If real offsets are ever transcribed,
+/// flipping the flag relaxes the `+0.0` requirement and
+/// the range/finiteness checks remain.
+fn preset_offsets_match_honesty_flag(
+    points: &[ParameterPoint],
+) -> bool {
+    !points.is_empty()
+        && points.iter().all(|p| {
+            p.offset.is_finite()
+                && (0.0..=1.0).contains(&p.offset)
+                && (VANILLA_OFFSETS_TRANSCRIBED
+                    || p.offset.to_bits() == 0)
+        })
+}
+
+/// Builder-form point insertion: `thcew` is
+/// [temperature, humidity, continentalness, erosion, weirdness];
+/// the depth span is supplied by the surface/underground/bottom
+/// wrappers, mirroring vanilla `OverworldBiomeBuilder`.
+fn add_biome(
+    points: &mut Vec<ParameterPoint>,
+    thcew: [Span; 5],
+    depth: Span,
+    offset: f32,
+    biome: i32,
+) {
+    points.push(ParameterPoint {
+        spans: [thcew[0], thcew[1], thcew[2], thcew[3], depth, thcew[4]],
+        offset,
+        biome,
+    });
+}
+
+/// Vanilla `addSurfaceBiome`: the same box at depth point 0 and
+/// depth point 1, so the surface biome keeps competing
+/// underground against the cave points.
+fn add_surface_biome(
+    points: &mut Vec<ParameterPoint>,
+    thcew: [Span; 5],
+    offset: f32,
+    biome: i32,
+) {
+    add_biome(points, thcew, Span::point(0.0), offset, biome);
+    add_biome(points, thcew, Span::point(1.0), offset, biome);
+}
+
+/// Vanilla `addUndergroundBiome`: depth span 0.2..=0.9.
+fn add_underground_biome(
+    points: &mut Vec<ParameterPoint>,
+    thcew: [Span; 5],
+    offset: f32,
+    biome: i32,
+) {
+    add_biome(points, thcew, Span::new(0.2, 0.9), offset, biome);
+}
+
+/// Vanilla `addBottomBiome`: depth point 1.1.
+fn add_bottom_biome(
+    points: &mut Vec<ParameterPoint>,
+    thcew: [Span; 5],
+    offset: f32,
+    biome: i32,
+) {
+    add_biome(points, thcew, Span::point(1.1), offset, biome);
+}
+
+/// The single real bundle parameter point for sulfur caves,
+/// built through the vanilla `addUndergroundBiome` shape:
+/// temperature/humidity full, continentalness `-0.19..=0.55`,
+/// erosion `0.45..=1.0`, weirdness `-1.1..=-0.85`, and the
+/// underground depth span `0.2..=0.9` the wrapper supplies
+/// (matching the bundle point's depth exactly). The bundle
+/// point's offset is 0.0, so [`BUILDER_OFFSET`] is its real
+/// offset, not merely the unverified builder constant.
+/// Wired into `build_overworld_points` with
+/// [`BIOME_SULFUR_CAVES`] (194, the bundle `geyser_biomes`
+/// `bedrock_id`, also in the owner table and
+/// [`BEDROCK_DEFINITION_BIOMES`]); the caller-supplied
+/// `biome` only lets the test pin the box shape directly.
+/// Built directly as a `const fn` (like `nether_point`)
+/// instead of pushing into a one-element `Vec` through
+/// `add_underground_biome` and copying it back out: that
+/// heap-allocated on every call for a fixed box whose
+/// depth span (`0.2..=0.9`) is written out below.
+pub const fn sulfur_caves_parameter_point(biome: i32) -> ParameterPoint {
+    ParameterPoint {
+        spans: [
+            Span::full(),
+            Span::full(),
+            Span::new(-0.19, 0.55),
+            Span::new(0.45, 1.0),
+            Span::new(0.2, 0.9),
+            Span::new(-1.1, -0.85),
+        ],
+        offset: BUILDER_OFFSET,
+        biome,
+    }
+}
+
+/// Off-coast biomes as explicit builder boxes (full humidity,
+/// erosion and weirdness spans: `Span::full` = -1.0..=1.0, not
+/// the +-1.5 merged-cell weirdness union), not enumerated
+/// cells: mushroom fields, then (deep ocean, ocean) per
+/// temperature band. There is no deep warm ocean, so the
+/// hottest band is one warm-ocean box spanning both ocean
+/// continentalness bands.
+fn add_off_coast_biomes(points: &mut Vec<ParameterPoint>) {
+    let full = Span::full();
+    add_surface_biome(
+        points,
+        [full, full, CONTINENTALNESS[0], full, full],
+        BUILDER_OFFSET,
+        BIOME_MUSHROOM_FIELDS,
+    );
+    // (ocean, deep ocean) by temperature band.
+    let oceans = [
+        (BIOME_FROZEN_OCEAN, BIOME_DEEP_FROZEN_OCEAN),
+        (BIOME_COLD_OCEAN, BIOME_DEEP_COLD_OCEAN),
+        (BIOME_OCEAN, BIOME_DEEP_OCEAN),
+        (BIOME_LUKEWARM_OCEAN, BIOME_DEEP_LUKEWARM_OCEAN),
+    ];
+    for (t, (ocean, deep)) in oceans.iter().enumerate() {
+        add_surface_biome(
+            points,
+            [TEMPERATURES[t], full, CONTINENTALNESS[1], full, full],
+            BUILDER_OFFSET,
+            *deep,
+        );
+        add_surface_biome(
+            points,
+            [TEMPERATURES[t], full, CONTINENTALNESS[2], full, full],
+            BUILDER_OFFSET,
+            *ocean,
+        );
+    }
+    add_surface_biome(
+        points,
+        [
+            TEMPERATURES[4],
+            full,
+            Span::new(CONTINENTALNESS[1].min, CONTINENTALNESS[2].max),
+            full,
+            full,
+        ],
+        BUILDER_OFFSET,
+        BIOME_WARM_OCEAN,
+    );
+}
+
 fn build_overworld_points() -> Vec<ParameterPoint> {
-    // Surface cells at depth 0.
+    let mut points: Vec<ParameterPoint> = Vec::new();
+    add_off_coast_biomes(&mut points);
+
+    // Inland surface cells (continentalness bands coast..far) at
+    // depth 0, merged along adjacent spans, then emitted through
+    // the builder surface wrapper (depth points 0 and 1).
     let mut surface: Vec<ParameterPoint> = Vec::new();
     for t in 0..5 {
         for h in 0..5 {
-            for cont in 0..7 {
+            for cont in 3..7 {
                 for e in 0..7 {
-                    for (w, &p) in PV_LEVEL.iter().enumerate() {
-                        let pos = w >= 6; // valley slice counts as W>0
+                    for w in 0..PV_LEVEL.len() {
                         surface.push(ParameterPoint {
                             spans: [
                                 TEMPERATURES[t],
@@ -903,8 +3604,11 @@ fn build_overworld_points() -> Vec<ParameterPoint> {
                                 Span::point(0.0),
                                 WEIRDNESS[w],
                             ],
-                            offset: 0.0,
-                            biome: cell_biome(t, h, cont, e, p, pos),
+                            offset: BUILDER_OFFSET,
+                            // Category table plus the bundle
+                            // dappled-forest override, via the
+                            // single owner `inland_cell_biome`.
+                            biome: inland_cell_biome(t, h, cont, e, w),
                         });
                     }
                 }
@@ -912,32 +3616,54 @@ fn build_overworld_points() -> Vec<ParameterPoint> {
         }
     }
     merge_adjacent(&mut surface);
-
-    let mut points = surface.clone();
-    // Second surface copy at depth 1.0, so the surface biome keeps
-    // competing underground against the cave points.
     for p in &surface {
-        let mut q = *p;
-        q.spans[AXIS_DEPTH] = Span::point(1.0);
-        points.push(q);
+        add_surface_biome(
+            &mut points,
+            [
+                p.spans[AXIS_TEMPERATURE],
+                p.spans[AXIS_HUMIDITY],
+                p.spans[AXIS_CONTINENTALNESS],
+                p.spans[AXIS_EROSION],
+                p.spans[AXIS_WEIRDNESS],
+            ],
+            p.offset,
+            p.biome,
+        );
     }
-    // Cave biomes.
+
+    // Cave biomes through the underground/bottom wrappers.
     let full = Span::full();
-    points.push(ParameterPoint {
-        spans: [full, Span::new(0.7, 1.0), full, full, Span::new(0.2, 0.9), full],
-        offset: 0.0,
-        biome: BIOME_LUSH_CAVES,
-    });
-    points.push(ParameterPoint {
-        spans: [full, full, Span::new(0.8, 1.0), full, Span::new(0.2, 0.9), full],
-        offset: 0.0,
-        biome: BIOME_DRIPSTONE_CAVES,
-    });
-    points.push(ParameterPoint {
-        spans: [full, full, full, Span::new(-1.0, -0.375), Span::point(1.1), full],
-        offset: 0.0,
-        biome: BIOME_DEEP_DARK,
-    });
+    add_underground_biome(
+        &mut points,
+        [full, Span::new(0.7, 1.0), full, full, full],
+        BUILDER_OFFSET,
+        BIOME_LUSH_CAVES,
+    );
+    add_underground_biome(
+        &mut points,
+        [full, full, Span::new(0.8, 1.0), full, full],
+        BUILDER_OFFSET,
+        BIOME_DRIPSTONE_CAVES,
+    );
+    add_bottom_biome(
+        &mut points,
+        [full, full, full, Span::new(-1.0, -0.375), full],
+        BUILDER_OFFSET,
+        BIOME_DEEP_DARK,
+    );
+    // Sulfur caves: the bundle's single underground point,
+    // verbatim (see `sulfur_caves_parameter_point`).
+    points.push(sulfur_caves_parameter_point(BIOME_SULFUR_CAVES));
+    // Fail closed on the honesty labelling (see
+    // `preset_offsets_match_honesty_flag`): an invented
+    // nonzero offset under VANILLA_OFFSETS_TRANSCRIBED =
+    // false must never reach the searcher.
+    assert!(
+        preset_offsets_match_honesty_flag(&points),
+        "overworld preset offsets do not match their \
+         honesty labelling (unverified offsets must stay \
+         exactly +0.0 until transcribed)"
+    );
     points
 }
 
@@ -947,13 +3673,40 @@ pub fn overworld_points() -> &'static [ParameterPoint] {
     POINTS.get_or_init(build_overworld_points)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "core-tests"))]
 mod tests {
     use super::*;
     use std::collections::HashSet;
 
     fn biome(climate: [f64; 6]) -> i32 {
         biome_at_climate(climate)
+    }
+
+    // Nether tests query live48 directly (the
+    // `biome_params::NetherBiomeSearcher` holder is
+    // deleted; `dimensions::nether_biome_at` is the
+    // production caller). `expect` preserves the
+    // holder's panic-on-corrupt-sample contract the
+    // rejection pins below assert.
+    fn nether_searcher(
+    ) -> crate::live48::biome::BedrockBiomeSearcher<'static> {
+        crate::live48::biome::BedrockBiomeSource::nether()
+            .searcher()
+    }
+    fn nether_find(
+        searcher: &mut crate::live48::biome::BedrockBiomeSearcher<'_>,
+        temperature: f64, humidity: f64,
+    ) -> i32 {
+        searcher
+            .find_climate(
+                [temperature, humidity, 0.0, 0.0, 0.0, 0.0])
+            .expect("nether climate within fitness bound")
+    }
+    fn nether_biome_at_climate(
+        temperature: f64, humidity: f64,
+    ) -> i32 {
+        nether_find(
+            &mut nether_searcher(), temperature, humidity)
     }
 
     #[test]
@@ -1035,6 +3788,468 @@ mod tests {
     }
 
     #[test]
+    fn inland_category_audit_cells() {
+        // Cell centres from the published inland table (erosion x
+        // PV x continentalness), depth 0. Each case distinguishes
+        // the audited category from the one previously assigned.
+        // E=0 mid coast: middle (savanna), not slope (savanna
+        // plateau). T=3 H=0, coast, E=0, mid W<0.
+        assert_eq!(biome([0.375, -0.675, -0.15, -0.89, 0.0, -0.333]),
+                   BIOME_SAVANNA);
+        // E=1 mid coast T=0: middle (snowy plains), not slope
+        // (snowy slopes). T=0 H=0, coast, E=1, mid W<0.
+        assert_eq!(biome([-0.725, -0.675, -0.15, -0.5775, 0.0, -0.333]),
+                   BIOME_SNOWY_PLAINS);
+        // E=1 high mid-inland: slope for every temperature
+        // (savanna plateau), not middle (savanna). T=3 H=0,
+        // mid-inland, E=1, high W<0.
+        assert_eq!(biome([0.375, -0.675, 0.165, -0.5775, 0.0, -0.483]),
+                   BIOME_SAVANNA_PLATEAU);
+        // E=2 high mid-inland T=0: plateau (snowy plains), not
+        // slope (snowy slopes). T=0 H=0, mid-inland, E=2, high W<0.
+        assert_eq!(biome([-0.725, -0.675, 0.165, -0.2975, 0.0, -0.483]),
+                   BIOME_SNOWY_PLAINS);
+        // E=5 mid near-inland: middle (snowy plains), not
+        // shattered (windswept hills). T=0 H=2, near-inland,
+        // E=5, mid W<0; shattered still wins at mid-inland.
+        // (Vanilla middle table T=0 H=2 is snowy plains for
+        // W<0; snowy taiga is its W>0 variant.)
+        assert_eq!(biome([-0.725, 0.0, -0.04, 0.5, 0.0, -0.333]),
+                   BIOME_SNOWY_PLAINS);
+        assert_eq!(biome([-0.725, 0.0, 0.165, 0.5, 0.0, -0.333]),
+                   BIOME_WINDSWEPT_HILLS);
+        // E=5 peaks coast and near-inland: shattered (windswept
+        // hills), not middle (snowy plains). T=0 H=2, E=5,
+        // peaks W<0.
+        assert_eq!(biome([-0.725, 0.0, -0.15, 0.5, 0.0, -0.667]),
+                   BIOME_WINDSWEPT_HILLS);
+        assert_eq!(biome([-0.725, 0.0, -0.04, 0.5, 0.0, -0.667]),
+                   BIOME_WINDSWEPT_HILLS);
+    }
+
+    #[test]
+    fn climate_point_list_audit_invariants() {
+        // Band arrays are contiguous (each max is the next min),
+        // matching the Horizon climate-debug band maxima.
+        for bands in [&TEMPERATURES[..], &HUMIDITIES[..],
+                      &CONTINENTALNESS[..], &EROSIONS[..],
+                      &WEIRDNESS[..]] {
+            for pair in bands.windows(2) {
+                assert_eq!(pair[0].max, pair[1].min);
+                assert!(pair[0].min < pair[0].max);
+            }
+        }
+        // PV level of each weirdness slice centre follows
+        // peaks_and_valleys, except the outermost slices, which
+        // the builder's slice table classes as mid even though
+        // PV falls back toward low beyond |w| = 0.9333.
+        for (w, &level) in WEIRDNESS.iter().zip(PV_LEVEL.iter()) {
+            if w.max <= -0.93333334 || w.min >= 0.93333334 {
+                assert_eq!(level, 2, "outermost slice {w:?}");
+                continue;
+            }
+            let pv = peaks_and_valleys(((w.min + w.max) / 2.0) as f64);
+            let expected = if pv < -0.85 {
+                0
+            } else if pv < -0.2 {
+                1
+            } else if pv < 0.2 {
+                2
+            } else if pv < 0.7 {
+                3
+            } else {
+                4
+            };
+            assert_eq!(level, expected, "slice {w:?} pv {pv}");
+        }
+        let pts = overworld_points();
+        // Every offset is 0 and every span stays inside the
+        // builder caps for its axis.
+        let caps = [(-1.0, 1.0), (-1.0, 1.0), (-1.2, 1.0),
+                    (-1.0, 1.0), (0.0, 1.1), (-1.5, 1.5)];
+        for p in pts {
+            assert_eq!(p.offset, 0.0, "{p:?}");
+            for (axis, s) in p.spans.iter().enumerate() {
+                assert!(s.min >= caps[axis].0 && s.max <= caps[axis].1,
+                        "axis {axis} {p:?}");
+            }
+        }
+        // Depth structure: surface copies pair up at depth 0 and
+        // 1, and exactly four cave points carry the builder's
+        // underground/bottom spans.
+        let at_depth = |min: f32, max: f32| {
+            pts.iter()
+                .filter(|p| p.spans[AXIS_DEPTH] == Span::new(min, max))
+                .count()
+        };
+        assert_eq!(at_depth(0.0, 0.0), at_depth(1.0, 1.0));
+        assert!(at_depth(0.0, 0.0) > 0);
+        let cave: Vec<&ParameterPoint> = pts
+            .iter()
+            .filter(|p| is_cave_biome(p.biome))
+            .collect();
+        assert_eq!(cave.len(), 4);
+        for p in cave {
+            match p.biome {
+                BIOME_LUSH_CAVES => {
+                    assert_eq!(p.spans[AXIS_HUMIDITY], Span::new(0.7, 1.0));
+                    assert_eq!(p.spans[AXIS_DEPTH], Span::new(0.2, 0.9));
+                }
+                BIOME_DRIPSTONE_CAVES => {
+                    assert_eq!(p.spans[AXIS_CONTINENTALNESS],
+                               Span::new(0.8, 1.0));
+                    assert_eq!(p.spans[AXIS_DEPTH], Span::new(0.2, 0.9));
+                }
+                BIOME_SULFUR_CAVES => {
+                    assert_eq!(p.spans[AXIS_CONTINENTALNESS],
+                               Span::new(-0.19, 0.55));
+                    assert_eq!(p.spans[AXIS_EROSION],
+                               Span::new(0.45, 1.0));
+                    assert_eq!(p.spans[AXIS_DEPTH], Span::new(0.2, 0.9));
+                    assert_eq!(p.spans[AXIS_WEIRDNESS],
+                               Span::new(-1.1, -0.85));
+                }
+                _ => {
+                    assert_eq!(p.biome, BIOME_DEEP_DARK);
+                    assert_eq!(p.spans[AXIS_EROSION],
+                               Span::new(-1.0, -0.375));
+                    assert_eq!(p.spans[AXIS_DEPTH], Span::point(1.1));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn point_list_partition_and_cell_centre_coverage() {
+        // The generated list is a partition, not a pile of
+        // overlapping claims: no two points share a quantized
+        // box (an identical box under two biomes would make
+        // the winner a pure tie-order accident), and the
+        // surface copies at depth 0 and 1 pair up as exact
+        // multisets of (other axes, offset, biome), not
+        // merely equal counts.
+        let pts = overworld_points();
+        let box_key = |p: &ParameterPoint| -> Vec<i64> {
+            p.spans
+                .iter()
+                .flat_map(|s| [quantize_coord(s.min), quantize_coord(s.max)])
+                .chain([quantize_coord(p.offset)])
+                .collect()
+        };
+        let mut boxes: Vec<Vec<i64>> = pts.iter().map(box_key).collect();
+        boxes.sort();
+        assert!(
+            boxes.windows(2).all(|pair| pair[0] != pair[1]),
+            "duplicate quantized parameter box"
+        );
+        let surface_copy = |depth: f32| -> Vec<Vec<i64>> {
+            let mut keys: Vec<Vec<i64>> = pts
+                .iter()
+                .filter(|p| p.spans[AXIS_DEPTH] == Span::point(depth))
+                .map(|p| {
+                    let mut key = box_key(p);
+                    // Drop the depth span (axis 4 -> lanes 8, 9).
+                    key.drain(8..10);
+                    key.push(p.biome as i64);
+                    key
+                })
+                .collect();
+            keys.sort();
+            keys
+        };
+        assert_eq!(surface_copy(0.0), surface_copy(1.0));
+        assert!(!surface_copy(0.0).is_empty());
+
+        // Every inland cell centre is won at fitness 0 by
+        // exactly the biome `inland_cell_biome` assigns it
+        // (category table plus the bundle dappled-forest
+        // override -- expecting `cell_biome` alone here
+        // contradicted production on the 89 dappled cells),
+        // through the production searcher (previous-result state
+        // active across the sweep): merging must not have
+        // moved, dropped, or shadowed any cell, and no cave
+        // or off-coast point may intrude at depth 0.
+        let centre = |s: Span| ((s.min + s.max) / 2.0) as f64;
+        let mut searcher = BiomeSearcher::overworld();
+        for t in 0..5 {
+            for h in 0..5 {
+                for cont in 3..7 {
+                    for e in 0..7 {
+                        for w in 0..PV_LEVEL.len() {
+                            let climate = [
+                                centre(TEMPERATURES[t]),
+                                centre(HUMIDITIES[h]),
+                                centre(CONTINENTALNESS[cont]),
+                                centre(EROSIONS[e]),
+                                0.0,
+                                centre(WEIRDNESS[w]),
+                            ];
+                            let (biome, fitness, _) =
+                                searcher.find(&TargetPoint::new(climate));
+                            assert_eq!(fitness, 0, "cell {climate:?}");
+                            assert_eq!(
+                                biome,
+                                inland_cell_biome(t, h, cont, e, w),
+                                "cell t={t} h={h} cont={cont} e={e} w={w}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        // Off-coast box centres likewise: mushroom, then
+        // (deep, ocean) per temperature band, warm ocean
+        // spanning both ocean bands at the hottest band.
+        let oceans = [
+            (BIOME_FROZEN_OCEAN, BIOME_DEEP_FROZEN_OCEAN),
+            (BIOME_COLD_OCEAN, BIOME_DEEP_COLD_OCEAN),
+            (BIOME_OCEAN, BIOME_DEEP_OCEAN),
+            (BIOME_LUKEWARM_OCEAN, BIOME_DEEP_LUKEWARM_OCEAN),
+        ];
+        let mut off_coast = vec![(
+            [0.0, 0.0, centre(CONTINENTALNESS[0]), 0.0, 0.0, 0.0],
+            BIOME_MUSHROOM_FIELDS,
+        )];
+        for (t, (ocean, deep)) in oceans.iter().enumerate() {
+            off_coast.push((
+                [centre(TEMPERATURES[t]), 0.0,
+                 centre(CONTINENTALNESS[1]), 0.0, 0.0, 0.0],
+                *deep,
+            ));
+            off_coast.push((
+                [centre(TEMPERATURES[t]), 0.0,
+                 centre(CONTINENTALNESS[2]), 0.0, 0.0, 0.0],
+                *ocean,
+            ));
+        }
+        off_coast.push((
+            [centre(TEMPERATURES[4]), 0.0,
+             centre(CONTINENTALNESS[1]), 0.0, 0.0, 0.0],
+            BIOME_WARM_OCEAN,
+        ));
+        off_coast.push((
+            [centre(TEMPERATURES[4]), 0.0,
+             centre(CONTINENTALNESS[2]), 0.0, 0.0, 0.0],
+            BIOME_WARM_OCEAN,
+        ));
+        for (climate, expected) in off_coast {
+            let (biome, fitness, _) =
+                searcher.find(&TargetPoint::new(climate));
+            assert_eq!((biome, fitness), (expected, 0), "{climate:?}");
+        }
+
+        // Name tables: ids and names unique within each
+        // table, disjoint across overworld/nether, and the
+        // End id in neither (it is not overworld- or
+        // nether-producible; see the table docs).
+        let mut ids = HashSet::new();
+        let mut names = HashSet::new();
+        for (id, name) in BEDROCK_BIOME_NAMES.iter()
+            .chain(NETHER_BIOME_NAMES.iter())
+        {
+            assert!(ids.insert(*id), "duplicate biome id {id}");
+            assert!(names.insert(*name), "duplicate biome name {name}");
+        }
+        assert!(!ids.contains(&BIOME_THE_END));
+        assert_eq!(ids.len(),
+                   BEDROCK_BIOME_NAMES.len() + NETHER_BIOME_NAMES.len());
+    }
+
+    #[test]
+    fn band_edges_match_horizon_climate_debug() {
+        // Exact band edges, not just contiguity: temperature /
+        // humidity / erosion maxima and the continentalness
+        // range maxima are the values Horizon's vendored
+        // `climate::debug` carries for
+        // `OverworldBiomeBuilder`'s parameter arrays
+        // (crates/horizon-world/src/worldgen/climate/debug.rs,
+        // re-checked 2026-12-16). If either side drifts, the
+        // generated point list and Horizon's F3 band naming
+        // would silently disagree at the edges.
+        let maxima = |bands: &[Span]| -> Vec<f32> {
+            bands.iter().map(|s| s.max).collect()
+        };
+        assert_eq!(maxima(&TEMPERATURES),
+                   [-0.45, -0.15, 0.2, 0.55, 1.0]);
+        assert_eq!(maxima(&HUMIDITIES),
+                   [-0.35, -0.1, 0.1, 0.3, 1.0]);
+        assert_eq!(maxima(&EROSIONS),
+                   [-0.78, -0.375, -0.2225, 0.05, 0.45, 0.55, 1.0]);
+        // Horizon debug names six continentalness ranges
+        // (mushroom..mid-inland); far-inland is everything
+        // past 0.3, capped here at the builder's 1.0.
+        assert_eq!(maxima(&CONTINENTALNESS),
+                   [-1.05, -0.455, -0.19, -0.11, 0.03, 0.3, 1.0]);
+        // Lower caps: mushroom continentalness starts at
+        // -1.2, every other band axis at -1.0.
+        assert_eq!(CONTINENTALNESS[0].min, -1.2);
+        assert_eq!(TEMPERATURES[0].min, -1.0);
+        assert_eq!(HUMIDITIES[0].min, -1.0);
+        assert_eq!(EROSIONS[0].min, -1.0);
+        // Weirdness slice edges are the PV band crossings
+        // Horizon's debug naming compares against
+        // (peaks_and_valleys at 0.05/0.26666668/0.4/
+        // 0.56666666, plus the outer 0.7666667/0.93333334
+        // slice cuts), symmetric on both signs.
+        let edges: Vec<f32> =
+            WEIRDNESS.iter().map(|s| s.max).collect();
+        assert_eq!(edges, [-0.93333334, -0.7666667, -0.56666666,
+                           -0.4, -0.26666668, -0.05, 0.05,
+                           0.26666668, 0.4, 0.56666666,
+                           0.7666667, 0.93333334, 1.5]);
+        assert_eq!(WEIRDNESS[0].min, -1.5);
+    }
+
+    #[test]
+    fn builder_form_off_coast_boxes_and_offsets() {
+        // Explicit off-coast boxes: 10 per surface depth copy
+        // (mushroom + 4x(deep+ocean) + warm), identified by a
+        // continentalness span ending at or below the coast
+        // band's minimum (-0.19); no inland point qualifies.
+        let pts = overworld_points();
+        let off_coast: Vec<&ParameterPoint> = pts
+            .iter()
+            .filter(|p| p.spans[AXIS_CONTINENTALNESS].max <= -0.19)
+            .collect();
+        assert_eq!(off_coast.len(), 20);
+        for depth in [0.0, 1.0] {
+            assert_eq!(
+                off_coast
+                    .iter()
+                    .filter(|p| p.spans[AXIS_DEPTH] == Span::point(depth))
+                    .count(),
+                10,
+                "depth {depth}"
+            );
+        }
+        // Every off-coast box (mushroom + all oceans, warm
+        // included) carries vanilla full-range weirdness
+        // +-1.0, not the +-1.5 merged-cell union.
+        for p in &off_coast {
+            assert_eq!(
+                p.spans[AXIS_WEIRDNESS],
+                Span::new(-1.0, 1.0),
+                "off-coast biome {} weirdness",
+                p.biome
+            );
+        }
+        // Mushroom fields: full temperature/humidity/erosion,
+        // mushroom continentalness, full weirdness +-1.0.
+        let mushroom: Vec<&&ParameterPoint> = off_coast
+            .iter()
+            .filter(|p| p.biome == BIOME_MUSHROOM_FIELDS)
+            .collect();
+        assert_eq!(mushroom.len(), 2);
+        for p in mushroom {
+            assert_eq!(p.spans[AXIS_TEMPERATURE], Span::full());
+            assert_eq!(p.spans[AXIS_HUMIDITY], Span::full());
+            assert_eq!(p.spans[AXIS_CONTINENTALNESS], CONTINENTALNESS[0]);
+            assert_eq!(p.spans[AXIS_EROSION], Span::full());
+            assert_eq!(p.spans[AXIS_WEIRDNESS], Span::full());
+        }
+        // No deep warm ocean: one warm-ocean box per depth copy
+        // spanning both ocean continentalness bands.
+        let warm: Vec<&&ParameterPoint> = off_coast
+            .iter()
+            .filter(|p| p.biome == BIOME_WARM_OCEAN)
+            .collect();
+        assert_eq!(warm.len(), 2);
+        for p in warm {
+            assert_eq!(p.spans[AXIS_TEMPERATURE], TEMPERATURES[4]);
+            assert_eq!(
+                p.spans[AXIS_CONTINENTALNESS],
+                Span::new(CONTINENTALNESS[1].min, CONTINENTALNESS[2].max)
+            );
+        }
+        // Every point carries the builder offset constant; no
+        // vanilla offset values exist in-repo to transcribe, so
+        // this pins the current unverified 0.0 rather than
+        // claiming vanilla's offsets are all zero.
+        assert!(pts.iter().all(|p| p.offset == BUILDER_OFFSET));
+        assert_eq!(BUILDER_OFFSET, 0.0);
+    }
+
+    #[test]
+    fn builder_offset_honesty_pin() {
+        // BUILDER_OFFSET honesty (audit continuation,
+        // 2026-12-16): no overworld preset/offset data exists
+        // in-repo, so the offset stays the unverified 0.0 and
+        // the transcription flag stays false. If real vanilla
+        // offsets are ever transcribed, this pin must be
+        // updated in the same change that flips the flag —
+        // never flipped alone.
+        assert!(!VANILLA_OFFSETS_TRANSCRIBED);
+        assert_eq!(BUILDER_OFFSET, 0.0);
+        assert!(overworld_points()
+            .iter()
+            .all(|p| p.offset == BUILDER_OFFSET));
+        // The nether preset's published offsets (warped
+        // 0.375, basalt 0.175, rest 0) are a separate fact
+        // from the unverified overworld offset above; the
+        // exact five points are pinned in
+        // `nether_points_search_through_horizon_multi_noise`.
+        assert!(nether_points().iter().any(|p| p.offset != 0.0));
+    }
+
+    #[test]
+    fn preset_offsets_validation_rejects_invented_values() {
+        // Validation of the honesty labelling only — there
+        // is no vanilla offset list in-repo to validate
+        // against, and the synthetic values below are
+        // negative controls, NOT vanilla data.
+        assert!(!VANILLA_OFFSETS_TRANSCRIBED);
+        let pts = overworld_points();
+        assert!(preset_offsets_match_honesty_flag(pts));
+        // Every construction path is covered, not just the
+        // list as a whole: surface copies at both depth
+        // points (off-coast boxes and merged inland cells)
+        // and the four cave points (underground/bottom
+        // wrappers) each exist and carry exactly +0.0,
+        // which also quantizes to a zero Horizon offset —
+        // i.e. the unverified offset contributes nothing to
+        // fitness, rather than a guessed penalty.
+        let groups: [Vec<&ParameterPoint>; 3] = [
+            pts.iter()
+                .filter(|p| {
+                    p.spans[AXIS_DEPTH] == Span::point(0.0)
+                })
+                .collect(),
+            pts.iter()
+                .filter(|p| {
+                    p.spans[AXIS_DEPTH] == Span::point(1.0)
+                })
+                .collect(),
+            pts.iter()
+                .filter(|p| is_cave_biome(p.biome))
+                .collect(),
+        ];
+        assert_eq!(groups[2].len(), 4);
+        for group in &groups {
+            assert!(!group.is_empty());
+            for p in group {
+                assert_eq!(p.offset.to_bits(), 0, "{p:?}");
+                assert_eq!(quantize_coord(p.offset), 0);
+                assert_eq!(horizon_point(*p).offset, 0);
+            }
+        }
+        // Negative controls: each mutated copy must be
+        // rejected while the flag is false. -0.0 is the
+        // case the old `== 0.0` pin could not see.
+        let base = pts[0];
+        for bad in [0.1, -0.0, -0.1, 1.5, f32::NAN, f32::INFINITY] {
+            let mutated = [ParameterPoint {
+                offset: bad,
+                ..base
+            }];
+            assert!(
+                !preset_offsets_match_honesty_flag(&mutated),
+                "offset {bad} must be rejected"
+            );
+        }
+        assert!(!preset_offsets_match_honesty_flag(&[]));
+    }
+
+    #[test]
     fn cave_biomes_compete_by_depth() {
         // Lush: humidity > 0.7 wins at depth 0.55, not at the surface.
         let lush = [0.0, 0.85, 0.1, 0.2, 0.55, -0.1];
@@ -1052,6 +4267,185 @@ mod tests {
         // Ordinary underground column keeps its surface biome at
         // depth 1 (the second surface copy).
         assert_eq!(biome([-0.6, 0.0, 0.0, 0.2, 1.0, 0.1]), BIOME_SNOWY_TAIGA);
+    }
+
+    #[test]
+    fn sulfur_caves_bundle_point_is_wired() {
+        // Real id: bundle `geyser_biomes` bedrock_id 194.
+        let point = sulfur_caves_parameter_point(BIOME_SULFUR_CAVES);
+        assert_eq!(point.biome, 194);
+        assert_eq!(point.offset.to_bits(), 0);
+        assert_eq!(
+            point.spans,
+            [
+                Span::full(),
+                Span::full(),
+                Span::new(-0.19, 0.55),
+                Span::new(0.45, 1.0),
+                Span::new(0.2, 0.9),
+                Span::new(-1.1, -0.85),
+            ]
+        );
+        // Const-evaluable (no one-element `Vec` allocation
+        // behind a fixed box) and the caller-supplied id
+        // passes through untouched at the extremes, with
+        // spans/offset unchanged.
+        const PIN: ParameterPoint =
+            sulfur_caves_parameter_point(BIOME_SULFUR_CAVES);
+        assert_eq!(PIN, point);
+        for id in [0, -7, i32::MIN, i32::MAX] {
+            let relabelled = sulfur_caves_parameter_point(id);
+            assert_eq!(relabelled.biome, id);
+            assert_eq!(relabelled.spans, point.spans);
+            assert_eq!(relabelled.offset.to_bits(), 0);
+        }
+        // Centre and both span corners are fitness 0.
+        for climate in [
+            [0.0, 0.0, 0.18, 0.725, 0.55, -0.975],
+            [0.0, 0.0, -0.19, 0.45, 0.2, -1.1],
+            [0.0, 0.0, 0.55, 1.0, 0.9, -0.85],
+        ] {
+            assert_eq!(
+                fitness(&point, &TargetPoint::new(climate)),
+                0,
+                "climate {climate:?}"
+            );
+        }
+        // Just outside on weirdness / at the surface, the
+        // squared interval distance is exact.
+        assert_eq!(
+            fitness(
+                &point,
+                &TargetPoint::new([0.0, 0.0, 0.18, 0.725, 0.55, -0.8])
+            ),
+            500 * 500
+        );
+        assert_eq!(
+            fitness(
+                &point,
+                &TargetPoint::new([0.0, 0.0, 0.18, 0.725, 0.0, -0.975])
+            ),
+            2000 * 2000
+        );
+        // Wired: definition table carries 194, exactly one
+        // production point is this box, and selection emits
+        // it underground but not at the surface.
+        assert_eq!(BEDROCK_DEFINITION_BIOMES.len(), 89);
+        assert_eq!(bedrock_definition_id("sulfur_caves"), Some(194));
+        assert_eq!(bedrock_definition_name(194), Some("sulfur_caves"));
+        assert_eq!(
+            overworld_points()
+                .iter()
+                .filter(|p| p.spans == point.spans
+                    && p.biome == BIOME_SULFUR_CAVES)
+                .count(),
+            1
+        );
+        assert_eq!(
+            biome([0.0, 0.0, 0.18, 0.725, 0.55, -0.975]),
+            BIOME_SULFUR_CAVES
+        );
+        assert_ne!(
+            biome([0.0, 0.0, 0.18, 0.725, 0.0, -0.975]),
+            BIOME_SULFUR_CAVES
+        );
+        // Regression: the sulfur winner must also survive
+        // the cave filter — it was absent from the cave set,
+        // so the cave entry returned None underground even
+        // though the unfiltered search above emits 194.
+        // DensityClimate order: [temp, humidity, cont,
+        // erosion, weirdness], depth separate.
+        assert!(is_cave_biome(BIOME_SULFUR_CAVES));
+        assert!(CAVE_BIOME_IDS.contains(&BIOME_SULFUR_CAVES));
+        let sulfur: DensityClimate =
+            [0.0, 0.0, 0.18, 0.725, -0.975];
+        let mut searcher = BiomeSearcher::overworld();
+        assert_eq!(
+            searcher.find_cave_density_climate(sulfur, 0.55),
+            Some(BIOME_SULFUR_CAVES)
+        );
+        assert_eq!(
+            cave_biome_at_climate(sulfur, 0.55),
+            Some(BIOME_SULFUR_CAVES)
+        );
+        // At the surface the winner is a surface biome, so
+        // the cave entry still answers None.
+        assert_eq!(
+            searcher.find_cave_density_climate(sulfur, 0.0),
+            None
+        );
+        assert_eq!(cave_biome_at_climate(sulfur, 0.0), None);
+    }
+
+    #[test]
+    fn dappled_forest_bundle_cells_are_wired() {
+        // The 92 bundle points (46 surface boxes x depth
+        // 0/1) are all band T=1 x H=0, offset 0.0; their
+        // cell coverage is transcribed as masks in
+        // `dappled_forest_cell` (89 cells).
+        assert_eq!(TEMPERATURES[1], Span::new(-0.45, -0.15));
+        assert_eq!(HUMIDITIES[0], Span::new(-1.0, -0.35));
+        assert_eq!(BEDROCK_DEFINITION_BIOMES.len(), 89);
+        assert_eq!(bedrock_definition_id("dappled_forest"), Some(195));
+        assert_eq!(bedrock_definition_name(195), Some("dappled_forest"));
+        let cells = (3..7)
+            .flat_map(|cont| (0..7).flat_map(move |e| {
+                (0..13).map(move |w| (cont, e, w))
+            }))
+            .filter(|&(cont, e, w)| dappled_forest_cell(cont, e, w))
+            .count();
+        assert_eq!(cells, 89, "bundle dappled cell count");
+        // Same-PV slices differ: coast E=0 slices 9/11 are
+        // dappled, peaks slice 10 and outermost 12 are not.
+        assert!(dappled_forest_cell(3, 0, 9));
+        assert!(!dappled_forest_cell(3, 0, 10));
+        assert!(dappled_forest_cell(3, 0, 11));
+        assert!(!dappled_forest_cell(3, 0, 12));
+        // No negative-weirdness slice is ever dappled.
+        assert!((3..7).all(|cont| (0..7).all(|e| {
+            (0..6).all(|w| !dappled_forest_cell(cont, e, w))
+        })));
+        // Every production dappled point carries exactly the
+        // bundle temperature/humidity bands and offset +0.0.
+        let dap: Vec<_> = overworld_points()
+            .iter()
+            .filter(|p| p.biome == BIOME_DAPPLED_FOREST)
+            .collect();
+        assert!(!dap.is_empty());
+        for p in dap {
+            assert_eq!(p.spans[AXIS_TEMPERATURE], TEMPERATURES[1]);
+            assert_eq!(p.spans[AXIS_HUMIDITY], HUMIDITIES[0]);
+            assert_eq!(p.offset.to_bits(), 0);
+        }
+        // Bundle dappled centres: mid-inland middle, coast
+        // high-PV, and far-inland valley at E=0.
+        assert_eq!(
+            biome([-0.3, -0.675, 0.165, 0.2, 0.0, 0.1]),
+            BIOME_DAPPLED_FOREST
+        );
+        assert_eq!(
+            biome([-0.3, -0.675, -0.15, 0.2, 0.0, 0.483]),
+            BIOME_DAPPLED_FOREST
+        );
+        assert_eq!(
+            biome([-0.3, -0.675, 0.5, -0.89, 0.0, 0.0]),
+            BIOME_DAPPLED_FOREST
+        );
+        // T=1 H=0 centres outside the bundle boxes keep
+        // their existing biomes: middle (W<0), plateau and
+        // peak cells.
+        assert_eq!(
+            biome([-0.3, -0.675, 0.165, 0.2, 0.0, -0.1]),
+            BIOME_PLAINS
+        );
+        assert_eq!(
+            biome([-0.3, -0.675, 0.5, -0.2975, 0.0, 0.483]),
+            BIOME_CHERRY_GROVE
+        );
+        assert_eq!(
+            biome([-0.3, -0.675, 0.5, -0.89, 0.0, 0.667]),
+            BIOME_STONY_PEAKS
+        );
     }
 
     #[test]
@@ -1092,11 +4486,92 @@ mod tests {
         // offset_fn ~ -0.5 at a typical surface: depth 0 at y=64.
         assert!((depth_at(64, -0.5)).abs() < 1e-9);
         assert!((depth_at(-64, -0.5) - 1.0).abs() < 1e-9);
+        // Gradient clamps outside y=-64..=320 (no extrapolation),
+        // and depth grows 1/128 per block downward.
+        assert_eq!(depth_at(-1000, 0.25), 1.75);
+        assert_eq!(depth_at(1000, 0.25), -1.25);
+        assert_eq!(depth_at(320, 0.0), -1.5);
+        assert!((depth_at(63, 0.0) - depth_at(64, 0.0) - 1.0 / 128.0)
+            .abs() < 1e-12);
+        // The Horizon GradientSampler delegation is bit-identical
+        // to the old local f64 clamped-gradient formula at every
+        // y (factor -1/128 and all values are exact in f32/f64),
+        // including the clamped tails.
+        for y in -1000..=1000 {
+            let t = ((y as f64 + 64.0) / 384.0).clamp(0.0, 1.0);
+            assert_eq!(depth_at(y, 0.0), 1.5 - 3.0 * t, "y={y}");
+        }
+        // The shared, once-built gradient sampler behind
+        // `depth_at` is safe to race on first use and stays
+        // bit-identical under concurrent calls: every
+        // thread sweeps the clamped tails and the full
+        // gradient against the same exact formula, with a
+        // nonzero offset added.
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    for y in -1000..=1000 {
+                        let t = ((y as f64 + 64.0) / 384.0)
+                            .clamp(0.0, 1.0);
+                        assert_eq!(
+                            depth_at(y, 0.25).to_bits(),
+                            (1.5 - 3.0 * t + 0.25).to_bits(),
+                            "y={y}"
+                        );
+                    }
+                    assert_eq!(depth_at(i32::MIN, 0.25), 1.75);
+                    assert_eq!(depth_at(i32::MAX, 0.25), -1.25);
+                });
+            }
+        });
         assert_eq!(quart_origin(65), 64);
         assert_eq!(quart_origin(-1), -4);
         assert_eq!(quart_origin(-5), -8);
         let t = climate_target([1.0, 2.0, 3.0, 4.0, 5.0], 6.0);
         assert_eq!(t, [1.0, 2.0, 3.0, 4.0, 6.0, 5.0]);
+    }
+
+    #[test]
+    fn bh_lane6_climate_helpers() {
+        assert_eq!(unquantize_coord(quantize_coord(0.1234)), 0.1234f32);
+        assert_eq!(unquantize_coord(-500), -0.05f32);
+        // PV with Horizon's f32 constants (climate::debug::
+        // peaks_and_valleys) widened to f64, evaluated in f64:
+        // valley ~-1 at 0, peak ~1 at |w|=2/3, mid ~0 at |w|=1,
+        // and the band-edge values the builder's debug naming
+        // compares against. The ~1e-7 offsets from the exact
+        // fractions are the point: PV(0) is -1.00000003, not -1
+        // — and not -1.00000008 either, which is what the f64
+        // literals 0.6666667/0.33333334 (different numbers from
+        // the f32 constants) used to produce here.
+        assert!((peaks_and_valleys(0.0) + 1.00000003).abs() < 1e-9);
+        assert!((peaks_and_valleys(0.05) + 0.85000003).abs() < 1e-9);
+        assert!((peaks_and_valleys(0.26666668) + 0.19999999).abs() < 1e-9);
+        assert!((peaks_and_valleys(0.4) - 0.19999997).abs() < 1e-9);
+        assert!((peaks_and_valleys(0.56666666) - 0.69999995).abs() < 1e-9);
+        assert!((peaks_and_valleys(0.6666667) - 0.99999999).abs() < 1e-9);
+        // The widened-constant form itself, exactly: this is
+        // the regression pin for the f64-literal bug above.
+        for w in [0.0, 0.05, 0.4, 0.6666667, 1.0, 1.5] {
+            assert_eq!(
+                peaks_and_valleys(w),
+                -3.0 * ((w.abs() - 0.6666667f32 as f64).abs()
+                    - 0.33333334f32 as f64),
+                "w={w}"
+            );
+        }
+        assert!(peaks_and_valleys(-1.0).abs() < 1e-6);
+        // ridges_folded is the same function, bit for bit.
+        for w in [-1.5, -1.0, -0.5, -0.1, 0.0, 0.3, 0.9, 1.5] {
+            assert_eq!(ridges_folded(w), peaks_and_valleys(w), "w={w}");
+            assert_eq!(peaks_and_valleys(-w), peaks_and_valleys(w), "w={w}");
+        }
+        assert_eq!(quart_from_block(-1), -1);
+        assert_eq!(quart_from_block(65), 16);
+        assert_eq!(block_from_quart(-1), -4);
+        assert_eq!(block_from_quart(quart_from_block(-5)), quart_origin(-5));
+        assert!(is_cave_biome(BIOME_DEEP_DARK));
+        assert!(!is_cave_biome(BIOME_PLAINS));
     }
 
     #[test]
@@ -1106,7 +4581,2917 @@ mod tests {
             assert_eq!(java_name_for_bedrock_id(*id), Some(*name));
         }
         assert_eq!(bedrock_id_for_java_name("minecraft:deep_dark"), Some(BIOME_DEEP_DARK));
+        // The windswept pair: hills is 3, gravelly
+        // hills is 131 `extreme_hills_mutated`, both
+        // ways -- never 20 `extreme_hills_edge`, which
+        // has no Java name and no parameter point.
+        assert_eq!((BIOME_WINDSWEPT_HILLS, BIOME_WINDSWEPT_GRAVELLY_HILLS),
+                   (3, 131));
+        assert_eq!(bedrock_id_for_java_name("windswept_hills"),
+                   Some(3));
+        assert_eq!(bedrock_id_for_java_name("windswept_gravelly_hills"),
+                   Some(131));
+        assert_eq!(java_name_for_bedrock_id(3), Some("windswept_hills"));
+        assert_eq!(java_name_for_bedrock_id(131),
+                   Some("windswept_gravelly_hills"));
+        assert_eq!(java_name_for_bedrock_id(BIOME_EXTREME_HILLS_EDGE),
+                   None);
+        assert!(overworld_points().iter()
+            .all(|p| p.biome != BIOME_EXTREME_HILLS_EDGE));
         assert_eq!(bedrock_id_for_java_name("nether_wastes"), None);
+        // Named for BDS diagnostics, but no parameter point
+        // produces it (point_list_shape skips it for that reason).
+        assert_eq!(java_name_for_bedrock_id(BIOME_SNOWY_MOUNTAINS),
+                   Some("snowy_mountains"));
+        assert!(overworld_points().iter()
+            .all(|p| p.biome != BIOME_SNOWY_MOUNTAINS));
+    }
+
+    #[test]
+    fn definition_table_and_java_aliases_folded() {
+        // Exact 89-id set, sorted, bijective, round-trip
+        // bare and one-prefix; gap/sentinel ids and
+        // unknown names are `None`, never substituted.
+        assert_eq!(BEDROCK_DEFINITION_BIOMES.len(), 89);
+        let ids: Vec<i32> = BEDROCK_DEFINITION_BIOMES
+            .iter().map(|(id, _)| *id).collect();
+        let expected: Vec<i32> = (0..=49)
+            .chain([129, 130, 131, 132, 133, 134, 140, 149,
+                    151, 155, 156, 157, 158, 160, 161, 162,
+                    163, 164, 165, 166, 167])
+            .chain(178..=195)
+            .collect();
+        assert_eq!(ids, expected, "definition id set drifted");
+        for (id, name) in BEDROCK_DEFINITION_BIOMES {
+            assert_eq!(BEDROCK_DEFINITION_BIOMES.iter()
+                .filter(|(entry_id, _)| entry_id == id).count(), 1,
+                "id {id} carried more than once");
+            assert_eq!(BEDROCK_DEFINITION_BIOMES.iter()
+                .filter(|(_, entry_name)| entry_name == name).count(), 1,
+                "name {name:?} carried more than once");
+            assert_eq!(bedrock_definition_name(*id), Some(*name));
+            assert_eq!(bedrock_definition_id(name), Some(*id));
+            assert_eq!(bedrock_definition_id(&format!("minecraft:{name}")),
+                       Some(*id), "minecraft:{name}");
+            assert_eq!(bedrock_biome_id_for_name(name), Some(*id));
+        }
+        for id in [50, 128, 135, 168, 177, 196, -1, i32::MIN, i32::MAX] {
+            assert_eq!(bedrock_definition_name(id), None, "id {id}");
+        }
+        for name in ["", "minecraft:", "foo:plains", "plains_hills",
+                     "minecraft:minecraft:plains"] {
+            assert_eq!(bedrock_definition_id(name), None, "{name:?}");
+            assert_eq!(bedrock_biome_id_for_name(name), None, "{name:?}");
+        }
+        // (External callers read this same static
+        // directly; no compatibility alias remains.)
+        // Registry's separately-registered 161 agrees.
+        for (id, name) in crate::registry::REGISTRY_BIOME_NAME_IDS {
+            assert_eq!(bedrock_definition_name(*id), Some(*name));
+            assert_eq!(bedrock_definition_id(name), Some(*id));
+        }
+        // 20-vs-131 split: 20 is `extreme_hills_edge`
+        // with no Java alias; Java
+        // `windswept_gravelly_hills` is 131, never 20.
+        assert_eq!(bedrock_definition_name(20), Some("extreme_hills_edge"));
+        assert_eq!(bedrock_definition_id("extreme_hills_edge"), Some(20));
+        assert_eq!(bedrock_definition_name(131),
+                   Some("extreme_hills_mutated"));
+        assert_eq!(bedrock_definition_id("extreme_hills_mutated"),
+                   Some(131));
+        assert_eq!(java_alias_bedrock_id("windswept_gravelly_hills"),
+                   Some(131));
+        assert_eq!(
+            java_alias_bedrock_id("minecraft:windswept_gravelly_hills"),
+            Some(131));
+        assert_eq!(bedrock_biome_id_for_name("windswept_gravelly_hills"),
+                   Some(131));
+        assert_eq!(bedrock_definition_id("windswept_gravelly_hills"), None);
+        assert!(!JAVA_BIOME_ALIASES.iter().any(|(_, id)| *id == 20),
+                "extreme_hills_edge 20 must have no Java alias");
+        // Aliases: unique, target present ids, never
+        // shadow a shipped identifier.
+        assert_eq!(JAVA_BIOME_ALIASES.len(), 27);
+        for (alias, id) in JAVA_BIOME_ALIASES {
+            assert_eq!(JAVA_BIOME_ALIASES.iter()
+                .filter(|(entry, _)| entry == alias).count(), 1,
+                "alias {alias:?} carried more than once");
+            assert!(bedrock_definition_name(*id).is_some(),
+                    "alias {alias:?} targets missing id {id}");
+            assert_eq!(bedrock_definition_id(alias), None,
+                       "alias {alias:?} shadows a shipped identifier");
+            assert_eq!(java_alias_bedrock_id(alias), Some(*id));
+            assert_eq!(bedrock_biome_id_for_name(alias), Some(*id));
+        }
+        // Bijectivity exceptions, pinned exactly: alias
+        // names are injective (count == 1 above), but
+        // target ids are not, and the map is not onto
+        // the definitions. Rows are nondecreasing by
+        // target id, equal only at the sole collision.
+        assert!(JAVA_BIOME_ALIASES.windows(2)
+            .all(|pair| pair[0].1 <= pair[1].1),
+            "alias rows must stay ordered by target id");
+        let equal_adjacent: Vec<i32> = JAVA_BIOME_ALIASES
+            .windows(2)
+            .filter(|pair| pair[0].1 == pair[1].1)
+            .map(|pair| pair[0].1)
+            .collect();
+        assert_eq!(equal_adjacent, vec![32],
+                   "sole adjacent id collision must be 32");
+        for (alias, id) in JAVA_BIOME_ALIASES {
+            let want = if *id == 32 { 2 } else { 1 };
+            assert_eq!(JAVA_BIOME_ALIASES.iter()
+                .filter(|(_, entry_id)| entry_id == id).count(),
+                want, "alias {alias:?} target id {id} multiplicity");
+        }
+        let colliding: Vec<&str> = JAVA_BIOME_ALIASES.iter()
+            .filter(|(_, id)| *id == 32)
+            .map(|(alias, _)| *alias)
+            .collect();
+        assert_eq!(colliding,
+                   vec!["old_growth_pine_taiga", "redwood_taiga"],
+                   "id 32 modern+legacy alias pair, in order");
+        let mut distinct_ids: Vec<i32> = JAVA_BIOME_ALIASES
+            .iter().map(|(_, id)| *id).collect();
+        distinct_ids.sort_unstable();
+        distinct_ids.dedup();
+        assert_eq!(distinct_ids,
+                   vec![3, 6, 8, 12, 13, 14, 15, 23, 25, 26,
+                        29, 30, 31, 32, 33, 34, 37, 38, 39,
+                        131, 140, 155, 160, 163, 165, 178],
+                   "27 alias rows must cover exactly 26 ids");
+        // Not onto: 89 definitions - 26 aliased ids =
+        // 63 ids with no alias row (20 above is one);
+        // they resolve only by shipped identifier.
+        assert_eq!(BEDROCK_DEFINITION_BIOMES.iter()
+            .filter(|(id, _)| !distinct_ids.contains(id))
+            .count(), 63, "unaliased definition id count");
+        // Every Java name this file already owned (the
+        // overworld subset + nether table) resolves
+        // through definition-or-alias to the same id:
+        // the fold renamed rows, it did not move ids.
+        for (id, name) in BEDROCK_BIOME_NAMES.iter()
+            .chain(NETHER_BIOME_NAMES.iter())
+        {
+            assert_eq!(bedrock_biome_id_for_name(name), Some(*id),
+                       "{name} must still resolve to {id}");
+        }
+    }
+
+    #[test]
+    fn sorted_id_lookups_binary_search_boundaries() {
+        // Regression pin for the binary-search id lookups
+        // (`bedrock_definition_name`, `java_name_for_bedrock_id`,
+        // and `sorted_biome_id_present` behind
+        // `bedrock_id_for_java_name`): both tables must
+        // stay strictly increasing by id, or binary
+        // search would silently miss present ids where
+        // the old linear scan found them.
+        for table in [BEDROCK_DEFINITION_BIOMES, BEDROCK_BIOME_NAMES] {
+            assert!(table.windows(2).all(|pair| pair[0].0 < pair[1].0),
+                    "id table must stay strictly increasing");
+        }
+        // Every definition row is found, exactly as the
+        // linear scan found it.
+        for (id, name) in BEDROCK_DEFINITION_BIOMES {
+            assert_eq!(bedrock_definition_name(*id), Some(*name),
+                       "id {id}");
+        }
+        // First/last rows and both edges of every id gap
+        // (50..=128, 135..=139, 168..=177, past 195).
+        assert_eq!(bedrock_definition_name(0), Some("ocean"));
+        assert_eq!(bedrock_definition_name(49),
+                   Some("bamboo_jungle_hills"));
+        assert_eq!(bedrock_definition_name(129),
+                   Some("sunflower_plains"));
+        assert_eq!(bedrock_definition_name(195),
+                   Some("dappled_forest"));
+        for id in [50, 128, 135, 139, 168, 177, 196, -1,
+                   i32::MIN, i32::MAX] {
+            assert_eq!(bedrock_definition_name(id), None, "id {id}");
+        }
+        // The overworld-subset gate still admits every
+        // overworld row and still excludes nether/End.
+        for (id, name) in BEDROCK_BIOME_NAMES {
+            assert_eq!(java_name_for_bedrock_id(*id), Some(*name),
+                       "id {id}");
+        }
+        for id in [BIOME_NETHER_WASTES, BIOME_THE_END,
+                   BIOME_SOUL_SAND_VALLEY, BIOME_CRIMSON_FOREST,
+                   BIOME_WARPED_FOREST, BIOME_BASALT_DELTAS] {
+            assert_eq!(java_name_for_bedrock_id(id), None, "id {id}");
+        }
+        assert_eq!(bedrock_id_for_java_name("plains"), Some(1));
+        assert_eq!(bedrock_id_for_java_name("nether_wastes"), None);
+        assert_eq!(bedrock_id_for_java_name("the_end"), None);
+        assert_eq!(bedrock_id_for_java_name("no_such_biome"), None);
+    }
+
+    #[test]
+    fn name_indexes_binary_search_boundaries() {
+        // Regression pin for the compile-time name-sorted
+        // indexes behind `bedrock_definition_id` /
+        // `java_alias_bedrock_id` (the name-side counterpart
+        // of `sorted_id_lookups_binary_search_boundaries`):
+        // each index must be exactly its source table's rows
+        // in strictly increasing name order, or binary
+        // search would silently miss present names where
+        // the old linear scan found them.
+        let mut expected: Vec<(&str, i32)> = BEDROCK_DEFINITION_BIOMES
+            .iter()
+            .map(|(id, name)| (*name, *id))
+            .collect();
+        expected.sort_unstable();
+        assert_eq!(DEFINITION_NAME_INDEX.as_slice(), expected.as_slice());
+        let mut expected: Vec<(&str, i32)> =
+            JAVA_BIOME_ALIASES.iter().copied().collect();
+        expected.sort_unstable();
+        assert_eq!(JAVA_ALIAS_NAME_INDEX.as_slice(), expected.as_slice());
+        for index in [&DEFINITION_NAME_INDEX[..], &JAVA_ALIAS_NAME_INDEX[..]]
+        {
+            assert!(
+                index.windows(2).all(|pair| pair[0].0 < pair[1].0),
+                "name index must stay strictly increasing"
+            );
+        }
+        // Every name either vocabulary carries, plus junk
+        // sorting before/between/after real names, answers
+        // exactly as the linear scan over the source table
+        // did -- including each vocabulary queried against
+        // the other (disjoint, so those are all `None`).
+        let mut candidates: Vec<&str> = BEDROCK_DEFINITION_BIOMES
+            .iter()
+            .map(|(_, name)| *name)
+            .chain(JAVA_BIOME_ALIASES.iter().map(|(alias, _)| *alias))
+            .collect();
+        candidates.extend([
+            "",
+            "aaa",
+            "zzzz",
+            "plainsx",
+            "oceanx",
+            "swampx",
+            "minecraft:plains",
+            "minecraft:swamp",
+            "minecraft:minecraft:plains",
+            "minecraft:",
+            "custom:plains",
+            "PLAINS",
+            " plains",
+        ]);
+        for name in candidates {
+            // Both lookups strip exactly one optional
+            // `minecraft:` prefix before searching, so
+            // the linear-scan expectation must strip it
+            // too: comparing against the unstripped
+            // candidate made `minecraft:plains` expect
+            // `None` where the lookup correctly answers
+            // `Some(1)`. A second prefix, a foreign
+            // namespace, and a bare `minecraft:` stay
+            // unmatched on both sides.
+            let stripped =
+                name.strip_prefix("minecraft:").unwrap_or(name);
+            let definition = BEDROCK_DEFINITION_BIOMES
+                .iter()
+                .find(|(_, entry)| *entry == stripped)
+                .map(|(id, _)| *id);
+            let alias = JAVA_BIOME_ALIASES
+                .iter()
+                .find(|(entry, _)| *entry == stripped)
+                .map(|(_, id)| *id);
+            assert_eq!(
+                bedrock_definition_id(name),
+                definition,
+                "definition lookup {name:?}"
+            );
+            assert_eq!(
+                java_alias_bedrock_id(name),
+                alias,
+                "alias lookup {name:?}"
+            );
+            // The combined resolver strips the prefix
+            // once and searches both indexes itself; it
+            // must agree with definition-or-alias on
+            // every candidate, prefixed alias hits and
+            // double prefixes included.
+            assert_eq!(
+                bedrock_biome_id_for_name(name),
+                definition.or(alias),
+                "combined lookup {name:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn badlands_plateau_39_no_climate_producer_but_pinned_member() {
+        // No producer, by exhaustive cell sweep: no inland
+        // climate cell (any T/H/cont/E/PV/sign), no badlands
+        // or plateau picker arm, and no overworld parameter
+        // point ever emits plateau 39 -- the vanilla tables
+        // produce only 37/38/165 at T=4. It is likewise
+        // absent from the producible subset table.
+        for t in 0..5 {
+            for h in 0..5 {
+                for pos in [false, true] {
+                    assert_ne!(badland_biome(h, pos),
+                               BIOME_BADLANDS_PLATEAU);
+                    assert_ne!(plateau_biome(t, h, pos),
+                               BIOME_BADLANDS_PLATEAU);
+                    for cont in 3..7 {
+                        for e in 0..7 {
+                            for pv in 0..5 {
+                                assert_ne!(
+                                    cell_biome(t, h, cont, e, pv, pos),
+                                    BIOME_BADLANDS_PLATEAU,
+                                    "cell t={t} h={h} cont={cont} \
+                                     e={e} pv={pv} pos={pos}");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(overworld_points().iter()
+            .all(|pt| pt.biome != BIOME_BADLANDS_PLATEAU));
+        assert!(!BEDROCK_BIOME_NAMES.iter()
+            .any(|(id, _)| *id == BIOME_BADLANDS_PLATEAU));
+        assert_eq!(java_name_for_bedrock_id(BIOME_BADLANDS_PLATEAU),
+                   None);
+        // But it stays a shipped, nameable definition:
+        // Bedrock `mesa_plateau`, legacy Java alias
+        // `badlands_plateau`, both resolving to 39, so
+        // `/fillbiome`/imported columns carrying 39 keep
+        // resolving instead of falling out silently.
+        assert_eq!(BIOME_BADLANDS_PLATEAU, 39);
+        assert_eq!(bedrock_definition_name(BIOME_BADLANDS_PLATEAU),
+                   Some("mesa_plateau"));
+        assert_eq!(bedrock_definition_id("mesa_plateau"),
+                   Some(BIOME_BADLANDS_PLATEAU));
+        assert_eq!(java_alias_bedrock_id("badlands_plateau"),
+                   Some(BIOME_BADLANDS_PLATEAU));
+        assert_eq!(bedrock_biome_id_for_name("badlands_plateau"),
+                   Some(BIOME_BADLANDS_PLATEAU));
+        assert_eq!(
+            bedrock_biome_id_for_name("minecraft:badlands_plateau"),
+            Some(BIOME_BADLANDS_PLATEAU));
+        // Canonical membership includes the plateau; the
+        // Java `#minecraft:is_badlands` tag set {37, 38, 165}
+        // differs by exactly {39}. A tag swap that drops
+        // the plateau therefore cannot pass as equivalent:
+        // it must union BIOME_BADLANDS_PLATEAU back in or
+        // update BADLANDS_BIOME_IDS and this pin together.
+        assert_eq!(BADLANDS_BIOME_IDS, [37, 38, 39, 165]);
+        let java_tag_set = [BIOME_BADLANDS, BIOME_WOODED_BADLANDS,
+                            BIOME_ERODED_BADLANDS];
+        assert_ne!(BADLANDS_BIOME_IDS, java_tag_set.as_slice());
+        let dropped: Vec<i32> = BADLANDS_BIOME_IDS.iter()
+            .copied()
+            .filter(|id| !java_tag_set.contains(id))
+            .collect();
+        assert_eq!(dropped, [BIOME_BADLANDS_PLATEAU],
+                   "tag swap must drop exactly the plateau, \
+                    never silently more or less");
+        for id in BADLANDS_BIOME_IDS {
+            assert!(bedrock_definition_name(*id).is_some(),
+                    "badlands member {id} has no definition");
+        }
+    }
+
+    #[test]
+    fn cave_biome_ids_are_unique_and_not_duplicated() {
+        // Exact ids/order, no duplicates in the set itself.
+        assert_eq!(CAVE_BIOME_IDS, [187, 188, 190, 194]);
+        assert_eq!(
+            CAVE_BIOME_IDS.iter().collect::<HashSet<_>>().len(),
+            CAVE_BIOME_IDS.len());
+        // is_cave_biome agrees with the set on every named
+        // id (both tables) and rejects non-cave neighbours.
+        for (id, _) in BEDROCK_BIOME_NAMES.iter()
+            .chain(BEDROCK_DEFINITION_BIOMES)
+        {
+            assert_eq!(is_cave_biome(*id),
+                       CAVE_BIOME_IDS.contains(id), "id {id}");
+        }
+        for id in [BIOME_MEADOW, BIOME_STONY_PEAKS,
+                   BIOME_MANGROVE_SWAMP] {
+            assert!(!is_cave_biome(id), "id {id}");
+        }
+        // Each cave id appears exactly once in each name
+        // table and as exactly one overworld point (the
+        // tables/points keep their own entries: different
+        // semantics, but no duplicated cave entry).
+        for cave in CAVE_BIOME_IDS {
+            assert_eq!(BEDROCK_BIOME_NAMES.iter()
+                .filter(|(id, _)| *id == cave).count(), 1);
+            assert_eq!(BEDROCK_DEFINITION_BIOMES.iter()
+                .filter(|(id, _)| *id == cave).count(), 1);
+            assert_eq!(overworld_points().iter()
+                .filter(|p| p.biome == cave).count(), 1);
+        }
+    }
+
+    #[test]
+    fn horizon_search_returns_global_minimum_fitness() {
+        // Deterministic sweep (SplitMix-style LCG, no rng crate):
+        // sequential queries through one searcher (previous-result
+        // active) must always return the brute-force minimum
+        // fitness over the whole overworld list, and the returned
+        // index must name a point of the returned biome.
+        let pts = overworld_points();
+        let mut searcher = BiomeSearcher::overworld();
+        assert_eq!(searcher.point_count(), pts.len());
+        let mut state = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = move || {
+            state = state.wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            ((state >> 33) as f64 / (1u64 << 31) as f64) * 3.0 - 1.5
+        };
+        for _ in 0..200 {
+            let climate = [next(), next(), next(), next(), next(), next()];
+            let target = TargetPoint::new(climate);
+            let brute = pts.iter().map(|p| fitness(p, &target)).min().unwrap();
+            let (biome, f, idx) = searcher.find(&target);
+            assert_eq!(f, brute, "climate {climate:?}");
+            assert_eq!(pts[idx].biome, biome, "climate {climate:?}");
+            assert_eq!(fitness(&pts[idx], &target), f);
+        }
+    }
+
+    #[test]
+    fn previous_winner_beats_fresh_tree_order_on_tie() {
+        // Desert listed first, so a fresh Horizon search resolves
+        // the temp=0 tie (both 0.5 away) to desert; but after a
+        // query where plains is the unique winner, the previous
+        // rule must keep plains on the tie — the behaviour a
+        // persistent Horizon `ClimateSearch` would show.
+        let mk = |temp: Span, biome: i32| ParameterPoint {
+            spans: [temp, Span::full(), Span::full(), Span::full(),
+                    Span::full(), Span::full()],
+            offset: 0.0,
+            biome,
+        };
+        let pts = [
+            mk(Span::new(0.5, 1.0), BIOME_DESERT),
+            mk(Span::new(-1.0, -0.5), BIOME_PLAINS),
+        ];
+        let mut s = BiomeSearcher::from_points(&pts);
+        assert_eq!(s.point_count(), 2);
+        // Fresh tie at temp 0 -> tree/list order (desert).
+        assert_eq!(s.find_climate([0.0; 6]), BIOME_DESERT);
+        // Plains unique winner, then tie again -> previous wins.
+        assert_eq!(s.find_climate([-0.75, 0.0, 0.0, 0.0, 0.0, 0.0]),
+                   BIOME_PLAINS);
+        let (biome, f, idx) = s.find(&TargetPoint::new([0.0; 6]));
+        assert_eq!((biome, idx), (BIOME_PLAINS, 1));
+        assert_eq!(f, 5000 * 5000);
+        // After reset the fresh tie order applies again.
+        s.reset_previous();
+        assert_eq!(s.find_climate([0.0; 6]), BIOME_DESERT);
+    }
+
+    #[test]
+    fn empty_searcher_point_count_and_reset_are_no_ops() {
+        // Both empty construction paths: no points, and
+        // `reset_previous` must not resurrect a source (the
+        // query tests below pin that queries still panic).
+        let mut s = BiomeSearcher::from_points(&[]);
+        assert_eq!(s.point_count(), 0);
+        s.reset_previous();
+        assert_eq!(s.point_count(), 0);
+        let mut h = BiomeSearcher::from_horizon_points(&[]);
+        assert_eq!(h.point_count(), 0);
+        h.reset_previous();
+        assert_eq!(h.point_count(), 0);
+    }
+
+    #[test]
+    fn on_cache_trim_clears_previous_result_tie_state() {
+        // Wrapper delegation pin for live48's reset-on-trim
+        // hook: desert listed first wins the temperature-0
+        // exact tie fresh; plains primed uniquely at -0.75
+        // holds it until `on_cache_trim`, after which the
+        // tie answers exactly as a brand-new searcher.
+        // Idempotent, re-primable, and point_count intact.
+        let mk = |temp: Span, biome: i32| ParameterPoint {
+            spans: [temp, Span::full(), Span::full(), Span::full(),
+                    Span::full(), Span::full()],
+            offset: 0.0,
+            biome,
+        };
+        let pts = [
+            mk(Span::new(0.5, 1.0), BIOME_DESERT),
+            mk(Span::new(-1.0, -0.5), BIOME_PLAINS),
+        ];
+        let tie = [0.0; 6];
+        let plains_only = [-0.75, 0.0, 0.0, 0.0, 0.0, 0.0];
+        let mut s = BiomeSearcher::from_points(&pts);
+        assert_eq!(s.point_count(), 2);
+        // Trim before any query is harmless.
+        s.on_cache_trim();
+        assert_eq!(s.find_climate(tie), BIOME_DESERT);
+        assert_eq!(s.find_climate(plains_only), BIOME_PLAINS);
+        assert_eq!(s.find_climate(tie), BIOME_PLAINS,
+                   "primed winner holds the exact tie pre-trim");
+        s.on_cache_trim();
+        s.on_cache_trim(); // idempotent
+        assert_eq!(s.point_count(), 2);
+        assert_eq!(s.find_climate(tie), BIOME_DESERT,
+                   "post-trim tie equals a fresh searcher");
+        // Re-prime and trim again: not a one-shot latch.
+        assert_eq!(s.find_climate(plains_only), BIOME_PLAINS);
+        assert_eq!(s.find_climate(tie), BIOME_PLAINS);
+        s.on_cache_trim();
+        assert_eq!(s.find_climate(tie), BIOME_DESERT);
+        // Empty searcher: no-op on both construction paths,
+        // must not resurrect a source.
+        let mut e = BiomeSearcher::from_points(&[]);
+        e.on_cache_trim();
+        assert_eq!(e.point_count(), 0);
+        let mut h = BiomeSearcher::from_horizon_points(&[]);
+        h.on_cache_trim();
+        assert_eq!(h.point_count(), 0);
+    }
+
+    #[test]
+    fn reset_previous_is_test_only_on_cache_trim_is_production_pin() {
+        // Demotion pin: bare `reset_previous` has no
+        // production caller (production tie-state reset is
+        // `on_cache_trim`, wired in `worldgen::Gen`), so it
+        // must stay test-only under the same
+        // cfg(all(test, feature = "core-tests")) gate as
+        // `mod tests` itself (provenance: the needle below
+        // once pinned plain cfg(test) and went stale when
+        // the core-tests feature gate landed on both the
+        // method and its test consumers -- FAILED in
+        // docs/logs/slot-test-full-1942.log; the actual
+        // gate is strictly narrower, not a production
+        // leak); `on_cache_trim` must NOT be demoted under
+        // either gate form. Needles are concat!-split so
+        // this test's own source cannot satisfy them. If a
+        // real production caller for the bare reset lands,
+        // remove the cfg gate AND this pin together.
+        let src = include_str!("biome_params.rs");
+        let demoted = concat!(
+            "#[cfg(all(test, feature = \"core",
+            "-tests\"))]\n    pub fn reset_",
+            "previous(&mut self) {"
+        );
+        assert_eq!(src.matches(demoted).count(), 1,
+                   "reset_previous must stay test-only-demoted");
+        let trim_demoted = concat!(
+            "#[cfg", "(test)]\n    pub fn on_cache_",
+            "trim(&mut self) {"
+        );
+        assert_eq!(src.matches(trim_demoted).count(), 0,
+                   "on_cache_trim is the production reset");
+        let trim_feature_demoted = concat!(
+            "#[cfg(all(test, feature = \"core",
+            "-tests\"))]\n    pub fn on_cache_",
+            "trim(&mut self) {"
+        );
+        assert_eq!(src.matches(trim_feature_demoted).count(), 0,
+                   "on_cache_trim is the production reset");
+        assert_eq!(src.matches(concat!(
+            "    pub fn on_cache_", "trim(&mut self) {"
+        )).count(), 1);
+        // Behavioural equivalence: the demoted reset and the
+        // production trim clear the same primed tie state.
+        let mk = |temp: Span, biome: i32| ParameterPoint {
+            spans: [temp, Span::full(), Span::full(), Span::full(),
+                    Span::full(), Span::full()],
+            offset: 0.0,
+            biome,
+        };
+        let pts = [
+            mk(Span::new(0.5, 1.0), BIOME_DESERT),
+            mk(Span::new(-1.0, -0.5), BIOME_PLAINS),
+        ];
+        let tie = [0.0; 6];
+        let plains_only = [-0.75, 0.0, 0.0, 0.0, 0.0, 0.0];
+        let mut a = BiomeSearcher::from_points(&pts);
+        let mut b = BiomeSearcher::from_points(&pts);
+        for s in [&mut a, &mut b] {
+            assert_eq!(s.find_climate(plains_only), BIOME_PLAINS);
+            assert_eq!(s.find_climate(tie), BIOME_PLAINS,
+                       "primed winner holds the exact tie");
+        }
+        a.reset_previous();
+        b.on_cache_trim();
+        assert_eq!(a.find_climate(tie), BIOME_DESERT);
+        assert_eq!(b.find_climate(tie), BIOME_DESERT);
+    }
+
+    #[test]
+    #[should_panic(expected = "empty point list")]
+    fn empty_searcher_panics_on_find() {
+        let mut s = BiomeSearcher::from_points(&[]);
+        s.find(&TargetPoint::new([0.0; 6]));
+    }
+
+    #[test]
+    #[should_panic(expected = "empty point list")]
+    fn empty_searcher_panics_on_find_climate() {
+        let mut s = BiomeSearcher::from_points(&[]);
+        assert_eq!(s.point_count(), 0);
+        s.find_climate([0.0; 6]);
+    }
+
+    #[test]
+    #[should_panic(expected = "empty point list")]
+    fn empty_searcher_panics_on_find_density_climate() {
+        let mut s = BiomeSearcher::from_points(&[]);
+        s.find_density_climate([0.0; 5], 0.0);
+    }
+
+    #[test]
+    #[should_panic(expected = "empty point list")]
+    fn empty_searcher_panics_on_find_cave_density_climate() {
+        // `None` is a surface winner, never an empty searcher.
+        let mut s = BiomeSearcher::from_points(&[]);
+        let _ = s.find_cave_density_climate([0.0; 5], 0.5);
+    }
+
+    #[test]
+    #[should_panic(expected = "empty point list")]
+    fn empty_horizon_searcher_still_panics_after_reset() {
+        let mut s = BiomeSearcher::from_horizon_points(&[]);
+        s.reset_previous();
+        s.find_climate([0.0; 6]);
+    }
+
+    #[test]
+    #[should_panic(
+        expected = "biome points map to Bedrock ids within \
+                    Horizon index limits"
+    )]
+    fn searcher_construction_panics_on_unmapped_id() {
+        // Whole-list validation at construction: a valid
+        // point does not rescue (or get searched without)
+        // an unmapped one. The nether id is real, but it
+        // is not in the overworld name table — it belongs
+        // to the live48 nether searcher, not this searcher.
+        let mk = |biome: i32| ParameterPoint {
+            spans: [Span::full(); 6],
+            offset: 0.0,
+            biome,
+        };
+        BiomeSearcher::from_points(&[
+            mk(BIOME_PLAINS),
+            mk(BIOME_NETHER_WASTES),
+        ]);
+    }
+
+    #[test]
+    #[should_panic(
+        expected = "no Java biome name for Bedrock biome id 8"
+    )]
+    fn searcher_construction_panics_on_unmapped_horizon_id() {
+        // Same whole-list contract on the quantized path,
+        // with its own message naming the offending id
+        // (8 = BIOME_NETHER_WASTES, absent from the
+        // overworld table by design).
+        let point = horizon_point(&ParameterPoint {
+            spans: [Span::full(); 6],
+            offset: 0.0,
+            biome: BIOME_PLAINS,
+        });
+        BiomeSearcher::from_horizon_points(&[
+            (point, BIOME_PLAINS),
+            (point, BIOME_NETHER_WASTES),
+        ]);
+    }
+
+    #[test]
+    fn cached_horizon_searcher_survives_construction_panic() {
+        // Regression: the cached constructor used to hold
+        // the cache Mutex across construction, so this
+        // unmapped-id panic poisoned it and every later
+        // cached call -- valid lists included -- panicked
+        // on `lock().unwrap()` for the process lifetime.
+        let point = horizon_point(&ParameterPoint {
+            spans: [Span::full(); 6],
+            offset: 0.0,
+            biome: BIOME_PLAINS,
+        });
+        let bad = std::panic::catch_unwind(|| {
+            BiomeSearcher::from_horizon_points_cached(&[
+                (point, BIOME_PLAINS),
+                (point, BIOME_NETHER_WASTES),
+            ])
+        });
+        assert!(bad.is_err(), "unmapped id must still panic");
+        // The cache still serves a valid list afterwards,
+        // on both the miss and the hit path.
+        let mut first = BiomeSearcher::from_horizon_points_cached(&[
+            (point, BIOME_PLAINS),
+        ]);
+        assert_eq!(first.point_count(), 1);
+        assert_eq!(first.find_climate([0.0; 6]), BIOME_PLAINS);
+        let mut second = BiomeSearcher::from_horizon_points_cached(&[
+            (point, BIOME_PLAINS),
+        ]);
+        assert_eq!(second.point_count(), 1);
+        assert_eq!(second.find_climate([0.0; 6]), BIOME_PLAINS);
+    }
+
+    #[test]
+    fn cached_horizon_searcher_hit_is_exact_and_shared() {
+        // Regression for the allocation-free hit path: the
+        // prefilter hash must never decide sharing alone,
+        // so the exact key comparison rejects a shifted
+        // lane, offset, id, order and length, while an
+        // identical list reuses the one leaked source.
+        let point = horizon_point(&ParameterPoint {
+            spans: [
+                Span::point(0.4321),
+                Span::point(-0.4321),
+                Span::full(),
+                Span::full(),
+                Span::full(),
+                Span::full(),
+            ],
+            offset: 0.125,
+            biome: BIOME_PLAINS,
+        });
+        let list = [(point, BIOME_PLAINS)];
+        let key = horizon_points_cache_key(&list);
+        assert!(horizon_points_key_matches(&key, &list));
+        let mut shifted = point;
+        shifted.coordinates[0].min += 1;
+        assert!(!horizon_points_key_matches(
+            &key,
+            &[(shifted, BIOME_PLAINS)]
+        ));
+        let mut reoffset = point;
+        reoffset.offset += 1;
+        assert!(!horizon_points_key_matches(
+            &key,
+            &[(reoffset, BIOME_PLAINS)]
+        ));
+        assert!(!horizon_points_key_matches(
+            &key,
+            &[(point, BIOME_DESERT)]
+        ));
+        assert!(!horizon_points_key_matches(&key, &[]));
+        let pair_key = horizon_points_cache_key(&[
+            (point, BIOME_PLAINS),
+            (reoffset, BIOME_DESERT),
+        ]);
+        assert!(!horizon_points_key_matches(
+            &pair_key,
+            &[(reoffset, BIOME_DESERT), (point, BIOME_PLAINS)]
+        ));
+        // Validation fused with the hash keeps the codec
+        // predicate: in-range lists hash deterministically,
+        // an out-of-range offset or inverted span is None
+        // (the cached constructor panics on it before any
+        // cache lookup, as before).
+        assert_eq!(
+            validated_horizon_points_hash(&list),
+            validated_horizon_points_hash(&list)
+        );
+        assert!(validated_horizon_points_hash(&list).is_some());
+        let mut bad_offset = point;
+        bad_offset.offset = 10_001;
+        assert_eq!(
+            validated_horizon_points_hash(&[(bad_offset, BIOME_PLAINS)]),
+            None
+        );
+        let mut inverted = point;
+        inverted.coordinates[0].min =
+            inverted.coordinates[0].max + 1;
+        assert_eq!(
+            validated_horizon_points_hash(&[(inverted, BIOME_PLAINS)]),
+            None
+        );
+        // Identical lists share the cached source; the
+        // same point under another biome id does not.
+        let first = BiomeSearcher::from_horizon_points_cached(&list);
+        let second = BiomeSearcher::from_horizon_points_cached(&list);
+        let other = BiomeSearcher::from_horizon_points_cached(&[(
+            point,
+            BIOME_DESERT,
+        )]);
+        let source_of = |searcher: &BiomeSearcher| {
+            searcher
+                .searcher
+                .as_ref()
+                .expect("non-empty cached searcher")
+                .source_ref()
+        };
+        assert!(std::ptr::eq(source_of(&first), source_of(&second)));
+        assert!(!std::ptr::eq(source_of(&first), source_of(&other)));
+    }
+
+    #[test]
+    #[should_panic(
+        expected = "biome points map to Bedrock ids within \
+                    Horizon index limits"
+    )]
+    fn searcher_construction_panics_over_index_limit() {
+        // One past Horizon's 65,536-entry climate-index
+        // limit: construction fails instead of the old
+        // local chunked searcher's silent acceptance.
+        // (The exact-limit list is not built here: it
+        // would leak a full-size source for no extra
+        // contract — the limit check is `> 65536`.)
+        let points = vec![
+            ParameterPoint {
+                spans: [Span::full(); 6],
+                offset: 0.0,
+                biome: BIOME_PLAINS,
+            };
+            65_537
+        ];
+        BiomeSearcher::from_points(&points);
+    }
+
+    #[test]
+    #[should_panic(
+        expected = "biome points map to Bedrock ids within \
+                    Horizon index limits"
+    )]
+    fn searcher_construction_panics_over_horizon_index_limit() {
+        // The quantized path shares the same index limit
+        // and the same construction-time failure.
+        let point = horizon_point(&ParameterPoint {
+            spans: [Span::full(); 6],
+            offset: 0.0,
+            biome: BIOME_PLAINS,
+        });
+        let points = vec![(point, BIOME_PLAINS); 65_537];
+        BiomeSearcher::from_horizon_points(&points);
+    }
+
+    #[test]
+    fn non_finite_hand_built_points_fitness_is_silently_competitive() {
+        // Why `from_points` rejects these (next test):
+        // `fitness` is the pure Horizon delegation and
+        // does not validate, and the vanilla quantization
+        // cast turns non-finite hand-built values into
+        // maximally competitive ones at a centre target
+        // instead of huge penalties. No datapack-codec or
+        // generated point can carry them (codec endpoints
+        // are range-checked, the generated list finite).
+        let centre = TargetPoint::new([0.0; 6]);
+        let mk = |span: Span, offset: f32| ParameterPoint {
+            spans: [span; 6],
+            offset,
+            biome: BIOME_PLAINS,
+        };
+        // NaN quantizes to 0: a point claim at the centre
+        // on every axis, and no offset penalty.
+        assert_eq!(
+            fitness(&mk(Span::new(f32::NAN, f32::NAN), f32::NAN), &centre),
+            0);
+        // A `-inf` span saturates to i64::MIN, whose
+        // wrapping distance from 0 is 0, not huge.
+        assert_eq!(
+            fitness(
+                &mk(Span::new(f32::NEG_INFINITY, f32::NEG_INFINITY), 0.0),
+                &centre),
+            0);
+        // A `+inf` span's distance saturates to i64::MAX,
+        // whose square wraps to 1 per axis.
+        assert_eq!(
+            fitness(
+                &mk(Span::new(f32::INFINITY, f32::INFINITY), 0.0),
+                &centre),
+            6);
+        // Same wrapping on the offset lane alone.
+        assert_eq!(fitness(&mk(Span::full(), f32::INFINITY), &centre), 1);
+        assert_eq!(
+            fitness(&mk(Span::full(), f32::NEG_INFINITY), &centre),
+            0);
+    }
+
+    #[test]
+    fn non_finite_hand_built_points_panic_at_searcher_construction() {
+        // Whole-list, at construction, like the unmapped-id
+        // failure above: a valid point does not rescue a
+        // non-finite one, in any span endpoint or the
+        // offset, NaN or either infinity.
+        let valid = ParameterPoint {
+            spans: [Span::full(); 6],
+            offset: 0.0,
+            biome: BIOME_PLAINS,
+        };
+        let mk = |span: Span, offset: f32| ParameterPoint {
+            spans: [span; 6],
+            offset,
+            biome: BIOME_DESERT,
+        };
+        for bad in [
+            mk(Span::new(f32::NAN, 1.0), 0.0),
+            mk(Span::new(-1.0, f32::NAN), 0.0),
+            mk(Span::new(f32::INFINITY, f32::INFINITY), 0.0),
+            mk(Span::new(f32::NEG_INFINITY, -1.0), 0.0),
+            mk(Span::full(), f32::NAN),
+            mk(Span::full(), f32::INFINITY),
+            mk(Span::full(), f32::NEG_INFINITY),
+        ] {
+            let points = [valid, bad];
+            let result = std::panic::catch_unwind(
+                std::panic::AssertUnwindSafe(|| {
+                    BiomeSearcher::from_points(&points)
+                }));
+            assert!(result.is_err(), "accepted {bad:?}");
+        }
+        // Inside the fitness bound nothing else is new: a
+        // finite offset above the codec's [0, 1] and
+        // finite spans past the codec's [-2, 2] still
+        // construct and search exactly as before (the
+        // bound itself is pinned by `huge_finite_*`).
+        let mut finite = BiomeSearcher::from_points(&[ParameterPoint {
+            spans: [Span::new(-3.0, 3.0); 6],
+            offset: 2.0,
+            biome: BIOME_PLAINS,
+        }]);
+        assert_eq!(finite.point_count(), 1);
+        assert_eq!(finite.find_climate([0.0; 6]), BIOME_PLAINS);
+    }
+
+    #[test]
+    fn horizon_points_outside_codec_range_panic_at_construction() {
+        // The quantized mirror of the non-finite local
+        // rejection above: `from_horizon_points` takes
+        // codec-decoded points (endpoints [-2, 2] ordered,
+        // offset [0, 1]), so a hand-built point outside
+        // that set must not bypass the codec's checks
+        // into the wrapping fitness arithmetic, where an
+        // `i64::MAX` offset squares to 1 and an
+        // `i64::MIN` span measures distance 0 from the
+        // centre. Whole-list, at construction: a valid
+        // point does not rescue a bad one.
+        let valid = horizon_point(&ParameterPoint {
+            spans: [Span::full(); 6],
+            offset: 0.0,
+            biome: BIOME_PLAINS,
+        });
+        let mk = |min: i64, max: i64, offset: i64| HorizonParameterPoint {
+            coordinates: [HorizonParameter::new(min, max); 6],
+            offset,
+        };
+        for bad in [
+            mk(-20_001, 0, 0),
+            mk(0, 20_001, 0),
+            mk(i64::MIN, i64::MIN, 0),
+            mk(i64::MAX, i64::MAX, 0),
+            mk(1, -1, 0),
+            mk(-10_000, 10_000, -1),
+            mk(-10_000, 10_000, 10_001),
+            mk(-10_000, 10_000, i64::MAX),
+        ] {
+            let points = [(valid, BIOME_PLAINS), (bad, BIOME_DESERT)];
+            let result = std::panic::catch_unwind(
+                std::panic::AssertUnwindSafe(|| {
+                    BiomeSearcher::from_horizon_points(&points)
+                }));
+            assert!(result.is_err(), "accepted {bad:?}");
+        }
+        // The codec boundary itself is accepted and
+        // searched exactly: endpoints at +-2, offset at
+        // the codec maximum 1.
+        let mut edge = BiomeSearcher::from_horizon_points(&[(
+            mk(-20_000, 20_000, 10_000),
+            BIOME_PLAINS,
+        )]);
+        assert_eq!(edge.point_count(), 1);
+        let (biome, f, idx) = edge.find(&TargetPoint::new([0.0; 6]));
+        assert_eq!((biome, f, idx), (BIOME_PLAINS, 10_000 * 10_000, 0));
+    }
+
+    #[test]
+    fn huge_finite_points_panic_at_searcher_construction() {
+        // The finite mirror of the non-finite rejection:
+        // `fitness` itself stays unvalidated, and finite
+        // values past the fitness bound corrupt it the
+        // same way — offset 400_000.0 quantizes to
+        // 4_000_000_000, whose square wraps negative
+        // (maximally competitive, not a huge penalty),
+        // and a 1e30 span saturates quantization exactly
+        // like +inf (wrapped fitness 1 per axis).
+        let centre = TargetPoint::new([0.0; 6]);
+        let mk = |span: Span, offset: f32| ParameterPoint {
+            spans: [span; 6],
+            offset,
+            biome: BIOME_DESERT,
+        };
+        assert_eq!(
+            fitness(&mk(Span::full(), 400_000.0), &centre),
+            -2_446_744_073_709_551_616);
+        assert_eq!(
+            fitness(&mk(Span::point(1e30), 0.0), &centre), 6);
+        assert_eq!(
+            fitness(&mk(Span::point(-1e30), 0.0), &centre), 0);
+        // Whole-list at construction, like the non-finite
+        // case: a valid point does not rescue a huge one,
+        // in a span endpoint or the offset, either sign,
+        // just past the bound or saturating.
+        let valid = ParameterPoint {
+            spans: [Span::full(); 6],
+            offset: 0.0,
+            biome: BIOME_PLAINS,
+        };
+        for bad in [
+            mk(Span::new(-1.0, 50_001.0), 0.0),
+            mk(Span::new(-50_001.0, 1.0), 0.0),
+            mk(Span::point(1e30), 0.0),
+            mk(Span::point(-1e30), 0.0),
+            mk(Span::full(), 50_001.0),
+            mk(Span::full(), -50_001.0),
+            mk(Span::full(), 400_000.0),
+            mk(Span::full(), 1e30),
+        ] {
+            let points = [valid, bad];
+            let result = std::panic::catch_unwind(
+                std::panic::AssertUnwindSafe(|| {
+                    BiomeSearcher::from_points(&points)
+                }));
+            assert!(result.is_err(), "accepted {bad:?}");
+        }
+        // The bound itself (±50_000.0, quantized
+        // ±500_000_000) is accepted and searched: fitness
+        // there is large but cannot wrap.
+        let mut edge = BiomeSearcher::from_points(&[ParameterPoint {
+            spans: [Span::new(-50_000.0, 50_000.0); 6],
+            offset: 50_000.0,
+            biome: BIOME_PLAINS,
+        }]);
+        assert_eq!(edge.point_count(), 1);
+        assert_eq!(edge.find_climate([50_000.0; 6]), BIOME_PLAINS);
+        assert_eq!(edge.find_climate([-50_000.0; 6]), BIOME_PLAINS);
+    }
+
+    #[test]
+    fn non_finite_or_huge_queries_panic_instead_of_answering() {
+        // Query-side mirror: a NaN lane quantizes to a 0
+        // claim at the centre, infinite/huge lanes
+        // saturate or wrap — every search entry in this
+        // module must fail closed instead of silently
+        // answering some biome for a corrupt sample.
+        // (A finite f64 past f32 range, 1e40, narrows to
+        // f32 infinity and fails the same way.)
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY,
+                    1e40, -1e40, 50_001.0, -50_001.0] {
+            let mut searcher = BiomeSearcher::overworld();
+            let mut climate = [0.0; 6];
+            climate[AXIS_TEMPERATURE] = bad;
+            let result = std::panic::catch_unwind(
+                std::panic::AssertUnwindSafe(|| {
+                    searcher.find_climate(climate)
+                }));
+            assert!(result.is_err(), "find_climate accepted {bad}");
+            // Stateless/surface/cave wrappers inherit it,
+            // depth lane included.
+            let result = std::panic::catch_unwind(
+                std::panic::AssertUnwindSafe(|| {
+                    biome_at_climate(climate)
+                }));
+            assert!(result.is_err(), "biome_at_climate accepted {bad}");
+            let mut cave = BiomeSearcher::overworld();
+            let result = std::panic::catch_unwind(
+                std::panic::AssertUnwindSafe(|| {
+                    cave.find_cave_density_climate([0.0; 5], bad)
+                }));
+            assert!(result.is_err(), "cave depth accepted {bad}");
+            let mut nether = nether_searcher();
+            let result = std::panic::catch_unwind(
+                std::panic::AssertUnwindSafe(|| {
+                    nether_find(&mut nether, bad, 0.0)
+                }));
+            assert!(result.is_err(), "nether accepted {bad}");
+        }
+        // Hand-built quantized targets: lanes past the
+        // bound panic, the bound itself searches, and
+        // the ignored seventh lane stays exempt even at
+        // i64::MAX.
+        let mut searcher = BiomeSearcher::overworld();
+        for lane in [500_000_001, -500_000_001, i64::MAX, i64::MIN] {
+            let mut target = TargetPoint::new([0.0; 6]);
+            target.0[AXIS_DEPTH] = lane;
+            let result = std::panic::catch_unwind(
+                std::panic::AssertUnwindSafe(|| {
+                    searcher.find(&target)
+                }));
+            assert!(result.is_err(), "find accepted lane {lane}");
+        }
+        let mut edge = TargetPoint::new([0.0; 6]);
+        edge.0[AXIS_DEPTH] = 500_000_000;
+        edge.0[6] = i64::MAX;
+        let _ = searcher.find(&edge);
+    }
+
+    #[test]
+    fn delegated_bound_rejection_preserves_panic_contract() {
+        // Regression pin for delegating query bound
+        // validation to live48 (`find` / `find_climate`
+        // no longer quantize/bound-check all six lanes
+        // locally before delegating to the identical
+        // live48 predicate): the panic contract must
+        // not move with the check. A corrupt lane on a
+        // non-empty searcher panics with the exact
+        // bound message (mapped back from live48's
+        // `ClimateOutOfBound`), an empty searcher
+        // keeps bound-before-empty precedence, and a
+        // rejected query leaves the searcher usable.
+        fn panic_message<T: std::fmt::Debug>(
+            f: impl FnOnce() -> T + std::panic::UnwindSafe,
+        ) -> String {
+            let payload = std::panic::catch_unwind(f)
+                .expect_err("query must panic");
+            if let Some(msg) = payload.downcast_ref::<String>() {
+                msg.clone()
+            } else if let Some(msg) =
+                payload.downcast_ref::<&str>()
+            {
+                msg.to_string()
+            } else {
+                panic!("panic payload is not a message");
+            }
+        }
+        let bad_climate = [f64::NAN, 0.0, 0.0, 0.0, 0.0, 0.0];
+        let mut bad_target = TargetPoint::new([0.0; 6]);
+        bad_target.0[AXIS_DEPTH] = 500_000_001;
+
+        // Non-empty: delegated rejection, exact messages.
+        let mut searcher = BiomeSearcher::overworld();
+        let msg = panic_message(
+            std::panic::AssertUnwindSafe(|| {
+                searcher.find_climate(bad_climate)
+            }),
+        );
+        assert_eq!(msg, CLIMATE_QUERY_BOUND_PANIC);
+        let msg = panic_message(
+            std::panic::AssertUnwindSafe(|| {
+                searcher.find(&bad_target)
+            }),
+        );
+        assert_eq!(msg, CLIMATE_TARGET_BOUND_PANIC);
+        // Still usable, and answers as a fresh searcher
+        // does for the same valid query.
+        assert_eq!(
+            searcher.find_climate([0.0; 6]),
+            BiomeSearcher::overworld().find_climate([0.0; 6])
+        );
+
+        // Empty: bound panic precedes the empty-list
+        // panic for a corrupt lane, exactly as when
+        // the local check ran first; a valid lane
+        // reaches the empty-list panic.
+        let mut empty = BiomeSearcher::from_points(&[]);
+        let msg = panic_message(
+            std::panic::AssertUnwindSafe(|| {
+                empty.find_climate(bad_climate)
+            }),
+        );
+        assert_eq!(msg, CLIMATE_QUERY_BOUND_PANIC);
+        let msg = panic_message(
+            std::panic::AssertUnwindSafe(|| {
+                empty.find(&bad_target)
+            }),
+        );
+        assert_eq!(msg, CLIMATE_TARGET_BOUND_PANIC);
+        let msg = panic_message(
+            std::panic::AssertUnwindSafe(|| {
+                empty.find_climate([0.0; 6])
+            }),
+        );
+        assert!(msg.contains("empty point list"), "{msg}");
+        let valid_target = TargetPoint::new([0.0; 6]);
+        let msg = panic_message(
+            std::panic::AssertUnwindSafe(|| {
+                empty.find(&valid_target)
+            }),
+        );
+        assert!(msg.contains("empty point list"), "{msg}");
+    }
+
+    #[test]
+    fn fitness_bound_maximum_is_exact_and_target_side_wraps() {
+        // The bound's arithmetic claim, pinned exactly
+        // instead of only at a containing-span edge: a
+        // point at one bound corner queried from the
+        // opposite corner is 1_000_000_000 away on every
+        // axis, plus a bound-magnitude offset, for
+        // 6*(10^9)^2 + (5*10^8)^2 — large, positive, and
+        // below i64::MAX, so nothing wraps.
+        const MAX_FITNESS: i64 = 6_250_000_000_000_000_000;
+        let corner = ParameterPoint {
+            spans: [Span::point(-50_000.0); 6],
+            offset: 50_000.0,
+            biome: BIOME_PLAINS,
+        };
+        let opposite = TargetPoint::new([50_000.0; 6]);
+        assert_eq!(fitness(&corner, &opposite), MAX_FITNESS);
+        // Inverted spans and a negative offset reach the
+        // same maximum from either side: distance is
+        // measured past the nearer endpoint either way,
+        // and the offset is squared.
+        let inverted = ParameterPoint {
+            spans: [Span::new(50_000.0, -50_000.0); 6],
+            offset: -50_000.0,
+            biome: BIOME_PLAINS,
+        };
+        assert_eq!(fitness(&inverted, &opposite), MAX_FITNESS);
+        assert_eq!(
+            fitness(&inverted, &TargetPoint::new([-50_000.0; 6])),
+            MAX_FITNESS);
+        // The searcher reports that same exact maximum
+        // (its fitness/index recovery runs the same
+        // arithmetic), seventh lane exempt at i64::MAX.
+        let mut searcher = BiomeSearcher::from_points(&[corner]);
+        let mut target = opposite;
+        target.0[6] = i64::MAX;
+        assert_eq!(searcher.find(&target),
+                   (BIOME_PLAINS, MAX_FITNESS, 0));
+        // Why `find` rejects out-of-bound target lanes
+        // and direct `fitness` callers must bound the
+        // target too, not just the point: against an
+        // ordinary full-span point, an extreme hand-built
+        // lane wraps to a small fitness instead of a huge
+        // penalty.
+        let full = ParameterPoint {
+            spans: [Span::full(); 6],
+            offset: 0.0,
+            biome: BIOME_PLAINS,
+        };
+        assert_eq!(
+            fitness(&full,
+                    &TargetPoint([i64::MAX, 0, 0, 0, 0, 0, 0])),
+            100_020_001);
+        assert_eq!(
+            fitness(&full,
+                    &TargetPoint([i64::MIN, 0, 0, 0, 0, 0, 0])),
+            100_000_000);
+        // The seventh lane never participates, even at
+        // the extremes.
+        for seventh in [i64::MAX, i64::MIN] {
+            assert_eq!(
+                fitness(&full,
+                        &TargetPoint([0, 0, 0, 0, 0, 0, seventh])),
+                0,
+                "seventh lane {seventh} entered fitness");
+        }
+    }
+
+    #[test]
+    fn name_lookup_is_strict_and_overworld_only() {
+        // The round-trip pin above proves the table maps
+        // to itself; this pins what must NOT map. Callers
+        // (live48's name resolution) treat `None` as an
+        // unknown-biome error and layer the nether/End
+        // names on separately, so a lookup that quietly
+        // normalized case/whitespace/namespaces, or that
+        // answered for the nether/End, would mask bad
+        // input and double-own those tables.
+        assert_eq!(bedrock_id_for_java_name("plains"),
+                   Some(BIOME_PLAINS));
+        assert_eq!(bedrock_id_for_java_name("minecraft:plains"),
+                   Some(BIOME_PLAINS));
+        for rejected in [
+            "",
+            "minecraft:",
+            "minecraft:minecraft:plains",
+            "custom:plains",
+            "PLAINS",
+            "Minecraft:plains",
+            " plains",
+            "plains ",
+            "the_end",
+            "minecraft:the_end",
+            "not_a_biome",
+        ] {
+            assert_eq!(bedrock_id_for_java_name(rejected), None,
+                       "{rejected:?} must not map");
+        }
+        for (id, name) in NETHER_BIOME_NAMES {
+            assert_eq!(bedrock_id_for_java_name(name), None,
+                       "nether name {name} leaked into overworld lookup");
+            assert_eq!(
+                bedrock_id_for_java_name(
+                    &format!("minecraft:{name}")),
+                None,
+                "namespaced nether name {name} leaked");
+            assert_eq!(java_name_for_bedrock_id(*id), None,
+                       "nether id {id} leaked into overworld lookup");
+        }
+        // Reverse lookup is bare (no namespace) and
+        // likewise overworld-only.
+        assert_eq!(java_name_for_bedrock_id(BIOME_PLAINS),
+                   Some("plains"));
+        for unknown in [BIOME_THE_END, 17, -1, i32::MAX] {
+            assert_eq!(java_name_for_bedrock_id(unknown), None,
+                       "id {unknown} must not map");
+        }
+    }
+
+    #[test]
+    fn find_ignores_hand_built_seventh_lane() {
+        // `fitness` ignoring a nonzero seventh lane is
+        // pinned below; the search itself must ignore it
+        // too — winner, reported fitness/index, and the
+        // previous-result state left behind (Horizon
+        // appends its own zero offset lane). Desert is
+        // listed first, so a fresh temperature-0 tie
+        // resolves to desert; priming plains makes the
+        // same tie keep plains.
+        let mk = |temp: Span, biome: i32| ParameterPoint {
+            spans: [temp, Span::full(), Span::full(), Span::full(),
+                    Span::full(), Span::full()],
+            offset: 0.0,
+            biome,
+        };
+        let pts = [
+            mk(Span::new(0.5, 1.0), BIOME_DESERT),
+            mk(Span::new(-1.0, -0.5), BIOME_PLAINS),
+        ];
+        for seventh in [9999, -9999] {
+            let mut fresh = BiomeSearcher::from_points(&pts);
+            let mut tie = TargetPoint::new([0.0; 6]);
+            tie.0[6] = seventh;
+            assert_eq!(fresh.find(&tie),
+                       (BIOME_DESERT, 5000 * 5000, 0),
+                       "seventh lane {seventh} moved a fresh tie");
+            // Prime plains through a nonzero seventh lane,
+            // then the plain zero-lane tie must keep plains
+            // exactly as the zero-lane twin's does.
+            let mut primed = BiomeSearcher::from_points(&pts);
+            let mut prime =
+                TargetPoint::new([-0.75, 0.0, 0.0, 0.0, 0.0, 0.0]);
+            prime.0[6] = seventh;
+            assert_eq!(primed.find(&prime), (BIOME_PLAINS, 0, 1));
+            assert_eq!(
+                primed.find(&TargetPoint::new([0.0; 6])),
+                (BIOME_PLAINS, 5000 * 5000, 1),
+                "seventh lane {seventh} disturbed tie state");
+        }
+    }
+
+    #[test]
+    fn cave_none_still_advances_previous_result() {
+        // The cave entry filters AFTER searching (as
+        // `worldgen`'s hand-filtered `find_climate` does),
+        // so a `None` answer still records the surface
+        // winner as the previous result. If it did not,
+        // swapping `worldgen` to this entry would change
+        // tie outcomes on the next query. Desert listed
+        // first: a fresh temperature-0 tie is desert.
+        let mk = |temp: Span, biome: i32| ParameterPoint {
+            spans: [temp, Span::full(), Span::full(), Span::full(),
+                    Span::full(), Span::full()],
+            offset: 0.0,
+            biome,
+        };
+        let pts = [
+            mk(Span::new(0.5, 1.0), BIOME_DESERT),
+            mk(Span::new(-1.0, -0.5), BIOME_PLAINS),
+        ];
+        let mut fresh = BiomeSearcher::from_points(&pts);
+        assert_eq!(fresh.find_density_climate([0.0; 5], 0.0),
+                   BIOME_DESERT);
+        let mut s = BiomeSearcher::from_points(&pts);
+        // Plains is the unique winner here but is not a
+        // cave biome, so the answer is `None`...
+        assert_eq!(
+            s.find_cave_density_climate(
+                [-0.75, 0.0, 0.0, 0.0, 0.0], 0.0),
+            None);
+        // ...yet the tie that follows keeps plains, which
+        // only the recorded previous result can explain.
+        assert_eq!(s.find_density_climate([0.0; 5], 0.0),
+                   BIOME_PLAINS);
+        // The `Some` path records its winner the same way:
+        // priming lush caves through the cave entry makes
+        // the desert/lush tie keep lush, where a fresh
+        // searcher resolves it to desert (listed first).
+        let cave_pts = [
+            mk(Span::new(0.5, 1.0), BIOME_DESERT),
+            mk(Span::new(-1.0, -0.5), BIOME_LUSH_CAVES),
+        ];
+        let mut fresh = BiomeSearcher::from_points(&cave_pts);
+        assert_eq!(fresh.find_density_climate([0.0; 5], 0.0),
+                   BIOME_DESERT);
+        let mut s = BiomeSearcher::from_points(&cave_pts);
+        assert_eq!(
+            s.find_cave_density_climate(
+                [-0.75, 0.0, 0.0, 0.0, 0.0], 0.0),
+            Some(BIOME_LUSH_CAVES));
+        assert_eq!(s.find_density_climate([0.0; 5], 0.0),
+                   BIOME_LUSH_CAVES);
+    }
+
+    #[test]
+    fn rejected_query_preserves_previous_result_tie_state() {
+        // Contrast with the cave-`None` pin above: a
+        // query rejected by the fitness-bound validation
+        // never reaches the Horizon searcher, so it must
+        // not replace the previous winner — a generation
+        // walk that catches the panic (or a caller that
+        // probes and retries) keeps its tie state, and
+        // the searcher stays usable. Desert is listed
+        // first, so a fresh temperature-0 tie is desert;
+        // priming plains makes that tie keep plains.
+        // Each bad lane is chosen so an *unvalidated*
+        // search would install desert (temperature far
+        // past its span is still nearer desert than
+        // plains), so preservation is observable: if the
+        // rejection ran after the search, the tie below
+        // would answer desert instead of plains.
+        let mk = |temp: Span, biome: i32| ParameterPoint {
+            spans: [temp, Span::full(), Span::full(), Span::full(),
+                    Span::full(), Span::full()],
+            offset: 0.0,
+            biome,
+        };
+        let pts = [
+            mk(Span::new(0.5, 1.0), BIOME_DESERT),
+            mk(Span::new(-1.0, -0.5), BIOME_PLAINS),
+        ];
+        let mut fresh = BiomeSearcher::from_points(&pts);
+        assert_eq!(fresh.find_climate([0.0; 6]), BIOME_DESERT);
+        let primed = |pts: &[ParameterPoint]| {
+            let mut s = BiomeSearcher::from_points(pts);
+            assert_eq!(
+                s.find_climate([-0.75, 0.0, 0.0, 0.0, 0.0, 0.0]),
+                BIOME_PLAINS);
+            s
+        };
+        // `find`: hand-built lane one past the bound.
+        let mut s = primed(&pts);
+        let mut bad = TargetPoint::new([0.0; 6]);
+        bad.0[AXIS_TEMPERATURE] = 500_000_001;
+        assert!(std::panic::catch_unwind(
+            std::panic::AssertUnwindSafe(|| s.find(&bad)))
+            .is_err());
+        assert_eq!(s.find_climate([0.0; 6]), BIOME_PLAINS);
+        // `find_climate`: finite but past the bound.
+        let mut s = primed(&pts);
+        assert!(std::panic::catch_unwind(
+            std::panic::AssertUnwindSafe(|| {
+                s.find_climate([50_001.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+            }))
+            .is_err());
+        assert_eq!(s.find_climate([0.0; 6]), BIOME_PLAINS);
+        // The density wrapper inherits the rejection
+        // through `find_climate`.
+        let mut s = primed(&pts);
+        assert!(std::panic::catch_unwind(
+            std::panic::AssertUnwindSafe(|| {
+                s.find_density_climate(
+                    [50_001.0, 0.0, 0.0, 0.0, 0.0], 0.0)
+            }))
+            .is_err());
+        assert_eq!(s.find_climate([0.0; 6]), BIOME_PLAINS);
+        let mut s = primed(&pts);
+        assert!(std::panic::catch_unwind(
+            std::panic::AssertUnwindSafe(|| {
+                s.find_density_climate(
+                    [50_001.0, 0.0, 0.0, 0.0, 0.0], 0.0)
+            }))
+            .is_err());
+        assert_eq!(s.find_climate([0.0; 6]), BIOME_PLAINS);
+        // Cave entry validates itself before delegating:
+        // the rejected query would have answered `None`
+        // (desert winner) and advanced the state to
+        // desert, exactly what a searched `None` does.
+        let mut s = primed(&pts);
+        assert!(std::panic::catch_unwind(
+            std::panic::AssertUnwindSafe(|| {
+                s.find_cave_density_climate(
+                    [50_001.0, 0.0, 0.0, 0.0, 0.0], 0.0)
+            }))
+            .is_err());
+        assert_eq!(s.find_climate([0.0; 6]), BIOME_PLAINS);
+        // Nether preset searcher, same contract: primed
+        // crimson holds the wastes/crimson midpoint tie
+        // (0.2, 0) after each rejection. A NaN humidity
+        // would have quantized to the origin and
+        // installed wastes; a huge negative temperature
+        // would have installed basalt deltas.
+        for (temperature, humidity) in
+            [(0.0, f64::NAN), (-50_001.0, 0.0)]
+        {
+            let mut nether = nether_searcher();
+            assert_eq!(nether_find(&mut nether, 0.4, 0.0),
+                       BIOME_CRIMSON_FOREST);
+            assert!(std::panic::catch_unwind(
+                std::panic::AssertUnwindSafe(|| {
+                    nether_find(&mut nether, temperature, humidity)
+                }))
+                .is_err(),
+                "nether accepted ({temperature}, {humidity})");
+            assert_eq!(nether_find(&mut nether, 0.2, 0.0),
+                       BIOME_CRIMSON_FOREST,
+                       "rejected ({temperature}, {humidity}) \
+                        moved nether tie state");
+        }
+    }
+
+    #[test]
+    fn horizon_fitness_and_quart_delegation() {
+        // Offset is matched against 0 (Horizon/vanilla), so a
+        // hand-built nonzero seventh target lane changes nothing.
+        let p = ParameterPoint {
+            spans: [Span::full(); 6],
+            offset: 0.25,
+            biome: BIOME_PLAINS,
+        };
+        let mut t = TargetPoint::new([0.0; 6]);
+        assert_eq!(fitness(&p, &t), 2500 * 2500);
+        t.0[6] = 9999;
+        assert_eq!(fitness(&p, &t), 2500 * 2500);
+        // Hand-built inverted spans keep the old local semantics
+        // (Horizon `Parameter::span` rejects them, so horizon_point
+        // falls back to unvalidated `Parameter::new`): distance is
+        // measured to the nearer endpoint as before.
+        let inverted = ParameterPoint {
+            spans: [Span::new(0.5, -0.5); 6],
+            offset: 0.0,
+            biome: BIOME_PLAINS,
+        };
+        assert_eq!(fitness(&inverted, &TargetPoint::new([0.0; 6])),
+                   6 * 5000 * 5000);
+        // Quart delegation matches arithmetic >>2 at the extremes.
+        for block in [i32::MIN, -5, -4, -1, 0, 3, 4, 65, i32::MAX] {
+            assert_eq!(quart_from_block(block), block >> 2, "{block}");
+            assert_eq!(quart_origin(block), (block >> 2) << 2, "{block}");
+        }
+    }
+
+    #[test]
+    fn quantize_saturates_like_horizon_and_java() {
+        // Horizon quantize is `(value * 10000.0) as i64`: NaN
+        // becomes 0 and infinities saturate, matching Java's
+        // `(long)` cast of the same float product.
+        assert_eq!(quantize_coord(f32::NAN), 0);
+        assert_eq!(quantize_coord(f32::INFINITY), i64::MAX);
+        assert_eq!(quantize_coord(f32::NEG_INFINITY), i64::MIN);
+        let t = TargetPoint::new([f64::NAN, f64::INFINITY, 0.0, 0.0, 0.0, 0.0]);
+        assert_eq!(t.0[0], 0);
+        assert_eq!(t.0[1], i64::MAX);
+        assert_eq!(t.0[6], 0);
+    }
+
+    #[test]
+    fn biome_builder_line_matches_horizon_debug_bands() {
+        // Same quantized target as Horizon's own climate::debug
+        // test: T band 2, H band 1, coast, E band 5, valley PV.
+        let t = TargetPoint([1500, -2000, -1500, 5000, 0, 0, 0]);
+        assert_eq!(biome_builder_line(&t),
+                   "Biome builder PV: Valley C: Coast E: 5 T: 2 H: 1");
+        // A band maximum belongs to the next band; past the last
+        // continentalness range is far inland, past the last
+        // temperature band is `?`.
+        let edge = TargetPoint([10000, -3500, 3000, -10000, 0, 6667, 0]);
+        assert_eq!(biome_builder_line(&edge),
+                   "Biome builder PV: Peak C: Far inland E: 0 T: ? H: 1");
+    }
+
+    #[test]
+    fn horizon_codec_points_search_exactly() {
+        // Our own invented datapack-format point (gap doc Option
+        // B: format/semantics, no vanilla preset data): scalar,
+        // [min, max] and {min, max} interval forms, nonzero offset.
+        let point = parameter_point_from_json(
+            r#"{"temperature":[-0.5,0.5],"humidity":0.25,
+                "continentalness":{"min":-1.2,"max":-1.05},
+                "erosion":[-1,1],"depth":0,"weirdness":[-1.5,1.5],
+                "offset":0.1}"#,
+        )
+        .unwrap();
+        assert_eq!(point.offset, 1000);
+        assert_eq!(point.coordinates[AXIS_TEMPERATURE].min, -5000);
+        assert_eq!(point.coordinates[AXIS_HUMIDITY].max, 2500);
+        assert_eq!(point.coordinates[AXIS_CONTINENTALNESS].min, -12000);
+        assert_eq!(point.coordinates[AXIS_WEIRDNESS].max, 15000);
+        // Searched in quantized form: inside every interval, the
+        // only fitness is the offset squared.
+        let mut s = BiomeSearcher::from_horizon_points(&[
+            (point, BIOME_MUSHROOM_FIELDS),
+        ]);
+        assert_eq!(s.point_count(), 1);
+        let (biome, f, idx) =
+            s.find(&TargetPoint::new([0.0, 0.25, -1.1, 0.0, 0.0, 0.0]));
+        assert_eq!((biome, f, idx), (BIOME_MUSHROOM_FIELDS, 1000 * 1000, 0));
+        // Single-interval codec, and Horizon's bounds/order checks.
+        let span = parameter_span_from_json("[-0.45,-0.15]").unwrap();
+        assert_eq!((span.min, span.max), (-4500, -1500));
+        assert!(parameter_span_from_json("[0.5,-0.5]").is_err());
+        assert!(parameter_span_from_json("[0,2.5]").is_err());
+        assert!(parameter_point_from_json(
+            r#"{"temperature":0,"humidity":0,"continentalness":0,
+                "erosion":0,"depth":0,"weirdness":0,"offset":1.5}"#
+        )
+        .is_err());
+    }
+
+
+    #[test]
+    fn horizon_codec_wrapper_boundaries_and_signed_zero() {
+        // Our own invented datapack-format values (format/
+        // semantics only, no vanilla preset data). The
+        // array form and coarse rejections are pinned in
+        // `horizon_codec_points_search_exactly`; this pins
+        // the scalar/object forms through the span wrapper,
+        // the inclusive bounds, and Horizon's `total_cmp`
+        // signed-zero behaviour the docs used to omit.
+        let span = parameter_span_from_json("0.25").unwrap();
+        assert_eq!((span.min, span.max), (2500, 2500));
+        for json in ["[-2,2]", r#"{"min":-2,"max":2}"#, "[2,2]",
+                     "2e0"] {
+            let span = parameter_span_from_json(json).unwrap();
+            let expected = if json == "[2,2]" || json == "2e0" {
+                (20_000, 20_000)
+            } else {
+                (-20_000, 20_000)
+            };
+            assert_eq!((span.min, span.max), expected, "{json}");
+        }
+        // Extra object fields are ignored; endpoints
+        // quantize truncating toward zero, not rounding.
+        let span = parameter_span_from_json(
+            r#"{"min":-0.12349,"max":0.12349,"extra":123}"#)
+            .unwrap();
+        assert_eq!((span.min, span.max), (-1234, 1234));
+        // Signed zero: `[-0, 0]` is ordered and quantizes
+        // to (0, 0); `[0, -0]` is inverted under total_cmp.
+        let span = parameter_span_from_json("[-0,0]").unwrap();
+        assert_eq!((span.min, span.max), (0, 0));
+        assert!(parameter_span_from_json("[0,-0]").is_err());
+        for json in ["2.0001", "-2.0001", "[0]", "[0,1,2]",
+                     r#"{"min":0}"#, r#"{"min":0,"max":null}"#,
+                     r#""0.25""#, "null", "true"] {
+            assert!(parameter_span_from_json(json).is_err(),
+                    "{json}");
+        }
+        // Point wrapper: every axis at the inclusive
+        // bounds and offset exactly 1 decode exactly;
+        // extra fields are ignored.
+        let point = parameter_point_from_json(
+            r#"{"temperature":[-2,2],"humidity":[-2,2],
+                "continentalness":[-2,2],"erosion":[-2,2],
+                "depth":[-2,2],"weirdness":[-2,2],
+                "offset":1,"extra":"ignored"}"#)
+            .unwrap();
+        assert_eq!(point.offset, 10_000);
+        assert!(point.coordinates.iter().all(|span| {
+            (span.min, span.max) == (-20_000, 20_000)
+        }));
+        // Offset 0 is the inclusive lower bound, but -0
+        // is below it under the codec's total_cmp check.
+        let zero = |offset: &str| {
+            parameter_point_from_json(&format!(
+                r#"{{"temperature":0,"humidity":0,
+                    "continentalness":0,"erosion":0,"depth":0,
+                    "weirdness":0,"offset":{offset}}}"#))
+        };
+        assert_eq!(zero("0").unwrap().offset, 0);
+        assert!(zero("-0").is_err());
+        assert!(zero("-0.0001").is_err());
+        assert!(zero("1.0001").is_err());
+        // Missing/null required fields error; a non-object
+        // top level is not a point.
+        for json in [
+            r#"{"temperature":0,"humidity":0,
+                "continentalness":0,"erosion":0,"depth":0,
+                "weirdness":0}"#,
+            r#"{"temperature":0,"humidity":null,
+                "continentalness":0,"erosion":0,"depth":0,
+                "weirdness":0,"offset":0}"#,
+            "",
+        ] {
+            assert!(parameter_point_from_json(json).is_err(),
+                    "{json}");
+        }
+    }
+
+    #[test]
+    fn live48_biome_searcher_matches_direct_live48() {
+        // Production path (worldgen's BiomeSearcher) vs. calling
+        // live48::biome directly, same query order so previous-
+        // result tie state evolves identically.
+        let mut ours = BiomeSearcher::overworld();
+        let mut direct =
+            crate::live48::biome::BedrockBiomeSource::overworld().searcher();
+        for climate in [
+            [0.0; 6],
+            [0.8, 0.0, -0.3, 0.0, 0.0, 0.0],
+            [-0.8, 0.9, 0.9, -0.9, 0.5, 0.3],
+            [0.0; 6],
+            [0.2, -0.4, 0.6, 0.1, 1.1, -0.7],
+        ] {
+            assert_eq!(
+                ours.find_climate(climate),
+                direct.find_climate(climate).unwrap(),
+                "{climate:?}"
+            );
+        }
+        assert!(!VANILLA_OFFSETS_TRANSCRIBED);
+    }
+
+    #[test]
+    fn live48_delegation_custom_points_offsets_and_reset() {
+        // Invented test points (NOT vanilla preset data): the
+        // production BiomeSearcher must agree with a direct
+        // live48 BedrockBiomeSource over the same list/query
+        // order, including previous-result ties, and reset must
+        // restore fresh-searcher behaviour.
+        let mk = |temp: Span, offset: f32, biome: i32| ParameterPoint {
+            spans: [temp, Span::full(), Span::full(), Span::full(),
+                    Span::full(), Span::full()],
+            offset,
+            biome,
+        };
+        // Identical boxes, differing only by offset: the lower
+        // offset must win through the delegation (offset is
+        // matched against 0, fitness = offset^2 in quantized
+        // units) — proves offsets are not dropped at the
+        // live48 boundary.
+        let pts = [
+            mk(Span::full(), 0.2, BIOME_DESERT),
+            mk(Span::full(), 0.0, BIOME_PLAINS),
+            mk(Span::new(0.5, 1.0), 0.0, BIOME_SAVANNA),
+        ];
+        let mut ours = BiomeSearcher::from_points(&pts);
+        let direct_source =
+            crate::live48::biome::BedrockBiomeSource::from_bedrock_points(&pts)
+                .unwrap();
+        assert_eq!(ours.point_count(), direct_source.point_count());
+        let mut direct = direct_source.searcher();
+        for climate in [[0.0; 6], [0.75, 0.0, 0.0, 0.0, 0.0, 0.0],
+                        [0.0; 6], [-0.9, 0.5, -0.5, 0.5, 1.0, -0.5]] {
+            assert_eq!(ours.find_climate(climate),
+                       direct.find_climate(climate).unwrap(),
+                       "{climate:?}");
+        }
+        // find() reporting: winner/fitness/index name the
+        // zero-offset plains point inside its box.
+        let (biome, f, idx) = ours.find(&TargetPoint::new([0.0; 6]));
+        assert_eq!((biome, f, idx), (BIOME_PLAINS, 0, 1));
+        // Reset = fresh direct searcher on the tie query.
+        ours.reset_previous();
+        let mut fresh = direct_source.searcher();
+        assert_eq!(ours.find_climate([0.0; 6]),
+                   fresh.find_climate([0.0; 6]).unwrap());
+        // Overworld delegation shape: same count as the direct
+        // source, inside Horizon's index limit, and the preset
+        // gap stays labelled (generated points, offset 0.0
+        // unverified) — no invented data. (The spawn target
+        // below IS the transcribed one; that does not close
+        // the preset/offset gap.)
+        let overworld = BiomeSearcher::overworld();
+        assert_eq!(overworld.point_count(),
+                   crate::live48::biome::BedrockBiomeSource::overworld()
+                       .point_count());
+        assert!(overworld.point_count() <= 65_536);
+        assert!(!VANILLA_OFFSETS_TRANSCRIBED);
+        // Spawn target flipped (group E): exactly the
+        // transcribed payload, never a diverged edit.
+        assert_eq!(
+            crate::live48::spawn_finder::spawn_target_flip(
+                VANILLA_SPAWN_TARGET),
+            crate::live48::spawn_finder::SpawnTargetFlip::Flipped);
+        assert!(overworld_points().iter().all(|p| p.offset == 0.0));
+    }
+
+    #[test]
+    fn live48_biome_source_fixed_checkerboard() {
+        // Fixed: caller-supplied id passes through at every
+        // quart (y and extremes included), never substituted —
+        // even an id the name table does not carry (17).
+        for quart in [[5, 0, -5], [0, 0, 0], [i32::MAX, -64, i32::MIN]] {
+            assert_eq!(fixed_biome_at_quart(BIOME_PLAINS, quart).unwrap(),
+                       BIOME_PLAINS);
+            assert_eq!(fixed_biome_at_quart(17, quart).unwrap(), 17);
+        }
+        // Checkerboard scale 0 (Horizon shift = scale+2 = 2):
+        // cell = (qx>>2)+(qz>>2), index = cell rem_euclid len;
+        // y is ignored, negatives wrap via rem_euclid.
+        let ids = || vec![BIOME_DESERT, BIOME_PLAINS];
+        assert_eq!(checkerboard_biome_at_quart(ids(), 0, [0, 999, 0]).unwrap(),
+                   BIOME_DESERT);
+        assert_eq!(checkerboard_biome_at_quart(ids(), 0, [4, 0, 0]).unwrap(),
+                   BIOME_PLAINS);
+        assert_eq!(checkerboard_biome_at_quart(ids(), 0, [0, 0, 8]).unwrap(),
+                   BIOME_DESERT);
+        assert_eq!(checkerboard_biome_at_quart(ids(), 0, [-4, 0, 0]).unwrap(),
+                   BIOME_PLAINS);
+        // Scale 2 (shift 4): cell flips at quart 16, not before.
+        assert_eq!(checkerboard_biome_at_quart(ids(), 2, [15, 0, 0]).unwrap(),
+                   BIOME_DESERT);
+        assert_eq!(checkerboard_biome_at_quart(ids(), 2, [16, 0, 0]).unwrap(),
+                   BIOME_PLAINS);
+        // Three ids wrap modulo 3; single id always wins.
+        let three = || vec![BIOME_DESERT, BIOME_PLAINS, BIOME_FOREST];
+        assert_eq!(checkerboard_biome_at_quart(three(), 0, [8, 0, 0]).unwrap(),
+                   BIOME_FOREST);
+        assert_eq!(checkerboard_biome_at_quart(three(), 0, [12, 0, 0]).unwrap(),
+                   BIOME_DESERT);
+        assert_eq!(
+            checkerboard_biome_at_quart(vec![BIOME_DESERT], 2, [5, 0, -5]).unwrap(),
+            BIOME_DESERT
+        );
+        // Empty list is refused at construction.
+        assert!(matches!(
+            checkerboard_biome_at_quart(vec![], 0, [0, 0, 0]),
+            Err(BiomeSourceLaneError::Checkerboard(_))
+        ));
+    }
+
+    #[test]
+    fn live48_spawn_finder_vanilla_target_flipped() {
+        // Group E flip: the transcribed vanilla target is
+        // live, exactly (bit-for-bit), and the centre is
+        // Horizon's finder column for the seed.
+        assert_eq!(
+            crate::live48::spawn_finder::spawn_target_flip(
+                VANILLA_SPAWN_TARGET),
+            crate::live48::spawn_finder::SpawnTargetFlip::Flipped);
+        assert_eq!(vanilla_spawn_search_centre(42).unwrap(),
+                   crate::live48::spawn_finder::vanilla_spawn_column(42)
+                       .unwrap());
+        assert_eq!(spawn_search_centre(42, None).unwrap(), [0, 0]);
+        // The documented empty-list form is the same
+        // no-target answer, for any seed.
+        assert_eq!(spawn_search_centre(42, Some(&[])).unwrap(), [0, 0]);
+        assert_eq!(spawn_search_centre(-1, Some(&[])).unwrap(), [0, 0]);
+        // Caller-supplied target (our invented wide interval,
+        // NOT vanilla data): fitness 0 everywhere, origin wins.
+        let wide: &[&[TargetInterval]] = &[&[TargetInterval::new(
+            ClimateField::Continentalness,
+            -10.0,
+            10.0,
+        )]];
+        assert_eq!(spawn_search_centre(42, Some(wide)).unwrap(), [0, 0]);
+    }
+
+    #[test]
+    fn spawn_search_centre_invalid_target_errors_not_origin_fallback() {
+        // Inner-empty is not outer-empty: `Some(&[&[]])`
+        // reaches Horizon's search as one target point
+        // with no intervals, fitness 0 at every column,
+        // so the distance tie-break answers the origin.
+        // (The `None` / `Some(&[])` no-target forms are
+        // pinned in the flipped-target test above.)
+        for seed in [42, -1] {
+            assert_eq!(
+                spawn_search_centre(seed, Some(&[&[]])).unwrap(),
+                [0, 0],
+                "seed {seed}"
+            );
+        }
+        // Invalid intervals error through this wrapper;
+        // none is quietly answered as the origin. The
+        // `[0, 0]` production fallback is
+        // `worldgen::Gen::spawn_point`'s `unwrap_or`,
+        // not a behaviour of this entry.
+        let inverted =
+            [TargetInterval::new(ClimateField::Erosion, 1.0, -1.0)];
+        assert!(matches!(
+            spawn_search_centre(42, Some(&[&inverted])),
+            Err(SpawnFinderError::Interval(_))
+        ));
+        for (min, max) in [(f32::NAN, 1.0), (-1.0, f32::INFINITY)] {
+            let bad =
+                [TargetInterval::new(ClimateField::Ridges, min, max)];
+            assert!(
+                matches!(
+                    spawn_search_centre(42, Some(&[&bad])),
+                    Err(SpawnFinderError::NonFiniteInterval {
+                        field: ClimateField::Ridges,
+                        ..
+                    })
+                ),
+                "[{min}, {max}]"
+            );
+        }
+        let duplicated = [
+            TargetInterval::new(
+                ClimateField::Continentalness, -0.11, 1.0),
+            TargetInterval::new(ClimateField::Ridges, 0.16, 1.0),
+            TargetInterval::new(
+                ClimateField::Continentalness, 0.0, 1.0),
+        ];
+        assert!(matches!(
+            spawn_search_centre(42, Some(&[&duplicated])),
+            Err(SpawnFinderError::DuplicateField(
+                ClimateField::Continentalness
+            ))
+        ));
+        // Whole-list: a valid wide point (fitness 0
+        // everywhere on its own) or an inner-empty point
+        // beside an invalid one does not rescue the
+        // target or short-circuit its validation.
+        let wide = [TargetInterval::new(
+            ClimateField::Continentalness, -10.0, 10.0)];
+        assert!(matches!(
+            spawn_search_centre(42, Some(&[&wide, &inverted])),
+            Err(SpawnFinderError::Interval(_))
+        ));
+        assert!(matches!(
+            spawn_search_centre(42, Some(&[&[], &inverted])),
+            Err(SpawnFinderError::Interval(_))
+        ));
+        // The same field in different points is the
+        // vanilla two-point shape and stays legal; with
+        // both points wide, fitness is 0 everywhere and
+        // the origin wins exactly as for one wide point.
+        assert_eq!(
+            spawn_search_centre(42, Some(&[&wide, &wide])).unwrap(),
+            [0, 0]
+        );
+    }
+
+    #[test]
+    fn nether_points_search_through_horizon_multi_noise() {
+        // Exact published preset (temperature, humidity,
+        // offset): soul sand valley (0, -0.5, 0), basalt
+        // deltas (-0.5, 0, 0.175), warped forest
+        // (0, 0.5, 0.375) — not the transposed/zero-offset
+        // points this list carried before the 2026-12-16
+        // audit. Every other axis is the point 0; ids/names
+        // unique and kept out of the overworld table.
+        let preset: Vec<(i32, f32, f32, f32)> = nether_points()
+            .iter()
+            .map(|p| (p.biome, p.spans[AXIS_TEMPERATURE].min,
+                      p.spans[AXIS_HUMIDITY].min, p.offset))
+            .collect();
+        assert_eq!(preset, [
+            (BIOME_NETHER_WASTES, 0.0, 0.0, 0.0),
+            (BIOME_SOUL_SAND_VALLEY, 0.0, -0.5, 0.0),
+            (BIOME_CRIMSON_FOREST, 0.4, 0.0, 0.0),
+            (BIOME_WARPED_FOREST, 0.0, 0.5, 0.375),
+            (BIOME_BASALT_DELTAS, -0.5, 0.0, 0.175),
+        ]);
+        assert_eq!(nether_points().len(), 5);
+        let mut ids = HashSet::new();
+        for point in nether_points() {
+            assert!(ids.insert(point.biome), "dup id {}", point.biome);
+            for axis in [AXIS_CONTINENTALNESS, AXIS_EROSION,
+                         AXIS_DEPTH, AXIS_WEIRDNESS] {
+                assert_eq!(point.spans[axis], Span::point(0.0));
+            }
+            assert!(NETHER_BIOME_NAMES.iter()
+                .any(|(id, _)| *id == point.biome));
+            assert!(java_name_for_bedrock_id(point.biome).is_none(),
+                    "nether id {} leaked into overworld table",
+                    point.biome);
+            // Exact point centre: fitness is the squared
+            // quantized offset alone (0 except warped/basalt),
+            // and the searcher still returns that biome there.
+            let (t, h) = (point.spans[AXIS_TEMPERATURE].min,
+                          point.spans[AXIS_HUMIDITY].min);
+            let offset_q = quantize_coord(point.offset);
+            assert_eq!(
+                fitness(point, &TargetPoint::new(
+                    [t as f64, h as f64, 0.0, 0.0, 0.0, 0.0])),
+                offset_q * offset_q);
+            assert_eq!(nether_biome_at_climate(t as f64, h as f64),
+                       point.biome);
+        }
+        // Same winner as a local f64 nearest-point loop that
+        // includes the squared preset offset, on a 0.1 grid
+        // (quantized-exact values), skipping exact ties where
+        // tie rules legitimately differ (previous-result vs
+        // first-in-list).
+        for ti in -10..=10 {
+            for hi in -10..=10 {
+                let (t, h) = (ti as f64 / 10.0, hi as f64 / 10.0);
+                let mut dists: Vec<(f64, i32)> = nether_points()
+                    .iter()
+                    .map(|p| {
+                        let dt = t - p.spans[AXIS_TEMPERATURE].min as f64;
+                        let dh = h - p.spans[AXIS_HUMIDITY].min as f64;
+                        let offset = p.offset as f64;
+                        (dt * dt + dh * dh + offset * offset, p.biome)
+                    })
+                    .collect();
+                dists.sort_by(|a, b| a.0.total_cmp(&b.0));
+                if (dists[0].0 - dists[1].0).abs() < 1e-9 {
+                    continue;
+                }
+                assert_eq!(nether_biome_at_climate(t, h), dists[0].1,
+                           "t={t} h={h}");
+            }
+        }
+        // The audit fix is observable, not just relabelled:
+        // (-0.5, 0) was the old soul-sand point and is now
+        // basalt deltas' centre; (0, -0.5) is soul sand
+        // valley. The offsets also flip pure-distance ties:
+        // at the wastes/warped midpoint (0, 0.25) and the
+        // wastes/basalt midpoint (-0.25, 0) the offset-free
+        // wastes win, where a zero-offset search tied.
+        assert_eq!(nether_biome_at_climate(-0.5, 0.0),
+                   BIOME_BASALT_DELTAS);
+        assert_eq!(nether_biome_at_climate(0.0, -0.5),
+                   BIOME_SOUL_SAND_VALLEY);
+        assert_eq!(nether_biome_at_climate(0.0, 0.25),
+                   BIOME_NETHER_WASTES);
+        assert_eq!(nether_biome_at_climate(-0.25, 0.0),
+                   BIOME_NETHER_WASTES);
+        // Previous-result ties (Horizon ClimateSearch): the
+        // wastes/crimson midpoint (0.2, 0) is equidistant, so
+        // whichever biome won the previous query keeps it —
+        // not first-in-list as in the old Euclidean loop.
+        let mut searcher = nether_searcher();
+        assert_eq!(nether_find(&mut searcher, 0.4, 0.0), BIOME_CRIMSON_FOREST);
+        assert_eq!(nether_find(&mut searcher, 0.2, 0.0), BIOME_CRIMSON_FOREST);
+        let mut searcher = nether_searcher();
+        assert_eq!(nether_find(&mut searcher, 0.0, 0.0), BIOME_NETHER_WASTES);
+        assert_eq!(nether_find(&mut searcher, 0.2, 0.0), BIOME_NETHER_WASTES);
+    }
+
+    #[test]
+    fn end_erosion_identity_stays_unproven() {
+        // The dead End tuple wrappers are deleted;
+        // dimensions calls live48's diagnostic entry
+        // directly. Identity stays unproven and the
+        // Bedrock wire id stays 9.
+        assert!(!VANILLA_END_EROSION_IDENTITY_PROVEN);
+        assert_eq!(BIOME_THE_END, 9);
+    }
+
+    #[test]
+    fn density_climate_shape_entries_match_six_dimensional_search() {
+        // Lane order is density::DensityEngine::climate()'s
+        // documented [temperature, vegetation, continents,
+        // erosion, ridges]; aliases name the same lanes, and
+        // depth inserts before ridges/weirdness, never after it.
+        assert_eq!(
+            [CLIMATE_TEMPERATURE, CLIMATE_VEGETATION,
+             CLIMATE_CONTINENTS, CLIMATE_EROSION, CLIMATE_RIDGES],
+            [0, 1, 2, 3, 4]);
+        assert_eq!(CLIMATE_HUMIDITY, CLIMATE_VEGETATION);
+        assert_eq!(CLIMATE_CONTINENTALNESS, CLIMATE_CONTINENTS);
+        assert_eq!(CLIMATE_WEIRDNESS, CLIMATE_RIDGES);
+        let climate: DensityClimate = [1.0, 2.0, 3.0, 4.0, 5.0];
+        assert_eq!(climate_target(climate, 6.0),
+                   [1.0, 2.0, 3.0, 4.0, 6.0, 5.0]);
+
+        // Surface (depth-0 density) = six-dimensional search, cave
+        // entry = live48-filtered winner, stateless helpers =
+        // fresh searcher. Cases: snowy taiga surface, lush cave
+        // at depth 0.55 (humidity lane), ordinary column whose
+        // surface copy wins underground (None, not the surface
+        // biome), deep dark at depth 1.1.
+        let snowy: DensityClimate = [-0.6, 0.0, 0.0, 0.2, 0.1];
+        let lush: DensityClimate = [0.0, 0.85, 0.1, 0.2, -0.1];
+        let dark: DensityClimate = [0.0, 0.0, 0.5, -0.6, 0.5];
+        let mut searcher = BiomeSearcher::overworld();
+        assert_eq!(searcher.find_density_climate(snowy, 0.0),
+                   BIOME_SNOWY_TAIGA);
+        assert_eq!(searcher.find_density_climate(snowy, 0.0),
+                   biome_at_climate(climate_target(snowy, 0.0)));
+        assert_eq!(biome_at_density_climate(snowy, 0.0),
+                   BIOME_SNOWY_TAIGA);
+        assert_eq!(biome_at_density_climate(lush, 0.55),
+                   BIOME_LUSH_CAVES);
+        assert_eq!(searcher.find_cave_density_climate(lush, 0.55),
+                   Some(BIOME_LUSH_CAVES));
+        assert_eq!(cave_biome_at_climate(lush, 0.55),
+                   Some(BIOME_LUSH_CAVES));
+        assert_eq!(searcher.find_cave_density_climate(snowy, 1.0),
+                   None);
+        assert_eq!(searcher.find_cave_density_climate(dark, 1.1),
+                   Some(BIOME_DEEP_DARK));
+        // Cave entry agrees with filtering the unfiltered
+        // winner through is_cave_biome on every case above.
+        for (climate, depth) in
+            [(snowy, 0.0), (lush, 0.55), (snowy, 1.0), (dark, 1.1)]
+        {
+            let winner = biome_at_density_climate(climate, depth);
+            assert_eq!(
+                cave_biome_at_climate(climate, depth),
+                is_cave_biome(winner).then_some(winner),
+                "{climate:?} depth {depth}");
+        }
+
+        // Previous-result tie state flows through the density
+        // entry exactly as through find_climate (same searcher,
+        // no reset or fresh source hidden inside).
+        let mk = |temp: Span, biome: i32| ParameterPoint {
+            spans: [temp, Span::full(), Span::full(), Span::full(),
+                    Span::full(), Span::full()],
+            offset: 0.0,
+            biome,
+        };
+        let pts = [
+            mk(Span::new(0.5, 1.0), BIOME_DESERT),
+            mk(Span::new(-1.0, -0.5), BIOME_PLAINS),
+        ];
+        let mut tied = BiomeSearcher::from_points(&pts);
+        // Fresh tie at temperature 0 -> desert (list/tree order);
+        // plains unique winner; tie again -> previous (plains).
+        assert_eq!(tied.find_density_climate([0.0; 5], 0.0),
+                   BIOME_DESERT);
+        assert_eq!(
+            tied.find_density_climate([-0.75, 0.0, 0.0, 0.0, 0.0], 0.0),
+            BIOME_PLAINS);
+        assert_eq!(tied.find_density_climate([0.0; 5], 0.0),
+                   BIOME_PLAINS);
+        tied.reset_previous();
+        assert_eq!(tied.find_density_climate([0.0; 5], 0.0),
+                   BIOME_DESERT);
+    }
+
+    #[test]
+    fn surface_points_partition_climate_box_by_volume() {
+        // Stronger than cell-centre coverage: the surface
+        // boxes at each depth copy tile T[-1,1] x H[-1,1] x
+        // E[-1,1] times continentalness/weirdness split at
+        // the coast band minimum C=-0.19: inland
+        // C[-0.19,1] (width 1.19) x W[-1.5,1.5] (width 3),
+        // off-coast C[-1.2,-0.19] (width 1.01) x full
+        // W[-1,1] (width 2, ocean/mushroom vanilla span).
+        // Every span lies inside the caps (pinned in
+        // `climate_point_list_audit_invariants`), so summed
+        // box volume equalling that region's volume leaves
+        // no room for an interior overlap or an uncovered
+        // hole in the tiled region, not just at sampled
+        // centres — a merge that widened, dropped, or
+        // duplicated a box would break the sum. Depth is a
+        // point span, so it contributes no factor.
+        let expected =
+            2.0 * 2.0 * 2.0 * (1.19 * 3.0 + 1.01 * 2.0);
+        for depth in [0.0, 1.0] {
+            let volume: f64 = overworld_points()
+                .iter()
+                .filter(|p| p.spans[AXIS_DEPTH] == Span::point(depth))
+                .map(|p| {
+                    [AXIS_TEMPERATURE, AXIS_HUMIDITY,
+                     AXIS_CONTINENTALNESS, AXIS_EROSION,
+                     AXIS_WEIRDNESS]
+                        .iter()
+                        .map(|&axis| {
+                            (p.spans[axis].max - p.spans[axis].min)
+                                as f64
+                        })
+                        .product::<f64>()
+                })
+                .sum();
+            assert!(
+                (volume - expected).abs() < 1e-4,
+                "depth {depth}: volume {volume} != {expected}"
+            );
+        }
+    }
+
+    #[test]
+    fn cave_overlap_and_depth_crossover_ties_follow_previous_result() {
+        // Lush/dripstone overlap: humidity >= 0.7 and
+        // continentalness >= 0.8 at cave depth makes both
+        // cave points fitness 0, so fitness alone does not
+        // decide — the previous winner holds, in both
+        // directions. (Surface copies are 0.45 away in
+        // depth here and never compete.)
+        let overlap = [0.0, 0.85, 0.9, 0.2, 0.55, -0.1];
+        let mut lush_first = BiomeSearcher::overworld();
+        assert_eq!(
+            lush_first.find_climate([0.0, 0.85, 0.1, 0.2, 0.55, -0.1]),
+            BIOME_LUSH_CAVES);
+        assert_eq!(lush_first.find_climate(overlap), BIOME_LUSH_CAVES);
+        let mut drip_first = BiomeSearcher::overworld();
+        assert_eq!(
+            drip_first.find_climate([0.0, 0.0, 0.9, 0.2, 0.55, -0.1]),
+            BIOME_DRIPSTONE_CAVES);
+        assert_eq!(
+            drip_first.find_climate(overlap), BIOME_DRIPSTONE_CAVES);
+
+        // Deep-dark/surface crossover at depth exactly
+        // 1.05: deep dark (point 1.1) and the depth-1
+        // surface copy are both 0.05 away in depth and
+        // match on every other axis (erosion -0.6 is inside
+        // deep dark's span and inside this column's surface
+        // cell), so both fitnesses are 500^2 and the
+        // previous winner holds. One quantized step either
+        // side, the nearer point wins outright.
+        let dark = [0.0, 0.0, 0.5, -0.6, 1.1, 0.5];
+        let mut tie = dark;
+        tie[AXIS_DEPTH] = 1.05;
+        let target = TargetPoint::new(tie);
+        let best = overworld_points()
+            .iter()
+            .map(|p| fitness(p, &target))
+            .min()
+            .unwrap();
+        assert_eq!(best, 500 * 500);
+        let mut dark_first = BiomeSearcher::overworld();
+        assert_eq!(dark_first.find_climate(dark), BIOME_DEEP_DARK);
+        assert_eq!(dark_first.find_climate(tie), BIOME_DEEP_DARK);
+        let mut surface_first = BiomeSearcher::overworld();
+        let mut surface = dark;
+        surface[AXIS_DEPTH] = 1.0;
+        let surface_biome = surface_first.find_climate(surface);
+        assert!(!is_cave_biome(surface_biome));
+        assert_eq!(surface_first.find_climate(tie), surface_biome);
+        // Off the crossover the nearer side wins regardless
+        // of history: 1.06 is deep dark, 1.04 is surface.
+        let mut below = dark;
+        below[AXIS_DEPTH] = 1.06;
+        assert_eq!(surface_first.find_climate(below), BIOME_DEEP_DARK);
+        let mut above = dark;
+        above[AXIS_DEPTH] = 1.04;
+        assert_eq!(dark_first.find_climate(above), surface_biome);
+    }
+
+    #[test]
+    fn cave_span_and_erosion_crossover_ties_follow_previous_result() {
+        // The underground depth span 0.2..=0.9 crosses the
+        // surface copies twice. Shallow end (lush column:
+        // humidity inside lush's span, every other axis
+        // inside a surface cell, dripstone 0.7 away in
+        // continentalness): at depth exactly 0.10 the lush
+        // point and the depth-0 surface copy are both 0.10
+        // away in depth (fitness 1000^2), so the previous
+        // winner holds in both directions; one step either
+        // side the nearer point wins outright.
+        let lush = [0.0, 0.85, 0.1, 0.2, 0.55, -0.1];
+        let mut shallow_tie = lush;
+        shallow_tie[AXIS_DEPTH] = 0.10;
+        let target = TargetPoint::new(shallow_tie);
+        assert_eq!(
+            overworld_points()
+                .iter()
+                .map(|p| fitness(p, &target))
+                .min()
+                .unwrap(),
+            1000 * 1000
+        );
+        let mut lush_first = BiomeSearcher::overworld();
+        assert_eq!(lush_first.find_climate(lush), BIOME_LUSH_CAVES);
+        assert_eq!(lush_first.find_climate(shallow_tie), BIOME_LUSH_CAVES);
+        let mut surface_first = BiomeSearcher::overworld();
+        let mut surface = lush;
+        surface[AXIS_DEPTH] = 0.0;
+        let surface_biome = surface_first.find_climate(surface);
+        assert!(!is_cave_biome(surface_biome));
+        assert_eq!(surface_first.find_climate(shallow_tie), surface_biome);
+        let mut deeper = lush;
+        deeper[AXIS_DEPTH] = 0.11;
+        assert_eq!(surface_first.find_climate(deeper), BIOME_LUSH_CAVES);
+        let mut shallower = lush;
+        shallower[AXIS_DEPTH] = 0.09;
+        assert_eq!(lush_first.find_climate(shallower), surface_biome);
+
+        // Deep end (dripstone column: continentalness inside
+        // dripstone's span, humidity 0.7 short of lush): at
+        // depth exactly 0.95 dripstone and the depth-1
+        // surface copy are both 0.05 away (fitness 500^2);
+        // previous winner holds, 0.94/0.96 decide outright.
+        let drip = [0.0, 0.0, 0.9, 0.2, 0.55, -0.1];
+        let mut deep_tie = drip;
+        deep_tie[AXIS_DEPTH] = 0.95;
+        let target = TargetPoint::new(deep_tie);
+        assert_eq!(
+            overworld_points()
+                .iter()
+                .map(|p| fitness(p, &target))
+                .min()
+                .unwrap(),
+            500 * 500
+        );
+        let mut drip_first = BiomeSearcher::overworld();
+        assert_eq!(drip_first.find_climate(drip), BIOME_DRIPSTONE_CAVES);
+        assert_eq!(drip_first.find_climate(deep_tie), BIOME_DRIPSTONE_CAVES);
+        let mut surface_first = BiomeSearcher::overworld();
+        let mut surface = drip;
+        surface[AXIS_DEPTH] = 1.0;
+        let surface_biome = surface_first.find_climate(surface);
+        assert!(!is_cave_biome(surface_biome));
+        assert_eq!(surface_first.find_climate(deep_tie), surface_biome);
+        let mut shallower = drip;
+        shallower[AXIS_DEPTH] = 0.94;
+        assert_eq!(
+            surface_first.find_climate(shallower),
+            BIOME_DRIPSTONE_CAVES
+        );
+        let mut deeper = drip;
+        deeper[AXIS_DEPTH] = 0.96;
+        assert_eq!(drip_first.find_climate(deeper), surface_biome);
+
+        // Deep dark's erosion cap crosses the depth-1
+        // surface copy along the erosion axis: at depth
+        // 1.1 and erosion exactly -0.275, deep dark's
+        // erosion gap past -0.375 and the surface copy's
+        // depth gap are both 0.10 (fitness 1000^2), so the
+        // previous winner holds; erosion -0.285/-0.265
+        // decide outright. (Lush is 0.7 short in humidity,
+        // dripstone 0.3 short in continentalness plus its
+        // depth gap, so neither intrudes.)
+        let dark = [0.0, 0.0, 0.5, -0.6, 1.1, 0.5];
+        let mut erosion_tie = dark;
+        erosion_tie[AXIS_EROSION] = -0.275;
+        let target = TargetPoint::new(erosion_tie);
+        assert_eq!(
+            overworld_points()
+                .iter()
+                .map(|p| fitness(p, &target))
+                .min()
+                .unwrap(),
+            1000 * 1000
+        );
+        let mut dark_first = BiomeSearcher::overworld();
+        assert_eq!(dark_first.find_climate(dark), BIOME_DEEP_DARK);
+        assert_eq!(dark_first.find_climate(erosion_tie), BIOME_DEEP_DARK);
+        let mut surface_first = BiomeSearcher::overworld();
+        let mut surface = dark;
+        surface[AXIS_EROSION] = 0.2;
+        let surface_biome = surface_first.find_climate(surface);
+        assert!(!is_cave_biome(surface_biome));
+        assert_eq!(surface_first.find_climate(erosion_tie), surface_biome);
+        let mut lower = dark;
+        lower[AXIS_EROSION] = -0.285;
+        assert_eq!(surface_first.find_climate(lower), BIOME_DEEP_DARK);
+        let mut higher = dark;
+        higher[AXIS_EROSION] = -0.265;
+        assert_eq!(dark_first.find_climate(higher), surface_biome);
+    }
+
+    #[test]
+    fn nether_offset_crossovers_are_exact_in_quantized_units() {
+        // The published offsets shrink warped/basalt
+        // territory by an exact amount, not just "some":
+        // against nether wastes at the origin, warped
+        // (humidity point 0.5, offset 0.375) ties where
+        // h^2 = (h-0.5)^2 + 0.375^2, i.e. h = 0.390625,
+        // and basalt (temperature point -0.5, offset
+        // 0.175) ties where t^2 = (t+0.5)^2 + 0.175^2,
+        // i.e. t = -0.280625. Both continuous crossovers
+        // quantize (x10000, truncated) to the wastes side
+        // (3906 / -2806), where wastes wins by exactly
+        // 2500 fitness units; one quantized step further
+        // the offset biome wins outright. No tie, so
+        // previous-result state cannot be what decides
+        // these borders — a fresh searcher each time.
+        let point = |biome: i32| {
+            nether_points().iter().find(|p| p.biome == biome).unwrap()
+        };
+        let wastes = point(BIOME_NETHER_WASTES);
+        let warped = point(BIOME_WARPED_FOREST);
+        let basalt = point(BIOME_BASALT_DELTAS);
+        // Warped border along humidity at temperature 0.
+        for (humidity, expected, margin) in [
+            (0.3906, BIOME_NETHER_WASTES, 2500),
+            (0.3907, BIOME_WARPED_FOREST, 7500),
+        ] {
+            let target =
+                TargetPoint::new([0.0, humidity, 0.0, 0.0, 0.0, 0.0]);
+            assert_eq!(
+                (fitness(warped, &target) - fitness(wastes, &target))
+                    .abs(),
+                margin,
+                "humidity {humidity}"
+            );
+            // The winner is the global minimum over all
+            // five points, not just the pair (crimson is
+            // 0.4 away in temperature here, soul sand and
+            // basalt further still).
+            let best = nether_points()
+                .iter()
+                .map(|p| fitness(p, &target))
+                .min()
+                .unwrap();
+            assert_eq!(fitness(point(expected), &target), best);
+            assert_eq!(nether_biome_at_climate(0.0, humidity), expected);
+        }
+        // Basalt border along temperature at humidity 0.
+        for (temperature, expected, margin) in [
+            (-0.2806, BIOME_NETHER_WASTES, 2500),
+            (-0.2807, BIOME_BASALT_DELTAS, 7500),
+        ] {
+            let target =
+                TargetPoint::new([temperature, 0.0, 0.0, 0.0, 0.0, 0.0]);
+            assert_eq!(
+                (fitness(basalt, &target) - fitness(wastes, &target))
+                    .abs(),
+                margin,
+                "temperature {temperature}"
+            );
+            let best = nether_points()
+                .iter()
+                .map(|p| fitness(p, &target))
+                .min()
+                .unwrap();
+            assert_eq!(fitness(point(expected), &target), best);
+            assert_eq!(
+                nether_biome_at_climate(temperature, 0.0),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn nether_searcher_reset_previous_clears_tie_state() {
+        // The wastes/crimson midpoint (0.2, 0) is an exact
+        // tie (both 2000 quantized units away, offsets 0),
+        // so it exposes the previous-result state directly:
+        // primed either way the primed biome holds the tie,
+        // and after `reset_previous` the same query answers
+        // exactly as a fresh searcher (Horizon tree order),
+        // whichever biome that is. At least one priming
+        // direction must differ from the fresh answer, or
+        // the reset half of this pin would be vacuous.
+        let fresh = nether_biome_at_climate(0.2, 0.0);
+        assert!(
+            fresh == BIOME_NETHER_WASTES
+                || fresh == BIOME_CRIMSON_FOREST,
+            "fresh tie winner {fresh} is not a tied biome"
+        );
+        let mut primed_winners = Vec::new();
+        for (prime_t, primed) in [
+            (0.0, BIOME_NETHER_WASTES),
+            (0.4, BIOME_CRIMSON_FOREST),
+        ] {
+            let mut searcher = nether_searcher();
+            assert_eq!(nether_find(&mut searcher, prime_t, 0.0), primed);
+            assert_eq!(nether_find(&mut searcher, 0.2, 0.0), primed);
+            primed_winners.push(primed);
+            searcher.reset_previous();
+            assert_eq!(
+                nether_find(&mut searcher, 0.2, 0.0),
+                fresh,
+                "reset after priming {primed} kept tie state"
+            );
+            // The reset searcher is reusable, not spent:
+            // priming it again re-arms the tie state.
+            assert_eq!(nether_find(&mut searcher, prime_t, 0.0), primed);
+            assert_eq!(nether_find(&mut searcher, 0.2, 0.0), primed);
+        }
+        assert!(
+            primed_winners.iter().any(|&winner| winner != fresh),
+            "both primed winners equal the fresh winner {fresh}; \
+             reset would be unobservable"
+        );
+    }
+
+    #[test]
+    fn merge_adjacent_collapses_contained_and_overlapping_spans() {
+        // Regression: the merge test used to be exact
+        // adjacency (`last.max == p.min`) only, so a span
+        // contained in, or partially overlapping, an
+        // otherwise identical point survived as a redundant
+        // index entry, and whether the wider span absorbed
+        // its neighbour depended on input order among equal
+        // sort keys (the key carries the axis min, not max).
+        let point = |weirdness: Span, offset: f32, biome: i32| ParameterPoint {
+            spans: [
+                Span::full(),
+                Span::full(),
+                Span::full(),
+                Span::full(),
+                Span::point(0.0),
+                weirdness,
+            ],
+            offset,
+            biome,
+        };
+        let weirdness_spans = |points: &[ParameterPoint]| {
+            points
+                .iter()
+                .map(|p| (p.spans[AXIS_WEIRDNESS].min, p.spans[AXIS_WEIRDNESS].max))
+                .collect::<Vec<_>>()
+        };
+
+        // Contained duplicate, then exact adjacency on the
+        // wider span: one interval, either input order.
+        for mut points in [
+            vec![
+                point(Span::new(0.0, 1.0), 0.0, BIOME_PLAINS),
+                point(Span::new(0.0, 3.0), 0.0, BIOME_PLAINS),
+                point(Span::new(3.0, 4.0), 0.0, BIOME_PLAINS),
+            ],
+            vec![
+                point(Span::new(3.0, 4.0), 0.0, BIOME_PLAINS),
+                point(Span::new(0.0, 3.0), 0.0, BIOME_PLAINS),
+                point(Span::new(0.0, 1.0), 0.0, BIOME_PLAINS),
+            ],
+        ] {
+            merge_adjacent(&mut points);
+            assert_eq!(weirdness_spans(&points), [(0.0, 4.0)]);
+        }
+
+        // Partial overlap collapses to the union.
+        let mut points = vec![
+            point(Span::new(0.0, 2.0), 0.0, BIOME_PLAINS),
+            point(Span::new(1.0, 3.0), 0.0, BIOME_PLAINS),
+        ];
+        merge_adjacent(&mut points);
+        assert_eq!(weirdness_spans(&points), [(0.0, 3.0)]);
+
+        // A gap, a different biome, and an inverted span are
+        // never absorbed.
+        let mut points = vec![
+            point(Span::new(0.0, 1.0), 0.0, BIOME_PLAINS),
+            point(Span::new(2.0, 3.0), 0.0, BIOME_PLAINS),
+            point(Span::new(0.0, 1.0), 0.0, BIOME_DESERT),
+        ];
+        merge_adjacent(&mut points);
+        assert_eq!(points.len(), 3);
+        let mut points = vec![
+            point(Span::new(0.0, 2.0), 0.0, BIOME_PLAINS),
+            point(Span::new(1.0, 0.5), 0.0, BIOME_PLAINS),
+        ];
+        merge_adjacent(&mut points);
+        assert_eq!(points.len(), 2);
+
+        // Signed-zero trap: `-0.0` offset sorts before `+0.0`
+        // (`total_cmp`) but compares equal (`==`), so the
+        // [5, 6] point is emitted before the [0, 1] point it
+        // numerically overlaps in range only. It must not
+        // swallow the [0, 2] union that follows it.
+        let mut points = vec![
+            point(Span::new(5.0, 6.0), -0.0, BIOME_PLAINS),
+            point(Span::new(0.0, 1.0), 0.0, BIOME_PLAINS),
+            point(Span::new(1.0, 2.0), 0.0, BIOME_PLAINS),
+        ];
+        merge_adjacent(&mut points);
+        assert_eq!(weirdness_spans(&points), [(5.0, 6.0), (0.0, 2.0)]);
+    }
+
+    #[test]
+    fn merge_point_order_matches_eager_key_order() {
+        // The early-exit comparator must return exactly the
+        // old eager key's ordering for every pair and merge
+        // axis, including the values where `total_cmp` and
+        // `==` disagree (`-0.0` vs `+0.0`) and non-finite
+        // endpoints/offsets a hand-built list could carry:
+        // a different order would change which neighbour a
+        // merge pass absorbs first.
+        fn eager_order(
+            a: &ParameterPoint,
+            b: &ParameterPoint,
+            axis: usize,
+        ) -> std::cmp::Ordering {
+            a.biome
+                .cmp(&b.biome)
+                .then(a.offset.total_cmp(&b.offset))
+                .then((0..6).filter(|&k| k != axis).fold(
+                    std::cmp::Ordering::Equal,
+                    |ord, k| {
+                        ord.then(a.spans[k].min.total_cmp(&b.spans[k].min))
+                            .then(a.spans[k].max.total_cmp(&b.spans[k].max))
+                    },
+                ))
+                .then(a.spans[axis].min.total_cmp(&b.spans[axis].min))
+        }
+        let values = [
+            f32::NEG_INFINITY,
+            -1.0,
+            -0.0,
+            0.0,
+            0.5,
+            1.0,
+            f32::INFINITY,
+            f32::NAN,
+        ];
+        // Deterministic LCG picks, so pairs share biome /
+        // offset / leading axes often enough to reach the
+        // later key fields instead of deciding on biome.
+        let mut state = 0x2545_f491_4f6c_dd1du64;
+        let mut pick = move |n: usize| {
+            state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            ((state >> 33) as usize) % n
+        };
+        let points: Vec<ParameterPoint> = (0..64)
+            .map(|_| ParameterPoint {
+                spans: std::array::from_fn(|_| {
+                    Span::new(values[pick(values.len())], values[pick(values.len())])
+                }),
+                offset: values[pick(values.len())],
+                biome: [BIOME_PLAINS, BIOME_DESERT, BIOME_BADLANDS][pick(3)],
+            })
+            .collect();
+        for axis in [
+            AXIS_TEMPERATURE,
+            AXIS_HUMIDITY,
+            AXIS_CONTINENTALNESS,
+            AXIS_EROSION,
+            AXIS_WEIRDNESS,
+        ] {
+            for a in &points {
+                for b in &points {
+                    assert_eq!(
+                        merge_point_order(a, b, axis),
+                        eager_order(a, b, axis),
+                        "axis {axis}: {a:?} vs {b:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn point_list_has_no_mergeable_pair_left() {
+        // `merge_adjacent` claims a fixpoint for the inland
+        // surface cells, but the off-coast builder boxes
+        // and cave points are appended after it runs, and
+        // the surface list is then duplicated at depth 1.
+        // Pin the whole final list: no two points share
+        // biome and offset, agree on five axes, and touch
+        // on the sixth (one's max is the other's min) —
+        // such a pair is exactly what one more merge pass
+        // would collapse, changing the point count and
+        // Horizon's tree tie order without changing any
+        // fitness. (Depth is not a merge axis, and the
+        // depth-0/depth-1 copies disagree on it, so they
+        // are not mergeable by this definition either.)
+        let pts = overworld_points();
+        for (i, a) in pts.iter().enumerate() {
+            for b in &pts[i + 1..] {
+                if a.biome != b.biome || a.offset != b.offset {
+                    continue;
+                }
+                let differing: Vec<usize> = (0..6)
+                    .filter(|&axis| a.spans[axis] != b.spans[axis])
+                    .collect();
+                if differing.len() == 1 {
+                    let axis = differing[0];
+                    assert!(
+                        a.spans[axis].max != b.spans[axis].min
+                            && b.spans[axis].max != a.spans[axis].min,
+                        "mergeable pair on axis {axis}: {a:?} {b:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn merge_adjacent_preserves_per_biome_fitness() {
+        // The module header's central structural claim:
+        // merging adjacent same-biome cells never changes a
+        // biome's fitness (distance to a union of adjacent
+        // intervals is the min of the distances), so the
+        // merged list is fitness-equivalent to the raw cell
+        // enumeration. The shape pins above (partition,
+        // volume, no mergeable pair left) do not prove that:
+        // a merge bug that widened a box across a band edge,
+        // dropped a cell, or attached a box to the wrong
+        // biome could keep every shape invariant while
+        // moving fitness. Rebuild the unmerged list exactly
+        // as `build_overworld_points` does before
+        // `merge_adjacent` (same off-coast boxes, inland
+        // cells through the surface wrapper unmerged via
+        // `inland_cell_biome` -- dappled override included --
+        // and the same cave points, sulfur caves included;
+        // this rebuild once omitted both bundle additions,
+        // so its per-biome map lacked 194/195 entirely and
+        // could never equal the merged side) and pin
+        // per-biome minimum fitness equality over
+        // deterministic pseudo-random targets
+        // reaching past every span cap, so the comparison
+        // also covers the out-of-box tradeoff region, not
+        // just cell interiors. Quantized Horizon fitness on
+        // both sides, so this is exact, not approximate.
+        let mut unmerged: Vec<ParameterPoint> = Vec::new();
+        add_off_coast_biomes(&mut unmerged);
+        for t in 0..5 {
+            for h in 0..5 {
+                for cont in 3..7 {
+                    for e in 0..7 {
+                        for w in 0..PV_LEVEL.len() {
+                            add_surface_biome(
+                                &mut unmerged,
+                                [
+                                    TEMPERATURES[t],
+                                    HUMIDITIES[h],
+                                    CONTINENTALNESS[cont],
+                                    EROSIONS[e],
+                                    WEIRDNESS[w],
+                                ],
+                                BUILDER_OFFSET,
+                                inland_cell_biome(t, h, cont, e, w),
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        let full = Span::full();
+        add_underground_biome(
+            &mut unmerged,
+            [full, Span::new(0.7, 1.0), full, full, full],
+            BUILDER_OFFSET,
+            BIOME_LUSH_CAVES,
+        );
+        add_underground_biome(
+            &mut unmerged,
+            [full, full, Span::new(0.8, 1.0), full, full],
+            BUILDER_OFFSET,
+            BIOME_DRIPSTONE_CAVES,
+        );
+        add_bottom_biome(
+            &mut unmerged,
+            [full, full, full, Span::new(-1.0, -0.375), full],
+            BUILDER_OFFSET,
+            BIOME_DEEP_DARK,
+        );
+        // Sulfur caves: the bundle's single underground
+        // point, exactly as production appends it.
+        unmerged.push(sulfur_caves_parameter_point(BIOME_SULFUR_CAVES));
+        // Regression pin for the drift above, named
+        // directly instead of surfacing as a bare
+        // per-biome-map mismatch: the rebuild must carry
+        // both bundle biomes production carries.
+        assert!(
+            unmerged
+                .iter()
+                .any(|p| p.biome == BIOME_DAPPLED_FOREST),
+            "unmerged rebuild lost the dappled-forest cells"
+        );
+        assert_eq!(
+            unmerged
+                .iter()
+                .filter(|p| p.biome == BIOME_SULFUR_CAVES)
+                .count(),
+            1,
+            "unmerged rebuild must carry the one sulfur point"
+        );
+
+        let merged = overworld_points();
+        // The merge really ran (otherwise equality is
+        // trivial): the raw enumeration is several times
+        // the merged list.
+        assert!(
+            unmerged.len() > merged.len() * 2,
+            "unmerged {} vs merged {}",
+            unmerged.len(),
+            merged.len()
+        );
+
+        let horizon_entries = |pts: &[ParameterPoint]| {
+            pts.iter()
+                .map(|p| (horizon_point(p), p.biome))
+                .collect::<Vec<_>>()
+        };
+        let unmerged_entries = horizon_entries(&unmerged);
+        let merged_entries = horizon_entries(merged);
+        let per_biome_min = |entries: &[(HorizonParameterPoint, i32)],
+                             climate: [f64; 6]| {
+            let target = horizon_target(&TargetPoint::new(climate));
+            let mut minima: std::collections::BTreeMap<i32, i64> =
+                std::collections::BTreeMap::new();
+            for (point, biome) in entries {
+                let f = point.fitness(target);
+                minima
+                    .entry(*biome)
+                    .and_modify(|best| *best = (*best).min(f))
+                    .or_insert(f);
+            }
+            minima
+        };
+
+        // Deterministic LCG targets; ranges reach past the
+        // span caps on every axis (continentalness to -1.2,
+        // weirdness to +-1.5, depth past the 1.1 bottom
+        // point) so out-of-box distances are compared too.
+        let ranges = [
+            (-1.3, 1.3),
+            (-1.3, 1.3),
+            (-1.4, 1.3),
+            (-1.3, 1.3),
+            (-0.3, 1.4),
+            (-1.7, 1.7),
+        ];
+        let mut state: u64 = 0x2026_1216_6269_6f6d;
+        let mut next_unit = move || {
+            state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            ((state >> 33) as f64) / ((1u64 << 31) as f64)
+        };
+        for _ in 0..384 {
+            let mut climate = [0.0; 6];
+            for (axis, &(lo, hi)) in ranges.iter().enumerate() {
+                climate[axis] = lo + next_unit() * (hi - lo);
+            }
+            assert_eq!(
+                per_biome_min(&merged_entries, climate),
+                per_biome_min(&unmerged_entries, climate),
+                "merge changed a biome's fitness at {climate:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn checkerboard_scale_validated_0_to_62() {
+        // `scale` must be in the vanilla codec range
+        // 0..=62, validated first at entry: the boundaries
+        // 0 and 62 are accepted, just-outside and extreme
+        // scales are InvalidCheckerboardScale naming the
+        // scale (Horizon's runtime would mask the shift
+        // modulo 32 and silently sample instead). Within
+        // range the shift is scale + 2, distance masked
+        // modulo 32. Two ids: cell parity decides,
+        // negatives wrap via rem_euclid.
+        let ids = || vec![BIOME_DESERT, BIOME_PLAINS];
+        // Lower boundary 0 (shift 2): cell flips at quart 4.
+        assert_eq!(
+            checkerboard_biome_at_quart(ids(), 0, [3, 0, 0]).unwrap(),
+            BIOME_DESERT);
+        assert_eq!(
+            checkerboard_biome_at_quart(ids(), 0, [4, 0, 0]).unwrap(),
+            BIOME_PLAINS);
+        // Scale 29 shifts by 31: only the sign of each
+        // quart coordinate survives.
+        assert_eq!(
+            checkerboard_biome_at_quart(ids(), 29, [i32::MAX, 0, 0]).unwrap(),
+            BIOME_DESERT);
+        assert_eq!(
+            checkerboard_biome_at_quart(ids(), 29, [-1, 0, 0]).unwrap(),
+            BIOME_PLAINS);
+        // Shift 0 by masking (32 / 64 mod 32): scale 30
+        // and the upper boundary 62 both give 4-block
+        // cells, not ever-larger ones.
+        for scale in [30, 62] {
+            assert_eq!(
+                checkerboard_biome_at_quart(ids(), scale, [0, 0, 0]).unwrap(),
+                BIOME_DESERT, "scale {scale}");
+            assert_eq!(
+                checkerboard_biome_at_quart(ids(), scale, [1, 0, 0]).unwrap(),
+                BIOME_PLAINS, "scale {scale}");
+            assert_eq!(
+                checkerboard_biome_at_quart(ids(), scale, [0, 0, -1]).unwrap(),
+                BIOME_PLAINS, "scale {scale}");
+            assert_eq!(
+                checkerboard_biome_at_quart(ids(), scale, [2, 0, 0]).unwrap(),
+                BIOME_DESERT, "scale {scale}");
+        }
+        // Just outside the boundaries, and the extremes:
+        // refused at entry, naming the scale.
+        for scale in [-1, 63, i32::MAX, i32::MIN] {
+            assert!(matches!(
+                checkerboard_biome_at_quart(ids(), scale, [0, 0, 0]),
+                Err(BiomeSourceLaneError::InvalidCheckerboardScale(got))
+                    if got == scale
+            ), "scale {scale}");
+        }
+        // Scale is validated first: it outranks the
+        // empty-list refusal.
+        assert!(matches!(
+            checkerboard_biome_at_quart(vec![], -1, [0, 0, 0]),
+            Err(BiomeSourceLaneError::InvalidCheckerboardScale(-1))
+        ));
+        // The empty list still errors at the upper
+        // boundary — validation never substitutes an id.
+        assert!(matches!(
+            checkerboard_biome_at_quart(vec![], 62, [0, 0, 0]),
+            Err(BiomeSourceLaneError::Checkerboard(_))
+        ));
+    }
+
+    #[test]
+    fn scalar_helper_extremes_are_unclamped_and_propagate() {
+        // PV/ridges_folded: no [-1, 1] clamp. Past |w| = 1
+        // (mid ~0) the fold keeps falling linearly, so a
+        // corrupt huge weirdness reads as far below the
+        // valley value, never saturated at -1.
+        assert!((peaks_and_valleys(1.5) + 1.5).abs() < 1e-6);
+        assert!((peaks_and_valleys(2.0) + 3.0).abs() < 1e-6);
+        assert!((peaks_and_valleys(-10.0) + 27.0).abs() < 1e-6);
+        assert_eq!(peaks_and_valleys(-0.0), peaks_and_valleys(0.0));
+        // Non-finite propagates: NaN stays NaN (both names),
+        // either infinity reads as -inf, and a finite
+        // magnitude whose triple overflows does the same.
+        assert!(peaks_and_valleys(f64::NAN).is_nan());
+        assert!(ridges_folded(f64::NAN).is_nan());
+        assert_eq!(peaks_and_valleys(f64::INFINITY), f64::NEG_INFINITY);
+        assert_eq!(peaks_and_valleys(f64::NEG_INFINITY), f64::NEG_INFINITY);
+        assert_eq!(ridges_folded(1e308), f64::NEG_INFINITY);
+        // depth_at: the gradient clamps at the i32 y
+        // extremes exactly as at y=-64 / y=320 ...
+        assert_eq!(depth_at(i32::MIN, 0.0), 1.5);
+        assert_eq!(depth_at(i32::MAX, 0.0), -1.5);
+        assert_eq!(depth_at(128, -0.0).to_bits(), 0);
+        // ... but the offset value is added unvalidated:
+        // NaN/infinite offsets propagate at every y.
+        for y in [i32::MIN, -64, 64, 320, i32::MAX] {
+            assert!(depth_at(y, f64::NAN).is_nan(), "y={y}");
+            assert_eq!(depth_at(y, f64::INFINITY), f64::INFINITY);
+            assert_eq!(depth_at(y, f64::NEG_INFINITY), f64::NEG_INFINITY);
+        }
+        // quantize/unquantize extremes: signed zero and
+        // sub-quantum magnitudes truncate to 0; unquantize
+        // is exact at the fitness bound and finite (not
+        // saturating) at the i64 extremes, whose
+        // re-quantization saturates back to the extreme.
+        assert_eq!(quantize_coord(-0.0), 0);
+        assert_eq!(quantize_coord(0.00009), 0);
+        assert_eq!(quantize_coord(-0.00009), 0);
+        assert_eq!(unquantize_coord(0).to_bits(), 0);
+        assert_eq!(unquantize_coord(500_000_000), 50_000.0);
+        assert_eq!(unquantize_coord(-500_000_000), -50_000.0);
+        assert_eq!(
+            unquantize_coord(i64::MAX),
+            (i64::MAX as f32) / 10_000.0
+        );
+        assert!(unquantize_coord(i64::MAX).is_finite());
+        assert!(unquantize_coord(i64::MIN).is_finite());
+        assert_eq!(quantize_coord(unquantize_coord(i64::MAX)), i64::MAX);
+        assert_eq!(quantize_coord(unquantize_coord(i64::MIN)), i64::MIN);
     }
 
     /// Offline BDS validation. Feed a TSV via BIOME_PARAMS_BDS_TSV

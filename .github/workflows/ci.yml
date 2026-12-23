@@ -1,9 +1,12 @@
-name: velors CI
+name: bedrock-horizon CI
 
 on:
   push:
   pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -11,6 +14,12 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # One-slot -j2 rule, same cap as scripts/build-slot.sh on the dev
+  # VM. CI jobs run on separate runners so the flock itself is a
+  # no-op there, but the -j2 cap keeps local and CI builds identical
+  # (and stops a fat-LTO link from OOMing the runner). Direct cargo
+  # steps below also pass -j2 explicitly; script steps inherit both.
+  CARGO_BUILD_JOBS: "2"
 
 jobs:
   test:
@@ -22,7 +31,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       # Includes tests/join_integration.rs: staggered heavy join
       # packets (~13 s of the run is the +3/+6/+9/+12 s steps).
-      - run: cargo test --release
+      - run: cargo test -j2 --release
       - name: version sync (Cargo.toml vs AndroidManifest)
         run: bash scripts/verify-dist.sh
 
@@ -37,7 +46,7 @@ jobs:
         with:
           go-version: "1.23"
           cache-dependency-path: tools/gophertest/go.sum
-      - run: cargo build --release --bin velors
+      - run: cargo build -j2 --release --bin bedrock-horizon
       - name: build gophertest harness
         working-directory: tools/gophertest
         run: go build -o gophertest .
@@ -50,7 +59,7 @@ jobs:
           # was verified on this seed; random seed could spawn in
           # water and make fall-damage legitimately not apply.
           VELORS_DATA_DIR="$DATA" VELORS_SEED=-1166428025966243623 \
-            ./target/release/velors 19199 > "$DATA/server.log" 2>&1 &
+            ./target/release/bedrock-horizon 19199 > "$DATA/server.log" 2>&1 &
           SERVER_PID=$!
           trap 'kill $SERVER_PID || true; tail -n 50 "$DATA/server.log" || true' EXIT
           sleep 5
@@ -73,8 +82,9 @@ jobs:
       - run: bash scripts/verify-dist.sh --require linux
       - uses: actions/upload-artifact@v4
         with:
-          name: velors-linux-x86_64
-          path: dist/velors-linux-x86_64
+          name: bedrock-horizon-linux-x86_64
+          path: dist/bedrock-horizon-linux-x86_64
+          if-no-files-found: error
 
   build-windows:
     name: build windows exe
@@ -90,8 +100,9 @@ jobs:
       - run: bash scripts/verify-dist.sh --require windows
       - uses: actions/upload-artifact@v4
         with:
-          name: velors-windows-x86_64
-          path: dist/velors.exe
+          name: bedrock-horizon-windows-x86_64
+          path: dist/bedrock-horizon.exe
+          if-no-files-found: error
 
   build-android:
     name: build android apk
@@ -105,6 +116,7 @@ jobs:
       - uses: android-actions/setup-android@v3
       - name: Install Android SDK packages + NDK
         run: |
+          yes | sdkmanager --licenses > /dev/null || true
           sdkmanager "platforms;android-34" "build-tools;34.0.0" "ndk;26.3.11579264"
           echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/26.3.11579264" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@stable
@@ -118,5 +130,6 @@ jobs:
       - run: bash scripts/verify-dist.sh --require apk
       - uses: actions/upload-artifact@v4
         with:
-          name: velors-android-apk
-          path: dist/velors.apk
+          name: bedrock-horizon-android-apk
+          path: dist/bedrock-horizon.apk
+          if-no-files-found: error

@@ -1,0 +1,45 @@
+[package]
+name = "horizon-client-lib"
+version = "0.1.0"
+edition = "2024"
+license = "LGPL-3.0-or-later"
+description = "Bedrock adaptation shim for Horizon's client library: re-exports of vendored crates plus the record types horizon-gameplay names, no renderer"
+
+[dependencies]
+horizon-assets = { path = "../horizon-assets" }
+horizon-client-core = { path = "../horizon-client-core" }
+horizon-command = { path = "../horizon-command" }
+horizon-core = { path = "../horizon-core" }
+horizon-engine-slots = { path = "../horizon-engine-slots" }
+horizon-items = { path = "../horizon-items" }
+horizon-mod-package = { path = "../horizon-mod-package", default-features = false }
+horizon-mod-runtime = { path = "../horizon-mod-runtime" }
+horizon-protocol = { path = "../horizon-protocol" }
+horizon-threads = { path = "../horizon-threads" }
+horizon-world = { path = "../horizon-world" }
+mod_api = { package = "horizon-mod-vocab", path = "../horizon-mod-vocab" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1.0.151", features = ["raw_value"] }
+log = "0.4"
+flate2 = "1"
+
+[features]
+default = []
+# Vendored-only surfaces (save item slot-list re-export,
+# boat save body) public only for demoted-body tests.
+test-support = ["horizon-items/test-support"]
+audio = []
+controllers = []
+rng-trace = ["horizon-core/rng-trace"]
+test-payload-probe = []
+test-publication-scope = []
+test-residency-observer = []
+test-account-status = []
+tracker-send-bench = []
+windows-mimalloc = []
+windows-segment-heap = []
+
+[dev-dependencies]
+# Own tests see the cfg(test) save re-export; horizon-items makes
+# the slot-list pair public only under this feature.
+horizon-items = { path = "../horizon-items", features = ["test-support"] }

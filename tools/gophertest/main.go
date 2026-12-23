@@ -30,12 +30,26 @@ package main
 // Flags: -name, -uuid (identity, for two-client tests), -scenario
 // full, -expect-ids 76,145,... / -forbid-ids (extra packet-id
 // assertions), -allow-short, -allow-decode-errors, -no-assert
-// (probe mode: still fails on decode/read errors unless allowed).
+// (probe mode: still fails on decode/read errors unless allowed),
+// -capture (full inbound dump), -heavy-min-gap seconds (heavy-gap
+// assert floor, default 2; use 4 for a HeavyGate proof run),
+// -heavy-large-bytes (large-packet inventory threshold).
+//
+// Every run prints HEAVY/HEAVY-GAP/HEAVY-LARGE/HEAVY-SUMMARY lines
+// (heavy.go): first-seen heavy timing vs PLAYER_SPAWN (2nd
+// PlayStatus), each inter-heavy gap with PASS/FAIL vs 2/3/4s,
+// packets/bytes/chunks between heavies, 1s co-arrival burst bytes,
+// repeat heavy sends, and every large packet. Grep HEAVY to diff
+// two builds' join bursts without the full -capture dump.
 //
 // Default assertions: spawn, >=9 LevelChunks, heavy join packets
 // AvailableCommands(76) -> CreativeContent(145) -> CraftingData(52)
-// all present, in that order, >=2s apart (staggered join /
-// black-screen regression), own PlayerList skin entry present
+// all present, in that order, >= -heavy-min-gap apart, PLAYER_SPAWN
+// -> first heavy >= -heavy-min-gap, every adjacent heavy occurrence
+// (repeats included) >= -heavy-min-gap, and at -heavy-min-gap >= 4
+// every PlayerList(63)/PlayerSkin(93) >= that floor from its nearest
+// heavy (staggered join / black-screen regression; heavy.go
+// assertions), own PlayerList skin entry present
 // (072-skin: it belongs in the pre-spawn burst, not the stagger;
 // -scenario skin asserts that timing strictly), zero decode errors,
 // zero unknown packets, chat echo for chat: steps, a successful
@@ -384,6 +398,11 @@ func main() {
 	allowShort := fs.Bool("allow-short", false, "allow a read window under 16s (may miss CraftingData)")
 	allowDecode := fs.Bool("allow-decode-errors", false, "do not fail on packet decode errors")
 	noAssert := fs.Bool("no-assert", false, "probe mode: skip gameplay assertions")
+	capture := fs.Bool("capture", false, "dump full inbound packet sequence (name/order/size/timing) for build diffing")
+	heavyMinGap := fs.Float64("heavy-min-gap", 2, "assert floor seconds: PLAYER_SPAWN->first heavy, adjacent heavy occurrences incl. repeats, first-seen 76->145->52; at >=4 also PlayerList(63)/PlayerSkin(93) adjacency to heavies (2=legacy, 4=HeavyGate design proof)")
+	heavyLargeBytes := fs.Int("heavy-large-bytes", 8192, "HEAVY-LARGE inventory threshold bytes (StartGame/PlayerList/PlayerSkin/...)")
+	dialTimeout := fs.Float64("dial-timeout", 20, "dial timeout seconds (raise under parallel-lane CPU load)")
+	spawnTimeout := fs.Float64("spawn-timeout", 30, "DoSpawn timeout seconds")
 	_ = fs.Parse(os.Args[1:])
 	if *gfxMatrixFlag {
 		dir := *gfxOut
@@ -433,7 +452,7 @@ func main() {
 		seconds = 20
 	}
 	if *scenario == "graphical" && !secondsSet {
-		seconds = 600 // wave2 expanded matrix; scenario signals done, read loop exits early
+		seconds = 1500 // BH-lane20: 600s cap truncated stages after redstone under parallel-lane CPU load (render 38s); scenario signals done, read loop exits early
 	}
 	if seconds < 16 && !*allowShort {
 		fmt.Printf("NOTE: raising read window %.1fs -> 16s (CraftingData lands at spawn+12s; -allow-short to override)\n", seconds)
@@ -449,7 +468,12 @@ func main() {
 		fmt.Println(err)
 		os.Exit(2)
 	}
+	if *heavyMinGap < 0 || *heavyLargeBytes <= 0 {
+		fmt.Println("bad -heavy-min-gap / -heavy-large-bytes:", *heavyMinGap, *heavyLargeBytes)
+		os.Exit(2)
+	}
 
+	captureMode = *capture
 	errs := &errCounter{state: &errState{}, inner: slog.NewTextHandler(os.Stderr, nil)}
 	rec := &recorder{start: time.Now()}
 	st := newState()
@@ -471,7 +495,7 @@ func main() {
 			sent.mode, sent.skinID, len(sent.pixels), hashPrefix(sent.pixels), len(sent.cape))
 	}
 	fmt.Println("dialing", addr)
-	conn, err := d.DialTimeout("raknet", addr, 20*time.Second)
+	conn, err := d.DialTimeout("raknet", addr, time.Duration(*dialTimeout*float64(time.Second)))
 	if err != nil {
 		fmt.Println("DIAL ERROR:", err)
 		os.Exit(2)
@@ -481,7 +505,7 @@ func main() {
 	feet := mgl32.Vec3{spawnEye[0], spawnEye[1] - 1.621, spawnEye[2]}
 	fmt.Println("dial ok, game data:", conn.GameData().WorldName,
 		"spawn(eye)", spawnEye, "feet", feet)
-	if err := conn.DoSpawnTimeout(30 * time.Second); err != nil {
+	if err := conn.DoSpawnTimeout(time.Duration(*spawnTimeout * float64(time.Second))); err != nil {
 		fmt.Println("DOSPAWN ERROR:", err)
 		os.Exit(3)
 	}
@@ -572,6 +596,12 @@ readDone:
 			id, counts[uint32(id)], ev.at.Sub(rec.start).Seconds(), ev.size, ev.hash)
 	}
 	fmt.Println("first-seen order:", order)
+	if *capture {
+		printCapture(inbound, rec.start, spawnedAt)
+	}
+	// Heavy-gap summary on every run (not just -capture): this is
+	// the black-screen metric, see heavy.go / docs/BROKEN_PACKET.md.
+	heavyRep := printHeavyReport(inbound, rec.start, spawnedAt, *heavyMinGap, *heavyLargeBytes)
 
 	decodeErrs, decodeMsgs := errs.snapshot()
 	st.mu.Lock()
@@ -594,21 +624,36 @@ readDone:
 		add("spawn", true, "DoSpawn succeeded")
 		add("level-chunks>=9", counts[packet.IDLevelChunk] >= 9,
 			fmt.Sprintf("LevelChunk count=%d", counts[packet.IDLevelChunk]))
-		// Staggered heavy join: present, ordered, >=2s apart.
-		prevAt := time.Time{}
-		prevID := uint32(0)
-		for _, id := range heavyJoin {
-			ev, ok := firstSeen[id]
-			add(fmt.Sprintf("heavy-%d-present", id), ok,
-				fmt.Sprintf("first=t+%.2fs len=%d", ev.at.Sub(rec.start).Seconds(), ev.size))
-			if ok && !prevAt.IsZero() {
-				gap := ev.at.Sub(prevAt)
-				add(fmt.Sprintf("heavy-%d-after-%d>=2s", id, prevID),
-					gap >= 2*time.Second, fmt.Sprintf("gap=%s", gap.Round(time.Millisecond)))
+		// Staggered heavy join: present, ordered, >= -heavy-min-gap
+		// apart (default 2s legacy floor; HEAVY-GAP lines always
+		// show vs2/vs3/vs4 so a 2.67s gap cannot read as a plain
+		// PASS against the 3-4s design target).
+		var prevHeavy *heavyOccurrence
+		for i, id := range heavyJoin {
+			occ := heavyRep.first[i]
+			if occ == nil {
+				add(fmt.Sprintf("heavy-%d-present", id), false, "never arrived")
+				continue
 			}
-			if ok {
-				prevAt, prevID = ev.at, id
+			add(fmt.Sprintf("heavy-%d-present", id), true,
+				fmt.Sprintf("seq=%d first=tDial+%.2fs tSpawn=%+.2fs len=%d",
+					occ.seq, occ.at.Sub(rec.start).Seconds(),
+					occ.at.Sub(heavyRep.spawnAt).Seconds(), occ.size))
+			if prevHeavy != nil {
+				gap := occ.at.Sub(prevHeavy.at).Seconds()
+				add(fmt.Sprintf("heavy-%d-after-%d>=%gs", id, prevHeavy.id, *heavyMinGap),
+					gap >= *heavyMinGap,
+					fmt.Sprintf("gap=%.3fs%s betweenBytes=%d betweenChunks=%d",
+						gap, gapVerdicts(gap), occ.betweenBytes, occ.betweenChunks))
 			}
+			prevHeavy = occ
+		}
+		add("heavy-order-76-145-52", heavyRep.present == len(heavyJoin) && heavyRep.ordered,
+			fmt.Sprintf("present=%d/%d ordered=%v", heavyRep.present, len(heavyJoin), heavyRep.ordered))
+		// Spawn->first heavy, repeat adjacency, and (at the 4s
+		// floor) PlayerList(63)/PlayerSkin(93) adjacency to heavies.
+		for _, a := range heavyRep.assertions(inbound, *heavyMinGap) {
+			add(a.name, a.ok, a.detail)
 		}
 		// Chat / command steps must be answered.
 		for _, step := range steps {
@@ -1087,6 +1132,7 @@ func observe(st *state, pk packet.Packet, moveCount map[uint64]int) {
 		}
 		fmt.Printf("CMDOUT success=%d msgs=%v\n", p.SuccessCount, msgs)
 	case *packet.AvailableCommands:
+		auditAvailableCommands(p)
 		st.availableCmds = len(p.Commands)
 		fmt.Printf("AVAILABLECOMMANDS commands=%d enums=%d\n", len(p.Commands), len(p.EnumValues))
 	case *packet.CreativeContent:
@@ -1101,6 +1147,7 @@ func observe(st *state, pk packet.Packet, moveCount map[uint64]int) {
 	case *packet.PlayerSkin:
 		observeSkin(st, pk)
 	case *packet.CraftingData:
+		auditCraftingData(st, p)
 		st.craftingRecipes = len(p.Recipes)
 		for _, r := range p.Recipes {
 			var out []protocol.ItemStack
@@ -1391,6 +1438,8 @@ func (r *stepRunner) run(steps []string) {
 				WindowID: last.windowID, ContainerType: last.typ,
 			})
 			time.Sleep(400 * time.Millisecond)
+		case strings.HasPrefix(step, "move:"):
+			r.moveStep(strings.TrimPrefix(step, "move:"))
 		case strings.HasPrefix(step, "authinput:"):
 			pos, ok := parseVec3(strings.TrimPrefix(step, "authinput:"))
 			if !ok {

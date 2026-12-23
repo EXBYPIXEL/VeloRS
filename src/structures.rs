@@ -32,6 +32,1175 @@
 //! values, not a transplant). Server wiring: PARALLEL_NOTES
 //! 072-wave2-B.
 //!
+//! BH village-placement audit (2026-12-15): radial Gaussian
+//! beard apron (Horizon kernel shape) instead of the square
+//! Chebyshev terrace, surface-topped uncapped earth fills (no
+//! bare-dirt foundation band, no floating path/step over deep
+//! dips), buried street columns cut clear, lamp base on the
+//! path not a decoration top, grass terrain-pad ring instead of
+//! cobblestone, and direction-aware wall-sign/button/lever/
+//! ladder/tripwire-hook + hanging-sign support validation.
+//!
+//! BH-lane6 (2026-12-15): re-audited — the direct Horizon
+//! structure calls below (random-spread `potential_chunk`,
+//! legacy RNG substrate) are the production path; no further
+//! Bedrock-shaped Horizon structure entry point exists (see
+//! blockers), so no behaviour change this lane.
+//!
+//! BH registry-delegation lane (2026-12-15): template state
+//! translation delegates to the shared strict translator
+//! `registry::Registry::horizon_block_state_to_bedrock` after
+//! `template_props_for_registry` normalises the template dialect
+//! (connection sides Bedrock derives, `sculk_sensor_phase`,
+//! live-only `power` on target/sculk sensors, piston-head
+//! `type`, head `powered`, stonecutter `facing`, a
+//! stray `]` in one palette value, doors/trapdoors forced
+//! closed, floor head/skull `rotation` snapped down to the
+//! cardinal multiple Bedrock `facing_direction` can carry --
+//! the fossil skulls sit at rotation 2/14, which the strict
+//! translator refuses outright). The old lenient snap below is
+//! retained ONLY as the fallback for entries the strict
+//! translator refuses by design
+//! -- coloured bed/banner (colour is aux, registry returns
+//! None) and malformed/unmappable entries (stone/default +
+//! recorded fallback). Agreement is pinned by
+//! `bh_registry_delegation_template_agreement`: of the 947 used
+//! palette entries, 906 delegate and agree for every
+//! rotation/mirror (the registry now stamps standing /
+//! facing-less wall torches `top`, not the canonical default
+//! `unknown`, and fluid `level>0` as `flowing_water` /
+//! `flowing_lava`, matching template placement), 41 are
+//! coloured bed/banner fallback.
+//! `put`/`put_states` name resolution likewise delegates to the
+//! registry name map (Java `cobweb`/`oak_door` used to snap to
+//! stone; Bedrock identity still wins, e.g. `snow` stays `snow`).
+//! Translator-audit follow-up (same lane): snap fallback aligned
+//! with the registry on hanging-sign `hanging`, `light[level]`
+//! -> `light_block_N`, kelp/twisting/weeping `*_plant` names,
+//! grindstone wall attachment `side`, double-slab cut-copper /
+//! normal-stone naming, twisting/weeping vine age, powered ->
+//! `toggle_bit` only for bell (hopper toggle is inverted
+//! `enabled`), pale-moss carpet sides + `bottom`, resin-clump
+//! face bits, fluid source/flowing naming, torch `top`, and
+//! chiseled-bookshelf `slot_N_occupied`, and mushroom faces:
+//! Bedrock `huge_mushroom_bits` is a 0..=15 texture-pattern
+//! enum, not a 6-bit face mask, and the registry now maps
+//! Java face booleans to the nearest pattern itself, so
+//! mushroom entries delegate like everything else (the snap
+//! fallback calls the shared `pub(crate)`
+//! `registry::huge_mushroom_pattern` /
+//! `registry::HUGE_MUSHROOM_FACES` directly -- no local copy
+//! of the pattern tables remains in this file).
+//! Doors/trapdoors forced closed remains the intentional
+//! template rule, not a translator disagreement.
+//!
+//! BH-laneK (2026-12-15): direct Horizon calls where the public
+//! Bedrock-shaped API allows it — `JavaRandom` is Horizon's own
+//! legacy RNG substrate (the stream Horizon's structure
+//! placement draws from), and `structure_candidate_chunk` is
+//! Horizon's random-spread placement
+//! (`horizon_world::worldgen::structure::start::StructureRegistry::
+//! potential_chunk`) over a synthetic one-set registry built from
+//! the Bedrock `StructureDef` table. Bedrock adaptation: our
+//! names/spacing/salt table stays (Bedrock salts are closed; the
+//! documented Java values are what this generator has always
+//! used), frequency/biome/exclusion checks stay in
+//! `structure_origin`, and invalid defs Horizon refuses
+//! (spacing <= separation, salt outside i32) keep the legacy
+//! formula as a documented fallback. Blockers: Horizon's
+//! structure builders/jigsaw/template placement write Java
+//! `BlockStateId`s through `FeatureWorld` + `FeatureBlockBindings`
+//! over a Java registry and datapack pools; there is no
+//! Bedrock-overlay (runtime-hash) entry point, so template
+//! decode/conversion/stamping and the procedural builders stay
+//! adapted here. `level::creaking` is `pub(crate)` in
+//! horizon-world, so the creaking helpers cannot call it.
+//!
+//! BH structures-live lane (2026-12-16): template coordinate
+//! transform + rotated size + cardinal rotation now call vendored
+//! Horizon live (`StructureTemplate::transform` /
+//! `zero_position_with_transform`, `Rotation::rotate_direction`;
+//! Bedrock boundary is only rot/mirror encoding: local mirror =
+//! Horizon `Mirror::FrontBack`, local rot 1/2/3 = CW90/180/CCW90),
+//! and stronghold ring placement calls Horizon
+//! `structure::stronghold::ring_searches` (distance 32, spread 3,
+//! count 128) + `RingSearch::find` with no preferred biomes, so
+//! the origin is Horizon's ring chunk centre -- the old local
+//! ring math drew `next_float` and never re-randomised the angle
+//! per ring, i.e. it was not vanilla; origins move to the vanilla
+//! ring chunks. Biome-preferred relocation stays unwired (no
+//! Bedrock BiomeId source here), as do the Java-shaped builders/
+//! jigsaw/template placement (FeatureWorld/BlockStateId/datapack
+//! pools, no Bedrock-overlay entry point): those remain adapted
+//! below, village fixes included (doors/trapdoors closed, no
+//! floating torches/bare dirt/stone square).
+//!
+//! BH wave-2 structures lane (2026-12-16): POI classification is
+//! Horizon-live -- `PoiKind` id/tickets/valid-range and job-site
+//! profession delegate to vendored `horizon_world::poi`
+//! (`PoiType` / `vanilla_poi` on a synthesised block state; the
+//! Bedrock boundary is only name normalisation: `lit_*` furnace
+//! forms, `portal`, generic `bed`), and template/overlay record
+//! generation now records every vanilla POI Horizon classifies
+//! (beehive/bee-nest/lightning-rod/lodestone/nether-portal too,
+//! `PoiKind::Other`, 0 tickets), not just village home/job/
+//! meeting; a straw bed head is not a home, as in Horizon.
+//! Loot (LOOT_TABLES_FIX_SPEC + supervisor review): the generic
+//! collapse is rejected. Records store the REAL emitted id
+//! (`LootRecord::stored_table`); the only aliasing is roll-time
+//! (`loot_definition_key`, explicit dagger aliases), never at
+//! assignment, so unopened chests are not poisoned in saves.
+//! Bedrock 1.21.50 pool tables live below as
+//! `REAL_LOOT_TABLES` + `roll_real_loot_table`: 49 definitions
+//! = 38 identity tables (BDS JSON values transcribed in the
+//! spec; Horizon ships no loot data) + 11 generic dagger
+//! stopgaps (see the table doc below) -- NOT "49 real tables".
+//! Delegation contract (supervisor wave 3): this file is the
+//! SINGLE OWNER of loot definitions and roll-time aliasing;
+//! containers/server/`commands::roll_loot` must delegate to
+//! `roll_real_loot_table` / `roll_real_loot_table_rng` (and
+//! `loot_definition_key` for the key), never keep a duplicated
+//! copy of the definitions -- a second copy drifts silently.
+//! That contract is now honoured by both former copies
+//! (supervisor dedupe review, Telegram 2050/2060):
+//! containers deleted its duplicated 48 definitions and
+//! `fill_loot` -> `roll_loot_table` ->
+//! `roll_real_loot_table` is the live chest path (it only
+//! adapts `RolledLoot` to its `Stack`), and
+//! `commands::roll_loot` delegates here too instead of its
+//! old 9 generic tables. Remaining, flagged: a reduced
+//! legacy alias shim survives in containers (consulted
+//! after `loot_definition_key`, cannot shadow it), the
+//! enchant materialisation is an approximation, and
+//! exploration-map / set-damage intent is carried typed in
+//! `RolledLoot` (`map` / `damage`, see the loot section)
+//! but neither adapter materialises it yet -- maps still
+//! roll plain `empty_map` and gear undamaged in a chest
+//! until the integrator wires side-data/NBT. Not vanilla,
+//! not phone-verified. Vault loot is the
+//! same trial-reward definition (unique pool always rolled,
+//! heavy core 10% ominous, trident ~8.3% normal). Trail ruins
+//! emit archaeology ids, trial supply chests emit `supply`
+//! (not vault `reward`), trial dispensers emit
+//! `dispensers/trial_chambers/chamber|corridor`, and
+//! archaeology records get their own finalize key namespace so
+//! a server that cannot materialise them yet cannot poison
+//! their key. Village: savanna-plateau
+//! villages are savanna (were plains), and job-site claiming
+//! distance is 3-D. Builders/jigsaw/template placement remain
+//! adapted (Java `BlockStateId`/`FeatureWorld`/datapack pools,
+//! no Bedrock-overlay entry point), village fixes included.
+//!
+//! BH bonus-chest + beardifier-pieces lane (2026-12-16):
+//! `minecraft:chests/spawn_bonus_chest` is now a real identity
+//! definition below (Bedrock vanilla behavior-pack table,
+//! Microsoft Learn `vanillabehaviorpack_snippets/loot_tables/
+//! chests/spawn_bonus_chest`, 14 pools; legacy `planks`/`log`/
+//! `log2`/`sapling`/`dye`+data mapped to the modern item ids
+//! this registry carries), so live48 bonus-chest loot records
+//! roll instead of emptying, and
+//! [`place_bonus_chest_if_enabled`] is the structures-side
+//! production caller for `live48::bonus_chest` (gate:
+//! option enabled AND fresh world). Wave-4 snapshot: a
+//! server caller now exists; gate/config/LevelSettings
+//! correctness is that lane's claim, not verified here.
+//! Beardifier real pieces (STRUCTURES_BEARDIFIER_PIECES_SPEC
+//! structures-side half): village houses/centre are Rigid
+//! (D4, streets/terminators stay TerrainMatching; piece
+//! positions/base_y unchanged because every pairing still
+//! terrain-projects), village + ancient city assemble with
+//! junctions, and builders capture rigid pieces + junctions
+//! into a per-start cache exposed as
+//! [`beardifier_pieces_for_chunk`] /
+//! [`beardifier_pieces_for_start`] with Horizon's inclusive-
+//! piece / strict-junction chunk filtering. The
+//! `OverworldStructures::beardifier_pieces` trait override is
+//! deliberately NOT flipped here: spec D5 forbids centre-
+//! chunk real pieces while neighbour chunks still derive
+//! from stamped overlays (worldgen lane must swap
+//! `collect_overworld_beardifier` to this API first, then the
+//! integrator flips the trait to `Some(..)` always, D1).
+//! Stamp-time pads are likewise untouched in this lane
+//! (spec section 5 deletes them in the same landing as the
+//! seam flip, not before real pieces are live). Not build-
+//! or phone-verified by this lane (no cargo).
+//!
+//! BH wave-5 structures lane (2026-12-16): contracts only,
+//! no seam flip and no pad deletion from this file alone.
+//! Loot census is pinned in code (`LOOT_DEFINITION_COUNT`
+//! 49 = 38 identity incl. `spawn_bonus_chest` + 11 named
+//! dagger stopgaps, never "49 real tables"); adapters get
+//! a checkable materialisation contract
+//! (`RolledLoot::materialisation` /
+//! `check_materialised`, `roll_vault_loot_rolled` so vault
+//! eject can stop dropping intent); stamp pads get the
+//! spec section 5 deletion table as data
+//! (`STAMP_PAD_DELETION_CONTRACT`) plus the D5/D6 gate
+//! (`stamp_pads_may_be_deleted`: centre seam `Some(..)`
+//! always AND neighbour chunks on real pieces, else pads
+//! stay -- deleting them first would float structures,
+//! keeping them after would double-adapt). Beardifier
+//! real pieces remain captured-but-not-flipped (above).
+//! Tests added, not run (no cargo); not phone-verified.
+//!
+//! BH structures adoption lane (2026-12-16, no cargo):
+//! supervisor C2 structures fix-list items 3+5, the parts
+//! this file alone can land. (5) Legacy loot alias shims
+//! folded into `loot_definition_key` (bare definition
+//! names, village house/shipwreck/buried-treasure legacy
+//! spellings, brushable-block ids, `stronghold_*` /
+//! `stronghold/<x>` / `bastion/<x>`; unknown `village_<x>`
+//! still `None`), so containers/commands can delete their
+//! shims -- they already consult the owner first. Vault
+//! eject queue now holds `RolledLoot` from
+//! `roll_vault_loot_rolled`; intent survives until drain,
+//! `tick_eject_rolled` is the drain to use, legacy tuple
+//! `tick_eject` kept only so the current server caller
+//! compiles unchanged (its one-line migration is the
+//! remaining intent-drop point). (3) `loot_table_for_
+//! structure` accepts fine-grained subtype names
+//! (bastion treasure/bridge/hoglin, shipwreck treasure/
+//! map, underwater-ruin big, stronghold library/crossing,
+//! ancient-city ice box, village professions) and stores
+//! the real split id; coarse dimension-scan names still
+//! get the coarse table until the dimensions lane returns
+//! subtypes. Archaeology payout, POI AI claims and loot
+//! key ordering are server/entities lanes, untouched here.
+//! Tests added, not run; not phone-verified.
+//!
+//! BH group-B caller audit (2026-12-16, grep-verified, no
+//! cargo): bonus_chest / decoration / delta / disk /
+//! dripstone / end_gateway all already have a real
+//! production caller with output effect, so this file adds
+//! NO second caller for them -- a structures-side duplicate
+//! would double-place features or reseed a stream another
+//! lane owns (weakening, not wiring). Evidence by module:
+//! * bonus_chest: [`place_bonus_chest_if_enabled`] here ->
+//!   `live48::bonus_chest::place_bonus_chest_with`; server
+//!   world-creation stamps its cells and materialises the
+//!   loot record (gate: option + fresh world, above).
+//!   Limit: seed-salted RNG, not the vanilla worldgen
+//!   stream.
+//! * decoration: worldgen `decorate_chunk` builds a
+//!   `live48::decoration::BiomeFnWorld` over the 3x3 biome
+//!   neighbourhood and runs the plan (`run_features` ->
+//!   `NamedDecorationPlan::decorate_features`, the sole
+//!   decoration/feature reseeder) dispatching to the
+//!   trees / fallen_tree / giant_mushroom / vegetation /
+//!   sugar_cane / ice_spike bodies. Limit: only step 9
+//!   (vegetal_decoration) has bodies; ores/carvers still
+//!   run in the separate underground overlay.
+//! * delta: dimensions `nether_decorate` basalt-deltas arm
+//!   calls `live48::delta::delta_cells` and stamps the
+//!   returned rim/contents cells through `dim_put` with a
+//!   protected-overlay re-check. Limit: caller attempts /
+//!   heightmap / RNG are local calibration, not vanilla
+//!   placed-feature data (live48 delta header).
+//! * disk: worldgen underwater + mangrove sites capture
+//!   `live48::disk::DiskTerrain` and stamp
+//!   `features::horizon_disk_cells_on` outcomes via
+//!   `stamp_feature_outcome`. Limit: disk postprocessing
+//!   and gate/overlay helpers in live48 have no production
+//!   caller; `DiskKind::bedrock_name` is not on the stamp
+//!   path (live48 disk header).
+//! * dripstone: worldgen `place_dripstone_attempts`
+//!   (large 10..=48, cluster 48..=96, in-square, height
+//!   -64..=256, dripstone-caves biome filter) stamps
+//!   `horizon_large_dripstone_cells` /
+//!   `horizon_dripstone_cluster_cells` over a cave-aware
+//!   snapshot. Limit: radius clamp and BDS attempt counts
+//!   still owed (live48 dripstone header).
+//! * end_gateway: dimensions re-exports
+//!   `live48::end_gateway::end_gateway_cells`; the main-
+//!   island fight build and server dragon-death /
+//!   ensure-end-entities stamp gateways, server
+//!   `stamp_end_gateway` persists/clears the configured
+//!   exit (`end_gateway_placement` + `persist_into` on a
+//!   `ConfiguredExitMap`, snapshot bytes in the save
+//!   batch), and server `travel_gateway` resolves the
+//!   configured exit first
+//!   (`resolve_gateway_travel_checked`, stale centres
+//!   pruned) with the dimensions `end_gateway_exit` ray
+//!   scan only for unconfigured ring gateways. Limit:
+//!   exit-carrying placement sites and phone behaviour
+//!   are the server lane's claim, not verified here.
+//! None of the six is claimed fully-live, vanilla-exact,
+//! or phone-verified by this audit; each module header
+//! carries its own remainder list.
+//!
+//! BH structures dedupe lane (2026-12-16, no cargo): the local
+//! `flush_edge_connectors`/`flush_edge_connector` duplicate is
+//! retired onto `jigsaw::edge_connectors`/`edge_connector`
+//! (identical offsets/order since the jigsaw lane adopted the
+//! flush size/2 east/south shape; village/ancient-city/
+//! trail-ruins pools and the step-outside regression test now
+//! call jigsaw's). [`PlaceOpts::processors`] is the piece's
+//! whole owned list, not 2 slots: longer lists no longer
+//! truncate silently in the stamper, and village pieces now
+//! stamp with `piece.processors` like ancient-city/trail-
+//! ruins pieces already did (village pools set none today,
+//! so no output change). `PlaceOpts` is `Clone`, not `Copy`;
+//! every production caller constructs it inline (grep-
+//! verified, dimensions included). Tests added, not run;
+//! not phone-verified.
+//!
+//! BH structures processor/village lane (2026-12-16, no cargo):
+//! the stamper now runs the whole Horizon processor surface it
+//! previously dropped on the floor -- `Capped` as a shuffled
+//! whole-piece post-pass (delegate name transforms plus
+//! discard/ignore/protect/block-rot/sea-cap/flood/lava outcomes,
+//! at most `limit` changed blocks, deterministic per piece
+//! origin), `DiscardInput`, `FloodAir` (template air below sea
+//! level, overriding `skip_air`), `BlockRotSet` via jigsaw
+//! `block_rot_keeps`, `GravityOffset`, and side-effect
+//! processors nested in `Reference`/`Condition` (matching
+//! branch) / `ApplyRandom` (any branch, the same
+//! over-approximation jigsaw's ignore/protect/discard helpers
+//! already used; `Capped` delegates are excluded from the
+//! per-block pass so the cap is real). Template air no longer
+//! bypasses processors: protected world blocks survive it and
+//! discard/ignore drop it. Rule position predicates get the
+//! real world/reference/relative context
+//! (`process_block_name_ctx`), and the processed block NAME is
+//! stored on the stamp (records, attachment support and
+//! gravity previously read the pre-processor name while the
+//! runtime already carried the replacement). Limits: a
+//! `Capped` nested inside `Condition`/`ApplyRandom` and a
+//! gravity delegate inside `Capped` are not post-passed (no
+//! production pool constructs either), and the capped shuffle
+//! is seeded by piece origin, not a vanilla RNG stream.
+//! Village/structure surface audit, same lane: terrain-pad
+//! ring step is the biome surface/subsurface (sand in desert,
+//! snow in snowy, dirt under grass -- was a grass ring over a
+//! cobblestone band everywhere, the stone-square silhouette
+//! in another material), street earthwork takes the village
+//! surface pair (`PlaceOpts::earth_surface`, snowy streets no
+//! longer fill with grass/dirt), the door-threshold path no
+//! longer deletes an attachment (torch/lantern/sign/rail)
+//! sharing its cell, and the `foundation` perimeter fill
+//! is uncapped (the 12-block cap floated it over deep dips).
+//! Tests added, not run (no cargo); not phone-verified.
+//!
+//! BH structures processor/village continuation (2026-12-16,
+//! no cargo): closes the previous lane's stated limits and a
+//! leak it missed. `processor_outcome` called jigsaw
+//! `block_rot_keeps`, which recurses into `Capped` delegates,
+//! so a capped block_rot rotted EVERY block in the per-block
+//! pass and the cap never capped it; the stamper now uses a
+//! local rot check that stops at `Capped` (the post-pass
+//! re-evaluates the delegate, rot included, under the cap).
+//! `Capped` nested in `Condition` (matching branch only) /
+//! `ApplyRandom` (the weighted branch the position roll
+//! draws, same walk as jigsaw's fallback) / another capped
+//! delegate is collected with its guards and post-passed
+//! over eligible stamps only, and a gravity delegate inside
+//! `Capped` settles falling blocks (the move counts against
+//! the cap; `wants_gravity` now sees capped-nested gravity
+//! via jigsaw `has_processor`, so the column map exists).
+//! Village/structure: `foundation_skirt`'s 16-block cap is
+//! gone (same floating band as the uncapped fills), and the
+//! door-threshold headroom clear runs to the real ground
+//! instead of stopping at +2 and leaving natural terrain
+//! floating over the cleared step. Tests added, not run;
+//! not phone-verified.
+//!
+//! BH structures rot/gravity dedupe lane (2026-12-16, no
+//! cargo): the leaf logic of the two local duplicates is
+//! retired onto jigsaw -- `block_rot_keeps_local` delegates
+//! each `BlockRot`/`BlockRotSet` leaf to jigsaw
+//! `block_rot_keeps` and `processor_gravity_offset` each
+//! `Gravity`/`GravityOffset` leaf to jigsaw
+//! `gravity_offset` (single-element slices). What stays
+//! local is only the stamper traversal policy jigsaw's
+//! signatures cannot express, so a whole-list swap would
+//! weaken the stamper and is NOT done: jigsaw
+//! `block_rot_keeps(name, processors, roll)` recurses into
+//! `Capped` delegates (a capped rot would rot every block
+//! in the per-block pass, cap never capping -- the leak
+//! above), and jigsaw `gravity_offset(processors)` takes
+//! no block name, so its `Condition` arm checks BOTH
+//! branches (`then.or(otherwise)`) and it too recurses
+//! into `Capped` (gravity from the branch this block does
+//! not select, or uncapped settling in the per-block pass
+//! / double-settling from an inner capped in the delegate
+//! post-pass). The local walks therefore still stop at
+//! `Capped` and, for gravity, follow the `Condition`
+//! branch the block name selects; retiring them needs a
+//! jigsaw-side name-aware, capped-stopping signature
+//! (e.g. `gravity_offset_for(name, ..)` plus a capped
+//! policy on both helpers), which is the jigsaw lane's to
+//! add -- this lane owns only this file. One harmonised
+//! edge: the rottable-set name test now uses jigsaw's
+//! `bare_name` (strips only `minecraft:`) instead of the
+//! local `short_name` (strips any namespace), so a
+//! non-`minecraft:` rottable entry no longer matches a
+//! same-short-name block; bare/`minecraft:` entries (every
+//! pool and test today; no production pool constructs
+//! `BlockRotSet`) match exactly as before. Agreement and
+//! the two deliberate divergences are pinned by
+//! `rot_gravity_leaf_delegation_agrees_and_diverges_where_documented`.
+//! Tests added, not run; not phone-verified.
+//!
+//! BH structures capped-stopping adoption lane (2026-12-16,
+//! no cargo): the two local walks above are retired whole.
+//! Jigsaw now carries the exact name-aware, capped-stopping
+//! signatures the previous lane asked for
+//! (`block_rot_keeps_capped_stopping`,
+//! `gravity_offset_for_capped_stopping`), and semantics were
+//! verified arm by arm against the deleted walks before
+//! switching -- identical, no weakening: same leaves
+//! (roll <= integrity, rottable set by jigsaw `bare_name`;
+//! `Gravity` = offset 0, first gravity wins), `Reference`
+//! in order, `Condition` following only the branch the
+//! block name selects under the same namespace-insensitive
+//! short-name test (`rsplit(':')` on both sides; gravity
+//! search continues past a selected branch with no
+//! gravity), `ApplyRandom` checking/searching every branch
+//! (the stamper over-approximation, kept), and `Capped`
+//! stopping the walk so the capped post-pass owns the
+//! delegate under its cap (rot outside the cap still
+//! applies; gravity outside it is still found). Call sites
+//! now call jigsaw directly: `processor_outcome`'s rot
+//! check, the per-block gravity settle, and the capped
+//! delegate's gravity check (gravity argument order is
+//! jigsaw's name-first). No local rot/gravity walk remains
+//! in this file (`processor_any` stayed then; retired
+//! in the adoption lane below). The agreement/divergence test
+//! now pins the adopted helpers against the older
+//! whole-list jigsaw helpers. Tests updated, not run (no
+//! cargo); not phone-verified.
+//!
+//! BH watchdog lane 0520 (2026-12-16, no cargo):
+//! `live48::generator_structures` pure cores are now on the
+//! production stamp path in [`apply_structures`] (and the
+//! matching records reach test): placement order is
+//! Horizon's decoration-step grouping (`group_by_step` --
+//! underground_structures mineshaft/ancient_city/
+//! trial_chambers stamp before surface_structures, stronghold
+//! last at its own step; fossil has no vanilla structure step
+//! (placed feature) and keeps surface as a local adaptation),
+//! the per-chunk reach test is Horizon's horizontal
+//! references predicate (`box_references_chunk` over the
+//! origin box, replacing the centre-distance test -- edge
+//! chunks whose box intersects now stamp/record instead of
+//! truncating), and stamps are clipped to Horizon's writable
+//! chunk box (`writable_chunk_box`: y in MIN_Y+1..=MAX_Y, so
+//! structure blocks no longer overwrite the bedrock layer).
+//! Honest limit: the `GeneratorStructures` adapter body is
+//! still NOT live -- B2 (no 1.21-era Java bundle/registry/
+//! resources/bindings) and B3 (no StartContext/BiomeId map)
+//! from its header still block `create_starts`/`place_in_chunk`
+//! here; builders/jigsaw placement remain the adapted path
+//! below. Tests added, not run; not phone-verified.
+//!
+//! BH integrator lane (2026-12-16, no cargo):
+//! `live48::weighted` is now on the structure loot path:
+//! `roll_loot_def` (the `roll_real_loot_table` chest path)
+//! and `roll_weighted` (trial consumables / ominous spawner)
+//! delete their local subtract-until-`<= 0` walks and hand
+//! their unchanged PyRandom draw to `pick_index_with_u32` /
+//! `pick_index_with` (vendored Horizon `WeightedList`
+//! choice); last-entry fallbacks and count-draw placement
+//! are preserved, empty `roll_weighted` table now yields
+//! the empty stack instead of panicking. The
+//! `apply_structures` contract tripwire now consumes
+//! `live48::generator_structures::adapter_gate` directly
+//! (Err = adapted path is sole authority, Ok = panic).
+//! `live48::feature_region` deliberately NOT wired here:
+//! its resident body needs bridge inputs this file cannot
+//! supply (no Bedrock-runtime -> Java `BlockStateId` table,
+//! no production `TerrainBlockStates`, no resident 3x3
+//! neighbourhood; stamps here are a sparse overlay, not
+//! indexed chunk storage, so even `checked_bridge_block_
+//! index` has no duplicate to replace -- its live caller
+//! stays `worldgen::ChunkData`). Not fully-live, not
+//! vanilla, not phone-verified; tests not run (no cargo).
+//!
+//! BH structures processor-any adoption lane (2026-12-16,
+//! no cargo): the last local processor traversal walk is
+//! retired whole. Jigsaw now carries the exact name-aware,
+//! capped-stopping existence walk the previous lanes left
+//! local (`processor_any_capped_stopping`), and semantics
+//! were verified arm by arm against the deleted
+//! `processor_any` before switching -- identical, no
+//! weakening: `Reference` lists all searched, `Condition`
+//! following only the branch the block name selects under
+//! the same namespace-insensitive short-name test
+//! (`rsplit(':')` on both sides; both branches when the
+//! name is `None`), `ApplyRandom` searching every branch
+//! (the stamper over-approximation, kept), `Capped`
+//! stopping the walk so a gate inside a capped delegate
+//! does not apply uncapped in the per-block pass (the
+//! capped post-pass owns it), and `want` called only on
+//! leaves. All six `processor_outcome` gates
+//! (ignore/protect/discard/sea-cap/lava/flood) now call
+//! jigsaw directly (name-first argument order); the
+//! older whole-list `processor_ignores`/`protects`/
+//! `discards` helpers are deliberately NOT wired in --
+//! they recurse into `Capped`, which would ignore/
+//! protect/discard every block a capped delegate can
+//! reach and the cap would cap nothing. No local
+//! processor traversal walk remains in this file;
+//! `collect_capped`/`apply_random_index` stay (guard
+//! collection for the capped post-pass, no jigsaw
+//! equivalent yet). Agreement/divergence pinned in the
+//! capped-stopping adoption test. Tests updated, not
+//! run (no cargo); not phone-verified.
+//!
+//! BH structures collect_capped lane (2026-12-16, no
+//! cargo): jigsaw still has no `collect_capped`
+//! equivalent, so the collector stays here, but its
+//! static guards are retired. They diverged from the
+//! name pipeline they claimed to agree with: an
+//! `ApplyRandom` after a chance processor draws with
+//! jigsaw's decorrelated derived roll, not the raw
+//! position roll the guard used; `Condition` selects by
+//! the evolving pipeline name (bare-name test), not the
+//! stamp's final resolved name the guard compared
+//! namespace-insensitively, so renames after the
+//! `Condition` leaked a capped into the unselected
+//! branch or dropped it from the selected one; and
+//! guards were re-evaluated in the post-pass against
+//! names earlier capped delegates had already mutated.
+//! Eligibility is now simulated per stamp in the
+//! per-block pass (`capped_paths_for`, leaf transforms
+//! delegated to jigsaw `process_block_name_ctx`, entry
+//! name after lava/flood via `processor_outcome_entry`)
+//! and matched to collected nodes by occurrence path,
+//! so nested capped support is kept whole (inner capped
+//! in a delegate simulated isolated, still its own
+//! post-pass even under a 0/exhausted outer cap -- the
+//! documented extension over Horizon, which post-passes
+//! only top-level capped). No production pool constructs
+//! `Capped`/`Condition`/`ApplyRandom` today, so no live
+//! output changes; the divergence is pinned by
+//! `collect_capped_guards_follow_the_name_pipeline`.
+//! Tests added, not run (no cargo); not phone-verified.
+//!
+//! BH structures capped adoption lane (2026-12-16, no
+//! cargo): the local capped collector/simulation above
+//! is retired whole onto jigsaw, which now carries the
+//! exact signatures (`collect_capped`,
+//! `capped_paths_for`, `CappedNode`/`CappedPath`/
+//! `CappedPathStep`). Verified arm by arm before
+//! switching: collector traversal order/paths/nodes are
+//! identical, and the simulation is the local walk step
+//! for step with two pipeline-agreement fixes, neither
+//! reachable by a production pool today (none constructs
+//! `Capped`/`Condition`/`ApplyRandom`): `Reference` and
+//! `Condition` branches recurse on the container's own
+//! derived roll as their base, as
+//! `process_list_ctx` passes it (the local walk passed
+//! the list's base roll, so a chance processor before
+//! the container made eligibility draw a different
+//! branch than the name pipeline), and the
+//! `ApplyRandom` branch is jigsaw `apply_random_index`
+//! (vendored Horizon `WeightedList` choice), where the
+//! local fallback-only walk diverged for large totals
+//! near roll 1 (weights [1_000_000, 1] at roll
+//! 0.999_999_5). No local capped traversal, path type,
+//! or branch-choice copy remains in this file; the
+//! stamper keeps only the post-pass itself (eligible
+//! stamps, delegate outcome/gravity, cap shuffle via
+//! jigsaw `capped_changed_indices`). Also fixed the
+//! check7 borrow at `processor_outcome_entry`:
+//! `processed` borrows `current`, so it is resolved
+//! before `current` moves into the returned tuple.
+//! Tests extended, not run (no cargo); not
+//! phone-verified.
+//!
+//! BH structures capped-air lane (2026-12-16, no cargo):
+//! a template-air stamp skipped only by `skip_air` is now
+//! eligible for the capped post-pass, so a capped
+//! `FloodAir`/set delegate revives it exactly as the
+//! uncapped per-block pass already did (the post-pass
+//! excluded every `skip` stamp, making its own
+//! air-revival arm unreachable). The skip reason is now
+//! tracked (`Stamp::air_skip`): gate-killed stamps
+//! (ignore/protect/discard/rot/sea-cap/structure-void)
+//! stay dead and capped delegates cannot revive them.
+//! No production pool constructs `Capped` today, so no
+//! live output changes. Tests added, not run; not
+//! phone-verified.
+//!
+//! BH structures adapter step-6 lane (2026-12-16, no
+//! cargo): `docs/ADAPTER_ADOPTION_ORDER.md` step 6
+//! landed as one isolated change, after step 5
+//! (jigsaw) proved the shared rotation import. The
+//! four local copies (`horizon_rotation`,
+//! `horizon_mirror`, `template_local_pos`,
+//! `rotated_template_size`) are deleted; production
+//! now calls `crate::horizon_adapter::
+//! bedrock_template_local_pos` at both stamp sites
+//! (same x,z,sx,sz,rot,mirror order, no reordering),
+//! `bedrock_rotated_template_size` in `template_size`
+//! (the adapter keeps the four-corner bbox, never the
+//! far corner), and `horizon_direction_rotated` for
+//! the `rotate_props` cardinal step (the mirror flip
+//! above it stays local -- Horizon has no
+//! mirror-direction entry point). `horizon_rotation`
+//! and `horizon_mirror_flip_x` are adopted inside
+//! those adapter helpers; no direct call site is
+//! invented for them here, and
+//! `bedrock_rotation_quarter_turns` /
+//! `bedrock_mirror_flip_x` still have no duplicate
+//! site in this lane. Bodies were pinned identical
+//! over the whole production domain by the step-6
+//! prep lane; the one documented divergence remains
+//! outside that domain: the adapter clamps x/z to
+//! `>= -i32::MAX` and adds the zero offset
+//! saturating, where the deleted local copy would
+//! panic (debug) / wrap (release) at `i32::MIN`;
+//! template-local coords are footprint-bounded at
+//! every real call site, so adoption tightens an
+//! unreachable arm, it does not change placement.
+//! Pinned by `bh_adapter_step6_adoption_agreement`
+//! plus the step-6 gates
+//! `bh_horizon_template_transform_agreement` and
+//! `place_template_rotation_and_mirror`. Tests
+//! updated, not run (no cargo); this is a candidate
+//! change, not verified, until EXBY's next phone
+//! test checks village houses/torches.
+//!
+//! BH structures rotate-props lane (2026-12-16, no
+//! cargo): `rotate_props` now composes mirror-then-
+//! rotate for `shape` too, the order the position
+//! transform (hand oracle in
+//! `bh_horizon_template_transform_agreement`), the
+//! `facing`/side `xform`, and the `rotation` prop
+//! already used. The shape arm rotated first and
+//! mirrored second, so a mirrored+rotated corner rail
+//! (`south_east` rot 1 mirror: `south_east`, was) or
+//! ascending rail (`ascending_east`: `ascending_south`,
+//! was) disagreed with the stamped position/facing
+//! (`north_west` / `ascending_north`); stair
+//! inner/outer and straight shapes are order-invariant
+//! and unchanged. The shape loop also wraps `rot`
+//! (`rem_euclid(4)`, as facing/axis already did; a
+//! negative rot previously left shape unrotated), the
+//! `rotation` prop wraps before scaling (no `4 * rot`
+//! overflow at extreme rot), and a partial side set no
+//! longer leaves the pre-transform side behind
+//! (north-only rot 1 is east-only, not north+east --
+//! walls/vines/pale-moss keep their sides through
+//! `template_props_for_registry`, so a stale side
+//! would stamp a phantom connection; full four-side
+//! palettes are unchanged). Pinned by
+//! `bh_rotate_props_mirror_then_rotate_agreement`
+//! against an independent direction oracle. Tests
+//! added, not run; not phone-verified.
+//!
+//! BH structures mirror left/right lane (2026-12-16,
+//! no cargo): `rotate_props` mirror now also swaps the
+//! remaining left/right-relative-to-facing props it
+//! previously left behind -- double-chest
+//! `type=left/right` (slab/piston `type` values are
+//! untouched; Bedrock derives chest pairing from
+//! neighbours, so this half changes no runtime id) and
+//! the chiseled-bookshelf slot columns (`slot_0`<->
+//! `slot_2`, `slot_3`<->`slot_5`, middle `slot_1/4`
+//! stays, partial slot sets move not copy), the same
+//! improper-isometry swap `hinge` and stair
+//! inner/outer already had. Rotation alone keeps
+//! every slot (the layout rotates with `facing`); a
+//! mirrored bookshelf now stamps the mirrored
+//! `books_stored` bitmask instead of the unmirrored
+//! one (slots 0+4 = 17 mirrors to slots 2+4 = 20).
+//! Pinned by
+//! `bh_rotate_props_mirror_left_right_slots_and_chest`
+//! (all 64 slot masks x 4 facings x rot -5..=8 x
+//! mirror against an independent column oracle, plus
+//! delegation-vs-snap `books_stored`/`direction`).
+//! Tests added, not run; not phone-verified.
+//!
+//! BH structures assembly-records lane (2026-12-16, no
+//! cargo): the three production jigsaw assemblies in
+//! this file (village, ancient city, trail ruins) now
+//! call `jigsaw::assemble_output` and consume its
+//! loot/spawner records through
+//! [`AssemblyRecordClaims`], claim-once against the
+//! template scan in `place_template_rec`: an
+//! element-declared record wins its cell only when a
+//! matching container/spawner block is actually
+//! stamped there (no phantom record for a rotted,
+//! skipped or out-of-bounds block, and the scan is
+//! the fallback when terrain gravity moved the block
+//! off the declared cell), the scan of that cell is
+//! suppressed, and a re-stamp of the same piece
+//! (village rigid pieces stamp twice) emits neither
+//! source again. Stamp-time Y shifts the assembly
+//! does not know are applied to the claims (ancient
+//! city non-centre +2, trail-ruins sink/lift), so a
+//! declared record still lands on its stamped block.
+//! No production pool declares loot/spawner
+//! attachments yet (pool data is unchanged), so today
+//! the claims are empty and the template scan remains
+//! the live source with identical output; the
+//! consumer is ready for the first pool that declares
+//! attachments instead of assembly dropping them or
+//! both sources double-claiming a cell. Dimension
+//! assemblies (`dimensions.rs`) and the overlay scan
+//! ([`records_from_overlay`]) are other lanes;
+//! [`place_template_with_records_and_claims`] is the
+//! hook they can adopt. Tests added, not run; not
+//! phone-verified.
+//!
+//! BH structures double-spawner lane (2026-12-16, no
+//! cargo): a spawner cell is claimed exactly once in
+//! [`StructureRecords`], whichever source reaches it
+//! first -- the explicit/declared record (assembly
+//! record, procedural `push_spawner`, trial-chamber
+//! category record) or a scan (template scan in
+//! `record_template_block_claimed`, overlay scan in
+//! [`records_from_overlay`]). Declared records win over
+//! an earlier scan at the same cell (declared mob/
+//! tuning/category replaces the scan's vanilla/default
+//! record), the first declared record wins among
+//! declared records, and a scan never duplicates or
+//! overwrites a cell that already has a record, so
+//! re-stamps and record+scan merges emit one spawner,
+//! not two, even before `finalize` (which stays as the
+//! backstop for records pushed directly into the vecs,
+//! preferring a declared-claimed cell's record).
+//! [`scan_overlay_spawners_into`] is the merge hook for
+//! builders that already hold declared records and then
+//! scan their finished overlay (dungeon/fortress/
+//! bastion shape): it adds only unclaimed spawner and
+//! trial-spawner cells. Tests added, not run; not
+//! phone-verified.
+//!
+//! BH structures pale-moss support lane (2026-12-16, no
+//! cargo): `attachment_offsets` no longer classifies
+//! `pale_moss_carpet` as a floor-only `_carpet`. Horizon
+//! `block_placement.rs` `Moss::has_faces` is
+//! `bottom || any side != none` and its topper state is
+//! bottom=false with wall sides only, so a wall-only
+//! pale moss (Bedrock `upper_block_bit=1`, a
+//! `pale_moss_carpet_side_*` of short/tall) is supported
+//! by the wall cell behind each present side and needs
+//! no floor; the generic carpet arm flagged it
+//! unsupported and `repair_floating_attachments`
+//! deleted valid wall moss above terrain. Offsets are
+//! now every present face (floor first when the bottom
+//! layer exists, so stamp-time inheritance is unchanged
+//! for bottom moss; first present side is primary for
+//! wall-only moss), any one solid cell suffices -- the
+//! same reduced sturdy-face rule as the other any-side
+//! attachments. A no-face state (bottom=false, all
+//! sides none) keeps the old floor fallback. Ordinary
+//! carpets stay floor-only. Pinned by
+//! `bh_pale_moss_carpet_wall_support`. Tests added, not
+//! run; not phone-verified.
+//!
+//! BH structures final-state lane (2026-12-16, no
+//! cargo): snapshot audit first -- this file had moved
+//! from the dispatch snapshot (~15310 lines, rotate/
+//! books) to 16255 lines under concurrent lanes, hash
+//! stable across the audit, and the queued
+//! `processor_any_capped_stopping` switch had already
+//! landed whole (all six `processor_outcome` gates call
+//! jigsaw directly; no local `processor_any` and no
+//! production `processor_ignores`/`protects`/`discards`
+//! remain), so it is verified and pinned at the stamper
+//! boundary here instead of re-done:
+//! `processor_any_gates_stop_at_capped_in_outcome`
+//! drives every gate (ignore/protect/discard/sea-cap/
+//! lava/flood) through `processor_outcome` inside a
+//! `Capped` (must not leak uncapped), uncapped (must
+//! apply), and after a `Capped` (must still apply).
+//! The next queued structures/jigsaw adoption then
+//! landed: the jigsaw-block stamp retires its
+//! `entry.prop("final_state").unwrap_or("minecraft:air")`
+//! onto jigsaw `jigsaw_replacement_prop` (missing prop
+//! stamps air, present-but-empty stamps nothing --
+//! identical answers, now named in jigsaw), via
+//! `jigsaw_final_state_stamp`. That exposed a real
+//! latent bug at the same site: a bracketed
+//! `final_state` (`minecraft:oak_stairs[facing=east]`)
+//! went through `resolve_block_name` whole, matched no
+//! registry block, and stamped the stone fallback;
+//! bracketed replacements now parse into a `JavaEntry`
+//! and convert through `java_to_bedrock` with the
+//! piece rotation/mirror, exactly like a template
+//! block, while plain names keep the old resolve path
+//! byte for byte and malformed bracket text stamps
+//! nothing (Horizon's parse-reject drop) instead of
+//! stone. Palette prop splitting is bracket-aware
+//! (`parse_palette_props`) so a multi-prop
+//! `final_state` value survives template decode
+//! instead of truncating at its first inner comma;
+//! identical for every current palette entry (none of
+//! the 864 vanilla + 99 dimension entries carries
+//! `jigsaw`, `structure_void`, or `[`, verified by
+//! decoding both blobs), so no live output changes
+//! today. Tests added, not run (no cargo); not
+//! phone-verified.
+//!
+//! BH structures evolving-name gate lane (2026-12-16,
+//! no cargo): snapshot audit first -- this file matched
+//! the dispatch snapshot exactly (16551 lines, hash
+//! stable across the audit) and the queued
+//! `processor_any_capped_stopping` adoption had already
+//! landed whole (all six `processor_outcome` gates on
+//! jigsaw, no local `processor_any`), so instead of
+//! re-doing it, its remaining boundary defect is fixed:
+//! the kill gates (ignore/protect/discard/sea-cap, and
+//! rot's rottable set) saw only the template name, so a
+//! rename INTO an ignored name or into a gate's
+//! `Condition` branch stamped anyway, against
+//! Horizon's sequential processors (its `Condition`
+//! tests the evolving block). Gates now run
+//! prefix-aware (`processor_gate_any`): at each prefix
+//! the pipeline's exact intermediate name walks the
+//! suffix through jigsaw `processor_any_capped_stopping`,
+//! so rename-into kills, rename-after-the-gate stamps,
+//! and `Capped` still stops every suffix walk (no
+//! uncapped leak; the delegate outcome kills under its
+//! cap). Kept over-approximations, pinned not hidden:
+//! the prefix-0 term still kills on a rename AWAY
+//! before a `Condition` gate, `ApplyRandom` gates still
+//! search every branch, and lava/flood gates still see
+//! the template name -- retiring those needs a
+//! sequential jigsaw-side gate helper. No production
+//! pool constructs a gate or rename processor today
+//! (BlockRot/Gravity/Mossify/BlockAge/BlackstoneReplace
+//! only), so no live output changes. Pinned by
+//! `processor_gates_follow_the_evolving_name`. Tests
+//! added, not run (no cargo); not phone-verified.
+//!
+//! BH structures sequential-gate lane (2026-12-16, no
+//! cargo): first the check14 compile error in this file
+//! (ambiguous integer in the rotate-props test, plus its
+//! `mut` warning). Then the previous lane's kept
+//! over-approximation is retired at top level: kill
+//! gates and rot judged each gate with every earlier
+//! prefix's name (suffix walk), so a rename AWAY from
+//! an ignored/rottable name or out of a gate's
+//! `Condition` branch still killed the block. Each
+//! top-level processor is now judged only with the name
+//! evolved just before it (`processor_gate_any`, rot
+//! likewise), matching Horizon's sequential processors;
+//! rename-into still kills, rename-after still stamps.
+//! Kept, pinned: renames inside a container before a
+//! gate in the same container still use the
+//! container-entry name, `ApplyRandom` gates still
+//! search every branch, and lava/flood still see the
+//! template name. No production pool constructs a gate
+//! or rename processor today, so no live output
+//! changes. Tests updated/added, not run; not
+//! phone-verified.
+//!
+//! BH structures spawner-identity hardening lane
+//! (2026-12-16, no cargo): snapshot matched the dispatch
+//! exactly (17062 lines, hash stable across the audit).
+//! S4-A positional identity (`spawner_positions` /
+//! `has_spawner_at` + trial twins) is in this file, but
+//! server adoption is still owed: the server scan still
+//! mints `scan-spawner/...` keyed only by its own key,
+//! without de-duplicating against these positions, so a
+//! record spawner and a scan spawner can still both
+//! materialise at one cell until that lane adopts it.
+//! Next hardening here: `claim_spawner` /
+//! `claim_trial_spawner` checked only the record vecs,
+//! so a claimed-only cell (declared record filtered out
+//! of a chunk slice / removed, claim kept for scan
+//! suppression) was resurrected by the next scan claim
+//! with the scan's default mob/category, contradicting
+//! `has_spawner_at`. Scan claims now check the full
+//! positional identity (record or claimed cell), so a
+//! claimed-only cell stays suppressed through
+//! `scan_overlay_spawners_into` too. Pinned in
+//! `spawner_positions_positional_identity`. Tests added,
+//! not run (no cargo); not phone-verified; checklist
+//! still 0/158.
+//!
+//! BH structures vault-identity lane (2026-12-16, no
+//! cargo): snapshot matched the dispatch exactly
+//! (17119 lines, hash stable across the audit), and
+//! the S4-A server adoption the dispatch called owed
+//! has in fact landed in the server lane since
+//! (grep-verified, read-only here): materialise claims
+//! every `spawner_positions` cell, the block-entity
+//! scan skips claimed cells, scan/record doubles
+//! collapse to the record, and trial spawners
+//! de-duplicate by key OR position. The one twin
+//! left behind was the vault: server vault
+//! materialisation still de-duplicates by key only,
+//! so two record sets minting different keys for one
+//! vault cell would materialise two `VaultState`s,
+//! and this file had no vault claim/identity at all
+//! (builder and overlay scan both pushed raw, so a
+//! scan-first merge kept the scan's ominous/facing
+//! over the builder's declared record until
+//! `finalize` deduped by position, first-wins).
+//! Vaults now carry the same claim-once positional
+//! identity as spawners/trial spawners
+//! (`claim_vault` / `claim_declared_vault` /
+//! `vault_positions` / `has_vault_at`, claimed-only
+//! cells suppress scan resurrection, `finalize`
+//! prefers the declared record), and every
+//! production vault site uses it (trial-chamber
+//! builder declared, overlay scan claimed). Server
+//! adoption still owed, flagged not done here:
+//! vault materialisation must de-duplicate by
+//! position/`vault_positions` like the trial twin,
+//! not key only. Tests added, not run (no cargo);
+//! not phone-verified; checklist still 0/158.
+//!
+//! BH structures loot-identity lane (2026-12-16, no
+//! cargo): snapshot matched the dispatch exactly
+//! (17312 lines, hash stable across the audit), and
+//! the server vault de-duplication by position is
+//! still owed in the server lane (not done here).
+//! The next claim cluster is loot, which still had
+//! no positional identity: every site
+//! pushed raw (template scan, assembly-declared,
+//! procedural `push_loot`, overlay scan), so a
+//! re-stamp duplicated records until `finalize`,
+//! a scan-first merge kept the scan's table/seed
+//! over a later declared record (finalize dedup is
+//! first-wins), and a claimed-only cell could not
+//! suppress scan resurrection. Loot identity is
+//! `(pos, archaeology)` -- a container and a
+//! suspicious block at one cell are two records,
+//! as `finalize` already held -- and loot now
+//! carries the same claim-once identity as
+//! spawners/trial spawners/vaults (`claim_loot` /
+//! `claim_declared_loot` / `loot_positions` /
+//! `has_loot_at`, declared wins over scan, first
+//! declared wins, claimed-only cells suppress the
+//! scan, `finalize` prefers the declared record).
+//! Every production loot site uses it, and
+//! [`AssemblyRecordClaims`] keys its pending/claimed
+//! loot by the same pair, so a pending archaeology
+//! record no longer wins or suppresses a container
+//! stamp at its cell (or vice versa). Server
+//! adoption still owed, flagged not done here:
+//! container/archaeology materialisation must
+//! de-duplicate by `loot_positions`, and
+//! [`scan_overlay_spawners_into`] still merges only
+//! spawner/trial-spawner cells, not loot/vault.
+//! Tests added, not run (no cargo); not
+//! phone-verified; checklist still 0/158.
+//!
+//! BH structures poi-identity lane (2026-12-16, no
+//! cargo): snapshot matched the dispatch exactly
+//! (17684 lines, hash stable across the audit), and
+//! the server loot/vault de-duplication by position
+//! is still owed in the server lane (not done here).
+//! The next claim cluster is the POI, which still
+//! had no positional identity: the template scan and
+//! the overlay scan both pushed raw, so a re-stamp
+//! duplicated records until `finalize`, and a
+//! scan-first merge kept the scan's colourless
+//! record over the template's (home colour exists
+//! only in template data; `finalize` dedup is
+//! first-wins). POI identity is `(pos, kind)` --
+//! the pair `finalize` already deduped by -- and
+//! POIs now carry the same claim-once identity as
+//! spawners/trial spawners/vaults/loot (`claim_poi`
+//! / `claim_declared_poi` / `poi_positions` /
+//! `has_poi_at`, template-declared wins over scan,
+//! first declared wins, claimed-only cells suppress
+//! the scan, `finalize` prefers the declared
+//! record). Every production POI site uses it
+//! (template scan declared, overlay scan claimed).
+//! Server adoption still owed, flagged not done
+//! here: POI materialisation de-duplicates by
+//! register-idempotence per kind today, not by
+//! `poi_positions`, and [`scan_overlay_spawners_into`]
+//! still merges only spawner/trial-spawner cells,
+//! not loot/vault/poi. Block-entity and waterlogged
+//! records are the positional-identity remainder.
+//! Tests added, not run (no cargo); not
+//! phone-verified; checklist still 0/158.
+//!
+//! BH structures block-entity/waterlogged-identity
+//! lane (2026-12-16, no cargo): snapshot matched the
+//! dispatch exactly (17948 lines, hash stable across
+//! the audit), and the server loot/vault/poi
+//! de-duplication by position is still owed in the
+//! server lane (not done here). The remainder cluster
+//! is block entities and waterlogged cells, which
+//! still had no positional identity: the template
+//! scan pushed bed/banner/skull records and
+//! `waterlogged=true` positions raw and the overlay
+//! scan pushed colourless banner records raw, so a
+//! re-stamp duplicated records until `finalize`, and
+//! a scan-first merge kept the scan's colourless
+//! banner over the template's (banner/bed colour
+//! exists only in template data; `finalize` dedup is
+//! first-wins). Block-entity identity is
+//! `(pos, kind)` -- the pair `finalize` already
+//! deduped by -- and waterlogged identity is the
+//! cell itself; both now carry the same claim-once
+//! identity as spawners/trial spawners/vaults/loot/
+//! pois (`claim_block_entity` /
+//! `claim_declared_block_entity` /
+//! `block_entity_positions` / `has_block_entity_at`
+//! and the `*_waterlogged` twins, template-declared
+//! wins over scan, first declared wins, claimed-only
+//! cells suppress the scan, `finalize` prefers the
+//! declared record). Every production site uses it
+//! (template bed/banner/skull and waterlogged
+//! declared, overlay banner claimed; the overlay
+//! scan emits no waterlogged cells, as the
+//! single-runtime overlay cannot express the second
+//! liquid layer). Server adoption still owed,
+//! flagged not done here: block-entity
+//! materialisation writes colour per record into a
+//! get-or-create container today, not de-duplicated
+//! by `block_entity_positions`, nothing consumes
+//! `waterlogged_positions` server-side yet, and
+//! [`scan_overlay_spawners_into`] still merges only
+//! spawner/trial-spawner cells, not
+//! loot/vault/poi/block-entity/waterlogged. That
+//! closes the positional-identity remainder in this
+//! file. Tests added, not run (no cargo); not
+//! phone-verified; checklist still 0/158.
+//!
+//! BH structures overlay-merge lane (2026-12-16, no
+//! cargo): snapshot matched the dispatch exactly
+//! (18364 lines, hash stable across the audit), and
+//! the server loot/vault/poi/block-entity
+//! de-duplication by position is still owed in the
+//! server lane (not done here). The next disjoint
+//! assembly-records cluster is the merge hook the
+//! identity lanes kept flagging:
+//! [`scan_overlay_spawners_into`] merges only
+//! spawner/trial-spawner cells, so a builder holding
+//! declared records that then scans its finished
+//! overlay either lost the scan's loot/vault/poi/
+//! banner records or merged [`records_from_overlay`]
+//! raw and duplicated identities / let the scan's
+//! colourless record shadow the declared one. Now
+//! that every scan-emitted kind carries claim-once
+//! positional identity, [`scan_overlay_records_into`]
+//! merges the whole scan through the `claim_*`
+//! surface: declared records and claimed-only cells
+//! win, unclaimed cells gain the scan record, and
+//! re-scanning adds nothing. The spawner-only hook
+//! keeps its exact old semantics for callers that
+//! take the other kinds elsewhere; spawns are still
+//! not inferred by the scan and waterlogged cells
+//! still cannot come from a single-runtime overlay
+//! (the merge claims them if a future scan emits
+//! any). No production caller adopts the new hook
+//! yet (grep-verified: the spawner hook itself has
+//! none outside this file), so no live output
+//! changes; dimension/worldgen builders adopting it
+//! is their lane. Tests added, not run (no cargo);
+//! not phone-verified; checklist still 0/158.
+//!
+//! BH structures spawn-identity lane (2026-12-16, no
+//! cargo): snapshot matched the dispatch exactly
+//! (18636 lines, hash stable across the audit), and
+//! the positional-identity remainder stays closed --
+//! this is the one record kind that is deliberately
+//! NOT positional. Spawn dedup in
+//! [`StructureRecords::finalize`] claimed full
+//! identity but was neither full nor reliable: the
+//! sort key omitted profession/biome-variant/colour/
+//! meeting/baby/persistent/captain, so a distinct
+//! spawn sharing kind/pos/piece/home/workstation
+//! could sit between two identical records and
+//! `dedup_by` (consecutive only) kept both, minting
+//! two keys for one spawn; and the dedup test itself
+//! omitted biome-variant/meeting/persistent, so
+//! spawns differing only there collapsed into one.
+//! Sort and dedup now cover every field except the
+//! assigned key (signed zero canonicalised, so
+//! `-0.0`/`0.0` duplicates still meet), making the
+//! order deterministic in the record content alone.
+//! Key format is unchanged. Tests added, not run
+//! (no cargo); not phone-verified; checklist still
+//! 0/158.
+//!
+//! BH structures lightning-rod lane (2026-12-16, no
+//! cargo): plan-2021. Bedrock 1.21.50 has only the
+//! plain `lightning_rod` (no exposed/weathered/
+//! oxidized rod, waxed or not), so those Java/Horizon
+//! names collapse to `minecraft:lightning_rod` on
+//! every name path in this file: template conversion
+//! delegates under the plain name (facing state kept)
+//! and the snap/`put` name map agrees, instead of
+//! snapping to stone; the POI record's block name is
+//! the plain rod, matching the Horizon POI id the
+//! wave-2 test already pinned for the oxidized form
+//! (the record name contradicting it is fixed); and
+//! `support_solid` treats the variants as the plain
+//! rod's non-supporting shape. Tests extended, not
+//! run; not phone-verified; checklist still 0/158.
+//!
+//! BH structures local-trace reduction lane R43
+//! (2026-12-17, no cargo): three local duplicates are
+//! retired whole, behaviour unchanged. The private
+//! `short_name` copy is deleted; its ~29 call sites now
+//! resolve to the canonical
+//! `inventory::gameplay::short_name` (byte-identical
+//! body, already the shared import in crafting/items/
+//! horizon_adapter), so namespace stripping has one
+//! owner. The two private 16-colour tables
+//! (`java_name_map`'s `COLORS` and `BED_COLORS`) are
+//! deleted; both readers now use `crafting::COLORS`,
+//! the same 16 dye colours in the same white..black
+//! order, so coloured bed/banner name mapping and
+//! `color_prefix` recovery cannot drift apart. Pinned
+//! by `bh_r43_local_trace_reduction_agreement`.
+//! Tests added, not run (no cargo); not
+//! phone-verified; checklist still 0/158.
+//!
+//! BH structures trial-tick hardening lane
+//! (2026-12-18, no cargo): the vault twins land in
+//! `TrialSpawnerState::tick`. Detection and ominous
+//! conversion used `distance <= range`, which a
+//! negative (corrupt) player-view distance passes, so
+//! the spawner detected/converted from anywhere; both
+//! are range-membership now, as in
+//! `VaultState::try_unlock` (NaN already failed and
+//! still does). Every tick schedule (`next_spawn` /
+//! item-spawner / eject / cooldown) was a plain
+//! `now + interval` where the vault saturates, so a
+//! tick near `i64::MAX` panicked (debug) or wrapped
+//! the deadline negative (release) and spawned/
+//! ejected/cooled down immediately; all saturate now.
+//! Pinned by
+//! `trial_tick_rejects_negative_distance_and_saturates`.
+//! Tests added, not run; not phone-verified;
+//! checklist still 0/158.
+//!
+//! BH structures overlay-name borrow lane (2026-12-18,
+//! no cargo): `overlay_block_name` cloned the registry
+//! name `String` on every lookup -- every overlay cell
+//! in `unsupported_attachments` (re-run up to 16 rounds
+//! by `repair_floating_attachments`), every support
+//! neighbour, and the village lamp/details/foundation
+//! and ocean-ruin scans. Registry names are `&'static`
+//! (the snow-pile reader already relies on it), so it
+//! returns `Option<&'static str>` now; the only owned
+//! copy left is the rare unsupported-attachment record
+//! itself. Same names, same `None` for an unstamped /
+//! unresolvable cell; one test's `name.as_str()` (a
+//! `String`-only spelling) became `name`, same assert.
+//! Tests not run; not phone-verified; checklist 0/158.
+//!
+//! BH structures attachment-support lane (2026-12-18,
+//! no cargo): stamp-time support inheritance took the
+//! FIRST template neighbour in `attachment_offsets`
+//! order, although those offsets are any-one-suffices:
+//! a hanging sign whose cell above was template air
+//! popped even with a solid side chain, and a bell /
+//! vine / pale-moss carpet likewise ignored a later
+//! solid offset behind an earlier air/rotted one.
+//! `pick_attachment_support` now prefers the first
+//! live solid offset, then a live non-solid support
+//! (door lower half, bed), and only falls back to a
+//! dead/air neighbour -- which pops the attachment --
+//! when no live neighbour exists. Pinned by
+//! `attachment_support_skips_dead_earlier_offset`.
+//! Tests added, not run; not phone-verified;
+//! checklist still 0/158.
+//!
 //! Fidelity: placement rules, spacing/frequency table, RNG draw order
 //! and seeded origins match Python exactly (verified against CPython:
 //! village overlay at origin (-248, 920) is 2796 blocks with matching
@@ -42,24 +1211,27 @@
 //! dicts are DashMaps here, so every public function is parallel-safe.
 
 use crate::config::{GenOptions, SEA_LEVEL};
+use crate::inventory::gameplay::short_name;
 use crate::registry::{
-    dimension_templates, registry, vanilla_templates, StateValue,
+    dimension_templates, huge_mushroom_pattern, registry,
+    vanilla_templates, HorizonBlockState, StateValue,
+    HUGE_MUSHROOM_FACES,
 };
 use crate::worldgen::{
     generate_chunk_with, seed_mix, Bounds, ChunkData, Gen, Overlay,
-    PyRandom, SeedPart, StructureOverlay, BIOME_BAMBOO_JUNGLE,
-    BIOME_BEACH, BIOME_BIRCH_FOREST, BIOME_COLD_OCEAN, BIOME_DEEP_COLD_OCEAN,
-    BIOME_DEEP_DARK, BIOME_DEEP_FROZEN_OCEAN, BIOME_DEEP_LUKEWARM_OCEAN,
-    BIOME_DEEP_OCEAN, BIOME_DEEP_WARM_OCEAN, BIOME_DESERT, BIOME_DARK_FOREST,
-    BIOME_FROZEN_OCEAN, BIOME_JUNGLE, BIOME_LUKEWARM_OCEAN,
-    BIOME_MEADOW, BIOME_OCEAN, BIOME_OLD_GROWTH_PINE,
-    BIOME_PALE_GARDEN, BIOME_PLAINS, BIOME_SAVANNA, BIOME_SNOWY_BEACH, BIOME_SNOWY_PLAINS,
-    BIOME_SNOWY_SLOPES, BIOME_SNOWY_TAIGA, BIOME_SWAMP, BIOME_TAIGA,
-    BIOME_WARM_OCEAN, BIOME_FOREST, BIOME_GROVE, BIOME_ICE_SPIKES,
-    BIOME_JUNGLE_HILLS, BIOME_MANGROVE_SWAMP, BIOME_MOUNTAINS,
-    BIOME_OLD_GROWTH_SPRUCE, BIOME_SAVANNA_PLATEAU, BIOME_SPARSE_JUNGLE,
-    BIOME_STONY_PEAKS, BIOME_SUNFLOWER_PLAINS, BIOME_WINDSWEPT_FOREST,
-    BIOME_WINDSWEPT_HILLS, BIOME_WINDSWEPT_SAVANNA, MAX_Y, MIN_Y,
+    PyRandom, SeedPart, StructureOverlay,
+    BIOME_BEACH,
+    BIOME_DEEP_DARK, BIOME_DEEP_LUKEWARM_OCEAN,
+    BIOME_DEEP_WARM_OCEAN, BIOME_DESERT,
+    BIOME_LUKEWARM_OCEAN,
+    BIOME_MEADOW, BIOME_OCEAN,
+    BIOME_PLAINS, BIOME_SAVANNA, BIOME_SNOWY_BEACH, BIOME_SNOWY_PLAINS,
+    BIOME_SWAMP, BIOME_TAIGA,
+    BIOME_WARM_OCEAN, BIOME_FOREST,
+    BIOME_MANGROVE_SWAMP,
+    BIOME_SAVANNA_PLATEAU,
+    BIOME_SUNFLOWER_PLAINS,
+    MAX_Y, MIN_Y,
 };
 use dashmap::DashMap;
 use std::collections::HashMap;
@@ -100,82 +1272,186 @@ pub struct Templates {
     pub names: Vec<String>,
 }
 
-fn read_varint(buf: &[u8], pos: &mut usize) -> u64 {
+/// Bounded LEB128: `None` on truncation, on a continuation
+/// past the 10 bytes a `u64` can hold, or on bits that would
+/// overflow it. The old loop indexed `buf[*pos]` unchecked
+/// and shifted without limit, so a truncated/overlong blob
+/// panicked (index / shift overflow) instead of failing.
+fn read_varint(buf: &[u8], pos: &mut usize) -> Option<u64> {
     let mut result: u64 = 0;
-    let mut shift = 0;
-    loop {
-        let byte = buf[*pos];
+    for i in 0..10 {
+        let byte = *buf.get(*pos)?;
         *pos += 1;
-        result |= ((byte & 0x7F) as u64) << shift;
-        if byte & 0x80 == 0 {
-            return result;
+        let low = (byte & 0x7F) as u64;
+        // 10th byte (shift 63) may carry only bit 63.
+        if i == 9 && low > 1 {
+            return None;
         }
-        shift += 7;
+        result |= low << (i * 7);
+        if byte & 0x80 == 0 {
+            return Some(result);
+        }
     }
+    None
+}
+
+/// A count/length that cannot fit the bytes left is
+/// malformed, not an allocation/loop to attempt: every
+/// counted item costs at least one input byte.
+fn read_count(buf: &[u8], pos: &mut usize) -> Option<usize> {
+    let count = usize::try_from(read_varint(buf, pos)?).ok()?;
+    if count > buf.len().saturating_sub(*pos) {
+        return None;
+    }
+    Some(count)
+}
+
+fn read_text(buf: &[u8], pos: &mut usize) -> Option<String> {
+    let length = usize::try_from(read_varint(buf, pos)?).ok()?;
+    let end = pos.checked_add(length)?;
+    let text = String::from_utf8_lossy(buf.get(*pos..end)?).into_owned();
+    *pos = end;
+    Some(text)
 }
 
 /// Decode one decompressed template blob (Python `_decode_template_blob`,
 /// minus the b85/zlib unwrap which the asset extraction already did).
+/// Malformed input yields the complete entries decoded
+/// before the defect, never a panic (see `decode_into`).
 pub fn decode_template_blob(buf: &[u8]) -> Templates {
     let mut out = Templates::default();
-    decode_into(buf, &mut out);
+    let _ = decode_into(buf, &mut out);
     out.names = out.map.keys().cloned().collect();
     out.names.sort();
     out
 }
 
-fn decode_into(buf: &[u8], out: &mut Templates) {
+/// Palette prop text (`k=v,k=v`) split bracket-aware: a
+/// prop value may itself carry a bracketed state string
+/// (a jigsaw block's
+/// `final_state=minecraft:oak_stairs[facing=east,half=bottom]`),
+/// whose inner commas are not prop separators -- the
+/// plain `split(',')` truncated such a value at its
+/// first inner comma and invented a stray `half=bottom]`
+/// prop beside it. Identical to the plain split for
+/// every current palette entry (none carries `[`).
+fn parse_palette_props(props: &str) -> Props {
+    if props.is_empty() {
+        return Vec::new();
+    }
+    let mut parsed = Vec::new();
+    let mut depth = 0usize;
+    let mut start = 0usize;
+    for (i, c) in props.char_indices() {
+        match c {
+            '[' => depth += 1,
+            ']' => depth = depth.saturating_sub(1),
+            ',' if depth == 0 => {
+                let pair = &props[start..i];
+                let (k, v) =
+                    pair.split_once('=').unwrap_or((pair, ""));
+                parsed.push((k.to_string(), v.to_string()));
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    let pair = &props[start..];
+    let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
+    parsed.push((k.to_string(), v.to_string()));
+    parsed
+}
+
+/// Malformed/truncated input stops the decode (`None`)
+/// keeping every complete palette entry / template decoded
+/// so far; the incomplete template is never inserted. A
+/// valid blob decodes exactly as before. Rejected, where
+/// the old code panicked or expanded without bound: counts
+/// or lengths past the remaining bytes, a zero template
+/// axis (the coordinate split divided by it), a local
+/// palette index outside this blob's palette (it later
+/// indexes `palette[..]` unchecked at stamp time), a run
+/// palette slot out of range, and runs landing outside
+/// the template volume or expanding past it in total
+/// (overlapping runs could otherwise amplify a few input
+/// bytes into unbounded blocks).
+fn decode_into(buf: &[u8], out: &mut Templates) -> Option<()> {
     let mut pos = 0usize;
-    let palette_base = out.palette.len() as u32;
-    let count = read_varint(buf, &mut pos);
+    let palette_base = u32::try_from(out.palette.len()).ok()?;
+    let count = read_count(buf, &mut pos)?;
     for _ in 0..count {
-        let length = read_varint(buf, &mut pos) as usize;
-        let text = String::from_utf8_lossy(&buf[pos..pos + length]).into_owned();
-        pos += length;
+        let text = read_text(buf, &mut pos)?;
         let (name, props) = match text.split_once('|') {
             Some((n, p)) => (n.to_string(), p),
             None => (text.clone(), ""),
         };
-        let mut parsed = Vec::new();
-        if !props.is_empty() {
-            for pair in props.split(',') {
-                let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
-                parsed.push((k.to_string(), v.to_string()));
-            }
-        }
-        out.palette.push(JavaEntry { name, props: parsed, key: text });
+        out.palette.push(JavaEntry {
+            name, props: parse_palette_props(props), key: text });
     }
-    let count = read_varint(buf, &mut pos);
+    let count = read_count(buf, &mut pos)?;
     for _ in 0..count {
-        let length = read_varint(buf, &mut pos) as usize;
-        let name = String::from_utf8_lossy(&buf[pos..pos + length]).into_owned();
-        pos += length;
-        let (sx, sy, sz) = (buf[pos] as i32, buf[pos + 1] as i32,
-                            buf[pos + 2] as i32);
+        let name = read_text(buf, &mut pos)?;
+        let size = buf.get(pos..pos.checked_add(3)?)?;
+        let (sx, sy, sz) = (size[0] as i32, size[1] as i32,
+                            size[2] as i32);
         pos += 3;
-        let pal_count = read_varint(buf, &mut pos);
-        let mut local: Vec<u32> = Vec::with_capacity(pal_count as usize);
-        for _ in 0..pal_count {
-            local.push(palette_base + read_varint(buf, &mut pos) as u32);
+        if sx == 0 || sy == 0 || sz == 0 {
+            return None;
         }
-        let run_count = read_varint(buf, &mut pos);
+        let volume = sx as i64 * sy as i64 * sz as i64;
+        let pal_count = read_count(buf, &mut pos)?;
+        let mut local: Vec<u32> = Vec::with_capacity(pal_count);
+        for _ in 0..pal_count {
+            let raw = u32::try_from(read_varint(buf, &mut pos)?).ok()?;
+            let global = palette_base.checked_add(raw)?;
+            if global as usize >= out.palette.len() {
+                return None;
+            }
+            local.push(global);
+        }
+        let run_count = read_count(buf, &mut pos)?;
         let mut blocks = Vec::new();
         let mut prev: i64 = -1;
         for _ in 0..run_count {
-            let gap = read_varint(buf, &mut pos) as i64;
-            let pi = read_varint(buf, &mut pos) as usize;
-            let run = read_varint(buf, &mut pos) as i64;
-            let start = prev + 1 + gap;
-            for idx in start..=start + run {
-                let x = (idx % sx as i64) as i32;
-                let z = ((idx / sx as i64) % sz as i64) as i32;
-                let y = (idx / (sx as i64 * sz as i64)) as i32;
-                blocks.push((x, y, z, local[pi]));
+            let gap = i64::try_from(read_varint(buf, &mut pos)?).ok()?;
+            let pi = usize::try_from(read_varint(buf, &mut pos)?).ok()?;
+            let run = i64::try_from(read_varint(buf, &mut pos)?).ok()?;
+            let entry = *local.get(pi)?;
+            let start = prev.checked_add(1)?.checked_add(gap)?;
+            let end = start.checked_add(run)?;
+            if end >= volume
+                || blocks.len() as i64 + (end - start + 1) > volume
+            {
+                return None;
             }
-            prev = start + run;
+            // Expand incrementally: one division set for
+            // the start cell, then x -> z -> y carries
+            // (idx = x + sx * (z + sz * y)), instead of
+            // three i64 divisions per block. Same cells,
+            // same order; sx/sz are non-zero (checked
+            // above) and end < volume keeps y < sy.
+            let (mut x, mut z, mut y) = (
+                (start % sx as i64) as i32,
+                ((start / sx as i64) % sz as i64) as i32,
+                (start / (sx as i64 * sz as i64)) as i32,
+            );
+            for _ in start..=end {
+                blocks.push((x, y, z, entry));
+                x += 1;
+                if x == sx {
+                    x = 0;
+                    z += 1;
+                    if z == sz {
+                        z = 0;
+                        y += 1;
+                    }
+                }
+            }
+            prev = end;
         }
         out.map.insert(name, Template { size: (sx, sy, sz), blocks });
     }
+    Some(())
 }
 
 /// All embedded templates (vanilla + dimension), decoded once.
@@ -183,38 +1459,59 @@ pub fn templates() -> &'static Templates {
     static TEMPLATES: OnceLock<Templates> = OnceLock::new();
     TEMPLATES.get_or_init(|| {
         let mut out = Templates::default();
-        decode_into(vanilla_templates(), &mut out);
-        decode_into(dimension_templates(), &mut out);
+        let _ = decode_into(vanilla_templates(), &mut out);
+        let _ = decode_into(dimension_templates(), &mut out);
         out.names = out.map.keys().cloned().collect();
         out.names.sort();
         out
     })
 }
 
+/// The contiguous slice of sorted `names` carrying
+/// `prefix`, found by binary search instead of scanning
+/// every name: names with a common prefix form one
+/// interval in sorted order, so both bounds are
+/// `partition_point`s. Same names, same order as the
+/// old linear `filter(starts_with)`.
+fn template_name_slice<'a>(names: &'a [String],
+                           prefix: &str) -> &'a [String] {
+    let start = names.partition_point(|n| n.as_str() < prefix);
+    let end = start + names[start..]
+        .partition_point(|n| n.starts_with(prefix));
+    &names[start..end]
+}
+
 /// Python `template_names(prefix)`: sorted names with the prefix.
 pub fn template_names(prefix: &str) -> Vec<String> {
-    templates().names.iter()
-        .filter(|n| n.starts_with(prefix)).cloned().collect()
+    template_name_slice(&templates().names, prefix).to_vec()
 }
 
 /// Python `template_size(name, rot)` (None instead of KeyError).
+/// Adapter step 6: rotated extent is
+/// `crate::horizon_adapter::bedrock_rotated_template_size`
+/// (four-corner bbox of the Horizon-transformed corners;
+/// the far corner alone is NOT the extent -- under rot
+/// 1/2/3 it lands on a min edge, which shrank rotated
+/// pieces and stamped village foundations outside the
+/// piece bbox, the "stone square ring").
 pub fn template_size(name: &str, rot: i32) -> Option<(i32, i32, i32)> {
     let (sx, sy, sz) = templates().map.get(name)?.size;
-    if rot.rem_euclid(2) == 1 {
-        Some((sz, sy, sx))
-    } else {
-        Some((sx, sy, sz))
-    }
+    Some(crate::horizon_adapter::bedrock_rotated_template_size(
+        sx, sy, sz, rot))
 }
 
 /// Python `_template_choices`.
 pub fn template_choices(prefix: &str, rng: &mut PyRandom,
                         count: usize) -> Vec<String> {
-    let names = template_names(prefix);
+    // Borrow the matching slice: only the `count` chosen
+    // names are cloned, not every match. Same slice
+    // length, so `choice` makes the identical RNG draws
+    // and picks as the old clone-everything version.
+    let names = template_name_slice(&templates().names, prefix);
     if names.is_empty() {
         return Vec::new();
     }
-    (0..count).map(|_| rng.choice(&names).clone()).collect()
+    (0..count).map(|_| rng.choice(names).clone()).collect()
 }
 
 // ---------------------------------------------------------------------------
@@ -242,74 +1539,94 @@ fn weirdo_of(s: &str) -> Option<i64> {
     })
 }
 
-/// Python `_JAVA_NAME_MAP` (incl. the generated color entries).
+/// Java/Horizon short block name -> Bedrock short block name.
+/// BH fix lane GEN: rewired onto `registry::Registry::
+/// horizon_block_to_bedrock` (the shared BLOCK_RENAMES table,
+/// inverted, plus its special cases) instead of the duplicated
+/// Python `_JAVA_NAME_MAP` table that used to live here. Every
+/// old entry maps identically through the registry: its
+/// identity-wins rule only fires where the old map was already
+/// identity (`copper_block`, `smooth_stone_slab`, coloured
+/// shulker boxes -- verified against `data/block_registry.txt`),
+/// and the registry additionally covers names the old table
+/// missed (`flowering_azalea_leaves`, `item_frame`,
+/// `jack_o_lantern`, `small_dripleaf`, generic `*_sign`).
+/// `None` (Java-only / name-only-unmappable) keeps the caller's
+/// old behaviour: fall through with the Java short name, then
+/// the unknown-name stone fallback in `java_to_bedrock_uncached`.
+/// The families kept local are coloured bed/banner (Bedrock
+/// carries the colour in aux/state, so the registry's name-only
+/// API returns `None` for them by design, while template
+/// conversion needs the generic Bedrock block; the colour is
+/// recovered from the original Java name by
+/// `records_from_overlay`'s `color_prefix`), the Java
+/// `*_plant` vine/kelp body forms (Bedrock has only the head
+/// block, age state included -- the registry name map has no
+/// entry, so these used to snap to stone),
+/// `*_wall_hanging_sign` (Bedrock folds wall/ceiling into the
+/// `hanging` state of `*_hanging_sign`), and the oxidised
+/// lightning-rod family (plan-2021: Bedrock 1.21.50 has only
+/// the plain `lightning_rod`, so exposed/weathered/oxidized
+/// rods, waxed or not, collapse to it instead of snapping to
+/// stone; the registry name map has no entry for them).
+fn is_oxidized_lightning_rod_variant(short: &str) -> bool {
+    matches!(short,
+             "exposed_lightning_rod" | "weathered_lightning_rod"
+             | "oxidized_lightning_rod" | "waxed_lightning_rod"
+             | "waxed_exposed_lightning_rod"
+             | "waxed_weathered_lightning_rod"
+             | "waxed_oxidized_lightning_rod")
+}
+
 fn java_name_map(short: &str) -> Option<String> {
-    const COLORS: [&str; 16] = [
-        "white", "orange", "magenta", "light_blue", "yellow", "lime",
-        "pink", "gray", "light_gray", "cyan", "purple", "blue",
-        "brown", "green", "red", "black",
-    ];
-    for c in COLORS {
-        if short == format!("{}_bed", c) { return Some("bed".into()); }
-        if short == format!("{}_banner", c) {
-            return Some("standing_banner".into());
-        }
-        if short == format!("{}_wall_banner", c) {
-            return Some("wall_banner".into());
-        }
-        if short == format!("{}_shulker_box", c) {
-            return Some(short.to_string());
+    // Dye colours: the shared `crafting::COLORS` table
+    // (white..black), not a local copy (lane R43).
+    // Suffix-strip via `color_prefix` instead of building
+    // `{colour}_bed` etc. with `format!` for every colour:
+    // the old loop allocated up to 48 candidate strings
+    // (16 colours x 3 suffixes) on every name that matched
+    // none of them. `short == "{c}_bed"` holds iff
+    // stripping `_bed` leaves a colour, so results are
+    // identical; `_wall_banner` is checked before
+    // `_banner` (a wall banner also ends in `_banner`),
+    // which matches the old loop as long as no colour
+    // itself ends in `_wall` -- pinned in the
+    // `bh_r43_local_trace_reduction_agreement` test.
+    if color_prefix(short, "_bed").is_some() {
+        return Some("bed".into());
+    }
+    if color_prefix(short, "_wall_banner").is_some() {
+        return Some("wall_banner".into());
+    }
+    if color_prefix(short, "_banner").is_some() {
+        return Some("standing_banner".into());
+    }
+    if is_oxidized_lightning_rod_variant(short) {
+        return Some("lightning_rod".into());
+    }
+    let local = match short {
+        "kelp_plant" => Some("kelp"),
+        "twisting_vines_plant" => Some("twisting_vines"),
+        "weeping_vines_plant" => Some("weeping_vines"),
+        _ => None,
+    };
+    if let Some(local) = local {
+        return Some(local.to_string());
+    }
+    if let Some(base) = short.strip_suffix("_wall_hanging_sign") {
+        let cand = format!("{base}_hanging_sign");
+        if registry().blocks
+            .contains_key(&format!("minecraft:{cand}"))
+        {
+            return Some(cand);
         }
     }
-    if short == "shulker_box" {
-        return Some("undyed_shulker_box".into());
-    }
-    Some(match short {
-        "bricks" => "brick_block",
-        "nether_bricks" => "nether_brick",
-        "end_stone_bricks" => "end_bricks",
-        "cobblestone_stairs" => "stone_stairs",
-        "magma_block" => "magma",
-        "melon" => "melon_block",
-        "snow_block" => "snow",
-        "spawner" => "mob_spawner",
-        "terracotta" => "hardened_clay",
-        "dead_bush" => "deadbush",
-        "dirt_path" => "grass_path",
-        "lily_pad" => "waterlily",
-        "sugar_cane" => "reeds",
-        "cobweb" => "web",
-        "oak_door" => "wooden_door",
-        "oak_trapdoor" => "trapdoor",
-        "oak_fence_gate" => "fence_gate",
-        "oak_button" => "wooden_button",
-        "oak_pressure_plate" => "wooden_pressure_plate",
-        "oak_sign" => "standing_sign",
-        "oak_wall_sign" => "wall_sign",
-        "dark_oak_sign" => "darkoak_standing_sign",
-        "dark_oak_wall_sign" => "darkoak_wall_sign",
-        "light_gray_glazed_terracotta" => "silver_glazed_terracotta",
-        "note_block" => "noteblock",
-        "tripwire" => "trip_wire",
-        "nether_portal" => "portal",
-        "beetroots" => "beetroot",
-        "waxed_copper_block" => "waxed_copper",
-        "copper_block" => "copper_block",
-        "piston_head" => "piston_arm_collision",
-        "moving_piston" => "piston_arm_collision",
-        "wall_torch" => "torch",
-        "redstone_wall_torch" => "redstone_torch",
-        "soul_wall_torch" => "soul_torch",
-        "stone_slab" => "normal_stone_slab",
-        "smooth_stone_slab" => "smooth_stone_slab",
-        "attached_melon_stem" => "melon_stem",
-        "attached_pumpkin_stem" => "pumpkin_stem",
-        "tall_seagrass" => "seagrass",
-        "grass" => "short_grass",
-        "cave_vines_plant" => "cave_vines_body_with_berries",
-        "powered_rail" => "golden_rail",
-        _ => return None,
-    }.to_string())
+    registry().horizon_block_to_bedrock(short).map(|full| {
+        match full.strip_prefix("minecraft:") {
+            Some(s) => s.to_string(),
+            None => full,
+        }
+    })
 }
 
 type Props = Vec<(String, String)>;
@@ -340,8 +1657,24 @@ pub fn rotate_props(props: &Props, rot: i32, mirror: bool) -> Props {
         if mirror {
             v = match v { "east" => "west", "west" => "east", _ => v };
         }
-        let idx = CARDINALS.iter().position(|c| *c == v).unwrap();
-        CARDINALS[(idx as i32 + rot).rem_euclid(4) as usize].to_string()
+        // Cardinal rotation via the adapter (step 6:
+        // `horizon_direction_rotated`, Horizon
+        // `Rotation::rotate_direction` direct); the mirror
+        // flip above stays local (Horizon has no
+        // mirror-direction entry point).
+        use horizon_core::geometry::Direction;
+        let dir = match v {
+            "east" => Direction::East,
+            "south" => Direction::South,
+            "west" => Direction::West,
+            _ => Direction::North,
+        };
+        match crate::horizon_adapter::horizon_direction_rotated(dir, rot) {
+            Direction::East => "east",
+            Direction::South => "south",
+            Direction::West => "west",
+            _ => "north",
+        }.to_string()
     };
     if let Some(f) = props_get(&out, "facing").map(|s| s.to_string()) {
         let v = xform(&f);
@@ -361,21 +1694,75 @@ pub fn rotate_props(props: &Props, rot: i32, mirror: bool) -> Props {
             sides.push((xform(side), v.to_string()));
         }
     }
-    for (side, value) in sides {
-        props_set(&mut out, &side, value);
+    for (side, value) in &sides {
+        props_set(&mut out, side, value.clone());
     }
+    // A partial side set moves, it does not copy: drop
+    // any pre-transform cardinal side that is not also
+    // a transform target (north-only rot 1 -> east-only).
+    // Full four-side sets keep every key, order intact.
+    out.retain(|(k, _)| {
+        !CARDINALS.contains(&k.as_str())
+            || sides.iter().any(|(side, _)| side == k)
+    });
     if let Some(r) = props_get(&out, "rotation").map(|s| s.to_string()) {
-        let mut value: i32 = r.parse().unwrap_or(0);
+        let mut value: i32 = r.parse::<i32>().unwrap_or(0).rem_euclid(16i32);
         if mirror {
-            value = (16 - value).rem_euclid(16);
+            value = (16i32 - value).rem_euclid(16i32);
         }
+        // Wrap rot before scaling: 4 * i32::MAX overflowed
+        // (debug panic) where facing already wrapped.
         props_set(&mut out, "rotation",
-                  (value + 4 * rot).rem_euclid(16).to_string());
+                  (value + 4 * rot.rem_euclid(4))
+                      .rem_euclid(16).to_string());
     }
     if mirror {
         if let Some(h) = props_get(&out, "hinge").map(|s| s.to_string()) {
             props_set(&mut out, "hinge",
                       if h == "left" { "right".into() } else { "left".into() });
+        }
+        // Left/right relative to `facing` swaps under a
+        // mirror (an improper isometry), exactly as `hinge`
+        // above and stair inner/outer below: a double
+        // chest's `type=left/right` half (slab
+        // top/bottom/double and piston normal/sticky are
+        // not left/right and stay), and the chiseled
+        // bookshelf's slot columns (slots are row-major
+        // viewed from the front: 0/1/2 top, 3/4/5 bottom,
+        // so mirror swaps 0<->2 and 3<->5 and the middle
+        // column 1/4 stays; rotation alone keeps every
+        // slot, the layout rotates with `facing`). A
+        // partial slot set moves, it does not copy: a lone
+        // `slot_0_occupied` becomes `slot_2_occupied`.
+        // The slot swap is output-affecting: it changes
+        // the stamped Bedrock `books_stored` bitmask.
+        if let Some(t) = props_get(&out, "type").map(|s| s.to_string()) {
+            if t == "left" || t == "right" {
+                props_set(&mut out, "type",
+                          if t == "left" { "right".into() }
+                          else { "left".into() });
+            }
+        }
+        for (a, b) in [("slot_0_occupied", "slot_2_occupied"),
+                       ("slot_3_occupied", "slot_5_occupied")] {
+            let va = props_get(&out, a).map(|s| s.to_string());
+            let vb = props_get(&out, b).map(|s| s.to_string());
+            if va.is_none() && vb.is_none() {
+                continue;
+            }
+            for entry in out.iter_mut() {
+                if entry.0 == a {
+                    match &vb {
+                        Some(v) => entry.1 = v.clone(),
+                        None => entry.0 = b.to_string(),
+                    }
+                } else if entry.0 == b {
+                    match &va {
+                        Some(v) => entry.1 = v.clone(),
+                        None => entry.0 = a.to_string(),
+                    }
+                }
+            }
         }
     }
     if let Some(o) = props_get(&out, "orientation").map(|s| s.to_string()) {
@@ -384,21 +1771,10 @@ pub fn rotate_props(props: &Props, rot: i32, mirror: bool) -> Props {
     }
     if let Some(s) = props_get(&out, "shape").map(|s| s.to_string()) {
         let mut shape = s;
-        for _ in 0..rot {
-            shape = match shape.as_str() {
-                "north_south" => "east_west",
-                "east_west" => "north_south",
-                "ascending_north" => "ascending_east",
-                "ascending_east" => "ascending_south",
-                "ascending_south" => "ascending_west",
-                "ascending_west" => "ascending_north",
-                "south_east" => "south_west",
-                "south_west" => "north_west",
-                "north_west" => "north_east",
-                "north_east" => "south_east",
-                other => other,
-            }.to_string();
-        }
+        // Mirror first, then rotate: the composition the
+        // position transform and the facing/side xform
+        // above use. Rotating first mirrored the corner/
+        // ascending shapes onto the wrong diagonal.
         if mirror {
             shape = match shape.as_str() {
                 "south_east" => "south_west",
@@ -411,6 +1787,21 @@ pub fn rotate_props(props: &Props, rot: i32, mirror: bool) -> Props {
                 "inner_right" => "inner_left",
                 "outer_left" => "outer_right",
                 "outer_right" => "outer_left",
+                other => other,
+            }.to_string();
+        }
+        for _ in 0..rot.rem_euclid(4) {
+            shape = match shape.as_str() {
+                "north_south" => "east_west",
+                "east_west" => "north_south",
+                "ascending_north" => "ascending_east",
+                "ascending_east" => "ascending_south",
+                "ascending_south" => "ascending_west",
+                "ascending_west" => "ascending_north",
+                "south_east" => "south_west",
+                "south_west" => "north_west",
+                "north_west" => "north_east",
+                "north_east" => "south_east",
                 other => other,
             }.to_string();
         }
@@ -440,9 +1831,20 @@ impl States {
     }
 }
 
-fn converted_cache() -> &'static DashMap<(String, i32, bool), (String, i32)> {
-    static CACHE: OnceLock<DashMap<(String, i32, bool), (String, i32)>>
-        = OnceLock::new();
+/// Conversion cache keyed by palette-entry text, with the
+/// (rot, mirror) variants in a short inner list. Keying
+/// the map by `(String, i32, bool)` forced a clone of the
+/// entry key (a string allocation) on every lookup --
+/// i.e. for every stamped template block, hit or miss.
+/// A plain `String` key lets the hot lookup borrow
+/// `entry.key.as_str()`; the clone is paid once per
+/// distinct entry, on insert.
+fn converted_cache()
+    -> &'static DashMap<String, Vec<((i32, bool), (String, i32))>>
+{
+    static CACHE: OnceLock<
+        DashMap<String, Vec<((i32, bool), (String, i32))>>> =
+        OnceLock::new();
     CACHE.get_or_init(DashMap::new)
 }
 
@@ -462,23 +1864,205 @@ pub fn template_fallbacks() -> Vec<String> {
 /// (bedrock_name, runtime_id), snapped to a registered canonical
 /// Bedrock state; unmappable entries fall back to the block default
 /// (or stone for an unknown name) and are recorded.
+///
+/// Direction conventions (BH translator-fix; registry, block_tick
+/// and structures all agree): diode Java `facing` is the INPUT
+/// side, Bedrock `minecraft:cardinal_direction` the OUTPUT side
+/// (placement stores the placer's look direction; signal flows
+/// away from the placer), so diode cardinal is the OPPOSITE of
+/// Java facing -- every other cardinal block crosses direct.
+/// Torch Java wall `facing` is the lean away from the support,
+/// which is exactly Bedrock `torch_facing_direction`, direct
+/// (see `attachment_offsets`: support is the opposite cell).
+/// Head floor `rotation` 0=south, 4=west, 8=north, 12=east.
 pub fn java_to_bedrock(entry: &JavaEntry, rot: i32,
                        mirror: bool) -> (String, i32) {
-    let key = (entry.key.clone(), rot, mirror);
-    if let Some(hit) = converted_cache().get(&key) {
-        return hit.clone();
+    if let Some(slots) = converted_cache().get(entry.key.as_str()) {
+        if let Some((_, hit)) = slots.iter()
+            .find(|((r, m), _)| *r == rot && *m == mirror)
+        {
+            return hit.clone();
+        }
     }
     let result = java_to_bedrock_uncached(entry, rot, mirror);
-    converted_cache().insert(key, result.clone());
+    let mut slots = converted_cache()
+        .entry(entry.key.clone()).or_insert_with(Vec::new);
+    // A racing thread may have filled this variant while
+    // we computed; keep one slot per (rot, mirror).
+    if !slots.iter().any(|((r, m), _)| *r == rot && *m == mirror) {
+        slots.push(((rot, mirror), result.clone()));
+    }
     result
+}
+
+/// Template dialect -> registry dialect. The embedded Java
+/// templates carry properties Bedrock derives from neighbours
+/// or does not store, which the strict registry translator
+/// rightly refuses; dropping/renaming exactly those (and only
+/// those) lets it translate every palette entry except the
+/// aux-colour bed/banner family. Each rule mirrors what the
+/// lenient snap below already did with the property (ignored
+/// it), so delegation cannot change the stamped block:
+/// connection sides on fences/panes/bars/redstone wire/fire
+/// (Bedrock derives them; walls/vines keep theirs, they are
+/// real Bedrock state), piston-head `type` (sticky is the
+/// separate `sticky_piston_arm_collision` id, not a state),
+/// head/skull `powered` (redstone activation, no Bedrock
+/// state), stonecutter `facing` (no Bedrock direction state),
+/// floor head/skull `rotation` snapped down to a multiple of
+/// 4 (Bedrock carries only the cardinal `facing_direction`;
+/// the strict translator refuses the fossil skulls' rotation
+/// 2/14 outright, and the snap below always read the same
+/// `rotation / 4` cardinal sector, so delegation stamps the
+/// identical facing -- standing sign/banner rotation keeps
+/// all 16 steps, wall heads carry `facing`, not `rotation`),
+/// `sculk_sensor_phase` renamed to the registry's `phase`,
+/// live-only `power` dropped on target / sculk / calibrated
+/// sculk sensor (a transient redstone output Bedrock has no
+/// state to carry -- the strict registry refuses it by design
+/// rather than silently losing it, and the snap's shotgun
+/// `redstone_signal` write was filtered out for these blocks,
+/// so dropping it here stamps the identical block; the
+/// palette carries `sculk_sensor|power=0,...` and
+/// `target|power=0`), a stray trailing `]` in one palette value
+/// (`acacia_fence|...west=false]`), and the template policy
+/// that doors/trapdoors always spawn closed (EXBY's village
+/// report) expressed as `open=false` before translation --
+/// fence gates/barrels keep their template `open`. Pale-moss
+/// carpet `bottom` is kept here (the snap reads it) and
+/// stripped only for the registry call, then re-applied as
+/// `upper_block_bit` after delegation (the registry refuses
+/// `bottom` outside scaffolding and excludes pale moss from
+/// `half`, so it cannot cross as a property).
+fn template_props_for_registry(short: &str, props: &Props) -> Props {
+    let connection_sides = short.ends_with("_fence")
+        || short.ends_with("_pane")
+        || matches!(short, "iron_bars" | "redstone_wire" | "fire");
+    let force_closed = short.ends_with("_door")
+        || short.contains("trapdoor");
+    let mut out: Props = Vec::with_capacity(props.len());
+    for (k, v) in props {
+        let v = v.trim_end_matches(']');
+        if connection_sides
+            && matches!(k.as_str(),
+                        "north" | "east" | "south" | "west"
+                        | "up" | "down")
+        {
+            continue;
+        }
+        if (k == "type" && short == "piston_head")
+            || (k == "powered"
+                && (short.ends_with("_head")
+                    || short.ends_with("_skull")))
+            || (k == "facing" && short == "stonecutter")
+            || (k == "power"
+                && matches!(short, "target" | "sculk_sensor"
+                            | "calibrated_sculk_sensor"))
+        {
+            continue;
+        }
+        let key: &str = if k == "sculk_sensor_phase" {
+            "phase"
+        } else {
+            k.as_str()
+        };
+        let floor_head = (short.ends_with("_head")
+            || short.ends_with("_skull"))
+            && !short.contains("_wall_");
+        let snapped;
+        let value: &str = if k == "open" && force_closed {
+            "false"
+        } else if k == "rotation" && floor_head {
+            snapped = match v.parse::<i32>() {
+                Ok(r) => (r.rem_euclid(16) / 4 * 4).to_string(),
+                Err(_) => v.to_string(),
+            };
+            &snapped
+        } else {
+            v
+        };
+        props_set(&mut out, key, value.to_string());
+    }
+    out
 }
 
 fn java_to_bedrock_uncached(entry: &JavaEntry, rot: i32,
                             mirror: bool) -> (String, i32) {
     let reg = registry();
     let short = entry.name.rsplit(':').next().unwrap_or(&entry.name);
-    let props = rotate_props(&entry.props, rot, mirror);
-    let get = |k: &str| props_get(&props, k);
+    let props = template_props_for_registry(
+        short, &rotate_props(&entry.props, rot, mirror));
+    // Registry delegation: the shared strict Horizon->Bedrock
+    // state translator is the primary path (mushroom faces
+    // included: the registry writes the `huge_mushroom_bits`
+    // pattern enum, not a face mask). It refuses (None) only
+    // the aux-colour bed/banner family and malformed /
+    // unmappable entries; those keep the lenient template snap
+    // below (generic bed/banner, stone/default + recorded
+    // fallback), which is the documented strict-vs-snap split
+    // in registry.rs.
+    // Java `*_plant` body forms have no registry name entry;
+    // delegate under the Bedrock head-block name (same mapping
+    // as `java_name_map`, so snap and delegation agree). The
+    // oxidised lightning-rod family likewise delegates under
+    // the plain rod (Bedrock 1.21.50 has no other rod), so
+    // its `facing` state crosses instead of snapping to stone.
+    let registry_name = match short {
+        s if is_oxidized_lightning_rod_variant(s) =>
+            "minecraft:lightning_rod".to_string(),
+        "kelp_plant" => "minecraft:kelp".to_string(),
+        "twisting_vines_plant" =>
+            "minecraft:twisting_vines".to_string(),
+        "weeping_vines_plant" =>
+            "minecraft:weeping_vines".to_string(),
+        _ => entry.name.clone(),
+    };
+    let registry_props: Props = if short == "pale_moss_carpet" {
+        props.iter().filter(|(k, _)| k.as_str() != "bottom")
+            .cloned().collect()
+    } else {
+        props.clone()
+    };
+    if let Some(translated) = reg.horizon_block_state_to_bedrock(
+        &HorizonBlockState { name: registry_name, props: registry_props },
+    ) {
+        // Standing / facing-less wall torches stamp
+        // `torch_facing_direction=top` in the registry itself
+        // now (not the canonical default `unknown`, which
+        // attachment support + rendering treat as floating);
+        // the snap writes the same. No correction needed here.
+        // Pale-moss carpet `bottom` (stripped for the registry):
+        // bottom layer present = `upper_block_bit` 0, wall-sides
+        // only = 1. Re-apply over the full translated state so
+        // the per-side connections survive.
+        if short == "pale_moss_carpet" {
+            if let Some(bottom) = props_get(&props, "bottom") {
+                let mut states = translated.states.clone();
+                for (k, v) in states.iter_mut() {
+                    if k == "upper_block_bit" {
+                        *v = StateValue::Int(
+                            if bottom == "false" { 1 } else { 0 });
+                    }
+                }
+                let runtime = reg.runtime_id(&translated.name, &states);
+                return (translated.name, runtime);
+            }
+        }
+        return (translated.name, translated.runtime_id);
+    }
+    java_to_bedrock_snap(entry, short, &props)
+}
+
+/// Lenient template snap (Python `_java_to_bedrock`): fallback
+/// for entries the strict registry translator refuses -- see
+/// `java_to_bedrock_uncached`. `props` are already rotated and
+/// normalised by `template_props_for_registry`; every property
+/// that normalisation drops was one this snap filtered out
+/// anyway, so fallback results are unchanged.
+fn java_to_bedrock_snap(entry: &JavaEntry, short: &str,
+                        props: &Props) -> (String, i32) {
+    let reg = registry();
+    let get = |k: &str| props_get(props, k);
     let mut name_short = java_name_map(short)
         .unwrap_or_else(|| short.to_string());
     // name rules
@@ -501,11 +2085,44 @@ fn java_to_bedrock_uncached(entry: &JavaEntry, rot: i32,
     } else if short.ends_with("_wall_hanging_sign") {
         name_short = short.replace("_wall_hanging_sign", "_hanging_sign");
     }
-    if get("type") == Some("double") && name_short.ends_with("_slab") {
-        let cand = format!("{}_double_slab",
-                           &name_short[..name_short.len() - "_slab".len()]);
+    if get("type") == Some("double") && short.ends_with("_slab") {
+        // Mirror the registry double-slab naming: cut-copper
+        // puts `double_` mid-name (`double_cut_copper_slab`,
+        // `waxed_exposed_double_cut_copper_slab`) and Java
+        // `stone_slab` doubles to `normal_stone_double_slab`,
+        // not `normal_stone_slab_double_slab`. No such Bedrock
+        // double form -> keep the single slab (registry rule).
+        let base = &short[..short.len() - "_slab".len()];
+        let cand = if base == "stone" {
+            "normal_stone_double_slab".to_string()
+        } else if let Some(pre) = base.strip_suffix("_cut_copper") {
+            if pre.is_empty() {
+                "double_cut_copper_slab".to_string()
+            } else {
+                format!("{pre}_double_cut_copper_slab")
+            }
+        } else if base == "cut_copper" {
+            "double_cut_copper_slab".to_string()
+        } else {
+            // Bedrock base spelling (cobblestone, oak, ...):
+            // derive from the resolved single-slab name.
+            let resolved_base = name_short
+                .strip_suffix("_slab").unwrap_or(&name_short);
+            format!("{resolved_base}_double_slab")
+        };
         if reg.blocks.contains_key(&format!("minecraft:{}", cand)) {
             name_short = cand;
+        }
+    }
+    if short == "light" {
+        // Align the registry: Java `light[level=N]` is Bedrock
+        // `light_block_N`; no/invalid level stays unmappable
+        // (stone + recorded fallback below), never a guess.
+        if let Some(level) = get("level")
+            .and_then(|v| v.parse::<i64>().ok())
+            .filter(|l| (0..=15).contains(l))
+        {
+            name_short = format!("light_block_{level}");
         }
     }
     if matches!(short, "furnace" | "blast_furnace" | "smoker")
@@ -530,10 +2147,42 @@ fn java_to_bedrock_uncached(entry: &JavaEntry, rot: i32,
     if short == "daylight_detector" && get("inverted") == Some("true") {
         name_short = "daylight_detector_inverted".into();
     }
+    if matches!(short, "redstone_ore" | "deepslate_redstone_ore"
+                | "redstone_lamp")
+        && get("lit") == Some("true")
+    {
+        name_short = format!("lit_{}", short);
+    }
+    if matches!(short, "redstone_torch" | "redstone_wall_torch")
+        && get("lit") == Some("false")
+    {
+        name_short = "unlit_redstone_torch".into();
+    }
     if matches!(short, "water_cauldron" | "lava_cauldron"
                 | "powder_snow_cauldron")
     {
         name_short = "cauldron".into();
+    }
+    if matches!(short, "water" | "flowing_water" | "lava"
+                | "flowing_lava")
+    {
+        // Fluid name follows depth (registry rule): Java has
+        // one water/lava name, Bedrock splits source
+        // (`liquid_depth=0`, also the absent-level default)
+        // from `flowing_*` (depth > 0, incl. falling levels).
+        // Bedrock `flowing_*` alias spellings normalise the
+        // same way, so `flowing_*[level=0]` lands on the
+        // source name. An unparseable level keeps the source
+        // name + depth 0 (lenient snap; the strict registry
+        // refuses it outright).
+        let base = short.strip_prefix("flowing_").unwrap_or(short);
+        let depth = get("level")
+            .and_then(|v| v.parse::<i64>().ok()).unwrap_or(0);
+        name_short = if depth != 0 {
+            format!("flowing_{base}")
+        } else {
+            base.to_string()
+        };
     }
     if short == "snow" {
         name_short = "snow_layer".into();
@@ -561,10 +2210,20 @@ fn java_to_bedrock_uncached(entry: &JavaEntry, rot: i32,
     // generic directional states (filtered to the block's keys below)
     if let Some(f) = facing.as_deref() {
         if CARDINALS.contains(&f) {
-            states.string("minecraft:cardinal_direction", f);
+            // Diode cardinal is the output side, opposite the
+            // Java input-side facing; all other cardinal blocks
+            // are front directions in both editions (direct).
+            let cardinal = if matches!(short,
+                "repeater" | "comparator") {
+                let idx = CARDINALS.iter()
+                    .position(|c| *c == f).unwrap();
+                CARDINALS[(idx + 2) % 4]
+            } else { f };
+            states.string("minecraft:cardinal_direction", cardinal);
             states.int("direction", direction_of(f).unwrap());
             states.int("facing_direction", face_of(f).unwrap());
             states.int("weirdo_direction", weirdo_of(f).unwrap());
+            // Torch lean = Java wall facing, direct.
             states.string("torch_facing_direction", f);
         } else if f == "up" || f == "down" {
             states.int("facing_direction", face_of(f).unwrap());
@@ -602,7 +2261,13 @@ fn java_to_bedrock_uncached(entry: &JavaEntry, rot: i32,
     if get("powered").is_some() {
         states.int("powered_bit", boolean("powered"));
         states.int("button_pressed_bit", boolean("powered"));
-        states.int("toggle_bit", boolean("powered"));
+        // toggle_bit is bell-only from `powered`: the only other
+        // toggle_bit block is the hopper, whose toggle is the
+        // INVERTED `enabled` (below) -- shotgun-writing it here
+        // disabled a powered hopper. Registry rule, same.
+        if short == "bell" {
+            states.int("toggle_bit", boolean("powered"));
+        }
         // Lever only: Bedrock levers carry their on/off state in
         // open_bit and Java levers have no `open` property. Doors,
         // trapdoors and fence gates DO have `open` (already written
@@ -633,8 +2298,11 @@ fn java_to_bedrock_uncached(entry: &JavaEntry, rot: i32,
         states.int("ground_sign_direction",
                    integer("rotation", 0).rem_euclid(16));
         if short.ends_with("_skull") || short.ends_with("_head") {
-            // rotation 0=south, 4=west, 8=north, 12=east (clockwise)
-            let idx = (2 - integer("rotation", 0).div_euclid(4))
+            // rotation 0=south, 4=west, 8=north, 12=east;
+            // CARDINALS is [north, east, south, west], south is
+            // index 2 and each +4 steps +1 index. (Was
+            // `2 - r/4`, swapping east and west.)
+            let idx = (2 + integer("rotation", 0).div_euclid(4))
                 .rem_euclid(4) as usize;
             states.int("facing_direction",
                        face_of(CARDINALS[idx]).unwrap());
@@ -642,6 +2310,19 @@ fn java_to_bedrock_uncached(entry: &JavaEntry, rot: i32,
     }
     if get("hanging").is_some() {
         states.int("hanging", boolean("hanging"));
+    }
+    if name_short.ends_with("_hanging_sign") {
+        // Ceiling vs wall is the Java name split, Bedrock state:
+        // `*_hanging_sign` hangs (1), `*_wall_hanging_sign` is
+        // wall-mounted (0). Never setting it left ceiling signs
+        // at the default 0, rendering as wall signs. Name split
+        // wins over any stray `hanging` property.
+        states.int("hanging",
+                   if short.contains("_wall_hanging_sign") {
+                       0
+                   } else {
+                       1
+                   });
     }
     if get("lit").is_some() {
         states.int("lit", boolean("lit"));
@@ -653,6 +2334,8 @@ fn java_to_bedrock_uncached(entry: &JavaEntry, rot: i32,
         states.int("growth", integer("age", 0).min(7));
         states.int("kelp_age", integer("age", 0));
         states.int("growing_plant_age", integer("age", 0));
+        states.int("twisting_vines_age", integer("age", 0));
+        states.int("weeping_vines_age", integer("age", 0));
     }
     if get("moisture").is_some() {
         states.int("moisturized_amount", integer("moisture", 0));
@@ -746,9 +2429,9 @@ fn java_to_bedrock_uncached(entry: &JavaEntry, rot: i32,
             let f = f.unwrap();
             states.int("facing_direction", face_of(f).unwrap());
             states.string("lever_direction", f);
-            states.string("attachment",
-                          if short == "grindstone" { "multiple" }
-                          else { "side" });
+            // Grindstone wall mount is `side` (registry), not
+            // `multiple` (that is bell double_wall).
+            states.string("attachment", "side");
         } else if face == "floor" {
             states.int("facing_direction", 1);
             states.string("lever_direction",
@@ -779,7 +2462,10 @@ fn java_to_bedrock_uncached(entry: &JavaEntry, rot: i32,
         });
     }
     if let Some(thickness) = get("thickness") {
-        states.string("dripstone_thickness", thickness);
+        // Java `tip_merge` is Bedrock `merge`.
+        states.string("dripstone_thickness",
+                      if thickness == "tip_merge" { "merge" }
+                      else { thickness });
         states.int("hanging",
                    if get("vertical_direction") == Some("down") { 1 }
                    else { 0 });
@@ -839,7 +2525,8 @@ fn java_to_bedrock_uncached(entry: &JavaEntry, rot: i32,
                       if get("half") == Some("upper") { "double_top" }
                       else { "double_bot" });
     }
-    // walls: per-side connection + post
+    // walls: per-side connection + post; pale-moss carpet sides
+    // (none/short/tall, filtered to whichever keys the block has)
     for side in CARDINALS {
         if let Some(v) = get(side) {
             if matches!(v, "none" | "low" | "tall") {
@@ -850,6 +2537,16 @@ fn java_to_bedrock_uncached(entry: &JavaEntry, rot: i32,
                                   _ => "tall",
                               });
             }
+            if matches!(v, "none" | "short" | "tall") {
+                states.string(
+                    &format!("pale_moss_carpet_side_{}", side), v);
+            }
+        }
+    }
+    if short == "pale_moss_carpet" {
+        if let Some(bottom) = get("bottom") {
+            states.int("upper_block_bit",
+                       if bottom == "false" { 1 } else { 0 });
         }
     }
     if get("up").is_some() {
@@ -866,7 +2563,7 @@ fn java_to_bedrock_uncached(entry: &JavaEntry, rot: i32,
         }
         states.int("vine_direction_bits", bits);
     }
-    if short == "glow_lichen" || short == "sculk_vein" {
+    if matches!(short, "glow_lichen" | "sculk_vein" | "resin_clump") {
         let mut bits = 0i64;
         for (side, bit) in [("down", 1), ("up", 2), ("north", 4),
                             ("south", 8), ("west", 16), ("east", 32)] {
@@ -876,20 +2573,44 @@ fn java_to_bedrock_uncached(entry: &JavaEntry, rot: i32,
         }
         states.int("multi_face_direction_bits", bits);
     }
+    if (short.ends_with("_mushroom_block") || short == "mushroom_stem")
+        && HUGE_MUSHROOM_FACES.iter()
+            .any(|k| get(k).is_some())
+    {
+        // Pattern enum, not a face mask: shared
+        // `registry::huge_mushroom_pattern` (canonical tables
+        // live in registry.rs; no local copy). Missing face
+        // props default to Java's `true`; no face props at
+        // all keeps the block default (14 cap / 15 stem).
+        let faces = HUGE_MUSHROOM_FACES
+            .map(|side| get(side) != Some("false"));
+        states.int("huge_mushroom_bits",
+                   huge_mushroom_pattern(short == "mushroom_stem",
+                                         faces));
+    }
+    if (0..6).any(|i| get(&format!("slot_{i}_occupied")).is_some()) {
+        // Chiseled bookshelf: Java per-slot booleans fold into
+        // the Bedrock `books_stored` slot bitmask, 0..=63
+        // (registry rule: slot i is bit 1<<i, so a lone
+        // slot_5 is 32, not count 1; a bare Java
+        // `books_stored` property does not exist). Missing
+        // slots are Java's default false, so any present
+        // slot property writes the mask, all-false = 0.
+        let stored: i64 = (0..6)
+            .filter(|i| {
+                get(&format!("slot_{i}_occupied")) == Some("true")
+            })
+            .map(|i| 1i64 << i)
+            .sum();
+        states.int("books_stored", stored);
+    }
     if short.ends_with("_rail") || short == "rail" {
         let shape = get("shape").unwrap_or("north_south");
-        states.int("rail_direction", match shape {
-            "east_west" => 1,
-            "ascending_east" => 2,
-            "ascending_west" => 3,
-            "ascending_north" => 4,
-            "ascending_south" => 5,
-            "south_east" => 6,
-            "south_west" => 7,
-            "north_west" => 8,
-            "north_east" => 9,
-            _ => 0,
-        });
+        // Shape -> Bedrock direction is owned by rails.rs
+        // (`RailShape::bedrock_direction`); no local table.
+        states.int("rail_direction",
+                   horizon_world::level::RailShape::parse(shape)
+                       .bedrock_direction() as i64);
         states.int("rail_data_bit", boolean("powered"));
     }
     if short == "cocoa" {
@@ -903,9 +2624,15 @@ fn java_to_bedrock_uncached(entry: &JavaEntry, rot: i32,
             }
         }
     }
-    if matches!(short, "torch" | "redstone_torch" | "soul_torch")
+    if matches!(short, "torch" | "redstone_torch" | "soul_torch"
+                | "wall_torch" | "redstone_wall_torch"
+                | "soul_wall_torch")
         && get("facing").is_none()
     {
+        // Standing torch, or wall torch with absent facing:
+        // `top`, never the canonical default `unknown`
+        // (registry rule; attachment treats unknown as
+        // floating).
         states.string("torch_facing_direction", "top");
     }
     // keep only states this block actually has, then validate exactly
@@ -963,8 +2690,10 @@ fn java_to_bedrock_uncached(entry: &JavaEntry, rot: i32,
 // Loot-table ids are the vanilla `minecraft:chests/...` names.
 // ---------------------------------------------------------------------------
 
-/// World block position used by every record type.
-pub type BlockPos3 = (i32, i32, i32);
+/// World block position used by every record type. Local tuple
+/// spelling, gated crate-private: single owner is
+/// `horizon_core::position::BlockPos`; deletion is integrator rewiring.
+pub(crate) type BlockPos3 = (i32, i32, i32);
 
 /// One entity a structure generates with (villager, golem, cat, pen
 /// animal, pillager captain, elder guardian, ...). `pos` is the
@@ -1019,10 +2748,11 @@ impl StructureSpawn {
     }
 }
 
-/// Village point-of-interest kind. Ids/tickets/valid-range follow
-/// Horizon `poi.rs` (`PoiType::id/max_tickets/valid_range`,
-/// LGPL-3.0-or-later, adapted): home and job sites hold one
-/// ticket, the meeting point holds 32 with valid range 6.
+/// Point-of-interest kind. Ids/tickets/valid-range are
+/// Horizon-live: they delegate to vendored
+/// `horizon_world::poi::PoiType` (home and job sites hold one
+/// ticket, the meeting point holds 32 with valid range 6, the
+/// non-village POIs hold none).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum PoiKind {
     /// Bed head (`minecraft:home`).
@@ -1032,29 +2762,90 @@ pub enum PoiKind {
     Job(&'static str),
     /// Bell (`minecraft:meeting`).
     Meeting,
+    /// Non-village vanilla POI by Horizon id (`minecraft:beehive`,
+    /// `minecraft:bee_nest`, `minecraft:lightning_rod`,
+    /// `minecraft:lodestone`, `minecraft:nether_portal`,
+    /// `minecraft:test_instance`): recorded so bees / portal
+    /// linking / lodestone tracking see generated blocks;
+    /// unclaimable (0 tickets) exactly as in Horizon.
+    Other(&'static str),
 }
 
 impl PoiKind {
+    /// The vendored Horizon POI type this kind maps to, if the
+    /// payload is a vanilla id/profession.
+    pub fn horizon(self) -> Option<horizon_world::poi::PoiType> {
+        use horizon_world::poi::PoiType as H;
+        Some(match self {
+            PoiKind::Home => H::Home,
+            PoiKind::Meeting => H::Meeting,
+            PoiKind::Job(profession) => H::from_id(
+                &format!("minecraft:{}", profession))?,
+            PoiKind::Other(id) => H::from_id(id)?,
+        })
+    }
+    /// Bedrock kind for a Horizon POI type (inverse of
+    /// [`PoiKind::horizon`]).
+    pub fn from_horizon(poi: horizon_world::poi::PoiType)
+        -> PoiKind
+    {
+        use horizon_world::poi::PoiType as H;
+        match poi {
+            H::Home => PoiKind::Home,
+            H::Meeting => PoiKind::Meeting,
+            _ if poi.is_job() => PoiKind::Job(
+                poi.id().strip_prefix("minecraft:")
+                    .unwrap_or(poi.id())),
+            _ => PoiKind::Other(poi.id()),
+        }
+    }
     pub fn id(self) -> String {
-        match self {
-            PoiKind::Home => "minecraft:home".into(),
-            PoiKind::Job(profession) =>
-                format!("minecraft:{}", profession),
-            PoiKind::Meeting => "minecraft:meeting".into(),
+        match self.horizon() {
+            Some(poi) => poi.id().to_string(),
+            // Unknown profession payload: keep the old shape.
+            None => match self {
+                PoiKind::Job(profession) =>
+                    format!("minecraft:{}", profession),
+                PoiKind::Other(id) => id.to_string(),
+                PoiKind::Home => "minecraft:home".into(),
+                PoiKind::Meeting => "minecraft:meeting".into(),
+            },
         }
     }
     pub fn max_tickets(self) -> i32 {
-        match self {
-            PoiKind::Meeting => 32,
-            _ => 1,
-        }
+        self.horizon().map(|poi| poi.max_tickets() as i32)
+            .unwrap_or(1)
     }
     pub fn valid_range(self) -> i32 {
-        match self {
-            PoiKind::Meeting => 6,
-            _ => 1,
-        }
+        self.horizon().map(|poi| poi.valid_range()).unwrap_or(1)
     }
+    /// Whether a villager can claim this POI (home/job/meeting).
+    pub fn is_village(self) -> bool {
+        !matches!(self, PoiKind::Other(_))
+    }
+}
+
+/// Horizon-live POI classification of a block name (Java template
+/// name or Bedrock overlay name). The Bedrock boundary is only
+/// name normalisation before Horizon's own `vanilla_poi` runs on
+/// a synthesised block state: Bedrock `lit_*` furnace forms are
+/// Java lit-state of the base block, Bedrock `portal` is Java
+/// `nether_portal`, and a generic Bedrock `bed` is synthesised
+/// as a Java bed only when the caller checked the head half
+/// (`bed_head`, Horizon's `part=head` check). Template callers
+/// pass the real Java name + `part` prop instead.
+fn horizon_poi_for_block(block: &str, bed_head: bool)
+    -> Option<horizon_world::poi::PoiType>
+{
+    horizon_poi_for_state(block, bed_head.then_some("head"))
+}
+
+fn horizon_poi_for_state(block: &str, bed_part: Option<&str>)
+    -> Option<horizon_world::poi::PoiType>
+{
+    // Sole owner of the Bedrock-alias mapping is
+    // `horizon_world::poi::bedrock_poi_for_state`.
+    horizon_world::poi::bedrock_poi_for_state(block, bed_part)
 }
 
 /// One generated POI block (bed head / workstation / bell).
@@ -1087,18 +2878,76 @@ pub struct LootRecord {
 }
 
 impl LootRecord {
-    /// Short table name without the `minecraft:chests/` prefix
-    /// (`village/village_armorer`).
+    /// Funnel constructor: every emission site goes through here
+    /// so `ALL_EMITTED_LOOT_IDS` is a contract, not a hand list
+    /// that drifts (supervisor review section 3.2).
+    pub fn new(pos: BlockPos3, block: &'static str,
+               loot_table: &'static str, piece: &str)
+        -> LootRecord
+    {
+        debug_assert!(
+            ALL_EMITTED_LOOT_IDS.contains(&loot_table),
+            "emitted loot id not in ALL_EMITTED_LOOT_IDS: {}",
+            loot_table);
+        debug_assert_eq!(
+            self_is_archaeology_block(block),
+            loot_table.starts_with("minecraft:archaeology/"),
+            "archaeology block/table mismatch: {} {}",
+            block, loot_table);
+        LootRecord {
+            key: String::new(), pos, block, loot_table,
+            loot_seed: 0, piece: piece.to_string(),
+        }
+    }
+    /// Short table name without the `minecraft:<kind>/` prefix
+    /// (`village/village_armorer`, `ocean_ruin_warm`).
     pub fn short_name(&self) -> &str {
-        self.loot_table.strip_prefix("minecraft:chests/")
-            .unwrap_or(self.loot_table)
+        let t = self.loot_table.strip_prefix("minecraft:")
+            .unwrap_or(self.loot_table);
+        for prefix in ["chests/", "dispensers/", "entities/",
+                       "archaeology/", "gameplay/"] {
+            if let Some(rest) = t.strip_prefix(prefix) {
+                return rest;
+            }
+        }
+        t
     }
-    /// Nearest table the current `/loot` built-ins
-    /// (`commands::roll_loot`) can already roll, if any, so the
-    /// server can fill chests before the full vanilla tables land.
+    /// Suspicious sand/gravel brush loot, not a container: the
+    /// server must keep these in archaeology storage, never
+    /// assign them to a block entity (spec section 6).
+    pub fn is_archaeology(&self) -> bool {
+        self.loot_table.starts_with("minecraft:archaeology/")
+            || self_is_archaeology_block(self.block)
+    }
+    /// The id assignment must persist: the REAL emitted id,
+    /// always. Aliasing to a generic/definition key happens
+    /// only at roll time, in this file (`loot_definition_key`
+    /// inside `roll_real_loot_table`); containers delegates
+    /// to that roll path (`fill_loot` -> `roll_loot_table`
+    /// -> `roll_real_loot_table`, dedupe Telegram 2050/2060)
+    /// and must not re-implement aliasing/tables
+    /// (duplicated-copy drift risk, supervisor wave 3).
+    /// Storing a generic name poisoned
+    /// existing saves (supervisor review section 1.1).
+    pub fn stored_table(&self) -> &'static str {
+        self.loot_table
+    }
+    /// Legacy name kept for the server call site: it now
+    /// returns the real id to STORE, not a generic fallback.
+    /// Do not reintroduce generic collapsing here.
     pub fn fallback_table(&self) -> Option<&'static str> {
-        loot_table_fallback(self.loot_table)
+        Some(self.stored_table())
     }
+    /// Roll-time definition key (identity, or an explicit
+    /// dagger alias from spec section 5). Never store this.
+    pub fn definition_key(&self) -> Option<&'static str> {
+        loot_definition_key(self.loot_table)
+    }
+}
+
+fn self_is_archaeology_block(block: &str) -> bool {
+    matches!(short_name(block),
+             "suspicious_sand" | "suspicious_gravel")
 }
 
 /// One generated mob spawner with vanilla activation parameters
@@ -1273,6 +3122,30 @@ pub struct StructureRecords {
     /// second liquid layer here, which the single-runtime overlay
     /// cannot express.
     pub waterlogged: Vec<BlockPos3>,
+    /// Cells a declared spawner record claimed (see
+    /// [`StructureRecords::claim_declared_spawner`]):
+    /// a later scan of the cell is suppressed and a
+    /// second declared record for it is dropped.
+    claimed_spawners: Vec<BlockPos3>,
+    /// Trial-spawner twin of `claimed_spawners`.
+    claimed_trial_spawners: Vec<BlockPos3>,
+    /// Vault twin of `claimed_spawners`.
+    claimed_vaults: Vec<BlockPos3>,
+    /// Loot twin of `claimed_spawners`, keyed by
+    /// `(pos, archaeology)`: a container and a
+    /// suspicious block at one cell are two records.
+    claimed_loot: Vec<(BlockPos3, bool)>,
+    /// POI twin of `claimed_spawners`, keyed by
+    /// `(pos, kind)`: two kinds at one cell are two
+    /// records, as `finalize` already held.
+    claimed_pois: Vec<(BlockPos3, PoiKind)>,
+    /// Block-entity twin of `claimed_spawners`,
+    /// keyed by `(pos, kind)`: two kinds at one cell
+    /// are two records, as `finalize` already held.
+    claimed_block_entities: Vec<(BlockPos3, &'static str)>,
+    /// Waterlogged twin of `claimed_spawners`: the
+    /// cell itself is the identity.
+    claimed_waterlogged: Vec<BlockPos3>,
 }
 
 impl StructureRecords {
@@ -1289,6 +3162,13 @@ impl StructureRecords {
             && self.vaults.is_empty()
             && self.block_entities.is_empty()
             && self.waterlogged.is_empty()
+            && self.claimed_spawners.is_empty()
+            && self.claimed_trial_spawners.is_empty()
+            && self.claimed_vaults.is_empty()
+            && self.claimed_loot.is_empty()
+            && self.claimed_pois.is_empty()
+            && self.claimed_block_entities.is_empty()
+            && self.claimed_waterlogged.is_empty()
     }
     /// Records whose position lies in chunk (`cx`, `cz`), keys and
     /// village summary preserved: materialise these when that
@@ -1326,7 +3206,469 @@ impl StructureRecords {
             waterlogged: self.waterlogged.iter()
                 .filter(|p| in_chunk(p.0, p.2))
                 .copied().collect(),
+            claimed_spawners: self.claimed_spawners.iter()
+                .filter(|p| in_chunk(p.0, p.2))
+                .copied().collect(),
+            claimed_trial_spawners:
+                self.claimed_trial_spawners.iter()
+                    .filter(|p| in_chunk(p.0, p.2))
+                    .copied().collect(),
+            claimed_vaults: self.claimed_vaults.iter()
+                .filter(|p| in_chunk(p.0, p.2))
+                .copied().collect(),
+            claimed_loot: self.claimed_loot.iter()
+                .filter(|(p, _)| in_chunk(p.0, p.2))
+                .copied().collect(),
+            claimed_pois: self.claimed_pois.iter()
+                .filter(|(p, _)| in_chunk(p.0, p.2))
+                .copied().collect(),
+            claimed_block_entities:
+                self.claimed_block_entities.iter()
+                    .filter(|(p, _)| in_chunk(p.0, p.2))
+                    .copied().collect(),
+            claimed_waterlogged:
+                self.claimed_waterlogged.iter()
+                    .filter(|p| in_chunk(p.0, p.2))
+                    .copied().collect(),
         }
+    }
+    /// Claim one spawner cell for a scan record
+    /// (template/overlay scan): the first record for a
+    /// cell wins, so a re-stamp or a scan after a
+    /// declared record emits no second spawner. A
+    /// claimed-only cell (declared record filtered out,
+    /// claim kept) is likewise already claimed: the
+    /// scan must not resurrect it with default tuning.
+    /// Returns whether the record was kept.
+    pub fn claim_spawner(&mut self,
+                         record: SpawnerRecord) -> bool {
+        if self.has_spawner_at(record.pos) {
+            return false;
+        }
+        self.spawners.push(record);
+        true
+    }
+    /// Claim one spawner cell for a declared record
+    /// (assembly-declared, procedural builder): wins
+    /// over an earlier scan record at the cell (its
+    /// mob/tuning is the record, not the scan's vanilla
+    /// defaults), and the first declared record wins
+    /// among declared records. Returns whether the
+    /// record was kept.
+    pub fn claim_declared_spawner(&mut self,
+                                  record: SpawnerRecord)
+        -> bool
+    {
+        if self.claimed_spawners.contains(&record.pos) {
+            return false;
+        }
+        self.claimed_spawners.push(record.pos);
+        match self.spawners.iter()
+            .position(|s| s.pos == record.pos)
+        {
+            Some(index) => self.spawners[index] = record,
+            None => self.spawners.push(record),
+        }
+        true
+    }
+    /// Trial-spawner twin of
+    /// [`StructureRecords::claim_spawner`] (scan
+    /// record: first record for the cell wins).
+    pub fn claim_trial_spawner(
+        &mut self, record: TrialSpawnerRecord) -> bool
+    {
+        if self.has_trial_spawner_at(record.pos) {
+            return false;
+        }
+        self.trial_spawners.push(record);
+        true
+    }
+    /// Trial-spawner twin of
+    /// [`StructureRecords::claim_declared_spawner`]:
+    /// the builder's category/mob wins over the overlay
+    /// scan's melee-zombie default at the same cell.
+    pub fn claim_declared_trial_spawner(
+        &mut self, record: TrialSpawnerRecord) -> bool
+    {
+        if self.claimed_trial_spawners.contains(&record.pos) {
+            return false;
+        }
+        self.claimed_trial_spawners.push(record.pos);
+        match self.trial_spawners.iter()
+            .position(|s| s.pos == record.pos)
+        {
+            Some(index) => self.trial_spawners[index] = record,
+            None => self.trial_spawners.push(record),
+        }
+        true
+    }
+    /// Vault twin of [`StructureRecords::claim_spawner`]
+    /// (scan record: first record for the cell wins; a
+    /// claimed-only cell stays suppressed).
+    pub fn claim_vault(&mut self,
+                       record: VaultRecord) -> bool {
+        if self.has_vault_at(record.pos) {
+            return false;
+        }
+        self.vaults.push(record);
+        true
+    }
+    /// Vault twin of
+    /// [`StructureRecords::claim_declared_spawner`]:
+    /// the builder's ominous/facing wins over an
+    /// earlier overlay-scan record at the same cell,
+    /// and the first declared record wins among
+    /// declared records.
+    pub fn claim_declared_vault(&mut self,
+                                record: VaultRecord)
+        -> bool
+    {
+        if self.claimed_vaults.contains(&record.pos) {
+            return false;
+        }
+        self.claimed_vaults.push(record.pos);
+        match self.vaults.iter()
+            .position(|v| v.pos == record.pos)
+        {
+            Some(index) => self.vaults[index] = record,
+            None => self.vaults.push(record),
+        }
+        true
+    }
+    /// Loot twin of [`StructureRecords::claim_spawner`]
+    /// (scan record: first record for the
+    /// `(pos, archaeology)` cell wins; a claimed-only
+    /// cell stays suppressed). A container and an
+    /// archaeology record at one pos are distinct
+    /// identities and both claim.
+    pub fn claim_loot(&mut self,
+                      record: LootRecord) -> bool {
+        if self.has_loot_at(record.pos,
+                            record.is_archaeology()) {
+            return false;
+        }
+        self.loot.push(record);
+        true
+    }
+    /// Loot twin of
+    /// [`StructureRecords::claim_declared_spawner`]:
+    /// the declared table/seed (assembly record,
+    /// procedural builder) wins over an earlier scan
+    /// record at the same `(pos, archaeology)` cell,
+    /// and the first declared record wins among
+    /// declared records.
+    pub fn claim_declared_loot(&mut self,
+                               record: LootRecord)
+        -> bool
+    {
+        let key = (record.pos, record.is_archaeology());
+        if self.claimed_loot.contains(&key) {
+            return false;
+        }
+        self.claimed_loot.push(key);
+        match self.loot.iter().position(|l| {
+            l.pos == record.pos
+                && l.is_archaeology() == key.1
+        }) {
+            Some(index) => self.loot[index] = record,
+            None => self.loot.push(record),
+        }
+        true
+    }
+    /// POI twin of [`StructureRecords::claim_spawner`]
+    /// (overlay-scan record: first record for the
+    /// `(pos, kind)` cell wins; a claimed-only cell
+    /// stays suppressed). Two kinds at one pos are
+    /// distinct identities and both claim.
+    pub fn claim_poi(&mut self,
+                     record: PoiRecord) -> bool {
+        if self.has_poi_at(record.pos, record.kind) {
+            return false;
+        }
+        self.pois.push(record);
+        true
+    }
+    /// POI twin of
+    /// [`StructureRecords::claim_declared_spawner`]:
+    /// the template-declared record (its home colour
+    /// and block exist only in template data) wins
+    /// over an earlier overlay-scan record at the
+    /// same `(pos, kind)` cell, and the first
+    /// declared record wins among declared records.
+    pub fn claim_declared_poi(&mut self,
+                              record: PoiRecord)
+        -> bool
+    {
+        let key = (record.pos, record.kind);
+        if self.claimed_pois.contains(&key) {
+            return false;
+        }
+        self.claimed_pois.push(key);
+        match self.pois.iter().position(|p| {
+            p.pos == record.pos && p.kind == record.kind
+        }) {
+            Some(index) => self.pois[index] = record,
+            None => self.pois.push(record),
+        }
+        true
+    }
+    /// Block-entity twin of
+    /// [`StructureRecords::claim_spawner`]
+    /// (overlay-scan record: first record for the
+    /// `(pos, kind)` cell wins; a claimed-only cell
+    /// stays suppressed). Two kinds at one pos are
+    /// distinct identities and both claim.
+    pub fn claim_block_entity(
+        &mut self, record: BlockEntityRecord) -> bool
+    {
+        if self.has_block_entity_at(record.pos,
+                                    record.kind) {
+            return false;
+        }
+        self.block_entities.push(record);
+        true
+    }
+    /// Block-entity twin of
+    /// [`StructureRecords::claim_declared_spawner`]:
+    /// the template-declared record (its bed/banner
+    /// colour exists only in template data) wins
+    /// over an earlier overlay-scan record at the
+    /// same `(pos, kind)` cell, and the first
+    /// declared record wins among declared records.
+    pub fn claim_declared_block_entity(
+        &mut self, record: BlockEntityRecord) -> bool
+    {
+        let key = (record.pos, record.kind);
+        if self.claimed_block_entities.contains(&key) {
+            return false;
+        }
+        self.claimed_block_entities.push(key);
+        match self.block_entities.iter().position(|b| {
+            b.pos == record.pos && b.kind == record.kind
+        }) {
+            Some(index) => self.block_entities[index] = record,
+            None => self.block_entities.push(record),
+        }
+        true
+    }
+    /// Waterlogged twin of
+    /// [`StructureRecords::claim_spawner`] (scan
+    /// cell: first claim for the cell wins; a
+    /// claimed-only cell stays suppressed). No
+    /// production scan emits waterlogged cells today
+    /// (the single-runtime overlay cannot express
+    /// the second liquid layer); this is the claim
+    /// such a scan must use, so it cannot resurrect
+    /// a template-declared cell a chunk slice
+    /// filtered out.
+    pub fn claim_waterlogged(&mut self,
+                             pos: BlockPos3) -> bool {
+        if self.has_waterlogged_at(pos) {
+            return false;
+        }
+        self.waterlogged.push(pos);
+        true
+    }
+    /// Waterlogged twin of
+    /// [`StructureRecords::claim_declared_spawner`]:
+    /// the template-declared cell wins over an
+    /// earlier scan claim at the same cell (the
+    /// record is the cell itself, so winning only
+    /// marks the claim), and the first declared
+    /// claim wins among declared claims.
+    pub fn claim_declared_waterlogged(
+        &mut self, pos: BlockPos3) -> bool
+    {
+        if self.claimed_waterlogged.contains(&pos) {
+            return false;
+        }
+        self.claimed_waterlogged.push(pos);
+        if !self.waterlogged.contains(&pos) {
+            self.waterlogged.push(pos);
+        }
+        true
+    }
+    /// Every spawner cell these records claim, sorted and
+    /// de-duplicated: the union of the spawner records
+    /// themselves and the declared-claim list. This is the
+    /// positional identity a server-side block-entity scan
+    /// must de-duplicate against (skip a scanned
+    /// `mob_spawner` whose cell is in this set), so one
+    /// generated spawner materialises exactly one entry
+    /// instead of a record entry plus a `scan-spawner/...`
+    /// entry at the same cell. Claimed cells are included
+    /// even if their record was filtered out of a chunk
+    /// slice, so the suppression survives `in_chunk`.
+    pub fn spawner_positions(&self) -> Vec<BlockPos3> {
+        let mut out: Vec<BlockPos3> = self.spawners.iter()
+            .map(|s| s.pos)
+            .chain(self.claimed_spawners.iter().copied())
+            .collect();
+        out.sort();
+        out.dedup();
+        out
+    }
+    /// Trial-spawner twin of
+    /// [`StructureRecords::spawner_positions`].
+    pub fn trial_spawner_positions(&self) -> Vec<BlockPos3> {
+        let mut out: Vec<BlockPos3> = self.trial_spawners.iter()
+            .map(|s| s.pos)
+            .chain(self.claimed_trial_spawners.iter().copied())
+            .collect();
+        out.sort();
+        out.dedup();
+        out
+    }
+    /// Whether `pos` is a claimed spawner cell (see
+    /// [`StructureRecords::spawner_positions`]).
+    pub fn has_spawner_at(&self, pos: BlockPos3) -> bool {
+        self.claimed_spawners.contains(&pos)
+            || self.spawners.iter().any(|s| s.pos == pos)
+    }
+    /// Trial-spawner twin of
+    /// [`StructureRecords::has_spawner_at`].
+    pub fn has_trial_spawner_at(&self, pos: BlockPos3) -> bool {
+        self.claimed_trial_spawners.contains(&pos)
+            || self.trial_spawners.iter().any(|s| s.pos == pos)
+    }
+    /// Vault twin of
+    /// [`StructureRecords::spawner_positions`]: the
+    /// positional identity server vault materialisation
+    /// must de-duplicate against (one `VaultState` per
+    /// cell, whatever key a second record set minted),
+    /// claimed cells included even if their record was
+    /// filtered out of a chunk slice.
+    pub fn vault_positions(&self) -> Vec<BlockPos3> {
+        let mut out: Vec<BlockPos3> = self.vaults.iter()
+            .map(|v| v.pos)
+            .chain(self.claimed_vaults.iter().copied())
+            .collect();
+        out.sort();
+        out.dedup();
+        out
+    }
+    /// Vault twin of
+    /// [`StructureRecords::has_spawner_at`].
+    pub fn has_vault_at(&self, pos: BlockPos3) -> bool {
+        self.claimed_vaults.contains(&pos)
+            || self.vaults.iter().any(|v| v.pos == pos)
+    }
+    /// Loot twin of
+    /// [`StructureRecords::spawner_positions`], keyed
+    /// by `(pos, archaeology)`: the positional
+    /// identity server container/archaeology
+    /// materialisation must de-duplicate against (one
+    /// record per identity, whatever key a second
+    /// record set minted), claimed cells included
+    /// even if their record was filtered out of a
+    /// chunk slice.
+    pub fn loot_positions(&self)
+        -> Vec<(BlockPos3, bool)>
+    {
+        let mut out: Vec<(BlockPos3, bool)> =
+            self.loot.iter()
+                .map(|l| (l.pos, l.is_archaeology()))
+                .chain(self.claimed_loot.iter().copied())
+                .collect();
+        out.sort();
+        out.dedup();
+        out
+    }
+    /// Loot twin of
+    /// [`StructureRecords::has_spawner_at`].
+    pub fn has_loot_at(&self, pos: BlockPos3,
+                       archaeology: bool) -> bool {
+        self.claimed_loot.contains(&(pos, archaeology))
+            || self.loot.iter().any(|l| {
+                l.pos == pos
+                    && l.is_archaeology() == archaeology
+            })
+    }
+    /// POI twin of
+    /// [`StructureRecords::spawner_positions`], keyed
+    /// by `(pos, kind)`: the positional identity
+    /// server POI materialisation must de-duplicate
+    /// against (one record per identity, whatever
+    /// key a second record set minted), claimed
+    /// cells included even if their record was
+    /// filtered out of a chunk slice.
+    pub fn poi_positions(&self)
+        -> Vec<(BlockPos3, PoiKind)>
+    {
+        let mut out: Vec<(BlockPos3, PoiKind)> =
+            self.pois.iter()
+                .map(|p| (p.pos, p.kind))
+                .chain(self.claimed_pois.iter().copied())
+                .collect();
+        out.sort();
+        out.dedup();
+        out
+    }
+    /// POI twin of
+    /// [`StructureRecords::has_spawner_at`].
+    pub fn has_poi_at(&self, pos: BlockPos3,
+                      kind: PoiKind) -> bool {
+        self.claimed_pois.contains(&(pos, kind))
+            || self.pois.iter().any(|p| {
+                p.pos == pos && p.kind == kind
+            })
+    }
+    /// Block-entity twin of
+    /// [`StructureRecords::spawner_positions`], keyed
+    /// by `(pos, kind)`: the positional identity
+    /// server block-entity materialisation must
+    /// de-duplicate against (one record per identity,
+    /// whatever key a second record set minted, so a
+    /// colourless scan record never overwrites the
+    /// template colour), claimed cells included even
+    /// if their record was filtered out of a chunk
+    /// slice.
+    pub fn block_entity_positions(&self)
+        -> Vec<(BlockPos3, &'static str)>
+    {
+        let mut out: Vec<(BlockPos3, &'static str)> =
+            self.block_entities.iter()
+                .map(|b| (b.pos, b.kind))
+                .chain(self.claimed_block_entities
+                    .iter().copied())
+                .collect();
+        out.sort();
+        out.dedup();
+        out
+    }
+    /// Block-entity twin of
+    /// [`StructureRecords::has_spawner_at`].
+    pub fn has_block_entity_at(&self, pos: BlockPos3,
+                               kind: &'static str) -> bool {
+        self.claimed_block_entities.contains(&(pos, kind))
+            || self.block_entities.iter().any(|b| {
+                b.pos == pos && b.kind == kind
+            })
+    }
+    /// Waterlogged twin of
+    /// [`StructureRecords::spawner_positions`]: the
+    /// positional identity a server second-liquid
+    /// layer must de-duplicate against (one liquid
+    /// layer per cell, whatever record set minted
+    /// it), claimed cells included even if their
+    /// record was filtered out of a chunk slice.
+    pub fn waterlogged_positions(&self)
+        -> Vec<BlockPos3>
+    {
+        let mut out: Vec<BlockPos3> = self.waterlogged
+            .iter().copied()
+            .chain(self.claimed_waterlogged.iter().copied())
+            .collect();
+        out.sort();
+        out.dedup();
+        out
+    }
+    /// Waterlogged twin of
+    /// [`StructureRecords::has_spawner_at`].
+    pub fn has_waterlogged_at(&self,
+                              pos: BlockPos3) -> bool {
+        self.claimed_waterlogged.contains(&pos)
+            || self.waterlogged.contains(&pos)
     }
     /// Sort, de-duplicate (village rigid pieces stamp twice) and
     /// assign stable keys/seeds. Idempotent.
@@ -1334,37 +3676,122 @@ impl StructureRecords {
         let (structure, (ox, oz)) =
             (self.structure.clone(), self.origin);
         let prefix = format!("{}@{},{}", structure, ox, oz);
+        // Claim lists are part of the records' identity
+        // (PartialEq, chunk slices, scan suppression):
+        // sorted/de-duplicated like every other list
+        // here, so finalize is fully idempotent. Done
+        // FIRST, not last: the record sorts below look
+        // claims up inside their sort keys, and
+        // `sort_by_key` re-evaluates the key per
+        // comparison, so the old cloned-list linear
+        // `contains` cost O(records^2 log records)
+        // comparisons; sorted claims make each lookup a
+        // `binary_search` and drop the clones. Same
+        // final claim lists and record order.
+        self.claimed_spawners.sort();
+        self.claimed_spawners.dedup();
+        self.claimed_trial_spawners.sort();
+        self.claimed_trial_spawners.dedup();
+        self.claimed_vaults.sort();
+        self.claimed_vaults.dedup();
+        self.claimed_loot.sort();
+        self.claimed_loot.dedup();
+        self.claimed_pois.sort();
+        self.claimed_pois.dedup();
+        self.claimed_block_entities.sort();
+        self.claimed_block_entities.dedup();
+        self.claimed_waterlogged.sort();
+        self.claimed_waterlogged.dedup();
+        // Sort by the WHOLE spawn identity (every
+        // field but the assigned key), not a prefix of
+        // it: `dedup_by` below only collapses
+        // consecutive records, so a distinct spawn
+        // sharing the old sort key (same kind/pos/
+        // piece/home/workstation, different profession
+        // say) could sit between two identical records
+        // and both survived with separate keys. Signed
+        // zero is canonicalised so `-0.0`/`0.0`
+        // duplicates (equal under `==`) still meet.
+        let pos_bits = |pos: [f64; 3]| {
+            pos.map(|v| if v == 0.0 { 0 } else { v.to_bits() })
+        };
         self.spawns.sort_by(|a, b| {
-            (a.kind, a.pos.map(f64::to_bits), &a.piece, a.home_bed,
-             a.workstation)
-                .cmp(&(b.kind, b.pos.map(f64::to_bits), &b.piece,
-                       b.home_bed, b.workstation))
+            (a.kind, pos_bits(a.pos), &a.piece, a.profession,
+             a.biome_variant, a.color, a.home_bed,
+             a.workstation, a.meeting, a.baby, a.persistent,
+             a.captain)
+                .cmp(&(b.kind, pos_bits(b.pos), &b.piece,
+                       b.profession, b.biome_variant, b.color,
+                       b.home_bed, b.workstation, b.meeting,
+                       b.baby, b.persistent, b.captain))
         });
         // Full-identity dedup only: two villagers from one big
         // house may share a spawn cell but are distinct records
         // (different home beds), and pen animals may share a cell.
+        // Every field but `key` counts -- biome variant,
+        // meeting point and persistence included, which
+        // the old test omitted, collapsing spawns that
+        // differed only there.
         self.spawns.dedup_by(|a, b| {
             a.kind == b.kind && a.pos == b.pos && a.piece == b.piece
                 && a.profession == b.profession
+                && a.biome_variant == b.biome_variant
+                && a.color == b.color
                 && a.home_bed == b.home_bed
                 && a.workstation == b.workstation
-                && a.captain == b.captain && a.baby == b.baby
-                && a.color == b.color
+                && a.meeting == b.meeting
+                && a.baby == b.baby
+                && a.persistent == b.persistent
+                && a.captain == b.captain
         });
         for (i, spawn) in self.spawns.iter_mut().enumerate() {
             spawn.key = format!("{}/spawn/{}/{}", prefix, spawn.kind, i);
         }
-        self.pois.sort_by_key(|p| (p.pos, p.kind));
+        // Claim-once backstop, as for loot: one
+        // record per `(pos, kind)` identity, the
+        // declared-claimed record first among
+        // duplicates (stable sort otherwise), so a
+        // directly pushed scan record cannot shadow
+        // the template's home colour.
+        let claimed = &self.claimed_pois;
+        self.pois.sort_by_key(|p| {
+            (p.pos, p.kind,
+             claimed.binary_search(&(p.pos, p.kind)).is_err())
+        });
         self.pois.dedup_by(|a, b| a.pos == b.pos && a.kind == b.kind);
         for poi in &mut self.pois {
             poi.key = format!("{}/poi/{:?}/{},{},{}", prefix, poi.kind,
                               poi.pos.0, poi.pos.1, poi.pos.2);
         }
-        self.loot.sort_by_key(|l| l.pos);
-        self.loot.dedup_by(|a, b| a.pos == b.pos);
+        // Dedup by (pos, archaeology-ness): a container and a
+        // suspicious block stamped at one cell are two records,
+        // not one. Archaeology keys live in their own namespace
+        // (`/archaeology/`, was `/loot/`): the server inserts
+        // the key into its persisted materialised set before it
+        // discovers it cannot materialise a non-block-entity,
+        // which poisoned the old key forever; the new namespace
+        // is unpoisoned in existing saves and stays distinct
+        // from any container key at the same position.
+        // Claim-once backstop, as for spawners: one
+        // record per `(pos, archaeology)` identity,
+        // the declared-claimed record first among
+        // duplicates (stable sort otherwise).
+        let claimed = &self.claimed_loot;
+        self.loot.sort_by_key(|l| {
+            (l.pos, l.is_archaeology(),
+             claimed.binary_search(
+                 &(l.pos, l.is_archaeology())).is_err())
+        });
+        self.loot.dedup_by(|a, b| {
+            a.pos == b.pos
+                && a.is_archaeology() == b.is_archaeology()
+        });
         for loot in &mut self.loot {
-            loot.key = format!("{}/loot/{},{},{}", prefix,
-                               loot.pos.0, loot.pos.1, loot.pos.2);
+            loot.key = format!(
+                "{}/{}/{},{},{}", prefix,
+                if loot.is_archaeology() { "archaeology" }
+                else { "loot" },
+                loot.pos.0, loot.pos.1, loot.pos.2);
             if loot.loot_seed == 0 {
                 loot.loot_seed = record_hash(&[
                     &structure, loot.loot_table,
@@ -1377,28 +3804,52 @@ impl StructureRecords {
                 }
             }
         }
-        self.spawners.sort_by_key(|s| s.pos);
+        // Claim-once backstop for records pushed
+        // directly into the vec: one spawner per cell,
+        // the declared-claimed record first among
+        // duplicates (stable sort keeps insertion order
+        // otherwise, so the first record wins).
+        let claimed = &self.claimed_spawners;
+        self.spawners.sort_by_key(|s| {
+            (s.pos, claimed.binary_search(&s.pos).is_err())
+        });
         self.spawners.dedup_by(|a, b| a.pos == b.pos);
         for spawner in &mut self.spawners {
             spawner.key = format!("{}/spawner/{},{},{}", prefix,
                                   spawner.pos.0, spawner.pos.1,
                                   spawner.pos.2);
         }
-        self.trial_spawners.sort_by_key(|s| s.pos);
+        let claimed = &self.claimed_trial_spawners;
+        self.trial_spawners.sort_by_key(|s| {
+            (s.pos, claimed.binary_search(&s.pos).is_err())
+        });
         self.trial_spawners.dedup_by(|a, b| a.pos == b.pos);
         for spawner in &mut self.trial_spawners {
             spawner.key = format!(
                 "{}/trial_spawner/{},{},{}", prefix,
                 spawner.pos.0, spawner.pos.1, spawner.pos.2);
         }
-        self.vaults.sort_by_key(|v| v.pos);
+        let claimed = &self.claimed_vaults;
+        self.vaults.sort_by_key(|v| {
+            (v.pos, claimed.binary_search(&v.pos).is_err())
+        });
         self.vaults.dedup_by(|a, b| a.pos == b.pos);
         for vault in &mut self.vaults {
             vault.key = format!("{}/vault/{},{},{}", prefix,
                                 vault.pos.0, vault.pos.1,
                                 vault.pos.2);
         }
-        self.block_entities.sort_by_key(|b| (b.pos, b.kind));
+        // Claim-once backstop, as for pois: one
+        // record per `(pos, kind)` identity, the
+        // declared-claimed record first among
+        // duplicates (stable sort otherwise), so a
+        // directly pushed scan record cannot shadow
+        // the template's bed/banner colour.
+        let claimed = &self.claimed_block_entities;
+        self.block_entities.sort_by_key(|b| {
+            (b.pos, b.kind,
+             claimed.binary_search(&(b.pos, b.kind)).is_err())
+        });
         self.block_entities
             .dedup_by(|a, b| a.pos == b.pos && a.kind == b.kind);
         for entity in &mut self.block_entities {
@@ -1408,6 +3859,8 @@ impl StructureRecords {
         }
         self.waterlogged.sort();
         self.waterlogged.dedup();
+        // Claim lists were sorted/de-duplicated at the
+        // top of finalize (see there).
     }
 }
 
@@ -1428,38 +3881,28 @@ fn record_roll(parts: &[&str]) -> f64 {
     (record_hash(parts) % 1_000_000) as f64 / 1_000_000.0
 }
 
-fn short_name(name: &str) -> &str {
-    name.rsplit(':').next().unwrap_or(name)
-}
-
 /// Profession granted by a job-site block (Java or Bedrock name).
 /// Ids match `entities::PROFESSIONS`; duplicated here so structure
 /// generation does not depend on the entity module. Classification
-/// adapted from Horizon `poi.rs` `vanilla_poi` (LGPL-3.0-or-later).
+/// is Horizon-live (`horizon_world::poi::vanilla_poi`, see
+/// [`horizon_poi_for_block`]); only job sites yield a profession,
+/// so a bell/bed/beehive returns `None` here.
 pub fn profession_for_workstation_block(
     block: &str,
 ) -> Option<&'static str> {
-    Some(match short_name(block) {
-        "blast_furnace" | "lit_blast_furnace" => "armorer",
-        "smoker" | "lit_smoker" => "butcher",
-        "cartography_table" => "cartographer",
-        "brewing_stand" => "cleric",
-        "composter" => "farmer",
-        "barrel" => "fisherman",
-        "fletching_table" => "fletcher",
-        "cauldron" | "water_cauldron" | "lava_cauldron"
-        | "powder_snow_cauldron" => "leatherworker",
-        "lectern" => "librarian",
-        "stonecutter" => "mason",
-        "loom" => "shepherd",
-        "smithing_table" => "toolsmith",
-        "grindstone" => "weaponsmith",
-        _ => return None,
-    })
+    let poi = horizon_poi_for_block(block, false)?;
+    if !poi.is_job() {
+        return None;
+    }
+    poi.id().strip_prefix("minecraft:")
 }
 
 /// Bedrock job-site block for a profession (inverse of
-/// [`profession_for_workstation_block`]).
+/// [`profession_for_workstation_block`]). This direction is the
+/// Bedrock boundary table: Horizon classifies block -> POI and
+/// has no POI -> canonical Bedrock block entry point; agreement
+/// with the Horizon-live direction is pinned by
+/// `bh_wave2_horizon_poi_live`.
 pub fn workstation_block_for_profession(
     profession: &str,
 ) -> Option<&'static str> {
@@ -1528,7 +3971,15 @@ pub fn loot_table_for_template(template: &str,
         });
     }
     Some(match template.split('/').next().unwrap_or("") {
-        "shipwreck" => "minecraft:chests/shipwreck_supply",
+        "shipwreck" => {
+            if template.contains("treasure") {
+                "minecraft:chests/shipwreck_treasure"
+            } else if template.contains("map") {
+                "minecraft:chests/shipwreck_map"
+            } else {
+                "minecraft:chests/shipwreck_supply"
+            }
+        }
         "underwater_ruin" => {
             if template.contains("big_") {
                 "minecraft:chests/underwater_ruin_big"
@@ -1547,7 +3998,65 @@ pub fn loot_table_for_template(template: &str,
                 "minecraft:chests/ancient_city"
             }
         }
-        "trail_ruins" => "minecraft:chests/trail_ruins_common",
+        // No loot chests in vanilla trail ruins: brushable
+        // suspicious gravel only (spec 3.5). A chest block here
+        // gets no table rather than an invented one.
+        "trail_ruins" => {
+            if block.starts_with("suspicious") {
+                "minecraft:archaeology/trail_ruins_common"
+            } else {
+                return None;
+            }
+        }
+        "stronghold" => {
+            if template.contains("library") {
+                "minecraft:chests/stronghold_library"
+            } else if template.contains("crossing") {
+                "minecraft:chests/stronghold_crossing"
+            } else {
+                "minecraft:chests/stronghold_corridor"
+            }
+        }
+        "mineshaft" => "minecraft:chests/abandoned_mineshaft",
+        "dungeon" => "minecraft:chests/simple_dungeon",
+        "fortress" | "nether_fortress" =>
+            "minecraft:chests/nether_bridge",
+        "trial_chambers" => {
+            // Dispenser first: a dispenser in an ominous/rare
+            // template is still a dispenser (Bedrock chamber /
+            // corridor tables, spec 3.7; the old Java name
+            // `trial_chamber/ranged` matched no Bedrock file).
+            if block == "dispenser" {
+                if template.contains("corridor") {
+                    "minecraft:dispensers/trial_chambers/corridor"
+                } else {
+                    "minecraft:dispensers/trial_chambers/chamber"
+                }
+            } else if template.contains("supply") {
+                // Supply chests are NOT vault reward (supervisor
+                // ordering hazard): distinct table, same change.
+                "minecraft:chests/trial_chambers/supply"
+            } else if template.contains("ominous")
+                && template.contains("unique") {
+                "minecraft:chests/trial_chambers/reward_ominous_unique"
+            } else if template.contains("ominous")
+                && template.contains("rare") {
+                "minecraft:chests/trial_chambers/reward_ominous_rare"
+            } else if template.contains("ominous")
+                && template.contains("common") {
+                "minecraft:chests/trial_chambers/reward_ominous_common"
+            } else if template.contains("ominous") {
+                "minecraft:chests/trial_chambers/reward_ominous"
+            } else if template.contains("unique") {
+                "minecraft:chests/trial_chambers/reward_unique"
+            } else if template.contains("rare") {
+                "minecraft:chests/trial_chambers/reward_rare"
+            } else if template.contains("common") {
+                "minecraft:chests/trial_chambers/reward_common"
+            } else {
+                "minecraft:chests/trial_chambers/supply"
+            }
+        }
         "bastion" => {
             if template.contains("treasure") {
                 "minecraft:chests/bastion_treasure"
@@ -1567,6 +4076,19 @@ pub fn loot_table_for_template(template: &str,
 
 /// Vanilla loot table for a container in a procedural structure
 /// (no template name available), by structure name.
+///
+/// Fine-grained names (structures lane, 2026-12-16;
+/// supervisor C2 structures fix list item 3): subtyped
+/// structure names (`bastion_treasure`, `shipwreck_map`,
+/// `underwater_ruin_big`, `stronghold_library`, ...) map to
+/// their real split ids, same as the template path
+/// (`loot_table_for_template`). The dimension scan today
+/// only learns the coarse name from
+/// `dimensions::dimension_structure_at`, so bastion chests
+/// still store `bastion_other` until that lane returns the
+/// subtype -- when it does, precision flows through here
+/// with no further structures change. Coarse names keep
+/// their previous (coarse) table: no invented subtype.
 pub fn loot_table_for_structure(structure: &str,
                                 block: &str) -> Option<&'static str> {
     let block = short_name(block);
@@ -1582,56 +4104,1172 @@ pub fn loot_table_for_structure(structure: &str,
         }
         "pillager_outpost" => "minecraft:chests/pillager_outpost",
         "woodland_mansion" => "minecraft:chests/woodland_mansion",
-        "ocean_ruin" | "underwater_ruin" =>
+        "ocean_ruin" | "underwater_ruin"
+        | "underwater_ruin_small" =>
             "minecraft:chests/underwater_ruin_small",
-        "shipwreck" => "minecraft:chests/shipwreck_supply",
+        "underwater_ruin_big" =>
+            "minecraft:chests/underwater_ruin_big",
+        "shipwreck" | "shipwreck_supply" =>
+            "minecraft:chests/shipwreck_supply",
+        "shipwreck_treasure" =>
+            "minecraft:chests/shipwreck_treasure",
+        "shipwreck_map" => "minecraft:chests/shipwreck_map",
         "igloo" => "minecraft:chests/igloo_chest",
         "ruined_portal" | "ruined_portal_nether" =>
             "minecraft:chests/ruined_portal",
         "ancient_city" => "minecraft:chests/ancient_city",
-        "trail_ruins" => "minecraft:chests/trail_ruins_common",
+        "ancient_city_ice_box" =>
+            "minecraft:chests/ancient_city_ice_box",
+        "trail_ruins" => {
+            if block.starts_with("suspicious") {
+                "minecraft:archaeology/trail_ruins_common"
+            } else {
+                return None;
+            }
+        }
         "mineshaft" | "abandoned_mineshaft" =>
             "minecraft:chests/abandoned_mineshaft",
-        "stronghold" => "minecraft:chests/stronghold_corridor",
+        "stronghold" | "stronghold_corridor" =>
+            "minecraft:chests/stronghold_corridor",
+        "stronghold_library" =>
+            "minecraft:chests/stronghold_library",
+        "stronghold_crossing" =>
+            "minecraft:chests/stronghold_crossing",
         "dungeon" | "simple_dungeon" =>
             "minecraft:chests/simple_dungeon",
         "fortress" | "nether_fortress" =>
             "minecraft:chests/nether_bridge",
-        "bastion" | "bastion_remnant" =>
+        "bastion" | "bastion_remnant" | "bastion_other" =>
             "minecraft:chests/bastion_other",
-        "end_city" => "minecraft:chests/end_city_treasure",
-        "village" =>
+        "bastion_treasure" =>
+            "minecraft:chests/bastion_treasure",
+        "bastion_bridge" => "minecraft:chests/bastion_bridge",
+        "bastion_hoglin_stable" =>
+            "minecraft:chests/bastion_hoglin_stable",
+        "end_city" | "end_city_treasure" =>
+            "minecraft:chests/end_city_treasure",
+        "village" | "village_plains" =>
             "minecraft:chests/village/village_plains_house",
+        "village_desert" =>
+            "minecraft:chests/village/village_desert_house",
+        "village_savanna" =>
+            "minecraft:chests/village/village_savanna_house",
+        "village_snowy" =>
+            "minecraft:chests/village/village_snowy_house",
+        "village_taiga" =>
+            "minecraft:chests/village/village_taiga_house",
+        // Village profession subtypes: real split ids, not
+        // the coarse plains-house fallback above.
+        "village_armorer" =>
+            "minecraft:chests/village/village_armorer",
+        "village_butcher" =>
+            "minecraft:chests/village/village_butcher",
+        "village_cartographer" =>
+            "minecraft:chests/village/village_cartographer",
+        "village_fisher" =>
+            "minecraft:chests/village/village_fisher",
+        "village_fletcher" =>
+            "minecraft:chests/village/village_fletcher",
+        "village_library" =>
+            "minecraft:chests/village/village_library",
+        "village_mason" =>
+            "minecraft:chests/village/village_mason",
+        "village_shepherd" =>
+            "minecraft:chests/village/village_shepherd",
+        "village_tannery" =>
+            "minecraft:chests/village/village_tannery",
+        "village_temple" =>
+            "minecraft:chests/village/village_temple",
+        "village_toolsmith" =>
+            "minecraft:chests/village/village_toolsmith",
+        "village_weaponsmith" =>
+            "minecraft:chests/village/village_weaponsmith",
         "buried_treasure" => "minecraft:chests/buried_treasure",
-        // Supply/intersection chests; the reward proper comes
-        // from vaults (see roll_vault_loot), not chests.
+        // Scan path stores this id directly, so it must be the
+        // real one: supply chests roll `supply`, the reward
+        // proper comes from vaults (see roll_vault_loot).
         "trial_chambers" => {
             if block == "dispenser" {
-                "minecraft:dispensers/trial_chamber/ranged"
+                "minecraft:dispensers/trial_chambers/chamber"
             } else {
-                "minecraft:chests/trial_chambers/reward"
+                "minecraft:chests/trial_chambers/supply"
             }
         }
         _ => return None,
     })
 }
 
-/// Nearest `/loot` built-in table for a vanilla loot-table id.
-pub fn loot_table_fallback(table: &str) -> Option<&'static str> {
-    let short = table.strip_prefix("minecraft:chests/")
-        .unwrap_or(table);
-    Some(match short {
-        s if s.starts_with("village/") => "village",
-        "desert_pyramid" => "desert_pyramid",
-        "jungle_temple" | "jungle_temple_dispenser" =>
-            "jungle_temple",
-        s if s.starts_with("shipwreck") => "shipwreck",
-        s if s.starts_with("stronghold") => "stronghold",
-        "simple_dungeon" | "abandoned_mineshaft" => "simple_dungeon",
+/// Every loot id this file can emit (spec section 5 contract).
+/// Emission is funnelled through [`LootRecord::new`], which
+/// debug-asserts membership; the regression test drives the
+/// template/structure emitters and asserts every result is in
+/// here, and that every id here rolls non-empty.
+pub const ALL_EMITTED_LOOT_IDS: &[&str] = &[
+    "minecraft:chests/village/village_armorer",
+    "minecraft:chests/village/village_butcher",
+    "minecraft:chests/village/village_cartographer",
+    "minecraft:chests/village/village_desert_house",
+    "minecraft:chests/village/village_fisher",
+    "minecraft:chests/village/village_fletcher",
+    "minecraft:chests/village/village_library",
+    "minecraft:chests/village/village_mason",
+    "minecraft:chests/village/village_plains_house",
+    "minecraft:chests/village/village_savanna_house",
+    "minecraft:chests/village/village_shepherd",
+    "minecraft:chests/village/village_snowy_house",
+    "minecraft:chests/village/village_taiga_house",
+    "minecraft:chests/village/village_tannery",
+    "minecraft:chests/village/village_temple",
+    "minecraft:chests/village/village_toolsmith",
+    "minecraft:chests/village/village_weaponsmith",
+    "minecraft:chests/shipwreck_supply",
+    "minecraft:chests/shipwreck_treasure",
+    "minecraft:chests/shipwreck_map",
+    "minecraft:chests/underwater_ruin_big",
+    "minecraft:chests/underwater_ruin_small",
+    "minecraft:chests/igloo_chest",
+    "minecraft:chests/ruined_portal",
+    "minecraft:chests/pillager_outpost",
+    "minecraft:chests/woodland_mansion",
+    "minecraft:chests/ancient_city",
+    "minecraft:chests/ancient_city_ice_box",
+    "minecraft:archaeology/trail_ruins_common",
+    "minecraft:archaeology/trail_ruins_rare",
+    "minecraft:archaeology/ocean_ruin_warm",
+    "minecraft:archaeology/ocean_ruin_cold",
+    "minecraft:chests/stronghold_library",
+    "minecraft:chests/stronghold_crossing",
+    "minecraft:chests/stronghold_corridor",
+    "minecraft:chests/abandoned_mineshaft",
+    "minecraft:chests/simple_dungeon",
+    "minecraft:chests/nether_bridge",
+    "minecraft:chests/trial_chambers/reward",
+    "minecraft:chests/trial_chambers/reward_common",
+    "minecraft:chests/trial_chambers/reward_rare",
+    "minecraft:chests/trial_chambers/reward_unique",
+    "minecraft:chests/trial_chambers/reward_ominous",
+    "minecraft:chests/trial_chambers/reward_ominous_common",
+    "minecraft:chests/trial_chambers/reward_ominous_rare",
+    "minecraft:chests/trial_chambers/reward_ominous_unique",
+    "minecraft:chests/trial_chambers/supply",
+    "minecraft:dispensers/trial_chambers/chamber",
+    "minecraft:dispensers/trial_chambers/corridor",
+    "minecraft:chests/bastion_treasure",
+    "minecraft:chests/bastion_bridge",
+    "minecraft:chests/bastion_hoglin_stable",
+    "minecraft:chests/bastion_other",
+    "minecraft:chests/end_city_treasure",
+    "minecraft:chests/desert_pyramid",
+    "minecraft:chests/jungle_temple",
+    "minecraft:chests/jungle_temple_dispenser",
+    "minecraft:chests/buried_treasure",
+    "minecraft:chests/spawn_bonus_chest",
+];
+
+/// Roll-time definition key for an emitted/stored loot id:
+/// trim/lowercase, strip `minecraft:` + one kind prefix, then
+/// identity, except the explicit dagger aliases of spec
+/// section 5 (each naming the BDS file whose transcription
+/// replaces it) and the legacy spellings folded in below.
+/// This is the ONLY aliasing left and it happens at roll
+/// time; assignment stores the real id
+/// (`LootRecord::stored_table`), so a table upgrade re-rolls
+/// unopened chests. `None` = genuinely unknown id; the roll
+/// caller must log, not silently fill empty (that silence
+/// hid the empty-chest bug).
+///
+/// Legacy fold (structures lane, 2026-12-16; supervisor
+/// C2 structures fix list item 5): the alias shims that
+/// survived in containers (`loot_key`) and commands
+/// (`roll_loot`) after the dedupe now resolve HERE, in the
+/// single owner, so those lanes can delete their shims
+/// without behaviour change -- they already consult this
+/// map first. Folded: bare definition names (the names
+/// `REAL_LOOT_TABLES` / `/loot` errors list, e.g.
+/// `village_weaponsmith`, whose emitted id is
+/// `village/village_weaponsmith`), legacy village house
+/// names, no-underscore shipwreck / buried-treasure
+/// spellings, brushable-block archaeology ids, and generic
+/// `stronghold_*` / `stronghold/<x>` / `bastion/<x>` splits.
+/// Deliberately NOT folded: unknown `village_<x>` names stay
+/// `None` (no generic village collapse; commands contract).
+pub fn loot_definition_key(table: &str) -> Option<&'static str> {
+    let norm = table.trim().to_lowercase();
+    let t = norm.strip_prefix("minecraft:").unwrap_or(&norm);
+    let mut key = t;
+    for prefix in ["chests/", "dispensers/", "entities/",
+                   "archaeology/", "gameplay/"] {
+        if let Some(rest) = key.strip_prefix(prefix) {
+            key = rest;
+            break;
+        }
+    }
+    let exact = match key {
+        // Village: 15 real tables, identity (spec section 4).
+        "village/village_armorer" => "village_armorer",
+        "village/village_butcher" => "village_butcher",
+        "village/village_cartographer" => "village_cartographer",
+        "village/village_desert_house" => "village_desert_house",
+        "village/village_fletcher" => "village_fletcher",
+        "village/village_mason" => "village_mason",
+        "village/village_plains_house" => "village_plains_house",
+        "village/village_savanna_house" => "village_savanna_house",
+        "village/village_shepherd" => "village_shepherd",
+        "village/village_snowy_house" => "village_snowy_house",
+        "village/village_taiga_house" => "village_taiga_house",
+        "village/village_tannery" => "village_tannery",
+        "village/village_temple" => "village_temple",
+        "village/village_toolsmith" => "village_toolsmith",
+        "village/village_weaponsmith" => "village_weaponsmith",
+        // Dagger: no Bedrock file for fisher/library (Java
+        // tables). Interim biome-house approximation, flagged
+        // TODO wiki-verify what the Bedrock fisherman/librarian
+        // templates stamp; stored id stays real so this alias
+        // is reversible. Biome context is not in the stored
+        // id, hence plains house until verified.
+        "village/village_fisher" | "village/village_library" =>
+            "village_plains_house",
+        // Identity: the 11 defect tables + trial + archaeology.
+        "buried_treasure" => "buried_treasure",
+        "spawn_bonus_chest" => "spawn_bonus_chest",
+        "igloo_chest" => "igloo_chest",
+        "pillager_outpost" => "pillager_outpost",
+        "ruined_portal" => "ruined_portal",
+        "underwater_ruin_big" => "underwater_ruin_big",
+        "underwater_ruin_small" => "underwater_ruin_small",
+        "woodland_mansion" => "woodland_mansion",
+        "trail_ruins_common" => "trail_ruins_common",
+        "trail_ruins_rare" => "trail_ruins_rare",
+        "ocean_ruin_warm" => "ocean_ruin_warm",
+        "ocean_ruin_cold" => "ocean_ruin_cold",
+        "trial_chambers/reward" => "trial_chambers/reward",
+        "trial_chambers/reward_common" =>
+            "trial_chambers/reward_common",
+        "trial_chambers/reward_rare" => "trial_chambers/reward_rare",
+        "trial_chambers/reward_unique" =>
+            "trial_chambers/reward_unique",
+        "trial_chambers/reward_ominous" =>
+            "trial_chambers/reward_ominous",
+        "trial_chambers/reward_ominous_common" =>
+            "trial_chambers/reward_ominous_common",
+        "trial_chambers/reward_ominous_rare" =>
+            "trial_chambers/reward_ominous_rare",
+        "trial_chambers/reward_ominous_unique" =>
+            "trial_chambers/reward_ominous_unique",
+        "trial_chambers/supply" => "trial_chambers/supply",
+        "trial_chambers/chamber" => "trial_chambers/chamber",
+        "trial_chambers/corridor" => "trial_chambers/corridor",
+        // Legacy stored ids from before the rename: roll-time
+        // migration only, emitters no longer produce these.
+        "trial_chamber/ranged" => "trial_chambers/chamber",
+        // Dagger aliases until BDS split transcription
+        // (shipwrecksupply/treasure/map, bastion_*, stronghold_*,
+        // ancient_city ice_box, jungle dispenser, end city,
+        // nether_bridge, abandoned_mineshaft in the packs).
+        "shipwreck_supply" | "shipwreck_treasure"
+        | "shipwreck_map" => "shipwreck",
+        "bastion_treasure" | "bastion_bridge"
+        | "bastion_hoglin_stable" | "bastion_other" => "bastion",
+        "stronghold_library" | "stronghold_crossing"
+        | "stronghold_corridor" => "stronghold",
+        "ancient_city_ice_box" => "ancient_city",
+        "jungle_temple_dispenser" => "jungle_temple",
         "end_city_treasure" => "end_city",
-        "ancient_city" | "ancient_city_ice_box" => "ancient_city",
-        _ => return None,
-    })
+        "nether_bridge" => "nether_fortress",
+        "abandoned_mineshaft" => "mineshaft",
+        // Generic definition names themselves (/loot, scan
+        // dimension defaults): stopgap tables below.
+        "simple_dungeon" => "simple_dungeon",
+        "desert_pyramid" => "desert_pyramid",
+        "jungle_temple" => "jungle_temple",
+        "shipwreck" => "shipwreck",
+        "village" => "village",
+        "stronghold" => "stronghold",
+        "end_city" => "end_city",
+        "ancient_city" => "ancient_city",
+        "mineshaft" => "mineshaft",
+        "nether_fortress" => "nether_fortress",
+        "bastion" => "bastion",
+        _ => "",
+    };
+    if !exact.is_empty() {
+        return Some(exact);
+    }
+    // Bare definition name (`village_weaponsmith`,
+    // `trial_chambers/reward`, ...): identity, from the
+    // owner's own table so it cannot drift.
+    if let Some(def) = loot_table_def(key) {
+        return Some(def.name);
+    }
+    // Legacy spellings folded from the containers/commands
+    // shims (see fn doc). Last segment, so kind-prefixed
+    // forms (`chests/shipwrecksupply`) fold too.
+    let last = key.rsplit('/').next().unwrap_or(key);
+    match last {
+        "village_fisher" | "village_library" =>
+            return Some("village_plains_house"),
+        "village_two_room_house" | "village_blacksmith" =>
+            return Some("village"),
+        "shipwrecksupply" | "shipwrecktreasure"
+        | "shipwreckmap" => return Some("shipwreck"),
+        "buriedtreasure" => return Some("buried_treasure"),
+        "trail_ruins_brushable_block_common" =>
+            return Some("trail_ruins_common"),
+        "trail_ruins_brushable_block_rare" =>
+            return Some("trail_ruins_rare"),
+        "warm_ocean_ruins_brushable_block" =>
+            return Some("ocean_ruin_warm"),
+        "cold_ocean_ruins_brushable_block" =>
+            return Some("ocean_ruin_cold"),
+        _ => {}
+    }
+    // Generic split ids from old saves / typed ids: any
+    // `stronghold_*`, `stronghold/<x>` or `bastion/<x>`
+    // folds to the dagger stopgap, exactly as the
+    // containers shim did. Exact split ids above
+    // (`stronghold_library`, `bastion_treasure`, ...) hit
+    // the exact map first and keep their dagger alias.
+    if last.starts_with("stronghold_")
+        || key.starts_with("stronghold/")
+    {
+        return Some("stronghold");
+    }
+    if key.starts_with("bastion/") {
+        return Some("bastion");
+    }
+    None
+}
+
+/// Legacy name: roll-time definition key only. Never store the
+/// result at assignment (that was the save-poisoning collapse).
+pub fn loot_table_fallback(table: &str) -> Option<&'static str> {
+    loot_definition_key(table)
+}
+
+// ---------------------------------------------------------------------------
+// Loot tables (spec sections 2-4, 6): pool model; the 38
+// identity tables (37 BDS-transcribed + spawn bonus chest,
+// Bedrock behavior-pack table) carry values transcribed
+// in LOOT_TABLES_FIX_SPEC.md / the bonus-chest lane note
+// (provenance per table there; Horizon has no loot data),
+// the other 11 definitions are
+// generic dagger stopgaps -- 49 definitions total, not
+// "49 real tables" (supervisor wave 3).
+// DELEGATION CONTRACT -- single owner: THIS file owns the
+// definitions (`REAL_LOOT_TABLES`), roll-time aliasing
+// (`loot_definition_key`) and rolling
+// (`roll_real_loot_table` / `roll_real_loot_table_rng` /
+// `roll_vault_loot`). Containers, server chest/brush fill
+// and `commands::roll_loot` MUST delegate to those entry
+// points at roll time and must NOT duplicate the table
+// definitions or the alias map: two copies of 49 definitions
+// drift silently (a fix/transcription landing in one copy
+// never reaches the other). If a caller needs a shape this
+// API lacks (e.g. `RolledLoot` -> its stack type), adapt at
+// the call site or extend the API here; do not fork the data.
+// STATUS (supervisor dedupe review, Telegram 2050/2060):
+// contract honoured -- containers deleted its duplicated
+// copy of the then-48 definitions and delegates
+// (`fill_loot` -> `roll_loot_table` ->
+// `roll_real_loot_table`, adapting `RolledLoot` -> `Stack`;
+// a reduced legacy alias shim remains there, consulted
+// after `loot_definition_key` so it cannot shadow the
+// owner's map), and `commands::roll_loot` delegates here
+// too (its old 9 generic tables are gone). Vault eject
+// inside this file rolls the same definitions. This is
+// the live chest/`/loot` roll path in source; it is not
+// build- or phone-verified by this lane (no cargo).
+// Function approximations, flagged:
+// ench_random/ench_levels/enchant_book roll the plain item and
+// carry intent in `RolledLoot.flags/ench_levels` for the
+// adapter to apply a random enchant (containers does, as
+// side data; the pool/level curve is invented, not
+// vanilla `enchant_with_levels`; commands drops it).
+// exploration_map and set_damage now carry typed intent
+// in `RolledLoot.map` / `RolledLoot.damage` (rolled
+// deterministically below), but NO adapter materialises
+// them yet: containers/commands still produce a plain
+// empty_map (no map NBT/destination) and undamaged gear
+// until the integrator wires stack side-data/NBT --
+// intent preserved, effect not live, not vanilla.
+// Meta: potion/tipped-arrow aux (items::POTION_AUX
+// values), goat-horn data sentinel -3 = roll 0..=3, ominous
+// bottle amplifier sentinel -1 = roll 0..=4.
+// ---------------------------------------------------------------------------
+
+pub const LOOT_ENCH_RANDOM: u8 = 1;
+pub const LOOT_ENCH_LEVELS: u8 = 2;
+pub const LOOT_EXPLORATION_MAP: u8 = 4;
+pub const LOOT_SET_DAMAGE: u8 = 8;
+pub const LOOT_ENCHANT_BOOK: u8 = 16;
+
+/// What an `exploration_map` loot function points at.
+/// The roll API has no chest/world position, so a rolled
+/// map carries this target intent UNRESOLVED
+/// (`LootExplorationMap::destination == None`); the caller
+/// that owns world access (server chest fill) must resolve
+/// the nearest such structure and stamp it via
+/// `RolledLoot::with_map_destination` before materialising
+/// map NBT. Coordinates are never invented here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LootMapTarget {
+    /// Underwater-ruin maps point at buried treasure
+    /// (LOOT_TABLES_FIX_SPEC section 2.3).
+    BuriedTreasure,
+}
+
+/// Rolled `exploration_map` intent (flag
+/// `LOOT_EXPLORATION_MAP`): target kind plus, once a
+/// world-owning caller resolves it, the destination
+/// block (x, z). `None` = not yet resolved -- an adapter
+/// must not silently turn that into a plain map and call
+/// it done; it is flagged unmaterialised intent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LootExplorationMap {
+    pub target: LootMapTarget,
+    pub destination: Option<(i32, i32)>,
+}
+
+/// Rolled `set_damage` intent (flag `LOOT_SET_DAMAGE`):
+/// remaining durability as permille of max (1000 =
+/// undamaged), rolled deterministically from the entry's
+/// transcribed range (spec: trial shield 500..=1000,
+/// supply stone pickaxe 150..=800). Permille, not points,
+/// because max durability is the item registry's fact,
+/// not this file's; convert with
+/// `RolledLoot::damage_points`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LootDamage {
+    pub remaining_permille: i32,
+}
+
+/// One weighted pick. `item` "" = empty entry (no stack);
+/// "@<key>" = sub-table recursion into that definition.
+/// `damage_permille` / `map_target` are the definition-side
+/// intent for flags 8 / 4: an entry carrying either flag
+/// MUST carry the matching intent (pinned by test), so a
+/// flag can never again reach an adapter with nothing to
+/// apply. Construct via the `le_*` helpers in this file,
+/// not literals elsewhere (none exist outside it,
+/// grep-verified), so adding intent fields stays
+/// source-compatible for readers; `#[non_exhaustive]`
+/// guards the same if this ever leaves the crate.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct LootEntryDef {
+    pub weight: u32,
+    pub item: &'static str,
+    pub count: (i32, i32),
+    pub meta: i32,
+    pub flags: u8,
+    pub ench_levels: (i32, i32),
+    /// Remaining-durability permille range for
+    /// `LOOT_SET_DAMAGE`; `(0, 0)` = no set_damage.
+    pub damage_permille: (i32, i32),
+    /// Target for `LOOT_EXPLORATION_MAP`; `None` = not a map.
+    pub map_target: Option<LootMapTarget>,
+}
+const fn le(weight: u32, item: &'static str) -> LootEntryDef {
+    LootEntryDef { weight, item, count: (1, 1), meta: 0,
+                   flags: 0, ench_levels: (0, 0),
+                   damage_permille: (0, 0), map_target: None }
+}
+const fn le_c(weight: u32, item: &'static str,
+              min: i32, max: i32) -> LootEntryDef {
+    LootEntryDef { weight, item, count: (min, max), meta: 0,
+                   flags: 0, ench_levels: (0, 0),
+                   damage_permille: (0, 0), map_target: None }
+}
+const fn le_m(weight: u32, item: &'static str,
+              min: i32, max: i32, meta: i32) -> LootEntryDef {
+    LootEntryDef { weight, item, count: (min, max), meta,
+                   flags: 0, ench_levels: (0, 0),
+                   damage_permille: (0, 0), map_target: None }
+}
+const fn le_f(weight: u32, item: &'static str,
+              flags: u8) -> LootEntryDef {
+    LootEntryDef { weight, item, count: (1, 1), meta: 0,
+                   flags, ench_levels: (0, 0),
+                   damage_permille: (0, 0), map_target: None }
+}
+const fn le_e(weight: u32, item: &'static str,
+              lo: i32, hi: i32) -> LootEntryDef {
+    LootEntryDef { weight, item, count: (1, 1), meta: 0,
+                   flags: LOOT_ENCH_LEVELS, ench_levels: (lo, hi),
+                   damage_permille: (0, 0), map_target: None }
+}
+/// `set_damage` entry: remaining-durability permille
+/// uniform in `lo..=hi` (transcribed spec range x1000).
+const fn le_dmg(weight: u32, item: &'static str,
+                lo: i32, hi: i32) -> LootEntryDef {
+    LootEntryDef { weight, item, count: (1, 1), meta: 0,
+                   flags: LOOT_SET_DAMAGE, ench_levels: (0, 0),
+                   damage_permille: (lo, hi), map_target: None }
+}
+/// `exploration_map` entry pointing at `target`.
+const fn le_map(weight: u32, item: &'static str,
+                target: LootMapTarget) -> LootEntryDef {
+    LootEntryDef { weight, item, count: (1, 1), meta: 0,
+                   flags: LOOT_EXPLORATION_MAP,
+                   ench_levels: (0, 0),
+                   damage_permille: (0, 0),
+                   map_target: Some(target) }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LootPoolDef {
+    pub rolls: (u32, u32),
+    pub entries: &'static [LootEntryDef],
+}
+const fn lp(rolls: (u32, u32),
+            entries: &'static [LootEntryDef]) -> LootPoolDef {
+    LootPoolDef { rolls, entries }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LootTableDef {
+    pub name: &'static str,
+    pub pools: &'static [LootPoolDef],
+}
+const fn lt(name: &'static str,
+            pools: &'static [LootPoolDef]) -> LootTableDef {
+    LootTableDef { name, pools }
+}
+
+/// Typed roll outcome shared by chest fill, /loot and
+/// (since 2026-12-16) the vault eject queue; only the
+/// legacy tuple drains (`roll_vault_loot`,
+/// `VaultState::tick_eject`) still drop intent.
+/// Meta + enchant intent survive,
+/// and (Telegram 2060 fix) exploration-map / set-damage
+/// intent survives typed in `map` / `damage` instead of
+/// as bare flags 4 / 8 with nothing to apply -- the exact
+/// drop the dedupe supervisor flagged in the containers
+/// `RolledLoot` -> `Stack` adapter.
+///
+/// Compile seam / backward compatibility: readers (containers'
+/// `rolled_loot_to_stack`, commands' `/loot` adapter --
+/// both only read `item`/`count`/`meta`/`flags`/
+/// `ench_levels`, no exhaustive literal or destructure
+/// outside this file, grep-verified) compile unchanged
+/// against the added fields; `RolledLoot::plain` is the
+/// constructor for new callers, and `#[non_exhaustive]`
+/// keeps that true if this ever leaves the crate. Future
+/// intent fields can be added the same way. Adapters that do not yet read
+/// `map`/`damage` keep their current behaviour (plain
+/// empty_map, undamaged gear) -- intent is preserved for
+/// the integrator, not silently applied here.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct RolledLoot {
+    pub item: &'static str,
+    pub count: i32,
+    pub meta: i32,
+    pub flags: u8,
+    pub ench_levels: (i32, i32),
+    /// Rolled `set_damage` intent; `Some` iff flag
+    /// `LOOT_SET_DAMAGE` is set.
+    pub damage: Option<LootDamage>,
+    /// Rolled `exploration_map` intent; `Some` iff flag
+    /// `LOOT_EXPLORATION_MAP` is set. Destination starts
+    /// unresolved (`None`): see `LootMapTarget`.
+    pub map: Option<LootExplorationMap>,
+}
+impl RolledLoot {
+    /// Plain stack with no function intent -- the
+    /// constructor for callers/tests outside this file,
+    /// so they never need an exhaustive literal.
+    pub fn plain(item: &'static str, count: i32,
+                 meta: i32) -> RolledLoot {
+        RolledLoot { item, count, meta, flags: 0,
+                     ench_levels: (0, 0),
+                     damage: None, map: None }
+    }
+    pub fn stack(&self) -> LootStack {
+        (self.item, self.count, self.meta)
+    }
+    /// True when this roll carries intent an adapter must
+    /// materialise beyond name/count/meta (enchant, map
+    /// or damage). Adapters that cannot must flag it, not
+    /// drop it silently.
+    pub fn has_unmaterialised_intent(&self) -> bool {
+        self.flags != 0 || self.damage.is_some()
+            || self.map.is_some()
+    }
+    /// Damage points to stamp for an item whose max
+    /// durability is `max_durability`, from the rolled
+    /// remaining permille. Deterministic round-half-up;
+    /// clamped so at least 1 durability remains (loot
+    /// never rolls a broken item) and never negative.
+    /// `None` when this roll has no set_damage intent or
+    /// the item has no durability.
+    pub fn damage_points(&self,
+                         max_durability: i32) -> Option<i32> {
+        let d = self.damage?;
+        if max_durability <= 0 {
+            return None;
+        }
+        let remaining = d.remaining_permille.clamp(0, 1000);
+        let dmg = (max_durability as i64
+                   * (1000 - remaining) as i64 + 500) / 1000;
+        Some((dmg as i32).clamp(0, max_durability - 1))
+    }
+    /// Copy with the exploration-map destination resolved
+    /// by a world-owning caller (nearest target structure
+    /// to the chest). No-op copy when this roll is not a
+    /// map; never invents a destination on its own.
+    pub fn with_map_destination(&self, x: i32, z: i32)
+        -> RolledLoot
+    {
+        let mut out = *self;
+        if let Some(m) = &mut out.map {
+            m.destination = Some((x, z));
+        }
+        out
+    }
+}
+
+/// What an adapter must materialise for one roll beyond
+/// item/count/meta (wave-5 loot-intent contract). This is
+/// the checklist containers / commands / vault eject are
+/// judged against: applying none of it and returning a
+/// plain stack is a silent intent drop, not done.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LootMaterialisation {
+    /// `LOOT_ENCH_RANDOM`: apply a random enchant.
+    pub enchant_random: bool,
+    /// `LOOT_ENCH_LEVELS`: enchant with levels in range.
+    pub enchant_levels: Option<(i32, i32)>,
+    /// `LOOT_ENCHANT_BOOK`: rolled enchanted book.
+    pub enchant_book: bool,
+    /// `LOOT_EXPLORATION_MAP`: resolve destination from
+    /// world access, then stamp map side-data/NBT. A
+    /// destination of `None` is unresolved and must not
+    /// be stamped as a plain map.
+    pub map: Option<LootExplorationMap>,
+    /// `LOOT_SET_DAMAGE`: stamp
+    /// `RolledLoot::damage_points(max_durability)`.
+    pub damage: Option<LootDamage>,
+}
+
+/// Adapter's declaration of what it actually applied;
+/// checked by [`RolledLoot::check_materialised`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LootIntentApplied {
+    pub enchant_applied: bool,
+    pub map_stamped: bool,
+    pub damage_stamped: bool,
+}
+
+impl RolledLoot {
+    /// The materialisation checklist for this roll.
+    pub fn materialisation(&self) -> LootMaterialisation {
+        LootMaterialisation {
+            enchant_random:
+                self.flags & LOOT_ENCH_RANDOM != 0,
+            enchant_levels:
+                (self.flags & LOOT_ENCH_LEVELS != 0)
+                    .then_some(self.ench_levels),
+            enchant_book:
+                self.flags & LOOT_ENCHANT_BOOK != 0,
+            map: self.map,
+            damage: self.damage,
+        }
+    }
+    /// Contract check: `Ok` only when every intent this
+    /// roll carries was applied (map destination resolved
+    /// AND stamped; damage stamped; enchant applied).
+    /// Adapters that cannot apply an item must surface
+    /// the `Err` (log/flag), never drop it silently.
+    pub fn check_materialised(
+        &self, applied: LootIntentApplied,
+    ) -> Result<(), &'static str> {
+        const KNOWN: u8 = LOOT_ENCH_RANDOM
+            | LOOT_ENCH_LEVELS | LOOT_EXPLORATION_MAP
+            | LOOT_SET_DAMAGE | LOOT_ENCHANT_BOOK;
+        if self.flags & !KNOWN != 0 {
+            return Err("unknown loot intent flag");
+        }
+        // A flag without its typed intent is intent with
+        // nothing to apply: `materialisation` carries only
+        // the `Option`s, so the checks below saw no map /
+        // damage to gate on and a flag-only roll passed
+        // even with nothing applied -- the silent drop
+        // this contract exists to surface. Rolled intent
+        // always pairs flag and `Option` (pinned by the
+        // loot-table census test); only a hand-built or
+        // corrupted roll can split them.
+        if self.flags & LOOT_EXPLORATION_MAP != 0
+            && self.map.is_none()
+        {
+            return Err("exploration map intent missing");
+        }
+        if self.flags & LOOT_SET_DAMAGE != 0
+            && self.damage.is_none()
+        {
+            return Err("set_damage intent missing");
+        }
+        let need = self.materialisation();
+        if (need.enchant_random
+            || need.enchant_levels.is_some()
+            || need.enchant_book)
+            && !applied.enchant_applied
+        {
+            return Err("enchant intent not materialised");
+        }
+        if let Some(map) = need.map {
+            if map.destination.is_none() {
+                return Err(
+                    "exploration map destination unresolved");
+            }
+            if !applied.map_stamped {
+                return Err("exploration map not stamped");
+            }
+        }
+        if need.damage.is_some() && !applied.damage_stamped {
+            return Err("set_damage intent not materialised");
+        }
+        Ok(())
+    }
+}
+
+/// One rolled loot stack: (item, count, meta/aux).
+pub type LootStack = (&'static str, i32, i32);
+
+/// 49 definitions = 38 identity tables + 11 generic dagger
+/// stopgaps; never quote this as "49 real tables"
+/// (supervisor wave 3). The 38 identity tables: 7 defect
+/// tables (buried treasure, igloo, pillager outpost, ruined
+/// portal, underwater ruin big/small, woodland mansion),
+/// 11 trial family (reward/ominous trees + supply + chamber/
+/// corridor dispensers), 15 village, 4 archaeology, and
+/// `spawn_bonus_chest` (wave-5 census pinned by
+/// `LOOT_DEFINITION_COUNT` / `LOOT_DAGGER_STOPGAPS` below
+/// and the wave-5 contract test). The 11
+/// generic dagger stopgaps (`simple_dungeon`,
+/// `desert_pyramid`, `jungle_temple`, `shipwreck`, `village`,
+/// `stronghold`, `end_city`, `ancient_city`, `mineshaft`,
+/// `nether_fortress`, `bastion`) are existing containers
+/// contents re-expressed, NOT BDS transcriptions; their BDS
+/// transcription is follow-up (spec section 8.5), and the
+/// roll-time dagger aliases in `loot_definition_key` fold
+/// the split ids (shipwreck_*, bastion_*, stronghold_*,
+/// ancient_city_ice_box, jungle_temple_dispenser,
+/// end_city_treasure, nether_bridge, abandoned_mineshaft)
+/// onto them until then. Stored ids stay real, so every
+/// alias/stopgap is reversible when transcription lands.
+/// Single owner: containers/server must delegate to the roll
+/// entry points below, not duplicate this table (see the
+/// delegation contract above the loot section).
+/// Pinned loot census (wave 5): 49 definitions total.
+pub const LOOT_DEFINITION_COUNT: usize = 49;
+/// Identity-named definitions (incl. `spawn_bonus_chest`).
+pub const LOOT_IDENTITY_COUNT: usize = 38;
+/// Generic dagger stopgaps (not BDS transcriptions).
+pub const LOOT_DAGGER_COUNT: usize = 11;
+/// The 11 dagger stopgap definition names, exactly; every
+/// other definition in `REAL_LOOT_TABLES` is identity.
+pub const LOOT_DAGGER_STOPGAPS: &[&str] = &[
+    "simple_dungeon", "desert_pyramid", "jungle_temple",
+    "shipwreck", "village", "stronghold", "end_city",
+    "ancient_city", "mineshaft", "nether_fortress",
+    "bastion",
+];
+
+pub const REAL_LOOT_TABLES: &[LootTableDef] = &[
+    lt("buried_treasure", &[
+        lp((1, 1), &[le(1, "minecraft:heart_of_the_sea")]),
+        lp((5, 12), &[le_c(5, "minecraft:prismarine_crystals", 1, 5), le_c(20, "minecraft:iron_ingot", 3, 5), le_c(10, "minecraft:gold_ingot", 1, 5), le_c(10, "minecraft:tnt", 1, 2), le(15, "minecraft:diamond"), le(5, "minecraft:music_disc_wait"), le(5, "minecraft:music_disc_mellohi"), le(10, "minecraft:name_tag"), le(20, "minecraft:chainmail_chestplate"), le(20, "minecraft:chainmail_helmet"), le(20, "minecraft:chainmail_leggings"), le(20, "minecraft:chainmail_boots"), le_c(5, "minecraft:writable_book", 1, 2), le_c(10, "minecraft:lead", 1, 3), le(3, "minecraft:experience_bottle"), le_m(15, "minecraft:potion", 1, 1, 19), le_m(10, "minecraft:potion", 1, 1, 28), le(1, "minecraft:cake")]),
+    ]),
+    lt("igloo_chest", &[
+        lp((2, 8), &[le_c(15, "minecraft:apple", 1, 3), le_c(15, "minecraft:coal", 1, 4), le_c(10, "minecraft:gold_nugget", 1, 3), le(2, "minecraft:stone_axe"), le(10, "minecraft:rotten_flesh"), le(1, "minecraft:emerald"), le_c(10, "minecraft:wheat", 2, 3)]),
+        lp((1, 1), &[le(1, "minecraft:golden_apple")]),
+    ]),
+    lt("pillager_outpost", &[
+        lp((0, 1), &[le(1, "minecraft:crossbow")]),
+        lp((2, 3), &[le_c(7, "minecraft:wheat", 3, 5), le_c(5, "minecraft:potato", 2, 5), le_c(5, "minecraft:carrot", 3, 5)]),
+        lp((1, 3), &[le_c(1, "minecraft:dark_oak_log", 2, 3)]),
+        lp((2, 3), &[le(7, "minecraft:experience_bottle"), le_c(4, "minecraft:string", 1, 6), le_c(4, "minecraft:arrow", 2, 7), le_c(3, "minecraft:tripwire_hook", 1, 3), le_c(3, "minecraft:iron_ingot", 1, 3), le_f(1, "minecraft:book", 1)]),
+        lp((0, 1), &[le_m(1, "minecraft:goat_horn", 1, 1, -3)]),
+        lp((1, 1), &[le(3, ""), le_c(1, "minecraft:sentry_armor_trim_smithing_template", 2, 2)]),
+    ]),
+    lt("ruined_portal", &[
+        lp((4, 8), &[le_c(40, "minecraft:obsidian", 1, 2), le_c(40, "minecraft:flint", 1, 4), le_c(40, "minecraft:iron_nugget", 9, 18), le(40, "minecraft:flint_and_steel"), le(40, "minecraft:fire_charge"), le(15, "minecraft:golden_apple"), le_c(15, "minecraft:gold_nugget", 4, 24), le_f(15, "minecraft:golden_sword", 1), le_f(15, "minecraft:golden_axe", 1), le_f(15, "minecraft:golden_hoe", 1), le_f(15, "minecraft:golden_shovel", 1), le_f(15, "minecraft:golden_pickaxe", 1), le_f(15, "minecraft:golden_boots", 1), le_f(15, "minecraft:golden_chestplate", 1), le_f(15, "minecraft:golden_helmet", 1), le_f(15, "minecraft:golden_leggings", 1), le_c(5, "minecraft:glistering_melon_slice", 4, 12), le(5, "minecraft:light_weighted_pressure_plate"), le_c(5, "minecraft:golden_carrot", 4, 12), le(5, "minecraft:clock"), le_c(5, "minecraft:gold_ingot", 2, 8), le(1, "minecraft:bell"), le(1, "minecraft:enchanted_golden_apple"), le_c(1, "minecraft:gold_block", 1, 2)]),
+    ]),
+    lt("trial_chambers/reward", &[
+        lp((1, 1), &[le(8, "@trial_chambers/reward_common"), le(2, "@trial_chambers/reward_rare")]),
+        lp((1, 3), &[le(1, "@trial_chambers/reward_common")]),
+        lp((1, 1), &[le(1, "@trial_chambers/reward_unique")]),
+    ]),
+    lt("trial_chambers/reward_common", &[
+        lp((1, 1), &[le_c(4, "minecraft:arrow", 2, 8), le_m(4, "minecraft:arrow", 2, 8, 25), le_c(4, "minecraft:emerald", 2, 4), le_c(3, "minecraft:wind_charge", 1, 3), le_c(3, "minecraft:iron_ingot", 1, 4), le_c(3, "minecraft:honey_bottle", 1, 2), le_m(2, "minecraft:ominous_bottle", 1, 1, -1), le_c(1, "minecraft:wind_charge", 4, 12), le_c(1, "minecraft:diamond", 1, 2)]),
+    ]),
+    lt("trial_chambers/reward_rare", &[
+        lp((1, 1), &[le_c(3, "minecraft:emerald", 2, 4), le_dmg(3, "minecraft:shield", 500, 1000), le_e(3, "minecraft:bow", 5, 15), le_e(2, "minecraft:crossbow", 5, 20), le_e(2, "minecraft:iron_axe", 0, 10), le_e(2, "minecraft:iron_chestplate", 0, 10), le_c(2, "minecraft:golden_carrot", 1, 2), le_f(2, "minecraft:book", 16), le_f(2, "minecraft:book", 16), le_e(1, "minecraft:diamond_chestplate", 5, 15), le_e(1, "minecraft:diamond_axe", 5, 15)]),
+    ]),
+    lt("trial_chambers/reward_unique", &[
+        lp((1, 1), &[le(4, "minecraft:golden_apple"), le(3, "minecraft:bolt_armor_trim_smithing_template"), le(2, "minecraft:guster_banner_pattern"), le(2, "minecraft:music_disc_precipice"), le(1, "minecraft:trident")]),
+    ]),
+    lt("trial_chambers/reward_ominous", &[
+        lp((1, 1), &[le(2, "@trial_chambers/reward_ominous_common"), le(8, "@trial_chambers/reward_ominous_rare")]),
+        lp((1, 3), &[le(1, "@trial_chambers/reward_ominous_common")]),
+        lp((1, 1), &[le(1, "@trial_chambers/reward_ominous_unique")]),
+    ]),
+    lt("trial_chambers/reward_ominous_common", &[
+        lp((1, 1), &[le_c(5, "minecraft:emerald", 4, 10), le_c(4, "minecraft:wind_charge", 8, 12), le_m(3, "minecraft:arrow", 4, 12, 42), le_c(2, "minecraft:diamond", 2, 3), le_m(1, "minecraft:ominous_bottle", 1, 1, -1)]),
+    ]),
+    lt("trial_chambers/reward_ominous_rare", &[
+        lp((1, 1), &[le(5, "minecraft:emerald_block"), le(4, "minecraft:iron_block"), le_e(4, "minecraft:crossbow", 5, 20), le(3, "minecraft:golden_apple"), le_e(3, "minecraft:diamond_axe", 10, 20), le_e(3, "minecraft:diamond_chestplate", 10, 20), le_f(2, "minecraft:book", 16), le_f(2, "minecraft:book", 16), le_f(2, "minecraft:book", 16), le(1, "minecraft:diamond_block")]),
+    ]),
+    lt("trial_chambers/reward_ominous_unique", &[
+        lp((1, 1), &[le(3, "minecraft:enchanted_golden_apple"), le(3, "minecraft:flow_armor_trim_smithing_template"), le(2, "minecraft:flow_banner_pattern"), le(1, "minecraft:music_disc_creator"), le(1, "minecraft:heavy_core")]),
+    ]),
+    lt("trial_chambers/supply", &[
+        lp((3, 5), &[le_c(2, "minecraft:arrow", 4, 14), le_m(1, "minecraft:arrow", 4, 8, 25), le_m(1, "minecraft:arrow", 4, 8, 17), le_c(2, "minecraft:baked_potato", 2, 4), le_c(2, "minecraft:glow_berries", 2, 10), le_c(1, "minecraft:acacia_planks", 3, 6), le_c(1, "minecraft:moss_block", 2, 5), le_c(1, "minecraft:bone_meal", 2, 5), le_c(1, "minecraft:tuff", 5, 10), le_c(1, "minecraft:torch", 3, 6), le_m(1, "minecraft:potion", 2, 2, 28), le_m(1, "minecraft:potion", 2, 2, 31), le_dmg(2, "minecraft:stone_pickaxe", 150, 800), le(1, "minecraft:milk_bucket")]),
+    ]),
+    lt("trial_chambers/chamber", &[
+        lp((1, 1), &[le(4, "minecraft:water_bucket"), le_c(4, "minecraft:arrow", 4, 8), le_c(6, "minecraft:snowball", 4, 8), le_c(2, "minecraft:egg", 4, 8), le_c(6, "minecraft:fire_charge", 4, 8), le_m(1, "minecraft:splash_potion", 2, 5, 17), le_m(1, "minecraft:splash_potion", 2, 5, 25), le_m(1, "minecraft:splash_potion", 2, 5, 34), le_m(1, "minecraft:lingering_potion", 2, 5, 17), le_m(1, "minecraft:lingering_potion", 2, 5, 25), le_m(1, "minecraft:lingering_potion", 2, 5, 34), le_m(1, "minecraft:lingering_potion", 2, 5, 21)]),
+    ]),
+    lt("trial_chambers/corridor", &[
+        lp((1, 1), &[le_c(1, "minecraft:arrow", 4, 8)]),
+    ]),
+    lt("underwater_ruin_big", &[
+        lp((2, 8), &[le_c(10, "minecraft:coal", 1, 4), le_c(10, "minecraft:gold_nugget", 1, 3), le(1, "minecraft:emerald"), le_c(10, "minecraft:wheat", 2, 3)]),
+        lp((1, 1), &[le(1, "minecraft:golden_apple"), le_f(5, "minecraft:book", 1), le(1, "minecraft:leather_chestplate"), le(1, "minecraft:golden_helmet"), le_f(5, "minecraft:fishing_rod", 1), le_map(10, "minecraft:empty_map", LootMapTarget::BuriedTreasure)]),
+    ]),
+    lt("underwater_ruin_small", &[
+        lp((2, 8), &[le_c(10, "minecraft:coal", 1, 4), le(2, "minecraft:stone_axe"), le(5, "minecraft:rotten_flesh"), le(1, "minecraft:emerald"), le_c(10, "minecraft:wheat", 2, 3)]),
+        lp((1, 1), &[le(1, "minecraft:leather_chestplate"), le(1, "minecraft:golden_helmet"), le_f(5, "minecraft:fishing_rod", 1), le_map(5, "minecraft:empty_map", LootMapTarget::BuriedTreasure)]),
+    ]),
+    lt("woodland_mansion", &[
+        lp((1, 3), &[le(100, "minecraft:lead"), le(75, "minecraft:golden_apple"), le(10, "minecraft:enchanted_golden_apple"), le(75, "minecraft:music_disc_13"), le(75, "minecraft:music_disc_cat"), le(100, "minecraft:name_tag"), le(50, "minecraft:chainmail_chestplate"), le(75, "minecraft:diamond_hoe"), le(25, "minecraft:diamond_chestplate"), le_f(60, "minecraft:book", 1)]),
+        lp((1, 4), &[le_c(50, "minecraft:iron_ingot", 1, 4), le_c(25, "minecraft:gold_ingot", 1, 4), le(100, "minecraft:bread"), le_c(100, "minecraft:wheat", 1, 4), le(50, "minecraft:bucket"), le_c(75, "minecraft:redstone", 1, 4), le_c(75, "minecraft:coal", 1, 4), le_c(50, "minecraft:melon_seeds", 2, 4), le_c(50, "minecraft:pumpkin_seeds", 2, 4), le_c(50, "minecraft:beetroot_seeds", 2, 4), le_c(50, "minecraft:resin_clump", 2, 4), le_c(50, "minecraft:resin_brick", 1, 2)]),
+        lp((3, 3), &[le_c(50, "minecraft:bone", 1, 8), le_c(50, "minecraft:gunpowder", 1, 8), le_c(50, "minecraft:rotten_flesh", 1, 8), le_c(50, "minecraft:string", 1, 8)]),
+        lp((1, 1), &[le(1, ""), le(1, "minecraft:vex_armor_trim_smithing_template")]),
+    ]),
+    lt("village_armorer", &[
+        lp((1, 5), &[le_c(2, "minecraft:iron_ingot", 1, 3), le_c(4, "minecraft:bread", 1, 4), le(1, "minecraft:iron_helmet"), le(1, "minecraft:emerald")]),
+    ]),
+    lt("village_butcher", &[
+        lp((1, 5), &[le(1, "minecraft:emerald"), le_c(6, "minecraft:porkchop", 1, 3), le_c(6, "minecraft:wheat", 1, 3), le_c(6, "minecraft:beef", 1, 3), le_c(6, "minecraft:mutton", 1, 3), le_c(3, "minecraft:coal", 1, 3)]),
+    ]),
+    lt("village_cartographer", &[
+        lp((1, 5), &[le_c(10, "minecraft:empty_map", 1, 3), le_c(15, "minecraft:paper", 1, 5), le(5, "minecraft:compass"), le_c(15, "minecraft:bread", 1, 4), le_c(5, "minecraft:oak_sapling", 1, 2)]),
+    ]),
+    lt("village_desert_house", &[
+        lp((3, 8), &[le(1, "minecraft:clay_ball"), le(1, "minecraft:green_dye"), le_c(10, "minecraft:cactus", 1, 4), le_c(10, "minecraft:wheat", 1, 7), le_c(10, "minecraft:bread", 1, 4), le(1, "minecraft:book"), le_c(2, "minecraft:deadbush", 1, 3), le_c(1, "minecraft:emerald", 1, 3)]),
+    ]),
+    lt("village_fletcher", &[
+        lp((1, 5), &[le(1, "minecraft:emerald"), le_c(2, "minecraft:arrow", 1, 3), le_c(6, "minecraft:feather", 1, 3), le_c(2, "minecraft:egg", 1, 3), le_c(6, "minecraft:flint", 1, 3), le_c(6, "minecraft:stick", 1, 3)]),
+    ]),
+    lt("village_mason", &[
+        lp((1, 5), &[le_c(1, "minecraft:clay_ball", 1, 3), le(1, "minecraft:flower_pot"), le(2, "minecraft:stone"), le(2, "minecraft:stone_bricks"), le_c(4, "minecraft:bread", 1, 4), le(1, "minecraft:yellow_dye"), le(1, "minecraft:smooth_stone"), le(1, "minecraft:emerald")]),
+    ]),
+    lt("village_plains_house", &[
+        lp((3, 8), &[le_c(1, "minecraft:gold_nugget", 1, 3), le(2, "minecraft:dandelion"), le(1, "minecraft:poppy"), le_c(10, "minecraft:potato", 1, 7), le_c(10, "minecraft:bread", 1, 4), le_c(10, "minecraft:apple", 1, 5), le(1, "minecraft:book"), le(1, "minecraft:feather"), le_c(2, "minecraft:emerald", 1, 4), le_c(5, "minecraft:oak_sapling", 1, 2)]),
+    ]),
+    lt("village_savanna_house", &[
+        lp((3, 8), &[le_c(1, "minecraft:gold_nugget", 1, 3), le(5, "minecraft:short_grass"), le(5, "minecraft:tall_grass"), le_c(10, "minecraft:bread", 1, 4), le_c(10, "minecraft:wheat_seeds", 1, 5), le_c(2, "minecraft:emerald", 1, 4), le_c(10, "minecraft:acacia_sapling", 1, 2), le(1, "minecraft:saddle"), le_c(1, "minecraft:torch", 1, 2), le(1, "minecraft:bucket")]),
+    ]),
+    lt("village_shepherd", &[
+        lp((1, 5), &[le_c(6, "minecraft:white_wool", 1, 8), le_c(3, "minecraft:black_wool", 1, 3), le_c(2, "minecraft:gray_wool", 1, 3), le_c(2, "minecraft:brown_wool", 1, 3), le_c(2, "minecraft:light_gray_wool", 1, 3), le(1, "minecraft:emerald"), le(1, "minecraft:shears"), le_c(6, "minecraft:wheat", 1, 6)]),
+    ]),
+    lt("village_snowy_house", &[
+        lp((3, 8), &[le(1, "minecraft:blue_ice"), le(4, "minecraft:snow"), le_c(10, "minecraft:potato", 1, 7), le_c(10, "minecraft:bread", 1, 4), le_c(10, "minecraft:beetroot_seeds", 1, 5), le(1, "minecraft:beetroot_soup"), le(1, "minecraft:furnace"), le_c(1, "minecraft:emerald", 1, 4), le_c(10, "minecraft:snowball", 1, 7), le_c(5, "minecraft:coal", 1, 4)]),
+    ]),
+    lt("village_taiga_house", &[
+        lp((3, 8), &[le_c(1, "minecraft:iron_nugget", 1, 5), le(2, "minecraft:fern"), le(2, "minecraft:large_fern"), le_c(10, "minecraft:potato", 1, 7), le_c(10, "minecraft:bread", 1, 4), le_c(5, "minecraft:pumpkin_seeds", 1, 5), le(1, "minecraft:pumpkin_pie"), le_c(2, "minecraft:emerald", 1, 4), le_c(5, "minecraft:spruce_sapling", 1, 5), le(1, "minecraft:spruce_sign"), le_c(10, "minecraft:spruce_log", 1, 5)]),
+    ]),
+    lt("village_tannery", &[
+        lp((1, 5), &[le_c(1, "minecraft:leather", 1, 3), le(2, "minecraft:leather_chestplate"), le(2, "minecraft:leather_boots"), le(2, "minecraft:leather_helmet"), le_c(5, "minecraft:bread", 1, 4), le(2, "minecraft:leather_leggings"), le(1, "minecraft:saddle"), le_c(1, "minecraft:emerald", 1, 4)]),
+    ]),
+    lt("village_temple", &[
+        lp((3, 8), &[le_c(2, "minecraft:redstone", 1, 4), le_c(7, "minecraft:bread", 1, 4), le_c(7, "minecraft:rotten_flesh", 1, 4), le_c(1, "minecraft:lapis_lazuli", 1, 4), le_c(1, "minecraft:gold_ingot", 1, 4), le_c(1, "minecraft:emerald", 1, 4)]),
+    ]),
+    lt("village_toolsmith", &[
+        lp((3, 8), &[le_c(1, "minecraft:diamond", 1, 3), le_c(5, "minecraft:iron_ingot", 1, 5), le_c(1, "minecraft:gold_ingot", 1, 3), le_c(15, "minecraft:bread", 1, 3), le(5, "minecraft:iron_pickaxe"), le_c(1, "minecraft:coal", 1, 3), le_c(20, "minecraft:stick", 1, 3), le(5, "minecraft:iron_shovel")]),
+    ]),
+    lt("village_weaponsmith", &[
+        lp((3, 8), &[le_c(3, "minecraft:diamond", 1, 3), le_c(10, "minecraft:iron_ingot", 1, 5), le_c(5, "minecraft:gold_ingot", 1, 3), le_c(15, "minecraft:bread", 1, 3), le_c(15, "minecraft:apple", 1, 3), le(5, "minecraft:iron_pickaxe"), le(5, "minecraft:iron_sword"), le(5, "minecraft:iron_chestplate"), le(5, "minecraft:iron_helmet"), le(5, "minecraft:iron_leggings"), le(5, "minecraft:iron_boots"), le_c(5, "minecraft:obsidian", 3, 7), le_c(5, "minecraft:oak_sapling", 3, 7), le(3, "minecraft:saddle"), le(1, "minecraft:iron_horse_armor"), le(1, "minecraft:golden_horse_armor"), le(1, "minecraft:diamond_horse_armor")]),
+    ]),
+    lt("trail_ruins_common", &[
+        lp((1, 1), &[le(2, "minecraft:emerald"), le(2, "minecraft:wheat"), le(2, "minecraft:wooden_hoe"), le(2, "minecraft:clay"), le(2, "minecraft:brick"), le(2, "minecraft:yellow_dye"), le(2, "minecraft:blue_dye"), le(2, "minecraft:light_blue_dye"), le(2, "minecraft:white_dye"), le(2, "minecraft:orange_dye"), le(2, "minecraft:red_candle"), le(2, "minecraft:green_candle"), le(2, "minecraft:purple_candle"), le(2, "minecraft:brown_candle"), le(1, "minecraft:magenta_stained_glass_pane"), le(1, "minecraft:pink_stained_glass_pane"), le(1, "minecraft:blue_stained_glass_pane"), le(1, "minecraft:light_blue_stained_glass_pane"), le(1, "minecraft:red_stained_glass_pane"), le(1, "minecraft:yellow_stained_glass_pane"), le(1, "minecraft:purple_stained_glass_pane"), le(1, "minecraft:spruce_hanging_sign"), le(1, "minecraft:oak_hanging_sign"), le(1, "minecraft:gold_nugget"), le(1, "minecraft:coal"), le(1, "minecraft:wheat_seeds"), le(1, "minecraft:beetroot_seeds"), le(1, "minecraft:deadbush"), le(1, "minecraft:flower_pot"), le(1, "minecraft:string"), le(1, "minecraft:lead")]),
+    ]),
+    lt("trail_ruins_rare", &[
+        lp((1, 1), &[le(1, "minecraft:howl_pottery_sherd"), le(1, "minecraft:sheaf_pottery_sherd"), le(1, "minecraft:heart_pottery_sherd"), le(1, "minecraft:heartbreak_pottery_sherd"), le(1, "minecraft:friend_pottery_sherd"), le(1, "minecraft:danger_pottery_sherd"), le(1, "minecraft:burn_pottery_sherd"), le(1, "minecraft:wayfinder_armor_trim_smithing_template"), le(1, "minecraft:raiser_armor_trim_smithing_template"), le(1, "minecraft:shaper_armor_trim_smithing_template"), le(1, "minecraft:host_armor_trim_smithing_template"), le(1, "minecraft:music_disc_relic")]),
+    ]),
+    lt("ocean_ruin_warm", &[
+        lp((1, 1), &[le(1, "minecraft:snort_pottery_sherd"), le(1, "minecraft:angler_pottery_sherd"), le(1, "minecraft:shelter_pottery_sherd"), le(1, "minecraft:iron_axe"), le(2, "minecraft:emerald"), le(2, "minecraft:wheat"), le(2, "minecraft:wooden_hoe"), le(2, "minecraft:coal"), le(2, "minecraft:gold_nugget"), le(1, "minecraft:sniffer_egg")]),
+    ]),
+    lt("ocean_ruin_cold", &[
+        lp((1, 1), &[le(1, "minecraft:explorer_pottery_sherd"), le(1, "minecraft:mourner_pottery_sherd"), le(1, "minecraft:plenty_pottery_sherd"), le(1, "minecraft:blade_pottery_sherd"), le(1, "minecraft:iron_axe"), le(2, "minecraft:emerald"), le(2, "minecraft:wheat"), le(2, "minecraft:wooden_hoe"), le(2, "minecraft:coal"), le(2, "minecraft:gold_nugget")]),
+    ]),
+    lt("simple_dungeon", &[
+        lp((3, 6), &[le_c(10, "minecraft:iron_ingot", 1, 4), le(2, "minecraft:golden_apple"), le_c(10, "minecraft:bone", 1, 6), le_c(10, "minecraft:string", 1, 6), le_c(10, "minecraft:gunpowder", 1, 4), le_c(10, "minecraft:wheat", 1, 4), le(10, "minecraft:bucket"), le(5, "minecraft:name_tag"), le(5, "minecraft:saddle"), le_c(10, "minecraft:redstone", 1, 4), le_c(10, "minecraft:coal", 1, 4), le_c(10, "minecraft:bread", 1, 2)]),
+    ]),
+    lt("desert_pyramid", &[
+        lp((3, 6), &[le_c(5, "minecraft:diamond", 1, 2), le_c(15, "minecraft:gold_ingot", 1, 7), le_c(10, "minecraft:emerald", 1, 3), le_c(25, "minecraft:bone", 1, 6), le_c(25, "minecraft:rotten_flesh", 1, 6), le_c(10, "minecraft:tnt", 1, 2), le_c(15, "minecraft:iron_ingot", 1, 5), le(5, "minecraft:golden_apple"), le(1, "minecraft:enchanted_golden_apple")]),
+    ]),
+    lt("jungle_temple", &[
+        lp((3, 6), &[le_c(10, "minecraft:emerald", 1, 3), le_c(10, "minecraft:iron_ingot", 1, 6), le_c(10, "minecraft:gold_ingot", 1, 5), le_c(10, "minecraft:bamboo", 1, 4), le_c(5, "minecraft:diamond", 1, 2), le_c(10, "minecraft:bone", 1, 6), le_c(10, "minecraft:rotten_flesh", 1, 6)]),
+    ]),
+    lt("shipwreck", &[
+        lp((3, 6), &[le_c(10, "minecraft:iron_ingot", 1, 5), le_c(10, "minecraft:gold_ingot", 1, 4), le_c(10, "minecraft:emerald", 1, 3), le_c(10, "minecraft:paper", 1, 4), le_c(10, "minecraft:cooked_cod", 1, 4), le_c(10, "minecraft:cooked_salmon", 1, 4), le(5, "minecraft:empty_map"), le(5, "minecraft:compass")]),
+    ]),
+    lt("village", &[
+        lp((3, 6), &[le_c(10, "minecraft:bread", 1, 4), le_c(10, "minecraft:apple", 1, 3), le_c(5, "minecraft:iron_ingot", 1, 2), le(5, "minecraft:emerald"), le_c(10, "minecraft:oak_sapling", 1, 2), le_c(10, "minecraft:potato", 1, 4), le_c(10, "minecraft:carrot", 1, 4), le_c(10, "minecraft:wheat", 1, 4)]),
+    ]),
+    lt("stronghold", &[
+        lp((3, 6), &[le_c(10, "minecraft:ender_pearl", 1, 2), le_c(10, "minecraft:iron_ingot", 1, 5), le_c(10, "minecraft:gold_ingot", 1, 3), le_c(10, "minecraft:book", 1, 3), le_c(10, "minecraft:redstone", 1, 4), le_c(5, "minecraft:diamond", 1, 2), le_c(10, "minecraft:bread", 1, 3)]),
+    ]),
+    lt("end_city", &[
+        lp((3, 6), &[le_c(10, "minecraft:diamond", 1, 4), le_c(10, "minecraft:iron_ingot", 1, 8), le_c(10, "minecraft:gold_ingot", 1, 7), le_c(10, "minecraft:emerald", 1, 3), le(5, "minecraft:shulker_shell"), le_c(10, "minecraft:beetroot_seeds", 1, 4)]),
+    ]),
+    lt("ancient_city", &[
+        lp((3, 6), &[le_c(10, "minecraft:echo_shard", 1, 3), le(5, "minecraft:diamond_hoe"), le(5, "minecraft:enchanted_golden_apple"), le_c(10, "minecraft:sculk", 1, 6), le_c(10, "minecraft:coal", 1, 8), le_c(10, "minecraft:experience_bottle", 1, 3)]),
+    ]),
+    lt("mineshaft", &[
+        lp((3, 6), &[le_c(10, "minecraft:iron_ingot", 1, 5), le_c(10, "minecraft:gold_ingot", 1, 3), le_c(10, "minecraft:coal", 1, 6), le_c(10, "minecraft:torch", 1, 8), le_c(10, "minecraft:rail", 1, 8), le_c(10, "minecraft:lapis_lazuli", 1, 4), le_c(5, "minecraft:diamond", 1, 2)]),
+    ]),
+    lt("nether_fortress", &[
+        lp((3, 6), &[le_c(15, "minecraft:gold_ingot", 1, 3), le_c(10, "minecraft:iron_ingot", 1, 5), le_c(10, "minecraft:flint", 1, 5), le_c(10, "minecraft:obsidian", 1, 4), le_c(5, "minecraft:diamond", 1, 3), le(10, "minecraft:saddle"), le(5, "minecraft:golden_horse_armor")]),
+    ]),
+    lt("bastion", &[
+        lp((3, 6), &[le_c(10, "minecraft:gold_ingot", 1, 6), le_c(10, "minecraft:iron_ingot", 1, 6), le_c(10, "minecraft:obsidian", 1, 4), le_c(10, "minecraft:crying_obsidian", 1, 3), le_c(10, "minecraft:golden_carrot", 1, 4), le(5, "minecraft:ancient_debris")]),
+    ]),
+    // Spawn bonus chest: Bedrock vanilla behavior-pack
+    // table (Microsoft Learn vanillabehaviorpack_snippets
+    // loot_tables/chests/spawn_bonus_chest), 14 pools x
+    // rolls 1. Legacy ids mapped to modern registry ids:
+    // planks->oak_planks, log2 data 0/1 -> acacia/dark_oak
+    // log, log data 0..3 -> oak/spruce/birch/jungle log,
+    // sapling data 0..5 -> oak/spruce/birch/jungle(w4)/
+    // acacia/dark_oak sapling, dye data 3 -> cocoa_beans.
+    lt("spawn_bonus_chest", &[
+        lp((1, 1), &[le(1, "minecraft:stone_axe"), le(3, "minecraft:wooden_axe")]),
+        lp((1, 1), &[le(1, "minecraft:stone_pickaxe"), le(3, "minecraft:wooden_pickaxe")]),
+        lp((1, 1), &[le_c(1, "minecraft:apple", 1, 2)]),
+        lp((1, 1), &[le_c(1, "minecraft:bread", 1, 2)]),
+        lp((1, 1), &[le_c(1, "minecraft:salmon", 1, 2)]),
+        lp((1, 1), &[le_c(1, "minecraft:stick", 1, 12)]),
+        lp((1, 1), &[le_c(1, "minecraft:oak_planks", 1, 12)]),
+        lp((1, 1), &[le_c(1, "minecraft:acacia_log", 1, 3), le_c(1, "minecraft:dark_oak_log", 1, 3), le_c(1, "minecraft:mangrove_log", 1, 3)]),
+        lp((1, 1), &[le_c(1, "minecraft:oak_log", 1, 3), le_c(1, "minecraft:spruce_log", 1, 3), le_c(1, "minecraft:birch_log", 1, 3), le_c(1, "minecraft:jungle_log", 1, 3)]),
+        lp((1, 1), &[le_c(3, "minecraft:potato", 1, 2), le_c(3, "minecraft:carrot", 1, 2)]),
+        lp((1, 1), &[le_c(2, "minecraft:oak_sapling", 4, 4), le_c(2, "minecraft:spruce_sapling", 4, 4), le_c(2, "minecraft:birch_sapling", 4, 4), le_c(4, "minecraft:jungle_sapling", 4, 4), le_c(2, "minecraft:acacia_sapling", 4, 4), le_c(2, "minecraft:dark_oak_sapling", 4, 4)]),
+        lp((1, 1), &[le_c(3, "minecraft:melon_seeds", 1, 2), le_c(3, "minecraft:pumpkin_seeds", 1, 2), le_c(3, "minecraft:beetroot_seeds", 1, 2)]),
+        lp((1, 1), &[le_c(3, "minecraft:cactus", 1, 2), le_c(2, "minecraft:cocoa_beans", 1, 2)]),
+        lp((1, 1), &[le_c(2, "minecraft:brown_mushroom", 1, 2)]),
+    ]),
+];
+
+pub fn loot_table_def(name: &str) -> Option<&'static LootTableDef> {
+    REAL_LOOT_TABLES.iter().find(|t| t.name == name)
+}
+
+fn roll_loot_def(def: &LootTableDef, rng: &mut PyRandom,
+                 out: &mut Vec<RolledLoot>, depth: u32) {
+    if depth > 8 {
+        return; // sub-table graph is acyclic; belt and braces
+    }
+    for pool in def.pools {
+        let rolls = rng.randint(pool.rolls.0 as i32,
+                                pool.rolls.1 as i32);
+        let total: u32 = pool.entries.iter().map(|e| e.weight).sum();
+        if total == 0 {
+            continue;
+        }
+        for _ in 0..rolls.max(0) {
+            // live48::weighted (vendored Horizon WeightedList
+            // choice) owns the cumulative walk; the caller
+            // keeps its exact PyRandom draw (randint 1..=total,
+            // handed over as the 0-based draw pick - 1), so
+            // stream and draw count are unchanged and
+            // zero-weight entries are never picked, as before.
+            // None (pool total over i32::MAX, where the old
+            // `total as i32` bound already wrapped) keeps the
+            // last-entry default; no current pool is near it.
+            let pick = rng.randint(1, total as i32);
+            let entry = crate::live48::weighted::
+                pick_index_with_u32(
+                    pool.entries.len(),
+                    |i| pool.entries[i].weight,
+                    (pick - 1) as u32,
+                )
+                .map(|i| &pool.entries[i])
+                .unwrap_or(&pool.entries[pool.entries.len() - 1]);
+            if entry.item.is_empty() {
+                continue; // empty entry: no stack
+            }
+            if let Some(sub) = entry.item.strip_prefix('@') {
+                if let Some(sub_def) = loot_table_def(sub) {
+                    roll_loot_def(sub_def, rng, out, depth + 1);
+                }
+                continue;
+            }
+            let meta = match entry.meta {
+                -1 => rng.randint(0, 4), // ominous amplifier
+                -3 => rng.randint(0, 3), // goat horn data
+                m => m,
+            };
+            let count =
+                rng.randint(entry.count.0, entry.count.1);
+            // set_damage: one extra deterministic draw, only
+            // for flagged entries, after the count draw.
+            // Same (table, seed) still rolls identically;
+            // stacks after a flagged pick in tables that
+            // have one (trial rare/supply) differ from the
+            // pre-intent roll -- unopened chests only, no
+            // saved-contents promise (spec section 2.4).
+            let damage =
+                if entry.flags & LOOT_SET_DAMAGE != 0 {
+                    let (lo, hi) = entry.damage_permille;
+                    Some(LootDamage {
+                        remaining_permille:
+                            rng.randint(lo, hi).clamp(0, 1000),
+                    })
+                } else {
+                    None
+                };
+            // exploration_map: target intent only; the
+            // destination needs world access this API does
+            // not have, so it stays unresolved for the
+            // caller (see LootMapTarget) -- never invented.
+            let map = entry.map_target.map(|target| {
+                LootExplorationMap { target,
+                                     destination: None }
+            });
+            out.push(RolledLoot {
+                item: entry.item,
+                count,
+                meta,
+                flags: entry.flags,
+                ench_levels: entry.ench_levels,
+                damage,
+                map,
+            });
+        }
+    }
+}
+
+/// Roll any emitted/stored id (or definition key) with a live
+/// RNG stream. `None` only for a genuinely unknown id.
+/// This (with `roll_real_loot_table`) is the delegation entry
+/// point containers/server/`commands::roll_loot` call;
+/// they must not duplicate `REAL_LOOT_TABLES` or
+/// `loot_definition_key`. Live callers since the dedupe
+/// (Telegram 2050/2060): containers `fill_loot` (via the
+/// seeded wrapper) and `commands::roll_loot`; vault/trial
+/// rolls below use this RNG form directly. Rolled map /
+/// damage intent rides in `RolledLoot.map` / `.damage`;
+/// adapters not reading those fields drop the effect
+/// (flagged in the loot-section header), not the intent.
+pub fn roll_real_loot_table_rng(table: &str, rng: &mut PyRandom)
+    -> Option<Vec<RolledLoot>>
+{
+    let def = loot_table_def(loot_definition_key(table)?)?;
+    let mut out = Vec::new();
+    roll_loot_def(def, rng, &mut out, 0);
+    Some(out)
+}
+
+/// Deterministic seeded roll (chest fill / brush payout):
+/// same (table, seed) -> same stacks, including rolled
+/// set-damage permille. Archaeology tables return exactly
+/// one stack. Delegation entry point for containers/
+/// server (single owner, see loot-section contract);
+/// containers `fill_loot` -> `roll_loot_table` rolls
+/// through here on the live chest path since the dedupe
+/// (Telegram 2050/2060), as does `commands::roll_loot`.
+/// Not build-/phone-verified by this lane (no cargo).
+pub fn roll_real_loot_table(table: &str, seed: i64)
+    -> Option<Vec<RolledLoot>>
+{
+    let mut rng = PyRandom::new(
+        (seed as u64) ^ 0x9E37_79B9_7F4A_7C15);
+    roll_real_loot_table_rng(table, &mut rng)
+}
+
+// ---------------------------------------------------------------------------
+// Spawn bonus chest production caller (live48 bonus_chest).
+// Structures owns loot (above), so the caller that pairs
+// Horizon's placement with the loot record lives here; the
+// search/stamp itself is Horizon's, via live48. Gate:
+// option enabled AND fresh world, checked before any
+// placement work; a placed chest without its loot
+// assignment is an error, never a silent empty chest.
+// Wave-4 snapshot: server.rs now calls this in production
+// and config carries the option; LevelSettings bool,
+// stamp-through-edit-overlay, store-loot-exactly-once and
+// the persisted "placed" fact are that lane's claims,
+// not verified here (no cargo, no phone test).
+// ---------------------------------------------------------------------------
+
+pub use crate::live48::bonus_chest::{
+    BonusChestOutcome, BONUS_CHEST_BLOCK,
+    BONUS_CHEST_LOOT_TABLE, BONUS_CHEST_TORCH_BLOCK,
+};
+
+/// One gated bonus-chest placement: Horizon's outcome plus
+/// the loot record to materialise for its chest (`None`
+/// only when Horizon placed nothing).
+#[derive(Clone, Debug, PartialEq)]
+pub struct BonusChestPlacement {
+    pub outcome: BonusChestOutcome,
+    pub loot: Option<LootRecord>,
+}
+
+/// Production caller for `live48::bonus_chest`, gated on
+/// the world-creation option and a fresh world: either gate
+/// off returns `Ok(None)` and draws no RNG. `spawn_origin`
+/// is the world spawn block (only its chunk matters to
+/// Horizon); `block` answers existing-block names for that
+/// chunk plus the torch ring (`None` = air), `height` is
+/// the optional first-air-y column function (server maps
+/// `surface_height + 1`; see live48 header). The RNG stream
+/// is seed-derived (`world_seed ^ 0xB04C_4E57`, the live48
+/// header's integrator salt) so a world is deterministic;
+/// vanilla draws from the worldgen stream, which this
+/// server does not have at world creation. A placed chest
+/// without Horizon's loot assignment is an error, never a
+/// silently empty chest.
+pub fn place_bonus_chest_if_enabled(
+    enabled: bool,
+    fresh_world: bool,
+    spawn_origin: (i32, i32, i32),
+    world_seed: i64,
+    block: &dyn Fn(i32, i32, i32) -> Option<&'static str>,
+    height: Option<&dyn Fn(i32, i32) -> i32>,
+) -> Result<Option<BonusChestPlacement>, String> {
+    if !enabled || !fresh_world {
+        return Ok(None);
+    }
+    let mut rng = crate::features::LegacyRandom::new(
+        world_seed ^ 0xB04C_4E57);
+    let outcome = crate::live48::bonus_chest::
+        place_bonus_chest_with(
+            spawn_origin, &mut rng, block, height)?;
+    if !outcome.placed {
+        return Ok(Some(BonusChestPlacement {
+            outcome, loot: None }));
+    }
+    if outcome.loot_table.as_deref()
+        != Some(BONUS_CHEST_LOOT_TABLE)
+        || outcome.loot_seed.is_none()
+    {
+        return Err(format!(
+            "bonus chest placed at {:?} without loot \
+             assignment (table {:?}, seed {:?})",
+            outcome.chest, outcome.loot_table,
+            outcome.loot_seed));
+    }
+    // Safe now that spawn_bonus_chest is in
+    // ALL_EMITTED_LOOT_IDS / loot_definition_key /
+    // REAL_LOOT_TABLES: LootRecord::new's debug assert
+    // holds and the stored assignment rolls the real
+    // Bedrock table through roll_real_loot_table.
+    let loot = outcome.loot_record();
+    Ok(Some(BonusChestPlacement { outcome, loot }))
 }
 
 /// Mob a generated spawner spawns, by structure/template context.
@@ -1669,133 +5307,78 @@ pub fn spawner_mob_for(context: &str, pos: BlockPos3) -> &'static str {
 // LGPL-3.0-or-later, Bedrock values win)
 // ---------------------------------------------------------------------------
 
-/// One rolled loot stack: (item, count, meta/aux). Meta carries
-/// ominous-bottle level (0..4 = I..V) and potion aux where the
-/// table needs it; enchanted gear rolls carry the plain item and
-/// the server applies a random enchant (documented limit, same
-/// as villager enchanted offers).
-pub type LootStack = (&'static str, i32, i32);
-
 fn roll_weighted<'a>(
     rng: &mut PyRandom,
     table: &'a [(i32, &'static str, i32, i32, i32)],
 ) -> LootStack {
     // (weight, item, min, max, meta); meta -1 = roll in caller.
+    // live48::weighted (vendored Horizon WeightedList choice)
+    // owns the cumulative walk; the caller keeps its exact
+    // PyRandom draw (randint 1..=total.max(1), handed over
+    // 0-based), so stream and draw count are unchanged, and
+    // the count draw still happens only on a picked entry.
+    // None keeps the old last-entry fallback (no count draw),
+    // now also covering negative weights / totals the
+    // vendored list rejects; an empty table, which panicked
+    // at `table[table.len() - 1]` before, yields the empty
+    // stack -- no production caller passes one (both tables
+    // are non-empty constants).
     let total: i32 = table.iter().map(|e| e.0).sum();
-    let mut roll = rng.randint(1, total.max(1));
-    for entry in table {
-        roll -= entry.0;
-        if roll <= 0 {
-            return (entry.1, rng.randint(entry.2, entry.3), entry.4);
+    let draw = rng.randint(1, total.max(1)) - 1;
+    match crate::live48::weighted::pick_index_with(
+        table.len(), |i| table[i].0, draw)
+    {
+        Some(i) => {
+            let entry = &table[i];
+            (entry.1, rng.randint(entry.2, entry.3), entry.4)
         }
+        None => match table.last() {
+            Some(last) => (last.1, last.2, last.4),
+            None => ("", 0, 0),
+        },
     }
-    let last = table[table.len() - 1];
-    (last.1, last.2, last.4)
 }
 
-/// Vault loot, Bedrock 1.21.50: 2-5 stacks. Unique pool first
-/// (25% normal / 75% ominous, one roll), rare pool (Bedrock
-/// 20% normal — Java is 80%, do not "fix" this — / 80%
-/// ominous), common pool fills the rest (1-3 rolls, 4 when
-/// neither other pool fired). Heavy core is unique-pool weight
-/// 3/40 of the 75% ominous unique roll = 7.5% per ominous
-/// vault, its only survival source (mace = heavy core +
-/// breeze rod).
+/// Vault loot = the trial-chambers reward definition in
+/// `REAL_LOOT_TABLES` (BDS JSON, spec 3.6; supervisor: JSON
+/// wins, private copy deleted). Pools: A common/rare pick
+/// (rare 20% normal / 80% ominous), B 1-3 common, C unique
+/// ALWAYS rolled -> 3-5 stacks. Heavy core = ominous unique
+/// w1/10 = 10% per ominous vault; trident = normal unique
+/// w1/12 = ~8.3% per normal vault. One definition; chest
+/// fill reaches the same definition via containers'
+/// `roll_real_loot_table` delegation since the dedupe
+/// (Telegram 2050/2060). Flagged: this legacy entry point
+/// returns bare `LootStack` tuples, dropping enchant/map/
+/// damage intent for any caller that still uses it.
+/// `VaultState` no longer does (2026-12-16): unlock fills
+/// the eject queue from [`roll_vault_loot_rolled`] and
+/// intent survives until drain; only the legacy
+/// `VaultState::tick_eject` tuple drain still drops it,
+/// pending the server caller migrating to
+/// `tick_eject_rolled` + `check_materialised`.
 pub fn roll_vault_loot(rng: &mut PyRandom, ominous: bool)
     -> Vec<LootStack>
 {
-    const COMMON: &[(i32, &str, i32, i32, i32)] = &[
-        (10, "minecraft:emerald", 2, 4, 0),
-        (10, "minecraft:wind_charge", 1, 3, 0),
-        (10, "minecraft:arrow", 2, 8, 0),
-        (10, "minecraft:iron_ingot", 1, 4, 0),
-        (10, "minecraft:honey_bottle", 1, 1, 0),
-    ];
-    const RARE: &[(i32, &str, i32, i32, i32)] = &[
-        (10, "minecraft:ominous_bottle", 1, 1, -1),
-        (10, "minecraft:emerald", 2, 4, 0),
-        (10, "minecraft:wind_charge", 4, 8, 0),
-        (5, "minecraft:iron_axe", 1, 1, 0),
-        (5, "minecraft:iron_chestplate", 1, 1, 0),
-        (5, "minecraft:crossbow", 1, 1, 0),
-        (5, "minecraft:diamond_axe", 1, 1, 0),
-        (5, "minecraft:diamond_chestplate", 1, 1, 0),
-        (3, "minecraft:book", 1, 1, 0),
-        (2, "minecraft:golden_apple", 1, 1, 0),
-        (2, "minecraft:trident", 1, 1, 0),
-    ];
-    const UNIQUE: &[(i32, &str, i32, i32, i32)] = &[
-        (10, "minecraft:golden_apple", 1, 1, 0),
-        (10, "minecraft:bolt_armor_trim_smithing_template", 1, 1, 0),
-        (5, "minecraft:guster_banner_pattern", 1, 1, 0),
-        (5, "minecraft:music_disc_precipice", 1, 1, 0),
-    ];
-    const O_COMMON: &[(i32, &str, i32, i32, i32)] = &[
-        (10, "minecraft:emerald", 4, 10, 0),
-        (10, "minecraft:wind_charge", 8, 12, 0),
-        (10, "minecraft:arrow", 4, 12, 0),
-        (5, "minecraft:iron_block", 1, 1, 0),
-        (5, "minecraft:golden_carrot", 1, 2, 0),
-    ];
-    const O_RARE: &[(i32, &str, i32, i32, i32)] = &[
-        (10, "minecraft:ominous_bottle", 1, 1, -2),
-        (10, "minecraft:diamond", 2, 3, 0),
-        (10, "minecraft:emerald_block", 1, 1, 0),
-        (5, "minecraft:diamond_axe", 1, 1, 0),
-        (5, "minecraft:diamond_chestplate", 1, 1, 0),
-        (5, "minecraft:crossbow", 1, 1, 0),
-        (3, "minecraft:book", 1, 1, 0),
-        (2, "minecraft:golden_apple", 1, 1, 0),
-    ];
-    // Unique ominous, total weight 40: heavy core 3/40.
-    const O_UNIQUE: &[(i32, &str, i32, i32, i32)] = &[
-        (12, "minecraft:flow_armor_trim_smithing_template", 1, 1, 0),
-        (12, "minecraft:enchanted_golden_apple", 1, 1, 0),
-        (8, "minecraft:flow_banner_pattern", 1, 1, 0),
-        (3, "minecraft:heavy_core", 1, 1, 0),
-        (3, "minecraft:music_disc_creator", 1, 1, 0),
-        (2, "minecraft:diamond_block", 1, 1, 0),
-    ];
-    let mut out: Vec<LootStack> = Vec::new();
-    let unique_chance = if ominous { 0.75 } else { 0.25 };
-    let rare_chance = if ominous { 0.80 } else { 0.20 };
-    let mut pools_fired = 0;
-    if rng.random() < unique_chance {
-        pools_fired += 1;
-        out.push(roll_weighted(
-            rng, if ominous { O_UNIQUE } else { UNIQUE }));
-    }
-    if rng.random() < rare_chance {
-        pools_fired += 1;
-        let mut stack = roll_weighted(
-            rng, if ominous { O_RARE } else { RARE });
-        // Ominous bottle level: I-II normal, III-V ominous.
-        if stack.2 == -1 {
-            stack.2 = rng.randint(0, 1);
-        } else if stack.2 == -2 {
-            stack.2 = rng.randint(2, 4);
-        }
-        out.push(stack);
-    }
-    // Common fills to 2-5 stacks total.
-    let common_rolls = if pools_fired == 0 {
-        4
-    } else {
-        rng.randint(1, 3)
-    };
-    for _ in 0..common_rolls {
-        if out.len() >= 5 {
-            break;
-        }
-        out.push(roll_weighted(
-            rng, if ominous { O_COMMON } else { COMMON }));
-    }
-    while out.len() < 2 {
-        out.push(roll_weighted(
-            rng, if ominous { O_COMMON } else { COMMON }));
-    }
-    out.truncate(5);
-    out
+    roll_vault_loot_rolled(rng, ominous)
+        .iter().map(|r| r.stack()).collect()
+}
+
+/// Vault loot with intent preserved (wave 5): same
+/// definitions and RNG stream as [`roll_vault_loot`], but
+/// each stack keeps its `RolledLoot` materialisation
+/// checklist. `VaultState::try_unlock` consumes this
+/// (2026-12-16) and the queue preserves intent until
+/// drain; the remaining gap is the server drain still
+/// using legacy tuple `tick_eject` -- flagged, not
+/// vanilla, until it migrates to `tick_eject_rolled`.
+pub fn roll_vault_loot_rolled(
+    rng: &mut PyRandom, ominous: bool,
+) -> Vec<RolledLoot> {
+    roll_real_loot_table_rng(
+        if ominous { "trial_chambers/reward_ominous" }
+        else { "trial_chambers/reward" }, rng)
+        .unwrap_or_default()
 }
 
 /// Trial-spawner reward for ONE detected player. The key roll
@@ -1829,38 +5412,17 @@ pub fn roll_trial_reward(rng: &mut PyRandom, ominous: bool,
                   if ominous { O_CONSUMABLES } else { CONSUMABLES })
 }
 
-/// Supply/intersection chest + corridor dispenser loot for the
-/// procedural chamber (keys also occur in entrance chests /
-/// pots in vanilla; a small key chance keeps a chamber
-/// self-contained even if a spawner reward roll fails).
+/// Supply chest / dispenser loot: the real Bedrock tables
+/// (`trial_chambers/supply`, `trial_chambers/chamber`), not a
+/// private approximation. Keys come from trial-spawner reward
+/// rolls (`roll_trial_reward`), as in vanilla.
 pub fn roll_trial_chest_loot(rng: &mut PyRandom,
                              dispenser: bool) -> Vec<LootStack> {
-    if dispenser {
-        return vec![roll_weighted(rng, &[
-            (10, "minecraft:arrow", 4, 8, 0),
-            (5, "minecraft:fire_charge", 1, 3, 0),
-            (5, "minecraft:wind_charge", 1, 2, 0),
-        ])];
-    }
-    let mut out = Vec::new();
-    for _ in 0..rng.randint(3, 6) {
-        let mut stack = roll_weighted(rng, &[
-            (10, "minecraft:arrow", 2, 8, 0),
-            (10, "minecraft:emerald", 1, 3, 0),
-            (8, "minecraft:iron_ingot", 1, 4, 0),
-            (8, "minecraft:bread", 1, 3, 0),
-            (6, "minecraft:copper_ingot", 2, 6, 0),
-            (6, "minecraft:wind_charge", 1, 3, 0),
-            (4, "minecraft:ominous_bottle", 1, 1, -1),
-            (3, "minecraft:trial_key", 1, 1, 0),
-            (2, "minecraft:golden_apple", 1, 1, 0),
-        ]);
-        if stack.2 == -1 {
-            stack.2 = rng.randint(0, 1);
-        }
-        out.push(stack);
-    }
-    out
+    roll_real_loot_table_rng(
+        if dispenser { "trial_chambers/chamber" }
+        else { "trial_chambers/supply" }, rng)
+        .unwrap_or_default()
+        .iter().map(|r| r.stack()).collect()
 }
 
 /// Trial spawner block state (Bedrock `trial_spawner_state`
@@ -2076,9 +5638,17 @@ impl TrialSpawnerState {
             return actions;
         }
         // Detection: survival/adventure, <=14 blocks, LOS.
+        // Range-membership, not `distance <= max` (the
+        // vault twin, `VaultState::try_unlock`): a
+        // negative distance is not a real measurement
+        // and passed the old `<=` guard, so a corrupt
+        // player view detected (and, below, ominous-
+        // converted) the spawner from anywhere; NaN
+        // already failed `<=` and still fails the range.
         let seen: Vec<&TrialPlayerView> = players.iter()
             .filter(|p| p.survival_like
-                    && p.distance <= TRIAL_DETECT_RANGE
+                    && (0.0..=TRIAL_DETECT_RANGE)
+                        .contains(&p.distance)
                     && p.line_of_sight)
             .collect();
         // Ominous conversion: a Trial-Omen (or Bad-Omen, which
@@ -2088,7 +5658,8 @@ impl TrialSpawnerState {
         if !self.ominous {
             let omen_player = players.iter().find(|p| {
                 p.survival_like
-                    && p.distance <= TRIAL_OMINOUS_RANGE
+                    && (0.0..=TRIAL_OMINOUS_RANGE)
+                        .contains(&p.distance)
                     && p.line_of_sight
                     && (p.trial_omen || p.bad_omen_level.is_some())
             });
@@ -2120,8 +5691,43 @@ impl TrialSpawnerState {
         }
         match self.phase {
             TrialPhase::Inactive => {
-                self.set_phase(TrialPhase::WaitingForPlayers,
-                               &mut actions);
+                // Peaceful/no-spawn pauses a trial, it does
+                // not restart it: a trial already in
+                // progress (players detected or mobs
+                // spawned) resumes Active with its
+                // detected/peak/total intact. Routing it
+                // through WaitingForPlayers instead
+                // half-reset the trial -- detected/peak
+                // were overwritten by whoever happened to
+                // be present while total_spawned survived
+                // -- so peaceful toggled during reward
+                // ejection refilled `detected` and ejected
+                // a second reward, and a smaller returning
+                // party shrank the wave target below what
+                // had already spawned. Only a spawner with
+                // no trial in progress waits for players.
+                if self.detected.is_empty()
+                    && self.total_spawned == 0
+                {
+                    self.set_phase(
+                        TrialPhase::WaitingForPlayers,
+                        &mut actions);
+                } else if self.total_spawned
+                    >= self.target_total()
+                    && self.current_mobs.is_empty()
+                {
+                    // All wave mobs already spawned and
+                    // gone: resume at reward ejection, not
+                    // Active (which would re-enter through
+                    // its completion check a tick later and
+                    // re-delay the eject).
+                    self.set_phase(
+                        TrialPhase::EjectingReward,
+                        &mut actions);
+                } else {
+                    self.set_phase(TrialPhase::Active,
+                                   &mut actions);
+                }
             }
             TrialPhase::WaitingForPlayers => {
                 if !seen.is_empty() {
@@ -2130,8 +5736,16 @@ impl TrialSpawnerState {
                     self.peak_players =
                         self.detected.len() as i32;
                     self.next_spawn_tick = now;
+                    // Saturating schedules throughout
+                    // tick, as in `VaultState`: a plain
+                    // `now + interval` panics in debug /
+                    // wraps negative in release near
+                    // `i64::MAX`, making the next spawn /
+                    // eject / cooldown deadline already
+                    // past instead of one interval out.
                     self.next_item_spawner_tick =
-                        now + TRIAL_ITEM_SPAWNER_INTERVAL;
+                        now.saturating_add(
+                            TRIAL_ITEM_SPAWNER_INTERVAL);
                     self.set_phase(TrialPhase::Active, &mut actions);
                     actions.push(TrialAction::Sound {
                         name: "block.trial_spawner.spawn_mob",
@@ -2155,7 +5769,8 @@ impl TrialSpawnerState {
                         < self.target_simultaneous()
                     && now >= self.next_spawn_tick
                 {
-                    self.next_spawn_tick = now + interval;
+                    self.next_spawn_tick =
+                        now.saturating_add(interval);
                     actions.push(TrialAction::SpawnMob {
                         mob: self.mob,
                         baby: self.category.baby(self.mob),
@@ -2170,7 +5785,8 @@ impl TrialSpawnerState {
                     && !self.detected.is_empty()
                 {
                     self.next_item_spawner_tick =
-                        now + TRIAL_ITEM_SPAWNER_INTERVAL;
+                        now.saturating_add(
+                            TRIAL_ITEM_SPAWNER_INTERVAL);
                     // Lingering potions of the 1.21 effects +
                     // projectiles (vanilla ominous item spawner).
                     let stack = roll_weighted(rng, &[
@@ -2192,7 +5808,8 @@ impl TrialSpawnerState {
                     && self.current_mobs.is_empty()
                 {
                     self.eject_at_tick =
-                        now + TRIAL_EJECT_DELAY_TICKS;
+                        now.saturating_add(
+                            TRIAL_EJECT_DELAY_TICKS);
                     self.set_phase(
                         TrialPhase::WaitingForRewardEjection,
                         &mut actions);
@@ -2222,14 +5839,16 @@ impl TrialSpawnerState {
                             name: "block.trial_spawner.eject_item",
                         });
                         self.eject_at_tick =
-                            now + TRIAL_EJECT_INTERVAL_TICKS;
+                            now.saturating_add(
+                                TRIAL_EJECT_INTERVAL_TICKS);
                     } else {
                         self.ominous = false;
                         self.total_spawned = 0;
                         self.peak_players = 0;
                         self.key_roll = None;
                         self.cooldown_ends_tick =
-                            now + TRIAL_COOLDOWN_TICKS;
+                            now.saturating_add(
+                                TRIAL_COOLDOWN_TICKS);
                         self.set_phase(TrialPhase::Cooldown,
                                        &mut actions);
                     }
@@ -2256,7 +5875,16 @@ pub struct VaultState {
     pub ominous: bool,
     pub unlocked_by: Vec<i64>,
     /// Ejection queue: one stack per second after unlocking.
-    pub eject_queue: Vec<LootStack>,
+    /// `RolledLoot`, not bare tuples (structures lane,
+    /// 2026-12-16; supervisor C2 structures fix list item
+    /// 5): enchant/map/damage intent survives in the queue
+    /// until drain instead of being tuple-ified away at
+    /// unlock. Server drain migrates one line to
+    /// `tick_eject_rolled` + `check_materialised`; the
+    /// legacy `tick_eject` tuple drain below is kept so
+    /// the current server caller compiles unchanged, and
+    /// it is the only remaining intent-drop point.
+    pub eject_queue: Vec<RolledLoot>,
     pub next_eject_tick: i64,
 }
 
@@ -2310,7 +5938,16 @@ impl VaultState {
                       has_trial_omen: bool, distance: f64,
                       now: i64, rng: &mut PyRandom) -> VaultUnlock
     {
-        if distance > VAULT_ACTIVATE_RANGE + 2.0 {
+        // Range-membership, not `distance > max`: a NaN
+        // distance (corrupt/hacked player position) makes
+        // every `>` comparison false, so the old guard let
+        // it through and the vault unlocked from anywhere;
+        // a negative distance is likewise not a real
+        // in-range measurement. Both are TooFar, and
+        // neither records the player nor queues loot.
+        if !(0.0..=VAULT_ACTIVATE_RANGE + 2.0)
+            .contains(&distance)
+        {
             return VaultUnlock::TooFar;
         }
         let want = if self.ominous {
@@ -2331,19 +5968,50 @@ impl VaultState {
         if self.unlocked_by.len() > VAULT_MAX_REMEMBERED {
             self.unlocked_by.remove(0);
         }
-        self.eject_queue = roll_vault_loot(rng, self.ominous);
-        self.next_eject_tick = now + VAULT_EJECT_INTERVAL_TICKS;
+        // A second eligible player may unlock while the
+        // first player's loot is still ejecting (one stack
+        // per second, 3-5 stacks): append behind the
+        // pending queue instead of replacing it, which
+        // silently destroyed the first player's paid-for
+        // loot, and keep the running eject schedule so
+        // their next stack is not postponed. Only an idle
+        // vault starts a fresh eject delay.
+        let was_idle = self.eject_queue.is_empty();
+        self.eject_queue
+            .extend(roll_vault_loot_rolled(rng, self.ominous));
+        if was_idle {
+            self.next_eject_tick =
+                now.saturating_add(VAULT_EJECT_INTERVAL_TICKS);
+        }
         VaultUnlock::Unlocked
     }
-    /// Next stack to eject, one per second.
-    pub fn tick_eject(&mut self, now: i64) -> Option<LootStack> {
+    /// Next stack to eject, one per second, intent
+    /// preserved. This is the drain vault eject must use;
+    /// the caller materialises enchant/map/damage intent
+    /// and proves it with `RolledLoot::check_materialised`.
+    pub fn tick_eject_rolled(&mut self, now: i64)
+        -> Option<RolledLoot>
+    {
         if self.eject_queue.is_empty()
             || now < self.next_eject_tick
         {
             return None;
         }
-        self.next_eject_tick = now + VAULT_EJECT_INTERVAL_TICKS;
+        // Saturating, like `try_unlock`'s idle-vault
+        // schedule: a plain `now + 20` panics in debug /
+        // wraps negative in release near `i64::MAX`,
+        // which would then eject the whole remaining
+        // queue at once instead of one stack per second.
+        self.next_eject_tick =
+            now.saturating_add(VAULT_EJECT_INTERVAL_TICKS);
         Some(self.eject_queue.remove(0))
+    }
+    /// Legacy tuple drain for the current server caller:
+    /// same timing/queue as `tick_eject_rolled`, but
+    /// tuple-ifies at drain, dropping intent there.
+    /// Migrate the caller, then delete this.
+    pub fn tick_eject(&mut self, now: i64) -> Option<LootStack> {
+        self.tick_eject_rolled(now).map(|r| r.stack())
     }
 }
 
@@ -2361,10 +6029,8 @@ pub enum CreakingHeartState {
 /// hearts in the overworld only.
 pub fn creaking_active(time_of_day: i32, thunder: bool,
                        overworld: bool) -> bool {
-    overworld
-        && (thunder
-            || (12_600..=23_400).contains(
-                &time_of_day.rem_euclid(24_000)))
+    horizon_world::level::bedrock_creaking_active(
+        overworld, time_of_day as i64, thunder)
 }
 
 pub fn creaking_heart_state(has_logs_both_ends: bool,
@@ -2384,18 +6050,23 @@ pub fn creaking_heart_state(has_logs_both_ends: bool,
 /// stripped variants — same axis as the heart, server checks
 /// `pillar_axis` equality).
 pub fn is_pale_oak_log(name: &str) -> bool {
-    matches!(short_name(name),
-        "pale_oak_log" | "pale_oak_wood"
-        | "stripped_pale_oak_log" | "stripped_pale_oak_wood")
+    horizon_world::level::bedrock_is_pale_oak_log(name)
 }
 
 /// Comparator output: 15 when the linked creaking is on the
 /// heart, scaling down to 0 at its 32-block leash limit.
+/// Range-membership, not `distance >= 32.0` (the trial/vault
+/// twins): a negative distance is not a real measurement
+/// and the old guard let it through, scaling the output
+/// past the comparator maximum of 15 (16 at -1 block, 30
+/// at -32, `i32::MAX` at negative infinity); NaN likewise
+/// yields no signal instead of relying on the float-to-int
+/// cast saturating to 0.
 pub fn creaking_comparator(distance: f64) -> i32 {
-    if distance >= 32.0 {
-        0
-    } else {
+    if (0.0..32.0).contains(&distance) {
         (15.0 * (1.0 - distance / 32.0)).ceil() as i32
+    } else {
+        0
     }
 }
 
@@ -2425,88 +6096,367 @@ pub fn eyeblossom_block(time_of_day: i32) -> &'static str {
     }
 }
 
-const BED_COLORS: [&str; 16] = [
-    "white", "orange", "magenta", "light_blue", "yellow", "lime",
-    "pink", "gray", "light_gray", "cyan", "purple", "blue", "brown",
-    "green", "red", "black",
-];
-
 fn color_prefix(short: &str, suffix: &str) -> Option<&'static str> {
     let base = short.strip_suffix(suffix)?;
-    BED_COLORS.iter().find(|c| **c == base).copied()
+    // Shared dye-colour table, same list/order the
+    // deleted local `BED_COLORS` carried (lane R43).
+    crate::crafting::COLORS.iter()
+        .find(|c| **c == base).copied()
+}
+
+/// Claim-once consumer for the loot/spawner records a
+/// jigsaw assembly declared (`jigsaw::assemble_output`):
+/// element-declared records and the template scan in
+/// [`record_template_block_claimed`] are alternative
+/// sources for the same cell, so each cell is claimed
+/// exactly once, by whichever source the stamp proves.
+///
+/// A pending assembly record is emitted only when a
+/// matching container/spawner block is actually stamped
+/// at its cell: a rotted/skipped/out-of-bounds block
+/// leaves no phantom record, and a block terrain
+/// gravity or a processor moved off the declared cell
+/// falls back to the scan at its stamped position
+/// (still exactly one record). Once claimed, the cell
+/// stays claimed, so re-stamping the same piece
+/// (village rigid pieces stamp twice) emits neither
+/// the assembly record nor the scan again. Loot and
+/// spawner claims are independent: a pending loot
+/// record at a spawner cell neither consumes nor
+/// suppresses the spawner, and vice versa. Loot
+/// identity is `(pos, archaeology)`, as in
+/// [`StructureRecords::loot_positions`]: a pending
+/// archaeology record neither wins nor suppresses a
+/// container stamp at its cell, and vice versa.
+/// Pending records that never stamp are dropped with
+/// the claims, never emitted blind.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AssemblyRecordClaims {
+    loot: Vec<crate::jigsaw::AssemblyLootRecord>,
+    spawners: Vec<crate::jigsaw::AssemblySpawnerRecord>,
+    claimed_loot: Vec<(BlockPos3, bool)>,
+    claimed_spawners: Vec<BlockPos3>,
+    shifted_pieces: Vec<usize>,
+}
+
+/// Outcome of claiming one cell (see
+/// [`AssemblyRecordClaims`]).
+enum AssemblyClaim<T> {
+    /// The assembly record won the cell; emit it.
+    Won(T),
+    /// The assembly already won this cell on an earlier
+    /// stamp; suppress the scan too.
+    AlreadyClaimed,
+    /// No assembly record for this cell; the template
+    /// scan is the source.
+    Unclaimed,
+}
+
+/// Archaeology-ness of an assembly loot record, the
+/// same test [`LootRecord::is_archaeology`] applies
+/// once it is emitted.
+fn assembly_loot_is_archaeology(
+    record: &crate::jigsaw::AssemblyLootRecord) -> bool
+{
+    record.loot_table.starts_with("minecraft:archaeology/")
+        || self_is_archaeology_block(record.block)
+}
+
+impl AssemblyRecordClaims {
+    /// Claims for a whole assembly output.
+    /// `stamp_y_shift` is the per-piece Y delta between
+    /// the assembled `base_y` the records were emitted
+    /// at and the Y the builder actually stamps at
+    /// (ancient city non-centre pieces stamp +2; village
+    /// pieces stamp at their assembled Y, shift 0). A
+    /// shift only known at stamp time (trail-ruins
+    /// sink/lift, drawn per piece) is applied later
+    /// with [`AssemblyRecordClaims::shift_piece_y`]
+    /// instead, passing 0 here.
+    pub fn from_output(
+        output: &crate::jigsaw::AssemblyOutput,
+        stamp_y_shift: impl Fn(&crate::jigsaw::PlacedPiece) -> i32,
+    ) -> AssemblyRecordClaims {
+        AssemblyRecordClaims::from_records(
+            &output.pieces, &output.loot, &output.spawners,
+            stamp_y_shift)
+    }
+    /// [`AssemblyRecordClaims::from_output`] over the
+    /// record slices directly. Records naming a piece
+    /// outside `pieces` are dropped (no stamp can ever
+    /// prove them), and two pending records for one
+    /// identity (loot `(pos, archaeology)`, spawner
+    /// pos) keep the first declared (earliest piece
+    /// wins, as in `StructureRecords::finalize` dedup).
+    pub fn from_records(
+        pieces: &[crate::jigsaw::PlacedPiece],
+        loot: &[crate::jigsaw::AssemblyLootRecord],
+        spawners: &[crate::jigsaw::AssemblySpawnerRecord],
+        stamp_y_shift: impl Fn(&crate::jigsaw::PlacedPiece) -> i32,
+    ) -> AssemblyRecordClaims {
+        let mut claims = AssemblyRecordClaims::default();
+        for record in loot {
+            let Some(piece) = pieces.get(record.piece) else {
+                continue;
+            };
+            let mut record = record.clone();
+            record.pos.1 = record.pos.1
+                .saturating_add(stamp_y_shift(piece));
+            if !claims.loot.iter().any(|r| {
+                r.pos == record.pos
+                    && assembly_loot_is_archaeology(r)
+                        == assembly_loot_is_archaeology(
+                            &record)
+            }) {
+                claims.loot.push(record);
+            }
+        }
+        for record in spawners {
+            let Some(piece) = pieces.get(record.piece) else {
+                continue;
+            };
+            let mut record = record.clone();
+            record.pos.1 = record.pos.1
+                .saturating_add(stamp_y_shift(piece));
+            if !claims.spawners.iter()
+                .any(|r| r.pos == record.pos)
+            {
+                claims.spawners.push(record);
+            }
+        }
+        claims
+    }
+    /// Apply a stamp-time Y shift to one piece's pending
+    /// records (trail ruins: `lift - height`, drawn in
+    /// the stamp loop). Call once per piece, before its
+    /// first stamp; repeat calls for the same piece are
+    /// ignored, so a re-stamp cannot shift twice. A
+    /// shift that lands two pending records on one
+    /// identity keeps the first, as in `from_records`.
+    pub fn shift_piece_y(&mut self, piece: usize, delta: i32) {
+        if self.shifted_pieces.contains(&piece) {
+            return;
+        }
+        self.shifted_pieces.push(piece);
+        for record in self.loot.iter_mut()
+            .filter(|r| r.piece == piece)
+        {
+            record.pos.1 = record.pos.1.saturating_add(delta);
+        }
+        for record in self.spawners.iter_mut()
+            .filter(|r| r.piece == piece)
+        {
+            record.pos.1 = record.pos.1.saturating_add(delta);
+        }
+        let mut seen_loot: Vec<(BlockPos3, bool)> =
+            Vec::new();
+        self.loot.retain(|r| {
+            let key = (r.pos,
+                       assembly_loot_is_archaeology(r));
+            if seen_loot.contains(&key) {
+                false
+            } else {
+                seen_loot.push(key);
+                true
+            }
+        });
+        let mut seen: Vec<BlockPos3> = Vec::new();
+        self.spawners.retain(|r| {
+            if seen.contains(&r.pos) {
+                false
+            } else {
+                seen.push(r.pos);
+                true
+            }
+        });
+    }
+    /// No pending or claimed records (every pool today:
+    /// the template scan is then the only source).
+    pub fn is_empty(&self) -> bool {
+        self.loot.is_empty() && self.spawners.is_empty()
+            && self.claimed_loot.is_empty()
+            && self.claimed_spawners.is_empty()
+    }
+    /// Pending (not yet stamp-proven) record counts, for
+    /// builder diagnostics/tests.
+    pub fn pending(&self) -> (usize, usize) {
+        (self.loot.len(), self.spawners.len())
+    }
+    fn claim_loot(&mut self, pos: BlockPos3,
+                  archaeology: bool)
+        -> AssemblyClaim<crate::jigsaw::AssemblyLootRecord>
+    {
+        if self.claimed_loot.contains(&(pos, archaeology)) {
+            return AssemblyClaim::AlreadyClaimed;
+        }
+        match self.loot.iter().position(|r| {
+            r.pos == pos
+                && assembly_loot_is_archaeology(r)
+                    == archaeology
+        }) {
+            Some(index) => {
+                let record = self.loot.remove(index);
+                self.claimed_loot.push((pos, archaeology));
+                AssemblyClaim::Won(record)
+            }
+            None => AssemblyClaim::Unclaimed,
+        }
+    }
+    fn claim_spawner(&mut self, pos: BlockPos3)
+        -> AssemblyClaim<crate::jigsaw::AssemblySpawnerRecord>
+    {
+        if self.claimed_spawners.contains(&pos) {
+            return AssemblyClaim::AlreadyClaimed;
+        }
+        match self.spawners.iter().position(|r| r.pos == pos) {
+            Some(index) => {
+                let record = self.spawners.remove(index);
+                self.claimed_spawners.push(pos);
+                AssemblyClaim::Won(record)
+            }
+            None => AssemblyClaim::Unclaimed,
+        }
+    }
 }
 
 /// Record the non-block data of one stamped template block.
 /// `java` is the template palette entry, `bedrock` the converted
 /// Bedrock block name, `pos` the world position actually stamped.
+#[allow(dead_code)]
 fn record_template_block(records: &mut StructureRecords,
                          template: &str, java: &JavaEntry,
                          bedrock: &str, pos: BlockPos3) {
+    record_template_block_claimed(records, template, java, bedrock,
+                                  pos, None);
+}
+
+/// [`record_template_block`] with assembly claim-once:
+/// a pending [`AssemblyRecordClaims`] record for this
+/// cell wins over the template scan (its declared
+/// table/seed/block or mob/tuning is the record, even
+/// where the scan has no table for the template), an
+/// already-claimed cell records neither source again,
+/// and an unclaimed cell scans exactly as before.
+/// Assembly claims cover only loot containers and
+/// spawners; POI, block-entity and waterlogged
+/// recording below is template-declared claim-once
+/// (`claim_declared_poi` /
+/// `claim_declared_block_entity` /
+/// `claim_declared_waterlogged`).
+fn record_template_block_claimed(
+    records: &mut StructureRecords, template: &str,
+    java: &JavaEntry, bedrock: &str, pos: BlockPos3,
+    mut claims: Option<&mut AssemblyRecordClaims>,
+) {
     let short = short_name(&java.name);
     if java.prop("waterlogged") == Some("true") {
-        records.waterlogged.push(pos);
+        records.claim_declared_waterlogged(pos);
     }
     match short {
         "chest" | "trapped_chest" | "barrel" | "dispenser"
         | "suspicious_gravel" | "suspicious_sand" => {
-            if let Some(table) = loot_table_for_template(template, short)
+            let archaeology = short.starts_with("suspicious");
+            match claims.as_deref_mut()
+                .map(|c| c.claim_loot(pos, archaeology))
             {
-                // Archaeology blocks roll common/rare by hash.
-                let table = if short.starts_with("suspicious")
-                    && record_roll(&[
-                        "trail-ruins-rare", &pos.0.to_string(),
-                        &pos.1.to_string(), &pos.2.to_string(),
-                    ]) < 0.2
-                {
-                    "minecraft:chests/trail_ruins_rare"
-                } else {
-                    table
-                };
-                records.loot.push(LootRecord {
-                    key: String::new(), pos,
-                    block: bedrock_block_static(bedrock),
-                    loot_table: table, loot_seed: 0,
-                    piece: template.to_string(),
-                });
+                Some(AssemblyClaim::Won(record)) => {
+                    let mut loot = LootRecord::new(
+                        record.pos, record.block,
+                        record.loot_table, &record.template);
+                    loot.loot_seed = record.loot_seed;
+                    records.claim_declared_loot(loot);
+                }
+                Some(AssemblyClaim::AlreadyClaimed) => {}
+                _ => {
+                    if let Some(table) =
+                        loot_table_for_template(template, short)
+                    {
+                        // Trail-ruins archaeology rolls
+                        // common/rare 80/20 by hash (spec
+                        // 3.5), as archaeology ids.
+                        let table = if short
+                            .starts_with("suspicious")
+                            && table == "minecraft:archaeology/\
+                                         trail_ruins_common"
+                            && record_roll(&[
+                                "trail-ruins-rare",
+                                &pos.0.to_string(),
+                                &pos.1.to_string(),
+                                &pos.2.to_string(),
+                            ]) < 0.2
+                        {
+                            "minecraft:archaeology/\
+                             trail_ruins_rare"
+                        } else {
+                            table
+                        };
+                        records.claim_loot(LootRecord::new(
+                            pos, bedrock_block_static(bedrock),
+                            table, template));
+                    }
+                }
             }
         }
         "spawner" => {
-            records.spawners.push(SpawnerRecord::vanilla(
-                pos, spawner_mob_for(template, pos), template));
-        }
-        "bell" => {
-            records.pois.push(PoiRecord {
-                key: String::new(), kind: PoiKind::Meeting, pos,
-                block: "minecraft:bell", color: None,
-                piece: template.to_string(),
-            });
+            match claims.as_deref_mut()
+                .map(|c| c.claim_spawner(pos))
+            {
+                Some(AssemblyClaim::Won(record)) => {
+                    records.claim_declared_spawner(SpawnerRecord {
+                        key: String::new(),
+                        pos: record.pos,
+                        mob: record.mob,
+                        spawn_count: record.spawn_count,
+                        spawn_range: record.spawn_range,
+                        min_spawn_delay: record.min_spawn_delay,
+                        max_spawn_delay: record.max_spawn_delay,
+                        required_player_range:
+                            record.required_player_range,
+                        max_nearby_entities:
+                            record.max_nearby_entities,
+                        piece: record.template,
+                    });
+                }
+                Some(AssemblyClaim::AlreadyClaimed) => {}
+                _ => {
+                    records.claim_spawner(SpawnerRecord::vanilla(
+                        pos, spawner_mob_for(template, pos),
+                        template));
+                }
+            }
         }
         _ => {}
     }
-    if short.ends_with("_bed") && java.prop("part") == Some("head") {
-        let color = color_prefix(short, "_bed");
-        records.pois.push(PoiRecord {
-            key: String::new(), kind: PoiKind::Home, pos,
-            block: "minecraft:bed", color,
-            piece: template.to_string(),
-        });
-        records.block_entities.push(BlockEntityRecord {
-            key: String::new(), pos, kind: "bed", color,
+    // POI: Horizon-live classification of the Java template
+    // state (`vanilla_poi`, bed `part` prop included), so every
+    // vanilla POI a template carries is recorded -- village
+    // home/job/meeting plus beehive/bee-nest (village apiaries,
+    // plains houses), lightning rod, lodestone, nether portal.
+    // A straw bed head is not a home, exactly as in Horizon.
+    if let Some(poi) = horizon_poi_for_state(short, java.prop("part")) {
+        let kind = PoiKind::from_horizon(poi);
+        let color = if kind == PoiKind::Home {
+            color_prefix(short, "_bed")
+        } else {
+            None
+        };
+        records.claim_declared_poi(PoiRecord {
+            key: String::new(), kind, pos,
+            block: poi_block_static(kind, short), color,
             piece: template.to_string(),
         });
     }
-    if let Some(profession) = profession_for_workstation_block(short) {
-        records.pois.push(PoiRecord {
-            key: String::new(), kind: PoiKind::Job(profession), pos,
-            block: workstation_block_for_profession(profession)
-                .unwrap_or("minecraft:barrel"),
-            color: None, piece: template.to_string(),
+    if short.ends_with("_bed") && java.prop("part") == Some("head") {
+        records.claim_declared_block_entity(BlockEntityRecord {
+            key: String::new(), pos, kind: "bed",
+            color: color_prefix(short, "_bed"),
+            piece: template.to_string(),
         });
     }
     if let Some(color) = color_prefix(short, "_wall_banner")
         .or_else(|| color_prefix(short, "_banner"))
     {
-        records.block_entities.push(BlockEntityRecord {
+        records.claim_declared_block_entity(BlockEntityRecord {
             key: String::new(), pos, kind: "banner",
             color: Some(color), piece: template.to_string(),
         });
@@ -2515,10 +6465,37 @@ fn record_template_block(records: &mut StructureRecords,
         || short.ends_with("_wall_skull")
         || short.ends_with("_wall_head")
     {
-        records.block_entities.push(BlockEntityRecord {
+        records.claim_declared_block_entity(BlockEntityRecord {
             key: String::new(), pos, kind: "skull", color: None,
             piece: template.to_string(),
         });
+    }
+}
+
+/// Static Bedrock block name recorded for a POI: canonical
+/// job-site block for professions (cauldron variants collapse
+/// to `cauldron`, as before), generic `bed`/`bell`, and the
+/// Bedrock name of each non-village POI block.
+fn poi_block_static(kind: PoiKind, short: &str) -> &'static str {
+    match kind {
+        PoiKind::Home => "minecraft:bed",
+        PoiKind::Meeting => "minecraft:bell",
+        PoiKind::Job(profession) =>
+            workstation_block_for_profession(profession)
+                .unwrap_or("minecraft:barrel"),
+        PoiKind::Other(_) => match short {
+            "beehive" => "minecraft:beehive",
+            "bee_nest" => "minecraft:bee_nest",
+            "lodestone" => "minecraft:lodestone",
+            "nether_portal" | "portal" => "minecraft:portal",
+            "test_instance_block" => "minecraft:test_instance_block",
+            // Plan-2021: Bedrock 1.21.50 has no exposed/
+            // weathered/oxidized rod (waxed or not), so every
+            // rod Horizon classifies records as the plain rod
+            // -- the same name conversion stamps and the same
+            // id as the Horizon lightning-rod POI itself.
+            _ => "minecraft:lightning_rod",
+        },
     }
 }
 
@@ -2561,10 +6538,18 @@ fn bedrock_block_static(name: &str) -> &'static str {
 // ---------------------------------------------------------------------------
 
 /// Whether `short` (Bedrock short name) can support an attachment.
+/// Oxidised lightning-rod variant names (Java/template dialect,
+/// collapsed to the plain rod at conversion) share the plain
+/// rod's non-supporting shape if one reaches here pre-collapse.
 pub fn support_solid(short: &str) -> bool {
     if short.ends_with("_fence") || short.ends_with("_wall")
         || short.contains("trapdoor")
         || matches!(short, "chain" | "iron_chain")
+        // Full-cube huge-mushroom block, not a crop stem:
+        // the `_stem` exclusion below (melon/pumpkin stems)
+        // also caught it, so repair deleted attachments
+        // whose only support was a mushroom stem.
+        || short == "mushroom_stem"
     {
         return true;
     }
@@ -2590,6 +6575,7 @@ pub fn support_solid(short: &str) -> bool {
               | "bamboo" | "sugar_cane" | "cactus" | "lily_pad"
               | "bed" | "item_frame" | "glow_item_frame" | "painting"
               | "armor_stand" | "end_crystal" | "dragon_egg")
+        && !is_oxidized_lightning_rod_variant(short)
         && !short.ends_with("_carpet")
         && !short.ends_with("_pressure_plate")
         && !short.ends_with("_button")
@@ -2636,6 +6622,27 @@ fn attachment_offsets(name: &str, runtime: i32)
     };
     let any_side = vec![(1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1),
                         (0, 1, 0), (0, -1, 0)];
+    // Direction-aware mount: `facing_direction` (0=down..5=east,
+    // see `face_of`) names the way the attachment faces, away
+    // from its support, exactly like a wall torch. The old
+    // any-side test passed a wall sign / button / lever / ladder
+    // whose real support cell was air as long as some unrelated
+    // neighbour was solid, so those floated through repair.
+    // Unknown/absent facing keeps the any-side fallback.
+    let any_side_fallback = any_side.clone();
+    let facing_support = move |runtime: i32| -> Vec<(i32, i32, i32)> {
+        match runtime_state(runtime, "facing_direction")
+            .as_deref()
+        {
+            Some("0") => vec![(0, 1, 0)],
+            Some("1") => vec![(0, -1, 0)],
+            Some("2") => vec![(0, 0, 1)],
+            Some("3") => vec![(0, 0, -1)],
+            Some("4") => vec![(1, 0, 0)],
+            Some("5") => vec![(-1, 0, 0)],
+            _ => any_side_fallback.clone(),
+        }
+    };
     Some(match short {
         "torch" | "soul_torch" | "redstone_torch"
         | "unlit_redstone_torch" => {
@@ -2669,12 +6676,107 @@ fn attachment_offsets(name: &str, runtime: i32)
             Some("side" | "multiple") => any_side,
             _ => vec![(0, -1, 0)],
         },
-        s if s.ends_with("_door") => vec![(0, -1, 0)],
-        s if s.ends_with("_wall_sign") || s.contains("wall_banner")
-            || s.ends_with("_button") || s == "lever"
-            || s == "ladder" || s == "tripwire_hook" || s == "vine"
-            || s == "cocoa" || s == "item_frame"
+        // Trapdoors are not doors here: a trapdoor is
+        // side-attached and does not pop when the cell
+        // below is air (shaft cover, shutter), unlike a
+        // door half. The bare `_door` suffix caught every
+        // prefixed trapdoor (`spruce_trapdoor`,
+        // `iron_trapdoor`, ...) while generic Bedrock
+        // `trapdoor` (oak) slipped through, so stamp-time
+        // support-drop and repair deleted prefixed
+        // trapdoors over air and kept oak ones. The other
+        // `_door` sites in this file already exclude
+        // trapdoors.
+        s if s.ends_with("_door") && !s.contains("trapdoor") =>
+            vec![(0, -1, 0)],
+        // Hanging signs were not attachments at all before:
+        // ceiling signs (hanging=1) need the block above, wall
+        // signs (hanging=0) the wall behind their facing.
+        s if s.ends_with("_hanging_sign") => {
+            if runtime_state(runtime, "hanging").as_deref()
+                == Some("1")
+            {
+                // Primary support above (stamp inheritance);
+                // side cells also count, as template signs can
+                // hang from a beam's side chain -- only a sign
+                // with no solid neighbour at all is floating.
+                let mut offsets = vec![(0, 1, 0)];
+                offsets.extend(any_side.iter().copied());
+                offsets
+            } else {
+                facing_support(runtime)
+            }
+        }
+        "lever" => match runtime_state(runtime, "lever_direction")
+            .as_deref()
+        {
+            Some("east" | "west" | "north" | "south") => {
+                vec![side(runtime_state(runtime, "lever_direction")
+                    .as_deref().unwrap())]
+            }
+            Some(d) if d.starts_with("down_") => vec![(0, -1, 0)],
+            Some(d) if d.starts_with("up_") => vec![(0, 1, 0)],
+            _ => any_side,
+        },
+        // Tripwire hooks carry `direction` (0=south..3=east,
+        // see `direction_of`), not `facing_direction`.
+        "tripwire_hook" => match runtime_state(runtime, "direction")
+            .as_deref()
+        {
+            Some("0") => vec![(0, 0, -1)],
+            Some("1") => vec![(1, 0, 0)],
+            Some("2") => vec![(0, 0, 1)],
+            Some("3") => vec![(-1, 0, 0)],
+            _ => any_side,
+        },
+        // Generic Bedrock `wall_sign` (what Java oak_wall_sign
+        // stamps as) has no wood prefix, so the `_wall_sign`
+        // suffix alone never matched it and wall signs floated
+        // past repair unclassified; `standing_sign` below
+        // already carries the same explicit generic arm.
+        s if s == "wall_sign" || s.ends_with("_wall_sign")
+            || s.contains("wall_banner")
+            || s.ends_with("_button") || s == "ladder" =>
+        {
+            facing_support(runtime)
+        }
+        s if s == "vine" || s == "cocoa" || s == "item_frame"
             || s == "glow_item_frame" => any_side,
+        // Pale moss is not a floor carpet: Horizon
+        // `Moss::has_faces` (bottom || any side) and its
+        // bottom=false topper state mean a wall-only
+        // carpet (`upper_block_bit=1`) hangs on the wall
+        // cell behind each present side, no floor
+        // needed. The `_carpet` arm below deleted that
+        // valid moss in repair. Floor stays first when
+        // the bottom layer exists (stamp inheritance
+        // unchanged); a no-face state keeps the floor
+        // fallback.
+        "pale_moss_carpet" => {
+            let mut offsets = Vec::new();
+            if runtime_state(runtime, "upper_block_bit")
+                .as_deref() != Some("1")
+            {
+                offsets.push((0, -1, 0));
+            }
+            for (side_name, offset) in
+                [("north", (0, 0, -1)), ("east", (1, 0, 0)),
+                 ("south", (0, 0, 1)), ("west", (-1, 0, 0))]
+            {
+                let key = format!(
+                    "pale_moss_carpet_side_{}", side_name);
+                if matches!(runtime_state(runtime, &key)
+                                .as_deref(),
+                            Some("short" | "tall"))
+                {
+                    offsets.push(offset);
+                }
+            }
+            if offsets.is_empty() {
+                offsets.push((0, -1, 0));
+            }
+            offsets
+        }
         s if s.ends_with("_pressure_plate") || s.ends_with("_carpet")
             || s == "rail" || s.ends_with("_rail") || s == "bed"
             || s.ends_with("_standing_sign") || s == "standing_sign"
@@ -2687,12 +6789,51 @@ fn attachment_offsets(name: &str, runtime: i32)
     })
 }
 
+/// Which template neighbour an attachment inherits its
+/// shift from (and pops with), given the neighbours at
+/// its `attachment_offsets` cells in offset order as
+/// `(stamp index, skipped, block name)`. The offsets
+/// are any-one-suffices, so the first neighbour must
+/// not decide alone: an earlier template-air / rotted
+/// cell used to pop a hanging sign that had a solid
+/// side chain, a bell/vine with a solid later face, or
+/// pale moss whose floor cell was air but whose side
+/// face was present. Prefer the first live solid
+/// offset; failing that a live non-solid support (a
+/// door's lower half, a bed under carpet -- neither is
+/// `support_solid`, both are the real support); only
+/// when every neighbour is dead/air fall back to the
+/// first of them, so the caller still pops the
+/// attachment exactly as before. `None` (no template
+/// neighbour at all) leaves the attachment to whatever
+/// external terrain/piece supports it.
+fn pick_attachment_support(
+    neighbours: &[(usize, bool, &str)],
+) -> Option<usize> {
+    let mut first_live = None;
+    for &(index, skip, name) in neighbours {
+        if skip || name == "minecraft:air" {
+            continue;
+        }
+        if support_solid(short_name(name)) {
+            return Some(index);
+        }
+        first_live.get_or_insert(index);
+    }
+    first_live.or_else(|| {
+        neighbours.first().map(|&(index, _, _)| index)
+    })
+}
+
+/// Registry name of the block stamped at `pos`, borrowed:
+/// registry names are `&'static`, so no clone per lookup
+/// (see the overlay-name borrow lane note up top).
 fn overlay_block_name(overlay: &Overlay, pos: BlockPos3)
-    -> Option<String>
+    -> Option<&'static str>
 {
     overlay.get(&pos)
         .and_then(|rt| registry().by_hash.get(rt))
-        .map(|(name, _)| name.clone())
+        .map(|(name, _)| name.as_str())
 }
 
 /// Is the cell at `pos` a valid support, consulting the overlay
@@ -2704,7 +6845,7 @@ fn cell_supports(overlay: &Overlay, pos: BlockPos3,
     -> bool
 {
     match overlay_block_name(overlay, pos) {
-        Some(name) => support_solid(short_name(&name)),
+        Some(name) => support_solid(short_name(name)),
         None => external_solid(pos.0, pos.1, pos.2),
     }
 }
@@ -2723,28 +6864,30 @@ pub fn unsupported_attachments(
         let Some(name) = overlay_block_name(overlay, pos) else {
             continue;
         };
-        let Some(offsets) = attachment_offsets(&name, runtime)
+        let Some(offsets) = attachment_offsets(name, runtime)
         else {
             continue;
         };
-        let short = short_name(&name).to_string();
+        let short = short_name(name).to_string();
         let ok = offsets.iter().any(|&(dx, dy, dz)| {
             let p = (pos.0 + dx, pos.1 + dy, pos.2 + dz);
-            if short.ends_with("_door") && dy == -1 {
+            if short.ends_with("_door")
+                && !short.contains("trapdoor") && dy == -1
+            {
                 // Upper half sits on the lower half; lower half
                 // needs a real floor.
                 if runtime_state(runtime, "upper_block_bit")
                     .as_deref() == Some("1")
                 {
                     return overlay_block_name(overlay, p)
-                        .map(|n| short_name(&n) == short)
+                        .map(|n| short_name(n) == short.as_str())
                         .unwrap_or(false);
                 }
             }
             cell_supports(overlay, p, external_solid)
         });
         if !ok {
-            bad.push((pos, name));
+            bad.push((pos, name.to_string()));
         }
     }
     bad
@@ -2764,12 +6907,23 @@ pub fn repair_floating_attachments(
 ) -> usize {
     let air = put_runtime("minecraft:air");
     let mut changed = 0usize;
-    for _round in 0..4 {
+    // Chained orphans (carpet on a trapdoor on a removed door
+    // half...) orphan one layer per round; 4 rounds left the
+    // tail of a longer chain floating.
+    for _round in 0..16 {
         let bad = unsupported_attachments(overlay, external_solid);
         if bad.is_empty() {
             break;
         }
         for (pos, name) in bad {
+            // An earlier repair this round may already have
+            // re-oriented/removed this cell; the snapshot is
+            // stale for it and the next round re-checks.
+            if overlay_block_name(overlay, pos).as_deref()
+                != Some(name.as_str())
+            {
+                continue;
+            }
             let short = short_name(&name).to_string();
             let runtime = overlay[&pos];
             let mut fixed = false;
@@ -2831,21 +6985,91 @@ fn put_runtime_cache() -> &'static DashMap<String, i32> {
     CACHE.get_or_init(DashMap::new)
 }
 
-/// Runtime id for a block name, stone for unregistered names
-/// (Python `_put` name resolution).
+/// Resolve a placement block name to a registered Bedrock id:
+/// Bedrock identity first (so `snow` stays the snow block, not
+/// the Java snow layer), then the registry Java->Bedrock name
+/// map via `java_name_map` (procedural builders and jigsaw
+/// final states still spell some blocks the Java way --
+/// `cobweb`, `oak_door` -- which used to snap silently to
+/// stone), then stone for genuinely unregistered names
+/// (Python `_put` fallback).
+fn resolve_block_name(name: &str) -> String {
+    let reg = registry();
+    if reg.blocks.contains_key(name) {
+        return name.to_string();
+    }
+    let short = name.rsplit(':').next().unwrap_or(name);
+    match java_name_map(short) {
+        Some(resolved) => format!("minecraft:{resolved}"),
+        None => "minecraft:stone".to_string(),
+    }
+}
+
+/// Runtime id for a block name (see `resolve_block_name`).
 pub fn put_runtime(name: &str) -> i32 {
     if let Some(rt) = put_runtime_cache().get(name) {
         return *rt;
     }
-    let reg = registry();
-    let resolved = if reg.blocks.contains_key(name) {
-        name
-    } else {
-        "minecraft:stone"
-    };
-    let rt = reg.runtime_id(resolved, &[]);
+    let rt = registry().runtime_id(&resolve_block_name(name), &[]);
     put_runtime_cache().insert(name.to_string(), rt);
     rt
+}
+
+/// Stamp outcome for a template jigsaw block: `None` =
+/// stamp nothing (a `structure_void` / empty / malformed
+/// `final_state`), else the Bedrock `(name, runtime)` to
+/// stamp. The missing-vs-empty prop decision is jigsaw
+/// `jigsaw_replacement_prop` (missing stamps air,
+/// present-but-empty stamps nothing; Horizon
+/// `JigsawReplacement`). A plain replacement name keeps
+/// the old resolve/default-runtime path; a bracketed
+/// one (`minecraft:oak_stairs[facing=east,half=bottom]`,
+/// as vanilla templates save it) parses into a
+/// `JavaEntry` and converts through `java_to_bedrock`
+/// with the piece rotation/mirror, like any template
+/// block -- resolving the bracketed text whole matched
+/// no registry block and stamped the stone fallback.
+fn jigsaw_final_state_stamp(entry: &JavaEntry, rot: i32,
+                            mirror: bool)
+    -> Option<(String, i32)>
+{
+    let replacement = crate::jigsaw::jigsaw_replacement_prop(
+        "minecraft:jigsaw", entry.prop("final_state"))?;
+    let (name, bracketed) = match replacement.split_once('[') {
+        Some((name, rest)) => (name, Some(rest.strip_suffix(']')?)),
+        None => (replacement, None),
+    };
+    if name.is_empty() {
+        return None;
+    }
+    match bracketed {
+        None | Some("") => {
+            let block_name = resolve_block_name(
+                &if name.starts_with("minecraft:") {
+                    name.to_string()
+                } else {
+                    format!("minecraft:{name}")
+                });
+            let runtime = put_runtime(&block_name);
+            Some((block_name, runtime))
+        }
+        Some(text) => {
+            let mut props = Vec::new();
+            for pair in text.split(',') {
+                let (k, v) = pair.split_once('=')?;
+                if k.is_empty() || v.is_empty()
+                    || v.contains(['[', ']'])
+                {
+                    return None;
+                }
+                props.push((k.to_string(), v.to_string()));
+            }
+            let full = horizon_items::recipe_sources::qualified(name);
+            let java = JavaEntry {
+                name: full, props, key: replacement.to_string() };
+            Some(java_to_bedrock(&java, rot, mirror))
+        }
+    }
 }
 
 fn in_bounds(bounds: Bounds, x: i32, z: i32) -> bool {
@@ -2861,37 +7085,162 @@ pub fn put(overlay: &mut Overlay, bounds: Bounds,
     overlay.insert((x, y, z), put_runtime(name));
 }
 
-/// Python `_put` with plain states (snapped to a canonical state,
-/// stone for unregistered names).
+/// Python `_put` with plain states (snapped to a canonical state;
+/// name resolved by `resolve_block_name`).
 pub fn put_states(overlay: &mut Overlay, bounds: Bounds,
                   x: i32, y: i32, z: i32, name: &str,
                   states: &[(String, StateValue)]) {
     if !in_bounds(bounds, x, z) || !(MIN_Y..=MAX_Y).contains(&y) {
         return;
     }
-    let reg = registry();
-    let resolved = if reg.blocks.contains_key(name) {
-        name
-    } else {
-        "minecraft:stone"
-    };
-    overlay.insert((x, y, z), reg.runtime_id(resolved, states));
+    overlay.insert((x, y, z),
+                   registry().runtime_id(&resolve_block_name(name),
+                                         states));
 }
 
 /// Python `_box`.
+///
+/// The box is clamped to `bounds` and the y range before
+/// stamping, and the runtime id is resolved once: the old
+/// loop visited every cell of the unclamped box and paid a
+/// `put_runtime` cache lookup (string hash + DashMap shard)
+/// per cell, including cells `put` then dropped as out of
+/// bounds -- routine when a structure box centred near a
+/// chunk edge extends past it, and unbounded for a box
+/// spanning extreme coordinates. Output is identical:
+/// `put` dropped exactly the clamped-away cells, and the
+/// hollow interior test still uses the original box
+/// coordinates, so a clipped face does not become a shell.
 pub fn box_(overlay: &mut Overlay, bounds: Bounds,
             x0: i32, y0: i32, z0: i32, x1: i32, y1: i32, z1: i32,
             name: &str, hollow: bool) {
-    for x in x0..=x1 {
-        for y in y0..=y1 {
-            for z in z0..=z1 {
+    if bounds.2 <= bounds.0 || bounds.3 <= bounds.1 {
+        return;
+    }
+    let x_lo = x0.max(bounds.0);
+    let x_hi = x1.min(bounds.2 - 1);
+    let y_lo = y0.max(MIN_Y);
+    let y_hi = y1.min(MAX_Y);
+    let z_lo = z0.max(bounds.1);
+    let z_hi = z1.min(bounds.3 - 1);
+    if x_lo > x_hi || y_lo > y_hi || z_lo > z_hi {
+        return;
+    }
+    let runtime = put_runtime(name);
+    for x in x_lo..=x_hi {
+        for y in y_lo..=y_hi {
+            for z in z_lo..=z_hi {
                 if hollow && x0 < x && x < x1 && y0 < y && y < y1
                     && z0 < z && z < z1
                 {
                     continue;
                 }
-                put(overlay, bounds, x, y, z, name);
+                overlay.insert((x, y, z), runtime);
             }
+        }
+    }
+}
+
+/// Fill one earth column from just above the natural ground up
+/// to `top` (inclusive): biome surface on the exposed top cell,
+/// subsurface below it, all the way down to the terrain. The
+/// capped fills this replaces (`max(top - 4)` etc.) left a
+/// floating earth/path slab over any dip deeper than the cap,
+/// and a single-material dirt fill left EXBY's bare-dirt patch
+/// wherever the top cell stayed exposed (sparse template
+/// columns, foundation band beside a lower apron).
+fn fill_column_earth(overlay: &mut Overlay, bounds: Bounds,
+                     x: i32, z: i32, ground: i32, top: i32,
+                     surface: &str, subsurface: &str) {
+    // Clamped like `box_` before stamping, runtimes resolved
+    // once: the old per-cell `put` paid a `put_runtime` cache
+    // lookup (string hash + DashMap shard) for every cell of
+    // an uncapped column (a deep dip is 100+ cells), visited
+    // cells `put` then dropped as out of the y range -- an
+    // extreme `top` looped without bound -- and `ground + 1`
+    // overflowed at `i32::MAX`. Output is identical: `put`
+    // dropped exactly the clamped-away cells, and the surface
+    // cell is still `fy == top`, so a `top` above MAX_Y stamps
+    // subsurface up to MAX_Y and no surface, as before.
+    if !in_bounds(bounds, x, z) {
+        return;
+    }
+    let y_lo = ground.saturating_add(1).max(MIN_Y);
+    let y_hi = top.min(MAX_Y);
+    if y_lo > y_hi {
+        return;
+    }
+    let subsurface_rt = put_runtime(subsurface);
+    let surface_rt = if top <= MAX_Y && surface != subsurface {
+        put_runtime(surface)
+    } else {
+        subsurface_rt
+    };
+    for fy in y_lo..=y_hi {
+        overlay.insert((x, fy, z),
+                       if fy == top { surface_rt }
+                       else { subsurface_rt });
+    }
+}
+
+/// Earthwork under/over one terrain-gravity street column whose
+/// ground layer stamped at `wy` over natural ground `ground`:
+/// fill down to the terrain when the clamped gravity delta left
+/// the path floating over a dip, and cut the terrain above it
+/// when the clamp buried the path in a rise (the street simply
+/// vanished into the hill, lamps and all). A shallow pond
+/// column (bed within 4 of the water top) is left alone -- the
+/// path bridges it, never dam or drain it -- but over deep
+/// water / a deep dip the same blanket pond guard left the
+/// path floating a dozen blocks over the bed with nothing
+/// under it, so there the fill runs all the way down as an
+/// earth causeway, exactly like a house foundation. The cut
+/// side still never drains below-sea terrain.
+fn street_column_earth(overlay: &mut Overlay, bounds: Bounds,
+                       x: i32, z: i32, wy: i32, ground: i32,
+                       name: &str,
+                       earth: Option<(&'static str, &'static str)>) {
+    if matches!(name, "minecraft:air" | "minecraft:water"
+                | "minecraft:flowing_water" | "minecraft:lava"
+                | "minecraft:flowing_lava")
+    {
+        return;
+    }
+    if wy > ground + 1 {
+        if (SEA_LEVEL - 5..SEA_LEVEL - 1).contains(&ground) {
+            return;
+        }
+        // The caller's biome surface pair wins (snowy village
+        // streets filled with grass/dirt -- a bare-earth patch
+        // in the snow); name-based fallback for other callers.
+        let (surface, subsurface) = earth.unwrap_or_else(|| {
+            if name.contains("sand") {
+                ("minecraft:sand", "minecraft:sand")
+            } else if matches!(short_name(name),
+                                "snow" | "snow_layer") {
+                ("minecraft:snow", "minecraft:dirt")
+            } else {
+                ("minecraft:grass_block", "minecraft:dirt")
+            }
+        });
+        fill_column_earth(overlay, bounds, x, z, ground, wy - 1,
+                          surface, subsurface);
+    } else if ground > wy && ground >= SEA_LEVEL - 1 {
+        // Same clamp/hoist as `fill_column_earth`: one air
+        // runtime for the whole cut, no per-cell cache lookup,
+        // no unbounded loop over cells `put` would drop, and
+        // no `wy + 1` overflow at `i32::MAX`.
+        if !in_bounds(bounds, x, z) {
+            return;
+        }
+        let y_lo = wy.saturating_add(1).max(MIN_Y);
+        let y_hi = ground.min(MAX_Y);
+        if y_lo > y_hi {
+            return;
+        }
+        let air_rt = put_runtime("minecraft:air");
+        for fy in y_lo..=y_hi {
+            overlay.insert((x, fy, z), air_rt);
         }
     }
 }
@@ -2947,7 +7296,10 @@ pub fn house(overlay: &mut Overlay, bounds: Bounds,
 }
 
 /// Options for [`place_template`] (Python keyword arguments).
-#[derive(Clone, Copy, Default)]
+/// Not `Copy`: `processors` is a full owned list (below), so
+/// callers pass a fresh value or clone explicitly -- every
+/// production caller already constructs it inline.
+#[derive(Clone, Default)]
 pub struct PlaceOpts {
     pub rot: i32,
     pub mirror: bool,
@@ -2968,10 +7320,20 @@ pub struct PlaceOpts {
     /// terrain above the floor where the ground is higher, so the
     /// piece is neither floating nor buried. Needs `gen`.
     pub terrain_pad: Option<&'static str>,
-    /// Jigsaw processor list (mossify/block-age), max 2 like the
-    /// vanilla lists used here. Applied deterministically per world
-    /// position while stamping.
-    pub processors: [Option<crate::jigsaw::Processor>; 2],
+    /// Jigsaw processor list (mossify/block-age/...), the
+    /// piece's WHOLE list in order, however long: vanilla
+    /// processor lists are not capped at 2, and the old
+    /// 2-slot array silently dropped every processor past
+    /// the second (a piece listing e.g. gravity + mossify +
+    /// block-rot stamped without the decay). Applied
+    /// deterministically per world position while stamping.
+    pub processors: Vec<crate::jigsaw::Processor>,
+    /// Biome surface/subsurface pair for earthwork the stamper
+    /// itself lays (terrain-pad ring step, street column fill):
+    /// desert sand, snowy snow-over-dirt, grass-over-dirt
+    /// elsewhere. `None` derives it from the biome at the piece
+    /// centre (terrain pad) or the street block name.
+    pub earth_surface: Option<(&'static str, &'static str)>,
 }
 
 impl PlaceOpts {
@@ -2982,14 +7344,21 @@ impl PlaceOpts {
         self.skip_air = true;
         self
     }
+    /// Set the processor list to exactly `processors`
+    /// (replacing any previous list, order preserved, no
+    /// length cap -- see the field doc).
     pub fn with_processors(mut self,
                            processors: &[crate::jigsaw::Processor])
         -> Self
     {
-        for (slot, proc) in self.processors.iter_mut()
-            .zip(processors.iter()) {
-            *slot = Some(*proc);
-        }
+        self.processors = processors.to_vec();
+        self
+    }
+    /// Set the earthwork surface pair (see the field doc).
+    pub fn with_earth_surface(
+        mut self, surface: (&'static str, &'static str)) -> Self
+    {
+        self.earth_surface = Some(surface);
         self
     }
 }
@@ -2999,18 +7368,181 @@ impl PlaceOpts {
 /// stairs keep facing/half instead of snapping to default).
 fn preserved_runtime(name: &str, runtime: i32) -> i32 {
     let reg = registry();
+    // Processor replacement names resolve through the registry
+    // name map too, so a Java-spelled replacement stamps its
+    // Bedrock block instead of a non-canonical bare-name hash.
+    let resolved = resolve_block_name(name);
     let Some((old_name, index)) = reg.by_hash.get(&runtime) else {
-        return reg.runtime_id(name, &[]);
+        return reg.runtime_id(&resolved, &[]);
     };
     let (Some(old), Some(new)) =
-        (reg.blocks.get(old_name), reg.blocks.get(name))
+        (reg.blocks.get(old_name), reg.blocks.get(&resolved))
     else {
-        return reg.runtime_id(name, &[]);
+        return reg.runtime_id(&resolved, &[]);
     };
     let wanted: Vec<(String, StateValue)> = old.state_keys.iter()
         .cloned().zip(old.states[*index].iter().cloned())
         .filter(|(k, _)| new.state_keys.contains(k)).collect();
-    reg.runtime_id(name, &wanted)
+    reg.runtime_id(&resolved, &wanted)
+}
+
+
+/// Deterministic per-position processor roll in [0, 1): the
+/// same hash the stamper has always used, so re-stamping a
+/// piece from a neighbouring chunk agrees block for block.
+fn processor_roll(wx: i32, wy: i32, wz: i32) -> f32 {
+    let mut h = (wx as u32).wrapping_mul(374761393)
+        ^ (wy as u32).wrapping_mul(2246822519)
+        ^ (wz as u32).wrapping_mul(668265263);
+    h = (h ^ (h >> 13)).wrapping_mul(1274126177);
+    ((h ^ (h >> 16)) & 0xFFFF) as f32 / 65536.0
+}
+
+/// One block through a processor list's placement outcomes:
+/// `None` = stamp nothing (block_ignore / protected world
+/// block / discard_input / block_rot / sea-level cap), else
+/// the block name to stamp after lava-submerged, flood-air
+/// and the name pipeline. Gravity is the stamper's own move
+/// and is not decided here. Shared by the per-block pass
+/// and the `Capped` delegate post-pass.
+fn processor_outcome(
+    name: &str, existing: Option<&str>, wy: i32,
+    processors: &[crate::jigsaw::Processor], roll: f32,
+    ctx: &crate::jigsaw::ProcessorContext,
+) -> Option<String> {
+    processor_outcome_entry(name, existing, wy, processors,
+                            roll, ctx)
+        .map(|(_, processed)| processed)
+}
+
+/// Whether a kill gate (`want`, given the leaf and the
+/// block name at that point) fires anywhere in the list,
+/// following the name as the pipeline evolves it: each
+/// top-level processor is judged on its own, with the
+/// name the pipeline had evolved just before it (the
+/// exact intermediate result of the prefix before it),
+/// and the gate walk
+/// ([`crate::jigsaw::processor_any_capped_stopping`])
+/// runs on that one processor only. A rename INTO an
+/// ignored name (or into the `Condition` branch holding
+/// a gate) is caught at the gate's own position, a
+/// rename after the gate into the ignored name is not,
+/// and a rename AWAY before the gate no longer kills:
+/// the previous suffix walk judged every later gate
+/// with each earlier prefix's name too, so the entry
+/// name alone could kill a block an intervening rename
+/// had already saved. Kept over-approximations, pinned
+/// in the tests: a rename inside a `Reference` /
+/// `Condition` / `ApplyRandom` container before a gate
+/// in the same container is still judged with the
+/// container-entry name (the walk has no intra-container
+/// name threading), and `ApplyRandom` gates still search
+/// every branch. `Capped` still stops the walk: a gate
+/// inside a delegate is the capped post-pass's, under
+/// its cap.
+fn processor_gate_any(
+    entry: &str, processors: &[crate::jigsaw::Processor],
+    roll: f32, ctx: &crate::jigsaw::ProcessorContext,
+    want: &dyn Fn(&crate::jigsaw::Processor, &str) -> bool,
+) -> bool {
+    (0..processors.len()).any(|i| {
+        let evolved = crate::jigsaw::process_block_name_ctx(
+            entry, ctx, &processors[..i], roll);
+        crate::jigsaw::processor_any_capped_stopping(
+            Some(evolved), &processors[i..=i],
+            &|p| want(p, evolved))
+    })
+}
+
+/// [`processor_outcome`] also returning the name that
+/// entered the name pipeline (after lava-submerged /
+/// flood-air, before name transforms and Bedrock name
+/// resolution): the per-block pass feeds it to
+/// [`crate::jigsaw::capped_paths_for`] so capped eligibility simulates
+/// the same pipeline input the transforms ran on.
+fn processor_outcome_entry(
+    name: &str, existing: Option<&str>, wy: i32,
+    processors: &[crate::jigsaw::Processor], roll: f32,
+    ctx: &crate::jigsaw::ProcessorContext,
+) -> Option<(String, String)> {
+    use crate::jigsaw::Processor as P;
+    let mut current = name.to_string();
+    if matches!(existing, Some("minecraft:lava"
+                                | "minecraft:flowing_lava"))
+        && crate::jigsaw::processor_any_capped_stopping(
+            Some(name), processors, &|p| {
+                matches!(p, P::LavaSubmerged)
+            })
+    {
+        let short = short_name(&current);
+        let full = support_solid(short)
+            && !short.ends_with("_fence")
+            && !short.ends_with("_wall")
+            && !short.ends_with("_slab")
+            && !short.ends_with("_stairs")
+            && !short.contains("trapdoor");
+        current = crate::jigsaw::lava_submerged_result(
+            &current, true, full).to_string();
+    }
+    if crate::jigsaw::processor_any_capped_stopping(
+        Some(name), processors, &|p| {
+            matches!(p, P::FloodAir)
+        }) {
+        current = crate::jigsaw::flood_air_result(
+            &current, wy, SEA_LEVEL).to_string();
+    }
+    let processed = crate::jigsaw::process_block_name_ctx(
+        &current, ctx, processors, roll);
+    if short_name(processed) == "structure_void" {
+        return None;
+    }
+    // Kill gates follow the evolving name (see
+    // `processor_gate_any`): they used to see only the
+    // template name, so a rename into an ignored name
+    // or into a gate's `Condition` branch stamped
+    // anyway. Rot gets the same prefix treatment for
+    // its rottable set.
+    let ignored = processor_gate_any(
+        &current, processors, roll, ctx, &|p, evolved| {
+            matches!(p, P::BlockIgnore(blocks)
+                     if blocks.iter().any(|b|
+                         short_name(b) == short_name(evolved)))
+        });
+    let protected = existing.is_some_and(|have| {
+        processor_gate_any(
+            &current, processors, roll, ctx, &|p, _| {
+                matches!(p, P::ProtectedBlocks(blocks)
+                         if blocks.iter().any(|b|
+                             short_name(b) == short_name(have)))
+            })
+    });
+    let discarded = processor_gate_any(
+        &current, processors, roll, ctx, &|p, _| {
+            matches!(p, P::DiscardInput)
+        });
+    // Rot likewise per top-level processor (see
+    // `processor_gate_any`): the suffix form judged a
+    // rottable set with every earlier prefix's name, so
+    // a rename away from the rottable name still rotted.
+    let rotted = !(0..processors.len()).all(|i| {
+        let evolved = crate::jigsaw::process_block_name_ctx(
+            &current, ctx, &processors[..i], roll);
+        crate::jigsaw::block_rot_keeps_capped_stopping(
+            evolved, &processors[i..=i], roll)
+    });
+    let sea_capped = crate::jigsaw::sea_level_capped(
+        wy, SEA_LEVEL)
+        && processor_gate_any(
+            &current, processors, roll, ctx, &|p, _| {
+                matches!(p, P::SeaLevelCap)
+            });
+    if ignored || protected || discarded || rotted
+        || sea_capped
+    {
+        return None;
+    }
+    let resolved = resolve_block_name(processed);
+    Some((current, resolved))
 }
 
 /// Python `_place_template`: stamp a real vanilla template centered at
@@ -3040,12 +7572,41 @@ pub fn place_template_with_records(
                        gen, Some(records))
 }
 
+/// [`place_template_with_records`] with assembly
+/// claim-once: loot/spawner cells the assembly declared
+/// in `claims` record the declared record instead of
+/// the template scan, exactly once across re-stamps
+/// (see [`AssemblyRecordClaims`]). The hook dimension
+/// jigsaw assemblies (bastion/end city) adopt when
+/// their pools declare attachments.
+pub fn place_template_with_records_and_claims(
+    overlay: &mut Overlay, bounds: Bounds, name: &str,
+    cx: i32, base_y: i32, cz: i32, opts: PlaceOpts,
+    gen: Option<&mut Gen>, records: &mut StructureRecords,
+    claims: &mut AssemblyRecordClaims,
+) -> usize {
+    place_template_rec_claimed(overlay, bounds, name, cx, base_y,
+                               cz, opts, gen, Some(records),
+                               Some(claims))
+}
+
 fn place_template_rec(overlay: &mut Overlay, bounds: Bounds,
                       name: &str, cx: i32, base_y: i32, cz: i32,
                       opts: PlaceOpts, gen: Option<&mut Gen>,
-                      mut records: Option<&mut StructureRecords>)
+                      records: Option<&mut StructureRecords>)
     -> usize
 {
+    place_template_rec_claimed(overlay, bounds, name, cx, base_y,
+                               cz, opts, gen, records, None)
+}
+
+fn place_template_rec_claimed(
+    overlay: &mut Overlay, bounds: Bounds, name: &str,
+    cx: i32, base_y: i32, cz: i32, opts: PlaceOpts,
+    gen: Option<&mut Gen>,
+    mut records: Option<&mut StructureRecords>,
+    mut claims: Option<&mut AssemblyRecordClaims>,
+) -> usize {
     let all = templates();
     let template = match all.map.get(name) {
         Some(t) => t,
@@ -3058,6 +7619,22 @@ fn place_template_rec(overlay: &mut Overlay, bounds: Bounds,
     let mut gen = gen;
     // Terrain pad first, so template blocks stamp over it.
     if let (Some(pad), Some(gen)) = (opts.terrain_pad, gen.as_deref_mut()) {
+        // The exposed ring step is terrain, not paving, and it
+        // is the LOCAL terrain: a grass ring over a cobblestone
+        // band around a desert/snowy outpost is the stone
+        // square in another material (and bare dirt where the
+        // band shows on a slope). Snow pads (igloo) keep snow
+        // over snow; otherwise the caller's pair, else the
+        // biome pair at the piece centre.
+        let (ring_surface, ring_subsurface) =
+            if pad == "minecraft:snow" {
+                (pad, pad)
+            } else if let Some(pair) = opts.earth_surface {
+                pair
+            } else {
+                village_surface(village_type_for_biome(
+                    gen.biome_at(cx, cz)))
+            };
         for fx in min_x - 1..min_x + width + 1 {
             for fz in min_z - 1..min_z + depth + 1 {
                 let ring = fx == min_x - 1 || fx == min_x + width
@@ -3065,10 +7642,18 @@ fn place_template_rec(overlay: &mut Overlay, bounds: Bounds,
                 let ground = gen.height_at(fx, fz);
                 if ground < base_y {
                     // Fill up to just under the floor (footprint)
-                    // or to floor level (ring step outside).
-                    let top = if ring { base_y } else { base_y - 1 };
-                    for fy in (ground + 1).max(base_y - 10)..=top {
-                        put(overlay, bounds, fx, fy, fz, pad);
+                    // or to floor level (ring step outside), all
+                    // the way down to the terrain: the old
+                    // 10-block cap left the pad floating over a
+                    // deeper dip.
+                    if ring {
+                        fill_column_earth(
+                            overlay, bounds, fx, fz, ground,
+                            base_y, ring_surface, ring_subsurface);
+                    } else {
+                        for fy in ground + 1..base_y {
+                            put(overlay, bounds, fx, fy, fz, pad);
+                        }
                     }
                 } else if ground > base_y {
                     // Cut the slope away: footprint from the floor
@@ -3080,7 +7665,8 @@ fn place_template_rec(overlay: &mut Overlay, bounds: Bounds,
                             "minecraft:air");
                     }
                     if ring {
-                        put(overlay, bounds, fx, base_y, fz, pad);
+                        put(overlay, bounds, fx, base_y, fz,
+                            ring_surface);
                     }
                 }
             }
@@ -3088,10 +7674,15 @@ fn place_template_rec(overlay: &mut Overlay, bounds: Bounds,
     }
     // Per-column terrain heights for terrain gravity and the
     // jigsaw Gravity processor: (y delta, ground height).
-    let procs: Vec<crate::jigsaw::Processor> = opts.processors
-        .iter().flatten().copied().collect();
-    let wants_gravity = procs.iter().any(|p| {
-        matches!(p, crate::jigsaw::Processor::Gravity)
+    let procs: &[crate::jigsaw::Processor] = &opts.processors;
+    // `has_processor`, not the capped-stopping walk:
+    // gravity nested inside a `Capped` delegate still
+    // needs the column map (its post-pass settles falling
+    // blocks), and `processor_any_capped_stopping`
+    // deliberately never looks into capped.
+    let wants_gravity = crate::jigsaw::has_processor(procs, |p| {
+        matches!(p, crate::jigsaw::Processor::Gravity
+                 | crate::jigsaw::Processor::GravityOffset(_))
     });
     let column_delta: std::collections::HashMap<(i32, i32), (i32, i32)> =
         if opts.terrain_gravity || wants_gravity {
@@ -3127,11 +7718,14 @@ fn place_template_rec(overlay: &mut Overlay, bounds: Bounds,
     if let (Some(foundation), Some(gen)) =
         (opts.foundation, gen.as_deref_mut())
     {
-        // perimeter columns only (interior fill is invisible)
+        // Perimeter columns only (interior fill is invisible),
+        // all the way down to the terrain: the old 12-block
+        // cap left the foundation band floating over any
+        // deeper dip, exactly like the capped village fills.
         for fx in min_x..min_x + width {
             for fz in [min_z, min_z + depth - 1] {
                 let ground = gen.height_at(fx, fz);
-                for fy in (ground + 1).max(base_y - 12)..base_y {
+                for fy in ground + 1..base_y {
                     put(overlay, bounds, fx, fy, fz, foundation);
                 }
             }
@@ -3139,7 +7733,7 @@ fn place_template_rec(overlay: &mut Overlay, bounds: Bounds,
         for fz in min_z..min_z + depth {
             for fx in [min_x, min_x + width - 1] {
                 let ground = gen.height_at(fx, fz);
-                for fy in (ground + 1).max(base_y - 12)..base_y {
+                for fy in ground + 1..base_y {
                     put(overlay, bounds, fx, fy, fz, foundation);
                 }
             }
@@ -3159,87 +7753,302 @@ fn place_template_rec(overlay: &mut Overlay, bounds: Bounds,
         wx: i32, wy: i32, wz: i32, ground: i32, layer: i32,
         name: String, runtime: i32, entry: &'static JavaEntry,
         skip: bool,
+        /// Skipped ONLY because template air met `skip_air`:
+        /// a capped delegate that turns it into a real block
+        /// (flood/set) revives it, as the uncapped per-block
+        /// pass does. Gate-killed stamps never set this, so
+        /// capped cannot resurrect a discarded/rotted block.
+        air_skip: bool,
+        /// World block already at the cell and the position
+        /// roll / template-relative cell, kept for the capped
+        /// post-pass delegate evaluation.
+        existing: Option<String>, roll: f32,
+        relative: (i32, i32, i32),
+        /// Capped occurrences this stamp reaches, simulated
+        /// in the per-block pass ([`crate::jigsaw::capped_paths_for`])
+        /// before any capped delegate mutates stamp names.
+        capped_paths: Vec<crate::jigsaw::CappedPath>,
     }
+    // Collected once: the per-block pass only simulates
+    // capped eligibility when the piece has any, and the
+    // post-pass below reuses the same nodes.
+    let mut capped_nodes: Vec<crate::jigsaw::CappedNode> = Vec::new();
+    crate::jigsaw::collect_capped(procs, &mut capped_nodes);
     let mut stamps: Vec<Stamp> = Vec::with_capacity(template.blocks.len());
     // Settled height per column for the Gravity processor, so a
     // falling stack piles up instead of collapsing into one cell.
     let mut gravity_stack: std::collections::HashMap<(i32, i32), i32> =
         std::collections::HashMap::new();
     for &(x, y, z, entry_idx) in &template.blocks {
-        let (mut lx, mut lz) = (x, z);
-        if opts.mirror {
-            lx = sx - 1 - lx;
-        }
-        match opts.rot {
-            1 => { let t = lx; lx = sz - 1 - lz; lz = t; }
-            2 => { lx = sx - 1 - lx; lz = sz - 1 - lz; }
-            3 => { let t = lx; lx = lz; lz = sx - 1 - t; }
-            _ => {}
-        }
+        let (lx, lz) = crate::horizon_adapter::
+            bedrock_template_local_pos(x, z, sx, sz,
+                                       opts.rot, opts.mirror);
         let entry = &all.palette[entry_idx as usize];
-        let (block_name, mut runtime) =
+        let (mut block_name, mut runtime) =
             java_to_bedrock(entry, opts.rot, opts.mirror);
         let mut skip = false;
+        let mut air_skip = false;
+        // BH-lane8: vanilla structure_void keeps the world
+        // block (stamp nothing); jigsaw blocks become their
+        // final_state (Horizon JigsawReplacement). Templates
+        // here rarely carry either, but stamping them verbatim
+        // left invisible/wrong blocks in the world.
+        if block_name == "minecraft:structure_void" {
+            skip = true;
+        } else if block_name == "minecraft:jigsaw" {
+            // Missing-vs-empty `final_state` and bracketed
+            // state strings: `jigsaw_final_state_stamp`
+            // (jigsaw `jigsaw_replacement_prop`).
+            match jigsaw_final_state_stamp(
+                entry, opts.rot, opts.mirror) {
+                Some((name, rt)) => {
+                    block_name = name;
+                    runtime = rt;
+                }
+                None => skip = true,
+            }
+        }
         if block_name == "minecraft:air" {
             if opts.skip_air {
                 skip = true;
+                air_skip = true;
             }
             if let Some(air_as) = opts.air_as {
-                runtime = registry().runtime_id(air_as, &[]);
+                runtime = put_runtime(air_as);
             }
         }
         let (wx, wz) = (min_x + lx, min_z + lz);
         let (delta, ground) = column_delta.get(&(wx, wz))
             .copied().unwrap_or((0, base_y - 1));
         let mut wy = base_y + y + delta;
-        // Jigsaw processors: deterministic position hash roll for
-        // mossify/block-age/blackstone (state-preserving), BlockRot
-        // decay, Gravity drops falling blocks onto the terrain,
-        // SeaLevelCap clips blocks above sea level.
-        if !procs.is_empty() && block_name != "minecraft:air" {
-            let mut h = (wx as u32).wrapping_mul(374761393)
-                ^ (wy as u32).wrapping_mul(2246822519)
-                ^ (wz as u32).wrapping_mul(668265263);
-            h = (h ^ (h >> 13)).wrapping_mul(1274126177);
-            let roll = ((h ^ (h >> 16)) & 0xFFFF) as f32 / 65536.0;
-            let processed = crate::jigsaw::process_block_name(
-                &block_name, &procs, roll);
-            if processed != block_name.as_str() {
-                runtime = preserved_runtime(processed, runtime);
-            }
-            for proc in &procs {
-                match *proc {
-                    crate::jigsaw::Processor::BlockRot(integrity)
-                        if roll > integrity =>
-                    {
-                        skip = true;
+        // Jigsaw processors, the whole Horizon surface:
+        // name pipeline (mossify/block-age/blackstone/rule/
+        // pick/swap/set/condition/apply-random/reference)
+        // with real world/reference/relative context, plus
+        // the placement outcomes in `processor_outcome`
+        // (block_ignore, protected_blocks, discard_input,
+        // block_rot incl. rottable sets, sea-level cap,
+        // lava-submerged, flood-air) -- nested composites
+        // included, capped delegates excluded (post-pass
+        // below). Template air goes through processors too:
+        // it used to bypass them, so it erased protected
+        // world blocks and flood_air never flooded.
+        let roll = processor_roll(wx, wy, wz);
+        let mut existing_name: Option<String> = None;
+        let mut capped_paths: Vec<crate::jigsaw::CappedPath> = Vec::new();
+        if !procs.is_empty() {
+            existing_name = overlay
+                .get(&(wx, wy, wz))
+                .and_then(|rt| registry().by_hash.get(rt))
+                .map(|(n, _)| n.clone());
+            let ctx = crate::jigsaw::ProcessorContext {
+                location: existing_name.as_deref(),
+                world: (wx, wy, wz),
+                reference: (min_x, base_y, min_z),
+                relative: (x, y, z),
+            };
+            match processor_outcome_entry(
+                &block_name, existing_name.as_deref(),
+                wy, procs, roll, &ctx) {
+                // Gate-killed: capped must not revive it.
+                None => { skip = true; air_skip = false; }
+                Some((entry_name, processed)) => {
+                    if !capped_nodes.is_empty() {
+                        capped_paths = crate::jigsaw::capped_paths_for(
+                            &entry_name, &ctx, procs, roll);
                     }
-                    crate::jigsaw::Processor::SeaLevelCap
-                        if crate::jigsaw::sea_level_capped(
-                            wy, SEA_LEVEL) =>
-                    {
-                        skip = true;
+                    if processed != block_name {
+                        runtime = preserved_runtime(
+                            &processed, runtime);
+                        // A processor that turns template air
+                        // into a real block (flood_air, rule)
+                        // stamps it even under skip_air.
+                        if block_name == "minecraft:air"
+                            && processed != "minecraft:air"
+                        {
+                            skip = false;
+                            air_skip = false;
+                        }
+                        // The stamp carries the PROCESSED
+                        // name: records, attachment support
+                        // and gravity read it, and they used
+                        // to see the pre-processor name while
+                        // the runtime already held the
+                        // replacement.
+                        block_name = processed;
                     }
-                    _ => {}
                 }
             }
-            if wants_gravity
+            // Gravity processor: falling blocks settle on the
+            // terrain (+ the processor's offset), stacking
+            // instead of collapsing into one cell.
+            if !skip
                 && crate::jigsaw::gravity_affected(&block_name)
                 && column_delta.contains_key(&(wx, wz))
             {
-                let settled = gravity_stack.get(&(wx, wz))
-                    .copied().unwrap_or(0);
-                let target = ground + 1 + settled;
-                if wy > target {
-                    wy = target;
-                    gravity_stack.insert((wx, wz), settled + 1);
+                if let Some(offset) =
+                    crate::jigsaw::gravity_offset_for_capped_stopping(
+                        &block_name, procs)
+                {
+                    let settled = gravity_stack.get(&(wx, wz))
+                        .copied().unwrap_or(0);
+                    let target = ground + 1 + offset + settled;
+                    if wy > target {
+                        wy = target;
+                        gravity_stack.insert((wx, wz),
+                                             settled + 1);
+                    }
                 }
             }
         }
         stamps.push(Stamp {
             wx, wy, wz, ground, layer: y,
-            name: block_name, runtime, entry, skip,
+            name: block_name, runtime, entry, skip, air_skip,
+            existing: existing_name, roll,
+            relative: (x, y, z), capped_paths,
         });
+    }
+    // Capped processors: Horizon's whole-piece post-pass.
+    // Block indices are shuffled (deterministically, seeded
+    // by piece origin so neighbouring-chunk re-stamps agree)
+    // and the delegate runs in that order until `limit`
+    // blocks have actually changed; unchanged blocks do not
+    // spend the cap. Runs before attachment inheritance so
+    // an attachment whose support the delegate removed pops
+    // with it instead of floating. A capped nested in
+    // `Condition`/`ApplyRandom` only sees the stamps whose
+    // per-block simulation reached it (`capped_paths`,
+    // computed before this post-pass mutates any name),
+    // and a gravity delegate inside the cap
+    // settles falling blocks -- the move itself is the
+    // change that spends the cap, so it rides in the item
+    // tuple beside the name.
+    {
+        for node in capped_nodes {
+            let (limit, delegate) = (node.limit, node.delegate);
+            if limit == 0 {
+                continue;
+            }
+            // Delegate outcome per eligible stamp, computed
+            // up front (the capped helper's delegate sees
+            // only the item, not its stamp context): the
+            // outcome name (None = removed) plus the gravity
+            // offset when the delegate would drop the block.
+            let mut outcomes: std::collections::HashMap<
+                usize, (Option<String>, Option<i32>)> =
+                std::collections::HashMap::new();
+            let mut items: Vec<(usize, Option<String>,
+                                Option<i32>)> = Vec::new();
+            for (i, st) in stamps.iter().enumerate() {
+                // `air_skip` stamps stay eligible: the
+                // delegate may revive template air the
+                // per-block pass left skipped (flood/set),
+                // under the cap. Every other skip is a
+                // gate kill and stays dead.
+                if (st.skip && !st.air_skip)
+                    || !st.capped_paths.contains(&node.path) {
+                    continue;
+                }
+                let ctx = crate::jigsaw::ProcessorContext {
+                    location: st.existing.as_deref(),
+                    world: (st.wx, st.wy, st.wz),
+                    reference: (min_x, base_y, min_z),
+                    relative: st.relative,
+                };
+                let outcome = processor_outcome(
+                    &st.name, st.existing.as_deref(), st.wy,
+                    delegate, st.roll, &ctx);
+                let gravity = outcome.as_deref().and_then(|new| {
+                    if !crate::jigsaw::gravity_affected(new)
+                        || !column_delta
+                            .contains_key(&(st.wx, st.wz))
+                    {
+                        return None;
+                    }
+                    crate::jigsaw::gravity_offset_for_capped_stopping(
+                        new, delegate)
+                        .filter(|offset| {
+                            st.wy > st.ground + 1 + offset
+                        })
+                });
+                outcomes.insert(i, (outcome, gravity));
+                items.push((i, Some(st.name.clone()), None));
+            }
+            let mut rng = PyRandom::new(seed_mix(
+                0,
+                &[SeedPart::Str(name),
+                  SeedPart::Int(min_x as i64),
+                  SeedPart::Int(base_y as i64),
+                  SeedPart::Int(min_z as i64),
+                  SeedPart::Int(opts.rot as i64),
+                  SeedPart::Int(limit as i64)],
+            ));
+            let (changed, _) =
+                crate::jigsaw::capped_changed_indices(
+                    &mut items, limit, &mut rng,
+                    &|(i, _, _): &(usize, Option<String>,
+                                   Option<i32>)| {
+                        match outcomes.get(i) {
+                            // Delegate removed the block:
+                            // None counts as a change and
+                            // leaves the item untouched.
+                            Some((None, _)) => None,
+                            Some((Some(new_name), gravity)) =>
+                                Some((*i,
+                                      Some(new_name.clone()),
+                                      *gravity)),
+                            None => Some((*i, None, None)),
+                        }
+                    });
+            for index in changed {
+                let i = items[index].0;
+                let Some((outcome, gravity)) =
+                    outcomes.get(&i).cloned()
+                else {
+                    continue;
+                };
+                match outcome {
+                    // Delegate removed the block (discard /
+                    // ignore / rot / sea cap): stamp nothing.
+                    None => {
+                        stamps[i].skip = true;
+                        stamps[i].air_skip = false;
+                    }
+                    Some(new_name) => {
+                        if new_name != stamps[i].name {
+                            stamps[i].runtime =
+                                preserved_runtime(
+                                    &new_name,
+                                    stamps[i].runtime);
+                            if stamps[i].name == "minecraft:air"
+                                && new_name != "minecraft:air"
+                            {
+                                stamps[i].skip = false;
+                                stamps[i].air_skip = false;
+                            }
+                            stamps[i].name = new_name;
+                        }
+                        // Gravity delegate: settle on the
+                        // terrain (+ offset), stacking on
+                        // the per-block pass's pile.
+                        if let Some(offset) = gravity {
+                            let (wx, wz) =
+                                (stamps[i].wx, stamps[i].wz);
+                            let settled = gravity_stack
+                                .get(&(wx, wz)).copied()
+                                .unwrap_or(0);
+                            let target = stamps[i].ground + 1
+                                + offset + settled;
+                            if stamps[i].wy > target {
+                                stamps[i].wy = target;
+                                gravity_stack.insert(
+                                    (wx, wz), settled + 1);
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
     // Attachment shift inheritance + support-drop propagation.
     // Unshifted cell -> stamp index (last wins, as stamping does).
@@ -3263,21 +8072,27 @@ fn place_template_rec(overlay: &mut Overlay, bounds: Bounds,
             else {
                 continue;
             };
-            // Primary support only: a wall torch has exactly one
-            // support cell; any-side attachments (button/lever)
-            // take the first template neighbour that exists.
-            let mut support: Option<usize> = None;
-            for &(dx, dy, dz) in &offsets {
-                let cell = (stamps[i].wx + dx,
-                            base_y + stamps[i].layer + dy,
-                            stamps[i].wz + dz);
-                if let Some(&j) = unshifted.get(&cell) {
-                    if j != i {
-                        support = Some(j);
-                        break;
-                    }
-                }
-            }
+            // One support decides the shift/pop, but the
+            // offsets are any-one-suffices: a wall torch
+            // has exactly one support cell, while a
+            // hanging sign / bell / vine / pale-moss
+            // carpet must not pop on an earlier air or
+            // rotted offset when a later offset is a live
+            // solid (see `pick_attachment_support`).
+            let support = {
+                let neighbours: Vec<(usize, bool, &str)> =
+                    offsets.iter().filter_map(|&(dx, dy, dz)| {
+                        let cell = (stamps[i].wx + dx,
+                                    base_y + stamps[i].layer + dy,
+                                    stamps[i].wz + dz);
+                        let &j = unshifted.get(&cell)?;
+                        (j != i).then(|| {
+                            (j, stamps[j].skip,
+                             stamps[j].name.as_str())
+                        })
+                    }).collect();
+                pick_attachment_support(&neighbours)
+            };
             let Some(j) = support else { continue };
             if stamps[j].skip
                 || stamps[j].name == "minecraft:air"
@@ -3301,6 +8116,20 @@ fn place_template_rec(overlay: &mut Overlay, bounds: Bounds,
             break;
         }
     }
+    // Street earthwork first, in its own pass: cutting a buried
+    // path column clear must not delete a lamp/torch stamp that
+    // happens to precede the path block in template order.
+    if opts.terrain_gravity {
+        for st in &stamps {
+            if !st.skip && st.layer == 0
+                && in_bounds(bounds, st.wx, st.wz)
+            {
+                street_column_earth(overlay, bounds, st.wx, st.wz,
+                                    st.wy, st.ground, &st.name,
+                                    opts.earth_surface);
+            }
+        }
+    }
     let mut placed = 0usize;
     for st in &stamps {
         if st.skip {
@@ -3309,30 +8138,13 @@ fn place_template_rec(overlay: &mut Overlay, bounds: Bounds,
         if in_bounds(bounds, st.wx, st.wz)
             && (MIN_Y..=MAX_Y).contains(&st.wy)
         {
-            // Terrain-gravity paths clamped at a cliff edge would
-            // float: support the ground layer down to the terrain.
-            if opts.terrain_gravity && st.layer == 0
-                && st.wy > st.ground + 1
-                && st.name != "minecraft:air"
-                && st.name != "minecraft:water"
-            {
-                // Grass, not bare dirt: EXBY's village had a
-                // large bare-dirt patch where street columns were
-                // clamped above a dip and filled with dirt.
-                let fill = if st.name.contains("sand") {
-                    "minecraft:sand"
-                } else {
-                    "minecraft:grass_block"
-                };
-                for fy in (st.ground + 1).max(st.wy - 4)..st.wy {
-                    put(overlay, bounds, st.wx, fy, st.wz, fill);
-                }
-            }
             overlay.insert((st.wx, st.wy, st.wz), st.runtime);
             placed += 1;
             if let Some(records) = records.as_deref_mut() {
-                record_template_block(records, name, st.entry,
-                                      &st.name, (st.wx, st.wy, st.wz));
+                record_template_block_claimed(
+                    records, name, st.entry, &st.name,
+                    (st.wx, st.wy, st.wz),
+                    claims.as_deref_mut());
             }
         }
     }
@@ -3347,9 +8159,18 @@ fn place_template_rec(overlay: &mut Overlay, bounds: Bounds,
 // ---------------------------------------------------------------------------
 
 fn village_type(gen: &mut Gen, ox: i32, oz: i32) -> &'static str {
-    match gen.biome_at(ox, oz) {
+    village_type_for_biome(gen.biome_at(ox, oz))
+}
+
+/// Village template set / villager clothing variant for a biome
+/// (`#has_structure/village_*`): savanna plateau is a savanna
+/// village (it fell through to plains, so plateau villages
+/// generated plains houses and plains-clothed villagers);
+/// sunflower plains and meadow are plains villages, as vanilla.
+fn village_type_for_biome(biome: i32) -> &'static str {
+    match biome {
         BIOME_DESERT => "desert",
-        BIOME_SAVANNA => "savanna",
+        BIOME_SAVANNA | BIOME_SAVANNA_PLATEAU => "savanna",
         BIOME_TAIGA => "taiga",
         BIOME_SNOWY_PLAINS => "snowy",
         _ => "plains",
@@ -3361,26 +8182,58 @@ fn village_type(gen: &mut Gen, ox: i32, oz: i32) -> &'static str {
 /// blocks, but the door is where vanilla puts the building
 /// entrance connector). None for doorless pieces (farms, pens).
 fn template_door_dir(name: &str) -> Option<crate::jigsaw::Dir> {
-    use crate::jigsaw::Dir;
     let all = templates();
     let template = all.map.get(name)?;
     let (sx, _sy, sz) = template.size;
-    let (mut sum_x, mut sum_z, mut count) = (0i32, 0i32, 0i32);
-    for &(x, _y, z, idx) in &template.blocks {
-        let entry = &all.palette[idx as usize].name;
-        if entry.ends_with("_door") && !entry.contains("trapdoor") {
-            sum_x += x;
-            sum_z += z;
-            count += 1;
-        }
+    let columns: Vec<(i32, i32)> = template.blocks.iter()
+        .filter(|&&(_x, _y, _z, idx)| {
+            let entry = &all.palette[idx as usize].name;
+            entry.ends_with("_door") && !entry.contains("trapdoor")
+        })
+        .map(|&(x, _y, z, _idx)| (x, z))
+        .collect();
+    door_dir_from_columns(&columns, sx, sz)
+}
+
+/// Entrance side from a template's door columns. Only the
+/// columns closest to the template perimeter count: an
+/// interior door (bedroom/bathroom partition in a big house)
+/// used to drag the all-doors centroid toward the middle --
+/// or across it -- so the house attached to the street by a
+/// side its entrance is not on, and `village_details` then
+/// stamped the door-threshold path on the wrong side too.
+/// Columns are de-duplicated first (upper/lower halves are
+/// one door; a column carrying only one half in the blob
+/// must not weigh half of a full column), and the centroid
+/// comparison is exact integer arithmetic (the old
+/// `2 * sum / count` truncated toward zero, flipping
+/// near-centre doors). A centroid exactly at the centre
+/// carries no direction: `None` (attach on any side), not
+/// the old arbitrary East.
+fn door_dir_from_columns(
+    columns: &[(i32, i32)], sx: i32, sz: i32,
+) -> Option<crate::jigsaw::Dir> {
+    use crate::jigsaw::Dir;
+    let mut columns: Vec<(i32, i32)> = columns.to_vec();
+    columns.sort();
+    columns.dedup();
+    let edge_dist = |&(x, z): &(i32, i32)| {
+        x.min(sx - 1 - x).min(z).min(sz - 1 - z)
+    };
+    let closest = columns.iter().map(edge_dist).min()?;
+    let (mut sum_x, mut sum_z, mut count) = (0i64, 0i64, 0i64);
+    for column in columns.iter().filter(|c| edge_dist(c) == closest) {
+        sum_x += column.0 as i64;
+        sum_z += column.1 as i64;
+        count += 1;
     }
-    if count == 0 {
+    // Centroid offset from centre, scaled by `count` (the
+    // common denominator) so the comparison stays exact.
+    let dx = 2 * sum_x - count * (sx as i64 - 1);
+    let dz = 2 * sum_z - count * (sz as i64 - 1);
+    if dx == 0 && dz == 0 {
         return None;
     }
-    // Door centroid relative to the template centre, in
-    // half-block units so even sizes compare cleanly.
-    let dx = 2 * sum_x / count - (sx - 1);
-    let dz = 2 * sum_z / count - (sz - 1);
     Some(if dx.abs() >= dz.abs() {
         if dx >= 0 { Dir::East } else { Dir::West }
     } else if dz >= 0 {
@@ -3469,7 +8322,11 @@ fn village_pools(vtype: &str) -> std::collections::HashMap<&'static str, crate::
                 None => edge_connectors("house", "village/streets",
                                         w, d),
             };
-            PoolElement::new(name, weight, Projection::TerrainMatching)
+            // Rigid (spec D4, vanilla): houses/centre are
+            // the beard pieces; streets/terminators stay
+            // TerrainMatching. Positions do not move --
+            // every pairing still terrain-projects.
+            PoolElement::new(name, weight, Projection::Rigid)
                 .with_connectors(conns)
                 .with_max_slope(7)
         }).collect();
@@ -3527,16 +8384,8 @@ fn template_world_blocks(
         template_size(name, rot).unwrap_or((sx, 1, sz));
     let (min_x, min_z) = (cx - width / 2, cz - depth / 2);
     template.blocks.iter().map(|&(x, y, z, idx)| {
-        let (mut lx, mut lz) = (x, z);
-        if mirror {
-            lx = sx - 1 - lx;
-        }
-        match rot.rem_euclid(4) {
-            1 => { let t = lx; lx = sz - 1 - lz; lz = t; }
-            2 => { lx = sx - 1 - lx; lz = sz - 1 - lz; }
-            3 => { let t = lx; lx = lz; lz = sx - 1 - t; }
-            _ => {}
-        }
+        let (lx, lz) = crate::horizon_adapter::
+            bedrock_template_local_pos(x, z, sx, sz, rot, mirror);
         ((min_x + lx, base_y + y, min_z + lz),
          &all.palette[idx as usize])
     }).collect()
@@ -3585,6 +8434,43 @@ fn spawn_cell_near(
     }).unwrap_or(target)
 }
 
+/// Y a village lamp stands on in one column: the highest stamped
+/// ground-like block near the terrain (street path, apron grass),
+/// never a decoration top. Taking the raw overlay maximum put
+/// the lamp base on a street template's torch/fence top, leaving
+/// the whole post floating one block above the path with its
+/// torches still "supported" by the post itself.
+fn lamp_base_y(overlay: &Overlay, x: i32, z: i32,
+               terrain_y: i32) -> i32 {
+    // Only `terrain_y +- 4` in this one column can ever
+    // qualify, so probe those nine cells top-down (the
+    // first ground-like hit is the old scan's `max`)
+    // instead of walking every key of the whole village
+    // overlay -- and resolving a block name for every
+    // stamped cell in the column at any height -- on
+    // each lamp / snow-pile lookup. Saturating bounds
+    // also keep an extreme `terrain_y` from overflowing
+    // the old `(y - terrain_y).abs()` window test.
+    let lo = terrain_y.saturating_sub(4);
+    let hi = terrain_y.saturating_add(4);
+    for y in (lo..=hi).rev() {
+        let ground_like = overlay_block_name(overlay, (x, y, z))
+            .map(|n| {
+                let short = short_name(n);
+                support_solid(short)
+                    && !short.ends_with("_fence")
+                    && !short.ends_with("_wall")
+                    && !short.contains("trapdoor")
+                    && !matches!(short, "chain" | "iron_chain")
+            })
+            .unwrap_or(false);
+        if ground_like {
+            return y;
+        }
+    }
+    terrain_y
+}
+
 /// Procedural lamp post for village types with no lamp template
 /// (taiga): fence post + lantern, matching the snowy lamp shape.
 fn stamp_lamp_post(overlay: &mut Overlay, bounds: Bounds,
@@ -3595,6 +8481,21 @@ fn stamp_lamp_post(overlay: &mut Overlay, bounds: Bounds,
     put_states(overlay, bounds, x, ground_y + 4, z,
                "minecraft:lantern",
                &[("hanging".to_string(), StateValue::Int(0))]);
+}
+
+/// Vanilla farmland hydration: water within four blocks
+/// horizontally (the 9x9 square, corners included) at the
+/// farmland's level or one block above it. The old
+/// Manhattan-distance check left the square's corners dry
+/// forever (no random-tick system re-moistens them) and
+/// counted water any number of blocks above/below -- a
+/// well shaft or a roof cistern moistened the field.
+fn farmland_hydrated(pos: BlockPos3, water: &[BlockPos3]) -> bool {
+    water.iter().any(|w| {
+        (w.0 - pos.0).abs() <= 4
+            && (w.2 - pos.2).abs() <= 4
+            && (w.1 == pos.1 || w.1 == pos.1 + 1)
+    })
 }
 
 /// Village dressing details after the pieces stamp: well shaft
@@ -3660,27 +8561,64 @@ fn village_details(
                     if inside_house {
                         continue;
                     }
+                    // Never overwrite an attachment (torch /
+                    // lantern / sign / rail / carpet ...)
+                    // sharing the threshold cell: the path
+                    // stamp used to delete it outright. A
+                    // fence/wall base is fine to replace --
+                    // the path block supports the post above
+                    // it -- and earth/air/fluid is the
+                    // normal case.
+                    let occupied = overlay
+                        .get(&(fx, piece.base_y, fz))
+                        .is_some_and(|&rt| {
+                            overlay_block_name(
+                                overlay, (fx, piece.base_y, fz))
+                                .is_some_and(|n|
+                                    attachment_offsets(n, rt)
+                                        .is_some())
+                        });
+                    if occupied {
+                        continue;
+                    }
                     let ground = gen.height_at(fx, fz);
                     if ground < piece.base_y {
-                        let fill = if vtype == "desert" {
-                            "minecraft:sand"
-                        } else {
-                            "minecraft:grass_block"
-                        };
-                        for fy in (ground + 1)
-                            .max(piece.base_y - 4)..piece.base_y
-                        {
-                            put(overlay, bounds, fx, fy, fz, fill);
-                        }
+                        // Down to real terrain (the 4-block cap
+                        // floated the step over a deeper dip),
+                        // grass-topped under the path block.
+                        let (surface, subsurface) =
+                            village_surface(vtype);
+                        fill_column_earth(
+                            overlay, bounds, fx, fz, ground,
+                            piece.base_y - 1, surface, subsurface);
                     }
                     put(overlay, bounds, fx, piece.base_y, fz,
                         path_block);
                     // Headroom: uphill terrain / apron must not
                     // bury the threshold (the old stone pad ring
                     // used to clear this; nothing else does now).
-                    for fy in piece.base_y + 1..=piece.base_y + 2 {
-                        put(overlay, bounds, fx, fy, fz,
-                            "minecraft:air");
+                    // Clear earth only: the unconditional clear
+                    // deleted a wall torch / lantern / lamp post
+                    // that happened to share the threshold column.
+                    // Up to the real ground, not just +2: stopping
+                    // there left the natural terrain above the
+                    // cleared cells floating over the step.
+                    for fy in piece.base_y + 1
+                        ..=(piece.base_y + 2).max(ground)
+                    {
+                        let earth = overlay_block_name(
+                            overlay, (fx, fy, fz))
+                            .map(|n| matches!(
+                                short_name(n),
+                                "grass_block" | "dirt" | "sand"
+                                | "snow" | "podzol" | "stone"
+                                | "gravel" | "coarse_dirt"
+                                | "grass_path"))
+                            .unwrap_or(fy <= ground);
+                        if earth {
+                            put(overlay, bounds, fx, fy, fz,
+                                "minecraft:air");
+                        }
                     }
                 }
             }
@@ -3714,10 +8652,8 @@ fn village_details(
                             let moisture: i64 = entry.prop("moisture")
                                 .and_then(|v| v.parse().ok())
                                 .unwrap_or(0);
-                            let near_water = water.iter().any(|w| {
-                                (w.0 - pos.0).abs()
-                                    + (w.2 - pos.2).abs() <= 4
-                            });
+                            let near_water =
+                                farmland_hydrated(*pos, &water);
                             if moisture < 7
                                 && (near_water || vtype == "desert")
                             {
@@ -3752,10 +8688,21 @@ fn village_spawns(
         pos: BlockPos3,
         piece: String,
         spawn: BlockPos3,
+        /// Solid cells of the bed's own piece, for cat spawns
+        /// beside the bed (the town-centre set was used for
+        /// every cat, so cats materialised inside house
+        /// walls/furniture the centre set knows nothing of).
+        solid: std::collections::HashSet<BlockPos3>,
     }
     let mut beds: Vec<Bed> = Vec::new();
-    let mut workstations: Vec<(BlockPos3, &'static str, String)> =
-        Vec::new();
+    // (pos, profession, piece, solid cells of its piece) --
+    // the solid set serves the no-beds fallback villagers,
+    // who likewise spawned by workstation against the
+    // town-centre set and could land inside the building.
+    let mut workstations: Vec<(
+        BlockPos3, &'static str, String,
+        std::collections::HashSet<BlockPos3>,
+    )> = Vec::new();
     let mut meeting: Option<BlockPos3> = None;
     let mut centre_solid = std::collections::HashSet::new();
     let mut centre_piece = String::new();
@@ -3775,8 +8722,10 @@ fn village_spawns(
         }
         for (pos, entry) in &blocks {
             let short = short_name(&entry.name);
-            if short.ends_with("_bed")
-                && entry.prop("part") == Some("head")
+            // Horizon-live home check (straw bed is not a home),
+            // so bed count always equals recorded home POIs.
+            if horizon_poi_for_state(short, entry.prop("part"))
+                    == Some(horizon_world::poi::PoiType::Home)
                 && !beds.iter().any(|b| b.pos == *pos)
             {
                 let prefer = (piece.cx, piece.base_y + 1, piece.cz);
@@ -3784,14 +8733,18 @@ fn village_spawns(
                     pos: *pos,
                     piece: piece.template.clone(),
                     spawn: spawn_cell_near(&solid, *pos, prefer),
+                    solid: solid.clone(),
                 });
             }
             if let Some(profession) =
                 profession_for_workstation_block(short)
             {
-                if !workstations.iter().any(|(p, _, _)| p == pos) {
+                if !workstations.iter()
+                    .any(|(p, _, _, _)| p == pos)
+                {
                     workstations.push((*pos, profession,
-                                       piece.template.clone()));
+                                       piece.template.clone(),
+                                       solid.clone()));
                 }
             }
             if short == "bell" && meeting.is_none() {
@@ -3800,15 +8753,22 @@ fn village_spawns(
         }
     }
     beds.sort_by_key(|b| b.pos);
-    workstations.sort_by_key(|(pos, _, _)| *pos);
+    workstations.sort_by_key(|(pos, _, _, _)| *pos);
     let centre = meeting.unwrap_or((ox, base + 1, oz));
     // Claim job sites globally nearest-first so an early bed does
     // not steal a workstation beside a later bed.
     let mut pairs: Vec<(i64, usize, usize)> = Vec::new();
     for (bi, bed) in beds.iter().enumerate() {
-        for (wi, (pos, _, _)) in workstations.iter().enumerate() {
+        for (wi, (pos, _, _, _)) in
+            workstations.iter().enumerate()
+        {
+            // 3-D distance: a workstation a floor above/below
+            // is not as claimable as the one beside the bed
+            // (the old 2-D distance claimed through floors).
             let dist = (bed.pos.0 - pos.0) as i64;
             let dist = dist * dist
+                + (bed.pos.1 - pos.1) as i64
+                    * (bed.pos.1 - pos.1) as i64
                 + (bed.pos.2 - pos.2) as i64
                     * (bed.pos.2 - pos.2) as i64;
             if dist <= 64 * 64 {
@@ -3856,18 +8816,37 @@ fn village_spawns(
         // Degenerate assembly (no residential piece fit): still
         // populate from job sites / the meeting point so the
         // village is never permanently empty.
+        // Each fallback villager searches against its own
+        // piece's solid cells (centre set only for the
+        // meeting-point pair), and the pair targets two
+        // distinct cells: both used to target `centre`
+        // identically, so `finalize`'s full-identity dedup
+        // collapsed the pair into one villager.
         let fallback: Vec<(BlockPos3, Option<&'static str>,
-                           Option<BlockPos3>, String)> =
+                           Option<BlockPos3>, String,
+                           std::collections::HashSet<BlockPos3>)> =
             if workstations.is_empty() {
-                vec![(centre, Some("none"), None, centre_piece.clone()),
-                     (centre, Some("none"), None, centre_piece.clone())]
+                vec![(centre, Some("none"), None,
+                      centre_piece.clone(), centre_solid.clone()),
+                     ((centre.0 + 2, centre.1, centre.2),
+                      Some("none"), None, centre_piece.clone(),
+                      centre_solid.clone())]
             } else {
-                workstations.iter().take(3).map(|(pos, prof, piece)| {
-                    (*pos, Some(*prof), Some(*pos), piece.clone())
-                }).collect()
+                workstations.iter().take(3)
+                    .map(|(pos, prof, piece, solid)| {
+                        (*pos, Some(*prof), Some(*pos),
+                         piece.clone(), solid.clone())
+                    }).collect()
             };
-        for (pos, profession, workstation, piece) in fallback {
-            let cell = spawn_cell_near(&centre_solid, pos, centre);
+        let mut used: std::collections::HashSet<BlockPos3> =
+            std::collections::HashSet::new();
+        for (pos, profession, workstation, piece, solid)
+            in fallback
+        {
+            let mut blocked = solid;
+            blocked.extend(used.iter().copied());
+            let cell = spawn_cell_near(&blocked, pos, centre);
+            used.insert(cell);
             let mut spawn = StructureSpawn::at_block(
                 "minecraft:villager", cell, &piece);
             spawn.profession = profession;
@@ -3888,11 +8867,20 @@ fn village_spawns(
         spawn.meeting = meeting;
         records.spawns.push(spawn);
     }
-    // Village cats, roughly one per four beds.
+    // Village cats, roughly one per four beds. A cat beside
+    // a bed searches that bed's piece solid cells (not the
+    // town centre's), and cats never share a cell.
     let cats = ((beds.len() + 3) / 4).clamp(1, 4);
+    let mut cat_cells: std::collections::HashSet<BlockPos3> =
+        std::collections::HashSet::new();
     for i in 0..cats {
-        let target = beds.get(i * 4).map(|b| b.pos).unwrap_or(centre);
-        let cell = spawn_cell_near(&centre_solid, target, centre);
+        let (target, mut blocked) = match beds.get(i * 4) {
+            Some(bed) => (bed.pos, bed.solid.clone()),
+            None => (centre, centre_solid.clone()),
+        };
+        blocked.extend(cat_cells.iter().copied());
+        let cell = spawn_cell_near(&blocked, target, centre);
+        cat_cells.insert(cell);
         let mut spawn = StructureSpawn::at_block(
             "minecraft:cat", cell, &centre_piece);
         spawn.meeting = meeting;
@@ -3986,18 +8974,26 @@ fn village_surface(vtype: &str) -> (&'static str, &'static str) {
 
 /// Beardifier-lite target surface height outside a rigid village
 /// piece: vanilla `beard_thin` terrain adaptation expressed in
-/// overlay terms. The blend is strongest against the wall and
-/// fades over three blocks, so a house on a slope sits in a
-/// grassy mound / cut that melts into the natural terrain instead
-/// of on a levelled square platform with a hard edge.
-fn village_beard_target(ground: i32, base_y: i32, dist: i32) -> i32 {
-    let weight = match dist {
-        1 => 0.75,
-        2 => 0.5,
-        3 => 0.25,
-        _ => return ground,
-    };
-    ground + ((base_y - ground) as f64 * weight).round() as i32
+/// overlay terms. Horizon/vanilla beard is a radial Gaussian
+/// kernel (`exp(-(dx^2+dy^2+dz^2)/16)`, reach 12, in
+/// horizon-core `density/beardifier.rs`), not a square ring: the
+/// old Chebyshev-distance 0.75/0.5/0.25 steps made the apron a
+/// three-block square terrace with corners as strong as edges --
+/// the stone-square silhouette in grass. This keeps the kernel
+/// shape in height terms: Euclidean distance, Gaussian falloff,
+/// strongest against the wall (one step below floor level on a
+/// fill), melting into natural terrain by four blocks out, and
+/// never overshooting floor level.
+fn village_beard_target(ground: i32, base_y: i32, dist: f64) -> i32 {
+    if dist > 4.5 {
+        return ground;
+    }
+    // Java `Math.exp` / `Math.round` via the single owner
+    // (`horizon_core::jmath`): fdlibm exp on AArch64, and round
+    // ties toward positive infinity (a negative blend's half
+    // steps up, where Rust `f64::round` stepped away from zero).
+    let weight = horizon_core::jmath::exp(-(dist * dist) / 8.0);
+    ground + horizon_core::jmath::round((base_y - ground) as f64 * weight) as i32
 }
 
 /// Terrain adaptation for one rigid village piece (house, town
@@ -4009,7 +9005,7 @@ fn village_beard_target(ground: i32, base_y: i32, dist: i32) -> i32 {
 ///   neither floating nor buried, and the template then stamps
 ///   its own floor/walls over the adapted earth. No ring outside
 ///   the walls is levelled or paved.
-/// * Outside, a three-block apron blends the surface toward floor
+/// * Outside, a radial apron blends the surface toward floor
 ///   level (`village_beard_target`) with the biome surface on top,
 ///   so paths and grass meet the walls on a walkable slope.
 ///   Columns belonging to another piece (street or house) are
@@ -4028,12 +9024,15 @@ fn village_terrain_adapt_with(
     let (surface, subsurface) = village_surface(vtype);
     let (x0, z0, x1, z1) = piece.bbox;
     let base_y = piece.base_y;
-    for fx in x0 - 3..x1 + 3 {
-        for fz in z0 - 3..z1 + 3 {
+    for fx in x0 - 4..x1 + 4 {
+        for fz in z0 - 4..z1 + 4 {
             let dx = (x0 - fx).max(fx - (x1 - 1)).max(0);
             let dz = (z0 - fz).max(fz - (z1 - 1)).max(0);
-            let dist = dx.max(dz);
-            if dist > 0 && pieces.iter().any(|other| {
+            // Euclidean, not Chebyshev: corners blend weaker
+            // than edges, like the beard kernel, so the apron
+            // is a mound/cut rather than a square terrace.
+            let dist = ((dx * dx + dz * dz) as f64).sqrt();
+            if dist > 0.0 && pieces.iter().any(|other| {
                 !std::ptr::eq(other, piece)
                     && fx >= other.bbox.0 && fx < other.bbox.2
                     && fz >= other.bbox.1 && fz < other.bbox.3
@@ -4041,14 +9040,17 @@ fn village_terrain_adapt_with(
                 continue;
             }
             let ground = height(fx, fz);
-            if dist == 0 {
+            if dist == 0.0 {
                 if ground < base_y - 1 {
-                    for fy in (ground + 1).max(base_y - 12)
-                        ..base_y
-                    {
-                        put(overlay, bounds, fx, fy, fz,
-                            subsurface);
-                    }
+                    // Surface-topped, down to real terrain:
+                    // sparse template columns (pens, farms,
+                    // well surround) and the foundation band
+                    // beside a lower apron expose this top cell,
+                    // which was bare dirt; the 12-block cap
+                    // floated the fill over a deeper dip.
+                    fill_column_earth(
+                        overlay, bounds, fx, fz, ground,
+                        base_y - 1, surface, subsurface);
                 } else if ground > base_y {
                     // Terrain poking above floor level. At
                     // exactly floor level the template stamps
@@ -4067,9 +9069,14 @@ fn village_terrain_adapt_with(
             }
             let mut target =
                 village_beard_target(ground, base_y, dist);
-            if dist >= 2 && (base_y - ground).abs() >= 3 {
+            if dist >= 2.0 && target != ground
+                && (base_y - ground).abs() >= 3
+            {
                 // Break the square edge: outer rings wobble by
-                // one block, deterministically per column.
+                // one block, deterministically per column. Only
+                // where the beard actually moved the surface:
+                // jittering a zero-blend column dug a detached
+                // one-block pit/mound at the apron corners.
                 let roll = record_roll(&[
                     "village-beard", &fx.to_string(),
                     &fz.to_string(),
@@ -4082,7 +9089,7 @@ fn village_terrain_adapt_with(
                 continue;
             }
             let top = if vtype == "taiga"
-                && dist >= 2
+                && dist >= 2.0
                 && record_roll(&[
                     "village-podzol", &fx.to_string(),
                     &fz.to_string(),
@@ -4093,10 +9100,8 @@ fn village_terrain_adapt_with(
                 surface
             };
             if target > ground {
-                for fy in (ground + 1).max(target - 12)..target {
-                    put(overlay, bounds, fx, fy, fz, subsurface);
-                }
-                put(overlay, bounds, fx, target, fz, top);
+                fill_column_earth(overlay, bounds, fx, fz, ground,
+                                  target, top, subsurface);
             } else {
                 for fy in target + 1..=ground {
                     put(overlay, bounds, fx, fy, fz,
@@ -4119,24 +9124,380 @@ fn village_terrain_adapt(
                                &mut |x, z| gen.height_at(x, z));
 }
 
-/// Village assembly through the jigsaw engine: town centre start
-/// piece, street/house expansion to depth 6 within 80 blocks
-/// (vanilla village size/max_distance, expansion hack on).
-/// Terrain adaptation follows vanilla: pieces project at their
-/// junction height (terrain_matching), streets are
-/// gravity-projected per column onto the terrain, and rigid
-/// houses/centre get beardifier-style adaptation
-/// (`village_terrain_adapt`: earth fill/cut inside the footprint,
-/// a fading grass/sand apron outside, no stone platform ring) so
-/// nothing floats or is buried on a slope. Pieces never assemble
-/// at/below sea level or (houses) across a steep height range.
-pub fn build_village(overlay: &mut Overlay, bounds: Bounds,
-                     ox: i32, oz: i32, rng: &mut PyRandom,
-                     gen: &mut Gen) {
-    build_village_rec(overlay, bounds, ox, oz, rng, gen, None);
+/// Final house-foundation guarantee, run after every piece,
+/// street, lamp and detail stamp: the adapt pass fills under
+/// each house floor, but later stamps can still erase that
+/// fill cell -- a neighbouring piece whose plan overlaps the
+/// house at a disjoint Y range (jigsaw collision allows it)
+/// stamps its template air through the foundation layer, and
+/// street earthwork / lamp templates do the same at their own
+/// heights. The house then floats over the dip even though
+/// adaptation ran. Re-assert the support cell under every
+/// house footprint column whose natural ground is below it
+/// (or whose cell was explicitly stamped air/fluid over
+/// ground at foundation level), filling earth down to the
+/// terrain; a solid cell from any piece is left untouched.
+/// Houses only: the town-centre well shaft is deliberately
+/// open below its floor.
+fn village_house_foundation_reassert(
+    overlay: &mut Overlay, bounds: Bounds,
+    pieces: &[crate::jigsaw::PlacedPiece], vtype: &str,
+    gen: &mut Gen,
+) {
+    let (surface, subsurface) = village_surface(vtype);
+    for piece in pieces.iter()
+        .filter(|p| p.template.contains("/houses/"))
+    {
+        let (x0, z0, x1, z1) = piece.bbox;
+        for fx in x0..x1 {
+            for fz in z0..z1 {
+                let cell = overlay_block_name(
+                    overlay, (fx, piece.base_y - 1, fz));
+                let erased = matches!(
+                    cell.as_deref(),
+                    Some("minecraft:air" | "minecraft:water"
+                         | "minecraft:flowing_water"
+                         | "minecraft:lava"
+                         | "minecraft:flowing_lava"));
+                if cell.is_some() && !erased {
+                    continue;
+                }
+                let ground = gen.height_at(fx, fz);
+                if ground < piece.base_y - 1 {
+                    // Fill only the missing/air/fluid cells:
+                    // solid blocks a lower piece stamped into
+                    // this column after adaptation stay.
+                    for fy in ground + 1..=piece.base_y - 1 {
+                        let below = overlay_block_name(
+                            overlay, (fx, fy, fz));
+                        if below.is_none()
+                            || matches!(
+                                below.as_deref(),
+                                Some("minecraft:air"
+                                     | "minecraft:water"
+                                     | "minecraft:flowing_water"
+                                     | "minecraft:lava"
+                                     | "minecraft:flowing_lava"))
+                        {
+                            put(overlay, bounds, fx, fy, fz,
+                                if fy == piece.base_y - 1 {
+                                    surface
+                                } else {
+                                    subsurface
+                                });
+                        }
+                    }
+                } else if erased && ground == piece.base_y - 1 {
+                    // Natural ground is the foundation cell
+                    // itself, but a later air stamp overrides
+                    // it in the overlay: restamp the surface.
+                    put(overlay, bounds, fx, piece.base_y - 1,
+                        fz, surface);
+                }
+            }
+        }
+    }
 }
 
-/// [`build_village`] plus the village's spawn/POI/loot records
+/// Pile-reader vocabulary for one stamped overlay cell:
+/// air = `None`, full `snow`/`snow_block` (and a full
+/// `snow_layer[height=7]`) sturdy, thin `snow_layer`,
+/// powder snow, and an unresolvable runtime (empty
+/// name) the blocking non-sturdy sentinel, path keeps
+/// its coin-flip name. Every other stamped name passes
+/// through verbatim (a `&'static` registry slice) for
+/// live48's pile classifier -- the single sturdy
+/// owner -- to judge: only its known-sturdy allowlist
+/// is credited, and unknown / non-sturdy stamped
+/// families (chest, composter, leaves, fence, slab,
+/// a future block) fail closed there as the sentinel.
+/// Crediting them here as `stone` via the permissive
+/// attachment predicate `support_solid` (true for any
+/// unlisted name) defeated that fail-closed verdict
+/// and let a pile float on them.
+fn village_snow_stamped_reader(short: &'static str,
+                               full_snow_layer: bool)
+    -> Option<&'static str>
+{
+    match short {
+        "air" | "cave_air" | "void_air" => None,
+        "snow" | "snow_block" => Some("snow"),
+        "snow_layer" => Some(if full_snow_layer {
+            "snow"
+        } else {
+            "snow_layer"
+        }),
+        "grass_path" | "dirt_path" => Some("dirt_path"),
+        "water" | "flowing_water" => Some("water"),
+        "lava" | "flowing_lava" => Some("lava"),
+        "" | "powder_snow" => Some("snow_layer"),
+        _ => Some(short),
+    }
+}
+
+/// Pile-reader vocabulary for one unstamped natural cell,
+/// from its real column material (`terrain_block_name`),
+/// never from the heightmap alone: only a real full
+/// `snow`/`snow_block` reads sturdy snow, a thin
+/// `snow_layer` and powder snow read the blocking
+/// non-sturdy sentinel, known sturdy terrain reads
+/// `stone`, and anything unrecognised fails closed as
+/// the sentinel instead of being credited as support.
+/// The sturdy arm is an explicit allowlist, exhaustive
+/// over every terrain-rule output in-repo (the surface
+/// rule's `block(..)` literals, `Bandlands`' seven clay
+/// bands, `terrain_block_name`'s air/water/ice/bedrock/
+/// sandstone/deepslate/stone ladder, and the material
+/// stage's `BLOCK_NAMES` sentinel table those names are
+/// drawn from -- pinned name-by-name in
+/// `village_snow_reader_thin_layer_not_sturdy`). No
+/// suffix arm: a future material (even a future
+/// `*_terracotta`/`*_ore`) is not pre-credited as
+/// support; it reads the sentinel until audited and
+/// added here by name, and the pin test fails on any
+/// unclassified `BLOCK_NAMES` entry.
+fn village_snow_natural_reader(short: &str)
+    -> Option<&'static str>
+{
+    match short {
+        "air" | "cave_air" | "void_air" => None,
+        "snow" | "snow_block" => Some("snow"),
+        "grass_path" | "dirt_path" => Some("dirt_path"),
+        "water" | "flowing_water" => Some("water"),
+        "lava" | "flowing_lava" => Some("lava"),
+        "grass_block" | "dirt" | "coarse_dirt" | "podzol"
+        | "mycelium" | "mud" | "clay" | "sand" | "red_sand"
+        | "gravel" | "stone" | "deepslate" | "bedrock"
+        | "sandstone" | "red_sandstone" | "calcite"
+        | "moss_block" | "dripstone_block" | "granite"
+        | "diorite" | "andesite" | "tuff" | "packed_ice"
+        | "ice" | "blue_ice" | "hardened_clay"
+        | "terracotta"
+        // Bandlands clay bands (the only terracottas the
+        // terrain rule emits) and the material stage's
+        // large-vein states, by exact name -- no suffix
+        // credit for unaudited future materials.
+        | "orange_terracotta" | "yellow_terracotta"
+        | "brown_terracotta" | "red_terracotta"
+        | "white_terracotta" | "light_gray_terracotta"
+        | "copper_ore" | "raw_copper_block"
+        | "deepslate_iron_ore" | "raw_iron_block" =>
+        {
+            Some("stone")
+        }
+        _ => Some("snow_layer"),
+    }
+}
+
+/// Reader for an unstamped cell at `y` in a column whose
+/// terrain height is `height`, given the real material
+/// short names at `y` and at the height cell. The thin
+/// natural snow layer `freeze_top_layer` settles on the
+/// height cell is not part of the terrain material, so
+/// when that cell is asked as the pile's support layer
+/// (`support_layer`) it fails closed as that thin layer
+/// (blocking, non-sturdy) rather than reading as air
+/// over credited support or as full snow; bare
+/// ice/water tops carry no layer. Asked as a candidate
+/// cell it stays air: the pile stamp replaces the thin
+/// layer, and only the support below is credited, from
+/// its real material.
+fn village_snow_unstamped_reader(y: i32, height: i32,
+                                 short: &str,
+                                 top_short: &str,
+                                 support_layer: bool)
+    -> Option<&'static str>
+{
+    if support_layer
+        && height.checked_add(1) == Some(y)
+        && matches!(short, "air" | "cave_air" | "void_air")
+        && !matches!(top_short, "ice" | "packed_ice"
+                     | "water" | "flowing_water" | "lava"
+                     | "flowing_lava" | "air" | "cave_air"
+                     | "void_air")
+    {
+        return Some("snow_layer");
+    }
+    village_snow_natural_reader(short)
+}
+
+/// Village-only `pile_snow` site (snowy villages): one
+/// snow-pile attempt on a street piece, through live48's
+/// gated entry with the vanilla gate named explicitly --
+/// `SnowPileGate::Village { in_village: true }`. This is
+/// the structure-placement route vanilla uses and the
+/// single output owner: the former worldgen
+/// `SnowBiomesDeviation` decoration route (row,
+/// dispatch, body, gate, invented rarity) was
+/// DELETED 2026-12-16, so no dual-route pair
+/// stamps piles. Gate provenance would change
+/// placement only, never the stamp: cells map
+/// through live48 `bedrock_pile_cell` to the
+/// identical Bedrock cell (pinned in
+/// `village_snow_pile_snowy_only_village_gate`).
+/// Only `snowy` villages attempt: `in_village: true` is
+/// truthful here because the call site is inside
+/// `build_village_rec` after the pieces stamped, and a
+/// desert/plains village must not grow snow. One attempt
+/// per snowy village at a street centre is a LOCAL,
+/// unproven density/origin choice (no BDS/datapack
+/// `pile_snow` placement data in-repo; census owed) --
+/// the pile cells themselves are Horizon's, via live48.
+/// Reader: stamped overlay cells in the pile box
+/// (radius <= 3, support/candidate layers) classified
+/// by `village_snow_stamped_reader`; unstamped cells
+/// answer from the real column material
+/// (`Gen::terrain_block_name` at the queried cell and
+/// at the height cell) via
+/// `village_snow_unstamped_reader`, never from the
+/// heightmap alone, so a thin natural snow layer at
+/// or above the height cell cannot read as full sturdy
+/// snow and unrecognised material fails closed as the
+/// blocking non-sturdy sentinel. Cells outside the
+/// precomputed box likewise fail closed. Stamp maps cells
+/// through live48 `bedrock_pile_cell` exactly like
+/// worldgen's pile stamp (`layers=1` -> Bedrock
+/// `snow_layer[height=0,covered_bit=0]`), never a
+/// hand-rolled snow state. Returns cells stamped.
+fn village_snow_pile(
+    overlay: &mut Overlay, bounds: Bounds,
+    pieces: &[crate::jigsaw::PlacedPiece], vtype: &str,
+    rng: &mut PyRandom, gen: &mut Gen,
+) -> usize {
+    if vtype != "snowy" {
+        return 0;
+    }
+    let streets: Vec<&crate::jigsaw::PlacedPiece> = pieces
+        .iter()
+        .filter(|piece| piece.template.contains("/streets/"))
+        .collect();
+    if streets.is_empty() {
+        return 0;
+    }
+    let piece = streets[rng.randint(0, streets.len() as i32 - 1)
+        as usize];
+    let (ox, oz) = ((piece.bbox.0 + piece.bbox.2) / 2,
+                    (piece.bbox.1 + piece.bbox.3) / 2);
+    let terrain_y = gen.height_at(ox, oz);
+    if terrain_y < SEA_LEVEL - 1 {
+        return 0;
+    }
+    // Origin is the air cell above the stamped street
+    // surface (lamp-base rule), not the raw heightmap.
+    let oy = lamp_base_y(overlay, ox, oz, terrain_y) + 1;
+    // Real natural material for every unstamped cell in
+    // the pile box, read before the reader closure runs.
+    let mut natural: HashMap<(i32, i32, i32),
+                             Option<&'static str>> =
+        HashMap::new();
+    for dx in -3..=3 {
+        for dz in -3..=3 {
+            let (x, z) = (ox + dx, oz + dz);
+            let col = gen.column_at(x, z);
+            let top = gen.terrain_block_name(
+                x, col.height, z, col);
+            for y in oy - 1..=oy + 1 {
+                let material =
+                    gen.terrain_block_name(x, y, z, col);
+                natural.insert(
+                    (x, y, z),
+                    village_snow_unstamped_reader(
+                        y, col.height,
+                        short_name(material),
+                        short_name(top), y == oy - 1));
+            }
+        }
+    }
+    let mut cells: HashMap<(i32, i32, i32),
+                           Option<&'static str>> =
+        HashMap::new();
+    for dx in -3..=3 {
+        for dz in -3..=3 {
+            for y in oy - 1..=oy + 1 {
+                let pos = (ox + dx, y, oz + dz);
+                let Some(&runtime) = overlay.get(&pos) else {
+                    continue;
+                };
+                // Registry names are `&'static`, so the
+                // short slice can pass through the
+                // stamped reader to live48's classifier
+                // verbatim; an unresolvable runtime
+                // reads as the empty name (sentinel).
+                let name: &'static str = registry()
+                    .by_hash.get(&runtime)
+                    .map(|(name, _)| name.as_str())
+                    .unwrap_or_default();
+                let short = short_name(name);
+                let reader = village_snow_stamped_reader(
+                    short,
+                    runtime_state(runtime, "height")
+                        .as_deref() == Some("7"));
+                cells.insert(pos, reader);
+            }
+        }
+    }
+    let mut frng = crate::features::LegacyRandom::new(
+        rng.next_u32() as i64);
+    let outcome = crate::live48::block_pile::
+        horizon_snow_pile_cells_gated(
+            (ox, oy, oz),
+            crate::live48::block_pile::SnowPileGate::Village {
+                in_village: true,
+            },
+            &mut frng,
+            |x, y, z| match cells.get(&(x, y, z)) {
+                Some(reader) => *reader,
+                // Unstamped: real material precomputed
+                // above; outside the box fails closed as
+                // the blocking non-sturdy sentinel, never
+                // as credited support or open air.
+                None => match natural.get(&(x, y, z)) {
+                    Some(reader) => *reader,
+                    None => Some("snow_layer"),
+                },
+            });
+    let outcome = match outcome {
+        Ok(Some(outcome)) => outcome,
+        // Gate rejected: stamps nothing (unreachable with
+        // the explicit village verdict above, kept so the
+        // three-way return is never collapsed).
+        Ok(None) => return 0,
+        Err(e) => {
+            eprintln!("village pile_snow attempt: {e}");
+            return 0;
+        }
+    };
+    let mut stamped = 0usize;
+    for cell in outcome.final_cells() {
+        let (x, y, z) = cell.pos;
+        let Some((name, states)) =
+            crate::live48::block_pile::bedrock_pile_cell(
+                cell.name, &cell.properties)
+        else {
+            continue;
+        };
+        if states.is_empty() {
+            put(overlay, bounds, x, y, z, name);
+        } else {
+            let states: Vec<(String, StateValue)> = states
+                .into_iter()
+                .map(|(k, v)| {
+                    let value = match v.parse::<i64>() {
+                        Ok(n) => StateValue::Int(n),
+                        Err(_) => StateValue::Str(v),
+                    };
+                    (k, value)
+                })
+                .collect();
+            put_states(overlay, bounds, x, y, z, name, &states);
+        }
+        stamped += 1;
+    }
+    stamped
+}
+
+
+/// `build_village_rec` plus the village's spawn/POI/loot records
 /// (villagers per bed with profession + biome variant, golem,
 /// cats, pen animals, bed/workstation/bell POIs, house loot).
 pub fn build_village_with_records(
@@ -4150,6 +9511,17 @@ pub fn build_village_with_records(
     records
 }
 
+/// Village assembly through the jigsaw engine: town centre start
+/// piece, street/house expansion to depth 6 within 80 blocks
+/// (vanilla village size/max_distance, expansion hack on).
+/// Terrain adaptation follows vanilla: pieces project at their
+/// junction height (terrain_matching), streets are
+/// gravity-projected per column onto the terrain, and rigid
+/// houses/centre get beardifier-style adaptation
+/// (`village_terrain_adapt`: earth fill/cut inside the footprint,
+/// a fading grass/sand apron outside, no stone platform ring) so
+/// nothing floats or is buried on a slope. Pieces never assemble
+/// at/below sea level or (houses) across a steep height range.
 fn build_village_rec(overlay: &mut Overlay, bounds: Bounds,
                      ox: i32, oz: i32, rng: &mut PyRandom,
                      gen: &mut Gen,
@@ -4170,19 +9542,27 @@ fn build_village_rec(overlay: &mut Overlay, bounds: Bounds,
     let rot = rng.randint(0, 3);
     let center = rng.choice(&centers).clone();
     let (cw, _ch, cd) = template_size(&center, 0).unwrap_or((9, 1, 9));
-    let start = PoolElement::new(center, 1, Projection::TerrainMatching)
+    let start = PoolElement::new(center, 1, Projection::Rigid)
         .with_connectors(edge_connectors("street", "village/streets",
                                          cw, cd));
     let pools = village_pools(vtype);
-    let pieces = {
+    let output = {
         let mut height = |x: i32, z: i32| gen.height_at(x, z);
-        assemble(&pools, &start, ox, base, oz, rot,
+        assemble_output(&pools, &start, ox, base, oz, rot,
                  AssemblyConfig { size: 6, max_distance: 80,
                                   use_expansion_hack: true,
                                   min_base_y: Some(SEA_LEVEL - 1),
                                   max_pieces: 48 },
                  rng, &|name, r| template_size(name, r), &mut height)
     };
+    // Consume the assembly's loot/spawner records
+    // claim-once against the template scan below
+    // (village pieces stamp at their assembled Y, so no
+    // shift; empty until a village pool declares
+    // attachments, scan stays the live source).
+    let mut claims =
+        AssemblyRecordClaims::from_output(&output, |_| 0);
+    let (pieces, junctions) = (output.pieces, output.junctions);
     let is_street = |piece: &PlacedPiece| {
         piece.template.contains("/streets/")
             || piece.template.contains("/terminators/")
@@ -4191,6 +9571,13 @@ fn build_village_rec(overlay: &mut Overlay, bounds: Bounds,
             || piece.template.contains("decoration")
             || piece.template.contains("lamp")
     };
+    // Real beard data for worldgen (spec D4): rigid
+    // houses/centre pieces + every piece's junctions,
+    // captured from this same assembly.
+    capture_jigsaw_beard(
+        &pieces, &junctions,
+        crate::density::TerrainAdjustment::BeardThin, 1,
+        &|piece| !is_street(piece), &|_| 0);
     // Beardifier terrain adaptation for every rigid piece first
     // (earth fill/cut + fading surface apron, no stone square),
     // then the pieces stamp plain over it -- twice, so a
@@ -4203,18 +9590,22 @@ fn build_village_rec(overlay: &mut Overlay, bounds: Bounds,
     }
     for _pass in 0..2 {
         for piece in pieces.iter().filter(|p| !is_street(p)) {
-            place_template_rec(
+            // Claimed cells record once across both
+            // passes: the second stamp emits neither the
+            // assembly record nor the scan again.
+            place_template_rec_claimed(
                 overlay, bounds, &piece.template, piece.cx,
                 piece.base_y, piece.cz,
                 PlaceOpts {
                     rot: piece.rot,
                     ..Default::default()
-                },
-                Some(gen), records.as_deref_mut());
+                }.with_processors(&piece.processors),
+                Some(gen), records.as_deref_mut(),
+                Some(&mut claims));
         }
     }
     for piece in pieces.iter().filter(|p| is_street(p)) {
-        place_template_rec(
+        place_template_rec_claimed(
             overlay, bounds, &piece.template, piece.cx,
             piece.base_y, piece.cz,
             PlaceOpts {
@@ -4222,8 +9613,10 @@ fn build_village_rec(overlay: &mut Overlay, bounds: Bounds,
                 skip_air: true,
                 terrain_gravity: true,
                 ..Default::default()
-            },
-            Some(gen), records.as_deref_mut());
+            }.with_processors(&piece.processors)
+             .with_earth_surface(village_surface(vtype)),
+            Some(gen), records.as_deref_mut(),
+            Some(&mut claims));
     }
     // Lamps on street corners that are not inside a house
     // footprint and not in water; taiga has no lamp template, so
@@ -4255,12 +9648,7 @@ fn build_village_rec(overlay: &mut Overlay, bounds: Bounds,
         // be up to 3 above/below terrain, which buried the post
         // or left the whole lamp (torches included) floating.
         let terrain_y = gen.height_at(lx, lz);
-        let street_top = overlay.keys()
-            .filter(|&&(x, _y, z)| x == lx && z == lz)
-            .map(|&(_x, y, _z)| y)
-            .filter(|&y| (y - terrain_y).abs() <= 4)
-            .max();
-        let ly = street_top.unwrap_or(terrain_y);
+        let ly = lamp_base_y(overlay, lx, lz, terrain_y);
         if lamps.is_empty() {
             stamp_lamp_post(overlay, bounds, lx, ly, lz,
                             "minecraft:spruce_fence");
@@ -4275,6 +9663,17 @@ fn build_village_rec(overlay: &mut Overlay, bounds: Bounds,
     }
     village_details(overlay, bounds, &pieces, vtype, gen,
                     records.as_deref_mut());
+    // Later stamps may have erased adapt-pass foundation fill
+    // under a house floor (plan-overlapping piece at a disjoint
+    // Y, street earthwork, lamp air): restore the support cell
+    // before attachment validation reads the overlay.
+    village_house_foundation_reassert(overlay, bounds, &pieces,
+                                      vtype, gen);
+    // Village-only pile_snow (snowy villages) on the
+    // finished street surface, before attachment repair
+    // validates its support like every other stamp.
+    village_snow_pile(overlay, bounds, &pieces, vtype, rng,
+                      gen);
     // Final support validation over the whole village (piece
     // overlaps / apron clearing can still orphan an attachment
     // whose support came from another piece).
@@ -4299,7 +9698,11 @@ fn foundation_skirt(overlay: &mut Overlay, bounds: Bounds,
     for x in x0..=x1 {
         for z in [z0, z1] {
             let ground = gen.height_at(x, z);
-            for fy in (ground + 1).max(base_y - 16)..base_y {
+            // All the way down to the terrain: the 16-block
+            // cap floated the skirt band over any deeper dip,
+            // the same floating foundation as the capped
+            // village fills.
+            for fy in ground + 1..base_y {
                 put(overlay, bounds, x, fy, z, material);
             }
         }
@@ -4307,7 +9710,7 @@ fn foundation_skirt(overlay: &mut Overlay, bounds: Bounds,
     for z in z0..=z1 {
         for x in [x0, x1] {
             let ground = gen.height_at(x, z);
-            for fy in (ground + 1).max(base_y - 16)..base_y {
+            for fy in ground + 1..base_y {
                 put(overlay, bounds, x, fy, z, material);
             }
         }
@@ -4317,10 +9720,11 @@ fn foundation_skirt(overlay: &mut Overlay, bounds: Bounds,
 fn push_loot(records: Option<&mut StructureRecords>, pos: BlockPos3,
              block: &'static str, table: &'static str, piece: &str) {
     if let Some(records) = records {
-        records.loot.push(LootRecord {
-            key: String::new(), pos, block, loot_table: table,
-            loot_seed: 0, piece: piece.to_string(),
-        });
+        // Procedural builder record: declared, like
+        // `push_spawner`, so it wins over a scan record
+        // at the same `(pos, archaeology)` cell.
+        records.claim_declared_loot(
+            LootRecord::new(pos, block, table, piece));
     }
 }
 
@@ -4334,18 +9738,14 @@ fn push_spawn(records: Option<&mut StructureRecords>,
 fn push_spawner(records: Option<&mut StructureRecords>,
                 pos: BlockPos3, mob: &'static str, piece: &str) {
     if let Some(records) = records {
-        records.spawners.push(SpawnerRecord::vanilla(pos, mob, piece));
+        records.claim_declared_spawner(
+            SpawnerRecord::vanilla(pos, mob, piece));
     }
 }
 
+
 /// Python `_desert_temple`: 21x21 stepped pyramid, front towers,
 /// treasure pit below.
-pub fn build_desert_temple(overlay: &mut Overlay, bounds: Bounds,
-                           ox: i32, oz: i32, rng: &mut PyRandom,
-                           gen: &mut Gen) {
-    build_desert_temple_rec(overlay, bounds, ox, oz, rng, gen, None);
-}
-
 fn build_desert_temple_rec(overlay: &mut Overlay, bounds: Bounds,
                            ox: i32, oz: i32, _rng: &mut PyRandom,
                            gen: &mut Gen,
@@ -4407,14 +9807,9 @@ fn build_desert_temple_rec(overlay: &mut Overlay, bounds: Bounds,
     put(overlay, bounds, ox, y, oz, "minecraft:stone_pressure_plate");
 }
 
+
 /// Python `_jungle_temple`: mossy cobblestone temple, three stepped
 /// floors, dispensers + chest inside.
-pub fn build_jungle_temple(overlay: &mut Overlay, bounds: Bounds,
-                           ox: i32, oz: i32, rng: &mut PyRandom,
-                           gen: &mut Gen) {
-    build_jungle_temple_rec(overlay, bounds, ox, oz, rng, gen, None);
-}
-
 fn build_jungle_temple_rec(overlay: &mut Overlay, bounds: Bounds,
                            ox: i32, oz: i32, _rng: &mut PyRandom,
                            gen: &mut Gen,
@@ -4469,13 +9864,8 @@ fn build_jungle_temple_rec(overlay: &mut Overlay, bounds: Bounds,
     }
 }
 
-/// Python `_outpost`: pillager watchtower template + feature pieces.
-pub fn build_outpost(overlay: &mut Overlay, bounds: Bounds,
-                     ox: i32, oz: i32, rng: &mut PyRandom,
-                     gen: &mut Gen) {
-    build_outpost_rec(overlay, bounds, ox, oz, rng, gen, None);
-}
 
+/// Python `_outpost`: pillager watchtower template + feature pieces.
 fn build_outpost_rec(overlay: &mut Overlay, bounds: Bounds,
                      ox: i32, oz: i32, rng: &mut PyRandom,
                      gen: &mut Gen,
@@ -4484,6 +9874,10 @@ fn build_outpost_rec(overlay: &mut Overlay, bounds: Bounds,
     let towers = template_names("pillager_outpost/watchtower");
     let tower = rng.choice(&towers).clone();
     let rot = rng.randint(0, 3);
+    // Legacy beard pieces (spec 4.2): tower + each placed
+    // feature, recorded at stamp time.
+    let mut beard_placements: Vec<(String, i32, i32, i32, i32)> =
+        vec![(tower.clone(), ox, y, oz, rot)];
     // Terrain pad (beardifier-lite), not just a perimeter
     // foundation: on a slope the tower floor/torches floated on
     // the downhill side and buried on the uphill side.
@@ -4516,6 +9910,8 @@ fn build_outpost_rec(overlay: &mut Overlay, bounds: Bounds,
         if fy > SEA_LEVEL {
             let feature = rng.choice(&features).clone();
             let frot = rng.randint(0, 3);
+            beard_placements.push(
+                (feature.clone(), fx, fy, fz, frot));
             place_template_rec(
                 overlay, bounds, &feature, fx, fy, fz,
                 PlaceOpts { rot: frot, skip_air: true,
@@ -4538,15 +9934,13 @@ fn build_outpost_rec(overlay: &mut Overlay, bounds: Bounds,
             }
         }
     }
+    capture_legacy_beard(
+        &beard_placements,
+        crate::density::TerrainAdjustment::BeardThin, false);
 }
+
 
 /// Python `_mansion`: woodland mansion from real room templates.
-pub fn build_mansion(overlay: &mut Overlay, bounds: Bounds,
-                     ox: i32, oz: i32, rng: &mut PyRandom,
-                     gen: &mut Gen) {
-    build_mansion_rec(overlay, bounds, ox, oz, rng, gen, None);
-}
-
 fn build_mansion_rec(overlay: &mut Overlay, bounds: Bounds,
                      ox: i32, oz: i32, rng: &mut PyRandom,
                      gen: &mut Gen,
@@ -4558,6 +9952,10 @@ fn build_mansion_rec(overlay: &mut Overlay, bounds: Bounds,
     let at = |forward: i32, side: i32| {
         (ox + dx * forward + px * side, oz + dz * forward + pz * side)
     };
+    // Legacy beard piece (spec 4.2): union of every placed
+    // template bbox, recorded at stamp time.
+    let mut beard_placements: Vec<(String, i32, i32, i32, i32)> =
+        vec![("woodland_mansion/entrance".into(), ox, y, oz, rot)];
     place_template_rec(overlay, bounds, "woodland_mansion/entrance",
                    ox, y, oz,
                    PlaceOpts { rot,
@@ -4583,6 +9981,8 @@ fn build_mansion_rec(overlay: &mut Overlay, bounds: Bounds,
                 // skip_air: adjacent room templates overlap the
                 // 8-block grid; template air was eating the
                 // neighbour's wall torches/doors.
+                beard_placements.push(
+                    (room.clone(), rx, fy, rz, rot));
                 place_template_rec(overlay, bounds, &room, rx, fy, rz,
                                    PlaceOpts::rot(rot).skip_air(), None,
                                    records.as_deref_mut());
@@ -4590,6 +9990,9 @@ fn build_mansion_rec(overlay: &mut Overlay, bounds: Bounds,
             }
         }
         let (cx, cz) = at(12, 0);
+        beard_placements.push((
+            "woodland_mansion/corridor_floor".into(),
+            cx, fy, cz, rot));
         place_template_rec(overlay, bounds,
                            "woodland_mansion/corridor_floor",
                            cx, fy, cz,
@@ -4601,6 +10004,8 @@ fn build_mansion_rec(overlay: &mut Overlay, bounds: Bounds,
         let wing = *rng.choice(&["woodland_mansion/1x2_a1",
                                   "woodland_mansion/1x2_b1",
                                   "woodland_mansion/2x2_a1"]);
+        beard_placements.push(
+            (wing.to_string(), wx, y, wz, rot));
         place_template_rec(overlay, bounds, wing, wx, y, wz,
                            PlaceOpts::rot(rot).skip_air(), None,
                            records.as_deref_mut());
@@ -4609,6 +10014,8 @@ fn build_mansion_rec(overlay: &mut Overlay, bounds: Bounds,
     for row in 0..3 {
         for col in -2..=2 {
             let (rx, rz) = at(12 + row * 8, col * 8);
+            beard_placements.push((
+                "woodland_mansion/roof".into(), rx, y + 16, rz, rot));
             place_template_rec(overlay, bounds, "woodland_mansion/roof",
                                rx, y + 16, rz,
                                PlaceOpts::rot(rot).skip_air(), None,
@@ -4616,6 +10023,9 @@ fn build_mansion_rec(overlay: &mut Overlay, bounds: Bounds,
             // Roof front offsets along the mansion facing, not
             // always +z (wrong for every rotation but 0).
             let (fx, fz) = at(16 + row * 8, col * 8);
+            beard_placements.push((
+                "woodland_mansion/roof_front".into(),
+                fx, y + 16, fz, rot));
             place_template_rec(overlay, bounds,
                                "woodland_mansion/roof_front",
                                fx, y + 16, fz,
@@ -4623,6 +10033,9 @@ fn build_mansion_rec(overlay: &mut Overlay, bounds: Bounds,
                                records.as_deref_mut());
         }
     }
+    capture_legacy_beard(
+        &beard_placements,
+        crate::density::TerrainAdjustment::BeardThin, true);
     // Residents: an evoker, vindicators in the rooms, allays in
     // the wings (deterministic room picks, no builder RNG).
     if !room_positions.is_empty() {
@@ -4654,18 +10067,18 @@ fn build_mansion_rec(overlay: &mut Overlay, bounds: Bounds,
         }
     }
 }
-/// Python `_monument`: prismarine monument (scaled-down ~37 wide).
-pub fn build_monument(overlay: &mut Overlay, bounds: Bounds,
-                      ox: i32, oz: i32, rng: &mut PyRandom,
-                      gen: &mut Gen) {
-    build_monument_rec(overlay, bounds, ox, oz, rng, gen, None);
-}
 
+/// Python `_monument`: prismarine monument (scaled-down ~37 wide).
 fn build_monument_rec(overlay: &mut Overlay, bounds: Bounds,
                       ox: i32, oz: i32, _rng: &mut PyRandom,
                       gen: &mut Gen,
                       mut records: Option<&mut StructureRecords>) {
     let y = SEA_LEVEL - 16;
+    // Legacy beard piece (spec 4.2): explicit monument
+    // box, ground = SEA_LEVEL - 16 at delta 0.
+    capture_explicit_beard(
+        [ox - 18, y, oz - 18], [ox + 18, y + 19, oz + 18],
+        crate::density::TerrainAdjustment::BeardBox);
     foundation_skirt(overlay, bounds, ox - 18, oz - 18, ox + 18,
                      oz + 18, y, "minecraft:prismarine", gen);
     box_(overlay, bounds, ox - 18, y, oz - 18, ox + 18, y + 2, oz + 18,
@@ -4716,13 +10129,8 @@ fn build_monument_rec(overlay: &mut Overlay, bounds: Bounds,
     }
 }
 
-/// Python `_ocean_ruin`: underwater ruin template, air becomes water.
-pub fn build_ocean_ruin(overlay: &mut Overlay, bounds: Bounds,
-                        ox: i32, oz: i32, rng: &mut PyRandom,
-                        gen: &mut Gen) {
-    build_ocean_ruin_rec(overlay, bounds, ox, oz, rng, gen, None);
-}
 
+/// Python `_ocean_ruin`: underwater ruin template, air becomes water.
 fn build_ocean_ruin_rec(overlay: &mut Overlay, bounds: Bounds,
                         ox: i32, oz: i32, rng: &mut PyRandom,
                         gen: &mut Gen,
@@ -4837,13 +10245,8 @@ fn build_ocean_ruin_rec(overlay: &mut Overlay, bounds: Bounds,
     }
 }
 
-/// Python `_shipwreck`.
-pub fn build_shipwreck(overlay: &mut Overlay, bounds: Bounds,
-                       ox: i32, oz: i32, rng: &mut PyRandom,
-                       gen: &mut Gen) {
-    build_shipwreck_rec(overlay, bounds, ox, oz, rng, gen, None);
-}
 
+/// Python `_shipwreck`.
 fn build_shipwreck_rec(overlay: &mut Overlay, bounds: Bounds,
                        ox: i32, oz: i32, rng: &mut PyRandom,
                        gen: &mut Gen,
@@ -4914,12 +10317,8 @@ fn build_shipwreck_rec(overlay: &mut Overlay, bounds: Bounds,
         "minecraft:drowned", (ox + 2, y - sink + 2, oz), &name));
 }
 
-/// Python `_igloo`: top template, half get the basement.
-pub fn build_igloo(overlay: &mut Overlay, bounds: Bounds,
-                   ox: i32, oz: i32, rng: &mut PyRandom, gen: &mut Gen) {
-    build_igloo_rec(overlay, bounds, ox, oz, rng, gen, None);
-}
 
+/// Python `_igloo`: top template, half get the basement.
 fn build_igloo_rec(overlay: &mut Overlay, bounds: Bounds,
                    ox: i32, oz: i32, rng: &mut PyRandom,
                    gen: &mut Gen,
@@ -4961,13 +10360,8 @@ fn build_igloo_rec(overlay: &mut Overlay, bounds: Bounds,
     }
 }
 
-/// Python `_witch_hut`: spruce hut on stilts over swamp water.
-pub fn build_witch_hut(overlay: &mut Overlay, bounds: Bounds,
-                       ox: i32, oz: i32, rng: &mut PyRandom,
-                       gen: &mut Gen) {
-    build_witch_hut_rec(overlay, bounds, ox, oz, rng, gen, None);
-}
 
+/// Python `_witch_hut`: spruce hut on stilts over swamp water.
 fn build_witch_hut_rec(overlay: &mut Overlay, bounds: Bounds,
                        ox: i32, oz: i32, _rng: &mut PyRandom,
                        gen: &mut Gen,
@@ -5021,13 +10415,8 @@ fn build_witch_hut_rec(overlay: &mut Overlay, bounds: Bounds,
     push_spawn(records.as_deref_mut(), cat);
 }
 
-/// Python `_ruined_portal` (overworld).
-pub fn build_ruined_portal(overlay: &mut Overlay, bounds: Bounds,
-                           ox: i32, oz: i32, rng: &mut PyRandom,
-                           gen: &mut Gen) {
-    build_ruined_portal_rec(overlay, bounds, ox, oz, rng, gen, None);
-}
 
+/// Python `_ruined_portal` (overworld).
 fn build_ruined_portal_rec(overlay: &mut Overlay, bounds: Bounds,
                            ox: i32, oz: i32, rng: &mut PyRandom,
                            gen: &mut Gen,
@@ -5054,13 +10443,8 @@ fn build_ruined_portal_rec(overlay: &mut Overlay, bounds: Bounds,
         Some(gen), records.as_deref_mut());
 }
 
-/// Python `_mineshaft`.
-pub fn build_mineshaft(overlay: &mut Overlay, bounds: Bounds,
-                       ox: i32, oz: i32, rng: &mut PyRandom,
-                       gen: &mut Gen) {
-    build_mineshaft_rec(overlay, bounds, ox, oz, rng, gen, None);
-}
 
+/// Python `_mineshaft`.
 fn build_mineshaft_rec(overlay: &mut Overlay, bounds: Bounds,
                        ox: i32, oz: i32, rng: &mut PyRandom,
                        _gen: &mut Gen,
@@ -5118,13 +10502,8 @@ fn build_mineshaft_rec(overlay: &mut Overlay, bounds: Bounds,
     put(overlay, bounds, ox + 3, y, oz + 2, "minecraft:cobweb");
 }
 
-/// Python `_stronghold`: corridor grid + rooms + portal room.
-pub fn build_stronghold(overlay: &mut Overlay, bounds: Bounds,
-                        ox: i32, oz: i32, rng: &mut PyRandom,
-                        gen: &mut Gen) {
-    build_stronghold_rec(overlay, bounds, ox, oz, rng, gen, None);
-}
 
+/// Python `_stronghold`: corridor grid + rooms + portal room.
 fn build_stronghold_rec(overlay: &mut Overlay, bounds: Bounds,
                         ox: i32, oz: i32, rng: &mut PyRandom,
                         _gen: &mut Gen,
@@ -5213,13 +10592,8 @@ fn build_stronghold_rec(overlay: &mut Overlay, bounds: Bounds,
               "minecraft:chests/stronghold_corridor", "stronghold");
 }
 
-/// Python `_ancient_city`: carved cavern + real center/pieces/walls.
-pub fn build_ancient_city(overlay: &mut Overlay, bounds: Bounds,
-                          ox: i32, oz: i32, rng: &mut PyRandom,
-                          gen: &mut Gen) {
-    build_ancient_city_rec(overlay, bounds, ox, oz, rng, gen, None);
-}
 
+/// Python `_ancient_city`: carved cavern + real center/pieces/walls.
 fn build_ancient_city_rec(overlay: &mut Overlay, bounds: Bounds,
                           ox: i32, oz: i32, rng: &mut PyRandom,
                           _gen: &mut Gen,
@@ -5282,32 +10656,43 @@ fn build_ancient_city_rec(overlay: &mut Overlay, bounds: Bounds,
     let start = PoolElement::new(center_name.into(), 1, Projection::Rigid)
         .with_connectors(edge_connectors(
             "city", "ancient_city/structures", cw, cd));
-    let pieces = assemble(&pools, &start, ox, base, oz, rot,
+    let output =
+        assemble_output(&pools, &start, ox, base, oz, rot,
                           AssemblyConfig { size: 7, max_distance: 80,
                                            use_expansion_hack: false,
                                            min_base_y: None, max_pieces: 28 },
                           rng, &|name, r| template_size(name, r),
                           &mut |_, _| base);
+    // Consume the assembly's loot/spawner records
+    // claim-once against the template scan below;
+    // non-centre pieces stamp +2 over their assembled
+    // Y, so their claims shift with the stamp.
+    let mut claims = AssemblyRecordClaims::from_output(
+        &output, |piece| if piece.depth == 0 { 0 } else { 2 });
+    let (pieces, junctions) = (output.pieces, output.junctions);
+    // Real beard data (spec 4.2/4.3): every element is
+    // Rigid; non-centre bounds/junction ground shift +2
+    // with the stamped Y below.
+    capture_jigsaw_beard(
+        &pieces, &junctions,
+        crate::density::TerrainAdjustment::Bury, 1,
+        &|_| true,
+        &|piece| if piece.depth == 0 { 0 } else { 2 });
     for piece in &pieces {
-        place_template_rec(
+        place_template_rec_claimed(
             overlay, bounds, &piece.template, piece.cx,
             piece.base_y + if piece.depth == 0 { 0 } else { 2 },
             piece.cz,
             PlaceOpts::rot(piece.rot).skip_air()
                 .with_processors(&piece.processors),
-            None, records.as_deref_mut());
+            None, records.as_deref_mut(), Some(&mut claims));
     }
 }
+
 
 /// Trail ruins through the jigsaw engine: building start piece,
 /// road/decor expansion, pieces buried so only their tops show
 /// (vanilla trail-ruins pools, terrain-matching then sunk).
-pub fn build_trail_ruins(overlay: &mut Overlay, bounds: Bounds,
-                         ox: i32, oz: i32, rng: &mut PyRandom,
-                         gen: &mut Gen) {
-    build_trail_ruins_rec(overlay, bounds, ox, oz, rng, gen, None);
-}
-
 fn build_trail_ruins_rec(overlay: &mut Overlay, bounds: Bounds,
                          ox: i32, oz: i32, rng: &mut PyRandom,
                          gen: &mut Gen,
@@ -5344,39 +10729,533 @@ fn build_trail_ruins_rec(overlay: &mut Overlay, bounds: Bounds,
     let start = PoolElement::new(main, 1, Projection::TerrainMatching)
         .with_connectors(edge_connectors(
             "road", "trail_ruins/roads", mw, md));
-    let pieces = {
+    let output = {
         let mut height = |x: i32, z: i32| gen.height_at(x, z);
-        assemble(&pools, &start, ox, y, oz, rot,
+        assemble_output(&pools, &start, ox, y, oz, rot,
                  AssemblyConfig { size: 4, max_distance: 48,
                                   use_expansion_hack: false,
                                   min_base_y: None, max_pieces: 18 },
                  rng, &|name, r| template_size(name, r), &mut height)
     };
-    for piece in &pieces {
+    // Consume the assembly's loot/spawner records
+    // claim-once against the template scan below. The
+    // sink/lift shift is drawn per piece in the stamp
+    // loop (RNG order unchanged), so claims shift there
+    // via `shift_piece_y`, not here.
+    let mut claims =
+        AssemblyRecordClaims::from_output(&output, |_| 0);
+    let pieces = output.pieces;
+    for (index, piece) in pieces.iter().enumerate() {
         let (_w, height, _d) =
             template_size(&piece.template, piece.rot).unwrap_or((1, 1, 1));
         let lift = if piece.depth == 0 { rng.randint(2, 5) }
                    else { rng.randint(1, 3) };
-        place_template_rec(
+        claims.shift_piece_y(index, lift - height);
+        place_template_rec_claimed(
             overlay, bounds, &piece.template, piece.cx,
             piece.base_y - height + lift, piece.cz,
             PlaceOpts::rot(piece.rot).skip_air()
                 .with_processors(&piece.processors),
-            None, records.as_deref_mut());
+            None, records.as_deref_mut(), Some(&mut claims));
     }
 }
 
-/// Python `_fossil`.
-pub fn build_fossil(overlay: &mut Overlay, bounds: Bounds,
-                    ox: i32, oz: i32, rng: &mut PyRandom,
-                    gen: &mut Gen) {
-    build_fossil_rec(overlay, bounds, ox, oz, rng, gen, None);
+/// Overworld fossil biome gate, enforced in the
+/// `build_fossil` path itself (not only at structure-origin
+/// selection, so direct/dispatch callers cannot place a
+/// fossil outside it): exactly desert (2), swamp (6) and
+/// desert_hills (17). Mangrove swamp (191) is excluded --
+/// the swamp leg is plain swamp only. Membership is owned
+/// solely by live48 `biome_predicate`'s explicit fossil
+/// set (test-pinned there to [2, 6, 17]); no local
+/// membership list is duplicated here, and there is no
+/// second delegate either: this calls `structure_predicate`,
+/// the exact origin-selection gate, so build and origin
+/// cannot diverge. The caller already sampled `biome` at
+/// the fossil origin, so the sampler closure returns it
+/// and ignores the dummy position. Fossil has no height
+/// leg in that predicate (pinned at every height below),
+/// so height 0 is inert; adding a height leg to the owner
+/// fails that pin instead of silently splitting the gates.
+fn fossil_biome_allowed(biome: i32) -> bool {
+    structure_predicate("fossil", 0, 0, 0, 0, |_, _, _| biome)
 }
 
+/// Overworld fossil frequency, from the BDS feature rule
+/// on disk in-repo (`tools/bds-compare/bds/definitions/
+/// feature_rules/desert_or_swamp_after_surface_fossil_
+/// feature.json`): a placed feature, not a structure
+/// set -- `iterations: 1`, `scatter_chance: 1/64`,
+/// after-surface pass, desert/swamp biome tags. There
+/// is no vanilla spacing/separation/salt for it; the
+/// old 16x16-region def at chance 0.5 made attempts
+/// 1/512 chunks (8x too rare) and forbade clustering.
+/// The `STRUCTURES` row below therefore encodes the
+/// attempt model directly: spacing 1 / separation 0
+/// gives every chunk exactly one attempt (candidate =
+/// the chunk itself), and the frequency roll in
+/// `structure_origin_uncached` is this scatter chance.
+/// The retained salt is only a local seed discriminator
+/// for that roll, not a vanilla value. Limits, stated:
+/// the roll is seeded per candidate chunk (Java-style
+/// frequency reduction), not BDS's feature RNG stream
+/// (so in `structure_origin_uncached` that independent
+/// per-chunk roll runs before the biome gate, while the
+/// builder gate in `build_fossil_rec` runs before any
+/// builder RNG draw -- test-pinned below); the BDS
+/// distribution itself (x/z fixed 0, y uniform 0..=320)
+/// is not reproduced -- origin is the chunk centre and
+/// the builder draws y in -8..=40; and the separate
+/// deepslate-diamond fossil rule (also 1/64, y -64..-8,
+/// in the vanilla_1.18.10 pack on disk) is not modelled
+/// by this row. Only the attempt frequency (1 x 1/64
+/// per chunk, before the [2, 6, 17] gate) is claimed.
+pub const FOSSIL_ATTEMPTS_PER_CHUNK: i32 = 1;
+pub const FOSSIL_SCATTER_NUMERATOR: i32 = 1;
+pub const FOSSIL_SCATTER_DENOMINATOR: i32 = 64;
+
+/// Per-chunk fossil attempt probability: attempts x
+/// scatter chance, exact as a single Bernoulli roll
+/// only because iterations is 1 (test-pinned below).
+const fn fossil_attempt_chance() -> f64 {
+    (FOSSIL_ATTEMPTS_PER_CHUNK * FOSSIL_SCATTER_NUMERATOR)
+        as f64 / FOSSIL_SCATTER_DENOMINATOR as f64
+}
+
+#[cfg(all(test, feature = "core-tests"))]
+mod fossil_biome_gate_tests {
+    use super::*;
+
+    #[test]
+    fn fossil_gate_is_exactly_desert_swamp_desert_hills() {
+        assert_eq!(BIOME_DESERT, 2);
+        assert_eq!(BIOME_SWAMP, 6);
+        assert_eq!(crate::worldgen::BIOME_DESERT_HILLS, 17);
+        assert_eq!(BIOME_MANGROVE_SWAMP, 191);
+        for biome in (-2..=260).chain([i32::MIN, i32::MAX]) {
+            assert_eq!(fossil_biome_allowed(biome),
+                       [2, 6, 17].contains(&biome),
+                       "biome {biome}");
+        }
+        assert!(!fossil_biome_allowed(BIOME_MANGROVE_SWAMP));
+    }
+
+    #[test]
+    fn fossil_build_gate_equals_origin_gate_all_heights_before_rng() {
+        // Sole owner: the build gate answers exactly as
+        // live48 biome_predicate's explicit fossil
+        // predicate for every id (no local membership
+        // duplicate in production), mangrove excluded.
+        // Build gate == origin-selection gate
+        // (`structure_predicate`) at ALL heights -- every
+        // world height -64..=320, not a sample, plus the
+        // i32 extremes -- for every biome id, so the two
+        // production gates cannot diverge and no height
+        // rescues a non-member or rejects a member
+        // (fossil has no height leg).
+        for biome in (-2..=260).chain([i32::MIN, i32::MAX]) {
+            assert_eq!(fossil_biome_allowed(biome),
+                crate::live48::biome_predicate::explicit_structure_predicate(
+                    "fossil", biome, 0),
+                "biome {biome}");
+            for height in (-64..=320).chain([i32::MIN, i32::MAX]) {
+                assert_eq!(fossil_biome_allowed(biome),
+                    structure_predicate(
+                        "fossil", 0, height, 0, height,
+                        |_, _, _| biome),
+                    "biome {biome} height {height}");
+            }
+        }
+        // Mangrove swamp (191) is out of BOTH gates at
+        // every height: the swamp leg is plain swamp (6)
+        // only, never the witch-hut swamp pair.
+        assert!(!fossil_biome_allowed(BIOME_MANGROVE_SWAMP));
+        for height in (-64..=320).chain([i32::MIN, i32::MAX]) {
+            assert!(!structure_predicate(
+                "fossil", 0, height, 0, height,
+                |_, _, _| BIOME_MANGROVE_SWAMP),
+                "mangrove height {height}");
+        }
+        // Candidate y and terrain height independently:
+        // the loops above set y == height, so a leg
+        // reading only one of them (the origin caller
+        // passes both; the build gate passes 0, 0) could
+        // split the gates unseen. Cross the extremes and
+        // the builder's y bounds for every biome, then
+        // every candidate y at fixed heights for the
+        // members and mangrove: no (y, height) pair
+        // rescues mangrove or rejects a member.
+        for biome in (-2..=260).chain([i32::MIN, i32::MAX]) {
+            for (y, height) in [(i32::MIN, i32::MAX),
+                                (i32::MAX, i32::MIN),
+                                (-64, 320), (320, -64),
+                                (-8, 40), (40, -8),
+                                (0, 320), (320, 0)] {
+                assert_eq!(fossil_biome_allowed(biome),
+                    structure_predicate(
+                        "fossil", 0, y, 0, height,
+                        |_, _, _| biome),
+                    "biome {biome} y {y} height {height}");
+            }
+        }
+        for biome in [2, 6, 17, BIOME_MANGROVE_SWAMP] {
+            for y in (-64..=320).chain([i32::MIN, i32::MAX]) {
+                for height in
+                    [-64, 0, 320, i32::MIN, i32::MAX]
+                {
+                    assert_eq!(
+                        structure_predicate(
+                            "fossil", 0, y, 0, height,
+                            |_, _, _| biome),
+                        [2, 6, 17].contains(&biome),
+                        "biome {biome} y {y} height {height}");
+                }
+            }
+        }
+        // Before RNG: at an excluded-biome origin the
+        // builder places nothing and draws nothing --
+        // the RNG sequence afterwards is the fresh one.
+        // Moving the gate below any randint/choice/
+        // random in build_fossil_rec breaks this.
+        // Mangrove's own builder case (forced 191 origin,
+        // direct + dispatch, no stamp / no RNG) is pinned
+        // separately below; this generic excluded origin
+        // alone would not catch a mangrove-only builder
+        // exemption added after this gate.
+        let mut gen = Gen::new(0);
+        let mut origin = None;
+        'scan: for gx in 0..16 {
+            for gz in 0..16 {
+                let (x, z) = (gx * 256, gz * 256);
+                if !fossil_biome_allowed(gen.biome_at(x, z)) {
+                    origin = Some((x, z));
+                    break 'scan;
+                }
+            }
+        }
+        let (ox, oz) = origin
+            .expect("excluded-biome origin in scan grid");
+        let mut overlay = Overlay::default();
+        let mut rng = PyRandom::new(4242);
+        build_fossil_rec(&mut overlay,
+                     (ox - 80, oz - 80, ox + 80, oz + 80),
+                     ox, oz, &mut rng, &mut gen, None);
+        assert!(overlay.is_empty());
+        let mut fresh = PyRandom::new(4242);
+        assert_eq!((rng.randint(-8, 40), rng.random(),
+                    rng.randint(0, 3), rng.random()),
+                   (fresh.randint(-8, 40), fresh.random(),
+                    fresh.randint(0, 3), fresh.random()));
+    }
+
+    #[test]
+    fn fossil_frequency_is_one_scatter_attempt_per_64_chunks() {
+        // BDS rule values (see FOSSIL_ATTEMPTS_PER_CHUNK):
+        // 1 iteration, scatter 1/64. The single-roll
+        // encoding is exact only at 1 iteration.
+        assert_eq!(FOSSIL_ATTEMPTS_PER_CHUNK, 1);
+        assert_eq!(FOSSIL_SCATTER_NUMERATOR, 1);
+        assert_eq!(FOSSIL_SCATTER_DENOMINATOR, 64);
+        assert_eq!(fossil_attempt_chance(), 1.0 / 64.0);
+        // The production row must carry that model, not
+        // structure-region rarity: spacing 1 / separation
+        // 0 (one attempt per chunk, candidate is the chunk
+        // itself at any sign) and chance 1/64, so attempt
+        // density before the [2, 6, 17] biome gate is
+        // exactly 1/64 per chunk -- not the old
+        // 0.5 / (16 * 16) = 1/512.
+        let def = STRUCTURES.iter()
+            .find(|d| d.name == "fossil").unwrap();
+        assert_eq!((def.spacing, def.separation), (1, 0));
+        assert_eq!(def.chance, fossil_attempt_chance());
+        assert_eq!(def.chance
+                   / f64::from(def.spacing * def.spacing),
+                   1.0 / 64.0);
+        for (rx, rz) in [(0, 0), (1, -1), (-7, 13), (-64, -64)] {
+            assert_eq!(structure_candidate_chunk(
+                           def, rx, rz,
+                           crate::config::WORLD_SEED),
+                       (rx, rz),
+                       "fossil attempt chunk {rx},{rz}");
+        }
+    }
+
+    #[test]
+    fn fossil_builder_stamp_count_bounds_member_biomes() {
+        // Stamp-count bounds for the member biomes
+        // [2, 6, 17] only, with no height leg: the count
+        // is asserted without reading terrain height --
+        // the builder gate is biome-only (pinned above
+        // at every height) and its y draw (-8..=40) is
+        // placement, not a gate, so no height condition
+        // may rescue/reject here either. The embedded
+        // fossil set is exactly 10 templates, all
+        // bone_block/coal_ore (no air/structure_void/
+        // jigsaw cell for skip_air or the stamper's
+        // support-drop to eat, and no processors/
+        // foundation/pad in build_fossil_rec to add
+        // cells), with these sparse block counts
+        // (skull_4 smallest, spine_4 largest). A
+        // template added/removed/resized, or a stamp
+        // path that drops/merges/adds cells, fails the
+        // exact count set below, not just the bounds.
+        let names = template_names("fossil/");
+        assert_eq!(names.len(), 10);
+        let mut counts: Vec<usize> = names.iter()
+            .map(|n| templates().map.get(n).unwrap()
+                     .blocks.len())
+            .collect();
+        counts.sort_unstable();
+        assert_eq!(counts,
+                   [32, 37, 58, 61, 75, 86, 86, 97, 104, 121]);
+        for biome in [BIOME_DESERT, BIOME_SWAMP,
+                      crate::worldgen::BIOME_DESERT_HILLS] {
+            // Single-member checkerboard forces the
+            // origin biome deterministically for each
+            // member (no terrain scan that could miss
+            // desert_hills, and no height condition):
+            // biome_at at the origin must report the
+            // member itself, or this pin is not testing
+            // the member path at all.
+            let mut gen = Gen::new(0);
+            gen.set_checkerboard_source(Ok(Some(
+                crate::live48::biome_source::
+                    BedrockBiomeSource::checkerboard(
+                        vec![biome], 0).unwrap())))
+                .unwrap();
+            assert_eq!(gen.biome_at(0, 0), biome);
+            for seed in [0, 1, 42, 4242, 12345] {
+                let mut overlay = Overlay::default();
+                let mut rng = PyRandom::new(seed);
+                // Bounds far wider than the largest
+                // fossil footprint (9x13), so clipping
+                // cannot hide a short stamp.
+                build_fossil_rec(&mut overlay,
+                             (-80, -80, 80, 80),
+                             0, 0, &mut rng, &mut gen, None);
+                assert!((32..=121).contains(&overlay.len()),
+                        "biome {biome} seed {seed} stamps {}",
+                        overlay.len());
+                assert!(counts.contains(&overlay.len()),
+                        "biome {biome} seed {seed} stamps {} \
+                         not a fossil template count",
+                        overlay.len());
+                // Every stamp lands inside the wide
+                // bounds at the builder's placement
+                // heights (base -8..=40, template
+                // height <= 5): nothing stamped at a
+                // terrain-height-derived position.
+                assert!(overlay.keys().all(|&(x, y, z)|
+                    (-80..=80).contains(&x)
+                    && (-8..=44).contains(&y)
+                    && (-80..=80).contains(&z)),
+                    "biome {biome} seed {seed} stamp \
+                     outside bounds/placement heights");
+            }
+        }
+        // Member identity + dispatch identity: biome is
+        // only the gate, so at a fixed seed every member
+        // stamps the identical overlay (same cells, same
+        // runtimes, hence same count) through both the
+        // public builder and the production dispatch arm.
+        // A member-specific stamp bonus/penalty, or a
+        // dispatch arm routing fossil elsewhere or twice,
+        // fails here even if its count coincidentally
+        // equals another template's count above.
+        for seed in [0, 1, 42, 4242, 12345] {
+            let mut reference:
+                Option<Vec<((i32, i32, i32), i32)>> = None;
+            for biome in [BIOME_DESERT, BIOME_SWAMP,
+                          crate::worldgen::BIOME_DESERT_HILLS] {
+                let mut gen = Gen::new(0);
+                gen.set_checkerboard_source(Ok(Some(
+                    crate::live48::biome_source::
+                        BedrockBiomeSource::checkerboard(
+                            vec![biome], 0).unwrap())))
+                    .unwrap();
+                assert_eq!(gen.biome_at(0, 0), biome);
+                for dispatch in [false, true] {
+                    let mut overlay = Overlay::default();
+                    let mut rng = PyRandom::new(seed);
+                    if dispatch {
+                        build_structure_dispatch(
+                            "fossil", &mut overlay,
+                            (-80, -80, 80, 80), 0, 0,
+                            &mut rng, &mut gen, None);
+                    } else {
+                        build_fossil_rec(&mut overlay,
+                                     (-80, -80, 80, 80),
+                                     0, 0, &mut rng, &mut gen, None);
+                    }
+                    assert!((32..=121).contains(&overlay.len()),
+                            "biome {biome} seed {seed} \
+                             dispatch {dispatch} stamps {}",
+                            overlay.len());
+                    let mut entries: Vec<_> = overlay.iter()
+                        .map(|(k, v)| (*k, *v)).collect();
+                    entries.sort_unstable();
+                    match &reference {
+                        None => reference = Some(entries),
+                        Some(expected) => assert_eq!(
+                            &entries, expected,
+                            "biome {biome} seed {seed} \
+                             dispatch {dispatch}"),
+                    }
+                }
+            }
+        }
+        // Bounds are an exact clip, not a stamp modifier:
+        // at a fixed seed the half-bounds overlay is
+        // exactly the full overlay's cells inside those
+        // half-open bounds (x < 0), and empty / far-away
+        // bounds stamp nothing -- the count bounds above
+        // are the unclipped template counts, and no stamp
+        // leaks outside the caller's bounds.
+        let mut gen = Gen::new(0);
+        gen.set_checkerboard_source(Ok(Some(
+            crate::live48::biome_source::
+                BedrockBiomeSource::checkerboard(
+                    vec![BIOME_DESERT], 0).unwrap())))
+            .unwrap();
+        assert_eq!(gen.biome_at(0, 0), BIOME_DESERT);
+        let mut full = Overlay::default();
+        build_fossil_rec(&mut full, (-80, -80, 80, 80), 0, 0,
+                     &mut PyRandom::new(42), &mut gen, None);
+        assert!(counts.contains(&full.len()));
+        let mut clipped = Overlay::default();
+        build_fossil_rec(&mut clipped, (-80, -80, 0, 80), 0, 0,
+                     &mut PyRandom::new(42), &mut gen, None);
+        let mut expected: Vec<_> = full.iter()
+            .filter(|((x, _, _), _)| *x < 0)
+            .map(|(k, v)| (*k, *v)).collect();
+        expected.sort_unstable();
+        let mut got: Vec<_> = clipped.iter()
+            .map(|(k, v)| (*k, *v)).collect();
+        got.sort_unstable();
+        assert_eq!(got, expected, "half-bounds clip");
+        assert!(clipped.len() <= full.len());
+        for bounds in [(0, 0, 0, 0), (1000, 1000, 1080, 1080),
+                       (-1080, -1080, -1000, -1000)] {
+            let mut overlay = Overlay::default();
+            build_fossil_rec(&mut overlay, bounds, 0, 0,
+                         &mut PyRandom::new(42), &mut gen, None);
+            assert!(overlay.is_empty(),
+                    "bounds {bounds:?} stamps {}",
+                    overlay.len());
+        }
+        // The 32..=121 bounds are tight and every distinct
+        // template count is actually attained: a fixed
+        // 512-seed sweep (choice is uniform over the 10
+        // templates) observes exactly the distinct count
+        // set, so a template made unreachable by a
+        // truncated name list, or a stamp path merging /
+        // dropping cells for some rotation/mirror, fails
+        // instead of hiding behind the wide bounds.
+        let mut observed: Vec<usize> = Vec::new();
+        for seed in 0..512u64 {
+            let mut overlay = Overlay::default();
+            let mut rng = PyRandom::new(seed);
+            build_fossil_rec(&mut overlay, (-80, -80, 80, 80),
+                         0, 0, &mut rng, &mut gen, None);
+            assert!((32..=121).contains(&overlay.len()),
+                    "seed {seed} stamps {}", overlay.len());
+            assert!(counts.contains(&overlay.len()),
+                    "seed {seed} stamps {} not a fossil \
+                     template count", overlay.len());
+            if !observed.contains(&overlay.len()) {
+                observed.push(overlay.len());
+            }
+        }
+        observed.sort_unstable();
+        assert_eq!(observed,
+                   [32, 37, 58, 61, 75, 86, 97, 104, 121]);
+    }
+
+    #[test]
+    fn fossil_builder_excludes_mangrove_swamp_no_stamp_no_rng() {
+        // Builder-level mangrove pin: the gate tests above
+        // prove 191 is out of both predicates, and the
+        // generic excluded-origin case proves an early
+        // return before RNG -- but neither forces a
+        // mangrove origin through the builder itself, so a
+        // mangrove-only exemption in build_fossil_rec (the
+        // witch-hut [6, 191] pair leaking into the fossil
+        // swamp leg) would stamp fossils in mangrove
+        // swamp unseen. Force 191 deterministically with
+        // the same single-biome checkerboard the member
+        // stamp test uses (plain swamp 6 stamps 32..=121
+        // there; mangrove must stamp nothing), at several
+        // origins/signs and seeds, through both the public
+        // builder and the production dispatch arm.
+        assert_eq!(BIOME_MANGROVE_SWAMP, 191);
+        assert_ne!(BIOME_MANGROVE_SWAMP, BIOME_SWAMP);
+        let mut gen = Gen::new(0);
+        gen.set_checkerboard_source(Ok(Some(
+            crate::live48::biome_source::
+                BedrockBiomeSource::checkerboard(
+                    vec![BIOME_MANGROVE_SWAMP], 0).unwrap())))
+            .unwrap();
+        for (ox, oz) in [(0, 0), (16, -16), (-256, 256),
+                         (4096, -4096)] {
+            // The origin really reports mangrove, or this
+            // pin is not testing the mangrove path at all.
+            assert_eq!(gen.biome_at(ox, oz),
+                       BIOME_MANGROVE_SWAMP,
+                       "origin {ox},{oz}");
+            for seed in [0, 1, 42, 4242, 12345] {
+                for dispatch in [false, true] {
+                    // Sentinel cell at the origin: the
+                    // builder must neither add stamps nor
+                    // overwrite/clear existing overlay
+                    // cells on the excluded path.
+                    let mut overlay = Overlay::default();
+                    overlay.insert((ox, 0, oz), 1);
+                    let mut rng = PyRandom::new(seed);
+                    let bounds = (ox - 80, oz - 80,
+                                  ox + 80, oz + 80);
+                    if dispatch {
+                        build_structure_dispatch(
+                            "fossil", &mut overlay, bounds,
+                            ox, oz, &mut rng, &mut gen, None);
+                    } else {
+                        build_fossil_rec(&mut overlay, bounds,
+                                     ox, oz, &mut rng,
+                                     &mut gen, None);
+                    }
+                    assert_eq!(overlay.len(), 1,
+                        "mangrove origin {ox},{oz} seed                          {seed} dispatch {dispatch} stamps {}",
+                        overlay.len());
+                    assert_eq!(overlay.get(&(ox, 0, oz)),
+                               Some(&1),
+                        "mangrove origin {ox},{oz} seed                          {seed} dispatch {dispatch}");
+                    // No RNG drawn: gate runs before the
+                    // y/template/rotation/mirror draws, so
+                    // the sequence afterwards is fresh.
+                    let mut fresh = PyRandom::new(seed);
+                    assert_eq!(
+                        (rng.randint(-8, 40), rng.random(),
+                         rng.randint(0, 3), rng.random()),
+                        (fresh.randint(-8, 40),
+                         fresh.random(),
+                         fresh.randint(0, 3),
+                         fresh.random()),
+                        "mangrove origin {ox},{oz} seed                          {seed} dispatch {dispatch} drew RNG");
+                }
+            }
+        }
+    }
+
+}
+
+
+/// Python `_fossil`.
 fn build_fossil_rec(overlay: &mut Overlay, bounds: Bounds,
                     ox: i32, oz: i32, rng: &mut PyRandom,
-                    _gen: &mut Gen,
+                    gen: &mut Gen,
                     mut records: Option<&mut StructureRecords>) {
+    if !fossil_biome_allowed(gen.biome_at(ox, oz)) {
+        return;
+    }
     let names = template_names("fossil/");
     let y = rng.randint(-8, 40);
     let name = rng.choice(&names).clone();
@@ -5388,6 +11267,7 @@ fn build_fossil_rec(overlay: &mut Overlay, bounds: Bounds,
                        None, records.as_deref_mut());
 }
 
+
 /// Buried treasure (missing entirely before 0.7.2). Algorithm
 /// adapted from Horizon `structure/simple.rs`
 /// BuriedTreasurePiece::post_process (horizon-rust/horizon
@@ -5396,12 +11276,6 @@ fn build_fossil_rec(overlay: &mut Overlay, bounds: Bounds,
 /// diorite, wall off air/water neighbours with the soft surface
 /// block (or the hard block below when the neighbour itself has
 /// air/water under it), and place the chest there.
-pub fn build_buried_treasure(overlay: &mut Overlay, bounds: Bounds,
-                             ox: i32, oz: i32, rng: &mut PyRandom,
-                             gen: &mut Gen) {
-    build_buried_treasure_rec(overlay, bounds, ox, oz, rng, gen, None);
-}
-
 fn build_buried_treasure_rec(overlay: &mut Overlay, bounds: Bounds,
                              ox: i32, oz: i32, _rng: &mut PyRandom,
                              gen: &mut Gen,
@@ -5457,6 +11331,7 @@ fn build_buried_treasure_rec(overlay: &mut Overlay, bounds: Bounds,
     }
 }
 
+
 /// Trial chambers (wave-2 lane B): underground tuff/copper
 /// complex, entrance floor y -36..-24 (vanilla start box
 /// -41..-21, rooms sprawl up toward y 0), spacing 34 /
@@ -5471,12 +11346,6 @@ fn build_buried_treasure_rec(overlay: &mut Overlay, bounds: Bounds,
 /// (lit), grates, decorated pots and copper doors. Honest
 /// limit: room shapes are velors' own, not Mojang's jigsaw
 /// pieces; spawner/vault/loot rules are vanilla Bedrock.
-pub fn build_trial_chambers(overlay: &mut Overlay, bounds: Bounds,
-                            ox: i32, oz: i32, rng: &mut PyRandom,
-                            gen: &mut Gen) {
-    build_trial_chambers_rec(overlay, bounds, ox, oz, rng, gen, None);
-}
-
 fn build_trial_chambers_rec(
     overlay: &mut Overlay, bounds: Bounds, ox: i32, oz: i32,
     rng: &mut PyRandom, _gen: &mut Gen,
@@ -5693,11 +11562,12 @@ fn build_trial_chambers_rec(
             }
         }
         if let Some(records) = records.as_deref_mut() {
-            records.trial_spawners.push(TrialSpawnerRecord {
-                key: String::new(),
-                pos: world(cx, floor + 1, cz),
-                category, mob, piece: piece.to_string(),
-            });
+            records.claim_declared_trial_spawner(
+                TrialSpawnerRecord {
+                    key: String::new(),
+                    pos: world(cx, floor + 1, cz),
+                    category, mob, piece: piece.to_string(),
+                });
         }
         // Vault in the room wall, keyhole facing the room.
         let (vx, vz) = (cx - 6, cz - 6);
@@ -5709,7 +11579,7 @@ fn build_trial_chambers_rec(
                    StateValue::Str("inactive".to_string()))]);
         put_l!(overlay, vx, floor, vz, "minecraft:polished_tuff");
         if let Some(records) = records.as_deref_mut() {
-            records.vaults.push(VaultRecord {
+            records.claim_declared_vault(VaultRecord {
                 key: String::new(),
                 pos: world(vx, floor + 1, vz),
                 ominous: false, facing: facing(1, 1),
@@ -5721,7 +11591,7 @@ fn build_trial_chambers_rec(
         push_loot(records.as_deref_mut(),
                   world(cx + 6, floor, cz + 6),
                   "minecraft:barrel",
-                  "minecraft:chests/trial_chambers/reward",
+                  "minecraft:chests/trial_chambers/supply",
                   piece);
         put_l!(overlay, cx + 6, floor, cz - 6, "minecraft:decorated_pot");
         put_l!(overlay, cx - 6, floor, cz + 6, "minecraft:decorated_pot");
@@ -5738,7 +11608,7 @@ fn build_trial_chambers_rec(
                StateValue::Str("inactive".to_string()))]);
     put_l!(overlay, -5, floor, 21, "minecraft:polished_tuff");
     if let Some(records) = records.as_deref_mut() {
-        records.vaults.push(VaultRecord {
+        records.claim_declared_vault(VaultRecord {
             key: String::new(), pos: world(-5, floor + 1, 21),
             ominous: false, facing: facing(1, 1),
             piece: "entrance".to_string(),
@@ -5747,12 +11617,12 @@ fn build_trial_chambers_rec(
     put_l!(overlay, 5, floor, 21, "minecraft:chest");
     push_loot(records.as_deref_mut(), world(5, floor, 21),
               "minecraft:chest",
-              "minecraft:chests/trial_chambers/reward",
+              "minecraft:chests/trial_chambers/supply",
               "entrance");
     put_l!(overlay, 5, floor, 31, "minecraft:barrel");
     push_loot(records.as_deref_mut(), world(5, floor, 31),
               "minecraft:barrel",
-              "minecraft:chests/trial_chambers/reward",
+              "minecraft:chests/trial_chambers/supply",
               "entrance");
     // Intersection: two pre-placed ominous vaults on a red-
     // candle altar (vanilla ominous vault dressing).
@@ -5765,7 +11635,7 @@ fn build_trial_chambers_rec(
                   ("vault_state".to_string(),
                    StateValue::Str("inactive".to_string()))]);
         if let Some(records) = records.as_deref_mut() {
-            records.vaults.push(VaultRecord {
+            records.claim_declared_vault(VaultRecord {
                 key: String::new(),
                 pos: world(vx, floor + 1, vz),
                 ominous: true, facing: facing(0, 1),
@@ -5788,7 +11658,7 @@ fn build_trial_chambers_rec(
         push_loot(records.as_deref_mut(),
                   world(dx, floor + 2, dz),
                   "minecraft:dispenser",
-                  "minecraft:dispensers/trial_chamber/ranged",
+                  "minecraft:dispensers/trial_chambers/corridor",
                   "corridor");
     }
     // Copper doors at the entrance/intersection threshold,
@@ -5854,8 +11724,12 @@ pub const STRUCTURES: &[StructureDef] = &[
     // Mineshafts are per-chunk (0.4%) in vanilla, not a region set;
     // an 8x8 region at 23% gives the same average density.
     def("mineshaft",          8,  0, 0,         false, 0.23, 56),
-    // Fossils are a placed feature in vanilla; region approximation.
-    def("fossil",            16,  4, 14357921,  false, 0.5, 12),
+    // Fossil: BDS placed feature, 1 attempt/chunk at
+    // scatter 1/64 (see FOSSIL_ATTEMPTS_PER_CHUNK);
+    // spacing 1 / separation 0 encodes the per-chunk
+    // attempt, chance carries the scatter frequency.
+    def("fossil", FOSSIL_ATTEMPTS_PER_CHUNK, 0, 14357921,
+        false, fossil_attempt_chance(), 12),
     // Buried treasure: vanilla spacing 1, separation 0, salt 0,
     // frequency 0.01, locate offset (9, 0, 9).
     def("buried_treasure",    1,  0, 0,         false, 0.01, 8),
@@ -5867,136 +11741,708 @@ pub const STRUCTURES: &[StructureDef] = &[
 /// java.util.Random (48-bit LCG), as used by vanilla structure
 /// placement: regionSeed = rx*341873128712 + rz*132897987541
 /// + worldSeed + salt, then nextInt(spacing-separation) per axis
-/// (twice, averaged, for triangular spread).
-pub struct JavaRandom { state: u64 }
+/// (twice, averaged, for triangular spread). BH-laneK: the
+/// substrate is Horizon's own `horizon_core::random::LegacyRandom`
+/// (the stream Horizon's structure placement draws from), not a
+/// rewritten LCG. Bedrock adaptation: this wrapper keeps the
+/// existing surface — `next_int(bound)` panics on a non-positive
+/// bound as Java's `nextInt` throws, where Horizon returns
+/// `InvalidBound` (the old rewrite silently returned 0 for
+/// bound 0; no caller passes a non-positive bound).
+pub struct JavaRandom {
+    inner: horizon_core::random::LegacyRandom,
+}
 
 impl JavaRandom {
     pub fn new(seed: i64) -> Self {
-        JavaRandom { state: (seed as u64 ^ 0x5DEE_CE66_D) & ((1 << 48) - 1) }
-    }
-    fn next(&mut self, bits: u32) -> i32 {
-        self.state = (self.state.wrapping_mul(0x5DEE_CE66_D)
-                      .wrapping_add(0xB)) & ((1 << 48) - 1);
-        (self.state >> (48 - bits)) as i32
+        JavaRandom {
+            inner: horizon_core::random::LegacyRandom::new(seed),
+        }
     }
     pub fn next_int(&mut self, bound: i32) -> i32 {
-        if bound & (bound - 1) == 0 {
-            return ((bound as i64 * self.next(31) as i64) >> 31) as i32;
-        }
-        loop {
-            let bits = self.next(31);
-            let val = bits % bound;
-            if bits - val + (bound - 1) >= 0 {
-                return val;
-            }
-        }
+        horizon_core::random::RandomSource::next_int_bound(
+            &mut self.inner, bound)
+            .expect("bound must be positive")
     }
     pub fn next_float(&mut self) -> f32 {
-        self.next(24) as f32 / (1 << 24) as f32
+        horizon_core::random::RandomSource::next_float(&mut self.inner)
     }
+}
+
+/// One-set Horizon structure registry for a Bedrock
+/// [`StructureDef`], cached per (spacing, separation, salt,
+/// triangular). The synthetic datapack JSON carries only the
+/// random-spread placement; no structure entries are needed
+/// because `potential_chunk` reads placement + salt alone.
+/// `None` for defs Horizon's codec refuses (spacing outside
+/// 1..=4096, separation >= spacing, salt outside i32) — those
+/// keep the legacy formula in [`structure_candidate_chunk`].
+fn horizon_structure_set(def: &StructureDef)
+    -> Option<std::sync::Arc<
+        horizon_world::worldgen::structure::start::StructureRegistry>>
+{
+    use std::collections::{BTreeMap, HashMap};
+    type Cache = HashMap<(i32, i32, i64, bool), Option<std::sync::Arc<
+        horizon_world::worldgen::structure::start::StructureRegistry>>>;
+    static CACHE: OnceLock<std::sync::Mutex<Cache>> = OnceLock::new();
+    let key = (def.spacing, def.separation, def.salt, def.triangular);
+    let cache = CACHE.get_or_init(|| std::sync::Mutex::new(HashMap::new()));
+    if let Some(hit) = cache.lock().unwrap().get(&key) {
+        return hit.clone();
+    }
+    let built = (|| {
+        if !(1..=4096).contains(&def.spacing)
+            || def.separation < 0
+            || def.separation >= def.spacing
+            || i32::try_from(def.salt).is_err()
+        {
+            return None;
+        }
+        let set_json = format!(
+            "{{\"structures\":[],\"placement\":{{\"type\":\
+             \"minecraft:random_spread\",\"spacing\":{},\
+             \"separation\":{},\"salt\":{},\
+             \"spread_type\":\"{}\"}}}}",
+            def.spacing, def.separation, def.salt,
+            if def.triangular { "triangular" } else { "linear" });
+        let sets = BTreeMap::from([(
+            "bedrock_horizon:lane_k".to_string(), set_json)]);
+        horizon_world::worldgen::structure::start::StructureRegistry::new(
+            &BTreeMap::new(),
+            &sets,
+            BTreeMap::new(),
+            &|_| Ok(std::collections::BTreeSet::new()),
+            &horizon_world::worldgen::structure::mod_types::ModStructureTypes::new(),
+        )
+        .ok()
+        .map(std::sync::Arc::new)
+    })();
+    cache.lock().unwrap().insert(key, built.clone());
+    built
 }
 
 /// Vanilla random_spread candidate chunk for a region, before
 /// frequency/biome checks. Offset is in [0, spacing-separation).
+/// BH-laneK: direct Horizon call
+/// (`StructureRegistry::potential_chunk`, which seeds
+/// `set_large_feature_with_salt(seed, region_x, region_z, salt)`
+/// and draws the same spread); Bedrock adaptation is feeding it
+/// the region's first chunk so its sector division lands on this
+/// region. Invalid defs Horizon refuses keep the legacy formula
+/// below (range clamped to >= 1, as before).
 pub fn structure_candidate_chunk(def: &StructureDef, region_x: i32,
                                  region_z: i32, seed: i64) -> (i32, i32) {
-    let region_seed = region_x as i64 * 341_873_128_712
-        + region_z as i64 * 132_897_987_541 + seed + def.salt;
+    if let Some(registry) = horizon_structure_set(def) {
+        if let Some(chunk) =
+            horizon_world::worldgen::structure::start::StructureRegistry::potential_chunk(
+                &registry.sets[0],
+                seed,
+                region_x.wrapping_mul(def.spacing),
+                region_z.wrapping_mul(def.spacing),
+            )
+        {
+            return (chunk.x, chunk.z);
+        }
+    }
+    // Java `long` arithmetic wraps: a plain `*`/`+` here
+    // panicked in debug (and wrapped inconsistently with
+    // the Horizon path's `wrapping_mul` above in release)
+    // for extreme region coords, e.g. a `/locate` from
+    // near the i32 edge. Same for the chunk base and the
+    // triangular average, whose two draws can sum past
+    // i32 when an invalid def's range is huge.
+    let region_seed = (region_x as i64)
+        .wrapping_mul(341_873_128_712)
+        .wrapping_add((region_z as i64)
+            .wrapping_mul(132_897_987_541))
+        .wrapping_add(seed)
+        .wrapping_add(def.salt);
     let mut rng = JavaRandom::new(region_seed);
-    let range = (def.spacing - def.separation).max(1);
+    let range = def.spacing.saturating_sub(def.separation)
+        .max(1);
     let offset = |rng: &mut JavaRandom| -> i32 {
         if def.triangular {
-            (rng.next_int(range) + rng.next_int(range)) / 2
+            ((rng.next_int(range) as i64
+                + rng.next_int(range) as i64) / 2) as i32
         } else {
             rng.next_int(range)
         }
     };
-    (region_x * def.spacing + offset(&mut rng),
-     region_z * def.spacing + offset(&mut rng))
+    (region_x.wrapping_mul(def.spacing)
+        .wrapping_add(offset(&mut rng)),
+     region_z.wrapping_mul(def.spacing)
+        .wrapping_add(offset(&mut rng)))
 }
 
-/// The biome/height validity of a structure (vanilla biome tags,
-/// approximated with the biome ids this generator emits).
-pub fn structure_predicate(name: &str, biome: i32, height: i32) -> bool {
-    match name {
-        // #has_structure/village_* : plains, desert, savanna, taiga,
-        // snowy plains, meadow (+ sunflower plains, grove edge cases)
-        "village" => matches!(biome, BIOME_PLAINS | BIOME_SUNFLOWER_PLAINS
-                              | BIOME_SAVANNA | BIOME_SAVANNA_PLATEAU
-                              | BIOME_DESERT | BIOME_TAIGA
-                              | BIOME_SNOWY_PLAINS | BIOME_MEADOW)
-                     && height > SEA_LEVEL - 2,
-        "desert_temple" => biome == BIOME_DESERT,
-        "jungle_temple" => matches!(biome, BIOME_JUNGLE
-                                    | BIOME_BAMBOO_JUNGLE
-                                    | BIOME_SPARSE_JUNGLE
-                                    | BIOME_JUNGLE_HILLS),
-        // Village biomes + mountains/groves, on land.
-        "pillager_outpost" => matches!(biome, BIOME_PLAINS
-            | BIOME_SUNFLOWER_PLAINS | BIOME_DESERT | BIOME_SAVANNA
-            | BIOME_SAVANNA_PLATEAU | BIOME_TAIGA | BIOME_SNOWY_PLAINS
-            | BIOME_MEADOW | BIOME_GROVE | BIOME_MOUNTAINS
-            | BIOME_WINDSWEPT_HILLS | BIOME_WINDSWEPT_FOREST
-            | BIOME_WINDSWEPT_SAVANNA | BIOME_STONY_PEAKS
-            | BIOME_SNOWY_SLOPES) && height > SEA_LEVEL,
-        "woodland_mansion" => matches!(biome, BIOME_DARK_FOREST
-                                       | BIOME_PALE_GARDEN),
-        "ocean_monument" => matches!(biome, BIOME_DEEP_OCEAN
-                                     | BIOME_DEEP_LUKEWARM_OCEAN
-                                     | BIOME_DEEP_COLD_OCEAN
-                                     | BIOME_DEEP_FROZEN_OCEAN
-                                     | BIOME_DEEP_WARM_OCEAN),
-        "ocean_ruin" => matches!(biome, BIOME_OCEAN | BIOME_DEEP_OCEAN
-                                 | BIOME_WARM_OCEAN | BIOME_LUKEWARM_OCEAN
-                                 | BIOME_COLD_OCEAN | BIOME_FROZEN_OCEAN
-                                 | BIOME_DEEP_WARM_OCEAN
-                                 | BIOME_DEEP_LUKEWARM_OCEAN
-                                 | BIOME_DEEP_COLD_OCEAN
-                                 | BIOME_DEEP_FROZEN_OCEAN),
-        "shipwreck" => matches!(biome, BIOME_OCEAN | BIOME_DEEP_OCEAN
-                                | BIOME_BEACH | BIOME_WARM_OCEAN
-                                | BIOME_LUKEWARM_OCEAN | BIOME_COLD_OCEAN
-                                | BIOME_FROZEN_OCEAN | BIOME_SNOWY_BEACH),
-        "igloo" => matches!(biome, BIOME_SNOWY_PLAINS | BIOME_SNOWY_TAIGA
-                            | BIOME_SNOWY_SLOPES | BIOME_ICE_SPIKES),
-        "witch_hut" => matches!(biome, BIOME_SWAMP | BIOME_MANGROVE_SWAMP),
-        "ruined_portal" => height > SEA_LEVEL - 4,
-        // deep-dark checked separately in structure_origin
-        "ancient_city" => true,
-        // #has_structure/trail_ruins
-        "trail_ruins" => matches!(biome, BIOME_TAIGA | BIOME_SNOWY_TAIGA
-                                  | BIOME_JUNGLE | BIOME_BIRCH_FOREST
-                                  | BIOME_OLD_GROWTH_PINE
-                                  | BIOME_OLD_GROWTH_SPRUCE
-                                  | BIOME_FOREST | BIOME_SNOWY_PLAINS
-                                  | BIOME_MANGROVE_SWAMP | BIOME_BAMBOO_JUNGLE),
-        "mineshaft" => true,
-        "fossil" => matches!(biome, BIOME_DESERT | BIOME_SWAMP
-                             | BIOME_MANGROVE_SWAMP),
-        // Every overworld biome except deep dark (the cave
-        // biome is checked in structure_origin, like the
-        // ancient-city deep-dark requirement inverted).
-        "trial_chambers" => biome != BIOME_DEEP_DARK,
-        // #has_structure/buried_treasure
-        "buried_treasure" => matches!(biome, BIOME_BEACH
-            | BIOME_SNOWY_BEACH | BIOME_OCEAN | BIOME_DEEP_OCEAN
-            | BIOME_WARM_OCEAN | BIOME_DEEP_WARM_OCEAN
-            | BIOME_LUKEWARM_OCEAN | BIOME_DEEP_LUKEWARM_OCEAN
-            | BIOME_COLD_OCEAN | BIOME_DEEP_COLD_OCEAN
-            | BIOME_FROZEN_OCEAN | BIOME_DEEP_FROZEN_OCEAN),
-        _ => false,
+/// Candidate sampling Y for the structure predicate.
+/// Trial chambers sample at their exact nominal depth,
+/// owned solely by [`structure_start_y`] (-30), never at
+/// the surface height or a centre-column biome (that
+/// centre form is deleted); every other structure samples
+/// at its surface height -- deliberately not its start Y
+/// (e.g. ancient_city keeps surface sampling here, its
+/// cave check stays separate in the origin caller). The
+/// production origin caller uses this helper, and the
+/// gate tests pin it, so the depth cannot drift between
+/// a test literal and the live sampler position.
+fn structure_candidate_y(name: &str, surface_height: i32) -> i32 {
+    if name == "trial_chambers" {
+        structure_start_y(name, surface_height)
+    } else {
+        surface_height
     }
 }
 
-/// Dispatch an overworld structure builder by `_STRUCTURES` name
-/// (plus "stronghold").
-pub fn build_structure(name: &str, overlay: &mut Overlay, bounds: Bounds,
-                       ox: i32, oz: i32, rng: &mut PyRandom,
-                       gen: &mut Gen) {
-    build_structure_rec(name, overlay, bounds, ox, oz, rng, gen, None);
+/// The biome/height validity of a structure at its
+/// candidate position `(x, y, z)`. G1 integrator:
+/// delegated to live48 biome_predicate's per-position
+/// explicit holder sets (exact prior membership/height
+/// arms, test-pinned there), the sole owner; the local
+/// biome match, any local membership list, and the old
+/// centre-column `col.biome` form are deleted. `height`
+/// is the candidate column's terrain height; `biome_at`
+/// MUST be Y-aware (the biome at that depth, falling back
+/// to the surface column), never a surface-only or
+/// chunk-centre biome. Explicit membership is NOT a
+/// vanilla `#minecraft:has_structure/...` tag claim — no
+/// tag bundle ships in-repo yet.
+pub fn structure_predicate<F>(name: &str, x: i32, y: i32, z: i32,
+                              height: i32, biome_at: F) -> bool
+where
+    F: FnOnce(i32, i32, i32) -> i32,
+{
+    crate::live48::biome_predicate::explicit_structure_predicate_at(
+        name, x, y, z, height, biome_at)
 }
 
-/// [`build_structure`] plus the structure's spawn/POI/loot/
+/// Quart-cell memo for the structure predicate's
+/// per-position biome sampler, mirroring the ore gate's
+/// `ore_gate_biome_cached` (worldgen.rs).
+///
+/// Exactness: the production sampler,
+/// `cave_biome_at(x, y, z).unwrap_or(column_at(x, z).biome)`,
+/// is constant on a quart cell -- `cave_biome_at`
+/// quantizes x/y/z to the quart origin before its
+/// checkerboard check and cache lookup, and the column
+/// biome is selected at the quart origin of x/z
+/// (`column_with_height`). Keying on the quart origin
+/// therefore returns the identical biome for every
+/// position in the cell, while a miss still samples the
+/// candidate's own unshifted position. The y quart stays
+/// in the key even though the column fallback is
+/// y-independent, because the cave leg is y-dependent.
+/// If either sampler ever becomes sub-quart, this key
+/// must shrink to the exact position.
+///
+/// Order/RNG: the cache is consulted only inside the
+/// sampler closure the predicate owner chooses to call,
+/// so height-decided / unknown-name arms still sample
+/// nothing (ancient_city/mineshaft now sample exactly
+/// once, like every other biome-gated arm), predicate evaluations keep
+/// their encounter order, and no RNG is read or advanced
+/// here (candidate-chunk and frequency rolls happen
+/// before, untouched). The cache lives for one
+/// `structure_origin_uncached` candidate and is bounded
+/// by the distinct quart cells its predicate calls visit
+/// (today: the candidate centre plus, for
+/// woodland_mansion, the 1-chunk-radius samples, whose
+/// centre repeat is the one guaranteed hit).
+fn structure_predicate_biome_cached<F>(
+    cache: &mut HashMap<(i32, i32, i32), i32>,
+    x: i32,
+    y: i32,
+    z: i32,
+    sample: F,
+) -> i32
+where
+    F: FnOnce(i32, i32, i32) -> i32,
+{
+    let key = (
+        crate::biome_params::quart_origin(x),
+        crate::biome_params::quart_origin(y),
+        crate::biome_params::quart_origin(z),
+    );
+    if let Some(biome) = cache.get(&key) {
+        return *biome;
+    }
+    let biome = sample(x, y, z);
+    cache.insert(key, biome);
+    biome
+}
+
+/// Caller-side pins for the biome-set gate above. The
+/// holder sets and height/special arms have exactly one
+/// owner -- live48 `explicit_structure_predicate_at`, which
+/// test-pins its membership internally -- so no membership
+/// list is duplicated here. These tests pin only what the
+/// caller adds: `structure_predicate` delegates to that
+/// sole owner for every input, every `STRUCTURES` entry is
+/// classified by the owner (a new placement entry with no
+/// gate must fail here, not silently never place in
+/// `structure_origin_uncached`), and the boundary/special
+/// contract still holds through the delegate.
+#[cfg(all(test, feature = "core-tests"))]
+mod biome_predicate_gate_tests {
+    use super::*;
+    use crate::live48::biome_predicate::{
+        cached_explicit_structure_biome_set,
+        explicit_structure_predicate,
+        EXPLICIT_STRUCTURE_BIOME_NAMES,
+    };
+
+    #[test]
+    fn delegates_exhaustively_to_sole_owner() {
+        // Every placed name plus unknown/near-miss names,
+        // over the whole id space (incl. negative and
+        // past-the-table ids) and every height boundary:
+        // the caller must answer exactly as the owner does,
+        // with no local arm widening or narrowing it.
+        let names = STRUCTURES.iter().map(|def| def.name)
+            .chain(["", "stronghold", "Village",
+                    "minecraft:village", "villages"]);
+        for name in names {
+            for biome in (-2..=260).chain([999]) {
+                for height in [-64, 59, 60, 61, 62, 63, 64,
+                               100, 320] {
+                    assert_eq!(
+                        structure_predicate(name, 0, height, 0, height, |_, _, _| biome),
+                        explicit_structure_predicate(
+                            name, biome, height),
+                        "{name} biome {biome} height {height}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn every_structure_gate_classified_by_owner() {
+        // Owner biome-set names are placed structures, each
+        // resolving to a cached set; the placed names left
+        // over are exactly the four non-set arms (height-
+        // only ruined_portal / deep_dark-only ancient_city /
+        // overworld-only mineshaft / trial_chambers
+        // negation), none of which
+        // may fall into the unknown-name `false` arm.
+        let mut placed: Vec<&str> =
+            STRUCTURES.iter().map(|def| def.name).collect();
+        placed.sort_unstable();
+        placed.dedup();
+        assert_eq!(placed.len(), STRUCTURES.len(),
+                   "duplicate STRUCTURES name");
+        for name in EXPLICIT_STRUCTURE_BIOME_NAMES {
+            assert!(placed.contains(name),
+                    "{name} gated but not placed");
+            assert!(cached_explicit_structure_biome_set(name)
+                        .is_some(),
+                    "{name} listed but set unresolved");
+        }
+        let specials: Vec<&str> = placed.iter().copied()
+            .filter(|name| !EXPLICIT_STRUCTURE_BIOME_NAMES
+                        .contains(name))
+            .collect();
+        assert_eq!(specials.len(), 4,
+                   "unclassified gate(s): {specials:?}");
+        for name in specials {
+            assert!(cached_explicit_structure_biome_set(name)
+                        .is_none(),
+                    "{name} special arm gained a biome set");
+            assert!([BIOME_PLAINS, BIOME_DEEP_DARK, -1]
+                        .iter()
+                        .any(|&biome| structure_predicate(name, 0, 100, 0, 100, |_, _, _| biome)),
+                    "{name} answers as unknown name");
+        }
+    }
+
+    #[test]
+    fn height_boundaries_and_special_arms() {
+        // Raw-id aliases a constant rename could mask:
+        // windswept_hills=3 and windswept_gravelly_hills=20
+        // are both pillager members, jungle_hills=22 and
+        // deep_warm_ocean=41 resolve via the extra table.
+        assert!(structure_predicate("pillager_outpost", 0, 100, 0, 100, |_, _, _| 3));
+        assert!(structure_predicate("pillager_outpost", 0, 100, 0, 100, |_, _, _| 20));
+        assert!(structure_predicate("jungle_temple", 0, 100, 0, 100, |_, _, _| 22));
+        assert!(structure_predicate("ocean_monument", 0, 100, 0, 100, |_, _, _| 41));
+        // Adjacent-id discrimination, per the owner's set
+        // (no local list): warm_ocean=40 is NOT an
+        // ocean_monument member, deep_warm_ocean=41 is --
+        // unlike ocean_ruin/buried_treasure, which take
+        // both. A warm/deep_warm conflation in the extra
+        // table or a constant rename must fail here.
+        assert_eq!(BIOME_WARM_OCEAN, 40);
+        assert_eq!(BIOME_DEEP_WARM_OCEAN, 41);
+        let monument =
+            cached_explicit_structure_biome_set("ocean_monument")
+                .expect("owner resolves ocean_monument set");
+        assert!(!monument.contains(BIOME_WARM_OCEAN));
+        assert!(monument.contains(BIOME_DEEP_WARM_OCEAN));
+        assert!(!structure_predicate("ocean_monument", 0, 100, 0, 100, |_, _, _| 40));
+        assert!(!structure_predicate("ocean_monument", 0, 100, 0, 100, |_, _, _| BIOME_WARM_OCEAN));
+        // Near-miss discrimination between overlapping sets.
+        assert!(structure_predicate("shipwreck", 0, 100, 0, 100, |_, _, _| BIOME_BEACH));
+        assert!(!structure_predicate("ocean_ruin", 0, 100, 0, 100, |_, _, _| BIOME_BEACH));
+        assert!(!structure_predicate("ocean_monument", 0, 100, 0, 100, |_, _, _| BIOME_OCEAN));
+        assert!(!structure_predicate("village", 0, 100, 0, 100, |_, _, _| BIOME_FOREST));
+        assert!(!structure_predicate("witch_hut", 0, 100, 0, 100, |_, _, _| BIOME_FOREST));
+        // Village `> 61`, pillager `> 63` (BIOME_PLAINS is a
+        // member of both); a non-member stays out at any
+        // height.
+        for (name, boundary) in [("village", 61),
+                                 ("pillager_outpost", 63)] {
+            assert!(!structure_predicate(name, 0, boundary, 0, boundary, |_, _, _| BIOME_PLAINS),
+                    "{name} at boundary");
+            assert!(structure_predicate(name, 0, boundary + 1, 0, boundary + 1, |_, _, _| BIOME_PLAINS),
+                    "{name} past boundary");
+            assert!(!structure_predicate(name, 0, 320, 0, 320, |_, _, _| BIOME_DEEP_DARK),
+                    "{name} non-member at height");
+        }
+        // ruined_portal: height-only (`> 59`), any biome.
+        for biome in [BIOME_PLAINS, BIOME_DEEP_DARK, -1, 999] {
+            assert!(!structure_predicate("ruined_portal", 0, 59, 0, 59, |_, _, _| biome));
+            assert!(structure_predicate("ruined_portal", 0, 60, 0, 60, |_, _, _| biome));
+        }
+        // ancient_city: deep_dark (190) only, at any
+        // height; every other biome fails closed.
+        assert_eq!(BIOME_DEEP_DARK, 190);
+        for height in [-64, -52, 63, 320] {
+            assert!(structure_predicate("ancient_city", 0, height, 0, height, |_, _, _| BIOME_DEEP_DARK),
+                    "ancient_city deep_dark height {height}");
+            assert!(structure_predicate("ancient_city", 0, height, 0, height, |_, _, _| 190),
+                    "ancient_city 190 height {height}");
+        }
+        for biome in [BIOME_PLAINS, BIOME_DESERT, 8, 9, 178,
+                      179, 180, 181, 189, 191, -1, 999] {
+            assert!(!structure_predicate("ancient_city", 0, -52, 0, -52, |_, _, _| biome),
+                    "ancient_city non-deep_dark biome {biome}");
+        }
+        // mineshaft: any overworld biome from the
+        // definition table (variant ids included), at any
+        // height; nether/End ids and unknown ids rejected.
+        for biome in [0, BIOME_PLAINS, BIOME_DESERT,
+                      BIOME_DEEP_DARK, 48, 129, 131, 182,
+                      189, 191, 192, 193] {
+            assert!(structure_predicate("mineshaft", 0, 56, 0, 56, |_, _, _| biome),
+                    "mineshaft overworld biome {biome}");
+        }
+        for height in [-64, 0, 63, 320] {
+            assert!(structure_predicate("mineshaft", 0, height, 0, height, |_, _, _| BIOME_PLAINS),
+                    "mineshaft plains height {height}");
+        }
+        for biome in [8, 9, 178, 179, 180, 181, -1, 50,
+                      128, 194, 999] {
+            assert!(!structure_predicate("mineshaft", 0, 56, 0, 56, |_, _, _| biome),
+                    "mineshaft non-overworld biome {biome}");
+        }
+        // Per-position form samples exactly once for both
+        // arms, at the exact candidate position.
+        {
+            use std::cell::RefCell;
+            for (name, biome, expected) in
+                [("ancient_city", BIOME_DEEP_DARK, true),
+                 ("ancient_city", BIOME_PLAINS, false),
+                 ("mineshaft", BIOME_PLAINS, true),
+                 ("mineshaft", 8, false)]
+            {
+                let calls = RefCell::new(Vec::new());
+                let candidate = (37, -52, -51);
+                assert_eq!(
+                    structure_predicate(
+                        name, candidate.0, candidate.1,
+                        candidate.2, 100,
+                        |x, y, z| {
+                            calls.borrow_mut().push((x, y, z));
+                            biome
+                        }),
+                    expected, "{name} biome {biome}");
+                assert_eq!(*calls.borrow(), vec![candidate],
+                           "{name} samples exactly once");
+            }
+        }
+        // trial_chambers: everything except deep_dark (190).
+        assert!(!structure_predicate("trial_chambers", 0, -30, 0, -30, |_, _, _| 190));
+        assert!(structure_predicate("trial_chambers", 0, -30, 0, -30, |_, _, _| BIOME_PLAINS));
+        assert!(structure_predicate("trial_chambers", 0, -30, 0, -30, |_, _, _| -1));
+        // Unknown names fail closed at any biome/height,
+        // including stronghold (ring-placed, no biome gate).
+        for name in ["", "stronghold", "Village",
+                     "minecraft:village", "villages"] {
+            for (biome, height) in [(BIOME_PLAINS, 100),
+                                    (BIOME_DESERT, 320)] {
+                assert!(!structure_predicate(name, 0, height, 0, height, |_, _, _| biome),
+                        "{name:?} biome {biome}");
+            }
+        }
+    }
+
+    #[test]
+    fn per_position_predicate_centre_deleted_trial_chambers() {
+        use std::cell::RefCell;
+        // G1 integrator pin: the predicate samples the
+        // biome at the exact candidate position handed to
+        // it -- not a chunk-centre / centre-column biome
+        // (that form is deleted) and not `height` as the
+        // sampling Y. The sampler below is position-
+        // sensitive, so any centre/height substitution
+        // flips the answer and/or the recorded call.
+        let calls = RefCell::new(Vec::new());
+        // Production candidate Y (the origin caller uses
+        // `structure_candidate_y`): trial chambers pin to
+        // exactly -30 at every surface height, identical
+        // to the sole depth owner `structure_start_y`;
+        // surface structures keep their surface height.
+        // ancient_city's candidate Y is pinned separately
+        // in `ancient_city_candidate_y_separate` below.
+        for height in [-64, 0, 63, 100, 320] {
+            assert_eq!(
+                structure_candidate_y("trial_chambers", height),
+                -30, "trial depth at height {height}");
+            assert_eq!(
+                structure_candidate_y("trial_chambers", height),
+                structure_start_y("trial_chambers", height));
+            assert_eq!(
+                structure_candidate_y("village", height), height);
+        }
+        // Trial chambers: sampled at their y=-30 depth.
+        // Deep_dark at that exact position rejects even
+        // though every other position (surface height,
+        // centre column) is plains -- the deleted centre
+        // cave check neither rescues nor vetoes.
+        let depth = (123, -30, -457);
+        assert!(!structure_predicate(
+            "trial_chambers", depth.0, depth.1, depth.2, 100,
+            |x, y, z| {
+                calls.borrow_mut().push((x, y, z));
+                if (x, y, z) == depth {
+                    BIOME_DEEP_DARK
+                } else {
+                    BIOME_PLAINS
+                }
+            }));
+        assert_eq!(*calls.borrow(), vec![depth]);
+        // Inverse: plains at the exact depth passes even
+        // though every other position is deep_dark.
+        calls.borrow_mut().clear();
+        assert!(structure_predicate(
+            "trial_chambers", depth.0, depth.1, depth.2, 100,
+            |x, y, z| {
+                calls.borrow_mut().push((x, y, z));
+                if (x, y, z) == depth {
+                    BIOME_PLAINS
+                } else {
+                    BIOME_DEEP_DARK
+                }
+            }));
+        assert_eq!(*calls.borrow(), vec![depth]);
+        // Generic biome-set arm: village membership
+        // follows the sampled position alone, with the
+        // sampling Y distinct from the terrain `height`
+        // the > 61 threshold applies to.
+        let candidate = (37, 40, -51);
+        calls.borrow_mut().clear();
+        assert!(structure_predicate(
+            "village", candidate.0, candidate.1, candidate.2,
+            100,
+            |x, y, z| {
+                calls.borrow_mut().push((x, y, z));
+                if (x, y, z) == candidate {
+                    BIOME_PLAINS
+                } else {
+                    BIOME_FOREST
+                }
+            }));
+        assert_eq!(*calls.borrow(), vec![candidate]);
+        calls.borrow_mut().clear();
+        assert!(!structure_predicate(
+            "village", candidate.0, candidate.1, candidate.2,
+            100,
+            |x, y, z| {
+                calls.borrow_mut().push((x, y, z));
+                if (x, y, z) == candidate {
+                    BIOME_FOREST
+                } else {
+                    BIOME_PLAINS
+                }
+            }));
+        assert_eq!(*calls.borrow(), vec![candidate]);
+    }
+
+    #[test]
+    fn ancient_city_candidate_y_separate() {
+        // G1 integrator pin, separate from the trial pin
+        // above: ancient_city's predicate candidate Y is
+        // its surface height at every height -- never its
+        // start Y -52 (owned by `structure_start_y`, used
+        // by the origin caller's separate deep_dark cave
+        // check at -52) and never the trial-chambers
+        // depth -30. Coincidence only when the surface
+        // height itself equals -52 / -30. A change that
+        // routes ancient_city through `structure_start_y`
+        // like trial_chambers, or borrows the trial
+        // depth, fails here even if trial stays green.
+        for height in (-1024..=1024)
+            .chain([i32::MIN, -1025, 1025, i32::MAX])
+        {
+            assert_eq!(
+                structure_candidate_y("ancient_city", height),
+                height, "ancient candidate at height {height}");
+            assert_eq!(
+                structure_start_y("ancient_city", height), -52,
+                "ancient start at height {height}");
+            assert_eq!(
+                structure_candidate_y("trial_chambers", height),
+                -30, "trial depth at height {height}");
+            if height != -52 {
+                assert_ne!(
+                    structure_candidate_y("ancient_city", height),
+                    structure_start_y("ancient_city", height),
+                    "ancient candidate/start conflated at {height}");
+            }
+            if height != -30 {
+                assert_ne!(
+                    structure_candidate_y("ancient_city", height),
+                    structure_candidate_y("trial_chambers", height),
+                    "ancient/trial candidate conflated at {height}");
+            }
+        }
+    }
+
+    #[test]
+    fn witch_hut_row_and_biome_const_pinned() {
+        // G1 integrator pin: exactly one witch_hut placement
+        // row -- spacing 32, separation 8, salt 14357620 --
+        // and the biome gate stays the sole-owner const
+        // [6, 191] (swamp, mangrove_swamp); no local
+        // membership list is duplicated here.
+        let rows: Vec<_> = STRUCTURES.iter()
+            .filter(|d| d.name == "witch_hut").collect();
+        assert_eq!(rows.len(), 1, "exactly one witch_hut row");
+        let def = rows[0];
+        assert_eq!((def.spacing, def.separation, def.salt),
+                   (32, 8, 14357620));
+        assert_eq!(BIOME_SWAMP, 6);
+        assert_eq!(BIOME_MANGROVE_SWAMP, 191);
+        assert_eq!(
+            crate::live48::biome_predicate::EXPLICIT_WITCH_HUT_STRUCTURE_BIOME_IDS,
+            &[6, 191]);
+        for biome in [6, 191] {
+            assert!(structure_predicate(
+                "witch_hut", 0, 100, 0, 100, |_, _, _| biome),
+                "witch_hut biome {biome}");
+        }
+        for biome in [5, 7, 190, 192] {
+            assert!(!structure_predicate(
+                "witch_hut", 0, 100, 0, 100, |_, _, _| biome),
+                "witch_hut non-member biome {biome}");
+        }
+    }
+
+    #[test]
+    fn predicate_sampler_memoized_per_quart_cell() {
+        use std::cell::RefCell;
+        // Candidate sequence interleaving quart cells,
+        // incl. negative coordinates and a y-only quart
+        // change at the same x/z as the first candidate
+        // (the cave leg is y-dependent, so that must
+        // resample even though the column fallback is
+        // not).
+        let positions = [
+            (8, 64, 8),
+            (11, 67, 11),
+            (12, 64, 8),
+            (9, 65, 10),
+            (-1, 64, -1),
+            (-4, 67, -4),
+            (13, 68, 8),
+            (8, 68, 8),
+        ];
+        // Sampler records every call (exact position, in
+        // order) and returns its own call count as the
+        // biome, so a hit is visible as the first-miss
+        // value repeating instead of a fresh sample.
+        let calls = RefCell::new(Vec::new());
+        let mut cache: HashMap<(i32, i32, i32), i32> =
+            HashMap::new();
+        let got: Vec<i32> = positions
+            .iter()
+            .map(|&(x, y, z)| {
+                structure_predicate_biome_cached(
+                    &mut cache, x, y, z, |sx, sy, sz| {
+                        let mut calls = calls.borrow_mut();
+                        calls.push((sx, sy, sz));
+                        calls.len() as i32
+                    })
+            })
+            .collect();
+        // One sample per distinct quart cell, at the
+        // first candidate position seen in that cell, in
+        // encounter order; same-quart candidates (incl.
+        // the negative cell) never resample, and the
+        // y-quart change at (8, 68, 8) does.
+        assert_eq!(
+            *calls.borrow(),
+            vec![
+                (8, 64, 8),
+                (12, 64, 8),
+                (-1, 64, -1),
+                (13, 68, 8),
+                (8, 68, 8),
+            ]
+        );
+        assert_eq!(got, vec![1, 1, 2, 1, 3, 3, 4, 5]);
+        assert_eq!(cache.len(), 5);
+
+        // Through the predicate itself: a second
+        // same-quart candidate reuses the first sample
+        // (plains, a village member) instead of sampling
+        // the forest a fresh call would now return, and
+        // the sampler runs exactly once for both.
+        let mut cache: HashMap<(i32, i32, i32), i32> =
+            HashMap::new();
+        let samples = RefCell::new(0);
+        for (x, y, z) in [(8, 100, 8), (11, 103, 11)] {
+            assert!(structure_predicate(
+                "village", x, y, z, 100,
+                |sx, sy, sz| structure_predicate_biome_cached(
+                    &mut cache, sx, sy, sz, |_, _, _| {
+                        let mut n = samples.borrow_mut();
+                        *n += 1;
+                        if *n == 1 {
+                            BIOME_PLAINS
+                        } else {
+                            BIOME_FOREST
+                        }
+                    }),
+            ), "village at ({x}, {y}, {z})");
+        }
+        assert_eq!(*samples.borrow(), 1);
+        assert_eq!(cache.len(), 1);
+
+        // Height-decided arms still sample nothing: the
+        // memo must not force a sample the owner would
+        // not have taken (village at its 61 boundary,
+        // ruined_portal at 59).
+        let mut cache: HashMap<(i32, i32, i32), i32> =
+            HashMap::new();
+        let samples = RefCell::new(0);
+        for (name, height) in
+            [("village", 61), ("ruined_portal", 59)]
+        {
+            assert!(!structure_predicate(
+                name, 8, height, 8, height,
+                |sx, sy, sz| structure_predicate_biome_cached(
+                    &mut cache, sx, sy, sz, |_, _, _| {
+                        *samples.borrow_mut() += 1;
+                        BIOME_PLAINS
+                    }),
+            ), "{name} at height {height}");
+        }
+        assert_eq!(*samples.borrow(), 0);
+        assert!(cache.is_empty());
+    }
+}
+
+
+/// `build_structure_rec` plus the structure's spawn/POI/loot/
 /// spawner/block-entity records. This is the hook for
 /// `/place structure`-style direct placement: stamp the overlay,
 /// then materialise the records once (persist their keys).
@@ -6011,7 +12457,9 @@ pub fn build_structure_with_records(
     records
 }
 
-fn build_structure_rec(name: &str, overlay: &mut Overlay,
+/// Dispatch an overworld structure builder by `_STRUCTURES` name
+/// (plus "stronghold").
+pub(crate) fn build_structure_rec(name: &str, overlay: &mut Overlay,
                        bounds: Bounds, ox: i32, oz: i32,
                        rng: &mut PyRandom, gen: &mut Gen,
                        mut records: Option<&mut StructureRecords>) {
@@ -6105,9 +12553,11 @@ pub fn structure_records(name: &str, ox: i32, oz: i32,
           SeedPart::Int(oz as i64)],
     ));
     let mut gen = Gen::new(seed);
+    beard_capture_begin();
     let records = Arc::new(build_structure_with_records(
         name, &mut overlay, (ox - 80, oz - 80, ox + 80, oz + 80),
         ox, oz, &mut rng, &mut gen));
+    beard_cache_store(name, ox, oz, seed, beard_capture_end());
     if structure_records_cache().len() > 256 {
         structure_records_cache().clear();
     }
@@ -6124,7 +12574,8 @@ pub fn structure_records_for_chunk(cx: i32, cz: i32, seed: i64)
     -> Vec<StructureRecords>
 {
     let mut out = Vec::new();
-    for def in STRUCTURES {
+    for &i in structure_placement_order_static() {
+        let def = &STRUCTURES[i];
         let reach = def.radius / 16 + 1;
         let rx0 = (cx - reach).div_euclid(def.spacing);
         let rx1 = (cx + reach).div_euclid(def.spacing);
@@ -6132,13 +12583,13 @@ pub fn structure_records_for_chunk(cx: i32, cz: i32, seed: i64)
         let rz1 = (cz + reach).div_euclid(def.spacing);
         for rx in rx0..=rx1 {
             for rz in rz0..=rz1 {
-                let Some((ox, oz)) =
-                    structure_origin(def.name, rx, rz, seed)
+                let Some((ox, oz)) = structure_origin_by_id(
+                    i as u16, def.name, rx, rz, seed)
                 else {
                     continue;
                 };
-                if (ox - (cx * 16 + 8)).abs() > def.radius + 16
-                    || (oz - (cz * 16 + 8)).abs() > def.radius + 16
+                if !structure_references_chunk(ox, oz, def.radius,
+                                               cx, cz)
                 {
                     continue;
                 }
@@ -6151,10 +12602,10 @@ pub fn structure_records_for_chunk(cx: i32, cz: i32, seed: i64)
         }
     }
     for idx in 0..128 {
-        if let Some((ox, oz)) =
-            structure_origin("stronghold", idx, 0, seed)
+        if let Some((ox, oz)) = structure_origin_by_id(
+            STRONGHOLD_ORIGIN_ID, "stronghold", idx, 0, seed)
         {
-            if (ox - cx * 16).abs() < 80 && (oz - cz * 16).abs() < 80 {
+            if structure_references_chunk(ox, oz, 64, cx, cz) {
                 let slice = structure_records("stronghold", ox, oz, seed)
                     .in_chunk(cx, cz);
                 if !slice.is_empty() {
@@ -6173,6 +12624,14 @@ pub fn structure_records_for_chunk(cx: i32, cz: i32, seed: i64)
 /// and POI records without a builder rewrite. Colours that only
 /// exist in template data (bed/banner) come back `None` here;
 /// spawns are not inferred (use the builder records for those).
+/// A builder that already holds declared records for
+/// the same overlay must not merge this scan blindly
+/// (record + scan = double record, scan colourless
+/// shadowing declared colour): use
+/// [`scan_overlay_records_into`], which claims each
+/// identity once, instead (or
+/// [`scan_overlay_spawners_into`] for the spawner
+/// kinds only).
 pub fn records_from_overlay(structure: &str, origin: (i32, i32),
                             overlay: &Overlay) -> StructureRecords {
     let reg = registry();
@@ -6192,23 +12651,31 @@ pub fn records_from_overlay(structure: &str, origin: (i32, i32),
                 if let Some(table) =
                     loot_table_for_structure(structure, short)
                 {
-                    records.loot.push(LootRecord {
-                        key: String::new(), pos,
-                        block: bedrock_block_static(name),
-                        loot_table: table, loot_seed: 0,
-                        piece: structure.to_string(),
-                    });
+                    let table = if table
+                        == "minecraft:archaeology/trail_ruins_common"
+                        && record_roll(&[
+                            "trail-ruins-rare", &pos.0.to_string(),
+                            &pos.1.to_string(), &pos.2.to_string(),
+                        ]) < 0.2
+                    {
+                        "minecraft:archaeology/trail_ruins_rare"
+                    } else {
+                        table
+                    };
+                    records.claim_loot(LootRecord::new(
+                        pos, bedrock_block_static(name), table,
+                        structure));
                 }
             }
             "mob_spawner" => {
-                records.spawners.push(SpawnerRecord::vanilla(
+                records.claim_spawner(SpawnerRecord::vanilla(
                     pos, spawner_mob_for(structure, pos), structure));
             }
             "trial_spawner" => {
                 // Category/mob are not in the block grid; a
                 // scanned spawner defaults to melee zombie —
                 // builder records carry the real category.
-                records.trial_spawners.push(TrialSpawnerRecord {
+                records.claim_trial_spawner(TrialSpawnerRecord {
                     key: String::new(), pos,
                     category: TrialCategory::Melee,
                     mob: "minecraft:zombie",
@@ -6234,13 +12701,13 @@ pub fn records_from_overlay(structure: &str, origin: (i32, i32),
                     },
                     _ => "south",
                 };
-                records.vaults.push(VaultRecord {
+                records.claim_vault(VaultRecord {
                     key: String::new(), pos, ominous, facing,
                     piece: structure.to_string(),
                 });
             }
             "bell" => {
-                records.pois.push(PoiRecord {
+                records.claim_poi(PoiRecord {
                     key: String::new(), kind: PoiKind::Meeting, pos,
                     block: "minecraft:bell", color: None,
                     piece: structure.to_string(),
@@ -6257,7 +12724,7 @@ pub fn records_from_overlay(structure: &str, origin: (i32, i32),
                         .unwrap_or(false)
                 }).unwrap_or(false);
                 if head {
-                    records.pois.push(PoiRecord {
+                    records.claim_poi(PoiRecord {
                         key: String::new(), kind: PoiKind::Home, pos,
                         block: "minecraft:bed", color: None,
                         piece: structure.to_string(),
@@ -6265,35 +12732,169 @@ pub fn records_from_overlay(structure: &str, origin: (i32, i32),
                 }
             }
             "wall_banner" | "standing_banner" => {
-                records.block_entities.push(BlockEntityRecord {
+                records.claim_block_entity(BlockEntityRecord {
                     key: String::new(), pos, kind: "banner",
                     color: None, piece: structure.to_string(),
                 });
             }
             _ => {}
         }
-        if let Some(profession) =
-            profession_for_workstation_block(short)
-        {
-            records.pois.push(PoiRecord {
-                key: String::new(), kind: PoiKind::Job(profession),
-                pos,
-                block: workstation_block_for_profession(profession)
-                    .unwrap_or("minecraft:barrel"),
-                color: None, piece: structure.to_string(),
-            });
+        // Job sites + non-village POIs, Horizon-live (bell and
+        // bed head were recorded above, where the Bedrock
+        // head-bit state is read; do not double-record them).
+        if let Some(poi) = horizon_poi_for_block(short, false) {
+            let kind = PoiKind::from_horizon(poi);
+            if kind != PoiKind::Meeting && kind != PoiKind::Home {
+                records.claim_poi(PoiRecord {
+                    key: String::new(), kind, pos,
+                    block: poi_block_static(kind, short),
+                    color: None, piece: structure.to_string(),
+                });
+            }
         }
     }
     records.finalize();
     records
 }
 
+/// Merge the overlay scan's spawner records into
+/// `records` claim-once: a cell that already has a
+/// spawner (or trial-spawner) record or claim --
+/// declared by the builder or scanned earlier -- keeps
+/// that record (a claimed-only cell stays suppressed), and
+/// only unclaimed `mob_spawner`/`trial_spawner` cells
+/// gain the scan's record (vanilla mob by structure, or
+/// the melee-zombie trial default). This is the
+/// record+scan merge for builders outside this module
+/// (dungeon/fortress/bastion): declared mob/tuning/
+/// category is never duplicated or overwritten by the
+/// scan, and re-scanning the same overlay adds nothing.
+/// Other record kinds are not merged here; take them
+/// from [`records_from_overlay`] (whose spawner vecs
+/// this replaces). Call `records.finalize()` after the
+/// whole structure is stamped, as usual.
+pub fn scan_overlay_spawners_into(records: &mut StructureRecords,
+                                  overlay: &Overlay) {
+    let scanned = records_from_overlay(
+        &records.structure.clone(), records.origin, overlay);
+    for spawner in scanned.spawners {
+        records.claim_spawner(spawner);
+    }
+    for spawner in scanned.trial_spawners {
+        records.claim_trial_spawner(spawner);
+    }
+}
+
+/// Merge the whole overlay scan into `records`
+/// claim-once, every kind the scan emits: loot
+/// (`(pos, archaeology)`), spawner, trial spawner,
+/// vault, POI (`(pos, kind)`), block entity
+/// (`(pos, kind)`) and waterlogged cells. This is
+/// the record+scan merge for builders outside this
+/// module that already hold declared records for
+/// the same overlay: a declared record (or a
+/// claimed-only cell whose record was filtered
+/// out) keeps its identity -- declared table/seed,
+/// mob/tuning/category, ominous/facing and
+/// bed/banner colour are never duplicated or
+/// overwritten by the scan -- unclaimed cells gain
+/// the scan's record, and re-scanning the same
+/// overlay adds nothing. Spawns are not merged:
+/// the scan does not infer them, so builder spawn
+/// records are untouched either way. The scan
+/// emits no waterlogged cells today (the
+/// single-runtime overlay cannot express the
+/// second liquid layer); they are claimed here
+/// anyway so a future scan cannot resurrect a
+/// template-declared cell. Call
+/// `records.finalize()` after the whole structure
+/// is stamped, as usual.
+pub fn scan_overlay_records_into(records: &mut StructureRecords,
+                                 overlay: &Overlay) {
+    let scanned = records_from_overlay(
+        &records.structure.clone(), records.origin, overlay);
+    for loot in scanned.loot {
+        records.claim_loot(loot);
+    }
+    for spawner in scanned.spawners {
+        records.claim_spawner(spawner);
+    }
+    for spawner in scanned.trial_spawners {
+        records.claim_trial_spawner(spawner);
+    }
+    for vault in scanned.vaults {
+        records.claim_vault(vault);
+    }
+    for poi in scanned.pois {
+        records.claim_poi(poi);
+    }
+    for entity in scanned.block_entities {
+        records.claim_block_entity(entity);
+    }
+    for pos in scanned.waterlogged {
+        records.claim_waterlogged(pos);
+    }
+}
+
+/// Cache identity of a structure origin: its [`STRUCTURES`]
+/// index, or this sentinel for the ring-placed stronghold
+/// (the one origin name with no table entry). Keying the
+/// origin cache by this `u16` instead of an owned `String`
+/// removes a heap allocation plus a string hash from every
+/// `structure_origin` call -- the stamp/record scans call it
+/// for every structure region in reach of every chunk, plus
+/// all 128 stronghold ring indices per chunk.
+const STRONGHOLD_ORIGIN_ID: u16 = STRUCTURES.len() as u16;
+
 fn origin_cache()
-    -> &'static DashMap<(String, i32, i32, i64), Option<(i32, i32)>>
+    -> &'static DashMap<(u16, i32, i32, i64), Option<(i32, i32)>>
 {
-    static CACHE: OnceLock<DashMap<(String, i32, i32, i64),
+    static CACHE: OnceLock<DashMap<(u16, i32, i32, i64),
                                    Option<(i32, i32)>>> = OnceLock::new();
     CACHE.get_or_init(DashMap::new)
+}
+
+/// Origin-cache id for `name`, or `None` for a name
+/// `structure_origin_uncached` could only answer `None`
+/// for anyway (not in [`STRUCTURES`], not the stronghold):
+/// such names now return before touching the cache, so
+/// arbitrary caller-supplied names can neither allocate
+/// nor fill/clear the bounded cache.
+fn structure_origin_id(name: &str) -> Option<u16> {
+    if name == "stronghold" {
+        return Some(STRONGHOLD_ORIGIN_ID);
+    }
+    STRUCTURES.iter().position(|d| d.name == name)
+        .map(|i| i as u16)
+}
+
+/// Frequency-roll seed for a candidate chunk (vanilla
+/// frequency_reduction_method default). Java `long`
+/// arithmetic wraps; plain `*`/`+` panicked in debug for
+/// candidate chunks past ~27M chunks (the product leaves
+/// i64) even though [`structure_candidate_chunk`] already
+/// wraps its region seed for extreme region coords, so
+/// the roll now wraps the same way. In-range values are
+/// unchanged.
+fn structure_frequency_seed(cx: i32, cz: i32, seed: i64,
+                            salt: i64) -> i64 {
+    (cx as i64).wrapping_mul(341_873_128_712)
+        .wrapping_add((cz as i64)
+            .wrapping_mul(132_897_987_541))
+        .wrapping_add(seed)
+        .wrapping_add(salt)
+}
+
+/// Origin block of a candidate chunk at `offset` (8 =
+/// centre, 9 = buried-treasure locate offset). Wrapping
+/// for the same extreme-coordinate reason as
+/// [`structure_frequency_seed`]: `cx * 16 + 8` panicked
+/// in debug once |cx| passed i32::MAX / 16.
+fn chunk_origin_block(cx: i32, cz: i32, offset: i32)
+    -> (i32, i32)
+{
+    (cx.wrapping_mul(16).wrapping_add(offset),
+     cz.wrapping_mul(16).wrapping_add(offset))
 }
 
 /// Python `structure_origin`: deterministic origin (block x, z) for a
@@ -6301,7 +12902,22 @@ fn origin_cache()
 /// (Python relied on its global column cache instead).
 pub fn structure_origin(name: &str, region_x: i32, region_z: i32,
                         seed: i64) -> Option<(i32, i32)> {
-    let key = (name.to_string(), region_x, region_z, seed);
+    structure_origin_by_id(structure_origin_id(name)?, name,
+                           region_x, region_z, seed)
+}
+
+/// [`structure_origin`] for a caller that already holds the
+/// structure's table index (the per-chunk stamp/record
+/// scans iterate placement-order indices): skips even the
+/// name-to-id table scan. `name` must be the name `id` was
+/// resolved from -- it is only read on a cache miss, to run
+/// the uncached computation.
+fn structure_origin_by_id(id: u16, name: &str, region_x: i32,
+                          region_z: i32, seed: i64)
+    -> Option<(i32, i32)>
+{
+    debug_assert_eq!(structure_origin_id(name), Some(id));
+    let key = (id, region_x, region_z, seed);
     if let Some(hit) = origin_cache().get(&key) {
         return *hit;
     }
@@ -6316,44 +12932,34 @@ pub fn structure_origin(name: &str, region_x: i32, region_z: i32,
 fn structure_origin_uncached(name: &str, region_x: i32, region_z: i32,
                              seed: i64) -> Option<(i32, i32)> {
     if name == "stronghold" {
-        // Vanilla concentric rings: distance=32 (x6 chunks), count=128,
-        // spread=3. region_x is the stronghold index 0..128.
+        // Vanilla concentric rings live from Horizon
+        // (`ring_searches`: distance=32, spread=3, count=128,
+        // next_double angle/jitter, angle re-randomised per
+        // ring). region_x is the stronghold index 0..128.
+        // Bedrock boundary: no preferred-biome relocation (no
+        // BiomeId source in this file), so `find` returns
+        // Horizon's ring chunk; origin is its centre block.
         let idx = region_x;
         if !(0..128).contains(&idx) || region_z != 0 {
             return None;
         }
-        let mut rng = JavaRandom::new(seed);
-        let mut angle = rng.next_float() as f64 * std::f64::consts::TAU;
-        let (mut ring, mut in_ring, mut total) = (1i32, 0i32, 0i32);
-        loop {
-            let ring_count = (3 * (ring * ring + 3 * ring + 2) / 6)
-                .min(128 - total);
-            if idx < total + ring_count {
-                in_ring = idx - total;
-                break;
+        use horizon_world::worldgen::structure::stronghold::RingSearch;
+        type Cache = std::collections::HashMap<i64, Arc<Vec<RingSearch>>>;
+        static CACHE: OnceLock<std::sync::Mutex<Cache>> = OnceLock::new();
+        let cache = CACHE.get_or_init(|| std::sync::Mutex::new(Cache::new()));
+        let searches = {
+            let mut guard = cache.lock().unwrap();
+            if guard.len() > 64 {
+                guard.clear();
             }
-            // Consume this ring's angle draws like vanilla.
-            for _ in 0..ring_count {
-                angle += std::f64::consts::TAU / ring_count as f64;
-                let _ = rng.next_float();
-            }
-            total += ring_count;
-            ring += 1;
-        }
-        let ring_count = (3 * (ring * ring + 3 * ring + 2) / 6)
-            .min(128 - total);
-        let mut dist = (4.0 * 32.0 + (ring - 1) as f64 * 32.0 * 6.0) * 16.0;
-        for i in 0..=in_ring {
-            if i > 0 {
-                angle += std::f64::consts::TAU / ring_count as f64;
-            }
-            let jitter = (rng.next_float() as f64 - 0.5) * 32.0 * 2.5 * 16.0;
-            if i == in_ring {
-                dist += jitter;
-            }
-        }
-        return Some(((angle.cos() * dist) as i32,
-                     (angle.sin() * dist) as i32));
+            guard.entry(seed).or_insert_with(|| {
+                Arc::new(horizon_world::worldgen::structure::stronghold::
+                    ring_searches(seed, 32, 3, 128))
+            }).clone()
+        };
+        let chunk = searches[idx as usize].find(
+            &std::collections::BTreeSet::new(), &mut |_| Vec::new());
+        return Some(chunk_origin_block(chunk.x, chunk.z, 8));
     }
     for def in STRUCTURES {
         if def.name != name {
@@ -6365,8 +12971,7 @@ fn structure_origin_uncached(name: &str, region_x: i32, region_z: i32,
         // frequency_reduction_method default).
         if def.chance < 1.0 {
             let mut frng = JavaRandom::new(
-                cx as i64 * 341_873_128_712 + cz as i64 * 132_897_987_541
-                + seed + def.salt);
+                structure_frequency_seed(cx, cz, seed, def.salt));
             if frng.next_float() as f64 >= def.chance {
                 return None;
             }
@@ -6382,21 +12987,47 @@ fn structure_origin_uncached(name: &str, region_x: i32, region_z: i32,
                 for rz in vrz - 1..=vrz + 1 {
                     let (vx, vz) = structure_candidate_chunk(
                         village, rx, rz, seed);
-                    if (vx - cx).abs() <= 10 && (vz - cz).abs() <= 10 {
+                    // i64 diff: a wrapped candidate chunk can
+                    // sit a full i32 range from the outpost,
+                    // where `(vx - cx).abs()` overflowed.
+                    if (vx as i64 - cx as i64).abs() <= 10
+                        && (vz as i64 - cz as i64).abs() <= 10
+                    {
                         return None;
                     }
                 }
             }
         }
         // Buried treasure locate offset is (9, 0, 9), not centre.
-        let (ox, oz) = if name == "buried_treasure" {
-            (cx * 16 + 9, cz * 16 + 9)
-        } else {
-            (cx * 16 + 8, cz * 16 + 8)
-        };
+        let (ox, oz) = chunk_origin_block(
+            cx, cz,
+            if name == "buried_treasure" { 9 } else { 8 });
         let mut gen = Gen::new(seed);
         let col = gen.column_at(ox, oz);
-        if !structure_predicate(name, col.biome, col.height) {
+        // Candidate position, not the centre column biome:
+        // trial chambers are sampled at their y=-30 depth
+        // (the deep_dark negation there replaces the old
+        // separate centre cave check, deleted); every other
+        // structure samples at its surface height. The
+        // sampler is Y-aware: cave biome at that depth,
+        // falling back to the surface column.
+        let candidate_y =
+            structure_candidate_y(name, col.height);
+        // One quart-cell memo shared by the candidate
+        // predicate and the mansion-radius samples below
+        // (whose centre repeat then hits instead of
+        // resampling); see
+        // `structure_predicate_biome_cached`.
+        let mut predicate_biome_cache:
+            HashMap<(i32, i32, i32), i32> = HashMap::new();
+        if !structure_predicate(
+            name, ox, candidate_y, oz, col.height,
+            |x, y, z| structure_predicate_biome_cached(
+                &mut predicate_biome_cache, x, y, z,
+                |sx, sy, sz| gen.cave_biome_at(sx, sy, sz)
+                    .unwrap_or_else(
+                        || gen.column_at(sx, sz).biome)),
+        ) {
             return None;
         }
         if name == "ancient_city"
@@ -6404,10 +13035,56 @@ fn structure_origin_uncached(name: &str, region_x: i32, region_z: i32,
         {
             return None;
         }
-        if name == "trial_chambers"
-            && gen.cave_biome_at(ox, -30, oz) == Some(BIOME_DEEP_DARK)
-        {
-            return None;
+        // BH-lane8: mansion start checks (Horizon
+        // start_checks): allowed biome in a 1-chunk radius,
+        // no liquid top, bounded terrain spread. Sampled
+        // first so the check closures do not fight over Gen.
+        if name == "woodland_mansion" {
+            let checks = structure_start_checks(name);
+            let mut samples: Vec<(i32, i32, bool, i32)> = Vec::new();
+            for dx in -16..=16i32 {
+                for dz in -16..=16i32 {
+                    if dx % 16 != 0 || dz % 16 != 0 { continue; }
+                    // Wrapping: a wrapped origin can sit at
+                    // the i32 edge (see chunk_origin_block).
+                    let (sx, sz) = (ox.wrapping_add(dx),
+                                    oz.wrapping_add(dz));
+                    let col = gen.column_at(sx, sz);
+                    let allowed = structure_predicate(
+                        name, sx, col.height, sz,
+                        col.height,
+                        |x, y, z| {
+                            structure_predicate_biome_cached(
+                                &mut predicate_biome_cache,
+                                x, y, z,
+                                |sx, sy, sz| gen
+                                    .cave_biome_at(sx, sy, sz)
+                                    .unwrap_or_else(|| {
+                                        gen.column_at(sx, sz)
+                                            .biome
+                                    }))
+                        });
+                    samples.push((sx, sz, allowed, col.height));
+                }
+            }
+            let centre_chunk = (cx, cz);
+            let ok = checks.pass(
+                centre_chunk, col.height, SEA_LEVEL,
+                &mut |x, z| samples.iter()
+                    .find(|(sx, sz, _, _)| {
+                        (*sx as i64 - x as i64).abs() <= 8
+                            && (*sz as i64 - z as i64).abs() <= 8
+                    })
+                    .map(|s| s.2).unwrap_or(true),
+                &mut |x, z| samples.iter()
+                    .find(|(sx, sz, _, _)| {
+                        (*sx as i64 - x as i64).abs() <= 8
+                            && (*sz as i64 - z as i64).abs() <= 8
+                    })
+                    .map(|s| s.3).unwrap_or(col.height));
+            if !ok {
+                return None;
+            }
         }
         return Some((ox, oz));
     }
@@ -6415,13 +13092,105 @@ fn structure_origin_uncached(name: &str, region_x: i32, region_z: i32,
 }
 
 type ChunkIndex = HashMap<(i32, i32), Vec<((i32, i32, i32), i32)>>;
+/// A cached start: cells indexed by chunk, plus the full
+/// stamped-cell bounds (`min..=max`, `None` when empty) the
+/// chunk shaper's `keeps_piece` is asked about
+/// (`horizon_core::chunk_shape::keeps_piece_bounds`), so a
+/// refused start is refused in every chunk it reaches.
+type CachedStart =
+    (ChunkIndex, Option<([i32; 3], [i32; 3])>);
 
 fn structure_chunk_cache()
-    -> &'static DashMap<(String, i32, i32, i64), Arc<ChunkIndex>>
+    -> &'static DashMap<(String, i32, i32, i64), Arc<CachedStart>>
 {
     static CACHE: OnceLock<DashMap<(String, i32, i32, i64),
-                                   Arc<ChunkIndex>>> = OnceLock::new();
+                                   Arc<CachedStart>>> = OnceLock::new();
     CACHE.get_or_init(DashMap::new)
+}
+
+/// Index a built start's overlay by chunk and take its full
+/// bounds: the one indexing both cache writers share.
+fn index_structure_overlay(blocks: Overlay) -> Arc<CachedStart> {
+    let mut index: ChunkIndex = HashMap::new();
+    let mut bounds: Option<([i32; 3], [i32; 3])> = None;
+    for (pos, block) in blocks {
+        let cell = [pos.0, pos.1, pos.2];
+        bounds = Some(match bounds {
+            None => (cell, cell),
+            Some((min, max)) => (
+                [min[0].min(cell[0]), min[1].min(cell[1]),
+                 min[2].min(cell[2])],
+                [max[0].max(cell[0]), max[1].max(cell[1]),
+                 max[2].max(cell[2])],
+            ),
+        });
+        index.entry((pos.0.div_euclid(16), pos.2.div_euclid(16)))
+            .or_default().push((pos, block));
+    }
+    Arc::new((index, bounds))
+}
+
+/// Restore nether-fortress bridge fences erased by the builder's
+/// own air loop (audit `plan-fortress3.md` §3.1):
+/// `dimensions::build_fortress` stamps `nether_brick_fence` at
+/// `base + 1` on both bridge edges (`side.abs() == 2`), then
+/// immediately runs `for dy in 1..4` air over the same column;
+/// `dim_put` is a plain overlay insert, so the air write wins
+/// and the live bridges have no fences at all. The builder is
+/// dimensions-owned; this cache is its sole production path
+/// (`dim_chunk_overlay` -> `cached_structure_chunk(
+/// "nether_fortress", ..)` -> `build_dimension_structure` ->
+/// `build_fortress`), so the fences are restored here, before
+/// chunk indexing/caching, where every chunk slice sees them.
+/// Only the exact erased signature is restored -- nether-brick
+/// floor, air at `base + 1..=base + 3`, bridge-edge column
+/// outside the four 9x9 room footprints (room interiors are
+/// legitimately air over a brick floor and must stay air).
+/// If the builder's stamp order is ever fixed upstream the
+/// cells already hold fence and this is a no-op. Returns the
+/// number of fences restored.
+fn restore_fortress_bridge_fences(blocks: &mut Overlay,
+                                  ox: i32, oz: i32) -> usize {
+    let brick = registry().runtime_id("minecraft:nether_brick", &[]);
+    let fence = registry()
+        .runtime_id("minecraft:nether_brick_fence", &[]);
+    let air = registry().runtime_id("minecraft:air", &[]);
+    // Bridge floor at the origin column; the only other brick
+    // there is the centre-tower platform at `base + 12`.
+    let Some(base) = (0..=255)
+        .find(|&y| blocks.get(&(ox, y, oz)) == Some(&brick))
+    else {
+        return 0;
+    };
+    let rooms = [(ox - 32, oz), (ox + 32, oz),
+                 (ox, oz - 24), (ox, oz + 24)];
+    let mut edges = Vec::new();
+    for i in -32..=32 {
+        for side in [-2, 2] {
+            edges.push((ox + i, oz + side));
+        }
+    }
+    for i in -24..=24 {
+        for side in [-2, 2] {
+            edges.push((ox + side, oz + i));
+        }
+    }
+    let mut restored = 0;
+    for (x, z) in edges {
+        if rooms.iter().any(|&(rx, rz)| (x - rx).abs() <= 4
+                                        && (z - rz).abs() <= 4)
+        {
+            continue;
+        }
+        let erased = blocks.get(&(x, base, z)) == Some(&brick)
+            && (1..4).all(|dy| blocks.get(&(x, base + dy, z))
+                                    == Some(&air));
+        if erased {
+            blocks.insert((x, base + 1, z), fence);
+            restored += 1;
+        }
+    }
+    restored
 }
 
 /// Python `_cached_structure` + `_cached_structure_chunk`: build a
@@ -6436,6 +13205,22 @@ pub fn cached_structure_chunk<F>(name: &str, ox: i32, oz: i32,
 where
     F: FnOnce(&mut Overlay, Bounds, &mut PyRandom),
 {
+    cached_structure_chunk_bounded(name, ox, oz, cx, cz, seed, build).0
+}
+
+/// [`cached_structure_chunk`] plus the start's full stamped-cell
+/// bounds, for the chunk shaper's `keeps_piece` gate
+/// (`horizon_core::chunk_shape::keeps_piece_bounds`): asked on
+/// the whole start, not this chunk's slice, so every chunk
+/// agrees whether the start stamps.
+pub fn cached_structure_chunk_bounded<F>(
+    name: &str, ox: i32, oz: i32, cx: i32, cz: i32, seed: i64,
+    build: F,
+) -> (Vec<((i32, i32, i32), i32)>,
+      Option<([i32; 3], [i32; 3])>)
+where
+    F: FnOnce(&mut Overlay, Bounds, &mut PyRandom),
+{
     let key = (name.to_string(), ox, oz, seed);
     let index = match structure_chunk_cache().get(&key) {
         Some(hit) => hit.clone(),
@@ -6446,14 +13231,18 @@ where
                 &[SeedPart::Str(name), SeedPart::Int(ox as i64),
                   SeedPart::Int(oz as i64)],
             ));
+            // Capture beard pieces from this same stamp
+            // build (spec D2); unsupported names store
+            // nothing (beard_cache_store guards).
+            beard_capture_begin();
             build(&mut blocks, (ox - 80, oz - 80, ox + 80, oz + 80),
                   &mut rng);
-            let mut index: ChunkIndex = HashMap::new();
-            for (pos, block) in blocks {
-                index.entry((pos.0.div_euclid(16), pos.2.div_euclid(16)))
-                    .or_default().push((pos, block));
+            if matches!(name, "nether_fortress" | "fortress") {
+                restore_fortress_bridge_fences(&mut blocks, ox, oz);
             }
-            let index = Arc::new(index);
+            beard_cache_store(name, ox, oz, seed,
+                              beard_capture_end());
+            let index = index_structure_overlay(blocks);
             if structure_chunk_cache().len() > 256 {
                 structure_chunk_cache().clear();
             }
@@ -6461,57 +13250,326 @@ where
             index
         }
     };
-    index.get(&(cx, cz)).cloned().unwrap_or_default()
+    (index.0.get(&(cx, cz)).cloned().unwrap_or_default(), index.1)
+}
+
+/// Vanilla decoration step for a structure name (Horizon
+/// `STEPS` indices, via `live48::generator_structures`):
+/// underground_structures (3) for mineshaft / ancient_city /
+/// trial_chambers, strongholds (5), surface_structures (4)
+/// for the rest. Fossil is a placed feature in vanilla (no
+/// structure step); surface is the local adaptation, keeping
+/// its previous relative order. Unknown names read surface.
+pub fn structure_decoration_step(name: &str) -> usize {
+    // The index itself is Horizon's, resolved through live48
+    // `step_name` (vendored `STEPS`) instead of a local literal
+    // that could drift from the table `group_by_step` groups
+    // by: underground_structures for mineshaft / ancient_city /
+    // trial_chambers, strongholds for the stronghold,
+    // surface_structures for the rest (fossil included, see
+    // above). A renamed/removed step is a loud failure, never
+    // a silent wrong stamp order. The three indices are
+    // resolved once and cached: the per-chunk stamp scan asks
+    // for every structure's step, and re-walking `STEPS` by
+    // string comparison per structure per chunk bought
+    // nothing -- the table is a compile-time constant.
+    // Slot order: [underground, stronghold, surface].
+    static STEPS: OnceLock<[usize; 3]> = OnceLock::new();
+    let steps = STEPS.get_or_init(|| {
+        ["underground_structures", "strongholds",
+         "surface_structures"].map(|step| {
+            let mut index = 0;
+            loop {
+                match crate::live48::generator_structures::
+                    step_name(index)
+                {
+                    Some(candidate) if candidate == step => {
+                        break index;
+                    }
+                    Some(_) => index += 1,
+                    None => panic!(
+                        "live48 STEPS has no {step} step; \
+                         structure stamp order cannot be \
+                         derived"),
+                }
+            }
+        })
+    });
+    match name {
+        "mineshaft" | "ancient_city" | "trial_chambers" => steps[0],
+        "stronghold" => steps[1],
+        _ => steps[2],
+    }
+}
+
+/// [`STRUCTURES`] indices in Horizon decoration-step placement
+/// order (`live48::generator_structures::group_by_step`, the
+/// pure core of `GeneratorStructures::by_step` /
+/// `place_references_in_chunk`): step order, registry order
+/// within a step. This is the stamp order in
+/// [`apply_structures`], so on overlap a surface structure
+/// overwrites an underground one, as in vanilla -- the old
+/// table order let a mineshaft overwrite a village.
+pub fn structure_placement_order() -> Vec<usize> {
+    structure_placement_order_static().to_vec()
+}
+
+/// The placement order as a process-static slice, computed
+/// once: it depends only on the compile-time [`STRUCTURES`]
+/// table and Horizon's step table, yet the per-chunk stamp
+/// and record scans rebuilt it (a `group_by_step` grouping
+/// plus a fresh `Vec`) for every chunk. Internal scans
+/// iterate this slice directly; the public form above keeps
+/// its owned-`Vec` signature.
+fn structure_placement_order_static() -> &'static [usize] {
+    static ORDER: OnceLock<Vec<usize>> = OnceLock::new();
+    ORDER.get_or_init(|| {
+        crate::live48::generator_structures::group_by_step(
+            STRUCTURES.iter()
+                .map(|d| (d.name, structure_decoration_step(d.name))),
+        )
+        .into_iter()
+        .flatten()
+        .collect()
+    })
+}
+
+/// Does a structure at (`ox`, `oz`) with horizontal `radius`
+/// reference chunk (`cx`, `cz`)? Horizon's exact horizontal
+/// references predicate (`live48::generator_structures::
+/// box_references_chunk`, upstream `references`) over the
+/// origin box expanded by one chunk -- the expansion keeps
+/// the old centre-distance reach (`radius + 16`) as the box
+/// half-extent, while the predicate itself is Horizon's:
+/// the box must intersect the chunk's 16x16 column, so edge
+/// chunks the centre test truncated (box intersecting, centre
+/// up to a chunk past the old limit) now stamp and record.
+/// Stronghold callers pass radius 64 (box half-extent 80, its
+/// build bounds).
+pub fn structure_references_chunk(ox: i32, oz: i32, radius: i32,
+                                  cx: i32, cz: i32) -> bool {
+    let half = radius + 16;
+    let bounds = horizon_core::bounding_box::BoundingBox::new(
+        [ox - half, MIN_Y, oz - half],
+        [ox + half, MAX_Y, oz + half],
+    );
+    crate::live48::generator_structures::box_references_chunk(
+        &bounds, horizon_core::position::ChunkPos::new(cx, cz))
+}
+
+/// Stamp one structure's chunk slice, clipped to Horizon's
+/// writable chunk box (`live48::generator_structures::
+/// writable_chunk_box`, vanilla `ChunkGenerator.
+/// getWritableArea`): the chunk column, y in MIN_Y+1..=MAX_Y.
+/// Structure blocks at/below MIN_Y no longer overwrite the
+/// bedrock layer, and nothing stamps outside the chunk.
+fn stamp_structure_cells(
+    overlay: &mut Overlay, cx: i32, cz: i32,
+    cells: impl IntoIterator<Item = ((i32, i32, i32), i32)>,
+) {
+    let writable = crate::live48::generator_structures::
+        writable_chunk_box(
+            horizon_core::position::ChunkPos::new(cx, cz),
+            MIN_Y, MAX_Y - MIN_Y + 1);
+    for (pos, block) in cells {
+        if writable.is_inside([pos.0, pos.1, pos.2])
+        {
+            overlay.insert(pos, block);
+        }
+    }
 }
 
 /// Python `_apply_structures`: stamp every structure whose origin is
-/// in reach of chunk (cx, cz) into the chunk overlay.
+/// in reach of chunk (cx, cz) into the chunk overlay, in Horizon
+/// decoration-step order (see [`structure_placement_order`];
+/// strongholds last, their own step).
+/// The honest `live48::generator_structures` bundle contract
+/// for this build, derived from the actual bundle disk state
+/// via the cached probe: every prerequisite still unmet (B1
+/// no adapter production caller, B2 no 1.21-era bundle/
+/// registry/resources/bindings, B3 no `StartContext`/BiomeId
+/// map, B4 ring policy undecided, B5/B7/B8 divergences
+/// unaccepted). Until real inputs land the adapter body
+/// (`GeneratorStructures` / `apply_adapter_chunk`) cannot be
+/// constructed honestly and must not stamp.
+pub fn generator_structures_contract()
+    -> crate::live48::generator_structures::BundleContract
+{
+    // Derived from the actual bundle disk state (cached
+    // probe), never claimed: missing/incomplete bundle keeps
+    // era Missing, a complete-shaped one only proves
+    // presence (Java26_3Unfiltered, every *_supplied false),
+    // so the gate stays blocked until B2/B3 inputs land.
+    crate::live48::generator_structures::cached_bundle_probe()
+        .contract
+}
+
+/// Whole-overlay form (all steps, registry order within
+/// step): kept for tests/direct callers. Production chunk
+/// generation stamps per decoration step through
+/// [`apply_decoration_step`] instead -- never both for one
+/// chunk (double stamp).
 pub fn apply_structures(overlay: &mut Overlay, _bounds: Bounds,
                         cx: i32, cz: i32, seed: i64) {
-    for def in STRUCTURES {
+    stamp_structures(overlay, cx, cz, seed, None, None);
+}
+
+/// Per-decoration-step form (pass9 patch (3), landed
+/// 2026-12-16): stamp only structure starts whose
+/// decoration step is `step`, clipped to chunk
+/// (`cx`, `cz`) -- the decoration chunk being decorated,
+/// so the 3x3 cached-decoration merge into a neighbour
+/// filters these cells out by bounds and no chunk stamps
+/// twice. `random.seed_for(index_in_step)` reseeds the
+/// plan stream per structure kind in step order (vanilla
+/// per-structure seeding); the adapted bodies still draw
+/// from their own cached streams, so today this pins the
+/// contract, not body output -- stated, not hidden.
+pub fn apply_decoration_step(
+    step: usize,
+    random: &mut crate::live48::decoration::StructureRandom<'_>,
+    overlay: &mut Overlay, _bounds: Bounds,
+    cx: i32, cz: i32, seed: i64,
+) {
+    stamp_structures(overlay, cx, cz, seed, Some(step),
+                     Some(random));
+}
+
+fn stamp_structures(
+    overlay: &mut Overlay, cx: i32, cz: i32, seed: i64,
+    step_filter: Option<usize>,
+    mut random: Option<
+        &mut crate::live48::decoration::StructureRandom<'_>>,
+) {
+    // live48 generator_structures adapter gate, evaluated on
+    // every chunk (not a one-shot OnceLock tautology): the
+    // gate's verdict decides whether this adapted path may
+    // stamp at all. Err(blockers) is the only state in which
+    // it runs as the chunk's sole structure authority; Ok
+    // means the Horizon adapter can stamp, so wiring must
+    // replace this path with `apply_adapter_chunk` in the
+    // same change that satisfies the contract — fail loudly
+    // before stamping anything, never run both. Today the
+    // contract is fully blocked (B2/B3 at minimum), so the
+    // adapted stamps below are the output; the adapter body
+    // itself stays unwired, see header.
+    if crate::live48::generator_structures::adapter_gate(
+        &generator_structures_contract()).is_ok()
+    {
+        panic!("generator_structures contract satisfied \
+                but apply_structures still runs; wire \
+                apply_adapter_chunk as a replacement, \
+                not beside this path");
+    }
+    // Horizon chunk shaper (chunk_shape lane): a start the
+    // level's shaper refuses (`keeps_piece` on its full
+    // stamped-cell bounds) stamps in no chunk, instead of
+    // stamping and being covered by the shape afterwards.
+    // Vanilla's hook returns None: every start stamps, as
+    // before. Whole-start granularity: the adapted overlay
+    // has no per-piece boxes (vendored filters per piece).
+    let shaper = horizon_world::worldgen::chunk_shaper::
+        bedrock_overworld_chunk_shaper(seed);
+    let keeps = |bounds: Option<([i32; 3], [i32; 3])>| {
+        shaper.as_deref().is_none_or(|shaper| {
+            horizon_core::chunk_shape::keeps_piece_bounds(
+                shaper, bounds)
+        })
+    };
+    let mut index_in_step: i32 = 0;
+    for &i in structure_placement_order_static() {
+        let def = &STRUCTURES[i];
+        if let Some(step) = step_filter {
+            if structure_decoration_step(def.name) != step {
+                continue;
+            }
+        }
+        if let Some(random) = random.as_deref_mut() {
+            assert!(random.seed_for(index_in_step),
+                    "structure seed_for rejected index                      {index_in_step}");
+        }
+        index_in_step += 1;
         let reach = def.radius / 16 + 1;
         let rx0 = (cx - reach).div_euclid(def.spacing);
         let rx1 = (cx + reach).div_euclid(def.spacing);
         let rz0 = (cz - reach).div_euclid(def.spacing);
         let rz1 = (cz + reach).div_euclid(def.spacing);
+        // Collect this structure's referencing origins in scan
+        // order, then stamp in vanilla LongOpenHashSet
+        // iteration order over their start chunks
+        // (live48::long_set, delegated to vendored Horizon):
+        // on same-structure overlap the later stamp wins in
+        // the overlay, so this order is output-affecting.
+        // Insertion order is the region scan above, not
+        // vanilla's 17x17 start-chunk window, so this is
+        // adapted-path order, not vanilla-proven.
+        let mut origins: Vec<(i32, i32)> = Vec::new();
         for rx in rx0..=rx1 {
             for rz in rz0..=rz1 {
-                let (ox, oz) = match structure_origin(def.name, rx, rz, seed) {
+                let (ox, oz) = match structure_origin_by_id(
+                    i as u16, def.name, rx, rz, seed) {
                     Some(o) => o,
                     None => continue,
                 };
-                if (ox - (cx * 16 + 8)).abs() > def.radius + 16
-                    || (oz - (cz * 16 + 8)).abs() > def.radius + 16
+                if structure_references_chunk(ox, oz, def.radius,
+                                              cx, cz)
                 {
-                    continue;
+                    origins.push((ox, oz));
                 }
-                let name = def.name;
-                for (pos, block) in cached_structure_chunk(
+            }
+        }
+        crate::live48::long_set::reorder_stamp_origins(
+            &mut origins, |_| 0, |&(ox, oz)| (ox, oz));
+        for (ox, oz) in origins {
+            let name = def.name;
+            let (cells, bounds) =
+                cached_structure_chunk_bounded(
                     name, ox, oz, cx, cz, seed,
                     |ov, b, rng| {
                         let mut gen = Gen::new(seed);
-                        build_structure(name, ov, b, ox, oz, rng, &mut gen);
+                        build_structure_rec(name, ov, b, ox, oz, rng,
+                                        &mut gen, None);
                     },
-                ) {
-                    overlay.insert(pos, block);
-                }
+                );
+            if keeps(bounds) {
+                stamp_structure_cells(overlay, cx, cz, cells);
             }
         }
     }
+    if step_filter.is_none()
+        || step_filter
+            == Some(structure_decoration_step("stronghold"))
+    {
+        if let Some(random) = random.as_deref_mut() {
+            assert!(random.seed_for(0),
+                    "stronghold seed_for rejected");
+        }
+    // Same LongOpenHashSet stamp order as the placement
+    // structures above (live48::long_set).
+    let mut origins: Vec<(i32, i32)> = Vec::new();
     for idx in 0..128 {
-        if let Some((ox, oz)) = structure_origin("stronghold", idx, 0, seed) {
-            if (ox - cx * 16).abs() < 80 && (oz - cz * 16).abs() < 80 {
-                for (pos, block) in cached_structure_chunk(
-                    "stronghold", ox, oz, cx, cz, seed,
-                    |ov, b, rng| {
-                        let mut gen = Gen::new(seed);
-                        build_stronghold(ov, b, ox, oz, rng, &mut gen);
-                    },
-                ) {
-                    overlay.insert(pos, block);
-                }
+        if let Some((ox, oz)) = structure_origin_by_id(
+            STRONGHOLD_ORIGIN_ID, "stronghold", idx, 0, seed) {
+            if structure_references_chunk(ox, oz, 64, cx, cz) {
+                origins.push((ox, oz));
             }
         }
+    }
+    crate::live48::long_set::reorder_stamp_origins(
+        &mut origins, |_| 0, |&(ox, oz)| (ox, oz));
+    for (ox, oz) in origins {
+        let (cells, bounds) = cached_structure_chunk_bounded(
+            "stronghold", ox, oz, cx, cz, seed,
+            |ov, b, rng| {
+                let mut gen = Gen::new(seed);
+                build_stronghold_rec(ov, b, ox, oz, rng,
+                                 &mut gen, None);
+            },
+        );
+        if keeps(bounds) {
+            stamp_structure_cells(overlay, cx, cz, cells);
+        }
+    }
     }
 }
 
@@ -6521,9 +13579,34 @@ pub fn apply_structures(overlay: &mut Overlay, _bounds: Bounds,
 pub struct OverworldStructures;
 
 impl StructureOverlay for OverworldStructures {
-    fn apply(&self, overlay: &mut Overlay, bounds: Bounds,
-             cx: i32, cz: i32, seed: i64) {
-        apply_structures(overlay, bounds, cx, cz, seed);
+    fn apply_decoration_step(
+        &self, step: usize,
+        random: &mut crate::live48::decoration::
+            StructureRandom<'_>,
+        overlay: &mut Overlay, bounds: Bounds,
+        cx: i32, cz: i32, seed: i64,
+    ) {
+        apply_decoration_step(step, random, overlay, bounds,
+                              cx, cz, seed);
+    }
+
+    /// Authoritative rigid pieces + junctions for the centre
+    /// chunk, always `Some(..)` (empty = no beard here). The
+    /// D5 precondition for flipping this seam now holds:
+    /// neighbour chunks collect through worldgen's
+    /// `collect_overworld_beardifier`, which already consumes
+    /// this same [`beardifier_pieces_for_chunk`] API (the
+    /// derived-from-stamped-overlay collector is deleted), so
+    /// centre and neighbours derive from one real-piece
+    /// source and the flip changes no terrain today — it
+    /// makes the seam, not the collector fallback, the
+    /// centre chunk's authority. Stamp-time pads are NOT
+    /// deleted here: that output change needs its own
+    /// landing with cargo + phone proof.
+    fn beardifier_pieces(&self, cx: i32, cz: i32, seed: i64)
+        -> Option<crate::worldgen::BeardifierPieces>
+    {
+        Some(beardifier_pieces_for_chunk(cx, cz, seed))
     }
 }
 
@@ -6546,7 +13629,689 @@ pub fn generate_chunk_with_options(cx: i32, cz: i32, seed: i64,
     crate::worldgen::generate_chunk_options(cx, cz, seed, options, hook)
 }
 
-#[cfg(test)]
+
+// ---------------------------------------------------------------------------
+// BH-lane8 (2026-12-15): Horizon structure placement metadata
+// harmonised to Bedrock. Sources read as text: horizon-rust
+// crates/horizon-world/src/worldgen/structure/{start.rs,
+// start_checks.rs, enhanced_terrain.rs, jigsaw.rs} +
+// generator_structures.rs (LGPL-3.0-or-later, see NOTICE.md).
+// Vanilla structure-set / terrain_adaptation / start-height
+// tables adapted to our structure names; not a transplant.
+// ---------------------------------------------------------------------------
+
+/// Placement definition by name (`None` for stronghold, which
+/// uses concentric rings, and unknown names).
+pub fn structure_def(name: &str) -> Option<&'static StructureDef> {
+    STRUCTURES.iter().find(|d| d.name == name)
+}
+
+/// All overworld structure names this generator places,
+/// including the ring-placed stronghold.
+pub fn structure_names() -> Vec<&'static str> {
+    let mut names: Vec<&'static str> =
+        STRUCTURES.iter().map(|d| d.name).collect();
+    names.push("stronghold");
+    names
+}
+
+/// Vanilla exclusion zone: (excluded-from structure, chunk
+/// radius). Only the pillager outpost has one in vanilla
+/// (10 chunks from any village candidate); enforced in
+/// [`structure_origin`].
+pub fn structure_exclusion_zone(name: &str)
+    -> Option<(&'static str, i32)>
+{
+    match name {
+        "pillager_outpost" => Some(("village", 10)),
+        _ => None,
+    }
+}
+
+/// Vanilla `terrain_adaptation` per structure (Horizon
+/// enhanced-terrain kernel actions harmonised to the five
+/// vanilla modes in [`crate::jigsaw::TerrainAdaptation`]).
+pub fn terrain_adaptation_for(name: &str)
+    -> crate::jigsaw::TerrainAdaptation
+{
+    use crate::jigsaw::TerrainAdaptation::*;
+    match name {
+        "village" | "pillager_outpost" | "woodland_mansion" =>
+            BeardThin,
+        "ocean_monument" | "bastion_remnant" | "fortress"
+        | "end_city" => BeardBox,
+        "ancient_city" => Bury,
+        "nether_fossil" => Encapsulate,
+        _ => None,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Beardifier real pieces (STRUCTURES_BEARDIFIER_PIECES_SPEC,
+// structures-side half). Builders capture each adaptation-
+// bearing start's rigid pieces + jigsaw junctions during the
+// same deterministic build that stamps it (identical
+// seed_mix stream / bounds origin+-80 / fresh preliminary
+// Gen as cached_structure_chunk and structure_records; a
+// beard-query build also populates the chunk index so the
+// stamp reuses that very build). Worldgen consumes
+// beardifier_pieces_for_chunk; see the header lane note for
+// why the trait override is not flipped in this lane (D5).
+// ---------------------------------------------------------------------------
+
+/// `jigsaw::TerrainAdaptation` -> density kernel adjustment
+/// (spec section 4.2: defined once here, next to
+/// [`terrain_adaptation_for`]; worldgen's collector copy is
+/// deleted by the worldgen lane when it swaps to
+/// [`beardifier_pieces_for_chunk`]).
+pub fn beard_adjustment(
+    adaptation: crate::jigsaw::TerrainAdaptation,
+) -> Option<crate::density::TerrainAdjustment> {
+    use crate::density::TerrainAdjustment as Density;
+    use crate::jigsaw::TerrainAdaptation as Jigsaw;
+    Some(match adaptation {
+        Jigsaw::None => return None,
+        Jigsaw::BeardThin => Density::BeardThin,
+        Jigsaw::BeardBox => Density::BeardBox,
+        Jigsaw::Bury => Density::Bury,
+        Jigsaw::Encapsulate => Density::Encapsulate,
+    })
+}
+
+/// Stamp-pad verdict (spec section 5, wave-5 contract as
+/// data so the integrator landing is checkable, not prose).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StampPadVerdict {
+    /// Delete in the same landing as the beard seam flip
+    /// (D6); keeping it after = double adaptation.
+    DeleteWithBeardSeam,
+    /// Delete with the mechanism, gated on BDS/phone
+    /// evidence for that structure (igloo snow pad).
+    DeleteGatedBdsPhone,
+    /// No beard replaces it; keep until BDS slope evidence
+    /// decides. Never claim "all pads removed" over these.
+    KeepNamedException,
+    /// Structure geometry/interior, not a pad.
+    KeepNotPad,
+}
+
+/// One stamp-time pad/apron site and its deletion verdict.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StampPadSite {
+    pub site: &'static str,
+    pub structures: &'static str,
+    pub verdict: StampPadVerdict,
+    pub replacement: &'static str,
+}
+
+/// Spec section 5 removal table, verbatim in verdicts.
+/// Deleting any `DeleteWithBeardSeam` row before
+/// [`stamp_pads_may_be_deleted`] holds floats structures;
+/// keeping one after double-adapts terrain. Both are
+/// rejects; the table is the claim, not "pads removed".
+pub const STAMP_PAD_DELETION_CONTRACT: &[StampPadSite] = &[
+    StampPadSite { site: "village_terrain_adapt_with + village_beard_target + village_terrain_adapt",
+        structures: "village houses/centre",
+        verdict: StampPadVerdict::DeleteWithBeardSeam,
+        replacement: "beard_thin density over rigid pieces + junctions" },
+    StampPadSite { site: "village_house_foundation_reassert",
+        structures: "village houses",
+        verdict: StampPadVerdict::DeleteWithBeardSeam,
+        replacement: "nothing to re-assert; double-stamp stays" },
+    StampPadSite { site: "PlaceOpts::terrain_pad (outpost tower/features, mansion entrance)",
+        structures: "pillager_outpost, woodland_mansion",
+        verdict: StampPadVerdict::DeleteWithBeardSeam,
+        replacement: "beard_thin over legacy/union pieces" },
+    StampPadSite { site: "PlaceOpts::terrain_pad (igloo snow pad)",
+        structures: "igloo",
+        verdict: StampPadVerdict::DeleteGatedBdsPhone,
+        replacement: "none (adaptation None); BDS/phone slope check, template snow layer only if BDS shows one" },
+    StampPadSite { site: "PlaceOpts::foundation mechanism",
+        structures: "none (no caller)",
+        verdict: StampPadVerdict::DeleteWithBeardSeam,
+        replacement: "dead code" },
+    StampPadSite { site: "foundation_skirt (monument prismarine perimeter)",
+        structures: "ocean_monument",
+        verdict: StampPadVerdict::DeleteWithBeardSeam,
+        replacement: "beard_box over explicit monument piece" },
+    StampPadSite { site: "foundation_skirt (desert/jungle temple)",
+        structures: "desert_temple, jungle_temple",
+        verdict: StampPadVerdict::KeepNamedException,
+        replacement: "none (adaptation None); BDS slope evidence decides" },
+    StampPadSite { site: "street_column_earth + terrain-gravity call",
+        structures: "village streets",
+        verdict: StampPadVerdict::DeleteWithBeardSeam,
+        replacement: "terrain-matching gravity + junction beard" },
+    StampPadSite { site: "village_details door-threshold earth fill + headroom clear",
+        structures: "village houses",
+        verdict: StampPadVerdict::DeleteWithBeardSeam,
+        replacement: "beard owns threshold terrain; single path block stays" },
+    StampPadSite { site: "fill_column_earth",
+        structures: "shared",
+        verdict: StampPadVerdict::DeleteWithBeardSeam,
+        replacement: "delete if orphaned; else name surviving caller in its doc" },
+    StampPadSite { site: "ancient-city cavern air carve + sculk scatter",
+        structures: "ancient_city",
+        verdict: StampPadVerdict::KeepNotPad,
+        replacement: "structure interior; bury shapes outside/above" },
+    StampPadSite { site: "trail-ruins sunk stamp",
+        structures: "trail_ruins",
+        verdict: StampPadVerdict::KeepNotPad,
+        replacement: "burial is placement, not adaptation" },
+    StampPadSite { site: "witch-hut stilts, stronghold/mineshaft/trial shells",
+        structures: "various",
+        verdict: StampPadVerdict::KeepNotPad,
+        replacement: "structure geometry" },
+];
+
+/// D5/D6 gate: pads may be deleted only in the landing
+/// where the centre-chunk seam returns `Some(..)` always
+/// (D1, incl. `Some(empty)`) AND neighbour chunks derive
+/// from the same real pieces (worldgen collector swapped
+/// to [`beardifier_pieces_for_chunk`], overlay
+/// decomposition deleted). Either half alone = reject:
+/// centre-only real pieces over derived neighbours, or
+/// pads deleted under a still-derived beard.
+pub fn stamp_pads_may_be_deleted(
+    centre_seam_some_always: bool,
+    neighbour_chunks_real_pieces: bool,
+) -> bool {
+    centre_seam_some_always && neighbour_chunks_real_pieces
+}
+
+/// Overworld starts whose builders capture beard pieces.
+/// Dimension adaptation names (bastion/fortress/end_city/
+/// nether_fossil) are out of scope (spec section 1.4) and
+/// must not cache an empty capture as a real answer.
+fn beard_capture_supported(name: &str) -> bool {
+    matches!(name, "village" | "pillager_outpost"
+             | "woodland_mansion" | "ocean_monument"
+             | "ancient_city")
+}
+
+thread_local! {
+    /// Capture sink stack: builders push their start's
+    /// pieces/junctions into the top entry when a build is
+    /// being captured (beard query, chunk-index build, or
+    /// records build). Empty stack = plain stamp, capture
+    /// helpers are no-ops. Per-thread because generation is
+    /// rayon-parallel; builders never nest dispatches.
+    static BEARD_CAPTURE: std::cell::RefCell<
+        Vec<crate::worldgen::BeardifierPieces>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn beard_capture_begin() {
+    BEARD_CAPTURE.with(|sink| sink.borrow_mut().push(
+        crate::worldgen::BeardifierPieces::default()));
+}
+
+fn beard_capture_end()
+    -> crate::worldgen::BeardifierPieces
+{
+    BEARD_CAPTURE.with(|sink| sink.borrow_mut().pop()
+        .unwrap_or_default())
+}
+
+fn beard_capture_push(
+    pieces: Vec<crate::density::RigidPiece>,
+    junctions: Vec<crate::density::JigsawJunction>,
+) {
+    BEARD_CAPTURE.with(|sink| {
+        if let Some(top) = sink.borrow_mut().last_mut() {
+            top.pieces.extend(pieces);
+            top.junctions.extend(junctions);
+        }
+    });
+}
+
+fn beard_rigid_piece(
+    min: [i32; 3], max: [i32; 3],
+    adjustment: crate::density::TerrainAdjustment,
+    ground_level_delta: i32,
+) -> Option<crate::density::RigidPiece> {
+    Some(crate::density::RigidPiece {
+        bounds: crate::density::StructureBounds::new(
+            min, max)?,
+        adjustment,
+        ground_level_delta,
+    })
+}
+
+/// Capture a jigsaw assembly's beard data (spec section 2
+/// filter semantics, unfiltered per start; chunk filtering
+/// happens in [`beardifier_pieces_for_chunk`]): rigid pieces
+/// only as pieces, junctions from ALL pieces (rigid and
+/// terrain-matching), assembly order preserved (D7).
+/// `is_rigid` is the builder's projection truth (village:
+/// non-street = houses/centre, Rigid since D4; ancient
+/// city: every element Rigid). `y_shift` is the stamped-Y
+/// offset per piece (ancient city +2 for non-centre, spec
+/// section 4.3; bounds and owned junction ground shift
+/// together, delta unchanged).
+///
+/// Ground-level delta: `PlacedPiece` does not carry it yet
+/// (jigsaw lane, spec section 3.1), so it is recovered
+/// exactly from the assembly's own junction recording --
+/// for a rigid child on a horizontal edge connector,
+/// `junctions[i][0].source_ground_y == base_y + placed
+/// delta` (rigid child of terrain-matching parent:
+/// junction_y = base_y + target_local_y; rigid/rigid:
+/// junction_y - target_local_y = base_y, dvy = 0). The
+/// start piece's delta is the builder's start element
+/// delta (`start_delta`, 1 = PoolElement default; neither
+/// village nor ancient city overrides it). A rigid child
+/// with no recorded parent junction is skipped rather than
+/// given an invented delta.
+fn capture_jigsaw_beard(
+    pieces: &[crate::jigsaw::PlacedPiece],
+    junctions: &[Vec<crate::jigsaw::Junction>],
+    adjustment: crate::density::TerrainAdjustment,
+    start_delta: i32,
+    is_rigid: &dyn Fn(&crate::jigsaw::PlacedPiece) -> bool,
+    y_shift: &dyn Fn(&crate::jigsaw::PlacedPiece) -> i32,
+) {
+    // No sink = plain stamp; skip the work entirely.
+    if BEARD_CAPTURE.with(|sink| sink.borrow().is_empty()) {
+        return;
+    }
+    let mut rigid = Vec::new();
+    let mut out_junctions = Vec::new();
+    for (i, piece) in pieces.iter().enumerate() {
+        let shift = y_shift(piece);
+        if is_rigid(piece) {
+            let delta = if piece.depth == 0 {
+                Some(start_delta)
+            } else {
+                junctions.get(i)
+                    .and_then(|owned| owned.first())
+                    .map(|parent| parent.source_ground_y
+                         - piece.base_y)
+            };
+            if let Some(delta) = delta {
+                let bounds = piece.bounding_box();
+                if let Some(rigid_piece) = beard_rigid_piece(
+                    [bounds.min.0, bounds.min.1 + shift,
+                     bounds.min.2],
+                    [bounds.max.0, bounds.max.1 + shift,
+                     bounds.max.2],
+                    adjustment, delta)
+                {
+                    rigid.push(rigid_piece);
+                }
+            }
+        }
+        if let Some(owned) = junctions.get(i) {
+            for junction in owned {
+                out_junctions.push(
+                    crate::density::JigsawJunction {
+                        source_x: junction.source.0,
+                        source_ground_y:
+                            junction.source_ground_y + shift,
+                        source_z: junction.source.2,
+                    });
+            }
+        }
+    }
+    beard_capture_push(rigid, out_junctions);
+}
+
+/// Capture legacy (non-jigsaw) rigid pieces: template
+/// placements `(template, cx, base_y, cz, rot)` with the
+/// stamp centre convention (`min = centre - size/2`), or
+/// one union piece when `union` (mansion). Delta 0, no
+/// junctions (spec section 4.2: no connector graph exists
+/// in these builders; fake junctions are forbidden, Q4).
+fn capture_legacy_beard(
+    placements: &[(String, i32, i32, i32, i32)],
+    adjustment: crate::density::TerrainAdjustment,
+    union: bool,
+) {
+    if BEARD_CAPTURE.with(|sink| sink.borrow().is_empty()) {
+        return;
+    }
+    let mut bounds: Vec<([i32; 3], [i32; 3])> = Vec::new();
+    for (template, cx, base_y, cz, rot) in placements {
+        let Some((w, h, d)) = template_size(template, *rot)
+        else {
+            continue;
+        };
+        let min = [cx - w / 2, *base_y, cz - d / 2];
+        let max = [min[0] + w - 1, base_y + h.max(1) - 1,
+                   min[2] + d - 1];
+        bounds.push((min, max));
+    }
+    if union && bounds.len() > 1 {
+        let mut min = [i32::MAX; 3];
+        let mut max = [i32::MIN; 3];
+        for (lo, hi) in &bounds {
+            for axis in 0..3 {
+                min[axis] = min[axis].min(lo[axis]);
+                max[axis] = max[axis].max(hi[axis]);
+            }
+        }
+        bounds = vec![(min, max)];
+    }
+    let rigid = bounds.into_iter()
+        .filter_map(|(min, max)| beard_rigid_piece(
+            min, max, adjustment, 0))
+        .collect();
+    beard_capture_push(rigid, Vec::new());
+}
+
+/// Capture one explicit legacy piece (ocean monument box,
+/// spec section 4.2), delta 0, no junctions.
+fn capture_explicit_beard(
+    min: [i32; 3], max: [i32; 3],
+    adjustment: crate::density::TerrainAdjustment,
+) {
+    if BEARD_CAPTURE.with(|sink| sink.borrow().is_empty()) {
+        return;
+    }
+    if let Some(piece) = beard_rigid_piece(
+        min, max, adjustment, 0)
+    {
+        beard_capture_push(vec![piece], Vec::new());
+    }
+}
+
+fn beard_pieces_cache() -> &'static DashMap<
+    (String, i32, i32, i64),
+    Arc<crate::worldgen::BeardifierPieces>>
+{
+    static CACHE: OnceLock<DashMap<
+        (String, i32, i32, i64),
+        Arc<crate::worldgen::BeardifierPieces>>> =
+        OnceLock::new();
+    CACHE.get_or_init(DashMap::new)
+}
+
+/// Store a captured start build in the beard cache (chunk /
+/// records builds call this so a later beard query reuses
+/// the stamp build's capture instead of rebuilding).
+fn beard_cache_store(
+    name: &str, ox: i32, oz: i32, seed: i64,
+    captured: crate::worldgen::BeardifierPieces,
+) {
+    if !beard_capture_supported(name) {
+        return;
+    }
+    if beard_pieces_cache().len() > 256 {
+        beard_pieces_cache().clear();
+    }
+    beard_pieces_cache().insert(
+        (name.to_string(), ox, oz, seed),
+        Arc::new(captured));
+}
+
+/// Unfiltered rigid pieces + junctions of one start
+/// (assembly order; chunk filtering is
+/// [`beardifier_pieces_for_chunk`]'s job). Empty for
+/// non-adaptation / unsupported names -- a real answer,
+/// not an error (e.g. village below sea level builds
+/// nothing). On a cache miss the start is built once with
+/// exactly the stamp build's inputs and captured; the
+/// overlay also populates the chunk index when absent, so
+/// `apply_structures` stamps that same build (spec D2 as
+/// far as this file owns it; the records cache remains a
+/// separate deterministic rebuild, spec section 4.1 T2
+/// precondition still owed by the integrator).
+pub fn beardifier_pieces_for_start(
+    name: &str, ox: i32, oz: i32, seed: i64,
+) -> Arc<crate::worldgen::BeardifierPieces> {
+    if !beard_capture_supported(name) {
+        return Arc::new(
+            crate::worldgen::BeardifierPieces::default());
+    }
+    let key = (name.to_string(), ox, oz, seed);
+    if let Some(hit) = beard_pieces_cache().get(&key) {
+        return hit.clone();
+    }
+    let mut overlay = Overlay::default();
+    let mut rng = PyRandom::new(seed_mix(
+        seed,
+        &[SeedPart::Str(name), SeedPart::Int(ox as i64),
+          SeedPart::Int(oz as i64)],
+    ));
+    let mut gen = Gen::new(seed);
+    beard_capture_begin();
+    build_structure_rec(
+        name, &mut overlay,
+        (ox - 80, oz - 80, ox + 80, oz + 80),
+        ox, oz, &mut rng, &mut gen, None);
+    let captured = Arc::new(beard_capture_end());
+    // Reuse this build for stamping: index its overlay
+    // exactly as cached_structure_chunk does, unless the
+    // stamp build already landed there.
+    if !structure_chunk_cache().contains_key(&key) {
+        let index = index_structure_overlay(overlay);
+        if structure_chunk_cache().len() > 256 {
+            structure_chunk_cache().clear();
+        }
+        structure_chunk_cache().insert(key.clone(), index);
+    }
+    if beard_pieces_cache().len() > 256 {
+        beard_pieces_cache().clear();
+    }
+    beard_pieces_cache().insert(key, captured.clone());
+    captured
+}
+
+/// Rigid pieces + junctions shaping chunk (`cx`, `cz`):
+/// Horizon's `start::beardifier` filtering (spec section
+/// 2) over every adaptation-bearing start in reach --
+/// pieces near-inclusive (`max >= bx-12 && min <= bx+27`),
+/// junctions strict (`bx-12 < x < bx+27`), same for z,
+/// order = structure table -> region scan -> assembly
+/// (D7, never sorted, no dedup). Always a value; empty =
+/// no beard here. This is the API the worldgen lane binds
+/// as `collect_overworld_beardifier` replacement and the
+/// integrator then exposes through
+/// `OverworldStructures::beardifier_pieces` as `Some(..)`
+/// always (D1/D5); until that landing the trait still
+/// returns `None` and production derives pieces
+/// worldgen-side, so this function alone changes no
+/// terrain.
+pub fn beardifier_pieces_for_chunk(
+    cx: i32, cz: i32, seed: i64,
+) -> crate::worldgen::BeardifierPieces {
+    let mut out = crate::worldgen::BeardifierPieces::default();
+    let (bx, bz) = (cx * 16, cz * 16);
+    for (i, def) in STRUCTURES.iter().enumerate() {
+        if beard_adjustment(
+            terrain_adaptation_for(def.name)).is_none()
+            || !beard_capture_supported(def.name)
+        {
+            continue;
+        }
+        // Region range covering the chunk block box
+        // expanded by radius + beard reach (spec 4.4 step
+        // 1; not apply_structures' radius+16 centre cutoff,
+        // which can drop a fringe piece whose beard
+        // reaches this chunk).
+        let reach = def.radius + 12;
+        let rx0 = (bx - reach).div_euclid(16)
+            .div_euclid(def.spacing);
+        let rx1 = (bx + 15 + reach).div_euclid(16)
+            .div_euclid(def.spacing);
+        let rz0 = (bz - reach).div_euclid(16)
+            .div_euclid(def.spacing);
+        let rz1 = (bz + 15 + reach).div_euclid(16)
+            .div_euclid(def.spacing);
+        for rx in rx0..=rx1 {
+            for rz in rz0..=rz1 {
+                let Some((ox, oz)) = structure_origin_by_id(
+                    i as u16, def.name, rx, rz, seed)
+                else {
+                    continue;
+                };
+                let start = beardifier_pieces_for_start(
+                    def.name, ox, oz, seed);
+                for piece in &start.pieces {
+                    let min = piece.bounds.minimum();
+                    let max = piece.bounds.maximum();
+                    if max[0] >= bx - 12
+                        && min[0] <= bx + 15 + 12
+                        && max[2] >= bz - 12
+                        && min[2] <= bz + 15 + 12
+                    {
+                        out.pieces.push(*piece);
+                    }
+                }
+                for junction in &start.junctions {
+                    if bx - 12 < junction.source_x
+                        && junction.source_x < bx + 15 + 12
+                        && bz - 12 < junction.source_z
+                        && junction.source_z < bz + 15 + 12
+                    {
+                        out.junctions.push(*junction);
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Start checks per structure (Horizon `start_checks.rs`
+/// shape). Land structures must not start with a liquid top
+/// column; the mansion additionally wants a bounded terrain
+/// spread. Enforced for the mansion in [`structure_origin`];
+/// other entries are the documented table for the
+/// coordinator / `/place` validation, because several vanilla
+/// structures (witch hut, village shore) legitimately sit at
+/// or below sea level and a blanket liquid veto would delete
+/// them.
+pub fn structure_start_checks(name: &str)
+    -> crate::jigsaw::StartChecks
+{
+    use crate::jigsaw::StartChecks;
+    match name {
+        "woodland_mansion" => StartChecks {
+            biome_radius_chunks: Some(1),
+            liquid_top: true,
+            terrain_radius_chunks: Some(1),
+            terrain_range: Some(32),
+            min_y: None, max_y: None,
+        },
+        "pillager_outpost" | "desert_temple" | "jungle_temple"
+        | "igloo" => StartChecks {
+            liquid_top: true, ..StartChecks::default()
+        },
+        "ancient_city" => StartChecks {
+            min_y: Some(-64), max_y: Some(-20),
+            ..StartChecks::default()
+        },
+        "trial_chambers" => StartChecks {
+            min_y: Some(-64), max_y: Some(0),
+            ..StartChecks::default()
+        },
+        _ => StartChecks::default(),
+    }
+}
+
+/// Nominal start/base Y for a structure given the surface
+/// height at its origin (vanilla start-height providers,
+/// harmonised to the builders in this file: ancient city
+/// floor -52, monument SEA_LEVEL-16, mineshaft/trial
+/// underground band, buried treasure under the surface).
+pub fn structure_start_y(name: &str, surface_height: i32) -> i32 {
+    match name {
+        "ancient_city" => -52,
+        "trial_chambers" => -30,
+        "ocean_monument" => SEA_LEVEL - 16,
+        "buried_treasure" => surface_height - 1,
+        "fossil" => surface_height.min(0),
+        "mineshaft" | "stronghold" => surface_height - 20,
+        _ => surface_height,
+    }
+}
+
+/// Encapsulated bounds of a stamped overlay (structure start
+/// bounding box); `None` when empty.
+pub fn overlay_bounds(overlay: &Overlay)
+    -> Option<crate::jigsaw::BoundingBox3>
+{
+    let bounds = horizon_core::bounding_box::BoundingBox::
+        encapsulating(overlay.keys().map(|pos|
+            horizon_core::bounding_box::BoundingBox::new(
+                [pos.0, pos.1, pos.2],
+                [pos.0, pos.1, pos.2])))?;
+    Some(crate::jigsaw::BoundingBox3::new(
+        (bounds.min[0], bounds.min[1], bounds.min[2]),
+        (bounds.max[0], bounds.max[1], bounds.max[2])))
+}
+
+/// Vanilla `/locate structure`: nearest generated origin of
+/// `name` to `from` (block coords), searching candidate
+/// regions out to `max_radius_chunks`. Returns
+/// ((ox, oz), horizontal distance in blocks). Strongholds
+/// search all 128 ring positions. This is the hook for the
+/// coordinator's command wiring (commands.rs not touched by
+/// this lane).
+pub fn locate_structure(name: &str, seed: i64, from: (i32, i32),
+                        max_radius_chunks: i32)
+    -> Option<((i32, i32), i32)>
+{
+    // i128: opposite i32 corners square-sum past i64.
+    let mut best: Option<((i32, i32), i128)> = None;
+    let mut consider = |origin: (i32, i32)| {
+        // Widen before subtracting: `(origin - from) as i64`
+        // overflowed i32 first (debug panic / release wrap
+        // to a wrong, possibly nearest, distance) when
+        // `from` sat near an i32 edge.
+        let dx = origin.0 as i128 - from.0 as i128;
+        let dz = origin.1 as i128 - from.1 as i128;
+        let dist2 = dx * dx + dz * dz;
+        if best.is_none_or(|(_, b)| dist2 < b) {
+            best = Some((origin, dist2));
+        }
+    };
+    if name == "stronghold" {
+        for idx in 0..128 {
+            if let Some(origin) = structure_origin_by_id(
+                STRONGHOLD_ORIGIN_ID, name, idx, 0, seed)
+            {
+                consider(origin);
+            }
+        }
+    } else {
+        let id = structure_origin_id(name)?;
+        let def = &STRUCTURES[id as usize];
+        let (fcx, fcz) = (from.0.div_euclid(16),
+                          from.1.div_euclid(16));
+        let reach = max_radius_chunks.max(0);
+        let (rx0, rx1) = (
+            fcx.saturating_sub(reach).div_euclid(def.spacing),
+            fcx.saturating_add(reach).div_euclid(def.spacing));
+        let (rz0, rz1) = (
+            fcz.saturating_sub(reach).div_euclid(def.spacing),
+            fcz.saturating_add(reach).div_euclid(def.spacing));
+        for rx in rx0..=rx1 {
+            for rz in rz0..=rz1 {
+                if let Some(origin) = structure_origin_by_id(
+                    id, name, rx, rz, seed)
+                {
+                    let dcx = origin.0.div_euclid(16) as i64
+                        - fcx as i64;
+                    let dcz = origin.1.div_euclid(16) as i64
+                        - fcz as i64;
+                    if dcx.abs() <= reach as i64
+                        && dcz.abs() <= reach as i64
+                    {
+                        consider(origin);
+                    }
+                }
+            }
+        }
+    }
+    best.map(|(origin, dist2)| {
+        (origin, (dist2 as f64).sqrt() as i32)
+    })
+}
+
+
+#[cfg(all(test, feature = "core-tests"))]
 mod tests {
     use super::*;
     use crate::config::WORLD_SEED;
@@ -6567,6 +14332,178 @@ mod tests {
         h
     }
 
+
+    #[test]
+    fn bh_r43_local_trace_reduction_agreement() {
+        // `short_name` is the canonical
+        // `inventory::gameplay` import now; pin the
+        // namespace-stripping semantics every call
+        // site here relied on from the deleted local
+        // copy: last `:` segment wins, bare names and
+        // the empty name pass through.
+        assert_eq!(short_name("minecraft:stone"), "stone");
+        assert_eq!(short_name("stone"), "stone");
+        assert_eq!(short_name("a:b:c"), "c");
+        assert_eq!(short_name("minecraft:"), "");
+        assert_eq!(short_name(""), "");
+        // One shared dye-colour table drives both
+        // coloured bed/banner name mapping and colour
+        // recovery: all 16 colours, white..black.
+        assert_eq!(crate::crafting::COLORS.len(), 16);
+        assert_eq!(crate::crafting::COLORS[0], "white");
+        assert_eq!(crate::crafting::COLORS[15], "black");
+        for c in crate::crafting::COLORS {
+            assert_eq!(
+                java_name_map(&format!("{c}_bed")),
+                Some("bed".to_string()), "{c}_bed");
+            assert_eq!(
+                java_name_map(&format!("{c}_banner")),
+                Some("standing_banner".to_string()),
+                "{c}_banner");
+            assert_eq!(
+                java_name_map(&format!("{c}_wall_banner")),
+                Some("wall_banner".to_string()),
+                "{c}_wall_banner");
+            assert_eq!(
+                color_prefix(&format!("{c}_bed"), "_bed"),
+                Some(*c), "{c}_bed");
+            assert_eq!(
+                color_prefix(
+                    &format!("{c}_wall_banner"),
+                    "_wall_banner"),
+                Some(*c), "{c}_wall_banner");
+        }
+        // Non-colour prefixes recover nothing, and a
+        // colour without the suffix is not a prefix.
+        assert_eq!(color_prefix("oak_bed", "_bed"), None);
+        assert_eq!(color_prefix("red", "_bed"), None);
+        assert_eq!(color_prefix("red_bed", "_banner"), None);
+        // `java_name_map`'s suffix-strip colour check is
+        // equivalent to the old per-colour `format!` loop
+        // only while no colour itself ends in `_wall`
+        // (otherwise `{c}_wall_banner` could match the
+        // `_banner` arm for colour `{c}_wall` first).
+        assert!(crate::crafting::COLORS.iter()
+            .all(|c| !c.ends_with("_wall")));
+        for c in crate::crafting::COLORS {
+            assert_eq!(
+                color_prefix(&format!("{c}_banner"),
+                             "_banner"),
+                Some(*c), "{c}_banner");
+            // Near misses recover nothing: trailing
+            // junk, a glued prefix, a doubled separator.
+            assert_eq!(
+                color_prefix(&format!("{c}_bed_extra"),
+                             "_bed"),
+                None, "{c}_bed_extra");
+            assert_eq!(
+                color_prefix(&format!("x{c}_bed"), "_bed"),
+                None, "x{c}_bed");
+            assert_eq!(
+                color_prefix(&format!("{c}__bed"), "_bed"),
+                None, "{c}__bed");
+        }
+        // Near-miss names are not genericised to the
+        // colourless Bedrock block.
+        assert_ne!(java_name_map("notacolor_bed").as_deref(),
+                   Some("bed"));
+        assert_ne!(java_name_map("notacolor_banner")
+                       .as_deref(),
+                   Some("standing_banner"));
+        assert_ne!(java_name_map("notacolor_wall_banner")
+                       .as_deref(),
+                   Some("wall_banner"));
+        assert_ne!(java_name_map("_bed").as_deref(),
+                   Some("bed"));
+        assert_ne!(java_name_map("red_bed_extra").as_deref(),
+                   Some("bed"));
+    }
+
+    #[test]
+    fn template_blob_decode_hardened() {
+        // Valid blob decodes exactly as before: 1 palette
+        // entry, template "t" 2x1x2, one run of 4.
+        let entry = b"minecraft:stone";
+        let mut valid = vec![1u8, entry.len() as u8];
+        valid.extend_from_slice(entry);
+        valid.extend_from_slice(&[1, 1, b't', 2, 1, 2,
+                                  1, 0, 1, 0, 0, 3]);
+        let out = decode_template_blob(&valid);
+        assert_eq!(out.palette.len(), 1);
+        assert_eq!(out.palette[0].name, "minecraft:stone");
+        assert_eq!(out.names, ["t"]);
+        assert_eq!(out.map["t"].size, (2, 1, 2));
+        assert_eq!(out.map["t"].blocks,
+                   [(0, 0, 0, 0), (1, 0, 0, 0),
+                    (0, 0, 1, 0), (1, 0, 1, 0)]);
+        // Every malformed shape stops without panic and
+        // inserts no incomplete template.
+        let mut zero_axis = valid.clone();
+        zero_axis[20] = 0; // sx byte
+        let mut bad_local = valid.clone();
+        bad_local[24] = 1; // palette index past the palette
+        let mut bad_slot = valid.clone();
+        bad_slot[27] = 1; // run slot past the local palette
+        let mut run_past = valid.clone();
+        run_past[28] = 4; // run ends outside the 4-cell volume
+        let malformed: Vec<Vec<u8>> = vec![
+            Vec::new(),               // empty
+            vec![0x80],               // truncated varint
+            vec![0x80; 11],           // overlong varint
+            // varint bits past u64 (10th byte > 1)
+            vec![0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+                 0xFF, 0xFF, 0xFF, 0xFF, 0x02],
+            vec![0xFF, 0xFF, 0x03],  // palette count >> input
+            vec![1, 9, b'x'],         // text length past input
+            valid[..valid.len() - 1].to_vec(), // truncated run
+            zero_axis, bad_local, bad_slot, run_past,
+        ];
+        for blob in &malformed {
+            let out = decode_template_blob(blob);
+            assert!(out.map.is_empty(), "{blob:?}");
+            assert!(out.names.is_empty(), "{blob:?}");
+        }
+        // Overlapping runs cannot expand past the volume:
+        // two runs of 4 in a 4-cell template (gap wraps
+        // prev back is impossible, so second run starts
+        // at 4 -- outside; either way rejected whole).
+        let mut overlap = valid.clone();
+        overlap[25] = 2; // run_count
+        overlap.extend_from_slice(&[0, 0, 3]);
+        assert!(decode_template_blob(&overlap).map.is_empty());
+        // A complete template before a truncated second
+        // one is kept; the incomplete one is not inserted.
+        let mut two = valid.clone();
+        two[17] = 2; // template count
+        two.extend_from_slice(&[1, b'u', 2]);
+        let out = decode_template_blob(&two);
+        assert_eq!(out.names, ["t"]);
+        assert_eq!(out.map["t"].blocks.len(), 4);
+    }
+
+    #[test]
+    fn template_blob_run_expansion_carries() {
+        // Runs starting mid-row (gap) and crossing the
+        // x -> z and z -> y carries expand to the same
+        // cells the per-index division produced:
+        // template 3x2x2, run idx 2..=6 then, after a
+        // one-cell gap, idx 8..=11 (idx = x + 3z + 6y).
+        let entry = b"minecraft:stone";
+        let mut blob = vec![1u8, entry.len() as u8];
+        blob.extend_from_slice(entry);
+        blob.extend_from_slice(&[1, 1, b't', 3, 2, 2,
+                                 1, 0, 2,
+                                 2, 0, 4,
+                                 1, 0, 3]);
+        let out = decode_template_blob(&blob);
+        assert_eq!(out.map["t"].size, (3, 2, 2));
+        assert_eq!(out.map["t"].blocks,
+                   [(2, 0, 0, 0), (0, 0, 1, 0),
+                    (1, 0, 1, 0), (2, 0, 1, 0),
+                    (0, 1, 0, 0),
+                    (2, 1, 0, 0), (0, 1, 1, 0),
+                    (1, 1, 1, 0), (2, 1, 1, 0)]);
+    }
 
     #[test]
     fn structures_toggle_removes_overlay() {
@@ -6598,6 +14535,1109 @@ mod tests {
     }
 
     #[test]
+    fn bh_lanek_horizon_random_spread() {
+        // JavaRandom is Horizon's legacy stream, draw for draw.
+        use horizon_core::random::RandomSource as _;
+        let mut a = JavaRandom::new(42);
+        let mut b = horizon_core::random::LegacyRandom::new(42);
+        for _ in 0..256 {
+            assert_eq!(a.next_int(97), b.next_int_bound(97).unwrap());
+            assert_eq!(a.next_float(), b.next_float());
+        }
+        // Candidate chunks via Horizon's potential_chunk equal the
+        // legacy random-spread formula for every shipped def.
+        for def in STRUCTURES {
+            for seed in [0i64, 42, -7179544617146600325] {
+                for rx in -3..3 {
+                    for rz in -3..3 {
+                        let region_seed = rx as i64 * 341_873_128_712
+                            + rz as i64 * 132_897_987_541
+                            + seed + def.salt;
+                        let mut rng = JavaRandom::new(region_seed);
+                        let range =
+                            (def.spacing - def.separation).max(1);
+                        let offset = |rng: &mut JavaRandom| {
+                            if def.triangular {
+                                (rng.next_int(range)
+                                    + rng.next_int(range)) / 2
+                            } else {
+                                rng.next_int(range)
+                            }
+                        };
+                        let want = (rx * def.spacing + offset(&mut rng),
+                                    rz * def.spacing + offset(&mut rng));
+                        assert_eq!(
+                            structure_candidate_chunk(def, rx, rz, seed),
+                            want, "{} seed {seed} region ({rx},{rz})",
+                            def.name);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn bh_gen_java_name_map_via_registry() {
+        // Every entry of the old duplicated _JAVA_NAME_MAP table
+        // still maps identically through registry.rs, the
+        // coloured bed/banner family stays local, and names the
+        // old table missed now resolve instead of falling back.
+        for (java, bedrock) in [
+            ("bricks", "brick_block"),
+            ("nether_bricks", "nether_brick"),
+            ("end_stone_bricks", "end_bricks"),
+            ("cobblestone_stairs", "stone_stairs"),
+            ("magma_block", "magma"), ("melon", "melon_block"),
+            ("snow_block", "snow"), ("spawner", "mob_spawner"),
+            ("terracotta", "hardened_clay"),
+            ("dead_bush", "deadbush"), ("dirt_path", "grass_path"),
+            ("lily_pad", "waterlily"), ("sugar_cane", "reeds"),
+            ("cobweb", "web"), ("oak_door", "wooden_door"),
+            ("oak_trapdoor", "trapdoor"),
+            ("oak_fence_gate", "fence_gate"),
+            ("oak_button", "wooden_button"),
+            ("oak_pressure_plate", "wooden_pressure_plate"),
+            ("oak_sign", "standing_sign"),
+            ("oak_wall_sign", "wall_sign"),
+            ("dark_oak_sign", "darkoak_standing_sign"),
+            ("dark_oak_wall_sign", "darkoak_wall_sign"),
+            ("light_gray_glazed_terracotta",
+             "silver_glazed_terracotta"),
+            ("note_block", "noteblock"), ("tripwire", "trip_wire"),
+            ("nether_portal", "portal"), ("beetroots", "beetroot"),
+            ("waxed_copper_block", "waxed_copper"),
+            ("copper_block", "copper_block"),
+            ("piston_head", "piston_arm_collision"),
+            ("moving_piston", "piston_arm_collision"),
+            ("wall_torch", "torch"),
+            ("redstone_wall_torch", "redstone_torch"),
+            ("soul_wall_torch", "soul_torch"),
+            ("stone_slab", "normal_stone_slab"),
+            ("smooth_stone_slab", "smooth_stone_slab"),
+            ("attached_melon_stem", "melon_stem"),
+            ("attached_pumpkin_stem", "pumpkin_stem"),
+            ("tall_seagrass", "seagrass"), ("grass", "short_grass"),
+            ("cave_vines_plant", "cave_vines_body_with_berries"),
+            ("powered_rail", "golden_rail"),
+            ("shulker_box", "undyed_shulker_box"),
+            ("white_shulker_box", "white_shulker_box"),
+            ("white_bed", "bed"), ("red_banner", "standing_banner"),
+            ("blue_wall_banner", "wall_banner"),
+            // New coverage from the shared registry table.
+            ("flowering_azalea_leaves", "azalea_leaves_flowered"),
+            ("item_frame", "frame"), ("jack_o_lantern", "lit_pumpkin"),
+            ("small_dripleaf", "small_dripleaf_block"),
+            ("spruce_sign", "spruce_standing_sign"),
+        ] {
+            assert_eq!(java_name_map(java).as_deref(), Some(bedrock),
+                       "{java}");
+        }
+        // Name-only-unmappable stays None (caller falls through
+        // to the stone fallback, as before).
+        assert_eq!(java_name_map("light"), None);
+        assert_eq!(java_name_map("not_a_block_xyz"), None);
+    }
+
+    #[test]
+    fn bh_horizon_template_transform_agreement() {
+        // Horizon transform+zero == the old hand arithmetic, all
+        // sizes/rot/mirror; rotated size swaps only on odd rot.
+        for (sx, sz) in [(1, 1), (5, 9), (16, 16), (7, 3)] {
+            for rot in 0..4 {
+                for mirror in [false, true] {
+                    for x in 0..sx {
+                        for z in 0..sz {
+                            let (mut lx, mut lz) = (x, z);
+                            if mirror { lx = sx - 1 - lx; }
+                            match rot {
+                                1 => { let t = lx; lx = sz - 1 - lz; lz = t; }
+                                2 => { lx = sx - 1 - lx; lz = sz - 1 - lz; }
+                                3 => { let t = lx; lx = lz; lz = sx - 1 - t; }
+                                _ => {}
+                            }
+                            assert_eq!(
+                                crate::horizon_adapter::
+                                    bedrock_template_local_pos(
+                                        x, z, sx, sz, rot, mirror),
+                                (lx, lz), "{sx}x{sz} rot{rot} m{mirror} ({x},{z})");
+                        }
+                    }
+                }
+                // Rotated size is the full corner extent, not
+                // the far corner + 1 (that gave 1-wide rot 1/3
+                // and 1x1 rot 2 pieces; village cobblestone
+                // then stamped outside the piece bbox).
+                assert_eq!(
+                    crate::horizon_adapter::
+                        bedrock_rotated_template_size(sx, 5, sz, rot),
+                           if rot % 2 == 1 { (sz, 5, sx) }
+                           else { (sx, 5, sz) },
+                           "{sx}x{sz} rot{rot}");
+            }
+        }
+        // Stronghold origins are Horizon ring chunks: 128 of
+        // them, first ring 128+-40 chunks out, centre-block
+        // aligned (chunk*16+8).
+        for idx in 0..128 {
+            let (x, z) = structure_origin("stronghold", idx, 0, 42).unwrap();
+            assert_eq!((x - 8).rem_euclid(16), 0);
+            assert_eq!((z - 8).rem_euclid(16), 0);
+            if idx < 3 {
+                let d = ((x as f64).powi(2) + (z as f64).powi(2)).sqrt();
+                assert!((1300.0..2800.0).contains(&d), "idx{idx} d{d}");
+            }
+        }
+    }
+
+    #[test]
+    fn structure_origin_extreme_coords_wrap_not_panic() {
+        // In-range values are the plain Java arithmetic.
+        assert_eq!(
+            structure_frequency_seed(3, -2, 42, 165745296),
+            759_989_156_392);
+        assert_eq!(chunk_origin_block(3, -2, 8), (56, -24));
+        assert_eq!(chunk_origin_block(3, -2, 9), (57, -23));
+        // Extreme candidate chunks (reachable from a
+        // wrapped region seed) wrap like Java `long`/`int`
+        // instead of panicking in debug: the frequency
+        // product leaves i64, `cx * 16 + offset` leaves i32.
+        assert_eq!(
+            structure_frequency_seed(
+                i32::MAX, i32::MIN, i64::MAX, 165745296),
+            -3_174_531_644_377_326_201);
+        assert_eq!(
+            chunk_origin_block(i32::MAX, i32::MIN, 8), (-8, 8));
+        assert_eq!(
+            chunk_origin_block(i32::MAX, i32::MIN, 9), (-7, 9));
+        // The public entry point itself survives extreme
+        // region coords (unknown name: no def, no origin).
+        assert_eq!(
+            structure_origin("no_such_structure",
+                             i32::MAX, i32::MIN, i64::MAX),
+            None);
+    }
+
+    #[test]
+    fn bh_adapter_step6_adoption_agreement() {
+        // Step 6 landed (header): the four local copies
+        // are deleted and production calls the adapter.
+        // This keeps the prep lane's exhaustive domains,
+        // now against independent oracles (the deleted
+        // locals' explicit mapping / hand arithmetic),
+        // so a transposed arg order or a far-corner
+        // simplification still fails here. No arg
+        // reordering: x,z,sx,sz,rot,mirror throughout.
+        use crate::horizon_adapter as adapter;
+        use horizon_core::geometry::Direction;
+        use horizon_world::worldgen::structure::{
+            Mirror, Rotation,
+        };
+        // Hand oracle for template-local (x, z): mirror
+        // flip-x first, then clockwise quarter turns
+        // (wrapped), exactly the deleted local pair's
+        // arithmetic over the footprint domain.
+        let hand = |x: i32, z: i32, sx: i32, sz: i32,
+                    rot: i32, mirror: bool| {
+            let (mut lx, mut lz) = (x, z);
+            if mirror { lx = sx - 1 - lx; }
+            match rot.rem_euclid(4) {
+                1 => { let t = lx; lx = sz - 1 - lz; lz = t; }
+                2 => { lx = sx - 1 - lx; lz = sz - 1 - lz; }
+                3 => { let t = lx; lx = lz; lz = sx - 1 - t; }
+                _ => {}
+            }
+            (lx, lz)
+        };
+        // Rotation: wrapped counts and i32 extremes,
+        // against the deleted local's explicit mapping.
+        let want_rotation = |rot: i32| match rot.rem_euclid(4) {
+            1 => Rotation::Clockwise90,
+            2 => Rotation::Clockwise180,
+            3 => Rotation::Counterclockwise90,
+            _ => Rotation::None,
+        };
+        for rot in -9..=9 {
+            assert_eq!(adapter::horizon_rotation(rot),
+                       want_rotation(rot), "rot {rot}");
+        }
+        for rot in [i32::MIN, i32::MIN + 1, i32::MAX - 1, i32::MAX] {
+            assert_eq!(adapter::horizon_rotation(rot),
+                       want_rotation(rot), "rot {rot}");
+        }
+        assert_eq!(adapter::horizon_mirror_flip_x(false),
+                   Mirror::None);
+        assert_eq!(adapter::horizon_mirror_flip_x(true),
+                   Mirror::FrontBack);
+        // Direction step: every direction (verticals pass
+        // through), wrapped rots, against Horizon's own
+        // rotate_direction under the explicit rotation.
+        for dir in Direction::ALL {
+            for rot in -5..=8 {
+                assert_eq!(
+                    adapter::horizon_direction_rotated(dir, rot),
+                    want_rotation(rot).rotate_direction(dir),
+                    "{dir:?} rot {rot}");
+            }
+        }
+        // The production `rotate_props` cardinal step is
+        // exactly the local mirror flip (which stays local
+        // after adoption) followed by the adapter rotation.
+        for facing in CARDINALS {
+            for rot in -5..=8 {
+                for mirror in [false, true] {
+                    let props = vec![("facing".to_string(),
+                                      facing.to_string())];
+                    let got = rotate_props(&props, rot, mirror);
+                    let flipped = if mirror {
+                        match facing {
+                            "east" => "west",
+                            "west" => "east",
+                            other => other,
+                        }
+                    } else {
+                        facing
+                    };
+                    let dir = match flipped {
+                        "east" => Direction::East,
+                        "south" => Direction::South,
+                        "west" => Direction::West,
+                        _ => Direction::North,
+                    };
+                    let want = match adapter::horizon_direction_rotated(
+                        dir, rot)
+                    {
+                        Direction::East => "east",
+                        Direction::South => "south",
+                        Direction::West => "west",
+                        _ => "north",
+                    };
+                    assert_eq!(props_get(&got, "facing"), Some(want),
+                               "{facing} rot {rot} m{mirror}");
+                }
+            }
+        }
+        // Template transform + rotated size: every cell of
+        // every unique embedded template footprint.
+        let mut footprints: Vec<(i32, i32, i32)> = Vec::new();
+        let mut seen: HashSet<(i32, i32, i32)> = HashSet::new();
+        for t in templates().map.values() {
+            if seen.insert(t.size) {
+                footprints.push(t.size);
+            }
+        }
+        assert!(!footprints.is_empty());
+        for &(sx, sy, sz) in &footprints {
+            for rot in -5..=8 {
+                // Full four-corner extent: odd rotations
+                // swap width/depth, even keep them; never
+                // the far corner + 1.
+                assert_eq!(
+                    adapter::bedrock_rotated_template_size(
+                        sx, sy, sz, rot),
+                    if rot.rem_euclid(2) == 1 {
+                        (sz, sy, sx)
+                    } else {
+                        (sx, sy, sz)
+                    },
+                    "{sx}x{sy}x{sz} rot {rot}");
+            }
+            for rot in 0..4 {
+                for mirror in [false, true] {
+                    for x in 0..sx {
+                        for z in 0..sz {
+                            assert_eq!(
+                                adapter::bedrock_template_local_pos(
+                                    x, z, sx, sz, rot, mirror),
+                                hand(x, z, sx, sz, rot, mirror),
+                                "{sx}x{sz} rot {rot} m{mirror} ({x},{z})");
+                        }
+                    }
+                }
+            }
+        }
+        // Wrapped rots on sample footprints (7x8 = igloo).
+        for (sx, sz) in [(1, 1), (7, 8), (16, 16), (5, 9)] {
+            for rot in -5..=8 {
+                for mirror in [false, true] {
+                    for x in 0..sx {
+                        for z in 0..sz {
+                            assert_eq!(
+                                adapter::bedrock_template_local_pos(
+                                    x, z, sx, sz, rot, mirror),
+                                hand(x, z, sx, sz, rot, mirror),
+                                "{sx}x{sz} rot {rot} m{mirror} ({x},{z})");
+                        }
+                    }
+                }
+            }
+        }
+        // The one documented divergence, outside the
+        // footprint-bounded production domain: the adapter
+        // clamps `i32::MIN` to `-i32::MAX` instead of
+        // panicking/wrapping in Horizon's negation.
+        assert_eq!(
+            adapter::bedrock_template_local_pos(
+                i32::MIN, 0, 7, 8, 1, false),
+            adapter::bedrock_template_local_pos(
+                -i32::MAX, 0, 7, 8, 1, false));
+    }
+
+    #[test]
+    fn bh_rotate_props_mirror_then_rotate_agreement() {
+        // Independent oracle: mirror flip-x first
+        // (east<->west), then clockwise quarter turns --
+        // the composition the position transform and the
+        // facing xform use (header lane note). Shape
+        // names are re-derived from their direction
+        // parts, never from rotate_props' own tables.
+        let dir = |d: &str, rot: i32, mirror: bool| -> &'static str {
+            let flipped = if mirror {
+                match d {
+                    "east" => "west",
+                    "west" => "east",
+                    other => other,
+                }
+            } else {
+                d
+            };
+            let idx = CARDINALS.iter()
+                .position(|c| *c == flipped).unwrap() as i32;
+            CARDINALS[(idx + rot).rem_euclid(4) as usize]
+        };
+        let shape_want = |shape: &str, rot: i32, mirror: bool|
+            -> String
+        {
+            match shape {
+                "straight" => "straight".to_string(),
+                "inner_left" | "inner_right"
+                | "outer_left" | "outer_right" => {
+                    // Relative to facing: rotation keeps
+                    // left/right, mirror swaps it.
+                    if mirror {
+                        match shape {
+                            "inner_left" => "inner_right",
+                            "inner_right" => "inner_left",
+                            "outer_left" => "outer_right",
+                            _ => "outer_left",
+                        }.to_string()
+                    } else {
+                        shape.to_string()
+                    }
+                }
+                _ => {
+                    let (a, b) = shape.split_once('_').unwrap();
+                    if a == "ascending" {
+                        format!("ascending_{}", dir(b, rot, mirror))
+                    } else {
+                        // Pair shapes (rail straight/corner):
+                        // transform both directions, then
+                        // canonical north/south-first order
+                        // for corners; straights keep the
+                        // north_south / east_west spelling.
+                        let (x, y) = (dir(a, rot, mirror),
+                                      dir(b, rot, mirror));
+                        match (x, y) {
+                            ("north", "south") | ("south", "north")
+                                => "north_south".to_string(),
+                            ("east", "west") | ("west", "east")
+                                => "east_west".to_string(),
+                            ("north", _) | ("south", _)
+                                => format!("{x}_{y}"),
+                            _ => format!("{y}_{x}"),
+                        }
+                    }
+                }
+            }
+        };
+        // Regression examples from the header: these
+        // landed on the wrong diagonal before the fix.
+        for (shape, want) in [
+            ("south_east", "north_west"),
+            ("ascending_east", "ascending_north"),
+        ] {
+            let props = vec![("shape".to_string(), shape.to_string())];
+            let got = rotate_props(&props, 1, true);
+            assert_eq!(props_get(&got, "shape"), Some(want),
+                       "{shape} rot 1 mirror");
+        }
+        for shape in [
+            "straight", "north_south", "east_west",
+            "ascending_north", "ascending_east",
+            "ascending_south", "ascending_west",
+            "south_east", "south_west",
+            "north_west", "north_east",
+            "inner_left", "inner_right",
+            "outer_left", "outer_right",
+        ] {
+            for rot in -5..=8 {
+                for mirror in [false, true] {
+                    let props = vec![("shape".to_string(),
+                                      shape.to_string())];
+                    let got = rotate_props(&props, rot, mirror);
+                    assert_eq!(
+                        props_get(&got, "shape"),
+                        Some(shape_want(shape, rot, mirror).as_str()),
+                        "{shape} rot {rot} mirror {mirror}");
+                }
+            }
+        }
+        // Sides move, never copy: every subset of the
+        // four cardinal sides, distinct value per side,
+        // lands exactly on the transformed target set
+        // (no stale pre-transform side survives).
+        for mask in 0..16u32 {
+            for rot in -5..=8 {
+                for mirror in [false, true] {
+                    let mut props: Props = Vec::new();
+                    let mut want: Vec<(&str, String)> = Vec::new();
+                    for (i, side) in CARDINALS.iter().enumerate() {
+                        if mask & (1 << i) != 0 {
+                            props.push((side.to_string(),
+                                        format!("v{i}")));
+                            want.push((dir(side, rot, mirror),
+                                       format!("v{i}")));
+                        }
+                    }
+                    let got = rotate_props(&props, rot, mirror);
+                    assert_eq!(got.len(), want.len(),
+                               "mask {mask} rot {rot} m{mirror}: {got:?}");
+                    for (side, value) in &want {
+                        assert_eq!(props_get(&got, side),
+                                   Some(value.as_str()),
+                                   "mask {mask} rot {rot} m{mirror}");
+                    }
+                }
+            }
+        }
+        // Rotation prop wraps at extreme rot instead of
+        // overflowing 4 * rot.
+        for rot in [i32::MIN, i32::MIN + 1, -5, 0, 5,
+                    i32::MAX - 1, i32::MAX] {
+            for mirror in [false, true] {
+                for value in [0i32, 1, 15] {
+                    let props = vec![("rotation".to_string(),
+                                      value.to_string())];
+                    let got = rotate_props(&props, rot, mirror);
+                    let base = if mirror {
+                        (16i32 - value).rem_euclid(16i32)
+                    } else {
+                        value
+                    };
+                    let want = (base + 4 * rot.rem_euclid(4))
+                        .rem_euclid(16).to_string();
+                    assert_eq!(props_get(&got, "rotation"),
+                               Some(want.as_str()),
+                               "rotation {value} rot {rot} m{mirror}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn bh_rotate_props_mirror_left_right_slots_and_chest() {
+        // Independent oracle: slots are row-major viewed
+        // from the front (0/1/2 top, 3/4/5 bottom).
+        // Rotation keeps the layout relative to facing;
+        // mirror swaps the left/right columns only.
+        let slot_want = |mask: u32, mirror: bool| -> u32 {
+            if !mirror {
+                return mask;
+            }
+            let mut out = mask & ((1 << 1) | (1 << 4));
+            for (a, b) in [(0, 2), (3, 5)] {
+                if mask & (1 << a) != 0 {
+                    out |= 1 << b;
+                }
+                if mask & (1 << b) != 0 {
+                    out |= 1 << a;
+                }
+            }
+            out
+        };
+        let dir = |d: &str, rot: i32, mirror: bool| -> &'static str {
+            let flipped = if mirror {
+                match d {
+                    "east" => "west",
+                    "west" => "east",
+                    other => other,
+                }
+            } else {
+                d
+            };
+            let idx = CARDINALS.iter()
+                .position(|c| *c == flipped).unwrap() as i32;
+            CARDINALS[(idx + rot).rem_euclid(4) as usize]
+        };
+        for mask in 0..64u32 {
+            for facing in CARDINALS {
+                for rot in -5..=8 {
+                    for mirror in [false, true] {
+                        let mut props: Props = vec![
+                            ("facing".to_string(),
+                             facing.to_string())];
+                        for i in 0..6 {
+                            props.push((
+                                format!("slot_{i}_occupied"),
+                                if mask & (1 << i) != 0 {
+                                    "true"
+                                } else {
+                                    "false"
+                                }.to_string()));
+                        }
+                        let got = rotate_props(&props, rot, mirror);
+                        assert_eq!(props_get(&got, "facing"),
+                                   Some(dir(facing, rot, mirror)),
+                                   "mask {mask} {facing} rot {rot} \
+                                    m{mirror}");
+                        let want = slot_want(mask, mirror);
+                        for i in 0..6 {
+                            assert_eq!(
+                                props_get(
+                                    &got,
+                                    &format!("slot_{i}_occupied")),
+                                Some(if want & (1 << i) != 0 {
+                                    "true"
+                                } else {
+                                    "false"
+                                }),
+                                "mask {mask} slot {i} {facing} \
+                                 rot {rot} m{mirror}");
+                        }
+                    }
+                }
+            }
+        }
+        // Partial slot sets move, never copy.
+        for (only, moved) in [("slot_0_occupied", "slot_2_occupied"),
+                              ("slot_5_occupied", "slot_3_occupied"),
+                              ("slot_1_occupied", "slot_1_occupied")] {
+            let props = vec![(only.to_string(), "true".to_string())];
+            let got = rotate_props(&props, 0, true);
+            assert_eq!(got.len(), 1, "{only}");
+            assert_eq!(props_get(&got, moved), Some("true"),
+                       "{only} -> {moved}");
+            if only != moved {
+                assert_eq!(props_get(&got, only), None, "{only}");
+            }
+        }
+        // Double-chest halves swap under mirror only;
+        // other `type` values are not left/right.
+        for (value, mirrored) in [("left", "right"),
+                                  ("right", "left"),
+                                  ("single", "single"),
+                                  ("top", "top"),
+                                  ("bottom", "bottom"),
+                                  ("double", "double"),
+                                  ("sticky", "sticky")] {
+            let props = vec![("type".to_string(),
+                              value.to_string())];
+            assert_eq!(
+                props_get(&rotate_props(&props, 1, true), "type"),
+                Some(mirrored), "type {value} mirror");
+            assert_eq!(
+                props_get(&rotate_props(&props, 1, false), "type"),
+                Some(value), "type {value} rot only");
+        }
+        // Stamped output: slots 0+4 (mask 17) mirror to
+        // slots 2+4 (mask 20); facing follows mirror-
+        // then-rotate (east -mirror-> west -rot1-> north).
+        // Delegation and snap must agree on both.
+        let key = "minecraft:chiseled_bookshelf|facing=east,\
+                   slot_0_occupied=true,slot_4_occupied=true";
+        for (rot, mirror, want_mask, want_dir) in [
+            (0, false, 17, 3), // east
+            (1, false, 17, 0), // south
+            (0, true, 20, 1),  // west
+            (1, true, 20, 2),  // north
+        ] {
+            let entry = java_entry(key);
+            let delegated = java_to_bedrock(&entry, rot, mirror);
+            let props = template_props_for_registry(
+                "chiseled_bookshelf",
+                &rotate_props(&entry.props, rot, mirror));
+            let snap = java_to_bedrock_snap(
+                &entry, "chiseled_bookshelf", &props);
+            assert_eq!(delegated, snap,
+                       "rot {rot} m{mirror} delegation vs snap");
+            assert_eq!(delegated.0, "minecraft:chiseled_bookshelf");
+            assert_eq!(state_of(delegated.1, "books_stored"),
+                       Some(StateValue::Int(want_mask)),
+                       "rot {rot} m{mirror}");
+            assert_eq!(state_of(delegated.1, "direction"),
+                       Some(StateValue::Int(want_dir)),
+                       "rot {rot} m{mirror}");
+        }
+    }
+
+    #[test]
+    fn bh_registry_delegation_template_agreement() {
+        // Every used palette entry, every rotation/mirror:
+        // java_to_bedrock IS the registry strict translation of
+        // the normalised template props -- no exceptions now
+        // that the registry stamps torch `top` and fluid
+        // `flowing_*` itself -- except the 41 coloured
+        // bed/banner entries the registry refuses by design
+        // (colour is aux), which keep the lenient snap to the
+        // generic Bedrock block. (No mushroom entries are in
+        // the palette; mushroom delegation vs snap agreement
+        // is pinned in bh_translator_audit_fixes and
+        // exhaustively in
+        // bh_mushroom_pattern_shared_with_registry_exhaustive.)
+        let mut used: Vec<u32> = Vec::new();
+        let mut seen_keys: HashSet<&str> = HashSet::new();
+        for t in templates().map.values() {
+            for &(_, _, _, idx) in &t.blocks {
+                let key = templates().palette[idx as usize].key.as_str();
+                if seen_keys.insert(key) {
+                    used.push(idx);
+                }
+            }
+        }
+        assert_eq!(used.len(), 947);
+        let reg = registry();
+        // template_fallbacks is a process-global shared with
+        // every parallel test; assert this palette adds none,
+        // not that the global list is empty (another test's
+        // deliberate fallback case must not fail this one).
+        let fallbacks_before = template_fallbacks().len();
+        let mut delegated: HashSet<&str> = HashSet::new();
+        let mut fallback: HashSet<&str> = HashSet::new();
+        for idx in used {
+            let entry = &templates().palette[idx as usize];
+            let short = entry.name.rsplit(':').next()
+                .unwrap_or(&entry.name);
+            for rot in 0..4 {
+                for mirror in [false, true] {
+                    let props = template_props_for_registry(
+                        short,
+                        &rotate_props(&entry.props, rot, mirror));
+                    let got = java_to_bedrock(entry, rot, mirror);
+                    match reg.horizon_block_state_to_bedrock(
+                        &HorizonBlockState {
+                            name: entry.name.clone(),
+                            props: props.clone(),
+                        },
+                    ) {
+                        Some(t) => {
+                            delegated.insert(entry.key.as_str());
+                            assert_eq!(got, (t.name, t.runtime_id),
+                                       "{} rot {rot} mirror {mirror}",
+                                       entry.key);
+                        }
+                        None => {
+                            fallback.insert(entry.key.as_str());
+                            let generic = java_name_map(short)
+                                .expect("fallback has a generic form");
+                            assert!(matches!(
+                                generic.as_str(), "bed"
+                                | "standing_banner" | "wall_banner"),
+                                "{} -> {generic}", entry.key);
+                            assert_eq!(got.0,
+                                       format!("minecraft:{generic}"),
+                                       "{}", entry.key);
+                            assert!(reg.by_hash.contains_key(&got.1),
+                                    "{} runtime not canonical",
+                                    entry.key);
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(delegated.len(), 906, "delegated entries");
+        assert_eq!(fallback.len(), 41, "bed/banner fallback entries");
+        assert_eq!(template_fallbacks().len(), fallbacks_before,
+                   "palette recorded fallbacks: {:?}",
+                   &template_fallbacks()[fallbacks_before..]);
+    }
+
+    #[test]
+    fn bh_template_dialect_normalisation() {
+        // Template-dialect properties the strict registry
+        // translator refuses, normalised away/renamed by
+        // template_props_for_registry (each was filtered out by
+        // the old snap, so the stamped block is unchanged).
+        for (key, want_name) in [
+            ("minecraft:acacia_fence|east=true,north=false,south=false,waterlogged=false,west=false",
+             "minecraft:acacia_fence"),
+            ("minecraft:acacia_fence|east=false,north=false,south=false,waterlogged=false,west=false]",
+             "minecraft:acacia_fence"),
+            ("minecraft:glass_pane|east=false,north=false,south=false,waterlogged=false,west=true",
+             "minecraft:glass_pane"),
+            ("minecraft:iron_bars|east=false,north=false,south=true,waterlogged=false,west=false",
+             "minecraft:iron_bars"),
+            ("minecraft:piston_head|facing=north,short=false,type=sticky",
+             "minecraft:piston_arm_collision"),
+            ("minecraft:dragon_wall_head|facing=north,powered=false",
+             "minecraft:dragon_head"),
+            ("minecraft:stonecutter|facing=north",
+             "minecraft:stonecutter"),
+            // Live-only `power`: strict registry refuses it on
+            // target/sculk sensors; normalisation drops it.
+            ("minecraft:target|power=0", "minecraft:target"),
+            ("minecraft:calibrated_sculk_sensor|facing=north,power=0,sculk_sensor_phase=inactive,waterlogged=false",
+             "minecraft:calibrated_sculk_sensor"),
+            ("minecraft:sculk_sensor|power=0,sculk_sensor_phase=inactive,waterlogged=true",
+             "minecraft:sculk_sensor"),
+        ] {
+            let (name, runtime) =
+                java_to_bedrock(&java_entry(key), 0, false);
+            assert_eq!(name, want_name, "{key}");
+            assert!(registry().by_hash.contains_key(&runtime),
+                    "{key} runtime not canonical");
+        }
+        // State-carrying dialect cases keep their state.
+        for (key, state, want) in [
+            ("minecraft:redstone_wire|east=none,north=side,power=13,south=side,west=none",
+             "redstone_signal", StateValue::Int(13)),
+            ("minecraft:fire|age=15,east=false,north=false,south=false,up=false,west=false",
+             "age", StateValue::Int(15)),
+            ("minecraft:sculk_sensor|power=0,sculk_sensor_phase=active,waterlogged=true",
+             "sculk_sensor_phase", StateValue::Int(1)),
+            ("minecraft:skeleton_skull|powered=false,rotation=2",
+             "facing_direction", StateValue::Int(3)),
+            // Fossil skull rotation 14: snapped to the 12
+            // (east) cardinal sector, not refused/sunk to the
+            // generic fallback.
+            ("minecraft:skeleton_skull|powered=false,rotation=14",
+             "facing_direction", StateValue::Int(5)),
+            ("minecraft:lectern|facing=east,has_book=false,powered=true",
+             "powered_bit", StateValue::Int(1)),
+            ("minecraft:tall_grass|half=upper",
+             "upper_block_bit", StateValue::Int(1)),
+        ] {
+            let (_name, runtime) =
+                java_to_bedrock(&java_entry(key), 0, false);
+            assert_eq!(state_of(runtime, state), Some(want), "{key}");
+        }
+        // Standing torches stamp `top`, not the registry
+        // default `unknown`.
+        for (key, want_name) in [
+            ("minecraft:torch|", "minecraft:torch"),
+            ("minecraft:soul_torch|", "minecraft:soul_torch"),
+            ("minecraft:redstone_torch|lit=false",
+             "minecraft:unlit_redstone_torch"),
+        ] {
+            let (name, runtime) =
+                java_to_bedrock(&java_entry(key), 0, false);
+            assert_eq!(name, want_name, "{key}");
+            assert_eq!(state_of(runtime, "torch_facing_direction"),
+                       Some(StateValue::Str("top".into())), "{key}");
+        }
+        // Aux-colour fallback: generic block, states preserved.
+        let (name, runtime) = java_to_bedrock(&java_entry(
+            "minecraft:white_bed|facing=east,occupied=false,part=head"),
+            0, false);
+        assert_eq!(name, "minecraft:bed");
+        assert_eq!(state_of(runtime, "direction"),
+                   Some(StateValue::Int(3)));
+        assert_eq!(state_of(runtime, "head_piece_bit"),
+                   Some(StateValue::Int(1)));
+        let (name, runtime) = java_to_bedrock(&java_entry(
+            "minecraft:brown_wall_banner|facing=east"), 0, false);
+        assert_eq!(name, "minecraft:wall_banner");
+        assert_eq!(state_of(runtime, "facing_direction"),
+                   Some(StateValue::Int(5)));
+        let (name, runtime) = java_to_bedrock(&java_entry(
+            "minecraft:red_banner|rotation=8"), 0, false);
+        assert_eq!(name, "minecraft:standing_banner");
+        assert_eq!(state_of(runtime, "ground_sign_direction"),
+                   Some(StateValue::Int(8)));
+    }
+
+    #[test]
+    fn bh_put_name_resolution_via_registry() {
+        // Java spellings resolve through the registry name map
+        // instead of snapping to stone (mineshaft cobweb, house
+        // oak_door); Bedrock identity wins over the Java map.
+        let reg = registry();
+        assert_eq!(resolve_block_name("minecraft:cobweb"),
+                   "minecraft:web");
+        assert_eq!(put_runtime("minecraft:cobweb"),
+                   reg.runtime_id("minecraft:web", &[]));
+        assert_eq!(resolve_block_name("minecraft:oak_door"),
+                   "minecraft:wooden_door");
+        assert_eq!(resolve_block_name("minecraft:snow"),
+                   "minecraft:snow");
+        assert_eq!(resolve_block_name("minecraft:grass"),
+                   "minecraft:short_grass");
+        assert_eq!(resolve_block_name("minecraft:not_a_block_xyz"),
+                   "minecraft:stone");
+        // put_states applies its states to the resolved block.
+        let mut overlay = Overlay::default();
+        put_states(&mut overlay, (-80, -80, 80, 80), 0, 64, 0,
+                   "minecraft:oak_door",
+                   &[("open_bit".to_string(), StateValue::Int(0)),
+                     ("upper_block_bit".to_string(),
+                      StateValue::Int(1))]);
+        let runtime = overlay[&(0, 64, 0)];
+        assert_eq!(reg.by_hash[&runtime].0, "minecraft:wooden_door");
+        assert_eq!(state_of(runtime, "upper_block_bit"),
+                   Some(StateValue::Int(1)));
+    }
+
+    #[test]
+    fn bh_translator_audit_fixes() {
+        // TRANSLATOR-AUDIT findings, pinned on BOTH paths: the
+        // public entry (registry delegation) and the snap
+        // fallback directly (delegation would mask snap bugs).
+        fn snap(key: &str) -> (String, i32) {
+            let entry = java_entry(key);
+            let short = entry.name.rsplit(':').next()
+                .unwrap_or(&entry.name).to_string();
+            let props = template_props_for_registry(
+                &short, &entry.props);
+            java_to_bedrock_snap(&entry, &short, &props)
+        }
+        fn both(key: &str) -> [(String, i32); 2] {
+            [java_to_bedrock(&java_entry(key), 0, false), snap(key)]
+        }
+        // Hanging sign: ceiling hangs, wall does not.
+        for (name, runtime) in both(
+            "minecraft:oak_hanging_sign|attached=true,rotation=8,waterlogged=false") {
+            assert_eq!(name, "minecraft:oak_hanging_sign");
+            assert_eq!(state_of(runtime, "hanging"),
+                       Some(StateValue::Int(1)));
+            assert_eq!(state_of(runtime, "attached_bit"),
+                       Some(StateValue::Int(1)));
+            assert_eq!(state_of(runtime, "ground_sign_direction"),
+                       Some(StateValue::Int(8)));
+        }
+        for (name, runtime) in both(
+            "minecraft:oak_wall_hanging_sign|facing=east,waterlogged=false") {
+            assert_eq!(name, "minecraft:oak_hanging_sign");
+            assert_eq!(state_of(runtime, "hanging"),
+                       Some(StateValue::Int(0)));
+            assert_eq!(state_of(runtime, "facing_direction"),
+                       Some(StateValue::Int(5)));
+        }
+        // Light level -> light_block_N (not stone).
+        for (name, _runtime) in both(
+            "minecraft:light|level=7,waterlogged=false") {
+            assert_eq!(name, "minecraft:light_block_7");
+        }
+        // Kelp / vine plant forms + head age.
+        for (key, want_name, state, want) in [
+            ("minecraft:kelp_plant|", "minecraft:kelp",
+             "kelp_age", 0),
+            ("minecraft:kelp|age=5", "minecraft:kelp",
+             "kelp_age", 5),
+            ("minecraft:twisting_vines_plant|",
+             "minecraft:twisting_vines", "twisting_vines_age", 0),
+            ("minecraft:twisting_vines|age=3",
+             "minecraft:twisting_vines", "twisting_vines_age", 3),
+            ("minecraft:weeping_vines_plant|",
+             "minecraft:weeping_vines", "weeping_vines_age", 0),
+            ("minecraft:weeping_vines|age=4",
+             "minecraft:weeping_vines", "weeping_vines_age", 4),
+        ] {
+            for (name, runtime) in both(key) {
+                assert_eq!(name, want_name, "{key}");
+                assert_eq!(state_of(runtime, state),
+                           Some(StateValue::Int(want)), "{key}");
+            }
+        }
+        // Grindstone wall mount is `side`, not `multiple`.
+        for (_name, runtime) in both(
+            "minecraft:grindstone|face=wall,facing=north") {
+            assert_eq!(state_of(runtime, "attachment"),
+                       Some(StateValue::Str("side".into())));
+            assert_eq!(state_of(runtime, "direction"),
+                       Some(StateValue::Int(2)));
+        }
+        // Double slabs: cut-copper mid-name, normal stone.
+        for (key, want_name) in [
+            ("minecraft:cut_copper_slab|type=double,waterlogged=false",
+             "minecraft:double_cut_copper_slab"),
+            ("minecraft:exposed_cut_copper_slab|type=double,waterlogged=false",
+             "minecraft:exposed_double_cut_copper_slab"),
+            ("minecraft:waxed_exposed_cut_copper_slab|type=double,waterlogged=false",
+             "minecraft:waxed_exposed_double_cut_copper_slab"),
+            ("minecraft:stone_slab|type=double,waterlogged=false",
+             "minecraft:normal_stone_double_slab"),
+            ("minecraft:oak_slab|type=double,waterlogged=false",
+             "minecraft:oak_double_slab"),
+        ] {
+            for (name, runtime) in both(key) {
+                assert_eq!(name, want_name, "{key}");
+                assert!(registry().by_hash.contains_key(&runtime),
+                        "{key} runtime not canonical");
+            }
+        }
+        // Hopper toggle is inverted `enabled`; `powered` must
+        // not write toggle_bit (bell still does).
+        for (key, want) in [
+            ("minecraft:hopper|enabled=true,facing=down", 0),
+            ("minecraft:hopper|enabled=false,facing=down", 1),
+            ("minecraft:hopper|facing=down,powered=true", 0),
+        ] {
+            for (_name, runtime) in both(key) {
+                assert_eq!(state_of(runtime, "toggle_bit"),
+                           Some(StateValue::Int(want)), "{key}");
+            }
+        }
+        for (_name, runtime) in both(
+            "minecraft:bell|attachment=floor,facing=east,powered=true") {
+            assert_eq!(state_of(runtime, "toggle_bit"),
+                       Some(StateValue::Int(1)));
+        }
+        // Pale-moss carpet sides + bottom layer flag.
+        for (bottom, want_upper) in [("true", 0), ("false", 1)] {
+            let key = format!(
+                "minecraft:pale_moss_carpet|bottom={bottom},east=short,north=tall,south=none,west=none");
+            for (name, runtime) in both(&key) {
+                assert_eq!(name, "minecraft:pale_moss_carpet");
+                assert_eq!(state_of(runtime,
+                                    "pale_moss_carpet_side_north"),
+                           Some(StateValue::Str("tall".into())),
+                           "{key}");
+                assert_eq!(state_of(runtime,
+                                    "pale_moss_carpet_side_east"),
+                           Some(StateValue::Str("short".into())),
+                           "{key}");
+                assert_eq!(state_of(runtime, "upper_block_bit"),
+                           Some(StateValue::Int(want_upper)),
+                           "{key}");
+            }
+        }
+        // Resin clump face bits are a real mask (down1 up2
+        // north4 south8 west16 east32).
+        for (_name, runtime) in both(
+            "minecraft:resin_clump|down=false,east=true,north=true,south=false,up=true,west=false") {
+            assert_eq!(state_of(runtime,
+                                "multi_face_direction_bits"),
+                       Some(StateValue::Int(38)));
+        }
+        // Mushroom `huge_mushroom_bits` is NOT that mask: it
+        // is the 0..=15 pattern enum (0 pores, 1..=9 cap top
+        // + sides, 10 stem sides, 14 cap everywhere, 15 stem
+        // everywhere; a mask value like 62 is not canonical).
+        // The public path delegates to the registry, which
+        // writes this pattern enum itself; the snap fallback
+        // calls the same shared
+        // `registry::huge_mushroom_pattern`, so the two paths
+        // must agree exactly (name and runtime), not just on
+        // the pattern value.
+        for (key, want) in [
+            // Cap everywhere but the bottom -> 14 (nearest).
+            ("minecraft:brown_mushroom_block|down=false,east=true,north=true,south=true,up=true,west=true", 14),
+            // Corner / edge / centre cap, pores elsewhere.
+            ("minecraft:brown_mushroom_block|down=false,east=false,north=true,south=false,up=true,west=true", 1),
+            ("minecraft:red_mushroom_block|down=false,east=true,north=true,south=false,up=true,west=false", 3),
+            ("minecraft:brown_mushroom_block|down=false,east=false,north=false,south=false,up=true,west=false", 5),
+            ("minecraft:brown_mushroom_block|down=false,east=false,north=false,south=false,up=false,west=false", 0),
+            // Stem sides / all stem / stem top+bottom only
+            // (unrepresentable; nearest pattern is pores).
+            ("minecraft:mushroom_stem|down=false,east=true,north=true,south=true,up=false,west=true", 10),
+            ("minecraft:mushroom_stem|down=true,east=true,north=true,south=true,up=true,west=true", 15),
+            ("minecraft:mushroom_stem|down=true,east=false,north=false,south=false,up=true,west=false", 0),
+            // Missing faces default to Java's true; a bare
+            // block keeps the Bedrock default (14 cap / 15
+            // stem), never pores.
+            ("minecraft:red_mushroom_block|down=false", 14),
+            ("minecraft:mushroom_stem|down=false", 10),
+            ("minecraft:brown_mushroom_block|", 14),
+            ("minecraft:mushroom_stem|", 15),
+        ] {
+            let paths = both(key);
+            assert_eq!(paths[0], paths[1],
+                       "{key} delegation vs snap");
+            for (name, runtime) in paths {
+                assert!(registry().by_hash.contains_key(&runtime),
+                        "{key} -> {name} runtime not canonical");
+                assert_eq!(state_of(runtime, "huge_mushroom_bits"),
+                           Some(StateValue::Int(want)), "{key}");
+            }
+        }
+        // Fluid name follows depth on both paths: level 0 /
+        // absent is the source, level > 0 is flowing_* (the
+        // palette's water 1/8 and lava 2/4/6/8 included), and
+        // Bedrock flowing_* spellings normalise back.
+        for (key, want_name, want_depth) in [
+            ("minecraft:water|", "minecraft:water", 0),
+            ("minecraft:water|level=0", "minecraft:water", 0),
+            ("minecraft:water|level=1", "minecraft:flowing_water", 1),
+            ("minecraft:water|level=8", "minecraft:flowing_water", 8),
+            ("minecraft:flowing_water|level=0", "minecraft:water", 0),
+            ("minecraft:lava|level=0", "minecraft:lava", 0),
+            ("minecraft:lava|level=2", "minecraft:flowing_lava", 2),
+            ("minecraft:flowing_lava|level=5",
+             "minecraft:flowing_lava", 5),
+        ] {
+            for (name, runtime) in both(key) {
+                assert_eq!(name, want_name, "{key}");
+                assert_eq!(state_of(runtime, "liquid_depth"),
+                           Some(StateValue::Int(want_depth)),
+                           "{key}");
+            }
+        }
+        // Torch `top` on both paths: standing and
+        // facing-less wall forms stamp top (never canonical
+        // `unknown`); a wall facing is the lean, direct.
+        for (key, want_name, want_facing) in [
+            ("minecraft:torch|", "minecraft:torch", "top"),
+            ("minecraft:soul_torch|", "minecraft:soul_torch", "top"),
+            ("minecraft:redstone_torch|lit=false",
+             "minecraft:unlit_redstone_torch", "top"),
+            ("minecraft:wall_torch|", "minecraft:torch", "top"),
+            ("minecraft:soul_wall_torch|",
+             "minecraft:soul_torch", "top"),
+            ("minecraft:redstone_wall_torch|lit=false",
+             "minecraft:unlit_redstone_torch", "top"),
+            ("minecraft:wall_torch|facing=east",
+             "minecraft:torch", "east"),
+        ] {
+            for (name, runtime) in both(key) {
+                assert_eq!(name, want_name, "{key}");
+                assert_eq!(state_of(runtime,
+                                    "torch_facing_direction"),
+                           Some(StateValue::Str(
+                               want_facing.into())), "{key}");
+            }
+        }
+        // Chiseled bookshelf slot booleans fold to the
+        // `books_stored` slot bitmask (0..=63, slot i =
+        // 1<<i), NOT a count: slots 0/2/4 are 1+4+16=21
+        // (count would be 3), a lone slot_5 is 32 (count
+        // 1), slots 1/3/5 are 42, all-false is an explicit
+        // 0, all-true is 63. Both paths (registry
+        // delegation and snap fallback) must agree.
+        for (key, want_mask) in [
+            ("minecraft:chiseled_bookshelf|facing=east,slot_0_occupied=true,slot_1_occupied=false,slot_2_occupied=true,slot_3_occupied=false,slot_4_occupied=true,slot_5_occupied=false",
+             21),
+            ("minecraft:chiseled_bookshelf|facing=east,slot_5_occupied=true",
+             32),
+            ("minecraft:chiseled_bookshelf|facing=east,slot_0_occupied=false,slot_1_occupied=true,slot_2_occupied=false,slot_3_occupied=true,slot_4_occupied=false,slot_5_occupied=true",
+             42),
+            ("minecraft:chiseled_bookshelf|facing=east,slot_0_occupied=false,slot_1_occupied=false,slot_2_occupied=false,slot_3_occupied=false,slot_4_occupied=false,slot_5_occupied=false",
+             0),
+            ("minecraft:chiseled_bookshelf|facing=east,slot_0_occupied=true,slot_1_occupied=true,slot_2_occupied=true,slot_3_occupied=true,slot_4_occupied=true,slot_5_occupied=true",
+             63),
+        ] {
+            let paths = both(key);
+            assert_eq!(paths[0], paths[1],
+                       "{key} delegation vs snap");
+            for (name, runtime) in paths {
+                assert_eq!(name, "minecraft:chiseled_bookshelf",
+                           "{key}");
+                assert!(registry().by_hash.contains_key(&runtime),
+                        "{key} runtime not canonical");
+                assert_eq!(state_of(runtime, "books_stored"),
+                           Some(StateValue::Int(want_mask)),
+                           "{key}");
+                assert_eq!(state_of(runtime, "direction"),
+                           Some(StateValue::Int(3)), "{key}");
+            }
+        }
+        // Doors/trapdoors force-closed is the intentional
+        // template rule (kept, both paths).
+        for (_name, runtime) in both(
+            "minecraft:oak_trapdoor|facing=east,half=bottom,open=true,powered=false,waterlogged=false") {
+            assert_eq!(state_of(runtime, "open_bit"),
+                       Some(StateValue::Int(0)));
+        }
+    }
+
+    #[test]
     fn template_counts_and_names() {
         // CPython: 278 templates (236 vanilla + 42 dimension).
         assert_eq!(templates().names.len(), 278);
@@ -6614,6 +15654,88 @@ mod tests {
         let total: usize = templates().map.values()
             .map(|t| t.blocks.len()).sum();
         assert_eq!(total, 121_401 + 89_253);
+    }
+
+    #[test]
+    fn template_name_slice_matches_brute_force_and_choices_keep_rng() {
+        // Binary-search slice == old linear filter, on a
+        // synthetic sorted list (empty/exact/inside/past
+        // prefixes) and on the real 278 names.
+        let synthetic: Vec<String> = [
+            "a", "ab", "ab/c", "abc", "b", "ba",
+            "village/plains", "village/savanna", "z",
+        ].iter().map(|s| s.to_string()).collect();
+        for prefix in ["", "a", "ab", "ab/", "abc", "abd",
+                       "b", "ba", "c", "village/",
+                       "village/plains", "zz", "{"] {
+            let brute: Vec<&String> = synthetic.iter()
+                .filter(|n| n.starts_with(prefix)).collect();
+            let slice: Vec<&String> =
+                template_name_slice(&synthetic, prefix)
+                    .iter().collect();
+            assert_eq!(slice, brute, "synthetic {prefix:?}");
+        }
+        for prefix in ["", "village/",
+                       "village/plains/houses/", "bastion/",
+                       "ancient_city/", "no_such/", "zz"] {
+            let brute: Vec<String> = templates().names.iter()
+                .filter(|n| n.starts_with(prefix))
+                .cloned().collect();
+            assert_eq!(template_names(prefix), brute,
+                       "real {prefix:?}");
+        }
+        // Choices keep the exact RNG stream/picks of the
+        // old clone-every-match version, and an unknown
+        // prefix draws nothing.
+        for (prefix, count) in
+            [("village/plains/houses/", 16), ("bastion/", 8),
+             ("village/", 0)]
+        {
+            let names = template_names(prefix);
+            let mut old_rng = PyRandom::new(4242);
+            let old: Vec<String> = (0..count)
+                .map(|_| old_rng.choice(&names).clone())
+                .collect();
+            let mut new_rng = PyRandom::new(4242);
+            assert_eq!(
+                template_choices(prefix, &mut new_rng, count),
+                old, "{prefix:?}");
+            assert_eq!(new_rng.random(), old_rng.random(),
+                       "rng stream {prefix:?}");
+        }
+        let mut rng = PyRandom::new(4242);
+        assert!(template_choices("no_such/", &mut rng, 4)
+            .is_empty());
+        assert_eq!(rng.random(),
+                   PyRandom::new(4242).random());
+    }
+
+    #[test]
+    fn converted_cache_variants_do_not_cross() {
+        // The cache stores (rot, mirror) variants in an
+        // inner list under the entry key: interleaved and
+        // repeated lookups for one entry must each return
+        // exactly the uncached conversion for that variant,
+        // never a neighbouring variant's slot.
+        let entry = java_entry(
+            "minecraft:oak_stairs|facing=east,half=bottom,\
+             shape=straight,waterlogged=false");
+        for _ in 0..2 {
+            for rot in 0..4 {
+                for mirror in [false, true] {
+                    assert_eq!(
+                        java_to_bedrock(&entry, rot, mirror),
+                        java_to_bedrock_uncached(
+                            &entry, rot, mirror),
+                        "rot {rot} mirror {mirror}");
+                }
+            }
+        }
+        // Rotations really do differ for this entry, so
+        // the equality above cannot pass on one shared
+        // slot: east vs south facing, distinct runtimes.
+        assert_ne!(java_to_bedrock(&entry, 0, false).1,
+                   java_to_bedrock(&entry, 1, false).1);
     }
 
     #[test]
@@ -6635,6 +15757,9 @@ mod tests {
         }
         assert_eq!(used.len(), 947);
         let reg = registry();
+        // Global shared with parallel tests: assert this
+        // palette adds no fallbacks (see agreement test).
+        let fallbacks_before = template_fallbacks().len();
         for idx in used {
             let entry = &templates().palette[idx as usize];
             for rot in 0..4 {
@@ -6649,8 +15774,9 @@ mod tests {
                 }
             }
         }
-        assert!(template_fallbacks().is_empty(),
-                "fallbacks: {:?}", template_fallbacks());
+        assert_eq!(template_fallbacks().len(), fallbacks_before,
+                   "palette recorded fallbacks: {:?}",
+                   &template_fallbacks()[fallbacks_before..]);
     }
 
     #[test]
@@ -6778,8 +15904,8 @@ mod tests {
               SeedPart::Int(oz as i64)],
         ));
         let mut gen = Gen::new(WORLD_SEED);
-        build_village(&mut overlay, (ox - 80, oz - 80, ox + 80, oz + 80),
-                      ox, oz, &mut rng, &mut gen);
+        build_village_rec(&mut overlay, (ox - 80, oz - 80, ox + 80, oz + 80),
+                      ox, oz, &mut rng, &mut gen, None);
         assert!(!overlay.is_empty());
         // Jigsaw assembly: a real village (centre + streets +
         // houses), deterministic for the same seed.
@@ -6791,8 +15917,8 @@ mod tests {
               SeedPart::Int(oz as i64)],
         ));
         let mut gen2 = Gen::new(WORLD_SEED);
-        build_village(&mut again, (ox - 80, oz - 80, ox + 80, oz + 80),
-                      ox, oz, &mut rng2, &mut gen2);
+        build_village_rec(&mut again, (ox - 80, oz - 80, ox + 80, oz + 80),
+                      ox, oz, &mut rng2, &mut gen2, None);
         assert_eq!(overlay.len(), again.len());
         assert_eq!(fnv_overlay(&overlay), fnv_overlay(&again));
     }
@@ -6816,9 +15942,9 @@ mod tests {
                   SeedPart::Int(oz as i64)],
             ));
             let mut gen = Gen::new(WORLD_SEED);
-            build_structure(name, &mut overlay,
+            build_structure_rec(name, &mut overlay,
                             (ox - 80, oz - 80, ox + 80, oz + 80),
-                            ox, oz, &mut rng, &mut gen);
+                            ox, oz, &mut rng, &mut gen, None);
             assert_eq!(overlay.len(), want, "{}", name);
         }
     }
@@ -6848,6 +15974,67 @@ mod tests {
         assert_ne!(chunk.blocks, plain.blocks);
         let again = generate_chunk_with_structures(cx, cz, WORLD_SEED);
         assert_eq!(chunk.blocks, again.blocks);
+    }
+
+    #[test]
+    fn generator_structures_pure_cores_are_live_in_apply_path() {
+        // Step grouping (live48 group_by_step): underground
+        // structures stamp before surface ones, registry order
+        // within a step, every def exactly once.
+        let order = structure_placement_order();
+        assert_eq!(order.len(), STRUCTURES.len());
+        let names: Vec<&str> =
+            order.iter().map(|&i| STRUCTURES[i].name).collect();
+        assert_eq!(&names[..3],
+                   &["ancient_city", "mineshaft", "trial_chambers"]);
+        assert!(names.iter().position(|n| *n == "village").unwrap()
+                > names.iter().position(|n| *n == "mineshaft").unwrap());
+        assert_eq!(crate::live48::generator_structures::step_name(
+                       structure_decoration_step("village")),
+                   Some("surface_structures"));
+        assert_eq!(crate::live48::generator_structures::step_name(
+                       structure_decoration_step("stronghold")),
+                   Some("strongholds"));
+        assert_eq!(crate::live48::generator_structures::step_name(
+                       structure_decoration_step("mineshaft")),
+                   Some("underground_structures"));
+        assert_eq!(crate::live48::generator_structures::step_name(
+                       structure_decoration_step("fossil")),
+                   Some("surface_structures"));
+        // Adapter gate: the production contract is honestly
+        // fully blocked, so apply_structures is the sole
+        // authority and the adapter body must not stamp.
+        let contract = generator_structures_contract();
+        assert!(!contract.is_satisfied());
+        let blockers = crate::live48::generator_structures::
+            adapter_gate(&contract).unwrap_err();
+        let codes: Vec<&str> =
+            blockers.iter().map(|b| b.code()).collect();
+        assert!(codes.contains(&"B1") && codes.contains(&"B2")
+                && codes.contains(&"B3"), "{codes:?}");
+        // References predicate (live48 box_references_chunk):
+        // village radius 80, box half-extent 96 -- an origin
+        // 100 blocks east still references chunk (0, 0) (the
+        // old centre test cut origins past 104; the box
+        // intersects the chunk column until 111), 112 does not.
+        assert!(structure_references_chunk(100, 8, 80, 0, 0));
+        assert!(structure_references_chunk(111, 8, 80, 0, 0));
+        assert!(!structure_references_chunk(112, 8, 80, 0, 0));
+        assert!(!structure_references_chunk(8, -97, 80, 0, 0));
+        assert!(structure_references_chunk(8, -96, 80, 0, 0));
+        // Writable box clip (live48 writable_chunk_box): the
+        // bedrock layer and out-of-chunk cells never stamp.
+        let mut overlay = Overlay::default();
+        stamp_structure_cells(&mut overlay, 0, 0, [
+            ((0, MIN_Y, 0), 1),
+            ((0, MIN_Y + 1, 0), 2),
+            ((16, 64, 0), 3),
+            ((0, MAX_Y, 0), 4),
+            ((0, MAX_Y + 1, 0), 5),
+        ]);
+        assert_eq!(overlay.len(), 2);
+        assert_eq!(overlay[&(0, MIN_Y + 1, 0)], 2);
+        assert_eq!(overlay[&(0, MAX_Y, 0)], 4);
     }
 
     #[test]
@@ -6942,6 +16129,56 @@ mod tests {
         }
     }
 
+    #[test]
+    fn bh_mushroom_pattern_shared_with_registry_exhaustive() {
+        // Dedup pin: the snap fallback has no local pattern
+        // tables -- it calls the shared `pub(crate)`
+        // `registry::huge_mushroom_pattern` over
+        // `registry::HUGE_MUSHROOM_FACES`. For every one of
+        // the 64 Java face combos, cap and stem, delegation
+        // and snap must agree exactly and stamp the shared
+        // helper's pattern (never a 6-bit mask value).
+        assert_eq!(HUGE_MUSHROOM_FACES,
+                   ["down", "up", "north", "south", "west",
+                    "east"]);
+        for (name, stem) in [("minecraft:brown_mushroom_block",
+                              false),
+                             ("minecraft:red_mushroom_block",
+                              false),
+                             ("minecraft:mushroom_stem", true)] {
+            for mask in 0..64u32 {
+                let faces: [bool; 6] =
+                    std::array::from_fn(|i| mask & (1 << i) != 0);
+                let props = HUGE_MUSHROOM_FACES.iter()
+                    .zip(faces.iter())
+                    .map(|(side, on)| format!("{side}={on}"))
+                    .collect::<Vec<_>>().join(",");
+                let key = format!("{name}|{props}");
+                let entry = java_entry(&key);
+                let short = entry.name.rsplit(':').next()
+                    .unwrap_or(&entry.name).to_string();
+                let snap_props = template_props_for_registry(
+                    &short, &entry.props);
+                let delegated =
+                    java_to_bedrock(&entry, 0, false);
+                let snapped = java_to_bedrock_snap(
+                    &entry, &short, &snap_props);
+                assert_eq!(delegated, snapped,
+                           "{key} delegation vs snap");
+                let want = crate::registry::huge_mushroom_pattern(
+                    stem, faces);
+                assert!((0..=15).contains(&want), "{key}");
+                assert!(registry().by_hash
+                        .contains_key(&delegated.1),
+                        "{key} runtime not canonical");
+                assert_eq!(state_of(delegated.1,
+                                    "huge_mushroom_bits"),
+                           Some(StateValue::Int(want)),
+                           "{key}");
+            }
+        }
+    }
+
     fn state_of(runtime: i32, key: &str) -> Option<StateValue> {
         let reg = registry();
         let (name, index) = reg.by_hash.get(&runtime)?;
@@ -7012,6 +16249,67 @@ mod tests {
     }
 
     #[test]
+    fn bh_translator_fix_diode_torch_head_ore() {
+        // Diode: Java facing west (input) -> Bedrock cardinal
+        // east (output). Chest cardinal stays direct.
+        let (name, runtime) = java_to_bedrock(&java_entry(
+            "minecraft:repeater|delay=3,facing=west,locked=false,powered=true"),
+            0, false);
+        assert_eq!(name, "minecraft:powered_repeater");
+        assert_eq!(state_of(runtime, "minecraft:cardinal_direction"),
+                   Some(StateValue::Str("east".into())));
+        assert_eq!(state_of(runtime, "repeater_delay"),
+                   Some(StateValue::Int(2)));
+        let (name, runtime) = java_to_bedrock(&java_entry(
+            "minecraft:comparator|facing=south,mode=subtract,powered=false"),
+            0, false);
+        assert_eq!(name, "minecraft:unpowered_comparator");
+        assert_eq!(state_of(runtime, "minecraft:cardinal_direction"),
+                   Some(StateValue::Str("north".into())));
+        // Torch lean = Java wall facing, direct.
+        for (key, want_name) in [
+            ("minecraft:wall_torch|facing=east", "minecraft:torch"),
+            ("minecraft:soul_wall_torch|facing=east",
+             "minecraft:soul_torch"),
+            ("minecraft:redstone_wall_torch|facing=east,lit=true",
+             "minecraft:redstone_torch"),
+            ("minecraft:redstone_wall_torch|facing=east,lit=false",
+             "minecraft:unlit_redstone_torch"),
+        ] {
+            let (name, runtime) =
+                java_to_bedrock(&java_entry(key), 0, false);
+            assert_eq!(name, want_name, "{key}");
+            assert_eq!(state_of(runtime, "torch_facing_direction"),
+                       Some(StateValue::Str("east".into())), "{key}");
+        }
+        // Head rotation east/west not swapped.
+        for (rotation, face) in [(0, 3), (4, 4), (8, 2), (12, 5)] {
+            let key = format!(
+                "minecraft:creeper_head|rotation={rotation}");
+            let (name, runtime) =
+                java_to_bedrock(&java_entry(&key), 0, false);
+            assert_eq!(name, "minecraft:creeper_head");
+            assert_eq!(state_of(runtime, "facing_direction"),
+                       Some(StateValue::Int(face)), "{key}");
+        }
+        // Lit name splits: ore, lamp.
+        for (key, want) in [
+            ("minecraft:redstone_ore|lit=true",
+             "minecraft:lit_redstone_ore"),
+            ("minecraft:redstone_ore|lit=false",
+             "minecraft:redstone_ore"),
+            ("minecraft:deepslate_redstone_ore|lit=true",
+             "minecraft:lit_deepslate_redstone_ore"),
+            ("minecraft:redstone_lamp|lit=true",
+             "minecraft:lit_redstone_lamp"),
+        ] {
+            let (name, _runtime) =
+                java_to_bedrock(&java_entry(key), 0, false);
+            assert_eq!(name, want, "{key}");
+        }
+    }
+
+    #[test]
     fn loot_and_profession_tables() {
         assert_eq!(
             loot_table_for_template(
@@ -7035,10 +16333,11 @@ mod tests {
         assert_eq!(
             loot_table_for_structure("fortress", "chest"),
             Some("minecraft:chests/nether_bridge"));
+        // Roll-time definition is identity, never generic village.
         assert_eq!(
             loot_table_fallback(
                 "minecraft:chests/village/village_armorer"),
-            Some("village"));
+            Some("village_armorer"));
         for (block, profession) in [
             ("minecraft:blast_furnace", "armorer"),
             ("lit_smoker", "butcher"),
@@ -7062,6 +16361,488 @@ mod tests {
     }
 
     #[test]
+    fn bh_wave2_horizon_poi_live() {
+        // Every profession: Horizon-live classification of the
+        // canonical Bedrock job-site block round-trips, and
+        // PoiKind metadata is Horizon's own.
+        for profession in [
+            "armorer", "butcher", "cartographer", "cleric",
+            "farmer", "fisherman", "fletcher", "leatherworker",
+            "librarian", "mason", "shepherd", "toolsmith",
+            "weaponsmith",
+        ] {
+            let block = workstation_block_for_profession(profession)
+                .expect("canonical job-site block");
+            assert_eq!(profession_for_workstation_block(block),
+                       Some(profession), "{block}");
+            let kind = PoiKind::Job(profession);
+            assert_eq!(kind.id(), format!("minecraft:{profession}"));
+            assert_eq!(kind.max_tickets(), 1);
+            assert_eq!(kind.valid_range(), 1);
+            assert_eq!(PoiKind::from_horizon(kind.horizon().unwrap()),
+                       kind);
+        }
+        // Bedrock lit forms + cauldron variants classify live.
+        assert_eq!(profession_for_workstation_block("lit_blast_furnace"),
+                   Some("armorer"));
+        assert_eq!(profession_for_workstation_block("lava_cauldron"),
+                   Some("leatherworker"));
+        // Non-job POIs are not professions.
+        for block in ["bell", "beehive", "bee_nest", "lodestone",
+                      "lightning_rod", "stone"] {
+            assert_eq!(profession_for_workstation_block(block), None,
+                       "{block}");
+        }
+        // Non-village POIs: recorded, 0 tickets, Horizon ids.
+        for (block, id) in [
+            ("beehive", "minecraft:beehive"),
+            ("bee_nest", "minecraft:bee_nest"),
+            ("lightning_rod", "minecraft:lightning_rod"),
+            // Plan-2021: Bedrock 1.21.50 has no oxidised rod,
+            // so every variant is the plain rod POI -- and
+            // (below) records/converts under the plain name
+            // too, never its Java variant name.
+            ("exposed_lightning_rod", "minecraft:lightning_rod"),
+            ("weathered_lightning_rod", "minecraft:lightning_rod"),
+            ("oxidized_lightning_rod", "minecraft:lightning_rod"),
+            ("lodestone", "minecraft:lodestone"),
+            ("portal", "minecraft:nether_portal"),
+        ] {
+            let poi = horizon_poi_for_block(block, false)
+                .expect("Horizon POI");
+            let kind = PoiKind::from_horizon(poi);
+            assert_eq!(kind, PoiKind::Other(id), "{block}");
+            assert_eq!(kind.id(), id);
+            assert_eq!(kind.max_tickets(), 0, "{block}");
+            assert!(!kind.is_village());
+        }
+        // Plan-2021 collapse on every name path: POI record
+        // block, template conversion (facing kept, never the
+        // stone fallback), snap/`put` name resolution, and
+        // support shape all agree on the plain rod.
+        for variant in [
+            "exposed_lightning_rod", "weathered_lightning_rod",
+            "oxidized_lightning_rod", "waxed_lightning_rod",
+            "waxed_exposed_lightning_rod",
+            "waxed_weathered_lightning_rod",
+            "waxed_oxidized_lightning_rod",
+        ] {
+            assert_eq!(
+                poi_block_static(
+                    PoiKind::Other("minecraft:lightning_rod"),
+                    variant),
+                "minecraft:lightning_rod", "{variant}");
+            assert_eq!(java_name_map(variant).as_deref(),
+                       Some("lightning_rod"), "{variant}");
+            assert_eq!(
+                resolve_block_name(&format!("minecraft:{variant}")),
+                "minecraft:lightning_rod", "{variant}");
+            assert!(!support_solid(variant), "{variant}");
+            let key = format!(
+                "minecraft:{variant}|facing=east,powered=false,\
+                 waterlogged=false");
+            let (name, runtime) =
+                java_to_bedrock(&java_entry(&key), 0, false);
+            assert_eq!(name, "minecraft:lightning_rod", "{key}");
+            assert_eq!(state_of(runtime, "facing_direction"),
+                       Some(StateValue::Int(5)), "{key}");
+            assert!(registry().by_hash.contains_key(&runtime),
+                    "{key} runtime not canonical");
+        }
+        assert!(!support_solid("lightning_rod"));
+        // A template oxidized rod records the plain-rod POI
+        // under the plain block name (the contradicting
+        // record name this lane fixes).
+        let mut rod_records =
+            StructureRecords::new("village", (0, 0));
+        record_template_block(
+            &mut rod_records, "village/plains/houses/plains_small_house_1",
+            &java_entry(
+                "minecraft:oxidized_lightning_rod|facing=up,\
+                 powered=false,waterlogged=false"),
+            "minecraft:lightning_rod", (4, 64, 1));
+        assert_eq!(rod_records.pois.len(), 1);
+        assert_eq!(rod_records.pois[0].kind,
+                   PoiKind::Other("minecraft:lightning_rod"));
+        assert_eq!(rod_records.pois[0].block,
+                   "minecraft:lightning_rod");
+        // Template records: beehive POI recorded, bed head is a
+        // home, bed foot and straw bed head are not.
+        let mut records = StructureRecords::new("village", (0, 0));
+        record_template_block(
+            &mut records, "village/plains/houses/plains_small_house_1",
+            &java_entry("minecraft:beehive|facing=south,honey_level=0"),
+            "minecraft:beehive", (1, 64, 1));
+        record_template_block(
+            &mut records, "village/plains/houses/plains_small_house_1",
+            &java_entry(
+                "minecraft:red_bed|facing=north,occupied=false,part=head"),
+            "minecraft:bed", (2, 64, 1));
+        record_template_block(
+            &mut records, "village/plains/houses/plains_small_house_1",
+            &java_entry(
+                "minecraft:red_bed|facing=north,occupied=false,part=foot"),
+            "minecraft:bed", (2, 64, 2));
+        record_template_block(
+            &mut records, "village/plains/houses/plains_small_house_1",
+            &java_entry(
+                "minecraft:straw_bed|facing=north,occupied=false,part=head"),
+            "minecraft:bed", (3, 64, 1));
+        let kinds: Vec<PoiKind> =
+            records.pois.iter().map(|p| p.kind).collect();
+        assert_eq!(kinds, vec![
+            PoiKind::Other("minecraft:beehive"), PoiKind::Home]);
+        assert_eq!(records.pois[1].color, Some("red"));
+    }
+
+    #[test]
+    fn weighted_loot_walks_delegate_to_live48() {
+        // roll_weighted via live48::weighted: zero-weight
+        // entries never pick, empty table is the empty stack
+        // (was a panic), and the pick is deterministic.
+        let table = [(0, "minecraft:air", 1, 1, 0),
+                     (1, "minecraft:apple", 2, 2, 0)];
+        for seed in 0..32u64 {
+            let mut rng = PyRandom::new(seed);
+            assert_eq!(roll_weighted(&mut rng, &table),
+                       ("minecraft:apple", 2, 0));
+        }
+        let mut rng = PyRandom::new(7);
+        assert_eq!(roll_weighted(&mut rng, &[]), ("", 0, 0));
+    }
+
+    #[test]
+    fn loot_real_ids_identity_and_roll() {
+        // Emitter coverage: every template/structure branch
+        // result is in the contract list (supervisor 3.2).
+        let mut emitted: Vec<&'static str> = Vec::new();
+        for template in [
+            "village/plains/houses/plains_armorer_house_1",
+            "village/desert/houses/desert_small_house_1",
+            "village/desert/houses/desert_fisher_1",
+            "village/plains/houses/plains_library_1",
+            "shipwreck/with_mast", "shipwreck/treasure",
+            "underwater_ruin/big_1", "underwater_ruin/small_1",
+            "igloo/top", "ruined_portal/portal_1",
+            "pillager_outpost/watchtower", "woodland_mansion/1x1_a1",
+            "ancient_city/city_center_1",
+            "ancient_city/structures/ice_box_1",
+            "bastion/treasure/bases/lava_basin",
+            "bastion/bridge/starting_pieces/entrance",
+            "bastion/hoglin_stable/stairs/stairs_0_1",
+            "bastion/units/air_base", "end_city/ship",
+            "stronghold/library", "stronghold/corridor",
+            "stronghold/crossing", "mineshaft/corridor",
+            "dungeon", "fortress/bridge",
+            "trial_chambers/corridor/atrium_1",
+            "trial_chambers/supply", "trial_chambers/reward_rare",
+            "trial_chambers/reward_ominous_common",
+            "trial_chambers/reward_unique",
+        ] {
+            emitted.push(loot_table_for_template(template, "chest")
+                .unwrap_or_else(|| panic!("table for {template}")));
+        }
+        for structure in [
+            "desert_temple", "jungle_temple", "pillager_outpost",
+            "woodland_mansion", "ocean_ruin", "shipwreck", "igloo",
+            "ruined_portal", "ancient_city", "mineshaft",
+            "stronghold", "dungeon", "fortress", "bastion",
+            "end_city", "village", "village_desert",
+            "village_savanna", "village_snowy", "village_taiga",
+            "buried_treasure", "trial_chambers",
+        ] {
+            emitted.push(loot_table_for_structure(structure, "chest")
+                .unwrap_or_else(|| panic!("table for {structure}")));
+        }
+        emitted.push(loot_table_for_structure(
+            "jungle_temple", "dispenser").unwrap());
+        emitted.push(loot_table_for_structure(
+            "trial_chambers", "dispenser").unwrap());
+        emitted.push(loot_table_for_template(
+            "trial_chambers/corridor/dispenser_1", "dispenser")
+            .unwrap());
+        emitted.push(loot_table_for_template(
+            "trail_ruins/buildings/group_1", "suspicious_gravel")
+            .unwrap());
+        emitted.push(loot_table_for_structure(
+            "trail_ruins", "suspicious_gravel").unwrap());
+        for id in &emitted {
+            assert!(ALL_EMITTED_LOOT_IDS.contains(id), "{id}");
+        }
+        // Trail ruins: archaeology kind, never a chest table;
+        // a chest block there gets no invented table.
+        assert_eq!(loot_table_for_structure("trail_ruins", "chest"),
+                   None);
+        // Scan path stores real supply/chamber ids.
+        assert_eq!(loot_table_for_structure("trial_chambers", "chest"),
+                   Some("minecraft:chests/trial_chambers/supply"));
+        assert_eq!(
+            loot_table_for_structure("trial_chambers", "dispenser"),
+            Some("minecraft:dispensers/trial_chambers/chamber"));
+        assert_eq!(
+            loot_table_for_structure("buried_treasure", "chest"),
+            Some("minecraft:chests/buried_treasure"));
+
+        // Every emitted id: stored = real id (no collapse),
+        // definition resolves, roll non-empty for 64 seeds,
+        // archaeology exactly one stack.
+        for id in ALL_EMITTED_LOOT_IDS {
+            let arch = id.starts_with("minecraft:archaeology/");
+            let rec = LootRecord::new(
+                (0, 0, 0),
+                if arch { "minecraft:suspicious_gravel" }
+                else { "minecraft:chest" },
+                id, "test");
+            assert_eq!(rec.stored_table(), *id);
+            assert_eq!(rec.fallback_table(), Some(*id),
+                       "assignment must store real id: {id}");
+            assert!(rec.definition_key().is_some(), "{id}");
+            for seed in 0..64 {
+                let loot = roll_real_loot_table(id, seed)
+                    .unwrap_or_else(|| panic!("roll {id}"));
+                assert!(!loot.is_empty(), "{id} seed {seed}");
+                if arch {
+                    assert_eq!(loot.len(), 1, "{id}");
+                }
+            }
+        }
+        // No generic collapse for defect/village tables.
+        for (id, key) in [
+            ("minecraft:chests/buried_treasure", "buried_treasure"),
+            ("minecraft:chests/woodland_mansion", "woodland_mansion"),
+            ("minecraft:chests/village/village_weaponsmith",
+             "village_weaponsmith"),
+            ("minecraft:chests/village/village_library",
+             "village_plains_house"), // dagger interim only
+            ("minecraft:dispensers/trial_chamber/ranged",
+             "trial_chambers/chamber"), // legacy stored id
+        ] {
+            assert_eq!(loot_definition_key(id), Some(key), "{id}");
+        }
+        assert_eq!(loot_definition_key(
+            "minecraft:chests/does_not_exist"), None);
+        assert!(roll_real_loot_table(
+            "minecraft:chests/does_not_exist", 1).is_none());
+
+        // Guarantees + pool-shape bounds (spec 7.3/3.4).
+        for seed in 0..256 {
+            let bt = roll_real_loot_table(
+                "minecraft:chests/buried_treasure", seed).unwrap();
+            assert!((6..=13).contains(&bt.len()), "{}", bt.len());
+            assert!(bt.iter().any(
+                |s| s.item == "minecraft:heart_of_the_sea"));
+            let ig = roll_real_loot_table(
+                "minecraft:chests/igloo_chest", seed).unwrap();
+            assert!(ig.iter().any(
+                |s| s.item == "minecraft:golden_apple"));
+            let out = roll_real_loot_table(
+                "minecraft:chests/pillager_outpost", seed).unwrap();
+            assert!(out.len() >= 5, "{}", out.len());
+            let man = roll_real_loot_table(
+                "minecraft:chests/woodland_mansion", seed).unwrap();
+            assert!(man.len() >= 5, "{}", man.len());
+        }
+        // Trail common/rare disjoint signatures.
+        let rare_items: Vec<&str> = loot_table_def("trail_ruins_rare")
+            .unwrap().pools[0].entries.iter().map(|e| e.item)
+            .collect();
+        for seed in 0..256 {
+            let c = roll_real_loot_table(
+                "minecraft:archaeology/trail_ruins_common", seed)
+                .unwrap();
+            assert!(!rare_items.contains(&c[0].item), "{:?}", c);
+        }
+        // Village distinctness: compass only cartographer,
+        // iron_sword only weaponsmith (over the definitions).
+        let has = |table: &str, item: &str| {
+            loot_table_def(table).unwrap().pools.iter()
+                .flat_map(|p| p.entries.iter())
+                .any(|e| e.item == item)
+        };
+        assert!(has("village_cartographer", "minecraft:compass"));
+        assert!(!has("village_weaponsmith", "minecraft:compass"));
+        assert!(has("village_weaponsmith", "minecraft:iron_sword"));
+        assert!(!has("village_cartographer", "minecraft:iron_sword"));
+
+        // Registry validity + table shape for every definition.
+        let reg = registry();
+        for def in REAL_LOOT_TABLES {
+            for pool in def.pools {
+                assert!(pool.rolls.1 >= pool.rolls.0
+                        && pool.rolls.1 > 0, "{}", def.name);
+                for e in pool.entries {
+                    assert!(e.weight >= 1, "{}", def.name);
+                    assert!(e.count.0 >= 1
+                            && e.count.1 >= e.count.0,
+                            "{} {:?}", def.name, e);
+                    if e.item.is_empty() {
+                        continue;
+                    }
+                    if let Some(sub) = e.item.strip_prefix('@') {
+                        assert!(loot_table_def(sub).is_some(),
+                                "{} -> {sub}", def.name);
+                    } else {
+                        assert!(reg.item_by_name.contains_key(e.item),
+                                "{} item {}", def.name, e.item);
+                    }
+                }
+            }
+        }
+        // Determinism.
+        assert_eq!(
+            roll_real_loot_table("buried_treasure", 42),
+            roll_real_loot_table("buried_treasure", 42));
+        // Archaeology key namespace: unpoisoned + distinct from
+        // a container at the same cell, both survive finalize.
+        let mut records = StructureRecords::new("trail_ruins", (0, 0));
+        records.loot.push(LootRecord::new(
+            (1, 2, 3), "minecraft:suspicious_gravel",
+            "minecraft:archaeology/trail_ruins_rare", "t"));
+        records.loot.push(LootRecord::new(
+            (1, 2, 3), "minecraft:chest",
+            "minecraft:chests/simple_dungeon", "t"));
+        records.finalize();
+        assert_eq!(records.loot.len(), 2);
+        assert!(records.loot.iter().any(|l| l.is_archaeology()
+            && l.key.contains("/archaeology/")));
+        assert!(records.loot.iter().any(|l| !l.is_archaeology()
+            && l.key.contains("/loot/")));
+    }
+
+    #[test]
+    fn loot_map_damage_intent_carried() {
+        // Definition side: flag 4/8 can never again exist
+        // without the intent an adapter needs (Telegram
+        // 2060), and intent never exists without its flag.
+        let (mut maps, mut dmgs) = (0, 0);
+        for def in REAL_LOOT_TABLES {
+            for e in def.pools.iter()
+                .flat_map(|p| p.entries.iter())
+            {
+                assert_eq!(e.flags & LOOT_EXPLORATION_MAP != 0,
+                           e.map_target.is_some(),
+                           "{} {:?}", def.name, e);
+                assert_eq!(e.flags & LOOT_SET_DAMAGE != 0,
+                           e.damage_permille != (0, 0),
+                           "{} {:?}", def.name, e);
+                if e.map_target.is_some() { maps += 1; }
+                if e.damage_permille != (0, 0) {
+                    dmgs += 1;
+                    let (lo, hi) = e.damage_permille;
+                    assert!(0 < lo && lo <= hi && hi <= 1000,
+                            "{} {:?}", def.name, e);
+                }
+            }
+        }
+        // Underwater ruin big+small maps; trial shield +
+        // supply stone pickaxe (spec ranges x1000).
+        assert_eq!((maps, dmgs), (2, 2));
+        // Roll side, guaranteed picks via single-entry
+        // definitions: intent present, in range,
+        // deterministic, destination unresolved (never
+        // invented without world access).
+        // `const`, not `let`: pools/entries are `&'static`,
+        // so the nested array literals must be promoted in
+        // a const context (as in `REAL_LOOT_TABLES`); as
+        // `let` temporaries they drop while borrowed.
+        const DMG_DEF: LootTableDef = LootTableDef {
+            name: "test_dmg",
+            pools: &[LootPoolDef {
+                rolls: (1, 1),
+                entries: &[le_dmg(1, "minecraft:shield",
+                                   500, 1000)],
+            }],
+        };
+        const MAP_DEF: LootTableDef = LootTableDef {
+            name: "test_map",
+            pools: &[LootPoolDef {
+                rolls: (1, 1),
+                entries: &[le_map(
+                    1, "minecraft:empty_map",
+                    LootMapTarget::BuriedTreasure)],
+            }],
+        };
+        for seed in 0..64u64 {
+            let mut rng = PyRandom::new(seed);
+            let mut out = Vec::new();
+            roll_loot_def(&DMG_DEF, &mut rng, &mut out, 0);
+            assert_eq!(out.len(), 1);
+            let d = out[0].damage.expect("damage intent");
+            assert!((500..=1000)
+                        .contains(&d.remaining_permille));
+            assert!(out[0].map.is_none());
+            assert!(out[0].has_unmaterialised_intent());
+            let mut rng = PyRandom::new(seed);
+            let mut again = Vec::new();
+            roll_loot_def(&DMG_DEF, &mut rng, &mut again, 0);
+            assert_eq!(out, again, "deterministic damage");
+            let mut rng = PyRandom::new(seed);
+            let mut out = Vec::new();
+            roll_loot_def(&MAP_DEF, &mut rng, &mut out, 0);
+            let m = out[0].map.expect("map intent");
+            assert_eq!(m.target,
+                       LootMapTarget::BuriedTreasure);
+            assert_eq!(m.destination, None);
+            assert!(out[0].damage.is_none());
+            // Caller-side resolution stamps, never invents.
+            let resolved = out[0].with_map_destination(12, -34);
+            assert_eq!(resolved.map.unwrap().destination,
+                       Some((12, -34)));
+        }
+        // Real tables: every flagged roll carries intent,
+        // every unflagged roll carries none.
+        for (table, flag) in [
+            ("trial_chambers/reward_rare", LOOT_SET_DAMAGE),
+            ("trial_chambers/supply", LOOT_SET_DAMAGE),
+            ("underwater_ruin_big", LOOT_EXPLORATION_MAP),
+            ("underwater_ruin_small", LOOT_EXPLORATION_MAP),
+        ] {
+            for seed in 0..256 {
+                for r in roll_real_loot_table(table, seed)
+                    .unwrap()
+                {
+                    assert_eq!(r.flags & flag != 0,
+                               if flag == LOOT_SET_DAMAGE {
+                                   r.damage.is_some()
+                               } else {
+                                   r.map.is_some()
+                               },
+                               "{table} {seed} {r:?}");
+                }
+            }
+        }
+        // Conversion + plain constructor (compile seam).
+        let mut r = RolledLoot::plain("minecraft:shield", 1, 0);
+        assert!(!r.has_unmaterialised_intent());
+        assert_eq!(r.damage_points(336), None);
+        assert_eq!(r.with_map_destination(1, 2), r);
+        r.damage = Some(LootDamage {
+            remaining_permille: 500 });
+        assert_eq!(r.damage_points(336), Some(168));
+        r.damage = Some(LootDamage {
+            remaining_permille: 1000 });
+        assert_eq!(r.damage_points(336), Some(0));
+        r.damage = Some(LootDamage {
+            remaining_permille: 0 });
+        // Never a broken item: at least 1 durability left.
+        assert_eq!(r.damage_points(336), Some(335));
+        assert_eq!(r.damage_points(0), None);
+    }
+
+    #[test]
+    fn bh_wave2_village_type_for_biome() {
+        assert_eq!(village_type_for_biome(BIOME_SAVANNA_PLATEAU),
+                   "savanna");
+        assert_eq!(village_type_for_biome(BIOME_SAVANNA), "savanna");
+        assert_eq!(village_type_for_biome(BIOME_DESERT), "desert");
+        assert_eq!(village_type_for_biome(BIOME_TAIGA), "taiga");
+        assert_eq!(village_type_for_biome(BIOME_SNOWY_PLAINS), "snowy");
+        assert_eq!(village_type_for_biome(BIOME_MEADOW), "plains");
+        assert_eq!(village_type_for_biome(BIOME_SUNFLOWER_PLAINS),
+                   "plains");
+    }
+
+    #[test]
     fn village_pools_have_terminators_everywhere() {
         for vtype in ["plains", "desert", "savanna", "taiga", "snowy"] {
             let pools = village_pools(vtype);
@@ -7071,6 +16852,1092 @@ mod tests {
                         "{} {} empty", vtype, pool);
             }
         }
+    }
+
+    #[test]
+    fn edge_connectors_step_outside_every_rotation() {
+        // Now pins jigsaw's connectors directly (the local
+        // flush duplicate retired onto them).
+        // Regression: even-sized pieces rotated 180 degrees
+        // stepped INSIDE the parent box with the old
+        // (size - 1) / 2 east/south offsets, so assemble
+        // treated exterior village connectors as nested and
+        // placed 1x1 terminators overlapping the street.
+        // For every size/rotation the stepped target must
+        // lie outside the piece footprint (centre convention:
+        // min = -size_rot / 2, max exclusive = min + size_rot;
+        // offset rotation (x, z) -> (-z, x) per quarter turn,
+        // as pinned by jigsaw's transform test).
+        for w in 1..=21 {
+            for d in 1..=21 {
+                for conn in crate::jigsaw::edge_connectors("s", "t", w, d) {
+                    for rot in 0..4 {
+                        let (mut ox, mut oz) =
+                            (conn.offset.0, conn.offset.2);
+                        for _ in 0..rot {
+                            (ox, oz) = (-oz, ox);
+                        }
+                        let (rw, rd) =
+                            if rot % 2 == 0 { (w, d) } else { (d, w) };
+                        let (dx, _dy, dz) =
+                            conn.dir.rotated(rot).vec();
+                        let (tx, tz) = (ox + dx, oz + dz);
+                        let inside = tx >= -rw / 2
+                            && tx < -rw / 2 + rw
+                            && tz >= -rd / 2
+                            && tz < -rd / 2 + rd;
+                        assert!(!inside,
+                                "{w}x{d} {:?} rot {rot} steps \
+                                 inside at ({tx}, {tz})",
+                                conn.dir);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn place_opts_processors_beyond_two_reach_the_stamper() {
+        use crate::jigsaw::Processor;
+        // Whole list preserved, in order, past the old 2 slots;
+        // a second with_processors replaces, never merges.
+        let list = [Processor::Gravity, Processor::Mossify(0.2),
+                    Processor::BlockAge(0.3), Processor::SeaLevelCap,
+                    Processor::BlockRot(0.9)];
+        let opts = PlaceOpts::rot(1).with_processors(&list);
+        assert_eq!(opts.processors, list);
+        let opts = opts.with_processors(&list[..1]);
+        assert_eq!(opts.processors, list[..1]);
+        // Stamper effect of the THIRD processor: SeaLevelCap
+        // above sea level clips every non-air block. With the
+        // old 2-slot array it was dropped and the igloo
+        // stamped in full, exactly like the 2-processor
+        // control.
+        let bounds = (-20, -20, 20, 20);
+        let mut control = Overlay::default();
+        place_template(&mut control, bounds, "igloo/top", 0,
+                       SEA_LEVEL + 10, 0,
+                       PlaceOpts::rot(0).skip_air()
+                           .with_processors(&[Processor::Nop,
+                                               Processor::Nop]),
+                       None);
+        assert!(!control.is_empty());
+        let mut capped = Overlay::default();
+        let placed = place_template(
+            &mut capped, bounds, "igloo/top", 0, SEA_LEVEL + 10, 0,
+            PlaceOpts::rot(0).skip_air()
+                .with_processors(&[Processor::Nop, Processor::Nop,
+                                    Processor::SeaLevelCap]),
+            None);
+        assert_eq!(placed, 0);
+        assert!(capped.is_empty(), "{capped:?}");
+    }
+
+
+    #[test]
+    fn horizon_processors_reach_the_stamper() {
+        use crate::jigsaw::Processor;
+        const SEA: &[Processor] = &[Processor::SeaLevelCap];
+        const SEA_REF: &[&[Processor]] = &[SEA];
+        const GRAV: &[Processor] =
+            &[Processor::GravityOffset(-2)];
+        const GRAV_REF: &[&[Processor]] = &[GRAV];
+        const MOSS: &[Processor] = &[Processor::Mossify(1.0)];
+        const DISCARD: &[Processor] =
+            &[Processor::DiscardInput];
+        let bounds = (-20, -20, 20, 20);
+        let count_name = |ov: &Overlay, want: &str| {
+            ov.values().filter(|rt| {
+                registry().by_hash.get(rt)
+                    .is_some_and(|(n, _)| n == want)
+            }).count()
+        };
+        // Control: igloo stamps snow above sea level.
+        let mut control = Overlay::default();
+        place_template(&mut control, bounds, "igloo/top", 0,
+                       SEA_LEVEL + 10, 0,
+                       PlaceOpts::rot(0).skip_air(), None);
+        assert!(count_name(&control, "minecraft:snow") > 0);
+
+        // DiscardInput: world block stays, nothing stamps
+        // (template air included).
+        let mut ov = Overlay::default();
+        let placed = place_template(
+            &mut ov, bounds, "igloo/top", 0, SEA_LEVEL + 10, 0,
+            PlaceOpts::rot(0)
+                .with_processors(&[Processor::DiscardInput]),
+            None);
+        assert_eq!(placed, 0);
+        assert!(ov.is_empty());
+
+        // SeaLevelCap nested in Reference still clips (the
+        // old top-level-only scan missed it).
+        let mut ov = Overlay::default();
+        let placed = place_template(
+            &mut ov, bounds, "igloo/top", 0, SEA_LEVEL + 10, 0,
+            PlaceOpts::rot(0).skip_air().with_processors(
+                &[Processor::Reference(SEA_REF)]),
+            None);
+        assert_eq!(placed, 0);
+
+        // Condition branch: only snow is sea-capped, the
+        // rest of the igloo still stamps.
+        let mut ov = Overlay::default();
+        let placed = place_template(
+            &mut ov, bounds, "igloo/top", 0, SEA_LEVEL + 10, 0,
+            PlaceOpts::rot(0).skip_air().with_processors(
+                &[Processor::Condition {
+                    block: "snow",
+                    then: SEA,
+                    otherwise: &[],
+                }]),
+            None);
+        assert!(placed > 0);
+        assert_eq!(count_name(&ov, "minecraft:snow"), 0);
+
+        // BlockRotSet: only the rottable set decays.
+        let mut ov = Overlay::default();
+        place_template(
+            &mut ov, bounds, "igloo/top", 0, SEA_LEVEL + 10, 0,
+            PlaceOpts::rot(0).skip_air().with_processors(
+                &[Processor::BlockRotSet {
+                    rottable: &["snow"], integrity: 0.0 }]),
+            None);
+        assert!(count_name(&ov, "minecraft:snow")
+                < count_name(&control, "minecraft:snow"));
+        assert!(ov.len() > count_name(&ov, "minecraft:snow"));
+
+        // FloodAir outcome + gravity offset through
+        // composites (unit level: template air entries are
+        // sparse, so the stamper path is pinned here).
+        let ctx = crate::jigsaw::ProcessorContext::default();
+        assert_eq!(
+            processor_outcome("minecraft:air", None,
+                              SEA_LEVEL - 5,
+                              &[Processor::FloodAir], 0.5, &ctx)
+                .as_deref(),
+            Some("minecraft:water"));
+        assert_eq!(
+            processor_outcome("minecraft:air", None,
+                              SEA_LEVEL + 5,
+                              &[Processor::FloodAir], 0.5, &ctx)
+                .as_deref(),
+            Some("minecraft:air"));
+        assert_eq!(
+            crate::jigsaw::gravity_offset_for_capped_stopping(
+                "minecraft:sand",
+                &[Processor::Reference(GRAV_REF)]),
+            Some(-2));
+        // Capped delegates do not leak into the per-block
+        // pass: outcome ignores them, collect_capped finds
+        // them for the post-pass.
+        let capped = [Processor::Capped {
+            limit: 3, delegate: DISCARD }];
+        assert_eq!(
+            processor_outcome("minecraft:stone", None, 64,
+                              &capped, 0.5, &ctx).as_deref(),
+            Some("minecraft:stone"));
+        let mut found = Vec::new();
+        crate::jigsaw::collect_capped(&capped, &mut found);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].limit, 3);
+
+        // Capped post-pass in the stamper: at most `limit`
+        // blocks mossify, however many could. (The template
+        // already carries some mossy bricks; the cap counts
+        // CHANGED blocks, so compare against the control.)
+        let mossy_of = |ov: &Overlay| ov.values().filter(|rt| {
+            registry().by_hash.get(rt)
+                .is_some_and(|(n, _)| n.contains("mossy"))
+        }).count();
+        let mut control = Overlay::default();
+        place_template(
+            &mut control, (-30, -30, 30, 30),
+            "stronghold/corridor", 0, 64, 0,
+            PlaceOpts::rot(0).skip_air(), None);
+        let mut ov = Overlay::default();
+        place_template(
+            &mut ov, (-30, -30, 30, 30), "stronghold/corridor",
+            0, 64, 0,
+            PlaceOpts::rot(0).skip_air().with_processors(
+                &[Processor::Capped {
+                    limit: 3, delegate: MOSS }]),
+            None);
+        let mossy = mossy_of(&ov);
+        assert_eq!(mossy, mossy_of(&control) + 3,
+                   "capped mossify changed {}",
+                   mossy - mossy_of(&control));
+        // Uncapped mossify changes strictly more (the cap
+        // is what held it to 3, not the template).
+        let mut ov = Overlay::default();
+        place_template(
+            &mut ov, (-30, -30, 30, 30), "stronghold/corridor",
+            0, 64, 0,
+            PlaceOpts::rot(0).skip_air()
+                .with_processors(&[Processor::Mossify(1.0)]),
+            None);
+        let mossy_all = mossy_of(&ov);
+        assert!(mossy_all > mossy,
+                "uncapped mossy {mossy_all} vs capped {mossy}");
+
+        // Capped block_rot must not leak into the per-block
+        // pass: outcome keeps the block (jigsaw
+        // `block_rot_keeps` recurses into capped delegates
+        // and rotted everything), and the stamper removes
+        // at most the cap (plus any attachments orphaned by
+        // a removed support), never the whole piece.
+        const ROT: &[Processor] = &[Processor::BlockRot(0.0)];
+        let capped_rot = [Processor::Capped {
+            limit: 3, delegate: ROT }];
+        assert_eq!(
+            processor_outcome("minecraft:stone", None, 64,
+                              &capped_rot, 0.5, &ctx).as_deref(),
+            Some("minecraft:stone"));
+        let mut control = Overlay::default();
+        let control_placed = place_template(
+            &mut control, (-30, -30, 30, 30),
+            "stronghold/corridor", 0, 64, 0,
+            PlaceOpts::rot(0).skip_air(), None);
+        let mut ov = Overlay::default();
+        let placed = place_template(
+            &mut ov, (-30, -30, 30, 30), "stronghold/corridor",
+            0, 64, 0,
+            PlaceOpts::rot(0).skip_air()
+                .with_processors(&capped_rot),
+            None);
+        assert!(placed < control_placed,
+                "capped rot removed nothing");
+        assert!(placed > control_placed / 2,
+                "capped rot leaked: {placed} of \
+                 {control_placed} left");
+
+        // Capped nested in Condition / ApplyRandom runs its
+        // post-pass (the old collector only looked through
+        // Reference and dropped both on the floor).
+        const CAPPED_MOSS: &[Processor] = &[Processor::Capped {
+            limit: 2, delegate: MOSS }];
+        const RANDOM_MOSS: &[(i32, &[Processor])] =
+            &[(1, CAPPED_MOSS)];
+        for procs in [
+            vec![Processor::Condition {
+                block: "stone_bricks",
+                then: CAPPED_MOSS,
+                otherwise: &[],
+            }],
+            vec![Processor::ApplyRandom(RANDOM_MOSS)],
+        ] {
+            let mut ov = Overlay::default();
+            place_template(
+                &mut ov, (-30, -30, 30, 30),
+                "stronghold/corridor", 0, 64, 0,
+                PlaceOpts::rot(0).skip_air()
+                    .with_processors(&procs),
+                None);
+            assert_eq!(mossy_of(&ov), mossy_of(&control) + 2,
+                       "nested capped mossify: {procs:?}");
+        }
+        // Condition guard: a capped in the branch no block
+        // selects changes nothing.
+        let mut ov = Overlay::default();
+        place_template(
+            &mut ov, (-30, -30, 30, 30), "stronghold/corridor",
+            0, 64, 0,
+            PlaceOpts::rot(0).skip_air().with_processors(
+                &[Processor::Condition {
+                    block: "bedrock",
+                    then: CAPPED_MOSS,
+                    otherwise: &[],
+                }]),
+            None);
+        assert_eq!(mossy_of(&ov), mossy_of(&control));
+
+        // Gravity delegate inside Capped settles falling
+        // blocks (and the column map exists for it): loose
+        // sand/gravel stamped high above the terrain ends
+        // up lower than the no-processor control.
+        const GRAVITY: &[Processor] = &[Processor::Gravity];
+        let falling_min_y = |ov: &Overlay| {
+            ov.iter().filter(|(_, rt)| {
+                registry().by_hash.get(rt).is_some_and(|(n, _)| {
+                    crate::jigsaw::gravity_affected(n)
+                })
+            }).map(|(pos, _)| pos.1).min()
+        };
+        let mut control = Overlay::default();
+        let mut gen = Gen::new(WORLD_SEED);
+        place_template(
+            &mut control, (-30, -30, 30, 30),
+            "ruined_portal/portal_1", 0, 120, 0,
+            PlaceOpts::rot(0).skip_air(), Some(&mut gen));
+        let mut ov = Overlay::default();
+        let mut gen = Gen::new(WORLD_SEED);
+        place_template(
+            &mut ov, (-30, -30, 30, 30),
+            "ruined_portal/portal_1", 0, 120, 0,
+            PlaceOpts::rot(0).skip_air().with_processors(
+                &[Processor::Capped {
+                    limit: 1000, delegate: GRAVITY }]),
+            Some(&mut gen));
+        assert!(falling_min_y(&control).is_some(),
+                "portal template carries falling blocks");
+        assert!(falling_min_y(&ov) < falling_min_y(&control),
+                "capped gravity settled nothing: {:?} vs {:?}",
+                falling_min_y(&ov), falling_min_y(&control));
+    }
+
+    #[test]
+    fn capped_stopping_rot_gravity_adoption_agrees_and_diverges() {
+        use crate::jigsaw::Processor;
+        // The local rot/gravity walks are retired onto
+        // jigsaw's name-aware capped-stopping helpers.
+        // Agreement: without `Capped` (rot) and without
+        // `Capped`/`Condition` (gravity), the adopted
+        // helpers and the older whole-list jigsaw helpers
+        // decide alike.
+        const ROT: &[Processor] = &[Processor::BlockRot(0.5)];
+        const ROT_SET: &[Processor] = &[Processor::BlockRotSet {
+            rottable: &["snow", "minecraft:ice"],
+            integrity: 0.5 }];
+        const ROT_REF: &[&[Processor]] = &[ROT, ROT_SET];
+        const ROT_RANDOM: &[(i32, &[Processor])] =
+            &[(1, ROT), (1, ROT_SET)];
+        const ROT_COND: &[Processor] = &[Processor::Condition {
+            block: "snow", then: ROT, otherwise: ROT_SET }];
+        let rot_cases: [&[Processor]; 6] = [
+            ROT, ROT_SET, ROT_COND,
+            &[Processor::Reference(ROT_REF)],
+            &[Processor::ApplyRandom(ROT_RANDOM)],
+            &[Processor::Nop, Processor::Mossify(0.2)],
+        ];
+        for procs in rot_cases {
+            for name in ["minecraft:snow", "minecraft:ice",
+                         "minecraft:stone"] {
+                for roll in [0.0, 0.5, 0.9] {
+                    assert_eq!(
+                        crate::jigsaw::
+                            block_rot_keeps_capped_stopping(
+                                name, procs, roll),
+                        crate::jigsaw::block_rot_keeps(
+                            name, procs, roll),
+                        "{name} {procs:?} roll {roll}");
+                }
+            }
+        }
+        const GRAV: &[Processor] =
+            &[Processor::GravityOffset(-2)];
+        const GRAV_REF: &[&[Processor]] = &[GRAV];
+        const GRAV_RANDOM: &[(i32, &[Processor])] = &[(1, GRAV)];
+        let grav_cases: [&[Processor]; 5] = [
+            GRAV,
+            &[Processor::Gravity],
+            &[Processor::Reference(GRAV_REF)],
+            &[Processor::ApplyRandom(GRAV_RANDOM)],
+            &[Processor::Nop],
+        ];
+        for procs in grav_cases {
+            assert_eq!(
+                crate::jigsaw::
+                    gravity_offset_for_capped_stopping(
+                        "minecraft:sand", procs),
+                crate::jigsaw::gravity_offset(procs),
+                "{procs:?}");
+        }
+        // Deliberate divergence 1: `Capped` stops both
+        // adopted walks (the capped post-pass owns the
+        // delegate under its cap); the older whole-list
+        // helpers recurse into it.
+        const ROT0: &[Processor] = &[Processor::BlockRot(0.0)];
+        let capped_rot = [Processor::Capped {
+            limit: 3, delegate: ROT0 }];
+        assert!(crate::jigsaw::block_rot_keeps_capped_stopping(
+            "minecraft:stone", &capped_rot, 0.9));
+        assert!(!crate::jigsaw::block_rot_keeps(
+            "minecraft:stone", &capped_rot, 0.9));
+        let capped_grav = [Processor::Capped {
+            limit: 3, delegate: GRAV }];
+        assert_eq!(crate::jigsaw::
+            gravity_offset_for_capped_stopping(
+                "minecraft:sand", &capped_grav), None);
+        assert_eq!(crate::jigsaw::gravity_offset(&capped_grav),
+                   Some(-2));
+        // Deliberate divergence 2: gravity follows the
+        // `Condition` branch the block name selects; the
+        // older name-less helper checks both branches.
+        let cond_grav = [Processor::Condition {
+            block: "sand", then: &[], otherwise: GRAV }];
+        assert_eq!(crate::jigsaw::
+            gravity_offset_for_capped_stopping(
+                "minecraft:sand", &cond_grav), None);
+        assert_eq!(crate::jigsaw::
+            gravity_offset_for_capped_stopping(
+                "minecraft:gravel", &cond_grav), Some(-2));
+        assert_eq!(crate::jigsaw::gravity_offset(&cond_grav),
+                   Some(-2));
+        // Stamper traversal policy the adoption must keep:
+        // `Condition` selection is namespace-insensitive
+        // (the deleted walks' short-name test), gravity
+        // search continues past a selected branch with no
+        // gravity, and rot/gravity outside a `Capped`
+        // still apply / are still found.
+        let ns_cond = [Processor::Condition {
+            block: "foo:sand", then: GRAV, otherwise: &[] }];
+        assert_eq!(crate::jigsaw::
+            gravity_offset_for_capped_stopping(
+                "minecraft:sand", &ns_cond), Some(-2));
+        let cond_then_grav = [
+            Processor::Condition {
+                block: "sand", then: &[], otherwise: &[] },
+            Processor::GravityOffset(3)];
+        assert_eq!(crate::jigsaw::
+            gravity_offset_for_capped_stopping(
+                "minecraft:sand", &cond_then_grav), Some(3));
+        let capped_then_grav = [
+            Processor::Capped { limit: 3, delegate: GRAV },
+            Processor::GravityOffset(3)];
+        assert_eq!(crate::jigsaw::
+            gravity_offset_for_capped_stopping(
+                "minecraft:sand", &capped_then_grav), Some(3));
+        let capped_then_rot = [
+            Processor::Capped { limit: 3, delegate: ROT },
+            Processor::BlockRot(0.0)];
+        assert!(!crate::jigsaw::
+            block_rot_keeps_capped_stopping(
+                "minecraft:stone", &capped_then_rot, 0.9));
+        // Processor-any adoption: the deleted local
+        // `processor_any` walk is now jigsaw
+        // `processor_any_capped_stopping` (name-first).
+        // Agreement: without `Capped`, its discard gate
+        // decides as the older whole-list
+        // `processor_discards` does.
+        const DISCARD: &[Processor] =
+            &[Processor::DiscardInput];
+        const DISCARD_REF: &[&[Processor]] = &[DISCARD];
+        const DISCARD_RANDOM: &[(i32, &[Processor])] =
+            &[(1, DISCARD)];
+        let discard_cases: [&[Processor]; 5] = [
+            DISCARD,
+            &[Processor::Reference(DISCARD_REF)],
+            &[Processor::ApplyRandom(DISCARD_RANDOM)],
+            &[Processor::Condition {
+                block: "sand", then: DISCARD,
+                otherwise: DISCARD }],
+            &[Processor::Nop],
+        ];
+        for procs in discard_cases {
+            assert_eq!(
+                crate::jigsaw::processor_any_capped_stopping(
+                    Some("minecraft:sand"), procs,
+                    &|p| matches!(p, Processor::DiscardInput)),
+                crate::jigsaw::processor_discards(procs),
+                "{procs:?}");
+        }
+        // Deliberate divergence: `Capped` stops the
+        // adopted walk (the capped post-pass owns the
+        // delegate under its cap); the older whole-list
+        // helpers recurse into it, so wiring those into
+        // the per-block pass would discard/ignore every
+        // block a capped delegate can reach.
+        let capped_discard = [Processor::Capped {
+            limit: 3, delegate: DISCARD }];
+        assert!(!crate::jigsaw::processor_any_capped_stopping(
+            Some("minecraft:sand"), &capped_discard,
+            &|p| matches!(p, Processor::DiscardInput)));
+        assert!(crate::jigsaw::
+            processor_discards(&capped_discard));
+        const IGNORE_SAND: &[Processor] =
+            &[Processor::BlockIgnore(&["minecraft:sand"])];
+        let capped_ignore = [Processor::Capped {
+            limit: 3, delegate: IGNORE_SAND }];
+        assert!(!crate::jigsaw::processor_any_capped_stopping(
+            Some("minecraft:sand"), &capped_ignore,
+            &|p| matches!(p, Processor::BlockIgnore(_))));
+        assert!(crate::jigsaw::processor_ignores(
+            "minecraft:sand", &capped_ignore));
+        // Stamper traversal policy the adoption must
+        // keep: `Condition` follows only the branch the
+        // name selects (namespace-insensitive), `None`
+        // searches both branches, `ApplyRandom` searches
+        // every branch, and a gate outside a `Capped`
+        // still applies.
+        let cond_discard = [Processor::Condition {
+            block: "foo:sand", then: DISCARD,
+            otherwise: &[] }];
+        assert!(crate::jigsaw::processor_any_capped_stopping(
+            Some("minecraft:sand"), &cond_discard,
+            &|p| matches!(p, Processor::DiscardInput)));
+        assert!(!crate::jigsaw::processor_any_capped_stopping(
+            Some("minecraft:gravel"), &cond_discard,
+            &|p| matches!(p, Processor::DiscardInput)));
+        assert!(crate::jigsaw::processor_any_capped_stopping(
+            None, &cond_discard,
+            &|p| matches!(p, Processor::DiscardInput)));
+        let capped_then_discard = [
+            Processor::Capped { limit: 3, delegate: &[] },
+            Processor::DiscardInput];
+        assert!(crate::jigsaw::processor_any_capped_stopping(
+            Some("minecraft:sand"), &capped_then_discard,
+            &|p| matches!(p, Processor::DiscardInput)));
+    }
+
+    #[test]
+    fn processor_any_gates_stop_at_capped_in_outcome() {
+        use crate::jigsaw::Processor;
+        // Stamper-boundary pin for the
+        // `processor_any_capped_stopping` adoption: every
+        // `processor_outcome` gate inside a `Capped`
+        // delegate must NOT apply in the per-block pass
+        // (the capped post-pass owns it under its cap;
+        // the older whole-list helpers recurse into
+        // `Capped` and would apply it to every block),
+        // the same gate uncapped must apply, and a gate
+        // after a `Capped` must still apply.
+        const IGNORE: &[Processor] =
+            &[Processor::BlockIgnore(&["minecraft:stone"])];
+        const PROTECT: &[Processor] =
+            &[Processor::ProtectedBlocks(&["minecraft:bedrock"])];
+        const DISCARD: &[Processor] =
+            &[Processor::DiscardInput];
+        const SEA: &[Processor] = &[Processor::SeaLevelCap];
+        const LAVA: &[Processor] =
+            &[Processor::LavaSubmerged];
+        const FLOOD: &[Processor] = &[Processor::FloodAir];
+        let ctx = crate::jigsaw::ProcessorContext::default();
+        // (template name, existing world block, wy, gate,
+        // outcome with the gate capped, outcome uncapped)
+        let cases: [(&str, Option<&str>, i32,
+                     &[Processor], Option<&str>,
+                     Option<&str>); 6] = [
+            ("minecraft:stone", None, SEA_LEVEL + 10,
+             IGNORE, Some("minecraft:stone"), None),
+            ("minecraft:stone", Some("minecraft:bedrock"),
+             SEA_LEVEL + 10, PROTECT,
+             Some("minecraft:stone"), None),
+            ("minecraft:stone", None, SEA_LEVEL + 10,
+             DISCARD, Some("minecraft:stone"), None),
+            ("minecraft:stone", None, SEA_LEVEL + 10,
+             SEA, Some("minecraft:stone"), None),
+            ("minecraft:oak_stairs", Some("minecraft:lava"),
+             SEA_LEVEL + 10, LAVA,
+             Some("minecraft:oak_stairs"),
+             Some("minecraft:lava")),
+            ("minecraft:air", None, SEA_LEVEL - 5,
+             FLOOD, Some("minecraft:air"),
+             Some("minecraft:water")),
+        ];
+        for (name, existing, wy, gate, capped, uncapped)
+            in cases
+        {
+            let inside = [Processor::Capped {
+                limit: 3, delegate: gate }];
+            assert_eq!(
+                processor_outcome(name, existing, wy,
+                                  &inside, 0.5, &ctx)
+                    .as_deref(),
+                capped, "capped gate leaked: {gate:?}");
+            assert_eq!(
+                processor_outcome(name, existing, wy,
+                                  gate, 0.5, &ctx).as_deref(),
+                uncapped, "uncapped gate lost: {gate:?}");
+            let after = [Processor::Capped {
+                             limit: 3, delegate: &[] },
+                         gate[0]];
+            assert_eq!(
+                processor_outcome(name, existing, wy,
+                                  &after, 0.5, &ctx).as_deref(),
+                uncapped, "gate after capped lost: {gate:?}");
+        }
+    }
+
+    #[test]
+    fn processor_gates_follow_the_evolving_name() {
+        use crate::jigsaw::Processor;
+        // Kill gates see the name the pipeline has
+        // evolved at each prefix, not only the template
+        // name: a rename INTO an ignored name or into
+        // a gate's `Condition` branch kills, a rename
+        // after the gate into the ignored name stamps,
+        // and a rename inside a `Capped` delegate does
+        // not leak into the per-block pass (the
+        // delegate outcome itself does kill).
+        let ctx = crate::jigsaw::ProcessorContext::default();
+        let out = |name: &str, existing: Option<&str>,
+                   wy: i32, procs: &[Processor]| {
+            processor_outcome(name, existing, wy, procs,
+                              0.9, &ctx)
+        };
+        const IGNORE_SAND: Processor =
+            Processor::BlockIgnore(&["minecraft:sand"]);
+        const INTO_IGNORE: &[Processor] = &[
+            Processor::SetBlock("minecraft:sand"),
+            IGNORE_SAND];
+        assert_eq!(out("minecraft:stone", None,
+                       SEA_LEVEL + 10, INTO_IGNORE), None);
+        let after_ignore = [
+            IGNORE_SAND,
+            Processor::SetBlock("minecraft:sand")];
+        assert_eq!(
+            out("minecraft:stone", None, SEA_LEVEL + 10,
+                &after_ignore).as_deref(),
+            Some("minecraft:sand"));
+        const DISCARD: &[Processor] =
+            &[Processor::DiscardInput];
+        let into_condition = [
+            Processor::SetBlock("minecraft:sand"),
+            Processor::Condition {
+                block: "sand", then: DISCARD,
+                otherwise: &[] }];
+        assert_eq!(out("minecraft:stone", None,
+                       SEA_LEVEL + 10, &into_condition),
+                   None);
+        // A rename AWAY before the `Condition` saves
+        // the block (sequential Horizon stamps the
+        // stone; the old suffix walk killed it on the
+        // entry name alone).
+        let away_condition = [
+            Processor::SetBlock("minecraft:stone"),
+            Processor::Condition {
+                block: "sand", then: DISCARD,
+                otherwise: &[] }];
+        assert_eq!(
+            out("minecraft:sand", None,
+                SEA_LEVEL + 10, &away_condition).as_deref(),
+            Some("minecraft:stone"));
+        // Rename away from an ignored name, and into
+        // then away again before the gate, both stamp.
+        let away_ignore = [
+            Processor::SetBlock("minecraft:stone"),
+            IGNORE_SAND];
+        assert_eq!(
+            out("minecraft:sand", None,
+                SEA_LEVEL + 10, &away_ignore).as_deref(),
+            Some("minecraft:stone"));
+        let into_then_away = [
+            Processor::SetBlock("minecraft:sand"),
+            Processor::SetBlock("minecraft:gravel"),
+            IGNORE_SAND];
+        assert_eq!(
+            out("minecraft:stone", None,
+                SEA_LEVEL + 10, &into_then_away).as_deref(),
+            Some("minecraft:gravel"));
+        // Kept over-approximations, pinned: a rename
+        // inside a container before a gate in the same
+        // container is judged with the container-entry
+        // name, and an `ApplyRandom` gate kills from
+        // any branch, drawn or not.
+        const AWAY_INNER: &[Processor] = &[
+            Processor::SetBlock("minecraft:stone"),
+            Processor::Condition {
+                block: "sand",
+                then: &[Processor::DiscardInput],
+                otherwise: &[] }];
+        const AWAY_REF: &[&[Processor]] = &[AWAY_INNER];
+        let away_reference =
+            [Processor::Reference(AWAY_REF)];
+        assert_eq!(out("minecraft:sand", None,
+                       SEA_LEVEL + 10, &away_reference),
+                   None);
+        const EMPTY: &[Processor] = &[];
+        const DISCARD_RANDOM: &[(i32, &[Processor])] =
+            &[(1, DISCARD), (1, EMPTY)];
+        let random_discard =
+            [Processor::ApplyRandom(DISCARD_RANDOM)];
+        assert_eq!(out("minecraft:stone", None,
+                       SEA_LEVEL + 10, &random_discard),
+                   None);
+        const PROTECT: &[Processor] =
+            &[Processor::ProtectedBlocks(
+                &["minecraft:bedrock"])];
+        let into_protect = [
+            Processor::SetBlock("minecraft:sand"),
+            Processor::Condition {
+                block: "sand", then: PROTECT,
+                otherwise: &[] }];
+        assert_eq!(out("minecraft:stone",
+                       Some("minecraft:bedrock"),
+                       SEA_LEVEL + 10, &into_protect),
+                   None);
+        const SEA: &[Processor] =
+            &[Processor::SeaLevelCap];
+        let into_sea = [
+            Processor::SetBlock("minecraft:sand"),
+            Processor::Condition {
+                block: "sand", then: SEA,
+                otherwise: &[] }];
+        assert_eq!(out("minecraft:stone", None,
+                       SEA_LEVEL + 10, &into_sea), None);
+        assert_eq!(
+            out("minecraft:stone", None, SEA_LEVEL,
+                &into_sea).as_deref(),
+            Some("minecraft:sand"));
+        // Rot's rottable set follows the rename too.
+        let into_rottable = [
+            Processor::SetBlock("minecraft:snow"),
+            Processor::BlockRotSet {
+                rottable: &["snow"], integrity: 0.0 }];
+        assert_eq!(out("minecraft:stone", None,
+                       SEA_LEVEL + 10, &into_rottable),
+                   None);
+        // Renaming away from the rottable name before
+        // the rot set saves the block.
+        let away_rottable = [
+            Processor::SetBlock("minecraft:stone"),
+            Processor::BlockRotSet {
+                rottable: &["snow"], integrity: 0.0 }];
+        assert_eq!(
+            out("minecraft:snow", None,
+                SEA_LEVEL + 10, &away_rottable).as_deref(),
+            Some("minecraft:stone"));
+        // Capped: no leak uncapped, delegate kills.
+        let capped = [Processor::Capped {
+            limit: 3, delegate: INTO_IGNORE }];
+        assert_eq!(
+            out("minecraft:stone", None, SEA_LEVEL + 10,
+                &capped).as_deref(),
+            Some("minecraft:stone"));
+        assert_eq!(out("minecraft:stone", None,
+                       SEA_LEVEL + 10, INTO_IGNORE), None);
+    }
+
+    #[test]
+    fn jigsaw_final_state_prop_and_bracketed_states() {
+        let entry = |final_state: Option<&str>| JavaEntry {
+            name: "minecraft:jigsaw".to_string(),
+            props: final_state.map(|v| {
+                ("final_state".to_string(), v.to_string())
+            }).into_iter().collect(),
+            key: "minecraft:jigsaw".to_string(),
+        };
+        // Missing prop stamps air; present-but-empty and
+        // structure_void (bracketed or not) stamp nothing.
+        assert_eq!(
+            jigsaw_final_state_stamp(&entry(None), 0, false),
+            Some(("minecraft:air".to_string(),
+                  put_runtime("minecraft:air"))));
+        for empty in ["", "minecraft:structure_void",
+                      "minecraft:structure_void[]"] {
+            assert_eq!(
+                jigsaw_final_state_stamp(
+                    &entry(Some(empty)), 0, false),
+                None, "{empty:?}");
+        }
+        // Plain name: the old resolve/default path.
+        assert_eq!(
+            jigsaw_final_state_stamp(
+                &entry(Some("minecraft:oak_planks")), 0, false),
+            Some(("minecraft:oak_planks".to_string(),
+                  put_runtime("minecraft:oak_planks"))));
+        assert_eq!(
+            jigsaw_final_state_stamp(
+                &entry(Some("oak_planks[]")), 0, false),
+            Some(("minecraft:oak_planks".to_string(),
+                  put_runtime("minecraft:oak_planks"))));
+        // Bracketed states convert like a template block
+        // (name + rotated states), never the stone
+        // fallback the whole-text resolve produced.
+        let stairs = entry(Some(
+            "minecraft:oak_stairs[facing=west,half=bottom]"));
+        let (name, runtime) =
+            jigsaw_final_state_stamp(&stairs, 0, false)
+                .expect("bracketed final_state stamps");
+        assert_eq!(name, "minecraft:oak_stairs");
+        let equivalent = JavaEntry {
+            name: "minecraft:oak_stairs".to_string(),
+            props: vec![
+                ("facing".to_string(), "west".to_string()),
+                ("half".to_string(), "bottom".to_string())],
+            key: "minecraft:oak_stairs|facing=west,half=bottom"
+                .to_string(),
+        };
+        assert_eq!((name, runtime),
+                   java_to_bedrock(&equivalent, 0, false));
+        assert_ne!(runtime,
+                   put_runtime("minecraft:oak_stairs"));
+        // Rotation reaches the bracketed facing, as it
+        // does for a template stairs block.
+        assert_eq!(
+            jigsaw_final_state_stamp(&stairs, 1, false),
+            Some(java_to_bedrock(&equivalent, 1, false)));
+        assert_ne!(
+            jigsaw_final_state_stamp(&stairs, 1, false)
+                .map(|(_, rt)| rt),
+            Some(runtime));
+        // Malformed bracket text stamps nothing (Horizon
+        // parse-reject), not stone.
+        for bad in ["minecraft:oak_stairs[facing=west",
+                    "minecraft:oak_stairs[facing]",
+                    "minecraft:oak_stairs[=west]",
+                    "minecraft:oak_stairs[facing=]"] {
+            assert_eq!(
+                jigsaw_final_state_stamp(
+                    &entry(Some(bad)), 0, false),
+                None, "{bad:?}");
+        }
+        // Palette decode keeps a multi-prop bracketed
+        // value whole; plain prop text is unchanged.
+        assert_eq!(
+            parse_palette_props(
+                "orientation=east_up,final_state=\
+                 minecraft:oak_stairs[facing=east,half=bottom]"),
+            vec![
+                ("orientation".to_string(),
+                 "east_up".to_string()),
+                ("final_state".to_string(),
+                 "minecraft:oak_stairs[facing=east,half=bottom]"
+                     .to_string()),
+            ]);
+        assert_eq!(
+            parse_palette_props("facing=east,half=bottom"),
+            vec![
+                ("facing".to_string(), "east".to_string()),
+                ("half".to_string(), "bottom".to_string()),
+            ]);
+        assert!(parse_palette_props("").is_empty());
+    }
+
+    #[test]
+    fn collect_capped_guards_follow_the_name_pipeline() {
+        use crate::jigsaw::Processor;
+        const MOSS: &[Processor] = &[Processor::Mossify(1.0)];
+        const CAPPED: &[Processor] = &[Processor::Capped {
+            limit: 2, delegate: MOSS }];
+        let ctx = crate::jigsaw::ProcessorContext::default();
+        // Condition selects by the evolving pipeline name,
+        // not the final name: renaming INTO the condition
+        // block after the Condition must not leak the
+        // capped in, renaming AWAY after it must not drop
+        // it, and renaming before it selects the branch.
+        let leak = [
+            Processor::Condition {
+                block: "sand", then: CAPPED, otherwise: &[] },
+            Processor::SetBlock("minecraft:sand")];
+        assert!(crate::jigsaw::capped_paths_for(
+            "minecraft:stone", &ctx, &leak, 0.5).is_empty());
+        let kept = [
+            Processor::Condition {
+                block: "sand", then: CAPPED, otherwise: &[] },
+            Processor::SetBlock("minecraft:stone")];
+        assert_eq!(crate::jigsaw::capped_paths_for(
+            "minecraft:sand", &ctx, &kept, 0.5).len(), 1);
+        let renamed = [
+            Processor::SetBlock("minecraft:sand"),
+            Processor::Condition {
+                block: "sand", then: CAPPED, otherwise: &[] }];
+        assert_eq!(crate::jigsaw::capped_paths_for(
+            "minecraft:stone", &ctx, &renamed, 0.5).len(), 1);
+        // The pipeline's Condition test is bare-name: a
+        // non-minecraft condition block never selects the
+        // then branch for a minecraft block.
+        let foreign = [Processor::Condition {
+            block: "foo:sand", then: CAPPED, otherwise: &[] }];
+        assert!(crate::jigsaw::capped_paths_for(
+            "minecraft:sand", &ctx, &foreign, 0.5).is_empty());
+        // ApplyRandom after a chance processor draws with
+        // jigsaw's derived roll: the simulated capped path
+        // must be the branch the name pipeline took, for
+        // every roll (the old raw-roll guard disagreed).
+        const GOLD: &[Processor] = &[
+            Processor::Capped { limit: 1, delegate: MOSS },
+            Processor::SetBlock("minecraft:gold_block")];
+        const DIAMOND: &[Processor] = &[
+            Processor::Capped { limit: 1, delegate: MOSS },
+            Processor::SetBlock("minecraft:diamond_block")];
+        const BRANCHES: &[(i32, &[Processor])] =
+            &[(1, GOLD), (1, DIAMOND)];
+        let procs = [Processor::Mossify(0.0),
+                     Processor::ApplyRandom(BRANCHES)];
+        let mut nodes = Vec::new();
+        crate::jigsaw::collect_capped(&procs, &mut nodes);
+        assert_eq!(nodes.len(), 2);
+        assert_ne!(nodes[0].path, nodes[1].path);
+        for i in 0..100 {
+            let roll = i as f32 / 100.0;
+            let final_name = crate::jigsaw::process_block_name_ctx(
+                "minecraft:stone", &ctx, &procs, roll);
+            let paths = crate::jigsaw::capped_paths_for(
+                "minecraft:stone", &ctx, &procs, roll);
+            assert_eq!(paths.len(), 1, "roll {roll}");
+            assert_eq!(paths[0] == nodes[0].path,
+                       final_name == "minecraft:gold_block",
+                       "roll {roll} final {final_name}");
+        }
+        // Nested ApplyRandom recurses on its drawn roll as
+        // the new base, as jigsaw does.
+        const INNER: &[Processor] =
+            &[Processor::ApplyRandom(BRANCHES)];
+        const IRON: &[Processor] = &[
+            Processor::Capped { limit: 1, delegate: MOSS },
+            Processor::SetBlock("minecraft:iron_block")];
+        const OUTER: &[(i32, &[Processor])] =
+            &[(1, INNER), (1, IRON)];
+        let procs = [Processor::ApplyRandom(OUTER)];
+        let mut nodes = Vec::new();
+        crate::jigsaw::collect_capped(&procs, &mut nodes);
+        assert_eq!(nodes.len(), 3);
+        for i in 0..100 {
+            let roll = i as f32 / 100.0;
+            let final_name = crate::jigsaw::process_block_name_ctx(
+                "minecraft:stone", &ctx, &procs, roll);
+            let paths = crate::jigsaw::capped_paths_for(
+                "minecraft:stone", &ctx, &procs, roll);
+            assert_eq!(paths.len(), 1, "roll {roll}");
+            let want = match final_name {
+                "minecraft:gold_block" => &nodes[0].path,
+                "minecraft:diamond_block" => &nodes[1].path,
+                _ => &nodes[2].path,
+            };
+            assert_eq!(&paths[0], want,
+                       "roll {roll} final {final_name}");
+        }
+        // Inner capped in a delegate: collected and
+        // simulated as its own occurrence, in order, and
+        // its delegate simulation does not leak renames
+        // into the processors after the outer capped.
+        const SET_SAND: &[Processor] =
+            &[Processor::SetBlock("minecraft:sand")];
+        const INNER_CAPPED: &[Processor] = &[Processor::Capped {
+            limit: 1, delegate: SET_SAND }];
+        let nested = [
+            Processor::Capped {
+                limit: 3, delegate: INNER_CAPPED },
+            Processor::Condition {
+                block: "sand", then: CAPPED, otherwise: &[] }];
+        let mut nodes = Vec::new();
+        crate::jigsaw::collect_capped(&nested, &mut nodes);
+        assert_eq!(nodes.len(), 3);
+        let paths = crate::jigsaw::capped_paths_for(
+            "minecraft:stone", &ctx, &nested, 0.5);
+        // Outer + inner apply; the Condition capped does
+        // not (the delegate's SetBlock never ran in the
+        // per-block pass, and eligibility is snapshotted
+        // before the post-pass renames anything).
+        assert_eq!(paths, vec![nodes[0].path.clone(),
+                               nodes[1].path.clone()]);
+        // Capped adoption fixes: a chance processor
+        // before a Reference/Condition container makes
+        // the branch recurse on the container's derived
+        // roll in the pipeline; eligibility must draw
+        // the same ApplyRandom branch (the retired local
+        // walk passed the list's base roll and diverged).
+        const RANDOM_BRANCH: &[Processor] =
+            &[Processor::ApplyRandom(BRANCHES)];
+        const REF_LISTS: &[&[Processor]] = &[RANDOM_BRANCH];
+        for procs in [
+            [Processor::Mossify(0.0),
+             Processor::Reference(REF_LISTS)],
+            [Processor::Mossify(0.0),
+             Processor::Condition {
+                 block: "stone", then: RANDOM_BRANCH,
+                 otherwise: &[] }],
+        ] {
+            let mut nodes = Vec::new();
+            crate::jigsaw::collect_capped(&procs, &mut nodes);
+            assert_eq!(nodes.len(), 2);
+            for i in 0..100 {
+                let roll = i as f32 / 100.0;
+                let final_name =
+                    crate::jigsaw::process_block_name_ctx(
+                        "minecraft:stone", &ctx, &procs, roll);
+                let paths = crate::jigsaw::capped_paths_for(
+                    "minecraft:stone", &ctx, &procs, roll);
+                assert_eq!(paths.len(), 1, "roll {roll}");
+                assert_eq!(
+                    paths[0] == nodes[0].path,
+                    final_name == "minecraft:gold_block",
+                    "roll {roll} final {final_name}");
+            }
+        }
+        // Large-total ApplyRandom: the vendored Horizon
+        // choice clamps the roll, so weights
+        // [1_000_000, 1] at roll 0.999_999_5 draw the
+        // first branch in the pipeline and in capped
+        // eligibility (the retired fallback-only walk
+        // drew the second).
+        const HEAVY: &[(i32, &[Processor])] =
+            &[(1_000_000, GOLD), (1, DIAMOND)];
+        let procs = [Processor::ApplyRandom(HEAVY)];
+        let mut nodes = Vec::new();
+        crate::jigsaw::collect_capped(&procs, &mut nodes);
+        assert_eq!(nodes.len(), 2);
+        let roll = 0.999_999_5_f32;
+        assert_eq!(
+            crate::jigsaw::process_block_name_ctx(
+                "minecraft:stone", &ctx, &procs, roll),
+            "minecraft:gold_block");
+        assert_eq!(
+            crate::jigsaw::capped_paths_for(
+                "minecraft:stone", &ctx, &procs, roll),
+            vec![nodes[0].path.clone()]);
+    }
+
+    #[test]
+    fn capped_delegate_revives_skip_air_template_air() {
+        use crate::jigsaw::Processor;
+        // Igloo top carries 38 template-air cells. A capped
+        // set delegate gated to air must revive exactly
+        // `limit` of them under skip_air, as the uncapped
+        // per-block pass does; the post-pass used to exclude
+        // every skipped stamp, so capped flood/set on air
+        // changed nothing at all.
+        const SET_STONE: &[Processor] =
+            &[Processor::SetBlock("minecraft:stone")];
+        const CAPPED_SET: &[Processor] = &[Processor::Capped {
+            limit: 3, delegate: SET_STONE }];
+        let bounds = (-20, -20, 20, 20);
+        let stone_of = |ov: &Overlay| ov.values().filter(|rt| {
+            registry().by_hash.get(rt)
+                .is_some_and(|(n, _)| n == "minecraft:stone")
+        }).count();
+        let mut control = Overlay::default();
+        let control_placed = place_template(
+            &mut control, bounds, "igloo/top", 0,
+            SEA_LEVEL + 10, 0,
+            PlaceOpts::rot(0).skip_air(), None);
+        let mut ov = Overlay::default();
+        let placed = place_template(
+            &mut ov, bounds, "igloo/top", 0, SEA_LEVEL + 10, 0,
+            PlaceOpts::rot(0).skip_air().with_processors(
+                &[Processor::Condition {
+                    block: "air",
+                    then: CAPPED_SET,
+                    otherwise: &[],
+                }]),
+            None);
+        assert_eq!(stone_of(&ov), stone_of(&control) + 3,
+                   "capped air revival changed {}",
+                   stone_of(&ov) - stone_of(&control));
+        assert!(placed >= control_placed + 3,
+                "revived air did not stamp: {placed} vs                  {control_placed}");
+        // Uncapped control: every air cell revives, so the
+        // cap (not the template) held it to 3.
+        let mut ov = Overlay::default();
+        place_template(
+            &mut ov, bounds, "igloo/top", 0, SEA_LEVEL + 10, 0,
+            PlaceOpts::rot(0).skip_air().with_processors(
+                &[Processor::Condition {
+                    block: "air",
+                    then: SET_STONE,
+                    otherwise: &[],
+                }]),
+            None);
+        assert!(stone_of(&ov) > stone_of(&control) + 3,
+                "uncapped air revival: {}",
+                stone_of(&ov) - stone_of(&control));
+        // Gate-killed stamps stay dead: DiscardInput outside
+        // the capped delegate kills every stamp in the
+        // per-block pass, and capped must not resurrect any.
+        let mut ov = Overlay::default();
+        let placed = place_template(
+            &mut ov, bounds, "igloo/top", 0, SEA_LEVEL + 10, 0,
+            PlaceOpts::rot(0).skip_air().with_processors(
+                &[Processor::DiscardInput,
+                  Processor::Condition {
+                      block: "air",
+                      then: CAPPED_SET,
+                      otherwise: &[],
+                  }]),
+            None);
+        assert_eq!(placed, 0);
+        assert!(ov.is_empty(), "{ov:?}");
     }
 
     fn find_village_origin() -> (i32, i32) {
@@ -7280,6 +18147,1300 @@ mod tests {
     }
 
     #[test]
+    fn spawner_record_and_scan_claim_once() {
+        // Declared record first, scan after (and a second
+        // declared record): one spawner, the first
+        // declared mob/tuning.
+        let mut declared = SpawnerRecord::vanilla(
+            (2, 40, 0), "minecraft:cave_spider", "mineshaft");
+        declared.spawn_count = 2;
+        let mut records =
+            StructureRecords::new("mineshaft", (0, 0));
+        assert!(records.claim_declared_spawner(declared));
+        assert!(!records.claim_spawner(SpawnerRecord::vanilla(
+            (2, 40, 0), "minecraft:zombie", "scan")));
+        assert!(!records.claim_declared_spawner(
+            SpawnerRecord::vanilla(
+                (2, 40, 0), "minecraft:skeleton", "other")));
+        assert_eq!(records.spawners.len(), 1);
+        assert_eq!(records.spawners[0].mob,
+                   "minecraft:cave_spider");
+        assert_eq!(records.spawners[0].spawn_count, 2);
+        // Scan first, declared after: the declared
+        // record replaces the scan's, still one spawner;
+        // a re-scan after that adds nothing.
+        let mut records =
+            StructureRecords::new("mineshaft", (0, 0));
+        assert!(records.claim_spawner(SpawnerRecord::vanilla(
+            (2, 40, 0), "minecraft:zombie", "scan")));
+        assert!(!records.claim_spawner(SpawnerRecord::vanilla(
+            (2, 40, 0), "minecraft:zombie", "scan")));
+        let mut declared = SpawnerRecord::vanilla(
+            (2, 40, 0), "minecraft:cave_spider", "mineshaft");
+        declared.spawn_count = 2;
+        assert!(records.claim_declared_spawner(declared));
+        assert_eq!(records.spawners.len(), 1);
+        assert_eq!(records.spawners[0].mob,
+                   "minecraft:cave_spider");
+        assert_eq!(records.spawners[0].spawn_count, 2);
+        // Direct vec pushes (no claim) still dedup in
+        // finalize, declared-claimed record preferred.
+        records.spawners.push(SpawnerRecord::vanilla(
+            (2, 40, 0), "minecraft:zombie", "scan"));
+        records.finalize();
+        assert_eq!(records.spawners.len(), 1);
+        assert_eq!(records.spawners[0].mob,
+                   "minecraft:cave_spider");
+        // Trial spawners: builder category/mob wins over
+        // the scan's melee-zombie default in both orders.
+        let breeze = |piece: &str| TrialSpawnerRecord {
+            key: String::new(), pos: (4, 40, 0),
+            category: TrialCategory::Breeze,
+            mob: "minecraft:breeze", piece: piece.into(),
+        };
+        let scanned_trial = || TrialSpawnerRecord {
+            key: String::new(), pos: (4, 40, 0),
+            category: TrialCategory::Melee,
+            mob: "minecraft:zombie", piece: "scan".into(),
+        };
+        let mut records =
+            StructureRecords::new("trial_chambers", (0, 0));
+        assert!(records.claim_trial_spawner(scanned_trial()));
+        assert!(records
+            .claim_declared_trial_spawner(breeze("breeze")));
+        assert!(!records.claim_trial_spawner(scanned_trial()));
+        assert!(!records
+            .claim_declared_trial_spawner(breeze("again")));
+        assert_eq!(records.trial_spawners.len(), 1);
+        assert_eq!(records.trial_spawners[0].category,
+                   TrialCategory::Breeze);
+        assert_eq!(records.trial_spawners[0].mob,
+                   "minecraft:breeze");
+        // Record + overlay scan merge: declared cells
+        // keep their records, unclaimed cells gain the
+        // scan's, and re-scanning adds nothing.
+        let mut overlay = Overlay::default();
+        let bounds = (-80, -80, 80, 80);
+        put(&mut overlay, bounds, 2, 40, 0,
+            "minecraft:mob_spawner");
+        put(&mut overlay, bounds, 4, 40, 0,
+            "minecraft:trial_spawner");
+        put(&mut overlay, bounds, 6, 40, 0,
+            "minecraft:mob_spawner");
+        let mut records =
+            StructureRecords::new("fortress", (0, 0));
+        assert!(records.claim_declared_spawner(
+            SpawnerRecord::vanilla(
+                (2, 40, 0), "minecraft:skeleton", "declared")));
+        assert!(records
+            .claim_declared_trial_spawner(breeze("breeze")));
+        scan_overlay_spawners_into(&mut records, &overlay);
+        scan_overlay_spawners_into(&mut records, &overlay);
+        records.finalize();
+        assert_eq!(records.spawners.len(), 2);
+        let kept = records.spawners.iter()
+            .find(|s| s.pos == (2, 40, 0)).unwrap();
+        assert_eq!(kept.mob, "minecraft:skeleton");
+        let gained = records.spawners.iter()
+            .find(|s| s.pos == (6, 40, 0)).unwrap();
+        assert_eq!(gained.mob, "minecraft:blaze");
+        assert_eq!(records.trial_spawners.len(), 1);
+        assert_eq!(records.trial_spawners[0].mob,
+                   "minecraft:breeze");
+        // Template re-stamp without assembly claims
+        // (place_template_with_records twice): the scan
+        // claims the cell once, not once per stamp.
+        let mut overlay = Overlay::default();
+        let mut records = StructureRecords::new("bastion", (0, 0));
+        for _ in 0..2 {
+            place_template_with_records(
+                &mut overlay, bounds,
+                "bastion/treasure/bases/lava_basin", 0, 40, 0,
+                PlaceOpts::default(), None, &mut records);
+        }
+        assert_eq!(records.spawners.len(), 1);
+        assert_eq!(records.spawners[0].mob,
+                   "minecraft:magma_cube");
+    }
+
+    #[test]
+    fn finalize_claim_lookup_unsorted_claims() {
+        // Regression for the binary-search claim lookup
+        // in finalize's sort keys: claims arrive in
+        // descending (unsorted) order, so the lookup is
+        // only correct if finalize sorts the claim
+        // lists before the record sorts. Declared
+        // records keep their identity against direct
+        // duplicate pushes, unclaimed records survive,
+        // output is sorted, and a second finalize is a
+        // no-op.
+        let mut records =
+            StructureRecords::new("mineshaft", (0, 0));
+        for i in (0..64).rev() {
+            assert!(records.claim_declared_spawner(
+                SpawnerRecord::vanilla(
+                    (i, 40, i % 7), "minecraft:cave_spider",
+                    "declared")));
+            assert!(records.claim_declared_poi(PoiRecord {
+                key: String::new(), kind: PoiKind::Home,
+                pos: (i, 41, i % 7), block: "minecraft:bed",
+                color: Some("red"), piece: "declared".into(),
+            }));
+        }
+        for i in (0..64).rev() {
+            records.spawners.push(SpawnerRecord::vanilla(
+                (i, 40, i % 7), "minecraft:zombie", "scan"));
+            records.pois.push(PoiRecord {
+                key: String::new(), kind: PoiKind::Home,
+                pos: (i, 41, i % 7), block: "minecraft:bed",
+                color: Some("blue"), piece: "scan".into(),
+            });
+            records.spawners.push(SpawnerRecord::vanilla(
+                (i + 1000, 40, 0), "minecraft:skeleton",
+                "unclaimed"));
+        }
+        records.finalize();
+        assert_eq!(records.spawners.len(), 128);
+        assert_eq!(records.pois.len(), 64);
+        assert!(records.spawners.windows(2)
+            .all(|w| w[0].pos < w[1].pos));
+        assert!(records.pois.windows(2)
+            .all(|w| w[0].pos < w[1].pos));
+        assert!(records.spawners[..64].iter()
+            .all(|s| s.mob == "minecraft:cave_spider"));
+        assert!(records.spawners[64..].iter()
+            .all(|s| s.mob == "minecraft:skeleton"));
+        assert!(records.pois.iter()
+            .all(|p| p.color == Some("red")));
+        let snapshot = records.clone();
+        records.finalize();
+        assert_eq!(records, snapshot);
+    }
+
+    #[test]
+    fn spawner_positions_positional_identity() {
+        // The positional identity a server block-entity
+        // scan de-duplicates against: scan record +
+        // declared record at one cell, a second scan-only
+        // cell, and a direct duplicate push still yield
+        // each cell exactly once, sorted.
+        let mut records =
+            StructureRecords::new("mineshaft", (0, 0));
+        assert!(records.claim_spawner(SpawnerRecord::vanilla(
+            (18, 40, 0), "minecraft:zombie", "scan")));
+        assert!(records.claim_declared_spawner(
+            SpawnerRecord::vanilla(
+                (2, 40, 0), "minecraft:cave_spider",
+                "mineshaft")));
+        assert!(!records.claim_spawner(SpawnerRecord::vanilla(
+            (2, 40, 0), "minecraft:zombie", "scan")));
+        records.spawners.push(SpawnerRecord::vanilla(
+            (18, 40, 0), "minecraft:zombie", "scan"));
+        assert_eq!(records.spawner_positions(),
+                   vec![(2, 40, 0), (18, 40, 0)]);
+        assert!(records.has_spawner_at((2, 40, 0)));
+        assert!(records.has_spawner_at((18, 40, 0)));
+        assert!(!records.has_spawner_at((3, 40, 0)));
+        // finalize is idempotent over the claim lists too:
+        // positions and the whole record set are stable
+        // across a second finalize.
+        records.finalize();
+        let once = records.clone();
+        records.finalize();
+        assert_eq!(records, once);
+        assert_eq!(records.spawner_positions(),
+                   vec![(2, 40, 0), (18, 40, 0)]);
+        // Chunk slices carry only their own cells, and a
+        // claimed cell survives even with its record
+        // removed: the slice is not empty, so a scan of
+        // that chunk can still be suppressed.
+        let slice = records.in_chunk(0, 0);
+        assert_eq!(slice.spawner_positions(), vec![(2, 40, 0)]);
+        let slice = records.in_chunk(1, 0);
+        assert_eq!(slice.spawner_positions(),
+                   vec![(18, 40, 0)]);
+        let mut claimed_only =
+            StructureRecords::new("mineshaft", (0, 0));
+        assert!(claimed_only.claim_declared_spawner(
+            SpawnerRecord::vanilla(
+                (2, 40, 0), "minecraft:cave_spider",
+                "mineshaft")));
+        claimed_only.spawners.clear();
+        assert!(!claimed_only.is_empty());
+        assert_eq!(claimed_only.spawner_positions(),
+                   vec![(2, 40, 0)]);
+        assert!(claimed_only.has_spawner_at((2, 40, 0)));
+        assert!(!claimed_only.in_chunk(0, 0).is_empty());
+        assert!(claimed_only.in_chunk(1, 0).is_empty());
+        // A claimed-only cell is not resurrected by a
+        // later scan claim or overlay merge: identity
+        // says claimed, so the scan's default mob must
+        // not replace the (filtered-out) declared one.
+        assert!(!claimed_only.claim_spawner(
+            SpawnerRecord::vanilla(
+                (2, 40, 0), "minecraft:zombie", "scan")));
+        assert!(claimed_only.spawners.is_empty());
+        let mut overlay = Overlay::default();
+        put(&mut overlay, (-80, -80, 80, 80), 2, 40, 0,
+            "minecraft:mob_spawner");
+        put(&mut overlay, (-80, -80, 80, 80), 6, 40, 0,
+            "minecraft:mob_spawner");
+        scan_overlay_spawners_into(&mut claimed_only,
+                                   &overlay);
+        assert_eq!(claimed_only.spawners.len(), 1);
+        assert_eq!(claimed_only.spawners[0].pos, (6, 40, 0));
+        assert_eq!(claimed_only.spawner_positions(),
+                   vec![(2, 40, 0), (6, 40, 0)]);
+        // Trial twin: same one-cell-one-identity rule.
+        let mut records =
+            StructureRecords::new("trial_chambers", (0, 0));
+        let trial = |mob: &'static str| TrialSpawnerRecord {
+            key: String::new(), pos: (4, 40, 0),
+            category: TrialCategory::Melee, mob,
+            piece: "trial".into(),
+        };
+        assert!(records.claim_trial_spawner(
+            trial("minecraft:zombie")));
+        assert!(records.claim_declared_trial_spawner(
+            trial("minecraft:breeze")));
+        records.trial_spawners.push(trial("minecraft:zombie"));
+        assert_eq!(records.trial_spawner_positions(),
+                   vec![(4, 40, 0)]);
+        assert!(records.has_trial_spawner_at((4, 40, 0)));
+        assert!(!records.has_trial_spawner_at((5, 40, 0)));
+        records.finalize();
+        let once = records.clone();
+        records.finalize();
+        assert_eq!(records, once);
+        assert_eq!(records.trial_spawner_positions(),
+                   vec![(4, 40, 0)]);
+        // Trial claimed-only twin: no scan resurrection.
+        let mut claimed_only =
+            StructureRecords::new("trial_chambers", (0, 0));
+        assert!(claimed_only
+            .claim_declared_trial_spawner(trial(
+                "minecraft:breeze")));
+        claimed_only.trial_spawners.clear();
+        assert!(!claimed_only.claim_trial_spawner(
+            trial("minecraft:zombie")));
+        assert!(claimed_only.trial_spawners.is_empty());
+        assert_eq!(claimed_only.trial_spawner_positions(),
+                   vec![(4, 40, 0)]);
+    }
+
+    #[test]
+    fn vault_positions_positional_identity() {
+        // Vault twin of the spawner identity: declared
+        // builder record wins over an earlier scan
+        // record at the cell (ominous/facing are the
+        // builder's, not the scan's), first declared
+        // wins among declared, scan after declared adds
+        // nothing, and positions list each cell once.
+        let vault = |pos: BlockPos3, ominous: bool,
+                     facing: &'static str, piece: &str| {
+            VaultRecord {
+                key: String::new(), pos, ominous, facing,
+                piece: piece.into(),
+            }
+        };
+        let mut records =
+            StructureRecords::new("trial_chambers", (0, 0));
+        assert!(records.claim_vault(vault(
+            (18, 40, 0), false, "south", "scan")));
+        assert!(records.claim_declared_vault(vault(
+            (2, 40, 0), true, "east", "intersection")));
+        assert!(!records.claim_vault(vault(
+            (2, 40, 0), false, "south", "scan")));
+        assert!(!records.claim_declared_vault(vault(
+            (2, 40, 0), false, "west", "again")));
+        // Scan-first cell: the declared record replaces
+        // the scan's in place, still one vault.
+        assert!(records.claim_declared_vault(vault(
+            (18, 40, 0), true, "north", "entrance")));
+        assert_eq!(records.vaults.len(), 2);
+        let kept = records.vaults.iter()
+            .find(|v| v.pos == (18, 40, 0)).unwrap();
+        assert!(kept.ominous);
+        assert_eq!(kept.facing, "north");
+        // Direct duplicate push still dedups in
+        // finalize, declared record preferred, and
+        // finalize stays idempotent over the claim list.
+        records.vaults.push(vault(
+            (2, 40, 0), false, "south", "scan"));
+        assert_eq!(records.vault_positions(),
+                   vec![(2, 40, 0), (18, 40, 0)]);
+        assert!(records.has_vault_at((2, 40, 0)));
+        assert!(!records.has_vault_at((3, 40, 0)));
+        records.finalize();
+        assert_eq!(records.vaults.len(), 2);
+        let kept = records.vaults.iter()
+            .find(|v| v.pos == (2, 40, 0)).unwrap();
+        assert!(kept.ominous);
+        assert_eq!(kept.facing, "east");
+        let once = records.clone();
+        records.finalize();
+        assert_eq!(records, once);
+        // Chunk slices carry only their own cells.
+        assert_eq!(records.in_chunk(0, 0).vault_positions(),
+                   vec![(2, 40, 0)]);
+        assert_eq!(records.in_chunk(1, 0).vault_positions(),
+                   vec![(18, 40, 0)]);
+        // Claimed-only cell (record filtered out, claim
+        // kept): not empty, identity survives the slice,
+        // and a later scan claim cannot resurrect it
+        // with scan ominous/facing.
+        let mut claimed_only =
+            StructureRecords::new("trial_chambers", (0, 0));
+        assert!(claimed_only.claim_declared_vault(vault(
+            (2, 40, 0), true, "east", "intersection")));
+        claimed_only.vaults.clear();
+        assert!(!claimed_only.is_empty());
+        assert_eq!(claimed_only.vault_positions(),
+                   vec![(2, 40, 0)]);
+        assert!(claimed_only.has_vault_at((2, 40, 0)));
+        assert!(!claimed_only.in_chunk(0, 0).is_empty());
+        assert!(claimed_only.in_chunk(1, 0).is_empty());
+        assert!(!claimed_only.claim_vault(vault(
+            (2, 40, 0), false, "south", "scan")));
+        assert!(claimed_only.vaults.is_empty());
+        // Overlay scan claims vault cells once and reads
+        // ominous/facing from the stamped state; a
+        // declared record merged over that scan wins.
+        let mut overlay = Overlay::default();
+        put(&mut overlay, (-80, -80, 80, 80), 2, 40, 0,
+            "minecraft:vault");
+        let scanned = records_from_overlay(
+            "trial_chambers", (0, 0), &overlay);
+        assert_eq!(scanned.vaults.len(), 1);
+        assert_eq!(scanned.vault_positions(),
+                   vec![(2, 40, 0)]);
+        let mut merged = scanned;
+        assert!(merged.claim_declared_vault(vault(
+            (2, 40, 0), true, "east", "intersection")));
+        assert_eq!(merged.vaults.len(), 1);
+        assert!(merged.vaults[0].ominous);
+        assert_eq!(merged.vaults[0].facing, "east");
+    }
+
+    #[test]
+    fn loot_positions_positional_identity() {
+        // Loot twin of the vault identity, keyed by
+        // `(pos, archaeology)`: declared table/seed
+        // wins over an earlier scan record at the
+        // cell, first declared wins among declared,
+        // scan after declared adds nothing, and a
+        // container plus an archaeology record at one
+        // pos are two identities, both kept.
+        let loot = |pos: BlockPos3, block: &'static str,
+                    table: &'static str, seed: i64,
+                    piece: &str| {
+            let mut record =
+                LootRecord::new(pos, block, table, piece);
+            record.loot_seed = seed;
+            record
+        };
+        let chest = |pos: BlockPos3, table: &'static str,
+                     seed: i64, piece: &str| {
+            loot(pos, "minecraft:chest", table, seed, piece)
+        };
+        let mut records =
+            StructureRecords::new("trial_chambers", (0, 0));
+        assert!(records.claim_loot(chest(
+            (18, 40, 0), "minecraft:chests/simple_dungeon",
+            0, "scan")));
+        assert!(records.claim_declared_loot(chest(
+            (2, 40, 0),
+            "minecraft:chests/village/village_armorer",
+            42, "intersection")));
+        assert!(!records.claim_loot(chest(
+            (2, 40, 0), "minecraft:chests/simple_dungeon",
+            0, "scan")));
+        assert!(!records.claim_declared_loot(chest(
+            (2, 40, 0), "minecraft:chests/simple_dungeon",
+            7, "again")));
+        // Scan-first cell: the declared record replaces
+        // the scan's in place, table and seed alike.
+        assert!(records.claim_declared_loot(chest(
+            (18, 40, 0),
+            "minecraft:chests/village/village_armorer",
+            43, "entrance")));
+        assert_eq!(records.loot.len(), 2);
+        let kept = records.loot.iter()
+            .find(|l| l.pos == (18, 40, 0)).unwrap();
+        assert_eq!(kept.loot_table,
+                   "minecraft:chests/village/\
+                    village_armorer");
+        assert_eq!(kept.loot_seed, 43);
+        // Archaeology at a container's pos is a second
+        // identity, not a duplicate; its scan twin is
+        // still claim-once.
+        assert!(records.claim_declared_loot(loot(
+            (2, 40, 0), "minecraft:suspicious_gravel",
+            "minecraft:archaeology/trail_ruins_rare",
+            44, "intersection")));
+        assert!(!records.claim_loot(loot(
+            (2, 40, 0), "minecraft:suspicious_sand",
+            "minecraft:archaeology/trail_ruins_rare",
+            0, "scan")));
+        assert_eq!(records.loot.len(), 3);
+        assert_eq!(records.loot_positions(),
+                   vec![((2, 40, 0), false),
+                        ((2, 40, 0), true),
+                        ((18, 40, 0), false)]);
+        assert!(records.has_loot_at((2, 40, 0), false));
+        assert!(records.has_loot_at((2, 40, 0), true));
+        assert!(!records.has_loot_at((3, 40, 0), false));
+        // Direct duplicate push still dedups in
+        // finalize, declared record preferred, and
+        // finalize stays idempotent over the claim
+        // list.
+        records.loot.push(chest(
+            (2, 40, 0), "minecraft:chests/simple_dungeon",
+            0, "scan"));
+        records.finalize();
+        assert_eq!(records.loot.len(), 3);
+        let kept = records.loot.iter()
+            .find(|l| l.pos == (2, 40, 0)
+                      && !l.is_archaeology()).unwrap();
+        assert_eq!(kept.loot_seed, 42);
+        let once = records.clone();
+        records.finalize();
+        assert_eq!(records, once);
+        // Chunk slices carry only their own identities.
+        assert_eq!(records.in_chunk(0, 0).loot_positions(),
+                   vec![((2, 40, 0), false),
+                        ((2, 40, 0), true)]);
+        assert_eq!(records.in_chunk(1, 0).loot_positions(),
+                   vec![((18, 40, 0), false)]);
+        // Claimed-only cell (record filtered out, claim
+        // kept): not empty, identity survives the
+        // slice, and a later scan claim cannot
+        // resurrect it with the scan's table -- while
+        // the other identity at the same pos still
+        // claims.
+        let mut claimed_only =
+            StructureRecords::new("trial_chambers", (0, 0));
+        assert!(claimed_only.claim_declared_loot(chest(
+            (2, 40, 0),
+            "minecraft:chests/village/village_armorer",
+            42, "intersection")));
+        claimed_only.loot.clear();
+        assert!(!claimed_only.is_empty());
+        assert_eq!(claimed_only.loot_positions(),
+                   vec![((2, 40, 0), false)]);
+        assert!(!claimed_only.in_chunk(0, 0).is_empty());
+        assert!(claimed_only.in_chunk(1, 0).is_empty());
+        assert!(!claimed_only.claim_loot(chest(
+            (2, 40, 0), "minecraft:chests/simple_dungeon",
+            0, "scan")));
+        assert!(claimed_only.loot.is_empty());
+        assert!(claimed_only.claim_loot(loot(
+            (2, 40, 0), "minecraft:suspicious_gravel",
+            "minecraft:archaeology/trail_ruins_rare",
+            0, "scan")));
+        // Overlay scan claims loot cells once; a
+        // declared record merged over that scan wins.
+        let mut overlay = Overlay::default();
+        put(&mut overlay, (-80, -80, 80, 80), 2, 40, 0,
+            "minecraft:chest");
+        let scanned = records_from_overlay(
+            "dungeon", (0, 0), &overlay);
+        assert_eq!(scanned.loot.len(), 1);
+        assert_eq!(scanned.loot_positions(),
+                   vec![((2, 40, 0), false)]);
+        let mut merged = scanned;
+        assert!(merged.claim_declared_loot(chest(
+            (2, 40, 0),
+            "minecraft:chests/village/village_armorer",
+            42, "declared")));
+        assert_eq!(merged.loot.len(), 1);
+        assert_eq!(merged.loot[0].loot_seed, 42);
+        // Assembly claims key loot by the same pair: a
+        // pending archaeology record and a pending
+        // container record at one cell are both
+        // pending, the chest stamp emits the container
+        // record (not the archaeology one), and the
+        // suspicious stamp after it still wins the
+        // archaeology record.
+        use crate::jigsaw::{
+            AssemblyLootRecord, AssemblyOutput, PlacedPiece,
+            Projection,
+        };
+        let template =
+            "village/plains/houses/plains_armorer_house_1";
+        let output = AssemblyOutput {
+            pieces: vec![PlacedPiece {
+                template: template.into(),
+                cx: 0, base_y: 40, cz: 0, rot: 0, depth: 1,
+                bbox: (-8, -8, 8, 8), height: 6,
+                processors: Vec::new(),
+                projection: Projection::Rigid,
+                ground_level_delta: 1,
+            }],
+            junctions: vec![Vec::new()],
+            loot: vec![
+                AssemblyLootRecord {
+                    piece: 0, pos: (1, 40, 1),
+                    block: "minecraft:suspicious_gravel",
+                    loot_table:
+                        "minecraft:archaeology/\
+                         trail_ruins_rare",
+                    loot_seed: 44,
+                    template: template.into(),
+                },
+                AssemblyLootRecord {
+                    piece: 0, pos: (1, 40, 1),
+                    block: "minecraft:chest",
+                    loot_table:
+                        "minecraft:chests/village/\
+                         village_armorer",
+                    loot_seed: 42,
+                    template: template.into(),
+                },
+            ],
+            spawners: Vec::new(),
+        };
+        let mut claims =
+            AssemblyRecordClaims::from_output(&output, |_| 0);
+        assert_eq!(claims.pending(), (2, 0));
+        let mut records =
+            StructureRecords::new("village", (0, 0));
+        record_template_block_claimed(
+            &mut records, template,
+            &java_entry("minecraft:chest|facing=north"),
+            "minecraft:chest", (1, 40, 1),
+            Some(&mut claims));
+        assert_eq!(records.loot.len(), 1);
+        assert!(!records.loot[0].is_archaeology());
+        assert_eq!(records.loot[0].loot_seed, 42);
+        record_template_block_claimed(
+            &mut records, template,
+            &java_entry("minecraft:suspicious_gravel"),
+            "minecraft:suspicious_gravel", (1, 40, 1),
+            Some(&mut claims));
+        assert_eq!(records.loot.len(), 2);
+        assert!(records.loot[1].is_archaeology());
+        assert_eq!(records.loot[1].loot_seed, 44);
+        // Re-stamps emit neither identity again.
+        record_template_block_claimed(
+            &mut records, template,
+            &java_entry("minecraft:chest|facing=north"),
+            "minecraft:chest", (1, 40, 1),
+            Some(&mut claims));
+        record_template_block_claimed(
+            &mut records, template,
+            &java_entry("minecraft:suspicious_gravel"),
+            "minecraft:suspicious_gravel", (1, 40, 1),
+            Some(&mut claims));
+        assert_eq!(records.loot.len(), 2);
+    }
+
+    #[test]
+    fn poi_positions_positional_identity() {
+        // POI twin of the loot identity, keyed by
+        // `(pos, kind)`: template-declared colour wins
+        // over an earlier scan record at the cell,
+        // first declared wins among declared, scan
+        // after declared adds nothing, and two kinds
+        // at one pos are two identities, both kept.
+        let poi = |pos: BlockPos3, kind: PoiKind,
+                   block: &'static str,
+                   color: Option<&'static str>,
+                   piece: &str| PoiRecord {
+            key: String::new(), kind, pos, block, color,
+            piece: piece.to_string(),
+        };
+        let home = |pos: BlockPos3,
+                    color: Option<&'static str>,
+                    piece: &str| {
+            poi(pos, PoiKind::Home, "minecraft:bed",
+                color, piece)
+        };
+        let mut records =
+            StructureRecords::new("village", (0, 0));
+        assert!(records.claim_poi(home((18, 40, 0),
+                                       None, "scan")));
+        assert!(records.claim_declared_poi(home(
+            (2, 40, 0), Some("red"), "house")));
+        assert!(!records.claim_poi(home((2, 40, 0),
+                                        None, "scan")));
+        assert!(!records.claim_declared_poi(home(
+            (2, 40, 0), Some("blue"), "again")));
+        // Scan-first cell: the declared record
+        // replaces the scan's in place, colour alike.
+        assert!(records.claim_declared_poi(home(
+            (18, 40, 0), Some("white"), "house")));
+        assert_eq!(records.pois.len(), 2);
+        let kept = records.pois.iter()
+            .find(|p| p.pos == (18, 40, 0)).unwrap();
+        assert_eq!(kept.color, Some("white"));
+        // A second kind at a home's pos is a second
+        // identity, not a duplicate; its scan twin
+        // is still claim-once.
+        assert!(records.claim_declared_poi(poi(
+            (2, 40, 0), PoiKind::Meeting,
+            "minecraft:bell", None, "centre")));
+        assert!(!records.claim_poi(poi(
+            (2, 40, 0), PoiKind::Meeting,
+            "minecraft:bell", None, "scan")));
+        assert_eq!(records.pois.len(), 3);
+        assert_eq!(records.poi_positions(),
+                   vec![((2, 40, 0), PoiKind::Home),
+                        ((2, 40, 0), PoiKind::Meeting),
+                        ((18, 40, 0), PoiKind::Home)]);
+        assert!(records.has_poi_at((2, 40, 0),
+                                   PoiKind::Home));
+        assert!(records.has_poi_at((2, 40, 0),
+                                   PoiKind::Meeting));
+        assert!(!records.has_poi_at((3, 40, 0),
+                                    PoiKind::Home));
+        // Direct duplicate push still dedups in
+        // finalize, declared record preferred, and
+        // finalize stays idempotent over the claim
+        // list.
+        records.pois.push(home((2, 40, 0), None,
+                               "scan"));
+        records.finalize();
+        assert_eq!(records.pois.len(), 3);
+        let kept = records.pois.iter()
+            .find(|p| p.pos == (2, 40, 0)
+                      && p.kind == PoiKind::Home)
+            .unwrap();
+        assert_eq!(kept.color, Some("red"));
+        let once = records.clone();
+        records.finalize();
+        assert_eq!(records, once);
+        // Chunk slices carry only their own
+        // identities.
+        assert_eq!(records.in_chunk(0, 0).poi_positions(),
+                   vec![((2, 40, 0), PoiKind::Home),
+                        ((2, 40, 0), PoiKind::Meeting)]);
+        assert_eq!(records.in_chunk(1, 0).poi_positions(),
+                   vec![((18, 40, 0), PoiKind::Home)]);
+        // Claimed-only cell (record filtered out,
+        // claim kept): not empty, identity survives
+        // the slice, and a later scan claim cannot
+        // resurrect it colourless -- while the other
+        // identity at the same pos still claims.
+        let mut claimed_only =
+            StructureRecords::new("village", (0, 0));
+        assert!(claimed_only.claim_declared_poi(home(
+            (2, 40, 0), Some("red"), "house")));
+        claimed_only.pois.clear();
+        assert!(!claimed_only.is_empty());
+        assert_eq!(claimed_only.poi_positions(),
+                   vec![((2, 40, 0), PoiKind::Home)]);
+        assert!(!claimed_only.in_chunk(0, 0).is_empty());
+        assert!(claimed_only.in_chunk(1, 0).is_empty());
+        assert!(!claimed_only.claim_poi(home(
+            (2, 40, 0), None, "scan")));
+        assert!(claimed_only.pois.is_empty());
+        assert!(claimed_only.claim_poi(poi(
+            (2, 40, 0), PoiKind::Meeting,
+            "minecraft:bell", None, "scan")));
+        // Overlay scan claims POI cells once
+        // (colourless, as before); a declared record
+        // merged over that scan wins with its colour.
+        let mut overlay = Overlay::default();
+        put_states(&mut overlay, (-80, -80, 80, 80),
+                   2, 40, 0, "minecraft:bed",
+                   &[("head_piece_bit".to_string(),
+                      StateValue::Int(1))]);
+        let scanned = records_from_overlay(
+            "village", (0, 0), &overlay);
+        assert_eq!(scanned.pois.len(), 1);
+        assert_eq!(scanned.pois[0].color, None);
+        assert_eq!(scanned.poi_positions(),
+                   vec![((2, 40, 0), PoiKind::Home)]);
+        let mut merged = scanned;
+        assert!(merged.claim_declared_poi(home(
+            (2, 40, 0), Some("red"), "declared")));
+        assert_eq!(merged.pois.len(), 1);
+        assert_eq!(merged.pois[0].color, Some("red"));
+        // Template scan is the declared source: a
+        // re-stamped bed head (village rigid pieces
+        // stamp twice) records its home once, with
+        // the template colour.
+        let mut stamped =
+            StructureRecords::new("village", (0, 0));
+        for _ in 0..2 {
+            record_template_block(
+                &mut stamped,
+                "village/plains/houses/\
+                 plains_small_house_1",
+                &java_entry(
+                    "minecraft:red_bed|facing=north,\
+                     occupied=false,part=head"),
+                "minecraft:bed", (2, 40, 0));
+        }
+        assert_eq!(stamped.pois.len(), 1);
+        assert_eq!(stamped.pois[0].color, Some("red"));
+        assert_eq!(stamped.poi_positions(),
+                   vec![((2, 40, 0), PoiKind::Home)]);
+    }
+
+    #[test]
+    fn block_entity_waterlogged_positions_identity() {
+        // Remainder twin of the POI identity:
+        // block entities keyed by `(pos, kind)`,
+        // waterlogged by cell. Template-declared
+        // colour wins over an earlier scan record at
+        // the cell, first declared wins among
+        // declared, scan after declared adds nothing,
+        // and two kinds at one pos are two
+        // identities, both kept.
+        let entity = |pos: BlockPos3,
+                      kind: &'static str,
+                      color: Option<&'static str>,
+                      piece: &str| BlockEntityRecord {
+            key: String::new(), pos, kind, color,
+            piece: piece.to_string(),
+        };
+        let banner = |pos: BlockPos3,
+                      color: Option<&'static str>,
+                      piece: &str| {
+            entity(pos, "banner", color, piece)
+        };
+        let mut records =
+            StructureRecords::new("village", (0, 0));
+        assert!(records.claim_block_entity(banner(
+            (18, 40, 0), None, "scan")));
+        assert!(records.claim_declared_block_entity(
+            banner((2, 40, 0), Some("red"), "house")));
+        assert!(!records.claim_block_entity(banner(
+            (2, 40, 0), None, "scan")));
+        assert!(!records.claim_declared_block_entity(
+            banner((2, 40, 0), Some("blue"), "again")));
+        // Scan-first cell: the declared record
+        // replaces the scan's in place, colour alike.
+        assert!(records.claim_declared_block_entity(
+            banner((18, 40, 0), Some("white"),
+                   "house")));
+        assert_eq!(records.block_entities.len(), 2);
+        let kept = records.block_entities.iter()
+            .find(|b| b.pos == (18, 40, 0)).unwrap();
+        assert_eq!(kept.color, Some("white"));
+        // A second kind at a banner's pos is a
+        // second identity, not a duplicate; its scan
+        // twin is still claim-once.
+        assert!(records.claim_declared_block_entity(
+            entity((2, 40, 0), "skull", None,
+                   "centre")));
+        assert!(!records.claim_block_entity(entity(
+            (2, 40, 0), "skull", None, "scan")));
+        assert_eq!(records.block_entities.len(), 3);
+        assert_eq!(records.block_entity_positions(),
+                   vec![((2, 40, 0), "banner"),
+                        ((2, 40, 0), "skull"),
+                        ((18, 40, 0), "banner")]);
+        assert!(records.has_block_entity_at(
+            (2, 40, 0), "banner"));
+        assert!(records.has_block_entity_at(
+            (2, 40, 0), "skull"));
+        assert!(!records.has_block_entity_at(
+            (3, 40, 0), "banner"));
+        // Waterlogged twin: scan claim first at one
+        // cell, declared claim marks it without
+        // duplicating; declared first at another
+        // cell suppresses the scan and the second
+        // declared claim alike.
+        assert!(records.claim_waterlogged((18, 40, 0)));
+        assert!(records
+            .claim_declared_waterlogged((18, 40, 0)));
+        assert!(records
+            .claim_declared_waterlogged((2, 40, 0)));
+        assert!(!records.claim_waterlogged((2, 40, 0)));
+        assert!(!records
+            .claim_declared_waterlogged((2, 40, 0)));
+        assert_eq!(records.waterlogged.len(), 2);
+        assert_eq!(records.waterlogged_positions(),
+                   vec![(2, 40, 0), (18, 40, 0)]);
+        assert!(records.has_waterlogged_at((2, 40, 0)));
+        assert!(!records.has_waterlogged_at((3, 40, 0)));
+        // Direct duplicate pushes still dedup in
+        // finalize, declared record preferred, and
+        // finalize stays idempotent over both claim
+        // lists.
+        records.block_entities.push(banner(
+            (2, 40, 0), None, "scan"));
+        records.waterlogged.push((2, 40, 0));
+        records.finalize();
+        assert_eq!(records.block_entities.len(), 3);
+        let kept = records.block_entities.iter()
+            .find(|b| b.pos == (2, 40, 0)
+                      && b.kind == "banner")
+            .unwrap();
+        assert_eq!(kept.color, Some("red"));
+        assert_eq!(records.waterlogged,
+                   vec![(2, 40, 0), (18, 40, 0)]);
+        let once = records.clone();
+        records.finalize();
+        assert_eq!(records, once);
+        // Chunk slices carry only their own
+        // identities, both kinds.
+        assert_eq!(records.in_chunk(0, 0)
+                       .block_entity_positions(),
+                   vec![((2, 40, 0), "banner"),
+                        ((2, 40, 0), "skull")]);
+        assert_eq!(records.in_chunk(1, 0)
+                       .block_entity_positions(),
+                   vec![((18, 40, 0), "banner")]);
+        assert_eq!(records.in_chunk(0, 0)
+                       .waterlogged_positions(),
+                   vec![(2, 40, 0)]);
+        assert_eq!(records.in_chunk(1, 0)
+                       .waterlogged_positions(),
+                   vec![(18, 40, 0)]);
+        // Claimed-only cells (records filtered out,
+        // claims kept): not empty, identities
+        // survive the slice, and later scan claims
+        // cannot resurrect either -- while the other
+        // block-entity identity at the same pos
+        // still claims.
+        let mut claimed_only =
+            StructureRecords::new("village", (0, 0));
+        assert!(claimed_only
+            .claim_declared_block_entity(banner(
+                (2, 40, 0), Some("red"), "house")));
+        assert!(claimed_only
+            .claim_declared_waterlogged((2, 40, 0)));
+        claimed_only.block_entities.clear();
+        claimed_only.waterlogged.clear();
+        assert!(!claimed_only.is_empty());
+        assert_eq!(claimed_only.block_entity_positions(),
+                   vec![((2, 40, 0), "banner")]);
+        assert_eq!(claimed_only.waterlogged_positions(),
+                   vec![(2, 40, 0)]);
+        assert!(!claimed_only.in_chunk(0, 0).is_empty());
+        assert!(claimed_only.in_chunk(1, 0).is_empty());
+        assert!(!claimed_only.claim_block_entity(
+            banner((2, 40, 0), None, "scan")));
+        assert!(claimed_only.block_entities.is_empty());
+        assert!(!claimed_only.claim_waterlogged(
+            (2, 40, 0)));
+        assert!(claimed_only.waterlogged.is_empty());
+        assert!(claimed_only.claim_block_entity(entity(
+            (2, 40, 0), "skull", None, "scan")));
+        // Overlay scan claims banner cells once
+        // (colourless, as before) and emits no
+        // waterlogged cells; a declared record
+        // merged over that scan wins with its colour.
+        let mut overlay = Overlay::default();
+        put(&mut overlay, (-80, -80, 80, 80), 2, 40, 0,
+            "minecraft:standing_banner");
+        let scanned = records_from_overlay(
+            "village", (0, 0), &overlay);
+        assert_eq!(scanned.block_entities.len(), 1);
+        assert_eq!(scanned.block_entities[0].color, None);
+        assert_eq!(scanned.block_entity_positions(),
+                   vec![((2, 40, 0), "banner")]);
+        assert!(scanned.waterlogged.is_empty());
+        assert!(scanned.waterlogged_positions().is_empty());
+        let mut merged = scanned;
+        assert!(merged.claim_declared_block_entity(
+            banner((2, 40, 0), Some("red"),
+                   "declared")));
+        assert_eq!(merged.block_entities.len(), 1);
+        assert_eq!(merged.block_entities[0].color,
+                   Some("red"));
+        // Template scan is the declared source: a
+        // re-stamped bed head, banner and waterlogged
+        // slab (village rigid pieces stamp twice)
+        // record each identity once, colours alike.
+        let mut stamped =
+            StructureRecords::new("village", (0, 0));
+        for _ in 0..2 {
+            record_template_block(
+                &mut stamped,
+                "village/plains/houses/\
+                 plains_small_house_1",
+                &java_entry(
+                    "minecraft:red_bed|facing=north,\
+                     occupied=false,part=head"),
+                "minecraft:bed", (2, 40, 0));
+            record_template_block(
+                &mut stamped,
+                "village/plains/houses/\
+                 plains_small_house_1",
+                &java_entry(
+                    "minecraft:red_banner|rotation=8"),
+                "minecraft:standing_banner", (4, 40, 0));
+            record_template_block(
+                &mut stamped,
+                "village/plains/houses/\
+                 plains_small_house_1",
+                &java_entry(
+                    "minecraft:oak_slab|type=bottom,\
+                     waterlogged=true"),
+                "minecraft:oak_slab", (6, 40, 0));
+        }
+        assert_eq!(stamped.block_entities.len(), 2);
+        assert!(stamped.block_entities.iter()
+            .all(|b| b.color == Some("red")));
+        assert_eq!(stamped.block_entity_positions(),
+                   vec![((2, 40, 0), "bed"),
+                        ((4, 40, 0), "banner")]);
+        assert_eq!(stamped.waterlogged, vec![(6, 40, 0)]);
+        assert_eq!(stamped.waterlogged_positions(),
+                   vec![(6, 40, 0)]);
+    }
+
+    #[test]
+    fn scan_overlay_records_into_merges_all_kinds_once() {
+        // The full record+scan merge: every kind the
+        // overlay scan emits claims once against the
+        // builder's declared records, so declared
+        // table/seed, mob, category, ominous/facing
+        // and colours survive, unclaimed cells gain
+        // the scan record, and a re-scan adds
+        // nothing. (The spawner-only hook merged
+        // none of the loot/vault/poi/banner kinds;
+        // merging `records_from_overlay` raw
+        // duplicated every identity.)
+        let bounds = (-80, -80, 80, 80);
+        let mut overlay = Overlay::default();
+        put(&mut overlay, bounds, 0, 40, 0,
+            "minecraft:chest");
+        put(&mut overlay, bounds, 2, 40, 0,
+            "minecraft:mob_spawner");
+        put(&mut overlay, bounds, 4, 40, 0,
+            "minecraft:trial_spawner");
+        put(&mut overlay, bounds, 6, 40, 0,
+            "minecraft:vault");
+        put(&mut overlay, bounds, 8, 40, 0,
+            "minecraft:composter");
+        put_states(&mut overlay, bounds, 10, 40, 0,
+                   "minecraft:bed",
+                   &[("head_piece_bit".to_string(),
+                      StateValue::Int(1))]);
+        put(&mut overlay, bounds, 12, 40, 0,
+            "minecraft:standing_banner");
+        put(&mut overlay, bounds, 14, 40, 0,
+            "minecraft:chest");
+        put(&mut overlay, bounds, 18, 40, 0,
+            "minecraft:mob_spawner");
+        // Declared records for the first cell of
+        // each kind, distinct from every scan
+        // default.
+        let mut records =
+            StructureRecords::new("dungeon", (0, 0));
+        let mut loot = LootRecord::new(
+            (0, 40, 0), "minecraft:chest",
+            "minecraft:chests/village/village_armorer",
+            "declared");
+        loot.loot_seed = 42;
+        assert!(records.claim_declared_loot(loot));
+        assert!(records.claim_declared_spawner(
+            SpawnerRecord::vanilla(
+                (2, 40, 0), "minecraft:cave_spider",
+                "declared")));
+        assert!(records
+            .claim_declared_trial_spawner(
+                TrialSpawnerRecord {
+                    key: String::new(), pos: (4, 40, 0),
+                    category: TrialCategory::Breeze,
+                    mob: "minecraft:breeze",
+                    piece: "declared".into(),
+                }));
+        assert!(records.claim_declared_vault(
+            VaultRecord {
+                key: String::new(), pos: (6, 40, 0),
+                ominous: true, facing: "east",
+                piece: "declared".into(),
+            }));
+        assert!(records.claim_declared_poi(PoiRecord {
+            key: String::new(), kind: PoiKind::Home,
+            pos: (10, 40, 0), block: "minecraft:bed",
+            color: Some("red"),
+            piece: "declared".into(),
+        }));
+        assert!(records
+            .claim_declared_block_entity(
+                BlockEntityRecord {
+                    key: String::new(), pos: (12, 40, 0),
+                    kind: "banner", color: Some("red"),
+                    piece: "declared".into(),
+                }));
+        scan_overlay_records_into(&mut records, &overlay);
+        records.finalize();
+        // Declared cells kept, unclaimed gained:
+        // two loot (declared + scanned chest) and
+        // two spawners, one of every other kind,
+        // plus the composter job POI beside home.
+        assert_eq!(records.loot.len(), 2);
+        let kept = records.loot.iter()
+            .find(|l| l.pos == (0, 40, 0)).unwrap();
+        assert_eq!(kept.loot_seed, 42);
+        assert_eq!(kept.loot_table,
+                   "minecraft:chests/village/\
+                    village_armorer");
+        let gained = records.loot.iter()
+            .find(|l| l.pos == (14, 40, 0)).unwrap();
+        assert_eq!(gained.loot_table,
+                   "minecraft:chests/simple_dungeon");
+        assert_eq!(records.spawners.len(), 2);
+        assert_eq!(records.spawners.iter()
+                       .find(|s| s.pos == (2, 40, 0))
+                       .unwrap().mob,
+                   "minecraft:cave_spider");
+        assert!(records.has_spawner_at((18, 40, 0)));
+        assert_eq!(records.trial_spawners.len(), 1);
+        assert_eq!(records.trial_spawners[0].mob,
+                   "minecraft:breeze");
+        assert_eq!(records.vaults.len(), 1);
+        assert!(records.vaults[0].ominous);
+        assert_eq!(records.vaults[0].facing, "east");
+        assert_eq!(records.pois.len(), 2);
+        let home = records.pois.iter()
+            .find(|p| p.kind == PoiKind::Home).unwrap();
+        assert_eq!(home.color, Some("red"));
+        assert!(records.pois.iter()
+                .any(|p| p.kind == PoiKind::Job("farmer")));
+        assert_eq!(records.block_entities.len(), 1);
+        assert_eq!(records.block_entities[0].color,
+                   Some("red"));
+        assert!(records.spawns.is_empty());
+        assert!(records.waterlogged.is_empty());
+        // Re-scanning the same overlay adds nothing,
+        // keys and seeds included.
+        let once = records.clone();
+        scan_overlay_records_into(&mut records, &overlay);
+        records.finalize();
+        assert_eq!(records, once);
+        // Claimed-only cells (declared records
+        // filtered out, claims kept) are not
+        // resurrected by the merge with scan
+        // defaults, any kind.
+        let mut claimed_only =
+            StructureRecords::new("dungeon", (0, 0));
+        assert!(claimed_only.claim_declared_loot(
+            LootRecord::new(
+                (0, 40, 0), "minecraft:chest",
+                "minecraft:chests/village/\
+                 village_armorer",
+                "declared")));
+        assert!(claimed_only.claim_declared_vault(
+            VaultRecord {
+                key: String::new(), pos: (6, 40, 0),
+                ominous: true, facing: "east",
+                piece: "declared".into(),
+            }));
+        assert!(claimed_only.claim_declared_poi(
+            PoiRecord {
+                key: String::new(), kind: PoiKind::Home,
+                pos: (10, 40, 0), block: "minecraft:bed",
+                color: Some("red"),
+                piece: "declared".into(),
+            }));
+        assert!(claimed_only
+            .claim_declared_block_entity(
+                BlockEntityRecord {
+                    key: String::new(), pos: (12, 40, 0),
+                    kind: "banner", color: Some("red"),
+                    piece: "declared".into(),
+                }));
+        claimed_only.loot.clear();
+        claimed_only.vaults.clear();
+        claimed_only.pois.clear();
+        claimed_only.block_entities.clear();
+        scan_overlay_records_into(&mut claimed_only,
+                                  &overlay);
+        assert!(claimed_only.loot.iter()
+                .all(|l| l.pos != (0, 40, 0)));
+        assert!(claimed_only.vaults.is_empty());
+        assert!(claimed_only.pois.iter()
+                .all(|p| p.kind != PoiKind::Home));
+        assert!(claimed_only.block_entities.is_empty());
+        // Unclaimed kinds still gained their scan
+        // records in that same merge.
+        assert_eq!(claimed_only.spawners.len(), 2);
+        assert_eq!(claimed_only.trial_spawners.len(), 1);
+        // The spawner-only hook keeps its exact old
+        // semantics: spawner kinds merge, the rest
+        // do not.
+        let mut spawners_only =
+            StructureRecords::new("dungeon", (0, 0));
+        scan_overlay_spawners_into(&mut spawners_only,
+                                   &overlay);
+        assert_eq!(spawners_only.spawners.len(), 2);
+        assert_eq!(spawners_only.trial_spawners.len(), 1);
+        assert!(spawners_only.loot.is_empty());
+        assert!(spawners_only.vaults.is_empty());
+        assert!(spawners_only.pois.is_empty());
+        assert!(spawners_only.block_entities.is_empty());
+    }
+
+    #[test]
+    fn spawn_finalize_full_identity_dedup() {
+        // Spawns are the one record kind that is not
+        // positional identity: dedup is full identity.
+        // It must actually be full, and it must not
+        // depend on push order.
+        let mut base = StructureSpawn::new(
+            "minecraft:villager", [0.5, 64.0, 0.5], "house");
+        base.profession = Some("farmer");
+        base.biome_variant = Some("plains");
+        base.home_bed = Some((0, 64, 0));
+        base.workstation = Some((2, 64, 0));
+        base.meeting = Some((8, 64, 8));
+        // Same old sort key (kind/pos/piece/home/
+        // workstation), different profession: pushed
+        // between two identical records, it used to
+        // keep `dedup_by` from ever seeing them
+        // adjacent, so one spawn minted two keys.
+        let mut interleaver = base.clone();
+        interleaver.profession = Some("librarian");
+        // Differing only in a field the old dedup
+        // test omitted: each is a distinct spawn and
+        // must survive, not collapse into `base`.
+        let mut other_variant = base.clone();
+        other_variant.biome_variant = Some("desert");
+        let mut other_meeting = base.clone();
+        other_meeting.meeting = Some((24, 64, 24));
+        let mut other_persistence = base.clone();
+        other_persistence.persistent = false;
+        let mut records =
+            StructureRecords::new("village", (0, 0));
+        records.spawns = vec![
+            base.clone(), interleaver, base.clone(),
+            other_variant, other_meeting,
+            other_persistence,
+        ];
+        records.finalize();
+        assert_eq!(records.spawns.len(), 5);
+        assert_eq!(records.spawns.iter()
+                       .filter(|s| s.profession
+                                   == Some("farmer")
+                               && s.biome_variant
+                                   == Some("plains")
+                               && s.meeting
+                                   == Some((8, 64, 8))
+                               && s.persistent)
+                       .count(), 1);
+        assert!(records.spawns.iter().any(|s| {
+            s.biome_variant == Some("desert")
+        }));
+        assert!(records.spawns.iter().any(|s| {
+            s.meeting == Some((24, 64, 24))
+        }));
+        assert!(records.spawns.iter()
+                    .any(|s| !s.persistent));
+        // Keys unique and finalize idempotent.
+        let mut keys: Vec<&str> = records.spawns.iter()
+            .map(|s| s.key.as_str()).collect();
+        keys.sort();
+        keys.dedup();
+        assert_eq!(keys.len(), records.spawns.len());
+        let once = records.clone();
+        records.finalize();
+        assert_eq!(records, once);
+        // Signed-zero positions are the same spawn
+        // (`-0.0 == 0.0`) and dedup despite the
+        // different bit patterns.
+        let mut neg = base.clone();
+        neg.pos = [-0.0, 64.0, 0.5];
+        let mut pos = base.clone();
+        pos.pos = [0.0, 64.0, 0.5];
+        let mut zeros =
+            StructureRecords::new("village", (0, 0));
+        zeros.spawns = vec![neg, pos];
+        zeros.finalize();
+        assert_eq!(zeros.spawns.len(), 1);
+    }
+
+    #[test]
+    fn fortress_bridge_fences_survive_air_loop() {
+        // Regression pin for plan-fortress3 §3.1: replay
+        // build_fortress's exact stamp order (fence at base+1
+        // on bridge edges, then air dy 1..4 over the same
+        // column), then the room interiors' legitimate air.
+        let base = 60;
+        let brick = registry()
+            .runtime_id("minecraft:nether_brick", &[]);
+        let fence = registry()
+            .runtime_id("minecraft:nether_brick_fence", &[]);
+        let air = registry().runtime_id("minecraft:air", &[]);
+        let mut overlay = Overlay::default();
+        for i in -32..=32 {
+            for side in -2..=2 {
+                overlay.insert((i, base, side), brick);
+                if side.abs() == 2 {
+                    overlay.insert((i, base + 1, side), fence);
+                }
+                for dy in 1..4 {
+                    overlay.insert((i, base + dy, side), air);
+                }
+            }
+        }
+        for i in -24..=24 {
+            for side in -2..=2 {
+                overlay.insert((side, base, i), brick);
+                if side.abs() == 2 {
+                    overlay.insert((side, base + 1, i), fence);
+                }
+                for dy in 1..4 {
+                    overlay.insert((side, base + dy, i), air);
+                }
+            }
+        }
+        for (rx, rz) in [(-32, 0), (32, 0), (0, -24), (0, 24)] {
+            for dx in -4..=4 {
+                for dz in -4..=4 {
+                    overlay.insert((rx + dx, base, rz + dz), brick);
+                    for dy in 1..6 {
+                        overlay.insert((rx + dx, base + dy,
+                                        rz + dz), air);
+                    }
+                }
+            }
+        }
+        // The bug: every bridge fence was overwritten by air.
+        assert_eq!(overlay[&(10, base + 1, 2)], air);
+        assert_eq!(overlay[&(-2, base + 1, -10)], air);
+        // 65x2 + 49x2 edge cells, minus 40 inside room
+        // footprints, minus 4 bridge-crossing duplicates.
+        assert_eq!(restore_fortress_bridge_fences(&mut overlay,
+                                                  0, 0),
+                   184);
+        assert_eq!(overlay[&(10, base + 1, 2)], fence);
+        assert_eq!(overlay[&(-2, base + 1, -10)], fence);
+        assert_eq!(overlay[&(2, base + 1, 2)], fence);
+        // Walkway centre and above the fence stay air; room
+        // interiors are not fenced.
+        assert_eq!(overlay[&(10, base + 1, 0)], air);
+        assert_eq!(overlay[&(10, base + 2, 2)], air);
+        assert_eq!(overlay[&(30, base + 1, 2)], air);
+        assert_eq!(overlay[&(2, base + 1, 22)], air);
+        // Idempotent: a builder that stamps fence last (or a
+        // second restore) changes nothing.
+        assert_eq!(restore_fortress_bridge_fences(&mut overlay,
+                                                  0, 0),
+                   0);
+
+        // Live wiring: the restore runs inside
+        // cached_structure_chunk for "nether_fortress", the
+        // name dim_chunk_overlay dispatches with. Unique
+        // origin/seed so no real fortress cache entry is hit.
+        let (ox, oz) = (123_456, -654_320);
+        let cells = cached_structure_chunk(
+            "nether_fortress", ox, oz,
+            ox.div_euclid(16), oz.div_euclid(16), 987_654_321,
+            |ov, _bounds, _rng| {
+                ov.insert((ox, base, oz), brick);
+                ov.insert((ox + 2, base, oz + 2), brick);
+                ov.insert((ox + 2, base + 1, oz + 2), fence);
+                for dy in 1..4 {
+                    ov.insert((ox + 2, base + dy, oz + 2), air);
+                }
+            },
+        );
+        assert!(cells.contains(&((ox + 2, base + 1, oz + 2),
+                                  fence)),
+                "fence restored on cached fortress path: {:?}",
+                cells);
+    }
+
+    #[test]
     fn place_template_with_records_scans_pieces() {
         // Bastion treasure piece: spawner + chest records for the
         // dimensions builder hook.
@@ -7305,6 +19466,222 @@ mod tests {
     }
 
     #[test]
+    fn assembly_records_claim_once_vs_template_scan() {
+        use crate::jigsaw::{
+            AssemblyLootRecord, AssemblyOutput,
+            AssemblySpawnerRecord, PlacedPiece, Projection,
+        };
+        let piece = |depth: i32| PlacedPiece {
+            template: "village/plains/houses/\
+                       plains_armorer_house_1".into(),
+            cx: 0, base_y: 64, cz: 0, rot: 0, depth,
+            bbox: (-8, -8, 8, 8), height: 6,
+            processors: Vec::new(),
+            projection: Projection::Rigid,
+            ground_level_delta: 1,
+        };
+        let loot = |piece: usize, pos: BlockPos3,
+                    table: &'static str, seed: i64| {
+            AssemblyLootRecord {
+                piece, pos, block: "minecraft:chest",
+                loot_table: table, loot_seed: seed,
+                template: "village/plains/houses/\
+                           plains_armorer_house_1".into(),
+            }
+        };
+        let output = AssemblyOutput {
+            pieces: vec![piece(1)],
+            junctions: vec![Vec::new()],
+            loot: vec![
+                // Declared table/seed differ from the
+                // armorer scan table: the winner is
+                // identifiable.
+                loot(0, (1, 64, 1),
+                     "minecraft:chests/village/\
+                      village_cartographer", 42),
+                // Duplicate cell: first declared wins.
+                loot(0, (1, 64, 1),
+                     "minecraft:chests/village/village_armorer",
+                     7),
+                // Category mismatch cell (spawner stamps
+                // first) and a never-stamped cell.
+                loot(0, (5, 64, 5),
+                     "minecraft:chests/village/\
+                      village_cartographer", 43),
+                loot(0, (9, 64, 9),
+                     "minecraft:chests/village/\
+                      village_cartographer", 44),
+                // Piece outside the assembly: dropped.
+                loot(7, (2, 64, 2),
+                     "minecraft:chests/village/\
+                      village_cartographer", 45),
+            ],
+            spawners: vec![AssemblySpawnerRecord {
+                piece: 0, pos: (3, 64, 3),
+                mob: "minecraft:skeleton", spawn_count: 2,
+                spawn_range: 4, min_spawn_delay: 100,
+                max_spawn_delay: 800,
+                required_player_range: 16,
+                max_nearby_entities: 6,
+                template: "village/plains/houses/\
+                           plains_armorer_house_1".into(),
+            }],
+        };
+        let mut claims =
+            AssemblyRecordClaims::from_output(&output, |_| 0);
+        assert_eq!(claims.pending(), (3, 1));
+        let template =
+            "village/plains/houses/plains_armorer_house_1";
+        let chest = java_entry("minecraft:chest|facing=north");
+        let spawner = java_entry("minecraft:spawner");
+        let mut records = StructureRecords::new("village", (0, 0));
+        // Claimed chest stamped twice (village rigid
+        // double stamp): one record, the assembly's.
+        for _ in 0..2 {
+            record_template_block_claimed(
+                &mut records, template, &chest,
+                "minecraft:chest", (1, 64, 1),
+                Some(&mut claims));
+        }
+        assert_eq!(records.loot.len(), 1);
+        assert_eq!(records.loot[0].loot_table,
+                   "minecraft:chests/village/\
+                    village_cartographer");
+        assert_eq!(records.loot[0].loot_seed, 42);
+        // Claimed spawner twice: one record, declared
+        // mob/tuning, not the scan's vanilla record.
+        for _ in 0..2 {
+            record_template_block_claimed(
+                &mut records, template, &spawner,
+                "minecraft:mob_spawner", (3, 64, 3),
+                Some(&mut claims));
+        }
+        assert_eq!(records.spawners.len(), 1);
+        assert_eq!(records.spawners[0].mob,
+                   "minecraft:skeleton");
+        assert_eq!(records.spawners[0].spawn_count, 2);
+        assert_eq!(records.spawners[0].min_spawn_delay, 100);
+        // Unclaimed chest: template scan, as before.
+        record_template_block_claimed(
+            &mut records, template, &chest, "minecraft:chest",
+            (0, 64, 0), Some(&mut claims));
+        assert_eq!(records.loot.len(), 2);
+        assert_eq!(records.loot[1].loot_table,
+                   "minecraft:chests/village/village_armorer");
+        // Pending loot at a spawner cell neither consumes
+        // nor suppresses the spawner scan; the chest
+        // stamp after it still wins the loot claim.
+        record_template_block_claimed(
+            &mut records, template, &spawner,
+            "minecraft:mob_spawner", (5, 64, 5),
+            Some(&mut claims));
+        assert_eq!(records.spawners.len(), 2);
+        record_template_block_claimed(
+            &mut records, template, &chest, "minecraft:chest",
+            (5, 64, 5), Some(&mut claims));
+        assert_eq!(records.loot.len(), 3);
+        assert_eq!(records.loot[2].loot_seed, 43);
+        // Never stamped: pending, never emitted blind.
+        assert_eq!(claims.pending(), (1, 0));
+        assert!(!claims.is_empty());
+        // Stamp Y shift (ancient-city +2): the claim
+        // lands on the shifted cell; the unshifted cell
+        // is an ordinary scan.
+        let mut shifted = AssemblyRecordClaims::from_output(
+            &output, |p| if p.depth == 0 { 0 } else { 2 });
+        let mut records2 =
+            StructureRecords::new("ancient_city", (0, 0));
+        record_template_block_claimed(
+            &mut records2, template, &chest,
+            "minecraft:chest", (1, 64, 1), Some(&mut shifted));
+        assert_eq!(records2.loot[0].loot_table,
+                   "minecraft:chests/village/village_armorer");
+        record_template_block_claimed(
+            &mut records2, template, &chest,
+            "minecraft:chest", (1, 66, 1), Some(&mut shifted));
+        assert_eq!(records2.loot.len(), 2);
+        assert_eq!(records2.loot[1].loot_seed, 42);
+        // Stamp-time shift (trail-ruins sink/lift) is
+        // idempotent per piece: shifting twice moves once.
+        let mut sunk =
+            AssemblyRecordClaims::from_output(&output, |_| 0);
+        sunk.shift_piece_y(0, -3);
+        sunk.shift_piece_y(0, -3);
+        let mut records3 =
+            StructureRecords::new("trail_ruins", (0, 0));
+        record_template_block_claimed(
+            &mut records3, template, &chest,
+            "minecraft:chest", (1, 61, 1), Some(&mut sunk));
+        assert_eq!(records3.loot.len(), 1);
+        assert_eq!(records3.loot[0].loot_seed, 42);
+    }
+
+    #[test]
+    fn assembly_claims_win_over_real_template_scan() {
+        use crate::jigsaw::{
+            AssemblyOutput, AssemblySpawnerRecord, PlacedPiece,
+            Projection,
+        };
+        // Scan-only baseline for the bastion piece (its
+        // spawner + chest are the template scan's).
+        let mut overlay = Overlay::default();
+        let mut scanned = StructureRecords::new("bastion", (0, 0));
+        place_template_with_records(
+            &mut overlay, (-80, -80, 80, 80),
+            "bastion/treasure/bases/lava_basin", 0, 40, 0,
+            PlaceOpts::default(), None, &mut scanned);
+        assert_eq!(scanned.spawners.len(), 1);
+        let spawner_pos = scanned.spawners[0].pos;
+        // Same stamp with an assembly-declared spawner at
+        // that cell: declared mob/tuning wins, scan
+        // suppressed, chest scan untouched.
+        let output = AssemblyOutput {
+            pieces: vec![PlacedPiece {
+                template: "bastion/treasure/bases/lava_basin"
+                    .into(),
+                cx: 0, base_y: 40, cz: 0, rot: 0, depth: 0,
+                bbox: (-80, -80, 80, 80), height: 1,
+                processors: Vec::new(),
+                projection: Projection::Rigid,
+                ground_level_delta: 1,
+            }],
+            junctions: vec![Vec::new()],
+            loot: Vec::new(),
+            spawners: vec![AssemblySpawnerRecord {
+                piece: 0, pos: spawner_pos,
+                mob: "minecraft:skeleton", spawn_count: 2,
+                spawn_range: 4, min_spawn_delay: 100,
+                max_spawn_delay: 800,
+                required_player_range: 16,
+                max_nearby_entities: 6,
+                template: "bastion/treasure/bases/lava_basin"
+                    .into(),
+            }],
+        };
+        let mut claims =
+            AssemblyRecordClaims::from_output(&output, |_| 0);
+        let mut overlay = Overlay::default();
+        let mut records = StructureRecords::new("bastion", (0, 0));
+        for _ in 0..2 {
+            place_template_with_records_and_claims(
+                &mut overlay, (-80, -80, 80, 80),
+                "bastion/treasure/bases/lava_basin", 0, 40, 0,
+                PlaceOpts::default(), None, &mut records,
+                &mut claims);
+        }
+        records.finalize();
+        assert_eq!(records.spawners.len(), 1);
+        assert_eq!(records.spawners[0].mob,
+                   "minecraft:skeleton");
+        assert_eq!(records.spawners[0].spawn_count, 2);
+        assert_eq!(records.loot.len(), scanned.loot.len());
+        // Claimed cell is remembered (re-stamp suppression),
+        // so nothing is pending but claims is not empty.
+        assert_eq!(claims.pending(), (0, 0));
+        assert!(!claims.is_empty());
+    }
+
+    #[test]
     fn lamp_post_and_farm_details() {
         let mut overlay = Overlay::default();
         stamp_lamp_post(&mut overlay, (-80, -80, 80, 80), 0, 64, 0,
@@ -7313,6 +19690,105 @@ mod tests {
         let lantern = overlay[&(0, 68, 0)];
         assert_eq!(registry().by_hash[&lantern].0,
                    "minecraft:lantern");
+    }
+
+    #[test]
+    fn village_door_dir_entrance_columns_only() {
+        use crate::jigsaw::Dir;
+        // Interior doors do not drag the entrance side:
+        // west entrance (both halves), two interior doors
+        // nearer the east wall.
+        assert_eq!(
+            door_dir_from_columns(
+                &[(0, 3), (0, 3), (7, 1), (7, 5)], 9, 7),
+            Some(Dir::West));
+        // A recessed entrance still beats a deeper interior
+        // door.
+        assert_eq!(
+            door_dir_from_columns(&[(1, 3), (6, 3)], 9, 7),
+            Some(Dir::West));
+        // Half-columns weigh as one door: two single-half
+        // west columns against one full east column is west,
+        // not the old exact-centre tie.
+        assert_eq!(
+            door_dir_from_columns(
+                &[(0, 1), (0, 5), (8, 3), (8, 3)], 9, 7),
+            Some(Dir::West));
+        // Centred door: no direction, not arbitrary East.
+        assert_eq!(door_dir_from_columns(&[(4, 3)], 9, 7), None);
+        assert_eq!(door_dir_from_columns(&[], 9, 7), None);
+        // Every embedded village house with a door resolves
+        // to a side that actually carries a closest-to-edge
+        // door column.
+        for vtype in ["plains", "desert", "savanna", "taiga",
+                      "snowy"] {
+            for name in template_names(
+                &format!("village/{vtype}/houses/"))
+            {
+                let Some(dir) = template_door_dir(&name) else {
+                    continue;
+                };
+                let template = &templates().map[&name];
+                let (sx, _sy, sz) = template.size;
+                let on_side = template.blocks.iter().any(
+                    |&(x, _y, z, idx)| {
+                        let entry =
+                            &templates().palette[idx as usize].name;
+                        entry.ends_with("_door")
+                            && !entry.contains("trapdoor")
+                            && match dir {
+                                Dir::West => x * 2 < sx,
+                                Dir::East => x * 2 >= sx - 1,
+                                Dir::North => z * 2 < sz,
+                                Dir::South => z * 2 >= sz - 1,
+                                _ => false,
+                            }
+                    });
+                assert!(on_side, "{name}: door dir {dir:?} \
+                         carries no door column");
+            }
+        }
+    }
+
+    #[test]
+    fn village_farmland_hydration_square_and_level() {
+        let pos = (10, 64, 10);
+        // 9x9 square: the corner hydrates (Manhattan missed
+        // it), one past the square does not.
+        assert!(farmland_hydrated(pos, &[(14, 64, 14)]));
+        assert!(farmland_hydrated(pos, &[(6, 64, 6)]));
+        assert!(!farmland_hydrated(pos, &[(15, 64, 10)]));
+        // Same level or one above only.
+        assert!(farmland_hydrated(pos, &[(12, 65, 10)]));
+        assert!(!farmland_hydrated(pos, &[(12, 66, 10)]));
+        assert!(!farmland_hydrated(pos, &[(12, 63, 10)]));
+        assert!(!farmland_hydrated(pos, &[]));
+    }
+
+    #[test]
+    fn village_cat_cells_distinct_and_not_in_centre_solid() {
+        let (ox, oz) = find_village_origin();
+        let mut overlay = Overlay::default();
+        let mut rng = PyRandom::new(seed_mix(
+            WORLD_SEED,
+            &[SeedPart::Str("village"), SeedPart::Int(ox as i64),
+              SeedPart::Int(oz as i64)],
+        ));
+        let mut gen = Gen::new(WORLD_SEED);
+        let records = build_village_with_records(
+            &mut overlay, (ox - 80, oz - 80, ox + 80, oz + 80),
+            ox, oz, &mut rng, &mut gen);
+        let cats: Vec<_> = records.spawns.iter()
+            .filter(|s| s.kind == "minecraft:cat").collect();
+        assert!(!cats.is_empty());
+        let mut cells = HashSet::new();
+        for cat in &cats {
+            let cell = (cat.pos[0].floor() as i32,
+                        cat.pos[1].floor() as i32,
+                        cat.pos[2].floor() as i32);
+            assert!(cells.insert(cell),
+                    "two cats share cell {cell:?}");
+        }
     }
 
     #[test]
@@ -7398,8 +19874,8 @@ mod tests {
                 &[SeedPart::Str(name), SeedPart::Int(0),
                   SeedPart::Int(0)]));
             let mut gen = Gen::new(WORLD_SEED);
-            build_structure(name, &mut ov, (-90, -90, 90, 90), 0, 0,
-                            &mut rng, &mut gen);
+            build_structure_rec(name, &mut ov, (-90, -90, 90, 90), 0, 0,
+                            &mut rng, &mut gen, None);
             let gen_cell = std::cell::RefCell::new(Gen::new(WORLD_SEED));
             let bad = unsupported_attachments(&ov, &|x, y, z| {
                 y <= gen_cell.borrow_mut().height_at(x, z)
@@ -7438,6 +19914,117 @@ mod tests {
                    Some("minecraft:air"));
         assert!(unsupported_attachments(&ov, &|_x, _y, _z| false)
                 .is_empty());
+        // A standing torch on a mushroom stem (full cube)
+        // is supported; crop stems are not supports.
+        assert!(support_solid("mushroom_stem"));
+        assert!(!support_solid("melon_stem"));
+        assert!(!support_solid("attached_pumpkin_stem"));
+        let mut ov = Overlay::default();
+        put(&mut ov, bounds, 0, 63, 0, "minecraft:mushroom_stem");
+        put_states(&mut ov, bounds, 0, 64, 0, "minecraft:torch",
+                   &[("torch_facing_direction".to_string(),
+                      StateValue::Str("top".into()))]);
+        assert!(unsupported_attachments(&ov, &|_x, _y, _z| false)
+                .is_empty());
+        assert_eq!(repair_floating_attachments(
+            &mut ov, &|_x, _y, _z| false), 0);
+    }
+
+    #[test]
+    fn bh_trapdoor_not_floor_attachment() {
+        // A trapdoor over air (shaft cover) is valid and
+        // must survive repair whatever its wood prefix;
+        // the bare `_door` attachment arm used to pop
+        // every prefixed trapdoor while generic oak
+        // `trapdoor` slipped through. A door half over
+        // air still pops.
+        let bounds = (-20, -20, 20, 20);
+        let mut ov = Overlay::default();
+        let trapdoors = [(0, "minecraft:trapdoor"),
+                         (2, "minecraft:spruce_trapdoor"),
+                         (4, "minecraft:iron_trapdoor")];
+        for (x, name) in trapdoors {
+            put(&mut ov, bounds, x, 63, 0, "minecraft:air");
+            put(&mut ov, bounds, x, 64, 0, name);
+        }
+        put(&mut ov, bounds, 6, 63, 0, "minecraft:air");
+        put(&mut ov, bounds, 6, 64, 0, "minecraft:wooden_door");
+        let bad = unsupported_attachments(
+            &ov, &|_x, _y, _z| false);
+        assert_eq!(bad.len(), 1, "{:?}", bad);
+        assert_eq!(bad[0].0, (6, 64, 0));
+        assert_eq!(repair_floating_attachments(
+                       &mut ov, &|_x, _y, _z| false), 1);
+        for (x, name) in trapdoors {
+            assert_eq!(overlay_block_name(&ov, (x, 64, 0))
+                           .as_deref(),
+                       Some(name), "{name}");
+        }
+        assert_eq!(overlay_block_name(&ov, (6, 64, 0)).as_deref(),
+                   Some("minecraft:air"));
+        assert!(unsupported_attachments(&ov, &|_x, _y, _z| false)
+                .is_empty());
+    }
+
+    #[test]
+    fn bh_pale_moss_carpet_wall_support() {
+        // Horizon `Moss::has_faces`: bottom=false with a
+        // present side is a valid wall-only state (the
+        // topper), supported by the wall behind the side
+        // with no floor; the floor-only `_carpet` arm
+        // deleted it in repair.
+        let bounds = (-20, -20, 20, 20);
+        let moss = |upper: i64, north: &str| {
+            vec![
+                ("upper_block_bit".to_string(),
+                 StateValue::Int(upper)),
+                ("pale_moss_carpet_side_north".to_string(),
+                 StateValue::Str(north.to_string())),
+                ("pale_moss_carpet_side_east".to_string(),
+                 StateValue::Str("none".into())),
+                ("pale_moss_carpet_side_south".to_string(),
+                 StateValue::Str("none".into())),
+                ("pale_moss_carpet_side_west".to_string(),
+                 StateValue::Str("none".into())),
+            ]
+        };
+        let mut ov = Overlay::default();
+        // Wall-only moss on a north wall, air below.
+        put(&mut ov, bounds, 0, 64, -1, "minecraft:stone");
+        put_states(&mut ov, bounds, 0, 64, 0,
+                   "minecraft:pale_moss_carpet", &moss(1, "tall"));
+        // Bottom moss on a floor, no sides.
+        put(&mut ov, bounds, -5, 63, 0, "minecraft:stone");
+        put_states(&mut ov, bounds, -5, 64, 0,
+                   "minecraft:pale_moss_carpet", &moss(0, "none"));
+        assert!(unsupported_attachments(&ov, &|_x, _y, _z| false)
+                .is_empty());
+        assert_eq!(repair_floating_attachments(
+                       &mut ov, &|_x, _y, _z| false), 0);
+        assert_eq!(overlay_block_name(&ov, (0, 64, 0)).as_deref(),
+                   Some("minecraft:pale_moss_carpet"));
+        // Wall-only moss whose north wall is missing: a
+        // floor below does not support it (no bottom
+        // layer), so repair pops it, wall moss stays.
+        put(&mut ov, bounds, 5, 63, 0, "minecraft:stone");
+        put_states(&mut ov, bounds, 5, 64, 0,
+                   "minecraft:pale_moss_carpet", &moss(1, "short"));
+        // Ordinary carpet stays floor-only: a north wall
+        // alone does not support it.
+        put(&mut ov, bounds, 10, 64, -1, "minecraft:stone");
+        put(&mut ov, bounds, 10, 64, 0, "minecraft:white_carpet");
+        let bad = unsupported_attachments(&ov, &|_x, _y, _z| false);
+        assert_eq!(bad.len(), 2, "{:?}", bad);
+        assert!(bad.iter().any(|(pos, _)| *pos == (5, 64, 0)));
+        assert!(bad.iter().any(|(pos, _)| *pos == (10, 64, 0)));
+        assert_eq!(repair_floating_attachments(
+                       &mut ov, &|_x, _y, _z| false), 2);
+        assert_eq!(overlay_block_name(&ov, (5, 64, 0)).as_deref(),
+                   Some("minecraft:air"));
+        assert_eq!(overlay_block_name(&ov, (0, 64, 0)).as_deref(),
+                   Some("minecraft:pale_moss_carpet"));
+        assert!(unsupported_attachments(&ov, &|_x, _y, _z| false)
+                .is_empty());
     }
 
     #[test]
@@ -7457,8 +20044,8 @@ mod tests {
                       SeedPart::Int(ox as i64),
                       SeedPart::Int(oz as i64)]));
                 let mut gen = Gen::new(WORLD_SEED);
-                build_village(&mut ov, (ox - 80, oz - 80, ox + 80, oz + 80),
-                              ox, oz, &mut rng, &mut gen);
+                build_village_rec(&mut ov, (ox - 80, oz - 80, ox + 80, oz + 80),
+                              ox, oz, &mut rng, &mut gen, None);
                 let gen_cell =
                     std::cell::RefCell::new(Gen::new(WORLD_SEED));
                 let bad = unsupported_attachments(&ov, &|x, y, z| {
@@ -7478,17 +20065,608 @@ mod tests {
 
 
     #[test]
+    fn village_snow_pile_snowy_only_village_gate() {
+        // Snowy village: the Village-gated site stamps
+        // Bedrock snow_layer cells on stamped snow; any
+        // other village type stamps nothing and consumes
+        // no pile. (Density/origin are local/unproven --
+        // see `village_snow_pile`; this pins wiring only.)
+        let piece = crate::jigsaw::PlacedPiece {
+            template: "village/snowy/streets/snowy_street"
+                .to_string(),
+            cx: 0, base_y: 70, cz: 0, rot: 0, depth: 1,
+            bbox: (-4, -4, 5, 5), height: 1,
+            processors: Vec::new(),
+            projection: crate::jigsaw::Projection::
+                TerrainMatching,
+            ground_level_delta: 1,
+        };
+        let mut stamped_any = false;
+        let mut stamped_runtime = None;
+        for seed in 0..16i64 {
+            let mut gen = Gen::new(WORLD_SEED);
+            let ground = gen.height_at(0, 0);
+            let mut ov = Overlay::default();
+            for x in -4..=4 {
+                for z in -4..=4 {
+                    put(&mut ov, (-16, -16, 16, 16), x, ground,
+                        z, "minecraft:snow");
+                }
+            }
+            let before = ov.clone();
+            let mut rng = PyRandom::new(seed as u64);
+            let n = village_snow_pile(
+                &mut ov, (-16, -16, 16, 16),
+                std::slice::from_ref(&piece), "snowy",
+                &mut rng, &mut gen);
+            // Support layer is never overwritten, and
+            // every changed cell is a newly stamped pile
+            // cell: the returned count is the diff size,
+            // each cell sits on the support layer inside
+            // the pile box, and each carries the exact
+            // Bedrock cell `bedrock_pile_cell` maps
+            // Java `snow[layers=1]` to --
+            // `snow_layer[height=0,covered_bit=0]`, never
+            // a Java `layers` state, a taller layer, or
+            // a covered cell.
+            for (pos, rt) in &before {
+                assert_eq!(ov.get(pos), Some(rt),
+                           "seed {seed}: support {pos:?} \
+                            overwritten");
+            }
+            let changed: Vec<_> = ov.iter()
+                .filter(|(pos, rt)| {
+                    before.get(pos) != Some(rt)
+                }).collect();
+            assert_eq!(changed.len(), n,
+                       "seed {seed}: stamped count vs \
+                        overlay diff");
+            let bedrock = registry().runtime_id(
+                "minecraft:snow_layer",
+                &[("covered_bit".to_string(),
+                   StateValue::Int(0)),
+                  ("height".to_string(),
+                   StateValue::Int(0))]);
+            for (&(x, y, z), &rt) in &changed {
+                assert_eq!(y, ground + 1,
+                           "seed {seed}: pile cell y");
+                assert!((-3..=3).contains(&x)
+                        && (-3..=3).contains(&z),
+                        "seed {seed}: pile cell outside \
+                         box at {x},{z}");
+                assert_eq!(rt, bedrock,
+                           "seed {seed}: stamped cell is \
+                            not snow_layer[height=0,\
+                            covered_bit=0]");
+                assert_eq!(runtime_state(rt, "height")
+                               .as_deref(), Some("0"));
+                assert_eq!(runtime_state(rt, "covered_bit")
+                               .as_deref(), Some("0"));
+                stamped_runtime = Some(rt);
+            }
+            if n > 0 {
+                stamped_any = true;
+            }
+            let mut ov2 = Overlay::default();
+            let mut rng2 = PyRandom::new(seed as u64);
+            assert_eq!(village_snow_pile(
+                &mut ov2, (-16, -16, 16, 16),
+                std::slice::from_ref(&piece), "desert",
+                &mut rng2, &mut gen), 0);
+            assert!(ov2.is_empty());
+        }
+        assert!(stamped_any,
+                "snowy village pile never stamped in 16 seeds");
+        // Dual route, one stamp: the accepted village
+        // gate and the (currently gated-off in worldgen)
+        // snow-biomes deviation gate run the identical
+        // pile body, and every cell either route yields
+        // maps through `bedrock_pile_cell` to the exact
+        // runtime this village site stamped above --
+        // gate provenance changes placement only, never
+        // the Bedrock cell. Both rejecting gates yield
+        // no outcome at all.
+        use crate::live48::block_pile::{
+            bedrock_pile_cell, horizon_snow_pile_cells_gated,
+            SnowPileGate};
+        let flat = |_: i32, y: i32, _: i32| {
+            if y < 64 { Some("stone") } else { None }
+        };
+        let mut by_route = Vec::new();
+        for gate in [SnowPileGate::Village {
+                         in_village: true },
+                     SnowPileGate::SnowBiomesDeviation {
+                         column_in_snow_biomes: true }] {
+            let mut rng =
+                crate::features::LegacyRandom::new(42);
+            let out = horizon_snow_pile_cells_gated(
+                (0, 64, 0), gate, &mut rng, flat)
+                .unwrap().expect("accepted gate");
+            assert!(!out.final_cells().is_empty(),
+                    "{gate:?} placed nothing");
+            by_route.push(out.final_cells().iter()
+                .map(|cell| (cell.pos, bedrock_pile_cell(
+                    cell.name, &cell.properties)
+                    .expect("snow stamp")))
+                .collect::<Vec<_>>());
+        }
+        assert_eq!(by_route[0], by_route[1],
+                   "village vs deviation stamp drift");
+        for (_, (name, states)) in &by_route[0] {
+            assert_eq!(*name, "minecraft:snow_layer");
+            assert_eq!(states, &vec![
+                ("covered_bit".to_string(),
+                 "0".to_string()),
+                ("height".to_string(), "0".to_string())]);
+            let states: Vec<(String, StateValue)> = states
+                .iter().map(|(k, v)| (k.clone(),
+                    StateValue::Int(v.parse().unwrap())))
+                .collect();
+            assert_eq!(registry().runtime_id(name, &states),
+                       stamped_runtime.expect(
+                           "village stamp recorded"),
+                       "dual-route cell != village stamp");
+        }
+        for gate in [SnowPileGate::Village {
+                         in_village: false },
+                     SnowPileGate::SnowBiomesDeviation {
+                         column_in_snow_biomes: false }] {
+            let mut rng =
+                crate::features::LegacyRandom::new(42);
+            assert!(horizon_snow_pile_cells_gated(
+                (0, 64, 0), gate, &mut rng, flat)
+                .unwrap().is_none(),
+                "{gate:?} accepted on rejection");
+        }
+    }
+
+    #[test]
+    fn village_snow_exact_runtime_support_untouched_diff() {
+        // Exact stamped runtimes, end to end through
+        // `village_snow_pile` (not just the reader
+        // spelling): full `snow` and a full-height
+        // `snow_layer[height=7]` at either covered_bit
+        // are the sturdy supports and stamp identically
+        // seed for seed; every thinner layer and powder
+        // snow block the pile and stamp nothing. Support
+        // cells are never overwritten, the overlay diff
+        // is exactly the returned count, and every
+        // stamped cell is the exact
+        // `snow_layer[height=0,covered_bit=0]` runtime.
+        // Runtimes are strict: a non-canonical state
+        // combination panics here instead of silently
+        // falling back to a default runtime.
+        let strict = |name: &str,
+                      states: &[(String, StateValue)]| {
+            registry().runtime_id_strict(name, states)
+                .unwrap_or_else(|| panic!(
+                    "non-canonical runtime {name} {states:?}"))
+        };
+        let layer = |height: i64, covered: i64| {
+            let rt = strict("minecraft:snow_layer", &[
+                ("covered_bit".to_string(),
+                 StateValue::Int(covered)),
+                ("height".to_string(),
+                 StateValue::Int(height))]);
+            // The production reader keys sturdy on this
+            // exact readback, so pin it per runtime.
+            let want_h = height.to_string();
+            let want_c = covered.to_string();
+            assert_eq!(runtime_state(rt, "height")
+                           .as_deref(), Some(&*want_h));
+            assert_eq!(runtime_state(rt, "covered_bit")
+                           .as_deref(), Some(&*want_c));
+            rt
+        };
+        let stamped = layer(0, 0);
+        // (label, exact support runtime, sturdy)
+        let supports: [(&str, i32, bool); 7] = [
+            ("snow", strict("minecraft:snow", &[]), true),
+            ("snow_layer[height=7,covered_bit=0]",
+             layer(7, 0), true),
+            ("snow_layer[height=7,covered_bit=1]",
+             layer(7, 1), true),
+            ("snow_layer[height=6,covered_bit=0]",
+             layer(6, 0), false),
+            ("snow_layer[height=6,covered_bit=1]",
+             layer(6, 1), false),
+            ("snow_layer[height=0,covered_bit=1]",
+             layer(0, 1), false),
+            ("powder_snow",
+             strict("minecraft:powder_snow", &[]), false),
+        ];
+        // No two supports share a runtime, and none is
+        // the stamped cell itself (height=0,covered=0
+        // support is deliberately not in the table: it
+        // would be indistinguishable from a stamp).
+        let mut runtimes: Vec<i32> = supports.iter()
+            .map(|&(_, rt, _)| rt).collect();
+        runtimes.sort_unstable();
+        runtimes.dedup();
+        assert_eq!(runtimes.len(), supports.len());
+        assert!(!runtimes.contains(&stamped));
+        let piece = crate::jigsaw::PlacedPiece {
+            template: "village/snowy/streets/snowy_street"
+                .to_string(),
+            cx: 0, base_y: 70, cz: 0, rot: 0, depth: 1,
+            bbox: (-4, -4, 5, 5), height: 1,
+            processors: Vec::new(),
+            projection: crate::jigsaw::Projection::
+                TerrainMatching,
+            ground_level_delta: 1,
+        };
+        let mut gen = Gen::new(WORLD_SEED);
+        let ground = gen.height_at(0, 0);
+        let mut baseline: Option<Vec<usize>> = None;
+        for (label, support, sturdy) in supports {
+            let mut counts = Vec::new();
+            for seed in 0..16i64 {
+                let mut ov = Overlay::default();
+                for x in -4..=4 {
+                    for z in -4..=4 {
+                        ov.insert((x, ground, z), support);
+                    }
+                }
+                let before = ov.clone();
+                let mut rng = PyRandom::new(seed as u64);
+                let n = village_snow_pile(
+                    &mut ov, (-16, -16, 16, 16),
+                    std::slice::from_ref(&piece), "snowy",
+                    &mut rng, &mut gen);
+                counts.push(n);
+                // Support untouched, cell for cell.
+                for (pos, rt) in &before {
+                    assert_eq!(ov.get(pos), Some(rt),
+                               "{label} seed {seed}: \
+                                support {pos:?} \
+                                overwritten");
+                }
+                // Diff count is exactly the returned
+                // count: no extra, missing, or deleted
+                // cells beyond the stamped pile.
+                let changed: Vec<_> = ov.iter()
+                    .filter(|(pos, rt)| {
+                        before.get(pos) != Some(rt)
+                    }).collect();
+                assert_eq!(changed.len(), n,
+                           "{label} seed {seed}: \
+                            stamped count vs diff");
+                assert_eq!(ov.len(), before.len() + n,
+                           "{label} seed {seed}: \
+                            overlay size vs diff");
+                for (&(x, y, z), &rt) in &changed {
+                    assert_eq!(y, ground + 1,
+                               "{label} seed {seed}: \
+                                pile cell y");
+                    assert!((-3..=3).contains(&x)
+                            && (-3..=3).contains(&z),
+                            "{label} seed {seed}: pile \
+                             cell outside box {x},{z}");
+                    assert_eq!(rt, stamped,
+                               "{label} seed {seed}: \
+                                stamped cell is not \
+                                snow_layer[height=0,\
+                                covered_bit=0]");
+                }
+                if !sturdy {
+                    assert_eq!(n, 0,
+                               "{label} seed {seed}: \
+                                pile floated on \
+                                non-sturdy support");
+                }
+            }
+            if sturdy {
+                // Identical reader vocabulary (`snow`)
+                // and identical seeds: a full-height
+                // layer stamps exactly where full snow
+                // stamps, count for count.
+                match &baseline {
+                    None => {
+                        assert!(counts.iter().any(|&n| n > 0),
+                                "{label}: never stamped \
+                                 in 16 seeds");
+                        baseline = Some(counts);
+                    }
+                    Some(base) => assert_eq!(
+                        &counts, base,
+                        "{label}: stamp counts drift \
+                         from full-snow support"),
+                }
+            } else {
+                assert!(counts.iter().all(|&n| n == 0),
+                        "{label}: non-sturdy support \
+                         stamped {counts:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn village_snow_reader_thin_layer_not_sturdy() {
+        // Real full snow is the only sturdy snow; a thin
+        // natural layer, powder snow, and unrecognised
+        // material fail closed as the non-sturdy sentinel.
+        assert_eq!(village_snow_natural_reader("snow"),
+                   Some("snow"));
+        assert_eq!(village_snow_natural_reader("snow_block"),
+                   Some("snow"));
+        assert_eq!(village_snow_natural_reader("snow_layer"),
+                   Some("snow_layer"));
+        assert_eq!(village_snow_natural_reader("powder_snow"),
+                   Some("snow_layer"));
+        assert_eq!(village_snow_natural_reader("grass_block"),
+                   Some("stone"));
+        assert_eq!(village_snow_natural_reader(""),
+                   Some("snow_layer"));
+        assert_eq!(village_snow_natural_reader("mystery"),
+                   Some("snow_layer"));
+        // No suffix pre-credit: a future material fails
+        // closed as the sentinel even when its name ends
+        // in a known sturdy family suffix, until it is
+        // audited and allowlisted by exact name above.
+        for future in ["future_terracotta", "future_ore",
+                       "future_block"] {
+            assert_eq!(village_snow_natural_reader(future),
+                       Some("snow_layer"), "{future}");
+        }
+        // Exhaustive over the terrain-rule output table:
+        // every material-stage `BLOCK_NAMES` sentinel
+        // (surface-rule literals + Bandlands bands +
+        // large-vein states) is classified by name here;
+        // a future entry panics until its sturdy /
+        // sentinel / fluid / air verdict is audited into
+        // both this table and the reader allowlist.
+        for name in crate::live48::material_stage::BLOCK_NAMES {
+            let short = name.strip_prefix("minecraft:")
+                .expect("BLOCK_NAMES are minecraft:-prefixed");
+            let expected = match short {
+                "air" | "void_air" => None,
+                "snow" => Some("snow"),
+                "water" => Some("water"),
+                "lava" => Some("lava"),
+                // Powder snow: full cube, not sturdy.
+                "powder_snow" => Some("snow_layer"),
+                "hardened_clay" | "orange_terracotta"
+                | "yellow_terracotta" | "brown_terracotta"
+                | "red_terracotta" | "white_terracotta"
+                | "light_gray_terracotta" | "grass_block"
+                | "dirt" | "coarse_dirt" | "podzol"
+                | "mycelium" | "mud" | "sand" | "red_sand"
+                | "gravel" | "stone" | "packed_ice" | "ice"
+                | "calcite" | "deepslate" | "bedrock"
+                | "sandstone" | "red_sandstone" | "clay"
+                | "moss_block" | "dripstone_block"
+                | "copper_ore" | "raw_copper_block"
+                | "granite" | "deepslate_iron_ore"
+                | "raw_iron_block" | "tuff" => Some("stone"),
+                other => panic!(
+                    "unclassified terrain-rule output \
+                     {other}: audit \
+                     village_snow_natural_reader"),
+            };
+            assert_eq!(village_snow_natural_reader(short),
+                       expected, "{name}");
+        }
+        assert_eq!(village_snow_natural_reader("air"), None);
+        assert_eq!(village_snow_natural_reader("water"),
+                   Some("water"));
+        // At the height cell, the real material decides:
+        // thin layer there is not full snow, full snow is.
+        assert_eq!(village_snow_unstamped_reader(
+                       70, 70, "snow_layer", "snow_layer",
+                       true),
+                   Some("snow_layer"));
+        assert_eq!(village_snow_unstamped_reader(
+                       70, 70, "snow", "snow", true),
+                   Some("snow"));
+        assert_eq!(village_snow_unstamped_reader(
+                       70, 70, "grass_block", "grass_block",
+                       true),
+                   Some("stone"));
+        // The freeze layer above the height cell is not
+        // in the terrain material: asked as support, air
+        // there over a snow-carrying top fails closed as
+        // thin snow (never credited support), while bare
+        // ice carries no layer; asked as a candidate it
+        // stays air for the stamp to replace, and higher
+        // air stays air.
+        assert_eq!(village_snow_unstamped_reader(
+                       71, 70, "air", "grass_block", true),
+                   Some("snow_layer"));
+        assert_eq!(village_snow_unstamped_reader(
+                       71, 70, "air", "snow", true),
+                   Some("snow_layer"));
+        assert_eq!(village_snow_unstamped_reader(
+                       71, 70, "air", "ice", true),
+                   None);
+        assert_eq!(village_snow_unstamped_reader(
+                       71, 70, "air", "grass_block", false),
+                   None);
+        assert_eq!(village_snow_unstamped_reader(
+                       72, 70, "air", "grass_block", true),
+                   None);
+        // Mixed-material columns: each cell reads its OWN
+        // terrain material, never the top cell's verdict
+        // smeared down the column and never the heightmap
+        // alone (`y <= height` is not blanket sturdy
+        // support). A thin/powder top stays non-sturdy
+        // over sturdy dirt/stone below it, a sturdy snow
+        // top does not credit an unknown/cave cell below
+        // it, and fluid under a frozen top stays fluid
+        // between sturdy cells -- in both the support
+        // and candidate roles. (The one top-dependent
+        // cell, freeze-layer air at height+1, is pinned
+        // above; every row here is top-independent.)
+        // (height, top, y, material, expected)
+        let mixed_columns: [(i32, &str, i32, &str,
+                             Option<&str>); 16] = [
+            // Thin layer over earth: top blocks, below
+            // is sturdy -- neither verdict bleeds.
+            (70, "snow_layer", 70, "snow_layer",
+             Some("snow_layer")),
+            (70, "snow_layer", 69, "dirt", Some("stone")),
+            (70, "snow_layer", 68, "stone", Some("stone")),
+            // Powder snow over stone, same split.
+            (70, "powder_snow", 70, "powder_snow",
+             Some("snow_layer")),
+            (70, "powder_snow", 69, "stone",
+             Some("stone")),
+            // Full snow top credits only itself.
+            (70, "snow", 70, "snow", Some("snow")),
+            (70, "snow", 69, "mystery",
+             Some("snow_layer")),
+            (70, "snow", 68, "cave_air", None),
+            (70, "snow", 67, "dirt", Some("stone")),
+            // Frozen top over water over gravel.
+            (70, "ice", 70, "ice", Some("stone")),
+            (70, "ice", 69, "water", Some("water")),
+            (70, "ice", 68, "gravel", Some("stone")),
+            // Earth column down to deep strata.
+            (70, "grass_block", 70, "grass_block",
+             Some("stone")),
+            (70, "grass_block", 69, "dirt",
+             Some("stone")),
+            (70, "grass_block", 60, "stone",
+             Some("stone")),
+            (70, "grass_block", 59, "deepslate",
+             Some("stone")),
+        ];
+        for (height, top, y, short, expected)
+            in mixed_columns
+        {
+            for support_layer in [true, false] {
+                assert_eq!(
+                    village_snow_unstamped_reader(
+                        y, height, short, top,
+                        support_layer),
+                    expected,
+                    "mixed column top={top} y={y} \
+                     {short} support={support_layer}");
+            }
+        }
+        // Stamped cells keep the same discipline: only a
+        // full-height layer is sturdy, powder/unknown not.
+        assert_eq!(village_snow_stamped_reader(
+                       "snow_layer", false),
+                   Some("snow_layer"));
+        assert_eq!(village_snow_stamped_reader(
+                       "snow_layer", true),
+                   Some("snow"));
+        assert_eq!(village_snow_stamped_reader(
+                       "powder_snow", false),
+                   Some("snow_layer"));
+        assert_eq!(village_snow_stamped_reader("", false),
+                   Some("snow_layer"));
+        // Freeze-layer support, every top class: a
+        // snow-carrying, thin, powder, path, or
+        // unrecognised top fails closed as the thin
+        // layer when the air above it is asked as
+        // support; bare ice / packed ice / fluid tops
+        // carry no layer and stay air. `cave_air`
+        // above the height cell is the same layer.
+        for top in ["grass_block", "snow", "snow_layer",
+                    "powder_snow", "grass_path", "mystery"] {
+            assert_eq!(village_snow_unstamped_reader(
+                           71, 70, "air", top, true),
+                       Some("snow_layer"), "top {top}");
+        }
+        for top in ["ice", "packed_ice", "water",
+                    "flowing_water", "lava",
+                    "flowing_lava"] {
+            assert_eq!(village_snow_unstamped_reader(
+                           71, 70, "air", top, true),
+                       None, "top {top}");
+        }
+        assert_eq!(village_snow_unstamped_reader(
+                       71, 70, "cave_air", "grass_block",
+                       true),
+                   Some("snow_layer"));
+        // A real thin/powder/unknown material above
+        // the height cell is itself the sentinel.
+        for short in ["snow_layer", "powder_snow",
+                      "mystery"] {
+            assert_eq!(village_snow_unstamped_reader(
+                           71, 70, short, "grass_block",
+                           true),
+                       Some("snow_layer"), "{short}");
+        }
+        // Stamped unknown / non-sturdy names are NOT
+        // credited as `stone` here: they pass through
+        // verbatim and live48's classifier fails them
+        // closed, so a pile on such support stamps
+        // nothing, while known-sturdy stamped support
+        // (cobblestone) still stamps. End-to-end
+        // through the gated village entry, not just
+        // the reader spelling.
+        for support in ["mystery_block", "chest",
+                        "composter", "oak_leaves",
+                        "oak_fence", "oak_slab",
+                        "powder_snow", ""] {
+            assert_ne!(village_snow_stamped_reader(
+                           support, false),
+                       Some("stone"), "{support}");
+            let mut rng =
+                crate::features::LegacyRandom::new(42);
+            let out = crate::live48::block_pile::
+                horizon_snow_pile_cells_gated(
+                    (0, 64, 0),
+                    crate::live48::block_pile::
+                        SnowPileGate::Village {
+                            in_village: true,
+                        },
+                    &mut rng,
+                    |_, y, _| {
+                        if y < 64 {
+                            village_snow_stamped_reader(
+                                support, false)
+                        } else {
+                            None
+                        }
+                    })
+                .unwrap().unwrap();
+            assert!(out.final_cells().is_empty(),
+                    "pile floated on stamped {support:?}");
+        }
+        assert!((0..16i64).any(|seed| {
+            let mut rng =
+                crate::features::LegacyRandom::new(seed);
+            !crate::live48::block_pile::
+                horizon_snow_pile_cells_gated(
+                    (0, 64, 0),
+                    crate::live48::block_pile::
+                        SnowPileGate::Village {
+                            in_village: true,
+                        },
+                    &mut rng,
+                    |_, y, _| {
+                        if y < 64 {
+                            village_snow_stamped_reader(
+                                "cobblestone", false)
+                        } else {
+                            None
+                        }
+                    })
+                .unwrap().unwrap()
+                .final_cells().is_empty()
+        }), "known-sturdy stamped support refused");
+    }
+
+    #[test]
     fn village_foundation_no_stone_square_072() {
         // Blend fades with distance and never overshoots floor
         // level; surface material is biome earth for every village
         // type, never cobblestone/sandstone/stone.
-        assert_eq!(village_beard_target(70, 70, 1), 70);
-        assert_eq!(village_beard_target(63, 70, 1), 68);
-        assert_eq!(village_beard_target(63, 70, 2), 67);
-        assert_eq!(village_beard_target(63, 70, 3), 65);
-        assert_eq!(village_beard_target(74, 70, 1), 71);
-        assert_eq!(village_beard_target(74, 70, 3), 73);
-        assert_eq!(village_beard_target(60, 70, 4), 60);
+        assert_eq!(village_beard_target(70, 70, 1.0), 70);
+        assert_eq!(village_beard_target(63, 70, 1.0), 69);
+        assert_eq!(village_beard_target(63, 70, 2.0), 67);
+        assert_eq!(village_beard_target(63, 70, 3.0), 65);
+        assert_eq!(village_beard_target(63, 70, 4.0), 64);
+        assert_eq!(village_beard_target(74, 70, 1.0), 70);
+        assert_eq!(village_beard_target(74, 70, 3.0), 73);
+        assert_eq!(village_beard_target(60, 70, 5.0), 60);
+        // Radial, not square: a corner at (1,1) blends weaker
+        // than an edge at distance 1.
+        assert!(village_beard_target(60, 70, 2.0f64.sqrt())
+                < village_beard_target(60, 70, 1.0));
         for vtype in ["plains", "desert", "savanna", "taiga",
                       "snowy"] {
             let (surface, subsurface) = village_surface(vtype);
@@ -7509,6 +20687,10 @@ mod tests {
                 .to_string(),
             cx: 3, base_y: 70, cz: 3, rot: 0, depth: 1,
             bbox: (0, 0, 7, 7), height: 6, processors: Vec::new(),
+            // Village houses are Rigid (D4) with the
+            // PoolElement default ground-level delta.
+            projection: crate::jigsaw::Projection::Rigid,
+            ground_level_delta: 1,
         };
         let pieces = vec![piece];
         let bounds = (-16, -16, 16, 16);
@@ -7531,7 +20713,7 @@ mod tests {
             &mut |x, _z| 64 + x);
         for pos in ov.keys() {
             let name = overlay_block_name(&ov, *pos).unwrap();
-            assert!(!matches!(name.as_str(),
+            assert!(!matches!(name,
                               "minecraft:cobblestone"
                               | "minecraft:sandstone"
                               | "minecraft:stone"),
@@ -7546,8 +20728,9 @@ mod tests {
                     assert_eq!(
                         overlay_block_name(&ov, (fx, 69, fz))
                             .as_deref(),
-                        Some("minecraft:dirt"),
-                        "unsupported floor column {},{}", fx, fz);
+                        Some("minecraft:grass_block"),
+                        "bare-dirt/unsupported floor column {},{}",
+                        fx, fz);
                 }
                 if ground > 70 {
                     assert_eq!(
@@ -7560,13 +20743,13 @@ mod tests {
         }
         // Apron: grass tops stepping toward the floor, dirt
         // beneath on the fill side, air above the cut side.
-        assert_eq!(overlay_block_name(&ov, (-1, 68, 3)).as_deref(),
+        assert_eq!(overlay_block_name(&ov, (-1, 69, 3)).as_deref(),
                    Some("minecraft:grass_block"));
-        assert_eq!(overlay_block_name(&ov, (-1, 67, 3)).as_deref(),
+        assert_eq!(overlay_block_name(&ov, (-1, 68, 3)).as_deref(),
                    Some("minecraft:dirt"));
         // Outer apron wobbles by one (jitter): grass top at
-        // 65 or 66, nothing above it.
-        let outer_top = [66, 65].into_iter().find(|&y| {
+        // 66 or 67, nothing above it.
+        let outer_top = [67, 66].into_iter().find(|&y| {
             overlay_block_name(&ov, (-2, y, 3)).as_deref()
                 == Some("minecraft:grass_block")
         });
@@ -7591,7 +20774,7 @@ mod tests {
                    Some("minecraft:air"));
         assert_eq!(overlay_block_name(&ov, (3, 74, 3)).as_deref(),
                    Some("minecraft:air"));
-        assert_eq!(overlay_block_name(&ov, (-1, 71, 3)).as_deref(),
+        assert_eq!(overlay_block_name(&ov, (-1, 70, 3)).as_deref(),
                    Some("minecraft:grass_block"));
         assert_eq!(overlay_block_name(&ov, (-1, 74, 3)).as_deref(),
                    Some("minecraft:air"));
@@ -7605,7 +20788,7 @@ mod tests {
                 &mut ov, bounds, &pieces[0], &pieces, vtype,
                 &mut |x, _z| 64 + x);
             assert_eq!(
-                overlay_block_name(&ov, (-1, 68, 3)).as_deref(),
+                overlay_block_name(&ov, (-1, 69, 3)).as_deref(),
                 Some(top), "{} apron top", vtype);
             assert!(ov.keys().all(|pos| {
                 !overlay_block_name(&ov, *pos).unwrap()
@@ -7781,6 +20964,187 @@ mod tests {
     }
 
     #[test]
+    fn bh_village_placement_audit_radial_beard_and_supports() {
+        let bounds = (-30, -30, 30, 30);
+        // Deep dip: earth fill reaches real terrain (no capped
+        // floating slab), grass on the exposed top, dirt below.
+        let mut ov = Overlay::default();
+        fill_column_earth(&mut ov, bounds, 0, 0, 50, 69,
+                          "minecraft:grass_block",
+                          "minecraft:dirt");
+        assert_eq!(overlay_block_name(&ov, (0, 51, 0)).as_deref(),
+                   Some("minecraft:dirt"));
+        assert_eq!(overlay_block_name(&ov, (0, 69, 0)).as_deref(),
+                   Some("minecraft:grass_block"));
+        assert_eq!(overlay_block_name(&ov, (0, 68, 0)).as_deref(),
+                   Some("minecraft:dirt"));
+
+        // Street column clamped over a deep dip: fill to terrain.
+        let mut ov = Overlay::default();
+        street_column_earth(&mut ov, bounds, 1, 0, 67, 55,
+                            "minecraft:grass_path", None);
+        assert_eq!(overlay_block_name(&ov, (1, 56, 0)).as_deref(),
+                   Some("minecraft:dirt"));
+        assert_eq!(overlay_block_name(&ov, (1, 66, 0)).as_deref(),
+                   Some("minecraft:grass_block"));
+        // Street column buried in a rise: terrain cut above path.
+        let mut ov = Overlay::default();
+        street_column_earth(&mut ov, bounds, 2, 0, 67, 72,
+                            "minecraft:grass_path", None);
+        for fy in 68..=72 {
+            assert_eq!(
+                overlay_block_name(&ov, (2, fy, 0)).as_deref(),
+                Some("minecraft:air"), "buried street y={}", fy);
+        }
+        // Pond column: no dam, no drain.
+        let mut ov = Overlay::default();
+        street_column_earth(&mut ov, bounds, 3, 0, 67,
+                            SEA_LEVEL - 5, "minecraft:grass_path",
+                            None);
+        assert!(ov.is_empty(), "street dammed a pond");
+        // Snowy village street: the fill under the path is
+        // snow over dirt, not a grass/dirt patch in the snow.
+        let mut ov = Overlay::default();
+        street_column_earth(&mut ov, bounds, 4, 0, 67, 55,
+                            "minecraft:grass_path",
+                            Some(village_surface("snowy")));
+        assert_eq!(overlay_block_name(&ov, (4, 66, 0)).as_deref(),
+                   Some("minecraft:snow"));
+        assert_eq!(overlay_block_name(&ov, (4, 56, 0)).as_deref(),
+                   Some("minecraft:dirt"));
+
+        // Lamp base ignores a torch/fence decoration top and
+        // stands on the path block.
+        let mut ov = Overlay::default();
+        put(&mut ov, bounds, 5, 64, 0, "minecraft:grass_path");
+        put(&mut ov, bounds, 5, 65, 0, "minecraft:oak_fence");
+        put_states(&mut ov, bounds, 5, 66, 0, "minecraft:torch",
+                   &[("torch_facing_direction".to_string(),
+                      StateValue::Str("top".into()))]);
+        assert_eq!(lamp_base_y(&ov, 5, 0, 64), 64);
+
+        // The nine-cell probe keeps the old whole-overlay
+        // scan's window exactly: highest ground-like cell
+        // within terrain +-4 wins, a fence above it does
+        // not, ground at +5 / -5 and in other columns is
+        // invisible, and no hit falls back to terrain.
+        let mut ov = Overlay::default();
+        put(&mut ov, bounds, 6, 60, 0, "minecraft:grass_path");
+        put(&mut ov, bounds, 6, 66, 0, "minecraft:stone");
+        put(&mut ov, bounds, 6, 67, 0, "minecraft:oak_fence");
+        assert_eq!(lamp_base_y(&ov, 6, 0, 64), 66);
+        put(&mut ov, bounds, 7, 68, 0, "minecraft:stone");
+        put(&mut ov, bounds, 7, 69, 0, "minecraft:stone");
+        assert_eq!(lamp_base_y(&ov, 7, 0, 64), 68);
+        put(&mut ov, bounds, 8, 59, 0, "minecraft:stone");
+        assert_eq!(lamp_base_y(&ov, 8, 0, 64), 64);
+        put(&mut ov, bounds, 9, 60, 0, "minecraft:stone");
+        assert_eq!(lamp_base_y(&ov, 9, 0, 64), 60);
+        assert_eq!(lamp_base_y(&ov, 10, 0, 64), 64);
+        assert_eq!(lamp_base_y(&ov, 6, 1, 64), 64);
+
+        // Direction-aware supports: a wall sign facing east
+        // needs the wall to its west, not any solid neighbour.
+        let mut ov = Overlay::default();
+        put(&mut ov, bounds, 0, 64, 1, "minecraft:stone");
+        put_states(&mut ov, bounds, 0, 64, 0,
+                   "minecraft:wall_sign",
+                   &[("facing_direction".to_string(),
+                      StateValue::Int(5))]);
+        assert_eq!(unsupported_attachments(&ov, &|_, _, _| false)
+                       .len(), 1, "wall sign floated past repair");
+        put(&mut ov, bounds, -1, 64, 0, "minecraft:stone");
+        assert!(unsupported_attachments(&ov, &|_, _, _| false)
+                .is_empty());
+
+        // Ceiling hanging sign needs support above (a chain).
+        let mut ov = Overlay::default();
+        put_states(&mut ov, bounds, 0, 64, 0,
+                   "minecraft:oak_hanging_sign",
+                   &[("hanging".to_string(), StateValue::Int(1))]);
+        assert_eq!(unsupported_attachments(&ov, &|_, _, _| false)
+                       .len(), 1, "hanging sign floated");
+        put(&mut ov, bounds, 0, 65, 0, "minecraft:chain");
+        assert!(unsupported_attachments(&ov, &|_, _, _| false)
+                .is_empty());
+
+        // Floor lever needs the floor, not a side wall; floor
+        // button likewise.
+        let mut ov = Overlay::default();
+        put(&mut ov, bounds, 1, 64, 0, "minecraft:stone");
+        put_states(&mut ov, bounds, 0, 64, 0, "minecraft:lever",
+                   &[("lever_direction".to_string(),
+                      StateValue::Str("down_east_west".into()))]);
+        put_states(&mut ov, bounds, 0, 64, 3,
+                   "minecraft:stone_button",
+                   &[("facing_direction".to_string(),
+                      StateValue::Int(1))]);
+        assert_eq!(unsupported_attachments(&ov, &|_, _, _| false)
+                       .len(), 2);
+        put(&mut ov, bounds, 0, 63, 0, "minecraft:stone");
+        put(&mut ov, bounds, 0, 63, 3, "minecraft:stone");
+        assert!(unsupported_attachments(&ov, &|_, _, _| false)
+                .is_empty());
+    }
+
+    #[test]
+    fn column_earth_clamps_extreme_y_like_put() {
+        // Regression: fill/cut clamped to MIN_Y..=MAX_Y with
+        // runtimes resolved once (was per-cell `put`): extreme
+        // ground/top/wy must stamp exactly the cells `put`
+        // would have kept -- no `ground + 1` / `wy + 1`
+        // overflow, no unbounded loop, surface only at the
+        // real `top` (a top above MAX_Y stamps no surface).
+        let bounds = (-30, -30, 30, 30);
+        // Top above the ceiling: subsurface to MAX_Y, no grass.
+        let mut ov = Overlay::default();
+        fill_column_earth(&mut ov, bounds, 0, 0, MAX_Y - 2,
+                          i32::MAX, "minecraft:grass_block",
+                          "minecraft:dirt");
+        assert_eq!(ov.len(), 2);
+        assert_eq!(overlay_block_name(&ov, (0, MAX_Y, 0)).as_deref(),
+                   Some("minecraft:dirt"));
+        assert_eq!(overlay_block_name(&ov, (0, MAX_Y - 1, 0))
+                       .as_deref(),
+                   Some("minecraft:dirt"));
+        // Ground below the floor: fill starts at MIN_Y, the
+        // surface still lands exactly on top.
+        let mut ov = Overlay::default();
+        fill_column_earth(&mut ov, bounds, 1, 0, i32::MIN,
+                          MIN_Y + 1, "minecraft:grass_block",
+                          "minecraft:dirt");
+        assert_eq!(ov.len(), 2);
+        assert_eq!(overlay_block_name(&ov, (1, MIN_Y, 0)).as_deref(),
+                   Some("minecraft:dirt"));
+        assert_eq!(overlay_block_name(&ov, (1, MIN_Y + 1, 0))
+                       .as_deref(),
+                   Some("minecraft:grass_block"));
+        // Empty ranges and out-of-bounds columns stamp nothing.
+        let mut ov = Overlay::default();
+        fill_column_earth(&mut ov, bounds, 2, 0, i32::MAX,
+                          i32::MAX, "minecraft:grass_block",
+                          "minecraft:dirt");
+        fill_column_earth(&mut ov, bounds, 99, 0, 50, 69,
+                          "minecraft:grass_block",
+                          "minecraft:dirt");
+        assert!(ov.is_empty());
+        // Street cut with ground above the ceiling: air only
+        // up to MAX_Y; wy at the ceiling cuts nothing.
+        let mut ov = Overlay::default();
+        street_column_earth(&mut ov, bounds, 3, 0, MAX_Y - 2,
+                            i32::MAX, "minecraft:grass_path",
+                            None);
+        assert_eq!(ov.len(), 2);
+        assert_eq!(overlay_block_name(&ov, (3, MAX_Y, 0)).as_deref(),
+                   Some("minecraft:air"));
+        let mut ov = Overlay::default();
+        street_column_earth(&mut ov, bounds, 4, 0, i32::MAX,
+                            i32::MAX, "minecraft:grass_path",
+                            None);
+        assert!(ov.is_empty());
+    }
+
+    #[test]
     fn stronghold_portal_room_072() {
         let mut ov = Overlay::default();
         let mut rng = PyRandom::new(seed_mix(
@@ -7896,8 +21260,8 @@ mod tests {
             let warm = matches!(biome, BIOME_WARM_OCEAN
                 | BIOME_DEEP_WARM_OCEAN | BIOME_LUKEWARM_OCEAN
                 | BIOME_DEEP_LUKEWARM_OCEAN);
-            build_ocean_ruin(&mut ov, (ox - 40, oz - 40, ox + 40, oz + 40),
-                             ox, oz, &mut rng, &mut gen);
+            build_ocean_ruin_rec(&mut ov, (ox - 40, oz - 40, ox + 40, oz + 40),
+                             ox, oz, &mut rng, &mut gen, None);
             let suspicious = ov.keys()
                 .filter(|pos| {
                     overlay_block_name(&ov, **pos)
@@ -7918,8 +21282,8 @@ mod tests {
             let mut rng = PyRandom::new(seed);
             let mut gen = Gen::new(WORLD_SEED);
             let y = gen.height_at(0, 0);
-            build_igloo(&mut ov, (-40, -40, 40, 40), 0, 0,
-                        &mut rng, &mut gen);
+            build_igloo_rec(&mut ov, (-40, -40, 40, 40), 0, 0,
+                        &mut rng, &mut gen, None);
             if let Some(min_y) = ov.keys().map(|p| p.1).min() {
                 if min_y < y - 3 {
                     depths.insert(y - min_y);
@@ -7937,10 +21301,8 @@ mod tests {
             .find(|d| d.name == "trial_chambers").unwrap();
         assert_eq!((def.spacing, def.separation, def.salt),
                    (34, 12, 94251327));
-        assert!(structure_predicate("trial_chambers",
-                                    BIOME_PLAINS, 64));
-        assert!(!structure_predicate("trial_chambers",
-                                     BIOME_DEEP_DARK, 64));
+        assert!(structure_predicate("trial_chambers", 0, 64, 0, 64, |_, _, _| BIOME_PLAINS));
+        assert!(!structure_predicate("trial_chambers", 0, 64, 0, 64, |_, _, _| BIOME_DEEP_DARK));
         // Builder: rooms, spawners, vaults, loot, all blocks
         // registered Bedrock names (no stone fallback), no
         // floating attachments.
@@ -8098,28 +21460,124 @@ mod tests {
     }
 
     #[test]
+    fn trial_spawner_peaceful_pause_resumes_not_restarts() {
+        // Regression: peaceful toggled during reward
+        // ejection used to route Inactive ->
+        // WaitingForPlayers, refilling `detected` from
+        // whoever was present and ejecting a second
+        // reward for the same trial. A paused trial
+        // resumes; it does not restart.
+        let record = TrialSpawnerRecord {
+            key: "k".into(), pos: (0, -30, 0),
+            category: TrialCategory::Melee,
+            mob: "minecraft:zombie", piece: "melee".into(),
+        };
+        let mut st = TrialSpawnerState::from_record(&record);
+        let mut rng = PyRandom::new(7);
+        let player = TrialPlayerView {
+            runtime_id: 7, distance: 10.0, line_of_sight: true,
+            survival_like: true, bad_omen_level: None,
+            trial_omen: false,
+        };
+        // Drive the trial to its single reward ejection.
+        let mut now = 0;
+        let mut spawned = 0;
+        let mut rewards = 0;
+        for _ in 0..3000 {
+            let actions =
+                st.tick(now, &[player], false, &mut rng);
+            for a in actions {
+                match a {
+                    TrialAction::SpawnMob { .. } => {
+                        spawned += 1;
+                        st.note_spawned(100 + spawned);
+                    }
+                    TrialAction::EjectReward { .. } => {
+                        rewards += 1;
+                    }
+                    _ => {}
+                }
+            }
+            let mobs = st.current_mobs.clone();
+            for id in mobs {
+                st.note_mob_gone(id);
+            }
+            now += 20;
+            if rewards == 1 {
+                break;
+            }
+        }
+        assert_eq!(spawned, 6, "total mobs solo");
+        assert_eq!(rewards, 1);
+        assert_eq!(st.phase, TrialPhase::EjectingReward);
+        assert!(st.detected.is_empty(),
+                "reward recipient already drained");
+        // Peaceful pauses mid-ejection...
+        st.tick(now, &[player], true, &mut rng);
+        assert_eq!(st.phase, TrialPhase::Inactive);
+        // ...and lifting it resumes ejection (detected
+        // stays drained), it does not wait for / re-detect
+        // players and pay out again.
+        st.tick(now + 1, &[player], false, &mut rng);
+        assert_eq!(st.phase, TrialPhase::EjectingReward);
+        assert!(st.detected.is_empty());
+        let actions = st.tick(st.eject_at_tick, &[player],
+                              false, &mut rng);
+        assert!(!actions.iter().any(|a| matches!(
+            a, TrialAction::EjectReward { .. })),
+            "no second reward after peaceful toggle");
+        assert_eq!(st.phase, TrialPhase::Cooldown);
+        // A spawner with no trial in progress still just
+        // waits after a peaceful pause.
+        let mut fresh = TrialSpawnerState::from_record(&record);
+        fresh.tick(0, &[player], true, &mut rng);
+        assert_eq!(fresh.phase, TrialPhase::Inactive);
+        fresh.tick(1, &[], false, &mut rng);
+        assert_eq!(fresh.phase,
+                   TrialPhase::WaitingForPlayers);
+    }
+
+    #[test]
     fn vault_and_loot_wave2_b() {
         let mut rng = PyRandom::new(4242);
-        // Bedrock rare pool 20%: over many rolls the rare-only
-        // trident stays rare, stacks always 2..=5, heavy core
-        // only from ominous at ~7.5%.
+        // BDS JSON pools: unique ALWAYS rolled (exactly one
+        // unique-set stack), 3-5 stacks, heavy core 10% of
+        // ominous vaults, trident in normal unique pool.
         let (mut cores, mut stacks_ok) = (0, true);
+        const O_UNIQUE: &[&str] = &[
+            "minecraft:enchanted_golden_apple",
+            "minecraft:flow_armor_trim_smithing_template",
+            "minecraft:flow_banner_pattern",
+            "minecraft:music_disc_creator", "minecraft:heavy_core"];
         for _ in 0..4000 {
             let loot = roll_vault_loot(&mut rng, true);
-            stacks_ok &= (2..=5).contains(&loot.len());
+            stacks_ok &= (3..=5).contains(&loot.len());
+            stacks_ok &= loot.iter()
+                .filter(|s| O_UNIQUE.contains(&s.0)).count() == 1;
             cores += loot.iter()
                 .filter(|s| s.0 == "minecraft:heavy_core").count();
         }
         assert!(stacks_ok);
         let rate = cores as f64 / 4000.0;
-        assert!((0.04..0.12).contains(&rate),
+        assert!((0.07..0.13).contains(&rate),
                 "heavy core rate {}", rate);
-        for _ in 0..500 {
+        const UNIQUE: &[&str] = &[
+            "minecraft:golden_apple",
+            "minecraft:bolt_armor_trim_smithing_template",
+            "minecraft:guster_banner_pattern",
+            "minecraft:music_disc_precipice", "minecraft:trident"];
+        let mut tridents = 0;
+        for _ in 0..2000 {
             let loot = roll_vault_loot(&mut rng, false);
             assert!(!loot.iter().any(
                 |s| s.0 == "minecraft:heavy_core"));
-            assert!((2..=5).contains(&loot.len()));
+            assert!((3..=5).contains(&loot.len()));
+            assert_eq!(loot.iter()
+                .filter(|s| UNIQUE.contains(&s.0)).count(), 1);
+            tridents += loot.iter()
+                .filter(|s| s.0 == "minecraft:trident").count();
         }
+        assert!(tridents > 0, "trident in normal unique pool");
         // Reward key roll shared / consumables otherwise.
         assert_eq!(roll_trial_reward(&mut rng, false, true).0,
                    "minecraft:trial_key");
@@ -8201,6 +21659,927 @@ mod tests {
             creaking_heart_break(&mut rng, true, true, 3);
         assert_eq!(item, Some("minecraft:creaking_heart"));
         assert_eq!((count, xp), (0, 0));
+    }
+
+    #[test]
+    fn lane8_structure_metadata_and_locate() {
+        use crate::jigsaw::TerrainAdaptation;
+        assert!(structure_def("village").is_some());
+        assert!(structure_def("stronghold").is_none());
+        assert!(structure_names().contains(&"stronghold"));
+        assert_eq!(structure_exclusion_zone("pillager_outpost"),
+                   Some(("village", 10)));
+        assert_eq!(structure_exclusion_zone("village"), None);
+        assert_eq!(terrain_adaptation_for("village"),
+                   TerrainAdaptation::BeardThin);
+        assert_eq!(terrain_adaptation_for("ancient_city"),
+                   TerrainAdaptation::Bury);
+        assert_eq!(terrain_adaptation_for("ocean_monument"),
+                   TerrainAdaptation::BeardBox);
+        assert_eq!(terrain_adaptation_for("shipwreck"),
+                   TerrainAdaptation::None);
+        assert!(structure_start_checks("woodland_mansion")
+                    .liquid_top);
+        assert_eq!(structure_start_y("ancient_city", 80), -52);
+        assert_eq!(structure_start_y("village", 70), 70);
+        assert_eq!(structure_start_y("ocean_monument", 40),
+                   SEA_LEVEL - 16);
+        let mut overlay = Overlay::default();
+        assert!(overlay_bounds(&overlay).is_none());
+        overlay.insert((0, 64, 0), 1);
+        overlay.insert((10, 70, -5), 1);
+        let bounds = overlay_bounds(&overlay).unwrap();
+        assert_eq!(bounds.min, (0, 64, -5));
+        assert_eq!(bounds.max, (10, 70, 0));
+        // Locate: stronghold always exists within the rings;
+        // unknown names and tiny searches return None.
+        let found = locate_structure("stronghold", 42, (0, 0), 0)
+            .expect("a stronghold exists");
+        assert!(found.1 > 100);
+        assert!(locate_structure("nope", 42, (0, 0), 100).is_none());
+        if let Some((origin, dist)) =
+            locate_structure("village", 42, (0, 0), 200)
+        {
+            assert!(dist >= 0);
+            // The located origin is a real generated origin:
+            // its region must reproduce it.
+            let def = structure_def("village").unwrap();
+            let rx = origin.0.div_euclid(16)
+                .div_euclid(def.spacing);
+            let rz = origin.1.div_euclid(16)
+                .div_euclid(def.spacing);
+            let mut reproduced = false;
+            for x in rx - 1..=rx + 1 {
+                for z in rz - 1..=rz + 1 {
+                    if structure_origin("village", x, z, 42)
+                        == Some(origin) {
+                        reproduced = true;
+                    }
+                }
+            }
+            assert!(reproduced, "locate origin {origin:?}");
+        }
+    }
+
+    #[test]
+    fn spawn_bonus_chest_loot_and_caller_gates() {
+        // Identity definition, 14 pools x rolls 1, every
+        // roll exactly 14 non-empty stacks.
+        assert_eq!(
+            loot_definition_key(BONUS_CHEST_LOOT_TABLE),
+            Some("spawn_bonus_chest"));
+        assert!(ALL_EMITTED_LOOT_IDS
+            .contains(&BONUS_CHEST_LOOT_TABLE));
+        assert_eq!(
+            loot_table_def("spawn_bonus_chest")
+                .unwrap().pools.len(), 14);
+        for seed in 0..64 {
+            let loot = roll_real_loot_table(
+                BONUS_CHEST_LOOT_TABLE, seed).unwrap();
+            assert_eq!(loot.len(), 14, "seed {seed}");
+            assert!(loot.iter().all(|s| !s.item.is_empty()
+                && s.count >= 1));
+        }
+        // Gates: option off or existing world = no-op.
+        let flat = |_: i32, y: i32, _: i32| {
+            if y < 64 { Some("minecraft:grass_block") }
+            else { None }
+        };
+        assert!(place_bonus_chest_if_enabled(
+            false, true, (0, 64, 0), 42, &flat, None)
+            .unwrap().is_none());
+        assert!(place_bonus_chest_if_enabled(
+            true, false, (0, 64, 0), 42, &flat, None)
+            .unwrap().is_none());
+        // Enabled + fresh: Horizon placement + loot record
+        // that rolls through the real table.
+        let placed = place_bonus_chest_if_enabled(
+            true, true, (0, 64, 0), 42, &flat, None)
+            .unwrap().expect("gated placement");
+        assert!(placed.outcome.placed);
+        assert_eq!(placed.outcome.torches.len(), 4);
+        let loot = placed.loot.expect("loot record");
+        assert_eq!(loot.stored_table(),
+                   BONUS_CHEST_LOOT_TABLE);
+        assert_eq!(loot.pos, placed.outcome.chest.unwrap());
+        assert_eq!(roll_real_loot_table(
+            loot.stored_table(), loot.loot_seed)
+            .unwrap().len(), 14);
+    }
+
+    #[test]
+    fn beardifier_real_pieces_api() {
+        use crate::density::TerrainAdjustment;
+        // Monument: one explicit legacy piece (spec 4.2).
+        let monument = beardifier_pieces_for_start(
+            "ocean_monument", 0, 0, 42);
+        assert_eq!(monument.pieces.len(), 1);
+        assert!(monument.junctions.is_empty());
+        let piece = monument.pieces[0];
+        assert_eq!(piece.bounds.minimum(),
+                   [-18, SEA_LEVEL - 16, -18]);
+        assert_eq!(piece.bounds.maximum(),
+                   [18, SEA_LEVEL - 16 + 19, 18]);
+        assert_eq!(piece.adjustment,
+                   TerrainAdjustment::BeardBox);
+        assert_eq!(piece.ground_level_delta, 0);
+        // Non-adaptation names: empty, no build.
+        let none = beardifier_pieces_for_start(
+            "shipwreck", 0, 0, 42);
+        assert!(none.pieces.is_empty()
+                && none.junctions.is_empty());
+        // Village (D4 regression): rigid houses/centre
+        // pieces exist and junctions are recorded; a
+        // zero-rigid village is the failure this kills.
+        let (ox, oz) = find_village_origin();
+        let village = beardifier_pieces_for_start(
+            "village", ox, oz, WORLD_SEED);
+        assert!(!village.pieces.is_empty(),
+                "village rigid pieces");
+        assert!(!village.junctions.is_empty(),
+                "village junctions");
+        assert!(village.pieces.iter().all(|p|
+            p.adjustment == TerrainAdjustment::BeardThin));
+        // Chunk query over the origin chunk finds pieces
+        // (centre piece sits at the origin).
+        let chunk = beardifier_pieces_for_chunk(
+            ox.div_euclid(16), oz.div_euclid(16), WORLD_SEED);
+        assert!(!chunk.pieces.is_empty());
+        // Far chunk: empty beard is a real answer.
+        let far = beardifier_pieces_for_chunk(
+            100_000, 100_000, WORLD_SEED);
+        assert!(far.pieces.is_empty()
+                && far.junctions.is_empty());
+        // Seam flip: the production hook answers Some(..)
+        // always (empty far away, real pieces at the village
+        // origin chunk, identical counts to the direct API),
+        // so worldgen binds the centre chunk from structures,
+        // not from its collector fallback.
+        let hook = OverworldStructures;
+        let far_seam = hook.beardifier_pieces(
+            100_000, 100_000, WORLD_SEED)
+            .expect("seam is Some always");
+        assert!(far_seam.pieces.is_empty()
+                && far_seam.junctions.is_empty());
+        let village_seam = hook.beardifier_pieces(
+            ox.div_euclid(16), oz.div_euclid(16), WORLD_SEED)
+            .expect("seam is Some always");
+        assert_eq!(village_seam.pieces.len(), chunk.pieces.len());
+        assert_eq!(village_seam.junctions.len(),
+                   chunk.junctions.len());
+        assert!(!village_seam.pieces.is_empty());
+    }
+
+    #[test]
+    fn bh_wave5_contracts_bonus49_beard_pads_loot_intent() {
+        use crate::density::TerrainAdjustment as Density;
+        use crate::jigsaw::TerrainAdaptation as Jigsaw;
+        // Loot census: 49 = 38 identity (incl. bonus) + 11
+        // named dagger stopgaps; never "49 real tables".
+        assert_eq!(REAL_LOOT_TABLES.len(),
+                   LOOT_DEFINITION_COUNT);
+        assert_eq!(LOOT_IDENTITY_COUNT + LOOT_DAGGER_COUNT,
+                   LOOT_DEFINITION_COUNT);
+        assert_eq!(LOOT_DAGGER_STOPGAPS.len(),
+                   LOOT_DAGGER_COUNT);
+        let mut names: Vec<&str> = REAL_LOOT_TABLES.iter()
+            .map(|d| d.name).collect();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), LOOT_DEFINITION_COUNT,
+                   "duplicate definition names");
+        for dagger in LOOT_DAGGER_STOPGAPS {
+            assert!(names.contains(dagger), "{dagger}");
+        }
+        assert!(!LOOT_DAGGER_STOPGAPS
+            .contains(&"spawn_bonus_chest"));
+        assert_eq!(names.iter()
+            .filter(|n| !LOOT_DAGGER_STOPGAPS.contains(n))
+            .count(), LOOT_IDENTITY_COUNT);
+        // Bonus chest is identity, 14 pools, rolls 14.
+        let bonus = loot_table_def("spawn_bonus_chest")
+            .expect("bonus definition");
+        assert_eq!(bonus.pools.len(), 14);
+        assert_eq!(roll_real_loot_table(
+            BONUS_CHEST_LOOT_TABLE, 7).unwrap().len(), 14);
+        // Beardifier real pieces: adjustment mapping is
+        // total over adaptations, capture scope is exactly
+        // the overworld adaptation-bearing starts.
+        assert_eq!(beard_adjustment(Jigsaw::None), None);
+        assert_eq!(beard_adjustment(Jigsaw::BeardThin),
+                   Some(Density::BeardThin));
+        assert_eq!(beard_adjustment(Jigsaw::BeardBox),
+                   Some(Density::BeardBox));
+        assert_eq!(beard_adjustment(Jigsaw::Bury),
+                   Some(Density::Bury));
+        assert_eq!(beard_adjustment(Jigsaw::Encapsulate),
+                   Some(Density::Encapsulate));
+        for name in ["village", "pillager_outpost",
+                     "woodland_mansion", "ocean_monument",
+                     "ancient_city"] {
+            assert!(beard_capture_supported(name), "{name}");
+            assert!(beard_adjustment(
+                terrain_adaptation_for(name)).is_some());
+        }
+        for name in ["bastion_remnant", "fortress",
+                     "end_city", "nether_fossil", "igloo",
+                     "desert_temple", "shipwreck"] {
+            assert!(!beard_capture_supported(name), "{name}");
+        }
+        // Pads deletion contract: D5/D6 gate truth table +
+        // spec section 5 verdicts pinned as data.
+        assert!(!stamp_pads_may_be_deleted(false, false));
+        assert!(!stamp_pads_may_be_deleted(true, false));
+        assert!(!stamp_pads_may_be_deleted(false, true));
+        assert!(stamp_pads_may_be_deleted(true, true));
+        let verdict = |needle: &str| {
+            STAMP_PAD_DELETION_CONTRACT.iter()
+                .find(|r| r.site.contains(needle))
+                .unwrap_or_else(|| panic!("pad site {needle}"))
+                .verdict
+        };
+        use StampPadVerdict::*;
+        assert_eq!(verdict("village_terrain_adapt_with"),
+                   DeleteWithBeardSeam);
+        assert_eq!(verdict("terrain_pad (outpost"),
+                   DeleteWithBeardSeam);
+        assert_eq!(verdict("terrain_pad (igloo"),
+                   DeleteGatedBdsPhone);
+        assert_eq!(verdict("foundation_skirt (monument"),
+                   DeleteWithBeardSeam);
+        assert_eq!(verdict("foundation_skirt (desert"),
+                   KeepNamedException);
+        assert_eq!(verdict("street_column_earth"),
+                   DeleteWithBeardSeam);
+        assert_eq!(verdict("ancient-city cavern"),
+                   KeepNotPad);
+        let mut sites: Vec<&str> =
+            STAMP_PAD_DELETION_CONTRACT.iter()
+                .map(|r| r.site).collect();
+        sites.sort_unstable();
+        sites.dedup();
+        assert_eq!(sites.len(),
+                   STAMP_PAD_DELETION_CONTRACT.len());
+        // Loot intent materialise contract.
+        let plain = RolledLoot::plain("minecraft:apple", 1, 0);
+        assert_eq!(plain.materialisation(),
+                   LootMaterialisation::default());
+        assert!(plain.check_materialised(
+            LootIntentApplied::default()).is_ok());
+        let mut dmg = RolledLoot::plain(
+            "minecraft:shield", 1, 0);
+        dmg.flags = LOOT_SET_DAMAGE;
+        dmg.damage = Some(LootDamage {
+            remaining_permille: 500 });
+        assert_eq!(dmg.materialisation().damage, dmg.damage);
+        assert!(dmg.check_materialised(
+            LootIntentApplied::default()).is_err());
+        assert!(dmg.check_materialised(LootIntentApplied {
+            damage_stamped: true,
+            ..Default::default() }).is_ok());
+        let mut map = RolledLoot::plain(
+            "minecraft:empty_map", 1, 0);
+        map.flags = LOOT_EXPLORATION_MAP;
+        map.map = Some(LootExplorationMap {
+            target: LootMapTarget::BuriedTreasure,
+            destination: None });
+        // Stamping an unresolved map is still a failure:
+        // no invented destination, no plain-map pass.
+        assert!(map.check_materialised(LootIntentApplied {
+            map_stamped: true,
+            ..Default::default() }).is_err());
+        let resolved = map.with_map_destination(160, -320);
+        assert!(resolved.check_materialised(
+            LootIntentApplied::default()).is_err());
+        assert!(resolved.check_materialised(
+            LootIntentApplied { map_stamped: true,
+                ..Default::default() }).is_ok());
+        let mut ench = RolledLoot::plain("minecraft:bow", 1, 0);
+        ench.flags = LOOT_ENCH_LEVELS;
+        ench.ench_levels = (5, 15);
+        assert_eq!(ench.materialisation().enchant_levels,
+                   Some((5, 15)));
+        assert!(ench.check_materialised(
+            LootIntentApplied::default()).is_err());
+        assert!(ench.check_materialised(LootIntentApplied {
+            enchant_applied: true,
+            ..Default::default() }).is_ok());
+        let mut unknown = plain;
+        unknown.flags = 0x80;
+        assert!(unknown.check_materialised(LootIntentApplied {
+            enchant_applied: true, map_stamped: true,
+            damage_stamped: true }).is_err());
+        // A flag without its typed intent must not pass:
+        // `materialisation` carries only the `Option`s,
+        // so a flag-only roll used to check `Ok` even
+        // with nothing applied -- intent declared, nothing
+        // to stamp, silently dropped. Claiming every
+        // intent applied does not rescue it either; there
+        // was never an intent to apply.
+        for flag in [LOOT_SET_DAMAGE, LOOT_EXPLORATION_MAP] {
+            let mut flag_only = plain;
+            flag_only.flags = flag;
+            assert!(flag_only.damage.is_none()
+                    && flag_only.map.is_none());
+            assert!(flag_only.check_materialised(
+                LootIntentApplied::default()).is_err(),
+                "flag {flag} without intent passed");
+            assert!(flag_only.check_materialised(
+                LootIntentApplied {
+                    enchant_applied: true, map_stamped: true,
+                    damage_stamped: true }).is_err(),
+                "flag {flag} without intent passed as applied");
+        }
+        // Vault rolled path preserves intent the tuple path
+        // drops: some seed rolls the rare shield's damage.
+        let mut found = false;
+        for seed in 0..10_000u64 {
+            let mut rng = PyRandom::new(seed);
+            for r in roll_vault_loot_rolled(&mut rng, false) {
+                if r.damage.is_some() {
+                    assert!(r.check_materialised(
+                        LootIntentApplied::default()).is_err());
+                    found = true;
+                }
+            }
+            if found { break; }
+        }
+        assert!(found, "vault shield set_damage reachable");
+    }
+
+    #[test]
+    fn bh_structures_alias_fold_fine_names_vault_intent() {
+        // Legacy shim spellings now resolve in the owner
+        // (containers/commands can delete their shims).
+        for (id, key) in [
+            ("village_weaponsmith", "village_weaponsmith"),
+            ("minecraft:village_cartographer",
+             "village_cartographer"),
+            (" Village_Fisher ", "village_plains_house"),
+            ("village_library", "village_plains_house"),
+            ("village_two_room_house", "village"),
+            ("village_blacksmith", "village"),
+            ("shipwrecksupply", "shipwreck"),
+            ("minecraft:chests/shipwrecktreasure", "shipwreck"),
+            ("shipwreckmap", "shipwreck"),
+            ("buriedtreasure", "buried_treasure"),
+            ("trail_ruins_brushable_block_common",
+             "trail_ruins_common"),
+            ("minecraft:archaeology/trail_ruins_brushable_block_rare",
+             "trail_ruins_rare"),
+            ("warm_ocean_ruins_brushable_block",
+             "ocean_ruin_warm"),
+            ("cold_ocean_ruins_brushable_block",
+             "ocean_ruin_cold"),
+            ("stronghold_whatever", "stronghold"),
+            ("minecraft:chests/stronghold/corridor",
+             "stronghold"),
+            ("minecraft:chests/bastion/treasure", "bastion"),
+            // Exact split ids keep their dagger alias, not
+            // the generic fold.
+            ("minecraft:chests/stronghold_library",
+             "stronghold"),
+            ("minecraft:chests/bastion_treasure", "bastion"),
+        ] {
+            assert_eq!(loot_definition_key(id), Some(key),
+                       "{id}");
+            assert!(roll_real_loot_table(id, 7)
+                .is_some_and(|l| !l.is_empty()), "{id}");
+        }
+        // No generic village collapse, unknown stays None.
+        assert_eq!(loot_definition_key("village_whatever"),
+                   None);
+        assert_eq!(loot_definition_key(
+            "minecraft:chests/does_not_exist"), None);
+        // Every bare definition name resolves to itself.
+        for def in REAL_LOOT_TABLES {
+            assert_eq!(loot_definition_key(def.name),
+                       Some(def.name), "{}", def.name);
+        }
+        // Fine-grained structure names store real split
+        // ids; coarse names keep the coarse table.
+        for (structure, id) in [
+            ("bastion_treasure",
+             "minecraft:chests/bastion_treasure"),
+            ("bastion_bridge",
+             "minecraft:chests/bastion_bridge"),
+            ("bastion_hoglin_stable",
+             "minecraft:chests/bastion_hoglin_stable"),
+            ("bastion", "minecraft:chests/bastion_other"),
+            ("shipwreck_treasure",
+             "minecraft:chests/shipwreck_treasure"),
+            ("shipwreck_map",
+             "minecraft:chests/shipwreck_map"),
+            ("shipwreck", "minecraft:chests/shipwreck_supply"),
+            ("underwater_ruin_big",
+             "minecraft:chests/underwater_ruin_big"),
+            ("ocean_ruin",
+             "minecraft:chests/underwater_ruin_small"),
+            ("stronghold_library",
+             "minecraft:chests/stronghold_library"),
+            ("stronghold_crossing",
+             "minecraft:chests/stronghold_crossing"),
+            ("stronghold",
+             "minecraft:chests/stronghold_corridor"),
+            ("ancient_city_ice_box",
+             "minecraft:chests/ancient_city_ice_box"),
+            ("village_weaponsmith",
+             "minecraft:chests/village/village_weaponsmith"),
+            ("village",
+             "minecraft:chests/village/village_plains_house"),
+        ] {
+            assert_eq!(
+                loot_table_for_structure(structure, "chest"),
+                Some(id), "{structure}");
+            assert!(ALL_EMITTED_LOOT_IDS.contains(&id),
+                    "{id}");
+        }
+        // Vault queue preserves intent until drain; legacy
+        // tuple drain keeps timing and shape.
+        let record = VaultRecord {
+            key: "v2".into(), pos: (1, -30, 1),
+            ominous: false, facing: "south",
+            piece: "intersection".into(),
+        };
+        let mut saw_intent = false;
+        for seed in 0..10_000u64 {
+            let mut rng = PyRandom::new(seed);
+            let mut vault = VaultState::from_record(&record);
+            assert_eq!(vault.try_unlock(
+                9, "minecraft:trial_key", false, 2.0, 0,
+                &mut rng), VaultUnlock::Unlocked);
+            assert!((3..=5).contains(&vault.eject_queue.len()));
+            assert!(vault.tick_eject_rolled(0).is_none());
+            let mut drained = Vec::new();
+            for t in (20..200).step_by(20) {
+                if let Some(r) = vault.tick_eject_rolled(t) {
+                    drained.push(r);
+                }
+            }
+            assert!((3..=5).contains(&drained.len()));
+            if drained.iter()
+                .any(|r| r.has_unmaterialised_intent())
+            {
+                saw_intent = true;
+                break;
+            }
+        }
+        assert!(saw_intent,
+                "vault queue intent reachable via drain");
+        let mut rng = PyRandom::new(99);
+        let mut vault = VaultState::from_record(&record);
+        assert_eq!(vault.try_unlock(
+            9, "minecraft:trial_key", false, 2.0, 0, &mut rng),
+            VaultUnlock::Unlocked);
+        assert!(vault.tick_eject(0).is_none());
+        assert!(vault.tick_eject(20).is_some());
+    }
+
+    #[test]
+    fn vault_second_unlock_keeps_pending_eject_queue() {
+        // Regression: a second unlock mid-ejection replaced
+        // `eject_queue`, destroying the first player's
+        // not-yet-ejected loot (and postponing the schedule).
+        let record = VaultRecord {
+            key: "v3".into(), pos: (2, -30, 2),
+            ominous: false, facing: "south",
+            piece: "intersection".into(),
+        };
+        let mut rng = PyRandom::new(20_261_217);
+        let mut vault = VaultState::from_record(&record);
+        assert_eq!(vault.try_unlock(
+            1, "minecraft:trial_key", false, 2.0, 0, &mut rng),
+            VaultUnlock::Unlocked);
+        assert!((3..=5).contains(&vault.eject_queue.len()));
+        assert_eq!(vault.next_eject_tick, 20);
+        // One stack ejects; the rest are still pending.
+        assert!(vault.tick_eject_rolled(20).is_some());
+        let pending = vault.eject_queue.clone();
+        assert!(!pending.is_empty());
+        assert_eq!(vault.next_eject_tick, 40);
+        // Second player unlocks before the queue drains.
+        assert_eq!(vault.try_unlock(
+            2, "minecraft:trial_key", false, 2.0, 25, &mut rng),
+            VaultUnlock::Unlocked);
+        // First player's pending stacks stay first, intact;
+        // the second roll queues behind them (3-5 more).
+        assert_eq!(&vault.eject_queue[..pending.len()],
+                   &pending[..]);
+        assert!((pending.len() + 3..=pending.len() + 5)
+            .contains(&vault.eject_queue.len()));
+        // Running schedule kept, not reset to 25 + 20.
+        assert_eq!(vault.next_eject_tick, 40);
+        // Everything queued eventually ejects, in order.
+        let queued = vault.eject_queue.clone();
+        let mut drained = Vec::new();
+        for t in (40..40 + 20 * queued.len() as i64).step_by(20) {
+            if let Some(r) = vault.tick_eject_rolled(t) {
+                drained.push(r);
+            }
+        }
+        assert_eq!(drained, queued);
+        assert!(vault.eject_queue.is_empty());
+    }
+
+    #[test]
+    fn vault_eject_schedule_saturates_at_tick_max() {
+        // Regression: `tick_eject_rolled` used a plain
+        // `now + 20` while `try_unlock` saturated, so a
+        // drain near `i64::MAX` panicked (debug) or
+        // wrapped the next-eject tick negative (release)
+        // and dumped the whole queue in one tick.
+        let record = VaultRecord {
+            key: "v4".into(), pos: (3, -30, 3),
+            ominous: false, facing: "south",
+            piece: "intersection".into(),
+        };
+        let mut rng = PyRandom::new(20_261_217);
+        let mut vault = VaultState::from_record(&record);
+        assert_eq!(vault.try_unlock(
+            1, "minecraft:trial_key", false, 2.0,
+            i64::MAX - 10, &mut rng),
+            VaultUnlock::Unlocked);
+        assert_eq!(vault.next_eject_tick, i64::MAX);
+        let queued = vault.eject_queue.len();
+        assert!((3..=5).contains(&queued));
+        // First stack ejects at the saturated deadline;
+        // the schedule stays at MAX, never wraps, so a
+        // same-tick second drain still waits its second
+        // (next deadline == MAX, reached only at MAX --
+        // one stack per call, queue otherwise intact).
+        assert!(vault.tick_eject_rolled(i64::MAX).is_some());
+        assert_eq!(vault.next_eject_tick, i64::MAX);
+        assert_eq!(vault.eject_queue.len(), queued - 1);
+        assert!(vault.tick_eject_rolled(i64::MAX - 1).is_none());
+        assert_eq!(vault.eject_queue.len(), queued - 1);
+    }
+
+    #[test]
+    fn vault_unlock_rejects_non_finite_or_negative_distance() {
+        // Regression: the distance guard was
+        // `distance > VAULT_ACTIVATE_RANGE + 2.0`, which
+        // NaN always passes (every NaN comparison is
+        // false), so a corrupt/hacked NaN player position
+        // unlocked the vault from anywhere; a negative
+        // distance passed too. Both must be TooFar with
+        // no player recorded and no loot queued, while
+        // the exact in-range boundary still unlocks.
+        let record = VaultRecord {
+            key: "v5".into(), pos: (4, -30, 4),
+            ominous: false, facing: "south",
+            piece: "intersection".into(),
+        };
+        let mut rng = PyRandom::new(20_261_218);
+        let mut vault = VaultState::from_record(&record);
+        for distance in [f64::NAN, f64::INFINITY, -1.0] {
+            assert_eq!(vault.try_unlock(
+                1, "minecraft:trial_key", false, distance, 0,
+                &mut rng),
+                VaultUnlock::TooFar, "distance {distance}");
+            assert!(vault.unlocked_by.is_empty());
+            assert!(vault.eject_queue.is_empty());
+            assert!(vault.can_unlock(1));
+        }
+        assert_eq!(vault.try_unlock(
+            1, "minecraft:trial_key", false,
+            VAULT_ACTIVATE_RANGE + 2.0, 0, &mut rng),
+            VaultUnlock::Unlocked);
+        assert_eq!(vault.unlocked_by, vec![1]);
+        assert!((3..=5).contains(&vault.eject_queue.len()));
+    }
+
+
+    #[test]
+    fn trial_tick_rejects_negative_distance_and_saturates() {
+        // Regression (vault twins): detection/ominous
+        // conversion used `distance <= range`, which a
+        // negative corrupt distance passes, and every
+        // tick schedule was a plain `now + interval`
+        // where `VaultState` saturates -- near
+        // `i64::MAX` the deadline panicked (debug) or
+        // wrapped negative (release) and fired at once.
+        let record = TrialSpawnerRecord {
+            key: "k2".into(), pos: (0, -30, 0),
+            category: TrialCategory::Melee,
+            mob: "minecraft:zombie", piece: "melee".into(),
+        };
+        let mut rng = PyRandom::new(20_261_218);
+        let player = TrialPlayerView {
+            runtime_id: 7, distance: 10.0,
+            line_of_sight: true, survival_like: true,
+            bad_omen_level: None, trial_omen: false,
+        };
+        // Negative / NaN / infinite distances neither
+        // detect nor ominous-convert, even with Trial
+        // Omen; the exact detect boundary still does.
+        for distance in [-1.0, f64::NAN, f64::INFINITY] {
+            let mut st = TrialSpawnerState::from_record(&record);
+            let omen = TrialPlayerView {
+                distance, trial_omen: true, ..player };
+            let actions = st.tick(0, &[omen], false, &mut rng);
+            assert!(actions.is_empty(),
+                    "distance {distance}: {actions:?}");
+            assert_eq!(st.phase,
+                       TrialPhase::WaitingForPlayers);
+            assert!(!st.ominous);
+            assert!(st.detected.is_empty());
+        }
+        let mut st = TrialSpawnerState::from_record(&record);
+        let edge = TrialPlayerView {
+            distance: TRIAL_DETECT_RANGE, ..player };
+        st.tick(i64::MAX - 10, &[edge], false, &mut rng);
+        assert_eq!(st.phase, TrialPhase::Active);
+        assert_eq!(st.detected, vec![7]);
+        // Item-spawner schedule saturated, not wrapped.
+        assert_eq!(st.next_item_spawner_tick, i64::MAX);
+        // Spawn schedule saturates the same way.
+        let actions = st.tick(i64::MAX - 10, &[player],
+                              false, &mut rng);
+        assert!(actions.iter().any(|a| matches!(
+            a, TrialAction::SpawnMob { .. })));
+        assert_eq!(st.next_spawn_tick, i64::MAX);
+        // Eject + cooldown deadlines saturate too: one
+        // reward at the saturated tick, then cooldown
+        // ends at MAX instead of wrapping into the past.
+        st.phase = TrialPhase::EjectingReward;
+        st.eject_at_tick = 0;
+        let actions = st.tick(i64::MAX - 10, &[player],
+                              false, &mut rng);
+        assert!(actions.iter().any(|a| matches!(
+            a, TrialAction::EjectReward { .. })));
+        assert_eq!(st.eject_at_tick, i64::MAX);
+        assert!(st.detected.is_empty());
+        st.tick(i64::MAX, &[player], false, &mut rng);
+        assert_eq!(st.phase, TrialPhase::Cooldown);
+        assert_eq!(st.cooldown_ends_tick, i64::MAX);
+    }
+
+    #[test]
+    fn creaking_comparator_rejects_negative_or_non_finite_distance() {
+        // Regression: the guard was `distance >= 32.0`, so a
+        // negative corrupt distance scaled the comparator
+        // output past its 15 maximum (16 at -1, 30 at -32,
+        // i32::MAX at -inf). Invalid distances give no
+        // signal; the valid scale is unchanged, including
+        // both ends and the last non-zero step below 32.
+        for distance in [-1.0, -32.0, f64::NAN,
+                         f64::INFINITY, f64::NEG_INFINITY] {
+            assert_eq!(creaking_comparator(distance), 0,
+                       "distance {distance}");
+        }
+        assert_eq!(creaking_comparator(0.0), 15);
+        assert_eq!(creaking_comparator(16.0), 8);
+        assert_eq!(creaking_comparator(31.9), 1);
+        assert_eq!(creaking_comparator(32.0), 0);
+    }
+
+    #[test]
+    fn locate_and_candidate_chunk_survive_i32_edges() {
+        // Regression: `locate_structure` subtracted in i32
+        // before widening to i64, and the legacy
+        // `structure_candidate_chunk` fallback multiplied
+        // region coords in plain i64/i32 -- both panicked
+        // in debug (wrapped to a wrong nearest/different
+        // chunk in release) at extreme coordinates, where
+        // Java `long` placement arithmetic wraps.
+        let from = (i32::MIN, i32::MIN);
+        let (origin, distance) =
+            locate_structure("stronghold", 42, from, 0)
+                .expect("strongholds always exist");
+        // Nearest by true i128 distance, recomputed here;
+        // the true distance (~3.04e9) saturates the i32
+        // return instead of wrapping negative.
+        let nearest = (0..128)
+            .filter_map(|idx| {
+                structure_origin("stronghold", idx, 0, 42)
+            })
+            .min_by_key(|o| {
+                let dx = o.0 as i128 - from.0 as i128;
+                let dz = o.1 as i128 - from.1 as i128;
+                dx * dx + dz * dz
+            })
+            .expect("strongholds always exist");
+        assert_eq!(origin, nearest);
+        assert_eq!(distance, i32::MAX);
+
+        // Spacing past Horizon's 4096 cap forces the
+        // legacy fallback; extreme regions must still
+        // land at base + offset, offset in [0, range).
+        let invalid = StructureDef {
+            name: "edge_case", spacing: 5000,
+            separation: 8, salt: i64::MAX,
+            triangular: true, chance: 1.0, radius: 0,
+        };
+        for (rx, rz) in [(i32::MAX, i32::MIN),
+                         (i32::MIN, i32::MAX)] {
+            let (cx, cz) = structure_candidate_chunk(
+                &invalid, rx, rz, i64::MIN);
+            let ox = cx.wrapping_sub(
+                rx.wrapping_mul(invalid.spacing));
+            let oz = cz.wrapping_sub(
+                rz.wrapping_mul(invalid.spacing));
+            assert!((0..4992).contains(&ox), "ox {ox}");
+            assert!((0..4992).contains(&oz), "oz {oz}");
+            // Deterministic: same inputs, same chunk.
+            assert_eq!(
+                structure_candidate_chunk(
+                    &invalid, rx, rz, i64::MIN),
+                (cx, cz));
+        }
+    }
+
+    #[test]
+    fn box_clamps_to_bounds_and_y_range_before_stamping() {
+        // Regression: `box_` visited the whole unclamped
+        // volume and resolved the runtime id per cell, even
+        // for cells `put` dropped. Clamping must not change
+        // the stamped set -- in particular the hollow
+        // interior is judged on the original box, so a
+        // bounds-clipped face stays interior (unstamped),
+        // it does not become a shell.
+        let bounds: Bounds = (0, 0, 4, 4);
+        for (x0, y0, z0, x1, y1, z1, hollow) in [
+            (-2, 10, -2, 5, 13, 5, false),
+            (-2, 10, -2, 5, 13, 5, true),
+            (1, MAX_Y - 1, 1, 3, MAX_Y + 2, 3, false),
+            (1, MIN_Y - 2, 1, 3, MIN_Y + 1, 3, true),
+            (3, 10, 3, 1, 12, 1, false), // reversed: empty
+            (10, 10, 10, 12, 12, 12, false), // outside bounds
+        ] {
+            let mut expected = Overlay::default();
+            for x in x0..=x1 {
+                for y in y0..=y1 {
+                    for z in z0..=z1 {
+                        if hollow && x0 < x && x < x1
+                            && y0 < y && y < y1
+                            && z0 < z && z < z1
+                        {
+                            continue;
+                        }
+                        put(&mut expected, bounds, x, y, z,
+                            "minecraft:stone");
+                    }
+                }
+            }
+            let mut got = Overlay::default();
+            box_(&mut got, bounds, x0, y0, z0, x1, y1, z1,
+                 "minecraft:stone", hollow);
+            assert_eq!(got, expected,
+                       "box {x0},{y0},{z0}..{x1},{y1},{z1} \
+                        hollow={hollow}");
+        }
+
+        // A box spanning all of i32 stamps only the clamped
+        // column (the old loop would not finish), and
+        // hollow over that span stamps nothing at all:
+        // every clamped cell is original-box interior.
+        let narrow: Bounds = (0, 0, 2, 1);
+        let mut got = Overlay::default();
+        box_(&mut got, narrow, i32::MIN, i32::MIN, i32::MIN,
+             i32::MAX, i32::MAX, i32::MAX,
+             "minecraft:stone", false);
+        assert_eq!(got.len(),
+                   2 * (MAX_Y - MIN_Y + 1) as usize);
+        let stone = put_runtime("minecraft:stone");
+        assert!(got.values().all(|rt| *rt == stone));
+        assert_eq!(got.get(&(0, MIN_Y, 0)), Some(&stone));
+        assert_eq!(got.get(&(1, MAX_Y, 0)), Some(&stone));
+        assert!(!got.contains_key(&(2, MIN_Y, 0)));
+
+        let mut hollow = Overlay::default();
+        box_(&mut hollow, narrow, i32::MIN, i32::MIN,
+             i32::MIN, i32::MAX, i32::MAX, i32::MAX,
+             "minecraft:stone", true);
+        assert!(hollow.is_empty());
+
+        // Degenerate bounds stamp nothing (and must not
+        // underflow on `bounds.2 - 1` at i32::MIN).
+        let mut none = Overlay::default();
+        box_(&mut none, (i32::MIN, 0, i32::MIN, 4),
+             i32::MIN, 10, 0, i32::MAX, 12, 3,
+             "minecraft:stone", false);
+        assert!(none.is_empty());
+    }
+
+    #[test]
+    fn origin_id_and_placement_order_cache_agreement() {
+        // Regression (per-chunk stamp overhead): the origin
+        // cache is keyed by table index, not an owned name
+        // string, and the placement order / decoration steps
+        // are resolved once. Pin the semantics the caches
+        // must preserve: every table name resolves to its
+        // own index, the stronghold to the sentinel past the
+        // table, unknown names to no id (and no origin --
+        // they never reach the cache), and the by-id path
+        // the chunk scans use agrees with both the public
+        // name path and the uncached computation.
+        for (i, def) in STRUCTURES.iter().enumerate() {
+            assert_eq!(structure_origin_id(def.name),
+                       Some(i as u16), "{}", def.name);
+            assert_eq!(
+                structure_origin_by_id(i as u16, def.name,
+                                       1, -2, WORLD_SEED),
+                structure_origin_uncached(def.name, 1, -2,
+                                          WORLD_SEED),
+                "{}", def.name);
+            assert_eq!(
+                structure_origin(def.name, 1, -2, WORLD_SEED),
+                structure_origin_by_id(i as u16, def.name,
+                                       1, -2, WORLD_SEED),
+                "{}", def.name);
+        }
+        assert_eq!(structure_origin_id("stronghold"),
+                   Some(STRONGHOLD_ORIGIN_ID));
+        assert_eq!(STRONGHOLD_ORIGIN_ID as usize,
+                   STRUCTURES.len());
+        assert_eq!(
+            structure_origin_by_id(STRONGHOLD_ORIGIN_ID,
+                                   "stronghold", 3, 0,
+                                   WORLD_SEED),
+            structure_origin("stronghold", 3, 0, WORLD_SEED));
+        for unknown in ["", "village ", "Village",
+                        "no_such_structure"] {
+            assert_eq!(structure_origin_id(unknown), None,
+                       "{unknown:?}");
+            assert_eq!(
+                structure_origin(unknown, 0, 0, WORLD_SEED),
+                None, "{unknown:?}");
+        }
+        // Placement order: one static slice behind both the
+        // internal scans and the public owned form, still a
+        // permutation of every def exactly once.
+        let order = structure_placement_order_static();
+        assert!(std::ptr::eq(
+            order, structure_placement_order_static()));
+        assert_eq!(structure_placement_order(), order);
+        let mut sorted = order.to_vec();
+        sorted.sort_unstable();
+        assert_eq!(sorted,
+                   (0..STRUCTURES.len()).collect::<Vec<_>>());
+        // Cached decoration steps keep Horizon's indices,
+        // including the surface default for unknown names.
+        use crate::live48::generator_structures::step_name;
+        assert_eq!(step_name(structure_decoration_step(
+            "ancient_city")), Some("underground_structures"));
+        assert_eq!(step_name(structure_decoration_step(
+            "stronghold")), Some("strongholds"));
+        assert_eq!(step_name(structure_decoration_step(
+            "village")), Some("surface_structures"));
+        assert_eq!(structure_decoration_step("no_such"),
+                   structure_decoration_step("village"));
+    }
+
+    #[test]
+    fn attachment_support_skips_dead_earlier_offset() {
+        // Regression: stamp-time inheritance took the
+        // first template neighbour in offset order, so
+        // an any-one-suffices attachment (hanging sign:
+        // above, then sides; bell/vine: any side; pale
+        // moss: floor, then sides) popped when the
+        // earlier offset cell was template air or rotted
+        // away, even with a live solid at a later offset.
+        // A later live solid now wins over earlier
+        // dead/air neighbours...
+        assert_eq!(pick_attachment_support(&[
+            (1, true, "minecraft:air"),
+            (2, false, "minecraft:chain"),
+        ]), Some(2));
+        assert_eq!(pick_attachment_support(&[
+            (1, false, "minecraft:air"),
+            (2, true, "minecraft:oak_planks"),
+            (3, false, "minecraft:stone"),
+        ]), Some(3));
+        // ...and over an earlier live non-solid, whose
+        // shift is not the face actually holding it...
+        assert_eq!(pick_attachment_support(&[
+            (1, false, "minecraft:bed"),
+            (2, false, "minecraft:stone"),
+        ]), Some(2));
+        // ...but a live non-solid support still counts
+        // when it is the only live neighbour (door lower
+        // half, bed under carpet), ahead of dead cells.
+        assert_eq!(pick_attachment_support(&[
+            (1, true, "minecraft:air"),
+            (2, false, "minecraft:wooden_door"),
+        ]), Some(2));
+        assert_eq!(pick_attachment_support(&[
+            (1, false, "minecraft:bed"),
+        ]), Some(1));
+        // First live solid keeps offset order (the
+        // primary support still wins when it is solid).
+        assert_eq!(pick_attachment_support(&[
+            (1, false, "minecraft:stone"),
+            (2, false, "minecraft:chain"),
+        ]), Some(1));
+        // Every neighbour dead/air: fall back to the
+        // first, so the caller pops the attachment as
+        // before; no neighbour at all leaves it to
+        // external support.
+        assert_eq!(pick_attachment_support(&[
+            (1, true, "minecraft:oak_planks"),
+            (2, false, "minecraft:air"),
+        ]), Some(1));
+        assert_eq!(pick_attachment_support(&[]), None);
     }
 
 }

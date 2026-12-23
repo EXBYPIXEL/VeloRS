@@ -1,14 +1,43 @@
+# Vendored Horizon crates (crates/*) are workspace members so they can be
+# checked/tested by name (`cargo check -p horizon-items -p horizon-gameplay`).
+# The server package stays the default member: a plain `cargo build` still
+# builds only bedrock-horizon and the path dependencies it names.
+[workspace]
+members = ["crates/*"]
+exclude = ["crates/horizon-client"]
+default-members = ["."]
+resolver = "2"
+
 [package]
-name = "velors"
-version = "0.7.2"
+name = "bedrock-horizon"
+version = "0.0.0-beta"
 edition = "2021"
-description = "velors — fast multithreaded Minecraft Bedrock 1.21.50 (protocol 766) server in Rust"
+description = "Bedrock Horizon — Minecraft Bedrock 1.21.50 (protocol 766) server in Rust"
 license = "LGPL-3.0-or-later"
 authors = ["EXBY"]
 homepage = "https://velors.ir"
 repository = "https://github.com/EXBYPIXEL/VeloRS"
 keywords = ["minecraft", "bedrock", "server", "raknet"]
 categories = ["network-programming", "game-development"]
+# build.rs turns `--cfg bedrock_horizon_gameplay` ON by default in
+# every build of this package (lib/bin/tests/Android cdylib, so
+# scripts/*.sh and the APK inherit it with no RUSTFLAGS). Opt-out
+# for bisect/fallback comparison only: BH_NO_HORIZON_GAMEPLAY=1.
+# Explicit (not just auto-discovery) so the default cannot vanish
+# silently if the file layout changes.
+build = "build.rs"
+
+# Architecture v4 test split: test code is feature-gated per horizon-world
+# group so a group test compile stays small (OOM fix). Production code is
+# never feature-gated. Slot modes: tools/cargo-slot.sh test-g1..test-g6.
+[features]
+g1-tests = []
+g2-tests = []
+g3-tests = []
+g4-tests = []
+g5-tests = []
+g6-tests = []
+core-tests = []
 
 # NOTE (rebrand): the library crate keeps its historical name `pocketrust`
 # on purpose. Renaming it would break `tests/join_integration.rs`
@@ -22,10 +51,23 @@ path = "src/lib.rs"
 crate-type = ["rlib"]
 
 [[bin]]
-name = "velors"
+name = "bedrock-horizon"
 path = "src/main.rs"
 
 [dependencies]
+# Direct Horizon copy (LGPL): whole Horizon crates vendored in crates/
+# (see PROVENANCE.md). horizon-gameplay / horizon-items / horizon-command
+# are the verbatim gameplay, item/enchant/mining/cooldown and Brigadier
+# crates; horizon-mod-vocab is the Bedrock shim, depended on under
+# Horizon's own alias `mod_api` (as horizon-gameplay names it) so adapter
+# code reads exactly like the vendored callers.
+horizon-core = { path = "crates/horizon-core" }
+horizon-world = { path = "crates/horizon-world" }
+horizon-gameplay = { path = "crates/horizon-gameplay" }
+horizon-items = { path = "crates/horizon-items" }
+horizon-command = { path = "crates/horizon-command" }
+horizon-client-lib = { path = "crates/horizon-client-lib", default-features = false }
+mod_api = { package = "horizon-mod-vocab", path = "crates/horizon-mod-vocab" }
 tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "sync", "macros", "signal"] }
 rayon = "1"
 dashmap = "6"
@@ -36,6 +78,10 @@ socket2 = "0.6"
 # Plugin API (Phase B): JSON payloads shared by all transports,
 # TOML manifests/config, native cdylib loading (trusted Rust plugins).
 serde_json = "1"
+ureq = { version = "2", default-features = false, features = ["tls", "gzip"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+sha1 = "0.10"
+sha2 = "0.10"
 toml = "0.8"
 libloading = "0.8"
 
@@ -53,5 +99,17 @@ codegen-units = 1
 panic = "abort"
 strip = true
 
+# Intentional overlap with [dependencies], not duplicates to dedupe:
+# horizon-core/horizon-items are re-declared only to enable their
+# `test-support` feature for test builds; flate2 is used directly
+# by tests/join_integration.rs.
 [dev-dependencies]
 flate2 = "1"
+horizon-core = { path = "crates/horizon-core", features = ["test-support"] }
+horizon-items = { path = "crates/horizon-items", features = ["test-support"] }
+
+[patch.crates-io]
+libmimalloc-sys = { path = "third_party/libmimalloc-sys" }
+
+[profile.dev]
+debug = 0

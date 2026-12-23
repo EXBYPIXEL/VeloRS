@@ -105,9 +105,66 @@
 
 velors is a server software implementation for **Minecraft: Bedrock Edition 1.21.50 (protocol 766)**, written from the ground up in Rust. It implements the RakNet networking stack, world generation, entity simulation, and gameplay systems required to host a multiplayer world that real Bedrock clients can join, without depending on Mojang's server binaries.
 
-The project is aimed at server operators who want predictable performance under load — including running the server from an Android phone with the bundled launcher app. velors is not a fork or a wrapper around an existing project — the networking stack, world engine, and entity system are independent implementations built specifically for this codebase, with PaperMC/PocketMine behaviour and modern server architecture as reference.
+The project is aimed at server operators who want predictable performance under load — including running the server from an Android phone with the bundled launcher app. velors is not a fork or a wrapper around an existing project — the networking stack, world engine, and entity system are independent implementations built specifically for this codebase, with PaperMC/PocketMine behaviour and modern server architecture as reference. (That describes the velors core; this experimental tree additionally
+includes upstream crates under `crates/` — exactly which ones, and
+which are actually wired in, is audited in
+[PROVENANCE.md](PROVENANCE.md) and attributed in
+[NOTICE.md](NOTICE.md).)
 
-velors is currently under active development (v0.7.0). Core systems are functional and verified with a real gophertunnel client and a real phone client: joining, movement, inventory and creative menu, block breaking/placing, 87 commands, 81 mobs with AI, village/jigsaw structures, nether/end dimensions and portals. Gameplay parity with vanilla Bedrock is an ongoing effort; known limits are listed in [RELEASE_NOTES.md](RELEASE_NOTES.md).
+**velors — experimental tree (2026-12-16), not a release.**
+This is a separate experimental line built on the velors Bedrock core
+(1.21.50 / protocol 766, RakNet 11, offline mode); the velors 0.7.x
+history below and in [CHANGELOG.md](CHANGELOG.md) is its lineage, not
+a claim that this tree is phone-verified. It has **not** replaced
+velors 0.7.2, is not pushed/released, and must not be described as
+complete, fixed, or vanilla. The internal verification checklist
+still stands at **158 rows, 0 closed** — a row closes only on a real
+phone test, so nothing in this tree is phone-proven yet.
+
+Honest status at this snapshot:
+
+- An earlier candidate APK sent for phone test (built 2026-12-15
+  14:24 UTC) failed on the real phone: black screen moments before a
+  broken packet. A later test candidate was sent after that, with no
+  phone verdict recorded yet; the `dist/` APK is that candidate's
+  build and is stale against current source, so it does not prove
+  current source either.
+- Current source contains a session-layer heavy-packet gate (heavy
+  join packets held until at least 4 s after `PLAYER_SPAWN` was
+  actually sent and at least 4 s after the previous heavy packet was
+  actually sent). Internal measurements of a gate are not a phone
+  verdict: current source is not phone-verified (see
+  [docs/QA_JOIN.md](docs/QA_JOIN.md) and
+  [docs/BROKEN_PACKET.md](docs/BROKEN_PACKET.md)).
+- Provenance is audited file by file in
+  [PROVENANCE.md](PROVENANCE.md). As of 2026-12-16T03:03Z,
+  re-verified unchanged at 03:06:52Z, 03:07:08Z, 03:32:28Z,
+  03:32:53Z and again in this docs lane at 03:55:58Z: `crates/`
+  holds **392,578 lines of Rust in 933 files** (`*.rs` physical
+  lines, generated `target/` output excluded) — 365,736 in the
+  vendored upstream class and 26,842 in hand-written/mixed
+  adaptation shims that keep upstream names and contain documented
+  stubs; the shims are never counted as upstream code. All 17 code
+  crates are in the server dependency graph (335,108 lines via the
+  7 direct root dependencies, 57,470 transitive-only); the one
+  remaining crate directory is asset-only. Earlier figures that
+  included generated build output (418,144 / 391,302 / 360,674) are
+  superseded and must not be quoted. Line counts say nothing about
+  live behaviour, vanilla parity, or phone verification.
+  Wired into the graph is not the same as live: most
+  `horizon_gameplay::` calls in `src/entities.rs` / `src/villager.rs`
+  remain behind `#[cfg(bedrock_horizon_gameplay)]`, which no
+  default build sets, so the Bedrock fallback adapters still run
+  there; un-gated direct calls exist for items/command/mod_api and
+  the pure boat/minecart rules. The Bedrock server gameplay files
+  under `src/` remain adapted/rewritten logic or velors core — no
+  `src/*.rs` file is a verbatim upstream copy. Compile success is
+  not vanilla behaviour and not phone verification. Licence and
+  attribution for all of the above: [NOTICE.md](NOTICE.md); each
+  crate carries its own LGPL `LICENSE`.
+- Generation is vanilla-like, not byte-for-byte Mojang; gameplay
+  parity with vanilla Bedrock is an ongoing effort. Known limits
+  are listed in [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
 <div align="center">
 <br/>
@@ -376,8 +433,10 @@ velors/
 │   ├── player.rs      # player state, movement validation
 │   ├── server.rs      # sessions, tick loop, console
 │   ├── plugins.rs     # plugin API: EventBus, scheduler, transports
+│   ├── horizon_adapter.rs # glue to the wired vendored crates (see PROVENANCE.md)
 │   ├── lib.rs         # Android JNI bridge
 │   └── main.rs        # desktop entrypoint
+├── crates/            # vendored upstream crates + adaptation shims (PROVENANCE.md tiers)
 ├── data/              # embedded registries & templates (base64 text)
 ├── android/           # launcher app (live log, start/stop)
 ├── scripts/           # build-apk / build-windows / build-linux
@@ -398,6 +457,10 @@ velors/
 | [docs/CONFIGURATION.md](docs/CONFIGURATION.md) | Every server.properties key (95) |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Module layout and threading model |
 | [docs/ARCHITECTURE_COMPARISON.md](docs/ARCHITECTURE_COMPARISON.md) | velors vs Paper/Folia, Pumpkin, PocketMine-MP, BDS, PowerNukkitX, LeviLamina/Endstone |
+| [PROVENANCE.md](PROVENANCE.md) | Per-file provenance audit: vendored vs shim vs adapted/rewritten vs velors core, wiring tiers |
+| [NOTICE.md](NOTICE.md) | Licence/attribution record for vendored crates, shims and adapted logic |
+| [docs/QA_JOIN.md](docs/QA_JOIN.md) | Join/spawn QA status and heavy-packet measurements |
+| [docs/BROKEN_PACKET.md](docs/BROKEN_PACKET.md) | Broken-packet / black-screen capture diff |
 | [CHANGELOG.md](CHANGELOG.md) | Version history |
 | [RELEASE_NOTES.md](RELEASE_NOTES.md) | What works, known limits, how to join |
 | [README.md](README.md) | This page |
@@ -424,4 +487,54 @@ For usage questions, open a GitHub issue or discussion on this repository. For v
 
 ## License
 
-velors is licensed under the [GNU Lesser General Public License v3.0 or later](LICENSE) (LGPL-3.0-or-later).
+velors is licensed under the [GNU Lesser General Public License v3.0 or later](LICENSE) (LGPL-3.0-or-later). Each crate under `crates/` carries its own copy of that licence text; see [NOTICE.md](NOTICE.md) for attribution.
+
+## Sources
+
+velors is built with reference to open-source Minecraft server projects,
+including [Horizon](https://github.com/horizon-rust/horizon) and
+[Pumpkin](https://github.com/Pumpkin-MC/Pumpkin), alongside Paper,
+PocketMine-MP and the Minecraft Wiki. Third-party licenses are noted
+in [NOTICE.md](NOTICE.md).
+
+Generation and mob AI are each selectable in
+`server.properties`: `bedrock` (the default) is Helix, `java`
+is Horizon, and the selection is exact — the chosen engine
+is live or the server refuses to start, with no silent
+fallback to the other engine or to local logic. Helix runs
+as separate sidecar programs (`helix-sidecar` for world
+generation, `helix-entity-sidecar` for mob AI; sources under
+`tools/` with their license files) shipped beside the
+desktop builds, and packaged into the Android APK only by
+an explicitly opted-in build (`BH_INCLUDE_HELIX=1` in
+`scripts/build-apk.sh`). Helix is a Go library used under
+the PolyForm Noncommercial License with additional
+permissions from its authors; neither Helix nor its
+registry data is vendored in this repository — on first
+run the registry data self-installs from the pinned Helix
+commit and is kept locally beside the server.
+
+Java-to-Bedrock block, item and biome translation tables come from
+[GeyserMC/mappings](https://github.com/GeyserMC/mappings), used under
+the MIT License (Copyright GeyserMC contributors), downloaded at
+install time at pinned revision
+03224e6f18805cfccff3bea37770320cb62193d2 and kept locally like the
+vanilla data above. GeyserMC does not relicense Minecraft or Mojang data.
+
+## Vanilla data
+
+velors uses the full vanilla Minecraft data bundle (world
+generation, biome, feature and structure definitions) provided by
+Mojang. This data is
+**not** included in this repository and is never redistributed with
+velors: at install time / first run it is downloaded directly from
+Mojang's official servers (the official Minecraft server download),
+verified against Mojang's published checksums, and kept locally on
+the operator's machine. Removing the local copy simply makes velors
+download it again on the next start.
+
+Minecraft is a trademark of Mojang AB / Microsoft. velors is an
+independent, unofficial project and is not affiliated with, endorsed
+by, or sponsored by Mojang or Microsoft. Use of the downloaded data
+is subject to the [Minecraft End User License
+Agreement](https://www.minecraft.net/en-us/eula).
