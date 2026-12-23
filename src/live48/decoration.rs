@@ -1,6 +1,6 @@
 //! live48 lane: biome-selected feature decoration scheduling.
 //!
-//! Vendored source (read, not copied): `crates/horizon-world/src/worldgen/`
+//! Vendored source (read, not copied): `crates/velors-world/src/worldgen/`
 //! `decoration.rs` (240 lines: `FeatureDecorationPlan`, `DecorationWorld`,
 //! `DecorationError`, `DecorationBiome`) and `feature_sort.rs` (121 lines:
 //! `build_features_per_step`, `FeatureIdentity`, `StepFeatureData`,
@@ -171,11 +171,11 @@
 //! vanilla claim. Unrun in this lane; integrator TEST,
 //! golden re-pin, BDS diff and phone test owed.
 
-use horizon_core::{
+use velors_core::{
     position::ChunkPos,
     random::{InvalidBound, RandomSource as _, WorldgenRandom, XoroshiroRandom},
 };
-use horizon_world::worldgen::{
+use velors_world::worldgen::{
     decoration::{DecorationBiome, DecorationError, DecorationWorld, FeatureDecorationPlan},
     feature_sort::{build_features_per_step, FeatureIdentity, FeatureSortError, StepFeatureData},
     placement::FeaturePlacer,
@@ -212,10 +212,10 @@ pub fn vanilla_step_name(step: usize) -> Option<&'static str> {
 /// `feature_sort` input caps (single owner there), imported so
 /// [`NamedDecorationPlan::new`] can reject oversized tables
 /// before cloning names or assigning identities (pass7).
-use horizon_world::worldgen::feature_sort::{MAX_BIOMES, MAX_STEPS_PER_BIOME, WORK_LIMIT};
+use velors_world::worldgen::feature_sort::{MAX_BIOMES, MAX_STEPS_PER_BIOME, WORK_LIMIT};
 
-pub use horizon_core::position::ChunkPos as DecorationChunkPos;
-pub use horizon_world::worldgen::{
+pub use velors_core::position::ChunkPos as DecorationChunkPos;
+pub use velors_world::worldgen::{
     decoration::{DecorationBiome as BiomeId, DecorationError as PlanDecorationError},
     feature_sort::{FeatureIdentity as PlacedFeatureId, FeatureSortError as PlanSortError},
 };
@@ -1224,7 +1224,7 @@ mod tests {
 
     #[test]
     fn reseed_is_single_owner_and_per_step() {
-        use horizon_core::random::RandomSource as _;
+        use velors_core::random::RandomSource as _;
         // `shared` runs in both steps; `a` draws extra values to
         // prove the next feature's stream is reset by reseed,
         // not continued from the previous feature.
@@ -1292,7 +1292,7 @@ mod tests {
 
     #[test]
     fn feature_random_draws_match_raw_reseeded_stream() {
-        use horizon_core::random::RandomSource as _;
+        use velors_core::random::RandomSource as _;
         // Every delegated draw must be bit-identical to the
         // raw stream the plan reseeded — the wrapper adds no
         // draws, skips none, and reorders none. (That it has
@@ -1363,7 +1363,7 @@ mod tests {
 
     #[test]
     fn structures_seed_for_is_bound_and_features_stay_isolated() {
-        use horizon_core::random::RandomSource as _;
+        use velors_core::random::RandomSource as _;
         // Structures may reseed only via seed_for(index),
         // bound to the plan's decoration seed + current step;
         // however much they then draw, each feature still
@@ -1461,7 +1461,7 @@ mod tests {
 
     #[test]
     fn seed_for_rejects_negative_index_and_huge_step() {
-        use horizon_core::random::RandomSource as _;
+        use velors_core::random::RandomSource as _;
         // Direct construction (same module): a negative index
         // must not alias an earlier step's stream, and a step
         // past i32::MAX must not truncate. Both rejections
@@ -1578,7 +1578,7 @@ mod tests {
 
     #[test]
     fn gaussian_cache_carries_across_reseed_like_vanilla() {
-        use horizon_core::random::RandomSource as _;
+        use velors_core::random::RandomSource as _;
         // The one impurity in the reseed contract, pinned so
         // nobody "fixes" it away from vanilla: `a` draws one
         // Gaussian, caching the polar pair's second value;
@@ -1681,7 +1681,7 @@ mod tests {
 
     #[test]
     fn production_shaped_step9_entries_merge_dispatch_and_reseed() {
-        use horizon_core::random::RandomSource as _;
+        use velors_core::random::RandomSource as _;
         // Pass8: all 34 current production step-9 entries
         // (plus step-8 fluid_springs) through this file's
         // scheduler. Rows are reduced production-shaped
@@ -1703,7 +1703,7 @@ mod tests {
         // after mangrove_dead_bush in this reduced row
         // set — row-set-dependent, not a production-order
         // claim).
-        const PREFIX: &str = "bedrock_horizon:";
+        const PREFIX: &str = "velors:";
         fn row(id: u32, step9: &[&str]) -> (u32, Vec<Vec<String>>) {
             let mut steps: Vec<Vec<String>> = vec![Vec::new(); 8];
             steps.push(vec![format!("{PREFIX}fluid_springs")]);
@@ -1961,7 +1961,7 @@ mod tests {
 
     #[test]
     fn seed_for_accepts_9999_and_matches_raw_reseed() {
-        use horizon_core::random::RandomSource as _;
+        use velors_core::random::RandomSource as _;
         // Pass8 upper bound is exclusive: 9999 is the last
         // index that cannot alias another step, and it
         // reseeds bit-identically to the raw formula.
@@ -1983,7 +1983,7 @@ mod tests {
 
     #[test]
     fn decorate_vanilla_runs_structures_at_every_vanilla_step() {
-        use horizon_core::random::RandomSource as _;
+        use velors_core::random::RandomSource as _;
         // Pass9: production shape — 11 steps, bodies only
         // at 8/9. decorate_vanilla must still run the
         // structures callback at every step 0..=10 (empty

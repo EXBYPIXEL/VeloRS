@@ -19,9 +19,9 @@
 //! instead of double-stamping, forcing the integrator to replace
 //! the body with [`apply_adapter_chunk`] in the same change. So
 //! decoration-step order in live chunk generation is this
-//! file's code; the horizontal references predicate and the
+//! file's code; the velorstal references predicate and the
 //! writable-box clip are `ChunkPos` adapters delegating to the
-//! canonical `horizon_core::bounding_box::BoundingBox` owners
+//! canonical `velors_core::bounding_box::BoundingBox` owners
 //! (`intersects_chunk` / `writable_chunk_box`, i64-exact/clamped
 //! at the i32 edge) — the wrapping `chunk * 16` duplicates that
 //! used to live here were deleted 2026-12-18, so this file no
@@ -158,21 +158,21 @@
 //! Grep snapshot 2026-12-16 (Tehran), re-run at claim time:
 //!
 //! ```text
-//! $ grep -n generator_structures crates/horizon-world/src/worldgen.rs
+//! $ grep -n generator_structures crates/velors-world/src/worldgen.rs
 //! 47:mod generator_structures;
 //! 48:pub(crate) use generator_structures::tag_json;
 //! $ grep -rn generator_structures src/          # before this file
 //! src/structures.rs:8794:// generator_structures.rs (LGPL-3.0-or-later, …)
-//! $ grep -rn "generator_structures::" crates/horizon-world/src
-//! crates/horizon-world/src/worldgen/generator.rs:27:    generator_structures::Starts,
-//! crates/horizon-world/src/worldgen/generator.rs:413:    pub(super) structures: Option<…::StructureState>,
-//! crates/horizon-world/src/worldgen/generator.rs:817:    …::StructureState::new(&pipeline.data, &possible, rings)?;
-//! crates/horizon-world/src/worldgen/generator.rs:856:    fn placement_structures(…)
-//! crates/horizon-world/src/worldgen/generator_decoration.rs:411:  structures: Option<&…::StructureState>,
-//! crates/horizon-world/src/worldgen/structure/monument.rs:1509:  generator_structures::read_saved_start,
-//! crates/horizon-world/src/worldgen/structure/saved_legacy.rs:102: …::read_saved_start,
-//! crates/horizon-world/src/worldgen/structure/saved_templates.rs:37/194: …
-//! … (every caller is inside the `horizon-world` crate itself)
+//! $ grep -rn "generator_structures::" crates/velors-world/src
+//! crates/velors-world/src/worldgen/generator.rs:27:    generator_structures::Starts,
+//! crates/velors-world/src/worldgen/generator.rs:413:    pub(super) structures: Option<…::StructureState>,
+//! crates/velors-world/src/worldgen/generator.rs:817:    …::StructureState::new(&pipeline.data, &possible, rings)?;
+//! crates/velors-world/src/worldgen/generator.rs:856:    fn placement_structures(…)
+//! crates/velors-world/src/worldgen/generator_decoration.rs:411:  structures: Option<&…::StructureState>,
+//! crates/velors-world/src/worldgen/structure/monument.rs:1509:  generator_structures::read_saved_start,
+//! crates/velors-world/src/worldgen/structure/saved_legacy.rs:102: …::read_saved_start,
+//! crates/velors-world/src/worldgen/structure/saved_templates.rs:37/194: …
+//! … (every caller is inside the `velors-world` crate itself)
 //! ```
 //!
 //! It is doubly sealed: the module is private (`mod generator_structures;`,
@@ -185,8 +185,8 @@
 //! `read_saved_start` also `pub(super)` (`:1322`) and `saved_piece_name` /
 //! `tag_json` only `pub(crate)` (`:1412`/`:1424`). `pub(super)` means
 //! "visible in `worldgen`", `pub(crate)` means "visible in
-//! `horizon-world`"; `src/` is a different crate (`pocketrust`), so
-//! `horizon_world::worldgen::generator_structures::StructureState` is a
+//! `velors-world`"; `src/` is a different crate (`pocketrust`), so
+//! `velors_world::worldgen::generator_structures::StructureState` is a
 //! compile error (E0603), not a wiring option. This lane did not edit
 //! `crates/` to change that (see the proposal below).
 //!
@@ -237,14 +237,14 @@
 //! So the Bedrock side re-expresses only what `StructureState` *owned*
 //! (set filtering, step grouping, the start cache, the 17×17 references
 //! window, the per-step placement loop mirroring
-//! `generator_decoration.rs:540-585`) and lets Horizon own start creation,
+//! `generator_decoration.rs:540-585`) and lets Velors own start creation,
 //! piece layout and placement. That is [`GeneratorStructures`] below.
 //! [`OverlayWorld`] is the Bedrock boundary for `place_in_chunk`: a
 //! `FeatureWorld + PlacementContext` over the live
 //! `crate::worldgen::Overlay` (`(x, y, z) -> Bedrock runtime hash`),
 //! translating Java `BlockStateId` ⇄ Bedrock runtime through the existing
-//! strict translator (`registry::Registry::horizon_block_state_to_bedrock`
-//! / `bedrock_runtime_to_horizon`). Untranslatable writes are counted and
+//! strict translator (`registry::Registry::velors_block_state_to_bedrock`
+//! / `bedrock_runtime_to_velors`). Untranslatable writes are counted and
 //! refused, never silently stamped as stone (the `src/structures.rs`
 //! template fallback stays that file's policy, not this one's).
 //!
@@ -267,12 +267,12 @@
 //!     templates/registries; every Java `BlockRegistry` built in
 //!     `src/` is a small synthetic `from_nbt` registry for feature
 //!     lanes, and the one `StructureRegistry::new` in
-//!     `src/structures.rs` (`horizon_structure_set`) is a synthetic
+//!     `src/structures.rs` (`velors_structure_set`) is a synthetic
 //!     one-set registry with zero structure entries, for placement
 //!     math only; the only `OverworldGenerator` /
 //!     `GeneratorData::load` mentions in `src/` are the "NOT what runs
 //!     here" comment in `src/dimensions.rs:49-51` and sibling live48
-//!     lane docs). Vendored Horizon is also Java 26.3-shaped, while this
+//!     lane docs). Vendored Velors is also Java 26.3-shaped, while this
 //!     server targets Bedrock 1.21.50: a 26.3 bundle would generate
 //!     post-1.21 structures/blocks with no Bedrock runtime id. The
 //!     integrator must ship/pin a 1.21-era bundle (or a proven filter)
@@ -290,8 +290,8 @@
 //!     caller `StartContext`: seed, sea level, min/max Y, base heights
 //!     and base columns per heightmap kind, noise columns, snow
 //!     temperature, `WorldGenerationContext`, and noise biomes at quart
-//!     positions as Horizon `BiomeId`s, with a valid-biome set. The
-//!     Bedrock→Horizon `BiomeId` map sub-gap is now closed in this
+//!     positions as Velors `BiomeId`s, with a valid-biome set. The
+//!     Bedrock→Velors `BiomeId` map sub-gap is now closed in this
 //!     file from existing tree data ([`bedrock_biome_snapshot`] and
 //!     friends, over the single-owner `BEDROCK_BIOME_IDS` table), and
 //!     [`structure_biome_set`] mirrors the vendored biome-set resolver
@@ -301,7 +301,7 @@
 //!     in the tree (tags are caller-supplied to the resolver; a
 //!     `#minecraft:has_structure/…` set resolves empty until real tag
 //!     data lands — never fabricated here). The sampler-independent
-//!     cores are prepped below (`horizon_core::biome::noise_quart_at_block`,
+//!     cores are prepped below (`velors_core::biome::noise_quart_at_block`,
 //!     [`column_has_valid_biome_with`], [`first_free_height`],
 //!     [`noise_biome_from_bedrock`]) mirroring the vendored
 //!     `StructureQueries` shapes, so the integrator supplies only the
@@ -323,7 +323,7 @@
 //!     reach) are easy to get subtly wrong. [`GeneratorStructures`]
 //!     accepts injected `Rings` and defaults to empty = no ring starts,
 //!     documented, not hidden. (The live stronghold path in
-//!     `src/structures.rs` already calls Horizon's ring search directly;
+//!     `src/structures.rs` already calls Velors's ring search directly;
 //!     replacing it is the caller's decision under B1.)
 //! B5. **Saved starts, trimming, `may_start`.**
 //!     `create_starts_with_saved`, `trim_starts`, `try_generate` and
@@ -347,7 +347,7 @@
 //!     order; the blocker was visibility and is now cleared at
 //!     the owner by the narrow re-export
 //!     `long_set_iteration_order` in
-//!     `crates/horizon-world/src/worldgen.rs`, delegated through
+//!     `crates/velors-world/src/worldgen.rs`, delegated through
 //!     `crate::live48::long_set` (no copied algorithm).
 //!     [`GeneratorStructures::references`] now reorders each
 //!     structure's starts within their own slots exactly as
@@ -430,8 +430,8 @@
 //!    `src/structures.rs`. Internal tests passing is not the claim.
 //!
 //! Attribution: the set-filtering, step-grouping, references-window and
-//! per-step placement shapes below are adapted from Horizon
-//! `crates/horizon-world/src/worldgen/generator_structures.rs` and
+//! per-step placement shapes below are adapted from Velors
+//! `crates/velors-world/src/worldgen/generator_structures.rs` and
 //! `generator_decoration.rs` (LGPL-3.0-or-later, see NOTICE.md),
 //! harmonised to the public `structure::start` boundary; not a verbatim
 //! transplant, and the divergences are B5/B8 above (B6 resolved).
@@ -443,58 +443,58 @@ use std::collections::HashMap;
 #[cfg(all(test, feature = "g3-tests"))]
 use std::sync::{Arc, RwLock};
 
-use horizon_core::bounding_box::BoundingBox;
+use velors_core::bounding_box::BoundingBox;
 #[cfg(all(test, feature = "g3-tests"))]
-use horizon_core::density::Beardifier;
-use horizon_core::position::ChunkPos;
+use velors_core::density::Beardifier;
+use velors_core::position::ChunkPos;
 #[cfg(all(test, feature = "g3-tests"))]
-use horizon_core::random::{RandomSource, WorldgenRandom, XoroshiroRandom};
+use velors_core::random::{RandomSource, WorldgenRandom, XoroshiroRandom};
 #[cfg(all(test, feature = "g3-tests"))]
-use horizon_world::registry::{BlockRegistry, BlockStateId};
+use velors_world::registry::{BlockRegistry, BlockStateId};
 #[cfg(all(test, feature = "g3-tests"))]
-use horizon_world::worldgen::biome::{BEDROCK_BIOME_IDS, BiomeId};
+use velors_world::worldgen::biome::{BEDROCK_BIOME_IDS, BiomeId};
 #[cfg(all(test, feature = "g3-tests"))]
-use horizon_world::worldgen::block_feature::FeatureBlockBindings;
+use velors_world::worldgen::block_feature::FeatureBlockBindings;
 #[cfg(all(test, feature = "g3-tests"))]
-use horizon_world::worldgen::feature::FeatureWorld;
+use velors_world::worldgen::feature::FeatureWorld;
 #[cfg(all(test, feature = "g3-tests"))]
-use horizon_world::heightmap::HeightmapType;
+use velors_world::heightmap::HeightmapType;
 #[cfg(all(test, feature = "g3-tests"))]
-use horizon_world::worldgen::anchor::WorldGenerationContext;
+use velors_world::worldgen::anchor::WorldGenerationContext;
 #[cfg(all(test, feature = "g3-tests"))]
-use horizon_world::worldgen::placement::{PlacementContext, PlacementQueryError};
+use velors_world::worldgen::placement::{PlacementContext, PlacementQueryError};
 #[cfg(all(test, feature = "g3-tests"))]
-use horizon_world::worldgen::structure::legacy::SolidRender;
+use velors_world::worldgen::structure::legacy::SolidRender;
 #[cfg(all(test, feature = "g3-tests"))]
-use horizon_world::worldgen::structure::jigsaw::JigsawContext;
-use horizon_world::worldgen::structure::start::STEPS;
+use velors_world::worldgen::structure::jigsaw::JigsawContext;
+use velors_world::worldgen::structure::start::STEPS;
 #[cfg(all(test, feature = "g3-tests"))]
-use horizon_world::worldgen::structure::start::{
+use velors_world::worldgen::structure::start::{
     NoiseColumn, NoiseColumnTarget, StartContext, StructureRegistry,
 };
 #[cfg(all(test, feature = "g3-tests"))]
-use horizon_world::worldgen::structure::start::{
+use velors_world::worldgen::structure::start::{
     beardifier, create_starts, place_in_chunk, Rings, StructureStart,
 };
 #[cfg(all(test, feature = "g3-tests"))]
-use horizon_world::worldgen::structure::StructureResources;
+use velors_world::worldgen::structure::StructureResources;
 
 /// Route C proposal text (see module docs). Not applied anywhere;
 /// test-only so no dead production surface remains.
 #[cfg(all(test, feature = "g3-tests"))]
 pub(crate) const VISIBILITY_PROPOSAL: &str = "\
-crates/horizon-world/src/worldgen.rs:
+crates/velors-world/src/worldgen.rs:
 - mod generator_structures;
 - pub(crate) use generator_structures::tag_json;
 + pub mod generator_structures;
 + pub use generator_structures::tag_json;
-crates/horizon-world/src/worldgen/generator_structures.rs:
+crates/velors-world/src/worldgen/generator_structures.rs:
 - pub(super) type Starts / pub(super) struct StructureState / pub(super) fn …
 + pub type Starts / pub struct StructureState / pub fn …
 (necessary, not sufficient: still needs GeneratorData bundle + StartContext)";
 
 /// Which Java datapack bundle the integrator can actually feed the
-/// constructors below (B2). The vendored Horizon tree is Java
+/// constructors below (B2). The vendored Velors tree is Java
 /// 26.3-shaped and this server targets Bedrock 1.21.50, so an
 /// unfiltered 26.3 bundle is a blocker, not a shortcut: it would
 /// generate post-1.21 structures/blocks with no Bedrock runtime id.
@@ -542,7 +542,7 @@ pub enum BundleBlocker {
     /// B2: no `FeatureBlockBindings<'static>` over a Java registry.
     FeatureBindings,
     /// B3: no `StartContext` over Bedrock terrain (incl. the
-    /// Bedrock→Horizon `BiomeId` map and quart climate sampler).
+    /// Bedrock→Velors `BiomeId` map and quart climate sampler).
     StartContext,
     /// B4: ring policy undecided.
     RingPolicy,
@@ -911,7 +911,7 @@ impl<V: Clone> StartCache<V> {
 /// `minecraft:village_plains`; invalid spellings name nothing.
 #[cfg(all(test, feature = "g3-tests"))]
 fn canonical_structure_name(name: &str) -> Option<String> {
-    horizon_core::identifier::Identifier::try_parse(name).map(|id| id.to_string())
+    velors_core::identifier::Identifier::try_parse(name).map(|id| id.to_string())
 }
 
 /// Whether `query` names the stored registry entry `stored`:
@@ -1384,7 +1384,7 @@ impl GeneratorStructures {
 /// occupy into vanilla `LongOpenHashSet` iteration order,
 /// mirroring vendored `generator_structures.rs` `references`.
 /// Delegated to `live48::long_set::reorder_grouped` (itself
-/// delegated to vendored Horizon; no local algorithm): group
+/// delegated to vendored Velors; no local algorithm): group
 /// slot indices by `start.structure` and permute each group by
 /// its starts' chunk keys. Duplicate `(structure, chunk)` pairs
 /// — not expected from `starts_at`, but not impossible if two
@@ -1440,7 +1440,7 @@ pub(crate) fn adapter_gate(contract: &BundleContract) -> Result<(), Vec<BundleBl
 }
 
 /// Output state of [`apply_adapter_chunk`]: exactly one of
-/// "stamped nothing, here is why" or "stamped through Horizon
+/// "stamped nothing, here is why" or "stamped through Velors
 /// `place_in_chunk`, here are the counts". There is no third
 /// state where a blocked adapter partially stamps.
 #[cfg(all(test, feature = "g3-tests"))]
@@ -1467,7 +1467,7 @@ pub enum AdapterOutcome {
 
 #[cfg(all(test, feature = "g3-tests"))]
 impl AdapterOutcome {
-    /// True only when Horizon placement actually ran. A
+    /// True only when Velors placement actually ran. A
     /// `Blocked` outcome is never a live stamp, however the
     /// caller logs it.
     pub fn stamped(&self) -> bool {
@@ -1664,17 +1664,17 @@ impl<'a> OverlayWorld<'a> {
         let Some(&runtime) = self.overlay.get(&(position[0], position[1], position[2])) else {
             return self.air();
         };
-        let Some(horizon) = crate::registry::registry().bedrock_runtime_to_horizon(runtime)
+        let Some(velors) = crate::registry::registry().bedrock_runtime_to_velors(runtime)
         else {
             self.untranslated_reads += 1;
             return self.air();
         };
-        let mut properties = horizon_world::block_state_properties::BlockProperties::new();
-        for (k, v) in horizon.props {
+        let mut properties = velors_world::block_state_properties::BlockProperties::new();
+        for (k, v) in velors.props {
             properties.insert(k, v);
         }
-        let state = horizon_world::chunk::BlockState {
-            name: horizon.name,
+        let state = velors_world::chunk::BlockState {
+            name: velors.name,
             properties,
         };
         match self.java.id(&state) {
@@ -1691,7 +1691,7 @@ impl<'a> OverlayWorld<'a> {
             self.untranslated_writes += 1;
             return false;
         };
-        let horizon = crate::registry::HorizonBlockState {
+        let velors = crate::registry::VelorsBlockState {
             name: java_state.name.clone(),
             props: java_state
                 .properties
@@ -1699,7 +1699,7 @@ impl<'a> OverlayWorld<'a> {
                 .map(|(k, v)| (k.clone(), v.clone()))
                 .collect(),
         };
-        match crate::registry::registry().horizon_block_state_to_bedrock(&horizon) {
+        match crate::registry::registry().velors_block_state_to_bedrock(&velors) {
             Some(bedrock) => {
                 self.overlay
                     .insert((position[0], position[1], position[2]), bedrock.runtime_id);
@@ -1812,7 +1812,7 @@ impl PlacementContext for OverlayWorld<'_> {
 }
 
 /// The vanilla decoration steps in order — single owner is the
-/// vendored Horizon table (`start::STEPS`); `features` and
+/// vendored Velors table (`start::STEPS`); `features` and
 /// `live48::decoration` re-export/delegate here, no local copy.
 pub const DECORATION_STEPS: &[&str] = &STEPS;
 
@@ -1856,7 +1856,7 @@ pub fn possible_set_indices(
 }
 
 /// References-window core: does a start box intersect `chunk`
-/// horizontally (upstream's exact predicate, `:1123-1125`)?
+/// velorstally (upstream's exact predicate, `:1123-1125`)?
 /// `ChunkPos` adapter only — the predicate is owned by
 /// [`BoundingBox::intersects_chunk`] (i64 column bounds, exact at
 /// the i32 edge); the wrapping duplicate formerly here pulled a
@@ -1866,10 +1866,10 @@ pub(crate) fn box_references_chunk(b: &BoundingBox, chunk: ChunkPos) -> bool {
     b.intersects_chunk([chunk.x, chunk.z])
 }
 
-/// Bedrock-side `BiomeId` snapshot: every `(bedrock_id, horizon_name)`
+/// Bedrock-side `BiomeId` snapshot: every `(bedrock_id, velors_name)`
 /// row of the single-owner `BEDROCK_BIOME_IDS` table
-/// (`crates/horizon-world/src/worldgen/biome.rs`, 61 rows), sorted by
-/// Horizon name. `BiomeId(i)` is the index into this slice.
+/// (`crates/velors-world/src/worldgen/biome.rs`, 61 rows), sorted by
+/// Velors name. `BiomeId(i)` is the index into this slice.
 ///
 /// Why sorted-by-name: vendored `GeneratorData` assigns `BiomeId`s by
 /// iterating its biome bundle `BTreeMap` in identifier order
@@ -1899,12 +1899,12 @@ pub(crate) fn bedrock_biome_snapshot() -> &'static [(i32, &'static str)] {
     })
 }
 
-/// Snapshot `BiomeId` for a Horizon biome name, bare (`plains`) or
+/// Snapshot `BiomeId` for a Velors biome name, bare (`plains`) or
 /// with exactly one `minecraft:` prefix; `None` for names with no
 /// Bedrock row (Java-only End names included), mirroring vendored
 /// `GeneratorData::biome_id` answering `None` off-registry.
 #[cfg(all(test, feature = "g3-tests"))]
-pub(crate) fn horizon_biome_id_named(name: &str) -> Option<BiomeId> {
+pub(crate) fn velors_biome_id_named(name: &str) -> Option<BiomeId> {
     let bare = name.strip_prefix("minecraft:").unwrap_or(name);
     bedrock_biome_snapshot()
         .binary_search_by_key(&bare, |(_, n)| *n)
@@ -1913,9 +1913,9 @@ pub(crate) fn horizon_biome_id_named(name: &str) -> Option<BiomeId> {
 }
 
 /// Snapshot `BiomeId` for a live Bedrock biome `i32`; `None` when the
-/// id has no Horizon counterpart in the table.
+/// id has no Velors counterpart in the table.
 #[cfg(all(test, feature = "g3-tests"))]
-pub(crate) fn horizon_biome_id_for_bedrock(bedrock_id: i32) -> Option<BiomeId> {
+pub(crate) fn velors_biome_id_for_bedrock(bedrock_id: i32) -> Option<BiomeId> {
     bedrock_biome_snapshot()
         .iter()
         .position(|(id, _)| *id == bedrock_id)
@@ -1926,15 +1926,15 @@ pub(crate) fn horizon_biome_id_for_bedrock(bedrock_id: i32) -> Option<BiomeId> {
 /// outside the snapshot (e.g. minted by a bundle registry — see
 /// [`bedrock_biome_snapshot`] on not mixing id spaces).
 #[cfg(all(test, feature = "g3-tests"))]
-pub(crate) fn bedrock_id_for_horizon_biome(id: BiomeId) -> Option<i32> {
+pub(crate) fn bedrock_id_for_velors_biome(id: BiomeId) -> Option<i32> {
     bedrock_biome_snapshot()
         .get(id.0 as usize)
         .map(|(bedrock, _)| *bedrock)
 }
 
-/// Horizon (bare) name a snapshot `BiomeId` stands for.
+/// Velors (bare) name a snapshot `BiomeId` stands for.
 #[cfg(all(test, feature = "g3-tests"))]
-pub(crate) fn horizon_biome_name(id: BiomeId) -> Option<&'static str> {
+pub(crate) fn velors_biome_name(id: BiomeId) -> Option<&'static str> {
     bedrock_biome_snapshot()
         .get(id.0 as usize)
         .map(|(_, name)| *name)
@@ -1952,7 +1952,7 @@ pub(crate) fn possible_biome_ids(
     let mut out = BTreeSet::new();
     let mut unknown = BTreeSet::new();
     for bedrock_id in bedrock_ids {
-        match horizon_biome_id_for_bedrock(bedrock_id) {
+        match velors_biome_id_for_bedrock(bedrock_id) {
             Some(id) => {
                 out.insert(id);
             }
@@ -1984,7 +1984,7 @@ pub(crate) struct BedrockBiomeLookup<'a> {
 }
 
 #[cfg(all(test, feature = "g3-tests"))]
-impl horizon_world::holder_set::HolderLookup for BedrockBiomeLookup<'_> {
+impl velors_world::holder_set::HolderLookup for BedrockBiomeLookup<'_> {
     type Id = BiomeId;
 
     fn what(&self) -> &str {
@@ -1993,13 +1993,13 @@ impl horizon_world::holder_set::HolderLookup for BedrockBiomeLookup<'_> {
 
     fn entry(&self, id: &str) -> Result<Vec<BiomeId>, String> {
         // Vendored: an unknown biome names nothing, not an error.
-        Ok(horizon_biome_id_named(id).into_iter().collect())
+        Ok(velors_biome_id_named(id).into_iter().collect())
     }
 
     fn tag(&self, tag: &str) -> Result<Vec<BiomeId>, String> {
         let members = self.tags.get(tag).into_iter().flatten();
         Ok(members
-            .filter_map(|biome| horizon_biome_id_named(biome))
+            .filter_map(|biome| velors_biome_id_named(biome))
             .collect())
     }
 
@@ -2021,12 +2021,12 @@ impl horizon_world::holder_set::HolderLookup for BedrockBiomeLookup<'_> {
 pub(crate) fn structure_biome_set(
     value: &serde_json::Value,
     tags: &BTreeMap<String, Vec<String>>,
-) -> Result<BTreeSet<BiomeId>, horizon_world::worldgen::DecodeError> {
+) -> Result<BTreeSet<BiomeId>, velors_world::worldgen::DecodeError> {
     let lookup = BedrockBiomeLookup { tags };
     let resolve = |set: &serde_json::Value| {
-        horizon_world::holder_set::resolve(set, &lookup)
+        velors_world::holder_set::resolve(set, &lookup)
             .map(|ids| ids.into_iter().collect::<BTreeSet<_>>())
-            .map_err(horizon_world::worldgen::DecodeError::Registry)
+            .map_err(velors_world::worldgen::DecodeError::Registry)
     };
     match value {
         serde_json::Value::Array(list) => list
@@ -2034,7 +2034,7 @@ pub(crate) fn structure_biome_set(
             .filter(|value| value.is_string())
             .try_fold(BTreeSet::new(), |mut out, set| {
                 out.extend(resolve(set)?);
-                Ok::<_, horizon_world::worldgen::DecodeError>(out)
+                Ok::<_, velors_world::worldgen::DecodeError>(out)
             }),
         set @ (serde_json::Value::String(_) | serde_json::Value::Object(_)) => {
             resolve(set)
@@ -2165,7 +2165,7 @@ pub(crate) fn audit_structure_registry(
             .filter(|def| {
                 matches!(
                     def.kind,
-                    horizon_world::worldgen::structure::start::StructureKind::Unsupported(_)
+                    velors_world::worldgen::structure::start::StructureKind::Unsupported(_)
                 )
             })
             .map(|def| def.name.clone())
@@ -2182,7 +2182,7 @@ pub(crate) fn audit_structure_registry(
             .filter(|def| {
                 matches!(
                     def.kind,
-                    horizon_world::worldgen::structure::start::StructureKind::Jigsaw(_)
+                    velors_world::worldgen::structure::start::StructureKind::Jigsaw(_)
                 )
             })
             .filter(|def| {
@@ -2234,7 +2234,7 @@ pub(crate) fn build_structure_registry(
         sets,
         pools,
         &|value| structure_biome_set(value, biome_tags),
-        &horizon_world::worldgen::structure::mod_types::ModStructureTypes::new(),
+        &velors_world::worldgen::structure::mod_types::ModStructureTypes::new(),
     )
     .map_err(|error| BundlePrepError::Decode(error.to_string()))?;
     let audit = audit_structure_registry(&registry, structures, &pool_names);
@@ -2251,7 +2251,7 @@ pub(crate) fn build_structure_registry(
 /// how to fail; this core only refuses to invent the answer.
 #[cfg(all(test, feature = "g3-tests"))]
 pub(crate) fn noise_biome_from_bedrock(bedrock_id: i32) -> Result<BiomeId, i32> {
-    horizon_biome_id_for_bedrock(bedrock_id).ok_or(bedrock_id)
+    velors_biome_id_for_bedrock(bedrock_id).ok_or(bedrock_id)
 }
 
 /// `JigsawPlacement.couldStructureExistInColumn` core, mirroring
@@ -2273,9 +2273,9 @@ pub(crate) fn column_has_valid_biome_with(
     min_y: i32,
     max_y: i32,
 ) -> bool {
-    // Quart conversion single owner: horizon-core biome (the
+    // Quart conversion single owner: velors-core biome (the
     // open-coded `>> 2` quart_pos/scan duplicates were deleted).
-    let q = horizon_core::biome::noise_quart_axis;
+    let q = velors_core::biome::noise_quart_axis;
     let (qx, qz, qmin, qmax) = (q(x), q(z), q(min_y), q(max_y));
     if qmin > qmax {
         return false;
@@ -2703,7 +2703,7 @@ impl<S: BedrockTerrainSampler> StartContext for BedrockStartContext<S> {
                 biomes
                     .iter()
                     .copied()
-                    .filter(|id| bedrock_id_for_horizon_biome(*id).is_none()),
+                    .filter(|id| bedrock_id_for_velors_biome(*id).is_none()),
             );
         }
         self.valid = biomes.cloned();
@@ -2765,7 +2765,7 @@ mod tests {
     }
 
     #[test]
-    fn reference_predicate_is_horizontal_only() {
+    fn reference_predicate_is_velorstal_only() {
         let b = BoundingBox::new([-20, -64, 0], [-1, 320, 15]);
         assert!(box_references_chunk(&b, ChunkPos::new(-1, 0)));
         assert!(!box_references_chunk(&b, ChunkPos::new(0, 0)));
@@ -2793,13 +2793,13 @@ mod tests {
 
     #[test]
     fn overlay_world_answers_max_y_registry_and_inside_height() {
-        use horizon_core::nbt::Tag;
+        use velors_core::nbt::Tag;
         let state = |name: &str| {
             Tag::compound([("id", Tag::String(name.into()))])
         };
         let java: &'static BlockRegistry = Box::leak(Box::new(
             BlockRegistry::from_nbt(&Tag::compound([
-                ("DataVersion", Tag::Int(horizon_world::DATA_VERSION)),
+                ("DataVersion", Tag::Int(velors_world::DATA_VERSION)),
                 (
                     "states",
                     Tag::List(vec![state("minecraft:air"), state("minecraft:stone")]),
@@ -3105,39 +3105,39 @@ mod tests {
         assert!(snapshot.windows(2).all(|w| w[0].1 < w[1].1));
         for (i, (bedrock, name)) in snapshot.iter().enumerate() {
             let id = BiomeId(i as u32);
-            assert_eq!(horizon_biome_id_named(name), Some(id));
+            assert_eq!(velors_biome_id_named(name), Some(id));
             assert_eq!(
-                horizon_biome_id_named(&format!("minecraft:{name}")),
+                velors_biome_id_named(&format!("minecraft:{name}")),
                 Some(id)
             );
-            assert_eq!(horizon_biome_id_for_bedrock(*bedrock), Some(id));
-            assert_eq!(bedrock_id_for_horizon_biome(id), Some(*bedrock));
-            assert_eq!(horizon_biome_name(id), Some(*name));
+            assert_eq!(velors_biome_id_for_bedrock(*bedrock), Some(id));
+            assert_eq!(bedrock_id_for_velors_biome(id), Some(*bedrock));
+            assert_eq!(velors_biome_name(id), Some(*name));
         }
         // Snapshot ids are name-order indices, not Bedrock ids:
         // plains is Bedrock 1 but must not read back as BiomeId(1)
         // unless the sorted table really puts it there.
-        let plains = horizon_biome_id_named("minecraft:plains").unwrap();
-        assert_eq!(bedrock_id_for_horizon_biome(plains), Some(1));
-        assert_eq!(horizon_biome_name(plains), Some("plains"));
+        let plains = velors_biome_id_named("minecraft:plains").unwrap();
+        assert_eq!(bedrock_id_for_velors_biome(plains), Some(1));
+        assert_eq!(velors_biome_name(plains), Some("plains"));
     }
 
     #[test]
     fn biome_snapshot_unknowns_resolve_to_none_never_substituted() {
-        // 20 = extreme_hills_edge, deliberately no Horizon row.
-        assert_eq!(horizon_biome_id_for_bedrock(20), None);
-        assert_eq!(horizon_biome_id_for_bedrock(999), None);
-        assert_eq!(horizon_biome_id_named("minecraft:end_highlands"), None);
-        assert_eq!(horizon_biome_id_named("minecraft:the_void"), None);
-        assert_eq!(bedrock_id_for_horizon_biome(BiomeId(u32::MAX)), None);
-        assert_eq!(horizon_biome_name(BiomeId(u32::MAX)), None);
+        // 20 = extreme_hills_edge, deliberately no Velors row.
+        assert_eq!(velors_biome_id_for_bedrock(20), None);
+        assert_eq!(velors_biome_id_for_bedrock(999), None);
+        assert_eq!(velors_biome_id_named("minecraft:end_highlands"), None);
+        assert_eq!(velors_biome_id_named("minecraft:the_void"), None);
+        assert_eq!(bedrock_id_for_velors_biome(BiomeId(u32::MAX)), None);
+        assert_eq!(velors_biome_name(BiomeId(u32::MAX)), None);
     }
 
     #[test]
     fn possible_biome_ids_refuses_unknown_bedrock_ids_loudly() {
         let ok = possible_biome_ids([1, 2, 1]).unwrap();
         assert_eq!(ok.len(), 2);
-        assert!(ok.contains(&horizon_biome_id_named("plains").unwrap()));
+        assert!(ok.contains(&velors_biome_id_named("plains").unwrap()));
         // Unknowns are named (sorted, deduplicated), not dropped:
         // dropping one would silently filter its structure sets.
         assert_eq!(possible_biome_ids([1, 999, 20, 999]), Err(vec![20, 999]));
@@ -3154,9 +3154,9 @@ mod tests {
                 "minecraft:end_highlands".to_owned(),
             ],
         )]);
-        let plains = horizon_biome_id_named("plains").unwrap();
-        let sunflower = horizon_biome_id_named("sunflower_plains").unwrap();
-        let desert = horizon_biome_id_named("desert").unwrap();
+        let plains = velors_biome_id_named("plains").unwrap();
+        let sunflower = velors_biome_id_named("sunflower_plains").unwrap();
+        let desert = velors_biome_id_named("desert").unwrap();
         // Bare tag string.
         assert_eq!(
             structure_biome_set(
@@ -3298,7 +3298,7 @@ mod tests {
         assert!(audit.is_clean(), "{audit:?}");
         assert_eq!(
             registry.structures[0].biomes,
-            BTreeSet::from([horizon_biome_id_named("snowy_plains").unwrap()])
+            BTreeSet::from([velors_biome_id_named("snowy_plains").unwrap()])
         );
         assert_eq!(registry.structures[0].step, 4);
     }
@@ -3429,12 +3429,12 @@ mod tests {
 
     #[test]
     fn quart_and_noise_biome_cores_floor_and_refuse_unknowns() {
-        // Quart positions route through the horizon-core biome
+        // Quart positions route through the velors-core biome
         // owner (local quart_pos duplicate deleted): negatives
         // floor, never truncate.
         let quart_pos = |b: [i32; 3]| {
-            horizon_core::biome::noise_quart_at_block(
-                horizon_core::position::BlockPos::new(b[0], b[1], b[2]),
+            velors_core::biome::noise_quart_at_block(
+                velors_core::position::BlockPos::new(b[0], b[1], b[2]),
             )
         };
         assert_eq!(quart_pos([0, 63, -1]), [0, 15, -1]);
@@ -3443,15 +3443,15 @@ mod tests {
         // no row errors by name instead of fabricating BiomeId(0).
         assert_eq!(
             noise_biome_from_bedrock(1),
-            Ok(horizon_biome_id_named("plains").unwrap())
+            Ok(velors_biome_id_named("plains").unwrap())
         );
         assert_eq!(noise_biome_from_bedrock(20), Err(20));
     }
 
     #[test]
     fn column_valid_biome_mirrors_vendored_quart_scan() {
-        let plains = horizon_biome_id_named("plains").unwrap();
-        let desert = horizon_biome_id_named("desert").unwrap();
+        let plains = velors_biome_id_named("plains").unwrap();
+        let desert = velors_biome_id_named("desert").unwrap();
         let valid = BTreeSet::from([plains]);
         // Hit only at quart y = 2 (block 8..=11); scan reaches it.
         let mut seen = Vec::new();
@@ -3539,14 +3539,14 @@ mod tests {
             NoiseColumn {
                 min: -64,
                 blocks: vec![
-                    horizon_world::worldgen::structure::start::NoiseBlock::Solid,
-                    horizon_world::worldgen::structure::start::NoiseBlock::Air,
-                    horizon_world::worldgen::structure::start::NoiseBlock::Solid,
+                    velors_world::worldgen::structure::start::NoiseBlock::Solid,
+                    velors_world::worldgen::structure::start::NoiseBlock::Air,
+                    velors_world::worldgen::structure::start::NoiseBlock::Solid,
                 ],
             }
         }
         fn cold_enough_to_snow(&mut self, biome: BiomeId, pos: [i32; 3]) -> bool {
-            biome == horizon_biome_id_named("snowy_plains").unwrap() && pos[1] > 64
+            biome == velors_biome_id_named("snowy_plains").unwrap() && pos[1] > 64
         }
     }
 
@@ -3663,8 +3663,8 @@ mod tests {
             context.generation(),
             WorldGenerationContext::new(-64, 384, 63)
         );
-        let plains = horizon_biome_id_named("plains").unwrap();
-        let desert = horizon_biome_id_named("desert").unwrap();
+        let plains = velors_biome_id_named("plains").unwrap();
+        let desert = velors_biome_id_named("desert").unwrap();
         assert_eq!(context.noise_biome([0, 0, 0]), plains);
         assert_eq!(
             context.noise_biomes(&[[0, -1, 0], [1, 2, 3]]),
@@ -3683,9 +3683,9 @@ mod tests {
         assert_eq!(column.min, -64);
         assert_eq!(
             column.get(-64),
-            horizon_world::worldgen::structure::start::NoiseBlock::Solid
+            velors_world::worldgen::structure::start::NoiseBlock::Solid
         );
-        let snowy = horizon_biome_id_named("snowy_plains").unwrap();
+        let snowy = velors_biome_id_named("snowy_plains").unwrap();
         assert!(context.cold_enough_to_snow(snowy, [0, 100, 0]));
         assert!(!context.cold_enough_to_snow(plains, [0, 100, 0]));
         assert!(context.unknown_bedrock_ids().is_empty());
@@ -3695,7 +3695,7 @@ mod tests {
     #[test]
     fn start_context_column_scan_records_unknowns_without_fabricating() {
         let mut context = fake_context();
-        let plains = horizon_biome_id_named("plains").unwrap();
+        let plains = velors_biome_id_named("plains").unwrap();
         // Vendored default valid set is EMPTY: no column hits
         // until `set_valid_biomes` installs a set.
         assert!(!context.column_has_valid_biome(0, 0, -64, 63));
@@ -3720,12 +3720,12 @@ mod tests {
     #[test]
     fn start_context_records_out_of_snapshot_valid_biome_ids() {
         let mut context = fake_context();
-        let plains = horizon_biome_id_named("plains").unwrap();
+        let plains = velors_biome_id_named("plains").unwrap();
         // First id past the snapshot: the shape a Java-bundle
         // registry (a different id space) would mint. It can
         // never match a sampled snapshot id.
         let foreign = BiomeId(bedrock_biome_snapshot().len() as u32);
-        assert!(bedrock_id_for_horizon_biome(foreign).is_none());
+        assert!(bedrock_id_for_velors_biome(foreign).is_none());
         assert!(context.out_of_snapshot_valid_biome_ids().is_empty());
         // Mixed set: the snapshot member still gates the scan
         // (plains at quart y >= 0), the foreign id is recorded,
@@ -3779,7 +3779,7 @@ mod tests {
             NoiseColumn {
                 min: self.noise_min,
                 blocks: vec![
-                    horizon_world::worldgen::structure::start::NoiseBlock::Air;
+                    velors_world::worldgen::structure::start::NoiseBlock::Air;
                     self.noise_len
                 ],
             }

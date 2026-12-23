@@ -1,23 +1,23 @@
 /target
 /dist
 # Local toolchains/caches under tools/ stay ignored, but the
-# gophertunnel harness and the Helix sidecar sources are
+# gophertunnel harness and the Bedrock sidecar sources are
 # version-controlled: the sidecars are separate Go programs with
-# their own license files, built at install time. Helix itself
-# and its registry data are never vendored (see .helix/ below).
+# their own license files, built at install time. Bedrock itself
+# and its registry data are never vendored (see .bedrock/ below).
 /tools/*
 !/tools/gophertest/
-!/tools/helix-sidecar/
-!/tools/helix-entity-sidecar/
-# Built sidecar/harness binaries and cloned Helix checkouts
+!/tools/bedrock-sidecar/
+!/tools/bedrock-entity-sidecar/
+# Built sidecar/harness binaries and cloned Bedrock checkouts
 # (with Mojang-derived registry data) stay out of the repo.
 /tools/gophertest/gophertest
 /tools/gophertest/gophertest-f
-/tools/helix-sidecar/helix-sidecar
-/tools/helix-sidecar/gen-substitutes
-/tools/helix-entity-sidecar/helix-entity-sidecar
-/tools/helix-sidecar/.helix/
-/tools/helix-entity-sidecar/.helix/
+/tools/bedrock-sidecar/bedrock-sidecar
+/tools/bedrock-sidecar/gen-substitutes
+/tools/bedrock-entity-sidecar/bedrock-entity-sidecar
+/tools/bedrock-sidecar/.bedrock/
+/tools/bedrock-entity-sidecar/.bedrock/
 *.keystore
 .velors_history
 *.log
@@ -29,12 +29,12 @@ __pycache__/
 # Mojang files are never committed or redistributed in this repo.
 /.local-bundle/
 /worldgen-bundle/
-/horizon-resources/
+/velors-resources/
 # Portable server data created beside the executable at runtime.
 /worlds/
 /players/
 /crash-reports/
-/.helix/
+/.bedrock/
 whitelist.txt
 ops.txt
 banned-players.txt

@@ -101,7 +101,7 @@ public class MainActivity extends Activity {
 
         // ---- top bar: brand + state pill (pmpanel shape) ----
         LinearLayout top=new LinearLayout(this);
-        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setOrientation(LinearLayout.VELORSTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setPadding(dp(16),dp(14),dp(16),dp(8));
         TextView brand=PanelTheme.text(this,"⛏ "+ServerConfig.APP_NAME,18,PanelTheme.TEXT,true);
@@ -124,7 +124,7 @@ public class MainActivity extends Activity {
         LinearLayout dockWrap=new LinearLayout(this);
         dockWrap.setPadding(dp(14),dp(6),dp(14),dp(14));
         LinearLayout dock=new LinearLayout(this);
-        dock.setOrientation(LinearLayout.HORIZONTAL);
+        dock.setOrientation(LinearLayout.VELORSTAL);
         dock.setBackground(PanelTheme.dockBg(this));
         dock.setPadding(dp(6),dp(6),dp(6),dp(6));
         String[] labels={"داشبورد","کنسول","فایل‌ها","پلاگین‌ها","بازیکن‌ها"};
@@ -146,7 +146,7 @@ public class MainActivity extends Activity {
 
         if(nativeLoaded){ try{ nativeSetUtcOffset(TimeZone.getDefault().getOffset(System.currentTimeMillis())/60000); }catch(Throwable ignored){}
             try{ nativeSetDataDir(getFilesDir().getAbsolutePath()); }catch(Throwable ignored){} }
-        setupHelix();
+        setupBedrock();
         if(!nativeLoaded) uiLog("ERROR","❌ کتابخانه نیتیو لود نشد:\n"+nativeError);
         else uiLog("INFO","✅ کتابخانه نیتیو "+ServerConfig.appTitle(this)+" لود شد. آماده شروع.");
         uiLog("INFO","آدرس: "+address());
@@ -207,7 +207,7 @@ public class MainActivity extends Activity {
 
     private LinearLayout rowOf(View... views){
         LinearLayout row=new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setOrientation(LinearLayout.VELORSTAL);
         for(View v:views){
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);
             lp.setMarginStart(dp(4)); lp.setMarginEnd(dp(4));
@@ -426,7 +426,7 @@ public class MainActivity extends Activity {
 
     private View fileRow(File f,boolean pluginMode){
         LinearLayout row=new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setOrientation(LinearLayout.VELORSTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(6),dp(9),dp(6),dp(9));
         String icon=f.isDirectory()?"📁":(pluginMode?"🧩":"📄");
@@ -723,14 +723,14 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Helix (worldgenerator=bedrock, the default) runs as a separate
+    /** Bedrock (worldgenerator=bedrock, the default) runs as a separate
      *  Go sidecar: libvelors_engine.so in nativeLibraryDir (Android 10+
      *  blocks exec from app data), registry data extracted from
-     *  assets/helix/data into filesDir. Env vars are read by the native
-     *  side (src/helix_sidecar.rs discover_sidecar/shared_config) and
+     *  assets/bedrock/data into filesDir. Env vars are read by the native
+     *  side (src/bedrock_sidecar.rs discover_sidecar/shared_config) and
      *  inherited by the sidecar process. Absent payload = loud java
      *  fallback in native log, never silent. */
-    private void setupHelix(){
+    private void setupBedrock(){
         try{
             String nativeDir=getApplicationInfo().nativeLibraryDir;
             File sidecar=new File(nativeDir,"libvelors_engine.so");
@@ -738,11 +738,11 @@ public class MainActivity extends Activity {
                 uiLog("WARN","⚠️ موتور bedrock در APK نیست.");
                 return;
             }
-            File helixDir=new File(getFilesDir(),".velors");
-            extractAssets("velors/data",new File(helixDir,"data"));
-            extractAssets("velors/licenses",new File(helixDir,"licenses"));
-            Os.setenv("HELIX_NATIVE_LIBRARY_DIR",nativeDir,true);
-            Os.setenv("HELIX_DATA_DIR",new File(helixDir,"data").getAbsolutePath(),true);
+            File bedrockDir=new File(getFilesDir(),".velors");
+            extractAssets("velors/data",new File(bedrockDir,"data"));
+            extractAssets("velors/licenses",new File(bedrockDir,"licenses"));
+            Os.setenv("BEDROCK_NATIVE_LIBRARY_DIR",nativeDir,true);
+            Os.setenv("BEDROCK_DATA_DIR",new File(bedrockDir,"data").getAbsolutePath(),true);
             uiLog("INFO","✅ موتور bedrock آماده است (worldgenerator پیش‌فرض: bedrock).");
         }catch(Throwable t){
             uiLog("ERROR","❌ آماده‌سازی موتور bedrock ناموفق: "+t);
@@ -808,7 +808,7 @@ public class MainActivity extends Activity {
     // live48 REQUIRED_BUNDLE_FILES + GeneratorData::load):
     //   worldgen-bundle/*.json maps + geyser tables + structure/minecraft
     //   templates + biome_parameters/ + blocks/structure-blocks.json
-    //   horizon-resources/facts.json (+ prepared resources beside it)
+    //   velors-resources/facts.json (+ prepared resources beside it)
     //   block-behaviours/gameplay-facts/block-tags/cached-collision at
     //   the data-dir root (GeneratorData behaviours root = bundle parent)
     private static final String[] BUNDLE_REQUIRED={
@@ -829,9 +829,9 @@ public class MainActivity extends Activity {
         "worldgen-bundle/enchantment_tags.json","worldgen-bundle/instrument_tags.json",
         "worldgen-bundle/structure_tags.json",
         "worldgen-bundle/blocks/structure-blocks.json",
-        "horizon-resources/facts.json","horizon-resources/block-behaviours.json",
-        "horizon-resources/gameplay-facts.json","horizon-resources/block-tags.json",
-        "horizon-resources/cached-collision.nbt","horizon-resources/items.json",
+        "velors-resources/facts.json","velors-resources/block-behaviours.json",
+        "velors-resources/gameplay-facts.json","velors-resources/block-tags.json",
+        "velors-resources/cached-collision.nbt","velors-resources/items.json",
         "block-behaviours.json","gameplay-facts.json","block-tags.json",
         "cached-collision.nbt"};
     private static final Set<String> BUNDLE_ROOT_FILES=new HashSet<>(Arrays.asList(
@@ -915,7 +915,7 @@ public class MainActivity extends Activity {
                 String name=e.getName().replace('\\','/');
                 if(e.isDirectory()) continue;
                 boolean allowed=name.startsWith("worldgen-bundle/")
-                    ||name.startsWith("horizon-resources/")
+                    ||name.startsWith("velors-resources/")
                     ||BUNDLE_ROOT_FILES.contains(name);
                 File out=new File(base,name);
                 if(!allowed||!out.getCanonicalPath().startsWith(baseCanon+"/"))

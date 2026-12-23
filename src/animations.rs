@@ -1,13 +1,13 @@
 #![allow(dead_code)]
 
 // BH lane 2026-12-18 (this file only, NO cargo):
-// FlagSet::changed_from called Horizon's
+// FlagSet::changed_from called Velors's
 // bedrock_dirty_ids on every pose check, including
 // the unchanged-pose common case (same two flag
 // words tick after tick), where the dirty set is
 // provably empty. Identical words now return false
 // directly; any difference still goes through the
-// Horizon dirty decision unchanged, so the verdict
+// Velors dirty decision unchanged, so the verdict
 // is identical for every pair (oracle-pinned
 // against bedrock_dirty_ids itself in the
 // regression test; standalone mock harness: dirty
@@ -129,7 +129,7 @@
 // + the apply_entity_event arm both send_cues it;
 // 53 production send_cues sites) and WaterSplash
 // left send_cues (the auth-input splash now
-// broadcasts the Horizon doWaterSplashEffect
+// broadcasts the Velors doWaterSplashEffect
 // PlaySound + particles directly). Partition
 // 40 wired + 6 server-ready owed + 27 planner-only
 // (10 DirectPacketBypass) = 73. No CATALOG row
@@ -141,8 +141,8 @@
 // plus pure helpers — worker K, 072-animations.
 //
 // Pure by design: no state and no server imports (direct
-// `horizon_core` calls for UseAnimation/ArmPose, plus the
-// `crate::horizon_adapter` name tables adopted in step 3),
+// `velors_core` calls for UseAnimation/ArmPose, plus the
+// `crate::velors_adapter` name tables adopted in step 3),
 // declared in `lib.rs`
 // since wave 1 (pose flags + chest lid + bell + CompletedUsingItem
 // wired in server.rs/packets.rs, not yet phone-verified).
@@ -410,7 +410,7 @@
 // CueTrigger::PlayerSwing + SwingGate dedupe vs swing_arm;
 // (2) shield-block ActorEvent 81 + sound go to self only
 // and absorption-only damage sends no hurt flash —
-// hurt_anim() copies Horizon living_hurt broadcast/mark
+// hurt_anim() copies Velors living_hurt broadcast/mark
 // rules (fresh only; blocked -> shield cue, not hurt);
 // (3) milk completion sends UseComplete (burp) with no
 // ActorEvent 78 — CueTrigger::MilkComplete replaces it in
@@ -437,18 +437,18 @@
 // BH lane 2026-12-16 (this file only, NO cargo;
 // server.rs/entities.rs read-only re-grep): adapter
 // adoption step 3 LANDED here — the four local name
-// tables (UseKind/ArmPose horizon_name +
-// from_horizon_name) are deleted and delegate to
-// `crate::horizon_adapter` (horizon_use_animation_name/
-// _from_name, horizon_arm_pose_name/_from_name) through
-// to_horizon()/from_horizon(). Verified exact before
+// tables (UseKind/ArmPose velors_name +
+// from_velors_name) are deleted and delegate to
+// `crate::velors_adapter` (velors_use_animation_name/
+// _from_name, velors_arm_pose_name/_from_name) through
+// to_velors()/from_velors(). Verified exact before
 // the swap: 12 use names incl. `none`, 11 arm-pose
 // names incl. `bow_and_arrow`; both unknown-name folds
 // stay in the wrappers (unknown -> UseKind::None /
 // ArmPose::Empty, incl. "custom"; ArmPose name
-// unwrap_or("empty") is unreachable via to_horizon
+// unwrap_or("empty") is unreachable via to_velors
 // because Custom has no Bedrock form). Signatures and
-// callers unchanged; enum<->Horizon conversions stay
+// callers unchanged; enum<->Velors conversions stay
 // lane-owned. Emit catalog continued to the 9
 // EventWiringOwed triggers: typed emit:: constructors
 // + [`EVENT_READY_EMIT_SITES`] (edge-guarded golem
@@ -462,8 +462,8 @@
 // BH lane 2026-12-16 (this file only, NO cargo;
 // server.rs/entities.rs read-only re-grep): adapter
 // swap continued — `block_centre` now delegates to
-// `crate::horizon_adapter::bedrock_block_centre`
-// (Horizon Vec3::from_block + 0.5, f64 -> f32 at the
+// `crate::velors_adapter::bedrock_block_centre`
+// (Velors Vec3::from_block + 0.5, f64 -> f32 at the
 // Bedrock cue boundary). Identical to the deleted
 // local `pos as f32 + 0.5` for |pos| < 2^23; beyond
 // that it rounds the true centre instead of the
@@ -897,8 +897,8 @@
 // trigger audited,
 // FireworkBlast. There is no rocket to blast: the
 // player arm throws a generic projectile along the
-// look vector (gravity 0.03 + drag, not Horizon
-// next_motion vy+0.04 / horizontal x1.15), the
+// look vector (gravity 0.03 + drag, not Velors
+// next_motion vy+0.04 / velorstal x1.15), the
 // dispenser arm spawns one at fixed +z velocity with
 // NO FireworkLaunch cue, both discard the stack's
 // flight/explosions, Projectile carries age only (no
@@ -1072,7 +1072,7 @@
 // (Wired 19 / Partial 57 / Missing 17 /
 // ClientDriven 4, 97 rows). Tests written, not run
 // (no-cargo lane).
-// BH-lane11 wires the held-use cues to the Horizon use
+// BH-lane11 wires the held-use cues to the Velors use
 // animation / arm pose: [`PoseState::apply_use`] drives the
 // pose flags from [`UseKind`], and `UseStart`/`UseStop`/
 // `UseTick`/`UseComplete` cues carry their kind + [`ArmPose`].
@@ -1636,10 +1636,10 @@ pub mod duration {
     pub const HURT_FLASH: u64 = 10; // invulnerability window
     pub const DEATH_CORPSE: u64 = 20; // ActorEvent 3 → RemoveActor
     pub const SLEEP_FADE: u64 = 101; // then night may skip
-    // Single owner: horizon_gameplay::tnt::PrimedTnt.
-    pub const TNT_FUSE: u64 = horizon_gameplay::tnt::PrimedTnt::DEFAULT_FUSE as u64;
-    pub const TNT_CHAIN_FUSE_MIN: u64 = horizon_gameplay::tnt::PrimedTnt::CHAIN_FUSE_MIN as u64;
-    pub const TNT_CHAIN_FUSE_MAX: u64 = horizon_gameplay::tnt::PrimedTnt::CHAIN_FUSE_MAX as u64;
+    // Single owner: velors_gameplay::tnt::PrimedTnt.
+    pub const TNT_FUSE: u64 = velors_gameplay::tnt::PrimedTnt::DEFAULT_FUSE as u64;
+    pub const TNT_CHAIN_FUSE_MIN: u64 = velors_gameplay::tnt::PrimedTnt::CHAIN_FUSE_MIN as u64;
+    pub const TNT_CHAIN_FUSE_MAX: u64 = velors_gameplay::tnt::PrimedTnt::CHAIN_FUSE_MAX as u64;
     pub const CREEPER_SWELL: u64 = 30;
     pub const CHEST_LID_RESEND: u64 = 20; // viewer-count heartbeat
     pub const BLOCK_PUNCH_FX_EVERY: u64 = 5; // crack chips + swing
@@ -1742,7 +1742,7 @@ pub fn punch_block_data(runtime_id: i32, face: i64) -> i64 {
 }
 
 // Primed-TNT white-flash / render-scale single owner:
-// `horizon_gameplay::tnt::PrimedTnt::flash_on` / `anim_scale`
+// `velors_gameplay::tnt::PrimedTnt::flash_on` / `anim_scale`
 // (vanilla TntRenderer: 5-tick flash phase, quartic scale
 // pulsation in the last 10 fuse ticks). The local
 // tnt_flash_white / tnt_anim_scale duplicates (divergent
@@ -1767,19 +1767,19 @@ pub fn riptide_sound(level: i32) -> &'static str {
 
 /// Goat-horn sound by instrument variant (0..=7, clamped);
 /// the held stack's instrument id selects it server-side.
-/// Horizon `horizon_items::items::goat_horn_sound` owns the
+/// Velors `velors_items::items::goat_horn_sound` owns the
 /// variant->instrument-sound table (local match deleted).
 pub fn goat_horn_sound(variant: u8) -> &'static str {
-    horizon_items::items::goat_horn_sound(variant.min(7))
+    velors_items::items::goat_horn_sound(variant.min(7))
         .expect("clamped variant 0..=7 has an instrument")
 }
 
-/// Goat-horn toot volume by variant (0..=7, clamped): Horizon
+/// Goat-horn toot volume by variant (0..=7, clamped): Velors
 /// `InstrumentItem` plays at instrument `range / 16` (256/16 = 16),
 /// owned by `condition_files::goat_horn_volume`; the hand-listed
 /// 1.0 cue volumes are deleted.
 pub fn goat_horn_volume(variant: u8) -> f32 {
-    horizon_items::items::goat_horn_volume(variant.min(7))
+    velors_items::items::goat_horn_volume(variant.min(7))
         .expect("clamped variant 0..=7 has an instrument")
 }
 
@@ -1856,22 +1856,22 @@ impl FlagSet {
     }
 
     /// True when a SetActorData resend is needed (pose changed).
-    /// The dirty decision is Horizon's synchronized-data storage
-    /// (`horizon_world::synced_values::bedrock_dirty_ids`) over
+    /// The dirty decision is Velors's synchronized-data storage
+    /// (`velors_world::synced_values::bedrock_dirty_ids`) over
     /// the two Bedrock flag words — metadata key 0 (main) and
     /// key 92 (extended) — not a local equality duplicate.
     /// Identical words are the one provable identity case
     /// (same ids, same values: the dirty set is empty by
     /// construction), so the unchanged-pose check every
     /// tick takes returns without the call; any differing
-    /// word still delegates to Horizon below.
+    /// word still delegates to Velors below.
     /// Integrator: cache the last-sent FlagSet per player/mob and
     /// only broadcast on change — never per tick.
     pub fn changed_from(&self, previous: &FlagSet) -> bool {
         if self == previous {
             return false;
         }
-        use horizon_world::synced_values::{bedrock_dirty_ids, DataValue};
+        use velors_world::synced_values::{bedrock_dirty_ids, DataValue};
         bedrock_dirty_ids(
             &[
                 DataValue { id: 0, value: previous.main },
@@ -2040,9 +2040,9 @@ impl PoseState {
     }
 
     /// BH-lane11: drive the held-use pose flags from the
-    /// Horizon use animation (`UseKind`) in one place, so the
+    /// Velors use animation (`UseKind`) in one place, so the
     /// Bedrock flags a seer derives the arm pose from can never
-    /// drift from the server-side Horizon `ArmPose`. Returns
+    /// drift from the server-side Velors `ArmPose`. Returns
     /// that arm pose (two-handed / offhand-suppression truth
     /// for the integrator). Call on use start, on crossbow
     /// charge→loaded, and with `UseKind::None` on stop /
@@ -2051,12 +2051,12 @@ impl PoseState {
     pub fn apply_use(
         &mut self, kind: UseKind, crossbow_loaded: bool,
     ) -> ArmPose {
-        // The Horizon UseAnimation value owns the pose and
-        // the wire flags (horizon_core::use_animation::
+        // The Velors UseAnimation value owns the pose and
+        // the wire flags (velors_core::use_animation::
         // UseAnimation::bedrock_arm_pose / bedrock_flags);
         // no local pose table and no local eat/drink
         // exception — both live with the animation.
-        let animation = kind.to_horizon();
+        let animation = kind.to_velors();
         let pose = animation
             .bedrock_arm_pose(crossbow_loaded, kind != UseKind::None);
         (self.using_item, self.blocking) = animation
@@ -2087,10 +2087,10 @@ pub enum UseKind {
     Spyglass,
     GoatHorn,
     Brush,
-    /// Horizon `UseAnimation::Bundle` (was missing here).
+    /// Velors `UseAnimation::Bundle` (was missing here).
     Bundle,
-    /// Horizon `UseAnimation::Spear` (was missing here; no spear
-    /// item exists on Bedrock 766, kept for Horizon-name parity).
+    /// Velors `UseAnimation::Spear` (was missing here; no spear
+    /// item exists on Bedrock 766, kept for Velors-name parity).
     Spear,
     None,
 }
@@ -2104,10 +2104,10 @@ impl UseKind {
             UseKind::BowDraw => duration::BOW_FULL_DRAW,
             UseKind::CrossbowCharge => duration::CROSSBOW_CHARGE,
             UseKind::TridentCharge => duration::TRIDENT_MIN_CHARGE,
-            // Instrument `use_duration` ticks, owned by Horizon
+            // Instrument `use_duration` ticks, owned by Velors
             // `condition_files` (variant 0; every vanilla goat-horn
             // instrument shares it, local 140 deleted).
-            UseKind::GoatHorn => horizon_items::items::goat_horn_use_duration_ticks(0)
+            UseKind::GoatHorn => velors_items::items::goat_horn_use_duration_ticks(0)
                 .expect("variant 0 has an instrument"),
             _ => 0,
         }
@@ -2123,19 +2123,19 @@ impl UseKind {
         }
     }
 
-    /// Horizon `UseAnimation` name (horizon-items
-    /// use_animation.rs / horizon-core UseAnimation), so a
+    /// Velors `UseAnimation` name (velors-items
+    /// use_animation.rs / velors-core UseAnimation), so a
     /// consumable component's `animation` string maps 1:1.
     /// Adapter step 3: the name table lives in
-    /// `crate::horizon_adapter`, keyed by the Horizon
+    /// `crate::velors_adapter`, keyed by the Velors
     /// value; this wrapper only converts the enum.
-    pub fn horizon_name(self) -> &'static str {
-        crate::horizon_adapter::horizon_use_animation_name(
-            self.to_horizon())
+    pub fn velors_name(self) -> &'static str {
+        crate::velors_adapter::velors_use_animation_name(
+            self.to_velors())
     }
 
-    /// Inverse of [`UseKind::horizon_name`]; unknown names
-    /// fold to `UseKind::None` exactly as Horizon's
+    /// Inverse of [`UseKind::velors_name`]; unknown names
+    /// fold to `UseKind::None` exactly as Velors's
     /// `animation_name` falls back (the fold stays in
     /// this wrapper; the adapter lookup is strict).
     /// `"none"` itself resolves through the adapter to
@@ -2143,23 +2143,23 @@ impl UseKind {
     ///
     /// Test-only: no production caller decodes a use kind
     /// from a name (the live path classifies the held item
-    /// through horizon-items' `animation_name`); kept so
+    /// through velors-items' `animation_name`); kept so
     /// the name round-trip stays pinned by the tests.
     #[cfg(all(test, feature = "core-tests"))]
-    pub fn from_horizon_name(name: &str) -> UseKind {
-        crate::horizon_adapter::
-            horizon_use_animation_from_name(name)
-            .map(UseKind::from_horizon)
+    pub fn from_velors_name(name: &str) -> UseKind {
+        crate::velors_adapter::
+            velors_use_animation_from_name(name)
+            .map(UseKind::from_velors)
             .unwrap_or(UseKind::None)
     }
 
-    /// Direct Horizon call: the vendored
-    /// `horizon_core::use_animation::UseAnimation` value
+    /// Direct Velors call: the vendored
+    /// `velors_core::use_animation::UseAnimation` value
     /// this kind is (1:1, no Bedrock-only kinds).
-    pub fn to_horizon(self)
-        -> horizon_core::use_animation::UseAnimation
+    pub fn to_velors(self)
+        -> velors_core::use_animation::UseAnimation
     {
-        use horizon_core::use_animation::UseAnimation as H;
+        use velors_core::use_animation::UseAnimation as H;
         match self {
             UseKind::Eat => H::Eat,
             UseKind::Drink => H::Drink,
@@ -2176,11 +2176,11 @@ impl UseKind {
         }
     }
 
-    /// Inverse of [`UseKind::to_horizon`].
-    pub fn from_horizon(
-        h: horizon_core::use_animation::UseAnimation,
+    /// Inverse of [`UseKind::to_velors`].
+    pub fn from_velors(
+        h: velors_core::use_animation::UseAnimation,
     ) -> UseKind {
-        use horizon_core::use_animation::UseAnimation as H;
+        use velors_core::use_animation::UseAnimation as H;
         match h {
             H::Eat => UseKind::Eat,
             H::Drink => UseKind::Drink,
@@ -2217,44 +2217,44 @@ impl UseKind {
         }
     }
 
-    /// Horizon `ArmPose` this use animation poses the arm in
+    /// Velors `ArmPose` this use animation poses the arm in
     /// (see [`arm_pose_for`] for the crossbow-loaded split).
     pub fn arm_pose(self, crossbow_loaded: bool) -> ArmPose {
         arm_pose_for(self, crossbow_loaded, self != UseKind::None)
     }
 }
 
-/// Humanoid arm pose: the Horizon type itself
-/// (`horizon_core::arm_pose::ArmPose`), single owner — the
+/// Humanoid arm pose: the Velors type itself
+/// (`velors_core::arm_pose::ArmPose`), single owner — the
 /// former local mirror enum and its to/from conversions are
 /// deleted. Bedrock derives the pose client-side from
 /// USING_ITEM/BLOCKING + held item; this is the server-side
 /// truth carried by `PoseState::apply_use` and every
-/// `AnimCue`. Horizon's mod-registered `Custom` pose rides
+/// `AnimCue`. Velors's mod-registered `Custom` pose rides
 /// along in the type; Bedrock paths never construct it and
 /// name lookup folds it to `Empty` (see `ArmPoseExt`).
-pub use horizon_core::arm_pose::ArmPose;
+pub use velors_core::arm_pose::ArmPose;
 
-/// Bedrock-side helpers on the Horizon `ArmPose` that Horizon
+/// Bedrock-side helpers on the Velors `ArmPose` that Velors
 /// itself does not provide (name fold, use-kind inverse).
-/// `application_order` is a test-only fold over Horizon's
+/// `application_order` is a test-only fold over Velors's
 /// client-render helper, which has no Bedrock server output.
 pub trait ArmPoseExt {
-    /// Horizon declaration name, folding `Custom` (no name)
+    /// Velors declaration name, folding `Custom` (no name)
     /// to `"empty"`. Test-only: no Bedrock server output
     /// reads pose names.
     #[cfg(test)]
-    fn horizon_name(self) -> &'static str;
-    /// Inverse of `horizon_name`; unknown names (incl.
+    fn velors_name(self) -> &'static str;
+    /// Inverse of `velors_name`; unknown names (incl.
     /// `"custom"`) fold to `Empty`. Test-only, as above.
     #[cfg(test)]
-    fn from_horizon_name(name: &str) -> ArmPose;
+    fn from_velors_name(name: &str) -> ArmPose;
     /// Use animation that poses the arm this way, if any.
     /// CrossbowHold folds back to CrossbowCharge (loaded is
     /// a charge sub-state); Empty/Item/Custom are not
     /// held-uses.
     fn use_kind(self) -> UseKind;
-    /// Physical arm call order in Horizon
+    /// Physical arm call order in Velors
     /// `HumanoidModel.setupAnim`: `true` is right, `false`
     /// is left, `None` is the arm whose pose gives way.
     /// Test-only: no Bedrock server output reads it.
@@ -2265,12 +2265,12 @@ pub trait ArmPoseExt {
 
 impl ArmPoseExt for ArmPose {
     #[cfg(test)]
-    fn horizon_name(self) -> &'static str {
+    fn velors_name(self) -> &'static str {
         self.name().unwrap_or("empty")
     }
 
     #[cfg(test)]
-    fn from_horizon_name(name: &str) -> ArmPose {
+    fn from_velors_name(name: &str) -> ArmPose {
         ArmPose::from_name(name).unwrap_or(ArmPose::Empty)
     }
 
@@ -2295,7 +2295,7 @@ impl ArmPoseExt for ArmPose {
     fn application_order(
         right: ArmPose, left: ArmPose,
     ) -> [Option<bool>; 2] {
-        horizon_core::arm_pose::application_order(right, left)
+        velors_core::arm_pose::application_order(right, left)
     }
 }
 
@@ -2303,28 +2303,28 @@ impl ArmPoseExt for ArmPose {
 /// CrossbowHold over CrossbowCharge once charging finished
 /// (the distinction PoseState alone cannot express). The
 /// animation-to-pose table itself is owned by
-/// `horizon_core::use_animation::UseAnimation::
+/// `velors_core::use_animation::UseAnimation::
 /// bedrock_arm_pose`; this only converts the kind.
 pub fn arm_pose_for(
     use_kind: UseKind, crossbow_loaded: bool, holding_item: bool,
 ) -> ArmPose {
     use_kind
-        .to_horizon()
+        .to_velors()
         .bedrock_arm_pose(crossbow_loaded, holding_item)
 }
 
 // Held-item -> use-animation classification is owned by
-// `crate::inventory::items::item_use_animation` (Horizon
-// consumable component + horizon-items `use_animation`
+// `crate::inventory::items::item_use_animation` (Velors
+// consumable component + velors-items `use_animation`
 // decode), consumed by server `classify_use`; the former
 // local `use_kind_for_item` item table duplicated it and is
-// deleted. `UseKind::from_horizon` is the only conversion.
+// deleted. `UseKind::from_velors` is the only conversion.
 
 /// Catalog-free name classification: the same two owners
 /// `item_use_animation` reads, in its order, minus its
-/// kinetic-weapon arm -- `horizon_consumable` (food/potion/
+/// kinetic-weapon arm -- `velors_consumable` (food/potion/
 /// ominous-bottle projection, a static table decode) then
-/// horizon-items `bedrock_held_use_animation` (vanilla
+/// velors-items `bedrock_held_use_animation` (vanilla
 /// identity slice). Neither touches the `item_catalog`
 /// OnceLock, whose first-call build (whole Bedrock catalog
 /// + component bind) otherwise blocks every concurrent
@@ -2337,12 +2337,12 @@ pub fn arm_pose_for(
 /// vanilla classification must not pay for it.
 pub fn use_kind_for_vanilla_item_name(name: &str) -> UseKind {
     if let Some(consumable) =
-        crate::inventory::items::horizon_consumable(name)
+        crate::inventory::items::velors_consumable(name)
     {
-        return UseKind::from_horizon(consumable.animation);
+        return UseKind::from_velors(consumable.animation);
     }
-    UseKind::from_horizon(
-        horizon_items::use_animation::bedrock_held_use_animation(
+    UseKind::from_velors(
+        velors_items::use_animation::bedrock_held_use_animation(
             name))
 }
 
@@ -2624,18 +2624,18 @@ pub struct AnimCue {
     pub audience: Audience,
     /// Catalog row this cue serves (traceability in logs/tests).
     pub catalog: &'static str,
-    /// BH-lane11: Horizon use animation this cue belongs to
+    /// BH-lane11: Velors use animation this cue belongs to
     /// (`UseKind::None` for non-held-use cues), so the
     /// integrator can log/verify the cue against the player's
     /// current use state instead of trusting the call site.
     pub use_kind: UseKind,
-    /// Horizon arm pose in effect when this cue fires
+    /// Velors arm pose in effect when this cue fires
     /// (`ArmPose::Empty` for non-held-use cues; release cues
     /// carry the post-release `Item` pose, not the draw pose).
     pub arm_pose: ArmPose,
 }
 
-/// Tag cues with their Horizon use animation + arm pose.
+/// Tag cues with their Velors use animation + arm pose.
 fn tag_cues(
     mut cues: Vec<AnimCue>, kind: UseKind, pose: ArmPose,
 ) -> Vec<AnimCue> {
@@ -2692,7 +2692,7 @@ pub enum CueTrigger {
     Jump,
     WaterSplash,
     FallLand,
-    // BH-lane11: held-use lifecycle keyed by the Horizon use
+    // BH-lane11: held-use lifecycle keyed by the Velors use
     // animation. The pose itself is PoseState::apply_use
     // state (flag broadcast on change); these are only the
     // one-shot packets around it, so pose-only kinds
@@ -3249,7 +3249,7 @@ pub fn plan_cues_in_dim(
             vec![sound(sound_event::SPLASH, "water splash")],
         CueTrigger::FallLand =>
             vec![actor(actor_event::FALL, SeersAndSelf, "fall land")],
-        // BH-lane11 held-use lifecycle (Horizon UseAnimation
+        // BH-lane11 held-use lifecycle (Velors UseAnimation
         // -> Bedrock one-shots; pose flags via apply_use).
         CueTrigger::UseStart { kind, crossbow_loaded } => {
             let pose = kind.arm_pose(crossbow_loaded);
@@ -4137,11 +4137,11 @@ pub const CATALOG: &[AnimSpec] = &[
         "UseStart brush cue + pose + UseTick brush loop ~4t wired via begin_use (BH-hooks); phone verify pending"),
     spec("bundle use", "use-item bundle open/insert", ClientDerived, 0, 0, 0,
         SeersAndSelf, "", "", ClientDriven,
-        "Horizon UseAnimation::Bundle has no Bedrock using-item pose; apply_use sets no flag, UseStart plans no cue (BH-lane11)"),
-    spec("spear charge", "use-item spear (Horizon only)", PoseFlag,
+        "Velors UseAnimation::Bundle has no Bedrock using-item pose; apply_use sets no flag, UseStart plans no cue (BH-lane11)"),
+    spec("spear charge", "use-item spear (Velors only)", PoseFlag,
         packet::SET_ACTOR_DATA, flag::USING_ITEM as i64, 0, SeersAndSelf,
         "", "", Missing,
-        "no spear item on Bedrock 766; UseKind/ArmPose kept for Horizon-name parity (BH-lane11)"),
+        "no spear item on Bedrock 766; UseKind/ArmPose kept for Velors-name parity (BH-lane11)"),
     spec("crossbow shoot", "release loaded crossbow", DedicatedPacket,
         packet::LEVEL_SOUND_EVENT, sound_event::CROSSBOW_SHOOT as i64, 0,
         Nearby, sound::CROSSBOW_SHOOT, "", Wired,
@@ -4219,14 +4219,14 @@ pub const CATALOG: &[AnimSpec] = &[
     // ---- block entities ----
     spec("chest lid open/close", "open/close chest window", BlockEvent,
         packet::BLOCK_EVENT, block_event::CONTAINER_VIEWERS, 0, Nearby,
-        horizon_gameplay::storage::CHEST_OPEN, "", Wired,
+        velors_gameplay::storage::CHEST_OPEN, "", Wired,
         "BlockEvent viewer count + sound on open/close for both double-chest halves; 20t heartbeat resends both halves deduped (anim18 landed); phone unverified"),
     spec("ender chest lid", "open/close ender chest", BlockEvent,
         packet::BLOCK_EVENT, block_event::CONTAINER_VIEWERS, 0, Nearby,
-        horizon_gameplay::storage::ENDER_CHEST_OPEN, particle::PORTAL, Wired, "broadcast_container_lid + 20t heartbeat (single block, no partner half); portal particles are client-derived, not sent; phone unverified"),
+        velors_gameplay::storage::ENDER_CHEST_OPEN, particle::PORTAL, Wired, "broadcast_container_lid + 20t heartbeat (single block, no partner half); portal particles are client-derived, not sent; phone unverified"),
     spec("trapped chest lid", "open/close trapped chest", BlockEvent,
         packet::BLOCK_EVENT, block_event::CONTAINER_VIEWERS, 0, Nearby,
-        horizon_gameplay::storage::CHEST_OPEN, "", Wired, "lid+sound+redstone viewer signal on open/close; 20t heartbeat resends both double-chest halves deduped (anim18 landed); phone unverified"),
+        velors_gameplay::storage::CHEST_OPEN, "", Wired, "lid+sound+redstone viewer signal on open/close; 20t heartbeat resends both double-chest halves deduped (anim18 landed); phone unverified"),
     spec("shulker box lid", "open/close shulker box", BlockEvent,
         packet::BLOCK_EVENT, block_event::CONTAINER_VIEWERS, 0, Nearby,
         sound::SHULKER_BOX_OPEN, "", Wired, "BlockEvent lid + heartbeat wired; server plays random.shulkerboxopen/closed via sound::SHULKER_BOX_OPEN/CLOSE (anim18 landed); phone unverified"),
@@ -4415,7 +4415,7 @@ pub const CATALOG: &[AnimSpec] = &[
     spec("water splash", "entity enters water fast", DedicatedPacket,
         packet::LEVEL_SOUND_EVENT, sound_event::SPLASH as i64, 0,
         Nearby, "random.splash", "splash particles (client)", Partial,
-        "air->water edge broadcasts Horizon doWaterSplashEffect PlaySound + particles directly (DirectPacketBypass; CueTrigger::WaterSplash planner cue must not stack); phone-verify pending"),
+        "air->water edge broadcasts Velors doWaterSplashEffect PlaySound + particles directly (DirectPacketBypass; CueTrigger::WaterSplash planner cue must not stack); phone-verify pending"),
     spec("fall land", "entity lands from a fall", ActorEvent,
         packet::ACTOR_EVENT, actor_event::FALL as i64, 0,
         SeersAndSelf, "step sound (client)", "land particles (client)",
@@ -4541,7 +4541,7 @@ pub const PLANNER_ONLY_TRIGGERS: &[(&str, EmitClass, &str)] = &[
       dimension-wide on totem save"),
     ("WaterSplash", EmitClass::DirectPacketBypass,
      "auth-input air->water edge broadcasts the \
-      Horizon doWaterSplashEffect PlaySound + \
+      Velors doWaterSplashEffect PlaySound + \
       bubble/splash particles directly; the \
       LevelSoundEvent cue would double-play"),
     // SupersededPlanner (5): Use* cues own these.
@@ -4721,7 +4721,7 @@ pub const ANIM18_PENDING_FLIPS: &[(&str, &str)] = &[
 /// steps, in order:
 pub const KNOCKBACK_MOTION_FLIP_HOOK: &[&str] = &[
     "1. entities.rs EntityEvent (~1050, beside MobHurt): add variant `MobMotion { id: i64, velocity: DVec3 }` = post-knockback ABSOLUTE velocity for the server to send as SetActorMotion. Do NOT extend MobHurt (exactly-once hurt + health-sync trigger; its count is asserted in entities tests) and do NOT reuse MobMoved (position-only, and server.rs throttles its arm to 2t/10t with jitter skips, which would drop/coalesce the impulse). apply_cross_mob_events matches with `_ => {}` so it needs no arm; server.rs apply_entity_event is exhaustive, so the compiler forces step 4.",
-    "2. entities.rs damage_mob knockback block (~3648, `if let Some((kx, kz)) = knockback`, after the resistance scaling — iron_golem 0.6 else knockback_resistance — and after velocity[0] += / velocity[1] = max(vy ..) / velocity[2] +=): push exactly one `EntityEvent::MobMotion { id: e.runtime_id, velocity: e.velocity }`. Send the full post-resistance e.velocity, never the raw (kx, vy, kz): SetActorMotion is absolute, horizontal is += onto prior velocity, and vy is a max() floor. This one site covers every damage knockback: player melee (entities::player_attack_mob -> damage_mob Some((dx/norm*kb, dz/norm*kb))), projectile + mob-on-mob (EntityEvent::MobDamage -> apply_cross_mob_events in tick_mobs, or server.rs MobDamage arm -> damage_mob), and explosion damage (entities::explode -> damage_mob). Early returns above the block (dead, amount<=0, primed TNT, heart-linked creaking, breeze wind_charge, fire-immune, invulnerability-frames amount<=last_damage) mutate no velocity and must emit no MobMotion; knockback=None emits none.",
+    "2. entities.rs damage_mob knockback block (~3648, `if let Some((kx, kz)) = knockback`, after the resistance scaling — iron_golem 0.6 else knockback_resistance — and after velocity[0] += / velocity[1] = max(vy ..) / velocity[2] +=): push exactly one `EntityEvent::MobMotion { id: e.runtime_id, velocity: e.velocity }`. Send the full post-resistance e.velocity, never the raw (kx, vy, kz): SetActorMotion is absolute, velorstal is += onto prior velocity, and vy is a max() floor. This one site covers every damage knockback: player melee (entities::player_attack_mob -> damage_mob Some((dx/norm*kb, dz/norm*kb))), projectile + mob-on-mob (EntityEvent::MobDamage -> apply_cross_mob_events in tick_mobs, or server.rs MobDamage arm -> damage_mob), and explosion damage (entities::explode -> damage_mob). Early returns above the block (dead, amount<=0, primed TNT, heart-linked creaking, breeze wind_charge, fire-immune, invulnerability-frames amount<=last_damage) mutate no velocity and must emit no MobMotion; knockback=None emits none.",
     "3. entities.rs explode bypasses (the only other `velocity +=` knockback sites in entities.rs — re-grep `velocity[` to confirm): wind-burst branch (power<0, ~4349, velocity += strength, vy=max(strength*0.7)) and primed-TNT explosion push (~4467, velocity += impact) each push the same MobMotion { id: e.runtime_id, velocity: e.velocity } after mutating, keeping their existing MobMoved. Without these the flip is incomplete: wind-charge/breeze and blast-pushed TNT would still be movement-sync only. Self-locomotion velocity writes (spider/fox leap, corpse settle, teleports) are not knockback and emit nothing.",
     "4. server.rs apply_entity_event, new arm beside MobHurt (~22157): `EntityEvent::MobMotion { id, velocity } => self.broadcast_to_seers(id, set_actor_motion_packet(id, (velocity[0] as f32, velocity[1] as f32, velocity[2] as f32)))`. broadcast_to_seers (~22530) already filters spawned && seen_mobs.contains(&id) — exactly the Seers audience; a mob has no self client, so no victim send. Do NOT copy knockback_player/SpawnMob's dimension-wide broadcast(None, Some(dim)) (sends to non-seers who never got AddActor) and do NOT throttle like MobMoved. Event order then gives seers MobHurt (ActorEvent 2 + attributes) then SetActorMotion in the same apply pass.",
     "5. Integrator tests to add with the hook (entities.rs/server.rs lanes, not this file): damage_mob with knockback=Some emits exactly one MobMotion carrying post-resistance velocity (iron_golem 0.6 and a knockback_resistance case), knockback=None and an invulnerability-frame early return emit none; explode wind-burst and primed-TNT push each emit one MobMotion; server arm sends 0x28 to a seer (seen_mobs contains id) and nothing to a non-seer. Then phone-verify: hit a mob with Knockback/sprint and watch it pop immediately, not slide on the next movement sync.",
@@ -4823,7 +4823,7 @@ pub const PARTIAL_HOOKS: &[(&str, &str)] = &[
     ("warden sonic boom", "code: WARDEN_SONIC_BOOM_EMIT_BLOCKER -- build 60t charge state (today instant fire, cooldown 100 collapsed), SONIC_BOOM 107 in key 92 (ravager-only today) with dirty on set/clear, then forward fire edge to emit::warden_sonic_boom(runtime, pos, target_eye, dim) replacing BOTH sound_event and beam line (cue carries target eye, line preserved), not stack; row Partial until phone pass"),
     ("armor equip/swap", "phone-verify: broadcast_armor_equipment MobArmorEquipment to seers on armor change (direct packet, bypasses send_cues)"),
     ("held item change", "phone-verify: hotbar scroll + inventory swap seen by other client (MobEquipment broadcast exclude-self already wired)"),
-    ("water splash", "phone-verify: air->water edge broadcasts Horizon splash sound + particles once, edge-triggered only; never send_cues WaterSplash on top"),
+    ("water splash", "phone-verify: air->water edge broadcasts Velors splash sound + particles once, edge-triggered only; never send_cues WaterSplash on top"),
     ("fall land", "phone-verify: grounded edge after fall sends FallLand ActorEvent 75, edge-triggered only"),
 ];
 
@@ -4854,7 +4854,7 @@ pub const EVENT_WIRING: &[(&str, &str, &str)] = &[
     // Missing (16 of 17; TNT minecart prime is in
     // SERVER_READY_EMIT_SITES, not duplicated here)
     ("riptide spin", "RiptideSpin{level} + PoseState.spin_attack for duration::RIPTIDE_SPIN", "server use_item_air trident riptide branch (velocity + SetActorMotion to self only today): send_cues + pose broadcast on set and on clear after 20t"),
-    ("spear charge", "none (no spear item on Bedrock 766)", "by design; UseKind::Spear kept for Horizon name parity only"),
+    ("spear charge", "none (no spear item on Bedrock 766)", "by design; UseKind::Spear kept for Velors name parity only"),
     ("arrow shake in mob", "ArrowShake", "no stick-in-mob state exists (projectile in_ground is block hit + SpawnItem arrow, mob/player hit removes arrow, enderman dodge / breeze deflect never lodge); build lodged count on the mob in entities projectile_hit arrow arm, sync it to seers, expire/clear on decay/death/despawn, then ActorEvent 39 only on count increase via emit::arrow_shake_edge pushed as entities ActorEvent beside MobDamage (mob runtime is in seen_mobs, server fallback forwards; never stack send_cues) -- ARROW_SHAKE_EMIT_BLOCKER"),
     ("jukebox disc", "Jukebox{disc_data}", "server try_hand_use_block jukebox arm insert branch (slot set + consume, no sound today); LevelEvent 1006 data=disc, stop on eject branch"),
     ("barrel open/close", "Barrel{open}", "server broadcast_container_lid: barrel has_block_event_lid=false so positions empty and play_sound() false (no sound at all today); special-case Barrel on LidUpdate opener edge before the play_sound return, sound only 0->1 / 1->0"),
@@ -4892,13 +4892,13 @@ pub const EVENT_WIRING: &[(&str, &str, &str)] = &[
     ("villager angry/happy/trade", "VillagerMood{happy}", "entities villager hit/angry (22) and happy trade/feed (23) paths; 62 complete-trade already wired (ravager roar 62 is a different wrong emit, see ravager roar)"),
     ("wither spawn charge", "PoseState.charged + meta key 48 + scale sync", "entities wither spawn invulnerable phase (duration::WITHER_CHARGE) in mob metadata encoder, cleared at charge end"),
     ("armor equip/swap", "packets::mob_armor_equipment_packet broadcast", "LANDED: broadcast_armor_equipment on armor change to seers (direct packet); phone-verify only"),
-    ("water splash", "WaterSplash (bypass, do not send)", "LANDED as direct broadcast: auth-input air->water edge sends Horizon doWaterSplashEffect PlaySound + particles; planner cue would double-play, phone-verify only"),
+    ("water splash", "WaterSplash (bypass, do not send)", "LANDED as direct broadcast: auth-input air->water edge sends Velors doWaterSplashEffect PlaySound + particles; planner cue would double-play, phone-verify only"),
     ("fall land", "FallLand", "grounded transition after fall distance over threshold; ActorEvent 75 edge-triggered only, no such edge state today"),
 ];
 
 
 /// Which hurt animation a landed hit plays. Copied from
-/// Horizon `living_hurt::finish_equipment_hurt` broadcast
+/// Velors `living_hurt::finish_equipment_hurt` broadcast
 /// rules, harmonized to Bedrock cues: only a *fresh* hit
 /// (outside the hurt i-frame window, hurt_duration=10)
 /// broadcasts; a shield-blocked hit plays the shield cue
@@ -4980,7 +4980,7 @@ impl SwingGate {
 /// tick: first loop sound 4t after start, then every 4t,
 /// never at elapsed 0 (UseStart owns it); brush has no
 /// finish tick (u64::MAX). Eat/drink no longer use this:
-/// their emission cadence is Horizon
+/// their emission cadence is Velors
 /// `Consumable::should_emit` (elapsed past 21.875% of the
 /// total, every 4 remaining ticks) in the server tick
 /// loop, which replaced the local eat/drink duplicate.
@@ -5485,7 +5485,7 @@ pub const FISHING_APPROACH_EMIT_BLOCKER: &[&str] = &[
     "1. Phase edges, not levels: from the entities projectile tick (or a server hook scan) call emit::fishing_bubble_edge(prev_tick, tick, hook.catch_tick, in_water, hook_runtime, hook_pos, dim) and emit::fishing_tease_edge(same args) with prev_tick = tick - 1. Bubble returns Some only on crossing into [catch_tick - duration::FISH_BUBBLE_LEAD, catch_tick - duration::FISH_TEASE_LEAD), tease only on crossing into [catch_tick - duration::FISH_TEASE_LEAD, catch_tick); already-in-window, dry, catch_tick None, and at/past catch_tick all return None. Never call plan_cues FishingBubble/FishingTease on a per-tick 'catch_tick near' level: that spams ActorEvent 11/14 every tick of the approach.",
     "2. Forward to server send_cues, never ActorEvent forwarding: entities cannot reach send_cues, and pushing EntityEvent::ActorEvent { id: hook_runtime, event: 11 or 14, data: 0 } reaches NOBODY -- apply_entity_event's fallback is broadcast_to_seers(id), which only walks seen_mobs, and a fishing-hook projectile runtime is never in it (same trap as FishingBite/FireworkBlast). Reuse the one fishing-cue descriptor/new EntityEvent variant from FISHING_BITE_EMIT_BLOCKER step 2 for all three phases and call the matching emit::*_edge(...).args() -> send_cues in apply_entity_event; send_cues routes the non-mob SeersAndSelf cue to dimension broadcast (cue_route), the audience that can see the hook. Do not build a second forwarding channel for approach vs bite.",
     "3. One approach per catch_tick: the phase windows are derived from catch_tick, so they re-arm automatically only when the bite-window build (FISHING_BITE_EMIT_BLOCKER step 3) clears/re-rolls catch_tick after a missed bite; until that lands, a hook left in water past catch_tick must emit no further bubble/tease (the constructors already return None at/past catch_tick) and no second approach. If the hook leaves water mid-approach and re-enters, in_water=false ticks emit nothing and the window crossing still fires at most once per phase -- do not add a latch that replays a phase on re-entry.",
-    "4. Lead-time honesty: FISH_BUBBLE_LEAD=60 / FISH_TEASE_LEAD=20 are planner-chosen, not copied vanilla/Horizon timings (no approach state exists to copy). Phone-verify may retune the two constants in duration; do not hard-code 60/20 at the call site, and do not claim vanilla approach timing in any report until EXBY has seen it on his phone. If a future wait modifier (Lure/rain/open-sky) can roll a wait shorter than FISH_BUBBLE_LEAD, clamp the leads to that wait in the same build: today a catch_tick already inside a phase window when first observed refuses (saturating window start) instead of firing bubble/tease at cast, which is safe but would silently lose the approach cues for very short waits.",
+    "4. Lead-time honesty: FISH_BUBBLE_LEAD=60 / FISH_TEASE_LEAD=20 are planner-chosen, not copied vanilla/Velors timings (no approach state exists to copy). Phone-verify may retune the two constants in duration; do not hard-code 60/20 at the call site, and do not claim vanilla approach timing in any report until EXBY has seen it on his phone. If a future wait modifier (Lure/rain/open-sky) can roll a wait shorter than FISH_BUBBLE_LEAD, clamp the leads to that wait in the same build: today a catch_tick already inside a phase window when first observed refuses (saturating window start) instead of firing bubble/tease at cast, which is safe but would silently lose the approach cues for very short waits.",
     "5. Integrator tests (entities/server lanes): in-water hook crossing catch_tick-60 emits exactly one ActorEvent 11 and crossing catch_tick-20 exactly one 14, zero on neighbouring ticks and zero 11 once the tease window starts; a tick jump from before catch_tick-60 into the tease window emits 14 only, a jump past catch_tick emits neither (bite only); dry hook, catch_tick None, and a hook reeled before catch_tick-60 emit none; after a missed-bite re-roll the new catch_tick produces one fresh 11 then one fresh 14. Then EXBY phone-verify: cast into water, bubbles approach once, tease once closer in, bite dip once (visible to a second client in the dimension), no bubble/tease spam while waiting.",
     "6. Only after 1-5 + phone pass, and only together with the FishingBite landing (same build, FISHING_BITE_EMIT_BLOCKER step 6 numbers superseded by this trio flip), move in this file in one change: FishingBubble/FishingTease/FishingBite PLANNER_ONLY_TRIGGERS -> WIRED_CUE_TRIGGERS (27 -> 24 planner, 40 -> 43 wired, partition 43 + 6 + 24 = 73), drop all three EVENT_READY_EMIT_SITES rows (9 -> 6; array length updated, the three emit::fishing_*_edge constructors become landed site-None constructors added to the emit::call assert list like mob_melee_swing), delete the EVENT_WIRING fishing entry. CATALOG: the shared \"fishing bobber bubbles\" row goes Missing -> Wired only when all three phases landed and phone-verified (one row: counts Missing 17 -> 16 / Wired 19 -> 20); landing approach without bite (or bite without approach) flips it Missing -> Partial at most. If another trigger lands first, recount from the then-current partition instead of copying these numbers.",
 ];
@@ -5602,7 +5602,7 @@ pub const SQUID_INK_EMIT_BLOCKER: &[&str] = &[
 /// production callers, server tick_vehicles reads
 /// rail_state/powered_rail boost but never checks for
 /// activator_rail, flint-and-steel interact covers
-/// creeper only, and the horizon collision-ignite
+/// creeper only, and the velors collision-ignite
 /// helpers (tnt_ignites_by_collision) have no live
 /// caller; (c) client sync while burning — the mob
 /// metadata encoder sets IGNITED (flag 10) and
@@ -5616,7 +5616,7 @@ pub const SQUID_INK_EMIT_BLOCKER: &[&str] = &[
 pub const TNT_MINECART_PRIME_BLOCKER: &[&str] = &[
     "1. entities.rs fuse state: reuse Mob.fuse for short==\"tnt_minecart\" (0 = unprimed, >0 = ticks remaining, vanilla 80). tick_one_mob must count it down BEFORE the is_vehicle early-return (or tick_vehicles owns the countdown — pick one owner, never both): at 0 emit RemoveMob + Explode(power 4, chain-prime neighbours like tick_primed_tnt), metadata dirty while burning. Persist primed/fuse with the cart or a reload silently defuses it.",
     "2. entities.rs metadata encoder: extend the IGNITED flag-10 arm and the FUSE_LENGTH key-55 arm from short==\"tnt\" to also cover a primed tnt_minecart (fuse>0, not dead), so the client flash/pulse runs during the burn; unprimed cart sends neither, exactly like today.",
-    "3. Ignite sites, each setting fuse=80 ONLY on the unprimed->primed edge (was_primed = fuse>0 before, primed = fuse>0 after) and forwarding that edge to server apply_entity_event, which feeds emit::tnt_minecart_prime_edge(was_primed, primed, cart_runtime, cart_pos, dim).args() to send_cues: (a) powered activator rail under the cart in tick_vehicles (items::activator_rail_action(cart short, powered) == PrimeTnt — first production caller; the rail being powered is a per-tick level, the edge constructor is what stops 80 ticks of ActorEvent 31 + hiss spam); (b) flint-and-steel / fire-charge interact on the cart (creeper arm is the template); (c) flame projectile / fire damage igniting the cart, and fast horizontal collision via the existing tnt_ignites_by_collision helper. Any site that re-primes an already-burning cart must not reset the fuse or re-send the cue.",
+    "3. Ignite sites, each setting fuse=80 ONLY on the unprimed->primed edge (was_primed = fuse>0 before, primed = fuse>0 after) and forwarding that edge to server apply_entity_event, which feeds emit::tnt_minecart_prime_edge(was_primed, primed, cart_runtime, cart_pos, dim).args() to send_cues: (a) powered activator rail under the cart in tick_vehicles (items::activator_rail_action(cart short, powered) == PrimeTnt — first production caller; the rail being powered is a per-tick level, the edge constructor is what stops 80 ticks of ActorEvent 31 + hiss spam); (b) flint-and-steel / fire-charge interact on the cart (creeper arm is the template); (c) flame projectile / fire damage igniting the cart, and fast velorstal collision via the existing tnt_ignites_by_collision helper. Any site that re-primes an already-burning cart must not reset the fuse or re-send the cue.",
     "4. Do NOT also send entities TNT_PRIME_SOUND (random.fuse PlaySound, the primed-TNT-block hiss) for the cart: the cue's LevelEvent SOUND_FUSE is the hiss half, stacking both double-plays. ActorEvent 31 has no other sender today, so nothing is replaced.",
     "5. Integrator tests (entities/server lanes): cart on a powered activator rail primes once (exactly one ActorEvent 31 + one SOUND_FUSE across the whole 80t burn, fuse 80->0, then Explode + RemoveMob), cart on an unpowered activator rail never primes, flint primes once and a second flint while burning changes nothing, metadata carries IGNITED + FUSE_LENGTH only while primed. Then EXBY phone-verify: TNT minecart over a powered activator rail flashes/pulses with one hiss and explodes ~4s later; unpowered rail does nothing.",
     "6. Only after 1-5 + phone pass, flip in this file in one change: CATALOG \"TNT minecart prime\" Missing -> Wired + note rewrite, drop the TntMinecartPrime SERVER_READY_EMIT_SITES row (6 -> 5; EmitSite array length updated, emit::tnt_minecart_prime_edge becomes a landed site-None constructor added to the emit::call assert list like door_toggle_edge), add \"TntMinecartPrime\" to WIRED_CUE_TRIGGERS (40 -> 41; partition 41 + 5 + 27 = 73), counts Wired 19 -> 20 / Missing 17 -> 16.",
@@ -5788,7 +5788,7 @@ pub const POTION_SPLASH_EMIT_BLOCKER: &[&str] = &[
 /// checklist (BH lane 2026-12-18, entities.rs/
 /// server.rs read-only re-grep; this lane owns
 /// animations.rs only). The former blocker is
-/// resolved: entities carries the Horizon rocket
+/// resolved: entities carries the Velors rocket
 /// (life/lifetime/explosions), pushes
 /// `EntityEvent::FireworkBlast` at lifetime expiry
 /// and on angled hit before RemoveProjectile, and
@@ -5800,7 +5800,7 @@ pub const POTION_SPLASH_EMIT_BLOCKER: &[&str] = &[
 /// Superseded name kept so older lane notes/links
 /// resolve, like [`ELDER_CURSE_EMIT_BLOCKER`].
 pub const FIREWORK_BLAST_EMIT_BLOCKER: &[&str] = &[
-    "1. LANDED carry + flight: entities Projectile carries the Horizon BedrockRocket (life/lifetime/explosions from the launched stack, both player and dispenser sites); generic age>1200 despawn is not a blast.",
+    "1. LANDED carry + flight: entities Projectile carries the Velors BedrockRocket (life/lifetime/explosions from the launched stack, both player and dispenser sites); generic age>1200 despawn is not a blast.",
     "2. LANDED expiry edge: lifetime crossing and angled-rocket hit push EntityEvent::FireworkBlast exactly once, before RemoveProjectile; attached elytra rockets blast from the server expiry arm.",
     "3. LANDED forward: server apply_entity_event + blast_attached_firework send_cues(CueTrigger::FireworkBlast) -- ActorEvent 25 SeersAndSelf + firework.blast Nearby, dimension broadcast for the non-mob rocket runtime; never an entities ActorEvent push (seen_mobs trap) and never stack emit::firework_blast_edge beside it.",
     "4. Adjacent gaps, NOT claimed by this cue: explosion colours/shapes on the client (ActorEvent 25 may render a default burst -- phone check decides) and dispenser launch cue/aim; each is its own change.",
@@ -5812,8 +5812,8 @@ pub const FIREWORK_BLAST_EMIT_BLOCKER: &[&str] = &[
 /// wants (server.rs open-coded `+ 0.5` per axis at each
 /// `send_cues` site; use this instead of a fourth copy).
 /// Adapter swap (BH lane 2026-12-16): delegates to
-/// `crate::horizon_adapter::bedrock_block_centre`
-/// (Horizon `Vec3::from_block` + 0.5 in f64), narrowed
+/// `crate::velors_adapter::bedrock_block_centre`
+/// (Velors `Vec3::from_block` + 0.5 in f64), narrowed
 /// to f32 only at this Bedrock cue boundary. Identical
 /// to the deleted local `pos as f32 + 0.5` for
 /// |pos| < 2^23; beyond that the f64 centre rounds to
@@ -5821,7 +5821,7 @@ pub const FIREWORK_BLAST_EMIT_BLOCKER: &[&str] = &[
 /// coordinate first (e.g. 16777217 -> 16777218.0, not
 /// 16777216.0) — strictly more accurate.
 pub fn block_centre(pos: (i32, i32, i32)) -> (f32, f32, f32) {
-    let c = crate::horizon_adapter::bedrock_block_centre(
+    let c = crate::velors_adapter::bedrock_block_centre(
         [pos.0, pos.1, pos.2]);
     (c[0] as f32, c[1] as f32, c[2] as f32)
 }
@@ -6864,7 +6864,7 @@ pub const INTEGRATOR_WIRING: &[&str] = &[
     "15. Do NOT double-play: where ActorEvent/LevelEvent already makes the client play the sound (hurt, death, fuse 1005, totem 1052, crack chips), do not add PlaySound on top. Pose flags are state, not events — resend on change only, never per tick (except TNT fuse metadata cadence and chest-lid 20t heartbeat).",
     "16. Phone test checklist for EXBY (two clients if possible, else mob/container checks): eat+drink pose & burp, bow draw stages, crossbow charge+loaded, shield raise/block/disable, sleep pose+wake, swim/glide poses, chest/shulker lid + sound, bell swing, piston head, TNT flash+pulse+hiss, totem pop seen by other, player hurt flash seen by other, crit stars, fishing bubbles.",
     "18. TODO(anim18) BH PERSIST-ANIM false-Wired fixes (server.rs; re-audited 2026-12-15: swing_arm exclude=Some(addr), release interrupt/unusable/plugin-cancel CompletedUsingItem + potion burp, 20t heartbeat both double-chest halves deduped, shulker random.shulkerboxopen/closed, knockback_player SetActorMotion to victim+seers — those five CATALOG rows flipped Wired, EXPECTED_WIRED_NOW=19; send_cues triggers are the 40 in WIRED_CUE_TRIGGERS (53 sites)): REMAINING: knockback motion flip only — MobMotion emits + apply_entity_event broadcast_to_seers arm are in tree (KNOCKBACK_MOTION_FLIP_HOOK steps 1-4); row held Partial pending step 5 phone-verify + step 6 flip, sole ANIM18_PENDING_FLIPS row. Wired CueTriggers are exactly WIRED_CUE_TRIGGERS; add send_cues hooks trigger by trigger, updating CATALOG + that list together.",
-    "17. BH-lane11 HELD-USE LIFECYCLE (LANDED BH-hooks: UseStart/UseStop/UseTick ~4t eat/drink/brush/UseComplete + CrossbowCharged on charge tick; loading-middle stage sound still pending; Horizon UseAnimation/ArmPose): on use start classify once (items::item_use_animation via horizon-items use_animation / food_def Eat fallback), pose.apply_use(kind, crossbow_loaded) + broadcast_pose on flag change, send_cues(UseStart{kind, crossbow_loaded}); while using send_cues(UseTick{kind}) throttled (~4t) for eat/drink/brush only; on release/interrupt pose.clear_use() + broadcast_pose + send_cues(UseStop{kind}) (spyglass stop sound; bow/crossbow/trident releases use BowShoot/CrossbowShoot/TridentThrow instead); on eat/drink finish send_cues(UseComplete{kind, item_network_id, use_method}) and do NOT also send Burp/MilkDrink completion duplicates. Crossbow charge->loaded: apply_use(CrossbowCharge, true) (pose CrossbowHold, flags unchanged) + CrossbowCharged cue. Every AnimCue now carries use_kind/arm_pose for logging/asserting against player state; pose-only starts plan zero cues by design.",
+    "17. BH-lane11 HELD-USE LIFECYCLE (LANDED BH-hooks: UseStart/UseStop/UseTick ~4t eat/drink/brush/UseComplete + CrossbowCharged on charge tick; loading-middle stage sound still pending; Velors UseAnimation/ArmPose): on use start classify once (items::item_use_animation via velors-items use_animation / food_def Eat fallback), pose.apply_use(kind, crossbow_loaded) + broadcast_pose on flag change, send_cues(UseStart{kind, crossbow_loaded}); while using send_cues(UseTick{kind}) throttled (~4t) for eat/drink/brush only; on release/interrupt pose.clear_use() + broadcast_pose + send_cues(UseStop{kind}) (spyglass stop sound; bow/crossbow/trident releases use BowShoot/CrossbowShoot/TridentThrow instead); on eat/drink finish send_cues(UseComplete{kind, item_network_id, use_method}) and do NOT also send Burp/MilkDrink completion duplicates. Crossbow charge->loaded: apply_use(CrossbowCharge, true) (pose CrossbowHold, flags unchanged) + CrossbowCharged cue. Every AnimCue now carries use_kind/arm_pose for logging/asserting against player state; pose-only starts plan zero cues by design.",
 ];
 
 #[cfg(all(test, feature = "core-tests"))]
@@ -7098,7 +7098,7 @@ mod tests {
 
     #[test]
     fn tnt_flash_and_scale() {
-        use horizon_gameplay::tnt::PrimedTnt;
+        use velors_gameplay::tnt::PrimedTnt;
         assert!(!PrimedTnt::flash_on(0));
         assert!(PrimedTnt::flash_on(80) && !PrimedTnt::flash_on(75));
         assert_eq!(PrimedTnt::anim_scale(80), 1.0);
@@ -7505,25 +7505,25 @@ mod tests_bh_p {
     use super::*;
 
     #[test]
-    fn bh_p_horizon_use_animation_round_trip() {
-        // Every Horizon UseAnimation name (horizon-items
+    fn bh_p_velors_use_animation_round_trip() {
+        // Every Velors UseAnimation name (velors-items
         // use_animation.rs) maps to a UseKind and back.
         for name in ["eat", "drink", "block", "bow", "trident",
                      "crossbow", "spyglass", "toot_horn",
                      "brush", "bundle", "spear"] {
-            let kind = UseKind::from_horizon_name(name);
+            let kind = UseKind::from_velors_name(name);
             assert_ne!(kind, UseKind::None, "{name}");
-            assert_eq!(kind.horizon_name(), name);
+            assert_eq!(kind.velors_name(), name);
         }
-        assert_eq!(UseKind::from_horizon_name("bogus"),
+        assert_eq!(UseKind::from_velors_name("bogus"),
                    UseKind::None);
-        assert_eq!(UseKind::None.horizon_name(), "none");
+        assert_eq!(UseKind::None.velors_name(), "none");
         // Adapter step 3 folds: "none" resolves through
         // the adapter to the same kind the old local
         // table reached via its `_` arm.
-        assert_eq!(UseKind::from_horizon_name("none"),
+        assert_eq!(UseKind::from_velors_name("none"),
                    UseKind::None);
-        assert_eq!(UseKind::from_horizon_name(""),
+        assert_eq!(UseKind::from_velors_name(""),
                    UseKind::None);
     }
 
@@ -7546,7 +7546,7 @@ mod tests_bh_p {
     }
 
     #[test]
-    fn bh_p_arm_pose_matches_horizon() {
+    fn bh_p_arm_pose_matches_velors() {
         assert_eq!(arm_pose_for(UseKind::BowDraw, false, true),
                    ArmPose::Bow);
         assert_eq!(arm_pose_for(UseKind::CrossbowCharge,
@@ -7561,7 +7561,7 @@ mod tests_bh_p {
                    ArmPose::Item);
         assert_eq!(arm_pose_for(UseKind::None, false, false),
                    ArmPose::Empty);
-        // Horizon two_handed / affects_offhand truth table.
+        // Velors two_handed / affects_offhand truth table.
         for pose in [ArmPose::Bow, ArmPose::CrossbowHold,
                      ArmPose::CrossbowCharge] {
             assert!(pose.two_handed() && pose.affects_offhand());
@@ -7651,7 +7651,7 @@ mod tests_bh_lane11 {
                 "{kind:?} -> {}", kind.catalog_row());
             // Pose folds back to the same kind (eat/drink/
             // bundle keep the plain Item pose, so they fold
-            // to None — the documented Horizon behaviour).
+            // to None — the documented Velors behaviour).
             let pose = kind.arm_pose(false);
             match kind {
                 UseKind::Eat | UseKind::Drink
@@ -7668,7 +7668,7 @@ mod tests_bh_lane11 {
     }
 
     #[test]
-    fn lane11_arm_pose_horizon_names_round_trip() {
+    fn lane11_arm_pose_velors_names_round_trip() {
         for pose in [ArmPose::Empty, ArmPose::Item,
                      ArmPose::Block, ArmPose::Bow,
                      ArmPose::CrossbowHold,
@@ -7677,56 +7677,56 @@ mod tests_bh_lane11 {
                      ArmPose::Spyglass, ArmPose::Spear,
                      ArmPose::Brush] {
             assert_eq!(
-                ArmPose::from_horizon_name(pose.horizon_name()),
+                ArmPose::from_velors_name(pose.velors_name()),
                 pose);
         }
-        // Horizon renames Bow; the use-animation name differs.
-        assert_eq!(ArmPose::Bow.horizon_name(), "bow_and_arrow");
-        assert_eq!(UseKind::BowDraw.horizon_name(), "bow");
-        assert_eq!(ArmPose::from_horizon_name("custom"),
+        // Velors renames Bow; the use-animation name differs.
+        assert_eq!(ArmPose::Bow.velors_name(), "bow_and_arrow");
+        assert_eq!(UseKind::BowDraw.velors_name(), "bow");
+        assert_eq!(ArmPose::from_velors_name("custom"),
                    ArmPose::Empty);
         // Adapter step 3 folds: "empty" resolves through
         // the adapter, unknown names fold in the wrapper.
-        assert_eq!(ArmPose::Empty.horizon_name(), "empty");
-        assert_eq!(ArmPose::from_horizon_name("empty"),
+        assert_eq!(ArmPose::Empty.velors_name(), "empty");
+        assert_eq!(ArmPose::from_velors_name("empty"),
                    ArmPose::Empty);
-        assert_eq!(ArmPose::from_horizon_name("bogus"),
+        assert_eq!(ArmPose::from_velors_name("bogus"),
                    ArmPose::Empty);
     }
 
     #[test]
-    fn lane11_direct_horizon_calls_round_trip() {
-        // UseKind <-> horizon_core UseAnimation, 1:1.
+    fn lane11_direct_velors_calls_round_trip() {
+        // UseKind <-> velors_core UseAnimation, 1:1.
         for kind in KINDS {
             assert_eq!(
-                UseKind::from_horizon(kind.to_horizon()), kind);
+                UseKind::from_velors(kind.to_velors()), kind);
         }
-        assert_eq!(UseKind::ShieldBlock.to_horizon(),
-            horizon_core::use_animation::UseAnimation::Block);
-        assert_eq!(UseKind::GoatHorn.to_horizon(),
-            horizon_core::use_animation::UseAnimation::TootHorn);
-        // ArmPose is the horizon_core type itself (no local
+        assert_eq!(UseKind::ShieldBlock.to_velors(),
+            velors_core::use_animation::UseAnimation::Block);
+        assert_eq!(UseKind::GoatHorn.to_velors(),
+            velors_core::use_animation::UseAnimation::TootHorn);
+        // ArmPose is the velors_core type itself (no local
         // mirror): declaration names round-trip through the
-        // Horizon inherent API, Custom has no name and folds
+        // Velors inherent API, Custom has no name and folds
         // to Empty only through the Bedrock name wrapper.
         for pose in ArmPose::VANILLA {
             assert_eq!(ArmPose::from_name(pose.name().unwrap()),
                        Some(pose));
             assert_eq!(
-                ArmPose::from_horizon_name(pose.horizon_name()),
+                ArmPose::from_velors_name(pose.velors_name()),
                 pose);
         }
-        let custom = horizon_core::arm_pose::ArmPose::Custom {
+        let custom = velors_core::arm_pose::ArmPose::Custom {
             slot: 0, both: true, offhand: true,
             angles: [[0; 3]; 2] };
         assert_eq!(custom.name(), None);
         assert!(custom.two_handed() && custom.affects_offhand());
-        assert_eq!(custom.horizon_name(), "empty");
+        assert_eq!(custom.velors_name(), "empty");
         assert_eq!(custom.use_kind(), UseKind::None);
     }
 
     #[test]
-    fn lane11_application_order_matches_horizon() {
+    fn lane11_application_order_matches_velors() {
         // Right bow (two-handed): left arm gives way.
         assert_eq!(
             ArmPose::application_order(ArmPose::Bow,
@@ -7760,7 +7760,7 @@ mod tests_bh_lane11 {
                    ArmPose::Block);
         assert!(p.flags().has(flag::USING_ITEM));
         assert!(p.flags().has(flag::BLOCKING));
-        // Bundle: Horizon animation, no Bedrock pose flag.
+        // Bundle: Velors animation, no Bedrock pose flag.
         assert_eq!(p.apply_use(UseKind::Bundle, false),
                    ArmPose::Item);
         assert!(!p.flags().has(flag::USING_ITEM));
@@ -9016,7 +9016,7 @@ mod tests_bh_wave5_emit {
         assert_eq!(emit_class("FireworkBlast"),
                    Some(EmitClass::SendCuesWired));
         // WaterSplash left send_cues for the direct
-        // Horizon splash broadcast: bypass, not wired.
+        // Velors splash broadcast: bypass, not wired.
         assert!(!WIRED_CUE_TRIGGERS
                     .contains(&"WaterSplash"));
         assert_eq!(emit_class("WaterSplash"),
@@ -9137,7 +9137,7 @@ mod tests_bh_wave5_emit {
         assert!(!gate.client_echo_due(102));
         assert!(gate.client_echo_due(103));
         assert!(gate.client_echo_due(105));
-        // HurtAnim mirrors Horizon living_hurt rules.
+        // HurtAnim mirrors Velors living_hurt rules.
         assert_eq!(hurt_anim(true, 0.0, 4.0, false),
                    HurtAnim::HurtFlash);
         assert_eq!(hurt_anim(false, 0.0, 4.0, false),
@@ -9498,7 +9498,7 @@ mod tests_bh_wave5_emit {
         // to form until the precondition holds, and
         // stay planner-only (not wired, rows unflipped,
         // partition unchanged). block_centre is the
-        // horizon_adapter form.
+        // velors_adapter form.
         let pos = (0.5, 64.0, 0.5);
         // Adapter swap: exact centres, incl. negative
         // and the |pos| >= 2^23 rounding improvement.
@@ -10962,7 +10962,7 @@ mod tests_flagset_changed_from_fast_path {
     #[test]
     fn changed_from_matches_bedrock_dirty_ids_oracle() {
         // The identical-words fast path is only sound
-        // while Horizon's dirty decision agrees that
+        // while Velors's dirty decision agrees that
         // same ids + same values dirty nothing, and
         // that any differing word dirties its key.
         // Pin changed_from against bedrock_dirty_ids
@@ -10971,7 +10971,7 @@ mod tests_flagset_changed_from_fast_path {
         // sign-bit / extreme pairs, both directions:
         // a future dirty-semantics change must fail
         // here, not silently skip a pose resend.
-        use horizon_world::synced_values::{
+        use velors_world::synced_values::{
             bedrock_dirty_ids, DataValue};
         fn oracle(cur: &FlagSet, prev: &FlagSet) -> bool {
             bedrock_dirty_ids(

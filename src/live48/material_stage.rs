@@ -1,5 +1,5 @@
-//! live48 lane: Bedrock boundary for the vendored Horizon
-//! surface stage (`crates/horizon-world/src/worldgen/
+//! live48 lane: Bedrock boundary for the vendored Velors
+//! surface stage (`crates/velors-world/src/worldgen/
 //! material_stage.rs`), i.e. the FULL per-block surface
 //! walk, replacing the top/filler-only evaluation the
 //! column fill used to do.
@@ -53,7 +53,7 @@
 //! no phone test, no golden/BDS diff in this lane.
 //!
 //! PASS 5 VEIN TABLE (2026-12-16; grep, no cargo).
-//! `features::horizon_large_ore_vein_rules` is caller-ready
+//! `features::velors_large_ore_vein_rules` is caller-ready
 //! but its contract (features.rs:1867-1879) names this lane:
 //! the sentinel table did not carry the six large-vein
 //! block names, so an `OreVein` rule built from them could
@@ -75,7 +75,7 @@
 //! The pass-5/6 vein splice has landed: worldgen builds
 //! the walk rule with `density.vein_samplers()` from the
 //! same density graph and inserts
-//! `features::horizon_large_ore_vein_rules` with
+//! `features::velors_large_ore_vein_rules` with
 //! [`LARGE_COPPER_VEIN_IDS`]/[`LARGE_IRON_VEIN_IDS`]
 //! after AbovePreliminarySurface, before the
 //! bedrock/deepslate gradients (vanilla order). Census/
@@ -85,7 +85,7 @@
 //! Caller moved on from pass 3/4: `Gen::generate`
 //! (`src/worldgen.rs`, 17,450 lines at audit) now fills
 //! the staged chunk via `live48::terrain::fill_into`
-//! (Horizon `fill_noise` over the live density grid +
+//! (Velors `fill_noise` over the live density grid +
 //! aquifer, sentinel ids) when caves are on, and
 //! `fill_into_no_caves` over the caves-off density root
 //! when off (also the logged fill-error retry; partial
@@ -94,7 +94,7 @@
 //! call site, still extracting via `chunk_block`/
 //! `block_name` and merging `postprocessing_positions`.
 //! The pass-5 vein splice has NOT landed: grep finds
-//! `horizon_large_ore_vein_rules(` only at its definition
+//! `velors_large_ore_vein_rules(` only at its definition
 //! and its own features test, no worldgen caller, so no
 //! large veins in output yet (features' contract comment
 //! saying this table lacks the six names is stale; ids
@@ -173,7 +173,7 @@
 //! rule evaluation of its own:
 //! - [`BLOCK_NAMES`]: sentinel state table. Ids 0..=22
 //!   keep the old `SURFACE_BLOCKS` order (0..=6 the clay
-//!   bands Horizon's `Bandlands` returns directly); ids
+//!   bands Velors's `Bandlands` returns directly); ids
 //!   23.. are appended input/extension/rule states (air,
 //!   void_air, deepslate, bedrock, sandstone,
 //!   red_sandstone, lava, clay, moss_block,
@@ -181,7 +181,7 @@
 //!   33..=38, pass 5). Pass 3 re-checked the caller's
 //!   walk rule: every `minecraft:*` block name it passes
 //!   to `block_id` is in this table.
-//! - [`sentinel_registry`]: a real Horizon `BlockRegistry`
+//! - [`sentinel_registry`]: a real Velors `BlockRegistry`
 //!   over that table (one default state per name), because
 //!   `TerrainChunk::new` requires `minecraft:air` /
 //!   `minecraft:void_air` defaults and validates writes.
@@ -209,14 +209,14 @@
 
 use std::sync::{Arc, OnceLock};
 
-use horizon_core::{
+use velors_core::{
     density::{DensitySampler, SampleError, SamplerContext},
     nbt::Tag,
     noise::DensityVolume,
     position::ChunkPos,
     random::{PositionalRandom, RandomSource},
 };
-use horizon_world::{
+use velors_world::{
     heightmap::{HeightmapState, HeightmapType},
     registry::{BlockRegistry, BlockStateId},
     worldgen::{
@@ -230,11 +230,11 @@ use horizon_world::{
     },
 };
 
-/// Re-exported so the integrator need not name `horizon-world`
+/// Re-exported so the integrator need not name `velors-world`
 /// for the rule/queries/extension types this boundary takes.
-pub use horizon_world::worldgen::{
+pub use velors_world::worldgen::{
     material_condition::MaterialRule,
-    material_extensions::MaterialExtensions as HorizonMaterialExtensions,
+    material_extensions::MaterialExtensions as VelorsMaterialExtensions,
 };
 
 /// Overworld generation column this server targets
@@ -315,7 +315,7 @@ pub(crate) const RAW_IRON_BLOCK: BlockStateId = BlockStateId(37);
 pub(crate) const TUFF: BlockStateId = BlockStateId(38);
 
 /// Large-vein sentinel ids in the [ore, raw-ore, filler]
-/// order `features::horizon_large_ore_vein_rules` takes
+/// order `features::velors_large_ore_vein_rules` takes
 /// (its `LARGE_COPPER_VEIN_BLOCKS`/`LARGE_IRON_VEIN_BLOCKS`
 /// name lists, same order). The integrator passes these
 /// verbatim; no second name->id lookup in worldgen.
@@ -395,7 +395,7 @@ pub(crate) fn sentinel_registry() -> &'static BlockRegistry {
             .map(|(id, name)| (*name, Tag::Int(id as i32)))
             .collect::<Vec<_>>();
         BlockRegistry::from_nbt(&Tag::compound([
-            ("DataVersion", Tag::Int(horizon_world::DATA_VERSION)),
+            ("DataVersion", Tag::Int(velors_world::DATA_VERSION)),
             ("states", Tag::List(states)),
             ("defaults", Tag::compound(defaults)),
         ]))
@@ -636,7 +636,7 @@ pub struct SurfaceStageInputs<'a, R: RandomSource, S: MaterialSurfaceQueries> {
 }
 
 /// Vendored compile caps (`CompiledRule::compile` /
-/// `Compiled::compile` in horizon-world): nesting depth
+/// `Compiled::compile` in velors-world): nesting depth
 /// and total rule nodes. Mirrored here so a rule the
 /// vendored compiler would reject -- or silently
 /// mis-place, for `OreVein` fields -- is refused at this
@@ -647,11 +647,11 @@ const MAX_RULE_DEPTH: usize = 256;
 const MAX_RULE_NODES: usize = 65_536;
 
 /// Identifier shape the vendored compiler accepts, owned by
-/// horizon-core `Identifier::parse`: optional `namespace:` (empty
+/// velors-core `Identifier::parse`: optional `namespace:` (empty
 /// means minecraft), then a path; lowercase/digit/`_.-`, plus `/`
 /// in the path, and the `..` namespace refused as vanilla refuses it.
 fn valid_identifier(name: &str) -> bool {
-    horizon_core::identifier::Identifier::parse(name).is_ok()
+    velors_core::identifier::Identifier::parse(name).is_ok()
 }
 
 /// Validate one condition tree at vendored compile depth
@@ -817,7 +817,7 @@ fn validate_rule(rule: &MaterialRule) -> Result<(), SurfaceStageError> {
 /// Run the full vendored surface walk over a seeded chunk:
 /// every column, descending Y, rule + extension hooks,
 /// heightmaps and fluid postprocessing maintained by
-/// Horizon. This is the replacement for the top/filler
+/// Velors. This is the replacement for the top/filler
 /// two-point evaluation; there is no local fallback.
 pub fn build_surface<R: RandomSource, S: MaterialSurfaceQueries>(
     chunk: &mut SurfaceChunk,
@@ -905,19 +905,19 @@ where
 #[cfg(all(test, feature = "g4-tests"))]
 mod tests {
     use super::*;
-    use horizon_core::{
+    use velors_core::{
         noise::{NanRange, Noise},
         position::BlockPos,
         random::LegacyRandom,
     };
-    use horizon_world::worldgen::material_condition::{
+    use velors_world::worldgen::material_condition::{
         MaterialCondition, MaterialRuleError,
     };
 
     #[test]
     fn sentinel_table_keeps_existing_ids_and_registry_defaults() {
         // Ids 0..=22 are the live SURFACE_BLOCKS order; the
-        // clay bands Horizon returns directly are 0..=6.
+        // clay bands Velors returns directly are 0..=6.
         assert_eq!(BLOCK_NAMES[0], "minecraft:hardened_clay");
         assert_eq!(BLOCK_NAMES[6], "minecraft:light_gray_terracotta");
         assert_eq!(BLOCK_NAMES[7], "minecraft:grass_block");
@@ -1444,9 +1444,9 @@ mod tests {
             MaterialCondition::VerticalGradient {
                 random_name: "minecraft:bedrock floor".into(),
                 true_at_and_below:
-                    horizon_world::worldgen::anchor::VerticalAnchor::Absolute(-63),
+                    velors_world::worldgen::anchor::VerticalAnchor::Absolute(-63),
                 false_at_and_above:
-                    horizon_world::worldgen::anchor::VerticalAnchor::Absolute(-59),
+                    velors_world::worldgen::anchor::VerticalAnchor::Absolute(-59),
             },
         ] {
             assert!(

@@ -7,57 +7,57 @@
 //! documented in PARALLEL_NOTES.md. Included from `inventory.rs` as
 //! `inventory::gameplay` so parallel workers do not fight over lib.rs.
 //!
-//! Horizon wiring (real path, not snapshots; no `horizon_adapter`
+//! Velors wiring (real path, not snapshots; no `velors_adapter`
 //! hop left in this file): the live `damage_after_armor` (server
 //! damage + inventory armor path) runs
-//! `horizon_world::damage_reduction::{after_armor,after_magic}`
-//! directly; food helpers call `horizon_world::food::FoodData` /
+//! `velors_world::damage_reduction::{after_armor,after_magic}`
+//! directly; food helpers call `velors_world::food::FoodData` /
 //! `player_food::{can_eat,cause_exhaustion,enough_food_for_manoeuvres}`
 //! directly, and vehicle pure rules (boat yaw clamp, cart
 //! seat/push/destroy/ignition/fuel/ride) call
-//! `horizon_gameplay::{boats,minecarts}` directly -- but those
+//! `velors_gameplay::{boats,minecarts}` directly -- but those
 //! helpers in THIS file are NOT LIVE (zero qualified external
-//! callers; `player.rs`/`entities.rs` call the same Horizon code
+//! callers; `player.rs`/`entities.rs` call the same Velors code
 //! on their own state). See the wiring audit below; do not read
 //! this paragraph as a live-path claim for them. The live
-//! `horizon_gameplay` calls here are boat/raft and minecart
+//! `velors_gameplay` calls here are boat/raft and minecart
 //! item parsing: `entity_place_item` (server use-item
 //! dispatch) reads per-wood boat ids through
-//! `horizon_gameplay::boats::any_boat_wood` and cart variants
-//! through `horizon_gameplay::minecarts::CartKind::from_id`
-//! (entity id from Horizon's `CartKind::id`), with the legacy
+//! `velors_gameplay::boats::any_boat_wood` and cart variants
+//! through `velors_gameplay::minecarts::CartKind::from_id`
+//! (entity id from Velors's `CartKind::id`), with the legacy
 //! aux-carrying generic boat ids kept as explicit
-//! Bedrock-boundary arms (Horizon reads them as no-wood) and
+//! Bedrock-boundary arms (Velors reads them as no-wood) and
 //! the Java-only furnace / item-less spawner carts rejected
 //! at that boundary.
-//! Enchants run on a real `horizon_items::enchant::Enchantments`
+//! Enchants run on a real `velors_items::enchant::Enchantments`
 //! registry built once from the Bedrock tables below (see
-//! `horizon_enchants`): costs, weights, compatibility, curse /
-//! table tags and table slot costs are Horizon calls, and so are
+//! `velors_enchants`): costs, weights, compatibility, curse /
+//! table tags and table slot costs are Velors calls, and so are
 //! the live combat magnitudes -- protection EPF
 //! (`minecraft:damage_protection`), sharpness/smite/bane melee
 //! bonus (`minecraft:damage`) and Fire Aspect ignite seconds
-//! (`minecraft:post_attack`) are evaluated by Horizon
+//! (`minecraft:post_attack`) are evaluated by Velors
 //! `modify_value_with` / `ignite_seconds` over effect definitions
 //! fed to that registry; only the Bedrock boundary gates (damage
 //! kind, mob target class) stay local. Wave 2 extends that to the
 //! remaining combat/looting/efficiency magnitudes, same pattern
-//! (vanilla-shaped effect definitions in the registry, Horizon
+//! (vanilla-shaped effect definitions in the registry, Velors
 //! evaluates, Bedrock conversion stays at the boundary):
 //! Efficiency (`minecraft:attributes` mining_efficiency,
 //! levels_squared+1, via `Enchantments::attribute_add`), Knockback
 //! (`minecraft:attributes` attack_knockback level count, Bedrock
 //! 0.4+0.5/level velocity conversion local), Looting rare/equipment
-//! chance (`minecraft:equipment_drops` +0.01/level, via Horizon
+//! chance (`minecraft:equipment_drops` +0.01/level, via Velors
 //! `apply_value_effect`; the common-drop count keeps Bedrock's
 //! uniform 0..=level roll -- Java's `enchanted_count_increase`
 //! round(level*U(0,1)) distribution differs -- consumed through
-//! Horizon's `RandomSource` interface), Unbreaking
-//! (`minecraft:item_damage` remove_binomial fraction, via Horizon
+//! Velors's `RandomSource` interface), Unbreaking
+//! (`minecraft:item_damage` remove_binomial fraction, via Velors
 //! `level_value`; armor's 60% floor is the Bedrock boundary),
 //! Thorns (`minecraft:post_attack` damage_entity bounds + random-
 //! chance requirement, via `level_value`), and Strength/Weakness
-//! melee modifiers (Horizon `effect_attribute_modifiers::Template`
+//! melee modifiers (Velors `effect_attribute_modifiers::Template`
 //! amplifier scaling of the vanilla +3/-4 amounts). Wave 3 extends
 //! the same pattern to the remaining enchant magnitudes that were
 //! still local formulas: Respiration (`minecraft:oxygen_bonus`
@@ -73,20 +73,20 @@
 //! replace-disk radius), Bane of Arthropods slowness
 //! (`minecraft:post_attack` apply-mob-effect duration bounds),
 //! Mending (`minecraft:repair_with_xp` ratio), and the curses
-//! (Horizon `prevents_armor_change` / `has_component` over
+//! (Velors `prevents_armor_change` / `has_component` over
 //! `prevent_armor_change` / `prevent_equipment_drop` registry
 //! effects, not name checks). `feather_falling_distance` is
 //! DELETED: it duplicated the live Feather Falling EPF path
 //! (`protection_epf`) with a second, incompatible fall model and
 //! had zero callers. Weapon base
 //! damage / armor toughness stay local tables on purpose: the
-//! Horizon item catalog carries Java values, Bedrock's differ
+//! Velors item catalog carries Java values, Bedrock's differ
 //! (axe/trident/hoe), so swapping would change live semantics.
 //! Gamemode identity is
-//! `horizon_core::game_mode::GameMode` (the rule matrix values are
-//! the Bedrock boundary: Horizon-core carries no ability matrix).
-//! Starvation runs Horizon's `FoodData::tick` itself. Shield
-//! arithmetic below is Horizon `blocking_rules` over the single
+//! `velors_core::game_mode::GameMode` (the rule matrix values are
+//! the Bedrock boundary: Velors-core carries no ability matrix).
+//! Starvation runs Velors's `FoodData::tick` itself. Shield
+//! arithmetic below is Velors `blocking_rules` over the single
 //! canonical preset in `inventory::items::shield_rules` (the
 //! live player/items path reads the same preset through its
 //! own same-named copies; this file's `shield_rules` /
@@ -94,11 +94,11 @@
 //! see audit). Selection
 //! itself is the Bedrock algorithm (min-cost only, uniform
 //! modified level, 4/5 extra-enchant decay, books keep every
-//! pick), which Horizon's Java `select_with_value` does not
+//! pick), which Velors's Java `select_with_value` does not
 //! implement -- owner `Enchantments::bedrock_select` in
-//! `crates/horizon-items/src/enchant.rs`, reached through
+//! `crates/velors-items/src/enchant.rs`, reached through
 //! `bedrock_select_enchants` below.
-//! Horizon is f32 (vanilla), so damage results differ from the old
+//! Velors is f32 (vanilla), so damage results differ from the old
 //! f64 formula by <1e-5 -- health is f32 on the wire anyway.
 //!
 //! WIRING AUDIT (re-verified 2026-12-16 wave-8 by QUALIFIED
@@ -106,7 +106,7 @@
 //! multiline calls included, comments and `#[cfg(test)]` hits
 //! excluded, plus in-file production reachability from the
 //! externally-live roots; bare-token grep is NOT evidence:
-//! `items.rs`/`horizon_adapter.rs`/`entities.rs` define
+//! `items.rs`/`velors_adapter.rs`/`entities.rs` define
 //! same-named shield/vehicle/looting functions, so a token hit
 //! there says nothing about this file. Line numbers omitted --
 //! parallel lanes move them, function names are the stable
@@ -126,7 +126,7 @@
 //! `starvation_damage` (player tick), `gamemode_rules`
 //! hunger_drains; the drain loop, eat gate, exhaustion
 //! charges, sprint gate and regen/starve/peaceful timers
-//! are player-owned direct Horizon calls / inline timers,
+//! are player-owned direct Velors calls / inline timers,
 //! so `can_eat` / `food_after_eat` / `exhaustion_after` /
 //! `enough_food_for_manoeuvres` here are NOT LIVE; they now
 //! funnel through `eat_plan` / `exhaustion_charge_plan` /
@@ -146,7 +146,7 @@
 //! `respiration_drown_due` is the conflicting Java roll,
 //! never stack it on that cadence. fall -- LIVE:
 //! `damage_after_armor` + `can_take_damage_cause`; raw
-//! landing amount is player `fall_damage_amount` (Horizon),
+//! landing amount is player `fall_damage_amount` (Velors),
 //! EPF is `armor_epf_total` via inventory delegation;
 //! `fall_damage_plan` itself is not yet adopted by the
 //! server fall arm.
@@ -176,7 +176,7 @@
 //! `can_pickup_xp`, `can_take_damage_cause`,
 //! `can_attack_player`, `flight_allowed`,
 //! `movement_flight_tolerance`, `block_reach_tolerance`,
-//! `normalize_gamemode`, `horizon_game_mode`), melee
+//! `normalize_gamemode`, `velors_game_mode`), melee
 //! (`melee_attack`, `weapon_damage`), spawn-egg/entity-place
 //! (`spawn_egg_entity`, `entity_place_item`,
 //! `armor_stand_placement`), looting (entities),
@@ -193,7 +193,7 @@
 //! `short_name`, starvation (`starvation_floor` /
 //! `starvation_damage` via `gm::` in player; `can_eat` in
 //! this file is NOT LIVE -- the live gates are
-//! `player::can_eat` / `items::can_eat` calling Horizon
+//! `player::can_eat` / `items::can_eat` calling Velors
 //! `player_food::can_eat` directly), table
 //! costs/selection/slot gate+charge (server
 //! `generate_enchant_options` + take handler),
@@ -285,7 +285,7 @@
 //!     `grindstone_repaired_damage`.
 //!   * armor EPF: `armor_epf_total`/`protection_epf` LIVE via
 //!     inventory `protection_epf_total` delegation (inline
-//!     per-level factor duplicate deleted; Horizon-evaluated,
+//!     per-level factor duplicate deleted; Velors-evaluated,
 //!     fireball fire+projectile arm, cap 20).
 //!   * shield: `shield_hit_plan` -> player
 //!     `shield_blocks_attack` + server shield damage/disable
@@ -326,7 +326,7 @@
 //!     `enough_food_for_manoeuvres`) -> player `can_sprint`;
 //!     `vitals_timer_plan` -> player `tick_survival` hunger
 //!     branch timers. Adoption deletes the player direct
-//!     Horizon copies, never stacks beside them.
+//!     Velors copies, never stacks beside them.
 //!   * creative ordering / classify helpers:
 //!     `creative_sort_key` (see LIVE note above -- neither
 //!     creative half is called), `is_spawn_egg` (only caller
@@ -362,7 +362,7 @@
 //!   * `can_attack_mob_at`/`mob_can_target`: entities
 //!     `player_attack_mob` reach + `valid_target` owed
 //!     delegation (gamemode half already live there).
-//!   * `damage_after_armor_horizon`: f32 twin of the live
+//!   * `damage_after_armor_velors`: f32 twin of the live
 //!     f64 path; owed is an f32 caller or deletion, decided
 //!     by the entities damage lane -- do not add callers
 //!     just to make it non-zero.
@@ -371,15 +371,15 @@
 //!     `vehicle_hit_destroys`,
 //!     `tnt_cart_ignites_by_collision`,
 //!     `furnace_cart_fuel_after`, `can_ride_cart`):
-//!     player/entities already call the same Horizon code
+//!     player/entities already call the same Velors code
 //!     directly on owned state; owed is delegate-or-delete
 //!     per helper, never a second copy stacked on the live
 //!     one. (The food helpers left this list: they funnel
 //!     through the survival plans above.)
 //! REGISTRY FAILURE VISIBILITY: the registry build in
-//! `horizon_enchants` is a single point of failure -- one
+//! `velors_enchants` is a single point of failure -- one
 //! malformed definition makes `with_entries` fail and every
-//! Horizon magnitude then reads 0. That path logs ONCE to
+//! Velors magnitude then reads 0. That path logs ONCE to
 //! stderr with the reason (build error / empty result, entry
 //! count) and validates every expected effect definition
 //! against the built registry, logging each missing
@@ -388,8 +388,8 @@
 //! log is the only runtime signal -- grep stderr for
 //! `gameplay: enchant registry`. Per-effect, a missing
 //! definition no longer masks silently either:
-//! `horizon_effect_entry`, `horizon_enchant_value` and
-//! `horizon_attribute_add` log once per (enchant, component /
+//! `velors_effect_entry`, `velors_enchant_value` and
+//! `velors_attribute_add` log once per (enchant, component /
 //! attribute) with the reason (enchant absent vs component
 //! absent/empty vs attribute definition absent) before the
 //! caller-side `unwrap_or(0.0)` degradation, and mending's
@@ -406,7 +406,7 @@
 //! this, only the dead worn/bane surfaces read namespaced
 //! (NBT-sourced) lists, while the live level/id/applicable paths
 //! exact-matched and read them as absent. Sweeping Edge is the
-//! one Java-only enchant in the table: it stays in the Horizon
+//! one Java-only enchant in the table: it stays in the Velors
 //! registry (identity/cost, so a grandfathered stack still
 //! grindstones for XP) but is applicable to nothing on Bedrock
 //! -- no sword, no book, no provider/anvil/apply path may mint
@@ -505,7 +505,7 @@ pub fn entity_place_item(item_name: &str) -> Option<String> {
         "item_frame" => "item_frame",
         "glow_item_frame" => "glow_item_frame",
         "end_crystal" => "end_crystal",
-        // Minecart variants are parsed by Horizon's
+        // Minecart variants are parsed by Velors's
         // `minecarts::CartKind::from_id` in the fallback arm
         // below (same pattern as boats); the Bedrock boundary
         // there rejects the Java-only furnace cart and the
@@ -515,29 +515,29 @@ pub fn entity_place_item(item_name: &str) -> Option<String> {
         // Chest boats/rafts keep their chest (entity chest_boat);
         // plain boats/rafts -> boat. Wood variant rides in
         // Mob::motive for the drop item. Per-wood ids are parsed
-        // by Horizon's `boats::any_boat_wood` (wood + chest flag);
-        // this file's boundary is Bedrock short names, Horizon's
+        // by Velors's `boats::any_boat_wood` (wood + chest flag);
+        // this file's boundary is Bedrock short names, Velors's
         // parser wants the `minecraft:` id, so re-namespace.
         // The legacy generic boat/raft/chest_boat/chest_raft
-        // carry the wood in aux/meta: Horizon reads them as
+        // carry the wood in aux/meta: Velors reads them as
         // no-wood (or wood "chest"), so they stay explicit arms
-        // BEFORE the Horizon arm. Empty wood (`_boat`,
-        // `_chest_raft`, ...) is not a boat item: Horizon
+        // BEFORE the Velors arm. Empty wood (`_boat`,
+        // `_chest_raft`, ...) is not a boat item: Velors
         // suffix-strips to "" and would accept, so the boundary
         // rejects it (the same guard `any_boat_wood` now applies).
         "boat" | "raft" => "boat",
         "chest_boat" | "chest_raft" => "chest_boat",
         _ => {
-            // Horizon cart-kind parse; entity id is Horizon's
+            // Velors cart-kind parse; entity id is Velors's
             // own `CartKind::id`, short-named at the boundary.
-            // Furnace (Java-only) and Spawner (no item, Horizon
+            // Furnace (Java-only) and Spawner (no item, Velors
             // doc: only /summon makes one) stay dead here.
-            // One namespaced id shared by both Horizon parses:
+            // One namespaced id shared by both Velors parses:
             // when the caller already passed exactly
             // `minecraft:{short}` (the registry/server spelling)
             // borrow it instead of allocating; bare or
             // other-namespace spellings allocate once, not once
-            // per parse. The string handed to Horizon is
+            // per parse. The string handed to Velors is
             // byte-identical either way.
             let namespaced: std::borrow::Cow<'_, str> =
                 match item_name.strip_prefix("minecraft:") {
@@ -549,17 +549,17 @@ pub fn entity_place_item(item_name: &str) -> Option<String> {
                     ),
                 };
             if let Some(kind) =
-                horizon_gameplay::minecarts::CartKind::from_id(
+                velors_gameplay::minecarts::CartKind::from_id(
                     &namespaced,
                 )
             {
-                use horizon_gameplay::minecarts::CartKind;
+                use velors_gameplay::minecarts::CartKind;
                 return match kind {
                     CartKind::Furnace | CartKind::Spawner => None,
                     _ => Some(short_name(kind.id()).to_string()),
                 };
             }
-            match horizon_gameplay::boats::any_boat_wood(
+            match velors_gameplay::boats::any_boat_wood(
                 &namespaced,
             ) {
                 Some((wood, true)) if !wood.is_empty() => "chest_boat",
@@ -675,21 +675,21 @@ pub fn audit_item_classes() -> (usize, Vec<(ItemUse, usize)>) {
 // Weapons, armor, damage math (vanilla formulas)
 // ---------------------------------------------------------------------------
 
-/// Bedrock melee damage (total, fist = 1): Horizon's
-/// `horizon_items::items::bedrock_weapon_damage` owns the table
+/// Bedrock melee damage (total, fist = 1): Velors's
+/// `velors_items::items::bedrock_weapon_damage` owns the table
 /// (Bedrock-harmonized; the local table here and the subset copy in
 /// `entities::weapon_damage` are deleted, so player-side and
 /// mob-side damage agree, trident 9 included).
 pub fn weapon_damage(item_name: &str) -> Option<f64> {
-    horizon_items::items::bedrock_weapon_damage(item_name)
+    velors_items::items::bedrock_weapon_damage(item_name)
 }
 
 pub fn armor_toughness(item_name: &str) -> f64 {
     let short = short_name(item_name);
     // Diamond 2/piece, netherite 3/piece, others 0. Same values in
-    // Java and Bedrock; kept as data because no Horizon item
+    // Java and Bedrock; kept as data because no Velors item
     // catalog is loaded to read the attribute from (see
-    // `weapon_damage`). The reduction math itself is Horizon's
+    // `weapon_damage`). The reduction math itself is Velors's
     // `damage_reduction` chain in `damage_after_armor`.
     // The material prefix alone carries no toughness: only a real
     // armor piece of that material does (same gate as
@@ -713,12 +713,12 @@ pub fn armor_toughness(item_name: &str) -> f64 {
 
 /// Vanilla armor reduction, then Resistance, then enchantment
 /// protection factor (EPF, capped 20, 4%/point) -- computed by
-/// Horizon directly through the single plain-data owner
-/// (`horizon_world::damage_reduction::plain_after_reduction`,
+/// Velors directly through the single plain-data owner
+/// (`velors_world::damage_reduction::plain_after_reduction`,
 /// running the copied `after_armor` + `after_magic`). This is the
 /// live path: `server.rs` damage_player and
 /// `inventory::Inventory::damage_after_armor` both call here.
-/// Armor points are Bedrock-clamped to 0..=20 first (Horizon's
+/// Armor points are Bedrock-clamped to 0..=20 first (Velors's
 /// protection clamp alone would let >20 points raise the floor).
 /// The rest of the boundary is sanitized the same way the
 /// ghost-level floor sanitizes enchants: a non-positive or NaN
@@ -726,7 +726,7 @@ pub fn armor_toughness(item_name: &str) -> f64 {
 /// live health path), non-finite or negative toughness reads 0,
 /// and negative EPF / Resistance levels are ghosts that read 0
 /// instead of amplifying the hit past its raw amount. EPF also
-/// clamps at the vanilla 20 cap Horizon's magic step applies,
+/// clamps at the vanilla 20 cap Velors's magic step applies,
 /// so the clamp cannot change a sane hit. A finite positive
 /// amount (however large, e.g. /kill) is unchanged.
 pub fn damage_after_armor(
@@ -739,9 +739,9 @@ pub fn damage_after_armor(
     if !(amount > 0.0) {
         return 0.0;
     }
-    horizon_world::damage_reduction::plain_after_reduction(
+    velors_world::damage_reduction::plain_after_reduction(
         amount,
-        horizon_world::damage_reduction::PlainDamageInputs {
+        velors_world::damage_reduction::PlainDamageInputs {
             armor_points: armor_points.clamp(0, 20),
             toughness: if toughness.is_finite() {
                 toughness.max(0.0)
@@ -755,8 +755,8 @@ pub fn damage_after_armor(
     )
 }
 
-/// Same Horizon chain in f32, for callers that already hold f32.
-pub fn damage_after_armor_horizon(
+/// Same Velors chain in f32, for callers that already hold f32.
+pub fn damage_after_armor_velors(
     amount: f32,
     armor_points: i32,
     toughness: f32,
@@ -801,7 +801,7 @@ pub const ENCHANTMENTS: &[(&str, i32, Option<i32>)] = &[
 
 /// Canonical (stored) enchant identity. The two curses are
 /// the only enchants whose name differs by edition: Bedrock
-/// ids are `binding` / `vanishing`, Java/Horizon ids are
+/// ids are `binding` / `vanishing`, Java/Velors ids are
 /// `binding_curse` / `vanishing_curse`, and this server
 /// stores `curse_of_binding` / `curse_of_vanishing`. All
 /// three spellings (bare or namespaced) are ONE enchant on
@@ -819,13 +819,13 @@ fn canonical_enchant_name(name: &str) -> &str {
 }
 
 pub fn enchant_max_level(name: &str) -> Option<i32> {
-    horizon_enchants()
+    velors_enchants()
         .get(&format!("minecraft:{}", canonical_enchant_name(name)))
         .map(|e| e.max_level as i32)
 }
 
 /// Is this a known enchant? Answered from the static
-/// `ENCHANTMENTS` table, NOT the Horizon registry: the registry
+/// `ENCHANTMENTS` table, NOT the Velors registry: the registry
 /// is seeded from exactly this table (`ENCHANT_TABLE_DATA` +
 /// sweeping_edge == `ENCHANTMENTS`, set-equal), so the answer is
 /// identical, and this stays safe to call from inside the
@@ -847,8 +847,8 @@ pub fn enchant_id(name: &str) -> Option<i32> {
 }
 
 /// Mutually exclusive groups (vanilla). This table only *seeds*
-/// the Horizon registry's `exclusive_set`s; the live check is
-/// Horizon's `Enchantments::compatible` (see `enchants_conflict`).
+/// the Velors registry's `exclusive_set`s; the live check is
+/// Velors's `Enchantments::compatible` (see `enchants_conflict`).
 const ENCHANT_CONFLICT_GROUPS: &[&[&str]] = &[
     &["protection", "fire_protection", "blast_protection", "projectile_protection"],
     &["sharpness", "smite", "bane_of_arthropods", "density", "breach"],
@@ -860,14 +860,14 @@ const ENCHANT_CONFLICT_GROUPS: &[&[&str]] = &[
     &["channeling", "riptide"],
 ];
 
-/// Horizon `Enchantment.areCompatible`, negated (same enchant is
+/// Velors `Enchantment.areCompatible`, negated (same enchant is
 /// never a conflict; unknown names conflict with nothing).
 pub fn enchants_conflict(a: &str, b: &str) -> bool {
     // Identity is the short name: `minecraft:sharpness` never
     // conflicts with `sharpness` (the raw `a != b` let the same
     // enchant conflict with itself across name forms).
     canonical_enchant_name(a) != canonical_enchant_name(b)
-        && !horizon_enchants().compatible(
+        && !velors_enchants().compatible(
             &format!("minecraft:{}", canonical_enchant_name(a)),
             &format!("minecraft:{}", canonical_enchant_name(b)),
         )
@@ -888,7 +888,7 @@ pub fn enchant_applicable(enchant: &str, item_name: &str) -> bool {
     }
     let short = short_name(item_name);
     if short == "enchanted_book" || short == "book" {
-        // Static table, not `enchant_max_level`: `horizon_enchants`
+        // Static table, not `enchant_max_level`: `velors_enchants`
         // calls this over every registered item (book included)
         // from inside its `OnceLock` initializer, so a
         // registry-backed check here deadlocked first use.
@@ -913,7 +913,7 @@ pub fn enchant_applicable(enchant: &str, item_name: &str) -> bool {
     let boots = matches!(armor, Some((3, _)));
     let leggings = matches!(armor, Some((2, _)));
     // Lock order (2026-12-17 full-suite deadlock): this fn is
-    // an init-path helper -- `horizon_enchants` calls it over
+    // an init-path helper -- `velors_enchants` calls it over
     // every registered item from inside its own `OnceLock`
     // initializer, so it must wait on NO other `OnceLock`.
     // `items::item_max_durability` reads the live
@@ -923,7 +923,7 @@ pub fn enchant_applicable(enchant: &str, item_name: &str) -> bool {
     // behind, and with the catalog's own re-entry hung
     // with, every catalog toucher in the suite. The
     // catalog prototype's max damage is itself projected
-    // from the catalog-free table (`horizon_item_definition`
+    // from the catalog-free table (`velors_item_definition`
     // -> `item_max_durability_catalog_free`: shape-gated
     // `inventory::max_durability` plus the Bedrock-only
     // sparkler/glow_stick 100s the inventory table lacks),
@@ -956,7 +956,7 @@ pub fn enchant_applicable(enchant: &str, item_name: &str) -> bool {
         "protection" | "fire_protection" | "blast_protection"
         | "projectile_protection" | "thorns" => is_armor,
         // BH-lane13: binding also supported on elytra / carved
-        // pumpkin / mob heads (Horizon supported_items). The
+        // pumpkin / mob heads (Velors supported_items). The
         // jack o'lantern takes binding too -- vanilla's only
         // binding target that cannot be equipped. Bedrock's
         // canonical item id for it is `lit_pumpkin` (item_table
@@ -1219,7 +1219,7 @@ pub fn combine_enchants(base: &EnchantList, add: &EnchantList) -> (EnchantList, 
 }
 
 /// Log a registry/effect failure to stderr ONCE per `key`, with
-/// the reason. Every Horizon magnitude in this file degrades to
+/// the reason. Every Velors magnitude in this file degrades to
 /// 0 when its definition is missing (empty registry, renamed
 /// component, malformed entry); without this, that degradation
 /// is indistinguishable from a legitimate 0 at runtime. Keys
@@ -1239,17 +1239,17 @@ fn log_registry_once(key: &str, reason: String) {
     if first {
         eprintln!(
             "gameplay: enchant registry: {reason}; \
-             the affected Horizon magnitude reads 0");
+             the affected Velors magnitude reads 0");
     }
 }
 
 /// Why `name`'s `component` effect cannot be evaluated, or None
 /// when the definition is present and non-empty. Shared by the
 /// value/effect-entry paths so both log the same reason; the
-/// attribute path has its own shape (see `horizon_attribute_add`).
+/// attribute path has its own shape (see `velors_attribute_add`).
 fn missing_effect_reason(name: &str, component: &str) -> Option<String> {
     let id = format!("minecraft:{}", name);
-    let Some(entry) = horizon_enchants().get(&id) else {
+    let Some(entry) = velors_enchants().get(&id) else {
         return Some(format!(
             "enchant {id} is absent from the registry \
              (wanted component {component})"));
@@ -1269,13 +1269,13 @@ fn missing_effect_reason(name: &str, component: &str) -> Option<String> {
     }
 }
 
-/// One enchant's value-effect magnitude, evaluated by Horizon
+/// One enchant's value-effect magnitude, evaluated by Velors
 /// (`Enchantments::modify_value_with` over the effect definitions
-/// in `horizon_enchants`). Level <= 0 contributes nothing (the
+/// in `velors_enchants`). Level <= 0 contributes nothing (the
 /// linear effect at level 0 would read base-per, not vanilla 0).
 /// A missing definition reads 0 but logs once with the reason
 /// (see `log_registry_once`) instead of masking as a real 0.
-fn horizon_enchant_value(name: &str, level: i32, component: &str) -> f64 {
+fn velors_enchant_value(name: &str, level: i32, component: &str) -> f64 {
     if level <= 0 {
         return 0.0;
     }
@@ -1283,9 +1283,9 @@ fn horizon_enchant_value(name: &str, level: i32, component: &str) -> f64 {
         log_registry_once(&format!("{name}/{component}"), reason);
         return 0.0;
     }
-    let ctx = horizon_items::enchant::EffectContext::default();
-    let mut random = horizon_core::random::LegacyRandom::new(0);
-    f64::from(horizon_enchants().modify_value_with(
+    let ctx = velors_items::enchant::EffectContext::default();
+    let mut random = velors_core::random::LegacyRandom::new(0);
+    f64::from(velors_enchants().modify_value_with(
         &format!("minecraft:{}", name),
         level as u32,
         component,
@@ -1297,32 +1297,32 @@ fn horizon_enchant_value(name: &str, level: i32, component: &str) -> f64 {
 
 /// EPF contributed by one armor piece's enchants for a damage kind
 /// ("fire" | "blast" | "projectile" | "fall" | "fireball" |
-/// other). Magnitudes are Horizon `minecraft:damage_protection`
+/// other). Magnitudes are Velors `minecraft:damage_protection`
 /// effects; which kind admits which enchant is the Bedrock
 /// boundary gate. "fireball" admits Fire + Projectile
 /// Protection on top of Protection (counted once), matching
 /// inventory `protection_epf_total`'s kind table.
 pub fn protection_epf(list: &EnchantList, kind: &str) -> i32 {
     let component = "minecraft:damage_protection";
-    let mut epf = horizon_enchant_value(
+    let mut epf = velors_enchant_value(
         "protection", enchant_level(list, "protection"), component);
     epf += match kind {
-        "fire" | "lava" | "on_fire" | "in_fire" => horizon_enchant_value(
+        "fire" | "lava" | "on_fire" | "in_fire" => velors_enchant_value(
             "fire_protection",
             enchant_level(list, "fire_protection"), component),
-        "explosion" | "blast" => horizon_enchant_value(
+        "explosion" | "blast" => velors_enchant_value(
             "blast_protection",
             enchant_level(list, "blast_protection"), component),
-        "projectile" | "arrow" => horizon_enchant_value(
+        "projectile" | "arrow" => velors_enchant_value(
             "projectile_protection",
             enchant_level(list, "projectile_protection"), component),
-        "fall" => horizon_enchant_value(
+        "fall" => velors_enchant_value(
             "feather_falling",
             enchant_level(list, "feather_falling"), component),
-        "fireball" => horizon_enchant_value(
+        "fireball" => velors_enchant_value(
             "fire_protection",
             enchant_level(list, "fire_protection"), component)
-            + horizon_enchant_value(
+            + velors_enchant_value(
                 "projectile_protection",
                 enchant_level(list, "projectile_protection"),
                 component),
@@ -1332,7 +1332,7 @@ pub fn protection_epf(list: &EnchantList, kind: &str) -> i32 {
 }
 
 /// Total EPF over every worn piece for one damage kind, capped
-/// at the vanilla 20 (the cap `damage_after_armor`'s Horizon
+/// at the vanilla 20 (the cap `damage_after_armor`'s Velors
 /// magic step also applies, so capping here cannot change the
 /// dealt damage; it keeps the reported total honest).
 ///
@@ -1342,9 +1342,9 @@ pub fn protection_epf(list: &EnchantList, kind: &str) -> i32 {
 /// = 0) at the call site -- this fn takes the normalised kind
 /// and treats unknown kinds as generic, like
 /// `protection_epf`. The inventory inline per-level factor
-/// duplicate is deleted; magnitudes are Horizon
+/// duplicate is deleted; magnitudes are Velors
 /// `minecraft:damage_protection` effects evaluated in
-/// `horizon_items::enchant` (`modify_value_with`).
+/// `velors_items::enchant` (`modify_value_with`).
 pub fn armor_epf_total(pieces: &[EnchantList], kind: &str) -> i32 {
     // Saturating: a grandfathered absurd level saturates
     // `protection_epf`'s cast, and summing saturated pieces
@@ -1356,9 +1356,9 @@ pub fn armor_epf_total(pieces: &[EnchantList], kind: &str) -> i32 {
 }
 
 /// Smite/Bane target class for a mob short name, answered by
-/// Horizon's entity-type tags (`minecraft:sensitive_to_smite` /
+/// Velors's entity-type tags (`minecraft:sensitive_to_smite` /
 /// `minecraft:sensitive_to_bane_of_arthropods` in the
-/// `horizon_enchants` registry, the same tags vanilla's
+/// `velors_enchants` registry, the same tags vanilla's
 /// Smite/Bane `entity_properties` requirements name) instead of
 /// a local match table. Membership is seeded Bedrock-harmonised
 /// in the registry initializer (and seeded even if the enchant
@@ -1368,7 +1368,7 @@ pub fn armor_epf_total(pieces: &[EnchantList], kind: &str) -> i32 {
 /// bonus, instant-health/poison undead rules.
 pub fn mob_target_class(short: &str) -> &'static str {
     let entity = format!("minecraft:{}", short_name(short));
-    let reg = horizon_enchants();
+    let reg = velors_enchants();
     if reg.entity_tags.get("minecraft:sensitive_to_smite")
         .is_some_and(|t| t.contains(&entity))
     {
@@ -1384,15 +1384,15 @@ pub fn mob_target_class(short: &str) -> &'static str {
 }
 
 /// Extra melee damage from weapon enchants. `target_class`:
-/// "undead" | "arthropod" | other. Magnitudes are Horizon
+/// "undead" | "arthropod" | other. Magnitudes are Velors
 /// `minecraft:damage` effects; the target-class gate is
-/// `mob_target_class` (Horizon sensitive-to entity tags,
+/// `mob_target_class` (Velors sensitive-to entity tags,
 /// resolved by the caller from the victim), so no entity
-/// predicate is fed to Horizon here.
+/// predicate is fed to Velors here.
 pub fn enchant_melee_bonus(list: &EnchantList, target_class: &str) -> f64 {
-    // One Horizon evaluation over the gated levels
+    // One Velors evaluation over the gated levels
     // (`Enchantments::modify_damage`, custom nodes included);
-    // the per-enchant `horizon_enchant_value` loop this
+    // the per-enchant `velors_enchant_value` loop this
     // replaced is deleted, not kept as a second owner.
     // Level <= 0 is excluded (the linear effect at level 0
     // would read base-per, not vanilla 0), and a missing
@@ -1421,9 +1421,9 @@ pub fn enchant_melee_bonus(list: &EnchantList, target_class: &str) -> f64 {
             level as u32,
         ));
     }
-    let ctx = horizon_items::enchant::EffectContext::default();
-    let mut random = horizon_core::random::LegacyRandom::new(0);
-    f64::from(horizon_enchants().modify_damage(
+    let ctx = velors_items::enchant::EffectContext::default();
+    let mut random = velors_core::random::LegacyRandom::new(0);
+    f64::from(velors_enchants().modify_damage(
         &levels, &ctx, &mut random, 0.0,
         // No production seam registers custom damage effects
         // (`register_damage_effects` is test-only), so a
@@ -1433,7 +1433,7 @@ pub fn enchant_melee_bonus(list: &EnchantList, target_class: &str) -> f64 {
     ))
 }
 
-/// Fire Aspect ignite ticks for a weapon's enchants, Horizon
+/// Fire Aspect ignite ticks for a weapon's enchants, Velors
 /// `Enchantments::ignite_seconds` over the `minecraft:post_attack`
 /// ignite effect in the registry (4 s per level), in ticks.
 fn fire_aspect_ticks(enchants: &EnchantList) -> i64 {
@@ -1443,15 +1443,15 @@ fn fire_aspect_ticks(enchants: &EnchantList) -> i64 {
     }
     let held = [(std::sync::Arc::from("minecraft:fire_aspect"),
         level as u32)];
-    let ctx = horizon_items::enchant::EffectContext::default();
-    let mut random = horizon_core::random::LegacyRandom::new(0);
-    let seconds = horizon_enchants().ignite_seconds(
+    let ctx = velors_items::enchant::EffectContext::default();
+    let mut random = velors_core::random::LegacyRandom::new(0);
+    let seconds = velors_enchants().ignite_seconds(
         &held, &ctx, &mut random);
     (f64::from(seconds) * 20.0).round() as i64
 }
 
 /// One registry effect's raw JSON (`effects[component][0]`), for
-/// the wave-2 magnitudes Horizon evaluates from the definition
+/// the wave-2 magnitudes Velors evaluates from the definition
 /// itself (`level_value` / `apply_value_effect`) rather than from
 /// a value-effect component loop. None (missing enchant /
 /// component / empty list) logs once with the reason before the
@@ -1461,17 +1461,17 @@ fn fire_aspect_ticks(enchants: &EnchantList) -> i64 {
 /// a legitimate 0 any more.
 ///
 /// Borrowed, never cloned: the registry is `&'static`
-/// (`horizon_enchants`' `OnceLock`) and every caller only
+/// (`velors_enchants`' `OnceLock`) and every caller only
 /// reads fields out of the entry, so the old `.cloned()`
 /// deep-copied the whole effect JSON (nested maps/strings)
 /// on every call -- including the live durability, thorns,
 /// frost-walker and looting paths -- for a value that was
 /// dropped at the end of the same expression.
-fn horizon_effect_entry(
+fn velors_effect_entry(
     name: &str,
     component: &str,
 ) -> Option<&'static serde_json::Value> {
-    let entry = horizon_enchants()
+    let entry = velors_enchants()
         .get(&format!("minecraft:{}", name))
         .and_then(|e| e.effects[component].as_array())
         .and_then(|list| list.first());
@@ -1486,10 +1486,10 @@ fn horizon_effect_entry(
 }
 
 /// `minecraft:attributes` add_value total one enchant level
-/// contributes to `attribute`, evaluated by Horizon
+/// contributes to `attribute`, evaluated by Velors
 /// (`Enchantments::attribute_add` over a stack carrying just that
 /// enchant; the carrier item only needs to be a real stack).
-fn horizon_attribute_add(
+fn velors_attribute_add(
     name: &str,
     level: i32,
     attribute: &str,
@@ -1497,19 +1497,19 @@ fn horizon_attribute_add(
     if level <= 0 {
         return 0.0;
     }
-    // A missing attribute definition evaluates to 0 in Horizon,
+    // A missing attribute definition evaluates to 0 in Velors,
     // indistinguishable from a real 0 addition; log once with
     // the reason (enchant absent vs no minecraft:attributes
     // entry for this attribute) before degrading.
     let id = format!("minecraft:{}", name);
-    let defined = horizon_enchants().get(&id).is_some_and(|e| {
+    let defined = velors_enchants().get(&id).is_some_and(|e| {
         e.effects["minecraft:attributes"].as_array()
             .is_some_and(|list| list.iter().any(|effect| {
                 effect["attribute"].as_str() == Some(attribute)
             }))
     });
     if !defined {
-        let reason = if horizon_enchants().get(&id).is_none() {
+        let reason = if velors_enchants().get(&id).is_none() {
             format!(
                 "enchant {id} is absent from the registry \
                  (wanted attribute {attribute})")
@@ -1521,29 +1521,29 @@ fn horizon_attribute_add(
         log_registry_once(&format!("{name}/attributes/{attribute}"), reason);
         return 0.0;
     }
-    let mut stack = horizon_items::items::ItemStack::new(
+    let mut stack = velors_items::items::ItemStack::new(
         "minecraft:diamond_pickaxe", 1);
     stack.enchant(&format!("minecraft:{}", name), level as u32);
-    // Horizon evaluates in f32 (vanilla); snap to micro-units at
+    // Velors evaluates in f32 (vanilla); snap to micro-units at
     // the Bedrock boundary so decimal magnitudes (Soul Speed
     // 0.06, Aqua Affinity 0.8) read exact instead of f32 residue.
     // Integer magnitudes (Efficiency, Knockback) are unaffected.
     // Fraction magnitudes are NOT exact under this snap (Depth
     // Strider level/3 reads 0.333333 at I); those go through
-    // `horizon_attribute_add_f64` instead.
-    let total = horizon_enchants()
+    // `velors_attribute_add_f64` instead.
+    let total = velors_enchants()
         .attribute_add(Some(&stack), attribute);
     (total * 1e6).round() / 1e6
 }
 
-/// `horizon_attribute_add` with the registry amount evaluated
+/// `velors_attribute_add` with the registry amount evaluated
 /// in f64 by the enchantment owner
 /// (`Enchantments::attribute_add_f64`): sum of the `add_value`
 /// amounts one enchant level contributes to `attribute`.
 /// None when the enchant/attribute definition is absent or an
 /// amount shape is unsupported -- the caller falls back to
-/// `horizon_attribute_add`, which logs the missing definition.
-fn horizon_attribute_add_f64(
+/// `velors_attribute_add`, which logs the missing definition.
+fn velors_attribute_add_f64(
     name: &str,
     level: i32,
     attribute: &str,
@@ -1551,22 +1551,22 @@ fn horizon_attribute_add_f64(
     if level <= 0 {
         return Some(0.0);
     }
-    let mut stack = horizon_items::items::ItemStack::new(
+    let mut stack = velors_items::items::ItemStack::new(
         "minecraft:diamond_pickaxe", 1);
     stack.enchant(
         &format!("minecraft:{}", canonical_enchant_name(name)),
         level as u32);
-    horizon_enchants().attribute_add_f64(Some(&stack), attribute)
+    velors_enchants().attribute_add_f64(Some(&stack), attribute)
 }
 
 /// A carrier stack carrying exactly `list`'s enchants (namespaced
-/// or bare names, level <= 0 dropped), for Horizon component
+/// or bare names, level <= 0 dropped), for Velors component
 /// queries (`prevents_armor_change`, `has_component`) over the
 /// registry effect definitions.
 fn enchant_stack(
     list: &EnchantList,
-) -> horizon_items::items::ItemStack {
-    let mut stack = horizon_items::items::ItemStack::new(
+) -> velors_items::items::ItemStack {
+    let mut stack = velors_items::items::ItemStack::new(
         "minecraft:diamond_chestplate", 1);
     for (name, level) in list {
         if *level > 0 {
@@ -1579,7 +1579,7 @@ fn enchant_stack(
 }
 
 /// Unbreaking: probability a durability point is actually consumed.
-/// The remove chance is Horizon's `level_value` over the registry's
+/// The remove chance is Velors's `level_value` over the registry's
 /// vanilla `minecraft:item_damage` remove_binomial fraction
 /// (level/(level+1)); consume = 1 - remove. Armor keeps the
 /// Bedrock 60% floor: 0.6 + 0.4 * tool consume chance. Cached
@@ -1593,7 +1593,7 @@ fn enchant_stack(
 /// fills); higher (command-granted) levels evaluate directly,
 /// as in `efficiency_bonus` below. The armor row is derived
 /// from the tool row with the same 0.6 + 0.4 * tool formula,
-/// so filling the cache costs 16 Horizon evaluations, not 32,
+/// so filling the cache costs 16 Velors evaluations, not 32,
 /// and both rows stay bit-identical to the uncached form.
 pub fn durability_consume_chance(unbreaking_level: i32, is_armor: bool) -> f64 {
     if unbreaking_level <= 0 {
@@ -1624,8 +1624,8 @@ fn durability_consume_chance_uncached(
     if unbreaking_level <= 0 {
         return 1.0;
     }
-    let remove = horizon_effect_entry("unbreaking", "minecraft:item_damage")
-        .map(|e| f64::from(horizon_items::enchant::level_value(
+    let remove = velors_effect_entry("unbreaking", "minecraft:item_damage")
+        .map(|e| f64::from(velors_items::enchant::level_value(
             &e["effect"]["chance"], unbreaking_level as u32)))
         .unwrap_or(0.0);
     let tool = 1.0 - remove;
@@ -1636,11 +1636,11 @@ fn durability_consume_chance_uncached(
     }
 }
 
-/// Efficiency dig-speed bonus: Horizon `attribute_add` of the
+/// Efficiency dig-speed bonus: Velors `attribute_add` of the
 /// registry's vanilla `minecraft:mining_efficiency` attribute
 /// effect (levels_squared + 1; level 0 contributes nothing, the
 /// squared form would read 1). Cached for levels 0..=16 -- this
-/// is on the mining path -- computed by Horizon once; higher
+/// is on the mining path -- computed by Velors once; higher
 /// (command-granted) levels evaluate directly.
 pub fn efficiency_bonus(level: i32) -> f64 {
     if level <= 0 {
@@ -1651,7 +1651,7 @@ pub fn efficiency_bonus(level: i32) -> f64 {
     let cache = CACHE.get_or_init(|| {
         let mut table = [0.0; 17];
         for (lvl, slot) in table.iter_mut().enumerate().skip(1) {
-            *slot = horizon_attribute_add(
+            *slot = velors_attribute_add(
                 "efficiency", lvl as i32,
                 "minecraft:mining_efficiency");
         }
@@ -1659,7 +1659,7 @@ pub fn efficiency_bonus(level: i32) -> f64 {
     });
     match cache.get(level as usize) {
         Some(&bonus) => bonus,
-        None => horizon_attribute_add(
+        None => velors_attribute_add(
             "efficiency", level, "minecraft:mining_efficiency"),
     }
 }
@@ -1671,7 +1671,7 @@ pub fn efficiency_bonus(level: i32) -> f64 {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AttackResult {
     pub damage: f64,
-    /// Horizontal knockback strength (velocity magnitude).
+    /// Velorstal knockback strength (velocity magnitude).
     pub knockback: f64,
     pub fire_ticks: i64,
     pub critical: bool,
@@ -1679,22 +1679,22 @@ pub struct AttackResult {
 
 /// Strength (+3/level) / Weakness (-4/level) attack-damage
 /// modifier (`level` is the effect level, 0 = absent), evaluated
-/// by Horizon's stored effect-attribute dispatch.
+/// by Velors's stored effect-attribute dispatch.
 fn effect_attack_modifier(level: i32, strength: bool) -> f64 {
     // Single owner: stored_effect_attributes' Bedrock dispatch table.
     if strength {
-        horizon_world::stored_effect_attributes::bedrock_attack_damage_modifier(level, 0)
+        velors_world::stored_effect_attributes::bedrock_attack_damage_modifier(level, 0)
     } else {
-        horizon_world::stored_effect_attributes::bedrock_attack_damage_modifier(0, level)
+        velors_world::stored_effect_attributes::bedrock_attack_damage_modifier(0, level)
     }
 }
 
 /// Vanilla melee: weapon (Bedrock table above) + enchant bonus
-/// + strength/weakness (Horizon-evaluated), crit x1.5 (falling,
+/// + strength/weakness (Velors-evaluated), crit x1.5 (falling,
 /// not sprinting), damage floor 0.5, knockback 0.4 base + 0.5 per
-/// Knockback level (Horizon attribute total; the velocity scale
+/// Knockback level (Velors attribute total; the velocity scale
 /// is the Bedrock boundary), sprint adds one level. Fire Aspect
-/// ignite is Horizon-evaluated in `fire_aspect_ticks`.
+/// ignite is Velors-evaluated in `fire_aspect_ticks`.
 #[allow(clippy::too_many_arguments)]
 pub fn melee_attack(
     held_item: Option<&str>,
@@ -1713,11 +1713,11 @@ pub fn melee_attack(
     if critical {
         damage *= 1.5;
     }
-    // Knockback enchant magnitude is Horizon's attribute total
+    // Knockback enchant magnitude is Velors's attribute total
     // (attack_knockback, +1/level in the registry definition);
     // sprint adds one level and the 0.4 + 0.5/level velocity
     // scale is the Bedrock boundary conversion.
-    let kb_levels = horizon_attribute_add(
+    let kb_levels = velors_attribute_add(
         "knockback", enchant_level(enchants, "knockback"),
         "minecraft:attack_knockback")
         + sprinting as i32 as f64;
@@ -1753,12 +1753,12 @@ pub fn knockback_velocity(
     {
         return [0.0; 3];
     }
-    // Direction is Horizon-core geometry (`Vec3::horizontal` +
+    // Direction is Velors-core geometry (`Vec3::velorstal` +
     // `normalize`, zero-safe like vanilla); strength/resistance
     // scaling is the Bedrock boundary.
-    let dir = horizon_core::geometry::Vec3::new(
+    let dir = velors_core::geometry::Vec3::new(
         target[0] - from[0], target[1] - from[1], target[2] - from[2],
-    ).horizontal().normalize();
+    ).velorstal().normalize();
     if !dir.x.is_finite() || !dir.z.is_finite() {
         return [0.0; 3];
     }
@@ -1782,9 +1782,9 @@ pub fn can_attack_player(
     target_dead: bool,
     pvp_enabled: bool,
 ) -> bool {
-    // PvP dispatch itself is Horizon player_hurt's; reach and
+    // PvP dispatch itself is Velors player_hurt's; reach and
     // gamemode validation below are the Bedrock boundary.
-    if !horizon_world::player_hurt::bedrock_pvp_allows(
+    if !velors_world::player_hurt::bedrock_pvp_allows(
         true, false, pvp_enabled)
         || attacker_dead || target_dead
     {
@@ -1801,9 +1801,9 @@ pub fn can_attack_player(
     {
         return false;
     }
-    let d = horizon_core::geometry::Vec3::new(
+    let d = velors_core::geometry::Vec3::new(
         attacker_pos[0], attacker_pos[1], attacker_pos[2],
-    ).distance(horizon_core::geometry::Vec3::new(
+    ).distance(velors_core::geometry::Vec3::new(
         target_pos[0], target_pos[1], target_pos[2],
     ));
     d <= 4.5
@@ -1875,15 +1875,15 @@ pub fn armor_stand_placement(
 
 // ---------------------------------------------------------------------------
 // 0.7.1: enchanting table / anvil / grindstone. Slot costs are
-// Horizon's `enchantment_cost_with` (horizon-rust @ 350c892,
+// Velors's `enchantment_cost_with` (velors-rust @ 350c892,
 // LGPL-3.0-or-later; same formula both editions). Selection is
-// NOT Horizon's Java `select_with_value`/`available_results`:
+// NOT Velors's Java `select_with_value`/`available_results`:
 // Bedrock differs (uniform modified level, min-cost only,
 // incompatible draws skipped, 4/5 decay, books keep all picks,
 // axe damage enchants + thorns on any armor + mace
 // smite/bane/fire-aspect are table-primary) -- implemented by
 // `Enchantments::bedrock_select`/`bedrock_available_results` in
-// `crates/horizon-items/src/enchant.rs` (single owner; the local
+// `crates/velors-items/src/enchant.rs` (single owner; the local
 // candidate/selection duplicate is deleted), reached through the
 // thin `bedrock_select_enchants`/`available_enchants` wrappers
 // below. The
@@ -1895,7 +1895,7 @@ pub fn armor_stand_placement(
 // `enchant_table_costs` + `select_table_enchants` per slot.
 // Shelf counting is LIVE: server `bookshelf_power` calls
 // `count_enchant_bookshelves` (Bedrock both-heights,
-// next-to-shelf gap) with shelf identity from Horizon's
+// next-to-shelf gap) with shelf identity from Velors's
 // `Items::default_enchant_power`. Take handler: slot
 // gate/charge (`enchant_slot_allowed`/`enchant_slot_charge`)
 // are LIVE there; the input gate is not -- adopt
@@ -1935,15 +1935,15 @@ pub const ENCHANT_TABLE_DATA: &[(&str, i32, i32, i32, i32, bool)] = &[
 
 
 // ---------------------------------------------------------------------------
-// Horizon enchant registry, built once from the Bedrock tables
+// Velors enchant registry, built once from the Bedrock tables
 // above. No Java datapack ships in this repo, so the registry is
-// fed through Horizon's own `Enchantments::with_entries` (the
+// fed through Velors's own `Enchantments::with_entries` (the
 // registry-sync entry point) with vanilla/Bedrock definitions:
 // weight, min/max cost, anvil cost, exclusive sets, and explicit
 // supported/primary item lists derived from the Bedrock
 // `enchant_applicable` / `enchant_primary` rules over every
-// registered item. Tags/props are Horizon's public fields. Every
-// enchant query below is then a direct Horizon call on this
+// registered item. Tags/props are Velors's public fields. Every
+// enchant query below is then a direct Velors call on this
 // registry; the tables are data, not re-implemented logic.
 // ---------------------------------------------------------------------------
 
@@ -1962,9 +1962,9 @@ pub const ENCHANT_TABLE_DATA: &[(&str, i32, i32, i32, i32, bool)] = &[
 /// 2026-12-17 full-suite deadlock's ENCH -> CATALOG edge)
 /// inside this initializer makes every enchant toucher
 /// queue behind that build while holding this lock.
-fn horizon_enchants() -> &'static horizon_items::enchant::Enchantments {
+fn velors_enchants() -> &'static velors_items::enchant::Enchantments {
     static REGISTRY: std::sync::OnceLock<
-        horizon_items::enchant::Enchantments,
+        velors_items::enchant::Enchantments,
     > = std::sync::OnceLock::new();
     REGISTRY.get_or_init(|| {
         let items: Vec<&str> = registry()
@@ -2026,7 +2026,7 @@ fn horizon_enchants() -> &'static horizon_items::enchant::Enchantments {
                 "exclusive_set": exclusive,
             });
             // Live combat effect definitions (vanilla values, both
-            // editions): evaluated by Horizon in protection_epf /
+            // editions): evaluated by Velors in protection_epf /
             // enchant_melee_bonus / fire_aspect_ticks above and in
             // the wave-2 efficiency/knockback/looting/unbreaking/
             // thorns magnitudes. The kind/target-class gates stay
@@ -2065,7 +2065,7 @@ fn horizon_enchants() -> &'static horizon_items::enchant::Enchantments {
                 // Bane also applies Slowness IV for 1.0-1.5 s to
                 // arthropods; the target-class gate stays at the
                 // Bedrock boundary (`bane_slowness_ticks`), so no
-                // entity predicate is fed to Horizon.
+                // entity predicate is fed to Velors.
                 "bane_of_arthropods" => def["effects"] =
                     serde_json::json!({
                         "minecraft:damage": linear(2.5, 2.5),
@@ -2091,7 +2091,7 @@ fn horizon_enchants() -> &'static horizon_items::enchant::Enchantments {
                     serde_json::json!(
                         {"minecraft:prevent_armor_change": {}}),
                 // Wave 2: remaining combat/looting/efficiency
-                // magnitudes, vanilla-shaped definitions Horizon
+                // magnitudes, vanilla-shaped definitions Velors
                 // evaluates in efficiency_bonus / melee_attack /
                 // looting_* / durability_consume_chance /
                 // thorns_trigger.
@@ -2152,7 +2152,7 @@ fn horizon_enchants() -> &'static horizon_items::enchant::Enchantments {
                 // module header). Values are the Bedrock/live
                 // ones where editions differ (Soul Speed
                 // 0.04+0.01/level is what player movement already
-                // consumed); Horizon evaluates, conversions stay
+                // consumed); Velors evaluates, conversions stay
                 // at the boundary functions below.
                 "respiration" => def["effects"] = attribute(
                     "minecraft:oxygen_bonus",
@@ -2203,13 +2203,13 @@ fn horizon_enchants() -> &'static horizon_items::enchant::Enchantments {
         let refs: Vec<(&str, &serde_json::Value)> = entries.iter()
             .map(|(id, v)| (id.as_str(), v)).collect();
         // One malformed definition fails the whole registry and
-        // every Horizon magnitude then reads 0; log it ONCE with
+        // every Velors magnitude then reads 0; log it ONCE with
         // the reason instead of degrading silently (behaviour
         // unchanged: empty default). The initializer runs once
         // (OnceLock), so each branch below is already once-only;
         // the old code double-logged Ok(None) + empty-list.
         let entry_count = refs.len();
-        let mut reg = match horizon_items::enchant::Enchantments::default()
+        let mut reg = match velors_items::enchant::Enchantments::default()
             .with_entries(refs)
         {
             Ok(Some(reg)) if !reg.list.is_empty() => reg,
@@ -2217,34 +2217,34 @@ fn horizon_enchants() -> &'static horizon_items::enchant::Enchantments {
                 eprintln!(
                     "gameplay: enchant registry: with_entries \
                      accepted {entry_count} definitions but \
-                     built an empty registry; all Horizon \
+                     built an empty registry; all Velors \
                      enchant magnitudes will read 0");
-                horizon_items::enchant::Enchantments::default()
+                velors_items::enchant::Enchantments::default()
             }
             Ok(None) => {
                 eprintln!(
                     "gameplay: enchant registry: with_entries \
                      returned None for {entry_count} definitions; \
-                     all Horizon enchant magnitudes will read 0");
-                horizon_items::enchant::Enchantments::default()
+                     all Velors enchant magnitudes will read 0");
+                velors_items::enchant::Enchantments::default()
             }
             Err(error) => {
                 eprintln!(
                     "gameplay: enchant registry: build failed \
                      for {entry_count} definitions: {error}; \
-                     all Horizon enchant magnitudes will read 0");
-                horizon_items::enchant::Enchantments::default()
+                     all Velors enchant magnitudes will read 0");
+                velors_items::enchant::Enchantments::default()
             }
         };
         // Validate every effect definition the magnitude paths
         // in this file evaluate, against the BUILT registry
-        // (local `reg`, never `horizon_enchants()` -- re-entering
+        // (local `reg`, never `velors_enchants()` -- re-entering
         // the OnceLock initializer deadlocks). A definition that
         // was dropped/renamed in the match above is named here
         // once at startup instead of surfacing as a silent 0 in
         // combat/mining/movement; the per-call log-once in
-        // `horizon_effect_entry` / `horizon_enchant_value` /
-        // `horizon_attribute_add` is the second lock.
+        // `velors_effect_entry` / `velors_enchant_value` /
+        // `velors_attribute_add` is the second lock.
         const EXPECTED_EFFECTS: &[(&str, &str)] = &[
             ("protection", "minecraft:damage_protection"),
             ("fire_protection", "minecraft:damage_protection"),
@@ -2289,7 +2289,7 @@ fn horizon_enchants() -> &'static horizon_items::enchant::Enchantments {
                         "gameplay: enchant registry: \
                          minecraft:{name} is missing its \
                          {component} effect definition; that \
-                         Horizon magnitude will read 0");
+                         Velors magnitude will read 0");
                 }
             }
         }
@@ -2333,7 +2333,7 @@ fn horizon_enchants() -> &'static horizon_items::enchant::Enchantments {
             let value = bedrock_enchantability(item);
             if value > 0 {
                 reg.props.insert(arc(item),
-                    horizon_items::enchant::ItemProps {
+                    velors_items::enchant::ItemProps {
                         enchantable: value as u32,
                         ..Default::default()
                     });
@@ -2359,8 +2359,8 @@ fn sanitize_roll(roll: f64) -> f64 {
     }
 }
 
-/// Caller-supplied uniform rolls as a Horizon `RandomSource`, so
-/// Horizon's own selection/cost code consumes exactly the rolls
+/// Caller-supplied uniform rolls as a Velors `RandomSource`, so
+/// Velors's own selection/cost code consumes exactly the rolls
 /// the caller seeded (missing rolls read as 0.5, as before).
 struct RollRandom {
     rolls: Vec<f64>,
@@ -2377,9 +2377,9 @@ impl RollRandom {
     }
 }
 struct RollPositional;
-impl horizon_core::random::PositionalRandom for RollPositional {
+impl velors_core::random::PositionalRandom for RollPositional {
     type Source = RollRandom;
-    fn at(&self, _pos: horizon_core::position::BlockPos)
+    fn at(&self, _pos: velors_core::position::BlockPos)
         -> RollRandom { RollRandom::new(&[]) }
     fn from_seed(&self, _seed: i64) -> RollRandom {
         RollRandom::new(&[])
@@ -2391,17 +2391,17 @@ impl horizon_core::random::PositionalRandom for RollPositional {
         RollRandom::new(&[])
     }
 }
-impl horizon_core::random::RandomSource for RollRandom {
+impl velors_core::random::RandomSource for RollRandom {
     type Positional = RollPositional;
     fn set_seed(&mut self, _seed: i64) { self.idx = 0; }
     fn next_int(&mut self) -> i32 {
         (self.roll() * f64::from(i32::MAX)) as i32
     }
     fn next_int_bound(&mut self, bound: i32)
-        -> Result<i32, horizon_core::random::InvalidBound>
+        -> Result<i32, velors_core::random::InvalidBound>
     {
         if bound <= 0 {
-            return Err(horizon_core::random::InvalidBound);
+            return Err(velors_core::random::InvalidBound);
         }
         // Epsilon: exact fractions (r2/(shelves+1)) must floor to
         // r2, not r2-1, after the f64 round-trip.
@@ -2421,18 +2421,18 @@ impl horizon_core::random::RandomSource for RollRandom {
     }
 }
 
-/// Item id in the shape Horizon checks (`minecraft:book` gate in
+/// Item id in the shape Velors checks (`minecraft:book` gate in
 /// registry); bare names gain the namespace.
-fn horizon_item_id(item_name: &str) -> String {
-    horizon_items::recipe_sources::qualified(item_name)
+fn velors_item_id(item_name: &str) -> String {
+    velors_items::recipe_sources::qualified(item_name)
 }
 
 pub fn enchant_weight(name: &str) -> Option<i32> {
-    horizon_enchants()
+    velors_enchants()
         .get(&format!("minecraft:{}", canonical_enchant_name(name)))
         .map(|e| e.weight as i32)
 }
-/// Treasure = known enchant outside Horizon's
+/// Treasure = known enchant outside Velors's
 /// `#minecraft:in_enchanting_table` tag. Sweeping Edge is
 /// outside that tag because it is Java-only and excluded from
 /// the Bedrock pool, not because it is treasure -- it must not
@@ -2442,25 +2442,25 @@ pub fn enchant_is_treasure(name: &str) -> bool {
         return false;
     }
     let id = format!("minecraft:{}", canonical_enchant_name(name));
-    horizon_enchants().get(&id).is_some()
-        && !horizon_enchants().in_tag("minecraft:in_enchanting_table", &id)
+    velors_enchants().get(&id).is_some()
+        && !velors_enchants().in_tag("minecraft:in_enchanting_table", &id)
 }
 pub fn enchant_min_cost(name: &str, level: i32) -> Option<i32> {
-    horizon_enchants()
+    velors_enchants()
         .get(&format!("minecraft:{}", canonical_enchant_name(name)))
         .map(|e| e.min_cost.calculate(level.max(1) as u32))
 }
 pub fn enchant_max_cost(name: &str, level: i32) -> Option<i32> {
-    horizon_enchants()
+    velors_enchants()
         .get(&format!("minecraft:{}", canonical_enchant_name(name)))
         .map(|e| e.max_cost.calculate(level.max(1) as u32))
 }
 
-/// Item enchantability: Horizon registry props (seeded from the
+/// Item enchantability: Velors registry props (seeded from the
 /// Bedrock material table); unregistered names fall back to that
 /// table so pattern names for real armor/tool kinds keep working.
 pub fn enchantability(item_name: &str) -> i32 {
-    let value = horizon_enchants().enchantable(&horizon_item_id(item_name));
+    let value = velors_enchants().enchantable(&velors_item_id(item_name));
     if value > 0 {
         value as i32
     } else {
@@ -2473,7 +2473,7 @@ pub fn enchantability(item_name: &str) -> i32 {
 /// piece or tool/weapon kind of that material carries the value.
 /// Before this gate every material-prefixed item read enchantable
 /// (golden_apple 22, iron_ingot 14, diamond_block 10, turtle_egg 9),
-/// the Horizon props were seeded with those values for every
+/// the Velors props were seeded with those values for every
 /// registered item, and `enchant_table_can_enchant` accepted them.
 fn bedrock_enchantability(item_name: &str) -> i32 {
     let s = short_name(item_name);
@@ -2498,9 +2498,9 @@ fn bedrock_enchantability(item_name: &str) -> i32 {
     }
 }
 
-/// Horizon `EnchantmentHelper.getEnchantmentCost` for the 3 table
+/// Velors `EnchantmentHelper.getEnchantmentCost` for the 3 table
 /// slots. `r1` in 0..8, `r2` in 0..=bookshelves (caller rolls,
-/// seeded): each slot replays the same two rolls through Horizon,
+/// seeded): each slot replays the same two rolls through Velors,
 /// exactly as vanilla reseeds per slot.
 pub fn enchant_table_costs(bookshelves: i32, item_name: &str,
                            r1: i32, r2: i32) -> [i32; 3] {
@@ -2509,10 +2509,10 @@ pub fn enchant_table_costs(bookshelves: i32, item_name: &str,
         f64::from(r1.clamp(0, 7)) / 8.0,
         f64::from(r2.clamp(0, shelves)) / f64::from(shelves + 1),
     ];
-    let item = horizon_item_id(item_name);
+    let item = velors_item_id(item_name);
     let mut costs = [0; 3];
     for (slot, cost) in costs.iter_mut().enumerate() {
-        *cost = horizon_enchants().enchantment_cost(
+        *cost = velors_enchants().enchantment_cost(
             &mut RollRandom::new(&rolls), slot, shelves, &item);
     }
     costs
@@ -2521,9 +2521,9 @@ pub fn enchant_table_costs(bookshelves: i32, item_name: &str,
 /// Bedrock table candidates at a modified level: highest level
 /// of each primary, non-treasure enchant whose MINIMUM cost is
 /// <= `modified_level` (any enchant for a book). Bedrock ignores
-/// the maximum-cost bound Java/Horizon check, so e.g. Feather
+/// the maximum-cost bound Java/Velors check, so e.g. Feather
 /// Falling IV (window 23..=29) is still offered at modified 50.
-/// Single owner: `horizon_items::enchant::Enchantments::
+/// Single owner: `velors_items::enchant::Enchantments::
 /// bedrock_available_results` over the seeded registry; this
 /// wrapper only converts ids back to the bare static names the
 /// Bedrock boundary stores (the former local candidate duplicate
@@ -2531,10 +2531,10 @@ pub fn enchant_table_costs(bookshelves: i32, item_name: &str,
 pub fn available_enchants(item_name: &str, modified_level: i32)
     -> Vec<(&'static str, i32)>
 {
-    horizon_enchants()
+    velors_enchants()
         .bedrock_available_results(
             crate::inventory::items::item_catalog(),
-            &horizon_item_id(item_name),
+            &velors_item_id(item_name),
             modified_level,
             &[],
             false,
@@ -2551,7 +2551,7 @@ pub fn available_enchants(item_name: &str, modified_level: i32)
 }
 
 /// Bedrock enchantment selection (table, loot/trade generation,
-/// mob gear) over the seeded Horizon registry: single owner
+/// mob gear) over the seeded Velors registry: single owner
 /// `Enchantments::bedrock_select` (uniform modified level,
 /// min-cost-only candidates, incompatible draws skipped, 4/5
 /// extra-enchant decay, books keep every pick); this wrapper
@@ -2565,10 +2565,10 @@ fn bedrock_select_enchants(
     allow_treasure: bool,
     rolls: &[f64],
 ) -> EnchantList {
-    horizon_enchants()
+    velors_enchants()
         .bedrock_select(
             crate::inventory::items::item_catalog(),
-            &horizon_item_id(item_name),
+            &velors_item_id(item_name),
             enchantability(item_name),
             slot_cost,
             pool,
@@ -2687,7 +2687,7 @@ pub fn anvil_total_cost(prior_uses_a: i32, prior_uses_b: i32,
 /// what the weight-derived registry value carries).
 pub fn anvil_enchant_cost(name: &str, level: i32, from_book: bool) -> i32 {
     let canonical = canonical_enchant_name(name);
-    let mut mult = horizon_enchants()
+    let mut mult = velors_enchants()
         .get(&format!("minecraft:{canonical}"))
         .map(|e| e.anvil_cost as i32).unwrap_or(1);
     if canonical == "impaling" {
@@ -2818,22 +2818,22 @@ pub fn thorns_trigger(level: i32, roll: f64) -> Option<i32> {
     // to proc and then deal negative damage
     // (`(-1.0/0.15*4) as i32 % 4 == -2`), NaN never procced.
     let roll = sanitize_roll(roll);
-    // Chance and damage bounds are Horizon's `level_value` over
+    // Chance and damage bounds are Velors's `level_value` over
     // the registry's vanilla post_attack definition (15%/level,
     // damage 1..=4). f32 evaluation is snapped to permille so the
     // exact-decimal boundary (roll == 0.15 at level I) still
     // reads as not-under, as before.
-    let entry = horizon_effect_entry("thorns", "minecraft:post_attack")?;
+    let entry = velors_effect_entry("thorns", "minecraft:post_attack")?;
     let lvl = level as u32;
-    let chance = f64::from(horizon_items::enchant::level_value(
+    let chance = f64::from(velors_items::enchant::level_value(
         &entry["requirements"]["chance"], lvl));
     let chance = (chance * 1000.0).round() / 1000.0;
     if !(roll < chance) {
         return None;
     }
-    let min = horizon_items::enchant::level_value(
+    let min = velors_items::enchant::level_value(
         &entry["effect"]["min_damage"], lvl) as i32;
-    let max = horizon_items::enchant::level_value(
+    let max = velors_items::enchant::level_value(
         &entry["effect"]["max_damage"], lvl) as i32;
     let span = (max - min + 1).max(1);
     Some(min + ((roll / chance) * span as f64) as i32 % span)
@@ -2998,12 +2998,12 @@ pub fn thorns_retaliation_resolved(
         attacker_alive, cause, dealt, level, roll)
 }
 /// Respiration: effective air ticks before first drowning
-/// damage. The oxygen bonus (+1/level) is Horizon's
+/// damage. The oxygen bonus (+1/level) is Velors's
 /// `minecraft:oxygen_bonus` attribute evaluation; Bedrock's
 /// 300-tick (15 s) base air, extended by that bonus, is the
 /// boundary conversion: 300 * (1 + bonus).
 pub fn respiration_air_ticks(level: i32) -> i64 {
-    let bonus = horizon_attribute_add(
+    let bonus = velors_attribute_add(
         "respiration", level, "minecraft:oxygen_bonus");
     (RESPIRATION_BASE_AIR_TICKS as f64 * (1.0 + bonus)).round() as i64
 }
@@ -3012,18 +3012,18 @@ pub fn respiration_air_ticks(level: i32) -> i64 {
 /// `soul_speed_durability` per whole block travelled. This is a
 /// movement-speed ATTRIBUTE addition, not a multiplier.
 /// Soul Speed bonus on soul sand/soil: movement-speed attribute
-/// addition, Horizon-evaluated from the registry definition
+/// addition, Velors-evaluated from the registry definition
 /// (Bedrock/live values 0.04/0.05/0.06 for I/II/III).
 pub fn soul_speed_bonus(level: i32) -> f64 {
-    horizon_attribute_add(
+    velors_attribute_add(
         "soul_speed", level, "minecraft:movement_speed")
 }
 /// Swift Sneak sneak-speed factor: 0.3 base sneak fraction plus
-/// Horizon's `minecraft:sneaking_speed` attribute addition
+/// Velors's `minecraft:sneaking_speed` attribute addition
 /// (+0.15/level), capped at 0.85. Levels clamp to the
 /// vanilla 0..=3 range before evaluation, as before.
 pub fn swift_sneak_factor(level: i32) -> f64 {
-    (SWIFT_SNEAK_BASE_FACTOR + horizon_attribute_add(
+    (SWIFT_SNEAK_BASE_FACTOR + velors_attribute_add(
         "swift_sneak", level.clamp(0, 3),
         "minecraft:sneaking_speed")).min(0.85)
 }
@@ -3031,51 +3031,51 @@ pub fn swift_sneak_factor(level: i32) -> f64 {
 /// this radius where `frost_walker_can_form` holds (caller
 /// probes water source / air above / biome freeze; sneaking
 /// suppression is caller-side).
-/// Frost Walker ice radius: Horizon's `level_value` over the
+/// Frost Walker ice radius: Velors's `level_value` over the
 /// registry `minecraft:location_changed` replace-disk radius
 /// (3 at I, +1/level); no enchant, no disc.
 pub fn frost_walker_radius(level: i32) -> i32 {
     if level <= 0 {
         return 0;
     }
-    horizon_effect_entry("frost_walker", "minecraft:location_changed")
-        .map(|e| horizon_items::enchant::level_value(
+    velors_effect_entry("frost_walker", "minecraft:location_changed")
+        .map(|e| velors_items::enchant::level_value(
             &e["effect"]["radius"], level as u32).round() as i32)
         .unwrap_or(0)
 }
 
 // ---------------------------------------------------------------------------
 // 072: Looting (vanilla loot-table semantics, harmonized to velors
-// DropDef tables). Wave 2: the +1%/level magnitude is Horizon's
+// DropDef tables). Wave 2: the +1%/level magnitude is Velors's
 // `apply_value_effect` over the registry's vanilla
 // `minecraft:equipment_drops` definition (the same effect Java
 // loot tables' random_chance_with_enchanted_bonus encodes as
 // base+0.01/level); the common-drop count keeps Bedrock's uniform
 // 0..=level distribution, NOT Java's enchanted_count_increase
 // round(level*U(0,1)) -- the caller roll is consumed through
-// Horizon's `RandomSource` interface instead.
+// Velors's `RandomSource` interface instead.
 // ---------------------------------------------------------------------------
 
-/// Looting's chance bonus at `level`, Horizon-evaluated from the
+/// Looting's chance bonus at `level`, Velors-evaluated from the
 /// registry `equipment_drops` add effect (0 at level <= 0: the
 /// linear form would still read its base).
 fn looting_chance_bonus(level: i32) -> f64 {
     if level <= 0 {
         return 0.0;
     }
-    let mut random = horizon_core::random::LegacyRandom::new(0);
-    horizon_effect_entry("looting", "minecraft:equipment_drops")
-        .map(|e| f64::from(horizon_items::enchant::apply_value_effect(
+    let mut random = velors_core::random::LegacyRandom::new(0);
+    velors_effect_entry("looting", "minecraft:equipment_drops")
+        .map(|e| f64::from(velors_items::enchant::apply_value_effect(
             &e["effect"], level as u32, &mut random, 0.0)))
         .unwrap_or(0.0)
 }
 
 /// Extra count a common drop gains from Looting: uniform 0..=level
-/// (`roll` in [0,1), consumed as a Horizon `RandomSource` bounded
+/// (`roll` in [0,1), consumed as a Velors `RandomSource` bounded
 /// draw). Bedrock loot adds `randint(0, looting)` to most
 /// common-drop counts.
 pub fn looting_bonus_count(level: i32, roll: f64) -> i32 {
-    use horizon_core::random::RandomSource as _;
+    use velors_core::random::RandomSource as _;
     if level <= 0 { return 0; }
     // Saturating: `level + 1` overflowed (panic in debug,
     // wrap to a refused bound in release) at i32::MAX.
@@ -3154,13 +3154,13 @@ pub fn looting_is_rare(chance: f64) -> bool { !(chance >= 0.5) }
 // ---------------------------------------------------------------------------
 
 pub const GAMEMODE_SURVIVAL: i32 =
-    horizon_core::game_mode::GameMode::Survival.id();
+    velors_core::game_mode::GameMode::Survival.id();
 pub const GAMEMODE_CREATIVE: i32 =
-    horizon_core::game_mode::GameMode::Creative.id();
+    velors_core::game_mode::GameMode::Creative.id();
 pub const GAMEMODE_ADVENTURE: i32 =
-    horizon_core::game_mode::GameMode::Adventure.id();
+    velors_core::game_mode::GameMode::Adventure.id();
 pub const GAMEMODE_SPECTATOR: i32 =
-    horizon_core::game_mode::GameMode::Spectator.id();
+    velors_core::game_mode::GameMode::Spectator.id();
 
 /// Clamp an untrusted/persisted mode into 0..=3 (config/persistence
 /// already clamp the same way; guards below also normalise, so an
@@ -3168,33 +3168,33 @@ pub const GAMEMODE_SPECTATOR: i32 =
 /// by accident — e.g. mode 99 behaves as spectator for *denials*
 /// only via clamp, never as a new privileged mode).
 pub fn normalize_gamemode(mode: i32) -> i32 {
-    // Single owner of the clamp: horizon-core's Bedrock boundary
+    // Single owner of the clamp: velors-core's Bedrock boundary
     // helper over its mode set.
-    horizon_core::game_mode::GameMode::from_id_clamped(mode).id()
+    velors_core::game_mode::GameMode::from_id_clamped(mode).id()
 }
 
-/// Normalized Horizon game mode for a Bedrock gamemode id
-/// (clamping, unlike strict [`horizon_game_mode`]).
+/// Normalized Velors game mode for a Bedrock gamemode id
+/// (clamping, unlike strict [`velors_game_mode`]).
 fn normalized_game_mode(
     mode: i32,
-) -> horizon_core::game_mode::GameMode {
-    horizon_core::game_mode::GameMode::from_id_clamped(mode)
+) -> velors_core::game_mode::GameMode {
+    velors_core::game_mode::GameMode::from_id_clamped(mode)
 }
 
-/// Strict Horizon game mode for a Bedrock gamemode id, direct call
-/// (`horizon_core::game_mode::GameMode::from_id`): out-of-range ids
+/// Strict Velors game mode for a Bedrock gamemode id, direct call
+/// (`velors_core::game_mode::GameMode::from_id`): out-of-range ids
 /// are `None` here, unlike the clamping [`normalize_gamemode`] whose
 /// semantics existing callers rely on.
-pub fn horizon_game_mode(mode: i32) -> Option<horizon_core::game_mode::GameMode> {
-    horizon_core::game_mode::GameMode::from_id(mode)
+pub fn velors_game_mode(mode: i32) -> Option<velors_core::game_mode::GameMode> {
+    velors_core::game_mode::GameMode::from_id(mode)
 }
 
-/// The per-mode rule matrix, owned by horizon-core
+/// The per-mode rule matrix, owned by velors-core
 /// `game_mode` (derived there from the copied `GameType`
 /// predicates/abilities); this alias keeps the existing
 /// Bedrock call sites (`player::rules`, server/inventory
 /// gates) on the single owner instead of a local matrix.
-pub type GamemodeRules = horizon_core::game_mode::GameModeRules;
+pub type GamemodeRules = velors_core::game_mode::GameModeRules;
 
 pub fn gamemode_rules(mode: i32) -> GamemodeRules {
     normalized_game_mode(mode).rules()
@@ -3240,10 +3240,10 @@ pub fn can_attack_mob_at(
         + (attacker_pos[2] - mob_pos[2]).powi(2))
     .sqrt();
     // No held-stack component in this shape: the Bedrock fallback
-    // reach, owned by horizon-items' attack_range (the local 7.0
+    // reach, owned by velors-items' attack_range (the local 7.0
     // duplicate is deleted; entities::player_attack_mob passes
     // the real component).
-    horizon_items::properties::attack_range::allows_attack(
+    velors_items::properties::attack_range::allows_attack(
         None, d, attacker_gamemode == 1)
 }
 
@@ -3265,7 +3265,7 @@ pub fn can_break_block(
         return true;
     }
     normalized_game_mode(mode)
-        == horizon_core::game_mode::GameMode::Adventure
+        == velors_core::game_mode::GameMode::Adventure
         && can_destroy.iter().any(|b| *b == block_name)
 }
 
@@ -3285,7 +3285,7 @@ pub fn can_place_block(
         return true;
     }
     normalized_game_mode(mode)
-        == horizon_core::game_mode::GameMode::Adventure
+        == velors_core::game_mode::GameMode::Adventure
         && can_place_on.iter().any(|b| *b == clicked_name)
 }
 
@@ -3328,7 +3328,7 @@ pub fn can_pickup_xp(mode: i32, dead: bool) -> bool {
 /// creative/spectator (player.rs does) and damage_player must not
 /// blanket-block modes 1|3 (server hook in PARALLEL_NOTES).
 pub fn can_take_damage_cause(mode: i32, cause: &str) -> bool {
-    // Horizon `damage_immunity::server_player_immunity` ordering
+    // Velors `damage_immunity::server_player_immunity` ordering
     // (via the adapter's plain-data inputs): creative/spectator
     // carry abilities.invulnerable, which Bedrock harmonizes to
     // permanent invulnerability, and only void / /kill causes
@@ -3336,13 +3336,13 @@ pub fn can_take_damage_cause(mode: i32, cause: &str) -> bool {
     // caller (`player::can_take_damage`); the fall/fire/drowning/
     // freeze gamerule toggles stay in the server damage gate, so
     // the inputs keep their loaded/rules-on defaults here.
-    let mut inputs = crate::horizon_adapter::ImmunityInputs {
+    let mut inputs = crate::velors_adapter::ImmunityInputs {
         permanently_invulnerable: !gamemode_rules(mode).takes_damage,
         bypasses_invulnerability: matches!(
             cause, "void" | "kill" | "generic_kill"),
         ..Default::default()
     };
-    !crate::horizon_adapter::player_damage_immune(&mut inputs)
+    !crate::velors_adapter::player_damage_immune(&mut inputs)
 }
 
 /// Mob AI may acquire/keep this player as a target (hostile
@@ -3375,15 +3375,15 @@ pub fn can_eat(mode: i32, dead: bool, hunger: f32, always_edible: bool) -> bool 
     if !can_use_item(mode, dead) {
         return false;
     }
-    // Horizon `player_food::bedrock_can_eat` owns the projection:
+    // Velors `player_food::bedrock_can_eat` owns the projection:
     // invulnerable (creative) or always-edible or actually hungry.
-    horizon_world::player_food::bedrock_can_eat(
+    velors_world::player_food::bedrock_can_eat(
         hunger, always_edible, is_creative(mode))
 }
 
 // ---------------------------------------------------------------------------
-// BH lane10: food state helpers (direct horizon-world calls).
-// NOT LIVE: player/items make the same Horizon calls directly
+// BH lane10: food state helpers (direct velors-world calls).
+// NOT LIVE: player/items make the same Velors calls directly
 // on owned state (see header SURVIVAL AUDIT); each helper
 // now funnels through a survival plan below (`eat_plan` /
 // `exhaustion_charge_plan` / `can_sprint_plan` /
@@ -3394,11 +3394,11 @@ pub fn can_eat(mode: i32, dead: bool, hunger: f32, always_edible: bool) -> bool 
 // ---------------------------------------------------------------------------
 
 /// Hunger/saturation after eating `nutrition` points worth
-/// `saturation` saturation, Horizon `FoodData::eat_properties`
+/// `saturation` saturation, Velors `FoodData::eat_properties`
 /// (hunger capped 20, saturation capped at the new hunger
 /// level), with the exact invariant clamps live player
 /// `eat_food` applies around the same call: input hunger
-/// clamped 0..=20 (its `horizon_food_data`), output hunger
+/// clamped 0..=20 (its `velors_food_data`), output hunger
 /// clamped 0..=20 and saturation finite-clamped
 /// 0..=hunger (non-finite reads 0), so negative nutrition /
 /// saturation from a command or corrupt restore cannot push
@@ -3409,7 +3409,7 @@ pub fn food_after_eat(
     nutrition: i32,
     saturation_gain: f32,
 ) -> (f32, f32) {
-    let mut food = horizon_world::food::FoodData {
+    let mut food = velors_world::food::FoodData {
         food: (hunger as i32).clamp(0, 20),
         saturation,
         ..Default::default()
@@ -3424,34 +3424,34 @@ pub fn food_after_eat(
     (hunger, saturation)
 }
 
-/// Exhaustion after adding `amount`, Horizon
+/// Exhaustion after adding `amount`, Velors
 /// `player_food::cause_exhaustion` (invulnerable players gain none;
 /// `FoodData::add_exhaustion` caps at 40). Non-positive amounts are
 /// a no-op here: Bedrock callers only ever charge exhaustion. NaN
 /// is a no-op too (`!(amount > 0.0)`, same gate as
-/// `Player::add_exhaustion`): Horizon's `add_exhaustion` would
+/// `Player::add_exhaustion`): Velors's `add_exhaustion` would
 /// otherwise poison the stored value with NaN.
 pub fn exhaustion_after(current: f32, amount: f32, invulnerable: bool) -> f32 {
-    horizon_world::player_food::bedrock_exhaustion_after(
+    velors_world::player_food::bedrock_exhaustion_after(
         current, amount, invulnerable)
 }
 
-/// Sprint/swim manoeuvre gate, Horizon
+/// Sprint/swim manoeuvre gate, Velors
 /// `player_food::enough_food_for_manoeuvres` (`FoodData::
 /// has_enough_food`: hunger > 6, or flight ability).
 pub fn enough_food_for_manoeuvres(hunger: f32, may_fly: bool) -> bool {
-    horizon_world::player_food::bedrock_enough_food_for_manoeuvres(
+    velors_world::player_food::bedrock_enough_food_for_manoeuvres(
         hunger, may_fly)
 }
 
 /// Health floor starvation stops at, by Bedrock difficulty id
-/// (0 peaceful, 1 easy, 2 normal, 3 hard), via Horizon's
+/// (0 peaceful, 1 easy, 2 normal, 3 hard), via Velors's
 /// `food::Difficulty`. Peaceful never starves (floor 0 is moot:
 /// `starvation_damage` returns None there).
-fn horizon_difficulty(
+fn velors_difficulty(
     difficulty: i32,
-) -> Option<horizon_world::food::Difficulty> {
-    use horizon_world::food::Difficulty;
+) -> Option<velors_world::food::Difficulty> {
+    use velors_world::food::Difficulty;
     Some(match difficulty {
         0 => Difficulty::Peaceful,
         1 => Difficulty::Easy,
@@ -3462,25 +3462,25 @@ fn horizon_difficulty(
 }
 
 pub fn starvation_floor(difficulty: i32) -> f32 {
-    match horizon_difficulty(difficulty) {
-        Some(horizon_world::food::Difficulty::Easy) => 10.0,
-        Some(horizon_world::food::Difficulty::Normal) => 1.0,
+    match velors_difficulty(difficulty) {
+        Some(velors_world::food::Difficulty::Easy) => 10.0,
+        Some(velors_world::food::Difficulty::Normal) => 1.0,
         _ => 0.0,
     }
 }
 
-/// One starvation hit at `health`, decided by Horizon's own
+/// One starvation hit at `health`, decided by Velors's own
 /// `FoodData::tick` (food 0, timer primed to the 80-tick cadence:
 /// easy hurts above 10 hp, normal above 1, hard always), with the
 /// Bedrock clamp that the hit never drops health below the
-/// difficulty floor (easy 10.5 hp takes 0.5, not Horizon's
+/// difficulty floor (easy 10.5 hp takes 0.5, not Velors's
 /// unclamped 1.0). Peaceful/unknown difficulty and dead players
 /// never starve -- Bedrock boundary, checked before the tick
-/// (Horizon's tick alone would hurt a peaceful player above
+/// (Velors's tick alone would hurt a peaceful player above
 /// 10 hp whose food somehow reached 0). `None` = no hit.
 pub fn starvation_damage(health: f32, difficulty: i32) -> Option<f64> {
-    use horizon_world::food::Difficulty;
-    let difficulty_h = horizon_difficulty(difficulty)?;
+    use velors_world::food::Difficulty;
+    let difficulty_h = velors_difficulty(difficulty)?;
     if difficulty_h == Difficulty::Peaceful || !(health > 0.0) {
         return None;
     }
@@ -3489,42 +3489,42 @@ pub fn starvation_damage(health: f32, difficulty: i32) -> Option<f64> {
         difficulty: Difficulty,
         hurt: Option<f32>,
     }
-    impl horizon_world::food::FoodWorld for StarvationWorld {
+    impl velors_world::food::FoodWorld for StarvationWorld {
         type Error = std::convert::Infallible;
         type Level = ();
         fn level(
-            &mut self, _food: &mut horizon_world::food::FoodData,
+            &mut self, _food: &mut velors_world::food::FoodData,
         ) -> Result<(), Self::Error> { Ok(()) }
         fn difficulty(
             &mut self, _level: (),
-            _food: &mut horizon_world::food::FoodData,
+            _food: &mut velors_world::food::FoodData,
         ) -> Result<Difficulty, Self::Error> {
             Ok(self.difficulty)
         }
         fn natural_regeneration(
             &mut self, _level: (),
-            _food: &mut horizon_world::food::FoodData,
+            _food: &mut velors_world::food::FoodData,
         ) -> Result<bool, Self::Error> { Ok(true) }
         fn is_hurt(
-            &mut self, _food: &mut horizon_world::food::FoodData,
+            &mut self, _food: &mut velors_world::food::FoodData,
         ) -> Result<bool, Self::Error> { Ok(self.health < 20.0) }
         fn heal(
-            &mut self, _food: &mut horizon_world::food::FoodData,
+            &mut self, _food: &mut velors_world::food::FoodData,
             _amount: f32,
         ) -> Result<(), Self::Error> { Ok(()) }
         fn health(
-            &mut self, _food: &mut horizon_world::food::FoodData,
+            &mut self, _food: &mut velors_world::food::FoodData,
         ) -> Result<f32, Self::Error> { Ok(self.health) }
         fn hurt_starvation(
             &mut self, _level: (),
-            _food: &mut horizon_world::food::FoodData,
+            _food: &mut velors_world::food::FoodData,
             amount: f32,
         ) -> Result<(), Self::Error> {
             self.hurt = Some(amount);
             Ok(())
         }
     }
-    let mut food = horizon_world::food::FoodData {
+    let mut food = velors_world::food::FoodData {
         food: 0,
         saturation: 0.0,
         exhaustion: 0.0,
@@ -3540,84 +3540,84 @@ pub fn starvation_damage(health: f32, difficulty: i32) -> Option<f64> {
 }
 
 // ---------------------------------------------------------------------------
-// BH lane10: vehicle pure rules, direct `horizon_gameplay::{boats,
+// BH lane10: vehicle pure rules, direct `velors_gameplay::{boats,
 // minecarts}` calls (root deps present). `can_ride_cart` maps the
-// Bedrock short name to `horizon_client_lib::mobs::Species` (the
-// same crate horizon-gameplay aliases as `horizon_client`, so the
-// type is identical) and calls Horizon directly.
+// Bedrock short name to `velors_client_lib::mobs::Species` (the
+// same crate velors-gameplay aliases as `velors_client`, so the
+// type is identical) and calls Velors directly.
 // ---------------------------------------------------------------------------
 
 /// Clamp a boat rider's yaw to +/-105 degrees of the boat heading,
-/// direct `horizon_gameplay::boats::clamp_rider_yaw`. Returns
+/// direct `velors_gameplay::boats::clamp_rider_yaw`. Returns
 /// (new_yaw, yaw_delta_applied_to_previous).
 pub fn boat_rider_yaw_clamp(yaw: f32, boat_yaw: f32) -> (f32, f32) {
     let mut y = yaw;
-    let delta = horizon_gameplay::boats::clamp_rider_yaw(&mut y, boat_yaw);
+    let delta = velors_gameplay::boats::clamp_rider_yaw(&mut y, boat_yaw);
     (y, delta)
 }
 
 /// Rider seat position on a minecart, direct
-/// `horizon_gameplay::minecarts::cart_seat`.
+/// `velors_gameplay::minecarts::cart_seat`.
 pub fn cart_seat(cart: [f64; 3], seat_offset: f64) -> [f64; 3] {
-    let seat = horizon_gameplay::minecarts::cart_seat(
-        horizon_core::geometry::Vec3::new(cart[0], cart[1], cart[2]),
+    let seat = velors_gameplay::minecarts::cart_seat(
+        velors_core::geometry::Vec3::new(cart[0], cart[1], cart[2]),
         seat_offset,
     );
     [seat.x, seat.y, seat.z]
 }
 
 /// Push a non-cart entity at `feet` exerts on a cart at `cart`,
-/// direct `horizon_gameplay::minecarts::cart_push_from` (the entity
+/// direct `velors_gameplay::minecarts::cart_push_from` (the entity
 /// takes a quarter of this back, caller's rule).
 pub fn cart_push_from(feet: [f64; 3], cart: [f64; 3]) -> Option<(f64, f64)> {
-    horizon_gameplay::minecarts::cart_push_from(
-        horizon_core::geometry::Vec3::new(feet[0], feet[1], feet[2]),
-        horizon_core::geometry::Vec3::new(cart[0], cart[1], cart[2]),
+    velors_gameplay::minecarts::cart_push_from(
+        velors_core::geometry::Vec3::new(feet[0], feet[1], feet[2]),
+        velors_core::geometry::Vec3::new(cart[0], cart[1], cart[2]),
     )
 }
 
 /// Would this hit destroy a minecart/boat vehicle, direct
-/// `horizon_gameplay::minecarts::cart_is_destroyed` (creative,
+/// `velors_gameplay::minecarts::cart_is_destroyed` (creative,
 /// damage past 40, or igniting a TNT cart)?
 pub fn vehicle_hit_destroys(creative: bool, damage: f32, ignites_tnt: bool) -> bool {
-    horizon_gameplay::minecarts::cart_is_destroyed(
+    velors_gameplay::minecarts::cart_is_destroyed(
         creative, damage, ignites_tnt)
 }
 
-/// TNT cart ignites on a hard horizontal collision, direct
-/// `horizon_gameplay::minecarts::tnt_ignites_by_collision`.
+/// TNT cart ignites on a hard velorstal collision, direct
+/// `velors_gameplay::minecarts::tnt_ignites_by_collision`.
 pub fn tnt_cart_ignites_by_collision(
-    horizontal_collision: bool,
+    velorstal_collision: bool,
     speed_sqr: f64,
 ) -> bool {
-    horizon_gameplay::minecarts::tnt_ignites_by_collision(
-        horizontal_collision, speed_sqr)
+    velors_gameplay::minecarts::tnt_ignites_by_collision(
+        velorstal_collision, speed_sqr)
 }
 
 /// Furnace-cart fuel after adding one coal, `None` past the cap,
-/// direct `horizon_gameplay::minecarts::furnace_fuel_after`.
+/// direct `velors_gameplay::minecarts::furnace_fuel_after`.
 pub fn furnace_cart_fuel_after(fuel: i32) -> Option<i32> {
-    horizon_gameplay::minecarts::furnace_fuel_after(fuel)
+    velors_gameplay::minecarts::furnace_fuel_after(fuel)
 }
 
 /// May this entity ride a cart (boarding cooldown; warden/wither
-/// never ride)? Direct `horizon_gameplay::minecarts::can_ride_cart`.
+/// never ride)? Direct `velors_gameplay::minecarts::can_ride_cart`.
 /// Takes the Bedrock short name; only warden/wither change the
 /// answer, so every other name maps to a rideable species for this
 /// predicate (same mapping as `entities.rs`).
 pub fn can_ride_cart(short: &str, boarding_cooldown: i32) -> bool {
-    use horizon_client_lib::mobs::Species;
+    use velors_client_lib::mobs::Species;
     let species = match short {
         "warden" => Species::Warden,
         "wither" => Species::Wither,
         _ => Species::Zombie,
     };
-    horizon_gameplay::minecarts::can_ride_cart(
+    velors_gameplay::minecarts::can_ride_cart(
         species, boarding_cooldown)
 }
 
 // ---------------------------------------------------------------------------
-// Shield (BH71/BH69): Horizon `blocking_rules` arithmetic over the
+// Shield (BH71/BH69): Velors `blocking_rules` arithmetic over the
 // single canonical preset owned by `inventory::items::shield_rules`
 // (0.25 s raise delay, 90-degree frontal full reduction, item
 // damage floor(1+blocked) from 3 blocked, axe disable 5 s at 1:1
@@ -3631,11 +3631,11 @@ pub fn can_ride_cart(short: &str, boarding_cooldown: i32) -> bool {
 
 /// The canonical shield preset (delegates; single owner in items).
 pub fn shield_rules(
-) -> horizon_world::blocking_rules::BlockingRules<()> {
+) -> velors_world::blocking_rules::BlockingRules<()> {
     crate::inventory::items::shield_rules()
 }
 
-/// Ticks a shield must be raised before it blocks, Horizon
+/// Ticks a shield must be raised before it blocks, Velors
 /// `BlockingRules::delay_ticks` (0.25 s = 5).
 pub fn shield_raise_delay_ticks() -> i64 {
     i64::from(shield_rules().delay_ticks())
@@ -3643,21 +3643,21 @@ pub fn shield_raise_delay_ticks() -> i64 {
 
 /// Damage a raised shield blocks for a hit arriving
 /// `angle_degrees` from the blocker's facing (0 = head-on),
-/// Horizon `BlockingRules::resolve`. Piercing projectiles bypass
+/// Velors `BlockingRules::resolve`. Piercing projectiles bypass
 /// in Bedrock and are the caller's check (`shield_blocks_hit`).
 ///
 /// Same fail-closed wide arm as the live adapter copy
-/// (`horizon_adapter::shield_blocked_damage`): non-finite /
+/// (`velors_adapter::shield_blocked_damage`): non-finite /
 /// non-positive damage and a non-finite angle block nothing,
 /// the angle is read as a magnitude (`-180` is behind, not
 /// head-on), the result clamps to `0.0..=damage`, and past
 /// `f32::MAX` the preset's reduction fields resolve in `f64`
-/// instead of handing Horizon's `f32` resolve the `inf` cast
+/// instead of handing Velors's `f32` resolve the `inf` cast
 /// of a finite damage like `1e300` (which it fail-closes to
 /// 0 blocked, however head-on).
 pub fn shield_blocked_damage(damage: f64, angle_degrees: f64) -> f64 {
     struct NoTypeMatch;
-    impl horizon_world::blocking_rules::TypeMatchWorld for NoTypeMatch {
+    impl velors_world::blocking_rules::TypeMatchWorld for NoTypeMatch {
         type Error = std::convert::Infallible;
         type Set = ();
         fn source_in_set(
@@ -3699,11 +3699,11 @@ pub fn shield_blocked_damage(damage: f64, angle_degrees: f64) -> f64 {
     };
     let mut blocked = 0.0;
     for reduction in &rules.reductions {
-        if !reduction.horizontal_angle.is_finite()
-            || reduction.horizontal_angle <= 0.0
+        if !reduction.velorstal_angle.is_finite()
+            || reduction.velorstal_angle <= 0.0
             || !reduction.base.is_finite()
             || !reduction.factor.is_finite()
-            || angle > f64::from(0.017_453_292_f32 * reduction.horizontal_angle)
+            || angle > f64::from(0.017_453_292_f32 * reduction.velorstal_angle)
         {
             continue;
         }
@@ -3714,14 +3714,14 @@ pub fn shield_blocked_damage(damage: f64, angle_degrees: f64) -> f64 {
 }
 
 /// Does a raised shield block this hit at all (frontal arc,
-/// not piercing)? Horizon resolve over a unit hit.
+/// not piercing)? Velors resolve over a unit hit.
 pub fn shield_blocks_hit(angle_degrees: f64, piercing: bool) -> bool {
     !piercing && shield_blocked_damage(1.0, angle_degrees) > 0.0
 }
 
 /// Ticks an axe hit disables a raised shield (5 s). Delegates
 /// to the live owner, `inventory::items::shield_disable_ticks`
-/// (Horizon catalog `weapon_disable_blocking` seconds through
+/// (Velors catalog `weapon_disable_blocking` seconds through
 /// `BlockingRules::disable_ticks`, gated on a real axe in the
 /// tool table). The old local copy suffix-matched `_axe`, so a
 /// renamed/unknown `fake_axe` disabled for 100 ticks here while
@@ -3730,7 +3730,7 @@ pub fn shield_disable_ticks(attacker_item: &str) -> i64 {
     crate::inventory::items::shield_disable_ticks(attacker_item)
 }
 
-/// Shield durability loss for a blocked hit, Horizon
+/// Shield durability loss for a blocked hit, Velors
 /// `ItemDamageFunction::apply` (floor(1+blocked) at >= 3, else 0).
 pub fn shield_durability_damage(blocked_damage: f64) -> i32 {
     shield_rules().item_damage.apply(blocked_damage as f32)
@@ -4088,7 +4088,7 @@ mod tests {
         assert_eq!(entity_place_item("minecraft:boat").as_deref(), Some("boat"));
         assert_eq!(mob_target_class("zombie"), "undead");
         assert_eq!(mob_target_class("spider"), "arthropod");
-        // Horizon entity-tag membership == the old local table,
+        // Velors entity-tag membership == the old local table,
         // every member plus negatives (incl. legacy pigman name
         // and namespaced input).
         for undead in [
@@ -4116,10 +4116,10 @@ mod tests {
     }
 
     #[test]
-    fn boat_items_parse_through_horizon_any_boat_wood() {
+    fn boat_items_parse_through_velors_any_boat_wood() {
         // Every per-wood boat id (closed vanilla wood set, same
-        // list horizon_adapter::boat_wood accepts) plus the
-        // bamboo raft, plain and chest: Horizon parses wood +
+        // list velors_adapter::boat_wood accepts) plus the
+        // bamboo raft, plain and chest: Velors parses wood +
         // chest flag, this file only maps flag -> entity name.
         for wood in [
             "oak", "spruce", "birch", "jungle", "acacia",
@@ -4143,7 +4143,7 @@ mod tests {
                 .as_deref(),
             Some("chest_boat"));
         // Legacy generic ids carry the wood in aux/meta and stay
-        // explicit Bedrock arms: Horizon any_boat_wood reads
+        // explicit Bedrock arms: Velors any_boat_wood reads
         // boat/raft as no-wood and chest_boat/chest_raft as wood
         // "chest" (plain), neither of which may leak through.
         for (item, entity) in [
@@ -4157,14 +4157,14 @@ mod tests {
                 "{item}");
         }
         // Bare short names are this file's boundary input shape
-        // and keep working through the re-namespaced Horizon call.
+        // and keep working through the re-namespaced Velors call.
         assert_eq!(
             entity_place_item("oak_boat").as_deref(), Some("boat"));
         assert_eq!(
             entity_place_item("spruce_chest_boat").as_deref(),
             Some("chest_boat"));
         // Empty wood is not a boat item (the old suffix match and
-        // Horizon's strip both accepted it); non-boats stay None.
+        // Velors's strip both accepted it); non-boats stay None.
         for item in [
             "minecraft:_boat", "minecraft:_raft",
             "minecraft:_chest_boat", "minecraft:_chest_raft",
@@ -4313,7 +4313,7 @@ pub fn enchant_shelf_offsets() -> Vec<(i32, i32, i32)> {
     out
 }
 
-/// Bedrock gap cell for a shelf at (dx,dz): horizontally between
+/// Bedrock gap cell for a shelf at (dx,dz): velorstally between
 /// table and shelf, right NEXT TO THE SHELF (Java checks the
 /// cell next to the table, (dx/2,dz/2) -- they differ for
 /// offset shelves: (2,1) -> Bedrock (1,1), Java (1,0)).
@@ -4401,15 +4401,15 @@ pub fn enchant_slot_allowed(
 
 /// Name an anvil rename actually writes: blank or Java-whitespace-only
 /// input clears the custom name (no-break spaces are not Java
-/// whitespace, so a name made only of them is kept, as in Horizon)
+/// whitespace, so a name made only of them is kept, as in Velors)
 /// (inner None = default name); anything else is kept verbatim
 /// (leading/trailing spaces and Bedrock `§` formatting codes
 /// included -- they count toward the cap below).
 pub fn anvil_normalize_name(name: &str) -> Option<&str> {
-    // Single owner: Horizon `StringUtil.isBlank` in horizon-core
+    // Single owner: Velors `StringUtil.isBlank` in velors-core
     // (`Character.isWhitespace` alone; U+001C..U+001F blank,
     // U+0085 and the no-break spaces not).
-    if horizon_core::java_character::is_blank(name) {
+    if velors_core::java_character::is_blank(name) {
         None
     } else {
         Some(name)
@@ -4640,7 +4640,7 @@ mod tests_072_wave2_enchant_anvil {
         // Blank / Java-whitespace-only clears to the default name;
         // clearing a real name charges, clearing nothing does not.
         // A long run of spaces is still just a clear. NBSP is a space
-        // char but not Java whitespace, so Horizon keeps such a name.
+        // char but not Java whitespace, so Velors keeps such a name.
         assert_eq!(anvil_normalize_name(" \t"), None);
         assert_eq!(anvil_normalize_name(" \u{a0}\t"), Some(" \u{a0}\t"));
         assert!(anvil_rename_valid(&" ".repeat(31)));
@@ -4671,12 +4671,12 @@ mod tests_072_wave2_enchant_anvil {
 }
 
 // ---------------------------------------------------------------------------
-// BH-lane13 (Bedrock Horizon lane 13 retry): Horizon items/enchants,
-// adapted to Bedrock 1.21.50. Source: horizon-rust (LGPL-3.0-or-later)
-// crates/horizon-items/src/enchant.rs (3071 lines: can_enchant =
+// BH-lane13 (velors lane 13 retry): Velors items/enchants,
+// adapted to Bedrock 1.21.50. Source: velors-rust (LGPL-3.0-or-later)
+// crates/velors-items/src/enchant.rs (3071 lines: can_enchant =
 // supported_items, is_primary = supported + primary_items,
 // compatible = exclusive_set, prevents_armor_change, providers) and
-// primary_items.rs (133). Horizon is Java-shaped/datapack-driven;
+// primary_items.rs (133). Velors is Java-shaped/datapack-driven;
 // tables below are the vanilla values harmonised for Bedrock —
 // NOT a verbatim transplant. Pure logic; server hooks in
 // PARALLEL_NOTES.md "BH-lane13".
@@ -4684,7 +4684,7 @@ mod tests_072_wave2_enchant_anvil {
 
 /// Table-primary: the enchanting TABLE (and loot/trade
 /// selection) may offer it directly on this item. Bedrock
-/// primary is wider than Java/Horizon primary_items: sharpness/
+/// primary is wider than Java/Velors primary_items: sharpness/
 /// smite/bane on axes, thorns on ANY armor piece, and smite/
 /// bane/fire-aspect on the mace are all table offers in Bedrock
 /// (wiki Enchantment mechanics, BE-only rows). The remaining
@@ -4700,7 +4700,7 @@ pub fn enchant_primary(enchant: &str, item_name: &str) -> bool {
 /// both lists from ONE `enchant_applicable` evaluation per
 /// (enchant, item) pair instead of re-running it via
 /// `enchant_primary` (registry-free, like `enchant_applicable`:
-/// safe inside the `horizon_enchants` initializer).
+/// safe inside the `velors_enchants` initializer).
 fn enchant_primary_filter(enchant: &str, short: &str) -> bool {
     match canonical_enchant_name(enchant) {
         // Efficiency/silk touch: primary digging tools, not shears.
@@ -4709,18 +4709,18 @@ fn enchant_primary_filter(enchant: &str, short: &str) -> bool {
     }
 }
 
-/// Horizon `is_curse` (`#minecraft:curse` tag) / red flag.
+/// Velors `is_curse` (`#minecraft:curse` tag) / red flag.
 pub fn enchant_is_curse(name: &str) -> bool {
-    horizon_enchants()
+    velors_enchants()
         .is_curse(&format!("minecraft:{}", canonical_enchant_name(name)))
 }
 
-/// Horizon `prevents_armor_change` (prevent_armor_change effect):
+/// Velors `prevents_armor_change` (prevent_armor_change effect):
 /// Curse of Binding locks worn armor/elytra/pumpkin/head in place.
 /// Creative players may still remove it; death drops it unless
 /// keepInventory (vanishing still deletes it, see below).
 pub fn prevents_armor_change(list: &EnchantList) -> bool {
-    horizon_enchants().prevents_armor_change(&enchant_stack(list))
+    velors_enchants().prevents_armor_change(&enchant_stack(list))
 }
 pub fn can_unequip_armor(list: &EnchantList, creative: bool, dead: bool) -> bool {
     creative || dead || !prevents_armor_change(list)
@@ -4732,11 +4732,11 @@ pub fn can_unequip_armor(list: &EnchantList, creative: bool, dead: bool) -> bool
 pub enum DeathItemFate { Keep, Drop, Destroy }
 pub fn death_item_fate(list: &EnchantList, keep_inventory: bool) -> DeathItemFate {
     // Curse of Vanishing destroys even with keepInventory;
-    // binding does not save a vanishing item. Horizon
+    // binding does not save a vanishing item. Velors
     // `has_component` over the registry
     // `prevent_equipment_drop` effect, not a name check (so
     // namespaced curse names work too).
-    if horizon_enchants().has_component(
+    if velors_enchants().has_component(
         &enchant_stack(list), "minecraft:prevent_equipment_drop") {
         DeathItemFate::Destroy
     } else if keep_inventory {
@@ -4749,14 +4749,14 @@ pub fn death_item_fate(list: &EnchantList, keep_inventory: bool) -> DeathItemFat
 /// Mending: XP orbs repair instead of levelling, only damaged
 /// mending items are candidates; leftover XP (item full / no
 /// candidate) goes to the level bar. The durability-per-XP ratio
-/// is Horizon-evaluated from the registry
+/// is Velors-evaluated from the registry
 /// `minecraft:repair_with_xp` effect (2). Returns
 /// (durability_restored, xp_consumed, xp_to_levels).
 pub fn mending_repair(damage: i32, xp_orb: i32) -> (i32, i32, i32) {
     if damage <= 0 || xp_orb <= 0 {
         return (0, 0, xp_orb.max(0));
     }
-    let evaluated = horizon_enchant_value(
+    let evaluated = velors_enchant_value(
         "mending", 1, "minecraft:repair_with_xp").round() as i32;
     // Degraded fallback, NOT vanilla: a missing/broken
     // repair_with_xp definition evaluates to 0 and the floor
@@ -4781,16 +4781,16 @@ pub fn mending_repair(damage: i32, xp_orb: i32) -> (i32, i32, i32) {
         / i64::from(ratio)) as i32;
     (restored, consumed, xp_orb - consumed)
 }
-/// Horizon `level_name` / full name suffix: roman numerals, omitted
+/// Velors `level_name` / full name suffix: roman numerals, omitted
 /// for single-level enchants (Infinity, not Infinity I) unless
 /// `numeric`. Returns e.g. "Sharpness V" / "Curse of Binding".
 pub fn enchant_level_roman(level: i32) -> String {
     if level <= 0 {
         return String::new();
     }
-    // Horizon `level_name`: I..X, then the plain number (vanilla
+    // Velors `level_name`: I..X, then the plain number (vanilla
     // lang has no numerals past X).
-    horizon_items::enchant::level_name(level as u32)
+    velors_items::enchant::level_name(level as u32)
 }
 pub fn enchant_display_name(name: &str, level: i32) -> String {
     // One allocation for the pretty name (exact capacity:
@@ -4892,9 +4892,9 @@ mod tests_bh_lane13_primary {
     }
 }
 
-// BH-lane13 part 2: Horizon enchant_from_provider (loot/trade/mob
+// BH-lane13 part 2: Velors enchant_from_provider (loot/trade/mob
 // gear) + missing enchant side-effects + costed anvil combine.
-// Horizon providers: Single{enchant,level}, ByCost{pool,cost},
+// Velors providers: Single{enchant,level}, ByCost{pool,cost},
 // ByCostWithDifficulty{pool,min_cost,max_cost_span} where
 // top = min + special*span, cost uniform in min..=top, then
 // Bedrock selection over the pool. Treasure enchants ARE allowed
@@ -4915,7 +4915,7 @@ pub enum EnchantProvider<'a> {
 /// Resolve a provider for `item_name`. `pool` restricts candidates
 /// (empty = all); `allow_treasure` for loot/trade pools;
 /// `rolls` uniform [0,1) as in select_table_enchants. Single level
-/// is clamped to 1..=max (Horizon clamps, never wraps).
+/// is clamped to 1..=max (Velors clamps, never wraps).
 pub fn enchant_from_provider(
     provider: EnchantProvider,
     item_name: &str,
@@ -4929,10 +4929,10 @@ pub fn enchant_from_provider(
             // (applicability + clamp over the seeded registry;
             // Java-only Sweeping Edge has no supported items there,
             // so it applies to nothing, book included).
-            horizon_enchants()
+            velors_enchants()
                 .bedrock_single_provider(
                     crate::inventory::items::item_catalog(),
-                    &horizon_item_id(item_name),
+                    &velors_item_id(item_name),
                     enchant,
                     level,
                 )
@@ -5053,26 +5053,26 @@ pub fn combine_enchants_costed(
     (out, cost)
 }
 
-// Enchant side-effects, Horizon-evaluated (wave 3; items.rs
+// Enchant side-effects, Velors-evaluated (wave 3; items.rs
 // already has impaling/loyalty/channeling/power/punch/flame/
 // quick-charge -- those magnitudes live outside this lane and
 // still need the same treatment there).
 
 /// Bane of Arthropods: Slowness IV on arthropods, duration from
-/// Horizon's `level_value` over the registry post-attack
+/// Velors's `level_value` over the registry post-attack
 /// apply-mob-effect bounds (1.0-1.5 s). `roll` in [0,1) picks a
 /// whole tick in 20..=30; 0 = not arthropod / no enchant. The
 /// target-class gate is the Bedrock boundary.
 pub fn bane_slowness_ticks(level: i32, target_class: &str, roll: f64) -> i64 {
     if level <= 0 || target_class != "arthropod" { return 0; }
-    let Some(entry) = horizon_effect_entry(
+    let Some(entry) = velors_effect_entry(
         "bane_of_arthropods", "minecraft:post_attack") else {
         return 0;
     };
     let lvl = level as u32;
-    let min_ticks = (f64::from(horizon_items::enchant::level_value(
+    let min_ticks = (f64::from(velors_items::enchant::level_value(
         &entry["effect"]["min_duration"], lvl)) * 20.0).round() as i64;
-    let max_ticks = (f64::from(horizon_items::enchant::level_value(
+    let max_ticks = (f64::from(velors_items::enchant::level_value(
         &entry["effect"]["max_duration"], lvl)) * 20.0).round() as i64;
     let span = (max_ticks - min_ticks + 1).max(1);
     min_ticks + (sanitize_roll(roll) * span as f64) as i64
@@ -5081,56 +5081,56 @@ pub fn bane_slowness_ticks(level: i32, target_class: &str, roll: f64) -> i64 {
 /// durability (before Unbreaking roll), other thorns pieces 1.
 /// Soul Speed: boots take durability per block travelled on soul
 /// sand/soil with the registry location-changed random-chance
-/// requirement's probability (4%, Horizon `level_value`;
+/// requirement's probability (4%, Velors `level_value`;
 /// permille-snapped so the exact boundary reads as before).
 pub fn soul_speed_durability(level: i32, roll: f64) -> bool {
     if level <= 0 {
         return false;
     }
-    let chance = horizon_effect_entry(
+    let chance = velors_effect_entry(
         "soul_speed", "minecraft:location_changed")
-        .map(|e| f64::from(horizon_items::enchant::level_value(
+        .map(|e| f64::from(velors_items::enchant::level_value(
             &e["requirements"]["chance"], level as u32)))
         .unwrap_or(0.0);
     let chance = (chance * 1000.0).round() / 1000.0;
     sanitize_roll(roll) < chance
 }
 /// Underwater dig factor: the 0.2 submerged default plus Aqua
-/// Affinity's Horizon `minecraft:submerged_mining_speed`
+/// Affinity's Velors `minecraft:submerged_mining_speed`
 /// attribute addition (0.8), i.e. Aqua Affinity removes the 5x
 /// penalty entirely. Dry head: no factor.
 pub fn underwater_dig_factor(aqua_affinity: bool, head_in_water: bool) -> f64 {
     if !head_in_water {
         1.0
     } else {
-        0.2 + horizon_attribute_add(
+        0.2 + velors_attribute_add(
             "aqua_affinity", i32::from(aqua_affinity),
             "minecraft:submerged_mining_speed")
     }
 }
 /// Respiration: once air is empty, drowning damage lands with
 /// probability 1/(1 + oxygen bonus) per tick (`roll` in [0,1));
-/// the bonus is Horizon-evaluated, as in `respiration_air_ticks`.
+/// the bonus is Velors-evaluated, as in `respiration_air_ticks`.
 pub fn respiration_drown_damage(level: i32, roll: f64) -> bool {
-    let bonus = horizon_attribute_add(
+    let bonus = velors_attribute_add(
         "respiration", level, "minecraft:oxygen_bonus");
     sanitize_roll(roll) < 1.0 / (1.0 + bonus)
 }
 /// Depth Strider swim-speed factor toward land speed: base water
 /// drag leaves ~51% speed (Bedrock boundary conversion); each
-/// level closes the gap by Horizon's
+/// level closes the gap by Velors's
 /// `minecraft:water_movement_efficiency` attribute addition
 /// (level/3, levels clamp to the vanilla 0..=3 range). The
-/// fraction is evaluated in f64 (`horizon_attribute_add_f64`):
-/// through Horizon's f32 `level_value` plus the micro-unit
+/// fraction is evaluated in f64 (`velors_attribute_add_f64`):
+/// through Velors's f32 `level_value` plus the micro-unit
 /// snap it read 0.333333 at level I, so the factor landed
 /// ~1.6e-7 short of 0.51 + 0.49/3 instead of exact.
 pub fn depth_strider_swim_factor(level: i32) -> f64 {
     let level = level.clamp(0, 3);
-    let efficiency = horizon_attribute_add_f64(
+    let efficiency = velors_attribute_add_f64(
         "depth_strider", level,
         "minecraft:water_movement_efficiency")
-        .unwrap_or_else(|| horizon_attribute_add(
+        .unwrap_or_else(|| velors_attribute_add(
             "depth_strider", level,
             "minecraft:water_movement_efficiency"));
     DEPTH_STRIDER_BASE_FACTOR
@@ -5156,7 +5156,7 @@ fn depth_strider_swim_multiplier(level: i32) -> f64 {
 // owed -- see each plan). Each subsystem gets ONE call site
 // shape here, taking Bedrock boundary data only (enchant
 // lists as stored, target short name, caller rolls) and
-// returning plain values; magnitudes stay Horizon-evaluated
+// returning plain values; magnitudes stay Velors-evaluated
 // inside the helpers above, and no Java catalog value enters
 // through this surface (weapon/armor tables stay
 // Bedrock-local, see `weapon_damage`).
@@ -5219,7 +5219,7 @@ impl WornEnchantLevels {
     }
 }
 
-/// All worn-enchant magnitudes for one tick, Horizon-evaluated
+/// All worn-enchant magnitudes for one tick, Velors-evaluated
 /// through the helpers. Field semantics are the contract; the
 /// owed call sites must not re-derive or stack them:
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -5235,14 +5235,14 @@ pub struct WornEnchantFactors {
     /// the value player.rs `tick_survival` computes inline as
     /// `air_debt += 1.0 / (respiration + 1)`. Replacing that
     /// line with this field is semantics-preserving and makes
-    /// the magnitude Horizon-evaluated.
+    /// the magnitude Velors-evaluated.
     pub respiration_air_drain: f64,
     /// Submerged mining factor: 0.2 without Aqua Affinity,
     /// 1.0 with it or with a dry head. player.rs
     /// `mining_modifiers` currently encodes this as
     /// `submerged_mining_speed: (head_in_water && aqua == 0)
     /// .then_some(0.2)`; `head_in_water.then_some(factor as
-    /// f32)` is identical (Horizon mining multiplies by the
+    /// f32)` is identical (Velors mining multiplies by the
     /// factor when Some, and by nothing -- i.e. 1.0 -- when
     /// None).
     pub underwater_dig_factor: f64,
@@ -5300,7 +5300,7 @@ pub fn worn_enchant_factors(
         // definition `depth_strider_swim_factor(level) /
         // DEPTH_STRIDER_BASE_FACTOR`, and `swim_factor` is
         // that factor already: divide it instead of
-        // re-evaluating the Horizon attribute (carrier-stack
+        // re-evaluating the Velors attribute (carrier-stack
         // build + registry lookup) a second time per tick.
         // Bit-identical quotient, one evaluation.
         depth_strider_swim_multiplier:
@@ -5430,7 +5430,7 @@ pub fn respiration_drown_due(
 /// Slowness IV (amplifier 3, read from the registry definition,
 /// not hardcoded) for 20..=30 ticks. None = no Bane, or the
 /// target is not an arthropod (`mob_target_class` is the
-/// Bedrock boundary gate; the Horizon definition carries no
+/// Bedrock boundary gate; the Velors definition carries no
 /// entity predicate, so this gate is load-bearing).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BaneSlowness {
@@ -5524,9 +5524,9 @@ pub fn bane_slowness_effect(
     if ticks <= 0 {
         return None;
     }
-    let entry = horizon_effect_entry(
+    let entry = velors_effect_entry(
         "bane_of_arthropods", "minecraft:post_attack")?;
-    let amplifier = horizon_items::enchant::level_value(
+    let amplifier = velors_items::enchant::level_value(
         &entry["effect"]["min_amplifier"], level as u32)
         .round() as i32;
     Some(BaneSlowness { amplifier, ticks })
@@ -5692,7 +5692,7 @@ pub fn furnace_xp_plan(stored_xp: f32, roll: f64) -> FurnaceXpPlan {
 }
 
 // Feather Falling has ONE model in this file: the EPF path in
-// `protection_epf` (Horizon damage_protection). The old local
+// `protection_epf` (Velors damage_protection). The old local
 // fall-distance shrink duplicate was deleted in wave 3 -- do not
 // re-add a second fall model beside it.
 /// Frost Walker ice: forms only on still water source blocks with
@@ -6275,7 +6275,7 @@ pub struct ShieldHitPlan {
 /// OWED (player.rs `shield_blocks_attack` + server shield
 /// damage/disable; not live until adopted): the same preset
 /// is read today through same-named copies in items.rs /
-/// horizon_adapter.rs and split decisions in player/server.
+/// velors_adapter.rs and split decisions in player/server.
 /// Adoption replaces that split with this one plan and
 /// deletes or delegates the copies -- stacking this beside
 /// them would make four owners of one rule.
@@ -6380,7 +6380,7 @@ pub fn air_tick_plan(
         0.0
     };
     let mut air = air_ticks;
-    // Drain fraction is the Horizon-evaluated capacity view
+    // Drain fraction is the Velors-evaluated capacity view
     // inverted (`respiration_air_ticks` = 300 x (1 + oxygen
     // bonus), so 300 / capacity = 1/(1 + level) -- the exact
     // live drain, now single-owned with
@@ -6434,11 +6434,11 @@ pub fn air_tick_plan(
 /// point in one tick -- the LIVE player loop, pure: invariants
 /// clamped first (hunger 0..=20, saturation 0..=hunger,
 /// exhaustion 0..=40, non-finite hunger reads full), then
-/// Horizon's `FoodData::tick` (via adapter `BedrockFood`,
+/// Velors's `FoodData::tick` (via adapter `BedrockFood`,
 /// drain-only: natural regeneration off, timer primed 0 so no
 /// heal/starve event fires) once per 4.0 exhaustion; the
 /// Bedrock `>= 4` gate lives in `FoodData::tick` itself
-/// (Horizon drains at `> 4`), so no caller-side bump remains,
+/// (Velors drains at `> 4`), so no caller-side bump remains,
 /// and sub-1e-6 float residue is zeroed. Peaceful
 /// (difficulty <= 0) drains nothing and
 /// clears exhaustion, as live; regen (80-tick, hunger >= 18)
@@ -6453,7 +6453,7 @@ pub fn air_tick_plan(
 /// `food_after_eat` / `exhaustion_after` /
 /// `enough_food_for_manoeuvres` / `can_eat` stay NOT LIVE
 /// until those plans' owed sites call them and delete the
-/// direct Horizon copies player/items make on owned state
+/// direct Velors copies player/items make on owned state
 /// -- never stack.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ExhaustionDrainPlan {
@@ -6499,15 +6499,15 @@ pub fn exhaustion_drain_plan(
     let mut saturation = saturation;
     let mut drained_points = 0;
     while exhaustion >= 4.0 {
-        let mut food = crate::horizon_adapter::BedrockFood::default();
+        let mut food = crate::velors_adapter::BedrockFood::default();
         food.data.food = (hunger as i32).clamp(0, 20);
         food.data.saturation = saturation;
         food.data.exhaustion = exhaustion;
         food.health = health;
         food.max_health = max_health;
         food.difficulty =
-            crate::horizon_adapter::horizon_difficulty(difficulty)
-                .unwrap_or(horizon_world::food::Difficulty::Normal);
+            crate::velors_adapter::velors_difficulty(difficulty)
+                .unwrap_or(velors_world::food::Difficulty::Normal);
         food.natural_regeneration = false;
         food.data.timer = 0;
         food.tick();
@@ -6529,10 +6529,10 @@ pub fn exhaustion_drain_plan(
 }
 
 /// Dealt fall damage for a raw landing amount (player
-/// `fall_damage_amount`, Horizon `calculate_fall_damage` --
+/// `fall_damage_amount`, Velors `calculate_fall_damage` --
 /// that raw half is already live and stays player-owned):
 /// armor points bypassed, Feather Falling / Protection EPF
-/// through `armor_epf_total` (Horizon-evaluated, cap 20) and
+/// through `armor_epf_total` (Velors-evaluated, cap 20) and
 /// Resistance through the live `damage_after_armor` chain.
 /// Dead, creative/spectator (`can_take_damage_cause`), and
 /// the fall-damage rule off all deal 0 -- the same gates the
@@ -6749,14 +6749,14 @@ pub enum ExhaustionCharge {
     DamageTaken,
     /// Natural-regen heal (see `vitals_timer_plan`).
     Heal,
-    /// Horizontal metres sprinted on the ground this tick.
+    /// Velorstal metres sprinted on the ground this tick.
     SprintDistance(f32),
     /// 3D metres swum this tick.
     SwimDistance(f32),
 }
 
 /// Exhaustion after one charge through `exhaustion_after`
-/// (Horizon `cause_exhaustion`, cap 40), behaviour-preserving
+/// (Velors `cause_exhaustion`, cap 40), behaviour-preserving
 /// against player `add_exhaustion` + the `note_*` charges +
 /// the `tick_survival` distance charges: creative/spectator
 /// (`hunger_drains` false) gain none; distance charges fire
@@ -6774,7 +6774,7 @@ pub enum ExhaustionCharge {
 ///
 /// OWED (player.rs `add_exhaustion`/`note_*` + the
 /// `tick_survival` distance block; not live until adopted):
-/// replace the amount selection + Horizon call there with
+/// replace the amount selection + Velors call there with
 /// this plan and delete the inline copy; the position
 /// sampling / `last_exhaustion_pos` bookkeeping stays.
 pub fn exhaustion_charge_plan(
@@ -6835,7 +6835,7 @@ pub fn exhaustion_charge_plan(
 /// OWED (player.rs `can_sprint`/`enough_food_for_manoeuvres`;
 /// not live until adopted): delegate both to this plan /
 /// `enough_food_for_manoeuvres` here and delete the direct
-/// Horizon stored-food copy there.
+/// Velors stored-food copy there.
 pub fn can_sprint_plan(
     mode: i32,
     hunger: f32,
@@ -7032,7 +7032,7 @@ pub fn vitals_timer_plan(input: VitalsTimerInput) -> VitalsTimerPlan {
 /// target's knockback resistance. Vertical is the vanilla
 /// 0.4 pop scaled by kept resistance; the caller still
 /// clamps it against current vertical velocity and adds
-/// horizontally onto prior velocity (vanilla `+=`).
+/// velorstally onto prior velocity (vanilla `+=`).
 ///
 /// OWED (entities.rs/server knockback application; not live
 /// until adopted): resistance scaling is inline there today.
@@ -7275,7 +7275,7 @@ mod tests_bh_lane13_provider {
     }
 }
 
-// BH-lane13 part 3: Horizon durability.rs (115 lines: stack max
+// BH-lane13 part 3: Velors durability.rs (115 lines: stack max
 // damage / damageable) harmonised to Bedrock item durability.
 // inventory::max_durability already holds the table; this is the
 // per-action cost + break rules that were scattered/missing.
@@ -7398,21 +7398,21 @@ mod tests_bh_lane13_durability {
 mod tests_bh_lane_b {
     use super::*;
     #[test]
-    fn horizon_damage_agrees_with_f64_to_f32_precision() {
+    fn velors_damage_agrees_with_f64_to_f32_precision() {
         for (amt, armor, tough, epf, res) in [
             (10.0, 20, 8.0, 0, 0), (10.0, 0, 0.0, 16, 0),
             (7.0, 15, 2.0, 8, 1), (20.0, 20, 12.0, 20, 2),
             (3.0, 5, 0.0, 0, 5),
         ] {
             let f64_result = damage_after_armor(amt, armor, tough, epf, res);
-            let horizon = damage_after_armor_horizon(
+            let velors = damage_after_armor_velors(
                 amt as f32, armor, tough as f32, epf, res);
-            assert!((f64_result - f64::from(horizon)).abs() < 1e-5,
-                "{amt} {armor} {tough} {epf} {res}: {f64_result} vs {horizon}");
+            assert!((f64_result - f64::from(velors)).abs() < 1e-5,
+                "{amt} {armor} {tough} {epf} {res}: {f64_result} vs {velors}");
         }
     }
     #[test]
-    fn bh10_food_and_vehicle_horizon_helpers() {
+    fn bh10_food_and_vehicle_velors_helpers() {
         // FoodData::eat_properties: caps at 20 / at hunger level.
         assert_eq!(food_after_eat(18.0, 2.0, 4, 6.0), (20.0, 8.0));
         assert_eq!(food_after_eat(10.0, 9.0, 2, 5.0), (12.0, 12.0));
@@ -7425,7 +7425,7 @@ mod tests_bh_lane_b {
         assert!(!enough_food_for_manoeuvres(6.0, false));
         assert!(enough_food_for_manoeuvres(7.0, false));
         assert!(enough_food_for_manoeuvres(0.0, true));
-        // Starvation: Horizon condition + Bedrock floor clamp.
+        // Starvation: Velors condition + Bedrock floor clamp.
         assert_eq!(starvation_damage(10.5, 1), Some(0.5));
         assert_eq!(starvation_damage(10.0, 1), None);
         assert_eq!(starvation_damage(2.0, 2), Some(1.0));
@@ -7433,7 +7433,7 @@ mod tests_bh_lane_b {
         assert_eq!(starvation_damage(1.0, 3), Some(1.0));
         assert_eq!(starvation_damage(20.0, 0), None);
         assert_eq!(starvation_floor(1), 10.0);
-        // Vehicle pure rules, direct horizon_gameplay calls.
+        // Vehicle pure rules, direct velors_gameplay calls.
         assert_eq!(boat_rider_yaw_clamp(120.0, 0.0), (105.0, -15.0));
         assert_eq!(boat_rider_yaw_clamp(30.0, 0.0), (30.0, 0.0));
         assert_eq!(cart_seat([1.0, 64.0, 2.0], 0.5), [1.0, 64.5, 2.0]);
@@ -7451,13 +7451,13 @@ mod tests_bh_lane_b {
         assert!(!can_ride_cart("wither", 0));
         assert!(can_ride_cart("zombie", 0));
         assert!(!can_ride_cart("zombie", 5));
-        // Live damage path is the Horizon chain now.
+        // Live damage path is the Velors chain now.
         assert!((damage_after_armor(10.0, 20, 8.0, 0, 0) - 3.0).abs() < 1e-5);
         assert_eq!(damage_after_armor(4.0, 0, 0.0, 0, 5), 0.0);
     }
     #[test]
-    fn bh_gameplay_horizon_combat_shield_gamemode() {
-        // EPF magnitudes via Horizon damage_protection effects.
+    fn bh_gameplay_velors_combat_shield_gamemode() {
+        // EPF magnitudes via Velors damage_protection effects.
         let prot = vec![("protection".to_string(), 4),
             ("fire_protection".to_string(), 4),
             ("feather_falling".to_string(), 4)];
@@ -7465,30 +7465,30 @@ mod tests_bh_lane_b {
         assert_eq!(protection_epf(&prot, "fire"), 12);
         assert_eq!(protection_epf(&prot, "fall"), 16);
         assert_eq!(protection_epf(&Vec::new(), "fire"), 0);
-        // Melee bonus via Horizon damage effects + class gate.
+        // Melee bonus via Velors damage effects + class gate.
         let sharp = vec![("sharpness".to_string(), 5)];
         assert_eq!(enchant_melee_bonus(&sharp, "other"), 3.0);
         let smite = vec![("smite".to_string(), 5)];
         assert_eq!(enchant_melee_bonus(&smite, "undead"), 12.5);
         assert_eq!(enchant_melee_bonus(&smite, "other"), 0.0);
-        // Fire Aspect ignite via Horizon post_attack effect.
+        // Fire Aspect ignite via Velors post_attack effect.
         let fire = vec![("fire_aspect".to_string(), 2)];
         let hit = melee_attack(
             Some("minecraft:diamond_sword"), &fire,
             false, false, 0, 0, "other");
         assert_eq!(hit.fire_ticks, 160);
-        // Knockback direction via horizon-core Vec3.
+        // Knockback direction via velors-core Vec3.
         let v = knockback_velocity(
             [0.0, 64.0, 0.0], [3.0, 64.0, 4.0], 0.5, 0.0);
         assert!((v[0] - 0.3).abs() < 1e-9 && (v[2] - 0.4).abs() < 1e-9);
         assert_eq!(knockback_velocity(
             [0.0, 64.0, 0.0], [0.0, 64.0, 0.0], 0.5, 0.0)[0], 0.0);
-        // Shield via Horizon blocking_rules, canonical preset.
+        // Shield via Velors blocking_rules, canonical preset.
         assert_eq!(shield_raise_delay_ticks(), 5);
         assert_eq!(shield_blocked_damage(10.0, 0.0), 10.0);
         assert_eq!(shield_blocked_damage(10.0, 180.0), 0.0);
         // Regression: a finite damage past f32::MAX (1e300)
-        // cast to inf for Horizon's f32 resolve, which
+        // cast to inf for Velors's f32 resolve, which
         // fail-closes it to 0 blocked even head-on; the f64
         // wide arm must block it in full frontally and
         // nothing from behind, at the cap's edge and at
@@ -7512,7 +7512,7 @@ mod tests_bh_lane_b {
         assert_eq!(shield_disable_ticks("minecraft:iron_sword"), 0);
         assert_eq!(shield_durability_damage(2.9), 0);
         assert_eq!(shield_durability_damage(10.0), 11);
-        // Gamemode identity via horizon-core GameMode.
+        // Gamemode identity via velors-core GameMode.
         assert!(gamemode_rules(3).forced_fly);
         assert!(!gamemode_rules(3).attack_mob);
         assert!(gamemode_rules(99).forced_fly);
@@ -7526,24 +7526,24 @@ mod tests_bh_lane_b {
         assert_eq!(starvation_damage(0.0, 3), None);
     }
     #[test]
-    fn horizon_game_mode_is_strict() {
-        assert_eq!(horizon_game_mode(0).unwrap().name(), "survival");
-        assert_eq!(horizon_game_mode(3).unwrap().name(), "spectator");
-        assert!(horizon_game_mode(4).is_none());
-        assert!(horizon_game_mode(-1).is_none());
+    fn velors_game_mode_is_strict() {
+        assert_eq!(velors_game_mode(0).unwrap().name(), "survival");
+        assert_eq!(velors_game_mode(3).unwrap().name(), "spectator");
+        assert!(velors_game_mode(4).is_none());
+        assert!(velors_game_mode(-1).is_none());
         // Clamping API unchanged.
         assert_eq!(normalize_gamemode(99), 3);
     }
 }
 
 #[cfg(all(test, feature = "core-tests"))]
-mod tests_bh_direct_horizon_enchant {
+mod tests_bh_direct_velors_enchant {
     use super::*;
 
     #[test]
     fn registry_backed_queries() {
         // Weight / costs / max level / anvil cost come from the
-        // Horizon registry entries, not local arithmetic.
+        // Velors registry entries, not local arithmetic.
         assert_eq!(enchant_weight("sharpness"), Some(10));
         assert_eq!(enchant_weight("mending"), Some(2));
         assert_eq!(enchant_min_cost("sharpness", 5), Some(45));
@@ -7553,24 +7553,24 @@ mod tests_bh_direct_horizon_enchant {
         assert_eq!(enchant_max_level("nope"), None);
         assert_eq!(anvil_enchant_cost("sharpness", 5, false), 5);
         assert_eq!(anvil_enchant_cost("mending", 1, true), 2);
-        // Compatibility is Horizon's exclusive_set check.
+        // Compatibility is Velors's exclusive_set check.
         assert!(enchants_conflict("sharpness", "smite"));
         assert!(enchants_conflict("density", "breach"));
         assert!(!enchants_conflict("sharpness", "sharpness"));
         assert!(!enchants_conflict("sharpness", "looting"));
         assert!(!enchants_conflict("sharpness", "nope"));
-        // Curse / treasure via Horizon tags.
+        // Curse / treasure via Velors tags.
         assert!(enchant_is_curse("curse_of_binding"));
         assert!(!enchant_is_curse("sharpness"));
         assert!(enchant_is_treasure("mending"));
         assert!(!enchant_is_treasure("density"));
         assert!(!enchant_is_treasure("nope"));
-        // Enchantability via Horizon props, pattern fallback intact.
+        // Enchantability via Velors props, pattern fallback intact.
         assert_eq!(enchantability("minecraft:golden_pickaxe"), 22);
         assert_eq!(enchantability("golden_pickaxe"), 22);
         assert_eq!(enchantability("minecraft:dirt"), 0);
         // Material prefix alone is not enchantable (the old table
-        // seeded these into the Horizon props): food, ingots,
+        // seeded these into the Velors props): food, ingots,
         // blocks and eggs of an enchantable material read 0 and
         // the table gate refuses them, bare or namespaced.
         for item in [
@@ -7597,13 +7597,13 @@ mod tests_bh_direct_horizon_enchant {
         ] {
             assert_eq!(enchantability(item), want, "{item}");
         }
-        // Level names via Horizon level_name.
+        // Level names via Velors level_name.
         assert_eq!(enchant_level_roman(5), "V");
         assert_eq!(enchant_level_roman(0), "");
     }
 
     #[test]
-    fn horizon_table_costs_available_and_select() {
+    fn velors_table_costs_available_and_select() {
         // Same rolls as the old local formula: selected = 30.
         assert_eq!(
             enchant_table_costs(15, "minecraft:diamond_sword", 7, 15),
@@ -7645,7 +7645,7 @@ mod tests_bh_direct_horizon_enchant {
             "minecraft:dirt", 30, &rolls).is_empty());
         assert!(select_table_enchants(
             "minecraft:diamond_sword", 0, &rolls).is_empty());
-        // Provider pool + treasure gate through the same Horizon
+        // Provider pool + treasure gate through the same Velors
         // selection path.
         let no_treasure = select_provider_enchants(
             "minecraft:book", 30, &["mending", "sharpness"],
@@ -7661,7 +7661,7 @@ mod tests_bh_direct_horizon_enchant {
         assert!((damage_after_armor(10.0, 0, 0.0, 0, 1) - 8.0).abs() < 1e-5);
         assert_eq!(damage_after_armor(10.0, 0, 0.0, 0, 5), 0.0);
         assert_eq!(damage_after_armor(0.0, 20, 8.0, 20, 0), 0.0);
-        // Armor points clamp at 20 before Horizon sees them.
+        // Armor points clamp at 20 before Velors sees them.
         assert_eq!(damage_after_armor(10.0, 99, 8.0, 0, 0),
                    damage_after_armor(10.0, 20, 8.0, 0, 0));
     }
@@ -7926,17 +7926,17 @@ mod tests_bh_wave2_combat_looting_efficiency {
     use super::*;
 
     #[test]
-    fn efficiency_via_horizon_attribute() {
+    fn efficiency_via_velors_attribute() {
         assert_eq!(efficiency_bonus(0), 0.0);
         assert_eq!(efficiency_bonus(-1), 0.0);
         assert_eq!(efficiency_bonus(1), 2.0);
         assert_eq!(efficiency_bonus(5), 26.0);
-        // Past the cache: direct Horizon evaluation.
+        // Past the cache: direct Velors evaluation.
         assert_eq!(efficiency_bonus(20), 401.0);
     }
 
     #[test]
-    fn unbreaking_via_horizon_item_damage() {
+    fn unbreaking_via_velors_item_damage() {
         assert_eq!(durability_consume_chance(0, false), 1.0);
         assert_eq!(durability_consume_chance(0, true), 1.0);
         // Tool: 1/(level+1); armor: 0.6 + 0.4/(level+1) (f32
@@ -7945,7 +7945,7 @@ mod tests_bh_wave2_combat_looting_efficiency {
         assert!((durability_consume_chance(3, true) - 0.7).abs() < 1e-6);
         assert!((durability_consume_chance(1, false) - 0.5).abs() < 1e-6);
         // Cache regression: the cached surface (levels 0..=16,
-        // tool + armor rows) is bit-identical to direct Horizon
+        // tool + armor rows) is bit-identical to direct Velors
         // evaluation on every level, repeated calls included,
         // and past-the-cache / ghost levels still evaluate (or
         // floor) exactly as the uncached form does.
@@ -7964,14 +7964,14 @@ mod tests_bh_wave2_combat_looting_efficiency {
     }
 
     #[test]
-    fn melee_strength_weakness_knockback_via_horizon() {
+    fn melee_strength_weakness_knockback_via_velors() {
         let none: EnchantList = Vec::new();
         let base = melee_attack(
             Some("minecraft:diamond_sword"), &none,
             false, false, 0, 0, "other");
         assert_eq!(base.damage, 7.0);
         assert_eq!(base.knockback, 0.4);
-        // Strength II +3/level, Weakness I -4 (Horizon template).
+        // Strength II +3/level, Weakness I -4 (Velors template).
         let buffed = melee_attack(
             Some("minecraft:diamond_sword"), &none,
             false, false, 2, 1, "other");
@@ -7989,7 +7989,7 @@ mod tests_bh_wave2_combat_looting_efficiency {
     }
 
     #[test]
-    fn looting_and_thorns_via_horizon_effects() {
+    fn looting_and_thorns_via_velors_effects() {
         // equipment_drops +0.01/level, f32-evaluated.
         assert!((looting_rare_chance(0.025, 3) - 0.055).abs() < 1e-6);
         assert_eq!(looting_rare_chance(0.025, 0), 0.025);
@@ -8017,7 +8017,7 @@ mod tests_bh_wave3_enchant_effects {
     use super::*;
 
     #[test]
-    fn attribute_effects_via_horizon() {
+    fn attribute_effects_via_velors() {
         // Respiration oxygen bonus: 300-tick base x (1 + level).
         assert_eq!(respiration_air_ticks(0), 300);
         assert_eq!(respiration_air_ticks(3), 1200);
@@ -8043,7 +8043,7 @@ mod tests_bh_wave3_enchant_effects {
     }
 
     #[test]
-    fn disk_bane_soul_durability_mending_via_horizon() {
+    fn disk_bane_soul_durability_mending_via_velors() {
         // Frost Walker replace-disk radius 3 + 1/level above I.
         assert_eq!(frost_walker_radius(0), 0);
         assert_eq!(frost_walker_radius(1), 3);
@@ -8061,7 +8061,7 @@ mod tests_bh_wave3_enchant_effects {
     }
 
     #[test]
-    fn curses_via_horizon_components() {
+    fn curses_via_velors_components() {
         let binding = vec![("curse_of_binding".to_string(), 1)];
         assert!(prevents_armor_change(&binding));
         assert!(!prevents_armor_change(&Vec::new()));
@@ -8483,17 +8483,17 @@ mod tests_bh_production_surface {
         assert!(no_component.contains("has no"));
         assert_eq!(missing_effect_reason(
             "protection", "minecraft:damage_protection"), None);
-        assert_eq!(horizon_effect_entry(
+        assert_eq!(velors_effect_entry(
             "no_such_enchant", "minecraft:damage"), None);
-        assert_eq!(horizon_enchant_value(
+        assert_eq!(velors_enchant_value(
             "no_such_enchant", 1, "minecraft:damage"), 0.0);
-        assert_eq!(horizon_attribute_add(
+        assert_eq!(velors_attribute_add(
             "no_such_enchant", 1, "minecraft:movement_speed"), 0.0);
         // Present definitions still evaluate (no false log path
         // taken for the live magnitudes).
-        assert!(horizon_effect_entry(
+        assert!(velors_effect_entry(
             "unbreaking", "minecraft:item_damage").is_some());
-        assert_eq!(horizon_enchant_value(
+        assert_eq!(velors_enchant_value(
             "sharpness", 5, "minecraft:damage"), 3.0);
     }
 }
@@ -8892,7 +8892,7 @@ mod tests_bh_production_surface_wave8 {
                 [0.0, 64.0, 0.0], [1.0, 64.0, 0.0],
                 &attack, 0.0),
             [0.4, 0.4, 0.0]);
-        // Full resistance: no horizontal, no pop.
+        // Full resistance: no velorstal, no pop.
         assert_eq!(
             melee_knockback_velocity(
                 [0.0, 64.0, 0.0], [1.0, 64.0, 0.0],
@@ -9428,13 +9428,13 @@ mod tests_enchant_identity_namespaced {
 }
 
 #[cfg(all(test, feature = "core-tests"))]
-mod tests_bh_cart_kind_horizon {
+mod tests_bh_cart_kind_velors {
     use super::*;
 
     #[test]
-    fn minecart_variants_parse_through_horizon_cart_kind() {
+    fn minecart_variants_parse_through_velors_cart_kind() {
         // Live path: server use-item dispatch -> entity_place_item
-        // -> horizon_gameplay::minecarts::CartKind::from_id/id.
+        // -> velors_gameplay::minecarts::CartKind::from_id/id.
         for name in [
             "minecart", "chest_minecart", "hopper_minecart",
             "tnt_minecart", "command_block_minecart",
@@ -9448,7 +9448,7 @@ mod tests_bh_cart_kind_horizon {
             assert_eq!(entity_place_item(name).as_deref(), Some(name));
         }
         // Java-only furnace cart and item-less spawner cart are
-        // known to Horizon but dead on Bedrock: no placement.
+        // known to Velors but dead on Bedrock: no placement.
         assert_eq!(entity_place_item("minecraft:furnace_minecart"), None);
         assert_eq!(entity_place_item("minecraft:spawner_minecart"), None);
         // Non-cart fallthrough unchanged: boats still parse,
@@ -9759,7 +9759,7 @@ mod tests_bh_vanishing_turtle_audit {
 
     #[test]
     fn bedrock_java_curse_spellings_are_one_enchant() {
-        // Bedrock ids `binding`/`vanishing`, Java/Horizon ids
+        // Bedrock ids `binding`/`vanishing`, Java/Velors ids
         // `binding_curse`/`vanishing_curse`, stored internal
         // `curse_of_*`: one identity on every surface.
         for name in ["binding", "minecraft:binding",
@@ -9886,7 +9886,7 @@ mod tests_bh_sweeping_edge_bedrock_audit {
 
     #[test]
     fn java_only_sweeping_edge_applicable_to_nothing_on_bedrock() {
-        // Identity stays in the Horizon registry (max/cost for a
+        // Identity stays in the Velors registry (max/cost for a
         // grandfathered stack), but there is no Bedrock id and
         // it is neither curse nor treasure.
         assert_eq!(enchant_id("sweeping_edge"), None);
@@ -10760,9 +10760,9 @@ mod tests_bh_effect_entry_borrowed {
             ("bane_of_arthropods", "minecraft:post_attack"),
             ("soul_speed", "minecraft:location_changed"),
         ] {
-            let first = horizon_effect_entry(name, component)
+            let first = velors_effect_entry(name, component)
                 .expect("registered effect entry");
-            let second = horizon_effect_entry(name, component)
+            let second = velors_effect_entry(name, component)
                 .expect("registered effect entry");
             assert!(
                 std::ptr::eq(first, second),
@@ -10771,11 +10771,11 @@ mod tests_bh_effect_entry_borrowed {
         // Missing definitions still read None (log-once path
         // unchanged), never a fabricated entry.
         assert_eq!(
-            horizon_effect_entry(
+            velors_effect_entry(
                 "no_such_enchant", "minecraft:damage"),
             None);
         assert_eq!(
-            horizon_effect_entry(
+            velors_effect_entry(
                 "protection", "minecraft:no_such_component"),
             None);
     }
@@ -10862,10 +10862,10 @@ mod tests_bh_damage_boundary_sanitize {
             damage_after_armor(10.0, 20, 8.0, 0, 0));
         // The f32 twin inherits the same boundary.
         assert_eq!(
-            damage_after_armor_horizon(f32::NAN, 20, 8.0, 16, 1),
+            damage_after_armor_velors(f32::NAN, 20, 8.0, 16, 1),
             0.0);
         assert_eq!(
-            damage_after_armor_horizon(10.0, 0, f32::NAN, -5, -3),
+            damage_after_armor_velors(10.0, 0, f32::NAN, -5, -3),
             10.0);
     }
 
@@ -11153,7 +11153,7 @@ mod tests_bh_spawn_egg_place_alloc_free {
         // Borrowed path: caller already passed
         // `minecraft:{short}`. Owned path: bare, foreign
         // namespace, or a second colon -- all must hand
-        // Horizon the same `minecraft:{short}` string and
+        // Velors the same `minecraft:{short}` string and
         // therefore answer identically.
         for (name, want) in [
             ("minecraft:oak_boat", Some("boat")),
@@ -11190,7 +11190,7 @@ mod tests_bh_worn_factors_single_swim_eval {
         // `worn_enchant_factors` now derives the multiplier
         // from its already-computed swim factor instead of
         // calling `depth_strider_swim_multiplier`, which
-        // re-evaluated the Horizon attribute. Pin the exact
+        // re-evaluated the Velors attribute. Pin the exact
         // (bit-for-bit) equivalence at every level shape:
         // negative and over-max levels clamp inside the
         // factor helper, so the quotient must still match

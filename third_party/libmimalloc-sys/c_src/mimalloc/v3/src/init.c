@@ -219,7 +219,7 @@ mi_threadid_t _mi_thread_id(void) mi_attr_noexcept {
   return tid;
 }
 
-// Horizon addition (declared in `mimalloc.h`): the calling thread's mimalloc identity.
+// Velors addition (declared in `mimalloc.h`): the calling thread's mimalloc identity.
 size_t mi_thread_id(void) mi_attr_noexcept {
   return _mi_prim_thread_id();
 }

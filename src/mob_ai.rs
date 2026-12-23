@@ -1,10 +1,10 @@
-//! Mob-AI core for Bedrock Horizon (lane 2): goal selector, brain,
+//! Mob-AI core for velors (lane 2): goal selector, brain,
 //! memories, sensors, targeting, navigation/pathfinding and controls.
 //!
 //! Provenance / attribution (LGPL-3.0-or-later, see NOTICE.md): the
-//! structure and semantics are copied/adapted from Horizon
-//! (horizon-rust, HEAD ae677e67, read as text) —
-//! `crates/horizon-client/src/mobs/goals.rs` (`GoalSelector::tick`
+//! structure and semantics are copied/adapted from Velors
+//! (velors-rust, HEAD ae677e67, read as text) —
+//! `crates/velors-client/src/mobs/goals.rs` (`GoalSelector::tick`
 //! flag arbitration, `Goal` lifecycle, reduced tick delay),
 //! `mobs/brain.rs` (expiring memories/`Ttl`, `Timed` behaviours,
 //! `WalkTarget`, `MoveToTargetSink`, nearest-living scan),
@@ -13,8 +13,8 @@
 //! `mobs/villager_brain/hostile_sensor.rs` (acceptable-distance
 //! hostiles sensor), `mobs/villager.rs` (activity schedule),
 //! `mobs/visibility.rs` (armour/head visibility cover), and
-//! `crates/horizon-gameplay/src/{villagers,piglins}.rs` (sensor /
-//! activity usage). Horizon is Java-shaped (single-player client
+//! `crates/velors-gameplay/src/{villagers,piglins}.rs` (sensor /
+//! activity usage). Velors is Java-shaped (single-player client
 //! world view, `Mob`/`MobWorld` types); this module is harmonized to
 //! Bedrock 1.21.50 server use: it is deliberately transport- and
 //! entity-free (plain `Vec3`/`BlockPos`, candidate snapshots instead
@@ -22,11 +22,11 @@
 //! `entities.rs`/`server.rs` wire it in without this file depending
 //! on them. It is an adaptation, not a verbatim transplant.
 //!
-//! Lane B Horizon wiring: the goal/brain/navigation logic above
-//! stays adapted (its Horizon originals are in client/gameplay
-//! crates that are vendored but not wired, see horizon_adapter.rs);
+//! Lane B Velors wiring: the goal/brain/navigation logic above
+//! stays adapted (its Velors originals are in client/gameplay
+//! crates that are vendored but not wired, see velors_adapter.rs);
 //! the value types below now convert to/from the wired
-//! `horizon-core` geometry/position types and use its Java-exact
+//! `velors-core` geometry/position types and use its Java-exact
 //! `jmath::floor_i32` instead of a local floor cast.
 //!
 //! Wiring summary (BH114 + wave2 + look/sink adoption + wave5
@@ -106,7 +106,7 @@
 //! entities-local), so only its memory-expiry half is live;
 //! the loot/equip cores that used to live in this file were
 //! deleted as local duplicates — mob looting's single owner
-//! is `horizon_gameplay::mob_looting` via
+//! is `velors_gameplay::mob_looting` via
 //! `entities::mob_loot_pickup` in every build; the
 //! selector's disabled-flag mask IS live since the
 //! 2026-12-16 entities adoption: entities `mob_ai`
@@ -384,7 +384,7 @@
 //! the lane5 tail listed
 //! at that section (`finalize_spawn`, `mob_dims`, `can_age_up`,
 //! `saved_leash`, `rider_seat`, `SpawnReason`, `MobDamageKind`,
-//! `LEASH_*`) — Horizon-copied cores awaiting their entities call
+//! `LEASH_*`) — Velors-copied cores awaiting their entities call
 //! sites, kept deliberately, not wired. Deleted as a dead
 //! duplicate: the warden anger scalar that used to live on
 //! [`Brain`] (`warden_add_anger`/`warden_decay_anger`, zero
@@ -434,11 +434,11 @@
 //! yaw, but `atan2(0, 0)` invented due south and the
 //! idle head (and body following it) turned there,
 //! while a target at the eye itself invented a level
-//! pitch; yaw now holds on a negligible horizontal
+//! pitch; yaw now holds on a negligible velorstal
 //! offset (pitch still chases the vertical) and pitch
 //! holds when the whole offset is negligible, caller
 //! clamp still applied. Finite angles with a real
-//! horizontal offset are bit-identical; test-proven
+//! velorstal offset are bit-identical; test-proven
 //! only in this lane (no cargo run), not phone-proven.
 //! Nearest-attackable invalid range (2026-12-16 lane,
 //! live via entities' sensor tick, which passes a
@@ -733,14 +733,14 @@ use std::collections::{hash_map::Entry, BinaryHeap, HashMap};
 use std::cmp::Ordering;
 
 // ---------------------------------------------------------------------------
-// Value types: Horizon's own (horizon-core geometry/position), single
+// Value types: Velors's own (velors-core geometry/position), single
 // owner. The local Vec3/BlockPos structs that duplicated them are
 // deleted; only the mob-specific helper names live on as extension
-// traits delegating to the Horizon methods.
+// traits delegating to the Velors methods.
 // ---------------------------------------------------------------------------
 
-pub use horizon_core::geometry::Vec3;
-pub use horizon_core::position::BlockPos;
+pub use velors_core::geometry::Vec3;
+pub use velors_core::position::BlockPos;
 
 pub trait Vec3MobExt {
     fn add(self, o: Vec3) -> Vec3;
@@ -751,7 +751,7 @@ pub trait Vec3MobExt {
     /// the BlockPos trait method, for pos fields now Vec3).
     fn dist_sqr_guarded(self, o: Vec3) -> f64;
     fn dist(self, o: Vec3) -> f64;
-    fn horizontal_dist(self, o: Vec3) -> f64;
+    fn velorstal_dist(self, o: Vec3) -> f64;
     fn block_pos(self) -> BlockPos;
     fn from_array(a: [f64; 3]) -> Vec3;
     fn to_array(self) -> [f64; 3];
@@ -763,15 +763,15 @@ impl Vec3MobExt for Vec3 {
     fn dist_sqr(self, o: Vec3) -> f64 { self.distance_squared(o) }
     fn dist_sqr_guarded(self, o: Vec3) -> f64 { self.distance_squared(o) }
     fn dist(self, o: Vec3) -> f64 { self.distance(o) }
-    fn horizontal_dist(self, o: Vec3) -> f64 {
-        self.subtract(o).horizontal_distance()
+    fn velorstal_dist(self, o: Vec3) -> f64 {
+        self.subtract(o).velorstal_distance()
     }
     fn block_pos(self) -> BlockPos {
-        // Horizon direct call: Java `Mth.floor` semantics.
+        // Velors direct call: Java `Mth.floor` semantics.
         BlockPos::new(
-            horizon_core::jmath::floor_i32(self.x),
-            horizon_core::jmath::floor_i32(self.y),
-            horizon_core::jmath::floor_i32(self.z),
+            velors_core::jmath::floor_i32(self.x),
+            velors_core::jmath::floor_i32(self.y),
+            velors_core::jmath::floor_i32(self.z),
         )
     }
     /// entities.rs `DVec3` (`[f64; 3]`) interop, no dependency.
@@ -781,7 +781,7 @@ impl Vec3MobExt for Vec3 {
 
 pub trait BlockPosMobExt {
     /// Saturating offset: extreme saved coords must not wrap to the
-    /// opposite world edge (Horizon's inherent `offset` wraps, Java
+    /// opposite world edge (Velors's inherent `offset` wraps, Java
     /// style; mob pathing keeps the saturating guard).
     fn offset_saturating(self, dx: i32, dy: i32, dz: i32) -> BlockPos;
     fn manhattan(self, o: BlockPos) -> i32;
@@ -850,7 +850,7 @@ impl Rng {
 pub fn reduced_tick_delay(ticks: i32) -> i32 { let t = ticks.max(0); t / 2 + t % 2 }
 
 // ---------------------------------------------------------------------------
-// Goal selector (Horizon goals.rs GoalSelector, adapted)
+// Goal selector (Velors goals.rs GoalSelector, adapted)
 // ---------------------------------------------------------------------------
 
 pub const FLAG_MOVE: u8 = 1;
@@ -1123,7 +1123,7 @@ impl std::fmt::Debug for Wrapped {
     }
 }
 
-/// Vanilla/Horizon arbitration: lower priority number wins; a
+/// Vanilla/Velors arbitration: lower priority number wins; a
 /// candidate starts only if every flag it needs is free or held by
 /// an interruptable goal of strictly lower priority (which it then
 /// stops). Running goals whose `can_continue` fails — or whose flags
@@ -1647,7 +1647,7 @@ impl Goal for CandidateGoal {
 }
 
 // ---------------------------------------------------------------------------
-// Brain: memories, activities, schedules (Horizon brain.rs, adapted)
+// Brain: memories, activities, schedules (Velors brain.rs, adapted)
 // ---------------------------------------------------------------------------
 
 /// Typed vanilla memory modules (`MemoryModuleType`), the subset the
@@ -1837,7 +1837,7 @@ pub enum MemoryValue {
     Walk(WalkTarget),
 }
 
-/// A memory with expiry (Horizon `Ttl`): present for the tick it was
+/// A memory with expiry (Velors `Ttl`): present for the tick it was
 /// set plus `ttl` more ticks; `ttl = None` never expires.
 #[derive(Clone, Debug)]
 pub struct MemorySlot {
@@ -1975,7 +1975,7 @@ impl Schedule {
         }
         act
     }
-    /// Villager schedule tables, copied from Horizon
+    /// Villager schedule tables, copied from Velors
     /// `villager.rs` `activity_at` (adult work/meet/rest,
     /// baby play). Single source for [`Schedule::villager`]
     /// and the installed-schedule check in
@@ -2003,7 +2003,7 @@ impl Schedule {
             Self::VILLAGER_ADULT_ENTRIES
         }
     }
-    /// Villager schedule, copied from Horizon `villager.rs`
+    /// Villager schedule, copied from Velors `villager.rs`
     /// `activity_at` (adult work/meet/rest, baby play).
     pub fn villager(baby: bool) -> Self {
         Self {
@@ -2251,7 +2251,7 @@ impl Brain {
 }
 
 // ---------------------------------------------------------------------------
-// Sensors (Horizon brain.rs living_near, hostile_sensor.rs, gameplay)
+// Sensors (Velors brain.rs living_near, hostile_sensor.rs, gameplay)
 // ---------------------------------------------------------------------------
 
 /// One sensed entity snapshot, filled by wiring code from the mob /
@@ -2269,7 +2269,7 @@ pub struct Sensed {
     /// Line-of-sight verdict from the caller (raycast lives in
     /// entities/server); sensors never re-derive it.
     pub visible: bool,
-    /// Armour pieces worn 0..4 + mob-head visibility factor (Horizon
+    /// Armour pieces worn 0..4 + mob-head visibility factor (Velors
     /// visibility.rs `Cover`): detection range scales by both.
     pub armor_pieces: u8,
     pub head_visibility: f32,
@@ -2312,7 +2312,7 @@ pub fn detection_range(follow_range: f64, target: &Sensed, sneaking: bool) -> f6
     r.max(2.0)
 }
 
-/// `Mob.asValidTarget` facts check (Horizon goals.rs `TargetFacts`).
+/// `Mob.asValidTarget` facts check (Velors goals.rs `TargetFacts`).
 pub fn valid_target(target: &Sensed) -> bool {
     target.alive && !target.invulnerable && !target.creative_or_spectator
 }
@@ -2399,7 +2399,7 @@ pub fn sense_nearest_living(
 }
 
 /// `VillagerHostilesSensor.ACCEPTABLE_DISTANCE_FROM_HOSTILES` (vanilla
-/// table; Horizon reads it from its mob maps). None = not a villager
+/// table; Velors reads it from its mob maps). None = not a villager
 /// hostile at any distance.
 pub fn villager_acceptable_distance(kind: &str) -> Option<f32> {
     // Accept both Bedrock full ids and the short names the species
@@ -2454,7 +2454,7 @@ pub fn sense_hurt_by(brain: &mut Brain, attacker: EntityRef, ttl: i64) {
     brain.set_with_expiry(MemoryKind::HurtBy, MemoryValue::Entity(attacker), ttl);
 }
 
-/// `NearestItemSensor` shape (Horizon gameplay villagers.rs: nearest
+/// `NearestItemSensor` shape (Velors gameplay villagers.rs: nearest
 /// wanted dropped item within 32 blocks that is seen). Caller filters
 /// `wanted` by profession/species pickup rules.
 ///
@@ -2501,7 +2501,7 @@ pub fn sense_nearest_wanted_item(
 }
 
 // ---------------------------------------------------------------------------
-// Targeting state (Horizon goals.rs NearestTarget/HurtByTarget shape)
+// Targeting state (Velors goals.rs NearestTarget/HurtByTarget shape)
 // ---------------------------------------------------------------------------
 
 /// Target-goal memory: a must-see target is kept through brief LOS
@@ -2689,7 +2689,7 @@ pub fn nearest_attackable<'a>(
 }
 
 // ---------------------------------------------------------------------------
-// Navigation & pathfinding (Horizon nav.rs + path.rs, adapted)
+// Navigation & pathfinding (Velors nav.rs + path.rs, adapted)
 // ---------------------------------------------------------------------------
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -3019,7 +3019,7 @@ pub fn classify_block(name: &str) -> PathType {
         // (and the head-cell check rejected it too),
         // while air over an end portal/gateway priced
         // Walkable ground over a hole mobs fall/teleport
-        // through. Bedrock id is `portal` (Java/Horizon
+        // through. Bedrock id is `portal` (Java/Velors
         // `nether_portal` kept, as `snow_layer` above);
         // entities' NON_SOLID_BLOCKS lists all three
         // Bedrock ids. `end_portal_frame` is solid and
@@ -3222,8 +3222,8 @@ impl std::hash::BuildHasher for FastBuildHasher {
 }
 type FastMap<K, V> = HashMap<K, V, FastBuildHasher>;
 
-/// A* over block columns (Horizon path.rs `Finder` shape): 8-way
-/// horizontal moves with corner-cut prevention, step up 1, drop up
+/// A* over block columns (Velors path.rs `Finder` shape): 8-way
+/// velorstal moves with corner-cut prevention, step up 1, drop up
 /// to `profile.max_fall`, malus-priced nodes, footprint width check,
 /// bounded visited nodes (`follow_range * 16` in vanilla; caller
 /// passes the budget), partial path to the closest node when the
@@ -3231,7 +3231,7 @@ type FastMap<K, V> = HashMap<K, V, FastBuildHasher>;
 /// vanilla `WalkNodeEvaluator` branch that calls
 /// `checkNeighbourBlocks`) also pays the neighbour malus: beside
 /// lava/fire it is DANGER_FIRE, beside a damaging block
-/// DANGER_OTHER, beside water WATER_BORDER (Horizon path.rs
+/// DANGER_OTHER, beside water WATER_BORDER (Velors path.rs
 /// `check_neighbours_with` + data.rs `vanilla_adjacent`; the
 /// worst adjacent malus wins, see below) -- without it a
 /// ground mob priced the lava shore and the pond edge at 0
@@ -3288,7 +3288,7 @@ pub fn find_path(
         type_cache.borrow_mut().insert(p, t);
         t
     };
-    // Vanilla `checkNeighbourBlocks` (Horizon
+    // Vanilla `checkNeighbourBlocks` (Velors
     // `check_neighbours_with`): 3x3x3 around the node, the
     // node's own column skipped. Neighbour types here are
     // column types (`classify_column` shape), so a lava pool
@@ -3532,7 +3532,7 @@ pub fn find_path(
                 // a chasm at the same level and pathed straight
                 // across it on floating Open nodes (the vertical
                 // move below already refuses amphibian air
-                // columns on land; the horizontal resolve must
+                // columns on land; the velorstal resolve must
                 // agree). Water/WaterBorder feet still resolve,
                 // so pond entry/exit is unchanged.
                 let feet = path_type(p);
@@ -3628,7 +3628,7 @@ pub fn find_path(
             break;
         }
         // Stack buffer, not a fresh Vec per expansion: at
-        // most 8 horizontal + 2 vertical neighbours.
+        // most 8 velorstal + 2 vertical neighbours.
         let mut neighbours = [(cur, 0.0f32); 10];
         let mut n_neighbours = 0usize;
         for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1),
@@ -4081,7 +4081,7 @@ impl Navigation {
         loop {
             let node = self.path.as_ref()?.next_node()?;
             let centre = node.bottom_center();
-            if pos.horizontal_dist(centre) <= reach
+            if pos.velorstal_dist(centre) <= reach
                 && (pos.y - centre.y).abs()
                     <= BEDROCK_NAV_WAYPOINT_Y_TOLERANCE
             {
@@ -4273,7 +4273,7 @@ impl MoveToTargetSink {
 }
 
 // ---------------------------------------------------------------------------
-// Controls + random position (Horizon goals.rs stroll/look shape)
+// Controls + random position (Velors goals.rs stroll/look shape)
 // ---------------------------------------------------------------------------
 
 /// Wrap an angle to -180..180 degrees.
@@ -4486,10 +4486,10 @@ impl LookControl {
             || !head_yaw.is_finite() || !pitch.is_finite() {
             return (head_yaw, pitch);
         }
-        // Java-exact atan2 from vendored horizon-core, not libm.
-        let want_yaw = horizon_core::jmath::atan2(-d.x, d.z).to_degrees();
+        // Java-exact atan2 from vendored velors-core, not libm.
+        let want_yaw = velors_core::jmath::atan2(-d.x, d.z).to_degrees();
         let horiz = (d.x * d.x + d.z * d.z).sqrt();
-        let want_pitch = horizon_core::jmath::atan2(-d.y, horiz).to_degrees();
+        let want_pitch = velors_core::jmath::atan2(-d.y, horiz).to_degrees();
         // A NaN limit panicked in `clamp` (NaN bounds);
         // hold the vanilla +-90 cap instead, as
         // `turn_toward` holds on a non-finite step.
@@ -4505,11 +4505,11 @@ impl LookControl {
         // toward due south at the idle rate and the body
         // followed it; a target at the eye itself has no
         // pitch either, yet read as level and decayed the
-        // pitch to 0. Hold yaw while the horizontal
+        // pitch to 0. Hold yaw while the velorstal
         // offset is negligible (pitch still chases the
         // vertical), and hold pitch too when the whole
         // offset is negligible -- the caller clamp below
-        // still applies. Any real horizontal offset turns
+        // still applies. Any real velorstal offset turns
         // exactly as before.
         let yaw = if horiz > 1.0e-5 {
             turn_toward(head_yaw, want_yaw, max_yaw_step)
@@ -4531,19 +4531,19 @@ impl LookControl {
 pub fn random_pos(
     rng: &mut Rng,
     from: BlockPos,
-    horizontal: i32,
+    velorstal: i32,
     vertical: i32,
     attempts: usize,
     mut score: impl FnMut(BlockPos) -> Option<f64>,
 ) -> Option<BlockPos> {
-    let horizontal = horizontal.clamp(0, 1024);
+    let velorstal = velorstal.clamp(0, 1024);
     let vertical = vertical.clamp(0, 256);
     let mut best: Option<(BlockPos, f64)> = None;
     for _ in 0..attempts.max(1) {
         let cand = from.offset_saturating(
-            rng.next_int(horizontal * 2 + 1) - horizontal,
+            rng.next_int(velorstal * 2 + 1) - velorstal,
             rng.next_int(vertical * 2 + 1) - vertical,
-            rng.next_int(horizontal * 2 + 1) - horizontal,
+            rng.next_int(velorstal * 2 + 1) - velorstal,
         );
         // Finite scores only: a NaN score (e.g. distance to
         // a non-finite threat/target in the away/towards
@@ -4557,15 +4557,15 @@ pub fn random_pos(
     best.map(|(p, _)| p)
 }
 
-/// Horizon `random_direction_within` (goals.rs, copied math):
+/// Velors `random_direction_within` (goals.rs, copied math):
 /// one candidate offset in the cone of half-angle `max_rad`
 /// around the `(xd, zd)` direction — angle jittered by
 /// `(2*nextFloat-1)*max_rad`, distance `sqrt(nextDouble)*max`
-/// scaled by sqrt(2) (f32, as Horizon), rejected when either
-/// horizontal component exceeds `max`. Harmonized: the local
+/// scaled by sqrt(2) (f32, as Velors), rejected when either
+/// velorstal component exceeds `max`. Harmonized: the local
 /// xorshift `Rng` stands in for Java `RandomSource`
 /// (`next_f64() as f32` for `nextFloat`), and the caller only
-/// has the mob's block position, so Horizon's
+/// has the mob's block position, so Velors's
 /// `floor(pos + offset)` is `from + floor(offset)` (the exact
 /// fractional position is lost at this API boundary, as it
 /// already was for `random_pos`). No home lean
@@ -4574,7 +4574,7 @@ pub fn random_pos(
 fn random_direction_within(
     rng: &mut Rng,
     from: BlockPos,
-    horizontal: i32,
+    velorstal: i32,
     vertical: i32,
     xd: f64,
     zd: f64,
@@ -4586,46 +4586,46 @@ fn random_direction_within(
     if !xd.is_finite() || !zd.is_finite() {
         return None;
     }
-    let max = f64::from(horizontal);
-    let center = horizon_core::geometry::trig::atan2(zd, xd)
+    let max = f64::from(velorstal);
+    let center = velors_core::geometry::trig::atan2(zd, xd)
         - f64::from(std::f32::consts::FRAC_PI_2);
     let yrad = center
         + f64::from(2.0 * (rng.next_f64() as f32) - 1.0) * max_rad;
     let dist = rng.next_f64().sqrt() * max
         * f64::from(std::f32::consts::SQRT_2);
-    let xt = -dist * horizon_core::jmath::sin(yrad);
-    let zt = dist * horizon_core::jmath::cos(yrad);
+    let xt = -dist * velors_core::jmath::sin(yrad);
+    let zt = dist * velors_core::jmath::cos(yrad);
     if xt.abs() > max || zt.abs() > max {
         return None;
     }
     let yt = rng.next_int(vertical * 2 + 1) - vertical;
     Some(from.offset_saturating(
-        horizon_core::jmath::floor_i32(xt),
+        velors_core::jmath::floor_i32(xt),
         yt,
-        horizon_core::jmath::floor_i32(zt),
+        velors_core::jmath::floor_i32(zt),
     ))
 }
 
-/// Horizon `pick_best` over directional candidates: 10 draws
+/// Velors `pick_best` over directional candidates: 10 draws
 /// ([`BEDROCK_RANDOM_POS_ATTEMPTS`]), keep the best-scoring
 /// (`score` = caller's `walkTargetValue` + destination check;
 /// `None` rejects the candidate). No distance bias term —
-/// direction comes from the cone, exactly as Horizon.
+/// direction comes from the cone, exactly as Velors.
 fn pick_best_directional(
     rng: &mut Rng,
     from: BlockPos,
-    horizontal: i32,
+    velorstal: i32,
     vertical: i32,
     xd: f64,
     zd: f64,
     mut score: impl FnMut(BlockPos) -> Option<f64>,
 ) -> Option<BlockPos> {
-    let horizontal = horizontal.clamp(0, 1024);
+    let velorstal = velorstal.clamp(0, 1024);
     let vertical = vertical.clamp(0, 256);
     let mut best: Option<(BlockPos, f64)> = None;
     for _ in 0..BEDROCK_RANDOM_POS_ATTEMPTS {
         let Some(cand) = random_direction_within(
-            rng, from, horizontal, vertical, xd, zd,
+            rng, from, velorstal, vertical, xd, zd,
             std::f64::consts::FRAC_PI_2,
         ) else {
             continue;
@@ -4640,9 +4640,9 @@ fn pick_best_directional(
     best.map(|(p, _)| p)
 }
 
-/// `DefaultRandomPos.getPosAway` (Horizon goals.rs): flee /
+/// `DefaultRandomPos.getPosAway` (Velors goals.rs): flee /
 /// avoid destination sampled in the PI/2 cone pointing away
-/// from `threat`, within `horizontal` of the mob. Live caller:
+/// from `threat`, within `velorstal` of the mob. Live caller:
 /// entities `safe_away` (panic/flee), whose scorer additionally
 /// requires standable + at least 2 blocks further from the
 /// threat. (Was a uniform-box sample with a distance bias
@@ -4653,17 +4653,17 @@ pub fn random_pos_away(
     rng: &mut Rng,
     from: BlockPos,
     threat: Vec3,
-    horizontal: i32,
+    velorstal: i32,
     vertical: i32,
     score: impl FnMut(BlockPos) -> Option<f64>,
 ) -> Option<BlockPos> {
     let (xd, zd) = (f64::from(from.x) - threat.x,
                     f64::from(from.z) - threat.z);
-    pick_best_directional(rng, from, horizontal, vertical,
+    pick_best_directional(rng, from, velorstal, vertical,
                           xd, zd, score)
 }
 
-/// `DefaultRandomPos.getPosTowards` (Horizon goals.rs, sink
+/// `DefaultRandomPos.getPosTowards` (Velors goals.rs, sink
 /// call in brain.rs at max_rad PI/2): partial step sampled in
 /// the PI/2 cone pointing toward `target`. Live caller:
 /// entities `sink_give_up` (MoveToTargetSink Phase B fallback),
@@ -4674,13 +4674,13 @@ pub fn random_pos_towards(
     rng: &mut Rng,
     from: BlockPos,
     target: Vec3,
-    horizontal: i32,
+    velorstal: i32,
     vertical: i32,
     score: impl FnMut(BlockPos) -> Option<f64>,
 ) -> Option<BlockPos> {
     let (xd, zd) = (target.x - f64::from(from.x),
                     target.z - f64::from(from.z));
-    pick_best_directional(rng, from, horizontal, vertical,
+    pick_best_directional(rng, from, velorstal, vertical,
                           xd, zd, score)
 }
 
@@ -4766,14 +4766,14 @@ mod tests {
             ticks += 1;
             brain.tick_bedrock(0);
         }
-        assert_eq!(ticks, 3); // Horizon Ttl semantics
+        assert_eq!(ticks, 3); // Velors Ttl semantics
         brain.set(MemoryKind::Home, MemoryValue::Pos(BlockPos::new(1, 64, 2)));
         brain.tick_bedrock(0);
         assert_eq!(brain.get_pos(MemoryKind::Home), Some(BlockPos::new(1, 64, 2)));
     }
 
     #[test]
-    fn villager_schedule_matches_horizon() {
+    fn villager_schedule_matches_velors() {
         let adult = Schedule::villager(false);
         assert_eq!(adult.activity_at(100), Activity::Idle);
         assert_eq!(adult.activity_at(2000), Activity::Work);
@@ -5127,12 +5127,12 @@ mod tests {
     }
 
     #[test]
-    fn random_pos_cone_direction_matches_horizon() {
-        // Horizon getPosAway/getPosTowards sample a PI/2 cone,
+    fn random_pos_cone_direction_matches_velors() {
+        // Velors getPosAway/getPosTowards sample a PI/2 cone,
         // never the half-plane facing the threat / away from
         // the target, whatever the score says: with a flat
         // score every seed's pick stays on the cone side and
-        // inside the horizontal/vertical bounds.
+        // inside the velorstal/vertical bounds.
         for seed in 0..64u64 {
             let mut rng = Rng::new(seed);
             let p = random_pos_away(
@@ -5390,38 +5390,38 @@ mod tests {
 mod tests_bh_lane_b {
     use super::*;
     #[test]
-    fn horizon_value_type_conversions() {
+    fn velors_value_type_conversions() {
         let v = Vec3::new(1.5, -2.5, 3.25);
-        assert_eq!(v, horizon_core::geometry::Vec3::new(1.5, -2.5, 3.25));
+        assert_eq!(v, velors_core::geometry::Vec3::new(1.5, -2.5, 3.25));
         assert_eq!(v.block_pos(), BlockPos::new(1, -3, 3));
         let p = BlockPos::new(-4, 64, 9);
-        assert_eq!(p, horizon_core::position::BlockPos::new(-4, 64, 9));
+        assert_eq!(p, velors_core::position::BlockPos::new(-4, 64, 9));
     }
 }
 
 // ---------------------------------------------------------------------------
-// BH lane5: Horizon gameplay/client mob logic, direct copy harmonized
+// BH lane5: Velors gameplay/client mob logic, direct copy harmonized
 // to Bedrock 1.21.50 (LGPL-3.0-or-later, see NOTICE.md). Sources read
 // as text from the vendored crates in this repo:
-//   crates/horizon-client-lib/src/mobs/mod.rs
+//   crates/velors-client-lib/src/mobs/mod.rs
 //     `finalize::mob_spawn`, `ai::{can_age_up,age_up}`,
 //     `leash::{ELASTIC,SNAP,Holder,Pending}`, `riders::seat`,
 //     `spawn_rules::Reason`, `DamageKind` bypass flags,
 //     `Mob::dims`.
-//   crates/horizon-gameplay/src/leads.rs `saved_leash` resolution.
-// Harmonization: Horizon `Species` -> Bedrock short name `&str`
-// (post-1.21.50 Horizon species such as parched/camel_husk/
+//   crates/velors-gameplay/src/leads.rs `saved_leash` resolution.
+// Harmonization: Velors `Species` -> Bedrock short name `&str`
+// (post-1.21.50 Velors species such as parched/camel_husk/
 // zombie_nautilus/sulfur_cube are excluded, as in mob_passive.rs),
 // so this file stays entity/transport-free. Formulas, constants
-// and branch order below are Horizon's, not re-derived.
+// and branch order below are Velors's, not re-derived.
 //
 // Mob looting is NOT here: the local decision duplicates
 // (`equip_decision`, `can_replace_for_species`, and the rest
 // of the equip/looting cores this section used to carry) were
-// deleted; single owner is `horizon_gameplay::mob_looting`
-// over the entities `BedrockHorizonLevel` bridge, in every
+// deleted; single owner is `velors_gameplay::mob_looting`
+// over the entities `VelorsLevel` bridge, in every
 // build. What remains below is spawn/age/leash/seat/vocab:
-// Horizon-copied, awaiting the call sites listed next, not
+// Velors-copied, awaiting the call sites listed next, not
 // wired. Do not claim otherwise.
 // Spawn/age/persistence call sites:
 //   - `finalize_spawn(base follow_range from MOB_DEFS, caller
@@ -5441,7 +5441,7 @@ mod tests_bh_lane_b {
 //     resolves a runtime id to its persistent UUID. Leash physics
 //     (elastic > LEASH_ELASTIC, snap > LEASH_SNAP) is caller-side.
 //   - `rider_seat(attachment offset from vehicle def, rider seat
-//     offset, vehicle pos, vehicle yaw)`: yaw sign is Horizon's
+//     offset, vehicle pos, vehicle yaw)`: yaw sign is Velors's
 //     Java convention — entities lane MUST verify against Bedrock
 //     yaw on the phone test before trusting side seats.
 //   - SpawnReason / MobDamageKind are vocab only: caller maps its
@@ -5451,14 +5451,14 @@ mod tests_bh_lane_b {
 //     sulfur_cube, spear) exist in this section.
 // ---------------------------------------------------------------------------
 
-/// Horizon `finalize::mob_spawn` draws: follow range takes a
+/// Velors `finalize::mob_spawn` draws: follow range takes a
 /// triangle(0, 0.11485) bonus factor, left-handedness is 5%.
 /// `triangle` is the caller's `RandomSource.triangle` draw.
 pub fn finalize_spawn(follow_range: f64, triangle: f64, left_roll: f32) -> (f64, bool) {
     (follow_range * (1.0 + triangle), left_roll < 0.05)
 }
 
-/// Horizon `Mob::dims` scaling: baby scale, cube size and model
+/// Velors `Mob::dims` scaling: baby scale, cube size and model
 /// scale multiply width/height/eye in that order; a sleeping
 /// villager is 0.2^3. Zero/negative size or a model scale of
 /// exactly 1 (or unset, passed as 0) does not scale.
@@ -5495,13 +5495,13 @@ pub fn mob_dims(
     (width, height, eye)
 }
 
-/// Horizon `ai::can_age_up`: baby, not age-locked, and not a
+/// Velors `ai::can_age_up`: baby, not age-locked, and not a
 /// skeleton/zombie horse (Bedrock short names).
 pub fn can_age_up(short: &str, baby: bool, age_locked: bool) -> bool {
     baby && !age_locked && !matches!(short, "skeleton_horse" | "zombie_horse")
 }
 
-/// Horizon `ai::age_up` arithmetic over (age, forced_age,
+/// Velors `ai::age_up` arithmetic over (age, forced_age,
 /// forced_age_timer): age advances toward 0 and clamps there; a
 /// forced grow records the delta and arms the 40-tick timer; on
 /// reaching 0 the age becomes the forced age (breed cooldown).
@@ -5523,22 +5523,22 @@ pub fn age_up(age: i32, forced_age: i32, forced_age_timer: i32, seconds: i32, fo
     (age, forced_age, forced_age_timer)
 }
 
-/// Horizon `leash` distances: the lead stretches past 6 blocks and
+/// Velors `leash` distances: the lead stretches past 6 blocks and
 /// snaps past 12.
 pub const LEASH_ELASTIC: f64 = 6.0;
 pub const LEASH_SNAP: f64 = 12.0;
 
 // Saved-leash holder resolution has ONE owner:
-// horizon-gameplay `leads::saved_leash`, called from the
+// velors-gameplay `leads::saved_leash`, called from the
 // production entity save in server.rs `entity_records`.
 // The local duplicate that lived here is deleted.
 
-/// Horizon `riders::seat`: rotate the passenger attachment by
+/// Velors `riders::seat`: rotate the passenger attachment by
 /// -yaw around Y, add the vehicle position, subtract rider offset.
 pub fn rider_seat(attachment: Vec3, rider_offset: f64, at: Vec3, yaw_deg: f32) -> Vec3 {
     let angle = f64::from(-yaw_deg * std::f32::consts::PI / 180.0);
     let (sin, cos) = angle.sin_cos();
-    // Vec3::rotate_y in horizon-core: x' = x cos + z sin,
+    // Vec3::rotate_y in velors-core: x' = x cos + z sin,
     // z' = -x sin + z cos (Java Vec3.yRot).
     let rotated = Vec3::new(
         attachment.x * cos + attachment.z * sin,
@@ -5548,7 +5548,7 @@ pub fn rider_seat(attachment: Vec3, rider_offset: f64, at: Vec3, yaw_deg: f32) -
     Vec3::new(at.x + rotated.x, at.y + rotated.y - rider_offset, at.z + rotated.z)
 }
 
-/// Horizon `spawn_rules::Reason` (`MobSpawnType`), verbatim set.
+/// Velors `spawn_rules::Reason` (`MobSpawnType`), verbatim set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SpawnReason {
     Natural,
@@ -5572,7 +5572,7 @@ pub enum SpawnReason {
     DimensionTravel,
 }
 
-/// Horizon client `DamageKind` bypass flags, Bedrock-relevant set
+/// Velors client `DamageKind` bypass flags, Bedrock-relevant set
 /// (post-1.21.50 kinds such as sulfur-cube hot / spear are omitted
 /// entirely; mace smash and wind charge exist in 1.21.50).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -7548,7 +7548,7 @@ mod tests_bh_wave5 {
         assert_eq!(look.tick_bedrock_idle(
                        [0.0, 65.6, 0.0], 123.0, 80.0),
                    (123.0, 60.0));
-        // A real horizontal offset turns exactly as
+        // A real velorstal offset turns exactly as
         // before (want yaw 90, idle cap 30).
         look.set_look_at_array([-10.0, 65.6, 0.0]);
         assert_eq!(look.tick_bedrock_idle(

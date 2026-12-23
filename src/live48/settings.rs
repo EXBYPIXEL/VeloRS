@@ -1,13 +1,13 @@
-//! live48 lane: vendored Horizon noise settings
-//! (`crates/horizon-world/src/worldgen/settings.rs`, 45 lines:
+//! live48 lane: vendored Velors noise settings
+//! (`crates/velors-world/src/worldgen/settings.rs`, 45 lines:
 //! `NoiseSettings { min_y, height }` with `new` / `create` /
 //! `from_json` / `clamp_to_height`), read together with
-//! `crates/horizon-world/src/worldgen/generator/noise_settings.rs`
+//! `crates/velors-world/src/worldgen/generator/noise_settings.rs`
 //! (227 lines, the full `NoiseGeneratorSettings` decode).
 //!
 //! Version check first:
-//! - Vendored Horizon is Java Edition 26.3:
-//!   `crates/horizon-core/src/version.rs` — `VERSION_ID = "26.3"`,
+//! - Vendored Velors is Java Edition 26.3:
+//!   `crates/velors-core/src/version.rs` — `VERSION_ID = "26.3"`,
 //!   `PROTOCOL_VERSION = 777`, `DATA_VERSION = 5023`; the vendored
 //!   file's own header says "Vertical terrain bounds used by Java
 //!   Edition 26.3".
@@ -27,18 +27,18 @@
 //! Why a wrapper at all, and why it is not the deleted tautology:
 //! an earlier lane removed a `NoiseSettings`/`VerticalAnchor`
 //! datum round-trip from `src/worldgen.rs` because it constructed
-//! a Horizon value from local constants and read the same
+//! a Velors value from local constants and read the same
 //! constants back (see that file's header). This wrapper must not
 //! be wired that way. Its only value is as the single validated
 //! source for the density grid geometry that `src/density.rs`
 //! used to re-derive from scattered literals (`MIN_Y`,
 //! `MAX_Y`, `HEIGHT`, the `(y - MIN_Y) + (lx + lz * 16) * HEIGHT`
 //! index, the `DensityVolume` size/origin, the 4x8x4 noise-cell
-//! counts): construction goes through Horizon's own `create` /
+//! counts): construction goes through Velors's own `create` /
 //! `from_json` validation (16-alignment of height and minimum,
 //! wrapped upper bound `<= 2032`, JSON field ranges
 //! `min_y in -2032..=2031`, `height in 0..=4064`), and
-//! `clamp_to_height` is Horizon's exact
+//! `clamp_to_height` is Velors's exact
 //! `clampToHeightAccessor` semantics, including the negative
 //! height a disjoint accessor range produces (not clamped to
 //! zero). If the integrator only reads `min_y`/`height` back
@@ -51,7 +51,7 @@
 //! aquifers, material rule, spawn target) cannot be wrapped from
 //! this crate. In the vendored tree,
 //! `grep -rn "DecodedNoiseSettings|decode_noise_settings|mod noise_settings|struct Settings"`
-//! over `crates/horizon-world/src/worldgen/generator.rs` and
+//! over `crates/velors-world/src/worldgen/generator.rs` and
 //! `.../generator/noise_settings.rs` shows:
 //! `mod noise_settings;` is private (generator.rs:151),
 //! `DecodedNoiseSettings` and `GeneratorData::decode_noise_settings`
@@ -107,14 +107,14 @@
 //! the top 7 blocks outside every noise cell. Section geometry
 //! is now derived from the absolute section grid
 //! (`max_section - min_section + 1`) and `cell_count_y` covers
-//! the column (ceil). (b) Horizon `create` accepts wrapping
+//! the column (ceil). (b) Velors `create` accepts wrapping
 //! columns (only the wrapped upper bound is checked: `min_y =
 //! 2_147_483_632`, `height = 16` passes), for which the old
 //! `contains` (comparing against the wrapped exclusive top)
 //! contained nothing while `max_y` named a real top block, and
 //! `clamp_y` could return a wrapped negative. `contains` /
 //! `clamp_y` / section bounds now use exact `i64` interval
-//! arithmetic; `exclusive_top` / `max_y` keep Horizon's wrapping
+//! arithmetic; `exclusive_top` / `max_y` keep Velors's wrapping
 //! semantics for the live caller, with `checked_exclusive_top` /
 //! `checked_max_y` returning `None` when the geometric value
 //! does not fit `i32`. Also added for the worldgen lane's
@@ -139,13 +139,13 @@
 //! It now spans `min_cell_y..=max_cell_y` on the absolute
 //! 8-grid, with `cell_index_y` pinning the mapping; aligned
 //! columns (incl. the overworld, 48) are unchanged. (b)
-//! Horizon's `clamp_to_height` is wrapping arithmetic, so for
+//! Velors's `clamp_to_height` is wrapping arithmetic, so for
 //! a wrapping column or accessor it is not an intersection at
 //! all: clamping the overworld to accessor
 //! `(2_147_483_632, 16)` (disjoint, above `i32::MAX`'s
 //! neighbourhood) returned that accessor unchanged with
 //! positive height, i.e. a phantom column containing
-//! `i32::MAX`. The verbatim method stays (Horizon semantics,
+//! `i32::MAX`. The verbatim method stays (Velors semantics,
 //! documented as such); `checked_clamp_to_height` is the exact
 //! `i64` intersection, `None` only when the resulting
 //! (possibly negative) height does not fit `i32`. Grep this
@@ -171,8 +171,8 @@
 //! found by replaying the vendored clamp arithmetic exactly.
 //! The test called `clamp_to_height(1, 128)` expecting the
 //! column `1..=127`, but the second argument is the accessor
-//! *height*, not its exclusive top: Horizon's intersection
-//! (`crates/horizon-world/.../settings.rs` `clamp_to_height`:
+//! *height*, not its exclusive top: Velors's intersection
+//! (`crates/velors-world/.../settings.rs` `clamp_to_height`:
 //! `min_y = max(..)`, `upper = min(min_y + height,
 //! accessor_minimum + accessor_height)`) yields
 //! `(min_y = 1, height = 128)`, i.e. `1..=128`, 9 sections,
@@ -228,7 +228,7 @@
 //! Pass 10 (2026-12-16, re-verify lane, same test, this file
 //! only, no cargo by lane rule): root cause re-confirmed
 //! against the vendored formula itself
-//! (`crates/horizon-world/src/worldgen/settings.rs:37-44`:
+//! (`crates/velors-world/src/worldgen/settings.rs:37-44`:
 //! `upper = min(min_y + height, accessor_minimum +
 //! accessor_height)`) -- the second argument is accessor
 //! height, so the full4 panic (`left: (1, 128)`,
@@ -267,7 +267,7 @@
 //! derived by clamping `OVERWORLD` to their build ranges
 //! (`0..=127`, `0..=255` -- the ranges
 //! `dimensions::dimension_y_range` pins by test), mirroring
-//! Horizon's flat pipeline, which clamps the overworld
+//! Velors's flat pipeline, which clamps the overworld
 //! noise range to the level's build range
 //! (`generator/flat.rs:177`). Provenance limit: the accessor
 //! literals `(0, 128)` / `(0, 256)` are local Bedrock build
@@ -307,14 +307,14 @@
 //! `...::OVERWORLD.build_range()` (identical tuples,
 //! pinned by test below), deleting the duplicated
 //! literals; `dimensions::dimension_y_range` stays on
-//! Horizon `dimension_facts` and must not be re-pointed
+//! Velors `dimension_facts` and must not be re-pointed
 //! here. Run4's `unaligned_clamp_geometry_covers_the_
 //! whole_column` failure remains the pre-pass-7 binary
 //! (pass 8/9/10); re-verified by offline replay this
 //! pass: `(1, 127)` -> `(1, 127)`, 8 sections, 16 cells;
 //! guard `(1, 128)` -> `(1, 128)`, 9 sections, 17 cells.
 //! No expectation weakened. In-file hardening this pass:
-//! the const Horizon-create validation now covers all
+//! the const Velors-create validation now covers all
 //! three presets, not only `OVERWORLD`, and `build_range`
 //! is the single `(min_y, max_y)` entry the wiring above
 //! consumes. Fully-live still requires that wiring plus
@@ -344,7 +344,7 @@
 //! pair `sub_ys` enumerates) and `checked_build_range()`
 //! (the honest `build_range` for empty/wrapping columns,
 //! which the raw form cannot tell from a real range).
-//! `dimensions::dimension_y_range` still stays on Horizon
+//! `dimensions::dimension_y_range` still stays on Velors
 //! `dimension_facts` (pass 12) -- do not re-point it here,
 //! and its nether `max_y = 127` Bedrock-ceiling override
 //! is dimension-type harmonization, not this column.
@@ -363,7 +363,7 @@
 //! worldgen cave_biome_quart uses
 //! subchunk_offset/local_y instead of hand formulas.
 //! Remaining zero-caller surface demoted honestly:
-//! create/from_json/horizon/checked_*/cell geometry and
+//! create/from_json/velors/checked_*/cell geometry and
 //! the From impls are g5-tests-only; new/max_section/
 //! section_index are private internal helpers. Production
 //! surface is exactly the preset geometry callers execute
@@ -395,17 +395,17 @@
 //! phantom positive height even when neither top wraps;
 //! now pinned by test).
 
-use horizon_world::worldgen::settings::NoiseSettings;
+use velors_world::worldgen::settings::NoiseSettings;
 
 /// Re-exported so callers of [`BedrockNoiseSettings::create`] /
 /// [`BedrockNoiseSettings::from_json`] need not name
-/// `horizon-world` for the error type.
+/// `velors-world` for the error type.
 #[cfg(all(test, feature = "g5-tests"))]
-pub use horizon_world::worldgen::DecodeError;
+pub use velors_world::worldgen::DecodeError;
 
-/// Bedrock-side view of Horizon's [`NoiseSettings`]: one noise
+/// Bedrock-side view of Velors's [`NoiseSettings`]: one noise
 /// column (`min_y`, `height`) plus the density-grid geometry
-/// derived from it. The inner value is Horizon's own type, so
+/// derived from it. The inner value is Velors's own type, so
 /// validation and clamping are vendored code, not a local copy.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BedrockNoiseSettings {
@@ -414,24 +414,24 @@ pub struct BedrockNoiseSettings {
 
 /// The live overworld noise column: `min_y = -64`,
 /// `height = 384`, top block 319. Built with the unchecked record
-/// constructor because Horizon's `create` is not `const`; the
+/// constructor because Velors's `create` is not `const`; the
 /// compile-time assertion below mirrors `create`'s three checks
 /// exactly (wrapped upper bound `<= 2032`, then height and
 /// minimum 16-alignment, vendored
-/// `crates/horizon-world/src/worldgen/settings.rs:20-31`), so a
+/// `crates/velors-world/src/worldgen/settings.rs:20-31`), so a
 /// preset drift into an invalid column fails the production
 /// build, not only the test
-/// `overworld_preset_passes_horizon_validation`, which still
-/// proves this exact pair passes Horizon's real `create`.
+/// `overworld_preset_passes_velors_validation`, which still
+/// proves this exact pair passes Velors's real `create`.
 pub const OVERWORLD: BedrockNoiseSettings = BedrockNoiseSettings {
     inner: NoiseSettings::new(-64, 384),
 };
 
 /// The Bedrock nether column: `min_y = 0`, `height = 128`,
 /// top block 127, 8 sections (`0..=7`). Derived, not a second
-/// literal pair: Horizon's `clampToHeightAccessor` of the
+/// literal pair: Velors's `clampToHeightAccessor` of the
 /// overworld noise column to the nether build range, the
-/// same operation Horizon's flat pipeline performs when a
+/// same operation Velors's flat pipeline performs when a
 /// level's build range is narrower than the overworld noise
 /// range (`generator/flat.rs` `flat_pipeline_of_type`). The
 /// accessor `(0, 128)` is the local Bedrock build-range
@@ -450,7 +450,7 @@ pub const END: BedrockNoiseSettings = OVERWORLD.clamp_to_height(0, 256);
 const _: () = {
     // All three presets, not only OVERWORLD: a drift in the
     // clamp accessors above must fail the production build
-    // the same way, mirroring Horizon's `create` checks.
+    // the same way, mirroring Velors's `create` checks.
     let presets = [OVERWORLD, NETHER, END];
     let mut i = 0;
     while i < presets.len() {
@@ -463,7 +463,7 @@ const _: () = {
 };
 
 impl BedrockNoiseSettings {
-    /// Unchecked, exactly like Horizon's record constructor: no
+    /// Unchecked, exactly like Velors's record constructor: no
     /// bounds or alignment check. Prefer [`Self::create`] for
     /// anything not a compile-time preset.
     const fn new(min_y: i32, height: i32) -> Self {
@@ -472,9 +472,9 @@ impl BedrockNoiseSettings {
         }
     }
 
-    /// Horizon's `create` helper: wrapped upper bound `<= 2032`
+    /// Velors's `create` helper: wrapped upper bound `<= 2032`
     /// first, then height 16-alignment, then minimum
-    /// 16-alignment. Note the wrapping check is Horizon's (Java)
+    /// 16-alignment. Note the wrapping check is Velors's (Java)
     /// semantics, kept verbatim rather than "fixed" locally.
     #[cfg(all(test, feature = "g5-tests"))]
     pub fn create(min_y: i32, height: i32) -> Result<Self, DecodeError> {
@@ -483,7 +483,7 @@ impl BedrockNoiseSettings {
         })
     }
 
-    /// Horizon's JSON codec for `{"min_y": .., "height": ..}`,
+    /// Velors's JSON codec for `{"min_y": .., "height": ..}`,
     /// with its stricter field ranges (`min_y in -2032..=2031`,
     /// `height in 0..=4064`) applied before `create`.
     #[cfg(all(test, feature = "g5-tests"))]
@@ -494,9 +494,9 @@ impl BedrockNoiseSettings {
     }
 
     /// The vendored value itself, for callers that must hand a
-    /// `NoiseSettings` to other Horizon code.
+    /// `NoiseSettings` to other Velors code.
     #[cfg(all(test, feature = "g5-tests"))]
-    pub const fn horizon(self) -> NoiseSettings {
+    pub const fn velors(self) -> NoiseSettings {
         self.inner
     }
 
@@ -509,9 +509,9 @@ impl BedrockNoiseSettings {
     }
 
     /// Exclusive top: `min_y + height` with Java wrapping, as in
-    /// Horizon's accessor arithmetic. For a validated column this
+    /// Velors's accessor arithmetic. For a validated column this
     /// is the first y above the world (320 for the overworld).
-    /// Wrapping is Horizon's semantics, kept for the live caller;
+    /// Wrapping is Velors's semantics, kept for the live caller;
     /// for a column whose geometric top leaves `i32` (reachable
     /// through `create`'s wrapped-bound check) this wraps, and
     /// [`Self::checked_exclusive_top`] is the honest form.
@@ -536,7 +536,7 @@ impl BedrockNoiseSettings {
     /// geometric top fits `i32`; a zero/negative-height column
     /// (possible after [`Self::clamp_to_height`] on a disjoint
     /// range) has no top block and this returns `min_y - 1` or
-    /// lower, unclamped, matching Horizon's no-clamp stance, and
+    /// lower, unclamped, matching Velors's no-clamp stance, and
     /// a wrapping column returns the wrapped value. Use
     /// [`Self::checked_max_y`] when either case must be told
     /// apart from a real top block.
@@ -623,7 +623,7 @@ impl BedrockNoiseSettings {
         }
     }
 
-    /// Horizon's `clampToHeightAccessor`: intersect this column
+    /// Velors's `clampToHeightAccessor`: intersect this column
     /// with an accessor range (`accessor_minimum`,
     /// `accessor_height`), e.g. a Bedrock build range. Disjoint
     /// ranges yield a negative height, exactly as vendored; the
@@ -658,13 +658,13 @@ impl BedrockNoiseSettings {
 
     /// Exact `i64` intersection with an accessor range: the
     /// checked counterpart of [`Self::clamp_to_height`]. The
-    /// verbatim Horizon form is wrapping arithmetic, so for a
+    /// verbatim Velors form is wrapping arithmetic, so for a
     /// wrapping column or accessor it is not an intersection at
     /// all -- clamping the overworld to accessor
     /// `(2_147_483_632, 16)` returns that accessor unchanged
     /// with positive height, a phantom column containing
     /// `i32::MAX`, where the exact intersection is disjoint
-    /// with a negative height. Disjoint ranges keep Horizon's
+    /// with a negative height. Disjoint ranges keep Velors's
     /// negative-height convention (never clamped to zero);
     /// `None` only when that resulting height does not fit
     /// `i32` (possible for far-disjoint ranges, e.g. a column
@@ -820,7 +820,7 @@ impl BedrockNoiseSettings {
     /// 98,304 for the overworld.
     pub const fn grid_len(self) -> usize {
         // Saturating: an unchecked/validated-but-absurd height
-        // (Horizon `create` accepts e.g. min_y = i32::MIN with a
+        // (Velors `create` accepts e.g. min_y = i32::MIN with a
         // near-i32::MAX height, since only the wrapped upper
         // bound is checked) must not overflow-panic here; the
         // real allocation would fail on its own. Exact for any
@@ -881,7 +881,7 @@ impl BedrockNoiseSettings {
         }
     }
 
-    /// `DensityVolume` size for one chunk column, in Horizon's
+    /// `DensityVolume` size for one chunk column, in Velors's
     /// `[x, y, z]` order: `[16, 384, 16]` for the overworld.
     /// Raw: a non-positive height is passed through, and
     /// `DensityVolume::new` rejects it -- use
@@ -1008,24 +1008,24 @@ mod tests {
     }
 
     #[test]
-    fn overworld_preset_passes_horizon_validation() {
+    fn overworld_preset_passes_velors_validation() {
         // The const preset bypasses `create`; prove the same pair
-        // passes Horizon's own validation and JSON codec.
+        // passes Velors's own validation and JSON codec.
         assert_eq!(BedrockNoiseSettings::create(-64, 384).unwrap(), OVERWORLD);
         assert_eq!(
             BedrockNoiseSettings::from_json(r#"{"min_y": -64, "height": 384}"#).unwrap(),
             OVERWORLD
         );
-        assert_eq!(OVERWORLD.horizon(), NoiseSettings::new(-64, 384));
-        assert_eq!(NoiseSettings::from(OVERWORLD), OVERWORLD.horizon());
+        assert_eq!(OVERWORLD.velors(), NoiseSettings::new(-64, 384));
+        assert_eq!(NoiseSettings::from(OVERWORLD), OVERWORLD.velors());
         assert_eq!(
-            BedrockNoiseSettings::from(OVERWORLD.horizon()),
+            BedrockNoiseSettings::from(OVERWORLD.velors()),
             OVERWORLD
         );
     }
 
     #[test]
-    fn create_rejects_misalignment_and_upper_bound_in_horizon_order() {
+    fn create_rejects_misalignment_and_upper_bound_in_velors_order() {
         // Height alignment is checked before minimum alignment.
         assert!(matches!(
             BedrockNoiseSettings::create(-63, 383),
@@ -1047,7 +1047,7 @@ mod tests {
     }
 
     #[test]
-    fn clamp_to_height_is_horizon_intersection_including_disjoint() {
+    fn clamp_to_height_is_velors_intersection_including_disjoint() {
         // Bedrock nether build range 0..=127 over the overworld
         // column leaves 0..=127.
         let clamped = OVERWORLD.clamp_to_height(0, 128);
@@ -1055,7 +1055,7 @@ mod tests {
         assert_eq!(clamped.max_y(), 127);
         // Identical range is a no-op.
         assert_eq!(OVERWORLD.clamp_to_height(-64, 384), OVERWORLD);
-        // Disjoint accessor above the column: Horizon does not
+        // Disjoint accessor above the column: Velors does not
         // clamp the resulting negative height to zero, and the
         // grid view of it is empty rather than panicking.
         let disjoint = OVERWORLD.clamp_to_height(512, 128);
@@ -1093,8 +1093,8 @@ mod tests {
     }
 
     #[test]
-    fn horizon_create_accepts_zero_and_negative_aligned_heights() {
-        // Verbatim Horizon semantics, not locally "fixed": `create`
+    fn velors_create_accepts_zero_and_negative_aligned_heights() {
+        // Verbatim Velors semantics, not locally "fixed": `create`
         // checks only the wrapped upper bound and 16-alignment, so
         // zero/negative aligned heights pass; the JSON codec's
         // field range (height 0..=4064) is what rejects negative.
@@ -1134,13 +1134,13 @@ mod tests {
 
     #[test]
     fn wrapping_create_column_geometry_is_exact_not_wrapped() {
-        // Horizon `create` checks only the wrapped upper bound,
+        // Velors `create` checks only the wrapped upper bound,
         // so this column passes validation even though its
         // geometric exclusive top leaves i32. Geometry must stay
         // exact: the old contains() compared against the wrapped
         // top and contained nothing, contradicting max_y().
         let wrapping = BedrockNoiseSettings::create(2_147_483_632, 16).unwrap();
-        assert_eq!(wrapping.exclusive_top(), i32::MIN); // wrapped, Horizon form
+        assert_eq!(wrapping.exclusive_top(), i32::MIN); // wrapped, Velors form
         assert_eq!(wrapping.checked_exclusive_top(), None);
         assert_eq!(wrapping.max_y(), i32::MAX);
         // Top block fits i32 even though the exclusive top does not.
@@ -1217,7 +1217,7 @@ mod tests {
 
         // Guard pin (pass 9): the original failing input itself.
         // Height 128 is the accessor 1..129, so the exact
-        // Horizon result is (1, 128) -- the full4 panic's
+        // Velors result is (1, 128) -- the full4 panic's
         // `left: (1, 128)` -- spanning 1..=128, sections 0..=8
         // (9) and cells 0..=16 (17). Pinning it here means the
         // height-vs-exclusive-top confusion cannot return by
@@ -1500,7 +1500,7 @@ mod tests {
         assert_eq!(OVERWORLD.build_range(), (-64, 319));
         assert_eq!(NETHER.build_range(), (0, 127));
         assert_eq!(END.build_range(), (0, 255));
-        // And each preset passes Horizon's real validation,
+        // And each preset passes Velors's real validation,
         // matching the const assertion over all three.
         for preset in [OVERWORLD, NETHER, END] {
             assert_eq!(
@@ -1516,7 +1516,7 @@ mod tests {
         // wrapping formula; pin it against the vendored method
         // itself over aligned, unaligned, disjoint, negative,
         // wrapping and extreme inputs, so the copy cannot
-        // drift from Horizon silently.
+        // drift from Velors silently.
         let columns = [
             (-64, 384),
             (0, 128),
@@ -1552,9 +1552,9 @@ mod tests {
                 assert_eq!(
                     column
                         .clamp_to_height(accessor_minimum, accessor_height)
-                        .horizon(),
+                        .velors(),
                     column
-                        .horizon()
+                        .velors()
                         .clamp_to_height(accessor_minimum, accessor_height),
                     "column=({min_y}, {height}) accessor=({accessor_minimum}, {accessor_height})"
                 );
@@ -1606,7 +1606,7 @@ mod tests {
         assert!(hi < lo);
         assert_eq!((lo..=hi).count(), 0);
         // Wrapping top: raw build_range wraps negative (the
-        // documented Horizon form), checked form refuses.
+        // documented Velors form), checked form refuses.
         let wrapping = BedrockNoiseSettings::create(2_147_483_632, 32).unwrap();
         assert!(wrapping.build_range().1 < 0);
         assert_eq!(wrapping.checked_build_range(), None);

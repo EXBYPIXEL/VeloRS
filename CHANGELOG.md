@@ -2,15 +2,15 @@
 
 ## 0.8.1 — three-platform release (2026-12-23)
 
-- Merged Helix mob AI completion (171/178 goals), portable
-  boot/layout fixes with self-installing Helix registry data
+- Merged Bedrock mob AI completion (171/178 goals), portable
+  boot/layout fixes with self-installing Bedrock registry data
   and background bundle install, and the new Android panel
   (versionCode 30) into one tree; Linux, Windows and Android
   builds produced from it.
 - Fixed a pre-existing test-only compile error in
   `src/redstone.rs` (shared `lever` fixture cfg).
 
-## Unreleased — Bedrock Horizon harmonization wave (2026-12-15, not released, no push)
+## Unreleased — velors harmonization wave (2026-12-15, not released, no push)
 
 Summary of the harmonization wave only. This entry is **not** a
 release, does not replace velors 0.7.2, and claims nothing as
@@ -21,7 +21,7 @@ from this exact source has passed EXBY's real-phone test.
 
 - Scope: supervised parallel lanes, roughly one lane per
   `src/*.rs` server file (36 files), harmonising the copied
-  Horizon crates into the Bedrock (1.21.50 / protocol 766) server
+  Velors crates into the Bedrock (1.21.50 / protocol 766) server
   core — copy first, then Bedrock adaptation. Adaptation is not
   copy: no `src/*.rs` gameplay file is a verbatim upstream copy,
   and a call site into a vendored crate is not proof of vanilla
@@ -33,17 +33,17 @@ from this exact source has passed EXBY's real-phone test.
   the seven direct root dependencies (world, core, items,
   client-lib shim, command, gameplay, mod-vocab shim) and
   57,470 lines reached transitively. Hand-written/adapted shims
-  (`horizon-client-lib`, `horizon-mod-vocab`, `horizon-mod-package`,
-  `horizon-protocol`) carry documented stub limits and are never
-  counted as upstream copy. Vendored `horizon-gameplay` is
-  16,054 lines and `horizon-items` 26,359 lines; the Bedrock
+  (`velors-client-lib`, `velors-mod-vocab`, `velors-mod-package`,
+  `velors-protocol`) carry documented stub limits and are never
+  counted as upstream copy. Vendored `velors-gameplay` is
+  16,054 lines and `velors-items` 26,359 lines; the Bedrock
   `src/` tree was ~185k lines / 36 files at the last audit
   snapshot and still growing.
 - Wiring claimed on grep/call-site evidence only
-  (WIRED-UNVERIFIED, not behaviour-proven): Horizon gameplay cfg
+  (WIRED-UNVERIFIED, not behaviour-proven): Velors gameplay cfg
   on by default via root `build.rs`; villager social pass,
   ground-loot / villager and piglin pickups calling vendored
-  gameplay; item paths calling vendored items; direct Horizon
+  gameplay; item paths calling vendored items; direct Velors
   aquifer and carver-mask in generation; trial-chambers /
   trial-spawner / vault partial wiring; session-layer heavy
   join-packet gate (incl. PlayerSkin) pacing packets after
@@ -70,7 +70,7 @@ from this exact source has passed EXBY's real-phone test.
   may any item above be called fixed, and only a phone-proven
   win over velors 0.7.2 justifies moving this tree into velors.
 
-## Bedrock Horizon 0.0.0-beta — experimental line (2026-12-15, unreleased, no push)
+## velors 0.0.0-beta — experimental line (2026-12-15, unreleased, no push)
 
 Separate experimental tree on the velors Bedrock core
 (1.21.50 / protocol 766, RakNet 11, offline mode). This entry does
@@ -91,24 +91,24 @@ complete, fixed, or vanilla. No GitHub push or release.
   and at least 4 s after the previous heavy packet actually sent).
   Not yet in any `dist/` APK, not yet re-measured on current
   source, not phone-verified.
-- Horizon gameplay cfg ON by default (2026-12-15): root
-  `build.rs` emits `cargo:rustc-cfg=bedrock_horizon_gameplay`
+- Velors gameplay cfg ON by default (2026-12-15): root
+  `build.rs` emits `cargo:rustc-cfg=velors_gameplay`
   (plus its `rustc-check-cfg` declaration) for every build of
   the root package — lib, bin, tests and the Android cdylib —
   so `scripts/*.sh` and the APK inherit it with no `RUSTFLAGS`.
   Opt-out for bisect/fallback comparison only:
-  `BH_NO_HORIZON_GAMEPLAY=1`. Honest scope: cfg ON compiles the
+  `BH_NO_VELORS_GAMEPLAY=1`. Honest scope: cfg ON compiles the
   gated code in; only systems with a live caller run. Today
   that is the 200-tick villager social pass in `tick_mobs_impl`
-  (direct Horizon reputation/meet/golem instead of the Bedrock
+  (direct Velors reputation/meet/golem instead of the Bedrock
   fallback) and ground loot: `server.rs` swapped to
   `tick_mobs_with_items` / `tick_mobs_single_with_items` with
   `&mut dim.items`, so mob looting / villager pickups
-  (`mob_loot_pickup` -> `horizon_mob_loot_tick`) run on the
+  (`mob_loot_pickup` -> `velors_mob_loot_tick`) run on the
   live server; the swap is pinned in
-  `tests/horizon_gameplay_items_wiring.rs`
+  `tests/velors_gameplay_items_wiring.rs`
   (`server_tick_mobs_with_items_swap_is_live`). The
-  `DirectHorizonGameplay` adapter struct still compiles in with
+  `DirectVelorsGameplay` adapter struct still compiles in with
   no live caller — not claimed live (the social pass
   instantiates `DirectVillagerGameplay`). Not yet
   compiled/phone-verified in this lane (no cargo run); next
@@ -117,15 +117,15 @@ complete, fixed, or vanilla. No GitHub push or release.
   `*.rs` physical lines under `crates/`, excluding `target/`):
   392,577 lines total — 365,735 in vendored-copy-class crates
   and 26,842 in hand-written/adapted shim crates
-  (`horizon-client-lib`, `horizon-mod-vocab`,
-  `horizon-mod-package`, `horizon-protocol`, with documented
+  (`velors-client-lib`, `velors-mod-vocab`,
+  `velors-mod-package`, `velors-protocol`, with documented
   stub limits; never counted as upstream copy). This replaces
   the earlier stale total. Core/world/gameplay/items/command/
   client-lib/`mod_api` are root dependencies; the vendored
   gameplay/items crates are 16,054 + 26,359 lines. The
   `src/*.rs` gameplay files remain adapted/rewritten logic or
   velors core that now also calls vendored crates at the call
-  sites pinned in `tests/horizon_gameplay_items_wiring.rs` —
+  sites pinned in `tests/velors_gameplay_items_wiring.rs` —
   none is claimed as a verbatim upstream gameplay copy, and a
   call site is not proof of vanilla behaviour on a phone.
 - Known limits carried over: generation vanilla-like, not
@@ -325,7 +325,7 @@ Candidate for real-client phone test (not yet phone-verified).
   all 137 chunks 5.44s, gophertunnel protocol 766 spawn/chat/list
   OK, zero decode errors. Candidate for real-client phone test.
 
-## v0.6.1 — Horizon items subsystem wiring
+## v0.6.1 — Velors items subsystem wiring
 
 - Interact paths wired (were logic-only tables): doors/trapdoors/
   fence gates toggle (incl. bare oak `trapdoor`/`fence_gate`, copper

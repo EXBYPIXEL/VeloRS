@@ -7,13 +7,13 @@
 //!
 //! Fidelity: originally transcribed 1:1 from server.py; climate,
 //! terrain and features have since been reworked to the vanilla
-//! (Horizon-studied) structure: Xoroshiro/NormalNoise climate sampled
+//! (Velors-studied) structure: Xoroshiro/NormalNoise climate sampled
 //! at quart origins, 6-D parameter-point biome search incl. cave
 //! depth, and the full `final_density` stack (sloped cheese, cave
 //! entrances/spaghetti/noodle) evaluated on 4x8x4 cells for both
 //! column heights and chunk fill, so caves/overhangs are density
 //! terrain. Stone blobs/ores run in vanilla order with vanilla
-//! attempts/y-ranges/targets, Horizon sphere-chain shapes and
+//! attempts/y-ranges/targets, Velors sphere-chain shapes and
 //! per-cell air-exposure discard (wave 2); water top block
 //! is y=62. Still
 //! vanilla-*like*, not byte-exact: the beardifier is live
@@ -28,13 +28,13 @@
 //! to `vanilla_noise` (climate sampling) and `biome_params`
 //! (6-D parameter-point search), and density/aquifer to
 //! `density.rs` — those engines are other lanes' files, so no
-//! duplicate Horizon call is added here.
+//! duplicate Velors call is added here.
 //! BH worldgen integrator lane (2026-12-18): router-climate
 //! flip preparation; flip TAKEN 2026-12-19 on EXBY's
 //! decision (harvest: zero flips vs the former local path
 //! over 261,120 quart cells; 10,159 flips vs real BDS
 //! biomes are the pre-existing mismatch, still owed).
-//! Production biome selection samples the Horizon router
+//! Production biome selection samples the Velors router
 //! climate roots via `Gen::climate_at`;
 //! `Gen::climate_flip_shadow_at` is the
 //! harvest seam for the density header's BDS-gated plan
@@ -55,11 +55,11 @@
 //! generation-off Gens (fixed biome, climate never
 //! consulted, so any flip would be one production can
 //! never take); uniform paletted storage skips building
-//! the Horizon container (byte-identical fast path);
+//! the Velors container (byte-identical fast path);
 //! palette decode rejects out-of-range palette lengths
 //! instead of sizing an allocation from them.
 //! No cargo in this lane, NOT phone-verified.
-//! BH worldgen lane (2026-12-16): direct-live Horizon
+//! BH worldgen lane (2026-12-16): direct-live Velors
 //! generation added in THIS file, Bedrock adaptation only at
 //! the boundary (sentinel block ids -> Bedrock names, column
 //! model inputs): `material_surface::MaterialSurface` now
@@ -87,58 +87,58 @@
 //! diff is still owed. Still adapted local logic, honestly:
 //! the surface-rule tree itself (column model, Bedrock
 //! names), terrain heightfield fallback and tree placer
-//! (see below); ore/blob placement moved to Horizon in
+//! (see below); ore/blob placement moved to Velors in
 //! wave 2 (next paragraph).
 //! BH wave 2 (2026-12-16): ore/blob stamping in the chunk
-//! path now runs Horizon's own feature bodies through
-//! `features` — `ore_blob_cells` (Horizon `OreFeature::
+//! path now runs Velors's own feature bodies through
+//! `features` — `ore_blob_cells` (Velors `OreFeature::
 //! place`, sphere chain) for stone blobs (vanilla sizes
 //! 64 granite/diorite/andesite/tuff, 33 dirt/gravel) and
-//! every ore vein, `scattered_ore_cells` (Horizon
+//! every ore vein, `scattered_ore_cells` (Velors
 //! `ScatteredOreFeature::place`) for emerald, and
 //! `ore_air_exposure_keep` per target cell (vanilla
 //! per-block discard, replacing the old per-vein roll).
 //! The local ellipsoid shape/placement is deleted. Shape
 //! draws run on a dedicated LegacyRandom stream
-//! (`ore_blob_horizon`, seed+chunk) so the PyRandom
+//! (`ore_blob_velors`, seed+chunk) so the PyRandom
 //! decoration/underground streams keep their positions;
 //! attempts, y-ranges, peak-triangle y and base-stone/
 //! deepslate target filtering stay the Bedrock-calibrated
-//! local table (boundary adaptation). Mean Horizon cell
+//! local table (boundary adaptation). Mean Velors cell
 //! counts match the deleted ellipsoid volumes (size 64
 //! ~684, 33 ~112, 17 ~22), so placed counts should stay
 //! in the BDS band, but shapes/positions move: golden
 //! hashes must be re-pinned from printed actuals by
 //! whoever next runs cargo (this lane ran none) and a BDS
 //! diff is still owed. Surface tree: the material stage
-//! is now evaluated through Horizon's
+//! is now evaluated through Velors's
 //! `MaterialConditions` wherever the column model can
 //! express it — Hole, Water (not_underwater /
 //! not_under_deep_water), YAbove (badlands thresholds),
 //! StoneDepth (under_floor in `terrain_block_name`) and
 //! NoiseThreshold (surface/swamp/gravel/calcite/packed-
 //! ice/ice/powder-snow bands, via `bind_noise` to the
-//! same Horizon noise stacks) join Steep/deepslate.
+//! same Velors noise stacks) join Steep/deepslate.
 //! (Wave 2 left full `material_stage::build_surface`
-//! unwired for want of a Horizon `TerrainChunk`, biome
+//! unwired for want of a Velors `TerrainChunk`, biome
 //! provider and preliminary-surface density; that is
 //! stale — the BH wiring lane below wired the full walk
 //! as the chunk-fill surface authority. What stays local
 //! data is the rule table itself: which biome gets which
 //! Bedrock block, as a datapack rule is data.)
-//! BH wave 3 (2026-12-16, EXBY: copied Horizon must be LIVE,
+//! BH wave 3 (2026-12-16, EXBY: copied Velors must be LIVE,
 //! local velors logic nonexistent): the surface rule tree is
-//! now a Horizon `MaterialRule` (Sequence/Condition/Biome/
+//! now a Velors `MaterialRule` (Sequence/Condition/Biome/
 //! Water/StoneDepth/YAbove/NoiseThreshold/Bandlands) compiled
 //! with `MaterialConditions::add_rule` and evaluated live per
 //! column via `try_apply` for top (stone_above=1) and filler
 //! (stone_above=2); the local `biome_surface`/`under_surface`
 //! match tree is deleted. Rule *data* (which biome gets which
-//! Bedrock block, sentinel ids 0..=6 = clay bands so Horizon's
+//! Bedrock block, sentinel ids 0..=6 = clay bands so Velors's
 //! Bandlands result maps through the same table) is the
 //! Bedrock boundary, as a datapack rule is data; evaluation,
 //! biome/noise/water/stone-depth conditions and band choice
-//! are Horizon's. Feature placement is Horizon
+//! are Velors's. Feature placement is Velors
 //! `FeaturePlacer` live in the chunk path via `features`:
 //! stone blobs + upper blobs (count/rarity, in_square,
 //! height_range), every ore batch (count, in_square,
@@ -148,19 +148,19 @@
 //! large diamond (rarity 9), gold_lower (rarity 2), disk
 //! positions, tree positions (`tree_placement_modifiers`)
 //! and vegetation positions. Ore y therefore follows
-//! Horizon's trapezoid (centred), NOT the Bedrock
+//! Velors's trapezoid (centred), NOT the Bedrock
 //! peak-triangle calibration (iron-upper/emerald peak 232):
-//! an intentional vanilla/Horizon change, BDS diff owed,
+//! an intentional vanilla/Velors change, BDS diff owed,
 //! golden hashes stale by design (re-pin from printed
 //! actuals, never weaken). The local FBM heightfield
 //! fallback (`terrain_height`/`perlin2`/`fbm`/perm) is
 //! deleted: column heights are the density grid's, and a
 //! no-solid column falls back to the density engine's
 //! preliminary surface level; clay-pool/vegetation patch
-//! clustering samples Horizon's surface NormalNoise.
+//! clustering samples Velors's surface NormalNoise.
 //! BH wiring lane (2026-12-16): live48 decoration +
 //! feature_sort + material_stage now have production
-//! callers in THIS file. `Gen::generate` seeds a Horizon
+//! callers in THIS file. `Gen::generate` seeds a Velors
 //! TerrainChunk with the noise/aquifer result and runs
 //! the full material_stage walk (per-block rule form,
 //! positional biome queries, preliminary level from the
@@ -183,22 +183,22 @@
 //! structures terrain reads) until those read the staged
 //! chunk; underground steps (ores/carvers) still run as
 //! the merged overlay stamped after the walk, not as
-//! plan steps. BH features lane (2026-12-16): Horizon
+//! plan steps. BH features lane (2026-12-16): Velors
 //! feature bodies now stamp from this file's attempt
 //! sites — bamboo + melon pile in the jungle else-if
 //! (gate order preserved), coral, huge mushroom, disks
 //! (sand/clay/gravel + mangrove grass) and the tree
-//! placer (`horizon_tree_stamp_cells`; local placer
+//! placer (`velors_tree_stamp_cells`; local placer
 //! deleted) — over a heightfield snapshot reader.
 //! BH pile/bamboo-column lane (2026-12-16): hay pile
 //! (plains/sunflower plains) and plain bamboo column
 //! (jungle/sparse jungle/jungle hills — NOT bamboo
-//! jungle, which keeps Horizon's BambooFeature) now
+//! jungle, which keeps Velors's BambooFeature) now
 //! have decoration-plan attempt sites below: hay
 //! through `features::decoration_hay_pile_attempt`
 //! and bamboo column through
 //! `decoration_bamboo_column_attempt`
-//! (rarity + in_square in Horizon placed-feature
+//! (rarity + in_square in Velors placed-feature
 //! order, biome/soil column gate, compact terrain
 //! snapshot, stamp via `stamp_feature_cells`, whose
 //! pile arm now uses live48 `bedrock_pile_cell` so
@@ -216,7 +216,7 @@
 //! No BDS/datapack rarity for these placed features
 //! is in-repo (grep datapacks/behavior_packs/config
 //! 2026-12-16: no pile_hay/bamboo-column data, and
-//! Horizon carries no pile placed-feature data),
+//! Velors carries no pile placed-feature data),
 //! so the hay rarity (live48
 //! `HAY_PILE_DEFAULT_RARITY_UNPROVEN`, invented)
 //! is a documented default, NOT
@@ -224,7 +224,7 @@
 //! printed actuals + phone test owed, no cargo here.
 //! BH bamboo-hills lane (2026-12-16): bamboo jungle
 //! hills (49) no longer fall between the two bamboo
-//! sites. Before, `decorate_vegetation`'s Horizon
+//! sites. Before, `decorate_vegetation`'s Velors
 //! BambooFeature gate named only bamboo jungle (48)
 //! while `bamboo_column_biome` excluded hills on the
 //! (false) claim hills ran that arm, so hills got no
@@ -255,7 +255,7 @@
 //! REPLACE both sites in the same change — delete
 //! the plain-column site whole
 //! (`decorate_bamboo_column`, its
-//! `bedrock_horizon:bamboo_column` table row and
+//! `velors:bamboo_column` table row and
 //! `BAMBOO_COLUMN_RARITY`/`BAMBOO_COLUMN_HEIGHT`)
 //! when the sparse loop lands and the vegetation
 //! dense arm when the dense loop lands; running a
@@ -268,7 +268,7 @@
 //! loops above are now LIVE and both stand-in sites
 //! are deleted in the same change, per that deletion
 //! contract. `decorate_bamboo` (decoration-plan step
-//! 9, `bedrock_horizon:bamboo`, dense+sparse rows)
+//! 9, `velors:bamboo`, dense+sparse rows)
 //! runs live48 `bamboo_density_contract` per arm
 //! present in the chunk: dense 15..=160 iterations
 //! (BDS formula verbatim in live48) at uniform x/z
@@ -276,7 +276,7 @@
 //! 16 spills into the neighbour column, not clamped),
 //! y = heightmap, podzol probability 0.2; sparse a
 //! flat 16 iterations, y uniform over
-//! [0, 2*heightmap], podzol 0.0 — Horizon's
+//! [0, 2*heightmap], podzol 0.0 — Velors's
 //! `BambooFeature` body both arms, biome filter on
 //! the landed column, draw/place interleaved on one
 //! plan-reseeded stream (sparse y drawn before the
@@ -297,7 +297,7 @@
 //! `query.noise`'s exact Bedrock Perlin-simplex
 //! function/seed is not in-repo, so the value fed
 //! to the verbatim formula at `bamboo_noise_cell`
-//! is Horizon's seeded surface NormalNoise sampled
+//! is Velors's seeded surface NormalNoise sampled
 //! at the cell centre (same 80-block cell sharing
 //! and spatial correlation shape, different noise
 //! source — a BDS diff is owed on iteration counts
@@ -318,10 +318,10 @@
 //! bamboo site — no constants restored, because
 //! restoring them would resurrect the deleted
 //! stand-in beside the contract and double stalks.
-//! Same lane: forest_rock (live48 block_blob, Horizon
+//! Same lane: forest_rock (live48 block_blob, Velors
 //! BlockBlobFeature) moves out of the decorate_
 //! vegetation tail into its own decoration-plan slot
-//! (`bedrock_horizon:forest_rock`, decoration gate —
+//! (`velors:forest_rock`, decoration gate —
 //! vegetal reading, not the trees toggle — old-growth
 //! pine/pine-hills/spruce rows after sugar_cane), so
 //! it reseeds like every other step-9 body instead of
@@ -338,10 +338,10 @@
 //! in this lane.
 //! BH iceberg lane (2026-12-16): the cone-iceberg
 //! placed feature is now LIVE through the decoration
-//! plan — `bedrock_horizon:iceberg` in the frozen-ocean
+//! plan — `velors:iceberg` in the frozen-ocean
 //! / deep-frozen-ocean step-9 rows, dispatch arm in
 //! `decorate_chunk`, body `decorate_iceberg` running
-//! Horizon's own `IcebergFeature::place` via live48
+//! Velors's own `IcebergFeature::place` via live48
 //! `iceberg_cells` over a real terrain snapshot (ice
 //! sheet at y=62 modelled, overlay by name), stamped
 //! once through one `IcebergStampGuard` per decoration
@@ -352,13 +352,13 @@
 //! packed 99/800 per chunk) — NOT Java's two independent
 //! tries (packed 1/16 + blue 1/200) and NOT the deleted
 //! local disc's invented 0.10 gate / 25% blue. Chain
-//! order is rarity_filter -> in_square (Horizon
+//! order is rarity_filter -> in_square (Velors
 //! `FeaturePlacer` via `placed_positions`) -> biome
 //! filter on the landed column -> blue-share draw ->
-//! Horizon body, all on the plan-reseeded stream.
+//! Velors body, all on the plan-reseeded stream.
 //! Bedrock ellipse params, documented honestly at
 //! `ICEBERG_SNAPSHOT_RADIUS`: Bedrock's vanilla ellipse
-//! chance is 1/5 (20%), but the Horizon body wired here
+//! chance is 1/5 (20%), but the Velors body wired here
 //! still rolls Java's 3/10 ellipse and 3/10 snow-on-top,
 //! so Bedrock rates do NOT make the stamped shape
 //! Bedrock-vanilla until the body itself is harmonized.
@@ -391,7 +391,7 @@
 //! blossom in the same loop stay local
 //! (palette-blocked, features.rs contract); cave
 //! vines run live48 `cave_vine_output` (188
-//! attempts, Horizon's block_column) at the end of
+//! attempts, Velors's block_column) at the end of
 //! `place_cave_vegetation_attempts`, local head put
 //! deleted, spore band 0.05..0.065 preserved. No
 //! BDS/datapack placed-feature count for these is
@@ -417,7 +417,7 @@
 //! now has its production caller —
 //! `place_cave_vegetation_attempts` runs
 //! `features::decoration_rooted_azalea_attempts`
-//! (Horizon `RootSystemFeature` via live48
+//! (Velors `RootSystemFeature` via live48
 //! root_system; no local body existed) after sculk
 //! vein, on the same cave-vegetation stream, stamped
 //! through `stamp_vegetation_attempts` (Bedrock names
@@ -460,8 +460,8 @@
 //! BH sculk lane 2 (2026-12-16): the deep-dark local
 //! scatter (floor sculk at r<0.14, sensor/catalyst
 //! rolls) is deleted; `place_sculk_patch_attempts`
-//! runs Horizon's own `SculkPatchFeature` via
-//! `features::horizon_sculk_patch_cells_with_effects`
+//! runs Velors's own `SculkPatchFeature` via
+//! `features::velors_sculk_patch_cells_with_effects`
 //! at the BDS feature-rule attempt shape transcribed
 //! in-repo (256 iterations, in-square, y -63..=20,
 //! deep-dark biome gate; params cursor/charge/spread
@@ -484,7 +484,7 @@
 //! through (wild shriekers summon); Bedrock has no
 //! waterlogged/power state for these, so those Java
 //! properties drop at the boundary. The Bedrock
-//! central-catalyst chance has no Horizon/Java patch
+//! central-catalyst chance has no Velors/Java patch
 //! counterpart and is NOT re-invented locally: wild
 //! catalysts now come only from structures/processors
 //! until a BDS diff says otherwise (features.rs swap
@@ -503,8 +503,8 @@
 //! `underground_features_uncached` (after carving/cave
 //! decoration, before stone blobs/ores — vanilla lakes +
 //! local-modifications order) through the features presets
-//! `horizon_lake_cells` / `horizon_monster_room_cells` /
-//! `horizon_amethyst_geode_cells`; cells stamp via
+//! `velors_lake_cells` / `velors_monster_room_cells` /
+//! `velors_amethyst_geode_cells`; cells stamp via
 //! `stamp_cave_trio_cells` (air/cave-air honoured, Java
 //! spawner -> Bedrock mob_spawner, chest facing ->
 //! facing_direction, bud/cluster facing ->
@@ -518,7 +518,7 @@
 //! lake/monster-room counts are documented defaults at
 //! `LAKE_WATER_RARITY` (no BDS/datapack placed-feature
 //! data for them in-repo; monster-room 8 attempts because
-//! Horizon's body rejects sealed/no-hole origins, unlike
+//! Velors's body rejects sealed/no-hole origins, unlike
 //! the deleted forced room at 2%). Gates keep the deleted
 //! bodies' toggles (geode ores, dungeon structures; lakes
 //! caves, no dedicated toggle exists). Exact spawner mob
@@ -541,7 +541,7 @@
 //! printed actuals, never weaken; BDS diff + EXBY phone
 //! test owed, no cargo in this lane.
 //! Bedrock chunk encode remains local adapted code; density,
-//! aquifer, climate, biome search and carver are Horizon
+//! aquifer, climate, biome search and carver are Velors
 //! live via density/biome_params/vanilla_noise/features.
 //! BH beardifier lane (2026-12-16): the production fill no
 //! longer samples density through the unbound-beardifier
@@ -584,7 +584,7 @@
 //! BH azalea snapshot lane (2026-12-16): the rooted-
 //! azalea rename (`azalea_leaves_flowered` ->
 //! `flowering_azalea_leaves`) now covers every generic
-//! snapshot feeding a Horizon body, not just the
+//! snapshot feeding a Velors body, not just the
 //! vegetation allowlist — one `snapshot_java_name`
 //! helper at `feature_snapshot`, `AttemptTerrain`
 //! capture, the bamboo heightfield reader and the
@@ -592,14 +592,14 @@
 //! `vegetation_snapshot_name` delegates to it. Before,
 //! a stamped flowering canopy read back through those
 //! snapshots under its Bedrock spelling, which the
-//! Horizon palette does not know (unknown = solid), so
+//! Velors palette does not know (unknown = solid), so
 //! a later tree/feature body could treat replaceable
 //! leaves as rock. No rate/count changed; output can
 //! move only where a body re-read a flowering canopy.
 //! Same lane, check7: the sculk side-effects test
 //! construction now carries explicit empty
 //! `spawners`/`loot` (asserted empty), matching the
-//! cave-trio fields on `HorizonFeatureSideEffects`.
+//! cave-trio fields on `VelorsFeatureSideEffects`.
 //! Golden hashes re-pin from printed actuals if they
 //! move, never weaken; no cargo in this lane, NOT
 //! phone-verified.
@@ -620,7 +620,7 @@
 //! (the [0,16] +16 column owed a BDS diff, as
 //! rooted azalea) and the Bedrock
 //! `vines_single_face_feature` engine body is
-//! mapped to Horizon's Java `VinesFeature` probe
+//! mapped to Velors's Java `VinesFeature` probe
 //! (features contract, census owed). Jungle vines
 //! stay unwired, named omission: the 1.18.0 rule
 //! (50, y = `query.heightmap`) conflicts with the
@@ -652,7 +652,7 @@
 //! BH side-effect prune lane (2026-12-16): audit of
 //! root_system/vines/spring-drain/feature-effects
 //! wiring found the `generate` block-tick prune
-//! comparing Horizon's Java tick name against the
+//! comparing Velors's Java tick name against the
 //! final Bedrock name directly, so every lake
 //! cave-air tick (`cave_air` scheduled, `air`
 //! stamped) was pruned and never drainable; the
@@ -671,12 +671,12 @@
 //! NOT phone-verified.
 //! BH extra-mushroom lane (2026-12-16): the BDS
 //! extra-mushroom placed features now have production
-//! callers — `bedrock_horizon:extra_brown_mushroom` /
+//! callers — `velors:extra_brown_mushroom` /
 //! `extra_red_mushroom` in every decoration row
 //! (BDS biome filter is the overworld /
 //! overworld_generation tag pair), dispatch arms in
 //! `decorate_chunk`, body `decorate_extra_mushroom`
-//! stamping through Horizon's `SimpleBlockFeature`
+//! stamping through Velors's `SimpleBlockFeature`
 //! (`put_simple_block`, the same body the taiga
 //! vegetation arm already used). Rates are transcribed,
 //! not invented: iterations 1, scatter 1/4 brown and
@@ -705,10 +705,10 @@
 //! heightfield in this file are local code, that ore y
 //! samples a Bedrock peak-triangle and that freezing is
 //! a flat y>=120 threshold are all stale (waves 2-3 +
-//! wiring/features lanes above: Horizon `MaterialRule`
-//! evaluation and the `material_stage` walk, Horizon
+//! wiring/features lanes above: Velors `MaterialRule`
+//! evaluation and the `material_stage` walk, Velors
 //! tree feature bodies, density-grid column heights with
-//! preliminary-surface fallback, Horizon trapezoid ore
+//! preliminary-surface fallback, Velors trapezoid ore
 //! y, height-adjusted freezing). Still local adapted
 //! code, stated plainly: the surface rule *data* table
 //! and its Bedrock sentinel names, the decoration
@@ -718,12 +718,12 @@
 //! surface authority for single-block readers (plan at
 //! `surface_profile`). Climate / biome search / density+
 //! aquifer live in `vanilla_noise` / `biome_params` /
-//! `density.rs` (other lanes); the carver is Horizon's
-//! mask via `features::horizon_carving_mask`, stamped
+//! `density.rs` (other lanes); the carver is Velors's
+//! mask via `features::velors_carving_mask`, stamped
 //! here through the local carvable/aquifer guard, with
 //! carver biome selection still not applied (features
 //! lane) and uncarvable approximated by bedrock +
-//! density-solid + at/below column height, not Horizon's
+//! density-solid + at/below column height, not Velors's
 //! registry tag. Decoration ordering is the live48
 //! decoration/feature_sort plan (wiring lane above); the
 //! old scheduling-only `decoration_order` call is gone.
@@ -752,20 +752,20 @@
 //! oak/birch/spruce/jungle; count is calibrated, not a BDS
 //! placed-feature count). Aquifer `schedule_update` is no
 //! longer dropped silently: both aquifer sites record
-//! Horizon-style postprocessing positions on the `Gen`
+//! Velors-style postprocessing positions on the `Gen`
 //! (`take_aquifer_fluid_updates`); see that method for the
 //! server-lane hook still needed to tick them.
-//! BH carver/aquifer audit (2026-12-15): against Horizon
+//! BH carver/aquifer audit (2026-12-15): against Velors
 //! `worldgen/carving.rs::apply_carving_mask`, fixed here —
-//! carver aquifer density argument is Horizon's exact 0.0
+//! carver aquifer density argument is Velors's exact 0.0
 //! (was an invented -1.0, which changes barrier-pressure
-//! Solid/fluid outcomes); a Solid aquifer result (Horizon
+//! Solid/fluid outcomes); a Solid aquifer result (Velors
 //! `None`) now leaves the original terrain block and is not
 //! counted carved (was stamped stone/deepslate); mask cells
 //! in the surface top/filler layers are carvable again via
 //! `carvable_at` (the `solid_at` y>=h-2 guard made canyon/
 //! cave mouths impossible), with a simplified grass/
-//! mycelium exposed-dirt repair (Horizon re-runs the full
+//! mycelium exposed-dirt repair (Velors re-runs the full
 //! top-material surface rule; this stamps the column top
 //! block, dry carved cells only); the fluid-update queue is
 //! pruned in `generate` to in-chunk positions whose final
@@ -774,23 +774,23 @@
 //! Still gaps, stated plainly: carver biome selection not
 //! applied (trio at every origin, features lane); uncarvable
 //! is approximated by bedrock + density-solid + at/below
-//! column height, not Horizon's registry tag (other
+//! column height, not Velors's registry tag (other
 //! uncarvable blocks in the terrain stack would be carved);
 //! a mask error silently carves nothing; chunk-fill aquifer
 //! runs only when caves are on and the density surface
 //! matches the column height (heightfield/clamped columns
 //! and caves-off get no aquifer, unlike vanilla); aquifer
-//! itself is Horizon's NoiseBasedAquifer via density.rs,
+//! itself is Velors's NoiseBasedAquifer via density.rs,
 //! but its samplers/surface-level cap are that lane's
 //! adaptation, not verified here. Output changes vs the
 //! previous build; BDS diff still owed.
 //! BH live48 zero-caller wiring (2026-12-16, group B +
 //! terrain lane; supersedes the carver/fill claims in the
 //! two paragraphs above): `live48::cave` now generates the
-//! carving mask in production (`horizon_carving_mask`,
+//! carving mask in production (`velors_carving_mask`,
 //! features.rs originals deleted, re-export only) and
 //! `live48::carving::apply_mask_bedrock` applies it
-//! (Horizon `apply_carving_mask`: real uncarvable tag,
+//! (Velors `apply_carving_mask`: real uncarvable tag,
 //! aquifer at density 0.0, full top-material exposed-dirt
 //! repair; local `carve!` stamp + simplified repair
 //! deleted, `carvable_at` kept cfg(test) only). Cave-biome
@@ -802,7 +802,7 @@
 //! (`Gen::staged_chunk` cache shared with `generate`
 //! extraction; profile seeding deleted).
 //! `live48::terrain::fill_into` now fills the staged chunk
-//! in `Gen::generate` when caves are on (Horizon
+//! in `Gen::generate` when caves are on (Velors
 //! `fill_noise` over the live density grid + aquifer; the
 //! local per-cell density-cave seeding loop is deleted
 //! from that path). Output changes by design: fallback
@@ -832,7 +832,7 @@
 //! BH fluid_predicate lane (2026-12-16): the falling-block
 //! support check in `validate_chunk_features` (Phase D, real
 //! chunk path) now asks live48 `fluid_predicate::
-//! bedrock_is_lava_family` (vendored Horizon fluid table)
+//! bedrock_is_lava_family` (vendored Velors fluid table)
 //! instead of the inline {lava, flowing_lava} match — the
 //! SAFE site that module's widening audit names for this
 //! file. `below` is a short name here, so the verdict is
@@ -851,7 +851,7 @@
 //! BH jungle-vines/spring-output lane (2026-12-16),
 //! superseding the vines/spring paragraphs' unwired
 //! notes: jungle vines now have a production caller —
-//! `bedrock_horizon:jungle_vines` in the jungle-tag
+//! `velors:jungle_vines` in the jungle-tag
 //! rows of the decoration table (step 9, after bamboo),
 //! body `decorate_jungle_vines` running live48
 //! `jungle_vines_output` (the transcribed 50-iteration
@@ -866,7 +866,7 @@
 //! extent still reads as in_square, both as live48
 //! documents. Fluid springs likewise: step 8
 //! (`fluid_springs`) is no longer empty —
-//! `bedrock_horizon:fluid_springs` in every row
+//! `velors:fluid_springs` in every row
 //! (legacy rule's overworld tag pair, extra-mushroom
 //! precedent), body `decorate_fluid_springs` consuming
 //! live48 `place_spring_boundary` whole (stamp +
@@ -915,11 +915,11 @@
 //! verified, no fully-live/vanilla claim.
 //! BH eyeblossom lane (2026-12-16): pale-garden
 //! eyeblossom now has a production caller —
-//! `bedrock_horizon:eyeblossom` in the pale-garden
+//! `velors:eyeblossom` in the pale-garden
 //! decoration row (step 9, after pale_moss_patch),
 //! dispatch arm in `decorate_chunk`, body
 //! `decorate_eyeblossom` stamping `closed_eyeblossom`
-//! through Horizon's `SimpleBlockFeature`
+//! through Velors's `SimpleBlockFeature`
 //! (`put_simple_block`, the extra-mushroom body).
 //! Rates are transcribed from the 1.21.50 pack on
 //! disk, not invented (`EYEBLOSSOM_RULE_ITERATIONS`
@@ -985,12 +985,12 @@
 //! its BDS rule on disk instead of the vegetation
 //! scan's invented plains-only arm (`r < 0.41`,
 //! deleted in the same change so pumpkins cannot
-//! double-place) — `bedrock_horizon:pumpkin` in
+//! double-place) — `velors:pumpkin` in
 //! every decoration row (the rule's overworld /
 //! overworld_generation tag pair, extra-mushroom
 //! precedent; no pale-garden exclusion on disk),
 //! dispatch arm in `decorate_chunk`, body
-//! `decorate_pumpkin` stamping through Horizon's
+//! `decorate_pumpkin` stamping through Velors's
 //! `SimpleBlockFeature` (`put_simple_block`).
 //! Rates transcribed, not invented
 //! (`PUMPKIN_SCATTER` provenance): scatter 1/32,
@@ -1014,7 +1014,7 @@
 //! its BDS rule on disk instead of the vegetation
 //! scan's invented jungle arm (`r < 0.44`,
 //! deleted in the same change so melon piles
-//! cannot double-place) — `bedrock_horizon:melon`
+//! cannot double-place) — `velors:melon`
 //! in the jungle-tag rows only (the rule's
 //! `has_biome_tag == jungle` filter, the same
 //! `jungle_tag_biome` predicate jungle vines
@@ -1022,8 +1022,8 @@
 //! dispatch arm in `decorate_chunk`, body
 //! `decorate_melon` running the whole attempt
 //! through live48 block_pile
-//! `horizon_melon_pile_attempt_heightmap_surface`
-//! (origin draw, jungle-tag gate and Horizon's
+//! `velors_melon_pile_attempt_heightmap_surface`
+//! (origin draw, jungle-tag gate and Velors's
 //! melon pile over the heightmap-surface reader
 //! in one call; the old origin-then-pile two-step
 //! is deleted). Rates
@@ -1032,10 +1032,10 @@
 //! no scatter_chance, x/z uniform [0, 16], y
 //! uniform [0, `query.heightmap * 2`]. The
 //! terminal `melon_feature` body has no JSON
-//! in-repo, so the Horizon pile is the stated
+//! in-repo, so the Velors pile is the stated
 //! mapping (pumpkin precedent), with no
 //! invented y == surface or soil gate (the
-//! rule has neither): Horizon's air/sturdy
+//! rule has neither): Velors's air/sturdy
 //! check decides, so most drawn y stamp
 //! nothing — that rarity is the BDS shape,
 //! kept as-is. DFS simulation (validated
@@ -1054,9 +1054,9 @@
 //! change so bushes cannot double-place; the
 //! mushroom band keeps its exact 0.26..0.30
 //! slice, so no other taiga rate moves) —
-//! `bedrock_horizon:sweet_berry_bush` in the
+//! `velors:sweet_berry_bush` in the
 //! taiga/taiga-hills rows and
-//! `bedrock_horizon:cold_sweet_berry_bush` in
+//! `velors:cold_sweet_berry_bush` in
 //! the snowy-taiga rows (the rules' taiga /
 //! not-mega / cold tag split, read from the
 //! in-repo biome definitions; old-growth
@@ -1065,7 +1065,7 @@
 //! tags say), dispatch arms in
 //! `decorate_chunk`, body
 //! `decorate_sweet_berry_bush` stamping
-//! through Horizon's `SimpleBlockFeature`
+//! through Velors's `SimpleBlockFeature`
 //! (`put_simple_block`, the body the deleted
 //! arm already ran). Rates transcribed, not
 //! invented (`COLD_SWEET_BERRY_SCATTER`
@@ -1107,7 +1107,7 @@
 //! 0.04..0.055 slice, so its rate does not
 //! move into the deleted band, and the
 //! desert cactus keeps `r < 0.05` exact.
-//! `bedrock_horizon:{desert,mesa,swamp,
+//! `velors:{desert,mesa,swamp,
 //! mega_taiga,mangrove}_dead_bush` in the
 //! rules' tag rows (desert, mesa =
 //! the explicit badlands set, swamp only,
@@ -1117,7 +1117,7 @@
 //! at all before), after sweet berry in the
 //! row, dispatch arms in `decorate_chunk`,
 //! body `decorate_dead_bush` stamping
-//! through Horizon's `SimpleBlockFeature`
+//! through Velors's `SimpleBlockFeature`
 //! (`put_simple_block`, the body the deleted
 //! arms already ran). Rates transcribed,
 //! not invented (`MANGROVE_DEAD_BUSH_
@@ -1159,7 +1159,7 @@
 //! double-place; the desert/badlands scan
 //! branches now stamp nothing (dead bush
 //! and cactus both run in their own slots).
-//! `bedrock_horizon:{desert,mesa}_cactus`
+//! `velors:{desert,mesa}_cactus`
 //! in the rules' tag rows (desert, mesa =
 //! the explicit badlands set — the same tag
 //! reading
@@ -1205,7 +1205,7 @@
 //! SEA_LEVEL-2, `r < 0.18`, deleted in
 //! the same change so pads cannot
 //! double-place) —
-//! `bedrock_horizon:waterlily` in the
+//! `velors:waterlily` in the
 //! swamp / mangrove-swamp rows (the
 //! 1.19.0 pack rule's `swamp` OR
 //! `mangrove_swamp` tag pair, superseding
@@ -1254,7 +1254,7 @@
 //! double-place; the coral `r < 0.10`,
 //! sea-pickle `0.10..0.16` and kelp
 //! `r < 0.12` slices keep their exact
-//! bands) — `bedrock_horizon:{river,
+//! bands) — `velors:{river,
 //! ocean,mangrove}_seagrass` in the
 //! rules' tag rows (river = river +
 //! frozen river, ocean = the ten ocean
@@ -1309,17 +1309,17 @@
 //! deleted in the same change so none
 //! can double-place; the submerged scan
 //! stamps nothing now) —
-//! `bedrock_horizon:{coral,sea_pickle}`
+//! `velors:{coral,sea_pickle}`
 //! in the warm-ocean rows (the rules'
 //! `warm` + `ocean` tag pair) and
-//! `bedrock_horizon:kelp` in the
+//! `velors:kelp` in the
 //! non-warm, non-frozen ocean rows (the
 //! ocean kelp rule's tag triple), after
 //! seagrass in the row, dispatch arms
 //! in `decorate_chunk`, bodies
 //! `decorate_coral` /
 //! `decorate_sea_pickle` /
-//! `decorate_kelp` stamping the Horizon
+//! `decorate_kelp` stamping the Velors
 //! coral tree/claw, the single
 //! `minecraft:sea_pickle` block and the
 //! live48 kelp preset the deleted arms
@@ -1337,7 +1337,7 @@
 //! terminal `coral_feature` /
 //! `pickle_feature` / `kelp_feature`
 //! bodies have no JSON in-repo, so the
-//! Horizon/preset bodies + submerged-
+//! Velors/preset bodies + submerged-
 //! top gate are the stated mapping
 //! (seagrass precedent); the y readings
 //! (`above_top_solid` and `heightmap`
@@ -1382,7 +1382,7 @@
 //! table in tests; `Column::temp`/`humid` (write-only
 //! local climate fields, read nowhere) and the local
 //! `clamp` fn are deleted; stale Python-era section
-//! comments corrected to the current Horizon owners.
+//! comments corrected to the current Velors owners.
 //! PyRandom/seed_mix and the tree/decoration attempt
 //! tables remain, honestly: they are still live local
 //! generation inputs, not traces. No cargo in this
@@ -1392,7 +1392,7 @@
 //! the dead local per-vein air-exposure duplicate
 //! (`air_adjacent`, `#[allow(dead_code)]`, zero
 //! callers) is deleted -- discard/exposure is owned
-//! live by Horizon's OreFeature/ScatteredOreFeature
+//! live by Velors's OreFeature/ScatteredOreFeature
 //! inside `live48::rule_test::place_ore_phase_c` /
 //! `place_scattered_ore_phase_c`, called from
 //! production `place_ore_vein`; a source pin keeps
@@ -1407,7 +1407,7 @@
 //! std-SipHash `by_hash` lookup per overlay cell);
 //! `validate_chunk_features` uses the Fx map for its
 //! per-runtime name table, matches the three solid forms
-//! directly, and computes horizontal neighbours only in
+//! directly, and computes velorstal neighbours only in
 //! the cactus/vine/cocoa branches that read them (was
 //! five SipHash lookups per non-air cell);
 //! `leak_name` reads through an RwLock over an Fx map
@@ -1429,21 +1429,21 @@
 
 use crate::codec::Writer;
 use crate::features::LegacyRandomExt as _;
-use horizon_core::random::RandomSource as _;
+use velors_core::random::RandomSource as _;
 use crate::config::{GenOptions, SEA_LEVEL};
 use crate::registry::{registry, StateValue};
 use dashmap::DashMap;
 use rayon::prelude::*;
 use std::collections::HashMap;
-use horizon_core::fast_hash::{FxHashMap, FxHashSet};
+use velors_core::fast_hash::{FxHashMap, FxHashSet};
 use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
 
 // Fast maps/sets (std SipHash is the hot spot in overlay maps):
-// single owner is horizon_core::fast_hash (FxHashMap/FxHashSet,
+// single owner is velors_core::fast_hash (FxHashMap/FxHashSet,
 // imported above); no local hasher duplicate lives here.
 
-/// Column geometry from Horizon's validated noise settings via
+/// Column geometry from Velors's validated noise settings via
 /// `live48::settings` (the same authority density.rs uses;
 /// min_y -64, height 384, top block 319, 24 sections sub_y
 /// -4..=19); names kept for existing callers. No second
@@ -1599,7 +1599,7 @@ pub const BIOME_OLD_GROWTH_BIRCH: i32 =
 /// production name-emission sites may emit (e.g. the
 /// decoration feature_sort keys, `decoration_biome_key`).
 /// MATERIAL-RULE JAVA-NAME EXEMPTION: material-rule sites
-/// do NOT use this Bedrock-definition name: Horizon's
+/// do NOT use this Bedrock-definition name: Velors's
 /// `Biome` conditions take Java names, so they call
 /// `live48::biome::surface_biome_name` instead, and each
 /// such site is labelled with this exemption.
@@ -2051,7 +2051,7 @@ pub fn seed_mix(seed: i64, parts: &[SeedPart]) -> u64 {
 
 
 // ---------------------------------------------------------------------------
-// Generation context: seed + Horizon density/biome/material
+// Generation context: seed + Velors density/biome/material
 // engines + per-seed caches. Thread-local cached `Gen` is
 // reused across chunks (see `with_cached_gen`); generation
 // output is a pure function of (seed, options, chunk).
@@ -2190,7 +2190,7 @@ pub struct Gen {
     density: Arc<crate::density::DensityEngine>,
     surface_noises: Arc<SurfaceNoises>,
     density_chunks: FxHashMap<(i32, i32), Rc<crate::density::ChunkDensity>>,
-    /// One Horizon carving mask per chunk, shared by the
+    /// One Velors carving mask per chunk, shared by the
     /// underground pass and forest-rock ground lookup
     /// (`Gen::carving_mask`): whichever pass asks first
     /// generates it, the other reuses the same `Arc`.
@@ -2201,7 +2201,7 @@ pub struct Gen {
     /// in the accessor (a mask is ~12 KiB of packed
     /// bits; the thread-local cached `Gen` is long-lived).
     carving_mask_cache: FxHashMap<(i32, i32),
-        Option<Arc<horizon_core::carving::CarvingMask>>>,
+        Option<Arc<velors_core::carving::CarvingMask>>>,
     /// Beardifier collection for density grids/point samples
     /// (see header lane). Off on a fresh `Gen` (preliminary
     /// heights for structure starts/builders); `generate`
@@ -2234,7 +2234,7 @@ pub struct Gen {
     /// `None` (the default) is the overworld arm
     /// above, unchanged; `Some` replaces biome-source
     /// selection in `column_with_height`/`cave_biome_at`
-    /// (surface and cave quarts alike -- Horizon's
+    /// (surface and cave quarts alike -- Velors's
     /// checkerboard reads quart x/z only, y ignored).
     /// Flat/void chunks are unchanged (flat-biome/plains
     /// govern them; setting `checkerboard-biomes` alone
@@ -2262,28 +2262,28 @@ pub struct Gen {
         crate::live48::biome_source::BedrockBiomeSource,
     cave_biome_cache: FxHashMap<(i32, i32, i32), Option<i32>>,
     aquifer_cache: crate::density::AquiferCache,
-    /// Direct Horizon material-condition worker (vendored
-    /// `horizon_world::worldgen::material_condition`): evaluates
+    /// Direct Velors material-condition worker (vendored
+    /// `velors_world::worldgen::material_condition`): evaluates
     /// the deepslate vertical gradient and the steep condition
     /// live in the chunk/surface path. The queries adapter only
-    /// forwards surface depth/secondary/band to the Horizon
+    /// forwards surface depth/secondary/band to the Velors
     /// `MaterialSurface` in `surface_noises`.
-    material: horizon_world::worldgen::material_condition::MaterialConditions<
-        horizon_core::random::XoroshiroRandom, SurfaceQueries>,
+    material: velors_world::worldgen::material_condition::MaterialConditions<
+        velors_core::random::XoroshiroRandom, SurfaceQueries>,
     /// Column the material worker's context currently sits on
     /// (avoids re-sampling surface depth per deepslate cell in
     /// a column; `surface_profile` also sets it).
     material_xz: Option<(i32, i32)>,
     deepslate_condition: usize,
-    /// Horizon material-condition indices still tested
+    /// Velors material-condition indices still tested
     /// directly (hole/dry/shallow for filler depth,
     /// under_floor for filler extent).
     surface_conditions: SurfaceConditions,
-    /// Compiled Horizon surface `MaterialRule` index
+    /// Compiled Velors surface `MaterialRule` index
     /// (`add_rule`); evaluated live via `try_apply`.
     surface_rule: usize,
     /// Current column biome for the material worker's
-    /// queries adapter (Horizon Biome conditions read it).
+    /// queries adapter (Velors Biome conditions read it).
     material_biome: Arc<std::sync::Mutex<Option<Arc<str>>>>,
     /// live48 material_stage walk state (BH wiring lane):
     /// per-block surface rule, its compiled shared slot and
@@ -2293,8 +2293,8 @@ pub struct Gen {
     surface_walk_rule:
         crate::live48::material_stage::MaterialRule,
     surface_shared: crate::live48::material_stage::SharedSurfaceRule<
-        horizon_core::random::XoroshiroRandom>,
-    /// live48 carving compiled-rule slot (Horizon generator
+        velors_core::random::XoroshiroRandom>,
+    /// live48 carving compiled-rule slot (Velors generator
     /// `shared` for `apply_mask_bedrock`): dedicated to the
     /// carving lane's palette-remapped id space, never
     /// `surface_shared` above. One per Gen/seed; the rule,
@@ -2316,13 +2316,13 @@ pub struct Gen {
     staged_cache: FxHashMap<(i32, i32, bool),
         Rc<crate::live48::material_stage::SurfaceChunk>>,
     surface_extensions:
-        crate::live48::material_stage::HorizonMaterialExtensions<
-            horizon_core::random::XoroshiroPositionalRandom>,
+        crate::live48::material_stage::VelorsMaterialExtensions<
+            velors_core::random::XoroshiroPositionalRandom>,
     /// Aquifer boundary fluids awaiting a fluid update
-    /// (Horizon `mark_postprocessing`); drained by
+    /// (Velors `mark_postprocessing`); drained by
     /// `take_aquifer_fluid_updates`, cleared per `generate`.
     aquifer_fluid_updates: Vec<(i32, i32, i32)>,
-    /// Horizon feature side effects recorded while
+    /// Velors feature side effects recorded while
     /// stamping (sculk lane 2: vein postprocessing
     /// marks + any block ticks; cave trio lane: spawner
     /// mob + chest loot assignments; fluid ticks go to
@@ -2334,7 +2334,7 @@ pub struct Gen {
     /// block ticks + postprocessing marks stay queued
     /// for `take_feature_side_effects`.
     feature_side_effects:
-        crate::features::HorizonFeatureSideEffects,
+        crate::features::VelorsFeatureSideEffects,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -2349,19 +2349,19 @@ impl Gen {
     }
     pub fn with_options(seed: i64, options: GenOptions) -> Self {
         let surface_noises = surface_noises_for_seed(seed);
-        // Horizon material-condition worker over the vanilla
+        // Velors material-condition worker over the vanilla
         // root positional factory (Xoroshiro(seed) forked
-        // positional, as Horizon's generator builds it), so the
+        // positional, as Velors's generator builds it), so the
         // deepslate gradient draws from the same
         // `minecraft:deepslate` named stream vanilla uses.
         let root = *crate::vanilla_noise::Xoroshiro::from_seed(seed)
-            .splitter().horizon();
+            .splitter().velors();
         let material_biome: Arc<std::sync::Mutex<Option<Arc<str>>>> =
             Arc::new(std::sync::Mutex::new(None));
-        let mut material: horizon_world::worldgen::material_condition::MaterialConditions<
-            horizon_core::random::XoroshiroRandom, SurfaceQueries> =
-            horizon_world::worldgen::material_condition::MaterialConditions::new(
-                horizon_world::worldgen::anchor::WorldGenerationContext::new(
+        let mut material: velors_world::worldgen::material_condition::MaterialConditions<
+            velors_core::random::XoroshiroRandom, SurfaceQueries> =
+            velors_world::worldgen::material_condition::MaterialConditions::new(
+                velors_world::worldgen::anchor::WorldGenerationContext::new(
                     MIN_Y, MAX_Y - MIN_Y + 1, SEA_LEVEL),
                 root,
                 SurfaceQueries {
@@ -2369,12 +2369,12 @@ impl Gen {
                     biome: material_biome.clone(),
                 });
         let deepslate_condition = material.add(
-            horizon_world::worldgen::material_condition::MaterialCondition::VerticalGradient {
+            velors_world::worldgen::material_condition::MaterialCondition::VerticalGradient {
                 random_name: "minecraft:deepslate".to_string(),
                 true_at_and_below:
-                    horizon_world::worldgen::anchor::VerticalAnchor::Absolute(0),
+                    velors_world::worldgen::anchor::VerticalAnchor::Absolute(0),
                 false_at_and_above:
-                    horizon_world::worldgen::anchor::VerticalAnchor::Absolute(8),
+                    velors_world::worldgen::anchor::VerticalAnchor::Absolute(8),
             }).expect("deepslate gradient condition compiles");
         let surface_conditions =
             SurfaceConditions::compile(&mut material);
@@ -2684,11 +2684,11 @@ impl Gen {
     /// Drain aquifer fluid-update positions recorded since
     /// the last `generate` (or last drain), sorted + deduped.
     ///
-    /// Horizon/vanilla handling: when
+    /// Velors/vanilla handling: when
     /// `shouldScheduleFluidUpdate` is set and the placed
     /// block has a fluid, the cell is marked for
     /// postprocessing so it fluid-ticks once the chunk is
-    /// live (Horizon terrain.rs/carving.rs
+    /// live (Velors terrain.rs/carving.rs
     /// `mark_postprocessing`). Bedrock `ChunkData` has no
     /// postprocessing field (adding one breaks the
     /// `dimensions.rs` constructor, another lane) and
@@ -2716,7 +2716,7 @@ impl Gen {
         v
     }
 
-    /// Drain Horizon feature side effects recorded
+    /// Drain Velors feature side effects recorded
     /// since the last `generate` (or last drain):
     /// scheduled block ticks and postprocessing marks
     /// in call order (sculk lane 2 + cave trio lane;
@@ -2754,12 +2754,12 @@ impl Gen {
     /// by an empty regeneration) keeps a cache-miss
     /// stamp alive across a later cache-hit regenerate.
     pub fn take_feature_side_effects(&mut self)
-        -> crate::features::HorizonFeatureSideEffects
+        -> crate::features::VelorsFeatureSideEffects
     {
         std::mem::take(&mut self.feature_side_effects)
     }
 
-    /// Apply one Horizon feature's recorded side
+    /// Apply one Velors feature's recorded side
     /// effects (sculk lane 2 + cave trio lane): fluid
     /// ticks join the aquifer fluid-update queue the
     /// server drains into its fluid-tick scheduling
@@ -2780,7 +2780,7 @@ impl Gen {
     /// chunk's own overlay computation records it).
     fn apply_feature_side_effects(
         &mut self, bounds: Bounds,
-        effects: crate::features::HorizonFeatureSideEffects)
+        effects: crate::features::VelorsFeatureSideEffects)
     {
         let in_bounds = |&(x, y, z): &(i32, i32, i32)| {
             bounds.0 <= x && x < bounds.2
@@ -2855,7 +2855,7 @@ impl Gen {
     /// gradient gave 2.75/col.
     /// Two-authority caveat (BH triage 2026-12-16): this
     /// hash gradient and the chunk-fill walk gradient
-    /// (`surface_material_rule_walk`, Horizon positional
+    /// (`surface_material_rule_walk`, Velors positional
     /// `minecraft:bedrock` stream, true<=-63/false>=-59)
     /// agree on probabilities and on the full -64/-63
     /// floor, but NOT cell-for-cell at y=-62..-60, so
@@ -2883,7 +2883,7 @@ impl Gen {
 
     /// (temperature, humidity, continentalness, erosion, weirdness)
     pub fn climate_at(&mut self, x: i32, z: i32) -> [f64; 5] {
-        // Horizon router climate roots (density module), the
+        // Velors router climate roots (density module), the
         // biome authority since the flip EXBY approved
         // 2026-12-19 13:10 Tehran: the BDS harvest over
         // 261,120 quart cells (3 seeds) measured the router
@@ -3066,7 +3066,7 @@ impl Gen {
     }
 
     /// Point sampler with this chunk's beardifier bound
-    /// into the Horizon graph
+    /// into the Velors graph
     /// (`DensityEngine::sampler_with_beardifier`), for
     /// final-density queries outside the chunk grid. The
     /// sampler borrows this `Gen`'s density engine; sample
@@ -3132,10 +3132,10 @@ impl Gen {
         let climate = self.climate_at(qx, qz);
         // No 22..=248 clamp: vanilla ocean floors go below 22 and
         // jagged peaks above 248; clamping flattened both. The
-        // No local heightfield: heights are the Horizon
+        // No local heightfield: heights are the Velors
         // density grid's; a column with no solid density cell
         // falls back to the density engine's preliminary
-        // surface level (Horizon initial-density scan), or
+        // surface level (Velors initial-density scan), or
         // MIN_Y when even that finds nothing. The clamp
         // into the column is live48 settings' own
         // `clamp_y` execution (integrator lane), not a
@@ -3247,7 +3247,7 @@ impl Gen {
         let [qx, qy, qz] =
             crate::biome_params::quart_origin3([x, y, z]);
         // G1 integrator: checkerboard selected = no cave
-        // competition; Horizon's board reads quart x/z
+        // competition; Velors's board reads quart x/z
         // only (y ignored), so every cave quart carries the
         // surface board biome, exactly as a vanilla
         // checkerboard dimension's biome source answers at
@@ -3272,7 +3272,7 @@ impl Gen {
         let offset = self.density.offset_at(qx, qz);
         let depth = crate::biome_params::depth_at(qy, offset);
         // Cave competition through the cave-role
-        // overworld arm (Horizon search + cave-id
+        // overworld arm (Velors search + cave-id
         // filter, single owner).
         let result = self.cave_biome_source
             .sample_cave_climate(climate, depth);
@@ -3296,7 +3296,7 @@ impl Gen {
     /// time -- unknowns are not memoised).
     fn sentinel_runtime(
         &mut self,
-        id: horizon_world::registry::BlockStateId,
+        id: velors_world::registry::BlockStateId,
     ) -> Option<i32> {
         let slot = id.0 as usize;
         if let Some(rt) = self.sentinel_runtime_cache
@@ -3373,7 +3373,7 @@ impl Drop for BeardifierCollectionGuard {
 /// Collect the beardifier for chunk (`cx`, `cz`) before its
 /// fill from the structures lane's real rigid pieces +
 /// junctions (`structures::beardifier_pieces_for_chunk`,
-/// Horizon inclusive-piece / strict-junction chunk
+/// Velors inclusive-piece / strict-junction chunk
 /// filtering). The derived-from-stamped-overlay collector
 /// that used to live here (connected components, median
 /// ground, empty junctions) is deleted. The collection
@@ -3403,17 +3403,17 @@ fn collect_overworld_beardifier(
 // Surface rules: the vanilla material-rule tree
 // (`material_rule/overworld/surface.json` + `biome_surface/*` +
 // `under_biome_surface/*` in the published datapack, the same tree
-// Horizon implements for Java and Bedrock's surface builders mirror),
+// Velors implements for Java and Bedrock's surface builders mirror),
 // harmonised to Bedrock block names (snow_block -> snow, plain
 // terracotta -> hardened_clay) and to this generator's heightfield
 // column model: a column is (top, filler, depth) instead of a
 // per-block rule evaluation, so ceiling rules, above-preliminary-
 // surface cave floors and the frozen-ocean hole rule have no
-// counterpart here. Wave 3: the tree is Horizon
+// counterpart here. Wave 3: the tree is Velors
 // `MaterialRule` data (`surface_material_rule`) compiled
 // with `add_rule` and evaluated live via `try_apply`;
 // surface depth, steep, deepslate gradient and clay bands
-// are likewise Horizon live. The wiring lane then made
+// are likewise Velors live. The wiring lane then made
 // the per-block `material_stage::build_surface` walk
 // (`surface_material_rule_walk`) the chunk-fill surface
 // authority; the column form below survives only as the
@@ -3450,28 +3450,28 @@ pub struct SurfaceNoises {
     packed_ice: crate::vanilla_noise::NormalNoise,
     ice: crate::vanilla_noise::NormalNoise,
     powder_snow: crate::vanilla_noise::NormalNoise,
-    /// Direct Horizon `MaterialSurface`: owns the seeded
+    /// Direct Velors `MaterialSurface`: owns the seeded
     /// 192-entry clay bands and the surface-depth / secondary
     /// queries the material-condition worker forwards to.
     /// Clay-band block ids are sentinels 0..=6 indexing
     /// `live48::biome_predicate::BADLAND_BAND_NAMES` (Bedrock
     /// boundary adaptation; the band generation/offset
-    /// algorithm is Horizon's).
-    material: horizon_world::worldgen::material_surface::MaterialSurface<
-        horizon_core::random::XoroshiroPositionalRandom>,
+    /// algorithm is Velors's).
+    material: velors_world::worldgen::material_surface::MaterialSurface<
+        velors_core::random::XoroshiroPositionalRandom>,
 }
 
-/// Boundary adapter: Horizon's material-condition worker
+/// Boundary adapter: Velors's material-condition worker
 /// reads surface depth/secondary/band through this; every
-/// answer is computed by the Horizon `MaterialSurface`.
+/// answer is computed by the Velors `MaterialSurface`.
 struct SurfaceQueries {
     noises: Arc<SurfaceNoises>,
     /// Current column biome (Java name), set by
-    /// `surface_profile` before `try_apply`; Horizon Biome
+    /// `surface_profile` before `try_apply`; Velors Biome
     /// conditions in the surface rule read it here.
     biome: Arc<std::sync::Mutex<Option<Arc<str>>>>,
 }
-impl horizon_world::worldgen::material_condition::MaterialSurfaceQueries
+impl velors_world::worldgen::material_condition::MaterialSurfaceQueries
     for SurfaceQueries
 {
     fn surface_depth(&mut self, x: i32, z: i32) -> i32 {
@@ -3480,17 +3480,17 @@ impl horizon_world::worldgen::material_condition::MaterialSurfaceQueries
     fn surface_secondary(&mut self, x: i32, z: i32) -> f64 {
         self.noises.material.surface_secondary(x, z)
     }
-    fn band(&mut self, position: horizon_core::position::BlockPos)
-        -> Result<horizon_world::registry::BlockStateId,
-                  horizon_world::worldgen::material_condition::MaterialRuleError>
+    fn band(&mut self, position: velors_core::position::BlockPos)
+        -> Result<velors_world::registry::BlockStateId,
+                  velors_world::worldgen::material_condition::MaterialRuleError>
     {
         self.noises.material
             .band([position.x, position.y, position.z])
-            .ok_or(horizon_world::worldgen::material_condition::MaterialRuleError::InvalidBandIndex)
+            .ok_or(velors_world::worldgen::material_condition::MaterialRuleError::InvalidBandIndex)
     }
-    fn biome(&mut self, _position: horizon_core::position::BlockPos)
+    fn biome(&mut self, _position: velors_core::position::BlockPos)
         -> Result<Option<Arc<str>>,
-                  horizon_world::worldgen::material_condition::MaterialRuleError>
+                  velors_world::worldgen::material_condition::MaterialRuleError>
     {
         Ok(self.biome.lock()
             .unwrap_or_else(|e| e.into_inner()).clone())
@@ -3532,9 +3532,9 @@ impl horizon_world::worldgen::material_condition::MaterialSurfaceQueries
                 .map(|(_, name)| format!("minecraft:{name}")));
         Some(possible)
     }
-    fn biome_id(&mut self, position: horizon_core::position::BlockPos)
+    fn biome_id(&mut self, position: velors_core::position::BlockPos)
         -> Result<Option<u32>,
-                  horizon_world::worldgen::material_condition::MaterialRuleError>
+                  velors_world::worldgen::material_condition::MaterialRuleError>
     {
         // Resolve through the same name `biome()` answers,
         // like `WalkQueries`, so the `BiomeIds` conditions
@@ -3559,12 +3559,12 @@ impl horizon_world::worldgen::material_condition::MaterialSurfaceQueries
         material_biome_index(name)
     }
     /// Material-rule noise thresholds bind to the same
-    /// Horizon noise stacks the local surface tree sampled
+    /// Velors noise stacks the local surface tree sampled
     /// directly, so a `NoiseThreshold` condition and the
     /// old `get(x, 0, z)` read the identical value.
     fn bind_noise(&mut self, name: &str)
-        -> Result<std::sync::Arc<dyn horizon_core::noise::Noise>,
-                  horizon_world::worldgen::DecodeError>
+        -> Result<std::sync::Arc<dyn velors_core::noise::Noise>,
+                  velors_world::worldgen::DecodeError>
     {
         let n = &self.noises;
         let stack = match name {
@@ -3578,15 +3578,15 @@ impl horizon_world::worldgen::material_condition::MaterialSurfaceQueries
             "minecraft:powder_snow" | "powder_snow" =>
                 &n.powder_snow,
             _ => return Err(
-                horizon_world::worldgen::DecodeError::Field(
+                velors_world::worldgen::DecodeError::Field(
                     "unknown material noise")),
         };
-        Ok(std::sync::Arc::new(stack.horizon().clone()))
+        Ok(std::sync::Arc::new(stack.velors().clone()))
     }
 }
 
 /// MATERIAL-RULE JAVA-NAME EXEMPTION (see [`biome_name`]):
-/// returns the Java alias spelling, for Horizon's
+/// returns the Java alias spelling, for Velors's
 /// material-rule `Biome` conditions only -- never emit
 /// this as a Bedrock biome name elsewhere (the decoration
 /// validation caller discards the return value).
@@ -3729,7 +3729,7 @@ fn cave_material_biome_names(
     }))
 }
 
-/// Index of a material-rule biome name for Horizon's
+/// Index of a material-rule biome name for Velors's
 /// compile-time possible-biome folding: the Bedrock id
 /// itself, resolved through the same naming owners
 /// `biome()` answers from -- `live48::biome::
@@ -3775,7 +3775,7 @@ fn material_biome_index(name: &str) -> Option<Option<u32>> {
 /// biome was set last) -- melt predicate from
 /// the frozen-ocean temperature settings `ice_top_at`
 /// already used. Depth/secondary/band/noise answers are
-/// the same Horizon `MaterialSurface`/noise stacks
+/// the same Velors `MaterialSurface`/noise stacks
 /// `SurfaceQueries` forwards to.
 struct WalkQueries {
     noises: Arc<SurfaceNoises>,
@@ -3795,7 +3795,7 @@ struct WalkQueries {
     /// live48::carving.
     cave_biomes: Option<Box<[Option<Arc<str>>; 1536]>>,
 }
-impl horizon_world::worldgen::material_condition::MaterialSurfaceQueries
+impl velors_world::worldgen::material_condition::MaterialSurfaceQueries
     for WalkQueries
 {
     fn surface_depth(&mut self, x: i32, z: i32) -> i32 {
@@ -3804,17 +3804,17 @@ impl horizon_world::worldgen::material_condition::MaterialSurfaceQueries
     fn surface_secondary(&mut self, x: i32, z: i32) -> f64 {
         self.noises.material.surface_secondary(x, z)
     }
-    fn band(&mut self, position: horizon_core::position::BlockPos)
-        -> Result<horizon_world::registry::BlockStateId,
-                  horizon_world::worldgen::material_condition::MaterialRuleError>
+    fn band(&mut self, position: velors_core::position::BlockPos)
+        -> Result<velors_world::registry::BlockStateId,
+                  velors_world::worldgen::material_condition::MaterialRuleError>
     {
         self.noises.material
             .band([position.x, position.y, position.z])
-            .ok_or(horizon_world::worldgen::material_condition::MaterialRuleError::InvalidBandIndex)
+            .ok_or(velors_world::worldgen::material_condition::MaterialRuleError::InvalidBandIndex)
     }
-    fn biome(&mut self, position: horizon_core::position::BlockPos)
+    fn biome(&mut self, position: velors_core::position::BlockPos)
         -> Result<Option<Arc<str>>,
-                  horizon_world::worldgen::material_condition::MaterialRuleError>
+                  velors_world::worldgen::material_condition::MaterialRuleError>
     {
         if position.x.div_euclid(16) != self.chunk.0
             || position.z.div_euclid(16) != self.chunk.1 {
@@ -3828,7 +3828,7 @@ impl horizon_world::worldgen::material_condition::MaterialSurfaceQueries
         if (MIN_Y..=MAX_Y).contains(&position.y) {
             if let Some(cave) = &self.cave_biomes {
                 let sub = ((position.y - MIN_Y) / 16) as usize;
-                // Quart indices via horizon-core biome owner
+                // Quart indices via velors-core biome owner
                 // (biome_params::quart_from_block), no local /4.
                 let lyq = crate::biome_params::quart_from_block(
                     (position.y - MIN_Y) % 16) as usize;
@@ -3856,7 +3856,7 @@ impl horizon_world::worldgen::material_condition::MaterialSurfaceQueries
         // answer (carving host, a future cave quart) can
         // name a cave biome no column/quart of this chunk
         // carries, and a surface-only set would let
-        // Horizon's compile-time folding constant-fold
+        // Velors's compile-time folding constant-fold
         // the surface rule's cave branch (`cave_biomes`
         // in `surface_material_rule_impl`, naming all
         // three) to false before that answer is read.
@@ -3873,9 +3873,9 @@ impl horizon_world::worldgen::material_condition::MaterialSurfaceQueries
                 .map(|(_, name)| format!("minecraft:{name}")));
         Some(possible)
     }
-    fn biome_id(&mut self, position: horizon_core::position::BlockPos)
+    fn biome_id(&mut self, position: velors_core::position::BlockPos)
         -> Result<Option<u32>,
-                  horizon_world::worldgen::material_condition::MaterialRuleError>
+                  velors_world::worldgen::material_condition::MaterialRuleError>
     {
         // Resolve through the same name `biome()` answers
         // (cave quart before surface column), so a
@@ -3900,17 +3900,17 @@ impl horizon_world::worldgen::material_condition::MaterialSurfaceQueries
     fn melts_frozen_ocean(
         &mut self,
         _biome: &str,
-        position: horizon_core::position::BlockPos,
+        position: velors_core::position::BlockPos,
         sea_level: i32,
     ) -> Result<bool,
-              horizon_world::worldgen::material_condition::MaterialRuleError>
+              velors_world::worldgen::material_condition::MaterialRuleError>
     {
         Ok(crate::live48::material_extensions::melts_frozen_ocean(
             position, sea_level))
     }
     fn bind_noise(&mut self, name: &str)
-        -> Result<std::sync::Arc<dyn horizon_core::noise::Noise>,
-                  horizon_world::worldgen::DecodeError>
+        -> Result<std::sync::Arc<dyn velors_core::noise::Noise>,
+                  velors_world::worldgen::DecodeError>
     {
         let n = &self.noises;
         let stack = match name {
@@ -3924,10 +3924,10 @@ impl horizon_world::worldgen::material_condition::MaterialSurfaceQueries
             "minecraft:powder_snow" | "powder_snow" =>
                 &n.powder_snow,
             _ => return Err(
-                horizon_world::worldgen::DecodeError::Field(
+                velors_world::worldgen::DecodeError::Field(
                     "unknown material noise")),
         };
-        Ok(std::sync::Arc::new(stack.horizon().clone()))
+        Ok(std::sync::Arc::new(stack.velors().clone()))
     }
 }
 
@@ -4010,7 +4010,7 @@ impl crate::live48::carving::CarvingHost
         aquifer_block_name(result)
             .map(|name| (name, aquifer_needs_fluid_update(result)))
     }
-    fn biome(&mut self, pos: horizon_core::position::BlockPos)
+    fn biome(&mut self, pos: velors_core::position::BlockPos)
         -> Option<std::sync::Arc<str>>
     {
         // Exact-y (live48::carving contract): the cave
@@ -4040,7 +4040,7 @@ impl crate::live48::carving::CarvingHost
     }
 }
 
-/// Horizon `MaterialConditions` indices still tested
+/// Velors `MaterialConditions` indices still tested
 /// directly outside the surface rule: hole/dry/shallow
 /// decide filler depth, under_floor filler extent.
 struct SurfaceConditions {
@@ -4055,12 +4055,12 @@ struct SurfaceConditions {
     under_floor: usize,
 }
 impl SurfaceConditions {
-    fn compile(material: &mut horizon_world::worldgen::
+    fn compile(material: &mut velors_world::worldgen::
         material_condition::MaterialConditions<
-            horizon_core::random::XoroshiroRandom,
+            velors_core::random::XoroshiroRandom,
             SurfaceQueries>) -> Self
     {
-        use horizon_world::worldgen::material_condition::
+        use velors_world::worldgen::material_condition::
             MaterialCondition as C;
         let mut add = |c: C| material.add(c)
             .expect("surface condition compiles");
@@ -4079,7 +4079,7 @@ impl SurfaceConditions {
     }
 }
 
-/// The vanilla surface material rule as Horizon rule data
+/// The vanilla surface material rule as Velors rule data
 /// (wave 3): datapack `material_rule/overworld/surface.json`
 /// + `biome_surface/*` + `under_biome_surface/*`, harmonised
 /// to Bedrock block names and this column model (top at
@@ -4088,10 +4088,10 @@ impl SurfaceConditions {
 /// between the two evaluations, exactly reproducing the
 /// deleted local tree). Compiled once per Gen with
 /// `MaterialConditions::add_rule`, evaluated live per column
-/// with `try_apply` — evaluation is Horizon's, this table
+/// with `try_apply` — evaluation is Velors's, this table
 /// is the Bedrock boundary data.
 fn surface_material_rule()
-    -> horizon_world::worldgen::material_condition::MaterialRule
+    -> velors_world::worldgen::material_condition::MaterialRule
 {
     surface_material_rule_impl(false, None)
 }
@@ -4109,7 +4109,7 @@ fn surface_material_rule()
 /// and falls through to them.
 fn surface_material_rule_walk(
     samplers: &crate::density::OreVeinSamplers)
-    -> horizon_world::worldgen::material_condition::MaterialRule
+    -> velors_world::worldgen::material_condition::MaterialRule
 {
     surface_material_rule_impl(true, Some(samplers))
 }
@@ -4117,10 +4117,10 @@ fn surface_material_rule_walk(
 fn surface_material_rule_impl(
     walk: bool,
     samplers: Option<&crate::density::OreVeinSamplers>)
-    -> horizon_world::worldgen::material_condition::MaterialRule
+    -> velors_world::worldgen::material_condition::MaterialRule
 {
-    use horizon_world::worldgen::anchor::VerticalAnchor;
-    use horizon_world::worldgen::material_condition::{
+    use velors_world::worldgen::anchor::VerticalAnchor;
+    use velors_world::worldgen::material_condition::{
         MaterialCondition as C, MaterialRule as R};
     fn block(name: &str) -> R {
         // Sentinel ids are the live48 material_stage table
@@ -4525,7 +4525,7 @@ fn surface_material_rule_impl(
     // bedrock/deepslate gradients, so vein ore/filler
     // override stone/deepslate but not surface top/filler.
     if let Some(samplers) = samplers {
-        deep.extend(crate::features::horizon_large_ore_vein_rules(
+        deep.extend(crate::features::velors_large_ore_vein_rules(
             samplers,
             crate::live48::material_stage::LARGE_COPPER_VEIN_IDS,
             crate::live48::material_stage::LARGE_IRON_VEIN_IDS));
@@ -4558,7 +4558,7 @@ fn surface_noises_for_seed(seed: i64) -> Arc<SurfaceNoises> {
             first_octave, amps)
     };
     let surface = make("surface", -6, &[1.0, 1.0, 1.0]);
-    // Horizon MaterialSurface over the same root positional
+    // Velors MaterialSurface over the same root positional
     // factory and named noises vanilla binds (clay_bands_offset
     // -8/[1], surface, surface_secondary -6/[1,1,1]); its
     // constructor generates the clay bands from the
@@ -4566,22 +4566,22 @@ fn surface_noises_for_seed(seed: i64) -> Arc<SurfaceNoises> {
     // live48::biome_predicate::BADLAND_BAND_NAMES at the
     // Bedrock boundary.
     let material =
-        horizon_world::worldgen::material_surface::MaterialSurface::new(
-            *splitter.horizon(),
-            horizon_world::worldgen::material_surface::ClayBandBlocks {
-                terracotta: horizon_world::registry::BlockStateId(0),
-                orange: horizon_world::registry::BlockStateId(1),
-                yellow: horizon_world::registry::BlockStateId(2),
-                brown: horizon_world::registry::BlockStateId(3),
-                red: horizon_world::registry::BlockStateId(4),
-                white: horizon_world::registry::BlockStateId(5),
-                light_gray: horizon_world::registry::BlockStateId(6),
+        velors_world::worldgen::material_surface::MaterialSurface::new(
+            *splitter.velors(),
+            velors_world::worldgen::material_surface::ClayBandBlocks {
+                terracotta: velors_world::registry::BlockStateId(0),
+                orange: velors_world::registry::BlockStateId(1),
+                yellow: velors_world::registry::BlockStateId(2),
+                brown: velors_world::registry::BlockStateId(3),
+                red: velors_world::registry::BlockStateId(4),
+                white: velors_world::registry::BlockStateId(5),
+                light_gray: velors_world::registry::BlockStateId(6),
             },
             Arc::new(make("clay_bands_offset", -8, &[1.0])
-                .horizon().clone()),
-            Arc::new(surface.horizon().clone()),
+                .velors().clone()),
+            Arc::new(surface.velors().clone()),
             Arc::new(make("surface_secondary", -6, &[1.0, 1.0, 1.0])
-                .horizon().clone()),
+                .velors().clone()),
         );
     let noises = Arc::new(SurfaceNoises {
         surface,
@@ -4646,7 +4646,7 @@ fn cold_biome(biome: i32) -> bool {
 impl Gen {
     /// Does the sea-level water surface freeze in this column?
     /// Frozen rivers and cold-biome lakes freeze solid; frozen
-    /// ocean keeps open cracks where Horizon's frozen
+    /// ocean keeps open cracks where Velors's frozen
     /// temperature modifier (base 0.0 raised to 0.2 in noise
     /// patches) pushes the height-adjusted temperature over
     /// the 0.15 freeze threshold — evaluated live via
@@ -4657,7 +4657,7 @@ impl Gen {
             biome, x, SEA_LEVEL - 1, z)
     }
 
-    /// Evaluate one compiled Horizon material condition at
+    /// Evaluate one compiled Velors material condition at
     /// the worker's current column/block context.
     fn material_cond(&mut self, index: usize) -> bool {
         self.material.test(index).unwrap_or(false)
@@ -4714,9 +4714,9 @@ impl Gen {
         let key = (x, z, col.height, col.biome);
         if let Some(p) = self.profile_cache.get(&key) { return *p; }
         let (height, biome) = (col.height, col.biome);
-        // Surface depth and steepness from vendored Horizon
+        // Surface depth and steepness from vendored Velors
         // live: update_xz makes the material-condition worker
-        // sample Horizon's MaterialSurface::surface_depth;
+        // sample Velors's MaterialSurface::surface_depth;
         // gradient neighbours are only sampled for the peaks
         // biomes whose rules read `steep`.
         let peaks = matches!(biome, BIOME_FROZEN_PEAKS
@@ -4728,7 +4728,7 @@ impl Gen {
         self.material.update_xz(x, z, gx, gz);
         self.material_xz = Some((x, z));
         let depth = self.material.surface_depth();
-        // Block context as Horizon's material stage sets it:
+        // Block context as Velors's material stage sets it:
         // water_height = top fluid y + 1 (63 submerged,
         // i32::MIN dry — a y=62 top has no water above it).
         let water_height = if height < SEA_LEVEL - 1 {
@@ -4740,7 +4740,7 @@ impl Gen {
         let dry = self.material_cond(self.surface_conditions.dry);
         let shallow =
             self.material_cond(self.surface_conditions.shallow);
-        // Top and filler from Horizon's rule evaluation
+        // Top and filler from Velors's rule evaluation
         // (wave 3): same compiled MaterialRule at
         // stone_above=1 (top) and stone_above=2 (filler).
         // Fail closed on an unknown surface biome: a
@@ -4768,8 +4768,8 @@ impl Gen {
         // unconditional top/filler blocks, so none of
         // these can occur for a known biome.
         let name_of = |result: Result<
-            Option<horizon_world::registry::BlockStateId>,
-            horizon_world::worldgen::material_condition::
+            Option<velors_world::registry::BlockStateId>,
+            velors_world::worldgen::material_condition::
                 MaterialRuleError>,
                        what: &str| -> &'static str {
             let id = result
@@ -4790,12 +4790,12 @@ impl Gen {
                      ({x}, {height}, {z})", id.0))
         };
         let top = name_of(self.material.try_apply(
-            rule, horizon_core::position::BlockPos::new(x, height, z)),
+            rule, velors_core::position::BlockPos::new(x, height, z)),
             "top");
         self.material.update_y(2, 1, water_height, height - 1);
         let filler = name_of(self.material.try_apply(
             rule,
-            horizon_core::position::BlockPos::new(x, height - 1, z)),
+            velors_core::position::BlockPos::new(x, height - 1, z)),
             "filler");
         // Filler depth: deep floors and submerged badlands
         // gravel carry one layer; elsewhere surface depth.
@@ -4810,7 +4810,7 @@ impl Gen {
     }
 
     /// Badlands clay-band sentinel index at a position, from
-    /// Horizon's `MaterialSurface::band` (seeded 192-entry
+    /// Velors's `MaterialSurface::band` (seeded 192-entry
     /// bands offset by the `clay_bands_offset` noise; shared
     /// so a high badlands top matches its walls). The None
     /// fallback (negative band index) cannot occur inside the
@@ -4835,7 +4835,7 @@ impl Gen {
     /// Terrain block name for a column (single-block
     /// readers: structures, fill fallback). Deepslate
     /// gradient and clay bands
-    /// are the same Horizon evaluations the chunk fill uses,
+    /// are the same Velors evaluations the chunk fill uses,
     /// so the two paths agree cell for cell.
     pub fn terrain_block_name(&mut self, x: i32, y: i32, z: i32, col: Column)
         -> &'static str
@@ -4864,12 +4864,12 @@ impl Gen {
         let badland_bands = crate::live48::biome_predicate::
             explicit_badlands_biome_contains(biome)
             && height > SEA_LEVEL - 1 - depth;
-        // Filler extent via Horizon's StoneDepth
+        // Filler extent via Velors's StoneDepth
         // (`under_floor`: stone_above <= 1 + surface depth).
         // surface_profile may have hit its cache without
         // setting the material context, so re-seat the
         // column first; stone_above counts down from the
-        // column top as in Horizon's build_surface walk.
+        // column top as in Velors's build_surface walk.
         if self.material_xz != Some((x, z)) {
             self.material.update_xz(x, z, 0, 0);
             self.material_xz = Some((x, z));
@@ -4991,7 +4991,7 @@ impl Gen {
 }
 
 impl Gen {
-    /// Heightfield snapshot for a Horizon feature body:
+    /// Heightfield snapshot for a Velors feature body:
     /// exact surface-top name at the top cell, stone
     /// below, water/air above, overlay cells by their
     /// real short name (`snapshot_java_name` maps the
@@ -5042,7 +5042,7 @@ impl Gen {
         cells
     }
 
-    /// Stamp a Horizon feature outcome's final cells
+    /// Stamp a Velors feature outcome's final cells
     /// (last write wins) into the overlay. Short Java
     /// names map to Bedrock names (`axis` ->
     /// `pillar_axis`); already prefixed names pass
@@ -5062,7 +5062,7 @@ impl Gen {
     /// state), cross-block states dropped.
     fn stamp_feature_cells(
         &mut self, overlay: &mut Overlay, bounds: Bounds,
-        cells: Vec<crate::features::HorizonPlacedCell>)
+        cells: Vec<crate::features::VelorsPlacedCell>)
     {
         for cell in cells {
             let (x, y, z) = cell.pos;
@@ -5121,7 +5121,7 @@ impl Gen {
 
     fn stamp_feature_outcome(
         &mut self, overlay: &mut Overlay, bounds: Bounds,
-        outcome: Result<crate::features::HorizonFeatureOutcome, String>)
+        outcome: Result<crate::features::VelorsFeatureOutcome, String>)
     {
         match outcome {
             Ok(outcome) => {
@@ -5136,7 +5136,7 @@ impl Gen {
                     std::sync::Once::new();
                 LOGGED.call_once(|| {
                     eprintln!(
-                        "horizon feature placement: {e} \
+                        "velors feature placement: {e} \
                          (further feature errors \
                          suppressed this process)");
                 });
@@ -5145,11 +5145,11 @@ impl Gen {
     }
 
     /// Stamp one gated disk placement (features'
-    /// `horizon_underwater_disk_placement_on` /
-    /// `horizon_mangrove_disk_placement_on` bundles)
+    /// `velors_underwater_disk_placement_on` /
+    /// `velors_mangrove_disk_placement_on` bundles)
     /// and queue its postprocessing marks: the cells
     /// stamp exactly as the old cells-only
-    /// `horizon_disk_cells_on` path did, then the
+    /// `velors_disk_cells_on` path did, then the
     /// marks go through `apply_feature_side_effects`,
     /// which bounds-filters them to this chunk (the
     /// bundle's marks are sorted/deduped, not
@@ -5170,14 +5170,14 @@ impl Gen {
                     bounds, effects);
             }
             Err(e) => eprintln!(
-                "horizon disk placement: {e}"),
+                "velors disk placement: {e}"),
         }
     }
 
     /// One single-cell plant via `live48::simple_block`
-    /// (Horizon `SimpleBlockFeature::place`; group E,
+    /// (Velors `SimpleBlockFeature::place`; group E,
     /// 2026-12-16): provider selection, survival and
-    /// placement are Horizon's, over the heightfield
+    /// placement are Velors's, over the heightfield
     /// snapshot (exact surface top below the origin).
     /// The caller's biome/probability/soil gates stay:
     /// the features adapter's survival approximation
@@ -5200,7 +5200,7 @@ impl Gen {
         let mut frng = crate::features::LegacyRandom::new(
             rng.next_u32() as i64);
         let outcome =
-            crate::live48::simple_block::horizon_simple_block_cells(
+            crate::live48::simple_block::velors_simple_block_cells(
                 java_name, false, origin, &mut frng,
                 |bx, by, bz| snap.get(&(bx, by, bz))
                     .copied().flatten());
@@ -5208,7 +5208,7 @@ impl Gen {
     }
 }
 
-/// Placed-feature positions from Horizon's own
+/// Placed-feature positions from Velors's own
 /// `FeaturePlacer` (wave 3, via `features`): count/rarity,
 /// in_square and height_range modifiers run in vanilla
 /// order on the caller's LegacyRandom stream, origin at
@@ -5220,7 +5220,7 @@ fn placed_positions(
     cx: i32, cz: i32,
     rng: &mut crate::features::LegacyRandom,
 ) -> Vec<(i32, i32, i32)> {
-    crate::features::horizon_placement_positions(
+    crate::features::velors_placement_positions(
         modifiers, (cx * 16, 0, cz * 16), rng)
         .unwrap_or_default()
 }
@@ -5246,7 +5246,7 @@ impl Gen {
         grid.is_solid(x.rem_euclid(16), y, z.rem_euclid(16))
     }
 
-    /// Carver replaceable test, approximating Horizon
+    /// Carver replaceable test, approximating Velors
     /// `apply_carving_mask`'s `minecraft:uncarvable` check
     /// over this file's terrain stack: bedrock is never
     /// carved, cells above the column height (air / sea
@@ -5254,12 +5254,12 @@ impl Gen {
     /// density-cave air is already carved. Unlike
     /// `solid_at`, the surface top/filler layers ARE
     /// carvable (vanilla canyon/cave mouths cut grass and
-    /// dirt; Horizon then repairs exposed dirt). Other
+    /// dirt; Velors then repairs exposed dirt). Other
     /// uncarvable-tag blocks do not occur in the terrain
     /// stack this overlay stamps over, but that is an
     /// approximation, not the registry tag itself.
     /// Group B wiring: production carving now runs
-    /// Horizon's real uncarvable check in
+    /// Velors's real uncarvable check in
     /// live48::carving, so this approximation has no
     /// production caller; kept cfg(test) for its terrain-
     /// stack pin, not as a second live guard.
@@ -5279,7 +5279,7 @@ impl Gen {
         grid.is_solid(x.rem_euclid(16), y, z.rem_euclid(16))
     }
 
-    /// Is the terrain block at (x,y,z) deepslate? Horizon's
+    /// Is the terrain block at (x,y,z) deepslate? Velors's
     /// `VerticalGradient` material condition evaluated live
     /// (`minecraft:deepslate` named positional stream, true at
     /// and below y=0, false at and above y=8, linear
@@ -5331,13 +5331,13 @@ impl Gen {
     }
 
     /// One stone blob (granite/diorite/andesite/tuff/dirt/
-    /// gravel), stamped from Horizon's own `OreFeature`
+    /// gravel), stamped from Velors's own `OreFeature`
     /// sphere chain via `features::ore_blob_cells` at the
     /// vanilla configured size (64 / 33). Target test is
-    /// Horizon's own rule_test via `live48::rule_test`
+    /// Velors's own rule_test via `live48::rule_test`
     /// phase B (group E, 2026-12-16): the current block is
     /// synthesised stone/deepslate (base-stone gate +
-    /// Horizon deepslate gradient, as before) and the
+    /// Velors deepslate gradient, as before) and the
     /// matched target's output is stamped. For the BLOBS
     /// table's (name, target) pairs this is output-
     /// preserving vs the deleted local match (rule_test
@@ -5385,11 +5385,11 @@ impl Gen {
     }
 
     /// One ore vein via live48::rule_test phase C (G5):
-    /// Horizon's own OreFeature / ScatteredOreFeature
+    /// Velors's own OreFeature / ScatteredOreFeature
     /// (emerald) place over real Bedrock names —
     /// geometry, vanilla ordered targets, discard/
     /// exposure and ocean-floor height gate inside
-    /// Horizon, no caller discard roll. Writes stamp
+    /// Velors, no caller discard roll. Writes stamp
     /// through put (bounds-clipped as before).
     /// RNG stream shifts vs phase B by design:
     /// golden re-pin + BDS diff owed, not
@@ -5406,11 +5406,11 @@ impl Gen {
             place_ore_phase_c, place_scattered_ore_phase_c,
             static_palette_name, PhaseCPlacement,
         };
-        // Phase C (G5): Horizon's own OreFeature /
+        // Phase C (G5): Velors's own OreFeature /
         // ScatteredOreFeature place over real names;
         // geometry, target match, discard/exposure and
         // the ocean-floor height gate all run inside
-        // Horizon. No caller discard roll (that would
+        // Velors. No caller discard roll (that would
         // double-roll and shift the stream). RNG stream
         // shifts vs phase B by design: golden re-pin +
         // BDS diff owed, not phone-verified.
@@ -5448,7 +5448,7 @@ impl Gen {
         // neighbourhood (height_at needs &mut self, which
         // name_at already borrows); outside it the gate
         // reads MIN_Y - 1 (no vein cell reaches there:
-        // Horizon ore extent is far inside r).
+        // Velors ore extent is far inside r).
         let mut floors: FxHashMap<(i32, i32), i32> =
             FxHashMap::default();
         if ore != "emerald_ore" {
@@ -5507,9 +5507,9 @@ impl Gen {
     }
 
     /// One small-speleothem attempt via `live48::speleothem`
-    /// (Horizon `SpeleothemFeature::place`; group E,
+    /// (Velors `SpeleothemFeature::place`; group E,
     /// 2026-12-16). The classifier snapshot covers the
-    /// origin +-3 box Horizon reads: overlay cells by real
+    /// origin +-3 box Velors reads: overlay cells by real
     /// registry name, carved cells air, density-solid
     /// terrain `Replaceable` (solid_at only answers true
     /// below the surface layers, where terrain is the
@@ -5518,7 +5518,7 @@ impl Gen {
     /// replaceable — documented limit), bedrock zone and
     /// surface layers `Other`, density-cave voids air,
     /// above-height below-sea cells water. Writes stamp
-    /// in Horizon order with thickness/hanging states.
+    /// in Velors order with thickness/hanging states.
     #[allow(clippy::too_many_arguments)]
     fn place_speleothem_attempt(
         &mut self, blocks: &mut Overlay, bounds: Bounds,
@@ -5591,19 +5591,19 @@ impl Gen {
     }
 
     /// Vanilla dripstone placed-feature attempts via
-    /// `live48::dripstone` (Horizon speleothem_cluster +
+    /// `live48::dripstone` (Velors speleothem_cluster +
     /// large_dripstone; group B, 2026-12-16). Attempt data
     /// is the vanilla placed features: cluster count
     /// uniform 48..=96, large count uniform 10..=48, both
     /// in_square + height uniform -64..=256 + biome filter
     /// (here: cave biome at the origin must be dripstone
-    /// caves; most attempts then fail Horizon's own
+    /// caves; most attempts then fail Velors's own
     /// air/water-origin and floor/ceiling checks, as in
-    /// vanilla). Positions run through Horizon's
+    /// vanilla). Positions run through Velors's
     /// FeaturePlacer (`placed_positions`); bodies are
-    /// Horizon's own place via the dispatcher. Dedicated
+    /// Velors's own place via the dispatcher. Dedicated
     /// LegacyRandom stream (the branch PyRandom cannot
-    /// feed Horizon's RandomSource).
+    /// feed Velors's RandomSource).
     ///
     /// Snapshot: cave-aware name box around the origin
     /// (cluster radius 8/search 12, large sent radius
@@ -5637,10 +5637,10 @@ impl Gen {
         cx: i32, cz: i32)
     {
         use crate::features::PlacementModifier;
-        use horizon_world::worldgen::value_provider::IntProvider;
+        use velors_world::worldgen::value_provider::IntProvider;
         let mut rng = crate::features::LegacyRandom::new(
             seed_mix(self.seed, &[
-                SeedPart::Str("dripstone_horizon"),
+                SeedPart::Str("dripstone_velors"),
                 SeedPart::Int(cx as i64),
                 SeedPart::Int(cz as i64)]) as i64);
         // Large first, then cluster (vanilla biome feature
@@ -5662,7 +5662,7 @@ impl Gen {
                     continue;
                 }
                 // Cheap origin gate before the snapshot:
-                // Horizon places nothing from a solid
+                // Velors places nothing from a solid
                 // origin (and draws no RNG there).
                 let origin_ok = match blocks.get(&(x, y, z)) {
                     Some(&rt) => matches!(
@@ -5826,11 +5826,11 @@ impl Gen {
                 };
                 let outcome = if large {
                     crate::live48::dripstone::
-                        horizon_large_dripstone_cells(
+                        velors_large_dripstone_cells(
                             (x, y, z), &mut rng, name_at)
                 } else {
                     crate::live48::dripstone::
-                        horizon_dripstone_cluster_cells(
+                        velors_dripstone_cluster_cells(
                             (x, y, z), &mut rng, name_at)
                 };
                 match outcome {
@@ -5871,18 +5871,18 @@ impl Gen {
         }
     }
 
-    /// Deep-dark sculk patches via Horizon's own
+    /// Deep-dark sculk patches via Velors's own
     /// `SculkPatchFeature` (sculk lane 2, 2026-12-16):
     /// the local floor scatter (sculk/sensor/catalyst
     /// rolls in the per-position cave loop) is deleted.
     /// Attempts are the BDS feature-rule shape at
     /// `SCULK_PATCH_ATTEMPTS` (count + in_square +
-    /// height_range through Horizon's `FeaturePlacer`
+    /// height_range through Velors's `FeaturePlacer`
     /// on a dedicated LegacyRandom stream, deep-dark
-    /// cave-biome gate per origin, then one Horizon
+    /// cave-biome gate per origin, then one Velors
     /// patch per surviving origin on the same stream).
     /// A cheap origin gate skips solid non-sculk
-    /// origins before the snapshot: Horizon places
+    /// origins before the snapshot: Velors places
     /// nothing and draws no RNG there
     /// (`can_spread_from`), so skipping is stream-
     /// neutral. Snapshot is the cave
@@ -5915,7 +5915,7 @@ impl Gen {
         use crate::features::PlacementModifier;
         let mut rng = crate::features::LegacyRandom::new(
             seed_mix(self.seed, &[
-                SeedPart::Str("sculk_patch_horizon"),
+                SeedPart::Str("sculk_patch_velors"),
                 SeedPart::Int(cx as i64),
                 SeedPart::Int(cz as i64)]) as i64);
         let modifiers = vec![
@@ -5966,7 +5966,7 @@ impl Gen {
             blocks, carved, cx, cz, 16, false);
         for origin in candidates {
             let outcome = crate::features::
-                horizon_sculk_patch_cells_with_effects(
+                velors_sculk_patch_cells_with_effects(
                     params, origin, &mut rng,
                     |x, y, z| snapshot.block(x, y, z));
             match outcome {
@@ -6003,14 +6003,14 @@ impl Gen {
     /// 1/2/4/8/16/32), sensor `sculk_sensor_phase` ->
     /// its Bedrock int (inactive/active/cooldown =
     /// 0/1/2), shrieker `can_summon` -> its Bedrock
-    /// int (Horizon growth sets it true: wild
+    /// int (Velors growth sets it true: wild
     /// shriekers summon). Java `power`/`shrieking`/
     /// `waterlogged` have no Bedrock state on these
     /// blocks and drop at the boundary (documented
     /// Bedrock limit, not a silent default: phase and
     /// can_summon, the gameplay-bearing states, carry
     /// through). Discharged-vein air/water finals stamp
-    /// as air/water, honouring Horizon's removal.
+    /// as air/water, honouring Velors's removal.
     /// Returns actually-stamped positions for snapshot
     /// fold-back: spill inside the margin `bounds`
     /// stamps and is returned; a cell clipped by
@@ -6020,7 +6020,7 @@ impl Gen {
     /// as a phantom sculk cell.
     fn stamp_sculk_patch_cells(
         &mut self, blocks: &mut Overlay, bounds: Bounds,
-        cells: Vec<crate::features::HorizonPlacedCell>)
+        cells: Vec<crate::features::VelorsPlacedCell>)
         -> Vec<(i32, i32, i32)>
     {
         let mut positions = Vec::with_capacity(cells.len());
@@ -6080,7 +6080,7 @@ impl Gen {
                            StateValue::Int(can_summon))]);
                 }
                 _ => {
-                    // Horizon sculk patch writes nothing
+                    // Velors sculk patch writes nothing
                     // else (features.rs test pins the set);
                     // stamp generically rather than drop.
                     self.stamp_feature_cells(
@@ -6103,7 +6103,7 @@ impl Gen {
     /// Lush/pale-garden vegetation lane 2 cave sites:
     /// lush-cave moss patch (floor, then ceiling),
     /// glow lichen (lush/dripstone caves) and sculk
-    /// vein (deep dark) through Horizon's own
+    /// vein (deep dark) through Velors's own
     /// `VegetationPatchFeature` / `MultifaceGrowth
     /// Feature` bodies via `features::
     /// decoration_moss_patch_attempts` /
@@ -6121,7 +6121,7 @@ impl Gen {
     /// Rooted azalea (root_system, rooted-azalea lane)
     /// runs last on the same stream through
     /// `features::decoration_rooted_azalea_attempts`
-    /// (Horizon `RootSystemFeature`: rooted-dirt
+    /// (Velors `RootSystemFeature`: rooted-dirt
     /// column up to the nested azalea tree, hanging
     /// roots at the ceiling origin; stampable gate +
     /// Bedrock-name preflight inside features, so a
@@ -6141,7 +6141,7 @@ impl Gen {
     /// per-position cave loop, whose local lush moss
     /// puts are deleted — clay pools / dripleaf /
     /// spore blossom there stay local (cave vines run
-    /// Horizon's block_column row below; the local
+    /// Velors's block_column row below; the local
     /// single head put is deleted) and read
     /// the stamped moss through the overlay air check;
     /// stamped root/tree cells are likewise excluded
@@ -6158,7 +6158,7 @@ impl Gen {
             blocks, carved, cx, cz, 9, true);
         let mut rng = crate::features::LegacyRandom::new(
             seed_mix(self.seed, &[
-                SeedPart::Str("cave_vegetation_horizon"),
+                SeedPart::Str("cave_vegetation_velors"),
                 SeedPart::Int(cx as i64),
                 SeedPart::Int(cz as i64)]) as i64);
         for (surface, attempts, what) in [
@@ -6257,7 +6257,7 @@ impl Gen {
         // y uniform [-64,256], lush-caves tag gate at
         // the drawn origin, no environment scan (the
         // rule places `vines_single_face_feature`
-        // directly; Horizon's probe rejects non-air /
+        // directly; Velors's probe rejects non-air /
         // unattached origins itself). Constants and
         // provenance live in features.rs
         // (`VINES_LUSH_CAVE_*`); jungle row omitted
@@ -6283,7 +6283,7 @@ impl Gen {
         // `cave_vine_output` — the transcribed BDS row
         // (188 iterations, y uniform [-64,256],
         // lush_caves gate at the drawn origin,
-        // snap-to-ceiling 12) placing Horizon's
+        // snap-to-ceiling 12) placing Velors's
         // `block_column` growing plant (body/head
         // berries 4:1, head age drawn Uniform
         // 17..=26 by live48 block_column's
@@ -6403,11 +6403,11 @@ impl Gen {
     }
 
     /// Cave trio attempts (cave trio lane, 2026-12-16):
-    /// Horizon's own lake / monster-room / amethyst-geode
+    /// Velors's own lake / monster-room / amethyst-geode
     /// bodies via the features presets, replacing the
     /// deleted local geode sphere + dungeon room (no lake
     /// body existed). Attempt chains run through
-    /// Horizon's `FeaturePlacer` (`placed_positions`:
+    /// Velors's `FeaturePlacer` (`placed_positions`:
     /// rarity/count + in_square + height_range in vanilla
     /// order) on one dedicated LegacyRandom stream, in
     /// vanilla step order (lakes, then local
@@ -6423,7 +6423,7 @@ impl Gen {
     /// see earlier trio writes. `caves_on` is forced in
     /// the snapshot: with caves toggled off the fill is a
     /// heightfield, but the deleted local dungeon/geode
-    /// still stamped then, and Horizon's monster-room
+    /// still stamped then, and Velors's monster-room
     /// hole check needs the density voids to ever pass —
     /// the room/geode/lake stamp their own volume either
     /// way, the hole just stays sealed by the fill.
@@ -6443,7 +6443,7 @@ impl Gen {
         use crate::features::PlacementModifier;
         let mut rng = crate::features::LegacyRandom::new(
             seed_mix(self.seed, &[
-                SeedPart::Str("cave_trio_horizon"),
+                SeedPart::Str("cave_trio_velors"),
                 SeedPart::Int(cx as i64),
                 SeedPart::Int(cz as i64)]) as i64);
         // (kind, modifier chain) in vanilla step order;
@@ -6545,20 +6545,20 @@ impl Gen {
                             && freezes_at(
                                 biome, origin.0, origin.1,
                                 origin.2);
-                        crate::features::horizon_lake_cells(
+                        crate::features::velors_lake_cells(
                             kind, origin, freeze, &mut rng,
                             |x, y, z| {
                                 snapshot.block(x, y, z)
                             })
                     }
                     "monster_room" => crate::features::
-                        horizon_monster_room_cells(
+                        velors_monster_room_cells(
                             origin, &mut rng,
                             |x, y, z| {
                                 snapshot.block(x, y, z)
                             }),
                     _ => crate::features::
-                        horizon_amethyst_geode_cells(
+                        velors_amethyst_geode_cells(
                             origin, self.seed, &mut rng,
                             |x, y, z| {
                                 snapshot.block(x, y, z)
@@ -6593,7 +6593,7 @@ impl Gen {
     /// the generic `stamp_feature_cells` cannot do: it
     /// skips air writes, which would leave a lake/geode/
     /// dungeon interior solid. Air/cave-air/void-air
-    /// stamp as Bedrock air (Horizon's removal honoured),
+    /// stamp as Bedrock air (Velors's removal honoured),
     /// Java `spawner` as `mob_spawner`, chest Java
     /// `facing` as Bedrock `facing_direction` (0 down,
     /// 1 up, 2 north, 3 south, 4 west, 5 east), amethyst
@@ -6618,7 +6618,7 @@ impl Gen {
     /// as a phantom trio cell.
     fn stamp_cave_trio_cells(
         &mut self, blocks: &mut Overlay, bounds: Bounds,
-        cells: Vec<crate::features::HorizonPlacedCell>)
+        cells: Vec<crate::features::VelorsPlacedCell>)
         -> Vec<(i32, i32, i32)>
     {
         let mut positions = Vec::with_capacity(cells.len());
@@ -6774,11 +6774,11 @@ impl Gen {
         let cave_biome = self.cave_biome_at(cx * 16 + 8, -10, cz * 16 + 8);
         if self.options.caves {
         // Group B wiring (2026-12-16): mask from
-        // live48::cave (Horizon generate_carving_mask,
+        // live48::cave (Velors generate_carving_mask,
         // cave/cave-extra/canyon trio, 17x17 origin
         // neighbourhood, vanilla probabilities/ordinals/
         // large-feature streams; features.rs duplicates
-        // deleted), applied by live48::carving (Horizon
+        // deleted), applied by live48::carving (Velors
         // apply_carving_mask: real uncarvable tag,
         // found_surface tracking, aquifer at density
         // exactly 0.0, fluid postprocessing marks, and
@@ -6796,8 +6796,8 @@ impl Gen {
         // exclusion and cave-biome floor/ceil checks read
         // it correctly. A validation error carves nothing
         // and is logged, never a panic mid-generation; a
-        // mid-mask Horizon error stamps the applied prefix
-        // (partial_error) and logs it, as Horizon's
+        // mid-mask Velors error stamps the applied prefix
+        // (partial_error) and logs it, as Velors's
         // generator keeps prior writes.
         match self.carving_mask(cx, cz) {
             Some(mask) => {
@@ -6818,7 +6818,7 @@ impl Gen {
                 // Take the compiled-rule slot out before
                 // &mut self goes to the host; restored
                 // below so the rule compiles once per Gen
-                // (Horizon generator `shared`), not per
+                // (Velors generator `shared`), not per
                 // chunk.
                 let mut carving_shared =
                     std::mem::take(&mut self.carving_shared);
@@ -6908,7 +6908,7 @@ impl Gen {
                 &mut blocks, bounds, &mut heights,
                 &carved, cx, cz);
             if any_cave_biome {
-                // Deep-dark sculk patches: Horizon's own
+                // Deep-dark sculk patches: Velors's own
                 // SculkPatchFeature via features (sculk
                 // lane 2; local scatter below deleted).
                 // Before cave vegetation so sculk-vein
@@ -6919,7 +6919,7 @@ impl Gen {
                     &mut blocks, bounds, &mut heights,
                     &carved, cx, cz);
                 // Lush moss (floor/ceiling) + glow
-                // lichen + sculk vein: Horizon's own
+                // lichen + sculk vein: Velors's own
                 // patch/multiface bodies via features
                 // decoration attempts (vegetation lane
                 // 2; local lush moss puts below are
@@ -6957,7 +6957,7 @@ impl Gen {
                 }
                 // Water origins (live48::speleothem gap 1):
                 // aquifer/overlay water cells in this chunk
-                // are attemptable origins too -- Horizon
+                // are attemptable origins too -- Velors
                 // places the waterlogged variant there.
                 // Only the dripstone branch below may use
                 // them; lush/deep-dark puts stay air-only.
@@ -6976,13 +6976,13 @@ impl Gen {
                 let mut biome_cache: FxHashMap<(i32, i32, i32),
                                              Option<i32>> =
                     FxHashMap::default();
-                // Dedicated Horizon stream for speleothem
+                // Dedicated Velors stream for speleothem
                 // attempts (the branch PyRandom cannot feed
-                // Horizon's RandomSource).
+                // Velors's RandomSource).
                 let mut speleothem_rng =
                     crate::features::LegacyRandom::new(
                         seed_mix(self.seed, &[
-                            SeedPart::Str("speleothem_horizon"),
+                            SeedPart::Str("speleothem_velors"),
                             SeedPart::Int(cx as i64),
                             SeedPart::Int(cz as i64)]) as i64);
                 for (x, y, z) in positions {
@@ -7015,7 +7015,7 @@ impl Gen {
                     if cave_biome == BIOME_LUSH_CAVES && !water_origin {
                         // Vanilla lush caves are carpeted: moss
                         // vegetation patches over floor and
-                        // ceiling (Horizon patch attempts
+                        // ceiling (Velors patch attempts
                         // above, vegetation lane 2 — the
                         // local floor/ceiling moss_block,
                         // moss_carpet and azalea puts are
@@ -7030,7 +7030,7 @@ impl Gen {
                         // not a measured result.
                         // Clay pools / dripleaf / spore
                         // blossom stay local (cave vines
-                        // run Horizon's block_column row
+                        // run Velors's block_column row
                         // in place_cave_vegetation_
                         // attempts; local head put
                         // deleted). Clay pools are
@@ -7081,18 +7081,18 @@ impl Gen {
                         // 0.05..0.065 band (the r < 0.05
                         // cave-vine head put that sat
                         // above it is deleted — cave
-                        // vines are Horizon's row now).
+                        // vines are Velors's row now).
                         if ceil && (0.05..0.065).contains(&r) {
                             self.put(&mut blocks, bounds, x, y, z,
                                      "minecraft:spore_blossom");
                         }
                     } else if cave_biome == BIOME_DRIPSTONE_CAVES {
                         // Dripstone clusters + large
-                        // dripstone: Horizon's own features
+                        // dripstone: Velors's own features
                         // via live48::dripstone attempts
                         // above (group B; local 0.22/0.15
                         // dripstone_block patches deleted).
-                        // Small speleothems from Horizon's
+                        // Small speleothems from Velors's
                         // SpeleothemFeature via
                         // live48::speleothem (group E). The
                         // 0.08 rolls stay as the
@@ -7107,7 +7107,7 @@ impl Gen {
                         }
                     }
                     // Deep dark: no per-position puts —
-                    // Horizon's SculkPatchFeature ran
+                    // Velors's SculkPatchFeature ran
                     // above (`place_sculk_patch_attempts`,
                     // sculk lane 2; the local sculk/
                     // sensor/catalyst scatter is deleted).
@@ -7116,7 +7116,7 @@ impl Gen {
         }
         } // caves
         // Cave trio (lake / monster room / amethyst
-        // geode) via Horizon's own bodies (features
+        // geode) via Velors's own bodies (features
         // presets; local geode/dungeon bodies deleted,
         // cave trio lane). After carving/cave decoration
         // so monster-room holes and lake/geode edges read
@@ -7127,14 +7127,14 @@ impl Gen {
         self.place_cave_trio_attempts(
             &mut blocks, bounds, &carved, cx, cz);
         // Stone blobs BEFORE ores (vanilla feature order).
-        // Positions are Horizon's FeaturePlacer (count,
-        // in_square, height_range) and shapes Horizon's
+        // Positions are Velors's FeaturePlacer (count,
+        // in_square, height_range) and shapes Velors's
         // OreFeature sphere chain, both on the dedicated
         // LegacyRandom stream (wave 3).
         let mut blob_cells: FxHashMap<(i32, i32, i32), &'static str> =
             FxHashMap::default();
         let mut feature_rng = crate::features::LegacyRandom::new(
-            seed_mix(self.seed, &[SeedPart::Str("ore_blob_horizon"),
+            seed_mix(self.seed, &[SeedPart::Str("ore_blob_velors"),
                 SeedPart::Int(cx as i64),
                 SeedPart::Int(cz as i64)]) as i64);
         if self.options.ores {
@@ -7166,7 +7166,7 @@ impl Gen {
                 }
                 // Granite/diorite/andesite upper batch: rarity
                 // 6, one try at y 64..128 (vanilla ore_*_upper),
-                // Horizon rarity/in_square/height_range chain.
+                // Velors rarity/in_square/height_range chain.
                 if target == 0 && y_hi == 60 {
                     let modifiers = vec![
                         crate::features::placement_rarity(6),
@@ -7188,13 +7188,13 @@ impl Gen {
         }
         // Ore batches: table from features::ORE_BATCHES
         // (local duplicate deleted, wave 3); positions from
-        // Horizon's FeaturePlacer — uniform height_range for
+        // Velors's FeaturePlacer — uniform height_range for
         // flat batches (ore_placement_modifiers), trapezoid
         // height_range for the former peak-triangle batches
-        // (centred Horizon distribution, BDS diff owed).
+        // (centred Velors distribution, BDS diff owed).
         // Biome gates are per candidate position (below), not
         // centre-biome boundary checks; gold_lower's half
-        // chance is Horizon's rarity 2 modifier.
+        // chance is Velors's rarity 2 modifier.
         if self.options.ores {
         // Per-chunk memo for the gate sampler below, shared
         // across batches (see `ore_gate_biome_cached`).
@@ -7277,7 +7277,7 @@ impl Gen {
                                     ore, x, y, z, size, discard);
             }
         }
-        // Large diamond vein: Horizon rarity 9 + in_square +
+        // Large diamond vein: Velors rarity 9 + in_square +
         // trapezoid height_range chain, size 12, air-exposure
         // discard 0.7.
         {
@@ -7316,7 +7316,7 @@ impl Gen {
                 .any(|c| c.height < SEA_LEVEL - 1);
             // DiskKind rows (attempts/radius/half-height are
             // live48 disk's presets, mirroring the deleted
-            // local table); bodies are Horizon DiskFeature
+            // local table); bodies are Velors DiskFeature
             // via the gated bundle entries in features
             // (underwater/mangrove placement_on): cells
             // stamp as before and the bundle's
@@ -7388,7 +7388,7 @@ impl Gen {
                                         px, py, pz, col))
                                 });
                         let placement = crate::features::
-                            horizon_underwater_disk_placement_on(
+                            velors_underwater_disk_placement_on(
                                 kind, floor, origin,
                                 &mut feature_rng, &terrain);
                         self.stamp_disk_placement(
@@ -7396,7 +7396,7 @@ impl Gen {
                     }
                 }
             }
-            // Mangrove grass disk: Horizon DiskFeature
+            // Mangrove grass disk: Velors DiskFeature
             // (DiskKind::Grass), one attempt where mangrove
             // is present. The origin-column biome/height
             // gate is structural in the gated entry (a
@@ -7433,7 +7433,7 @@ impl Gen {
                                 px, py, pz, col))
                         });
                 let placement = crate::features::
-                    horizon_mangrove_disk_placement_on(
+                    velors_mangrove_disk_placement_on(
                         origin_col.biome
                             == BIOME_MANGROVE_SWAMP,
                         origin_col.height, origin,
@@ -7443,7 +7443,7 @@ impl Gen {
             }
         }
         // Underwater magma (live48::underwater_magma,
-        // Horizon UnderwaterMagmaFeature) under the BDS
+        // Velors UnderwaterMagmaFeature) under the BDS
         // rule overworld_underwater_magma_feature
         // (vanilla_1.18.0 pack on disk; no biome filter,
         // after_surface_pass): iterations
@@ -8349,7 +8349,7 @@ mod hot_snapshot_map_tests {
 
 // ---------------------------------------------------------------------------
 // Trees + decoration attempt tables (Bedrock boundary data;
-// feature bodies are Horizon/live48, see module header)
+// feature bodies are Velors/live48, see module header)
 // ---------------------------------------------------------------------------
 fn tree_kinds(biome: i32) -> Option<&'static [&'static str]> {
     // Weighted species lists (uniform choice over the slice).
@@ -8497,11 +8497,11 @@ fn overlay_short(overlay: &Overlay, x: i32, y: i32, z: i32)
 }
 
 /// Bedrock short name -> Java palette name for snapshot
-/// readers feeding Horizon feature bodies. Only the
+/// readers feeding Velors feature bodies. Only the
 /// flowering-azalea canopy diverges here: stamped cells
 /// carry Bedrock `azalea_leaves_flowered`, which the
-/// Horizon palette does not know (unknown names read as
-/// solid stone there), while Java/Horizon call the same
+/// Velors palette does not know (unknown names read as
+/// solid stone there), while Java/Velors call the same
 /// leaves `flowering_azalea_leaves` (replaceable_by_trees
 /// leaf). Every other short name passes through; the
 /// vegetation snapshot's stricter allowlist
@@ -8518,11 +8518,11 @@ fn snapshot_java_name(short: &'static str) -> &'static str {
     }
 }
 
-/// Java palette short name (as recorded on a Horizon
+/// Java palette short name (as recorded on a Velors
 /// feature's scheduled block tick) -> the Bedrock
 /// short name this file actually stamps for it, for
 /// the `generate` side-effect prune. Without this a
-/// lake's cave-air ticks were all pruned: Horizon
+/// lake's cave-air ticks were all pruned: Velors
 /// schedules `cave_air`, `stamp_cave_trio_cells`
 /// stamps Bedrock `air`, and the prune compared the
 /// two spellings directly. Only the renames the
@@ -8544,10 +8544,10 @@ fn tick_bedrock_name(java_short: &'static str)
     }
 }
 
-/// Horizon aquifer postprocessing predicate: schedule a
+/// Velors aquifer postprocessing predicate: schedule a
 /// fluid update only when the aquifer asks AND the placed
 /// block actually has a fluid (`should_schedule_fluid_update
-/// && has_fluid` in Horizon terrain.rs/carving.rs). The
+/// && has_fluid` in Velors terrain.rs/carving.rs). The
 /// density lane can return `schedule_update: true` with a
 /// Solid/Air result; those must not be queued.
 fn aquifer_needs_fluid_update(
@@ -8559,7 +8559,7 @@ fn aquifer_needs_fluid_update(
 }
 
 /// Bedrock block a carver aquifer result stamps, or `None`
-/// for Solid (Horizon `compute_substance` returning `None`:
+/// for Solid (Velors `compute_substance` returning `None`:
 /// the original block stays). Chunk fill does NOT use this:
 /// there Solid means the vanilla default stone/deepslate
 /// fill, handled inline in `generate`.
@@ -8733,7 +8733,7 @@ impl AttemptTerrain {
 /// these are the last in-repo BDS values, NOT a
 /// 1.21.50 verification; BDS diff owed. The Bedrock
 /// central-catalyst fields in that feature JSON have
-/// no Horizon/Java patch parameter and are not
+/// no Velors/Java patch parameter and are not
 /// re-invented here (see module header).
 const SCULK_PATCH_ATTEMPTS: i32 = 256;
 const SCULK_PATCH_Y: (i32, i32) = (-63, 256);
@@ -8787,14 +8787,14 @@ const ROOTED_AZALEA_SNAP_RANGE: i32 = 64;
 /// packs), so those counts are conservative documented
 /// defaults chosen for this lane, NOT vanilla/BDS
 /// density: a lake in solid stone almost always places
-/// (Horizon edge checks pass underground), so rarity is
+/// (Velors edge checks pass underground), so rarity is
 /// the placed rate — water 1/16 chunks over y -32..=80
 /// (underground pockets plus surface ponds where the
 /// draw meets terrain; above-terrain draws reject),
 /// lava 1/32 over y -58..=32 (underground lava lakes,
 /// below the deleted dungeon band top). Monster room
 /// gets 8 attempts/chunk over y -58..=62 because
-/// Horizon's body rejects sealed/no-hole/floorless
+/// Velors's body rejects sealed/no-hole/floorless
 /// origins — the deleted local room forced a dungeon
 /// in 2% of chunks at y -45..=35 regardless of caves,
 /// and 8 cave-gated attempts are the no-weakening
@@ -8822,9 +8822,9 @@ const CAVE_VEGETATION_Y: (i32, i32) = (MIN_Y, 256);
 /// solid — because an unknown name would read as
 /// `stone` in the palette (moss-replaceable and
 /// multiface-placeable) and silently invent ground.
-/// One Java property of a Horizon sculk patch cell.
+/// One Java property of a Velors sculk patch cell.
 fn sculk_cell_prop(
-    cell: &crate::features::HorizonPlacedCell,
+    cell: &crate::features::VelorsPlacedCell,
     key: &str) -> Option<&'static str>
 {
     cell.properties.iter()
@@ -9121,7 +9121,7 @@ impl VegetationSnapshot {
     /// multiface growth: search up/down up to 12 cells
     /// for an air/water cell in one of `biomes` that
     /// already sits beside a `can_be_placed_on` face
-    /// (Horizon's `search_range` only retries the same
+    /// (Velors's `search_range` only retries the same
     /// neighbour cell, so the origin must start beside
     /// a face — features contract).
     fn scan_multiface(
@@ -9208,7 +9208,7 @@ impl VegetationSnapshot {
     /// below the cave snaps up to its ceiling, a draw
     /// in cave air snaps to the same ceiling, a draw
     /// above the ceiling finds only canopy underside
-    /// or nothing and Horizon's own upward grass
+    /// or nothing and Velors's own upward grass
     /// scan then rejects it. The first ceiling found
     /// is the snap target: if its quart cave biome
     /// is not lush caves the attempt rejects there
@@ -9268,7 +9268,7 @@ impl VegetationSnapshot {
 /// conservative defaults
 /// chosen for this lane, NOT vanilla/BDS density:
 /// 25 count + in_square + uniform-y attempts over
-/// the cave-vegetation band, of which Horizon's
+/// the cave-vegetation band, of which Velors's
 /// cavity check (valid above/below, 4 rock, 1 hole)
 /// accepts only a small share. BDS diff owed;
 /// replace these constants, not the attempt site,
@@ -9362,10 +9362,10 @@ const PUMPKIN_SCATTER: i32 = 32;
 /// `minecraft:melon_feature` — whose body has
 /// no JSON anywhere in-repo (grep definitions
 /// + every behavior pack 2026-12-16: only this
-/// rule names it), so Horizon's melon pile at
+/// rule names it), so Velors's melon pile at
 /// `decorate_melon` (whole attempt through
 /// live48 block_pile
-/// `horizon_melon_pile_attempt_heightmap_surface`,
+/// `velors_melon_pile_attempt_heightmap_surface`,
 /// no invented y/soil gate) is the stated
 /// mapping (pumpkin precedent; the pile is the
 /// body the deleted vegetation arm already
@@ -9709,7 +9709,7 @@ const MANGROVE_SEAGRASS_ITERATIONS: i32 = 8;
 /// has JSON anywhere in-repo (grep
 /// definitions + every behavior pack
 /// 2026-12-16: only these rules name
-/// them), so the Horizon coral
+/// them), so the Velors coral
 /// tree/claw, the single sea-pickle
 /// block and the live48 kelp preset
 /// at the bodies are the stated
@@ -9804,7 +9804,7 @@ const EYEBLOSSOM_SCATTER_DENOMINATOR: i32 = 8;
 /// Bedrock ellipse params vs the body actually wired:
 /// Bedrock vanilla rolls the ellipse shape at 1/5
 /// (20%; contract `vanilla_ellipse_chance`). The
-/// Horizon `IcebergFeature` body `iceberg_cells` runs
+/// Velors `IcebergFeature` body `iceberg_cells` runs
 /// rolls Java's parameters unchanged: snow-on-top
 /// `next_double() > 0.7` (3/10), ellipse
 /// `next_double() > 0.7` (3/10), ellipse semi-axes
@@ -9873,7 +9873,7 @@ fn bamboo_density(biome: i32)
 
 /// Dense bamboo arm (bamboo jungle AND bamboo jungle
 /// hills): the contract's 15..=160 noise-driven
-/// iterations of Horizon's `BambooFeature`
+/// iterations of Velors's `BambooFeature`
 /// (leaves/stage/podzol) in `decorate_bamboo`.
 #[cfg(test)]
 fn bamboo_dense_biome(biome: i32) -> bool {
@@ -9897,7 +9897,7 @@ fn bamboo_sparse_biome(biome: i32) -> bool {
 }
 
 /// Either bamboo arm: the decoration-table
-/// membership predicate for `bedrock_horizon:bamboo`,
+/// membership predicate for `velors:bamboo`,
 /// derived from the same classification the body
 /// gates each landed column on.
 fn bamboo_biome(biome: i32) -> bool {
@@ -10678,13 +10678,13 @@ fn decoration_feature_table(options: GenOptions)
         let mut step8: Vec<&'static str> = Vec::new();
         let mut step9: Vec<&'static str> = Vec::new();
         if options.trees && tree_attempts(biome).is_some() {
-            step9.push("bedrock_horizon:trees");
+            step9.push("velors:trees");
         }
         if options.trees && fallen_tree_log(biome).is_some() {
-            step9.push("bedrock_horizon:fallen_tree");
+            step9.push("velors:fallen_tree");
         }
         if options.trees && biome == BIOME_MUSHROOM {
-            step9.push("bedrock_horizon:giant_mushroom");
+            step9.push("velors:giant_mushroom");
         }
         if options.decoration {
             // Fluid springs (BH jungle-vines/spring-
@@ -10692,11 +10692,11 @@ fn decoration_feature_table(options: GenOptions)
             // legacy springs rule's biome filter is
             // the overworld / overworld_generation
             // tag pair (extra-mushroom precedent);
-            // Horizon's cavity check is the body's
+            // Velors's cavity check is the body's
             // real filter.
-            step8.push("bedrock_horizon:fluid_springs");
-            step9.push("bedrock_horizon:vegetation");
-            step9.push("bedrock_horizon:sugar_cane");
+            step8.push("velors:fluid_springs");
+            step9.push("velors:vegetation");
+            step9.push("velors:sugar_cane");
             // Extra mushrooms (BH extra-mushroom lane,
             // pale exclusion eyeblossom lane): BDS
             // biome filter is the overworld /
@@ -10708,9 +10708,9 @@ fn decoration_feature_table(options: GenOptions)
             // 3x3 plan can dispatch from a neighbour).
             if biome != BIOME_PALE_GARDEN {
                 step9.push(
-                    "bedrock_horizon:extra_brown_mushroom");
+                    "velors:extra_brown_mushroom");
                 step9.push(
-                    "bedrock_horizon:extra_red_mushroom");
+                    "velors:extra_red_mushroom");
             }
             // Pile attempts (features.rs
             // decoration_*_attempt) and the bamboo
@@ -10728,7 +10728,7 @@ fn decoration_feature_table(options: GenOptions)
             // row; membership is the same biome the
             // body's scan gates each column on.
             if biome == BIOME_PALE_GARDEN {
-                step9.push("bedrock_horizon:pale_moss_patch");
+                step9.push("velors:pale_moss_patch");
                 // Eyeblossom (BH eyeblossom lane):
                 // pale-garden tag only, after
                 // pale_moss_patch in the row (both
@@ -10736,7 +10736,7 @@ fn decoration_feature_table(options: GenOptions)
                 // order is not on disk); membership
                 // is the same biome the body gates
                 // each landed column on.
-                step9.push("bedrock_horizon:eyeblossom");
+                step9.push("velors:eyeblossom");
             }
             // Pumpkin (BH pumpkin lane): BDS biome
             // filter is the overworld /
@@ -10746,7 +10746,7 @@ fn decoration_feature_table(options: GenOptions)
             // mushrooms / eyeblossom; the body gates
             // the landed column's soil (the 3x3 plan
             // can dispatch from a neighbour row).
-            step9.push("bedrock_horizon:pumpkin");
+            step9.push("velors:pumpkin");
             // Sweet berry (BH sweet-berry lane):
             // the two BDS rules' tag split —
             // plain taiga rows carry the
@@ -10757,11 +10757,11 @@ fn decoration_feature_table(options: GenOptions)
             // gates each landed column on.
             if sweet_berry_biome(biome) {
                 step9.push(
-                    "bedrock_horizon:sweet_berry_bush");
+                    "velors:sweet_berry_bush");
             }
             if cold_sweet_berry_biome(biome) {
                 step9.push(
-                    "bedrock_horizon:cold_sweet_berry_bush");
+                    "velors:cold_sweet_berry_bush");
             }
             // Dead bush (BH dead-bush lane):
             // the five BDS rules' tag rows,
@@ -10773,23 +10773,23 @@ fn decoration_feature_table(options: GenOptions)
             // carries at most one of them.
             if desert_dead_bush_biome(biome) {
                 step9.push(
-                    "bedrock_horizon:desert_dead_bush");
+                    "velors:desert_dead_bush");
             }
             if mesa_dead_bush_biome(biome) {
                 step9.push(
-                    "bedrock_horizon:mesa_dead_bush");
+                    "velors:mesa_dead_bush");
             }
             if swamp_dead_bush_biome(biome) {
                 step9.push(
-                    "bedrock_horizon:swamp_dead_bush");
+                    "velors:swamp_dead_bush");
             }
             if mega_taiga_dead_bush_biome(biome) {
                 step9.push(
-                    "bedrock_horizon:mega_taiga_dead_bush");
+                    "velors:mega_taiga_dead_bush");
             }
             if mangrove_dead_bush_biome(biome) {
                 step9.push(
-                    "bedrock_horizon:mangrove_dead_bush");
+                    "velors:mangrove_dead_bush");
             }
             // Cactus (BH cactus lane): the
             // two BDS rules' tag rows, after
@@ -10801,11 +10801,11 @@ fn decoration_feature_table(options: GenOptions)
             // carries at most one of them.
             if desert_cactus_biome(biome) {
                 step9.push(
-                    "bedrock_horizon:desert_cactus");
+                    "velors:desert_cactus");
             }
             if mesa_cactus_biome(biome) {
                 step9.push(
-                    "bedrock_horizon:mesa_cactus");
+                    "velors:mesa_cactus");
             }
             // Waterlily (BH waterlily lane):
             // the BDS rule's swamp /
@@ -10814,7 +10814,7 @@ fn decoration_feature_table(options: GenOptions)
             // is the same predicate the body
             // gates each landed column on.
             if waterlily_biome(biome) {
-                step9.push("bedrock_horizon:waterlily");
+                step9.push("velors:waterlily");
             }
             // Seagrass (BH seagrass lane):
             // the three BDS rules' tag rows,
@@ -10826,15 +10826,15 @@ fn decoration_feature_table(options: GenOptions)
             // carries at most one of them.
             if river_seagrass_biome(biome) {
                 step9.push(
-                    "bedrock_horizon:river_seagrass");
+                    "velors:river_seagrass");
             }
             if ocean_seagrass_biome(biome) {
                 step9.push(
-                    "bedrock_horizon:ocean_seagrass");
+                    "velors:ocean_seagrass");
             }
             if mangrove_seagrass_biome(biome) {
                 step9.push(
-                    "bedrock_horizon:mangrove_seagrass");
+                    "velors:mangrove_seagrass");
             }
             // Coral / sea pickle / kelp (BH
             // coral/pickle/kelp lane): the
@@ -10846,17 +10846,17 @@ fn decoration_feature_table(options: GenOptions)
             // so a row carries coral+pickle
             // or kelp, never both.
             if warm_ocean_coral_biome(biome) {
-                step9.push("bedrock_horizon:coral");
-                step9.push("bedrock_horizon:sea_pickle");
+                step9.push("velors:coral");
+                step9.push("velors:sea_pickle");
             }
             if ocean_kelp_biome(biome) {
-                step9.push("bedrock_horizon:kelp");
+                step9.push("velors:kelp");
             }
             if hay_pile_biome(biome) {
-                step9.push("bedrock_horizon:pile_hay");
+                step9.push("velors:pile_hay");
             }
             if bamboo_biome(biome) {
-                step9.push("bedrock_horizon:bamboo");
+                step9.push("velors:bamboo");
             }
             // Jungle vines (BH jungle-vines/spring-
             // output lane): jungle-tag rows only,
@@ -10866,7 +10866,7 @@ fn decoration_feature_table(options: GenOptions)
             // is the same tag predicate the body's
             // per-column gate reads.
             if jungle_tag_biome(biome) {
-                step9.push("bedrock_horizon:jungle_vines");
+                step9.push("velors:jungle_vines");
                 // Melon (BH melon lane): BDS biome
                 // filter is the jungle tag, same
                 // predicate as jungle vines, after
@@ -10877,7 +10877,7 @@ fn decoration_feature_table(options: GenOptions)
                 // the landed column's tag + soil
                 // (the 3x3 plan can dispatch from a
                 // neighbour row, offset 16 spills).
-                step9.push("bedrock_horizon:melon");
+                step9.push("velors:melon");
             }
             // BDS ice_patch + ice_spike rules
             // (live48::projected / live48::spike): biome
@@ -10885,8 +10885,8 @@ fn decoration_feature_table(options: GenOptions)
             // ice_plains 12 carries neither), both
             // first_pass, patch before spike.
             if biome == BIOME_ICE_SPIKES {
-                step9.push("bedrock_horizon:ice_patch");
-                step9.push("bedrock_horizon:ice_spike");
+                step9.push("velors:ice_patch");
+                step9.push("velors:ice_spike");
             }
             // Iceberg placed feature (BH iceberg lane):
             // frozen/deep-frozen ocean only, after
@@ -10894,7 +10894,7 @@ fn decoration_feature_table(options: GenOptions)
             // the same predicate the body's landed-
             // column biome filter gates on.
             if iceberg_biome(biome) {
-                step9.push("bedrock_horizon:iceberg");
+                step9.push("velors:iceberg");
             }
             // Forest rock (BH forest-rock plan lane):
             // live48 block_blob's own biome predicate
@@ -10902,7 +10902,7 @@ fn decoration_feature_table(options: GenOptions)
             // sugar_cane in those rows, decoration gate
             // (vegetal reading, not the trees toggle).
             if crate::live48::block_blob::forest_rock_biome(biome) {
-                step9.push("bedrock_horizon:forest_rock");
+                step9.push("velors:forest_rock");
             }
         }
         (biome, step8, step9)
@@ -11381,7 +11381,7 @@ mod decoration_biome_tag_bundle_tests {
                       {required}: \
                       #minecraft:no_such_tag")),
             ("malformed extra file",
-             "bedrock_horizon:extra_fixture", "{}",
+             "velors:extra_fixture", "{}",
              "invalid world generation field: values"
                  .to_string()),
         ] {
@@ -11404,7 +11404,7 @@ mod decoration_biome_tag_bundle_tests {
         for (label, tag) in [
             ("syntax-malformed required file", required),
             ("syntax-malformed extra file",
-             "bedrock_horizon:extra_fixture"),
+             "velors:extra_fixture"),
         ] {
             let mut bundle = complete.clone();
             bundle.insert(tag.to_string(),
@@ -11488,11 +11488,11 @@ mod decoration_biome_tag_bundle_tests {
                       {required}: \
                       #minecraft:no_such_tag")),
             ("malformed-only extra file",
-             "bedrock_horizon:extra_fixture", "{}",
+             "velors:extra_fixture", "{}",
              "invalid world generation field: values"
                  .to_string()),
             ("syntax-malformed-only extra file",
-             "bedrock_horizon:extra_fixture", "not json",
+             "velors:extra_fixture", "not json",
              "expected ident at line 1 column 2"
                  .to_string()),
         ] {
@@ -11850,7 +11850,7 @@ fn decoration_sorted_rows(
     }
     // Fail-closed on the bodies too: a blank or
     // non-canonical name (padded, unprefixed, or not
-    // `bedrock_horizon:<lower_snake>`) would intern as
+    // `velors:<lower_snake>`) would intern as
     // a feature no dispatch owns, and a body
     // repeated in one row (within a step, or across
     // steps 8/9) would run twice / reseed twice for
@@ -11864,7 +11864,7 @@ fn decoration_sorted_rows(
             assert!(!body.trim().is_empty(),
                     "decoration biome {biome} blank \
                      feature name");
-            assert!(body.strip_prefix("bedrock_horizon:")
+            assert!(body.strip_prefix("velors:")
                         .is_some_and(|rest| !rest.is_empty()
                             && rest.chars().all(|c|
                                 c.is_ascii_lowercase()
@@ -12064,42 +12064,42 @@ mod decoration_biome_key_row_tests {
         // options; keying by definition spelling must
         // not move it.
         assert_eq!(sorted.ordered_names(8),
-                   vec!["bedrock_horizon:fluid_springs"]);
+                   vec!["velors:fluid_springs"]);
         assert_eq!(ordered9, vec![
-            "bedrock_horizon:giant_mushroom",
-            "bedrock_horizon:trees",
-            "bedrock_horizon:fallen_tree",
-            "bedrock_horizon:vegetation",
-            "bedrock_horizon:sugar_cane",
-            "bedrock_horizon:pale_moss_patch",
-            "bedrock_horizon:eyeblossom",
-            "bedrock_horizon:extra_brown_mushroom",
-            "bedrock_horizon:extra_red_mushroom",
-            "bedrock_horizon:pumpkin",
-            "bedrock_horizon:mangrove_dead_bush",
-            "bedrock_horizon:mesa_dead_bush",
-            "bedrock_horizon:mesa_cactus",
-            "bedrock_horizon:mega_taiga_dead_bush",
-            "bedrock_horizon:forest_rock",
-            "bedrock_horizon:cold_sweet_berry_bush",
-            "bedrock_horizon:bamboo",
-            "bedrock_horizon:jungle_vines",
-            "bedrock_horizon:melon",
-            "bedrock_horizon:ice_patch",
-            "bedrock_horizon:ice_spike",
-            "bedrock_horizon:river_seagrass",
-            "bedrock_horizon:swamp_dead_bush",
-            "bedrock_horizon:waterlily",
-            "bedrock_horizon:mangrove_seagrass",
-            "bedrock_horizon:sweet_berry_bush",
-            "bedrock_horizon:desert_dead_bush",
-            "bedrock_horizon:desert_cactus",
-            "bedrock_horizon:pile_hay",
-            "bedrock_horizon:ocean_seagrass",
-            "bedrock_horizon:iceberg",
-            "bedrock_horizon:coral",
-            "bedrock_horizon:sea_pickle",
-            "bedrock_horizon:kelp"]);
+            "velors:giant_mushroom",
+            "velors:trees",
+            "velors:fallen_tree",
+            "velors:vegetation",
+            "velors:sugar_cane",
+            "velors:pale_moss_patch",
+            "velors:eyeblossom",
+            "velors:extra_brown_mushroom",
+            "velors:extra_red_mushroom",
+            "velors:pumpkin",
+            "velors:mangrove_dead_bush",
+            "velors:mesa_dead_bush",
+            "velors:mesa_cactus",
+            "velors:mega_taiga_dead_bush",
+            "velors:forest_rock",
+            "velors:cold_sweet_berry_bush",
+            "velors:bamboo",
+            "velors:jungle_vines",
+            "velors:melon",
+            "velors:ice_patch",
+            "velors:ice_spike",
+            "velors:river_seagrass",
+            "velors:swamp_dead_bush",
+            "velors:waterlily",
+            "velors:mangrove_seagrass",
+            "velors:sweet_berry_bush",
+            "velors:desert_dead_bush",
+            "velors:desert_cactus",
+            "velors:pile_hay",
+            "velors:ocean_seagrass",
+            "velors:iceberg",
+            "velors:coral",
+            "velors:sea_pickle",
+            "velors:kelp"]);
     }
 
     #[test]
@@ -12135,9 +12135,9 @@ mod decoration_biome_key_row_tests {
         // one feature_sort row (encounter order and
         // reseed indices would silently change).
         let _ = decoration_sorted_rows(&[
-            (1, Vec::new(), vec!["bedrock_horizon:trees"]),
+            (1, Vec::new(), vec!["velors:trees"]),
             (1, Vec::new(),
-             vec!["bedrock_horizon:vegetation"]),
+             vec!["velors:vegetation"]),
         ]);
     }
 
@@ -12148,8 +12148,8 @@ mod decoration_biome_key_row_tests {
         // one body, one run/reseed per biome row.
         let _ = decoration_sorted_rows(&[(
             1,
-            vec!["bedrock_horizon:vegetation"],
-            vec!["bedrock_horizon:vegetation"],
+            vec!["velors:vegetation"],
+            vec!["velors:vegetation"],
         )]);
     }
 
@@ -12168,7 +12168,7 @@ mod decoration_biome_key_row_tests {
         // reseed indices instead of running the body.
         let _ = decoration_sorted_rows(
             &[(1, Vec::new(),
-               vec![" bedrock_horizon:trees"])]);
+               vec![" velors:trees"])]);
     }
 
     #[test]
@@ -12219,7 +12219,7 @@ mod decoration_biome_key_row_tests {
                 let ordered9 = sorted.ordered_names(9);
                 assert_eq!(ordered8,
                     if decoration {
-                        vec!["bedrock_horizon:fluid_springs"]
+                        vec!["velors:fluid_springs"]
                     } else {
                         Vec::new()
                     },
@@ -12245,9 +12245,9 @@ mod decoration_biome_key_row_tests {
                          decoration={decoration} step 9 \
                          golden body {name} in no row");
                     if matches!(*name,
-                        "bedrock_horizon:giant_mushroom"
-                        | "bedrock_horizon:trees"
-                        | "bedrock_horizon:fallen_tree")
+                        "velors:giant_mushroom"
+                        | "velors:trees"
+                        | "velors:fallen_tree")
                     {
                         assert!(trees,
                             "tree body {name} in golden \
@@ -12353,7 +12353,7 @@ fn structure_only_plan()
     PLAN.get_or_init(|| {
         crate::live48::generator_decoration::
             BedrockDecorationPlan::build_flat(
-                horizon_world::worldgen::decoration::
+                velors_world::worldgen::decoration::
                     DecorationBiome(0),
                 vec![Vec::new(); 11],
                 crate::live48::generator_decoration::
@@ -12428,7 +12428,7 @@ fn decoration_plan_state() -> &'static DecorationPlanState {
                 // inside `decoration_sorted_rows`.
                 let (sorted, rows) =
                     decoration_sorted_rows(&table);
-                use horizon_world::worldgen::decoration::DecorationBiome;
+                use velors_world::worldgen::decoration::DecorationBiome;
                 if rows.iter().all(|(_, steps)| steps.iter()
                         .all(|step| step.is_empty())) {
                     None
@@ -12476,8 +12476,8 @@ impl Gen {
     }
 
     /// One tree of `kind` at trunk base (x, y, z) through
-    /// Horizon's tree feature (`features::
-    /// horizon_tree_stamp_cells`): only a placed outcome
+    /// Velors's tree feature (`features::
+    /// velors_tree_stamp_cells`): only a placed outcome
     /// stamps, final cell per position, spacing
     /// reservation reads the returned bool. The local
     /// trunk/foliage placer (tree_config, canopy,
@@ -12493,7 +12493,7 @@ impl Gen {
             overlay, origin, 12, y - 6, y + 32);
         let mut frng = crate::features::LegacyRandom::new(
             rng.next_u32() as i64);
-        match crate::features::horizon_tree_stamp_cells(
+        match crate::features::velors_tree_stamp_cells(
             kind, origin, &mut frng,
             |bx, by, bz| snap.get(&(bx, by, bz)).copied().flatten())
         {
@@ -12513,7 +12513,7 @@ impl Gen {
                 false
             }
             None => {
-                eprintln!("tree kind without Horizon preset: {kind}");
+                eprintln!("tree kind without Velors preset: {kind}");
                 false
             }
         }
@@ -12521,8 +12521,8 @@ impl Gen {
 }
 
 impl Gen {
-    /// One fallen tree (stump + horizontal log) at ground+1,
-    /// via `features::fallen_tree_cells_sampled` (Horizon
+    /// One fallen tree (stump + velorstal log) at ground+1,
+    /// via `features::fallen_tree_cells_sampled` (Velors
     /// order: stump + stump decorator, direction, log_length
     /// sample, gap). Heights are precomputed so the
     /// valid/sturdy closures stay pure: valid = above terrain
@@ -12672,7 +12672,7 @@ impl Gen {
     /// `build_flat` (flat_decoration/flat_lakes toggles,
     /// config keys flat-decoration/flat-lakes, default
     /// off = classic preset; lake roots dispatch to
-    /// the Horizon lake body), structures
+    /// the Velors lake body), structures
     /// through the same per-step hook. Columns are the
     /// flat surface (grass y=3); bodies that read normal
     /// terrain snapshots instead of `cols` remain a
@@ -12686,7 +12686,7 @@ impl Gen {
             BedrockDecorationPlan, BedrockFlatDecoration,
             FeatureSpec,
         };
-        use horizon_world::worldgen::decoration::DecorationBiome;
+        use velors_world::worldgen::decoration::DecorationBiome;
         let mut steps: Vec<Vec<FeatureSpec>> =
             vec![Vec::new(); 11];
         if let Some((_, step8, step9)) =
@@ -12765,7 +12765,7 @@ impl Gen {
             && self.options.structures;
         let seed = self.seed;
         let dispatched = plan.run_with_structures(
-            &mut world, horizon_core::position::ChunkPos::new(cx, cz),
+            &mut world, velors_core::position::ChunkPos::new(cx, cz),
             seed,
             |_world, random, _seed, step| {
                 if structures_on {
@@ -12795,165 +12795,165 @@ impl Gen {
                 let mut rng = PyRandom::new(
                     random.next_long() as u64);
                 match plan.name(feature) {
-                    Some("bedrock_horizon:trees") =>
+                    Some("velors:trees") =>
                         self.decorate_trees(overlay, bounds, cx, cz,
                                             cols, &mut rng,
                                             &mut placed),
-                    Some("bedrock_horizon:fallen_tree") =>
+                    Some("velors:fallen_tree") =>
                         self.decorate_fallen_tree(
                             overlay, bounds, cx, cz, cols,
                             &mut rng, &placed),
-                    Some("bedrock_horizon:giant_mushroom") =>
+                    Some("velors:giant_mushroom") =>
                         self.decorate_giant_mushroom(
                             overlay, bounds, cx, cz, cols,
                             &mut rng),
-                    Some("bedrock_horizon:vegetation") =>
+                    Some("velors:vegetation") =>
                         self.decorate_vegetation(
                             overlay, bounds, cx, cz, cols,
                             &mut rng),
-                    Some("bedrock_horizon:sugar_cane") =>
+                    Some("velors:sugar_cane") =>
                         self.decorate_sugar_cane(
                             overlay, bounds, cx, cz, cols,
                             &mut rng),
-                    Some("bedrock_horizon:extra_brown_mushroom") =>
+                    Some("velors:extra_brown_mushroom") =>
                         self.decorate_extra_mushroom(
                             overlay, bounds, cx, cz, cols,
                             &mut rng, "brown_mushroom",
                             EXTRA_BROWN_MUSHROOM_SCATTER),
-                    Some("bedrock_horizon:extra_red_mushroom") =>
+                    Some("velors:extra_red_mushroom") =>
                         self.decorate_extra_mushroom(
                             overlay, bounds, cx, cz, cols,
                             &mut rng, "red_mushroom",
                             EXTRA_RED_MUSHROOM_SCATTER),
-                    Some("bedrock_horizon:pumpkin") =>
+                    Some("velors:pumpkin") =>
                         self.decorate_pumpkin(
                             overlay, bounds, cx, cz, cols,
                             &mut rng),
-                    Some("bedrock_horizon:sweet_berry_bush") =>
+                    Some("velors:sweet_berry_bush") =>
                         self.decorate_sweet_berry_bush(
                             overlay, bounds, cx, cz, cols,
                             &mut rng, false),
-                    Some("bedrock_horizon:cold_sweet_berry_bush") =>
+                    Some("velors:cold_sweet_berry_bush") =>
                         self.decorate_sweet_berry_bush(
                             overlay, bounds, cx, cz, cols,
                             &mut rng, true),
-                    Some("bedrock_horizon:desert_dead_bush") =>
+                    Some("velors:desert_dead_bush") =>
                         self.decorate_dead_bush(
                             overlay, bounds, cx, cz, cols,
                             &mut rng,
                             DESERT_DEAD_BUSH_ITERATIONS,
                             desert_dead_bush_biome),
-                    Some("bedrock_horizon:mesa_dead_bush") =>
+                    Some("velors:mesa_dead_bush") =>
                         self.decorate_dead_bush(
                             overlay, bounds, cx, cz, cols,
                             &mut rng,
                             MESA_DEAD_BUSH_ITERATIONS,
                             mesa_dead_bush_biome),
-                    Some("bedrock_horizon:swamp_dead_bush") =>
+                    Some("velors:swamp_dead_bush") =>
                         self.decorate_dead_bush(
                             overlay, bounds, cx, cz, cols,
                             &mut rng,
                             SWAMP_DEAD_BUSH_ITERATIONS,
                             swamp_dead_bush_biome),
-                    Some("bedrock_horizon:mega_taiga_dead_bush") =>
+                    Some("velors:mega_taiga_dead_bush") =>
                         self.decorate_dead_bush(
                             overlay, bounds, cx, cz, cols,
                             &mut rng,
                             MEGA_TAIGA_DEAD_BUSH_ITERATIONS,
                             mega_taiga_dead_bush_biome),
-                    Some("bedrock_horizon:mangrove_dead_bush") =>
+                    Some("velors:mangrove_dead_bush") =>
                         self.decorate_dead_bush(
                             overlay, bounds, cx, cz, cols,
                             &mut rng,
                             MANGROVE_DEAD_BUSH_ITERATIONS,
                             mangrove_dead_bush_biome),
-                    Some("bedrock_horizon:desert_cactus") =>
+                    Some("velors:desert_cactus") =>
                         self.decorate_cactus(
                             overlay, bounds, cx, cz, cols,
                             &mut rng,
                             DESERT_CACTUS_ITERATIONS,
                             desert_cactus_biome),
-                    Some("bedrock_horizon:mesa_cactus") =>
+                    Some("velors:mesa_cactus") =>
                         self.decorate_cactus(
                             overlay, bounds, cx, cz, cols,
                             &mut rng,
                             MESA_CACTUS_ITERATIONS,
                             mesa_cactus_biome),
-                    Some("bedrock_horizon:waterlily") =>
+                    Some("velors:waterlily") =>
                         self.decorate_waterlily(
                             overlay, bounds, cx, cz, cols,
                             &mut rng),
-                    Some("bedrock_horizon:river_seagrass") =>
+                    Some("velors:river_seagrass") =>
                         self.decorate_seagrass(
                             overlay, bounds, cx, cz, cols,
                             &mut rng,
                             RIVER_SEAGRASS_ITERATIONS,
                             river_seagrass_biome),
-                    Some("bedrock_horizon:ocean_seagrass") =>
+                    Some("velors:ocean_seagrass") =>
                         self.decorate_seagrass(
                             overlay, bounds, cx, cz, cols,
                             &mut rng,
                             OCEAN_SEAGRASS_ITERATIONS,
                             ocean_seagrass_biome),
-                    Some("bedrock_horizon:mangrove_seagrass") =>
+                    Some("velors:mangrove_seagrass") =>
                         self.decorate_seagrass(
                             overlay, bounds, cx, cz, cols,
                             &mut rng,
                             MANGROVE_SEAGRASS_ITERATIONS,
                             mangrove_seagrass_biome),
-                    Some("bedrock_horizon:coral") =>
+                    Some("velors:coral") =>
                         self.decorate_coral(
                             overlay, bounds, cx, cz, cols,
                             &mut rng),
-                    Some("bedrock_horizon:sea_pickle") =>
+                    Some("velors:sea_pickle") =>
                         self.decorate_sea_pickle(
                             overlay, bounds, cx, cz, cols,
                             &mut rng),
-                    Some("bedrock_horizon:kelp") =>
+                    Some("velors:kelp") =>
                         self.decorate_kelp(
                             overlay, bounds, cx, cz, cols,
                             &mut rng),
-                    Some("bedrock_horizon:pale_moss_patch") =>
+                    Some("velors:pale_moss_patch") =>
                         self.decorate_pale_moss_patch(
                             overlay, bounds, cx, cz, cols,
                             &mut rng),
-                    Some("bedrock_horizon:eyeblossom") =>
+                    Some("velors:eyeblossom") =>
                         self.decorate_eyeblossom(
                             overlay, bounds, cx, cz, cols,
                             &mut rng),
-                    Some("bedrock_horizon:pile_hay") =>
+                    Some("velors:pile_hay") =>
                         self.decorate_pile_hay(
                             overlay, bounds, cx, cz, cols,
                             &mut rng),
-                    Some("bedrock_horizon:bamboo") =>
+                    Some("velors:bamboo") =>
                         self.decorate_bamboo(
                             overlay, bounds, cx, cz, cols,
                             &mut rng),
-                    Some("bedrock_horizon:jungle_vines") =>
+                    Some("velors:jungle_vines") =>
                         self.decorate_jungle_vines(
                             overlay, bounds, cx, cz, cols,
                             &mut rng),
-                    Some("bedrock_horizon:melon") =>
+                    Some("velors:melon") =>
                         self.decorate_melon(
                             overlay, bounds, cx, cz, cols,
                             &mut rng),
-                    Some("bedrock_horizon:fluid_springs") =>
+                    Some("velors:fluid_springs") =>
                         self.decorate_fluid_springs(
                             overlay, bounds, cx, cz, cols,
                             &mut rng),
-                    Some("bedrock_horizon:ice_patch") =>
+                    Some("velors:ice_patch") =>
                         self.decorate_ice_patch(
                             overlay, bounds, cx, cz, cols,
                             &mut rng),
-                    Some("bedrock_horizon:ice_spike") =>
+                    Some("velors:ice_spike") =>
                         self.decorate_ice_spike(
                             overlay, bounds, cx, cz, cols,
                             &mut rng),
-                    Some("bedrock_horizon:iceberg") =>
+                    Some("velors:iceberg") =>
                         self.decorate_iceberg(
                             overlay, bounds, cx, cz, cols,
                             &mut rng, &mut iceberg_guard),
-                    Some("bedrock_horizon:forest_rock") =>
+                    Some("velors:forest_rock") =>
                         self.decorate_forest_rock(
                             overlay, bounds, cx, cz, cols,
                             &mut rng),
@@ -12988,7 +12988,7 @@ impl Gen {
     }
 
     /// Flat lava-lake body (vanilla flat `lakes` roots):
-    /// Horizon's lake feature via `horizon_lake_cells`,
+    /// Velors's lake feature via `velors_lake_cells`,
     /// the same body the cave trio stamps. Placement is
     /// the documented-default lava-lake chain already
     /// used underground (rarity 1/32, in-square, uniform
@@ -13013,7 +13013,7 @@ impl Gen {
             crate::features::placement_height_uniform(y.0, y.1),
         ];
         for origin in placed_positions(&modifiers, cx, cz, &mut frng) {
-            let outcome = crate::features::horizon_lake_cells(
+            let outcome = crate::features::velors_lake_cells(
                 "lava", origin, false, &mut frng,
                 |x, y, z| {
                     if let Some(short) = overlay_short(overlay, x, y, z) {
@@ -13065,7 +13065,7 @@ impl Gen {
             && rng.random() < 0.1 {
             attempts += 1;
         }
-        // Tree positions: Horizon count + in_square chain
+        // Tree positions: Velors count + in_square chain
         // (tree_placement_modifiers) on a LegacyRandom seeded
         // from the decoration plan's per-feature random (the
         // plan is the single reseed owner); trunks may sit
@@ -13076,7 +13076,7 @@ impl Gen {
         let mut tree_rng = crate::features::LegacyRandom::new(
             rng.next_u32() as i64);
         let tree_modifiers = crate::features::tree_placement_modifiers(
-            Some(horizon_world::worldgen::value_provider::
+            Some(velors_world::worldgen::value_provider::
                 IntProvider::Constant(attempts)), None);
         for (x, _y, z) in placed_positions(
             &tree_modifiers, cx, cz, &mut tree_rng)
@@ -13209,7 +13209,7 @@ impl Gen {
                     continue;
                 }
                 let (x, z) = (cx * 16 + lx, cz * 16 + lz);
-                // Horizon HugeMushroomFeature body; attempt
+                // Velors HugeMushroomFeature body; attempt
                 // count/position gates unchanged.
                 let origin = (x, height + 1, z);
                 let snap = self.feature_snapshot(
@@ -13222,7 +13222,7 @@ impl Gen {
                 let mut frng = crate::features::LegacyRandom::new(
                     rng.next_u32() as i64);
                 let outcome =
-                    crate::features::horizon_huge_mushroom_cells(
+                    crate::features::velors_huge_mushroom_cells(
                         rng.random() < 0.5, origin, &mut frng,
                         |bx, by, bz| snap.get(&(bx, by, bz))
                             .copied().flatten());
@@ -13241,7 +13241,7 @@ impl Gen {
             .map(|c| veg_attempts(c.biome) as f64)
             .fold(0.0, f64::max);
         let veg_count = veg_max.ceil() as i32;
-        // Vegetation positions: Horizon count + in_square
+        // Vegetation positions: Velors count + in_square
         // chain on its own LegacyRandom stream (wave 3).
         let mut veg_rng = crate::features::LegacyRandom::new(
             rng.next_u32() as i64);
@@ -13477,7 +13477,7 @@ impl Gen {
         }
     }
 
-    /// The chunk's one Horizon carving mask, shared by
+    /// The chunk's one Velors carving mask, shared by
     /// the underground pass (which applies it) and the
     /// forest-rock ground lookup (which reads carved
     /// column runs from it): the first pass to ask
@@ -13487,7 +13487,7 @@ impl Gen {
     /// sites, so a caves-off chunk or a forest-rock
     /// rarity/biome miss still generates nothing.
     /// Pure in `(seed, cx, cz)`: the mask streams are
-    /// seeded inside `horizon_carving_mask`, so
+    /// seeded inside `velors_carving_mask`, so
     /// generating once and reusing it draws nothing
     /// from any underground/decoration RNG stream and
     /// the mask is identical whichever pass asked
@@ -13501,7 +13501,7 @@ impl Gen {
     /// it clears before inserting, so a later ask may
     /// regenerate (identical mask, failure re-logged).
     fn carving_mask(&mut self, cx: i32, cz: i32)
-        -> Option<Arc<horizon_core::carving::CarvingMask>>
+        -> Option<Arc<velors_core::carving::CarvingMask>>
     {
         if let Some(cached) =
             self.carving_mask_cache.get(&(cx, cz))
@@ -13509,13 +13509,13 @@ impl Gen {
             return cached.clone();
         }
         let generated =
-            match crate::live48::cave::horizon_carving_mask(
+            match crate::live48::cave::velors_carving_mask(
                 self.seed, (cx, cz))
             {
                 Ok(mask) => Some(Arc::new(mask)),
                 Err(e) => {
                     eprintln!(
-                        "carving: horizon_carving_mask \
+                        "carving: velors_carving_mask \
                          failed chunk {cx},{cz}: {e:?}; \
                          carving nothing (shared \
                          underground/forest_rock mask)");
@@ -13634,7 +13634,7 @@ impl Gen {
         // Carved Ys of the landed column, built
         // here because the decoration pass has
         // no carved set in scope: the shared
-        // Horizon carving mask underground
+        // Velors carving mask underground
         // applies (same cached `Arc`, see
         // `carving_mask`) plus density-cave
         // air at/below the column height, both
@@ -13692,7 +13692,7 @@ impl Gen {
     }
 
     /// Forest rock (BH forest-rock plan lane): live48
-    /// block_blob's Horizon `BlockBlobFeature` attempt
+    /// block_blob's Velors `BlockBlobFeature` attempt
     /// in its own decoration-plan slot (was the tail of
     /// `decorate_vegetation`, drawing from vegetation's
     /// stream; now plan-reseeded like every step-9
@@ -13932,7 +13932,7 @@ mod forest_rock_mask_cache_tests {
         // Equivalence + sharing pin for the `Gen`
         // carving-mask cache: the cached mask is
         // column-for-column the direct
-        // `horizon_carving_mask` output, a repeat ask
+        // `velors_carving_mask` output, a repeat ask
         // (the forest-rock ask after underground, or
         // vice versa) returns the very same `Arc`
         // rather than regenerating, and a different
@@ -13943,7 +13943,7 @@ mod forest_rock_mask_cache_tests {
         let cached = gen.carving_mask(0, 0)
             .expect("mask generation succeeds");
         let direct = crate::live48::cave::
-            horizon_carving_mask(42, (0, 0))
+            velors_carving_mask(42, (0, 0))
             .expect("mask generation succeeds");
         assert_eq!(cached.min_y(), direct.min_y());
         assert_eq!(cached.max_y(), direct.max_y());
@@ -14087,7 +14087,7 @@ mod forest_rock_mask_cache_tests {
         let col = Column { height: 70,
                            biome: BIOME_PLAINS, };
         let seeded_mask = || {
-            let mut mask = horizon_core::carving::
+            let mut mask = velors_core::carving::
                 CarvingMask::new(MIN_Y, MAX_Y)
                 .expect("mask bounds");
             for y in [69, 70] {
@@ -14152,7 +14152,7 @@ mod forest_rock_mask_cache_tests {
     /// real 17x17-origin masks.
     fn fill_carving_cache(
         gen: &mut Gen,
-        mask: &Arc<horizon_core::carving::CarvingMask>,
+        mask: &Arc<velors_core::carving::CarvingMask>,
         target: usize,
     ) {
         let mut i = 0;
@@ -14313,7 +14313,7 @@ mod forest_rock_mask_cache_tests {
         let mut gen = Gen::new(42);
         gen.carving_mask_cache.insert((7, 7), None);
         let direct = crate::live48::cave::
-            horizon_carving_mask(42, (7, 7))
+            velors_carving_mask(42, (7, 7))
             .expect("direct generation succeeds");
         for _ in 0..3 {
             assert!(gen.carving_mask(7, 7).is_none(),
@@ -14390,13 +14390,13 @@ mod forest_rock_mask_cache_tests {
             b.find(needle).expect(needle)
         };
         // Shared cache, 512 bound, clear-before-insert.
-        assert_eq!(count(mask, "horizon_carving_mask("), 1);
+        assert_eq!(count(mask, "velors_carving_mask("), 1);
         assert_eq!(count(mask, ".get(&(cx, cz))"), 1);
         assert_eq!(count(mask, ">= 512"), 1);
         assert_eq!(
             count(mask, "carving_mask_cache.clear()"), 1);
         assert!(pos(mask, ".get(&(cx, cz))")
-            < pos(mask, "horizon_carving_mask("),
+            < pos(mask, "velors_carving_mask("),
             "cache lookup must precede generation");
         assert!(pos(mask, ">= 512")
             < pos(mask, "carving_mask_cache.clear()"));
@@ -14406,8 +14406,8 @@ mod forest_rock_mask_cache_tests {
         // No duplicate mask in the forest-rock path:
         // ground reads the shared accessor (lazy, so
         // decorate itself asks for nothing).
-        assert_eq!(count(ground, "horizon_carving_mask"), 0);
-        assert_eq!(count(decorate, "horizon_carving_mask"), 0);
+        assert_eq!(count(ground, "velors_carving_mask"), 0);
+        assert_eq!(count(decorate, "velors_carving_mask"), 0);
         assert_eq!(count(ground, concat!(
             "self.carving_mask", "(cx, cz)")), 1);
         assert_eq!(count(decorate, concat!(
@@ -14436,7 +14436,7 @@ impl Gen {
     /// in its own decoration-plan slot (plan-reseeded
     /// like every step-9 body; rates/provenance at
     /// `EXTRA_BROWN_MUSHROOM_SCATTER`). The stamp is
-    /// Horizon's `SimpleBlockFeature` via
+    /// Velors's `SimpleBlockFeature` via
     /// `put_simple_block` — the BDS body is a
     /// `single_block_feature` with survivability +
     /// placement enforcement and `may_replace` air
@@ -14515,7 +14515,7 @@ impl Gen {
     /// stamps at its heightmap — this file's
     /// first-air reading (`col.height + 1`, the
     /// bamboo/extra-mushroom convention) — through
-    /// Horizon's `SimpleBlockFeature` via
+    /// Velors's `SimpleBlockFeature` via
     /// `put_simple_block`, as `closed_eyeblossom`
     /// (the terminal body has no JSON in-repo; open
     /// by night is the block tick's transform, not a
@@ -14573,7 +14573,7 @@ impl Gen {
     /// feature, one attempt per dispatched chunk in
     /// its own decoration-plan slot (plan-reseeded
     /// like every step-9 body; rates/provenance at
-    /// `PUMPKIN_SCATTER`). The stamp is Horizon's
+    /// `PUMPKIN_SCATTER`). The stamp is Velors's
     /// `SimpleBlockFeature` via `put_simple_block`
     /// — the terminal `pumpkin_feature` body has no
     /// JSON in-repo, so the single block is the
@@ -14649,7 +14649,7 @@ impl Gen {
     /// `COLD_SWEET_BERRY_SCATTER`). `cold`
     /// selects the rule: snowy-taiga rows with
     /// the 1/12 scatter, plain taiga rows
-    /// without. The stamp is Horizon's
+    /// without. The stamp is Velors's
     /// `SimpleBlockFeature` via
     /// `put_simple_block` — the terminal
     /// `sweet_berry_bush_feature` body has no
@@ -14743,7 +14743,7 @@ impl Gen {
     /// body; rates/provenance at
     /// `MANGROVE_DEAD_BUSH_ITERATIONS`).
     /// `iterations` + `biome_ok` select the
-    /// rule. The stamp is Horizon's
+    /// rule. The stamp is Velors's
     /// `SimpleBlockFeature` via
     /// `put_simple_block` — the terminal
     /// `dead_bush_feature` body has no JSON
@@ -15140,15 +15140,15 @@ impl Gen {
     /// (plan-reseeded like every
     /// step-9 body; rates/provenance
     /// at `KELP_SCATTER`). The stamp
-    /// is Horizon's coral tree/claw
-    /// (`horizon_coral_cells`, tree or
+    /// is Velors's coral tree/claw
+    /// (`velors_coral_cells`, tree or
     /// claw by coin flip — the body
     /// the deleted vegetation arm
     /// already ran) over the
     /// heightfield snapshot — the
     /// terminal `coral_feature` body
     /// has no JSON in-repo, so the
-    /// Horizon body is the stated
+    /// Velors body is the stated
     /// mapping (seagrass precedent).
     /// The attempt y is the rule's
     /// `query.above_top_solid` read as
@@ -15201,7 +15201,7 @@ impl Gen {
                 col.height + crate::live48::vegetation::
                     CORAL_SNAPSHOT_TOP);
             let outcome =
-                crate::features::horizon_coral_cells(
+                crate::features::velors_coral_cells(
                     rng.random() < 0.5, origin,
                     &mut frng,
                     |bx, by, bz| snap
@@ -15289,7 +15289,7 @@ impl Gen {
     /// step-9 body; rates/provenance
     /// at `KELP_SCATTER`). The stamp
     /// is the live48 block-column kelp
-    /// preset (`kelp_cells`, Horizon
+    /// preset (`kelp_cells`, Velors
     /// BlockColumnFeature walk +
     /// obstruction scan, sea-level
     /// clip head-only — the body the
@@ -15369,12 +15369,12 @@ impl Gen {
     /// every step-9 body; rates/provenance at
     /// `MELON_ITERATIONS`). The whole attempt is
     /// live48 block_pile's
-    /// `horizon_melon_pile_attempt_heightmap_surface`:
+    /// `velors_melon_pile_attempt_heightmap_surface`:
     /// it draws the origin (BDS extent [0, 16] on
     /// x/z, offset 16 spilling into the neighbour
     /// column, y over [0, 2*heightmap]), consults
     /// the jungle-tag gate at the drawn column
-    /// before any pile RNG, then runs Horizon's
+    /// before any pile RNG, then runs Velors's
     /// melon pile over the heightmap-surface
     /// reader. No invented terrain: the surface
     /// reader answers only each column's real
@@ -15392,7 +15392,7 @@ impl Gen {
     /// are deleted. No invented gates either:
     /// the rule has no y == surface condition and
     /// no soil list, so neither is checked;
-    /// Horizon's air/sturdy check (plus the
+    /// Velors's air/sturdy check (plus the
     /// dirt-path coin flip) over the real surface
     /// top is the only support safety, at the
     /// origin and at every spill cell alike, and
@@ -15451,7 +15451,7 @@ impl Gen {
         }
         for _ in 0..MELON_ITERATIONS {
             let attempt = crate::live48::block_pile::
-                horizon_melon_pile_attempt_heightmap_surface(
+                velors_melon_pile_attempt_heightmap_surface(
                     cx, cz, &mut frng,
                     |px, pz| surfaces.get(&(px, pz)).copied(),
                     |px, _py, pz| biomes.get(&(px, pz))
@@ -15521,7 +15521,7 @@ impl Gen {
                         std::sync::Once::new();
                     LOGGED.call_once(|| {
                         eprintln!(
-                            "horizon melon pile: {e} \
+                            "velors melon pile: {e} \
                              (further melon errors \
                              suppressed this process)");
                     });
@@ -15688,7 +15688,7 @@ impl Gen {
                     |(biome, _step8, step9)| {
                         *biome == col.biome
                             && step9.contains(
-                                &"bedrock_horizon:sugar_cane")
+                                &"velors:sugar_cane")
                     });
                 // Real neighbour names AT `soil_y`, never
                 // a height proxy: an overlay cell stamped
@@ -16111,7 +16111,7 @@ impl Gen {
     }
 
     /// `pale_moss_patch` attempt site (vegetation
-    /// lane 2): Horizon's `VegetationPatchFeature`
+    /// lane 2): Velors's `VegetationPatchFeature`
     /// (pale ground, pale-moss-carpet vegetation) via
     /// `features::decoration_moss_patch_attempts`,
     /// count + in_square + height_range in vanilla
@@ -16156,7 +16156,7 @@ impl Gen {
     }
 
     /// `pile_hay` attempt site: one rarity/in_square
-    /// attempt per chunk through Horizon's
+    /// attempt per chunk through Velors's
     /// BlockPileFeature (`features::
     /// decoration_hay_pile_attempt`), column gate =
     /// plains/sunflower-plains biome (the plan's 3x3
@@ -16202,7 +16202,7 @@ impl Gen {
     /// for the dense bamboo formula, supplied at the
     /// live48 `bamboo_noise_cell` of the chunk origin.
     /// Bedrock's exact Perlin-simplex function/seed is
-    /// not in-repo, so this feeds Horizon's seeded
+    /// not in-repo, so this feeds Velors's seeded
     /// surface NormalNoise sampled at the cell centre
     /// (live48 `dense_bamboo_substitute_sample_centre`,
     /// the single owner of the centre formula; the
@@ -16297,7 +16297,7 @@ impl Gen {
     /// landing on its own arm in the neighbour chunk
     /// places there — the full iteration count still
     /// runs, as the rule's distribution does. The
-    /// body is live48 `horizon_bamboo_place` directly
+    /// body is live48 `velors_bamboo_place` directly
     /// (the features wrapper hid the `BambooOutcome`
     /// this stamp needs); its `stamp_report` splits
     /// final cells in-chunk vs spill and BOTH
@@ -16314,11 +16314,11 @@ impl Gen {
     /// never clamped to 15), then sparse y (its
     /// extent needs the landed column's heightmap;
     /// drawn before the biome filter, distribution
-    /// before conditions), then Horizon's
+    /// before conditions), then Velors's
     /// `BambooFeature` body immediately — draw/place
     /// interleaved, origins not deduplicated, a
     /// failed air/survival gate consumes no body
-    /// draws (Horizon gates before its first draw).
+    /// draws (Velors gates before its first draw).
     /// No local soil/shore/slope gate: vanilla
     /// attempts regardless and lets the body's own
     /// air-origin + plantable-soil survival gates
@@ -16360,7 +16360,7 @@ impl Gen {
     /// `bamboo_neighbour_overlay_invisible`:
     /// every overlay read here -- the surface
     /// scan, the podzol-disc surfaces and the
-    /// `horizon_bamboo_place` reader -- consults
+    /// `velors_bamboo_place` reader -- consults
     /// THIS chunk's decoration overlay only, so
     /// canopy overhang or a spill stalk stamped
     /// by a neighbour chunk's decoration pass
@@ -16395,7 +16395,7 @@ impl Gen {
             bamboo_arm_present_in_attempt_footprint,
             bamboo_attempt_column, bamboo_density_contract,
             bamboo_heightmap_scan_readings,
-            bamboo_sparse_y_extent, horizon_bamboo_place,
+            bamboo_sparse_y_extent, velors_bamboo_place,
             BambooAttemptY, BambooDensity,
             BambooStampReport, BAMBOO_ATTEMPT_OFFSET_MAX,
             BAMBOO_ATTEMPT_OFFSET_MIN,
@@ -16563,7 +16563,7 @@ impl Gen {
                 // features `validate_feature_origin`
                 // (the local mirror is deleted).
                 // Reject before the disc prebind and
-                // `horizon_bamboo_place`, consuming
+                // `velors_bamboo_place`, consuming
                 // no body draws, exactly as the
                 // wrapper's error path does.
                 if crate::features::validate_feature_origin(
@@ -16637,7 +16637,7 @@ impl Gen {
                             .podzol_surface_y;
                     }
                 }
-                let outcome = horizon_bamboo_place(
+                let outcome = velors_bamboo_place(
                         contract.podzol_probability,
                         (x, y, z), &mut frng,
                         |bx, by, bz| {
@@ -16726,7 +16726,7 @@ impl Gen {
     /// `jungle_vines_output` was missing — the
     /// transcribed BDS jungle row (50 iterations,
     /// features.rs `VINES_JUNGLE_*`) through the same
-    /// count/in_square chain and Horizon
+    /// count/in_square chain and Velors
     /// `VinesFeature` probe as the live lush-cave
     /// row, stamped single-face through the same
     /// `stamp_vine_placements` (Bedrock
@@ -16817,7 +16817,7 @@ impl Gen {
     /// case, and `generate`'s prune drops queue
     /// entries a later pass overwrote or a neighbour
     /// chunk's decoration recorded. Attempts are
-    /// Horizon's count + in_square + height_range
+    /// Velors's count + in_square + height_range
     /// chain (`placed_positions`, vanilla order) at
     /// the documented defaults `SPRING_WATER_*` /
     /// `SPRING_LAVA_*` on one stream (water first) —
@@ -17043,7 +17043,7 @@ impl Gen {
                           bounds: Bounds, cx: i32, cz: i32,
                           cols: &[Column; 256],
                           rng: &mut PyRandom) {
-        // live48 spike (Horizon SpikeFeature) under the BDS
+        // live48 spike (Velors SpikeFeature) under the BDS
         // ice_spike rule: exactly 3 attempts, draw/place
         // interleaved on ONE LegacyRandom seeded from the
         // plan-reseeded rng (the plan is the single reseed
@@ -17126,20 +17126,20 @@ impl Gen {
     }
 
     /// `iceberg` placed-feature body (BH iceberg lane):
-    /// Horizon's own `IcebergFeature::place` via live48
+    /// Velors's own `IcebergFeature::place` via live48
     /// `iceberg_cells`, scheduled by the decoration plan
     /// for frozen/deep-frozen ocean (3x3 selection can
     /// dispatch it for a chunk with no such column; the
     /// landed-column biome filter then rejects).
     /// Chain, in placed-feature order on the plan-
     /// reseeded stream: rarity_filter (Bedrock contract
-    /// chance 1/8) -> in_square, both Horizon
+    /// chance 1/8) -> in_square, both Velors
     /// `FeaturePlacer` modifiers via `placed_positions`;
     /// biome filter on the landed column; conditional
-    /// blue share 1/100; Horizon body at sea level
+    /// blue share 1/100; Velors body at sea level
     /// (origin y is overwritten with `SEA_LEVEL` by the
     /// body, vanilla). Rates/ellipse params and their
-    /// Bedrock-vs-Horizon honesty live at
+    /// Bedrock-vs-Velors honesty live at
     /// `ICEBERG_SNAPSHOT_RADIUS`; the contract is read
     /// and validated here, never re-typed, so a drifted
     /// contract stamps nothing and says so.
@@ -17203,7 +17203,7 @@ impl Gen {
         }
         let mut frng = crate::features::LegacyRandom::new(
             rng.next_u32() as i64);
-        // rarity_filter -> in_square (Horizon placer).
+        // rarity_filter -> in_square (Velors placer).
         let modifiers = [
             crate::features::placement_rarity(
                 attempt.chance_denominator as i32),
@@ -17553,7 +17553,7 @@ impl Gen {
 }
 
 /// Rigid pieces + jigsaw junctions for one chunk's
-/// beardifier, as Horizon's `Beardifier` consumes them.
+/// beardifier, as Velors's `Beardifier` consumes them.
 /// The structures lane should return a start's real rigid
 /// pieces (projection rigid, true ground-level delta) and
 /// junctions here once builders expose them; until then
@@ -17566,7 +17566,7 @@ pub struct BeardifierPieces {
 }
 
 impl BeardifierPieces {
-    /// Structural equality (Horizon's piece/junction types
+    /// Structural equality (Velors's piece/junction types
     /// carry no `PartialEq`): same pieces in the same order
     /// — order matters, the beardifier sums in list order.
     fn same_pieces(&self, other: &BeardifierPieces) -> bool {
@@ -17587,7 +17587,7 @@ impl BeardifierPieces {
                 })
     }
 
-    /// Bind as a Horizon beardifier; `affected` covers the
+    /// Bind as a Velors beardifier; `affected` covers the
     /// pieces/junctions grown by the 12-block beard radius.
     /// Empty pieces+junctions is the empty beardifier
     /// (`None`, correctly 0.0 everywhere).
@@ -17693,7 +17693,7 @@ pub struct ChunkData {
 
 impl ChunkData {
     /// The volume both authorities agree on: live48
-    /// settings' overworld column clamped (Horizon
+    /// settings' overworld column clamped (Velors
     /// `clamp_to_height` execution, integrator lane)
     /// to live48 feature_region's bridge accessor.
     /// Today both are -64/384, so the intersection is
@@ -17721,7 +17721,7 @@ impl ChunkData {
         }
         let column = crate::live48::settings::OVERWORLD;
         let sub = column.subchunk_offset(y).unwrap_or(0);
-        // Quart indices via horizon-core biome owner
+        // Quart indices via velors-core biome owner
         // (biome_params::quart_from_block), no local /4.
         let lyq = crate::biome_params::quart_from_block(
             column.local_y(y).unwrap_or(0)) as usize;
@@ -17810,7 +17810,7 @@ impl ChunkData {
     }
 }
 
-/// Lay a Horizon chunk shaper (`horizon_core::chunk_shape`)
+/// Lay a Velors chunk shaper (`velors_core::chunk_shape`)
 /// over a finished Bedrock chunk: the one applier every
 /// shaper goes through (mod hook and flat/void presets
 /// alike). Clipping is chunk_shape's one rule
@@ -17822,13 +17822,13 @@ impl ChunkData {
 /// surface. `top_y` rises through `ChunkData::set_block`.
 pub(crate) fn apply_chunk_shaper(
     chunk: &mut ChunkData,
-    shaper: &dyn horizon_core::chunk_shape::ChunkShaper,
+    shaper: &dyn velors_core::chunk_shape::ChunkShaper,
     floor: i32, height: i32,
     resolve: &mut dyn FnMut(&str) -> Option<i32>,
 ) {
     let (cx, cz) = (chunk.cx, chunk.cz);
     let mut runs = Vec::new();
-    horizon_core::chunk_shape::for_each_clipped_run(
+    velors_core::chunk_shape::for_each_clipped_run(
         shaper, cx, cz, floor, height, &mut |run, ys| {
             runs.push((run.x, run.z, ys, run.block.to_string(),
                        run.is_air()));
@@ -17869,7 +17869,7 @@ impl Gen {
     /// the exact staged surface instead of the
     /// surface-profile second authority. Base fill:
     /// caves on, live48::terrain::fill_into runs
-    /// Horizon's fill_noise (aquifer, WG heightmaps,
+    /// Velors's fill_noise (aquifer, WG heightmaps,
     /// fluid marks) on the fresh staged chunk; caves
     /// off, fill_into_no_caves runs the same fill over
     /// the caves-off density root with a sea-level
@@ -17941,7 +17941,7 @@ impl Gen {
                 &mut staged, cx, cz, &density_grid, terrain_ids)
         };
         if let Err(e) = fill_result {
-            eprintln!("terrain: Horizon noise fill failed \
+            eprintln!("terrain: Velors noise fill failed \
                        chunk {cx},{cz}: {e:?}; discarding \
                        partial chunk, no-caves fill retry");
             staged = stage::new_overworld_chunk(cx, cz)
@@ -17964,7 +17964,7 @@ impl Gen {
         }
         let density = self.density.clone();
         let mut sampler_context =
-            horizon_core::density::SamplerContext::default();
+            velors_core::density::SamplerContext::default();
         let walk_rule = std::mem::replace(
             &mut self.surface_walk_rule,
             stage::MaterialRule::Sequence(Vec::new()));
@@ -18026,7 +18026,7 @@ impl Gen {
             // silently substituted plains chunk. Void and
             // generation-disabled chunks do not consult
             // the value (plains, as always).
-            let shaper = horizon_world::worldgen::
+            let shaper = velors_world::worldgen::
                 chunk_shaper::bedrock_overworld_chunk_shaper(
                     self.seed);
             return self
@@ -18068,7 +18068,7 @@ impl Gen {
             Box::new([None; 1536]);
         let mut top_y = SEA_LEVEL;
         // live48 material_stage is the surface authority for
-        // the chunk fill (BH wiring lane): fill a Horizon
+        // the chunk fill (BH wiring lane): fill a Velors
         // TerrainChunk with ONLY the noise/aquifer result
         // (live48::terrain::fill_into in staged_chunk when
         // caves are on; fill_into_no_caves when off —
@@ -18173,7 +18173,7 @@ impl Gen {
                     heights, biomes, cave_quarts, top_y };
         self.place_blue_ice(&mut chunk);
         // Vanilla freeze_top_layer via live48::snow_freeze
-        // (Horizon SnowAndFreezeFeature; local walk deleted).
+        // (Velors SnowAndFreezeFeature; local walk deleted).
         crate::live48::snow_freeze::freeze_top_layer(&mut chunk);
         self.validate_chunk_features(&mut chunk);
         // Final pass (features worker): stricter superset of the
@@ -18181,14 +18181,14 @@ impl Gen {
         // plants, unsupported hanging/adjacent features left by
         // decoration + structures are removed before encoding.
         crate::features::fix_chunk(&mut chunk);
-        // Horizon chunk shaper (chunk_shape lane): the
+        // Velors chunk shaper (chunk_shape lane): the
         // level's shaper lays over the finished chunk last,
         // before it is lit, saved or sent, and before the
         // prunes below so they judge the shaped cells.
         // Vanilla's hook returns None (no change); a mod
         // shaper's runs are clipped/applied by
         // `apply_chunk_shaper`, unknown blocks skipped.
-        if let Some(shaper) = horizon_world::worldgen::
+        if let Some(shaper) = velors_world::worldgen::
             chunk_shaper::bedrock_overworld_chunk_shaper(self.seed)
         {
             self.shape_chunk(&mut chunk, &*shaper);
@@ -18314,7 +18314,7 @@ impl Gen {
         chunk
     }
 
-    /// live48 blue_ice (Horizon BlueIceFeature) on the
+    /// live48 blue_ice (Velors BlueIceFeature) on the
     /// assembled chunk, after the material_stage walk +
     /// overlay merge so the packed-ice seeding neighbour
     /// the frozen-ocean extension stamped is actually
@@ -18347,7 +18347,7 @@ impl Gen {
     /// seeded stride order starting at the anchor
     /// (`blue_ice_candidate_origins`); the first
     /// candidate passing the mixed-biome gate AND
-    /// Horizon's own seeding gates (water at/below,
+    /// Velors's own seeding gates (water at/below,
     /// packed-ice neighbour, down excluded —
     /// `blue_ice_origin_seeded`) under the canonical
     /// classify (origin chunk's decoration overlay
@@ -18529,7 +18529,7 @@ impl Gen {
             // `biome_at`, so the verdict is a pure
             // function of (seed, candidate); this is
             // the one biome gate, one owner) and
-            // Horizon's seeding gates
+            // Velors's seeding gates
             // (`blue_ice_origin_seeded`). The cheap
             // origin-column frozen check runs first so
             // non-frozen candidates skip the 5x5.
@@ -18760,7 +18760,7 @@ impl Gen {
             // frozen-ocean iceberg extension stamps
             // above the profile height, not only at
             // it -- is not spilled (origin
-            // exempt only: Horizon overwrites it
+            // exempt only: Velors overwrites it
             // unconditionally), preserving the
             // no-destructive-overwrite rule where the
             // target overlay / surface is known. The
@@ -18788,7 +18788,7 @@ impl Gen {
                 for pos in spill {
                     // Origin exempt only, single-owned
                     // by live48's kept verdict below
-                    // (Horizon overwrites the origin
+                    // (Velors overwrites the origin
                     // unconditionally): no local origin
                     // bypass duplicates it. Every spill
                     // cell is checked against the target
@@ -18835,7 +18835,7 @@ impl Gen {
 /// this chunk. Origin + RNG stream are pure functions of
 /// (seed, origin chunk): the home attempt is bit-for-bit
 /// the pre-replay attempt (same `seed_mix` stream, lx
-/// drawn before lz, stream handed to Horizon positioned
+/// drawn before lz, stream handed to Velors positioned
 /// right after the origin draw), and a border origin
 /// replays with exactly the stream its home chunk used.
 /// Overflow fail-closed: a neighbour chunk coordinate
@@ -18899,10 +18899,10 @@ fn blue_ice_attempts(
     attempts
 }
 
-/// Can Horizon's growth from `origin` write into chunk
+/// Can Velors's growth from `origin` write into chunk
 /// (`cx`, `cz`)? Growth candidates are
 /// `origin + (next_int(radius) - next_int(radius))` per
-/// horizontal axis with radius <= 3, so |dx|/|dz| <= 2;
+/// velorstal axis with radius <= 3, so |dx|/|dz| <= 2;
 /// an origin more than 2 cells outside the chunk rect
 /// on either axis can never stamp into it (its origin
 /// write is outside too), and replaying it here would
@@ -19085,7 +19085,7 @@ fn blue_ice_spill_overlay_block_protected(
 /// protection, mirroring the caller's pre-merge
 /// check: a protected / already-blue existing cell
 /// is preserved, never overwritten, at every
-/// position except `origin` (Horizon overwrites the
+/// position except `origin` (Velors overwrites the
 /// origin unconditionally). That exemption is
 /// single-owned by live48's kept verdict -- the
 /// same verdict the caller's spill loop composes --
@@ -19179,7 +19179,7 @@ mod blue_ice_replay_tests {
     }
 
     #[test]
-    fn seeded_gate_is_horizon_water_and_packed_neighbour() {
+    fn seeded_gate_is_velors_water_and_packed_neighbour() {
         use crate::live48::blue_ice::BlueIceBlock::*;
         let origin = [8, SEA_LEVEL - 1, 8];
         // Water at origin + packed east seeds.
@@ -19342,7 +19342,7 @@ mod blue_ice_replay_tests {
                 assert_eq!(origin[2].div_euclid(16), *ocz);
                 assert!(blue_ice_origin_reaches_chunk(
                     *origin, cx, cz));
-                // RNG continuation identical: Horizon's
+                // RNG continuation identical: Velors's
                 // growth draws replay exactly.
                 for _ in 0..8 {
                     assert_eq!(rng_a.next_int_bound_panic(5),
@@ -20315,7 +20315,7 @@ impl Gen {
     ///  - ground plants / cactus / cane / bamboo / aquatic plants
     ///    / snow layer / attached decorators that lost their
     ///    support or environment are removed.
-    /// Horizontal-neighbour checks skip chunk-border columns (the
+    /// Velorstal-neighbour checks skip chunk-border columns (the
     /// generator already validated those against global heights);
     /// support-from-below checks apply everywhere. Bottom-up so
     /// stacks resolve against their new support.
@@ -20361,7 +20361,7 @@ impl Gen {
                     }
                     let below = get(chunk, lx, y - 1, lz, &name_of);
                     let border = lx == 0 || lx == 15 || lz == 0 || lz == 15;
-                    // Horizontal neighbours are read only by
+                    // Velorstal neighbours are read only by
                     // the cactus/vine/cocoa branches; compute
                     // them there, not for every non-air cell.
                     let horiz = || {
@@ -20374,7 +20374,7 @@ impl Gen {
                         solid_form(s)
                     {
                         if is_air(below) || crate::live48::fluid_predicate::bedrock_is_water_flowing_or_bubble_column(below)
-                            // live48 fluid_predicate (Horizon
+                            // live48 fluid_predicate (Velors
                             // fluid table; audited SAFE site,
                             // identical on short names).
                             || crate::live48::fluid_predicate::
@@ -20497,18 +20497,18 @@ impl Gen {
     /// doesn't know resolves to None and is skipped.
     fn shape_chunk(
         &mut self, chunk: &mut ChunkData,
-        shaper: &dyn horizon_core::chunk_shape::ChunkShaper,
+        shaper: &dyn velors_core::chunk_shape::ChunkShaper,
     ) {
         apply_chunk_shaper(
             chunk, shaper, MIN_Y, MAX_Y - MIN_Y + 1,
-            // Run blocks are Horizon/Java ids: resolve
+            // Run blocks are Velors/Java ids: resolve
             // through the registry's one Java->Bedrock
             // fold (cave_air/void_air -> air, snow ->
             // snow_layer, wall_torch -> torch), falling
             // back to a verbatim Bedrock-only id; a name
             // neither side knows is skipped.
             &mut |name| {
-                registry().horizon_block_to_bedrock(name)
+                registry().velors_block_to_bedrock(name)
                     .or_else(|| registry().blocks
                         .contains_key(name)
                         .then(|| name.to_string()))
@@ -20540,12 +20540,12 @@ impl Gen {
         &mut self, cx: i32, cz: i32,
         flat_biome_id: Result<i32, String>,
         structures: Option<&dyn StructureOverlay>,
-        shaper: Option<&dyn horizon_core::chunk_shape::ChunkShaper>,
+        shaper: Option<&dyn velors_core::chunk_shape::ChunkShaper>,
     ) -> Result<ChunkData, String> {
         let rt_air = self.runtime("minecraft:air");
         let blocks = vec![rt_air; SUBCHUNKS * 4096];
         let heights = [MIN_Y; 256];
-        // Flat/void biome from Horizon's FixedBiomeSource
+        // Flat/void biome from Velors's FixedBiomeSource
         // via live48 biome_source, sampled per column quart
         // (all-or-nothing fill: a bad id errors before any
         // column is filled, no substitute biome).
@@ -20573,7 +20573,7 @@ impl Gen {
             Box::new([None; 1536]);
         let mut chunk = ChunkData { cx, cz, seed: self.seed, blocks,
                     heights, biomes, cave_quarts, top_y: MIN_Y };
-        // Flat/void presets are Horizon chunk shapers
+        // Flat/void presets are Velors chunk shapers
         // (chunk_shape lane): their blocks are shaped runs
         // through the one applier, the hand-written layer /
         // platform fill loops deleted. Same blocks, heights
@@ -20591,11 +20591,11 @@ impl Gen {
                 (9, 8, 63, 1, "minecraft:bedrock"),
                 (9, 9, 63, 1, "minecraft:bedrock"),
             ];
-            let preset = horizon_core::chunk_shape::
+            let preset = velors_core::chunk_shape::
                 FixedRunsShaper { runs: PLATFORM };
             self.shape_chunk(&mut chunk, &preset);
         } else {
-            let preset = horizon_core::chunk_shape::
+            let preset = velors_core::chunk_shape::
                 LayeredChunkShaper {
                     floor: MIN_Y,
                     layers: &[
@@ -20652,7 +20652,7 @@ impl Gen {
         Ok(chunk)
     }
 
-    /// World spawn point: Horizon NoiseSpawnFinder centre
+    /// World spawn point: Velors NoiseSpawnFinder centre
     /// (via biome_params), then spiral search for a
     /// suitable surface column.
     pub fn spawn_point(&mut self) -> (f64, f64, f64) {
@@ -20662,7 +20662,7 @@ impl Gen {
         if self.options.is_flat_or_void() {
             return (8.5, 4.0, 8.5);
         }
-        // Spiral centre from Horizon's NoiseSpawnFinder via
+        // Spiral centre from Velors's NoiseSpawnFinder via
         // biome_params (vanilla spawn_target flipped live by
         // group E, 2026-12-16; BDS spawn comparison owed).
         let [centre_x, centre_z] =
@@ -20721,7 +20721,7 @@ fn leak_name(name: &str) -> &'static str {
 }
 
 /// Spawner/loot assignments stamped for one generated
-/// chunk (spawner/loot stamp lane): the exact Horizon
+/// chunk (spawner/loot stamp lane): the exact Velors
 /// monster-room mob per mob_spawner position and loot
 /// table+seed per chest position, pruned in `generate`
 /// to cells whose final block still matches. At most
@@ -21191,7 +21191,7 @@ pub fn uniform_storage_into(out: &mut Vec<u8>, value: i32) {
 /// Paletted storage appended to `out`: 4096 values (or
 /// uniform), header byte (bits<<1)|1, LE u32 words, varint palette
 /// length + zigzag entries. Palette construction and index
-/// assignment are Horizon `paletted`'s: a resident
+/// assignment are Velors `paletted`'s: a resident
 /// `PalettedContainer` built from the values, exported through
 /// `canonical_palette_ids` (first-occurrence palette order).
 /// Only the Bedrock wire harmonization stays
@@ -21219,8 +21219,8 @@ pub fn paletted_storage_into(out: &mut Vec<u8>, values: &[i32]) {
     for (dst, &v) in raw_values.iter_mut().zip(values) {
         *dst = v as u32;
     }
-    let container = horizon_core::paletted::PalettedContainer::from_values(
-        horizon_core::paletted::Strategy::blocks(32),
+    let container = velors_core::paletted::PalettedContainer::from_values(
+        velors_core::paletted::Strategy::blocks(32),
         &raw_values,
     );
     let mut indices = [0u16; 4096];
@@ -21229,10 +21229,10 @@ pub fn paletted_storage_into(out: &mut Vec<u8>, values: &[i32]) {
         uniform_storage_into(out, palette[0] as i32);
         return;
     }
-    // Horizon `paletted::ceil_log2` (Mth.ceillog2) is the authority
+    // Velors `paletted::ceil_log2` (Mth.ceillog2) is the authority
     // for the palette bit width; the Bedrock allowed-width clamp
     // below stays Bedrock harmonization (32-bit subchunk words).
-    let mut bits = u32::from(horizon_core::paletted::ceil_log2(palette.len()))
+    let mut bits = u32::from(velors_core::paletted::ceil_log2(palette.len()))
         .max(1);
     if !matches!(bits, 1 | 2 | 3 | 4 | 5 | 6 | 8 | 16) {
         bits = if bits <= 8 { 8 } else { 16 };
@@ -21296,7 +21296,7 @@ pub fn biome_storage_into(out: &mut Vec<u8>, columns: &[i32; 256]) {
     // Same width authority and Bedrock allowed-width clamp as
     // `paletted_storage_into`.
     let mut bits = u32::from(
-        horizon_core::paletted::ceil_log2(palette_len),
+        velors_core::paletted::ceil_log2(palette_len),
     )
     .max(1);
     if !matches!(bits, 1 | 2 | 3 | 4 | 5 | 6 | 8 | 16) {
@@ -21568,7 +21568,7 @@ pub fn level_chunk_packet_for(cx: i32, cz: i32, seed: i64,
 // ungenerated neighbour chunk are not false positives):
 //  - ground plants (grass/flowers/fern/mushroom/deadbush/berry/
 //    petals/snow layer) sit on valid soil, never in/under water;
-//  - cactus on sand/red-sand/cactus, no solid horizontal neighbour;
+//  - cactus on sand/red-sand/cactus, no solid velorstal neighbour;
 //  - sugar cane on soil/cane with water adjacent to its base soil;
 //  - bamboo on bamboo/soil; tall plants' upper half on lower half;
 //  - seagrass/kelp/sea pickle/coral only underwater (y <= sea
@@ -21988,7 +21988,7 @@ mod tests {
         // id, y outside the column); out-of-chunk is None.
         // Carving host: exact-y cave, column surface.
         use crate::live48::carving::CarvingHost;
-        use horizon_world::worldgen::material_condition::
+        use velors_world::worldgen::material_condition::
             MaterialSurfaceQueries;
         let mut gen = Gen::new(42);
         let mut quarts: Box<[Option<i32>; 1536]> =
@@ -22017,7 +22017,7 @@ mod tests {
         };
         let at = |walk: &mut WalkQueries, x, y, z| {
             walk.biome(
-                horizon_core::position::BlockPos::new(x, y, z))
+                velors_core::position::BlockPos::new(x, y, z))
                 .unwrap()
                 .map(|n| n.to_string())
         };
@@ -22049,12 +22049,12 @@ mod tests {
             &mut gen, [col; 256], staged);
         assert_eq!(
             host.biome(
-                horizon_core::position::BlockPos::new(5, -40, 6))
+                velors_core::position::BlockPos::new(5, -40, 6))
                 .as_deref(),
             Some("minecraft:dripstone_caves"));
         assert_eq!(
             host.biome(
-                horizon_core::position::BlockPos::new(5, 70, 6))
+                velors_core::position::BlockPos::new(5, 70, 6))
                 .as_deref(),
             Some("minecraft:plains"));
         assert_eq!(host.column_biome(5, 6).as_deref(),
@@ -22070,7 +22070,7 @@ mod tests {
         // folded away; absent surface biomes still fold,
         // and every possible name indexes (the shared-
         // surface prepare precondition).
-        use horizon_world::worldgen::material_condition::{
+        use velors_world::worldgen::material_condition::{
             MaterialCondition, MaterialConditions,
             MaterialSurfaceQueries};
         let gen = Gen::new(42);
@@ -22144,7 +22144,7 @@ mod tests {
         // the surface id above it, `None` out of chunk.
         let at_id = |walk: &mut WalkQueries, x, y, z| {
             walk.biome_id(
-                horizon_core::position::BlockPos::new(x, y, z))
+                velors_core::position::BlockPos::new(x, y, z))
                 .unwrap()
         };
         assert_eq!(at_id(&mut walk, 5, -40, 6), Some(187));
@@ -22154,11 +22154,11 @@ mod tests {
         // possible set, `Biome([lush_caves])` is true at
         // the lush quart and false at the plains surface.
         let root = *crate::vanilla_noise::Xoroshiro::
-            from_seed(42).splitter().horizon();
+            from_seed(42).splitter().velors();
         let mut material: MaterialConditions<
-            horizon_core::random::XoroshiroRandom,
+            velors_core::random::XoroshiroRandom,
             WalkQueries> = MaterialConditions::new(
-            horizon_world::worldgen::anchor::
+            velors_world::worldgen::anchor::
                 WorldGenerationContext::new(
                     MIN_Y, MAX_Y - MIN_Y + 1, SEA_LEVEL),
             root, walk);
@@ -22186,7 +22186,7 @@ mod tests {
         // `MaterialConditions::new` snapshots it, so no
         // surface branch folds away; unknown names index
         // to `None` and evaluate fail-closed.
-        use horizon_world::worldgen::material_condition::{
+        use velors_world::worldgen::material_condition::{
             MaterialCondition, MaterialConditions,
             MaterialSurfaceQueries};
         let gen = Gen::new(42);
@@ -22240,7 +22240,7 @@ mod tests {
                    Some(None));
         // `biome_id` follows the column slot `biome()`
         // answers from; unset/unknown fails closed.
-        let pos = horizon_core::position::BlockPos::new(5, 70, 6);
+        let pos = velors_core::position::BlockPos::new(5, 70, 6);
         assert_eq!(queries.biome_id(pos).unwrap(), None,
                    "no column set");
         *biome.lock().unwrap() =
@@ -22260,11 +22260,11 @@ mod tests {
         // is false for every column.
         *biome.lock().unwrap() = None;
         let root = *crate::vanilla_noise::Xoroshiro::
-            from_seed(42).splitter().horizon();
+            from_seed(42).splitter().velors();
         let mut material: MaterialConditions<
-            horizon_core::random::XoroshiroRandom,
+            velors_core::random::XoroshiroRandom,
             SurfaceQueries> = MaterialConditions::new(
-            horizon_world::worldgen::anchor::
+            velors_world::worldgen::anchor::
                 WorldGenerationContext::new(
                     MIN_Y, MAX_Y - MIN_Y + 1, SEA_LEVEL),
             root, queries);
@@ -22278,7 +22278,7 @@ mod tests {
             vec!["minecraft:no_such".to_string()]))
             .expect("unknown condition compiles");
         let at = |material: &mut MaterialConditions<
-                      horizon_core::random::XoroshiroRandom,
+                      velors_core::random::XoroshiroRandom,
                       SurfaceQueries>,
                   biome: &Arc<std::sync::Mutex<
                       Option<Arc<str>>>>,
@@ -22313,7 +22313,7 @@ mod tests {
         let mut gen = Gen::with_options_and_checkerboard_source(
             42, GenOptions::default(),
             config.checkerboard_source()).unwrap();
-        // Scale 0: Horizon's shift is scale+2 on quart
+        // Scale 0: Velors's shift is scale+2 on quart
         // coords, so the board flips every 16 blocks and
         // repeats every 32 on each axis (members in order).
         assert_eq!(gen.biome_at(0, 0), BIOME_DESERT);
@@ -22557,7 +22557,7 @@ mod tests {
     fn local_datums_freeze_and_placement_bounds() {
         // BH second pass: datums are plain local constants
         // (MIN_Y -64 / MAX_Y 319 / SEA_LEVEL 63, top water
-        // y=62); no Horizon anchor/provider tautology remains
+        // y=62); no Velors anchor/provider tautology remains
         // to assert. Behaviour pinned instead:
         let gen = Gen::new(42);
         assert_eq!((MIN_Y, MAX_Y, SEA_LEVEL), (-64, 319, 63));
@@ -22565,7 +22565,7 @@ mod tests {
         assert!(gen.bedrock_at(0, MIN_Y, 0));
         assert!(gen.bedrock_at(7, -63, -3));
         assert!(!gen.bedrock_at(7, -59, -3));
-        // Altitude freezing is Horizon's height-adjusted
+        // Altitude freezing is Velors's height-adjusted
         // temperature: windswept snow line ~120+-8, taiga
         // ~160+-8, so taiga at 120 does NOT freeze (the old
         // flat y>=120 threshold did); cold biomes freeze
@@ -22581,7 +22581,7 @@ mod tests {
         assert!(not_under_deep_water(62, 0));
         assert!(not_under_deep_water(56, 0));
         assert!(!not_under_deep_water(55, 0));
-        // Ore placement (wave 3): Horizon's FeaturePlacer
+        // Ore placement (wave 3): Velors's FeaturePlacer
         // chains keep every position in-chunk and y inside
         // [y_lo, y_hi] for every batch (uniform flat batches,
         // trapezoid former-peak batches), count exact.
@@ -22613,7 +22613,7 @@ mod tests {
         // Trapezoid iron-upper (80..=320) is centred: mean
         // near 200, half the draws above centre (the deleted
         // Bedrock peak-triangle put the mode at 232; this
-        // pins the intentional Horizon distribution).
+        // pins the intentional Velors distribution).
         let modifiers = vec![
             crate::features::placement_count(4_000),
             crate::features::PlacementModifier::InSquare,
@@ -22631,15 +22631,15 @@ mod tests {
     }
 
     #[test]
-    fn horizon_carver_mask_is_the_wired_carver() {
-        // The production carver entry (features.rs -> Horizon
+    fn velors_carver_mask_is_the_wired_carver() {
+        // The production carver entry (features.rs -> Velors
         // generate_carving_mask) that
         // underground_features_uncached stamps: deterministic,
         // non-empty for seed 42 at origin, cells confined to
         // the target chunk and mask y bounds, count consistent.
-        let mask = crate::live48::cave::horizon_carving_mask(42, (0, 0))
+        let mask = crate::live48::cave::velors_carving_mask(42, (0, 0))
             .unwrap();
-        let again = crate::live48::cave::horizon_carving_mask(42, (0, 0))
+        let again = crate::live48::cave::velors_carving_mask(42, (0, 0))
             .unwrap();
         let cells = crate::live48::cave::carving_mask_cells(&mask, (0, 0));
         assert_eq!(cells,
@@ -22825,42 +22825,42 @@ mod tests {
         // end of step 9, shifting no
         // existing reseed index.
         assert_eq!(plan.ordered_names(9),
-                   vec!["bedrock_horizon:giant_mushroom",
-                        "bedrock_horizon:trees",
-                        "bedrock_horizon:fallen_tree",
-                        "bedrock_horizon:vegetation",
-                        "bedrock_horizon:sugar_cane",
-                        "bedrock_horizon:pale_moss_patch",
-                        "bedrock_horizon:eyeblossom",
-                        "bedrock_horizon:extra_brown_mushroom",
-                        "bedrock_horizon:extra_red_mushroom",
-                        "bedrock_horizon:pumpkin",
-                        "bedrock_horizon:mangrove_dead_bush",
-                        "bedrock_horizon:mesa_dead_bush",
-                        "bedrock_horizon:mesa_cactus",
-                        "bedrock_horizon:mega_taiga_dead_bush",
-                        "bedrock_horizon:forest_rock",
-                        "bedrock_horizon:cold_sweet_berry_bush",
-                        "bedrock_horizon:bamboo",
-                        "bedrock_horizon:jungle_vines",
-                        "bedrock_horizon:melon",
-                        "bedrock_horizon:ice_patch",
-                        "bedrock_horizon:ice_spike",
-                        "bedrock_horizon:river_seagrass",
-                        "bedrock_horizon:swamp_dead_bush",
-                        "bedrock_horizon:waterlily",
-                        "bedrock_horizon:mangrove_seagrass",
-                        "bedrock_horizon:sweet_berry_bush",
-                        "bedrock_horizon:desert_dead_bush",
-                        "bedrock_horizon:desert_cactus",
-                        "bedrock_horizon:pile_hay",
-                        "bedrock_horizon:ocean_seagrass",
-                        "bedrock_horizon:iceberg",
-                        "bedrock_horizon:coral",
-                        "bedrock_horizon:sea_pickle",
-                        "bedrock_horizon:kelp"]);
+                   vec!["velors:giant_mushroom",
+                        "velors:trees",
+                        "velors:fallen_tree",
+                        "velors:vegetation",
+                        "velors:sugar_cane",
+                        "velors:pale_moss_patch",
+                        "velors:eyeblossom",
+                        "velors:extra_brown_mushroom",
+                        "velors:extra_red_mushroom",
+                        "velors:pumpkin",
+                        "velors:mangrove_dead_bush",
+                        "velors:mesa_dead_bush",
+                        "velors:mesa_cactus",
+                        "velors:mega_taiga_dead_bush",
+                        "velors:forest_rock",
+                        "velors:cold_sweet_berry_bush",
+                        "velors:bamboo",
+                        "velors:jungle_vines",
+                        "velors:melon",
+                        "velors:ice_patch",
+                        "velors:ice_spike",
+                        "velors:river_seagrass",
+                        "velors:swamp_dead_bush",
+                        "velors:waterlily",
+                        "velors:mangrove_seagrass",
+                        "velors:sweet_berry_bush",
+                        "velors:desert_dead_bush",
+                        "velors:desert_cactus",
+                        "velors:pile_hay",
+                        "velors:ocean_seagrass",
+                        "velors:iceberg",
+                        "velors:coral",
+                        "velors:sea_pickle",
+                        "velors:kelp"]);
         assert_eq!(plan.ordered_names(8),
-                   vec!["bedrock_horizon:fluid_springs"]);
+                   vec!["velors:fluid_springs"]);
         // The reseed pair each body actually runs with:
         // step-local index in that sorted order, step 9.
         for (index, name) in plan.ordered_names(9)
@@ -22884,20 +22884,20 @@ mod tests {
             .map(|(_, step8, _)| step8.clone())
             .unwrap_or_else(|| panic!("biome {biome} row8"));
         assert_eq!(row(BIOME_FOREST),
-                   vec!["bedrock_horizon:trees",
-                        "bedrock_horizon:fallen_tree",
-                        "bedrock_horizon:vegetation",
-                        "bedrock_horizon:sugar_cane",
-                        "bedrock_horizon:extra_brown_mushroom",
-                        "bedrock_horizon:extra_red_mushroom",
-                        "bedrock_horizon:pumpkin"]);
+                   vec!["velors:trees",
+                        "velors:fallen_tree",
+                        "velors:vegetation",
+                        "velors:sugar_cane",
+                        "velors:extra_brown_mushroom",
+                        "velors:extra_red_mushroom",
+                        "velors:pumpkin"]);
         assert_eq!(row(BIOME_MUSHROOM),
-                   vec!["bedrock_horizon:giant_mushroom",
-                        "bedrock_horizon:vegetation",
-                        "bedrock_horizon:sugar_cane",
-                        "bedrock_horizon:extra_brown_mushroom",
-                        "bedrock_horizon:extra_red_mushroom",
-                        "bedrock_horizon:pumpkin"]);
+                   vec!["velors:giant_mushroom",
+                        "velors:vegetation",
+                        "velors:sugar_cane",
+                        "velors:extra_brown_mushroom",
+                        "velors:extra_red_mushroom",
+                        "velors:pumpkin"]);
         // Extra mushrooms in every row except pale
         // garden (overworld tag pair + 1.21.50 `not
         // pale_garden`), scatter denominators
@@ -22912,16 +22912,16 @@ mod tests {
         assert_eq!(PUMPKIN_SCATTER, 32);
         for biome in DECORATION_BIOMES {
             assert!(row(*biome).contains(
-                &"bedrock_horizon:pumpkin"),
+                &"velors:pumpkin"),
                 "biome {biome} row {:?}", row(*biome));
         }
         for biome in DECORATION_BIOMES {
             let want = *biome != BIOME_PALE_GARDEN;
             assert_eq!(row(*biome).contains(
-                &"bedrock_horizon:extra_brown_mushroom"),
+                &"velors:extra_brown_mushroom"),
                 want, "biome {biome} row {:?}", row(*biome));
             assert_eq!(row(*biome).contains(
-                &"bedrock_horizon:extra_red_mushroom"),
+                &"velors:extra_red_mushroom"),
                 want, "biome {biome} row {:?}", row(*biome));
         }
         // Ice spikes (140) is the only biome whose row
@@ -22929,49 +22929,49 @@ mod tests {
         // ice_plains+mutated tags; plain ice_plains
         // 12 carries neither), patch before spike.
         assert_eq!(row(BIOME_ICE_SPIKES),
-                   vec!["bedrock_horizon:vegetation",
-                        "bedrock_horizon:sugar_cane",
-                        "bedrock_horizon:extra_brown_mushroom",
-                        "bedrock_horizon:extra_red_mushroom",
-                        "bedrock_horizon:pumpkin",
-                        "bedrock_horizon:ice_patch",
-                        "bedrock_horizon:ice_spike"]);
+                   vec!["velors:vegetation",
+                        "velors:sugar_cane",
+                        "velors:extra_brown_mushroom",
+                        "velors:extra_red_mushroom",
+                        "velors:pumpkin",
+                        "velors:ice_patch",
+                        "velors:ice_spike"]);
         // Pile/bamboo rows: hay only on plains
         // (+ sunflower variant); the bamboo contract
         // body is in exactly the dense+sparse jungle
         // rows (asserted per biome below).
         assert_eq!(row(BIOME_PLAINS),
-                   vec!["bedrock_horizon:trees",
-                        "bedrock_horizon:vegetation",
-                        "bedrock_horizon:sugar_cane",
-                        "bedrock_horizon:extra_brown_mushroom",
-                        "bedrock_horizon:extra_red_mushroom",
-                        "bedrock_horizon:pumpkin",
-                        "bedrock_horizon:pile_hay"]);
+                   vec!["velors:trees",
+                        "velors:vegetation",
+                        "velors:sugar_cane",
+                        "velors:extra_brown_mushroom",
+                        "velors:extra_red_mushroom",
+                        "velors:pumpkin",
+                        "velors:pile_hay"]);
         assert!(row(BIOME_SUNFLOWER_PLAINS)
-            .contains(&"bedrock_horizon:pile_hay"));
+            .contains(&"velors:pile_hay"));
         // Pale-moss patch + eyeblossom only in pale
         // garden, after sugar_cane in its row (and no
         // extra mushrooms there, asserted above);
         // eyeblossom values are the transcribed
         // 1.21.50 rule/scatter, not calibrated.
         assert_eq!(row(BIOME_PALE_GARDEN),
-                   vec!["bedrock_horizon:trees",
-                        "bedrock_horizon:vegetation",
-                        "bedrock_horizon:sugar_cane",
-                        "bedrock_horizon:pale_moss_patch",
-                        "bedrock_horizon:eyeblossom",
-                        "bedrock_horizon:pumpkin"]);
+                   vec!["velors:trees",
+                        "velors:vegetation",
+                        "velors:sugar_cane",
+                        "velors:pale_moss_patch",
+                        "velors:eyeblossom",
+                        "velors:pumpkin"]);
         assert_eq!(EYEBLOSSOM_RULE_ITERATIONS, 5);
         assert_eq!(EYEBLOSSOM_SCATTER_ITERATIONS, 5);
         assert_eq!(EYEBLOSSOM_SCATTER_DENOMINATOR, 8);
         for biome in DECORATION_BIOMES {
             if *biome != BIOME_PALE_GARDEN {
                 assert!(!row(*biome).contains(
-                    &"bedrock_horizon:pale_moss_patch"),
+                    &"velors:pale_moss_patch"),
                     "biome {biome} row {:?}", row(*biome));
                 assert!(!row(*biome).contains(
-                    &"bedrock_horizon:eyeblossom"),
+                    &"velors:eyeblossom"),
                     "biome {biome} row {:?}", row(*biome));
             }
         }
@@ -22979,24 +22979,24 @@ mod tests {
         // after sugar_cane in those rows, and the
         // Bedrock rate contract the body reads is the
         // documented one: one 1/8 try, 1/100 blue
-        // share, Bedrock ellipse 1/5 vs Horizon body
+        // share, Bedrock ellipse 1/5 vs Velors body
         // ellipse/snow-on-top 3/10 (rates wired, body
         // still Java-shaped — see ICEBERG_SNAPSHOT_RADIUS).
         for biome in [BIOME_FROZEN_OCEAN,
                       BIOME_DEEP_FROZEN_OCEAN] {
             assert_eq!(row(biome),
-                       vec!["bedrock_horizon:vegetation",
-                            "bedrock_horizon:sugar_cane",
-                            "bedrock_horizon:extra_brown_mushroom",
-                            "bedrock_horizon:extra_red_mushroom",
-                            "bedrock_horizon:pumpkin",
-                            "bedrock_horizon:iceberg"],
+                       vec!["velors:vegetation",
+                            "velors:sugar_cane",
+                            "velors:extra_brown_mushroom",
+                            "velors:extra_red_mushroom",
+                            "velors:pumpkin",
+                            "velors:iceberg"],
                        "biome {biome} row");
         }
         for biome in DECORATION_BIOMES {
             if !iceberg_biome(*biome) {
                 assert!(!row(*biome).contains(
-                    &"bedrock_horizon:iceberg"),
+                    &"velors:iceberg"),
                     "biome {biome} row {:?}", row(*biome));
             }
         }
@@ -23018,10 +23018,10 @@ mod tests {
                        (99, 800));
             assert_eq!(contract.vanilla_ellipse_chance,
                        (1, 5));
-            assert_eq!(contract.horizon_body_ellipse_chance,
+            assert_eq!(contract.velors_body_ellipse_chance,
                        (3, 10));
             assert_eq!(
-                contract.horizon_body_snow_on_top_chance,
+                contract.velors_body_snow_on_top_chance,
                 (3, 10));
             assert!(ICEBERG_SNAPSHOT_RADIUS >= 12
                 && ICEBERG_SNAPSHOT_Y.0 < SEA_LEVEL
@@ -23033,23 +23033,23 @@ mod tests {
         // and body filter cannot drift.
         for biome in DECORATION_BIOMES {
             assert_eq!(row(*biome)
-                           .contains(&"bedrock_horizon:forest_rock"),
+                           .contains(&"velors:forest_rock"),
                        crate::live48::block_blob::
                            forest_rock_biome(*biome),
                        "biome {biome} row {:?}", row(*biome));
         }
         assert_eq!(row(BIOME_OLD_GROWTH_PINE),
-                   vec!["bedrock_horizon:trees",
-                        "bedrock_horizon:fallen_tree",
-                        "bedrock_horizon:vegetation",
-                        "bedrock_horizon:sugar_cane",
-                        "bedrock_horizon:extra_brown_mushroom",
-                        "bedrock_horizon:extra_red_mushroom",
-                        "bedrock_horizon:pumpkin",
-                        "bedrock_horizon:mega_taiga_dead_bush",
-                        "bedrock_horizon:forest_rock"]);
+                   vec!["velors:trees",
+                        "velors:fallen_tree",
+                        "velors:vegetation",
+                        "velors:sugar_cane",
+                        "velors:extra_brown_mushroom",
+                        "velors:extra_red_mushroom",
+                        "velors:pumpkin",
+                        "velors:mega_taiga_dead_bush",
+                        "velors:forest_rock"]);
         assert!(!row(BIOME_SNOWY_PLAINS)
-            .contains(&"bedrock_horizon:pile_snow"));
+            .contains(&"velors:pile_snow"));
         // Bamboo density-contract wiring: the body is
         // in a biome's row exactly when that biome
         // holds a contract arm, dense and sparse
@@ -23060,7 +23060,7 @@ mod tests {
         // [0, 2*heightmap]) — not local defaults.
         for biome in DECORATION_BIOMES {
             assert_eq!(row(*biome)
-                           .contains(&"bedrock_horizon:bamboo"),
+                           .contains(&"velors:bamboo"),
                        bamboo_biome(*biome),
                        "biome {biome} row {:?}", row(*biome));
             assert!(!(bamboo_dense_biome(*biome)
@@ -23077,15 +23077,15 @@ mod tests {
         assert_eq!(MELON_ITERATIONS, 1);
         for biome in DECORATION_BIOMES {
             assert_eq!(row(*biome)
-                           .contains(&"bedrock_horizon:jungle_vines"),
+                           .contains(&"velors:jungle_vines"),
                        jungle_tag_biome(*biome),
                        "biome {biome} row {:?}", row(*biome));
             assert_eq!(row(*biome)
-                           .contains(&"bedrock_horizon:melon"),
+                           .contains(&"velors:melon"),
                        jungle_tag_biome(*biome),
                        "biome {biome} row {:?}", row(*biome));
             assert_eq!(row8(*biome),
-                       vec!["bedrock_horizon:fluid_springs"],
+                       vec!["velors:fluid_springs"],
                        "biome {biome} row8 {:?}", row8(*biome));
         }
         for biome in [BIOME_JUNGLE, BIOME_JUNGLE_HILLS,
@@ -23110,11 +23110,11 @@ mod tests {
         assert_eq!(COLD_SWEET_BERRY_SCATTER, 12);
         for biome in DECORATION_BIOMES {
             assert_eq!(row(*biome)
-                           .contains(&"bedrock_horizon:sweet_berry_bush"),
+                           .contains(&"velors:sweet_berry_bush"),
                        sweet_berry_biome(*biome),
                        "biome {biome} row {:?}", row(*biome));
             assert_eq!(row(*biome)
-                           .contains(&"bedrock_horizon:cold_sweet_berry_bush"),
+                           .contains(&"velors:cold_sweet_berry_bush"),
                        cold_sweet_berry_biome(*biome),
                        "biome {biome} row {:?}", row(*biome));
             assert!(!(sweet_berry_biome(*biome)
@@ -23122,23 +23122,23 @@ mod tests {
                     "biome {biome} runs both berry rules");
         }
         assert_eq!(row(BIOME_TAIGA),
-                   vec!["bedrock_horizon:trees",
-                        "bedrock_horizon:fallen_tree",
-                        "bedrock_horizon:vegetation",
-                        "bedrock_horizon:sugar_cane",
-                        "bedrock_horizon:extra_brown_mushroom",
-                        "bedrock_horizon:extra_red_mushroom",
-                        "bedrock_horizon:pumpkin",
-                        "bedrock_horizon:sweet_berry_bush"]);
+                   vec!["velors:trees",
+                        "velors:fallen_tree",
+                        "velors:vegetation",
+                        "velors:sugar_cane",
+                        "velors:extra_brown_mushroom",
+                        "velors:extra_red_mushroom",
+                        "velors:pumpkin",
+                        "velors:sweet_berry_bush"]);
         assert_eq!(row(BIOME_SNOWY_TAIGA),
-                   vec!["bedrock_horizon:trees",
-                        "bedrock_horizon:fallen_tree",
-                        "bedrock_horizon:vegetation",
-                        "bedrock_horizon:sugar_cane",
-                        "bedrock_horizon:extra_brown_mushroom",
-                        "bedrock_horizon:extra_red_mushroom",
-                        "bedrock_horizon:pumpkin",
-                        "bedrock_horizon:cold_sweet_berry_bush"]);
+                   vec!["velors:trees",
+                        "velors:fallen_tree",
+                        "velors:vegetation",
+                        "velors:sugar_cane",
+                        "velors:extra_brown_mushroom",
+                        "velors:extra_red_mushroom",
+                        "velors:pumpkin",
+                        "velors:cold_sweet_berry_bush"]);
         // Dead bush in exactly the five rules'
         // rows (table membership = body gate
         // predicates, pairwise disjoint;
@@ -23153,15 +23153,15 @@ mod tests {
         assert_eq!(MANGROVE_DEAD_BUSH_ITERATIONS, 6);
         for biome in DECORATION_BIOMES {
             let rules = [
-                ("bedrock_horizon:desert_dead_bush",
+                ("velors:desert_dead_bush",
                  desert_dead_bush_biome(*biome)),
-                ("bedrock_horizon:mesa_dead_bush",
+                ("velors:mesa_dead_bush",
                  mesa_dead_bush_biome(*biome)),
-                ("bedrock_horizon:swamp_dead_bush",
+                ("velors:swamp_dead_bush",
                  swamp_dead_bush_biome(*biome)),
-                ("bedrock_horizon:mega_taiga_dead_bush",
+                ("velors:mega_taiga_dead_bush",
                  mega_taiga_dead_bush_biome(*biome)),
-                ("bedrock_horizon:mangrove_dead_bush",
+                ("velors:mangrove_dead_bush",
                  mangrove_dead_bush_biome(*biome)),
             ];
             for (name, want) in rules {
@@ -23175,31 +23175,31 @@ mod tests {
                     "biome {biome} runs two dead-bush rules");
         }
         assert_eq!(row(BIOME_DESERT),
-                   vec!["bedrock_horizon:vegetation",
-                        "bedrock_horizon:sugar_cane",
-                        "bedrock_horizon:extra_brown_mushroom",
-                        "bedrock_horizon:extra_red_mushroom",
-                        "bedrock_horizon:pumpkin",
-                        "bedrock_horizon:desert_dead_bush",
-                        "bedrock_horizon:desert_cactus"]);
+                   vec!["velors:vegetation",
+                        "velors:sugar_cane",
+                        "velors:extra_brown_mushroom",
+                        "velors:extra_red_mushroom",
+                        "velors:pumpkin",
+                        "velors:desert_dead_bush",
+                        "velors:desert_cactus"]);
         assert_eq!(row(BIOME_BADLANDS),
-                   vec!["bedrock_horizon:vegetation",
-                        "bedrock_horizon:sugar_cane",
-                        "bedrock_horizon:extra_brown_mushroom",
-                        "bedrock_horizon:extra_red_mushroom",
-                        "bedrock_horizon:pumpkin",
-                        "bedrock_horizon:mesa_dead_bush",
-                        "bedrock_horizon:mesa_cactus"]);
+                   vec!["velors:vegetation",
+                        "velors:sugar_cane",
+                        "velors:extra_brown_mushroom",
+                        "velors:extra_red_mushroom",
+                        "velors:pumpkin",
+                        "velors:mesa_dead_bush",
+                        "velors:mesa_cactus"]);
         assert_eq!(row(BIOME_MANGROVE_SWAMP),
-                   vec!["bedrock_horizon:trees",
-                        "bedrock_horizon:vegetation",
-                        "bedrock_horizon:sugar_cane",
-                        "bedrock_horizon:extra_brown_mushroom",
-                        "bedrock_horizon:extra_red_mushroom",
-                        "bedrock_horizon:pumpkin",
-                        "bedrock_horizon:mangrove_dead_bush",
-                        "bedrock_horizon:waterlily",
-                        "bedrock_horizon:mangrove_seagrass"]);
+                   vec!["velors:trees",
+                        "velors:vegetation",
+                        "velors:sugar_cane",
+                        "velors:extra_brown_mushroom",
+                        "velors:extra_red_mushroom",
+                        "velors:pumpkin",
+                        "velors:mangrove_dead_bush",
+                        "velors:waterlily",
+                        "velors:mangrove_seagrass"]);
         // Cactus in exactly the two rules'
         // rows (table membership = body gate
         // predicates, disjoint; iterations
@@ -23210,11 +23210,11 @@ mod tests {
         assert_eq!(MESA_CACTUS_ITERATIONS, 5);
         for biome in DECORATION_BIOMES {
             assert_eq!(row(*biome)
-                           .contains(&"bedrock_horizon:desert_cactus"),
+                           .contains(&"velors:desert_cactus"),
                        desert_cactus_biome(*biome),
                        "biome {biome} row {:?}", row(*biome));
             assert_eq!(row(*biome)
-                           .contains(&"bedrock_horizon:mesa_cactus"),
+                           .contains(&"velors:mesa_cactus"),
                        mesa_cactus_biome(*biome),
                        "biome {biome} row {:?}", row(*biome));
             assert!(!(desert_cactus_biome(*biome)
@@ -23234,7 +23234,7 @@ mod tests {
         assert_eq!(WATERLILY_SCATTER_ITERATIONS, 10);
         for biome in DECORATION_BIOMES {
             assert_eq!(row(*biome)
-                           .contains(&"bedrock_horizon:waterlily"),
+                           .contains(&"velors:waterlily"),
                        waterlily_biome(*biome),
                        "biome {biome} row {:?}",
                        row(*biome));
@@ -23268,11 +23268,11 @@ mod tests {
         assert_eq!(MANGROVE_SEAGRASS_ITERATIONS, 8);
         for biome in DECORATION_BIOMES {
             let rules = [
-                ("bedrock_horizon:river_seagrass",
+                ("velors:river_seagrass",
                  river_seagrass_biome(*biome)),
-                ("bedrock_horizon:ocean_seagrass",
+                ("velors:ocean_seagrass",
                  ocean_seagrass_biome(*biome)),
-                ("bedrock_horizon:mangrove_seagrass",
+                ("velors:mangrove_seagrass",
                  mangrove_seagrass_biome(*biome)),
             ];
             for (name, want) in rules {
@@ -23300,18 +23300,18 @@ mod tests {
         assert_eq!(KELP_SCATTER, 18);
         for biome in DECORATION_BIOMES {
             assert_eq!(row(*biome)
-                           .contains(&"bedrock_horizon:coral"),
+                           .contains(&"velors:coral"),
                        warm_ocean_coral_biome(*biome),
                        "biome {biome} row {:?}",
                        row(*biome));
             assert_eq!(row(*biome)
                            .contains(
-                               &"bedrock_horizon:sea_pickle"),
+                               &"velors:sea_pickle"),
                        warm_ocean_coral_biome(*biome),
                        "biome {biome} row {:?}",
                        row(*biome));
             assert_eq!(row(*biome)
-                           .contains(&"bedrock_horizon:kelp"),
+                           .contains(&"velors:kelp"),
                        ocean_kelp_biome(*biome),
                        "biome {biome} row {:?}",
                        row(*biome));
@@ -23320,60 +23320,60 @@ mod tests {
                     "biome {biome} runs kelp beside coral");
         }
         assert_eq!(row(BIOME_WARM_OCEAN),
-                   vec!["bedrock_horizon:vegetation",
-                        "bedrock_horizon:sugar_cane",
-                        "bedrock_horizon:extra_brown_mushroom",
-                        "bedrock_horizon:extra_red_mushroom",
-                        "bedrock_horizon:pumpkin",
-                        "bedrock_horizon:ocean_seagrass",
-                        "bedrock_horizon:coral",
-                        "bedrock_horizon:sea_pickle"]);
+                   vec!["velors:vegetation",
+                        "velors:sugar_cane",
+                        "velors:extra_brown_mushroom",
+                        "velors:extra_red_mushroom",
+                        "velors:pumpkin",
+                        "velors:ocean_seagrass",
+                        "velors:coral",
+                        "velors:sea_pickle"]);
         assert_eq!(row(BIOME_OCEAN),
-                   vec!["bedrock_horizon:vegetation",
-                        "bedrock_horizon:sugar_cane",
-                        "bedrock_horizon:extra_brown_mushroom",
-                        "bedrock_horizon:extra_red_mushroom",
-                        "bedrock_horizon:pumpkin",
-                        "bedrock_horizon:ocean_seagrass",
-                        "bedrock_horizon:kelp"]);
+                   vec!["velors:vegetation",
+                        "velors:sugar_cane",
+                        "velors:extra_brown_mushroom",
+                        "velors:extra_red_mushroom",
+                        "velors:pumpkin",
+                        "velors:ocean_seagrass",
+                        "velors:kelp"]);
         assert_eq!(row(BIOME_RIVER),
-                   vec!["bedrock_horizon:vegetation",
-                        "bedrock_horizon:sugar_cane",
-                        "bedrock_horizon:extra_brown_mushroom",
-                        "bedrock_horizon:extra_red_mushroom",
-                        "bedrock_horizon:pumpkin",
-                        "bedrock_horizon:river_seagrass"]);
+                   vec!["velors:vegetation",
+                        "velors:sugar_cane",
+                        "velors:extra_brown_mushroom",
+                        "velors:extra_red_mushroom",
+                        "velors:pumpkin",
+                        "velors:river_seagrass"]);
         assert_eq!(row(BIOME_FROZEN_OCEAN),
-                   vec!["bedrock_horizon:vegetation",
-                        "bedrock_horizon:sugar_cane",
-                        "bedrock_horizon:extra_brown_mushroom",
-                        "bedrock_horizon:extra_red_mushroom",
-                        "bedrock_horizon:pumpkin",
-                        "bedrock_horizon:ocean_seagrass",
-                        "bedrock_horizon:iceberg"]);
+                   vec!["velors:vegetation",
+                        "velors:sugar_cane",
+                        "velors:extra_brown_mushroom",
+                        "velors:extra_red_mushroom",
+                        "velors:pumpkin",
+                        "velors:ocean_seagrass",
+                        "velors:iceberg"]);
         assert_eq!(row(BIOME_SWAMP),
-                   vec!["bedrock_horizon:trees",
-                        "bedrock_horizon:fallen_tree",
-                        "bedrock_horizon:vegetation",
-                        "bedrock_horizon:sugar_cane",
-                        "bedrock_horizon:extra_brown_mushroom",
-                        "bedrock_horizon:extra_red_mushroom",
-                        "bedrock_horizon:pumpkin",
-                        "bedrock_horizon:swamp_dead_bush",
-                        "bedrock_horizon:waterlily"]);
+                   vec!["velors:trees",
+                        "velors:fallen_tree",
+                        "velors:vegetation",
+                        "velors:sugar_cane",
+                        "velors:extra_brown_mushroom",
+                        "velors:extra_red_mushroom",
+                        "velors:pumpkin",
+                        "velors:swamp_dead_bush",
+                        "velors:waterlily"]);
         // Melon after jungle_vines in the jungle
         // row (BH melon lane row slot).
         assert_eq!(row(BIOME_JUNGLE),
-                   vec!["bedrock_horizon:trees",
-                        "bedrock_horizon:fallen_tree",
-                        "bedrock_horizon:vegetation",
-                        "bedrock_horizon:sugar_cane",
-                        "bedrock_horizon:extra_brown_mushroom",
-                        "bedrock_horizon:extra_red_mushroom",
-                        "bedrock_horizon:pumpkin",
-                        "bedrock_horizon:bamboo",
-                        "bedrock_horizon:jungle_vines",
-                        "bedrock_horizon:melon"]);
+                   vec!["velors:trees",
+                        "velors:fallen_tree",
+                        "velors:vegetation",
+                        "velors:sugar_cane",
+                        "velors:extra_brown_mushroom",
+                        "velors:extra_red_mushroom",
+                        "velors:pumpkin",
+                        "velors:bamboo",
+                        "velors:jungle_vines",
+                        "velors:melon"]);
         for biome in [BIOME_BAMBOO_JUNGLE,
                       BIOME_BAMBOO_JUNGLE_HILLS] {
             assert!(bamboo_dense_biome(biome),
@@ -23537,7 +23537,7 @@ mod tests {
         let mut overlay = Overlay::default();
         let bounds = (-16, -16, 16, 16);
         let cell = |pos, name, properties| {
-            crate::features::HorizonPlacedCell {
+            crate::features::VelorsPlacedCell {
                 pos, name, properties }
         };
         gen.stamp_feature_cells(&mut overlay, bounds, vec![
@@ -23857,7 +23857,7 @@ mod tests {
         let mut overlay = Overlay::default();
         let bounds = (-16, -16, 16, 16);
         gen.stamp_feature_cells(&mut overlay, bounds, vec![
-            crate::features::HorizonPlacedCell {
+            crate::features::VelorsPlacedCell {
                 pos: (0, 64, 0),
                 name: "minecraft:bamboo",
                 properties: vec![
@@ -23866,7 +23866,7 @@ mod tests {
                     ("bamboo_stalk_thickness", "thick"),
                 ],
             },
-            crate::features::HorizonPlacedCell {
+            crate::features::VelorsPlacedCell {
                 pos: (1, 64, 0),
                 name: "minecraft:podzol",
                 properties: vec![],
@@ -23900,7 +23900,7 @@ mod tests {
                 None
             }
         };
-        let outcome = crate::features::horizon_bamboo_cells(
+        let outcome = crate::features::velors_bamboo_cells(
             0.2, (8, 64, 8),
             &mut crate::features::LegacyRandom::new(5),
             ground, |_x, _z| 64).expect("bamboo places");
@@ -23965,7 +23965,7 @@ mod tests {
         // already consumed, exactly three
         // next_int_bound draws in the body), and
         // its rejection `continue` precedes the
-        // one horizon_bamboo_place call with no
+        // one velors_bamboo_place call with no
         // RNG draw between gate and body -- a
         // rejected origin consumes no body draws.
         // The placed outcome then stamps through
@@ -23989,7 +23989,7 @@ mod tests {
         assert_eq!(count("frng.next_int_bound_panic"), 3,
                    "offset x/z + sparse y draws only");
         assert_eq!(
-            count("let outcome = horizon_bamboo_place("),
+            count("let outcome = velors_bamboo_place("),
             1);
         assert_eq!(count("outcome.stamp_report("), 1);
         assert_eq!(count("self.stamp_bamboo_report("), 1);
@@ -24000,7 +24000,7 @@ mod tests {
             .find("features::validate_feature_origin(")
             .expect("origin edge gate");
         let place = body
-            .find("let outcome = horizon_bamboo_place(")
+            .find("let outcome = velors_bamboo_place(")
             .expect("bamboo body call");
         assert!(biome < gate && gate < place,
                 "gate between biome filter and body");
@@ -24588,7 +24588,7 @@ mod tests {
             .find("placed_positions(")
             .expect("origin draw");
         let place_at = body
-            .find("horizon_lake_cells(")
+            .find("velors_lake_cells(")
             .expect("lake placement");
         assert!(chains_at < draw_at && draw_at < place_at,
                 "draw/place not interleaved per chain");
@@ -24599,7 +24599,7 @@ mod tests {
         let mut gen = Gen::new(1);
         let bounds: Bounds = (-16, -16, 32, 32);
         let cell = |pos, name, properties| {
-            crate::features::HorizonPlacedCell {
+            crate::features::VelorsPlacedCell {
                 pos, name, properties }
         };
         let mut overlay = Overlay::default();
@@ -24723,7 +24723,7 @@ mod tests {
         use crate::live48::cave::{
             LootAssignment, SpawnerAssignment};
         let effects = crate::features::
-            HorizonFeatureSideEffects {
+            VelorsFeatureSideEffects {
             spawners: vec![
                 SpawnerAssignment {
                     pos: (1, 0, 0),
@@ -24897,7 +24897,7 @@ mod tests {
         // The generic snapshots share the same rename
         // (`snapshot_java_name`): a stamped flowering
         // canopy reads back through `feature_snapshot`
-        // as the Java leaf name Horizon knows, not the
+        // as the Java leaf name Velors knows, not the
         // Bedrock spelling its palette reads as unknown
         // solid; other names pass through unchanged.
         assert_eq!(snapshot_java_name(
@@ -24976,7 +24976,7 @@ mod tests {
         let mut overlay = Overlay::default();
         gen.stamp_feature_cells(
             &mut overlay, (-16, -16, 16, 16),
-            vec![crate::features::HorizonPlacedCell {
+            vec![crate::features::VelorsPlacedCell {
                 pos: (0, 64, 0),
                 name: "glow_lichen",
                 properties: vec![(
@@ -25130,7 +25130,7 @@ mod tests {
         // [0, 16] extent, y in [0, 2*(height+1)]
         // (the [0, 2*heightmap] extent under the
         // first-air reading; no y == surface or
-        // soil gate at the body — Horizon's
+        // soil gate at the body — Velors's
         // air/sturdy check decides, jungle tag
         // is the only caller gate). Origin is
         // live48 block_pile's production owner.
@@ -25617,7 +25617,7 @@ mod tests {
         // at the surface layer over enough
         // one-iteration attempts, and only there
         // (buried/floating draws stamp nothing
-        // through Horizon's air/sturdy check).
+        // through Velors's air/sturdy check).
         let mut gen = Gen::new(42);
         let col = Column { height: 63,
                            biome: BIOME_JUNGLE, };
@@ -25666,7 +25666,7 @@ mod tests {
             .expect("decorate_sugar_cane fn");
         let body = &rest[..end];
         assert_eq!(body.matches(
-            "horizon_melon_pile_attempt_heightmap_surface")
+            "velors_melon_pile_attempt_heightmap_surface")
             .count(), 1, "melon attempt not single-owner");
         assert!(body.contains("bedrock_pile_cell"),
                 "melon stamp not via live48 pile contract");
@@ -25693,7 +25693,7 @@ mod tests {
         // feature_snapshot heightfield (invented
         // stone/water), no origin-then-pile two-step
         // (melon_attempt_origin /
-        // horizon_melon_pile_cells called here), and
+        // velors_melon_pile_cells called here), and
         // exactly one production caller / plan row /
         // dispatch arm, so no vegetation-scan arm
         // can double-place beside decorate_melon.
@@ -25726,7 +25726,7 @@ mod tests {
             "melon stamp contract not single-owner");
         for gone in ["feature_snapshot",
                      "melon_attempt_origin",
-                     "horizon_melon_pile_cells",
+                     "velors_melon_pile_cells",
                      "stamp_feature_outcome",
                      "stamp_feature_cells"] {
             assert!(!body.contains(gone),
@@ -25736,11 +25736,11 @@ mod tests {
             "self.decorate_", "melon(")).count(), 1,
             "melon production caller not single");
         assert_eq!(src.matches(concat!(
-            "step9.push(\"bedrock_horizon:",
+            "step9.push(\"velors:",
             "melon\")")).count(), 1,
             "melon plan row duplicated");
         assert_eq!(src.matches(concat!(
-            "Some(\"bedrock_horizon:",
+            "Some(\"velors:",
             "melon\")")).count(), 1,
             "melon dispatch arm duplicated");
         // Whole-column spill preserved end to end:
@@ -25936,7 +25936,7 @@ mod tests {
         // liquid top water), beside land at soil
         // level (bed top 62, no water beside the
         // soil), or on clay (outside the native/
-        // Horizon survive intersection). Edge
+        // Velors survive intersection). Edge
         // columns only: interior neighbours are
         // soil-height columns.
         for (bed_height, bed_biome, top, stamps) in [
@@ -27494,40 +27494,40 @@ mod tests {
         // exactly the bodies that option pair enables, no
         // duplicates, nothing outside the known body set
         // (an unknown name would hit the dispatch skip).
-        let known = ["bedrock_horizon:trees",
-                     "bedrock_horizon:fallen_tree",
-                     "bedrock_horizon:giant_mushroom",
-                     "bedrock_horizon:vegetation",
-                     "bedrock_horizon:sugar_cane",
-                     "bedrock_horizon:extra_brown_mushroom",
-                     "bedrock_horizon:extra_red_mushroom",
-                     "bedrock_horizon:pumpkin",
-                     "bedrock_horizon:sweet_berry_bush",
-                     "bedrock_horizon:cold_sweet_berry_bush",
-                     "bedrock_horizon:desert_dead_bush",
-                     "bedrock_horizon:mesa_dead_bush",
-                     "bedrock_horizon:swamp_dead_bush",
-                     "bedrock_horizon:mega_taiga_dead_bush",
-                     "bedrock_horizon:mangrove_dead_bush",
-                     "bedrock_horizon:desert_cactus",
-                     "bedrock_horizon:mesa_cactus",
-                     "bedrock_horizon:waterlily",
-                     "bedrock_horizon:river_seagrass",
-                     "bedrock_horizon:ocean_seagrass",
-                     "bedrock_horizon:mangrove_seagrass",
-                     "bedrock_horizon:coral",
-                     "bedrock_horizon:sea_pickle",
-                     "bedrock_horizon:kelp",
-                     "bedrock_horizon:pale_moss_patch",
-                     "bedrock_horizon:eyeblossom",
-                     "bedrock_horizon:pile_hay",
-                     "bedrock_horizon:bamboo",
-                     "bedrock_horizon:jungle_vines",
-                     "bedrock_horizon:melon",
-                     "bedrock_horizon:ice_patch",
-                     "bedrock_horizon:ice_spike",
-                     "bedrock_horizon:iceberg",
-                     "bedrock_horizon:forest_rock"];
+        let known = ["velors:trees",
+                     "velors:fallen_tree",
+                     "velors:giant_mushroom",
+                     "velors:vegetation",
+                     "velors:sugar_cane",
+                     "velors:extra_brown_mushroom",
+                     "velors:extra_red_mushroom",
+                     "velors:pumpkin",
+                     "velors:sweet_berry_bush",
+                     "velors:cold_sweet_berry_bush",
+                     "velors:desert_dead_bush",
+                     "velors:mesa_dead_bush",
+                     "velors:swamp_dead_bush",
+                     "velors:mega_taiga_dead_bush",
+                     "velors:mangrove_dead_bush",
+                     "velors:desert_cactus",
+                     "velors:mesa_cactus",
+                     "velors:waterlily",
+                     "velors:river_seagrass",
+                     "velors:ocean_seagrass",
+                     "velors:mangrove_seagrass",
+                     "velors:coral",
+                     "velors:sea_pickle",
+                     "velors:kelp",
+                     "velors:pale_moss_patch",
+                     "velors:eyeblossom",
+                     "velors:pile_hay",
+                     "velors:bamboo",
+                     "velors:jungle_vines",
+                     "velors:melon",
+                     "velors:ice_patch",
+                     "velors:ice_spike",
+                     "velors:iceberg",
+                     "velors:forest_rock"];
         for trees in [false, true] {
             for decoration in [false, true] {
                 let opts = GenOptions {
@@ -27547,42 +27547,42 @@ mod tests {
                 step9.dedup();
                 let mut want: Vec<&str> = Vec::new();
                 if trees {
-                    want.extend(["bedrock_horizon:trees",
-                                 "bedrock_horizon:fallen_tree",
-                                 "bedrock_horizon:giant_mushroom"]);
+                    want.extend(["velors:trees",
+                                 "velors:fallen_tree",
+                                 "velors:giant_mushroom"]);
                 }
                 if decoration {
-                    want.extend(["bedrock_horizon:vegetation",
-                                 "bedrock_horizon:sugar_cane",
-                                 "bedrock_horizon:extra_brown_mushroom",
-                                 "bedrock_horizon:extra_red_mushroom",
-                                 "bedrock_horizon:pumpkin",
-                                 "bedrock_horizon:sweet_berry_bush",
-                                 "bedrock_horizon:cold_sweet_berry_bush",
-                                 "bedrock_horizon:desert_dead_bush",
-                                 "bedrock_horizon:mesa_dead_bush",
-                                 "bedrock_horizon:swamp_dead_bush",
-                                 "bedrock_horizon:mega_taiga_dead_bush",
-                                 "bedrock_horizon:mangrove_dead_bush",
-                                 "bedrock_horizon:desert_cactus",
-                                 "bedrock_horizon:mesa_cactus",
-                                 "bedrock_horizon:waterlily",
-                                 "bedrock_horizon:river_seagrass",
-                                 "bedrock_horizon:ocean_seagrass",
-                                 "bedrock_horizon:mangrove_seagrass",
-                                 "bedrock_horizon:coral",
-                                 "bedrock_horizon:sea_pickle",
-                                 "bedrock_horizon:kelp",
-                                 "bedrock_horizon:pale_moss_patch",
-                                 "bedrock_horizon:eyeblossom",
-                                 "bedrock_horizon:pile_hay",
-                                 "bedrock_horizon:bamboo",
-                                 "bedrock_horizon:jungle_vines",
-                                 "bedrock_horizon:melon",
-                                 "bedrock_horizon:ice_patch",
-                                 "bedrock_horizon:ice_spike",
-                                 "bedrock_horizon:iceberg",
-                                 "bedrock_horizon:forest_rock"]);
+                    want.extend(["velors:vegetation",
+                                 "velors:sugar_cane",
+                                 "velors:extra_brown_mushroom",
+                                 "velors:extra_red_mushroom",
+                                 "velors:pumpkin",
+                                 "velors:sweet_berry_bush",
+                                 "velors:cold_sweet_berry_bush",
+                                 "velors:desert_dead_bush",
+                                 "velors:mesa_dead_bush",
+                                 "velors:swamp_dead_bush",
+                                 "velors:mega_taiga_dead_bush",
+                                 "velors:mangrove_dead_bush",
+                                 "velors:desert_cactus",
+                                 "velors:mesa_cactus",
+                                 "velors:waterlily",
+                                 "velors:river_seagrass",
+                                 "velors:ocean_seagrass",
+                                 "velors:mangrove_seagrass",
+                                 "velors:coral",
+                                 "velors:sea_pickle",
+                                 "velors:kelp",
+                                 "velors:pale_moss_patch",
+                                 "velors:eyeblossom",
+                                 "velors:pile_hay",
+                                 "velors:bamboo",
+                                 "velors:jungle_vines",
+                                 "velors:melon",
+                                 "velors:ice_patch",
+                                 "velors:ice_spike",
+                                 "velors:iceberg",
+                                 "velors:forest_rock"]);
                 }
                 want.sort_unstable();
                 assert_eq!(step9, want,
@@ -27594,7 +27594,7 @@ mod tests {
                 // when decoration is on.
                 assert_eq!(plan.ordered_names(8),
                            if decoration {
-                               vec!["bedrock_horizon:fluid_springs"]
+                               vec!["velors:fluid_springs"]
                            } else {
                                Vec::new()
                            },
@@ -27621,7 +27621,7 @@ mod tests {
         // can_summon=true carries through, discharged
         // air stamps as air.
         let cell = |pos, name, properties| {
-            crate::features::HorizonPlacedCell {
+            crate::features::VelorsPlacedCell {
                 pos, name, properties }
         };
         let mut gen = Gen::new(42);
@@ -27682,7 +27682,7 @@ mod tests {
         // the aquifer queue, block tick + postprocessing
         // queue on the Gen, out-of-bounds effects drop.
         gen.apply_feature_side_effects(bounds,
-            crate::features::HorizonFeatureSideEffects {
+            crate::features::VelorsFeatureSideEffects {
                 block_ticks: vec![
                     crate::features::ScheduledBlockTick {
                         pos: (3, -39, 1),
@@ -27742,7 +27742,7 @@ mod tests {
                        (1, MIN_Y - 1, 1),
                        (1, MAX_Y + 1, 1)];
         let cell = |pos, name| {
-            crate::features::HorizonPlacedCell {
+            crate::features::VelorsPlacedCell {
                 pos, name, properties: Vec::new() }
         };
         // Sculk: returned positions are the fold-back
@@ -27800,7 +27800,7 @@ mod tests {
             Ok(vec![crate::features::DecorationAttempt {
                 origin: (0, -40, 0),
                 outcome:
-                    crate::features::HorizonFeatureOutcome {
+                    crate::features::VelorsFeatureOutcome {
                         placed: true, cells },
             }]));
         for pos in stamped {
@@ -27869,10 +27869,10 @@ mod tests {
         gen.stamp_disk_placement(&mut blocks, bounds,
             Ok(crate::features::DiskPlacement {
                 outcome:
-                    crate::features::HorizonFeatureOutcome {
+                    crate::features::VelorsFeatureOutcome {
                         placed: true,
                         cells: vec![
-                            crate::features::HorizonPlacedCell {
+                            crate::features::VelorsPlacedCell {
                                 pos: (2, 60, 2),
                                 name: "sand",
                                 properties: Vec::new(),
@@ -28361,11 +28361,11 @@ mod tests {
 
     #[test]
     fn bh_tick_prune_uses_bedrock_stamp_names() {
-        // Side-effect prune lane: Horizon's scheduled
+        // Side-effect prune lane: Velors's scheduled
         // block-tick names are Java palette names, the
         // final chunk carries this file's Bedrock
         // stamps. The lake cave-air tick is the live
-        // case (`cave_air` scheduled by Horizon,
+        // case (`cave_air` scheduled by Velors,
         // `air` stamped by `stamp_cave_trio_cells`);
         // comparing spellings directly pruned every
         // one. Only stamp-path renames map; an
@@ -28684,7 +28684,7 @@ mod tests {
             &mut gen, [col; 256], staged);
         let at = |host: &mut CarvingHostAdapter<'_>, y: i32| {
             host.biome(
-                horizon_core::position::BlockPos::new(5, y, 6))
+                velors_core::position::BlockPos::new(5, y, 6))
                 .map(|name| name.to_string())
         };
         assert_eq!(at(&mut host, -39).as_deref(),
@@ -28720,7 +28720,7 @@ mod tests {
         let mut host = CarvingHostAdapter::new(
             &mut gen, [col; 256], staged);
         let _ = host.biome(
-            horizon_core::position::BlockPos::new(5, -40, 6));
+            velors_core::position::BlockPos::new(5, -40, 6));
     }
 
     #[test]
@@ -28767,8 +28767,8 @@ mod tests {
     }
 
     #[test]
-    fn horizon_material_surface_and_conditions_are_wired() {
-        // Direct Horizon material system in the live path:
+    fn velors_material_surface_and_conditions_are_wired() {
+        // Direct Velors material system in the live path:
         // clay bands (MaterialSurface), surface depth
         // (MaterialSurface via the condition worker) and the
         // deepslate vertical gradient (MaterialConditions).
@@ -28811,7 +28811,7 @@ mod tests {
         }
         assert!((307..=717).contains(&deep),
                 "deepslate y=4 count {deep}/1024");
-        // Frozen-ocean cracks (Horizon Frozen temperature
+        // Frozen-ocean cracks (Velors Frozen temperature
         // modifier): both ice and open water occur.
         let mut frozen_ice = 0usize;
         for i in 0..400 {
@@ -28833,8 +28833,8 @@ mod tests {
     }
 
     #[test]
-    fn bh_wave2_horizon_blob_ore_and_material_conditions() {
-        // Horizon feature bodies stamp through the chunk
+    fn bh_wave2_velors_blob_ore_and_material_conditions() {
+        // Velors feature bodies stamp through the chunk
         // path helpers: size-33 gravel blob and size-17
         // coal vein place real cells underground, emerald
         // scattered cells appear over repeated attempts.
@@ -28851,13 +28851,13 @@ mod tests {
                        &carved, &mut blob_cells, &mut rng,
                        "minecraft:gravel", 8, 20, 8, 33, 2);
         assert!(blob_cells.len() > 20,
-                "horizon gravel blob cells {}", blob_cells.len());
+                "velors gravel blob cells {}", blob_cells.len());
         let before = blocks.len();
         gen.place_ore_vein(&mut blocks, bounds, &mut heights,
                            &carved, &blob_cells, &mut rng,
                            "coal_ore", 8, 30, 8, 17, 0.0);
         assert!(blocks.len() > before + 3,
-                "horizon coal vein cells {}",
+                "velors coal vein cells {}",
                 blocks.len() - before);
         let mut emerald = 0usize;
         for i in 0..40 {
@@ -29051,7 +29051,7 @@ mod tests {
                    Some("minecraft:jungle_log"));
         assert_eq!(fallen_tree_log(BIOME_DESERT), None);
         assert_eq!(fallen_tree_log(BIOME_PLAINS), None);
-        // Flat ground (top y=63): stump + horizontal log line
+        // Flat ground (top y=63): stump + velorstal log line
         // at y=64, gap 2-3, axis state on the fallen logs.
         let mut gen = Gen::new(42);
         let plain = gen.runtime("minecraft:oak_log");
@@ -29096,10 +29096,10 @@ mod tests {
     }
 
     #[test]
-    fn bh_ore_air_exposure_single_horizon_owner_pin() {
+    fn bh_ore_air_exposure_single_velors_owner_pin() {
         // The deleted local per-vein air-exposure
         // duplicate must not return: discard/exposure
-        // runs inside Horizon's OreFeature /
+        // runs inside Velors's OreFeature /
         // ScatteredOreFeature via live48::rule_test
         // phase C, reached from production
         // place_ore_vein callers in the ore batches.
@@ -29109,11 +29109,11 @@ mod tests {
             "local air-exposure duplicate returned");
         assert!(src.matches(concat!(
             "place_ore_", "phase_c(")).count() >= 1,
-            "Horizon ore phase-C owner not called");
+            "Velors ore phase-C owner not called");
         assert!(src.matches(concat!(
             "place_scattered_ore_", "phase_c("))
             .count() >= 1,
-            "Horizon scattered-ore owner not called");
+            "Velors scattered-ore owner not called");
         assert!(src.matches(concat!(
             "self.place_ore_", "vein(")).count() >= 2,
             "production ore-vein callers missing");
@@ -29121,7 +29121,7 @@ mod tests {
 
     #[test]
     fn bh_carvable_at_surface_and_bedrock() {
-        // Horizon uncarvable approximation: bedrock never,
+        // Velors uncarvable approximation: bedrock never,
         // above column height never, density-solid surface
         // top block yes (canyon/cave mouths; solid_at's
         // y>=h-2 guard used to forbid this).
@@ -29161,7 +29161,7 @@ mod tests {
         use crate::density::{AquiferFluid, AquiferResult};
         let r = |fluid, schedule_update| AquiferResult {
             fluid, schedule_update };
-        // Horizon: schedule AND has_fluid.
+        // Velors: schedule AND has_fluid.
         assert!(aquifer_needs_fluid_update(
             r(AquiferFluid::Water, true)));
         assert!(aquifer_needs_fluid_update(
@@ -29172,7 +29172,7 @@ mod tests {
             r(AquiferFluid::Solid, true)));
         assert!(!aquifer_needs_fluid_update(
             r(AquiferFluid::Air, true)));
-        // Solid = Horizon None: carver stamps nothing and
+        // Solid = Velors None: carver stamps nothing and
         // keeps the original block (no stone/deepslate).
         assert_eq!(aquifer_block_name(r(AquiferFluid::Solid, true)),
                    None);
@@ -29414,7 +29414,7 @@ mod tests {
         // proven: 8 attempts/chunk (2 each granite/diorite/
         // andesite y0..60 + tuff y-64..0, size 64) at
         // ~680 cells per OreFeature sphere chain (offline
-        // simulation of the Horizon geometry) is ~5440
+        // simulation of the Velors geometry) is ~5440
         // gross before stone/deepslate target, cave-air and
         // surface filtering. Residual floor risks a rerun
         // must still clear: the walk only stamps solid
@@ -29654,7 +29654,7 @@ mod tests {
         // call and on memo hits.
         let mut gen = Gen::new(42);
         for raw in 0..64u32 {
-            let id = horizon_world::registry::BlockStateId(raw);
+            let id = velors_world::registry::BlockStateId(raw);
             let expected =
                 crate::live48::material_stage::block_name(id)
                     .map(|name| gen.runtime(name));
@@ -29664,7 +29664,7 @@ mod tests {
                        "sentinel {raw} memo hit");
         }
         let unknown =
-            horizon_world::registry::BlockStateId(10_000);
+            velors_world::registry::BlockStateId(10_000);
         assert_eq!(gen.sentinel_runtime(unknown), None);
         assert_eq!(gen.sentinel_runtime(unknown), None);
         // leak_name keeps one leaked copy per name.
@@ -29760,7 +29760,7 @@ mod tests {
         // from printed actuals. Parallel 0.7.2 workers may drift
         // these again before integration.
         // BH carver/aquifer audit (2026-12-15, module header):
-        // Horizon carving mask wired through the local guard,
+        // Velors carving mask wired through the local guard,
         // carver aquifer density argument corrected -1.0 -> 0.0,
         // Solid aquifer results leave terrain instead of stamping
         // stone/deepslate, and surface top/filler layers are
@@ -29776,13 +29776,13 @@ mod tests {
         // (/tmp/bh-test3.log). This pins current output only;
         // the BDS diff owed for the carver/aquifer changes
         // (module header) is still outstanding.
-        // BH wave 2 (2026-12-16, module header): Horizon
+        // BH wave 2 (2026-12-16, module header): Velors
         // OreFeature/ScatteredOreFeature blob+ore shapes with
-        // per-cell discard and Horizon material conditions in
+        // per-cell discard and Velors material conditions in
         // the surface tree intentionally move payloads again;
         // hashes below are stale by design (no cargo this
         // lane) and must be re-pinned from printed actuals.
-        // BH wave 3 (2026-12-16, module header): Horizon
+        // BH wave 3 (2026-12-16, module header): Velors
         // MaterialRule surface evaluation + FeaturePlacer
         // placement (trapezoid ore y) intentionally move
         // payloads again; hashes below are stale by design
@@ -29795,7 +29795,7 @@ mod tests {
         // drift above and must be re-pinned ONLY from a real
         // run's printed actuals below (never hand-edited,
         // never weakened to make the test pass).
-        // BH worldgen lane (2026-12-16, module header): Horizon
+        // BH worldgen lane (2026-12-16, module header): Velors
         // MaterialSurface clay bands + surface depth,
         // MaterialConditions steep + deepslate gradient, and
         // height-adjusted freezing intentionally change
@@ -29921,7 +29921,7 @@ mod tests {
         // Sandstone strata under a beach sand skin, ~12 layers.
         let beach = Column { height: 65, biome: BIOME_BEACH, };
         let depth = gen.surface_profile(1000, 2000, beach).2;
-        // Horizon surface depth: trunc(surface*2.75+3+rand*0.25).
+        // Velors surface depth: trunc(surface*2.75+3+rand*0.25).
         assert!((0..=8).contains(&depth), "sand depth {depth}");
         assert_eq!(gen.terrain_block_name(1000, 65 - depth - 10, 2000,
                                           beach),
@@ -30291,7 +30291,7 @@ mod tests {
     }
 
     #[test]
-    fn horizon_tree_shapes_are_vanilla_sized() {
+    fn velors_tree_shapes_are_vanilla_sized() {
         // Single trees of every kind on a flat-ish patch: log/leaf
         // counts and crown extents must sit in vanilla ranges
         // (the old hand-rolled crowns were oversized squares /
@@ -30315,7 +30315,7 @@ mod tests {
                     }
                 }
                 // Soil gate, same as production decorate_trees:
-                // Horizon's TreeFeature refuses a trunk whose
+                // Velors's TreeFeature refuses a trunk whose
                 // below-trunk cell is not dirt-like, so a flat
                 // sand/stone/snow patch (which the deleted local
                 // placer happily grew on) makes every kind

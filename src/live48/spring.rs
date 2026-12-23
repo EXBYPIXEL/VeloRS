@@ -1,9 +1,9 @@
 //! live48 lane: fluid springs (`minecraft:spring_feature`).
 //!
 //! Vendored source (read, not copied):
-//! `crates/horizon-world/src/worldgen/spring.rs` (116 lines:
+//! `crates/velors-world/src/worldgen/spring.rs` (116 lines:
 //! `SpringFeature::from_json` / `SpringFeature::place`).
-//! Horizon's own code makes every decision: the block above
+//! Velors's own code makes every decision: the block above
 //! must be in `valid_blocks`, the block below too when
 //! `requires_block_below`, the origin must be air or a valid
 //! block, and among the five neighbours (west/east/north/
@@ -14,7 +14,7 @@
 //! the Bedrock boundary: a synthetic Java registry so the
 //! configured feature decodes, a `FeatureWorld +
 //! PlacementContext` that classifies caller terrain as
-//! air / valid / other and records Horizon's write and fluid
+//! air / valid / other and records Velors's write and fluid
 //! tick, Bedrock names for the two fluids, and (passes 3-4)
 //! the drain contract below. Nothing here stamps a chunk or rolls
 //! placement attempts; the caller owns both.
@@ -41,7 +41,7 @@
 //! `queue_fluid_update`, fold back
 //! `fluid.short_name()` so a lava stamp never reads
 //! back as water). Dispatched at decoration step 8:
-//! `bedrock_horizon:fluid_springs` in every biome
+//! `velors:fluid_springs` in every biome
 //! row when `options.decoration`
 //! (`decoration_feature_table`, worldgen.rs:7986;
 //! dispatch arm :8688). The cache-proof drain half
@@ -74,7 +74,7 @@
 //!
 //! Fluid-drain contract (pass 3, pinned down pass 4
 //! against the current tree): a stamped source that never fluid-ticks never
-//! flows, and Horizon's `schedule_fluid_tick(.., 0)` has no
+//! flows, and Velors's `schedule_fluid_tick(.., 0)` has no
 //! direct Bedrock sink at generation time. The drain that
 //! does exist is the aquifer carry, and springs must ride
 //! it — do not invent a second scheduler:
@@ -93,7 +93,7 @@
 //! schedules `TickKind::Fluid` with
 //! `block_tick::fluid_delay` (block_tick.rs:3626: water 5t,
 //! lava 30t overworld / 10t nether). Consequences, honestly:
-//! (i) Horizon's delay 0 is NOT honoured — the queue carries
+//! (i) Velors's delay 0 is NOT honoured — the queue carries
 //! positions only and materialise recomputes the delay, so a
 //! spring starts flowing 5t/30t after its chunk first goes
 //! live, not at generation; that matches vanilla
@@ -189,7 +189,7 @@
 //! (v) features.rs route (pass-8 correction — the sinks
 //! are no longer no-ops): its `schedule_fluid_tick` /
 //! `mark_postprocessing` (features.rs:4695/4686) now
-//! RECORD into `HorizonFeatureSideEffects`, and
+//! RECORD into `VelorsFeatureSideEffects`, and
 //! `Gen::apply_feature_side_effects` (worldgen.rs:1902)
 //! routes recorded fluid ticks, bounds-clipped, into this
 //! same aquifer queue (delay still dropped, consequence
@@ -234,15 +234,15 @@
 use std::collections::HashMap;
 
 /// The vendored feature type, re-exported so a caller with
-/// real Horizon bindings can decode/place without naming
+/// real Velors bindings can decode/place without naming
 /// the vendored crate. `SpringFeature::from_json(json,
 /// bindings)` and `feature.place(world, pos)` are the real
 /// API; the synthetic-registry entry below is for Bedrock
 /// callers who have neither bindings nor a Java registry.
-pub use horizon_world::worldgen::spring::SpringFeature;
+pub use velors_world::worldgen::spring::SpringFeature;
 
 /// Which fluid a spring writes. Vanilla springs are water
-/// or lava sources; Horizon's `FluidKind` also has flowing
+/// or lava sources; Velors's `FluidKind` also has flowing
 /// and mod forms, which no vanilla spring config uses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SpringFluid {
@@ -271,26 +271,26 @@ impl SpringFluid {
         }
     }
 
-    /// Horizon's fluid kind, as carried by the scheduled
+    /// Velors's fluid kind, as carried by the scheduled
     /// tick `place` requests.
     pub fn fluid_kind(
         &self,
-    ) -> horizon_world::fluid::FluidKind {
+    ) -> velors_world::fluid::FluidKind {
         match self {
             SpringFluid::Water => {
-                horizon_world::fluid::FluidKind::Water
+                velors_world::fluid::FluidKind::Water
             }
             SpringFluid::Lava => {
-                horizon_world::fluid::FluidKind::Lava
+                velors_world::fluid::FluidKind::Lava
             }
         }
     }
 }
 
-/// One configured spring, mirroring Horizon's JSON fields
+/// One configured spring, mirroring Velors's JSON fields
 /// (`state`, `requires_block_below`, `rock_count`,
 /// `hole_count`). `valid_blocks` is not a field: it reaches
-/// Horizon through the caller's classification (see
+/// Velors through the caller's classification (see
 /// [`SpringCell`]), because the synthetic registry collapses
 /// every valid block to one proxy state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -339,7 +339,7 @@ impl SpringConfig {
     }
 }
 
-/// What the caller's terrain looks like to Horizon's cavity
+/// What the caller's terrain looks like to Velors's cavity
 /// check. Only three answers matter: air (counts as a hole;
 /// a legal origin), valid (in the configured
 /// `valid_blocks`; counts as rock, required above and
@@ -353,7 +353,7 @@ pub enum SpringCell {
 }
 
 /// Vanilla `spring_water` `valid_blocks`, as Bedrock names
-/// for [`classify_name`]. Data, not logic: Horizon still
+/// for [`classify_name`]. Data, not logic: Velors still
 /// makes every placement decision.
 pub const SPRING_WATER_VALID_BLOCKS: &[&str] = &[
     "minecraft:stone",
@@ -441,7 +441,7 @@ pub fn spring_lava_frozen_biome(biome: &str) -> bool {
 /// collapse assumes `valid_blocks` contains no air/fluid
 /// name (true of every vanilla spring list): air spelling
 /// wins over listing, since one cell cannot count as both
-/// rock and hole here the way Horizon's separate sets
+/// rock and hole here the way Velors's separate sets
 /// could. One spelling alias: Bedrock `snow` is the
 /// full snow block (Java `snow_block`, the spelling
 /// the valid lists carry; `minecraft:snow_block` is
@@ -479,11 +479,11 @@ pub fn classify_name(
     }
 }
 
-/// A spring Horizon placed: stamp `fluid` at `pos` with
-/// Horizon's write `write_flags` (2), then queue its fluid
+/// A spring Velors placed: stamp `fluid` at `pos` with
+/// Velors's write `write_flags` (2), then queue its fluid
 /// tick on the aquifer drain
 /// ([`SpringPlacement::queue_fluid_update`]); `tick_delay`
-/// is Horizon's 0, recorded but not honoured by the drain
+/// is Velors's 0, recorded but not honoured by the drain
 /// (module header, consequence i). Prefer
 /// [`SpringPlacement::boundary_output`] /
 /// [`place_spring_boundary`], which hand the integrator the
@@ -498,15 +498,15 @@ pub struct SpringPlacement {
 }
 
 /// The complete Bedrock-boundary output of one accepted
-/// spring: everything Horizon decided, in caller-ready
+/// spring: everything Velors decided, in caller-ready
 /// form, as a single value. `stamp` is the overlay entry
 /// `(pos, bedrock_name)` to write, `write_flags` is
-/// Horizon's `set_block` flags (2), and `fluid_tick` is
+/// Velors's `set_block` flags (2), and `fluid_tick` is
 /// the position to queue on the aquifer drain with
-/// Horizon's `tick_delay` (0, recorded; the drain
+/// Velors's `tick_delay` (0, recorded; the drain
 /// recomputes the delay, module header consequence i).
 /// Stamp and tick positions are the same cell by
-/// construction — [`place_spring`] hard-checks Horizon's
+/// construction — [`place_spring`] hard-checks Velors's
 /// write and tick against the origin before this exists.
 /// Applying only the queue half (drain-only) or only the
 /// stamp half is exactly the bug this type prevents:
@@ -569,7 +569,7 @@ impl SpringPlacement {
     /// drains; see module header). Positions only — the
     /// server recomputes the delay at materialise
     /// (`fluid_delay`: water 5t, lava 30t/10t), so
-    /// `tick_delay` (Horizon's 0) is recorded, not queued.
+    /// `tick_delay` (Velors's 0) is recorded, not queued.
     /// Deduped: queueing the same placement twice (e.g.
     /// placement push + [`requeue_fluid_sources`] scan)
     /// yields one entry. Returns true if newly queued.
@@ -707,7 +707,7 @@ pub fn requeue_fluid_source_runtimes(
 }
 
 // Synthetic-registry state ids, in construction order
-// below. The registry exists only so Horizon's bindings
+// below. The registry exists only so Velors's bindings
 // decode the configured feature: bindings require
 // air/cave_air/void_air, `FluidBlockBindings` requires
 // water and lava at every level 0..=15 (a level-less
@@ -725,12 +725,12 @@ const ID_OTHER: u32 = 4; // minecraft:bedrock proxy.
 const ID_WATER_SOURCE: u32 = 5; // water level 0; 5..=20.
 const ID_LAVA_SOURCE: u32 = 21; // lava level 0; 21..=36.
 
-/// Decode (and cache per generation thread) the Horizon
+/// Decode (and cache per generation thread) the Velors
 /// spring feature for one config. Panics only on a bug in
 /// the JSON literal below, never on caller input: the
 /// config fields are plain integers/bool/fluid, formatted
 /// directly.
-fn horizon_spring_feature(
+fn velors_spring_feature(
     config: SpringConfig,
 ) -> SpringFeature {
     thread_local! {
@@ -749,7 +749,7 @@ fn horizon_spring_feature(
         if let Some(feature) = cache.borrow().get(&key) {
             return feature.clone();
         }
-        use horizon_core::nbt::Tag;
+        use velors_core::nbt::Tag;
         let plain = |id: &str| {
             Tag::compound([("id", Tag::String(id.into()))])
         };
@@ -794,21 +794,21 @@ fn horizon_spring_feature(
                 Tag::Int(ID_LAVA_SOURCE as i32),
             ),
         ]);
-        let registry = horizon_world::registry::BlockRegistry::
+        let registry = velors_world::registry::BlockRegistry::
             from_nbt(&Tag::compound([
                 (
                     "DataVersion",
-                    Tag::Int(horizon_world::DATA_VERSION),
+                    Tag::Int(velors_world::DATA_VERSION),
                 ),
                 ("states", Tag::List(states)),
                 ("defaults", defaults),
             ]))
             .expect("spring registry is valid");
-        let bindings = horizon_world::worldgen::block_feature::
+        let bindings = velors_world::worldgen::block_feature::
             FeatureBlockBindings::new(
                 &registry, std::collections::BTreeSet::new())
             .expect("spring bindings are valid");
-        // Horizon's native fluid-state JSON (`id`, not the
+        // Velors's native fluid-state JSON (`id`, not the
         // datapack `Name`/`Properties` shape): a source, so
         // `FluidBlockBindings` maps it to level 0.
         let json = format!(
@@ -829,7 +829,7 @@ fn horizon_spring_feature(
 }
 
 /// `FeatureWorld + PlacementContext` over the caller's
-/// classification: reads classify terrain (Horizon's own
+/// classification: reads classify terrain (Velors's own
 /// write reads back first), the write and the fluid tick
 /// are recorded. `PlacementContext`'s other methods keep
 /// their defaults — `place` reads blocks through
@@ -840,11 +840,11 @@ fn horizon_spring_feature(
 struct SpringWorld<F> {
     classify: F,
     written: Option<(u32, [i32; 3], i32)>,
-    tick: Option<([i32; 3], horizon_world::fluid::FluidKind, i32)>,
+    tick: Option<([i32; 3], velors_world::fluid::FluidKind, i32)>,
 }
 
 impl<F: FnMut(i32, i32, i32) -> SpringCell>
-    horizon_world::worldgen::feature::FeatureWorld
+    velors_world::worldgen::feature::FeatureWorld
     for SpringWorld<F>
 {
     type Error = std::convert::Infallible;
@@ -853,10 +853,10 @@ impl<F: FnMut(i32, i32, i32) -> SpringCell>
         &mut self,
         position: [i32; 3],
     ) -> Result<
-        horizon_world::registry::BlockStateId,
+        velors_world::registry::BlockStateId,
         Self::Error,
     > {
-        use horizon_world::registry::BlockStateId;
+        use velors_world::registry::BlockStateId;
         if let Some((id, pos, _flags)) = self.written {
             if pos == position {
                 return Ok(BlockStateId(id));
@@ -874,7 +874,7 @@ impl<F: FnMut(i32, i32, i32) -> SpringCell>
     fn set_block(
         &mut self,
         position: [i32; 3],
-        state: horizon_world::registry::BlockStateId,
+        state: velors_world::registry::BlockStateId,
         flags: i32,
     ) -> Result<bool, Self::Error> {
         match state.0 {
@@ -883,7 +883,7 @@ impl<F: FnMut(i32, i32, i32) -> SpringCell>
                     Some((state.0, position, flags));
                 Ok(true)
             }
-            // Horizon writes only the configured fluid
+            // Velors writes only the configured fluid
             // source here; any other state is a vendored
             // change this adapter must be updated for, not
             // stamped.
@@ -893,16 +893,16 @@ impl<F: FnMut(i32, i32, i32) -> SpringCell>
 }
 
 impl<F: FnMut(i32, i32, i32) -> SpringCell>
-    horizon_world::worldgen::placement::PlacementContext
+    velors_world::worldgen::placement::PlacementContext
     for SpringWorld<F>
 {
     fn generation(
         &self,
-    ) -> horizon_world::worldgen::anchor::WorldGenerationContext
+    ) -> velors_world::worldgen::anchor::WorldGenerationContext
     {
         // Inert: vendored `place` never reads it (see the
         // struct doc). Overworld bounds for honesty.
-        horizon_world::worldgen::anchor::WorldGenerationContext::new(
+        velors_world::worldgen::anchor::WorldGenerationContext::new(
             -64, 384, 63)
     }
 
@@ -910,44 +910,44 @@ impl<F: FnMut(i32, i32, i32) -> SpringCell>
         &mut self,
     ) -> Result<
         i32,
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         Ok(-64)
     }
 
     fn height(
         &mut self,
-        _kind: horizon_world::heightmap::HeightmapType,
+        _kind: velors_world::heightmap::HeightmapType,
         _x: i32,
         _z: i32,
     ) -> Result<
         i32,
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
-        Err(horizon_world::worldgen::placement::
+        Err(velors_world::worldgen::placement::
             PlacementQueryError::Unavailable)
     }
 
     fn schedule_fluid_tick(
         &mut self,
         position: [i32; 3],
-        fluid: horizon_world::fluid::FluidKind,
+        fluid: velors_world::fluid::FluidKind,
         delay: i32,
     ) -> Result<
         (),
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         self.tick = Some((position, fluid, delay));
         Ok(())
     }
 }
 
-/// One spring placement attempt, decided by Horizon's
+/// One spring placement attempt, decided by Velors's
 /// `SpringFeature::place` over the caller's classification.
 /// `origin` is the cell the source would occupy: valid
 /// block above it, the five side/below neighbours matching
 /// the config's rock/hole counts. Returns the placement
-/// (with Horizon's tick delay) or `None` when Horizon
+/// (with Velors's tick delay) or `None` when Velors
 /// rejects the cavity. No RNG: vanilla spring placement
 /// randomness lives in the placed feature, which is the
 /// caller's (see module header, blocked item c).
@@ -956,7 +956,7 @@ pub(crate) fn place_spring<F: FnMut(i32, i32, i32) -> SpringCell>(
     config: SpringConfig,
     classify: F,
 ) -> Option<SpringPlacement> {
-    let feature = horizon_spring_feature(config);
+    let feature = velors_spring_feature(config);
     let mut world = SpringWorld {
         classify,
         written: None,
@@ -995,8 +995,8 @@ pub(crate) fn place_spring<F: FnMut(i32, i32, i32) -> SpringCell>(
 
 /// One spring attempt returning the COMPLETE boundary
 /// output ([`SpringBoundaryOutput`]: overlay stamp +
-/// Horizon's write flags + fluid-tick queue entry) or
-/// `None` when Horizon rejects the cavity. This is the
+/// Velors's write flags + fluid-tick queue entry) or
+/// `None` when Velors rejects the cavity. This is the
 /// integrator entry point: a caller cannot end up with
 /// only the drain half or only the stamp half, because
 /// both arrive in one value and
@@ -1026,7 +1026,7 @@ pub(crate) fn place_spring_boundary<
 /// `(config, valid_blocks)` and the caller loop cannot
 /// classify lava against the water list (or fold a
 /// lava stamp back as `"water"`: use
-/// `out.placement.fluid.short_name()`). Horizon still
+/// `out.placement.fluid.short_name()`). Velors still
 /// makes every placement decision.
 pub fn place_spring_named_boundary<'a, F>(
     origin: [i32; 3],
@@ -1079,7 +1079,7 @@ mod tests {
 
     #[test]
     fn origin_may_be_a_valid_block() {
-        // Horizon replaces a valid origin, not only air.
+        // Velors replaces a valid origin, not only air.
         let placed = place_spring(
             [0, 0, 0],
             SpringConfig::water(),
@@ -1125,7 +1125,7 @@ mod tests {
 
     #[test]
     fn rejects_bad_cavities() {
-        // Air above: Horizon requires a valid block there.
+        // Air above: Velors requires a valid block there.
         assert!(place_spring(
             [0, 0, 0],
             SpringConfig::water(),
@@ -1165,7 +1165,7 @@ mod tests {
         )
         .is_none());
         // Impossible counts (only five neighbours exist):
-        // Horizon rejects, no panic.
+        // Velors rejects, no panic.
         let impossible = SpringConfig {
             rock_count: 6,
             ..SpringConfig::water()
@@ -1201,7 +1201,7 @@ mod tests {
 
     #[test]
     fn placement_queues_one_drain_entry() {
-        // The drain queue is positions only: Horizon's
+        // The drain queue is positions only: Velors's
         // delay 0 is recorded on the placement, not queued
         // (server recomputes fluid_delay at materialise).
         let placed = place_spring(
@@ -1459,7 +1459,7 @@ mod tests {
     #[test]
     fn boundary_output_is_complete_and_atomic() {
         // Not drain-only: one accepted attempt yields the
-        // stamp, Horizon's write flags and the fluid tick
+        // stamp, Velors's write flags and the fluid tick
         // together, all for the same cell, and apply()
         // consumes both halves at once.
         let out = place_spring_boundary(
@@ -1653,7 +1653,7 @@ mod tests {
         // lava cavity (valid above + 4 valid sides, air
         // below) places, but with an earlier water
         // spring as one side it is 3 rock / 1 hole and
-        // Horizon rejects; same for an earlier lava.
+        // Velors rejects; same for an earlier lava.
         let lava_cavity = |side: Option<&'static str>| {
             move |x: i32, y: i32, z: i32| match (x, y, z) {
                 (0, 1, 0) | (-1, 0, 0) | (0, 0, 1)
@@ -1674,7 +1674,7 @@ mod tests {
                 "{earlier}");
         }
         // cave_air counts as the hole / legal origin
-        // through the named form, as Horizon's air set
+        // through the named form, as Velors's air set
         // includes it.
         let cave = |x: i32, y: i32, z: i32| match (x, y, z) {
             (0, 1, 0) | (0, -1, 0) | (1, 0, 0)
@@ -1686,7 +1686,7 @@ mod tests {
         assert!(place_spring_named_boundary(
             [0, 0, 0], SpringConfig::water(),
             SPRING_WATER_VALID_BLOCKS, cave).is_some());
-        // Negative counts can never match Horizon's
+        // Negative counts can never match Velors's
         // non-negative tallies: reject, no panic, and
         // the cached feature does not poison later
         // vanilla attempts on this thread.
@@ -1732,9 +1732,9 @@ mod tests {
         // Fluid kind mapping the boundary check reads.
         assert_eq!(
             SpringFluid::Water.fluid_kind(),
-            horizon_world::fluid::FluidKind::Water);
+            velors_world::fluid::FluidKind::Water);
         assert_eq!(
             SpringFluid::Lava.fluid_kind(),
-            horizon_world::fluid::FluidKind::Lava);
+            velors_world::fluid::FluidKind::Lava);
     }
 }

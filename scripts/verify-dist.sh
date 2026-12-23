@@ -6,7 +6,7 @@
 # Checks (each prints PASS/FAIL; exit 1 if any FAIL):
 #   version sync   Cargo.toml version == AndroidManifest
 #                  versionName, versionCode present and > 0
-#   APK            dist/bedrock-horizon.apk exists; lib/arm64-v8a/
+#   APK            dist/velors.apk exists; lib/arm64-v8a/
 #                  libpocketrust.so inside is ZIP_STORED
 #                  (uncompressed, mmap-able), byte-identical
 #                  (sha256) to target/aarch64-linux-android/
@@ -14,7 +14,7 @@
 #                  (the 0.6.0 "repackaged old .so" trap), ELF
 #                  aarch64, contains the Cargo version string;
 #                  classes.dex + AndroidManifest.xml present
-#   Linux/Windows  dist/bedrock-horizon-linux-x86_64 / dist/bedrock-horizon.exe
+#   Linux/Windows  dist/velors-linux-x86_64 / dist/velors.exe
 #                  contain the Cargo version string, have ELF/PE
 #                  magic, and are sha256-identical to the target/
 #                  binary when that exists (checked only when the
@@ -24,15 +24,15 @@
 #                  $BH_EXPECT_CERT when set (build-candidate.sh
 #                  sets it — a fresh debug key cannot update-install
 #                  over the phone's existing build), else WARN
-#   helix/bundle   Helix payload in the APK (sidecar .so ZIP_STORED
-#                  + ELF64-LE PIE aarch64, assets/helix data JSON
+#   bedrock/bundle   Bedrock payload in the APK (sidecar .so ZIP_STORED
+#                  + ELF64-LE PIE aarch64, assets/bedrock data JSON
 #                  parseable, licenses, payload-manifest.txt whose
-#                  helix_commit + sha256 lines match the APK bytes
-#                  exactly): FAIL when BH_INCLUDE_HELIX=1 and
+#                  bedrock_commit + sha256 lines match the APK bytes
+#                  exactly): FAIL when BH_INCLUDE_BEDROCK=1 and
 #                  absent/partial/corrupt, FAIL when a payload is
-#                  present but BH_INCLUDE_HELIX!=1 (opt-in Mojang-
+#                  present but BH_INCLUDE_BEDROCK!=1 (opt-in Mojang-
 #                  derived data must never ship unrequested; set
-#                  BH_INCLUDE_HELIX=1 to verify such an APK),
+#                  BH_INCLUDE_BEDROCK=1 to verify such an APK),
 #                  explicit named WARN when absent and not required
 #                  -- never a silent/fake pass. Duplicate APK
 #                  entries, unexpected assets/* entries, and any
@@ -53,14 +53,14 @@
 #                  is still not proven here.
 #   traps          warn about stale/diagnostic artifacts sitting
 #                  next to the release files in dist/ (PocketRust.*,
-#                  bedrock-horizon-test*.apk, an .idsig older than
+#                  velors-test*.apk, an .idsig older than
 #                  its APK); an artifact older
 #                  than the newest source (src/, crates/, android/,
-#                  scripts/, tools/helix-sidecar/, data/,
-#                  horizon-resources/, Cargo.toml, Cargo.lock,
+#                  scripts/, tools/bedrock-sidecar/, data/,
+#                  velors-resources/, Cargo.toml, Cargo.lock,
 #                  build.rs; newest file named in INFO) FAILs when
 #                  it is --require'd, else WARNs. build.rs counts: it
-#                  sets the bedrock_horizon_gameplay cfg default,
+#                  sets the velors_gameplay cfg default,
 #                  so an artifact older than it cannot be claimed
 #                  to contain that default.
 #
@@ -118,7 +118,7 @@ contains_version() { # file -> 0 if the Cargo version string is inside
 }
 
 # ---- APK ----------------------------------------------------------
-APK=dist/bedrock-horizon.apk
+APK=dist/velors.apk
 if [ ! -f "$APK" ]; then
   if required apk; then fail "apk: $APK missing"; else skip "apk: $APK missing"; fi
 else
@@ -259,22 +259,22 @@ check_bin() { # name dist-path target-path magic-hex
     skip "$1: $3 not present, hash comparison skipped"
   fi
 }
-check_bin linux dist/bedrock-horizon-linux-x86_64 target/release/bedrock-horizon 7f454c46
-check_bin windows dist/bedrock-horizon.exe target/x86_64-pc-windows-gnu/release/bedrock-horizon.exe 4d5a
+check_bin linux dist/velors-linux-x86_64 target/release/velors 7f454c46
+check_bin windows dist/velors.exe target/x86_64-pc-windows-gnu/release/velors.exe 4d5a
 
-# ---- Helix payload / vanilla bundle -------------------------------
+# ---- Bedrock payload / vanilla bundle -------------------------------
 # Presence/integrity is checked and named either way:
 # absent-and-not-required is an explicit WARN, never a silent SKIP
 # or a fake PASS. Partial/corrupt/unrequested payloads are broken
 # regardless of the opt-in flags (FAIL in apk scope, else WARN).
-BH_INCLUDE_HELIX="${BH_INCLUDE_HELIX:-0}"
-case "$BH_INCLUDE_HELIX" in
+BH_INCLUDE_BEDROCK="${BH_INCLUDE_BEDROCK:-0}"
+case "$BH_INCLUDE_BEDROCK" in
   0|1) ;;
-  *) fail "helix: BH_INCLUDE_HELIX='$BH_INCLUDE_HELIX' must be 0 or 1"; BH_INCLUDE_HELIX=0 ;;
+  *) fail "bedrock: BH_INCLUDE_BEDROCK='$BH_INCLUDE_BEDROCK' must be 0 or 1"; BH_INCLUDE_BEDROCK=0 ;;
 esac
 if [ -f "$APK" ]; then
-  HELIX_STRICT=0; in_scope apk && HELIX_STRICT=1
-  python3 - "$APK" "$BH_INCLUDE_HELIX" "$HELIX_STRICT" <<'PY'
+  BEDROCK_STRICT=0; in_scope apk && BEDROCK_STRICT=1
+  python3 - "$APK" "$BH_INCLUDE_BEDROCK" "$BEDROCK_STRICT" <<'PY'
 import hashlib, json, re, struct, sys, zipfile
 apk = sys.argv[1]
 include = sys.argv[2] == "1"
@@ -295,7 +295,7 @@ def bad(msg):
 try:
     z = zipfile.ZipFile(apk)
 except Exception as e:
-    bad(f"helix: cannot open {apk} as zip to check Helix payload: {e}")
+    bad(f"bedrock: cannot open {apk} as zip to check Bedrock payload: {e}")
     z = None
 if z is not None:
     all_names = z.namelist()
@@ -304,7 +304,7 @@ if z is not None:
     if dupes:
         bad(f"assets: duplicate APK entries {dupes} (stale entry "
             f"shadowing the fresh one; rebuild, do not ship)")
-    # build-apk.sh packages no assets other than assets/helix/**;
+    # build-apk.sh packages no assets other than assets/bedrock/**;
     # anything else is a stale leak, and fetch-at-install bundle
     # data / the Mojang server jar must never be redistributed
     # inside the APK at any path.
@@ -314,7 +314,7 @@ if z is not None:
                         and n not in expected)
     if unexpected:
         bad(f"assets: unexpected APK asset entries {unexpected} "
-            f"(only the Helix payload may live under assets/)")
+            f"(only the Bedrock payload may live under assets/)")
     bundled = sorted(n for n in names
                      if "worldgen-bundle/" in n
                      or n.endswith("bundle-manifest.json")
@@ -328,34 +328,34 @@ if z is not None:
     missing = [e for e in expected if e not in present]
     if not present:
         if include:
-            bad(f"helix: BH_INCLUDE_HELIX=1 but Helix payload "
+            bad(f"bedrock: BH_INCLUDE_BEDROCK=1 but Bedrock payload "
                 f"absent from {apk} (missing: {', '.join(missing)})")
         elif not problems:
-            print(f"WARN helix: Helix payload absent from {apk} "
-                  f"(BH_INCLUDE_HELIX=0, not required; bedrock "
-                  f"generation falls back -- this is NOT a Helix pass)")
+            print(f"WARN bedrock: Bedrock payload absent from {apk} "
+                  f"(BH_INCLUDE_BEDROCK=0, not required; bedrock "
+                  f"generation falls back -- this is NOT a Bedrock pass)")
     else:
         if missing:
-            bad(f"helix: partial Helix payload in {apk}, "
+            bad(f"bedrock: partial Bedrock payload in {apk}, "
                 f"missing/empty: {', '.join(missing)} "
                 f"(present: {', '.join(present)}) -- rebuild, do not ship")
         if not include:
-            bad(f"helix: Helix payload present in {apk} although "
-                f"BH_INCLUDE_HELIX=0 (unrequested Mojang-derived "
-                f"payload; set BH_INCLUDE_HELIX=1 to verify an APK "
+            bad(f"bedrock: Bedrock payload present in {apk} although "
+                f"BH_INCLUDE_BEDROCK=0 (unrequested Mojang-derived "
+                f"payload; set BH_INCLUDE_BEDROCK=1 to verify an APK "
                 f"built with it, or rebuild without it)")
         if sidecar in present:
             if z.getinfo(sidecar).compress_type != zipfile.ZIP_STORED:
-                bad(f"helix: {sidecar} in {apk} is not ZIP_STORED "
+                bad(f"bedrock: {sidecar} in {apk} is not ZIP_STORED "
                     f"(Android cannot extract/exec it as packaged)")
             hdr = z.read(sidecar)[:20]
             if (len(hdr) != 20 or hdr[:4] != b"\x7fELF"
                     or hdr[4] != 2 or hdr[5] != 1):
-                bad(f"helix: {sidecar} is not a 64-bit little-endian ELF")
+                bad(f"bedrock: {sidecar} is not a 64-bit little-endian ELF")
             else:
                 e_type, e_machine = struct.unpack_from("<HH", hdr, 16)
                 if e_type != 3 or e_machine != 183:  # ET_DYN, AArch64
-                    bad(f"helix: {sidecar} ELF type/machine "
+                    bad(f"bedrock: {sidecar} ELF type/machine "
                         f"{e_type}/{e_machine}, want PIE/AArch64 3/183")
         for f in data:
             entry = f"assets/velors/data/{f}"
@@ -363,40 +363,40 @@ if z is not None:
                 try:
                     parsed = json.loads(z.read(entry))
                     if not parsed:
-                        bad(f"helix: {entry} is empty JSON")
+                        bad(f"bedrock: {entry} is empty JSON")
                 except Exception as e:
-                    bad(f"helix: {entry} is not parseable JSON: {e}")
+                    bad(f"bedrock: {entry} is not parseable JSON: {e}")
         if manifest in present and not missing:
-            # payload-manifest.txt (build-apk.sh): helix_commit=<40hex>
+            # payload-manifest.txt (build-apk.sh): bedrock_commit=<40hex>
             # plus sha256sum lines covering every other payload file.
             # Verify the APK bytes are exactly what was staged/pinned.
             text = z.read(manifest).decode("utf-8", "replace")
-            commit = re.search(r"^helix_commit=([0-9a-f]{40})$",
+            commit = re.search(r"^bedrock_commit=([0-9a-f]{40})$",
                                text, re.M)
             if not commit:
-                bad(f"helix: {manifest} has no helix_commit=<40-hex> "
-                    f"pin line (unpinned Helix payload)")
+                bad(f"bedrock: {manifest} has no bedrock_commit=<40-hex> "
+                    f"pin line (unpinned Bedrock payload)")
             # Key by path, not digest: identical payload files
             # legitimately share one sha256.
             listed = {}
             for digest, path in re.findall(
                     r"^([0-9a-f]{64}) [ *](\S+)$", text, re.M):
                 if path in listed:
-                    bad(f"helix: {manifest} lists {path} twice")
+                    bad(f"bedrock: {manifest} lists {path} twice")
                 listed[path] = digest
             want = [e for e in expected if e != manifest]
             if sorted(listed) != sorted(want):
-                bad(f"helix: {manifest} sha256 lines cover "
+                bad(f"bedrock: {manifest} sha256 lines cover "
                     f"{sorted(listed)}, want exactly {sorted(want)}")
             else:
                 for entry in want:
                     digest = hashlib.sha256(z.read(entry)).hexdigest()
                     if digest != listed[entry]:
-                        bad(f"helix: {entry} sha256 {digest[:16]}... "
+                        bad(f"bedrock: {entry} sha256 {digest[:16]}... "
                             f"!= payload-manifest {listed[entry][:16]}..."
                             f" (stale/corrupt payload entry)")
         if include and not problems:
-            print(f"PASS helix: Helix payload OK in {apk} "
+            print(f"PASS bedrock: Bedrock payload OK in {apk} "
                   f"(sidecar ZIP_STORED ELF PIE aarch64 + {len(data)} "
                   f"data + {len(licenses)} license files, "
                   f"payload-manifest hashes match APK bytes; "
@@ -409,10 +409,10 @@ for msg in problems:
 sys.exit(1 if problems and strict else 0)
 PY
   [ $? -ne 0 ] && FAIL=1
-elif [ "$BH_INCLUDE_HELIX" = 1 ]; then
-  fail_or_warn apk "helix: BH_INCLUDE_HELIX=1 but $APK missing -- Helix payload presence cannot be verified"
+elif [ "$BH_INCLUDE_BEDROCK" = 1 ]; then
+  fail_or_warn apk "bedrock: BH_INCLUDE_BEDROCK=1 but $APK missing -- Bedrock payload presence cannot be verified"
 else
-  warn "helix: $APK missing -- Helix payload presence not verified (BH_INCLUDE_HELIX=0; this is NOT a Helix pass)"
+  warn "bedrock: $APK missing -- Bedrock payload presence not verified (BH_INCLUDE_BEDROCK=0; this is NOT a Bedrock pass)"
 fi
 
 BH_REQUIRE_BUNDLE="${BH_REQUIRE_BUNDLE:-0}"
@@ -550,27 +550,27 @@ fi
 
 # ---- trap / stale artifacts ---------------------------------------
 if [ -d dist ]; then
-  for f in dist/PocketRust.* dist/bedrock-horizon-test*.apk dist/pocketrust-*; do
+  for f in dist/PocketRust.* dist/velors-test*.apk dist/pocketrust-*; do
     [ -e "$f" ] && warn "trap artifact next to release files: $f (archive diagnostics under dist/diag/)"
   done
   # apksigner v4 sidecar: an .idsig older than its APK belongs to a
   # previous signing and must not be shipped/verified as current.
-  if [ -f dist/bedrock-horizon.apk.idsig ] && [ -f "$APK" ] \
-     && [ "$(stat -c%Y dist/bedrock-horizon.apk.idsig)" -lt "$(stat -c%Y "$APK")" ]; then
-    warn "trap artifact: dist/bedrock-horizon.apk.idsig is older than $APK (stale signing sidecar; re-sign or remove)"
+  if [ -f dist/velors.apk.idsig ] && [ -f "$APK" ] \
+     && [ "$(stat -c%Y dist/velors.apk.idsig)" -lt "$(stat -c%Y "$APK")" ]; then
+    warn "trap artifact: dist/velors.apk.idsig is older than $APK (stale signing sidecar; re-sign or remove)"
   fi
   # Newest real source (exclude nested target/ build dirs in crates/).
-  # data/ + horizon-resources/ count: include_str!/include_bytes!
-  # embed data/*.txt, data/*.b64 and horizon-resources/facts.json,
+  # data/ + velors-resources/ count: include_str!/include_bytes!
+  # embed data/*.txt, data/*.b64 and velors-resources/facts.json,
   # so an artifact older than them cannot contain current data.
   # Cargo.lock counts: a lockfile-only dependency change is still a
   # different binary. Same-second mtimes pass here; the target-hash
   # checks above are the exact gate when target/ exists.
-  newest_src=$( { find src crates android scripts tools/helix-sidecar data horizon-resources -type f \( -name '*.rs' -o -name '*.java' -o -name '*.kt' -o -name '*.xml' -o -name '*.toml' -o -name '*.sh' -o -name '*.py' -o -name '*.go' -o -name 'go.mod' -o -name 'go.sum' -o -name '*.tsv' -o -name '*.md' -o -name '*.helix' -o -name '*.json' -o -name '*.nbt' -o -name '*.txt' -o -name '*.b64' -o -name '*.bin' -o -name '*.properties' \) -not -path '*/target/*' -not -path '*/.git/*' -printf '%T@ %p\n' 2>/dev/null; for f in Cargo.toml Cargo.lock build.rs; do [ -f "$f" ] && stat -c'%Y %n' "$f"; done; } | sort -n | tail -n1)
+  newest_src=$( { find src crates android scripts tools/bedrock-sidecar data velors-resources -type f \( -name '*.rs' -o -name '*.java' -o -name '*.kt' -o -name '*.xml' -o -name '*.toml' -o -name '*.sh' -o -name '*.py' -o -name '*.go' -o -name 'go.mod' -o -name 'go.sum' -o -name '*.tsv' -o -name '*.md' -o -name '*.bedrock' -o -name '*.json' -o -name '*.nbt' -o -name '*.txt' -o -name '*.b64' -o -name '*.bin' -o -name '*.properties' \) -not -path '*/target/*' -not -path '*/.git/*' -printf '%T@ %p\n' 2>/dev/null; for f in Cargo.toml Cargo.lock build.rs; do [ -f "$f" ] && stat -c'%Y %n' "$f"; done; } | sort -n | tail -n1)
   newest_time="${newest_src%% *}"
   newest_file="${newest_src#* }"
   [ -n "$newest_src" ] && echo "INFO stale: newest source is $newest_file"
-  for pair in "apk dist/bedrock-horizon.apk" "windows dist/bedrock-horizon.exe" "linux dist/bedrock-horizon-linux-x86_64"; do
+  for pair in "apk dist/velors.apk" "windows dist/velors.exe" "linux dist/velors-linux-x86_64"; do
     set -- $pair
     [ -f "$2" ] || continue
     mtime=$(stat -c%Y "$2")

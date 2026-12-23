@@ -62,7 +62,7 @@ so the gate is in the binary. But src kept changing during the long
 build (features.rs 16:35, plugins.rs 16:38, config.rs 16:53 UTC) and
 on-disk source now FAILS to compile: `src/features.rs:250`
 error[E0271] LegacyPositionalRandom Source type mismatch
-(features::LegacyRandom vs horizon_core::random::LegacyRandom).
+(features::LegacyRandom vs velors_core::random::LegacyRandom).
 Incremental rebuild EXIT=101. An APK from current on-disk source is
 blocked until the owning lane fixes that; lane G2 must not edit src.
 
@@ -171,8 +171,8 @@ source, which has moved past that binary.
 
 | artifact | mtime (UTC) | bytes | sha256 |
 |---|---|---|---|
-| `target/release/bedrock-horizon` (candidate2 binary) | 2026-12-15 20:20:25 | 13,792,296 | `1790c6668845f417ca0eda88f86a3c825b80cd1e48a546896270c5a6bfbb9d6b` |
-| `dist/bedrock-horizon.apk` (on disk; snapshot identity not recorded here) | 2026-12-15 20:29:04 | 11,493,855 | `b2561f5bc36d8786f21defc98ea8776db119b9eef735433206f5e806771dd44d` |
+| `target/release/velors` (candidate2 binary) | 2026-12-15 20:20:25 | 13,792,296 | `1790c6668845f417ca0eda88f86a3c825b80cd1e48a546896270c5a6bfbb9d6b` |
+| `dist/velors.apk` (on disk; snapshot identity not recorded here) | 2026-12-15 20:29:04 | 11,493,855 | `b2561f5bc36d8786f21defc98ea8776db119b9eef735433206f5e806771dd44d` |
 
 - Superseded candidate evidence: `tools/graphical-client/qa/bh-candidate-20261215/`
   (18:10-18:11 UTC, seed 20261215, spawn + survival snapshots,
@@ -235,8 +235,8 @@ source, which has moved past that binary.
 3. Capture (join scope; full graphical matrix is a separate gate):
 
    ```sh
-   cd ~/workspace/bedrock-horizon
-   VELORS_BIN=$PWD/target/release/bedrock-horizon \
+   cd ~/workspace/velors
+   VELORS_BIN=$PWD/target/release/velors \
    GFX_SEED=20261215 GFX_ONLY=survival,tps \
    GFX_OUT=$PWD/tools/graphical-client/qa/bh-<candidate>-run<N> \
      tools/graphical-client/run.sh

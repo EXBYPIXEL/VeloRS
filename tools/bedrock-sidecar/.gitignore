@@ -1,0 +1,4 @@
+/.bedrock/
+/bedrock-sidecar
+/gen-substitutes
+*.test

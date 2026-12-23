@@ -1,0 +1,9 @@
+# velors multi-version biome substitute table
+# schema=1
+# new_version=1.26.70
+# old_version=1.21.50
+# bedrock_commit=995e1f2cec685921d338e57bfd71684ae37ca4b1
+# direction	from_id	from_name	to_id	to_name	provenance
+downgrade	194	minecraft:sulfur_caves	188	minecraft:dripstone_caves	curated
+downgrade	195	minecraft:dappled_forest	4	minecraft:forest	curated
+downgrade	196	minecraft:ice_caves	188	minecraft:dripstone_caves	curated

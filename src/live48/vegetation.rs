@@ -5,8 +5,8 @@
 //! `huge_brown_mushroom`, `multiface_growth`).
 //!
 //! Vendored source (read, not copied):
-//! `crates/horizon-world/src/worldgen/vegetation.rs`
-//! (1050 lines, four bodies). Horizon's own code computes
+//! `crates/velors-world/src/worldgen/vegetation.rs`
+//! (1050 lines, four bodies). Velors's own code computes
 //! every cell: the patch ground walk (edge/corner rolls,
 //! vertical surface scan, depth + extra-bottom, ground
 //! conversion, waterlogged exposed-water fill, vegetation
@@ -18,7 +18,7 @@
 //! spread rules). None of that walk is reimplemented
 //! here; this file only builds the configured-feature
 //! JSON presets, validates wrapper inputs before any RNG
-//! draw, and translates Horizon's writes to Bedrock
+//! draw, and translates Velors's writes to Bedrock
 //! names/states for stamping.
 //!
 //! Real API used (read, not guessed): all four
@@ -26,13 +26,13 @@
 //! `pub(crate)`, so no direct call from this crate
 //! exists. The supported route is the public
 //! configured-feature dispatcher
-//! `horizon_world::worldgen::feature_graph::
+//! `velors_world::worldgen::feature_graph::
 //! FeatureDefinition::from_json_with_blocks` + `place`,
 //! reached through the Bedrock boundary in
-//! `crate::features::horizon_configured_feature_cells`
-//! / `horizon_configured_feature_cells_in` (synthetic
+//! `crate::features::velors_configured_feature_cells`
+//! / `velors_configured_feature_cells_in` (synthetic
 //! vegetation palette + name-reading world adapter +
-//! recorded writes as `HorizonFeatureOutcome`).
+//! recorded writes as `VelorsFeatureOutcome`).
 //!
 //! Caller truth (pass 3, re-grepped 2026-12-16; this
 //! supersedes the earlier not-registered header):
@@ -66,7 +66,7 @@
 //! Raw Java properties therefore fell through
 //! `registry::runtime_id`'s unknown-key fallback to the
 //! DEFAULT state: every mushroom cap stamped pattern
-//! 14 regardless of Horizon's face booleans, multiface
+//! 14 regardless of Velors's face booleans, multiface
 //! would stamp default bits, pale-moss-carpet sides
 //! (`low`/`bottom`) are not Bedrock keys at all. So
 //! every outcome leaving this file is stamp-ready:
@@ -121,7 +121,7 @@
 //! re-grep anchors, line numbers drift):
 //!
 //! 1. Coral snapshot bounds in worldgen's warm-ocean
-//!    arm are too tight and truncate Horizon's walk:
+//!    arm are too tight and truncate Velors's walk:
 //!    `feature_snapshot(overlay, origin, 4, height,
 //!    height + 6)` reads air outside that box, so the
 //!    water predicate refuses branch cells above
@@ -138,13 +138,13 @@
 //!    local floor/ceiling moss rolls (`moss_block` /
 //!    `moss_carpet` / `azalea` puts and their
 //!    probability chain) with patch attempts: floor
-//!    origins call `features::horizon_moss_patch_cells
+//!    origins call `features::velors_moss_patch_cells
 //!    (false, false, origin, ..)` over a snapshot
 //!    reader (occupied overlay cells as `"stone"`,
 //!    cave floor/ceiling tops by real name — the patch
 //!    `replaceable` set must see dirt/grass/stone),
 //!    ceiling origins use
-//!    `horizon_vegetation_patch_cells` with
+//!    `velors_vegetation_patch_cells` with
 //!    `moss_patch_config(false, false)` and
 //!    `surface: PatchSurface::Ceiling` (carpet/grass
 //!    vegetation will mostly fail survival hanging
@@ -155,7 +155,7 @@
 //!    clay pools, small dripleaf, cave vines, spore
 //!    blossom in the same block — the features palette
 //!    has no `small_dripleaf`/`cave_vines*`/
-//!    `spore_blossom` rows, so those names fail Horizon
+//!    `spore_blossom` rows, so those names fail Velors
 //!    decode until the palette lane adds them. Pale-moss
 //!    patch (`pale: true`) has no local caller; wire
 //!    its attempt in pale-garden decoration when that
@@ -166,7 +166,7 @@
 //!    `can_place_on` list and coral weighted species.
 //! 3. Multiface: add attempts — glow lichen in
 //!    lush/dripstone caves, sculk vein in deep dark —
-//!    calling `features::horizon_multiface_cells
+//!    calling `features::velors_multiface_cells
 //!    (block, can_be_placed_on, origin, ..)` with the
 //!    cave stone names the reader returns, then stamp
 //!    via `stamp_feature_outcome` (properties are
@@ -251,12 +251,12 @@
 //! palette-absent `polished_*`/`cave_vines*` names
 //! (a palette-absent name decode-errors the whole
 //! feature; `dirt_with_roots` spelled `rooted_dirt`),
-//! and `horizon_multiface_cells` now defaults per
+//! and `velors_multiface_cells` now defaults per
 //! block (glow lichen ceiling+wall only, spread 0.5,
 //! BDS 1.17.0; sculk vein all faces, spread 1.0, BDS
 //! 1.19.20; search_range 20 both). Still wrong in
 //! shared files, exact fixes owed there: features'
-//! `horizon_multiface_cells_faces` hardcodes spread
+//! `velors_multiface_cells_faces` hardcodes spread
 //! 0.5 and worldgen passes `MultifaceFaces::ALL` +
 //! wide can-place-on lists (20/14 names vs BDS
 //! lichen stone/dripstone_block/deepslate, vein
@@ -271,8 +271,8 @@
 //! old narrow list, so origins on granite/tuff/etc.
 //! reject before the widened body list can convert
 //! them. Lush xz_radius stays Java 4..=7 (BDS
-//! horizontal_radius 4..=8 is Bedrock-body semantics,
-//! not fed raw into Horizon's Java walk);
+//! velorstal_radius 4..=8 is Bedrock-body semantics,
+//! not fed raw into Velors's Java walk);
 //! extra_bottom_chance 0.15 has no BDS field and
 //! stays best-known. Coral/mushroom have no BDS
 //! feature JSON in the 1.21.50 pack (engine-hardcoded)
@@ -311,7 +311,7 @@
 //! `feature_snapshot(overlay, origin,
 //! CORAL_SNAPSHOT_RADIUS, col.height,
 //! col.height + CORAL_SNAPSHOT_TOP)` (constants
-//! below; today radius 4 / +6 truncates Horizon's
+//! below; today radius 4 / +6 truncates Velors's
 //! branch walk), pass
 //! `multiface_default_faces("glow_lichen")` instead
 //! of `MultifaceFaces::ALL` at the glow-lichen
@@ -335,7 +335,7 @@
 //! Math.Random(104,157), sculk vein
 //! Math.Random(204,250), pale 1 — provenance at
 //! `LUSH_MOSS_FLOOR_ATTEMPTS`), features'
-//! `horizon_multiface_cells_faces` now runs
+//! `velors_multiface_cells_faces` now runs
 //! `multiface_default_spread` (vein 1.0, not the old
 //! hardcoded 0.5), coral moved to its own
 //! `decorate_coral` plan slot, and the features
@@ -359,7 +359,7 @@
 //! (2) Coral snapshot widening (pass 7 constants).
 //! (3) Mushroom snapshot top: `decorate_giant_
 //! mushroom` reads `height - 1..=height + 9`, but
-//! Horizon's height doubles on a 1/12 roll to
+//! Velors's height doubles on a 1/12 roll to
 //! 8..=12, so a tall cap writes up to origin+12
 //! (= height+13) over cells the snapshot answered
 //! air for, and the stamp path overwrites overlay
@@ -452,14 +452,14 @@
 //! here is vanilla-proven.
 
 use crate::features::{
-    horizon_configured_feature_cells,
-    horizon_configured_feature_cells_in, SEA_LEVEL,
+    velors_configured_feature_cells,
+    velors_configured_feature_cells_in, SEA_LEVEL,
 };
 use crate::registry::StateValue;
 use crate::worldgen::{MAX_Y, MIN_Y};
 
 pub use crate::features::{
-    HorizonFeatureOutcome, HorizonPlacedCell, LegacyRandom,
+    VelorsFeatureOutcome, VelorsPlacedCell, LegacyRandom,
 };
 
 /// Short block name safe to interpolate into configured-
@@ -542,7 +542,7 @@ fn int_provider(range: (i32, i32)) -> String {
 /// overworld values). Inverted bounds error before any
 /// RNG draw, via the features entry.
 #[allow(clippy::too_many_arguments)]
-pub fn horizon_vegetation_feature_cells_in(
+pub fn velors_vegetation_feature_cells_in(
     json: &str,
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
@@ -551,8 +551,8 @@ pub fn horizon_vegetation_feature_cells_in(
     max_y: i32,
     sea_level: i32,
     world_seed: i64,
-) -> Result<HorizonFeatureOutcome, String> {
-    horizon_configured_feature_cells_in(
+) -> Result<VelorsFeatureOutcome, String> {
+    velors_configured_feature_cells_in(
         json, origin, rng, block, None, min_y, max_y,
         sea_level, world_seed,
     )
@@ -564,8 +564,8 @@ fn run(
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
-) -> Result<HorizonFeatureOutcome, String> {
-    horizon_configured_feature_cells(json, origin, rng, block)
+) -> Result<VelorsFeatureOutcome, String> {
+    velors_configured_feature_cells(json, origin, rng, block)
         .map(stamp_ready)
 }
 
@@ -643,7 +643,7 @@ pub fn vegetation_attempts(biome: i32) -> i32 {
 /// Which cave surface a vegetation patch grows from:
 /// `Floor` converts the ground below the origin air
 /// cell, `Ceiling` the ground above it (lush-cave
-/// ceiling moss). Maps to Horizon's `surface` field.
+/// ceiling moss). Maps to Velors's `surface` field.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PatchSurface {
     Floor,
@@ -776,7 +776,7 @@ pub fn moss_patch_config(
 /// 1..=128, vertical range 1..=256, chances in 0..=1 —
 /// the vendored decoder's own bounds) error before any
 /// RNG draw. A name outside the features palette fails
-/// later with Horizon's decode error instead.
+/// later with Velors's decode error instead.
 pub fn vegetation_patch_feature_json(
     config: &VegetationPatchConfig<'_>,
 ) -> Result<String, String> {
@@ -851,7 +851,7 @@ pub fn vegetation_patch_feature_json(
 }
 
 /// Snapshot box a patch caller must supply around
-/// `origin`, as `(xz_radius, y_radius)`: Horizon's
+/// `origin`, as `(xz_radius, y_radius)`: Velors's
 /// walk samples `xz_radius + 1` columns each way,
 /// scans `vertical_range` cells for the surface, then
 /// converts `depth` (+1 on the extra-bottom roll)
@@ -872,17 +872,17 @@ pub fn vegetation_patch_reach(
     )
 }
 
-/// Place one vegetation patch with Horizon's own
+/// Place one vegetation patch with Velors's own
 /// `VegetationPatchFeature` at `origin` (the air cell
 /// the ground scan starts from; converted ground lands
 /// one cell inwards, vegetation one cell outwards).
 /// Production callers: header pass 6.
-pub fn horizon_vegetation_patch_cells(
+pub fn velors_vegetation_patch_cells(
     config: &VegetationPatchConfig<'_>,
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
-) -> Result<HorizonFeatureOutcome, String> {
+) -> Result<VelorsFeatureOutcome, String> {
     let json = vegetation_patch_feature_json(config)?;
     run(&json, origin, rng, block)
 }
@@ -896,14 +896,14 @@ pub fn horizon_vegetation_patch_cells(
 /// `block` must return real short names (unknown names
 /// read as `"stone"` in the features palette and are
 /// therefore replaceable — header pass-4 contract).
-pub fn horizon_moss_patch_cells(
+pub fn velors_moss_patch_cells(
     pale: bool,
     waterlogged: bool,
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
-) -> Result<HorizonFeatureOutcome, String> {
-    horizon_vegetation_patch_cells(
+) -> Result<VelorsFeatureOutcome, String> {
+    velors_vegetation_patch_cells(
         &moss_patch_config(pale, waterlogged),
         origin,
         rng,
@@ -924,7 +924,7 @@ const CORAL_BLOCKS: &[(&str, u32)] = &[
 ];
 
 /// Snapshot box a coral caller must supply around
-/// `origin`: Horizon's branch walk places up to
+/// `origin`: Velors's branch walk places up to
 /// origin+8 (trunk <= 3, branch height <= 6) and
 /// claw `inway` walks past radius 4, so radius 8 /
 /// top +10 keeps every read inside the box instead
@@ -935,7 +935,7 @@ pub const CORAL_SNAPSHOT_RADIUS: i32 = 8;
 pub const CORAL_SNAPSHOT_TOP: i32 = 10;
 
 /// Configured-feature JSON for a coral tree (`claw`
-/// false) or coral claw: Horizon's branch walk over a
+/// false) or coral claw: Velors's branch walk over a
 /// nested placed `simple_block` of weighted coral
 /// blocks, gated by a `matching_blocks: water`
 /// predicate so branches only grow through water, as
@@ -954,18 +954,18 @@ pub fn coral_feature_json(claw: bool) -> String {
     )
 }
 
-/// Place one coral tree/claw with Horizon's own
+/// Place one coral tree/claw with Velors's own
 /// `CoralFeature` at `origin` (first trunk cell; must
 /// read as water). Production caller: worldgen's
 /// `decorate_coral` plan slot via
-/// `features::horizon_coral_cells`, snapshot sized
+/// `features::velors_coral_cells`, snapshot sized
 /// by the constants above.
-pub fn horizon_coral_cells(
+pub fn velors_coral_cells(
     claw: bool,
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
-) -> Result<HorizonFeatureOutcome, String> {
+) -> Result<VelorsFeatureOutcome, String> {
     run(&coral_feature_json(claw), origin, rng, block)
 }
 
@@ -977,7 +977,7 @@ pub fn horizon_coral_cells(
 /// `feature_snapshot(overlay, origin,
 /// HUGE_MUSHROOM_SNAPSHOT_RADIUS, height - 1,
 /// height + HUGE_MUSHROOM_SNAPSHOT_TOP)` for
-/// `origin = (x, height + 1, z)`. Horizon's height
+/// `origin = (x, height + 1, z)`. Velors's height
 /// is 4..=6, doubled to 8..=12 on a 1/12 roll, and
 /// the cap sits at origin+height, so the top must
 /// reach height+13; a shorter top answers air
@@ -1040,15 +1040,15 @@ pub fn huge_mushroom_feature_json(
 }
 
 /// Huge mushroom on caller-named ground, placed by
-/// Horizon's own `HugeMushroomFeature` at `origin`
+/// Velors's own `HugeMushroomFeature` at `origin`
 /// (first stem cell; ground is the cell below).
-pub fn horizon_huge_mushroom_cells_on(
+pub fn velors_huge_mushroom_cells_on(
     red: bool,
     can_place_on: &[&str],
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
-) -> Result<HorizonFeatureOutcome, String> {
+) -> Result<VelorsFeatureOutcome, String> {
     let json = huge_mushroom_feature_json(red, can_place_on)?;
     run(&json, origin, rng, block)
 }
@@ -1056,14 +1056,14 @@ pub fn horizon_huge_mushroom_cells_on(
 /// Huge mushroom on [`HUGE_MUSHROOM_GROUND`].
 /// Production caller: worldgen's
 /// `decorate_giant_mushroom` via
-/// `features::horizon_huge_mushroom_cells`.
-pub fn horizon_huge_mushroom_cells(
+/// `features::velors_huge_mushroom_cells`.
+pub fn velors_huge_mushroom_cells(
     red: bool,
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
-) -> Result<HorizonFeatureOutcome, String> {
-    horizon_huge_mushroom_cells_on(
+) -> Result<VelorsFeatureOutcome, String> {
+    velors_huge_mushroom_cells_on(
         red,
         HUGE_MUSHROOM_GROUND,
         origin,
@@ -1094,7 +1094,7 @@ pub const MULTIFACE_BLOCKS: &[&str] =
 pub const MULTIFACE_REACH: i32 = 3;
 
 /// Which attachment faces multiface growth may use
-/// (Horizon's `can_place_on_floor/ceiling/wall`).
+/// (Velors's `can_place_on_floor/ceiling/wall`).
 /// At least one must be set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MultifaceFaces {
@@ -1180,10 +1180,10 @@ pub fn multiface_feature_json(
 }
 
 /// Multiface growth with explicit search range / spread
-/// chance, placed by Horizon's own
+/// chance, placed by Velors's own
 /// `MultifaceGrowthFeature` at `origin` (air or water
 /// cell beside a placeable face).
-pub fn horizon_multiface_cells_with(
+pub fn velors_multiface_cells_with(
     block: &str,
     can_be_placed_on: &[&str],
     search_range: i32,
@@ -1191,8 +1191,8 @@ pub fn horizon_multiface_cells_with(
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block_reader: impl Fn(i32, i32, i32) -> Option<&'static str>,
-) -> Result<HorizonFeatureOutcome, String> {
-    horizon_multiface_cells_with_faces(
+) -> Result<VelorsFeatureOutcome, String> {
+    velors_multiface_cells_with_faces(
         block,
         can_be_placed_on,
         search_range,
@@ -1204,13 +1204,13 @@ pub fn horizon_multiface_cells_with(
     )
 }
 
-/// [`horizon_multiface_cells_with`] restricted to
+/// [`velors_multiface_cells_with`] restricted to
 /// `faces` (e.g. wall-only lichen, floor-only vein).
 /// ONE attempt at `origin` on the caller's stream; the
 /// reader contract is the header pass-4 one (unknown
 /// names read as `"stone"`).
 #[allow(clippy::too_many_arguments)]
-pub fn horizon_multiface_cells_with_faces(
+pub fn velors_multiface_cells_with_faces(
     block: &str,
     can_be_placed_on: &[&str],
     search_range: i32,
@@ -1219,7 +1219,7 @@ pub fn horizon_multiface_cells_with_faces(
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block_reader: impl Fn(i32, i32, i32) -> Option<&'static str>,
-) -> Result<HorizonFeatureOutcome, String> {
+) -> Result<VelorsFeatureOutcome, String> {
     let json = multiface_feature_json_with_faces(
         block,
         can_be_placed_on,
@@ -1308,14 +1308,14 @@ pub fn multiface_default_can_place_on(
 /// entry, which runs the per-block spread and now
 /// receives the per-block faces + BDS can-place-on
 /// lists from worldgen (header pass 9).
-pub fn horizon_multiface_cells(
+pub fn velors_multiface_cells(
     block: &str,
     can_be_placed_on: &[&str],
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block_reader: impl Fn(i32, i32, i32) -> Option<&'static str>,
-) -> Result<HorizonFeatureOutcome, String> {
-    horizon_multiface_cells_with_faces(
+) -> Result<VelorsFeatureOutcome, String> {
+    velors_multiface_cells_with_faces(
         block,
         can_be_placed_on,
         20,
@@ -1346,7 +1346,7 @@ const INT_STR: [&str; 64] = [
 ];
 
 fn prop<'a>(
-    cell: &'a HorizonPlacedCell,
+    cell: &'a VelorsPlacedCell,
     key: &str,
 ) -> Option<&'a str> {
     cell.properties
@@ -1363,8 +1363,8 @@ fn prop<'a>(
 /// already-stamp-ready properties pass through
 /// unchanged; names stay short (see header).
 fn stamp_ready(
-    mut outcome: HorizonFeatureOutcome,
-) -> HorizonFeatureOutcome {
+    mut outcome: VelorsFeatureOutcome,
+) -> VelorsFeatureOutcome {
     for cell in &mut outcome.cells {
         let name = cell.name;
         if name.ends_with("_mushroom_block")
@@ -1526,7 +1526,7 @@ fn stamp_ready(
 // Bedrock stamp translation
 // ---------------------------------------------------------------------------
 
-/// One Horizon vegetation write translated to the
+/// One Velors vegetation write translated to the
 /// Bedrock boundary: stamp in vector order (later
 /// writes win), resolving `name` + `bedrock_states`
 /// through the registry (header step 2).
@@ -1551,7 +1551,7 @@ pub struct VegetationCell {
 /// `low` side (which that translator drops) maps to
 /// Bedrock `short` here.
 pub fn bedrock_cells(
-    outcome: &HorizonFeatureOutcome,
+    outcome: &VelorsFeatureOutcome,
 ) -> Vec<VegetationCell> {
     outcome
         .cells
@@ -1686,7 +1686,7 @@ mod tests {
     #[test]
     fn moss_patch_converts_ground_and_grows() {
         let mut rng = LegacyRandom::new(11);
-        let out = horizon_moss_patch_cells(
+        let out = velors_moss_patch_cells(
             false, false, (8, 64, 8), &mut rng, ground,
         )
         .expect("moss patch places");
@@ -1705,7 +1705,7 @@ mod tests {
             }
         }
         // Deterministic per stream.
-        let again = horizon_moss_patch_cells(
+        let again = velors_moss_patch_cells(
             false,
             false,
             (8, 64, 8),
@@ -1718,7 +1718,7 @@ mod tests {
 
     #[test]
     fn pale_moss_patch_is_carpet_only() {
-        let out = horizon_moss_patch_cells(
+        let out = velors_moss_patch_cells(
             true,
             false,
             (8, 64, 8),
@@ -1763,7 +1763,7 @@ mod tests {
         };
         let mut config = moss_patch_config(false, false);
         config.surface = PatchSurface::Ceiling;
-        let out = horizon_vegetation_patch_cells(
+        let out = velors_vegetation_patch_cells(
             &config,
             (8, 69, 8),
             &mut LegacyRandom::new(11),
@@ -1791,7 +1791,7 @@ mod tests {
         let mut rng = LegacyRandom::new(5);
         let mut bad = moss_patch_config(false, false);
         bad.vegetation_chance = 1.5;
-        assert!(horizon_vegetation_patch_cells(
+        assert!(velors_vegetation_patch_cells(
             &bad, (8, 64, 8), &mut rng, ground,
         )
         .is_err());
@@ -1820,7 +1820,7 @@ mod tests {
             }
         };
         for claw in [false, true] {
-            let out = horizon_coral_cells(
+            let out = velors_coral_cells(
                 claw,
                 (8, 50, 8),
                 &mut LegacyRandom::new(5),
@@ -1845,7 +1845,7 @@ mod tests {
         }
         // Dry origin: the water predicate refuses the
         // nested feature, so no dry coral is written.
-        let out = horizon_coral_cells(
+        let out = velors_coral_cells(
             false,
             (8, 64, 8),
             &mut LegacyRandom::new(5),
@@ -1865,7 +1865,7 @@ mod tests {
         assert!(json.contains("\"can_place_on\""), "{json}");
         assert!(json.contains("huge_red_mushroom"), "{json}");
         for red in [true, false] {
-            let out = horizon_huge_mushroom_cells(
+            let out = velors_huge_mushroom_cells(
                 red,
                 (8, 64, 8),
                 &mut LegacyRandom::new(5),
@@ -1916,7 +1916,7 @@ mod tests {
             }));
         }
         // Stone ground is not in the default list:
-        // Horizon refuses, writes nothing.
+        // Velors refuses, writes nothing.
         let stone = |_x: i32, y: i32, _z: i32| {
             if y <= 63 {
                 Some("stone")
@@ -1924,7 +1924,7 @@ mod tests {
                 None
             }
         };
-        let out = horizon_huge_mushroom_cells(
+        let out = velors_huge_mushroom_cells(
             true,
             (8, 64, 8),
             &mut LegacyRandom::new(5),
@@ -1934,7 +1934,7 @@ mod tests {
         assert!(!out.placed && out.cells.is_empty(), "{out:?}");
         // Empty ground list errors without RNG.
         let mut rng = LegacyRandom::new(5);
-        assert!(horizon_huge_mushroom_cells_on(
+        assert!(velors_huge_mushroom_cells_on(
             true, &[], (8, 64, 8), &mut rng, ground,
         )
         .is_err());
@@ -1957,7 +1957,7 @@ mod tests {
                 None
             }
         };
-        let out = horizon_multiface_cells(
+        let out = velors_multiface_cells(
             "glow_lichen",
             &["stone"],
             (8, 66, 8),
@@ -1988,7 +1988,7 @@ mod tests {
         }));
         // Invalid names/ranges error without RNG.
         let mut rng = LegacyRandom::new(5);
-        assert!(horizon_multiface_cells(
+        assert!(velors_multiface_cells(
             "glow_lichen\"}",
             &["stone"],
             (8, 66, 8),
@@ -2011,12 +2011,12 @@ mod tests {
 
     #[test]
     fn stamp_ready_rewrites_java_properties() {
-        let cell = |name, properties| HorizonPlacedCell {
+        let cell = |name, properties| VelorsPlacedCell {
             pos: (0, 64, 0),
             name,
             properties,
         };
-        let out = stamp_ready(HorizonFeatureOutcome {
+        let out = stamp_ready(VelorsFeatureOutcome {
             placed: true,
             cells: vec![
                 // Cap on top+east only -> pattern 6.
@@ -2185,7 +2185,7 @@ mod tests {
         bad.ground = "9moss_block";
         assert!(vegetation_patch_feature_json(&bad).is_err());
         bad.ground = "a/b";
-        assert!(horizon_vegetation_patch_cells(
+        assert!(velors_vegetation_patch_cells(
             &bad, (8, 64, 8), &mut rng, ground,
         )
         .is_err());
@@ -2197,7 +2197,7 @@ mod tests {
 
     #[test]
     fn waterlogged_moss_patch_stamps_clean() {
-        let out = horizon_moss_patch_cells(
+        let out = velors_moss_patch_cells(
             false,
             true,
             (8, 64, 8),
@@ -2247,7 +2247,7 @@ mod tests {
             },
         )
         .is_err());
-        assert!(horizon_multiface_cells(
+        assert!(velors_multiface_cells(
             "sculk_vein", &["stone", "stone"], (8, 66, 8),
             &mut rng, ground,
         )
@@ -2273,7 +2273,7 @@ mod tests {
         assert!(json.contains("\"can_place_on_wall\":true"));
         // Floor-only lichen on grass: spread chance 0
         // pins exactly one cell, down face = bit 1.
-        let out = horizon_multiface_cells_with_faces(
+        let out = velors_multiface_cells_with_faces(
             "glow_lichen",
             &["grass_block"],
             20,
@@ -2294,7 +2294,7 @@ mod tests {
             vec![("multi_face_direction_bits", "1")]
         );
         // Wall-only at the same origin finds no wall.
-        let out = horizon_multiface_cells_with_faces(
+        let out = velors_multiface_cells_with_faces(
             "glow_lichen",
             &["grass_block"],
             20,
@@ -2319,7 +2319,7 @@ mod tests {
                 None
             }
         };
-        let out = horizon_multiface_cells_with(
+        let out = velors_multiface_cells_with(
             "sculk_vein",
             &["deepslate"],
             20,
@@ -2339,12 +2339,12 @@ mod tests {
 
     #[test]
     fn stamp_ready_hardening_strays_and_ranges() {
-        let cell = |name, properties| HorizonPlacedCell {
+        let cell = |name, properties| VelorsPlacedCell {
             pos: (0, 64, 0),
             name,
             properties,
         };
-        let out = stamp_ready(HorizonFeatureOutcome {
+        let out = stamp_ready(VelorsFeatureOutcome {
             placed: true,
             cells: vec![
                 // Stamp-ready pattern + stray axis: the
@@ -2448,7 +2448,7 @@ mod tests {
         assert!(props[8].is_empty());
         // bedrock_cells never re-applies out-of-range
         // stamp-ready values over the translator.
-        let raw = HorizonFeatureOutcome {
+        let raw = VelorsFeatureOutcome {
             placed: true,
             cells: vec![
                 cell(
@@ -2475,7 +2475,7 @@ mod tests {
 
     #[test]
     fn bedrock_cells_preserve_order_and_names() {
-        let out = horizon_moss_patch_cells(
+        let out = velors_moss_patch_cells(
             false,
             false,
             (8, 64, 8),
@@ -2552,7 +2552,7 @@ mod tests {
                 None
             }
         };
-        let out = horizon_moss_patch_cells(
+        let out = velors_moss_patch_cells(
             false,
             false,
             (8, 64, 8),
@@ -2573,7 +2573,7 @@ mod tests {
         let far_wall = |x: i32, _y: i32, _z: i32| {
             if x >= 13 { Some("stone") } else { None }
         };
-        let out = horizon_multiface_cells_with(
+        let out = velors_multiface_cells_with(
             "glow_lichen",
             &["stone"],
             64,
@@ -2588,7 +2588,7 @@ mod tests {
         let near_wall = |x: i32, _y: i32, _z: i32| {
             if x >= 9 { Some("stone") } else { None }
         };
-        let out = horizon_multiface_cells(
+        let out = velors_multiface_cells(
             "glow_lichen",
             &["stone"],
             (8, 64, 8),

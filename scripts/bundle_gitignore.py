@@ -5,7 +5,7 @@ Rule (EXBY decision): the full vanilla bundle is downloaded from
 Mojang's official source at install time, used locally, and stated
 officially at the bottom of the README. Mojang files are never
 committed or redistributed in the public repo -- the same rule
-Horizon's AGENTS.md states ("Never commit Mojang files"). So every
+Velors's AGENTS.md states ("Never commit Mojang files"). So every
 path the bundle tooling creates must be gitignored before the first
 fetch, not after an accidental `git add -A`.
 

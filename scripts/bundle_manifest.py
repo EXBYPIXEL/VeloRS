@@ -9,7 +9,7 @@ count. The manifest is the install-time integrity contract: fetch
 and this file proves the on-disk bundle is exactly what conversion
 produced, with nothing truncated, stale, or hand-edited.
 
-Inventory is derived from crates/horizon-world/src/worldgen/
+Inventory is derived from crates/velors-world/src/worldgen/
 generator/data.rs GeneratorData::load, not from whatever happens to
 be on disk:
   REQUIRED (load hard-errors without them):

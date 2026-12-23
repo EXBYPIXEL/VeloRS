@@ -1,13 +1,13 @@
 //! live48 lane: underwater magma (`minecraft:underwater_magma`).
 //!
 //! Vendored source (read, not copied):
-//! `crates/horizon-world/src/worldgen/underwater_magma.rs`
+//! `crates/velors-world/src/worldgen/underwater_magma.rs`
 //! (187 lines: `UnderwaterMagmaFeature::from_json` /
 //! `::place`, `UnderwaterMagmaError`), reached in the
 //! vendored tree only through the configured-feature
 //! dispatcher (`feature_graph.rs`: `"minecraft:underwater_magma"`
 //! decodes via `UnderwaterMagmaFeature::from_json`, place
-//! delegates to `feature.place`). Horizon's own code
+//! delegates to `feature.place`). Velors's own code
 //! computes every cell: origin must be water, the water
 //! column is scanned up (ceiling) and down (floor) within
 //! `floor_search_range`, then every cell in the cube of
@@ -17,14 +17,14 @@
 //! magma when the roll is under
 //! `placement_probability_per_valid_position` AND the cell
 //! is valid: not water, not air, full-occluding face
-//! below (up face) and on all four horizontal neighbours
+//! below (up face) and on all four velorstal neighbours
 //! (their inward faces). This file is only the Bedrock
 //! boundary: a synthetic Java registry (air trio, water,
 //! magma_block, a full-cube stone proxy, a non-occluding
 //! seagrass proxy) with block-property/occlusion bindings
 //! so the feature decodes, a `FeatureWorld` that
 //! classifies caller terrain into the only four answers
-//! the feature can distinguish and records Horizon's
+//! the feature can distinguish and records Velors's
 //! writes (read back by later validity checks, as in a
 //! real world), and the Bedrock name to stamp (Java
 //! `magma_block` is Bedrock `minecraft:magma`). Nothing
@@ -60,7 +60,7 @@
 //! below against the vendored `place`/`scan`/`valid`):
 //!
 //! - `classify` must be pure and idempotent for the
-//!   duration of one attempt. Horizon reads the same
+//!   duration of one attempt. Velors reads the same
 //!   cell repeatedly (origin check, ceiling scan, floor
 //!   scan, candidate, neighbour occlusion), and an
 //!   inconsistent answer is the only way its
@@ -72,7 +72,7 @@
 //!   So in practice `Err` means only an out-of-bounds
 //!   config, returned before any classify call or RNG
 //!   draw; on `Err` nothing was written.
-//! - Validity reads are roll-gated: Horizon evaluates
+//! - Validity reads are roll-gated: Velors evaluates
 //!   `next_float() < probability && valid(cell)`, so at
 //!   probability 0 `classify` is called only for the
 //!   origin column scans, and in general only for cube
@@ -92,11 +92,11 @@
 //!   below the origin, with water in between.
 //! - A candidate cell classified `Other` (seagrass,
 //!   kelp, slab...) IS replaced when its below and
-//!   horizontal neighbours are all `Full`; only
+//!   velorstal neighbours are all `Full`; only
 //!   `Water` and `Air` candidates are exempt. `Other`
 //!   neighbours never occlude, so they invalidate.
 //! - `MagmaOutcome::placed` is exactly
-//!   `!cells.is_empty()` through this adapter (Horizon
+//!   `!cells.is_empty()` through this adapter (Velors
 //!   sets it on any attempted write, and the adapter
 //!   records every magma write it is handed). Cells
 //!   are unique and in write order: x fastest, then y,
@@ -111,7 +111,7 @@
 //!   when the column is submerged
 //!   (`height < SEA_LEVEL - 1`), the origin is above
 //!   the floor and at most 4 above it
-//!   (`height < y <= height + 4`, Horizon's scan
+//!   (`height < y <= height + 4`, Velors's scan
 //!   reach at range 5), and `y <= SEA_LEVEL - 2`
 //!   (the min-2-below-surface datum in the local
 //!   column model). An overlay stamp can still occupy
@@ -125,7 +125,7 @@
 //!   return the stamped `magma` (classified `Full`:
 //!   occludes, and is itself a replaceable candidate)
 //!   instead of a pre-attempt snapshot. Within one
-//!   attempt Horizon's writes already read back that
+//!   attempt Velors's writes already read back that
 //!   way (pinned by
 //!   `written_magma_occludes_later_candidate`).
 //! - `classify` is called repeatedly for the same
@@ -150,7 +150,7 @@
 //!   is `snow_layer`), so it classifies `Full` — an
 //!   earlier pass read it with the Java spelling and
 //!   under-occluded frozen-shore neighbours.
-//! - Coordinates wrap in Horizon (`wrapping_add` on
+//! - Coordinates wrap in Velors (`wrapping_add` on
 //!   the cube and neighbour positions): keep origins
 //!   and radius away from the `i32` extremes, as any
 //!   real chunk coordinate does.
@@ -168,9 +168,9 @@
 //!   `lz = next_int_bound_panic(16)`, in that order, all on
 //!   the shared `feature_rng`
 //!   (`features::LegacyRandom`, seeded
-//!   `ore_blob_horizon`, already consumed by
+//!   `ore_blob_velors`, already consumed by
 //!   blobs/ores/disks earlier in the function; it
-//!   implements Horizon's `RandomSource`). Draw and
+//!   implements Velors's `RandomSource`). Draw and
 //!   placement interleave: a kept attempt's cube rolls
 //!   consume the stream before the next attempt's
 //!   position draws. Nothing after this block draws
@@ -220,12 +220,12 @@
 //! 1, probability 0.5). Note the Bedrock feature is a
 //! `partially_exposed_blob_feature`
 //! (`exposed_face: up`); the cell validity itself is
-//! Horizon's Java `place`/`valid` (below + four
-//! horizontal occluders) per the copy order — whether
+//! Velors's Java `place`/`valid` (below + four
+//! velorstal occluders) per the copy order — whether
 //! Bedrock's blob validity differs is part of the
 //! owed BDS diff, not assumed equal. Still owed:
 //! cargo, BDS diff on the [0, 16] extent, the
-//! min-below-surface datum, blob-vs-Horizon validity,
+//! min-below-surface datum, blob-vs-Velors validity,
 //! and magma count per ocean chunk; phone test. Not
 //! fully live until those pass.
 use std::collections::HashMap;
@@ -234,13 +234,13 @@ use std::collections::HashMap;
 /// (Java `minecraft:magma_block`).
 pub(crate) const BEDROCK_MAGMA_BLOCK: &str = "minecraft:magma";
 
-/// What the caller's terrain looks like to Horizon's
+/// What the caller's terrain looks like to Velors's
 /// scan/validity checks. Only four answers matter: water
 /// (origin and column scan; never replaced), air (never
 /// replaced), full (full-occluding faces; a candidate
 /// cell and a valid occluding neighbour), and other
 /// (everything else — seagrass, kelp, slabs, leaves,
-/// glass: a candidate cell only if its below/horizontal
+/// glass: a candidate cell only if its below/velorstal
 /// neighbours are all `Full`, never an occluder itself).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum MagmaBlock {
@@ -250,7 +250,7 @@ pub(crate) enum MagmaBlock {
     Other,
 }
 
-/// Configured-feature values, mirroring Horizon's decode
+/// Configured-feature values, mirroring Velors's decode
 /// bounds: `floor_search_range` 0..=512,
 /// `placement_radius_around_floor` 0..=64,
 /// `placement_probability_per_valid_position` 0.0..=1.0
@@ -295,16 +295,16 @@ impl UnderwaterMagmaConfig {
     }
 }
 
-/// One placement attempt's result: Horizon's own success
+/// One placement attempt's result: Velors's own success
 /// flag (any cell replaced; through this adapter exactly
 /// `!cells.is_empty()`) plus every magma cell it wrote,
-/// in Horizon's write order (x fastest, then y, then z).
+/// in Velors's write order (x fastest, then y, then z).
 /// Stamp in order; a position is written at most once
 /// per attempt.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct MagmaOutcome {
     // Caller stamps `cells` and does not read this;
-    // kept as the pinned Horizon success flag.
+    // kept as the pinned Velors success flag.
     #[cfg_attr(not(all(test, feature = "g6-tests")),
                allow(dead_code))]
     pub(crate) placed: bool,
@@ -477,7 +477,7 @@ pub(crate) fn classify_name(name: &str) -> MagmaBlock {
 }
 
 // Synthetic-registry state ids, in construction order
-// below. The registry exists only so Horizon's bindings
+// below. The registry exists only so Velors's bindings
 // decode the configured feature (air trio, water set,
 // magma default state, occlusion faces); no Bedrock name
 // ever resolves through it. Same pattern as the feature
@@ -492,7 +492,7 @@ const ID_MAGMA_BLOCK: u32 = 4;
 const ID_STONE: u32 = 5; // full-cube proxy.
 const ID_SEAGRASS: u32 = 6; // non-occluding proxy.
 
-/// Decode (and cache per generation thread) the Horizon
+/// Decode (and cache per generation thread) the Velors
 /// underwater-magma feature for one config. Panics only
 /// on a bug in the synthetic registry / JSON literal
 /// below, never on caller input: the config is validated
@@ -503,14 +503,14 @@ const ID_SEAGRASS: u32 = 6; // non-occluding proxy.
 /// pattern), and production only ever asks for
 /// `VANILLA`, so an unbounded cache would be a slow
 /// per-thread memory leak for any other caller.
-fn horizon_magma_feature(
+fn velors_magma_feature(
     config: UnderwaterMagmaConfig,
-) -> horizon_world::worldgen::underwater_magma::UnderwaterMagmaFeature
+) -> velors_world::worldgen::underwater_magma::UnderwaterMagmaFeature
 {
     thread_local! {
         static FEATURES: std::cell::RefCell<HashMap<
             (i32, i32, u32),
-            horizon_world::worldgen::underwater_magma::
+            velors_world::worldgen::underwater_magma::
                 UnderwaterMagmaFeature>>
             = std::cell::RefCell::new(HashMap::new());
     }
@@ -524,7 +524,7 @@ fn horizon_magma_feature(
         if let Some(feature) = cache.borrow().get(&key) {
             return feature.clone();
         }
-        use horizon_core::nbt::Tag;
+        use velors_core::nbt::Tag;
         // (name, full-cube occlusion, definition flags:
         // 1 force-solid-on, 2 force-solid-off,
         // 4 replaceable, 8 liquid, 16 can-occlude).
@@ -541,7 +541,7 @@ fn horizon_magma_feature(
         // `FeatureBlockBindings::new` builds a
         // `FluidStateTable` over every registry state, and
         // vendored `FluidState::from_block`
-        // (crates/horizon-world/src/fluid.rs) rejects a
+        // (crates/velors-world/src/fluid.rs) rejects a
         // liquid state without a valid `level` property
         // ("invalid liquid block level") — a plain
         // level-less water state made bindings
@@ -566,10 +566,10 @@ fn horizon_magma_feature(
                 Tag::compound(entries)
             })
             .collect();
-        let registry = horizon_world::registry::BlockRegistry::
+        let registry = velors_world::registry::BlockRegistry::
             from_nbt(&Tag::compound([
                 ("DataVersion",
-                 Tag::Int(horizon_world::DATA_VERSION)),
+                 Tag::Int(velors_world::DATA_VERSION)),
                 ("states", Tag::List(states.clone())),
                 ("defaults", Tag::compound(
                     rows.iter().enumerate().map(|(i, (name, _, _))| {
@@ -599,7 +599,7 @@ fn horizon_magma_feature(
         };
         let collision_tag = Tag::compound([
             ("DataVersion",
-             Tag::Int(horizon_world::DATA_VERSION)),
+             Tag::Int(velors_world::DATA_VERSION)),
             ("states", Tag::List(states.clone())),
             ("shapes", Tag::List(vec![shape(false), shape(true)])),
             ("cached_shapes", Tag::IntArray(
@@ -608,28 +608,28 @@ fn horizon_magma_feature(
                     .collect())),
         ]);
         let collisions =
-            horizon_world::collision::CachedCollisionRegistry::
+            velors_world::collision::CachedCollisionRegistry::
                 from_nbt(&collision_tag, &registry)
                 .expect("underwater magma collisions are valid");
-        let mut block_flags: horizon_core::nbt::Compound =
+        let mut block_flags: velors_core::nbt::Compound =
             std::collections::BTreeMap::new();
         for (name, _, flags) in &rows {
             block_flags.insert(
                 (*name).into(), Tag::Byte(*flags));
         }
         let properties =
-            horizon_world::block_properties::
+            velors_world::block_properties::
                 BlockPropertiesRegistry::from_nbt(
                     &Tag::compound([
                         ("DataVersion",
-                         Tag::Int(horizon_world::DATA_VERSION)),
+                         Tag::Int(velors_world::DATA_VERSION)),
                         ("states", Tag::List(states)),
                         ("blocks", Tag::Compound(block_flags)),
                         ("occlusion", collision_tag),
                     ]),
                     &collisions)
                 .expect("underwater magma properties are valid");
-        let bindings = horizon_world::worldgen::block_feature::
+        let bindings = velors_world::worldgen::block_feature::
             FeatureBlockBindings::new(
                 &registry, std::collections::BTreeSet::new())
             .expect("underwater magma bindings are valid")
@@ -642,7 +642,7 @@ fn horizon_magma_feature(
             config.floor_search_range,
             config.placement_radius_around_floor,
             config.placement_probability_per_valid_position);
-        let feature = horizon_world::worldgen::underwater_magma::
+        let feature = velors_world::worldgen::underwater_magma::
             UnderwaterMagmaFeature::from_json(&json, &bindings)
             .expect("underwater magma feature JSON is valid");
         let mut cache = cache.borrow_mut();
@@ -655,7 +655,7 @@ fn horizon_magma_feature(
 }
 
 /// `FeatureWorld` over the caller's classification:
-/// reads classify terrain (Horizon's own writes read
+/// reads classify terrain (Velors's own writes read
 /// back first, so a placed magma cell occludes later
 /// validity checks exactly as in a real world), writes
 /// are recorded in order.
@@ -666,7 +666,7 @@ struct MagmaWorld<F> {
 }
 
 impl<F: FnMut(i32, i32, i32) -> MagmaBlock>
-    horizon_world::worldgen::feature::FeatureWorld
+    velors_world::worldgen::feature::FeatureWorld
     for MagmaWorld<F>
 {
     type Error = std::convert::Infallible;
@@ -674,10 +674,10 @@ impl<F: FnMut(i32, i32, i32) -> MagmaBlock>
         &mut self,
         position: [i32; 3],
     ) -> Result<
-        horizon_world::registry::BlockStateId,
+        velors_world::registry::BlockStateId,
         Self::Error,
     > {
-        use horizon_world::registry::BlockStateId;
+        use velors_world::registry::BlockStateId;
         if let Some(&id) = self.written.get(&position) {
             return Ok(BlockStateId(id));
         }
@@ -693,11 +693,11 @@ impl<F: FnMut(i32, i32, i32) -> MagmaBlock>
     fn set_block(
         &mut self,
         position: [i32; 3],
-        state: horizon_world::registry::BlockStateId,
+        state: velors_world::registry::BlockStateId,
         _flags: i32,
     ) -> Result<bool, Self::Error> {
         if state.0 != ID_MAGMA_BLOCK {
-            // Horizon writes only magma here; any other
+            // Velors writes only magma here; any other
             // state is a vendored-code change this adapter
             // must be updated for, not stamped.
             return Ok(false);
@@ -709,16 +709,16 @@ impl<F: FnMut(i32, i32, i32) -> MagmaBlock>
 }
 
 /// Vanilla underwater-magma cells for one placement
-/// attempt, computed by Horizon's
+/// attempt, computed by Velors's
 /// `UnderwaterMagmaFeature::place` on the caller's
 /// stream. `origin` must be a water cell at most
-/// `floor_search_range - 1` above the floor (Horizon's
+/// `floor_search_range - 1` above the floor (Velors's
 /// scan re-checks after stepping, so the vanilla range
 /// 5 reaches a floor 4 below the origin, not 5; it
 /// scans the column itself); a non-water origin, or no
 /// floor in range, places nothing. RNG: no draw before the floor
 /// is found, then exactly one `next_float()` per cube
-/// cell whether valid or not, as in Horizon/vanilla.
+/// cell whether valid or not, as in Velors/vanilla.
 /// `classify` must be pure/idempotent within the call
 /// and is only consulted for the origin column plus
 /// validity checks of cube cells whose roll passed
@@ -729,20 +729,20 @@ impl<F: FnMut(i32, i32, i32) -> MagmaBlock>
 pub(crate) fn underwater_magma_cells<F>(
     config: UnderwaterMagmaConfig,
     origin: [i32; 3],
-    rng: &mut impl horizon_core::random::RandomSource,
+    rng: &mut impl velors_core::random::RandomSource,
     classify: F,
 ) -> Result<MagmaOutcome, String>
 where
     F: FnMut(i32, i32, i32) -> MagmaBlock,
 {
     let config = config.validate()?;
-    let feature = horizon_magma_feature(config);
+    let feature = velors_magma_feature(config);
     let mut world = MagmaWorld {
         classify,
         writes: Vec::new(),
         written: HashMap::new(),
     };
-    // Horizon's `any` flag is set on any attempted
+    // Velors's `any` flag is set on any attempted
     // write; derive `placed` from recorded cells so
     // the documented `placed == !cells.is_empty()`
     // holds by construction even if a future vendored
@@ -757,7 +757,7 @@ where
 #[cfg(all(test, feature = "g6-tests"))]
 mod tests {
     use super::*;
-    use horizon_core::random::{
+    use velors_core::random::{
         LegacyRandom, RandomSource as _,
     };
 
@@ -840,7 +840,7 @@ mod tests {
 
     #[test]
     fn exposed_floor_cell_is_not_valid() {
-        // Single stone pillar in water: horizontal
+        // Single stone pillar in water: velorstal
         // neighbours are water, not occluding, so even
         // probability 1 replaces nothing (radius 0).
         let pillar = |x: i32, y: i32, z: i32| {
@@ -943,7 +943,7 @@ mod tests {
         // probability 1: origin y=44 (floor 4 below,
         // range 5) places the single floor cell; origin
         // y=45 (floor 5 below) finds no floor. Pins
-        // Horizon's scan off-by-one so a caller does not
+        // Velors's scan off-by-one so a caller does not
         // pick origins a cell too high and silently
         // place nothing.
         let cfg = UnderwaterMagmaConfig {
@@ -1139,17 +1139,17 @@ mod tests {
     fn written_magma_occludes_later_candidate() {
         // The x=-1 floor cell is Other: a valid
         // candidate (Full below and on all four sides)
-        // that Horizon writes before its x=0 neighbour
+        // that Velors writes before its x=0 neighbour
         // (x fastest). The x=0 candidate's west
         // neighbour classifies Other, so it is valid
-        // only because the adapter reads Horizon's own
+        // only because the adapter reads Velors's own
         // write back as occluding magma, as a real
         // world would. Vendored proof for the count
-        // (crates/horizon-world/src/worldgen/
+        // (crates/velors-world/src/worldgen/
         // underwater_magma.rs `place`/`valid`): the
         // cube is walked x fastest, then y, then z
         // slowest, and `valid` requires all four
-        // horizontal neighbours occluding at visit
+        // velorstal neighbours occluding at visit
         // time. So [-1, 40, -1] (z=-1 layer) is visited
         // BEFORE [-1, 40, 0] is written, its south
         // neighbour still classifies Other, and it is

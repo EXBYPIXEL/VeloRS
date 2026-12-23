@@ -21,8 +21,8 @@
 //!
 //! Attribution: graph shape (signal relaxation over a collected
 //! network, scheduled device outputs, torch toggle history) adapted
-//! from Horizon (horizon-rust/horizon, LGPL-3.0-or-later)
-//! `crates/horizon-world/src/level/{redstone,signals,signal_access,
+//! from Velors (velors-rust/velors, LGPL-3.0-or-later)
+//! `crates/velors-world/src/level/{redstone,signals,signal_access,
 //! pistons,piston_push}.rs`. Bedrock rules
 //! throughout: **no quasi-connectivity** (Java-only), Bedrock state
 //! names (`redstone_signal`, `rail_data_bit`, `toggle_bit`,
@@ -42,17 +42,17 @@
 //! states + priority UpdateBlock on toggle): PARALLEL_NOTES
 //! 072-tnt.
 //!
-//! BH-lane11 round (2026-12-15, Horizon level/redstone.rs +
+//! BH-lane11 round (2026-12-15, Velors level/redstone.rs +
 //! pistons.rs re-read): dispenser/dropper/crafter fire 4 ticks
 //! after the rising edge and a lit lamp turns off 4 ticks after
-//! power loss (Horizon dispenser/crafter/lamp neighbour rules);
+//! power loss (Velors dispenser/crafter/lamp neighbour rules);
 //! weighted plates hold 10 ticks, plain plates 20; comparator
 //! side inputs are control
 //! inputs only (wire / diode / redstone block / attached-face
-//! strong source, Horizon `control_input_signal`); a piston is
+//! strong source, Velors `control_input_signal`); a piston is
 //! not powered from its front face; a locked repeater freezes
 //! even an already-scheduled output; torch burnout counts
-//! switch-offs (>=8 in 60 ticks, Horizon `torch_tick`) and
+//! switch-offs (>=8 in 60 ticks, Velors `torch_tick`) and
 //! retries after 160 ticks instead of sticking off; target /
 //! sculk / detector-rail / trapped-chest strong-power faces;
 //! command-block rising/repeat trigger effects; candle-cake
@@ -61,7 +61,7 @@
 //! piston does not read above itself), sticky-piston short pulse
 //! pulls the block back. (Wire pointing / weak power
 //! and the wire above/below direction were corrected
-//! in BH wave20 below; the lane11 reading of Horizon
+//! in BH wave20 below; the lane11 reading of Velors
 //! `wire_signal`'s direction convention was backwards.)
 //!
 //! Facing conventions (verify on EXBY's phone, flagged in report):
@@ -71,50 +71,50 @@
 //! the back); torch side-facing = lean direction, attached block is
 //! opposite; hopper `toggle_bit`=1 means powered/locked.
 //!
-//! BH-laneM (2026-12-15): pieces with a public Horizon counterpart
+//! BH-laneM (2026-12-15): pieces with a public Velors counterpart
 //! now call the vendored crates directly instead of the rewrite --
-//! direction arithmetic (`horizon_core::geometry::{Direction,Vec3}`),
+//! direction arithmetic (`velors_core::geometry::{Direction,Vec3}`),
 //! pending-output drain ordering
-//! (`horizon_core::ticks::ScheduledTick::drain_cmp` with Horizon's
+//! (`velors_core::ticks::ScheduledTick::drain_cmp` with Velors's
 //! diode `TickPriority` values), and piston entity push/bounce/
-//! movement-limit (`horizon_world::{piston_push,piston_movement}`,
+//! movement-limit (`velors_world::{piston_push,piston_movement}`,
 //! see [`piston_entity_push_amount`] / [`PistonEntityLimiter`]).
 //! BH-lane8 (2026-12-15): the Bedrock<->Java state bridge
 //! laneM said was missing now exists in `block_tick`
-//! (`HorizonBridge`: Bedrock name+states <-> Java
-//! name+properties <-> Horizon `BlockStateId`, `LevelAccess`
+//! (`VelorsBridge`: Bedrock name+states <-> Java
+//! name+properties <-> Velors `BlockStateId`, `LevelAccess`
 //! adapter over `BlockWorld`). Attach the same
-//! `SharedHorizonBridge` here and to `BlockTickEngine`
-//! ([`RedstoneEngine::attach_horizon`]) and this engine stops
+//! `SharedVelorsBridge` here and to `BlockTickEngine`
+//! ([`RedstoneEngine::attach_velors`]) and this engine stops
 //! running its native signal graph: block changes, source
-//! flips and plate updates become Horizon neighbour updates
+//! flips and plate updates become Velors neighbour updates
 //! (`Behaviours::notify_written` + piston block events), diode
-//! / torch / piston / lamp timing runs from Horizon's own
+//! / torch / piston / lamp timing runs from Velors's own
 //! scheduled ticks (driven once per tick by
 //! `BlockTickEngine::tick`, the single owner -- this engine's
 //! `tick` deliberately does not re-drive them), and signal
-//! reads come from Horizon's `SignalGetter` evaluator
+//! reads come from Velors's `SignalGetter` evaluator
 //! (`Behaviours::signals`) over bridged states. Bedrock
 //! divergences the bridge must not lose: NO quasi-connectivity
-//! is a Java behaviour Horizon *does* implement -- while
+//! is a Java behaviour Velors *does* implement -- while
 //! attached, quasi-connectivity therefore follows Java, not
-//! Bedrock; that is the honest cost of direct Horizon logic
+//! Bedrock; that is the honest cost of direct Velors logic
 //! and the coordinator decides by attaching or not. Unattached
-//! (default, no prepared Horizon resources -- the five files
-//! listed on `HorizonBridge::load`, absent from this repo),
+//! (default, no prepared Velors resources -- the five files
+//! listed on `VelorsBridge::load`, absent from this repo),
 //! the native Bedrock graph below runs exactly as before.
 //!
 //! BH redstone lane (2026-12-15): attach readiness is explicit
-//! -- `attach_horizon` is idempotent for the same shared handle
+//! -- `attach_velors` is idempotent for the same shared handle
 //! (re-attaching it no longer drops pending work a second
-//! time), `horizon_bridge` / `horizon_ready` let the
+//! time), `velors_bridge` / `velors_ready` let the
 //! coordinator verify both engines hold the same live bridge
 //! (a poisoned bridge lock reads not-ready and `tick` falls
 //! back to the native graph instead of going dead), and
-//! `detach_horizon` returns the handle and resumes native
+//! `detach_velors` returns the handle and resumes native
 //! operation; attach/detach clear the native signal caches so
 //! `wire_power` / `input_power` never report stale pre-attach
-//! values as Horizon truth. Bedrock diode semantics: a
+//! values as Velors truth. Bedrock diode semantics: a
 //! comparator's pending output is latest-wins (value updated
 //! in place, original 2-tick due kept; cancelled when the
 //! desired output returns to the current one, so a stale
@@ -140,12 +140,12 @@
 //! a state is unreadable back from canonical storage and
 //! claims a persistence that does not exist. Their power is
 //! therefore lost on reload / restart / engine drop and the
-//! coordinator must re-report it; while the Horizon bridge
+//! coordinator must re-report it; while the Velors bridge
 //! is attached it likewise has no Bedrock state to read this
 //! power from, so carrying it there needs an out-of-band
 //! bridge channel, not an invented state here.
 //!
-//! BH piston/diode lane (2026-12-15, Horizon pistons.rs /
+//! BH piston/diode lane (2026-12-15, Velors pistons.rs /
 //! redstone.rs + Bedrock piston table re-read): slime/honey
 //! adhesion is perpendicular-axis branching PLUS the sticky
 //! chain behind a sticky block (blocks below and behind a
@@ -182,8 +182,8 @@
 //! time), a blocked-but-still-powered extension re-requests
 //! a fresh 2-tick retry, breaking/replacing a piston
 //! forgets its queue, and attach/detach clear it via
-//! `clear_native_signal_state`. While the Horizon bridge is
-//! attached+ready, Horizon's own scheduled ticks own
+//! `clear_native_signal_state`. While the Velors bridge is
+//! attached+ready, Velors's own scheduled ticks own
 //! piston/diode timing and this scheduler stays empty; a
 //! poisoned bridge falls back to this native path. Motion
 //! at the due tick is still an instant block teleport (no
@@ -193,7 +193,7 @@
 //! not claimed here. Checklist BH141 (piston timing) /
 //! BH142 (repeater lock, comparator table): repeater and
 //! comparator outputs stay live on both paths -- native
-//! diode delay/lock/compare/subtract below, Horizon
+//! diode delay/lock/compare/subtract below, Velors
 //! `diode_check_tick_on_neighbor` priorities for drain
 //! order (comparator Normal, repeater-off VeryHigh,
 //! repeater-on High) -- Bedrock boundary kept throughout:
@@ -206,7 +206,7 @@
 //! fresh; the fire guard also re-checks facing), head
 //! matching requires the right arm kind AND facing (a
 //! retract no longer deletes another piston's arm), and
-//! every native extend/retract records Horizon-shaped
+//! every native extend/retract records Velors-shaped
 //! [`MovingBlock`] descriptors (pushed blocks
 //! `source=false`, extending head / retracting base
 //! `source=true`, progress 0 -> 0.5 -> 1 over
@@ -236,12 +236,12 @@
 //! [`RedstoneEngine::toggle_lever`] (same-state calls
 //! write nothing and recompute nothing; a real edge
 //! flips only `open_bit`, preserving `lever_direction`,
-//! then notifies once -- on the Horizon path that one
-//! notify is the neighbour update Horizon wakes
+//! then notifies once -- on the Velors path that one
+//! notify is the neighbour update Velors wakes
 //! diodes/pistons from, on the native path the graph
 //! recompute). Local duplicates deleted: facing
 //! normalisation now derives from the one
-//! [`horizon_direction`] table, head matching reuses
+//! [`velors_direction`] table, head matching reuses
 //! [`piston_head_view`], landed-descriptor pruning is
 //! one helper, and the six identical test `lever`
 //! builders collapse into one shared fixture.
@@ -258,7 +258,7 @@
 //! `crate::live48::sculk` (mounted: `live48/mod.rs`
 //! `pub mod sculk;`, `lib.rs` `pub mod live48;`), whose
 //! signatures/values are identical (active ticks now
-//! derive from the vendored Horizon constants 30/10/90,
+//! derive from the vendored Velors constants 30/10/90,
 //! same numbers), so `crate::redstone::ShriekerWarning`
 //! (player.rs) and every other caller compile unchanged.
 //! The superseded `tests_072_wave2_sculk` module is gone
@@ -268,7 +268,7 @@
 //! behaviour: sensor strong-power face, live-only
 //! `set_source` power, piston-immovable rows. Still
 //! owed elsewhere for sculk gameplay (live48::sculk
-//! header SS3-4): the generic `HorizonBridge` level door
+//! header SS3-4): the generic `VelorsBridge` level door
 //! in block_tick.rs and server vibration emission /
 //! sensor scan / shrieker+catalyst call sites -- none
 //! of that is claimed here.
@@ -301,7 +301,7 @@
 //! `redstone::` tests pass there, the 36 failures are
 //! other files -- nothing to fix here from that log,
 //! and no test was weakened). Production today runs
-//! the NATIVE graph (no `attach_horizon` call in
+//! the NATIVE graph (no `attach_velors` call in
 //! server.rs; the bridge is attach-ready only), lever
 //! placement uses `lever_direction_for_placement`,
 //! repeater/comparator clicks flip state +
@@ -312,7 +312,7 @@
 //! in-file production bugs fixed: (a) repeater
 //! turn-off was cancelled on input return, so a
 //! fall-return-fall inside the delay turned off a
-//! full delay late -- now Horizon fire-time re-read
+//! full delay late -- now Velors fire-time re-read
 //! via `repeater_want`; (b) a sticky<->plain piston
 //! swap at the same facing inside the 2-tick window
 //! coalesced onto the old kind's queued move and the
@@ -351,8 +351,8 @@
 //! block_tick support checks call
 //! `lever_attached_offset` / `button_attached_offset`.
 //! Production still runs the NATIVE graph: no
-//! production `attach_horizon` / `try_attach_horizon`
-//! call exists outside tests, so Horizon diode /
+//! production `attach_velors` / `try_attach_velors`
+//! call exists outside tests, so Velors diode /
 //! piston timing is attach-ready, not live.
 //! Gaps found and fixed in this file: (a) container
 //! CONTENTS changing (chest/hopper/furnace item
@@ -363,7 +363,7 @@
 //! unrelated block notify. Discovered comparators
 //! with a container/analog input are now tracked
 //! (`comparator_analog`) and polled in `tick` /
-//! `tick_horizon`: a changed reading recomputes
+//! `tick_velors`: a changed reading recomputes
 //! that comparator, so its output follows contents
 //! within one tick + the 2-tick comparator delay,
 //! direct or through one conductor.
@@ -375,9 +375,9 @@
 //! notified since engine start, e.g. chunk-load
 //! bulk) are not polled -- same discovery limit as
 //! `daylight_cells`. (b) `LeverEdge::click_pitch`
-//! was 0.8/0.6 (old server values); Horizon
+//! was 0.8/0.6 (old server values); Velors
 //! `lever_pull` is 0.6 on / 0.5 off, volume 0.3 --
-//! now Horizon values, Bedrock `random.click` name
+//! now Velors values, Bedrock `random.click` name
 //! kept at the caller. (c) breaking/replacing a
 //! piston left `is_piston_extended` reporting the
 //! old extended state for a non-piston cell; the
@@ -431,7 +431,7 @@
 //! `progress_at` already did, and the raw
 //! [`MovingBlock::entity_push_amount`] gained the
 //! sync record's time guard (zero at/before start
-//! and after landing; before, it asked Horizon with
+//! and after landing; before, it asked Velors with
 //! progress == previous_progress outside the move
 //! window). `bh_live_broken_or_replaced_piston_
 //! never_fires` re-verified by hand trace this lane:
@@ -445,11 +445,11 @@
 //!
 //! BH wave11 honey/base entity lane (2026-12-16,
 //! this file only, NO cargo, no phone claim): the
-//! two Horizon entity paths wave9/10 still lacked
+//! two Velors entity paths wave9/10 still lacked
 //! are wired into the batch -- honey
 //! `moveStuckEntities` (standing, push-pull
 //! entities dragged the progress delta via
-//! Horizon `sticky_area` / `sticky_entity_selected`,
+//! Velors `sticky_area` / `sticky_entity_selected`,
 //! honey top 15/16) and retracting-source
 //! `fixEntityWithinPistonBase` (entity stuck
 //! inside the base cell dragged out along the
@@ -502,7 +502,7 @@
 //! world (overworld y=319 facing up wrote the head
 //! at y=320, y=-64 facing down at y=-65) and a
 //! block pushed across the limit was deleted from
-//! its cell and written out of range. Horizon
+//! its cell and written out of range. Velors
 //! `is_pushable` (pistons.rs) refuses cells
 //! outside `min_y..max_y` and a push across either
 //! limit; harmonised here in `collect_push` with
@@ -545,11 +545,11 @@
 //! this file only, NO cargo, no phone claim):
 //! docs/ADAPTER_ADOPTION_MAP.md SS4 applied after
 //! re-verifying exactness against both bodies, not
-//! the map's word -- `horizon_direction` ->
+//! the map's word -- `velors_direction` ->
 //! `bedrock_facing_direction` (negative / >=6 / >i32
-//! all fold east in both), `horizon_direction_id` ->
+//! all fold east in both), `velors_direction_id` ->
 //! `bedrock_facing_id` (discriminant = `Direction::ALL`
-//! index, declaration order checked in horizon-core),
+//! index, declaration order checked in velors-core),
 //! `facing_int_from_dir` inner lookup and
 //! `normalize_facing_int` likewise, lane names kept
 //! for their many callers. The three production
@@ -559,18 +559,18 @@
 //! `bedrock_aabb`, whose body is that constructor
 //! verbatim; `Aabb::unit_cube` has no adapter form
 //! and stays, as does the `Aabb`/`Vec3` import.
-//! `horizon_aabb_bounds` / `HorizonAabb` re-export:
+//! `velors_aabb_bounds` / `VelorsAabb` re-export:
 //! no redstone site, not force-fitted. Pinning test
 //! strengthened with corrupt-id extremes (i64::MIN/
 //! MAX, >i32) -- nothing weakened.
 //!
 //! BH wave16 powered-rail axis lane (2026-12-16,
 //! this file only, NO cargo, no phone claim): rail
-//! power propagation leaked to all four horizontal
+//! power propagation leaked to all four velorstal
 //! directions at dy -1/0/+1, so a golden/activator
 //! rail powered perpendicular rails beside the line
 //! and rails floating a block above the track.
-//! Horizon `powered_rail_find` (rails.rs) searches
+//! Velors `powered_rail_find` (rails.rs) searches
 //! only the two exits of the rail's own shape: flat
 //! exits check same level + one below, an ascending
 //! rail's high exit checks one up with NO below
@@ -594,7 +594,7 @@
 //! step-4 residual wave15 left is closed --
 //! [`direction_from_cardinal`]'s local name match is
 //! swapped to the adapter's strict
-//! `horizon_direction_from_name` plus the east fold
+//! `velors_direction_from_name` plus the east fold
 //! kept in the lane wrapper, after re-verifying
 //! exactness against both bodies (adapter name table
 //! is down/up/north/south/west/east; `east`, `None`,
@@ -604,7 +604,7 @@
 //! observer/dispenser facing reads), `torch_attached`,
 //! `lever_attached_offset`. Pinning test strengthened
 //! with the full name table + corrupt spellings --
-//! nothing weakened. `horizon_adapter.rs`'s header
+//! nothing weakened. `velors_adapter.rs`'s header
 //! still calls this helper not-swapped / zero-caller;
 //! that doc update is the adapter lane's, not edited
 //! here.
@@ -646,7 +646,7 @@
 //! notify wave18 deliberately kept the cache
 //! through) by a dispenser / TNT / note block /
 //! bell / impulse command block read prev > 0 and
-//! never fired, although Horizon fires all of
+//! never fired, although Velors fires all of
 //! those on placement into power
 //! (`dispenser_neighbor_changed`: trigger &&
 //! !triggered; `tnt_check`: level; note/bell:
@@ -671,11 +671,11 @@
 //! weakly powers the block BELOW it (dust on top of
 //! a lamp/piston/hopper now drives it) and never
 //! the block above (a lamp floating over dust stays
-//! dark); Horizon `wire_signal`'s Direction::Down
+//! dark); Velors `wire_signal`'s Direction::Down
 //! runs from receiver toward wire, lane11 read it
-//! backwards. Horizontally wire powers only the
+//! backwards. Velorstally wire powers only the
 //! directions it points into
-//! ([`wire_points_toward`]: Horizon
+//! ([`wire_points_toward`]: Velors
 //! `wire_connecting_side` / extension rules
 //! harmonised with Bedrock's bend toward mechanism
 //! components, repeater axis / observer output
@@ -696,7 +696,7 @@
 //! 0, so a diode no longer reads wire through an
 //! air gap. Comparator side (control) reading is
 //! unchanged: a weakly powered side conductor does
-//! not subtract, per Horizon
+//! not subtract, per Velors
 //! `control_input_signal`. Live caller unchanged:
 //! server `notify_block_changed` ->
 //! `on_block_changed` -> `recompute_depth`.
@@ -709,7 +709,7 @@
 //! alone, the same rule wave18 applied to the
 //! dispenser's `triggered_bit`. A bell's
 //! `toggle_bit` is its powered state (the bridge
-//! maps it to Horizon `powered`): the bell arm
+//! maps it to Velors `powered`): the bell arm
 //! syncs it every recompute and rings only on the
 //! toggle_bit 0->1 edge, so a structure/chunk-
 //! loaded powered bell no longer re-rings on a
@@ -737,7 +737,7 @@
 //! BH wave22 comparator-schedule lane
 //! (2026-12-16, this file only, NO cargo, no phone
 //! claim): piston/rail/comparator re-audited
-//! against Horizon `pistons.rs` / `rails.rs` /
+//! against Velors `pistons.rs` / `rails.rs` /
 //! `redstone.rs` -- piston collect/adhesion/pull
 //! and powered-rail exits/reach already match;
 //! the comparator's pending output did not. It
@@ -745,7 +745,7 @@
 //! returned to the current one, so an input that
 //! dropped and returned inside the 2-tick delay
 //! restarted the full delay from the return.
-//! Horizon never cancels a scheduled diode tick:
+//! Velors never cancels a scheduled diode tick:
 //! `diode_check_tick_on_neighbor` simply does not
 //! schedule when output already matches, the
 //! tick queue's first schedule for a
@@ -773,7 +773,7 @@
 //! above); re-traced this lane, no code change
 //! needed there and the test was not weakened.
 //! The one real bug fixed instead: a target
-//! re-hit inside its pulse window. Horizon
+//! re-hit inside its pulse window. Velors
 //! `target_projectile_hit` only calls
 //! `setOutputPower` when no reset tick is
 //! scheduled, so a second hit changes neither
@@ -830,16 +830,16 @@
 //! NOT live until server.rs wires owed 5 below;
 //! contents following a piston is not claimed.
 //! Native path only, like the moving-block
-//! descriptors: while the Horizon bridge owns
+//! descriptors: while the Velors bridge owns
 //! piston events no relocate is recorded here, so
 //! attaching it needs the same rekey fed from
-//! Horizon's piston move, not silence.
+//! Velors's piston move, not silence.
 //!
 //! BH wave25 plate-check-cadence lane
 //! (2026-12-16, this file only, NO cargo, no phone
 //! claim): a pressure plate's re-check was anchored
 //! to the LAST occupancy report, not the press.
-//! Horizon `entity_inside` calls
+//! Velors `entity_inside` calls
 //! `plate_check_pressed` only when the plate signal
 //! is 0 (the press), which schedules the re-check
 //! 20 ticks out (10 weighted); the scheduled tick
@@ -878,7 +878,7 @@
 //! yet strongly powered nothing, so a conductor
 //! on their attached face never fed the wire
 //! behind it (and a comparator beside that face
-//! read no control input). Horizon notifies
+//! read no control input). Velors notifies
 //! exactly that attached cell for both
 //! (`tripwire_hook_notify`: hook cell + the cell
 //! opposite its facing; `lightning_rod_update_
@@ -899,7 +899,7 @@
 //!
 //! BH wave27 note-block above-cell lane
 //! (2026-12-16, this file only, NO cargo, no phone
-//! claim): Horizon `note_play` sounds only when the
+//! claim): Velors `note_play` sounds only when the
 //! instrument works above the block (a mob/custom
 //! head sitting on it) or the cell above is AIR --
 //! any other block above muffles it, solid or not.
@@ -916,7 +916,7 @@
 //! signature for callers but solidity no longer
 //! decides. The click path gains
 //! `try_note_click` (pitch still cycles when
-//! muffled, Horizon tune-then-play; `None` = silent)
+//! muffled, Velors tune-then-play; `None` = silent)
 //! -- the legacy `note_click` keeps returning an
 //! effect for the current server caller, so a
 //! muffled hand click still sounds until owed 6
@@ -927,7 +927,7 @@
 //! jukebox is a redstone power source (strength 15
 //! to adjacent wire / repeaters / mechanism
 //! components, off when the track ends or the disc
-//! is ejected; Horizon `vanilla_signal` routes
+//! is ejected; Velors `vanilla_signal` routes
 //! Class::Jukebox through `block_entity_signal`
 //! like a trapped chest, and Bedrock had it first).
 //! It was absent here entirely -- not in
@@ -968,7 +968,7 @@
 //! also sync their canonical truth here, like the
 //! lever's `open_bit`: `set_source` flips
 //! `button_pressed_bit` on the native path too
-//! (before, only the Horizon materialisation did,
+//! (before, only the Velors materialisation did,
 //! so an explicit clear left a pressed button
 //! powering from its state fallback), and an
 //! observer set/clear drives `observer_pulse_until`
@@ -987,7 +987,7 @@
 //! break-clear feeder shape -- stone, a torch, a
 //! diode) stored an override + kind for that cell,
 //! armed a `SourceOff` for a pulsed call, and on
-//! the Horizon path materialised a
+//! the Velors path materialised a
 //! `redstone_signal` state onto the non-source.
 //! It is now clear-only there: drop any stale
 //! override/kind/expiry (and observer pulse
@@ -1024,9 +1024,9 @@
 //! [`source_signal_owner`] with no Bedrock power
 //! state (its only state is `facing_direction`)
 //! missing from [`source_power_is_live_only`], so
-//! `set_source` on the Horizon path materialised
+//! `set_source` on the Velors path materialised
 //! an invented `redstone_signal` onto it (and the
-//! Horizon pulse expiry wrote `redstone_signal=0`
+//! Velors pulse expiry wrote `redstone_signal=0`
 //! back), while the native path never stripped a
 //! stale one -- exactly the target / sculk /
 //! jukebox shape waves 18/28/30 closed for those
@@ -1087,7 +1087,7 @@
 //! wave29 held-set rule. [`lever_with_state`] strips
 //! the invented `redstone_signal` mirror (the bridge
 //! reads `open_bit`, block_tick lever rows; the
-//! mirror is re-added only on the Horizon
+//! mirror is re-added only on the Velors
 //! `set_source`/expiry writes, normalised to the
 //! binary 15/0 a lever actually emits -- a partial
 //! `set_source(lever, 7)` used to mirror 7 while the
@@ -1095,7 +1095,7 @@
 //! now cleans a lever that is already off (direct
 //! state flip inside the window): stale mirror
 //! stripped, no 0 override left for a silent
-//! replacement to inherit; Horizon expiry likewise
+//! replacement to inherit; Velors expiry likewise
 //! drops the override instead of leaving 0. Live
 //! caller unchanged: server lever click ->
 //! `toggle_lever`, placement ->
@@ -1148,11 +1148,11 @@
 //!    changes with no notify.
 //! 2. Comparator click sound: the comparator arm
 //!    of BlockInteract::Redstone flips the mode
-//!    silently. Horizon `interact.rs` comparator
+//!    silently. Velors `interact.rs` comparator
 //!    use plays the click at volume 0.3, pitch
 //!    [`comparator_click_pitch`] of the NEW mode
 //!    (subtract 0.55, compare 0.5). Repeater click
-//!    has NO sound in Horizon (delay cycle only) --
+//!    has NO sound in Velors (delay cycle only) --
 //!    do not add one. Bedrock sound name is the
 //!    caller's existing `random.click` convention.
 //! 3. Duplicate lever interact: `toggle_lever` is
@@ -1253,13 +1253,13 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use crate::block_tick::{
-    add, dir_pos, horizon_pos, is_rail, pos_dir, BlockView,
-    BlockWorld, Effect, Pos, SharedHorizonBridge, TickCtx,
+    add, dir_pos, velors_pos, is_rail, pos_dir, BlockView,
+    BlockWorld, Effect, Pos, SharedVelorsBridge, TickCtx,
     DIRS4, DIRS6,
 };
-use horizon_core::geometry::{Aabb, Direction, Vec3};
-use horizon_core::neighbour_update::NeighbourUpdate;
-use horizon_core::ticks::{ScheduledTick, TickPriority, TickTypeId};
+use velors_core::geometry::{Aabb, Direction, Vec3};
+use velors_core::neighbour_update::NeighbourUpdate;
+use velors_core::ticks::{ScheduledTick, TickPriority, TickTypeId};
 
 /// Sculk single owner is `crate::live48::sculk` (BH
 /// wave4): these re-exports keep the historical
@@ -1275,7 +1275,7 @@ pub use crate::live48::sculk::{
     WARDEN_EXCLUSION_RANGE,
 };
 
-/// Bedrock `facing_direction` ids are Horizon `Direction::ALL`
+/// Bedrock `facing_direction` ids are Velors `Direction::ALL`
 /// order (down, up, north, south, west, east); unknown ids keep
 /// the historical east fallback. BH wave15: body swapped to the
 /// adapter (docs/ADAPTER_ADOPTION_MAP.md SS4) after exactness
@@ -1283,28 +1283,28 @@ pub use crate::live48::sculk::{
 /// usize)` + `0..6` filter vs adapter `i32::try_from` +
 /// `ALL.get` agree on every `i64` (negative, >=6 and >i32 all
 /// fold to east); lane name kept, many callers.
-pub fn horizon_direction(v: i64) -> Direction {
-    crate::horizon_adapter::bedrock_facing_direction(v)
+pub fn velors_direction(v: i64) -> Direction {
+    crate::velors_adapter::bedrock_facing_direction(v)
 }
 pub fn dir_from_facing_int(v: i64) -> Pos {
-    dir_pos(horizon_direction(v))
+    dir_pos(velors_direction(v))
 }
-/// Bedrock facing id of a Horizon direction (inverse
-/// of [`horizon_direction`]; east = 5 is the fallback
+/// Bedrock facing id of a Velors direction (inverse
+/// of [`velors_direction`]; east = 5 is the fallback
 /// id every corrupt-state path here shares). BH wave15
 /// adapter swap: `bedrock_facing_id` is the discriminant,
-/// and Horizon's declaration order is `Direction::ALL`
-/// order (crates/horizon-core geometry), so it equals
+/// and Velors's declaration order is `Direction::ALL`
+/// order (crates/velors-core geometry), so it equals
 /// the old `ALL.iter().position(..)` on all six variants
 /// (whose `unwrap_or(5)` was unreachable).
-pub fn horizon_direction_id(dir: Direction) -> i64 {
-    crate::horizon_adapter::bedrock_facing_id(dir)
+pub fn velors_direction_id(dir: Direction) -> i64 {
+    crate::velors_adapter::bedrock_facing_id(dir)
 }
 pub fn facing_int_from_dir(d: Pos) -> i64 {
     // Takes a `Pos`, not a `Direction`, so only the inner
     // lookup swaps to the adapter (BH wave15).
     pos_dir(d)
-        .map(crate::horizon_adapter::bedrock_facing_id)
+        .map(crate::velors_adapter::bedrock_facing_id)
         .unwrap_or(5)
 }
 /// Cardinal/facing name -> direction, east on anything
@@ -1314,7 +1314,7 @@ pub fn facing_int_from_dir(d: Pos) -> i64 {
 /// mapped north/south/west/down/up to their variants and
 /// folded everything else (`east`, `None`, bogus,
 /// upper-case, empty) to east; the adapter's strict
-/// `horizon_direction_from_name` finds a direction in
+/// `velors_direction_from_name` finds a direction in
 /// `Direction::ALL` iff `bedrock_direction_name` equals
 /// the input (down/up/north/south/west/east, one name
 /// table), so it is `Some` for exactly those six
@@ -1323,7 +1323,7 @@ pub fn facing_int_from_dir(d: Pos) -> i64 {
 /// every `Option<&str>`; lane name kept, callers in
 /// torch/lever/diode facing paths unchanged.
 pub fn direction_from_cardinal(s: Option<&str>) -> Direction {
-    s.and_then(crate::horizon_adapter::horizon_direction_from_name)
+    s.and_then(crate::velors_adapter::velors_direction_from_name)
         .unwrap_or(Direction::East)
 }
 pub fn dir_from_cardinal(s: Option<&str>) -> Pos {
@@ -1336,7 +1336,7 @@ pub fn opposite(d: Pos) -> Pos {
     }
 }
 fn left(d: Pos) -> Pos {
-    // Horizon Vec3 cross: up x d.
+    // Velors Vec3 cross: up x d.
     let v = Vec3::new(0.0, 1.0, 0.0)
         .cross(Vec3::new(d.0 as f64, d.1 as f64, d.2 as f64));
     (v.x as i32, v.y as i32, v.z as i32)
@@ -1360,10 +1360,10 @@ pub fn is_comparator(short: &str) -> bool {
 /// merely shares the short name is not a piston, so callers
 /// pass the view's name, never its short form.
 pub fn is_piston(name: &str) -> bool {
-    horizon_world::level::pistons::bedrock_piston_sticky(name).is_some()
+    velors_world::level::pistons::bedrock_piston_sticky(name).is_some()
 }
 pub fn is_piston_head(name: &str) -> bool {
-    horizon_world::level::pistons::bedrock_piston_head_sticky(name).is_some()
+    velors_world::level::pistons::bedrock_piston_head_sticky(name).is_some()
 }
 pub fn is_moving_block(short: &str) -> bool {
     short == "moving_block"
@@ -1371,13 +1371,13 @@ pub fn is_moving_block(short: &str) -> bool {
 /// Normalise a Bedrock `facing_direction` id: 0=down
 /// 1=up 2=north 3=south 4=west 5=east; anything else
 /// keeps the historical east fallback (same rule as
-/// [`horizon_direction`], so tag, head and push
+/// [`velors_direction`], so tag, head and push
 /// direction can never disagree on a corrupt state).
 pub fn normalize_facing_int(v: i64) -> i64 {
     // BH wave15: direct adapter pair, exact per
-    // [`horizon_direction`] / [`horizon_direction_id`].
-    crate::horizon_adapter::bedrock_facing_id(
-        crate::horizon_adapter::bedrock_facing_direction(v))
+    // [`velors_direction`] / [`velors_direction_id`].
+    crate::velors_adapter::bedrock_facing_id(
+        crate::velors_adapter::bedrock_facing_direction(v))
 }
 /// Facing id of a piston / piston-head view, normalised.
 pub fn piston_facing(view: &BlockView) -> i64 {
@@ -1391,11 +1391,11 @@ pub fn piston_dir(view: &BlockView) -> Pos {
 /// extends into the cell in front of it.
 pub fn piston_head_view(sticky: bool, facing: i64) -> BlockView {
     BlockView::new(
-        horizon_world::level::pistons::bedrock_piston_head_name(sticky),
+        velors_world::level::pistons::bedrock_piston_head_name(sticky),
     )
     .with_int("facing_direction", normalize_facing_int(facing))
 }
-/// Does `head` belong to `piston`? Horizon
+/// Does `head` belong to `piston`? Velors
 /// `piston_head_fitting_base`: arm kind must match the
 /// base kind (sticky arm on a sticky base) AND facings
 /// must agree -- either arm facing the same way used to
@@ -1403,7 +1403,7 @@ pub fn piston_head_view(sticky: bool, facing: i64) -> BlockView {
 /// neighbour's arm) as its own extended head.
 pub fn piston_head_matches(piston: &BlockView,
                            head: &BlockView) -> bool {
-    horizon_world::level::pistons::bedrock_piston_head_matches(
+    velors_world::level::pistons::bedrock_piston_head_matches(
         &piston.name,
         piston_facing(piston),
         &head.name,
@@ -1412,9 +1412,9 @@ pub fn piston_head_matches(piston: &BlockView,
 }
 /// Sticky kind of a piston / piston-head view.
 pub fn piston_sticky(view: &BlockView) -> bool {
-    horizon_world::level::pistons::bedrock_piston_sticky(&view.name)
+    velors_world::level::pistons::bedrock_piston_sticky(&view.name)
         .or_else(|| {
-            horizon_world::level::pistons::bedrock_piston_head_sticky(
+            velors_world::level::pistons::bedrock_piston_head_sticky(
                 &view.name,
             )
         })
@@ -1450,22 +1450,22 @@ pub fn is_door(short: &str) -> bool {
     short.ends_with("_door") && !short.ends_with("_trapdoor")
 }
 /// Exits a powered/activator rail conducts power through. The table is
-/// owned by `horizon_world::level::bedrock_rail_power_exits` (rails.rs),
-/// the Bedrock form of Horizon `powered_rail_find`.
+/// owned by `velors_world::level::bedrock_rail_power_exits` (rails.rs),
+/// the Bedrock form of Velors `powered_rail_find`.
 pub fn rail_power_exits(rail_direction: i64)
     -> &'static [(Pos, bool)]
 {
-    horizon_world::level::bedrock_rail_power_exits(rail_direction)
+    velors_world::level::bedrock_rail_power_exits(rail_direction)
 }
 /// Axis of a Bedrock `rail_direction`; owned by rails.rs.
 pub fn rail_direction_axis(rail_direction: i64)
     -> Option<bool>
 {
-    horizon_world::level::bedrock_rail_direction_axis(rail_direction)
+    velors_world::level::bedrock_rail_direction_axis(rail_direction)
 }
 /// Can power conduct between two rail directions? Owned by rails.rs.
 pub fn rail_directions_conduct(a: i64, b: i64) -> bool {
-    horizon_world::level::bedrock_rail_directions_conduct(a, b)
+    velors_world::level::bedrock_rail_directions_conduct(a, b)
 }
 /// Blocks that emit power on their own (state/external driven).
 pub fn is_source(short: &str) -> bool {
@@ -1679,9 +1679,9 @@ fn is_relevant(name: &str) -> bool {
     is_wire(short) || is_source(short) || is_device(name)
 }
 
-/// Does the wire at `pos` point toward horizontal
+/// Does the wire at `pos` point toward velorstal
 /// neighbour direction `dir` (BH wave20)? Bedrock
-/// pointing, harmonised from Horizon
+/// pointing, harmonised from Velors
 /// `wire_connecting_side` / `wire_connection_state`
 /// with the Bedrock divergence kept: wire bends
 /// toward adjacent mechanism components (lamp,
@@ -1692,7 +1692,7 @@ fn is_relevant(name: &str) -> bool {
 /// only on its output side; a comparator connects
 /// on every side (back, front and control sides).
 /// Plain blocks and air never attract a connection.
-/// After the raw connections, Horizon's extension
+/// After the raw connections, Velors's extension
 /// rules apply: with no north/south connection the
 /// wire also points east and west, with no
 /// east/west connection it also points north and
@@ -1715,7 +1715,7 @@ pub fn wire_points_toward(world: &dyn BlockWorld, dim: i32,
         if is_wire(ns) {
             return true;
         }
-        // Diagonal slope wire, Horizon
+        // Diagonal slope wire, Velors
         // `wire_connecting_side` up/down arms.
         if is_wire(world.block(dim, add(n, (0, 1, 0))).short())
             && !world.is_solid(dim, add(pos, (0, 1, 0))) {
@@ -1790,16 +1790,16 @@ pub const COMPARATOR_DELAY_GAME_TICKS: u64 = 2;
 pub fn comparator_subtract(view: &BlockView) -> bool {
     view.boolean("output_subtract_bit", false)
 }
-/// Comparator mode-click pitch (Horizon
+/// Comparator mode-click pitch (Velors
 /// `interact.rs` comparator use: volume 0.3, pitch
 /// 0.55 entering subtract, 0.5 entering compare).
 /// Pass the NEW mode after the flip. The repeater
-/// delay click has no sound in Horizon.
+/// delay click has no sound in Velors.
 pub fn comparator_click_pitch(subtract: bool) -> f32 {
     if subtract { 0.55 } else { 0.5 }
 }
 /// Analog (comparator-only) reading of a block's own
-/// state, Horizon analog table: copper bulb lit,
+/// state, Velors analog table: copper bulb lit,
 /// cake bites, candle cake, cauldron, composter,
 /// beehive honey, end-portal eye, respawn anchor
 /// charges. `None` = not analog-readable (container
@@ -1821,7 +1821,7 @@ pub fn analog_reading(view: &BlockView) -> Option<i32> {
         ((7 - bites as i32) * 2).clamp(0, 15)
     } else if s == "candle_cake"
         || s.ends_with("_candle_cake") {
-        // Horizon analog table: candle cake reads 14.
+        // Velors analog table: candle cake reads 14.
         14
     } else if s == "cauldron" {
         // Bedrock 6-level scale -> comparator 0..3
@@ -1886,7 +1886,7 @@ fn diode_kind_aux(view: &BlockView) -> i32 {
 /// `sculk_sensor_phase` (inactive/active/cooldown, not a
 /// strength), and a lightning rod's only state is
 /// `facing_direction` (BH wave31: it was missing here, so
-/// the Horizon path invented a `redstone_signal` for it).
+/// the Velors path invented a `redstone_signal` for it).
 /// Their power lives only in this engine's
 /// in-memory `source_signal` / `source_until` maps (see
 /// [`RedstoneEngine::set_source`]); writing a
@@ -1960,7 +1960,7 @@ pub fn torch_attached(pos: Pos, view: &BlockView) -> Pos {
 /// `face` is the clicked block face (0 down, 1 up, 2 north,
 /// 3 south, 4 west, 5 east — the face the lever sits on, pointing
 /// away from its support); `player_facing` is the placer's
-/// horizontal facing face id (2..=5), which picks the handle axis
+/// velorstal facing face id (2..=5), which picks the handle axis
 /// for floor/ceiling levers. Vanilla: wall lever direction = the
 /// face it points out of; floor = down_<axis>, ceiling =
 /// up_<axis>, axis east_west when the placer faces east/west.
@@ -2013,7 +2013,7 @@ pub fn lever_on(view: &BlockView) -> bool {
 /// `open_bit`, and preserving a stale mirror let an
 /// off lever keep carrying `redstone_signal=15`
 /// (or an on lever 0) into canonical storage. The
-/// Horizon `set_source`/expiry writes re-add the
+/// Velors `set_source`/expiry writes re-add the
 /// mirror explicitly where that path wants it.
 pub fn lever_with_state(view: &BlockView, on: bool)
     -> BlockView
@@ -2047,11 +2047,11 @@ pub struct LeverEdge {
 impl LeverEdge {
     pub fn rising(&self) -> bool { self.on }
     pub fn signal(&self) -> i32 { if self.on { 15 } else { 0 } }
-    /// Click pitch for this edge: Horizon
+    /// Click pitch for this edge: Velors
     /// `lever_pull` (volume 0.3, pitch 0.6 turning
     /// on, 0.5 turning off), harmonised to the
     /// Bedrock `random.click` name at the caller.
-    /// The old 0.8/0.6 pair was pre-Horizon server
+    /// The old 0.8/0.6 pair was pre-Velors server
     /// values (BH wave7).
     pub fn click_pitch(&self) -> f32 {
         if self.on { 0.6 } else { 0.5 }
@@ -2086,7 +2086,7 @@ pub fn tripwire_hook_attached_offset(view: &BlockView) -> Pos {
 /// Offset from a lightning rod cell to its attached
 /// (strongly powered) block (BH wave26): opposite
 /// `facing_direction`, the way the rod points away
-/// from its support (Horizon
+/// from its support (Velors
 /// `lightning_rod_update_neighbors` notifies that
 /// cell). Default facing is up, support below.
 pub fn lightning_rod_attached_offset(view: &BlockView) -> Pos {
@@ -2201,8 +2201,8 @@ struct Pending {
     aux: i32,
 }
 impl Pending {
-    /// Horizon `TickPriority` (BH-laneM): diode outputs use
-    /// Horizon's `diode_check_tick_on_neighbor` values --
+    /// Velors `TickPriority` (BH-laneM): diode outputs use
+    /// Velors's `diode_check_tick_on_neighbor` values --
     /// repeater turning off VeryHigh, turning on High,
     /// comparator Normal (its High prioritised case needs
     /// diode-behind-diode facing context this queue does
@@ -2222,10 +2222,10 @@ impl Pending {
             _ => TickPriority::Normal,
         }
     }
-    fn horizon(&self, sub_tick_order: i64) -> ScheduledTick {
+    fn velors(&self, sub_tick_order: i64) -> ScheduledTick {
         ScheduledTick {
             kind: TickTypeId(self.kind as u32),
-            pos: horizon_pos(self.pos),
+            pos: velors_pos(self.pos),
             trigger_tick: self.due as i64,
             priority: self.priority(),
             sub_tick_order,
@@ -2265,7 +2265,7 @@ pub struct RedstoneEngine {
     diode_out: HashMap<(i32, Pos), i32>,
     /// Latest desired repeater output (BH wave6): the
     /// scheduled diode tick is NOT cancelled when the
-    /// input returns -- Horizon `diode_tick` re-reads
+    /// input returns -- Velors `diode_tick` re-reads
     /// `diode_should_turn_on` at fire time, so a turn-off
     /// tick whose input came back (and stayed) is dropped
     /// at fire, while one whose input fell again before
@@ -2276,7 +2276,7 @@ pub struct RedstoneEngine {
     repeater_want: HashMap<(i32, Pos), bool>,
     piston_extended: HashMap<(i32, Pos), bool>,
     /// Native-path 2-tick piston start delay (PISTON_DELAY.md).
-    /// Empty while the Horizon bridge owns piston timing.
+    /// Empty while the Velors bridge owns piston timing.
     piston_delay: PistonDelayScheduler,
     /// Moving-block descriptors recorded by the last
     /// native piston moves (BH wave2), for the
@@ -2318,7 +2318,7 @@ pub struct RedstoneEngine {
     /// in production, so `tick` polls these and
     /// recomputes on a changed signature. Kept across
     /// attach/detach like daylight/plate tracking:
-    /// `tick_horizon` polls the same set.
+    /// `tick_velors` polls the same set.
     comparator_analog: HashMap<(i32, Pos),
         (Option<i32>, Option<i32>, Option<i32>,
          Option<i32>)>,
@@ -2326,11 +2326,11 @@ pub struct RedstoneEngine {
     repeat_command_blocks: HashSet<(i32, Pos)>,
     pending: Vec<Pending>,
     last_daylight_check: u64,
-    /// BH-lane8: direct Horizon bridge (shared with
+    /// BH-lane8: direct Velors bridge (shared with
     /// BlockTickEngine). `None` = native graph below.
-    horizon: Option<SharedHorizonBridge>,
+    velors: Option<SharedVelorsBridge>,
     /// Last tick context seen (notify paths take no ctx).
-    horizon_ctx: TickCtx,
+    velors_ctx: TickCtx,
 }
 
 impl Default for RedstoneEngine {
@@ -2369,17 +2369,17 @@ impl RedstoneEngine {
             repeat_command_blocks: HashSet::new(),
             pending: Vec::new(),
             last_daylight_check: 0,
-            horizon: None,
-            horizon_ctx: TickCtx::default(),
+            velors: None,
+            velors_ctx: TickCtx::default(),
         }
     }
 
-    /// BH-lane8: attach the direct Horizon bridge. Share the
-    /// same handle with `BlockTickEngine::attach_horizon`:
-    /// that engine drives Horizon's scheduled ticks / piston
+    /// BH-lane8: attach the direct Velors bridge. Share the
+    /// same handle with `BlockTickEngine::attach_velors`:
+    /// that engine drives Velors's scheduled ticks / piston
     /// events once per tick; this engine forwards changes and
-    /// reads signals through Horizon. Native pending device
-    /// outputs are dropped (Horizon re-derives its queues from
+    /// reads signals through Velors. Native pending device
+    /// outputs are dropped (Velors re-derives its queues from
     /// neighbour notifies); source-pulse expiries are kept.
     ///
     /// Readiness contract (BH redstone lane): attaching the
@@ -2388,46 +2388,46 @@ impl RedstoneEngine {
     /// a different handle replaces it. Either way the native
     /// signal caches are cleared, so `wire_power` /
     /// `input_power` / piston / torch reads report 0 until
-    /// Horizon drives them, never stale pre-attach values.
+    /// Velors drives them, never stale pre-attach values.
     /// Source/plate/daylight/repeat-command tracking is kept:
-    /// `tick_horizon` still owns those expiries. Attach only
-    /// on `HorizonBridge::load` Ok; on Err stay native.
-    pub fn attach_horizon(&mut self,
-                          bridge: SharedHorizonBridge) {
-        if let Some(cur) = &self.horizon {
+    /// `tick_velors` still owns those expiries. Attach only
+    /// on `VelorsBridge::load` Ok; on Err stay native.
+    pub fn attach_velors(&mut self,
+                          bridge: SharedVelorsBridge) {
+        if let Some(cur) = &self.velors {
             if std::sync::Arc::ptr_eq(cur, &bridge) {
                 return;
             }
         }
-        self.horizon = Some(bridge);
+        self.velors = Some(bridge);
         self.clear_native_signal_state();
     }
     /// Attach with the coordinator's current tick context, so
     /// a neighbour notify before the first `tick` (which is
     /// what normally refreshes the context) does not run
-    /// Horizon daylight/time logic on the default context.
-    pub fn attach_horizon_with_ctx(&mut self,
-                                   bridge: SharedHorizonBridge,
+    /// Velors daylight/time logic on the default context.
+    pub fn attach_velors_with_ctx(&mut self,
+                                   bridge: SharedVelorsBridge,
                                    ctx: &TickCtx) {
-        self.horizon_ctx = *ctx;
-        self.attach_horizon(bridge);
+        self.velors_ctx = *ctx;
+        self.attach_velors(bridge);
     }
-    pub fn horizon_attached(&self) -> bool {
-        self.horizon.is_some()
+    pub fn velors_attached(&self) -> bool {
+        self.velors.is_some()
     }
     /// The attached handle, for the coordinator to verify
     /// both engines share one bridge (`Arc::ptr_eq` against
-    /// `BlockTickEngine::horizon_bridge`) and to read bridge
+    /// `BlockTickEngine::velors_bridge`) and to read bridge
     /// `writes()` / `unmapped()` after some ticks.
-    pub fn horizon_bridge(&self) -> Option<SharedHorizonBridge> {
-        self.horizon.clone()
+    pub fn velors_bridge(&self) -> Option<SharedVelorsBridge> {
+        self.velors.clone()
     }
     /// Attached AND usable: a poisoned bridge lock (a panic
-    /// while Horizon held it) reads not-ready, and the tick /
+    /// while Velors held it) reads not-ready, and the tick /
     /// recompute paths fall back to the native graph rather
     /// than silently never firing device outputs again.
-    pub fn horizon_ready(&self) -> bool {
-        match &self.horizon {
+    pub fn velors_ready(&self) -> bool {
+        match &self.velors {
             Some(bridge) => bridge.lock().is_ok(),
             None => false,
         }
@@ -2435,16 +2435,16 @@ impl RedstoneEngine {
     /// Detach and resume the native graph, returning the
     /// handle (`None` if never attached). Native caches are
     /// cleared and pending native device outputs dropped --
-    /// Horizon owned them while attached and its queues do
+    /// Velors owned them while attached and its queues do
     /// not transfer back; the next neighbour notify /
     /// recompute re-derives native state from block states
     /// (diode outputs re-seed from powered/unpowered names).
     /// Source-pulse expiries are kept so a button pressed
     /// while attached still releases on schedule.
-    pub fn detach_horizon(&mut self)
-        -> Option<SharedHorizonBridge>
+    pub fn detach_velors(&mut self)
+        -> Option<SharedVelorsBridge>
     {
-        let bridge = self.horizon.take()?;
+        let bridge = self.velors.take()?;
         self.clear_native_signal_state();
         Some(bridge)
     }
@@ -2467,22 +2467,22 @@ impl RedstoneEngine {
         self.observer_known.clear();
     }
 
-    /// Forward one changed cell to Horizon (neighbour/shape
+    /// Forward one changed cell to Velors (neighbour/shape
     /// update + piston block events) and refresh the
-    /// wire/input caches from Horizon's signal evaluator, so
+    /// wire/input caches from Velors's signal evaluator, so
     /// `wire_power` / `input_power` readers stay truthful
     /// while attached. False = not attached / lock poisoned,
     /// caller runs the native graph.
-    fn horizon_drive(&mut self, world: &mut dyn BlockWorld,
+    fn velors_drive(&mut self, world: &mut dyn BlockWorld,
                      dim: i32, pos: Pos, now: u64,
                      effects: &mut Vec<Effect>) -> bool {
-        let Some(bridge) = self.horizon.clone() else {
+        let Some(bridge) = self.velors.clone() else {
             return false;
         };
         let Ok(mut bridge) = bridge.lock() else {
             return false;
         };
-        let ctx = self.horizon_ctx;
+        let ctx = self.velors_ctx;
         bridge.notify_changed(world, dim, pos, now, &ctx,
                               effects);
         let (best, direct, emit) = bridge.signals(
@@ -2501,16 +2501,16 @@ impl RedstoneEngine {
         true
     }
 
-    /// Horizon signal read for one cell: (best neighbour
+    /// Velors signal read for one cell: (best neighbour
     /// input, strong/direct input, emitted toward `dir`).
     /// `None` when unattached (native caches are the answer).
-    pub fn horizon_signals(&mut self,
+    pub fn velors_signals(&mut self,
                            world: &mut dyn BlockWorld,
                            dim: i32, pos: Pos, dir: Direction,
                            now: u64) -> Option<(i32, i32, i32)> {
-        let bridge = self.horizon.clone()?;
+        let bridge = self.velors.clone()?;
         let mut bridge = bridge.lock().ok()?;
-        let ctx = self.horizon_ctx;
+        let ctx = self.velors_ctx;
         Some(bridge.signals(world, dim, pos, dir, now, &ctx))
     }
 
@@ -2539,7 +2539,7 @@ impl RedstoneEngine {
     /// cell (BH wave19): 0 when the cache belongs to
     /// a different owner family (or nothing), so a
     /// replacement device's placement into power is
-    /// the rising edge Horizon fires on.
+    /// the rising edge Velors fires on.
     fn prev_input(&self, dim: i32, pos: Pos,
                   short: &str) -> i32 {
         if self.input_kind.get(&(dim, pos))
@@ -2562,7 +2562,7 @@ impl RedstoneEngine {
         self.piston_extended.get(&(dim, pos)).copied().unwrap_or(false)
     }
     /// Queued native piston moves for one cell, firing order
-    /// (diagnostics/QA; empty while Horizon owns timing).
+    /// (diagnostics/QA; empty while Velors owns timing).
     /// `is_piston_extended` stays world truth (actual head),
     /// so during the delay window it reports pre-move state.
     pub fn piston_pending_moves(&self, dim: i32, pos: Pos)
@@ -2645,7 +2645,7 @@ impl RedstoneEngine {
     /// direction preserved), clear any stale
     /// `source_signal` override for the cell (the
     /// block state is the truth a lever reads back
-    /// from), notify once (Horizon neighbour update
+    /// from), notify once (Velors neighbour update
     /// while attached, native recompute otherwise)
     /// and return the edge for the coordinator's
     /// priority UpdateBlock + sound. `None` also
@@ -2736,7 +2736,7 @@ impl RedstoneEngine {
     /// drop; the coordinator must re-report a still-live
     /// pulse after any of those. A stale `redstone_signal`
     /// found on such a block is stripped rather than left to
-    /// be misread as stored power, and while the Horizon
+    /// be misread as stored power, and while the Velors
     /// bridge is attached this power is invisible to it (no
     /// state for it to read) until the bridge grows an
     /// out-of-band channel for `source_signal`.
@@ -2773,10 +2773,10 @@ impl RedstoneEngine {
                 self.source_until.remove(&(dim, pos));
             }
             let mut out = lever_with_state(&view, signal > 0);
-            if self.horizon_attached() {
+            if self.velors_attached() {
                 // Binary mirror (BH wave34): a lever
                 // emits 15 or 0 (`source_out`); mirroring
-                // a partial signal (7) made the Horizon
+                // a partial signal (7) made the Velors
                 // path disagree with the native graph.
                 out.set_int("redstone_signal",
                             if signal > 0 { 15 } else { 0 });
@@ -2797,7 +2797,7 @@ impl RedstoneEngine {
         // this stored an override + kind for the
         // air/stone/torch, armed a `SourceOff` a
         // replacement could inherit the timing of,
-        // and on the Horizon path materialised a
+        // and on the Velors path materialised a
         // `redstone_signal` state onto the
         // non-source. Clear-only now: drop the
         // stale identity, write nothing, recompute
@@ -2815,7 +2815,7 @@ impl RedstoneEngine {
             self.recompute(world, dim, pos, now, effects);
             return;
         }
-        // Target re-hit (BH wave23): Horizon
+        // Target re-hit (BH wave23): Velors
         // `target_projectile_hit` calls `setOutputPower`
         // only when no reset tick is already scheduled
         // for the target -- a second projectile landing
@@ -2954,8 +2954,8 @@ impl RedstoneEngine {
             if out != view {
                 world.set_block(dim, pos, &out);
             }
-        } else if self.horizon_attached() {
-            // Horizon reads block state, not `source_signal`:
+        } else if self.velors_attached() {
+            // Velors reads block state, not `source_signal`:
             // materialise the source into the real Bedrock
             // states the bridge translates (button/plate/
             // detector/observer powered forms; lever is
@@ -3015,7 +3015,7 @@ impl RedstoneEngine {
         let prev = self.plate_signal.get(&(dim, pos)).copied().unwrap_or(0);
         if signal > 0 {
             self.plate_last_report.insert((dim, pos), now);
-            // Horizon plate_check_pressed: weighted
+            // Velors plate_check_pressed: weighted
             // plates re-check after 10 ticks, plain
             // plates after 20 -- anchored at the
             // press (entity_inside only checks a
@@ -3197,17 +3197,17 @@ impl RedstoneEngine {
         -> usize
     {
         self.last_now = now;
-        // The four-horizontal-side comparator walk (direct reader, or
+        // The four-velorstal-side comparator walk (direct reader, or
         // reader through one conductor) is owned by
-        // `horizon_world::level::bedrock_comparator_targets`, the
+        // `velors_world::level::bedrock_comparator_targets`, the
         // Bedrock form of `updateNeighbourForOutputSignal`; this
         // caller only supplies the stored-block facts. A comparator
         // above/below the container is not notified.
-        let targets = horizon_world::level::bedrock_comparator_targets(
+        let targets = velors_world::level::bedrock_comparator_targets(
             pos,
             |cell_pos, source| {
                 let view = world.block(dim, cell_pos);
-                horizon_world::level::BedrockOutputSignalCell {
+                velors_world::level::BedrockOutputSignalCell {
                     comparator: is_comparator(view.short()),
                     comparator_reads_source: is_comparator(view.short())
                         && add(cell_pos, diode_input_dir(&view)) == source,
@@ -3269,7 +3269,7 @@ impl RedstoneEngine {
     }
 
     /// Note-block right-click (BH wave27): cycle
-    /// pitch, then play -- Horizon interact tunes
+    /// pitch, then play -- Velors interact tunes
     /// first and `note_play` decides audibility, so
     /// the pitch cycles even when muffled. `None`
     /// when the cell above muffles it (anything but
@@ -3401,9 +3401,9 @@ impl RedstoneEngine {
                 self.input_kind.remove(&key);
             }
         }
-        // BH-lane8: Horizon neighbour/shape update wakes
+        // BH-lane8: Velors neighbour/shape update wakes
         // observers, diodes, torches and pistons itself.
-        if self.horizon_attached() {
+        if self.velors_attached() {
             // Daylight cells are still tracked here so the
             // attached tick can re-notify them as time moves;
             // repeating command blocks likewise (native path
@@ -3418,7 +3418,7 @@ impl RedstoneEngine {
             if placed.short() == "repeating_command_block" {
                 self.repeat_command_blocks.insert((dim, pos));
             }
-            if self.horizon_drive(world, dim, pos, now, effects) {
+            if self.velors_drive(world, dim, pos, now, effects) {
                 return;
             }
         }
@@ -3473,7 +3473,7 @@ impl RedstoneEngine {
         }
         // Observers watching this cell pulse for 2 ticks. An
         // observer hears the watched cell through `updateShape`,
-        // so observers around it start in Horizon
+        // so observers around it start in Velors
         // `NeighbourUpdate::shape_directions` order
         // (`UPDATE_SHAPE_ORDER`), not local `DIRS6` order.
         for d in NeighbourUpdate::shape_directions() {
@@ -3509,28 +3509,28 @@ impl RedstoneEngine {
         // Landed moving-block descriptors expire: the
         // coordinator had its chance to claim them.
         self.prune_landed_moving_blocks(now);
-        self.horizon_ctx = *ctx;
+        self.velors_ctx = *ctx;
         // Attached but not ready (poisoned bridge lock): fall
         // through to the native tick so source/plate/daylight
         // expiries keep firing instead of the engine going
-        // dead; `horizon_drive` already falls back the same
+        // dead; `velors_drive` already falls back the same
         // way on the notify paths.
-        if self.horizon_ready() {
-            self.tick_horizon(world, now, ctx, effects);
+        if self.velors_ready() {
+            self.tick_velors(world, now, ctx, effects);
             return;
         }
         let mut due: Vec<Pending> = Vec::new();
         self.pending.retain(|p| {
             if p.due <= now { due.push(*p); false } else { true }
         });
-        // Horizon drain order (BH-laneM): due tick, then
+        // Velors drain order (BH-laneM): due tick, then
         // TickPriority, then insertion order -- diode outputs
         // due this tick now fire before torch/source/lamp work
         // queued earlier for the same tick.
         let mut indexed: Vec<(usize, Pending)> =
             due.into_iter().enumerate().collect();
         indexed.sort_by(|(ai, a), (bi, b)| {
-            a.horizon(*ai as i64).drain_cmp(b.horizon(*bi as i64))
+            a.velors(*ai as i64).drain_cmp(b.velors(*bi as i64))
         });
         for (_, p) in indexed {
             match p.kind {
@@ -3550,7 +3550,7 @@ impl RedstoneEngine {
                     }
                     let want = p.value != 0;
                     // Stale toggle: input reversed again before the
-                    // 2-tick delay elapsed (Horizon torch_tick
+                    // 2-tick delay elapsed (Velors torch_tick
                     // re-reads the neighbour signal at fire time).
                     let stale = self.torch_want
                         .get(&(p.dim, p.pos)).copied()
@@ -3571,7 +3571,7 @@ impl RedstoneEngine {
                                     &view.clone().renamed(name));
                             }
                         }
-                        // Burnout (Horizon torch_tick): only
+                        // Burnout (Velors torch_tick): only
                         // switch-offs are recorded; >=8 in 60
                         // ticks burns out for 160 ticks.
                         let hist = self.torch_history
@@ -3596,7 +3596,7 @@ impl RedstoneEngine {
                                 dim: p.dim, pos: p.pos,
                                 name: "random.fizz",
                             });
-                            // Horizon schedules a torch tick 160
+                            // Velors schedules a torch tick 160
                             // later so it can relight on its own
                             // once burnout ends (recompute then
                             // re-checks the attached block).
@@ -3633,14 +3633,14 @@ impl RedstoneEngine {
                     }
                     // A repeater locked after this output was
                     // scheduled freezes: the pending change is
-                    // dropped, unlock re-evaluates (Horizon
+                    // dropped, unlock re-evaluates (Velors
                     // diode_tick returns early when locked).
                     if is_repeater(view.short())
                         && self.repeater_locked(world, p.dim, p.pos,
                                                 &view) {
                         continue;
                     }
-                    // Fire-time re-read (BH wave6, Horizon
+                    // Fire-time re-read (BH wave6, Velors
                     // `diode_tick`): a scheduled turn-off
                     // whose input returned and stayed is
                     // dropped here, not cancelled at the
@@ -3696,7 +3696,7 @@ impl RedstoneEngine {
                 }
                 PendingKind::DispenseFire => {
                     // Fires even if power dropped meanwhile
-                    // (Horizon scheduled dispenser/crafter tick
+                    // (Velors scheduled dispenser/crafter tick
                     // is unconditional), if the block is still
                     // a dispenser/dropper/crafter.
                     let view = world.block(p.dim, p.pos);
@@ -3884,7 +3884,7 @@ impl RedstoneEngine {
         // SS3.4): diode/torch/source/plate/daylight work due
         // at `now` recomputes first and queues any reversal
         // due now+2; the move itself still fires at `now`.
-        // NOT in tick_horizon: Horizon owns timing there.
+        // NOT in tick_velors: Velors owns timing there.
         self.fire_due_piston_moves(world, now, effects);
     }
 }
@@ -3900,12 +3900,12 @@ impl RedstoneEngine {
     pub fn recompute(&mut self, world: &mut dyn BlockWorld, dim: i32,
                      seed: Pos, now: u64, effects: &mut Vec<Effect>) {
         self.last_now = now;
-        // BH-lane8: attached, "recompute" is a Horizon
+        // BH-lane8: attached, "recompute" is a Velors
         // neighbour update at the seed; the signal graph,
-        // diode delays and piston events are Horizon's.
-        if self.horizon_attached() {
+        // diode delays and piston events are Velors's.
+        if self.velors_attached() {
             self.register_comparators_around(world, dim, seed);
-            if self.horizon_drive(world, dim, seed, now, effects)
+            if self.velors_drive(world, dim, seed, now, effects)
             {
                 return;
             }
@@ -3913,11 +3913,11 @@ impl RedstoneEngine {
         self.recompute_depth(world, dim, seed, now, effects, 0);
     }
 
-    /// Attached per-tick work that is NOT Horizon's scheduled
+    /// Attached per-tick work that is NOT Velors's scheduled
     /// ticks (BlockTickEngine drives those once): source-pulse
     /// expiry, plate hold expiry, daylight re-notify, and
-    /// repeating-command-block firing from Horizon signals.
-    fn tick_horizon(&mut self, world: &mut dyn BlockWorld,
+    /// repeating-command-block firing from Velors signals.
+    fn tick_velors(&mut self, world: &mut dyn BlockWorld,
                     now: u64, ctx: &TickCtx,
                     effects: &mut Vec<Effect>) {
         let mut due: Vec<Pending> = Vec::new();
@@ -3926,7 +3926,7 @@ impl RedstoneEngine {
         });
         for p in due {
             if !matches!(p.kind, PendingKind::SourceOff) {
-                continue; // native device outputs: Horizon's now
+                continue; // native device outputs: Velors's now
             }
             if now < self.source_until
                 .get(&(p.dim, p.pos)).copied().unwrap_or(0) {
@@ -3945,7 +3945,7 @@ impl RedstoneEngine {
                 // replacement block.
                 self.source_signal.remove(&(p.dim, p.pos));
                 self.source_kind.remove(&(p.dim, p.pos));
-                self.horizon_drive(world, p.dim, p.pos,
+                self.velors_drive(world, p.dim, p.pos,
                                    now, effects);
                 continue;
             }
@@ -3965,7 +3965,7 @@ impl RedstoneEngine {
             if view.short() == "lever" {
                 // Lever pulse expiry (BH wave6): flip
                 // the canonical `open_bit` off too --
-                // `redstone_signal=0` alone left Horizon
+                // `redstone_signal=0` alone left Velors
                 // reading a powered lever. BH wave34:
                 // drop the 0 override inserted above,
                 // as native -- a lever carries none.
@@ -3994,7 +3994,7 @@ impl RedstoneEngine {
             if out != view {
                 world.set_block(p.dim, p.pos, &out);
             }
-            self.horizon_drive(world, p.dim, p.pos, now, effects);
+            self.velors_drive(world, p.dim, p.pos, now, effects);
         }
         // Plate re-check expiry (BH wave25, same
         // anchored check as the native tick; held
@@ -4016,9 +4016,9 @@ impl RedstoneEngine {
                 self.plate_signal.remove(&(dim, pos));
                 self.plate_until.remove(&(dim, pos));
             }
-            self.horizon_drive(world, dim, pos, now, effects);
+            self.velors_drive(world, dim, pos, now, effects);
         }
-        // Daylight detectors: Horizon derives power from sky
+        // Daylight detectors: Velors derives power from sky
         // light/time on notify; re-notify as time moves.
         if now.saturating_sub(self.last_daylight_check) >= 20
             && !self.daylight_cells.is_empty() {
@@ -4032,15 +4032,15 @@ impl RedstoneEngine {
                     self.daylight_cells.remove(&(dim, pos));
                     continue;
                 }
-                self.horizon_drive(world, dim, pos, now, effects);
+                self.velors_drive(world, dim, pos, now, effects);
             }
         }
         // Comparator container/analog inputs that
         // changed with no block notify (BH wave7):
-        // recompute routes to the Horizon neighbour
+        // recompute routes to the Velors neighbour
         // update while attached.
         self.poll_comparator_inputs(world, now, effects);
-        // Repeating command blocks fire while Horizon says
+        // Repeating command blocks fire while Velors says
         // they are powered.
         if !self.repeat_command_blocks.is_empty() {
             let cells: Vec<(i32, Pos)> = self
@@ -4051,7 +4051,7 @@ impl RedstoneEngine {
                     self.repeat_command_blocks.remove(&(dim, pos));
                     continue;
                 }
-                let powered = self.horizon_signals(
+                let powered = self.velors_signals(
                     world, dim, pos, Direction::Up, now)
                     .map(|(best, direct, _)| best.max(direct) > 0)
                     .unwrap_or(false);
@@ -4247,7 +4247,7 @@ impl RedstoneEngine {
                 let inverted = views[p].short()
                     == "daylight_detector_inverted";
                 let signal = daylight_signal(
-                    self.horizon_ctx.time_of_day, inverted);
+                    self.velors_ctx.time_of_day, inverted);
                 if views[p].int("redstone_signal", -1)
                     != signal as i64 {
                     let view = views[p].clone();
@@ -4499,7 +4499,7 @@ impl RedstoneEngine {
                 // per rail popped from the queue.
                 let short = views[&p].short();
                 let dir = views[&p].int("rail_direction", 0);
-                // Horizon `powered_rail_find` (BH
+                // Velors `powered_rail_find` (BH
                 // wave16): only this rail's own shape
                 // exits conduct -- flat/low exits also
                 // check one below, the ascending high
@@ -4553,7 +4553,7 @@ impl RedstoneEngine {
             let short = view.short();
             if is_wire(short) { continue; }
             // A piston is not powered from its front face
-            // (Horizon piston_neighbor_signal skips push dir;
+            // (Velors piston_neighbor_signal skips push dir;
             // Bedrock has no quasi-connectivity above either).
             let input = if is_piston(&view.name) {
                 self.piston_input(world, dim, *p, view, &views,
@@ -4600,7 +4600,7 @@ impl RedstoneEngine {
                     }
                 }
                 "lit_redstone_lamp" if input == 0 => {
-                    // Horizon lamp_neighbor_changed: turning on
+                    // Velors lamp_neighbor_changed: turning on
                     // is instant, turning off takes 4 ticks.
                     let index = device_pending
                         .get_or_insert_with(|| {
@@ -4664,7 +4664,7 @@ impl RedstoneEngine {
                                       (input > 0) as i64));
                     }
                     // BH wave19: canonical triggered_bit
-                    // alone decides (Horizon
+                    // alone decides (Velors
                     // `dispenser_neighbor_changed`:
                     // trigger && !triggered) -- the
                     // cached previous input must not
@@ -4673,7 +4673,7 @@ impl RedstoneEngine {
                     // power, and wave18's triggered
                     // truth still stops refires.
                     if input > 0 && !was_triggered {
-                        // Horizon dispenser/crafter neighbour
+                        // Velors dispenser/crafter neighbour
                         // rule: fire 4 ticks after the edge.
                         // Bedrock: no quasi-connectivity, the
                         // cell above is NOT read.
@@ -4753,7 +4753,7 @@ impl RedstoneEngine {
                     effects.push(Effect::PrimeTnt { dim, pos: *p });
                 }
                 "noteblock" if rising => {
-                    // BH wave27: Horizon `note_play`
+                    // BH wave27: Velors `note_play`
                     // sounds only with air above, or a
                     // mob/custom head above supplying
                     // its own instrument; ANY other
@@ -4775,7 +4775,7 @@ impl RedstoneEngine {
                 "bell" => {
                     // BH wave21: Bedrock `toggle_bit`
                     // is the bell's powered state (the
-                    // bridge maps it to Horizon
+                    // bridge maps it to Velors
                     // `powered`, bell_neighbor_changed
                     // syncs it and rings on the rising
                     // edge). It was never written here
@@ -5088,7 +5088,7 @@ impl RedstoneEngine {
                         && add(lower, (0, 1, 0)) != target
                         && add(lower, (0, 1, 0)) != from {
                         // Cut-off slope: still allow if the solid
-                        // is not between them horizontally... keep
+                        // is not between them velorstally... keep
                         // simple: blocked.
                         let above_lower = add(lower, (0, 1, 0));
                         if world.block(dim, above_lower).short()
@@ -5102,14 +5102,14 @@ impl RedstoneEngine {
             // BH wave20: wire weakly powers the block
             // BELOW it (dust on top of a lamp lights
             // it) and never the block above it.
-            // Horizon `wire_signal` returns 0 for
+            // Velors `wire_signal` returns 0 for
             // Direction::Down, where the direction
             // runs from the receiving cell toward the
             // wire -- i.e. wire below the receiver;
             // lane11 read that convention backwards.
             if target == add(from, (0, 1, 0)) { return 0; }
             if target == add(from, (0, -1, 0)) { return p; }
-            // Horizontally, wire powers only the
+            // Velorstally, wire powers only the
             // directions it points into
             // ([`wire_points_toward`]): a straight
             // line no longer leaks into the plain
@@ -5280,7 +5280,7 @@ impl RedstoneEngine {
         }
         // BH wave26: tripwire hook and lightning rod
         // strongly power ONLY their attached block,
-        // like lever/button above (Horizon
+        // like lever/button above (Velors
         // `tripwire_hook_notify` /
         // `lightning_rod_update_neighbors` notify
         // exactly that cell). They were missing here,
@@ -5320,7 +5320,7 @@ impl RedstoneEngine {
     }
 
     /// Is this repeater locked by a powered diode from a side?
-    /// (Horizon diode_is_locked / alternate signal, diodes only:
+    /// (Velors diode_is_locked / alternate signal, diodes only:
     /// a lever/wire/redstone block beside a repeater never
     /// locks it, in Bedrock or Java.) The locking diode's
     /// output is seeded from its powered name first, so a
@@ -5410,7 +5410,7 @@ impl RedstoneEngine {
     /// power, source output facing it, strong conductor, or --
     /// comparator readers only -- a comparator-readable block
     /// state. Analog/container readings are comparator-only in
-    /// vanilla (Horizon `diode_input_signal` gates them on
+    /// vanilla (Velors `diode_input_signal` gates them on
     /// Comparator): a repeater behind a cake, lit copper bulb
     /// or full chest reads no signal from it.
     #[allow(clippy::too_many_arguments)]
@@ -5486,7 +5486,7 @@ impl RedstoneEngine {
         self.cell_input(world, dim, pos, views, wire, strong, weak, now)
     }
 
-    /// Comparator side (control) input, Horizon
+    /// Comparator side (control) input, Velors
     /// `control_input_signal`: only wire, a diode facing the
     /// comparator, a redstone block, or a source strongly
     /// powering the comparator cell count. A lever beside a
@@ -5538,7 +5538,7 @@ impl RedstoneEngine {
             world, dim, back, pos, is_comparator(view.short()),
             views, wire, strong, weak, now);
         if is_comparator(view.short()) {
-            // Vanilla (Horizon `diode_input_signal`): a
+            // Vanilla (Velors `diode_input_signal`): a
             // comparator reads analog/container state through
             // one conductor behind it -- never wire power
             // through a solid, and the analog reading does
@@ -5565,7 +5565,7 @@ impl RedstoneEngine {
             // Record the reading even while locked (BH
             // wave6): the lock freezes the output, but a
             // tick scheduled before the lock re-reads the
-            // input at fire time (Horizon `diode_tick`),
+            // input at fire time (Velors `diode_tick`),
             // so the want must track the latest input or
             // an unlock-then-fire applies a stale value.
             self.repeater_want.insert((dim, pos), main > 0);
@@ -5593,14 +5593,14 @@ impl RedstoneEngine {
         if is_comparator(view.short()) {
             // Comparator pending output is latest-wins: update
             // the scheduled value in place, keeping the
-            // original due tick (Horizon scheduled-tick
+            // original due tick (Velors scheduled-tick
             // dedup: first schedule for a type/position
             // wins irrespective of timing). Queueing a
             // second output instead fired the stale
             // strength first (e.g. 10, then 6 two ticks
             // later). BH wave22: do NOT cancel when the
             // desired output returns to the current one
-            // either -- Horizon never cancels a scheduled
+            // either -- Velors never cancels a scheduled
             // diode tick, it just does not schedule a new
             // one when the output already matches, and
             // `comparator_refresh` recalculates at fire
@@ -5626,7 +5626,7 @@ impl RedstoneEngine {
             }
         } else if desired == 15 && current == 15 {
             // Input returned before a scheduled turn-off
-            // fired: do NOT cancel it (BH wave6). Horizon
+            // fired: do NOT cancel it (BH wave6). Velors
             // `diode_check_tick_on_neighbor` schedules once
             // and `diode_tick` re-reads the input at fire
             // time: if the input stayed, the tick drops
@@ -5658,7 +5658,7 @@ impl RedstoneEngine {
 }
 
 // ---------------------------------------------------------------------------
-// Pistons (Horizon level/pistons.rs + piston_push.rs shape, Bedrock set)
+// Pistons (Velors level/pistons.rs + piston_push.rs shape, Bedrock set)
 // ---------------------------------------------------------------------------
 
 /// Bedrock piston start delay: a powered/unpowered edge
@@ -5761,7 +5761,7 @@ impl PistonScheduleOutcome {
 /// call inside `tick_block_engines` is the hook, so delayed
 /// moves ride the same changed-block broadcast + effects):
 /// 1. `RedstoneEngine::piston_delay`, native path only.
-///    While the Horizon bridge is attached+ready, Horizon's
+///    While the Velors bridge is attached+ready, Velors's
 ///    scheduled ticks own piston timing and this stays
 ///    empty; attach/detach clear it in
 ///    `clear_native_signal_state`. A poisoned bridge falls
@@ -5915,13 +5915,13 @@ impl PistonDelayScheduler {
     pub fn clear(&mut self) { self.queue.clear(); }
 }
 
-/// Ticks a piston move takes once it starts (Horizon
+/// Ticks a piston move takes once it starts (Velors
 /// `PistonMovingBlockEntity`: progress += 0.5 per tick).
 /// Distinct from [`PISTON_DELAY_GAME_TICKS`], the delay
 /// before motion starts.
 pub const PISTON_MOVE_TICKS: u64 = 2;
 
-/// One moving block of a native piston move, Horizon
+/// One moving block of a native piston move, Velors
 /// `MovingPiston` shape adapted to Bedrock views (BH
 /// wave2). Recorded by `piston_set` for every pushed /
 /// pulled block plus the piston piece itself, and
@@ -5950,7 +5950,7 @@ pub struct MovingBlock {
     /// Cell the `moving_block` placeholder occupies
     /// during the move: destination cell for a pushed /
     /// pulled block, arm cell for an extending head,
-    /// base cell for a retracting piston (Horizon
+    /// base cell for a retracting piston (Velors
     /// `set_moving_piston` positions).
     pub cell: Pos,
     /// Cell the carried block travels from / to.
@@ -5959,20 +5959,20 @@ pub struct MovingBlock {
     /// Carried block state (head view for an extending
     /// head, piston view for a retracting base).
     pub moved: BlockView,
-    /// Piston facing id, normalised 0..=5. Horizon
+    /// Piston facing id, normalised 0..=5. Velors
     /// `direction`: the piston's facing, NOT the travel
     /// direction of a pull (see [`Self::movement_dir`]).
     pub facing: i64,
     pub extending: bool,
     /// True for the piston piece itself (extending head
     /// / retracting base), false for pushed/pulled
-    /// blocks. Horizon `source`.
+    /// blocks. Velors `source`.
     pub source: bool,
     pub started_tick: u64,
 }
 impl MovingBlock {
     /// Travel direction: facing when extending, opposite
-    /// when retracting (Horizon `movement_direction`).
+    /// when retracting (Velors `movement_direction`).
     pub fn movement_dir(&self) -> Pos {
         let dir = dir_from_facing_int(self.facing);
         if self.extending { dir } else { opposite(dir) }
@@ -6029,13 +6029,13 @@ impl MovingBlock {
         now >= self.landing_tick()
     }
     /// Travel progress at `now`: 0 at the start tick,
-    /// 0.5 one tick later, 1.0 landed (Horizon
+    /// 0.5 one tick later, 1.0 landed (Velors
     /// progress/progress_o stepping).
     pub fn progress_at(&self, now: u64) -> f32 {
         let elapsed = now.saturating_sub(self.started_tick);
         (elapsed as f32 / PISTON_MOVE_TICKS as f32).min(1.0)
     }
-    /// Progress one tick before `now` (Horizon
+    /// Progress one tick before `now` (Velors
     /// `progress_o`, for interpolation / entity push).
     pub fn previous_progress_at(&self, now: u64) -> f32 {
         self.progress_at(now.saturating_sub(1))
@@ -6052,7 +6052,7 @@ impl MovingBlock {
          lerp(self.from.2, self.to.2))
     }
     /// How far this moving block pushes an entity box
-    /// during the tick ending at `now` (Horizon
+    /// during the tick ending at `now` (Velors
     /// `piston_push::collided_amount` with the correct
     /// state direction vs movement direction split --
     /// they differ on a sticky pull). Apply along
@@ -6067,7 +6067,7 @@ impl MovingBlock {
         // Same window as the sync record (BH wave10):
         // no push at/before the start tick or after
         // landing, where progress == previous_progress
-        // and Horizon would be asked outside the move.
+        // and Velors would be asked outside the move.
         if now <= self.started_tick
             || now > self.landing_tick() {
             return 0.0;
@@ -6218,7 +6218,7 @@ impl MovingBlockSync {
          lerp(self.from.2, self.to.2))
     }
     /// How far this move pushes an entity box during
-    /// the tick ending at `now` (Horizon
+    /// the tick ending at `now` (Velors
     /// `collided_amount`, same split as
     /// [`MovingBlock::entity_push_amount`]: state
     /// direction = piston `facing`, travel =
@@ -6242,7 +6242,7 @@ impl MovingBlockSync {
     /// Entity displacement vector for the tick ending
     /// at `now`: push amount along the travel
     /// direction, capped through the entity's
-    /// per-tick [`PistonEntityLimiter`] (Horizon
+    /// per-tick [`PistonEntityLimiter`] (Velors
     /// 0.51/tick across ALL pistons pushing it).
     /// Coordinator: retain claimed syncs until
     /// `landing_tick`, call this per entity per tick
@@ -6267,7 +6267,7 @@ impl MovingBlockSync {
     }
     /// Slime-face bounce for an entity this move is
     /// pushing: `Some` only when the carried block
-    /// is slime (Horizon `bounce_velocity` along the
+    /// is slime (Velors `bounce_velocity` along the
     /// travel direction, other axes kept); `None`
     /// for every other carried block, honey included
     /// (honey sticks, it does not bounce).
@@ -6283,14 +6283,14 @@ impl MovingBlockSync {
     /// the tick ending at `now` (BH wave11): a
     /// standing push-pull entity on a carried honey
     /// block is dragged the progress delta along
-    /// the travel direction, selected by Horizon
+    /// the travel direction, selected by Velors
     /// `sticky_area` + `sticky_entity_selected`
     /// (entity position = box feet centre). Zero
     /// for non-honey, airborne / non-push-pull
     /// entities, and outside the move window.
     /// Limiter-capped like every piston push, so a
     /// honey block that also collided with the
-    /// entity still totals Horizon's 0.51/tick.
+    /// entity still totals Velors's 0.51/tick.
     pub fn stuck_displacement_at(
         &self, now: u64,
         entity_min: (f64, f64, f64),
@@ -6304,13 +6304,13 @@ impl MovingBlockSync {
             return (0.0, 0.0, 0.0);
         }
         let state = moving_piston_state(
-            horizon_direction(self.facing), self.extending,
+            velors_direction(self.facing), self.extending,
             self.source, self.previous_progress_at(now));
-        let area = horizon_world::piston_push::sticky_area(
-            horizon_pos(self.cell), state, HONEY_STICKY_TOP);
+        let area = velors_world::piston_push::sticky_area(
+            velors_pos(self.cell), state, HONEY_STICKY_TOP);
         // BH wave15: adapter `bedrock_aabb` is literally
         // `Aabb::new(Vec3::new(min), Vec3::new(max))`.
-        let bounds = crate::horizon_adapter::bedrock_aabb(
+        let bounds = crate::velors_adapter::bedrock_aabb(
             [entity_min.0, entity_min.1, entity_min.2],
             [entity_max.0, entity_max.1, entity_max.2]);
         let position = Vec3::new(
@@ -6318,9 +6318,9 @@ impl MovingBlockSync {
             entity_min.1,
             (entity_min.2 + entity_max.2) / 2.0);
         let selected =
-            horizon_world::piston_push::sticky_entity_selected(
+            velors_world::piston_push::sticky_entity_selected(
                 area, bounds,
-                horizon_world::level::PushReaction::PushPull,
+                velors_world::level::PushReaction::PushPull,
                 ctx.on_ground, ctx.supported_by_piston,
                 position);
         if !selected {
@@ -6340,7 +6340,7 @@ impl MovingBlockSync {
     /// (BH wave11): an entity stuck inside the
     /// piston base cell is dragged out along the
     /// piston facing (opposite the travel
-    /// direction), Horizon `fix_within_piston_base`
+    /// direction), Velors `fix_within_piston_base`
     /// amount, limiter-capped. Zero for every
     /// non-source / extending record and outside
     /// the move window. The batch applies this
@@ -6357,16 +6357,16 @@ impl MovingBlockSync {
             || !self.source || self.extending {
             return (0.0, 0.0, 0.0);
         }
-        let bounds = crate::horizon_adapter::bedrock_aabb(
+        let bounds = crate::velors_adapter::bedrock_aabb(
             [entity_min.0, entity_min.1, entity_min.2],
             [entity_max.0, entity_max.1, entity_max.2]);
         let delta = f64::from(
             self.progress_at(now)
                 - self.previous_progress_at(now));
         let Some(amount) =
-            horizon_world::piston_push::fix_within_piston_base(
-                horizon_pos(self.cell), bounds,
-                horizon_direction(self.movement_facing), delta)
+            velors_world::piston_push::fix_within_piston_base(
+                velors_pos(self.cell), bounds,
+                velors_direction(self.movement_facing), delta)
         else {
             return (0.0, 0.0, 0.0);
         };
@@ -6422,7 +6422,7 @@ pub struct PistonEntityPush {
 /// hand. Records in other dimensions are skipped;
 /// all records share the entity's one
 /// [`PistonEntityLimiter`], so head + pushed blocks
-/// together still cap at Horizon's 0.51/tick; a
+/// together still cap at Velors's 0.51/tick; a
 /// slime bounce is taken only from a record whose
 /// post-limiter displacement is non-zero (a slime
 /// the entity merely stands near, or one arriving
@@ -6509,7 +6509,7 @@ pub fn retain_active_moving_block_syncs(
     before - syncs.len()
 }
 
-/// Drops of a broken `moving_block` (Horizon
+/// Drops of a broken `moving_block` (Velors
 /// `MovingPistonBlock.getDrops`): the carried block, or
 /// nothing when its descriptor is already gone.
 pub fn moving_block_drops(
@@ -6521,23 +6521,23 @@ pub fn moving_block_drops(
     }
 }
 
-/// Blocks a piston cannot move. One owner: Horizon's
+/// Blocks a piston cannot move. One owner: Velors's
 /// `bedrock_piston_reaction` (the Bedrock piston table,
 /// including its divergences from Java -- pushable
 /// block-entity blocks, breaking shulker boxes).
 pub fn piston_immovable(short: &str) -> bool {
-    horizon_world::level::bedrock_piston_reaction(short)
-        == horizon_world::level::PushReaction::Immoveable
+    velors_world::level::bedrock_piston_reaction(short)
+        == velors_world::level::PushReaction::Immoveable
 }
 /// Blocks destroyed (dropped) instead of pushed; same owner.
 pub fn piston_breakable(short: &str) -> bool {
-    horizon_world::level::bedrock_piston_reaction(short)
-        == horizon_world::level::PushReaction::Popped
+    velors_world::level::bedrock_piston_reaction(short)
+        == velors_world::level::PushReaction::Popped
 }
 pub fn is_sticky_block(short: &str) -> bool {
     matches!(short, "slime" | "slime_block" | "honey_block")
 }
-/// How far a moving piston block pushes an entity box, Horizon
+/// How far a moving piston block pushes an entity box, Velors
 /// `piston_push::collided_amount` directly (BH-laneM).
 /// Coordinator hook: entity tick calls this for entities in the
 /// swept cell during the 2-tick piston move and applies the
@@ -6565,7 +6565,7 @@ pub fn piston_entity_push_amount(
         progress, new_progress, entity_min, entity_max)
 }
 
-/// Horizon moving-piston state for one record at
+/// Velors moving-piston state for one record at
 /// `progress` (previous = progress: the push
 /// helpers read the delta from the explicit new
 /// progress). `moved_state` is a placeholder id --
@@ -6575,9 +6575,9 @@ pub fn piston_entity_push_amount(
 fn moving_piston_state(
     direction: Direction, extending: bool, source: bool,
     progress: f32,
-) -> horizon_world::piston_shape::MovingPistonState {
-    horizon_world::piston_shape::MovingPistonState {
-        moved_state: horizon_world::registry::BlockStateId(0),
+) -> velors_world::piston_shape::MovingPistonState {
+    velors_world::piston_shape::MovingPistonState {
+        moved_state: velors_world::registry::BlockStateId(0),
         direction,
         extending,
         source,
@@ -6587,11 +6587,11 @@ fn moving_piston_state(
 }
 
 /// Honey collision top (15/16 inset cube), the
-/// `sticky_top` Horizon `sticky_area` builds the
+/// `sticky_top` Velors `sticky_area` builds the
 /// drag box from. Phone-unverified on Bedrock.
 pub const HONEY_STICKY_TOP: f64 = 15.0 / 16.0;
 
-/// [`piston_entity_push_amount`] with Horizon's split:
+/// [`piston_entity_push_amount`] with Velors's split:
 /// `state_dir` is the piston facing carried by the
 /// moving state, `movement_dir` where the block
 /// actually travels (opposite on a pull).
@@ -6607,7 +6607,7 @@ fn piston_entity_push_amount_dirs(
     entity_min: (f64, f64, f64),
     entity_max: (f64, f64, f64),
 ) -> f64 {
-    use horizon_world::piston_push::collided_amount;
+    use velors_world::piston_push::collided_amount;
     let (Some(direction), Some(movement)) =
         (pos_dir(state_dir), pos_dir(movement_dir))
     else { return 0.0 };
@@ -6616,12 +6616,12 @@ fn piston_entity_push_amount_dirs(
     let unit = Aabb::unit_cube(Vec3::ZERO);
     // BH wave15 adapter swap (exact, see honey site);
     // `unit_cube` has no adapter form and stays.
-    let entity = crate::horizon_adapter::bedrock_aabb(
+    let entity = crate::velors_adapter::bedrock_aabb(
         [entity_min.0, entity_min.1, entity_min.2],
         [entity_max.0, entity_max.1, entity_max.2]);
     collided_amount(
         &[unit],
-        horizon_pos(moved_pos),
+        velors_pos(moved_pos),
         piston,
         new_progress,
         movement,
@@ -6629,7 +6629,7 @@ fn piston_entity_push_amount_dirs(
     )
 }
 
-/// Slime-face bounce velocity, Horizon
+/// Slime-face bounce velocity, Velors
 /// `piston_push::bounce_velocity` directly: the movement axis
 /// becomes the direction step, other axes are kept.
 pub fn piston_bounce_velocity(
@@ -6637,19 +6637,19 @@ pub fn piston_bounce_velocity(
     velocity: (f64, f64, f64),
 ) -> (f64, f64, f64) {
     let Some(direction) = pos_dir(facing) else { return velocity };
-    let v = horizon_world::piston_push::bounce_velocity(
+    let v = velors_world::piston_push::bounce_velocity(
         direction,
         Vec3::new(velocity.0, velocity.1, velocity.2),
     );
     (v.x, v.y, v.z)
 }
 
-/// Per-entity per-tick piston displacement limiter, Horizon
+/// Per-entity per-tick piston displacement limiter, Velors
 /// `piston_movement::PistonMovement` directly (0.51/tick cap).
 /// Coordinator hook: one per entity, `limit` every piston push.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PistonEntityLimiter(
-    horizon_world::piston_movement::PistonMovement,
+    velors_world::piston_movement::PistonMovement,
 );
 impl PistonEntityLimiter {
     pub fn new() -> Self { Self::default() }
@@ -6673,7 +6673,7 @@ fn piston_head_extended(world: &dyn BlockWorld, dim: i32,
 }
 
 /// Bedrock build-height range `[min_y, max_y)` per
-/// dimension, the same table the Horizon bridge
+/// dimension, the same table the Velors bridge
 /// uses (`BridgeLevel::y_range` in block_tick.rs):
 /// overworld -64..320, nether 0..128, end 0..256.
 fn piston_y_range(dim: i32) -> (i32, i32) {
@@ -6684,7 +6684,7 @@ fn piston_y_range(dim: i32) -> (i32, i32) {
     }
 }
 
-/// Horizon `is_pushable` Y gate (BH wave13): a cell
+/// Velors `is_pushable` Y gate (BH wave13): a cell
 /// outside the dimension's build height can neither
 /// hold a moved block nor be a move destination.
 fn piston_cell_in_bounds(dim: i32, pos: Pos) -> bool {
@@ -6695,14 +6695,14 @@ fn piston_cell_in_bounds(dim: i32, pos: Pos) -> bool {
 pub fn piston_pullable(short: &str) -> bool {
     // Glazed terracotta is Push (never pulled); air is
     // PushPull by default but holds nothing to pull.
-    horizon_world::level::bedrock_piston_reaction(short)
-        == horizon_world::level::PushReaction::PushPull
+    velors_world::level::bedrock_piston_reaction(short)
+        == velors_world::level::PushReaction::PushPull
         && !matches!(short, "air" | "cave_air" | "void_air")
 }
 
 impl RedstoneEngine {
     /// Fire native piston moves due at `now` (end of native
-    /// `tick` only; Horizon owns timing while attached).
+    /// `tick` only; Velors owns timing while attached).
     /// Snapshot semantics: every due move fires even if an
     /// earlier move in this drain cut its power -- its
     /// reversal queues due now+2. Re-checking power at fire
@@ -6847,7 +6847,7 @@ impl RedstoneEngine {
                              &moved, dir, &mut changed, effects);
             let head = piston_head_view(sticky, facing);
             world.set_block(dim, head_pos, &head);
-            // Extending head piece (Horizon: moving state
+            // Extending head piece (Velors: moving state
             // at the arm cell, moved = head, source).
             self.moving_blocks.push(MovingBlock {
                 dim, piston_pos: pos, cell: head_pos,
@@ -6875,7 +6875,7 @@ impl RedstoneEngine {
                 world.set_block(dim, head_pos, &BlockView::air());
                 Self::push_changed(&mut changed, head_pos);
             }
-            // Retracting base piece (Horizon: moving
+            // Retracting base piece (Velors: moving
             // state at the base cell, moved = piston with
             // its facing, source, extending=false).
             let mut base = view.clone();
@@ -6933,7 +6933,7 @@ impl RedstoneEngine {
         // MUST clear: breakable breaks, immovable jams. A cell
         // reached only by slime/honey adhesion that cannot be
         // moved (immovable, breakable, glazed, extended
-        // piston) simply does not stick -- Horizon
+        // piston) simply does not stick -- Velors
         // `add_branching_blocks` / sticky chain in
         // `add_block_line` return success without it, so a
         // slime block slides past obsidian instead of jamming.
@@ -6952,7 +6952,7 @@ impl RedstoneEngine {
                 return None;
             }
             if !piston_cell_in_bounds(dim, p) {
-                // Horizon `is_pushable` Y gate (BH
+                // Velors `is_pushable` Y gate (BH
                 // wave13): the arm cell, a pushed
                 // block's destination, or a sticky
                 // pull target outside the build height
@@ -6999,7 +6999,7 @@ impl RedstoneEngine {
             if moved.len() > 12 { return None; }
             // Destination cell must clear (chain push).
             work.push_back((add(p, dir), false));
-            // Slime/honey adhesion (Horizon pistons.rs):
+            // Slime/honey adhesion (Velors pistons.rs):
             // perpendicular-axis branching neighbours PLUS the
             // block behind the sticky block (sticky chain) --
             // so blocks below and behind a sticky block come
@@ -7187,25 +7187,25 @@ impl RedstoneEngine {
     }
 }
 
-/// Comparator output, Horizon `comparator_calculate_output`
+/// Comparator output, Velors `comparator_calculate_output`
 /// shape: no input -> 0; side stronger than input -> 0 (both
 /// modes); subtract -> input - side; compare -> input.
 pub fn comparator_output(input: i32, side: i32, subtract: bool)
     -> i32
 {
-    horizon_world::level::bedrock_comparator_output(
+    velors_world::level::bedrock_comparator_output(
         input, side, subtract)
 }
 
 // Detector-rail / container comparator pure decisions:
-// horizon_gameplay::minecarts::detector_signal single owner
+// velors_gameplay::minecarts::detector_signal single owner
 // (live: server tick_one_vehicle drives set_source from it;
 // rail_data_bit below is the state fallback).
 // Local duplicates deleted.
 /// Target block signal from hit offset from centre (0 = dead
 /// centre -> 15, 0.5 = edge -> 1; a miss is handled by caller).
 pub fn target_signal(centre_offset: f64) -> i32 {
-    // Horizon target_projectile_hit: ceil(15 * (0.5-d)/0.5), min 1.
+    // Velors target_projectile_hit: ceil(15 * (0.5-d)/0.5), min 1.
     let offset = centre_offset.clamp(0.0, 0.5);
     ((15.0 * ((0.5 - offset) / 0.5)).ceil() as i32).clamp(1, 15)
 }
@@ -7223,7 +7223,7 @@ pub fn is_wooden_button(short: &str) -> bool {
             | "polished_blackstone_button")
 }
 /// Only wooden buttons are held pressed by a stuck arrow
-/// (Horizon button_check_pressed arrows flag).
+/// (Velors button_check_pressed arrows flag).
 pub fn button_arrow_pressable(short: &str) -> bool {
     is_wooden_button(short)
 }
@@ -7232,7 +7232,7 @@ pub fn button_arrow_pressable(short: &str) -> bool {
 pub fn note_blocked_above(above_short: &str, _above_solid: bool)
     -> bool
 {
-    // BH wave27: solidity does not decide (Horizon
+    // BH wave27: solidity does not decide (Velors
     // `note_play`: works-above head or air above,
     // else silent); the parameter stays only so
     // existing callers keep compiling.
@@ -7241,7 +7241,7 @@ pub fn note_blocked_above(above_short: &str, _above_solid: bool)
                      "air" | "cave_air" | "void_air")
 }
 /// Instrument a note block actually plays, or
-/// `None` when muffled (BH wave27, Horizon
+/// `None` when muffled (BH wave27, Velors
 /// `note_play` + `instrument_works_above`): a
 /// mob/custom head above supplies its own
 /// instrument and sounds over any block below;
@@ -7275,14 +7275,14 @@ pub fn note_head_instrument(head_short: &str) -> Option<&'static str> {
         _ => return None,
     })
 }
-/// Bell rings only when struck on the bell proper (Horizon
-/// bell_hit): horizontal face, click height <= 0.8124, and the
+/// Bell rings only when struck on the bell proper (Velors
+/// bell_hit): velorstal face, click height <= 0.8124, and the
 /// attachment/facing axis rule. `attachment` is the Bedrock
 /// bell `attachment` state (standing/hanging/side/multiple).
 pub fn bell_hit_rings(attachment: &str, facing_axis_x: bool,
-                      face_axis_x: bool, face_horizontal: bool,
+                      face_axis_x: bool, face_velorstal: bool,
                       click_y: f64) -> bool {
-    if !face_horizontal || click_y > 0.8124 { return false; }
+    if !face_velorstal || click_y > 0.8124 { return false; }
     match attachment {
         "standing" => facing_axis_x == face_axis_x,
         "side" | "multiple" => facing_axis_x != face_axis_x,
@@ -7303,7 +7303,7 @@ pub fn lectern_signal(has_book: bool, page: i32, pages: i32) -> i32 {
 pub fn item_frame_signal(has_item: bool, rotation: i32) -> i32 {
     if has_item { rotation.rem_euclid(8) + 1 } else { 0 }
 }
-/// Daylight detector from real sky light (Horizon
+/// Daylight detector from real sky light (Velors
 /// daylight_detector_update_signal): effective sky light minus
 /// sky darken, sun-angle shaped unless inverted. `sun_cos` is
 /// cos of the adjusted sun angle (1 at noon). Use when the
@@ -7339,7 +7339,7 @@ pub fn daylight_signal_from_sky(sky_light: i32, sky_darken: i32,
         .clamp(0, 15)
 }
 /// Slime-block bounce: landing velocity reflected at full
-/// magnitude unless sneaking (Horizon piston_push
+/// magnitude unless sneaking (Velors piston_push
 /// bounce_velocity shape for the entity coordinator).
 pub fn slime_bounce_velocity(vy: f64, sneaking: bool) -> f64 {
     if sneaking || vy >= 0.0 { 0.0 } else { -vy }
@@ -7359,9 +7359,9 @@ pub fn lightning_rod_signal(struck: bool) -> i32 {
 /// `RedstoneEngine::set_source` with the track
 /// length as the pulse, and clear it on eject.
 pub fn jukebox_signal(playing: bool) -> i32 {
-    // Single owner: horizon-world signal_access (the same
-    // block-entity source Horizon's evaluator reads).
-    horizon_world::level::signal_access::
+    // Single owner: velors-world signal_access (the same
+    // block-entity source Velors's evaluator reads).
+    velors_world::level::signal_access::
         bedrock_jukebox_signal(playing)
 }
 
@@ -7439,7 +7439,7 @@ mod tests {
         w.putv((0, 64, 0), lever(false));
         rs.on_block_changed(&mut w, 0, (0, 64, 0), 10, &mut fx);
         assert_eq!(rs.wire_power(0, (1, 64, 0)), 0);
-        // Lamp turn-off lags 4 ticks (Horizon lamp rule).
+        // Lamp turn-off lags 4 ticks (Velors lamp rule).
         assert_eq!(w.name((6, 64, 0)), "minecraft:lit_redstone_lamp");
         rs.tick(&mut w, 14, &TickCtx::default(), &mut fx);
         assert_eq!(w.name((6, 64, 0)), "minecraft:redstone_lamp");
@@ -8344,7 +8344,7 @@ mod tests_bh_lane11 {
         assert_eq!(fx.iter()
             .filter(|f| matches!(f, Effect::NotePlay { .. })).count(), 1);
 
-        // Pure helpers (Horizon tables).
+        // Pure helpers (Velors tables).
         assert_eq!(button_pulse_ticks("oak_button"), 30);
         assert_eq!(button_pulse_ticks("stone_button"), 20);
         assert!(button_arrow_pressable("birch_button"));
@@ -8376,17 +8376,17 @@ mod tests_bh_lane11 {
 }
 
 // ---------------------------------------------------------------------------
-// BH-laneM tests: Horizon direct-logic replacements above.
+// BH-laneM tests: Velors direct-logic replacements above.
 // ---------------------------------------------------------------------------
 #[cfg(all(test, feature = "core-tests"))]
 mod tests_bh_m {
     use super::*;
 
     #[test]
-    fn bh_m_direction_helpers_are_horizon() {
+    fn bh_m_direction_helpers_are_velors() {
         for v in 0..6 {
             assert_eq!(facing_int_from_dir(dir_from_facing_int(v)), v);
-            assert_eq!(horizon_direction(v), Direction::ALL[v as usize]);
+            assert_eq!(velors_direction(v), Direction::ALL[v as usize]);
         }
         assert_eq!(dir_from_facing_int(99), (1, 0, 0));
         assert_eq!(dir_from_facing_int(-1), (1, 0, 0));
@@ -8396,14 +8396,14 @@ mod tests_bh_m {
         // and id<->direction round-trips on 0..=5.
         for v in [i64::MIN, -99, -1, 0, 1, 2, 3, 4, 5, 6,
                   99, i64::from(i32::MAX) + 1, i64::MAX] {
-            assert_eq!(horizon_direction(v),
-                crate::horizon_adapter::bedrock_facing_direction(v));
+            assert_eq!(velors_direction(v),
+                crate::velors_adapter::bedrock_facing_direction(v));
             assert_eq!(normalize_facing_int(v),
                 if (0..6).contains(&v) { v } else { 5 });
         }
         for (i, dir) in Direction::ALL.into_iter().enumerate() {
-            assert_eq!(horizon_direction_id(dir), i as i64);
-            assert_eq!(horizon_direction(i as i64), dir);
+            assert_eq!(velors_direction_id(dir), i as i64);
+            assert_eq!(velors_direction(i as i64), dir);
         }
         // BH wave17 cardinal-name swap: full name table
         // plus every corrupt spelling the old local match
@@ -8438,7 +8438,7 @@ mod tests_bh_m {
             assert_eq!(
                 direction_from_cardinal(name),
                 name.and_then(
-                    crate::horizon_adapter::horizon_direction_from_name)
+                    crate::velors_adapter::velors_direction_from_name)
                     .unwrap_or(Direction::East),
                 "cardinal adapter {name:?}");
         }
@@ -8452,7 +8452,7 @@ mod tests_bh_m {
     }
 
     #[test]
-    fn bh_m_pending_priority_is_horizon_diode_order() {
+    fn bh_m_pending_priority_is_velors_diode_order() {
         let mk = |kind, value| Pending {
             due: 10, dim: 0, pos: (0, 0, 0), kind, value, aux: 0,
         };
@@ -8464,17 +8464,17 @@ mod tests_bh_m {
         // drain_cmp: diode-off before diode-on before torch,
         // whatever the insertion (sub-tick) order.
         assert_eq!(
-            off.horizon(9).drain_cmp(on.horizon(0)),
+            off.velors(9).drain_cmp(on.velors(0)),
             std::cmp::Ordering::Less
         );
         assert_eq!(
-            on.horizon(9).drain_cmp(torch.horizon(0)),
+            on.velors(9).drain_cmp(torch.velors(0)),
             std::cmp::Ordering::Less
         );
     }
 
     #[test]
-    fn bh_m_comparator_output_horizon_shape() {
+    fn bh_m_comparator_output_velors_shape() {
         assert_eq!(comparator_output(0, 0, false), 0);
         assert_eq!(comparator_output(10, 11, false), 0);
         assert_eq!(comparator_output(10, 11, true), 0);
@@ -8484,7 +8484,7 @@ mod tests_bh_m {
     }
 
     #[test]
-    fn bh_m_piston_entity_push_is_horizon() {
+    fn bh_m_piston_entity_push_is_velors() {
         // Entity hanging into the swept slab east of the moved
         // block's destination: pushed the progress delta + offset.
         let amount = piston_entity_push_amount(
@@ -8501,7 +8501,7 @@ mod tests_bh_m {
             (0.9, 0.0, 0.2), (1.5, 1.8, 0.8)), 0.0);
         assert_eq!(piston_bounce_velocity((1, 0, 0), (0.2, -0.5, 0.3)),
                    (1.0, -0.5, 0.3));
-        // Horizon limiter caps cumulative push at 0.51 per tick.
+        // Velors limiter caps cumulative push at 0.51 per tick.
         let mut limiter = PistonEntityLimiter::new();
         assert_eq!(limiter.limit((0.4, 0.0, 0.0), 100).0, 0.4);
         let second = limiter.limit((0.4, 0.0, 0.0), 100).0;
@@ -8512,7 +8512,7 @@ mod tests_bh_m {
 
 // ---------------------------------------------------------------------------
 // BH-lane8 tests: bridge attachment surface (translation itself is
-// tested in block_tick::tests_bh_lane8; driving Horizon needs
+// tested in block_tick::tests_bh_lane8; driving Velors needs
 // prepared resources, so here only the unattached contract).
 // ---------------------------------------------------------------------------
 #[cfg(all(test, feature = "core-tests"))]
@@ -8537,10 +8537,10 @@ mod tests_bh_lane8 {
     #[test]
     fn bh8_unattached_engine_keeps_native_graph() {
         let mut engine = RedstoneEngine::new();
-        assert!(!engine.horizon_attached());
+        assert!(!engine.velors_attached());
         let mut world = W::default();
         // No bridge: signal read is None, native recompute runs.
-        assert_eq!(engine.horizon_signals(
+        assert_eq!(engine.velors_signals(
             &mut world, 0, (0, 64, 0), Direction::East, 0), None);
         world.set_block(0, (0, 64, 0),
             &BlockView::new("minecraft:lever")
@@ -8605,7 +8605,7 @@ mod tests_bh_lane8 {
 #[cfg(all(test, feature = "core-tests"))]
 mod tests_bh_redstone_lane {
     use super::*;
-    use crate::block_tick::HorizonBridge;
+    use crate::block_tick::VelorsBridge;
     use std::collections::HashMap as Map;
 
     #[derive(Default)]
@@ -8659,17 +8659,17 @@ mod tests_bh_redstone_lane {
     #[test]
     fn bh_attach_readiness_without_resources() {
         let mut engine = RedstoneEngine::new();
-        assert!(!engine.horizon_attached());
-        assert!(!engine.horizon_ready());
-        assert!(engine.horizon_bridge().is_none());
+        assert!(!engine.velors_attached());
+        assert!(!engine.velors_ready());
+        assert!(engine.velors_bridge().is_none());
         // Detach before attach is a harmless no-op.
-        assert!(engine.detach_horizon().is_none());
+        assert!(engine.detach_velors().is_none());
         // Missing prepared resources: load errs and the
         // coordinator contract is to stay on the native graph.
         let missing = std::env::temp_dir()
             .join("bh-redstone-lane-no-such-resources");
-        assert!(HorizonBridge::load(&missing, 0).is_err());
-        assert!(!engine.horizon_ready());
+        assert!(VelorsBridge::load(&missing, 0).is_err());
+        assert!(!engine.velors_ready());
     }
 
     #[test]
@@ -8917,7 +8917,7 @@ mod tests_bh_redstone_lane {
 
     #[test]
     fn bh_wave23_target_rehit_inside_pulse_is_ignored() {
-        // Horizon `target_projectile_hit`: while the
+        // Velors `target_projectile_hit`: while the
         // reset tick is scheduled, a re-hit changes
         // neither strength nor reset tick. First hit
         // 10 for 8 ticks at t=0; a stronger arrow hit
@@ -9055,7 +9055,7 @@ mod tests_bh_piston_diode_lane {
 
         // BH wave6, the other half: input falls, returns,
         // and falls AGAIN before the scheduled turn-off
-        // fires. Horizon keeps the original tick, so the
+        // fires. Velors keeps the original tick, so the
         // output turns off at the first fall + delay --
         // not a full delay after the second fall (the old
         // cancel-on-return pushed it to t=20 here).
@@ -9584,7 +9584,7 @@ mod tests_bh_piston_delay_lane {
 // (PISTON_DELAY.md SS6) -- +2 fire, short pulse, blocked
 // retry, break/replace, redundant retract, chain,
 // repeater->piston total delay, clear-on-attach funnel,
-// Horizon diode drain priorities.
+// Velors diode drain priorities.
 #[cfg(all(test, feature = "core-tests"))]
 mod tests_bh_piston_delay_live {
     use super::*;
@@ -9835,12 +9835,12 @@ mod tests_bh_piston_delay_live {
     }
 
     #[test]
-    fn bh_diode_drain_priorities_are_horizon() {
+    fn bh_diode_drain_priorities_are_velors() {
         let mk = |value: i32, aux: i32| Pending {
             due: 0, dim: 0, pos: (0, 64, 0),
             kind: PendingKind::DiodeOutput, value, aux,
         };
-        // Horizon diode_check_tick_on_neighbor: comparator
+        // Velors diode_check_tick_on_neighbor: comparator
         // Normal, repeater off VeryHigh, repeater on High.
         assert_eq!(mk(15, 2).priority(), TickPriority::Normal);
         assert_eq!(mk(0, 2).priority(), TickPriority::Normal);
@@ -10509,7 +10509,7 @@ mod tests_bh_wave7_caller_audit {
 
     #[test]
     fn bh_wave7_lever_comparator_click_pitches() {
-        // Horizon lever_pull / comparator use.
+        // Velors lever_pull / comparator use.
         let on = LeverEdge {
             dim: 0, pos: (0, 64, 0), on: true,
             attached: (0, 63, 0), tick: 0,
@@ -10548,7 +10548,7 @@ mod tests_bh_wave7_caller_audit {
         // Claimed at the start tick (progress frozen
         // at 0), the record must still push on ticks
         // +1/+2 and stop after landing. Geometry is
-        // bh_m_piston_entity_push_is_horizon's, lifted
+        // bh_m_piston_entity_push_is_velors's, lifted
         // to y=64: amount 0.51 on the 0 -> 0.5 step.
         let mb = MovingBlock {
             dim: 0, piston_pos: (0, 64, 0),
@@ -10565,7 +10565,7 @@ mod tests_bh_wave7_caller_audit {
         // Start tick and after landing: no push.
         assert_eq!(sync.entity_push_amount_at(10, lo, hi), 0.0);
         assert_eq!(sync.entity_push_amount_at(13, lo, hi), 0.0);
-        // Tick +1: full Horizon amount, east vector,
+        // Tick +1: full Velors amount, east vector,
         // limiter-capped at 0.51.
         let amount = sync.entity_push_amount_at(11, lo, hi);
         assert!((amount - 0.51).abs() < 1e-12, "{amount}");
@@ -10756,7 +10756,7 @@ mod tests_bh_wave7_caller_audit {
         assert!((push.displacement.0 - 0.51).abs() < 1e-12
                 && push.displacement.1 == 0.0
                 && push.displacement.2 == 0.0, "{push:?}");
-        // Horizon geometry: entity hanging 0.25 into
+        // Velors geometry: entity hanging 0.25 into
         // the base from the east is owed 0.27 east
         // by the fix alone.
         let mut limiter = PistonEntityLimiter::new();
@@ -10947,7 +10947,7 @@ mod tests_bh_wave7_caller_audit {
 
     #[test]
     fn bh_wave13_piston_build_limit() {
-        // Horizon is_pushable Y gate: no arm or moved
+        // Velors is_pushable Y gate: no arm or moved
         // block is ever written outside the build
         // height. Before wave13 the y=319 piston
         // extended its head to y=320 and the stone
@@ -11019,7 +11019,7 @@ mod tests_bh_wave7_caller_audit {
         assert_eq!(w.name((0, 319, 0)), "minecraft:stone");
         assert_eq!(w.name((0, 318, 0)),
                    "minecraft:piston_arm_collision");
-        // Horizontal move AT the limit still works,
+        // Velorstal move AT the limit still works,
         // slime adhesion included: slime and the
         // stone below it both travel east at y=319.
         let mut w = W::default();
@@ -11207,7 +11207,7 @@ mod tests_bh_wave16_rail {
 
     #[test]
     fn bh_wave16_rail_exits_table() {
-        // Horizon powered_rail_find exits, Bedrock ids.
+        // Velors powered_rail_find exits, Bedrock ids.
         assert_eq!(rail_power_exits(0),
                    &[((0, 0, -1), true), ((0, 0, 1), true)][..]);
         assert_eq!(rail_power_exits(1),
@@ -11508,7 +11508,7 @@ mod tests_bh_wave16_rail {
         assert_eq!(input_power_owner("dispenser"), "dispenser");
         assert_eq!(input_power_owner("tnt"), "tnt");
         // Powered lamp replaced directly by an
-        // untriggered dispenser: Horizon
+        // untriggered dispenser: Velors
         // dispenser_neighbor_changed fires on
         // trigger && !triggered at +4. The old
         // cached prev>0 (the lamp's) suppressed it.
@@ -11552,7 +11552,7 @@ mod tests_bh_wave16_rail {
         assert_eq!(fx.iter().filter(|e| matches!(
             e, Effect::Dispense { .. })).count(), 2);
         // Powered lamp -> TNT (via an air notify):
-        // Horizon tnt_check is level-driven on
+        // Velors tnt_check is level-driven on
         // placement, so it primes exactly once; a
         // repeat notify of the same TNT does not
         // prime again (owner matches, prev > 0).
@@ -12207,7 +12207,7 @@ mod tests_bh_wave22_comparator_schedule {
     #[test]
     fn bh_wave22_drop_and_return_fires_on_original_due() {
         // Rise scheduled at t=0 (due t=2); input drops
-        // at t=1 and returns at t=1. Horizon keeps the
+        // at t=1 and returns at t=1. Velors keeps the
         // first scheduled tick, so the output lands at
         // t=2 -- cancelling on the drop restarted the
         // full delay and landed it at t=3.
@@ -12568,7 +12568,7 @@ mod tests_bh_wave25_plate_cadence {
     fn bh_wave25_step_off_mid_window_clears_at_press_check() {
         // Press at t=0, occupancy re-reported every
         // tick to t=18, then the entity steps off.
-        // Horizon clears at the t=20 check; the old
+        // Velors clears at the t=20 check; the old
         // report-anchored hold kept it powered to
         // t=38.
         let (mut w, mut rs, mut fx) =
@@ -12731,7 +12731,7 @@ mod tests_bh_wave26_attached_strong {
     fn bh_wave26_lightning_rod_strongly_powers_support_only() {
         // Rod pointing up (facing_direction=1),
         // support stone below, wire beside the
-        // support: struck pulse (Horizon 8 ticks)
+        // support: struck pulse (Velors 8 ticks)
         // strongly powers the support, wire reads
         // 15, then expiry drops it.
         let mut w = W::default();
@@ -12839,7 +12839,7 @@ mod tests_bh_wave27_note_above {
 
     #[test]
     fn bh_wave27_non_solid_above_still_muffles() {
-        // Horizon note_play: air above or a head,
+        // Velors note_play: air above or a head,
         // else silent -- solidity never decides.
         for above in ["minecraft:stone",
                       "minecraft:redstone_wire",
@@ -12879,7 +12879,7 @@ mod tests_bh_wave27_note_above {
         let (mut w, mut rs, _fx) =
             rig(Some("minecraft:stone"));
         // Muffled: silent, but the tune still cycles
-        // (Horizon interact tunes, then note_play
+        // (Velors interact tunes, then note_play
         // decides audibility).
         assert!(rs.try_note_click(&w, 0, (1, 64, 0))
             .is_none());

@@ -1,27 +1,27 @@
 //! Hostile / boss mob behaviours (BH lane 4) — Bedrock 1.21.50.
 //!
-//! Copied/adapted (LGPL-3.0-or-later, see NOTICE.md) from the Horizon
-//! clone at `~/workspace/horizon-rust`, read as text only:
-//! `crates/horizon-client/src/mobs/{hostile,undead,combat,witch,nether,
+//! Copied/adapted (LGPL-3.0-or-later, see NOTICE.md) from the Velors
+//! clone at `~/workspace/velors-rust`, read as text only:
+//! `crates/velors-client/src/mobs/{hostile,undead,combat,witch,nether,
 //! guardian,shulker,illager,ravager,phantom,cube,wither,warden,
-//! warden_brain}.rs` and `goals.rs` (LeapAtTarget). Horizon is
+//! warden_brain}.rs` and `goals.rs` (LeapAtTarget). Velors is
 //! Java-shaped; the goal logic, state machines and constants below are
 //! harmonized to Bedrock protocol/data — this is an adaptation, not a
 //! verbatim transplant, and Bedrock values win where they differ
 //! (noted per item).
 //!
-//! Lane B Horizon wiring: behaviour state machines stay adapted
-//! (their Horizon originals are in client/gameplay crates that are
-//! vendored but not wired, see horizon_adapter.rs); the difficulty
-//! ids below now map to/from the wired `horizon-world` difficulty
+//! Lane B Velors wiring: behaviour state machines stay adapted
+//! (their Velors originals are in client/gameplay crates that are
+//! vendored but not wired, see velors_adapter.rs); the difficulty
+//! ids below now map to/from the wired `velors-world` difficulty
 //! type used by its food/damage arithmetic.
 //!
 //! This module has no `crate::` types: every behaviour is a pure
 //! state machine / decision function over plain inputs, returning
 //! an action enum the coordinator realises in `entities.rs`
 //! (movement, packets, projectiles, sounds). Its external
-//! dependencies are the wired `horizon-world` difficulty type
-//! above and `horizon_core::geometry::Vec3` (re-exported below;
+//! dependencies are the wired `velors-world` difficulty type
+//! above and `velors_core::geometry::Vec3` (re-exported below;
 //! no local `[f64; 3]` duplicate).
 //! It is wired in `lib.rs` (`pub mod mob_hostile;`); nothing here
 //! is phone-proven until EXBY tests it.
@@ -47,7 +47,7 @@
 //! armor/teleport, wither arrow immunity, dragon scale/xp,
 //! cube spawn size, villager zombify chance). Piglin
 //! finish/throw cores were deleted with the piglin fallback;
-//! copied Horizon gameplay is the single owner in every build.
+//! copied Velors gameplay is the single owner in every build.
 //!
 //! UNCONSUMED-FIELD TRIAGE (2026-12-16): dead duplicate/echo/
 //! derivable fields were DELETED from the stateless decisions
@@ -121,7 +121,7 @@
 //! deleted in
 //! wave2: the piglin pickup/inventory machine and the
 //! village-section helpers (default path already runs vendored
-//! `horizon_gameplay::piglins::piglin_pickups`; `villager.rs`
+//! `velors_gameplay::piglins::piglin_pickups`; `villager.rs`
 //! owns `is_village`; zombie sieges are Java-only in Bedrock).
 //! Skeleton cycle is vanilla 60t shot-to-shot on normal (40t
 //! post-shot wait + 20t draw, matching BowGoal tick-for-tick
@@ -169,7 +169,7 @@
 //! bow machine (`HostileMachineInput::wolf_dist`,
 //! `BowAction::FleeWolf`, bow lowered) and
 //! `skeleton_weapon_decision` now carries the flee speed.
-//! BowGoal counters saturate (hidden draw at i32::MAX, Horizon's
+//! BowGoal counters saturate (hidden draw at i32::MAX, Velors's
 //! count_use_tick) and non-finite geometry / a corrupt radius or
 //! interval fail closed instead of shooting a NaN arrow or
 //! redrawing instantly. Still OWED to entities: supplying
@@ -185,7 +185,7 @@
 //! AvoidEntityGoal block owns cat-flee via
 //! `creeper_cat_avoid_decision`, no double-drive) and
 //! skeleton wolf-avoid via `skeleton_weapon_decision`.
-//! Wired in-file this wave: the Horizon BowAttack movement
+//! Wired in-file this wave: the Velors BowAttack movement
 //! gate's provable half inside the live
 //! `skeleton_tick_decision` — an unseen tick means
 //! see_time <= 0 < 20, so movement is Approach
@@ -197,7 +197,7 @@
 //! the single skeleton driver). Still OWED to entities:
 //! no-lead aim/uncertainty in `mob_shoot` (still leads +
 //! inline spread), off-hand bow check (passes `None`),
-//! wither_skeleton wolf-avoid (Horizon AbstractSkeleton
+//! wither_skeleton wolf-avoid (Velors AbstractSkeleton
 //! goal covers it; entities' avoid list is
 //! skeleton/stray/bogged only), creeper lingering cloud.
 //!
@@ -231,7 +231,7 @@
 //! particles spawned at [x, z + 0.2, yaw]; it now returns
 //! (x, y, z, delay), y = evoker feet, dead yaw deleted (see
 //! the fn doc). Still OWED to entities: fang floor-snap
-//! (Horizon `fang_floor`), honouring fang `delay` instead of
+//! (Velors `fang_floor`), honouring fang `delay` instead of
 //! instant cast-tick damage, real fang entities (re-derive
 //! yaw then), plus the OWED fields/inputs named above
 //! (beam_magic split — note it is also nonzero in peaceful
@@ -299,7 +299,7 @@
 //!
 //! WAVE12 (2026-12-16, zombie lane): the live drowned trident
 //! gate in `zombie_family_tick_decision` carried an invented
-//! inline 4..16-block band; Horizon `DrownedTridentAttack`
+//! inline 4..16-block band; Velors `DrownedTridentAttack`
 //! (`RangedAttack(1.0, 40, 40, 10.0)`, undead.rs) fires with
 //! sight at any acquired-target distance — its 10-block
 //! radius only stops movement (seen >= 5t) and scales the
@@ -313,7 +313,7 @@
 //!
 //! WAVE12 (2026-12-16, witch lane): `witch_full_decision` is now
 //! a gated adoption surface, not an always-throw preview —
-//! Horizon RangedAttack/witch_attack/aiStep gates in-file
+//! Velors RangedAttack/witch_attack/aiStep gates in-file
 //! (sees + 60t attack_time, drinking blocks the throw and a
 //! drink starting this tick preempts it, due-but-unseen/
 //! drinking re-arms 60, peaceful/non-finite fail closed,
@@ -334,7 +334,7 @@
 //! 32t drink timer/held-potion metadata, and supplying
 //! see_time/drinking/target-effect flags. No phone claim.
 //! WAVE13 (2026-12-16, evoker adoption lane): the owed
-//! evoker surface carried three traps vs Horizon illager.rs
+//! evoker surface carried three traps vs Velors illager.rs
 //! UseSpell/summon_vexes, fixed in-file (entities reads only
 //! spell/vex_count/fangs/next_shoot_cooldown/prepare_sound
 //! today, so no live behaviour changes): (a) the timing
@@ -349,14 +349,14 @@
 //! the warmup, or the cycle stretches by the warmup).
 //! (b) Wololo was chosen inside this TARGETED decision
 //! when sheep_nearby && vexes >= 8, replacing fangs;
-//! Horizon EvokerWololoSpellGoal.canUse requires NO
+//! Velors EvokerWololoSpellGoal.canUse requires NO
 //! target (plus a blue sheep and griefing), so a targeted
 //! tick can never wololo — the parameter is underscore-
 //! kept and wololo stays owed as a separate targetless
 //! decision. (c) `vex_life_ticks` was one scalar life for
 //! all three vexes (same-tick expiry) with no spawn
 //! offsets (entities stacks all three on the evoker);
-//! `vex_spawns` now carries per-vex Horizon rolls
+//! `vex_spawns` now carries per-vex Velors rolls
 //! (x/z offset -2..=2 from the evoker's block, +1 y, own
 //! 30..119s life). Still OWED to entities: holding the
 //! effect for warmup_ticks with the cast pose/sound,
@@ -364,7 +364,7 @@
 //! snap/real fang entities, targetless wololo. No phone
 //! claim.
 //! WAVE14 (2026-12-16, ghast adoption lane): `Fire.power`
-//! was hard-coded 1, but Horizon `Ghast.explosionPower`
+//! was hard-coded 1, but Velors `Ghast.explosionPower`
 //! (nether.rs register/to_nbt/from_nbt) is per-mob state:
 //! default 1, loaded from the `ExplosionPower` byte
 //! (any numeric tag narrowed to i8, so 300 loads as 44),
@@ -388,7 +388,7 @@
 //! non-default-power or phone claim until that lands.
 //! WAVE15 (2026-12-16, evoker wololo lane): the targetless
 //! wololo decision WAVE13 left owed now exists in-file
-//! (`evoker_wololo_decision`, Horizon illager.rs
+//! (`evoker_wololo_decision`, Velors illager.rs
 //! EvokerWololoSpellGoal.canUse): NO target, not already
 //! casting, cooldown ready, mobGriefing on, and a live blue
 //! sheep (colour 11) inside the 16/4/16 box whose
@@ -396,7 +396,7 @@
 //! it; the pick among eligible sheep is uniform, and the
 //! surface carries warmup 40 / cast 60 / interval 140 /
 //! prepare sound / recolour-to-red (14) separately, like
-//! WAVE13. No difficulty gate (Horizon canUse has none;
+//! WAVE13. No difficulty gate (Velors canUse has none;
 //! peaceful despawn is entities' spawn/despawn lane, not
 //! this decision). Still NOT live: entities' evoker branch
 //! runs only inside its targeted Ranged arm and feeds
@@ -406,7 +406,7 @@
 //! no invisibility field yet), holding the recolour for
 //! warmup_ticks with cast pose/sound, rechecking the sheep
 //! is still blue/alive at effect time, and a wololo
-//! cooldown of its own (Horizon keeps one `next` per spell
+//! cooldown of its own (Velors keeps one `next` per spell
 //! goal; sharing `e.shoot_cooldown` would let wololo delay
 //! fangs/vexes and vice versa). No phone claim.
 //! WAVE16 (2026-12-16, evoker adoption lane): checked
@@ -418,13 +418,13 @@
 //! still calls only the targeted decision): (a) one shared
 //! `shoot_cooldown` locked BOTH spells — a vex cast blocked
 //! fangs for 340t and a fang cast blocked vexes for 100t,
-//! where Horizon keeps one `next` per UseSpell goal
+//! where Velors keeps one `next` per UseSpell goal
 //! (priorities vexes 4, fangs 5, wololo 6) and only the
 //! casting counter blocks the others, so fangs may follow a
 //! vex cast once its 100t pose ends; the adoption
 //! decision takes/returns `EvokerSpellCooldowns` + a
 //! casting gate and touches only the cast spell's timer.
-//! (b) entities counts vexes inside 32 blocks; Horizon
+//! (b) entities counts vexes inside 32 blocks; Velors
 //! counts `range(16)` — `evoker_vexes_nearby` counts the
 //! snapshot-shaped rows at <=16, same dimension, alive.
 //! (c) wololo candidates had no builder, so an adopter had
@@ -432,7 +432,7 @@
 //! itself trusts same-dimension input);
 //! `evoker_wololo_candidates` does that from the same rows.
 //! The live sees / <16 / peaceful gates are kept in the
-//! adoption decision on purpose (Horizon canUse has none;
+//! adoption decision on purpose (Velors canUse has none;
 //! dropping them is a behaviour change for the entities
 //! lane to make explicitly, not a stealth adoption delta).
 //! Still NOT live / OWED to entities: storing per-spell
@@ -445,7 +445,7 @@
 //! WAVE17 (2026-12-16, evoker pending-spell lane): the
 //! adoption decisions compute their payload (fang
 //! placements, vex spawns) on the cast-START tick, but
-//! Horizon computes it at warmup expiry
+//! Velors computes it at warmup expiry
 //! (`UseSpell::tick` -> `cast_fangs`/`summon_vexes` read
 //! the then-current positions) and aborts a targeted spell
 //! whose target died meanwhile (`can_continue`). Holding
@@ -455,12 +455,12 @@
 //! is the missing hold: tick it once per server tick, it
 //! recomputes the effect at expiry from live positions,
 //! aborts targeted spells on target death (pose/casting
-//! gate still runs out, as Horizon's counter does), and
-//! never aborts wololo on sheep death/dye (Horizon
+//! gate still runs out, as Velors's counter does), and
+//! never aborts wololo on sheep death/dye (Velors
 //! `can_continue` checks only the stored sheep id, and
 //! its Wololo handler recolours without a blue recheck —
 //! the WAVE15 "recheck still blue/alive" owed note is
-//! stricter than Horizon and is corrected here). Still
+//! stricter than Velors and is corrected here). Still
 //! NOT live / OWED to entities: storing the pending spell
 //! per evoker, feeding target-alive + live positions,
 //! realising the effect + cast sound at expiry, pose
@@ -472,7 +472,7 @@
 //! targeted decision; zero callers of the adoption /
 //! wololo / pending surfaces outside this file): (a) a
 //! wololo pending spell started with no sheep fired
-//! `Wololo(-1)` at expiry — Horizon stores the sheep id
+//! `Wololo(-1)` at expiry — Velors stores the sheep id
 //! in `counter2`, `can_continue` fails when it is 0 and
 //! the effect tick guards `id != 0`, so no-sheep wololo
 //! now aborts on its first tick and never fires; (b)
@@ -511,7 +511,7 @@
 //! countdown had no single owner —
 //! `EvokerSpellCooldowns::tick` is now the one
 //! decrement (floor 0, ready exactly `interval` ticks
-//! after cast start, matching Horizon `age < next`);
+//! after cast start, matching Velors `age < next`);
 //! entities' three hand lines are behaviour-identical
 //! and replacing them is owed there, not done here.
 //! Still NOT live / OWED to entities: calling the
@@ -530,7 +530,7 @@
 //! entities: the live branch reads only the
 //! `throw_trident` bool, then sets `shoot_cooldown = 60`
 //! and mob_shoots inline (speed 1.4, spread 0.02/0.01,
-//! target-led), where Horizon `DrownedTridentAttack`
+//! target-led), where Velors `DrownedTridentAttack`
 //! (WAVE12: `RangedAttack(1.0, 40, 40, 10.0)`) intervals
 //! 40t and `drowned_trident_spec` carries speed 1.6 /
 //! uncertainty 14-4*diff / no-lead aim. The bool gave an
@@ -559,7 +559,7 @@
 //! input here; entities stops only on the throw tick
 //! today). Due-but-unseen does not re-arm: the timer
 //! echoes <= 0 and the first seen tick throws, exactly
-//! as live — no Horizon re-arm is claimed. No phone
+//! as live — no Velors re-arm is claimed. No phone
 //! claim.
 //! WAVE21 (2026-12-16, ghast attack-spec lane): picked
 //! over skeleton aim/off-hand — `skeleton_shot_spec` /
@@ -612,7 +612,7 @@
 //! `spider_gives_up(1.0)` daylight give-up, and
 //! `spider_tick_decision`'s preserved inline leap
 //! 0.5 / 2..5 / p=0.05), and it has no eye-brightness
-//! input to feed the fuller Horizon model (acquire
+//! input to feed the fuller Velors model (acquire
 //! < 0.5, give-up p=1/100 in bright light, leap
 //! 0.4 / 2..4 / 1-in-5). Three adoption traps fixed
 //! in-file, live behaviour unchanged: (a) the full
@@ -639,7 +639,7 @@
 //! a bright-light spider with an existing target
 //! still leaps until the give-up roll fires
 //! (acquire and give-up are separate gates), and
-//! the Horizon leap values are NOT harmonised to
+//! the Velors leap values are NOT harmonised to
 //! the live inline ones — adopting the full core
 //! is that deliberate upgrade, never beside the
 //! live split. Still NOT live / OWED to entities:
@@ -777,10 +777,10 @@
 //! unchanged and a living witch is bit-identical. No
 //! phone claim.
 /// World position / velocity, blocks (feet position unless noted).
-/// Horizon's own type (horizon-core geometry), single owner; the
+/// Velors's own type (velors-core geometry), single owner; the
 /// local `[f64; 3]` alias that duplicated it is deleted. Component
 /// indexing (`pos[0]`) rides geometry's `Index`/`IndexMut` impls.
-pub use horizon_core::geometry::Vec3;
+pub use velors_core::geometry::Vec3;
 
 /// Vanilla difficulty ids: 0 peaceful, 1 easy, 2 normal, 3 hard.
 pub type Difficulty = i32;
@@ -789,11 +789,11 @@ pub const EASY: Difficulty = 1;
 pub const NORMAL: Difficulty = 2;
 pub const HARD: Difficulty = 3;
 
-/// Horizon difficulty for a Bedrock difficulty id (direct-copy
-/// `horizon_world::food::Difficulty`, shared by Horizon's hunger /
+/// Velors difficulty for a Bedrock difficulty id (direct-copy
+/// `velors_world::food::Difficulty`, shared by Velors's hunger /
 /// starvation arithmetic). Out-of-range ids are `None`, not clamped.
-pub fn horizon_difficulty(difficulty: Difficulty) -> Option<horizon_world::food::Difficulty> {
-    use horizon_world::food::Difficulty as H;
+pub fn velors_difficulty(difficulty: Difficulty) -> Option<velors_world::food::Difficulty> {
+    use velors_world::food::Difficulty as H;
     Some(match difficulty {
         PEACEFUL => H::Peaceful,
         EASY => H::Easy,
@@ -803,9 +803,9 @@ pub fn horizon_difficulty(difficulty: Difficulty) -> Option<horizon_world::food:
     })
 }
 
-/// Bedrock difficulty id for a Horizon difficulty (inverse).
-pub fn bedrock_difficulty(difficulty: horizon_world::food::Difficulty) -> Difficulty {
-    use horizon_world::food::Difficulty as H;
+/// Bedrock difficulty id for a Velors difficulty (inverse).
+pub fn bedrock_difficulty(difficulty: velors_world::food::Difficulty) -> Difficulty {
+    use velors_world::food::Difficulty as H;
     match difficulty {
         H::Peaceful => PEACEFUL,
         H::Easy => EASY,
@@ -878,7 +878,7 @@ impl Roll {
 
 // =====================================================================
 // Skeleton family — RangedBowAttackGoal + performRangedAttack
-// (Horizon undead.rs: BowAttack, SkeletonWeapon, bow_power,
+// (Velors undead.rs: BowAttack, SkeletonWeapon, bow_power,
 // perform_ranged_attack). Fixes EXBY's "skeletons shoot dumbly":
 // vanilla does NOT lead the target and does NOT shoot on sight — it
 // needs 20 ticks of continuous sight before it stops and strafes,
@@ -898,7 +898,7 @@ pub const SKELETON_ARROW_SPEED: f64 = 1.6;
 
 /// Attack interval between shots (the wait AFTER a shot, before the
 /// next draw starts): skeleton/stray/wither-skeleton 40, hard 20;
-/// bogged 70, hard 50. Bedrock matches. (Horizon's parched is
+/// bogged 70, hard 50. Bedrock matches. (Velors's parched is
 /// post-1.21.50 and deliberately absent — it must not acquire the
 /// slow interval, or any behaviour, in this build.)
 pub fn skeleton_attack_interval(short: &str, difficulty: Difficulty) -> i32 {
@@ -966,7 +966,7 @@ pub struct ArrowShot {
 }
 
 /// `AbstractSkeleton.performRangedAttack`: aim at the target's lower
-/// third (`feet + height/3`), raised by 0.2 * horizontal distance to
+/// third (`feet + height/3`), raised by 0.2 * velorstal distance to
 /// compensate arrow drop. NO target leading — a strafing player
 /// dodges, which is vanilla. `triangle_roll` is in [-1, 1]
 /// (vanilla `triangle(mean, deviation)` = mean + deviation*(r1-r2)).
@@ -1049,7 +1049,7 @@ pub struct BowTick {
     pub look_at_target_eye: bool,
 }
 
-/// `RangedBowAttackGoal` state (Horizon BowAttack), verbatim logic.
+/// `RangedBowAttackGoal` state (Velors BowAttack), verbatim logic.
 #[derive(Clone, Debug)]
 pub struct BowGoal {
     pub interval_min: i32,
@@ -1189,7 +1189,7 @@ impl BowGoal {
                     BowAction::CancelDraw
                 }
             } else {
-                // Saturate like Horizon's count_use_tick: a
+                // Saturate like Velors's count_use_tick: a
                 // hidden draw held at i32::MAX must not wrap
                 // negative (debug panic / instant re-draw).
                 self.using_item = self.using_item.saturating_add(1);
@@ -1215,7 +1215,7 @@ impl BowGoal {
 }
 
 /// Skeleton weapon reassessment: bow in either hand -> bow goal,
-/// otherwise melee at 1.2x speed (Horizon SkeletonWeapon). A weapon
+/// otherwise melee at 1.2x speed (Velors SkeletonWeapon). A weapon
 /// change mid-goal stops the running goal.
 pub fn skeleton_uses_bow(main_hand: Option<&str>, off_hand: Option<&str>) -> bool {
     main_hand == Some("minecraft:bow") || off_hand == Some("minecraft:bow")
@@ -1223,7 +1223,7 @@ pub fn skeleton_uses_bow(main_hand: Option<&str>, off_hand: Option<&str>) -> boo
 pub const SKELETON_MELEE_SPEED_MULT: f64 = 1.2;
 /// Skeletons flee wolves within 6 blocks.
 pub const SKELETON_WOLF_AVOID_RANGE: f64 = 6.0;
-/// AvoidEntityGoal speeds (Horizon goals.rs): sprint 1.2 while
+/// AvoidEntityGoal speeds (Velors goals.rs): sprint 1.2 while
 /// the avoided mob is inside 7 blocks, walk 1.0 beyond it (the
 /// goal continues to its flee spot after leaving the 6-block
 /// trigger). Shared by skeleton/wolf and creeper/cat.
@@ -1242,7 +1242,7 @@ pub fn avoid_speed_mult(dist: f64) -> f64 {
 
 // =====================================================================
 // Creeper — SwellGoal + Creeper.tick + explodeCreeper
-// (Horizon hostile.rs). Vanilla explosion: power 3 (charged 6),
+// (Velors hostile.rs). Vanilla explosion: power 3 (charged 6),
 // fuse 30t, prime inside 3 blocks, keep swelling while the target
 // stays within 7 and visible, defuse 1/tick otherwise. Flint-ignited
 // creepers never defuse. The block/damage blast itself is the
@@ -1506,7 +1506,7 @@ impl CreeperFuse {
 }
 
 // =====================================================================
-// Spider / cave spider (Horizon hostile.rs SpiderAttack + goals.rs
+// Spider / cave spider (Velors hostile.rs SpiderAttack + goals.rs
 // LeapAtTarget): neutral in bright light, leap at the target,
 // climb walls, cave-spider poison by difficulty.
 // =====================================================================
@@ -1536,7 +1536,7 @@ pub fn spider_can_acquire(brightness: f64) -> bool {
 
 /// LeapAtTargetGoal: on ground, target 2..4 blocks away (dist2
 /// 4..=16), 1-in-5 chance per check; velocity = 0.4 toward target
-/// + 0.2 * current horizontal velocity, vy = 0.4 for spiders.
+/// + 0.2 * current velorstal velocity, vy = 0.4 for spiders.
 /// Fails closed on a non-finite result: the current velocity is
 /// folded in, so a NaN/inf velocity (or geometry that overflows
 /// to one) must never hand entities a NaN/inf velocity to
@@ -1572,7 +1572,7 @@ pub fn cave_spider_poison_ticks(difficulty: Difficulty) -> i32 {
 }
 
 // =====================================================================
-// Zombie family (Horizon undead.rs + combat.rs): villager
+// Zombie family (Velors undead.rs + combat.rs): villager
 // conversion, husk hunger, drowned trident, reinforcements,
 // door breaking (hard), baby speed, curing.
 // =====================================================================
@@ -1650,14 +1650,14 @@ pub fn cure_ticks(roll: &mut Roll) -> i32 {
     3600 + roll.next_int(2401)
 }
 /// Skeleton -> stray in powder snow: 140 ticks to start, then
-/// 300 ticks of conversion (Horizon ConversionTracker).
+/// 300 ticks of conversion (Velors ConversionTracker).
 pub const SKELETON_FREEZE_START_TICKS: i32 = 140;
 pub const SKELETON_TO_STRAY_TICKS: i32 = 300;
 /// Zombie -> drowned submerged: 600 ticks.
 pub const ZOMBIE_TO_DROWNED_TICKS: i32 = 600;
 
 // =====================================================================
-// Witch (Horizon witch.rs): potion choice + drinking. Ranged goal
+// Witch (Velors witch.rs): potion choice + drinking. Ranged goal
 // radius 10, interval 60..60 scaled by distance fraction.
 // =====================================================================
 
@@ -1666,7 +1666,7 @@ pub const WITCH_INTERVAL: i32 = 60;
 /// Drink time (ticks); witch stands still while drinking.
 pub const WITCH_DRINK_TICKS: i32 = 32;
 
-/// Which splash potion the witch throws (Horizon witch_attack):
+/// Which splash potion the witch throws (Velors witch_attack):
 /// heal raiders, slowness at range, poison on healthy targets,
 /// weakness up close (25%), else harming.
 #[allow(clippy::too_many_arguments)]
@@ -1756,7 +1756,7 @@ pub fn witch_drink(
 }
 
 // =====================================================================
-// Blaze + Ghast (Horizon nether.rs).
+// Blaze + Ghast (Velors nether.rs).
 // =====================================================================
 
 /// Blaze volley: melee inside 2 blocks; otherwise 60t charge,
@@ -1874,13 +1874,13 @@ pub fn blaze_fall_vy(vy: f64) -> f64 {
     }
 }
 
-/// Horizon `Ghast.explosionPower` field initialiser: a ghast
+/// Velors `Ghast.explosionPower` field initialiser: a ghast
 /// that never loaded a save starts at blast power 1.
 pub const GHAST_DEFAULT_EXPLOSION_POWER: i32 = 1;
 
 /// Ghast: 64-block range, warn cry at charge 10, fireball at 20,
 /// then 40t cooldown (charge = -40). The fireball's blast
-/// power is per-mob state (Horizon `Ghast.explosionPower`,
+/// power is per-mob state (Velors `Ghast.explosionPower`,
 /// default 1, `ExplosionPower` NBT byte), not a constant:
 /// direct hit damage is the fireball's, block damage
 /// griefing-gated.
@@ -1916,7 +1916,7 @@ pub enum GhastAction {
     Charging { charge: i32 },
 }
 impl GhastShoot {
-    /// Stamp the loaded/summoned `ExplosionPower`: Horizon
+    /// Stamp the loaded/summoned `ExplosionPower`: Velors
     /// `getByteOr("ExplosionPower", 1)` takes any numeric
     /// tag narrowed to a byte (300 -> 44, -129 -> 127).
     pub fn set_explosion_power(&mut self, power: i64) {
@@ -1926,7 +1926,7 @@ impl GhastShoot {
     pub fn explosion_power(&self) -> i32 {
         self.explosion_power
     }
-    /// Save value: Horizon `putByte("ExplosionPower", ..)`.
+    /// Save value: Velors `putByte("ExplosionPower", ..)`.
     pub fn explosion_power_byte(&self) -> i8 {
         self.explosion_power as i8
     }
@@ -1987,7 +1987,7 @@ impl GhastShoot {
 }
 
 // =====================================================================
-// Guardian / elder guardian (Horizon guardian.rs): beam charge,
+// Guardian / elder guardian (Velors guardian.rs): beam charge,
 // magic + melee damage, spikes, elder mining-fatigue curse.
 // =====================================================================
 
@@ -2034,7 +2034,7 @@ pub const ELDER_CURSE_TICKS: i32 = 6000;
 pub const ELDER_CURSE_AMPLIFIER: i32 = 2; // level III
 
 // =====================================================================
-// Shulker (Horizon shulker.rs): peek, bullet cadence, teleport.
+// Shulker (Velors shulker.rs): peek, bullet cadence, teleport.
 // =====================================================================
 
 /// Bullet cadence (shulker_tick_decision): first shot 20t after
@@ -2068,7 +2068,7 @@ pub fn shulker_teleport_chance(health: f64, max_health: f64) -> f64 {
 }
 
 // =====================================================================
-// Illagers (Horizon illager.rs + ravager.rs + vex.rs).
+// Illagers (Velors illager.rs + ravager.rs + vex.rs).
 // =====================================================================
 
 /// Pillager crossbow: 25t charge, then hold/shoot; volley cadence
@@ -2082,7 +2082,7 @@ pub fn vindicator_johnny(custom_name: Option<&str>, already_latched: bool) -> bo
 
 /// Evoker spells: (warmup ticks until the effect fires,
 /// casting/pose ticks, interval ticks from cast start to
-/// the next cast, prepare sound) — Horizon illager.rs
+/// the next cast, prepare sound) — Velors illager.rs
 /// UseSpell::timing, same order and values. The first
 /// element is NOT the cast length.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2104,7 +2104,7 @@ pub fn evoker_can_summon(vexes_nearby: i32, roll: &mut Roll) -> bool {
     (0..8).contains(&vexes_nearby) && roll.next_int(8) + 1 > vexes_nearby
 }
 /// One vex's limited life: 30..119 s (rolled per vex in
-/// Horizon summon_vexes, never one life shared by all 3).
+/// Velors summon_vexes, never one life shared by all 3).
 pub fn vex_life_ticks(roll: &mut Roll) -> i32 {
     20 * (30 + roll.next_int(90))
 }
@@ -2114,9 +2114,9 @@ pub const VEX_EXPIRED_DAMAGE_PER_SEC: f64 = 1.0;
 /// Evoker fang pattern: close target (< 3 blocks) = ring of 5 at
 /// r=1.5 (delay 0) + ring of 8 at r=2.5 (delay 3); otherwise a
 /// line of 16 fangs, 1.25 blocks apart, delay = index
-/// (Horizon illager.rs `cast_fangs`, same radii/delays).
+/// (Velors illager.rs `cast_fangs`, same radii/delays).
 /// Returns (x, y, z, delay) placements with y = the evoker's
-/// feet y; the caller floor-snaps y (Horizon `fang_floor`
+/// feet y; the caller floor-snaps y (Velors `fang_floor`
 /// between the two feet levels — OWED in entities, which
 /// today only raises a particle at y + 0.2).
 ///
@@ -2172,7 +2172,7 @@ pub const EVOKER_FANG_DAMAGE: f64 = 6.0;
 /// flings the defender. Roar: 6 damage + strong knockback to
 /// non-illagers within 4 blocks. Immobile/blind while stunned
 /// or roaring (blind also while biting? no — biting only
-/// immobilises; Horizon ravager.rs).
+/// immobilises; Velors ravager.rs).
 #[derive(Clone, Debug, Default)]
 pub struct RavagerState {
     pub bite_ticks: i32,
@@ -2214,7 +2214,7 @@ impl RavagerState {
     /// A shield-block roll only counts on a ravager that can
     /// still bite: already stunned/roaring it cannot land a
     /// bite, so a repeated roll must neither re-stun-lock
-    /// nor fling (Horizon `blocked` roar guard, extended to
+    /// nor fling (Velors `blocked` roar guard, extended to
     /// the stun phase like the machine dispatch).
     fn shield_roll_counts(&self) -> bool {
         self.stun_ticks <= 0 && self.roar_ticks <= 0
@@ -2283,7 +2283,7 @@ pub fn ravager_roar_hits(short: &str) -> bool {
 }
 
 // =====================================================================
-// Phantom (Horizon phantom.rs): circle anchor, swoop every
+// Phantom (Velors phantom.rs): circle anchor, swoop every
 // 8..11 s, scared by cats, size-scaled damage.
 // =====================================================================
 
@@ -2364,7 +2364,7 @@ pub fn phantom_scale(size: i32) -> f64 {
 pub const PHANTOM_CAT_AVOID_RANGE: f64 = 16.0;
 
 // =====================================================================
-// Slime / magma cube (Horizon cube.rs), silverfish, endermite.
+// Slime / magma cube (Velors cube.rs), silverfish, endermite.
 // =====================================================================
 
 /// Cube sizes in this build are 1/2/4 only (`cube_spawn_size`
@@ -2435,7 +2435,7 @@ pub fn is_infested_host(name: &str) -> bool {
 pub const ENDERMITE_LIFE_TICKS: i32 = 2400;
 
 // =====================================================================
-// BOSS: Wither (Horizon wither.rs). Bedrock health 300 (Java 300
+// BOSS: Wither (Velors wither.rs). Bedrock health 300 (Java 300
 // too; Bedrock wither is stronger: skulls, dash attack at half
 // health in Bedrock — noted where it diverges).
 // =====================================================================
@@ -2479,7 +2479,7 @@ pub fn wither_shielded_from(attacker_short: &str) -> bool {
     )
 }
 /// Head positions: centre +3.0y, sides +2.2y and 1.3 out
-/// (times scale), side heads offset by body yaw ±180 in Horizon's
+/// (times scale), side heads offset by body yaw ±180 in Velors's
 /// convention — coordinator maps to its yaw convention.
 /// Fails closed on corrupt input like `wither_steer`: a
 /// non-finite pos axis reads as 0, a non-finite yaw as 0, and a
@@ -2530,8 +2530,8 @@ pub const WITHER_REGEN_INTERVAL: i32 = 20;
 /// (not bedrock/end portal frames/etc.) — griefing-gated.
 pub const WITHER_BREAK_BOX: [i32; 3] = [3, 4, 3];
 
-/// Wither steering (Horizon steer): vy damped 0.6, climbs toward
-/// target height (+5 while not powered), horizontal accel 0.3
+/// Wither steering (Velors steer): vy damped 0.6, climbs toward
+/// target height (+5 while not powered), velorstal accel 0.3
 /// toward target beyond 3 blocks, velocity damped 0.6.
 /// Fails closed on corrupt input like `spider_leap` /
 /// `blaze_fall_vy`: a non-finite velocity component reads as
@@ -2603,7 +2603,7 @@ impl WitherCharge {
 }
 
 // =====================================================================
-// BOSS-ish: Warden (Horizon warden.rs + warden_brain.rs). Not a
+// BOSS-ish: Warden (Velors warden.rs + warden_brain.rs). Not a
 // boss bar mob in vanilla, but 500 HP and the sonic boom.
 // =====================================================================
 
@@ -2661,7 +2661,7 @@ pub const WARDEN_DARKNESS_RADIUS: f64 = 20.0;
 pub const WARDEN_DARKNESS_TICKS: i32 = 260;
 pub const WARDEN_DARKNESS_REAPPLY_AT: i32 = 200;
 /// Emerge 134t, dig-down cooldown 1200t after last stimulus
-/// (Horizon DIGGING_COOLDOWN; brain value), sniff/roar are
+/// (Velors DIGGING_COOLDOWN; brain value), sniff/roar are
 /// anims. Dead-pending: no emerge/dig-down state machine
 /// exists in entities today; constant only, not live.
 pub const WARDEN_EMERGE_TICKS: i32 = 134;
@@ -2669,10 +2669,10 @@ pub const WARDEN_EMERGE_TICKS: i32 = 134;
 /// Sonic boom: 60t behaviour, sound/beam after 34t delay in
 /// vanilla (live entities sonic damage is instant today, so
 /// `WARDEN_SONIC_SOUND_DELAY` is a dead-pending constant, not
-/// a live delay), then 40t cooldown. Range: horizontal 15,
+/// a live delay), then 40t cooldown. Range: velorstal 15,
 /// vertical 20 (closerThan).
 /// Damage 10 (Bedrock 10; Java 10) bypassing armor, knockback
-/// 2.5 horizontal / 0.5 vertical in vanilla units — coordinator
+/// 2.5 velorstal / 0.5 vertical in vanilla units — coordinator
 /// maps to its knockback model. Only when it cannot reach the
 /// target in melee / target is out of melee range (brain gate:
 /// boom cooldown + target beyond melee reach).
@@ -2715,7 +2715,7 @@ pub fn warden_prefers_boom(dist_: f64, melee_reachable: bool, cooldown_ready: bo
 }
 
 // =====================================================================
-// BOSS: Ender dragon (vanilla phase model; Horizon has no dragon
+// BOSS: Ender dragon (vanilla phase model; Velors has no dragon
 // AI file in the clone — dragon_contacts.rs only — so this is the
 // vanilla Java/Bedrock phase structure, harmonized: circling the
 // island, strafing runs, landing/perching on the exit portal,
@@ -2876,7 +2876,7 @@ pub fn dragon_xp(first_kill: bool) -> i32 {
 }
 
 // =====================================================================
-// Shared hostile targeting helpers (Horizon goals.rs target
+// Shared hostile targeting helpers (Velors goals.rs target
 // selectors, Bedrock follow ranges from the mob defs).
 // =====================================================================
 
@@ -3286,36 +3286,36 @@ mod tests {
 mod tests_bh_lane_b {
     use super::*;
     #[test]
-    fn horizon_difficulty_round_trip() {
+    fn velors_difficulty_round_trip() {
         for d in [PEACEFUL, EASY, NORMAL, HARD] {
-            assert_eq!(bedrock_difficulty(horizon_difficulty(d).unwrap()), d);
+            assert_eq!(bedrock_difficulty(velors_difficulty(d).unwrap()), d);
         }
-        assert!(horizon_difficulty(4).is_none());
-        assert!(horizon_difficulty(-1).is_none());
+        assert!(velors_difficulty(4).is_none());
+        assert!(velors_difficulty(-1).is_none());
     }
 }
 
 // =====================================================================
-// Piglin admire/barter: copied `horizon_gameplay::piglins` is the
+// Piglin admire/barter: copied `velors_gameplay::piglins` is the
 // single owner in every build (pickup, hand-over `give_piglin`,
 // admire finish/throw). The local pickup/inventory machine, the
 // hand-admire gate and the finish/throw fallback cores
 // (`piglin_finish_admiring`/`piglin_throw_target`/`piglin_throw`)
-// were all deleted as duplicates; BH_NO_HORIZON_GAMEPLAY=1 no
+// were all deleted as duplicates; BH_NO_VELORS_GAMEPLAY=1 no
 // longer changes piglin behaviour. Only the Bedrock admire
 // duration constant remains here, for the bridge callers that
-// extend Horizon's 119t to Bedrock's 160t.
+// extend Velors's 119t to Bedrock's 160t.
 // =====================================================================
 
 /// Ticks spent admiring a held item. Bedrock divergence: 8 s
-/// (160t) in Bedrock 1.21.50, not Horizon/Java's 119t (~6 s) —
+/// (160t) in Bedrock 1.21.50, not Velors/Java's 119t (~6 s) —
 /// Bedrock values win in this file, so barter payout and the
 /// seen-admire memory both run 160t here.
 pub const PIGLIN_ADMIRE_TICKS: i32 = 160;
 
 // =====================================================================
 // Piglin aggro/flee, Creaking, Breeze — Bedrock 1.21.50 pure logic.
-// Piglin pickup/admire/barter is vendored horizon_gameplay; this adds
+// Piglin pickup/admire/barter is vendored velors_gameplay; this adds
 // the hostility rules around it. Creaking (1.21.50 Garden Awakens)
 // and breeze (trial chambers) had no section here before; entities.rs
 // implements parts inline with the same numbers (breeze range 16 /
@@ -3448,7 +3448,7 @@ pub const CREAKING_SPEED: f64 = 0.3;
 pub const CREAKING_ALERT_RANGE: f64 = 12.0;
 /// Heart leash: never willingly moves beyond 32 blocks of its
 /// heart; pushed beyond, it dies/despawns and the heart respawns
-/// a new one. Spawned within 16 horizontal / 8 vertical of it.
+/// a new one. Spawned within 16 velorstal / 8 vertical of it.
 pub const CREAKING_LEASH_RANGE: f64 = 32.0;
 pub const CREAKING_SPAWN_RANGE_XZ: f64 = 16.0;
 pub const CREAKING_SPAWN_RANGE_Y: f64 = 8.0;
@@ -3626,7 +3626,7 @@ pub const BREEZE_COOLDOWN_TICKS: i32 = 30;
 /// player-thrown wind charges burst at 1.2.
 pub const BREEZE_BURST_POWER: f64 = 3.0;
 pub const PLAYER_WIND_BURST_POWER: f64 = 1.2;
-/// Leap caps: up to 15 horizontal / 5 vertical; in lava the
+/// Leap caps: up to 15 velorstal / 5 vertical; in lava the
 /// vertical cap collapses to 1. Immune to all fall damage.
 /// Drops 1-2 breeze rods.
 pub const BREEZE_LEAP_MAX_XZ: f64 = 15.0;
@@ -3929,7 +3929,7 @@ pub fn skeleton_tick_decision(
     shoot_cooldown: i64,
 ) -> SkeletonDecision {
     let charge = charge.max(0);
-    // Horizon BowAttack movement (undead.rs): strafe only
+    // Velors BowAttack movement (undead.rs): strafe only
     // while `d <= radius^2 && see_time >= 20`; otherwise
     // `nav_move_to_entity` (Approach). This stateless core
     // has no see_time, but an unseen tick proves
@@ -4029,8 +4029,8 @@ pub fn skeleton_tick_decision(
 // ---- Spider / cave spider -------------------------------------------
 // Pre-adoption inline: daylight+sky-exposed = neutral acquire;
 // leap tdist 2..5, on ground, p=0.05, velocity 0.5 toward + 0.4 up
-// (~L8717); climb vy=0.2 on horizontal block (mob_physics ~L9062).
-// Preserved; spider_leap above is the Horizon 0.4/2..4 variant if
+// (~L8717); climb vy=0.2 on velorstal block (mob_physics ~L9062).
+// Preserved; spider_leap above is the Velors 0.4/2..4 variant if
 // entities ever wants it instead — this core keeps live values.
 // Live via entities: spider_tick_decision + climb + acquire +
 // spider_gives_up (daylight give-up, wired).
@@ -4084,11 +4084,11 @@ pub fn spider_tick_decision(
     SpiderDecision { leap_velocity }
 }
 
-/// Wall-climb verdict for mob_physics: blocked horizontally ->
+/// Wall-climb verdict for mob_physics: blocked velorstally ->
 /// climb at vy 0.2 (entities also nudges pos y +0.2, clears
 /// on_ground; that stays inline, it is physics not decision).
-pub fn spider_climb_decision(short: &str, blocked_horizontal: bool) -> Option<f64> {
-    if blocked_horizontal && matches!(short, "spider" | "cave_spider") {
+pub fn spider_climb_decision(short: &str, blocked_velorstal: bool) -> Option<f64> {
+    if blocked_velorstal && matches!(short, "spider" | "cave_spider") {
         Some(0.2)
     } else {
         None
@@ -4101,7 +4101,7 @@ pub fn spider_climb_decision(short: &str, blocked_horizontal: bool) -> Option<f6
 // 60t (poison 400 if target hp>14, slowness 300 beyond 8, weakness
 // 600 p=0.5, else instant_damage), back off <6, approach >11.
 // Preserved exactly; witch_potion/witch_drink above are the fuller
-// Horizon choice tables, adoption-ready via `witch_full_decision`.
+// Velors choice tables, adoption-ready via `witch_full_decision`.
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WitchDecision {
@@ -4470,7 +4470,7 @@ pub fn warden_tick_decision(
 }
 
 /// Investigate gate (species tick ~L6586): targetless, some anger,
-/// sensed spot more than 2 blocks away horizontally -> walk there
+/// sensed spot more than 2 blocks away velorstally -> walk there
 /// at 0.9 speed. Entities supplies the brain memory position.
 pub fn warden_investigate(
     has_target: bool,
@@ -4574,7 +4574,7 @@ pub fn dragon_tick_decision(age: u64, pos: Vec3, yaw: f64) -> DragonDecision {
 // Live core preserves the old inline gate: heart-linked +
 // from heart) -> despawn; else any survival/adventure player
 // within 32 whose look dot > 0.5 with LOS -> freeze (Idle, look
-// at them, zero horizontal velocity). Preserved; entities still
+// at them, zero velorstal velocity). Preserved; entities still
 // loops players computing dot/LOS and passes the first freezing
 // candidate (runtime id) — or pre-reduces to `observed_by`.
 
@@ -4633,8 +4633,8 @@ pub fn creaking_observer_freezes(
 // range 16, cooldown 30 (Bedrock), damage 1/1/1.5, approach >12,
 // strafe inside, never back off. Leap in mob_physics (~L8920):
 // on ground + wants to move, hop_cooldown--, leap every 10t
-// (2t right after being hurt), vy 0.85 (0.42 in lava), horizontal
-// want*6 clamped +-0.9, else horizontal damped *0.4.
+// (2t right after being hurt), vy 0.85 (0.42 in lava), velorstal
+// want*6 clamped +-0.9, else velorstal damped *0.4.
 // Both preserved exactly.
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -4677,11 +4677,11 @@ pub struct BreezeLeapDecision {
     pub next_hop_cooldown: i64,
     /// Leap velocity (vx, vy, vz) + jump sound, if leaping.
     pub leap_velocity: Option<Vec3>,
-    /// Not leaping but gate open: damp horizontal velocity *0.4.
-    pub damp_horizontal: bool,
+    /// Not leaping but gate open: damp velorstal velocity *0.4.
+    pub damp_velorstal: bool,
 }
 
-/// `want_vx/want_vz` are mob_physics' desired horizontal velocity;
+/// `want_vx/want_vz` are mob_physics' desired velorstal velocity;
 /// `recently_hurt` is `ctx.tick < e.invuln_until`.
 #[allow(clippy::too_many_arguments)]
 pub fn breeze_leap_decision(
@@ -4697,7 +4697,7 @@ pub fn breeze_leap_decision(
         return BreezeLeapDecision {
             next_hop_cooldown: hop_cooldown,
             leap_velocity: None,
-            damp_horizontal: false,
+            damp_velorstal: false,
         };
     }
     let cd = hop_cooldown.saturating_sub(1);
@@ -4713,13 +4713,13 @@ pub fn breeze_leap_decision(
                 } else {
                     0.0
                 })),
-            damp_horizontal: false,
+            damp_velorstal: false,
         }
     } else {
         BreezeLeapDecision {
             next_hop_cooldown: cd,
             leap_velocity: None,
-            damp_horizontal: true,
+            damp_velorstal: true,
         }
     }
 }
@@ -4996,7 +4996,7 @@ pub fn pillager_tick_decision(
     }
 }
 
-/// One summoned vex (Horizon summon_vexes, per-vex rolls):
+/// One summoned vex (Velors summon_vexes, per-vex rolls):
 /// spawn at the evoker's block + `offset` (x/z in -2..=2,
 /// y +1), despawn/damage after its own `life_ticks`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -5009,17 +5009,17 @@ pub struct EvokerVexSpawn {
 pub struct EvokerDecision {
     pub spell: Option<EvokerSpell>,
     /// Ticks from this spell tick until the effect applies
-    /// (Horizon warmup: vexes/fangs 20). OWED: entities
+    /// (Velors warmup: vexes/fangs 20). OWED: entities
     /// applies the effect immediately live; adoption holds
     /// it this long (prepare sound now, cast sound + effect
     /// at expiry), it does not re-decide meanwhile.
     pub warmup_ticks: i32,
-    /// Cast-pose length in ticks (Horizon casting: vexes
+    /// Cast-pose length in ticks (Velors casting: vexes
     /// 100, fangs 40) — longer than the warmup; the pose
     /// outlasts the effect tick. OWED with `warmup_ticks`.
     pub cast_ticks: i32,
     /// Assign to `e.shoot_cooldown` on the spell tick only
-    /// (Horizon interval runs from cast start: vexes 340,
+    /// (Velors interval runs from cast start: vexes 340,
     /// fangs 100; assigning it after the warmup stretches
     /// the cycle by the warmup).
     pub next_shoot_cooldown: i64,
@@ -5069,7 +5069,7 @@ pub fn evoker_tick_decision(
     let can_summon = (0..8).contains(&vexes_nearby)
         && roll_below(roll01, 1.0)
         && (roll01 * 8.0) as i32 + 1 > vexes_nearby;
-    // Never Wololo here: Horizon EvokerWololoSpellGoal
+    // Never Wololo here: Velors EvokerWololoSpellGoal
     // requires NO target (blue sheep + griefing), and this
     // decision only runs on a seen target inside 16.
     // `_sheep_nearby` is kept for call-site compatibility;
@@ -5085,7 +5085,7 @@ pub fn evoker_tick_decision(
         next_shoot_cooldown: i64::from(next_delay),
         prepare_sound: Some(sound),
         vex_count: if spell == EvokerSpell::Vexes { 3 } else { 0 },
-        // Horizon summon_vexes roll order per vex: x offset,
+        // Velors summon_vexes roll order per vex: x offset,
         // z offset, own life.
         vex_spawns: if spell == EvokerSpell::Vexes {
             (0..3).map(|_| EvokerVexSpawn {
@@ -5100,18 +5100,18 @@ pub fn evoker_tick_decision(
 }
 
 /// Sheep dye colour ids (entities `SHEEP_COLORS` order,
-/// same ids Horizon illager.rs compares): wololo turns a
+/// same ids Velors illager.rs compares): wololo turns a
 /// blue sheep red.
 pub const EVOKER_WOLOLO_BLUE: i32 = 11;
 pub const EVOKER_WOLOLO_RED: i32 = 14;
 
 /// One sheep candidate for wololo, as entities can supply
 /// it from its mob snapshot. `visibility_range` is the
-/// Horizon `TargetingConditions.forNonCombat().range(16)`
+/// Velors `TargetingConditions.forNonCombat().range(16)`
 /// reach for this sheep: 16.0 fully visible, scaled down
 /// by its visibility percent (invisibility/armour cover);
 /// the decision floors it at 2 and caps it at 16, as
-/// Horizon's `reach_sqr` does. OWED: entities' snapshot
+/// Velors's `reach_sqr` does. OWED: entities' snapshot
 /// carries no invisibility field yet, so it can only pass
 /// 16.0 until that lands — invisible blue sheep would be
 /// picked from too far, never the reverse.
@@ -5130,25 +5130,25 @@ pub struct EvokerWololoDecision {
     /// (every other field then reads inert and
     /// `next_cooldown` echoes the input untouched).
     pub sheep_id: Option<i64>,
-    /// Ticks until the recolour applies (Horizon warmup
+    /// Ticks until the recolour applies (Velors warmup
     /// 40); hold it, do not re-decide meanwhile.
     pub warmup_ticks: i32,
     /// Cast-pose length (60), outlasts the warmup.
     pub cast_ticks: i32,
-    /// Assign on the cast tick only: Horizon interval 140
+    /// Assign on the cast tick only: Velors interval 140
     /// runs from cast start. OWED: this wants a wololo
     /// cooldown of its own (one `next` per spell goal in
-    /// Horizon), not the shared `e.shoot_cooldown`.
+    /// Velors), not the shared `e.shoot_cooldown`.
     pub next_cooldown: i64,
     pub prepare_sound: Option<&'static str>,
     /// Colour to stamp at effect time (`EVOKER_WOLOLO_RED`).
-    /// Horizon recolours the stored sheep with no blue
+    /// Velors recolours the stored sheep with no blue
     /// recheck (WAVE17); a sheep gone from the mob list
     /// simply is not found.
     pub recolor_to: i32,
 }
 
-/// Targetless evoker wololo tick (Horizon illager.rs
+/// Targetless evoker wololo tick (Velors illager.rs
 /// `EvokerWololoSpellGoal.canUse`, WAVE15). This is the
 /// separate decision WAVE13 left owed: it must run on
 /// ticks where the evoker has NO target — the targeted
@@ -5157,9 +5157,9 @@ pub struct EvokerWololoDecision {
 /// wololo interval timer, `mob_griefing` the gamerule.
 /// Candidates must already be same-dimension sheep;
 /// colour/alive/box/range are gated here. The pick among
-/// eligible sheep is uniform (`roll_seed`), as Horizon's
+/// eligible sheep is uniform (`roll_seed`), as Velors's
 /// `next_int_bound(sheep.len())`. No difficulty gate:
-/// Horizon canUse has none.
+/// Velors canUse has none.
 pub fn evoker_wololo_decision(
     pos: Vec3,
     has_target: bool,
@@ -5187,7 +5187,7 @@ pub fn evoker_wololo_decision(
             {
                 return false;
             }
-            // Horizon search box: 16 sideways, 4 up/down.
+            // Velors search box: 16 sideways, 4 up/down.
             if (s.pos[0] - pos[0]).abs() > 16.0
                 || (s.pos[1] - pos[1]).abs() > 4.0
                 || (s.pos[2] - pos[2]).abs() > 16.0
@@ -5217,7 +5217,7 @@ pub fn evoker_wololo_decision(
     }
 }
 
-/// Per-spell interval timers (WAVE16): Horizon keeps one
+/// Per-spell interval timers (WAVE16): Velors keeps one
 /// `next` per UseSpell goal, so a vex cast (interval 340)
 /// never delays fangs and a fang cast (100) never delays
 /// vexes; only the casting counter blocks the other goals
@@ -5240,7 +5240,7 @@ impl EvokerSpellCooldowns {
     /// cast spell's slot to its interval). A slot set
     /// to `interval` at cast start then reads ready
     /// (`<= 0`) exactly `interval` ticks later, as
-    /// Horizon's `age < next` gate does
+    /// Velors's `age < next` gate does
     /// (`next = age + interval`). Floors at 0 so a
     /// ready slot stays ready instead of drifting
     /// negative. OWED: entities still hand-decrements
@@ -5276,7 +5276,7 @@ pub struct EvokerAdoptionDecision {
 /// roll or a cooling vex timer falls through to fangs the
 /// same tick, and a cooling fang timer never blocks a
 /// ready summon. `casting` is any spell's pose counter
-/// > 0 and blocks both, as Horizon's `counter > 0` does.
+/// > 0 and blocks both, as Velors's `counter > 0` does.
 /// The live sees / <16 / peaceful gates are kept (see the
 /// WAVE16 header). `roll01` is consumed only when the vex
 /// timer is ready and the gates pass; pass a real roll
@@ -5374,7 +5374,7 @@ pub struct EvokerSnapshotMob<'a> {
     pub pos: Vec3,
 }
 
-/// Horizon summon gate counts vexes at `range(16)`.
+/// Velors summon gate counts vexes at `range(16)`.
 pub const EVOKER_VEX_COUNT_RADIUS: f64 = 16.0;
 
 /// Live vexes within 16 blocks, same dimension — the
@@ -5472,7 +5472,7 @@ pub enum EvokerSpellEffect {
     Vexes(Vec<EvokerVexSpawn>),
     Fangs(Vec<(f64, f64, f64, i32)>),
     /// Recolour this sheep red; no blue/alive recheck
-    /// (Horizon Wololo handler, WAVE17).
+    /// (Velors Wololo handler, WAVE17).
     Wololo(i64),
 }
 
@@ -5492,7 +5492,7 @@ pub struct EvokerPendingTick {
 }
 
 /// One evoker spell between cast start and pose end
-/// (Horizon `UseSpell` warmup + `counter`, WAVE17).
+/// (Velors `UseSpell` warmup + `counter`, WAVE17).
 /// Start it from an adoption/wololo decision instead of
 /// holding that decision's payload, then `tick` once per
 /// server tick starting the tick after the cast starts:
@@ -5503,7 +5503,7 @@ pub struct EvokerPendingSpell {
     pub spell: EvokerSpell,
     pub warmup_left: i32,
     pub cast_left: i32,
-    /// Wololo's stored sheep (Horizon `counter2`).
+    /// Wololo's stored sheep (Velors `counter2`).
     pub sheep_id: Option<i64>,
     aborted: bool,
 }
@@ -5551,7 +5551,7 @@ impl EvokerPendingSpell {
     {
         let mut aborted_now = false;
         if self.warmup_left > 0 && !self.aborted {
-            // Horizon can_continue: targeted spells need a
+            // Velors can_continue: targeted spells need a
             // live target; wololo needs its stored sheep
             // id (counter2 != 0). A no-sheep wololo must
             // never reach expiry and fire a bogus id.
@@ -5598,7 +5598,7 @@ impl EvokerPendingSpell {
                     None
                 }
                 // No stored sheep, no effect — never a
-                // bogus sentinel id (Horizon `id != 0`).
+                // bogus sentinel id (Velors `id != 0`).
                 EvokerSpell::Wololo => self.sheep_id
                     .map(EvokerSpellEffect::Wololo),
             }
@@ -5762,7 +5762,7 @@ pub struct ZombieFamilyDecision {
     pub hit_effect: Option<(&'static str, i32)>,
     /// Drowned trident throw this tick (aim via
     /// `drowned_trident_spec`). OWED in entities: it assigns
-    /// shoot_cooldown 60 where Horizon's RangedAttack interval
+    /// shoot_cooldown 60 where Velors's RangedAttack interval
     /// is `DROWNED_TRIDENT_INTERVAL_TICKS` (40), and its
     /// mob_shoot speed/damage are inline, not the spec's.
     /// `drowned_trident_adoption_decision` (WAVE20) returns
@@ -5771,7 +5771,7 @@ pub struct ZombieFamilyDecision {
     pub throw_trident: bool,
 }
 
-/// Horizon `DrownedTridentAttack` = `RangedAttack(1.0, 40, 40,
+/// Velors `DrownedTridentAttack` = `RangedAttack(1.0, 40, 40,
 /// 10.0)` (undead.rs): throw interval 40t at any range; the
 /// 10-block radius only stops movement once seen >= 5t and
 /// scales the (ignored) power — it is NOT a firing gate.
@@ -5802,7 +5802,7 @@ pub fn zombie_family_tick_decision(
         } };
     ZombieFamilyDecision {
         hit_effect,
-        // Horizon RangedAttack.tick fires on attack_time == 0
+        // Velors RangedAttack.tick fires on attack_time == 0
         // with sight that tick and NO distance condition (the
         // radius only gates stop-moving/power, see the consts
         // above); the old inline 4..16 band made a trident
@@ -5819,7 +5819,7 @@ pub fn zombie_family_tick_decision(
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 /// Only the field entities consumes. Barter/flee/attack/
-/// zombify live in Horizon gameplay (default path) and as
+/// zombify live in Velors gameplay (default path) and as
 /// leaf cores here (`piglin_barters`, `piglin_flees_block`,
 /// `piglin_flees_mob`, `piglin_attacks_on_sight`,
 /// `piglin_zombify_due`) for the fallback; duplicate fields
@@ -5830,7 +5830,7 @@ pub struct PiglinHostilityDecision {
 }
 
 /// Piglin/brute hostility tick (pickup/admire/barter stay with
-/// vendored `horizon_gameplay::piglins`, already delegated by
+/// vendored `velors_gameplay::piglins`, already delegated by
 /// entities; this covers only the aggro/flee/zombify cores).
 #[allow(clippy::too_many_arguments)]
 pub fn piglin_hostility_tick_decision(
@@ -5990,11 +5990,11 @@ pub fn hostile_target_gate(
 // here is vanilla-proven or phone-tested.
 // Piglin pickup/inventory and the village-section helpers were
 // DELETED in this pass, not wrapped: the default path already
-// runs the vendored `horizon_gameplay::piglins::piglin_pickups`
+// runs the vendored `velors_gameplay::piglins::piglin_pickups`
 // and `villager.rs` owns `is_village`, so the adapted copies were
 // dead duplicates in both the default and fallback paths. The
 // piglin admire-finish/throw fallback cores were deleted too;
-// copied Horizon piglins is single owner in every build.
+// copied Velors piglins is single owner in every build.
 // =====================================================================
 
 /// One tick of inputs for [`HostileMachine::tick`]: values
@@ -7069,7 +7069,7 @@ pub fn skeleton_weapon_decision(
 }
 
 /// Fuller spider tick (brightness model): acquire gate, bright
-/// give-up roll, Horizon leap, cave-spider poison. This is the
+/// give-up roll, Velors leap, cave-spider poison. This is the
 /// deliberate-upgrade alternative to the adopted
 /// `spider_tick_decision` (day/sky proxy + inline leap values);
 /// do not run both. NOT live: entities has no eye-brightness
@@ -7139,9 +7139,9 @@ pub fn spider_full_decision(
     }
 }
 
-/// Fuller witch decision: Horizon potion choice + throw aim +
+/// Fuller witch decision: Velors potion choice + throw aim +
 /// self-drink, the deliberate-upgrade alternative to the adopted
-/// `witch_tick_decision` (inline tables). Gated like Horizon's
+/// `witch_tick_decision` (inline tables). Gated like Velors's
 /// RangedAttack goal + `witch_attack` + `aiStep` drink, so
 /// entities can adopt it as the single witch driver: a throw
 /// needs a seen target, a due 60t attack timer, non-peaceful
@@ -7149,7 +7149,7 @@ pub fn spider_full_decision(
 /// drink starting this tick preempts the throw, aiStep order);
 /// a due timer that cannot fire (unseen/drinking) re-arms to
 /// 60, matching attack_time cycling past 0. Movement is
-/// Horizon's, not the inline band: Hold only inside radius 10
+/// Velors's, not the inline band: Hold only inside radius 10
 /// with `see_time >= 5`, otherwise Approach (no back-off);
 /// drinking holds still. Rolls are consumed drink-first, then
 /// potion, from one seeded stream. NOT live yet: entities
@@ -7181,7 +7181,7 @@ pub struct WitchFullInput {
     /// Line of sight to the target this tick.
     pub sees: bool,
     /// Ticks the target has been continuously seen, including
-    /// this tick (0 when unseen); Horizon see_time.
+    /// this tick (0 when unseen); Velors see_time.
     pub see_time: i32,
     /// Attack timer (`e.shoot_cooldown`); <= 0 is due.
     pub shoot_cooldown: i64,
@@ -7212,7 +7212,7 @@ pub struct WitchFullDecision {
     /// due-but-blocked tick, otherwise the input unchanged.
     pub next_shoot_cooldown: i64,
     /// Raider-heal throw: clear the target afterwards
-    /// (Horizon `set_ai_target(None)` in witch_attack).
+    /// (Velors `set_ai_target(None)` in witch_attack).
     pub drop_target: bool,
     pub movement: BandMove,
     /// Self-drink STARTING this tick (potion, cooldown ticks);
@@ -7255,7 +7255,7 @@ pub fn witch_throw_effect(
     }
 }
 
-/// What a finished witch drink applies (Horizon drink
+/// What a finished witch drink applies (Velors drink
 /// completion): (effect, amplifier, ticks) for the timed
 /// potions, or an instant heal amount for healing. Exactly
 /// one of the two is Some/nonzero for a known drink potion.
@@ -7350,7 +7350,7 @@ pub fn witch_full_decision(input: &WitchFullInput) -> WitchFullDecision {
         throw_speed,
         throw_uncertainty: WITCH_THROW_UNCERTAINTY,
         // Due-but-blocked (unseen/drinking/drink-start) re-arms
-        // like Horizon attack_time; peaceful/corrupt geometry
+        // like Velors attack_time; peaceful/corrupt geometry
         // leave the timer alone rather than cycling it.
         next_shoot_cooldown: if due && input.difficulty > PEACEFUL
             && finite
@@ -7416,13 +7416,13 @@ pub struct DrownedTridentAdoptionDecision {
     pub throw_trident: bool,
     /// Assign to `e.shoot_cooldown` unconditionally, after
     /// entities' per-tick decrement: 40
-    /// (`DROWNED_TRIDENT_INTERVAL_TICKS`, Horizon
+    /// (`DROWNED_TRIDENT_INTERVAL_TICKS`, Velors
     /// `RangedAttack(1.0, 40, 40, 10.0)`) on a throw, so
     /// the next throw is exactly 40 ticks later — not the
     /// hand-assigned 60 live today — and the input echoed
     /// untouched otherwise, so storing it back can neither
     /// free nor re-lock the timer. Due-but-unseen echoes
-    /// <= 0 (first seen tick throws, as live; no Horizon
+    /// <= 0 (first seen tick throws, as live; no Velors
     /// re-arm claimed, WAVE20 header).
     pub next_shoot_cooldown: i64,
     /// Projectile spec on the throw tick only (no-lead
@@ -7432,7 +7432,7 @@ pub struct DrownedTridentAdoptionDecision {
     /// deliberately absent: not evidenced in-file, so
     /// entities' value stays its call.
     pub spec: Option<DrownedTridentSpec>,
-    /// Horizon interval/radius, echoed for the adopter's
+    /// Velors interval/radius, echoed for the adopter's
     /// movement branch: `radius` 10 only stops movement
     /// once seen >= 5t, it never gates the throw. This
     /// decision takes no see_time, so realising the stop
@@ -7801,7 +7801,7 @@ mod tests_adoption_prep {
         assert_eq!(d.action, SkeletonAction::Drawing);
         assert_eq!(d.next_charge, 6);
         assert!(!d.pose_dirty);
-        // Horizon BowAttack: unseen => see_time <= 0 < 20,
+        // Velors BowAttack: unseen => see_time <= 0 < 20,
         // so movement is nav_move_to_entity (Approach),
         // never a blind strafe — even mid-draw.
         assert_eq!(d.movement, BandMove::Approach);
@@ -7858,7 +7858,7 @@ mod tests_adoption_prep {
         assert_eq!(d.effect, Some(("minecraft:slowness", 600)));
         assert_eq!(d.arrow_damage, 2.0);
         // Movement band: approach >12, back off <4 only not drawing.
-        // Unseen inside the band approaches too (Horizon
+        // Unseen inside the band approaches too (Velors
         // see_time gate, above); seen inside it strafes.
         assert_eq!(skeleton_tick_decision("skeleton", NORMAL, 10.0, false, 0, 0)
             .movement, BandMove::Approach);
@@ -7983,7 +7983,7 @@ mod tests_adoption_prep {
         assert_eq!((d.drink_completion_effect,
                     d.drink_completion_heal), (None, 0.0));
         // Unseen due tick: no throw, timer still re-arms
-        // (Horizon attack_time cycles), approach, zeroed aim.
+        // (Velors attack_time cycles), approach, zeroed aim.
         let d = witch_full_decision(&WitchFullInput {
             sees: false, see_time: 0, ..base.clone() });
         assert!(!d.throw_potion && d.potion.is_none());
@@ -8005,7 +8005,7 @@ mod tests_adoption_prep {
         assert!(!d.throw_potion && d.next_shoot_cooldown == 0);
         assert_eq!(d.movement, BandMove::Approach);
         // See-time gate: seen but <5 ticks inside radius
-        // still approaches (Horizon nav), throw unaffected.
+        // still approaches (Velors nav), throw unaffected.
         let d = witch_full_decision(&WitchFullInput {
             see_time: 4, shoot_cooldown: 30, ..base.clone() });
         assert_eq!(d.movement, BandMove::Approach);
@@ -8066,7 +8066,7 @@ mod tests_adoption_prep {
         }
         assert_eq!(witch_throw_effect("minecraft:strength"), None);
         assert_eq!(witch_throw_effect(""), None);
-        // Drink completion effects (Horizon): 3600t timed,
+        // Drink completion effects (Velors): 3600t timed,
         // healing is an instant +4, unknown applies nothing.
         assert_eq!(witch_drink_effect("minecraft:fire_resistance"),
                    (Some(("fire_resistance", 0, 3600)), 0.0));
@@ -8204,7 +8204,7 @@ mod tests_adoption_prep {
         assert_eq!(warden_investigate(false, 0, Vec3::new(0.0, 0.0, 0.0),
             Some(Vec3::new(5.0, 0.0, 0.0))), None);
         assert_eq!(warden_investigate(false, 10, Vec3::new(0.0, 0.0, 0.0),
-            Some(Vec3::new(1.0, 9.0, 0.0))), None); // horizontal only
+            Some(Vec3::new(1.0, 9.0, 0.0))), None); // velorstal only
     }
 
     #[test]
@@ -8277,12 +8277,12 @@ mod tests_adoption_prep {
         // Leap: gate closed leaves cooldown untouched.
         let d = breeze_leap_decision(false, 1.0, 5, false, false, 0.1, 0.0);
         assert_eq!(d.next_hop_cooldown, 5);
-        assert!(d.leap_velocity.is_none() && !d.damp_horizontal);
-        // Counting down: damp horizontal.
+        assert!(d.leap_velocity.is_none() && !d.damp_velorstal);
+        // Counting down: damp velorstal.
         let d = breeze_leap_decision(true, 1.0, 5, false, false, 0.1, 0.0);
         assert_eq!(d.next_hop_cooldown, 4);
-        assert!(d.leap_velocity.is_none() && d.damp_horizontal);
-        // Leap tick: vy 0.85, horizontal want*6 clamped, cd 10 (2 hurt).
+        assert!(d.leap_velocity.is_none() && d.damp_velorstal);
+        // Leap tick: vy 0.85, velorstal want*6 clamped, cd 10 (2 hurt).
         // Epsilon compare: -0.05*6 is -0.30000000000000004 in f64,
         // so exact equality with -0.3 can never hold.
         let d = breeze_leap_decision(true, 1.0, 1, false, false, 0.5, -0.05);
@@ -8332,7 +8332,7 @@ mod tests_adoption_prep {
         assert!(!warden_tick_decision(21, -5, 10.0, true, 0).sonic_boom);
         // Breeze leap: NaN desired speed is gate-closed, not a leap.
         let d = breeze_leap_decision(true, f64::NAN, 0, false, false, 0.1, 0.0);
-        assert!(d.leap_velocity.is_none() && !d.damp_horizontal);
+        assert!(d.leap_velocity.is_none() && !d.damp_velorstal);
         assert_eq!(d.next_hop_cooldown, 0);
     }
 }
@@ -8640,7 +8640,7 @@ mod tests_bh114_remaining_species {
             false, true, false, 10.0, true, 0,
             Some("minecraft:trident"), 0, 0);
         assert!(d.throw_trident);
-        // Horizon RangedAttack has no firing-distance gate:
+        // Velors RangedAttack has no firing-distance gate:
         // point-blank and past the old inline 16-block cap both
         // throw while seen and off cooldown; sight, cooldown,
         // held trident, peaceful and corrupt distance still gate.
@@ -9860,7 +9860,7 @@ mod tests_wave11_attack_spec_peaceful {
 mod tests_wave13_evoker_adoption {
     use super::*;
 
-    // Regression (Horizon illager.rs UseSpell::timing):
+    // Regression (Velors illager.rs UseSpell::timing):
     // the tuple is (warmup, casting, interval, sound);
     // cast_ticks used to report the warmup as cast length.
     #[test]
@@ -9883,7 +9883,7 @@ mod tests_wave13_evoker_adoption {
             d.next_shoot_cooldown), (20, 40, 100));
     }
 
-    // Regression: wololo needs NO target in Horizon; the
+    // Regression: wololo needs NO target in Velors; the
     // targeted decision must cast fangs, never wololo,
     // however many sheep/vexes are nearby.
     #[test]
@@ -9960,7 +9960,7 @@ mod tests_wave14_ghast_power {
         }
     }
 
-    // Regression (Horizon nether.rs register_ghast): a fresh
+    // Regression (Velors nether.rs register_ghast): a fresh
     // ghast's explosionPower is 1 — a derived Default on the
     // new field would have made every fireball a dud (0).
     #[test]
@@ -9975,7 +9975,7 @@ mod tests_wave14_ghast_power {
 
     // Regression: Fire.power was hard-coded 1, so a loaded
     // ExplosionPower 6 / 0 ghast was unrepresentable.
-    // Horizon load narrows any numeric tag to a byte
+    // Velors load narrows any numeric tag to a byte
     // (300 -> 44) and saves that byte back.
     #[test]
     fn loaded_power_rides_the_fireball() {
@@ -10074,7 +10074,7 @@ mod tests_wave15_evoker_wololo {
             false, 0, true, sheep, 7)
     }
 
-    // Horizon canUse happy path + WAVE13 timing split:
+    // Velors canUse happy path + WAVE13 timing split:
     // warmup 40 is the effect delay, cast 60 the pose,
     // interval 140 from cast start, blue -> red (11 -> 14).
     #[test]
@@ -10141,7 +10141,7 @@ mod tests_wave15_evoker_wololo {
         }
         // Invisible sheep: scaled range 1.12 floors at 2,
         // so 5 blocks is out of reach but 1.5 is in
-        // (Horizon illager.rs invisible-sheep tests).
+        // (Velors illager.rs invisible-sheep tests).
         let mut hidden = sheep(10, Vec3::new(5.0, 64.0, 0.0));
         hidden.visibility_range = 1.12;
         assert_eq!(decide(&[hidden]).sheep_id, None);
@@ -10201,7 +10201,7 @@ mod tests_wave16_evoker_adoption {
 
     // Regression: one shared cooldown locked both spells
     // (vex cast -> fangs blocked 340t, fang cast -> vexes
-    // blocked 100t). Horizon timers are per goal: a cooling
+    // blocked 100t). Velors timers are per goal: a cooling
     // vex timer falls through to fangs, a cooling fang
     // timer never blocks a ready summon, and only the cast
     // spell's timer moves.
@@ -10245,7 +10245,7 @@ mod tests_wave16_evoker_adoption {
     }
 
     // Casting blocks both spells even with both timers
-    // ready (Horizon counter > 0); both timers cooling is
+    // ready (Velors counter > 0); both timers cooling is
     // likewise inert. Every timer echoes untouched and
     // the live gates (unseen / peaceful / far) still hold.
     #[test]
@@ -10283,7 +10283,7 @@ mod tests_wave16_evoker_adoption {
     }
 
     // Regression: entities counts vexes inside 32 blocks;
-    // Horizon range(16). Exactly 16 counts, 16..32 does
+    // Velors range(16). Exactly 16 counts, 16..32 does
     // not, and dead / other-dimension / non-vex / NaN
     // rows never count.
     #[test]
@@ -10372,7 +10372,7 @@ mod tests_wave17_evoker_pending {
     }
 
     // Target death during the warmup aborts a targeted
-    // spell (Horizon can_continue): no effect ever, one
+    // spell (Velors can_continue): no effect ever, one
     // aborted edge, pose/casting gate still runs out.
     #[test]
     fn target_death_aborts_but_pose_runs_out() {
@@ -10437,7 +10437,7 @@ mod tests_wave18_evoker_pending_guards {
     use super::*;
 
     // Regression: a wololo hold started with no sheep
-    // fired Wololo(-1) at expiry. Horizon can_continue
+    // fired Wololo(-1) at expiry. Velors can_continue
     // fails on counter2 == 0: abort on the first tick,
     // one edge, no effect ever, pose still runs out.
     #[test]
@@ -10565,7 +10565,7 @@ mod tests_wave19_evoker_wololo_adoption {
 
     // Countdown contract: a slot set to its interval at
     // cast start is still cooling one tick before the
-    // interval elapses and ready exactly on it (Horizon
+    // interval elapses and ready exactly on it (Velors
     // `age < next`), and a ready slot floors at 0
     // instead of drifting negative.
     #[test]
@@ -10671,7 +10671,7 @@ mod tests_wave20_drowned_trident_adoption {
             Vec3::new(0.0, 0.0, 0.0), 1.62, Vec3::new(10.0, 0.0, 0.0), 1.8)
     }
 
-    // Throw tick: cooldown is Horizon's 40 (never the
+    // Throw tick: cooldown is Velors's 40 (never the
     // hand-assigned live 60) and the spec is bundled —
     // no-lead lower-third aim (start eye-0.1, aim raised
     // 0.2*flat), speed 1.6, uncertainty 14-4*diff.
@@ -10917,7 +10917,7 @@ mod tests_wave22_spider_full_adoption {
     // == 0) and seed 80's is a give-up (next_int(100)
     // == 0); seed 2 survives the bright give-up roll
     // and then leaps. Target 3 blocks out is inside
-    // the Horizon 2..4 leap band.
+    // the Velors 2..4 leap band.
     fn dark(short: &str, difficulty: Difficulty)
         -> SpiderFullDecision
     {
@@ -10927,7 +10927,7 @@ mod tests_wave22_spider_full_adoption {
     }
 
     // Happy path unchanged: darkness acquires, the
-    // Horizon leap (0.4 toward, vy 0.4) fires, and
+    // Velors leap (0.4 toward, vy 0.4) fires, and
     // cave-spider poison rides the decision. The
     // plain spider reports no poison.
     #[test]
@@ -11587,10 +11587,10 @@ mod tests_wave32_warden_investigate_finite {
     use super::*;
 
     // Regression: the investigate gate measured only the
-    // horizontal distance, so a sensed spot with a corrupt
+    // velorstal distance, so a sensed spot with a corrupt
     // (NaN/inf) y passed and was returned as the walk
     // target. It now fails closed; a finite spot beyond
-    // 2 blocks horizontally is returned exactly as before.
+    // 2 blocks velorstally is returned exactly as before.
     #[test]
     fn warden_investigate_never_returns_non_finite_spot() {
         let pos = Vec3::new(0.0, 64.0, 0.0);
@@ -11606,7 +11606,7 @@ mod tests_wave32_warden_investigate_finite {
                     Some(Vec3::new(5.0, bad_y, 0.0))),
                 None, "bad_y {bad_y}");
         }
-        // Within the 2-block horizontal gate still idles,
+        // Within the 2-block velorstal gate still idles,
         // whatever the height difference.
         assert_eq!(
             warden_investigate(

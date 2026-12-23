@@ -1,6 +1,6 @@
-//! Lane 48 `end_spike`: Bedrock wrapper over vendored Horizon
-//! `horizon_world::worldgen::end_spike`
-//! (`crates/horizon-world/src/worldgen/end_spike.rs`, 538 lines) —
+//! Lane 48 `end_spike`: Bedrock wrapper over vendored Velors
+//! `velors_world::worldgen::end_spike`
+//! (`crates/velors-world/src/worldgen/end_spike.rs`, 538 lines) —
 //! the ten obsidian pillars (End spikes) around the main End
 //! island, their iron-bar cages and their end crystals.
 //!
@@ -14,7 +14,7 @@
 //! real (End island overlay cells, pillar regeneration
 //! broadcast, crystal spawn/removal). No local duplicate:
 //! `END_PILLARS` survives only in comments; the sole
-//! layout/stamp owner is vendored `horizon_world` — this
+//! layout/stamp owner is vendored `velors_world` — this
 //! file is now a thin delegating wrapper over its
 //! `bedrock_*` entry points (vendored lines 95-264), not
 //! an in-file mirror as older passes below describe.
@@ -255,13 +255,13 @@
 //! datapack decode. Still no cargo in this lane, no
 //! BDS diff, no phone test.
 //!
-//! # What is a direct Horizon call, what is mirrored, what is blocked
+//! # What is a direct Velors call, what is mirrored, what is blocked
 //!
 //! Direct (real vendored API, re-exported below): the pillar
 //! layout itself. `EndSpike` (vendored line 22) and
 //! `spikes_for_seed(seed)` (line 30) are `pub`, and
-//! `horizon_world::worldgen` is `pub mod` (`worldgen.rs:36`
-//! declares `pub mod end_spike;`). `spikes_for_seed` is Horizon's
+//! `velors_world::worldgen` is `pub mod` (`worldgen.rs:36`
+//! declares `pub mod end_spike;`). `spikes_for_seed` is Velors's
 //! `EndSpikeFeature.getSpikesForLevel`: `LegacyRandom(seed)`
 //! masked to 16 bits reseeds a shuffle of sizes 0..10; spike `i`
 //! sits on the radius-42 ring, `radius = 2 + size / 3`,
@@ -281,7 +281,7 @@
 //! `place_spike` (lines 163-227) is mirrored here as a Bedrock
 //! cell list with identical final state (see `cells` for the
 //! one omitted-overwrite deviation), while the layout numbers
-//! feeding it are the direct Horizon call above.
+//! feeding it are the direct Velors call above.
 //! This is an adaptation of the placement, not a verbatim
 //! transplant of the feature.
 //!
@@ -317,11 +317,11 @@
 //!
 //! Behaviour now in effect at the callers above (the point of
 //! deleting the local copy, but not phone/BDS-proven): the
-//! seed-shuffled Horizon layout replaces the fixed wiki table
+//! seed-shuffled Velors layout replaces the fixed wiki table
 //! `dimensions::END_PILLARS` (heights 76..103 in ring order,
 //! cages on the 91/103 pillars), so pillar heights, radii and
 //! which two pillars are caged vary per world seed, exactly as
-//! Horizon's Java layout does. The mirrored stamp also differs
+//! Velors's Java layout does. The mirrored stamp also differs
 //! from the local stamp it replaced: obsidian runs from
 //! `min_y` up (local: foot trimmed to the island underside,
 //! `end_column(..).1 - 2`, for a BDS obsidian-count match), the
@@ -354,27 +354,27 @@
 //! - Tests owed by the integrator (this lane ran no cargo):
 //!   `cargo test end_spike` (the tests below) and
 //!   `cargo test dimensions` (its End main-island obsidian
-//!   volume range must be re-measured against the Horizon
+//!   volume range must be re-measured against the Velors
 //!   stamp, not guessed), then a BDS diff of a fresh End main
 //!   island and EXBY's phone test before claiming the pillars
 //!   vanilla.
 
-pub(crate) use horizon_world::worldgen::end_spike::EndSpike;
+pub(crate) use velors_world::worldgen::end_spike::EndSpike;
 #[cfg(all(test, feature = "g3-tests"))]
-pub(crate) use horizon_world::worldgen::end_spike::spikes_for_seed;
+pub(crate) use velors_world::worldgen::end_spike::spikes_for_seed;
 
 /// One stamped block: `((x, y, z), bedrock_block_name)`, the
 /// same shape `dimensions::end_exit_podium_cells` /
 /// `end_gateway_cells` return and `server.rs::stamp_end_cells`
 /// consumes. Positions are unique within one spike's stamp
 /// (see `cells`); apply in order regardless.
-pub type Cell = horizon_world::worldgen::end_spike::BedrockEndSpikeCell;
+pub type Cell = velors_world::worldgen::end_spike::BedrockEndSpikeCell;
 
 /// The end crystal a spike carries, as data for the caller to
 /// spawn (vendored `place_spike` lines 208-219). Yaw, beam
 /// target and invulnerability are not carried — see the module
 /// header for why each is blocked or has no Bedrock sink.
-pub type Crystal = horizon_world::worldgen::end_spike::BedrockEndCrystal;
+pub type Crystal = velors_world::worldgen::end_spike::BedrockEndCrystal;
 
 /// The crystal descriptor for one spike.
 ///
@@ -393,7 +393,7 @@ pub type Crystal = horizon_world::worldgen::end_spike::BedrockEndCrystal;
 /// production spawns only [`crystals_for_seed`].
 #[cfg(all(test, feature = "g3-tests"))]
 pub(crate) fn crystal(spike: &EndSpike) -> Crystal {
-    horizon_world::worldgen::end_spike::bedrock_crystal(spike)
+    velors_world::worldgen::end_spike::bedrock_crystal(spike)
 }
 
 /// Cap on a configured spike list (pass 12). Vanilla
@@ -407,7 +407,7 @@ pub(crate) fn crystal(spike: &EndSpike) -> Crystal {
 /// cells and crystals always agree on the selection.
 #[cfg(all(test, feature = "g3-tests"))]
 pub(crate) const MAX_CONFIGURED_SPIKES: usize =
-    horizon_world::worldgen::end_spike::BEDROCK_MAX_CONFIGURED_SPIKES;
+    velors_world::worldgen::end_spike::BEDROCK_MAX_CONFIGURED_SPIKES;
 
 /// Vendored `EndSpikeFeature::place` spike selection
 /// (lines 130-134): a non-empty decode-time configured
@@ -426,7 +426,7 @@ pub(crate) fn spikes_for_configured(
     configured: &[EndSpike],
     seed: i64,
 ) -> Vec<EndSpike> {
-    horizon_world::worldgen::end_spike::
+    velors_world::worldgen::end_spike::
         bedrock_spikes_for_configured(configured, seed)
 }
 
@@ -443,18 +443,18 @@ pub(crate) fn crystals_for_configured(
     configured: &[EndSpike],
     seed: i64,
 ) -> Vec<Crystal> {
-    horizon_world::worldgen::end_spike::
+    velors_world::worldgen::end_spike::
         bedrock_crystals_for_configured(configured, seed)
 }
 
-/// All ten pillar crystals for a world seed, in Horizon's ring
+/// All ten pillar crystals for a world seed, in Velors's ring
 /// order — consumed by `server::spawn_end_pillar_crystals`
 /// (existing-crystal skip and on-pillar removal both key on
 /// [`Crystal::cell`]). Vendored `place`'s empty-list
 /// fallback, called directly (pass 14: the configured
 /// form is test-only, no datapack sink exists).
 pub fn crystals_for_seed(seed: i64) -> Vec<Crystal> {
-    horizon_world::worldgen::end_spike::bedrock_crystals_for_seed(seed)
+    velors_world::worldgen::end_spike::bedrock_crystals_for_seed(seed)
 }
 
 /// Vendored `EndSpikeFeature::place` chunk gate (lines 135-139):
@@ -463,7 +463,7 @@ pub fn crystals_for_seed(seed: i64) -> Vec<Crystal> {
 /// the whole-island builders use [`cells_for_seed`] directly.
 #[cfg(all(test, feature = "g3-tests"))]
 pub(crate) fn in_origin_chunk(spike: &EndSpike, origin_x: i32, origin_z: i32) -> bool {
-    horizon_world::worldgen::end_spike::
+    velors_world::worldgen::end_spike::
         bedrock_in_origin_chunk(spike, origin_x, origin_z)
 }
 
@@ -503,7 +503,7 @@ pub(crate) fn in_origin_chunk(spike: &EndSpike, origin_x: i32, origin_z: i32) ->
 /// and both wiring sites (`min_y = 0`) are unaffected.
 #[cfg(all(test, feature = "g3-tests"))]
 pub(crate) fn cells(spike: &EndSpike, min_y: i32) -> Vec<Cell> {
-    horizon_world::worldgen::end_spike::bedrock_cells(spike, min_y)
+    velors_world::worldgen::end_spike::bedrock_cells(spike, min_y)
 }
 
 /// Block cells for the `spikes_for_configured`
@@ -526,11 +526,11 @@ pub(crate) fn cells_for_configured(
     seed: i64,
     min_y: i32,
 ) -> Vec<Cell> {
-    horizon_world::worldgen::end_spike::
+    velors_world::worldgen::end_spike::
         bedrock_cells_for_configured(configured, seed, min_y)
 }
 
-/// Block cells for all ten spikes of a world seed, in Horizon's
+/// Block cells for all ten spikes of a world seed, in Velors's
 /// ring order — consumed by `dimensions::
 /// build_end_main_island_for_fight` and
 /// `server::regenerate_end_pillars`. `min_y` is the Bedrock End
@@ -538,7 +538,7 @@ pub(crate) fn cells_for_configured(
 /// empty-list fallback, called directly (pass 14: the
 /// configured form is test-only, no datapack sink).
 pub fn cells_for_seed(seed: i64, min_y: i32) -> Vec<Cell> {
-    horizon_world::worldgen::end_spike::bedrock_cells_for_seed(seed, min_y)
+    velors_world::worldgen::end_spike::bedrock_cells_for_seed(seed, min_y)
 }
 
 #[cfg(all(test, feature = "g3-tests"))]
@@ -546,10 +546,10 @@ mod tests {
     use super::*;
 
     // Same pins as the vendored test
-    // (`crates/horizon-world/src/worldgen/end_spike.rs:233-242`),
-    // proving the wrapper really reaches Horizon's layout.
+    // (`crates/velors-world/src/worldgen/end_spike.rs:233-242`),
+    // proving the wrapper really reaches Velors's layout.
     #[test]
-    fn layout_is_horizons_seed_shuffle() {
+    fn layout_is_velorss_seed_shuffle() {
         let spikes = spikes_for_seed(0);
         assert_eq!(spikes.len(), 10);
         let mut heights: Vec<i32> = spikes.iter().map(|s| s.height).collect();

@@ -1,16 +1,16 @@
 //! live48 lane: small speleothems (`minecraft:speleothem`).
 //!
 //! Vendored source (read, not copied):
-//! `crates/horizon-world/src/worldgen/speleothem.rs` (210
+//! `crates/velors-world/src/worldgen/speleothem.rs` (210
 //! lines: `SpeleothemFeature::from_json` /
 //! `SpeleothemFeature::place`, both `pub`, module declared
 //! `pub mod speleothem;` at
-//! `crates/horizon-world/src/worldgen.rs:76`). Horizon's own
+//! `crates/velors-world/src/worldgen.rs:76`). Velors's own
 //! code makes every decision: ceiling/floor support from
 //! `base_block` or `replaceable_blocks` (both together rolls
 //! direction, neither places nothing and draws no RNG), the
 //! base patch (`base_at` converts only replaceable cells to
-//! the base block, spreading to the four horizontal
+//! the base block, spreading to the four velorstal
 //! neighbours of the support cell and then radius-2/radius-3
 //! random-direction walks), the taller roll (only into an
 //! empty-or-water cell, frustum then tip), and the
@@ -19,8 +19,8 @@
 //! registry so the configured feature decodes, a
 //! `FeatureWorld + PlacementContext` that classifies caller
 //! terrain as air / water / base / replaceable / other,
-//! overlays Horizon's own writes so later reads in the same
-//! placement see them, and records every write in Horizon
+//! overlays Velors's own writes so later reads in the same
+//! placement see them, and records every write in Velors
 //! order as Bedrock names/states. Nothing here stamps a
 //! chunk, rolls placement attempts, or picks a biome; the
 //! caller owns all three.
@@ -37,7 +37,7 @@
 //! below-sea cells `Water`), calls `place_speleothem`
 //! at `src/worldgen.rs:5155` with
 //! `SpeleothemConfig::default()`, and stamps every write
-//! in Horizon order via `put_states` with
+//! in Velors order via `put_states` with
 //! `bedrock_name()`/`bedrock_states()` at
 //! `src/worldgen.rs:5165`. It is reached only from the
 //! dripstone-caves branch at `src/worldgen.rs:6665`,
@@ -53,7 +53,7 @@
 //! default()` is the vendored decode default (taller
 //! 0.2, directional spread 0.7, radius2 0.5, radius3
 //! 0.5; counterpart chances at
-//! `crates/horizon-world/src/worldgen/speleothem.rs:81`).
+//! `crates/velors-world/src/worldgen/speleothem.rs:81`).
 //! So the worldgen body is live and output-affecting,
 //! but NOT fully live / vanilla: the shared-file gaps
 //! below remain, and no BDS count diff or phone test
@@ -66,12 +66,12 @@
 //!    the chunk join the candidate positions
 //!    (`src/worldgen.rs:6529`), the loop gate admits
 //!    them via `water_origin` (`:6560`, lush puts stay
-//!    air-only), so Horizon's waterlogged variants are
+//!    air-only), so Velors's waterlogged variants are
 //!    reachable in production.
 //! 2. CLOSED (verified 2026-12-16): cross-boundary
 //!    writes are not dropped -- underground bounds carry
 //!    a 16-cell margin (`src/worldgen.rs:6338`), origins
-//!    are in-chunk and Horizon writes reach origin +-3,
+//!    are in-chunk and Velors writes reach origin +-3,
 //!    and `chunk_overlay` merges the neighbourhood, so
 //!    spill stamps land in the neighbour overlay.
 //! 3. Classifier snapshot limits: density-solid terrain
@@ -91,7 +91,7 @@
 //! 5. CLOSED: level behaviour (growth, fluid transfer to
 //!    cauldrons/mud, cauldron drip fill) is owned by the
 //!    Bedrock boundary in vendored
-//!    `crates/horizon-world/src/level/speleothem.rs`
+//!    `crates/velors-world/src/level/speleothem.rs`
 //!    (`bedrock_speleothem_random_tick` /
 //!    `bedrock_cauldron_drip_tick`, re-exported below as
 //!    `speleothem_level_*`); `block_tick.rs` only adapts
@@ -102,17 +102,17 @@
 //!    state, drip-through shape collapsed). BDS/phone
 //!    proof still owed.
 use crate::registry::StateValue;
-use horizon_core::random::RandomSource;
-use horizon_world::registry::BlockStateId;
-use horizon_world::worldgen::placement::{
+use velors_core::random::RandomSource;
+use velors_world::registry::BlockStateId;
+use velors_world::worldgen::placement::{
     PlacementContext, PlacementQueryError,
 };
-use horizon_world::worldgen::speleothem::SpeleothemFeature;
+use velors_world::worldgen::speleothem::SpeleothemFeature;
 use std::collections::{BTreeSet, HashMap};
 use std::fmt;
 
 /// The four `minecraft:speleothem` chances, named as in the
-/// configured-feature JSON Horizon decodes. Each must be in
+/// configured-feature JSON Velors decodes. Each must be in
 /// `0.0..=1.0` (vendored validation also rejects `-0.0`);
 /// invalid values error before any RNG draw or cell read.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -125,7 +125,7 @@ pub struct SpeleothemConfig {
 
 impl Default for SpeleothemConfig {
     /// The vendored decode defaults
-    /// (`crates/horizon-world/src/worldgen/
+    /// (`crates/velors-world/src/worldgen/
     /// speleothem.rs:81`):
     /// taller 0.2, directional spread 0.7, radius2 0.5,
     /// radius3 0.5.
@@ -178,7 +178,7 @@ impl SpeleothemConfig {
 pub use super::dripstone::REPLACEABLE_BLOCKS;
 
 /// Caller terrain classification for one cell, in the terms
-/// Horizon's `place` reads: support is `Base` or
+/// Velors's `place` reads: support is `Base` or
 /// `Replaceable` (only `Replaceable` is converted to the
 /// base block), the tall cell must be `Air` or `Water`, and
 /// `Water` also drives the waterlogged pointed variant.
@@ -191,8 +191,8 @@ pub enum SpeleothemCell {
     /// In the configured `replaceable_blocks` set.
     Replaceable,
     /// Anything else: not support, not empty, never written
-    /// over except by a pointed cell Horizon places blindly
-    /// at the origin (Horizon does not test the origin).
+    /// over except by a pointed cell Velors places blindly
+    /// at the origin (Velors does not test the origin).
     Other,
 }
 
@@ -202,9 +202,9 @@ impl SpeleothemCell {
     /// (`stone`) or prefixed (`minecraft:stone`). Lava,
     /// existing pointed dripstone and every unlisted block
     /// are `Other` — not support, not empty — exactly as
-    /// Horizon's base/replaceable/empty-or-water sets see
+    /// Velors's base/replaceable/empty-or-water sets see
     /// them. Out-of-bounds cells must arrive as some
-    /// non-air name, never `None`, or Horizon would treat
+    /// non-air name, never `None`, or Velors would treat
     /// them as empty cave air.
     pub fn from_bedrock_name(name: Option<&str>) -> Self {
         let Some(name) = name else {
@@ -222,7 +222,7 @@ impl SpeleothemCell {
     }
 
     /// Whether a caller may attempt a placement at an
-    /// origin classified as this cell. Horizon never
+    /// origin classified as this cell. Velors never
     /// tests the origin and overwrites a solid one
     /// blindly, so attempts belong only on air or water;
     /// gating on air alone (the current production loop)
@@ -257,7 +257,7 @@ impl SpeleothemDirection {
     }
 }
 
-/// Pointed thickness this feature writes. Horizon
+/// Pointed thickness this feature writes. Velors
 /// `speleothem` only ever writes tip (single, or the far
 /// cell of a tall pair) and frustum (the near cell of a
 /// tall pair); base/middle/tip_merge belong to the cluster
@@ -279,7 +279,7 @@ impl SpeleothemThickness {
     }
 }
 
-/// What Horizon wrote at one cell.
+/// What Velors wrote at one cell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SpeleothemWriteKind {
     /// Base block (`minecraft:dripstone_block`), converted
@@ -332,7 +332,7 @@ impl SpeleothemWriteKind {
     }
 }
 
-/// One Horizon write, in placement order. Stamp in order;
+/// One Velors write, in placement order. Stamp in order;
 /// later writes to the same cell win.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SpeleothemWrite {
@@ -340,7 +340,7 @@ pub struct SpeleothemWrite {
     pub kind: SpeleothemWriteKind,
 }
 
-/// Result of one Horizon placement: Horizon's own success
+/// Result of one Velors placement: Velors's own success
 /// flag (false only when neither ceiling nor floor is
 /// support, in which case nothing was drawn or written)
 /// plus every write it made, in order.
@@ -369,7 +369,7 @@ impl SpeleothemOutcome {
     /// Writes outside an x/z rectangle
     /// (`min_x <= x < max_x`, `min_z <= z < max_z`, the
     /// chunk-bounds shape `put_states` clips to), in
-    /// placement order. Horizon writes reach origin +-3,
+    /// placement order. Velors writes reach origin +-3,
     /// so a caller stamping into one chunk must route
     /// these to the neighbour chunk instead of letting
     /// the clip drop them silently.
@@ -396,7 +396,7 @@ impl SpeleothemOutcome {
 
 /// Wrapper failures. Invalid input is rejected before any
 /// RNG draw or cell read; decode/place failures can only
-/// come from the synthetic registry or Horizon's own
+/// come from the synthetic registry or Velors's own
 /// invalid-state path, never from caller terrain.
 #[derive(Clone, Debug, PartialEq)]
 pub enum SpeleothemError {
@@ -476,7 +476,7 @@ fn write_kind(state: BlockStateId) -> Option<SpeleothemWriteKind> {
     })
 }
 
-/// The synthetic Java registry Horizon decodes against:
+/// The synthetic Java registry Velors decodes against:
 /// the three airs and water the bindings require, the base
 /// and pointed blocks, and one sentinel each for
 /// replaceable (`minecraft:stone`, named in the configured
@@ -484,9 +484,9 @@ fn write_kind(state: BlockStateId) -> Option<SpeleothemWriteKind> {
 /// carries only the tip/frustum states this feature can
 /// write, in the layout `write_kind` decodes.
 fn synthetic_registry(
-) -> Result<horizon_world::registry::BlockRegistry, SpeleothemError>
+) -> Result<velors_world::registry::BlockRegistry, SpeleothemError>
 {
-    use horizon_core::nbt::Tag;
+    use velors_core::nbt::Tag;
     let mut states: Vec<Tag> = Vec::new();
     let mut defaults: Vec<(&'static str, Tag)> = Vec::new();
     let push = |states: &mut Vec<Tag>,
@@ -548,11 +548,11 @@ fn synthetic_registry(
             }
         }
     }
-    horizon_world::registry::BlockRegistry::from_nbt(
+    velors_world::registry::BlockRegistry::from_nbt(
         &Tag::compound([
             (
                 "DataVersion",
-                Tag::Int(horizon_world::DATA_VERSION),
+                Tag::Int(velors_world::DATA_VERSION),
             ),
             ("states", Tag::List(states)),
             ("defaults", Tag::compound(defaults)),
@@ -569,7 +569,7 @@ fn synthetic_registry(
 const MAX_CACHED_FEATURES: usize = 16;
 
 thread_local! {
-    /// Decoded Horizon features, cached per thread by the
+    /// Decoded Velors features, cached per thread by the
     /// exact chance bits (bindings/registry are rebuilt
     /// only on a cache miss), at most
     /// `MAX_CACHED_FEATURES` entries. No locking, no
@@ -594,7 +594,7 @@ fn speleothem_feature(
             return Ok(feature.clone());
         }
         let registry = synthetic_registry()?;
-        let bindings = horizon_world::worldgen::block_feature::
+        let bindings = velors_world::worldgen::block_feature::
             FeatureBlockBindings::new(
                 &registry,
                 BTreeSet::new(),
@@ -631,7 +631,7 @@ fn speleothem_feature(
     })
 }
 
-/// Virtual world over caller classification. Horizon's
+/// Virtual world over caller classification. Velors's
 /// writes overlay the classification, so support, spread
 /// and tall reads later in the same placement see the base
 /// patch it just wrote, exactly as a real world would.
@@ -656,7 +656,7 @@ impl<F: FnMut(i32, i32, i32) -> SpeleothemCell>
 }
 
 impl<F: FnMut(i32, i32, i32) -> SpeleothemCell>
-    horizon_world::worldgen::feature::FeatureWorld
+    velors_world::worldgen::feature::FeatureWorld
     for SpeleothemWorld<F>
 {
     type Error = std::convert::Infallible;
@@ -680,7 +680,7 @@ impl<F: FnMut(i32, i32, i32) -> SpeleothemCell>
                 pos: position,
                 kind,
             }),
-            // Horizon only writes the base and pointed
+            // Velors only writes the base and pointed
             // states of the synthetic registry; anything
             // else is a wrapper bug, reported by the caller
             // entry point instead of silently dropped.
@@ -695,12 +695,12 @@ impl<F: FnMut(i32, i32, i32) -> SpeleothemCell>
 {
     fn generation(
         &self,
-    ) -> horizon_world::worldgen::anchor::WorldGenerationContext
+    ) -> velors_world::worldgen::anchor::WorldGenerationContext
     {
         // Sea level is never queried by this feature; the
         // vanilla overworld datum keeps the context honest
         // for any future query that reads it.
-        horizon_world::worldgen::anchor::
+        velors_world::worldgen::anchor::
             WorldGenerationContext::from_inclusive_bounds(
                 self.min_y,
                 self.max_y,
@@ -722,7 +722,7 @@ impl<F: FnMut(i32, i32, i32) -> SpeleothemCell>
 
     fn height(
         &mut self,
-        _kind: horizon_world::heightmap::HeightmapType,
+        _kind: velors_world::heightmap::HeightmapType,
         _x: i32,
         _z: i32,
     ) -> Result<i32, PlacementQueryError> {
@@ -752,11 +752,11 @@ impl<F: FnMut(i32, i32, i32) -> SpeleothemCell>
     }
 }
 
-/// Place one small speleothem with Horizon's own
+/// Place one small speleothem with Velors's own
 /// `SpeleothemFeature::place`, draw-for-draw on the
 /// caller's stream. `origin` is the pointed cell and the
 /// caller must attempt only where it is `Air` or `Water`
-/// (Horizon never tests it and overwrites a solid origin
+/// (Velors never tests it and overwrites a solid origin
 /// blindly); support is read at `origin ± 1` vertically
 /// and every read/write stays in the origin ± 3 bounding
 /// box (radius walks step vertically too), so `classify`
@@ -764,9 +764,9 @@ impl<F: FnMut(i32, i32, i32) -> SpeleothemCell>
 /// (out-of-bounds cells as `Other`). `placed == true`
 /// guarantees at least one pointed write.
 /// `min_y`/`max_y` are the dimension build height handed
-/// to Horizon's placement context; Horizon itself does not
+/// to Velors's placement context; Velors itself does not
 /// clip writes to them, so the caller still clips at stamp
-/// time. Coordinates follow Horizon's Java wrapping
+/// time. Coordinates follow Velors's Java wrapping
 /// offsets, so an origin at an `i32` extreme wraps the
 /// neighbourhood reads instead of panicking — real callers
 /// pass in-world origins, and `classify` must still answer
@@ -809,7 +809,7 @@ where
         .map_err(|e| SpeleothemError::Place(e.to_string()))?;
     if world.unknown_write {
         return Err(SpeleothemError::Place(
-            "horizon wrote a state outside the synthetic \
+            "velors wrote a state outside the synthetic \
              speleothem registry"
                 .into(),
         ));
@@ -821,11 +821,11 @@ where
 }
 
 // Level behaviour (growth + fluid transfer) is owned by the
-// Horizon copy's Bedrock boundary in
-// `crates/horizon-world/src/level/speleothem.rs`
+// Velors copy's Bedrock boundary in
+// `crates/velors-world/src/level/speleothem.rs`
 // (`bedrock_speleothem_random_tick` / `bedrock_cauldron_drip_tick`);
 // this file only re-exports it under the live48 names.
-pub use horizon_world::level::{
+pub use velors_world::level::{
     bedrock_cauldron_drip_tick as speleothem_level_cauldron_tick,
     bedrock_speleothem_random_tick as speleothem_level_random_tick,
     BedrockDripFluid as LevelDripFluid,
@@ -838,7 +838,7 @@ pub use horizon_world::level::{
 mod level_tests {
     use super::*;
     use std::collections::HashMap;
-    use horizon_core::position::BlockPos;
+    use velors_core::position::BlockPos;
 
     fn pointed(hanging: bool, thickness: &str)
         -> LevelSpeleothemCell
@@ -958,7 +958,7 @@ mod level_tests {
 #[cfg(all(test, feature = "g5-tests"))]
 mod tests {
     use super::*;
-    use horizon_core::random::LegacyRandom;
+    use velors_core::random::LegacyRandom;
     use std::cell::Cell;
 
     fn no_spread(taller: f32) -> SpeleothemConfig {
@@ -1259,7 +1259,7 @@ mod tests {
         )
         .unwrap();
         assert!(outcome.placed);
-        // Support cell plus its four horizontal neighbours
+        // Support cell plus its four velorstal neighbours
         // are converted before any radius walk; the walks
         // may convert more, and may reach the origin, but
         // the pointed tip is the final write there.
@@ -1457,7 +1457,7 @@ mod tests {
 
     #[test]
     fn origin_cell_is_overwritten_blindly() {
-        // Horizon never tests the origin: a solid origin is
+        // Velors never tests the origin: a solid origin is
         // replaced by the tip, a water origin makes it
         // waterlogged. Callers gate attempts on air.
         for (origin, waterlogged) in [
@@ -1491,7 +1491,7 @@ mod tests {
     }
 
     #[test]
-    fn directional_spread_order_is_horizon_order() {
+    fn directional_spread_order_is_velors_order() {
         let mut rng = LegacyRandom::new(7);
         let config = SpeleothemConfig {
             chance_of_taller_generation: 0.0,
@@ -1615,7 +1615,7 @@ mod tests {
                 Replaceable
             );
         }
-        // Not support and not empty in Horizon's sets.
+        // Not support and not empty in Velors's sets.
         for name in [
             "lava",
             "flowing_lava",
@@ -1691,7 +1691,7 @@ mod tests {
     #[test]
     fn degenerate_bounds_and_extreme_origin() {
         // min_y == max_y is a one-high dimension, not an
-        // error; Horizon does not clip to it.
+        // error; Velors does not clip to it.
         let mut rng = LegacyRandom::new(7);
         let outcome = place_speleothem(
             [0, 40, 0],
@@ -1710,7 +1710,7 @@ mod tests {
         .unwrap();
         assert!(outcome.placed);
         // Origin at the i32 edge: neighbourhood reads wrap
-        // (Horizon offsets), nothing panics.
+        // (Velors offsets), nothing panics.
         let mut rng = LegacyRandom::new(7);
         let outcome = place_speleothem(
             [i32::MAX, 40, 0],
@@ -1946,7 +1946,7 @@ mod tests {
 
     #[test]
     fn edge_chances_decode_through_json() {
-        // Chances reach Horizon as JSON numbers formatted
+        // Chances reach Velors as JSON numbers formatted
         // from f32: the 0.0/1.0 ends, a subnormal-scale
         // value and a near-1 value must all decode, not
         // error or silently clamp.

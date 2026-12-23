@@ -1,10 +1,10 @@
 //! live48 lane: `minecraft:root_system` (rooted azalea tree)
-//! wrapper over vendored Horizon. LIVE in generation
+//! wrapper over vendored Velors. LIVE in generation
 //! (pass8 re-grep 2026-12-16, superseding the pass4-7
 //! 0-caller state): production caller is
 //! `features::decoration_rooted_azalea_attempts`, which
 //! validates the preset JSON before placement draws,
-//! calls [`horizon_rooted_azalea_cells`], discards
+//! calls [`velors_rooted_azalea_cells`], discards
 //! non-[`rooted_azalea_stampable`] outcomes whole, and
 //! preflights/converts final cells via
 //! [`rooted_azalea_bedrock_name`] /
@@ -147,23 +147,23 @@
 //! Pass6 also ran no cargo.
 //!
 //! Vendored source read first:
-//! `crates/horizon-world/src/worldgen/root_system.rs`
+//! `crates/velors-world/src/worldgen/root_system.rs`
 //! (230 lines, `RootSystemFeature`: nested tree on a
 //! rooted-dirt column, hanging roots below the origin).
 //! Its `decode` (line 45) and `place` (line 91) are both
 //! `pub(crate)`, so `src/` cannot call them directly —
 //! grep proof: `grep -n "pub(crate) fn decode\|
-//! pub(crate) fn place" crates/horizon-world/src/
+//! pub(crate) fn place" crates/velors-world/src/
 //! worldgen/root_system.rs` -> lines 45 and 91. The real
 //! public API is the configured-feature dispatcher:
-//! `horizon_world::worldgen::feature_graph::
+//! `velors_world::worldgen::feature_graph::
 //! FeatureDefinition::from_json_with_blocks` + `place`,
 //! whose `"minecraft:root_system"` arm builds
 //! `FeatureDefinition::RootSystem(Box<RootSystemFeature>)`
 //! and whose `place` reaches `RootSystemFeature::place`
 //! with the nested placed-feature placer. That dispatcher
 //! is already wrapped, Bedrock-shaped, by
-//! `crate::features::horizon_configured_feature_cells`
+//! `crate::features::velors_configured_feature_cells`
 //! (synthetic vegetation palette registry + name-reading
 //! `FeatureWorld`/`PlacementContext` adapter + Bedrock
 //! cells out; decoded features cached per thread by
@@ -173,7 +173,7 @@
 //! JSON -> that dispatcher. No placement logic is
 //! reimplemented here; column scan, level test, rooted-
 //! dirt attempts and hanging-root survival/sturdy checks
-//! are Horizon's own.
+//! are Velors's own.
 //!
 //! JSON shape is the vendored decoder's, not the current
 //! datapack's: flat fields at top level (no `"config"`
@@ -182,7 +182,7 @@
 //! (the shape every `features.rs` preset emits), and the
 //! nested tree as an inline placed feature
 //! `{"feature": <azalea tree JSON>, "placement": []}`
-//! reusing `features::horizon_tree_feature_json("azalea")`
+//! reusing `features::velors_tree_feature_json("azalea")`
 //! (bending trunk, weighted azalea/flowering leaves,
 //! rooted-dirt below-trunk provider) instead of naming
 //! the datapack id `minecraft:azalea_tree`, which the
@@ -235,7 +235,7 @@
 //!   file; (2) `veg_bindings` hands that table to
 //!   `FeatureBlockBindings::with_tags`, and vendored
 //!   `predicate_block_set`
-//!   (`crates/horizon-world/src/worldgen/
+//!   (`crates/velors-world/src/worldgen/
 //!   block_feature.rs:372`) resolves a `"#…"` string
 //!   by table lookup, else
 //!   `DecodeError::Registry("unknown predicate block
@@ -307,7 +307,7 @@
 //!   existing moss/clay decoration loop.
 //! - `origin` is an air cell in the lush cave below the
 //!   surface, in the same x/z column as the intended
-//!   tree. Horizon scans upward at most
+//!   tree. Velors scans upward at most
 //!   `root_column_max_height` cells (100 in the preset)
 //!   for a candidate that is air/replaceable-by-trees
 //!   with an `azalea_grows_on` cell below (pass13) and
@@ -318,10 +318,10 @@
 //!   not an error.
 //! - `block` is a consistent snapshot, not a live world
 //!   that changes during the call: terrain plus every
-//!   prior feature write the caller intends Horizon to
+//!   prior feature write the caller intends Velors to
 //!   see. It must answer the full origin column (the
 //!   adapter derives the WorldSurface heightmap by
-//!   scanning it) and the neighbourhood Horizon reads
+//!   scanning it) and the neighbourhood Velors reads
 //!   for the root column, hanging roots, and azalea
 //!   canopy, including neighbouring chunks. Unknown or
 //!   unloaded cells must not masquerade as air (`None`)
@@ -355,7 +355,7 @@
 //!   Stamp only when [`rooted_azalea_stampable`] is
 //!   true; otherwise discard every cell.
 //! - Stamp `out.cells` in returned order (later writes
-//!   win, as in Horizon), routing cells that cross a
+//!   win, as in Velors), routing cells that cross a
 //!   chunk border to their owning chunk; silently
 //!   clipping at the origin chunk truncates the tree,
 //!   roots, or hanging roots. Preflight every cell with
@@ -371,7 +371,7 @@
 //! are the caller's, per the contract above):
 //!    ```ignore
 //!    let out = crate::live48::root_system::
-//!        horizon_rooted_azalea_cells(
+//!        velors_rooted_azalea_cells(
 //!            (x, cave_y, z), &mut rng,
 //!            |x, y, z| snapshot_name(x, y, z))?;
 //!    if crate::live48::root_system::
@@ -386,10 +386,10 @@
 //! roots either. Bounds: this wrapper uses the plain
 //! dispatcher entry, which fixes overworld
 //! `min_y=-64, max_y=319, sea_level=63, world_seed=0`
-//! (`features.rs` `horizon_configured_feature_cells`);
+//! (`features.rs` `velors_configured_feature_cells`);
 //! origin and column must lie in that range — a
 //! nether/end caller needs a new wrapper over
-//! `horizon_configured_feature_cells_in`, not this one.
+//! `velors_configured_feature_cells_in`, not this one.
 //!
 //! Delete-local: nothing. There is no local
 //! root-system equivalent; the live caller (header)
@@ -401,13 +401,13 @@
 //! `features.rs` (decode depends on them).
 
 use crate::features::{
-    horizon_configured_feature_cells, horizon_tree_feature_json,
-    HorizonFeatureOutcome, LegacyRandom,
+    velors_configured_feature_cells, velors_tree_feature_json,
+    VelorsFeatureOutcome, LegacyRandom,
 };
 
 /// Root-system config, field-for-field the vendored
 /// decoder's ints (`root_system.rs` decode ranges are
-/// enforced by [`horizon_root_system_feature_json`]
+/// enforced by [`velors_root_system_feature_json`]
 /// before any JSON is built, so an invalid config
 /// errors without consuming RNG).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -541,7 +541,7 @@ fn check(name: &str, value: i32, low: i32, high: i32)
 /// ground patch); anything else is preset drift and
 /// errors instead of silently keeping the grass.
 fn azalea_tree_json() -> Result<String, String> {
-    let tree = horizon_tree_feature_json("azalea")
+    let tree = velors_tree_feature_json("azalea")
         .ok_or_else(|| "azalea tree preset missing".to_string())?;
     replace_below_trunk_provider(&tree)
 }
@@ -639,8 +639,8 @@ fn replace_below_trunk_provider(tree: &str)
 /// subset at offset [0,-1,0])`.
 /// Ranges mirror `RootSystemFeature::decode` exactly;
 /// out-of-range values error here instead of failing
-/// Horizon's decode later.
-pub fn horizon_root_system_feature_json(
+/// Velors's decode later.
+pub fn velors_root_system_feature_json(
     cfg: &RootSystemConfig,
 ) -> Result<String, String> {
     check("required_vertical_space_for_tree",
@@ -711,7 +711,7 @@ pub fn horizon_root_system_feature_json(
     ))
 }
 
-/// Place ONE root-system attempt (Horizon
+/// Place ONE root-system attempt (Velors
 /// `RootSystemFeature` via the configured-feature
 /// dispatcher) at `origin`, the air cell in the cave
 /// the column rises from. The caller owns biome,
@@ -722,20 +722,20 @@ pub fn horizon_root_system_feature_json(
 /// Java/palette name, `None` = true air only; it must
 /// answer the full origin column and the surrounding
 /// root/canopy neighbourhood, not just an overlay or
-/// the origin chunk. Returns Horizon's placed flag
+/// the origin chunk. Returns Velors's placed flag
 /// (true for any air origin, even with zero cells —
 /// header) plus every write in order; stamp only if
 /// [`rooted_azalea_stampable`] holds, and stamp nothing
 /// on `Err`. LIVE via
 /// `features::decoration_rooted_azalea_attempts`.
-pub fn horizon_root_system_cells(
+pub fn velors_root_system_cells(
     cfg: &RootSystemConfig,
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
-) -> Result<HorizonFeatureOutcome, String> {
-    let json = horizon_root_system_feature_json(cfg)?;
-    horizon_configured_feature_cells(&json, origin, rng, block)
+) -> Result<VelorsFeatureOutcome, String> {
+    let json = velors_root_system_feature_json(cfg)?;
+    velors_configured_feature_cells(&json, origin, rng, block)
 }
 
 /// Vanilla rooted-azalea preset (pass13-verified):
@@ -746,15 +746,15 @@ pub fn horizon_root_system_cells(
 /// cave attempt; caller contract in the module header.
 /// LIVE via `features::decoration_rooted_azalea_attempts`
 /// <- worldgen `place_cave_vegetation_attempts`.
-pub fn horizon_rooted_azalea_cells(
+pub fn velors_rooted_azalea_cells(
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
-) -> Result<HorizonFeatureOutcome, String> {
-    horizon_root_system_cells(&ROOTED_AZALEA, origin, rng, block)
+) -> Result<VelorsFeatureOutcome, String> {
+    velors_root_system_cells(&ROOTED_AZALEA, origin, rng, block)
 }
 
-/// Whether an outcome may be stamped: Horizon reported
+/// Whether an outcome may be stamped: Velors reported
 /// placement AND the final cells prove a connected
 /// azalea tree actually placed — a final `rooted_dirt`
 /// directly below a final `oak_log` (the simple
@@ -772,7 +772,7 @@ pub fn horizon_rooted_azalea_cells(
 /// including no-tree scans with zero cells (module
 /// header contract).
 pub fn rooted_azalea_stampable(
-    outcome: &HorizonFeatureOutcome,
+    outcome: &VelorsFeatureOutcome,
 ) -> bool {
     if !outcome.placed {
         return false;
@@ -865,7 +865,7 @@ mod tests {
     use super::*;
 
     /// Cave air below y=40, stone column 40..=62, grass
-    /// surface at 63, air above: the column Horizon
+    /// surface at 63, air above: the column Velors
     /// scans up from the origin to the grass.
     fn cave_under_grass(_x: i32, y: i32, _z: i32)
         -> Option<&'static str>
@@ -883,7 +883,7 @@ mod tests {
 
     #[test]
     fn json_is_flat_decoder_shape_with_nested_azalea() {
-        let json = horizon_root_system_feature_json(&ROOTED_AZALEA)
+        let json = velors_root_system_feature_json(&ROOTED_AZALEA)
             .expect("vanilla config valid");
         assert!(json.starts_with(
             "{\"type\":\"minecraft:root_system\""), "{json}");
@@ -930,7 +930,7 @@ mod tests {
             RootSystemConfig {
                 level_test_distance: 17, ..ROOTED_AZALEA },
         ] {
-            assert!(horizon_root_system_cells(
+            assert!(velors_root_system_cells(
                 &bad, (8, 39, 8), &mut rng, cave_under_grass)
                 .is_err(), "{bad:?}");
         }
@@ -941,7 +941,7 @@ mod tests {
     #[test]
     fn rooted_azalea_places_column_tree_and_hanging_roots() {
         let mut rng = LegacyRandom::new(42);
-        let out = horizon_rooted_azalea_cells(
+        let out = velors_rooted_azalea_cells(
             (8, 39, 8), &mut rng, cave_under_grass)
             .expect("root system decodes and places");
         assert!(out.placed, "{out:?}");
@@ -976,7 +976,7 @@ mod tests {
             .all(|c| (c.pos.1 - 39).abs() <= 1), "{out:?}");
         // Deterministic per stream, like the tree preset.
         let mut again_rng = LegacyRandom::new(42);
-        let again = horizon_rooted_azalea_cells(
+        let again = velors_rooted_azalea_cells(
             (8, 39, 8), &mut again_rng, cave_under_grass)
             .expect("second run");
         assert_eq!(out.cells, again.cells);
@@ -985,10 +985,10 @@ mod tests {
 
     #[test]
     fn placed_flag_is_not_tree_success() {
-        // Origin inside stone: Horizon returns placed =
+        // Origin inside stone: Velors returns placed =
         // false before any write.
         let mut rng = LegacyRandom::new(1);
-        let out = horizon_rooted_azalea_cells(
+        let out = velors_rooted_azalea_cells(
             (8, 50, 8), &mut rng, cave_under_grass)
             .expect("decode ok");
         assert!(!out.placed && out.cells.is_empty(), "{out:?}");
@@ -1008,7 +1008,7 @@ mod tests {
             }
         };
         let mut rng = LegacyRandom::new(1);
-        let out = horizon_rooted_azalea_cells(
+        let out = velors_rooted_azalea_cells(
             (8, 39, 8), &mut rng, stone_surface)
             .expect("decode ok");
         assert!(out.placed, "{out:?}");
@@ -1026,7 +1026,7 @@ mod tests {
         assert!(!AZALEA_GROWS_ON_PALETTE_SUBSET.iter()
             .any(|n| n.contains("terracotta")
                  || *n == "suspicious_sand"));
-        let json = horizon_root_system_feature_json(&ROOTED_AZALEA)
+        let json = velors_root_system_feature_json(&ROOTED_AZALEA)
             .expect("vanilla config valid");
         // Tag form only for the bound replaceable tag;
         // unbound azalea tags never emitted.
@@ -1051,7 +1051,7 @@ mod tests {
                 None
             }
         };
-        let out = horizon_rooted_azalea_cells(
+        let out = velors_rooted_azalea_cells(
             (8, 39, 8), &mut LegacyRandom::new(42),
             cave_under_dirt).expect("decode ok");
         assert!(rooted_azalea_stampable(&out), "{out:?}");
@@ -1079,7 +1079,7 @@ mod tests {
                 None
             }
         };
-        let out = horizon_rooted_azalea_cells(
+        let out = velors_rooted_azalea_cells(
             (8, 39, 8), &mut LegacyRandom::new(42),
             blocked_base).expect("decode ok");
         assert!(out.placed, "{out:?}");
@@ -1102,7 +1102,7 @@ mod tests {
                 None
             }
         };
-        let out = horizon_rooted_azalea_cells(
+        let out = velors_rooted_azalea_cells(
             (8, 39, 8), &mut LegacyRandom::new(42),
             replaceable_base).expect("decode ok");
         assert!(rooted_azalea_stampable(&out), "{out:?}");
@@ -1156,7 +1156,7 @@ mod tests {
         // endangers any other unknown caller block).
         assert!(!AZALEA_ROOT_REPLACEABLE_APPROXIMATION.iter()
             .any(|n| n.contains("terracotta")));
-        let json = horizon_root_system_feature_json(&ROOTED_AZALEA)
+        let json = velors_root_system_feature_json(&ROOTED_AZALEA)
             .expect("vanilla config valid");
         assert!(!json.contains(AZALEA_ROOT_REPLACEABLE_TAG),
                 "unbound tag emitted: {json}");
@@ -1194,7 +1194,7 @@ mod tests {
         // flip AZALEA_ROOT_REPLACEABLE_TAG_BOUND, emit
         // the tag, and delete the approximation + alias
         // in that same change; never keep two definitions.
-        let json = horizon_root_system_feature_json(&ROOTED_AZALEA)
+        let json = velors_root_system_feature_json(&ROOTED_AZALEA)
             .expect("vanilla config valid");
         let start = json.find("\"root_replaceable\":[")
             .expect("root_replaceable array");
@@ -1205,7 +1205,7 @@ mod tests {
             &json[..start],
             AZALEA_ROOT_REPLACEABLE_TAG,
             &json[end + 1..]);
-        let err = horizon_configured_feature_cells(
+        let err = velors_configured_feature_cells(
             &tagged, (8, 39, 8), &mut LegacyRandom::new(1),
             cave_under_grass)
             .expect_err("unbound tag form must fail decode");
@@ -1232,7 +1232,7 @@ mod tests {
             hanging_root_placement_attempts: 20,
             allowed_vertical_water_for_tree: 2,
         });
-        let json = horizon_root_system_feature_json(&ROOTED_AZALEA)
+        let json = velors_root_system_feature_json(&ROOTED_AZALEA)
             .expect("vanilla config valid");
         for field in [
             "\"required_vertical_space_for_tree\":3",
@@ -1275,13 +1275,13 @@ mod tests {
         // Stampability is final-cell based: placed alone,
         // root/hanging cells alone, and an oak log later
         // overwritten are all discard-whole outcomes.
-        use crate::features::HorizonPlacedCell;
-        let cell = |name: &'static str| HorizonPlacedCell {
+        use crate::features::VelorsPlacedCell;
+        let cell = |name: &'static str| VelorsPlacedCell {
             pos: (8, 64, 8), name, properties: Vec::new(),
         };
         let outcome = |placed: bool,
-                       cells: Vec<HorizonPlacedCell>| {
-            HorizonFeatureOutcome { placed, cells }
+                       cells: Vec<VelorsPlacedCell>| {
+            VelorsFeatureOutcome { placed, cells }
         };
         assert!(!rooted_azalea_stampable(
             &outcome(true, Vec::new())));
@@ -1302,18 +1302,18 @@ mod tests {
         assert!(!rooted_azalea_stampable(&outcome(true, vec![
             cell("oak_log"),
         ])));
-        let below = HorizonPlacedCell {
+        let below = VelorsPlacedCell {
             pos: (8, 63, 8), name: "rooted_dirt",
             properties: Vec::new(),
         };
-        let leaves = HorizonPlacedCell {
+        let leaves = VelorsPlacedCell {
             pos: (8, 67, 8), name: "azalea_leaves",
             properties: Vec::new(),
         };
         assert!(!rooted_azalea_stampable(&outcome(true, vec![
             below.clone(), cell("oak_log"),
         ])));
-        let stray_dirt = HorizonPlacedCell {
+        let stray_dirt = VelorsPlacedCell {
             pos: (9, 63, 8), name: "rooted_dirt",
             properties: Vec::new(),
         };
@@ -1326,11 +1326,11 @@ mod tests {
         // Pass11: a stray non-allowlist final cell
         // discards the outcome whole here instead of
         // aborting the caller's chunk via preflight Err.
-        let stray = HorizonPlacedCell {
+        let stray = VelorsPlacedCell {
             pos: (8, 62, 8), name: "dirt",
             properties: Vec::new(),
         };
-        let below = HorizonPlacedCell {
+        let below = VelorsPlacedCell {
             pos: (8, 63, 8), name: "rooted_dirt",
             properties: Vec::new(),
         };
@@ -1387,7 +1387,7 @@ mod tests {
         // A real successful outcome preflights clean:
         // the caller can stamp it in order without an
         // unmapped-name abort.
-        let out = horizon_rooted_azalea_cells(
+        let out = velors_rooted_azalea_cells(
             (8, 39, 8), &mut LegacyRandom::new(42),
             cave_under_grass).expect("rooted azalea places");
         assert!(rooted_azalea_stampable(&out), "{out:?}");
@@ -1420,7 +1420,7 @@ mod tests {
                 None
             }
         };
-        let out = horizon_rooted_azalea_cells(
+        let out = velors_rooted_azalea_cells(
             (8, -50, 8), &mut LegacyRandom::new(7), deep_cave)
             .expect("decode ok");
         assert!(out.placed && out.cells.is_empty(), "{out:?}");
@@ -1437,7 +1437,7 @@ mod tests {
                 cave_under_grass(0, y, 0)
             }
         };
-        let out = horizon_rooted_azalea_cells(
+        let out = velors_rooted_azalea_cells(
             (8, 39, 8), &mut LegacyRandom::new(7), obstructed)
             .expect("decode ok");
         assert!(out.placed && out.cells.is_empty(), "{out:?}");
@@ -1460,10 +1460,10 @@ mod tests {
                 None
             }
         };
-        let short = horizon_rooted_azalea_cells(
+        let short = velors_rooted_azalea_cells(
             (8, 39, 8), &mut LegacyRandom::new(42),
             cave_under_grass).expect("short names place");
-        let prefixed = horizon_rooted_azalea_cells(
+        let prefixed = velors_rooted_azalea_cells(
             (8, 39, 8), &mut LegacyRandom::new(42), prefixed)
             .expect("prefixed names place");
         assert_eq!(short.cells, prefixed.cells);
@@ -1490,7 +1490,7 @@ mod tests {
                 None
             }
         };
-        let out = horizon_rooted_azalea_cells(
+        let out = velors_rooted_azalea_cells(
             (8, 39, 8), &mut LegacyRandom::new(42),
             terracotta_column).expect("decode ok");
         assert!(rooted_azalea_stampable(&out), "{out:?}");
@@ -1516,7 +1516,7 @@ mod tests {
             hanging_root_placement_attempts: 13,
             allowed_vertical_water_for_tree: 14,
         };
-        let json = horizon_root_system_feature_json(&cfg)
+        let json = velors_root_system_feature_json(&cfg)
             .expect("distinct config valid");
         for field in [
             "\"required_vertical_space_for_tree\":5",
@@ -1561,7 +1561,7 @@ mod tests {
                 ..ROOTED_AZALEA },
         ];
         for bad in bads {
-            assert!(horizon_root_system_feature_json(&bad)
+            assert!(velors_root_system_feature_json(&bad)
                 .is_err(), "{bad:?}");
         }
         let extremes = RootSystemConfig {
@@ -1576,7 +1576,7 @@ mod tests {
             hanging_root_placement_attempts: 256,
             allowed_vertical_water_for_tree: 64,
         };
-        assert!(horizon_root_system_feature_json(&extremes)
+        assert!(velors_root_system_feature_json(&extremes)
             .is_ok());
     }
 
@@ -1586,7 +1586,7 @@ mod tests {
         // stampable gate, final_cells, air dropped, every
         // name/property converted. Output must be pure
         // Bedrock names with no Java spellings left.
-        let out = horizon_rooted_azalea_cells(
+        let out = velors_rooted_azalea_cells(
             (8, 39, 8), &mut LegacyRandom::new(42),
             cave_under_grass).expect("rooted azalea places");
         assert!(rooted_azalea_stampable(&out), "{out:?}");
@@ -1718,7 +1718,7 @@ mod tests {
             None);
         // A real outcome converts clean through the
         // value-aware path the integrator will wire.
-        let out = horizon_rooted_azalea_cells(
+        let out = velors_rooted_azalea_cells(
             (8, 39, 8), &mut LegacyRandom::new(42),
             cave_under_grass).expect("rooted azalea places");
         assert!(rooted_azalea_stampable(&out), "{out:?}");

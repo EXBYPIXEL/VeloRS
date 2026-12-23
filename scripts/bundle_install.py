@@ -69,7 +69,7 @@ STEPS = (
     ("tags", "bundle_tags.py", None),
     ("structures", "bundle_structures.py", None),
     ("flags", "bundle_block_flags.py",
-     "prepared facts.json (horizon-prepare export over the pinned jar)"),
+     "prepared facts.json (velors-prepare export over the pinned jar)"),
     ("presets", "bundle_biome_parameters.py",
      "biome_parameters report (vanilla data generator) or presets.json"),
     ("manifest", "bundle_manifest.py", None),

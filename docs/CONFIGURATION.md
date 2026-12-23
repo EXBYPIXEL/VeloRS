@@ -81,7 +81,7 @@ desktop values; on Android `view-distance=4`, `mob-cap-multiplier=0.7`,
 |---|---|---|
 | `level-name` **(restart)** | `world` | World folder name under worlds/ (autosave snapshot lives there). |
 | `level-seed` **(restart)** | *(empty)* | World generation seed. Empty = random i64 seed for a new world, persisted in worlds/<level-name>/seed.txt and reused on later starts (delete seed.txt + keep empty for a fresh random world). A value (number, or text hashed like vanilla) pins that exact world. Changing it needs a restart + fresh chunks. |
-| `level-type` **(restart)** | `vanilla` | vanilla \| flat \| void. Java/Horizon namespaced values are accepted too: `minecraft:normal` → `vanilla`, `minecraft:flat` → `flat` (case-insensitive; other namespaced types such as `minecraft:amplified` have no velors generation and error instead of being silently swallowed). Flat = bedrock/dirt/grass plains, void = empty + spawn platform. |
+| `level-type` **(restart)** | `vanilla` | vanilla \| flat \| void. Java/Velors namespaced values are accepted too: `minecraft:normal` → `vanilla`, `minecraft:flat` → `flat` (case-insensitive; other namespaced types such as `minecraft:amplified` have no velors generation and error instead of being silently swallowed). Flat = bedrock/dirt/grass plains, void = empty + spawn platform. |
 | `gamemode` | `survival` | Default game mode: survival\|creative\|adventure\|spectator (or 0-3). |
 | `force-gamemode` | `false` | Force the default gamemode on every join, ignoring the saved one. |
 | `difficulty` | `easy` | peaceful\|easy\|normal\|hard (or 0-3). Peaceful also stops hostile spawning. Startup: on an existing world the persisted world state wins over this key; `/reload` re-seeds it from this file. |
@@ -99,7 +99,7 @@ desktop values; on Android `view-distance=4`, `mob-cap-multiplier=0.7`,
 | Property | Default | Description |
 |---|---|---|
 | `generation-enabled` | `true` | Master terrain generation. Off = flat world (void if level-type=void). |
-| `structures-enabled` | `true` | Villages, temples, strongholds, dungeons and other structures. Java/Horizon name `generate-structures` is accepted as an alias. |
+| `structures-enabled` | `true` | Villages, temples, strongholds, dungeons and other structures. Java/Velors name `generate-structures` is accepted as an alias. |
 | `caves-enabled` | `true` | Cave carvers, density caves, cheese chambers, cave-biome decoration. |
 | `ores-enabled` | `true` | Ore veins/batches and amethyst geodes underground. |
 | `trees-enabled` | `true` | Trees and giant mushrooms during decoration. |
@@ -111,7 +111,7 @@ desktop values; on Android `view-distance=4`, `mob-cap-multiplier=0.7`,
 | `autosave-enabled` | `true` | Periodic autosave snapshot to worlds/<level-name>/. |
 | `entities-enabled` | `true` | Item/projectile/XP-orb entity ticking (mob AI has its own toggle). |
 | `nether-enabled` | `true` | Nether dimension. Off = nether chunks generate as void. |
-| `end-enabled` | `true` | The End dimension. Off = end chunks generate as void. Java/Horizon name `allow-end` is accepted as an alias. |
+| `end-enabled` | `true` | The End dimension. Off = end chunks generate as void. Java/Velors name `allow-end` is accepted as an alias. |
 | `plugins-enabled` **(restart)** | `true` | Load plugins from plugins/ at startup (Rust/Python/Go/PHP, see docs/PLUGINS.md). Manage with /plugins. Changing it needs a restart (`/reload` does not load/unload the plugin manager). |
 | `datapacks-enabled` | `true` | Scan-only: count datapacks/ entries at startup/reload; datapacks are NOT loaded yet (later phase). `false` disables the scan. |
 | `resource-packs-enabled` | `true` | Scan-only: count resource_packs/ entries at startup/reload; packs are NOT sent to clients yet (later phase). `false` disables the scan. |
@@ -234,7 +234,7 @@ until `/reload` re-seeds them (see the census note at the top).
 | `save-on-shutdown` | `true` | Write a world snapshot and save online players on clean shutdown (stop / Ctrl-C). |
 | `entity-persistence` | `true` | Persist villagers, tamed/named/leashed/saddled and structure mobs in world snapshots (plain natural spawns still despawn). |
 | `world-lock` **(restart)** | `true` | Refuse to start if another velors instance already holds this data directory (velors.lock); prevents two servers corrupting one world. The lock is taken once at startup; changing it needs a restart. |
-| `persistence-format` | `both` | both \| nbt \| kv. both (default) writes legacy KV text plus Horizon-harmonized Bedrock NBT side by side (players/<name>-<uuid8>.txt + .nbt; worlds/<level>/level-state.nbt: time/weather/gamerules/spawn). Loads try NBT first, then KV, each only when the format allows it. NOTE: the KV snapshot set (containers/entities/block-edits) always writes even in nbt mode; it has no NBT form yet. |
+| `persistence-format` | `both` | both \| nbt \| kv. both (default) writes legacy KV text plus Velors-harmonized Bedrock NBT side by side (players/<name>-<uuid8>.txt + .nbt; worlds/<level>/level-state.nbt: time/weather/gamerules/spawn). Loads try NBT first, then KV, each only when the format allows it. NOTE: the KV snapshot set (containers/entities/block-edits) always writes even in nbt mode; it has no NBT form yet. |
 ## Network
 
 The last 25 rows are the BDS keys (`BDS_KEYS` in `src/config.rs`, at BDS
@@ -301,7 +301,7 @@ Aliases accepted in the file (BDS/Java/legacy spellings, from
 `network-compression-threshold`, `max-threads`/`threads` →
 `worker-threads`, `allow-nether` → `nether-enabled`,
 `generate-structures` → `structures-enabled`, `allow-end` →
-`end-enabled` (Java/Horizon spellings whose semantics velors models
+`end-enabled` (Java/Velors spellings whose semantics velors models
 exactly; Java keys with no velors consumer, e.g. `rate-limit` /
 `max-tick-time`, stay unknown errors),
 `enable-command-block` → `command-blocks-enabled`, `seed`/`world-seed` →
@@ -314,5 +314,5 @@ exactly; Java keys with no velors consumer, e.g. `rate-limit` /
 `spawning-enabled` → `mob-spawning-enabled`, and `modules.<name>` /
 `enable-<name>` forms for the module toggles. Keys are
 case-insensitive and `_` is treated as `-`. `level-type` also accepts the
-Java/Horizon values `minecraft:normal` (= `vanilla`) and `minecraft:flat`
+Java/Velors values `minecraft:normal` (= `vanilla`) and `minecraft:flat`
 (= `flat`).

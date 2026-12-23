@@ -1,9 +1,9 @@
-# velors / Bedrock Horizon documentation
+# velors / velors documentation
 
 🌐 Website: [velors.ir](https://velors.ir) — future home of docs and
 downloads; not live yet (the site goes live when velors is complete).
 
-This tree is Bedrock Horizon 0.0.0-beta (experimental, not a
+This tree is velors 0.0.0-beta (experimental, not a
 release), built on the velors Bedrock core. Start with the honest
 status in [../README.md](../README.md); provenance and wiring are
 audited in [../PROVENANCE.md](../PROVENANCE.md) and attributed in

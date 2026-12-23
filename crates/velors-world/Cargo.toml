@@ -1,0 +1,48 @@
+[package]
+name = "velors-world"
+version = "0.1.0"
+edition = "2024"
+license = "LGPL-3.0-or-later"
+description = "Velors vanilla world data, NBT, regions and chunk storage"
+
+[dependencies]
+indexmap = "2"
+libm = "=0.2.16"
+log = "0.4"
+serde_json = { version = "1.0.151", features = ["raw_value"] }
+serde = { version = "1", features = ["derive"] }
+sha2 = "0.10"
+postcard = { version = "=1.1.3", default-features = false, features = ["alloc"] }
+velors-core = { path = "../velors-core" }
+velors-mod-api-macros = { path = "../velors-mod-api-macros" }
+velors-assets = { path = "../velors-assets" }
+velors-threads = { path = "../velors-threads" }
+flate2 = { version = "1.1.10", default-features = false, features = ["zlib-rs", "runtime_detection"] }
+lz4_flex = { version = "0.14", default-features = false, features = ["std", "safe-encode", "safe-decode", "checked-decode"] }
+xxhash-rust = { version = "0.8.19", features = ["xxh32"] }
+
+[dev-dependencies]
+# Vendored colour surfaces are public only under this feature;
+# their caller arms are #[cfg(test)]. Tests also drive velors-core
+# surfaces public only under this feature: the custom chunk-alias
+# surface (`ChunkAlias`/`LevelAlias::new`), the vendored biome
+# zoom (`BiomeZoom`/`obfuscate_seed`) and the level-id folder
+# checks (`valid_level_id`/`dimension_path`), the datafix
+# click-event check (`is_allowed_chat_character`) and the
+# retrogen chunk-root writers (`Tag::insert`/`Tag::remove`) and
+# the prepared-files writer (`prepared_files::write`, driven by
+# json_folder tests).
+velors-core = { path = "../velors-core", features = ["test-support"] }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1.6", features = ["fs"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+nix = { version = "0.31", default-features = false, features = ["fs"] }
+
+[target.'cfg(windows)'.dependencies]
+cap-std = "3"
+cap-fs-ext = "3"
+
+# The binaries hold no tests (the library does): `cargo test` builds no empty test harness for them, each of which
+# linked the whole crate again. They still build for integration tests (CARGO_BIN_EXE_*) and clippy --all-targets.

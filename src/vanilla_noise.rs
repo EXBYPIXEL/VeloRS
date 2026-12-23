@@ -1,35 +1,35 @@
 //! Vanilla world-generation noise stack: direct calls into the
-//! vendored Horizon crates (`horizon-core`, LGPL-3.0-or-later;
+//! vendored Velors crates (`velors-core`, LGPL-3.0-or-later;
 //! attribution in NOTICE.md), behind the Bedrock-facing API the
 //! density/worldgen code already uses. There is no local RNG,
 //! MD5, Perlin, or NormalNoise math left in this file:
 //!
-//! - [`Xoroshiro`] wraps `horizon_core::random::XoroshiroRandom`
+//! - [`Xoroshiro`] wraps `velors_core::random::XoroshiroRandom`
 //!   (Xoroshiro128++ with Stafford13 seed mixing).
 //! - [`Splitter`] wraps `XoroshiroPositionalRandom`
 //!   (`at` / `split_string` -> `from_hash_of`, MD5 name hashing
-//!   via `seed_from_hash` inside Horizon).
+//!   via `seed_from_hash` inside Velors).
 //! - `ImprovedNoise` (test-only, `#[cfg(test)]`: its sole
 //!   consumer is `density.rs`'s blended-noise reference stack;
-//!   production blended noise is Horizon's compiled form)
-//!   wraps `horizon_core::noise::PerlinNoise`; the smeared
+//!   production blended noise is Velors's compiled form)
+//!   wraps `velors_core::noise::PerlinNoise`; the smeared
 //!   sample wraps `SmearedPerlinNoise`. Likewise
-//!   `Xoroshiro::horizon_mut` / `next_bounded` and
+//!   `Xoroshiro::velors_mut` / `next_bounded` and
 //!   `Splitter::at` are `#[cfg(test)]` — caller grep
 //!   (2026-12-16) found no production caller for any of them,
 //!   only this file's tests and density's aquifer test.
-//! - [`NormalNoise`] is Horizon's parity construction
+//! - [`NormalNoise`] is Velors's parity construction
 //!   (`NormalNoise::create_parity(..).create(..)` -> `NoiseStack`).
 //!
 //! Remaining local glue, honestly: [`Climate`]'s Bedrock
 //! parameter table (octaves/amplitudes per field) — data, not
 //! math — plus [`Climate::sample`]'s fast-path shift
-//! arithmetic below, restated from Horizon's compiled
+//! arithmetic below, restated from Velors's compiled
 //! `shift_a`/`shift_b` nodes and pinned bit-for-bit to them.
-//! Its sampling is Horizon's density graph live: each
+//! Its sampling is Velors's density graph live: each
 //! field is a `ShiftedNoiseSampler` (source xz 0.25, y 0,
 //! no y shift) over the parity `NormalNoise` stack, with
-//! shift_x = Horizon's compiled `shift_a`
+//! shift_x = Velors's compiled `shift_a`
 //! (`offset(x*0.25, 0, z*0.25) * 4`) and shift_z = `shift_b`
 //! (`offset(z*0.25, x*0.25, 0) * 4`), each wrapped in
 //! `CachingDensitySampler`, vanilla's `cache_once`
@@ -44,7 +44,7 @@
 //! five source noises directly through their concrete
 //! stacks, bit-identical to sampling the field graph —
 //! pinned against the compiled nodes themselves in the
-//! tests below, so a Horizon shift-semantics change fails
+//! tests below, so a Velors shift-semantics change fails
 //! there instead of drifting silently. The two cache ids are
 //! allocated per `Climate` instance monotonically and are
 //! never recycled: they used to be the fixed ids 0/1 for
@@ -53,7 +53,7 @@
 //! second at the same position, and recycling a dropped
 //! climate's pair had the same failure when the context
 //! outlived that climate's fields. Ids stay graph-scoped,
-//! though — a compiled Horizon graph allocates its own ids
+//! though — a compiled Velors graph allocates its own ids
 //! from 0, so mixing these fields with another graph in one
 //! context can still collide; use a fresh context per graph
 //! there. Once the whole 0..=65535 id space has been
@@ -61,13 +61,13 @@
 //! nodes at all
 //! (the offset noise is re-evaluated per field, values
 //! identical) rather than aliasing another climate's ids:
-//! Horizon's cache ids are "shared only for the same
+//! Velors's cache ids are "shared only for the same
 //! function", and a shared fallback pair broke exactly
 //! that.
 //!
 //! Live chain vs router gap (wave5 audit, 2026-12-16; caller
 //! grep only, no cargo run in this lane, not phone-verified):
-//! [`Climate::sample`] shares [`Climate::horizon_fields`]'
+//! [`Climate::sample`] shares [`Climate::velors_fields`]'
 //! source noises and shift nodes (fast path in `sample`),
 //! and `sample` is production-
 //! live via `worldgen::Gen::climate_at` (the caller quart-
@@ -83,7 +83,7 @@
 //! served live from the router samplers in the density
 //! column path, but temperature/vegetation have only test
 //! callers through `DensityEngine::temperature/vegetation`,
-//! and `BedrockRouter::climate_sampler()` — Horizon's
+//! and `BedrockRouter::climate_sampler()` — Velors's
 //! six-field `ClimateSampler` (the five fields plus depth,
 //! sampled at quart positions via `<< 2`) — has no production
 //! caller, only density's wave5 quantized-agreement test.
@@ -96,9 +96,9 @@
 //! sampler takes quart coordinates and owns a depth root —
 //! feeding one the other's coordinates would double-snap.
 //! `live48::spawn_finder` samples these same
-//! [`Climate::horizon_fields`] at runtime: `biome_params`'
+//! [`Climate::velors_fields`] at runtime: `biome_params`'
 //! `VANILLA_SPAWN_TARGET` holds the flipped transcribed
-//! target, so fresh-world spawn centres on Horizon's
+//! target, so fresh-world spawn centres on Velors's
 //! NoiseSpawnFinder column (BDS/phone gate still owed
 //! before claiming vanilla spawn). The climate parameter
 //! table is single-owner here ([`CLIMATE_NOISE_PARAMS`] +
@@ -116,31 +116,31 @@
 //! this file's. `ImprovedNoise` likewise survives only as
 //! `density.rs`'s test reference stack (`#[cfg(test)]`, not
 //! compiled into production) — production blended noise is
-//! Horizon's compiled form.
+//! Velors's compiled form.
 //!
 //! Production-path audit (2026-12-16, caller grep only, no
 //! cargo in this lane): every production `NormalNoise` here
-//! is Horizon's `create_parity(..).create(..)` — `Climate`'s
+//! is Velors's `create_parity(..).create(..)` — `Climate`'s
 //! offset + five fields (live via `Gen::climate_at`),
 //! `worldgen::surface_noises_for_seed`, `dimensions`'
-//! Horizon material surface, and `live48::material_
+//! Velors material surface, and `live48::material_
 //! extensions::vanilla_noises`. `density.rs`' production
-//! graph builds its noises through Horizon's registry
+//! graph builds its noises through Velors's registry
 //! directly; its use of this wrapper (and of `ImprovedNoise`,
 //! [`Splitter::at`], [`Xoroshiro::next_bounded`]) is test-only,
 //! so those surfaces stay until that lane drops them —
 //! deleting them here would break its tests, not production.
 //! The empty-amplitudes branch no longer reconstructs the
 //! two positional forks and empty stack locally; it goes
-//! through Horizon's zero-octave builder parameters and the
+//! through Velors's zero-octave builder parameters and the
 //! same `create`, pinned bit-for-bit in the tests below
 //! (all-zero amplitudes likewise, stream position included).
 //! The y=0 form production surface callers use
 //! (`NormalNoise::get(x, 0.0, z)` — vegetation patches, clay
-//! pools, bamboo density) is pinned bit-for-bit to Horizon's
+//! pools, bamboo density) is pinned bit-for-bit to Velors's
 //! 2D `NoiseStack::get2`, vanilla's `getValue(x, z)` form.
 //!
-//! Honest precision note: Horizon interpolates Perlin/Normal
+//! Honest precision note: Velors interpolates Perlin/Normal
 //! noise in `f32` (its pinned vanilla target does), where the
 //! previous local stack used `f64` throughout. Samples here are
 //! that `f32` value widened to `f64`, so values can differ from
@@ -154,23 +154,23 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use dashmap::DashMap;
 
-use horizon_core::density::{
+use velors_core::density::{
     compile_shift_noise, CachingDensitySampler, DensitySampler, NoiseSampler, SamplerContext,
     ShiftNoiseKind, ShiftedNoiseSampler,
 };
 #[cfg(all(test, feature = "core-tests"))]
-use horizon_core::density::CellRangeMemo;
-use horizon_core::noise::{Noise, NoiseStack};
+use velors_core::density::CellRangeMemo;
+use velors_core::noise::{Noise, NoiseStack};
 #[cfg(all(test, feature = "core-tests"))]
-use horizon_core::noise::{DensityVolume, PerlinNoise, SmearedPerlinNoise};
+use velors_core::noise::{DensityVolume, PerlinNoise, SmearedPerlinNoise};
 #[cfg(all(test, feature = "core-tests"))]
-use horizon_core::position::BlockPos;
-use horizon_core::random::{
+use velors_core::position::BlockPos;
+use velors_core::random::{
     PositionalRandom, RandomSource, XoroshiroPositionalRandom, XoroshiroRandom,
 };
 
 // ---------------------------------------------------------- Xoroshiro
-/// Bedrock-facing handle on Horizon's `XoroshiroRandom`.
+/// Bedrock-facing handle on Velors's `XoroshiroRandom`.
 #[derive(Clone)]
 pub struct Xoroshiro {
     inner: XoroshiroRandom,
@@ -181,12 +181,12 @@ impl Xoroshiro {
     pub fn from_seed(seed: i64) -> Self {
         Self { inner: XoroshiroRandom::new(seed) }
     }
-    /// The wrapped Horizon generator. Test-only: no production
+    /// The wrapped Velors generator. Test-only: no production
     /// caller (grep 2026-12-16); production draws go through
-    /// Horizon's own handles (`Splitter::horizon`, density's
+    /// Velors's own handles (`Splitter::velors`, density's
     /// compiled graph). Kept for the stream-identity tests.
     #[cfg(all(test, feature = "core-tests"))]
-    pub fn horizon_mut(&mut self) -> &mut XoroshiroRandom {
+    pub fn velors_mut(&mut self) -> &mut XoroshiroRandom {
         &mut self.inner
     }
     /// Vanilla bounded `nextInt(bound)`; panics on `bound <= 0`,
@@ -204,7 +204,7 @@ impl Xoroshiro {
     }
 }
 
-/// Bedrock-facing handle on Horizon's `XoroshiroPositionalRandom`
+/// Bedrock-facing handle on Velors's `XoroshiroPositionalRandom`
 /// (vanilla `PositionalRandomFactory`).
 #[derive(Clone, Copy)]
 pub struct Splitter {
@@ -212,12 +212,12 @@ pub struct Splitter {
 }
 
 impl Splitter {
-    /// The wrapped Horizon positional factory.
-    pub fn horizon(&self) -> &XoroshiroPositionalRandom {
+    /// The wrapped Velors positional factory.
+    pub fn velors(&self) -> &XoroshiroPositionalRandom {
         &self.inner
     }
     /// Vanilla `PositionalRandomFactory.at(x, y, z)`. Test-only:
-    /// production positional consumers use `horizon().at(..)`
+    /// production positional consumers use `velors().at(..)`
     /// directly; `density.rs`'s aquifer-cell test is the sole
     /// consumer of this wrapper form.
     #[cfg(all(test, feature = "core-tests"))]
@@ -225,20 +225,20 @@ impl Splitter {
         Xoroshiro { inner: self.inner.at(BlockPos::new(x, y, z)) }
     }
     /// Vanilla `PositionalRandomFactory.fromHashOf(name)` (MD5
-    /// name hash inside Horizon).
+    /// name hash inside Velors).
     pub fn split_string(&self, s: &str) -> Xoroshiro {
         Xoroshiro { inner: self.inner.from_hash_of(s) }
     }
 }
 
 // ------------------------------------------------------- ImprovedNoise
-/// Vanilla `ImprovedNoise`, Horizon's `PerlinNoise` underneath.
+/// Vanilla `ImprovedNoise`, Velors's `PerlinNoise` underneath.
 /// Test-only reference stack (see module header): production
-/// blended noise is Horizon's compiled form, so this type is
+/// blended noise is Velors's compiled form, so this type is
 /// not compiled into production at all.
 ///
 /// The smeared variant bakes its y-scale in at construction in
-/// Horizon, while this API receives the scale per sample (the
+/// Velors, while this API receives the scale per sample (the
 /// test reference stack passes `smear * pow` per octave). So the
 /// pre-construction RNG state is kept and a `SmearedPerlinNoise`
 /// with the identical table is rebuilt by replaying it, cached
@@ -271,7 +271,7 @@ impl ImprovedNoise {
         let inner = PerlinNoise::new(&mut random.inner);
         Self { inner, replay, smeared: Mutex::new(None) }
     }
-    /// Plain sample; Horizon wraps coordinates and interpolates
+    /// Plain sample; Velors wraps coordinates and interpolates
     /// in `f32`, widened here to `f64`. Private: the only
     /// external consumer of this type is `density.rs`'s test
     /// reference stack, and it calls `get_smeared`.
@@ -279,22 +279,22 @@ impl ImprovedNoise {
         f64::from(self.inner.get3(x, y, z))
     }
     /// Smeared sample (vanilla `ImprovedNoise.noise(x, y, z,
-    /// yScale, yMax)`), Horizon's `SmearedPerlinNoise`.
+    /// yScale, yMax)`), Velors's `SmearedPerlinNoise`.
     ///
-    /// Horizon takes the fudge limit from the y it is handed, so
+    /// Velors takes the fudge limit from the y it is handed, so
     /// `y_max` (the caller's pre-wrap scaled y) is passed as
-    /// that y: Horizon re-wraps it for the cell lookup, which
+    /// that y: Velors re-wraps it for the cell lookup, which
     /// reproduces the old `y = wrap(y_max)` cell exactly. For
     /// `y_max >= 0` the fudge limit matches vanilla's
-    /// `min(yMax, frac)`; for `y_max < 0` Horizon clamps the
+    /// `min(yMax, frac)`; for `y_max < 0` Velors clamps the
     /// limit to the relative y instead of vanilla's negative
-    /// `min` (`compute_fudge_y` in horizon-core) — this wrapper
-    /// deliberately keeps Horizon's semantics, since production
-    /// blended noise is Horizon's compiled stack and the test
+    /// `min` (`compute_fudge_y` in velors-core) — this wrapper
+    /// deliberately keeps Velors's semantics, since production
+    /// blended noise is Velors's compiled stack and the test
     /// reference stack must agree with it bit for bit. The `y`
     /// argument is therefore only used
     /// for the `y_scale == 0` plain-sample path, where vanilla
-    /// applies no fudge (and Horizon would divide by the scale).
+    /// applies no fudge (and Velors would divide by the scale).
     pub fn get_smeared(&self, x: f64, y: f64, z: f64, y_scale: f64, y_max: f64) -> f64 {
         if y_scale == 0.0 {
             return self.get(x, y, z);
@@ -317,7 +317,7 @@ impl ImprovedNoise {
 
 // --------------------------------------------------------- NormalNoise
 /// Vanilla `NormalNoise` (two Perlin stacks at the 1.0181…
-/// input factor), Horizon's parity construction underneath:
+/// input factor), Velors's parity construction underneath:
 /// `create_parity` derives the base amplitude that makes the
 /// value distribution match vanilla, `create` forks the two
 /// positional factories and seeds each octave `octave_<index>`.
@@ -330,27 +330,27 @@ impl NormalNoise {
     pub fn new(random: &mut Xoroshiro, first_octave: i32, amplitudes: &[f64]) -> Self {
         // `create_parity` rejects an empty amplitude list, where
         // the old local stack produced a silent zero noise while
-        // still consuming both positional forks. Horizon's own
+        // still consuming both positional forks. Velors's own
         // zero-octave builder parameters reproduce exactly that
         // through `create` (which forks twice even for an empty
         // stack), so no local fork/stack reconstruction remains.
         let params = if amplitudes.is_empty() {
-            let mut builder = horizon_core::noise::NormalNoise::builder();
+            let mut builder = velors_core::noise::NormalNoise::builder();
             builder.set_base_octave(first_octave);
             builder
                 .set_octave_count(0)
                 .expect("zero octave count is in range");
             builder.build()
         } else {
-            horizon_core::noise::NormalNoise::create_parity(first_octave, amplitudes)
+            velors_core::noise::NormalNoise::create_parity(first_octave, amplitudes)
         };
         let inner = params
             .and_then(|params| params.create(&mut random.inner))
             .expect("valid NormalNoise amplitudes");
         Self { inner }
     }
-    /// The wrapped Horizon noise stack.
-    pub fn horizon(&self) -> &NoiseStack {
+    /// The wrapped Velors noise stack.
+    pub fn velors(&self) -> &NoiseStack {
         &self.inner
     }
     pub fn get(&self, x: f64, y: f64, z: f64) -> f64 {
@@ -361,7 +361,7 @@ impl NormalNoise {
 // ------------------------------------------------- shift cache ids
 /// Allocate the pair of `CachingDensitySampler` ids one
 /// [`Climate`] owns for its shift_a/shift_b `cache_once`
-/// nodes. Horizon cache ids are context-scoped slots, not
+/// nodes. Velors cache ids are context-scoped slots, not
 /// sampler identity: two samplers with the same id in one
 /// `SamplerContext` share one cache cell, so the second
 /// silently returns the first's value at a repeated
@@ -394,16 +394,16 @@ fn allocate_shift_cache_ids() -> Option<[usize; 2]> {
 
 // ------------------------------------------------------------- Climate
 /// Vanilla overworld climate router fields, sampled live by
-/// Horizon: five `shifted_noise` density functions (temperature,
+/// Velors: five `shifted_noise` density functions (temperature,
 /// vegetation, continentalness, erosion, ridge — the router's
 /// `ridges` field; depth is the caller's y gradient, not a
 /// noise) over the `minecraft:offset` shift_a/shift_b pair.
 /// Only the noise parameter table below is local data (the
-/// vanilla datapack values); every sample runs Horizon's
+/// vanilla datapack values); every sample runs Velors's
 /// `ShiftedNoiseSampler` + compiled shifts.
 /// Single owner of the vanilla climate noise parameter table
 /// (name, firstOctave, amplitudes), router order minus depth.
-/// `density.rs`'s Horizon registry JSON is generated from this
+/// `density.rs`'s Velors registry JSON is generated from this
 /// table -- do not restate it there (duplicate deleted
 /// 2026-12-16; the test below restates it as an independent pin).
 pub const CLIMATE_NOISE_PARAMS: [(&str, i32, &[f64]); 5] = [
@@ -475,7 +475,7 @@ impl Climate {
                 .inner,
             )
         };
-        // Vanilla wraps both shifts in cache_once; the Horizon
+        // Vanilla wraps both shifts in cache_once; the Velors
         // cache nodes keep the shared offset noise at two
         // evaluations per sample. Their ids are this instance's
         // never-recycled allocated pair (see
@@ -527,7 +527,7 @@ impl Climate {
             shared_shifts,
         }
     }
-    /// The five Horizon router samplers, in router order minus
+    /// The five Velors router samplers, in router order minus
     /// depth: temperature, vegetation, continentalness, erosion,
     /// ridges. Graph consumers sample these directly;
     /// [`Climate::sample`] shares their source noises and
@@ -538,27 +538,27 @@ impl Climate {
     /// climate_sampler` (the router-root composition, a
     /// different sampler over duplicate roots); see the module
     /// header. Block coordinates (the caller
-    /// quart-snaps, as `horizon-world`'s `ClimateSampler` does
+    /// quart-snaps, as `velors-world`'s `ClimateSampler` does
     /// with `<< 2`). Their shift cache nodes own a
     /// never-recycled allocated id pair (if the id space is
     /// exhausted the shifts have no cache nodes at all), so
     /// one context may sample
     /// several seeds' fields interleaved; but ids remain
     /// graph-scoped, so a
-    /// context also sampling a compiled Horizon graph — which
+    /// context also sampling a compiled Velors graph — which
     /// allocates its own ids from 0 — must not be shared with
     /// these fields (a same-position hit would return the
     /// other graph's shift).
-    pub fn horizon_fields(&self) -> &[ShiftedNoiseSampler; 5] {
+    pub fn velors_fields(&self) -> &[ShiftedNoiseSampler; 5] {
         &self.fields
     }
     /// (temperature, humidity, continentalness, erosion, weirdness)
     /// at a block column: the `ShiftA`/`ShiftB` shifts (see
-    /// [`Climate::horizon_fields`]) applied to the five source
+    /// [`Climate::velors_fields`]) applied to the five source
     /// noises. The fast path restates the compiled nodes'
     /// shift formulas on the concrete offset stack; pinned
     /// bit-for-bit to those nodes and to the field graph by
-    /// `climate_is_direct_horizon_shifted_noise`,
+    /// `climate_is_direct_velors_shifted_noise`,
     /// `climate_sample_fast_path_is_bit_identical_to_fields`,
     /// and `climate_fast_path_offset_and_sources_are_the_fields_own`.
     pub fn sample(&self, x: i32, z: i32) -> [f64; 5] {
@@ -594,7 +594,7 @@ impl Climate {
         // stops holding, fall back to the field graph rather
         // than approximate it. The invariant is checked once
         // at construction (`shared_shifts`), not per sample.
-        let fields = self.horizon_fields();
+        let fields = self.velors_fields();
         if !self.shared_shifts {
             let mut context = SamplerContext::cached();
             return std::array::from_fn(|i| {
@@ -684,69 +684,69 @@ pub fn climate_for_seed(seed: i64) -> Arc<Climate> {
 #[cfg(all(test, feature = "core-tests"))]
 mod tests {
     use super::*;
-    use horizon_core::noise::Noise as _;
+    use velors_core::noise::Noise as _;
     // No `RandomSource as _` here: check14 flagged it unused
     // because `super::*` already brings the trait
     // in, exactly as it brings `DensitySampler` for the
     // `sample_value` calls below.
 
     #[test]
-    fn rng_stream_is_direct_horizon() {
+    fn rng_stream_is_direct_velors() {
         // The surviving wrapper surface (from_seed / next_bounded /
         // splitter / split_string), interleaved with draws through
-        // horizon_mut(), is bit-identical to calling
-        // horizon_core::random::XoroshiroRandom directly — i.e.
-        // horizon_mut shares the wrapper's state, not a copy.
+        // velors_mut(), is bit-identical to calling
+        // velors_core::random::XoroshiroRandom directly — i.e.
+        // velors_mut shares the wrapper's state, not a copy.
         for seed in [0i64, 42, -7179544617146600325, i64::MAX] {
             let mut ours = Xoroshiro::from_seed(seed);
-            let mut horizon = XoroshiroRandom::new(seed);
+            let mut velors = XoroshiroRandom::new(seed);
             for _ in 0..64 {
-                assert_eq!(ours.horizon_mut().next_long(), horizon.next_long());
-                assert_eq!(ours.next_bounded(10), horizon.next_int_bound(10).unwrap());
-                assert_eq!(ours.horizon_mut().next_double(), horizon.next_double());
-                assert_eq!(ours.horizon_mut().next_gaussian(), horizon.next_gaussian());
+                assert_eq!(ours.velors_mut().next_long(), velors.next_long());
+                assert_eq!(ours.next_bounded(10), velors.next_int_bound(10).unwrap());
+                assert_eq!(ours.velors_mut().next_double(), velors.next_double());
+                assert_eq!(ours.velors_mut().next_gaussian(), velors.next_gaussian());
             }
             // splitter() consumes the same fork_positional draws.
             let mut a = ours.splitter().split_string("minecraft:aquifer");
-            let mut b = horizon.fork_positional().from_hash_of("minecraft:aquifer");
-            assert_eq!(a.horizon_mut().next_long(), b.next_long());
+            let mut b = velors.fork_positional().from_hash_of("minecraft:aquifer");
+            assert_eq!(a.velors_mut().next_long(), b.next_long());
         }
     }
 
     #[test]
-    fn positional_is_direct_horizon() {
+    fn positional_is_direct_velors() {
         let sp = Xoroshiro::from_seed(42).splitter();
-        let horizon = XoroshiroRandom::new(42).fork_positional();
+        let velors = XoroshiroRandom::new(42).fork_positional();
         // at(): same position agrees, neighbour differs.
         assert_eq!(
-            sp.at(10, -20, 30).horizon_mut().next_long(),
-            horizon.at(BlockPos::new(10, -20, 30)).next_long()
+            sp.at(10, -20, 30).velors_mut().next_long(),
+            velors.at(BlockPos::new(10, -20, 30)).next_long()
         );
         assert_ne!(
-            sp.at(10, -20, 30).horizon_mut().next_long(),
-            sp.at(11, -20, 30).horizon_mut().next_long()
+            sp.at(10, -20, 30).velors_mut().next_long(),
+            sp.at(11, -20, 30).velors_mut().next_long()
         );
         assert_eq!(
-            sp.split_string("octave_-9").horizon_mut().next_long(),
-            horizon.from_hash_of("octave_-9").next_long()
+            sp.split_string("octave_-9").velors_mut().next_long(),
+            velors.from_hash_of("octave_-9").next_long()
         );
     }
 
     #[test]
-    fn improved_noise_is_direct_horizon() {
+    fn improved_noise_is_direct_velors() {
         let mut rng = Xoroshiro::from_seed(99);
         let noise = ImprovedNoise::new(&mut rng);
-        let horizon = PerlinNoise::new(&mut XoroshiroRandom::new(99));
+        let velors = PerlinNoise::new(&mut XoroshiroRandom::new(99));
         // Identical table: offsets and permutation.
-        assert_eq!(noise.inner.table().offsets(), horizon.table().offsets());
+        assert_eq!(noise.inner.table().offsets(), velors.table().offsets());
         assert_eq!(
             noise.inner.table().permutations(),
-            horizon.table().permutations()
+            velors.table().permutations()
         );
         for (x, y, z) in [(1.25, 2.5, -3.75), (0.0, 0.0, 0.0), (-100.5, 64.25, 999.75)] {
-            assert_eq!(noise.get(x, y, z), f64::from(horizon.get3(x, y, z)));
+            assert_eq!(noise.get(x, y, z), f64::from(velors.get3(x, y, z)));
         }
-        // Smeared: identical to a Horizon SmearedPerlinNoise built
+        // Smeared: identical to a Velors SmearedPerlinNoise built
         // from the same stream, fed y_max as its y (see get_smeared
         // docs); second call hits the cache, a new scale rebuilds.
         for scale in [0.125f64, 0.125, 4.0, 0.0625] {
@@ -773,12 +773,12 @@ mod tests {
     }
 
     #[test]
-    fn normal_noise_is_direct_horizon_parity() {
+    fn normal_noise_is_direct_velors_parity() {
         // Climate-shaped parameters, sampled off-origin too.
         let amps = [1.0, 1.0, 2.0, 2.0, 2.0, 1.0, 1.0, 1.0, 1.0];
         let mut rng = Xoroshiro::from_seed(20261214);
         let noise = NormalNoise::new(&mut rng, -9, &amps);
-        let stack = horizon_core::noise::NormalNoise::create_parity(-9, &amps)
+        let stack = velors_core::noise::NormalNoise::create_parity(-9, &amps)
             .unwrap()
             .create(&mut XoroshiroRandom::new(20261214))
             .unwrap();
@@ -790,7 +790,7 @@ mod tests {
         let mut reference = XoroshiroRandom::new(20261214);
         let _ = reference.fork_positional();
         let _ = reference.fork_positional();
-        assert_eq!(rng.horizon_mut().next_long(), reference.next_long());
+        assert_eq!(rng.velors_mut().next_long(), reference.next_long());
     }
 
     #[test]
@@ -803,49 +803,49 @@ mod tests {
         let _ = reference.splitter();
         let _ = reference.splitter();
         assert_eq!(
-            rng.horizon_mut().next_long(),
-            reference.horizon_mut().next_long()
+            rng.velors_mut().next_long(),
+            reference.velors_mut().next_long()
         );
-        // And bit-identical to Horizon's zero-octave parameters
+        // And bit-identical to Velors's zero-octave parameters
         // created directly: same samples, same stream position.
-        let mut builder = horizon_core::noise::NormalNoise::builder();
+        let mut builder = velors_core::noise::NormalNoise::builder();
         builder.set_base_octave(-3);
         builder.set_octave_count(0).unwrap();
-        let mut horizon_rng = XoroshiroRandom::new(7);
+        let mut velors_rng = XoroshiroRandom::new(7);
         let stack = builder
             .build()
             .unwrap()
-            .create(&mut horizon_rng)
+            .create(&mut velors_rng)
             .unwrap();
         assert_eq!(noise.get(1.0, 2.0, 3.0), f64::from(stack.get3(1.0, 2.0, 3.0)));
         let mut rng = Xoroshiro::from_seed(7);
         let _ = NormalNoise::new(&mut rng, -3, &[]);
-        assert_eq!(rng.horizon_mut().next_long(), horizon_rng.next_long());
-        // All-zero amplitudes: Horizon parity stack of no octaves.
+        assert_eq!(rng.velors_mut().next_long(), velors_rng.next_long());
+        // All-zero amplitudes: Velors parity stack of no octaves.
         // Bit-identical to direct `create_parity(..).create(..)`,
         // samples and stream position alike: a zero-amplitude
-        // octave must still consume exactly Horizon's draws, or
+        // octave must still consume exactly Velors's draws, or
         // every noise seeded after it from the same stream shifts.
         let mut rng = Xoroshiro::from_seed(7);
         let noise = NormalNoise::new(&mut rng, -3, &[0.0, 0.0]);
         assert_eq!(noise.get(1.0, 2.0, 3.0), 0.0);
-        let mut horizon_rng = XoroshiroRandom::new(7);
-        let stack = horizon_core::noise::NormalNoise::create_parity(-3, &[0.0, 0.0])
+        let mut velors_rng = XoroshiroRandom::new(7);
+        let stack = velors_core::noise::NormalNoise::create_parity(-3, &[0.0, 0.0])
             .unwrap()
-            .create(&mut horizon_rng)
+            .create(&mut velors_rng)
             .unwrap();
         assert_eq!(noise.get(1.0, 2.0, 3.0), f64::from(stack.get3(1.0, 2.0, 3.0)));
-        assert_eq!(rng.horizon_mut().next_long(), horizon_rng.next_long());
+        assert_eq!(rng.velors_mut().next_long(), velors_rng.next_long());
     }
 
     #[test]
-    fn normal_noise_y0_get_is_horizon_get2() {
+    fn normal_noise_y0_get_is_velors_get2() {
         // Production surface callers sample this wrapper as
         // `get(x, 0.0, z)` (worldgen vegetation patches, clay
         // pools, bamboo density over `minecraft:surface`), where
         // vanilla's surface conditions call the 2D
         // `NormalNoise.getValue(x, z)`. Pin the two forms
-        // bit-for-bit: Horizon's `NoiseStack::get2` (per-layer
+        // bit-for-bit: Velors's `NoiseStack::get2` (per-layer
         // `PerlinNoise::get2`, i.e. `get3_y0(wrap(x), wrap(z))`)
         // must equal the wrapper's y=0 `get3` at surface-shaped
         // parameters, negative/far columns included — a drift
@@ -869,7 +869,7 @@ mod tests {
             ] {
                 assert_eq!(
                     noise.get(x, 0.0, z),
-                    f64::from(noise.horizon().get2(x, z)),
+                    f64::from(noise.velors().get2(x, z)),
                     "octave {first_octave} at {x},{z}"
                 );
             }
@@ -882,7 +882,7 @@ mod tests {
         // y=0 it is negative (fudge falls back to the relative
         // y), far from origin it exceeds the wrap range (cell
         // lookup re-wraps). Both must stay bit-identical to a
-        // Horizon SmearedPerlinNoise fed y_max as its y.
+        // Velors SmearedPerlinNoise fed y_max as its y.
         let noise = ImprovedNoise::new(&mut Xoroshiro::from_seed(99));
         for (scale, y_max) in [
             (0.125f64, -3.25f64),
@@ -899,7 +899,7 @@ mod tests {
             );
             assert!(noise.get_smeared(1.25, 0.0, -3.75, scale, y_max).is_finite());
         }
-        // Negative y_max clamp, pinned: Horizon's fudge limit
+        // Negative y_max clamp, pinned: Velors's fudge limit
         // falls back to the relative y (vanilla's min(yMax,
         // frac) would stay negative), so a negative y_max gives
         // exactly the value of the same wrapped cell reached
@@ -912,13 +912,13 @@ mod tests {
     }
 
     #[test]
-    fn climate_is_direct_horizon_shifted_noise() {
-        // Reference: an independently built Horizon graph --
+    fn climate_is_direct_velors_shifted_noise() {
+        // Reference: an independently built Velors graph --
         // compile_shift_noise(ShiftA/ShiftB) in cache_once nodes
         // feeding ShiftedNoiseSampler (xz 0.25, y 0) -- with the
         // parameter table restated here so a transcription slip
         // in either place fails. No local shift formula: both
-        // sides run Horizon's samplers, bit for bit, including
+        // sides run Velors's samplers, bit for bit, including
         // negative/far columns. This also pins that sample()
         // fast path agrees with the reference field graph.
         let table: [(&str, i32, &[f64]); 5] = [
@@ -1064,7 +1064,7 @@ mod tests {
             for y in [-64, 0, 319] {
                 let got: [f64; 5] = std::array::from_fn(|i| {
                     f64::from(
-                        climate.horizon_fields()[i]
+                        climate.velors_fields()[i]
                             .sample_value(&mut context, [x, y, z])
                             .unwrap(),
                     )
@@ -1087,7 +1087,7 @@ mod tests {
         // next Climate cannot reuse the clone's pair).
         let a = Climate::new(42);
         let b = Climate::new(43);
-        let cloned_a: Vec<ShiftedNoiseSampler> = a.horizon_fields().to_vec();
+        let cloned_a: Vec<ShiftedNoiseSampler> = a.velors_fields().to_vec();
         drop(a);
         let c = Climate::new(20261214);
         let mut context = SamplerContext::cached();
@@ -1099,12 +1099,12 @@ mod tests {
             seeds_differ_somewhere |= expected_a != expected_b;
             for (fields, expected, label) in [
                 (cloned_a.as_slice(), expected_a, "cloned 42"),
-                (b.horizon_fields().as_slice(), expected_b, "43"),
-                (c.horizon_fields().as_slice(), expected_c, "20261214"),
+                (b.velors_fields().as_slice(), expected_b, "43"),
+                (c.velors_fields().as_slice(), expected_c, "20261214"),
                 // Second round in the same context: cache hits
                 // must still be each seed's own shifts.
                 (cloned_a.as_slice(), expected_a, "cloned 42 again"),
-                (b.horizon_fields().as_slice(), expected_b, "43 again"),
+                (b.velors_fields().as_slice(), expected_b, "43 again"),
             ] {
                 let got: [f64; 5] = std::array::from_fn(|i| {
                     f64::from(fields[i].sample_value(&mut context, [x, 0, z]).unwrap())
@@ -1137,7 +1137,7 @@ mod tests {
             for (&(x, z), expected) in positions.iter().zip(&expected) {
                 let got: [f64; 5] = std::array::from_fn(|i| {
                     f64::from(
-                        climate.horizon_fields()[i]
+                        climate.velors_fields()[i]
                             .sample_value(&mut context, [x, 0, z])
                             .unwrap(),
                     )
@@ -1160,7 +1160,7 @@ mod tests {
         // Pinned via the private constructor's None path, so
         // the test needs no 32768 allocated climates.
         let uncached = Climate::with_shift_cache_ids(43, None);
-        // No cache node wraps shift_z: Horizon's plain ShiftB
+        // No cache node wraps shift_z: Velors's plain ShiftB
         // sampler is pointwise with no inputs (`Some` of an
         // empty list), where the cache_once wrapper reports
         // exactly its inner sampler -- the plain ShiftB node.
@@ -1205,15 +1205,15 @@ mod tests {
             let expected_cached = cached.sample(x, z);
             seeds_differ_somewhere |= expected_uncached != expected_cached;
             for (fields, expected, label) in [
-                (cached.horizon_fields().as_slice(), expected_cached, "42"),
+                (cached.velors_fields().as_slice(), expected_cached, "42"),
                 (
-                    uncached.horizon_fields().as_slice(),
+                    uncached.velors_fields().as_slice(),
                     expected_uncached,
                     "43 uncached",
                 ),
-                (cached.horizon_fields().as_slice(), expected_cached, "42 again"),
+                (cached.velors_fields().as_slice(), expected_cached, "42 again"),
                 (
-                    uncached.horizon_fields().as_slice(),
+                    uncached.velors_fields().as_slice(),
                     expected_uncached,
                     "43 uncached again",
                 ),
@@ -1233,12 +1233,12 @@ mod tests {
         // shift cache_once nodes also serve sample_volume,
         // sample_needed, and cell_range, and none of those
         // paths had a test. Reference is the same seed built
-        // without cache ids, whose shifts are Horizon's plain
+        // without cache ids, whose shifts are Velors's plain
         // compiled ShiftA/ShiftB samplers, so every assertion
         // is pure delegation (cached volume fill + cache-hit
         // copy, needed-mask values, interval) and must hold
         // bit for bit; no volume-vs-sample_value claim about
-        // Horizon's kernels is made here.
+        // Velors's kernels is made here.
         let cached = Climate::new(42);
         let uncached = Climate::with_shift_cache_ids(42, None);
         // Quart-strided xz, tall y: the shape a biome/climate
@@ -1352,7 +1352,7 @@ mod tests {
                 for climate in &climates {
                     let expected: [f64; 5] = std::array::from_fn(|i| {
                         f64::from(
-                            climate.horizon_fields()[i]
+                            climate.velors_fields()[i]
                                 .sample_value(&mut shared, [x, 0, z])
                                 .unwrap(),
                         )
@@ -1378,7 +1378,7 @@ mod tests {
         // nodes, and `Arc<dyn Noise>` sources. That is only
         // exact while the direct formulas are bit-identical
         // to the plain nodes the field slots wrap (or the
-        // slots themselves, id-exhausted) -- a Horizon
+        // slots themselves, id-exhausted) -- a Velors
         // shift-semantics change, or a construction drift
         // that built a second offset/source stack for the
         // fast path, would silently sample a different noise
@@ -1476,7 +1476,7 @@ mod tests {
                 let mut context = SamplerContext::cached();
                 let expected: [f64; 5] = std::array::from_fn(|i| {
                     f64::from(
-                        climate.horizon_fields()[i]
+                        climate.velors_fields()[i]
                             .sample_value(&mut context, [x, 0, z])
                             .unwrap(),
                     )
@@ -1517,7 +1517,7 @@ mod tests {
                 let mut context = SamplerContext::cached();
                 let expected: [f64; 5] = std::array::from_fn(|i| {
                     f64::from(
-                        climate.horizon_fields()[i]
+                        climate.velors_fields()[i]
                             .sample_value(&mut context, [x, 0, z])
                             .unwrap(),
                     )
@@ -1558,7 +1558,7 @@ mod tests {
         for (x, z) in [(0, 0), (37, -91), (-512, 1024), (12345, -6789)] {
             let expected: [f64; 5] = std::array::from_fn(|i| {
                 f64::from(
-                    broken.horizon_fields()[i]
+                    broken.velors_fields()[i]
                         .sample_value(&mut context, [x, 0, z])
                         .unwrap(),
                 )

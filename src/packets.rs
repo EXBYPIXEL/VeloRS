@@ -18,7 +18,7 @@
 use crate::codec::{Reader, Writer, EMPTY_NBT};
 use crate::config;
 use crate::registry::{actor_identifiers_nbt, biome_definitions_nbt, registry};
-use horizon_core::nbt::BedrockNetworkWriter;
+use velors_core::nbt::BedrockNetworkWriter;
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
@@ -296,7 +296,7 @@ pub fn is_heavy_packet(packet: &[u8]) -> bool {
 // ---------------------------------------------------------------------------
 
 // Local tuple spellings, gated crate-private: the single owner of
-// position types is `horizon_core::position`/`geometry`; these remain
+// position types is `velors_core::position`/`geometry`; these remain
 // parallel inside the root crate until integrator rewiring deletes them.
 pub(crate) type Vec3 = (f32, f32, f32);
 pub(crate) type BlockPos = (i32, i32, i32);
@@ -322,7 +322,7 @@ pub type ParseResult<T> = Result<T, String>;
 /// return `bundle: None` (they do strictly validate the
 /// extra-data envelope and preserve any LE-NBT compound as
 /// `ItemStack.nbt`; see `parse_stack_extra` and the merge
-/// prerequisite `horizon_core::nbt::bedrock_le_compound_merge_entry`). The client
+/// prerequisite `velors_core::nbt::bedrock_le_compound_merge_entry`). The client
 /// therefore sees an empty bundle; server-side contents
 /// survive only where lanes carry `ItemStack.bundle`
 /// explicitly.
@@ -338,7 +338,7 @@ pub type ParseResult<T> = Result<T, String>;
 /// (`level_sound_event.go` BundleInsert/RemoveOne/...).
 /// `BundleItems` (`src/persistence.rs`) is this server's own
 /// save-file key, never checked against vanilla;
-/// `minecraft:bundle_contents` is the Java/Horizon data
+/// `minecraft:bundle_contents` is the Java/Velors data
 /// component, not a Bedrock NBT key. PocketMine is not
 /// vendored and `tools/bds-compare` holds no bundle capture.
 ///
@@ -355,7 +355,7 @@ pub type ParseResult<T> = Result<T, String>;
 /// dyed-bundle behaviour; and the block-entity `Items`
 /// item-tag shape if it differs. Record source + raw bytes
 /// in docs/BUNDLE_WIRE.md, then merge via
-/// `horizon_core::nbt::bedrock_le_compound_merge_entry` in
+/// `velors_core::nbt::bedrock_le_compound_merge_entry` in
 /// `write_stack_extra` and
 /// extract in `stack_from_id`; replace the pinned test
 /// `bh_bundle_wire_gap_is_pinned_not_invented`, never loosen
@@ -749,9 +749,9 @@ pub struct PlayerState {
     /// effect name -> amplifier (Python session.effects values[0]).
     pub effects: HashMap<String, i32>,
     /// Live attribute bases by short name ("movement_speed",
-    /// "max_health", ...), owned by Horizon `attributes::live`:
+    /// "max_health", ...), owned by Velors `attributes::live`:
     /// writes queue the update/sync refresh, absence is the default.
-    pub attr_overrides: horizon_world::attributes::live::BedrockLiveAttributes,
+    pub attr_overrides: velors_world::attributes::live::BedrockLiveAttributes,
     /// Refreshed entity dimensions (width, height) mirrored from
     /// `Player::dimensions` by `sync_state`; WIDTH/HEIGHT/SCALE
     /// metadata derive from this, never a hardcoded 0.6/1.8/1.0.
@@ -762,7 +762,7 @@ pub struct PlayerState {
     /// 072-animations pose state (metadata flags): without
     /// these, bow/eat/shield/sleep/swim/glide poses are
     /// invisible to other clients.
-    /// Horizon living-entity use flags byte (`living_use_flags`:
+    /// Velors living-entity use flags byte (`living_use_flags`:
     /// bit 1 using, bit 2 off hand); packets derive the Bedrock
     /// using-item flag from it, no local boolean duplicate.
     pub use_flags: u8,
@@ -807,7 +807,7 @@ impl Default for PlayerState {
             exhaustion: 0.0,
             xp_total: 0,
             effects: HashMap::new(),
-            attr_overrides: horizon_world::attributes::live::BedrockLiveAttributes::new(),
+            attr_overrides: velors_world::attributes::live::BedrockLiveAttributes::new(),
             dimensions: (0.6, 1.8),
             build_platform: 0,
             skin: SkinClaims::default(),
@@ -1164,9 +1164,9 @@ fn write_stack_extra(w: &mut Writer, stack: &ItemStack) {
     // NBT instead of a broken packet the client rejects; the
     // reader side (`parse_stack_extra`) stays strict.
     let nbt = stack.nbt.as_deref().filter(|nbt| {
-        horizon_core::nbt::bedrock_le_compound_end(nbt, 0)
+        velors_core::nbt::bedrock_le_compound_end(nbt, 0)
             == Ok(nbt.len())
-            && horizon_core::nbt::bedrock_le_compound_has_entries(nbt)
+            && velors_core::nbt::bedrock_le_compound_has_entries(nbt)
     });
     let mut extra: Vec<u8> = match nbt {
         Some(nbt) => {
@@ -1178,11 +1178,11 @@ fn write_stack_extra(w: &mut Writer, stack: &ItemStack) {
     };
     // CanPlaceOn/CanDestroy lists (u32-LE count, lei16-length
     // strings — the exact shape parse_stack_extra validates),
-    // decoded from the stack NBT by horizon-command's item
+    // decoded from the stack NBT by velors-command's item
     // module, the single owner of the component compound.
     // Fail-closed there: malformed NBT yields empty lists.
     let components =
-        horizon_command::item::bedrock_stack_components(nbt);
+        velors_command::item::bedrock_stack_components(nbt);
     for list in [&components.can_place_on, &components.can_destroy] {
         let ids = wire_stack_block_ids(list);
         extra.extend_from_slice(
@@ -1242,7 +1242,7 @@ pub fn wire_stack_id(stack_id: i64) -> i64 {
 /// descriptors, creative/recipe plain stacks — funnels
 /// through `write_stack`/`wire_stack`, so this one hook is
 /// the single place a registry-unknown name (a Java
-/// spelling such as `minecraft:dirt_path` from loot/Horizon)
+/// spelling such as `minecraft:dirt_path` from loot/Velors)
 /// can be remapped to its crosswalk-agreed Bedrock
 /// name+meta instead of empty-forming. Before this hook
 /// only server-owned slot/equipment sends remapped (their
@@ -1745,9 +1745,9 @@ pub fn level_settings_bytes_with(
     w.string("");
     w.varint(0); // spawn settings
     w.varint(if world.flat { 2 } else { 1 }); // generator
-    // Wire GameType renumbering owned by horizon-core
+    // Wire GameType renumbering owned by velors-core
     // game_mode (spectator 3 -> 6), never the raw id.
-    w.varint(horizon_core::game_mode::GameMode::bedrock_id_from_raw_id(
+    w.varint(velors_core::game_mode::GameMode::bedrock_id_from_raw_id(
         world.gamemode,
     ) as i64);
     w.bool(world.hardcore); // hardcore
@@ -1814,7 +1814,7 @@ pub fn start_game_packet_with(
     w.packet(PK_START_GAME);
     w.varint(player.runtime_id);
     w.varuint(player.runtime_id as u64);
-    w.varint(horizon_core::game_mode::GameMode::bedrock_id_from_raw_id(
+    w.varint(velors_core::game_mode::GameMode::bedrock_id_from_raw_id(
         player.gamemode,
     ) as i64);
     let (x, y, z) = player.position;
@@ -1836,7 +1836,7 @@ pub fn start_game_packet_with(
     w.string(""); // multiplayer correlation id
     w.bool(true); // new inventory system
     // StartGame game version: Minecraft's version, not the
-    // velors release (horizon-core `release` never feeds the wire).
+    // velors release (velors-core `release` never feeds the wire).
     w.string(config::MINECRAFT_VERSION);
     w.bytes(EMPTY_NBT); // player actor properties
     w.le64(0); // block palette checksum
@@ -1903,7 +1903,7 @@ pub fn crafting_data_empty_packet() -> Vec<u8> {
 //   Outputs keep crafting::Stack.meta (0 today, so e.g. dyed
 //   bed/banner recipes show the meta-0 variant in the recipe book).
 // - assume-symmetry = true for every shaped recipe (vanilla recipe
-//   JSON default; also matches match_grid's horizontal mirroring).
+//   JSON default; also matches match_grid's velorstal mirroring).
 // - Empty shaped cells are invalid descriptors with count 0.
 // - Potion / potion-container-change / material-reducer lists are
 //   empty (brewing is handled server-side in containers); with
@@ -2305,11 +2305,11 @@ pub fn game_rules_changed_packet(rules: &[(String, GameRuleValue)]) -> Vec<u8> {
 }
 
 /// `mode` is the internal gamemode id (0-3); the wire
-/// GameType renumbering (spectator -> 6) is horizon-core
+/// GameType renumbering (spectator -> 6) is velors-core
 /// game_mode's, applied here so no caller can send raw 3.
 pub fn set_player_game_type_packet(mode: i64) -> Vec<u8> {
     let mut w = pkt(PK_SET_PLAYER_GAME_TYPE);
-    w.varint(horizon_core::game_mode::GameMode::bedrock_id_from_raw_id(
+    w.varint(velors_core::game_mode::GameMode::bedrock_id_from_raw_id(
         wire_i32(mode) as i32,
     ) as i64); // Varint32
     w.finish()
@@ -2317,7 +2317,7 @@ pub fn set_player_game_type_packet(mode: i64) -> Vec<u8> {
 
 pub fn update_player_game_type_packet(player: &PlayerState) -> Vec<u8> {
     update_player_game_type_raw(
-        horizon_core::game_mode::GameMode::bedrock_id_from_raw_id(
+        velors_core::game_mode::GameMode::bedrock_id_from_raw_id(
             player.gamemode,
         ) as i64,
         player.runtime_id,
@@ -2516,9 +2516,9 @@ pub fn change_dimension_packet(
 /// on every negative axis — the spawn/publisher packets below
 /// must agree with the chunk the client is told to load.
 fn block_pos_of(position: Vec3) -> BlockPos {
-    (horizon_core::jmath::floor_i32(f64::from(position.0)),
-     horizon_core::jmath::floor_i32(f64::from(position.1)),
-     horizon_core::jmath::floor_i32(f64::from(position.2)))
+    (velors_core::jmath::floor_i32(f64::from(position.0)),
+     velors_core::jmath::floor_i32(f64::from(position.1)),
+     velors_core::jmath::floor_i32(f64::from(position.2)))
 }
 
 /// Seconds between heavy dimension-change steps. Equal to
@@ -2777,7 +2777,7 @@ pub fn movement_attribute_value(player: &PlayerState) -> f32 {
     let base = player.attr_overrides.get("movement_speed").copied().unwrap_or(MOVEMENT_ATTRIBUTE);
     let mut value = base * if player.sprinting { SPRINT_MULTIPLIER } else { 1.0 };
     // Speed/Slowness amounts are owned by the stored effect dispatch.
-    value *= horizon_world::stored_effect_attributes::bedrock_multiplied_total_factor(
+    value *= velors_world::stored_effect_attributes::bedrock_multiplied_total_factor(
         "minecraft:movement_speed",
         &[
             ("speed", player.effect_level("speed")),
@@ -2790,7 +2790,7 @@ pub fn movement_attribute_value(player: &PlayerState) -> f32 {
 
 pub fn max_health_value(player: &PlayerState) -> f32 {
     player.attr_overrides.get("max_health").copied().unwrap_or(20.0)
-        + horizon_world::stored_effect_attributes::bedrock_add_value_modifier(
+        + velors_world::stored_effect_attributes::bedrock_add_value_modifier(
             "minecraft:max_health",
             &[("health_boost", player.effect_level("health_boost"))],
         ) as f32
@@ -2809,7 +2809,7 @@ pub fn update_attributes_packet(player: &PlayerState) -> Vec<u8> {
             0.0,
             3.4e38,
             ov("attack_damage", 1.0)
-                + horizon_world::stored_effect_attributes::bedrock_attack_damage_modifier(
+                + velors_world::stored_effect_attributes::bedrock_attack_damage_modifier(
                     player.effect_level("strength"),
                     player.effect_level("weakness"),
                 ) as f32,
@@ -2818,7 +2818,7 @@ pub fn update_attributes_packet(player: &PlayerState) -> Vec<u8> {
             "minecraft:absorption",
             0.0,
             3.4e38,
-            horizon_world::stored_effect_attributes::bedrock_add_value_modifier(
+            velors_world::stored_effect_attributes::bedrock_add_value_modifier(
                 "minecraft:max_absorption",
                 &[("absorption", player.effect_level("absorption"))],
             ) as f32,
@@ -2938,7 +2938,7 @@ fn write_ability_data(
 }
 
 /// `PlayerState` wrapper kept for existing callers: derives
-/// `PlayerAbilities` through the horizon-core `GameMode`
+/// `PlayerAbilities` through the velors-core `GameMode`
 /// owner (see `player_state_abilities`) and delegates to
 /// the single encoder above.
 pub fn update_abilities_packet(player: &PlayerState) -> Vec<u8> {
@@ -2950,7 +2950,7 @@ pub fn update_abilities_packet(player: &PlayerState) -> Vec<u8> {
 /// shared by UpdateAbilities and AddPlayer's embedded
 /// AbilityData (see `write_ability_data`). Mode identity,
 /// raw-id normalization and the vanilla ability matrix come
-/// from the horizon-core owner
+/// from the velors-core owner
 /// (`GameMode::bedrock_abilities_from_raw_id`: clamp, then
 /// layer — the same normalization `Player::abilities`
 /// applies, so spectator flight is forced on and a corrupt
@@ -2962,7 +2962,7 @@ pub fn update_abilities_packet(player: &PlayerState) -> Vec<u8> {
 fn player_state_abilities(
     player: &PlayerState,
 ) -> crate::player::PlayerAbilities {
-    use horizon_core::game_mode::GameMode;
+    use velors_core::game_mode::GameMode;
     let (mode, bedrock) = GameMode::bedrock_abilities_from_raw_id(
         player.gamemode, player.flying, player.op);
     crate::player::PlayerAbilities {
@@ -2994,10 +2994,10 @@ fn player_state_abilities(
 pub fn entity_metadata_bytes(player: &PlayerState, full: bool) -> Vec<u8> {
     // FLAGS: CAN_SHOW_NAMETAG=14, BREATHING=35, HAS_COLLISION=48,
     // AFFECTED_BY_GRAVITY=49; SNEAKING=1, SPRINTING=3, CAN_FLY=21,
-    // INVISIBLE=5: Horizon effect_sync dirty-sync over the player's
+    // INVISIBLE=5: Velors effect_sync dirty-sync over the player's
     // active effects (invisibility effect), or spectator below.
     let mut flags: i64 = (1 << 14) | (1 << 35) | (1i64 << 48) | (1i64 << 49);
-    if horizon_world::effect_sync::bedrock_presence(
+    if velors_world::effect_sync::bedrock_presence(
         player.effects.keys().map(String::as_str), false).invisible
     {
         flags |= 1 << 5;
@@ -3008,12 +3008,12 @@ pub fn entity_metadata_bytes(player: &PlayerState, full: bool) -> Vec<u8> {
     if player.sprinting {
         flags |= 1 << 3;
     }
-    // Mode gates from the horizon-core owner, not raw ids:
+    // Mode gates from the velors-core owner, not raw ids:
     // `rules().can_fly` is creative/spectator; spectator is
     // invisible and collision-free. Strict `from_id` keeps
     // an out-of-range persisted id flag-free, exactly as
     // the old `gamemode == 1 || == 3` / `== 3` checks did.
-    let mode_rules = horizon_core::game_mode::GameMode::from_id(
+    let mode_rules = velors_core::game_mode::GameMode::from_id(
         player.gamemode,
     )
     .map(|mode| mode.rules());
@@ -3027,7 +3027,7 @@ pub fn entity_metadata_bytes(player: &PlayerState, full: bool) -> Vec<u8> {
     // 072-animations pose flags (PMMP numbering).
     if player.on_fire { flags |= 1 << 0; }
     if player.riding { flags |= 1 << 2; }
-    if horizon_world::living_use_flags::bedrock_using_item(player.use_flags)
+    if velors_world::living_use_flags::bedrock_using_item(player.use_flags)
         || player.blocking { flags |= 1 << 4; }
     if player.gliding { flags |= 1i64 << 32; }
     if player.swimming { flags |= 1i64 << 57; }
@@ -3058,7 +3058,7 @@ pub fn entity_metadata_bytes(player: &PlayerState, full: bool) -> Vec<u8> {
     w.varuint(0); w.varuint(7); w.varint(flags);
     w.varuint(92); w.varuint(7); w.varint(flags_ext);
     w.varuint(25); w.varuint(0);
-    w.u8((horizon_world::living_use_flags::bedrock_using_item(
+    w.u8((velors_world::living_use_flags::bedrock_using_item(
               player.use_flags)
           || player.blocking) as u8);
     if let Some(bed) = bed {
@@ -4515,7 +4515,7 @@ fn nbt_item_body(w: &mut BedrockNetworkWriter, slot: Option<usize>,
     // resolve. Registered names and no-hook sends are
     // byte-identical to before (unknown names stay
     // verbatim: an NBT name string cannot desync the
-    // packet, and slot selection stays Horizon's).
+    // packet, and slot selection stays Velors's).
     let remapped = match registry()
         .item_by_name.get(&stack.name).copied()
     {
@@ -4533,23 +4533,23 @@ fn nbt_item_body(w: &mut BedrockNetworkWriter, slot: Option<usize>,
 }
 fn nbt_items_list(w: &mut BedrockNetworkWriter,
                   slots: &[Option<crate::containers::Stack>]) {
-    // Slot-list selection is Horizon's (`item_nbt::encode_slot_list`
+    // Slot-list selection is Velors's (`item_nbt::encode_slot_list`
     // + `is_present_stack`, `ContainerHelper.saveAllItems`): only
     // present stacks are written, empty/air stacks are absent
     // slots, and a slot past the signed-byte `Slot` range is
     // omitted, never wrapped onto another slot. The payload stays
     // Bedrock (`Name`/`Count`/`Damage` in `nbt_item_body`); Java
     // component NBT is not shipped to a Bedrock client. A negative
-    // Bedrock count has no Horizon stack and is absent, as the old
+    // Bedrock count has no Velors stack and is absent, as the old
     // local filter had it.
     fn present<'a>(
         stack: &'a crate::containers::Stack,
     ) -> Option<&'a crate::containers::Stack> {
         let count = u32::try_from(stack.count).ok()?;
-        horizon_items::item_nbt::is_present_stack(&stack.name, count)
+        velors_items::item_nbt::is_present_stack(&stack.name, count)
             .then_some(stack)
     }
-    let entries = horizon_items::item_nbt::encode_slot_list(
+    let entries = velors_items::item_nbt::encode_slot_list(
         slots,
         present,
         |stack, slot| (slot, stack),
@@ -4690,18 +4690,18 @@ pub fn block_entity_nbt_bytes(
                 // Dye colour/glow stamped by the server
                 // SignEdit arm (stored dye-id + 1, 0 = undyed
                 // black, glow bit above that range);
-                // horizon-core color is the single owner.
+                // velors-core color is the single owner.
                 w.int("SignTextColor",
-                    horizon_core::color::sign_text_argb(entity.color));
+                    velors_core::color::sign_text_argb(entity.color));
                 w.byte("IgnoreLighting",
-                    horizon_core::color::sign_text_glows(
+                    velors_core::color::sign_text_glows(
                         entity.color) as i8);
                 w.byte("PersistFormatting", 1);
                 w.byte("HideGlowOutline", 0);
                 w.end();
             }
             w.byte("IsWaxed",
-                horizon_core::color::sign_is_waxed(
+                velors_core::color::sign_is_waxed(
                     entity.color) as i8);
         }
         Bed => {
@@ -4709,12 +4709,12 @@ pub fn block_entity_nbt_bytes(
         }
         Banner => {
             w.int("Base", entity.color as i32);
-            // Wire rows from the horizon-items banner_layer
+            // Wire rows from the velors-items banner_layer
             // owner (short pattern code + inverted colour id,
             // unrepresentable entries dropped), same conversion
             // as the item Patterns path; stored entries written
             // verbatim were long ids in the opposite colour.
-            let patterns = horizon_items::banner_layer::
+            let patterns = velors_items::banner_layer::
                 bedrock_wire_pattern_entries(&entity.patterns);
             w.list_start("Patterns", 10, patterns.len());
             for (pattern, color) in &patterns {
@@ -5011,7 +5011,7 @@ pub fn add_player_packet(player: &PlayerState) -> Vec<u8> {
     write_item_wrapper(&mut w, player.held_item());
     // GameType is Varint32 (gophertunnel add_player.go),
     // not Varint64: clamp so no 6+-byte varint ships.
-    w.varint(horizon_core::game_mode::GameMode::bedrock_id_from_raw_id(
+    w.varint(velors_core::game_mode::GameMode::bedrock_id_from_raw_id(
         player.gamemode,
     ) as i64);
     w.bytes(&entity_metadata_bytes(player, false));
@@ -5233,7 +5233,7 @@ pub fn pretty_item_name(id: &str) -> String {
 }
 
 const SUBSTITUTE_NAMES_TSV: &str = include_str!(
-    "../tools/helix-sidecar/substitutes/block-substitutes-1.26.70-to-1.21.50-names.tsv");
+    "../tools/bedrock-sidecar/substitutes/block-substitutes-1.26.70-to-1.21.50-names.tsv");
 
 fn creative_items_with_substitutes() -> Vec<ItemStack> {
     let mut items = crate::inventory::creative_catalog_stacks();
@@ -5358,7 +5358,7 @@ pub struct CommandDef {
 /// soft enums). Enums are emitted sorted by name, then one
 /// "<name>Aliases" enum per aliased command, exactly like Python.
 /// Command-name/alias normalisation and de-duplication are owned by
-/// `horizon_command::network::merge_advertised_commands` (reached via
+/// `velors_command::network::merge_advertised_commands` (reached via
 /// `commands::available_commands_def_with`); this encoder writes the
 /// merged table as supplied and carries no second merge policy.
 #[derive(Clone, Debug, Default)]
@@ -5390,7 +5390,7 @@ pub fn available_commands_packet(def: &AvailableCommandsDef) -> Vec<u8> {
         enums.push((name.clone(), indexes));
     }
     // The command table arrives merged/normalised by
-    // horizon_command::network::merge_advertised_commands
+    // velors_command::network::merge_advertised_commands
     // (see AvailableCommandsDef): encode it as supplied.
     let commands: Vec<&CommandDef> = def.commands.iter().collect();
     let mut alias_enum: HashMap<String, usize> = HashMap::new();
@@ -5754,19 +5754,19 @@ pub fn set_title_packet(
     w.finish()
 }
 
-/// Canonical note-block instrument names: Horizon's vendored
+/// Canonical note-block instrument names: Velors's vendored
 /// `NoteBlockInstrument` serialized names, in declaration
 /// order (27 rows). This is the shared census other lanes
 /// must spell against -- in particular the stone instrument
 /// is `basedrum`, never the local `bass_drum` spelling that
 /// redstone/server used, which matched nothing in this
-/// table and silently fell back to harp on the Horizon path.
+/// table and silently fell back to harp on the Velors path.
 pub const NOTE_INSTRUMENTS: [&str; 27] =
-    horizon_world::level::data::INSTRUMENTS;
+    velors_world::level::data::INSTRUMENTS;
 
 /// Any accepted spelling of a note instrument -> its
 /// canonical [`NOTE_INSTRUMENTS`] name. Accepts the bare
-/// name, Horizon's `minecraft:block.note_block.<name>`
+/// name, Velors's `minecraft:block.note_block.<name>`
 /// (mob heads `...note_block.imitate.<name>`, dragon spelled
 /// `ender_dragon`) and Bedrock's `note.<name>` PlaySound
 /// form. Legacy/local aliases fold to canonical:
@@ -6445,7 +6445,7 @@ fn rd_vec3(r: &mut Reader) -> ParseResult<Vec3> {
 /// data is a malformed packet, not something to discard.
 /// The can-place/can-destroy lists are merged into the
 /// returned compound (`CanPlaceOn`/`CanDestroy`, via
-/// horizon-command's item module, the single owner of that
+/// velors-command's item module, the single owner of that
 /// compound) instead of being dropped, so a client-echoed
 /// stack keeps its adventure lists for the writer and gates.
 /// A positive length (pre-1.16 form gophertunnel tolerates)
@@ -6468,7 +6468,7 @@ fn parse_stack_extra(extra: &[u8], is_shield: bool)
             if extra.get(2) != Some(&1) {
                 return err("bad stack extra data NBT version");
             }
-            let end = horizon_core::nbt::bedrock_le_compound_end(
+            let end = velors_core::nbt::bedrock_le_compound_end(
                 extra, 3)
                 .map_err(|e| e.to_string())?;
             (Some(extra[3..end].to_vec()), end)
@@ -6517,9 +6517,9 @@ fn parse_stack_extra(extra: &[u8], is_shield: bool)
             extra.len() - pos));
     }
     // Stamp the wire lists into the compound (single owner:
-    // horizon-command's item module) so they survive the
+    // velors-command's item module) so they survive the
     // round-trip instead of being validated and dropped.
-    horizon_command::item::bedrock_merge_stack_block_lists(
+    velors_command::item::bedrock_merge_stack_block_lists(
         nbt.as_deref(), &block_lists[0], &block_lists[1])
 }
 
@@ -6787,13 +6787,13 @@ pub fn base64_decode(s: &str) -> Vec<u8> {
     out
 }
 
-// Login/auth JSON is parsed by the Horizon JSON owner
+// Login/auth JSON is parsed by the Velors JSON owner
 // (datafix::json::parse_bedrock: strict, exact consumption, 64-deep cap
 // against hostile tokens); the local duplicate parser is deleted.
-type Json = horizon_world::datafix::json::Json;
+type Json = velors_world::datafix::json::Json;
 
 fn parse_json(text: &str) -> Option<Json> {
-    horizon_world::datafix::json::parse_bedrock(text)
+    velors_world::datafix::json::parse_bedrock(text)
 }
 
 fn decode_jwt_claims(token: &str) -> Option<Json> {
@@ -9045,19 +9045,19 @@ mod tests {
 
     #[test]
     fn bh_note_instrument_census_27_basedrum_canonical() {
-        // Shared census: exactly Horizon's 27 instruments,
+        // Shared census: exactly Velors's 27 instruments,
         // unique, `basedrum` canonical and no `bass_drum`
         // row for callers to split against.
         assert_eq!(NOTE_INSTRUMENTS.len(), 27);
         assert_eq!(NOTE_INSTRUMENTS,
-                   horizon_world::level::data::INSTRUMENTS);
+                   velors_world::level::data::INSTRUMENTS);
         let mut sorted = NOTE_INSTRUMENTS.to_vec();
         sorted.sort_unstable();
         sorted.dedup();
         assert_eq!(sorted.len(), 27, "instrument names unique");
         assert!(NOTE_INSTRUMENTS.contains(&"basedrum"));
         assert!(!NOTE_INSTRUMENTS.contains(&"bass_drum"));
-        // Every row round-trips bare and in Horizon sound-id
+        // Every row round-trips bare and in Velors sound-id
         // form; the first 16 (block instruments) have a
         // Bedrock note.* name, trumpet/mob-head/custom rows
         // honestly have none yet.
@@ -11639,7 +11639,7 @@ mod tests {
                    creative={}B crafting={}B",
                   commands.len(), creative.len(), crafting.len());
         // Name/alias normalisation + dedup are owned by
-        // horizon_command::network::merge_advertised_commands
+        // velors_command::network::merge_advertised_commands
         // (its tests pin MyCmd/MC -> mycmd/mc, first wins);
         // the encoder writes that merged table as supplied,
         // alias enum included.
@@ -12306,26 +12306,26 @@ mod tests {
         expected.extend_from_slice(&unknown);
         expected.push(0);
         assert_eq!(
-            horizon_core::nbt::bedrock_le_compound_merge_entry(
+            velors_core::nbt::bedrock_le_compound_merge_entry(
                 Some(&compound), "Damage", Some(&damage9))
                 .unwrap(),
             Some(expected));
         // New key appends; removal drops only that key.
         let ench = entry(9, b"ench", &[10, 0, 0, 0, 0]);
-        let merged = horizon_core::nbt::bedrock_le_compound_merge_entry(
+        let merged = velors_core::nbt::bedrock_le_compound_merge_entry(
             Some(&compound), "ench", Some(&ench))
             .unwrap().unwrap();
         assert!(merged.ends_with(&[ench.as_slice(), &[0]].concat()));
-        let removed = horizon_core::nbt::bedrock_le_compound_merge_entry(
+        let removed = velors_core::nbt::bedrock_le_compound_merge_entry(
             Some(&merged), "Name", None).unwrap().unwrap();
         assert!(!removed.windows(4).any(|w| w == b"Name"));
         assert!(removed.windows(6).any(|w| w == b"Damage"));
         // Empty results canonicalise to None (no NBT).
-        assert_eq!(horizon_core::nbt::bedrock_le_compound_merge_entry(None, "ench", None)
+        assert_eq!(velors_core::nbt::bedrock_le_compound_merge_entry(None, "ench", None)
                        .unwrap(), None);
-        let only = horizon_core::nbt::bedrock_le_compound_merge_entry(
+        let only = velors_core::nbt::bedrock_le_compound_merge_entry(
             None, "ench", Some(&ench)).unwrap().unwrap();
-        assert_eq!(horizon_core::nbt::bedrock_le_compound_merge_entry(
+        assert_eq!(velors_core::nbt::bedrock_le_compound_merge_entry(
                        Some(&only), "ench", None).unwrap(), None);
         // Malformed inputs error, never partial compounds.
         for (c, k, e) in [
@@ -12342,7 +12342,7 @@ mod tests {
             (Some(&compound[..]), "ench",
              Some(&[0u8][..])), // End tag is not an entry
         ] {
-            assert!(horizon_core::nbt::bedrock_le_compound_merge_entry(c, k, e).is_err(),
+            assert!(velors_core::nbt::bedrock_le_compound_merge_entry(c, k, e).is_err(),
                     "merge {k:?} must error");
         }
         // Writer fails closed: malformed, trailing, or empty
@@ -12476,7 +12476,7 @@ mod tests {
         // The struct encoder honours fields the wrapper never
         // sets (muted, custom speeds) and operator perms.
         let abilities = crate::player::PlayerAbilities {
-            mode: horizon_core::game_mode::GameMode::Survival,
+            mode: velors_core::game_mode::GameMode::Survival,
             build: false, mine: false, doors: false,
             containers: false, attack_players: false,
             attack_mobs: false, operator: true,

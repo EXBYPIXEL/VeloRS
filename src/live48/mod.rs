@@ -1,4 +1,4 @@
-//! live48: Bedrock boundary wrappers over vendored Horizon
+//! live48: Bedrock boundary wrappers over vendored Velors
 //! worldgen. Mounted ≠ live: a module counts as wired only when a
 //! production caller in worldgen/features/dimensions/density/
 //! biome_params consumes it and the local duplicate is deleted
@@ -14,7 +14,7 @@
 //! references` is its caller in source (still not live
 //! generation: that module's B1/B2/B3 blockers stand).
 
-// مرحلهٔ A — برگ‌های بدون وابستگی crate:: (فقط horizon_* + std)
+// مرحلهٔ A — برگ‌های بدون وابستگی crate:: (فقط velors_* + std)
 pub mod decoration;
 pub mod delta;
 pub mod end_gateway;

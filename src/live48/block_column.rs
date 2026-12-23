@@ -1,10 +1,10 @@
-//! LIVE (production-called) 2026-12-16: Horizon `minecraft:block_column`
-//! (`crates/horizon-world/src/worldgen/block_column.rs`,
+//! LIVE (production-called) 2026-12-16: Velors `minecraft:block_column`
+//! (`crates/velors-world/src/worldgen/block_column.rs`,
 //! 293 lines, LGPL-3.0-or-later, same licence as this tree;
 //! this note is the attribution), reached — not rewritten —
 //! through `feature_graph::FeatureDefinition` arm
 //! `"minecraft:block_column"` (feature_graph.rs:532) via
-//! `crate::features::horizon_configured_feature_cells{,_in}`,
+//! `crate::features::velors_configured_feature_cells{,_in}`,
 //! which own the synthetic Java palette registry, the
 //! `FeatureBlockBindings::with_state_providers` bindings
 //! decode requires, and the name-reading `FeatureWorld` /
@@ -22,12 +22,12 @@
 //! * `src/worldgen.rs:10224` `kelp_cells` + remap -> stamp.
 //! * `src/worldgen.rs:10382` `sugar_cane_cells` + remap
 //!   (stamps Bedrock `minecraft:reeds`) -> stamp.
-//! * `src/dimensions.rs:3324` `horizon_block_column_cells_in`
+//! * `src/dimensions.rs:3324` `velors_block_column_cells_in`
 //!   inside `stamp_nether_column`, called for weeping vines
 //!   (dimensions.rs:4025, Down), twisting vines (:4035) and
 //!   basalt pillars (:4059); cells stamped via `dim_put`
 //!   in write order. Basalt-column attempts are NOT this
-//!   file: they run Horizon's `stepped_column_cluster`
+//!   file: they run Velors's `stepped_column_cluster`
 //!   via `live48::projected` (dimensions.rs:4182).
 //! * `src/live48/vines.rs:827` `cave_vine_output` runs
 //!   [`CAVE_VINE_LAYERS`] through the provider entry
@@ -48,17 +48,17 @@
 //! test-only.
 //!
 //! Dead-API status (2026-12-16, second pass): the dead
-//! `horizon_block_column_provider_cells` (overworld-
+//! `velors_block_column_provider_cells` (overworld-
 //! bounds twin of the live `_in` entry, in-file tests
 //! only, no production caller) is deleted; its five
 //! test call sites now call
-//! `horizon_block_column_provider_cells_in` directly
+//! `velors_block_column_provider_cells_in` directly
 //! with the old defaults (`&block, None, -64,
 //! -64 + 383, 63, 0` = MIN_Y, MIN_Y + 383, SEA_LEVEL,
 //! seed 0). Items proven internal-only by grep (no
 //! reference outside this file: the `MAX_*` caps,
 //! preset height consts, JSON builders,
-//! `horizon_block_column_cells`, `bedrock_short_name`,
+//! `velors_block_column_cells`, `bedrock_short_name`,
 //! and the `as_str`/`step`/`bounds`/`with_properties`
 //! helpers) are private. `HeightProvider` /
 //! `StateChoice` / `StateProvider` /
@@ -75,18 +75,18 @@
 //! can be built outside this file. Third pass
 //! (2026-12-16): every remaining `pub` item
 //! (`ColumnDirection`, `ColumnLayer` + `new`,
-//! `AllowedPlacement`, `horizon_block_column_cells_in`,
+//! `AllowedPlacement`, `velors_block_column_cells_in`,
 //! `remap_preset_cells`, `kelp_cells`, `cactus_cells`,
 //! `badlands_cactus_cells`, `sugar_cane_cells`) is
 //! named only by same-crate production callers
 //! (worldgen/dimensions/vines; no bin/tests/examples/
 //! other-crate reference), so all are `pub(crate)`, not
 //! `pub`. All six `ColumnDirection` variants are
-//! production variants matching Horizon's decode table
+//! production variants matching Velors's decode table
 //! exactly (`down/up/north/south/west/east`), even
 //! though current production callers pass Down/Up only;
-//! gating the horizontal variants to tests made the
-//! wrapper narrower than Horizon `block_column`.
+//! gating the velorstal variants to tests made the
+//! wrapper narrower than Velors `block_column`.
 //! `AllowedPlacement::Replaceable` remains test-only,
 //! as are the helpers `ColumnDirection::step`,
 //! `ColumnLayer::with_properties` and `StateChoice::new`.
@@ -127,7 +127,7 @@
 //! short or `minecraft:`-prefixed (normalized in JSON;
 //! other namespaces rejected before any RNG draw), that
 //! must exist in the `features` vegetation palette; a name
-//! outside it fails Horizon decode as `Err`, never silently
+//! outside it fails Velors decode as `Err`, never silently
 //! substituted. Existing blocks are read through the
 //! caller's `block` closure (short or `minecraft:`-prefixed,
 //! `None` = air; unknown names read as stone, i.e. obstruct
@@ -186,15 +186,15 @@
 //! runs no cargo, the integrator/supervisor runs them.
 
 use crate::features::{
-    horizon_configured_feature_cells,
-    horizon_configured_feature_cells_in, HorizonFeatureOutcome,
+    velors_configured_feature_cells,
+    velors_configured_feature_cells_in, VelorsFeatureOutcome,
     LegacyRandom, LegacyRandomExt,
 };
 
 #[cfg(test)]
-use horizon_core::random::RandomSource;
+use velors_core::random::RandomSource;
 
-/// Wrapper caps, far below Horizon's internal budgets
+/// Wrapper caps, far below Velors's internal budgets
 /// (8192 predicate nodes, 1,048,576 place steps): a column
 /// taller than any vanilla feature is a caller bug.
 const MAX_LAYERS: usize = 64;
@@ -202,7 +202,7 @@ const MAX_LAYER_HEIGHT: i32 = 512;
 const MAX_TOTAL_HEIGHT: i32 = 4096;
 /// Input-size caps so a caller bug cannot make the
 /// wrapper build unbounded JSON (or run the O(n^2)
-/// duplicate/dedupe scans) before Horizon's own decode
+/// duplicate/dedupe scans) before Velors's own decode
 /// budgets apply. All far above any vanilla column:
 /// block properties per state stay in single digits,
 /// `matching_blocks` lists here name 1-2 blocks, and
@@ -216,26 +216,26 @@ const MAX_NAME_LEN: usize = 128;
 const MAX_WEIGHTED_ENTRIES: usize = 256;
 const MAX_PROVIDER_DEPTH: usize = 8;
 
-/// Column direction; the JSON names are Horizon's decode
+/// Column direction; the JSON names are Velors's decode
 /// table (`down/up/north/south/west/east`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum ColumnDirection {
     Down,
     Up,
-    // Horizontal directions: part of Horizon's decode
+    // Velorstal directions: part of Velors's decode
     // table, so production variants even though no
     // current caller passes them. Their dead-code
     // allows are NOT stale (verified 2026-12-16):
     // production construction outside this file is
-    // Down/Up only (vines/dimensions), horizontal
+    // Down/Up only (vines/dimensions), velorstal
     // construction is test-only in this file, and
     // this enum/module are pub(crate), so removing
     // an allow would only reintroduce the dead-code
-    // warning for a variant Horizon decode requires.
+    // warning for a variant Velors decode requires.
     // Remove an allow only in the same change that
     // adds a production caller passing that variant;
     // pinned by
-    // `dead_code_allows_are_exactly_the_horizontal_variants`.
+    // `dead_code_allows_are_exactly_the_velorstal_variants`.
     #[allow(dead_code)]
     North,
     #[allow(dead_code)]
@@ -251,19 +251,19 @@ mod production_direction_tests {
     use super::*;
 
     #[test]
-    fn live_caller_directions_match_horizon_decode_and_step() {
+    fn live_caller_directions_match_velors_decode_and_step() {
         // Production callers pass only Down (weeping/cave
         // vines) and Up (twisting vines, basalt, plants);
-        // Horizon's decode table keys on these exact JSON
+        // Velors's decode table keys on these exact JSON
         // names, and its Direction normals are -y / +y.
         assert_eq!(ColumnDirection::Down.as_str(), "down");
         assert_eq!(ColumnDirection::Down.step(), [0, -1, 0]);
         assert_eq!(ColumnDirection::Up.as_str(), "up");
         assert_eq!(ColumnDirection::Up.step(), [0, 1, 0]);
-        // Horizontal variants are production variants
+        // Velorstal variants are production variants
         // (not cfg(test)-gated), pinned per direction:
         // decode name, the exact `direction` field the
-        // JSON builder emits for Horizon decode, and
+        // JSON builder emits for Velors decode, and
         // the Direction normal step must all agree, so
         // a swapped name/step pair on any one axis
         // fails here even if the others stay correct.
@@ -330,18 +330,18 @@ mod production_direction_tests {
     }
 
     #[test]
-    fn dead_code_allows_are_exactly_the_horizontal_variants() {
+    fn dead_code_allows_are_exactly_the_velorstal_variants() {
         // Truthful-removal audit (2026-12-16): the only
         // dead-code allows in this file are the four on
         // North/South/West/East above. They are not
         // stale -- no production caller constructs a
-        // horizontal variant (Down/Up only), so each
+        // velorstal variant (Down/Up only), so each
         // allow still suppresses a real warning -- and
         // no other item hides behind one: items whose
         // docs claim a removed allow (kelp_survives,
         // sugar_cane_density_passes_accepted) have
         // production callers and carry no allow. A
-        // fifth allow, a dropped horizontal allow
+        // fifth allow, a dropped velorstal allow
         // without a production caller, or an allow
         // moved onto Down/Up/another item fails here;
         // needles are split so this test's own source
@@ -386,7 +386,7 @@ mod production_direction_tests {
             flat.matches(&format!("allow({lint}"))
                 .count(),
             4,
-            "only the horizontal allows, any spelling"
+            "only the velorstal allows, any spelling"
         );
         for needle in [
             format!(",{lint})]"),
@@ -412,10 +412,10 @@ mod production_direction_tests {
         // Enum-shape audit: adjacency alone would pass
         // with a seventh variant inserted between Up
         // and North (or after East) carrying no allow,
-        // or with horizontals reordered. The enum body
+        // or with velorstals reordered. The enum body
         // -- up to the first closing brace at column
         // zero after its header -- must declare exactly
-        // Down/Up then the four horizontals in
+        // Down/Up then the four velorstals in
         // decode-table order, holding all four allows.
         let header = "pub(crate) enum ColumnDirection {";
         let start = src.find(header).expect("enum header");
@@ -460,8 +460,8 @@ impl ColumnDirection {
     }
 
     /// Unit step, matching `Direction::normal()` in
-    /// horizon-core (north = -z, south = +z). Test-only:
-    /// production writes go through Horizon's place.
+    /// velors-core (north = -z, south = +z). Test-only:
+    /// production writes go through Velors's place.
     #[cfg(all(test, feature = "g1-tests"))]
     fn step(self) -> [i32; 3] {
         match self {
@@ -477,7 +477,7 @@ impl ColumnDirection {
 
 /// The one height-compensation contract shared by the
 /// twisting-vine (Up) and weeping-vine (Down) presets,
-/// and valid for every direction: Horizon scans
+/// and valid for every direction: Velors scans
 /// `origin + step ..= origin + step * run_height`
 /// (one cell past the tip), so to stamp exactly
 /// `goal` cells unless a blocker sits within those
@@ -545,7 +545,7 @@ mod scan_compensation_direction_tests {
             ] {
                 let blocker = blocker_k.map(|k| at(k));
                 let mut rng = LegacyRandom::new(42);
-                let out = horizon_block_column_cells(
+                let out = velors_block_column_cells(
                     &[ColumnLayer::new((run, run), "stone")],
                     direction,
                     AllowedPlacement::MatchingBlocks(&["air"]),
@@ -607,7 +607,7 @@ impl ColumnLayer {
     }
 }
 
-/// The `allowed_placement` predicate Horizon tests at
+/// The `allowed_placement` predicate Velors tests at
 /// `origin+1 ..= origin+total` (see module doc).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum AllowedPlacement {
@@ -625,7 +625,7 @@ pub(crate) enum AllowedPlacement {
 }
 
 
-/// Horizon `IntProvider` shapes a layer height can take
+/// Velors `IntProvider` shapes a layer height can take
 /// (vendored `value_provider.rs` decode table), plus the
 /// same shapes for a `randomized_int` property value.
 /// `WeightedList` entries are `(provider, weight)` with
@@ -748,7 +748,7 @@ impl StateChoice {
     }
 }
 
-/// Horizon `BlockStateProvider` shapes wrapped here
+/// Velors `BlockStateProvider` shapes wrapped here
 /// (vendored `state_provider.rs` decode table): `simple`,
 /// `weighted` over bare states, and `randomized_int`
 /// stamping one integer property drawn from `values`
@@ -789,13 +789,13 @@ impl ProviderColumnLayer {
 /// name safe to interpolate into configured-feature
 /// JSON. No `/`: vanilla property names/values never
 /// carry one, so `tip/base` or `age/1` is a caller bug
-/// that must error here, not at Horizon decode after
+/// that must error here, not at Velors decode after
 /// the caller captured terrain. Digits stay allowed
 /// anywhere: integer property values are bare numbers
 /// (`age=25`). No trailing or doubled `_` either (the
 /// sibling `simple_block` wrapper's name rule): no Java
 /// property name/value is spelled `age_`/`tip__merge`,
-/// so those used to pass here and fail only at Horizon
+/// so those used to pass here and fail only at Velors
 /// decode.
 fn valid_name(name: &str) -> bool {
     !name.is_empty()
@@ -828,7 +828,7 @@ fn valid_property_name(name: &str) -> bool {
 /// [`valid_name`] check also admits `_`, `_tip` and
 /// `9tip`, which are neither shape and can never match
 /// a Java state value; they used to pass here and fail
-/// only at Horizon decode. The integer shape must also
+/// only at Velors decode. The integer shape must also
 /// be canonical: registry values are the decimal
 /// spelling of an `i32`, so `007`/`00` match no state
 /// and a digit string past `i32::MAX` parses as no
@@ -852,7 +852,7 @@ fn valid_property_value(value: &str) -> bool {
 /// live48 wrappers (`block_pile`/`disk`/`projected`):
 /// `/stone`, `stone/`, `a//b`, `123stone` and `_stone`
 /// used to pass the flat character check and only fail
-/// downstream at Horizon palette decode. A `/` path
+/// downstream at Velors palette decode. A `/` path
 /// segment stays legal (ResourceLocation paths allow
 /// it), but every segment must start with a letter and
 /// carry no trailing/doubled `_` (`stone_`, `sto__ne`,
@@ -913,7 +913,7 @@ fn validate_state(
         // that), but a property *key* must start with a
         // letter like every Java state property;
         // `123age`/`_age` can never match one and used
-        // to pass here, failing only at Horizon decode
+        // to pass here, failing only at Velors decode
         // (same rule the `randomized_int` path applies).
         if !valid_property_name(key)
             || !valid_property_value(value)
@@ -938,7 +938,7 @@ mod validate_state_property_key_tests {
         // No Java block/property name or enum value is
         // spelled with a trailing or doubled `_`; these
         // passed the flat character check and failed
-        // only at Horizon decode (sibling `simple_block`
+        // only at Velors decode (sibling `simple_block`
         // already rejects this shape).
         for bad in ["stone_", "sto__ne", "a_/b", "a/b_"] {
             assert_eq!(short_block_name(bad), None, "{bad}");
@@ -1004,7 +1004,7 @@ mod validate_state_property_key_tests {
         // integers match none either: registry values
         // are the decimal spelling of an i32, so
         // leading zeros and past-i32 digit strings
-        // only failed at Horizon decode.
+        // only failed at Velors decode.
         for bad in [
             "_", "_tip", "9tip", "9_", "", "007", "00",
             "2147483648", "99999999999999999999",
@@ -1264,7 +1264,7 @@ const MAX_PROVIDER_NODES: usize = 1024;
 /// Structural + bounds validation for one int provider.
 /// Layer heights pass `0..=MAX_LAYER_HEIGHT` (vendored
 /// decode rejects negative height bounds; the wrapper
-/// cap is far below Horizon's work budget);
+/// cap is far below Velors's work budget);
 /// `randomized_int` values pass
 /// `-MAX_TOTAL_HEIGHT..=MAX_TOTAL_HEIGHT`.
 fn validate_int_provider(
@@ -1479,7 +1479,7 @@ mod provider_node_budget_tests {
         // rejecting plateau == max - min, or a ranged
         // check that only tested one endpoint, would
         // silently refuse vanilla shapes / admit
-        // inverted ones to Horizon decode.
+        // inverted ones to Velors decode.
         let ok = |p: HeightProvider| {
             validate_int_provider(p, 0, 0, MAX_LAYER_HEIGHT)
                 .is_ok()
@@ -1561,7 +1561,7 @@ mod provider_node_budget_tests {
         // (never sampled), but validation must not: a
         // zero-weight entry is still serialized into the
         // column JSON, so an out-of-bounds one hiding
-        // behind weight 0 would fail only at Horizon
+        // behind weight 0 would fail only at Velors
         // decode. The weighted state-provider arm pins
         // this for block names; the height arm did not.
         let weighted = |bad: HeightProvider| {
@@ -1668,7 +1668,7 @@ mod provider_node_budget_tests {
         // list -- must fail at the layer entry point
         // too, before `sampled_max_height` or JSON
         // building can carry the invalid plateau to
-        // Horizon decode; plateau == max - min at
+        // Velors decode; plateau == max - min at
         // positive weight is the valid control.
         let stone =
             StateProvider::Simple(StateChoice::new("stone"));
@@ -1894,7 +1894,7 @@ fn validate_state_provider(
             // that), but a property *name* must start with
             // a letter like every Java state property;
             // `123age`/`_age` can never match one and used
-            // to pass here, failing only at Horizon decode.
+            // to pass here, failing only at Velors decode.
             if !valid_property_name(property) {
                 return Err(format!(
                     "invalid block column randomized_int \
@@ -1983,7 +1983,7 @@ mod state_provider_validation_tests {
         // sampled, yet it is still serialized into the
         // column JSON, so an invalid block name hiding
         // behind weight 0 must reject here rather than
-        // at Horizon decode. Zero-weight valid entries
+        // at Velors decode. Zero-weight valid entries
         // stay retained (vendored rule).
         const ZERO_VALID: &[(StateChoice, i32)] = &[
             (StateChoice::new("dirt"), 0),
@@ -2027,7 +2027,7 @@ mod name_validation_tests {
         // Segment-malformed / digit- or underscore-led
         // block names and slash-bearing property
         // names/values used to pass validation and only
-        // fail at Horizon decode.
+        // fail at Velors decode.
         for bad in [
             "/stone", "stone/", "a//b", "123stone",
             "_stone", "minecraft:/stone",
@@ -2089,7 +2089,7 @@ mod name_validation_tests {
 
 /// Highest height `provider` can actually sample.
 /// `HeightProvider::bounds` folds every weighted entry,
-/// including zero-weight ones Horizon's weighted sample
+/// including zero-weight ones Velors's weighted sample
 /// can never pick (cumulative partition skips them), so
 /// summing `bounds().1` over-rejected columns whose
 /// tall entries are all zero-weight: nine layers of
@@ -2118,7 +2118,7 @@ mod sampled_max_height_nested_tests {
     fn nested_zero_weight_tall_entries_stay_unsampled() {
         // The flat zero-weight pin does not cover nesting:
         // a tall entry can hide behind a zero weight at
-        // either level. Horizon's cumulative partition
+        // either level. Velors's cumulative partition
         // skips zero-weight entries at every list, so
         // neither shape can sample above 1, while the
         // same inner list at positive outer weight can
@@ -2671,7 +2671,7 @@ fn push_allowed_json(
 /// builder would walk on every placement attempt.
 /// The int side already has this guard
 /// (`MAX_PROVIDER_NODES`); this is the same guard for
-/// the whole column, aligned with Horizon's 8192
+/// the whole column, aligned with Velors's 8192
 /// predicate-node budget. Live columns are ~20 nodes.
 const MAX_COLUMN_JSON_NODES: usize = 8192;
 
@@ -3241,7 +3241,7 @@ fn provider_randomized_nodes(
 ///   `place` returns `Ok(true)` even when a blocker at
 ///   `origin + step` truncated the column to zero cells;
 ///   no caller may read that as a placed column (the
-///   down/horizontal pins require `placed == !cells
+///   down/velorstal pins require `placed == !cells
 ///   .is_empty()` on the raw entries too, not only on
 ///   presets).
 /// * Palette-default properties the layers never set
@@ -3259,13 +3259,13 @@ fn provider_randomized_nodes(
 ///   disjoint weighted entries do not widen it; see
 ///   `provider_can_sample` — or unparseable), was
 ///   never drawn:
-///   Horizon's provider silently keeps the source state
+///   Velors's provider silently keeps the source state
 ///   (and draws nothing) when the integer property is
 ///   not bound in the features palette bindings, which
 ///   is how kelp/cave-vine/weeping-vine heads all came
 ///   back `age=0`. Draw it here, per written cell in
 ///   write order, with vendored sampling — the draw
-///   Horizon would have made at that write, so the RNG
+///   Velors would have made at that write, so the RNG
 ///   stream matches a correctly bound provider. The
 ///   guard is the samplability check itself: once the
 ///   bindings bind the property, drawn values are
@@ -3292,7 +3292,7 @@ fn provider_randomized_nodes(
 ///   present, and is left alone; every live preset's
 ///   age bounds exclude the default 0.)
 fn finish_column_outcome(
-    mut outcome: HorizonFeatureOutcome,
+    mut outcome: VelorsFeatureOutcome,
     layer_names: &[&'static str],
     allowed_keys: &[(&'static str, &'static str)],
     randomized: &[(
@@ -3301,7 +3301,7 @@ fn finish_column_outcome(
         HeightProvider,
     )],
     rng: &mut LegacyRandom,
-) -> HorizonFeatureOutcome {
+) -> VelorsFeatureOutcome {
     for cell in &mut outcome.cells {
         // Provider/layer names are short forms; the
         // outcome may carry the `minecraft:` spelling
@@ -3386,12 +3386,12 @@ fn finish_column_outcome(
     normalized(outcome)
 }
 
-/// Run Horizon's block column at `origin` (the first cell
+/// Run Velors's block column at `origin` (the first cell
 /// written; see module doc for the scan offset) through the
 /// features wrapper, overworld bounds. Invalid inputs error
 /// before any RNG draw; a block outside the features
-/// palette errors from Horizon's decode.
-fn horizon_block_column_cells(
+/// palette errors from Velors's decode.
+fn velors_block_column_cells(
     layers: &[ColumnLayer],
     direction: ColumnDirection,
     allowed: AllowedPlacement,
@@ -3399,11 +3399,11 @@ fn horizon_block_column_cells(
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
-) -> Result<HorizonFeatureOutcome, String> {
+) -> Result<VelorsFeatureOutcome, String> {
     let json =
         block_column_json(layers, direction, allowed, prioritize_tip)?;
     let outcome =
-        horizon_configured_feature_cells(&json, origin, rng, block)?;
+        velors_configured_feature_cells(&json, origin, rng, block)?;
     Ok(finish_tuple_outcome(layers, outcome, rng))
 }
 
@@ -3411,9 +3411,9 @@ fn horizon_block_column_cells(
 /// only keys a layer sets are its explicit properties.
 fn finish_tuple_outcome(
     layers: &[ColumnLayer],
-    outcome: HorizonFeatureOutcome,
+    outcome: VelorsFeatureOutcome,
     rng: &mut LegacyRandom,
-) -> HorizonFeatureOutcome {
+) -> VelorsFeatureOutcome {
     let allowed_keys: Vec<(&'static str, &'static str)> = layers
         .iter()
         .flat_map(|layer| {
@@ -3437,10 +3437,10 @@ fn finish_tuple_outcome(
     )
 }
 
-/// `horizon_block_column_cells` with explicit dimension
+/// `velors_block_column_cells` with explicit dimension
 /// bounds, sea level and world seed (nether/end callers).
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn horizon_block_column_cells_in(
+pub(crate) fn velors_block_column_cells_in(
     layers: &[ColumnLayer],
     direction: ColumnDirection,
     allowed: AllowedPlacement,
@@ -3453,10 +3453,10 @@ pub(crate) fn horizon_block_column_cells_in(
     max_y: i32,
     sea_level: i32,
     world_seed: i64,
-) -> Result<HorizonFeatureOutcome, String> {
+) -> Result<VelorsFeatureOutcome, String> {
     let json =
         block_column_json(layers, direction, allowed, prioritize_tip)?;
-    let outcome = horizon_configured_feature_cells_in(
+    let outcome = velors_configured_feature_cells_in(
         &json, origin, rng, block, height, min_y, max_y,
         sea_level, world_seed,
     )?;
@@ -3465,14 +3465,14 @@ pub(crate) fn horizon_block_column_cells_in(
 
 /// Provider-typed column entry: weighted/biased/
 /// trapezoid heights and weighted / `randomized_int`
-/// providers through the same Horizon decode + place
+/// providers through the same Velors decode + place
 /// path, with explicit dimension bounds, sea level and
 /// world seed. Invalid inputs error before any RNG
 /// draw. Live callers: `live48::vines::cave_vine_output`
 /// with [`CAVE_VINE_LAYERS`] and [`kelp_cells`] with
 /// `KELP_LAYERS` (module doc).
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn horizon_block_column_provider_cells_in(
+pub(crate) fn velors_block_column_provider_cells_in(
     layers: &[ProviderColumnLayer],
     direction: ColumnDirection,
     allowed: AllowedPlacement,
@@ -3485,11 +3485,11 @@ pub(crate) fn horizon_block_column_provider_cells_in(
     max_y: i32,
     sea_level: i32,
     world_seed: i64,
-) -> Result<HorizonFeatureOutcome, String> {
+) -> Result<VelorsFeatureOutcome, String> {
     let json = block_column_provider_json(
         layers, direction, allowed, prioritize_tip,
     )?;
-    let outcome = horizon_configured_feature_cells_in(
+    let outcome = velors_configured_feature_cells_in(
         &json, origin, rng, block, height, min_y, max_y,
         sea_level, world_seed,
     )?;
@@ -3539,7 +3539,7 @@ mod provider_json_tests {
         // value with a retained zero-weight entry, and
         // allowed-name dedupe), so the allocation-free
         // `write!` builders cannot drift a field name
-        // or separator from Horizon's decode table.
+        // or separator from Velors's decode table.
         static HEAD: StateProvider = StateProvider::Simple(
             StateChoice::with_properties(
                 "cave_vines",
@@ -3719,8 +3719,8 @@ mod provider_json_tests {
         // its properties (or emitting them after
         // `weight`), and a drifted `minecraft:true` /
         // `minecraft:replaceable` type name, would pass
-        // them all and only fail at Horizon decode.
-        // Horizontal direction names ride along here
+        // them all and only fail at Velors decode.
+        // Velorstal direction names ride along here
         // too (test-only variants, decode table only).
         static WEIGHTED_STATES: &[(StateChoice, i32)] = &[
             (
@@ -3800,7 +3800,7 @@ mod provider_json_tests {
         // a builder that flattened the source to its
         // first entry (or emitted `property`/`values`
         // inside it) would pass every simple-source
-        // pin while changing which state Horizon
+        // pin while changing which state Velors
         // samples. Nested `randomized_int` (allowed
         // by validation's depth budget) pins the
         // recursion closing each level's braces in
@@ -3891,7 +3891,7 @@ mod provider_json_tests {
         // `push_int_provider_json`: a builder closing
         // the inner `distribution` after the outer
         // entry's `weight`, or flattening the nest,
-        // would pass every flat pin while Horizon
+        // would pass every flat pin while Velors
         // sampled a different height tree. The
         // zero-height layer and the explicitly empty
         // property list ride along: `height:0` must
@@ -3972,7 +3972,7 @@ mod provider_json_tests {
         // to constants/uniforms: a swapped biased arm
         // or a trapezoid emitting `min_inclusive`
         // inside a distribution would pass every
-        // top-level pin while Horizon sampled a
+        // top-level pin while Velors sampled a
         // different height distribution.
         let json = block_column_provider_json(
             &[ProviderColumnLayer::new(
@@ -4051,7 +4051,7 @@ mod provider_json_tests {
         // distribution entries, so a builder that
         // deduplicated, merged, or sorted entries
         // would pass it while changing the cumulative
-        // partition Horizon samples from (merging the
+        // partition Velors samples from (merging the
         // non-adjacent duplicates below reorders the
         // pick mapping; dropping the zero-weight
         // duplicate changes the emitted tree). Entry
@@ -4150,7 +4150,7 @@ mod provider_json_tests {
         // *state* builder is a separate loop, so a
         // state-side dedupe/merge/sort (or zero-weight
         // filter) would pass it while changing the
-        // cumulative partition Horizon samples from.
+        // cumulative partition Velors samples from.
         // Non-adjacent duplicates must survive in
         // entry order with their own weights, a
         // duplicate that only becomes identical after
@@ -4226,7 +4226,7 @@ mod provider_json_tests {
         // `dedup()` (or a merge keyed on the whole
         // `(provider, weight)` entry) would pass it
         // while halving those entries' share of the
-        // cumulative partition Horizon samples from.
+        // cumulative partition Velors samples from.
         // Pin the shapes it cannot see: adjacent
         // exact duplicates at the top level, inside
         // a nested weighted list, and of the nested
@@ -4378,7 +4378,7 @@ mod provider_json_tests {
 // until a BDS census re-pins it. Biome, soil,
 // adjacency and probability gates stay with the
 // caller; only the column walk + obstruction scan move
-// to Horizon.
+// to Velors.
 // `origin` is the first cell (surface height + 1 at every
 // current site). Run outcomes through
 // `remap_preset_cells` before stamping: sugar cane
@@ -4593,20 +4593,20 @@ const _: () = {
 /// terminal feature is the argument for one shared
 /// provider, while 1..=3 itself remains the stated
 /// mapping until a BDS census re-pins it. The tuple
-/// range is the Horizon provider shape, not a local walk:
+/// range is the Velors provider shape, not a local walk:
 /// `block_column_json` converts a non-degenerate
-/// `(lo, hi)` layer to Horizon's
+/// `(lo, hi)` layer to Velors's
 /// `minecraft:uniform` int provider with
 /// `min_inclusive = lo`, `max_inclusive = hi`
 /// (pinned byte-exact by
 /// `cactus_and_sugar_cane_height_distribution_bounds`),
-/// so Horizon samples the height; a degenerate
+/// so Velors samples the height; a degenerate
 /// `(n, n)` would instead emit a constant and draw
 /// nothing.
 const CACTUS_HEIGHT: (i32, i32) = (1, 3);
 /// Cactus column layers, provider-typed (the kelp
 /// [`KELP_LAYERS`] shape): ONE layer whose height is
-/// the Horizon `minecraft:uniform` int provider over
+/// the Velors `minecraft:uniform` int provider over
 /// [`CACTUS_HEIGHT`] 1..=3 — not biased/weighted/
 /// trapezoid and not a degenerate constant (which
 /// would draw nothing and split the desert/badlands
@@ -4641,7 +4641,7 @@ const CACTUS_LAYERS: [ProviderColumnLayer; 1] =
 // test, so the exact provider shape is pinned here
 // at the source value `cactus_column` routes through
 // the provider entry for BOTH biomes
-// (`horizon_block_column_provider_cells_in
+// (`velors_block_column_provider_cells_in
 // (&CACTUS_LAYERS, ..)`): one layer, height exactly
 // `Uniform(1, 3)`, state exactly `simple` `cactus`
 // with no properties. Exact shape also pinned at
@@ -4690,10 +4690,10 @@ const _: () = {
     };
     assert!(provider_ok);
 };
-/// Sugar-cane height: the same Horizon
+/// Sugar-cane height: the same Velors
 /// `minecraft:uniform` 1..=3 provider as cactus
 /// (see [`CACTUS_HEIGHT`]), one height draw per
-/// attempt, sampled by Horizon's block-column
+/// attempt, sampled by Velors's block-column
 /// place — not biased/weighted and not a fixed 2.
 /// Height is independent of the attempt-density
 /// preset [`SUGAR_CANE_DENSITY`] (0.06, unproven):
@@ -4702,7 +4702,7 @@ const _: () = {
 const SUGAR_CANE_HEIGHT: (i32, i32) = (1, 3);
 /// Sugar-cane column layers, provider-typed (the
 /// [`CACTUS_LAYERS`] shape): ONE layer whose height is
-/// the Horizon `minecraft:uniform` int provider over
+/// the Velors `minecraft:uniform` int provider over
 /// [`SUGAR_CANE_HEIGHT`] 1..=3 — not biased/weighted/
 /// trapezoid and not a degenerate constant (which
 /// would draw nothing) — and whose state provider is
@@ -4739,7 +4739,7 @@ const SUGAR_CANE_LAYERS: [ProviderColumnLayer; 1] =
 // bounds-only guard and only fail a runtime test, so
 // the exact provider shape is pinned here at the
 // source value `sugar_cane_cells` routes through the
-// provider entry (`horizon_block_column_provider_
+// provider entry (`velors_block_column_provider_
 // cells_in(&SUGAR_CANE_LAYERS, ..)`): one layer,
 // height exactly `Uniform(1, 3)`, state exactly
 // `simple` `sugar_cane` with no properties.
@@ -4858,9 +4858,9 @@ fn bedrock_short_name_is_exact_match_only() {
 #[cfg(all(test, feature = "g1-tests"))]
 #[test]
 fn remap_preset_cells_rejects_noncanonical_kelp_age() {
-    let head = |age| HorizonFeatureOutcome {
+    let head = |age| VelorsFeatureOutcome {
         placed: true,
-        cells: vec![crate::features::HorizonPlacedCell {
+        cells: vec![crate::features::VelorsPlacedCell {
             pos: (0, 50, 0),
             name: "kelp",
             properties: vec![("age", age)],
@@ -4915,12 +4915,12 @@ fn remap_preset_cells_rejects_noncanonical_kelp_age() {
 /// A non-preset
 /// cell name likewise errors and nothing is renamed,
 /// so the caller stamps nothing. Do NOT run generic
-/// `horizon_block_column_cells` outcomes (e.g.
+/// `velors_block_column_cells` outcomes (e.g.
 /// dripstone) through this — it rejects them by design
 /// and would drop properties they need.
 pub(crate) fn remap_preset_cells(
-    mut outcome: HorizonFeatureOutcome,
-) -> Result<HorizonFeatureOutcome, String> {
+    mut outcome: VelorsFeatureOutcome,
+) -> Result<VelorsFeatureOutcome, String> {
     if outcome.cells.iter().any(|cell| {
         matches!(strip_minecraft_prefix(cell.name), "kelp" | "kelp_plant")
     }) {
@@ -5004,7 +5004,7 @@ pub(crate) fn remap_preset_cells(
         }
     }
     // One vertical column: species/shape checks alone
-    // let scattered, duplicated or horizontal cells
+    // let scattered, duplicated or velorstal cells
     // stamp as a "column" no preset produces. Every
     // preset outcome is contiguous upward from its
     // origin (truncation only shortens the tip), so
@@ -5097,7 +5097,7 @@ fn remap_preset_cells_rejects_misshapen_kelp() {
     let cell = |name, properties| {
         let y = next_y.get();
         next_y.set(y + 1);
-        crate::features::HorizonPlacedCell {
+        crate::features::VelorsPlacedCell {
             pos: (0, y, 0),
             name,
             properties,
@@ -5105,7 +5105,7 @@ fn remap_preset_cells_rejects_misshapen_kelp() {
     };
     let head = || cell("kelp", vec![("age", "21")]);
     let body = || cell("kelp_plant", vec![]);
-    let outcome = |cells| HorizonFeatureOutcome {
+    let outcome = |cells| VelorsFeatureOutcome {
         placed: true,
         cells,
     };
@@ -5155,13 +5155,13 @@ fn remap_preset_cells_rejects_mixed_nonkelp_presets() {
     let cell = |name| {
         let y = next_y.get();
         next_y.set(y + 1);
-        crate::features::HorizonPlacedCell {
+        crate::features::VelorsPlacedCell {
             pos: (0, y, 0),
             name,
             properties: vec![],
         }
     };
-    let outcome = |cells| HorizonFeatureOutcome {
+    let outcome = |cells| VelorsFeatureOutcome {
         placed: true,
         cells,
     };
@@ -5209,13 +5209,13 @@ fn remap_preset_cells_mixed_check_uses_short_names() {
     let cell = |name| {
         let y = next_y.get();
         next_y.set(y + 1);
-        crate::features::HorizonPlacedCell {
+        crate::features::VelorsPlacedCell {
             pos: (0, y, 0),
             name,
             properties: vec![],
         }
     };
-    let outcome = |cells| HorizonFeatureOutcome {
+    let outcome = |cells| VelorsFeatureOutcome {
         placed: true,
         cells,
     };
@@ -5253,7 +5253,7 @@ fn remap_preset_cells_mixed_check_uses_short_names() {
 }
 
 /// Regression: species/shape checks alone let a
-/// scattered, duplicated, descending or horizontal
+/// scattered, duplicated, descending or velorstal
 /// cell list stamp as one preset column. Preset
 /// outcomes are contiguous upward, so anything else
 /// errors whole; a contiguous column still passes
@@ -5262,18 +5262,18 @@ fn remap_preset_cells_mixed_check_uses_short_names() {
 #[test]
 fn remap_preset_cells_requires_contiguous_column() {
     let cell = |name, pos, properties| {
-        crate::features::HorizonPlacedCell {
+        crate::features::VelorsPlacedCell {
             pos,
             name,
             properties,
         }
     };
-    let outcome = |placed, cells| HorizonFeatureOutcome {
+    let outcome = |placed, cells| VelorsFeatureOutcome {
         placed,
         cells,
     };
     for bad in [
-        // Gap, duplicate, descending, horizontal drift.
+        // Gap, duplicate, descending, velorstal drift.
         vec![
             cell("cactus", (0, 50, 0), vec![]),
             cell("cactus", (0, 52, 0), vec![]),
@@ -5326,13 +5326,13 @@ fn remap_preset_cells_requires_contiguous_column() {
 #[test]
 fn remap_preset_cells_rejects_overheight_columns() {
     let cell = |name, y, properties| {
-        crate::features::HorizonPlacedCell {
+        crate::features::VelorsPlacedCell {
             pos: (0, y, 0),
             name,
             properties,
         }
     };
-    let outcome = |cells| HorizonFeatureOutcome {
+    let outcome = |cells| VelorsFeatureOutcome {
         placed: true,
         cells,
     };
@@ -5396,8 +5396,8 @@ fn remap_preset_cells_rejects_overheight_columns() {
 /// when a blocker at `origin + 1` truncated the column
 /// to zero cells (see module doc).
 fn normalized(
-    mut outcome: HorizonFeatureOutcome,
-) -> HorizonFeatureOutcome {
+    mut outcome: VelorsFeatureOutcome,
+) -> VelorsFeatureOutcome {
     outcome.placed = !outcome.cells.is_empty();
     outcome
 }
@@ -5447,7 +5447,7 @@ fn kelp_scan_blocker_name(
 /// Kelp column in water, drop-in for the ocean loop:
 /// [`KELP_LAYERS`] body `kelp_plant` cells under one
 /// `kelp` head carrying its drawn `age`, clipped to
-/// `y < sea_level` after Horizon's scan. Live caller:
+/// `y < sea_level` after Velors's scan. Live caller:
 /// `src/worldgen.rs:10224` (then `remap_preset_cells`,
 /// which stamps both forms as Bedrock `kelp`, head age
 /// as `kelp_age`). Allowed placement is water OR air:
@@ -5459,7 +5459,7 @@ fn kelp_scan_blocker_name(
 /// do not also pre-clip the height. The scan is
 /// clipped BEFORE truncation, not only the writes
 /// after it: cells at/above `sea_level` read as air
-/// to Horizon's scan, so a blocker at/above the
+/// to Velors's scan, so a blocker at/above the
 /// surface cannot headroom-truncate the below-sea
 /// column the write clip would have kept whole
 /// (clip-after-truncate order defect: stone at sea
@@ -5487,11 +5487,11 @@ pub(crate) fn kelp_cells(
     sea_level: i32,
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
-) -> Result<HorizonFeatureOutcome, String> {
+) -> Result<VelorsFeatureOutcome, String> {
     // Overworld bounds/seed of the plain entry the
     // tuple preset used (`MIN_Y, MIN_Y + 383, 0` in
     // features.rs), with the caller's sea level.
-    // Clip the scan at sea level before Horizon's
+    // Clip the scan at sea level before Velors's
     // truncation (preset doc): at/above-surface cells
     // read as allowed air, so only a below-sea blocker
     // can shorten the column; the write clip below
@@ -5528,7 +5528,7 @@ pub(crate) fn kelp_cells(
             block(x, y, z).map(kelp_scan_blocker_name)
         }
     };
-    let mut outcome = horizon_block_column_provider_cells_in(
+    let mut outcome = velors_block_column_provider_cells_in(
         &KELP_LAYERS,
         ColumnDirection::Up,
         AllowedPlacement::MatchingBlocks(&["water", "air"]),
@@ -5573,11 +5573,11 @@ pub(crate) fn kelp_cells(
 /// is left alone: that shape is invalid and remap
 /// still rejects it whole.
 fn preserve_kelp_age_through_clip(
-    mut outcome: HorizonFeatureOutcome,
+    mut outcome: VelorsFeatureOutcome,
     sea_level: i32,
     rng: &mut LegacyRandom,
-) -> HorizonFeatureOutcome {
-    let valid_age = |cell: &crate::features::HorizonPlacedCell| {
+) -> VelorsFeatureOutcome {
+    let valid_age = |cell: &crate::features::VelorsPlacedCell| {
         cell.properties.iter().find_map(|&(key, value)| {
             (key == "age"
                 && value.len() == 2
@@ -5828,7 +5828,7 @@ mod kelp_clip_truncation_tests {
     #[test]
     fn kelp_head_age_drawn_when_missing_or_default() {
         let cell = |name, y, properties| {
-            crate::features::HorizonPlacedCell {
+            crate::features::VelorsPlacedCell {
                 pos: (0, y, 0),
                 name,
                 properties,
@@ -5836,7 +5836,7 @@ mod kelp_clip_truncation_tests {
         };
         let finish = |cells, rng: &mut LegacyRandom| {
             finish_column_outcome(
-                HorizonFeatureOutcome {
+                VelorsFeatureOutcome {
                     placed: true,
                     cells,
                 },
@@ -5937,10 +5937,10 @@ mod kelp_clip_truncation_tests {
     fn randomized_age_kept_only_when_samplable() {
         let finish = |values, age, rng: &mut LegacyRandom| {
             finish_column_outcome(
-                HorizonFeatureOutcome {
+                VelorsFeatureOutcome {
                     placed: true,
                     cells: vec![
-                        crate::features::HorizonPlacedCell {
+                        crate::features::VelorsPlacedCell {
                             pos: (0, 51, 0),
                             name: "kelp",
                             properties: vec![("age", age)],
@@ -6042,7 +6042,7 @@ mod kelp_clip_truncation_tests {
     #[test]
     fn kelp_prefixed_missing_or_unparseable_age_draws() {
         let cell = |properties| {
-            crate::features::HorizonPlacedCell {
+            crate::features::VelorsPlacedCell {
                 pos: (0, 51, 0),
                 name: "minecraft:kelp",
                 properties,
@@ -6050,7 +6050,7 @@ mod kelp_clip_truncation_tests {
         };
         let finish = |properties, rng: &mut LegacyRandom| {
             finish_column_outcome(
-                HorizonFeatureOutcome {
+                VelorsFeatureOutcome {
                     placed: true,
                     cells: vec![cell(properties)],
                 },
@@ -6157,10 +6157,10 @@ mod kelp_clip_truncation_tests {
     ) {
         let finish = |properties, rng: &mut LegacyRandom| {
             finish_column_outcome(
-                HorizonFeatureOutcome {
+                VelorsFeatureOutcome {
                     placed: true,
                     cells: vec![
-                        crate::features::HorizonPlacedCell {
+                        crate::features::VelorsPlacedCell {
                             pos: (0, 51, 0),
                             name: "minecraft:kelp",
                             properties,
@@ -6201,7 +6201,7 @@ mod kelp_clip_truncation_tests {
         // or not; every drawn age occurs. Seeds are
         // spread by a large odd multiplier: consecutive
         // small seeds are correlated in Java's 48-bit
-        // LCG (Horizon's LegacyRandom), so seeds
+        // LCG (Velors's LegacyRandom), so seeds
         // 0..256 all draw the same first
         // `nextInt(4)` and could never cover 20..=23.
         for properties in
@@ -6295,7 +6295,7 @@ mod kelp_clip_truncation_tests {
         // age when none is valid. Body stamps
         // ageless either way.
         let cell = |y, name, properties| {
-            crate::features::HorizonPlacedCell {
+            crate::features::VelorsPlacedCell {
                 pos: (0, y, 0),
                 name,
                 properties,
@@ -6304,7 +6304,7 @@ mod kelp_clip_truncation_tests {
         let stamp = |cells, rng: &mut LegacyRandom| {
             remap_preset_cells(
                 preserve_kelp_age_through_clip(
-                    HorizonFeatureOutcome {
+                    VelorsFeatureOutcome {
                         placed: true,
                         cells,
                     },
@@ -6547,7 +6547,7 @@ mod kelp_clip_truncation_tests {
     #[test]
     fn kelp_age_preserved_body_absent_head_present() {
         let cell = |y, name, properties| {
-            crate::features::HorizonPlacedCell {
+            crate::features::VelorsPlacedCell {
                 pos: (0, y, 0),
                 name,
                 properties,
@@ -6555,7 +6555,7 @@ mod kelp_clip_truncation_tests {
         };
         let finish = |cells, sea, rng: &mut LegacyRandom| {
             remap_preset_cells(preserve_kelp_age_through_clip(
-                HorizonFeatureOutcome {
+                VelorsFeatureOutcome {
                     placed: true,
                     cells,
                 },
@@ -6687,7 +6687,7 @@ mod kelp_clip_truncation_tests {
     #[test]
     fn kelp_clip_promotion_body_ageless_tip_age() {
         let cell = |y, name, properties| {
-            crate::features::HorizonPlacedCell {
+            crate::features::VelorsPlacedCell {
                 pos: (0, y, 0),
                 name,
                 properties,
@@ -6695,7 +6695,7 @@ mod kelp_clip_truncation_tests {
         };
         let finish = |cells, sea, rng: &mut LegacyRandom| {
             remap_preset_cells(preserve_kelp_age_through_clip(
-                HorizonFeatureOutcome {
+                VelorsFeatureOutcome {
                     placed: true,
                     cells,
                 },
@@ -6798,7 +6798,7 @@ mod kelp_clip_truncation_tests {
     fn kelp_clip_prefixed_promoted_ageless_tip_draws_only_if_no_valid_age(
     ) {
         let cell = |y, name, properties| {
-            crate::features::HorizonPlacedCell {
+            crate::features::VelorsPlacedCell {
                 pos: (0, y, 0),
                 name,
                 properties,
@@ -6807,7 +6807,7 @@ mod kelp_clip_truncation_tests {
         let finish = |cells, rng: &mut LegacyRandom| {
             remap_preset_cells(
                 preserve_kelp_age_through_clip(
-                    HorizonFeatureOutcome {
+                    VelorsFeatureOutcome {
                         placed: true,
                         cells,
                     },
@@ -6948,7 +6948,7 @@ mod kelp_clip_truncation_tests {
     #[test]
     fn kelp_invalid_or_duplicate_head_age_redraws() {
         let cell = |y, name, properties| {
-            crate::features::HorizonPlacedCell {
+            crate::features::VelorsPlacedCell {
                 pos: (0, y, 0),
                 name,
                 properties,
@@ -6957,7 +6957,7 @@ mod kelp_clip_truncation_tests {
         let finish = |cells, rng: &mut LegacyRandom| {
             remap_preset_cells(
                 preserve_kelp_age_through_clip(
-                    HorizonFeatureOutcome {
+                    VelorsFeatureOutcome {
                         placed: true,
                         cells,
                     },
@@ -7072,7 +7072,7 @@ mod kelp_clip_truncation_tests {
     fn kelp_clip_duplicate_age_precedence_across_cells(
     ) {
         let cell = |y, name, properties| {
-            crate::features::HorizonPlacedCell {
+            crate::features::VelorsPlacedCell {
                 pos: (0, y, 0),
                 name,
                 properties,
@@ -7081,7 +7081,7 @@ mod kelp_clip_truncation_tests {
         let finish = |cells, rng: &mut LegacyRandom| {
             remap_preset_cells(
                 preserve_kelp_age_through_clip(
-                    HorizonFeatureOutcome {
+                    VelorsFeatureOutcome {
                         placed: true,
                         cells,
                     },
@@ -7266,7 +7266,7 @@ mod kelp_clip_truncation_tests {
     // split, and the promoted head's age together.
     #[test]
     fn kelp_clip_above_sea_blockers_and_origins() {
-        let shape = |out: &HorizonFeatureOutcome| {
+        let shape = |out: &VelorsFeatureOutcome| {
             out.cells
                 .iter()
                 .map(|c| {
@@ -7393,7 +7393,7 @@ mod kelp_clip_truncation_tests {
     // surface the write clip would have kept whole.
     #[test]
     fn kelp_above_sea_blocker_never_consulted() {
-        let shape = |out: &HorizonFeatureOutcome| {
+        let shape = |out: &VelorsFeatureOutcome| {
             out.cells
                 .iter()
                 .map(|c| {
@@ -7523,7 +7523,7 @@ mod kelp_clip_truncation_tests {
     // unplaced however hostile the snapshot is.
     #[test]
     fn kelp_above_sea_snapshot_never_consulted() {
-        let shape = |out: &HorizonFeatureOutcome| {
+        let shape = |out: &VelorsFeatureOutcome| {
             out.cells
                 .iter()
                 .map(|c| {
@@ -7679,7 +7679,7 @@ mod kelp_clip_truncation_tests {
     // pins positions, names and the drawn head age.
     #[test]
     fn kelp_scan_reads_only_own_column_above_origin() {
-        let shape = |out: &HorizonFeatureOutcome| {
+        let shape = |out: &VelorsFeatureOutcome| {
             out.cells
                 .iter()
                 .map(|c| (c.pos, c.name, c.properties.clone()))
@@ -7746,7 +7746,7 @@ mod kelp_clip_truncation_tests {
     // boundary pin records only the maximum consulted
     // y. With the clip out of the way (origin 50,
     // sea 100, scan top 56) nothing pins the exact
-    // read list: Horizon's scan queries `origin+1`
+    // read list: Velors's scan queries `origin+1`
     // upward once per sampled cell, headroom
     // included, and breaks at the first blocker, so
     // unobstructed -- even with stone at/below the
@@ -7764,7 +7764,7 @@ mod kelp_clip_truncation_tests {
     // blocker regimes occur.
     #[test]
     fn kelp_scan_locality_exact_consulted_prefix_deep() {
-        let shape = |out: &HorizonFeatureOutcome| {
+        let shape = |out: &VelorsFeatureOutcome| {
             out.cells
                 .iter()
                 .map(|c| {
@@ -7924,7 +7924,7 @@ mod kelp_clip_truncation_tests {
     // truncates like stone.
     #[test]
     fn kelp_unknown_blocker_obstructs_like_stone() {
-        let shape = |out: &HorizonFeatureOutcome| {
+        let shape = |out: &VelorsFeatureOutcome| {
             out.cells
                 .iter()
                 .map(|c| {
@@ -8154,7 +8154,7 @@ mod kelp_clip_truncation_tests {
     // scan contract, not a cap that could do so.
     #[test]
     fn kelp_scan_top_boundary_blocker() {
-        let shape = |out: &HorizonFeatureOutcome| {
+        let shape = |out: &VelorsFeatureOutcome| {
             out.cells
                 .iter()
                 .map(|c| {
@@ -8257,7 +8257,7 @@ mod kelp_clip_truncation_tests {
     // RNG stream stay identical to all-water.
     #[test]
     fn kelp_scan_top_at_or_above_sea_never_consulted() {
-        let shape = |out: &HorizonFeatureOutcome| {
+        let shape = |out: &VelorsFeatureOutcome| {
             out.cells
                 .iter()
                 .map(|c| {
@@ -8380,7 +8380,7 @@ mod kelp_clip_truncation_tests {
     // identical to all-water throughout.
     #[test]
     fn kelp_scan_top_blocker_above_sea_never_consulted() {
-        let shape = |out: &HorizonFeatureOutcome| {
+        let shape = |out: &VelorsFeatureOutcome| {
             out.cells
                 .iter()
                 .map(|c| {
@@ -8504,7 +8504,7 @@ mod kelp_clip_truncation_tests {
     // at the scan top, everywhere at/above sea, and
     // in every neighbouring column, and pin the
     // consulted list EXACTLY, not just its bounds:
-    // Horizon's scan queries `origin+1` upward once
+    // Velors's scan queries `origin+1` upward once
     // per sampled cell (headroom included), and the
     // `y >= sea_level` guard masks the rest without
     // consulting the snapshot, so the reads are the
@@ -8521,7 +8521,7 @@ mod kelp_clip_truncation_tests {
     // all-water and every clipped length occurs.
     #[test]
     fn kelp_scan_top_above_sea_exact_consulted_sequence() {
-        let shape = |out: &HorizonFeatureOutcome| {
+        let shape = |out: &VelorsFeatureOutcome| {
             out.cells
                 .iter()
                 .map(|c| {
@@ -8640,7 +8640,7 @@ mod kelp_clip_truncation_tests {
     // to the aged head alone at the origin.
     #[test]
     fn kelp_scan_blocker_below_origin_ignored() {
-        let shape = |out: &HorizonFeatureOutcome| {
+        let shape = |out: &VelorsFeatureOutcome| {
             out.cells
                 .iter()
                 .map(|c| {
@@ -8774,7 +8774,7 @@ mod kelp_clip_truncation_tests {
     #[test]
     fn kelp_age_outside_drawn_range_redraws() {
         let cell = |y, name, properties| {
-            crate::features::HorizonPlacedCell {
+            crate::features::VelorsPlacedCell {
                 pos: (0, y, 0),
                 name,
                 properties,
@@ -8782,7 +8782,7 @@ mod kelp_clip_truncation_tests {
         };
         let finish = |cells, sea, rng: &mut LegacyRandom| {
             remap_preset_cells(preserve_kelp_age_through_clip(
-                HorizonFeatureOutcome {
+                VelorsFeatureOutcome {
                     placed: true,
                     cells,
                 },
@@ -8957,7 +8957,7 @@ fn survive_predicates_match_names_exactly() {
 /// and badlands cannot drift apart in distribution or
 /// RNG draws (same BDS `cactus_feature`; see preset
 /// note). The sand + no-solid-neighbour gate
-/// (`cactus_ok`) stays with the caller; Horizon's scan
+/// (`cactus_ok`) stays with the caller; Velors's scan
 /// truncates at a non-air cell above the origin,
 /// including one cell above the tip (headroom rule,
 /// see module doc; origin itself is never tested).
@@ -8965,7 +8965,7 @@ fn cactus_column(
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
-) -> Result<HorizonFeatureOutcome, String> {
+) -> Result<VelorsFeatureOutcome, String> {
     // Provider-typed entry over [`CACTUS_LAYERS`],
     // with the plain tuple entry's overworld
     // bounds/sea level/seed (`MIN_Y = -64`,
@@ -8973,7 +8973,7 @@ fn cactus_column(
     // `kelp_cells` precedent), so routing through
     // the pinned provider value changes no bound,
     // scan, or RNG draw.
-    horizon_block_column_provider_cells_in(
+    velors_block_column_provider_cells_in(
         &CACTUS_LAYERS,
         ColumnDirection::Up,
         AllowedPlacement::MatchingBlocks(&["air"]),
@@ -8997,7 +8997,7 @@ pub(crate) fn cactus_cells(
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
-) -> Result<HorizonFeatureOutcome, String> {
+) -> Result<VelorsFeatureOutcome, String> {
     cactus_column(origin, rng, block)
 }
 
@@ -9012,23 +9012,23 @@ pub(crate) fn badlands_cactus_cells(
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
-) -> Result<HorizonFeatureOutcome, String> {
+) -> Result<VelorsFeatureOutcome, String> {
     cactus_column(origin, rng, block)
 }
 
-/// One cactus cell's survive gate, the native/Horizon
+/// One cactus cell's survive gate, the native/Velors
 /// intersection for the `decorate_cactus` caller:
 /// native `can_survive` (`src/block_tick.rs`, `cactus`
 /// arm) is `(below is sand/red_sand/cactus) &&
 /// !side_solid`, where `side_solid` is any of the 4
-/// horizontal neighbours at the cell's OWN y passing
+/// velorstal neighbours at the cell's OWN y passing
 /// native `is_solid_name` (so a neighbouring cactus,
 /// dead bush, flower or torch does NOT break it, but
 /// stone, leaves, a fence or a glass pane does); the
-/// Horizon adapter `survives` (`src/features.rs`,
+/// Velors adapter `survives` (`src/features.rs`,
 /// `cactus` arm) checks the same below set and has NO
 /// side check at all, and `features::audit_names`
-/// flags a sturdy horizontal neighbour (a subset of
+/// flags a sturdy velorstal neighbour (a subset of
 /// native-solid for the blocks above). This predicate
 /// is therefore exactly the native rule; a column
 /// passing it for every cell survives under both.
@@ -9050,7 +9050,7 @@ pub(crate) fn badlands_cactus_cells(
 /// another feature) is unchecked — a height-2/3 draw
 /// then stamps an upper cell that native
 /// `can_survive` pops on neighbour update, while
-/// Horizon `survives` would keep it. Wire ONE of:
+/// Velors `survives` would keep it. Wire ONE of:
 /// (a) exact, preferred: after `cactus_cells` /
 /// `badlands_cactus_cells` + `remap_preset_cells`,
 /// before stamping, require this predicate for every
@@ -9071,7 +9071,7 @@ pub(crate) fn badlands_cactus_cells(
 /// claim survival for the whole column. Note the
 /// worldgen audit (`cactus_adjacent_solid`) is
 /// stricter than survival: it flags ANY non-air/
-/// non-water horizontal neighbour, including a dead
+/// non-water velorstal neighbour, including a dead
 /// bush or cactus this predicate correctly allows —
 /// audit-clean needs the caller's any-presence check
 /// extended per level, which is a density choice,
@@ -9090,10 +9090,10 @@ pub(crate) fn cactus_survives(
 }
 
 /// One kelp cell's survive gate, the single owner for
-/// the native/Horizon intersection: native
+/// the native/Velors intersection: native
 /// `can_survive` (`src/block_tick.rs`, `kelp` arm) is
 /// below is `water` / `flowing_water` / `kelp`, or any
-/// solid block; the Horizon adapter `survives`
+/// solid block; the Velors adapter `survives`
 /// (`src/features.rs`, `kelp` / `kelp_plant` arm) is
 /// water at the cell OR below, below is the same form,
 /// or below sturdy. This predicate is the native rule
@@ -9526,13 +9526,13 @@ pub(crate) fn sugar_cane_cells(
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
-) -> Result<HorizonFeatureOutcome, String> {
+) -> Result<VelorsFeatureOutcome, String> {
     if matches!(
         block(origin.0, origin.1, origin.2),
         Some(name)
             if strip_minecraft_prefix(name) != "air"
     ) {
-        return Ok(HorizonFeatureOutcome {
+        return Ok(VelorsFeatureOutcome {
             placed: false,
             cells: Vec::new(),
         });
@@ -9544,7 +9544,7 @@ pub(crate) fn sugar_cane_cells(
     // `cactus_column` precedent), so routing through
     // the pinned provider value changes no bound,
     // scan, or RNG draw.
-    horizon_block_column_provider_cells_in(
+    velors_block_column_provider_cells_in(
         &SUGAR_CANE_LAYERS,
         ColumnDirection::Up,
         AllowedPlacement::MatchingBlocks(&["air"]),
@@ -10168,7 +10168,7 @@ mod sugar_cane_density_tests {
 /// identical RNG stream as `None` — a snapshot that
 /// names its air cells must not truncate every
 /// column to zero. Conversely `cave_air` / `void_air`
-/// are distinct palette blocks, not air (Horizon
+/// are distinct palette blocks, not air (Velors
 /// `matching_blocks: [air]`), and water, an existing
 /// cactus/cane cell, the Bedrock name `reeds` leaking
 /// into the Java snapshot, and any unknown name
@@ -10275,23 +10275,23 @@ fn cactus_and_cane_grow_only_through_exact_air() {
 
 /// Shore sugar-cane survival levels, single authority
 /// for the `decorate_sugar_cane` gate: the soil column
-/// height is exactly 62, LEVEL with the horizontally
+/// height is exactly 62, LEVEL with the velorstally
 /// adjacent water column's top block at y=62
 /// (`SEA_LEVEL - 1`; `SEA_LEVEL` = 63 is the datum above
 /// the water, not a block level), and the first cane
 /// cell therefore sits at y=63. Returns that cane
 /// origin y, or `None` for every other pairing.
 ///
-/// Why level, not one above (native/Horizon survive
+/// Why level, not one above (native/Velors survive
 /// drift, confirmed 2026-12-16): native `can_survive`
 /// (`src/block_tick.rs`, `reeds` arm) requires water /
-/// flowing water / frosted ice horizontally adjacent
+/// flowing water / frosted ice velorstally adjacent
 /// to the GROUND block, i.e. at the soil's own y; the
-/// Horizon adapter `survives` (`src/features.rs`,
+/// Velors adapter `survives` (`src/features.rs`,
 /// `sugar_cane` arm) checks soil only and has no water
 /// adjacency at all. The old pairing (soil 63, water
 /// top 62, cane 64) put the water diagonally below the
-/// soil: Horizon-surviving, but every stamped base cell
+/// soil: Velors-surviving, but every stamped base cell
 /// fails native `can_survive` (the cell beside the
 /// soil at y=63 is air) and pops on neighbour update —
 /// and `features::audit_names` (`reeds` arm, water at
@@ -10587,7 +10587,7 @@ pub(crate) enum SugarCaneAttemptRejection {
     /// ([`sugar_cane_shore_soil_survives`]).
     Soil,
     /// No water / flowing water / frosted ice
-    /// horizontally adjacent to the soil block.
+    /// velorstally adjacent to the soil block.
     NoWaterAdjacent,
 }
 
@@ -10642,7 +10642,7 @@ pub(crate) struct SugarCaneAttemptReport {
 /// survival (`features::survives` `sugar_cane` arm,
 /// `worldgen` audit `reeds` arm) is elevation-free:
 /// a base cell survives on native soil with water /
-/// flowing water / frosted ice horizontally
+/// flowing water / frosted ice velorstally
 /// adjacent to the GROUND block (soil's own y, not
 /// beside the cane, not diagonally below) — a lake
 /// or river shore at any altitude qualifies, which
@@ -10677,12 +10677,12 @@ pub(crate) struct SugarCaneAttemptReport {
 /// or the shared-`SOIL` extras. Biome enters as
 /// `biome_eligible`, the caller's verdict for the
 /// LANDED column: in-repo every decoration row
-/// carries `bedrock_horizon:sugar_cane` and the
+/// carries `velors:sugar_cane` and the
 /// body filters per column, so no biome exclusion
 /// list is invented here; a spill column is gated
 /// on its own landed biome, never re-gated against
 /// the origin chunk's. `adjacent_at_soil_y` is the
-/// four horizontal neighbour names AT the soil's y
+/// four velorstal neighbour names AT the soil's y
 /// (`None` = air/missing, fails closed; only exact
 /// short or one `minecraft:` prefix reads, regular
 /// `ice` does not count — only frosted ice).
@@ -10980,7 +10980,7 @@ mod sugar_cane_attempt_gate_tests {
     #[test]
     fn neighbour_water_soil_biome_spill_pinned() {
         // Neighbour water: ANY one of the four
-        // horizontal slots at soil y qualifies, the
+        // velorstal slots at soil y qualifies, the
         // other three may be anything non-water.
         for slot in 0..4 {
             let mut adjacent = DRY;
@@ -12189,7 +12189,7 @@ mod sugar_cane_overlay_surface_tests {
 /// material, so the sole reachable entry is the
 /// direction gate [`column_support_survives`], which
 /// admits twisting support in `Up` only and fails
-/// closed for Down / horizontal / unknown support.
+/// closed for Down / velorstal / unknown support.
 ///
 /// Production caller: the dimensions warped-forest
 /// arm reaches this predicate through
@@ -12270,11 +12270,11 @@ fn twisting_vines_support_survives(
 /// Module-private on purpose: this predicate reads
 /// only the material, so a crate-visible copy would
 /// let a caller bypass the direction gate and stamp
-/// a horizontal or inverted (Up) weeping column off
+/// a velorstal or inverted (Up) weeping column off
 /// a valid ceiling material. The sole crate entry is
 /// [`column_support_survives`], which admits weeping
 /// support in `Down` only and fails closed for every
-/// horizontal direction, for inverted `Up`, and for
+/// velorstal direction, for inverted `Up`, and for
 /// unknown / missing (`None`) material, whatever the
 /// support cell holds.
 #[must_use]
@@ -12338,11 +12338,11 @@ fn weeping_vines_support_survives(
 /// Module-private on purpose: this predicate reads
 /// only the material, so a crate-visible copy would
 /// let a caller bypass the direction gate and stamp
-/// a horizontal or inverted (Down) basalt column off
+/// a velorstal or inverted (Down) basalt column off
 /// a valid floor material. The sole crate entry is
 /// [`column_support_survives`], which admits basalt
 /// support in `Up` only and fails closed for every
-/// horizontal direction and for inverted `Down`,
+/// velorstal direction and for inverted `Down`,
 /// whatever the material.
 #[must_use]
 fn basalt_pillar_support_survives(
@@ -12378,14 +12378,14 @@ pub(crate) enum ColumnSupportKind {
 
 /// Direction-gated support: the material predicates
 /// above read only the support cell, so on their own
-/// a horizontal (north/south/west/east) or inverted
+/// a velorstal (north/south/west/east) or inverted
 /// column could reuse a vertical preset's floor /
 /// ceiling set and stamp sideways or upside-down off
 /// a cell that is not its support. This gate admits
 /// exactly the preset's own direction -- twisting
 /// `Up` (floor below origin), weeping `Down`
 /// (ceiling above origin), basalt `Up` (floor below
-/// origin) -- and fails closed for every horizontal
+/// origin) -- and fails closed for every velorstal
 /// direction and for the inverted vertical, even
 /// when the material itself is in the preset's set.
 /// Unknown material also fails closed in the correct
@@ -12423,7 +12423,7 @@ pub(crate) fn column_support_survives(
             ColumnSupportKind::BasaltPillar,
             ColumnDirection::Up,
         ) => basalt_pillar_support_survives(support),
-        // Horizontal and inverted-vertical columns
+        // Velorstal and inverted-vertical columns
         // have no support contract here: fail closed
         // regardless of material.
         _ => false,
@@ -12507,7 +12507,7 @@ mod column_support_material_tests {
         // material (short and prefixed) survives
         // through the gate in Up and in NO other
         // direction -- Down (inverted) and all four
-        // horizontals fail closed even on a valid
+        // velorstals fail closed even on a valid
         // floor -- while unknown / missing support
         // fails closed in Up too, so neither an
         // unknown direction pairing nor an unknown
@@ -12587,7 +12587,7 @@ mod column_support_material_tests {
     fn twisting_support_direction_single_up_arm_source_pin() {
         // Direction single-owner pin: the behavioural
         // pin above proves twisting support passes in
-        // Up and fails in Down / horizontals today,
+        // Up and fails in Down / velorstals today,
         // but a second gate arm pairing twisting with
         // another direction, a widened material
         // predicate a caller could reach without the
@@ -12888,7 +12888,7 @@ mod column_support_material_tests {
         // in the set above (short and prefixed), run
         // through the direction gate in all six
         // directions, survives in Up only -- North /
-        // South / West / East (horizontal) and Down
+        // South / West / East (velorstal) and Down
         // (inverted) fail closed even though the
         // material itself is valid support. Missing /
         // unknown support fails closed in Up too, so
@@ -12999,7 +12999,7 @@ mod column_support_material_tests {
     }
 
     #[test]
-    fn support_gate_fails_closed_unknown_and_horizontal() {
+    fn support_gate_fails_closed_unknown_and_velorstal() {
         // (kind, own direction, inverted direction, a
         // material in its set). Positive control first:
         // own direction + valid material (short and
@@ -13071,12 +13071,12 @@ mod column_support_material_tests {
                      must fail closed"
                 );
             }
-            // Horizontal directions fail closed even
+            // Velorstal directions fail closed even
             // with a material in the preset's set (and
             // with unknown / missing support): these
             // presets are vertical only, a sideways
             // column has no floor/ceiling contract.
-            for horizontal in [
+            for velorstal in [
                 ColumnDirection::North,
                 ColumnDirection::South,
                 ColumnDirection::West,
@@ -13087,9 +13087,9 @@ mod column_support_material_tests {
                 {
                     assert!(
                         !column_support_survives(
-                            kind, horizontal, support
+                            kind, velorstal, support
                         ),
-                        "{kind:?} {horizontal:?} \
+                        "{kind:?} {velorstal:?} \
                          {support:?} must fail closed"
                     );
                 }
@@ -13371,7 +13371,7 @@ mod column_support_material_tests {
         // short and `minecraft:`-prefixed: a row's
         // expected value holds ONLY in the kind's own
         // direction (twisting Up, weeping Down,
-        // basalt Up) and every inverted/horizontal
+        // basalt Up) and every inverted/velorstal
         // direction must fail for every row, so a
         // kind-specific wrong-direction widening
         // (e.g. basalt Down on basalt, twisting
@@ -13640,7 +13640,7 @@ mod column_support_material_tests {
         // short and `minecraft:`-prefixed spellings
         // only in each kind's own direction, so a
         // gate/predicate change that read the prefix
-        // differently in a wrong/horizontal
+        // differently in a wrong/velorstal
         // direction, or in a direct predicate, could
         // pass it. Here every matrix material must
         // give the identical answer short and
@@ -14517,12 +14517,12 @@ mod column_support_material_tests {
         // weeping/Down (20), basalt/Up (14) -- so a
         // gate arm widened to a second direction, a
         // kind dispatched to another kind's set, or
-        // a horizontal arm admitting even one union
+        // a velorstal arm admitting even one union
         // material breaks a cell here even if the
         // per-material rows still look plausible.
         // Column totals pin the geometry too: Down
         // and Up each admit 20 (weeping alone vs
-        // twisting + basalt), horizontals admit 0.
+        // twisting + basalt), velorstals admit 0.
         let kinds = [
             ColumnSupportKind::TwistingVines,
             ColumnSupportKind::WeepingVines,
@@ -14634,7 +14634,7 @@ mod column_support_material_tests {
 /// Twisting-vine goal-height provider: uniform 1..=8,
 /// the old nether loop's height range (dimensions
 /// caller doc). Sampled FIRST by
-/// [`twisting_vines_cells`] and never handed to Horizon
+/// [`twisting_vines_cells`] and never handed to Velors
 /// as the layer height: the run layer is
 /// `Constant(scan_compensated_height(goal))` for the
 /// rolled goal (see [`twisting_vines_layer`]), NOT
@@ -14648,7 +14648,7 @@ const TWISTING_VINES_GOAL_PROVIDER: HeightProvider =
 /// The one twisting run layer for an already-rolled
 /// `goal`: a FIXED `Constant(goal + 1)` height (the
 /// scan compensation, [`scan_compensated_height`])
-/// over the simple `twisting_vines` state, so Horizon
+/// over the simple `twisting_vines` state, so Velors
 /// draws no height (and no RNG) inside place and the
 /// preset truncates the outcome back to `goal`.
 fn twisting_vines_layer(goal: i32) -> ProviderColumnLayer {
@@ -14670,7 +14670,7 @@ fn twisting_vines_layer(goal: i32) -> ProviderColumnLayer {
 /// FIRST, inside this preset — one
 /// [`TWISTING_VINES_GOAL_PROVIDER`] sample (uniform
 /// 1..=8, one `next_int_bound(8)` draw) before
-/// Horizon's decode/place draws anything — and only
+/// Velors's decode/place draws anything — and only
 /// then run as the `Constant(goal + 1)` provider layer
 /// ([`twisting_vines_layer`]), truncated back to
 /// `goal` cells. The
@@ -14719,14 +14719,14 @@ pub(crate) fn twisting_vines_cells(
     block: &dyn Fn(i32, i32, i32) -> Option<&'static str>,
     sea_level: i32,
     world_seed: i64,
-) -> Result<HorizonFeatureOutcome, String> {
+) -> Result<VelorsFeatureOutcome, String> {
     // Goal first (preset doc): sample the uniform
-    // 1..=8 goal provider before any Horizon
+    // 1..=8 goal provider before any Velors
     // decode/place draw, then run the fixed
     // scan-compensated Constant layer for that goal.
     let goal =
         sample_int_provider(TWISTING_VINES_GOAL_PROVIDER, rng);
-    let mut outcome = horizon_block_column_provider_cells_in(
+    let mut outcome = velors_block_column_provider_cells_in(
         &[twisting_vines_layer(goal)],
         ColumnDirection::Up,
         AllowedPlacement::MatchingBlocks(&["air"]),
@@ -14753,7 +14753,7 @@ mod vine_preset_rng_tests {
         // Contract: the goal is a Uniform(1, 8) provider
         // sampled first (one next_int_bound(8) draw, same
         // stream as the hand-rolled roll it replaced),
-        // and the Horizon run layer for every rolled
+        // and the Velors run layer for every rolled
         // goal is Constant(goal + 1) -- scan-compensated
         // and fixed, never a ranged Uniform(2, 9) layer
         // capped back to 8 (that skew is the supervisor
@@ -14927,16 +14927,16 @@ mod vine_preset_rng_tests {
     }
 
     #[test]
-    fn twisting_scan_compensated_height_horizontal_directions() {
+    fn twisting_scan_compensated_height_velorstal_directions() {
         // Gap between the two neighbouring pins: the
         // twisting scan-extent pin above runs the
         // preset, which hardcodes Up, and the literal
-        // horizontal compensated pin runs a tuple
+        // velorstal compensated pin runs a tuple
         // stone layer at goal 3. Neither covers the
         // twisting provider layer itself sideways.
         // Run `twisting_vines_layer(goal)` (fixed
         // Constant(goal + 1)) through the provider
-        // entry in every horizontal direction, for
+        // entry in every velorstal direction, for
         // every goal 1..=8, with literal steps (not
         // derived from `step()`, so a swapped axis or
         // sign cannot move blocker and expectation
@@ -14952,7 +14952,7 @@ mod vine_preset_rng_tests {
         // origin + step ..= origin + step * (goal + 1)
         // (origin and goal + 2 never read), and the
         // fixed layer draws no RNG. No production
-        // caller passes a horizontal twisting column;
+        // caller passes a velorstal twisting column;
         // this pins the shared compensated layer/scan
         // contract sideways, it adds no caller.
         for (direction, step) in [
@@ -14998,7 +14998,7 @@ mod vine_preset_rng_tests {
                     let mut rng = LegacyRandom::new(42);
                     let mut untouched = rng.clone();
                     let out =
-                        horizon_block_column_provider_cells_in(
+                        velors_block_column_provider_cells_in(
                             &[twisting_vines_layer(goal)],
                             direction,
                             AllowedPlacement::MatchingBlocks(
@@ -15090,7 +15090,7 @@ mod vine_preset_rng_tests {
     fn vine_presets_draw_no_rng_beyond_their_roll() {
         // Stream contract the height/age pins do not
         // cover: twisting's fixed layer + simple
-        // provider draw nothing inside Horizon place,
+        // provider draw nothing inside Velors place,
         // so open air and a blocker at `origin + 1`
         // (empty outcome) both leave the stream exactly
         // after the one goal draw — an extra draw in
@@ -15211,7 +15211,7 @@ mod vine_preset_rng_tests {
             // keeping all 5 is at 94 (k = total + 1);
             // a blocker at 95, adjacent below the tip
             // (k = total), shortens to 4 -- the same
-            // outcome an uncompensated Horizon column
+            // outcome an uncompensated Velors column
             // of height 5 gives, and what
             // `weeping_provider_layers_match_scan_compensated_height`
             // pins for every total.
@@ -15317,7 +15317,7 @@ mod vine_preset_rng_tests {
 /// runs this preset, called from
 /// `src/worldgen.rs:4762`. Pinned call
 /// shape (byte-identical JSON, test below):
-/// [`horizon_block_column_provider_cells_in`] with
+/// [`velors_block_column_provider_cells_in`] with
 /// `&CAVE_VINE_LAYERS`, [`ColumnDirection::Down`],
 /// `AllowedPlacement::MatchingBlocks(&["air", "cave_air",
 /// "void_air"])`, `prioritize_tip = true`, so truncation
@@ -15377,8 +15377,8 @@ pub(crate) const CAVE_VINE_LAYERS: [ProviderColumnLayer; 2] = [
 ];
 
 /// Weeping-vine tip `age` draw: uniform 23..=25, the
-/// range Horizon's huge-fungus walk writes on the tip
-/// (`crates/horizon-world/src/worldgen/fungus.rs`
+/// range Velors's huge-fungus walk writes on the tip
+/// (`crates/velors-world/src/worldgen/fungus.rs`
 /// `weeping_vines`: body `weeping_vines_plant` cells,
 /// then one `weeping_vines` tip with
 /// `next_int(random, 23, 25)`; pinned through the
@@ -15407,7 +15407,7 @@ const WEEPING_VINE_TIP_AGE: (i32, i32) = (23, 25);
 /// [`weeping_vines_cells`]. `body_height` must be in
 /// `0..=MAX_LAYER_HEIGHT` (0 = tip alone); anything
 /// else errors here, before any RNG draw, instead of
-/// building a layer Horizon's decode would reject.
+/// building a layer Velors's decode would reject.
 static WEEPING_VINE_TIP_SOURCE: StateProvider =
     StateProvider::Simple(StateChoice::with_properties(
         "weeping_vines",
@@ -15459,7 +15459,7 @@ pub(crate) fn weeping_vine_layers(
 /// the tip); this preset rolls no height itself, so
 /// the caller's goal distribution and RNG stream are
 /// unchanged apart from the tip-age draw inside
-/// Horizon's place. Invalid totals error before any
+/// Velors's place. Invalid totals error before any
 /// RNG draw.
 ///
 /// Run shape: [`weeping_vine_layers`] with body =
@@ -15514,7 +15514,7 @@ pub(crate) fn weeping_vines_cells(
     block: &dyn Fn(i32, i32, i32) -> Option<&'static str>,
     sea_level: i32,
     world_seed: i64,
-) -> Result<HorizonFeatureOutcome, String> {
+) -> Result<VelorsFeatureOutcome, String> {
     if !(1..=MAX_LAYER_HEIGHT).contains(&total_height) {
         return Err(format!(
             "weeping vine total height {total_height} \
@@ -15528,7 +15528,7 @@ pub(crate) fn weeping_vines_cells(
         scan_compensated_height(total_height) - 1,
     )?;
     let mut outcome =
-        horizon_block_column_provider_cells_in(
+        velors_block_column_provider_cells_in(
             &layers,
             ColumnDirection::Down,
             AllowedPlacement::MatchingBlocks(&["air"]),
@@ -15609,7 +15609,7 @@ pub(crate) fn weeping_vines_cells_under_ceiling(
     block: &dyn Fn(i32, i32, i32) -> Option<&'static str>,
     sea_level: i32,
     world_seed: i64,
-) -> Result<HorizonFeatureOutcome, String> {
+) -> Result<VelorsFeatureOutcome, String> {
     if !(1..=MAX_LAYER_HEIGHT).contains(&total_height) {
         return Err(format!(
             "weeping vine total height {total_height} \
@@ -15617,7 +15617,7 @@ pub(crate) fn weeping_vines_cells_under_ceiling(
         ));
     }
     if !weeping_vines_support_survives(ceiling) {
-        return Ok(HorizonFeatureOutcome {
+        return Ok(VelorsFeatureOutcome {
             placed: false,
             cells: Vec::new(),
         });
@@ -16173,7 +16173,7 @@ mod weeping_ceiling_gate_tests {
             Some("NETHERRACK"),
             Some(" netherrack"),
         ];
-        let snap = |out: &HorizonFeatureOutcome| {
+        let snap = |out: &VelorsFeatureOutcome| {
             (
                 out.placed,
                 out.cells
@@ -16275,7 +16275,7 @@ mod tests {
     }
 
     fn positions(
-        outcome: &HorizonFeatureOutcome,
+        outcome: &VelorsFeatureOutcome,
     ) -> Vec<(i32, i32, i32)> {
         outcome.cells.iter().map(|c| c.pos).collect()
     }
@@ -16323,7 +16323,7 @@ mod tests {
     #[test]
     fn unobstructed_column_writes_from_origin_up() {
         let mut rng = LegacyRandom::new(42);
-        let outcome = horizon_block_column_cells(
+        let outcome = velors_block_column_cells(
             &[ColumnLayer::new((3, 3), "stone")],
             ColumnDirection::Up,
             AllowedPlacement::MatchingBlocks(&["air"]),
@@ -16344,7 +16344,7 @@ mod tests {
     #[test]
     fn zero_total_height_places_nothing() {
         let mut rng = LegacyRandom::new(42);
-        let outcome = horizon_block_column_cells(
+        let outcome = velors_block_column_cells(
             &[ColumnLayer::new((0, 0), "stone")],
             ColumnDirection::Up,
             AllowedPlacement::True,
@@ -16363,7 +16363,7 @@ mod tests {
         // origin with no gap where a zero layer sat
         // (base, middle, and tip positions all pinned).
         let mut rng = LegacyRandom::new(42);
-        let outcome = horizon_block_column_cells(
+        let outcome = velors_block_column_cells(
             &[
                 ColumnLayer::new((0, 0), "stone"),
                 ColumnLayer::new((2, 2), "dirt"),
@@ -16394,7 +16394,7 @@ mod tests {
 
         // Several zero layers still total zero.
         let mut rng = LegacyRandom::new(42);
-        let outcome = horizon_block_column_cells(
+        let outcome = velors_block_column_cells(
             &[
                 ColumnLayer::new((0, 0), "stone"),
                 ColumnLayer::new((0, 0), "dirt"),
@@ -16418,7 +16418,7 @@ mod tests {
         // to the single origin cell, and a blocker AT the
         // origin never truncates at all.
         let mut rng = LegacyRandom::new(42);
-        let outcome = horizon_block_column_cells(
+        let outcome = velors_block_column_cells(
             &[ColumnLayer::new((3, 3), "stone")],
             ColumnDirection::Up,
             AllowedPlacement::MatchingBlocks(&["air"]),
@@ -16432,7 +16432,7 @@ mod tests {
         assert_eq!(positions(&outcome), vec![(0, 64, 0)]);
 
         let mut rng = LegacyRandom::new(42);
-        let outcome = horizon_block_column_cells(
+        let outcome = velors_block_column_cells(
             &[ColumnLayer::new((3, 3), "stone")],
             ColumnDirection::Up,
             AllowedPlacement::MatchingBlocks(&["air"]),
@@ -16458,7 +16458,7 @@ mod tests {
             (y == 67).then_some("stone")
         };
         let mut rng = LegacyRandom::new(7);
-        let tip = horizon_block_column_cells(
+        let tip = velors_block_column_cells(
             &layers,
             ColumnDirection::Up,
             AllowedPlacement::MatchingBlocks(&["air"]),
@@ -16472,7 +16472,7 @@ mod tests {
         assert!(tip.cells.iter().all(|c| c.name == "cobblestone"));
 
         let mut rng = LegacyRandom::new(7);
-        let base = horizon_block_column_cells(
+        let base = velors_block_column_cells(
             &layers,
             ColumnDirection::Up,
             AllowedPlacement::MatchingBlocks(&["air"]),
@@ -16501,7 +16501,7 @@ mod tests {
             (false, ["stone", "stone", "cobblestone"]),
         ] {
             let mut rng = LegacyRandom::new(7);
-            let out = horizon_block_column_cells(
+            let out = velors_block_column_cells(
                 &layers,
                 ColumnDirection::Up,
                 AllowedPlacement::MatchingBlocks(&["air"]),
@@ -16542,7 +16542,7 @@ mod tests {
                 [(true, tip_names), (false, base_names)]
             {
                 let mut rng = LegacyRandom::new(7);
-                let out = horizon_block_column_cells(
+                let out = velors_block_column_cells(
                     &layers,
                     ColumnDirection::Down,
                     AllowedPlacement::MatchingBlocks(&["air"]),
@@ -16576,7 +16576,7 @@ mod tests {
     #[test]
     fn down_column_hangs_from_origin() {
         let mut rng = LegacyRandom::new(42);
-        let outcome = horizon_block_column_cells(
+        let outcome = velors_block_column_cells(
             &[ColumnLayer::with_properties(
                 (2, 2),
                 "pointed_dripstone",
@@ -16613,7 +16613,7 @@ mod tests {
             (40, vec![(5, 40, 5), (5, 39, 5), (5, 38, 5)]),
         ] {
             let mut rng = LegacyRandom::new(42);
-            let outcome = horizon_block_column_cells(
+            let outcome = velors_block_column_cells(
                 &[ColumnLayer::new((3, 3), "stone")],
                 ColumnDirection::Down,
                 AllowedPlacement::MatchingBlocks(&["air"]),
@@ -16636,7 +16636,7 @@ mod tests {
     fn sampled_height_stays_in_range_and_is_deterministic() {
         let run = |seed: i64| {
             let mut rng = LegacyRandom::new(seed);
-            let outcome = horizon_block_column_cells(
+            let outcome = velors_block_column_cells(
                 &[ColumnLayer::new((1, 6), "kelp")],
                 ColumnDirection::Up,
                 AllowedPlacement::MatchingBlocks(&["water"]),
@@ -16724,7 +16724,7 @@ mod tests {
         for layers in bad {
             let mut rng = LegacyRandom::new(99);
             let mut untouched = rng.clone();
-            assert!(horizon_block_column_cells(
+            assert!(velors_block_column_cells(
                 layers,
                 ColumnDirection::Up,
                 AllowedPlacement::True,
@@ -16747,13 +16747,13 @@ mod tests {
         // the placement path before any RNG draw or
         // world read (the JSON assert above has
         // neither): validation runs inside
-        // `block_column_json`, ahead of the Horizon
+        // `block_column_json`, ahead of the Velors
         // call, so a reorder that sampled first would
         // shift every later feature's stream.
         let mut rng = LegacyRandom::new(99);
         let mut untouched = rng.clone();
         let reads = std::cell::Cell::new(0);
-        assert!(horizon_block_column_cells(
+        assert!(velors_block_column_cells(
             &[ColumnLayer::new((1, 6), "stone")],
             ColumnDirection::Up,
             AllowedPlacement::MatchingBlocks(&[]),
@@ -16771,9 +16771,9 @@ mod tests {
     }
 
     #[test]
-    fn block_outside_palette_errors_from_horizon_decode() {
+    fn block_outside_palette_errors_from_velors_decode() {
         let mut rng = LegacyRandom::new(42);
-        let err = horizon_block_column_cells(
+        let err = velors_block_column_cells(
             &[ColumnLayer::new((1, 1), "nonexistent_block_xyz")],
             ColumnDirection::Up,
             AllowedPlacement::True,
@@ -16795,7 +16795,7 @@ mod tests {
             (y == 65).then_some("stone")
         };
         let mut rng = LegacyRandom::new(42);
-        let outcome = horizon_block_column_cells(
+        let outcome = velors_block_column_cells(
             &[ColumnLayer::new((3, 3), "stone")],
             ColumnDirection::Up,
             AllowedPlacement::True,
@@ -16808,7 +16808,7 @@ mod tests {
         assert_eq!(positions(&outcome).len(), 3);
 
         let mut rng = LegacyRandom::new(42);
-        let outcome = horizon_block_column_cells(
+        let outcome = velors_block_column_cells(
             &[ColumnLayer::new((3, 3), "stone")],
             ColumnDirection::Up,
             AllowedPlacement::Replaceable,
@@ -16825,7 +16825,7 @@ mod tests {
         // One cell higher (origin+2, index 1) truncates to
         // exactly the origin cell.
         let mut rng = LegacyRandom::new(42);
-        let outcome = horizon_block_column_cells(
+        let outcome = velors_block_column_cells(
             &[ColumnLayer::new((3, 3), "stone")],
             ColumnDirection::Up,
             AllowedPlacement::Replaceable,
@@ -16838,7 +16838,7 @@ mod tests {
         assert_eq!(positions(&outcome), vec![(0, 64, 0)]);
 
         let mut rng = LegacyRandom::new(42);
-        let outcome = horizon_block_column_cells(
+        let outcome = velors_block_column_cells(
             &[ColumnLayer::new((3, 3), "stone")],
             ColumnDirection::Up,
             AllowedPlacement::Replaceable,
@@ -16852,8 +16852,8 @@ mod tests {
     }
 
     #[test]
-    fn horizontal_column_advances_by_direction_step() {
-        // All four horizontal steps through the real
+    fn velorstal_column_advances_by_direction_step() {
+        // All four velorstal steps through the real
         // decode+place path (not just `step()`), plus
         // the obstruction scan along the step: blocker
         // at origin+step truncates to nothing, at
@@ -16904,7 +16904,7 @@ mod tests {
                 "{direction:?} literal run"
             );
             let mut rng = LegacyRandom::new(42);
-            let outcome = horizon_block_column_cells(
+            let outcome = velors_block_column_cells(
                 &[ColumnLayer::new((3, 3), "stone")],
                 direction,
                 AllowedPlacement::True,
@@ -16925,7 +16925,7 @@ mod tests {
             ]
             {
                 let mut rng = LegacyRandom::new(42);
-                let outcome = horizon_block_column_cells(
+                let outcome = velors_block_column_cells(
                     &[ColumnLayer::new((3, 3), "stone")],
                     direction,
                     AllowedPlacement::MatchingBlocks(&["air"]),
@@ -16953,11 +16953,11 @@ mod tests {
     }
 
     #[test]
-    fn horizontal_decode_step_scan_compensated_literal() {
+    fn velorstal_decode_step_scan_compensated_literal() {
         // Combined pin, literal expectations only: the
         // all-direction compensation test derives its
         // positions from `direction.step()`, so a
-        // swapped horizontal step would move blocker
+        // swapped velorstal step would move blocker
         // and expectation together and still pass.
         // Here decode name, JSON `direction`, `step()`
         // and the scan-compensated run must all agree
@@ -17096,7 +17096,7 @@ mod tests {
             ];
             for (blocker, want_len) in cases {
                 let mut rng = LegacyRandom::new(42);
-                let out = horizon_block_column_cells(
+                let out = velors_block_column_cells(
                     &[ColumnLayer::new((run, run), "stone")],
                     direction,
                     AllowedPlacement::MatchingBlocks(&["air"]),
@@ -17191,7 +17191,7 @@ mod tests {
             let mut rng = LegacyRandom::new(99);
             let mut untouched = rng.clone();
             let reads = std::cell::Cell::new(0);
-            assert!(horizon_block_column_cells(
+            assert!(velors_block_column_cells(
                 layers,
                 ColumnDirection::Up,
                 AllowedPlacement::True,
@@ -17210,14 +17210,14 @@ mod tests {
     }
 
     #[test]
-    fn direction_steps_match_horizon_normals() {
+    fn direction_steps_match_velors_normals() {
         assert_eq!(ColumnDirection::Up.step(), [0, 1, 0]);
         assert_eq!(ColumnDirection::Down.step(), [0, -1, 0]);
         assert_eq!(ColumnDirection::North.step(), [0, 0, -1]);
         assert_eq!(ColumnDirection::South.step(), [0, 0, 1]);
         assert_eq!(ColumnDirection::West.step(), [-1, 0, 0]);
         assert_eq!(ColumnDirection::East.step(), [1, 0, 0]);
-        // JSON decode names for the horizontal pair are
+        // JSON decode names for the velorstal pair are
         // pinned nowhere else (production tests cover
         // only down/up): a swapped north/south or
         // west/east name would decode to the opposite
@@ -17427,7 +17427,7 @@ mod tests {
                 properties: []
             })
         ));
-        // Exact JSON fed to Horizon decode/place.
+        // Exact JSON fed to Velors decode/place.
         let json = block_column_provider_json(
             &KELP_LAYERS,
             ColumnDirection::Up,
@@ -17535,7 +17535,7 @@ mod tests {
         // outside 0..=25, and a body carrying properties
         // all error whole instead of stripping.
         let cell = |name, properties| {
-            crate::features::HorizonPlacedCell {
+            crate::features::VelorsPlacedCell {
                 pos: (0, 50, 0),
                 name,
                 properties,
@@ -17548,7 +17548,7 @@ mod tests {
                 ("berries", "true")])],
             vec![cell("kelp_plant", vec![("age", "20")])],
         ] {
-            assert!(remap_preset_cells(HorizonFeatureOutcome {
+            assert!(remap_preset_cells(VelorsFeatureOutcome {
                 placed: true,
                 cells: bad,
             })
@@ -17792,7 +17792,7 @@ mod tests {
     #[test]
     fn cactus_and_sugar_cane_height_distribution_bounds() {
         // Provider exactness, not just occurrence: the
-        // preset tuple ranges must reach Horizon as
+        // preset tuple ranges must reach Velors as
         // its `minecraft:uniform` int provider over
         // 1..=3 (byte-exact JSON below), so the sampled
         // distribution is uniform. Occurrence-only
@@ -17912,7 +17912,7 @@ mod tests {
         // Provider-typed equivalence: the tuple layer
         // each preset builds must emit byte-identical
         // JSON to an explicit `HeightProvider::Uniform
-        // (1, 3)` layer, so the distribution Horizon
+        // (1, 3)` layer, so the distribution Velors
         // samples is the uniform provider itself, not
         // a tuple-path lookalike. A biased/weighted
         // provider over the same bounds is a different
@@ -18665,7 +18665,7 @@ mod tests {
                 properties: []
             })
         ));
-        // Exact JSON fed to Horizon decode/place by
+        // Exact JSON fed to Velors decode/place by
         // `cactus_column` (up, air-only, no tip
         // priority), and byte-identical to the tuple
         // layer it replaced, so the provider routing
@@ -18729,7 +18729,7 @@ mod tests {
                 properties: []
             })
         ));
-        // Exact JSON fed to Horizon decode/place by
+        // Exact JSON fed to Velors decode/place by
         // `sugar_cane_cells` (up, air-only, no tip
         // priority), and byte-identical to the tuple
         // layer it replaced, so the provider routing
@@ -18813,7 +18813,7 @@ mod tests {
                 );
                 let mut want_rng = LegacyRandom::new(seed);
                 let want =
-                    horizon_block_column_provider_cells_in(
+                    velors_block_column_provider_cells_in(
                         &SUGAR_CANE_LAYERS,
                         ColumnDirection::Up,
                         AllowedPlacement::MatchingBlocks(
@@ -18984,7 +18984,7 @@ mod tests {
 
     #[test]
     fn cactus_side_solid_survive_gate() {
-        // Below set is the native/Horizon intersection
+        // Below set is the native/Velors intersection
         // (sand/red_sand/cactus, prefixed or short);
         // the caller's soil tops are the sand pair.
         for below in ["sand", "red_sand", "cactus",
@@ -19047,7 +19047,7 @@ mod tests {
         // names classify solid, the 4-direction/same-y
         // geometry, or solids at levels other than
         // origin + 1. Native `can_survive` derives the
-        // bool from `is_solid_name` over the 4 horizontal
+        // bool from `is_solid_name` over the 4 velorstal
         // neighbours at the cell's own y (helper doc);
         // the integrator must short-name first, exactly
         // as here: `is_solid_name("minecraft:cactus")`
@@ -19296,7 +19296,7 @@ mod tests {
         // Soil height 62, LEVEL with the top water block
         // at y=62 => first cane cell at y=63. Native
         // `can_survive` wants water beside the soil at
-        // the soil's own y; Horizon `survives` checks
+        // the soil's own y; Velors `survives` checks
         // soil only (helper doc).
         assert_eq!(sugar_cane_shore_origin_y(62, 62),
             Some(63));
@@ -19357,7 +19357,7 @@ mod tests {
     fn sugar_cane_soil62_origin63_survives_validation() {
         // Worldgen validation (`reeds` arm, valid soil):
         // a non-border base cell is deleted unless water
-        // sits horizontally adjacent at cane_y - 1, i.e.
+        // sits velorstally adjacent at cane_y - 1, i.e.
         // beside the soil. Border cells are exempt, so
         // only the non-border case can prove survival.
         let validation_removes =
@@ -19390,7 +19390,7 @@ mod tests {
     }
 
     #[test]
-    fn sugar_cane_shore_soil_is_native_horizon_intersection() {
+    fn sugar_cane_shore_soil_is_native_velors_intersection() {
         // Full vanilla width, exhaustive: exactly the
         // eight native `can_survive` (reeds) and
         // `features::survives` (sugar_cane) soils,
@@ -19467,14 +19467,14 @@ mod tests {
         // returns Ok(true) for this zero-cell column,
         // but the raw entry recomputes
         // placed = !cells.is_empty() exactly as the
-        // presets do (down/horizontal pins require the
+        // presets do (down/velorstal pins require the
         // same on their raw paths), so no entry reports
         // placed with zero cells.
         let solid_above = |_: i32, y: i32, _: i32| {
             (y == 65).then_some("stone")
         };
         let mut rng = LegacyRandom::new(42);
-        let raw = horizon_block_column_cells(
+        let raw = velors_block_column_cells(
             &[ColumnLayer::new((3, 3), "cactus")],
             ColumnDirection::Up,
             AllowedPlacement::MatchingBlocks(&["air"]),
@@ -19550,7 +19550,7 @@ mod tests {
         // dripstone column can never be silently renamed
         // or stripped of its properties by this path.
         let mut rng = LegacyRandom::new(9);
-        let raw = horizon_block_column_cells(
+        let raw = velors_block_column_cells(
             &[ColumnLayer::with_properties(
                 (1, 1),
                 "pointed_dripstone",
@@ -19614,7 +19614,7 @@ mod tests {
                 )
             };
             let mut rng = LegacyRandom::new(9);
-            let out = horizon_block_column_cells(
+            let out = velors_block_column_cells(
                 &[
                     ColumnLayer::new((1, 1),
                         "dripstone_block"),
@@ -19788,14 +19788,14 @@ mod tests {
         // (body at 50, head directly above at 51); a
         // same-position pair is rejected whole.
         let cell = |y, name, properties| {
-            crate::features::HorizonPlacedCell {
+            crate::features::VelorsPlacedCell {
                 pos: (0, y, 0),
                 name,
                 properties,
             }
         };
         for age in ["0", "25"] {
-            let out = remap_preset_cells(HorizonFeatureOutcome {
+            let out = remap_preset_cells(VelorsFeatureOutcome {
                 placed: false,
                 cells: vec![
                     cell(50, "minecraft:kelp_plant", vec![]),
@@ -19814,7 +19814,7 @@ mod tests {
                 "boundary age {age} preserved");
         }
         for age in ["-1", "26", "", "old"] {
-            assert!(remap_preset_cells(HorizonFeatureOutcome {
+            assert!(remap_preset_cells(VelorsFeatureOutcome {
                 placed: true,
                 cells: vec![cell(50, "kelp",
                     vec![("age", age)])],
@@ -19908,7 +19908,7 @@ mod tests {
             KELP_CALLER_SNAPSHOT_TOP_OFFSET,
             KELP_BODY_HEIGHT.1 + 1
         );
-        let shape = |out: &HorizonFeatureOutcome| {
+        let shape = |out: &VelorsFeatureOutcome| {
             out.cells
                 .iter()
                 .map(|c| {
@@ -20109,9 +20109,9 @@ mod tests {
         assert_eq!(json.matches("\"minecraft:air\"").count(), 1);
         assert!(json.contains("\"id\":\"minecraft:cactus\""));
         assert!(!json.contains("minecraft:minecraft:"));
-        // End to end through Horizon decode/place.
+        // End to end through Velors decode/place.
         let mut rng = LegacyRandom::new(42);
-        let out = horizon_block_column_cells(
+        let out = velors_block_column_cells(
             &[ColumnLayer::new((2, 2), "minecraft:cactus")],
             ColumnDirection::Up,
             AllowedPlacement::MatchingBlocks(&["minecraft:air"]),
@@ -20129,7 +20129,7 @@ mod tests {
                     "minecraft:"] {
             let mut rng = LegacyRandom::new(99);
             let mut untouched = rng.clone();
-            assert!(horizon_block_column_cells(
+            assert!(velors_block_column_cells(
                 &[ColumnLayer::new((1, 1), bad)],
                 ColumnDirection::Up,
                 AllowedPlacement::True,
@@ -20160,7 +20160,7 @@ mod tests {
     fn json_is_exactly_the_vendored_shape() {
         // Exact pin (not substring): catches duplicate
         // keys, stray fields and provider-shape drift
-        // that Horizon's lenient decode might accept
+        // that Velors's lenient decode might accept
         // silently while changing semantics.
         let json = block_column_json(
             &[ColumnLayer::with_properties(
@@ -20249,7 +20249,7 @@ mod tests {
         ] {
             let mut rng = LegacyRandom::new(99);
             let mut untouched = rng.clone();
-            assert!(horizon_block_column_cells(
+            assert!(velors_block_column_cells(
                 layers,
                 ColumnDirection::Up,
                 allowed,
@@ -20311,7 +20311,7 @@ mod tests {
             ColumnDirection::East,
         ] {
             let mut rng = LegacyRandom::new(42);
-            let out = horizon_block_column_cells(
+            let out = velors_block_column_cells(
                 &[ColumnLayer::new((3, 3), "stone")],
                 direction,
                 AllowedPlacement::True,
@@ -20348,7 +20348,7 @@ mod tests {
         // Weeping: fixed 5 down, stone at origin-3 is
         // scan index 2, truncating to 2 cells.
         let mut rng = LegacyRandom::new(42);
-        let out = horizon_block_column_cells_in(
+        let out = velors_block_column_cells_in(
             &[ColumnLayer::new((5, 5), "weeping_vines")],
             ColumnDirection::Down,
             AllowedPlacement::MatchingBlocks(&["air"]),
@@ -20391,7 +20391,7 @@ mod tests {
         // Basalt: air-only placement (production
         // `air_only = true`). A solid read truncates
         // the scan -- it never writes through stone.
-        // Horizon scan offset (module doc): the scan
+        // Velors scan offset (module doc): the scan
         // tests origin+1 ..= origin+total and a
         // blocker at origin + k truncates to k - 1
         // cells. So a blocker at the tip cell
@@ -20411,7 +20411,7 @@ mod tests {
             (Some(41), vec![]),
         ] {
             let mut rng = LegacyRandom::new(42);
-            let out = horizon_block_column_cells_in(
+            let out = velors_block_column_cells_in(
                 &[ColumnLayer::new((3, 3), "basalt")],
                 ColumnDirection::Up,
                 AllowedPlacement::MatchingBlocks(&["air"]),
@@ -20446,7 +20446,7 @@ mod tests {
         {
             let mut rng = LegacyRandom::new(99);
             let mut untouched = rng.clone();
-            assert!(horizon_block_column_cells_in(
+            assert!(velors_block_column_cells_in(
                 &[ColumnLayer::new((1, 1), "basalt")],
                 ColumnDirection::Up,
                 AllowedPlacement::MatchingBlocks(&["air"]),
@@ -20602,7 +20602,7 @@ mod tests {
                       rng: &mut LegacyRandom,
                       origin: (i32, i32, i32),
                       solid: bool| {
-            let outcome = horizon_block_column_cells_in(
+            let outcome = velors_block_column_cells_in(
                 &[ColumnLayer::new((3, 9), "basalt")],
                 ColumnDirection::Up,
                 AllowedPlacement::MatchingBlocks(&["air"]),
@@ -20880,7 +20880,7 @@ mod tests {
             let placed_top =
                 40 + out.cells.len() as i32;
             let placed_repeat =
-                horizon_block_column_cells_in(
+                velors_block_column_cells_in(
                     &[ColumnLayer::new((3, 9), "basalt")],
                     ColumnDirection::Up,
                     AllowedPlacement::MatchingBlocks(
@@ -20968,7 +20968,7 @@ mod tests {
                     repeat_height as i32,
                     "repeat draw is {repeat_height}"
                 );
-                let repeat = horizon_block_column_cells_in(
+                let repeat = velors_block_column_cells_in(
                     &[ColumnLayer::new((3, 9), "basalt")],
                     ColumnDirection::Up,
                     AllowedPlacement::MatchingBlocks(&["air"]),
@@ -21280,7 +21280,7 @@ mod tests {
         // Production composition pin (dimensions
         // basalt-pillar arm): support gate on the REAL
         // floor name BEFORE any height roll, then the
-        // air-only Horizon column, then the caller
+        // air-only Velors column, then the caller
         // per-cell clip in write order (first failing
         // cell ends the stamp, cap 9). Each layer
         // stops the pillar on its own; none may be
@@ -21340,7 +21340,7 @@ mod tests {
             ColumnDirection::Up,
             Some("minecraft:lava"),
         ) {
-            let _ = horizon_block_column_cells_in(
+            let _ = velors_block_column_cells_in(
                 &[ColumnLayer::new((3, 9), "basalt")],
                 ColumnDirection::Up,
                 AllowedPlacement::MatchingBlocks(&["air"]),
@@ -21363,13 +21363,13 @@ mod tests {
         // config admits no lava, unlike the projected
         // basalt-columns `can_replace`), and an
         // unknown name obstructs like stone instead
-        // of reading as air. Horizon scan starts at
+        // of reading as air. Velors scan starts at
         // origin + 1, so a blocker at origin + 3 caps
         // the column at 2 cells (k - 1), not 3.
         for blocker in ["minecraft:lava", "minecraft:stone",
                         "not_a_real_block"] {
             let mut rng = LegacyRandom::new(42);
-            let out = horizon_block_column_cells_in(
+            let out = velors_block_column_cells_in(
                 &[ColumnLayer::new((5, 5), "basalt")],
                 ColumnDirection::Up,
                 AllowedPlacement::MatchingBlocks(&["air"]),
@@ -21419,7 +21419,7 @@ mod tests {
             Option<&'static str>,
         )]| {
             let mut rng = LegacyRandom::new(42);
-            let out = horizon_block_column_cells_in(
+            let out = velors_block_column_cells_in(
                 &[ColumnLayer::new((5, 5), "basalt")],
                 ColumnDirection::Up,
                 AllowedPlacement::MatchingBlocks(&["air"]),
@@ -21603,7 +21603,7 @@ mod tests {
                 (41 + height, height),
             ] {
                 let mut rng = LegacyRandom::new(seed);
-                let out = horizon_block_column_cells_in(
+                let out = velors_block_column_cells_in(
                     &[ColumnLayer::new((3, 9), "basalt")],
                     ColumnDirection::Up,
                     AllowedPlacement::MatchingBlocks(
@@ -21667,7 +21667,7 @@ mod tests {
                           occupied: &[(i32, i32, i32)],
                           terrain_solid_y: Option<i32>| {
             let mut rng = LegacyRandom::new(42);
-            let out = horizon_block_column_cells_in(
+            let out = velors_block_column_cells_in(
                 &[ColumnLayer::new((5, 5), "basalt")],
                 ColumnDirection::Up,
                 AllowedPlacement::MatchingBlocks(&["air"]),
@@ -21741,8 +21741,8 @@ mod tests {
     fn provider_json_reproduces_cave_vine_shape_exactly() {
         // Pins the exact JSON the live cave-vine caller
         // (vines.rs `cave_vine_output` via
-        // horizon_block_column_provider_cells_in with
-        // CAVE_VINE_LAYERS) feeds Horizon decode/place.
+        // velors_block_column_provider_cells_in with
+        // CAVE_VINE_LAYERS) feeds Velors decode/place.
         let json = block_column_provider_json(
             &CAVE_VINE_LAYERS,
             ColumnDirection::Down,
@@ -21815,7 +21815,7 @@ mod tests {
         // draw is uniform 17..=26, but 25 is the
         // Java/Bedrock age max, so the features outcome
         // clamps a drawn 26 to 25 before any cell leaves
-        // that path (`HorizonVegWorld::outcome` in
+        // that path (`VelorsVegWorld::outcome` in
         // features.rs, pinned there by
         // `bh_cave_vine_drawn_age26_clamped_to_25`;
         // vines.rs `age.min(25)` folds again at stamp
@@ -21833,7 +21833,7 @@ mod tests {
         let mut counts = [0usize; 9];
         for seed in 0..1024 {
             let mut rng = LegacyRandom::new(seed);
-            let out = horizon_block_column_provider_cells_in(
+            let out = velors_block_column_provider_cells_in(
                 &CAVE_VINE_LAYERS,
                 ColumnDirection::Down,
                 AllowedPlacement::MatchingBlocks(&[
@@ -22180,7 +22180,7 @@ mod tests {
             );
         };
         let head_age_berries =
-            |out: &HorizonFeatureOutcome| {
+            |out: &VelorsFeatureOutcome| {
                 let head = out.cells.last().unwrap();
                 assert_eq!(head.name, "cave_vines");
                 assert_eq!(
@@ -22228,7 +22228,7 @@ mod tests {
         for seed in 0..1024 {
             let mut rng = LegacyRandom::new(seed);
             let out =
-                horizon_block_column_provider_cells_in(
+                velors_block_column_provider_cells_in(
                     &CAVE_VINE_LAYERS,
                     ColumnDirection::Down,
                     AllowedPlacement::MatchingBlocks(&[
@@ -22281,7 +22281,7 @@ mod tests {
         let mut rng = LegacyRandom::new(12345);
         for column in 0..1024 {
             let out =
-                horizon_block_column_provider_cells_in(
+                velors_block_column_provider_cells_in(
                     &CAVE_VINE_LAYERS,
                     ColumnDirection::Down,
                     AllowedPlacement::MatchingBlocks(&[
@@ -22316,7 +22316,7 @@ mod tests {
     fn cave_vine_provider_column_places_body_and_head() {
         for seed in 0..64 {
             let mut rng = LegacyRandom::new(seed);
-            let out = horizon_block_column_provider_cells_in(
+            let out = velors_block_column_provider_cells_in(
                 &CAVE_VINE_LAYERS,
                 ColumnDirection::Down,
                 AllowedPlacement::MatchingBlocks(&[
@@ -22358,7 +22358,7 @@ mod tests {
         // Blocker two below the origin truncates to one
         // cell; prioritize_tip keeps the head, not body.
         let mut rng = LegacyRandom::new(5);
-        let out = horizon_block_column_provider_cells_in(
+        let out = velors_block_column_provider_cells_in(
             &CAVE_VINE_LAYERS,
             ColumnDirection::Down,
             AllowedPlacement::MatchingBlocks(&["air"]),
@@ -22392,7 +22392,7 @@ mod tests {
             assert_eq!(height.bounds().1, 6);
             for seed in 0..64 {
                 let mut rng = LegacyRandom::new(seed);
-                let out = horizon_block_column_provider_cells_in(
+                let out = velors_block_column_provider_cells_in(
                     &[ProviderColumnLayer::new(
                         height,
                         StateProvider::Simple(
@@ -22418,7 +22418,7 @@ mod tests {
         let mut seen = (false, false);
         for seed in 0..128 {
             let mut rng = LegacyRandom::new(seed);
-            let out = horizon_block_column_provider_cells_in(
+            let out = velors_block_column_provider_cells_in(
                 &[CAVE_VINE_LAYERS[0]],
                 ColumnDirection::Down,
                 AllowedPlacement::True,
@@ -22494,7 +22494,7 @@ mod tests {
         for layers in bad {
             let mut rng = LegacyRandom::new(99);
             let mut untouched = rng.clone();
-            assert!(horizon_block_column_provider_cells_in(
+            assert!(velors_block_column_provider_cells_in(
                 layers,
                 ColumnDirection::Up,
                 AllowedPlacement::True,
@@ -22639,7 +22639,7 @@ mod tests {
                 properties: []
             })
         ));
-        // Exact JSON fed to Horizon decode/place for a
+        // Exact JSON fed to Velors decode/place for a
         // body-4 strand (the preset runs body = total,
         // see `weeping_vines_cells` doc).
         let json = block_column_provider_json(
@@ -22995,7 +22995,7 @@ mod tests {
         // `AllowedPlacement::True`, so it cannot catch a
         // scan that walks a different axis/sign than the
         // write step, nor a missing clearance cell, in
-        // the horizontal/down directions (the vertical
+        // the velorstal/down directions (the vertical
         // cases are pinned by the land/kelp/weeping
         // tests). Fixed height 3: a blocker at
         // origin + step*k truncates to the k-1 cells
@@ -23028,7 +23028,7 @@ mod tests {
                     origin.2 + step[2] * k,
                 );
                 let mut rng = LegacyRandom::new(42);
-                let out = horizon_block_column_cells(
+                let out = velors_block_column_cells(
                     &[ColumnLayer::new((3, 3), "stone")],
                     direction,
                     AllowedPlacement::MatchingBlocks(&["air"]),
@@ -23061,7 +23061,7 @@ mod tests {
         // stamp boundary claiming placement with no
         // cells, whatever `placed` it arrived with.
         for placed in [true, false] {
-            let out = remap_preset_cells(HorizonFeatureOutcome {
+            let out = remap_preset_cells(VelorsFeatureOutcome {
                 placed,
                 cells: vec![],
             })
@@ -23082,13 +23082,13 @@ mod tests {
         // column. Prefixed and bare forms of the same
         // preset are one preset, not a mix.
         let cell = |pos, name, properties| {
-            crate::features::HorizonPlacedCell {
+            crate::features::VelorsPlacedCell {
                 pos,
                 name,
                 properties,
             }
         };
-        let out = remap_preset_cells(HorizonFeatureOutcome {
+        let out = remap_preset_cells(VelorsFeatureOutcome {
             placed: false,
             cells: vec![
                 cell((5, 64, -2), "sugar_cane",
@@ -23110,7 +23110,7 @@ mod tests {
         ]);
         // Same for cactus: stray properties cleared,
         // positions/order untouched.
-        let out = remap_preset_cells(HorizonFeatureOutcome {
+        let out = remap_preset_cells(VelorsFeatureOutcome {
             placed: true,
             cells: vec![
                 cell((0, 64, 0), "minecraft:cactus",
@@ -23140,7 +23140,7 @@ mod tests {
             ],
         ] {
             assert!(remap_preset_cells(
-                HorizonFeatureOutcome {
+                VelorsFeatureOutcome {
                     placed: true,
                     cells,
                 },
@@ -23242,7 +23242,7 @@ mod tests {
             (false, ["stone", "stone", "dirt"]),
         ] {
             let mut rng = LegacyRandom::new(7);
-            let out = horizon_block_column_cells(
+            let out = velors_block_column_cells(
                 &layers,
                 ColumnDirection::Up,
                 AllowedPlacement::MatchingBlocks(&["air"]),
@@ -23290,7 +23290,7 @@ mod tests {
                 [(true, &tip_names), (false, &base_names)]
             {
                 let mut rng = LegacyRandom::new(7);
-                let out = horizon_block_column_cells(
+                let out = velors_block_column_cells(
                     &layers,
                     ColumnDirection::Up,
                     AllowedPlacement::MatchingBlocks(&["air"]),

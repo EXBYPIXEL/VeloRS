@@ -1,11 +1,11 @@
 #!/bin/bash
-# Build bedrock-horizon Android APK (arm64-v8a) without Gradle:
+# Build velors Android APK (arm64-v8a) without Gradle:
 # cargo cdylib -> javac -> d8 -> aapt2 link -> zipalign -> apksigner (debug key)
-# Optional Helix payload: BH_INCLUDE_HELIX=1 also cross-compiles the
+# Optional Bedrock payload: BH_INCLUDE_BEDROCK=1 also cross-compiles the
 # Go sidecar as lib/arm64-v8a/libvelors_engine.so and packages its
-# registry data + Helix license files under assets/velors/. Packaging
+# registry data + Bedrock license files under assets/velors/. Packaging
 # alone does not wire Android runtime spawn/data extraction; see the
-# warnings printed by this script and tools/helix-sidecar/README.md.
+# warnings printed by this script and tools/bedrock-sidecar/README.md.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$PWD
@@ -21,21 +21,21 @@ export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDK/toolchains/llvm/prebuilt/
 export CC_aarch64_linux_android="$CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER"
 export AR_aarch64_linux_android="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar"
 
-# Helix is opt-in, never silently bundled: its registry data is
-# Mojang-derived (see tools/helix-sidecar/NOTICE.helix.md), so putting
+# Bedrock is opt-in, never silently bundled: its registry data is
+# Mojang-derived (see tools/bedrock-sidecar/NOTICE.bedrock.md), so putting
 # it in an APK is an explicit distribution decision. Default 0 keeps
 # the historical APK contents and the loud java-generator fallback.
-BH_INCLUDE_HELIX="${BH_INCLUDE_HELIX:-0}"
-export BH_INCLUDE_HELIX
-case "$BH_INCLUDE_HELIX" in
+BH_INCLUDE_BEDROCK="${BH_INCLUDE_BEDROCK:-0}"
+export BH_INCLUDE_BEDROCK
+case "$BH_INCLUDE_BEDROCK" in
   0|1) ;;
-  *) echo "ERROR BH_INCLUDE_HELIX must be 0 or 1 (got: $BH_INCLUDE_HELIX)" >&2; exit 1 ;;
+  *) echo "ERROR BH_INCLUDE_BEDROCK must be 0 or 1 (got: $BH_INCLUDE_BEDROCK)" >&2; exit 1 ;;
 esac
-HELIX_PINNED_COMMIT="995e1f2cec685921d338e57bfd71684ae37ca4b1"
-HELIX_SIDECAR_DIR="$ROOT/tools/helix-sidecar"
-HELIX_DATA_SRC="$HELIX_SIDECAR_DIR/.helix/worldgen/overworld/testdata"
-HELIX_DATA_FILES=(block_palette.nbt block_types.json block_light.json block_translucency.json biomes.json)
-HELIX_LICENSE_FILES=(LICENSE.helix NOTICE.helix.md ADDITIONAL-PERMISSIONS.helix.md)
+BEDROCK_PINNED_COMMIT="995e1f2cec685921d338e57bfd71684ae37ca4b1"
+BEDROCK_SIDECAR_DIR="$ROOT/tools/bedrock-sidecar"
+BEDROCK_DATA_SRC="$BEDROCK_SIDECAR_DIR/.bedrock/worldgen/overworld/testdata"
+BEDROCK_DATA_FILES=(block_palette.nbt block_types.json block_light.json block_translucency.json biomes.json)
+BEDROCK_LICENSE_FILES=(LICENSE.bedrock NOTICE.bedrock.md ADDITIONAL-PERMISSIONS.bedrock.md)
 GO_BIN="${GO_BIN:-}"
 
 # Preflight: fail with the missing piece named, not a cryptic tool error.
@@ -49,8 +49,8 @@ for p in "$JAVA_HOME/bin/javac" "$JAVA_HOME/bin/keytool" \
 done
 command -v cargo >/dev/null || { echo "ERROR missing: cargo (PATH=$PATH)" >&2; missing=1; }
 command -v python3 >/dev/null || { echo "ERROR missing: python3" >&2; missing=1; }
-if [ "$BH_INCLUDE_HELIX" = 1 ]; then
-  # Fail before cargo if the exact Helix payload cannot be built.
+if [ "$BH_INCLUDE_BEDROCK" = 1 ]; then
+  # Fail before cargo if the exact Bedrock payload cannot be built.
   if [ -n "$GO_BIN" ]; then
     # An explicit GO_BIN is authoritative: never silently fall back.
     if [ ! -x "$GO_BIN" ]; then
@@ -63,36 +63,36 @@ if [ "$BH_INCLUDE_HELIX" = 1 ]; then
     fi
   fi
   if [ -z "$GO_BIN" ] || [ ! -x "$GO_BIN" ]; then
-    echo "ERROR missing: Go for Helix sidecar (set GO_BIN or restore tools/go/bin/go)" >&2
+    echo "ERROR missing: Go for Bedrock sidecar (set GO_BIN or restore tools/go/bin/go)" >&2
     missing=1
   fi
-  command -v git >/dev/null || { echo "ERROR missing: git (needed to verify pinned Helix checkout)" >&2; missing=1; }
-  for p in "$HELIX_SIDECAR_DIR/go.mod" "$HELIX_SIDECAR_DIR/main.go"; do
+  command -v git >/dev/null || { echo "ERROR missing: git (needed to verify pinned Bedrock checkout)" >&2; missing=1; }
+  for p in "$BEDROCK_SIDECAR_DIR/go.mod" "$BEDROCK_SIDECAR_DIR/main.go"; do
     [ -s "$p" ] || { echo "ERROR missing: $p" >&2; missing=1; }
   done
-  for f in "${HELIX_DATA_FILES[@]}"; do
-    [ -s "$HELIX_DATA_SRC/$f" ] || { echo "ERROR missing Helix registry data: $HELIX_DATA_SRC/$f" >&2; missing=1; }
+  for f in "${BEDROCK_DATA_FILES[@]}"; do
+    [ -s "$BEDROCK_DATA_SRC/$f" ] || { echo "ERROR missing Bedrock registry data: $BEDROCK_DATA_SRC/$f" >&2; missing=1; }
   done
-  for f in "${HELIX_LICENSE_FILES[@]}"; do
-    [ -s "$HELIX_SIDECAR_DIR/$f" ] || { echo "ERROR missing Helix license file: $HELIX_SIDECAR_DIR/$f" >&2; missing=1; }
+  for f in "${BEDROCK_LICENSE_FILES[@]}"; do
+    [ -s "$BEDROCK_SIDECAR_DIR/$f" ] || { echo "ERROR missing Bedrock license file: $BEDROCK_SIDECAR_DIR/$f" >&2; missing=1; }
   done
   grep -q 'android:extractNativeLibs="true"' android/AndroidManifest.xml || {
     echo 'ERROR android/AndroidManifest.xml must set android:extractNativeLibs="true" for libvelors_engine.so' >&2
     missing=1
   }
-  helix_actual_commit="$(git -C "$HELIX_SIDECAR_DIR/.helix/worldgen" rev-parse HEAD 2>/dev/null || true)"
-  if [ "$helix_actual_commit" != "$HELIX_PINNED_COMMIT" ]; then
-    echo "ERROR Helix checkout commit ${helix_actual_commit:-unknown} != pinned $HELIX_PINNED_COMMIT" >&2
-    echo "Run tools/helix-sidecar/install.sh or restore the pinned checkout; refusing to package a different Helix." >&2
+  bedrock_actual_commit="$(git -C "$BEDROCK_SIDECAR_DIR/.bedrock/worldgen" rev-parse HEAD 2>/dev/null || true)"
+  if [ "$bedrock_actual_commit" != "$BEDROCK_PINNED_COMMIT" ]; then
+    echo "ERROR Bedrock checkout commit ${bedrock_actual_commit:-unknown} != pinned $BEDROCK_PINNED_COMMIT" >&2
+    echo "Run tools/bedrock-sidecar/install.sh or restore the pinned checkout; refusing to package a different Bedrock." >&2
     missing=1
   fi
 fi
 [ "$missing" -eq 0 ] || { echo "Set JAVA_HOME / ANDROID_SDK_ROOT / ANDROID_NDK_HOME or restore tools/." >&2; exit 1; }
-if [ "$BH_INCLUDE_HELIX" = 1 ]; then
-  echo "WARNING: BH_INCLUDE_HELIX=1 packages the Helix sidecar, Mojang-derived registry data, and Helix licenses into this APK."
+if [ "$BH_INCLUDE_BEDROCK" = 1 ]; then
+  echo "WARNING: BH_INCLUDE_BEDROCK=1 packages the Bedrock sidecar, Mojang-derived registry data, and Bedrock licenses into this APK."
   echo "WARNING: this script only prepares/packages that payload. It does not by itself prove Android runtime spawn or asset extraction."
 else
-  echo "WARNING: Helix payload NOT included (BH_INCLUDE_HELIX=0); bedrock generation will fall back to java until the payload ships and runtime wiring is proven."
+  echo "WARNING: Bedrock payload NOT included (BH_INCLUDE_BEDROCK=0); bedrock generation will fall back to java until the payload ships and runtime wiring is proven."
 fi
 
 # One-slot gate: queue behind any build already running, cap -j2.
@@ -100,23 +100,23 @@ fi
 . scripts/build-slot.sh
 bh_acquire_build_slot "build-apk"
 # Clean staging before any payload build: stale .class/classes.dex or
-# a stale Helix payload from a previous build must never leak into a
+# a stale Bedrock payload from a previous build must never leak into a
 # candidate APK (d8/zip steps glob whatever staging contains).
 rm -rf dist/apk
 mkdir -p dist/apk/lib/arm64-v8a dist/apk/classes
-if [ "$BH_INCLUDE_HELIX" = 1 ]; then
-  echo "== Helix sidecar GOOS=android GOARCH=arm64 -> libvelors_engine.so"
+if [ "$BH_INCLUDE_BEDROCK" = 1 ]; then
+  echo "== Bedrock sidecar GOOS=android GOARCH=arm64 -> libvelors_engine.so"
   mkdir -p dist/apk/assets/velors/data dist/apk/assets/velors/licenses
-  # Exact Android form from tools/helix-sidecar/README.md: a CGO-free
+  # Exact Android form from tools/bedrock-sidecar/README.md: a CGO-free
   # PIE executable named lib*.so so Android extracts it as a real file
   # in nativeLibraryDir. GOTOOLCHAIN=auto lets an older local Go fetch
   # or reuse the go.mod toolchain instead of silently using the wrong one.
-  (cd "$HELIX_SIDECAR_DIR" && CGO_ENABLED=0 GOOS=android GOARCH=arm64 GOTOOLCHAIN="${GOTOOLCHAIN:-auto}" \
+  (cd "$BEDROCK_SIDECAR_DIR" && CGO_ENABLED=0 GOOS=android GOARCH=arm64 GOTOOLCHAIN="${GOTOOLCHAIN:-auto}" \
     "$GO_BIN" build -trimpath -ldflags="-s -w" \
     -o "$ROOT/dist/apk/lib/arm64-v8a/libvelors_engine.so" .)
   chmod 755 dist/apk/lib/arm64-v8a/libvelors_engine.so
-  echo "== Helix entity sidecar GOOS=android GOARCH=arm64 -> libvelors_mob.so"
-  (cd "$ROOT/tools/helix-entity-sidecar" && CGO_ENABLED=0 GOOS=android GOARCH=arm64 GOTOOLCHAIN="${GOTOOLCHAIN:-auto}" \
+  echo "== Bedrock entity sidecar GOOS=android GOARCH=arm64 -> libvelors_mob.so"
+  (cd "$ROOT/tools/bedrock-entity-sidecar" && CGO_ENABLED=0 GOOS=android GOARCH=arm64 GOTOOLCHAIN="${GOTOOLCHAIN:-auto}" \
     "$GO_BIN" build -trimpath -ldflags="-s -w" \
     -o "$ROOT/dist/apk/lib/arm64-v8a/libvelors_mob.so" .)
   chmod 755 dist/apk/lib/arm64-v8a/libvelors_mob.so
@@ -130,17 +130,17 @@ if len(hdr) != 20 or hdr[:4] != b"\x7fELF" or hdr[4] != 2 or hdr[5] != 1:
 e_type, e_machine = struct.unpack_from("<HH", hdr, 16)
 if e_type != 3 or e_machine != 183:  # ET_DYN (PIE), EM_AARCH64
     raise SystemExit(f"ERROR {path} ELF type/machine {e_type}/{e_machine}, want PIE/AArch64 3/183")
-print(f"Helix sidecar ELF OK: {path} (PIE, AArch64)")
+print(f"Bedrock sidecar ELF OK: {path} (PIE, AArch64)")
 PY
-  for f in "${HELIX_DATA_FILES[@]}"; do
-    cp "$HELIX_DATA_SRC/$f" "dist/apk/assets/velors/data/$f"
+  for f in "${BEDROCK_DATA_FILES[@]}"; do
+    cp "$BEDROCK_DATA_SRC/$f" "dist/apk/assets/velors/data/$f"
   done
-  for f in "${HELIX_LICENSE_FILES[@]}"; do
-    cp "$HELIX_SIDECAR_DIR/$f" "dist/apk/assets/velors/licenses/engine-$(echo $f | sed s/.helix//)"
-    cp "$ROOT/tools/helix-entity-sidecar/$f" "dist/apk/assets/velors/licenses/entity-$(echo $f | sed s/.helix//)"
+  for f in "${BEDROCK_LICENSE_FILES[@]}"; do
+    cp "$BEDROCK_SIDECAR_DIR/$f" "dist/apk/assets/velors/licenses/engine-$(echo $f | sed s/.bedrock//)"
+    cp "$ROOT/tools/bedrock-entity-sidecar/$f" "dist/apk/assets/velors/licenses/entity-$(echo $f | sed s/.bedrock//)"
   done
   {
-    echo "engine_commit=$HELIX_PINNED_COMMIT"
+    echo "engine_commit=$BEDROCK_PINNED_COMMIT"
     echo "sidecar=lib/arm64-v8a/libvelors_engine.so"
     echo "data_dir_asset=assets/velors/data"
     echo "licenses_asset=assets/velors/licenses"
@@ -151,8 +151,8 @@ PY
 fi
 echo "== cargo build aarch64-linux-android (release, -j$BH_JOBS)"
 # Root-package lib cdylib: root build.rs applies here too, so the
-# APK inherits --cfg bedrock_horizon_gameplay ON by default (the
-# slot holder printed the mode above). BH_NO_HORIZON_GAMEPLAY=1
+# APK inherits --cfg velors_gameplay ON by default (the
+# slot holder printed the mode above). BH_NO_VELORS_GAMEPLAY=1
 # in the environment is the only opt-out; this script does not
 # set or clear the cfg itself.
 cargo rustc -j"$BH_JOBS" --release --lib --target aarch64-linux-android --crate-type cdylib
@@ -177,7 +177,7 @@ with zipfile.ZipFile('base.apk','a') as z:
     # can mmap/extract them (compressed .so = UnsatisfiedLinkError crash;
     # compressed libvelors_engine.so would not extract as an executable).
     z.write('lib/arm64-v8a/libpocketrust.so','lib/arm64-v8a/libpocketrust.so',zipfile.ZIP_STORED)
-    if os.environ.get('BH_INCLUDE_HELIX') == '1':
+    if os.environ.get('BH_INCLUDE_BEDROCK') == '1':
         z.write('lib/arm64-v8a/libvelors_engine.so','lib/arm64-v8a/libvelors_engine.so',zipfile.ZIP_STORED)
         z.write('lib/arm64-v8a/libvelors_mob.so','lib/arm64-v8a/libvelors_mob.so',zipfile.ZIP_STORED)
         for root, dirs, files in os.walk('assets/velors'):
@@ -192,26 +192,26 @@ echo "== zipalign + sign"
 if [ ! -f dist/debug.keystore ]; then
   echo "WARNING: dist/debug.keystore missing — generating a NEW signing key." >&2
   echo "WARNING: an APK signed with a new key will NOT install over an" >&2
-  echo "WARNING: existing bedrock-horizon/velors install (signature mismatch);" >&2
+  echo "WARNING: existing velors/velors install (signature mismatch);" >&2
   echo "WARNING: the phone would need an uninstall first. Restore the old" >&2
   echo "WARNING: keystore if this candidate is meant as an update." >&2
   # Keystore alias kept as pocketrust: same signing cert = update installs.
   keytool -genkeypair -keystore dist/debug.keystore -storepass android -keypass android \
     -alias pocketrust -keyalg RSA -keysize 2048 -validity 10000 \
-    -dname "CN=bedrock-horizon,O=EXBY,C=IR"
+    -dname "CN=velors,O=EXBY,C=IR"
 fi
 "$BT/apksigner" sign --ks dist/debug.keystore --ks-pass pass:android --key-pass pass:android \
-  --out dist/bedrock-horizon.apk dist/apk/aligned.apk
-"$BT/apksigner" verify --print-certs dist/bedrock-horizon.apk | grep -i "SHA-256" || true
-echo "APK OK: dist/bedrock-horizon.apk"
-ls -la dist/bedrock-horizon.apk
-sha256sum dist/bedrock-horizon.apk
-if [ "$BH_INCLUDE_HELIX" = 1 ]; then
-  # Prove the signed APK carries the exact staged Helix payload, with
+  --out dist/velors.apk dist/apk/aligned.apk
+"$BT/apksigner" verify --print-certs dist/velors.apk | grep -i "SHA-256" || true
+echo "APK OK: dist/velors.apk"
+ls -la dist/velors.apk
+sha256sum dist/velors.apk
+if [ "$BH_INCLUDE_BEDROCK" = 1 ]; then
+  # Prove the signed APK carries the exact staged Bedrock payload, with
   # the sidecar stored (extractable), before anyone calls it shipped.
   python3 - <<'PY'
 import hashlib, zipfile
-apk = "dist/bedrock-horizon.apk"
+apk = "dist/velors.apk"
 staging = "dist/apk"
 data = ["block_palette.nbt", "block_types.json", "block_light.json",
         "block_translucency.json", "biomes.json"]
@@ -231,19 +231,19 @@ with zipfile.ZipFile(apk) as z:
     for entry, must_store in expected.items():
         info = by_name.get(entry)
         if info is None:
-            raise SystemExit(f"ERROR APK missing Helix entry: {entry}")
+            raise SystemExit(f"ERROR APK missing Bedrock entry: {entry}")
         if must_store and info.compress_type != zipfile.ZIP_STORED:
-            raise SystemExit(f"ERROR APK Helix sidecar not ZIP_STORED: {entry}")
+            raise SystemExit(f"ERROR APK Bedrock sidecar not ZIP_STORED: {entry}")
         apk_digest = hashlib.sha256(z.read(entry)).hexdigest()
         with open(f"{staging}/{entry}", "rb") as f:
             staged_digest = hashlib.sha256(f.read()).hexdigest()
         if apk_digest != staged_digest:
-            raise SystemExit(f"ERROR APK Helix entry hash mismatch: {entry}")
-        print(f"Helix APK entry OK: {entry} {info.file_size} bytes sha256={apk_digest}")
+            raise SystemExit(f"ERROR APK Bedrock entry hash mismatch: {entry}")
+        print(f"Bedrock APK entry OK: {entry} {info.file_size} bytes sha256={apk_digest}")
 PY
-  echo "WARNING: Helix payload is packaged in this APK; Android spawn/data-extraction still needs runtime wiring + phone proof."
+  echo "WARNING: Bedrock payload is packaged in this APK; Android spawn/data-extraction still needs runtime wiring + phone proof."
 else
-  echo "WARNING: this APK does NOT contain the Helix sidecar/data/licenses."
+  echo "WARNING: this APK does NOT contain the Bedrock sidecar/data/licenses."
 fi
 # Prove the shipped .so is the just-built one (stored, hash-identical,
 # right version) before anyone sends this APK anywhere.

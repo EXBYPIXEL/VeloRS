@@ -1,14 +1,14 @@
 //! live48 lane: deterministic placed-feature ordering across biomes.
 //!
 //! Vendored source (read, not copied):
-//! `crates/horizon-world/src/worldgen/feature_sort.rs` (121 lines:
+//! `crates/velors-world/src/worldgen/feature_sort.rs` (121 lines:
 //! `build_features_per_step`, `FeatureIdentity`, `StepFeatureData`,
 //! `FeatureSortError`). Every ordering decision below is that vendored
 //! code running directly; this file only adds the Bedrock-side naming
 //! layer the vendored API deliberately does not have: stable
 //! `FeatureIdentity`s assigned to named placed features in
 //! first-encounter order (the same scheme
-//! `crates/horizon-world/src/worldgen/generator_decoration.rs` uses
+//! `crates/velors-world/src/worldgen/generator_decoration.rs` uses
 //! internally when it builds its `FeatureDecorationPlan`), plus
 //! name/index/seed lookups over the sorted result. It orders
 //! features; it does not place blocks, seed RNGs, or schedule chunks.
@@ -31,7 +31,7 @@
 //! `live48`, `src/live48/mod.rs` declares this module). It
 //! builds an 11-step plan from `decoration_feature_table`:
 //! step 8 (`fluid_springs`, the single
-//! `bedrock_horizon:fluid_springs` body in every decoration
+//! `velors:fluid_springs` body in every decoration
 //! row) and step 9 (`vegetal_decoration`, ~30 synthetic
 //! Bedrock bodies -- `trees` / `fallen_tree` /
 //! `giant_mushroom` / `vegetation` / `sugar_cane` / mushrooms
@@ -126,7 +126,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-pub use horizon_world::worldgen::feature_sort::{
+pub use velors_world::worldgen::feature_sort::{
     build_features_per_step, FeatureIdentity, FeatureSortError, StepFeatureData,
 };
 
@@ -240,7 +240,7 @@ impl SortedFeaturePlan {
                 return Err(FeatureSortError::DuplicateBiome);
             }
         }
-        horizon_world::worldgen::feature_sort::check_input_limits(
+        velors_world::worldgen::feature_sort::check_input_limits(
             biomes.len(),
             biomes
                 .iter()
@@ -850,22 +850,22 @@ mod tests {
             step9: &[&'static str],
         ) -> Vec<Vec<&'static str>> {
             let mut steps = vec![Vec::new(); 8];
-            steps.push(vec!["bedrock_horizon:fluid_springs"]);
+            steps.push(vec!["velors:fluid_springs"]);
             steps.push(step9.to_vec());
             steps.push(Vec::new());
             steps
         }
         let table: Vec<(&str, Vec<Vec<&str>>)> = vec![
-            ("plains", steps89(&["bedrock_horizon:trees",
-                "bedrock_horizon:vegetation", "bedrock_horizon:sugar_cane"])),
-            ("forest", steps89(&["bedrock_horizon:trees",
-                "bedrock_horizon:fallen_tree", "bedrock_horizon:vegetation",
-                "bedrock_horizon:sugar_cane", "bedrock_horizon:forest_rock"])),
-            ("mushroom_fields", steps89(&["bedrock_horizon:trees",
-                "bedrock_horizon:giant_mushroom", "bedrock_horizon:vegetation",
-                "bedrock_horizon:sugar_cane"])),
-            ("ocean", steps89(&["bedrock_horizon:vegetation",
-                "bedrock_horizon:sugar_cane", "bedrock_horizon:kelp"])),
+            ("plains", steps89(&["velors:trees",
+                "velors:vegetation", "velors:sugar_cane"])),
+            ("forest", steps89(&["velors:trees",
+                "velors:fallen_tree", "velors:vegetation",
+                "velors:sugar_cane", "velors:forest_rock"])),
+            ("mushroom_fields", steps89(&["velors:trees",
+                "velors:giant_mushroom", "velors:vegetation",
+                "velors:sugar_cane"])),
+            ("ocean", steps89(&["velors:vegetation",
+                "velors:sugar_cane", "velors:kelp"])),
         ];
         let ref_store: Vec<Vec<&[&str]>> = table
             .iter()
@@ -879,8 +879,8 @@ mod tests {
         let sorted = SortedFeaturePlan::build(&named).unwrap();
         assert_eq!(sorted.step_count(), 11);
         assert_eq!(sorted.ordered_names(8),
-                   ["bedrock_horizon:fluid_springs"]);
-        assert_eq!(sorted.seed_index("bedrock_horizon:fluid_springs"),
+                   ["velors:fluid_springs"]);
+        assert_eq!(sorted.seed_index("velors:fluid_springs"),
                    Some((0, 8)));
         // Vendored DFS topological order, not table/encounter
         // order: giant_mushroom (first met in the third biome)
@@ -888,10 +888,10 @@ mod tests {
         // forest_rock trail sugar_cane in DFS order.
         assert_eq!(
             sorted.ordered_names(9),
-            ["bedrock_horizon:trees", "bedrock_horizon:giant_mushroom",
-             "bedrock_horizon:fallen_tree", "bedrock_horizon:vegetation",
-             "bedrock_horizon:sugar_cane", "bedrock_horizon:kelp",
-             "bedrock_horizon:forest_rock"]
+            ["velors:trees", "velors:giant_mushroom",
+             "velors:fallen_tree", "velors:vegetation",
+             "velors:sugar_cane", "velors:kelp",
+             "velors:forest_rock"]
         );
         for step in 0..11 {
             if step != 8 && step != 9 {
@@ -920,7 +920,7 @@ mod tests {
             })
             .collect();
         use crate::live48::generator_decoration::BedrockDecorationPlan;
-        use horizon_world::worldgen::decoration::DecorationBiome;
+        use velors_world::worldgen::decoration::DecorationBiome;
         let biome_ids: Vec<DecorationBiome> = (0..table.len())
             .map(|i| DecorationBiome(i as u32))
             .collect();
@@ -943,10 +943,10 @@ mod tests {
         }
         // Cross-step isolation: a step-9 body has no step-8
         // seed pair downstream either, and vice versa.
-        let trees = decoration.feature_id("bedrock_horizon:trees").unwrap();
+        let trees = decoration.feature_id("velors:trees").unwrap();
         assert_eq!(decoration.seed_index_in_step(trees, 8), None);
         let springs = decoration
-            .feature_id("bedrock_horizon:fluid_springs").unwrap();
+            .feature_id("velors:fluid_springs").unwrap();
         assert_eq!(decoration.seed_index_in_step(springs, 9), None);
         assert_eq!(decoration.seed_index_in_step(springs, 8), Some((0, 8)));
     }
@@ -1326,7 +1326,7 @@ mod tests {
         assert_eq!(plan.selected_names(0, &["one"]), ["  "]);
         use crate::live48::generator_decoration::{
             BedrockDecorationPlan, FeatureSpec};
-        use horizon_world::worldgen::decoration::DecorationBiome;
+        use velors_world::worldgen::decoration::DecorationBiome;
         // `match`, not `unwrap_err`: the Ok type
         // (`BedrockDecorationPlan`) is not `Debug`, which
         // `unwrap_err` requires; the error type is.

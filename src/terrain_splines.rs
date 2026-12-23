@@ -12,8 +12,8 @@
 //! source, version pin, hash, or generator script is checked in,
 //! so that provenance CANNOT be re-verified from this tree
 //! (`NOTICE.md` classifies this file the same way: datapack
-//! values, no Horizon code copied — evaluation below delegates
-//! to vendored Horizon, it does not copy it). Treat the tables
+//! values, no Velors code copied — evaluation below delegates
+//! to vendored Velors, it does not copy it). Treat the tables
 //! as checked-in data: any value edit is a data change needing
 //! an external datapack diff plus a golden-value update, and
 //! the const asserts only prove internal shape, never that a
@@ -25,9 +25,9 @@
 //! and is kept 0.0 in the tables (const-asserted). Only a leaf
 //! point (`child_node == -1`) uses `value`, as a constant.
 //!
-//! Evaluation is a DIRECT Horizon call: each table is converted
-//! once into Horizon's `CubicSpline` and compiled into its
-//! `SplineSampler` (`horizon_core::density`, vendored Horizon,
+//! Evaluation is a DIRECT Velors call: each table is converted
+//! once into Velors's `CubicSpline` and compiled into its
+//! `SplineSampler` (`velors_core::density`, vendored Velors,
 //! LGPL-3.0-or-later; attribution in NOTICE.md), then sampled per
 //! climate coordinate set. No local Hermite reimplementation
 //! remains. Honest wiring state (grep across `src/`,
@@ -41,18 +41,18 @@
 //! caller: `density.rs` imports `eval_spline_f32` under
 //! `#[cfg(test)]` only (no re-export), and only its tests (and
 //! this file's) call any `eval_*`; `eval_offset`/
-//! `eval_factor`/`eval_jaggedness`/`horizon_spline` have no
+//! `eval_factor`/`eval_jaggedness`/`velors_spline` have no
 //! caller outside this file at all. `eval_*` is the reference
 //! encoding the drift guard checks the JSON against, not a live
 //! worldgen fallback height; deleting it would break the guard,
 //! wiring it into worldgen would double-evaluate the splines.
 //!
 //! Dual encoding: the density graph also needs these tables as
-//! spline JSON for Horizon's `DensityRegistry`. That encoding
+//! spline JSON for Velors's `DensityRegistry`. That encoding
 //! lives HERE as [`spline_json`] — root wrapper only, bare
 //! child splines, per the vendored decoder contract proved in
 //! its doc — and the drift-guard test below compiles the JSON
-//! through Horizon's registry/compiler (the density path) and
+//! through Velors's registry/compiler (the density path) and
 //! asserts it samples identically to the `SplineSampler` path,
 //! so the two encodings cannot silently diverge. Honest
 //! wiring state: `density.rs` feeds its three
@@ -69,12 +69,12 @@
 //! `velors:density/{offset,factor,jaggedness}` as
 //! `cache(add_const(spline_json(table), *_CONST))`, compiles them
 //! through `BedrockRouter::compile_bedrock_overworld`'s shared
-//! Horizon compiler, and they feed router `depth` (offset),
+//! Velors compiler, and they feed router `depth` (offset),
 //! `sloped_cheese`/`initial_density` (depth x factor) and
 //! `final_density` via `jagged_term`, hence
 //! `worldgen::Gen::chunk_density`/`final_density_at` and the
 //! router `chunk_surface_level` scan; `DensityEngine::column`
-//! also samples the three compiled roots directly. Horizon's
+//! also samples the three compiled roots directly. Velors's
 //! router has no offset/factor/jaggedness slot (its eight
 //! fields are temperature/vegetation/continents/erosion/depth/
 //! ridges/chunk_surface_level/final_density), so internal
@@ -85,12 +85,12 @@
 //! string is still asserted identically in both files' tests);
 //! older `density.rs` header notes claiming [`spline_json`]
 //! wraps children are explicitly superseded there. What
-//! remains reference-only is `eval_*`/`horizon_spline` (the
+//! remains reference-only is `eval_*`/`velors_spline` (the
 //! drift guard's other encoding), and nothing here is
 //! phone-verified. Numeric exactness of the
 //! dual encoding is pinned by test below: [`spline_json`]
 //! emits each number as the f32 cast's `Display` (the same
-//! cast [`horizon_spline`] makes), which parses back to
+//! cast [`velors_spline`] makes), which parses back to
 //! exactly that f32 under the vendored decoder's direct
 //! text-to-f32 parse, so the JSON path cannot drift by a
 //! rounding ulp. Emitting the f64 `Display` instead would
@@ -100,7 +100,7 @@
 //! are byte-identical on all 115 unique numbers, so this
 //! changes no production JSON byte.
 
-use horizon_core::density::{
+use velors_core::density::{
     CubicSpline, DensitySampler, SampleError, SamplerContext, SplinePoint, SplineSampler,
 };
 use std::cell::Cell;
@@ -398,10 +398,10 @@ const _: () = assert!(OFFSET_ROOT == 0 && FACTOR_ROOT == 0 && JAGGEDNESS_ROOT ==
 const _: () = assert!(OFFSET_CONST == -0.50375);
 const _: () = assert!(FACTOR_CONST == 0.0 && JAGGEDNESS_CONST == 0.0);
 
-/// Convert one node table into Horizon's own spline type.
+/// Convert one node table into Velors's own spline type.
 /// Point values with a child node become that child spline
 /// (the point's own `value` field is ignored); leaf points
-/// become `CubicSpline::Constant`, exactly as Horizon's
+/// become `CubicSpline::Constant`, exactly as Velors's
 /// datapack decoder builds them.
 ///
 /// Caller contract: `node` and every reachable child index must
@@ -409,7 +409,7 @@ const _: () = assert!(FACTOR_CONST == 0.0 && JAGGEDNESS_CONST == 0.0);
 /// ad-hoc tables are the caller's responsibility). Panics on an
 /// out-of-range index, on a child index below -1 (only -1 means
 /// leaf; a more negative value is malformed, not a constant),
-/// on a node with zero points (Horizon rejects it), on a
+/// on a node with zero points (Velors rejects it), on a
 /// non-finite location, derivative, or leaf value, and on
 /// locations that are not strictly increasing after the f32
 /// cast both encodings sample (a duplicate, decreasing, or
@@ -422,11 +422,11 @@ const _: () = assert!(FACTOR_CONST == 0.0 && JAGGEDNESS_CONST == 0.0);
 /// `value` is ignored here exactly as there, and a finite
 /// number beyond f32 range still converts to the infinite f32
 /// the JSON text parses to.
-/// Nesting is bounded at Horizon's own 256-level limit
+/// Nesting is bounded at Velors's own 256-level limit
 /// (`CubicSpline::multipoint` rejects depth > 256, vendored
-/// `crates/horizon-core/src/density/spline.rs`, counting only
+/// `crates/velors-core/src/density/spline.rs`, counting only
 /// multipoint levels; the datapack decoder's `spline()` also
-/// rejects depth > 256, `crates/horizon-world/src/worldgen/
+/// rejects depth > 256, `crates/velors-world/src/worldgen/
 /// density.rs`, but counts a leaf constant as a level too, so
 /// its node bound is one lower — see [`spline_json`]): the bound
 /// is checked on the way DOWN, so a cyclic or over-deep ad-hoc
@@ -437,7 +437,7 @@ const _: () = assert!(FACTOR_CONST == 0.0 && JAGGEDNESS_CONST == 0.0);
 ///
 /// A child node referenced by several points (a DAG-shaped
 /// ad-hoc table, in range per the contract above) is converted
-/// ONCE and shared by `Arc` clone — the sharing Horizon's own
+/// ONCE and shared by `Arc` clone — the sharing Velors's own
 /// spline compiler already dedups on (`seen_nodes` keyed by
 /// `Arc` pointer, vendored `spline.rs`). Reconverting per
 /// reference made conversion exponential in the sharing depth
@@ -452,7 +452,7 @@ const _: () = assert!(FACTOR_CONST == 0.0 && JAGGEDNESS_CONST == 0.0);
 /// 256 (a reused subtree that pushes an ancestor past 256 is
 /// still rejected by `multipoint`'s own depth check).
 /// One point location as the f32 both encodings sample: the
-/// cast [`horizon_spline`] stores and the value
+/// cast [`velors_spline`] stores and the value
 /// [`spline_json`]'s emitted text parses back to. Panics on a
 /// non-finite location and on a cast that does not strictly
 /// increase past `previous` (the prior point's cast in the
@@ -476,16 +476,16 @@ fn checked_location32(location: f64, previous: Option<f32>) -> f32 {
     cast
 }
 
-pub fn horizon_spline(nodes: &[(usize, &[(f64, f64, f64, i32)])], node: usize) -> CubicSpline {
+pub fn velors_spline(nodes: &[(usize, &[(f64, f64, f64, i32)])], node: usize) -> CubicSpline {
     let mut converted = vec![None; nodes.len()];
-    horizon_spline_at_depth(nodes, node, 1, &mut converted)
+    velors_spline_at_depth(nodes, node, 1, &mut converted)
 }
 
-/// [`horizon_spline`] at nesting `depth` (root = 1); see its
-/// doc for the 256-level Horizon bound this enforces and the
+/// [`velors_spline`] at nesting `depth` (root = 1); see its
+/// doc for the 256-level Velors bound this enforces and the
 /// per-node `converted` cache that keeps shared children
 /// linear instead of exponential.
-fn horizon_spline_at_depth(
+fn velors_spline_at_depth(
     nodes: &[(usize, &[(f64, f64, f64, i32)])],
     node: usize,
     depth: usize,
@@ -493,7 +493,7 @@ fn horizon_spline_at_depth(
 ) -> CubicSpline {
     assert!(
         depth <= 256,
-        "terrain spline nesting exceeds Horizon's 256 levels"
+        "terrain spline nesting exceeds Velors's 256 levels"
     );
     if let Some(spline) = &converted[node] {
         return spline.clone();
@@ -503,7 +503,7 @@ fn horizon_spline_at_depth(
     let mut previous_location = None;
     for &(location, derivative, value, child) in points {
         // Same finite-number and location-order rejection as
-        // `spline_json` (see `horizon_spline`'s doc): without
+        // `spline_json` (see `velors_spline`'s doc): without
         // it a NaN/inf table converted and sampled silently
         // here while the JSON encoding panicked, and a
         // zero-width segment sampled as a division by its
@@ -518,7 +518,7 @@ fn horizon_spline_at_depth(
         converted_points.push(SplinePoint {
             location: location32,
             value: match child {
-                0.. => horizon_spline_at_depth(nodes, child as usize, depth + 1, converted),
+                0.. => velors_spline_at_depth(nodes, child as usize, depth + 1, converted),
                 -1 => {
                     assert!(
                         value.is_finite(),
@@ -549,11 +549,11 @@ pub const SPLINE_COORDINATE_REFS: [&str; 4] = [
 
 /// Upper bound on one emitted spline JSON document. JSON has
 /// no sharing, so a shared-child (DAG) ad-hoc table expands
-/// once per reference: the 64-node DAG `horizon_spline`
+/// once per reference: the 64-node DAG `velors_spline`
 /// converts in linear time (shared children are `Arc`-cached)
 /// would emit 2^64 nodes here and hang/OOM instead of
 /// failing. This is a local amplification guard, not a
-/// Horizon limit (Horizon bounds nesting depth, not total
+/// Velors limit (Velors bounds nesting depth, not total
 /// size): 4 MiB is ~280x the largest checked-in table
 /// (OFFSET, ~14.9 KB), so no checked-in or plausible
 /// datapack terrain spline approaches it, while a runaway
@@ -564,11 +564,11 @@ const MAX_SPLINE_JSON_BYTES: usize = 4 * 1024 * 1024;
 /// JSON: coordinate indices map to [`SPLINE_COORDINATE_REFS`],
 /// a point with a child node becomes that child spline, a leaf
 /// point its constant value — the same conversion
-/// [`horizon_spline`] makes into Horizon's `CubicSpline`, in
-/// the JSON encoding Horizon's `DensityRegistry` decodes.
+/// [`velors_spline`] makes into Velors's `CubicSpline`, in
+/// the JSON encoding Velors's `DensityRegistry` decodes.
 ///
 /// Shape contract (decoder proof, vendored
-/// `crates/horizon-world/src/worldgen/density.rs`): only the
+/// `crates/velors-world/src/worldgen/density.rs`): only the
 /// ROOT carries the `{"type":"spline","spline":{..}}`
 /// density-function wrapper — the type dispatch unwraps it via
 /// `self.spline(required(&object, "spline")?, ..)` — while
@@ -582,9 +582,9 @@ const MAX_SPLINE_JSON_BYTES: usize = 4 * 1024 * 1024;
 /// exactly once, at the root returned here.
 ///
 /// Caller contract: same in-range requirements as
-/// [`horizon_spline`], plus every coordinate index must be < 4
+/// [`velors_spline`], plus every coordinate index must be < 4
 /// (it indexes [`SPLINE_COORDINATE_REFS`] and panics otherwise).
-/// Like [`horizon_spline`], this panics on a node with zero
+/// Like [`velors_spline`], this panics on a node with zero
 /// points and on a child index below -1 instead of emitting
 /// JSON the decoder would reject (empty `points`) or silently
 /// reading a malformed child as a leaf constant; it likewise
@@ -592,15 +592,15 @@ const MAX_SPLINE_JSON_BYTES: usize = 4 * 1024 * 1024;
 /// or leaf value), whose `NaN`/`inf` text is not JSON at all.
 /// Locations must likewise be strictly increasing after the
 /// f32 cast the decoder parses them to (see
-/// [`horizon_spline`]): a duplicate, decreasing, or
+/// [`velors_spline`]): a duplicate, decreasing, or
 /// f32-collapsed pair panics here instead of emitting JSON
 /// whose segment has zero width in the sampled spline.
 /// A child point's `value` field is not emitted at all, so a
-/// non-finite dummy there is ignored, as in [`horizon_spline`].
+/// non-finite dummy there is ignored, as in [`velors_spline`].
 /// Nesting past 255 nodes panics here on the way down instead
 /// of recursing until the stack overflows on a cyclic ad-hoc
 /// table, or emitting JSON the decoder can only reject. The
-/// bound is one below [`horizon_spline`]'s 256 because the
+/// bound is one below [`velors_spline`]'s 256 because the
 /// decoder counts differently: its `spline()` recurses on
 /// EVERY point `value` and checks depth > 256 before the
 /// constant case, so a leaf under the 256th node is decoded
@@ -670,10 +670,10 @@ fn spline_json_capacity(nodes: &[(usize, &[(f64, f64, f64, i32)])]) -> usize {
     estimate
 }
 
-/// One emitted spline number as JSON text that Horizon's
+/// One emitted spline number as JSON text that Velors's
 /// decoder (`float()` in vendored density.rs: direct
 /// text-to-f32 parse) reads back as exactly the f32
-/// [`horizon_spline`]'s cast produces. Formatting the f64
+/// [`velors_spline`]'s cast produces. Formatting the f64
 /// instead double-rounds at exact f32 midpoints: 1 + 2^-24
 /// casts ties-to-even to 1.0, but its f64 `Display`
 /// (`1.0000000596046448`) parses to the next f32 up, so the
@@ -786,12 +786,12 @@ fn check_spline_json_size(out: &str) {
 }
 
 /// One spline node as the bare `{"coordinate":..,"points":[..]}`
-/// object Horizon's `spline()` decoder reads at every depth
+/// object Velors's `spline()` decoder reads at every depth
 /// (see [`spline_json`] for the contract proof), appended to
 /// `out`. Child points recurse through here, never through
 /// the root wrapper. `depth` is the nesting level (root = 1),
 /// bounded at 255 nodes (see [`spline_json`] for why the JSON
-/// bound is one below [`horizon_spline`]'s 256). The
+/// bound is one below [`velors_spline`]'s 256). The
 /// coordinate index is resolved before recursing, so an
 /// out-of-range coordinate panics before any child is walked
 /// (both were always panics under the caller contract).
@@ -817,7 +817,7 @@ fn spline_json_node(
     let mut previous_location = None;
     for (index, &(location, derivative, value, child)) in points.iter().enumerate() {
         check_spline_json_size(out);
-        // Same location check as `horizon_spline`: the emitted
+        // Same location check as `velors_spline`: the emitted
         // text parses to this cast, so order is judged on it,
         // not on the f64 table values.
         previous_location = Some(checked_location32(location, previous_location));
@@ -847,10 +847,10 @@ thread_local! {
     static COORDS: Cell<[f32; 4]> = const { Cell::new([0.0; 4]) };
 }
 
-/// Horizon density input that yields one climate coordinate of
+/// Velors density input that yields one climate coordinate of
 /// the current evaluation. Lets the three compiled
 /// `SplineSampler`s be cached process-wide instead of recompiling
-/// Horizon's spline graph on every column.
+/// Velors's spline graph on every column.
 #[derive(Debug)]
 struct CoordSampler(usize);
 
@@ -865,18 +865,18 @@ impl DensitySampler for CoordSampler {
     // No `pointwise_inputs` override: the value comes from the
     // thread-local climate set, not from the sample position, so
     // the conservative default (`None`) is the honest answer and
-    // keeps Horizon's pointwise/lattice reuse away from it.
+    // keeps Velors's pointwise/lattice reuse away from it.
 }
 
 fn compile_sampler(nodes: &[(usize, &[(f64, f64, f64, i32)])], root: usize) -> SplineSampler {
     let inputs: Vec<Arc<dyn DensitySampler>> = (0..4)
         .map(|coordinate| Arc::new(CoordSampler(coordinate)) as Arc<dyn DensitySampler>)
         .collect();
-    SplineSampler::new(&horizon_spline(nodes, root), &inputs)
+    SplineSampler::new(&velors_spline(nodes, root), &inputs)
         .expect("terrain spline coordinates 0..4 are all supplied")
 }
 
-/// The cached compiled Horizon sampler for a known table/root,
+/// The cached compiled Velors sampler for a known table/root,
 /// or `None` for an ad-hoc table (compiled fresh by the caller).
 fn cached_sampler(
     nodes: &[(usize, &[(f64, f64, f64, i32)])],
@@ -910,17 +910,17 @@ impl Drop for CoordsGuard {
     }
 }
 
-/// Evaluate a spline node tree through Horizon's `SplineSampler`:
-/// coordinates cast to f32, Horizon's compiled vanilla Hermite
+/// Evaluate a spline node tree through Velors's `SplineSampler`:
+/// coordinates cast to f32, Velors's compiled vanilla Hermite
 /// evaluation, result widened to f64.
 /// `coords` is `[continents, erosion, ridges, ridges_folded]` —
 /// index order is the table coordinate order, and each entry is
 /// read only by nodes naming that coordinate (OFFSET never
 /// reads ridges, index 2). Extrapolation outside a node's
-/// location range is Horizon's Hermite form, not clamping.
+/// location range is Velors's Hermite form, not clamping.
 ///
 /// Caller contract: same in-range requirements as
-/// [`horizon_spline`] (cyclic/over-deep tables panic at its
+/// [`velors_spline`] (cyclic/over-deep tables panic at its
 /// 256-level bound, non-finite table numbers panic there
 /// too), plus coordinate indices < 4 (compiling
 /// an ad-hoc sampler panics on a missing coordinate). The three
@@ -928,7 +928,7 @@ impl Drop for CoordsGuard {
 /// other table/root — including a copy of a checked-in table —
 /// compiles fresh on every call, so ad-hoc evaluation is not a
 /// hot path. Non-finite `coords` are cast and passed through
-/// unchecked; the result is then whatever Horizon's f32
+/// unchecked; the result is then whatever Velors's f32
 /// arithmetic yields, not a validated finite height. The
 /// thread-local coordinates are restored even on panic
 /// (`CoordsGuard`), and interleaved calls on one thread do not
@@ -942,7 +942,7 @@ pub fn eval_spline_f32(
     let _guard = CoordsGuard(COORDS.with(|cell| cell.replace(coords32)));
     let result = match cached_sampler(nodes, node) {
         Some(sampler) => sampler.sample_value(&mut SamplerContext::default(), [0, 0, 0]),
-        // Ad-hoc table: same compiled Horizon sampler and the
+        // Ad-hoc table: same compiled Velors sampler and the
         // same thread-local coordinates as the cached path —
         // one evaluation path, no duplicate encoding of coords.
         None => compile_sampler(nodes, node)
@@ -951,7 +951,7 @@ pub fn eval_spline_f32(
     result.expect("constant/coordinate spline inputs cannot fail") as f64
 }
 
-/// Back-compat name; the same direct Horizon evaluation.
+/// Back-compat name; the same direct Velors evaluation.
 pub fn eval_spline(
     nodes: &[(usize, &[(f64, f64, f64, i32)])],
     node: usize,
@@ -1023,8 +1023,8 @@ mod tests {
     }
 
     #[test]
-    fn bh_terrain_splines_horizon_golden_values() {
-        // Golden values from Horizon's vanilla Hermite form on
+    fn bh_terrain_splines_velors_golden_values() {
+        // Golden values from Velors's vanilla Hermite form on
         // these tables (f32 arithmetic, widened to f64).
         let cases: &[(&[(usize, &[(f64, f64, f64, i32)])], [f64; 4], f64)] = &[
             (OFFSET_NODES, [-1.1, 0.0, 0.0, 0.0], 0.044),
@@ -1054,11 +1054,11 @@ mod tests {
     }
 
     #[test]
-    fn bh_terrain_splines_horizon_conversion_and_adhoc_table() {
-        // Conversion yields Horizon's multipoint type at the root
+    fn bh_terrain_splines_velors_conversion_and_adhoc_table() {
+        // Conversion yields Velors's multipoint type at the root
         // with the table's coordinate index.
         for nodes in [OFFSET_NODES, FACTOR_NODES, JAGGEDNESS_NODES] {
-            assert!(matches!(horizon_spline(nodes, 0), CubicSpline::Multipoint(_)));
+            assert!(matches!(velors_spline(nodes, 0), CubicSpline::Multipoint(_)));
             assert!(cached_sampler(nodes, 0).is_some());
             let count = cached_sampler(nodes, 0).unwrap().coordinate_count();
             assert!((1..=4).contains(&count), "coordinate_count {count}");
@@ -1085,7 +1085,7 @@ mod tests {
     fn bh_terrain_splines_json_drift_guard_vs_density_path() {
         // Format pin: root wrapper only; the child point value
         // is the BARE spline object. Proof: vendored
-        // `crates/horizon-world/src/worldgen/density.rs`
+        // `crates/velors-world/src/worldgen/density.rs`
         // `spline()` reads `coordinate`/`points` directly off
         // the object at every depth and recurses on point
         // `value` with no `type`/`spline` unwrap (only the
@@ -1124,7 +1124,7 @@ mod tests {
         }
         // Negative control against the vendored decoder: the
         // same PIN table with a WRAPPED child must be rejected
-        // by Horizon's registry (its `spline()` requires
+        // by Velors's registry (its `spline()` requires
         // `coordinate` where the wrapper puts `type`), with the
         // coordinate roots registered so the wrapper is the
         // only possible cause.
@@ -1143,16 +1143,16 @@ mod tests {
                 .chain([("velors:density/wrapped".to_string(), wrapped.to_string())])
                 .collect();
             assert!(
-                horizon_world::worldgen::density::DensityRegistry::from_json(
+                velors_world::worldgen::density::DensityRegistry::from_json(
                     &BTreeMap::new(),
                     &densities,
                 )
                 .is_err(),
-                "wrapped child spline must be rejected by Horizon decoder"
+                "wrapped child spline must be rejected by Velors decoder"
             );
         }
         // Drift guard: compile all three tables' JSON through
-        // Horizon's DensityRegistry + DensityCompiler exactly as
+        // Velors's DensityRegistry + DensityCompiler exactly as
         // density.rs does (coordinate roots as constants here),
         // and assert the JSON encoding samples identically to
         // the live SplineSampler encoding at every probe.
@@ -1167,7 +1167,7 @@ mod tests {
         // 0.03/0.25/0.65, erosion -0.85/-0.5775/-0.375/0.45/
         // 0.62, ridges -0.05/0.01/0.1, ridges_folded
         // 0.19999999/0.44999996/0.5954547/0.6054547), where
-        // Horizon's binary search picks the segment to the
+        // Velors's binary search picks the segment to the
         // right of the point — a boundary off-by-one in either
         // encoding shows up here, not just in the interior.
         let probes: [[f64; 4]; 14] = [
@@ -1199,17 +1199,17 @@ mod tests {
             for (name, nodes, root) in tables {
                 densities.insert(name.to_string(), spline_json(nodes, root));
             }
-            let registry = horizon_world::worldgen::density::DensityRegistry::from_json(
+            let registry = velors_world::worldgen::density::DensityRegistry::from_json(
                 &BTreeMap::new(),
                 &densities,
             )
-            .expect("spline JSON decodes in Horizon registry");
+            .expect("spline JSON decodes in Velors registry");
             let ids: Vec<_> = tables
                 .iter()
                 .map(|(name, _, _)| registry.value(name).expect("spline root registered"))
                 .collect();
             let mut compiler =
-                horizon_core::density::graph::DensityCompiler::new_seeded(
+                velors_core::density::graph::DensityCompiler::new_seeded(
                     registry.into_graph(),
                     0,
                     false,
@@ -1217,7 +1217,7 @@ mod tests {
             for ((name, nodes, root), id) in tables.iter().zip(ids) {
                 let sampler = compiler
                     .get_sampler(id)
-                    .expect("spline JSON compiles in Horizon graph");
+                    .expect("spline JSON compiles in Velors graph");
                 let via_json = sampler
                     .sample_value(&mut SamplerContext::default(), [0, 0, 0])
                     .expect("constant coordinates cannot fail") as f64;
@@ -1232,7 +1232,7 @@ mod tests {
 
     #[test]
     fn bh_terrain_splines_json_numbers_parse_to_sampler_f32_exactly() {
-        // Horizon's decoder parses each emitted number's text
+        // Velors's decoder parses each emitted number's text
         // directly to f32 (`float()` in vendored density.rs),
         // while the SplineSampler encoding casts the f64 table
         // value to f32. `spline_json` therefore emits the
@@ -1511,7 +1511,7 @@ mod tests {
 
     #[test]
     fn bh_terrain_splines_malformed_tables_panic_in_both_encodings() {
-        // Zero points: Horizon's multipoint/decoder reject it,
+        // Zero points: Velors's multipoint/decoder reject it,
         // so both encodings panic here instead of one emitting
         // registry-rejecting JSON. Child below -1: malformed,
         // never silently a leaf constant in either encoding.
@@ -1519,13 +1519,13 @@ mod tests {
         static BAD_CHILD: &[(usize, &[(f64, f64, f64, i32)])] =
             &[(0, &[(0.0, 0.0, 1.0, -2), (1.0, 0.0, 2.0, -1)])];
         for table in [EMPTY, BAD_CHILD] {
-            assert!(std::panic::catch_unwind(|| horizon_spline(table, 0)).is_err());
+            assert!(std::panic::catch_unwind(|| velors_spline(table, 0)).is_err());
             assert!(std::panic::catch_unwind(|| spline_json(table, 0)).is_err());
         }
         // Non-finite numbers panic in BOTH encodings: `NaN`/
         // `inf` text is not JSON, so `spline_json` panics
-        // instead of returning a string Horizon's registry
-        // can only reject — and `horizon_spline`/`eval_spline`
+        // instead of returning a string Velors's registry
+        // can only reject — and `velors_spline`/`eval_spline`
         // must panic too, not convert the table into a sampler
         // that silently samples garbage (the divergence this
         // pins). A child point's dummy `value` is never
@@ -1539,7 +1539,7 @@ mod tests {
             &[(0, &[(0.0, 0.0, f64::NEG_INFINITY, -1), (1.0, 0.0, 2.0, -1)])];
         for table in [NAN_LOCATION, INF_DERIVATIVE, NEG_INF_VALUE] {
             assert!(std::panic::catch_unwind(|| spline_json(table, 0)).is_err());
-            assert!(std::panic::catch_unwind(|| horizon_spline(table, 0)).is_err());
+            assert!(std::panic::catch_unwind(|| velors_spline(table, 0)).is_err());
             assert!(
                 std::panic::catch_unwind(|| eval_spline(table, 0, [0.0; 4])).is_err()
             );
@@ -1578,7 +1578,7 @@ mod tests {
             (1e40f64 as f32).to_bits()
         );
         assert!(matches!(
-            horizon_spline(HUGE_VALUE, 0),
+            velors_spline(HUGE_VALUE, 0),
             CubicSpline::Multipoint(_)
         ));
     }
@@ -1744,8 +1744,8 @@ mod tests {
     }
 
     #[test]
-    fn bh_terrain_splines_nesting_bounded_at_horizon_256() {
-        // Horizon rejects spline nesting past 256 levels in
+    fn bh_terrain_splines_nesting_bounded_at_velors_256() {
+        // Velors rejects spline nesting past 256 levels in
         // both `CubicSpline::multipoint` (depth > 256, counting
         // only multipoint levels) and the datapack decoder's
         // `spline()` (depth > 256, counting a leaf constant as
@@ -1774,7 +1774,7 @@ mod tests {
         };
         let at_limit = chain(256);
         assert!(matches!(
-            horizon_spline(&at_limit, 0),
+            velors_spline(&at_limit, 0),
             CubicSpline::Multipoint(_)
         ));
         assert!(std::panic::catch_unwind(|| spline_json(&at_limit, 0)).is_err());
@@ -1783,19 +1783,19 @@ mod tests {
             255
         );
         let over_limit = chain(257);
-        assert!(std::panic::catch_unwind(|| horizon_spline(&over_limit, 0)).is_err());
+        assert!(std::panic::catch_unwind(|| velors_spline(&over_limit, 0)).is_err());
         assert!(std::panic::catch_unwind(|| spline_json(&over_limit, 0)).is_err());
         static CYCLIC: &[(usize, &[(f64, f64, f64, i32)])] =
             &[(0, &[(0.0, 0.0, 0.0, 0), (1.0, 0.0, 1.0, -1)])];
-        assert!(std::panic::catch_unwind(|| horizon_spline(CYCLIC, 0)).is_err());
+        assert!(std::panic::catch_unwind(|| velors_spline(CYCLIC, 0)).is_err());
         assert!(std::panic::catch_unwind(|| spline_json(CYCLIC, 0)).is_err());
         assert!(std::panic::catch_unwind(|| eval_spline(CYCLIC, 0, [0.0; 4])).is_err());
     }
 
     #[test]
     fn bh_terrain_splines_json_255_nodes_decode_256_panics() {
-        // Regression: `spline_json` used `horizon_spline`'s
-        // 256-node bound, but Horizon's decoder counts a leaf
+        // Regression: `spline_json` used `velors_spline`'s
+        // 256-node bound, but Velors's decoder counts a leaf
         // constant as a nesting level (`spline()` recurses on
         // every point `value` and checks depth > 256 before
         // the constant case), so the emitted 256-node document
@@ -1825,7 +1825,7 @@ mod tests {
             .iter()
             .map(|name| (name.to_string(), "0".to_string()))
             .collect();
-        let mut registry = horizon_world::worldgen::density::DensityRegistry::from_json(
+        let mut registry = velors_world::worldgen::density::DensityRegistry::from_json(
             &BTreeMap::new(),
             &densities,
         )
@@ -1838,10 +1838,10 @@ mod tests {
             std::panic::catch_unwind(|| spline_json(&chain(256), 0)).is_err(),
             "256-node spline JSON must panic, not emit undecodable JSON"
         );
-        // The sampler encoding keeps Horizon's multipoint
+        // The sampler encoding keeps Velors's multipoint
         // bound: 256 nodes still convert there.
         assert!(matches!(
-            horizon_spline(&chain(256), 0),
+            velors_spline(&chain(256), 0),
             CubicSpline::Multipoint(_)
         ));
     }
@@ -1851,12 +1851,12 @@ mod tests {
         // Regression: a DAG-shaped ad-hoc table (every node's
         // two points both name the next node) is in contract —
         // every child index is in range — but per-reference
-        // reconversion made `horizon_spline` (and therefore
+        // reconversion made `velors_spline` (and therefore
         // `eval_spline`'s sampler compile) do 2^levels
         // conversions for `levels` nodes: this 64-node table
         // hung/OOMed instead of converting. Shared children
         // must convert once and be `Arc`-shared, which is also
-        // what Horizon's compiler dedups on. The leaf is the
+        // what Velors's compiler dedups on. The leaf is the
         // constant 3 with zero derivatives throughout, so the
         // whole spline evaluates to exactly 3 at any input.
         const LEVELS: usize = 64;
@@ -1877,7 +1877,7 @@ mod tests {
             })
             .collect();
         assert!(matches!(
-            horizon_spline(&dag, 0),
+            velors_spline(&dag, 0),
             CubicSpline::Multipoint(_)
         ));
         for continents in [-2.0, 0.0, 0.5, 1.0, 2.0] {
@@ -1922,7 +1922,7 @@ mod tests {
     #[test]
     fn bh_terrain_splines_json_dag_expansion_bounded_not_exponential() {
         // Regression: the same 64-node shared-child DAG that
-        // `horizon_spline` converts once per node (Arc cache)
+        // `velors_spline` converts once per node (Arc cache)
         // expands per reference in JSON — 2^64 emitted nodes.
         // `spline_json` must panic at the size guard after a
         // bounded buffer instead of hanging/OOMing on an
@@ -1949,7 +1949,7 @@ mod tests {
             })
             .collect();
         assert!(matches!(
-            horizon_spline(&dag, 0),
+            velors_spline(&dag, 0),
             CubicSpline::Multipoint(_)
         ));
         assert!(std::panic::catch_unwind(|| spline_json(&dag, 0)).is_err());
@@ -1989,7 +1989,7 @@ mod tests {
         static SIGNED_ZERO: &[(usize, &[(f64, f64, f64, i32)])] =
             &[(0, &[(-0.0, 0.0, 0.0, -1), (0.0, 0.0, 1.0, -1)])];
         for table in [DUPLICATE, DECREASING, COLLAPSED, SIGNED_ZERO] {
-            assert!(std::panic::catch_unwind(|| horizon_spline(table, 0)).is_err());
+            assert!(std::panic::catch_unwind(|| velors_spline(table, 0)).is_err());
             assert!(std::panic::catch_unwind(|| spline_json(table, 0)).is_err());
             assert!(
                 std::panic::catch_unwind(|| eval_spline(table, 0, [0.0; 4])).is_err()
@@ -2004,7 +2004,7 @@ mod tests {
             &[(1.0, 0.0, 0.0, -1), (1.00000011920928955078125, 0.0, 1.0, -1)],
         )];
         assert!(matches!(
-            horizon_spline(CLOSE, 0),
+            velors_spline(CLOSE, 0),
             CubicSpline::Multipoint(_)
         ));
         assert!(spline_json(CLOSE, 0).contains("\"coordinate\":"));
@@ -2013,7 +2013,7 @@ mod tests {
         // production conversion/emission is unchanged.
         for nodes in [OFFSET_NODES, FACTOR_NODES, JAGGEDNESS_NODES] {
             assert!(matches!(
-                horizon_spline(nodes, 0),
+                velors_spline(nodes, 0),
                 CubicSpline::Multipoint(_)
             ));
             assert!(spline_json(nodes, 0).contains("\"coordinate\":"));

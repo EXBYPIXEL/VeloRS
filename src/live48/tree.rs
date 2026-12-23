@@ -1,17 +1,17 @@
-//! Live48 tree lane (pass3): Horizon's own
+//! Live48 tree lane (pass3): Velors's own
 //! `TreeFeature` placer, reached through the
 //! configured-feature dispatcher.
 //!
 //! Caller chain on disk (grep-verified 2026-12-16,
 //! no cargo in this lane): `worldgen.rs` `Gen::tree`
 //! (decorate loop, spacing reserved only on `placed`)
-//! -> `features::horizon_tree_stamp_cells`
+//! -> `features::velors_tree_stamp_cells`
 //! -> `live48::tree::stamp_tree` here
-//! -> `features::horizon_tree_feature_json` (preset
+//! -> `features::velors_tree_feature_json` (preset
 //! JSON per kind, repaired below) ->
-//! `features::horizon_configured_feature_cells`
-//! -> horizon-world's public configured-feature
-//! dispatcher -> Horizon's `TreeFeature::place`.
+//! `features::velors_configured_feature_cells`
+//! -> velors-world's public configured-feature
+//! dispatcher -> Velors's `TreeFeature::place`.
 //! The local worldgen trunk/foliage placer is deleted;
 //! placement policy (attempts/density/spacing/slope/
 //! soil/2x2 support, `tree_kinds`) stays worldgen's,
@@ -60,7 +60,7 @@
 //! count) is an atomic `Err` — nothing stamped, so
 //! worldgen reserves no spacing for it. `placed`
 //! now also requires at least one stamped cell: a
-//! Horizon success whose cells are all air/unknown
+//! Velors success whose cells are all air/unknown
 //! stamps nothing visible and must not block spacing
 //! or report success to the caller.
 //!
@@ -73,15 +73,15 @@
 //! placer: the mega spruce/pine `alter_ground`
 //! decorator is missing its closing `}` (11 opens,
 //! 10 closes), and the pale-oak
-//! `horizon:pale_moss_patch` object is missing its
+//! `velors:pale_moss_patch` object is missing its
 //! closing `}` at the end of the JSON (the next
 //! failure `every_kind` would hit). This lane owns
 //! only this file, so `stamp_tree` now takes the
-//! preset JSON from `horizon_tree_feature_json`,
+//! preset JSON from `velors_tree_feature_json`,
 //! applies the two exact-segment repairs in
 //! `repaired_tree_json`, and hands it to the same
 //! configured-feature dispatcher
-//! `horizon_tree_cells` used. Repairs are exact
+//! `velors_tree_cells` used. Repairs are exact
 //! match only: once the features lane fixes the
 //! preset source they become no-ops, and any other
 //! preset change surfaces as a decode `Err`, never
@@ -95,7 +95,7 @@
 //! Pass7 caller audit (grep, 2026-12-16, no cargo):
 //! production decoration IS wired — worldgen decorate
 //! loop -> `Gen::tree` (worldgen.rs:5755) ->
-//! `features::horizon_tree_stamp_cells`
+//! `features::velors_tree_stamp_cells`
 //! (features.rs:5036) -> `stamp_tree` here; spacing
 //! reserved only on `placed`, `skipped_unknown` logged.
 //! Gaps found, all outside this file: (1) sapling/
@@ -107,8 +107,8 @@
 //! propagule -> invented mangrove_sapling (20343),
 //! losing azalea/mangrove identity. This file now
 //! provides the missing entry (`stamp_sapling_tree` /
-//! `sapling_tree_kind`, Horizon `TreeGrower` table
-//! from crates/horizon-world/src/level/growth.rs
+//! `sapling_tree_kind`, Velors `TreeGrower` table
+//! from crates/velors-world/src/level/growth.rs
 //! GROWERS) so the server lane's swap is: delete the
 //! remap + stamper body, keep plugin events, supply
 //! 2x2-square existence, near-flowers (flower within
@@ -119,13 +119,13 @@
 //! (2) `azalea` kind has no worldgen caller
 //! (`tree_kinds` never lists it) — reachable only via
 //! the sapling entry above once wired. (3) features.rs
-//! `horizon_tree_cells`/`horizon_fallen_tree_cells`
+//! `velors_tree_cells`/`velors_fallen_tree_cells`
 //! still have zero external callers (fallen trees use
 //! the adapted sampled placer in worldgen). (4)
 //! worldgen's snapshot is radius 12, y-6..=y+32;
 //! reads outside answer air, so root/canopy checks
 //! beyond that box see air, not terrain (worldgen
-//! lane). Preset gaps vs Horizon growers: jungle
+//! lane). Preset gaps vs Velors growers: jungle
 //! sapling should be no-vine (preset has vine/cocoa
 //! decorators), pale-oak bonemeal and cherry/fancy
 //! bee variants have no preset — features lane.
@@ -143,7 +143,7 @@
 //! once, canonicalises names via `java_short_name`
 //! (Bedrock aliases reversed, unknown = stone, the
 //! features.rs palette convention), detects the
-//! square/flowers in Horizon `TreeGrower` order
+//! square/flowers in Velors `TreeGrower` order
 //! (`sapling_growth_plan`, mega growers only), and
 //! returns plan + stamp + collected Bedrock cells.
 //! Server swap is then: delete the azalea/propagule
@@ -163,8 +163,8 @@
 //! Bedrock default state (vine bits 0, cocoa/petals/
 //! bee-nest facing default, propagule stage default).
 //! Conversion now mirrors registry.rs
-//! `horizon_block_state_to_bedrock` for every block the
-//! presets emit. Sapling entries also mirror Horizon
+//! `velors_block_state_to_bedrock` for every block the
+//! presets emit. Sapling entries also mirror Velors
 //! `removeSapling`: placement reads the sapling cells
 //! as air (fluid legacy block; waterlogged state is not
 //! in the name reader, so a waterlogged propagule cell
@@ -177,7 +177,7 @@
 //! Pass10 re-audit (grep, 2026-12-16, no cargo):
 //! production chain unchanged and exact —
 //! worldgen.rs `Gen::tree` :8348 ->
-//! features.rs `horizon_tree_stamp_cells` :7665 ->
+//! features.rs `velors_tree_stamp_cells` :7665 ->
 //! `stamp_tree` here :7672 (features call site);
 //! sapling entry still has ZERO production callers:
 //! server.rs `grow_tree_at` :29121 (callers :23286
@@ -198,13 +198,13 @@
 //! `registry().runtime_id(name, &props-as-StateValue)`,
 //! `notify_block_changed`, fire the after-event;
 //! `None`/`Err`/not-placed touch nothing (log Err).
-//! Fix here: cherry near-flowers now draws — Horizon
+//! Fix here: cherry near-flowers now draws — Velors
 //! GROWERS cherry flower_trees is cherry_bees_005
 //! (growth.rs:239), so `WeightedList.getRandom`
 //! consumes a draw; the empty flower list skipped
 //! it and desynced the stream. No bee preset exists,
 //! so the flower list is `[("cherry", 1)]`: same
-//! kind, Horizon's draw count. Counterpart gap
+//! kind, Velors's draw count. Counterpart gap
 //! noted, not invented: GROWERS also has `poplar`
 //! (growth.rs:257, red/orange/yellow poplar) — no
 //! Bedrock poplar block, no features preset, no
@@ -213,9 +213,9 @@
 //! registry/preset lanes add it. Chorus duplicate
 //! check: none in this file (no chorus code); the
 //! chorus feature lives in features.rs
-//! `horizon_chorus_cells_in` :6314 with dimensions.rs
+//! `velors_chorus_cells_in` :6314 with dimensions.rs
 //! `chorus_tree` :4727 as its live caller, while the
-//! overworld wrapper `horizon_chorus_cells` :6332 is
+//! overworld wrapper `velors_chorus_cells` :6332 is
 //! callerless outside features tests — that wrapper
 //! is the duplicate to delete/merge in its lane, not
 //! a second chorus path here. Still no compile/
@@ -232,7 +232,7 @@
 //! production caller; still no compile/phone/BDS
 //! proof in this lane (no cargo) — TEST + supervisor
 //! + EXBY phone test owed. Remaining named gaps:
-//! jungle sapling vine/cocoa decorators vs Horizon
+//! jungle sapling vine/cocoa decorators vs Velors
 //! no-vine, pale-oak bonemeal / cherry+fancy bee
 //! presets absent, fallen-tree wrapper callerless in
 //! features.rs, worldgen snapshot radius 12 box.
@@ -276,7 +276,7 @@
 //! floating in the overlay and `placed` alone drives
 //! worldgen's spacing reservation, as the local
 //! placer's bool did. Air writes are skipped (overlay
-//! has no air-clearing stamp; Horizon only writes air
+//! has no air-clearing stamp; Velors only writes air
 //! where a decorator cleared a replaceable cell).
 //! Names come back Bedrock-ready (`minecraft:`-prefixed,
 //! `flowering_azalea_leaves` -> `azalea_leaves_flowered`,
@@ -285,14 +285,14 @@
 //! states converted per `bedrock_properties`; Java-only
 //! leaf `distance`/`persistent`/`waterlogged` dropped —
 //! Bedrock leaves stamp with default states, as the
-//! local placer did; Horizon's leaf-distance update
+//! local placer did; Velors's leaf-distance update
 //! still ran inside placement and shaped which leaves
 //! exist). Unknown output names are counted in
 //! `skipped_unknown`, never stamped as stone.
 
 use crate::features::{
-    horizon_configured_feature_cells,
-    horizon_tree_feature_json, HorizonPlacedCell,
+    velors_configured_feature_cells,
+    velors_tree_feature_json, VelorsPlacedCell,
     LegacyRandom,
 };
 #[cfg(all(test, feature = "g6-tests"))]
@@ -304,7 +304,7 @@ use std::collections::BTreeMap;
 /// thousand final cells; beyond this the outcome is
 /// corrupt and rejected atomically, not stamped.
 pub(crate) const MAX_TREE_CELLS: usize = 8192;
-/// Horizontal reach a stamped cell may have from the
+/// Velorstal reach a stamped cell may have from the
 /// trunk base (canopy/root/alter-ground extents are
 /// well inside this; worldgen's snapshot radius is
 /// 12). Farther = corrupt outcome, atomic `Err`.
@@ -316,10 +316,10 @@ const MAX_REACH_UP: i32 = 64;
 /// Properties per cell cap (legit cells carry <= 6).
 const MAX_PROPERTIES: usize = 16;
 /// Origin must leave this much i32 headroom so
-/// Horizon/snapshot offset arithmetic cannot wrap.
+/// Velors/snapshot offset arithmetic cannot wrap.
 const ORIGIN_LIMIT: i32 = i32::MAX - 64;
 
-/// Every kind `features::horizon_tree_feature_json`
+/// Every kind `features::velors_tree_feature_json`
 /// accepts (its preset table). Worldgen's
 /// `tree_kinds` lists must stay a subset; the test
 /// below pins that each of these at least decodes
@@ -336,7 +336,7 @@ pub(crate) const TREE_KINDS: &[&str] = &[
 /// Result of one `stamp_tree` call.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TreeStamp {
-    /// Horizon placement success AND at least one
+    /// Velors placement success AND at least one
     /// cell actually stamped. Only then were cells
     /// stamped; drives spacing reservation.
     pub placed: bool,
@@ -350,7 +350,7 @@ pub struct TreeStamp {
     pub skipped_unknown: usize,
 }
 
-/// Bedrock `minecraft:` name for a Horizon tree output
+/// Bedrock `minecraft:` name for a Velors tree output
 /// short name, or `None` if unmapped. Covers every
 /// block the 21 presets can emit: trunk/foliage
 /// providers, below-trunk and alter-ground soils,
@@ -433,7 +433,7 @@ fn opposite(facing: &str) -> &str {
 
 /// Bedrock-ready properties for one cell of Java short
 /// name `short`, mirroring registry.rs
-/// `horizon_block_state_to_bedrock` for the blocks the
+/// `velors_block_state_to_bedrock` for the blocks the
 /// presets emit (header, pass9): `axis` ->
 /// `pillar_axis`; leaf `distance`/`persistent`/
 /// `waterlogged` dropped (no Bedrock leaf state in
@@ -600,7 +600,7 @@ fn bedrock_properties(
                 // Java side enum is none/low/tall, but
                 // Bedrock `pale_moss_carpet_side_*`
                 // spells the middle value `short`
-                // (registry.rs horizon->bedrock map);
+                // (registry.rs velors->bedrock map);
                 // passing `low` through stamped the
                 // default `none` side. Convert, and
                 // drop anything outside the Java enum.
@@ -658,7 +658,7 @@ pub type TreeCell = (
 
 type PreparedCell = TreeCell;
 
-/// Validate and map a Horizon outcome into stampable
+/// Validate and map a Velors outcome into stampable
 /// cells WITHOUT stamping: rejected outcomes prepare
 /// to nothing (their partial writes are ignored,
 /// however corrupt), placed outcomes are deduplicated
@@ -668,7 +668,7 @@ type PreparedCell = TreeCell;
 fn prepare_stamp(
     origin: (i32, i32, i32),
     placed: bool,
-    cells: Vec<HorizonPlacedCell>,
+    cells: Vec<VelorsPlacedCell>,
 ) -> Result<(TreeStamp, Vec<PreparedCell>), String> {
     if !placed {
         return Ok((TreeStamp::default(), Vec::new()));
@@ -679,7 +679,7 @@ fn prepare_stamp(
             cells.len()));
     }
     let mut by_pos: BTreeMap<
-        (i32, i32, i32), HorizonPlacedCell> =
+        (i32, i32, i32), VelorsPlacedCell> =
         BTreeMap::new();
     for cell in cells {
         by_pos.insert(cell.pos, cell);
@@ -741,7 +741,7 @@ const ALTER_GROUND_MALFORMED: &str =
 const ALTER_GROUND_FIXED: &str =
     "\"weight\":1}]}}]}}],\"ignore_vines\"";
 /// Exact malformed end of the pale-oak preset: the
-/// `horizon:pale_moss_patch` object is never closed,
+/// `velors:pale_moss_patch` object is never closed,
 /// so the outer `}` closes it and the tree object
 /// is left open.
 const PALE_PATCH_MALFORMED_SUFFIX: &str =
@@ -775,7 +775,7 @@ fn repaired_tree_json(kind: &str, json: String) -> String {
 }
 
 /// Place one tree of `kind` at `origin` (trunk base,
-/// ground + 1) with Horizon's `TreeFeature` via the
+/// ground + 1) with Velors's `TreeFeature` via the
 /// configured-feature dispatcher, stamping final cells
 /// through `stamp(pos, bedrock_name, properties)`.
 ///
@@ -786,7 +786,7 @@ fn repaired_tree_json(kind: &str, json: String) -> String {
 /// terrain, not just an overlay. `None` return =
 /// kind not exactly in `TREE_KINDS` (no RNG drawn,
 /// no terrain read); `Err` = origin without i32
-/// headroom (likewise untouched), Horizon's decode/
+/// headroom (likewise untouched), Velors's decode/
 /// execution error, or a corrupt outcome rejected by
 /// `prepare_stamp` — in every `Err` case nothing is
 /// stamped, so the caller reserves no spacing.
@@ -812,13 +812,13 @@ pub fn stamp_tree(
     }
     // Preset JSON from features, exact-segment repair
     // for its two missing-`}` defects (header, pass6),
-    // then the same dispatcher `horizon_tree_cells`
+    // then the same dispatcher `velors_tree_cells`
     // fed. `None` here = preset table drifted from
     // `TREE_KINDS`; surface it as unknown kind, with
     // no RNG drawn and nothing stamped.
     let json = repaired_tree_json(
-        kind, horizon_tree_feature_json(kind)?);
-    let outcome = match horizon_configured_feature_cells(
+        kind, velors_tree_feature_json(kind)?);
+    let outcome = match velors_configured_feature_cells(
         &json, origin, rng, block) {
         Ok(outcome) => outcome,
         Err(err) => return Some(Err(err)),
@@ -837,8 +837,8 @@ pub fn stamp_tree(
 }
 
 
-/// Sapling species choice is owned by horizon-world's
-/// `level::growth` Bedrock boundary (Horizon `TreeGrower`
+/// Sapling species choice is owned by velors-world's
+/// `level::growth` Bedrock boundary (Velors `TreeGrower`
 /// table + weighted draw order); this file only stamps
 /// the chosen preset kind. `None` = unknown sapling
 /// (no draw) or a lone dark/pale oak (mega drawn, no
@@ -849,26 +849,26 @@ pub(crate) fn sapling_tree_kind(
     near_flowers: bool,
     rng: &mut LegacyRandom,
 ) -> Option<&'static str> {
-    horizon_world::level::bedrock_sapling_tree_kind(
+    velors_world::level::bedrock_sapling_tree_kind(
         sapling, two_by_two, near_flowers, rng)
 }
 
 
-/// Grow one sapling through Horizon's `TreeFeature`:
+/// Grow one sapling through Velors's `TreeFeature`:
 /// `sapling_tree_kind` + `stamp_tree`. `origin` is
 /// the sapling cell, or for a 2x2 square its minimum
-/// corner (Horizon places at `pos + (dx, 0, dz)`,
+/// corner (Velors places at `pos + (dx, 0, dz)`,
 /// dx/dz in {0, -1}). The caller owns sapling
 /// removal (only on `placed`; a rejected grow stamps
 /// nothing and the saplings stay), plugin events and
 /// broadcasting stamped cells. `block` must answer
 /// short names for the live world; the sapling cells
-/// themselves are read as air, mirroring Horizon
+/// themselves are read as air, mirroring Velors
 /// `removeSapling` before placement (header, pass9),
 /// so the caller must have verified the sapling (and
 /// square) really is there. `None` = unknown sapling
 /// or lone dark/pale oak, nothing drawn beyond
-/// Horizon's mega draw / nothing stamped.
+/// Velors's mega draw / nothing stamped.
 #[cfg(all(test, feature = "g6-tests"))]
 pub fn stamp_sapling_tree(
     sapling: &str,
@@ -886,10 +886,10 @@ pub fn stamp_sapling_tree(
     let kind = sapling_tree_kind(
         sapling, two_by_two, near_flowers, rng)?;
     // Square removal only when a mega kind was drawn
-    // (Horizon removes the square on the mega path,
+    // (Velors removes the square on the mega path,
     // the single sapling otherwise).
     let mega = two_by_two
-        && horizon_world::level::bedrock_sapling_is_mega_kind(
+        && velors_world::level::bedrock_sapling_is_mega_kind(
             sapling, kind);
     let removed = |x: i32, y: i32, z: i32| {
         let in_square = mega
@@ -1111,7 +1111,7 @@ pub(crate) fn java_short_name(name: &str) -> Option<&'static str> {
 /// `minecraft:flowers` members placement cares
 /// about (small + tall flowers, flowering azalea),
 /// canonical short names as `java_short_name`
-/// answers them. Drives Horizon's `hasFlowers`.
+/// answers them. Drives Velors's `hasFlowers`.
 const FLOWER_NAMES: &[&str] = &[
     "dandelion", "poppy", "blue_orchid", "allium",
     "azure_bluet", "red_tulip", "orange_tulip",
@@ -1132,15 +1132,15 @@ pub struct SaplingGrowth {
     pub pos: (i32, i32, i32),
     /// Trunk-base origin to place at: the 2x2
     /// square's minimum corner for a mega grower,
-    /// else `pos` (Horizon `pos + (dx, 0, dz)`).
+    /// else `pos` (Velors `pos + (dx, 0, dz)`).
     pub origin: (i32, i32, i32),
-    /// The 2x2 same-sapling square (Horizon
+    /// The 2x2 same-sapling square (Velors
     /// `findTwoByTwoSaplingPos` order), only for
     /// growers with a mega list — an oak square is
     /// not a mega square and stays untouched.
     pub two_by_two: Option<[(i32, i32, i32); 4]>,
     /// A flower within dx/dz <= 2, dy <= 1 of `pos`
-    /// (Horizon `hasFlowers` box and scan order).
+    /// (Velors `hasFlowers` box and scan order).
     pub near_flowers: bool,
 }
 
@@ -1162,7 +1162,7 @@ impl SaplingGrowth {
 /// (`None` or an air name = air; names may be
 /// `minecraft:`-prefixed, Bedrock or Java
 /// spelling — canonicalised via `java_short_name`).
-/// Square search is Horizon order (dx, then dz, in
+/// Square search is Velors order (dx, then dz, in
 /// {0, -1}), same-block only, mega growers only.
 /// `None` = unknown sapling or `pos` without i32
 /// headroom; in both cases nothing is read.
@@ -1171,11 +1171,11 @@ pub(crate) fn sapling_growth_plan<B: AsRef<str>>(
     pos: (i32, i32, i32),
     block: impl Fn(i32, i32, i32) -> Option<B>,
 ) -> Option<SaplingGrowth> {
-    if !horizon_world::level::bedrock_sapling_known(sapling) {
+    if !velors_world::level::bedrock_sapling_known(sapling) {
         return None;
     }
     let has_mega =
-        horizon_world::level::bedrock_sapling_has_mega(sapling);
+        velors_world::level::bedrock_sapling_has_mega(sapling);
     if ![pos.0, pos.1, pos.2].iter().all(
         |c| (-ORIGIN_LIMIT..=ORIGIN_LIMIT).contains(c))
     {
@@ -1228,7 +1228,7 @@ pub(crate) fn sapling_growth_plan<B: AsRef<str>>(
 }
 
 /// Grow one sapling end to end for a live-world
-/// caller: plan detection + Horizon kind draw +
+/// caller: plan detection + Velors kind draw +
 /// `TreeFeature` placement, cells collected (not
 /// stamped) so the caller can broadcast them after
 /// releasing its world borrow. `block` answers
@@ -1237,7 +1237,7 @@ pub(crate) fn sapling_growth_plan<B: AsRef<str>>(
 /// `None` for air; each distinct cell is read at
 /// most once. `None` = unknown sapling (nothing
 /// read or drawn) or lone dark/pale oak (plan
-/// read, Horizon's mega draw consumed, nothing
+/// read, Velors's mega draw consumed, nothing
 /// collected); `Some(Err)` = `pos` without i32
 /// headroom (nothing read/drawn) or a decode/
 /// corrupt-outcome error. On `placed == false`
@@ -1254,7 +1254,7 @@ pub fn collect_sapling_tree(
     block: impl Fn(i32, i32, i32) -> Option<String>,
 ) -> Option<Result<(SaplingGrowth, TreeStamp, Vec<TreeCell>), String>>
 {
-    if !horizon_world::level::bedrock_sapling_known(sapling) {
+    if !velors_world::level::bedrock_sapling_known(sapling) {
         return None;
     }
     if ![pos.0, pos.1, pos.2].iter().all(
@@ -1278,7 +1278,7 @@ pub fn collect_sapling_tree(
         name
     };
     let plan = sapling_growth_plan(sapling, pos, &read)?;
-    // Horizon `removeSapling` before placement
+    // Velors `removeSapling` before placement
     // (header, pass9): placement reads the consumed
     // sapling cells as air, whatever the reader said.
     for cell in plan.sapling_cells() {
@@ -1450,7 +1450,7 @@ mod tests {
     fn mega_and_pale_presets_decode() {
         // Regression pin for the pass6 failures: these
         // three presets were malformed JSON and every
-        // placement errored before Horizon ran. Mega
+        // placement errored before Velors ran. Mega
         // kinds must actually place on flat grass (the
         // alter-ground decorator runs); pale oak may
         // legitimately reject, decode may not.
@@ -1486,7 +1486,7 @@ mod tests {
     #[test]
     fn obstructed_origin_rejects_without_stamping() {
         // Solid stone everywhere: max-free-height clips
-        // below min_clipped_height, Horizon rejects,
+        // below min_clipped_height, Velors rejects,
         // and no partial cells reach the overlay.
         let mut stamped = 0;
         let out = stamp_tree(
@@ -1613,8 +1613,8 @@ mod tests {
     fn cell(
         pos: (i32, i32, i32), name: &'static str,
         properties: Vec<(&'static str, &'static str)>,
-    ) -> HorizonPlacedCell {
-        HorizonPlacedCell { pos, name, properties }
+    ) -> VelorsPlacedCell {
+        VelorsPlacedCell { pos, name, properties }
     }
 
     #[test]
@@ -1977,7 +1977,7 @@ mod tests {
         assert_eq!(bedrock_name("air"), None);
     }
     #[test]
-    fn sapling_kinds_match_horizon_growers() {
+    fn sapling_kinds_match_velors_growers() {
         // Every grower kind is a real preset kind.
         for sapling in [
             "oak_sapling", "spruce_sapling",
@@ -1987,14 +1987,14 @@ mod tests {
             "mangrove_propagule", "azalea",
             "flowering_azalea",
         ] {
-            for kind in horizon_world::level::
+            for kind in velors_world::level::
                 bedrock_sapling_tree_kinds(sapling)
                 .expect(sapling) {
                 assert!(TREE_KINDS.contains(&kind),
                         "{sapling}: {kind}");
             }
             // Prefixed form resolves identically.
-            assert!(horizon_world::level::
+            assert!(velors_world::level::
                 bedrock_sapling_known(
                     &format!("minecraft:{sapling}")));
         }
@@ -2044,8 +2044,8 @@ mod tests {
     }
 
     #[test]
-    fn cherry_near_flowers_consumes_horizon_draw() {
-        // Pass10: Horizon's cherry flower list
+    fn cherry_near_flowers_consumes_velors_draw() {
+        // Pass10: Velors's cherry flower list
         // (cherry_bees_005) is drawn when near
         // flowers; with no bee preset the kind is
         // still cherry, but the RNG stream must
@@ -2105,7 +2105,7 @@ mod tests {
         for sapling in ["mangrove_sapling",
                         "bamboo_sapling", "Oak_sapling",
                         " oak_sapling", "", "oak",
-                        // Horizon poplar grower: no
+                        // Velors poplar grower: no
                         // Bedrock block/preset (pass10).
                         "poplar_sapling"] {
             let mut rng = LegacyRandom::new(9);
@@ -2239,7 +2239,7 @@ mod tests {
     #[test]
     fn growth_plan_square_and_flower_detection() {
         // Spruce square clicked at its far corner:
-        // Horizon order finds dx=dz=-1, origin is the
+        // Velors order finds dx=dz=-1, origin is the
         // minimum corner, all four cells consumed.
         let square = [(8, 64, 8), (9, 64, 8),
                       (8, 64, 9), (9, 64, 9)];

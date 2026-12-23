@@ -1,12 +1,12 @@
 //! live48 lane: fluid holder-set predicates (water/lava family, source,
-//! tag membership) decided by the vendored Horizon fluid table.
+//! tag membership) decided by the vendored Velors fluid table.
 //!
 //! Vendored source (read, not copied):
-//! `crates/horizon-world/src/worldgen/fluid_predicate.rs`
+//! `crates/velors-world/src/worldgen/fluid_predicate.rs`
 //! (`FluidPredicateBindings`, `BoundFluidSet`), over
-//! `crates/horizon-world/src/fluid.rs` (`FluidStateTable::get`,
+//! `crates/velors-world/src/fluid.rs` (`FluidStateTable::get`,
 //! `FluidState::from_block`, `FluidKind::tick_id`) and
-//! `crates/horizon-world/src/holder_set.rs` (id / `#tag` / list /
+//! `crates/velors-world/src/holder_set.rs` (id / `#tag` / list /
 //! `neoforge:any|and|or|not` JSON forms). Every boolean this module
 //! returns is the vendored code's answer: `BoundFluidSet::contains`
 //! (fluid-kind tick id against the resolved holder set, so mod
@@ -124,7 +124,7 @@
 //!   flowing_lava; neither lava helper expresses that.
 //!
 //! Registry-bound half demoted, not dead: no production
-//! `horizon_world::registry::BlockRegistry` or Bedrock-runtime-id ->
+//! `velors_world::registry::BlockRegistry` or Bedrock-runtime-id ->
 //! `BlockStateId` mapping exists in `src/` today (only synthetic
 //! registries in `src/features.rs` / `src/dimensions.rs`), so
 //! `FluidPredicate` is a private type whose only production
@@ -133,7 +133,7 @@
 //! are `#[cfg(test)]`. Re-promote them when the integrator
 //! supplies a real registry, state ids, and a caller.
 
-use horizon_world::{
+use velors_world::{
     fluid::{FluidKind, FluidState},
     registry::{BlockRegistry, BlockStateId},
     worldgen::{
@@ -314,7 +314,7 @@ const WET_COPPER_GRATE: BlockStateId = BlockStateId(28);
 /// `FluidStateTable` decide the verdicts below (the same pattern as
 /// the synthetic feature registry in `src/features.rs`).
 fn synthetic_registry() -> BlockRegistry {
-    use horizon_core::nbt::Tag;
+    use velors_core::nbt::Tag;
     let plain = |id: &str| Tag::compound([("id", Tag::String(id.into()))]);
     let with_prop = |id: &str, key: &str, value: &str| {
         Tag::compound([
@@ -359,7 +359,7 @@ fn synthetic_registry() -> BlockRegistry {
     ));
     debug_assert_eq!(states.len(), WET_COPPER_GRATE.0 as usize + 1);
     BlockRegistry::from_nbt(&Tag::compound([
-        ("DataVersion", Tag::Int(horizon_world::DATA_VERSION)),
+        ("DataVersion", Tag::Int(velors_world::DATA_VERSION)),
         ("states", Tag::List(states)),
         (
             "defaults",
@@ -1503,8 +1503,8 @@ mod tests {
         // mod-fluid cell. Membership now keys on fluid-kind tick
         // id: any_fluid/source (state-derived) and the holder-set
         // forms agree, while water/lava stay vanilla-only.
-        use horizon_core::nbt::Tag;
-        use horizon_world::fluid::{
+        use velors_core::nbt::Tag;
+        use velors_world::fluid::{
             register_mod_fluid, ModFluidRules, ModFluidType,
         };
         register_mod_fluid(ModFluidType {
@@ -1532,7 +1532,7 @@ mod tests {
             ])
         };
         let registry = BlockRegistry::from_nbt(&Tag::compound([
-            ("DataVersion", Tag::Int(horizon_world::DATA_VERSION)),
+            ("DataVersion", Tag::Int(velors_world::DATA_VERSION)),
             (
                 "states",
                 Tag::List(vec![

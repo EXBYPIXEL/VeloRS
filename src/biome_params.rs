@@ -59,7 +59,7 @@
 //! >= 2) are kept anyway: that is a Bedrock/BDS-tuned divergence
 //! from the Java builder, not an oversight (see `cell_biome`).
 //! Wave-2 in-repo audit (2026-12-16): the whole tree was searched
-//! for a transcribable vanilla list — vendored Horizon crates
+//! for a transcribable vanilla list — vendored Velors crates
 //! (climate search/codec/debug bands only; its biome-source
 //! runtime explicitly does not execute built-in preset builders
 //! and no preset table is present), `docs/`, and the BDS
@@ -106,36 +106,36 @@
 //! ambiguous in the published table's labelling; the existing
 //! badlands-if-hot choice there is kept unchanged.
 //!
-//! Provenance / licence: Horizon is LGPL-3.0-or-later and this tree
+//! Provenance / licence: Velors is LGPL-3.0-or-later and this tree
 //! is too (see `Cargo.toml`); this note is the attribution. The
 //! search itself is no longer a local rewrite: quantization,
 //! target construction, point fitness and the nearest-point search
 //! (vanilla `Climate.RTree` with previous-result tie handling) are
-//! direct calls into the vendored Horizon crates
-//! (`horizon_world::worldgen::climate::{quantize, unquantize,
+//! direct calls into the vendored Velors crates
+//! (`velors_world::worldgen::climate::{quantize, unquantize,
 //! TargetPoint, ParameterPoint::fitness, ClimateSearch}`
-//! (index/search now reached via `live48::biome`, below) and `horizon_core::biome::noise_quart_axis`).
+//! (index/search now reached via `live48::biome`, below) and `velors_core::biome::noise_quart_axis`).
 //! What remains local Bedrock adaptation is the point *list*
 //! (generated below from Mojang's published band/category tables,
-//! per `NOISE_RESEARCH.md` §7 — Horizon vendors no
+//! per `NOISE_RESEARCH.md` §7 — Velors vendors no
 //! `OverworldBiomeBuilder` / overworld preset entries to call, so
 //! vanilla's ~7.6k merged list with its real offsets is still NOT
 //! transcribed; checklist gaps-072 #4/#6 stay PARTIAL for that and
 //! for cave decoration RNG, which lives in `worldgen.rs`), the
-//! Bedrock biome-id table, and the f64 helpers Horizon does not
+//! Bedrock biome-id table, and the f64 helpers Velors does not
 //! export (`peaks_and_valleys`/`ridges_folded` exist only as an
-//! unexported f32 fn in Horizon's private `climate::debug` module
+//! unexported f32 fn in Velors's private `climate::debug` module
 //! — same formula and f32 constants, evaluated in f64 here).
-//! The depth gradient is a direct Horizon call
-//! (`horizon_core::density::GradientSampler`, clamped y gradient;
+//! The depth gradient is a direct Velors call
+//! (`velors_core::density::GradientSampler`, clamped y gradient;
 //! its factor -3/384 = -1/128 is exact in f32 and f64, so the
 //! result is bit-identical to the old local f64 formula). The F3
-//! biome-builder debug line, which Horizon does export, is a
+//! biome-builder debug line, which Velors does export, is a
 //! direct call ([`biome_builder_line`]). The band edges
-//! below were re-checked against that Horizon module
-//! (`crates/horizon-world/src/worldgen/climate/debug.rs`):
+//! below were re-checked against that Velors module
+//! (`crates/velors-world/src/worldgen/climate/debug.rs`):
 //! temperature/humidity/erosion maxima and the continentalness
-//! range maxima match exactly. Horizon vendors no point list to
+//! range maxima match exactly. Velors vendors no point list to
 //! copy instead: its biome-source runtime resolves presets from
 //! external quantized tables and explicitly does not execute
 //! vanilla's built-in preset builders, and no such table is
@@ -143,14 +143,14 @@
 //!
 //! Adapter/codec wiring (2026-12-16): point/target conversion and
 //! quart<->block conversion are no longer local duplicates — they
-//! delegate to `crate::horizon_adapter`
-//! (`horizon_climate_point`/`horizon_climate_target`/
+//! delegate to `crate::velors_adapter`
+//! (`velors_climate_point`/`velors_climate_target`/
 //! `bedrock_quart_from_block`/`bedrock_block_from_quart`), which
-//! call the vendored Horizon climate/quart code directly. The
+//! call the vendored Velors climate/quart code directly. The
 //! documented multi-noise datapack *format* is also wired:
 //! [`parameter_point_from_json`]/[`parameter_span_from_json`] are
-//! Horizon's climate codec, and decoded points enter
-//! [`BiomeSearcher::from_horizon_points`] in Horizon's quantized
+//! Velors's climate codec, and decoded points enter
+//! [`BiomeSearcher::from_velors_points`] in Velors's quantized
 //! form without a lossy f32 round-trip. That is format/semantics
 //! wiring for our own invented points only (gap doc Option B in
 //! `docs/BIOME_PRESET_DATA_GAP.md`): no vanilla preset contents
@@ -167,7 +167,7 @@
 //! surface (`column_with_height`) and cave (`cave_biome_at`)
 //! biomes — now delegates its winner decision to
 //! `crate::live48::biome::BedrockBiomeSource`
-//! (Horizon `MultiNoiseBiomeSource` + `ClimateSearch`, previous-
+//! (Velors `MultiNoiseBiomeSource` + `ClimateSearch`, previous-
 //! result ties included); the local chunked `ClimateIndex`
 //! search machinery it replaces is deleted. That module is the
 //! ONE overworld authority: `live48::biome_source`'s overworld
@@ -181,7 +181,7 @@
 //! [`spawn_search_centre`] wires `live48::spawn_finder`;
 //! [`VANILLA_SPAWN_TARGET`] flipped to the transcribed
 //! vanilla intervals by group E (2026-12-16), so the spiral
-//! centre is Horizon's radial-search column (BDS spawn
+//! centre is Velors's radial-search column (BDS spawn
 //! comparison + phone join still owed). Biome-lane audit
 //! (2026-12-16, grep-verified, no cargo): production climate
 //! path is `worldgen::Gen::climate_at` (`vanilla_noise`
@@ -191,10 +191,10 @@
 //! Two gaps closed inside this file (caller swaps in
 //! `dimensions.rs` have since landed — see the audit
 //! continuation at the end of this header): the nether's five
-//! vanilla multi-noise points now search through Horizon's
+//! vanilla multi-noise points now search through Velors's
 //! `MultiNoiseBiomeSource` (live48's nether searcher) instead
 //! of only existing as a local f64 Euclidean loop in
-//! `dimensions::nether_biome_at` — direct Horizon, because
+//! `dimensions::nether_biome_at` — direct Velors, because
 //! `live48::biome`'s construction validation is overworld-
 //! table-only and would reject the real nether ids, and
 //! merging nether names into [`BEDROCK_BIOME_NAMES`] would
@@ -213,7 +213,7 @@
 //! checkerboard wrapper below still has no production caller
 //! (fixed does — see the alignment note below), and although
 //! `live48::biome_source::end_erosion_sampler` constructs
-//! Horizon's end-island field and the diagnostic entry
+//! Velors's end-island field and the diagnostic entry
 //! assembles it, its identity with the vanilla router
 //! `erosion` slot is unproven in-repo (centre circle
 //! answers without a sampler).
@@ -265,7 +265,7 @@
 //! [`VANILLA_END_EROSION_IDENTITY_PROVEN`] is `false`).
 //! Checkerboard still has no production caller anywhere.
 //! `BUILDER_OFFSET` honesty re-audit: the tree was re-searched
-//! for transcribable offset data (vendored Horizon crates
+//! for transcribable offset data (vendored Velors crates
 //! incl. `datafix` and `climate::debug`, `docs/`, BDS packs);
 //! still no overworld preset entries and no offset values
 //! exist in-repo, so `BUILDER_OFFSET` stays the unverified
@@ -301,13 +301,13 @@
 //! only) — API surface, not live generation. The tree was
 //! re-searched for preset data: still no
 //! `OverworldBiomeBuilder` point list or offset values
-//! anywhere (Horizon carries only the debug band maxima,
+//! anywhere (Velors carries only the debug band maxima,
 //! the climate search/codec, and preset *names*), so
 //! `BUILDER_OFFSET` stays the unverified 0.0 and gaps-072
 //! #4 stays PARTIAL. What this lane added: the band edges
-//! are now pinned exactly against Horizon's
+//! are now pinned exactly against Velors's
 //! `climate::debug` maxima by test
-//! (`band_edges_match_horizon_climate_debug`), not merely
+//! (`band_edges_match_velors_climate_debug`), not merely
 //! checked contiguous, and two stale pre-flip spawn
 //! comments/names were corrected. No behaviour change.
 //!
@@ -315,7 +315,7 @@
 //! in this lane — candidate, not compile/live/phone-
 //! verified): preset-data absence re-confirmed (the only
 //! `OverworldBiomeBuilder` hits outside this file are
-//! Horizon's debug-band comments and audit docs recording
+//! Velors's debug-band comments and audit docs recording
 //! the absence), so `BUILDER_OFFSET` / gaps-072 #4 are
 //! unchanged. Production callers re-checked: surface/cave
 //! still enter via `find_climate(climate_target(..))` in
@@ -378,7 +378,7 @@
 //! `find_climate(climate_target(..))`, cave still
 //! hand-filtered there; the density-climate swap remains
 //! owed in `worldgen.rs`), preset/offset absence
-//! re-confirmed (only Horizon's debug-band comments name
+//! re-confirmed (only Velors's debug-band comments name
 //! `OverworldBiomeBuilder`), so `BUILDER_OFFSET` stays the
 //! unverified 0.0 and gaps-072 #4 stays PARTIAL. No
 //! behaviour change.
@@ -402,7 +402,7 @@
 //! the merge really ran to its fixpoint and a future
 //! builder box cannot silently change the point count /
 //! tree tie order by being mergeable. Preset/offset
-//! absence re-confirmed again (only Horizon's debug-band
+//! absence re-confirmed again (only Velors's debug-band
 //! comments name `OverworldBiomeBuilder` outside this
 //! file); `BUILDER_OFFSET` stays the unverified 0.0 and
 //! gaps-072 #4 stays PARTIAL.
@@ -415,7 +415,7 @@
 //! say to keep one searcher per generation walk — a hoisted
 //! nether searcher would have carried the last walk's
 //! winner into the next walk's exact ties. It now retains
-//! the shared Horizon source and
+//! the shared Velors source and
 //! live48's `reset_previous` rebuilds the
 //! `ClimateSearch` from it, pinned by
 //! `nether_searcher_reset_previous_clears_tie_state`
@@ -440,14 +440,14 @@
 //! the per-biome minimum fitness between merged and
 //! unmerged lists over deterministic pseudo-random targets
 //! spanning past every span cap, in quantized units through
-//! Horizon's fitness. A merge that widened, dropped, or
+//! Velors's fitness. A merge that widened, dropped, or
 //! mis-assigned a box would move some biome's minimum and
 //! fail it. Production callers re-checked unchanged
 //! (`worldgen` surface/cave via `find_climate`, cave still
 //! hand-filtered there; fixed/spawn/nether/End-diagnostic
 //! as above; checkerboard/codec/density entries still
 //! test-only), preset/offset absence re-confirmed (only
-//! Horizon's debug-band comments name
+//! Velors's debug-band comments name
 //! `OverworldBiomeBuilder` outside this file), so
 //! `BUILDER_OFFSET` stays the unverified 0.0 and gaps-072
 //! #4 stays PARTIAL. No behaviour change.
@@ -482,7 +482,7 @@
 //! `empty_searcher_panics_on_find` actually called
 //! `find_climate`, so [`BiomeSearcher::find`] itself, the
 //! density/surface/cave entries, the
-//! [`BiomeSearcher::from_horizon_points`] empty path, and
+//! [`BiomeSearcher::from_velors_points`] empty path, and
 //! `reset_previous` on an empty searcher (a no-op that must
 //! not resurrect a source) had no pin, and only `find`'s
 //! docs mentioned the panic. The docs now state the empty
@@ -496,13 +496,13 @@
 //! verified): the non-empty construction failures were
 //! the mirror gap — [`BiomeSearcher::from_points`] had no
 //! doc comment at all and
-//! [`BiomeSearcher::from_horizon_points`] did not state
+//! [`BiomeSearcher::from_velors_points`] did not state
 //! its panic contract, and neither failure was pinned:
 //! a point naming a Bedrock id with no Java name in
 //! [`BEDROCK_BIOME_NAMES`] (the real nether/End ids
 //! included — they belong to their separate tables and
 //! sources, not this overworld searcher), or a list over
-//! Horizon's 65,536-entry index limit, panics at
+//! Velors's 65,536-entry index limit, panics at
 //! construction rather than at first query, with no
 //! entry silently dropped. Both constructors now state
 //! that contract and `searcher_construction_panics_*`
@@ -539,7 +539,7 @@
 //! `find_ignores_hand_built_seventh_lane` /
 //! `cave_none_still_advances_previous_result` pin them.
 //! No behaviour change, preset/offset absence
-//! re-confirmed (only Horizon's debug-band comments name
+//! re-confirmed (only Velors's debug-band comments name
 //! `OverworldBiomeBuilder` outside this file),
 //! `BUILDER_OFFSET` stays the unverified 0.0 and
 //! gaps-072 #4 stays PARTIAL.
@@ -552,7 +552,7 @@
 //! range `0..=62` at entry
 //! ([`BiomeSourceLaneError::InvalidCheckerboardScale`]
 //! naming an out-of-range scale); within that range the
-//! shift is still `scale + 2` with Java/Horizon masked
+//! shift is still `scale + 2` with Java/Velors masked
 //! shift distance (so scale 30 and the maximum 62 both
 //! shift by 0 — cell size does not keep growing past
 //! scale 29). [`checkerboard_biome_at_quart`]'s docs state
@@ -595,7 +595,7 @@
 //! index-limit failures; finite inverted spans and
 //! finite offsets above the codec's `[0, 1]` keep their
 //! existing semantics (only finiteness is new).
-//! [`fitness`] itself stays the pure Horizon delegation
+//! [`fitness`] itself stays the pure Velors delegation
 //! and does not validate — its docs now state the
 //! non-finite values instead of leaving them to be
 //! discovered, and `non_finite_hand_built_points_*` pins
@@ -604,7 +604,7 @@
 //! bypass this check (that lane's file, not this one);
 //! production here is the finite generated list, so no
 //! production behaviour changes. Preset/offset absence
-//! re-confirmed (only Horizon's debug-band comments name
+//! re-confirmed (only Velors's debug-band comments name
 //! `OverworldBiomeBuilder` outside this file),
 //! `BUILDER_OFFSET` stays the unverified 0.0 and
 //! gaps-072 #4 stays PARTIAL.
@@ -612,8 +612,8 @@
 //! Audit continuation (2026-12-16, grep-verified, no cargo
 //! in this lane — candidate, not compile/live/phone-
 //! verified): the quantized mirror of that path was still
-//! open. [`BiomeSearcher::from_horizon_points`] accepted
-//! any hand-built [`HorizonParameterPoint`], although its
+//! open. [`BiomeSearcher::from_velors_points`] accepted
+//! any hand-built [`VelorsParameterPoint`], although its
 //! documented input is points decoded by
 //! [`parameter_point_from_json`], whose codec bounds every
 //! endpoint to `[-2, 2]`, requires `min <= max`, and bounds
@@ -631,11 +631,11 @@
 //! list (widest span `-1.5..=1.5`, offset 0) and the nether
 //! preset all sit inside that set, so no production
 //! behaviour changes, and
-//! `horizon_points_outside_codec_range_panic_at_construction`
+//! `velors_points_outside_codec_range_panic_at_construction`
 //! pins both the rejections and the codec-boundary
 //! acceptance. This validates the *format*, not vanilla:
 //! preset/offset absence re-confirmed (outside this file
-//! `OverworldBiomeBuilder` is named only by Horizon's
+//! `OverworldBiomeBuilder` is named only by Velors's
 //! debug-band comments and live48 audit comments recording
 //! the absence), no vanilla value was invented,
 //! `BUILDER_OFFSET` stays the unverified 0.0 and
@@ -673,7 +673,7 @@
 //! `huge_finite_*` / `non_finite_or_huge_*` pin both
 //! halves. Preset/offset absence re-confirmed (outside
 //! this file `OverworldBiomeBuilder` is named only by
-//! Horizon's debug-band comments and live48 audit
+//! Velors's debug-band comments and live48 audit
 //! comments recording the absence), no vanilla value
 //! was invented, `BUILDER_OFFSET` stays the unverified
 //! 0.0 and gaps-072 #4 stays PARTIAL.
@@ -715,7 +715,7 @@
 //! for *answering* (a corrupt lane panics instead of
 //! returning a biome) but not for its effect on the
 //! previous-result tie state a generation walk carries:
-//! every entry validates before it touches the Horizon
+//! every entry validates before it touches the Velors
 //! searcher (`find` / `find_climate` /
 //! `find_cave_density_climate`, the density/surface
 //! wrappers through `find_climate`, and
@@ -737,7 +737,7 @@
 //! gaps-072 #4 stays PARTIAL.
 //!
 //! End quart wrapping (live48's centre gate mirrors
-//! Horizon's `wrapping_shl(2)` quart -> block test) is
+//! Velors's `wrapping_shl(2)` quart -> block test) is
 //! the diagnostic entry's contract now; production
 //! quarts derive via [`quart_from_block`] from i32 block
 //! coords, bounded to [-2^29, 2^29), where the shift is
@@ -751,7 +751,7 @@
 //! pinned, but [`spawn_search_centre`]'s docs read as if
 //! every degenerate target answered `[0, 0]`. It does
 //! not: an inner-empty point (`Some(&[&])`) reaches
-//! Horizon's search with fitness 0 everywhere and only
+//! Velors's search with fitness 0 everywhere and only
 //! therefore answers the origin, while an inverted,
 //! non-finite or same-point-duplicated interval is a
 //! [`SpawnFinderError`] — whole-list, so a valid or
@@ -775,7 +775,7 @@
 //! interval forms and the `[-2, 2]` / `[0, 1]` ranges, but
 //! only the array form, an inverted span, an out-of-range
 //! endpoint and an offset of 1.5 were pinned. Reading
-//! Horizon's codec (`climate/codec.rs`): the bounds are
+//! Velors's codec (`climate/codec.rs`): the bounds are
 //! inclusive, arrays must have exactly two elements,
 //! `min`/`max` and all six axes plus `offset` are
 //! required with `null` counting as missing, extra object
@@ -785,7 +785,7 @@
 //! observable: an offset of `-0` is rejected as below 0
 //! and `[0, -0]` as inverted, while `[-0, 0]` is accepted
 //! and quantizes to `(0, 0)`. Docs now state that split
-//! and `horizon_codec_wrapper_boundaries_and_signed_zero`
+//! and `velors_codec_wrapper_boundaries_and_signed_zero`
 //! pins it through these wrappers. No behaviour change,
 //! preset/offset absence re-confirmed as above, no
 //! vanilla value was invented, `BUILDER_OFFSET` stays
@@ -983,7 +983,7 @@ pub const BIOME_GROVE: i32 = 185;
 pub const BIOME_MEADOW: i32 = 186;
 /// Cave ids: single owner `crate::live48::biome::CAVE_BIOMES`
 /// (G1); these constants derive from it. The Java-name table
-/// rows below derive from the Horizon owner table instead
+/// rows below derive from the Velors owner table instead
 /// (see [`BEDROCK_BIOME_NAMES`]) — no literal cave id/name
 /// duplicate here.
 pub const BIOME_LUSH_CAVES: i32 = crate::live48::biome::CAVE_BIOMES[0].0;
@@ -996,14 +996,14 @@ pub const BIOME_PALE_GARDEN: i32 = 193;
 /// Bundle biomes (present in `worldgen-bundle/biomes.json`,
 /// `biome_parameters/overworld.json` and `geyser_biomes.json`,
 /// whose `bedrock_id`s these are; same rows in the owner
-/// table `horizon_world::worldgen::biome::BEDROCK_BIOME_IDS`
+/// table `velors_world::worldgen::biome::BEDROCK_BIOME_IDS`
 /// and the 1.26.70 substitute table). Not in the older BDS
 /// definition set under `tools/bds-compare/`.
 pub const BIOME_SULFUR_CAVES: i32 = 194;
 pub const BIOME_DAPPLED_FOREST: i32 = 195;
 
 /// One dimension's slice of the single owner table
-/// `horizon_world::worldgen::biome::BEDROCK_BIOME_IDS`
+/// `velors_world::worldgen::biome::BEDROCK_BIOME_IDS`
 /// (63 Java-name rows, sorted by id): `nether == false`
 /// keeps the 57 overworld rows, `nether == true` keeps
 /// the five nether rows; `the_end` (9) is in neither
@@ -1014,7 +1014,7 @@ pub const BIOME_DAPPLED_FOREST: i32 = 195;
 /// with it or const evaluation fails here, loudly,
 /// instead of silently truncating/padding a table.
 const fn owner_biome_subset<const N: usize>(nether: bool) -> [(i32, &'static str); N] {
-    let owner = horizon_world::worldgen::biome::BEDROCK_BIOME_IDS;
+    let owner = velors_world::worldgen::biome::BEDROCK_BIOME_IDS;
     let mut out = [(0, ""); N];
     let mut written = 0;
     let mut i = 0;
@@ -1046,7 +1046,7 @@ const fn owner_biome_subset<const N: usize>(nether: bool) -> [(i32, &'static str
 /// the multi-noise builder only ever targets the base
 /// biome, so those other variant ids never appear here.)
 /// Derived at compile time from the single owner
-/// `horizon_world::worldgen::biome::BEDROCK_BIOME_IDS`
+/// `velors_world::worldgen::biome::BEDROCK_BIOME_IDS`
 /// (G1 integrator: the literal duplicate table that
 /// lived here is deleted; rows are the owner's, in
 /// owner id order, nether/End rows excluded — see
@@ -1083,7 +1083,7 @@ pub static BEDROCK_BIOME_NAMES: &[(i32, &str)] = &owner_biome_subset::<57>(false
 /// mutated variants at base+128, each pair named by
 /// the base definition's `mutate_transformation`
 /// (130/131/133/134/149/151/156/157/158/162/164/166/
-/// 167; Horizon's vendored
+/// 167; Velors's vendored
 /// `datafix::fixes_cliffs::biome_by_id` lists the same
 /// mutated ids); and `legacy_frozen_ocean` 10 /
 /// `mushroom_island_shore` 15 filling the only gaps in
@@ -1431,7 +1431,7 @@ pub fn bedrock_id_for_java_name(name: &str) -> Option<i32> {
     // one optional `minecraft:` prefix itself); the
     // overworld-subset filter keeps the nether/End names
     // the owner also carries at `None` here.
-    horizon_world::worldgen::biome::bedrock_biome_id(name)
+    velors_world::worldgen::biome::bedrock_biome_id(name)
         .filter(|id| sorted_biome_id_present(BEDROCK_BIOME_NAMES, *id))
 }
 
@@ -1501,12 +1501,12 @@ pub struct ParameterPoint {
 /// matching the Java cast for the values climate noise produces).
 #[inline]
 pub fn quantize_coord(value: f32) -> i64 {
-    // BH-lane6: direct Horizon call
-    // (`horizon_world::worldgen::climate::quantize`).
-    horizon_world::worldgen::climate::quantize(value)
+    // BH-lane6: direct Velors call
+    // (`velors_world::worldgen::climate::quantize`).
+    velors_world::worldgen::climate::quantize(value)
 }
 
-/// Inverse of [`quantize_coord`] (Horizon climate `unquantize`):
+/// Inverse of [`quantize_coord`] (Velors climate `unquantize`):
 /// plain `value as f32 / 10000.0`, no range check. The i64
 /// extremes stay finite in f32 (~±9.22e14) but do not
 /// round-trip: re-quantizing them saturates back to the
@@ -1514,13 +1514,13 @@ pub fn quantize_coord(value: f32) -> i64 {
 /// (±500_000_000) it is exact at the bound (±50_000.0).
 #[inline]
 pub fn unquantize_coord(value: i64) -> f32 {
-    // BH-lane6: direct Horizon call (`climate::unquantize`).
-    horizon_world::worldgen::climate::unquantize(value)
+    // BH-lane6: direct Velors call (`climate::unquantize`).
+    velors_world::worldgen::climate::unquantize(value)
 }
 
 /// Vanilla peaks-and-valleys from weirdness (valleys ~-1 at w=0,
 /// peaks ~1 at |w|=2/3, mid ~0 at |w|=1). This is the same
-/// function as [`ridges_folded`]: Horizon's
+/// function as [`ridges_folded`]: Velors's
 /// `climate::debug::peaks_and_valleys` and the datapack
 /// `ridges_folded` density function share the formula
 /// `-3 * (||w| - 0.6666667| - 0.33333334)` with those f32
@@ -1531,7 +1531,7 @@ pub fn unquantize_coord(value: i64) -> f32 {
 /// literal `0.6666667` is a different number from
 /// `0.6666667f32 as f64` (by ~1.3e-8, tripled by the -3), and
 /// using it silently moved every band-edge value (PV(0) came
-/// out -1.00000008). The fold itself is owned by Horizon's
+/// out -1.00000008). The fold itself is owned by Velors's
 /// `climate::debug` module and re-exported as
 /// `climate::peaks_and_valleys_f64` (the f64 form, since
 /// narrowing callers' f64 spline coordinates to f32 would
@@ -1546,11 +1546,11 @@ pub fn unquantize_coord(value: i64) -> f32 {
 /// cover this helper.
 #[inline]
 pub fn peaks_and_valleys(weirdness: f64) -> f64 {
-    horizon_world::worldgen::climate::peaks_and_valleys_f64(weirdness)
+    velors_world::worldgen::climate::peaks_and_valleys_f64(weirdness)
 }
 
 /// Vanilla `ridges_folded` spline coordinate: identical to
-/// [`peaks_and_valleys`] (see its docs for the Horizon source).
+/// [`peaks_and_valleys`] (see its docs for the Velors source).
 #[inline]
 pub fn ridges_folded(weirdness: f64) -> f64 {
     peaks_and_valleys(weirdness)
@@ -1600,13 +1600,13 @@ impl TargetPoint {
     /// callers must keep the target inside the bound
     /// themselves (see [`fitness`]).
     pub fn new(climate: [f64; 6]) -> Self {
-        // BH-lane6: direct Horizon call — Horizon's climate
+        // BH-lane6: direct Velors call — Velors's climate
         // `TargetPoint::from_values` quantizes the six axes and
         // `parameters()` appends the zero offset axis, exactly
         // this module's [i64; 7] layout. Bedrock adaptation is
         // only the f64 -> f32 narrowing vanilla does first.
         TargetPoint(
-            horizon_world::worldgen::climate::TargetPoint::from_values(
+            velors_world::worldgen::climate::TargetPoint::from_values(
                 climate.map(|v| v as f32))
             .parameters())
     }
@@ -1626,7 +1626,7 @@ impl TargetPoint {
 /// squares to a negative fitness; 1e30 saturates
 /// quantization like `+inf`), and a NaN query axis reads
 /// as a 0 claim at the climate centre.
-/// Single owner: Horizon's climate index module
+/// Single owner: Velors's climate index module
 /// (`BEDROCK_MAX_QUANTIZED_CLIMATE_MAGNITUDE`), shared with
 /// `live48::biome` so the two sides cannot drift; the restated
 /// constant that lived here is deleted.
@@ -1638,7 +1638,7 @@ impl TargetPoint {
 /// `BEDROCK_MAX_QUANTIZED_CLIMATE_MAGNITUDE`.
 fn quantized_within_fitness_bound(value: f32) -> bool {
     value.is_finite()
-        && horizon_world::worldgen::climate::bedrock_quantized_within_bound(
+        && velors_world::worldgen::climate::bedrock_quantized_within_bound(
             quantize_coord(value),
         )
 }
@@ -1692,7 +1692,7 @@ fn assert_climate_query_within_fitness_bound(climate: [f64; 6]) {
 fn assert_target_within_fitness_bound(target: &TargetPoint) {
     assert!(
         target.0[..6].iter().all(|lane| {
-            horizon_world::worldgen::climate::bedrock_quantized_within_bound(*lane)
+            velors_world::worldgen::climate::bedrock_quantized_within_bound(*lane)
         }),
         "{}",
         CLIMATE_TARGET_BOUND_PANIC
@@ -1733,16 +1733,16 @@ pub const CLIMATE_WEIRDNESS: usize = CLIMATE_RIDGES;
 /// and ridges/weirdness, matching the parameter-point axis order
 /// ([`AXIS_DEPTH`] before [`AXIS_WEIRDNESS`]).
 pub fn climate_target(climate: DensityClimate, depth: f64) -> [f64; 6] {
-    // Single axis-order owner: Horizon climate module (depth inserted
+    // Single axis-order owner: Velors climate module (depth inserted
     // between erosion and weirdness/ridges).
-    horizon_world::worldgen::climate::bedrock_climate_values(climate, depth)
+    velors_world::worldgen::climate::bedrock_climate_values(climate, depth)
 }
 
 /// Vanilla depth density function: a y-clamped gradient from 1.5 at
 /// y=-64 to -1.5 at y=320, plus the terrain-shaper offset function
 /// value (`OFFSET_CONST + offset spline`, *not* the raw spline).
 /// Depth is ~0 at the surface and grows 1/128 per block downward.
-/// Direct Horizon call: the gradient is Horizon's
+/// Direct Velors call: the gradient is Velors's
 /// `density::GradientSampler` (the vendored y-clamped-gradient
 /// density function) sampled at `y`; only adding the caller's
 /// offset value is local. The sampler's factor is -3/384 = -1/128,
@@ -1755,19 +1755,19 @@ pub fn climate_target(climate: DensityClimate, depth: f64) -> [f64; 6] {
 /// every y (the cave search entry then rejects the NaN
 /// depth lane instead of reading it as depth 0).
 pub fn depth_at(y: i32, offset_fn: f64) -> f64 {
-    // The gradient's parameters never vary, and Horizon's
+    // The gradient's parameters never vary, and Velors's
     // sampler is immutable (`compute` takes `&self`), so it
     // is built once and shared instead of re-running its
     // construction (period/factor division) on every call;
     // the sampled values are identical either way, pinned
     // bit-for-bit over the full y range, concurrently, by
     // `depth_and_quart_helpers`.
-    static GRADIENT: OnceLock<horizon_core::density::GradientSampler> =
+    static GRADIENT: OnceLock<velors_core::density::GradientSampler> =
         OnceLock::new();
     let gradient = GRADIENT.get_or_init(|| {
-        horizon_core::density::GradientSampler::new(
-            horizon_core::geometry::Axis::Y,
-            horizon_core::density::TilingMode::ClampToEdge,
+        velors_core::density::GradientSampler::new(
+            velors_core::geometry::Axis::Y,
+            velors_core::density::TilingMode::ClampToEdge,
             -64,
             320,
             1.5,
@@ -1778,7 +1778,7 @@ pub fn depth_at(y: i32, offset_fn: f64) -> f64 {
     // gradient does), and the period here is 384.
     let depth = gradient
         .compute(y)
-        .expect("clamped Horizon depth gradient");
+        .expect("clamped Velors depth gradient");
     depth as f64 + offset_fn
 }
 
@@ -1786,66 +1786,66 @@ pub fn depth_at(y: i32, offset_fn: f64) -> f64 {
 /// at `(qx<<2, qy<<2, qz<<2)` for the quart cell containing the block.
 #[inline]
 pub fn quart_origin(block: i32) -> i32 {
-    crate::horizon_adapter::bedrock_quart_origin_axis(block)
+    crate::velors_adapter::bedrock_quart_origin_axis(block)
 }
 
-/// Quart-cell origin of a block position, all axes in one Horizon
+/// Quart-cell origin of a block position, all axes in one Velors
 /// call (`biome::quart_origin_at_block` via the adapter).
 #[inline]
 pub fn quart_origin3(block: [i32; 3]) -> [i32; 3] {
-    crate::horizon_adapter::bedrock_quart_origin(block)
+    crate::velors_adapter::bedrock_quart_origin(block)
 }
 
 /// Quart-cell index of a block coordinate (vanilla `QuartPos.fromBlock`).
-/// Direct Horizon call via the adapter:
-/// `horizon_core::biome::noise_quart_axis` is exactly `block >> 2`
+/// Direct Velors call via the adapter:
+/// `velors_core::biome::noise_quart_axis` is exactly `block >> 2`
 /// (arithmetic shift, floors for negatives).
 #[inline]
 pub fn quart_from_block(block: i32) -> i32 {
-    crate::horizon_adapter::bedrock_quart_from_block(block)
+    crate::velors_adapter::bedrock_quart_from_block(block)
 }
 
 /// Block origin of a quart cell (vanilla `QuartPos.toBlock`,
-/// wrapping shift as in Horizon climate sampling).
+/// wrapping shift as in Velors climate sampling).
 #[inline]
 pub fn block_from_quart(quart: i32) -> i32 {
-    crate::horizon_adapter::bedrock_block_from_quart(quart)
+    crate::velors_adapter::bedrock_block_from_quart(quart)
 }
 
 // ---------------------------------------------------------------------
-// Horizon climate search (direct calls, no local rewrite)
+// Velors climate search (direct calls, no local rewrite)
 // ---------------------------------------------------------------------
 
-/// Horizon's quantized climate interval (re-exported so callers
-/// of [`parameter_span_from_json`] need not name `horizon-world`).
-pub use horizon_world::worldgen::climate::Parameter as HorizonParameter;
-/// Horizon's quantized climate parameter point (re-exported for
+/// Velors's quantized climate interval (re-exported so callers
+/// of [`parameter_span_from_json`] need not name `velors-world`).
+pub use velors_world::worldgen::climate::Parameter as VelorsParameter;
+/// Velors's quantized climate parameter point (re-exported for
 /// [`parameter_point_from_json`] /
-/// [`BiomeSearcher::from_horizon_points`]).
-pub use crate::horizon_adapter::HorizonParameterPoint;
-use crate::horizon_adapter::HorizonTargetPoint;
+/// [`BiomeSearcher::from_velors_points`]).
+pub use crate::velors_adapter::VelorsParameterPoint;
+use crate::velors_adapter::VelorsTargetPoint;
 
-/// Bedrock adaptation of one local point into Horizon's quantized
-/// point. Construction is Horizon's own `Parameter::span`
+/// Bedrock adaptation of one local point into Velors's quantized
+/// point. Construction is Velors's own `Parameter::span`
 /// (quantizes both endpoints itself) for every valid span
 /// (`min <= max`, everything the builder emits). The fallback
 /// keeps this module's `Span` contract for hand-built inverted
 /// spans, which `span` rejects but the old local code accepted:
 /// `Parameter::new` does not validate endpoint order, and the
 /// quantized bounds are then identical to the old local code.
-fn horizon_point(p: &ParameterPoint) -> HorizonParameterPoint {
-    crate::horizon_adapter::horizon_climate_point(
+fn velors_point(p: &ParameterPoint) -> VelorsParameterPoint {
+    crate::velors_adapter::velors_climate_point(
         p.spans.map(|s| (s.min, s.max)),
         p.offset,
     )
 }
 
-/// Local target -> Horizon target. The seventh local lane is the
+/// Local target -> Velors target. The seventh local lane is the
 /// constant 0 the offset is matched against (see [`TargetPoint`]);
-/// Horizon appends that zero itself, so a hand-built nonzero
+/// Velors appends that zero itself, so a hand-built nonzero
 /// seventh lane is ignored, exactly as in vanilla.
-fn horizon_target(t: &TargetPoint) -> HorizonTargetPoint {
-    crate::horizon_adapter::horizon_climate_target([
+fn velors_target(t: &TargetPoint) -> VelorsTargetPoint {
+    crate::velors_adapter::velors_climate_target([
         t.0[AXIS_TEMPERATURE],
         t.0[AXIS_HUMIDITY],
         t.0[AXIS_CONTINENTALNESS],
@@ -1857,10 +1857,10 @@ fn horizon_target(t: &TargetPoint) -> HorizonTargetPoint {
 
 /// Decode one climate interval from the documented multi-noise
 /// datapack format (scalar, `[min, max]`, or `{"min":..,"max":..}`,
-/// each endpoint in [-2, 2]) via Horizon's climate codec. This is
+/// each endpoint in [-2, 2]) via Velors's climate codec. This is
 /// format wiring for points we author ourselves; it carries no
 /// vanilla preset data (see module docs / gap doc Option B).
-/// Horizon's checks, exactly: the [-2, 2] bounds are inclusive,
+/// Velors's checks, exactly: the [-2, 2] bounds are inclusive,
 /// an array must have exactly two elements, the object form
 /// requires both `min` and `max` (`null` counts as missing)
 /// and ignores extra fields, and endpoints must be JSON
@@ -1871,31 +1871,31 @@ fn horizon_target(t: &TargetPoint) -> HorizonTargetPoint {
 /// `[-0, 0]` is accepted and quantizes to `(0, 0)`.
 pub fn parameter_span_from_json(
     json: &str,
-) -> Result<HorizonParameter, horizon_world::worldgen::DecodeError> {
-    horizon_world::worldgen::climate::decode_parameter(json)
+) -> Result<VelorsParameter, velors_world::worldgen::DecodeError> {
+    velors_world::worldgen::climate::decode_parameter(json)
 }
 
 /// Decode one parameter point (six required climate intervals plus
 /// a required `offset` in [0, 1]) from the documented multi-noise
-/// datapack format via Horizon's climate codec. The result stays
-/// in Horizon's quantized form — converting it back to local f32
+/// datapack format via Velors's climate codec. The result stays
+/// in Velors's quantized form — converting it back to local f32
 /// spans would not round-trip at |value| > ~1 — and can be
-/// searched exactly with [`BiomeSearcher::from_horizon_points`].
+/// searched exactly with [`BiomeSearcher::from_velors_points`].
 /// Format/semantics only: no vanilla preset contents are decoded
 /// here, and a preset *name* is not a point list. All six axes
 /// and `offset` are required (`null` counts as missing, extra
 /// fields are ignored); the offset range [0, 1] is inclusive
-/// at both ends, but Horizon's `total_cmp` bound check
+/// at both ends, but Velors's `total_cmp` bound check
 /// rejects `-0` as below 0.
 pub fn parameter_point_from_json(
     json: &str,
-) -> Result<HorizonParameterPoint, horizon_world::worldgen::DecodeError> {
-    horizon_world::worldgen::climate::decode_parameter_point(json)
+) -> Result<VelorsParameterPoint, velors_world::worldgen::DecodeError> {
+    velors_world::worldgen::climate::decode_parameter_point(json)
 }
 
 /// Exact fitness of one parameter point against a target, in
 /// quantized units². 0 means the target is inside the point's box
-/// (and its offset is 0). Direct Horizon call
+/// (and its offset is 0). Direct Velors call
 /// (`climate::ParameterPoint::fitness`: squared interval distances
 /// plus squared offset, wrapping i64 as in vanilla). This pure
 /// delegation does NOT validate the point: a hand-built NaN span
@@ -1918,33 +1918,33 @@ pub fn parameter_point_from_json(
 /// fitness is exact and at most
 /// 6·(10^9)^2 + (5·10^8)^2 = 6_250_000_000_000_000_000.
 pub fn fitness(point: &ParameterPoint, target: &TargetPoint) -> i64 {
-    horizon_point(point).fitness(horizon_target(target))
+    velors_point(point).fitness(velors_target(target))
 }
 
 /// F3 `Biome builder` debug line for a sampled target
-/// (`PV: .. C: .. E: .. T: .. H: ..` band names). Direct Horizon
+/// (`PV: .. C: .. E: .. T: .. H: ..` band names). Direct Velors
 /// call (`climate::biome_builder_line`, the one part of its
-/// private `climate::debug` module Horizon re-exports); band
-/// naming uses Horizon's builder band maxima, which the local
+/// private `climate::debug` module Velors re-exports); band
+/// naming uses Velors's builder band maxima, which the local
 /// band arrays below were checked against.
 pub fn biome_builder_line(target: &TargetPoint) -> String {
-    horizon_world::worldgen::climate::biome_builder_line(
-        horizon_target(target))
+    velors_world::worldgen::climate::biome_builder_line(
+        velors_target(target))
 }
 
-/// Exact key of one cached Horizon point list: the 13
+/// Exact key of one cached Velors point list: the 13
 /// quantized lanes (six span pairs plus offset) and the
 /// Bedrock id per point, in list order. Allocated only
 /// when a distinct list is first cached (see
-/// [`BiomeSearcher::from_horizon_points_cached`]); the
+/// [`BiomeSearcher::from_velors_points_cached`]); the
 /// per-call hit path compares against the stored key in
 /// place instead of rebuilding and hashing a fresh copy
 /// of it on every call.
-type HorizonPointsCacheKey = Vec<([i64; 13], i32)>;
+type VelorsPointsCacheKey = Vec<([i64; 13], i32)>;
 
-fn horizon_points_cache_key(
-    points: &[(HorizonParameterPoint, i32)],
-) -> HorizonPointsCacheKey {
+fn velors_points_cache_key(
+    points: &[(VelorsParameterPoint, i32)],
+) -> VelorsPointsCacheKey {
     points
         .iter()
         .map(|(point, biome)| {
@@ -1962,9 +1962,9 @@ fn horizon_points_cache_key(
 /// Whether a stored cache key is exactly `points` (same
 /// length, order, lanes, offsets and ids), compared
 /// without allocating a candidate key.
-fn horizon_points_key_matches(
+fn velors_points_key_matches(
     key: &[([i64; 13], i32)],
-    points: &[(HorizonParameterPoint, i32)],
+    points: &[(VelorsParameterPoint, i32)],
 ) -> bool {
     key.len() == points.len()
         && key.iter().zip(points).all(
@@ -1981,17 +1981,17 @@ fn horizon_points_key_matches(
         )
 }
 
-/// Codec-range validation of a Horizon point list (the
-/// same predicate [`BiomeSearcher::from_horizon_points`]
+/// Codec-range validation of a Velors point list (the
+/// same predicate [`BiomeSearcher::from_velors_points`]
 /// asserts) fused with a cheap FxHash-style mix of every
 /// lane, offset and id: `None` on the first out-of-range
 /// point, else the mix. The mix is only a prefilter for
 /// the cached constructor's lookup — a hit still requires
-/// [`horizon_points_key_matches`], so a mix collision can
+/// [`velors_points_key_matches`], so a mix collision can
 /// cost one exact comparison but can never share the
 /// wrong source.
-fn validated_horizon_points_hash(
-    points: &[(HorizonParameterPoint, i32)],
+fn validated_velors_points_hash(
+    points: &[(VelorsParameterPoint, i32)],
 ) -> Option<u64> {
     const MIX: u64 = 0x517c_c1b7_2722_0a95;
     let mut hash = 0u64;
@@ -2020,7 +2020,7 @@ fn validated_horizon_points_hash(
 }
 
 /// Nearest-point searcher over a parameter list. The winner
-/// decision is `crate::live48::biome`'s: Horizon
+/// decision is `crate::live48::biome`'s: Velors
 /// `MultiNoiseBiomeSource` owns the index and its
 /// `ClimateSearch` owns the previous-result tie state (only a
 /// strictly smaller fitness replaces the previous winner), so
@@ -2036,19 +2036,19 @@ fn validated_horizon_points_hash(
 /// [`Self::on_cache_trim`] (the production tie-state
 /// reset; bare `reset_previous` is test-only, below) and
 /// [`Self::point_count`] delegate
-/// to the live48 searcher, which serves them from Horizon's
+/// to the live48 searcher, which serves them from Velors's
 /// own index entries (G1 integrator wiring, 2026-12-16): the
-/// retained `Arc<[(HorizonParameterPoint, i32)]>` entry copy,
+/// retained `Arc<[(VelorsParameterPoint, i32)]>` entry copy,
 /// the local minimum-fitness reporting scan, and the
 /// source-retention-for-reset this type used to carry are
-/// deleted — one entry list, owned by Horizon's index. The
+/// deleted — one entry list, owned by Velors's index. The
 /// reported index names a point of the returned biome at the
 /// minimum fitness, not necessarily the exact previous-result
 /// leaf (live48's documented contract, identical to the
 /// deleted local scan's).
 ///
 /// Behaviour changes vs. the deleted local searcher, all from
-/// adopting Horizon's source: a list over Horizon's 65,536-
+/// adopting Velors's source: a list over Velors's 65,536-
 /// entry index limit, or naming a Bedrock id with no Java name
 /// in [`BEDROCK_BIOME_NAMES`] (hill/mutated variants), now
 /// fails construction (panic here, since this API is
@@ -2095,7 +2095,7 @@ impl BiomeSearcher {
     /// [`BEDROCK_BIOME_NAMES`] (the nether/End ids
     /// included: they belong to their separate tables and
     /// sources, not this overworld searcher), if the
-    /// list exceeds Horizon's 65,536-entry index limit,
+    /// list exceeds Velors's 65,536-entry index limit,
     /// or if any span endpoint or offset is non-finite
     /// or quantizes past the module's fitness bound
     /// (±500_000_000, ±50_000.0 unquantized):
@@ -2128,19 +2128,19 @@ impl BiomeSearcher {
              values"
         );
         let source = crate::live48::biome::BedrockBiomeSource::from_bedrock_points(points)
-            .expect("biome points map to Bedrock ids within Horizon index limits");
+            .expect("biome points map to Bedrock ids within Velors index limits");
         Self::from_source(Box::leak(Box::new(source)))
     }
 
-    /// Searcher over already-quantized Horizon points paired with
+    /// Searcher over already-quantized Velors points paired with
     /// Bedrock biome ids — e.g. points decoded by
     /// [`parameter_point_from_json`] from our own datapack-format
     /// data. No f32 span round-trip, so decoded endpoints and
-    /// offsets are searched exactly as Horizon quantized them. An
+    /// offsets are searched exactly as Velors quantized them. An
     /// empty list builds the empty searcher (queries
     /// panic — see [`Self::find`]); like
     /// [`Self::from_points`], an unmapped Bedrock id or a
-    /// list over Horizon's 65,536-entry index limit
+    /// list over Velors's 65,536-entry index limit
     /// panics at construction, with no entry dropped.
     /// So does any point the datapack codec could not
     /// have produced — a quantized endpoint outside
@@ -2153,8 +2153,8 @@ impl BiomeSearcher {
     /// measures distance 0 from the centre. Points that
     /// need wider finite spans belong on
     /// [`Self::from_points`], whose contract allows them.
-    pub fn from_horizon_points(
-        points: &[(HorizonParameterPoint, i32)],
+    pub fn from_velors_points(
+        points: &[(VelorsParameterPoint, i32)],
     ) -> Self {
         if points.is_empty() {
             return Self::empty();
@@ -2168,13 +2168,13 @@ impl BiomeSearcher {
                             && span.min <= span.max
                     })
             }),
-            "horizon biome parameter points must be within \
+            "velors biome parameter points must be within \
              the datapack codec range (quantized endpoints \
              in [-20000, 20000], min <= max, offset in \
              [0, 10000]); outside it the wrapping fitness \
              arithmetic is silently competitive"
         );
-        let named: Vec<(HorizonParameterPoint, String)> = points
+        let named: Vec<(VelorsParameterPoint, String)> = points
             .iter()
             .map(|&(point, biome)| {
                 let name = java_name_for_bedrock_id(biome).unwrap_or_else(|| {
@@ -2184,14 +2184,14 @@ impl BiomeSearcher {
             })
             .collect();
         let source =
-            crate::live48::biome::BedrockBiomeSource::from_horizon_entries(named)
-                .expect("biome points map to Bedrock ids within Horizon index limits");
+            crate::live48::biome::BedrockBiomeSource::from_velors_entries(named)
+                .expect("biome points map to Bedrock ids within Velors index limits");
         Self::from_source(Box::leak(Box::new(source)))
     }
 
-    /// [`Self::from_horizon_points`] over a process-wide
+    /// [`Self::from_velors_points`] over a process-wide
     /// cache keyed by the exact quantized points + ids:
-    /// the leaked Horizon source is built once per
+    /// the leaked Velors source is built once per
     /// distinct point list, and every call returns a
     /// fresh searcher (own previous-result tie state)
     /// over that shared source. For callers that rebuild
@@ -2199,25 +2199,25 @@ impl BiomeSearcher {
     /// config biome-source seam), where the plain
     /// constructor would leak one source per chunk.
     /// Same validation/panics as
-    /// [`Self::from_horizon_points`], checked before the
+    /// [`Self::from_velors_points`], checked before the
     /// cache is consulted. A construction panic (e.g. an
     /// unmapped id) does not poison the cache: the lock
     /// is never held across construction, so a later
     /// valid list still builds and caches normally.
-    pub fn from_horizon_points_cached(
-        points: &[(HorizonParameterPoint, i32)],
+    pub fn from_velors_points_cached(
+        points: &[(VelorsParameterPoint, i32)],
     ) -> Self {
         if points.is_empty() {
             return Self::empty();
         }
-        // Validate exactly as from_horizon_points does,
+        // Validate exactly as from_velors_points does,
         // before any cache hit can skip it; the same pass
         // mixes the lookup prefilter hash, so a hit needs
         // no fresh key allocation and no hashing of a
         // 112-byte-per-entry key copy.
-        let Some(hash) = validated_horizon_points_hash(points) else {
+        let Some(hash) = validated_velors_points_hash(points) else {
             panic!(
-                "horizon biome parameter points must be within \
+                "velors biome parameter points must be within \
                  the datapack codec range (quantized endpoints \
                  in [-20000, 20000], min <= max, offset in \
                  [0, 10000]); outside it the wrapping fitness \
@@ -2231,7 +2231,7 @@ impl BiomeSearcher {
         // whose key had to be rebuilt per call.
         struct CachedSource {
             hash: u64,
-            key: HorizonPointsCacheKey,
+            key: VelorsPointsCacheKey,
             source: &'static crate::live48::biome::BedrockBiomeSource,
         }
         static CACHE: std::sync::Mutex<Vec<CachedSource>> =
@@ -2257,7 +2257,7 @@ impl BiomeSearcher {
                 .iter()
                 .find(|entry| {
                     entry.hash == hash
-                        && horizon_points_key_matches(&entry.key, points)
+                        && velors_points_key_matches(&entry.key, points)
                 })
                 .map(|entry| entry.source)
         };
@@ -2274,7 +2274,7 @@ impl BiomeSearcher {
         // from the searcher it built, so later calls
         // share it. The exact key is allocated only here,
         // once per distinct list.
-        let built = Self::from_horizon_points(points);
+        let built = Self::from_velors_points(points);
         let source = built
             .searcher
             .as_ref()
@@ -2290,14 +2290,14 @@ impl BiomeSearcher {
         }
         cache.push(CachedSource {
             hash,
-            key: horizon_points_cache_key(points),
+            key: velors_points_cache_key(points),
             source,
         });
         built
     }
 
     /// Searcher over the built-in overworld parameter list (shared
-    /// live48/Horizon source built once from
+    /// live48/Velors source built once from
     /// [`overworld_points`]; only the previous-result state is
     /// per searcher). Points are our generated list with
     /// unverified 0.0 offsets — not a vanilla preset.
@@ -2307,7 +2307,7 @@ impl BiomeSearcher {
         )
     }
 
-    /// Number of parameter points in Horizon's index (0 for
+    /// Number of parameter points in Velors's index (0 for
     /// the empty searcher).
     pub fn point_count(&self) -> usize {
         self.searcher
@@ -2316,7 +2316,7 @@ impl BiomeSearcher {
     }
 
     /// Clear the previous-result tie state (live48 rebuilds
-    /// Horizon's `ClimateSearch` from its index). On an empty
+    /// Velors's `ClimateSearch` from its index). On an empty
     /// searcher this is a no-op; queries still panic as
     /// documented.
     ///
@@ -2363,11 +2363,11 @@ impl BiomeSearcher {
     /// Returns (Bedrock biome id, fitness, point index).
     /// The target's seventh lane is the constant 0 the
     /// offset is matched against; a hand-built nonzero
-    /// value there is ignored (Horizon appends its own
+    /// value there is ignored (Velors appends its own
     /// zero), in the decision, the reporting, and the
     /// previous-result state alike. Panics if built from
     /// an empty point list (the old linear scan panicked
-    /// there too; Horizon rejects empty indices), or if
+    /// there too; Velors rejects empty indices), or if
     /// any of the six climate lanes quantizes past the
     /// module's fitness bound (±500_000_000; a hand-built
     /// `i64::MAX` lane would wrap its squared distance
@@ -2389,11 +2389,11 @@ impl BiomeSearcher {
             assert_target_within_fitness_bound(target);
         }
         // Decision and fitness/index reporting are both
-        // live48/Horizon's, served from Horizon's index
+        // live48/Velors's, served from Velors's index
         // entries (see struct docs); no local entry copy.
         match self
             .searcher_mut()
-            .find_target_report(horizon_target(target))
+            .find_target_report(velors_target(target))
         {
             Ok(report) => report,
             Err(
@@ -2462,7 +2462,7 @@ impl BiomeSearcher {
 
     /// Cave biome id for a [`DensityClimate`] sample at depth,
     /// or `None` when the winning point is a surface biome —
-    /// the vanilla depth competition: the Horizon search
+    /// the vanilla depth competition: the Velors search
     /// (via [`Self::find_climate`]) plus this module's cave
     /// filter ([`is_cave_biome`], sulfur caves included).
     /// Not live48's `cave_bedrock_id_at_climate`: its cave
@@ -2500,7 +2500,7 @@ impl BiomeSearcher {
 }
 
 /// Stateless one-shot search over the overworld list (no previous
-/// result; equal-fitness ties resolve in Horizon's tree order, as
+/// result; equal-fitness ties resolve in Velors's tree order, as
 /// in vanilla). Prefer [`BiomeSearcher`] in generation loops.
 pub fn biome_at_climate(climate: [f64; 6]) -> i32 {
     BiomeSearcher::overworld().find_climate(climate)
@@ -2530,7 +2530,7 @@ pub fn cave_biome_at_climate(climate: DensityClimate, depth: f64)
 // ---------------------------------------------------------------------
 // live48 biome_source / spawn_finder entry points
 //
-// Structure wired, data blockers labelled: Horizon decides
+// Structure wired, data blockers labelled: Velors decides
 // End/fixed/checkerboard and the spawn radial search. This
 // module supplies no vanilla overworld preset or offset
 // values (none exist in-repo — see module docs); the
@@ -2550,7 +2550,7 @@ pub fn cave_biome_at_climate(climate: DensityClimate, depth: f64)
 pub const VANILLA_OFFSETS_TRANSCRIBED: bool =
     crate::live48::biome_source::VANILLA_OFFSETS_TRANSCRIBED;
 
-/// The five Java End biomes Horizon's End source chooses
+/// The five Java End biomes Velors's End source chooses
 /// between (Bedrock collapses all to `the_end`, id 9).
 pub use crate::live48::biome_source::EndBiome;
 /// Failure from the biome-source entry points below.
@@ -2559,10 +2559,10 @@ pub use crate::live48::biome_source::BiomeSourceLaneError;
 /// [`spawn_search_centre`]).
 pub use crate::live48::spawn_finder::{ClimateField, SpawnFinderError, TargetInterval};
 
-/// Fixed biome source at a quart cell (Horizon
+/// Fixed biome source at a quart cell (Velors
 /// `FixedBiomeSource` via `live48::biome_source`). The caller
 /// supplies the Bedrock id (e.g. a flat/void world's biome);
-/// Horizon decides the sample, this module invents no id.
+/// Velors decides the sample, this module invents no id.
 pub fn fixed_biome_at_quart(
     bedrock_id: i32,
     quart: [i32; 3],
@@ -2571,15 +2571,15 @@ pub fn fixed_biome_at_quart(
         .sample_quart(quart, &mut crate::live48::biome_source::SampleInputs::none())
 }
 
-/// Checkerboard biome source at a quart cell (Horizon
+/// Checkerboard biome source at a quart cell (Velors
 /// `CheckerboardBiomeSource` via `live48::biome_source`).
 /// `scale` must be in the vanilla codec range `0..=62`,
 /// validated first at entry: an out-of-range scale is
 /// [`BiomeSourceLaneError::InvalidCheckerboardScale`]
-/// naming it, even though Horizon's runtime scale is
+/// naming it, even though Velors's runtime scale is
 /// unrestricted. Within that range the cell is
 /// `(qx >> (scale + 2)) + (qz >> (scale + 2))` with
-/// Java/Horizon masked shift distance (the shift wraps
+/// Java/Velors masked shift distance (the shift wraps
 /// modulo 32), so scale 29 shifts by 31 (sign only) and
 /// scale 30 and the maximum 62 both shift by 0 (4-block
 /// cells, not ever-larger ones). An empty id list is
@@ -2594,7 +2594,7 @@ pub fn checkerboard_biome_at_quart(
 }
 
 /// Whether the candidate End erosion field
-/// (`live48::biome_source::end_erosion_sampler`, Horizon's
+/// (`live48::biome_source::end_erosion_sampler`, Velors's
 /// `minecraft:end_outer_islands`) is proven to be the vanilla
 /// router `erosion` slot. It is not (no in-repo vanilla
 /// `noise_settings/end` document); re-exported here so the
@@ -2606,7 +2606,7 @@ pub const VANILLA_END_EROSION_IDENTITY_PROVEN: bool =
     crate::live48::biome_source::VANILLA_END_EROSION_IDENTITY_PROVEN;
 
 // ---------------------------------------------------------------------
-// Nether multi-noise points (Horizon search, Bedrock ids)
+// Nether multi-noise points (Velors search, Bedrock ids)
 // ---------------------------------------------------------------------
 
 /// Bedrock nether biome ids (same numbering as
@@ -2626,7 +2626,7 @@ pub const BIOME_BASALT_DELTAS: i32 = 181;
 /// overworld source's possible-biome reporting), and merging
 /// nether names into it would claim the overworld can
 /// produce them. Derived at compile time from the single
-/// owner `horizon_world::worldgen::biome::BEDROCK_BIOME_IDS`
+/// owner `velors_world::worldgen::biome::BEDROCK_BIOME_IDS`
 /// (G1 integrator: literal duplicate rows deleted; see
 /// `owner_biome_subset`).
 pub static NETHER_BIOME_NAMES: &[(i32, &str)] = &owner_biome_subset::<5>(true);
@@ -2656,7 +2656,7 @@ const fn nether_point(
 /// The published vanilla nether preset (temperature, humidity,
 /// offset per biome; Minecraft Wiki, World generation, Nether
 /// table — the same published-table source class as the
-/// overworld bands above, since vendored Horizon carries no
+/// overworld bands above, since vendored Velors carries no
 /// preset list to copy). Audit fix (2026-12-16): soul sand
 /// valley is (0, -0.5), not (-0.5, 0); basalt deltas is
 /// (-0.5, 0) with offset 0.175, not (-0.5, -0.5) offset 0;
@@ -2702,7 +2702,7 @@ pub fn nether_points() -> &'static [ParameterPoint] {
 /// noise-settings example, cross-checked kore.ayfri.com;
 /// land continentalness from -0.11, ridges away from 0).
 /// Flipped from `None` by group E (2026-12-16): production
-/// spawn search now centres on Horizon's NoiseSpawnFinder
+/// spawn search now centres on Velors's NoiseSpawnFinder
 /// column instead of always `[0, 0]` — fresh worlds and
 /// KV-loaded worlds alike, since `server` only overrides
 /// the computed spawn from NBT level state. Candidate data, not
@@ -2712,10 +2712,10 @@ pub fn nether_points() -> &'static [ParameterPoint] {
 pub const VANILLA_SPAWN_TARGET: Option<&[&[TargetInterval]]> =
     crate::live48::spawn_finder::FLIPPED_VANILLA_SPAWN_TARGET;
 
-/// Spawn search centre column `[x, z]` from Horizon's
+/// Spawn search centre column `[x, z]` from Velors's
 /// NoiseSpawnFinder via `live48::spawn_finder`, for a
 /// caller-supplied target (`None`/outer-empty = no
-/// target). With no target Horizon answers `[0, 0]`; with
+/// target). With no target Velors answers `[0, 0]`; with
 /// [`VANILLA_SPAWN_TARGET`] it answers the radial-search
 /// column `worldgen::Gen::spawn_point` centres its Bedrock
 /// spiral on (group E flip, 2026-12-16). Degenerate is
@@ -2745,7 +2745,7 @@ pub fn spawn_search_centre(
 }
 
 /// [`spawn_search_centre`] with [`VANILLA_SPAWN_TARGET`] —
-/// Horizon's NoiseSpawnFinder column for the seed (the
+/// Velors's NoiseSpawnFinder column for the seed (the
 /// Bedrock spiral/Y fixup stays in `worldgen`).
 pub fn vanilla_spawn_search_centre(
     seed: i64,
@@ -3830,7 +3830,7 @@ mod tests {
     #[test]
     fn climate_point_list_audit_invariants() {
         // Band arrays are contiguous (each max is the next min),
-        // matching the Horizon climate-debug band maxima.
+        // matching the Velors climate-debug band maxima.
         for bands in [&TEMPERATURES[..], &HUMIDITIES[..],
                       &CONTINENTALNESS[..], &EROSIONS[..],
                       &WEIRDNESS[..]] {
@@ -4056,15 +4056,15 @@ mod tests {
     }
 
     #[test]
-    fn band_edges_match_horizon_climate_debug() {
+    fn band_edges_match_velors_climate_debug() {
         // Exact band edges, not just contiguity: temperature /
         // humidity / erosion maxima and the continentalness
-        // range maxima are the values Horizon's vendored
+        // range maxima are the values Velors's vendored
         // `climate::debug` carries for
         // `OverworldBiomeBuilder`'s parameter arrays
-        // (crates/horizon-world/src/worldgen/climate/debug.rs,
+        // (crates/velors-world/src/worldgen/climate/debug.rs,
         // re-checked 2026-12-16). If either side drifts, the
-        // generated point list and Horizon's F3 band naming
+        // generated point list and Velors's F3 band naming
         // would silently disagree at the edges.
         let maxima = |bands: &[Span]| -> Vec<f32> {
             bands.iter().map(|s| s.max).collect()
@@ -4075,7 +4075,7 @@ mod tests {
                    [-0.35, -0.1, 0.1, 0.3, 1.0]);
         assert_eq!(maxima(&EROSIONS),
                    [-0.78, -0.375, -0.2225, 0.05, 0.45, 0.55, 1.0]);
-        // Horizon debug names six continentalness ranges
+        // Velors debug names six continentalness ranges
         // (mushroom..mid-inland); far-inland is everything
         // past 0.3, capped here at the builder's 1.0.
         assert_eq!(maxima(&CONTINENTALNESS),
@@ -4087,7 +4087,7 @@ mod tests {
         assert_eq!(HUMIDITIES[0].min, -1.0);
         assert_eq!(EROSIONS[0].min, -1.0);
         // Weirdness slice edges are the PV band crossings
-        // Horizon's debug naming compares against
+        // Velors's debug naming compares against
         // (peaks_and_valleys at 0.05/0.26666668/0.4/
         // 0.56666666, plus the outer 0.7666667/0.93333334
         // slice cuts), symmetric on both signs.
@@ -4187,7 +4187,7 @@ mod tests {
         // 0.375, basalt 0.175, rest 0) are a separate fact
         // from the unverified overworld offset above; the
         // exact five points are pinned in
-        // `nether_points_search_through_horizon_multi_noise`.
+        // `nether_points_search_through_velors_multi_noise`.
         assert!(nether_points().iter().any(|p| p.offset != 0.0));
     }
 
@@ -4205,7 +4205,7 @@ mod tests {
         // points (off-coast boxes and merged inland cells)
         // and the four cave points (underground/bottom
         // wrappers) each exist and carry exactly +0.0,
-        // which also quantizes to a zero Horizon offset —
+        // which also quantizes to a zero Velors offset —
         // i.e. the unverified offset contributes nothing to
         // fitness, rather than a guessed penalty.
         let groups: [Vec<&ParameterPoint>; 3] = [
@@ -4229,7 +4229,7 @@ mod tests {
             for p in group {
                 assert_eq!(p.offset.to_bits(), 0, "{p:?}");
                 assert_eq!(quantize_coord(p.offset), 0);
-                assert_eq!(horizon_point(*p).offset, 0);
+                assert_eq!(velors_point(*p).offset, 0);
             }
         }
         // Negative controls: each mutated copy must be
@@ -4493,7 +4493,7 @@ mod tests {
         assert_eq!(depth_at(320, 0.0), -1.5);
         assert!((depth_at(63, 0.0) - depth_at(64, 0.0) - 1.0 / 128.0)
             .abs() < 1e-12);
-        // The Horizon GradientSampler delegation is bit-identical
+        // The Velors GradientSampler delegation is bit-identical
         // to the old local f64 clamped-gradient formula at every
         // y (factor -1/128 and all values are exact in f32/f64),
         // including the clamped tails.
@@ -4535,7 +4535,7 @@ mod tests {
     fn bh_lane6_climate_helpers() {
         assert_eq!(unquantize_coord(quantize_coord(0.1234)), 0.1234f32);
         assert_eq!(unquantize_coord(-500), -0.05f32);
-        // PV with Horizon's f32 constants (climate::debug::
+        // PV with Velors's f32 constants (climate::debug::
         // peaks_and_valleys) widened to f64, evaluated in f64:
         // valley ~-1 at 0, peak ~1 at |w|=2/3, mid ~0 at |w|=1,
         // and the band-edge values the builder's debug naming
@@ -4991,7 +4991,7 @@ mod tests {
     }
 
     #[test]
-    fn horizon_search_returns_global_minimum_fitness() {
+    fn velors_search_returns_global_minimum_fitness() {
         // Deterministic sweep (SplitMix-style LCG, no rng crate):
         // sequential queries through one searcher (previous-result
         // active) must always return the brute-force minimum
@@ -5019,11 +5019,11 @@ mod tests {
 
     #[test]
     fn previous_winner_beats_fresh_tree_order_on_tie() {
-        // Desert listed first, so a fresh Horizon search resolves
+        // Desert listed first, so a fresh Velors search resolves
         // the temp=0 tie (both 0.5 away) to desert; but after a
         // query where plains is the unique winner, the previous
         // rule must keep plains on the tie — the behaviour a
-        // persistent Horizon `ClimateSearch` would show.
+        // persistent Velors `ClimateSearch` would show.
         let mk = |temp: Span, biome: i32| ParameterPoint {
             spans: [temp, Span::full(), Span::full(), Span::full(),
                     Span::full(), Span::full()],
@@ -5058,7 +5058,7 @@ mod tests {
         assert_eq!(s.point_count(), 0);
         s.reset_previous();
         assert_eq!(s.point_count(), 0);
-        let mut h = BiomeSearcher::from_horizon_points(&[]);
+        let mut h = BiomeSearcher::from_velors_points(&[]);
         assert_eq!(h.point_count(), 0);
         h.reset_previous();
         assert_eq!(h.point_count(), 0);
@@ -5107,7 +5107,7 @@ mod tests {
         let mut e = BiomeSearcher::from_points(&[]);
         e.on_cache_trim();
         assert_eq!(e.point_count(), 0);
-        let mut h = BiomeSearcher::from_horizon_points(&[]);
+        let mut h = BiomeSearcher::from_velors_points(&[]);
         h.on_cache_trim();
         assert_eq!(h.point_count(), 0);
     }
@@ -5213,8 +5213,8 @@ mod tests {
 
     #[test]
     #[should_panic(expected = "empty point list")]
-    fn empty_horizon_searcher_still_panics_after_reset() {
-        let mut s = BiomeSearcher::from_horizon_points(&[]);
+    fn empty_velors_searcher_still_panics_after_reset() {
+        let mut s = BiomeSearcher::from_velors_points(&[]);
         s.reset_previous();
         s.find_climate([0.0; 6]);
     }
@@ -5222,7 +5222,7 @@ mod tests {
     #[test]
     #[should_panic(
         expected = "biome points map to Bedrock ids within \
-                    Horizon index limits"
+                    Velors index limits"
     )]
     fn searcher_construction_panics_on_unmapped_id() {
         // Whole-list validation at construction: a valid
@@ -5245,36 +5245,36 @@ mod tests {
     #[should_panic(
         expected = "no Java biome name for Bedrock biome id 8"
     )]
-    fn searcher_construction_panics_on_unmapped_horizon_id() {
+    fn searcher_construction_panics_on_unmapped_velors_id() {
         // Same whole-list contract on the quantized path,
         // with its own message naming the offending id
         // (8 = BIOME_NETHER_WASTES, absent from the
         // overworld table by design).
-        let point = horizon_point(&ParameterPoint {
+        let point = velors_point(&ParameterPoint {
             spans: [Span::full(); 6],
             offset: 0.0,
             biome: BIOME_PLAINS,
         });
-        BiomeSearcher::from_horizon_points(&[
+        BiomeSearcher::from_velors_points(&[
             (point, BIOME_PLAINS),
             (point, BIOME_NETHER_WASTES),
         ]);
     }
 
     #[test]
-    fn cached_horizon_searcher_survives_construction_panic() {
+    fn cached_velors_searcher_survives_construction_panic() {
         // Regression: the cached constructor used to hold
         // the cache Mutex across construction, so this
         // unmapped-id panic poisoned it and every later
         // cached call -- valid lists included -- panicked
         // on `lock().unwrap()` for the process lifetime.
-        let point = horizon_point(&ParameterPoint {
+        let point = velors_point(&ParameterPoint {
             spans: [Span::full(); 6],
             offset: 0.0,
             biome: BIOME_PLAINS,
         });
         let bad = std::panic::catch_unwind(|| {
-            BiomeSearcher::from_horizon_points_cached(&[
+            BiomeSearcher::from_velors_points_cached(&[
                 (point, BIOME_PLAINS),
                 (point, BIOME_NETHER_WASTES),
             ])
@@ -5282,12 +5282,12 @@ mod tests {
         assert!(bad.is_err(), "unmapped id must still panic");
         // The cache still serves a valid list afterwards,
         // on both the miss and the hit path.
-        let mut first = BiomeSearcher::from_horizon_points_cached(&[
+        let mut first = BiomeSearcher::from_velors_points_cached(&[
             (point, BIOME_PLAINS),
         ]);
         assert_eq!(first.point_count(), 1);
         assert_eq!(first.find_climate([0.0; 6]), BIOME_PLAINS);
-        let mut second = BiomeSearcher::from_horizon_points_cached(&[
+        let mut second = BiomeSearcher::from_velors_points_cached(&[
             (point, BIOME_PLAINS),
         ]);
         assert_eq!(second.point_count(), 1);
@@ -5295,13 +5295,13 @@ mod tests {
     }
 
     #[test]
-    fn cached_horizon_searcher_hit_is_exact_and_shared() {
+    fn cached_velors_searcher_hit_is_exact_and_shared() {
         // Regression for the allocation-free hit path: the
         // prefilter hash must never decide sharing alone,
         // so the exact key comparison rejects a shifted
         // lane, offset, id, order and length, while an
         // identical list reuses the one leaked source.
-        let point = horizon_point(&ParameterPoint {
+        let point = velors_point(&ParameterPoint {
             spans: [
                 Span::point(0.4321),
                 Span::point(-0.4321),
@@ -5314,30 +5314,30 @@ mod tests {
             biome: BIOME_PLAINS,
         });
         let list = [(point, BIOME_PLAINS)];
-        let key = horizon_points_cache_key(&list);
-        assert!(horizon_points_key_matches(&key, &list));
+        let key = velors_points_cache_key(&list);
+        assert!(velors_points_key_matches(&key, &list));
         let mut shifted = point;
         shifted.coordinates[0].min += 1;
-        assert!(!horizon_points_key_matches(
+        assert!(!velors_points_key_matches(
             &key,
             &[(shifted, BIOME_PLAINS)]
         ));
         let mut reoffset = point;
         reoffset.offset += 1;
-        assert!(!horizon_points_key_matches(
+        assert!(!velors_points_key_matches(
             &key,
             &[(reoffset, BIOME_PLAINS)]
         ));
-        assert!(!horizon_points_key_matches(
+        assert!(!velors_points_key_matches(
             &key,
             &[(point, BIOME_DESERT)]
         ));
-        assert!(!horizon_points_key_matches(&key, &[]));
-        let pair_key = horizon_points_cache_key(&[
+        assert!(!velors_points_key_matches(&key, &[]));
+        let pair_key = velors_points_cache_key(&[
             (point, BIOME_PLAINS),
             (reoffset, BIOME_DESERT),
         ]);
-        assert!(!horizon_points_key_matches(
+        assert!(!velors_points_key_matches(
             &pair_key,
             &[(reoffset, BIOME_DESERT), (point, BIOME_PLAINS)]
         ));
@@ -5347,28 +5347,28 @@ mod tests {
         // (the cached constructor panics on it before any
         // cache lookup, as before).
         assert_eq!(
-            validated_horizon_points_hash(&list),
-            validated_horizon_points_hash(&list)
+            validated_velors_points_hash(&list),
+            validated_velors_points_hash(&list)
         );
-        assert!(validated_horizon_points_hash(&list).is_some());
+        assert!(validated_velors_points_hash(&list).is_some());
         let mut bad_offset = point;
         bad_offset.offset = 10_001;
         assert_eq!(
-            validated_horizon_points_hash(&[(bad_offset, BIOME_PLAINS)]),
+            validated_velors_points_hash(&[(bad_offset, BIOME_PLAINS)]),
             None
         );
         let mut inverted = point;
         inverted.coordinates[0].min =
             inverted.coordinates[0].max + 1;
         assert_eq!(
-            validated_horizon_points_hash(&[(inverted, BIOME_PLAINS)]),
+            validated_velors_points_hash(&[(inverted, BIOME_PLAINS)]),
             None
         );
         // Identical lists share the cached source; the
         // same point under another biome id does not.
-        let first = BiomeSearcher::from_horizon_points_cached(&list);
-        let second = BiomeSearcher::from_horizon_points_cached(&list);
-        let other = BiomeSearcher::from_horizon_points_cached(&[(
+        let first = BiomeSearcher::from_velors_points_cached(&list);
+        let second = BiomeSearcher::from_velors_points_cached(&list);
+        let other = BiomeSearcher::from_velors_points_cached(&[(
             point,
             BIOME_DESERT,
         )]);
@@ -5386,10 +5386,10 @@ mod tests {
     #[test]
     #[should_panic(
         expected = "biome points map to Bedrock ids within \
-                    Horizon index limits"
+                    Velors index limits"
     )]
     fn searcher_construction_panics_over_index_limit() {
-        // One past Horizon's 65,536-entry climate-index
+        // One past Velors's 65,536-entry climate-index
         // limit: construction fails instead of the old
         // local chunked searcher's silent acceptance.
         // (The exact-limit list is not built here: it
@@ -5409,24 +5409,24 @@ mod tests {
     #[test]
     #[should_panic(
         expected = "biome points map to Bedrock ids within \
-                    Horizon index limits"
+                    Velors index limits"
     )]
-    fn searcher_construction_panics_over_horizon_index_limit() {
+    fn searcher_construction_panics_over_velors_index_limit() {
         // The quantized path shares the same index limit
         // and the same construction-time failure.
-        let point = horizon_point(&ParameterPoint {
+        let point = velors_point(&ParameterPoint {
             spans: [Span::full(); 6],
             offset: 0.0,
             biome: BIOME_PLAINS,
         });
         let points = vec![(point, BIOME_PLAINS); 65_537];
-        BiomeSearcher::from_horizon_points(&points);
+        BiomeSearcher::from_velors_points(&points);
     }
 
     #[test]
     fn non_finite_hand_built_points_fitness_is_silently_competitive() {
         // Why `from_points` rejects these (next test):
-        // `fitness` is the pure Horizon delegation and
+        // `fitness` is the pure Velors delegation and
         // does not validate, and the vanilla quantization
         // cast turns non-finite hand-built values into
         // maximally competitive ones at a centre target
@@ -5512,9 +5512,9 @@ mod tests {
     }
 
     #[test]
-    fn horizon_points_outside_codec_range_panic_at_construction() {
+    fn velors_points_outside_codec_range_panic_at_construction() {
         // The quantized mirror of the non-finite local
-        // rejection above: `from_horizon_points` takes
+        // rejection above: `from_velors_points` takes
         // codec-decoded points (endpoints [-2, 2] ordered,
         // offset [0, 1]), so a hand-built point outside
         // that set must not bypass the codec's checks
@@ -5523,13 +5523,13 @@ mod tests {
         // `i64::MIN` span measures distance 0 from the
         // centre. Whole-list, at construction: a valid
         // point does not rescue a bad one.
-        let valid = horizon_point(&ParameterPoint {
+        let valid = velors_point(&ParameterPoint {
             spans: [Span::full(); 6],
             offset: 0.0,
             biome: BIOME_PLAINS,
         });
-        let mk = |min: i64, max: i64, offset: i64| HorizonParameterPoint {
-            coordinates: [HorizonParameter::new(min, max); 6],
+        let mk = |min: i64, max: i64, offset: i64| VelorsParameterPoint {
+            coordinates: [VelorsParameter::new(min, max); 6],
             offset,
         };
         for bad in [
@@ -5545,14 +5545,14 @@ mod tests {
             let points = [(valid, BIOME_PLAINS), (bad, BIOME_DESERT)];
             let result = std::panic::catch_unwind(
                 std::panic::AssertUnwindSafe(|| {
-                    BiomeSearcher::from_horizon_points(&points)
+                    BiomeSearcher::from_velors_points(&points)
                 }));
             assert!(result.is_err(), "accepted {bad:?}");
         }
         // The codec boundary itself is accepted and
         // searched exactly: endpoints at +-2, offset at
         // the codec maximum 1.
-        let mut edge = BiomeSearcher::from_horizon_points(&[(
+        let mut edge = BiomeSearcher::from_velors_points(&[(
             mk(-20_000, 20_000, 10_000),
             BIOME_PLAINS,
         )]);
@@ -5891,7 +5891,7 @@ mod tests {
         // `fitness` ignoring a nonzero seventh lane is
         // pinned below; the search itself must ignore it
         // too — winner, reported fitness/index, and the
-        // previous-result state left behind (Horizon
+        // previous-result state left behind (Velors
         // appends its own zero offset lane). Desert is
         // listed first, so a fresh temperature-0 tie
         // resolves to desert; priming plains makes the
@@ -5985,7 +5985,7 @@ mod tests {
     fn rejected_query_preserves_previous_result_tie_state() {
         // Contrast with the cave-`None` pin above: a
         // query rejected by the fitness-bound validation
-        // never reaches the Horizon searcher, so it must
+        // never reaches the Velors searcher, so it must
         // not replace the previous winner — a generation
         // walk that catches the panic (or a caller that
         // probes and retries) keeps its tie state, and
@@ -6089,8 +6089,8 @@ mod tests {
     }
 
     #[test]
-    fn horizon_fitness_and_quart_delegation() {
-        // Offset is matched against 0 (Horizon/vanilla), so a
+    fn velors_fitness_and_quart_delegation() {
+        // Offset is matched against 0 (Velors/vanilla), so a
         // hand-built nonzero seventh target lane changes nothing.
         let p = ParameterPoint {
             spans: [Span::full(); 6],
@@ -6102,7 +6102,7 @@ mod tests {
         t.0[6] = 9999;
         assert_eq!(fitness(&p, &t), 2500 * 2500);
         // Hand-built inverted spans keep the old local semantics
-        // (Horizon `Parameter::span` rejects them, so horizon_point
+        // (Velors `Parameter::span` rejects them, so velors_point
         // falls back to unvalidated `Parameter::new`): distance is
         // measured to the nearer endpoint as before.
         let inverted = ParameterPoint {
@@ -6120,8 +6120,8 @@ mod tests {
     }
 
     #[test]
-    fn quantize_saturates_like_horizon_and_java() {
-        // Horizon quantize is `(value * 10000.0) as i64`: NaN
+    fn quantize_saturates_like_velors_and_java() {
+        // Velors quantize is `(value * 10000.0) as i64`: NaN
         // becomes 0 and infinities saturate, matching Java's
         // `(long)` cast of the same float product.
         assert_eq!(quantize_coord(f32::NAN), 0);
@@ -6134,8 +6134,8 @@ mod tests {
     }
 
     #[test]
-    fn biome_builder_line_matches_horizon_debug_bands() {
-        // Same quantized target as Horizon's own climate::debug
+    fn biome_builder_line_matches_velors_debug_bands() {
+        // Same quantized target as Velors's own climate::debug
         // test: T band 2, H band 1, coast, E band 5, valley PV.
         let t = TargetPoint([1500, -2000, -1500, 5000, 0, 0, 0]);
         assert_eq!(biome_builder_line(&t),
@@ -6149,7 +6149,7 @@ mod tests {
     }
 
     #[test]
-    fn horizon_codec_points_search_exactly() {
+    fn velors_codec_points_search_exactly() {
         // Our own invented datapack-format point (gap doc Option
         // B: format/semantics, no vanilla preset data): scalar,
         // [min, max] and {min, max} interval forms, nonzero offset.
@@ -6167,14 +6167,14 @@ mod tests {
         assert_eq!(point.coordinates[AXIS_WEIRDNESS].max, 15000);
         // Searched in quantized form: inside every interval, the
         // only fitness is the offset squared.
-        let mut s = BiomeSearcher::from_horizon_points(&[
+        let mut s = BiomeSearcher::from_velors_points(&[
             (point, BIOME_MUSHROOM_FIELDS),
         ]);
         assert_eq!(s.point_count(), 1);
         let (biome, f, idx) =
             s.find(&TargetPoint::new([0.0, 0.25, -1.1, 0.0, 0.0, 0.0]));
         assert_eq!((biome, f, idx), (BIOME_MUSHROOM_FIELDS, 1000 * 1000, 0));
-        // Single-interval codec, and Horizon's bounds/order checks.
+        // Single-interval codec, and Velors's bounds/order checks.
         let span = parameter_span_from_json("[-0.45,-0.15]").unwrap();
         assert_eq!((span.min, span.max), (-4500, -1500));
         assert!(parameter_span_from_json("[0.5,-0.5]").is_err());
@@ -6188,13 +6188,13 @@ mod tests {
 
 
     #[test]
-    fn horizon_codec_wrapper_boundaries_and_signed_zero() {
+    fn velors_codec_wrapper_boundaries_and_signed_zero() {
         // Our own invented datapack-format values (format/
         // semantics only, no vanilla preset data). The
         // array form and coarse rejections are pinned in
-        // `horizon_codec_points_search_exactly`; this pins
+        // `velors_codec_points_search_exactly`; this pins
         // the scalar/object forms through the span wrapper,
-        // the inclusive bounds, and Horizon's `total_cmp`
+        // the inclusive bounds, and Velors's `total_cmp`
         // signed-zero behaviour the docs used to omit.
         let span = parameter_span_from_json("0.25").unwrap();
         assert_eq!((span.min, span.max), (2500, 2500));
@@ -6335,7 +6335,7 @@ mod tests {
         assert_eq!(ours.find_climate([0.0; 6]),
                    fresh.find_climate([0.0; 6]).unwrap());
         // Overworld delegation shape: same count as the direct
-        // source, inside Horizon's index limit, and the preset
+        // source, inside Velors's index limit, and the preset
         // gap stays labelled (generated points, offset 0.0
         // unverified) — no invented data. (The spawn target
         // below IS the transcribed one; that does not close
@@ -6365,7 +6365,7 @@ mod tests {
                        BIOME_PLAINS);
             assert_eq!(fixed_biome_at_quart(17, quart).unwrap(), 17);
         }
-        // Checkerboard scale 0 (Horizon shift = scale+2 = 2):
+        // Checkerboard scale 0 (Velors shift = scale+2 = 2):
         // cell = (qx>>2)+(qz>>2), index = cell rem_euclid len;
         // y is ignored, negatives wrap via rem_euclid.
         let ids = || vec![BIOME_DESERT, BIOME_PLAINS];
@@ -6403,7 +6403,7 @@ mod tests {
     fn live48_spawn_finder_vanilla_target_flipped() {
         // Group E flip: the transcribed vanilla target is
         // live, exactly (bit-for-bit), and the centre is
-        // Horizon's finder column for the seed.
+        // Velors's finder column for the seed.
         assert_eq!(
             crate::live48::spawn_finder::spawn_target_flip(
                 VANILLA_SPAWN_TARGET),
@@ -6429,7 +6429,7 @@ mod tests {
     #[test]
     fn spawn_search_centre_invalid_target_errors_not_origin_fallback() {
         // Inner-empty is not outer-empty: `Some(&[&[]])`
-        // reaches Horizon's search as one target point
+        // reaches Velors's search as one target point
         // with no intervals, fitness 0 at every column,
         // so the distance tie-break answers the origin.
         // (The `None` / `Some(&[])` no-target forms are
@@ -6504,7 +6504,7 @@ mod tests {
     }
 
     #[test]
-    fn nether_points_search_through_horizon_multi_noise() {
+    fn nether_points_search_through_velors_multi_noise() {
         // Exact published preset (temperature, humidity,
         // offset): soul sand valley (0, -0.5, 0), basalt
         // deltas (-0.5, 0, 0.175), warped forest
@@ -6590,7 +6590,7 @@ mod tests {
                    BIOME_NETHER_WASTES);
         assert_eq!(nether_biome_at_climate(-0.25, 0.0),
                    BIOME_NETHER_WASTES);
-        // Previous-result ties (Horizon ClimateSearch): the
+        // Previous-result ties (Velors ClimateSearch): the
         // wastes/crimson midpoint (0.2, 0) is equidistant, so
         // whichever biome won the previous query keeps it —
         // not first-in-list as in the old Euclidean loop.
@@ -6988,7 +6988,7 @@ mod tests {
         // so it exposes the previous-result state directly:
         // primed either way the primed biome holds the tie,
         // and after `reset_previous` the same query answers
-        // exactly as a fresh searcher (Horizon tree order),
+        // exactly as a fresh searcher (Velors tree order),
         // whichever biome that is. At least one priming
         // direction must differ from the fresh answer, or
         // the reset half of this pin would be vacuous.
@@ -7194,7 +7194,7 @@ mod tests {
         // on the sixth (one's max is the other's min) —
         // such a pair is exactly what one more merge pass
         // would collapse, changing the point count and
-        // Horizon's tree tie order without changing any
+        // Velors's tree tie order without changing any
         // fitness. (Depth is not a merge axis, and the
         // depth-0/depth-1 copies disagree on it, so they
         // are not mergeable by this definition either.)
@@ -7244,7 +7244,7 @@ mod tests {
         // deterministic pseudo-random targets
         // reaching past every span cap, so the comparison
         // also covers the out-of-box tradeoff region, not
-        // just cell interiors. Quantized Horizon fitness on
+        // just cell interiors. Quantized Velors fitness on
         // both sides, so this is exact, not approximate.
         let mut unmerged: Vec<ParameterPoint> = Vec::new();
         add_off_coast_biomes(&mut unmerged);
@@ -7322,16 +7322,16 @@ mod tests {
             merged.len()
         );
 
-        let horizon_entries = |pts: &[ParameterPoint]| {
+        let velors_entries = |pts: &[ParameterPoint]| {
             pts.iter()
-                .map(|p| (horizon_point(p), p.biome))
+                .map(|p| (velors_point(p), p.biome))
                 .collect::<Vec<_>>()
         };
-        let unmerged_entries = horizon_entries(&unmerged);
-        let merged_entries = horizon_entries(merged);
-        let per_biome_min = |entries: &[(HorizonParameterPoint, i32)],
+        let unmerged_entries = velors_entries(&unmerged);
+        let merged_entries = velors_entries(merged);
+        let per_biome_min = |entries: &[(VelorsParameterPoint, i32)],
                              climate: [f64; 6]| {
-            let target = horizon_target(&TargetPoint::new(climate));
+            let target = velors_target(&TargetPoint::new(climate));
             let mut minima: std::collections::BTreeMap<i32, i64> =
                 std::collections::BTreeMap::new();
             for (point, biome) in entries {
@@ -7382,7 +7382,7 @@ mod tests {
         // 0..=62, validated first at entry: the boundaries
         // 0 and 62 are accepted, just-outside and extreme
         // scales are InvalidCheckerboardScale naming the
-        // scale (Horizon's runtime would mask the shift
+        // scale (Velors's runtime would mask the shift
         // modulo 32 and silently sample instead). Within
         // range the shift is scale + 2, distance masked
         // modulo 32. Two ids: cell parity decides,

@@ -1,0 +1,45 @@
+[package]
+name = "velors-client-lib"
+version = "0.1.0"
+edition = "2024"
+license = "LGPL-3.0-or-later"
+description = "Bedrock adaptation shim for Velors's client library: re-exports of vendored crates plus the record types velors-gameplay names, no renderer"
+
+[dependencies]
+velors-assets = { path = "../velors-assets" }
+velors-client-core = { path = "../velors-client-core" }
+velors-command = { path = "../velors-command" }
+velors-core = { path = "../velors-core" }
+velors-engine-slots = { path = "../velors-engine-slots" }
+velors-items = { path = "../velors-items" }
+velors-mod-package = { path = "../velors-mod-package", default-features = false }
+velors-mod-runtime = { path = "../velors-mod-runtime" }
+velors-protocol = { path = "../velors-protocol" }
+velors-threads = { path = "../velors-threads" }
+velors-world = { path = "../velors-world" }
+mod_api = { package = "velors-mod-vocab", path = "../velors-mod-vocab" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1.0.151", features = ["raw_value"] }
+log = "0.4"
+flate2 = "1"
+
+[features]
+default = []
+# Vendored-only surfaces (save item slot-list re-export,
+# boat save body) public only for demoted-body tests.
+test-support = ["velors-items/test-support"]
+audio = []
+controllers = []
+rng-trace = ["velors-core/rng-trace"]
+test-payload-probe = []
+test-publication-scope = []
+test-residency-observer = []
+test-account-status = []
+tracker-send-bench = []
+windows-mimalloc = []
+windows-segment-heap = []
+
+[dev-dependencies]
+# Own tests see the cfg(test) save re-export; velors-items makes
+# the slot-list pair public only under this feature.
+velors-items = { path = "../velors-items", features = ["test-support"] }

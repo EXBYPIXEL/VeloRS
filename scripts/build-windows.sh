@@ -1,5 +1,5 @@
 #!/bin/bash
-# Cross-compile bedrock-horizon Windows .exe.
+# Cross-compile velors Windows .exe.
 # Linker preference: gcc-mingw-w64-x86-64, else a generated zig-cc
 # wrapper around tools/zig/zig (the old repo's dist/zig-cc.sh pointed
 # at the old tree and does not exist here — regenerate it locally).
@@ -37,10 +37,10 @@ fi
 # One-slot gate: queue behind any build already running, cap -j2.
 . scripts/build-slot.sh
 bh_acquire_build_slot "build-windows"
-cargo build -j"$BH_JOBS" --release --bin bedrock-horizon --target x86_64-pc-windows-gnu
+cargo build -j"$BH_JOBS" --release --bin velors --target x86_64-pc-windows-gnu
 mkdir -p dist
-cp target/x86_64-pc-windows-gnu/release/bedrock-horizon.exe dist/bedrock-horizon.exe
-cmp target/x86_64-pc-windows-gnu/release/bedrock-horizon.exe dist/bedrock-horizon.exe
-ls -la dist/bedrock-horizon.exe
-sha256sum dist/bedrock-horizon.exe
+cp target/x86_64-pc-windows-gnu/release/velors.exe dist/velors.exe
+cmp target/x86_64-pc-windows-gnu/release/velors.exe dist/velors.exe
+ls -la dist/velors.exe
+sha256sum dist/velors.exe
 bash scripts/verify-dist.sh --require windows

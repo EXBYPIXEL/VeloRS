@@ -19,21 +19,21 @@
 #                 exit 2, no cargo started): neither the BH_JOBS
 #                 clamp nor CARGO_BUILD_JOBS overrides an explicit
 #                 -j, so warn-and-exec would defeat the cap.
-#   BH_BUILD_LOCK lock file, default /tmp/bedrock-horizon-build.lock
+#   BH_BUILD_LOCK lock file, default /tmp/velors-build.lock
 #                 (machine-global on purpose: separate checkouts /
 #                 target dirs still share the same CPU)
 #   BH_BUILD_WAIT seconds to queue for the slot, default 7200;
 #                 0 = wait forever. On timeout exits 75
 #                 (EX_TEMPFAIL) naming the current holder.
-#   BH_NO_HORIZON_GAMEPLAY
+#   BH_NO_VELORS_GAMEPLAY
 #                 NOT a build-slot knob: read by root build.rs,
-#                 which turns --cfg bedrock_horizon_gameplay ON
+#                 which turns --cfg velors_gameplay ON
 #                 by default in every build of the root package
 #                 (lib/bin/tests/Android cdylib). Every script
 #                 here builds that package with cargo, so Linux/
 #                 Windows/APK/candidate all inherit the cfg
 #                 from build.rs; scripts must not set or clear
-#                 it themselves. BH_NO_HORIZON_GAMEPLAY=1 is the
+#                 it themselves. BH_NO_VELORS_GAMEPLAY=1 is the
 #                 documented opt-out (bisect/fallback only) and
 #                 passes through the environment untouched; the
 #                 slot holder prints which mode is in effect.
@@ -100,17 +100,17 @@ bh_acquire_build_slot() { # label
     echo "== build slot: inherited from parent (${BH_BUILD_SLOT_LABEL:-?}), -j$BH_JOBS"
     return 0
   fi
-  # Report (never change) the Horizon gameplay cfg mode build.rs
+  # Report (never change) the Velors gameplay cfg mode build.rs
   # will apply, mirroring its opt-out values exactly, so a build
   # log proves whether the default-ON cfg or the fallback was
   # built. Printed once by the slot holder; children inherit.
-  case "$(printf '%s' "${BH_NO_HORIZON_GAMEPLAY:-}" | tr '[:upper:]' '[:lower:]')" in
+  case "$(printf '%s' "${BH_NO_VELORS_GAMEPLAY:-}" | tr '[:upper:]' '[:lower:]')" in
     1|true|yes|on)
-      echo "== horizon gameplay cfg: OFF (BH_NO_HORIZON_GAMEPLAY=${BH_NO_HORIZON_GAMEPLAY} opt-out; Bedrock fallback adapters, NOT the default build)" ;;
+      echo "== velors gameplay cfg: OFF (BH_NO_VELORS_GAMEPLAY=${BH_NO_VELORS_GAMEPLAY} opt-out; Bedrock fallback adapters, NOT the default build)" ;;
     *)
-      echo "== horizon gameplay cfg: ON by default (build.rs; opt out with BH_NO_HORIZON_GAMEPLAY=1)" ;;
+      echo "== velors gameplay cfg: ON by default (build.rs; opt out with BH_NO_VELORS_GAMEPLAY=1)" ;;
   esac
-  local lock="${BH_BUILD_LOCK:-/tmp/bedrock-horizon-build.lock}"
+  local lock="${BH_BUILD_LOCK:-/tmp/velors-build.lock}"
   local wait_s="${BH_BUILD_WAIT:-7200}"
   case "$wait_s" in
     ''|*[!0-9]*)

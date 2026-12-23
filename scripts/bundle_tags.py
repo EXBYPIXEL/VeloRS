@@ -121,7 +121,7 @@ def validate(maps, bundle_dir):
         if name not in maps["block_tags"]:
             problems.append(f"missing required block tag {name} "
                             f"(GeneratorData::load tag_set hard-errors)")
-    # FluidKind::ALL (crates/horizon-world/src/fluid.rs): the exact set
+    # FluidKind::ALL (crates/velors-world/src/fluid.rs): the exact set
     # GeneratorData::load checks fluid tag entries against.
     known = {"fluid_tags": {"minecraft:empty", "minecraft:water",
                             "minecraft:flowing_water", "minecraft:lava",

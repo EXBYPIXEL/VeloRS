@@ -1,8 +1,8 @@
 //! live48 lane: resident feature region (`TerrainRegion` +
 //! `TerrainFeatureAccess`) — Bedrock-side wrapper over the vendored
-//! Horizon code, read not copied.
+//! Velors code, read not copied.
 //!
-//! Vendored source: `crates/horizon-world/src/worldgen/
+//! Vendored source: `crates/velors-world/src/worldgen/
 //! feature_region.rs` (830 lines at last count; counts drift). It owns a
 //! set of resident pre-light `TerrainChunk`s (sorted by chunk x then
 //! z, grid/sparse index, 1..=4096 chunks, one shared registry /
@@ -24,7 +24,7 @@
 //! effects, exactly as the vendored header states.
 //!
 //! What this file adds: no re-exports (callers name vendored types
-//! through `horizon_world` directly), a
+//! through `velors_world` directly), a
 //! thin `FeatureRegion` newtype whose constructors/accessors delegate
 //! 1:1 (no reimplemented indexing, heightmap, tick or tag logic), a
 //! `PlacementContext` impl delegating exactly the methods
@@ -41,11 +41,11 @@
 //!
 //! - `run_bounded_cell_region` has a production caller:
 //!   `run_cell_feature` in `src/features.rs` (behind the
-//!   ore / scattered-ore / replace-blob bodies). Horizon's
+//!   ore / scattered-ore / replace-blob bodies). Velors's
 //!   feature bodies run over resident `TerrainChunk`s in the
 //!   synthetic air/stone registry those bodies already decode
 //!   against; recorded writes are the output the caller
-//!   stamps. The local `HorizonCellWorld` duplicate this
+//!   stamps. The local `VelorsCellWorld` duplicate this
 //!   replaced is deleted. The body runs over
 //!   `RecordedFeatureWorld`, which intercepts every write
 //!   path (`set_block`, `set_section_block` — the path
@@ -89,7 +89,7 @@
 //! `RuntimeIdTable::build` extracts both directions from
 //! data already in the tree (the Bedrock registry in
 //! `data/block_registry.txt` via `crate::registry`, whose
-//! strict Bedrock<->Horizon state translator is the single
+//! strict Bedrock<->Velors state translator is the single
 //! owner) against whatever Java [`BlockRegistry`] the
 //! caller supplies, with coverage/loss counted, never
 //! fabricated. The table is bound to that registry by a
@@ -101,7 +101,7 @@
 //! paired with the wrong table. Exact remaining blocker
 //! (integrator-owned shared files, not this lane): the
 //! vanilla bundle is now fetched locally (`worldgen-bundle/`,
-//! `horizon-resources/facts.json`, `.local-bundle/` on disk,
+//! `velors-resources/facts.json`, `.local-bundle/` on disk,
 //! 2026-12-18; all gitignored fetch-at-install, never
 //! redistributed), but no production code builds a real
 //! Java registry from it to build that table against (only
@@ -117,7 +117,7 @@
 //! count this file as that wiring, and no PASS/vanilla
 //! claim is made here.
 //!
-//! Duplicate status: `HorizonVegWorld` (`src/features.rs:3560`,
+//! Duplicate status: `VelorsVegWorld` (`src/features.rs:3560`,
 //! live callers `:6126`, `:6285`; lines drift) still duplicates the
 //! region's query surface for vegetation/fungus placement
 //! against a synthetic registry and is NOT deletable today
@@ -190,10 +190,10 @@
 //! )?;
 //! ```
 
-use horizon_core::position::ChunkPos;
+use velors_core::position::ChunkPos;
 #[cfg(test)]
-use horizon_core::position::BlockPos;
-use horizon_world::{
+use velors_core::position::BlockPos;
+use velors_world::{
     heightmap::HeightmapType,
     registry::{BlockRegistry, BlockStateId},
     worldgen::{
@@ -205,7 +205,7 @@ use horizon_world::{
     },
 };
 #[cfg(test)]
-use horizon_world::{
+use velors_world::{
     tick_data::TickKind,
     worldgen::{
         biome_chunk::BiomeRegion,
@@ -305,7 +305,7 @@ impl<'r, B: TerrainBlockStates> FeatureRegion<'r, B> {
     fn schedule_tick(
         &mut self,
         kind: TickKind,
-        tick: horizon_core::ticks::ScheduledTick,
+        tick: velors_core::ticks::ScheduledTick,
     ) -> Result<bool, RegionError> {
         self.inner.schedule_tick(kind, tick)
     }
@@ -415,7 +415,7 @@ impl<'r, B: TerrainBlockStates> FeatureRegion<'r, B> {
         TerrainFeatureAccess::new(&mut self.inner, write)
     }
 
-    /// As [`access`](Self::access), with the horizontal write radius
+    /// As [`access`](Self::access), with the velorstal write radius
     /// around `center` applied before the write closure runs
     /// (vanilla decoration: radius 1 over the 3x3 neighbourhood).
     #[cfg(test)]
@@ -486,13 +486,13 @@ impl<B: TerrainBlockStates> std::ops::DerefMut for FeatureRegion<'_, B> {
 /// wrapper and through the vendored type.
 #[cfg(test)]
 impl<B: TerrainBlockStates> PlacementContext for FeatureRegion<'_, B> {
-    fn block_registry(&self) -> Option<&horizon_world::registry::BlockRegistry> {
+    fn block_registry(&self) -> Option<&velors_world::registry::BlockRegistry> {
         self.inner.block_registry()
     }
     fn fluid_state(
         &mut self,
         position: [i32; 3],
-    ) -> Result<horizon_world::fluid::FluidState, PlacementQueryError> {
+    ) -> Result<velors_world::fluid::FluidState, PlacementQueryError> {
         self.inner.fluid_state(position)
     }
     fn water_at(&mut self, position: [i32; 3]) -> Result<bool, PlacementQueryError> {
@@ -516,7 +516,7 @@ impl<B: TerrainBlockStates> PlacementContext for FeatureRegion<'_, B> {
     fn schedule_fluid_tick(
         &mut self,
         position: [i32; 3],
-        fluid: horizon_world::fluid::FluidKind,
+        fluid: velors_world::fluid::FluidKind,
         delay: i32,
     ) -> Result<(), PlacementQueryError> {
         self.inner.schedule_fluid_tick(position, fluid, delay)
@@ -1465,7 +1465,7 @@ pub(crate) struct RecordedFeatureEffects {
     // of dropping them silently; the integrator stamps
     // through the slices in call order).
     block_ticks: Vec<([i32; 3], BlockStateId, i32)>,
-    fluid_ticks: Vec<([i32; 3], horizon_world::fluid::FluidKind, i32)>,
+    fluid_ticks: Vec<([i32; 3], velors_world::fluid::FluidKind, i32)>,
     postprocessing: Vec<[i32; 3]>,
 }
 
@@ -1501,7 +1501,7 @@ impl RecordedFeatureEffects {
     /// call order, duplicates included.
     pub(crate) fn fluid_ticks(
         &self,
-    ) -> &[([i32; 3], horizon_world::fluid::FluidKind, i32)] {
+    ) -> &[([i32; 3], velors_world::fluid::FluidKind, i32)] {
         &self.fluid_ticks
     }
 
@@ -1574,7 +1574,7 @@ impl<B: TerrainBlockStates> PlacementContext for RecordedFeatureWorld<'_, '_, B>
     fn fluid_state(
         &mut self,
         position: [i32; 3],
-    ) -> Result<horizon_world::fluid::FluidState, PlacementQueryError> {
+    ) -> Result<velors_world::fluid::FluidState, PlacementQueryError> {
         self.inner.fluid_state(position)
     }
     fn ensure_can_write(
@@ -1630,7 +1630,7 @@ impl<B: TerrainBlockStates> PlacementContext for RecordedFeatureWorld<'_, '_, B>
     fn schedule_fluid_tick(
         &mut self,
         position: [i32; 3],
-        fluid: horizon_world::fluid::FluidKind,
+        fluid: velors_world::fluid::FluidKind,
         delay: i32,
     ) -> Result<(), PlacementQueryError> {
         self.inner.schedule_fluid_tick(position, fluid, delay)?;
@@ -1803,7 +1803,7 @@ struct RuntimeIdCoverage {
 ///   `crate::registry` (extracted from
 ///   `data/block_registry.txt`, PocketMine BedrockData
 ///   1.21.50) is translated by that module's strict
-///   `bedrock_runtime_to_horizon` owner and resolved in the
+///   `bedrock_runtime_to_velors` owner and resolved in the
 ///   supplied Java registry via `BlockRegistry::resolve`,
 ///   which fills Java-only properties from the registry's own
 ///   default state and rejects unknown properties / invalid
@@ -1813,7 +1813,7 @@ struct RuntimeIdCoverage {
 ///   `None`, so [`import_chunk`] aborts hard instead of
 ///   substituting air.
 /// - Reverse: every state of the supplied Java registry is
-///   translated by the strict `horizon_block_state_to_bedrock`
+///   translated by the strict `velors_block_state_to_bedrock`
 ///   owner; states it refuses (Java-only blocks/properties)
 ///   stay `None`, so [`export_chunk`] aborts hard instead of
 ///   dropping a feature write. States the owner collapses
@@ -1918,15 +1918,15 @@ impl RuntimeIdTable {
             };
             for &runtime in &def.hashes {
                 let mapped = bedrock
-                    .bedrock_runtime_to_horizon(runtime)
-                    .and_then(|horizon| {
+                    .bedrock_runtime_to_velors(runtime)
+                    .and_then(|velors| {
                         let mut properties =
-                            horizon_world::block_state_properties::BlockProperties::new();
-                        for (key, value) in horizon.props {
+                            velors_world::block_state_properties::BlockProperties::new();
+                        for (key, value) in velors.props {
                             properties.insert(key, value);
                         }
-                        java.resolve(&horizon_world::chunk::BlockState {
-                            name: horizon.name,
+                        java.resolve(&velors_world::chunk::BlockState {
+                            name: velors.name,
                             properties,
                         })
                         .ok()
@@ -1961,7 +1961,7 @@ impl RuntimeIdTable {
             std::collections::BTreeSet::new();
         for index in 0..java.len() {
             let runtime = java.state(BlockStateId(index as u32)).and_then(|state| {
-                let horizon = crate::registry::HorizonBlockState {
+                let velors = crate::registry::VelorsBlockState {
                     name: state.name.clone(),
                     props: state
                         .properties
@@ -1970,7 +1970,7 @@ impl RuntimeIdTable {
                         .collect(),
                 };
                 bedrock
-                    .horizon_block_state_to_bedrock(&horizon)
+                    .velors_block_state_to_bedrock(&velors)
                     .map(|bedrock_state| bedrock_state.runtime_id)
             });
             if runtime.is_some() {
@@ -2172,8 +2172,8 @@ where
 #[cfg(all(test, feature = "g3-tests"))]
 mod tests {
     use super::*;
-    use horizon_core::nbt::Tag;
-    use horizon_world::{
+    use velors_core::nbt::Tag;
+    use velors_world::{
         heightmap::HeightmapState,
         registry::BlockRegistry,
         worldgen::feature::FeatureWorld,
@@ -2187,7 +2187,7 @@ mod tests {
     fn registry() -> BlockRegistry {
         let state = |id: &str| Tag::compound([("id", Tag::String(id.into()))]);
         BlockRegistry::from_nbt(&Tag::compound([
-            ("DataVersion", Tag::Int(horizon_world::DATA_VERSION)),
+            ("DataVersion", Tag::Int(velors_world::DATA_VERSION)),
             (
                 "states",
                 Tag::List(vec![
@@ -3185,7 +3185,7 @@ mod tests {
             .map(|(index, id)| (*id, Tag::Int(index as i32)))
             .collect();
         BlockRegistry::from_nbt(&Tag::compound([
-            ("DataVersion", Tag::Int(horizon_world::DATA_VERSION)),
+            ("DataVersion", Tag::Int(velors_world::DATA_VERSION)),
             (
                 "states",
                 Tag::List(ids.iter().map(|id| state(id)).collect()),
@@ -3350,7 +3350,7 @@ mod tests {
             ]));
         }
         BlockRegistry::from_nbt(&Tag::compound([
-            ("DataVersion", Tag::Int(horizon_world::DATA_VERSION)),
+            ("DataVersion", Tag::Int(velors_world::DATA_VERSION)),
             ("states", Tag::List(states)),
             (
                 "defaults",
@@ -3598,7 +3598,7 @@ mod tests {
                 world
                     .schedule_fluid_tick(
                         [2, 5, 1],
-                        horizon_world::fluid::FluidKind::Water,
+                        velors_world::fluid::FluidKind::Water,
                         3,
                     )
                     .map_err(|_| RegionError::InvalidChunks)?;
@@ -3612,7 +3612,7 @@ mod tests {
                 assert!(world
                     .schedule_fluid_tick(
                         [64, 5, 1],
-                        horizon_world::fluid::FluidKind::Water,
+                        velors_world::fluid::FluidKind::Water,
                         1,
                     )
                     .is_err());
@@ -3631,7 +3631,7 @@ mod tests {
                 block_ticks: vec![([1, 5, 1], STONE, 7)],
                 fluid_ticks: vec![(
                     [2, 5, 1],
-                    horizon_world::fluid::FluidKind::Water,
+                    velors_world::fluid::FluidKind::Water,
                     3
                 )],
                 postprocessing: vec![[3, 5, 1], [3, 5, 1]],
@@ -3649,7 +3649,7 @@ mod tests {
             effects.fluid_ticks(),
             &[(
                 [2, 5, 1],
-                horizon_world::fluid::FluidKind::Water,
+                velors_world::fluid::FluidKind::Water,
                 3
             )][..]
         );

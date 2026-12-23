@@ -1,4 +1,4 @@
-name: bedrock-horizon CI
+name: velors CI
 
 on:
   push:
@@ -46,7 +46,7 @@ jobs:
         with:
           go-version: "1.23"
           cache-dependency-path: tools/gophertest/go.sum
-      - run: cargo build -j2 --release --bin bedrock-horizon
+      - run: cargo build -j2 --release --bin velors
       - name: build gophertest harness
         working-directory: tools/gophertest
         run: go build -o gophertest .
@@ -59,7 +59,7 @@ jobs:
           # was verified on this seed; random seed could spawn in
           # water and make fall-damage legitimately not apply.
           VELORS_DATA_DIR="$DATA" VELORS_SEED=-1166428025966243623 \
-            ./target/release/bedrock-horizon 19199 > "$DATA/server.log" 2>&1 &
+            ./target/release/velors 19199 > "$DATA/server.log" 2>&1 &
           SERVER_PID=$!
           trap 'kill $SERVER_PID || true; tail -n 50 "$DATA/server.log" || true' EXIT
           sleep 5
@@ -82,8 +82,8 @@ jobs:
       - run: bash scripts/verify-dist.sh --require linux
       - uses: actions/upload-artifact@v4
         with:
-          name: bedrock-horizon-linux-x86_64
-          path: dist/bedrock-horizon-linux-x86_64
+          name: velors-linux-x86_64
+          path: dist/velors-linux-x86_64
           if-no-files-found: error
 
   build-windows:
@@ -100,8 +100,8 @@ jobs:
       - run: bash scripts/verify-dist.sh --require windows
       - uses: actions/upload-artifact@v4
         with:
-          name: bedrock-horizon-windows-x86_64
-          path: dist/bedrock-horizon.exe
+          name: velors-windows-x86_64
+          path: dist/velors.exe
           if-no-files-found: error
 
   build-android:
@@ -130,6 +130,6 @@ jobs:
       - run: bash scripts/verify-dist.sh --require apk
       - uses: actions/upload-artifact@v4
         with:
-          name: bedrock-horizon-android-apk
-          path: dist/bedrock-horizon.apk
+          name: velors-android-apk
+          path: dist/velors.apk
           if-no-files-found: error

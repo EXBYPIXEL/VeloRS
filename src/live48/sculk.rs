@@ -14,10 +14,10 @@
 //! WIRED (step/swim/place/break/shoot/eat/drink/explosion,
 //! chunk seeding, calibrated back signal, catalyst death
 //! charge on SpawnXp, blame sharing, warning persistence
-//! via player-save extra, try_attach_horizon in Game::new
-//! gated on BH_HORIZON_RESOURCES -- integrator wave
+//! via player-save extra, try_attach_velors in Game::new
+//! gated on BH_VELORS_RESOURCES -- integrator wave
 //! 2026-12-16). Contract CURRENT all-true; native spread
-//! still needs prepared Horizon resources at runtime, and
+//! still needs prepared Velors resources at runtime, and
 //! phone sculk behaviour is NOT proven.
 //! Mount: `src/live48/mod.rs` `pub mod sculk;`, `src/lib.rs`
 //! `pub mod live48;`. Production callers (grep anchors,
@@ -33,7 +33,7 @@
 //!   [`resonate_event`]; per-actor [`ShriekerWarning`] map +
 //!   `activate`; engine-owned [`CatalystState`] +
 //!   [`nearest_catalyst`] / [`is_catalyst`], attached-mode
-//!   [`update_cursors_horizon`] through `with_level`;
+//!   [`update_cursors_velors`] through `with_level`;
 //!   `VibrationSource::frequency` reads
 //!   [`vibration_frequency`]; phase translation rows use
 //!   [`is_sensor`] / [`SensorPhase`].
@@ -52,7 +52,7 @@
 //!   constructs that warning field, never activates it
 //!   (engine map is the live ladder).
 //! Dead surface demoted test-only (g5/core): every
-//! `*_horizon` door except `update_cursors_horizon`
+//! `*_velors` door except `update_cursors_velors`
 //! (production in block_tick), vein-bit helpers,
 //! [`SculkEmission`] / [`plan_emission_events`].
 //! [`calibrated_back_pos`] is now adopted by the server
@@ -71,8 +71,8 @@
 //!    SpawnXp (XP suppressed on charge), blame sharing
 //!    on counted shrieks (players within 16), warning
 //!    persistence in player-save extra, and
-//!    `try_attach_horizon` in Game::new when
-//!    BH_HORIZON_RESOURCES is set (shared bridge to
+//!    `try_attach_velors` in Game::new when
+//!    BH_VELORS_RESOURCES is set (shared bridge to
 //!    redstone; absent resources stay native, logged).
 //! [`SculkBridgeContract::CURRENT`] =
 //! {true,true,true,true}, `is_live()==true` (code legs;
@@ -80,7 +80,7 @@
 //!
 //! # Vendored source read (not copied)
 //!
-//! - `crates/horizon-world/src/level/sculk.rs` (899 lines):
+//! - `crates/velors-world/src/level/sculk.rs` (899 lines):
 //!   constants SENSOR_ACTIVE_TICKS=30, CALIBRATED_ACTIVE_TICKS=10,
 //!   SENSOR_COOLDOWN_TICKS=10, SHRIEKING_TICKS=90, PULSE_TICKS=8;
 //!   `ChargeCursor`, `SculkSpreader` (add_cursors: <=1000-charge
@@ -90,7 +90,7 @@
 //!   calibrated_back_signal, sculk_catalyst_bloom,
 //!   sculk_shrieker_shriek, sculk_update_cursors (tick halves
 //!   stay inside `Sim`, pub(crate)).
-//! - `crates/horizon-world/src/worldgen/sculk.rs` (727 lines):
+//! - `crates/velors-world/src/worldgen/sculk.rs` (727 lines):
 //!   `SculkPatchFeature`, fields private, decode/place
 //!   pub(crate); reachable only via the vendored feature graph
 //!   (`"minecraft:sculk_patch"`). Nothing wrapped/faked for it.
@@ -99,7 +99,7 @@
 //!
 //! 1. Re-exports of vendored types/constants (one name for
 //!    Bedrock callers).
-//! 2. Thin `*_horizon` delegations to the real `Behaviours`
+//! 2. Thin `*_velors` delegations to the real `Behaviours`
 //!    doors (same arg order, Pos -> BlockPos only).
 //! 3. Bedrock-side state with no vendored door: vibration
 //!    frequency table (1.21.50, incl. block_change=11,
@@ -177,14 +177,14 @@
 //!    on `Some`), blame sharing for players within 16
 //!    after a counted shriek, warning persistence
 //!    (`shrieker_warning`/`set_shrieker_warning`), and
-//!    `try_attach_horizon` in `Game::new` for vendored
+//!    `try_attach_velors` in `Game::new` for vendored
 //!    cursor spread. Effect arms + peaceful already landed
 //!    (header); nothing else is owed from this file.
 //! Until then nobody may claim sculk gameplay is live,
 //! however complete the engine scan is.
 
-use horizon_core::{geometry::Direction, position::BlockPos};
-use horizon_world::level::{Behaviours, LevelAccess, Ticks};
+use velors_core::{geometry::Direction, position::BlockPos};
+use velors_world::level::{Behaviours, LevelAccess, Ticks};
 
 use crate::block_tick::{BlockView, Pos};
 
@@ -195,8 +195,8 @@ use crate::block_tick::{BlockView, Pos};
 /// converted via `to_vibration_emission`).
 pub use crate::block_tick::{VibrationEmission, VibrationSource};
 
-pub use horizon_core::geometry::Direction as SculkDirection;
-pub use horizon_world::level::sculk::{
+pub use velors_core::geometry::Direction as SculkDirection;
+pub use velors_world::level::sculk::{
     pack_faces, unpack_faces, ChargeCursor, SculkSpreader, CALIBRATED_ACTIVE_TICKS,
     PULSE_TICKS, SENSOR_ACTIVE_TICKS, SENSOR_COOLDOWN_TICKS, SHRIEKING_TICKS,
 };
@@ -205,25 +205,25 @@ pub use horizon_world::level::sculk::{
 // Vendored Behaviours doors (real delegation; see blocked note above)
 // ---------------------------------------------------------------------------
 
-fn horizon_pos(pos: Pos) -> BlockPos {
+fn velors_pos(pos: Pos) -> BlockPos {
     BlockPos::new(pos.0, pos.1, pos.2)
 }
 
 /// Vendored `Behaviours::sculk_sensor_can_activate` for a Java
 /// state id (sensor phase is inactive).
 #[cfg(all(test, any(feature = "g5-tests", feature = "core-tests")))]
-pub fn sensor_can_activate_horizon(
+pub fn sensor_can_activate_velors(
     behaviours: &Behaviours,
-    state: horizon_world::registry::BlockStateId,
+    state: velors_world::registry::BlockStateId,
 ) -> bool {
     behaviours.sculk_sensor_can_activate(state)
 }
 
 /// Vendored `Behaviours::sculk_sensor_active` for a Java state id.
 #[cfg(all(test, any(feature = "g5-tests", feature = "core-tests")))]
-pub fn sensor_active_horizon(
+pub fn sensor_active_velors(
     behaviours: &Behaviours,
-    state: horizon_world::registry::BlockStateId,
+    state: velors_world::registry::BlockStateId,
 ) -> bool {
     behaviours.sculk_sensor_active(state)
 }
@@ -232,9 +232,9 @@ pub fn sensor_active_horizon(
 /// power set, deactivation scheduled after `active_ticks`
 /// (`None` = vendored default: 30, calibrated 10; `Some` is
 /// clamped 1..=200 by vendored code). Caller still owes the
-/// tendril/resonance events and [`sensor_click_horizon`].
+/// tendril/resonance events and [`sensor_click_velors`].
 #[cfg(all(test, any(feature = "g5-tests", feature = "core-tests")))]
-pub fn sensor_activate_horizon<L: LevelAccess + ?Sized>(
+pub fn sensor_activate_velors<L: LevelAccess + ?Sized>(
     behaviours: &Behaviours,
     level: &mut L,
     ticks: &mut Ticks,
@@ -242,46 +242,46 @@ pub fn sensor_activate_horizon<L: LevelAccess + ?Sized>(
     power: i32,
     active_ticks: Option<i32>,
 ) {
-    behaviours.sculk_sensor_activate(level, ticks, horizon_pos(pos), power, active_ticks);
+    behaviours.sculk_sensor_activate(level, ticks, velors_pos(pos), power, active_ticks);
 }
 
 /// Vendored `Behaviours::sculk_sensor_click` (no sound when
 /// waterlogged).
 #[cfg(all(test, any(feature = "g5-tests", feature = "core-tests")))]
-pub fn sensor_click_horizon<L: LevelAccess + ?Sized>(
+pub fn sensor_click_velors<L: LevelAccess + ?Sized>(
     behaviours: &Behaviours,
     level: &mut L,
     ticks: &mut Ticks,
     pos: Pos,
 ) {
-    behaviours.sculk_sensor_click(level, ticks, horizon_pos(pos));
+    behaviours.sculk_sensor_click(level, ticks, velors_pos(pos));
 }
 
 /// Vendored `Behaviours::calibrated_back_signal`: redstone signal
 /// entering the calibrated sensor's back face (its frequency
 /// filter input).
 #[cfg(all(test, any(feature = "g5-tests", feature = "core-tests")))]
-pub fn calibrated_back_signal_horizon<L: LevelAccess + ?Sized>(
+pub fn calibrated_back_signal_velors<L: LevelAccess + ?Sized>(
     behaviours: &Behaviours,
     level: &mut L,
     ticks: &mut Ticks,
     pos: Pos,
 ) -> i32 {
-    behaviours.calibrated_back_signal(level, ticks, horizon_pos(pos))
+    behaviours.calibrated_back_signal(level, ticks, velors_pos(pos))
 }
 
 /// Vendored `Behaviours::sculk_catalyst_bloom` block half: bloom
 /// state on, reset scheduled after `bloom_ticks` (`None` =
 /// vendored `PULSE_TICKS`=8). No-op unless the cell is a catalyst.
 #[cfg(all(test, any(feature = "g5-tests", feature = "core-tests")))]
-pub fn catalyst_bloom_horizon<L: LevelAccess + ?Sized>(
+pub fn catalyst_bloom_velors<L: LevelAccess + ?Sized>(
     behaviours: &Behaviours,
     level: &mut L,
     ticks: &mut Ticks,
     pos: Pos,
     bloom_ticks: Option<i32>,
 ) {
-    behaviours.sculk_catalyst_bloom(level, ticks, horizon_pos(pos), bloom_ticks);
+    behaviours.sculk_catalyst_bloom(level, ticks, velors_pos(pos), bloom_ticks);
 }
 
 /// Vendored `Behaviours::sculk_shrieker_shriek` block half:
@@ -290,20 +290,20 @@ pub fn catalyst_bloom_horizon<L: LevelAccess + ?Sized>(
 /// cell is a shrieker. Warning level/Darkness/warden are
 /// Bedrock-side: [`ShriekerWarning`].
 #[cfg(all(test, any(feature = "g5-tests", feature = "core-tests")))]
-pub fn shrieker_shriek_horizon<L: LevelAccess + ?Sized>(
+pub fn shrieker_shriek_velors<L: LevelAccess + ?Sized>(
     behaviours: &Behaviours,
     level: &mut L,
     ticks: &mut Ticks,
     pos: Pos,
     shriek_ticks: Option<i32>,
 ) {
-    behaviours.sculk_shrieker_shriek(level, ticks, horizon_pos(pos), shriek_ticks);
+    behaviours.sculk_shrieker_shriek(level, ticks, velors_pos(pos), shriek_ticks);
 }
 
 /// Vendored `Behaviours::sculk_update_cursors`: one spreader tick
 /// for the catalyst at `origin` (vein spread, sculk conversion,
 /// growth, decay, cursor merge — all vendored).
-pub fn update_cursors_horizon<L: LevelAccess + ?Sized>(
+pub fn update_cursors_velors<L: LevelAccess + ?Sized>(
     behaviours: &Behaviours,
     level: &mut L,
     ticks: &mut Ticks,
@@ -311,7 +311,7 @@ pub fn update_cursors_horizon<L: LevelAccess + ?Sized>(
     origin: Pos,
     spread_veins: bool,
 ) {
-    behaviours.sculk_update_cursors(level, ticks, spreader, horizon_pos(origin), spread_veins);
+    behaviours.sculk_update_cursors(level, ticks, spreader, velors_pos(origin), spread_veins);
 }
 
 // ---------------------------------------------------------------------------
@@ -428,8 +428,8 @@ pub fn calibrated_facing(view: &BlockView) -> Option<Direction> {
     if !is_calibrated(view.short()) {
         return None;
     }
-    // Calibrated sensors face horizontally only (Java
-    // `facing` is a horizontal direction); a vertical or
+    // Calibrated sensors face velorstally only (Java
+    // `facing` is a velorstal direction); a vertical or
     // unknown value is corrupt/unread, never a guessed
     // back cell.
     match view.string("minecraft:cardinal_direction")? {
@@ -540,7 +540,7 @@ impl CatalystState {
     /// (0 when the 32-cursor cap ate the whole charge).
     pub fn add_charge(&mut self, death_pos: Pos, charge: i32, now: u64) -> usize {
         let before = self.spreader.cursors.len();
-        self.spreader.add_cursors(horizon_pos(death_pos), charge);
+        self.spreader.add_cursors(velors_pos(death_pos), charge);
         // No charge absorbed (<=0 XP) = no bloom pulse; a full
         // 32-cursor cap still blooms (charge was offered).
         if charge > 0 {
@@ -934,7 +934,7 @@ impl SculkEmission {
         Self { dim, pos, event, actor: None, sourceless: true }
     }
 
-    /// Horizon bridge shape: no actor named, yet not
+    /// Velors bridge shape: no actor named, yet not
     /// sourceless (sensors/shriekers still react; no
     /// warning can be charged to anyone).
     pub fn bridge(dim: i32, pos: Pos, event: &'static str) -> Self {
@@ -1027,7 +1027,7 @@ impl SculkEmission {
 /// Typed sensor output, ready for the coordinator arm:
 /// live redstone source = `power` until `active_until`,
 /// comparator read = `signal` while active, reservation
-/// horizon = `busy_until`, amethyst re-emission =
+/// velors = `busy_until`, amethyst re-emission =
 /// [`Self::resonance_emission`]. Phase/`redstone_signal`
 /// writes and timers stay engine-owned.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1043,7 +1043,7 @@ pub struct SensorActivatedEvent {
     pub active_ticks: u64,
     /// Absolute tick the active window ends.
     pub active_until: u64,
-    /// Active + cooldown reservation horizon.
+    /// Active + cooldown reservation velors.
     pub busy_until: u64,
 }
 
@@ -1420,7 +1420,7 @@ impl SensorCandidate {
 /// native leg writes `power` + phase, comparator read is
 /// `signal` (the frequency), cooldown after `active_until`;
 /// bridge leg passes `power`/`active_ticks` to
-/// [`sensor_activate_horizon`] through `with_level`.
+/// [`sensor_activate_velors`] through `with_level`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SensorActivationPlan {
     pub sensor_pos: Pos,
@@ -1441,7 +1441,7 @@ impl SensorActivationPlan {
         now.saturating_add(self.travel_ticks)
     }
 
-    /// Pass-7 preset: reservation horizon block_tick
+    /// Pass-7 preset: reservation velors block_tick
     /// open-codes twice -- busy through active + cooldown,
     /// so an in-flight second emission cannot double-fire.
     pub fn busy_until(&self) -> u64 {
@@ -1634,8 +1634,8 @@ pub struct SculkBridgeContract {
     /// coordinator `Effect` carrying a [`VibrationStimulus`]
     /// instead of dropping it (`_ => {}`).
     pub game_event_effect: bool,
-    /// `HorizonBridge::with_level` exists, so the
-    /// `*_horizon` doors are reachable over the real
+    /// `VelorsBridge::with_level` exists, so the
+    /// `*_velors` doors are reachable over the real
     /// `BridgeLevel` + per-dimension `Ticks`.
     pub with_level_door: bool,
     /// server.rs emits stimuli at Bedrock event sources
@@ -1647,7 +1647,7 @@ pub struct SculkBridgeContract {
     /// until server.rs also lands listener/catalyst
     /// seeding, the `sculk_back_signal` override, the
     /// death-charge and blame-sharing call sites, warning
-    /// persistence, and `try_attach_horizon`.
+    /// persistence, and `try_attach_velors`.
     pub coordinator_scan: bool,
 }
 
@@ -2124,7 +2124,7 @@ mod tests {
         }
         assert_eq!(resonate_event(0), None);
         assert_eq!(resonate_event(16), None);
-        // Plan presets: arrival / busy horizon / resonance.
+        // Plan presets: arrival / busy velors / resonance.
         let plan = SensorActivationPlan {
             sensor_pos: (0, 64, 0), signal: 13, power: 1,
             travel_ticks: 8, active_ticks: SENSOR_ACTIVE_TICKS,

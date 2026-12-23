@@ -1,10 +1,10 @@
 //! Complete vanilla crafting: shaped/shapeless grid recipes, smelting
 //! (furnace/blast/smoker/campfire), stonecutting and smithing.
 //!
-//! BH lane Horizon wiring (live paths, LGPL-3.0-or-later):
-//! bundle weight is a DIRECT `horizon_items` call;
-//! every Bedrock recipe also has a full Horizon
-//! `mod_api::Recipe` record (`horizon_recipes`, parallel to
+//! BH lane Velors wiring (live paths, LGPL-3.0-or-later):
+//! bundle weight is a DIRECT `velors_items` call;
+//! every Bedrock recipe also has a full Velors
+//! `mod_api::Recipe` record (`velors_recipes`, parallel to
 //! `recipes`): id/kind, tag-expanded `mod_api::Ingredient`
 //! list (shaped pattern cells / shapeless units / cooking
 //! input), `results`, cooking time/experience, and a typed
@@ -41,7 +41,7 @@
 //! Bedrock recipe table itself are the Bedrock boundary
 //! (see `ingredient_matches`).
 //! suspicious-stew rows are generated from
-//! `horizon_items::flowers::FLOWER_STEW_EFFECTS` (minus
+//! `velors_items::flowers::FLOWER_STEW_EFFECTS` (minus
 //! post-1.21.50 `golden_dandelion`; poppy is the core
 //! row, 16 rows total, including the effective-1.21.50
 //! BDS version-overlay recipes torchflower data 10 and
@@ -49,15 +49,15 @@
 //! `flowers::STEW_AUX_FLOWERS`)
 //! and `match_grid`/`plan_recipe_book_craft` refuse a stew
 //! whose grid flower resolves to no
-//! `horizon_items::flowers::stew_effect`
-//! (`suspicious_stew_effect` returns the Horizon effect and
+//! `velors_items::flowers::stew_effect`
+//! (`suspicious_stew_effect` returns the Velors effect and
 //! duration verbatim, no Bedrock override); firework star /
 //! fade / rocket-with-stars are special grid compositions
 //! in `match_grid` (vanilla has no fixed table row for
 //! them): dye colours and ids come from
-//! `horizon_items::firework::DYE_FIREWORK_COLORS`, shape
+//! `velors_items::firework::DYE_FIREWORK_COLORS`, shape
 //! from `FireworkShape`, and the composition is validated
-//! as a Horizon `FireworkExplosion` before the output
+//! as a Velors `FireworkExplosion` before the output
 //! stack (star meta = first dye's Bedrock colour aux) is
 //! returned; `consume_grid` re-validates that exact
 //! composition before consuming it.
@@ -81,7 +81,7 @@
 //! rocket with stars and plain rocket (`Fireworks`
 //! compound: explosion list + `Flight` = gunpowder count,
 //! catalog rocket shape), and suspicious stew (`Effects`
-//! list with `EffectId`/`EffectDuration` from the Horizon
+//! list with `EffectId`/`EffectDuration` from the Velors
 //! flower table via `packets::effect_id`; that stew shape
 //! has no in-repo capture, so it is labelled as the
 //! Bedrock item-NBT convention, not a verified capture --
@@ -167,7 +167,7 @@
 //! re-dyeing stays UNPROVEN and unimplemented: the dye
 //! rows name only the plain `shulker_box`, no tag
 //! expansion exists for it (unlike bundles, whose tag
-//! is modelled in `horizon_ingredient`), and the dye-
+//! is modelled in `velors_ingredient`), and the dye-
 //! source search no longer pretends a coloured box can
 //! be the source; a test pins coloured box + dye as
 //! no match rather than guessing vanilla behaviour.
@@ -183,7 +183,7 @@
 //! stem/hyphae, bamboo none -- the old all-woods x
 //! all-forms expansion minted 52 invented items
 //! (`oak_stem`, `crimson_log`, `bamboo_log`, ...) into
-//! the smoker/campfire Horizon records and the matcher
+//! the smoker/campfire Velors records and the matcher
 //! accepted them as logs (44 real forms, not 96).
 //! `fuel_ticks` likewise accepts the bare Bedrock
 //! registry names `fence_gate` / `trapdoor` /
@@ -369,7 +369,7 @@
 //! is deleted outright (see the banner note at the
 //! special-recipe planners): banner/dye/pattern-item/
 //! loom-selection resolution is owned by
-//! `horizon_items::banner_layer`, whose production
+//! `velors_items::banner_layer`, whose production
 //! caller is the server loom, so no local exact-set
 //! copy remains here to drift from it (the copy also
 //! returned the item-name ids `field_masoned` /
@@ -495,7 +495,7 @@
 //! stays unproven above.
 //!
 //! TAG-EXPANSION NAMESPACE AUDIT (2026-12-18, same
-//! lane): `horizon_ingredient` read the representative
+//! lane): `velors_ingredient` read the representative
 //! ingredient, the output and the recipe id through
 //! `short_name`, so a foreign datapack ingredient
 //! spelled like a vanilla tag representative
@@ -600,18 +600,18 @@
 //! NBT now refuses instead of being dropped.
 //! Recipe
 //! ids are qualified by
-//! `horizon_items::recipe_sources::qualified`. Local
+//! `velors_items::recipe_sources::qualified`. Local
 //! duplicates deleted: `short_name` is
 //! `inventory::gameplay::short_name`, `is_bundle_name` is
 //! re-exported from `packets` (single owner), id lookup
-//! has one implementation (the Horizon-record index),
+//! has one implementation (the Velors-record index),
 //! and the inline `rsplit(':')` copies are gone.
 //!
-//! STRUCTURAL-DUPLICATE AUDIT vs horizon-items
+//! STRUCTURAL-DUPLICATE AUDIT vs velors-items
 //! `recipe_sources` / `items` (2026-12-16, this lane):
 //! `src/crafting.rs` remains the live owner of the
 //! Bedrock recipe table, grid/station matching and the
-//! `crafting::Stack` carrier; the horizon-items
+//! `crafting::Stack` carrier; the velors-items
 //! equivalents are NOT yet wired as replacements and
 //! nothing here claims otherwise. Wired slice:
 //! `recipe_sources::qualified` is the single owner of
@@ -625,7 +625,7 @@
 //! -- `short_name` output, a colon-checked path, or a
 //! `planner_short_name` -- so `qualified` returns the
 //! identical string). Also wired:
-//! `horizon_items::recipe_filters` -- `build` loads the
+//! `velors_items::recipe_filters` -- `build` loads the
 //! operator's `datapacks/` recipe filters
 //! (`RecipeFilters::load_bedrock`) and applies them to
 //! every table row before dedup, so they remove/rewrite
@@ -634,14 +634,14 @@
 //! operator's datapack recipes (same `datapacks/` folder and
 //! switch as the filters) into this table, replacing same-id
 //! vanilla rows, before the filter/dedup passes.
-//! Not wired: `horizon_items::items::ItemStack` /
+//! Not wired: `velors_items::items::ItemStack` /
 //! `Items` (the Java component model;
 //! `packets::ItemStack` stays the wire model -- format,
 //! field order and serialisation are untouched by this
 //! lane -- and `crafting::Stack` stays its Bedrock
 //! carrier; `Items::empty()` is read only as the empty
 //! catalog argument of the bundle-weight call).
-//! Container remainders are Horizon's exact
+//! Container remainders are Velors's exact
 //! `items::CRAFT_REMAINDERS` table via
 //! `items::bedrock_craft_remainder` (`container_remainder`
 //! below): the local suffix matcher that accepted
@@ -654,21 +654,21 @@
 //! waxed/fuel-xp/template helpers, station record-read
 //! wrappers, NBT decoders) are retained integrator
 //! hooks documented above, not deleted as dead surface.
-//! NOT Horizon, honestly: recipe parsing/matching/grid
+//! NOT Velors, honestly: recipe parsing/matching/grid
 //! logic is not vendored at all, and the `mod_api::Recipe`
 //! records are BUILT here from the Bedrock table (their
 //! `json` is a synthesised descriptor, not a loaded datapack
 //! file) -- the
-//! `horizon-client-lib` crafting shim says so itself
+//! `velors-client-lib` crafting shim says so itself
 //! ("Recipe parsing/matching itself is not vendored: the
 //! Bedrock server owns crafting in `src/`"), and
-//! `horizon-items`/`horizon-gameplay` carry only recipe
+//! `velors-items`/`velors-gameplay` carry only recipe
 //! records, JSON sources and the `/recipe` command host
 //! trait (commands lane); the JSON recipe *filters* are
 //! wired above. So the recipe/fuel tables, tag expansions
 //! and grid matcher below stay Bedrock boundary code.
-//! Grid-repair durability is NOT Horizon either: no
-//! genuine repair-combine exists in `horizon_items` (only
+//! Grid-repair durability is NOT Velors either: no
+//! genuine repair-combine exists in `velors_items` (only
 //! `repair_cost` / `repairable` component data), so
 //! `repair_combine_remaining` is honest plain arithmetic for
 //! the vanilla 5% rule -- an earlier version dressed that
@@ -676,7 +676,7 @@
 //! readback of an injected `max_damage`, a tautology, removed.
 //! No mining, enchant or item-cooldown logic lives in this file
 //! (those are wired in `items.rs`/`inventory.rs`). Root
-//! Cargo.toml carries the `horizon-items` path dependency.
+//! Cargo.toml carries the `velors-items` path dependency.
 //! Item identity is the Bedrock namespaced name
 //! (`minecraft:oak_planks`); `Stack` mirrors `packets::ItemStack`
 //! (name/count/meta plus the planned `ItemStack.bundle` contents,
@@ -689,8 +689,8 @@
 //! `bundle:` — carrying the held stack's contents, not `None`,
 //! or dyeing a filled bundle in a crafter/table loses them.
 //! Bundle weight/capacity validation is a DIRECT
-//! `horizon_items::bundle::CustomBundleContents` call
-//! (`stack_bundle_weight`); that one is genuine Horizon logic
+//! `velors_items::bundle::CustomBundleContents` call
+//! (`stack_bundle_weight`); that one is genuine Velors logic
 //! (contents weight/capacity), unlike the repair arithmetic.
 //!
 //! Recipes are generated from vanilla families (all wood types, tool and
@@ -884,13 +884,13 @@ fn normalized_bundle_contents(
 pub use crate::packets::is_bundle_name;
 
 /// Bundle contents weight as an exact fraction (numerator,
-/// denominator) by DIRECT Horizon call
+/// denominator) by DIRECT Velors call
 /// (`CustomBundleContents::weight` under the vanilla spec):
 /// one piece weighs 1/max_stack of the bundle. `max_stack_of`
 /// supplies each content item's Bedrock max stack (the empty
-/// Horizon catalog has no Bedrock values). None = not a filled
+/// Velors catalog has no Bedrock values). None = not a filled
 /// bundle,
-/// or contents over vanilla capacity (Horizon rejects them).
+/// or contents over vanilla capacity (Velors rejects them).
 pub fn stack_bundle_weight(
     stack: &Stack,
     max_stack_of: &dyn Fn(&str) -> i32,
@@ -908,17 +908,17 @@ pub fn stack_bundle_weight(
     {
         return None;
     }
-    let catalog = horizon_items::items::Items::empty();
-    let inside: Vec<horizon_items::items::ItemStack> =
+    let catalog = velors_items::items::Items::empty();
+    let inside: Vec<velors_items::items::ItemStack> =
         stack.bundle_contents().iter()
             .filter(|c| !c.is_empty()).map(|c| {
-                crate::inventory::items::horizon_bundle_stack(
+                crate::inventory::items::velors_bundle_stack(
                     &c.name, c.count, max_stack_of(&c.name))
             }).collect();
-    let contents = horizon_items::bundle::CustomBundleContents::from_items(
+    let contents = velors_items::bundle::CustomBundleContents::from_items(
         &catalog, inside,
-        horizon_items::bundle::BundleSpec::VANILLA).ok()?;
-    // Horizon weight may exceed capacity without erroring
+        velors_items::bundle::BundleSpec::VANILLA).ok()?;
+    // Velors weight may exceed capacity without erroring
     // (Java BundleContents.computeContentWeight); over-full
     // contents are not a valid vanilla bundle.
     let w = contents.weight();
@@ -1005,9 +1005,9 @@ fn bedrock_alias(short: &str) -> &str {
 /// Normalise to the Bedrock item-table name. Several Java names differ
 /// on Bedrock (bed/banner are single items coloured by meta, etc.).
 fn s(name: &str) -> String {
-    // Horizon recipe-id qualification (bare -> `minecraft:`);
+    // Velors recipe-id qualification (bare -> `minecraft:`);
     // the alias table above is the Bedrock boundary.
-    horizon_items::recipe_sources::qualified(
+    velors_items::recipe_sources::qualified(
         bedrock_alias(short_name(name)))
 }
 
@@ -1064,7 +1064,7 @@ impl Builder {
             RecipeKind::Smoking => "smoking", _ => "campfire",
         };
         self.recipes.push(Recipe {
-            id: horizon_items::recipe_sources::qualified(
+            id: velors_items::recipe_sources::qualified(
                 &format!("{}_{}", short_name(out), tag)),
             kind, inputs: vec![(s(input), 1)], pattern: None,
             output: Stack::new(&s(out), 1), xp, cook_ticks: ticks,
@@ -1072,7 +1072,7 @@ impl Builder {
     }
     fn stonecut(&mut self, input: &str, out: &str, count: i32) {
         self.recipes.push(Recipe {
-            id: horizon_items::recipe_sources::qualified(
+            id: velors_items::recipe_sources::qualified(
                 &format!("{}_stonecutting_from_{}",
                     short_name(out), short_name(input))),
             kind: RecipeKind::Stonecutting, inputs: vec![(s(input), 1)],
@@ -1081,7 +1081,7 @@ impl Builder {
     }
     fn smithing(&mut self, template: &str, base: &str, addition: &str, out: &str) {
         self.recipes.push(Recipe {
-            id: horizon_items::recipe_sources::qualified(
+            id: velors_items::recipe_sources::qualified(
                 &format!("{}_smithing", short_name(out))),
             kind: RecipeKind::Smithing,
             inputs: vec![(s(template), 1), (s(base), 1), (s(addition), 1)],
@@ -1100,7 +1100,7 @@ pub const COLORS: &[&str] = &[
     "red", "black",
 ];
 
-/// One datapack recipe (Horizon `recipe_sources::load_bedrock`
+/// One datapack recipe (Velors `recipe_sources::load_bedrock`
 /// JSON) as a Bedrock table row, or `None` with a warning when
 /// the row cannot represent it: a `#tag` or alternatives-array
 /// ingredient (Bedrock rows hold one concrete item per slot --
@@ -1117,7 +1117,7 @@ fn datapack_recipe(id: &str, v: &serde_json::Value) -> Option<Recipe> {
             serde_json::Value::Object(o) => o.get("item").and_then(|i| i.as_str())?,
             _ => return None,
         };
-        let full = horizon_items::recipe_sources::qualified(raw);
+        let full = velors_items::recipe_sources::qualified(raw);
         if full.is_empty() {
             None
         } else if full.starts_with("minecraft:") {
@@ -1153,7 +1153,7 @@ fn datapack_recipe(id: &str, v: &serde_json::Value) -> Option<Recipe> {
     let (output_name, output_count) = result(v)?;
     let output = Stack::new(&output_name, output_count);
     let row = |kind, inputs, pattern, xp, cook_ticks| Recipe {
-        id: horizon_items::recipe_sources::qualified(id),
+        id: velors_items::recipe_sources::qualified(id),
         kind, inputs, pattern, output: output.clone(), xp, cook_ticks,
     };
     let aggregate = |items: Vec<String>| -> Vec<(String, i32)> {
@@ -1731,7 +1731,7 @@ fn build() -> Vec<Recipe> {
         b.shapeless(id, inputs, out, count);
     }
     // Suspicious stew: 16 rows (poppy row is in
-    // shapeless_core). The flower set is Horizon's
+    // shapeless_core). The flower set is Velors's
     // `FLOWER_STEW_EFFECTS`, not a local list -- the
     // deleted local copy could drift from the effect
     // table `suspicious_stew_effect` reads. The only
@@ -1756,15 +1756,15 @@ fn build() -> Vec<Recipe> {
     // recipe identity (unlock gate / recipe book); the
     // output meta is the first dye's Bedrock star meta
     // (legacy dye id, `firework::bedrock_star_meta` of the
-    // Horizon `dye_color_id`). `consume_grid` re-validates the
+    // Velors `dye_color_id`). `consume_grid` re-validates the
     // composition instead of consuming this row's inputs.
     b.shapeless("firework_star",
         &[("gunpowder", 1), ("red_dye", 1)],
         "firework_star", 1);
     b.recipes.last_mut().unwrap().output.meta =
-        horizon_items::firework::bedrock_star_meta(
+        velors_items::firework::bedrock_star_meta(
             dye_color_id("minecraft:red_dye")
-                .expect("red is a Horizon dye colour"))
+                .expect("red is a Velors dye colour"))
             .expect("red has a Bedrock star meta");
     // Dyed bundles: any bundle (tag, see ingredient_matches) +
     // dye; contents ride along on the output (match_grid).
@@ -1777,7 +1777,7 @@ fn build() -> Vec<Recipe> {
         // Skip identity placeholder recipes (kept above only as docs).
         if inputs.len() == 1 && s(inputs[0].0) == s(out) && inputs[0].1 == *count { continue; }
         // Vanilla SHAPED rows stored in the table above as
-        // ingredient multisets: a line/L of 4 (or a horizontal
+        // ingredient multisets: a line/L of 4 (or a velorstal
         // slab pair) must NOT match. 9-of-a-kind storage blocks
         // stay shapeless: 9 cells fill the whole 3x3 either way,
         // so matching is already identical.
@@ -2072,10 +2072,10 @@ fn build() -> Vec<Recipe> {
             &format!("diamond_{piece}"), "netherite_ingot", &format!("netherite_{piece}"));
     }
     // Pattern -> duplication base block is owned by
-    // horizon_items::item_data (the trim component module);
+    // velors_items::item_data (the trim component module);
     // these rows only register the recipes from that table.
     for &(t, base) in
-        horizon_items::item_data::BEDROCK_TRIM_TEMPLATE_DUPLICATION_BASES
+        velors_items::item_data::BEDROCK_TRIM_TEMPLATE_DUPLICATION_BASES
     {
         b.shaped(&format!("{t}_armor_trim_smithing_template_copy"),
             &["DTD", "DBD", "DDD"],
@@ -2086,7 +2086,7 @@ fn build() -> Vec<Recipe> {
     b.shaped("netherite_upgrade_smithing_template_copy",
         &["DTD", "DBD", "DDD"],
         &[('D', "diamond"), ('T', "netherite_upgrade_smithing_template"),
-          ('B', horizon_items::item_data::
+          ('B', velors_items::item_data::
               BEDROCK_NETHERITE_TEMPLATE_DUPLICATION_BASE)],
         "netherite_upgrade_smithing_template", 2);
 
@@ -2233,7 +2233,7 @@ fn build() -> Vec<Recipe> {
         }
     }
 
-    // Horizon datapack recipes, live: the operator's datapacks/
+    // Velors datapack recipes, live: the operator's datapacks/
     // `data/<ns>/recipe/*.json` merged by
     // `recipe_sources::load_bedrock` (single owner of the merge,
     // conditions and id qualification; no local duplicate) and
@@ -2245,26 +2245,26 @@ fn build() -> Vec<Recipe> {
     // default. Merged before the filter pass below so filters
     // see datapack rows too, and before dedup so a datapack row
     // can never mint a duplicate id reaching CraftingData.
-    for (id, json) in horizon_items::recipe_sources::load_bedrock() {
+    for (id, json) in velors_items::recipe_sources::load_bedrock() {
         match datapack_recipe(&id, &json) {
             Some(recipe) => match b.recipes.iter_mut().find(|r| r.id == recipe.id) {
                 Some(slot) => *slot = recipe,
                 None => b.recipes.push(recipe),
             },
             None => eprintln!(
-                "Horizon: datapack recipe {id} not loaded: \
+                "Velors: datapack recipe {id} not loaded: \
                  not representable as a Bedrock recipe row"),
         }
     }
 
-    // Horizon recipe filters, live: the operator's datapacks/
+    // Velors recipe filters, live: the operator's datapacks/
     // `data/<ns>/recipe_filter/*.json` remove or rewrite rows of
-    // this table (single owner: horizon_items::recipe_filters;
+    // this table (single owner: velors_items::recipe_filters;
     // no local duplicate). Empty with no filter files, so the
     // vanilla table is unchanged by default. Applied before the
     // packet-safety dedup below so a swap can never mint a
     // duplicate id / identity row that reaches CraftingData.
-    let filters = horizon_items::recipe_filters::RecipeFilters::load_bedrock();
+    let filters = velors_items::recipe_filters::RecipeFilters::load_bedrock();
     if !filters.is_empty() {
         b.recipes.retain_mut(|r| {
             let kind = match r.kind {
@@ -2347,7 +2347,7 @@ pub fn recipes() -> &'static [Recipe] {
     static R: OnceLock<Vec<Recipe>> = OnceLock::new();
     R.get_or_init(build)
 }
-/// Bedrock rows paired with their parallel Horizon
+/// Bedrock rows paired with their parallel Velors
 /// records (same index = same recipe): the single
 /// pairing every record-read lookup iterates, instead
 /// of re-zipping the two tables at each call site.
@@ -2355,7 +2355,7 @@ fn recipe_records()
     -> impl Iterator<Item = (&'static Recipe,
                              &'static mod_api::Recipe)>
 {
-    recipes().iter().zip(horizon_recipes())
+    recipes().iter().zip(velors_recipes())
 }
 /// Recipe paired with its record-read output stack
 /// (`recipe_output`): the single pairing the grid and
@@ -2365,7 +2365,7 @@ fn with_output(recipe: &'static Recipe)
 {
     (recipe, recipe_output(recipe))
 }
-/// Horizon ingredient membership: the single
+/// Velors ingredient membership: the single
 /// candidate-set test behind the grid matcher and the
 /// station/unlock lookups.
 fn ingredient_accepts(ingredient: &mod_api::Ingredient,
@@ -2382,30 +2382,30 @@ fn opt_ingredient_accepts(
     ingredient.map_or(false,
         |ing| ingredient_accepts(ing, item))
 }
-/// Recipes of one kind, selected by the Horizon records'
+/// Recipes of one kind, selected by the Velors records'
 /// `kind` string (live), returned as Bedrock rows.
 pub fn recipes_of(kind: RecipeKind) -> Vec<&'static Recipe> {
-    let want = horizon_kind(kind);
+    let want = velors_kind(kind);
     recipe_records()
         .filter(|(_, record)| record.kind == want)
         .map(|(r, _)| r).collect()
 }
 
 // ---------------------------------------------------------------------------
-// Horizon recipe records, live: one `mod_api::Recipe` per Bedrock
+// Velors recipe records, live: one `mod_api::Recipe` per Bedrock
 // recipe, same order as `recipes()`. Shape follows the vendored
-// record's own contract (crates/horizon-mod-vocab/src/crafting.rs):
+// record's own contract (crates/velors-mod-vocab/src/crafting.rs):
 // shaped = pattern cells row by row (empty cells left out),
 // shapeless = ingredient list (one entry per unit), cooking =
 // single ingredient + cooking_time/experience + results[0];
 // stonecutting/smithing keep ingredients/results empty and carry
 // the typed `RecipeRule`. `json` is a synthesised descriptor of
 // the Bedrock row -- no datapack is loaded, nothing is faked as
-// one. Bedrock `meta` has no Horizon ItemStack field, so result
+// one. Bedrock `meta` has no Velors ItemStack field, so result
 // meta stays on the Bedrock `Recipe.output` (see recipe_output).
 // ---------------------------------------------------------------------------
 
-fn horizon_kind(kind: RecipeKind) -> &'static str {
+fn velors_kind(kind: RecipeKind) -> &'static str {
     match kind {
         RecipeKind::Shaped => "minecraft:crafting_shaped",
         RecipeKind::Shapeless => "minecraft:crafting_shapeless",
@@ -2418,26 +2418,26 @@ fn horizon_kind(kind: RecipeKind) -> &'static str {
     }
 }
 
-fn horizon_stack(stack: &Stack) -> mod_api::ItemStack {
-    // Single owner: horizon_gameplay::api_values converts the engine
+fn velors_stack(stack: &Stack) -> mod_api::ItemStack {
+    // Single owner: velors_gameplay::api_values converts the engine
     // stack to the API record (item key interning + count admission);
     // the manual item_key/ItemStack::new duplicate that lived here is
-    // deleted. Bedrock meta/bundle/NBT have no Horizon stack field and
+    // deleted. Bedrock meta/bundle/NBT have no Velors stack field and
     // stay on the Bedrock row (see recipe_output).
-    use horizon_gameplay::api_values::TryIntoApi as _;
-    horizon_items::items::ItemStack {
+    use velors_gameplay::api_values::TryIntoApi as _;
+    velors_items::items::ItemStack {
         item: stack.name.clone().into(),
         count: stack.count.max(1) as u32,
         damage: 0,
         extra: None,
-        stack_id: horizon_core::provenance::StackId::NONE,
+        stack_id: velors_core::provenance::StackId::NONE,
     }
     .try_into_api()
     .expect("item_key interns any id in the shim; count clamped nonzero")
 }
 
-fn build_horizon_recipe(recipe: &Recipe) -> mod_api::Recipe {
-    let kind = horizon_kind(recipe.kind);
+fn build_velors_recipe(recipe: &Recipe) -> mod_api::Recipe {
+    let kind = velors_kind(recipe.kind);
     let mut record = mod_api::Recipe::new(
         recipe.id.clone(), kind,
         std::sync::Arc::new(serde_json::json!({
@@ -2451,7 +2451,7 @@ fn build_horizon_recipe(recipe: &Recipe) -> mod_api::Recipe {
         RecipeKind::Shaped => {
             if let Some((_, _, cells)) = &recipe.pattern {
                 record.ingredients = cells.iter().flatten()
-                    .map(|cell| horizon_ingredient(recipe, cell))
+                    .map(|cell| velors_ingredient(recipe, cell))
                     .collect();
             }
         }
@@ -2459,7 +2459,7 @@ fn build_horizon_recipe(recipe: &Recipe) -> mod_api::Recipe {
             for (name, count) in &recipe.inputs {
                 for _ in 0..(*count).max(0) {
                     record.ingredients
-                        .push(horizon_ingredient(recipe, name));
+                        .push(velors_ingredient(recipe, name));
                 }
             }
         }
@@ -2467,7 +2467,7 @@ fn build_horizon_recipe(recipe: &Recipe) -> mod_api::Recipe {
         | RecipeKind::Smoking | RecipeKind::Campfire => {
             if let Some((name, _)) = recipe.inputs.first() {
                 record.ingredients =
-                    vec![horizon_ingredient(recipe, name)];
+                    vec![velors_ingredient(recipe, name)];
             }
             record.cooking_time = Some(recipe.cook_ticks);
             record.experience = Some(recipe.xp);
@@ -2476,8 +2476,8 @@ fn build_horizon_recipe(recipe: &Recipe) -> mod_api::Recipe {
             if let Some((name, _)) = recipe.inputs.first() {
                 record.rule = Some(
                     mod_api::RecipeRule::Stonecutting {
-                        input: horizon_ingredient(recipe, name),
-                        result: horizon_stack(&recipe.output),
+                        input: velors_ingredient(recipe, name),
+                        result: velors_stack(&recipe.output),
                     });
             }
         }
@@ -2485,11 +2485,11 @@ fn build_horizon_recipe(recipe: &Recipe) -> mod_api::Recipe {
             if recipe.inputs.len() >= 3 {
                 record.rule = Some(
                     mod_api::RecipeRule::SmithingTransform {
-                        template: Some(horizon_ingredient(
+                        template: Some(velors_ingredient(
                             recipe, &recipe.inputs[0].0)),
-                        base: horizon_ingredient(
+                        base: velors_ingredient(
                             recipe, &recipe.inputs[1].0),
-                        addition: Some(horizon_ingredient(
+                        addition: Some(velors_ingredient(
                             recipe, &recipe.inputs[2].0)),
                         result: mod_api::RecipeTemplate::new(
                             Some(recipe.output.name.clone()),
@@ -2501,35 +2501,35 @@ fn build_horizon_recipe(recipe: &Recipe) -> mod_api::Recipe {
     }
     if cooking || matches!(recipe.kind,
             RecipeKind::Shaped | RecipeKind::Shapeless) {
-        record.results = vec![horizon_stack(&recipe.output)];
+        record.results = vec![velors_stack(&recipe.output)];
     }
     record
 }
 
-/// All Horizon recipe records, parallel to `recipes()` (same
+/// All Velors recipe records, parallel to `recipes()` (same
 /// index = same recipe). Built once from the Bedrock table.
-pub fn horizon_recipes() -> &'static [mod_api::Recipe] {
+pub fn velors_recipes() -> &'static [mod_api::Recipe] {
     static R: OnceLock<Vec<mod_api::Recipe>> = OnceLock::new();
     R.get_or_init(|| recipes().iter()
-        .map(build_horizon_recipe).collect())
+        .map(build_velors_recipe).collect())
 }
 
-/// The Horizon record for a Bedrock recipe (by canonical id);
+/// The Velors record for a Bedrock recipe (by canonical id);
 /// None only for a synthetic recipe outside the table.
-pub fn horizon_recipe(recipe: &Recipe)
+pub fn velors_recipe(recipe: &Recipe)
     -> Option<&'static mod_api::Recipe>
 {
-    horizon_recipe_by_id(&recipe.id)
+    velors_recipe_by_id(&recipe.id)
 }
 
-/// The one id -> row index, keyed by the Horizon records'
-/// ids. `horizon_recipe_by_id` and `recipe_by_id` both read
+/// The one id -> row index, keyed by the Velors records'
+/// ids. `velors_recipe_by_id` and `recipe_by_id` both read
 /// it (the old linear scan in `recipe_by_id` is deleted);
 /// records and Bedrock rows are parallel, same index.
 fn record_index() -> &'static HashMap<String, usize> {
     static INDEX: OnceLock<HashMap<String, usize>> =
         OnceLock::new();
-    INDEX.get_or_init(|| horizon_recipes().iter()
+    INDEX.get_or_init(|| velors_recipes().iter()
         .enumerate()
         .map(|(i, r)| (r.id.clone(), i)).collect())
 }
@@ -2559,7 +2559,7 @@ fn record_index() -> &'static HashMap<String, usize> {
 /// spellings that are not table ids (`oak_door`,
 /// `cobblestone_stairs`) still resolve via `s`. Single
 /// guard for every id entry point below
-/// (`horizon_recipe_by_id`, `recipe_by_id`,
+/// (`velors_recipe_by_id`, `recipe_by_id`,
 /// `RecipeUnlocks::is_unlocked`/`lock`, and through
 /// them unlock/toast), so a malformed id can never
 /// mint, match or toast a phantom canonical unlock,
@@ -2582,34 +2582,34 @@ fn canonical_recipe_key(id: &str) -> Option<String> {
             // Bedrock aliasing); the index decides
             // whether such a recipe exists.
             let exact =
-                horizon_items::recipe_sources::qualified(id);
+                velors_items::recipe_sources::qualified(id);
             return (!exact.is_empty()).then_some(exact);
         }
     }
-    // `path` is colon-free here, so this is the Horizon
+    // `path` is colon-free here, so this is the Velors
     // qualification of the bare id, string-identical to
     // the manual `minecraft:` prefix it replaces.
     let exact =
-        horizon_items::recipe_sources::qualified(path);
+        velors_items::recipe_sources::qualified(path);
     if record_index().contains_key(&exact) {
         return Some(exact);
     }
     Some(s(id))
 }
 
-/// The Horizon record for a recipe id (`stick` /
+/// The Velors record for a recipe id (`stick` /
 /// `minecraft:stick` / Bedrock-alias spellings all resolve;
 /// a foreign id resolves only to its own datapack row,
 /// never to the vanilla short name, see
 /// `canonical_recipe_key`).
-pub fn horizon_recipe_by_id(id: &str)
+pub fn velors_recipe_by_id(id: &str)
     -> Option<&'static mod_api::Recipe>
 {
     record_index().get(&canonical_recipe_key(id)?)
-        .map(|&i| &horizon_recipes()[i])
+        .map(|&i| &velors_recipes()[i])
 }
 
-/// Every ingredient a Horizon record accepts through, including
+/// Every ingredient a Velors record accepts through, including
 /// the typed-rule slots (stonecutting input; smithing
 /// template/base/addition). This is the set the matcher,
 /// station lookups and unlock scan test membership against.
@@ -2642,20 +2642,20 @@ fn record_ingredients(record: &mod_api::Recipe)
     out
 }
 
-/// Output stack read back from a Horizon record: grid and
+/// Output stack read back from a Velors record: grid and
 /// cooking recipes from `results[0]`, stonecutting from the
 /// typed rule's result stack, smithing from the rule's
 /// result template (item + count). None only for a record
 /// with no fixed output (trim/banner/shield rules, which
 /// this table does not build). Bedrock `meta` has no
-/// Horizon field and is filled by the caller.
+/// Velors field and is filled by the caller.
 fn record_output(record: &mod_api::Recipe) -> Option<Stack> {
-    // Single owner: horizon_gameplay::api_values::stack_value converts
+    // Single owner: velors_gameplay::api_values::stack_value converts
     // the API record stack back to the engine stack (item id + count +
     // effect-payload validation); the manual item_key_id/count reads
     // that duplicated it here are deleted.
     fn engine_stack(
-        engine: horizon_items::items::ItemStack,
+        engine: velors_items::items::ItemStack,
     ) -> Stack {
         Stack {
             name: engine.item.to_string(),
@@ -2666,7 +2666,7 @@ fn record_output(record: &mod_api::Recipe) -> Option<Stack> {
         }
     }
     fn api_stack(result: &mod_api::ItemStack) -> Option<Stack> {
-        horizon_gameplay::api_values::stack_value(result)
+        velors_gameplay::api_values::stack_value(result)
             .ok()
             .map(engine_stack)
     }
@@ -2682,18 +2682,18 @@ fn record_output(record: &mod_api::Recipe) -> Option<Stack> {
         // here is deleted.
         Some(mod_api::RecipeRule::SmithingTransform {
             result, .. }) =>
-            horizon_gameplay::api_values::template_stack(result)
+            velors_gameplay::api_values::template_stack(result)
                 .ok()
                 .map(engine_stack),
         _ => None,
     }
 }
 
-/// Output for a Bedrock recipe, read live from its Horizon
+/// Output for a Bedrock recipe, read live from its Velors
 /// record (see `record_output`: grid/cooking `results[0]`,
 /// stonecutting typed-rule stack, smithing typed-rule
 /// template); Bedrock `meta` and the bundle/NBT carrier
-/// are carried from the Bedrock row (Horizon stacks
+/// are carried from the Bedrock row (Velors stacks
 /// have no such fields). Falls back to
 /// the row only for a synthetic recipe outside the table.
 /// PUBLIC record accessor: this is the one station/grid
@@ -2701,10 +2701,10 @@ fn record_output(record: &mod_api::Recipe) -> Option<Stack> {
 /// directly (see the file header -- server/containers/
 /// packets call sites still read the local row today).
 pub fn recipe_output(recipe: &Recipe) -> Stack {
-    match horizon_recipe(recipe).and_then(record_output) {
+    match velors_recipe(recipe).and_then(record_output) {
         Some(mut out) => {
             // Meta, bundle contents and NBT carrier have
-            // no Horizon record field and ride from the
+            // no Velors record field and ride from the
             // Bedrock row, exactly as the synthetic-row
             // fallback below clones them; dropping the
             // carrier here made the two paths disagree
@@ -2730,12 +2730,12 @@ pub fn recipe_output(recipe: &Recipe) -> Stack {
 }
 
 /// Cooking time (ticks) + experience read live from the
-/// Horizon record (`cooking_time` / `experience`); None
+/// Velors record (`cooking_time` / `experience`); None
 /// for a non-cooking recipe. Synthetic recipe outside the
 /// table: the row's own values. Station callers use this
 /// instead of `recipe.cook_ticks` / `recipe.xp`.
 pub fn recipe_cook_params(recipe: &Recipe) -> Option<(u32, f32)> {
-    match horizon_recipe(recipe) {
+    match velors_recipe(recipe) {
         Some(record) => match (record.cooking_time,
                                record.experience) {
             (Some(ticks), Some(xp)) => Some((ticks, xp)),
@@ -2748,8 +2748,8 @@ pub fn recipe_cook_params(recipe: &Recipe) -> Option<(u32, f32)> {
 
 
 /// Class-tag ingredient expansion, owned by
-/// `horizon_gameplay::class_tags` (live): the wooden-slab, log
-/// and sand families below are expressed as `horizon:class/...`
+/// `velors_gameplay::class_tags` (live): the wooden-slab, log
+/// and sand families below are expressed as `velors:class/...`
 /// ingredient descriptors and expanded through a tag map built
 /// once by `class_tags::add_memberships` from the Bedrock family
 /// blocks with their Java class chains. The hand-written
@@ -2802,7 +2802,7 @@ fn class_tag_members() -> &'static HashMap<String, HashSet<String>> {
             ));
         }
         let mut tags = HashMap::new();
-        horizon_gameplay::class_tags::add_memberships(
+        velors_gameplay::class_tags::add_memberships(
             &mut tags,
             states
                 .iter()
@@ -2812,7 +2812,7 @@ fn class_tag_members() -> &'static HashMap<String, HashSet<String>> {
     })
 }
 
-/// Expand one `horizon:class/...` ingredient descriptor through
+/// Expand one `velors:class/...` ingredient descriptor through
 /// [`class_tag_members`]; empty only if the descriptor names no
 /// registered class, which the call sites below never do.
 fn class_ingredient(tag: &str) -> Vec<String> {
@@ -2820,7 +2820,7 @@ fn class_ingredient(tag: &str) -> Vec<String> {
     // `expand_class_ingredient` itself decides whether the
     // descriptor names a real class tag (`None` -> empty here);
     // no separate predicate check, debug-only or otherwise.
-    horizon_gameplay::class_tags::expand_class_ingredient(
+    velors_gameplay::class_tags::expand_class_ingredient(
         &descriptor,
         class_tag_members(),
     )
@@ -2828,17 +2828,17 @@ fn class_ingredient(tag: &str) -> Vec<String> {
 }
 
 /// Expand one representative ingredient into the vendored
-/// Horizon ingredient record (`mod_api::Ingredient`, copied
-/// from Horizon `horizon-mod-vocab` crafting records): the
-/// full candidate item set, as Horizon itself holds a
+/// Velors ingredient record (`mod_api::Ingredient`, copied
+/// from Velors `velors-mod-vocab` crafting records): the
+/// full candidate item set, as Velors itself holds a
 /// tag-expanded ingredient. The expansion lists are the
 /// Bedrock boundary (vanilla tags as this recipe table
 /// models them); the record and its membership set are
-/// Horizon's. Horizon's host-backed `Ingredient::test` was
+/// Velors's. Velors's host-backed `Ingredient::test` was
 /// dropped in the vocab shim, so membership is tested on
 /// `items` directly -- stated plainly, not dressed up as a
-/// matcher Horizon does not vendor.
-fn horizon_ingredient(recipe: &Recipe, want: &str)
+/// matcher Velors does not vendor.
+fn velors_ingredient(recipe: &Recipe, want: &str)
     -> mod_api::Ingredient
 {
     // Tag expansion is a grid-crafting notion only.
@@ -2888,7 +2888,7 @@ fn horizon_ingredient(recipe: &Recipe, want: &str)
         });
     let canon = |names: Vec<String>| -> Vec<String> {
         names.into_iter()
-            .map(|n| horizon_items::recipe_sources::qualified(&n)).collect()
+            .map(|n| velors_items::recipe_sources::qualified(&n)).collect()
     };
     let items: Vec<String> = match w {
         // Vanilla #planks (bamboo planks included).
@@ -2904,16 +2904,16 @@ fn horizon_ingredient(recipe: &Recipe, want: &str)
         // bamboo has none of the four. Expanding every
         // wood through all four forms minted 52 invented
         // items (`oak_stem`, `crimson_log`, `bamboo_log`,
-        // ...) into the Horizon records, and the matcher
+        // ...) into the Velors records, and the matcher
         // accepted them as logs.
-        // Vanilla #logs via horizon:class/rotated_pillar
+        // Vanilla #logs via velors:class/rotated_pillar
         // (class_tags expansion; see class_tag_members).
         "oak_log" if !wood_specific_output =>
-            class_ingredient("horizon:class/rotated_pillar"),
-        // Vanilla #wooden_slabs via horizon:class/slab
+            class_ingredient("velors:class/rotated_pillar"),
+        // Vanilla #wooden_slabs via velors:class/slab
         // (class_tags expansion; see class_tag_members).
         "oak_slab" if !wood_specific_output =>
-            class_ingredient("horizon:class/slab"),
+            class_ingredient("velors:class/slab"),
         "cobblestone" if out == "furnace"
             || matches!(out, "stone_pickaxe" | "stone_axe"
                 | "stone_shovel" | "stone_hoe" | "stone_sword") =>
@@ -2923,10 +2923,10 @@ fn horizon_ingredient(recipe: &Recipe, want: &str)
         "white_wool" if out == "painting" => canon(
             COLORS.iter().map(|c| format!("{c}_wool"))
                 .collect()),
-        // Vanilla sand/red-sand via horizon:class/sand
+        // Vanilla sand/red-sand via velors:class/sand
         // (class_tags expansion; see class_tag_members).
         "sand" if out == "tnt" =>
-            class_ingredient("horizon:class/sand"),
+            class_ingredient("velors:class/sand"),
         "coal" if out == "campfire" =>
             canon(vec!["coal".into(), "charcoal".into()]),
         // Bundle dyeing accepts any bundle colour (vanilla tag).
@@ -2952,20 +2952,20 @@ fn horizon_ingredient(recipe: &Recipe, want: &str)
 /// and recipe-book planner accept the full tag (integrator note:
 /// client recipe-book highlighting for non-oak variants needs
 /// generated variant recipes or descriptor tags in packets.rs).
-/// Live Horizon path: membership in the recipe's Horizon
-/// `mod_api::Recipe` record (`horizon_recipes`), whose
+/// Live Velors path: membership in the recipe's Velors
+/// `mod_api::Recipe` record (`velors_recipes`), whose
 /// ingredients are the `mod_api::Ingredient` candidate sets
-/// built by `horizon_ingredient`. Boundary note: a
+/// built by `velors_ingredient`. Boundary note: a
 /// non-`minecraft:`
 /// namespace no longer matches by short name alone (the old
 /// short-name compare accepted e.g. `other:spruce_planks`);
 /// every live stack name is canonical `minecraft:` here.
 pub fn ingredient_matches(recipe: &Recipe, want: &str, got: &str) -> bool {
-    ingredient_matches_opt(recipe, horizon_recipe(recipe), want, got)
+    ingredient_matches_opt(recipe, velors_recipe(recipe), want, got)
 }
 
 /// True when `id` is already a valid qualified
-/// identifier, where Horizon qualification is the
+/// identifier, where Velors qualification is the
 /// identity (see `qualified_cow`).
 fn is_valid_qualified(id: &str) -> bool {
     match id.split_once(':') {
@@ -2993,11 +2993,11 @@ fn qualified_cow(id: &str) -> std::borrow::Cow<'_, str> {
         std::borrow::Cow::Borrowed(id)
     } else {
         std::borrow::Cow::Owned(
-            horizon_items::recipe_sources::qualified(id))
+            velors_items::recipe_sources::qualified(id))
     }
 }
 
-/// `ingredient_matches` with the Horizon record already
+/// `ingredient_matches` with the Velors record already
 /// in hand: the grid/station/planner loops iterate the
 /// records (or look one up once), and re-resolving it by
 /// id per cell -- canonical-key allocation, index hash,
@@ -3011,7 +3011,7 @@ fn ingredient_matches_opt(
 ) -> bool {
     let got_canon = qualified_cow(got);
     let want_canon = qualified_cow(want);
-    // Live Horizon path: membership in the recipe's
+    // Live Velors path: membership in the recipe's
     // `mod_api::Recipe` record. Among the record ingredients
     // naming `want` as a representative (its `order` list),
     // the narrowest candidate set decides, so an exact slot
@@ -3063,7 +3063,7 @@ fn ingredient_matches_opt(
     }
     // Synthetic recipe outside the table: same expansion,
     // built on the spot (no record exists to read).
-    ingredient_accepts(&horizon_ingredient(recipe, want),
+    ingredient_accepts(&velors_ingredient(recipe, want),
         &got_canon)
 }
 /// Ingredient units expanded one per grid cell, or
@@ -3114,7 +3114,7 @@ fn shapeless_matches(recipe: &Recipe,
     // Match matrix, computed once: the backtracking
     // below revisits the same (want, cell) pair on
     // many branches, and `ingredient_matches_opt`
-    // re-scans the Horizon record's ingredient list
+    // re-scans the Velors record's ingredient list
     // on every call. Search order (exact pass first,
     // then cell order) is unchanged, so the verdict
     // -- and which assignment is found first -- is
@@ -3182,18 +3182,18 @@ fn shapeless_matches(recipe: &Recipe,
 // ---------------------------------------------------------------------------
 
 /// One firework explosion as carried in item NBT: the single
-/// owner is `horizon_items::firework::BedrockFireworkExplosion`
+/// owner is `velors_items::firework::BedrockFireworkExplosion`
 /// (legacy dye ids, shape enum, trail/twinkle); no local copy.
-pub use horizon_items::firework::BedrockFireworkExplosion;
+pub use velors_items::firework::BedrockFireworkExplosion;
 
 // Firework/stew carriers are Bedrock little-endian NBT: the single
-// codec/model owner is `horizon_core::nbt` (no local Tag model or
+// codec/model owner is `velors_core::nbt` (no local Tag model or
 // partial parser/writer here). Compound key order on the wire is the
 // owner's BTreeMap order; the explosion/star/rocket shapes below were
 // already written in that order, so their bytes are unchanged. The
 // stew effect compound flips to `EffectDuration` before `EffectId`
 // (same compound, read by name).
-use horizon_core::nbt::{
+use velors_core::nbt::{
     Limits as NbtLimits, NamedTag as NbtNamedTag, Tag as NbtTag,
 };
 
@@ -3201,7 +3201,7 @@ use horizon_core::nbt::{
 /// carriers built/parsed here: fixed short names, homogeneous lists,
 /// no `End` values, and parsed strings already fit the LE u16 length.
 fn bedrock_nbt_bytes(root: NbtNamedTag) -> Vec<u8> {
-    horizon_core::nbt::write_bedrock_named(
+    velors_core::nbt::write_bedrock_named(
         &root,
         NbtLimits {
             max_bytes: usize::MAX,
@@ -3279,9 +3279,9 @@ fn star_nbt_preserving(
         return None;
     };
     map.remove(
-        &horizon_core::nbt::JavaString::from("FireworksItem"));
+        &velors_core::nbt::JavaString::from("FireworksItem"));
     map.remove(
-        &horizon_core::nbt::JavaString::from("customColor"));
+        &velors_core::nbt::JavaString::from("customColor"));
     map.insert(
         "FireworksItem".into(),
         nbt_explosion_tag(explosion)?,
@@ -3315,7 +3315,7 @@ fn rocket_nbt(
     }))
 }
 /// Suspicious-stew carrier for one flower: `Effects`
-/// list with the Horizon effect/duration (see header for
+/// list with the Velors effect/duration (see header for
 /// the shape's provenance). None = no stew effect, or an
 /// effect with no Bedrock id -- the caller refuses the
 /// craft rather than minting an effectless stew.
@@ -3351,7 +3351,7 @@ fn nbt_carrier_root(bytes: &[u8]) -> Option<NbtNamedTag> {
         max_depth: 17,
     };
     let (root, used) =
-        horizon_core::nbt::read_bedrock_named(bytes, limits)
+        velors_core::nbt::read_bedrock_named(bytes, limits)
             .ok()?;
     if used != bytes.len()
         || !matches!(root.tag, NbtTag::Compound(_))
@@ -3498,7 +3498,7 @@ fn rocket_fireworks(nbt: &[u8]) -> Option<NbtTag> {
 pub fn rocket_nbt_flight(nbt: &[u8]) -> Option<u8> {
     let fireworks = rocket_fireworks(nbt)?;
     match fireworks.get("Flight")? {
-        NbtTag::Byte(v) => horizon_items::firework::
+        NbtTag::Byte(v) => velors_items::firework::
             valid_flight_duration(i32::from(*v)),
         _ => None,
     }
@@ -3534,7 +3534,7 @@ fn table_output_nbt(
                     short_name(name) == "gunpowder"
                 })
                 .map(|(_, count)| *count).sum::<i32>();
-            let flight = horizon_items::firework::
+            let flight = velors_items::firework::
                 flight_duration(1, gunpowder)?;
             rocket_nbt(flight, &[])
         }
@@ -3550,11 +3550,11 @@ fn table_output_nbt(
 /// `FireworkRocketRecipe`): no fixed table row can name
 /// them, so the grid composition itself is validated
 /// here and the representative table row is returned as
-/// the recipe identity. Live Horizon path: the grid's
+/// the recipe identity. Live Velors path: the grid's
 /// short names (namespace-guarded below) go to the
-/// composition owner in `horizon_items::firework`
+/// composition owner in `velors_items::firework`
 /// (`star_composition` / `fade_composition` /
-/// `rocket_composition`, Horizon's `matches`/`assemble`
+/// `rocket_composition`, Velors's `matches`/`assemble`
 /// classification over dye/shape/trail/twinkle/fuel/
 /// shell/star cells) before any output exists; no cell
 /// counting or classification is restated here.
@@ -3598,9 +3598,9 @@ fn firework_special(grid: &[Option<Stack>])
         return None;
     }
     // Grid-order (short name, meta) cells for the
-    // composition owner: Horizon `matches`/`assemble`
+    // composition owner: Velors `matches`/`assemble`
     // classification for all three special recipes lives
-    // in `horizon_items::firework`; the former local cell
+    // in `velors_items::firework`; the former local cell
     // counting / shape-trail-twinkle loop here is deleted.
     // Meta rides along only for dye cells: the legacy
     // generic `dye` aux carries its colour there (the
@@ -3617,7 +3617,7 @@ fn firework_special(grid: &[Option<Stack>])
     // Rocket with stars: flight is the fuel count, and
     // the representative row follows it.
     if let Some((flight, stars)) =
-        horizon_items::firework::rocket_composition(&items)
+        velors_items::firework::rocket_composition(&items)
     {
         let recipe = recipe_by_id(match flight {
             1 => "minecraft:firework_rocket",
@@ -3643,14 +3643,14 @@ fn firework_special(grid: &[Option<Stack>])
     // Fade: one star + dye(s), nothing else; the fade
     // dye ids come back in grid order.
     if let Some(fade_ids) =
-        horizon_items::firework::fade_composition(&items)
+        velors_items::firework::fade_composition(&items)
     {
         let star = present.iter()
             .find(|s| short_name(&s.name) == "firework_star")?;
         // Preserve the input explosion (colours, shape,
         // trail, twinkle); only the fade is replaced.
         let data = explosion_from_star(star)?
-            .with_fade_horizon_dye_ids(&fade_ids)?;
+            .with_fade_velors_dye_ids(&fade_ids)?;
         let mut out = Stack::new("minecraft:firework_star", 1);
         out.meta = star.meta;
         out.bundle = star.bundle_carrier();
@@ -3661,7 +3661,7 @@ fn firework_special(grid: &[Option<Stack>])
     // carrier directly (legacy dye ids in grid order,
     // shape/trail/twinkle classified there).
     let carrier =
-        horizon_items::firework::star_composition(&items)?;
+        velors_items::firework::star_composition(&items)?;
     let mut out = Stack::new("minecraft:firework_star", 1);
     // Meta is the carrier's own first legacy colour
     // (`firework::star_meta`), so the stack meta can never
@@ -3673,7 +3673,7 @@ fn firework_special(grid: &[Option<Stack>])
 
 /// Match a crafting grid (4 cells = 2x2 inventory, 9 = 3x3 table).
 /// Returns the recipe and output. Shaped patterns may sit anywhere in
-/// the grid and may be mirrored horizontally (vanilla behaviour).
+/// the grid and may be mirrored velorstally (vanilla behaviour).
 /// Bundle-aware: dyeing a filled bundle preserves its contents
 /// on the output stack (vanilla); no other recipe takes a
 /// bundle ingredient, so contents are never silently dropped.
@@ -3681,7 +3681,7 @@ pub fn match_grid(grid: &[Option<Stack>]) -> Option<(&'static Recipe, Stack)> {
     let (recipe, mut output) = match_grid_plain(grid)
         .or_else(|| firework_special(grid))?;
     // Suspicious stew: the output is only a real stew if
-    // the flower actually in the grid carries a Horizon
+    // the flower actually in the grid carries a Velors
     // stew effect. A table row alone must not mint an
     // effectless stew; the effect rides the output
     // stack's NBT carrier (`stew_nbt`), not a side-table.
@@ -3694,11 +3694,11 @@ pub fn match_grid(grid: &[Option<Stack>]) -> Option<(&'static Recipe, Stack)> {
             None => return None,
         }
         // Bedrock aux carrier on the output stack too
-        // (BDS recipe-result data value), from Horizon's
+        // (BDS recipe-result data value), from Velors's
         // `flowers::stew_flower_aux`; every craftable stew
         // flower has an aux, 0 only if that ever changes.
         output.meta = flower
-            .and_then(horizon_items::flowers::stew_flower_aux)
+            .and_then(velors_items::flowers::stew_flower_aux)
             .unwrap_or(0);
     }
     // Plain table-row firework outputs (representative
@@ -3740,7 +3740,7 @@ pub fn match_grid(grid: &[Option<Stack>]) -> Option<(&'static Recipe, Stack)> {
         // unproven and refuses (no match) rather
         // than being guessed here. Bundles differ:
         // their any-colour tag is modelled in
-        // `horizon_ingredient`.
+        // `velors_ingredient`.
         grid.iter().flatten().find(|s| {
             !s.is_empty()
                 && short_name(&s.name) == "shulker_box"
@@ -3767,7 +3767,7 @@ pub fn match_grid(grid: &[Option<Stack>]) -> Option<(&'static Recipe, Stack)> {
     }
     Some((recipe, output))
 }
-/// Grid recipes bucketed by Horizon ingredient-unit
+/// Grid recipes bucketed by Velors ingredient-unit
 /// count (0..=9), table order preserved inside each
 /// bucket: a grid holding N stacks can only match the
 /// N bucket, so `match_grid_plain` no longer walks the
@@ -3801,14 +3801,14 @@ fn match_grid_plain(grid: &[Option<Stack>])
     let size = match grid.len() { 4 => 2, 9 => 3, _ => return None };
     let present: Vec<&Stack> = grid.iter().flatten().filter(|s| !s.is_empty()).collect();
     if present.is_empty() || present.len() > 9 { return None; }
-    // Live Horizon path: kind and ingredient-unit count
+    // Live Velors path: kind and ingredient-unit count
     // come from the record; only shaped pattern geometry
     // (which the record does not carry) is read locally.
     // The count bucket (above) is the candidate set, in
     // table order; the record is handed to the matcher
     // directly instead of being re-resolved per cell.
     for &i in &grid_recipes_by_count()[present.len()] {
-        let (r, record) = (&recipes()[i], &horizon_recipes()[i]);
+        let (r, record) = (&recipes()[i], &velors_recipes()[i]);
         match r.kind {
             RecipeKind::Shaped => {
                 let (pw, ph, cells) = r.pattern.as_ref().unwrap();
@@ -3851,14 +3851,14 @@ fn match_grid_plain(grid: &[Option<Stack>])
 }
 
 /// Container item vanilla leaves behind for one consumed
-/// ingredient (empty bucket/bottle), owned by Horizon
-/// `horizon_items::items::bedrock_craft_remainder` (the exact
+/// ingredient (empty bucket/bottle), owned by Velors
+/// `velors_items::items::bedrock_craft_remainder` (the exact
 /// `CRAFT_REMAINDERS` table). Single caller-side name for
 /// `consume_grid` and `plan_recipe_book_craft`; the local
 /// suffix matcher that missed `dragon_breath` and accepted
 /// invented suffix names is deleted.
 fn container_remainder(name: &str) -> Option<&'static str> {
-    horizon_items::items::bedrock_craft_remainder(name)
+    velors_items::items::bedrock_craft_remainder(name)
 }
 
 /// Consume one craft from the grid; returns container remainders
@@ -3888,7 +3888,7 @@ pub fn consume_grid(grid: &mut [Option<Stack>], recipe: &Recipe) -> Vec<Stack> {
     }
     // Resolved once for every cell check below, not
     // re-resolved by id per cell (`ingredient_matches_opt`).
-    let record = horizon_recipe(recipe);
+    let record = velors_recipe(recipe);
     if recipe.kind == RecipeKind::Shaped {
         // Re-validate the pattern geometry `match_grid_plain`
         // matched, not just the ingredient multiset below: a
@@ -3946,7 +3946,7 @@ pub fn consume_grid(grid: &mut [Option<Stack>], recipe: &Recipe) -> Vec<Stack> {
     // Firework special compositions: the returned recipe
     // is the representative row, whose inputs are NOT
     // this grid's inputs. Re-validate the exact
-    // composition (`firework_special`, Horizon dye/shape
+    // composition (`firework_special`, Velors dye/shape
     // data) and consume one unit from every validated
     // cell; a grid that no longer validates for this
     // recipe consumes nothing. Plain rocket rows (no
@@ -4100,7 +4100,7 @@ fn station_input(name: &str)
 // `smithing_result` each walked the whole ~1.3k-row
 // table (and every grid row) per call -- the furnace /
 // campfire tick path pays that per station. Keys are
-// the Horizon record ingredients' accepted items, so
+// the Velors record ingredients' accepted items, so
 // tag-expanded slots index under every member exactly
 // as `ingredient_accepts` would match them; table
 // order is preserved (first row wins for cooking,
@@ -4179,7 +4179,7 @@ fn station_index() -> &'static StationIndex {
 /// `station_index` (record kind + accepted cooking
 /// ingredient). A non-cooking kind is refused outright.
 pub fn cook_result(kind: RecipeKind, input: &str) -> Option<&'static Recipe> {
-    let slot = cook_slot(horizon_kind(kind))?;
+    let slot = cook_slot(velors_kind(kind))?;
     let input = station_input(input)?;
     station_index().cook[slot].get(input.as_ref())
         .map(|&i| &recipes()[i])
@@ -4205,7 +4205,7 @@ pub fn smithing_result(template: &str, base: &str, addition: &str) -> Option<&'s
     // the original full predicate decides.
     station_index().smithing_by_base.get(ba.as_ref())?
         .iter().find_map(|&i| {
-            let record = &horizon_recipes()[i];
+            let record = &velors_recipes()[i];
             (record.kind == "minecraft:smithing_transform"
                 && matches!(&record.rule,
                 Some(mod_api::RecipeRule::SmithingTransform {
@@ -4219,7 +4219,7 @@ pub fn smithing_result(template: &str, base: &str, addition: &str) -> Option<&'s
 }
 // Station outputs, record-read: each wrapper pairs the
 // lookup above with `recipe_output`, so the returned stack
-// comes from the Horizon record (cooking/campfire
+// comes from the Velors record (cooking/campfire
 // `results[0]`; stonecutting/smithing typed-rule result),
 // never from the local `r.output`. These are the entry
 // points the server/containers lanes switch to (header);
@@ -4300,7 +4300,7 @@ pub fn smithing_result_output_stack(
 /// row-returning `cook_result`; switching that closure to
 /// this wrapper is the whole integrator change there (the
 /// output name/count/meta and both params then come from
-/// the Horizon record, meta carried from the row). A
+/// the Velors record, meta carried from the row). A
 /// non-cooking `kind` is refused at the `cook_result`
 /// boundary this delegates to (station-kind audit in the
 /// file header), so no duplicate guard lives here.
@@ -4320,9 +4320,9 @@ pub fn cook_station_output(kind: RecipeKind, input: &str)
 // auto (shift-click) -> consume `consume`, deliver `output`.
 // ---------------------------------------------------------------------------
 
-/// Bedrock row for a recipe id, via the Horizon-record
+/// Bedrock row for a recipe id, via the Velors-record
 /// index (`record_index`); bare/alias spellings resolve
-/// exactly as in `horizon_recipe_by_id`.
+/// exactly as in `velors_recipe_by_id`.
 pub fn recipe_by_id(id: &str) -> Option<&'static Recipe> {
     record_index().get(&canonical_recipe_key(id)?)
         .map(|&i| &recipes()[i])
@@ -4331,7 +4331,7 @@ pub fn recipe_by_id(id: &str) -> Option<&'static Recipe> {
 /// crafts in the 2x2 / 3x3 grid (stonecutting/smithing have their
 /// own stations and selection flow).
 pub fn is_grid_recipe(recipe: &Recipe) -> bool {
-    match horizon_recipe(recipe) {
+    match velors_recipe(recipe) {
         Some(record) => matches!(record.kind.as_str(),
             "minecraft:crafting_shaped"
             | "minecraft:crafting_shapeless"),
@@ -4350,8 +4350,8 @@ pub fn grid_size_needed(recipe: &Recipe) -> Option<usize> {
             else { None }
         }
         RecipeKind::Shapeless => {
-            // Ingredient units from the Horizon record.
-            let cells = horizon_recipe(recipe)
+            // Ingredient units from the Velors record.
+            let cells = velors_recipe(recipe)
                 .map(|record| record.ingredients.len())
                 .unwrap_or_else(|| recipe.inputs.iter()
                     .map(|(_, c)| (*c).max(0) as usize).sum());
@@ -4391,7 +4391,7 @@ fn positive_entries(available: &[(String, i32)])
 }
 
 /// Match matrix (want x positive available entry).
-/// The Horizon record is handed in by the caller:
+/// The Velors record is handed in by the caller:
 /// resolving it here re-canonicalised the recipe id
 /// (allocation + index hash) on every call, which
 /// the whole-table `craftable_unlocked` scan paid
@@ -4523,11 +4523,11 @@ fn allocate_demands(
 
 /// How many times the recipe can craft from `available` counts.
 pub fn max_crafts(recipe: &Recipe, available: &[(String, i32)]) -> i32 {
-    max_crafts_with_record(recipe, horizon_recipe(recipe),
+    max_crafts_with_record(recipe, velors_recipe(recipe),
         available, &positive_entries(available))
 }
 
-/// `max_crafts` with the Horizon record and the
+/// `max_crafts` with the Velors record and the
 /// positive-entry index already in hand (the
 /// whole-table `craftable_unlocked` scan): neither
 /// is re-resolved / rebuilt per recipe there.
@@ -4659,7 +4659,7 @@ pub fn plan_recipe_book_craft(recipe: &Recipe, grid_size: usize,
     if possible <= 0 {
         return None;
     }
-    // Suspicious stew via the recipe book: same Horizon
+    // Suspicious stew via the recipe book: same Velors
     // gate as `match_grid` -- the recipe's flower input
     // must carry a `flowers::stew_effect`, or no plan
     // (and no effectless stew) is produced.
@@ -4675,7 +4675,7 @@ pub fn plan_recipe_book_craft(recipe: &Recipe, grid_size: usize,
     } else {
         None
     };
-    // Output stack live from the Horizon record, with
+    // Output stack live from the Velors record, with
     // its NBT carrier: stew effect from the row's flower
     // input, plain rocket flight / representative star
     // from the row (`table_output_nbt`). A stew whose
@@ -4688,7 +4688,7 @@ pub fn plan_recipe_book_craft(recipe: &Recipe, grid_size: usize,
             return None;
         }
         unit_output.meta = stew_flower
-            .and_then(horizon_items::flowers::stew_flower_aux)
+            .and_then(velors_items::flowers::stew_flower_aux)
             .unwrap_or(0);
     } else if unit_output.nbt_bytes().is_none() {
         unit_output.nbt =
@@ -4819,7 +4819,7 @@ pub fn plan_recipe_book_craft(recipe: &Recipe, grid_size: usize,
             .collect();
         let positive = positive_entries(&remaining);
         let matches = ingredient_match_matrix(
-            recipe, horizon_recipe(recipe), &names,
+            recipe, velors_recipe(recipe), &names,
             &remaining, &positive);
         let takes = allocate_demands(
             &names, &demands,
@@ -4898,7 +4898,7 @@ pub fn plan_recipe_book_craft(recipe: &Recipe, grid_size: usize,
             false
         }
         let mut chosen = vec![None; desired.len()];
-        if !assign_cells(recipe, horizon_recipe(recipe),
+        if !assign_cells(recipe, velors_recipe(recipe),
                          &desired, crafts,
                          &mut remaining, &mut chosen) {
             return None;
@@ -4994,7 +4994,7 @@ fn planner_short_name(name: &str) -> Option<&str> {
 /// bare and exactly `minecraft:<name>` canonicalise
 /// through `s()` (Bedrock aliases included), a
 /// foreign namespace is preserved verbatim via
-/// Horizon qualification (no aliasing -- `other:bricks`
+/// Velors qualification (no aliasing -- `other:bricks`
 /// is not `brick_block`), and malformed forms (empty
 /// name/namespace/path, second colon) refuse. The
 /// caller scan then decides existence, so a foreign
@@ -5049,25 +5049,25 @@ fn canonical_item_cow(name: &str)
         return Some(std::borrow::Cow::Borrowed(name));
     }
     let exact =
-        horizon_items::recipe_sources::qualified(name);
+        velors_items::recipe_sources::qualified(name);
     (!exact.is_empty())
         .then_some(std::borrow::Cow::Owned(exact))
 }
-/// Dye item -> Horizon dye id (white 0 .. black 15): the
+/// Dye item -> Velors dye id (white 0 .. black 15): the
 /// namespace check is this file's planner boundary, the
 /// dye-item resolution itself (`{colour}_dye` plus the
 /// bone meal / lapis / cocoa / ink sac source items) is
-/// owned by `horizon_items::firework::horizon_dye_id_for_item`
+/// owned by `velors_items::firework::velors_dye_id_for_item`
 /// -- no local alias match beside it.
 pub fn dye_color_id(item: &str) -> Option<u32> {
-    horizon_items::firework::horizon_dye_id_for_item(
+    velors_items::firework::velors_dye_id_for_item(
         planner_short_name(item)?)
 }
 // Banner patterning has NO caller surface here: the
 // former `banner_pattern_plan`/`BannerPatternPlan`
 // planner was a dead duplicate (only this file's tests
 // called it) of the single banner owner in
-// `horizon_items::banner_layer`, and it had already
+// `velors_items::banner_layer`, and it had already
 // drifted -- it re-spelled the ten pattern items and
 // returned the item-name ids `field_masoned` /
 // `bordure_indented` instead of the canonical
@@ -5131,14 +5131,14 @@ pub fn book_copy_plan(book: &str, writable_count: i32,
 /// or `None` when either input is undamaged/invalid (vanilla
 /// only combines two damaged items).
 ///
-/// Honest arithmetic, deliberately NOT a Horizon call: checked
-/// `crates/horizon-items` -- it has no repair-combine logic to
+/// Honest arithmetic, deliberately NOT a Velors call: checked
+/// `crates/velors-items` -- it has no repair-combine logic to
 /// call (only `repair_cost` prior-work data and the
 /// `repairable` component check). A previous version computed
 /// the bonus as the bundle weight of `max_durability` injected
 /// stones at max-stack 20 and the cap by reading back an
 /// injected `minecraft:max_damage`; both just returned the
-/// inputs, so the "Horizon wiring" was a tautology. If Horizon
+/// inputs, so the "Velors wiring" was a tautology. If Velors
 /// grows a real repair recipe, delegate to it then.
 /// Currently no production caller (tests only); kept as the
 /// documented rule for the grid-repair integrator.
@@ -5166,25 +5166,25 @@ pub fn tipped_arrow_plan(arrows: i32, lingering_potions: i32)
     if arrows >= 8 && lingering_potions >= 1 { Some(8) } else { None }
 }
 /// Craftable suspicious-stew flowers (short names):
-/// Horizon's `FLOWER_STEW_EFFECTS` rows that survive the
+/// Velors's `FLOWER_STEW_EFFECTS` rows that survive the
 /// Bedrock 1.21.50 boundary owned by
-/// `horizon_items::flowers::bedrock_stew_flower` (16 rows,
+/// `velors_items::flowers::bedrock_stew_flower` (16 rows,
 /// poppy included; post-1.21.50 `golden_dandelion` is the
 /// one exclusion, torchflower/eyeblossoms are
 /// effective-1.21.50 BDS overlay recipes with aux
 /// 10/11/12). No local copy of that exclusion here.
 fn stew_craft_flowers() -> impl Iterator<Item = &'static str> {
-    horizon_items::flowers::FLOWER_STEW_EFFECTS
+    velors_items::flowers::FLOWER_STEW_EFFECTS
         .into_iter()
         .map(|(flower, _, _)| flower)
         .filter(|flower| {
-            horizon_items::flowers::bedrock_stew_flower(flower)
+            velors_items::flowers::bedrock_stew_flower(flower)
                 .is_some()
         })
         .map(|flower| short_name(flower))
 }
 /// The stew flower among `names`: first name carrying a
-/// Horizon stew effect. The only flower-extraction
+/// Velors stew effect. The only flower-extraction
 /// definition; `match_grid` (grid stacks) and
 /// `plan_recipe_book_craft` (recipe inputs) both read
 /// the flower -- and refuse the craft when there is
@@ -5197,20 +5197,20 @@ fn stew_flower_in<'a>(
 }
 
 /// Suspicious stew flower -> (effect, duration ticks).
-/// Live Horizon path: `horizon_items::flowers::stew_effect`
+/// Live Velors path: `velors_items::flowers::stew_effect`
 /// (FlowerBlock suspiciousStewEffects) supplies the effect
 /// and duration, returned verbatim -- no Bedrock duration
 /// override (saturation 7t, blindness 220t, as in
-/// `horizon_items::flowers::FLOWER_STEW_EFFECTS`).
-/// `golden_dandelion` is in Horizon's table but is not a
+/// `velors_items::flowers::FLOWER_STEW_EFFECTS`).
+/// `golden_dandelion` is in Velors's table but is not a
 /// Bedrock 1.21.50 item, so it stays None here; generic
 /// Bedrock `tulip` maps to the red-tulip entry (name
 /// canonicalisation only, values unchanged). Production
 /// callers in this file:
 /// `match_grid` and `plan_recipe_book_craft` refuse a
 /// stew whose flower resolves to None here, and the stew
-/// recipe rows are generated from the same Horizon
-/// table; items.rs eating reads the same Horizon
+/// recipe rows are generated from the same Velors
+/// table; items.rs eating reads the same Velors
 /// `flowers::stew_effect` values (no local table).
 pub fn suspicious_stew_effect(flower: &str)
     -> Option<(&'static str, i32)>
@@ -5223,7 +5223,7 @@ pub fn suspicious_stew_effect(flower: &str)
     // can no longer drift from it. Only the short effect
     // id this file's callers expect is derived here.
     let (effect, ticks) =
-        horizon_items::flowers::bedrock_stew_effect(flower)?;
+        velors_items::flowers::bedrock_stew_effect(flower)?;
     let effect = effect.strip_prefix("minecraft:")
         .unwrap_or(effect);
     Some((effect, ticks))
@@ -5279,7 +5279,7 @@ pub fn waxed_copper_variant(item: &str) -> Option<String> {
         // The block form drops `_block`: copper_block ->
         // waxed_copper (not waxed_copper_block), matching
         // the waxing recipes in build().
-        Some(horizon_items::recipe_sources::qualified(
+        Some(velors_items::recipe_sources::qualified(
             &format!("waxed_{}",
                 n.strip_suffix("_block").unwrap_or(n))))
     } else {
@@ -5305,13 +5305,13 @@ pub fn leather_dye_plan(item: &str, dyes: i32) -> Option<i32> {
 }
 
 /// Fuel burn time in ticks (vanilla). 0 = not fuel. Single owner:
-/// `horizon_items::item_data::cooking_fuel::bedrock_fuel` (the
-/// Horizon `CookingFuel` burn-time table harmonised to Bedrock
+/// `velors_items::item_data::cooking_fuel::bedrock_fuel` (the
+/// Velors `CookingFuel` burn-time table harmonised to Bedrock
 /// names); this delegate only adapts its `Resolved` to the tick
 /// count the furnace tick / fuel-slot / hopper gates consume. The
 /// former local table here is deleted.
 pub fn fuel_ticks(item: &str) -> u32 {
-    horizon_items::item_data::cooking_fuel::bedrock_fuel(item)
+    velors_items::item_data::cooking_fuel::bedrock_fuel(item)
         .map_or(0, |fuel| fuel.burn_time.max(0) as u32)
 }
 
@@ -5338,7 +5338,7 @@ pub fn cook_xp(output: &str) -> f32 {
 }
 
 /// Minimum cooking `experience` per output item, built
-/// once from the Horizon records (live path, same
+/// once from the Velors records (live path, same
 /// `record_output` result-item match `cook_xp` scanned
 /// for): the old body walked all ~1.3k records and
 /// allocated a `Stack` per record on every call, on
@@ -5350,7 +5350,7 @@ fn cook_xp_index() -> &'static HashMap<String, f32> {
         OnceLock::new();
     INDEX.get_or_init(|| {
         let mut index: HashMap<String, f32> = HashMap::new();
-        for record in horizon_recipes() {
+        for record in velors_recipes() {
             if let (Some(xp), Some(out)) =
                 (record.experience, record_output(record))
             {
@@ -5570,7 +5570,7 @@ mod tests {
         // owner (no local planner): form, pattern item
         // and dye resolve there, and the 6-layer cap is
         // judged on its canonical held entries.
-        use horizon_items::banner_layer as bl;
+        use velors_items::banner_layer as bl;
         assert!(bl::bedrock_is_banner_item("minecraft:banner"));
         assert_eq!(bl::bedrock_pattern_item_pattern_meta(
             "minecraft:creeper_banner_pattern", 0),
@@ -5592,8 +5592,8 @@ mod tests {
             Some(3));
         assert_eq!(book_copy_plan("minecraft:written_book", 3, 2),
             None);
-        assert_eq!(horizon_items::firework::flight_duration(1, 3), Some(3));
-        assert_eq!(horizon_items::firework::flight_duration(1, 4), None);
+        assert_eq!(velors_items::firework::flight_duration(1, 3), Some(3));
+        assert_eq!(velors_items::firework::flight_duration(1, 4), None);
     }
 
     #[test]
@@ -5862,7 +5862,7 @@ pub fn plan_recipe_book_craft_gated(
 /// ids with no table row (`other:stick`) are dropped via
 /// `canonical_recipe_key`, so the payload can never mint
 /// or toast a phantom unlock. One toast per batch, naming
-/// the first unlocked output -- read live from its Horizon
+/// the first unlocked output -- read live from its Velors
 /// record (grid/cooking result or typed-rule result) --
 /// and counting the rest. An empty payload (`is_empty`)
 /// means send nothing.
@@ -5874,7 +5874,7 @@ pub struct UnlockToast {
 }
 
 /// Canonical recipe ids for a caller-supplied list:
-/// bare/alias spellings resolve to the Horizon record's
+/// bare/alias spellings resolve to the Velors record's
 /// own id; ids with no table row are dropped
 /// (via `canonical_recipe_key`), duplicates collapse in
 /// first-seen order. Single implementation behind
@@ -5889,11 +5889,11 @@ fn canonical_recipe_ids(recipe_ids: &[String]) -> Vec<String> {
     // before `packet()`. Capacity is capped at the
     // table size so a corrupt huge id list cannot
     // force a matching allocation.
-    let capacity = recipe_ids.len().min(horizon_recipes().len());
+    let capacity = recipe_ids.len().min(velors_recipes().len());
     let mut ids: Vec<String> = Vec::with_capacity(capacity);
     let mut seen: HashSet<&str> = HashSet::with_capacity(capacity);
     for id in recipe_ids {
-        if let Some(record) = horizon_recipe_by_id(id.trim()) {
+        if let Some(record) = velors_recipe_by_id(id.trim()) {
             if seen.insert(record.id.as_str()) {
                 ids.push(record.id.clone());
             }
@@ -5906,7 +5906,7 @@ impl UnlockToast {
     pub fn for_recipes(recipe_ids: &[String]) -> Self {
         let ids = canonical_recipe_ids(recipe_ids);
         let first = ids.first()
-            .and_then(|id| horizon_recipe_by_id(id))
+            .and_then(|id| velors_recipe_by_id(id))
             .and_then(record_output)
             .map(|out| short_name(&out.name).replace('_', " "))
             .unwrap_or_else(|| "recipe".to_string());
@@ -6181,7 +6181,7 @@ pub fn unlocked_recipes_packet(
 /// smithing-transform type 8), write nothing. Names are
 /// the distinct representative inputs in table order --
 /// the same names CraftingData already sends as the
-/// recipe's descriptors, each a member of its Horizon
+/// recipe's descriptors, each a member of its Velors
 /// record ingredient's candidate set (asserted in
 /// tests). Tag variants therefore unlock client-side
 /// only via the representative, the same stated limit
@@ -6217,7 +6217,7 @@ pub fn unlock_requirement_ingredients(recipe: &Recipe)
 /// `record_ingredients` Vec per row just to test
 /// membership; the pickup path now reads only the
 /// candidate rows for the picked-up item. Keys are
-/// every Horizon record ingredient's accepted items
+/// every Velors record ingredient's accepted items
 /// (grid/cooking list and typed-rule slots, tag
 /// members included), deduplicated per row -- the old
 /// `any()` unlocked a row once even when several of
@@ -6232,7 +6232,7 @@ fn unlock_ingredient_index()
     INDEX.get_or_init(|| {
         let mut index: HashMap<String, Vec<usize>> =
             HashMap::new();
-        for (i, record) in horizon_recipes().iter().enumerate()
+        for (i, record) in velors_recipes().iter().enumerate()
         {
             let mut accepted: Vec<&str> =
                 record_ingredients(record).into_iter()
@@ -6264,9 +6264,9 @@ fn unlock_ingredient_index()
 /// approximation (superset where criteria are narrower).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RecipeUnlocks {
-    /// Horizon's fastutil `ObjectOpenHashSet` (sole owner of the
+    /// Velors's fastutil `ObjectOpenHashSet` (sole owner of the
     /// unlocked-id storage; no local `HashSet` duplicate).
-    unlocked: horizon_world::object_open_set::ObjectOpenSet<String>,
+    unlocked: velors_world::object_open_set::ObjectOpenSet<String>,
 }
 
 impl RecipeUnlocks {
@@ -6301,7 +6301,7 @@ impl RecipeUnlocks {
         }
     }
     /// Unlock a recipe the caller has already resolved
-    /// to a table row / Horizon record (`record.id`
+    /// to a table row / Velors record (`record.id`
     /// is `recipe.id`, and a table id re-resolves to
     /// itself via `canonical_recipe_key`'s exact-first
     /// rule). The batch paths below used to call
@@ -6334,7 +6334,7 @@ impl RecipeUnlocks {
     /// `item` as an ingredient. Returns newly unlocked ids in
     /// recipe-table order (toast order). Candidates come
     /// from `unlock_ingredient_index`, built from the
-    /// Horizon records: a recipe unlocks when any of its
+    /// Velors records: a recipe unlocks when any of its
     /// record ingredients (grid/cooking list or typed-rule
     /// slots) accepts the item, tag members included.
     pub fn unlock_for_ingredient(&mut self, item: &str) -> Vec<String> {
@@ -6365,7 +6365,7 @@ impl RecipeUnlocks {
         let mut newly = Vec::new();
         for &i in candidates {
             let (recipe, record) =
-                (&recipes()[i], &horizon_recipes()[i]);
+                (&recipes()[i], &velors_recipes()[i]);
             if self.unlocked.contains(Some(&recipe.id)) {
                 continue;
             }
@@ -6456,9 +6456,9 @@ impl RecipeUnlocks {
         (newly, toast)
     }
     pub fn unlock_all(&mut self) -> usize {
-        // Ids from the Horizon records (live), not the rows.
+        // Ids from the Velors records (live), not the rows.
         let mut n = 0;
-        for record in horizon_recipes() {
+        for record in velors_recipes() {
             if self.unlock_known(&record.id) {
                 n += 1;
             }
@@ -6568,7 +6568,7 @@ impl RecipeUnlocks {
         available: &[(String, i32)],
     ) -> Vec<&'static Recipe> {
         // Whole-table scan on the recipe-book path:
-        // read the parallel Horizon record directly
+        // read the parallel Velors record directly
         // instead of re-resolving it per row. The old
         // body paid three canonical-id allocations +
         // index hashes per recipe (`is_unlocked`,
@@ -6628,9 +6628,9 @@ impl RecipeUnlocks {
 /// the template's base block -> 2 templates. Returns the required
 /// base block for a template, if it is duplicable.
 pub fn template_duplication_base(template: &str) -> Option<&'static str> {
-    // Sole owner: horizon_items::item_data (trim patterns and
+    // Sole owner: velors_items::item_data (trim patterns and
     // the netherite upgrade template alike).
-    horizon_items::item_data::
+    velors_items::item_data::
         bedrock_smithing_template_duplication_base(template)
 }
 
@@ -7027,7 +7027,7 @@ mod tests_bh_lane15 {
 }
 
 #[cfg(all(test, feature = "core-tests"))]
-mod tests_lane_i_horizon {
+mod tests_lane_i_velors {
     use super::*;
     #[test]
     fn repair_bonus_vanilla_five_percent() {
@@ -7096,7 +7096,7 @@ mod tests_bh_crafting_bundle_partial {
     }
 
     #[test]
-    fn bundle_weight_via_horizon() {
+    fn bundle_weight_via_velors() {
         let max64 = |_: &str| 64;
         let half = Stack::with_bundle("minecraft:bundle", 1, 0,
             vec![Stack::new("minecraft:stone", 32)]);
@@ -7181,7 +7181,7 @@ mod tests_bh_crafting_bundle_partial {
                        "minecraft:suspicious_stew", "{flower}");
         }
         for flower in [short_name(
-            horizon_items::flowers::STEW_POST_12150_FLOWER)] {
+            velors_items::flowers::STEW_POST_12150_FLOWER)] {
             let g = grid9(&[Some("brown_mushroom"),
                 Some("red_mushroom"), Some("bowl"), Some(flower),
                 None, None, None, None, None]);
@@ -7424,7 +7424,7 @@ mod tests_bh_furnace_xp_times {
         let scan = |output: &str| -> f32 {
             let Some(output) = canonical_item_name(output)
             else { return 0.0 };
-            horizon_recipes().iter()
+            velors_recipes().iter()
                 .filter(|record| record.experience.is_some()
                     && record_output(record)
                         .map_or(false, |out| out.name == output))
@@ -7434,7 +7434,7 @@ mod tests_bh_furnace_xp_times {
                 })
                 .unwrap_or(0.0)
         };
-        let mut outputs: Vec<String> = horizon_recipes()
+        let mut outputs: Vec<String> = velors_recipes()
             .iter()
             .filter(|r| r.experience.is_some())
             .filter_map(|r| record_output(r).map(|o| o.name))
@@ -7522,7 +7522,7 @@ mod tests_bh_furnace_xp_times {
 }
 
 #[cfg(all(test, feature = "core-tests"))]
-mod tests_bh_crafting_horizon_live {
+mod tests_bh_crafting_velors_live {
     use super::*;
 
     fn by_output(name: &str) -> &'static Recipe {
@@ -7574,8 +7574,8 @@ mod tests_bh_crafting_horizon_live {
     }
 
     #[test]
-    fn horizon_ingredient_tag_membership() {
-        // Shield takes any planks (Horizon Ingredient set).
+    fn velors_ingredient_tag_membership() {
+        // Shield takes any planks (Velors Ingredient set).
         let shield = by_output("minecraft:shield");
         assert!(ingredient_matches(shield,
             "minecraft:oak_planks", "minecraft:spruce_planks"));
@@ -7614,7 +7614,7 @@ mod tests_bh_crafting_horizon_live {
         let red_bundle = by_output("minecraft:red_bundle");
         assert!(ingredient_matches(red_bundle,
             "minecraft:bundle", "minecraft:cyan_bundle"));
-        // Wooden slabs via horizon:class/slab (class_tags):
+        // Wooden slabs via velors:class/slab (class_tags):
         // any wooden slab, never a stone slab.
         let barrel = by_output("minecraft:barrel");
         assert!(ingredient_matches(barrel,
@@ -7629,11 +7629,11 @@ mod tests_bh_crafting_horizon_live {
     }
 
     #[test]
-    fn horizon_stew_and_dye_tables_bedrock_boundary() {
-        // Horizon flower table verbatim: effect and duration
+    fn velors_stew_and_dye_tables_bedrock_boundary() {
+        // Velors flower table verbatim: effect and duration
         // for every flower, no Bedrock duration override.
         for (flower, effect, ticks) in
-            horizon_items::flowers::FLOWER_STEW_EFFECTS
+            velors_items::flowers::FLOWER_STEW_EFFECTS
         {
             let expected = if flower
                 == "minecraft:golden_dandelion"
@@ -7648,7 +7648,7 @@ mod tests_bh_crafting_horizon_live {
         }
         assert_eq!(suspicious_stew_effect("minecraft:poppy"),
             Some(("night_vision", 100)));
-        // Former Bedrock overrides, now Horizon values.
+        // Former Bedrock overrides, now Velors values.
         assert_eq!(suspicious_stew_effect("dandelion"),
             Some(("saturation", 7)));
         assert_eq!(suspicious_stew_effect(
@@ -7666,7 +7666,7 @@ mod tests_bh_crafting_horizon_live {
             "minecraft:golden_dandelion"), None);
         assert_eq!(suspicious_stew_effect("minecraft:stone"),
             None);
-        // Horizon dye order = Bedrock dye ids.
+        // Velors dye order = Bedrock dye ids.
         assert_eq!(dye_color_id("minecraft:white_dye"), Some(0));
         assert_eq!(dye_color_id("minecraft:light_blue_dye"),
             Some(3));
@@ -7676,20 +7676,20 @@ mod tests_bh_crafting_horizon_live {
             Some(11));
         assert_eq!(dye_color_id("minecraft:ink_sac"), Some(15));
         assert_eq!(dye_color_id("minecraft:stone"), None);
-        // Horizon-qualified recipe ids still resolve.
+        // Velors-qualified recipe ids still resolve.
         assert!(recipe_by_id("stick").is_some());
         assert!(recipe_by_id("minecraft:stick").is_some());
     }
 
     #[test]
-    fn horizon_records_parallel_and_live() {
+    fn velors_records_parallel_and_live() {
         // One full mod_api::Recipe per Bedrock recipe, same order.
-        assert_eq!(horizon_recipes().len(), recipes().len());
+        assert_eq!(velors_recipes().len(), recipes().len());
         for (recipe, record) in
-            recipes().iter().zip(horizon_recipes())
+            recipes().iter().zip(velors_recipes())
         {
             assert_eq!(record.id, recipe.id);
-            assert_eq!(record.kind, horizon_kind(recipe.kind));
+            assert_eq!(record.kind, velors_kind(recipe.kind));
             match recipe.kind {
                 RecipeKind::Shaped => {
                     let cells = recipe.pattern.as_ref().unwrap()
@@ -7738,9 +7738,9 @@ mod tests_bh_crafting_horizon_live {
             }
         }
         // Lookup by bare/alias id hits the same record.
-        assert_eq!(horizon_recipe_by_id("stick").unwrap().id,
+        assert_eq!(velors_recipe_by_id("stick").unwrap().id,
             "minecraft:stick");
-        assert_eq!(horizon_recipe_by_id("oak_door").unwrap().id,
+        assert_eq!(velors_recipe_by_id("oak_door").unwrap().id,
             "minecraft:wooden_door");
         // Station lookups read the records (rule slots incl.).
         assert!(cook_result(RecipeKind::Smelting, "raw_iron")
@@ -7813,7 +7813,7 @@ mod tests_bh_crafting_horizon_live {
         let toast = toast.expect("grant toast");
         assert_eq!(toast.recipe_ids, newly);
         assert_eq!(toast.message, "stick");
-        // Rule-result outputs read from the Horizon record:
+        // Rule-result outputs read from the Velors record:
         // stonecutting and smithing have empty `results`.
         let stone = stonecut_results("stone").into_iter()
             .next().unwrap();
@@ -7842,7 +7842,7 @@ mod tests_bh_crafting_horizon_live {
         // Canonical ids: a foreign namespace never resolves,
         // unlocks, locks or toasts as the minecraft recipe.
         assert!(recipe_by_id("other:stick").is_none());
-        assert!(horizon_recipe_by_id("other:stick").is_none());
+        assert!(velors_recipe_by_id("other:stick").is_none());
         assert!(recipe_by_id("minecraft:stick:extra").is_none());
         let mut u5 = RecipeUnlocks::new();
         assert!(!u5.unlock("other:stick"));
@@ -7860,7 +7860,7 @@ mod tests_bh_crafting_horizon_live {
         assert!(is_bundle_name("minecraft:red_bundle"));
         // recipe_by_id and the record index agree.
         assert_eq!(recipe_by_id("oak_door").unwrap().id,
-            horizon_recipe_by_id("oak_door").unwrap().id);
+            velors_recipe_by_id("oak_door").unwrap().id);
     }
 }
 
@@ -7926,7 +7926,7 @@ mod tests_bh_wave5_unlocked_recipes_contract {
         // first-seen order with duplicates collapsed --
         // the order the old linear `contains` scan gave.
         let mut input: Vec<String> = Vec::new();
-        for record in horizon_recipes().iter().rev() {
+        for record in velors_recipes().iter().rev() {
             input.push(record.id.clone());
             input.push(record.id.clone());
         }
@@ -7934,7 +7934,7 @@ mod tests_bh_wave5_unlocked_recipes_contract {
             "stick", "oak_door", "other:stick",
             "minecraft:no_such_recipe",
         ]));
-        let expected: Vec<String> = horizon_recipes()
+        let expected: Vec<String> = velors_recipes()
             .iter().rev().map(|r| r.id.clone()).collect();
         assert_eq!(canonical_recipe_ids(&input), expected);
         // Alias spelling first: its canonical id keeps
@@ -8174,9 +8174,9 @@ mod tests_bh_wave5_unlocked_recipes_contract {
         // Whole table: requirement exists exactly for
         // shaped/shapeless/stonecutting, is non-empty and
         // de-duplicated, and every representative name
-        // is a member of its Horizon record ingredient.
+        // is a member of its Velors record ingredient.
         for (recipe, record) in
-            recipes().iter().zip(horizon_recipes())
+            recipes().iter().zip(velors_recipes())
         {
             let requirement =
                 unlock_requirement_ingredients(recipe);
@@ -8372,7 +8372,7 @@ mod tests_bh_crafting_output_audit {
     }
 }
 
-// BH horizon-items wiring lane: flowers stew_effect +
+// BH velors-items wiring lane: flowers stew_effect +
 // firework dye/shape consumed by the real crafting path
 // (match_grid / consume_grid / plan_recipe_book_craft),
 // not by dead wrappers. No cargo in this lane; these
@@ -8389,8 +8389,8 @@ mod tests_bh_flowers_firework_wiring {
     }
 
     #[test]
-    fn stew_rows_come_from_horizon_flower_table() {
-        // 16 effective-1.21.50 BDS rows: every Horizon
+    fn stew_rows_come_from_velors_flower_table() {
+        // 16 effective-1.21.50 BDS rows: every Velors
         // flower except post-1.21.50 golden_dandelion
         // crafts a stew in the grid, torchflower and both
         // eyeblossoms included (aux 10/11/12).
@@ -8400,13 +8400,13 @@ mod tests_bh_flowers_firework_wiring {
                 == "minecraft:suspicious_stew")
             .count(), 16);
         for (flower, _, _) in
-            horizon_items::flowers::FLOWER_STEW_EFFECTS
+            velors_items::flowers::FLOWER_STEW_EFFECTS
         {
             let g = grid9(&[Some("brown_mushroom"),
                 Some("red_mushroom"), Some("bowl"),
                 Some(short_name(flower))]);
             let out = match_grid(&g).map(|(_, o)| o.name);
-            if flower == horizon_items::flowers::STEW_POST_12150_FLOWER {
+            if flower == velors_items::flowers::STEW_POST_12150_FLOWER {
                 assert_ne!(out.as_deref(),
                     Some("minecraft:suspicious_stew"),
                     "{flower}");
@@ -8425,7 +8425,7 @@ mod tests_bh_flowers_firework_wiring {
             "minecraft:rabbit_stew_from_red_mushroom")
             .is_some());
         // Recipe-book plan for a stew row passes the
-        // Horizon flower gate.
+        // Velors flower gate.
         let recipe = recipe_by_id(
             "minecraft:suspicious_stew_from_wither_rose")
             .unwrap();
@@ -8443,7 +8443,7 @@ mod tests_bh_flowers_firework_wiring {
     #[test]
     fn firework_star_special_composition() {
         // Single dye: star meta = Bedrock legacy dye id
-        // (blue 4, catalog form), not the Horizon id 11.
+        // (blue 4, catalog form), not the Velors id 11.
         let g = grid9(&[Some("gunpowder"), Some("blue_dye")]);
         let (_, out) = match_grid(&g).unwrap();
         assert_eq!((out.name.as_str(), out.meta),
@@ -8664,7 +8664,7 @@ mod tests_bh_crafting_nbt_carrier {
     }
 
     #[test]
-    fn stew_carrier_holds_horizon_effect() {
+    fn stew_carrier_holds_velors_effect() {
         let g = grid9(&[Some("brown_mushroom"),
             Some("red_mushroom"), Some("bowl"),
             Some("poppy")]);
@@ -9069,11 +9069,11 @@ mod tests_bh_registry_name_consistency {
                 &format!("minecraft:{invented}")),
                 "{invented}");
         }
-        // The Horizon record itself carries only the 44
+        // The Velors record itself carries only the 44
         // real forms (9 overworld woods x log/wood x
         // stripped/plain + 2 nether woods x stem/hyphae
         // x stripped/plain), not the old 96.
-        let record = horizon_recipe(smoker).unwrap();
+        let record = velors_recipe(smoker).unwrap();
         let log_slots: Vec<_> = record_ingredients(record)
             .into_iter()
             .filter(|ing| ing.order.iter()
@@ -9384,7 +9384,7 @@ mod tests_bh_planner_namespace_audit {
         // Banner: banner, dye and pattern item slots
         // independently foreign (banner_layer owner;
         // the local planner duplicate is deleted).
-        use horizon_items::banner_layer as bl;
+        use velors_items::banner_layer as bl;
         assert!(!bl::bedrock_is_banner_item("other:banner"));
         assert!(!bl::bedrock_is_banner_item(
             "minecraft:other:banner"));
@@ -9438,7 +9438,7 @@ mod tests_bh_planner_namespace_audit {
             Some(0));
         assert_eq!(dye_color_id("white_dye"), Some(0));
         assert_eq!(dye_color_id("bone_meal"), Some(0));
-        use horizon_items::banner_layer as bl;
+        use velors_items::banner_layer as bl;
         assert!(bl::bedrock_is_banner_item("banner"));
         assert_eq!(bl::bedrock_pattern_item_pattern_meta(
             "creeper_banner_pattern", 0), Some("creeper"));
@@ -9818,7 +9818,7 @@ mod tests_bh_planner_invented_item_audit {
 
     #[test]
     fn banner_forms_and_pattern_items_are_exact() {
-        use horizon_items::banner_layer as bl;
+        use velors_items::banner_layer as bl;
         // Canonical, bare, colour-row, legacy silver and
         // ominous spellings pass at the owner.
         for banner in ["minecraft:banner", "banner",
@@ -9873,7 +9873,7 @@ mod tests_bh_planner_invented_item_audit {
 
     #[test]
     fn shape_pattern_id_form_is_checked() {
-        use horizon_items::banner_layer as bl;
+        use velors_items::banner_layer as bl;
         // Bare and namespaced free loom ids pass at the
         // owner, id normalised.
         for (shape, want) in [("border", "border"),
@@ -10101,7 +10101,7 @@ mod tests_bh_datapack_foreign_namespace_audit {
         assert_eq!(canonical_recipe_key("other:stick"),
             Some("other:stick".to_string()));
         assert!(recipe_by_id("other:stick").is_none());
-        assert!(horizon_recipe_by_id("other:stick").is_none());
+        assert!(velors_recipe_by_id("other:stick").is_none());
         let mut u = RecipeUnlocks::new();
         assert!(!u.unlock("other:stick"));
         assert!(!u.is_unlocked("other:stick"));
@@ -10376,7 +10376,7 @@ mod tests_bh_crafting_match_index {
             for &i in bucket {
                 assert!(matches!(recipes()[i].kind,
                     RecipeKind::Shaped | RecipeKind::Shapeless));
-                assert_eq!(horizon_recipes()[i].ingredients.len(),
+                assert_eq!(velors_recipes()[i].ingredients.len(),
                     count);
                 seen += 1;
             }
@@ -10496,7 +10496,7 @@ mod tests_bh_station_index {
                 {
                     station_input(input).and_then(|canon| {
                         recipe_records().find(|(_, record)| {
-                            record.kind == horizon_kind(kind)
+                            record.kind == velors_kind(kind)
                                 && opt_ingredient_accepts(
                                     record.ingredients.first(),
                                     &canon)
@@ -10619,10 +10619,10 @@ mod tests_bh_unlock_ingredient_index {
                 "{item} bucket out of order/duplicated");
             for &i in rows {
                 assert!(record_ingredients(
-                    &horizon_recipes()[i]).into_iter()
+                    &velors_recipes()[i]).into_iter()
                     .any(|ing| ingredient_accepts(ing, item)),
                     "{item} -> {} does not accept it",
-                    horizon_recipes()[i].id);
+                    velors_recipes()[i].id);
             }
         }
         // Verdicts vs the scan: a deterministic sample
@@ -10674,7 +10674,7 @@ mod tests_bh_unlock_ingredient_index {
 }
 
 // Regression: `craftable_unlocked` reads the parallel
-// Horizon record, the stored table id and one shared
+// Velors record, the stored table id and one shared
 // positive-entry index instead of re-canonicalising
 // the id / re-resolving the record / rebuilding the
 // index per row. The verdict list must stay exactly
@@ -10764,12 +10764,12 @@ mod tests_crafting_known_unlock_stonecut_index {
         // a second call newly unlocks nothing.
         let mut all = RecipeUnlocks::new();
         let distinct: std::collections::HashSet<&str> =
-            horizon_recipes().iter()
+            velors_recipes().iter()
                 .map(|r| r.id.as_str()).collect();
         assert_eq!(all.unlock_all(), distinct.len());
         assert_eq!(all.len(), distinct.len());
         assert_eq!(all.unlock_all(), 0);
-        assert!(horizon_recipes().iter()
+        assert!(velors_recipes().iter()
             .all(|r| all.is_unlocked(&r.id)));
         assert_eq!(all.serialize().lines().count(),
             distinct.len());

@@ -1,16 +1,16 @@
-//! Lane 48 `cave`: Bedrock wrapper over the vendored Horizon
-//! cave/canyon carvers (`horizon_world::worldgen::carver`,
-//! `crates/horizon-world/src/worldgen/carver.rs` +
+//! Lane 48 `cave`: Bedrock wrapper over the vendored Velors
+//! cave/canyon carvers (`velors_world::worldgen::carver`,
+//! `crates/velors-world/src/worldgen/carver.rs` +
 //! `carver/{canyon,generation}.rs`) plus the spawner/loot
-//! recording adapter for Horizon's cave feature trio
+//! recording adapter for Velors's cave feature trio
 //! (lake / monster room / geode,
-//! `crates/horizon-world/src/worldgen/cave.rs`). The carve
-//! itself is Horizon's own `CaveCarver`/`CanyonCarver::carve`
+//! `crates/velors-world/src/worldgen/cave.rs`). The carve
+//! itself is Velors's own `CaveCarver`/`CanyonCarver::carve`
 //! and `generate_carving_mask` — nothing here reimplements a
 //! tunnel walk. Bedrock adaptation is only: vanilla datapack
 //! configs, absolute-anchor y providers, the overworld
 //! generation context (min_y -64, height 384, sea level 63),
-//! mask bounds matching Horizon's non-upgrading mask
+//! mask bounds matching Velors's non-upgrading mask
 //! (-63..=312), and expanding mask columns to world cells.
 //! Density caves (cheese/spaghetti/noodle) are
 //! `src/density.rs`; cave-biome choice/decoration is
@@ -19,14 +19,14 @@
 //! # Production callers (grep-verified 2026-12-16)
 //!
 //! - Carving mask LIVE: worldgen `Gen::carving_mask`
-//!   calls `crate::live48::cave::horizon_carving_mask`
+//!   calls `crate::live48::cave::velors_carving_mask`
 //!   directly (cached per chunk); the underground pass
 //!   (gated `options.caves`) applies it via
 //!   `live48::carving::apply_mask_bedrock`, stamping
 //!   carved cells into the chunk overlay. The trio
 //!   (cave, cave_extra_underground, canyon) runs at every
 //!   origin in that ordinal order (seed+index per carver,
-//!   as Horizon does). `src/features.rs` re-exports this
+//!   as Velors does). `src/features.rs` re-exports this
 //!   module's carver API for features-internal and
 //!   live48-sibling users; the duplicates that lived there
 //!   are deleted (re-export only, one output owner).
@@ -34,17 +34,17 @@
 //!   `CaveSideEffectWorld` in the configured and placed
 //!   `_with_effects` entries (placed via
 //!   `place_with_cave_side_effects`). The cave-trio
-//!   presets `horizon_lake_cells` /
-//!   `horizon_monster_room_cells` /
-//!   `horizon_amethyst_geode_cells` are called from
+//!   presets `velors_lake_cells` /
+//!   `velors_monster_room_cells` /
+//!   `velors_amethyst_geode_cells` are called from
 //!   worldgen `place_cave_trio_attempts` (itself called
 //!   from `underground_features_uncached`); cells stamp
 //!   via `stamp_cave_trio_cells` and effects queue via
 //!   `apply_feature_side_effects`, pruned in `generate`
 //!   to final mob_spawner/chest cells and stamped into
 //!   the per-chunk carry (`stamp_chunk_spawner_loot`).
-//!   Plain `horizon_configured_feature_cells{,_with,_in}`
-//!   / `horizon_placed_feature_cells{,_in}` entries ERROR
+//!   Plain `velors_configured_feature_cells{,_with,_in}`
+//!   / `velors_placed_feature_cells{,_in}` entries ERROR
 //!   on recorded spawner/loot instead of discarding them
 //!   (`reject_discarded_spawner_loot`); the cave trio
 //!   must keep using the presets / `_with_effects`
@@ -77,7 +77,7 @@
 //!    identical ordinal order, so production's
 //!    trio-at-every-origin mask already IS the vanilla
 //!    overworld selection; wiring per-origin selection
-//!    (`horizon_carving_mask_for_origins` + prebuilt
+//!    (`velors_carving_mask_for_origins` + prebuilt
 //!    per-biome lists) would change no overworld output.
 //!    What remains outside this file: nether/end
 //!    dimension carving (5 nether biomes list only
@@ -85,7 +85,7 @@
 //!    see `OVERWORLD_CARVER_BIOMES`; 6 end biomes list
 //!    none). Version pin owed: the bundle's
 //!    `cave_extra_underground` omits
-//!    `start_vertical_radius_multiplier` (Horizon
+//!    `start_vertical_radius_multiplier` (Velors
 //!    default constant 1.0, no draw) while
 //!    `CAVE_EXTRA_CARVER` carries the older datapack's
 //!    uniform 0.5..1.0 (one draw per start); changing it
@@ -109,13 +109,13 @@
 //! `GeodeFeature` (:435) has `pub(crate) fn decode` (:468)
 //! and `pub(crate) fn place` (:568). The structs are `pub`,
 //! their constructors and placement are not reachable from
-//! this crate. The only route in is Horizon's
+//! this crate. The only route in is Velors's
 //! configured-feature dispatcher (`feature_graph.rs:618,
 //! 625,629` decode `minecraft:lake` /
 //! `minecraft:monster_room` / `minecraft:geode`), which
 //! `src/features.rs` wraps (entries above). Without the
 //! adapter in this file that route loses the dungeon:
-//! `HorizonVegWorld` overrides NEITHER side-effect hook,
+//! `VelorsVegWorld` overrides NEITHER side-effect hook,
 //! so the trait defaults in vendored
 //! `placement/context.rs` decide: `configure_spawner`
 //! (:112) defaults to `Ok(())` — the dungeon's mob choice
@@ -137,12 +137,12 @@
 //!
 //! # Caller-contract hardening (output-preserving)
 //!
-//! Config builders reject the shapes Horizon's own
+//! Config builders reject the shapes Velors's own
 //! `from_json` rejects (probability outside 0..=1 / NaN /
 //! -0.0, inverted or non-finite ranges, negative count,
 //! `width_smoothness < 1`, trapezoid plateau outside
 //! `0..=max-min`, blank/whitespace-padded kind, y anchors
-//! outside Horizon's vertical-anchor codec range
+//! outside Velors's vertical-anchor codec range
 //! `-2032..=2031`) with a
 //! named panic instead of building a carver that silently
 //! never/always starts or samples inverted providers;
@@ -160,18 +160,18 @@
 
 use std::sync::{Arc, OnceLock};
 
-use horizon_core::carving::{CarvingMask, CarvingMaskError};
-use horizon_core::position::ChunkPos;
-use horizon_core::random::{LegacyRandom, RandomSource};
-use horizon_world::worldgen::anchor::{
+use velors_core::carving::{CarvingMask, CarvingMaskError};
+use velors_core::position::ChunkPos;
+use velors_core::random::{LegacyRandom, RandomSource};
+use velors_world::worldgen::anchor::{
     VerticalAnchor, WorldGenerationContext,
 };
-use horizon_world::worldgen::carver::{
+use velors_world::worldgen::carver::{
     CanyonCarver, CanyonShape, CarverError, CaveCarver,
     MaskGenerationError, WorldCarver,
 };
-use horizon_world::worldgen::height_provider::HeightProvider;
-use horizon_world::worldgen::value_provider::{
+use velors_world::worldgen::height_provider::HeightProvider;
+use velors_world::worldgen::value_provider::{
     FloatProvider, IntProvider,
 };
 
@@ -203,10 +203,10 @@ pub const CARVERS: &[CarverConfig] = &[
 /// Vanilla `setLargeFeatureSeed`: per-origin-chunk carver
 /// stream. `index` is the carver's ordinal in the biome's
 /// carver list; each index uses seed+index across the 17x17
-/// origin neighbourhood. Direct Horizon call
-/// (`horizon_world::worldgen::carver::large_feature_random`);
+/// origin neighbourhood. Direct Velors call
+/// (`velors_world::worldgen::carver::large_feature_random`);
 /// Bedrock adaptation is only the seed+index fold. Returns
-/// Horizon's own stream type; every consumer here is
+/// Velors's own stream type; every consumer here is
 /// `RandomSource`-generic, so no wrapper is needed.
 ///
 /// # Panics
@@ -225,7 +225,7 @@ pub fn large_feature_random(
         index >= 0,
         "large_feature_random index must be a carver ordinal >= 0, got {index}"
     );
-    horizon_world::worldgen::carver::large_feature_random(
+    velors_world::worldgen::carver::large_feature_random(
         world_seed.wrapping_add(index),
         ChunkPos::new(chunk_x, chunk_z),
     )
@@ -265,7 +265,7 @@ pub struct CanyonCarverConfig {
     pub distance_factor: (f32, f32),
     pub thickness: (f32, f32, f32),
     pub width_smoothness: i32,
-    pub horizontal_radius_factor: (f32, f32),
+    pub velorstal_radius_factor: (f32, f32),
     pub vertical_radius_default_factor: f32,
     pub vertical_radius_center_factor: f32,
     pub y_scale: f32,
@@ -276,13 +276,13 @@ pub const CANYON_CARVER: CanyonCarverConfig = CanyonCarverConfig {
     distance_factor: (0.75, 1.0),
     thickness: (0.0, 6.0, 2.0),
     width_smoothness: 3,
-    horizontal_radius_factor: (0.75, 1.0),
+    velorstal_radius_factor: (0.75, 1.0),
     vertical_radius_default_factor: 1.0,
     vertical_radius_center_factor: 0.0,
     y_scale: 3.0,
 };
 
-/// Bedrock overworld generation context for Horizon providers
+/// Bedrock overworld generation context for Velors providers
 /// and carvers.
 pub fn bedrock_carver_context() -> WorldGenerationContext {
     WorldGenerationContext::new(MIN_Y, HEIGHT, SEA_LEVEL)
@@ -302,7 +302,7 @@ fn float_uniform(min: f32, max: f32) -> FloatProvider {
 /// Caller-contract checks mirroring the vendored
 /// `CaveCarver::from_json` / `CanyonCarver::from_json`
 /// rejections (carver.rs / carver/canyon.rs): a config
-/// Horizon would refuse to decode must not become a
+/// Velors would refuse to decode must not become a
 /// carver here that silently never starts (NaN
 /// probability: `next_float() <= NaN` is always false),
 /// always starts (probability > 1), or samples an
@@ -322,7 +322,7 @@ fn assert_y_range(who: &str, y_lo: i32, y_hi: i32) {
         "{who} carver y range inverted: {y_lo}..={y_hi}"
     );
     // The y provider is built from absolute anchors, and
-    // Horizon's anchor codec (`VerticalAnchor::from_json`)
+    // Velors's anchor codec (`VerticalAnchor::from_json`)
     // only decodes `-2032..=2031`: a config outside that
     // is a shape the decoder rejects, so the builder must
     // refuse it too instead of minting a carver no datapack
@@ -349,16 +349,16 @@ fn assert_float_range(who: &str, field: &str, range: (f32, f32)) {
     );
 }
 
-/// Horizon's own cave carver built from a vanilla config here.
+/// Velors's own cave carver built from a vanilla config here.
 /// Provider shapes mirror the datapack: count
 /// very_biased_to_bottom 0..=count_max, thickness trapezoid
 /// 0..3 plateau 1, room multiplier uniform 0.1..0.9,
-/// horizontal 0.7..1.4, vertical 0.8..1.3, floor -1..-0.4; a
+/// velorstal 0.7..1.4, vertical 0.8..1.3, floor -1..-0.4; a
 /// degenerate start-vertical range becomes a constant
 /// provider (no draw), matching vanilla.
 ///
 /// # Panics
-/// On a config Horizon's decoder would reject (see
+/// On a config Velors's decoder would reject (see
 /// `assert_probability`): probability outside 0..=1,
 /// inverted y range or y anchors outside the
 /// vertical-anchor codec range `-2032..=2031`,
@@ -366,7 +366,7 @@ fn assert_float_range(who: &str, field: &str, range: (f32, f32)) {
 /// whitespace-padded `kind`,
 /// or a non-finite/inverted/negative start-vertical
 /// radius range.
-pub fn horizon_cave_carver(cfg: &CaveCarverConfig) -> CaveCarver {
+pub fn velors_cave_carver(cfg: &CaveCarverConfig) -> CaveCarver {
     assert!(
         !cfg.kind.is_empty()
             && cfg
@@ -419,28 +419,28 @@ pub fn horizon_cave_carver(cfg: &CaveCarverConfig) -> CaveCarver {
         },
         weird_thickness_bias: cfg.weird_thickness_bias,
         room_vertical_radius_multiplier: float_uniform(0.1, 0.9),
-        horizontal_radius_multiplier: float_uniform(0.7, 1.4),
+        velorstal_radius_multiplier: float_uniform(0.7, 1.4),
         vertical_radius_multiplier: float_uniform(0.8, 1.3),
         start_vertical_radius_multiplier: start_vertical,
         floor_level: float_uniform(-1.0, -0.4),
     }
 }
 
-/// Horizon's own canyon carver built from the vanilla config
+/// Velors's own canyon carver built from the vanilla config
 /// here (y_scale is a constant provider, so no draw).
 ///
 /// # Panics
-/// On a config Horizon's decoder would reject:
+/// On a config Velors's decoder would reject:
 /// probability outside 0..=1, inverted y range or y
 /// anchors outside the vertical-anchor codec range
 /// `-2032..=2031`, `width_smoothness < 1`
 /// (vendored `int_range` floor;
 /// the carve draws `next_int_bound(width_smoothness)`),
 /// non-finite/inverted provider ranges, negative
-/// thickness/distance/horizontal factors, a trapezoid
+/// thickness/distance/velorstal factors, a trapezoid
 /// plateau outside `0..=max-min`, or non-finite/negative
 /// radius factors and `y_scale`.
-pub fn horizon_canyon_carver(cfg: &CanyonCarverConfig) -> CanyonCarver {
+pub fn velors_canyon_carver(cfg: &CanyonCarverConfig) -> CanyonCarver {
     assert_probability("canyon", cfg.probability);
     assert_y_range("canyon", cfg.y_lo, cfg.y_hi);
     assert!(
@@ -460,8 +460,8 @@ pub fn horizon_canyon_carver(cfg: &CanyonCarverConfig) -> CanyonCarver {
     );
     assert_float_range(
         "canyon",
-        "horizontal_radius_factor",
-        cfg.horizontal_radius_factor,
+        "velorstal_radius_factor",
+        cfg.velorstal_radius_factor,
     );
     let (t_min, t_max, t_plateau) = cfg.thickness;
     assert!(
@@ -477,10 +477,10 @@ pub fn horizon_canyon_carver(cfg: &CanyonCarverConfig) -> CanyonCarver {
     );
     assert!(
         cfg.distance_factor.0 >= 0.0
-            && cfg.horizontal_radius_factor.0 >= 0.0,
-        "canyon carver distance/horizontal factors must be >= 0, \
+            && cfg.velorstal_radius_factor.0 >= 0.0,
+        "canyon carver distance/velorstal factors must be >= 0, \
          got {:?} / {:?}",
-        cfg.distance_factor, cfg.horizontal_radius_factor
+        cfg.distance_factor, cfg.velorstal_radius_factor
     );
     for (field, value) in [
         (
@@ -516,9 +516,9 @@ pub fn horizon_canyon_carver(cfg: &CanyonCarverConfig) -> CanyonCarver {
                 plateau: cfg.thickness.2,
             },
             width_smoothness: cfg.width_smoothness,
-            horizontal_radius_factor: float_uniform(
-                cfg.horizontal_radius_factor.0,
-                cfg.horizontal_radius_factor.1,
+            velorstal_radius_factor: float_uniform(
+                cfg.velorstal_radius_factor.0,
+                cfg.velorstal_radius_factor.1,
             ),
             vertical_radius_default_factor:
                 cfg.vertical_radius_default_factor,
@@ -529,29 +529,29 @@ pub fn horizon_canyon_carver(cfg: &CanyonCarverConfig) -> CanyonCarver {
     }
 }
 
-/// The vanilla overworld carver trio as Horizon
+/// The vanilla overworld carver trio as Velors
 /// `WorldCarver`s, in datapack ordinal order (cave,
 /// cave_extra_underground, canyon) for
 /// `generate_carving_mask` seed+index streams. Built
 /// once and shared: the production caller
-/// (`horizon_carving_mask`, per chunk) previously
+/// (`velors_carving_mask`, per chunk) previously
 /// rebuilt all three carvers and their providers on
 /// every chunk. Carvers are immutable behind `Arc`
 /// (no interior mutability in the vendored types), so
 /// sharing them changes no output or RNG draw.
-pub fn horizon_world_carvers() -> Vec<Arc<WorldCarver>> {
+pub fn velors_world_carvers() -> Vec<Arc<WorldCarver>> {
     static TRIO: OnceLock<Vec<Arc<WorldCarver>>> =
         OnceLock::new();
     TRIO.get_or_init(|| {
         vec![
             Arc::new(WorldCarver::Cave(
-                horizon_cave_carver(&CAVE_CARVER),
+                velors_cave_carver(&CAVE_CARVER),
             )),
             Arc::new(WorldCarver::Cave(
-                horizon_cave_carver(&CAVE_EXTRA_CARVER),
+                velors_cave_carver(&CAVE_EXTRA_CARVER),
             )),
             Arc::new(WorldCarver::Canyon(
-                horizon_canyon_carver(&CANYON_CARVER),
+                velors_canyon_carver(&CANYON_CARVER),
             )),
         ]
     })
@@ -567,9 +567,9 @@ pub fn horizon_world_carvers() -> Vec<Arc<WorldCarver>> {
 /// (same `Arc` as the trio entry, so a biome list built
 /// from kinds and the live trio can never drift apart);
 /// still prebuild per-biome lists once (see
-/// `horizon_world_carvers_for_kinds`), do not rebuild
+/// `velors_world_carvers_for_kinds`), do not rebuild
 /// per origin chunk.
-pub fn horizon_carver_for_kind(
+pub fn velors_carver_for_kind(
     kind: &str,
 ) -> Option<Arc<WorldCarver>> {
     let index = match kind
@@ -581,21 +581,21 @@ pub fn horizon_carver_for_kind(
         "canyon" => 2,
         _ => return None,
     };
-    Some(horizon_world_carvers()[index].clone())
+    Some(velors_world_carvers()[index].clone())
 }
 
 /// One biome's ordered carver list from its datapack
 /// ids, order and repeats preserved (each position is
-/// the ordinal whose seed+index stream Horizon uses, so
+/// the ordinal whose seed+index stream Velors uses, so
 /// reordering or deduplicating would change output).
 /// `None` if any id is unknown. An empty list is valid:
 /// that biome carves nothing.
-pub fn horizon_world_carvers_for_kinds(
+pub fn velors_world_carvers_for_kinds(
     kinds: &[&str],
 ) -> Option<Vec<Arc<WorldCarver>>> {
     kinds
         .iter()
-        .map(|kind| horizon_carver_for_kind(kind))
+        .map(|kind| velors_carver_for_kind(kind))
         .collect()
 }
 
@@ -611,7 +611,7 @@ pub fn horizon_world_carvers_for_kinds(
 /// `minecraft:nether_cave` (a bare id in the datapack,
 /// normalised to a one-element list here) and the 6 end
 /// biomes list none. `nether_cave` is NOT buildable via
-/// `horizon_carver_for_kind` yet: its datapack providers
+/// `velors_carver_for_kind` yet: its datapack providers
 /// (constant floor/multipliers, thickness trapezoid
 /// 0..6 plateau 2, count 0..=9, y absolute 0..below_top 1)
 /// do not fit `CaveCarverConfig`'s overworld provider
@@ -663,7 +663,7 @@ const NETHER_BIOME_CARVERS: &[&str] = &["minecraft:nether_cave"];
 /// fail loudly at the caller, never silently inherit the
 /// overworld trio); `Some(&[])` for end biomes, which
 /// carve nothing. Feed the result to
-/// `horizon_world_carvers_for_kinds` (overworld/end
+/// `velors_world_carvers_for_kinds` (overworld/end
 /// resolve today; nether returns `None` there until the
 /// `nether_cave` config lands, see above).
 pub fn biome_carver_kinds(
@@ -684,16 +684,16 @@ pub fn biome_carver_kinds(
     }
 }
 
-/// Carve one origin chunk into `target` with Horizon's
+/// Carve one origin chunk into `target` with Velors's
 /// carver: rolls `is_start_chunk` on `rng` (the caller
 /// supplies the large-feature stream, e.g.
-/// `large_feature_random`), and on a start calls Horizon's
+/// `large_feature_random`), and on a start calls Velors's
 /// `carve` directly. Returns the mask (empty when the start
-/// roll fails), bounded like Horizon's non-upgrading
+/// roll fails), bounded like Velors's non-upgrading
 /// generation mask: y in -63..=312. Generic over the stream
 /// so the features.rs `LegacyRandom` wrapper and the vendored
 /// stream both pass unchanged.
-pub fn horizon_carve_origin<R: RandomSource>(
+pub fn velors_carve_origin<R: RandomSource>(
     carver: &WorldCarver,
     rng: &mut R,
     target: (i32, i32),
@@ -714,45 +714,45 @@ pub fn horizon_carve_origin<R: RandomSource>(
 }
 
 /// Full vanilla carving mask for one target chunk, direct
-/// Horizon `generate_carving_mask` over the 17x17 origin
+/// Velors `generate_carving_mask` over the 17x17 origin
 /// neighbourhood with the overworld trio at every origin.
 /// That is the vanilla selection for every overworld
 /// biome (`biome_carver_kinds`: all 56 list this trio in
 /// this order); probabilities/ordinals are vanilla.
-pub fn horizon_carving_mask(
+pub fn velors_carving_mask(
     world_seed: i64,
     target: (i32, i32),
 ) -> Result<CarvingMask, MaskGenerationError<std::convert::Infallible>> {
-    let carvers = horizon_world_carvers();
-    horizon_carving_mask_for_origins(world_seed, target, |_origin| {
+    let carvers = velors_world_carvers();
+    velors_carving_mask_for_origins(world_seed, target, |_origin| {
         Ok::<_, std::convert::Infallible>(carvers.as_slice())
     })
 }
 
 /// Biome-selected carving mask for one target chunk:
-/// direct Horizon `generate_carving_mask` over the
+/// direct Velors `generate_carving_mask` over the
 /// 17x17 origin neighbourhood (dx outer, dz inner, both
 /// -8..=8), where `select` returns each origin chunk's
 /// ordered carver list — in vanilla, the carvers of the
 /// biome at that origin (quart Y=0), prebuilt per biome
-/// via `horizon_world_carvers_for_kinds`. Ordinal
+/// via `velors_world_carvers_for_kinds`. Ordinal
 /// seed+index streams and repeated entries behave
-/// exactly as Horizon; an empty slice carves nothing
+/// exactly as Velors; an empty slice carves nothing
 /// from that origin; a `select` error aborts with
 /// `MaskGenerationError::Source` and no partial mask.
 /// Bedrock adaptation is only the overworld context and
 /// the `(x, z)` origin shape. Caller-ready, NOT live:
-/// production still calls `horizon_carving_mask` (trio
+/// production still calls `velors_carving_mask` (trio
 /// at every origin) until worldgen supplies its biome
 /// resolver here.
-pub fn horizon_carving_mask_for_origins<'a, E>(
+pub fn velors_carving_mask_for_origins<'a, E>(
     world_seed: i64,
     target: (i32, i32),
     mut select: impl FnMut(
         (i32, i32),
     ) -> Result<&'a [Arc<WorldCarver>], E>,
 ) -> Result<CarvingMask, MaskGenerationError<E>> {
-    horizon_world::worldgen::carver::generate_carving_mask(
+    velors_world::worldgen::carver::generate_carving_mask(
         world_seed,
         ChunkPos::new(target.0, target.1),
         bedrock_carver_context(),
@@ -763,7 +763,7 @@ pub fn horizon_carving_mask_for_origins<'a, E>(
 
 /// Expand a carving mask to Bedrock world cells in `target`
 /// (mask columns are chunk-local x/z with inclusive y runs).
-/// Order is Horizon's packed column order; cells are unique.
+/// Order is Velors's packed column order; cells are unique.
 ///
 /// # Panics
 /// If `target` is so far from origin that a world
@@ -809,7 +809,7 @@ pub fn carving_mask_cell_count(mask: &CarvingMask) -> usize {
     mask.cell_count()
 }
 
-/// One spawner configuration Horizon requested: the mob
+/// One spawner configuration Velors requested: the mob
 /// `MonsterRoomFeature::place` drew (vendored cave.rs:378,
 /// skeleton/zombie/zombie/spider) for the spawner block it
 /// had just written and re-read at `pos` (cave.rs:376-379).
@@ -818,12 +818,12 @@ pub fn carving_mask_cell_count(mask: &CarvingMask) -> usize {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SpawnerAssignment {
     pub pos: (i32, i32, i32),
-    /// Namespaced entity id, verbatim from Horizon
+    /// Namespaced entity id, verbatim from Velors
     /// (e.g. `minecraft:zombie`).
     pub entity: String,
 }
 
-/// One loot-table assignment Horizon requested for a
+/// One loot-table assignment Velors requested for a
 /// container it had just placed (monster room:
 /// `minecraft:chests/simple_dungeon`, vendored
 /// cave.rs:369). `seed` is the `random.next_long()` the
@@ -879,7 +879,7 @@ impl CaveSideEffects {
 }
 
 /// A recorded spawner/loot id must be exactly the
-/// namespaced resource location Horizon passes
+/// namespaced resource location Velors passes
 /// (`minecraft:zombie`,
 /// `minecraft:chests/simple_dungeon`): one `:`, namespace
 /// `[a-z0-9_.-]+`, path `[a-z0-9_./-]+` with no empty,
@@ -891,7 +891,7 @@ impl CaveSideEffects {
 fn valid_recorded_id(id: &str) -> bool {
     // Charset/namespace rules are `Identifier`'s alone (including the
     // lone `..` namespace refusal); only the segment constraint is local.
-    horizon_core::identifier::Identifier::parse_namespaced(id).is_some_and(|parsed| {
+    velors_core::identifier::Identifier::parse_namespaced(id).is_some_and(|parsed| {
         parsed
             .path()
             .split('/')
@@ -899,10 +899,10 @@ fn valid_recorded_id(id: &str) -> bool {
     })
 }
 
-/// Recording adapter over any Horizon placement world:
+/// Recording adapter over any Velors placement world:
 /// delegates every `FeatureWorld`/`PlacementContext`
 /// query and write to `inner` unchanged, except the two
-/// block-entity hooks `HorizonVegWorld` leaves at
+/// block-entity hooks `VelorsVegWorld` leaves at
 /// their trait defaults (module header: spawner silently
 /// dropped, loot `Err(Unavailable)` aborting the whole
 /// dungeon). Those two are recorded into
@@ -949,7 +949,7 @@ impl<W> CaveSideEffectWorld<W> {
     /// back its recorded writes. Calling the inner
     /// world's own `configure_spawner` /
     /// `set_block_entity_loot_table` through this
-    /// bypasses recording (and, for a `HorizonVegWorld`,
+    /// bypasses recording (and, for a `VelorsVegWorld`,
     /// reinstates the drop/error defaults) — features
     /// must always be placed through the wrapper itself.
     pub fn inner_mut(&mut self) -> &mut W {
@@ -979,14 +979,14 @@ impl<W> CaveSideEffectWorld<W> {
 
     /// Unwrap after placement: the inner world (whose
     /// recorded writes the caller stamps) plus every
-    /// side effect Horizon requested through it.
+    /// side effect Velors requested through it.
     pub fn into_parts(self) -> (W, CaveSideEffects) {
         (self.inner, self.effects)
     }
 }
 
-impl<W: horizon_world::worldgen::feature::FeatureWorld>
-    horizon_world::worldgen::feature::FeatureWorld
+impl<W: velors_world::worldgen::feature::FeatureWorld>
+    velors_world::worldgen::feature::FeatureWorld
     for CaveSideEffectWorld<W>
 {
     type Error = W::Error;
@@ -994,7 +994,7 @@ impl<W: horizon_world::worldgen::feature::FeatureWorld>
     fn block(
         &mut self,
         position: [i32; 3],
-    ) -> Result<horizon_world::registry::BlockStateId, Self::Error>
+    ) -> Result<velors_world::registry::BlockStateId, Self::Error>
     {
         self.inner.block(position)
     }
@@ -1004,7 +1004,7 @@ impl<W: horizon_world::worldgen::feature::FeatureWorld>
         position: [i32; 3],
         step: i32,
         limit: i32,
-        keep: impl FnMut(horizon_world::registry::BlockStateId) -> bool,
+        keep: impl FnMut(velors_world::registry::BlockStateId) -> bool,
     ) -> Result<i32, Self::Error> {
         self.inner.scan_column(position, step, limit, keep)
     }
@@ -1012,15 +1012,15 @@ impl<W: horizon_world::worldgen::feature::FeatureWorld>
     fn set_block(
         &mut self,
         position: [i32; 3],
-        state: horizon_world::registry::BlockStateId,
+        state: velors_world::registry::BlockStateId,
         flags: i32,
     ) -> Result<bool, Self::Error> {
         self.inner.set_block(position, state, flags)
     }
 }
 
-impl<W: horizon_world::worldgen::placement::PlacementContext>
-    horizon_world::worldgen::placement::PlacementContext
+impl<W: velors_world::worldgen::placement::PlacementContext>
+    velors_world::worldgen::placement::PlacementContext
     for CaveSideEffectWorld<W>
 {
     // The two hooks this adapter exists for: record,
@@ -1031,15 +1031,15 @@ impl<W: horizon_world::worldgen::placement::PlacementContext>
         entity: &str,
     ) -> Result<
         (),
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         // An empty/blank or whitespace-bearing id can
-        // only be a caller bug (Horizon passes a
+        // only be a caller bug (Velors passes a
         // namespaced mob id); recording it verbatim would
         // stamp a phantom spawner mob later.
         if !valid_recorded_id(entity) {
             return Err(
-                horizon_world::worldgen::placement::PlacementQueryError::Failed(
+                velors_world::worldgen::placement::PlacementQueryError::Failed(
                     "configure_spawner entity id must be a bare namespaced id"
                         .to_string(),
                 ),
@@ -1068,7 +1068,7 @@ impl<W: horizon_world::worldgen::placement::PlacementContext>
         random: &mut impl RandomSource,
     ) -> Result<
         (),
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         // Reject before the seed draw: an invalid table
         // id is a caller bug, and drawing would shift
@@ -1076,7 +1076,7 @@ impl<W: horizon_world::worldgen::placement::PlacementContext>
         // about to error out anyway.
         if !valid_recorded_id(table) {
             return Err(
-                horizon_world::worldgen::placement::PlacementQueryError::Failed(
+                velors_world::worldgen::placement::PlacementQueryError::Failed(
                     "set_block_entity_loot_table table id must be a bare namespaced id"
                         .to_string(),
                 ),
@@ -1111,11 +1111,11 @@ impl<W: horizon_world::worldgen::placement::PlacementContext>
     fn update_shape_at_face(
         &mut self,
         position: [i32; 3],
-        direction: horizon_core::geometry::Direction,
+        direction: velors_core::geometry::Direction,
         flags: i32,
     ) -> Result<
         (),
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         self.inner
             .update_shape_at_face(position, direction, flags)
@@ -1127,7 +1127,7 @@ impl<W: horizon_world::worldgen::placement::PlacementContext>
         flags: i32,
     ) -> Result<
         (),
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         self.inner
             .update_from_neighbour_shapes(position, flags)
@@ -1138,7 +1138,7 @@ impl<W: horizon_world::worldgen::placement::PlacementContext>
         position: [i32; 3],
     ) -> Result<
         bool,
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         self.inner.ensure_can_write(position)
     }
@@ -1147,8 +1147,8 @@ impl<W: horizon_world::worldgen::placement::PlacementContext>
         &mut self,
         position: [i32; 3],
     ) -> Result<
-        Option<horizon_world::registry::BlockStateId>,
-        horizon_world::worldgen::placement::PlacementQueryError,
+        Option<velors_world::registry::BlockStateId>,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         self.inner.section_block(position)
     }
@@ -1156,10 +1156,10 @@ impl<W: horizon_world::worldgen::placement::PlacementContext>
     fn set_section_block(
         &mut self,
         position: [i32; 3],
-        state: horizon_world::registry::BlockStateId,
+        state: velors_world::registry::BlockStateId,
     ) -> Result<
         (),
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         self.inner.set_section_block(position, state)
     }
@@ -1167,21 +1167,21 @@ impl<W: horizon_world::worldgen::placement::PlacementContext>
     fn set_chunk_block(
         &mut self,
         position: [i32; 3],
-        state: horizon_world::registry::BlockStateId,
+        state: velors_world::registry::BlockStateId,
     ) -> Result<
         (),
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         self.inner.set_chunk_block(position, state)
     }
 
     fn collision_full_block(
         &mut self,
-        state: horizon_world::registry::BlockStateId,
+        state: velors_world::registry::BlockStateId,
         position: [i32; 3],
     ) -> Result<
         bool,
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         self.inner.collision_full_block(state, position)
     }
@@ -1194,7 +1194,7 @@ impl<W: horizon_world::worldgen::placement::PlacementContext>
         invulnerable: bool,
     ) -> Result<
         (),
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         self.inner.spawn_end_crystal(
             position,
@@ -1208,7 +1208,7 @@ impl<W: horizon_world::worldgen::placement::PlacementContext>
         &mut self,
     ) -> Result<
         i64,
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         self.inner.world_seed()
     }
@@ -1219,7 +1219,7 @@ impl<W: horizon_world::worldgen::placement::PlacementContext>
         ticks_in_hive: &[i32],
     ) -> Result<
         (),
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         self.inner
             .store_beehive_occupants(position, ticks_in_hive)
@@ -1227,11 +1227,11 @@ impl<W: horizon_world::worldgen::placement::PlacementContext>
 
     fn state_collision_empty(
         &mut self,
-        state: horizon_world::registry::BlockStateId,
+        state: velors_world::registry::BlockStateId,
         position: [i32; 3],
     ) -> Result<
         bool,
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         self.inner.state_collision_empty(state, position)
     }
@@ -1243,7 +1243,7 @@ impl<W: horizon_world::worldgen::placement::PlacementContext>
         exact: bool,
     ) -> Result<
         (),
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         self.inner
             .configure_end_gateway(position, exit, exact)
@@ -1251,12 +1251,12 @@ impl<W: horizon_world::worldgen::placement::PlacementContext>
 
     fn biome_should_freeze(
         &mut self,
-        biome: horizon_world::worldgen::biome::BiomeId,
+        biome: velors_world::worldgen::biome::BiomeId,
         position: [i32; 3],
         require_edge: bool,
     ) -> Result<
         bool,
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         self.inner
             .biome_should_freeze(biome, position, require_edge)
@@ -1264,11 +1264,11 @@ impl<W: horizon_world::worldgen::placement::PlacementContext>
 
     fn biome_should_snow(
         &mut self,
-        biome: horizon_world::worldgen::biome::BiomeId,
+        biome: velors_world::worldgen::biome::BiomeId,
         position: [i32; 3],
     ) -> Result<
         bool,
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         self.inner.biome_should_snow(biome, position)
     }
@@ -1278,7 +1278,7 @@ impl<W: horizon_world::worldgen::placement::PlacementContext>
         position: [i32; 3],
     ) -> Result<
         i32,
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         self.inner.block_brightness(position)
     }
@@ -1287,8 +1287,8 @@ impl<W: horizon_world::worldgen::placement::PlacementContext>
         &mut self,
         position: [i32; 3],
     ) -> Result<
-        horizon_world::fluid::FluidState,
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::fluid::FluidState,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         self.inner.fluid_state(position)
     }
@@ -1299,7 +1299,7 @@ impl<W: horizon_world::worldgen::placement::PlacementContext>
         drop_resources: bool,
     ) -> Result<
         bool,
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         self.inner
             .destroy_block_without_entity(position, drop_resources)
@@ -1309,7 +1309,7 @@ impl<W: horizon_world::worldgen::placement::PlacementContext>
         &mut self,
     ) -> Result<
         i32,
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         self.inner.sea_level()
     }
@@ -1317,11 +1317,11 @@ impl<W: horizon_world::worldgen::placement::PlacementContext>
     fn schedule_fluid_tick(
         &mut self,
         position: [i32; 3],
-        fluid: horizon_world::fluid::FluidKind,
+        fluid: velors_world::fluid::FluidKind,
         delay: i32,
     ) -> Result<
         (),
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         self.inner
             .schedule_fluid_tick(position, fluid, delay)
@@ -1332,7 +1332,7 @@ impl<W: horizon_world::worldgen::placement::PlacementContext>
         position: [i32; 3],
     ) -> Result<
         (),
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         self.inner.mark_postprocessing(position)
     }
@@ -1342,17 +1342,17 @@ impl<W: horizon_world::worldgen::placement::PlacementContext>
         position: [i32; 3],
     ) -> Result<
         bool,
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         self.inner.water_at(position)
     }
 
     fn can_occlude(
         &mut self,
-        state: horizon_world::registry::BlockStateId,
+        state: velors_world::registry::BlockStateId,
     ) -> Result<
         bool,
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         self.inner.can_occlude(state)
     }
@@ -1360,10 +1360,10 @@ impl<W: horizon_world::worldgen::placement::PlacementContext>
     fn attachment_at(
         &mut self,
         position: [i32; 3],
-        direction: horizon_core::geometry::Direction,
+        direction: velors_core::geometry::Direction,
     ) -> Result<
         bool,
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         self.inner.attachment_at(position, direction)
     }
@@ -1372,7 +1372,7 @@ impl<W: horizon_world::worldgen::placement::PlacementContext>
         &mut self,
     ) -> Result<
         bool,
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         self.inner.next_world_boolean()
     }
@@ -1381,7 +1381,7 @@ impl<W: horizon_world::worldgen::placement::PlacementContext>
         &mut self,
     ) -> Result<
         f32,
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         self.inner.next_world_float()
     }
@@ -1391,7 +1391,7 @@ impl<W: horizon_world::worldgen::placement::PlacementContext>
         bound: i32,
     ) -> Result<
         i32,
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         self.inner.next_world_int(bound)
     }
@@ -1399,11 +1399,11 @@ impl<W: horizon_world::worldgen::placement::PlacementContext>
     fn schedule_block_tick(
         &mut self,
         position: [i32; 3],
-        block: horizon_world::registry::BlockStateId,
+        block: velors_world::registry::BlockStateId,
         delay: i32,
     ) -> Result<
         (),
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         self.inner
             .schedule_block_tick(position, block, delay)
@@ -1411,23 +1411,23 @@ impl<W: horizon_world::worldgen::placement::PlacementContext>
 
     fn block_survives(
         &mut self,
-        state: horizon_world::registry::BlockStateId,
+        state: velors_world::registry::BlockStateId,
         position: [i32; 3],
     ) -> Result<
         bool,
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         self.inner.block_survives(state, position)
     }
 
     fn state_face_sturdy(
         &mut self,
-        state: horizon_world::registry::BlockStateId,
+        state: velors_world::registry::BlockStateId,
         position: [i32; 3],
-        direction: horizon_core::geometry::Direction,
+        direction: velors_core::geometry::Direction,
     ) -> Result<
         bool,
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         self.inner
             .state_face_sturdy(state, position, direction)
@@ -1436,10 +1436,10 @@ impl<W: horizon_world::worldgen::placement::PlacementContext>
     fn face_sturdy(
         &mut self,
         position: [i32; 3],
-        direction: horizon_core::geometry::Direction,
+        direction: velors_core::geometry::Direction,
     ) -> Result<
         bool,
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         self.inner.face_sturdy(position, direction)
     }
@@ -1447,10 +1447,10 @@ impl<W: horizon_world::worldgen::placement::PlacementContext>
     fn center_sturdy(
         &mut self,
         position: [i32; 3],
-        direction: horizon_core::geometry::Direction,
+        direction: velors_core::geometry::Direction,
     ) -> Result<
         bool,
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         self.inner.center_sturdy(position, direction)
     }
@@ -1460,7 +1460,7 @@ impl<W: horizon_world::worldgen::placement::PlacementContext>
         position: [i32; 3],
     ) -> Result<
         bool,
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         self.inner.unobstructed_block(position)
     }
@@ -1471,7 +1471,7 @@ impl<W: horizon_world::worldgen::placement::PlacementContext>
         id: &str,
     ) -> Result<
         bool,
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         self.inner.noise_biome_is(quart, id)
     }
@@ -1480,8 +1480,8 @@ impl<W: horizon_world::worldgen::placement::PlacementContext>
         &mut self,
         position: [i32; 3],
     ) -> Result<
-        horizon_world::worldgen::biome::BiomeId,
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::biome::BiomeId,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         self.inner.biome_identity(position)
     }
@@ -1489,7 +1489,7 @@ impl<W: horizon_world::worldgen::placement::PlacementContext>
     fn top_feature(
         &self,
     ) -> Option<
-        horizon_world::worldgen::feature_sort::FeatureIdentity,
+        velors_world::worldgen::feature_sort::FeatureIdentity,
     > {
         self.inner.top_feature()
     }
@@ -1497,10 +1497,10 @@ impl<W: horizon_world::worldgen::placement::PlacementContext>
     fn biome_allows_feature(
         &mut self,
         position: [i32; 3],
-        feature: horizon_world::worldgen::feature_sort::FeatureIdentity,
+        feature: velors_world::worldgen::feature_sort::FeatureIdentity,
     ) -> Result<
         bool,
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         self.inner.biome_allows_feature(position, feature)
     }
@@ -1509,8 +1509,8 @@ impl<W: horizon_world::worldgen::placement::PlacementContext>
         &mut self,
         position: [i32; 3],
     ) -> Result<
-        horizon_world::registry::BlockStateId,
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::registry::BlockStateId,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         self.inner.block_state(position)
     }
@@ -1521,7 +1521,7 @@ impl<W: horizon_world::worldgen::placement::PlacementContext>
         tag: &str,
     ) -> Result<
         bool,
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         self.inner.block_matches_tag(position, tag)
     }
@@ -1530,7 +1530,7 @@ impl<W: horizon_world::worldgen::placement::PlacementContext>
         &mut self,
     ) -> Result<
         i32,
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         self.inner.max_y()
     }
@@ -1540,7 +1540,7 @@ impl<W: horizon_world::worldgen::placement::PlacementContext>
         position: [i32; 3],
     ) -> Result<
         bool,
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         self.inner.inside_build_height(position)
     }
@@ -1550,7 +1550,7 @@ impl<W: horizon_world::worldgen::placement::PlacementContext>
         y: i32,
     ) -> Result<
         bool,
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         self.inner.outside_build_height(y)
     }
@@ -1559,18 +1559,18 @@ impl<W: horizon_world::worldgen::placement::PlacementContext>
         &mut self,
         position: [i32; 3],
     ) -> Result<
-        horizon_world::worldgen::placement::LayerBlock,
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::LayerBlock,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         self.inner.layer_block(position)
     }
 
     fn add_entity(
         &mut self,
-        nbt: horizon_core::nbt::Compound,
+        nbt: velors_core::nbt::Compound,
     ) -> Result<
         (),
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         self.inner.add_entity(nbt)
     }
@@ -1578,10 +1578,10 @@ impl<W: horizon_world::worldgen::placement::PlacementContext>
     fn set_block_entity(
         &mut self,
         position: [i32; 3],
-        nbt: horizon_core::nbt::Compound,
+        nbt: velors_core::nbt::Compound,
     ) -> Result<
         (),
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         self.inner.set_block_entity(position, nbt)
     }
@@ -1592,7 +1592,7 @@ impl<W: horizon_world::worldgen::placement::PlacementContext>
 
     fn block_registry(
         &self,
-    ) -> Option<&horizon_world::registry::BlockRegistry> {
+    ) -> Option<&velors_world::registry::BlockRegistry> {
         self.inner.block_registry()
     }
 
@@ -1600,7 +1600,7 @@ impl<W: horizon_world::worldgen::placement::PlacementContext>
         &mut self,
     ) -> Result<
         WorldGenerationContext,
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         self.inner.predicate_generation()
     }
@@ -1609,42 +1609,42 @@ impl<W: horizon_world::worldgen::placement::PlacementContext>
         &mut self,
     ) -> Result<
         i32,
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         self.inner.min_y()
     }
 
     fn height(
         &mut self,
-        kind: horizon_world::heightmap::HeightmapType,
+        kind: velors_world::heightmap::HeightmapType,
         x: i32,
         z: i32,
     ) -> Result<
         i32,
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         self.inner.height(kind, x, z)
     }
 
     fn any_height_at_least(
         &mut self,
-        kind: horizon_world::heightmap::HeightmapType,
+        kind: velors_world::heightmap::HeightmapType,
         corner: [i32; 2],
         size: i32,
         y: i32,
     ) -> Result<
         Option<bool>,
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         self.inner.any_height_at_least(kind, corner, size, y)
     }
 }
 
 /// Place one decoded configured feature (lake /
-/// monster_room / geode from Horizon's dispatcher)
+/// monster_room / geode from Velors's dispatcher)
 /// through the recording world, so its spawner/loot
 /// requests land in `world.effects()` instead of the
-/// trait defaults. Direct Horizon call
+/// trait defaults. Direct Velors call
 /// (`FeatureDefinition::place`); the wrapper type in the
 /// signature is the guarantee — there is no overload
 /// that places a cave feature into a bare world here.
@@ -1663,17 +1663,17 @@ impl<W: horizon_world::worldgen::placement::PlacementContext>
 /// discarding them stays the caller's job, exactly as
 /// with the bare features route.
 pub fn place_with_cave_side_effects<
-    W: horizon_world::worldgen::feature::FeatureWorld
-        + horizon_world::worldgen::placement::PlacementContext,
+    W: velors_world::worldgen::feature::FeatureWorld
+        + velors_world::worldgen::placement::PlacementContext,
 >(
-    feature: &horizon_world::worldgen::feature_graph::FeatureDefinition,
+    feature: &velors_world::worldgen::feature_graph::FeatureDefinition,
     world: &mut CaveSideEffectWorld<W>,
     random: &mut impl RandomSource,
     origin: [i32; 3],
-    blocks: horizon_world::worldgen::feature::FeatureBlocks,
+    blocks: velors_world::worldgen::feature::FeatureBlocks,
 ) -> Result<
     bool,
-    horizon_world::worldgen::feature_graph::FeatureExecutionError<
+    velors_world::worldgen::feature_graph::FeatureExecutionError<
         W::Error,
     >,
 > {
@@ -1724,8 +1724,8 @@ mod tests {
     }
 
     #[test]
-    fn config_to_horizon_carver_keeps_vanilla_values() {
-        let cave = horizon_cave_carver(&CAVE_CARVER);
+    fn config_to_velors_carver_keeps_vanilla_values() {
+        let cave = velors_cave_carver(&CAVE_CARVER);
         assert_eq!(cave.probability, 0.15);
         assert_eq!(cave.count.bounds(), [0, 14]);
         assert_eq!(cave.thickness.bounds(), [0.0, 3.0]);
@@ -1736,25 +1736,25 @@ mod tests {
             cave.start_vertical_radius_multiplier.bounds(),
             [1.0, 1.0]
         );
-        let extra = horizon_cave_carver(&CAVE_EXTRA_CARVER);
+        let extra = velors_cave_carver(&CAVE_EXTRA_CARVER);
         assert_eq!(extra.probability, 0.07);
         assert_eq!(
             extra.start_vertical_radius_multiplier.bounds(),
             [0.5, 1.0]
         );
-        let canyon = horizon_canyon_carver(&CANYON_CARVER);
+        let canyon = velors_canyon_carver(&CANYON_CARVER);
         assert_eq!(canyon.probability, 0.01);
         assert_eq!(canyon.shape.thickness.bounds(), [0.0, 6.0]);
         assert_eq!(canyon.shape.width_smoothness, 3);
         assert_eq!(canyon.shape.y_scale.bounds(), [3.0, 3.0]);
-        assert_eq!(horizon_world_carvers().len(), 3);
+        assert_eq!(velors_world_carvers().len(), 3);
     }
 
     #[test]
-    fn large_feature_stream_is_horizons_seed_plus_index() {
+    fn large_feature_stream_is_velorss_seed_plus_index() {
         let mut a = large_feature_random(42, -3, 5, 2);
         let mut b =
-            horizon_world::worldgen::carver::large_feature_random(
+            velors_world::worldgen::carver::large_feature_random(
                 44,
                 ChunkPos::new(-3, 5),
             );
@@ -1767,16 +1767,16 @@ mod tests {
     fn forced_cave_carve_deterministic_bounded_unique() {
         let mut cfg = CAVE_CARVER;
         cfg.probability = 1.0;
-        let carver = WorldCarver::Cave(horizon_cave_carver(&cfg));
+        let carver = WorldCarver::Cave(velors_cave_carver(&cfg));
         let mut carved = 0usize;
         for seed in 0..40i64 {
             let mut rng = large_feature_random(seed, 2, -1, 0);
-            let mask = horizon_carve_origin(
+            let mask = velors_carve_origin(
                 &carver, &mut rng, (2, -1), (2, -1),
             )
             .unwrap();
             let mut rng = large_feature_random(seed, 2, -1, 0);
-            let again = horizon_carve_origin(
+            let again = velors_carve_origin(
                 &carver, &mut rng, (2, -1), (2, -1),
             )
             .unwrap();
@@ -1804,11 +1804,11 @@ mod tests {
     fn forced_canyon_carves_and_zero_probability_never_starts() {
         let mut cfg = CANYON_CARVER;
         cfg.probability = 1.0;
-        let carver = WorldCarver::Canyon(horizon_canyon_carver(&cfg));
+        let carver = WorldCarver::Canyon(velors_canyon_carver(&cfg));
         let mut carved = 0usize;
         for seed in 0..20i64 {
             let mut rng = large_feature_random(seed, 0, 0, 2);
-            let mask = horizon_carve_origin(
+            let mask = velors_carve_origin(
                 &carver, &mut rng, (0, 0), (0, 0),
             )
             .unwrap();
@@ -1818,11 +1818,11 @@ mod tests {
 
         let mut cfg = CAVE_CARVER;
         cfg.probability = 0.0;
-        let never = WorldCarver::Cave(horizon_cave_carver(&cfg));
+        let never = WorldCarver::Cave(velors_cave_carver(&cfg));
         let mut empty = 0;
         for seed in 0..40i64 {
             let mut rng = large_feature_random(seed, 0, 0, 0);
-            let mask = horizon_carve_origin(
+            let mask = velors_carve_origin(
                 &never, &mut rng, (0, 0), (0, 0),
             )
             .unwrap();
@@ -1837,8 +1837,8 @@ mod tests {
     fn full_mask_deterministic_bounded_nonempty() {
         // Same seed/chunk the live worldgen test pins;
         // the wired mask must not drift.
-        let mask = horizon_carving_mask(42, (0, 0)).unwrap();
-        let again = horizon_carving_mask(42, (0, 0)).unwrap();
+        let mask = velors_carving_mask(42, (0, 0)).unwrap();
+        let again = velors_carving_mask(42, (0, 0)).unwrap();
         assert_eq!(
             mask.columns().collect::<Vec<_>>(),
             again.columns().collect::<Vec<_>>()
@@ -1865,9 +1865,9 @@ mod tests {
         for (seed, target) in
             [(42i64, (0, 0)), (-7, (3, -2)), (20261214, (-5, 9))]
         {
-            let here = horizon_carving_mask(seed, target).unwrap();
-            let carvers = horizon_world_carvers();
-            let orig = horizon_world::worldgen::carver::
+            let here = velors_carving_mask(seed, target).unwrap();
+            let carvers = velors_world_carvers();
+            let orig = velors_world::worldgen::carver::
                 generate_carving_mask(
                     seed,
                     ChunkPos::new(target.0, target.1),
@@ -1891,10 +1891,10 @@ mod tests {
                 carving_mask_cell_count(&orig)
             );
         }
-        // Stream: seed+index fold over Horizon's own
+        // Stream: seed+index fold over Velors's own
         // large-feature stream, draw for draw.
         let mut a = large_feature_random(42, -3, 5, 2);
-        let mut b = horizon_world::worldgen::carver::
+        let mut b = velors_world::worldgen::carver::
             large_feature_random(44, ChunkPos::new(-3, 5));
         for _ in 0..64 {
             assert_eq!(a.next_long(), b.next_long());
@@ -1923,23 +1923,23 @@ mod tests {
             assert_eq!(row.probability as f32, orig.1);
             assert_eq!((row.y_lo, row.y_hi), (orig.2, orig.3));
         }
-        assert_eq!(horizon_world_carvers().len(), 3);
+        assert_eq!(velors_world_carvers().len(), 3);
     }
 
     #[test]
     fn biome_selected_mask_caller_contract() {
         // Kind lookup: bare + namespaced ids, unknown
         // rejected, order/repeats preserved, empty valid.
-        assert!(horizon_carver_for_kind("cave").is_some());
+        assert!(velors_carver_for_kind("cave").is_some());
         assert!(
-            horizon_carver_for_kind("minecraft:canyon").is_some()
+            velors_carver_for_kind("minecraft:canyon").is_some()
         );
         assert!(
-            horizon_carver_for_kind("minecraft:nether_cave")
+            velors_carver_for_kind("minecraft:nether_cave")
                 .is_none()
         );
-        assert!(horizon_carver_for_kind("").is_none());
-        let trio = horizon_world_carvers_for_kinds(&[
+        assert!(velors_carver_for_kind("").is_none());
+        let trio = velors_world_carvers_for_kinds(&[
             "minecraft:cave",
             "cave_extra_underground",
             "minecraft:canyon",
@@ -1947,25 +1947,25 @@ mod tests {
         .unwrap();
         assert_eq!(trio.len(), 3);
         assert_eq!(
-            horizon_world_carvers_for_kinds(&["cave", "cave"])
+            velors_world_carvers_for_kinds(&["cave", "cave"])
                 .unwrap()
                 .len(),
             2
         );
         assert!(
-            horizon_world_carvers_for_kinds(&[])
+            velors_world_carvers_for_kinds(&[])
                 .unwrap()
                 .is_empty()
         );
         assert!(
-            horizon_world_carvers_for_kinds(&["cave", "bogus"]).is_none()
+            velors_world_carvers_for_kinds(&["cave", "bogus"]).is_none()
         );
 
         // Selecting the trio at every origin reproduces
         // the live mask cell-for-cell, and the selector
         // sees all 289 origins in dx-outer/dz-inner order.
         let mut seen: Vec<(i32, i32)> = Vec::new();
-        let selected = horizon_carving_mask_for_origins(
+        let selected = velors_carving_mask_for_origins(
             42,
             (3, -2),
             |origin| {
@@ -1974,7 +1974,7 @@ mod tests {
             },
         )
         .unwrap();
-        let live = horizon_carving_mask(42, (3, -2)).unwrap();
+        let live = velors_carving_mask(42, (3, -2)).unwrap();
         assert_eq!(
             selected.columns().collect::<Vec<_>>(),
             live.columns().collect::<Vec<_>>()
@@ -1986,7 +1986,7 @@ mod tests {
 
         // Empty selection everywhere: bounded empty mask.
         let none: Vec<Arc<WorldCarver>> = Vec::new();
-        let empty = horizon_carving_mask_for_origins(42, (0, 0), |_| {
+        let empty = velors_carving_mask_for_origins(42, (0, 0), |_| {
             Ok::<_, std::convert::Infallible>(none.as_slice())
         })
         .unwrap();
@@ -1994,7 +1994,7 @@ mod tests {
         assert_eq!((empty.min_y(), empty.max_y()), (-63, 312));
 
         // Selector error aborts as Source, no partial mask.
-        let err = horizon_carving_mask_for_origins(
+        let err = velors_carving_mask_for_origins(
             42,
             (0, 0),
             |origin| {
@@ -2052,7 +2052,7 @@ mod tests {
                     .zip(&trio_kinds)
                     .all(|(a, b)| a == b));
                 assert_eq!(
-                    horizon_world_carvers_for_kinds(kinds)
+                    velors_world_carvers_for_kinds(kinds)
                         .unwrap()
                         .len(),
                     3
@@ -2063,13 +2063,13 @@ mod tests {
         for biome in NETHER_CARVER_BIOMES {
             let kinds = biome_carver_kinds(biome).unwrap();
             assert_eq!(kinds, ["minecraft:nether_cave"]);
-            assert!(horizon_world_carvers_for_kinds(kinds).is_none());
+            assert!(velors_world_carvers_for_kinds(kinds).is_none());
         }
         // End: valid empty list, resolves to no carvers.
         for biome in END_CARVER_BIOMES {
             let kinds = biome_carver_kinds(biome).unwrap();
             assert!(kinds.is_empty());
-            assert!(horizon_world_carvers_for_kinds(kinds)
+            assert!(velors_world_carvers_for_kinds(kinds)
                 .unwrap()
                 .is_empty());
         }
@@ -2079,7 +2079,7 @@ mod tests {
         }
     }
 
-    /// Inner world shaped like features' `HorizonVegWorld`
+    /// Inner world shaped like features' `VelorsVegWorld`
     /// for the two hooks: it does NOT override
     /// `configure_spawner` / `set_block_entity_loot_table`,
     /// so bare it reproduces the trait-default loss (mob dropped,
@@ -2090,7 +2090,7 @@ mod tests {
         writes: Vec<([i32; 3], u32, i32)>,
     }
 
-    impl horizon_world::worldgen::feature::FeatureWorld
+    impl velors_world::worldgen::feature::FeatureWorld
         for StubWorld
     {
         type Error = std::convert::Infallible;
@@ -2098,15 +2098,15 @@ mod tests {
             &mut self,
             _position: [i32; 3],
         ) -> Result<
-            horizon_world::registry::BlockStateId,
+            velors_world::registry::BlockStateId,
             Self::Error,
         > {
-            Ok(horizon_world::registry::BlockStateId(7))
+            Ok(velors_world::registry::BlockStateId(7))
         }
         fn set_block(
             &mut self,
             position: [i32; 3],
-            state: horizon_world::registry::BlockStateId,
+            state: velors_world::registry::BlockStateId,
             flags: i32,
         ) -> Result<bool, Self::Error> {
             self.writes.push((position, state.0, flags));
@@ -2114,7 +2114,7 @@ mod tests {
         }
     }
 
-    impl horizon_world::worldgen::placement::PlacementContext
+    impl velors_world::worldgen::placement::PlacementContext
         for StubWorld
     {
         fn generation(&self) -> WorldGenerationContext {
@@ -2124,7 +2124,7 @@ mod tests {
             &mut self,
         ) -> Result<
             i32,
-            horizon_world::worldgen::placement::PlacementQueryError,
+            velors_world::worldgen::placement::PlacementQueryError,
         > {
             Ok(MIN_Y)
         }
@@ -2132,18 +2132,18 @@ mod tests {
             &mut self,
         ) -> Result<
             i32,
-            horizon_world::worldgen::placement::PlacementQueryError,
+            velors_world::worldgen::placement::PlacementQueryError,
         > {
             Ok(MIN_Y + HEIGHT - 1)
         }
         fn height(
             &mut self,
-            _kind: horizon_world::heightmap::HeightmapType,
+            _kind: velors_world::heightmap::HeightmapType,
             _x: i32,
             _z: i32,
         ) -> Result<
             i32,
-            horizon_world::worldgen::placement::PlacementQueryError,
+            velors_world::worldgen::placement::PlacementQueryError,
         > {
             Ok(64)
         }
@@ -2151,7 +2151,7 @@ mod tests {
             &mut self,
         ) -> Result<
             i32,
-            horizon_world::worldgen::placement::PlacementQueryError,
+            velors_world::worldgen::placement::PlacementQueryError,
         > {
             Ok(SEA_LEVEL)
         }
@@ -2159,19 +2159,19 @@ mod tests {
             &mut self,
             _position: [i32; 3],
         ) -> Result<
-            horizon_world::registry::BlockStateId,
-            horizon_world::worldgen::placement::PlacementQueryError,
+            velors_world::registry::BlockStateId,
+            velors_world::worldgen::placement::PlacementQueryError,
         > {
-            Ok(horizon_world::registry::BlockStateId(7))
+            Ok(velors_world::registry::BlockStateId(7))
         }
     }
 
     #[test]
     fn bare_stub_reproduces_spawner_loot_loss() {
-        // The pre-adapter shape (HorizonVegWorld today):
+        // The pre-adapter shape (VelorsVegWorld today):
         // spawner hook "succeeds" and drops the mob, loot
         // hook errors — the dungeon-aborting default.
-        use horizon_world::worldgen::placement::{
+        use velors_world::worldgen::placement::{
             PlacementContext, PlacementQueryError,
         };
         let mut world = StubWorld { writes: Vec::new() };
@@ -2192,7 +2192,7 @@ mod tests {
 
     #[test]
     fn wrapper_records_spawner_and_loot_with_one_seed_draw() {
-        use horizon_world::worldgen::placement::PlacementContext;
+        use velors_world::worldgen::placement::PlacementContext;
         let mut world = CaveSideEffectWorld::new(StubWorld {
             writes: Vec::new(),
         });
@@ -2237,8 +2237,8 @@ mod tests {
 
     #[test]
     fn wrapper_delegates_queries_and_writes_unchanged() {
-        use horizon_world::worldgen::feature::FeatureWorld;
-        use horizon_world::worldgen::placement::PlacementContext;
+        use velors_world::worldgen::feature::FeatureWorld;
+        use velors_world::worldgen::placement::PlacementContext;
         let mut world = CaveSideEffectWorld::new(StubWorld {
             writes: Vec::new(),
         });
@@ -2247,7 +2247,7 @@ mod tests {
         assert_eq!(
             world
                 .height(
-                    horizon_world::heightmap::HeightmapType::WorldSurface,
+                    velors_world::heightmap::HeightmapType::WorldSurface,
                     3,
                     4,
                 )
@@ -2268,7 +2268,7 @@ mod tests {
         world
             .set_block(
                 [1, 2, 3],
-                horizon_world::registry::BlockStateId(9),
+                velors_world::registry::BlockStateId(9),
                 2,
             )
             .unwrap();
@@ -2283,10 +2283,10 @@ mod tests {
     fn place_helper_runs_feature_through_recording_world() {
         // No-op feature: decodes without bindings, places
         // true, requests no side effects. Pins the helper
-        // signature against Horizon's dispatcher types;
+        // signature against Velors's dispatcher types;
         // monster_room itself needs the features palette
         // bindings (module header: dispatcher route).
-        let feature = horizon_world::worldgen::feature_graph::FeatureDefinition::from_json(
+        let feature = velors_world::worldgen::feature_graph::FeatureDefinition::from_json(
             "{\"type\":\"minecraft:no_op\"}",
         )
         .unwrap();
@@ -2295,15 +2295,15 @@ mod tests {
         });
         let mut rng = large_feature_random(7, 1, 1, 0);
         let blocks =
-            horizon_world::worldgen::feature::FeatureBlocks {
-                air: horizon_world::registry::BlockStateId(0),
-                stone: horizon_world::registry::BlockStateId(1),
+            velors_world::worldgen::feature::FeatureBlocks {
+                air: velors_world::registry::BlockStateId(0),
+                stone: velors_world::registry::BlockStateId(1),
                 cobblestone:
-                    horizon_world::registry::BlockStateId(2),
+                    velors_world::registry::BlockStateId(2),
                 end_stone:
-                    horizon_world::registry::BlockStateId(3),
+                    velors_world::registry::BlockStateId(3),
                 obsidian:
-                    horizon_world::registry::BlockStateId(4),
+                    velors_world::registry::BlockStateId(4),
             };
         let placed = place_with_cave_side_effects(
             &feature,
@@ -2328,7 +2328,7 @@ mod tests {
 
     #[test]
     fn invalid_cave_configs_panic_named() {
-        // Each mutation is a shape Horizon's from_json
+        // Each mutation is a shape Velors's from_json
         // rejects; the builder must refuse it too rather
         // than build a silently never/always-start carver.
         for mutate in [
@@ -2337,7 +2337,7 @@ mod tests {
             |c| c.probability = 1.5,
             |c| c.probability = -0.0,
             |c| c.y_lo = c.y_hi + 1,
-            // Outside Horizon's vertical-anchor codec
+            // Outside Velors's vertical-anchor codec
             // range (-2032..=2031): from_json rejects
             // these anchors, so the builder must too.
             |c| c.y_lo = VerticalAnchor::CODEC_MIN - 1,
@@ -2356,7 +2356,7 @@ mod tests {
             mutate(&mut cfg);
             assert!(
                 std::panic::catch_unwind(|| {
-                    horizon_cave_carver(&cfg)
+                    velors_cave_carver(&cfg)
                 })
                 .is_err(),
                 "accepted invalid cave config {cfg:?}"
@@ -2368,7 +2368,7 @@ mod tests {
             let mut cfg = CAVE_CARVER;
             cfg.probability = probability;
             assert_eq!(
-                horizon_cave_carver(&cfg).probability,
+                velors_cave_carver(&cfg).probability,
                 probability
             );
         }
@@ -2389,7 +2389,7 @@ mod tests {
             |c| c.distance_factor = (-0.5, 1.0),
             |c| c.thickness = (0.0, 6.0, 7.0),
             |c| c.thickness = (-1.0, 6.0, 2.0),
-            |c| c.horizontal_radius_factor = (0.75, f32::NAN),
+            |c| c.velorstal_radius_factor = (0.75, f32::NAN),
             |c| c.y_scale = -3.0,
             |c| c.vertical_radius_center_factor = f32::INFINITY,
         ] {
@@ -2397,14 +2397,14 @@ mod tests {
             mutate(&mut cfg);
             assert!(
                 std::panic::catch_unwind(|| {
-                    horizon_canyon_carver(&cfg)
+                    velors_canyon_carver(&cfg)
                 })
                 .is_err(),
                 "accepted invalid canyon config {cfg:?}"
             );
         }
         assert_eq!(
-            horizon_canyon_carver(&CANYON_CARVER).probability,
+            velors_canyon_carver(&CANYON_CARVER).probability,
             0.01
         );
     }
@@ -2412,16 +2412,16 @@ mod tests {
     #[test]
     fn y_anchors_at_codec_bounds_still_build() {
         // The codec range is inclusive: anchors exactly at
-        // -2032 / 2031 decode in Horizon, so both builders
+        // -2032 / 2031 decode in Velors, so both builders
         // must accept them (only outside is rejected).
         let mut cave = CAVE_CARVER;
         cave.y_lo = VerticalAnchor::CODEC_MIN;
         cave.y_hi = VerticalAnchor::CODEC_MAX;
-        assert_eq!(horizon_cave_carver(&cave).probability, 0.15);
+        assert_eq!(velors_cave_carver(&cave).probability, 0.15);
         let mut canyon = CANYON_CARVER;
         canyon.y_lo = VerticalAnchor::CODEC_MIN;
         canyon.y_hi = VerticalAnchor::CODEC_MAX;
-        assert_eq!(horizon_canyon_carver(&canyon).probability, 0.01);
+        assert_eq!(velors_canyon_carver(&canyon).probability, 0.01);
         // And the decoder agrees the next step out is invalid:
         // an absolute anchor at CODEC_MAX + 1 does not decode.
         assert!(
@@ -2460,7 +2460,7 @@ mod tests {
 
     #[test]
     fn wrapper_rejects_empty_ids_and_coalesces_repeats() {
-        use horizon_world::worldgen::placement::PlacementContext;
+        use velors_world::worldgen::placement::PlacementContext;
         let mut world = CaveSideEffectWorld::new(StubWorld {
             writes: Vec::new(),
         });
@@ -2564,7 +2564,7 @@ mod tests {
 
     #[test]
     fn take_effects_drains_for_world_reuse() {
-        use horizon_world::worldgen::placement::PlacementContext;
+        use velors_world::worldgen::placement::PlacementContext;
         let mut world = CaveSideEffectWorld::new(StubWorld {
             writes: Vec::new(),
         });
@@ -2590,8 +2590,8 @@ mod tests {
         // Per-chunk production calls must not rebuild the
         // carvers: same Arc allocations across calls, and
         // kind lookup returns the trio entries themselves.
-        let a = horizon_world_carvers();
-        let b = horizon_world_carvers();
+        let a = velors_world_carvers();
+        let b = velors_world_carvers();
         assert_eq!(a.len(), 3);
         for (x, y) in a.iter().zip(&b) {
             assert!(Arc::ptr_eq(x, y));
@@ -2605,12 +2605,12 @@ mod tests {
         .enumerate()
         {
             assert!(Arc::ptr_eq(
-                &horizon_carver_for_kind(kind).unwrap(),
+                &velors_carver_for_kind(kind).unwrap(),
                 &a[index],
             ));
         }
-        assert!(horizon_carver_for_kind("other:cave").is_none());
-        assert!(horizon_carver_for_kind("minecraft:").is_none());
+        assert!(velors_carver_for_kind("other:cave").is_none());
+        assert!(velors_carver_for_kind("minecraft:").is_none());
         for bad in [
             " cave",
             "cave ",
@@ -2619,16 +2619,16 @@ mod tests {
             "minecraft:cave:extra",
         ] {
             assert!(
-                horizon_carver_for_kind(bad).is_none(),
+                velors_carver_for_kind(bad).is_none(),
                 "accepted bad carver kind {bad:?}"
             );
         }
     }
 
     #[test]
-    fn builders_match_horizon_from_json_vanilla_datapack() {
+    fn builders_match_velors_from_json_vanilla_datapack() {
         // Harmonization pin: the hand-built configs must
-        // equal what Horizon's own decoder produces from
+        // equal what Velors's own decoder produces from
         // the vanilla datapack JSON, provider bounds and
         // carved mask alike (same stream, same origin).
         let cave_json = |probability: f64, y_hi: i32,
@@ -2650,7 +2650,7 @@ mod tests {
                  {{\"type\":\"minecraft:uniform\",\
                  \"min_inclusive\":0.1,\
                  \"max_exclusive\":0.9}},\
-                 \"horizontal_radius_multiplier\":\
+                 \"velorstal_radius_multiplier\":\
                  {{\"type\":\"minecraft:uniform\",\
                  \"min_inclusive\":0.7,\
                  \"max_exclusive\":1.4}},\
@@ -2666,12 +2666,12 @@ mod tests {
         };
         let decoded = [
             (
-                horizon_cave_carver(&CAVE_CARVER),
+                velors_cave_carver(&CAVE_CARVER),
                 CaveCarver::from_json(&cave_json(0.15, 180, ""))
                     .unwrap(),
             ),
             (
-                horizon_cave_carver(&CAVE_EXTRA_CARVER),
+                velors_cave_carver(&CAVE_EXTRA_CARVER),
                 CaveCarver::from_json(&cave_json(
                     0.07,
                     47,
@@ -2699,8 +2699,8 @@ mod tests {
                 json.room_vertical_radius_multiplier.bounds()
             );
             assert_eq!(
-                built.horizontal_radius_multiplier.bounds(),
-                json.horizontal_radius_multiplier.bounds()
+                built.velorstal_radius_multiplier.bounds(),
+                json.velorstal_radius_multiplier.bounds()
             );
             assert_eq!(
                 built.vertical_radius_multiplier.bounds(),
@@ -2729,11 +2729,11 @@ mod tests {
             for seed in 0..24i64 {
                 let mut a = large_feature_random(seed, 1, -2, 0);
                 let mut b = large_feature_random(seed, 1, -2, 0);
-                let ma = horizon_carve_origin(
+                let ma = velors_carve_origin(
                     &built, &mut a, (1, -2), (1, -2),
                 )
                 .unwrap();
-                let mb = horizon_carve_origin(
+                let mb = velors_carve_origin(
                     &json, &mut b, (1, -2), (1, -2),
                 )
                 .unwrap();
@@ -2759,7 +2759,7 @@ mod tests {
              \"thickness\":{\"type\":\"minecraft:trapezoid\",\
              \"min\":0.0,\"max\":6.0,\"plateau\":2.0},\
              \"width_smoothness\":3,\
-             \"horizontal_radius_factor\":{\"type\":\
+             \"velorstal_radius_factor\":{\"type\":\
              \"minecraft:uniform\",\"min_inclusive\":0.75,\
              \"max_exclusive\":1.0},\
              \"vertical_radius_default_factor\":1.0,\
@@ -2767,7 +2767,7 @@ mod tests {
              \"y_scale\":3.0}}",
         )
         .unwrap();
-        let built = horizon_canyon_carver(&CANYON_CARVER);
+        let built = velors_canyon_carver(&CANYON_CARVER);
         assert_eq!(built.probability, canyon.probability);
         assert_eq!(
             built.vertical_rotation.bounds(),
@@ -2786,8 +2786,8 @@ mod tests {
             canyon.shape.width_smoothness
         );
         assert_eq!(
-            built.shape.horizontal_radius_factor.bounds(),
-            canyon.shape.horizontal_radius_factor.bounds()
+            built.shape.velorstal_radius_factor.bounds(),
+            canyon.shape.velorstal_radius_factor.bounds()
         );
         assert_eq!(
             built.shape.vertical_radius_default_factor,
@@ -2806,11 +2806,11 @@ mod tests {
         for seed in 0..24i64 {
             let mut a = large_feature_random(seed, 0, 0, 2);
             let mut b = large_feature_random(seed, 0, 0, 2);
-            let ma = horizon_carve_origin(
+            let ma = velors_carve_origin(
                 &built, &mut a, (0, 0), (0, 0),
             )
             .unwrap();
-            let mb = horizon_carve_origin(
+            let mb = velors_carve_origin(
                 &json, &mut b, (0, 0), (0, 0),
             )
             .unwrap();
@@ -2824,7 +2824,7 @@ mod tests {
 
     #[test]
     fn failed_placement_preserves_prior_effects() {
-        use horizon_world::worldgen::placement::PlacementContext;
+        use velors_world::worldgen::placement::PlacementContext;
         // Sequence whose only placed feature carries a
         // biome placement modifier: the stub world has no
         // top feature, so placement errors
@@ -2835,7 +2835,7 @@ mod tests {
         // (monster_room/bonus_chest) and is pinned by the
         // snapshot in place_with_cave_side_effects, not
         // unit-testable here without the features palette.
-        let feature = horizon_world::worldgen::feature_graph::FeatureDefinition::from_json(
+        let feature = velors_world::worldgen::feature_graph::FeatureDefinition::from_json(
             "{\"type\":\"minecraft:sequence\",\"features\":[\
              {\"feature\":{\"type\":\"minecraft:no_op\"},\
               \"placement\":[{\"type\":\"minecraft:biome\"}]}]}",
@@ -2850,15 +2850,15 @@ mod tests {
         let before = world.effects().clone();
         let mut rng = large_feature_random(7, 1, 1, 0);
         let blocks =
-            horizon_world::worldgen::feature::FeatureBlocks {
-                air: horizon_world::registry::BlockStateId(0),
-                stone: horizon_world::registry::BlockStateId(1),
+            velors_world::worldgen::feature::FeatureBlocks {
+                air: velors_world::registry::BlockStateId(0),
+                stone: velors_world::registry::BlockStateId(1),
                 cobblestone:
-                    horizon_world::registry::BlockStateId(2),
+                    velors_world::registry::BlockStateId(2),
                 end_stone:
-                    horizon_world::registry::BlockStateId(3),
+                    velors_world::registry::BlockStateId(3),
                 obsidian:
-                    horizon_world::registry::BlockStateId(4),
+                    velors_world::registry::BlockStateId(4),
             };
         assert!(place_with_cave_side_effects(
             &feature,

@@ -7,21 +7,21 @@
 //! Provenance (honest, BH inventory lane): this file is the
 //! Bedrock boundary -- packet slot ids, the 1713-entry creative
 //! catalog, stack identity/side-tables and transaction semantics
-//! are local/adapted, NOT a Horizon copy. Direct vendored calls
-//! from this file: `horizon_core::equipment_slot` slot
-//! identity/ordinals/names, and `horizon_items::equipment`
+//! are local/adapted, NOT a Velors copy. Direct vendored calls
+//! from this file: `velors_core::equipment_slot` slot
+//! identity/ordinals/names, and `velors_items::equipment`
 //! slot projections (`bedrock_equip_index`/`slot_ordinal` in
 //! `equip_slot`/`slot_index`; its `Equipment` slot-storage/NBT
 //! codec itself has no caller in this file and no
 //! armor-points/offhand-whitelist equivalent, so
 //! `armor_info`/`equip_slot`/`offhand_allowed` below remain
 //! the live local Bedrock owner), shield durability via wired
-//! `horizon-world` `blocking_item_damage` + `blocking_rules`
-//! (`ShieldBlockingWorld` below, preset via `crate::horizon_adapter`).
-//! Likewise `horizon_items::properties` (damageable/damage_bar/
+//! `velors-world` `blocking_item_damage` + `blocking_rules`
+//! (`ShieldBlockingWorld` below, preset via `crate::velors_adapter`).
+//! Likewise `velors_items::properties` (damageable/damage_bar/
 //! repairable, wired in `items.rs` over this file's local
 //! `max_durability` table, which remains the live owner) and
-//! `horizon_items::use_animation` (via `items::item_use_animation`,
+//! `velors_items::use_animation` (via `items::item_use_animation`,
 //! no production caller yet) have no duplicate and no caller
 //! in this file; neither is wired into inventory semantics.
 //! Live through the submodules declared below: bundle
@@ -29,17 +29,17 @@
 //! stacks, inner stack_id carrying their side-tables) in
 //! stack-request Move runs
 //! `items::BundleContents`, whose weight/room is direct
-//! `horizon_items::bundle::CustomBundleContents` (insert/remove
+//! `velors_items::bundle::CustomBundleContents` (insert/remove
 //! list surgery is a local identity-preserving adaptation, see
 //! items.rs); enchant applicability/compatibility/curse/mending
 //! run `gameplay.rs`, whose registry is a real
-//! `horizon_items::enchant::Enchantments` fed Bedrock tables
+//! `velors_items::enchant::Enchantments` fed Bedrock tables
 //! (no Java datapack/catalog is loaded, Java values differ).
-//! `horizon_gameplay` has no player-inventory system (its item
+//! `velors_gameplay` has no player-inventory system (its item
 //! code is mob looting), so nothing here calls it directly;
 //! forcing it would be a token call. Max-durability values and
 //! EPF per-level factors stay LOCAL Bedrock tables: earlier
-//! inject-the-local-value-into-`horizon_items`-and-read-it-back
+//! inject-the-local-value-into-`velors_items`-and-read-it-back
 //! wrappers were tautologies and stay removed.
 //!
 //! Slot-mapping contract (the final Python fix, PocketMine
@@ -88,7 +88,7 @@ pub const CREATED_OUTPUT_SLOT: u8 = 50;
 // wrappers remap through it, but `Inventory::sync_packets`
 // below built its content/slot/equipment packets registry-only,
 // so a Java spelling (e.g. `minecraft:dirt_path` from
-// loot/Horizon) empty-formed there even when the server
+// loot/Velors) empty-formed there even when the server
 // wrapper would have sent the agreed Bedrock pair. This hook
 // closes that gap without duplicating the table here: the
 // server integrator installs a closure over its sendable map
@@ -295,11 +295,11 @@ pub fn bundle_non_empty(stack: &ItemStack) -> bool {
 
 /// Bundle fullness 0.0..=1.0 (0 for a non-bundle / empty
 /// bundle): `items::BundleContents::weight_fraction`, i.e.
-/// direct `horizon_items::bundle::CustomBundleContents`
+/// direct `velors_items::bundle::CustomBundleContents`
 /// exact-fraction weight over Bedrock max-stack components.
 /// Production use here is the bundle-insert log note's
-/// fullness figure (with Horizon shown/bar/full beside it);
-/// the insert decision itself is Horizon
+/// fullness figure (with Velors shown/bar/full beside it);
+/// the insert decision itself is Velors
 /// `try_insert_with_limit` via `items::BundleContents`
 /// (identity mapped back to Bedrock stacks, see items.rs).
 pub fn bundle_weight_fraction(stack: &ItemStack) -> f64 {
@@ -310,7 +310,7 @@ pub fn bundle_weight_fraction(stack: &ItemStack) -> f64 {
 }
 
 /// Pieces of `offered_name` that still fit in this bundle
-/// (Horizon `room_for` via `items::BundleContents`; 0 for a
+/// (Velors `room_for` via `items::BundleContents`; 0 for a
 /// non-bundle). Name-only probe: a bundle name reads as an
 /// empty nested bundle (1/16 weight), a filled bundle offered
 /// for insert is rejected by `try_insert`, not here.
@@ -369,10 +369,10 @@ pub fn stack_from_id(nid: i16, count: i32, meta: u32, stack_id: i64) -> Option<I
 
 /// Max durability (0 = indestructible / not damageable):
 /// LOCAL Bedrock 1.21.50 table below, the source of truth
-/// (Java/Horizon prototype values differ for e.g.
-/// shield/elytra and no Horizon item catalog is loaded to
+/// (Java/Velors prototype values differ for e.g.
+/// shield/elytra and no Velors item catalog is loaded to
 /// read them from; `items::item_max_durability` is the
-/// Horizon `durability::stack_max_damage` view of this
+/// Velors `durability::stack_max_damage` view of this
 /// table). Shape-gated: a material prefix alone is not
 /// gear -- `iron_ingot`/`diamond_block`/`golden_carrot`/
 /// horse armor read 0, only tool/armor pieces wear.
@@ -437,17 +437,17 @@ pub fn max_durability(name: &str) -> i64 {
 }
 
 /// Python `ARMOR_ITEMS`: (armor slot 0-3, armor points) for an item.
-/// Live local Bedrock owner: `horizon_items::equipment` has
+/// Live local Bedrock owner: `velors_items::equipment` has
 /// no armor-points table (slot storage/codec only, unwired).
 pub fn armor_info(name: &str) -> Option<(usize, i32)> {
-    use horizon_core::equipment_slot::EquipmentSlot;
+    use velors_core::equipment_slot::EquipmentSlot;
     // Short-name match like `max_durability`/`equip_slot`:
     // bare `turtle_helmet` must resolve like the namespaced
     // form (it was the one piece only matched in full, so
     // `equip_slot("turtle_helmet")` was None and gameplay/
     // items carried workarounds for exactly this).
     if short_name(name) == "turtle_helmet" {
-        // Bedrock armour cell from the Horizon slot owner
+        // Bedrock armour cell from the Velors slot owner
         // (`equipment_slot::bedrock_armor_index`: head 0).
         return Some((EquipmentSlot::Head.bedrock_armor_index()?, 2));
     }
@@ -463,7 +463,7 @@ pub fn armor_info(name: &str) -> Option<(usize, i32)> {
     let short = short_name(name);
     for (mat, points) in MATS {
         if let Some(piece) = material_piece(short, mat) {
-            // Piece -> Horizon slot; the Bedrock armour cell
+            // Piece -> Velors slot; the Bedrock armour cell
             // (head 0 .. feet 3) is the slot owner's table, not
             // a local 0..=3 restatement.
             let slot = match piece {
@@ -485,9 +485,9 @@ pub fn armor_info(name: &str) -> Option<(usize, i32)> {
 /// Elytra is chest, carved pumpkin/mob heads are helmet, shield and
 /// totem go offhand; armor_info alone missed all of those.
 /// Which item equips where is the Bedrock table; the slot
-/// ordinals are Horizon's (`horizon_items::equipment::bedrock_equip_index`).
+/// ordinals are Velors's (`velors_items::equipment::bedrock_equip_index`).
 pub fn equip_slot(name: &str) -> Option<usize> {
-    use horizon_core::equipment_slot::EquipmentSlot;
+    use velors_core::equipment_slot::EquipmentSlot;
     if let Some((slot, _)) = armor_info(name) {
         return Some(slot);
     }
@@ -508,12 +508,12 @@ pub fn equip_slot(name: &str) -> Option<usize> {
         | "wither_skeleton_skull" => EquipmentSlot::Head,
         _ => return None,
     };
-    horizon_items::equipment::bedrock_equip_index(ordinal.ordinal())
+    velors_items::equipment::bedrock_equip_index(ordinal.ordinal())
 }
 
 /// Bedrock offhand whitelist (much narrower than Java): shield,
 /// totem, maps, arrows/fireworks for crossbow/bow, nautilus shell.
-/// Live local owner: no `horizon_items::equipment` equivalent.
+/// Live local owner: no `velors_items::equipment` equivalent.
 pub fn offhand_allowed(name: &str) -> bool {
     let short = short_name(name);
     matches!(short, "shield" | "totem_of_undying" | "filled_map"
@@ -533,17 +533,17 @@ pub fn offhand_allowed(name: &str) -> bool {
 
 /// How one damage cause interacts with armor / EPF / Resistance /
 /// absorption / shield / hurt i-frames / exhaustion. One owner:
-/// Horizon `damage_source::bedrock_profile` (the Bedrock cause
-/// taxonomy harmonized to Horizon's damage-type tags); the local
+/// Velors `damage_source::bedrock_profile` (the Bedrock cause
+/// taxonomy harmonized to Velors's damage-type tags); the local
 /// duplicate table that lived here is deleted.
 pub type DamageProfile =
-    horizon_world::damage_source::BedrockDamageProfile;
+    velors_world::damage_source::BedrockDamageProfile;
 
-/// Classify a `damage_player` cause string via Horizon
+/// Classify a `damage_player` cause string via Velors
 /// `damage_source`. Unknown causes are entity attacks (mob short
 /// names, "player", "melee", ...).
 pub fn damage_profile(cause: &str) -> DamageProfile {
-    horizon_world::damage_source::bedrock_profile(cause)
+    velors_world::damage_source::bedrock_profile(cause)
 }
 
 /// Armor durability lost per worn piece for one hit:
@@ -560,7 +560,7 @@ pub fn armor_durability_loss(amount: f64, cause: &str) -> i64 {
     ((amount / 4.0).floor() as i64).max(1)
 }
 
-/// Bedrock adapter for Horizon `blocking_item_damage::hurt`
+/// Bedrock adapter for Velors `blocking_item_damage::hurt`
 /// (`BlocksAttacks.hurtBlockingItem`): the sole production caller
 /// chain is server `damage_player_from` -> `damage_shield_at` ->
 /// here. Bedrock harmonization: authoritative server player (no
@@ -579,11 +579,11 @@ struct ShieldBlockingWorld<'a> {
     broke: bool,
 }
 
-impl horizon_world::item_durability::DurabilityWorld
+impl velors_world::item_durability::DurabilityWorld
     for ShieldBlockingWorld<'_>
 {
     type Error = std::convert::Infallible;
-    type Stack = horizon_world::item_durability::DurabilityStack;
+    type Stack = velors_world::item_durability::DurabilityStack;
     fn storage_error(
         error: std::convert::Infallible,
     ) -> std::convert::Infallible {
@@ -601,7 +601,7 @@ impl horizon_world::item_durability::DurabilityWorld
         amount: i32,
     ) -> Result<i32, Self::Error> {
         self.requested = amount;
-        Ok(horizon_world::item_durability::unenchanted_change(amount))
+        Ok(velors_world::item_durability::unenchanted_change(amount))
     }
     fn durability_changed(
         &mut self,
@@ -625,7 +625,7 @@ impl horizon_world::item_durability::DurabilityWorld
     }
 }
 
-/// Bedrock adapter for Horizon `item_durability::hurt_and_break` /
+/// Bedrock adapter for Velors `item_durability::hurt_and_break` /
 /// `hurt_without_breaking` over the component-backed stack: creative
 /// is already gated by `damage_ref`, Unbreaking points are already
 /// rolled there (identity here, never rolled twice), and the real
@@ -633,11 +633,11 @@ impl horizon_world::item_durability::DurabilityWorld
 /// which reads the outcome off the mutated stack.
 struct RolledDurabilityWorld;
 
-impl horizon_world::item_durability::DurabilityWorld
+impl velors_world::item_durability::DurabilityWorld
     for RolledDurabilityWorld
 {
-    type Error = horizon_world::component_patch::MissingPrototype;
-    type Stack = horizon_world::component_durability::ComponentDurability;
+    type Error = velors_world::component_patch::MissingPrototype;
+    type Stack = velors_world::component_durability::ComponentDurability;
     fn storage_error(
         error: Self::Error,
     ) -> Self::Error {
@@ -654,7 +654,7 @@ impl horizon_world::item_durability::DurabilityWorld
         _stack: &mut Self::Stack,
         amount: i32,
     ) -> Result<i32, Self::Error> {
-        Ok(horizon_world::item_durability::unenchanted_change(amount))
+        Ok(velors_world::item_durability::unenchanted_change(amount))
     }
     fn durability_changed(
         &mut self,
@@ -672,7 +672,7 @@ impl horizon_world::item_durability::DurabilityWorld
     }
 }
 
-impl horizon_world::blocking_item_damage::BlockingItemDamageWorld
+impl velors_world::blocking_item_damage::BlockingItemDamageWorld
     for ShieldBlockingWorld<'_>
 {
     type Level = ();
@@ -2962,7 +2962,7 @@ pub fn apply_nbt_stamp(
                     // and item_data owns which keys it
                     // wrote (ench/Patterns/Damage/
                     // display.Name).
-                    stack.nbt = horizon_items::item_data::
+                    stack.nbt = velors_items::item_data::
                         bedrock_stack_nbt_without_side_entries(
                             stack.nbt.as_deref());
                     true
@@ -3016,11 +3016,11 @@ pub struct Inventory {
     /// entry means `stack.nbt` (if any) is catalog or
     /// external and must never be auto-cleared.
     pub nbt_provenance: HashMap<i64, NbtProvenance>,
-    /// Horizon `ItemStack.popTime` by stack_id (same split-state
+    /// Velors `ItemStack.popTime` by stack_id (same split-state
     /// side-table pattern as `damage`): set to 5 when a stack is
     /// added/picked up (`inventory_pickup`), decremented once per
     /// player tick by `tick_inventory_items` via
-    /// `horizon_world::inventory_tick`, entry dropped at 0. Moves
+    /// `velors_world::inventory_tick`, entry dropped at 0. Moves
     /// with the other tables in `set_ref`/`reid_preserving`, dies
     /// in `purge_side_data_id`. Not persisted (Java popTime is
     /// transient) and not on the Bedrock wire (the client plays
@@ -3028,10 +3028,10 @@ pub struct Inventory {
     /// Set when a stack request touched the held slot (Python
     /// `_stack_held_dirty`): server re-asserts MobEquipment+hotbar.
     pub held_dirty: bool,
-    /// Horizon bundle sound ids (`horizon_items::bundle::INSERT`)
+    /// Velors bundle sound ids (`velors_items::bundle::INSERT`)
     /// queued by a stack-request bundle insert/pickup for the
     /// server to play at the player (volume/pitch and the
-    /// Bedrock wire name are Horizon's, `bundle::sound_volume_pitch`
+    /// Bedrock wire name are Velors's, `bundle::sound_volume_pitch`
     /// / `bundle::bedrock_sound_name`); drained by
     /// `server::apply_stack_requests` after each request.
     pub pending_bundle_sounds: Vec<&'static str>,
@@ -3125,14 +3125,14 @@ impl Inventory {
     pub fn held_item(&self) -> Option<&ItemStack> {
         // A grandfathered count<=0 stack is an empty hand:
         // it must not be usable / rendered as held gear.
-        // Hand dispatch is Horizon `player_equipment::get_hand`
+        // Hand dispatch is Velors `player_equipment::get_hand`
         // over the plain Bedrock cells (selected hotbar cell).
-        horizon_world::player_equipment::plain_get_hand(
+        velors_world::player_equipment::plain_get_hand(
             &self.inventory,
             &self.armor,
             &self.offhand,
             self.selected_slot,
-            horizon_world::player_equipment::InteractionHand::Main,
+            velors_world::player_equipment::InteractionHand::Main,
         )
         .filter(|s| s.count > 0)
     }
@@ -3662,15 +3662,15 @@ impl Inventory {
             // negative stack in an empty slot.
             return 0;
         }
-        // Horizon `Inventory.add(-1, stack)` owns the ordering/amount
-        // decision (horizon_world::inventory_pickup::bedrock_pickup_plan:
+        // Velors `Inventory.add(-1, stack)` owns the ordering/amount
+        // decision (velors_world::inventory_pickup::bedrock_pickup_plan:
         // merge selected -> offhand -> slots, then first free main slot;
         // identity-bearing stacks placed whole, never merged/split).
         // This caller only snapshots cells and executes placements,
         // preserving Bedrock stack identity: side-tables keyed by
         // stack_id, ghost purging, and id-0 template re-id. The local
         // merge-then-fill loops that used to decide this are deleted.
-        use horizon_world::inventory_pickup::{
+        use velors_world::inventory_pickup::{
             bedrock_pickup_plan, BedrockPickupCell, BedrockPickupPlacement,
             BedrockPickupSlot,
         };
@@ -3725,7 +3725,7 @@ impl Inventory {
                         if cur.stack_id == 0 {
                             cur.stack_id = new_stack_id();
                         }
-                        // Horizon pickup: target popTime = 5.
+                        // Velors pickup: target popTime = 5.
                         let id = cur.stack_id;
                         self.pop_time.insert(id, 5);
                     }
@@ -3765,8 +3765,8 @@ impl Inventory {
         plan.leftover
     }
 
-    /// One player tick of Horizon inventory/equipment ticking
-    /// (`horizon_world::inventory_tick::bedrock_tick_inventory` /
+    /// One player tick of Velors inventory/equipment ticking
+    /// (`velors_world::inventory_tick::bedrock_tick_inventory` /
     /// `bedrock_tick_equipment`, the single owner of scan order,
     /// empty/air gate, selected-hotbar MainHand, equipment order,
     /// and the pop-time decrement): every non-empty ordinary,
@@ -3782,8 +3782,8 @@ impl Inventory {
     pub fn tick_inventory_items(
         &mut self,
     ) -> Vec<(String, Option<usize>,
-              Option<horizon_core::equipment_slot::EquipmentSlot>)> {
-        use horizon_world::inventory_tick::{
+              Option<velors_core::equipment_slot::EquipmentSlot>)> {
+        use velors_world::inventory_tick::{
             bedrock_tick_equipment, bedrock_tick_inventory, BedrockTickSlot,
         };
         // Fixed 41-cell scan (36 inventory + 4 armor + 1 offhand)
@@ -3799,7 +3799,7 @@ impl Inventory {
         // Pop entries live only ~5 ticks after a pickup, so the
         // table is empty on almost every tick: skip the per-cell
         // hash lookups entirely then (all pops stay 0, which the
-        // Horizon decrement leaves alone, and write-back below
+        // Velors decrement leaves alone, and write-back below
         // is a no-op for absent entries).
         let track = !self.pop_time.is_empty();
         for (cells, offset, cap) in [
@@ -4079,7 +4079,7 @@ impl Inventory {
             }
             None if self.gamemode == 1 => {
                 // BH-lane16: exact catalog form (meta/NBT/block pose),
-                // placed via Horizon's suitable_hotbar; a displaced
+                // placed via Velors's suitable_hotbar; a displaced
                 // stack moves to a free slot instead of vanishing.
                 let mut stack = creative_catalog_index(&item_name)
                     .map(|i| creative_catalog()[i].stack())
@@ -4145,12 +4145,12 @@ impl Inventory {
         true
     }
 
-    /// Horizon `PlayerInventory::suitable_hotbar` (horizon-world
+    /// Velors `PlayerInventory::suitable_hotbar` (velors-world
     /// player_inventory.rs, LGPL-3.0-or-later), adapted: first empty
     /// hotbar slot scanning from the selected one, else first
     /// unenchanted hotbar slot, else the selected slot itself.
     pub fn suitable_hotbar_slot(&self) -> usize {
-        // Decision owned by horizon-world player_inventory
+        // Decision owned by velors-world player_inventory
         // (plain_suitable_hotbar); only cell facts are gathered here.
         // Ghost cell (count<=0) is empty: pick-block used to skip it
         // and displace a real stack instead. A missing cell is not
@@ -4166,7 +4166,7 @@ impl Inventory {
                 .map(|s| self.has_enchantments(s))
                 .unwrap_or(false)
         });
-        horizon_world::player_inventory::plain_suitable_hotbar(
+        velors_world::player_inventory::plain_suitable_hotbar(
             self.selected_slot, empty, enchanted)
     }
 
@@ -4292,9 +4292,9 @@ impl Inventory {
             // below on the common unenchanted damage path.
             return 0;
         }
-        // One owner: Horizon's `minecraft:damage_protection`
+        // One owner: Velors's `minecraft:damage_protection`
         // effects in the enchant registry, evaluated by
-        // `horizon_items::enchant::Enchantments::modify_value_with`
+        // `velors_items::enchant::Enchantments::modify_value_with`
         // via `gameplay::armor_epf_total` (cap 20, fireball arm
         // included). The inline per-level factor loop that
         // duplicated those definitions here is deleted.
@@ -4390,24 +4390,24 @@ impl Inventory {
     pub fn shield_slot(&self) -> Option<SlotRef> {
         let held = SlotRef::Inventory(self.selected_slot % 9);
         // Short-name, like `offhand_allowed`/`equip_slot`.
-        if horizon_world::player_equipment::plain_get_hand(
+        if velors_world::player_equipment::plain_get_hand(
             &self.inventory,
             &self.armor,
             &self.offhand,
             self.selected_slot,
-            horizon_world::player_equipment::InteractionHand::Main,
+            velors_world::player_equipment::InteractionHand::Main,
         )
             .filter(|s| s.count > 0)
             .map(|s| short_name(&s.name)) == Some("shield")
         {
             return Some(held);
         }
-        if horizon_world::player_equipment::plain_get_hand(
+        if velors_world::player_equipment::plain_get_hand(
             &self.inventory,
             &self.armor,
             &self.offhand,
             self.selected_slot,
-            horizon_world::player_equipment::InteractionHand::Off,
+            velors_world::player_equipment::InteractionHand::Off,
         )
             .filter(|s| s.count > 0)
             .map(|s| short_name(&s.name)) == Some("shield")
@@ -4448,18 +4448,18 @@ impl Inventory {
             }
             _ => return (0, false),
         };
-        // Break-report limit via Horizon
+        // Break-report limit via Velors
         // `durability::stack_max_damage`
         // (`items::item_max_durability`), the same owner
         // `damage_ref` breaks against -- not the local
         // table read directly.
         let limit = i64::from(
             items::item_max_durability("minecraft:shield"));
-        // Horizon dispatch owns the gates and the item-damage
+        // Velors dispatch owns the gates and the item-damage
         // function (free below 3 blocked, else floor(1 + blocked);
         // NaN applies to 0); `ShieldBlockingWorld` above is the
         // Bedrock adapter, `damage_ref` the real wear.
-        let mut stack = horizon_world::item_durability::DurabilityStack::bedrock(
+        let mut stack = velors_world::item_durability::DurabilityStack::bedrock(
             limit as i32,
             before,
             1,
@@ -4471,12 +4471,12 @@ impl Inventory {
             requested: 0,
             broke: false,
         };
-        let _ = horizon_world::blocking_item_damage::hurt(
+        let _ = velors_world::blocking_item_damage::hurt(
             &mut stack,
             &mut world,
             (),
             amount as f32,
-            crate::horizon_adapter::shield_rules().item_damage,
+            crate::velors_adapter::shield_rules().item_damage,
         );
         if world.broke {
             return ((limit - before).max(0), true);
@@ -4489,13 +4489,13 @@ impl Inventory {
 
     /// True when a stack carries Curse of Vanishing
     /// (`gameplay::death_item_fate` Destroy, the enchant
-    /// registry in gameplay.rs being Horizon's).
+    /// registry in gameplay.rs being Velors's).
     pub fn has_curse_of_vanishing(&self, stack: &ItemStack) -> bool {
         gameplay::death_item_fate(&self.enchantments_of(stack), false)
             == gameplay::DeathItemFate::Destroy
     }
 
-    /// Bedrock `minecraft:item_lock` gate (horizon-command item
+    /// Bedrock `minecraft:item_lock` gate (velors-command item
     /// module, single owner of the component compound):
     /// lock_in_slot blocks every relocation, lock_in_inventory
     /// blocks only leaving the player's inventory. Creative is
@@ -4504,7 +4504,7 @@ impl Inventory {
     fn item_lock_blocks(&self, slot: SlotRef, leaves_inventory: bool) -> bool {
         self.gamemode != 1
             && self.get_ref(slot).filter(|st| st.count > 0).is_some_and(|st| {
-                horizon_command::item::bedrock_item_lock_blocks(
+                velors_command::item::bedrock_item_lock_blocks(
                     st.nbt.as_deref(), leaves_inventory)
             })
     }
@@ -4562,10 +4562,10 @@ impl Inventory {
                 }
                 // gameplay::death_item_fate: vanishing destroys
                 // even under keepInventory, binding never saves.
-                // Bedrock keep_on_death (horizon-command item
+                // Bedrock keep_on_death (velors-command item
                 // module) keeps the stack like keepInventory.
                 let keep = keep_inventory
-                    || horizon_command::item::bedrock_keep_on_death(
+                    || velors_command::item::bedrock_keep_on_death(
                         stack.nbt.as_deref());
                 match gameplay::death_item_fate(
                     &inv.enchantments_of(&stack), keep)
@@ -4658,11 +4658,11 @@ impl Inventory {
                 s.name.clone(),
                 s.stack_id,
                 s.count,
-                // Horizon `properties::damageable`'s unbreakable
+                // Velors `properties::damageable`'s unbreakable
                 // gate, read off the stack's own NBT root: a
                 // stack carrying `minecraft:unbreakable` never
                 // wears or breaks, whatever slot it sits in.
-                horizon_items::properties::unbreakable_from_stack_nbt(
+                velors_items::properties::unbreakable_from_stack_nbt(
                     s.nbt.as_deref()),
             ),
             _ => return false,
@@ -4670,10 +4670,10 @@ impl Inventory {
         if unbreakable {
             return false;
         }
-        // Horizon component durability owns the wear state:
+        // Velors component durability owns the wear state:
         // catalog max + pristine damage are the prototype, the
         // stored side-table wear is the patch over it
-        // (`horizon_world::component_durability`). Guarded read:
+        // (`velors_world::component_durability`). Guarded read:
         // a template (id 0) stack starts undamaged whatever sits
         // under key 0.
         let stored = if sid == 0 {
@@ -4682,7 +4682,7 @@ impl Inventory {
             self.damage.get(&sid).copied().unwrap_or(0)
         };
         let mut durability =
-            horizon_world::component_durability::ComponentDurability::bedrock(
+            velors_world::component_durability::ComponentDurability::bedrock(
                 items::item_max_durability(&name),
                 stored,
                 count,
@@ -4746,7 +4746,7 @@ impl Inventory {
         if consumed <= 0 {
             return false;
         }
-        // Horizon `hurtAndBreak` owns the wear ordering and break
+        // Velors `hurtAndBreak` owns the wear ordering and break
         // decision over the component stack. Elytra never breaks
         // (vanilla): `hurtWithoutBreaking` caps wear at max-1 and
         // it merely stops gliding.
@@ -4759,13 +4759,13 @@ impl Inventory {
         let points = i32::try_from(consumed).unwrap_or(i32::MAX);
         let mut world = RolledDurabilityWorld;
         let applied = if short_name(&name) == "elytra" {
-            horizon_world::item_durability::hurt_without_breaking(
+            velors_world::item_durability::hurt_without_breaking(
                 &mut durability,
                 &mut world,
                 points,
             )
         } else {
-            horizon_world::item_durability::hurt_and_break(
+            velors_world::item_durability::hurt_and_break(
                 &mut durability,
                 &mut world,
                 points,
@@ -4953,10 +4953,10 @@ impl Inventory {
     }
 
     pub fn count_item(&self, name: &str) -> i32 {
-        // Horizon PlayerInventory::count_item, plain-data form in
-        // horizon-world player_inventory (ghost clamp + saturating
+        // Velors PlayerInventory::count_item, plain-data form in
+        // velors-world player_inventory (ghost clamp + saturating
         // total live there, not in a local copy).
-        horizon_world::player_inventory::plain_count_item(
+        velors_world::player_inventory::plain_count_item(
             self.inventory
                 .iter()
                 .chain(self.armor.iter())
@@ -4994,10 +4994,10 @@ impl Inventory {
                 None
             };
         }
-        // armor.<name>: <name> is a Horizon equipment slot
+        // armor.<name>: <name> is a Velors equipment slot
         // name (head/chest/legs/feet; Bedrock also accepts
         // body). Name->ordinal and ordinal->Bedrock armor
-        // index are both `horizon_items::equipment`'s single
+        // index are both `velors_items::equipment`'s single
         // owner projections; no local slot table here.
         let armor_name = match slot.as_str() {
             "armor.body" => "chest",
@@ -5007,8 +5007,8 @@ impl Inventory {
             },
         };
         let ordinal =
-            horizon_items::equipment::slot_ordinal(armor_name)?;
-        horizon_items::equipment::bedrock_equip_index(ordinal)
+            velors_items::equipment::slot_ordinal(armor_name)?;
+        velors_items::equipment::bedrock_equip_index(ordinal)
             .filter(|&i| i < 4)
             .map(SlotRef::Armor)
     }
@@ -5203,7 +5203,7 @@ impl Inventory {
                 // owns the stamp's keys): a Trim/catalog
                 // entry the stamp merged over survives
                 // the stale-stamp clear.
-                stack.nbt = horizon_items::item_data::
+                stack.nbt = velors_items::item_data::
                     bedrock_stack_nbt_without_side_entries(
                         stack.nbt.as_deref());
             }
@@ -5761,7 +5761,7 @@ impl Inventory {
                             // The claimed id may be the wire
                             // form, like Move/Swap/Drop/Destroy.
                             if self.gamemode != 1 && limit != 0
-                                && !horizon_items::properties::
+                                && !velors_items::properties::
                                     unbreakable_from_stack_nbt(
                                         stack.nbt.as_deref())
                                 && *durability >= 0
@@ -6111,7 +6111,7 @@ impl Inventory {
                         }
                     }
                     // Bundle UI (BH77): placing an item onto a
-                    // bundle inserts it (Horizon room/weight via
+                    // bundle inserts it (Velors room/weight via
                     // items::BundleContents::try_insert), and
                     // placing a bundle onto an item picks that
                     // item up into the bundle. Enchanted/damaged
@@ -6196,7 +6196,7 @@ impl Inventory {
                                                 src, inserted);
                                         }
                                         self.pending_bundle_sounds.push(
-                                            horizon_items::bundle::INSERT);
+                                            velors_items::bundle::INSERT);
                                         notes.push(format!(
                                             "bundle insert {} x{} -> {} \
                                              (fullness {:.3}, shown {}, \
@@ -6260,7 +6260,7 @@ impl Inventory {
                                         self.reid_preserving(sr);
                                         self.remove_from_slot(dst, inserted);
                                         self.pending_bundle_sounds.push(
-                                            horizon_items::bundle::INSERT);
+                                            velors_items::bundle::INSERT);
                                         notes.push(format!(
                                             "bundle pickup {} x{} from {}",
                                             d.name, inserted,
@@ -6707,10 +6707,10 @@ impl Inventory {
                     // BH-lane16: creative drop capped at one vanilla
                     // stack (count is a raw u8: 255 diamonds before);
                     // dropped stack keeps its nbt/block form. The
-                    // thrown count is Horizon's handleKeybinds drop
+                    // thrown count is Velors's handleKeybinds drop
                     // decision, Bedrock-harmonized to this explicit
                     // request count (`bedrock_drop_count` in
-                    // horizon-items items.rs; the inline clamps that
+                    // velors-items items.rs; the inline clamps that
                     // lived here are deleted). Spectators throw
                     // nothing (the whole request is already gated
                     // above; this keeps the arm correct on its own).
@@ -6726,7 +6726,7 @@ impl Inventory {
                         src_stack.count
                     };
                     let Some(dropped_count) =
-                        horizon_items::items::bedrock_drop_count(
+                        velors_items::items::bedrock_drop_count(
                             src_stack.count,
                             count,
                             cap,
@@ -7090,7 +7090,7 @@ impl Inventory {
                     // (creative exempt, as in the stack-request
                     // gates).
                     if self.gamemode != 1
-                        && horizon_command::item::bedrock_item_lock_blocks(
+                        && velors_command::item::bedrock_item_lock_blocks(
                             old.nbt.as_deref(), true)
                     {
                         return reject();
@@ -7384,7 +7384,7 @@ impl Inventory {
                         Loc::Player(r) => self.item_lock_blocks(r, false),
                         Loc::Container(_) => self.gamemode != 1
                             && action.new_item.as_ref().is_some_and(|n| {
-                                horizon_command::item::bedrock_item_lock_blocks(
+                                velors_command::item::bedrock_item_lock_blocks(
                                     n.nbt.as_deref(), true)
                             }),
                     };
@@ -7998,7 +7998,7 @@ pub fn describe_stack_action(action: &StackAction) -> String {
 // `merge_stacks_nbt` deleted in supervisor-C audit: no live
 // caller -- live merging is add_to_inventory / stack-request
 // Move above, with bundle+side-data guards there. Their
-// horizon bundle-fraction room arithmetic was not wired in.)
+// velors bundle-fraction room arithmetic was not wired in.)
 // ---------------------------------------------------------------------------
 
 /// Split `amount` off a stack (fresh stack id for the taken
@@ -8064,9 +8064,9 @@ pub fn mending_repair(damage: i64, xp: i64) -> (i64, i64) {
 }
 
 /// XP orb merge/pickup values: orb denominations vanilla splits
-/// into (Horizon `ExperienceOrb.getExperienceValue`, level::removal).
+/// into (Velors `ExperienceOrb.getExperienceValue`, level::removal).
 pub fn xp_orb_split(total: i64) -> Vec<i64> {
-    horizon_world::level::removal::bedrock_orb_split(total)
+    velors_world::level::removal::bedrock_orb_split(total)
 }
 
 /// Total XP points needed to reach `level` from 0 (vanilla
@@ -8126,7 +8126,7 @@ mod tests_inventory_tick_w11 {
         let id = inv.inventory[0].as_ref().unwrap().stack_id;
         assert_ne!(id, 0);
         assert_eq!(inv.pop_time.get(&id), Some(&5));
-        // Merge target re-pops to 5 (Horizon pickup), no second cell.
+        // Merge target re-pops to 5 (Velors pickup), no second cell.
         inv.tick_inventory_items();
         inv.tick_inventory_items();
         assert_eq!(inv.pop_time.get(&id), Some(&3));
@@ -8163,11 +8163,11 @@ mod tests_inventory_tick_w11 {
         assert_eq!(seen[0].0, "minecraft:filled_map");
         assert_eq!(seen[0].1, Some(2));
         assert_eq!(seen[0].2,
-            Some(horizon_core::equipment_slot::EquipmentSlot::MainHand));
+            Some(velors_core::equipment_slot::EquipmentSlot::MainHand));
         assert_eq!(seen[1].0, "minecraft:iron_helmet");
         assert_eq!(seen[1].1, None);
         assert_eq!(seen[1].2,
-            Some(horizon_core::equipment_slot::EquipmentSlot::Head));
+            Some(velors_core::equipment_slot::EquipmentSlot::Head));
         assert_eq!(inv.pop_time.get(&map_id), Some(&1));
         assert_eq!(inv.pop_time.get(&helm_id), None);
     }
@@ -9057,7 +9057,7 @@ mod tests {
         }
         assert_eq!(inv.armor_points(), 20);
         assert_eq!(inv.armor_toughness_total(), 8.0);
-        // Horizon reduction chain is f32 (Java float), so the
+        // Velors reduction chain is f32 (Java float), so the
         // exact 3.0 carries f32 rounding: 1e-5, not 1e-9.
         assert!((inv.damage_after_armor(10.0, "player", 0) - 3.0).abs() < 1e-5);
     }
@@ -9090,7 +9090,7 @@ mod survival_tests {
             assert_eq!(p.epf_kind, "fire");
             assert!(!p.shield_blockable);
         }
-        // Burning is different: Horizon `damage_source::bedrock_profile`
+        // Burning is different: Velors `damage_source::bedrock_profile`
         // classifies `on_fire` as `bypasses_armor` + `is_fire`, so the
         // burn tick ignores armor points and only Fire Protection EPF
         // reduces it (same shape as campfire below).
@@ -9156,7 +9156,7 @@ mod survival_tests {
             assert_eq!(inv.damage_of(piece), 2);
         }
         // Shield durability: free below 3, floor+1 at/above,
-        // via Horizon blocking_item_damage::hurt.
+        // via Velors blocking_item_damage::hurt.
         inv.offhand[0] = Some(ItemStack::new("minecraft:shield", 1, 0));
         assert_eq!(inv.damage_shield_at(SlotRef::Offhand, 2.9), (0, false));
         assert_eq!(inv.damage_shield_at(SlotRef::Offhand, 3.0), (4, false));
@@ -9859,8 +9859,8 @@ mod tests_nbt_provenance {
 
 // ---------------------------------------------------------------------------
 // BH-lane16: creative exactness + transaction atomicity (2026-12-15).
-// Horizon read: horizon-world player_inventory.rs (304 lines,
-// suitable_hotbar/add_and_pick adapted above) + horizon-client
+// Velors read: velors-world player_inventory.rs (304 lines,
+// suitable_hotbar/add_and_pick adapted above) + velors-client
 // creative.rs (2390 lines, Java tab/search UI — Bedrock menu order is
 // the 1713-entry catalog above, no group field in protocol 766).
 // ---------------------------------------------------------------------------
@@ -9986,7 +9986,7 @@ mod tests_bh_lane16 {
         ]);
         assert_eq!(drops.len(), 1);
         assert_eq!(drops[0].0.count, 64);
-        // Horizon suitable_hotbar: empty scan, then unenchanted.
+        // Velors suitable_hotbar: empty scan, then unenchanted.
         let mut inv = Inventory::new(1);
         for i in 0..9 {
             inv.inventory[i] = Some(ItemStack::new("minecraft:stone", 1, 0));
@@ -10005,10 +10005,10 @@ mod tests_bh_lane16 {
 }
 
 #[cfg(all(test, feature = "core-tests"))]
-mod tests_lane_i_horizon {
+mod tests_lane_i_velors {
     use super::*;
     #[test]
-    fn shield_durability_via_horizon_blocking_rules() {
+    fn shield_durability_via_velors_blocking_rules() {
         let mut inv = Inventory::new(0);
         inv.offhand[0] = Some(ItemStack::new("minecraft:shield", 1, 0));
         assert_eq!(inv.damage_shield_at(SlotRef::Offhand, 2.9), (0, false));
@@ -10016,8 +10016,8 @@ mod tests_lane_i_horizon {
         assert_eq!(inv.damage_shield_at(SlotRef::Offhand, 10.5), (11, false));
     }
     #[test]
-    fn epf_horizon_damage_protection_factors() {
-        // Horizon damage_protection definitions: level L
+    fn epf_velors_damage_protection_factors() {
+        // Velors damage_protection definitions: level L
         // contributes factor*L (via gameplay::armor_epf_total).
         // Protection IV = 4 generic; fire adds
         // Fire Protection IV at 2/level = 8, total 12.
@@ -10257,12 +10257,12 @@ mod tests_merge_split_audit {
 }
 
 // ---------------------------------------------------------------------------
-// BH inventory lane: bundle Move insert/pickup (Horizon room via
+// BH inventory lane: bundle Move insert/pickup (Velors room via
 // items::BundleContents), curse-of-binding lock, durability shape
-// gate, Horizon equipment ordinals. Checklist BH04/BH71/BH77/BH85.
+// gate, Velors equipment ordinals. Checklist BH04/BH71/BH77/BH85.
 // ---------------------------------------------------------------------------
 #[cfg(all(test, feature = "core-tests"))]
-mod tests_bh_inventory_horizon {
+mod tests_bh_inventory_velors {
     use super::*;
     fn info(c: u8, slot: u8) -> SlotInfo {
         SlotInfo { container_id: c, slot, stack_id: 0, dynamic_id: None }
@@ -10277,7 +10277,7 @@ mod tests_bh_inventory_horizon {
     }
 
     #[test]
-    fn bundle_move_insert_partial_by_horizon_room() {
+    fn bundle_move_insert_partial_by_velors_room() {
         // 60 stone inside (60/64); an egg weighs 4/64, so of
         // 16 eggs exactly 1 fits, 15 stay on the cursor.
         let mut inv = Inventory::new(0);
@@ -10291,7 +10291,7 @@ mod tests_bh_inventory_horizon {
         assert!(notes.iter().any(|n| n.contains("bundle insert")),
             "{notes:?}");
         assert_eq!(inv.pending_bundle_sounds,
-            vec![horizon_items::bundle::INSERT]);
+            vec![velors_items::bundle::INSERT]);
         assert_eq!(inv.cursor.as_ref().unwrap().count, 15);
         let bundle = inv.inventory[0].as_ref().unwrap();
         assert_eq!(bundle.name, "minecraft:bundle");
@@ -10757,7 +10757,7 @@ mod tests_bh_density_cost_ladder {
 // ---------------------------------------------------------------------------
 // BH inventory lane (continued): created-budget Swap cap, MineBlock
 // creative/break rules, destroyed-stack side-table purge, set_ref
-// range-before-side-data. No Horizon claim: Bedrock transaction
+// range-before-side-data. No Velors claim: Bedrock transaction
 // semantics, local/adapted as the rest of this file.
 // ---------------------------------------------------------------------------
 #[cfg(all(test, feature = "core-tests"))]
@@ -12214,7 +12214,7 @@ mod tests_bh_worn_enchantments {
 // so its stamped bytes read as catalog NBT and a later sync
 // could re-record an `External` custom-name stamp as
 // `SideData`, clearable when the side data went away.
-// Local velors file, not a Horizon copy.
+// Local velors file, not a Velors copy.
 // ---------------------------------------------------------------------------
 #[cfg(all(test, feature = "core-tests"))]
 mod tests_bh_provenance_transfer {
@@ -12339,7 +12339,7 @@ mod tests_bh_provenance_transfer {
 // A NaN hit wore armor (`floor(NaN) as i64` maxed to 1).
 // `creative_catalog_entry` truncated a huge wire id with
 // `as usize` (32-bit wrap to entry 1). Local velors file,
-// not a Horizon copy.
+// not a Velors copy.
 // ---------------------------------------------------------------------------
 #[cfg(all(test, feature = "core-tests"))]
 mod tests_bh_name_and_nonfinite_audit {
@@ -12425,7 +12425,7 @@ mod tests_bh_name_and_nonfinite_audit {
 // entries keyed by 0 granted their damage/enchantments to
 // every template stack, set_ref/reid/damage_ref adopted or
 // deleted them, and MineBlock recorded wear under key 0.
-// Local velors file, not a Horizon copy.
+// Local velors file, not a Velors copy.
 // ---------------------------------------------------------------------------
 #[cfg(all(test, feature = "core-tests"))]
 mod tests_bh_template_id0_side_data {
@@ -12546,7 +12546,7 @@ mod tests_bh_template_id0_side_data {
 // bypasses set_ref's fresh id) all aliased every other
 // template stack. They now take a fresh id; bundle contents
 // ride on-stack and key-0 entries belong to no stack, so
-// nothing is lost. Local velors file, not a Horizon copy.
+// nothing is lost. Local velors file, not a Velors copy.
 // ---------------------------------------------------------------------------
 #[cfg(all(test, feature = "core-tests"))]
 mod tests_bh_template_id0_placement {
@@ -12682,7 +12682,7 @@ mod tests_bh_template_id0_placement {
 // template. All now take a fresh id when (and only when)
 // the stack carries id 0; real ids keep their side-tables
 // and key-0 entries belong to no stack. Local velors file,
-// not a Horizon copy.
+// not a Velors copy.
 // ---------------------------------------------------------------------------
 #[cfg(all(test, feature = "core-tests"))]
 mod tests_bh_template_id0_merge_retention {
@@ -12796,7 +12796,7 @@ mod tests_bh_template_id0_merge_retention {
 // hotbar never re-idded it (the main-inventory swap arm
 // did), and from_player imported id-0 cells as-is. All
 // now take fresh ids; real ids and key-0 entries are
-// untouched. Local velors file, not a Horizon copy.
+// untouched. Local velors file, not a Velors copy.
 // ---------------------------------------------------------------------------
 #[cfg(all(test, feature = "core-tests"))]
 mod tests_bh_template_id0_clone_split_import {
@@ -12898,7 +12898,7 @@ mod tests_bh_template_id0_clone_split_import {
 // normalized on both rewrite arms; first carrier of a
 // real id keeps it, duplicates copy side-tables, key-0
 // entries belong to no stack. Local velors file, not a
-// Horizon copy.
+// Velors copy.
 // ---------------------------------------------------------------------------
 #[cfg(all(test, feature = "core-tests"))]
 mod tests_bh_template_id0_bundle_contents {
@@ -13074,7 +13074,7 @@ mod tests_bh_template_id0_bundle_contents {
 // duplicates fresh-id with side-tables copied, id-0
 // templates fresh-id adopting nothing); unique real
 // ids stay stable and ghosts keep their real id for
-// the purge paths. Local velors file, not a Horizon
+// the purge paths. Local velors file, not a Velors
 // copy.
 // ---------------------------------------------------------------------------
 #[cfg(all(test, feature = "core-tests"))]
@@ -13220,7 +13220,7 @@ mod tests_bh_sync_live_cell_ids {
 // before the non-positive no-op (alias-aware purge, so a
 // live stack sharing the ghost's id keeps its tables;
 // Destroy count 0 on a live stack stays a no-op).
-// Local velors file, not a Horizon copy.
+// Local velors file, not a Velors copy.
 // ---------------------------------------------------------------------------
 #[cfg(all(test, feature = "core-tests"))]
 mod tests_bh_ghost_count_cluster {
@@ -13351,7 +13351,7 @@ mod tests_bh_ghost_count_cluster {
 // unique sid stays stable), the alias probe also sees
 // bundle inners, and a breaking MineBlock leaves a
 // surviving alias's tables intact. Local velors file,
-// not a Horizon copy.
+// not a Velors copy.
 // ---------------------------------------------------------------------------
 #[cfg(all(test, feature = "core-tests"))]
 mod tests_bh_mine_block_duplicate_sid {
@@ -13559,7 +13559,7 @@ mod tests_bh_mine_block_duplicate_sid {
 // every view cell and its bundle inners; ghost carriers,
 // the id-0 template sentinel and plain duplicate ids
 // stay legal (existing boundary). Local velors file,
-// not a Horizon copy.
+// not a Velors copy.
 // ---------------------------------------------------------------------------
 #[cfg(all(test, feature = "core-tests"))]
 mod tests_bh_legacy_container_duplicate_observation {
@@ -13807,7 +13807,7 @@ mod tests_bh_legacy_container_duplicate_observation {
 // shields) outside creative, and the reported loss is
 // the measured durability change (Unbreaking rolls and
 // the break cap included). Local velors file, not a
-// Horizon copy.
+// Velors copy.
 // ---------------------------------------------------------------------------
 #[cfg(all(test, feature = "core-tests"))]
 mod tests_bh_shield_wear_addressing {
@@ -14165,7 +14165,7 @@ mod tests_bh_mine_block_unbreakable {
         let mut nbt = vec![10u8, 0, 0, 1, 11, 0];
         nbt.extend_from_slice(b"Unbreakable");
         nbt.extend_from_slice(&[1, 0]);
-        assert!(horizon_items::properties::
+        assert!(velors_items::properties::
             unbreakable_from_stack_nbt(Some(&nbt)));
 
         let mut inv = Inventory::new(0);

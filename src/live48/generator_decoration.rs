@@ -52,27 +52,27 @@
 //! Grep snapshot 2026-12-16 (Tehran), re-run at claim time:
 //!
 //! ```text
-//! $ grep -n generator_decoration crates/horizon-world/src/worldgen.rs
+//! $ grep -n generator_decoration crates/velors-world/src/worldgen.rs
 //! 46:pub(crate) mod generator_decoration;
 //! $ grep -rn BedrockDecorationPlan src/        # 2026-12-16
 //! src/worldgen.rs:11089/11634/11715 (decoration_plan build)
-//! $ grep -rn "generator_decoration::" crates/horizon-world/src
-//! crates/horizon-world/src/level/feature_world.rs:217: …::loot_table_nbt_for(…)
-//! crates/horizon-world/src/worldgen/generator.rs:409:  Option<Arc<super::generator_decoration::Decoration>>
-//! crates/horizon-world/src/worldgen/generator/data.rs:450: Decoration::new(self, source)
-//! crates/horizon-world/src/worldgen/generator/flat.rs:251: Decoration::new_with(…)
-//! … (every caller is inside the `horizon-world` crate itself)
+//! $ grep -rn "generator_decoration::" crates/velors-world/src
+//! crates/velors-world/src/level/feature_world.rs:217: …::loot_table_nbt_for(…)
+//! crates/velors-world/src/worldgen/generator.rs:409:  Option<Arc<super::generator_decoration::Decoration>>
+//! crates/velors-world/src/worldgen/generator/data.rs:450: Decoration::new(self, source)
+//! crates/velors-world/src/worldgen/generator/flat.rs:251: Decoration::new_with(…)
+//! … (every caller is inside the `velors-world` crate itself)
 //! ```
 //!
 //! It is doubly sealed: the module is `pub(crate)`
-//! (`crates/horizon-world/src/worldgen.rs:46`) *and* its types are
+//! (`crates/velors-world/src/worldgen.rs:46`) *and* its types are
 //! `pub(super)` (`Decoration` at `generator_decoration.rs:61`,
 //! `FlatDecoration` at `:126`, `Decoration::{new,new_with,decorate,seed,
 //! origins,unsupported}` at `:166/:175/:403/:346/:354/:395`); the free
 //! helpers (`loot_table_nbt_for`, `end_crystal_nbt`,
 //! `end_gateway_exit_nbt`, `cannot_freeze_fast`, `cannot_snow_fast`) are
 //! `pub(crate)` (`:1168/:1185/:1211/:1862/:1877`). A
-//! `horizon_world::worldgen::generator_decoration::…` path from this
+//! `velors_world::worldgen::generator_decoration::…` path from this
 //! crate is a compile error, not a wiring option. This lane did not edit
 //! `crates/` to change that (see the proposal below).
 //!
@@ -91,7 +91,7 @@
 //!
 //! # Route A (chosen): transitive-live via the public feature API
 //!
-//! Re-express only the Bedrock-side inputs, run Horizon's scheduling:
+//! Re-express only the Bedrock-side inputs, run Velors's scheduling:
 //!
 //! 1. Coordinator builds the biome → steps → feature-name table **once**
 //!    from Bedrock 1.21.50 data (the `biome_params.rs` / `features.rs`
@@ -99,9 +99,9 @@
 //!    steps. [`BedrockDecorationPlan::build`] validates the specs,
 //!    then hands the plain name table to the keeper
 //!    `NamedDecorationPlan::new`, which allocates `FeatureIdentity`s
-//!    by first encounter and runs Horizon's
+//!    by first encounter and runs Velors's
 //!    `feature_sort::build_features_per_step` ordering (via the public
-//!    `FeatureDecorationPlan`, `crates/horizon-world/src/worldgen/
+//!    `FeatureDecorationPlan`, `crates/velors-world/src/worldgen/
 //!    decoration.rs:55`). Identity allocation has one owner too.
 //! 2. Per chunk, production implements the public `DecorationWorld`
 //!    boundary via sibling `BiomeFnWorld::from_min_y(MIN_Y, ...)` over
@@ -111,7 +111,7 @@
 //! 3. [`BedrockDecorationPlan::run_with_structures`] forwards to the
 //!    keeper's `decorate`, which forwards to the public
 //!    `FeatureDecorationPlan::decorate` (`decoration.rs:121`):
-//!    Horizon then owns the 3×3 biome union, step order, structure
+//!    Velors then owns the 3×3 biome union, step order, structure
 //!    callback at each step start, `set_decoration_seed` /
 //!    `set_feature_seed(seed, index, step)` reseeding, and the shared
 //!    `FeaturePlacer`. That is the part of `generator_decoration` whose
@@ -188,12 +188,12 @@
 
 use crate::live48::decoration::{FeatureRandom, NamedDecorationPlan, StructureRandom};
 use crate::live48::feature_sort::SortedFeaturePlan;
-use horizon_core::position::ChunkPos;
-use horizon_world::worldgen::decoration::{
+use velors_core::position::ChunkPos;
+use velors_world::worldgen::decoration::{
     DecorationBiome, DecorationError, DecorationWorld,
 };
-use horizon_world::worldgen::feature_sort::{FeatureIdentity, FeatureSortError};
-use horizon_world::worldgen::placement::FeaturePlacer;
+use velors_world::worldgen::feature_sort::{FeatureIdentity, FeatureSortError};
+use velors_world::worldgen::placement::FeaturePlacer;
 use std::collections::HashMap;
 
 /// One placed-feature root in a biome's step list.
@@ -336,7 +336,7 @@ pub enum PlanBuildError {
     /// vendored code silently keeps the first encounter; we refuse, so
     /// a body cannot be half-wired by accident.
     ConflictingSpec { name: String },
-    /// Horizon's own ordering rejected the table (cycle, duplicate
+    /// Velors's own ordering rejected the table (cycle, duplicate
     /// biome, work limit).
     Sort(FeatureSortError),
 }
@@ -409,14 +409,14 @@ fn validate_identity_alignment(
     Ok(())
 }
 
-/// `horizon_core::identifier::Identifier` canonicalization (the one
+/// `velors_core::identifier::Identifier` canonicalization (the one
 /// charset owner), applied to every spec name before identity
 /// allocation: bare or `:path` names gain the `minecraft` namespace.
 /// `None` = invalid identifier (see
 /// [`PlanBuildError::InvalidFeatureName`]); the only local constraint
 /// kept is a nonempty path.
 fn canonical_feature_name(name: &str) -> Option<String> {
-    let id = horizon_core::identifier::Identifier::try_parse(name)?;
+    let id = velors_core::identifier::Identifier::try_parse(name)?;
     (!id.path().is_empty()).then(|| id.to_string())
 }
 
@@ -721,7 +721,7 @@ impl BedrockDecorationPlan {
     }
 
     /// Vendored `Decoration::seed(name)` shape
-    /// (`crates/horizon-world/src/worldgen/generator_decoration.rs:346`):
+    /// (`crates/velors-world/src/worldgen/generator_decoration.rs:346`):
     /// `(identity, index, step)` vanilla mixes into
     /// `set_feature_seed`, first step only; `None` for an unknown
     /// name. Later steps of a multi-step feature reseed with that
@@ -739,7 +739,7 @@ impl BedrockDecorationPlan {
 
     /// Feature branch only (structures disabled), via the keeper's
     /// `decorate_features`. Unsupported roots are skipped without
-    /// invoking `place`; every other root is invoked in Horizon
+    /// invoking `place`; every other root is invoked in Velors
     /// step/index order with the reseeded random. This is the *only*
     /// delta from calling the keeper directly (equivalence-tested).
     #[cfg(all(test, feature = "g3-tests"))]
@@ -1483,7 +1483,7 @@ mod tests {
                 FeatureSpec::executable("x"),
                 FeatureSpec::executable("minecraft:x"),
                 FeatureSpec::executable(":y"),
-                FeatureSpec::executable("bedrock_horizon:a/b-c.d_e"),
+                FeatureSpec::executable("velors:a/b-c.d_e"),
             ]],
         )])
         .expect("canonical names build");

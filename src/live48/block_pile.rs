@@ -1,12 +1,12 @@
 //! `minecraft:block_pile` (randomized two-layer piles:
 //! vanilla `pile_melon`, `pile_hay`, `pile_snow`) via
-//! Horizon's own vendored feature. Status:
+//! Velors's own vendored feature. Status:
 //! PRODUCTION-CALLED (not six-rule complete —
 //! build/tests/BDS/phone proof still owed, see end
 //! of header). Caller evidence re-grepped
 //! 2026-12-16 (lines drift): MELON worldgen
 //! `decorate_melon` runs this module's combined
-//! `horizon_melon_pile_attempt_heightmap_surface`
+//! `velors_melon_pile_attempt_heightmap_surface`
 //! (origin draw, jungle-tag gate at the drawn
 //! column, pile over the heightmap-surface reader,
 //! spill kept whole and accounted in the returned
@@ -17,7 +17,7 @@
 //! `decorate_pile_hay` draws rarity + in_square +
 //! biome gate, then this module's hay preset. SNOW
 //! is village-only: structures' village route
-//! calls `horizon_snow_pile_cells_gated` with
+//! calls `velors_snow_pile_cells_gated` with
 //! `SnowPileGate::Village`, the single snow output
 //! owner. The former worldgen `SNOW_BIOMES`
 //! decoration route (`decorate_pile_snow`, its
@@ -36,8 +36,8 @@
 //! `HAY_PILE_DEFAULT_RARITY_UNPROVEN` = 4 is
 //! INVENTED — no BDS or datapack placed-feature
 //! rarity for `pile_hay` is in-repo (re-grepped
-//! 2026-12-16, incl. Horizon's crates and
-//! tools/bds-compare packs; Horizon carries no
+//! 2026-12-16, incl. Velors's crates and
+//! tools/bds-compare packs; Velors carries no
 //! pile_hay/pile_snow placed-feature data), so it
 //! is NOT vanilla density. Production draws it
 //! once per dispatched chunk (1-in-4 pass), then
@@ -51,7 +51,7 @@
 //! BDS row, not invented. Snow has no rarity:
 //! village placement decides.
 //!
-//! Vendored body: `crates/horizon-world/src/worldgen/
+//! Vendored body: `crates/velors-world/src/worldgen/
 //! block_pile.rs` (160 lines) `BlockPileFeature::place`:
 //! refuses `origin.y < min_y + 5` before any RNG draw;
 //! radii `2 + next_int_bound(2)` per axis (so 2..=3);
@@ -96,16 +96,16 @@
 //! full-layer state, so neither is sturdy.
 //! `grass_path` (the Bedrock spelling) is
 //! canonicalised here to `dirt_path` -- the only
-//! path name Horizon binds (`minecraft:dirt_path`)
+//! path name Velors binds (`minecraft:dirt_path`)
 //! -- so it coin-flips exactly like `dirt_path`
 //! without relying on the adapter's alias.
 //!
 //! Real API used (read, not guessed):
 //! `crate::features::
-//! horizon_configured_feature_cells_in_pile_owner`
+//! velors_configured_feature_cells_in_pile_owner`
 //! (features.rs) decodes the configured-feature JSON
-//! through Horizon's public dispatcher
-//! `horizon_world::worldgen::feature_graph::
+//! through Velors's public dispatcher
+//! `velors_world::worldgen::feature_graph::
 //! FeatureDefinition::from_json_with_blocks`, whose
 //! `"minecraft:block_pile"` arm calls
 //! `BlockPileFeature::decode` (feature_graph.rs:418),
@@ -125,7 +125,7 @@
 //! only the features.rs palette builder constructs;
 //! going through its owner entry is the supported
 //! boundary. Ledger truth (2026-12-16): the generic
-//! `horizon_configured_feature_cells_in` entry now
+//! `velors_configured_feature_cells_in` entry now
 //! rejects a decoded `minecraft:block_pile` before
 //! any RNG draw (single-owner guard, so no datapack/
 //! generic route stamps a second pile beside this
@@ -162,7 +162,7 @@
 //! the origin column (hay origin is in_square
 //! inside the chunk; melon origin can itself sit
 //! at offset 16 in the neighbour), spill cells
-//! pass only Horizon's air/sturdy checks — for
+//! pass only Velors's air/sturdy checks — for
 //! melon that is the whole support rule, origin
 //! and spill alike (no soil list) — and can land
 //! across a biome border, and the reader beyond
@@ -207,13 +207,13 @@
 //! deleted, and `bedrock_pile_block` is private.
 //! The generic entries below are NOT a second
 //! production route and are not zero-caller:
-//! `horizon_block_pile_cells` is the one shared
+//! `velors_block_pile_cells` is the one shared
 //! body all three presets call (plus a features.rs
 //! equality-oracle test; zero production caller
 //! of its own, re-grepped 2026-12-16 second pass,
 //! so it is demoted to `pub(crate)` — private
 //! would break that test, which this lane may not
-//! edit), `horizon_block_pile_cells_in` is
+//! edit), `velors_block_pile_cells_in` is
 //! its sole implementation (zero external
 //! callers in src+crates, re-grepped 2026-12-16,
 //! so it is private, not pub), and
@@ -241,14 +241,14 @@
 //! its state is pinned by test below.
 
 use crate::features::{
-    horizon_configured_feature_cells_in_pile_owner,
-    HorizonFeatureOutcome, LegacyRandom, LegacyRandomExt,
+    velors_configured_feature_cells_in_pile_owner,
+    VelorsFeatureOutcome, LegacyRandom, LegacyRandomExt,
     SEA_LEVEL,
 };
 use crate::worldgen::MIN_Y;
 
 #[cfg(test)]
-use horizon_core::random::RandomSource;
+use velors_core::random::RandomSource;
 
 #[cfg(all(test, feature = "g1-tests"))]
 mod top_constant_tests {
@@ -260,7 +260,7 @@ mod top_constant_tests {
     /// imported constants so a drift in either source
     /// (worldgen `MIN_Y`, features `SEA_LEVEL`) fails here
     /// instead of silently shifting the pile ceiling,
-    /// Horizon's `origin.y < min_y + 5` refusal floor, or
+    /// Velors's `origin.y < min_y + 5` refusal floor, or
     /// the sea datum the presets hand over.
     #[test]
     fn imported_world_constants_match_preset_arithmetic() {
@@ -390,7 +390,7 @@ fn valid_name(name: &str) -> bool {
 /// `state` is a JAVA palette short name: Bedrock
 /// spellings (`melon_block`, `grass_path`, `snow`)
 /// are not palette blocks and decode-error with
-/// Horizon's error before any RNG draw (pinned by
+/// Velors's error before any RNG draw (pinned by
 /// test), as does any other name outside the
 /// features.rs veg palette. The `block` reader is
 /// the opposite boundary: it accepts short,
@@ -935,7 +935,7 @@ fn pile_known_sturdy(short: &str) -> bool {
 /// only `pile_known_sturdy` names pass through.
 /// `dirt_path`/`grass_path` coin-flip support is
 /// canonicalised to `dirt_path` (the only path
-/// name Horizon binds); air/water/lava pass
+/// name Velors binds); air/water/lava pass
 /// through unchanged. Melon
 /// audit:
 /// `melon_stem` alone is remapped because the stem
@@ -975,7 +975,7 @@ fn pile_reader_name(name: &'static str) -> &'static str {
         });
         return if full { "snow_block" } else { "snow_layer" };
     }
-    // Coin-flip path: Horizon binds only
+    // Coin-flip path: Velors binds only
     // `minecraft:dirt_path` (vendored
     // block_pile.rs), so canonicalise both
     // spellings (Bedrock `grass_path`, prefixed
@@ -1223,9 +1223,9 @@ mod sturdy_classification_tests {
     use super::*;
 
     pub(super) fn pile_on(support: &'static str)
-        -> HorizonFeatureOutcome
+        -> VelorsFeatureOutcome
     {
-        horizon_block_pile_cells(
+        velors_block_pile_cells(
             "melon", (0, 64, 0),
             &mut LegacyRandom::new(42),
             |_, y, _| match y {
@@ -1259,7 +1259,7 @@ mod sturdy_classification_tests {
                 pile_reader_name(support), "snow_block",
                 "{support}");
             let mut want_rng = LegacyRandom::new(42);
-            let want = horizon_block_pile_cells(
+            let want = velors_block_pile_cells(
                 "melon", (0, 64, 0), &mut want_rng,
                 |_, y, _| {
                     if y <= 63 { Some("grass_block") }
@@ -1268,7 +1268,7 @@ mod sturdy_classification_tests {
             ).unwrap();
             assert!(!want.cells.is_empty());
             let mut rng = LegacyRandom::new(42);
-            let out = horizon_block_pile_cells(
+            let out = velors_block_pile_cells(
                 "melon", (0, 64, 0), &mut rng,
                 |_, y, _| {
                     if y <= 63 { Some(support) }
@@ -1695,7 +1695,7 @@ mod sturdy_classification_tests {
                     "{name}: placed on sentinel");
             // Candidate side: no pile stamps
             // through it onto sturdy grass below.
-            let out = horizon_block_pile_cells(
+            let out = velors_block_pile_cells(
                 "melon", (0, 64, 0),
                 &mut LegacyRandom::new(42),
                 |_, y, _| match y {
@@ -1715,7 +1715,7 @@ mod sturdy_classification_tests {
         for candidate in
             [Some("air"), Some("minecraft:cave_air"), None]
         {
-            let out = horizon_block_pile_cells(
+            let out = velors_block_pile_cells(
                 "melon", (0, 64, 0),
                 &mut LegacyRandom::new(42),
                 |_, y, _| match y {
@@ -1804,7 +1804,7 @@ mod sturdy_classification_tests {
                 "{name:?} not fail-closed");
             assert!(pile_on(name).cells.is_empty(),
                     "{name:?}: placed on sentinel");
-            let out = horizon_block_pile_cells(
+            let out = velors_block_pile_cells(
                 "melon", (0, 64, 0),
                 &mut LegacyRandom::new(42),
                 |_, y, _| match y {
@@ -2236,7 +2236,7 @@ mod sturdy_classification_tests {
                 "{name} not fail-closed");
             assert!(pile_on(name).cells.is_empty(),
                     "{name}: placed on sentinel");
-            let out = horizon_block_pile_cells(
+            let out = velors_block_pile_cells(
                 "melon", (0, 64, 0),
                 &mut LegacyRandom::new(42),
                 |_, y, _| match y {
@@ -2322,7 +2322,7 @@ mod sturdy_classification_tests {
                 "{name} not fail-closed");
             assert!(pile_on(name).cells.is_empty(),
                     "{name}: placed on sentinel");
-            let out = horizon_block_pile_cells(
+            let out = velors_block_pile_cells(
                 "melon", (0, 64, 0),
                 &mut LegacyRandom::new(42),
                 |_, y, _| match y {
@@ -2412,7 +2412,7 @@ mod sturdy_classification_tests {
                     "{name}: placed on sentinel");
             // Candidate layer: still occupied, a pile
             // must not stamp through it either.
-            let out = horizon_block_pile_cells(
+            let out = velors_block_pile_cells(
                 "melon", (0, 64, 0),
                 &mut LegacyRandom::new(42),
                 |_, y, _| match y {
@@ -2528,7 +2528,7 @@ mod sturdy_classification_tests {
             None);
         // Stated air blocks the candidate cell too:
         // it must not stamp through onto grass.
-        let out = horizon_block_pile_cells(
+        let out = velors_block_pile_cells(
             "melon", (0, 64, 0),
             &mut LegacyRandom::new(42),
             |_, y, _| match y {
@@ -2696,7 +2696,7 @@ mod sturdy_classification_tests {
                 "{name} not fail-closed");
             assert!(pile_on(name).cells.is_empty(),
                     "{name}: placed on sentinel");
-            let out = horizon_block_pile_cells(
+            let out = velors_block_pile_cells(
                 "melon", (0, 64, 0),
                 &mut LegacyRandom::new(42),
                 |_, y, _| match y {
@@ -2818,7 +2818,7 @@ mod sturdy_classification_tests {
                 "{name} not fail-closed");
             assert!(pile_on(name).cells.is_empty(),
                     "{name}: placed on sentinel");
-            let out = horizon_block_pile_cells(
+            let out = velors_block_pile_cells(
                 "melon", (0, 64, 0),
                 &mut LegacyRandom::new(42),
                 |_, y, _| match y {
@@ -2858,7 +2858,7 @@ mod sturdy_classification_tests {
                     "{support}: {:?}", out.cells);
             // Candidate layer: still occupied, a pile
             // must not stamp through it.
-            let out = horizon_block_pile_cells(
+            let out = velors_block_pile_cells(
                 "melon", (0, 64, 0),
                 &mut LegacyRandom::new(42),
                 |_, y, _| match y {
@@ -3000,7 +3000,7 @@ mod sturdy_classification_tests {
             assert!(support.placed, "{name}");
             assert!(support.cells.is_empty(),
                     "{name}: placed on sentinel");
-            let out = horizon_block_pile_cells(
+            let out = velors_block_pile_cells(
                 "melon", (0, 64, 0),
                 &mut LegacyRandom::new(42),
                 |_, y, _| match y {
@@ -3037,7 +3037,7 @@ mod sturdy_classification_tests {
             assert!(support.placed, "{name}");
             assert!(support.cells.is_empty(),
                     "{name}: placed on sentinel");
-            let out = horizon_block_pile_cells(
+            let out = velors_block_pile_cells(
                 "melon", (0, 64, 0),
                 &mut LegacyRandom::new(42),
                 |_, y, _| match y {
@@ -3057,7 +3057,7 @@ mod sturdy_classification_tests {
         // not a refused pile wholesale.
         assert!(!pile_on("minecraft:stone")
             .cells.is_empty());
-        let out = horizon_block_pile_cells(
+        let out = velors_block_pile_cells(
             "melon", (0, 64, 0),
             &mut LegacyRandom::new(42),
             |_, y, _| match y {
@@ -3104,7 +3104,7 @@ mod furniture_support_tests {
                 pile_reader_name(support), "snow_layer",
                 "{support} not remapped"
             );
-            let out = horizon_block_pile_cells(
+            let out = velors_block_pile_cells(
                 "melon", (0, 64, 0),
                 &mut LegacyRandom::new(42),
                 |_, y, _| match y {
@@ -3119,7 +3119,7 @@ mod furniture_support_tests {
         }
         assert_eq!(pile_reader_name("barrel"), "barrel");
         let mut want_rng = LegacyRandom::new(42);
-        let want = horizon_block_pile_cells(
+        let want = velors_block_pile_cells(
             "melon", (0, 64, 0), &mut want_rng,
             |_, y, _| {
                 if y <= 63 { Some("grass_block") }
@@ -3128,7 +3128,7 @@ mod furniture_support_tests {
         ).unwrap();
         assert!(!want.cells.is_empty());
         let mut rng = LegacyRandom::new(42);
-        let out = horizon_block_pile_cells(
+        let out = velors_block_pile_cells(
             "melon", (0, 64, 0), &mut rng,
             |_, y, _| {
                 if y <= 63 { Some("barrel") } else { None }
@@ -3341,7 +3341,7 @@ mod furniture_support_tests {
                         "iron_lantern"] {
             assert_eq!(pile_reader_name(support),
                        "snow_layer", "{support}");
-            let out = horizon_block_pile_cells(
+            let out = velors_block_pile_cells(
                 "melon", (0, 64, 0),
                 &mut LegacyRandom::new(42),
                 |_, y, _| match y {
@@ -3356,7 +3356,7 @@ mod furniture_support_tests {
         // Sturdy lantern cubes support exactly
         // like grass (same cells and stream).
         let mut want_rng = LegacyRandom::new(42);
-        let want = horizon_block_pile_cells(
+        let want = velors_block_pile_cells(
             "melon", (0, 64, 0), &mut want_rng,
             |_, y, _| {
                 if y <= 63 { Some("grass_block") }
@@ -3367,7 +3367,7 @@ mod furniture_support_tests {
         let want_next = want_rng.next_long();
         for support in ["sea_lantern", "jack_o_lantern"] {
             let mut rng = LegacyRandom::new(42);
-            let out = horizon_block_pile_cells(
+            let out = velors_block_pile_cells(
                 "melon", (0, 64, 0), &mut rng,
                 |_, y, _| {
                     if y <= 63 { Some(support) }
@@ -3402,7 +3402,7 @@ mod furniture_support_tests {
                 pile_reader_name(support), "snow_layer",
                 "{support} not remapped"
             );
-            let out = horizon_block_pile_cells(
+            let out = velors_block_pile_cells(
                 "melon", (0, 64, 0),
                 &mut LegacyRandom::new(42),
                 |_, y, _| match y {
@@ -3452,7 +3452,7 @@ mod furniture_support_tests {
                 pile_reader_name(support), "snow_layer",
                 "{support} not remapped"
             );
-            let out = horizon_block_pile_cells(
+            let out = velors_block_pile_cells(
                 "melon", (0, 64, 0),
                 &mut LegacyRandom::new(42),
                 |_, y, _| match y {
@@ -3497,7 +3497,7 @@ mod furniture_support_tests {
 /// cells, positions, order and `placed` are
 /// untouched; no RNG is drawn.
 fn explicit_hay_axis_cells(
-    outcome: &mut HorizonFeatureOutcome,
+    outcome: &mut VelorsFeatureOutcome,
 ) {
     for cell in &mut outcome.cells {
         // One `minecraft:` prefix is the same bale
@@ -3514,11 +3514,11 @@ fn explicit_hay_axis_cells(
 }
 
 /// Block-pile cells with explicit dimension bounds, sea
-/// level and world seed (Horizon's `min_y + 5` refusal
+/// level and world seed (Velors's `min_y + 5` refusal
 /// reads `min_y`; non-overworld callers must not pass
 /// overworld bounds). Inverted bounds and invalid names
 /// error before any RNG draw. Sole implementation
-/// under `horizon_block_pile_cells`; zero external
+/// under `velors_block_pile_cells`; zero external
 /// callers (src+crates grep 2026-12-16), so private
 /// (see module header caller chain). Enters the
 /// features.rs dispatcher via its `_pile_owner`
@@ -3526,7 +3526,7 @@ fn explicit_hay_axis_cells(
 /// `minecraft:block_pile` (single-owner guard), so
 /// the generic call would error every preset.
 #[allow(clippy::too_many_arguments)]
-fn horizon_block_pile_cells_in(
+fn velors_block_pile_cells_in(
     state: &str,
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
@@ -3535,7 +3535,7 @@ fn horizon_block_pile_cells_in(
     max_y: i32,
     sea_level: i32,
     world_seed: i64,
-) -> Result<HorizonFeatureOutcome, String> {
+) -> Result<VelorsFeatureOutcome, String> {
     let json = block_pile_feature_json(state)?;
     // Name-only sturdy remap on every reader answer
     // (support and candidate cells alike); air
@@ -3545,20 +3545,20 @@ fn horizon_block_pile_cells_in(
     let reader = |x: i32, y: i32, z: i32| {
         pile_reader_answer(block(x, y, z))
     };
-    horizon_configured_feature_cells_in_pile_owner(
+    velors_configured_feature_cells_in_pile_owner(
         &json, origin, rng, &reader, None, min_y, max_y,
         sea_level, world_seed,
     )
     .map(|mut outcome| {
         // Clip at the generic body, not only in the
-        // presets: Horizon's place refuses only
+        // presets: Velors's place refuses only
         // `origin.y < min_y + 5` (no upper refusal)
         // and the adapter records writes unclipped,
         // so a direct generic caller at/above the
         // ceiling got cells no chunk can stamp.
         // Post-run filtering keeps the RNG stream
-        // and support reads exactly Horizon's;
-        // `placed` is Horizon's verdict, unchanged.
+        // and support reads exactly Velors's;
+        // `placed` is Velors's verdict, unchanged.
         // Bounds are this call's, so a non-overworld
         // caller clips to its own dimension. The
         // presets' `pile_cells_within_build_height`
@@ -3574,18 +3574,18 @@ fn horizon_block_pile_cells_in(
 }
 
 /// Block pile of `state` at `origin` (lower layer, air
-/// cell above support) in overworld bounds. Horizon's
+/// cell above support) in overworld bounds. Velors's
 /// own radii / distance threshold / support / dirt-path
 /// coin flip decide every cell; see module doc.
 /// `pub(crate)`: zero production caller of its own
 /// (presets below + one features.rs test oracle).
-pub(crate) fn horizon_block_pile_cells(
+pub(crate) fn velors_block_pile_cells(
     state: &str,
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
-) -> Result<HorizonFeatureOutcome, String> {
-    horizon_block_pile_cells_in(
+) -> Result<VelorsFeatureOutcome, String> {
+    velors_block_pile_cells_in(
         state, origin, rng, &block, MIN_Y, MIN_Y + 383,
         SEA_LEVEL, 0,
     )
@@ -3594,19 +3594,19 @@ pub(crate) fn horizon_block_pile_cells(
 #[cfg(all(test, feature = "g1-tests"))]
 mod pile_owner_dispatch_tests {
     use super::{
-        block_pile_feature_json, horizon_block_pile_cells,
-        horizon_hay_pile_cells, horizon_melon_pile_cells,
-        horizon_snow_pile_cells, LegacyRandom, MIN_Y,
+        block_pile_feature_json, velors_block_pile_cells,
+        velors_hay_pile_cells, velors_melon_pile_cells,
+        velors_snow_pile_cells, LegacyRandom, MIN_Y,
         RandomSource, SEA_LEVEL,
     };
     use crate::features::{
-        horizon_configured_feature_cells_in,
-        horizon_configured_feature_cells_in_pile_owner,
+        velors_configured_feature_cells_in,
+        velors_configured_feature_cells_in_pile_owner,
     };
     use std::cell::Cell;
 
     /// Single-owner guard pin: the features.rs
-    /// generic `horizon_configured_feature_cells_in`
+    /// generic `velors_configured_feature_cells_in`
     /// rejects a decoded `minecraft:block_pile`
     /// before any RNG draw, so this body must enter
     /// through `..._pile_owner`, which lifts only
@@ -3626,7 +3626,7 @@ mod pile_owner_dispatch_tests {
             }
         }
         for state in ["melon", "hay_block", "snow_layer"] {
-            let out = horizon_block_pile_cells(
+            let out = velors_block_pile_cells(
                 state, (0, 64, 0),
                 &mut LegacyRandom::new(42), flat,
             )
@@ -3668,11 +3668,11 @@ mod pile_owner_dispatch_tests {
             (i32, i32, i32),
             &mut LegacyRandom,
             fn(i32, i32, i32) -> Option<&'static str>,
-        ) -> Result<super::HorizonFeatureOutcome, String>;
+        ) -> Result<super::VelorsFeatureOutcome, String>;
         for (preset, state) in [
-            (horizon_melon_pile_cells as Preset, "melon"),
-            (horizon_hay_pile_cells as Preset, "hay_block"),
-            (horizon_snow_pile_cells as Preset, "snow_layer"),
+            (velors_melon_pile_cells as Preset, "melon"),
+            (velors_hay_pile_cells as Preset, "hay_block"),
+            (velors_snow_pile_cells as Preset, "snow_layer"),
         ] {
             let out = preset(
                 (0, 64, 0),
@@ -3687,7 +3687,7 @@ mod pile_owner_dispatch_tests {
                 out.cells.iter().all(|c| c.name == state),
                 "{state} preset: {:?}", out.cells
             );
-            let want = horizon_block_pile_cells(
+            let want = velors_block_pile_cells(
                 state, (0, 64, 0),
                 &mut LegacyRandom::new(42), flat,
             )
@@ -3707,7 +3707,7 @@ mod pile_owner_dispatch_tests {
     /// second stamp route beside this owner): the
     /// SAME pile JSON the production body builds is
     /// rejected by the generic
-    /// `horizon_configured_feature_cells_in` before
+    /// `velors_configured_feature_cells_in` before
     /// any RNG draw or block read, naming this
     /// module sole owner, and places through
     /// `..._pile_owner`. Source pin on the bounded
@@ -3731,7 +3731,7 @@ mod pile_owner_dispatch_tests {
                 }
             };
             let mut rng = LegacyRandom::new(42);
-            let err = horizon_configured_feature_cells_in(
+            let err = velors_configured_feature_cells_in(
                 &json, (0, 64, 0), &mut rng, &reader,
                 None, MIN_Y, MIN_Y + 383, SEA_LEVEL, 0,
             )
@@ -3746,7 +3746,7 @@ mod pile_owner_dispatch_tests {
                        LegacyRandom::new(42).next_long(),
                        "{state}: generic drew RNG");
             let out =
-                horizon_configured_feature_cells_in_pile_owner(
+                velors_configured_feature_cells_in_pile_owner(
                     &json, (0, 64, 0),
                     &mut LegacyRandom::new(42), &reader,
                     None, MIN_Y, MIN_Y + 383, SEA_LEVEL, 0,
@@ -3767,22 +3767,22 @@ mod pile_owner_dispatch_tests {
             &rest[..rest.find(end).expect("slice end")]
         };
         let body = slice(
-            concat!("\nfn horizon_block_pile_cells", "_in("),
-            concat!("\npub(crate) fn horizon_block_pile",
+            concat!("\nfn velors_block_pile_cells", "_in("),
+            concat!("\npub(crate) fn velors_block_pile",
                     "_cells("));
         assert_eq!(body.matches(concat!(
-            "horizon_configured_feature_cells_in",
+            "velors_configured_feature_cells_in",
             "_pile_owner(")).count(), 1);
         assert_eq!(body.matches(concat!(
-            "horizon_configured_feature_cells_in",
+            "velors_configured_feature_cells_in",
             "(")).count(), 0);
         let imports = slice(
             "use crate::features::{", "\n};");
         assert_eq!(imports.matches(concat!(
-            "horizon_configured_feature_cells_in",
+            "velors_configured_feature_cells_in",
             "_pile_owner,")).count(), 1);
         assert_eq!(imports.matches(concat!(
-            "horizon_configured_feature_cells_in",
+            "velors_configured_feature_cells_in",
             ",")).count(), 0);
     }
 
@@ -3816,7 +3816,7 @@ mod pile_owner_dispatch_tests {
             // Control: root production JSON places
             // via the owner entry only.
             let out =
-                horizon_configured_feature_cells_in_pile_owner(
+                velors_configured_feature_cells_in_pile_owner(
                     &json, (0, 64, 0),
                     &mut LegacyRandom::new(42), &reader,
                     None, MIN_Y, MIN_Y + 383, SEA_LEVEL, 0,
@@ -3851,13 +3851,13 @@ mod pile_owner_dispatch_tests {
                     reads.set(0);
                     let mut rng = LegacyRandom::new(42);
                     let result = if owner {
-                        horizon_configured_feature_cells_in_pile_owner(
+                        velors_configured_feature_cells_in_pile_owner(
                             nested, (0, 64, 0), &mut rng,
                             &reader, None, MIN_Y,
                             MIN_Y + 383, SEA_LEVEL, 0,
                         )
                     } else {
-                        horizon_configured_feature_cells_in(
+                        velors_configured_feature_cells_in(
                             nested, (0, 64, 0), &mut rng,
                             &reader, None, MIN_Y,
                             MIN_Y + 383, SEA_LEVEL, 0,
@@ -3912,7 +3912,7 @@ mod pile_owner_dispatch_tests {
             .unwrap();
         assert!(json.ends_with('}'), "{json}");
         let out =
-            horizon_configured_feature_cells_in_pile_owner(
+            velors_configured_feature_cells_in_pile_owner(
                 &json, (0, 64, 0),
                 &mut LegacyRandom::new(42), &reader,
                 None, MIN_Y, MIN_Y + 383, SEA_LEVEL, 0,
@@ -3980,13 +3980,13 @@ mod pile_owner_dispatch_tests {
                 reads.set(0);
                 let mut rng = LegacyRandom::new(42);
                 let result = if owner {
-                    horizon_configured_feature_cells_in_pile_owner(
+                    velors_configured_feature_cells_in_pile_owner(
                         nested, (0, 64, 0), &mut rng,
                         &reader, None, MIN_Y,
                         MIN_Y + 383, SEA_LEVEL, 0,
                     )
                 } else {
-                    horizon_configured_feature_cells_in(
+                    velors_configured_feature_cells_in(
                         nested, (0, 64, 0), &mut rng,
                         &reader, None, MIN_Y,
                         MIN_Y + 383, SEA_LEVEL, 0,
@@ -4047,7 +4047,7 @@ mod pile_owner_dispatch_tests {
             .unwrap();
         assert!(json.ends_with('}'), "{json}");
         let out =
-            horizon_configured_feature_cells_in_pile_owner(
+            velors_configured_feature_cells_in_pile_owner(
                 &json, (0, 64, 0),
                 &mut LegacyRandom::new(42), &reader,
                 None, MIN_Y, MIN_Y + 383, SEA_LEVEL, 0,
@@ -4111,13 +4111,13 @@ mod pile_owner_dispatch_tests {
                 reads.set(0);
                 let mut rng = LegacyRandom::new(42);
                 let result = if owner {
-                    horizon_configured_feature_cells_in_pile_owner(
+                    velors_configured_feature_cells_in_pile_owner(
                         nested, (0, 64, 0), &mut rng,
                         &reader, None, MIN_Y,
                         MIN_Y + 383, SEA_LEVEL, 0,
                     )
                 } else {
-                    horizon_configured_feature_cells_in(
+                    velors_configured_feature_cells_in(
                         nested, (0, 64, 0), &mut rng,
                         &reader, None, MIN_Y,
                         MIN_Y + 383, SEA_LEVEL, 0,
@@ -4167,7 +4167,7 @@ mod copper_variant_support_tests {
                 pile_reader_name(support), "snow_layer",
                 "{support} not remapped"
             );
-            let out = horizon_block_pile_cells(
+            let out = velors_block_pile_cells(
                 "melon", (0, 64, 0),
                 &mut LegacyRandom::new(42),
                 |_, y, _| match y {
@@ -4184,7 +4184,7 @@ mod copper_variant_support_tests {
             pile_reader_name("copper_bulb"), "copper_bulb"
         );
         let mut want_rng = LegacyRandom::new(42);
-        let want = horizon_block_pile_cells(
+        let want = velors_block_pile_cells(
             "melon", (0, 64, 0), &mut want_rng,
             |_, y, _| {
                 if y <= 63 { Some("grass_block") }
@@ -4193,7 +4193,7 @@ mod copper_variant_support_tests {
         ).unwrap();
         assert!(!want.cells.is_empty());
         let mut rng = LegacyRandom::new(42);
-        let out = horizon_block_pile_cells(
+        let out = velors_block_pile_cells(
             "melon", (0, 64, 0), &mut rng,
             |_, y, _| {
                 if y <= 63 { Some("copper_bulb") }
@@ -4226,7 +4226,7 @@ mod generic_ceiling_clip_tests {
         };
         let mut any_lower = false;
         for seed in 0..64i64 {
-            let out = horizon_block_pile_cells(
+            let out = velors_block_pile_cells(
                 "melon", (0, max_y, 0),
                 &mut LegacyRandom::new(seed), reader)
                 .unwrap();
@@ -4240,7 +4240,7 @@ mod generic_ceiling_clip_tests {
         let above_reader = |_: i32, y: i32, _: i32| {
             if y <= max_y { Some("stone") } else { None }
         };
-        let out = horizon_block_pile_cells(
+        let out = velors_block_pile_cells(
             "melon", (0, max_y + 1, 0),
             &mut LegacyRandom::new(42), above_reader)
             .unwrap();
@@ -4252,13 +4252,13 @@ mod generic_ceiling_clip_tests {
     fn ceiling_clip_keeps_placed_and_rng_stream() {
         // The clip is a post-run filter, not an
         // origin gate: gating the origin at/above
-        // the ceiling would skip Horizon's radius
+        // the ceiling would skip Velors's radius
         // and per-cell distance draws and shift
         // every later feature on the stream, and
         // reporting `placed=false` would misread
-        // Horizon's verdict (place returns true
+        // Velors's verdict (place returns true
         // for any origin at/above `min_y + 5`,
-        // cells or not). Horizon draws depend
+        // cells or not). Velors draws depend
         // only on the radii/box (stone support
         // draws no dirt-path coin), so a ceiling
         // run must consume exactly the stream of
@@ -4266,7 +4266,7 @@ mod generic_ceiling_clip_tests {
         let max_y = MIN_Y + 383;
         for seed in 0..64i64 {
             let mut want_rng = LegacyRandom::new(seed);
-            let want = horizon_block_pile_cells(
+            let want = velors_block_pile_cells(
                 "melon", (0, 64, 0), &mut want_rng,
                 |_, y, _| {
                     if y <= 63 { Some("stone") }
@@ -4277,7 +4277,7 @@ mod generic_ceiling_clip_tests {
             let want_next = want_rng.next_long();
             for origin_y in [max_y, max_y + 1] {
                 let mut rng = LegacyRandom::new(seed);
-                let out = horizon_block_pile_cells(
+                let out = velors_block_pile_cells(
                     "melon", (0, origin_y, 0), &mut rng,
                     |_, y, _| {
                         if y < origin_y { Some("stone") }
@@ -4309,13 +4309,13 @@ mod generic_ceiling_clip_tests {
         // its upper layer at its own max_y, not
         // keep it up to the overworld ceiling,
         // and a ceiling below the origin empties
-        // the outcome without gating Horizon's
+        // the outcome without gating Velors's
         // draws or verdict. Only the overworld
         // ceiling was pinned before, so a clip
         // hardcoded to MIN_Y + 383 passed.
         for seed in 0..64i64 {
             let mut want_rng = LegacyRandom::new(seed);
-            let want = horizon_block_pile_cells(
+            let want = velors_block_pile_cells(
                 "melon", (0, 64, 0), &mut want_rng,
                 |_, y, _| {
                     if y <= 63 { Some("stone") }
@@ -4328,7 +4328,7 @@ mod generic_ceiling_clip_tests {
             assert!(!lower.is_empty(), "seed {seed}");
             for max_y in [64, 63] {
                 let mut rng = LegacyRandom::new(seed);
-                let out = horizon_block_pile_cells_in(
+                let out = velors_block_pile_cells_in(
                     "melon", (0, 64, 0), &mut rng,
                     &|_, y, _| {
                         if y <= 63 { Some("stone") }
@@ -4379,7 +4379,7 @@ mod generic_ceiling_clip_tests {
         for origin in origins {
             for seed in 0..64i64 {
                 let mut rng = LegacyRandom::new(seed);
-                let out = horizon_block_pile_cells(
+                let out = velors_block_pile_cells(
                     "melon", origin, &mut rng,
                     |_, y, _| {
                         if y < origin.1 {
@@ -4436,19 +4436,19 @@ mod generic_ceiling_clip_tests {
     }
 }
 
-/// Horizon's `BlockPileFeature::place` radii,
+/// Velors's `BlockPileFeature::place` radii,
 /// delegated to their single owner in the vendored
-/// `crates/horizon-world/src/worldgen/block_pile.rs`
+/// `crates/velors-world/src/worldgen/block_pile.rs`
 /// (`RADIUS_MIN`/`RADIUS_MAX`): each axis radius is
 /// drawn independently in that range and the visited
 /// box is `(2rx+1) x 2 x (2rz+1)`. Shared by
-/// melon/hay/snow (one Horizon feature); re-exported
+/// melon/hay/snow (one Velors feature); re-exported
 /// here because the melon attempt's snapshot sizing
 /// depends on it.
 pub(crate) const BLOCK_PILE_RADIUS_MIN: i32 =
-    horizon_world::worldgen::block_pile::RADIUS_MIN;
+    velors_world::worldgen::block_pile::RADIUS_MIN;
 pub(crate) const BLOCK_PILE_RADIUS_MAX: i32 =
-    horizon_world::worldgen::block_pile::RADIUS_MAX;
+    velors_world::worldgen::block_pile::RADIUS_MAX;
 // Production use of the min pin (not test-only): the
 // snapshot radius below is the max, so an inverted
 // min/max transcription must fail compilation here
@@ -4470,7 +4470,7 @@ pub(crate) const MELON_PILE_SNAPSHOT_RADIUS: i32 =
 
 /// Drop pile cells outside the overworld build
 /// height (`MIN_Y..=MIN_Y + 383`) from a preset
-/// outcome. Horizon's `BlockPileFeature::place`
+/// outcome. Velors's `BlockPileFeature::place`
 /// refuses only `origin.y < min_y + 5` — it has no
 /// upper refusal — and the features.rs adapter's
 /// `write` records every write unclipped, so a
@@ -4481,18 +4481,18 @@ pub(crate) const MELON_PILE_SNAPSHOT_RADIUS: i32 =
 /// it (melon's BDS y draw reaches
 /// `2 * heightmap`; hay/snow sit at `height + 1`
 /// on a top-block column). Filtering after the
-/// Horizon run, not gating the origin, keeps the
-/// RNG stream and support reads exactly Horizon's
+/// Velors run, not gating the origin, keeps the
+/// RNG stream and support reads exactly Velors's
 /// (vanilla still draws for a cell the world then
 /// refuses) and drops only cells no chunk can
-/// hold; `placed` is Horizon's verdict, unchanged.
+/// hold; `placed` is Velors's verdict, unchanged.
 /// The lower bound is unreachable today (cells sit
-/// at/above an origin Horizon already refused
+/// at/above an origin Velors already refused
 /// below `min_y + 5`) and is kept so the returned
 /// invariant is the whole build height, not half.
 fn pile_cells_within_build_height(
-    mut outcome: HorizonFeatureOutcome,
-) -> HorizonFeatureOutcome {
+    mut outcome: VelorsFeatureOutcome,
+) -> VelorsFeatureOutcome {
     outcome.cells.retain(|cell| {
         (MIN_Y..=MIN_Y + 383).contains(&cell.pos.1)
     });
@@ -4503,12 +4503,12 @@ fn pile_cells_within_build_height(
 mod build_height_filter_tests {
     use super::{
         pile_cells_within_build_height,
-        HorizonFeatureOutcome, MIN_Y,
+        VelorsFeatureOutcome, MIN_Y,
     };
-    use crate::features::HorizonPlacedCell;
+    use crate::features::VelorsPlacedCell;
 
-    fn cell(y: i32) -> HorizonPlacedCell {
-        HorizonPlacedCell {
+    fn cell(y: i32) -> VelorsPlacedCell {
+        VelorsPlacedCell {
             pos: (3, y, -2),
             name: "melon",
             properties: Vec::new(),
@@ -4523,9 +4523,9 @@ mod build_height_filter_tests {
         // pin both exact bounds, the just-outside
         // cells and the extremes directly. The
         // filter is a retain, not a sort/dedupe:
-        // surviving cells keep Horizon write order,
+        // surviving cells keep Velors write order,
         // duplicates included, and `placed` is
-        // Horizon's verdict even when every cell
+        // Velors's verdict even when every cell
         // is dropped (a caller must not read an
         // emptied outcome as a refused attempt).
         let max_y = MIN_Y + 383;
@@ -4535,7 +4535,7 @@ mod build_height_filter_tests {
         ];
         for placed in [true, false] {
             let out = pile_cells_within_build_height(
-                HorizonFeatureOutcome {
+                VelorsFeatureOutcome {
                     placed,
                     cells: ys.iter().map(|&y| cell(y))
                         .collect(),
@@ -4548,7 +4548,7 @@ mod build_height_filter_tests {
                 "placed={placed}");
         }
         let out = pile_cells_within_build_height(
-            HorizonFeatureOutcome {
+            VelorsFeatureOutcome {
                 placed: true,
                 cells: vec![cell(MIN_Y - 1), cell(max_y + 1)],
             });
@@ -4560,12 +4560,12 @@ mod build_height_filter_tests {
 /// named `melon`; stamp as `minecraft:melon_block`.
 /// Cells above the build ceiling are dropped (see
 /// `pile_cells_within_build_height`).
-pub(crate) fn horizon_melon_pile_cells(
+pub(crate) fn velors_melon_pile_cells(
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
-) -> Result<HorizonFeatureOutcome, String> {
-    horizon_block_pile_cells("melon", origin, rng, block)
+) -> Result<VelorsFeatureOutcome, String> {
+    velors_block_pile_cells("melon", origin, rng, block)
         .map(pile_cells_within_build_height)
 }
 
@@ -4582,7 +4582,7 @@ pub(crate) fn horizon_melon_pile_cells(
 /// worldgen caller (supervisor finding, module
 /// header) and are deliberately absent here: most
 /// drawn y land inside the ground or floating,
-/// where Horizon's pile stamps nothing because
+/// where Velors's pile stamps nothing because
 /// the candidate cell is not air or the cell below
 /// is not sturdy. That air/sturdy check (plus the
 /// dirt-path coin flip) is the only support safety,
@@ -4621,7 +4621,7 @@ pub(crate) fn horizon_melon_pile_cells(
 /// (top below y=0, i.e. `height <= -2`) or
 /// `height + 1` / `2*heightmap + 1` overflows.
 /// Production-reached only through the combined
-/// `horizon_melon_pile_attempt_heightmap_surface`
+/// `velors_melon_pile_attempt_heightmap_surface`
 /// below, which worldgen `decorate_melon` runs
 /// (the duplicate `melon_attempt` and the
 /// non-heightmap combined attempt are deleted);
@@ -4648,7 +4648,7 @@ pub(crate) fn melon_attempt_origin(
 
 /// One heightmap-surface melon attempt: the drawn
 /// origin, the heightmap surface (top-block) y of
-/// the drawn column, Horizon's unclipped outcome,
+/// the drawn column, Velors's unclipped outcome,
 /// and the border-spill accounting for its cells
 /// relative to the dispatch chunk `(cx, cz)`.
 /// Spill cells are reported in `spill` and kept in
@@ -4657,7 +4657,7 @@ pub(crate) fn melon_attempt_origin(
 pub(crate) struct MelonPileAttemptOutcome {
     pub origin: (i32, i32, i32),
     pub heightmap_surface_y: i32,
-    pub outcome: HorizonFeatureOutcome,
+    pub outcome: VelorsFeatureOutcome,
     pub spill: PileBorderSpillReport,
 }
 
@@ -4707,7 +4707,7 @@ fn melon_heightmap_surface_block(
 ///
 /// Soil gate, exact: there is none. The BDS rule
 /// (see [`melon_attempt_origin`]) has no soil list,
-/// so the surface top name reaches Horizon's
+/// so the surface top name reaches Velors's
 /// air/sturdy check (plus the dirt-path coin flip)
 /// verbatim at the origin and every spill cell:
 /// non-soil sturdy tops (stone, sand, ...) support
@@ -4719,7 +4719,7 @@ fn melon_heightmap_surface_block(
 /// once iff an origin on a known surface was drawn.
 /// Border spill is kept whole in the outcome and
 /// accounted in the returned `spill` report.
-pub(crate) fn horizon_melon_pile_attempt_heightmap_surface(
+pub(crate) fn velors_melon_pile_attempt_heightmap_surface(
     cx: i32,
     cz: i32,
     rng: &mut LegacyRandom,
@@ -4753,7 +4753,7 @@ pub(crate) fn horizon_melon_pile_attempt_heightmap_surface(
         return Ok(None);
     }
     let overlay = std::cell::RefCell::new(overlay);
-    let outcome = horizon_melon_pile_cells(
+    let outcome = velors_melon_pile_cells(
         origin, rng,
         |x, y, z| {
             melon_heightmap_surface_block(
@@ -4827,7 +4827,7 @@ mod melon_heightmap_surface_attempt_tests {
         // attempt exactly: x/z draws in [0, 16], y
         // in [0, 2*(drawn height + 1)] -- the drawn
         // column's height, not a neighbour's -- then
-        // Horizon's rx/rz draws, each in
+        // Velors's rx/rz draws, each in
         // BLOCK_PILE_RADIUS_MIN..=MAX. No cell may
         // exceed its own seed's predicted radius on
         // either axis (a fixed/wider/swapped radius
@@ -4838,7 +4838,7 @@ mod melon_heightmap_surface_attempt_tests {
         // the steps), and spill accounting covers
         // every cell with overshoot at most the
         // offset-16 origin plus the maximum radius.
-        // Exact aggregates (LCG + Horizon-walk
+        // Exact aggregates (LCG + Velors-walk
         // simulation, validated against the seed-16
         // and seed-5596 cells/streams pinned above)
         // keep the sweep non-vacuous: all four
@@ -4920,7 +4920,7 @@ mod melon_heightmap_surface_attempt_tests {
             }
             let mut rng = LegacyRandom::new(seed);
             let attempt =
-                horizon_melon_pile_attempt_heightmap_surface(
+                velors_melon_pile_attempt_heightmap_surface(
                     0, 0, &mut rng,
                     |x, z| Some((height(x, z), "stone")),
                     |_, _, _| true,
@@ -5113,7 +5113,7 @@ mod melon_heightmap_surface_attempt_tests {
         let mut found = false;
         for seed in 0..8192i64 {
             let attempt =
-                horizon_melon_pile_attempt_heightmap_surface(
+                velors_melon_pile_attempt_heightmap_surface(
                     0, 0, &mut LegacyRandom::new(seed),
                     |x, _| Some(if x < 16 {
                         (63, "grass_block")
@@ -5149,7 +5149,7 @@ mod melon_heightmap_surface_attempt_tests {
         // outright. A re-added soil gate would
         // reject stone/sand here.
         let seed = (0..8192i64).find(|&seed| {
-            horizon_melon_pile_attempt_heightmap_surface(
+            velors_melon_pile_attempt_heightmap_surface(
                 0, 0, &mut LegacyRandom::new(seed),
                 |_, _| Some((63, "grass_block")),
                 |_, _, _| true,
@@ -5162,7 +5162,7 @@ mod melon_heightmap_surface_attempt_tests {
         let run = |top: &'static str| {
             let mut rng = LegacyRandom::new(seed);
             let attempt =
-                horizon_melon_pile_attempt_heightmap_surface(
+                velors_melon_pile_attempt_heightmap_surface(
                     0, 0, &mut rng,
                     move |_, _| Some((63, top)),
                     |_, _, _| true,
@@ -5197,7 +5197,7 @@ mod melon_heightmap_surface_attempt_tests {
         let gated = Cell::new(0usize);
         let mut rng = LegacyRandom::new(42);
         let attempt =
-            horizon_melon_pile_attempt_heightmap_surface(
+            velors_melon_pile_attempt_heightmap_surface(
                 0, 0, &mut rng,
                 |_, _| None,
                 |_, _, _| {
@@ -5237,7 +5237,7 @@ mod melon_heightmap_surface_attempt_tests {
         let overlay_calls = Cell::new(0usize);
         let mut rng = LegacyRandom::new(42);
         let attempt =
-            horizon_melon_pile_attempt_heightmap_surface(
+            velors_melon_pile_attempt_heightmap_surface(
                 0, 0, &mut rng,
                 |x, z| {
                     surface_calls.set(
@@ -5290,7 +5290,7 @@ mod melon_heightmap_surface_attempt_tests {
                 continue;
             }
             let support_y = origin.1 - 1;
-            let out = horizon_melon_pile_cells(
+            let out = velors_melon_pile_cells(
                 origin, &mut manual,
                 |_, y, _| {
                     if y == support_y {
@@ -5310,7 +5310,7 @@ mod melon_heightmap_surface_attempt_tests {
         let support_y = want.1 - 1;
         let mut rng = LegacyRandom::new(seed);
         let attempt =
-            horizon_melon_pile_attempt_heightmap_surface(
+            velors_melon_pile_attempt_heightmap_surface(
                 0, 0, &mut rng,
                 |_, _| Some((63, "stone")),
                 |_, _, _| true,
@@ -5354,7 +5354,7 @@ mod melon_heightmap_surface_attempt_tests {
             // the intact surface first, so the empty
             // explicit-air result below is the
             // overlay's doing, not a barren draw.
-            let supported = horizon_melon_pile_cells(
+            let supported = velors_melon_pile_cells(
                 origin, &mut manual,
                 |_, y, _| {
                     if y <= 63 { Some("stone") }
@@ -5369,7 +5369,7 @@ mod melon_heightmap_surface_attempt_tests {
             let mut manual = LegacyRandom::new(seed);
             melon_attempt_origin(
                 0, 0, &mut manual, |_, _| 63);
-            let out = horizon_melon_pile_cells(
+            let out = velors_melon_pile_cells(
                 origin, &mut manual, |_, _, _| None)
                 .unwrap();
             found = Some((seed, origin, out, manual));
@@ -5379,7 +5379,7 @@ mod melon_heightmap_surface_attempt_tests {
             found.expect("a surface-layer seed");
         let mut rng = LegacyRandom::new(seed);
         let attempt =
-            horizon_melon_pile_attempt_heightmap_surface(
+            velors_melon_pile_attempt_heightmap_surface(
                 0, 0, &mut rng,
                 |_, _| Some((63, "stone")),
                 |_, _, _| true,
@@ -5415,15 +5415,15 @@ mod melon_heightmap_surface_attempt_tests {
 /// decoration attempt already drew rarity +
 /// in_square upstream (module header), so gating
 /// this preset too would double-gate density.
-pub(crate) fn horizon_hay_pile_cells(
+pub(crate) fn velors_hay_pile_cells(
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
-) -> Result<HorizonFeatureOutcome, String> {
+) -> Result<VelorsFeatureOutcome, String> {
     // Build-ceiling clip as in the melon preset:
     // the upper layer at `max_y + 1` (origin at
     // `max_y`) must not reach the caller's stamp.
-    horizon_block_pile_cells("hay_block", origin, rng, block)
+    velors_block_pile_cells("hay_block", origin, rng, block)
         .map(pile_cells_within_build_height)
 }
 
@@ -5446,7 +5446,7 @@ pub(crate) const HAY_PILE_DEFAULT_RARITY_UNPROVEN: i32 = 4;
 #[cfg(all(test, feature = "g1-tests"))]
 mod hay_rarity_edge_tests {
     use super::{
-        horizon_hay_pile_cells,
+        velors_hay_pile_cells,
         LegacyRandom, MIN_Y,
         HAY_PILE_DEFAULT_RARITY_UNPROVEN,
     };
@@ -5548,11 +5548,11 @@ mod hay_axis_exhaustive_tests {
     use super::{
         bedrock_pile_cell, block_pile_feature_json,
         explicit_hay_axis_cells,
-        horizon_block_pile_cells, horizon_hay_pile_cells,
+        velors_block_pile_cells, velors_hay_pile_cells,
         HAY_PILE_DEFAULT_RARITY_UNPROVEN,
-        HorizonFeatureOutcome, LegacyRandom, MIN_Y,
+        VelorsFeatureOutcome, LegacyRandom, MIN_Y,
     };
-    use crate::features::HorizonPlacedCell;
+    use crate::features::VelorsPlacedCell;
 
     fn spread(i: i64) -> i64 {
         i.wrapping_mul(2_654_435_761)
@@ -5564,7 +5564,7 @@ mod hay_axis_exhaustive_tests {
         if y <= 63 { Some("grass_block") } else { None }
     }
 
-    fn check_cell(cell: &HorizonPlacedCell, ctx: &str) {
+    fn check_cell(cell: &VelorsPlacedCell, ctx: &str) {
         assert_eq!(cell.name, "hay_block", "{ctx}: {cell:?}");
         // Exact property list, not `contains`: a
         // duplicate `axis=x`/`axis=z` beside `axis=y`,
@@ -5591,7 +5591,7 @@ mod hay_axis_exhaustive_tests {
     /// (lower, upper) raw-cell counts so callers can
     /// prove both layers were actually exercised.
     fn assert_axis_y(
-        out: &HorizonFeatureOutcome,
+        out: &VelorsFeatureOutcome,
         origin_y: i32,
         ctx: &str,
     ) -> (usize, usize) {
@@ -5643,7 +5643,7 @@ mod hay_axis_exhaustive_tests {
             let (mut lower, mut upper) = (0usize, 0usize);
             for i in 0..128i64 {
                 let seed = spread(i);
-                let out = horizon_hay_pile_cells(
+                let out = velors_hay_pile_cells(
                     origin,
                     &mut LegacyRandom::new(seed),
                     |_, y, _| {
@@ -5688,7 +5688,7 @@ mod hay_axis_exhaustive_tests {
         assert!(spill > 0, "no border-spill hay checked");
         // Extreme seeds at the surface origin.
         for seed in [0, -1, 42, i64::MIN, i64::MAX] {
-            let out = horizon_hay_pile_cells(
+            let out = velors_hay_pile_cells(
                 (0, 64, 0),
                 &mut LegacyRandom::new(seed),
                 ground64,
@@ -5716,7 +5716,7 @@ mod hay_axis_exhaustive_tests {
             let (mut lower, mut upper) = (0usize, 0usize);
             for i in 0..96i64 {
                 let seed = spread(i);
-                let out = horizon_hay_pile_cells(
+                let out = velors_hay_pile_cells(
                     (0, 64, 0),
                     &mut LegacyRandom::new(seed),
                     |_, y, _| match y {
@@ -5750,9 +5750,9 @@ mod hay_axis_exhaustive_tests {
         // non-hay cells, order, positions and
         // `placed` pass through untouched.
         let cell = |pos, name, properties| {
-            HorizonPlacedCell { pos, name, properties }
+            VelorsPlacedCell { pos, name, properties }
         };
-        let mut out = HorizonFeatureOutcome {
+        let mut out = VelorsFeatureOutcome {
             placed: true,
             cells: vec![
                 cell((0, 64, 0), "hay_block",
@@ -5801,9 +5801,9 @@ mod hay_axis_exhaustive_tests {
         // `bedrock_pile_block`) and must pass
         // through untouched, properties included.
         let cell = |pos, name, properties| {
-            HorizonPlacedCell { pos, name, properties }
+            VelorsPlacedCell { pos, name, properties }
         };
-        let mut out = HorizonFeatureOutcome {
+        let mut out = VelorsFeatureOutcome {
             placed: true,
             cells: vec![
                 cell((0, 64, 0), "minecraft:hay_block",
@@ -5872,10 +5872,10 @@ mod hay_axis_exhaustive_tests {
         // doubled cells keep name and properties
         // exactly, even when overwritten.
         let cell = |pos, name, properties| {
-            HorizonPlacedCell { pos, name, properties }
+            VelorsPlacedCell { pos, name, properties }
         };
         for placed in [true, false] {
-            let mut out = HorizonFeatureOutcome {
+            let mut out = VelorsFeatureOutcome {
                 placed,
                 cells: vec![
                     cell((0, 64, 0),
@@ -5992,10 +5992,10 @@ mod hay_axis_exhaustive_tests {
         // first-write-wins or raw-count regression
         // breaks the symmetry.
         let cell = |pos, name, properties| {
-            HorizonPlacedCell { pos, name, properties }
+            VelorsPlacedCell { pos, name, properties }
         };
         for placed in [true, false] {
-            let mut out = HorizonFeatureOutcome {
+            let mut out = VelorsFeatureOutcome {
                 placed,
                 cells: vec![
                     // 0: hay buried by snow.
@@ -6151,7 +6151,7 @@ mod hay_axis_exhaustive_tests {
             for name in ["hay_block", "minecraft:hay_block"] {
                 for shape in shapes {
                     let i = cells.len() as i32;
-                    cells.push(HorizonPlacedCell {
+                    cells.push(VelorsPlacedCell {
                         pos: (i, 64, -i),
                         name,
                         properties: shape.to_vec(),
@@ -6168,7 +6168,7 @@ mod hay_axis_exhaustive_tests {
                 ("minecraft:stone", vec![]),
             ] {
                 let i = cells.len() as i32;
-                cells.push(HorizonPlacedCell {
+                cells.push(VelorsPlacedCell {
                     pos: (i, 64, -i),
                     name,
                     properties,
@@ -6176,7 +6176,7 @@ mod hay_axis_exhaustive_tests {
             }
             let positions: Vec<_> =
                 cells.iter().map(|c| c.pos).collect();
-            let mut out = HorizonFeatureOutcome {
+            let mut out = VelorsFeatureOutcome {
                 placed, cells,
             };
             explicit_hay_axis_cells(&mut out);
@@ -6264,7 +6264,7 @@ mod hay_axis_exhaustive_tests {
                             is_hay: &mut Vec<bool>,
                             name, properties, hay| {
                 let i = cells.len() as i32;
-                cells.push(HorizonPlacedCell {
+                cells.push(VelorsPlacedCell {
                     pos: (i, 64, -i),
                     name,
                     properties,
@@ -6287,7 +6287,7 @@ mod hay_axis_exhaustive_tests {
                 .map(|c| (c.pos, c.name,
                           c.properties.clone()))
                 .collect();
-            let mut out = HorizonFeatureOutcome {
+            let mut out = VelorsFeatureOutcome {
                 placed, cells,
             };
             explicit_hay_axis_cells(&mut out);
@@ -6350,7 +6350,7 @@ mod hay_axis_exhaustive_tests {
             " minecraft:hay_block",
         ];
         let cell = |pos, name, properties| {
-            HorizonPlacedCell { pos, name, properties }
+            VelorsPlacedCell { pos, name, properties }
         };
         let mut cells = vec![
             cell((0, 64, 0), "hay_block",
@@ -6376,7 +6376,7 @@ mod hay_axis_exhaustive_tests {
                     "{name:?} JSON entry");
             }
         }
-        let mut out = HorizonFeatureOutcome {
+        let mut out = VelorsFeatureOutcome {
             placed: true, cells,
         };
         explicit_hay_axis_cells(&mut out);
@@ -6431,7 +6431,7 @@ mod hay_axis_exhaustive_tests {
         };
         let helper = slice(
             concat!("fn explicit_hay_", "axis_cells("),
-            concat!("fn horizon_block_pile_", "cells_in("),
+            concat!("fn velors_block_pile_", "cells_in("),
         );
         assert_eq!(n(helper, concat!(
             "cell.name = ", "\"hay_block\";")), 1);
@@ -6464,15 +6464,15 @@ mod hay_axis_exhaustive_tests {
             "outcome);")), 1);
         // Rendered canonical form, both exact
         // spellings in, one spelling out.
-        let mut out = HorizonFeatureOutcome {
+        let mut out = VelorsFeatureOutcome {
             placed: true,
             cells: vec![
-                HorizonPlacedCell {
+                VelorsPlacedCell {
                     pos: (0, 64, 0),
                     name: "hay_block",
                     properties: vec![("axis", "x")],
                 },
-                HorizonPlacedCell {
+                VelorsPlacedCell {
                     pos: (1, 64, 0),
                     name: "minecraft:hay_block",
                     properties: vec![
@@ -6496,7 +6496,7 @@ mod hay_axis_exhaustive_tests {
 #[cfg(all(test, feature = "g1-tests"))]
 mod hay_origin_tests {
     use super::{
-        horizon_hay_pile_cells, HorizonFeatureOutcome,
+        velors_hay_pile_cells, VelorsFeatureOutcome,
         LegacyRandom, MIN_Y, RandomSource,
     };
 
@@ -6507,7 +6507,7 @@ mod hay_origin_tests {
     );
 
     fn relative(
-        out: &HorizonFeatureOutcome,
+        out: &VelorsFeatureOutcome,
         origin: (i32, i32, i32),
     ) -> Vec<RelCell> {
         out.cells
@@ -6532,9 +6532,9 @@ mod hay_origin_tests {
     fn run(
         origin: (i32, i32, i32),
         seed: i64,
-    ) -> (HorizonFeatureOutcome, i64) {
+    ) -> (VelorsFeatureOutcome, i64) {
         let mut rng = LegacyRandom::new(seed);
-        let out = horizon_hay_pile_cells(
+        let out = velors_hay_pile_cells(
             origin,
             &mut rng,
             |_, y, _| {
@@ -6645,7 +6645,7 @@ mod hay_origin_tests {
         // (lower layer occupied by ground) stamps
         // only the y=64 layer standing on that
         // ground. All three arms consume the
-        // identical stream: Horizon's per-cell draws
+        // identical stream: Velors's per-cell draws
         // depend on relative distance only, so an
         // off-by-one retry/re-seat would shift it.
         let ground = |_: i32, y: i32, _: i32| {
@@ -6656,7 +6656,7 @@ mod hay_origin_tests {
         for i in 0..128i64 {
             let seed = i.wrapping_mul(2_654_435_761);
             let mut rng = LegacyRandom::new(seed);
-            let base = horizon_hay_pile_cells(
+            let base = velors_hay_pile_cells(
                 (0, 64, 0), &mut rng, ground,
             )
             .unwrap();
@@ -6672,7 +6672,7 @@ mod hay_origin_tests {
                 }
             }
             let mut rng = LegacyRandom::new(seed);
-            let floating = horizon_hay_pile_cells(
+            let floating = velors_hay_pile_cells(
                 (0, 65, 0), &mut rng, ground,
             )
             .unwrap();
@@ -6683,7 +6683,7 @@ mod hay_origin_tests {
             assert_eq!(rng.next_long(), base_next,
                        "seed {seed} floating stream");
             let mut rng = LegacyRandom::new(seed);
-            let buried = horizon_hay_pile_cells(
+            let buried = velors_hay_pile_cells(
                 (0, 63, 0), &mut rng, ground,
             )
             .unwrap();
@@ -6711,7 +6711,7 @@ mod hay_origin_tests {
 /// membership nor biome; the former `SNOW_BIOMES`
 /// decoration route and its invented rarity are
 /// deleted (module header), and [`SnowPileGate`] /
-/// [`horizon_snow_pile_cells_gated`] below make
+/// [`velors_snow_pile_cells_gated`] below make
 /// the gate an explicit caller parameter, with
 /// structures' village route the only production
 /// caller.
@@ -6731,29 +6731,29 @@ mod hay_origin_tests {
 /// `pile_snow` only from village structure
 /// placement, and the former `SNOW_BIOMES`
 /// decoration route is deleted.
-pub(crate) fn horizon_snow_pile_cells(
+pub(crate) fn velors_snow_pile_cells(
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
-) -> Result<HorizonFeatureOutcome, String> {
+) -> Result<VelorsFeatureOutcome, String> {
     // Build-ceiling clip as in the melon preset:
     // a `height + 1` origin above `max_y` stamps
     // nothing a chunk can hold.
-    horizon_block_pile_cells("snow_layer", origin, rng, block)
+    velors_block_pile_cells("snow_layer", origin, rng, block)
         .map(pile_cells_within_build_height)
 }
 
 #[cfg(all(test, feature = "g1-tests"))]
 mod block_pile_build_ceiling_tests {
     use super::{
-        horizon_block_pile_cells, horizon_hay_pile_cells,
-        horizon_melon_pile_cells, horizon_snow_pile_cells,
+        velors_block_pile_cells, velors_hay_pile_cells,
+        velors_melon_pile_cells, velors_snow_pile_cells,
         LegacyRandom, MIN_Y, RandomSource,
     };
 
     #[test]
     fn presets_drop_cells_above_build_ceiling() {
-        // Regression: Horizon refuses only
+        // Regression: Velors refuses only
         // `origin.y < min_y + 5` and the adapter
         // records writes unclipped, so presets
         // returned cells above max_y (upper layer
@@ -6786,7 +6786,7 @@ mod block_pile_build_ceiling_tests {
                 if y < max_y - 1 { Some("stone") } else { None }
             };
             let seed = (0..256i64).find(|seed| {
-                let generic = horizon_block_pile_cells(
+                let generic = velors_block_pile_cells(
                     state, (0, max_y - 1, 0),
                     &mut LegacyRandom::new(*seed),
                     lower_reader)
@@ -6798,9 +6798,9 @@ mod block_pile_build_ceiling_tests {
             }).expect("a two-layer pile seed");
             let mut rng = LegacyRandom::new(seed);
             let out = match state {
-                "melon" => horizon_melon_pile_cells(
+                "melon" => velors_melon_pile_cells(
                     (0, max_y, 0), &mut rng, reader),
-                _ => horizon_hay_pile_cells(
+                _ => velors_hay_pile_cells(
                     (0, max_y, 0), &mut rng, reader),
             }
             .unwrap();
@@ -6809,7 +6809,7 @@ mod block_pile_build_ceiling_tests {
                 .all(|c| c.pos.1 == max_y),
                 "{state} above ceiling: {:?}", out.cells);
             let mut generic_rng = LegacyRandom::new(seed);
-            let generic = horizon_block_pile_cells(
+            let generic = velors_block_pile_cells(
                 state, (0, max_y, 0), &mut generic_rng,
                 reader).unwrap();
             // Generic is ceiling-clipped too: no
@@ -6836,13 +6836,13 @@ mod block_pile_build_ceiling_tests {
             if y <= max_y { Some("stone") } else { None }
         };
         for out in [
-            horizon_melon_pile_cells(
+            velors_melon_pile_cells(
                 (0, max_y + 1, 0),
                 &mut LegacyRandom::new(42), reader),
-            horizon_hay_pile_cells(
+            velors_hay_pile_cells(
                 (0, max_y + 1, 0),
                 &mut LegacyRandom::new(42), reader),
-            horizon_snow_pile_cells(
+            velors_snow_pile_cells(
                 (0, max_y + 1, 0),
                 &mut LegacyRandom::new(42), reader),
         ] {
@@ -6851,7 +6851,7 @@ mod block_pile_build_ceiling_tests {
         }
         // Snow at the ceiling still places its
         // single layer (clip is not a gate).
-        let out = horizon_snow_pile_cells(
+        let out = velors_snow_pile_cells(
             (0, max_y, 0), &mut LegacyRandom::new(42),
             |_: i32, y: i32, _: i32| {
                 if y < max_y { Some("stone") } else { None }
@@ -6936,7 +6936,7 @@ impl SnowPileGate {
 ///   ran (or was height-refused/clipped), but
 ///   nothing stampable resulted — no support,
 ///   both layers occupied, `origin.y` under
-///   Horizon's refusal floor, or above the
+///   Velors's refusal floor, or above the
 ///   build ceiling. This is an attempted pile,
 ///   not a rejection: the stream is exactly the
 ///   ungated preset's, and a caller must not
@@ -6946,7 +6946,7 @@ impl SnowPileGate {
 ///   these are the cells to stamp, exactly the
 ///   ungated preset's on the same stream.
 /// `outcome.placed` alone does not discriminate
-/// the two `Some` arms (it is Horizon's verdict,
+/// the two `Some` arms (it is Velors's verdict,
 /// unchanged); discriminate on the `Option`
 /// first, then on `cells.is_empty()`. An
 /// accepted gate propagates a preset error as
@@ -6970,12 +6970,12 @@ impl SnowPileGate {
 /// output owner); `SnowBiomesDeviation` has no
 /// production caller and must never be
 /// presented as vanilla placement.
-pub(crate) fn horizon_snow_pile_cells_gated(
+pub(crate) fn velors_snow_pile_cells_gated(
     origin: (i32, i32, i32),
     gate: SnowPileGate,
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
-) -> Result<Option<HorizonFeatureOutcome>, String> {
+) -> Result<Option<VelorsFeatureOutcome>, String> {
     if !gate.allows() {
         // Arm 1: gate rejected. Decided before
         // the preset runs, whatever the terrain
@@ -6993,7 +6993,7 @@ pub(crate) fn horizon_snow_pile_cells_gated(
     // stamp) and `None` (never attempted) are
     // distinct arms, and a preset error stays
     // `Err`, distinct from both.
-    match horizon_snow_pile_cells(origin, rng, block) {
+    match velors_snow_pile_cells(origin, rng, block) {
         Ok(outcome) => Ok(Some(outcome)),
         Err(e) => Err(e),
     }
@@ -7002,8 +7002,8 @@ pub(crate) fn horizon_snow_pile_cells_gated(
 #[cfg(all(test, feature = "g1-tests"))]
 mod snow_pile_gate_error_tests {
     use super::{
-        bedrock_pile_cell, horizon_snow_pile_cells,
-        horizon_snow_pile_cells_gated, LegacyRandom,
+        bedrock_pile_cell, velors_snow_pile_cells,
+        velors_snow_pile_cells_gated, LegacyRandom,
         RandomSource, SnowPileGate, MIN_Y,
     };
     use std::cell::Cell;
@@ -7062,7 +7062,7 @@ mod snow_pile_gate_error_tests {
         // in_square route -- the village caller
         // decides, module header).
         let start = src.find(concat!(
-            "\npub(crate) fn horizon_snow_pile_",
+            "\npub(crate) fn velors_snow_pile_",
             "cells_gated("))
             .expect("gated entry");
         let rest = &src[start..];
@@ -7074,17 +7074,17 @@ mod snow_pile_gate_error_tests {
         let verdict = body.find("gate.allows()")
             .expect("verdict read");
         let preset = body.find(concat!(
-            "horizon_snow_pile_", "cells(origin"))
+            "velors_snow_pile_", "cells(origin"))
             .expect("preset call");
         assert!(verdict < preset,
                 "verdict must precede preset draws");
         assert_eq!(body.matches(concat!(
-            "horizon_snow_pile_", "cells(origin"))
+            "velors_snow_pile_", "cells(origin"))
             .count(), 1);
         for needle in [
             concat!("placement_", "rarity"),
             concat!("In", "Square"),
-            concat!("horizon_placement_", "positions"),
+            concat!("velors_placement_", "positions"),
             concat!("next_", "float"),
         ] {
             assert_eq!(body.matches(needle).count(), 0,
@@ -7107,7 +7107,7 @@ mod snow_pile_gate_error_tests {
         ] {
             let reads = Cell::new(0usize);
             let mut rng = LegacyRandom::new(42);
-            let out = horizon_snow_pile_cells_gated(
+            let out = velors_snow_pile_cells_gated(
                 (0, 64, 0), gate, &mut rng,
                 |x, y, z| {
                     reads.set(reads.get() + 1);
@@ -7121,11 +7121,11 @@ mod snow_pile_gate_error_tests {
                        "{gate:?} drew on rejection");
         }
         let mut expect_rng = LegacyRandom::new(42);
-        let expect = horizon_snow_pile_cells(
+        let expect = velors_snow_pile_cells(
             (0, 64, 0), &mut expect_rng, flat)
             .unwrap();
         let mut rng = LegacyRandom::new(42);
-        let out = horizon_snow_pile_cells_gated(
+        let out = velors_snow_pile_cells_gated(
             (0, 64, 0),
             SnowPileGate::SnowBiomesDeviation {
                 column_in_snow_biomes: true },
@@ -7142,7 +7142,7 @@ mod snow_pile_gate_error_tests {
         // the village route is vanilla (pinned
         // above), however identical the cells.
         let mut village_rng = LegacyRandom::new(42);
-        let village = horizon_snow_pile_cells_gated(
+        let village = velors_snow_pile_cells_gated(
             (0, 64, 0),
             SnowPileGate::Village { in_village: true },
             &mut village_rng, flat,
@@ -7207,7 +7207,7 @@ mod snow_pile_gate_error_tests {
         ] {
             let reads = Cell::new(0usize);
             let mut rng = LegacyRandom::new(42);
-            let out = horizon_snow_pile_cells_gated(
+            let out = velors_snow_pile_cells_gated(
                 (i32::MAX, 64, 0), gate, &mut rng,
                 |_, _, _| {
                     reads.set(reads.get() + 1);
@@ -7257,7 +7257,7 @@ mod snow_pile_gate_error_tests {
                 // (origin 64 and origin + 1): stone
                 // only through 64 leaves air at 65
                 // standing on sturdy stone, and
-                // Horizon's two-layer box correctly
+                // Velors's two-layer box correctly
                 // places the snow there instead.
                 ("occupied",
                  (|_, y, _| {
@@ -7270,14 +7270,14 @@ mod snow_pile_gate_error_tests {
                      -> Option<&'static str>),
             ] {
                 let mut expect_rng = LegacyRandom::new(42);
-                let expect = horizon_snow_pile_cells(
+                let expect = velors_snow_pile_cells(
                     (0, 64, 0), &mut expect_rng, reader,
                 )
                 .unwrap();
                 assert!(expect.cells.is_empty(),
                         "{ctx}: fixture placed {expect:?}");
                 let mut rng = LegacyRandom::new(42);
-                let out = horizon_snow_pile_cells_gated(
+                let out = velors_snow_pile_cells_gated(
                     (0, 64, 0), gate, &mut rng, reader,
                 )
                 .unwrap()
@@ -7294,7 +7294,7 @@ mod snow_pile_gate_error_tests {
     #[test]
     fn gated_snow_height_edges_some_vs_none() {
         // Height refusal/clip is not a gate verdict:
-        // an accepted gate at `MIN_Y + 4` (Horizon's
+        // an accepted gate at `MIN_Y + 4` (Velors's
         // strict `origin.y < min_y + 5` refusal) and
         // above the ceiling (`max_y + 1`, clip empties
         // the pile) is still Some(empty), exactly the
@@ -7337,13 +7337,13 @@ mod snow_pile_gate_error_tests {
                     }
                 };
                 let mut expect_rng = LegacyRandom::new(42);
-                let expect = horizon_snow_pile_cells(
+                let expect = velors_snow_pile_cells(
                     (0, origin_y, 0), &mut expect_rng,
                     reader,
                 )
                 .unwrap();
                 let mut rng = LegacyRandom::new(42);
-                let out = horizon_snow_pile_cells_gated(
+                let out = velors_snow_pile_cells_gated(
                     (0, origin_y, 0), gate, &mut rng,
                     reader,
                 )
@@ -7365,7 +7365,7 @@ mod snow_pile_gate_error_tests {
                 } else {
                     if origin_y == max_y + 1 {
                         // Some(empty) yet placed: the
-                        // clip emptied Horizon's pile,
+                        // clip emptied Velors's pile,
                         // so `placed` alone must not
                         // be read as "cells to stamp"
                         // (contrast MIN_Y + 4 above:
@@ -7414,7 +7414,7 @@ mod snow_pile_gate_error_tests {
                 // on supportless terrain.
                 let reads = Cell::new(0usize);
                 let mut rng = LegacyRandom::new(42);
-                let out = horizon_snow_pile_cells_gated(
+                let out = velors_snow_pile_cells_gated(
                     (0, origin_y, 0), gate, &mut rng,
                     |_, y, _| {
                         reads.set(reads.get() + 1);
@@ -7447,7 +7447,7 @@ mod snow_pile_gate_error_tests {
         // before any block read or RNG draw --
         // the gate verdict alone owns that
         // false. Separately, an accepted
-        // village attempt at Horizon's refusal
+        // village attempt at Velors's refusal
         // floor over grass support is
         // `Some(empty)` with `placed=false`:
         // the height refusal, not the gate or
@@ -7460,7 +7460,7 @@ mod snow_pile_gate_error_tests {
             }
         };
         let mut rng = LegacyRandom::new(42);
-        let out = horizon_snow_pile_cells_gated(
+        let out = velors_snow_pile_cells_gated(
             (0, 64, 0),
             SnowPileGate::Village {
                 in_village: true },
@@ -7475,7 +7475,7 @@ mod snow_pile_gate_error_tests {
         }), "grass control cells: {out:?}");
         let reads = Cell::new(0usize);
         let mut rng = LegacyRandom::new(42);
-        let out = horizon_snow_pile_cells_gated(
+        let out = velors_snow_pile_cells_gated(
             (0, 64, 0),
             SnowPileGate::Village {
                 in_village: false },
@@ -7495,7 +7495,7 @@ mod snow_pile_gate_error_tests {
                    "village false consumed RNG");
         let floor = MIN_Y + 4;
         let mut rng = LegacyRandom::new(42);
-        let out = horizon_snow_pile_cells_gated(
+        let out = velors_snow_pile_cells_gated(
             (0, floor, 0),
             SnowPileGate::Village {
                 in_village: true },
@@ -7546,7 +7546,7 @@ mod snow_pile_gate_error_tests {
         ] {
             let reads = Cell::new(0usize);
             let mut rng = LegacyRandom::new(42);
-            let out = horizon_snow_pile_cells_gated(
+            let out = velors_snow_pile_cells_gated(
                 (0, 64, 0), gate, &mut rng,
                 |_, y, _| {
                     reads.set(reads.get() + 1);
@@ -7566,7 +7566,7 @@ mod snow_pile_gate_error_tests {
         // (no support) vs cells (stone support),
         // each exactly the ungated preset on the
         // same stream. Both arms are placed=true
-        // (Horizon's verdict for an origin at or
+        // (Velors's verdict for an origin at or
         // above its refusal floor, cells or not):
         // `placed` does not discriminate Some(empty)
         // from Some(cells) -- discriminate on the
@@ -7597,7 +7597,7 @@ mod snow_pile_gate_error_tests {
                  false, true),
             ] {
                 let mut expect_rng = LegacyRandom::new(42);
-                let expect = horizon_snow_pile_cells(
+                let expect = velors_snow_pile_cells(
                     (0, 64, 0), &mut expect_rng, reader,
                 )
                 .unwrap();
@@ -7607,7 +7607,7 @@ mod snow_pile_gate_error_tests {
                 assert_eq!(expect.placed, want_placed,
                            "{ctx}: fixture {expect:?}");
                 let mut rng = LegacyRandom::new(42);
-                let out = horizon_snow_pile_cells_gated(
+                let out = velors_snow_pile_cells_gated(
                     (0, 64, 0), gate, &mut rng, reader,
                 )
                 .unwrap()
@@ -7645,7 +7645,7 @@ mod snow_pile_gate_error_tests {
         // gate run (and draw) once the origin is
         // far enough out that its pile would be
         // refused/clipped anyway. Accepted far
-        // below Horizon's refusal floor is
+        // below Velors's refusal floor is
         // Some(empty), placed=false, zero draws;
         // accepted far above the ceiling is
         // Some(empty), placed=true (the clip, not
@@ -7687,7 +7687,7 @@ mod snow_pile_gate_error_tests {
                     };
                 let mut expect_rng =
                     LegacyRandom::new(42);
-                let expect = horizon_snow_pile_cells(
+                let expect = velors_snow_pile_cells(
                     (0, origin_y, 0), &mut expect_rng,
                     reader,
                 )
@@ -7698,7 +7698,7 @@ mod snow_pile_gate_error_tests {
                 assert_eq!(expect.placed, want_placed,
                            "{ctx}: fixture {expect:?}");
                 let mut rng = LegacyRandom::new(42);
-                let out = horizon_snow_pile_cells_gated(
+                let out = velors_snow_pile_cells_gated(
                     (0, origin_y, 0), gate, &mut rng,
                     reader,
                 )
@@ -7750,7 +7750,7 @@ mod snow_pile_gate_error_tests {
             for (ctx, origin_y, _, _) in heights {
                 let reads = Cell::new(0usize);
                 let mut rng = LegacyRandom::new(42);
-                let out = horizon_snow_pile_cells_gated(
+                let out = velors_snow_pile_cells_gated(
                     (0, origin_y, 0), gate, &mut rng,
                     |_, y, _| {
                         reads.set(reads.get() + 1);
@@ -7858,7 +7858,7 @@ mod snow_pile_gate_error_tests {
                 // Ungated oracle on this fixture.
                 let mut expect_rng =
                     LegacyRandom::new(42);
-                let expect = horizon_snow_pile_cells(
+                let expect = velors_snow_pile_cells(
                     origin, &mut expect_rng, reader,
                 )
                 .unwrap();
@@ -7873,7 +7873,7 @@ mod snow_pile_gate_error_tests {
                 let reads = Cell::new(0usize);
                 let mut rng = LegacyRandom::new(42);
                 let rejected =
-                    horizon_snow_pile_cells_gated(
+                    velors_snow_pile_cells_gated(
                         origin, reject, &mut rng,
                         |x, y, z| {
                             reads.set(reads.get() + 1);
@@ -7897,7 +7897,7 @@ mod snow_pile_gate_error_tests {
                 // post-call stream.
                 let mut rng = LegacyRandom::new(42);
                 let accepted =
-                    horizon_snow_pile_cells_gated(
+                    velors_snow_pile_cells_gated(
                         origin, accept, &mut rng, reader,
                     )
                     .unwrap();
@@ -8004,7 +8004,7 @@ mod snow_pile_gate_error_tests {
         ];
         for (ctx, reader, want_empty) in fixtures {
             let mut expect_rng = LegacyRandom::new(42);
-            let expect = horizon_snow_pile_cells(
+            let expect = velors_snow_pile_cells(
                 (0, 64, 0), &mut expect_rng, reader,
             )
             .unwrap();
@@ -8016,7 +8016,7 @@ mod snow_pile_gate_error_tests {
             for gate in gates {
                 let reads = Cell::new(0usize);
                 let mut rng = LegacyRandom::new(42);
-                let out = horizon_snow_pile_cells_gated(
+                let out = velors_snow_pile_cells_gated(
                     (0, 64, 0), gate, &mut rng,
                     |x, y, z| {
                         reads.set(reads.get() + 1);
@@ -8059,7 +8059,7 @@ mod snow_pile_gate_error_tests {
         // as a value and by discriminant, with
         // zero reads/draws on every arm.
         let mut oracle_rng = LegacyRandom::new(42);
-        let oracle_err = horizon_snow_pile_cells(
+        let oracle_err = velors_snow_pile_cells(
             (i32::MAX, 64, 0), &mut oracle_rng,
             |_, _, _| None,
         )
@@ -8071,7 +8071,7 @@ mod snow_pile_gate_error_tests {
         for gate in gates {
             let reads = Cell::new(0usize);
             let mut rng = LegacyRandom::new(42);
-            let out = horizon_snow_pile_cells_gated(
+            let out = velors_snow_pile_cells_gated(
                 (i32::MAX, 64, 0), gate, &mut rng,
                 |_, _, _| {
                     reads.set(reads.get() + 1);
@@ -8137,7 +8137,7 @@ mod snow_pile_gate_error_tests {
             let reads = Cell::new(0usize);
             let mut rng = LegacyRandom::new(42);
             let rejected =
-                horizon_snow_pile_cells_gated(
+                velors_snow_pile_cells_gated(
                     origin, reject, &mut rng,
                     |_, y, _| {
                         reads.set(reads.get() + 1);
@@ -8157,7 +8157,7 @@ mod snow_pile_gate_error_tests {
                 "{reject:?} drew RNG");
             let mut rng = LegacyRandom::new(42);
             let accepted =
-                horizon_snow_pile_cells_gated(
+                velors_snow_pile_cells_gated(
                     origin, accept, &mut rng,
                     |_, y, _| {
                         if y < origin.1 {
@@ -8179,7 +8179,7 @@ mod snow_pile_gate_error_tests {
                 "{accept:?} refusal drew RNG");
             // Option-away projection: equal.
             let project = |arm: &Option<
-                super::HorizonFeatureOutcome>| {
+                super::VelorsFeatureOutcome>| {
                 arm.as_ref().map_or(
                     (false, 0usize),
                     |o| (o.placed, o.cells.len()))
@@ -8232,7 +8232,7 @@ mod snow_pile_gate_error_tests {
             assert_eq!(gate.is_vanilla_gate(), vanilla,
                        "{label}: vanilla label");
             let mut rng = LegacyRandom::new(42);
-            let out = horizon_snow_pile_cells_gated(
+            let out = velors_snow_pile_cells_gated(
                 (0, 64, 0), gate, &mut rng,
                 |_, y, _| {
                     if y <= 63 { Some("stone") }
@@ -8296,7 +8296,7 @@ mod snow_pile_gate_error_tests {
                 ] {
                     let mut rng = LegacyRandom::new(seed);
                     let out =
-                        horizon_snow_pile_cells_gated(
+                        velors_snow_pile_cells_gated(
                             origin, gate, &mut rng,
                             |_, y, _| {
                                 if y < origin.1 {
@@ -8432,7 +8432,7 @@ mod snow_pile_gate_error_tests {
                     let mut rng =
                         LegacyRandom::new(seed);
                     let out =
-                        horizon_snow_pile_cells_gated(
+                        velors_snow_pile_cells_gated(
                             origin, gate, &mut rng,
                             |x, y, z| {
                                 varied_terrain(
@@ -8703,7 +8703,7 @@ mod snow_pile_gate_error_tests {
             ] {
                 let reads = Cell::new(0usize);
                 let mut rng = LegacyRandom::new(42);
-                let out = horizon_snow_pile_cells_gated(
+                let out = velors_snow_pile_cells_gated(
                     origin, gate, &mut rng,
                     |_, _, _| {
                         reads.set(reads.get() + 1);
@@ -8733,7 +8733,7 @@ mod snow_pile_gate_error_tests {
         }
         let origin = (-100, 64, 37);
         let mut expect_rng = LegacyRandom::new(42);
-        let expect = horizon_snow_pile_cells(
+        let expect = velors_snow_pile_cells(
             origin, &mut expect_rng, stone_below,
         )
         .unwrap();
@@ -8741,7 +8741,7 @@ mod snow_pile_gate_error_tests {
                 "fixture placed nothing: {expect:?}");
         for gate in [village_yes, deviation_yes] {
             let mut rng = LegacyRandom::new(42);
-            let out = horizon_snow_pile_cells_gated(
+            let out = velors_snow_pile_cells_gated(
                 origin, gate, &mut rng, stone_below,
             )
             .unwrap()
@@ -8796,7 +8796,7 @@ mod snow_pile_gate_error_tests {
         let oracle: Vec<_> = origins
             .iter()
             .map(|&origin| {
-                horizon_snow_pile_cells(
+                velors_snow_pile_cells(
                     origin, &mut oracle_rng, stone_below,
                 )
                 .unwrap()
@@ -8818,7 +8818,7 @@ mod snow_pile_gate_error_tests {
         assert_ne!(arms[0].0, arms[1].0);
         for (accept, reject, vanilla) in arms {
             let mut rng = LegacyRandom::new(42);
-            let first = horizon_snow_pile_cells_gated(
+            let first = velors_snow_pile_cells_gated(
                 origins[0], accept, &mut rng, stone_below,
             )
             .unwrap()
@@ -8827,7 +8827,7 @@ mod snow_pile_gate_error_tests {
                        "{accept:?}: first pile drift");
             let reads = Cell::new(0usize);
             let between =
-                horizon_snow_pile_cells_gated(
+                velors_snow_pile_cells_gated(
                     origins[1], reject, &mut rng,
                     |_, _, _| {
                         reads.set(reads.get() + 1);
@@ -8841,7 +8841,7 @@ mod snow_pile_gate_error_tests {
                        "{reject:?} read block");
             // Same stored value, reused after
             // being moved into the first call.
-            let second = horizon_snow_pile_cells_gated(
+            let second = velors_snow_pile_cells_gated(
                 origins[1], accept, &mut rng, stone_below,
             )
             .unwrap()
@@ -8884,11 +8884,11 @@ mod snow_pile_gate_error_tests {
         for i in 0..64i64 {
             let seed = i.wrapping_mul(2_654_435_761);
             let mut oracle = LegacyRandom::new(seed);
-            let first = horizon_snow_pile_cells(
+            let first = velors_snow_pile_cells(
                 (0, 64, 0), &mut oracle, stone_below,
             )
             .unwrap();
-            let second = horizon_snow_pile_cells(
+            let second = velors_snow_pile_cells(
                 (32, 64, -16), &mut oracle, stone_below,
             )
             .unwrap();
@@ -8896,7 +8896,7 @@ mod snow_pile_gate_error_tests {
             second_cells += second.cells.len();
 
             let mut rng = LegacyRandom::new(seed);
-            let out = horizon_snow_pile_cells_gated(
+            let out = velors_snow_pile_cells_gated(
                 (0, 64, 0),
                 SnowPileGate::Village { in_village: true },
                 &mut rng, stone_below,
@@ -8912,7 +8912,7 @@ mod snow_pile_gate_error_tests {
             ] {
                 let reads = Cell::new(0usize);
                 let rejected =
-                    horizon_snow_pile_cells_gated(
+                    velors_snow_pile_cells_gated(
                         (32, 64, -16), gate, &mut rng,
                         |_, _, _| {
                             reads.set(reads.get() + 1);
@@ -8925,7 +8925,7 @@ mod snow_pile_gate_error_tests {
                 assert_eq!(reads.get(), 0,
                            "seed {seed} {gate:?} read");
             }
-            let out = horizon_snow_pile_cells_gated(
+            let out = velors_snow_pile_cells_gated(
                 (32, 64, -16),
                 SnowPileGate::Village { in_village: true },
                 &mut rng, stone_below,
@@ -8943,7 +8943,7 @@ mod snow_pile_gate_error_tests {
 
         // Village-typical support through the gate:
         // a snow pile accepted in a village stands
-        // on dirt_path only by Horizon's coin flip
+        // on dirt_path only by Velors's coin flip
         // (prior flip pins are melon/ungated; prior
         // gated pins use stone/no support). The
         // gated pile must equal the ungated pile on
@@ -8965,12 +8965,12 @@ mod snow_pile_gate_error_tests {
                 }
             };
             let mut expect_rng = LegacyRandom::new(seed);
-            let expect = horizon_snow_pile_cells(
+            let expect = velors_snow_pile_cells(
                 (0, 64, 0), &mut expect_rng, path,
             )
             .unwrap();
             let mut rng = LegacyRandom::new(seed);
-            let out = horizon_snow_pile_cells_gated(
+            let out = velors_snow_pile_cells_gated(
                 (0, 64, 0),
                 SnowPileGate::Village { in_village: true },
                 &mut rng, path,
@@ -8995,7 +8995,7 @@ mod snow_pile_gate_error_tests {
                     "seed {seed} {cell:?}");
             }
             path_cells += out.cells.len();
-            let stone = horizon_snow_pile_cells(
+            let stone = velors_snow_pile_cells(
                 (0, 64, 0),
                 &mut LegacyRandom::new(seed),
                 stone_below,
@@ -9012,7 +9012,7 @@ mod snow_pile_gate_error_tests {
         );
         let reads = Cell::new(0usize);
         let mut rng = LegacyRandom::new(42);
-        let rejected = horizon_snow_pile_cells_gated(
+        let rejected = velors_snow_pile_cells_gated(
             (0, 64, 0),
             SnowPileGate::Village { in_village: false },
             &mut rng,
@@ -9068,7 +9068,7 @@ mod snow_pile_gate_error_tests {
         ) -> Option<&'static str> {
             // Dirt path support, BOTH visited layers
             // (origin 64 and origin + 1) occupied:
-            // Horizon's pile box is two layers tall,
+            // Velors's pile box is two layers tall,
             // so stone only at 64 leaves air at 65
             // standing on sturdy stone and the pile
             // correctly stamps snow there instead.
@@ -9089,15 +9089,15 @@ mod snow_pile_gate_error_tests {
         for i in 0..64i64 {
             let seed = i.wrapping_mul(2_654_435_761);
             let mut oracle = LegacyRandom::new(seed);
-            let first = horizon_snow_pile_cells(
+            let first = velors_snow_pile_cells(
                 (0, 64, 0), &mut oracle, path_below,
             )
             .unwrap();
-            let middle = horizon_snow_pile_cells(
+            let middle = velors_snow_pile_cells(
                 (32, 64, -16), &mut oracle, path_occupied,
             )
             .unwrap();
-            let third = horizon_snow_pile_cells(
+            let third = velors_snow_pile_cells(
                 (-32, 64, 16), &mut oracle,
                 grass_path_below,
             )
@@ -9107,7 +9107,7 @@ mod snow_pile_gate_error_tests {
                     "seed {seed}: occupied path arm                      not Some(empty)/placed: {middle:?}");
 
             let mut rng = LegacyRandom::new(seed);
-            let first_out = horizon_snow_pile_cells_gated(
+            let first_out = velors_snow_pile_cells_gated(
                 (0, 64, 0),
                 SnowPileGate::Village { in_village: true },
                 &mut rng, path_below,
@@ -9124,7 +9124,7 @@ mod snow_pile_gate_error_tests {
             // below proves zero draws -- a rejected
             // coin flip would shift it.
             let reads = Cell::new(0usize);
-            let rejected = horizon_snow_pile_cells_gated(
+            let rejected = velors_snow_pile_cells_gated(
                 (32, 64, -16),
                 SnowPileGate::Village { in_village: false },
                 &mut rng,
@@ -9142,7 +9142,7 @@ mod snow_pile_gate_error_tests {
                        "seed {seed}: rejected not None");
             assert_eq!(reads.get(), 0,
                        "seed {seed}: rejected read");
-            let middle_out = horizon_snow_pile_cells_gated(
+            let middle_out = velors_snow_pile_cells_gated(
                 (32, 64, -16),
                 SnowPileGate::Village { in_village: true },
                 &mut rng, path_occupied,
@@ -9154,7 +9154,7 @@ mod snow_pile_gate_error_tests {
             assert!(middle_out.placed
                     && middle_out.cells.is_empty(),
                     "seed {seed}: placed discriminated                      the empty arm: {middle_out:?}");
-            let third_out = horizon_snow_pile_cells_gated(
+            let third_out = velors_snow_pile_cells_gated(
                 (-32, 64, 16),
                 SnowPileGate::Village { in_village: true },
                 &mut rng, grass_path_below,
@@ -9220,7 +9220,7 @@ mod snow_pile_gate_error_tests {
         fn path_occupied(
             _: i32, y: i32, _: i32,
         ) -> Option<&'static str> {
-            // Both pile layers occupied: Horizon's
+            // Both pile layers occupied: Velors's
             // box spans origin..=origin + 1, so
             // stone at y == 64 alone is sturdy
             // support for upper-layer snow at 65,
@@ -9253,20 +9253,20 @@ mod snow_pile_gate_error_tests {
         for i in 0..64i64 {
             let seed = i.wrapping_mul(2_654_435_761);
             let mut oracle = LegacyRandom::new(seed);
-            let first = horizon_snow_pile_cells(
+            let first = velors_snow_pile_cells(
                 (0, 64, 0), &mut oracle, path_below,
             )
             .unwrap();
-            let refused = horizon_snow_pile_cells(
+            let refused = velors_snow_pile_cells(
                 (16, MIN_Y + 4, 0), &mut oracle,
                 low_path_below,
             )
             .unwrap();
-            let occupied = horizon_snow_pile_cells(
+            let occupied = velors_snow_pile_cells(
                 (32, 64, -16), &mut oracle, path_occupied,
             )
             .unwrap();
-            let third = horizon_snow_pile_cells(
+            let third = velors_snow_pile_cells(
                 (-32, 64, 16), &mut oracle,
                 grass_path_below,
             )
@@ -9281,7 +9281,7 @@ mod snow_pile_gate_error_tests {
                      {occupied:?}");
 
             let mut rng = LegacyRandom::new(seed);
-            let first_out = horizon_snow_pile_cells_gated(
+            let first_out = velors_snow_pile_cells_gated(
                 (0, 64, 0), village, &mut rng, path_below,
             )
             .unwrap()
@@ -9294,7 +9294,7 @@ mod snow_pile_gate_error_tests {
             // the refused equality below proves
             // zero draws.
             let reads = Cell::new(0usize);
-            let rejected = horizon_snow_pile_cells_gated(
+            let rejected = velors_snow_pile_cells_gated(
                 (16, 64, 0),
                 SnowPileGate::Village {
                     in_village: false },
@@ -9319,7 +9319,7 @@ mod snow_pile_gate_error_tests {
             // false is not a gate rejection.
             let before = rng.clone().next_long();
             let refused_out =
-                horizon_snow_pile_cells_gated(
+                velors_snow_pile_cells_gated(
                     (16, MIN_Y + 4, 0), village, &mut rng,
                     low_path_below,
                 )
@@ -9338,7 +9338,7 @@ mod snow_pile_gate_error_tests {
             // empty arm, discriminated from the
             // refused one only by `placed`.
             let occupied_out =
-                horizon_snow_pile_cells_gated(
+                velors_snow_pile_cells_gated(
                     (32, 64, -16), village, &mut rng,
                     path_occupied,
                 )
@@ -9350,7 +9350,7 @@ mod snow_pile_gate_error_tests {
                     && occupied_out.cells.is_empty(),
                     "seed {seed}: occupied arm \
                      {occupied_out:?}");
-            let third_out = horizon_snow_pile_cells_gated(
+            let third_out = velors_snow_pile_cells_gated(
                 (-32, 64, 16), village, &mut rng,
                 grass_path_below,
             )
@@ -9407,7 +9407,7 @@ mod snow_pile_gate_error_tests {
             seed: i64,
         ) {
             let reads = Cell::new(0usize);
-            let out = horizon_snow_pile_cells_gated(
+            let out = velors_snow_pile_cells_gated(
                 origin, gate, rng,
                 |_, _, _| {
                     reads.set(reads.get() + 1);
@@ -9430,11 +9430,11 @@ mod snow_pile_gate_error_tests {
         for i in 0..64i64 {
             let seed = i.wrapping_mul(2_654_435_761);
             let mut oracle = LegacyRandom::new(seed);
-            let first = horizon_snow_pile_cells(
+            let first = velors_snow_pile_cells(
                 (0, 64, 0), &mut oracle, stone_below,
             )
             .unwrap();
-            let second = horizon_snow_pile_cells(
+            let second = velors_snow_pile_cells(
                 (32, 64, -16), &mut oracle, stone_below,
             )
             .unwrap();
@@ -9450,7 +9450,7 @@ mod snow_pile_gate_error_tests {
                 LegacyRandom::new(seed).next_long(),
                 "seed {seed}: leading rejection drew RNG"
             );
-            let out = horizon_snow_pile_cells_gated(
+            let out = velors_snow_pile_cells_gated(
                 (0, 64, 0),
                 SnowPileGate::Village { in_village: true },
                 &mut rng, stone_below,
@@ -9458,7 +9458,7 @@ mod snow_pile_gate_error_tests {
             .unwrap();
             assert_eq!(out, Some(first),
                        "seed {seed}: first village pile");
-            let out = horizon_snow_pile_cells_gated(
+            let out = velors_snow_pile_cells_gated(
                 (32, 64, -16),
                 SnowPileGate::Village { in_village: true },
                 &mut rng, stone_below,
@@ -9522,14 +9522,14 @@ mod snow_pile_gate_error_tests {
                 };
                 let mut expect_rng =
                     LegacyRandom::new(seed);
-                let expect = horizon_snow_pile_cells(
+                let expect = velors_snow_pile_cells(
                     (0, 64, 0), &mut expect_rng,
                     reader,
                 )
                 .unwrap();
                 let mut rng = LegacyRandom::new(seed);
                 let out =
-                    horizon_snow_pile_cells_gated(
+                    velors_snow_pile_cells_gated(
                         (0, 64, 0), gate, &mut rng,
                         reader,
                     )
@@ -9575,7 +9575,7 @@ mod snow_pile_gate_error_tests {
                 };
                 let mut expect_rng =
                     LegacyRandom::new(seed);
-                let expect = horizon_snow_pile_cells(
+                let expect = velors_snow_pile_cells(
                     (0, 64, 0), &mut expect_rng,
                     reader,
                 )
@@ -9585,7 +9585,7 @@ mod snow_pile_gate_error_tests {
                          invented support {expect:?}");
                 let mut rng = LegacyRandom::new(seed);
                 let out =
-                    horizon_snow_pile_cells_gated(
+                    velors_snow_pile_cells_gated(
                         (0, 64, 0), gate, &mut rng,
                         reader,
                     )
@@ -9614,7 +9614,7 @@ mod snow_pile_gate_error_tests {
                     }
                 };
                 let out =
-                    horizon_snow_pile_cells_gated(
+                    velors_snow_pile_cells_gated(
                         (0, 64, 0), gate,
                         &mut LegacyRandom::new(seed),
                         occupied,
@@ -9640,12 +9640,12 @@ mod snow_pile_gate_error_tests {
                 }
             };
             let mut expect_rng = LegacyRandom::new(seed);
-            let expect = horizon_snow_pile_cells(
+            let expect = velors_snow_pile_cells(
                 (0, 64, 0), &mut expect_rng, reader,
             )
             .unwrap();
             let mut rng = LegacyRandom::new(seed);
-            let out = horizon_snow_pile_cells_gated(
+            let out = velors_snow_pile_cells_gated(
                 (0, 64, 0), gate, &mut rng, reader,
             )
             .unwrap()
@@ -9728,12 +9728,12 @@ mod snow_pile_gate_error_tests {
         for i in 0..128i64 {
             let seed = i.wrapping_mul(2_654_435_761);
             let mut expect_rng = LegacyRandom::new(seed);
-            let expect = horizon_snow_pile_cells(
+            let expect = velors_snow_pile_cells(
                 (0, 64, 0), &mut expect_rng, terrain,
             )
             .unwrap();
             let mut rng = LegacyRandom::new(seed);
-            let out = horizon_snow_pile_cells_gated(
+            let out = velors_snow_pile_cells_gated(
                 (0, 64, 0), gate, &mut rng, terrain,
             )
             .unwrap()
@@ -9844,12 +9844,12 @@ mod snow_pile_gate_error_tests {
         for i in 0..512i64 {
             let seed = i.wrapping_mul(2_654_435_761);
             let mut expect_rng = LegacyRandom::new(seed);
-            let expect = horizon_snow_pile_cells(
+            let expect = velors_snow_pile_cells(
                 (0, 64, 0), &mut expect_rng, mixed,
             )
             .unwrap();
             let mut rng = LegacyRandom::new(seed);
-            let out = horizon_snow_pile_cells_gated(
+            let out = velors_snow_pile_cells_gated(
                 (0, 64, 0), gate, &mut rng, mixed,
             )
             .unwrap()
@@ -9962,14 +9962,14 @@ mod snow_pile_gate_error_tests {
                 };
                 let mut expect_rng =
                     LegacyRandom::new(seed);
-                let expect = horizon_snow_pile_cells(
+                let expect = velors_snow_pile_cells(
                     (0, 64, 0), &mut expect_rng,
                     reader,
                 )
                 .unwrap();
                 let mut rng = LegacyRandom::new(seed);
                 let out =
-                    horizon_snow_pile_cells_gated(
+                    velors_snow_pile_cells_gated(
                         (0, 64, 0), gate, &mut rng,
                         reader,
                     )
@@ -10023,7 +10023,7 @@ mod snow_pile_gate_error_tests {
                 };
                 let mut expect_rng =
                     LegacyRandom::new(seed);
-                let expect = horizon_snow_pile_cells(
+                let expect = velors_snow_pile_cells(
                     (0, 64, 0), &mut expect_rng,
                     reader,
                 )
@@ -10033,7 +10033,7 @@ mod snow_pile_gate_error_tests {
                          invented support {expect:?}");
                 let mut rng = LegacyRandom::new(seed);
                 let out =
-                    horizon_snow_pile_cells_gated(
+                    velors_snow_pile_cells_gated(
                         (0, 64, 0), gate, &mut rng,
                         reader,
                     )
@@ -10062,7 +10062,7 @@ mod snow_pile_gate_error_tests {
                     }
                 };
                 let out =
-                    horizon_snow_pile_cells_gated(
+                    velors_snow_pile_cells_gated(
                         (0, 64, 0), gate,
                         &mut LegacyRandom::new(seed),
                         occupied,
@@ -10127,14 +10127,14 @@ mod snow_pile_gate_error_tests {
                 };
                 let mut expect_rng =
                     LegacyRandom::new(seed);
-                let expect = horizon_snow_pile_cells(
+                let expect = velors_snow_pile_cells(
                     (0, 64, 0), &mut expect_rng,
                     reader,
                 )
                 .unwrap();
                 let mut rng = LegacyRandom::new(seed);
                 let out =
-                    horizon_snow_pile_cells_gated(
+                    velors_snow_pile_cells_gated(
                         (0, 64, 0), gate, &mut rng,
                         reader,
                     )
@@ -10192,7 +10192,7 @@ mod snow_pile_gate_error_tests {
                 };
                 let mut expect_rng =
                     LegacyRandom::new(seed);
-                let expect = horizon_snow_pile_cells(
+                let expect = velors_snow_pile_cells(
                     (0, 64, 0), &mut expect_rng,
                     reader,
                 )
@@ -10202,7 +10202,7 @@ mod snow_pile_gate_error_tests {
                          invented support {expect:?}");
                 let mut rng = LegacyRandom::new(seed);
                 let out =
-                    horizon_snow_pile_cells_gated(
+                    velors_snow_pile_cells_gated(
                         (0, 64, 0), gate, &mut rng,
                         reader,
                     )
@@ -10231,7 +10231,7 @@ mod snow_pile_gate_error_tests {
                     }
                 };
                 let out =
-                    horizon_snow_pile_cells_gated(
+                    velors_snow_pile_cells_gated(
                         (0, 64, 0), gate,
                         &mut LegacyRandom::new(seed),
                         occupied,
@@ -11013,7 +11013,7 @@ pub(crate) fn pile_border_spill_report(
 
 /// True for every air spelling a pile reader may
 /// answer: short or `minecraft:`-prefixed
-/// air/cave_air/void_air (Horizon's air set).
+/// air/cave_air/void_air (Velors's air set).
 fn pile_is_air_name(name: &str) -> bool {
     matches!(
         name.strip_prefix("minecraft:").unwrap_or(name),
@@ -11052,11 +11052,11 @@ mod tests {
     #[test]
     fn melon_pile_two_layers_within_radius() {
         let mut rng = LegacyRandom::new(42);
-        let out = horizon_melon_pile_cells((0, 64, 0), &mut rng, flat)
+        let out = velors_melon_pile_cells((0, 64, 0), &mut rng, flat)
             .expect("melon pile decodes");
         assert!(out.placed);
         assert!(!out.cells.is_empty(), "pile placed no melons");
-        // Horizon box: radii
+        // Velors box: radii
         // BLOCK_PILE_RADIUS_MIN..=BLOCK_PILE_RADIUS_MAX,
         // layers origin..=origin+1.
         for cell in &out.cells {
@@ -11112,9 +11112,9 @@ mod tests {
         fn run(
             origin: (i32, i32, i32),
             seed: i64,
-        ) -> (HorizonFeatureOutcome, i64) {
+        ) -> (VelorsFeatureOutcome, i64) {
             let mut rng = LegacyRandom::new(seed);
-            let out = horizon_melon_pile_cells(
+            let out = velors_melon_pile_cells(
                 origin,
                 &mut rng,
                 |_, y, _| {
@@ -11129,7 +11129,7 @@ mod tests {
             (out, rng.next_long())
         }
         fn relative(
-            out: &HorizonFeatureOutcome,
+            out: &VelorsFeatureOutcome,
             origin: (i32, i32, i32),
         ) -> Vec<((i32, i32, i32), &'static str,
                    Vec<(&'static str, &'static str)>)> {
@@ -11205,7 +11205,7 @@ mod tests {
 
     #[test]
     fn melon_pile_radius_bounds_rx_rz_2_to_3() {
-        // Constant pins: Horizon draws
+        // Constant pins: Velors draws
         // rx = 2 + next_int_bound(2), then rz the
         // same (vendored block_pile.rs place), so
         // each radius is 2..=3 independently. The
@@ -11257,7 +11257,7 @@ mod tests {
         // all four (rx, rz) combinations and
         // every signed maximum offset, with the
         // exact counts pinned below (simulating
-        // the LCG + Horizon walk; the same
+        // the LCG + Velors walk; the same
         // simulation reproduces the offset-16
         // seed-5596 cells and stream exactly).
         // Exact combo counts also catch swapped
@@ -11297,7 +11297,7 @@ mod tests {
                      ..=BLOCK_PILE_RADIUS_MAX)
                         .contains(&rz));
             *combos.entry((rx, rz)).or_insert(0) += 1;
-            let out = horizon_melon_pile_cells(
+            let out = velors_melon_pile_cells(
                 (0, 64, 0),
                 &mut LegacyRandom::new(seed),
                 flat,
@@ -11307,7 +11307,7 @@ mod tests {
             // bound below without testing it.
             assert!(out.placed && !out.cells.is_empty(),
                     "seed {seed} rx {rx} rz {rz}: {out:?}");
-            // Visited-box volume: Horizon visits
+            // Visited-box volume: Velors visits
             // (2rx+1) x 2 x (2rz+1) candidates once
             // each, so the pile can stamp at most
             // that many cells and never the same
@@ -11392,7 +11392,7 @@ mod tests {
         assert_eq!(reach_z, [32, 29],
                    "signed max z reach drifted");
         // Exact per-combo signed-edge counts
-        // (same LCG + Horizon-walk simulation,
+        // (same LCG + Velors-walk simulation,
         // validated against the combo and global
         // reach counts above): every combo
         // reaches both signed edges of BOTH its
@@ -11418,14 +11418,14 @@ mod tests {
         // that placed the same cells but drew extra
         // RNG would shift every later feature.
         let mut a_rng = LegacyRandom::new(7);
-        let a = horizon_melon_pile_cells(
+        let a = velors_melon_pile_cells(
             (10, 64, -5),
             &mut a_rng,
             flat,
         )
         .unwrap();
         let mut b_rng = LegacyRandom::new(7);
-        let b = horizon_melon_pile_cells(
+        let b = velors_melon_pile_cells(
             (10, 64, -5),
             &mut b_rng,
             flat,
@@ -11438,7 +11438,7 @@ mod tests {
     #[test]
     fn no_support_no_cells() {
         // Air everywhere: support check refuses every cell
-        // (Horizon still reports placed=true). The
+        // (Velors still reports placed=true). The
         // refusal must not short-circuit the pile
         // draws: rx/rz and the per-cell distance
         // floats are consumed exactly as on flat
@@ -11447,7 +11447,7 @@ mod tests {
         // so the next feature sees the same stream
         // whether or not this pile stamped.
         let mut rng = LegacyRandom::new(42);
-        let out = horizon_melon_pile_cells(
+        let out = velors_melon_pile_cells(
             (0, 64, 0),
             &mut rng,
             |_, _, _| None,
@@ -11456,7 +11456,7 @@ mod tests {
         assert!(out.placed);
         assert!(out.cells.is_empty(), "{:?}", out.cells);
         let mut flat_rng = LegacyRandom::new(42);
-        let flat_out = horizon_melon_pile_cells(
+        let flat_out = velors_melon_pile_cells(
             (0, 64, 0),
             &mut flat_rng,
             flat,
@@ -11471,13 +11471,13 @@ mod tests {
     fn occupied_cells_not_replaced() {
         // Solid stone through both layers: air check
         // refuses every candidate. As with no
-        // support, Horizon still reports placed=true
+        // support, Velors still reports placed=true
         // and consumes the full pile stream (the
         // non-air early return in try_place draws
         // nothing extra), identical to the same
         // pile on flat ground.
         let mut rng = LegacyRandom::new(42);
-        let out = horizon_hay_pile_cells(
+        let out = velors_hay_pile_cells(
             (0, 64, 0),
             &mut rng,
             |_, y, _| {
@@ -11492,7 +11492,7 @@ mod tests {
         assert!(out.placed);
         assert!(out.cells.is_empty(), "{:?}", out.cells);
         let mut flat_rng = LegacyRandom::new(42);
-        let flat_out = horizon_hay_pile_cells(
+        let flat_out = velors_hay_pile_cells(
             (0, 64, 0),
             &mut flat_rng,
             flat,
@@ -11505,7 +11505,7 @@ mod tests {
 
     #[test]
     fn hay_pile_axis_y() {
-        let out = horizon_hay_pile_cells(
+        let out = velors_hay_pile_cells(
             (0, 64, 0),
             &mut LegacyRandom::new(42),
             flat,
@@ -11523,10 +11523,10 @@ mod tests {
 
     #[test]
     fn below_min_y_plus_five_refused_without_rng() {
-        // Horizon returns Ok(false) before drawing when
+        // Velors returns Ok(false) before drawing when
         // origin.y < min_y + 5; the stream must be intact.
         let mut rng = LegacyRandom::new(99);
-        let out = horizon_block_pile_cells_in(
+        let out = velors_block_pile_cells_in(
             "melon",
             (0, MIN_Y + 4, 0),
             &mut rng,
@@ -11557,7 +11557,7 @@ mod tests {
         // before any draw. A <= gate, or one
         // hardcoded to MIN_Y, fails one arm.
         let mut rng = LegacyRandom::new(42);
-        let out = horizon_block_pile_cells_in(
+        let out = velors_block_pile_cells_in(
             "melon",
             (0, 64, 0),
             &mut rng,
@@ -11576,7 +11576,7 @@ mod tests {
                     "{cell:?}");
         }
         let mut rng = LegacyRandom::new(42);
-        let out = horizon_block_pile_cells_in(
+        let out = velors_block_pile_cells_in(
             "melon",
             (0, 64, 0),
             &mut rng,
@@ -11601,7 +11601,7 @@ mod tests {
         let mut rng = LegacyRandom::new(99);
         assert!(block_pile_feature_json("melon\"}").is_err());
         assert!(block_pile_feature_json("").is_err());
-        assert!(horizon_block_pile_cells(
+        assert!(velors_block_pile_cells(
             "Minecraft:Melon",
             (0, 64, 0),
             &mut rng,
@@ -11616,7 +11616,7 @@ mod tests {
 
     #[test]
     fn dirt_path_support_is_coin_flip_subset() {
-        // Dirt-path support: Horizon flips next_boolean
+        // Dirt-path support: Velors flips next_boolean
         // per candidate instead of the sturdy check.
         // Box bounds alone would also pass if dirt_path
         // were misread as never-sturdy (zero cells) or
@@ -11630,7 +11630,7 @@ mod tests {
         let (mut dirt_lower, mut grass_lower) = (0usize, 0usize);
         for i in 0..128i64 {
             let seed = i.wrapping_mul(2_654_435_761);
-            let out = horizon_melon_pile_cells(
+            let out = velors_melon_pile_cells(
                 (0, 64, 0),
                 &mut LegacyRandom::new(seed),
                 |_, y, _| {
@@ -11664,7 +11664,7 @@ mod tests {
                     );
                 }
             }
-            let grass = horizon_melon_pile_cells(
+            let grass = velors_melon_pile_cells(
                 (0, 64, 0),
                 &mut LegacyRandom::new(seed),
                 flat,
@@ -11703,7 +11703,7 @@ mod tests {
             (0usize, 0usize);
         for i in 0..128i64 {
             let seed = i.wrapping_mul(2_654_435_761);
-            let out = horizon_melon_pile_cells(
+            let out = velors_melon_pile_cells(
                 (0, 64, 0),
                 &mut LegacyRandom::new(seed),
                 |_, y, _| match y {
@@ -11721,7 +11721,7 @@ mod tests {
                 out.cells
             );
             dirt_upper += out.cells.len();
-            let control = horizon_melon_pile_cells(
+            let control = velors_melon_pile_cells(
                 (0, 64, 0),
                 &mut LegacyRandom::new(seed),
                 |_, y, _| match y {
@@ -11751,7 +11751,7 @@ mod tests {
         // stream for the same seed, not just a
         // similar count.
         let mut a_rng = LegacyRandom::new(42);
-        let a = horizon_melon_pile_cells(
+        let a = velors_melon_pile_cells(
             (0, 64, 0), &mut a_rng,
             |_, y, _| match y {
                 ..=63 => Some("grass_block"),
@@ -11760,7 +11760,7 @@ mod tests {
             },
         ).unwrap();
         let mut b_rng = LegacyRandom::new(42);
-        let b = horizon_melon_pile_cells(
+        let b = velors_melon_pile_cells(
             (0, 64, 0), &mut b_rng,
             |_, y, _| match y {
                 ..=63 => Some("grass_block"),
@@ -11794,7 +11794,7 @@ mod tests {
     #[test]
     fn inverted_bounds_and_unknown_name_no_rng() {
         let mut rng = LegacyRandom::new(99);
-        assert!(horizon_block_pile_cells_in(
+        assert!(velors_block_pile_cells_in(
             "melon",
             (0, 64, 0),
             &mut rng,
@@ -11807,7 +11807,7 @@ mod tests {
         .is_err());
         // Palette has no such block: decode error, and
         // decode runs before place, so no stream draw.
-        assert!(horizon_block_pile_cells(
+        assert!(velors_block_pile_cells(
             "no_such_block",
             (0, 64, 0),
             &mut rng,
@@ -11823,7 +11823,7 @@ mod tests {
     #[test]
     fn min_y_plus_five_boundary_and_final_unique() {
         // Exactly min_y + 5 is NOT refused (strict <).
-        let out = horizon_block_pile_cells_in(
+        let out = velors_block_pile_cells_in(
             "melon",
             (0, MIN_Y + 5, 0),
             &mut LegacyRandom::new(42),
@@ -11836,7 +11836,7 @@ mod tests {
         .unwrap();
         assert!(out.placed);
         // final_cells: one cell per position, sorted.
-        let out = horizon_melon_pile_cells(
+        let out = velors_melon_pile_cells(
             (0, 64, 0),
             &mut LegacyRandom::new(42),
             flat,
@@ -11860,7 +11860,7 @@ mod tests {
     fn hay_pile_two_layers_upper_on_lower() {
         // Hay contract: like melon, both layers, upper
         // bale only stands on a lower bale, all axis=y.
-        let out = horizon_hay_pile_cells(
+        let out = velors_hay_pile_cells(
             (0, 64, 0),
             &mut LegacyRandom::new(42),
             flat,
@@ -11903,7 +11903,7 @@ mod tests {
         // Snow contract: palette snow_layer default is
         // layers=1; placed snow is non-sturdy, so the
         // upper layer never stands — origin layer only.
-        let out = horizon_snow_pile_cells(
+        let out = velors_snow_pile_cells(
             (0, 64, 0),
             &mut LegacyRandom::new(42),
             flat,
@@ -11937,13 +11937,13 @@ mod tests {
 
     #[test]
     fn snow_pile_deterministic_and_no_replace() {
-        let a = horizon_snow_pile_cells(
+        let a = velors_snow_pile_cells(
             (3, 64, -2),
             &mut LegacyRandom::new(7),
             flat,
         )
         .unwrap();
-        let b = horizon_snow_pile_cells(
+        let b = velors_snow_pile_cells(
             (3, 64, -2),
             &mut LegacyRandom::new(7),
             flat,
@@ -11953,7 +11953,7 @@ mod tests {
         // Pre-existing snow in the origin layer is not
         // air, so nothing is placed or thickened; the
         // layer above stands on non-sturdy snow: empty.
-        let out = horizon_snow_pile_cells(
+        let out = velors_snow_pile_cells(
             (0, 64, 0),
             &mut LegacyRandom::new(42),
             |_, y, _| match y {
@@ -12006,7 +12006,7 @@ mod tests {
             let reads = std::cell::Cell::new(0usize);
             let mut rng = LegacyRandom::new(42);
             assert_eq!(
-                horizon_snow_pile_cells_gated(
+                velors_snow_pile_cells_gated(
                     (0, 64, 0), gate, &mut rng,
                     |x, y, z| {
                         reads.set(reads.get() + 1);
@@ -12031,7 +12031,7 @@ mod tests {
         // pile body, state or layering, so the
         // deviation cannot hide in the cells.
         let mut expect_rng = LegacyRandom::new(42);
-        let expect = horizon_snow_pile_cells(
+        let expect = velors_snow_pile_cells(
             (0, 64, 0), &mut expect_rng, flat)
             .unwrap();
         assert!(!expect.cells.is_empty());
@@ -12041,7 +12041,7 @@ mod tests {
                 column_in_snow_biomes: true },
         ] {
             let mut rng = LegacyRandom::new(42);
-            let out = horizon_snow_pile_cells_gated(
+            let out = velors_snow_pile_cells_gated(
                 (0, 64, 0), gate, &mut rng, flat)
                 .unwrap()
                 .expect("accepted gate must attempt");
@@ -12066,7 +12066,7 @@ mod tests {
         // snow_layer. If features.rs gains a snow alias,
         // this test failing is the signal to revisit.
         let mut rng = LegacyRandom::new(99);
-        assert!(horizon_block_pile_cells(
+        assert!(velors_block_pile_cells(
             "snow",
             (0, 64, 0),
             &mut rng,
@@ -12163,7 +12163,7 @@ mod tests {
         // End-to-end contract: every generated hay/snow
         // cell maps through bedrock_pile_cell to a valid
         // Bedrock id+states with no Java state names.
-        let hay = horizon_hay_pile_cells(
+        let hay = velors_hay_pile_cells(
             (0, 64, 0), &mut LegacyRandom::new(123), flat,
         ).unwrap();
         assert!(!hay.cells.is_empty());
@@ -12175,7 +12175,7 @@ mod tests {
             assert_eq!(states,
                 vec![("pillar_axis".into(), "y".into())]);
         }
-        let snow = horizon_snow_pile_cells(
+        let snow = velors_snow_pile_cells(
             (0, 64, 0), &mut LegacyRandom::new(123), flat,
         ).unwrap();
         assert!(!snow.cells.is_empty());
@@ -12197,18 +12197,18 @@ mod tests {
         // preset == shared generic body at its state
         // (cells, placed, stream) so they never drift.
         for (state, preset) in [
-            ("melon", horizon_melon_pile_cells as
+            ("melon", velors_melon_pile_cells as
                 fn((i32, i32, i32), &mut LegacyRandom,
                    fn(i32, i32, i32) -> Option<&'static str>)
-                -> Result<HorizonFeatureOutcome, String>),
-            ("hay_block", horizon_hay_pile_cells),
-            ("snow_layer", horizon_snow_pile_cells),
+                -> Result<VelorsFeatureOutcome, String>),
+            ("hay_block", velors_hay_pile_cells),
+            ("snow_layer", velors_snow_pile_cells),
         ] {
             let mut a_rng = LegacyRandom::new(42);
             let a = preset((0, 64, 0), &mut a_rng, flat)
                 .unwrap();
             let mut b_rng = LegacyRandom::new(42);
-            let b = horizon_block_pile_cells(
+            let b = velors_block_pile_cells(
                 state, (0, 64, 0), &mut b_rng, flat)
                 .unwrap();
             assert_eq!(a.placed, b.placed, "{state}");
@@ -12275,18 +12275,18 @@ mod tests {
 
     #[test]
     fn air_variants_and_prefixed_support_equal_flat() {
-        // Horizon air set is air/cave_air/void_air and
+        // Velors air set is air/cave_air/void_air and
         // the reader strips `minecraft:` (features.rs
         // veg_state_id): same seed must give the exact
         // flat-ground cells and stream, not just a
         // similar pile.
         let mut want_rng = LegacyRandom::new(42);
-        let want = horizon_melon_pile_cells(
+        let want = velors_melon_pile_cells(
             (0, 64, 0), &mut want_rng, flat).unwrap();
         assert!(!want.cells.is_empty());
         for air in ["cave_air", "void_air"] {
             let mut rng = LegacyRandom::new(42);
-            let out = horizon_melon_pile_cells(
+            let out = velors_melon_pile_cells(
                 (0, 64, 0), &mut rng,
                 |_, y, _| match y {
                     ..=63 => Some("grass_block"),
@@ -12301,11 +12301,11 @@ mod tests {
             // consumed identically, compare fresh pairs
             // next iteration via want_rng clone state.
             want_rng = LegacyRandom::new(42);
-            let _ = horizon_melon_pile_cells(
+            let _ = velors_melon_pile_cells(
                 (0, 64, 0), &mut want_rng, flat).unwrap();
         }
         let mut rng = LegacyRandom::new(42);
-        let out = horizon_melon_pile_cells(
+        let out = velors_melon_pile_cells(
             (0, 64, 0), &mut rng,
             |_, y, _| {
                 if y <= 63 {
@@ -12331,7 +12331,7 @@ mod tests {
         for support in
             ["water", "short_grass", "snow_layer"]
         {
-            let out = horizon_melon_pile_cells(
+            let out = velors_melon_pile_cells(
                 (0, 64, 0),
                 &mut LegacyRandom::new(42),
                 |_, y, _| match y {
@@ -12383,7 +12383,7 @@ mod tests {
             "white_banner", "white_bed", "oak_sign",
             "wall_torch", "small_amethyst_bud",
         ] {
-            let out = horizon_melon_pile_cells(
+            let out = velors_melon_pile_cells(
                 (0, 64, 0),
                 &mut LegacyRandom::new(42),
                 |_, y, _| match y {
@@ -12398,7 +12398,7 @@ mod tests {
             // Candidate layer occupied by the same
             // non-sturdy block over sturdy ground:
             // nothing places through it either.
-            let out = horizon_melon_pile_cells(
+            let out = velors_melon_pile_cells(
                 (0, 64, 0),
                 &mut LegacyRandom::new(42),
                 |_, y, _| match y {
@@ -12416,12 +12416,12 @@ mod tests {
         // support is pinned in
         // `sturdy_classification_tests` below.
         let mut want_rng = LegacyRandom::new(42);
-        let want = horizon_melon_pile_cells(
+        let want = velors_melon_pile_cells(
             (0, 64, 0), &mut want_rng, flat).unwrap();
         assert!(!want.cells.is_empty());
         for support in ["grass_block"] {
             let mut rng = LegacyRandom::new(42);
-            let out = horizon_melon_pile_cells(
+            let out = velors_melon_pile_cells(
                 (0, 64, 0), &mut rng,
                 |_, y, _| {
                     if y <= 63 { Some(support) }
@@ -12432,13 +12432,13 @@ mod tests {
             assert_eq!(rng.next_long(), want_rng.next_long(),
                        "{support} stream");
             want_rng = LegacyRandom::new(42);
-            let _ = horizon_melon_pile_cells(
+            let _ = velors_melon_pile_cells(
                 (0, 64, 0), &mut want_rng, flat).unwrap();
         }
         // Leaves are the adapter's own exclusion:
         // palette oak_leaves support refuses, like
         // the remapped plain Bedrock spellings.
-        let out = horizon_melon_pile_cells(
+        let out = velors_melon_pile_cells(
             (0, 64, 0),
             &mut LegacyRandom::new(42),
             |_, y, _| match y {
@@ -12453,7 +12453,7 @@ mod tests {
         // not sturdy, not refused (exact cells and
         // stream, not just a subset).
         let mut a_rng = LegacyRandom::new(42);
-        let a = horizon_melon_pile_cells(
+        let a = velors_melon_pile_cells(
             (0, 64, 0), &mut a_rng,
             |_, y, _| {
                 if y <= 63 { Some("dirt_path") }
@@ -12461,7 +12461,7 @@ mod tests {
             },
         ).unwrap();
         let mut b_rng = LegacyRandom::new(42);
-        let b = horizon_melon_pile_cells(
+        let b = velors_melon_pile_cells(
             (0, 64, 0), &mut b_rng,
             |_, y, _| {
                 if y <= 63 { Some("grass_path") }
@@ -12483,7 +12483,7 @@ mod tests {
         // that layer but still supports the upper
         // one (no lower cell may stamp through it).
         for stem in ["melon_stem", "minecraft:melon_stem"] {
-            let out = horizon_melon_pile_cells(
+            let out = velors_melon_pile_cells(
                 (0, 64, 0),
                 &mut LegacyRandom::new(42),
                 |_, y, _| match y {
@@ -12495,7 +12495,7 @@ mod tests {
             assert!(out.placed, "{stem}");
             assert!(out.cells.is_empty(),
                     "{stem} support: {:?}", out.cells);
-            let out = horizon_melon_pile_cells(
+            let out = velors_melon_pile_cells(
                 (0, 64, 0),
                 &mut LegacyRandom::new(42),
                 |_, y, _| match y {
@@ -12511,7 +12511,7 @@ mod tests {
             ["melon", "melon_block", "minecraft:melon_block"]
         {
             let mut rng = LegacyRandom::new(42);
-            let out = horizon_melon_pile_cells(
+            let out = velors_melon_pile_cells(
                 (0, 64, 0), &mut rng,
                 |_, y, _| {
                     if y <= 63 { Some(fruit) } else { None }
@@ -12520,11 +12520,11 @@ mod tests {
             assert_eq!(out.cells, want.cells,
                        "{fruit} sturdy support");
             let mut flat_rng = LegacyRandom::new(42);
-            let _ = horizon_melon_pile_cells(
+            let _ = velors_melon_pile_cells(
                 (0, 64, 0), &mut flat_rng, flat).unwrap();
             assert_eq!(rng.next_long(), flat_rng.next_long(),
                        "{fruit} stream");
-            let out = horizon_melon_pile_cells(
+            let out = velors_melon_pile_cells(
                 (0, 64, 0),
                 &mut LegacyRandom::new(42),
                 |_, y, _| match y {
@@ -12547,7 +12547,7 @@ mod tests {
         // cells only on a lower melon.
         let mut total = 0usize;
         for seed in 0..16 {
-            let out = horizon_melon_pile_cells(
+            let out = velors_melon_pile_cells(
                 (0, 64, 0),
                 &mut LegacyRandom::new(seed),
                 |x, y, _| {
@@ -12583,7 +12583,7 @@ mod tests {
         // palette blocks, decode-error before draws.
         let mut rng = LegacyRandom::new(99);
         for state in ["melon_block", "grass_path", "a/b"] {
-            assert!(horizon_block_pile_cells(
+            assert!(velors_block_pile_cells(
                 state, (0, 64, 0), &mut rng, flat)
                 .is_err(), "{state}");
         }
@@ -12707,7 +12707,7 @@ mod tests {
         // i32-edge origin: dispatcher margin rejects
         // before placement, stream intact.
         let mut rng = LegacyRandom::new(99);
-        assert!(horizon_melon_pile_cells(
+        assert!(velors_melon_pile_cells(
             (i32::MAX, 64, 0), &mut rng, flat).is_err());
         assert_eq!(
             rng.next_long(),

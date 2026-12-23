@@ -1,6 +1,6 @@
 //! Lane X performance benchmark: chunk / tick / mob.
 //! Run: cargo run --release --example perf_bench
-//! Env: PERF_LABEL=<name> (default "bedrock-horizon"),
+//! Env: PERF_LABEL=<name> (default "velors"),
 //!      PERF_ROUNDS=<n>   (default 5, best+median reported),
 //!      RAYON_NUM_THREADS=<n> (rayon pool size, recorded).
 //!
@@ -125,7 +125,7 @@ fn mob_tick_ms(count: usize, parallel: bool, rounds: usize) -> Vec<f64> {
 }
 
 fn main() {
-    let label = std::env::var("PERF_LABEL").unwrap_or_else(|_| "bedrock-horizon".into());
+    let label = std::env::var("PERF_LABEL").unwrap_or_else(|_| "velors".into());
     let rounds: usize = std::env::var("PERF_ROUNDS")
         .ok()
         .and_then(|s| s.parse().ok())

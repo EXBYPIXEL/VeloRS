@@ -45,19 +45,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "72b3254f16251a8381aa12e40e3c4d2f0199f8c6508fbecb9d91f575e0fbb8c6"
 
 [[package]]
-name = "bedrock-horizon"
-version = "0.0.0-beta"
+name = "velors"
+version = "0.8.1"
 dependencies = [
  "dashmap",
  "flate2",
  "flume",
- "horizon-client-lib",
- "horizon-command",
- "horizon-core",
- "horizon-gameplay",
- "horizon-items",
- "horizon-mod-vocab",
- "horizon-world",
+ "velors-client-lib",
+ "velors-command",
+ "velors-core",
+ "velors-gameplay",
+ "velors-items",
+ "velors-mod-vocab",
+ "velors-world",
  "libloading",
  "parking_lot",
  "rayon",
@@ -504,11 +504,11 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
 
 [[package]]
-name = "horizon-assets"
+name = "velors-assets"
 version = "0.1.0"
 dependencies = [
  "flate2",
- "horizon-core",
+ "velors-core",
  "log",
  "miniz_oxide 0.8.9",
  "png",
@@ -518,54 +518,54 @@ dependencies = [
 ]
 
 [[package]]
-name = "horizon-client-core"
+name = "velors-client-core"
 version = "0.1.0"
 dependencies = [
- "horizon-assets",
- "horizon-core",
- "horizon-world",
+ "velors-assets",
+ "velors-core",
+ "velors-world",
  "serde_json",
 ]
 
 [[package]]
-name = "horizon-client-lib"
+name = "velors-client-lib"
 version = "0.1.0"
 dependencies = [
  "flate2",
- "horizon-assets",
- "horizon-client-core",
- "horizon-command",
- "horizon-core",
- "horizon-engine-slots",
- "horizon-items",
- "horizon-mod-package",
- "horizon-mod-runtime",
- "horizon-mod-vocab",
- "horizon-protocol",
- "horizon-threads",
- "horizon-world",
+ "velors-assets",
+ "velors-client-core",
+ "velors-command",
+ "velors-core",
+ "velors-engine-slots",
+ "velors-items",
+ "velors-mod-package",
+ "velors-mod-runtime",
+ "velors-mod-vocab",
+ "velors-protocol",
+ "velors-threads",
+ "velors-world",
  "log",
  "serde",
  "serde_json",
 ]
 
 [[package]]
-name = "horizon-command"
+name = "velors-command"
 version = "0.1.0"
 dependencies = [
- "horizon-client-core",
- "horizon-core",
- "horizon-items",
- "horizon-protocol",
- "horizon-world",
+ "velors-client-core",
+ "velors-core",
+ "velors-items",
+ "velors-protocol",
+ "velors-world",
 ]
 
 [[package]]
-name = "horizon-core"
+name = "velors-core"
 version = "0.1.0"
 dependencies = [
- "horizon-core",
- "horizon-simd",
+ "velors-core",
+ "velors-simd",
  "libm",
  "rustix",
  "serde",
@@ -574,49 +574,49 @@ dependencies = [
 ]
 
 [[package]]
-name = "horizon-engine-slots"
+name = "velors-engine-slots"
 version = "0.1.0"
 dependencies = [
- "horizon-mod-vocab",
+ "velors-mod-vocab",
 ]
 
 [[package]]
-name = "horizon-gameplay"
+name = "velors-gameplay"
 version = "0.1.0"
 dependencies = [
- "horizon-assets",
- "horizon-client-core",
- "horizon-client-lib",
- "horizon-command",
- "horizon-core",
- "horizon-engine-slots",
- "horizon-items",
- "horizon-mod-package",
- "horizon-mod-runtime",
- "horizon-mod-vocab",
- "horizon-protocol",
- "horizon-threads",
- "horizon-world",
+ "velors-assets",
+ "velors-client-core",
+ "velors-client-lib",
+ "velors-command",
+ "velors-core",
+ "velors-engine-slots",
+ "velors-items",
+ "velors-mod-package",
+ "velors-mod-runtime",
+ "velors-mod-vocab",
+ "velors-protocol",
+ "velors-threads",
+ "velors-world",
  "log",
  "serde_json",
 ]
 
 [[package]]
-name = "horizon-guest-stack"
+name = "velors-guest-stack"
 version = "0.1.0"
 dependencies = [
  "libc",
 ]
 
 [[package]]
-name = "horizon-items"
+name = "velors-items"
 version = "0.1.0"
 dependencies = [
- "horizon-client-core",
- "horizon-core",
- "horizon-mod-package",
- "horizon-mod-vocab",
- "horizon-world",
+ "velors-client-core",
+ "velors-core",
+ "velors-mod-package",
+ "velors-mod-vocab",
+ "velors-world",
  "log",
  "postcard",
  "serde",
@@ -624,7 +624,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "horizon-mod-api-macros"
+name = "velors-mod-api-macros"
 version = "0.1.0"
 dependencies = [
  "proc-macro2",
@@ -633,11 +633,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "horizon-mod-package"
+name = "velors-mod-package"
 version = "0.1.0"
 dependencies = [
- "horizon-core",
- "horizon-mod-vocab",
+ "velors-core",
+ "velors-mod-vocab",
  "log",
  "semver",
  "serde",
@@ -646,42 +646,42 @@ dependencies = [
 ]
 
 [[package]]
-name = "horizon-mod-runtime"
+name = "velors-mod-runtime"
 version = "0.1.0"
 dependencies = [
- "horizon-core",
+ "velors-core",
 ]
 
 [[package]]
-name = "horizon-mod-vocab"
+name = "velors-mod-vocab"
 version = "0.1.0"
 dependencies = [
- "horizon-core",
- "horizon-mod-runtime",
- "horizon-world",
+ "velors-core",
+ "velors-mod-runtime",
+ "velors-world",
  "log",
  "serde",
  "serde_json",
 ]
 
 [[package]]
-name = "horizon-protocol"
+name = "velors-protocol"
 version = "0.1.0"
 dependencies = [
- "horizon-core",
+ "velors-core",
 ]
 
 [[package]]
-name = "horizon-simd"
+name = "velors-simd"
 version = "0.1.0"
 
 [[package]]
-name = "horizon-threads"
+name = "velors-threads"
 version = "0.1.0"
 dependencies = [
  "addr2line",
  "framehop",
- "horizon-guest-stack",
+ "velors-guest-stack",
  "libc",
  "libmimalloc-sys",
  "memmap2",
@@ -692,16 +692,16 @@ dependencies = [
 ]
 
 [[package]]
-name = "horizon-world"
+name = "velors-world"
 version = "0.1.0"
 dependencies = [
  "cap-fs-ext",
  "cap-std",
  "flate2",
- "horizon-assets",
- "horizon-core",
- "horizon-mod-api-macros",
- "horizon-threads",
+ "velors-assets",
+ "velors-core",
+ "velors-mod-api-macros",
+ "velors-threads",
  "indexmap",
  "libm",
  "log",

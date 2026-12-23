@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Copy structure template NBTs into the worldgen bundle.
 
-Consumer contract (crates/horizon-world/src/worldgen/structure.rs,
+Consumer contract (crates/velors-world/src/worldgen/structure.rs,
 TemplateStore/template_path + generator/data.rs): templates load
 lazily from <bundle>/structure/<namespace>/<path>.nbt, gzip-compressed
 NBT, keyed by template id "minecraft:village/plains/houses/..." ->

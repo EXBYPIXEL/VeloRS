@@ -1,5 +1,5 @@
-//! live48 lane: vendored Horizon `worldgen::spawn_finder`
-//! (`crates/horizon-world/src/worldgen/spawn_finder.rs`, 128
+//! live48 lane: vendored Velors `worldgen::spawn_finder`
+//! (`crates/velors-world/src/worldgen/spawn_finder.rs`, 128
 //! lines) — NoiseSpawnFinder, the column a new world's spawn
 //! search starts from.
 //!
@@ -12,7 +12,7 @@
 //! (bit-for-bit, pinned by
 //! `live_caller_satisfies_flip_contract_never_diverged`
 //! taking its Flipped arm), so fresh-world spawn centres
-//! on Horizon's NoiseSpawnFinder column instead of always
+//! on Velors's NoiseSpawnFinder column instead of always
 //! `[0, 0]`. [`VANILLA_SPAWN_TARGET`] is transcribed
 //! candidate data (provenance on the constant), not
 //! pinned 1.21.50/BDS-verified data: until a BDS spawn
@@ -40,7 +40,7 @@
 //! column's quart corner, scaled by 2048^2 plus squared
 //! distance to 0 0, so origin distance only breaks ties. It
 //! returns a column `[x, z]` only: no Y, no biome check, no
-//! safe-ground fixup. In vendored Horizon its only caller is
+//! safe-ground fixup. In vendored Velors its only caller is
 //! `OverworldGenerator::spawn_column`/`origin`
 //! (`worldgen/generator.rs:838-855,3539-3548`), which caches
 //! the result in a `OnceLock`, answers `[0, 0]` when the
@@ -64,8 +64,8 @@
 //! Why this wrapper is real: the density functions a
 //! `spawn_target` names are the climate router fields, and the
 //! live Bedrock pipeline already samples those exact fields
-//! through vendored Horizon —
-//! `crate::vanilla_noise::Climate::horizon_fields()` returns
+//! through vendored Velors —
+//! `crate::vanilla_noise::Climate::velors_fields()` returns
 //! the five `ShiftedNoiseSampler`s (temperature, vegetation,
 //! continentalness, erosion, ridges) that `Climate::sample`
 //! itself routes through, and `ShiftedNoiseSampler: Clone +
@@ -80,9 +80,9 @@
 //! fresh `SamplerContext::cached()` — which
 //! [`spawn_column`] does, matching vendored
 //! `generator.rs:849` — never a context shared with a
-//! compiled Horizon graph allocating its own ids from 0. Cache the column per seed at the
+//! compiled Velors graph allocating its own ids from 0. Cache the column per seed at the
 //! call site if `spawn_point` is ever called repeatedly
-//! (vendored Horizon `OnceLock`s it; the radial search is
+//! (vendored Velors `OnceLock`s it; the radial search is
 //! ~900 fitness samples, each one interval sample per named
 //! field).
 //!
@@ -108,7 +108,7 @@
 //! -> [`spawn_column_for_seed`] here.
 //! [`spawn_column_for_seed`] now caches its column per
 //! (seed, exact target structure) in a bounded in-module
-//! cache — vendored Horizon's `OnceLock` parity — so a
+//! cache — vendored Velors's `OnceLock` parity — so a
 //! repeated production call never re-runs the ~900-sample
 //! radial search; a respawn/new-player path must still
 //! reuse the stored world spawn, not re-derive it.
@@ -123,15 +123,15 @@
 //! helpers (`spawn_target_flip`, `vanilla_spawn_column`)
 //! and `target_point`/`origin_chunk` are test-only.
 
-use horizon_core::density::{DensitySampler, SampleError, SamplerContext};
-use horizon_world::worldgen::climate::{IndexError, Parameter};
-use horizon_world::worldgen::spawn_finder::find_spawn_position;
+use velors_core::density::{DensitySampler, SampleError, SamplerContext};
+use velors_world::worldgen::climate::{IndexError, Parameter};
+use velors_world::worldgen::spawn_finder::find_spawn_position;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use horizon_world::worldgen::spawn_finder::SpawnTargetPoint;
+use velors_world::worldgen::spawn_finder::SpawnTargetPoint;
 
 /// One climate router field a `spawn_target` interval can name,
-/// in `crate::vanilla_noise::Climate::horizon_fields` order
+/// in `crate::vanilla_noise::Climate::velors_fields` order
 /// (temperature, vegetation, continentalness, erosion,
 /// ridges — the router order minus depth, which is a Y
 /// gradient, not a noise, and is never a spawn target).
@@ -145,7 +145,7 @@ pub enum ClimateField {
 }
 
 impl ClimateField {
-    /// Index into `Climate::horizon_fields()`.
+    /// Index into `Climate::velors_fields()`.
     pub const fn index(self) -> usize {
         match self {
             Self::Temperature => 0,
@@ -315,7 +315,7 @@ fn build_points(
     points: &[&[TargetInterval]],
 ) -> Result<Vec<SpawnTargetPoint>, SpawnFinderError> {
     let climate = crate::vanilla_noise::climate_for_seed(seed);
-    let fields = climate.horizon_fields();
+    let fields = climate.velors_fields();
     points
         .iter()
         .map(|intervals| {
@@ -462,7 +462,7 @@ pub fn spawn_column_for_seed(
 /// Provenance (transcribed 2026-12-16, pass 3; this data was
 /// the blocker — it exists nowhere else in this repo, grep
 /// over `data/ datapacks/ config/ src/ crates/` finds only
-/// Horizon's decoder in `generator/noise_settings.rs:130-151`
+/// Velors's decoder in `generator/noise_settings.rs:130-151`
 /// and the caller's `None`): the vanilla overworld noise
 /// settings' `spawn_target` list as published in full at
 /// <https://datapack.wiki/wiki/worldgen/custom-worldgen>
@@ -614,12 +614,12 @@ mod tests {
     }
 
     #[test]
-    fn live_spawn_centre_is_horizon_finder_column_after_flip() {
+    fn live_spawn_centre_is_velors_finder_column_after_flip() {
         // Group E flip pin: the candidate data IS wired.
         // `biome_params::VANILLA_SPAWN_TARGET` holds exactly
         // the flipped payload, so the live centre
         // `worldgen::Gen::spawn_point` spirals from is
-        // Horizon's finder column per seed. No-target
+        // Velors's finder column per seed. No-target
         // semantics ([0, 0]) still hold for explicit
         // None/empty below. BDS/phone gate still owed
         // before claiming vanilla spawn (header).

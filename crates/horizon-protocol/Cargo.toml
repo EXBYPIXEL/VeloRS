@@ -1,9 +1,0 @@
-[package]
-name = "horizon-protocol"
-version = "0.1.0"
-edition = "2024"
-license = "LGPL-3.0-or-later"
-description = "Bedrock adaptation shim for Horizon's Java protocol crate: only the surface horizon-command and horizon-gameplay use"
-
-[dependencies]
-horizon-core = { path = "../horizon-core" }

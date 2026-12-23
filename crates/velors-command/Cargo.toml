@@ -1,0 +1,27 @@
+[package]
+name = "velors-command"
+version = "0.1.0"
+edition = "2024"
+license = "LGPL-3.0-or-later"
+description = "Commands (Brigadier): the vanilla command tree, argument types, selectors, parsing, suggestions and the network form of the tree"
+
+[features]
+# Vendored-only custom-argument surface (CustomArgument and friends,
+# ArgType::Res/ServerLootTable/Custom): public only under this
+# feature, compile-enforced out of the production build. No
+# production dependency enables it.
+test-support = []
+
+[dependencies]
+velors-client-core = { path = "../velors-client-core" }
+velors-core = { path = "../velors-core" }
+velors-items = { path = "../velors-items" }
+velors-protocol = { path = "../velors-protocol" }
+velors-world = { path = "../velors-world" }
+
+
+[dev-dependencies]
+# The Java component-codec tests drive velors-items' vendored-only
+# properties submodules, public only under this feature.
+velors-items = { path = "../velors-items", features = ["test-support"] }
+velors-core = { path = "../velors-core", features = ["test-support"] }

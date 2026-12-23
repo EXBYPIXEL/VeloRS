@@ -1,4 +1,4 @@
-//! Block-tick engine for Bedrock Horizon (Bedrock 1.21.50 /
+//! Block-tick engine for velors (Bedrock 1.21.50 /
 //! protocol 766; velors-derived core):
 //! scheduled ticks, neighbour updates, support/survival rules, random
 //! ticks (crops, saplings, leaves, ice/snow, farmland, grass, copper,
@@ -19,58 +19,58 @@
 //!
 //! Attribution: architecture (scheduled-tick queue + neighbour-update
 //! queue + random-tick sampler owned beside chunk storage, support
-//! table, fluid/fire/growth split) adapted from Horizon
-//! (horizon-rust/horizon, LGPL-3.0-or-later, same licence as velors)
-//! `crates/horizon-world/src/level/{ticks,tick,update,survive,fluids,
+//! table, fluid/fire/growth split) adapted from Velors
+//! (velors-rust/velors, LGPL-3.0-or-later, same licence as velors)
+//! `crates/velors-world/src/level/{ticks,tick,update,survive,fluids,
 //! falling,growth}.rs`; values and state names are Bedrock
 //! (`liquid_depth`, `growth`, `moisturized_amount`, `persistent_bit`,
 //! `rail_direction`, ...) and Java-only behaviour
 //! (quasi-connectivity etc.) is not ported. Pumpkin (GPL-3.0) was
 //! behaviour reference only.
 //!
-//! BH-laneM (2026-12-15): the rewrite pieces with a public Horizon
+//! BH-laneM (2026-12-15): the rewrite pieces with a public Velors
 //! counterpart now call the vendored crates directly instead of
 //! reimplementing them -- direction/position arithmetic
-//! (`horizon_core::geometry::Direction`, `position::BlockPos`),
-//! the random stream (`horizon_core::random::LegacyRandom`, the
-//! vanilla Java stream Horizon ticks with), the scheduled-tick
-//! container itself (`horizon_core::ticks::LevelTicks` /
+//! (`velors_core::geometry::Direction`, `position::BlockPos`),
+//! the random stream (`velors_core::random::LegacyRandom`, the
+//! vanilla Java stream Velors ticks with), the scheduled-tick
+//! container itself (`velors_core::ticks::LevelTicks` /
 //! `ChunkTicks`, one `LevelTicks` per dimension in
 //! [`BlockTickEngine`]: schedule, first-wins dedup, due
 //! collection and drain order all flow through it; the old
 //! local `BinaryHeap` + dedup set are deleted), and fluid
 //! state/height
-//! (`horizon_world::fluid::{FluidState,FluidKind}` via
-//! [`FluidInfo::horizon`]).
+//! (`velors_world::fluid::{FluidState,FluidKind}` via
+//! [`FluidInfo::velors`]).
 //!
 //! BH-lane8 (2026-12-15): the Bedrock<->Java state bridge laneM
 //! said was missing now lives at the bottom of this file
-//! ([`HorizonBridge`]): Bedrock [`BlockView`] name+states <->
-//! Java name+properties <-> Horizon `BlockStateId`
+//! ([`VelorsBridge`]): Bedrock [`BlockView`] name+states <->
+//! Java name+properties <-> Velors `BlockStateId`
 //! (`bedrock_to_java` / `java_to_bedrock`, tolerant registry
-//! resolution), a `horizon_world::level::LevelAccess` adapter
-//! over [`BlockWorld`], and direct driving of Horizon's public
+//! resolution), a `velors_world::level::LevelAccess` adapter
+//! over [`BlockWorld`], and direct driving of Velors's public
 //! `Behaviours` tick/redstone entry points
 //! (`tick_scheduled`, `tick_chunk_random`, `run_block_events`,
 //! `tick_block_entities`, `notify_written`, `set_block`,
 //! `signals`). `level::Sim` itself stays `pub(crate)`; these
-//! are its public doors, so no Horizon source was edited.
-//! Attach with [`BlockTickEngine::attach_horizon`] (same
-//! [`SharedHorizonBridge`] to `redstone::RedstoneEngine`);
-//! while attached, Horizon -- not the native rewrite below --
+//! are its public doors, so no Velors source was edited.
+//! Attach with [`BlockTickEngine::attach_velors`] (same
+//! [`SharedVelorsBridge`] to `redstone::RedstoneEngine`);
+//! while attached, Velors -- not the native rewrite below --
 //! runs scheduled/fluid/random ticks, neighbour updates and
 //! piston block events for the tick, and its `LevelEvent`s are
-//! mapped back to [`Effect`]s. Unattached (no prepared Horizon
+//! mapped back to [`Effect`]s. Unattached (no prepared Velors
 //! resources on disk: `facts.json` + `block-behaviours.json` +
 //! `gameplay-facts.json` + `block-tags.json` +
 //! `cached-collision.nbt`, all five required by
-//! [`HorizonBridge::load`]), behaviour is exactly the native
+//! [`VelorsBridge::load`]), behaviour is exactly the native
 //! engine, so nothing changes until the coordinator loads
 //! resources and attaches. Known bridge limits, stated plainly:
 //! Java-only states with no Bedrock twin (wire connection
 //! shapes `north/south/east/west=side|up|none`, door `half`,
 //! stair `shape`, ...) are dropped on the way back and
-//! re-derived by Horizon from neighbours on the next notify;
+//! re-derived by Velors from neighbours on the next notify;
 //! Bedrock-only states (e.g. `update_bit`) likewise do not
 //! cross. Entity sensing (`count_entities`: plates/tripwire)
 //! answers 0 through the bridge -- the coordinator still
@@ -79,17 +79,17 @@
 //! Comparator container readings cross via
 //! `BlockWorld::comparator_input`. Unmapped block names read
 //! as Java air and are counted in
-//! [`HorizonBridge::unmapped`] instead of silently vanishing.
+//! [`VelorsBridge::unmapped`] instead of silently vanishing.
 //!
 //! BH per-file lane (2026-12-15): the translator no longer
 //! duplicates a partial redstone-only table. `bedrock_to_java`
 //! / `java_to_bedrock` delegate first to the shared, validated
 //! registry translator (`registry::Registry::
-//! bedrock_block_state_to_horizon` /
-//! `horizon_block_state_to_bedrock`, the same one
-//! `horizon_adapter` and `structures` harmonize on), so every
+//! bedrock_block_state_to_velors` /
+//! `velors_block_state_to_bedrock`, the same one
+//! `velors_adapter` and `structures` harmonize on), so every
 //! canonical Bedrock state (15162) and every representable
-//! Horizon state crosses with all of its properties -- chest /
+//! Velors state crosses with all of its properties -- chest /
 //! furnace `cardinal_direction`, stair `weirdo_direction` +
 //! `upside_down_bit`, slab `vertical_half` / double slabs,
 //! cauldron liquid+fill scale, snow vs snow_layer, portal,
@@ -101,13 +101,13 @@
 //! registry translator refuses (live extra states such as
 //! target/sculk `redstone_signal`, which Bedrock carries but
 //! the canonical registry does not; aux-colour bed/banner;
-//! Bedrock-only blocks; Horizon states carrying Java-only
+//! Bedrock-only blocks; Velors states carrying Java-only
 //! connection shapes), and its rows were fixed to agree with
 //! the registry (oak_trapdoor -> generic `trapdoor`, not the
 //! nonexistent `wooden_trapdoor`; cauldron fill 0..6 <->
 //! level 1..3 on `*_cauldron`; `snow` <-> `snow_block`).
 //! `chain` stays `chain` both ways (registry convention;
-//! Horizon's 26.3 `iron_chain` is still accepted on the way
+//! Velors's 26.3 `iron_chain` is still accepted on the way
 //! back and lands on Bedrock `chain`).
 //! `DropResources` now maps to real `Effect::Drop`s
 //! via `pop_drops_full`/`pop_drops` (was Custom 2002), note
@@ -117,7 +117,7 @@
 //! 2005 golem, 2006 other) instead of one lumped code.
 //!
 //! BH fluid/scheduled-delay audit (2026-12-15): native fluid tick
-//! now mirrors Horizon `FlowingFluid.tick` -- non-source cells
+//! now mirrors Velors `FlowingFluid.tick` -- non-source cells
 //! recompute their level from neighbours every tick
 //! (`getNewLiquid`: source formation, falling-from-above,
 //! amount = highest neighbour - dropOff, empty at <= 0) and
@@ -133,13 +133,13 @@
 //! ticks due the same tick, as in vanilla's separate containers.
 
 //! BH block-tick lane (2026-12-16): live native path (server
-//! `tick_block_engines` -> `BlockTickEngine::tick`; HorizonBridge
+//! `tick_block_engines` -> `BlockTickEngine::tick`; VelorsBridge
 //! still needs prepared resources + coordinator attach, neither
 //! in this file's gift) now delegates fluid delay/amount/
 //! replace/resistance/random-tick/drip decisions directly to
-//! vendored `horizon_world::level::fluid_*` + `FluidState`, and
+//! vendored `velors_world::level::fluid_*` + `FluidState`, and
 //! random-tick rates were re-synced to vendored
-//! `crates/horizon-world/src/level/tick.rs::random_tick_block`
+//! `crates/velors-world/src/level/tick.rs::random_tick_block`
 //! (sapling/propagule 1/7, cocoa/sweet-berry 1/5, nether wart
 //! 1/10, beetroot/torchflower 2/3 gate, bamboo sapling/stalk
 //! 1/3, cactus/reeds deterministic age, crop-speed base 1.0,
@@ -149,7 +149,7 @@
 //! nether-portal piglin roll). Bedrock boundary kept: names
 //! (`reeds`, `lit_*_redstone_ore`, `attached_*_stem`), states
 //! (`growth`, `moisturized_amount`, `age_bit`) and particle ids
-//! stay Bedrock. `horizon_gameplay` has no pure block-tick
+//! stay Bedrock. `velors_gameplay` has no pure block-tick
 //! decision callable without client `Levels`/`BlockEntity`
 //! types (block_entity_ticks/cauldron_contents), so none is
 //! faked here; its ticking runs only via the bridge's
@@ -191,8 +191,8 @@
 //!
 //! BH52 stays PARTIAL, documented plainly, even though the
 //! engine path is live: (a) the BFS is a LOCAL Bedrock
-//! name-table flood fill, not Horizon's light engine copied --
-//! Horizon keeps light in its chunk layer (registry
+//! name-table flood fill, not Velors's light engine copied --
+//! Velors keeps light in its chunk layer (registry
 //! emission/dampening facts), not a callable public door here;
 //! opacity is name-approximated (slab/stair/fence/wall/door/
 //! trapdoor dampen 1, leaves 1, water 1, ice 3, full cubes 15;
@@ -238,28 +238,28 @@
 //!
 //! Bridge, unchanged and separate from light: attach is
 //! idempotent for the same handle (parity with `redstone.rs`),
-//! [`BlockTickEngine::horizon_ready`] reports a poisoned lock,
-//! [`BlockTickEngine::detach_horizon`] resumes native, and
-//! [`BlockTickEngine::try_attach_horizon`] is the one-call
+//! [`BlockTickEngine::velors_ready`] reports a poisoned lock,
+//! [`BlockTickEngine::detach_velors`] resumes native, and
+//! [`BlockTickEngine::try_attach_velors`] is the one-call
 //! coordinator path (`Ok(handle)` -> share the same handle with
-//! `redstone.attach_horizon(handle)`; `Err` -> native queues
+//! `redstone.attach_velors(handle)`; `Err` -> native queues
 //! untouched), failing fast with the missing file names
 //! (`NotFound`) before any load attempt. While attached, `tick`
 //! no longer lets the native neighbour/scheduled queues grow
-//! unbounded: non-custom scheduled entries become Horizon
+//! unbounded: non-custom scheduled entries become Velors
 //! neighbour notifies, due `Custom` entries (composter) still
 //! fire, future `Custom` entries are retained.
-//! [`HorizonBridge::missing_resources`] probes the five
+//! [`VelorsBridge::missing_resources`] probes the five
 //! required files without attempting a load. Re-verified
 //! 2026-12-16: none of the five resource files exists anywhere
-//! under `~/workspace/bedrock-horizon`, and `server.rs` never
-//! calls `attach_horizon`/`HorizonBridge::load`/
-//! `try_attach_horizon`, so the bridge is attach-ready but NOT
+//! under `~/workspace/velors`, and `server.rs` never
+//! calls `attach_velors`/`VelorsBridge::load`/
+//! `try_attach_velors`, so the bridge is attach-ready but NOT
 //! attached -- shipping prepared resources under e.g.
-//! `cfg.data_dir.join("horizon-resources")` plus the
-//! `try_attach_horizon` call in `Game::new` (bind the `Game`
+//! `cfg.data_dir.join("velors-resources")` plus the
+//! `try_attach_velors` call in `Game::new` (bind the `Game`
 //! literal, seed `cfg.world_seed`; recipe on
-//! `HorizonBridge::load`) is the remaining coordinator step.
+//! `VelorsBridge::load`) is the remaining coordinator step.
 //! Light being live does not make the bridge attached.
 //! BH block-tick fail/audit lane (2026-12-16): no block_tick
 //! test FAILED in /tmp/bh-test-full2.log (all 36 failures are
@@ -283,11 +283,11 @@
 //! Emission: [`BlockTickEngine::queue_game_event`] is the
 //! coordinator door for Bedrock event sources (step/place/
 //! shoot/... with sneak suppression at the source), and
-//! Horizon `LevelEvent::GameEvent` now maps to
+//! Velors `LevelEvent::GameEvent` now maps to
 //! [`Effect::GameEvent`] in `map_event` instead of `_ => {}`;
 //! GameEvents returned by [`BlockTickEngine::tick`] are
 //! already scanned by the engine, GameEvents from a direct
-//! [`HorizonBridge::notify_changed`] / `set_block` /
+//! [`VelorsBridge::notify_changed`] / `set_block` /
 //! `with_level` drive must be forwarded by the coordinator
 //! through `queue_game_event`. Scan: a vanilla-shaped
 //! listener index (sensors/shriekers learned from changed
@@ -305,8 +305,8 @@
 //! (warning already activated on the engine's per-actor
 //! `ShriekerWarning` map; coordinator applies Darkness /
 //! warden from the carried outcome and plays the shriek).
-//! [`HorizonBridge::with_level`] is the generic door that
-//! makes the `live48::sculk::*_horizon` delegations
+//! [`VelorsBridge::with_level`] is the generic door that
+//! makes the `live48::sculk::*_velors` delegations
 //! reachable over the real `BridgeLevel` + per-dimension
 //! `Ticks`. Still coordinator-owed (other files): emission
 //! call sites in server.rs, listener seeding for
@@ -335,8 +335,8 @@
 //! `CATALYST_RANGE` = 10,
 //! vendored `add_cursors` charge intake, Bedrock `bloom`
 //! pulse written + cleared on engine timers), and -- while
-//! the Horizon bridge is attached -- per-tick vendored
-//! cursor spread via `update_cursors_horizon` through
+//! the Velors bridge is attached -- per-tick vendored
+//! cursor spread via `update_cursors_velors` through
 //! `with_level`. Native (unattached) spread is NOT faked:
 //! cursors/charge are retained, only bloom runs, until the
 //! bridge attaches or a native spreader is copied.
@@ -389,29 +389,29 @@
 //!
 //! BH block-tick adoption lane (2026-12-16, this file only):
 //! fluid bucket item + pickup/empty sounds now delegate to
-//! vendored `horizon_world::level::{fluid_bucket,
+//! vendored `velors_world::level::{fluid_bucket,
 //! fluid_pickup_sound, fluid_empty_sound}` (buckets.rs
 //! `Fluid.getBucket`/`getPickupSound`/`playEmptySound`)
 //! instead of hard-coded cauldron strings -- water/lava
 //! scoop in `CauldronState::use_bucket` consumes
 //! [`fluid_bucket_item`]; powder snow stays a local Bedrock
-//! row (Horizon has no powder-snow fluid kind). Rail shape
-//! vocabulary is now vendored `horizon_world::level::
+//! row (Velors has no powder-snow fluid kind). Rail shape
+//! vocabulary is now vendored `velors_world::level::
 //! RailShape` ([`rail_shape`] is the decision, Bedrock
 //! `rail_direction` ints are derived from it in one match);
 //! the connection decision itself stays local because
-//! Horizon's `RailState` is `pub(crate)` -- not claimed as
+//! Velors's `RailState` is `pub(crate)` -- not claimed as
 //! copied. No cargo run in this lane.
 //!
 //! BH block-tick adoption lane, continued (2026-12-16, this
 //! file only): facing-name translation now delegates to
-//! vendored `horizon_world::level::states::{direction_name,
+//! vendored `velors_world::level::states::{direction_name,
 //! direction_from_name}` + `Direction::opposite`/`ALL`
 //! (`Direction`'s repr order Down..East is exactly Bedrock's
 //! `facing_direction` 0..5; the old east/west fallbacks for
 //! out-of-range/unknown input are preserved), and the bridge
 //! note-block instrument decode now looks the sound suffix up
-//! in vendored `horizon_world::level::data::INSTRUMENTS`
+//! in vendored `velors_world::level::data::INSTRUMENTS`
 //! (all 27 `NoteBlockInstrument` names, incl. trumpet
 //! oxidation stages and mob-head `imitate.*`, with
 //! `ender_dragon` -> `dragon`) instead of a local substring
@@ -422,7 +422,7 @@
 //!
 //! BH block-tick lane (2026-12-16, this file only): pitcher /
 //! torchflower crop completion on the live native random-tick
-//! path, harmonized from Horizon `pitcher_grow` /
+//! path, harmonized from Velors `pitcher_grow` /
 //! `crop_state_for_age` / `crop_max_age` (tick.rs/bonemeal.rs).
 //! Pitcher was a plain single-cell crop: it never grew its
 //! upper half, and an existing upper half failed `can_survive`
@@ -430,7 +430,7 @@
 //! update. Now the lower half owns growth (an upper-half
 //! sample resolves to it), growth >= 3 writes/repairs the
 //! upper half (`upper_block_bit`, same `growth`), the light
-//! gate is Horizon's >= 8 at the lower half, and support/pop
+//! gate is Velors's >= 8 at the lower half, and support/pop
 //! drops treat the halves as one plant. Torchflower max is
 //! 2 (was 3) and reaching it transforms the crop into
 //! `minecraft:torchflower` instead of sitting as a mature
@@ -443,7 +443,7 @@
 //!
 //! BH block-tick lane (2026-12-16, this file only):
 //! eyeblossom + frosted-ice + melt-light completion on the
-//! live native path, harmonized from Horizon
+//! live native path, harmonized from Velors
 //! `timeline.rs::{eyeblossom_tick,potted_eyeblossom_tick}`
 //! and `tick.rs::frosted_ice_tick` / `Class::{Ice,SnowLayer}`.
 //! Potted eyeblossoms now random-tick (they never did);
@@ -451,17 +451,17 @@
 //! and cascade-schedules same-state neighbours in the
 //! 7x5x7 box at `dist*5..=dist*10` (new
 //! [`TickKind::Eyeblossom`], persistence code 7; the
-//! transform cell itself is skipped -- Horizon's delay-0
+//! transform cell itself is skipped -- Velors's delay-0
 //! self-schedule is an observable no-op). Frosted ice is
 //! no longer a random-tick approximation: neighbour update
 //! (placement) and a random sample of pre-existing ice
 //! schedule [`TickKind::FrostedIce`] (code 8) 20..=40
-//! ticks out, and the scheduled tick copies Horizon
+//! ticks out, and the scheduled tick copies Velors
 //! (`rand(3)==0 || fewer than 4 frosted neighbours`, then
 //! brightness `> 11 - age - dampening`, slight-melt,
 //! neighbours rescheduled, else self rescheduled).
 //! Ice/snow-layer melt now reads the BLOCK-light channel
-//! (Horizon `block_light > 11 - dampening` / `> 11`), not
+//! (Velors `block_light > 11 - dampening` / `> 11`), not
 //! combined light -- daylight no longer melts them -- and
 //! ice melting in the nether (dim 1, water evaporates)
 //! leaves air instead of water. Bedrock boundary: sound
@@ -496,7 +496,7 @@
 //! BH block-tick lane (2026-12-16, this file only):
 //! sniffer_egg / frogspawn / creaking_heart scheduled ticks
 //! on the live native path (were absent entirely), harmonized
-//! from Horizon hooks.rs onPlace delays + timeline.rs
+//! from Velors hooks.rs onPlace delays + timeline.rs
 //! `sniffer_egg_tick` + creaking.rs `heart_tick`.
 //! [`TickKind::Hatch`] (code 9) / [`TickKind::Heart`]
 //! (code 10), persistence export/import included; neighbour
@@ -753,7 +753,7 @@
 //! moss-excluding carpet arm, so `moss_carpet` read
 //! (5, 20) against its own (0, 0) test pin. Kept at
 //! the old rate, still owed for lack of a flammability
-//! table on disk (Horizon facts not prepared): crop/
+//! table on disk (Velors facts not prepared): crop/
 //! mushroom stems, `chorus_flower`, resin brick --
 //! not guessed either way. Regression:
 //! `bh_flammability_stone_metal_suffix_overreach`.
@@ -813,7 +813,7 @@
 //! landed at the registry default `up`) and advances an
 //! existing bud only when its `block_face` equals the growth
 //! direction (missing state = registry default `up`), matching
-//! Horizon `budding_amethyst_tick`'s `facing == direction`
+//! Velors `budding_amethyst_tick`'s `facing == direction`
 //! gate. Waterlogged: NO seam exists to set it correctly --
 //! the 1.21.50 registry gives buds/cluster only `block_face`
 //! (no `waterlogged`/`waterlogged_bit`), `BlockWorld` is a
@@ -942,12 +942,12 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::cmp::Ordering;
 use std::sync::{Arc, Mutex};
 
-use horizon_core::chunk_alias::LevelAlias;
-use horizon_core::geometry::Direction;
-use horizon_core::neighbour_update::NeighbourUpdate;
-use horizon_core::position::{BlockPos, ChunkPos};
-use horizon_core::random::{LegacyRandom, RandomSource};
-use horizon_core::ticks::{
+use velors_core::chunk_alias::LevelAlias;
+use velors_core::geometry::Direction;
+use velors_core::neighbour_update::NeighbourUpdate;
+use velors_core::position::{BlockPos, ChunkPos};
+use velors_core::random::{LegacyRandom, RandomSource};
+use velors_core::ticks::{
     ChunkTicks, LevelTicks, ScheduleResult, ScheduledTick,
     TickPriority, TickTypeId,
 };
@@ -962,7 +962,7 @@ use crate::registry::{
 pub type Pos = (i32, i32, i32);
 
 /// Neighbour offsets in this engine's historical order, taken from
-/// Horizon `Direction::normal` (BH-laneM direct logic).
+/// Velors `Direction::normal` (BH-laneM direct logic).
 pub const DIRS6: [Pos; 6] = [
     dir_pos(Direction::East), dir_pos(Direction::West),
     dir_pos(Direction::Up), dir_pos(Direction::Down),
@@ -973,22 +973,22 @@ pub const DIRS4: [Pos; 4] = [
     dir_pos(Direction::South), dir_pos(Direction::North),
 ];
 
-/// Horizon `Direction` -> Bedrock offset tuple.
+/// Velors `Direction` -> Bedrock offset tuple.
 pub const fn dir_pos(d: Direction) -> Pos {
     let [x, y, z] = d.normal();
     (x, y, z)
 }
-/// Bedrock offset tuple -> Horizon `Direction` (`None` if not a
+/// Bedrock offset tuple -> Velors `Direction` (`None` if not a
 /// unit axis step).
 pub fn pos_dir(d: Pos) -> Option<Direction> {
     Direction::ALL.into_iter().find(|dir| dir_pos(*dir) == d)
 }
-/// Pos -> Horizon `BlockPos`.
-pub const fn horizon_pos(p: Pos) -> BlockPos {
+/// Pos -> Velors `BlockPos`.
+pub const fn velors_pos(p: Pos) -> BlockPos {
     BlockPos::new(p.0, p.1, p.2)
 }
 pub fn add(p: Pos, d: Pos) -> Pos {
-    let q = horizon_pos(p).offset(d.0, d.1, d.2);
+    let q = velors_pos(p).offset(d.0, d.1, d.2);
     (q.x, q.y, q.z)
 }
 pub fn short_name(name: &str) -> &str {
@@ -1085,7 +1085,7 @@ pub trait BlockWorld {
     /// Raw block-light channel 0..=15 (no sky, no time adjust).
     /// Default falls back to combined [`Self::light`] for
     /// coordinators with no channel split; [`LightWorld`]
-    /// overrides with the real channel. The Horizon bridge reads
+    /// overrides with the real channel. The Velors bridge reads
     /// this for `LevelAccess::block_light` -- feeding it combined
     /// light made daylight look like block light 15.
     fn block_light(&self, dim: i32, pos: Pos) -> i32 {
@@ -1111,7 +1111,7 @@ pub trait BlockWorld {
     /// Biome cold enough for water to freeze / snow to fall.
     fn is_cold(&self, _dim: i32, _pos: Pos) -> bool { false }
     /// Java-spelled biome name at `pos` (bare, e.g.
-    /// `snowy_plains`), for Horizon weather queries
+    /// `snowy_plains`), for Velors weather queries
     /// (`level/weather.rs`); None when unknown.
     fn biome_name(&self, _dim: i32, _pos: Pos)
         -> Option<&'static str> { None }
@@ -1150,7 +1150,7 @@ pub trait BlockWorld {
         None
     }
     /// Total viewers of the trapped chest at `pos` (both halves),
-    /// for the Horizon bridge's `block_entity_signal`. Default 0 =
+    /// for the Velors bridge's `block_entity_signal`. Default 0 =
     /// no container store behind this world.
     fn trapped_chest_viewers(&self, _dim: i32, _pos: Pos) -> u32 {
         0
@@ -1317,26 +1317,26 @@ pub fn is_replaceable(short: &str) -> bool {
         || short.ends_with("_flower") || short.ends_with("_sapling")
 }
 
-/// Random stream: Horizon `LegacyRandom` directly (BH-laneM) --
-/// the vanilla Java 48-bit LCG Horizon ticks with, replacing the
+/// Random stream: Velors `LegacyRandom` directly (BH-laneM) --
+/// the vanilla Java 48-bit LCG Velors ticks with, replacing the
 /// old xorshift64* rewrite. Seeded by the coordinator; the draw
-/// sequence for a given seed therefore changed to Horizon's.
+/// sequence for a given seed therefore changed to Velors's.
 #[derive(Clone, Debug)]
 pub struct Rng(LegacyRandom);
 impl Rng {
     pub fn new(seed: u64) -> Self {
         Rng(LegacyRandom::new(seed as i64))
     }
-    /// The underlying Horizon generator (coordinator hooks that
+    /// The underlying Velors generator (coordinator hooks that
     /// need vanilla draws beyond this wrapper).
-    pub fn horizon(&mut self) -> &mut LegacyRandom { &mut self.0 }
+    pub fn velors(&mut self) -> &mut LegacyRandom { &mut self.0 }
     pub fn next_u64(&mut self) -> u64 {
         self.0.next_long() as u64
     }
     pub fn next_f64(&mut self) -> f64 {
         self.0.next_double()
     }
-    /// 0..n (n > 0), Horizon `next_int_bound` (vanilla rejection
+    /// 0..n (n > 0), Velors `next_int_bound` (vanilla rejection
     /// sampling, not modulo).
     pub fn below(&mut self, n: i32) -> i32 {
         self.0.next_int_bound(n.max(1)).unwrap_or(0)
@@ -1371,7 +1371,7 @@ pub enum Effect {
     /// internal to redstone.rs; this is for coordinator timers.
     Custom { dim: i32, pos: Pos, payload: i32 },
     /// BH sculk lane: a vanilla `GameEvent` (vibration)
-    /// emission, from Horizon `LevelEvent::GameEvent`
+    /// emission, from Velors `LevelEvent::GameEvent`
     /// (`map_event`) or resonance. CONTRACT for server.rs:
     /// ones returned by [`BlockTickEngine::tick`] (bridge
     /// drive, catalyst cursor spread, resonance) have
@@ -1380,13 +1380,13 @@ pub enum Effect {
     /// already-scanned acknowledgement and must NOT re-queue
     /// them (double scan / double activation); sensor and
     /// shrieker outcomes arrive as their own effects below.
-    /// Ones from a direct [`HorizonBridge::notify_changed`] /
+    /// Ones from a direct [`VelorsBridge::notify_changed`] /
     /// `set_block` / `with_level` drive have not been
     /// scanned: forward those at the drive call site via
     /// [`BlockTickEngine::queue_game_event`] (never through
     /// the effect arm, which cannot tell the two apart).
     /// `actor` is the coordinator's stable entity/player id
-    /// when known (bridge emissions carry `None`: Horizon
+    /// when known (bridge emissions carry `None`: Velors
     /// names no actor); `sourceless` emissions are heard by
     /// sensors but blame nobody (no warning/Darkness/warden).
     /// `event` is namespaced (`"minecraft:block_place"`,
@@ -1454,10 +1454,10 @@ pub enum Effect {
         actor: Option<u64>,
         outcome: crate::live48::sculk::ShriekOutcome,
     },
-    /// Horizon `Block.pushEntitiesUp(old, new, level, pos)`:
+    /// Velors `Block.pushEntitiesUp(old, new, level, pos)`:
     /// the level sim already wrote the new block; `old` is the
     /// replaced block's Bedrock view. CONTRACT for server.rs:
-    /// run `horizon_world::block_entity_push::
+    /// run `velors_world::block_entity_push::
     /// push_entities_up_shapes` with old/new Bedrock collision
     /// shapes over live nonspectator players and mobs in `dim`,
     /// teleporting each selected entity up by the computed
@@ -1587,7 +1587,7 @@ impl VibrationSource {
 }
 
 /// BH sculk lane: one vibration emission, the shape both
-/// bridge legs carry (coordinator event sources and Horizon
+/// bridge legs carry (coordinator event sources and Velors
 /// `LevelEvent::GameEvent`). `event` is the vanilla
 /// identifier, namespaced or bare (`"minecraft:block_place"`
 /// / `"step"`); frequency lookup strips the namespace
@@ -1602,7 +1602,7 @@ pub struct VibrationEmission {
     pub event: &'static str,
     /// Coordinator-stable entity/player id to blame, when the
     /// source names one. `None` + `sourceless == false` (the
-    /// Horizon bridge shape) still activates sensors and
+    /// Velors bridge shape) still activates sensors and
     /// shriekers, but no warning can be charged to anyone.
     pub actor: Option<u64>,
     pub sourceless: bool,
@@ -1687,9 +1687,9 @@ pub enum TickKind {
 }
 
 impl TickKind {
-    /// Horizon `TickPriority` for this kind (BH-laneM): redstone
+    /// Velors `TickPriority` for this kind (BH-laneM): redstone
     /// re-evaluation and gravity settle before fluid/fire work due
-    /// the same tick, mirroring Horizon's diode/piston priorities;
+    /// the same tick, mirroring Velors's diode/piston priorities;
     /// button/plate resets run last. Same-priority entries keep
     /// insertion order via `sub_tick_order` in `drain_cmp`.
     pub fn priority(self) -> TickPriority {
@@ -1712,7 +1712,7 @@ impl TickKind {
             }
         }
     }
-    /// Stable type id for the Horizon scheduled-tick record.
+    /// Stable type id for the Velors scheduled-tick record.
     pub fn type_id(self) -> TickTypeId {
         TickTypeId(match self {
             TickKind::Fluid => 0,
@@ -1731,7 +1731,7 @@ impl TickKind {
         })
     }
     /// Inverse of [`Self::type_id`] for ticks drained back out
-    /// of the Horizon container.
+    /// of the Velors container.
     pub fn from_type_id(id: TickTypeId) -> Self {
         match id.0 {
             0 => TickKind::Fluid,
@@ -1837,7 +1837,7 @@ enum PendingVibrationKind {
 /// BH sculk lane: phase/state timer for an activated
 /// sensor/shrieker (active -> cooldown -> inactive; shriek
 /// off). Engine-owned because Bedrock carries no scheduled
-/// tick for these in the native path; while the Horizon
+/// tick for these in the native path; while the Velors
 /// bridge is attached its own ticks also run, and these
 /// timers only re-write the same phase values (idempotent
 /// state checks at fire time).
@@ -1864,12 +1864,12 @@ pub struct BlockTickEngine {
     /// shriekers shriek only: no warning/Darkness/warden.
     pub peaceful: bool,
     rng: Rng,
-    /// Horizon scheduled-tick containers, one `LevelTicks`
+    /// Velors scheduled-tick containers, one `LevelTicks`
     /// per dimension (vanilla: one per level). This is the
     /// only scheduled block/fluid tick queue in the native
     /// engine; schedule/dedup/drain go through it.
     scheduled: HashMap<i32, LevelTicks>,
-    /// Bedrock payload sidecar: Horizon's `ScheduledTick`
+    /// Bedrock payload sidecar: Velors's `ScheduledTick`
     /// carries only the type id, so the coordinator payload
     /// (composter/feature custom ticks, persistence export)
     /// is kept beside the container, keyed like its dedup
@@ -1890,9 +1890,9 @@ pub struct BlockTickEngine {
     /// `changed`, so a cell changed again during/after
     /// that tick re-queues for the next one.
     changed_set: HashSet<(i32, Pos)>,
-    /// BH-lane8: direct Horizon tick/redstone bridge. `None` =
+    /// BH-lane8: direct Velors tick/redstone bridge. `None` =
     /// native rewrite below (default; no resources loaded).
-    horizon: Option<SharedHorizonBridge>,
+    velors: Option<SharedVelorsBridge>,
     /// BH sculk lane: queued vibration emissions awaiting
     /// the next tick's scan (emission tick kept for travel
     /// timing).
@@ -1950,7 +1950,7 @@ impl BlockTickEngine {
             neighbor_set: HashSet::new(),
             changed: Vec::new(),
             changed_set: HashSet::new(),
-            horizon: None,
+            velors: None,
             vibration_queue: VecDeque::new(),
             sculk_listeners: HashSet::new(),
             sculk_backfill: HashSet::new(),
@@ -1965,11 +1965,11 @@ impl BlockTickEngine {
 
     /// Install the level's chunk alias (once, at Game
     /// construction; restart-only like `World`'s). Also
-    /// handed to the Horizon bridge `Ticks` (block events)
+    /// handed to the Velors bridge `Ticks` (block events)
     /// when attached / on attach.
     pub fn set_alias(&mut self, alias: LevelAlias) {
         self.alias = alias;
-        if let Some(bridge) = &self.horizon {
+        if let Some(bridge) = &self.velors {
             if let Ok(mut b) = bridge.lock() {
                 b.set_alias(self.alias.clone());
             }
@@ -1982,12 +1982,12 @@ impl BlockTickEngine {
         (x, pos.1, z)
     }
 
-    /// BH-lane8: attach the direct Horizon bridge (share the
-    /// same handle with `RedstoneEngine::attach_horizon` so
+    /// BH-lane8: attach the direct Velors bridge (share the
+    /// same handle with `RedstoneEngine::attach_velors` so
     /// scheduled ticks / piston events have one owner). While
-    /// attached, [`Self::tick`] delegates to Horizon
+    /// attached, [`Self::tick`] delegates to Velors
     /// `Behaviours` and the native queues below are not run
-    /// (pending native entries are dropped on attach: Horizon
+    /// (pending native entries are dropped on attach: Velors
     /// re-derives its queues from neighbour notifies; the
     /// queued `changed` cells are kept and become the first
     /// attached tick's neighbour notifies).
@@ -1997,88 +1997,88 @@ impl BlockTickEngine {
     /// from re-mirroring config (coordinator retry / double-wire
     /// must not drop pending work twice); attaching a different
     /// handle replaces it and drops the native queues as above.
-    /// Attach only on `HorizonBridge::load` Ok -- or use
-    /// [`Self::try_attach_horizon`], which enforces that.
-    pub fn attach_horizon(&mut self, bridge: SharedHorizonBridge) {
+    /// Attach only on `VelorsBridge::load` Ok -- or use
+    /// [`Self::try_attach_velors`], which enforces that.
+    pub fn attach_velors(&mut self, bridge: SharedVelorsBridge) {
         if let Ok(mut b) = bridge.lock() {
             b.random_tick_speed = self.config.random_tick_speed;
             b.fire_tick = self.config.do_fire_tick;
             b.set_alias(self.alias.clone());
         }
-        if let Some(cur) = &self.horizon {
+        if let Some(cur) = &self.velors {
             if Arc::ptr_eq(cur, &bridge) {
                 return;
             }
         }
-        self.horizon = Some(bridge);
+        self.velors = Some(bridge);
         self.scheduled.clear();
         self.scheduled_payloads.clear();
         self.neighbors.clear();
         self.neighbor_set.clear();
     }
-    pub fn horizon_attached(&self) -> bool { self.horizon.is_some() }
+    pub fn velors_attached(&self) -> bool { self.velors.is_some() }
     /// Attached AND usable: a poisoned bridge lock (a panic
-    /// while Horizon held it) reads not-ready; [`Self::tick`]
+    /// while Velors held it) reads not-ready; [`Self::tick`]
     /// then falls back to the native engine rather than
     /// ticking nothing. Coordinator health check after attach.
-    pub fn horizon_ready(&self) -> bool {
-        match &self.horizon {
+    pub fn velors_ready(&self) -> bool {
+        match &self.velors {
             Some(bridge) => bridge.lock().is_ok(),
             None => false,
         }
     }
     /// The attached handle, for the coordinator to share with
-    /// `RedstoneEngine::attach_horizon` (verify one owner via
+    /// `RedstoneEngine::attach_velors` (verify one owner via
     /// `Arc::ptr_eq`) and to read bridge `writes()` /
     /// `unmapped()` after some ticks.
-    pub fn horizon_bridge(&self) -> Option<SharedHorizonBridge> {
-        self.horizon.clone()
+    pub fn velors_bridge(&self) -> Option<SharedVelorsBridge> {
+        self.velors.clone()
     }
     /// Detach and resume the native engine, returning the
-    /// handle (`None` if never attached). Horizon's own queues
+    /// handle (`None` if never attached). Velors's own queues
     /// do not transfer back; native state re-derives from the
     /// next neighbour notifies. Queued `changed` cells, fresh
     /// neighbour entries and retained future `Custom` scheduled
     /// entries (composter) survive, so the first native tick
     /// still notifies/fires them instead of losing them.
-    pub fn detach_horizon(&mut self)
-        -> Option<SharedHorizonBridge>
+    pub fn detach_velors(&mut self)
+        -> Option<SharedVelorsBridge>
     {
-        self.horizon.take()
+        self.velors.take()
     }
-    /// One-call coordinator attach: load prepared Horizon
+    /// One-call coordinator attach: load prepared Velors
     /// resources from `resources_dir` and attach, returning the
     /// shared handle to pass to
-    /// `RedstoneEngine::attach_horizon`. On `Err` (missing /
+    /// `RedstoneEngine::attach_velors`. On `Err` (missing /
     /// unreadable resources) nothing changes -- native queues
     /// and any previous attachment stay exactly as they were,
     /// so the caller just logs and stays native. If a usable
     /// bridge is already attached, returns it without reloading
     /// (no queue drop on coordinator retry); a poisoned
     /// attachment is replaced on successful load.
-    pub fn try_attach_horizon(
+    pub fn try_attach_velors(
         &mut self,
         resources_dir: &std::path::Path,
         seed: i64,
-    ) -> std::io::Result<SharedHorizonBridge> {
-        if self.horizon_ready() {
-            return Ok(self.horizon.clone()
+    ) -> std::io::Result<SharedVelorsBridge> {
+        if self.velors_ready() {
+            return Ok(self.velors.clone()
                 .expect("ready implies attached"));
         }
         let missing =
-            HorizonBridge::missing_resources(resources_dir);
+            VelorsBridge::missing_resources(resources_dir);
         if !missing.is_empty() {
             // Fail fast, names included: coordinator logs this
             // and stays native; no partial load is attempted
             // and nothing above has mutated the engine.
             return Err(std::io::Error::new(
                 std::io::ErrorKind::NotFound,
-                format!("missing Horizon resources in {}: {}",
+                format!("missing Velors resources in {}: {}",
                         resources_dir.display(),
                         missing.join(", "))));
         }
-        let bridge = HorizonBridge::load(resources_dir, seed)?;
-        self.attach_horizon(bridge.clone());
+        let bridge = VelorsBridge::load(resources_dir, seed)?;
+        self.attach_velors(bridge.clone());
         Ok(bridge)
     }
 
@@ -2138,7 +2138,7 @@ impl BlockTickEngine {
     }
     pub fn pending_neighbors(&self) -> usize { self.neighbors.len() }
 
-    /// Insert one tick into the dimension's Horizon
+    /// Insert one tick into the dimension's Velors
     /// `LevelTicks` container. The native engine accepts
     /// ticks for any position (feature/fluid wakeups arrive
     /// outside `tick`, with no chunk load/unload seam), so a
@@ -2170,21 +2170,21 @@ impl BlockTickEngine {
                    kind: TickKind, payload: i32) -> bool {
         let pos = self.stored(pos);
         if self.scheduled.get(&dim).is_some_and(|level| {
-            level.has_scheduled(horizon_pos(pos), kind.type_id())
+            level.has_scheduled(velors_pos(pos), kind.type_id())
         }) {
             return false;
         }
         self.seq += 1;
         self.insert_tick(dim, ScheduledTick {
             kind: kind.type_id(),
-            pos: horizon_pos(pos),
+            pos: velors_pos(pos),
             trigger_tick: due as i64,
             priority: kind.priority(),
             sub_tick_order: self.seq as i64,
         }, kind, payload)
     }
 
-    /// Collect due ticks from every dimension's Horizon
+    /// Collect due ticks from every dimension's Velors
     /// container, in dimension order, under one global
     /// budget. Collection is vanilla `LevelTicks::begin_tick`
     /// (due chunk heads compete by priority/sub-tick order);
@@ -2239,10 +2239,10 @@ impl BlockTickEngine {
     }
 
     /// Schedule a block tick `delay` ticks from `now` into
-    /// the dimension's Horizon `LevelTicks` container.
+    /// the dimension's Velors `LevelTicks` container.
     /// Duplicate (dim, pos, kind) entries are dropped (first
     /// schedule wins, irrespective of the later entry's
-    /// timing/priority, exactly as Horizon/vanilla
+    /// timing/priority, exactly as Velors/vanilla
     /// `ChunkTicks::schedule`).
     pub fn schedule(&mut self, now: u64, dim: i32, pos: Pos,
                     delay: u64, kind: TickKind, payload: i32) {
@@ -2259,7 +2259,7 @@ impl BlockTickEngine {
             self.changed.push((dim, pos));
         }
         self.enqueue_neighbor(dim, pos);
-        // Horizon `NeighbourUpdate::Neighbours` (vanilla
+        // Velors `NeighbourUpdate::Neighbours` (vanilla
         // `updateNeighborsAt`): the six neighbours are queued in
         // `NeighborUpdater.UPDATE_ORDER`, not the local `DIRS6`
         // historical order.
@@ -2417,7 +2417,7 @@ impl BlockTickEngine {
     /// `Some((catalyst_pos, cursors_added))` tells the
     /// coordinator to suppress the XP drop. `None` = no
     /// catalyst in range, XP drops normally. Cursor spread
-    /// itself runs in `tick` while the Horizon bridge is
+    /// itself runs in `tick` while the Velors bridge is
     /// attached (vendored `sculk_update_cursors`); native
     /// ticks retain charge and run only the bloom pulse --
     /// no native spread is faked here.
@@ -3000,9 +3000,9 @@ impl BlockTickEngine {
         // cells on both paths (placed sensor/shrieker joins,
         // broken one leaves) before any scan this tick.
         self.learn_sculk_listeners(world, &changed);
-        // BH-lane8: direct Horizon drive. Queued block changes
-        // become Horizon neighbour/shape updates
-        // (`notify_written`), then Horizon's own scheduled +
+        // BH-lane8: direct Velors drive. Queued block changes
+        // become Velors neighbour/shape updates
+        // (`notify_written`), then Velors's own scheduled +
         // fluid ticks, random ticks, piston block events and
         // moving-piston block-entity ticks run in vanilla
         // `ServerLevel.tick` order. Native queues are skipped
@@ -3013,7 +3013,7 @@ impl BlockTickEngine {
         // `RedstoneEngine::on_block_changed` drove the same
         // change immediately when it happened, so forwarding
         // these would neighbour-update each cell a third time.
-        if let Some(bridge) = self.horizon.clone() {
+        if let Some(bridge) = self.velors.clone() {
             if let Ok(mut bridge) = bridge.lock() {
                 bridge.random_tick_speed =
                     self.config.random_tick_speed;
@@ -3024,13 +3024,13 @@ impl BlockTickEngine {
                 // branch on attachment), and nothing drained
                 // them -- unbounded growth plus stale entries
                 // resurfacing on detach. Neighbour entries are
-                // redundant with `changed` (Horizon notifies
+                // redundant with `changed` (Velors notifies
                 // the cell and propagates), so they drop.
                 // Non-custom scheduled entries (aquifer fluid
-                // wakeups, persistence imports) become Horizon
+                // wakeups, persistence imports) become Velors
                 // neighbour notifies at their cell, which is
-                // what re-wakes Horizon's own fluid/scheduled
-                // queues. `Custom` entries have no Horizon twin
+                // what re-wakes Velors's own fluid/scheduled
+                // queues. `Custom` entries have no Velors twin
                 // (composter ready tick): due ones fire now,
                 // future ones stay queued for their due tick.
                 self.neighbors.clear();
@@ -3080,7 +3080,7 @@ impl BlockTickEngine {
                 changed.dedup();
                 bridge.tick(world, now, ctx, &changed,
                             loaded_sections, &mut effects);
-                // BH sculk lane: Horizon GameEvents from this
+                // BH sculk lane: Velors GameEvents from this
                 // drive are scanned here (the coordinator
                 // still sees the Effect::GameEvent records
                 // and must not re-queue them). Emissions the
@@ -3128,7 +3128,7 @@ impl BlockTickEngine {
                             &mut effects,
                             |behaviours, level, ticks| {
                                 crate::live48::sculk::
-                                    update_cursors_horizon(
+                                    update_cursors_velors(
                                         behaviours, level,
                                         ticks,
                                         &mut st.spreader,
@@ -3159,7 +3159,7 @@ impl BlockTickEngine {
             // engine rather than ticking nothing. The native
             // queues were deliberately not drained above, so
             // the fallback still has its neighbour/scheduled
-            // work. (`horizon_ready` reports this state.)
+            // work. (`velors_ready` reports this state.)
         }
         for &(dim, pos) in &changed {
             effects.push(Effect::RedstoneNotify { dim, pos });
@@ -3173,7 +3173,7 @@ impl BlockTickEngine {
             budget -= 1;
             self.neighbor_update(world, now, dim, pos, &mut effects);
         }
-        // Due scheduled ticks, collected from the Horizon
+        // Due scheduled ticks, collected from the Velors
         // `LevelTicks` containers (vanilla collection order).
         for s in self.take_due(
             now, self.config.max_scheduled_per_tick)
@@ -3262,7 +3262,7 @@ impl BlockTickEngine {
                                   TickKind::Fluid, 0);
                 }
                 if let Some(delay) =
-                    horizon_world::level::bedrock_gravity_delay(nv.short())
+                    velors_world::level::bedrock_gravity_delay(nv.short())
                 {
                     self.schedule(now, dim, n, delay,
                                   TickKind::Gravity, 0);
@@ -3272,7 +3272,7 @@ impl BlockTickEngine {
         }
         let survives = can_survive(world, dim, pos, &view);
         if short == "bamboo_sapling" {
-            // Horizon BambooSapling updateShape via
+            // Velors BambooSapling updateShape via
             // `live48::bamboo::bamboo_sapling_neighbor_update`
             // (single owner), before the generic pop below:
             // survival is judged first inside it, so an
@@ -3284,7 +3284,7 @@ impl BlockTickEngine {
             // and falls through to the remaining neighbour
             // handling. Checking the cell above on every
             // neighbour update is outcome-equivalent to
-            // Horizon's per-direction updateShape: the
+            // Velors's per-direction updateShape: the
             // conversion removes the sapling, so it cannot
             // re-fire.
             use crate::live48::bamboo::{
@@ -3313,10 +3313,10 @@ impl BlockTickEngine {
             return;
         }
         if short == "sponge" || (short == "wet_sponge" && dim == 1) {
-            // Horizon hooks `SpongeBlock.onPlace`/`neighborChanged`
+            // Velors hooks `SpongeBlock.onPlace`/`neighborChanged`
             // (tryAbsorbWater) and `WetSpongeBlock.onPlace` (dries
             // where water evaporates): the BFS plan is owned by
-            // `horizon_world::level::bedrock_sponge_absorb`; this
+            // `velors_world::level::bedrock_sponge_absorb`; this
             // native arm only classifies/applies Bedrock cells.
             // Neighbour updates enqueue the changed cell itself, so
             // placement and a later water neighbour both reach here.
@@ -3329,15 +3329,15 @@ impl BlockTickEngine {
                 self.on_block_changed(dim, pos);
                 return;
             }
-            let plan = horizon_world::level::bedrock_sponge_absorb(
-                horizon_pos(pos), |cell| {
+            let plan = velors_world::level::bedrock_sponge_absorb(
+                velors_pos(pos), |cell| {
                     let cell_view = world.block(dim, (cell.x, cell.y, cell.z));
-                    horizon_world::level::bedrock_sponge_cell(
+                    velors_world::level::bedrock_sponge_cell(
                         &cell_view.name,
                         cell_view.boolean("waterlogged_bit", false))
                 });
             if !plan.is_empty() {
-                use horizon_world::level::BedrockSpongeAction as Act;
+                use velors_world::level::BedrockSpongeAction as Act;
                 for (cell, action) in plan {
                     let cell_pos = (cell.x, cell.y, cell.z);
                     match action {
@@ -3392,7 +3392,7 @@ impl BlockTickEngine {
             }
         }
         if let Some(delay) =
-            horizon_world::level::bedrock_gravity_delay(short)
+            velors_world::level::bedrock_gravity_delay(short)
         {
             // Vanilla FallingBlock: neighbour update only
             // schedules the fall (2t, dragon egg 5t); it does
@@ -3434,14 +3434,14 @@ impl BlockTickEngine {
         if short == "frosted_ice" {
             // FrostedIceBlock.onPlace / neighbour change:
             // the melt tick is scheduled 20..=40 out
-            // (Horizon frosted_ice_tick reschedule delay).
+            // (Velors frosted_ice_tick reschedule delay).
             let delay = 20 + self.rng.below(21) as u64;
             self.schedule(now, dim, pos, delay,
                           TickKind::FrostedIce, 0);
         }
         if matches!(short,
                     "sniffer_egg" | "frogspawn" | "frog_spawn") {
-            // Horizon hooks onPlace delays; schedule dedupe
+            // Velors hooks onPlace delays; schedule dedupe
             // keeps the first (placement) entry, neighbour
             // churn does not reset the hatch clock.
             let delay = if matches!(short,
@@ -3461,7 +3461,7 @@ impl BlockTickEngine {
         }
     }
 
-    /// Horizon `SnifferEggBlock.onPlace` delay: total hatch
+    /// Velors `SnifferEggBlock.onPlace` delay: total hatch
     /// 24000t, halved on `#sniffer_egg_hatch_boost` ground
     /// (moss_block), split in thirds (one per crack stage),
     /// plus rand(300) jitter.
@@ -3473,7 +3473,7 @@ impl BlockTickEngine {
             + self.rng.below(300) as u64
     }
 
-    /// Horizon `sniffer_egg_tick` / Frogspawn tick. Bedrock
+    /// Velors `sniffer_egg_tick` / Frogspawn tick. Bedrock
     /// boundary: `cracked_state` strings; hatch spawns are
     /// coordinator entities via `Effect::Custom` 2003 (same
     /// payload the bridge maps `hatch`/`hatch_sniffer` to;
@@ -3534,14 +3534,14 @@ impl BlockTickEngine {
         }
     }
 
-    /// Horizon `heart_tick`/`heart_has_required_logs`/
+    /// Velors `heart_tick`/`heart_has_required_logs`/
     /// `creaking_active`, Bedrock states: `active` +
     /// `pillar_axis` (Java `creaking_heart_state` has no
     /// Bedrock twin; registry drops it). Active = pale oak
     /// logs (same axis) on both ends AND overworld night
     /// 12600..=23400. Rechecks every 20t while present so
     /// dawn/dusk flip it without a neighbour change (the
-    /// block-entity tick's job in Horizon).
+    /// block-entity tick's job in Velors).
     fn heart_tick(&mut self, world: &mut dyn BlockWorld,
                   now: u64, ctx: &TickCtx, dim: i32, pos: Pos) {
         let view = world.block(dim, pos);
@@ -3553,7 +3553,7 @@ impl BlockTickEngine {
             _ => [(0, -1, 0), (0, 1, 0)],
         };
         let neighbours = ends.map(|d| world.block(dim, add(pos, d)));
-        let active = horizon_world::level::bedrock_heart_active(
+        let active = velors_world::level::bedrock_heart_active(
             axis,
             neighbours.each_ref().map(|n| {
                 (n.name.as_str(),
@@ -3573,7 +3573,7 @@ impl BlockTickEngine {
         let view = world.block(dim, pos);
         let below = add(pos, (0, -1, 0));
         let bv = world.block(dim, below);
-        if horizon_world::level::bedrock_should_fall(
+        if velors_world::level::bedrock_should_fall(
             view.short(), bv.short(), is_replaceable(bv.short()),
             fluid_info(&bv).is_some(), pos.1, -64) {
             world.set_block(dim, pos, &BlockView::air());
@@ -3625,25 +3625,25 @@ impl BlockTickEngine {
 pub use crate::live48::sculk::resonate_event;
 
 pub fn is_rail(short: &str) -> bool {
-    horizon_world::level::bedrock_is_rail(short)
+    velors_world::level::bedrock_is_rail(short)
 }
 
-/// Horizon `RailShape` from Bedrock neighbour connections [N,S,W,E]
+/// Velors `RailShape` from Bedrock neighbour connections [N,S,W,E]
 /// and raised flags. The decision is owned by
-/// `horizon_world::level::bedrock_rail_shape` (rails.rs); this is only
+/// `velors_world::level::bedrock_rail_shape` (rails.rs); this is only
 /// the existing block-tick boundary name.
 pub fn rail_shape(short: &str,
                   conn: [bool; 4], raised: [bool; 4],
                   current: i32)
-    -> horizon_world::level::RailShape
+    -> velors_world::level::RailShape
 {
-    horizon_world::level::bedrock_rail_shape(
+    velors_world::level::bedrock_rail_shape(
         short, conn, raised, current)
 }
 
-/// Bedrock `rail_direction` int for a Horizon `RailShape`.
+/// Bedrock `rail_direction` int for a Velors `RailShape`.
 pub fn rail_direction_of_shape(
-    shape: horizon_world::level::RailShape) -> i32
+    shape: velors_world::level::RailShape) -> i32
 {
     shape.bedrock_direction()
 }
@@ -3652,12 +3652,12 @@ pub fn rail_direction_of_shape(
 /// raised flags; see [`rail_shape`] for the decision owner.
 pub fn rail_direction(short: &str, conn: [bool; 4],
                       raised: [bool; 4], current: i32) -> i32 {
-    horizon_world::level::bedrock_rail_direction(
+    velors_world::level::bedrock_rail_direction(
         short, conn, raised, current)
 }
 
 // ---------------------------------------------------------------------------
-// Support / survival rules (Horizon level/survive.rs shape, Bedrock set)
+// Support / survival rules (Velors level/survive.rs shape, Bedrock set)
 // ---------------------------------------------------------------------------
 
 /// Can this block stay where it is? Unknown/full blocks always can;
@@ -3681,7 +3681,7 @@ pub fn can_survive(world: &dyn BlockWorld, dim: i32, pos: Pos,
     let any_solid = || solid_below() || side_solid()
         || world.is_solid(dim, add(pos, (0, 1, 0)));
 
-    // Pitcher is two cells from growth 3 (Horizon
+    // Pitcher is two cells from growth 3 (Velors
     // PitcherCropBlock): the upper half survives on its
     // lower half, not on farmland -- demanding farmland
     // below it popped every mature pitcher on neighbour
@@ -3898,11 +3898,11 @@ pub fn can_survive(world: &dyn BlockWorld, dim: i32, pos: Pos,
         return solid_below();
     }
     if s == "scaffolding" {
-        // Single owner: Horizon `ScaffoldingBlock.getDistance`
+        // Single owner: Velors `ScaffoldingBlock.getDistance`
         // (`level/survive.rs`); Bedrock `stability` is Java
         // `distance`. A merely solid side neighbour does not
         // support scaffolding -- only a sturdy top face below
-        // or a horizontal scaffolding chain within distance.
+        // or a velorstal scaffolding chain within distance.
         let stability = |view: &BlockView| {
             (view.short() == "scaffolding")
                 .then(|| view.int("stability", 7) as i32)
@@ -3911,7 +3911,7 @@ pub fn can_survive(world: &dyn BlockWorld, dim: i32, pos: Pos,
         for (slot, d) in neighbours.iter_mut().zip(DIRS4.iter()) {
             *slot = stability(&world.block(dim, add(pos, *d)));
         }
-        return horizon_world::level::Behaviours::
+        return velors_world::level::Behaviours::
             bedrock_scaffolding_survives(
                 stability(&below), solid_below(), neighbours);
     }
@@ -3932,7 +3932,7 @@ pub fn can_survive(world: &dyn BlockWorld, dim: i32, pos: Pos,
         return solid_below() || side_solid();
     }
     if s == "frogspawn" || s == "frog_spawn" {
-        // Floats on water (Horizon supports_frogspawn fluid),
+        // Floats on water (Velors supports_frogspawn fluid),
         // not on solid ground.
         return matches!(b, "water" | "flowing_water"
                         | "bubble_column");
@@ -4141,7 +4141,7 @@ pub fn pop_drops(view: &BlockView) -> Vec<(String, i32)> {
 }
 
 // ---------------------------------------------------------------------------
-// Fluids (Horizon level/fluids.rs shape; Bedrock liquid_depth semantics)
+// Fluids (Velors level/fluids.rs shape; Bedrock liquid_depth semantics)
 // ---------------------------------------------------------------------------
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -4157,11 +4157,11 @@ pub struct FluidInfo {
 impl FluidInfo {
     pub fn is_source(&self) -> bool { self.level == 0 && !self.falling }
 
-    /// Horizon `FluidState` for this cell (BH-laneM direct logic):
+    /// Velors `FluidState` for this cell (BH-laneM direct logic):
     /// Bedrock `liquid_depth` level L (1..=7 flowing, 0 source) is
     /// Java amount `8 - L`; falling carries over unchanged.
-    pub fn horizon(&self) -> horizon_world::fluid::FluidState {
-        use horizon_world::fluid::{FluidKind as HKind, FluidState};
+    pub fn velors(&self) -> velors_world::fluid::FluidState {
+        use velors_world::fluid::{FluidKind as HKind, FluidState};
         let kind = match (self.kind, self.is_source()) {
             (FluidKind::Water, true) => HKind::Water,
             (FluidKind::Water, false) => HKind::FlowingWater,
@@ -4178,12 +4178,12 @@ impl FluidInfo {
         FluidState::new(kind, amount, self.falling)
     }
 
-    /// Inverse of [`FluidInfo::horizon`]; `None` for Horizon's
+    /// Inverse of [`FluidInfo::velors`]; `None` for Velors's
     /// empty/mod fluids (no Bedrock cell in this engine).
-    pub fn from_horizon(
-        state: horizon_world::fluid::FluidState,
+    pub fn from_velors(
+        state: velors_world::fluid::FluidState,
     ) -> Option<FluidInfo> {
-        use horizon_world::fluid::FluidKind as HKind;
+        use velors_world::fluid::FluidKind as HKind;
         let kind = match state.kind() {
             HKind::Water | HKind::FlowingWater => FluidKind::Water,
             HKind::Lava | HKind::FlowingLava => FluidKind::Lava,
@@ -4251,12 +4251,12 @@ pub fn fluid_view(kind: FluidKind, level: i32, falling: bool) -> BlockView {
 
 /// Vanilla flow delay: water 5t, lava 30t overworld / 10t nether.
 pub fn fluid_delay(view: &BlockView, dim: i32) -> u64 {
-    // Direct vendored Horizon `Fluid.getTickDelay`: water 5,
+    // Direct vendored Velors `Fluid.getTickDelay`: water 5,
     // lava 30 / 10 in the fast-lava dimension (Bedrock nether
     // dim 1). Non-fluid views keep the old 5t default.
     match fluid_info(view) {
-        Some(f) => horizon_world::level::fluid_tick_delay(
-            f.horizon().kind(), dim == 1, || None)
+        Some(f) => velors_world::level::fluid_tick_delay(
+            f.velors().kind(), dim == 1, || None)
             .max(1) as u64,
         None => 5,
     }
@@ -4264,7 +4264,7 @@ pub fn fluid_delay(view: &BlockView, dim: i32) -> u64 {
 
 fn fluid_decay(kind: FluidKind, dim: i32) -> i32 {
     let info = FluidInfo { kind, level: 0, falling: false };
-    horizon_world::level::fluid_drop_off(info.horizon().kind(), dim == 1, || None)
+    velors_world::level::fluid_drop_off(info.velors().kind(), dim == 1, || None)
 }
 
 /// Vanilla `getSlopeFindDistance`: water 4, lava 4 in the
@@ -4272,44 +4272,44 @@ fn fluid_decay(kind: FluidKind, dim: i32) -> i32 {
 /// does not seek a hole 3-4 cells away.
 pub fn fluid_slope_distance(kind: FluidKind, dim: i32) -> i32 {
     let info = FluidInfo { kind, level: 0, falling: false };
-    horizon_world::level::fluid_slope_find_distance(
-        info.horizon().kind(), dim == 1, || None)
+    velors_world::level::fluid_slope_find_distance(
+        info.velors().kind(), dim == 1, || None)
 }
 
 /// Vanilla fluid amount: source and falling are 8, flowing
 /// level L is 8-L.
 pub fn fluid_amount(info: &FluidInfo) -> i32 {
-    // Direct vendored Horizon `FluidState::amount`.
-    i32::from(info.horizon().amount())
+    // Direct vendored Velors `FluidState::amount`.
+    i32::from(info.velors().amount())
 }
 
 /// Filled bucket item holding this fluid -- direct vendored
-/// Horizon `fluid_bucket` (`Fluid.getBucket`, buckets.rs).
-/// Source kind is passed; Horizon answers the same bucket
+/// Velors `fluid_bucket` (`Fluid.getBucket`, buckets.rs).
+/// Source kind is passed; Velors answers the same bucket
 /// for the flowing kind (asserted in tests).
 pub fn fluid_bucket_item(kind: FluidKind) -> &'static str {
     let info = FluidInfo { kind, level: 0, falling: false };
-    horizon_world::level::fluid_bucket(info.horizon().kind())
-        .expect("water/lava always have a bucket in Horizon")
+    velors_world::level::fluid_bucket(info.velors().kind())
+        .expect("water/lava always have a bucket in Velors")
 }
 
 /// Bucket-fill sound for this fluid -- direct vendored
-/// Horizon `fluid_pickup_sound` (`Fluid.getPickupSound`).
+/// Velors `fluid_pickup_sound` (`Fluid.getPickupSound`).
 /// Java sound id; coordinator maps to Bedrock if needed.
 pub fn fluid_pickup_sound(kind: FluidKind) -> &'static str {
     let info = FluidInfo { kind, level: 0, falling: false };
-    horizon_world::level::fluid_pickup_sound(
-        info.horizon().kind())
+    velors_world::level::fluid_pickup_sound(
+        info.velors().kind())
         .expect("water/lava always have a pickup sound")
 }
 
 /// Bucket-empty sound for this fluid -- direct vendored
-/// Horizon `fluid_empty_sound`
+/// Velors `fluid_empty_sound`
 /// (`BucketItem.playEmptySound`). Java sound id.
 pub fn fluid_empty_sound(kind: FluidKind) -> &'static str {
     let info = FluidInfo { kind, level: 0, falling: false };
-    horizon_world::level::fluid_empty_sound(
-        info.horizon().kind())
+    velors_world::level::fluid_empty_sound(
+        info.velors().kind())
         .expect("water/lava always have an empty sound")
 }
 
@@ -4441,10 +4441,10 @@ impl BlockTickEngine {
     fn fluid_spread_delay(&mut self, dim: i32, old: &FluidInfo,
                           new: &FluidInfo, above_same_family: bool)
         -> u64 {
-        horizon_world::level::fluid_spread_delay(
-            new.horizon().kind(),
-            old.horizon(),
-            new.horizon(),
+        velors_world::level::fluid_spread_delay(
+            new.velors().kind(),
+            old.velors(),
+            new.velors(),
             above_same_family,
             dim == 1,
             || None,
@@ -4453,7 +4453,7 @@ impl BlockTickEngine {
         .max(1) as u64
     }
 
-    /// Horizontal spread toward the nearest drop (slope search),
+    /// Velorstal spread toward the nearest drop (slope search),
     /// else all reachable sides.
     fn fluid_spread_sides(&mut self, world: &mut dyn BlockWorld,
                           now: u64, dim: i32, pos: Pos,
@@ -4597,7 +4597,7 @@ impl BlockTickEngine {
 /// floor make a source (infinite water; lava source conversion
 /// is off by default in vanilla, so lava never does); same-kind
 /// fluid above makes it falling; otherwise amount is the
-/// highest horizontal neighbour amount minus dropOff.
+/// highest velorstal neighbour amount minus dropOff.
 fn new_liquid(world: &dyn BlockWorld, dim: i32, pos: Pos,
               info: &FluidInfo) -> Option<FluidInfo> {
     let mut highest = 0;
@@ -4817,7 +4817,7 @@ fn slope_dirs(world: &dyn BlockWorld, dim: i32, pos: Pos,
 }
 
 // ---------------------------------------------------------------------------
-// Fire (Horizon level fire tests shape; Bedrock flammability values)
+// Fire (Velors level fire tests shape; Bedrock flammability values)
 // ---------------------------------------------------------------------------
 
 /// Wood species prefix (registry `_planks` families, crimson/
@@ -4942,7 +4942,7 @@ pub fn is_infiniburn(short: &str, dim: i32) -> bool {
 }
 
 impl BlockTickEngine {
-    /// Horizon `fire_tick` (level/tick.rs:741) adapted to Bedrock:
+    /// Velors `fire_tick` (level/tick.rs:741) adapted to Bedrock:
     /// delay 30+rand(10); rain-out 0.2+age*0.03 when rain is at or
     /// beside the cell; age += rand(3)/2 capped 15; invalid location
     /// dies unless sturdy below and age<=3; age 15 has 1/4 burnout
@@ -4981,7 +4981,7 @@ impl BlockTickEngine {
         }
         // Neighbour views shared by the valid-location
         // scan and checkBurnOut below, in checkBurnOut's
-        // (direction, chance) Horizon order/values. The
+        // (direction, chance) Velors order/values. The
         // two passes used to block-read the same six
         // cells twice -- the cell below up to three
         // times, counting the infiniburn read above --
@@ -5081,13 +5081,13 @@ impl BlockTickEngine {
 }
 
 // ---------------------------------------------------------------------------
-// Random tick: growth, decay, melting, hydration (Horizon growth.rs shape)
+// Random tick: growth, decay, melting, hydration (Velors growth.rs shape)
 // ---------------------------------------------------------------------------
 
 /// Max `growth`/`age` state per crop (Bedrock state ranges); the table
-/// is owned by `horizon_world::level::bonemeal`.
+/// is owned by `velors_world::level::bonemeal`.
 pub fn crop_max_growth(short: &str) -> Option<i32> {
-    horizon_world::level::bedrock_crop_max_growth(short)
+    velors_world::level::bedrock_crop_max_growth(short)
 }
 
 /// Parse one bamboo cell's exact Bedrock states into a
@@ -5160,10 +5160,10 @@ impl BlockTickEngine {
         match s {
             "farmland" => self.farmland_tick(world, ctx, dim, pos, &view),
             "bamboo_sapling" => {
-                // Horizon BambooSapling: 1/3, air+light>=9 above,
+                // Velors BambooSapling: 1/3, air+light>=9 above,
                 // grows a bamboo segment above (sapling stays as
                 // the base segment's neighbour in vanilla shape:
-                // Horizon writes bamboo at above only).
+                // Velors writes bamboo at above only).
                 let above = add(pos, (0, 1, 0));
                 if self.rng.below(3) == 0
                     && world.block(dim, above).is_air()
@@ -5177,7 +5177,7 @@ impl BlockTickEngine {
             }
             _ if s.ends_with("_sapling")
                 || s == "mangrove_propagule" => {
-                // Horizon Sapling: light>=9 above + 1/7 advance.
+                // Velors Sapling: light>=9 above + 1/7 advance.
                 // Propagule: hanging cycles age to 4; planted
                 // (not hanging) advances like a sapling at 1/7.
                 if s == "mangrove_propagule"
@@ -5206,7 +5206,7 @@ impl BlockTickEngine {
                 }
             }
             "ice" => {
-                // Horizon Class::Ice: BLOCK light only
+                // Velors Class::Ice: BLOCK light only
                 // (daylight does not melt ice), threshold
                 // 11 - dampening (this file's opacity: 3).
                 if world.block_light(dim, pos)
@@ -5236,7 +5236,7 @@ impl BlockTickEngine {
                               TickKind::FrostedIce, 0);
             }
             "snow_layer" => {
-                // Horizon Class::SnowLayer: block light
+                // Velors Class::SnowLayer: block light
                 // > 11 melts; daylight does not.
                 if world.block_light(dim, pos) > 11 {
                     world.set_block(dim, pos, &BlockView::air());
@@ -5315,7 +5315,7 @@ impl BlockTickEngine {
                 }
             }
             "red_mushroom" | "brown_mushroom" => {
-                // Horizon Mushroom: 1/25, density cap (<=4 of
+                // Velors Mushroom: 1/25, density cap (<=4 of
                 // the same mushroom in 9x3x9), then a 4-step
                 // random walk to a survivable empty cell.
                 if self.rng.below(25) == 0 {
@@ -5397,14 +5397,14 @@ impl BlockTickEngine {
                 }
             }
             "lit_redstone_ore" | "lit_deepslate_redstone_ore" => {
-                // Horizon RedStoneOre random tick: lit -> unlit.
+                // Velors RedStoneOre random tick: lit -> unlit.
                 let unlit = s.trim_start_matches("lit_");
                 world.set_block(dim, pos, &BlockView::new(
                     &format!("minecraft:{unlit}")));
                 self.on_block_changed(dim, pos);
             }
             "nether_portal" | "portal" => {
-                // Horizon NetherPortal: overworld only, roll
+                // Velors NetherPortal: overworld only, roll
                 // rand(2000) < difficulty (normal=2 here, as
                 // fire spread); coordinator spawns the piglin
                 // (bridge Custom 2004 = portal_spawn).
@@ -5415,11 +5415,11 @@ impl BlockTickEngine {
                 }
             }
             "lava" | "flowing_lava" => {
-                // Horizon: lava fluid random-ticks (ignition).
+                // Velors: lava fluid random-ticks (ignition).
                 self.lava_random_tick(world, now, dim, pos, effects);
             }
             "crimson_nylium" | "warped_nylium" => {
-                // Horizon Class::Nylium: covered nylium -> netherrack.
+                // Velors Class::Nylium: covered nylium -> netherrack.
                 let above = add(pos, (0, 1, 0));
                 let above_view = world.block(dim, above);
                 let above_short = above_view.short();
@@ -5456,7 +5456,7 @@ impl BlockTickEngine {
         }
     }
 
-    /// Horizon `crop_growth_speed`: base 1.0 + 3x3 farmland
+    /// Velors `crop_growth_speed`: base 1.0 + 3x3 farmland
     /// below (centre dry 1 / wet 3, neighbours quartered),
     /// halved when same crop in both axes or diagonally.
     fn crop_speed(&self, world: &dyn BlockWorld, dim: i32,
@@ -5515,7 +5515,7 @@ impl BlockTickEngine {
             return;
         }
         // Torchflower at/past max age is the flower, not a
-        // crop (Horizon crop_state_for_age). Covers the
+        // crop (Velors crop_state_for_age). Covers the
         // bonemeal path too: bonemeal_use can only write the
         // growth state, so a bonemeal-matured crop lands
         // here on its next random tick.
@@ -5525,7 +5525,7 @@ impl BlockTickEngine {
             self.on_block_changed(dim, pos);
             return;
         }
-        // Pitcher (Horizon pitcher_grow): the lower half
+        // Pitcher (Velors pitcher_grow): the lower half
         // owns growth; an upper-half sample resolves to it
         // (never grows independently). Growth >= 3 is two
         // cells tall: write/repair the upper half in the
@@ -5579,7 +5579,7 @@ impl BlockTickEngine {
             if self.rng.below((25.0 / speed) as i32 + 1) != 0 {
                 return;
             }
-            // Horizon can_grow, checked after the roll:
+            // Velors can_grow, checked after the roll:
             // light >= 8 at the lower half, and the cell
             // above free (or already the upper half) when
             // this step makes the plant two cells tall.
@@ -5607,7 +5607,7 @@ impl BlockTickEngine {
             return;
         }
         if growth >= max {
-            // Mature stem: Horizon stem_grow under the same
+            // Mature stem: Velors stem_grow under the same
             // crop-speed roll, ONE random direction, fruit on
             // support soil, stem attaches (canonical name
             // kept, facing_direction set toward the fruit).
@@ -5650,7 +5650,7 @@ impl BlockTickEngine {
             }
             return;
         }
-        // Horizon per-class rates that bypass crop speed.
+        // Velors per-class rates that bypass crop speed.
         match s {
             "cocoa" | "sweet_berry_bush" => {
                 if self.rng.below(5) == 0
@@ -5693,13 +5693,13 @@ impl BlockTickEngine {
         let _ = effects;
     }
 
-    /// Horizon `eyeblossom_tick` / `potted_eyeblossom_tick`
+    /// Velors `eyeblossom_tick` / `potted_eyeblossom_tick`
     /// (timeline.rs), harmonized: open at night
     /// ([`eyeblossom_open`]), transform + sound, and for
     /// the unpotted flower a cascade schedule of every
     /// same-state neighbour in the 7x5x7 box at
     /// `dist*5..=dist*10` ticks. Potted flowers transform
-    /// alone, no cascade. `_long` (Horizon's random-tick
+    /// alone, no cascade. `_long` (Velors's random-tick
     /// long sound) is not emitted: Bedrock `_long` ids
     /// are unverified, see header.
     fn eyeblossom_tick(&mut self, world: &mut dyn BlockWorld,
@@ -5733,7 +5733,7 @@ impl BlockTickEngine {
         if potted { return; }
         // Cascade: neighbours still in the OLD state get a
         // scheduled tick; the transform cell itself is
-        // skipped (Horizon's delay-0 self-schedule would
+        // skipped (Velors's delay-0 self-schedule would
         // re-read the new state and no-op).
         for dx in -3..=3 { for dy in -2..=2 { for dz in -3..=3 {
             if dx == 0 && dy == 0 && dz == 0 { continue; }
@@ -5751,7 +5751,7 @@ impl BlockTickEngine {
         } } }
     }
 
-    /// Horizon `frosted_ice_tick` + `frosted_slightly_melt`
+    /// Velors `frosted_ice_tick` + `frosted_slightly_melt`
     /// (tick.rs), harmonized: melt a stage when the
     /// brightness gate passes, reschedule neighbours that
     /// did not melt, otherwise reschedule self 20..=40.
@@ -5808,7 +5808,7 @@ impl BlockTickEngine {
     }
 
     /// One melt stage; `true` iff the ice fully melted
-    /// (Horizon `frosted_slightly_melt` -> `ice_melt`:
+    /// (Velors `frosted_slightly_melt` -> `ice_melt`:
     /// air in the nether, water source elsewhere).
     fn frosted_slightly_melt(&mut self,
                              world: &mut dyn BlockWorld,
@@ -5835,7 +5835,7 @@ impl BlockTickEngine {
                      ctx: &TickCtx, dim: i32,
                      pos: Pos, view: &BlockView) {
         let moisture = view.int("moisturized_amount", 0) as i32;
-        // Water within 4 horizontally, same level or one above.
+        // Water within 4 velorstally, same level or one above.
         let mut wet = false;
         'scan: for dx in -4..=4 {
             for dz in -4..=4 {
@@ -5849,7 +5849,7 @@ impl BlockTickEngine {
                 }
             }
         }
-        // Horizon FarmlandBlock: rain on the cell above also
+        // Velors FarmlandBlock: rain on the cell above also
         // hydrates; dry+unplanted reverts deterministically.
         let wet = wet || (ctx.raining
             && world.sky_visible(dim, add(pos, (0, 1, 0))));
@@ -5863,7 +5863,7 @@ impl BlockTickEngine {
                 .with_int("moisturized_amount", (moisture - 1) as i64));
         } else {
             // Dry farmland with nothing maintaining it
-            // reverts to dirt (Horizon maintains_farmland
+            // reverts to dirt (Velors maintains_farmland
             // tag: crops, plus the torchflower the crop
             // bloomed into -- it is a flower, not a crop,
             // so crop_max_growth alone would revert the
@@ -5885,7 +5885,7 @@ impl BlockTickEngine {
             || view.boolean("persistent_bit", false) {
             return;
         }
-        // Horizon Leaves: decay iff distance == 7, i.e. no
+        // Velors Leaves: decay iff distance == 7, i.e. no
         // log/wood/stem within 6 leaf-steps (BFS through
         // leaves only; a log behind stone/air does not count),
         // deterministically on the random/scheduled sample.
@@ -5947,7 +5947,7 @@ impl BlockTickEngine {
         self.on_block_changed(dim, pos);
     }
 
-    /// Horizon BambooStalk random tick via
+    /// Velors BambooStalk random tick via
     /// `live48::bamboo::bamboo_random_tick_growth` (single
     /// owner of the 1/3 roll and its order -- drawn before
     /// the empty/light/height gates, never for a stage-1
@@ -5961,7 +5961,7 @@ impl BlockTickEngine {
     /// Fail closed: any contiguous bamboo cell at/below
     /// the ticked segment whose states do not parse
     /// exactly means no growth and no RNG draw (a stated
-    /// boundary limit; Horizon always has a real state).
+    /// boundary limit; Velors always has a real state).
     fn bamboo_random_tick(&mut self,
                           world: &mut dyn BlockWorld,
                           dim: i32, pos: Pos) {
@@ -5995,7 +5995,7 @@ impl BlockTickEngine {
             above_empty,
             above_brightness,
             || rng.borrow_mut().below(3) as u32,
-            || rng.borrow_mut().horizon().next_float(),
+            || rng.borrow_mut().velors().next_float(),
         );
         drop(rng);
         if let Some(writes) = writes {
@@ -6013,7 +6013,7 @@ impl BlockTickEngine {
                    _effects: &mut Vec<Effect>) {
         let s = view.short();
         let above = add(pos, (0, 1, 0));
-        // Horizon SugarCane/Cactus: deterministic age++ per
+        // Velors SugarCane/Cactus: deterministic age++ per
         // random tick (no chance roll); at age 15 grow a
         // segment if height < 3 and reset age. No cactus
         // flowering: `cactus_flower` is 1.21.70, absent
@@ -6091,8 +6091,8 @@ impl BlockTickEngine {
         self.on_block_changed(dim, above);
     }
 
-    /// Horizon `copper_change_over_time`
-    /// (crates/horizon-world/src/level/tick.rs:1773), copied
+    /// Velors `copper_change_over_time`
+    /// (crates/velors-world/src/level/tick.rs:1773), copied
     /// then harmonized to Bedrock names: first roll
     /// `next_float >= 0.05688889` bails; then every
     /// weathering-copper cell within Manhattan distance 4
@@ -6101,7 +6101,7 @@ impl BlockTickEngine {
     /// `chance = (older+1)/(older+same+1)`, and the second
     /// roll is `next_float < chance^2 * modifier`
     /// (modifier 0.75 at stage 0, else 1.0). Waxed copper
-    /// does not implement WeatheringCopper in Horizon, so
+    /// does not implement WeatheringCopper in Velors, so
     /// it neither oxidizes nor counts as a neighbour.
     /// `copper_next` naming copied too, incl. the
     /// `copper_block -> exposed_copper` special case the
@@ -6112,7 +6112,7 @@ impl BlockTickEngine {
         let s = view.short();
         let Some(own) = copper_weather_stage(s) else { return };
         if own >= 3 { return; }
-        if self.rng.horizon().next_float() >= 0.056_888_89 {
+        if self.rng.velors().next_float() >= 0.056_888_89 {
             return;
         }
         let (mut same, mut older) = (0i32, 0i32);
@@ -6138,7 +6138,7 @@ impl BlockTickEngine {
         }
         let chance = (older + 1) as f32 / (older + same + 1) as f32;
         let modifier = if own == 0 { 0.75 } else { 1.0 };
-        if self.rng.horizon().next_float()
+        if self.rng.velors().next_float()
             < chance * chance * modifier
         {
             if let Some(next) = copper_next_name(s) {
@@ -6151,30 +6151,30 @@ impl BlockTickEngine {
 }
 
 /// Weathering stage 0..=3 of a Bedrock copper block name
-/// (Horizon `WeatheringCopper.getAge` / `data.weather`), or
+/// (Velors `WeatheringCopper.getAge` / `data.weather`), or
 /// `None` if the block does not weather: waxed copper,
 /// copper ore / raw copper, and non-copper names. Every
 /// other Bedrock `*copper*` block in 1.21.50 (block, cut,
 /// chiseled, grate, bulb, door, trapdoor, slabs, stairs)
 /// weathers under the exposed/weathered/oxidized prefix.
 pub fn copper_weather_stage(short: &str) -> Option<i32> {
-    horizon_world::level::BlockMaps::bedrock_weather_stage(short)
+    velors_world::level::BlockMaps::bedrock_weather_stage(short)
 }
 
-/// Horizon `copper_next` by registry naming, Bedrock names:
+/// Velors `copper_next` by registry naming, Bedrock names:
 /// `copper_block -> exposed_copper` (not
 /// `exposed_copper_block`), `exposed_X -> weathered_X`,
 /// `weathered_X -> oxidized_X`, anything else weathering
 /// `X -> exposed_X`; oxidized/waxed/non-weathering: `None`.
 pub fn copper_next_name(short: &str) -> Option<String> {
-    horizon_world::level::BlockMaps::bedrock_next_oxidation_name(short)
+    velors_world::level::BlockMaps::bedrock_next_oxidation_name(short)
 }
 
 /// Waxed variant (honeycomb use), if this is waxable copper.
 /// Plain copper is irregular in Bedrock
 /// (`data/block_registry.txt`): `copper_block` waxes to
 /// `waxed_copper`, NOT `waxed_copper_block` (that is only
-/// the Java name, see `horizon_items::blocks::bedrock_java_name`); prefix arithmetic
+/// the Java name, see `velors_items::blocks::bedrock_java_name`); prefix arithmetic
 /// alone invents a block the registry does not have.
 /// Mirrors the already-fixed `items::waxed_variant`.
 pub fn waxed_variant(short: &str) -> Option<String> {
@@ -6185,7 +6185,7 @@ pub fn waxed_variant(short: &str) -> Option<String> {
     // (`data/block_registry.txt`: plain waxed copper is
     // `waxed_copper`). Map that one result back at this
     // Bedrock boundary; every other family is regular.
-    match horizon_world::level::BlockMaps::
+    match velors_world::level::BlockMaps::
         bedrock_waxed_variant(short)
     {
         Some(name) if name == "minecraft:waxed_copper_block" =>
@@ -6197,9 +6197,9 @@ pub fn waxed_variant(short: &str) -> Option<String> {
 
 // ---------------------------------------------------------------------------
 // 0.7.1: full block drops + hand-interact state transitions.
-// Adapted from Horizon (horizon-rust/horizon @ 350c892, LGPL-3.0-or-later)
-// crates/horizon-world/src/level/{interact,bonemeal,cake_tests,buckets}.rs
-// behaviour and horizon-items loot shape; Bedrock block/state names and
+// Adapted from Velors (velors-rust/velors @ 350c892, LGPL-3.0-or-later)
+// crates/velors-world/src/level/{interact,bonemeal,cake_tests,buckets}.rs
+// behaviour and velors-items loot shape; Bedrock block/state names and
 // 1.21.50 values. Pure logic: server executes the returned transitions.
 // ---------------------------------------------------------------------------
 
@@ -6391,14 +6391,14 @@ pub fn cake_comparator(bite: i32) -> i32 { (7 - bite.clamp(0, 6)) * 2 }
 // it mattered:
 // * Composter `composter_fill_level` is 0..=7 while filling and 8
 //   only once READY. Reaching 7 schedules a 20-tick tick that flips
-//   7 -> 8 (Horizon interact.rs `composter_layer_effects` +
+//   7 -> 8 (Velors interact.rs `composter_layer_effects` +
 //   tick.rs Composter arm). Adding an item NEVER writes 8, and at
 //   level 7 (full, maturing) a click is Pass: the held item is not
 //   spent. The old server arm spent the item at 7 and jumped
 //   straight to 8, skipping the ready delay entirely.
 // * Bone meal is spent iff the target is a VALID bonemeal target,
 //   even when the success roll then fails (sapling/azalea 45%,
-//   mushroom/fungus 40%: Horizon bonemeal.rs `grow_crop` --
+//   mushroom/fungus 40%: Velors bonemeal.rs `grow_crop` --
 //   "bone meal is consumed even when isBonemealSuccess fails").
 //   An invalid or already-mature target is Pass and spends
 //   nothing, so placement / the water-plant fallback may proceed.
@@ -6417,8 +6417,8 @@ pub fn cake_comparator(bite: i32) -> i32 { (7 - bite.clamp(0, 6)) * 2 }
 //    (already gamemode-gated: creative spends nothing), write
 //    `new_level`, level event 1500 with data
 //    `outcome.level_event_data()` (1 = layer added, 0 = spent but
-//    no layer), and iff `schedule_ready` and the Horizon bridge
-//    is NOT attached (Horizon schedules its own) call
+//    no layer), and iff `schedule_ready` and the Velors bridge
+//    is NOT attached (Velors schedules its own) call
 //    `engine.schedule(now, dim, pos, COMPOSTER_READY_DELAY_TICKS,
 //    TickKind::Custom(COMPOSTER_READY_TICK_PAYLOAD),
 //    COMPOSTER_READY_TICK_PAYLOAD)`. `Pass` -> return false so
@@ -6452,7 +6452,7 @@ pub fn cake_comparator(bite: i32) -> i32 { (7 - bite.clamp(0, 6)) * 2 }
 //    the real pos/dimension). Return true. Bamboo stalk is NOT decided
 //    here: clicked `bamboo` is `Pass` in `bonemeal_use`; the
 //    single owner is the `bamboo` arm of
-//    `server.rs::bonemeal_grow_column` (live48 Horizon arm,
+//    `server.rs::bonemeal_grow_column` (live48 Velors arm,
 //    lazy RNG draws -- spend + particles iff it succeeds,
 //    keep the meal otherwise); never pre-draw the generic
 //    success/growth rolls for it.
@@ -6466,73 +6466,73 @@ pub fn cake_comparator(bite: i32) -> i32 { (7 - bite.clamp(0, 6)) * 2 }
 // ---------------------------------------------------------------------------
 
 /// Highest fill level an added item can write; 8 is ready-only.
-/// Owned by `horizon_world::level::interact` (the copied Horizon
+/// Owned by `velors_world::level::interact` (the copied Velors
 /// composter arms, Bedrock plain-state form); re-exported here for
 /// existing callers.
 pub const COMPOSTER_MAX_FILL_LEVEL: i32 =
-    horizon_world::level::BEDROCK_COMPOSTER_MAX_FILL_LEVEL;
+    velors_world::level::BEDROCK_COMPOSTER_MAX_FILL_LEVEL;
 /// Fill level meaning "bone meal ready to extract".
 pub const COMPOSTER_READY_LEVEL: i32 =
-    horizon_world::level::BEDROCK_COMPOSTER_READY_LEVEL;
+    velors_world::level::BEDROCK_COMPOSTER_READY_LEVEL;
 /// Ticks between reaching level 7 and flipping to ready (8).
 pub const COMPOSTER_READY_DELAY_TICKS: u64 = 20;
 /// `TickKind::Custom` / `Effect::Custom` payload for the ready flip.
 pub const COMPOSTER_READY_TICK_PAYLOAD: i32 = 2100;
 
 /// What a click on a composter does; decision owned by
-/// `horizon_world::level::bedrock_composter_use`.
-pub type ComposterUse = horizon_world::level::BedrockComposterUse;
+/// `velors_world::level::bedrock_composter_use`.
+pub type ComposterUse = velors_world::level::BedrockComposterUse;
 
 /// Composter click decision: delegates to the single owner in
-/// `horizon_world::level::interact`.
+/// `velors_world::level::interact`.
 pub fn composter_use(level: i32, chance: Option<f64>, roll: f64)
     -> ComposterUse
 {
-    horizon_world::level::bedrock_composter_use(level, chance, roll)
+    velors_world::level::bedrock_composter_use(level, chance, roll)
 }
 
 /// The scheduled ready flip: only 7 -> 8.
 pub fn composter_ready_tick(level: i32) -> Option<i32> {
-    horizon_world::level::bedrock_composter_ready_tick(level)
+    velors_world::level::bedrock_composter_ready_tick(level)
 }
 
 /// Hopper above may insert a compostable item only while filling.
 pub fn composter_hopper_can_insert(level: i32, chance: Option<f64>)
     -> bool
 {
-    horizon_world::level::bedrock_composter_hopper_can_insert(level, chance)
+    velors_world::level::bedrock_composter_hopper_can_insert(level, chance)
 }
 
 /// Hopper below may extract the bone meal only once ready.
 pub fn composter_hopper_can_extract(level: i32) -> bool {
-    horizon_world::level::bedrock_composter_hopper_can_extract(level)
+    velors_world::level::bedrock_composter_hopper_can_extract(level)
 }
 
 /// Level-only fill math (kept for existing callers/tests).
 pub fn composter_add(level: i32, chance: f64, roll: f64) -> i32 {
-    horizon_world::level::bedrock_composter_add(level, chance, roll)
+    velors_world::level::bedrock_composter_add(level, chance, roll)
 }
 pub fn composter_comparator(level: i32) -> i32 {
-    horizon_world::level::bedrock_composter_comparator(level)
+    velors_world::level::bedrock_composter_comparator(level)
 }
 
 /// World facts the pure bone-meal decision cannot see; owned by
-/// `horizon_world::level::bonemeal` (Bedrock harmonization of the copied
-/// Horizon `BoneMealItem.useOn`/`growCrop` decision).
-pub type BonemealCtx = horizon_world::level::BedrockBonemealCtx;
+/// `velors_world::level::bonemeal` (Bedrock harmonization of the copied
+/// Velors `BoneMealItem.useOn`/`growCrop` decision).
+pub type BonemealCtx = velors_world::level::BedrockBonemealCtx;
 
 /// What a successful bone-meal use asks the server to do.
-pub type BonemealAction = horizon_world::level::BedrockBonemealAction<
-    Vec<crate::features::HorizonPlacedCell>>;
+pub type BonemealAction = velors_world::level::BedrockBonemealAction<
+    Vec<crate::features::VelorsPlacedCell>>;
 
 /// Bone-meal click decision: spend is decided by target validity
 /// alone; `success` only decides whether `action` executes.
-pub type BonemealOutcome = horizon_world::level::BedrockBonemealOutcome<
-    Vec<crate::features::HorizonPlacedCell>>;
+pub type BonemealOutcome = velors_world::level::BedrockBonemealOutcome<
+    Vec<crate::features::VelorsPlacedCell>>;
 
 /// Decide a bone-meal use on `view`: gathers the plain Bedrock facts and
 /// delegates to the single decision owner in
-/// `horizon_world::level::bonemeal`. Sapling resolution stays with
+/// `velors_world::level::bonemeal`. Sapling resolution stays with
 /// `features::sapling_bonemeal_growth` (pos-less here: synthetic origin,
 /// permissive build height, `ctx.above_air` as the empty-above probe;
 /// bamboo cells come back as relative offsets for the executor to
@@ -6541,10 +6541,10 @@ pub fn bonemeal_use(view: &BlockView, ctx: &BonemealCtx,
                     success_roll: f64, growth_roll: i32)
     -> BonemealOutcome
 {
-    use horizon_world::level::BedrockSaplingBonemeal as S;
+    use velors_world::level::BedrockSaplingBonemeal as S;
     let has_age = view.states.iter().any(|(k, _)| k == "age");
     let key = if has_age { "age" } else { "growth" };
-    horizon_world::level::bedrock_bonemeal_use(
+    velors_world::level::bedrock_bonemeal_use(
         view.short(),
         has_age,
         view.int(key, 0) as i32,
@@ -6565,10 +6565,10 @@ pub fn bonemeal_use(view: &BlockView, ctx: &BonemealCtx,
 }
 
 /// Water-plant fallback (`growWaterPlant`); owned by
-/// `horizon_world::level::bonemeal`.
+/// `velors_world::level::bonemeal`.
 pub fn bonemeal_water_plant_spends(sturdy_face: bool,
                                    adjacent_full_water: bool) -> bool {
-    horizon_world::level::bedrock_bonemeal_water_plant_spends(
+    velors_world::level::bedrock_bonemeal_water_plant_spends(
         sturdy_face, adjacent_full_water)
 }
 
@@ -6577,14 +6577,14 @@ pub fn bonemeal_water_plant_spends(sturdy_face: bool,
 /// bottle = 2 levels; a bottle cannot take the last single level.
 ///
 /// Honesty: these helpers and [`CauldronState`] below are LOCAL
-/// Bedrock rules written for this server, NOT Horizon code
-/// copied/adapted. Horizon's cauldron is Java-shaped
-/// (`horizon-world` layered-cauldron classes, level 1..3;
-/// `horizon-gameplay::cauldron_contents` only validates a fluid
+/// Bedrock rules written for this server, NOT Velors code
+/// copied/adapted. Velors's cauldron is Java-shaped
+/// (`velors-world` layered-cauldron classes, level 1..3;
+/// `velors-gameplay::cauldron_contents` only validates a fluid
 /// capability against a block's level property) and has no
 /// counterpart for Bedrock-only behaviour (potion/dyed-water
 /// cauldrons, arrow tipping, mixing-explosion). Do not report
-/// this section as Horizon-synced. Live status, plainly: of
+/// this section as Velors-synced. Live status, plainly: of
 /// this section only [`cauldron_comparator`] is consumed on the
 /// live path (`redstone.rs` comparator reading). The
 /// [`CauldronState`] machine has no server caller today;
@@ -6623,7 +6623,7 @@ pub fn bonemeal_water_plant_spends(sturdy_face: bool,
 /// replaces the held bucket, as the current inline code
 /// gates them; `Exploded`/`None` fire neither.
 pub const CAULDRON_MAX_LEVEL: i32 =
-    horizon_gameplay::cauldron_contents::BEDROCK_MAX_LEVEL as i32;
+    velors_gameplay::cauldron_contents::BEDROCK_MAX_LEVEL as i32;
 pub fn cauldron_bucket_fill(level: i32) -> Option<i32> {
     if level >= CAULDRON_MAX_LEVEL { Some(0) } else { None }
 }
@@ -6808,7 +6808,7 @@ mod tests_bonemeal_composter {
 
     #[test]
     fn composter_fill_levels() {
-        use horizon_world::level::BedrockComposterUse::*;
+        use velors_world::level::BedrockComposterUse::*;
         // Empty: first item always layers, even a 30% one on a
         // losing roll; the item is spent either way once filling.
         assert_eq!(composter_use(0, Some(0.30), 0.99),
@@ -6866,7 +6866,7 @@ mod tests_bonemeal_composter {
 
     #[test]
     fn bonemeal_crop_spending() {
-        use horizon_world::level::BedrockBonemealAction::*;
+        use velors_world::level::BedrockBonemealAction::*;
         let ctx = BonemealCtx::default();
         let grow = |name: &str, cur: i64, roll: i32| {
             bonemeal_use(&grown(name, "growth", cur), &ctx, 0.0, roll)
@@ -6923,7 +6923,7 @@ mod tests_bonemeal_composter {
 
     #[test]
     fn bonemeal_valid_target_spends_on_failed_roll() {
-        use horizon_world::level::BedrockBonemealAction::*;
+        use velors_world::level::BedrockBonemealAction::*;
         let ctx = BonemealCtx::default();
         // Sapling 45%: valid target spends even when it fails.
         let fail = bonemeal_use(&v("minecraft:oak_sapling"), &ctx,
@@ -7045,7 +7045,7 @@ mod tests_bonemeal_composter {
 
     #[test]
     fn bonemeal_non_targets_and_fallback() {
-        use horizon_world::level::BedrockBonemealAction::*;
+        use velors_world::level::BedrockBonemealAction::*;
         let ctx = BonemealCtx::default();
         // Not vanilla targets: meal kept, placement may proceed.
         for name in ["minecraft:sugar_cane", "minecraft:cactus",
@@ -7586,7 +7586,7 @@ mod tests {
     }
 
     #[test]
-    fn bh_random_tick_horizon_rates() {
+    fn bh_random_tick_velors_rates() {
         // Lit redstone ore decays deterministically; dry
         // unplanted farmland reverts; reeds age deterministically.
         let mut w = TestWorld::new();
@@ -7624,7 +7624,7 @@ mod tests {
         e.random_tick(&mut w, 0, &TickCtx::default(), 0,
                       (0, 64, 0), &mut Vec::new());
         assert_eq!(w.name((0, 64, 0)), "minecraft:air");
-        // Fluid decisions delegate to vendored Horizon.
+        // Fluid decisions delegate to vendored Velors.
         let lava = FluidInfo { kind: FluidKind::Lava,
                                level: 4, falling: false };
         assert!(fluid_can_be_replaced_with(
@@ -7675,7 +7675,7 @@ mod tests {
     }
 
     #[test]
-    fn bh_copper_oxidation_horizon_neighbour_rule() {
+    fn bh_copper_oxidation_velors_neighbour_rule() {
         // copper_next naming, incl. the copper_block special
         // case and waxed/oxidized having no next stage.
         assert_eq!(copper_next_name("copper_block").as_deref(),
@@ -7705,7 +7705,7 @@ mod tests {
         }
         assert_eq!(w.name((0, 64, 0)), "minecraft:exposed_copper");
         // A less-oxidized neighbour within Manhattan 4
-        // aborts oxidation outright (Horizon: return), so
+        // aborts oxidation outright (Velors: return), so
         // weathered beside exposed never advances; the
         // same block beside only waxed copper (not
         // WeatheringCopper) does.
@@ -7750,14 +7750,14 @@ mod tests {
         let info = fluid_info(&falling).unwrap();
         assert!(info.falling && info.level == 1);
         assert_eq!(fluid_amount(&info), 8);
-        assert_eq!(info.horizon().amount(), 8);
+        assert_eq!(info.velors().amount(), 8);
         // Block ticks drain before fluid ticks due the same tick.
         assert_eq!(TickKind::Fire.priority(), TickPriority::High);
         assert_eq!(TickKind::Fluid.priority(), TickPriority::Normal);
-        assert_eq!(horizon_world::level::bedrock_gravity_delay("sand"),
+        assert_eq!(velors_world::level::bedrock_gravity_delay("sand"),
                    Some(2));
         assert_eq!(
-            horizon_world::level::bedrock_gravity_delay("dragon_egg"),
+            velors_world::level::bedrock_gravity_delay("dragon_egg"),
             Some(5));
     }
 
@@ -7906,10 +7906,10 @@ mod tests {
 // 072-wave2-A: Bedrock cauldron contents (W24), conduit (W37),
 // pointed dripstone (W30), campfire/eyeblossom details (W25/W02).
 // Pure state machines. Cauldron honesty (see CAULDRON_MAX_LEVEL
-// docs): LOCAL Bedrock rules, not Horizon-copied, and
+// docs): LOCAL Bedrock rules, not Velors-copied, and
 // CauldronState is not wired into server.rs::try_cauldron yet
 // (that inline subset is what runs live); do not claim the
-// full machine live or Horizon-synced.
+// full machine live or Velors-synced.
 // ---------------------------------------------------------------------------
 
 /// What a Bedrock cauldron holds. `Potion` stores the Bedrock
@@ -8099,7 +8099,7 @@ impl CauldronState {
                     return CauldronOutcome::None;
                 }
                 let filled = match &self.fluid {
-                    // Horizon `Fluid.getBucket` via
+                    // Velors `Fluid.getBucket` via
                     // `fluid_bucket_item`, not a local string.
                     CauldronFluid::Water
                     | CauldronFluid::DyedWater(_) => {
@@ -8221,7 +8221,7 @@ impl CauldronState {
     /// Add a dye (packed RGB) to water: colours it, mixing with any
     /// existing colour by the exact vanilla dye-mix (channel
     /// average rescaled by average-max / max-average), owned by
-    /// `horizon_core::color::mix_dye_colors`; the former local
+    /// `velors_core::color::mix_dye_colors`; the former local
     /// plain-average approximation is deleted.
     #[cfg(test)]
     pub fn add_dye(&mut self, rgb: u32) -> bool {
@@ -8231,7 +8231,7 @@ impl CauldronState {
                 true
             }
             CauldronFluid::DyedWater(cur) => {
-                let mixed = horizon_core::color::mix_dye_colors(
+                let mixed = velors_core::color::mix_dye_colors(
                     &[*cur, rgb])
                     .expect("two dye colours always mix");
                 self.fluid = CauldronFluid::DyedWater(mixed);
@@ -8406,13 +8406,13 @@ pub fn campfire_smoke_height(hay_bale_below: bool) -> i32 {
 
 /// Eyeblossom state: open at night (12541..=23458, the window beds
 /// allow sleep in), closed by day, via
-/// `horizon_world::level::bedrock_eyeblossom_open` — the single owner;
+/// `velors_world::level::bedrock_eyeblossom_open` — the single owner;
 /// the local window copy is deleted. Open eyeblossom poisons bees
 /// that touch it for 1.25 s and its stew blinds (Bedrock 7 s);
 /// closed eyeblossom stew nauseates (7 s) — see
 /// crafting::suspicious_stew_effect.
 pub fn eyeblossom_open(time_of_day: i32) -> bool {
-    horizon_world::level::bedrock_eyeblossom_open(i64::from(time_of_day))
+    velors_world::level::bedrock_eyeblossom_open(i64::from(time_of_day))
 }
 pub const EYEBLOSSOM_BEE_POISON_TICKS: i64 = 25;
 
@@ -8477,7 +8477,7 @@ mod tests_072_wave2_cauldron_conduit {
         assert!(c.add_dye(0xff0000));
         assert!(c.add_dye(0x0000ff));
         // Exact vanilla dye-mix (average + brightness
-        // rescale, horizon-core color): pure red + pure blue
+        // rescale, velors-core color): pure red + pure blue
         // is magenta, not the plain average 0x7f007f; dyeing
         // armor costs 2 levels.
         assert_eq!(c.dye_armor(), Some(0xff00ff));
@@ -8612,26 +8612,26 @@ mod tests_072_wave2_cauldron_conduit {
 }
 
 // ---------------------------------------------------------------------------
-// BH-lane12 (2026-12-15): Horizon fluids/fire/growth/light completion.
-// Source read first: horizon-rust crates/horizon-world/src/level/
+// BH-lane12 (2026-12-15): Velors fluids/fire/growth/light completion.
+// Source read first: velors-rust crates/velors-world/src/level/
 // {fluids.rs (1287 lines), tick.rs fire_tick/lava_random_tick/
 // random_tick_block, growth.rs}. LGPL-3.0-or-later, same licence;
 // logic/tables adapted to Bedrock names/states, not verbatim Java-
 // shaped transplant. Coordinator hooks are noted per section.
 // ---------------------------------------------------------------------------
 
-/// Fluid height via Horizon `FluidState::height_at` directly
+/// Fluid height via Velors `FluidState::height_at` directly
 /// (BH-laneM): own height is amount/9 (source 8/9); a same-family
 /// fluid above (`fed_from_above`) makes it full height 1.0, as in
-/// Horizon/Java -- the old rewrite capped that case at 8/9.
+/// Velors/Java -- the old rewrite capped that case at 8/9.
 pub fn fluid_height(info: &FluidInfo, fed_from_above: bool) -> f32 {
-    struct Above(horizon_world::fluid::FluidState);
-    impl horizon_world::fluid::FluidHeightWorld for Above {
+    struct Above(velors_world::fluid::FluidState);
+    impl velors_world::fluid::FluidHeightWorld for Above {
         type Error = std::convert::Infallible;
         fn fluid(
             &mut self,
             _position: [i32; 3],
-        ) -> Result<horizon_world::fluid::FluidState, Self::Error> {
+        ) -> Result<velors_world::fluid::FluidState, Self::Error> {
             Ok(self.0)
         }
         fn sturdy_down(
@@ -8641,57 +8641,57 @@ pub fn fluid_height(info: &FluidInfo, fed_from_above: bool) -> f32 {
             Ok(false)
         }
     }
-    let state = info.horizon();
+    let state = info.velors();
     let above = if fed_from_above {
         state
     } else {
-        horizon_world::fluid::FluidState::EMPTY
+        velors_world::fluid::FluidState::EMPTY
     };
     state
         .height_at(&mut Above(above), [0, 0, 0])
         .unwrap_or_else(|never| match never {})
 }
 
-/// Horizon `fluid_can_be_replaced_with`: water is only replaced by a
+/// Velors `fluid_can_be_replaced_with`: water is only replaced by a
 /// different fluid flowing DOWN into it; lava is replaced by water
 /// once its height reaches 4/9 (level <= 4). `down` = flow direction
 /// of `other` is downward.
 pub fn fluid_can_be_replaced_with(fluid: &FluidInfo, other: FluidKind,
                                   down: bool) -> bool {
-    // Direct vendored Horizon decision; Bedrock boundary only
+    // Direct vendored Velors decision; Bedrock boundary only
     // maps kind/direction in.
     let other_state = FluidInfo {
         kind: other, level: 0, falling: false,
-    }.horizon();
-    horizon_world::level::fluid_can_be_replaced_with(
-        fluid.horizon(), other_state.kind(),
+    }.velors();
+    velors_world::level::fluid_can_be_replaced_with(
+        fluid.velors(), other_state.kind(),
         if down { Direction::Down } else { Direction::Up },
         || fluid_height(fluid, false))
 }
 
-/// Horizon `fluid_explosion_resistance`: any fluid cell is 100.
+/// Velors `fluid_explosion_resistance`: any fluid cell is 100.
 pub fn fluid_explosion_resistance(view: &BlockView) -> f32 {
     match fluid_info(view) {
-        Some(info) => horizon_world::level::fluid_explosion_resistance(
-            info.horizon().kind()),
-        None => horizon_world::level::fluid_explosion_resistance(
-            horizon_world::fluid::FluidKind::Empty),
+        Some(info) => velors_world::level::fluid_explosion_resistance(
+            info.velors().kind()),
+        None => velors_world::level::fluid_explosion_resistance(
+            velors_world::fluid::FluidKind::Empty),
     }
 }
 
-/// Horizon `fluid_randomly_ticks`: only lava random-ticks (ignition).
+/// Velors `fluid_randomly_ticks`: only lava random-ticks (ignition).
 pub fn fluid_randomly_ticks(kind: FluidKind) -> bool {
     let info = FluidInfo { kind, level: 0, falling: false };
-    horizon_world::level::fluid_randomly_ticks(info.horizon().kind())
+    velors_world::level::fluid_randomly_ticks(info.velors().kind())
 }
 
-/// Horizon `fluid_drip_particle` (Bedrock particle ids).
+/// Velors `fluid_drip_particle` (Bedrock particle ids).
 pub fn fluid_drip_particle(kind: FluidKind) -> &'static str {
-    // Vendored Horizon decides whether/what drips; the id is
+    // Vendored Velors decides whether/what drips; the id is
     // translated to the Bedrock particle name at the boundary.
     let info = FluidInfo { kind, level: 0, falling: false };
-    match horizon_world::level::fluid_drip_particle(
-        info.horizon().kind()) {
+    match velors_world::level::fluid_drip_particle(
+        info.velors().kind()) {
         Some("minecraft:dripping_lava") =>
             "minecraft:lava_drip_particle",
         _ => "minecraft:water_drip_particle",
@@ -8699,11 +8699,11 @@ pub fn fluid_drip_particle(kind: FluidKind) -> &'static str {
 }
 
 impl BlockTickEngine {
-    /// Horizon `lava_random_tick` (fluids.rs:916): lava ignites
+    /// Velors `lava_random_tick` (fluids.rs:916): lava ignites
     /// flammable blocks around/above it. `passes = rand(3)`; >0 walks
     /// up diagonally igniting the first air cell touching flammable,
     /// 0 tries 3 same-level cells and ignites above flammable ones.
-    /// Gated by dofiretick (Horizon can_spread_fire_around).
+    /// Gated by dofiretick (Velors can_spread_fire_around).
     pub fn lava_random_tick(&mut self, world: &mut dyn BlockWorld,
                             now: u64, dim: i32, pos: Pos,
                             effects: &mut Vec<Effect>) {
@@ -8726,7 +8726,7 @@ impl BlockTickEngine {
                     }
                 } else if is_solid_name(v.short())
                     && !is_flammable(v.short()) {
-                    // Horizon lava_fire_spread tag blocks stop the walk.
+                    // Velors lava_fire_spread tag blocks stop the walk.
                     return;
                 }
             }
@@ -8762,14 +8762,14 @@ impl BlockTickEngine {
 }
 
 // ---------------------------------------------------------------------------
-// BH-lane12 growth completion (Horizon tick.rs random_tick_block arms
+// BH-lane12 growth completion (Velors tick.rs random_tick_block arms
 // that were missing here: BuddingAmethyst, Vine, Nylium, cave/twisting/
 // weeping vines, Speleothem, Eyeblossom). Crops/saplings/leaves/ice/
 // snow/grass/column/copper/coral/mushroom/chorus/turtle/farmland were
 // already present above.
 // ---------------------------------------------------------------------------
 
-/// Pure amethyst growth decision (Horizon
+/// Pure amethyst growth decision (Velors
 /// `budding_amethyst_tick`, Bedrock states): air / water source
 /// -> small bud with `minecraft:block_face` = growth direction;
 /// an existing stage advances only if its `block_face` equals
@@ -8779,7 +8779,7 @@ impl BlockTickEngine {
 /// buds have no Bedrock waterlogged state and an unknown key
 /// would default the runtime hash, dropping the facing.
 fn amethyst_growth(view: &BlockView, dir: Pos) -> Option<BlockView> {
-    use horizon_world::level::states::direction_name;
+    use velors_world::level::states::direction_name;
     let facing = direction_name(pos_dir(dir)?);
     let stages = ["small_amethyst_bud", "medium_amethyst_bud",
                   "large_amethyst_bud", "amethyst_cluster"];
@@ -8801,7 +8801,7 @@ fn amethyst_growth(view: &BlockView, dir: Pos) -> Option<BlockView> {
 }
 
 impl BlockTickEngine {
-    /// Horizon `budding_amethyst_tick`: 1/5, random face; air or a
+    /// Velors `budding_amethyst_tick`: 1/5, random face; air or a
     /// water source grows a small bud facing along the growth
     /// direction, existing bud stages advance small -> medium ->
     /// large -> cluster only when their facing equals that
@@ -8821,7 +8821,7 @@ impl BlockTickEngine {
         }
     }
 
-    /// Horizon `vine_random_tick` (simplified state model: Bedrock
+    /// Velors `vine_random_tick` (simplified state model: Bedrock
     /// vine_direction bits are not tracked here, so spread is
     /// cell-to-cell): 1/4, random direction; sideways into air next
     /// to a solid, or down into air (hanging), bounded by a
@@ -8906,7 +8906,7 @@ impl BlockTickEngine {
     /// Level speleothem (growth + cauldron/mud fluid
     /// transfer): single owner
     /// `live48::speleothem::speleothem_level_random_tick`
-    /// (harmonised Horizon level logic). This adapter only
+    /// (harmonised Velors level logic). This adapter only
     /// reads Bedrock cells, stamps writes, notifies, and
     /// schedules the cauldron drip tick.
     fn speleothem_level_tick(&mut self,
@@ -8915,7 +8915,7 @@ impl BlockTickEngine {
         use crate::live48::speleothem::{
             speleothem_level_random_tick, LevelSpeleothemCell,
         };
-        use horizon_core::position::BlockPos;
+        use velors_core::position::BlockPos;
         let cell = |p: BlockPos| {
             let p = (p.x, p.y, p.z);
             let view = world.block(dim, p);
@@ -8932,8 +8932,8 @@ impl BlockTickEngine {
         let rng = std::cell::RefCell::new(&mut self.rng);
         let out = speleothem_level_random_tick(
             &cell, BlockPos::new(pos.0, pos.1, pos.2), dim == 1,
-            &mut || rng.borrow_mut().horizon().next_float(),
-            &mut || rng.borrow_mut().horizon().next_boolean(),
+            &mut || rng.borrow_mut().velors().next_float(),
+            &mut || rng.borrow_mut().velors().next_boolean(),
         );
         drop(rng);
         if let Some((cauldron, delay)) = out.schedule_cauldron {
@@ -8953,7 +8953,7 @@ impl BlockTickEngine {
             speleothem_level_cauldron_tick,
             LevelSpeleothemCell,
         };
-        use horizon_core::position::BlockPos;
+        use velors_core::position::BlockPos;
         let cell = |p: BlockPos| {
             let p = (p.x, p.y, p.z);
             let view = world.block(dim, p);
@@ -9001,8 +9001,8 @@ impl BlockTickEngine {
 }
 
 // ---------------------------------------------------------------------------
-// BH-lane12 light engine. Horizon keeps light in its chunk layer
-// (horizon-world chunk.rs block_light/sky accessors + registry
+// BH-lane12 light engine. Velors keeps light in its chunk layer
+// (velors-world chunk.rs block_light/sky accessors + registry
 // emission/dampening facts, read in tick.rs ice/snow/crop gates);
 // velors had only the BlockWorld::light trait stub (default 15), so
 // every light gate above was effectively always-bright unless the
@@ -10216,25 +10216,25 @@ mod tests_bh_lane12 {
     #[test]
     fn bh_wave2_try_attach_missing_resources_keeps_native() {
         let dir = std::path::Path::new(
-            "/nonexistent-bh-wave2/horizon-resources");
-        assert_eq!(HorizonBridge::missing_resources(dir).len(),
-                   HorizonBridge::REQUIRED_RESOURCE_FILES.len());
-        assert!(!HorizonBridge::resources_ready(dir));
+            "/nonexistent-bh-wave2/velors-resources");
+        assert_eq!(VelorsBridge::missing_resources(dir).len(),
+                   VelorsBridge::REQUIRED_RESOURCE_FILES.len());
+        assert!(!VelorsBridge::resources_ready(dir));
         let mut e = BlockTickEngine::new(7);
         e.schedule(0, 0, (1, 64, 1), 5, TickKind::Fluid, 0);
         e.on_block_changed(0, (1, 64, 1));
-        assert!(!e.horizon_attached());
-        assert!(!e.horizon_ready());
-        assert!(e.detach_horizon().is_none());
+        assert!(!e.velors_attached());
+        assert!(!e.velors_ready());
+        assert!(e.detach_velors().is_none());
         // Failed load: Err, still native, queues untouched.
         // `.err()`, not `unwrap_err()`: the bridge handle is
         // not `Debug`.
-        let err = e.try_attach_horizon(dir, 42).err()
+        let err = e.try_attach_velors(dir, 42).err()
             .expect("missing resources must error");
         assert_eq!(err.kind(), std::io::ErrorKind::NotFound);
         assert!(err.to_string().contains("facts.json"),
                 "missing names in error: {err}");
-        assert!(!e.horizon_attached());
+        assert!(!e.velors_attached());
         assert_eq!(e.pending_scheduled(), 1);
         assert!(e.pending_neighbors() > 0);
     }
@@ -10477,14 +10477,14 @@ mod tests_bh_lane12 {
 }
 
 // ---------------------------------------------------------------------------
-// BH-laneM tests: Horizon direct-logic replacements above.
+// BH-laneM tests: Velors direct-logic replacements above.
 // ---------------------------------------------------------------------------
 #[cfg(all(test, feature = "core-tests"))]
 mod tests_bh_m {
     use super::*;
 
     #[test]
-    fn bh_m_dirs_and_add_are_horizon_direction() {
+    fn bh_m_dirs_and_add_are_velors_direction() {
         assert_eq!(DIRS6[0], dir_pos(Direction::East));
         assert_eq!(pos_dir((0, -1, 0)), Some(Direction::Down));
         assert_eq!(pos_dir((1, 1, 0)), None);
@@ -10497,23 +10497,23 @@ mod tests_bh_m {
     }
 
     #[test]
-    fn bh_m_rng_is_horizon_legacy_stream() {
-        // Same seed -> identical draws as a bare Horizon generator.
+    fn bh_m_rng_is_velors_legacy_stream() {
+        // Same seed -> identical draws as a bare Velors generator.
         let mut ours = Rng::new(42);
-        let mut horizon = LegacyRandom::new(42);
+        let mut velors = LegacyRandom::new(42);
         for _ in 0..16 {
             assert_eq!(ours.below(1000),
-                       horizon.next_int_bound(1000).unwrap());
+                       velors.next_int_bound(1000).unwrap());
         }
         let mut ours = Rng::new(7);
-        let mut horizon = LegacyRandom::new(7);
-        assert_eq!(ours.next_f64(), horizon.next_double());
-        assert_eq!(ours.next_u64(), horizon.next_long() as u64);
+        let mut velors = LegacyRandom::new(7);
+        assert_eq!(ours.next_f64(), velors.next_double());
+        assert_eq!(ours.next_u64(), velors.next_long() as u64);
     }
 
     #[test]
-    fn bh_m_scheduled_drain_order_is_horizon_priority() {
-        // The engine's scheduled queue IS Horizon `LevelTicks`:
+    fn bh_m_scheduled_drain_order_is_velors_priority() {
+        // The engine's scheduled queue IS Velors `LevelTicks`:
         // same due tick, redstone (High) drains before fluid
         // (Normal) before plate reset (VeryLow), regardless of
         // insertion order; an earlier-due tick still wins
@@ -10524,7 +10524,7 @@ mod tests_bh_m {
                         ChunkTicks::default()).unwrap();
         let mk = |due, seq, kind: TickKind, x| ScheduledTick {
             kind: kind.type_id(),
-            pos: horizon_pos((x, 0, 0)),
+            pos: velors_pos((x, 0, 0)),
             trigger_tick: due,
             priority: kind.priority(),
             sub_tick_order: seq,
@@ -10551,7 +10551,7 @@ mod tests_bh_m {
     }
 
     #[test]
-    fn bh_m_fluid_state_round_trips_through_horizon() {
+    fn bh_m_fluid_state_round_trips_through_velors() {
         for info in [
             FluidInfo { kind: FluidKind::Water, level: 0,
                         falling: false },
@@ -10560,13 +10560,13 @@ mod tests_bh_m {
             FluidInfo { kind: FluidKind::Lava, level: 1,
                         falling: true },
         ] {
-            assert_eq!(FluidInfo::from_horizon(info.horizon()),
+            assert_eq!(FluidInfo::from_velors(info.velors()),
                        Some(info));
         }
         let src = FluidInfo { kind: FluidKind::Water, level: 0,
                               falling: false };
         assert_eq!(fluid_height(&src, false), 8.0 / 9.0);
-        // Horizon height_at: same fluid above -> full height.
+        // Velors height_at: same fluid above -> full height.
         assert_eq!(fluid_height(&src, true), 1.0);
         let l4 = FluidInfo { kind: FluidKind::Lava, level: 4,
                              falling: false };
@@ -10576,10 +10576,10 @@ mod tests_bh_m {
     }
 
     #[test]
-    fn bh_adoption_fluid_bucket_and_sounds_are_horizon() {
-        use horizon_world::fluid::FluidKind as HKind;
+    fn bh_adoption_fluid_bucket_and_sounds_are_velors() {
+        use velors_world::fluid::FluidKind as HKind;
         // Delegation is exact, flowing kinds included: the
-        // wrappers answer Horizon's own table, and cauldron
+        // wrappers answer Velors's own table, and cauldron
         // scoop consumes the same door.
         for (kind, src, flowing) in [
             (FluidKind::Water, HKind::Water,
@@ -10588,15 +10588,15 @@ mod tests_bh_m {
              HKind::FlowingLava),
         ] {
             assert_eq!(Some(fluid_bucket_item(kind)),
-                       horizon_world::level::fluid_bucket(src));
+                       velors_world::level::fluid_bucket(src));
             assert_eq!(Some(fluid_bucket_item(kind)),
-                       horizon_world::level::fluid_bucket(
+                       velors_world::level::fluid_bucket(
                            flowing));
             assert_eq!(Some(fluid_pickup_sound(kind)),
-                       horizon_world::level::fluid_pickup_sound(
+                       velors_world::level::fluid_pickup_sound(
                            flowing));
             assert_eq!(Some(fluid_empty_sound(kind)),
-                       horizon_world::level::fluid_empty_sound(
+                       velors_world::level::fluid_empty_sound(
                            flowing));
         }
         assert_eq!(fluid_bucket_item(FluidKind::Water),
@@ -10608,7 +10608,7 @@ mod tests_bh_m {
         assert_eq!(fluid_empty_sound(FluidKind::Water),
                    "minecraft:item.bucket.empty");
         // Consumer: full lava cauldron scooped with an
-        // empty bucket yields Horizon's lava bucket.
+        // empty bucket yields Velors's lava bucket.
         let mut c = CauldronState::empty();
         c.use_bucket("minecraft:lava_bucket");
         assert_eq!(c.use_bucket("minecraft:bucket").held(),
@@ -10618,9 +10618,9 @@ mod tests_bh_m {
     }
 
     #[test]
-    fn bh_adoption_rail_shape_is_horizon_vocab() {
-        use horizon_world::level::RailShape as Shape;
-        // Every shape round-trips through Horizon's own
+    fn bh_adoption_rail_shape_is_velors_vocab() {
+        use velors_world::level::RailShape as Shape;
+        // Every shape round-trips through Velors's own
         // name/parse and maps to its Bedrock int.
         for (shape, dir) in [
             (Shape::NorthSouth, 0), (Shape::EastWest, 1),
@@ -10660,12 +10660,12 @@ mod tests_bh_m {
     }
 
     #[test]
-    fn bh_adoption_facing_names_are_horizon_direction() {
-        use horizon_world::level::states::{
+    fn bh_adoption_facing_names_are_velors_direction() {
+        use velors_world::level::states::{
             direction_from_name, direction_name,
         };
         // Bedrock facing_direction 0..5 == Direction repr
-        // order; names/parse/opposite are Horizon's own.
+        // order; names/parse/opposite are Velors's own.
         for (v, d) in Direction::ALL.into_iter().enumerate() {
             assert_eq!(java_facing_name(v as i64),
                        direction_name(d));
@@ -10686,17 +10686,17 @@ mod tests_bh_m {
     }
 
     #[test]
-    fn bh_adoption_note_instrument_is_horizon_table() {
+    fn bh_adoption_note_instrument_is_velors_table() {
         // Every vendored instrument round-trips through the
-        // sound id Horizon emits for it (mob heads via
+        // sound id Velors emits for it (mob heads via
         // imitate.*, dragon spelled ender_dragon).
-        for (i, name) in horizon_world::level::data::INSTRUMENTS
+        for (i, name) in velors_world::level::data::INSTRUMENTS
             .iter().enumerate()
         {
             let sound = if *name == "dragon" {
                 "minecraft:block.note_block.imitate.ender_dragon"
                     .to_string()
-            } else if horizon_world::level::data::
+            } else if velors_world::level::data::
                 instrument_works_above(i as u8)
             {
                 format!("minecraft:block.note_block.imitate.{name}")
@@ -10728,17 +10728,17 @@ mod tests_bh_m {
 }
 
 // ---------------------------------------------------------------------------
-// BH-lane8: Bedrock<->Java state bridge + direct Horizon tick/redstone.
+// BH-lane8: Bedrock<->Java state bridge + direct Velors tick/redstone.
 //
 // Translation is name+property level (no registry needed), so it is
-// unit-testable without prepared resources; `HorizonBridge` then
-// resolves the Java side to Horizon `BlockStateId`s through the
+// unit-testable without prepared resources; `VelorsBridge` then
+// resolves the Java side to Velors `BlockStateId`s through the
 // vendored registry's tolerant lookup (unknown/invalid properties
 // keep Java defaults, exactly like vanilla's tolerant readers).
 // ---------------------------------------------------------------------------
 
 /// A Java-edition block state as name + string properties, the
-/// shape Horizon `BlockRegistry::tolerant_state_id` consumes.
+/// shape Velors `BlockRegistry::tolerant_state_id` consumes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct JavaState {
     pub name: String,
@@ -10774,13 +10774,13 @@ impl JavaState {
 }
 
 /// Bedrock `facing_direction` int (0 down .. 5 east) -> Java
-/// name. Horizon `Direction`'s declaration/repr order
+/// name. Velors `Direction`'s declaration/repr order
 /// (Down, Up, North, South, West, East) is exactly that int
 /// range, and the name is vendored
 /// `level::states::direction_name`; out-of-range input keeps
 /// the old east fallback.
 pub fn java_facing_name(v: i64) -> &'static str {
-    use horizon_world::level::states::direction_name;
+    use velors_world::level::states::direction_name;
     usize::try_from(v).ok()
         .and_then(|i| Direction::ALL.get(i).copied())
         .map_or("east", direction_name)
@@ -10789,11 +10789,11 @@ pub fn java_facing_name(v: i64) -> &'static str {
 /// vendored `level::states::direction_from_name`; unknown
 /// names keep the old east (5) fallback.
 pub fn bedrock_facing_int(name: &str) -> i64 {
-    horizon_world::level::states::direction_from_name(name)
+    velors_world::level::states::direction_from_name(name)
         .map_or(5, |d| d as i64)
 }
 fn opposite_cardinal(name: &str) -> &'static str {
-    use horizon_world::level::states::{
+    use velors_world::level::states::{
         direction_from_name, direction_name,
     };
     direction_from_name(name)
@@ -10826,7 +10826,7 @@ fn coral_direction_of(name: &str) -> i64 {
 /// `cardinal_direction` is the Bedrock *output* side, Java
 /// `facing` is the *input* side, so diode facing INVERTS
 /// (placement stores the placer's look direction in Bedrock;
-/// Horizon `diode_input_signal` reads `rel(pos, facing)`).
+/// Velors `diode_input_signal` reads `rel(pos, facing)`).
 /// Torch `torch_facing_direction` is the lean away from the
 /// support and Java wall-torch `facing` is that same lean, so
 /// it crosses DIRECT. Head/skull `facing_direction` cardinal
@@ -10860,14 +10860,14 @@ fn bedrock_to_java_partial(view: &BlockView) -> JavaState {
     let mut out = if let Some(wall) = wall_torch {
         JavaState::new(wall)
     } else if let Some(full) = crate::registry::registry()
-        .bedrock_block_to_horizon(&view.name)
+        .bedrock_block_to_velors(&view.name)
     {
         // Shared registry name table (direct call); the local
         // table only covers aux/Bedrock-only/unknown names the
         // registry refuses.
         JavaState::new(short_name(&full))
     } else {
-        JavaState::new(horizon_items::blocks::bedrock_java_name(short))
+        JavaState::new(velors_items::blocks::bedrock_java_name(short))
     };
     // Name-carrying partial rows the registry path handles
     // canonically; the fallback must not lose them either.
@@ -10961,7 +10961,7 @@ fn bedrock_to_java_partial(view: &BlockView) -> JavaState {
                     out.set_int("power", v.clamp(0, 15));
                 }
                 // lever/button/daylight/target signal is
-                // derived by Horizon from powered/inverted;
+                // derived by Velors from powered/inverted;
                 // the Bedrock cache value does not cross.
             }
             ("repeater_delay", Some(v), _) => {
@@ -11569,7 +11569,7 @@ fn java_to_bedrock_partial(name: &str, props: &[(&str, &str)])
         // identity fallthrough: bricks -> brick_block,
         // spawner -> mob_spawner, sugar_cane -> reeds, ...
         other => crate::registry::registry()
-            .horizon_block_to_bedrock(&format!("minecraft:{other}"))
+            .velors_block_to_bedrock(&format!("minecraft:{other}"))
             .map(|full| short_name(&full).to_string())
             .unwrap_or_else(|| other.to_string()),
     };
@@ -11632,7 +11632,7 @@ fn java_to_bedrock_partial(name: &str, props: &[(&str, &str)])
             "mode" => view.set_int("output_subtract_bit",
                                    (v == "subtract") as i64),
             "locked" => {
-                // No Bedrock lock state; Horizon recomputes it
+                // No Bedrock lock state; Velors recomputes it
                 // from side diodes. Recorded nowhere.
             }
             "facing" => {
@@ -11656,7 +11656,7 @@ fn java_to_bedrock_partial(name: &str, props: &[(&str, &str)])
                 } else {
                     // Write every facing key this block actually
                     // has (registry-filtered shotgun, as in
-                    // `horizon_block_state_to_bedrock`): chest /
+                    // `velors_block_state_to_bedrock`): chest /
                     // furnace cardinal, stair weirdo, door/bell
                     // direction, observer minecraft:facing --
                     // the old row wrote `facing_direction` for
@@ -11786,7 +11786,7 @@ fn java_to_bedrock_partial(name: &str, props: &[(&str, &str)])
             "shape" if bs.ends_with("_rail") || bs == "rail" => {
                 // Shape -> direction owned by rails.rs.
                 view.set_int("rail_direction",
-                    horizon_world::level::RailShape::parse(v)
+                    velors_world::level::RailShape::parse(v)
                         .bedrock_direction() as i64);
             }
             "triggered" => view.set_int("triggered_bit",
@@ -12212,7 +12212,7 @@ pub fn bedrock_to_java(view: &BlockView) -> JavaState {
             })
         }).collect();
     if let Some(state) = crate::registry::registry()
-        .bedrock_block_state_to_horizon(&view.name, &plain)
+        .bedrock_block_state_to_velors(&view.name, &plain)
     {
         let mut out = JavaState {
             name: state.name, props: state.props,
@@ -12250,9 +12250,9 @@ pub fn java_to_bedrock(name: &str, props: &[(&str, &str)])
     let java_name = if short_name(name) == "iron_chain" {
         "minecraft:chain".to_string()
     } else {
-        horizon_items::recipe_sources::qualified(name)
+        velors_items::recipe_sources::qualified(name)
     };
-    let state = crate::registry::HorizonBlockState {
+    let state = crate::registry::VelorsBlockState {
         name: java_name,
         props: props.iter()
             .map(|(k, v)| (k.to_string(), v.to_string()))
@@ -12260,7 +12260,7 @@ pub fn java_to_bedrock(name: &str, props: &[(&str, &str)])
     };
     let mut view = if let Some(bedrock) =
         crate::registry::registry()
-            .horizon_block_state_to_bedrock(&state)
+            .velors_block_state_to_bedrock(&state)
     {
         BlockView {
             name: bedrock.name,
@@ -12329,12 +12329,12 @@ pub fn java_to_bedrock(name: &str, props: &[(&str, &str)])
 }
 
 /// Shared handle: one bridge, attached to both the block-tick
-/// and redstone engines so Horizon scheduled ticks, neighbour
+/// and redstone engines so Velors scheduled ticks, neighbour
 /// updates and piston block events have a single owner.
-pub type SharedHorizonBridge = Arc<Mutex<HorizonBridge>>;
+pub type SharedVelorsBridge = Arc<Mutex<VelorsBridge>>;
 
 /// The prepared per-state block facts the shipped attach loaded,
-/// installed once by [`HorizonBridge::load`] so the entities
+/// installed once by [`VelorsBridge::load`] so the entities
 /// shadow level can seed its snapshot cells from the real table
 /// (`BlockFacts::intern_bedrock_name_prepared`) instead of only
 /// the curated name-known set. `None` until an attach with
@@ -12342,32 +12342,32 @@ pub type SharedHorizonBridge = Arc<Mutex<HorizonBridge>>;
 /// attach does not replace it (one prepared table per process,
 /// like the item catalog).
 static PREPARED_BLOCK_FACTS: std::sync::OnceLock<
-    Arc<horizon_items::blocks::BlockFacts>,
+    Arc<velors_items::blocks::BlockFacts>,
 > = std::sync::OnceLock::new();
 
 /// The installed prepared block facts, if the attach loaded any.
 pub fn prepared_block_facts(
-) -> Option<Arc<horizon_items::blocks::BlockFacts>> {
+) -> Option<Arc<velors_items::blocks::BlockFacts>> {
     PREPARED_BLOCK_FACTS.get().cloned()
 }
 
-/// Direct Horizon tick/redstone driver over a Bedrock
+/// Direct Velors tick/redstone driver over a Bedrock
 /// [`BlockWorld`]. Owns the Java registry + behaviour tables
-/// (loaded once from prepared Horizon resources) and one
-/// Horizon `Ticks` queue set per Bedrock dimension.
-pub struct HorizonBridge {
-    registry: Arc<horizon_world::registry::BlockRegistry>,
-    behaviours: Arc<horizon_world::level::Behaviours>,
+/// (loaded once from prepared Velors resources) and one
+/// Velors `Ticks` queue set per Bedrock dimension.
+pub struct VelorsBridge {
+    registry: Arc<velors_world::registry::BlockRegistry>,
+    behaviours: Arc<velors_world::level::Behaviours>,
     /// Per-state block facts loaded by the same attach
     /// (`BlockFacts::load`): running that loader here is what makes
-    /// `horizon_core::background_writes` count a real producer in
+    /// `velors_core::background_writes` count a real producer in
     /// the shipped server (its snapshot store spawns through it).
     /// `None` when the facts load failed or the bridge was built
     /// from parts; attach itself stays usable either way.
-    block_facts: Option<Arc<horizon_items::blocks::BlockFacts>>,
-    ticks: HashMap<i32, horizon_world::level::Ticks>,
+    block_facts: Option<Arc<velors_items::blocks::BlockFacts>>,
+    ticks: HashMap<i32, velors_world::level::Ticks>,
     /// Level chunk alias, handed to each dimension's
-    /// Horizon `Ticks` (scheduled ticks/block events key
+    /// Velors `Ticks` (scheduled ticks/block events key
     /// by stored position).
     alias: LevelAlias,
     random: LegacyRandom,
@@ -12379,13 +12379,13 @@ pub struct HorizonBridge {
     /// counted so the coordinator can see what is unmapped
     /// instead of it silently vanishing.
     unmapped: HashMap<String, u64>,
-    /// Block writes Horizon made through the bridge.
+    /// Block writes Velors made through the bridge.
     writes: u64,
 }
 
-/// Horizon note-block sound id -> instrument name, via the
+/// Velors note-block sound id -> instrument name, via the
 /// vendored `level::data::INSTRUMENTS` table (all 27
-/// `NoteBlockInstrument` serialized names). Horizon emits
+/// `NoteBlockInstrument` serialized names). Velors emits
 /// `minecraft:block.note_block.<instrument>`, mob heads
 /// `...note_block.imitate.<instrument>` with dragon spelled
 /// `ender_dragon` (level/redstone.rs `note_trigger_event`);
@@ -12400,26 +12400,26 @@ pub fn note_instrument_from_sound(sound: &str) -> &'static str {
     } else {
         suffix
     };
-    horizon_world::level::data::INSTRUMENTS
+    velors_world::level::data::INSTRUMENTS
         .iter()
         .copied()
         .find(|name| *name == suffix)
         .unwrap_or("harp")
 }
 
-impl HorizonBridge {
-    /// Load registry + behaviours from a prepared Horizon
+impl VelorsBridge {
+    /// Load registry + behaviours from a prepared Velors
     /// resources directory. Required files (all five, read by
     /// `level::data::load_registry` / `Behaviours::load`):
     /// `facts.json`, `block-behaviours.json`,
     /// `gameplay-facts.json`, `block-tags.json`,
     /// `cached-collision.nbt`. Optional (missing = empty):
     /// `data/minecraft/tags/item/**`,
-    /// `data/*/tags/fluid/**`. These come from Horizon's
-    /// `horizon-prepare` over a Java install (output default
-    /// `.local/horizon-client/<version>`, vendored
+    /// `data/*/tags/fluid/**`. These come from Velors's
+    /// `velors-prepare` over a Java install (output default
+    /// `.local/velors-client/<version>`, vendored
     /// `VANILLA_VERSION` 26.3); they are NOT in this repo, in
-    /// velors, or in the Horizon clone, and are not bundled
+    /// velors, or in the Velors clone, and are not bundled
     /// in the APK -- the coordinator must ship/copy the
     /// directory to a path the server can read (e.g. under
     /// `cfg.data_dir`) first.
@@ -12430,14 +12430,14 @@ impl HorizonBridge {
     /// do not resurrect it): bind the `Game { ... }` literal
     /// to `let mut game`, then probe + one-call attach, never
     /// failing startup over the bridge:
-    /// `let res_dir = std::env::var_os("BH_HORIZON_RESOURCES")`
+    /// `let res_dir = std::env::var_os("BH_VELORS_RESOURCES")`
     /// `.map(PathBuf::from).unwrap_or_else(||`
-    /// `cfg.data_dir.join("horizon-resources"));`
-    /// `let missing = HorizonBridge::missing_resources(&res_dir);`
-    /// if empty, `game.block_tick.try_attach_horizon(&res_dir,`
+    /// `cfg.data_dir.join("velors-resources"));`
+    /// `let missing = VelorsBridge::missing_resources(&res_dir);`
+    /// if empty, `game.block_tick.try_attach_velors(&res_dir,`
     /// `cfg.world_seed)` -> on `Ok(bridge)` share the SAME
-    /// handle via `game.redstone.attach_horizon(bridge)` (one
-    /// owner of Horizon scheduled ticks / piston events) and
+    /// handle via `game.redstone.attach_velors(bridge)` (one
+    /// owner of Velors scheduled ticks / piston events) and
     /// log attached; on `Err(e)` log it and stay native. If
     /// `missing` is non-empty, log the names + `res_dir` and
     /// stay native -- that is the honest current state: the
@@ -12447,7 +12447,7 @@ impl HorizonBridge {
     /// and must not be synthesized. Log before/after attach:
     /// first load over ~70 MB of sources may take seconds on
     /// a phone. Verify after attach: both engines'
-    /// `horizon_ready()`, then bridge `writes()`/`unmapped()`
+    /// `velors_ready()`, then bridge `writes()`/`unmapped()`
     /// after some ticks. Known attached-mode wart, coordinator
     /// decision: double neighbour update (immediate
     /// `RedstoneEngine` drive + queued bridge notify).
@@ -12456,18 +12456,18 @@ impl HorizonBridge {
     /// The five prepared-resource files [`Self::load`]
     /// requires, in load order.
     pub const REQUIRED_RESOURCE_FILES: [&'static str; 5] =
-        horizon_world::level::data::REQUIRED_RESOURCE_FILES;
+        velors_world::level::data::REQUIRED_RESOURCE_FILES;
 
     /// Which required resource files are absent (or not regular
     /// files) under `resources_dir`, without attempting a load.
     /// Coordinator readiness probe: log the missing names and
     /// stay on the native engines instead of failing `load`
     /// opaquely. Empty = [`Self::load`] can be attempted (file
-    /// contents are still validated by Horizon itself).
+    /// contents are still validated by Velors itself).
     pub fn missing_resources(
         resources_dir: &std::path::Path,
     ) -> Vec<&'static str> {
-        horizon_world::level::data::missing_resources(resources_dir)
+        velors_world::level::data::missing_resources(resources_dir)
     }
 
     /// True when every required resource file is present.
@@ -12478,16 +12478,16 @@ impl HorizonBridge {
     }
 
     pub fn load(resources_dir: &std::path::Path, seed: i64)
-        -> std::io::Result<SharedHorizonBridge>
+        -> std::io::Result<SharedVelorsBridge>
     {
-        let registry = horizon_world::level::data::load_registry(
+        let registry = velors_world::level::data::load_registry(
             resources_dir)?;
-        let behaviours = horizon_world::level::Behaviours::load(
+        let behaviours = velors_world::level::Behaviours::load(
             &registry, resources_dir)?;
         // Run the block-facts loader on this shipped-server attach
         // path: on a source load it stores its cache snapshot on a
         // background thread counted by
-        // `horizon_core::background_writes`, which the shutdown
+        // `velors_core::background_writes`, which the shutdown
         // waits drain. A facts failure does not sink the attach
         // (the tick/redstone bridge does not read facts yet); it
         // leaves `block_facts` empty, never a fabricated table.
@@ -12496,24 +12496,24 @@ impl HorizonBridge {
         // seeds snapshot cells from it -- the loader's output is
         // consumed, not only counted for the log.
         let block_facts =
-            horizon_items::blocks::BlockFacts::load(
+            velors_items::blocks::BlockFacts::load(
                 resources_dir, &registry)
             .ok()
             .map(Arc::new);
         if let Some(facts) = &block_facts {
             let _ = PREPARED_BLOCK_FACTS.set(facts.clone());
         }
-        let mut bridge = HorizonBridge::from_parts(
+        let mut bridge = VelorsBridge::from_parts(
             Arc::new(registry), Arc::new(behaviours), seed);
         bridge.block_facts = block_facts;
         Ok(Arc::new(Mutex::new(bridge)))
     }
     pub fn from_parts(
-        registry: Arc<horizon_world::registry::BlockRegistry>,
-        behaviours: Arc<horizon_world::level::Behaviours>,
+        registry: Arc<velors_world::registry::BlockRegistry>,
+        behaviours: Arc<velors_world::level::Behaviours>,
         seed: i64,
     ) -> Self {
-        HorizonBridge {
+        VelorsBridge {
             registry,
             behaviours,
             block_facts: None,
@@ -12529,18 +12529,18 @@ impl HorizonBridge {
     }
     pub fn registry(
         &self,
-    ) -> &Arc<horizon_world::registry::BlockRegistry> {
+    ) -> &Arc<velors_world::registry::BlockRegistry> {
         &self.registry
     }
     pub fn behaviours(
         &self,
-    ) -> &Arc<horizon_world::level::Behaviours> {
+    ) -> &Arc<velors_world::level::Behaviours> {
         &self.behaviours
     }
     /// The block facts the attach loaded, when it could.
     pub fn block_facts(
         &self,
-    ) -> Option<&Arc<horizon_items::blocks::BlockFacts>> {
+    ) -> Option<&Arc<velors_items::blocks::BlockFacts>> {
         self.block_facts.as_ref()
     }
     pub fn unmapped(&self) -> &HashMap<String, u64> {
@@ -12548,21 +12548,21 @@ impl HorizonBridge {
     }
     pub fn writes(&self) -> u64 { self.writes }
 
-    /// Bedrock view -> Horizon Java state id (tolerant:
+    /// Bedrock view -> Velors Java state id (tolerant:
     /// invalid/missing properties keep Java defaults).
     /// `None` = block name unknown to the Java registry.
     pub fn state_id(&self, view: &BlockView)
-        -> Option<horizon_world::registry::BlockStateId>
+        -> Option<velors_world::registry::BlockStateId>
     {
         let java = bedrock_to_java(view);
         let props: Vec<(&str, &str)> = java.props.iter()
             .map(|(k, v)| (k.as_str(), v.as_str())).collect();
         self.registry.tolerant_state_id(&java.name, &props)
     }
-    /// Horizon Java state id -> Bedrock view.
+    /// Velors Java state id -> Bedrock view.
     pub fn view_of(
         &self,
-        id: horizon_world::registry::BlockStateId,
+        id: velors_world::registry::BlockStateId,
     ) -> Option<BlockView> {
         let state = self.registry.state(id)?;
         let props: Vec<(&str, &str)> = state.properties.iter()
@@ -12570,7 +12570,7 @@ impl HorizonBridge {
         Some(java_to_bedrock(&state.name, &props))
     }
     /// Install the level's chunk alias on every
-    /// dimension's Horizon `Ticks`, present and future.
+    /// dimension's Velors `Ticks`, present and future.
     pub fn set_alias(&mut self, alias: LevelAlias) {
         self.alias = alias;
         for ticks in self.ticks.values_mut() {
@@ -12582,13 +12582,13 @@ impl HorizonBridge {
         if !self.ticks.contains_key(&dim) {
             let seed = self.seed;
             let mut ticks =
-                horizon_world::level::Ticks::new(seed);
+                velors_world::level::Ticks::new(seed);
             ticks.set_alias(self.alias.clone());
             self.ticks.insert(dim, ticks);
         }
     }
 
-    /// One full Horizon block tick for every dimension touched
+    /// One full Velors block tick for every dimension touched
     /// by `changed` / `loaded_sections`, in vanilla order:
     /// neighbour/shape updates for queued changes, scheduled
     /// block+fluid ticks, random ticks, piston block events,
@@ -12617,11 +12617,11 @@ impl HorizonBridge {
                 changed: &[(i32, Pos)],
                 loaded_sections: &[(i32, i32, i32, i32)],
                 effects: &mut Vec<Effect>) {
-        use horizon_core::position::ChunkPos;
+        use velors_core::position::ChunkPos;
         let behaviours = self.behaviours.clone();
         let registry = self.registry.clone();
         // Register ticking chunks (scheduled ticks in
-        // unregistered chunks are dropped by Horizon, vanilla
+        // unregistered chunks are dropped by Velors, vanilla
         // `LevelTicks` semantics) and collect random-tick
         // sections per chunk.
         let mut sections: HashMap<(i32, i32), Vec<i32>> =
@@ -12646,7 +12646,7 @@ impl HorizonBridge {
                 let _ = ticks.add_empty_chunk(ChunkPos::new(cx, cz));
             }
         }
-        let mut events: Vec<horizon_world::level::LevelEvent> =
+        let mut events: Vec<velors_world::level::LevelEvent> =
             Vec::new();
         let mut unmapped: Vec<String> = Vec::new();
         let mut writes = 0u64;
@@ -12668,14 +12668,14 @@ impl HorizonBridge {
                 writes: &mut writes,
             };
             ticks.begin_handling_tick();
-            // Queued Bedrock changes -> Horizon neighbour +
+            // Queued Bedrock changes -> Velors neighbour +
             // shape updates (this is what wakes diodes,
             // torches, pistons, fluids, support checks).
             for &(d, pos) in changed {
                 if d == dim {
                     behaviours.notify_written(
-                        &mut level, ticks, horizon_pos(pos),
-                        horizon_world::level::flags::UPDATE_ALL);
+                        &mut level, ticks, velors_pos(pos),
+                        velors_world::level::flags::UPDATE_ALL);
                 }
             }
             behaviours.tick_scheduled(&mut level, ticks);
@@ -12710,14 +12710,14 @@ impl HorizonBridge {
         }
     }
 
-    /// Immediate Horizon neighbour update for one changed cell
+    /// Immediate Velors neighbour update for one changed cell
     /// (redstone lane: lever/button/source flips between ticks
     /// must wake diodes/pistons now, not next tick).
     pub fn notify_changed(&mut self, world: &mut dyn BlockWorld,
                           dim: i32, pos: Pos, now: u64,
                           ctx: &TickCtx,
                           effects: &mut Vec<Effect>) {
-        use horizon_core::position::ChunkPos;
+        use velors_core::position::ChunkPos;
         let behaviours = self.behaviours.clone();
         let registry = self.registry.clone();
         self.ensure_ticks(dim);
@@ -12748,8 +12748,8 @@ impl HorizonBridge {
                 writes: &mut writes,
             };
             behaviours.notify_written(
-                &mut level, ticks, horizon_pos(pos),
-                horizon_world::level::flags::UPDATE_ALL);
+                &mut level, ticks, velors_pos(pos),
+                velors_world::level::flags::UPDATE_ALL);
             // A diode/piston scheduled with delay 0..2 by the
             // notify still fires from the normal tick drive;
             // block events queued here (piston extend) run now
@@ -12767,7 +12767,7 @@ impl HorizonBridge {
         }
     }
 
-    /// Write a Bedrock view through Horizon's `set_block`
+    /// Write a Bedrock view through Velors's `set_block`
     /// (vanilla update flags, neighbour propagation included).
     /// False when the name is unmapped or nothing changed.
     pub fn set_block(&mut self, world: &mut dyn BlockWorld,
@@ -12779,7 +12779,7 @@ impl HorizonBridge {
                 .or_insert(0) += 1;
             return false;
         };
-        use horizon_core::position::ChunkPos;
+        use velors_core::position::ChunkPos;
         let behaviours = self.behaviours.clone();
         let registry = self.registry.clone();
         self.ensure_ticks(dim);
@@ -12810,8 +12810,8 @@ impl HorizonBridge {
                 writes: &mut writes,
             };
             behaviours.set_block(
-                &mut level, ticks, horizon_pos(pos), state,
-                horizon_world::level::flags::UPDATE_ALL)
+                &mut level, ticks, velors_pos(pos), state,
+                velors_world::level::flags::UPDATE_ALL)
         };
         self.writes += writes;
         for name in unmapped {
@@ -12823,10 +12823,10 @@ impl HorizonBridge {
         changed
     }
 
-    /// Horizon signal query (`SignalGetter`): best neighbour
+    /// Velors signal query (`SignalGetter`): best neighbour
     /// signal into `pos`, direct (strong) signal into `pos`,
     /// and the signal `pos` emits toward `dir`. This is the
-    /// redstone lane's read path while attached -- Horizon's
+    /// redstone lane's read path while attached -- Velors's
     /// evaluator over bridged states, not the native graph.
     pub fn signals(&mut self, world: &mut dyn BlockWorld,
                    dim: i32, pos: Pos, dir: Direction,
@@ -12855,7 +12855,7 @@ impl HorizonBridge {
                 writes: &mut writes,
             };
             let signals = behaviours.signals(&level, ticks);
-            let hp = horizon_pos(pos);
+            let hp = velors_pos(pos);
             (signals.best_neighbor_signal(hp),
              signals.direct_signal_to(hp),
              signals.signal(hp, dir))
@@ -12873,11 +12873,11 @@ impl HorizonBridge {
     /// writes collection + `map_event` into `effects`) and
     /// hands `(&Behaviours, &mut dyn LevelAccess, &mut
     /// Ticks)` to `f`. This is what makes the
-    /// `live48::sculk::*_horizon` delegations reachable
+    /// `live48::sculk::*_velors` delegations reachable
     /// (sensor activate/click, calibrated back signal,
     /// shrieker shriek, catalyst bloom/cursors) without a
     /// second LevelAccess adapter forking the tick queues:
-    /// `live48::sculk::sensor_activate_horizon(behaviours,
+    /// `live48::sculk::sensor_activate_velors(behaviours,
     /// level, ticks, pos, power, None)` type-checks with
     /// `level: &mut dyn LevelAccess` (`L: ?Sized`).
     /// `LevelEvent`s the closure emits map to `effects`
@@ -12890,12 +12890,12 @@ impl HorizonBridge {
         pos: Pos, now: u64, ctx: &TickCtx,
         effects: &mut Vec<Effect>,
         f: impl FnOnce(
-            &horizon_world::level::Behaviours,
-            &mut dyn horizon_world::level::LevelAccess,
-            &mut horizon_world::level::Ticks,
+            &velors_world::level::Behaviours,
+            &mut dyn velors_world::level::LevelAccess,
+            &mut velors_world::level::Ticks,
         ) -> R,
     ) -> R {
-        use horizon_core::position::ChunkPos;
+        use velors_core::position::ChunkPos;
         let behaviours = self.behaviours.clone();
         let registry = self.registry.clone();
         self.ensure_ticks(dim);
@@ -12938,9 +12938,9 @@ impl HorizonBridge {
     }
 
     fn map_event(&mut self, dim: i32,
-                 event: horizon_world::level::LevelEvent,
+                 event: velors_world::level::LevelEvent,
                  effects: &mut Vec<Effect>) {
-        use horizon_world::level::LevelEvent as E;
+        use velors_world::level::LevelEvent as E;
         let p = |pos: BlockPos| (pos.x, pos.y, pos.z);
         match event {
             E::PrimeTnt { pos, .. } => {
@@ -12979,7 +12979,7 @@ impl HorizonBridge {
                 // Plain-break loot via this file's own drop
                 // tables (direct call): full table first,
                 // identity/pop table as the fallback. Roll
-                // from the bridge's Horizon random stream.
+                // from the bridge's Velors random stream.
                 if let Some(view) = self.view_of(state) {
                     let roll = self.random.next_double();
                     let drops = pop_drops_full(&view, roll)
@@ -13008,7 +13008,7 @@ impl HorizonBridge {
                     dim, pos: p(pos), sapling });
             }
             E::Sound { pos, sound, pitch, .. } => {
-                // Effect::Sound carries &'static str; Horizon
+                // Effect::Sound carries &'static str; Velors
                 // sound ids are owned. Leak-free mapping for
                 // the redstone-relevant set, rest dropped
                 // (coordinator plays block sounds itself).
@@ -13065,7 +13065,7 @@ impl HorizonBridge {
                 // affected-block `state` has no Bedrock
                 // consumer and is dropped (add it to
                 // VibrationEmission first if one appears);
-                // Horizon names no actor, so `actor` is
+                // Velors names no actor, so `actor` is
                 // None and only sourceless-ness crosses.
                 effects.push(Effect::GameEvent {
                     dim, pos: p(pos), event, sourceless,
@@ -13082,7 +13082,7 @@ impl HorizonBridge {
     }
 }
 
-/// `LevelAccess` adapter: Horizon reads/writes Java state ids,
+/// `LevelAccess` adapter: Velors reads/writes Java state ids,
 /// the Bedrock world underneath stores name+states. Every
 /// `set_raw` is translated back and written through
 /// `BlockWorld::set_block` (broadcast included); every read
@@ -13091,15 +13091,15 @@ impl HorizonBridge {
 /// drift out of sync).
 struct BridgeLevel<'a> {
     world: &'a mut dyn BlockWorld,
-    behaviours: Arc<horizon_world::level::Behaviours>,
+    behaviours: Arc<velors_world::level::Behaviours>,
     dim: i32,
-    registry: &'a horizon_world::registry::BlockRegistry,
+    registry: &'a velors_world::registry::BlockRegistry,
     random: &'a mut LegacyRandom,
     time: i64,
     ctx: TickCtx,
     random_tick_speed: i32,
     fire_tick: bool,
-    events: &'a mut Vec<horizon_world::level::LevelEvent>,
+    events: &'a mut Vec<velors_world::level::LevelEvent>,
     unmapped: &'a mut Vec<String>,
     writes: &'a mut u64,
 }
@@ -13113,7 +13113,7 @@ impl BridgeLevel<'_> {
         }
     }
     fn id_of(&self, view: &BlockView)
-        -> horizon_world::registry::BlockStateId
+        -> velors_world::registry::BlockStateId
     {
         let java = bedrock_to_java(view);
         let props: Vec<(&str, &str)> = java.props.iter()
@@ -13122,17 +13122,17 @@ impl BridgeLevel<'_> {
             .unwrap_or_else(|| {
                 self.registry.default_state("minecraft:air")
                     .unwrap_or(
-                        horizon_world::registry::BlockStateId(0))
+                        velors_world::registry::BlockStateId(0))
             })
     }
 }
 
-impl horizon_world::level::BlockEntityNeighbors
+impl velors_world::level::BlockEntityNeighbors
     for BridgeLevel<'_> {}
 
-impl horizon_world::level::LevelAccess for BridgeLevel<'_> {
+impl velors_world::level::LevelAccess for BridgeLevel<'_> {
     fn block_state(&self, pos: BlockPos)
-        -> horizon_world::registry::BlockStateId
+        -> velors_world::registry::BlockStateId
     {
         // Unmapped names read as air; the name is recorded on
         // the write path / signal path where &mut is available
@@ -13142,8 +13142,8 @@ impl horizon_world::level::LevelAccess for BridgeLevel<'_> {
                                      (pos.x, pos.y, pos.z)))
     }
     fn set_raw(&mut self, pos: BlockPos,
-               state: horizon_world::registry::BlockStateId)
-        -> Option<horizon_world::registry::BlockStateId>
+               state: velors_world::registry::BlockStateId)
+        -> Option<velors_world::registry::BlockStateId>
     {
         let (min_y, max_y) = self.y_range();
         if pos.y < min_y || pos.y >= max_y {
@@ -13168,7 +13168,7 @@ impl horizon_world::level::LevelAccess for BridgeLevel<'_> {
         let props: Vec<(&str, &str)> = java.properties.iter()
             .map(|(k, v)| (k.as_str(), v.as_str())).collect();
         let mut view = java_to_bedrock(&java.name, &props);
-        // Preserve Bedrock-only states Horizon cannot see
+        // Preserve Bedrock-only states Velors cannot see
         // (e.g. lever_direction axis detail, update_bit) when
         // the block identity did not change: rebuilding from
         // Java props alone is what displaced levers in 0.7.2.
@@ -13201,7 +13201,7 @@ impl horizon_world::level::LevelAccess for BridgeLevel<'_> {
     fn is_raining(&self) -> bool { self.ctx.raining }
     fn is_thundering(&self) -> bool { self.ctx.thundering }
     fn is_raining_at(&self, pos: BlockPos) -> bool {
-        // Single owner: Horizon `Level.isRainingAt`
+        // Single owner: Velors `Level.isRainingAt`
         // (level/weather.rs) -- biome precipitation kind,
         // sky light 15 and the motion-blocking top, not
         // just raining + sky-visible.
@@ -13212,9 +13212,9 @@ impl horizon_world::level::LevelAccess for BridgeLevel<'_> {
                               (pos.x, pos.y, pos.z))
     }
     fn precipitation(&self, pos: BlockPos)
-        -> Option<horizon_world::level::Precipitation>
+        -> Option<velors_world::level::Precipitation>
     {
-        // Single owner: Horizon `tickPrecipitation`
+        // Single owner: Velors `tickPrecipitation`
         // answers (level/weather.rs); the random-tick
         // driver in level/tick.rs consumes them.
         self.behaviours.precipitation_info(self, pos)
@@ -13232,14 +13232,14 @@ impl horizon_world::level::LevelAccess for BridgeLevel<'_> {
         self.world.sky_light(self.dim, (pos.x, pos.y, pos.z))
             .clamp(0, 15)
     }
-    fn dimension(&self) -> horizon_core::dimension::Dimension {
+    fn dimension(&self) -> velors_core::dimension::Dimension {
         // Single owner: core `Dimension`'s Bedrock id table; an
         // unknown id keeps this bridge's overworld fallback.
-        horizon_core::dimension::Dimension::from_bedrock_id(self.dim)
-            .unwrap_or(horizon_core::dimension::Dimension::Overworld)
+        velors_core::dimension::Dimension::from_bedrock_id(self.dim)
+            .unwrap_or(velors_core::dimension::Dimension::Overworld)
     }
-    fn game_rules(&self) -> horizon_world::level::GameRules {
-        horizon_world::level::GameRules {
+    fn game_rules(&self) -> velors_world::level::GameRules {
+        velors_world::level::GameRules {
             random_tick_speed: self.random_tick_speed,
             // Bedrock dofiretick=false: no fire spread radius.
             fire_spread_radius_around_player:
@@ -13249,7 +13249,7 @@ impl horizon_world::level::LevelAccess for BridgeLevel<'_> {
     }
     fn block_entity_analog_signal(
         &mut self, pos: BlockPos,
-        _state: horizon_world::registry::BlockStateId,
+        _state: velors_world::registry::BlockStateId,
         _direction: Direction,
     ) -> i32 {
         // Comparator container reading crosses from the
@@ -13260,18 +13260,18 @@ impl horizon_world::level::LevelAccess for BridgeLevel<'_> {
     }
     fn block_entity_signal(
         &self, pos: BlockPos,
-        _state: horizon_world::registry::BlockStateId,
+        _state: velors_world::registry::BlockStateId,
         _direction: Direction,
     ) -> i32 {
         // Trapped chest: viewer count through the single
-        // owner in horizon-world's signal_access. Other
+        // owner in velors-world's signal_access. Other
         // block-entity sources (jukebox) keep 0 here: their
         // live state is a coordinator source override with
         // no queryable store behind BlockWorld.
         let p = (pos.x, pos.y, pos.z);
         if self.world.block(self.dim, p).short()
             == "trapped_chest" {
-            horizon_world::level::signal_access::
+            velors_world::level::signal_access::
                 bedrock_trapped_chest_signal(
                     self.world.trapped_chest_viewers(
                         self.dim, p))
@@ -13280,7 +13280,7 @@ impl horizon_world::level::LevelAccess for BridgeLevel<'_> {
         }
     }
     fn emit(&mut self,
-            event: horizon_world::level::LevelEvent) {
+            event: velors_world::level::LevelEvent) {
         self.events.push(event);
     }
     // count_entities keeps the trait default (0): entity
@@ -13293,7 +13293,7 @@ impl horizon_world::level::LevelAccess for BridgeLevel<'_> {
 
 // ---------------------------------------------------------------------------
 // BH-lane8 tests: Bedrock<->Java bridge translation (no resources
-// needed; registry resolution is Horizon's tolerant lookup).
+// needed; registry resolution is Velors's tolerant lookup).
 // ---------------------------------------------------------------------------
 #[cfg(all(test, feature = "core-tests"))]
 mod tests_bh_lane8 {
@@ -13460,9 +13460,9 @@ mod tests_bh_lane8 {
                    Some("north"));
         assert_eq!(back.int("powered_bit", -1), 1);
         // Name-only mappings.
-        assert_eq!(horizon_items::blocks::bedrock_java_name("grass"), "short_grass");
-        assert_eq!(horizon_items::blocks::bedrock_java_name("snow_layer"), "snow");
-        assert_eq!(horizon_items::blocks::bedrock_java_name("stone"), "stone");
+        assert_eq!(velors_items::blocks::bedrock_java_name("grass"), "short_grass");
+        assert_eq!(velors_items::blocks::bedrock_java_name("snow_layer"), "snow");
+        assert_eq!(velors_items::blocks::bedrock_java_name("stone"), "stone");
     }
 }
 
@@ -14133,7 +14133,7 @@ mod tests_sculk_bridge {
         e.queue_game_event(VibrationEmission::blamed(
             0, (1, 64, 0), "minecraft:step", 42), 110);
         // Provenance: vendored `sculk_shrieker_shriek`
-        // (crates/horizon-world/src/level/sculk.rs)
+        // (crates/velors-world/src/level/sculk.rs)
         // schedule_tick(SHRIEKING_TICKS=90) from the
         // arrival tick 102, so `active` clears at 192,
         // not 191 (the old pin ran one tick short).
@@ -14356,11 +14356,11 @@ mod tests_sculk_bridge {
     }
 
     // Compile pin (never run): with_level hands the
-    // live48 *_horizon delegations a real BridgeLevel +
+    // live48 *_velors delegations a real BridgeLevel +
     // Ticks. If this stops type-checking, the door broke.
     #[allow(dead_code)]
     fn with_level_door_typechecks(
-        bridge: &mut HorizonBridge,
+        bridge: &mut VelorsBridge,
         world: &mut dyn BlockWorld,
         effects: &mut Vec<Effect>,
     ) {
@@ -14368,13 +14368,13 @@ mod tests_sculk_bridge {
             world, 0, (0, 64, 0), 100, &TickCtx::default(),
             effects,
             |behaviours, level, ticks| {
-                crate::live48::sculk::sensor_activate_horizon(
+                crate::live48::sculk::sensor_activate_velors(
                     behaviours, level, ticks, (0, 64, 0), 8, None);
-                crate::live48::sculk::sensor_click_horizon(
+                crate::live48::sculk::sensor_click_velors(
                     behaviours, level, ticks, (0, 64, 0));
-                crate::live48::sculk::shrieker_shriek_horizon(
+                crate::live48::sculk::shrieker_shriek_velors(
                     behaviours, level, ticks, (0, 64, 0), None);
-                crate::live48::sculk::calibrated_back_signal_horizon(
+                crate::live48::sculk::calibrated_back_signal_velors(
                     behaviours, level, ticks, (0, 64, 0))
             });
         let _ = back;
@@ -14696,7 +14696,7 @@ mod tests_bh_waxed_copper {
         assert_ne!(waxed_variant("copper_block").as_deref(),
                    Some("minecraft:waxed_copper_block"));
         // Java mapping keeps the Java name for that block.
-        assert_eq!(horizon_items::blocks::bedrock_java_name("waxed_copper"),
+        assert_eq!(velors_items::blocks::bedrock_java_name("waxed_copper"),
                    "waxed_copper_block");
         // Every other weathering form is regular waxed_{short},
         // incl. exposed_copper (which scrapes back to
@@ -14748,7 +14748,7 @@ mod tests_bh_leaves_irregular {
         assert!(is_leaves("azalea_leaves_flowered"));
         assert!(is_leaves("oak_leaves"));
         assert!(!is_leaves("azalea"));
-        assert_eq!(horizon_items::blocks::bedrock_java_name("azalea_leaves_flowered"),
+        assert_eq!(velors_items::blocks::bedrock_java_name("azalea_leaves_flowered"),
                    "flowering_azalea_leaves");
         // It decays/burns/dampens like every other leaf.
         assert_eq!(flammability("azalea_leaves_flowered"),
@@ -15714,7 +15714,7 @@ mod tests_bh_bamboo_can_survive_soils {
 
 // ---------------------------------------------------------------------------
 // BH bamboo growth-state tests: a grown segment carries
-// Horizon `bamboo_grow` thickness/leaves/stage (Bedrock
+// Velors `bamboo_grow` thickness/leaves/stage (Bedrock
 // bamboo_stalk_thickness/bamboo_leaf_size/age_bit), not the
 // old shared kelp row's bogus `age`/`kelp_age` reset.
 // ---------------------------------------------------------------------------
@@ -16098,7 +16098,7 @@ mod tests_bh_bamboo_live48_wiring {
         // not convert it -- survival is judged first
         // even though the converted stalk is now above
         // it, so it pops. Provenance for what follows:
-        // Horizon `can_survive` (crates/horizon-world/
+        // Velors `can_survive` (crates/velors-world/
         // src/level/survive.rs, BambooSapling |
         // BambooStalk arm) requires a supports_bamboo
         // block below, so once the lower sapling pops
@@ -16131,7 +16131,7 @@ mod tests_bh_bamboo_live48_wiring {
     #[test]
     fn bh_bamboo_random_tick_roll_order_and_fail_closed() {
         // Blocked above, stage-0 top: the 1/3 roll is
-        // still drawn (Horizon order), nothing grows.
+        // still drawn (Velors order), nothing grows.
         let mut w = TestWorld::new();
         let mut e = BlockTickEngine::new(7);
         w.put((0, 63, 0), "minecraft:dirt");
@@ -16474,7 +16474,7 @@ mod tests_bh_bamboo_live48_wiring {
             expect.below(3);
             if roll == 0 {
                 stage_roll = Some(
-                    expect.horizon().next_float());
+                    expect.velors().next_float());
             }
             e.random_tick(&mut w, 0, &TickCtx::default(),
                           0, (0, 74, 0), &mut Vec::new());
@@ -16567,7 +16567,7 @@ mod tests_bh_column_plant_can_survive {
                     "cactus on {below}");
             assert!(cactus_survives(below, false));
             // Solid side neighbour at own y pops it,
-            // every horizontal direction.
+            // every velorstal direction.
             for d in DIRS4 {
                 let mut w = TestWorld::new();
                 w.put((0, 63, 0),
@@ -16601,7 +16601,7 @@ mod tests_bh_column_plant_can_survive {
                     "owner {below}");
         }
         // Adjacency identical to the owner contract:
-        // `is_solid_name` over the 4 horizontal
+        // `is_solid_name` over the 4 velorstal
         // neighbours at own y only. Non-solid sides
         // (incl. registry-solid cactus/carpet/candle)
         // never pop it; solid sides do; diagonal and
@@ -17283,7 +17283,7 @@ mod tests_bh_changed_dedup_scan_prefilter {
         // Regression: repeated `on_block_changed` for one
         // cell queued one `changed` entry per report, so
         // the native tick emitted duplicate
-        // `RedstoneNotify`s (the Horizon path already
+        // `RedstoneNotify`s (the Velors path already
         // deduped). One notify per cell per tick, first-
         // report order kept, and the cell re-queues on a
         // later tick.

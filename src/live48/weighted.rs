@@ -1,4 +1,4 @@
-//! live48 lane: weighted choice over the vendored Horizon
+//! live48 lane: weighted choice over the vendored Velors
 //! `worldgen::weighted` (LGPL-3.0-or-later, same licence as this
 //! tree; this note is the attribution).
 //!
@@ -50,7 +50,7 @@
 //! pool constructs `Processor::ApplyRandom`), so the
 //! jigsaw arm alone would not be live -- the loot arm is.
 //! WEIGHTED-POOL DUPLICATE, noted not hidden: the pool
-//! pick exists three times -- vendored horizon-world
+//! pick exists three times -- vendored velors-world
 //! `Pool::weighted` (structure/jigsaw.rs:438, wide
 //! `draw` + local subtract walk, crate-internal), this
 //! lane's jigsaw `weighted_position` delegating to
@@ -112,11 +112,11 @@
 //! `src/` is still unwired (contract list below) — do not
 //! count this module as live beyond the jigsaw caller.
 //!
-//! # What is real Horizon here, called directly, not rewritten
+//! # What is real Velors here, called directly, not rewritten
 //!
-//! `crates/horizon-world/src/worldgen/weighted.rs` (148 lines),
-//! reached as `horizon_world::worldgen::weighted` (`pub mod
-//! worldgen`, horizon-world lib.rs:155; `pub mod weighted;`,
+//! `crates/velors-world/src/worldgen/weighted.rs` (148 lines),
+//! reached as `velors_world::worldgen::weighted` (`pub mod
+//! worldgen`, velors-world lib.rs:155; `pub mod weighted;`,
 //! worldgen.rs:90). Its public surface, exactly:
 //!
 //! ```text
@@ -146,16 +146,16 @@
 //! `src/` already has, and (c) adapts the draw: several Bedrock
 //! call sites must keep their existing RNG stream (PyRandom
 //! `randint`, xorshift `next_int` modulo, a caller-supplied
-//! `[0,1)` roll) instead of switching to Horizon's
+//! `[0,1)` roll) instead of switching to Velors's
 //! `RandomSource`. For those, the caller draws exactly as today
 //! and hands the bounded integer (or roll) to `pick_index*` /
 //! `pick_index_roll*`, which feed it to the vendored `sample`
 //! through a private fixed-draw `RandomSource`. The cumulative
-//! walk is therefore always Horizon's; only who produced the
+//! walk is therefore always Velors's; only who produced the
 //! bounded integer differs, and each call site keeps its exact
 //! current draw count and stream. Call sites that already hold
-//! a Horizon stream (`features::LegacyRandom`,
-//! `block_tick::Rng::horizon()`, `horizon_core::LegacyRandom`)
+//! a Velors stream (`features::LegacyRandom`,
+//! `block_tick::Rng::velors()`, `velors_core::LegacyRandom`)
 //! should use [`sample_index`] / [`WeightedList::sample`]
 //! directly and skip the fixed-draw adapter.
 //!
@@ -163,7 +163,7 @@
 //! wide choice since unblocked, see below)
 //!
 //! The vendored JSON decoder is crate-private to
-//! `horizon-world`; `src/` is a different crate, so it
+//! `velors-world`; `src/` is a different crate, so it
 //! is not callable from here. The wide-total CHOICE is
 //! callable (`weighted::pick_wide` / `pick_wide_roll`,
 //! wrapped by `pick_index_wide_with` /
@@ -172,7 +172,7 @@
 //! so wide callers hand over their own bounded draw:
 //!
 //! ```text
-//! $ grep -n 'pub(crate)' crates/horizon-world/src/worldgen/weighted.rs
+//! $ grep -n 'pub(crate)' crates/velors-world/src/worldgen/weighted.rs
 //! 51:    pub(crate) fn decode(
 //! 99:    pub(crate) fn decode(
 //! 109:pub(crate) fn draw(total: i64, random: &mut impl RandomSource) -> Option<i64> {
@@ -280,7 +280,7 @@
 //!    |i| candidates[i].2, roll())`, `None` keeping today's
 //!    last-candidate default; the remove-and-skip-incompatible
 //!    loop and the extra-enchant decay stay exactly as they
-//!    are (Bedrock rules, not Horizon's). Candidate weights
+//!    are (Bedrock rules, not Velors's). Candidate weights
 //!    are `ENCHANT_TABLE_DATA` e.1, all 1..=10 today
 //!    (gameplay.rs, pass-7 read), so `None` cannot
 //!    fire while `total > 0`; keep the last-candidate
@@ -354,23 +354,23 @@
 //! touched here.
 
 /// The vendored weighted list itself (see module docs).
-pub(crate) use horizon_world::worldgen::weighted::WeightedList;
+pub(crate) use velors_world::worldgen::weighted::WeightedList;
 // Only the test-only optional-list helpers below name this
 // type; gating the import keeps the production build free of
 // an unused-import warning without an `allow`.
 #[cfg(all(test, feature = "g6-tests"))]
-pub(crate) use horizon_world::worldgen::weighted::
+pub(crate) use velors_world::worldgen::weighted::
     OptionalWeightedList;
 /// Construction error of the vendored lists (negative weight,
 /// zero total, >8192 entries, total over `i32::MAX`).
-pub(crate) use horizon_world::worldgen::DecodeError;
-/// Horizon's random trait, re-exported so callers can name
+pub(crate) use velors_world::worldgen::DecodeError;
+/// Velors's random trait, re-exported so callers can name
 /// what [`sample_index`] takes without a second import path.
-pub(crate) use horizon_core::random::{InvalidBound, RandomSource};
-// Only the tests below construct a real Horizon stream;
+pub(crate) use velors_core::random::{InvalidBound, RandomSource};
+// Only the tests below construct a real Velors stream;
 // production callers keep their own RNG (see module docs).
 #[cfg(all(test, feature = "g6-tests"))]
-pub(crate) use horizon_core::random::LegacyRandom;
+pub(crate) use velors_core::random::LegacyRandom;
 
 /// Vendored entry cap (`WeightedList::new` rejects more).
 pub const MAX_ENTRIES: usize = 8192;
@@ -455,7 +455,7 @@ pub fn optional_index_list(
     )
 }
 
-/// Sample an index list on a real Horizon stream: exactly one
+/// Sample an index list on a real Velors stream: exactly one
 /// vendored bounded draw, singleton included. `None` only if
 /// the stream itself rejects the (positive) bound.
 fn sample_index(
@@ -586,7 +586,7 @@ pub fn pick_index_roll32_with(
 
 /// Wide counterpart of [`pick_index_with`] for tables the
 /// vendored vanilla list rejects (>8192 entries or total
-/// above `i32::MAX`): delegates to vendored Horizon
+/// above `i32::MAX`): delegates to vendored Velors
 /// `weighted::pick_wide`, same boundary semantics. The caller
 /// keeps its RNG stream and hands over the bounded `i64` draw.
 pub fn pick_index_wide_with(
@@ -594,18 +594,18 @@ pub fn pick_index_wide_with(
     weight: impl FnMut(usize) -> i32,
     draw: i64,
 ) -> Option<usize> {
-    horizon_world::worldgen::weighted::pick_wide(len, weight, draw)
+    velors_world::worldgen::weighted::pick_wide(len, weight, draw)
 }
 
 /// Wide counterpart of [`pick_index_roll32_with`] (jigsaw
 /// processor roll over oversized tables): delegates to
-/// vendored Horizon `weighted::pick_wide_roll`.
+/// vendored Velors `weighted::pick_wide_roll`.
 pub fn pick_index_roll32_wide_with(
     len: usize,
     weight: impl FnMut(usize) -> i32,
     roll: f32,
 ) -> Option<usize> {
-    horizon_world::worldgen::weighted::pick_wide_roll(
+    velors_world::worldgen::weighted::pick_wide_roll(
         len, weight, f64::from(roll))
 }
 
@@ -649,11 +649,11 @@ struct FixedDraw(i32);
 #[derive(Clone, Copy, Debug)]
 struct FixedPositional(i32);
 
-impl horizon_core::random::PositionalRandom for FixedPositional {
+impl velors_core::random::PositionalRandom for FixedPositional {
     type Source = FixedDraw;
     fn at(
         &self,
-        _position: horizon_core::position::BlockPos,
+        _position: velors_core::position::BlockPos,
     ) -> FixedDraw {
         FixedDraw(self.0)
     }

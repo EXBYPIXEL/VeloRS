@@ -59,7 +59,7 @@
 //! same host-call surface); feasibility notes are in
 //! docs/PLUGINS.md.
 //!
-//! BH lane7 (Horizon wiring): `horizon-mod-vocab` (lib `mod_vocab`, dep alias `mod_api`)
+//! BH lane7 (Velors wiring): `velors-mod-vocab` (lib `mod_vocab`, dep alias `mod_api`)
 //! is called directly — a Bedrock [`Manifest`] converts to its
 //! `PackageInfo`, player/block records carry its `DimensionKey` /
 //! `GlobalPos` / `BlockPos`, block/item ids validate through its
@@ -69,7 +69,7 @@
 //! (numeric dimension ids, subprocess runtime) stay here; no
 //! mirrored record types remain. `mod_api` is a vocabulary shim
 //! (records + pure helpers, no mod host/dispatch), so these calls
-//! share Horizon's names/shapes — they do not load Horizon mods.
+//! share Velors's names/shapes — they do not load Velors mods.
 //!
 //! Event-catalog honesty (re-audited 2026-12-16 against every
 //! `fire_plugin_before/after` + `fire_next_wave_before/after`
@@ -138,7 +138,7 @@
 //! two); natural-cycle/TNT/daylight befores stay NOT
 //! fired, named per row. The
 //! BH core-wiring (2026-12-16, plugins.rs only):
-//! `horizon_core::json_nbt` is the plugin data boundary —
+//! `velors_core::json_nbt` is the plugin data boundary —
 //! `data.json_to_nbt` / `data.snbt_to_json` host calls convert
 //! through it (512-container bound, nested JSON null refused,
 //! non-finite/unpaired-surrogate NBT refused, never replaced),
@@ -1312,10 +1312,10 @@ pub fn parse_manifest(dir: &Path) -> Result<Manifest, String> {
 /// mod host); an unknown Bedrock id answers the overworld key,
 /// matching `commands::dimension_name`'s fallback.
 pub fn dimension_key_from_bedrock(dim: i32) -> mod_api::DimensionKey {
-    // Single owner: horizon-gameplay `dim::Dim` owns the Bedrock
+    // Single owner: velors-gameplay `dim::Dim` owns the Bedrock
     // id <-> vocab key mapping; no local duplicate match here.
-    horizon_gameplay::dim::Dim::from_bedrock_id(dim)
-        .unwrap_or(horizon_gameplay::dim::Dim::Overworld)
+    velors_gameplay::dim::Dim::from_bedrock_id(dim)
+        .unwrap_or(velors_gameplay::dim::Dim::Overworld)
         .key()
 }
 
@@ -1324,19 +1324,19 @@ pub fn bedrock_id_from_dimension_key(key: mod_api::DimensionKey) -> i32 {
     // Single owner: `dim::Dim` (a vanilla key held as `Extra`
     // canonicalizes; a true extra has no Bedrock id and keeps the
     // documented overworld fallback here).
-    horizon_gameplay::dim::Dim::Extra(key)
+    velors_gameplay::dim::Dim::Extra(key)
         .bedrock_id()
-        .unwrap_or(horizon_core::dimension::Dimension::OVERWORLD_BEDROCK_ID)
+        .unwrap_or(velors_core::dimension::Dimension::OVERWORLD_BEDROCK_ID)
 }
 
-/// The horizon-core dimension a vocab key names (direct call).
-pub fn horizon_dimension_from_key(
+/// The velors-core dimension a vocab key names (direct call).
+pub fn velors_dimension_from_key(
     key: mod_api::DimensionKey,
-) -> horizon_core::dimension::Dimension {
-    use horizon_core::dimension::Dimension;
+) -> velors_core::dimension::Dimension {
+    use velors_core::dimension::Dimension;
     // Single owner: `dim::Dim::level`; a custom key keeps this
     // caller's documented overworld fallback (no mod host here).
-    match horizon_gameplay::dim::Dim::Extra(key).level() {
+    match velors_gameplay::dim::Dim::Extra(key).level() {
         Dimension::Nether => Dimension::Nether,
         Dimension::End => Dimension::End,
         Dimension::Overworld | Dimension::Custom(_) => Dimension::Overworld,
@@ -1368,15 +1368,15 @@ pub fn global_pos_from_bedrock(
 /// dimensions; any other dimension identifier answers 0
 /// (overworld), the same fallback as the forward mapping.
 pub fn bedrock_id_from_global_pos(pos: &mod_api::GlobalPos) -> i32 {
-    // Single owner: horizon-gameplay `dim::Dim` owns the dimension
+    // Single owner: velors-gameplay `dim::Dim` owns the dimension
     // id <-> Bedrock id mapping; no local duplicate match here. An
     // unknown/extra dimension keeps the documented overworld fallback.
-    horizon_gameplay::dim::Dim::from_id(&pos.dimension.to_string())
+    velors_gameplay::dim::Dim::from_id(&pos.dimension.to_string())
         .bedrock_id()
-        .unwrap_or(horizon_core::dimension::Dimension::OVERWORLD_BEDROCK_ID)
+        .unwrap_or(velors_core::dimension::Dimension::OVERWORLD_BEDROCK_ID)
 }
 
-/// Validate + namespace a block/item id through horizon-core
+/// Validate + namespace a block/item id through velors-core
 /// `identifier` (`"stone"` -> `"minecraft:stone"`): its borrowed
 /// parse split/charset is the one owner (the local charset copy
 /// is deleted), so a lone `..` namespace is refused exactly as
@@ -1396,7 +1396,7 @@ pub fn normalize_item_id(raw: &str) -> Option<String> {
         return None;
     }
     let (namespace, path) =
-        horizon_core::identifier::Identifier::borrowed_parse_parts(
+        velors_core::identifier::Identifier::borrowed_parse_parts(
             &raw_id)?;
     if path.contains('/') {
         return None;
@@ -1704,7 +1704,7 @@ impl Manifest {
     /// no vocab equivalent (`runtime()` is `None`, honestly, not
     /// Native). Manifest license/homepage/issues/icon are not
     /// Bedrock manifest fields and stay empty/`None`, never invented.
-    pub fn to_horizon_package(&self) -> mod_api::PackageInfo {
+    pub fn to_velors_package(&self) -> mod_api::PackageInfo {
         use mod_api::{
             DependencyKind, DependencyOrder, PackageDependency,
             PackageDetails, PackageInfo, PackageKind, PackageRuntime,
@@ -4530,7 +4530,7 @@ pub fn pos_json(x: f64, y: f64, z: f64) -> Json {
 
 pub fn block_pos_json(pos: (i32, i32, i32)) -> Json {
     // Built through the upstream vocab record so the shape has
-    // one owner (mod_api::BlockPos, re-exported from horizon-core).
+    // one owner (mod_api::BlockPos, re-exported from velors-core).
     let pos = mod_api::BlockPos::new(pos.0, pos.1, pos.2);
     json!({"x": pos.x, "y": pos.y, "z": pos.z})
 }
@@ -4552,29 +4552,29 @@ pub fn item_json(name: &str, count: i64, meta: i64) -> Json {
     }
 }
 
-/// Plugin JSON -> Horizon NBT tag (`horizon_core::json_nbt`,
+/// Plugin JSON -> Velors NBT tag (`velors_core::json_nbt`,
 /// Java JsonOps->NbtOps rules). Errors are stable
 /// `invalid_argument:` strings; nothing is lossily repaired
 /// (nested null / >512 containers are refused outright).
 pub fn plugin_json_to_nbt_tag(
     value: &Json,
-) -> Result<horizon_core::nbt::Tag, String> {
-    horizon_core::json_nbt::json_to_tag(value)
+) -> Result<velors_core::nbt::Tag, String> {
+    velors_core::json_nbt::json_to_tag(value)
         .map_err(|e| format!("invalid_argument: nbt: {e}"))
 }
 
-/// Horizon NBT tag -> plugin JSON (`horizon_core::json_nbt`,
+/// Velors NBT tag -> plugin JSON (`velors_core::json_nbt`,
 /// NbtOps->JsonOps). Non-finite numbers and unpaired UTF-16
 /// surrogates are refused, never replaced with null/U+FFFD.
 pub fn plugin_nbt_tag_to_json(
-    tag: &horizon_core::nbt::Tag,
+    tag: &velors_core::nbt::Tag,
 ) -> Result<Json, String> {
-    horizon_core::json_nbt::tag_to_json(tag)
+    velors_core::json_nbt::tag_to_json(tag)
         .map_err(|e| format!("invalid_argument: nbt: {e}"))
 }
 
 /// Normalise one plugin-supplied `nbt` value through
-/// Horizon. With `snbt_string`, a string is SNBT (parsed
+/// Velors. With `snbt_string`, a string is SNBT (parsed
 /// whole, trailing junk refused) — the item-`nbt` and
 /// `data.snbt_to_json` shapes; without it a string is a
 /// plain JSON string tag (`data.json_to_nbt`). Anything
@@ -4586,11 +4586,11 @@ fn normalize_plugin_nbt(
 ) -> Result<(u8, Json), String> {
     let tag = match value {
         Json::String(text) if snbt_string => {
-            // Single SNBT owner (`horizon_command::snbt`):
+            // Single SNBT owner (`velors_command::snbt`):
             // parse_fully is TagParser.parseFully, trailing
             // junk included; the former local parse_snbt +
             // trailing-scan duplicate is deleted.
-            horizon_command::snbt::parse_fully(text).map_err(|e| {
+            velors_command::snbt::parse_fully(text).map_err(|e| {
                 format!(
                     "invalid_argument: nbt snbt: {} at {}",
                     e.key, e.cursor
@@ -4601,7 +4601,7 @@ fn normalize_plugin_nbt(
     };
     let tag_id = tag.id();
     let out = plugin_nbt_tag_to_json(&tag);
-    horizon_core::nbt::discard_tag(tag);
+    velors_core::nbt::discard_tag(tag);
     Ok((tag_id, out?))
 }
 
@@ -5927,7 +5927,7 @@ impl PluginManager {
         let _ = std::fs::create_dir_all(dir.join("data"));
         let config_path = dir.join("config.toml");
         if !config_path.exists() {
-            // Horizon no_follow: a link planted at config.toml
+            // Velors no_follow: a link planted at config.toml
             // (dangling, so `exists()` is false) is replaced,
             // never written through -- `fs::copy` would follow
             // it outside the plugin dir. Plugin dir is the
@@ -5939,7 +5939,7 @@ impl PluginManager {
             // file into the plugin's config.
             let mut read_options = std::fs::OpenOptions::new();
             read_options.read(true);
-            let bytes = horizon_core::no_follow::open(
+            let bytes = velors_core::no_follow::open(
                     &read_options, &default)
                 .and_then(|mut f| {
                     use std::io::Read;
@@ -5949,7 +5949,7 @@ impl PluginManager {
                 .unwrap_or_else(|_|
                     format!("# {} configuration (velors plugin)\n", id)
                         .into_bytes());
-            let _ = horizon_core::no_follow::write_in(
+            let _ = velors_core::no_follow::write_in(
                 &config_path, &bytes, false, &dir);
         }
         let config = read_toml_json(&config_path);
@@ -6699,11 +6699,11 @@ impl PluginManager {
     fn save_kv(&self, idx: usize) {
         let p = &self.plugins[idx];
         let path = p.dir.join("data").join("kv.json");
-        // Horizon no_follow: plugin data may come from an
+        // Velors no_follow: plugin data may come from an
         // untrusted tree; a link at kv.json is replaced,
         // never written through, and a linked `data/` below
         // the plugin dir (trusted root) is refused.
-        let _ = horizon_core::no_follow::write_in(
+        let _ = velors_core::no_follow::write_in(
             &path, Json::Object(p.kv.clone()).to_string().as_bytes(),
             false, &p.dir);
     }
@@ -8114,10 +8114,10 @@ impl PluginManager {
             })
             .collect();
         let _ = std::fs::create_dir_all(self.plugins_dir());
-        // Horizon no_follow (see save_kv); plugins dir is
+        // Velors no_follow (see save_kv); plugins dir is
         // the trusted root.
         let root = self.plugins_dir();
-        let _ = horizon_core::no_follow::write_in(
+        let _ = velors_core::no_follow::write_in(
             &root.join("permissions.json"),
             Json::Object(map).to_string().as_bytes(), false, &root);
     }
@@ -9773,7 +9773,7 @@ impl PluginManager {
             "player.give" => {
                 Self::validate_legacy_write(call, args)?;
                 // Optional `nbt` (JSON or SNBT string) is
-                // validated through horizon_core::json_nbt
+                // validated through velors_core::json_nbt
                 // before queueing; bad NBT refuses the call.
                 let args = normalize_nbt_arg(args)?;
                 Ok(self.queue_action(plugin_id, call, &args))
@@ -10172,7 +10172,7 @@ impl PluginManager {
                 self.save_kv(idx);
                 Ok(json!({"ok": true}))
             }
-            // Plugin data boundary (horizon_core::json_nbt):
+            // Plugin data boundary (velors_core::json_nbt):
             // pure conversion, gated under `kv` like the rest
             // of the data surface. `value` is required so a
             // missing field cannot masquerade as NBT End;
@@ -12543,7 +12543,7 @@ impl PluginManager {
                 }
                 // Item actions carrying `nbt` get it
                 // validated/normalised through
-                // horizon_core::json_nbt before queueing
+                // velors_core::json_nbt before queueing
                 // (refused, never silently dropped).
                 let args = if matches!(call,
                     "inventory.set_item" | "world.drop_item")
@@ -12976,7 +12976,7 @@ pub fn parse_typed_args(
     let coord = |tok: &str, axis: &str, int: bool|
         -> Result<f64, String>
     {
-        // Upstream horizon_command::args owns the token parse
+        // Upstream velors_command::args owns the token parse
         // (Java number syntax, `~` relative to the sender);
         // the checked form keeps the three usage errors this
         // caller reports distinct. Relative needs a real
@@ -12993,8 +12993,8 @@ pub fn parse_typed_args(
         let base = sender_pos.get(axis)
             .and_then(|v| v.as_f64())
             .filter(|v| v.is_finite());
-        use horizon_command::args::BedrockCoordF64;
-        let value = match horizon_command::args::
+        use velors_command::args::BedrockCoordF64;
+        let value = match velors_command::args::
             bedrock_coord_f64_checked(tok, base)
         {
             BedrockCoordF64::Value(value) => value,
@@ -13072,7 +13072,7 @@ pub fn parse_typed_args(
             "int" => {
                 // Upstream bedrock_long (ArgType::Integer +
                 // Java long fallback); local parse::<i64> deleted.
-                let v = horizon_command::args::bedrock_long(&raw[i])
+                let v = velors_command::args::bedrock_long(&raw[i])
                     .ok_or_else(|| {
                         err(format!("{} must be an integer, got {:?}",
                                     name, raw[i]))
@@ -13084,11 +13084,11 @@ pub fn parse_typed_args(
                 // Upstream bedrock_double (Java number syntax,
                 // finite only); a non-finite spelling keeps
                 // its own error, junk is "must be a number".
-                let v = match horizon_command::args::
+                let v = match velors_command::args::
                     bedrock_double(&raw[i], f64::MIN, f64::MAX)
                 {
                     Some(v) => v,
-                    None if horizon_command::args::
+                    None if velors_command::args::
                         java_parse_double(&raw[i])
                         .is_some_and(|v| !v.is_finite()) =>
                     {
@@ -13107,7 +13107,7 @@ pub fn parse_typed_args(
             "bool" => {
                 // Upstream bedrock_bool_aliases (ArgType::Bool +
                 // plugin aliases); local alias match deleted.
-                let v = match horizon_command::args::
+                let v = match velors_command::args::
                     bedrock_bool_aliases(&raw[i])
                 {
                     Some(v) => v,
@@ -13153,7 +13153,7 @@ pub fn parse_typed_args(
                 i += 1;
                 // Upstream bedrock_enum: Bedrock enum tokens
                 // are case-insensitive, canonical spelling out.
-                match horizon_command::args::
+                match velors_command::args::
                     bedrock_enum(&choices, &v)
                 {
                     Some(canonical) => json!(canonical),
@@ -13288,9 +13288,9 @@ pub fn player_json(
     json!({
         "id": id, "name": name, "uuid": uuid, "op": op,
         "gamemode": gamemode, "dimension": dimension,
-        // Horizon vocab names alongside the Bedrock ids (additive;
+        // Velors vocab names alongside the Bedrock ids (additive;
         // existing numeric fields unchanged for current plugins).
-        "gamemode_name": horizon_core::game_mode::GameMode::from_id(gamemode)
+        "gamemode_name": velors_core::game_mode::GameMode::from_id(gamemode)
             .map(|mode| mode.name()),
         "dimension_key": dimension_key_from_bedrock(dimension).id(),
         "position": {"x": position.0, "y": position.1, "z": position.2},
@@ -15836,7 +15836,7 @@ entry = "main.py"
 
     #[test]
     fn json_nbt_data_host_calls_and_item_nbt_gate() {
-        // horizon_core::json_nbt wired into the plugin data
+        // velors_core::json_nbt wired into the plugin data
         // path: conversion host calls + `nbt` validation on
         // queued item actions. No cargo claim here; the
         // assertions pin the contract for the build lane.
@@ -16184,7 +16184,7 @@ entry = "main.py"
     }
 
     #[test]
-    fn lane7_horizon_vocab_direct() {
+    fn lane7_velors_vocab_direct() {
         use mod_api::{
             DependencyKind, DimensionKey, PackageKind, PackageRuntime,
             PropertyValue, Side,
@@ -16210,7 +16210,7 @@ entry = "main.py"
             permissions: vec![],
             capabilities: None,
         };
-        let pkg = manifest.to_horizon_package();
+        let pkg = manifest.to_velors_package();
         assert_eq!(pkg.id(), "demo");
         assert_eq!(pkg.version(), "1.2.3");
         assert_eq!(pkg.kind(), PackageKind::Code);
@@ -16232,10 +16232,10 @@ entry = "main.py"
         // Subprocess has no vocab runtime: honest None, not Native.
         let mut sub = manifest.clone();
         sub.runtime_kind = "subprocess".into();
-        assert_eq!(sub.to_horizon_package().runtime(), None);
+        assert_eq!(sub.to_velors_package().runtime(), None);
         sub.runtime_kind = "wasm".into();
         assert_eq!(
-            sub.to_horizon_package().runtime(),
+            sub.to_velors_package().runtime(),
             Some(PackageRuntime::Wasm)
         );
         // Dimension keys round-trip with Bedrock ids.
@@ -16249,8 +16249,8 @@ entry = "main.py"
         }
         assert_eq!(DimensionKey::NETHER.id(), "minecraft:the_nether");
         assert_eq!(
-            horizon_dimension_from_key(DimensionKey::END),
-            horizon_core::dimension::Dimension::End
+            velors_dimension_from_key(DimensionKey::END),
+            velors_core::dimension::Dimension::End
         );
         // Identifier validation/namespacing (upstream mod_api).
         assert_eq!(
@@ -16321,7 +16321,7 @@ entry = "main.py"
             assert_eq!(normalize_item_id(bad), None, "{:?}", bad);
         }
         // Dotted namespace/path spellings vanilla accepts stay
-        // accepted through the horizon-core identifier owner.
+        // accepted through the velors-core identifier owner.
         assert_eq!(normalize_item_id("my.mod:item.v2").as_deref(),
                    Some("my.mod:item.v2"));
         assert_eq!(item_json("stick", 2, 0)["item"],

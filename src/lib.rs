@@ -1,5 +1,5 @@
 //! velors 0.8.0 — Minecraft Bedrock 1.21.50
-//! (protocol 766) server in Rust: vendored Horizon gameplay/world
+//! (protocol 766) server in Rust: vendored Velors gameplay/world
 //! crates (under `crates/`, LGPL-3.0-or-later) adapted onto the
 //! velors Bedrock core. This is a candidate tree, not a velors
 //! release: it has not replaced velors 0.7.2, and nothing here is
@@ -7,7 +7,7 @@
 //! PROVENANCE.md for the honest copy/shim/rewrite audit).
 //!
 //! Naming, exactly as it stands: the Cargo package is
-//! `bedrock-horizon`, this library crate keeps its historical name
+//! `velors`, this library crate keeps its historical name
 //! `pocketrust` (tests and the Android `libpocketrust.so` loader
 //! depend on it — see Cargo.toml), and the user-visible name is
 //! still `velors` (config::SOFTWARE_NAME, banner, JNI strings).
@@ -16,32 +16,32 @@
 //! Provenance of what this crate exposes:
 //! - The `src/` modules below are velors core plus adapted/rewritten
 //!   Bedrock logic. No `src/*.rs` gameplay file is a verbatim
-//!   upstream Horizon copy; `horizon_adapter` is the hand-written
+//!   upstream Velors copy; `velors_adapter` is the hand-written
 //!   bridge between the two worlds.
-//! - `horizon_command`, `horizon_core`, `horizon_gameplay`,
-//!   `horizon_items` and `horizon_world` are vendored upstream
+//! - `velors_command`, `velors_core`, `velors_gameplay`,
+//!   `velors_items` and `velors_world` are vendored upstream
 //!   crates re-exported so tests/adapters can name them through
 //!   `pocketrust::…`. A re-export (or a root dependency) is a
 //!   compile-graph fact only: it is not proof a system is called
 //!   on the live tick/join path, behaves like vanilla, or works on
-//!   a phone. Every root Horizon dependency is named by live
+//!   a phone. Every root Velors dependency is named by live
 //!   `src/` code (non-comment lines in `src/*.rs`, excluding
 //!   lib.rs/main.rs — a naming fact, NOT a live-call or
 //!   vanilla-behaviour count; exact line counts drift as lanes
 //!   land and are pinned, where needed, in
-//!   tests/horizon_gameplay_items_wiring.rs, not here):
-//!   horizon_world and horizon_core across many files,
-//!   horizon_items in several, mod_api in plugins.rs and
+//!   tests/velors_gameplay_items_wiring.rs, not here):
+//!   velors_world and velors_core across many files,
+//!   velors_items in several, mod_api in plugins.rs and
 //!   crafting.rs (the `mod_api::Ingredient` boundary),
-//!   horizon_command in commands.rs only, horizon_client_lib in
+//!   velors_command in commands.rs only, velors_client_lib in
 //!   a few (not re-exported, below).
-//!   The bulk of the horizon_gameplay references (entities.rs,
+//!   The bulk of the velors_gameplay references (entities.rs,
 //!   villager.rs, plus the cat-spawner delegation in
-//!   mob_passive.rs) sit in `#[cfg(bedrock_horizon_gameplay)]`
+//!   mob_passive.rs) sit in `#[cfg(velors_gameplay)]`
 //!   sections (build.rs turns that cfg ON by default; opt-out
-//!   `BH_NO_HORIZON_GAMEPLAY=1`; see HORIZON_GAMEPLAY_ENABLED),
-//!   while gameplay.rs, player.rs (the `*_horizon` vehicle
-//!   methods), horizon_adapter.rs and two villager.rs fallback
+//!   `BH_NO_VELORS_GAMEPLAY=1`; see VELORS_GAMEPLAY_ENABLED),
+//!   while gameplay.rs, player.rs (the `*_velors` vehicle
+//!   methods), velors_adapter.rs and two villager.rs fallback
 //!   calls (`village_siege::is_village`,
 //!   `wandering_trader::find_first_poi`) name it ungated
 //!   (mob_hostile.rs names it in comments only). So "mostly
@@ -58,10 +58,10 @@
 //!   (adding such a `pub use` alone is a compile error, not
 //!   wiring). No `src/` file names them today.
 //! - `mod_api` is NOT upstream: it is the hand-written Bedrock shim
-//!   crate `horizon-mod-vocab`, depended on under Horizon's own
+//!   crate `velors-mod-vocab`, depended on under Velors's own
 //!   alias so vendored callers read unchanged. It contains
 //!   documented stubs and must never be counted as copied code.
-//! - `horizon_client_lib` is deliberately NOT re-exported here.
+//! - `velors_client_lib` is deliberately NOT re-exported here.
 //!   It is a root dependency because vendored gameplay needs it
 //!   and `src/` names it on 19 code lines (wave-2 audit,
 //!   2026-12-16; non-comment lines excl. lib.rs/main.rs, counts
@@ -70,12 +70,12 @@
 //!   behind its Bedrock boundary types), 2 cfg-gated in
 //!   entities.rs, 1 `Species` use in inventory::gameplay
 //!   (gameplay.rs), and 1 ungated `Species::Zombie` in player.rs
-//!   (`can_ride_cart_horizon`). It is a shim/mixed crate with
+//!   (`can_ride_cart_velors`). It is a shim/mixed crate with
 //!   stubs, not an upstream copy, and no external consumer needs
 //!   it through `pocketrust::…`.
 //!   Re-exporting it would present a stubbed shim as public
 //!   upstream surface. This decision is pinned by
-//!   tests/horizon_gameplay_items_wiring.rs (re-export count == 0);
+//!   tests/velors_gameplay_items_wiring.rs (re-export count == 0);
 //!   flip it only together with that pin and PROVENANCE.md.
 //!
 //! Module map notes: 35 mounts below — 34 `src/*.rs` file modules
@@ -98,13 +98,13 @@
 //!   only (bundle shipped + content pinned/mapped to
 //!   1.21.50 + the live pipeline deleted, not run beside it +
 //!   BDS 1.21.50 diff passed); until then the piecemeal
-//!   Horizon calls already in worldgen/density/features/
+//!   Velors calls already in worldgen/density/features/
 //!   structures/jigsaw/biome_params/dimensions are the route.
 //! - `live48/long_set.rs` was blocked on visibility (the
-//!   vendored `horizon_world::worldgen::long_set` module is
+//!   vendored `velors_world::worldgen::long_set` module is
 //!   private); lane group D cleared it at the owner with the
 //!   narrow re-export `long_set_iteration_order` in
-//!   `crates/horizon-world/src/worldgen.rs`, deleted the copied
+//!   `crates/velors-world/src/worldgen.rs`, deleted the copied
 //!   algorithm that had landed in `src/` in favour of delegation,
 //!   mounted the module in `live48/mod.rs`, and wired its caller
 //!   in source: `generator_structures::references` now reorders
@@ -172,34 +172,34 @@
 //! table/function pointers, modified-UTF-8 conversion) rather
 //! than relying on catching.
 
-/// Vendored upstream Horizon Brigadier command crate.
-pub use horizon_command;
-/// Vendored upstream Horizon core crate.
-pub use horizon_core;
-/// Vendored upstream Horizon gameplay crate; most of its
+/// Vendored upstream Velors Brigadier command crate.
+pub use velors_command;
+/// Vendored upstream Velors core crate.
+pub use velors_core;
+/// Vendored upstream Velors gameplay crate; most of its
 /// direct references in `src/` are cfg-gated (cfg ON by
 /// default via build.rs), some are ungated — re-export ≠ live
 /// behaviour (see crate docs).
-pub use horizon_gameplay;
-/// Vendored upstream Horizon items/enchant/mining/cooldown crate.
-pub use horizon_items;
-/// Vendored upstream Horizon world/generation crate.
-pub use horizon_world;
-/// Horizon's mod-API vocabulary — hand-written Bedrock shim crate
-/// `horizon-mod-vocab` (stubs included), under Horizon's own alias
+pub use velors_gameplay;
+/// Vendored upstream Velors items/enchant/mining/cooldown crate.
+pub use velors_items;
+/// Vendored upstream Velors world/generation crate.
+pub use velors_world;
+/// Velors's mod-API vocabulary — hand-written Bedrock shim crate
+/// `velors-mod-vocab` (stubs included), under Velors's own alias
 /// `mod_api`. Not an upstream copy.
 pub use mod_api;
-// NOTE: `horizon_client_lib` intentionally has no re-export here;
+// NOTE: `velors_client_lib` intentionally has no re-export here;
 // see the crate-level docs for the decision and its test pin.
 
-/// Whether the Horizon gameplay cfg was compiled in.
+/// Whether the Velors gameplay cfg was compiled in.
 ///
 /// Default ON: `build.rs` (wired via `build = "build.rs"` in
-/// Cargo.toml) emits `--cfg bedrock_horizon_gameplay` for every
+/// Cargo.toml) emits `--cfg velors_gameplay` for every
 /// build of this package — lib, bin, tests, Android cdylib — so
-/// the cfg-gated `horizon_gameplay` sections in entities.rs /
+/// the cfg-gated `velors_gameplay` sections in entities.rs /
 /// villager.rs are in the default build with no RUSTFLAGS.
-/// The only opt-out is `BH_NO_HORIZON_GAMEPLAY=1` at build time
+/// The only opt-out is `BH_NO_VELORS_GAMEPLAY=1` at build time
 /// (bisect/fallback comparison; then this is `false` and the
 /// Bedrock fallback adapters run instead).
 ///
@@ -207,7 +207,7 @@ pub use mod_api;
 /// compiled in, not that any given system is reached on the
 /// live tick/join path, behaves like vanilla, or works on a
 /// phone (see crate docs / PROVENANCE.md).
-pub const HORIZON_GAMEPLAY_ENABLED: bool = cfg!(bedrock_horizon_gameplay);
+pub const VELORS_GAMEPLAY_ENABLED: bool = cfg!(velors_gameplay);
 
 pub mod animations;
 pub mod biome_params;
@@ -229,17 +229,17 @@ pub mod density;
 pub mod dimensions;
 pub mod entities;
 pub mod features;
-/// Std-only IPC client for the Helix worldgen sidecar process
-/// (`tools/helix-sidecar/`, a separate Go binary built at install
-/// time; no Helix code is vendored into this crate). Wired into
+/// Std-only IPC client for the Bedrock worldgen sidecar process
+/// (`tools/bedrock-sidecar/`, a separate Go binary built at install
+/// time; no Bedrock code is vendored into this crate). Wired into
 /// chunk generation by `server` for `worldgenerator=bedrock`
-/// (Helix only): a missing, crashed or timed-out sidecar is
+/// (Bedrock only): a missing, crashed or timed-out sidecar is
 /// a clear error, never a silent java/local substitution.
-pub mod helix_sidecar;
-/// IPC client for the Helix entity sidecar (mob AI), selected by
+pub mod bedrock_sidecar;
+/// IPC client for the Bedrock entity sidecar (mob AI), selected by
 /// `mobai=bedrock` (default); see module docs for phase-1 scope.
-pub mod helix_entity;
-pub mod horizon_adapter;
+pub mod bedrock_entity;
+pub mod velors_adapter;
 pub mod inventory;
 pub mod jigsaw;
 pub mod live48;
@@ -558,7 +558,7 @@ pub mod console {
         ("say", "Broadcast a message as [Server]", "/say <message>"),
         ("version", "Show velors / Minecraft / protocol version", "/version"),
         ("reload", "Re-read server.properties and apply live", "/reload"),
-        ("noai", "Show/set the Horizon No AI switch", "/noai [on|off|status]"),
+        ("noai", "Show/set the Velors No AI switch", "/noai [on|off|status]"),
         ("stop", "Stop the server gracefully", "/stop"),
     ];
 
@@ -567,7 +567,7 @@ pub mod console {
     pub fn command_names() -> Vec<String> {
         let mut names: Vec<String> = CONSOLE_COMMANDS
             .iter()
-            .chain(crate::horizon_gameplay::dedicated::CONSOLE_ENTRIES.iter())
+            .chain(crate::velors_gameplay::dedicated::CONSOLE_ENTRIES.iter())
             .map(|(n, _, _)| n.to_string())
             .collect();
         names.push("?".to_string());
@@ -600,7 +600,7 @@ pub mod console {
     pub fn help_entries() -> Vec<(String, String, String)> {
         let mut out: Vec<(String, String, String)> = CONSOLE_COMMANDS
             .iter()
-            .chain(crate::horizon_gameplay::dedicated::CONSOLE_ENTRIES.iter())
+            .chain(crate::velors_gameplay::dedicated::CONSOLE_ENTRIES.iter())
             .map(|(n, d, u)| (n.to_string(), d.to_string(), u.to_string()))
             .collect();
         for def in crate::commands::COMMAND_DEFS {
@@ -619,7 +619,7 @@ pub mod console {
     pub fn render_help(arg: Option<&str>, color: bool) -> String {
         let entries = help_entries();
         if let Some(a) = arg.map(str::trim).filter(|a| !a.is_empty()) {
-            if let Some(page) = horizon_command::args::bedrock_usize(a) {
+            if let Some(page) = velors_command::args::bedrock_usize(a) {
                 return render_help_page(&entries, page.max(1), color);
             }
             let name = a.trim_start_matches('/');
@@ -723,9 +723,9 @@ pub mod console {
             let p = prefix.trim_start_matches('/');
             let slash = prefix.len() - p.len();
             // Upstream SharedSuggestionProvider matching via
-            // horizon_command::args (local starts_with filter deleted).
+            // velors_command::args (local starts_with filter deleted).
             let cands =
-                horizon_command::args::bedrock_suggest_words(&command_names(), p);
+                velors_command::args::bedrock_suggest_words(&command_names(), p);
             return (slash, cands);
         }
         let mut parts = upto[..word_start].split_whitespace();
@@ -767,7 +767,7 @@ pub mod console {
                                     .find(|(n, _)| n == e)
                                 {
                                     matched.extend(
-                                        horizon_command::args::bedrock_suggest_enum(
+                                        velors_command::args::bedrock_suggest_enum(
                                             values, prefix,
                                         ),
                                     );
@@ -778,7 +778,7 @@ pub mod console {
                 }
             }
         }
-        matched.extend(horizon_command::args::bedrock_suggest_words(
+        matched.extend(velors_command::args::bedrock_suggest_words(
             &pool, prefix,
         ));
         matched.sort();
@@ -1159,19 +1159,19 @@ pub mod console {
             n += 1;
         };
         let data = std::fs::read(path).ok()?;
-        // Horizon no_follow: the archive name was just found
+        // Velors no_follow: the archive name was just found
         // free, so create_new + no-follow refuses a link (or
         // file) planted there meanwhile instead of truncating
         // through it; clearing latest.log replaces a link at
         // its name rather than emptying what it points at.
         let mut options = std::fs::OpenOptions::new();
         options.write(true).create_new(true);
-        let out = horizon_core::no_follow::open(&options, &archive).ok()?;
+        let out = velors_core::no_follow::open(&options, &archive).ok()?;
         let mut enc = flate2::write::GzEncoder::new(out, flate2::Compression::best());
         use std::io::Write;
         enc.write_all(&data).ok()?;
         enc.finish().ok()?;
-        horizon_core::no_follow::write(path, b"", false).ok()?;
+        velors_core::no_follow::write(path, b"", false).ok()?;
         Some(archive)
     }
 
@@ -1464,7 +1464,7 @@ struct WarmedCatalogs {
     items: usize,
     creative_entries: usize,
     recipes: usize,
-    horizon_recipes: usize,
+    velors_recipes: usize,
     item_catalog_entries: usize,
 }
 
@@ -1478,8 +1478,8 @@ struct WarmedCatalogs {
 /// JNI entry in this file reached `start_server` with no warm
 /// step, so the APK built these catalogs lazily on first
 /// join). Same catalogs, same order as desktop: registry,
-/// creative catalog + its first-index, Horizon item catalog +
-/// its audit, recipes + Horizon recipes + their id index.
+/// creative catalog + its first-index, Velors item catalog +
+/// its audit, recipes + Velors recipes + their id index.
 /// Read-only and idempotent: each getter is `get_or_init` on
 /// a shared `OnceLock`, so a second call (restart in the same
 /// process, or a future warm inside `start_server` itself)
@@ -1501,7 +1501,7 @@ fn warm_startup_catalogs() -> WarmedCatalogs {
     let started = std::time::Instant::now();
     let reg = crate::registry::registry();
     let creative = crate::inventory::creative_catalog();
-    // Horizon item catalog + its audit share one OnceLock build;
+    // Velors item catalog + its audit share one OnceLock build;
     // calling both warms it and yields the measured entry count.
     let item_catalog = crate::inventory::items::item_catalog();
     let item_catalog_audit =
@@ -1515,30 +1515,30 @@ fn warm_startup_catalogs() -> WarmedCatalogs {
     // and gameplay's creative-rank lookup hits it on join.
     let _ = crate::inventory::creative_catalog_index("");
     let recipes = crate::crafting::recipes();
-    let horizon_recipes = crate::crafting::horizon_recipes();
-    // Same for the Horizon-recipe id index OnceLock.
-    let _ = crate::crafting::horizon_recipe_by_id("");
+    let velors_recipes = crate::crafting::velors_recipes();
+    // Same for the Velors-recipe id index OnceLock.
+    let _ = crate::crafting::velors_recipe_by_id("");
     let warmed = WarmedCatalogs {
         blocks: reg.blocks.len(),
         block_states: reg.state_count,
         items: reg.items.len(),
         creative_entries: creative.len(),
         recipes: recipes.len(),
-        horizon_recipes: horizon_recipes.len(),
+        velors_recipes: velors_recipes.len(),
         item_catalog_entries: item_catalog_audit.entries,
     };
     // Measured line via the existing log path (console::log
     // through log_line: desktop sink, Android plain mirror and
     // file log all see it; classify() keeps it at INFO).
     log_line(format!(
-        "Catalogs warmed in {}ms: {} blocks, {} block states, {} items, {} creative entries, {} recipes ({} Horizon), {} item-catalog entries; first join pays no catalog build",
+        "Catalogs warmed in {}ms: {} blocks, {} block states, {} items, {} creative entries, {} recipes ({} Velors), {} item-catalog entries; first join pays no catalog build",
         started.elapsed().as_millis(),
         warmed.blocks,
         warmed.block_states,
         warmed.items,
         warmed.creative_entries,
         warmed.recipes,
-        warmed.horizon_recipes,
+        warmed.velors_recipes,
         warmed.item_catalog_entries,
     ));
     warmed
@@ -1561,7 +1561,7 @@ mod warm_startup_catalogs_tests {
         assert!(first.items > 0);
         assert!(first.creative_entries > 0);
         assert!(first.recipes > 0);
-        assert!(first.horizon_recipes > 0);
+        assert!(first.velors_recipes > 0);
         assert!(first.item_catalog_entries > 0);
         assert_eq!(
             first.item_catalog_entries,
@@ -1855,7 +1855,7 @@ mod jni_android {
                 crate::server::set_log_file(Some(logs.join("latest.log")));
             }
             // Warm the OnceLock catalogs (registry, creative,
-            // recipes, Horizon item catalog) now that console +
+            // recipes, Velors item catalog) now that console +
             // file log are configured (so the measured warm
             // line lands in both) and before start_server
             // spawns the tick/join paths: the Android first
@@ -1911,13 +1911,13 @@ mod jni_android {
                 Some(h) => {
                     h.shutdown();
                     // Mirror desktop shutdown (src/main.rs): give
-                    // in-flight Horizon cache-snapshot writes
-                    // (horizon_core::background_writes) a bounded
+                    // in-flight Velors cache-snapshot writes
+                    // (velors_core::background_writes) a bounded
                     // chance to land before reporting stopped, so
                     // the next start finds them instead of
                     // re-parsing; a stuck write cannot hang Stop.
                     if let Some(left) =
-                        crate::horizon_core::background_writes::wait_idle_or_report(
+                        crate::velors_core::background_writes::wait_idle_or_report(
                             std::time::Duration::from_secs(10),
                         )
                     {
@@ -1932,12 +1932,12 @@ mod jni_android {
                     // No handle does not mean no writes: a failed
                     // start, or an earlier Stop that gave up at its
                     // limit, can leave counted cache writes
-                    // (horizon_core::background_writes) in flight,
+                    // (velors_core::background_writes) in flight,
                     // and this process stays alive for the next
                     // start. Drain them (bounded) before reporting
                     // not running, mirroring the Some branch.
                     if let Some(left) =
-                        crate::horizon_core::background_writes::wait_idle_or_report(
+                        crate::velors_core::background_writes::wait_idle_or_report(
                             std::time::Duration::from_secs(10),
                         )
                     {
@@ -2063,13 +2063,13 @@ pub use jni_stubs::*;
 //
 // These pin only what lib.rs itself claims: exactly six crate
 // re-exports (five vendored upstream + the mod_api shim), no
-// horizon_client_lib re-export, and the 35 mounts (34 file
+// velors_client_lib re-export, and the 35 mounts (34 file
 // modules + the live48 directory module)
 // with gameplay/items/persistence intentionally NOT top-level.
 // They do not prove any system is live or vanilla; direct-ref
 // counts in other src/ files are documented in the crate docs
 // and pinned (where still current) by
-// tests/horizon_gameplay_items_wiring.rs. Needles are built with
+// tests/velors_gameplay_items_wiring.rs. Needles are built with
 // format! so this test's own source cannot inflate the counts.
 // ---------------------------------------------------------------------------
 #[cfg(all(test, feature = "core-tests"))]
@@ -2077,7 +2077,7 @@ mod reexport_audit_tests {
     // Compile-level proof the six re-exports resolve through crate::.
     #[allow(unused_imports)]
     use crate::{
-        horizon_command, horizon_core, horizon_gameplay, horizon_items, horizon_world, mod_api,
+        velors_command, velors_core, velors_gameplay, velors_items, velors_world, mod_api,
     };
 
     const LIB: &str = include_str!("lib.rs");
@@ -2092,11 +2092,11 @@ mod reexport_audit_tests {
     #[test]
     fn exactly_six_crate_reexports_and_no_client_lib() {
         for name in [
-            "horizon_command",
-            "horizon_core",
-            "horizon_gameplay",
-            "horizon_items",
-            "horizon_world",
+            "velors_command",
+            "velors_core",
+            "velors_gameplay",
+            "velors_items",
+            "velors_world",
             "mod_api",
         ] {
             assert_eq!(
@@ -2106,9 +2106,9 @@ mod reexport_audit_tests {
             );
         }
         assert_eq!(
-            count_code(&format!("pub use {};", "horizon_client_lib")),
+            count_code(&format!("pub use {};", "velors_client_lib")),
             0,
-            "src/lib.rs must not re-export the horizon_client_lib shim; \
+            "src/lib.rs must not re-export the velors_client_lib shim; \
              flip only with the wiring pin and PROVENANCE.md"
         );
     }
@@ -2119,7 +2119,7 @@ mod reexport_audit_tests {
             "animations", "biome_params", "block_tick", "bundle_fetch", "codec", "commands",
             "config",
             "containers", "crafting", "density", "dimensions", "entities", "features",
-            "helix_sidecar", "horizon_adapter", "inventory", "jigsaw", "live48", "mob_ai",
+            "bedrock_sidecar", "velors_adapter", "inventory", "jigsaw", "live48", "mob_ai",
             "mob_hostile", "mob_passive", "multiprotocol",
             "packets", "perf", "player", "plugins", "raknet", "redstone", "registry", "server",
             "structures", "terrain_splines", "vanilla_noise", "villager", "worldgen",
@@ -2217,16 +2217,16 @@ mod reexport_audit_tests {
     }
 
     #[test]
-    fn horizon_gameplay_flag_const_matches_cfg() {
+    fn velors_gameplay_flag_const_matches_cfg() {
         // Pins the public const to the cfg build.rs controls
-        // (default ON; BH_NO_HORIZON_GAMEPLAY=1 opts out). This
+        // (default ON; BH_NO_VELORS_GAMEPLAY=1 opts out). This
         // deliberately does not assert `true`: an intentional
         // opt-out build must still pass its own tests. The
         // default-on behaviour itself is pinned against build.rs
-        // by tests/horizon_gameplay_items_wiring.rs.
+        // by tests/velors_gameplay_items_wiring.rs.
         assert_eq!(
-            crate::HORIZON_GAMEPLAY_ENABLED,
-            cfg!(bedrock_horizon_gameplay)
+            crate::VELORS_GAMEPLAY_ENABLED,
+            cfg!(velors_gameplay)
         );
     }
 }

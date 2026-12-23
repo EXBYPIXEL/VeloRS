@@ -1,5 +1,5 @@
-//! Bedrock Horizon desktop binary:
-//! `bedrock-horizon [port] [--port <n>] [--data-dir <path>]`
+//! velors desktop binary:
+//! `velors [port] [--port <n>] [--data-dir <path>]`
 //! (default port 19132; `--help` / `--version` print and exit
 //! before any config/world is touched, `--nogui` is accepted as a
 //! no-op for hosting panels that always pass it). Unknown flags
@@ -33,8 +33,8 @@
 //!
 //! Startup catalogs: after config is loaded/consumed and before
 //! `start_server`, main warms the named `OnceLock` catalogs
-//! (registry, creative catalog + index, recipes + Horizon
-//! recipes + index, the Horizon item catalog via
+//! (registry, creative catalog + index, recipes + Velors
+//! recipes + index, the Velors item catalog via
 //! `inventory::items::item_catalog()` + its audit per
 //! docs/ITEM_CATALOG_LOAD_SPEC.md §4, the registry's
 //! biome-definition / actor-identifier NBT blobs the pre-spawn
@@ -85,15 +85,15 @@ use std::sync::Arc;
 /// Operator-visible software name for this binary. Deliberately
 /// not `config::SOFTWARE_NAME` (still "velors", the velors core
 /// this tree is built on): Cargo.toml's package description is
-/// "Bedrock Horizon — …", and startup/`version` must match the
+/// "velors — …", and startup/`version` must match the
 /// binary the operator actually launched.
 const SOFTWARE_DISPLAY_NAME: &str = "velors";
 
 fn usage() -> String {
     format!(
         "{name} {ver} — Minecraft Bedrock {mc} (Protocol {proto}, RakNet {rak})\n\
-         Usage: bedrock-horizon [port] [--port <n>] [--data-dir <path>] [--nogui]\n\
-         \x20      bedrock-horizon --help | --version\n\
+         Usage: velors [port] [--port <n>] [--data-dir <path>] [--nogui]\n\
+         \x20      velors --help | --version\n\
          Default port 19132. Configuration lives in server.properties\
          \x20in the data directory (see the startup log for where that is).\
          \x20Console commands once running: help, plugins, list, say,\
@@ -241,7 +241,7 @@ fn cli_action(args: &[String]) -> CliAction {
                 }
                 port_seen = true;
             }
-            // Legacy bare numeric port (`bedrock-horizon 19133`).
+            // Legacy bare numeric port (`velors 19133`).
             // A second one was silently ignored by parse_cli
             // (`19132 19133` bound 19132); reject the ambiguity.
             _ if arg.parse::<u16>().is_ok() => {
@@ -343,11 +343,11 @@ fn execute(line: &str, handle: &ServerHandle, config: &Config) -> bool {
     let Some((cmd, args)) = parse_console_line(line) else {
         return true; // empty line ignored silently (vanilla/Pumpkin)
     };
-    // Dedicated profiler words (horizon-report/horizon-trace) are
+    // Dedicated profiler words (velors-report/velors-trace) are
     // console-owned: dedicated::execute_console_command returns
     // None for every other word, which falls through untouched.
     if let Some(reply) =
-        pocketrust::horizon_gameplay::dedicated::execute_console_command(&cmd, args)
+        pocketrust::velors_gameplay::dedicated::execute_console_command(&cmd, args)
     {
         console::reply(reply);
         return true;
@@ -473,13 +473,13 @@ fn execute(line: &str, handle: &ServerHandle, config: &Config) -> bool {
             console::reply(summary);
             true
         }
-        // Horizon No AI switch (horizon-core no_ai): bare/status reports it,
-        // on/off persist horizon-extras.txt in the data directory. There is
-        // no AI surface in velors yet for it to gate (Horizon's gate/check
-        // bodies are cfg(test) parity in horizon-core); any future AI
+        // Velors No AI switch (velors-core no_ai): bare/status reports it,
+        // on/off persist velors-extras.txt in the data directory. There is
+        // no AI surface in velors yet for it to gate (Velors's gate/check
+        // bodies are cfg(test) parity in velors-core); any future AI
         // surface must re-expose a fail-closed entry check over the switch.
         "noai" => {
-            console::reply(horizon_core::no_ai::command(&config.data_dir, args));
+            console::reply(velors_core::no_ai::command(&config.data_dir, args));
             true
         }
         "plugins" | "pl" => {
@@ -588,13 +588,13 @@ fn execute(line: &str, handle: &ServerHandle, config: &Config) -> bool {
 // ---------------------------------------------------------------------------
 
 #[cfg(unix)]
-struct HorizonCompleter {
+struct VelorsCompleter {
     names: Vec<String>,
     plugin_ids: Vec<String>,
 }
 
 #[cfg(unix)]
-impl rustyline::completion::Completer for HorizonCompleter {
+impl rustyline::completion::Completer for VelorsCompleter {
     type Candidate = rustyline::completion::Pair;
 
     fn complete(
@@ -640,7 +640,7 @@ impl rustyline::completion::Completer for HorizonCompleter {
 }
 
 #[cfg(unix)]
-impl rustyline::hint::Hinter for HorizonCompleter {
+impl rustyline::hint::Hinter for VelorsCompleter {
     type Hint = String;
 
     fn hint(&self, line: &str, pos: usize, _ctx: &rustyline::Context<'_>) -> Option<String> {
@@ -660,7 +660,7 @@ impl rustyline::hint::Hinter for HorizonCompleter {
 }
 
 #[cfg(unix)]
-impl rustyline::highlight::Highlighter for HorizonCompleter {
+impl rustyline::highlight::Highlighter for VelorsCompleter {
     fn highlight<'l>(&self, line: &'l str, _pos: usize) -> Cow<'l, str> {
         if !console::color_stdout() {
             return Cow::Borrowed(line);
@@ -682,9 +682,9 @@ impl rustyline::highlight::Highlighter for HorizonCompleter {
 }
 
 #[cfg(unix)]
-impl rustyline::validate::Validator for HorizonCompleter {}
+impl rustyline::validate::Validator for VelorsCompleter {}
 #[cfg(unix)]
-impl rustyline::Helper for HorizonCompleter {}
+impl rustyline::Helper for VelorsCompleter {}
 
 fn park_forever() -> ! {
     loop {
@@ -725,7 +725,7 @@ fn request_shutdown(tx: &ShutdownTx, reason: &'static str) {
 /// a second one while saving forces immediate exit.
 fn spawn_signal_watcher(tx: ShutdownTx) {
     let spawned = std::thread::Builder::new()
-        .name("bedrock-horizon-signals".to_string())
+        .name("velors-signals".to_string())
         .spawn(move || {
             let runtime = match tokio::runtime::Builder::new_current_thread()
                 .enable_all()
@@ -1053,7 +1053,7 @@ fn run_rustyline_console(handle: &ServerHandle, config: &Config) -> bool {
         .edit_mode(rustyline::EditMode::Emacs)
         .auto_add_history(true)
         .build();
-    let mut rl = match rustyline::Editor::<HorizonCompleter, rustyline::history::DefaultHistory>::with_config(rl_config) {
+    let mut rl = match rustyline::Editor::<VelorsCompleter, rustyline::history::DefaultHistory>::with_config(rl_config) {
         Ok(rl) => rl,
         Err(e) => {
             console::log(Level::Error, format!("rustyline init failed: {}", e));
@@ -1065,7 +1065,7 @@ fn run_rustyline_console(handle: &ServerHandle, config: &Config) -> bool {
     // the first prompt if the tick is wedged; signals still work.
     let plugin_ids =
         plugin_ids_from_list(&handle.plugins_command(vec!["list".to_string()]));
-    rl.set_helper(Some(HorizonCompleter {
+    rl.set_helper(Some(VelorsCompleter {
         names: console::command_names(),
         plugin_ids,
     }));
@@ -1092,7 +1092,7 @@ fn run_rustyline_console(handle: &ServerHandle, config: &Config) -> bool {
     // panels/systemd start the binary from arbitrary directories,
     // and `.velors_history` in cwd was both lost and polluting.
     let _ = std::fs::create_dir_all(&config.data_dir);
-    let history_path = config.data_dir.join(".bedrock-horizon_history");
+    let history_path = config.data_dir.join(".velors_history");
     let _ = rl.load_history(&history_path);
     let mut stopped = false;
     loop {
@@ -1143,9 +1143,9 @@ struct WarmedCatalogs {
     items: usize,
     creative_entries: usize,
     recipes: usize,
-    horizon_recipes: usize,
+    velors_recipes: usize,
     /// Measured `item_catalog_audit().entries` for the warmed
-    /// Horizon item catalog (never a hand-typed count).
+    /// Velors item catalog (never a hand-typed count).
     item_catalog_entries: usize,
     /// packets.rs caches the heavy-packet join sends, measured
     /// from the warmed caches themselves.
@@ -1166,8 +1166,8 @@ struct WarmedCatalogs {
 /// not also pay catalog/packet construction. Read-only and
 /// idempotent: each getter is `get_or_init`, so a second call
 /// returns the same allocations and counts. Warmed: registry,
-/// creative catalog + its first-index, recipes + Horizon
-/// recipes + their id index, the Horizon item catalog
+/// creative catalog + its first-index, recipes + Velors
+/// recipes + their id index, the Velors item catalog
 /// (`inventory::items::item_catalog()` + audit;
 /// docs/ITEM_CATALOG_LOAD_SPEC.md §4), the packets.rs
 /// creative-items / CreativeContent / CraftingData caches +
@@ -1189,7 +1189,7 @@ struct WarmedCatalogs {
 fn warm_startup_catalogs() -> WarmedCatalogs {
     let reg = pocketrust::registry::registry();
     let creative = pocketrust::inventory::creative_catalog();
-    // Horizon item catalog + its audit share one OnceLock build;
+    // Velors item catalog + its audit share one OnceLock build;
     // calling both warms it and yields the measured entry count.
     let item_catalog = pocketrust::inventory::items::item_catalog();
     let item_catalog_audit =
@@ -1203,9 +1203,9 @@ fn warm_startup_catalogs() -> WarmedCatalogs {
     // and gameplay's creative-rank lookup hits it on join.
     let _ = pocketrust::inventory::creative_catalog_index("");
     let recipes = pocketrust::crafting::recipes();
-    let horizon_recipes = pocketrust::crafting::horizon_recipes();
-    // Same for the Horizon-recipe id index OnceLock.
-    let _ = pocketrust::crafting::horizon_recipe_by_id("");
+    let velors_recipes = pocketrust::crafting::velors_recipes();
+    // Same for the Velors-recipe id index OnceLock.
+    let _ = pocketrust::crafting::velors_recipe_by_id("");
     // Packet caches the heavy-packet join sequence sends
     // (server.rs: CreativeContent, then CraftingData): without
     // these the first join still built both packets (and the
@@ -1234,7 +1234,7 @@ fn warm_startup_catalogs() -> WarmedCatalogs {
         items: reg.items.len(),
         creative_entries: creative.len(),
         recipes: recipes.len(),
-        horizon_recipes: horizon_recipes.len(),
+        velors_recipes: velors_recipes.len(),
         item_catalog_entries: item_catalog_audit.entries,
         creative_packet_bytes,
         crafting_encoded,
@@ -1248,8 +1248,8 @@ fn warm_startup_catalogs() -> WarmedCatalogs {
 // fresh `server.properties` (or one with no generator key
 // yet) and an interactive stdin, the console asks exactly
 // `config::WORLDGENERATOR_PROMPT` and nothing else before
-// the banner/logs. `bedrock` = Helix Go world generation
-// (the default), `java` = the Horizon Rust generation
+// the banner/logs. `bedrock` = Bedrock Go world generation
+// (the default), `java` = the Velors Rust generation
 // (faster). The same line is the settings comment config.rs
 // renders for the `worldgenerator` key, and the one saved
 // with the choice when this prompt appends the key itself.
@@ -1485,9 +1485,9 @@ fn save_worldgenerator_choice(
                     // Keep the legacy key in agreement so the
                     // two spellings can never disagree.
                     let legacy = if choice == "bedrock" {
-                        "helix-go"
+                        "bedrock-go"
                     } else {
-                        "horizon-rust"
+                        "velors-rust"
                     };
                     out.push_str(&format!("generation-engine={}\n", legacy));
                 } else {
@@ -1525,7 +1525,7 @@ fn main() {
         Ok(argv) => argv,
         Err(_) => {
             eprintln!(
-                "bedrock-horizon: arguments must be valid UTF-8\n\n{}",
+                "velors: arguments must be valid UTF-8\n\n{}",
                 usage()
             );
             std::process::exit(2);
@@ -1549,7 +1549,7 @@ fn main() {
             return;
         }
         CliAction::Invalid(why) => {
-            eprintln!("bedrock-horizon: {}\n\n{}", why, usage());
+            eprintln!("velors: {}\n\n{}", why, usage());
             std::process::exit(2);
         }
     }
@@ -1617,7 +1617,7 @@ fn main() {
     // Branding above the first log line, gold like the startup
     // palette (Pumpkin itself has no banner). The banner art is
     // console::banner()'s (lib.rs); the lines below name this
-    // binary, Bedrock Horizon. Through console::reply, not println,
+    // binary, velors. Through console::reply, not println,
     // so it takes the same sink as every other console line
     // (desktop + plain buffer mirror; still not the file log).
     console::reply(paint(NamedColor::Gold, console::banner().trim_end()));
@@ -1703,7 +1703,7 @@ fn main() {
             ),
             paint(NamedColor::DarkBlue, &warmed.creative_entries.to_string()),
             paint(NamedColor::DarkBlue, &warmed.recipes.to_string()),
-            paint(NamedColor::DarkBlue, &warmed.horizon_recipes.to_string()),
+            paint(NamedColor::DarkBlue, &warmed.velors_recipes.to_string()),
             paint(
                 NamedColor::DarkBlue,
                 &warmed.crafting_encoded.to_string()
@@ -1741,13 +1741,13 @@ fn main() {
             // lock; it is released when this process exits, and the
             // leftover lock file is reused by the next start.
             // A half-started server may also have spawned counted
-            // background cache writes (horizon_core::
-            // background_writes, e.g. via the Horizon attach on the
+            // background cache writes (velors_core::
+            // background_writes, e.g. via the Velors attach on the
             // tick thread); exiting now would abandon them
             // mid-write. Give them the same bounded chance to land
             // as the graceful shutdown path below.
             if let Some(left) =
-                horizon_core::background_writes::wait_idle_or_report(
+                velors_core::background_writes::wait_idle_or_report(
                     std::time::Duration::from_secs(10),
                 )
             {
@@ -1825,7 +1825,7 @@ fn main() {
         let console_handle = handle.clone();
         let console_config = config.clone();
         if let Err(e) = std::thread::Builder::new()
-            .name("bedrock-horizon-console".to_string())
+            .name("velors-console".to_string())
             .spawn(move || run_console(console_handle, &console_config, shutdown_tx))
         {
             console::log(
@@ -1908,9 +1908,9 @@ fn main() {
         );
         std::thread::sleep(std::time::Duration::from_millis(300));
     }
-    // Background cache-snapshot writes (horizon-items block facts,
-    // horizon-world worldgen block tables) are counted by
-    // horizon_core::background_writes; give them a bounded chance to land
+    // Background cache-snapshot writes (velors-items block facts,
+    // velors-world worldgen block tables) are counted by
+    // velors_core::background_writes; give them a bounded chance to land
     // before exit so the next start finds the snapshot instead of
     // re-parsing, without letting a stuck write hang shutdown.
     // The drain runs on its own thread with a hard recv bound:
@@ -1923,7 +1923,7 @@ fn main() {
         .name("velors-shutdown-drain".to_string())
         .spawn(move || {
             let left =
-                horizon_core::background_writes::wait_idle_or_report(
+                velors_core::background_writes::wait_idle_or_report(
                     std::time::Duration::from_secs(10),
                 );
             let _ = drain_tx.send(left);
@@ -1969,7 +1969,7 @@ mod tests {
 
     fn temp_manifest(tag: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!(
-            "bedrock-horizon-main-test-{}-{}",
+            "velors-main-test-{}-{}",
             std::process::id(),
             tag
         ));
@@ -2023,12 +2023,12 @@ mod tests {
         assert_eq!(parse_worldgenerator_answer("  \n"), Some("bedrock"));
         assert_eq!(parse_worldgenerator_answer("bedrock"), Some("bedrock"));
         assert_eq!(parse_worldgenerator_answer(" Java "), Some("java"));
-        assert_eq!(parse_worldgenerator_answer("horizon"), None);
+        assert_eq!(parse_worldgenerator_answer("velors"), None);
         // Already-chosen installs are never re-asked; a
         // commented-out key is not a choice.
         assert!(properties_has_generator_choice("worldgenerator=java\n"));
         assert!(properties_has_generator_choice(
-            "generation-engine=horizon-rust\n"
+            "generation-engine=velors-rust\n"
         ));
         assert!(!properties_has_generator_choice(
             "#worldgenerator=java\nserver-port=19132\n"
@@ -2044,10 +2044,10 @@ mod tests {
             "world_generator=java\n"
         ));
         assert!(properties_has_generator_choice(
-            "generation_engine=horizon-rust\n"
+            "generation_engine=velors-rust\n"
         ));
         assert!(properties_has_generator_choice(
-            "worldgenerator=helix-go\n"
+            "worldgenerator=bedrock-go\n"
         ));
         // Empty/invalid/malformed is no choice: still ask.
         assert!(!properties_has_generator_choice("worldgenerator=\n"));
@@ -2103,7 +2103,7 @@ mod tests {
             ("POCKETRUST_WORLDGENERATOR", "java"),
         ]));
         assert!(env(&[
-            ("VELORS_GENERATION_ENGINE", "horizon-rust"),
+            ("VELORS_GENERATION_ENGINE", "velors-rust"),
             ("VELORS_WORLDGENERATOR", "banana"),
         ]));
     }
@@ -2220,7 +2220,7 @@ mod tests {
             cli_action(&v(&["--data-dir=/srv/my dir"])),
             CliAction::Run
         );
-        assert!(usage().contains("bedrock-horizon"));
+        assert!(usage().contains("velors"));
         assert!(usage().contains(SOFTWARE_DISPLAY_NAME));
     }
 
@@ -2411,8 +2411,8 @@ mod tests {
         assert_eq!(first, second);
         assert!(first.blocks > 0 && first.block_states > 0 && first.items > 0);
         assert!(first.creative_entries > 0);
-        assert!(first.recipes > 0 && first.horizon_recipes > 0);
-        // Horizon item catalog: measured audit count, matching
+        assert!(first.recipes > 0 && first.velors_recipes > 0);
+        // Velors item catalog: measured audit count, matching
         // the warmed catalog's own entry map (no typed count).
         assert!(first.item_catalog_entries > 0);
         assert_eq!(
@@ -2434,9 +2434,9 @@ mod tests {
             (first.crafting_encoded, first.crafting_skipped),
             pocketrust::packets::crafting_data_stats()
         );
-        // Horizon recipes are parallel to Bedrock recipes
+        // Velors recipes are parallel to Bedrock recipes
         // (crafting.rs: same index = same recipe).
-        assert_eq!(first.recipes, first.horizon_recipes);
+        assert_eq!(first.recipes, first.velors_recipes);
         assert!(std::ptr::eq(
             pocketrust::registry::registry(),
             pocketrust::registry::registry()

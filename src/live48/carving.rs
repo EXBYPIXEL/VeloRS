@@ -1,19 +1,19 @@
 //! live48 lane `carving`: Bedrock boundary over the vendored
-//! Horizon `worldgen::carving::apply_carving_mask`
-//! (`crates/horizon-world/src/worldgen/carving.rs:69`, shared
+//! Velors `worldgen::carving::apply_carving_mask`
+//! (`crates/velors-world/src/worldgen/carving.rs:69`, shared
 //! form `:87`). LIVE (grep 2026-12-16): declared in
 //! `src/live48/mod.rs`; production caller
 //! `Gen::underground_features_uncached` in `src/worldgen.rs`
 //! (reached via `chunk_overlay` -> `underground_features`)
 //! calls `apply_mask_bedrock` under the
 //! `options.caves` gate with the mask from
-//! `live48::cave::horizon_carving_mask`, the snapshot
+//! `live48::cave::velors_carving_mask`, the snapshot
 //! `CarvingHostAdapter`, the per-`Gen` `carving_shared`
 //! slot, `surface_material_rule()` and `WalkQueries`; the local
 //! `carve!` stamp + simplified repair are deleted, and
 //! `outcome.carved` / `fluid_updates` / `writes` feed the
 //! overlay, aquifer fluid queue and `Gen::put` there.
-//! Nothing in this file reimplements Horizon's walk: packed
+//! Nothing in this file reimplements Velors's walk: packed
 //! column order, top-to-bottom intervals, the real
 //! uncarvable tag via `CarvingBlocks`, `found_surface`
 //! (grass/mycelium) tracking even when the aquifer returns
@@ -21,7 +21,7 @@
 //! `0.0`, fluid postprocessing marks, and exposed-dirt
 //! repair through the full top-material surface rule
 //! (submerged variant included, edge columns immediate,
-//! interior repairs deferred) are Horizon's own code
+//! interior repairs deferred) are Velors's own code
 //! running on a synthetic `TerrainChunk` seeded from
 //! Bedrock terrain names.
 //!
@@ -32,7 +32,7 @@
 //!   sorted extra terrain names found while seeding. The
 //!   fixed prefix keeps rule/band state ids stable across
 //!   chunks, so `apply_mask_shared` reuses one compiled
-//!   rule exactly as Horizon's generator reuses `shared`:
+//!   rule exactly as Velors's generator reuses `shared`:
 //!   `apply_mask_bedrock` takes the caller's dedicated
 //!   per-`Gen` `carving_shared` slot (never
 //!   `Gen::surface_shared`, whose sentinel ids differ) and
@@ -48,7 +48,7 @@
 //!   production form is the shared path above).
 //! - `worldgen::surface_material_rule` returns SENTINEL
 //!   `BlockStateId`s indexing
-//!   `live48::material_stage::BLOCK_NAMES`, and Horizon's
+//!   `live48::material_stage::BLOCK_NAMES`, and Velors's
 //!   `MaterialSurface::band` likewise returns clay-band
 //!   sentinels `0..=6`. This file remaps every
 //!   `MaterialRule::Block` / `OreVein` id through
@@ -56,7 +56,7 @@
 //!   caller's `MaterialSurfaceQueries` to remap `band()`
 //!   the same way. `biome()`/`biome_id()` are answered
 //!   from the host's precomputed biomes (the aquifer
-//!   adapter holds the host mutably during the Horizon
+//!   adapter holds the host mutably during the Velors
 //!   call): exact-y (`CarvingHost::biome`) at potential
 //!   repair cells, per-column surface
 //!   (`CarvingHost::column_biome`) elsewhere, and an
@@ -64,7 +64,7 @@
 //!   wrapping into a wrong column of this chunk.
 //!   `possible_biomes`/`possible_biome_ids` are NOT
 //!   delegated: the caller's set is surface-only, and
-//!   Horizon's compile-time folding on it could fold a
+//!   Velors's compile-time folding on it could fold a
 //!   cave-biome condition to a constant before the
 //!   exact-y answer is ever read. (The production
 //!   `CarvingHostAdapter` in `worldgen.rs` honours this:
@@ -80,7 +80,7 @@
 //!   repair gradient reads) up to the higher of the column
 //!   top, the column's highest mask cell, and the top
 //!   water block (`SEA_LEVEL - 1`) for submerged columns.
-//!   Seeding only the mask cells would corrupt Horizon's
+//!   Seeding only the mask cells would corrupt Velors's
 //!   repair: `top_material_cell` reads `WorldSurfaceWg`
 //!   heightmap gradients from the chunk, and a carved
 //!   surface must descend onto the real block below, not
@@ -91,29 +91,29 @@
 //!   chunk volume (bounded by 256 x 384 name lookups);
 //!   join-time before/after measurement still owed.
 //! - the aquifer is the host's per-cell answer (`None` =
-//!   Horizon `compute_substance` `None` = Solid, keep the
+//!   Velors `compute_substance` `None` = Solid, keep the
 //!   original block; `Some((name, schedule))` = write that
 //!   block, schedule a fluid update iff `schedule` and the
-//!   block has fluid — Horizon checks both). Density
-//!   passed to the host is Horizon's exact `0.0`.
+//!   block has fluid — Velors checks both). Density
+//!   passed to the host is Velors's exact `0.0`.
 //! - output is a diff: `writes` (final != seeded, Bedrock
 //!   names, air variants canonicalised to plain air),
 //!   `carved` (cells where the aquifer returned a substance
-//!   and Horizon wrote it — including over seeded water/air,
+//!   and Velors wrote it — including over seeded water/air,
 //!   which downstream ore/blob/cave-decoration consumers
 //!   read as non-solid), and `fluid_updates` decoded from
 //!   the chunk's postprocessing marks, deduplicated in
 //!   mark order (an edge-column fluid repair can be marked
 //!   again when its cell is then carved). On a mid-mask
-//!   Horizon error the prefix already written into the
+//!   Velors error the prefix already written into the
 //!   synthetic chunk is diffed and returned with
-//!   `partial_error` naming the failure, matching Horizon's
+//!   `partial_error` naming the failure, matching Velors's
 //!   generator keeping prior writes; the caller stamps the
 //!   prefix and logs the error. Validation refusals before
-//!   the Horizon call still return `Err` with no diff.
+//!   the Velors call still return `Err` with no diff.
 //!
 //! Behaviour vs the deleted local application (intended,
-//! vanilla/Horizon, NOT output-preserving): uncarvable is
+//! vanilla/Velors, NOT output-preserving): uncarvable is
 //! the real tag set, not bedrock+height+density-solid;
 //! mask cells in sea water, ice, or density-cave air are
 //! aquifer-asked exactly as vanilla does on the
@@ -143,19 +143,19 @@
 //! - the preliminary-surface sampler wraps density's
 //!   `preliminary_surface_level` with a per-column cache
 //!   (the compiled density root is private); equal in
-//!   value, not identical in cost to Horizon's generator.
+//!   value, not identical in cost to Velors's generator.
 //! - golden re-pin from printed actuals, BDS 1.21.50 diff,
 //!   cargo test run and EXBY phone test are owed by the
 //!   coordinator; this lane ran no cargo and claims no
 //!   phone-proven/vanilla output.
-use horizon_core::{
+use velors_core::{
     carving::CarvingMask,
     density::{DensitySampler, SampleError, SamplerContext},
     nbt::Tag,
     position::{BlockPos, ChunkPos},
     random::{RandomSource, XoroshiroRandom},
 };
-use horizon_world::{
+use velors_world::{
     heightmap::{HeightmapState, HeightmapType},
     registry::{BlockRegistry, BlockStateId},
     worldgen::{
@@ -232,7 +232,7 @@ pub fn uncarvable_blocks() -> BTreeSet<String> {
 ///   `column_top` once per column and `terrain`
 ///   once per seeded cell; then `aquifer` at most once
 ///   per mask cell that is neither filter-rejected nor
-///   uncarvable, in Horizon's packed column order,
+///   uncarvable, in Velors's packed column order,
 ///   top-to-bottom within a column. No host method is
 ///   called re-entrantly, and none may assume a later
 ///   phase has run.
@@ -253,23 +253,23 @@ pub trait CarvingHost {
     /// (including density-cave air). Sea water/ice and bedrock
     /// are answered by name.
     fn terrain(&mut self, x: i32, y: i32, z: i32) -> Option<&'static str>;
-    /// Horizon aquifer substance at `density` (always `0.0`
+    /// Velors aquifer substance at `density` (always `0.0`
     /// from `apply_carving_mask`): `None` = Solid, keep the
     /// original block; `Some((name, schedule))` = write `name`,
-    /// schedule a fluid update iff `schedule` (Horizon also
+    /// schedule a fluid update iff `schedule` (Velors also
     /// requires the written block to have fluid). `name` must
     /// be in the palette (required air/water/lava/bedrock/
     /// stone/deepslate/grass/mycelium/dirt, a rule name, an
     /// uncarvable name, or a seeded terrain name); anything
-    /// else fails the Horizon application mid-mask; the
+    /// else fails the Velors application mid-mask; the
     /// prefix diff returns with `partial_error` set.
     fn aquifer(&mut self, position: [i32; 3], density: f64)
         -> Option<(&'static str, bool)>;
     /// Biome at `position` as a Java name
     /// (`minecraft:plains`), at the position's exact y;
-    /// read before the Horizon call once per potential
+    /// read before the Velors call once per potential
     /// repair cell, so a 3-D (cave) biome answer is
-    /// honoured where Horizon evaluates the repair rule.
+    /// honoured where Velors evaluates the repair rule.
     /// A host with cave biomes MUST answer the cave biome
     /// winning at `position.y` here (production:
     /// `Gen::cave_biome_at`), falling back to the surface
@@ -287,7 +287,7 @@ pub trait CarvingHost {
     fn column_biome(&mut self, x: i32, z: i32) -> Option<Arc<str>> {
         self.biome(BlockPos::new(x, 0, z))
     }
-    /// Horizon carving filter: receives local x/z and absolute
+    /// Velors carving filter: receives local x/z and absolute
     /// y, before any block or aquifer lookup. Default keeps
     /// every cell (no blending filter on Bedrock). Rejected
     /// cells are precomputed from the mask before the call.
@@ -311,19 +311,19 @@ pub struct ApplyMask<'a, R: RandomSource, S: MaterialSurfaceQueries, H: CarvingH
     pub host: &'a mut H,
 }
 
-/// Diff of one Horizon mask application, Bedrock names.
+/// Diff of one Velors mask application, Bedrock names.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct CarvingOutcome {
     /// Cells whose final block differs from the seeded
     /// terrain, in seeding order (column x, then z, then y).
     pub writes: Vec<((i32, i32, i32), &'static str)>,
     /// Cells where the aquifer returned a substance and
-    /// Horizon wrote it (repair cells are not included).
+    /// Velors wrote it (repair cells are not included).
     pub carved: Vec<(i32, i32, i32)>,
-    /// Fluid postprocessing positions Horizon marked.
+    /// Fluid postprocessing positions Velors marked.
     pub fluid_updates: Vec<(i32, i32, i32)>,
-    /// Horizon failed mid-mask; writes/carved/fluid_updates
-    /// are the prefix Horizon had already applied to the
+    /// Velors failed mid-mask; writes/carved/fluid_updates
+    /// are the prefix Velors had already applied to the
     /// synthetic chunk (its generator keeps prior writes),
     /// and this names the error. `None` on a clean run.
     /// Validation refusals still return `Err` with no diff:
@@ -333,7 +333,7 @@ pub struct CarvingOutcome {
 
 #[derive(Debug)]
 pub enum CarvingError {
-    /// Horizon `apply_carving_mask` setup failed before
+    /// Velors `apply_carving_mask` setup failed before
     /// any write. Mid-mask failures return the prefix diff
     /// with `CarvingOutcome::partial_error` instead.
     Surface(SurfaceError),
@@ -341,7 +341,7 @@ pub enum CarvingError {
     Registry(std::io::Error),
     /// A rule block id outside `rule_block_names`.
     UnknownRuleBlock(u32),
-    /// Rule tree deeper than Horizon's own compile cap
+    /// Rule tree deeper than Velors's own compile cap
     /// (256, material_condition): refused before the host
     /// is touched instead of recursing forever on a cyclic
     /// `Reference` in validation/remapping.
@@ -352,11 +352,11 @@ pub enum CarvingError {
     /// Generation context is not the overworld -64/384,
     /// sea level 63 the synthetic chunk is seeded over.
     InvalidGeneration,
-    /// A mask cell outside `MIN_Y..=MAX_Y`: Horizon would
+    /// A mask cell outside `MIN_Y..=MAX_Y`: Velors would
     /// record it carved while the synthetic chunk silently
     /// drops the write (void-air section), so refuse
     /// before touching the host. The production mask is
-    /// bounded -63..=312 (`features::horizon_carve_origin`).
+    /// bounded -63..=312 (`features::velors_carve_origin`).
     InvalidMaskY(i32),
     /// Target chunk whose world origin overflows `i32`.
     InvalidTarget((i32, i32)),
@@ -376,7 +376,7 @@ impl From<TerrainError> for CarvingError {
     }
 }
 
-/// Apply `mask` through Horizon's `apply_carving_mask`.
+/// Apply `mask` through Velors's `apply_carving_mask`.
 #[cfg(all(test, feature = "g2-tests"))]
 pub fn apply_mask<R, S, H>(request: ApplyMask<'_, R, S, H>)
     -> Result<CarvingOutcome, CarvingError>
@@ -390,7 +390,7 @@ where
 }
 
 /// `apply_mask` with the surface rule compiled once into
-/// `shared`, as Horizon's generator does per worker. Reuse is
+/// `shared`, as Velors's generator does per worker. Reuse is
 /// sound only across calls with the same rule,
 /// `rule_block_names` and `uncarvable` (the palette prefix
 /// rule/band ids resolve through is fixed; extra terrain
@@ -412,7 +412,7 @@ where
 }
 
 /// Per-`Gen` compiled-rule slot for `apply_mask_bedrock`:
-/// Horizon's generator `shared`, dedicated to this lane's
+/// Velors's generator `shared`, dedicated to this lane's
 /// palette-remapped id space. Never substitute
 /// `Gen::surface_shared` (material_stage sentinel ids).
 pub type CarvingSharedRule = Option<CompiledSurfaceRule<XoroshiroRandom>>;
@@ -495,7 +495,7 @@ where
     }
     check_rule_ids(&rule, rule_block_names.len(), 0)?;
     if mask.is_empty() {
-        // Horizon returns Ok before touching the chunk; do not
+        // Velors returns Ok before touching the chunk; do not
         // seed or query the host either.
         return Ok(CarvingOutcome::default());
     }
@@ -516,12 +516,12 @@ where
     }
     // Per-column mask extent + rejected filter cells + biomes,
     // all read from the host before the aquifer adapter takes
-    // it mutably for the Horizon call.
+    // it mutably for the Velors call.
     let mut column_mask_max = [i32::MIN; 256];
     let mut seed_lo = i32::MAX;
     let mut rejected: HashSet<(i32, i32, i32)> = HashSet::new();
     // Potential repair cells (below a carved cell), world
-    // coords: Horizon evaluates the surface rule there, and
+    // coords: Velors evaluates the surface rule there, and
     // its Biome condition reads the biome at that exact
     // position — a cave biome below a surface column must
     // not be answered with the column's surface biome.
@@ -637,7 +637,7 @@ where
         }
     }
     // Repair gradients read WorldSurfaceWg; prime it from the
-    // seeded terrain before Horizon writes anything.
+    // seeded terrain before Velors writes anything.
     chunk.prime_heightmaps(&[HeightmapType::WorldSurfaceWg])?;
 
     let rule = remap_rule(rule, &rule_ids);
@@ -662,7 +662,7 @@ where
         schedule: false,
     };
     let filter = |local: [i32; 3]| !rejected.contains(&(local[0], local[1], local[2]));
-    // Horizon generator behaviour on a mid-mask error:
+    // Velors generator behaviour on a mid-mask error:
     // writes already applied to the chunk stay. Capture
     // the error and still diff the prefix instead of
     // discarding the whole chunk's carving.
@@ -704,7 +704,7 @@ where
         // Canonicalise the final name the same way seeding
         // canonicalised `seeded_name`: every air variant is
         // `None`. Without this, a seeded air cell (`None`)
-        // that Horizon carves to `minecraft:air`
+        // that Velors carves to `minecraft:air`
         // (`Some("minecraft:air")`) diffs as a spurious
         // air-over-air write, and a rule/band `cave_air` /
         // `void_air` replacement would stamp a name Bedrock
@@ -732,7 +732,7 @@ where
                 .push(((x, y, z), final_name.unwrap_or("minecraft:air")));
         }
     }
-    // Horizon's `mark_postprocessing` pushes duplicates
+    // Velors's `mark_postprocessing` pushes duplicates
     // (an edge-column fluid repair marked again when its
     // cell is then carved to a scheduled fluid); the
     // caller's fluid queue must see each cell once.
@@ -799,7 +799,7 @@ impl Palette {
             .map(|(id, (name, _))| (name.as_str(), Tag::Int(id as i32)))
             .collect();
         BlockRegistry::from_nbt(&Tag::compound([
-            ("DataVersion", Tag::Int(horizon_world::DATA_VERSION)),
+            ("DataVersion", Tag::Int(velors_world::DATA_VERSION)),
             ("states", Tag::List(states)),
             ("defaults", Tag::compound(defaults)),
         ]))
@@ -813,7 +813,7 @@ impl Palette {
                     name.as_str(),
                     "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air"
                 );
-                // Fluid-bearing states Horizon checks via
+                // Fluid-bearing states Velors checks via
                 // `has_fluid` for postprocessing marks: the
                 // liquids, their Bedrock flowing forms, and
                 // the waterlogged-by-default terrain blocks.
@@ -881,8 +881,8 @@ impl TerrainBlockStates for PaletteStates {
     }
 }
 
-/// Host aquifer as Horizon's `TerrainAquifer`; records every
-/// cell Horizon writes through it.
+/// Host aquifer as Velors's `TerrainAquifer`; records every
+/// cell Velors writes through it.
 struct HostAquifer<'h, H: CarvingHost> {
     host: &'h mut H,
     palette: &'h HashMap<String, u32>,
@@ -971,7 +971,7 @@ impl<S: MaterialSurfaceQueries> MaterialSurfaceQueries for RemapQueries<S> {
     }
     fn possible_biomes(&self) -> Option<BTreeSet<String>> {
         // Never delegate: the caller's possible set is
-        // surface-only, so Horizon's compile-time folding
+        // surface-only, so Velors's compile-time folding
         // could constant-fold a cave-biome condition
         // (lush/dripstone/deep-dark) away before the
         // exact-y repair answer is read.
@@ -1038,7 +1038,7 @@ impl<S: MaterialSurfaceQueries> MaterialSurfaceQueries for RemapQueries<S> {
         self.inner.cold_enough_to_snow(biome, position, sea_level)
     }
     fn bind_noise(&mut self, name: &str)
-        -> Result<Arc<dyn horizon_core::noise::Noise>, DecodeError>
+        -> Result<Arc<dyn velors_core::noise::Noise>, DecodeError>
     {
         self.inner.bind_noise(name)
     }
@@ -1137,7 +1137,7 @@ fn remap_rule(rule: MaterialRule, ids: &[BlockStateId]) -> MaterialRule {
 /// (density's `preliminary_surface_level`), cached per column.
 /// Clamped to -320..=320 like material_stage's sampler: the
 /// `i32::MAX` no-surface sentinel (or a bogus `i32::MIN`)
-/// would wrap Horizon's skip arithmetic.
+/// would wrap Velors's skip arithmetic.
 pub fn preliminary_sampler<F>(level: F) -> Arc<dyn DensitySampler>
 where
     F: Fn(i32, i32) -> i32 + Send + Sync + 'static,
@@ -1175,7 +1175,7 @@ where
 #[cfg(all(test, feature = "g2-tests"))]
 mod tests {
     use super::*;
-    use horizon_core::random::LegacyRandom;
+    use velors_core::random::LegacyRandom;
 
     const RULE_NAMES: &[&str] = &["minecraft:grass_block", "minecraft:orange_terracotta"];
     const TOP: i32 = 70;
@@ -1215,7 +1215,7 @@ mod tests {
         fn aquifer(&mut self, _position: [i32; 3], density: f64)
             -> Option<(&'static str, bool)>
         {
-            assert_eq!(density, 0.0, "Horizon passes density exactly 0.0");
+            assert_eq!(density, 0.0, "Velors passes density exactly 0.0");
             self.aquifer
         }
         fn biome(&mut self, _position: BlockPos) -> Option<Arc<str>> {
@@ -1305,7 +1305,7 @@ mod tests {
     }
 
     #[test]
-    fn horizon_carves_grass_and_repairs_exposed_dirt() {
+    fn velors_carves_grass_and_repairs_exposed_dirt() {
         let mut host = TestHost {
             aquifer: Some(("minecraft:air", false)),
             terrain_calls: 0,
@@ -1342,7 +1342,7 @@ mod tests {
 
     #[test]
     fn uncarvable_and_solid_aquifer_write_nothing() {
-        // Bedrock cell: Horizon skips before the aquifer.
+        // Bedrock cell: Velors skips before the aquifer.
         let mut host = TestHost {
             aquifer: Some(("minecraft:air", false)),
             terrain_calls: 0,
@@ -1558,7 +1558,7 @@ mod tests {
 
     #[test]
     fn unknown_aquifer_name_keeps_prefix_with_partial_error() {
-        // Not in palette (not required/rule/seeded): Horizon
+        // Not in palette (not required/rule/seeded): Velors
         // MissingBlock mid-mask. The prefix diff returns
         // (here empty: the failing cell is the only mask
         // cell and nothing was written) with partial_error
@@ -1634,7 +1634,7 @@ mod tests {
         // its heightmap read chunk-floor air, the repair
         // gradient saw gx << -4 and Steep fired. Seeded,
         // gx = 69 - 71 = -2: not steep, plain grass repair.
-        use horizon_world::worldgen::material_condition::MaterialCondition;
+        use velors_world::worldgen::material_condition::MaterialCondition;
         let rule = MaterialRule::Sequence(vec![
             MaterialRule::Condition {
                 if_true: MaterialCondition::Steep,
@@ -1932,7 +1932,7 @@ mod tests {
     fn cyclic_rule_refused_before_host() {
         // A cyclic Reference (not constructible through
         // the public enum shape) or any rule deeper than
-        // Horizon's compile cap must error, not recurse
+        // Velors's compile cap must error, not recurse
         // forever in check/remap: pin it with a 300-deep
         // acyclic chain, which exercises the same guard.
         let mut deep = MaterialRule::Block(BlockStateId(0));
@@ -1987,7 +1987,7 @@ mod tests {
 
     #[test]
     fn repair_biome_uses_exact_y_not_surface_column() {
-        use horizon_world::worldgen::material_condition::MaterialCondition;
+        use velors_world::worldgen::material_condition::MaterialCondition;
         let rule = MaterialRule::Sequence(vec![
             MaterialRule::Condition {
                 if_true: MaterialCondition::Biome(vec![
@@ -2098,7 +2098,7 @@ mod tests {
             rule_block_names: RULE_NAMES,
             uncarvable: &uncarvable(),
             inputs: TopMaterialInputs::<LegacyRandom, StubQueries> {
-                generation: horizon_world::worldgen::anchor::
+                generation: velors_world::worldgen::anchor::
                     WorldGenerationContext::new(MIN_Y, HEIGHT, 0),
                 root: LegacyRandom::new(1).fork_positional(),
                 surface: StubQueries,

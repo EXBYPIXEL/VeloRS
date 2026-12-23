@@ -51,10 +51,10 @@ use crate::villager::{
     PoiType, TraderSpawnAttempt, TraderSpawnResult,
     TraderSpawnerState,
 };
-#[cfg(bedrock_horizon_gameplay)]
+#[cfg(velors_gameplay)]
 use crate::villager::DirectVillagerState;
 use crate::worldgen::{self, ChunkData, Gen};
-use horizon_core::chunk_alias::LevelAlias;
+use velors_core::chunk_alias::LevelAlias;
 use dashmap::DashMap;
 use rayon::prelude::*;
 use std::borrow::Cow;
@@ -104,11 +104,11 @@ pub fn set_log_file(path: Option<std::path::PathBuf>) {
     }
     let cell = LOG_FILE.get_or_init(|| RwLock::new(None));
     let file = path.and_then(|p| {
-        // Horizon no_follow: a symlink planted at logs/latest.log
+        // Velors no_follow: a symlink planted at logs/latest.log
         // is refused, never appended through.
         let mut options = std::fs::OpenOptions::new();
         options.create(true).append(true);
-        horizon_core::no_follow::open(&options, &p).ok()
+        velors_core::no_follow::open(&options, &p).ok()
     });
     if let Ok(mut guard) = cell.write() {
         *guard = file;
@@ -132,11 +132,11 @@ pub fn set_crash_reports(dir: Option<std::path::PathBuf>) {
                             .duration_since(std::time::UNIX_EPOCH)
                             .map(|d| d.as_secs()).unwrap_or(0);
                         let path = dir.join(format!("crash-{}.txt", ts));
-                        // Horizon no_follow: a link at the crash
+                        // Velors no_follow: a link at the crash
                         // file's name is replaced, never written
                         // through; synced so the report survives
                         // the crash it describes.
-                        let _ = horizon_core::no_follow::write(
+                        let _ = velors_core::no_follow::write(
                             &path, format!(
                             "velors {} crash report\nprotocol {}                              (Minecraft {})\n\n{}\n",
                             config::software_version_label(), PROTOCOL_VERSION,
@@ -197,22 +197,22 @@ pub fn drain_log() -> String {
 
 // ---------------------------------------------------------------------------
 // Worldgenerator selection: `worldgenerator=bedrock|java`
-// (EXBY 2026-12-18). `bedrock` = Helix Go world generation
-// (the default), `java` = the in-process Horizon Rust
+// (EXBY 2026-12-18). `bedrock` = Bedrock Go world generation
+// (the default), `java` = the in-process Velors Rust
 // generation (faster). config.rs owns the typed key
 // (`Config::worldgenerator`, default bedrock, legacy
 // `generation-engine`/`generation.engine` aliases and
-// `helix-go`/`horizon-rust` value spellings included);
+// `bedrock-go`/`velors-rust` value spellings included);
 // this module routes that selection into chunk
-// generation. The Helix sidecar client (`src/helix_sidecar.rs`)
-// is wired into that seam (`World::helix_generate_chunk`):
+// generation. The Bedrock sidecar client (`src/bedrock_sidecar.rs`)
+// is wired into that seam (`World::bedrock_generate_chunk`):
 // the shared client spawns the sidecar once, lazily, and
-// returns chunks already downgraded from the Helix registry
+// returns chunks already downgraded from the Bedrock registry
 // (1.26.70) to the velors registry (1.21.50) through the
 // embedded substitute tables; this module converts them to
 // `ChunkData` and carries the parts `ChunkData` cannot hold
 // (waterlogged bitmap, block entities, entity spawn records,
-// pending ticks) in `HelixChunkState`, drained at
+// pending ticks) in `BedrockChunkState`, drained at
 // materialise / encode time. Engine selection is exact in
 // production (EXBY 2026-12-23): a missing, crashed or
 // timed-out sidecar is a clear boot/generation error, never
@@ -233,9 +233,9 @@ pub const WORLDGENERATOR_PROMPT: &str =
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WorldGenerator {
-    /// Helix Go world generation (default).
+    /// Bedrock Go world generation (default).
     Bedrock,
-    /// Horizon Rust generation (faster).
+    /// Velors Rust generation (faster).
     Java,
 }
 
@@ -249,8 +249,8 @@ impl WorldGenerator {
 
     pub fn describe(self) -> &'static str {
         match self {
-            WorldGenerator::Bedrock => "bedrock (Helix Go)",
-            WorldGenerator::Java => "java (Horizon Rust, faster)",
+            WorldGenerator::Bedrock => "bedrock (Bedrock Go)",
+            WorldGenerator::Java => "java (Velors Rust, faster)",
         }
     }
 
@@ -265,8 +265,8 @@ impl WorldGenerator {
 
 /// Selection named by properties text, if any: the last
 /// `worldgenerator` line wins, else the last legacy
-/// `generation-engine` line (`helix-go` = bedrock,
-/// `horizon-rust` = java). `Err` names the invalid value;
+/// `generation-engine` line (`bedrock-go` = bedrock,
+/// `velors-rust` = java). `Err` names the invalid value;
 /// `None` = no generator key in the file at all.
 fn worldgenerator_from_properties_text(
     text: &str,
@@ -410,34 +410,34 @@ fn stamp_worldgenerator_metadata(
 }
 
 /// Non-strict (test/library) worlds only: how long chunk
-/// generation stays on the java fallback after a Helix
+/// generation stays on the java fallback after a Bedrock
 /// sidecar failure before retrying the sidecar. Production
 /// strict worlds refuse generation instead (see
 /// `World::refuse_engine_error`).
-const HELIX_RETRY_COOLDOWN: Duration = Duration::from_secs(60);
+const BEDROCK_RETRY_COOLDOWN: Duration = Duration::from_secs(60);
 
-/// The parts of a Helix chunk `ChunkData` cannot hold,
+/// The parts of a Bedrock chunk `ChunkData` cannot hold,
 /// drained once by `Game::materialise_chunk` (block
 /// entities -> loot/spawner claims, entity spawn records,
 /// pending block ticks). The waterlogged bitmap lives
-/// separately in `HelixChunkState` because every
+/// separately in `BedrockChunkState` because every
 /// LevelChunk encode needs it, not just the first
 /// materialise.
 #[derive(Default)]
-struct HelixChunkExtras {
-    block_entities: Vec<crate::helix_sidecar::BlockEntity>,
-    entities: Vec<crate::helix_sidecar::EntitySpawn>,
-    ticks: Vec<crate::helix_sidecar::PendingTick>,
+struct BedrockChunkExtras {
+    block_entities: Vec<crate::bedrock_sidecar::BlockEntity>,
+    entities: Vec<crate::bedrock_sidecar::EntitySpawn>,
+    ticks: Vec<crate::bedrock_sidecar::PendingTick>,
 }
 
-/// Per-chunk Helix carry, keyed like the chunk cache
+/// Per-chunk Bedrock carry, keyed like the chunk cache
 /// (stored coordinates under an alias). Presence in the
 /// map is also the chunk's source record: materialise
 /// must not stamp java structure records / cave loot /
-/// feature ticks over Helix terrain, and a java-generated
+/// feature ticks over Bedrock terrain, and a java-generated
 /// chunk (fallback, flat, checkerboard) removes its entry
 /// so the java records path runs for it again.
-struct HelixChunkState {
+struct BedrockChunkState {
     /// Waterlogged bitmap in `ChunkData` subchunk layout:
     /// bit `sub*4096 + (lx<<8|lz<<4|ly)`, `sub` counted
     /// from y=-64 (24 subchunks), LSB-first per byte.
@@ -452,24 +452,24 @@ struct HelixChunkState {
     /// regeneration that has not materialised yet it is
     /// `Some` again, with the persisted record keys
     /// preventing duplicate spawns/loot).
-    extras: Mutex<Option<HelixChunkExtras>>,
+    extras: Mutex<Option<BedrockChunkExtras>>,
 }
 
-/// Per-chunk Horizon wholesale carry (java engine flip):
-/// one-shot materialise extras in the Helix record shapes
+/// Per-chunk Velors wholesale carry (java engine flip):
+/// one-shot materialise extras in the Bedrock record shapes
 /// (one drain for both engines) plus the proto structure
 /// starts referencing the chunk. Presence is the chunk's
 /// source record: materialise must not stamp local java
 /// structure records over wholesale terrain.
-struct HorizonChunkState {
-    extras: Mutex<Option<HelixChunkExtras>>,
+struct VelorsChunkState {
+    extras: Mutex<Option<BedrockChunkExtras>>,
     structures: Vec<(String, [i32; 3], [i32; 3])>,
 }
 
-/// Convert one downgraded Helix chunk (velors-registry
-/// runtime hashes, see `helix_sidecar::generate_chunk_shared`)
+/// Convert one downgraded Bedrock chunk (velors-registry
+/// runtime hashes, see `bedrock_sidecar::generate_chunk_shared`)
 /// into the `ChunkData` every downstream system reads,
-/// plus its `HelixChunkState` carry. Fail-closed: a
+/// plus its `BedrockChunkState` carry. Fail-closed: a
 /// dimension shape, block hash or biome id the velors
 /// registry does not know is an `Err` (the caller logs it
 /// and falls back to java), never a substituted block
@@ -479,23 +479,23 @@ struct HorizonChunkState {
 /// the neighbouring chunk carries its own records when it
 /// generates, and stamping them from here would double-
 /// materialise.
-fn helix_chunk_to_chunk_data(
-    helix: crate::helix_sidecar::Chunk,
+fn bedrock_chunk_to_chunk_data(
+    bedrock: crate::bedrock_sidecar::Chunk,
     seed: i64,
-) -> Result<(ChunkData, HelixChunkState, usize), String> {
-    use crate::helix_sidecar::Dimension;
-    let (dim, want_min_y, want_subs) = match helix.dimension {
+) -> Result<(ChunkData, BedrockChunkState, usize), String> {
+    use crate::bedrock_sidecar::Dimension;
+    let (dim, want_min_y, want_subs) = match bedrock.dimension {
         Dimension::Overworld => (0, -64, 24usize),
         Dimension::Nether => (1, 0, 8usize),
         Dimension::End => (2, 0, 16usize),
     };
-    if helix.min_y != want_min_y || helix.subchunks.len() != want_subs {
+    if bedrock.min_y != want_min_y || bedrock.subchunks.len() != want_subs {
         return Err(format!(
-            "helix chunk dim={dim} {},{}: shape min_y={} \
+            "bedrock chunk dim={dim} {},{}: shape min_y={} \
              subchunks={} does not match the velors column \
              (min_y={want_min_y}, subchunks={want_subs})",
-            helix.chunk_x, helix.chunk_z, helix.min_y,
-            helix.subchunks.len()));
+            bedrock.chunk_x, bedrock.chunk_z, bedrock.min_y,
+            bedrock.subchunks.len()));
     }
     // Every palette hash / biome id must exist in the
     // velors registry: the substitute downgrade already
@@ -507,47 +507,47 @@ fn helix_chunk_to_chunk_data(
     let valid_biomes: HashSet<i32> =
         crate::biome_params::BEDROCK_DEFINITION_BIOMES
             .iter().map(|(id, _)| *id).collect();
-    for sub in &helix.subchunks {
+    for sub in &bedrock.subchunks {
         for &hash in &sub.palette {
             if !reg.by_hash.contains_key(&hash) {
                 return Err(format!(
-                    "helix chunk dim={dim} {},{}: block hash \
+                    "bedrock chunk dim={dim} {},{}: block hash \
                      {hash} is not in the velors registry \
                      after substitute downgrade",
-                    helix.chunk_x, helix.chunk_z));
+                    bedrock.chunk_x, bedrock.chunk_z));
             }
         }
         for &biome in &sub.biome_palette {
             if !valid_biomes.contains(&(biome as i32)) {
                 return Err(format!(
-                    "helix chunk dim={dim} {},{}: biome id \
+                    "bedrock chunk dim={dim} {},{}: biome id \
                      {biome} is not a velors biome after \
                      substitute downgrade",
-                    helix.chunk_x, helix.chunk_z));
+                    bedrock.chunk_x, bedrock.chunk_z));
             }
         }
     }
     let air = air_hash();
-    let heights = helix.highest_non_air_y(air);
-    let biomes = helix.surface_biomes_with_heights(&heights);
-    // Cave quarts: sample the Helix 3D biome at each quart
+    let heights = bedrock.highest_non_air_y(air);
+    let biomes = bedrock.surface_biomes_with_heights(&heights);
+    // Cave quarts: sample the Bedrock 3D biome at each quart
     // origin (the `ChunkData::cave_quarts` contract) and
     // keep it only where it differs from the surface
     // column biome, so the payload/lookup fallback to the
-    // surface biome stays exact where Helix agrees with
+    // surface biome stays exact where Bedrock agrees with
     // it. Per-cell biome variation inside a quart is the
     // seam's known approximation (quart resolution, same
     // as the java path).
-    let sub_offset = ((helix.min_y + 64) / 16) as usize;
+    let sub_offset = ((bedrock.min_y + 64) / 16) as usize;
     let mut cave_quarts: Box<[Option<i32>; 1536]> =
         Box::new([None; 1536]);
-    for sub in 0..helix.subchunks.len() {
+    for sub in 0..bedrock.subchunks.len() {
         for lyq in 0..4usize {
             let ly = lyq * 4;
             for qx in 0..4usize {
                 for qz in 0..4usize {
                     let (lx, lz) = (qx * 4, qz * 4);
-                    let biome = helix.subchunks[sub]
+                    let biome = bedrock.subchunks[sub]
                         .biome_id(lx, ly, lz) as i32;
                     if biome != biomes[lx * 16 + lz] {
                         cave_quarts[(sub_offset + sub) * 64
@@ -563,7 +563,7 @@ fn helix_chunk_to_chunk_data(
     // layout; the dimension encoder slices its own
     // section range out of it).
     let mut blocks = vec![air; 24 * 4096];
-    for (sub, section) in helix.subchunks.iter().enumerate() {
+    for (sub, section) in bedrock.subchunks.iter().enumerate() {
         let base = (sub_offset + sub) * 4096;
         for (i, &idx) in section.indices.iter().enumerate() {
             blocks[base + i] = section.palette[idx as usize];
@@ -575,16 +575,16 @@ fn helix_chunk_to_chunk_data(
     let mut water = vec![0u8; 24 * 512];
     let mut any_water = false;
     let mut highest_water_y = i32::MIN;
-    if !helix.water.is_empty() {
-        for sub in 0..helix.subchunks.len() {
+    if !bedrock.water.is_empty() {
+        for sub in 0..bedrock.subchunks.len() {
             for i in 0..4096usize {
                 let bit = sub * 4096 + i;
-                if helix.water[bit >> 3] & (1 << (bit & 7)) != 0 {
+                if bedrock.water[bit >> 3] & (1 << (bit & 7)) != 0 {
                     let out = (sub_offset + sub) * 4096 + i;
                     water[out >> 3] |= 1 << (out & 7);
                     any_water = true;
                     highest_water_y = highest_water_y.max(
-                        helix.min_y + (sub * 16) as i32
+                        bedrock.min_y + (sub * 16) as i32
                             + (i & 0xF) as i32);
                 }
             }
@@ -598,15 +598,15 @@ fn helix_chunk_to_chunk_data(
     // (an all-air End chunk must still claim one section;
     // the nether encoder always sends its 8 sections).
     let mut top_y = heights.iter().copied().max()
-        .unwrap_or(helix.min_y).max(highest_water_y);
+        .unwrap_or(bedrock.min_y).max(highest_water_y);
     top_y = top_y.max(match dim {
         0 => 63,
         2 => 0,
-        _ => helix.min_y,
+        _ => bedrock.min_y,
     });
     let mut chunk = ChunkData {
-        cx: helix.chunk_x,
-        cz: helix.chunk_z,
+        cx: bedrock.chunk_x,
+        cz: bedrock.chunk_z,
         seed,
         blocks,
         heights,
@@ -617,27 +617,27 @@ fn helix_chunk_to_chunk_data(
     chunk.truncate();
     // Extras: keep only records addressed inside this
     // chunk; count the rest for the caller's log.
-    let (cx, cz) = (helix.chunk_x, helix.chunk_z);
+    let (cx, cz) = (bedrock.chunk_x, bedrock.chunk_z);
     let in_chunk = |x: i32, z: i32| {
         x.div_euclid(16) == cx && z.div_euclid(16) == cz
     };
     let mut dropped = 0usize;
-    let mut extras = HelixChunkExtras::default();
-    for be in helix.block_entities {
+    let mut extras = BedrockChunkExtras::default();
+    for be in bedrock.block_entities {
         if in_chunk(be.x, be.z) {
             extras.block_entities.push(be);
         } else {
             dropped += 1;
         }
     }
-    for ent in helix.entities {
+    for ent in bedrock.entities {
         if in_chunk(ent.x.floor() as i32, ent.z.floor() as i32) {
             extras.entities.push(ent);
         } else {
             dropped += 1;
         }
     }
-    for tick in helix.ticks {
+    for tick in bedrock.ticks {
         if in_chunk(tick.x, tick.z)
             && reg.by_hash.contains_key(&tick.block_hash)
         {
@@ -646,7 +646,7 @@ fn helix_chunk_to_chunk_data(
             dropped += 1;
         }
     }
-    Ok((chunk, HelixChunkState {
+    Ok((chunk, BedrockChunkState {
         water,
         extras: Mutex::new(Some(extras)),
     }, dropped))
@@ -658,7 +658,7 @@ fn helix_chunk_to_chunk_data(
 
 pub struct World {
     pub seed: i64,
-    /// Chunk alias (horizon-core `chunk_alias`): the
+    /// Chunk alias (velors-core `chunk_alias`): the
     /// stored chunk/block every position-keyed store
     /// below keys by. Built once in `from_config` from
     /// `VELORS_CHUNK_REPEAT_X/Z` (restart-only);
@@ -728,7 +728,7 @@ pub struct World {
     /// Bumped by `apply_config` (generation options changed):
     /// in-flight generation must not cache old-options chunks.
     chunk_epoch: AtomicU64,
-    /// BH managed lane (aquifer carry): Horizon aquifer
+    /// BH managed lane (aquifer carry): Velors aquifer
     /// boundary-fluid positions (`Gen::take_aquifer_fluid_
     /// updates`, worldgen.rs hook doc) per generated chunk,
     /// drained by `materialise_chunk` into the block-tick
@@ -766,38 +766,38 @@ pub struct World {
     strict_engines: AtomicBool,
     /// The bedrock -> java fallback is logged once per
     /// failure episode, not once per chunk; reset on the
-    /// next Helix success (or when the retry cooldown
+    /// next Bedrock success (or when the retry cooldown
     /// expires and a new attempt is made).
-    helix_fallback_logged: AtomicBool,
-    /// Helix carry per generated chunk (waterlogged
+    bedrock_fallback_logged: AtomicBool,
+    /// Bedrock carry per generated chunk (waterlogged
     /// bitmap + one-shot materialise extras); presence is
-    /// the chunk's source record (see `HelixChunkState`).
-    helix_chunks:
-        DashMap<(i32, i32, i32), Arc<HelixChunkState>>,
+    /// the chunk's source record (see `BedrockChunkState`).
+    bedrock_chunks:
+        DashMap<(i32, i32, i32), Arc<BedrockChunkState>>,
     /// Retry cooldown after a sidecar failure: bedrock
     /// chunks generate on the java path until this
     /// instant, then the sidecar is tried again.
-    helix_retry_after: Mutex<Option<Instant>>,
+    bedrock_retry_after: Mutex<Option<Instant>>,
     /// The sidecar-live line (hello + substitute table
     /// versions) is logged once per world.
-    helix_ready_logged: AtomicBool,
-    /// Horizon wholesale generator (java engine flip,
+    bedrock_ready_logged: AtomicBool,
+    /// Velors wholesale generator (java engine flip,
     /// 2026-12-19), lazily loaded from the fetched bundle +
     /// prepared resources on first java chunk; `None` until
     /// then, and a load failure keeps it `None` with the
     /// fallback logged once per episode.
-    horizon_wholesale: Mutex<
-        Option<Arc<crate::live48::generator::HorizonWholesale>>,
+    velors_wholesale: Mutex<
+        Option<Arc<crate::live48::generator::VelorsWholesale>>,
     >,
-    horizon_bundle_dir: std::path::PathBuf,
-    horizon_resources_dir: std::path::PathBuf,
-    horizon_fallback_logged: AtomicBool,
-    horizon_ready_logged: AtomicBool,
-    /// Horizon wholesale carry per generated chunk;
+    velors_bundle_dir: std::path::PathBuf,
+    velors_resources_dir: std::path::PathBuf,
+    velors_fallback_logged: AtomicBool,
+    velors_ready_logged: AtomicBool,
+    /// Velors wholesale carry per generated chunk;
     /// presence is the source record (see
-    /// `HorizonChunkState`).
-    horizon_chunks:
-        DashMap<(i32, i32, i32), Arc<HorizonChunkState>>,
+    /// `VelorsChunkState`).
+    velors_chunks:
+        DashMap<(i32, i32, i32), Arc<VelorsChunkState>>,
 }
 
 fn dim_idx(dim: i32) -> usize {
@@ -872,28 +872,28 @@ impl World {
             worldgenerator: RwLock::new(
                 resolve_worldgenerator(config)),
             strict_engines: AtomicBool::new(false),
-            helix_fallback_logged: AtomicBool::new(false),
-            helix_chunks: DashMap::new(),
-            helix_retry_after: Mutex::new(None),
-            helix_ready_logged: AtomicBool::new(false),
-            horizon_wholesale: Mutex::new(None),
-            horizon_bundle_dir: std::env::var_os(
+            bedrock_fallback_logged: AtomicBool::new(false),
+            bedrock_chunks: DashMap::new(),
+            bedrock_retry_after: Mutex::new(None),
+            bedrock_ready_logged: AtomicBool::new(false),
+            velors_wholesale: Mutex::new(None),
+            velors_bundle_dir: std::env::var_os(
                 "BH_WORLGEN_BUNDLE",
             )
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| {
                 config.data_dir.join(".velors/java-bundle")
             }),
-            horizon_resources_dir: std::env::var_os(
-                "BH_HORIZON_RESOURCES",
+            velors_resources_dir: std::env::var_os(
+                "BH_VELORS_RESOURCES",
             )
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| {
                 config.data_dir.join(".velors/java-resources")
             }),
-            horizon_fallback_logged: AtomicBool::new(false),
-            horizon_ready_logged: AtomicBool::new(false),
-            horizon_chunks: DashMap::new(),
+            velors_fallback_logged: AtomicBool::new(false),
+            velors_ready_logged: AtomicBool::new(false),
+            velors_chunks: DashMap::new(),
         }
     }
 
@@ -905,9 +905,9 @@ impl World {
     /// before warmup/join chunk generation).
     pub fn set_worldgenerator(&self, selected: WorldGenerator) {
         *self.worldgenerator.write().unwrap() = selected;
-        self.helix_fallback_logged
+        self.bedrock_fallback_logged
             .store(false, Ordering::SeqCst);
-        *self.helix_retry_after.lock().unwrap() = None;
+        *self.bedrock_retry_after.lock().unwrap() = None;
     }
 
     /// Install exact engine selection (production
@@ -941,8 +941,8 @@ impl World {
              worldgenerator in server.properties and restart)",
             engine.as_str(),
             match engine {
-                WorldGenerator::Bedrock => "Helix",
-                WorldGenerator::Java => "Horizon",
+                WorldGenerator::Bedrock => "Bedrock",
+                WorldGenerator::Java => "Velors",
             }
         );
         log_line(format!("[worldgen] [!] {msg}"));
@@ -955,13 +955,13 @@ impl World {
     /// cooldown clears itself and re-arms the failure log
     /// so a still-broken sidecar is reported again on the
     /// retry, never silently.
-    fn helix_cooling_down(&self) -> bool {
-        let mut retry = self.helix_retry_after.lock().unwrap();
+    fn bedrock_cooling_down(&self) -> bool {
+        let mut retry = self.bedrock_retry_after.lock().unwrap();
         match *retry {
             Some(until) if Instant::now() < until => true,
             Some(_) => {
                 *retry = None;
-                self.helix_fallback_logged
+                self.bedrock_fallback_logged
                     .store(false, Ordering::SeqCst);
                 false
             }
@@ -969,25 +969,25 @@ impl World {
         }
     }
 
-    /// The Helix carry for a stored chunk, if that chunk
+    /// The Bedrock carry for a stored chunk, if that chunk
     /// was generated by the sidecar (source record for
     /// materialise / encode).
-    fn helix_state(
+    fn bedrock_state(
         &self, dim: i32, cx: i32, cz: i32,
-    ) -> Option<Arc<HelixChunkState>> {
-        self.helix_chunks.get(&(dim, cx, cz))
+    ) -> Option<Arc<BedrockChunkState>> {
+        self.bedrock_chunks.get(&(dim, cx, cz))
             .map(|s| s.clone())
     }
 
-    fn horizon_state(
+    fn velors_state(
         &self, dim: i32, cx: i32, cz: i32,
-    ) -> Option<Arc<HorizonChunkState>> {
-        self.horizon_chunks.get(&(dim, cx, cz))
+    ) -> Option<Arc<VelorsChunkState>> {
+        self.velors_chunks.get(&(dim, cx, cz))
             .map(|s| s.clone())
     }
 
-    /// Helix sidecar seam: generate one chunk with the
-    /// Helix Go engine for `self.seed` through the shared
+    /// Bedrock sidecar seam: generate one chunk with the
+    /// Bedrock Go engine for `self.seed` through the shared
     /// sidecar client (spawned once, lazily, process-wide;
     /// concurrent generations pipeline over the one IPC
     /// connection and a crashed sidecar is restarted and
@@ -995,13 +995,13 @@ impl World {
     /// chunk is already substitute-downgraded to the
     /// velors registry by the client; conversion to
     /// `ChunkData` plus the water/BE/spawn/tick carry is
-    /// `helix_chunk_to_chunk_data`, and the carry is
+    /// `bedrock_chunk_to_chunk_data`, and the carry is
     /// installed here so materialise/encode can find it
     /// by chunk key. `Err` (sidecar missing, crashed,
     /// timed out, unconvertible chunk, or a generation
     /// toggle the sidecar cannot honour) makes `chunk()`
     /// fall back to the java path with a loud log.
-    fn helix_generate_chunk(
+    fn bedrock_generate_chunk(
         &self,
         dim: i32,
         cx: i32,
@@ -1012,7 +1012,7 @@ impl World {
         // disabled structures/caves/ores/trees/decoration
         // toggle is a java-path selection, refused here
         // by name instead of silently generating full
-        // Helix terrain over it.
+        // Bedrock terrain over it.
         let disabled: Vec<&str> = [
             (!options.structures, "structures"),
             (!options.caves, "caves"),
@@ -1027,26 +1027,26 @@ impl World {
         if !disabled.is_empty() {
             return Err(format!(
                 "generation toggle(s) {}=false cannot be \
-                 honoured by the Helix sidecar",
+                 honoured by the Bedrock sidecar",
                 disabled.join(", ")));
         }
         let dimension = match dim {
-            0 => crate::helix_sidecar::Dimension::Overworld,
-            1 => crate::helix_sidecar::Dimension::Nether,
-            2 => crate::helix_sidecar::Dimension::End,
+            0 => crate::bedrock_sidecar::Dimension::Overworld,
+            1 => crate::bedrock_sidecar::Dimension::Nether,
+            2 => crate::bedrock_sidecar::Dimension::End,
             other => {
                 return Err(format!(
-                    "dimension {other} has no Helix generator"))
+                    "dimension {other} has no Bedrock generator"))
             }
         };
-        let helix = crate::helix_sidecar::generate_chunk_shared(
+        let bedrock = crate::bedrock_sidecar::generate_chunk_shared(
             dimension, self.seed, cx, cz)
             .map_err(|e| e.to_string())?;
         let (chunk, state, dropped) =
-            helix_chunk_to_chunk_data(helix, self.seed)?;
+            bedrock_chunk_to_chunk_data(bedrock, self.seed)?;
         if dropped > 0 {
             log_line(format!(
-                "[worldgen] [!] helix chunk dim={dim} {cx},{cz}: \
+                "[worldgen] [!] bedrock chunk dim={dim} {cx},{cz}: \
                  {dropped} block-entity/spawn/tick record(s) \
                  addressed outside the chunk were dropped \
                  (the neighbouring chunk carries its own)"));
@@ -1057,22 +1057,22 @@ impl World {
         // behind (its fluid positions describe java
         // terrain, not this chunk).
         self.aquifer_fluid_updates.remove(&(dim, cx, cz));
-        self.horizon_chunks.remove(&(dim, cx, cz));
-        self.helix_chunks.insert((dim, cx, cz), Arc::new(state));
-        *self.helix_retry_after.lock().unwrap() = None;
-        self.helix_fallback_logged.store(false, Ordering::SeqCst);
-        if !self.helix_ready_logged.swap(true, Ordering::SeqCst) {
-            // First Helix chunk of the run: name the live
+        self.velors_chunks.remove(&(dim, cx, cz));
+        self.bedrock_chunks.insert((dim, cx, cz), Arc::new(state));
+        *self.bedrock_retry_after.lock().unwrap() = None;
+        self.bedrock_fallback_logged.store(false, Ordering::SeqCst);
+        if !self.bedrock_ready_logged.swap(true, Ordering::SeqCst) {
+            // First Bedrock chunk of the run: name the live
             // sidecar and the substitute downgrade that
             // was applied, so the log proves which engine
             // and registry translation produced the terrain.
-            let hello = crate::helix_sidecar::shared_hello()
+            let hello = crate::bedrock_sidecar::shared_hello()
                 .map(|h| format!(
                     "bedrock engine ({} block states, \
                      {} biomes)",
                     h.state_count, h.biome_count))
                 .unwrap_or_else(|e| format!("hello unavailable: {e}"));
-            let table = crate::helix_sidecar::embedded_block_table()
+            let table = crate::bedrock_sidecar::embedded_block_table()
                 .map(|t| format!(
                     "substitutes {} -> {} applied",
                     t.new_version, t.old_version))
@@ -1084,13 +1084,13 @@ impl World {
         Ok(chunk)
     }
 
-    /// Horizon wholesale seam (java engine): generate one
-    /// chunk through the vendored Horizon generator +
+    /// Velors wholesale seam (java engine): generate one
+    /// chunk through the vendored Velors generator +
     /// Bedrock adapter. `Err` (bundle/resources missing,
     /// mapping not total, generate failure) makes `chunk()`
     /// fall back to the local java pipeline with a loud log,
     /// never silently.
-    fn horizon_generate_chunk(
+    fn velors_generate_chunk(
         &self,
         dim: i32,
         cx: i32,
@@ -1099,12 +1099,12 @@ impl World {
     ) -> Result<ChunkData, String> {
         let wholesale = {
             let mut guard =
-                self.horizon_wholesale.lock().unwrap();
+                self.velors_wholesale.lock().unwrap();
             if guard.is_none() {
                 *guard = Some(Arc::new(
-                    crate::live48::generator::HorizonWholesale::new(
-                        self.horizon_bundle_dir.clone(),
-                        self.horizon_resources_dir.clone(),
+                    crate::live48::generator::VelorsWholesale::new(
+                        self.velors_bundle_dir.clone(),
+                        self.velors_resources_dir.clone(),
                         self.seed,
                         options.structures,
                     ),
@@ -1124,7 +1124,7 @@ impl World {
         let in_chunk = |x: i32, z: i32| {
             x.div_euclid(16) == cx && z.div_euclid(16) == cz
         };
-        let mut carry = HelixChunkExtras::default();
+        let mut carry = BedrockChunkExtras::default();
         let mut dropped = 0usize;
         for be in extras.block_entities {
             if in_chunk(be.x, be.z) {
@@ -1139,18 +1139,18 @@ impl World {
         }
         if dropped > 0 {
             log_line(format!(
-                "[worldgen] [!] horizon chunk dim={dim} {cx},{cz}: \
+                "[worldgen] [!] velors chunk dim={dim} {cx},{cz}: \
                  {dropped} block-entity/spawn record(s) \
                  addressed outside the chunk were dropped"));
         }
-        self.helix_chunks.remove(&(dim, cx, cz));
+        self.bedrock_chunks.remove(&(dim, cx, cz));
         self.aquifer_fluid_updates.remove(&(dim, cx, cz));
-        self.horizon_chunks.insert((dim, cx, cz),
-            Arc::new(HorizonChunkState {
+        self.velors_chunks.insert((dim, cx, cz),
+            Arc::new(VelorsChunkState {
                 extras: Mutex::new(Some(carry)),
                 structures: extras.structures,
             }));
-        if !self.horizon_ready_logged.swap(true, Ordering::SeqCst) {
+        if !self.velors_ready_logged.swap(true, Ordering::SeqCst) {
             log_line(format!(
                 "[worldgen] worldgenerator=java live:                  wholesale generator + Bedrock adapter; proto \
                  extras carried to materialise (first chunk: \
@@ -1158,7 +1158,7 @@ impl World {
                  {n_struct} structure starts)"
             ));
         }
-        self.horizon_fallback_logged
+        self.velors_fallback_logged
             .store(false, Ordering::SeqCst);
         Ok(chunk)
     }
@@ -1170,9 +1170,9 @@ impl World {
         // closed here too, never a multi-noise search
         // under a configured board.
         let checkerboard = self.checkerboard_source_snapshot();
-        // Bedrock (Helix) spawn: the java biome search
-        // below knows nothing about Helix terrain, so its
-        // column can land in a Helix ocean. Search the
+        // Bedrock (Bedrock) spawn: the java biome search
+        // below knows nothing about Bedrock terrain, so its
+        // column can land in a Bedrock ocean. Search the
         // actual generated spawn chunk instead (which is
         // the java chunk again if the sidecar fell back):
         // the dry, solid-ground column nearest the centre.
@@ -1243,7 +1243,7 @@ impl World {
         // spawn above the highest solid block in the actual chunk
         // column so feet/head are always in air.
         let (bx, bz) = (x.floor() as i32, z.floor() as i32);
-        // Horizon `initial_spawn` owns the spawn-column
+        // Velors `initial_spawn` owns the spawn-column
         // geometry (single owner; the former duplicate
         // top-down ground scans + rise loop are deleted):
         // `fixup_height` descends from gen height + 16 to
@@ -1256,10 +1256,10 @@ impl World {
         // as spawn ground. Leaves/log/wood stay excluded
         // (072-wave2-D canopy guard), so a tree column
         // falls through to the nearby-column search.
-        use horizon_core::geometry::{
+        use velors_core::geometry::{
             Aabb, ShapeOp, Vec3 as HVec3, VoxelShape,
         };
-        use horizon_gameplay::initial_spawn::{
+        use velors_gameplay::initial_spawn::{
             fixup_height, full_support,
         };
         let clear = |p: [i32; 3]| {
@@ -1369,14 +1369,14 @@ impl World {
         self.chunks.clear();
         self.chunk_packets.clear();
         self.aquifer_fluid_updates.clear();
-        // Helix carry describes the chunks just dropped;
+        // Bedrock carry describes the chunks just dropped;
         // regenerated chunks reinstall it (or not, on the
         // java path). A reload also retries a failed
         // sidecar immediately instead of waiting out the
         // cooldown.
-        self.helix_chunks.clear();
-        *self.helix_retry_after.lock().unwrap() = None;
-        self.helix_fallback_logged.store(false, Ordering::SeqCst);
+        self.bedrock_chunks.clear();
+        *self.bedrock_retry_after.lock().unwrap() = None;
+        self.bedrock_fallback_logged.store(false, Ordering::SeqCst);
         // worldgenerator is restart-only (switching engines
         // mid-run would mix generators inside one session):
         // a reload flip is named, the running engine stays.
@@ -1505,9 +1505,9 @@ impl World {
     }
 
     /// Generate (or fetch) a chunk, with structures + edits applied.
-    /// Horizon generation core invoked here on cache miss:
+    /// Velors generation core invoked here on cache miss:
     /// worldgen::with_cached_gen_checkerboard_source ->
-    /// Gen::generate (Horizon
+    /// Gen::generate (Velors
     /// carver/density/aquifer/decoration-order via worldgen/
     /// features/density lanes); join path queue_chunks ->
     /// chunk_packets_parallel -> chunk_packet -> chunk(), and
@@ -1539,8 +1539,8 @@ impl World {
         // error still fails closed below, and a disabled
         // dimension stays on its disabled chunk). Engine
         // selection is exact in production (strict, EXBY
-        // 2026-12-23): bedrock = Helix only, java =
-        // Horizon only; a selected engine that cannot
+        // 2026-12-23): bedrock = Bedrock only, java =
+        // Velors only; a selected engine that cannot
         // produce the chunk refuses generation with a
         // clear error instead of falling back to the other
         // engine or local generation. The loud fallback
@@ -1552,35 +1552,35 @@ impl World {
             2 => self.dimensions_enabled.read().unwrap().1,
             _ => false,
         };
-        let helix_chunk = if matches!(dim, 0 | 1 | 2)
+        let bedrock_chunk = if matches!(dim, 0 | 1 | 2)
             && dimension_enabled
             && self.worldgenerator() == WorldGenerator::Bedrock
             && !options.is_flat_or_void()
             && matches!(&checkerboard_source, Ok(None))
             && (self.strict_engines()
-                || !self.helix_cooling_down())
+                || !self.bedrock_cooling_down())
         {
-            match self.helix_generate_chunk(dim, cx, cz, options) {
+            match self.bedrock_generate_chunk(dim, cx, cz, options) {
                 Ok(chunk) => Some(chunk),
                 Err(e) if self.strict_engines() => {
                     Self::refuse_engine_error(
                         WorldGenerator::Bedrock, dim, cx, cz, &e)
                 }
                 Err(e) => {
-                    *self.helix_retry_after.lock().unwrap() =
-                        Some(Instant::now() + HELIX_RETRY_COOLDOWN);
+                    *self.bedrock_retry_after.lock().unwrap() =
+                        Some(Instant::now() + BEDROCK_RETRY_COOLDOWN);
                     if !self
-                        .helix_fallback_logged
+                        .bedrock_fallback_logged
                         .swap(true, Ordering::SeqCst)
                     {
                         log_line(format!(
                             "[worldgen] [!] worldgenerator=\
-                             bedrock (Helix Go) unavailable: \
+                             bedrock (Bedrock Go) unavailable: \
                              {}; falling back to java \
-                             (Horizon Rust) generation and \
+                             (Velors Rust) generation and \
                              retrying the sidecar in {}s",
                             e,
-                            HELIX_RETRY_COOLDOWN.as_secs()
+                            BEDROCK_RETRY_COOLDOWN.as_secs()
                         ));
                     }
                     None
@@ -1589,21 +1589,21 @@ impl World {
         } else {
             None
         };
-        let from_helix = helix_chunk.is_some();
-        // java engine: Horizon wholesale generator from
+        let from_bedrock = bedrock_chunk.is_some();
+        // java engine: Velors wholesale generator from
         // the fetched bundle + prepared resources. Strict
         // (production): any failure refuses generation --
         // the bundle was fetched at boot, so reaching here
         // broken means the selected engine is broken, and
         // local generation must not silently take over.
-        let horizon_chunk = if helix_chunk.is_none()
+        let velors_chunk = if bedrock_chunk.is_none()
             && matches!(dim, 0 | 1 | 2)
             && dimension_enabled
             && self.worldgenerator() == WorldGenerator::Java
             && !options.is_flat_or_void()
             && matches!(&checkerboard_source, Ok(None))
         {
-            match self.horizon_generate_chunk(dim, cx, cz, options)
+            match self.velors_generate_chunk(dim, cx, cz, options)
             {
                 Ok(chunk) => Some(chunk),
                 Err(e) if self.strict_engines() => {
@@ -1612,12 +1612,12 @@ impl World {
                 }
                 Err(e) => {
                     if !self
-                        .horizon_fallback_logged
+                        .velors_fallback_logged
                         .swap(true, Ordering::SeqCst)
                     {
                         log_line(format!(
                             "[worldgen] [!] worldgenerator=java \
-                             (Horizon wholesale) unavailable: \
+                             (Velors wholesale) unavailable: \
                              {e}; falling back to local java \
                              generation"
                         ));
@@ -1628,9 +1628,9 @@ impl World {
         } else {
             None
         };
-        let mut chunk = if let Some(chunk) = helix_chunk {
+        let mut chunk = if let Some(chunk) = bedrock_chunk {
             chunk
-        } else if let Some(chunk) = horizon_chunk {
+        } else if let Some(chunk) = velors_chunk {
             chunk
         } else if dim == 0 {
             // Fail closed BEFORE installing anything on
@@ -1764,15 +1764,15 @@ impl World {
                         dim, cx, cz, &e)
                 })
         };
-        let from_horizon = self.horizon_chunks
+        let from_velors = self.velors_chunks
             .contains_key(&(dim, cx, cz));
-        if !from_helix && !from_horizon {
-            // Locally generated chunk: any Helix carry an
+        if !from_bedrock && !from_velors {
+            // Locally generated chunk: any Bedrock carry an
             // earlier generation of this key installed no
             // longer describes the terrain, and its
             // presence would suppress the java structure
             // records at materialise.
-            self.helix_chunks.remove(&(dim, cx, cz));
+            self.bedrock_chunks.remove(&(dim, cx, cz));
         }
         // 072-perf: incremental eviction (oldest quarter) instead
         // of clear-all, which evicted chunks under the player.
@@ -1788,10 +1788,10 @@ impl World {
                     self.chunks.remove(&key);
                     self.chunk_packets.remove(&key);
                     self.chunk_last_used.remove(&key);
-                    // The Helix carry goes with its chunk;
+                    // The Bedrock carry goes with its chunk;
                     // regeneration reinstalls it.
-                    self.helix_chunks.remove(&key);
-                    self.horizon_chunks.remove(&key);
+                    self.bedrock_chunks.remove(&key);
+                    self.velors_chunks.remove(&key);
                 }
             }
         }
@@ -1876,7 +1876,7 @@ impl World {
         chunk: &ChunkData,
         overrides: &HashMap<(i32, i32, i32), i32>,
     ) -> Vec<u8> {
-        // Helix waterlogged cells ride as the second block
+        // Bedrock waterlogged cells ride as the second block
         // storage layer (the java encoder is single-layer
         // and `ChunkData` has nowhere to hold them). The
         // bitmap is keyed by the stored chunk, so an alias
@@ -1886,7 +1886,7 @@ impl World {
         // sends no water bitmap for nether/end.
         if dim == 0 {
             if let Some(state) =
-                self.helix_state(dim, chunk.cx, chunk.cz)
+                self.bedrock_state(dim, chunk.cx, chunk.cz)
             {
                 if !state.water.is_empty() {
                     let edited: HashSet<(i32, i32, i32)> =
@@ -1897,7 +1897,7 @@ impl World {
                     } else {
                         Some(overrides)
                     };
-                    return helix_level_chunk_packet(
+                    return bedrock_level_chunk_packet(
                         chunk, cx, cz, overrides,
                         &state.water, &edited);
                 }
@@ -2364,7 +2364,7 @@ mod checkerboard_server_tests {
         // Repeating X every 4 chunks, installed the way
         // from_config installs the env alias.
         let mut w = board_world("");
-        w.alias = horizon_core::chunk_alias::LevelAlias::
+        w.alias = velors_core::chunk_alias::LevelAlias::
             repeating(Some(4), None).unwrap();
         // Same stored chunk through an alias, generated once.
         assert!(std::sync::Arc::ptr_eq(
@@ -3172,7 +3172,7 @@ impl StateAwareBlockAccess for World {
     }
 }
 
-/// LevelChunk payload for a Helix overworld chunk with
+/// LevelChunk payload for a Bedrock overworld chunk with
 /// waterlogged cells: identical shape to
 /// `worldgen::build_chunk_payload` (subchunks from y=-64
 /// to `top_y`, then 24 biome storages from surface +
@@ -3186,7 +3186,7 @@ impl StateAwareBlockAccess for World {
 /// `chunk` carries stored coordinates (override keys and
 /// edit positions are stored absolute positions); the
 /// packet header is stamped by the caller wrapper.
-fn helix_chunk_payload(
+fn bedrock_chunk_payload(
     chunk: &ChunkData,
     biome_overrides: Option<&HashMap<(i32, i32, i32), i32>>,
     water: &[u8],
@@ -3289,11 +3289,11 @@ fn helix_chunk_payload(
     (sub_count, payload)
 }
 
-/// LevelChunk packet for a Helix chunk (see
-/// `helix_chunk_payload`); header stamped with the
+/// LevelChunk packet for a Bedrock chunk (see
+/// `bedrock_chunk_payload`); header stamped with the
 /// requested `(cx, cz)` so an alias serves the stored
 /// chunk under the requested coordinates.
-fn helix_level_chunk_packet(
+fn bedrock_level_chunk_packet(
     chunk: &ChunkData,
     cx: i32,
     cz: i32,
@@ -3302,7 +3302,7 @@ fn helix_level_chunk_packet(
     edited: &HashSet<(i32, i32, i32)>,
 ) -> Vec<u8> {
     let (sub_count, payload) =
-        helix_chunk_payload(chunk, biome_overrides, water, edited);
+        bedrock_chunk_payload(chunk, biome_overrides, water, edited);
     let mut w = Writer::with_capacity(payload.len() + 16);
     w.packet(PK_LEVEL_CHUNK);
     w.varint(cx as i64);
@@ -3497,7 +3497,7 @@ pub struct ServerHandle {
     shared: Arc<Shared>,
 }
 
-impl horizon_items::items::DropRng for entities::Rng {
+impl velors_items::items::DropRng for entities::Rng {
     fn chance(&mut self, p: f64) -> bool {
         entities::Rng::chance(self, p)
     }
@@ -3509,10 +3509,10 @@ impl horizon_items::items::DropRng for entities::Rng {
 impl ServerHandle {
     pub fn shutdown(&self) {
         self.shared.stopping.store(true, Ordering::SeqCst);
-        // The Helix sidecar is a child process of this
+        // The Bedrock sidecar is a child process of this
         // server run; a later start respawns it lazily.
-        crate::helix_sidecar::shutdown_shared();
-        crate::helix_entity::shutdown_shared();
+        crate::bedrock_sidecar::shutdown_shared();
+        crate::bedrock_entity::shutdown_shared();
     }
     /// Current live configuration (post any /reload).
     pub fn config(&self) -> Config {
@@ -3656,7 +3656,7 @@ fn modal_form_request_packet(form_id: u64, form_json: &str) -> Vec<u8> {
 fn plugin_item_nbt(
     action: &Json,
 ) -> Result<Option<Vec<u8>>, String> {
-    use horizon_core::nbt::Tag;
+    use velors_core::nbt::Tag;
     let Some(value) = action.get("nbt") else {
         return Ok(None);
     };
@@ -3669,17 +3669,17 @@ fn plugin_item_nbt(
         Tag::Compound(_) => plugin_nbt_policy(&tag, 0)
             .and_then(|()| {
                 // Bytes come from the single NBT owner
-                // (`horizon_core::nbt` Bedrock little-endian);
+                // (`velors_core::nbt` Bedrock little-endian);
                 // the policy walk above keeps this boundary's
                 // stricter caps, the byte cap is the writer's.
                 // Clone is bounded by the policy (depth, and
                 // the 64KiB cap on what can succeed).
-                horizon_core::nbt::write_bedrock_named(
-                    &horizon_core::nbt::NamedTag {
+                velors_core::nbt::write_bedrock_named(
+                    &velors_core::nbt::NamedTag {
                         name: "".into(),
                         tag: tag.clone(),
                     },
-                    horizon_core::nbt::Limits {
+                    velors_core::nbt::Limits {
                         max_bytes: 65_536,
                         max_nodes: usize::MAX,
                         max_depth: 129,
@@ -3692,7 +3692,7 @@ fn plugin_item_nbt(
             }),
         _ => Err("nbt: item nbt must be a compound".into()),
     };
-    horizon_core::nbt::discard_tag(tag);
+    velors_core::nbt::discard_tag(tag);
     result
 }
 
@@ -3702,10 +3702,10 @@ fn plugin_item_nbt(
 /// bounds it), i16 name/string lengths, no `End` values, no
 /// mixed lists. Error strings are this boundary's, unchanged.
 fn plugin_nbt_policy(
-    tag: &horizon_core::nbt::Tag,
+    tag: &velors_core::nbt::Tag,
     depth: u32,
 ) -> Result<(), String> {
-    use horizon_core::nbt::Tag;
+    use velors_core::nbt::Tag;
     if depth > 128 {
         return Err("nbt: too deep or over 64KiB".into());
     }
@@ -3899,8 +3899,8 @@ fn bossbar_overlay_byte(name: &str) -> u8 {
 #[cfg(all(test, feature = "core-tests"))]
 mod worldgenerator_tests {
     use super::{
-        config, helix_chunk_payload,
-        helix_chunk_to_chunk_data,
+        config, bedrock_chunk_payload,
+        bedrock_chunk_to_chunk_data,
         worldgenerator_from_properties_text, Config,
         GenOptions, World, WorldGenerator,
     };
@@ -3926,21 +3926,21 @@ mod worldgenerator_tests {
         // Legacy spelling keeps existing installs on their
         // engine; the new key outranks it.
         assert_eq!(
-            parse("generation-engine=horizon-rust\n"),
+            parse("generation-engine=velors-rust\n"),
             Some(Ok(WorldGenerator::Java))
         );
         assert_eq!(
-            parse("generation-engine=helix-go\n"),
+            parse("generation-engine=bedrock-go\n"),
             Some(Ok(WorldGenerator::Bedrock))
         );
         assert_eq!(
-            parse("generation-engine=horizon-rust\n\
+            parse("generation-engine=velors-rust\n\
                    worldgenerator=bedrock\n"),
             Some(Ok(WorldGenerator::Bedrock))
         );
         assert_eq!(parse("server-port=19132\n"), None);
         assert!(matches!(
-            parse("worldgenerator=horizon\n"),
+            parse("worldgenerator=velors\n"),
             Some(Err(_))
         ));
     }
@@ -3948,7 +3948,7 @@ mod worldgenerator_tests {
     #[test]
     fn bedrock_is_the_default_and_prompt_is_exact() {
         // Fresh / non-interactive runs take bedrock
-        // (Helix) without being asked; the console line
+        // (Bedrock) without being asked; the console line
         // is exact, with no extra explanation.
         assert_eq!(
             super::resolve_worldgenerator(&Config::default()),
@@ -3985,8 +3985,8 @@ mod worldgenerator_tests {
             ..Config::default()
         };
         let mut world = World::from_config(&config, None);
-        world.horizon_bundle_dir = dir.join(".velors/java-bundle");
-        world.horizon_resources_dir =
+        world.velors_bundle_dir = dir.join(".velors/java-bundle");
+        world.velors_resources_dir =
             dir.join(".velors/java-resources");
         world.set_worldgenerator(WorldGenerator::Java);
         world.set_strict_engines(true);
@@ -4005,7 +4005,7 @@ mod worldgenerator_tests {
         // (authoritative override): a bedrock world must
         // produce exactly the java chunk (loud log, no
         // silent substitute terrain of another kind), and
-        // must not leave a Helix source record behind.
+        // must not leave a Bedrock source record behind.
         // The shared client is shut down first so a
         // sidecar spawned by an earlier test in this
         // process cannot answer instead.
@@ -4013,15 +4013,15 @@ mod worldgenerator_tests {
             std::sync::Mutex::new(());
         let _guard = ENV_LOCK.lock().unwrap();
         let previous =
-            std::env::var_os("HELIX_SIDECAR_BIN");
-        crate::helix_sidecar::shutdown_shared();
+            std::env::var_os("BEDROCK_SIDECAR_BIN");
+        crate::bedrock_sidecar::shutdown_shared();
         std::env::set_var(
-            "HELIX_SIDECAR_BIN",
-            "/nonexistent/velors-helix-sidecar-test");
+            "BEDROCK_SIDECAR_BIN",
+            "/nonexistent/velors-bedrock-sidecar-test");
         // Again, in case a parallel test respawned the
         // real sidecar between the shutdown and the env
         // change; from here any spawn reads the bad path.
-        crate::helix_sidecar::shutdown_shared();
+        crate::bedrock_sidecar::shutdown_shared();
         let config = Config {
             world_seed: 20261216,
             ..Config::default()
@@ -4034,18 +4034,18 @@ mod worldgenerator_tests {
         let b = bedrock.chunk(0, 0, 0);
         match previous {
             Some(value) => std::env::set_var(
-                "HELIX_SIDECAR_BIN", value),
-            None => std::env::remove_var("HELIX_SIDECAR_BIN"),
+                "BEDROCK_SIDECAR_BIN", value),
+            None => std::env::remove_var("BEDROCK_SIDECAR_BIN"),
         }
         assert_eq!(a.blocks, b.blocks);
         assert_eq!(a.biomes, b.biomes);
         assert_eq!(a.heights, b.heights);
-        assert!(bedrock.helix_state(0, 0, 0).is_none());
-        assert!(bedrock.helix_cooling_down());
+        assert!(bedrock.bedrock_state(0, 0, 0).is_none());
+        assert!(bedrock.bedrock_cooling_down());
     }
 
     #[test]
-    fn helix_disabled_toggle_refuses_by_name() {
+    fn bedrock_disabled_toggle_refuses_by_name() {
         // A generation toggle the sidecar cannot honour
         // is refused before any sidecar contact, naming
         // the toggle, so chunk() falls back loudly.
@@ -4056,14 +4056,14 @@ mod worldgenerator_tests {
             ..GenOptions::default()
         };
         let err = world
-            .helix_generate_chunk(0, 0, 0, options)
+            .bedrock_generate_chunk(0, 0, 0, options)
             .unwrap_err();
         assert!(err.contains("structures"), "{err}");
     }
 
-    fn synthetic_helix_chunk(
-    ) -> crate::helix_sidecar::Chunk {
-        use crate::helix_sidecar::{
+    fn synthetic_bedrock_chunk(
+    ) -> crate::bedrock_sidecar::Chunk {
+        use crate::bedrock_sidecar::{
             BlockEntity, Chunk, Dimension, EntitySpawn,
             PendingTick, SubChunk,
         };
@@ -4137,10 +4137,10 @@ mod worldgenerator_tests {
     }
 
     #[test]
-    fn helix_chunk_conversion_maps_all_layers() {
+    fn bedrock_chunk_conversion_maps_all_layers() {
         let (chunk, state, dropped) =
-            helix_chunk_to_chunk_data(
-                synthetic_helix_chunk(), 12345).unwrap();
+            bedrock_chunk_to_chunk_data(
+                synthetic_bedrock_chunk(), 12345).unwrap();
         assert_eq!(dropped, 1);
         assert_eq!((chunk.cx, chunk.cz, chunk.seed), (2, -1, 12345));
         let stone = crate::registry::registry()
@@ -4163,20 +4163,20 @@ mod worldgenerator_tests {
     }
 
     #[test]
-    fn helix_chunk_conversion_refuses_unknown_hash() {
-        let mut helix = synthetic_helix_chunk();
-        helix.subchunks[0].palette[1] = 0x7fff_ffff;
-        let err = helix_chunk_to_chunk_data(helix, 1)
+    fn bedrock_chunk_conversion_refuses_unknown_hash() {
+        let mut bedrock = synthetic_bedrock_chunk();
+        bedrock.subchunks[0].palette[1] = 0x7fff_ffff;
+        let err = bedrock_chunk_to_chunk_data(bedrock, 1)
             .unwrap_err();
         assert!(err.contains("not in the velors registry"),
                 "{err}");
     }
 
     #[test]
-    fn helix_payload_carries_water_second_layer() {
-        let (chunk, state, _) = helix_chunk_to_chunk_data(
-            synthetic_helix_chunk(), 12345).unwrap();
-        let (sub_count, payload) = helix_chunk_payload(
+    fn bedrock_payload_carries_water_second_layer() {
+        let (chunk, state, _) = bedrock_chunk_to_chunk_data(
+            synthetic_bedrock_chunk(), 12345).unwrap();
+        let (sub_count, payload) = bedrock_chunk_payload(
             &chunk, None, &state.water, &HashSet::new());
         // top_y=63 -> sections -4..=3.
         assert_eq!(sub_count, 8);
@@ -4230,44 +4230,44 @@ pub fn start_server(mut config: Config) -> std::io::Result<ServerHandle> {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput, error));
     }
-    // Horizon native data-load hooks, installed on the one start
+    // Velors native data-load hooks, installed on the one start
     // path desktop/Android/embedders share, before any loader or
     // loot roll can ask: the vanilla item-ability default is the
-    // items layer's table (the same callback Horizon's entry
+    // items layer's table (the same callback Velors's entry
     // point installs), so `neoforge:can_item_perform_ability` in
     // the world loot engine answers instead of defaulting false.
     // The native-mod callbacks stay inert — Bedrock plugins are
-    // the separate system below, not Horizon trait mods. First
+    // the separate system below, not Velors trait mods. First
     // installation wins; a restart in this process keeps it.
-    let _ = horizon_world::native_load_hooks::install_bedrock(
-        horizon_items::item_abilities::vanilla_can_perform,
+    let _ = velors_world::native_load_hooks::install_bedrock(
+        velors_items::item_abilities::vanilla_can_perform,
     );
-    // Horizon native enchantment-level hook, same start path and
+    // Velors native enchantment-level hook, same start path and
     // same reasoning: gameplay enchantment reads
-    // (`all_enchantments`/`enchantment_level` in horizon-items)
+    // (`all_enchantments`/`enchantment_level` in velors-items)
     // route through it, and the Bedrock callback is the inert
     // vanilla answer — no NeoForge mod runtime exists here to
     // answer `GetEnchantmentLevelEvent`, so the stack's own
     // levels stand. Reinstalling refreshes the placeholder;
     // it never clobbers a custom callback (see the module).
-    let _ = horizon_items::native_enchantment_hooks::install_bedrock();
-    // Horizon cache snapshots (behaviours/registry tables, worldgen
+    let _ = velors_items::native_enchantment_hooks::install_bedrock();
+    // Velors cache snapshots (behaviours/registry tables, worldgen
     // block tables, block facts) only store/restore once a cache
     // folder is set; without this every store silently skipped and
-    // horizon_core::background_writes counted no producers for the
+    // velors_core::background_writes counted no producers for the
     // shutdown waits to drain. Set it here, the one start path
     // desktop/Android/embedders share, before any loader runs.
-    // OnceLock in horizon-world: the first data_dir of the process
+    // OnceLock in velors-world: the first data_dir of the process
     // wins, so an in-process restart on another data_dir keeps the
     // first cache folder (snapshots are keyed by source digests,
     // so a shared folder can only hit on identical resources).
-    crate::horizon_world::level::Behaviours::set_cache_dir(
-        config.data_dir.join(".horizon-cache"));
+    crate::velors_world::level::Behaviours::set_cache_dir(
+        config.data_dir.join(".velors-cache"));
     // Undo a previous in-process shutdown's seal on background
     // cache writes (Android Stop then Start): without this every
     // snapshot write this run would land inline on its loader
     // thread instead of its own. No-op on a first start.
-    crate::horizon_core::background_writes::reopen();
+    crate::velors_core::background_writes::reopen();
     let _ = registry();
     // Single-instance lock first: two servers on one data dir
     // would race every atomic save below.
@@ -4276,10 +4276,10 @@ pub fn start_server(mut config: Config) -> std::io::Result<ServerHandle> {
     } else {
         None
     };
-    // Refuse a Horizon native (Java) world folder before the seed,
+    // Refuse a Velors native (Java) world folder before the seed,
     // layout or snapshot writes below can mix Bedrock files into
     // it; the copied world_storage module owns that decision.
-    crate::horizon_world::world_storage::require_bedrock_world(
+    crate::velors_world::world_storage::require_bedrock_world(
         &config.world_dir())?;
     let _ = persistence::cleanup_stale_tmp(&config.data_dir, 3600);
     let _ = persistence::cleanup_stale_tmp(
@@ -4296,7 +4296,7 @@ pub fn start_server(mut config: Config) -> std::io::Result<ServerHandle> {
     }
     // Data-directory layout: plugins/, datapacks/, resource_packs/,
     // behavior_packs/, worlds/, config/, logs/, players/,
-    // crash-reports/, worldgen-bundle/, horizon-resources/
+    // crash-reports/, worldgen-bundle/, velors-resources/
     // (+ README each), server.properties and the root name-list
     // files (whitelist.txt, ops.txt, banned-players.txt).
     // Failure is fatal: a server that cannot create its own
@@ -4435,8 +4435,8 @@ pub fn start_server(mut config: Config) -> std::io::Result<ServerHandle> {
     // BDS `server-portv6` (restart-only): snapshot before
     // config moves into Shared; /reload never rebinds it.
     let bind_port_v6 = config.bds_settings().port_v6;
-    // worldgenerator contract (bedrock = Helix Go, the
-    // default; java = Horizon Rust, faster): resolve the
+    // worldgenerator contract (bedrock = Bedrock Go, the
+    // default; java = Velors Rust, faster): resolve the
     // saved choice now that ensure_layout has written
     // server.properties, stamp it into the world metadata
     // (warning on a switch over an existing world), and
@@ -4450,10 +4450,10 @@ pub fn start_server(mut config: Config) -> std::io::Result<ServerHandle> {
     // selected engine's inputs are decided then, not at the
     // first join. Synchronous only when a selected engine
     // actually reads the bundle (java generation or java mob
-    // AI): with bedrock=Helix for both, the 62 MiB Mojang jar
+    // AI): with bedrock=Bedrock for both, the 62 MiB Mojang jar
     // download + conversion used to block the whole boot --
     // port closed, console stop ignored -- for minutes on a
-    // slow link, for data Helix never reads. It still
+    // slow link, for data Bedrock never reads. It still
     // self-installs on that first run, in the background, so
     // switching worldgenerator/mobai to java later finds it
     // ready; the completion line lands in the log when done.
@@ -4479,7 +4479,7 @@ pub fn start_server(mut config: Config) -> std::io::Result<ServerHandle> {
             }) {
             Ok(_) => log_line(
                 "[bundle] vanilla bundle installs in the \
-                 background; bedrock (Helix) generation and \
+                 background; bedrock (Bedrock) generation and \
                  mob AI do not wait for it"
                     .to_string()),
             Err(e) => log_line(format!(
@@ -4490,7 +4490,7 @@ pub fn start_server(mut config: Config) -> std::io::Result<ServerHandle> {
         crate::bundle_fetch::BundleMode::InProgress
     };
     // Exact engine selection (EXBY 2026-12-23):
-    // bedrock = Helix, java = Horizon, for generation
+    // bedrock = Bedrock, java = Velors, for generation
     // and mob AI alike. The selected engine is live or
     // startup refuses with a clear error -- never a
     // silent fallback to the other engine or to local
@@ -4518,17 +4518,17 @@ pub fn start_server(mut config: Config) -> std::io::Result<ServerHandle> {
             }
             WorldGenerator::Bedrock => {
                 // Registry data first: a lone binary in an
-                // empty folder has no .helix/ beside it, and
+                // empty folder has no .bedrock/ beside it, and
                 // the sidecar crashed on the missing
                 // block_palette.nbt. Install it (pinned
                 // download, like the bundle) and point the
                 // sidecar at it before spawning.
-                match crate::bundle_fetch::ensure_helix_registry_data(
+                match crate::bundle_fetch::ensure_bedrock_registry_data(
                     &config.data_dir,
                 ) {
                     Ok(Some(testdata)) => {
                         std::env::set_var(
-                            "HELIX_DATA_DIR",
+                            "BEDROCK_DATA_DIR",
                             &testdata,
                         );
                     }
@@ -4552,7 +4552,7 @@ pub fn start_server(mut config: Config) -> std::io::Result<ServerHandle> {
                 // broken sidecar is a boot error naming the
                 // engine, not a first-chunk surprise or a
                 // silent java substitution.
-                match crate::helix_sidecar::shared_hello() {
+                match crate::bedrock_sidecar::shared_hello() {
                     Ok(h) => log_line(format!(
                         "[worldgen] worldgenerator=bedrock live ({} block states, {} block names, {} biomes)",
                         h.state_count, h.block_name_count,
@@ -4573,12 +4573,12 @@ pub fn start_server(mut config: Config) -> std::io::Result<ServerHandle> {
             "[worldgen] worldgenerator={} selected; flat/void/checkerboard world type uses the local options path that defines it",
             selected_generator.describe()));
     }
-    // mobai, same exact contract: bedrock = Helix entity
-    // sidecar decisions only, java = in-process Horizon
+    // mobai, same exact contract: bedrock = Bedrock entity
+    // sidecar decisions only, java = in-process Velors
     // mob AI only.
     match config.mobai() {
         GenerationEngine::Bedrock if config.mob_ai_enabled => {
-            match crate::helix_entity::ensure_started() {
+            match crate::bedrock_entity::ensure_started() {
                 Ok(hello) => log_line(format!(
                     "[mobai] mobai=bedrock live: bedrock engine owns mob AI; targeting/movement/combat from the bedrock engine")),
                 Err(e) => {
@@ -6284,7 +6284,7 @@ struct DimState {
     items: Vec<ItemEntity>,
     projectiles: Vec<Projectile>,
     xp_orbs: Vec<XpOrb>,
-    /// Active raid (Horizon raid state machine in entities.rs,
+    /// Active raid (Velors raid state machine in entities.rs,
     /// adapted LGPL-3.0-or-later; see NOTICE.md). Was previously
     /// never stored or ticked, so raids could not happen at all.
     raid: Option<entities::Raid>,
@@ -6292,17 +6292,17 @@ struct DimState {
     /// Lingering potion clouds: (cloud, pos, effect, amplifier, ticks).
     clouds: Vec<(inventory::items::LingeringCloud, [f64; 3],
                  String, i32, i64)>,
-    /// Horizon `mob_index` cache over `mobs` by Bedrock
+    /// Velors `mob_index` cache over `mobs` by Bedrock
     /// `runtime_id` (self-validating; spawns/removals/dimension
     /// swaps need not notify it). Single owner of mob-by-id
     /// lookup for the paths routed through `find_mob` /
     /// `find_mob_mut` / `mob_pos` below.
-    mob_index: horizon_gameplay::mob_index::IdIndex<i64>,
+    mob_index: velors_gameplay::mob_index::IdIndex<i64>,
 }
 
 impl DimState {
     /// Position of the mob with this `runtime_id`, via the
-    /// Horizon index instead of a linear scan.
+    /// Velors index instead of a linear scan.
     fn mob_pos(&mut self, id: i64) -> Option<usize> {
         let Self { mobs, mob_index, .. } = self;
         mob_index.find(mobs, |m| m.runtime_id, id)
@@ -6814,8 +6814,8 @@ struct Game {
     pending_block_resets: Vec<(u64, BlockPos, i32, String)>,
     /// Primed TNT: (explode tick, pos, dim). Fuse 80t, power 4.
     storage_data: Vec<(String, Vec<(String, String)>)>,
-    /// Named `/random` sequences (horizon-items owner).
-    random_sequences: horizon_items::random_sequences::RandomSequences,
+    /// Named `/random` sequences (velors-items owner).
+    random_sequences: velors_items::random_sequences::RandomSequences,
     tick_rate: f64,
     tick_frozen: bool,
     tick_step_remaining: i64,
@@ -6824,16 +6824,16 @@ struct Game {
     tick_durations: Vec<f64>,
     /// 072-perf phase profiler (/mspt, /spark).
     profiler: crate::perf::TickProfiler,
-    /// Horizon LAN event timings (horizon_gameplay::lan::
+    /// Velors LAN event timings (velors_gameplay::lan::
     /// PacketTimings): every dispatched packet is timed in
     /// handle_game_packet; tick_world logs burst notes + totals
     /// on a slow tick / short-packet burst and resets.
-    packet_timings: horizon_gameplay::lan::PacketTimings,
-    /// Horizon LAN idle pass (horizon_gameplay::lan::
+    packet_timings: velors_gameplay::lan::PacketTimings,
+    /// Velors LAN idle pass (velors_gameplay::lan::
     /// BedrockIdleStates): one pass per dimension per tick in
     /// tick_entities decides which item entities need no
     /// MoveActorAbsolute this tick.
-    idle_items: horizon_gameplay::lan::BedrockIdleStates,
+    idle_items: velors_gameplay::lan::BedrockIdleStates,
     tick_timestamps: Vec<f64>,
     command_count: u64,
     rng: entities::Rng,
@@ -6867,7 +6867,7 @@ struct Game {
     /// Redstone graph engine (0.7.0): wire power, torches, diodes,
     /// pistons, observers, plates, devices.
     redstone: RedstoneEngine,
-    /// Horizon live features (live48::live) opened at startup
+    /// Velors live features (live48::live) opened at startup
     /// from a shipped worldgen bundle; None until a bundle
     /// ships. Stored, not placing: no Bedrock FeatureWorld
     /// adapter yet, so local growers remain the owner.
@@ -6945,11 +6945,11 @@ struct Game {
         crate::animations::SwingGate>,
     use_start_tick: HashMap<SocketAddr, u64>,
     /// Attached elytra-boost rockets per player:
-    /// (rocket actor id, `horizon_gameplay::fireworks`
+    /// (rocket actor id, `velors_gameplay::fireworks`
     /// `BedrockRocket::launched_attached` state), ticked by
     /// `tick_attached_fireworks`, dropped with the session.
     attached_fireworks: HashMap<SocketAddr, Vec<(
-        i64, horizon_gameplay::fireworks::BedrockRocket)>>,
+        i64, velors_gameplay::fireworks::BedrockRocket)>>,
     /// Same-tick dedupe for the emit intercepts in
     /// `apply_entity_event` (ravager roar can fire from
     /// both the damage branch and the hostile decision
@@ -6978,25 +6978,25 @@ struct Game {
     /// persisted via to_save (persist_trader_spawner).
     #[allow(dead_code)]
     trader_spawner: TraderSpawnerState,
-    /// Horizon DirectVillagerState single owner (default
+    /// Velors DirectVillagerState single owner (default
     /// build): server holds + ticks + persists its trader
     /// clock INSTEAD of the fallback above (never both).
     /// The held siege state is lent whole (siege_mut) to
-    /// horizon_gameplay::village_siege::tick each tick via
+    /// velors_gameplay::village_siege::tick each tick via
     /// tick_village_siege/SiegeAdapter: single owner of
     /// tonight/setup/spot/counters, no server duplicate.
-    #[cfg(bedrock_horizon_gameplay)]
+    #[cfg(velors_gameplay)]
     villager_state: DirectVillagerState,
     /// Next tick a failed trader-spawner persist may retry
     /// (throttles write+log spam on a broken disk; a forced
     /// snapshot persist ignores it).
     trader_spawner_retry_tick: u64,
-    /// Cat spawner clock (horizon-gameplay `cat_spawner`
+    /// Cat spawner clock (velors-gameplay `cat_spawner`
     /// pure core): ONE instance for the whole session,
     /// ticked per server tick in tick_cat_spawner. Runtime
     /// only (not persisted; a restart re-offers the first
     /// attempt, like the siege counters).
-    cat_spawner: horizon_gameplay::cat_spawner::CatSpawner,
+    cat_spawner: velors_gameplay::cat_spawner::CatSpawner,
     /// BH managed lane (EndDragonFight, dimensions.rs SERVER
     /// HOOKS): one fight state per world; only `kills` is
     /// persisted (end-dragon-fight.txt beside the snapshot
@@ -7042,7 +7042,7 @@ struct Game {
     /// still happens once at claim time.
     piston_syncs: Vec<crate::redstone::MovingBlockSync>,
     /// Per-entity piston displacement limiter by
-    /// runtime id (Horizon 0.51/tick across ALL
+    /// runtime id (Velors 0.51/tick across ALL
     /// pistons pushing that entity); cleared whenever
     /// no sync is retained, so despawned ids cannot
     /// leak or carry stale limiter state into a later
@@ -7602,17 +7602,17 @@ fn apply_entity_record_observable_state(
     }
 }
 
-/// Custom tick payload for Horizon feature block
+/// Custom tick payload for Velors feature block
 /// ticks with no dedicated engine kind: due handler
 /// runs the neighbour/shape update.
 const FEATURE_BLOCK_TICK_PAYLOAD: i32 = 2101;
 
-/// Bedrock facts/draws for Horizon `village_siege::tick`
+/// Bedrock facts/draws for Velors `village_siege::tick`
 /// (see `Game::tick_village_siege`): measures players, POI
 /// village sections, surface height and spawn-column
 /// passability, draws from the server RNG, and spawns through
 /// `Game::spawn_mob`. All siege decisions/constants live in
-/// `horizon_gameplay::village_siege`; named parked facts
+/// `velors_gameplay::village_siege`; named parked facts
 /// (without_zombie_sieges biome tag, full spawn-rules table,
 /// finalize-at-origin difficulty, cancel event) are documented
 /// in that module's header. EXBY option A (2026-12-18):
@@ -7621,26 +7621,26 @@ const FEATURE_BLOCK_TICK_PAYLOAD: i32 = 2101;
 /// `village-siege` server.properties key (default false), so
 /// the siege is off in production unless explicitly opted
 /// in; the key is live on /reload.
-#[cfg(bedrock_horizon_gameplay)]
+#[cfg(velors_gameplay)]
 struct SiegeAdapter<'a> {
     game: &'a mut Game,
 }
 
-#[cfg(bedrock_horizon_gameplay)]
-impl horizon_gameplay::village_siege::SiegeLevel for SiegeAdapter<'_> {
+#[cfg(velors_gameplay)]
+impl velors_gameplay::village_siege::SiegeLevel for SiegeAdapter<'_> {
     fn siege(
         &mut self,
-    ) -> &mut horizon_gameplay::village_siege::VillageSiege {
+    ) -> &mut velors_gameplay::village_siege::VillageSiege {
         self.game.villager_state.siege_mut()
     }
     fn siege_config(
         &self,
-    ) -> horizon_gameplay::village_siege::VillageSiegeConfig {
+    ) -> velors_gameplay::village_siege::VillageSiegeConfig {
         // EXBY option A: off by default behind the
         // `village-siege` opt-in (config default false,
         // live on /reload); never the trait's
         // pending-decision default in production.
-        horizon_gameplay::village_siege::VillageSiegeConfig::opt_in(
+        velors_gameplay::village_siege::VillageSiegeConfig::opt_in(
             self.game.shared.config.read().unwrap()
                 .village_siege_enabled())
     }
@@ -7666,12 +7666,12 @@ impl horizon_gameplay::village_siege::SiegeLevel for SiegeAdapter<'_> {
     }
     fn players(
         &self,
-    ) -> Vec<horizon_gameplay::village_siege::SiegePlayer> {
+    ) -> Vec<velors_gameplay::village_siege::SiegePlayer> {
         self.game.players.values()
             .filter(|p| p.dimension == 0)
             .map(|p| {
                 let pos = p.state.position;
-                horizon_gameplay::village_siege::SiegePlayer {
+                velors_gameplay::village_siege::SiegePlayer {
                     position: [f64::from(pos.0), f64::from(pos.1), f64::from(pos.2)],
                     alive: !p.dead,
                     spectator: p.is_spectator(),
@@ -7718,10 +7718,10 @@ impl horizon_gameplay::village_siege::SiegeLevel for SiegeAdapter<'_> {
     }
 }
 
-/// Bedrock host for Horizon `teleport_consume`: live player/world
+/// Bedrock host for Velors `teleport_consume`: live player/world
 /// facts and Bedrock outputs for one player. Attempt loop, draw
 /// order, landing search and success ordering live in
-/// `horizon_world::teleport_consume`; this only answers/performs.
+/// `velors_world::teleport_consume`; this only answers/performs.
 struct TeleportConsumeHost<'a> {
     game: &'a mut Game,
     addr: SocketAddr,
@@ -7744,17 +7744,17 @@ impl TeleportConsumeHost<'_> {
     }
 }
 
-impl horizon_world::teleport_consume::BedrockTeleportHost
+impl velors_world::teleport_consume::BedrockTeleportHost
     for TeleportConsumeHost<'_>
 {
-    fn position(&self) -> horizon_core::geometry::Vec3 {
+    fn position(&self) -> velors_core::geometry::Vec3 {
         let pos = self
             .game
             .players
             .get(&self.addr)
             .map(|p| p.state.position)
             .unwrap_or((0.0, 0.0, 0.0));
-        horizon_core::geometry::Vec3::new(
+        velors_core::geometry::Vec3::new(
             f64::from(pos.0),
             f64::from(pos.1),
             f64::from(pos.2),
@@ -7782,7 +7782,7 @@ impl horizon_world::teleport_consume::BedrockTeleportHost
     }
     fn can_teleport_to(
         &mut self,
-        cell: horizon_core::position::BlockPos,
+        cell: velors_core::position::BlockPos,
     ) -> bool {
         // #entities_can_teleport_to is blocks_motion; the registry
         // solidity flag is Bedrock's spelling of it.
@@ -7793,7 +7793,7 @@ impl horizon_world::teleport_consume::BedrockTeleportHost
             self.dim(),
         ))
     }
-    fn collides(&mut self, at: horizon_core::geometry::Vec3) -> bool {
+    fn collides(&mut self, at: velors_core::geometry::Vec3) -> bool {
         let (width, height) = self
             .game
             .players
@@ -7811,7 +7811,7 @@ impl horizon_world::teleport_consume::BedrockTeleportHost
             width,
         )
     }
-    fn contains_liquid(&mut self, at: horizon_core::geometry::Vec3) -> bool {
+    fn contains_liquid(&mut self, at: velors_core::geometry::Vec3) -> bool {
         let (width, height) = self
             .game
             .players
@@ -7865,14 +7865,14 @@ impl horizon_world::teleport_consume::BedrockTeleportHost
     fn stop_riding(&mut self) {
         self.game.dismount_vehicle(self.addr, false);
     }
-    fn teleport_to(&mut self, at: horizon_core::geometry::Vec3) -> bool {
+    fn teleport_to(&mut self, at: velors_core::geometry::Vec3) -> bool {
         let Some(player) = self.game.players.get(&self.addr) else {
             return false;
         };
         let (runtime, dim, from) =
             (player.runtime_id(), player.dimension, player.state.position);
         // Origin cues before the move; destination cues arrive via
-        // teleport_cues in Horizon's success order.
+        // teleport_cues in Velors's success order.
         self.game.send_cues(
             crate::animations::CueTrigger::Teleport,
             runtime,
@@ -7889,7 +7889,7 @@ impl horizon_world::teleport_consume::BedrockTeleportHost
             .get(&self.addr)
             .is_some_and(|p| p.state.position == target)
     }
-    fn teleport_event(&mut self, old: horizon_core::geometry::Vec3) {
+    fn teleport_event(&mut self, old: velors_core::geometry::Vec3) {
         let runtime = self.runtime();
         self.game.queue_sculk_vibration(
             self.dim(),
@@ -7903,7 +7903,7 @@ impl horizon_world::teleport_consume::BedrockTeleportHost
             false,
         );
     }
-    fn teleport_cues(&mut self, at: horizon_core::geometry::Vec3, _fox: bool) {
+    fn teleport_cues(&mut self, at: velors_core::geometry::Vec3, _fox: bool) {
         let (runtime, dim) = (self.runtime(), self.dim());
         self.game.send_cues(
             crate::animations::CueTrigger::Teleport,
@@ -8384,11 +8384,11 @@ impl Game {
             trader_spawner.load(saved);
             saved
         };
-        #[cfg(bedrock_horizon_gameplay)]
+        #[cfg(velors_gameplay)]
         let mut villager_state = DirectVillagerState::new();
-        #[cfg(bedrock_horizon_gameplay)]
+        #[cfg(velors_gameplay)]
         villager_state.load_spawner_pair(trader_saved_pair);
-        #[cfg(bedrock_horizon_gameplay)]
+        #[cfg(velors_gameplay)]
         log_line("[trader] villager clock \
                   live (fallback idle)");
         // BH managed lane (EndDragonFight): restore the
@@ -8681,9 +8681,9 @@ impl Game {
             tick_durations: Vec::new(),
             profiler: crate::perf::TickProfiler::new(),
             packet_timings:
-                horizon_gameplay::lan::PacketTimings::default(),
+                velors_gameplay::lan::PacketTimings::default(),
             idle_items:
-                horizon_gameplay::lan::BedrockIdleStates::default(),
+                velors_gameplay::lan::BedrockIdleStates::default(),
             tick_timestamps: Vec::new(),
             command_count: 0,
             rng: entities::Rng::new(0x5eed_2026_1214),
@@ -8777,11 +8777,11 @@ impl Game {
             player_session_gen: HashMap::new(),
             world_state_extra,
             trader_spawner,
-            #[cfg(bedrock_horizon_gameplay)]
+            #[cfg(velors_gameplay)]
             villager_state,
             trader_spawner_retry_tick: 0,
             cat_spawner:
-                horizon_gameplay::cat_spawner::CatSpawner::default(),
+                velors_gameplay::cat_spawner::CatSpawner::default(),
             end_dragon_fight,
             end_gateway_exits,
             gateway_entity_cooldown: HashMap::new(),
@@ -8796,14 +8796,14 @@ impl Game {
             bonus_chest_level_settings,
             live_features: None,
         };
-        // Sculk/Horizon attach (live48::sculk leg 4): when
-        // BH_HORIZON_RESOURCES points at prepared Horizon
+        // Sculk/Velors attach (live48::sculk leg 4): when
+        // BH_VELORS_RESOURCES points at prepared Velors
         // resources, attach the one shared bridge to both
         // engines so vendored catalyst cursor spread runs;
         // missing/unreadable resources stay native (logged,
         // never fatal, no fake spread).
         let mut game = game;
-        // Chunk alias (horizon-core `chunk_alias`): Game-owned
+        // Chunk alias (velors-core `chunk_alias`): Game-owned
         // position-keyed stores canonicalise by the World's
         // stored positions, so a tick/block entity written
         // through any alias is the one stored entry.
@@ -8821,28 +8821,28 @@ impl Game {
         // missing-legs list on the tick thread.
         let _bundle_mode =
             crate::bundle_fetch::ensure_bundle(&cfg.data_dir);
-        // Shipped-server attach: BH_HORIZON_RESOURCES when set,
-        // else <data_dir>/horizon-resources, so a stock install
+        // Shipped-server attach: BH_VELORS_RESOURCES when set,
+        // else <data_dir>/velors-resources, so a stock install
         // that ships/copies prepared resources there attaches (and
         // runs the block-facts loader, whose background snapshot
-        // store `horizon_core::background_writes` counts) without
+        // store `velors_core::background_writes` counts) without
         // an env var. Missing resources stay native, logged once
         // with the missing names; never fatal, no fake spread.
-        let dir = std::env::var_os("BH_HORIZON_RESOURCES")
+        let dir = std::env::var_os("BH_VELORS_RESOURCES")
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| {
                 cfg.data_dir.join(".velors/java-resources")
             });
-        match game.block_tick.try_attach_horizon(
+        match game.block_tick.try_attach_velors(
             &dir, cfg.world_seed)
         {
             Ok(bridge) => {
                 let facts = bridge.lock().ok().and_then(|b| {
                     b.block_facts().map(|f| f.states.len())
                 });
-                game.redstone.attach_horizon(bridge);
+                game.redstone.attach_velors(bridge);
                 log_line(format!(
-                    "[sculk] Horizon bridge attached \
+                    "[sculk] Velors bridge attached \
                      from {} (block facts: {})",
                     dir.display(),
                     facts.map_or_else(
@@ -8850,7 +8850,7 @@ impl Game {
                         |n| format!("{n} states"))));
             }
             Err(e) => log_line(format!(
-                "[sculk] Horizon attach skipped, \
+                "[sculk] Velors attach skipped, \
                  native engine: {e}")),
         }
         // Live-features bundle probe (live48::live): bundle dir
@@ -8865,10 +8865,10 @@ impl Game {
         // Geyser item table: feed the fetched geyser_items.json
         // ensure_bundle just guaranteed (or honestly could not)
         // into GeyserItemTable, classify its pairs through the
-        // horizon_adapter crosswalk, and wire the agreed pairs
+        // velors_adapter crosswalk, and wire the agreed pairs
         // as the item-send fallback, packets/inventory hooks
         // included (see install_geyser_item_table).
-        // Helix worldgen above is untouched by this.
+        // Bedrock worldgen above is untouched by this.
         install_geyser_item_table(&bundle_dir);
         let (open, mapping_audit) =
             crate::live48::live::Live::open(&bundle_dir, &dir);
@@ -9534,9 +9534,9 @@ impl Game {
                                 {
                                     if !mob.dead {
                                         // Single owner:
-                                        // horizon_world::attribute_health
-                                        // (Horizon LivingEntity#heal).
-                                        horizon_world::attribute_health::
+                                        // velors_world::attribute_health
+                                        // (Velors LivingEntity#heal).
+                                        velors_world::attribute_health::
                                             bedrock_living_heal(
                                                 &mut mob.health,
                                                 &mut mob.absorption,
@@ -9857,7 +9857,7 @@ impl Game {
                     if let Some(addr) = action.get("player")
                         .and_then(|p| self.addr_by_plugin_ref(p))
                     {
-                        // Same Horizon remove lifecycle as the
+                        // Same Velors remove lifecycle as the
                         // /effect clear arm: hidden promotion,
                         // absorption and health-boost included,
                         // not a direct active-map remove.
@@ -9888,7 +9888,7 @@ impl Game {
                                     if let Some((amp, remaining)) = promoted {
                                         if let Some(pkt) = mob_effect_packet(
                                             &p.state, 1, &name,
-                                            amp as i64, crate::horizon_world::effect_particles::bedrock_show_particles(&name, true, false), remaining)
+                                            amp as i64, crate::velors_world::effect_particles::bedrock_show_particles(&name, true, false), remaining)
                                         {
                                             packets.push(pkt);
                                         }
@@ -10039,7 +10039,7 @@ impl Game {
                                         {
                                             None
                                         } else {
-                                            let name = horizon_items::recipe_sources::qualified(item);
+                                            let name = velors_items::recipe_sources::qualified(item);
                                             let mut stack =
                                                 ItemStack::new(
                                                     &name, count, 0);
@@ -10075,7 +10075,7 @@ impl Game {
                     {
                         let item = action.get("item")
                             .and_then(|i| i.as_str()).unwrap_or("");
-                        let name = horizon_items::recipe_sources::qualified(item);
+                        let name = velors_items::recipe_sources::qualified(item);
                         let mut left = action.get("count")
                             .and_then(|c| c.as_i64()).unwrap_or(1)
                             as i32;
@@ -10191,10 +10191,10 @@ impl Game {
                                                 .and_then(|v| v.as_f64())
                                                 .unwrap_or(20.0);
                                             // Single owner:
-                                            // horizon_world::
-                                            // attribute_health (Horizon
+                                            // velors_world::
+                                            // attribute_health (Velors
                                             // LivingEntity#setHealth).
-                                            horizon_world::attribute_health::
+                                            velors_world::attribute_health::
                                                 bedrock_living_set_health(
                                                     &mut mob.health,
                                                     &mut mob.absorption,
@@ -10336,7 +10336,7 @@ impl Game {
                     let item = action.get("item")
                         .and_then(|i| i.as_str()).unwrap_or("");
                     if !item.is_empty() {
-                        let name = horizon_items::recipe_sources::qualified(item);
+                        let name = velors_items::recipe_sources::qualified(item);
                         let count = action.get("count")
                             .and_then(|c| c.as_i64()).unwrap_or(1)
                             as i32;
@@ -11068,7 +11068,7 @@ impl Game {
         // PerConnectedPlayer" -- reading it as the latter would
         // drop LAN guests. Replaces the former implicit
         // always-save-each-player assumption.
-        if !horizon_gameplay::execution_role::BEDROCK_SERVER_ROLE
+        if !velors_gameplay::execution_role::BEDROCK_SERVER_ROLE
             .persists_connected_players()
             || !cfg.player_data_saving
             || !player.initialized
@@ -11123,7 +11123,7 @@ impl Game {
         // are read back under both logical-server roles (dedicated
         // players and integrated LAN guests); only a client, which
         // writes none, skips the read.
-        if !horizon_gameplay::execution_role::BEDROCK_SERVER_ROLE
+        if !velors_gameplay::execution_role::BEDROCK_SERVER_ROLE
             .persists_connected_players()
             || !cfg.player_data_saving
         {
@@ -11258,7 +11258,7 @@ impl Game {
                 && matches!(record.gamemode, 1 | 3);
             if !force_gamemode {
                 player.state.gamemode =
-                    horizon_core::game_mode::GameMode::from_id_clamped(
+                    velors_core::game_mode::GameMode::from_id_clamped(
                         record.gamemode,
                     )
                     .id();
@@ -11311,18 +11311,18 @@ impl Game {
                 player.recipes.insert(id.to_string());
             }
             player.enchant_seed = record.enchant_seed;
-            // Stored stats go through the Horizon STATS datafix
+            // Stored stats go through the Velors STATS datafix
             // owner (old counter names renamed, BOM tolerated)
             // before parsing; a current/unreadable record is
             // parsed as saved.
-            let stats_json = horizon_world::datafix::files::
+            let stats_json = velors_world::datafix::files::
                 bedrock_stored_stats_json(&record.stats_json);
             if let Ok(json) =
                 serde_json::from_str::<serde_json::Value>(
                     &stats_json)
             {
                 player.stats.load_from(
-                    horizon_gameplay::stats::Stats::from_json(&json));
+                    velors_gameplay::stats::Stats::from_json(&json));
             }
             player.inv.damage.clear();
             player.inv.enchantments.clear();
@@ -11506,7 +11506,7 @@ impl Game {
                 }
             }
         }
-        // Pre-warm every dimension's Horizon mob index: the
+        // Pre-warm every dimension's Velors mob index: the
         // record loop below holds `&self.dims` while resolving
         // leash holders, so it reads the cache-only face
         // (exact here: `mobs` does not change during the loop).
@@ -11527,7 +11527,7 @@ impl Game {
                 let leashed = m.leashed_by
                     .and_then(|id| identities.get(&id).cloned());
                 // Saved-leash holder resolution is owned by
-                // horizon-gameplay `leads::saved_leash` (single
+                // velors-gameplay `leads::saved_leash` (single
                 // owner; the local mob_ai duplicate is deleted):
                 // live holder (player, or a mob such as a trader
                 // holding its llamas) beats a still-pending saved
@@ -11543,7 +11543,7 @@ impl Game {
                     }
                     Some(out)
                 };
-                use horizon_client_lib::mobs::leash::{Holder, Pending};
+                use velors_client_lib::mobs::leash::{Holder, Pending};
                 let holder_is_mob = m.leashed_by.is_some_and(|id|
                     self.dims.iter()
                         .any(|d| d.cached_mob_pos(id).is_some()));
@@ -11569,7 +11569,7 @@ impl Game {
                 let leash_player = leashed.as_ref()
                     .and_then(|(u, _)| parse_uuid(u));
                 let dims = &self.dims;
-                let saved_leash = horizon_gameplay::leads::saved_leash(
+                let saved_leash = velors_gameplay::leads::saved_leash(
                     leash_holder, leash_pending, leash_player, None,
                     |id| dims.iter()
                         .find_map(|d| d
@@ -11583,7 +11583,7 @@ impl Game {
                 let leashed_by_uuid = saved_leash.as_ref()
                     .and_then(|tag| tag.get("UUID"))
                     .and_then(|tag| match tag {
-                        horizon_core::nbt::Tag::IntArray(v)
+                        velors_core::nbt::Tag::IntArray(v)
                             if v.len() == 4 => Some(
                                 v.iter().map(|w| format!("{w:08x}"))
                                     .collect::<String>()),
@@ -12042,9 +12042,9 @@ impl Game {
     /// per-tick retry; `force` (snapshot/shutdown) retries
     /// immediately.
     fn persist_trader_spawner(&mut self, force: bool) {
-        #[cfg(bedrock_horizon_gameplay)]
+        #[cfg(velors_gameplay)]
         let pair = self.villager_state.spawner_save_pair();
-        #[cfg(not(bedrock_horizon_gameplay))]
+        #[cfg(not(velors_gameplay))]
         let pair = self.trader_spawner.to_save();
         let Some((delay, chance)) = pair else { return };
         if !force && self.total_ticks < self.trader_spawner_retry_tick {
@@ -12055,18 +12055,18 @@ impl Game {
             "# velors wandering trader spawner\nspawn_delay={}\nspawn_chance={}\n",
             delay, chance);
         let result = std::fs::create_dir_all(&dir).and_then(|()| {
-            // Horizon no_follow with the world dir as trusted
+            // Velors no_follow with the world dir as trusted
             // root: a link at the file's name (or below the
             // root) is replaced/refused, never written through.
-            horizon_core::no_follow::write_in(
+            velors_core::no_follow::write_in(
                 &dir.join("wandering-trader.txt"),
                 text.as_bytes(), false, &dir)
         });
         match result {
             Ok(()) => {
-                #[cfg(bedrock_horizon_gameplay)]
+                #[cfg(velors_gameplay)]
                 self.villager_state.spawner_saved();
-                #[cfg(not(bedrock_horizon_gameplay))]
+                #[cfg(not(velors_gameplay))]
                 self.trader_spawner.saved();
             }
             Err(e) => {
@@ -12091,18 +12091,18 @@ impl Game {
     /// force is required, its built-in 2.5% gate would
     /// double-roll against this clock -- and resolve_attempt
     /// in the same tick: no spawned living overworld player
-    /// is NoPlayers (chance resets, as Horizon; checked here
+    /// is NoPlayers (chance resets, as Velors; checked here
     /// because the fallback returns empty for both), an
     /// empty placement is Failed (escalated chance stands,
     /// spawned() is never called for it). Placement runs
-    /// Horizon's order (uniform pick, 1-in-10 gate, first
+    /// Velors's order (uniform pick, 1-in-10 gate, first
     /// bell within 48 via `find_first_poi` over this
     /// server's overworld PoiManager threaded in below,
     /// candidate columns, space box, leashed llamas); the
     /// biome-tag verdict is still unblocked (no Bedrock
     /// tag table). `/mobevent` is honoured before the
     /// clock ticks: the stored toggles (command storage,
-    /// written by `cmd_mobevent`) go through Horizon
+    /// written by `cmd_mobevent`) go through Velors
     /// `wandering_trader::mob_event_enabled`, so
     /// `wandering_trader_event=false` or
     /// `events_enabled=false` freezes the countdown like
@@ -12114,10 +12114,10 @@ impl Game {
         {
             return;
         }
-        // /mobevent gate (single owner: horizon-gameplay
+        // /mobevent gate (single owner: velors-gameplay
         // wandering_trader::mob_event_enabled + its keys).
         {
-            use horizon_gameplay::wandering_trader::{
+            use velors_gameplay::wandering_trader::{
                 mob_event_enabled, MOB_EVENTS_ENABLED_STORAGE_KEY,
                 MOB_EVENT_STORAGE_KEY,
             };
@@ -12134,9 +12134,9 @@ impl Game {
             }
         }
         let roll = self.rng.randint(0, 99);
-        #[cfg(bedrock_horizon_gameplay)]
+        #[cfg(velors_gameplay)]
         let attempt = self.villager_state.tick_attempt(roll);
-        #[cfg(not(bedrock_horizon_gameplay))]
+        #[cfg(not(velors_gameplay))]
         let attempt = self.trader_spawner.tick_attempt(roll);
         if let TraderSpawnAttempt::Attempt { .. } = attempt {
             let views = self.player_views();
@@ -12175,22 +12175,22 @@ impl Game {
                     TraderSpawnResult::Spawned
                 }
             };
-            #[cfg(bedrock_horizon_gameplay)]
+            #[cfg(velors_gameplay)]
             self.villager_state.resolve_attempt(result);
-            #[cfg(not(bedrock_horizon_gameplay))]
+            #[cfg(not(velors_gameplay))]
             self.trader_spawner.resolve_attempt(result);
         }
         self.persist_trader_spawner(false);
     }
 
 
-    /// Natural cat spawner, live: ONE held horizon-gameplay
+    /// Natural cat spawner, live: ONE held velors-gameplay
     /// `CatSpawner` ticked once per server tick (mob-spawning
     /// config + domobspawning + spawn-animals gates, the
     /// natural-spawn gate set; countdown does not advance
     /// while gated off, trader pattern). On a due attempt the
     /// pure core picks the candidate near a random living
-    /// overworld player (spectators included, Horizon shape);
+    /// overworld player (spectators included, Velors shape);
     /// this adapter only measures facts AT the candidate —
     /// chunks at pos +- 10 cached (= loaded; checked before
     /// any block read so nothing generates), solid ground +
@@ -12228,7 +12228,7 @@ impl Game {
         if !self.cat_spawner.due() {
             return;
         }
-        use horizon_gameplay::cat_spawner as cat;
+        use velors_gameplay::cat_spawner as cat;
         let players: Vec<[f64; 3]> = self.player_views().iter()
             .filter(|p| p.spawned && !p.dead
                 && p.dimension == entities::DIM_OVERWORLD)
@@ -12289,14 +12289,14 @@ impl Game {
         // function village_siege::is_village runs), not the
         // cat_spawner duplicate.
         let center_sections: HashSet<
-            horizon_core::position::SectionPos> = centers.iter()
-            .map(|c| horizon_core::position::BlockPos::new(
+            velors_core::position::SectionPos> = centers.iter()
+            .map(|c| velors_core::position::BlockPos::new(
                 c[0], c[1], c[2]).section())
             .collect();
         let sections =
-            horizon_gameplay::custom_spawner::sections_to_village(
+            velors_gameplay::custom_spawner::sections_to_village(
                 &center_sections,
-                horizon_core::position::BlockPos::new(
+                velors_core::position::BlockPos::new(
                     pos[0], pos[1], pos[2]).section());
         // Hut fact measured unconditionally -- no
         // `sections > 2` gate: `spawn_decision`'s hut
@@ -12356,13 +12356,13 @@ impl Game {
         }
     }
 
-    /// Village siege: Horizon `village_siege::tick` driven
+    /// Village siege: Velors `village_siege::tick` driven
     /// every server tick through the Bedrock-shaped
     /// `SiegeAdapter` below over the held DirectVillagerState
     /// siege state (single owner of tonight/setup/spot/
     /// counters; the former server duplicate counters and
     /// siege_try_setup / siege_find_spawn_pos are deleted).
-    /// Java/Horizon feature, not Bedrock vanilla — EXBY
+    /// Java/Velors feature, not Bedrock vanilla — EXBY
     /// picked option A (2026-12-18): off by default behind
     /// the `village-siege` opt-in config key (default
     /// false, live on /reload), wired in
@@ -12370,17 +12370,17 @@ impl Game {
     /// `VillageSiegeConfig::opt_in(..)`; while off the tick
     /// consumes no midnight roll and clears any running
     /// siege. Never claimed vanilla. Opt-out build holds no
-    /// Horizon siege state, so this is a no-op there.
+    /// Velors siege state, so this is a no-op there.
     fn tick_village_siege(&mut self) {
-        #[cfg(bedrock_horizon_gameplay)]
+        #[cfg(velors_gameplay)]
         {
             let was_over = self.villager_state.siege_is_over();
             let mut adapter = SiegeAdapter { game: self };
-            horizon_gameplay::village_siege::tick(&mut adapter);
+            velors_gameplay::village_siege::tick(&mut adapter);
             if was_over && !adapter.game.villager_state.siege_is_over() {
                 log_line(
                     "[siege] tonight is a village-siege night \
-                     (horizon_gameplay::village_siege::tick)"
+                     (velors_gameplay::village_siege::tick)"
                         .to_string());
             }
         }
@@ -12602,7 +12602,7 @@ impl Game {
         // itself is not persisted): drop cart-keyed entries
         // so a reused runtime id cannot inherit them.
         store.entities.retain(|pos, _| {
-            horizon_gameplay::minecarts::cart_id_from_key(
+            velors_gameplay::minecarts::cart_id_from_key(
                 pos.x, pos.y, pos.z).is_none()
         });
         for rec in ender {
@@ -12650,7 +12650,7 @@ impl Game {
                         .map(move |m| (d as i32, m.runtime_id)))
                     .collect();
             self.containers.entities.retain(|pos, _| {
-                match horizon_gameplay::minecarts::cart_id_from_key(
+                match velors_gameplay::minecarts::cart_id_from_key(
                     pos.x, pos.y, pos.z)
                 {
                     Some(id) => live.contains(&(pos.dimension, id)),
@@ -12896,7 +12896,7 @@ impl Game {
             let path = self.config().world_dir()
                 .join("random-sequences.txt");
             if let Ok(text) = std::fs::read_to_string(&path) {
-                match horizon_items::random_sequences::
+                match velors_items::random_sequences::
                     RandomSequences::from_snapshot_text(&text)
                 {
                     Some(sequences) => {
@@ -13213,7 +13213,7 @@ impl Game {
     }
 
     /// LevelEvent broadcast: the audience rule is owned by
-    /// `horizon_gameplay::lan::level_event_exclude` (Horizon
+    /// `velors_gameplay::lan::level_event_exclude` (Velors
     /// `ServerLevel.levelEvent` harmonized to Bedrock ids) — included
     /// effects (composter fill, bonemeal sparkle, totem) reach the
     /// acting player, locally-predicted ones (destroy/punch particles,
@@ -13230,7 +13230,7 @@ impl Game {
     ) {
         self.broadcast(
             level_event_packet(event, pos, data),
-            horizon_gameplay::lan::level_event_exclude(event, acting, false),
+            velors_gameplay::lan::level_event_exclude(event, acting, false),
             Some(dimension),
         );
     }
@@ -13278,7 +13278,7 @@ impl Game {
 
     // -- game packet dispatch (Python handle_game_packet) -------------------
 
-    /// Timing wrapper (Horizon LAN event_timings, live): time
+    /// Timing wrapper (Velors LAN event_timings, live): time
     /// every dispatched packet into packet_timings, grouped by
     /// Bedrock packet kind; tick_world reports bursts. The
     /// dispatch itself is handle_game_packet_inner, unchanged.
@@ -14162,11 +14162,11 @@ impl Game {
     /// (enqueue) and unloading (forget) sets, publisher update
     /// sent on the same change; generation on the rayon pool,
     /// game logic on the tick thread. Semantics adapted from
-    /// Horizon (horizon-rust/horizon 350c892,
+    /// Velors (velors-rust/velors 350c892,
     /// LGPL-3.0-or-later): a bounded per-player loaded
     /// set that forgets chunks on leaving view
     /// (`lan/chunk_watch.rs` unwatch) instead of remembering them
-    /// forever. Horizon's streaming itself is Java-protocol
+    /// forever. Velors's streaming itself is Java-protocol
     /// integrated-server code (`lan/hub`, `lan/chunks.rs`
     /// ChunkEncoder, `viewed_levels`) with no Bedrock queue to
     /// copy verbatim; the applicable rules are harmonised here.
@@ -14205,9 +14205,9 @@ impl Game {
                 }
             }
         }
-        // Ordering is owned by Horizon decoration_order's Bedrock
+        // Ordering is owned by Velors decoration_order's Bedrock
         // slice: nearest-first, ticket-hash order on distance ties.
-        horizon_world::worldgen::decoration_order::bedrock_stream_order(
+        velors_world::worldgen::decoration_order::bedrock_stream_order(
             centre,
             queue.make_contiguous(),
         );
@@ -14355,7 +14355,7 @@ impl Game {
         if work.is_empty() {
             return;
         }
-        // Prefetch (Horizon `lan/chunks.rs` warm-pool semantics,
+        // Prefetch (Velors `lan/chunks.rs` warm-pool semantics,
         // adapted): generate/encode the chunks queued *beyond*
         // this tick's budget on a background thread (rayon pool
         // via `chunk_packets_parallel`, same as spawn warmup), so
@@ -16705,14 +16705,14 @@ impl Game {
                     player.last_auth_tick = inp.tick;
                     player.last_auth_time = Some(Instant::now());
                 }
-                // Boat rowing: Horizon boats::rowing_cue
+                // Boat rowing: Velors boats::rowing_cue
                 // (single owner of the paddle state, stroke
                 // side, throttle and cue duration) decides
                 // the stroke; this handler only checks the
                 // rider is in a boat and sends Animate
                 // 128/129 SeersNotSelf via send_cues.
                 if let Some((row_right, row_millis)) =
-                    horizon_gameplay::boats::rowing_cue(
+                    velors_gameplay::boats::rowing_cue(
                         fwd, strafe, self.total_ticks)
                 {
                     let boat = match self.players.get(&addr)
@@ -16881,8 +16881,8 @@ impl Game {
             }
         }
         self.broadcast_movement(addr, correction);
-        // Movement emission (Horizon `Entity.move` via
-        // `horizon_world::movement_emission`, sole owner):
+        // Movement emission (Velors `Entity.move` via
+        // `velors_world::movement_emission`, sole owner):
         // distances accumulate per accepted movement and
         // Step/Swim/Flap game events queue for sculk at
         // vanilla distance thresholds -- replacing the old
@@ -16897,7 +16897,7 @@ impl Game {
                     p.dimension, p.state.sneaking,
                     p.state.on_ground, p.swimming))
             {
-                use horizon_world::movement_emission::{
+                use velors_world::movement_emission::{
                     BedrockBlockFacts, BedrockMovementSample,
                     MovementEmission, MovementEvent,
                 };
@@ -16918,9 +16918,9 @@ impl Game {
                         "water" | "flowing_water" | "kelp"
                         | "seagrass" | "bubble_column");
                 let sample = BedrockMovementSample {
-                    on_position: horizon_core::position::BlockPos::new(on.0, on.1, on.2),
+                    on_position: velors_core::position::BlockPos::new(on.0, on.1, on.2),
                     on_block: BedrockBlockFacts::from_bedrock_name(&on_name),
-                    legacy_position: horizon_core::position::BlockPos::new(on.0, on.1, on.2),
+                    legacy_position: velors_core::position::BlockPos::new(on.0, on.1, on.2),
                     legacy_block: BedrockBlockFacts::from_bedrock_name(&on_name),
                     on_ground: grounded,
                     crouching: sneaking,
@@ -16934,7 +16934,7 @@ impl Game {
                 } else {
                     MovementEmission::All
                 };
-                let movement = horizon_core::geometry::Vec3 {
+                let movement = velors_core::geometry::Vec3 {
                     x: (pos.0 - from.0) as f64,
                     y: (pos.1 - from.1) as f64,
                     z: (pos.2 - from.2) as f64,
@@ -16981,19 +16981,19 @@ impl Game {
                     runtime, pos, dim, Some(addr));
             }
             if splash {
-                // Horizon `doWaterSplashEffect` owns the
+                // Velors `doWaterSplashEffect` owns the
                 // volume/pitch/particle decisions; the former
                 // fixed-volume LevelSoundEvent cue is deleted.
                 // PlaySound carries the exact volume/pitch and
                 // each placement is one SpawnParticleEffect
                 // (no velocity field on that packet).
                 let splash =
-                    horizon_world::water_splash::bedrock_water_splash(
-                        horizon_core::geometry::Vec3::new(
+                    velors_world::water_splash::bedrock_water_splash(
+                        velors_core::geometry::Vec3::new(
                             f64::from(pos.0), f64::from(pos.1),
                             f64::from(pos.2)),
                         width,
-                        horizon_core::geometry::Vec3::new(
+                        velors_core::geometry::Vec3::new(
                             f64::from(was_velocity.0),
                             f64::from(was_velocity.1),
                             f64::from(was_velocity.2)),
@@ -17008,9 +17008,9 @@ impl Game {
                     packets.push(
                         crate::animations::spawn_particle_effect_packet_in_dim(
                             match particle.kind {
-                                horizon_world::water_splash::SplashParticle::Bubble =>
+                                velors_world::water_splash::SplashParticle::Bubble =>
                                     crate::animations::particle::BUBBLE,
-                                horizon_world::water_splash::SplashParticle::Splash =>
+                                velors_world::water_splash::SplashParticle::Splash =>
                                     crate::animations::particle::SPLASH,
                             },
                             (particle.position.x as f32,
@@ -17091,7 +17091,7 @@ impl Game {
             // Trim/catalog/Lore entries survive the stamp
             // (item_data owns the merge shape).
             if let Some(nbt) =
-                horizon_items::item_data::bedrock_stack_nbt_merged(
+                velors_items::item_data::bedrock_stack_nbt_merged(
                     stack.nbt.as_deref(),
                     &e, n.map(|x| x.as_str()), &pat, d,
                     inventory::gameplay::enchant_id)
@@ -17255,22 +17255,22 @@ impl Game {
         }
     }
 
-    /// Play a Horizon bundle sound at the player: id, volume
-    /// and pitch are `horizon_items::bundle`'s
+    /// Play a Velors bundle sound at the player: id, volume
+    /// and pitch are `velors_items::bundle`'s
     /// (`sound_volume_pitch`; insert_fail draws no random), the
     /// wire name its Bedrock harmonization
     /// (`bedrock_sound_name`). Broadcast in-dimension like
     /// vanilla `Entity.playSound` at the player.
     /// Fire-starter use sound on a successful ignite: name via
-    /// `inventory::items::fire_starter_use_sound` (Horizon
-    /// `items::fire_starter_sound`), pitch via Horizon
+    /// `inventory::items::fire_starter_use_sound` (Velors
+    /// `items::fire_starter_sound`), pitch via Velors
     /// `items::fire_starter_pitch` over the server rng.
     fn play_fire_starter_sound(&mut self, dim: i32,
                                pos: BlockPos, held: &str) {
         let Some(name) =
             inventory::items::fire_starter_use_sound(held)
         else { return };
-        let pitch = horizon_items::items::fire_starter_pitch(
+        let pitch = velors_items::items::fire_starter_pitch(
             held.rsplit(':').next() == Some("fire_charge"),
             &mut || self.rng.f64() as f32);
         self.broadcast(play_sound_packet(
@@ -17283,18 +17283,18 @@ impl Game {
     fn play_bundle_sound(&mut self, addr: SocketAddr,
                          sound: &'static str) {
         let Some(name) =
-            horizon_items::bundle::bedrock_sound_name(sound)
+            velors_items::bundle::bedrock_sound_name(sound)
         else { return };
         let Some((pos, dim)) = self.players.get(&addr)
             .map(|p| (p.state.position, p.dimension))
         else { return };
-        let roll = if sound == horizon_items::bundle::INSERT_FAIL {
+        let roll = if sound == velors_items::bundle::INSERT_FAIL {
             0.0
         } else {
             self.rng.f64() as f32
         };
         let (volume, pitch) =
-            horizon_items::bundle::sound_volume_pitch(sound, || roll);
+            velors_items::bundle::sound_volume_pitch(sound, || roll);
         self.broadcast(play_sound_packet(name, pos, volume, pitch),
                        None, Some(dim));
     }
@@ -17371,7 +17371,7 @@ impl Game {
             }
         }
         for (stack, randomly) in drops {
-            // Player throw (StackAction::Drop): Horizon
+            // Player throw (StackAction::Drop): Velors
             // `Player.drop` statistics.
             self.player_drop_item(addr, stack, randomly);
         }
@@ -17626,7 +17626,7 @@ impl Game {
                     }
                     for stack in drops {
                         // Player throw (legacy world-drop claim):
-                        // Horizon `Player.drop` statistics.
+                        // Velors `Player.drop` statistics.
                         self.player_drop_item(addr, stack, false);
                     }
                     self.sync_inventory(addr);
@@ -17675,7 +17675,7 @@ impl Game {
             } => {
                 for stack in drops {
                     // Player throw (legacy world-drop claim):
-                    // Horizon `Player.drop` statistics.
+                    // Velors `Player.drop` statistics.
                     self.player_drop_item(addr, stack, false);
                 }
                 self.sync_inventory(addr);
@@ -18460,14 +18460,14 @@ impl Game {
             return;
         }
         let open = upd.viewers > 0;
-        // horizon_gameplay::storage is the single owner of
+        // velors_gameplay::storage is the single owner of
         // the lid sound selection and its position: a
         // double chest sounds at the midpoint of both
         // halves (upd.positions, primary first), every
         // other storage block at its own centre. The kind
         // (not the live block name, which may already be
         // broken at close time) names the storage block.
-        let center = horizon_gameplay::storage::chest_center(
+        let center = velors_gameplay::storage::chest_center(
             upd.positions.first().map_or(origin.pos, |p| p.pos),
             upd.positions.get(1).map(|p| p.pos));
         let pos = (center[0] as f32, center[1] as f32,
@@ -18500,7 +18500,7 @@ impl Game {
             _ => return,
         };
         let Some(sound) =
-            horizon_gameplay::storage::edge_sound(name, open)
+            velors_gameplay::storage::edge_sound(name, open)
         else {
             return;
         };
@@ -18555,7 +18555,7 @@ impl Game {
             self.redstone.set_source(
                 &mut lw, cpos.dimension,
                 (cpos.x, cpos.y, cpos.z),
-                horizon_world::level::signal_access::
+                velors_world::level::signal_access::
                     bedrock_trapped_chest_signal(viewers),
                 0, now, &mut effects);
             drop(lw);
@@ -18927,10 +18927,10 @@ impl Game {
                 {
                     true
                 } else if let Some(vehicle_id) =
-                    horizon_gameplay::minecarts::cart_id_from_key(
+                    velors_gameplay::minecarts::cart_id_from_key(
                         open.pos.x, open.pos.y, open.pos.z)
                 {
-                    // Horizon mob index, not a linear scan.
+                    // Velors mob index, not a linear scan.
                     !self.dims[dim_idx(open.pos.dimension)]
                         .find_mob(vehicle_id)
                         .is_some_and(|m| !m.dead
@@ -19177,7 +19177,7 @@ impl Game {
                 new_name, new_runtime);
         }
         // 072-systems: per-slot campfire timers; unlit
-        // (extinguished state) resets. Horizon
+        // (extinguished state) resets. Velors
         // `block_entity_ticks` owns this tick decision too
         // (same gate as furnace/brewing/hopper above):
         // `ticker_name_bedrock_id` must attribute the
@@ -19193,10 +19193,10 @@ impl Game {
             self.containers.entities.iter()
             .filter(|(pos, e)| {
                 e.kind.block_entity_id().and_then(
-                    horizon_gameplay::block_entity_ticks::
+                    velors_gameplay::block_entity_ticks::
                         ticker_name_bedrock_id)
                     == Some("campfire")
-                    && horizon_gameplay::block_entity_ticks::
+                    && velors_gameplay::block_entity_ticks::
                         block_ticking_at_pure(
                             true,
                             |cx, cz| world.chunk_if_cached(
@@ -19210,7 +19210,7 @@ impl Game {
         // shared `ticker_seq` sequence), not HashMap
         // order.
         campfires.sort_by_key(|(seq, _)| {
-            horizon_core::ticker_seq::join_order_key(*seq)
+            velors_core::ticker_seq::join_order_key(*seq)
         });
         for (_, cpos) in campfires {
             let lit = self.state_int_at(
@@ -20020,7 +20020,7 @@ impl Game {
             // is an acquisition for recipe unlocking.
             self.unlock_recipes_for_item(
                 addr, &output.name.clone());
-            // Horizon ResultSlot.onTake: ITEM_CRAFTED by the
+            // Velors ResultSlot.onTake: ITEM_CRAFTED by the
             // whole result count, crafting grid (14) only --
             // smithing (5), stonecutting (54) and crafter-block
             // output are not ResultSlot takes. Sole owner:
@@ -20515,17 +20515,17 @@ fn mob_data_packet(mob: &Mob) -> Vec<u8> {
 }
 
 fn add_painting_packet(mob: &Mob) -> Vec<u8> {
-    // Direction data is horizon_gameplay::paintings' facing
+    // Direction data is velors_gameplay::paintings' facing
     // encoding (single owner of the face->facing mapping).
     let direction = i32::from(
-        horizon_gameplay::paintings::facing_from_bedrock_face(
+        velors_gameplay::paintings::facing_from_bedrock_face(
             mob.attached_face)
         .unwrap_or(0));
     // Canonical Bedrock title (paintings owns the motive
     // table): legacy stored forms render as their real canvas,
     // unknown/empty falls back to the first motive.
     let title =
-        horizon_gameplay::paintings::canonical_title(&mob.motive);
+        velors_gameplay::paintings::canonical_title(&mob.motive);
     let mut w = Writer::new();
     w.packet(PK_ADD_PAINTING);
     w.varint(mob.runtime_id);
@@ -20578,7 +20578,7 @@ fn dispenser_facing_offset(facing: Option<i64>)
 }
 
 /// Velocity along a dispenser front offset at `speed`,
-/// with the small upward lift the horizontal arms always
+/// with the small upward lift the velorstal arms always
 /// had (shot 1.5/+0.1, eject 0.2/+0.1, fireball 1.2/+0).
 /// Vertical fronts get no lift: up shoots up, down drops.
 fn dispenser_velocity(
@@ -20593,7 +20593,7 @@ fn dispenser_velocity(
 /// Is `position` inside the dispenser front cell? Exact
 /// cell on the facing axis; the old +Z arm tolerated a
 /// mob whose feet were a block below / head a block above
-/// the front cell on Y, kept for horizontal fronts only.
+/// the front cell on Y, kept for velorstal fronts only.
 fn dispenser_front_contains(
     pos: (i32, i32, i32), dir: (i32, i32, i32),
     position: [f64; 3],
@@ -20680,9 +20680,9 @@ fn throw_egg_snowball_kind(item_name: &str) -> Option<&'static str> {
 /// names to milk/fish buckets, so the exact source-name
 /// guard is the contract; None = eject the bucket.
 fn scoop_fluid_plan(front_name: &str) -> Option<&'static str> {
-    // Horizon `BucketPickup.pickupBlock` (level::buckets):
+    // Velors `BucketPickup.pickupBlock` (level::buckets):
     // a dispensed bucket only scoops a source, never a mob.
-    horizon_world::level::bedrock_bucket_pickup(front_name, 0)
+    velors_world::level::bedrock_bucket_pickup(front_name, 0)
 }
 
 /// Filled bottle for a FillBottle shot, via
@@ -20828,21 +20828,21 @@ fn jukebox_break_clears(kind: Option<ContainerKind>) -> bool {
 /// redstone pulse so the signal drops when the music ends, not only on
 /// eject: the vanilla `jukebox_song` definition's length (unknown-disc
 /// longest-track fallback included), owned by
-/// `horizon_items::items::jukebox_length_ticks` (`condition_files`); the
+/// `velors_items::items::jukebox_length_ticks` (`condition_files`); the
 /// hand-listed table here is deleted.
 fn jukebox_track_ticks(disc_name: &str) -> u64 {
-    horizon_items::items::jukebox_length_ticks(disc_name)
+    velors_items::items::jukebox_length_ticks(disc_name)
 }
 
 /// LevelEvent 1006 disc data (index + 1 in the vanilla
 /// disc order; 0 is stop, never returned here), owned by
-/// `horizon_items::items::jukebox_disc_data`
+/// `velors_items::items::jukebox_disc_data`
 /// (`condition_files`); the hand-listed disc order here is
 /// deleted. Exact Bedrock record data ids are phone-verify
 /// territory, named limit shared by the hand and
 /// automation arms.
 fn jukebox_disc_data(disc_name: &str) -> i64 {
-    horizon_items::items::jukebox_disc_data(disc_name)
+    velors_items::items::jukebox_disc_data(disc_name)
 }
 
 /// Automation disc transition (hopper/dropper insert or
@@ -21260,17 +21260,17 @@ fn dispenser_equip_plan(
 //
 // `bundle_fetch::ensure_bundle` drops the fetched GeyserMC
 // `geyser_items.json` beside the vanilla bundle; until now
-// nothing fed it to `horizon_items::item_data::GeyserItemTable`,
-// so the parser and the horizon_adapter crosswalk were dead
+// nothing fed it to `velors_items::item_data::GeyserItemTable`,
+// so the parser and the velors_adapter crosswalk were dead
 // surfaces with no production caller. `install_geyser_item_table`
 // (called from `Game::new` right after `ensure_bundle`, the one
 // startup path desktop/Android/embedders share) parses it
 // strictly, classifies EVERY pair through
-// `horizon_adapter::geyser_item_crosswalk`, logs the census, and
+// `velors_adapter::geyser_item_crosswalk`, logs the census, and
 // keeps only the pairs the 1.21.50 registry agrees with
 // (`GeyserCrosswalk::Agree`) as item-send fallbacks: a stack
 // whose name the registry cannot resolve (a Java spelling such
-// as `minecraft:dirt_path` arriving from loot/Horizon) is sent
+// as `minecraft:dirt_path` arriving from loot/Velors) is sent
 // as the agreed Bedrock id+data instead of the empty form.
 // Disagree/Uncovered/AgreeUnverifiedGuess pairs never send --
 // per the crosswalk's S3 rule a disagreement is adjudicated by
@@ -21304,7 +21304,7 @@ struct GeyserSendTable {
     /// refuse its lossy merges); `sendable` is its crosswalk-
     /// agreed subset, the only part item-send may use.
     #[allow(dead_code)]
-    table: horizon_items::item_data::GeyserItemTable,
+    table: velors_items::item_data::GeyserItemTable,
     sendable: HashMap<Box<str>, (Box<str>, i32)>,
 }
 
@@ -21315,9 +21315,9 @@ static GEYSER_ITEMS: RwLock<Option<Arc<GeyserSendTable>>> =
 /// returns the item-send fallback map (Agree pairs whose Bedrock
 /// id really has a wire numeric id) plus the full census.
 fn geyser_sendable_pairs(
-    table: &horizon_items::item_data::GeyserItemTable,
+    table: &velors_items::item_data::GeyserItemTable,
 ) -> (HashMap<Box<str>, (Box<str>, i32)>, GeyserCrosswalkCensus) {
-    use crate::horizon_adapter::{
+    use crate::velors_adapter::{
         geyser_item_crosswalk, GeyserCrosswalk, GeyserItemMapping,
     };
     let mut sendable = HashMap::new();
@@ -21360,7 +21360,7 @@ fn install_geyser_item_table(bundle_dir: &std::path::Path) {
     let installed = std::fs::read_to_string(&path)
         .map_err(|e| format!("read {}: {e}", path.display()))
         .and_then(|text| {
-            horizon_items::item_data::GeyserItemTable::
+            velors_items::item_data::GeyserItemTable::
                 from_geyser_items_json(&text)
                 .map_err(|e| e.to_string())
         });
@@ -21534,7 +21534,7 @@ fn item_wrapper_nbt_bytes(
     let mut extra = Vec::new();
     // Merge over the stack's own NBT so Trim/catalog/Lore
     // entries render in the wrapper too (item_data owns it).
-    match horizon_items::item_data::bedrock_stack_nbt_merged(
+    match velors_items::item_data::bedrock_stack_nbt_merged(
         s.nbt.as_deref(),
         enchants, custom_name, patterns, damage,
         inventory::gameplay::enchant_id)
@@ -21610,7 +21610,7 @@ mod geyser_item_wiring_tests {
 
     #[test]
     fn pairs_classified_and_only_agree_sends() {
-        let (table, stats) = horizon_items::item_data::
+        let (table, stats) = velors_items::item_data::
             GeyserItemTable::from_geyser_items_json(FIXTURE)
             .unwrap();
         assert_eq!(stats.entries, 5);
@@ -21672,7 +21672,7 @@ mod geyser_item_wiring_tests {
 
     #[test]
     fn wire_stack_remaps_and_clears_stale_block_form() {
-        let (table, _) = horizon_items::item_data::
+        let (table, _) = velors_items::item_data::
             GeyserItemTable::from_geyser_items_json(FIXTURE).unwrap();
         let (sendable, _) = geyser_sendable_pairs(&table);
         let mut stack = ItemStack::new("minecraft:dirt_path", 3, 0);
@@ -21708,7 +21708,7 @@ mod geyser_item_wiring_tests {
         // leave the table installed for parallel tests.
         let _: crate::packets::ItemWireRemap =
             geyser_item_wire_remap;
-        let (table, _) = horizon_items::item_data::
+        let (table, _) = velors_items::item_data::
             GeyserItemTable::from_geyser_items_json(FIXTURE)
             .unwrap();
         let (sendable, _) = geyser_sendable_pairs(&table);
@@ -21758,7 +21758,7 @@ struct StationOutput {
 }
 
 /// Is `material` a vanilla anvil unit-repair material for
-/// `item`? Delegates to items::is_repair_material (Horizon
+/// `item`? Delegates to items::is_repair_material (Velors
 /// repairable component: any planks for wooden/shield,
 /// cobblestone/blackstone for stone, turtle/wolf scutes,
 /// ...); the old private prefix table only knew one exact
@@ -21971,9 +21971,9 @@ fn loom_output(
     // `ends_with("_banner")` check loom-patterned placed
     // forms and invented banners, and raw stored entries
     // the wire drops still consumed cap slots.
-    if !horizon_items::banner_layer::
+    if !velors_items::banner_layer::
         bedrock_is_banner_item(&banner.name)
-        || horizon_items::banner_layer::
+        || velors_items::banner_layer::
             bedrock_held_banner_pattern_entries(
                 &banner.name, &banner_side.patterns,
                 banner.nbt.as_deref())
@@ -21985,15 +21985,15 @@ fn loom_output(
     // (named/alias dyes, legacy `dye` aux reversed + 16..=19;
     // the local table passed legacy meta through, painting
     // the opposite colour, and accepted meta past 15).
-    let color = horizon_items::banner_layer::
+    let color = velors_items::banner_layer::
         bedrock_dye_item_color(&dye.name, dye.meta)?;
     let pattern = match pattern_item {
-        // Pattern item -> pattern id is the horizon-items
+        // Pattern item -> pattern id is the velors-items
         // banner_layer owner (Bedrock + Java item spellings,
         // all ten items; the local table knew only the Java
         // charge names and missed two, so no Bedrock pattern
         // item ever matched here).
-        Some(item) => horizon_items::banner_layer::
+        Some(item) => velors_items::banner_layer::
             bedrock_pattern_item_pattern_meta(
                 &item.name, item.meta)?
             .to_string(),
@@ -22005,19 +22005,19 @@ fn loom_output(
             // selects curly_border/bricks, so those two were
             // free); free selections resolve through the same
             // owner, unknown/empty keeps the border default.
-            if horizon_items::banner_layer::
+            if velors_items::banner_layer::
                 bedrock_pattern_requires_item(selected_pattern)
             {
                 return None;
             }
-            horizon_items::banner_layer::
+            velors_items::banner_layer::
                 bedrock_loom_selected_pattern(selected_pattern)
                 .unwrap_or("border")
                 .to_string()
         }
     };
     let mut side = banner_side.clone();
-    side.patterns = horizon_items::banner_layer::
+    side.patterns = velors_items::banner_layer::
         bedrock_held_banner_pattern_entries(
             &banner.name, &side.patterns,
             banner.nbt.as_deref());
@@ -22111,7 +22111,7 @@ const GALACTIC_WORDS: &[&str] = &[
 ];
 
 /// Generate the three enchanting options via the gameplay
-/// enchant-table set (Horizon costs + primary-only,
+/// enchant-table set (Velors costs + primary-only,
 /// non-treasure selection with correct enchantability):
 /// `enchant_table_costs` for the slot requirements and
 /// `select_table_enchants` per slot, rolls seeded from the
@@ -22538,7 +22538,7 @@ impl Game {
     fn bookshelf_power(&self, pos: containers::BlockPos) -> i32 {
         inventory::gameplay::count_enchant_bookshelves(
             &|dx, dy, dz| {
-                // Enchant power is Horizon's
+                // Enchant power is Velors's
                 // `Items::default_enchant_power` over the catalog's
                 // `#minecraft:enchantment_power_provider` tag
                 // (enchant.rs owner); no inline bookshelf duplicate.
@@ -23731,12 +23731,12 @@ impl Game {
         for viewer in viewers {
             self.close_current_window(viewer);
         }
-        // Horizon `preRemoveSideEffects` classification of the
+        // Velors `preRemoveSideEffects` classification of the
         // block being removed (Bedrock spellings harmonized in
         // level::removal), read before the entity goes.
         let old_name =
             self.world.block_name(pos.0, pos.1, pos.2, dim);
-        let removal = horizon_world::level::removal::
+        let removal = velors_world::level::removal::
             bedrock_pre_remove(&old_name);
         let Some((entity, _drops)) =
             self.containers.break_block(&cpos)
@@ -23754,7 +23754,7 @@ impl Game {
         }
         self.container_side.retain(|(_, p, _), _| *p != cpos);
         // Shulker/ender contents stay stored (break_block);
-        // everything else spills slot by slot through Horizon
+        // everything else spills slot by slot through Velors
         // `Containers.dropContents` (level::removal): empty
         // slots still draw their spot, stacks split into
         // 10-30 pieces with triangular motion, and each piece
@@ -23771,9 +23771,9 @@ impl Game {
                     .map_or(0, |stack| stack.count.max(0) as u32))
                 .collect();
             let want = match removal {
-                horizon_world::level::removal::PreRemove::
+                velors_world::level::removal::PreRemove::
                     Contents { slots, .. } => slots,
-                horizon_world::level::removal::PreRemove::
+                velors_world::level::removal::PreRemove::
                     Campfire => 4,
                 _ => entity.kind.slot_count(),
             };
@@ -23782,10 +23782,10 @@ impl Game {
             }
             let mut random = crate::features::LegacyRandom::new(
                 self.rng.next_u64() as i64);
-            let spilled = horizon_world::level::removal::
+            let spilled = velors_world::level::removal::
                 bedrock_spill_slots(
                     &mut random,
-                    horizon_core::position::BlockPos::new(
+                    velors_core::position::BlockPos::new(
                         pos.0, pos.1, pos.2),
                     &counts);
             for (slot, piece) in spilled {
@@ -23807,7 +23807,7 @@ impl Game {
         // classification, with the entity kind as fallback when
         // the block name is already gone).
         let furnace = matches!(removal,
-            horizon_world::level::removal::PreRemove::Contents {
+            velors_world::level::removal::PreRemove::Contents {
                 furnace: true, .. })
             || entity.kind.is_furnace();
         if furnace && entity.xp_stored >= 1.0 {
@@ -23869,7 +23869,7 @@ impl Game {
                 continue;
             }
             // Paintings hang on every backing cell
-            // (horizon_gameplay::paintings::backing_cells);
+            // (velors_gameplay::paintings::backing_cells);
             // frames on their single support cell.
             let hit = if front_blocked {
                 mob.short == "painting"
@@ -23955,7 +23955,7 @@ impl Game {
 
 impl Game {
     /// Painting motive for a placement on the clicked cell
-    /// facing `face`: horizon_gameplay::paintings owns the
+    /// facing `face`: velors_gameplay::paintings owns the
     /// motive table, largest-surviving selection, and the
     /// survives rule (every backing cell solid, every front
     /// cell free, no overlap with an existing painting/frame);
@@ -23968,7 +23968,7 @@ impl Game {
         face: i32,
         dim: i32,
     ) -> Option<String> {
-        use horizon_gameplay::paintings;
+        use velors_gameplay::paintings;
         let facing = paintings::facing_from_bedrock_face(face)?;
         let off = FACE_OFFSETS[face as usize];
         let front = [pos.0 + off.0, pos.1 + off.1, pos.2 + off.2];
@@ -24030,11 +24030,11 @@ fn attached_support(mob: &Mob) -> BlockPos {
 }
 
 /// Every backing wall cell of a placed painting mob, from
-/// horizon_gameplay::paintings (motive size + bounds parity).
+/// velors_gameplay::paintings (motive size + bounds parity).
 /// The mob position sits 0.56 out from the clicked cell centre,
 /// so its floored cell is the painting's front cell.
 fn painting_backing_cells(mob: &Mob) -> Vec<BlockPos> {
-    use horizon_gameplay::paintings;
+    use velors_gameplay::paintings;
     let Some(painting) = paintings::placed_at(
         mob.runtime_id as u32, mob.position,
         mob.attached_face, &mob.motive)
@@ -24048,10 +24048,10 @@ fn painting_backing_cells(mob: &Mob) -> Vec<BlockPos> {
 }
 
 /// Every front/body cell of a placed painting mob, from
-/// horizon_gameplay::paintings::occupied_cells: a solid block
+/// velors_gameplay::paintings::occupied_cells: a solid block
 /// appearing in any of them pops the painting.
 fn painting_occupied_cells(mob: &Mob) -> Vec<BlockPos> {
-    use horizon_gameplay::paintings;
+    use velors_gameplay::paintings;
     let Some(painting) = paintings::placed_at(
         mob.runtime_id as u32, mob.position,
         mob.attached_face, &mob.motive)
@@ -24282,19 +24282,19 @@ impl Game {
         if !entities::is_vehicle(&mob.short) {
             return false;
         }
-        // BH-hooks: Horizon can_ride_cart gate for carts
+        // BH-hooks: Velors can_ride_cart gate for carts
         // (no boarding-cooldown state exists yet: 0).
         if mob.short.contains("minecart")
             && !self.players.get(&addr)
-                .map(|p| p.can_ride_cart_horizon(0))
+                .map(|p| p.can_ride_cart_velors(0))
                 .unwrap_or(false)
         {
             return false;
         }
-        // Horizon boats::max_passengers: plain boat 2, chest boat 1
+        // Velors boats::max_passengers: plain boat 2, chest boat 1
         // (local duplicate gave chest boats 2 seats).
         let seats = if mob.short.contains("boat") {
-            horizon_gameplay::boats::max_passengers(
+            velors_gameplay::boats::max_passengers(
                 mob.short.contains("chest"))
         } else { 1 };
         let riders = self.players.values()
@@ -24346,7 +24346,7 @@ impl Game {
         let idx = dim_idx(dim);
         let vehicle = self.dims[idx].find_mob(vehicle_id)
             .map(|m| (m.position, m.yaw, m.short.clone()));
-        // Horizon `vehicle_teleport::cart_dismount` owns cart
+        // Velors `vehicle_teleport::cart_dismount` owns cart
         // dismount placement (single owner; the former local
         // side-step by rider yaw, +0.6 up, 1.2 out, hop
         // velocity duplicate is deleted for carts below).
@@ -24362,7 +24362,7 @@ impl Game {
                 {
                     return None;
                 }
-                use horizon_core::geometry::{
+                use velors_core::geometry::{
                     Aabb, ShapeOp, Vec3 as HVec3, VoxelShape,
                 };
                 let world = std::sync::Arc::clone(&self.world);
@@ -24386,7 +24386,7 @@ impl Game {
                         max.y - min.y, max.x - min.x)
                 };
                 let (at, standing) =
-                    horizon_gameplay::vehicle_teleport::
+                    velors_gameplay::vehicle_teleport::
                         cart_dismount(
                             HVec3::new(vp[0], vp[1], vp[2]),
                             *vyaw as f32, false,
@@ -24410,7 +24410,7 @@ impl Game {
             player.vehicle_input = (0.0, 0.0);
             if hop {
                 if let Some((x, y, z, standing)) = cart_place {
-                    // Horizon cart placement: safe side spot
+                    // Velors cart placement: safe side spot
                     // or cart top; standing pose only when
                     // headroom allows, else stay sneaking.
                     // No hop: the rule places feet on a floor.
@@ -24419,17 +24419,17 @@ impl Game {
                     player.state.velocity = (0.0, 0.0, 0.0);
                 } else {
                     if let Some((vp, _, _)) = &vehicle {
-                        // Horizon boats::dismount_position
+                        // Velors boats::dismount_position
                         // (single owner; the local side-step
                         // duplicate is deleted).
-                        let p = horizon_gameplay::boats::
+                        let p = velors_gameplay::boats::
                             dismount_position(
                                 *vp, player.state.yaw as f64);
                         player.state.position = (p[0], p[1], p[2]);
                     }
                     player.state.velocity = (
                         0.0,
-                        horizon_gameplay::boats::DISMOUNT_HOP_VY,
+                        velors_gameplay::boats::DISMOUNT_HOP_VY,
                         0.0,
                     );
                 }
@@ -24486,20 +24486,20 @@ impl Game {
     }
 
     /// Container-store cell holding a cart's contents
-    /// (Horizon `minecarts::cart_container_key` single owner).
+    /// (Velors `minecarts::cart_container_key` single owner).
     fn cart_container_pos(
         dim: i32, vehicle_id: i64,
     ) -> containers::BlockPos {
-        let (x, y, z) = horizon_gameplay::minecarts::cart_container_key(
+        let (x, y, z) = velors_gameplay::minecarts::cart_container_key(
             vehicle_id);
         containers::BlockPos::new(dim, x, y, z)
     }
 
     /// Comparator signal of a container cart's real stored
-    /// contents (Horizon `minecarts::container_signal`).
+    /// contents (Velors `minecarts::container_signal`).
     fn cart_contents_signal(
         &self, dim: i32, vehicle_id: i64,
-        kind: horizon_gameplay::minecarts::CartKind,
+        kind: velors_gameplay::minecarts::CartKind,
     ) -> i32 {
         let pos = Self::cart_container_pos(dim, vehicle_id);
         let mut slots: Vec<Option<(i32, i32)>> = self.containers
@@ -24510,7 +24510,7 @@ impl Game {
             }).collect())
             .unwrap_or_default();
         slots.resize(kind.slots(), None);
-        horizon_gameplay::minecarts::container_signal(&slots)
+        velors_gameplay::minecarts::container_signal(&slots)
     }
 
     /// Open a chest/hopper cart's container for a player:
@@ -24520,9 +24520,9 @@ impl Game {
     /// does not apply to a cart.
     fn open_cart_container(
         &mut self, addr: SocketAddr, dim: i32, vehicle_id: i64,
-        kind: horizon_gameplay::minecarts::CartKind,
+        kind: velors_gameplay::minecarts::CartKind,
     ) -> bool {
-        use horizon_gameplay::minecarts::CartKind;
+        use velors_gameplay::minecarts::CartKind;
         let ckind = match kind {
             CartKind::Chest => ContainerKind::ChestMinecart,
             CartKind::Hopper => ContainerKind::HopperMinecart,
@@ -24531,7 +24531,7 @@ impl Game {
         self.open_vehicle_container(addr, dim, vehicle_id, ckind)
     }
 
-    /// Open a chest boat's container (Horizon
+    /// Open a chest boat's container (Velors
     /// `ChestBoat.interact`; the modeled `ChestBoat`
     /// kind had no production opener before).
     fn open_boat_container(
@@ -24567,7 +24567,7 @@ impl Game {
         &mut self, addr: SocketAddr,
         cpos: containers::BlockPos, ckind: ContainerKind,
     ) -> bool {
-        let Some(vehicle_id) = horizon_gameplay::minecarts::cart_id_from_key(
+        let Some(vehicle_id) = velors_gameplay::minecarts::cart_id_from_key(
             cpos.x, cpos.y, cpos.z) else {
             return false;
         };
@@ -24619,7 +24619,7 @@ impl Game {
     /// over/touching it (`hopper_cart_suck_items`), else one
     /// item pushed into the container below it.
     fn tick_hopper_cart(&mut self, dim: i32, vehicle_id: i64) {
-        use horizon_gameplay::minecarts as carts;
+        use velors_gameplay::minecarts as carts;
         let idx = dim_idx(dim);
         let Some(mob) = self.dims[idx]
             .find_mob(vehicle_id)
@@ -24700,7 +24700,7 @@ impl Game {
     }
 
     /// Item-entity half of `MinecartHopper.tryConsumeItems`
-    /// (Horizon `hopper_cart_suck`/`suck_item_entities`, box
+    /// (Velors `hopper_cart_suck`/`suck_item_entities`, box
     /// rule single-owned by `minecarts::hopper_cart_can_suck`):
     /// pass 0 over the cart only when no container sits above
     /// it, then pass 1 touching the cart; each pass walks the
@@ -24714,8 +24714,8 @@ impl Game {
         &mut self, dim: i32, cpos: containers::BlockPos,
         cart_pos: [f64; 3], container_above: bool,
     ) -> bool {
-        use horizon_gameplay::minecarts as carts;
-        use horizon_core::geometry::Vec3;
+        use velors_gameplay::minecarts as carts;
+        use velors_core::geometry::Vec3;
         if self.containers.get(&cpos).is_none() {
             return false;
         }
@@ -24814,7 +24814,7 @@ impl Game {
     }
 
     /// Detector-rail redstone source for a cart: held
-    /// `set_source` at `detector` (signal from Horizon
+    /// `set_source` at `detector` (signal from Velors
     /// `minecarts::detector_signal`), cleared when the cart
     /// leaves; previous cell remembered in the cart's tags.
     fn cart_detector_update(
@@ -24893,7 +24893,7 @@ impl Game {
 
     /// Boat + minecart physics and rider seat sync, once per tick.
     ///
-    /// Boat: `horizon_gameplay::boats::tick_motion` (buoyancy,
+    /// Boat: `velors_gameplay::boats::tick_motion` (buoyancy,
     /// drag, thrust, A/D turning, land friction) over this
     /// adapter's water-surface scan. Minecart: rail-axis constrained
     /// movement from rail_direction, powered-rail boost, slope
@@ -24949,23 +24949,23 @@ impl Game {
         let is_boat = mob.short.contains("boat")
             || mob.short.contains("raft");
         if is_boat {
-            // Horizon boats::BoatHurt wear-off (single owner).
+            // Velors boats::BoatHurt wear-off (single owner).
             boat_hurt.wear_off();
         }
         let (width, height) =
             entities::generic_entity_size(&mob.short);
-        // Horizon minecarts CartKind (single owner of cart kinds).
-        let cart_kind = horizon_gameplay::minecarts::CartKind::from_id(
+        // Velors minecarts CartKind (single owner of cart kinds).
+        let cart_kind = velors_gameplay::minecarts::CartKind::from_id(
             &format!("minecraft:{}", mob.short));
         if cart_kind.is_some() {
-            // Horizon minecarts::CartHurt wear-off (single
+            // Velors minecarts::CartHurt wear-off (single
             // owner): hurt wobble/accumulated damage decay.
             cart_hurt.wear_off();
         }
         // Primed TNT cart (activator rail sets fuse=80 below):
         // count down in the vehicle tick, explode at zero.
         if cart_kind == Some(
-            horizon_gameplay::minecarts::CartKind::Tnt)
+            velors_gameplay::minecarts::CartKind::Tnt)
             && mob.fuse > 0
         {
             let fuse = mob.fuse - 1;
@@ -24981,12 +24981,12 @@ impl Game {
                 self.remove_mob(dim, vehicle_id);
                 let griefing =
                     self.gamerule_bool("tntexplodes", true);
-                // Horizon minecarts::tnt_explosion_power
+                // Velors minecarts::tnt_explosion_power
                 // (single owner): the blast gains with the
                 // cart's speed; the flat local 4.0 is deleted.
                 let speed_sqr = mob.velocity[0] * mob.velocity[0]
                     + mob.velocity[2] * mob.velocity[2];
-                let power = horizon_gameplay::minecarts::
+                let power = velors_gameplay::minecarts::
                     tnt_explosion_power(speed_sqr, self.rng.f64());
                 self.explode(pos, power, dim, griefing, None);
                 return;
@@ -24994,7 +24994,7 @@ impl Game {
         }
 
         if cart_kind == Some(
-            horizon_gameplay::minecarts::CartKind::Hopper)
+            velors_gameplay::minecarts::CartKind::Hopper)
         {
             self.tick_hopper_cart(dim, vehicle_id);
         }
@@ -25004,7 +25004,7 @@ impl Game {
                 (pos[0].floor() as i32, pos[2].floor() as i32);
             let mut surface: Option<f64> = None;
             // Bubble column under the hull (drag direction),
-            // for Horizon boats::BubbleColumn below.
+            // for Velors boats::BubbleColumn below.
             let mut bubble: Option<bool> = None;
             for y in (pos[1].floor() as i32 - 3
                 ..=pos[1].floor() as i32 + 2).rev()
@@ -25048,24 +25048,24 @@ impl Game {
                     break;
                 }
             }
-            // Horizon boats::Submersion (single owner):
+            // Velors boats::Submersion (single owner):
             // hull top under the scanned surface counts
             // toward outOfControlTicks; past 60 the riders
             // are ejected after seat sync below (was: only
             // the demoted Boat body counted, submerged
             // boats kept riders forever).
             eject_riders = boat_submersion.tick(
-                horizon_gameplay::boats::Submersion::
+                velors_gameplay::boats::Submersion::
                     hull_under_water(surface, pos[1]));
-            // Horizon boats::tick_motion: steering/thrust,
+            // Velors boats::tick_motion: steering/thrust,
             // drag, speed cap, buoyancy/gravity (single
             // owner; the local literals are deleted). This
             // adapter only scans the water surface above and
             // supplies the driver input/look delta.
             let (new_yaw, new_vel) =
-                horizon_gameplay::boats::tick_motion(
+                velors_gameplay::boats::tick_motion(
                     yaw,
-                    horizon_core::geometry::Vec3::new(
+                    velors_core::geometry::Vec3::new(
                         vel[0], vel[1], vel[2]),
                     pos[1],
                     surface,
@@ -25074,20 +25074,20 @@ impl Game {
                 );
             yaw = new_yaw;
             vel = [new_vel.x, new_vel.y, new_vel.z];
-            // Horizon boats::BubbleColumn: 60 ticks over a
+            // Velors boats::BubbleColumn: 60 ticks over a
             // bubble column launches/drags the hull (single
             // owner; the test-only adapter wrappers are gone).
-            // Horizon's handleBubbleColumnEffect is asymmetric
+            // Velors's handleBubbleColumnEffect is asymmetric
             // (up sets vy 0.6, down adds -0.7), and a down
             // column lets the riders out on the firing tick.
             if let Some(down) = boat_bubble.tick(bubble) {
-                vel[1] = horizon_gameplay::boats::bubble_launch_vy(
+                vel[1] = velors_gameplay::boats::bubble_launch_vy(
                     down, vel[1]);
                 if down {
                     eject_riders = true;
                 }
             }
-            // Horizon boats::leash_pull: a lead holder tows
+            // Velors boats::leash_pull: a lead holder tows
             // the hull (single owner; attach/detach decision
             // is boats::leash_interact in interact_mob).
             if let Some(holder) = mob.leashed_by {
@@ -25096,10 +25096,10 @@ impl Game {
                     && !p.dead)
                 {
                     let hp = p.state.position;
-                    let pulled = horizon_gameplay::boats::leash_pull(
+                    let pulled = velors_gameplay::boats::leash_pull(
                         pos,
                         [hp.0 as f64, hp.1 as f64, hp.2 as f64],
-                        horizon_core::geometry::Vec3::new(
+                        velors_core::geometry::Vec3::new(
                             vel[0], vel[1], vel[2]));
                     vel = [pulled.x, pulled.y, pulled.z];
                 }
@@ -25117,11 +25117,11 @@ impl Game {
                     cell.0, cell.1 - 1, cell.2, dim)
                     .map(|r| (cell.1 - 1, r)));
             if let Some((rail_y, (direction, powered))) = rail {
-                // Rail decisions: horizon_gameplay::minecarts
+                // Rail decisions: velors_gameplay::minecarts
                 // single owner (axis, rider push, powered-rail
                 // boost/brake, slope, friction, cap); cart
                 // state/collision/events stay local here.
-                use horizon_gameplay::minecarts as carts;
+                use velors_gameplay::minecarts as carts;
                 let axis_x =
                     carts::rail_axis_x(direction, vel[0], vel[2]);
                 let mut speed =
@@ -25142,7 +25142,7 @@ impl Game {
                 }
                 let rail_name = world.block_name(
                     cell.0, rail_y, cell.2, dim);
-                // Horizon minecarts::activator_action /
+                // Velors minecarts::activator_action /
                 // detector_signal (single owner): powered
                 // activator rail ejects / primes; detector
                 // rail drives redstone while a cart sits on
@@ -25150,7 +25150,7 @@ impl Game {
                 // the cart's detector tag).
                 let mut contents_signal: Option<i32> = None;
                 if let Some(kind) = cart_kind {
-                    use horizon_gameplay::minecarts as carts;
+                    use velors_gameplay::minecarts as carts;
                     contents_signal = (kind.slots() > 0).then(|| {
                         self.cart_contents_signal(
                             dim, vehicle_id, kind)
@@ -25209,10 +25209,10 @@ impl Game {
                 }
                 speed += carts::rail_slope_delta(direction);
                 speed *= match cart_kind {
-                    // Container carts: Horizon container_keep
+                    // Container carts: Velors container_keep
                     // from the real contents signal above.
                     Some(kind) if kind.slots() > 0 =>
-                        // Horizon minecarts::cart_in_water
+                        // Velors minecarts::cart_in_water
                         // (single owner): real feet/head
                         // water scan feeds container_keep's
                         // 0.95 factor (was hardcoded false,
@@ -25233,7 +25233,7 @@ impl Game {
                         !riders.is_empty()),
                 };
                 speed = carts::cap_rail_speed(speed);
-                // Horizon minecarts rail centering/cross-keep/
+                // Velors minecarts rail centering/cross-keep/
                 // yaw/target/vel-y (single owner; inline deleted).
                 if axis_x {
                     vel[0] = speed;
@@ -25257,10 +25257,10 @@ impl Game {
                     self.cart_detector_update(
                         dim, vehicle_id, None, 0);
                 }
-                // Horizon minecarts::off_rail_step (single
+                // Velors minecarts::off_rail_step (single
                 // owner; inline gravity/friction/nudge deleted).
-                let off = horizon_gameplay::minecarts::off_rail_step(
-                    horizon_core::geometry::Vec3::new(
+                let off = velors_gameplay::minecarts::off_rail_step(
+                    velors_core::geometry::Vec3::new(
                         vel[0], vel[1], vel[2]),
                     entities::GRAVITY, entities::DRAG,
                     entities::TERMINAL_VELOCITY,
@@ -25273,7 +25273,7 @@ impl Game {
             }
         }
 
-        // BH-hooks: Horizon cart push — a nearby non-rider
+        // BH-hooks: Velors cart push — a nearby non-rider
         // player shoves the cart (cart loses the push, the
         // player gets a quarter back). cart_push_from has
         // no distance cap, so gate on contact proximity.
@@ -25289,13 +25289,13 @@ impl Game {
                         let dx = p.state.position.0 as f64 - pos[0];
                         let dy = p.state.position.1 as f64 - pos[1];
                         let dz = p.state.position.2 as f64 - pos[2];
-                        // Horizon minecarts::cart_push_gate.
-                        if !horizon_gameplay::minecarts::cart_push_gate(
+                        // Velors minecarts::cart_push_gate.
+                        if !velors_gameplay::minecarts::cart_push_gate(
                             dx, dy, dz)
                         {
                             return None;
                         }
-                        p.minecart_push_horizon(pos)
+                        p.minecart_push_velors(pos)
                             .map(|push| (*a, push))
                     })
                     .collect();
@@ -25303,9 +25303,9 @@ impl Game {
                 vel[0] -= push.0;
                 vel[2] -= push.1;
                 if let Some(player) = self.players.get_mut(&pusher) {
-                    // Horizon minecarts::push_quarter.
+                    // Velors minecarts::push_quarter.
                     let quarter =
-                        horizon_gameplay::minecarts::push_quarter(push);
+                        velors_gameplay::minecarts::push_quarter(push);
                     player.state.velocity.0 += quarter.0 as f32;
                     player.state.velocity.2 += quarter.1 as f32;
                 }
@@ -25315,18 +25315,18 @@ impl Game {
             &*world, dim, pos, vel, height, width,
             true, 1.0, false);
         pos = mv.position;
-        // Horizon minecarts::tnt_ignites_by_collision +
+        // Velors minecarts::tnt_ignites_by_collision +
         // tnt_explosion_power (single owner): an unprimed
         // TNT cart a block stops at a tenth of a block a
         // tick or more detonates where it hit, at the
         // speed-scaled power (a primed cart's fuse above
         // owns its blast instead).
         if cart_kind == Some(
-            horizon_gameplay::minecarts::CartKind::Tnt)
+            velors_gameplay::minecarts::CartKind::Tnt)
             && mob.fuse <= 0
         {
             let speed_sqr = vel[0] * vel[0] + vel[2] * vel[2];
-            if horizon_gameplay::minecarts::
+            if velors_gameplay::minecarts::
                 tnt_ignites_by_collision(
                     mv.hit_x || mv.hit_z, speed_sqr)
             {
@@ -25336,7 +25336,7 @@ impl Game {
                 self.remove_mob(dim, vehicle_id);
                 let griefing =
                     self.gamerule_bool("tntexplodes", true);
-                let power = horizon_gameplay::minecarts::
+                let power = velors_gameplay::minecarts::
                     tnt_explosion_power(speed_sqr, self.rng.f64());
                 self.explode(pos, power, dim, griefing, None);
                 return;
@@ -25384,32 +25384,32 @@ impl Game {
         // Seat sync: rider feet at the seat offset, rotated by
         // vehicle yaw (driver front, boat passenger behind).
         for (seat, rider_addr) in riders.iter().enumerate() {
-            // Horizon boats::seat_position (driver front,
+            // Velors boats::seat_position (driver front,
             // passenger behind, +SEAT_HEIGHT); minecart seat
             // stays on cart_seat below.
             let seat_pos = if is_boat {
-                let s = horizon_gameplay::boats::seat_position(
+                let s = velors_gameplay::boats::seat_position(
                     pos, yaw, seat);
                 (s[0] as f32, s[1] as f32, s[2] as f32)
             } else {
                 (pos[0] as f32,
                  pos[1] as f32
-                     + horizon_gameplay::minecarts::BEDROCK_SEAT_OFFSET
+                     + velors_gameplay::minecarts::BEDROCK_SEAT_OFFSET
                          as f32,
                  pos[2] as f32)
             };
             if let Some(player) = self.players.get_mut(rider_addr) {
-                // BH-hooks: Horizon rider rules — boat rider
+                // BH-hooks: Velors rider rules — boat rider
                 // yaw clamped to the hull, minecart seat from
                 // cart_seat (same +0.35 offset as before).
                 if is_boat {
-                    player.clamp_boat_rider_yaw_horizon(yaw as f32);
+                    player.clamp_boat_rider_yaw_velors(yaw as f32);
                     player.state.position = seat_pos;
                 } else {
                     let seat = player
-                        .minecart_seat_position_horizon(
+                        .minecart_seat_position_velors(
                             pos,
-                            horizon_gameplay::minecarts::BEDROCK_SEAT_OFFSET);
+                            velors_gameplay::minecarts::BEDROCK_SEAT_OFFSET);
                     player.state.position = (
                         seat[0] as f32, seat[1] as f32,
                         seat[2] as f32);
@@ -25421,7 +25421,7 @@ impl Game {
             }
             self.broadcast_movement(*rider_addr, false);
         }
-        // Horizon boats::Submersion: past 60 underwater
+        // Velors boats::Submersion: past 60 underwater
         // ticks the passengers lose control and are
         // ejected (`AbstractBoat.ejectPassengers`).
         if eject_riders {
@@ -25500,13 +25500,13 @@ fn tool_compatible(block_name: &str, held: Option<&str>) -> bool {
     if hardness < 0.0 {
         return false;
     }
-    // Horizon's `Player.hasCorrectToolForDrops`, Bedrock-harmonized
-    // in `horizon_items::mining` (registry tool/level pair vs the
-    // held tool/tier from `horizon_items::items::bedrock_held_tool`);
+    // Velors's `Player.hasCorrectToolForDrops`, Bedrock-harmonized
+    // in `velors_items::mining` (registry tool/level pair vs the
+    // held tool/tier from `velors_items::items::bedrock_held_tool`);
     // the inline tier check / `held_tool_info` that lived here is
     // deleted.
-    let (held_tool, held_level) = horizon_items::items::bedrock_held_tool(held);
-    horizon_items::mining::has_correct_tool_for_drops_bedrock(
+    let (held_tool, held_level) = velors_items::items::bedrock_held_tool(held);
+    velors_items::mining::has_correct_tool_for_drops_bedrock(
         tool, level, held_tool, held_level,
     )
 }
@@ -25578,12 +25578,12 @@ fn loot_state_properties(
 
 /// One block-break drop selection for both live sites
 /// (player break, end-podium destroy loot). Sole owner is
-/// Horizon's `bedrock_block_drops_with_context` with the
+/// Velors's `bedrock_block_drops_with_context` with the
 /// break's silk/fortune, translated state properties,
 /// tool/gate facts and registry drop: a loaded loot table
 /// rolls the break that happened, and its no-data fallback
 /// (`bedrock_block_drops_fallback` + `fallback_silk_drop`
-/// in horizon-items) covers the full silk/fortune/growth
+/// in velors-items) covers the full silk/fortune/growth
 /// table at parity with the former local duplicate
 /// `src/items.rs::block_drops_enchanted`, deleted
 /// 2026-12-19 together with its `enchanted_allowed` arm
@@ -25603,20 +25603,20 @@ fn block_drop_selection(
     let _ = roll;
     let compat = tool_compatible(block_name, held);
     let (held_tool, _) =
-        horizon_items::items::bedrock_held_tool(held);
+        velors_items::items::bedrock_held_tool(held);
     let (_, tool, level) = block_break_info(block_name);
     let registry_drop = registry().block(block_name)
         .map(|d| d.drops.first().cloned());
     let properties = loot_state_properties(states);
     let refs: Vec<(&str, &str)> = properties.iter()
         .map(|(k, v)| (k.as_str(), v.as_str())).collect();
-    horizon_items::items::bedrock_block_drops_with_context(
+    velors_items::items::bedrock_block_drops_with_context(
         block_name,
         compat,
         held_tool,
         tool != TOOL_NONE && level > 0 && !compat,
         registry_drop,
-        horizon_items::items::BedrockBlockDropContext {
+        velors_items::items::BedrockBlockDropContext {
             silk_touch,
             fortune,
             state_properties: &refs,
@@ -25625,13 +25625,13 @@ fn block_drop_selection(
     )
 }
 
-/// Creative block destruction with the held item: Horizon's
+/// Creative block destruction with the held item: Velors's
 /// `Item.canDestroyBlock` (`Items::can_destroy_block`) over
 /// the Route B catalog -- a held sword forbids it
 /// (`can_destroy_blocks_in_creative: false`), everything
 /// else (incl. empty hand / catalog miss) allows it.
 fn creative_can_destroy(held: Option<&str>) -> bool {
-    let stack = held.map(|h| horizon_items::items::ItemStack::new(h, 1));
+    let stack = held.map(|h| velors_items::items::ItemStack::new(h, 1));
     inventory::items::item_catalog()
         .can_destroy_block(stack.as_ref(), true)
 }
@@ -25640,18 +25640,18 @@ fn creative_can_destroy(held: Option<&str>) -> bool {
 /// tier speed when it is the block's tool type (shears/leaves
 /// and sword/cobweb are the vanilla 15x specials), else hand
 /// speed 1. Efficiency-enchant bonus is NOT included here; it
-/// rides in `Player::mining_modifiers` (Horizon adds it above
+/// rides in `Player::mining_modifiers` (Velors adds it above
 /// tool speed 1).
 fn effective_tool_speed(block_name: &str, held: Option<&str>) -> f64 {
     let (_hardness, tool, _level) = block_break_info(block_name);
-    let (held_tool, _lvl) = horizon_items::items::bedrock_held_tool(held);
-    // Shears/sword rule speeds are Horizon's tool rules,
-    // Bedrock-harmonized in `horizon_items::items` (the Route B
+    let (held_tool, _lvl) = velors_items::items::bedrock_held_tool(held);
+    // Shears/sword rule speeds are Velors's tool rules,
+    // Bedrock-harmonized in `velors_items::items` (the Route B
     // catalog projects no tool rules, so `mining_speed` alone
     // would return the shears' flat 15.0 default for wool too);
     // the inline specials that lived here are deleted.
     if let Some(speed) =
-        horizon_items::items::bedrock_tool_rule_speed(held, block_name)
+        velors_items::items::bedrock_tool_rule_speed(held, block_name)
     {
         return f64::from(speed);
     }
@@ -25661,10 +25661,10 @@ fn effective_tool_speed(block_name: &str, held: Option<&str>) -> f64 {
     let Some(held) = held else {
         return 1.0;
     };
-    // Horizon `Tool.getMiningSpeed` over the live Route B
+    // Velors `Tool.getMiningSpeed` over the live Route B
     // catalog; the local tier-speed table is deleted. A held
     // id the catalog does not key mines at hand speed 1.0.
-    let stack = horizon_items::items::ItemStack::new(held, 1);
+    let stack = velors_items::items::ItemStack::new(held, 1);
     f64::from(
         inventory::items::item_catalog()
             .mining_speed(Some(&stack), block_name),
@@ -25672,9 +25672,9 @@ fn effective_tool_speed(block_name: &str, held: Option<&str>) -> f64 {
 }
 
 /// Vanilla survival break time; -1 unbreakable, 0 instant.
-/// Seconds are Horizon's `mining::destroy_progress` inverted
+/// Seconds are Velors's `mining::destroy_progress` inverted
 /// (1 / (progress * 20 ticks)); the inline hardness*1.5/5
-/// restatement of that formula is deleted, so `horizon_items::
+/// restatement of that formula is deleted, so `velors_items::
 /// mining` is the one owner of the 30/100 divisor.
 fn break_time_seconds(block_name: &str, held: Option<&str>) -> f64 {
     let (hardness, _tool, _level) = block_break_info(block_name);
@@ -25684,7 +25684,7 @@ fn break_time_seconds(block_name: &str, held: Option<&str>) -> f64 {
     if hardness == 0.0 {
         return 0.0;
     }
-    let progress = horizon_items::mining::destroy_progress(
+    let progress = velors_items::mining::destroy_progress(
         hardness as f32,
         tool_compatible(block_name, held),
         effective_tool_speed(block_name, held) as f32,
@@ -25889,7 +25889,7 @@ impl Game {
                 if active {
                     if pose.using_item {
                         player.state.use_flags =
-                            horizon_world::living_use_flags::bedrock_with_using(
+                            velors_world::living_use_flags::bedrock_with_using(
                                 player.state.use_flags, true);
                     }
                     player.state.blocking |= pose.blocking;
@@ -25902,14 +25902,14 @@ impl Game {
     }
 
     /// BH-hooks (animations item 17): classify a held item's
-    /// held-use once. The animation comes from Horizon
+    /// held-use once. The animation comes from Velors
     /// (`items::item_use_animation`, decoding through
-    /// horizon-items `use_animation` and the consumable
+    /// velors-items `use_animation` and the consumable
     /// component); food_def stays only as the Eat fallback
     /// for a food with no consumable component.
     fn classify_use(name: &str) -> crate::animations::UseKind {
         use crate::animations::UseKind;
-        let kind = UseKind::from_horizon(
+        let kind = UseKind::from_velors(
             inventory::items::item_use_animation(name));
         if kind != UseKind::None {
             return kind;
@@ -26060,8 +26060,8 @@ impl Game {
     }
 
     /// Per-tick destroy progress (share of the block removed
-    /// each tick): Horizon's destroy_speed/destroy_progress
-    /// via `horizon_adapter::mining_progress`, with the
+    /// each tick): Velors's destroy_speed/destroy_progress
+    /// via `velors_adapter::mining_progress`, with the
     /// player's own modifiers (Efficiency, Haste/Conduit,
     /// Mining Fatigue, submerged/Aqua Affinity, airborne)
     /// from `Player::mining_modifiers` and the held tool's
@@ -26080,7 +26080,7 @@ impl Game {
         let held = player.held_name();
         let harvest = tool_compatible(block_name, held.as_deref());
         let enchants = player.inv.held_enchantments();
-        // Efficiency is Horizon's `mining::destroy_speed` gate
+        // Efficiency is Velors's `mining::destroy_speed` gate
         // (bonus only above tool speed 1), so the level passes
         // unconditionally: gating on harvest denied the bonus
         // to a too-low-tier pickaxe and folding it at speed 1
@@ -26100,7 +26100,7 @@ impl Game {
             eff_level,
             head_in_water,
             player.state.on_ground || player.state.flying);
-        f64::from(crate::horizon_adapter::mining_progress(
+        f64::from(crate::velors_adapter::mining_progress(
             tool_speed as f32,
             &modifiers,
             hardness as f32,
@@ -26124,7 +26124,7 @@ impl Game {
         self.swing_arm(addr);
         if mode == 1 {
             // Creative instant, unless the held item forbids
-            // it (sword: Horizon `can_destroy_block`).
+            // it (sword: Velors `can_destroy_block`).
             let held = self.players.get(&addr).and_then(|p| p.held_name());
             return creative_can_destroy(held.as_deref());
         }
@@ -26279,8 +26279,8 @@ impl Game {
         };
         let (name, runtime) = self.world.block(pos.0, pos.1, pos.2, dim);
         // Adventure CanDestroy from the held stack's component
-        // NBT (horizon-command item module, single owner).
-        let held_components = horizon_command::item::bedrock_stack_components(
+        // NBT (velors-command item module, single owner).
+        let held_components = velors_command::item::bedrock_stack_components(
             self.players.get(&addr)
                 .and_then(|p| p.inv.held_item())
                 .and_then(|s| s.nbt.as_deref()),
@@ -26293,7 +26293,7 @@ impl Game {
             return false;
         }
         if mode == 1 {
-            // Horizon `Item.canDestroyBlock`: creative sword
+            // Velors `Item.canDestroyBlock`: creative sword
             // breaks nothing; resync the predicted block.
             let held = self.players.get(&addr).and_then(|p| p.held_name());
             if !creative_can_destroy(held.as_deref()) {
@@ -26365,7 +26365,7 @@ impl Game {
                 };
                 // A placed banner drops the banner that was
                 // placed (base colour + pattern layers, the
-                // horizon-items banner_layer owner): capture
+                // velors-items banner_layer owner): capture
                 // before the entity is discarded, like the
                 // shulker above. The generic block drop below
                 // was a plain meta-0 banner and the design
@@ -26373,7 +26373,7 @@ impl Game {
                 let banner = if entity.kind
                     == ContainerKind::Banner
                 {
-                    horizon_items::banner_layer::
+                    velors_items::banner_layer::
                         bedrock_placed_banner_drop(
                             entity.color, &entity.patterns)
                 } else {
@@ -26567,7 +26567,7 @@ impl Game {
                 // leaves it unused, as the plugin intended.
                 let (item_name, meta, patterns) =
                     if banner_drop.is_some()
-                        && horizon_items::banner_layer::
+                        && velors_items::banner_layer::
                             bedrock_banner_base_color(
                                 &item_name, 0).is_some()
                     {
@@ -26795,14 +26795,14 @@ impl Game {
             (player.inv.add_to_inventory(&stack),
              player.state.position, player.dimension)
         };
-        // Horizon extra_items owns the delivery decision
+        // Velors extra_items owns the delivery decision
         // (add first, predicted drop of the leftover);
         // the local leftover check is deleted. Drop a split
-        // of the original stack (Horizon drops that same
+        // of the original stack (Velors drops that same
         // stack), never a plain name/meta reconstruction:
         // NBT, bundle contents, block form and the stack id
         // behind damage/enchant/stew side-data survive.
-        use crate::horizon_world::extra_items::{
+        use crate::velors_world::extra_items::{
             plain_delivery, PlainDelivery};
         if let PlainDelivery::DropPredicted(leftover) =
             plain_delivery(stack.count, leftover)
@@ -26848,7 +26848,7 @@ impl Game {
             id,
             [pos.0 as f64 + 0.5, pos.1 as f64,
              pos.2 as f64 + 0.5],
-            dim, i64::from(horizon_gameplay::tnt::PrimedTnt::DEFAULT_FUSE), angle, source);
+            dim, i64::from(velors_gameplay::tnt::PrimedTnt::DEFAULT_FUSE), angle, source);
         self.dims[dim_idx(dim)].mobs.push(mob);
         self.sync_mob_visibility(dim);
         self.broadcast(play_sound_packet(
@@ -26869,7 +26869,7 @@ impl Game {
         }
         let id = self.next_runtime_id();
         let mob = entities::prime_tnt_entity(
-            id, front, dim, i64::from(horizon_gameplay::tnt::PrimedTnt::DEFAULT_FUSE), 0.0, None);
+            id, front, dim, i64::from(velors_gameplay::tnt::PrimedTnt::DEFAULT_FUSE), 0.0, None);
         self.dims[dim_idx(dim)].mobs.push(mob);
         self.sync_mob_visibility(dim);
         self.broadcast(play_sound_packet(
@@ -27251,7 +27251,7 @@ impl Game {
                                 &d, form))));
                 }
                 if action == DispenserAction::ShootFirework {
-                    // Horizon rocket state from the dispensed
+                    // Velors rocket state from the dispensed
                     // stack's flight (angled: constant motion),
                     // plus the launch cue the player arm sends.
                     let flight = stack.nbt.as_deref()
@@ -27263,10 +27263,10 @@ impl Game {
                     let (roll6, roll7) = (proj.rng.randint(0, 5),
                                           proj.rng.randint(0, 6));
                     proj.firework = Some(
-                        horizon_gameplay::fireworks::BedrockRocket::
+                        velors_gameplay::fireworks::BedrockRocket::
                             launched(flight, true, explosions,
                                      roll6, roll7));
-                    // Horizon firework dispense power 0.5 /
+                    // Velors firework dispense power 0.5 /
                     // uncertainty 1 (`dispenser_launch_velocity`),
                     // not the generic 1.5 shot velocity the
                     // other dispenser projectiles share.
@@ -27276,7 +27276,7 @@ impl Game {
                         proj.rng.f64(), proj.rng.f64(),
                     ];
                     proj.velocity =
-                        horizon_gameplay::fireworks::
+                        velors_gameplay::fireworks::
                             dispenser_launch_velocity(
                                 [dir.0 as f64, dir.1 as f64,
                                  dir.2 as f64], draws);
@@ -27355,7 +27355,7 @@ impl Game {
                 let mut proj = Projectile::new(
                     id, "minecraft:trident", front, shot_vel,
                     None,
-                    horizon_gameplay::trident::BedrockTrident::THROW_DAMAGE,
+                    velors_gameplay::trident::BedrockTrident::THROW_DAMAGE,
                     dim);
                 proj.dimension = dim;
                 let packet = add_actor_packet(&proj.actor_state());
@@ -27641,7 +27641,7 @@ impl Game {
                 // the beehive block-interact loot table (loot_query
                 // owns it, same as the hand harvest): 3 honeycomb,
                 // honey back to 0, shears take damage below.
-                let hive_drops = horizon_items::items::loot_query::
+                let hive_drops = velors_items::items::loot_query::
                     bedrock_beehive_interact_loot(
                         &self.world.block_name(p.0, p.1, p.2, dim),
                         self.state_int_at(p, dim, "honey_level")
@@ -27972,7 +27972,7 @@ impl Game {
                     let face = FACE_OFFSETS.iter()
                         .position(|&off| off == dir)
                         .unwrap_or(3) as i64;
-                    // Front fluid: Horizon refuses a
+                    // Front fluid: Velors refuses a
                     // fluid target cell (same canonical
                     // list as the player arm).
                     let target_in_fluid = matches!(
@@ -28328,7 +28328,7 @@ impl Game {
                     let new_mode = 1 - cur;
                     self.set_block_state_int(pos, dim,
                         "output_subtract_bit", new_mode);
-                    // Horizon comparator use: click at
+                    // Velors comparator use: click at
                     // volume 0.3, pitch of the NEW mode
                     // (subtract 0.55, compare 0.5). The
                     // repeater delay click stays silent.
@@ -28343,7 +28343,7 @@ impl Game {
                     true
                 } else if is_note_block_short(short) {
                     // Bedrock registry name is `noteblock`
-                    // (Java/Horizon `note_block`); the raw
+                    // (Java/Velors `note_block`); the raw
                     // clicked short never equalled the
                     // latter, so this arm was unreachable.
                     // `try_note_click` cycles pitch even
@@ -28387,7 +28387,7 @@ impl Game {
                                 dim, pos, h);
                         }
                         if held.is_some_and(
-                            horizon_items::item_abilities::firestarter_consumed) {
+                            velors_items::item_abilities::firestarter_consumed) {
                             self.consume_one_held(addr);
                         } else {
                             self.damage_held(addr, 1);
@@ -28497,7 +28497,7 @@ impl Game {
                             self.broadcast_level_event(1500, (pos.0 as f32 + 0.5, pos.1 as f32 + 0.5, pos.2 as f32 + 0.5), data as i64, Some(addr), dim);
                         }
                         if schedule_ready {
-                            // No Horizon bridge is attached in
+                            // No Velors bridge is attached in
                             // this server, so schedule the ready
                             // flip here (20 ticks, 7 -> 8).
                             self.block_tick.schedule(
@@ -28525,11 +28525,11 @@ impl Game {
                                 pos, dim, "honey_level", 0);
                         }
                         Some(h) if inventory::items::item_can_perform(h, "shears_harvest") => {
-                            // Horizon loot_query owns the beehive
+                            // Velors loot_query owns the beehive
                             // interact-loot roll (HAS_SHEARS ->
                             // shears_dig, honey_level 5); the local
                             // honeycomb literal is deleted.
-                            let drops = horizon_items::items::loot_query::
+                            let drops = velors_items::items::loot_query::
                                 bedrock_beehive_interact_loot(
                                     clicked, honey as i32, held,
                                     self.total_ticks as i64);
@@ -28558,12 +28558,12 @@ impl Game {
                 // LevelEvent 1006 via jukebox_disc_data
                 // (0 = stop on eject). Acceptance is the
                 // selected vanilla song's presence, owned by
-                // horizon_items condition_files; the substring
+                // velors_items condition_files; the substring
                 // check it replaces parked music_disc_999 /
                 // music_discfake the hopper arm refuses.
                 match (existing, held) {
                     (None, Some(h))
-                        if horizon_items::items::jukebox_disc_accepted(h) =>
+                        if velors_items::items::jukebox_disc_accepted(h) =>
                     {
                         let data = jukebox_disc_data(h);
                         self.containers.get_mut(&cpos).unwrap()
@@ -28854,7 +28854,7 @@ impl Game {
     )> {
         use crate::block_tick::{CauldronFluid, CauldronState};
         let held = held?;
-        // horizon-gameplay cauldron_contents (single owner of
+        // velors-gameplay cauldron_contents (single owner of
         // the level-scale validation): derive the registered
         // fill_level range for minecraft:cauldron and validate
         // it against the Bedrock capacity. An invalid scale or
@@ -28875,7 +28875,7 @@ impl Game {
             _ => "water",
         };
         let max_level = i32::try_from(
-            horizon_gameplay::cauldron_contents::bedrock_max_level(
+            velors_gameplay::cauldron_contents::bedrock_max_level(
                 &value_refs, fluid)?).ok()?;
         if fill_level > i64::from(max_level) {
             return None;
@@ -29051,8 +29051,8 @@ impl Game {
         let dead = self.players.get(&addr)
             .map(|p| p.dead).unwrap_or(true);
         // Adventure CanPlaceOn from the held stack's component
-        // NBT (horizon-command item module, single owner).
-        let held_components = horizon_command::item::bedrock_stack_components(
+        // NBT (velors-command item module, single owner).
+        let held_components = velors_command::item::bedrock_stack_components(
             self.players.get(&addr)
                 .and_then(|p| p.inv.held_item())
                 .and_then(|s| s.nbt.as_deref()),
@@ -29071,7 +29071,7 @@ impl Game {
         // Non-waxable / already-waxed falls through so the
         // click keeps its normal placement/air meaning.
         if held.rsplit(':').next() == Some("honeycomb") {
-            // Honeycomb waxes signs too (horizon-core color
+            // Honeycomb waxes signs too (velors-core color
             // owns the wax bit packed into the sign BE's
             // persisted color byte; packets writes IsWaxed
             // from it). Already-waxed spends no honeycomb.
@@ -29085,7 +29085,7 @@ impl Game {
                 if e.kind != ContainerKind::Sign {
                     return false;
                 }
-                let stored = horizon_core::color::
+                let stored = velors_core::color::
                     sign_stored_with_wax(e.color);
                 if e.color == stored {
                     return true;
@@ -29397,7 +29397,7 @@ impl Game {
                 }
                 if let Some((block, mob)) = items::bucket_empty(held) {
                     let Some(target) =
-                        horizon_world::level::bedrock_placement_target(
+                        velors_world::level::bedrock_placement_target(
                             pos, face, is_replaceable(clicked))
                     else {
                         self.resync_blocks(addr, pos);
@@ -29525,7 +29525,7 @@ impl Game {
                 clicked.ends_with("end_portal_frame")
             }
             ItemOnBlock::SignEdit => {
-                // Sign dyeing/glowing (horizon-core color is
+                // Sign dyeing/glowing (velors-core color is
                 // the single owner of the dye table, the wire
                 // ARGB and the packed stored byte): stamp
                 // dye-id + 1 into the sign BE's persisted color
@@ -29549,12 +29549,12 @@ impl Game {
                     // stamp its colour or spend the item.
                     return false;
                 }
-                if horizon_core::color::sign_is_waxed(e.color) {
+                if velors_core::color::sign_is_waxed(e.color) {
                     // Waxed sign: vanilla lock -- no dye/glow
                     // change and no item spent.
                     return true;
                 }
-                if !horizon_core::color::
+                if !velors_core::color::
                     sign_applicator_can_apply(
                         &e.sign_lines, &e.sign_back_lines)
                 {
@@ -29565,16 +29565,16 @@ impl Game {
                     return true;
                 }
                 let stored = match held_short {
-                    "glow_ink_sac" => horizon_core::color::
+                    "glow_ink_sac" => velors_core::color::
                         sign_stored_with_glow(e.color, true),
-                    "ink_sac" => horizon_core::color::
+                    "ink_sac" => velors_core::color::
                         sign_stored_with_glow(e.color, false),
                     _ => {
                         let Some(dye_id) =
                             items::dye_color_index(held) else {
                             return false;
                         };
-                        let Some(stored) = horizon_core::color::
+                        let Some(stored) = velors_core::color::
                             sign_stored_with_dye(
                                 e.color, dye_id as u32) else {
                             return false;
@@ -29609,7 +29609,7 @@ impl Game {
         &mut self, pos: BlockPos, dim: i32, clicked: &str,
         action: crate::block_tick::BonemealAction,
     ) -> bool {
-        use horizon_world::level::BedrockBonemealAction::*;
+        use velors_world::level::BedrockBonemealAction::*;
         let short = clicked.rsplit(':').next().unwrap_or("");
         match action {
             Grow { state_key, new_value } => {
@@ -29694,7 +29694,7 @@ impl Game {
             }
             GrowTree => {
                 // Species identity passes through verbatim:
-                // live48::tree owns the Horizon TreeGrower
+                // live48::tree owns the Velors TreeGrower
                 // table (azalea/flowering_azalea and the
                 // planted mangrove propagule grow their own
                 // trees; no oak/invented-sapling remap).
@@ -29934,7 +29934,7 @@ impl Game {
 
     /// Bonemeal GrowColumn: kelp / vines extend by one
     /// cell at the column end; bamboo stalk growth is
-    /// `live48::bamboo::bamboo_stalk_bonemeal` (Horizon
+    /// `live48::bamboo::bamboo_stalk_bonemeal` (Velors
     /// validity + 1-2 gated steps, crown demotion, exact
     /// leaf/thickness/stage states -- not a +1 default
     /// segment). Returns whether the meal is spent:
@@ -30133,19 +30133,19 @@ impl Game {
         }
     }
 
-    /// Horizon `Level.isUnobstructed(state, pos, context)`
-    /// (`horizon_world::entity_obstruction`, single owner),
+    /// Velors `Level.isUnobstructed(state, pos, context)`
+    /// (`velors_world::entity_obstruction`, single owner),
     /// harmonized to Bedrock placement: the exact collision
     /// boxes of each placed cell/state are tested against a
     /// snapshot of this dimension's players and mobs. The
     /// placer and entities sharing its root vehicle are
-    /// excluded by the Horizon core; spectators, removed or
+    /// excluded by the Velors core; spectators, removed or
     /// dead entities, and non-building entities (items,
     /// projectiles, paintings, ...) do not block. Living
     /// mobs, players, armor stands, boats, minecarts, primed
     /// TNT, falling blocks and end crystals block building
-    /// (Horizon `blocksBuilding`, classified by the module).
-    /// A shape-join error in the Horizon obstruction core
+    /// (Velors `blocksBuilding`, classified by the module).
+    /// A shape-join error in the Velors obstruction core
     /// fails closed.
     fn placement_unobstructed(
         &self,
@@ -30153,10 +30153,10 @@ impl Game {
         dim: i32,
         cells: &[(BlockPos, &str, &[(String, StateValue)])],
     ) -> bool {
-        use horizon_core::geometry::{
+        use velors_core::geometry::{
             Aabb, Vec3 as HVec3,
         };
-        use horizon_world::entity_obstruction::{
+        use velors_world::entity_obstruction::{
             bedrock_blocks_building, is_unobstructed,
             EntityIdentity, EntityObstructionWorld,
             ObstructionEntity,
@@ -30313,8 +30313,8 @@ impl Game {
             return false;
         }
         let clicked_name = self.world.block_name(pos.0, pos.1, pos.2, dim);
-        // Horizon interaction-shape pick override
-        // (horizon_world::interaction_shapes::override_face,
+        // Velors interaction-shape pick override
+        // (velors_world::interaction_shapes::override_face,
         // `clipWithInteractionOverride`): for cauldron/composter/
         // hopper/scaffolding, when the eye ray enters the
         // interaction shape before the client's outline hit point,
@@ -30335,7 +30335,7 @@ impl Game {
                     player.state.position.2 as f64,
                 ];
                 let look = player.look_vector();
-                horizon_world::interaction_shapes::override_face(
+                velors_world::interaction_shapes::override_face(
                     &clicked_name,
                     Some(&facing),
                     [pos.0, pos.1, pos.2],
@@ -30443,10 +30443,10 @@ impl Game {
         }
         // 072-gamemode: adventure cannot place blocks / spawn
         // eggs / entity-place items with a plain item; the held
-        // stack's CanPlaceOn component list (horizon-command
+        // stack's CanPlaceOn component list (velors-command
         // item module, single owner) may allow the clicked
         // block. Hand interact above stays allowed.
-        let held_components = horizon_command::item::bedrock_stack_components(
+        let held_components = velors_command::item::bedrock_stack_components(
             self.players.get(&addr)
                 .and_then(|p| p.inv.held_item())
                 .and_then(|s| s.nbt.as_deref()),
@@ -30459,7 +30459,7 @@ impl Game {
             return false;
         }
         // G1 bamboo placement (live48 single owner):
-        // Horizon `getStateForPlacement` BambooStalk arm
+        // Velors `getStateForPlacement` BambooStalk arm
         // via `bamboo_player_placed_cell` -- soil creates
         // a sapling, a sapling/stalk below or a stalk
         // above places a stalk inheriting thickness
@@ -30469,13 +30469,13 @@ impl Game {
         // reaches it; replaceable-target / may-build
         // gates stay here, support is live48's alone.
         if held_name == "minecraft:bamboo" {
-            // Horizon BlockPlaceContext resolution
+            // Velors BlockPlaceContext resolution
             // (level::bedrock_placement_target): a
             // replaceable clicked block (snow layer
             // excepted, as before) is the target cell,
             // else the cell beside the clicked face.
             let Some(target) =
-                horizon_world::level::bedrock_placement_target(
+                velors_world::level::bedrock_placement_target(
                     pos,
                     face,
                     is_replaceable(&clicked_name)
@@ -30494,11 +30494,11 @@ impl Game {
                 self.resync_blocks(addr, pos);
                 return false;
             }
-            // Target fluid: Horizon refuses a fluid
+            // Target fluid: Velors refuses a fluid
             // target cell. Canonical fluid names (as
             // `block_tick::fluid_info`) plus the
             // always-submerged replaceables whose
-            // Horizon fluid state is water (kelp /
+            // Velors fluid state is water (kelp /
             // seagrass / bubble column).
             let target_in_fluid = matches!(
                 target_name.as_str(),
@@ -30526,7 +30526,7 @@ impl Game {
                     &below_name, &below_states,
                     &above_name, &above_states)
             else {
-                // None: Horizon refuses the placement
+                // None: Velors refuses the placement
                 // (fluid / unsupported / corrupt bamboo
                 // neighbour) -- fail, consume nothing.
                 self.resync_blocks(addr, target);
@@ -30610,7 +30610,7 @@ impl Game {
             inventory::gameplay::spawn_egg_entity(&held_name)
         {
             let Some(target) =
-                horizon_world::level::bedrock_placement_target(
+                velors_world::level::bedrock_placement_target(
                     pos, face, is_replaceable(&clicked_name))
             else {
                 self.resync_blocks(addr, pos);
@@ -30682,7 +30682,7 @@ impl Game {
                  yaw as f32)
             } else {
                 let Some(target) =
-                    horizon_world::level::bedrock_placement_target(
+                    velors_world::level::bedrock_placement_target(
                         pos, face, is_replaceable(&clicked_name))
                 else {
                     self.resync_blocks(addr, pos);
@@ -30799,7 +30799,7 @@ impl Game {
             }
         }
         let Some(target) =
-            horizon_world::level::bedrock_placement_target(
+            velors_world::level::bedrock_placement_target(
                 pos,
                 face,
                 is_replaceable(&clicked_name)
@@ -30906,7 +30906,7 @@ impl Game {
                 return false;
             }
         }
-        // Horizon entity obstruction for the target and any
+        // Velors entity obstruction for the target and any
         // partner cell (door/bed/tall plant), using each
         // cell's exact placed-state collision shape. This
         // replaces the former player-only unit-cube duplicate.
@@ -31042,7 +31042,7 @@ impl Game {
                 // The placed banner wears the held item: base
                 // colour (dye-named item, else meta) and its
                 // pattern layers, canonicalised by the
-                // horizon-items banner_layer owner. Stamped
+                // velors-items banner_layer owner. Stamped
                 // unconditionally (empty patterns included) so
                 // a stale entity on the cell cannot leak its
                 // old design; previously neither was stamped
@@ -31052,14 +31052,14 @@ impl Game {
                     .unwrap_or_default();
                 if let Some(e) = self.containers.get_mut(&cpos) {
                     if let Some(held) = &held_item {
-                        if let Some(base) = horizon_items::
+                        if let Some(base) = velors_items::
                             banner_layer::bedrock_banner_base_color(
                                 &held.name, held.meta)
                         {
                             e.color = base;
                         }
                     }
-                    e.patterns = horizon_items::banner_layer::
+                    e.patterns = velors_items::banner_layer::
                         bedrock_held_banner_pattern_entries(
                             held_item.as_ref()
                                 .map(|h| h.name.as_str())
@@ -31349,8 +31349,8 @@ impl Game {
     // -- functional items -----------------------------------------------------
 
     /// Start a live item cooldown: record it in the player's
-    /// Horizon-backed `item_cooldowns` (the one owner, ticked
-    /// by `tick_survival`) under the Horizon-resolved cooldown
+    /// Velors-backed `item_cooldowns` (the one owner, ticked
+    /// by `tick_survival`) under the Velors-resolved cooldown
     /// group (`items::use_cooldown_group` ->
     /// `cooldowns::group`: component group, else item id; the
     /// axe-disabled shield has no use-cooldown component and
@@ -31373,7 +31373,7 @@ impl Game {
             player.item_cooldowns.add_group(
                 &category, ticks.min(i64::from(i32::MAX)) as i32);
             player.send_packet(player_start_item_cooldown_packet(
-                horizon_items::cooldowns::bedrock_category(&category),
+                velors_items::cooldowns::bedrock_category(&category),
                 ticks));
         }
     }
@@ -31396,7 +31396,7 @@ impl Game {
         // Live cooldown gate: pearl / wind charge / goat horn
         // / chorus fruit (use_cooldown_ticks) and axe-disabled
         // shield all live in item_cooldowns, keyed by the
-        // Horizon-resolved group start_item_cooldown filed
+        // Velors-resolved group start_item_cooldown filed
         // under (shield: its item name); a held item on
         // cooldown cannot be used again until it expires.
         let category = inventory::items::use_cooldown_group(&name)
@@ -31438,15 +31438,15 @@ impl Game {
             let kind = Self::classify_use(&name);
             let started = {
                 let player = self.players.get_mut(&addr).unwrap();
-                // Horizon item_use_start owns the
+                // Velors item_use_start owns the
                 // empty/already-using gate and duration
                 // resolution point; one consumable_plan
                 // at start (ticks 32/16/40), food_def
                 // only gates/nutrition identity. A food
-                // with no Horizon consumable keeps its
+                // with no Velors consumable keeps its
                 // local eat_ticks rather than becoming
                 // uneatable.
-                match horizon_world::item_use_start::
+                match velors_world::item_use_start::
                     bedrock_start_use(
                         false, player.eating.is_some(),
                         || inventory::items::
@@ -31488,7 +31488,7 @@ impl Game {
             };
             let started = {
                 let player = self.players.get_mut(&addr).unwrap();
-                match horizon_world::item_use_start::
+                match velors_world::item_use_start::
                     bedrock_start_use(
                         false, player.eating.is_some(),
                         || plan.ticks as i32, false, false)
@@ -31565,7 +31565,7 @@ impl Game {
                     false
                 }
             }
-            // Horizon item_abilities gate: trident_throw
+            // Velors item_abilities gate: trident_throw
             // (local "minecraft:trident" arm deleted).
             _ if inventory::items::item_can_perform(
                 &name, "trident_throw") => {
@@ -31592,13 +31592,13 @@ impl Game {
                     {
                         return false;
                     }
-                    // Launch along look (riptide dash): Horizon
+                    // Launch along look (riptide dash): Velors
                     // `riptide_push` strength, added to current
                     // velocity as `Entity.push` does. Corrupt
                     // rotation launches nothing.
                     let player = self.players.get_mut(&addr).unwrap();
                     let Some(push) =
-                        horizon_world::view_direction::bedrock_riptide_push(
+                        velors_world::view_direction::bedrock_riptide_push(
                             player.state.pitch, player.state.yaw, riptide)
                     else {
                         return false;
@@ -31632,8 +31632,8 @@ impl Game {
                 }
                 let thrown_id = self.throw_projectile(
                     addr, "minecraft:thrown_trident", 2.5,
-                    horizon_gameplay::trident::BedrockTrident::THROW_DAMAGE);
-                // Horizon trident loyalty from the held stack: the
+                    velors_gameplay::trident::BedrockTrident::THROW_DAMAGE);
+                // Velors trident loyalty from the held stack: the
                 // carried BedrockTrident returns to this player
                 // instead of dropping at the hit point.
                 let loyalty = inventory::gameplay::enchant_level(
@@ -31745,7 +31745,7 @@ impl Game {
                     inventory::items::use_cooldown_ticks(&name));
                 true
             }
-            // Horizon item_abilities gate: spyglass_scope /
+            // Velors item_abilities gate: spyglass_scope /
             // brush_brush (local spyglass|brush arm deleted).
             _ if inventory::items::item_can_perform(
                     &name, "spyglass_scope")
@@ -31772,8 +31772,8 @@ impl Game {
                     // near_trial_spawner is evaluated
                     // only at completion; start plan is
                     // ticks/animation only, resolved by
-                    // Horizon item_use_start's gate.
-                    match horizon_world::item_use_start::
+                    // Velors item_use_start's gate.
+                    match velors_world::item_use_start::
                         bedrock_start_use(
                             false, player.eating.is_some(),
                             || inventory::items::
@@ -31856,7 +31856,7 @@ impl Game {
                          self.rng.randint(0, 6));
                     self.attached_fireworks.entry(addr)
                         .or_default().push((id,
-                            horizon_gameplay::fireworks::
+                            velors_gameplay::fireworks::
                                 BedrockRocket::launched_attached(
                                     flight, explosions,
                                     roll6, roll7)));
@@ -31875,7 +31875,7 @@ impl Game {
                     let id = self.throw_projectile(
                         addr, "minecraft:firework_rocket", 1.0, 0.0);
                     if id != 0 {
-                        // Carry the Horizon rocket state (lifetime
+                        // Carry the Velors rocket state (lifetime
                         // from the stack's flight) on the launched
                         // projectile; a plugin kind rewrite that
                         // renamed it away carries none.
@@ -31890,7 +31890,7 @@ impl Game {
                                     (proj.rng.randint(0, 5),
                                      proj.rng.randint(0, 6));
                                 proj.firework = Some(
-                                    horizon_gameplay::fireworks::
+                                    velors_gameplay::fireworks::
                                         BedrockRocket::launched(
                                             flight, false, explosions,
                                             roll6, roll7));
@@ -31910,7 +31910,7 @@ impl Game {
                                         proj.rng.f64(),
                                     ];
                                     proj.velocity =
-                                        horizon_gameplay::fireworks::
+                                        velors_gameplay::fireworks::
                                             hand_launch_velocity(
                                                 draws);
                                 }
@@ -31935,17 +31935,17 @@ impl Game {
                 // Per-stack bundle (plain + dyed): air-use
                 // inserts the first fitting inventory stack
                 // into the HELD bundle stack's own contents
-                // (BundleContents::try_insert, Horizon weight),
+                // (BundleContents::try_insert, Velors weight),
                 // or takes one stored stack back out when
                 // nothing fits. Contents travel with the stack
                 // (inventory moves, containers, persistence).
                 let mut out_stack: Option<ItemStack> = None;
                 let mut empty = false;
-                // Horizon bundle sound for this air-use:
+                // Velors bundle sound for this air-use:
                 // insert / remove_one, insert_fail when the
                 // bundle had nothing to give or take.
                 let mut bundle_sound =
-                    horizon_items::bundle::INSERT_FAIL;
+                    velors_items::bundle::INSERT_FAIL;
                 {
                     let player =
                         self.players.get_mut(&addr).unwrap();
@@ -31981,7 +31981,7 @@ impl Game {
                                 }
                                 inserted = true;
                                 bundle_sound =
-                                    horizon_items::bundle::INSERT;
+                                    velors_items::bundle::INSERT;
                                 break;
                             }
                         }
@@ -31990,7 +31990,7 @@ impl Game {
                                 Some(stack) => {
                                     out_stack = Some(stack);
                                     bundle_sound =
-                                        horizon_items::bundle::REMOVE_ONE;
+                                        velors_items::bundle::REMOVE_ONE;
                                 }
                                 None => empty = true,
                             }
@@ -32013,7 +32013,7 @@ impl Game {
                 self.sync_inventory(addr);
                 true
             }
-            // Horizon item_abilities gate: fishing_rod_cast
+            // Velors item_abilities gate: fishing_rod_cast
             // (local "minecraft:fishing_rod" arm deleted).
             _ if inventory::items::item_can_perform(
                 &name, "fishing_rod_cast") => {
@@ -32042,7 +32042,7 @@ impl Game {
                 }
                 true
             }
-            // Horizon kinetic_weapon gate: an item whose
+            // Velors kinetic_weapon gate: an item whose
             // catalog prototype carries a decodable
             // `minecraft:kinetic_weapon` timing
             // (`items::kinetic_use_timing` ->
@@ -32514,21 +32514,21 @@ impl Game {
         }
     }
 
-    /// Apply Horizon consumable/death-protection effects in
-    /// order. Non-teleport effects execute in Horizon
+    /// Apply Velors consumable/death-protection effects in
+    /// order. Non-teleport effects execute in Velors
     /// `consume_effect` (probability gate, instance copy,
-    /// remove/clear/sound order) over Horizon's stored-consume
+    /// remove/clear/sound order) over Velors's stored-consume
     /// kernel (`stored_consume`);
-    /// teleport executes in Horizon `teleport_consume` (16
+    /// teleport executes in Velors `teleport_consume` (16
     /// attempts, landing search, cues both ends) over
     /// `TeleportConsumeHost`; Native has no Bedrock applier:
     /// logged, never silently dropped.
     fn apply_consume_effects(
         &mut self, addr: SocketAddr,
-        effects: &[horizon_items::items::ConsumeEffect],
+        effects: &[velors_items::items::ConsumeEffect],
     ) {
-        use horizon_items::items::ConsumeEffect as CE;
-        use horizon_world::consume_effect::BedrockConsumeEffect;
+        use velors_items::items::ConsumeEffect as CE;
+        use velors_world::consume_effect::BedrockConsumeEffect;
         let short = |id: &str| {
             id.rsplit(':').next().unwrap_or(id).to_string()
         };
@@ -32571,7 +32571,7 @@ impl Game {
                         game: self,
                         addr,
                     };
-                    horizon_world::teleport_consume::BedrockWorld::new(
+                    velors_world::teleport_consume::BedrockWorld::new(
                         &mut host,
                     )
                     .apply(tp);
@@ -32586,17 +32586,17 @@ impl Game {
     fn run_consume_effect(
         &mut self,
         addr: SocketAddr,
-        effect: &horizon_world::consume_effect::BedrockConsumeEffect,
+        effect: &velors_world::consume_effect::BedrockConsumeEffect,
     ) {
-        use horizon_world::stored_consume::{
+        use velors_world::stored_consume::{
             apply_bedrock_stored_consume,
             BedrockStoredConsumeEvent as E,
         };
         // One probability draw per ApplyStatus entry, as the
-        // Horizon kernel consumes it; other variants draw none.
+        // Velors kernel consumes it; other variants draw none.
         let draw = if matches!(
             effect,
-            horizon_world::consume_effect::ConsumeEffect::ApplyStatus {
+            velors_world::consume_effect::ConsumeEffect::ApplyStatus {
                 ..
             }
         ) {
@@ -32613,7 +32613,7 @@ impl Game {
             let position = player.state.position;
             let dimension = player.dimension;
             // Merge / hidden-chain / remove / clear ordering is
-            // Horizon's stored-consume kernel over the plain
+            // Velors's stored-consume kernel over the plain
             // Bedrock maps; this only packetizes its outcome.
             let outcome = apply_bedrock_stored_consume(
                 &mut player.effects,
@@ -32621,7 +32621,7 @@ impl Game {
                 effect,
                 &mut || draw,
                 &mut || {
-                    horizon_core::position::BlockPos::new(
+                    velors_core::position::BlockPos::new(
                         position.0.floor() as i32,
                         position.1.floor() as i32,
                         position.2.floor() as i32,
@@ -32650,7 +32650,7 @@ impl Game {
                         1u8,
                         name.clone(),
                         i64::from(amplifier),
-                        crate::horizon_world::effect_particles::bedrock_show_particles(
+                        crate::velors_world::effect_particles::bedrock_show_particles(
                             &name, visible, false),
                         duration,
                     )),
@@ -32660,7 +32660,7 @@ impl Game {
                             1u8,
                             name.clone(),
                             i64::from(amp),
-                            crate::horizon_world::effect_particles::bedrock_show_particles(
+                            crate::velors_world::effect_particles::bedrock_show_particles(
                                 &name, true, false),
                             ticks,
                         )),
@@ -32722,7 +32722,7 @@ impl Game {
             }
         }
         for (position, java_id, dimension) in sounds {
-            use horizon_world::consume_effect::bedrock_sound_name;
+            use velors_world::consume_effect::bedrock_sound_name;
             let Some(name) = bedrock_sound_name(&java_id) else {
                 log_line(format!(
                     "[consume] PlaySound {} not projected to \
@@ -32769,7 +32769,7 @@ impl Game {
             Some(runtime as u64), false);
     }
 
-    /// Horizon `item_after_use` is the single owner of finish-use
+    /// Velors `item_after_use` is the single owner of finish-use
     /// remainder + cooldown: no remainder for creative
     /// (infinite materials) or when the held count did not
     /// actually decrease, remainder replaces an emptied hand,
@@ -32779,7 +32779,7 @@ impl Game {
                        original_count: i32,
                        remainder: Option<String>,
                        cooldown_ticks: i64) {
-        use horizon_world::item_after_use::{
+        use velors_world::item_after_use::{
             bedrock_after_use, BedrockRemainderPlacement};
         let (result_count, infinite, slot) = {
             let Some(player) = self.players.get(&addr) else {
@@ -32972,7 +32972,7 @@ impl Game {
         // craft time under the held stack id (absent =
         // plain stew, never guessed), plus the held
         // stack's real meta so a carrier-less stew's
-        // Bedrock aux 1..=9 resolves through Horizon's
+        // Bedrock aux 1..=9 resolves through Velors's
         // `flowers::stew_aux_effect` at eat time
         // (loot/give/creative stew; aux 0 stays unread
         // in items.rs, poppy rides the side-map).
@@ -32998,9 +32998,9 @@ impl Game {
             return;
         };
         {
-            // Horizon FoodProperties::on_consume (food_properties.rs)
+            // Velors FoodProperties::on_consume (food_properties.rs)
             // is the single owner of eat completion: consume sound,
-            // stored hunger/saturation, then burp, in Horizon order.
+            // stored hunger/saturation, then burp, in Velors order.
             // The returned burp entry maps onto the UseComplete cue
             // below (exactly one burp); the former open-coded
             // eat_food completion call is deleted. Dead/unspawned
@@ -33008,7 +33008,7 @@ impl Game {
             let seed = self.rng.next_u64() as i64;
             let player = self.players.get_mut(&addr).unwrap();
             if !player.dead && player.spawned {
-                let props = horizon_world::food_properties::FoodProperties {
+                let props = velors_world::food_properties::FoodProperties {
                     nutrition: def.hunger as i32,
                     saturation: def.saturation,
                     can_always_eat: def.always_edible,
@@ -33018,7 +33018,7 @@ impl Game {
                 let (hunger, saturation, _sounds) = props.on_consume_stored(
                     player.state.hunger,
                     player.state.saturation,
-                    horizon_core::geometry::Vec3 {
+                    velors_core::geometry::Vec3 {
                         x: x as f64,
                         y: y as f64,
                         z: z as f64,
@@ -33032,7 +33032,7 @@ impl Game {
             }
             player.sync_state();
         }
-        // Horizon consumable effects: clear-all (milk),
+        // Velors consumable effects: clear-all (milk),
         // remove-poison (honey), grouped-probability food
         // effects, chorus teleport. Local duplicates deleted.
         if let Some(plan) = &plan {
@@ -33071,7 +33071,7 @@ impl Game {
         }
         // Remainder + completion cooldown (chorus fruit 1s,
         // starting on completion not eat start) are owned by
-        // Horizon item_after_use via apply_after_use.
+        // Velors item_after_use via apply_after_use.
         let remainder = plan.as_ref()
             .and_then(|p| p.use_remainder.clone())
             .or_else(|| def.returns.map(str::to_string));
@@ -33264,7 +33264,7 @@ impl Game {
 
     // -- item entities --------------------------------------------------------
 
-    /// Horizon `Player.drop` throw (drop key / menu throw): spawn
+    /// Velors `Player.drop` throw (drop key / menu throw): spawn
     /// the item entity, then award `dropped` + custom `drop`
     /// (`Stats::award_player_drop`) only when the entity came of
     /// it -- `drop_item` spawns nothing for a missing player.
@@ -33404,14 +33404,14 @@ impl Game {
                 return 0.0;
             };
             // Outer combat gate (single owner:
-            // horizon_world::server_player_combat
+            // velors_world::server_player_combat
             // prepare_equipment_inner, Bedrock plain form):
             // immunity (unspawned / dead / creative-spectator
             // ability, void/kill excepted) refuses the hit;
             // otherwise the cause's bypasses_armor verdict is
             // carried into equipment wear below.
             let Some(equipment_bypasses_armor) =
-                horizon_world::server_player_combat::
+                velors_world::server_player_combat::
                     bedrock_prepare_equipment_inner(
                         !player.can_take_damage(cause),
                         !inventory::damage_profile(cause)
@@ -33446,7 +33446,7 @@ impl Game {
                     player.runtime_id(),
                     player.state.position, player.dimension);
             }
-            // Armor wear (Horizon hurt_armor inside
+            // Armor wear (Velors hurt_armor inside
             // after_armor): only when the inner gate did not
             // bypass armor, on the incoming amount, before
             // armor value / EPF are queried below and before
@@ -33465,7 +33465,7 @@ impl Game {
             // inventory/gameplay. Fall/starve/wither/drown/freeze/
             // worldborder/ender-pearl bypass armor points (feather
             // falling EPF still applies to fall); fire/lava do not
-            // bypass armor (Horizon: not `bypasses_armor`), so they
+            // bypass armor (Velors: not `bypasses_armor`), so they
             // take the inventory owner below like magma -- the gate
             // above already wore the armor for them, and a local
             // zero-armor arm here made that wear buy no reduction.
@@ -33489,10 +33489,10 @@ impl Game {
             // Absorption hearts eat damage before health (void
             // bypasses, vanilla). Golden apple / totem / effect
             // grant the pool in apply_effect_player.
-            // Single owner: horizon_world::server_player_damage
-            // inner composition (copied Horizon sequence:
+            // Single owner: velors_world::server_player_damage
+            // inner composition (copied Velors sequence:
             // absorption, then health, then death verdict).
-            let hit = horizon_world::server_player_damage::
+            let hit = velors_world::server_player_damage::
                 bedrock_apply_player_damage(
                     player.state.health, player.absorption,
                     dealt, cause == "void");
@@ -33631,7 +33631,7 @@ impl Game {
                 self.broadcast_level_event(1052, pos, 0, Some(addr), dim);
             }
             if let Some(effects) = inventory::items::
-                horizon_death_protection(
+                velors_death_protection(
                     "minecraft:totem_of_undying")
             {
                 self.apply_consume_effects(addr, &effects);
@@ -33772,7 +33772,7 @@ impl Game {
     }
 
     /// Respawn target: bed/anchor spawnpoint, else world spawn.
-    /// Horizon `initial_spawn::respawn_feet` owns the column
+    /// Velors `initial_spawn::respawn_feet` owns the column
     /// geometry (single owner): a clear point stays exact, blocks
     /// placed over it lift respawn to the first clear feet cell
     /// instead of landing inside a solid block (BH136); a column
@@ -33796,7 +33796,7 @@ impl Game {
                         &self.world.block_name(
                             p[0], p[1] + 1, p[2], dim))
             };
-            horizon_gameplay::initial_spawn::respawn_feet(
+            velors_gameplay::initial_spawn::respawn_feet(
                 feet, min_y, max_y + 1, clear)
                 .map(|cell| {
                     if cell[1] == feet[1] {
@@ -35143,10 +35143,10 @@ impl Game {
         let text = format!(
             "# velors end dragon fight (kills only)\nkills={}\n",
             self.end_dragon_fight.kills);
-        // Horizon no_follow, world dir as trusted root (see
+        // Velors no_follow, world dir as trusted root (see
         // persist_trader_spawner).
         let root = self.config().world_dir();
-        if let Err(e) = horizon_core::no_follow::write_in(
+        if let Err(e) = velors_core::no_follow::write_in(
             &path, text.as_bytes(), false, &root)
         {
             log_line(format!(
@@ -35206,7 +35206,7 @@ impl Game {
     }
 
     /// Full 20-cell exit-podium disc (active or inactive) +
-    /// wall torches, via the fight's Horizon podium stamp
+    /// wall torches, via the fight's Velors podium stamp
     /// (dimensions header, remainder (b)): capture BEFORE
     /// stamping, so an active restamp destroys foreign
     /// blocks on replace-kind cells with drops instead of
@@ -35296,7 +35296,7 @@ impl Game {
                 container,
             });
         }
-        // Apply Horizon's cells in write order (column
+        // Apply Velors's cells in write order (column
         // overwrites disc centre, torches last). Only an
         // exact no-op is skipped -- for torches that means
         // same name AND same facing, never any-torch: a
@@ -35517,7 +35517,7 @@ impl Game {
                 let cell = (mob.position[0].floor() as i32,
                             mob.position[1].floor() as i32,
                             mob.position[2].floor() as i32);
-                // Seed-shuffled Horizon spikes (live48);
+                // Seed-shuffled Velors spikes (live48);
                 // the fixed dimensions::END_PILLARS table
                 // is deleted.
                 let on_pillar = crate::live48::end_spike::
@@ -35598,7 +35598,7 @@ impl Game {
     /// cells broadcast (stamp_end_cells), so an undamaged
     /// pillar costs block reads, not packets.
     fn regenerate_end_pillars(&self) {
-        // Horizon spike stamp via live48 (seed-shuffled
+        // Velors spike stamp via live48 (seed-shuffled
         // heights/radii/cages; obsidian disc + air carve
         // above y=65 + cage + bedrock cap + fire, in
         // place_spike write order). min_y 0 = Bedrock End
@@ -35830,7 +35830,7 @@ fn outer_return_gateway_centre(
 fn dimension_name(dim: i32) -> &'static str {
     // Server-lane spelling (`end`, unknown folded to overworld)
     // owned by the adapter helper; no local name table.
-    crate::horizon_adapter::bedrock_dimension_name_end_or_overworld(dim)
+    crate::velors_adapter::bedrock_dimension_name_end_or_overworld(dim)
 }
 
 // ---------------------------------------------------------------------------
@@ -35990,7 +35990,7 @@ mod sculk_comparator_signal_tests {
 }
 
 /// Hand-click gate for the note block: the Bedrock
-/// registry short is `noteblock`, the Java/Horizon
+/// registry short is `noteblock`, the Java/Velors
 /// spelling `note_block` (items::block_interact
 /// canonicalises the former to the latter, the raw
 /// clicked short in `try_hand_block` does not).
@@ -36252,7 +36252,7 @@ impl BlockWorld for EngineWorld<'_> {
     {
         // Per-cell biome (override / cave quart / surface),
         // Java-spelled by the single name owner, for
-        // Horizon weather queries.
+        // Velors weather queries.
         let id = self.world.biome_at_y(pos.0, pos.1, pos.2, dim);
         worldgen::biome_name(id)
     }
@@ -36537,7 +36537,7 @@ impl Game {
     }
 
     /// G1 bamboo sapling support neighbour update, survival
-    /// first (Horizon `crates/horizon-world/src/level/
+    /// first (Velors `crates/velors-world/src/level/
     /// shapes.rs` `Class::BambooSapling` updateShape +
     /// `survive.rs` `supports_bamboo` below): the live48
     /// helper is the single decision owner. An invalid
@@ -36571,7 +36571,7 @@ impl Game {
     /// via place/command/explosion). Immediate, not only
     /// the queued `block_tick` neighbour check: a support
     /// restored before the next tick must not resurrect a
-    /// sapling Horizon already popped, and the queued
+    /// sapling Velors already popped, and the queued
     /// check then sees air/bamboo, so it cannot pop or
     /// drop a second time. Pop drops one bamboo, matching
     /// `block_tick::pop_drops` for `bamboo_sapling`;
@@ -36736,7 +36736,7 @@ impl Game {
                             break;
                         }
                     }
-                    let name = horizon_items::recipe_sources::qualified(&block);
+                    let name = velors_items::recipe_sources::qualified(&block);
                     let runtime = registry().runtime_id(&name, &[]);
                     self.set_block_broadcast(
                         (pos.0, y, pos.2), dim, &name, runtime);
@@ -37110,14 +37110,14 @@ impl Game {
         }
     }
 
-    /// Bedrock collision shape of one block view, for Horizon
+    /// Bedrock collision shape of one block view, for Velors
     /// shape consumers: partial boxes from the single collision
     /// table, full cube for other solids, empty otherwise.
     fn bedrock_collision_shape(
         name: &str,
         props: &BlockStateProps,
-    ) -> horizon_core::geometry::VoxelShape {
-        use horizon_core::geometry::{
+    ) -> velors_core::geometry::VoxelShape {
+        use velors_core::geometry::{
             Aabb, ShapeOp, Vec3 as HVec3, VoxelShape,
         };
         match crate::player::block_collision_boxes_with_props(
@@ -37139,23 +37139,23 @@ impl Game {
         }
     }
 
-    /// Horizon `Block.pushEntitiesUp` live arm: the level sim
+    /// Velors `Block.pushEntitiesUp` live arm: the level sim
     /// replaced the block at `pos` (farmland/path reverting to
     /// dirt, a snow layer growing, sculk spreading over a
     /// replaceable block, mud drying to clay) and emitted the
     /// old view; the new block is already in the world. Lift
     /// every nonspectator player and mob intersecting the added
     /// collision space onto the new geometry, in vanilla order,
-    /// via `horizon_world::block_entity_push` (single owner of
+    /// via `velors_world::block_entity_push` (single owner of
     /// the added-shape/collide/teleport arithmetic).
     fn push_entities_up_at(
         &mut self, dim: i32, pos: (i32, i32, i32), old: &BlockView,
     ) {
-        use horizon_core::geometry::{Aabb, Vec3 as HVec3};
-        use horizon_world::block_entity_push::{
+        use velors_core::geometry::{Aabb, Vec3 as HVec3};
+        use velors_world::block_entity_push::{
             push_entities_up_shapes, PushEntityWorld,
         };
-        use horizon_world::entity_obstruction::EntityIdentity;
+        use velors_world::entity_obstruction::EntityIdentity;
         use std::convert::Infallible;
 
         let old_props = BlockStateProps::known(
@@ -37315,7 +37315,7 @@ impl Game {
         };
         let _ = push_entities_up_shapes(
             &mut world, old_shape, new_shape,
-            horizon_core::position::BlockPos::new(
+            velors_core::position::BlockPos::new(
                 pos.0, pos.1, pos.2));
         for (i, dy) in world.teleports {
             if dy == 0.0 {
@@ -37403,7 +37403,7 @@ impl Game {
         self.refresh_container_viewers(cpos);
     }
 
-    /// Sapling growth through Horizon's own
+    /// Sapling growth through Velors's own
     /// `TreeFeature` placer (live48::tree
     /// `collect_sapling_tree`: TreeGrower kind draw,
     /// 2x2-square / near-flowers detection, preset
@@ -37411,7 +37411,7 @@ impl Game {
     /// oak-shaped trunk/leaf-blob stamper that stood
     /// here is deleted; this is now only the caller
     /// shell — plugin events, sapling clearing and
-    /// broadcast. Nothing is touched unless Horizon
+    /// broadcast. Nothing is touched unless Velors
     /// placement succeeds (`placed`), so a rejected
     /// grow leaves the sapling(s) standing, as
     /// vanilla. Unknown sapling / lone dark or pale
@@ -37453,7 +37453,7 @@ impl Game {
             log_line(format!(
                 "tree grow {sapling} at {pos:?}: {} unknown                  cells skipped", stamp.skipped_unknown));
         }
-        // Clear consumed sapling cells Horizon did not
+        // Clear consumed sapling cells Velors did not
         // cover with a stamped cell, then broadcast the
         // collected cells with their Bedrock states
         // (strict runtime: an unmapped state drops
@@ -37527,7 +37527,7 @@ impl Game {
         for dim in 0..3 {
             for mob in &mut self.dims[dim_idx(dim)].mobs {
                 if mob.dead || mob.attached_face != -1
-                    || horizon_world::piston_push::bedrock_ignores_push(
+                    || velors_world::piston_push::bedrock_ignores_push(
                         &mob.short, false)
                     || matches!(mob.short.as_str(),
                         "painting" | "item_frame"
@@ -37755,7 +37755,7 @@ impl Game {
                     // chunks, and only sections at/below the
                     // chunk's top: reading an uncached chunk
                     // here generated it synchronously on the
-                    // tick thread (Helix IPC ~70ms; phone log
+                    // tick thread (Bedrock IPC ~70ms; phone log
                     // 2026-12-19 block-engines avg 8-33ms,
                     // peaks ~100ms, max tick 742ms), and
                     // sections above top_y are pure air that
@@ -38097,10 +38097,10 @@ impl Game {
             self.fire_plugin_after("world.chunk_load", json!({
                 "dimension": dim, "x": cx, "z": cz,
             }));
-            // Helix source record: a bedrock chunk must be
+            // Bedrock source record: a bedrock chunk must be
             // generated before its source is known (the
             // java structure records below describe java
-            // terrain and must never stamp over Helix
+            // terrain and must never stamp over Bedrock
             // terrain, and vice versa a fallback java chunk
             // still needs them). Normally the chunk packet
             // path already generated it; this only pays
@@ -38109,11 +38109,11 @@ impl Game {
             if matches!(dim, 0 | 1 | 2) {
                 let _ = self.world.chunk(dim, cx, cz);
             }
-            let helix_state = self.world.helix_state(dim, sx, sz);
-            let horizon_state =
-                self.world.horizon_state(dim, sx, sz);
-            if dim == 0 && helix_state.is_none()
-                && horizon_state.is_none() {
+            let bedrock_state = self.world.bedrock_state(dim, sx, sz);
+            let velors_state =
+                self.world.velors_state(dim, sx, sz);
+            if dim == 0 && bedrock_state.is_none()
+                && velors_state.is_none() {
                 let seed = self.world.seed;
                 for records in
                     structures::structure_records_for_chunk(cx, cz, seed)
@@ -38121,19 +38121,19 @@ impl Game {
                     self.materialise_records(dim, &records);
                 }
             }
-            if let Some(state) = &helix_state {
-                // Helix carry (loot tables/seeds, spawner
+            if let Some(state) = &bedrock_state {
+                // Bedrock carry (loot tables/seeds, spawner
                 // mobs, entity spawn records, pending
                 // ticks) BEFORE the block-entity scan mints
                 // its defaults on those cells.
-                self.drain_helix_extras(
-                    dim, sx, sz, &state.extras, "helix");
-            } else if let Some(state) = &horizon_state {
-                // Horizon wholesale carry, same drain:
+                self.drain_bedrock_extras(
+                    dim, sx, sz, &state.extras, "bedrock");
+            } else if let Some(state) = &velors_state {
+                // Velors wholesale carry, same drain:
                 // proto block-entities/entities converted
-                // to the Helix record shapes at generation.
-                self.drain_helix_extras(
-                    dim, sx, sz, &state.extras, "horizon");
+                // to the Bedrock record shapes at generation.
+                self.drain_bedrock_extras(
+                    dim, sx, sz, &state.extras, "velors");
             } else {
                 // Cave lane (live48::cave): drain the exact
                 // monster-room spawner mob + chest loot
@@ -38146,7 +38146,7 @@ impl Game {
             self.scan_chunk_block_entities(dim, cx, cz);
             // BH managed lane (aquifer carry): boundary
             // aquifer water/lava fluid-ticks once the chunk
-            // is live (Horizon `mark_postprocessing`).
+            // is live (Velors `mark_postprocessing`).
             // Re-check the live block: edits may have
             // replaced the fluid since generation.
             for pos in self.world
@@ -38171,9 +38171,9 @@ impl Game {
             // Feature-effects lane (cave trio / sculk /
             // disk): drain stamped block ticks +
             // postprocessing marks worldgen carried. Java
-            // carry only: a Helix chunk's pending ticks
+            // carry only: a Bedrock chunk's pending ticks
             // arrived with its own extras above.
-            if helix_state.is_none() && horizon_state.is_none() {
+            if bedrock_state.is_none() && velors_state.is_none() {
                 self.drain_chunk_feature_effects(dim, cx, cz);
             }
             // Sculk seeding: pre-existing sensors /
@@ -38223,7 +38223,7 @@ impl Game {
         packets
     }
 
-    /// Helix extras drain: apply one Helix chunk's block
+    /// Bedrock extras drain: apply one Bedrock chunk's block
     /// entities (loot table/seed, spawner mob, sign text,
     /// banner/bed colour, custom name), entity spawn
     /// records and pending block ticks, once, before the
@@ -38236,9 +38236,9 @@ impl Game {
     /// apply (unknown 1.26 entity, BE item lists, entity
     /// loot/NBT, trial-spawner/vault data) is counted and
     /// logged, never silently dropped.
-    fn drain_helix_extras(
+    fn drain_bedrock_extras(
         &mut self, dim: i32, cx: i32, cz: i32,
-        carry: &Mutex<Option<HelixChunkExtras>>,
+        carry: &Mutex<Option<BedrockChunkExtras>>,
         source: &str,
     ) {
         let Some(extras) = carry.lock().unwrap().take()
@@ -38270,7 +38270,7 @@ impl Game {
             }
             if short == "mob_spawner" {
                 // Claim the cell first: the scan must not
-                // mint its zombie default over a Helix
+                // mint its zombie default over a Bedrock
                 // spawner, even when the mob is unknown.
                 let already = spawner_cell_claimed(
                     &self.spawners, dim, pos);
@@ -38305,7 +38305,7 @@ impl Game {
                     }
                     Some(_) => {}
                     None => log_line(format!(
-                        "[worldgen] [!] helix spawner at \
+                        "[worldgen] [!] bedrock spawner at \
                          {pos:?} dim={dim}: mob identifier \
                          {identifier:?} missing/unknown; \
                          spawner claimed but inert")),
@@ -38363,7 +38363,7 @@ impl Game {
                 "chest" | "trapped_chest" | "barrel"
                 | "dispenser")
             {
-                // A Helix container with no loot table is
+                // A Bedrock container with no loot table is
                 // deliberately empty: claim the scan-loot
                 // key so the scan does not assign its
                 // simple_dungeon default over it.
@@ -38514,7 +38514,7 @@ impl Game {
                 | "flowing_lava" => TickKind::Fluid,
                 "fire" => TickKind::Fire,
                 "frosted_ice" => TickKind::FrostedIce,
-                b if horizon_world::level::bedrock_gravity_delay(b)
+                b if velors_world::level::bedrock_gravity_delay(b)
                     .is_some() =>
                     TickKind::Gravity,
                 b if b.ends_with("_leaves") =>
@@ -38529,7 +38529,7 @@ impl Game {
         }
         if !unapplied_be.is_empty() {
             log_line(format!(
-                "[worldgen] [!] helix chunk dim={dim} {cx},{cz}: \
+                "[worldgen] [!] bedrock chunk dim={dim} {cx},{cz}: \
                  {} block entit(ies) carried data this build \
                  does not apply ({})",
                 unapplied_be.len(),
@@ -38537,7 +38537,7 @@ impl Game {
         }
         if !unknown_entities.is_empty() {
             log_line(format!(
-                "[worldgen] [!] helix chunk dim={dim} {cx},{cz}: \
+                "[worldgen] [!] bedrock chunk dim={dim} {cx},{cz}: \
                  {} spawn record(s) name entities outside \
                  the velors registry and were skipped ({})",
                 unknown_entities.len(),
@@ -38545,14 +38545,14 @@ impl Game {
         }
         if unapplied_entity_data > 0 {
             log_line(format!(
-                "[worldgen] [!] helix chunk dim={dim} {cx},{cz}: \
+                "[worldgen] [!] bedrock chunk dim={dim} {cx},{cz}: \
                  {unapplied_entity_data} spawn record(s) \
                  carried loot/NBT data this build does not \
                  apply (entity itself spawned)"));
         }
     }
 
-    /// Feature-effects drain: schedule Horizon block
+    /// Feature-effects drain: schedule Velors block
     /// ticks into the block-tick engine and run
     /// postprocessing marks as neighbour/shape
     /// updates, re-checking live block + player edits
@@ -38590,7 +38590,7 @@ impl Game {
                 | "flowing_lava" => TickKind::Fluid,
                 "fire" => TickKind::Fire,
                 "frosted_ice" => TickKind::FrostedIce,
-                b if horizon_world::level::bedrock_gravity_delay(b)
+                b if velors_world::level::bedrock_gravity_delay(b)
                     .is_some() =>
                     TickKind::Gravity,
                 b if b.ends_with("_leaves") =>
@@ -38607,7 +38607,7 @@ impl Game {
 
     /// Cave lane drain (live48::cave monster room):
     /// stamp the exact spawner mob and chest loot
-    /// table+seed Horizon recorded at generation
+    /// table+seed Velors recorded at generation
     /// (`worldgen::take_chunk_spawner_loot` carry),
     /// replacing the scan defaults (zombie spawner,
     /// simple_dungeon with a derived seed) on those
@@ -38625,7 +38625,7 @@ impl Game {
     /// {entity}`) so a restart re-derives the exact
     /// entry instead of the scan zombie; loot needs
     /// no key (the container entity persists its
-    /// table/seed). An entity outside Horizon's
+    /// table/seed). An entity outside Velors's
     /// dungeon pool (skeleton/zombie/spider) is left
     /// unclaimed for the scan fallback, never
     /// silently remapped.
@@ -38738,11 +38738,11 @@ impl Game {
             // Single-owner PoiManager; register is idempotent
             // for same kind (holders kept), so re-materialise
             // after restart/reload never drops claims.
-            match poi.kind.horizon() {
+            match poi.kind.velors() {
                 Some(h) => {
                     let at = [poi.pos.0, poi.pos.1, poi.pos.2];
                     let eviction = self.poi[dim_idx(dim)]
-                        .register(at, PoiType::from_horizon(h));
+                        .register(at, PoiType::from_velors(h));
                     self.clear_poi_eviction(dim, at, eviction);
                 }
                 None => log_line(format!(
@@ -38824,14 +38824,14 @@ impl Game {
                     dim, be.pos.0, be.pos.1, be.pos.2);
                 let e = self.containers.get_or_create(kind, cpos);
                 if let Some(color) = be.color {
-                    // Banner Base is the horizon-items
+                    // Banner Base is the velors-items
                     // banner_layer owner (white 0 .. black
                     // 15, silver = light gray, unknown
                     // refuses and leaves the default); the
                     // bed table's unknown-colour red
                     // default must not colour banners.
                     if kind == ContainerKind::Banner {
-                        if let Some(base) = horizon_items::
+                        if let Some(base) = velors_items::
                             banner_layer::
                             bedrock_banner_base_color_name(color)
                         {
@@ -38965,12 +38965,12 @@ impl Game {
                     (structures::PoiKind::Meeting, spawn.meeting),
                 ] {
                     if let (Some(pos), Some(h)) =
-                        (pos, kind.horizon())
+                        (pos, kind.velors())
                     {
                         let at = [pos.0, pos.1, pos.2];
                         let eviction = self.poi[dim_idx(dim)]
                             .register(
-                                at, PoiType::from_horizon(h));
+                                at, PoiType::from_velors(h));
                         self.clear_poi_eviction(dim, at, eviction);
                         if !self.poi[dim_idx(dim)]
                             .claim(at, holder)
@@ -40376,7 +40376,7 @@ impl Game {
                     .and_then(|(name, finish, runtime, pos, dim)| {
                         let remaining =
                             finish.checked_sub(self.total_ticks)?;
-                        // Horizon Consumable.should_emit gates
+                        // Velors Consumable.should_emit gates
                         // on remaining % 4; pre-gate so the
                         // plan decode runs only on candidate
                         // ticks, never on the finish tick
@@ -40404,7 +40404,7 @@ impl Game {
                         let remaining =
                             i32::try_from(remaining).ok()?;
                         // Emission cadence and eat/drink kind
-                        // both come from the Horizon
+                        // both come from the Velors
                         // consumable itself; the local
                         // use_tick_due/classify_use duplicate
                         // for eat/drink is deleted (brush
@@ -40413,7 +40413,7 @@ impl Game {
                             .should_emit(remaining)
                             .then(|| {
                                 (crate::animations::UseKind::
-                                    from_horizon(
+                                    from_velors(
                                         plan.consumable.animation),
                                  runtime, pos, dim,
                                  plan.consumable.particles)
@@ -40424,12 +40424,12 @@ impl Game {
                     crate::animations::CueTrigger::UseTick {
                         kind },
                     runtime, pos, dim, Some(*addr));
-                // Horizon item_particles owns the crumb
+                // Velors item_particles owns the crumb
                 // decision: this emission's 5 placements
                 // collapse to ActorEvent 57 (client-derived
                 // crumbs) only when the consumable has
                 // particles; drinks stay sound-only.
-                if let Some(event) = crate::horizon_world::
+                if let Some(event) = crate::velors_world::
                     item_particles::bedrock_crumb_event(
                         particles, 5)
                 {
@@ -40522,7 +40522,7 @@ impl Game {
             self.tick_frost_walker(*addr);
             self.tick_soul_speed_durability(*addr);
             self.tick_player_survival(*addr);
-            // Horizon inventory_tick: pop-time countdown for
+            // Velors inventory_tick: pop-time countdown for
             // every carried stack (set to 5 on add/pickup).
             // Filled-map dispatch is returned but dropped: no
             // server map data exists to update yet (see
@@ -40602,7 +40602,7 @@ impl Game {
                 monotonic_now(), self.total_ticks,
                 tick_start.elapsed()));
         }
-        // Horizon LAN event_timings: a slow tick, or a burst of
+        // Velors LAN event_timings: a slow tick, or a burst of
         // short packets since the last report that added up to
         // the threshold, logs the packet kinds responsible
         // (burst notes name the top sender) and resets; a quiet
@@ -40691,10 +40691,10 @@ impl Game {
         }
     }
 
-    /// Attached elytra rockets (`horizon_gameplay::fireworks`
+    /// Attached elytra rockets (`velors_gameplay::fireworks`
     /// `BedrockRocket::tick_attached`): life advances every
     /// tick, the fall-flying player's velocity is boosted by
-    /// the Horizon formula, and expiry blasts at the player
+    /// the Velors formula, and expiry blasts at the player
     /// exactly once (attached target full damage, others
     /// distance-scaled behind the two-ray line-of-sight clip,
     /// as `entities::firework_blast_damage`).
@@ -40754,7 +40754,7 @@ impl Game {
         &mut self,
         addr: SocketAddr,
         id: i64,
-        rocket: &horizon_gameplay::fireworks::BedrockRocket,
+        rocket: &velors_gameplay::fireworks::BedrockRocket,
     ) {
         let Some(player) = self.players.get(&addr) else {
             return;
@@ -41174,7 +41174,7 @@ impl Game {
         };
         let world = self.world.clone();
         let difficulty = self.difficulty;
-        // Horizon fluid_box: refresh the boat vehicle the passenger
+        // Velors fluid_box: refresh the boat vehicle the passenger
         // fluid box trims against (player::tick_survival consumes
         // it). Submerged is boats::Submersion::hull_under_water
         // (single owner, as in tick_vehicles): the hull top below
@@ -41208,12 +41208,12 @@ impl Game {
                         break;
                     }
                 }
-                Some(horizon_world::fluid_box::BoatVehicle::from_hull(
-                    horizon_core::geometry::Vec3::new(
+                Some(velors_world::fluid_box::BoatVehicle::from_hull(
+                    velors_core::geometry::Vec3::new(
                         pos[0], pos[1], pos[2]),
                     width,
                     height,
-                    horizon_gameplay::boats::Submersion::
+                    velors_gameplay::boats::Submersion::
                         hull_under_water(surface, pos[1]),
                 ))
             })
@@ -41263,7 +41263,7 @@ impl Game {
                         player.sync_state();
                         if let Some(pkt) = mob_effect_packet(
                             &player.state, 1, name,
-                            amplifier as i64, crate::horizon_world::effect_particles::bedrock_show_particles(&name, true, false), ticks)
+                            amplifier as i64, crate::velors_world::effect_particles::bedrock_show_particles(&name, true, false), ticks)
                         {
                             player.send_packet(pkt);
                         }
@@ -41283,7 +41283,7 @@ impl Game {
                         if let Some((amp, ticks)) = promoted {
                             if let Some(pkt) = mob_effect_packet(
                                 &player.state, 1, &name,
-                                amp as i64, crate::horizon_world::effect_particles::bedrock_show_particles(&name, true, false), ticks)
+                                amp as i64, crate::velors_world::effect_particles::bedrock_show_particles(&name, true, false), ticks)
                             {
                                 packets.push(pkt);
                             }
@@ -41395,15 +41395,15 @@ impl Game {
     }
 
     /// Parallel per-dimension entity tick (rayon): mobs (AI),
-    /// Horizon mob core invoked here via
+    /// Velors mob core invoked here via
     /// entities::tick_mobs_with_items /
     /// tick_mobs_single_with_items (mob_ai pathfinding +
-    /// horizon_gameplay under bedrock_horizon_gameplay cfg,
+    /// velors_gameplay under velors_gameplay cfg,
     /// default-on in build.rs; cfg mob_ai_enabled default
     /// true), called from tick_world every tick. items,
     /// projectiles, XP orbs. Events are applied sequentially after.
 
-    /// Build the real block grid the Helix sidecar paths
+    /// Build the real block grid the Bedrock sidecar paths
     /// and senses over: 49x25x49 around the snapshot mobs'
     /// centroid in `dimension`, palette-encoded with
     /// registry flags per block name (solid/water/lava/
@@ -41412,12 +41412,12 @@ impl Game {
     /// gates and trapdoors). Cells outside the grid read
     /// as air in the sidecar, so follow-range targeting
     /// beyond +-24 blocks is the honest grid limit.
-    fn helix_block_grid(
+    fn bedrock_block_grid(
         world: &dyn BlockAccess,
         dimension: i32,
-        snaps: &[crate::helix_entity::MobSnapshot],
-    ) -> crate::helix_entity::BlockGrid {
-        use crate::helix_entity::block_flags as bf;
+        snaps: &[crate::bedrock_entity::MobSnapshot],
+    ) -> crate::bedrock_entity::BlockGrid {
+        use crate::bedrock_entity::block_flags as bf;
         let in_dim: Vec<_> = snaps.iter()
             .filter(|s| s.dimension == dimension).collect();
         let n = in_dim.len().max(1) as f64;
@@ -41511,28 +41511,28 @@ impl Game {
                 }
             }
         }
-        crate::helix_entity::BlockGrid {
+        crate::bedrock_entity::BlockGrid {
             dimension, origin, size, palette, cells,
         }
     }
 
-    /// Helix entity pre-pass for `mobai=bedrock`: stamp
+    /// Bedrock entity pre-pass for `mobai=bedrock`: stamp
     /// every near mob bedrock-owned, snapshot mobs/players
     /// (plus a real block grid every few ticks), ask the
     /// sidecar for decisions and attach them to the mobs.
-    /// The entity tick then applies Helix decisions only --
+    /// The entity tick then applies Bedrock decisions only --
     /// local goals/pathing/combat never run for these mobs
     /// (`entities::AiOwner`). Sidecar failure leaves the
     /// mobs bedrock-owned with no decision (idle AI,
     /// physics/lifecycle still tick): java never silently
     /// decides instead (exact engine selection).
-    fn helix_entity_prepass(
+    fn bedrock_entity_prepass(
         &mut self,
         ctx: &entities::TickContext,
         views: &[entities::PlayerView],
         sim_blocks: f64,
     ) {
-        use crate::helix_entity as helix;
+        use crate::bedrock_entity as bedrock;
         // All spawned players, creative included: filtering
         // to survival (gamemode 0) meant mobai never ran at
         // all for a creative tester and logged nothing
@@ -41540,10 +41540,10 @@ impl Game {
         // Gamemode travels with the snapshot so the sidecar
         // goals look/wander around creative players without
         // targeting them.
-        let players: Vec<helix::PlayerSnapshot> = views
+        let players: Vec<bedrock::PlayerSnapshot> = views
             .iter()
             .filter(|v| !v.dead && v.spawned)
-            .map(|v| helix::PlayerSnapshot {
+            .map(|v| bedrock::PlayerSnapshot {
                 id: v.runtime_id,
                 dimension: v.dimension,
                 pos: v.position,
@@ -41576,7 +41576,7 @@ impl Game {
             }
             counts
         };
-        let mut snaps: Vec<helix::MobSnapshot> = Vec::new();
+        let mut snaps: Vec<bedrock::MobSnapshot> = Vec::new();
         for dim in self.dims.iter_mut() {
             for m in dim.mobs.iter_mut() {
                 if m.dead || (!m.is_mob()
@@ -41593,7 +41593,7 @@ impl Game {
                     continue;
                 }
                 m.ai_owner = entities::AiOwner::Bedrock;
-                m.helix_decision = None;
+                m.bedrock_decision = None;
                 let def = m.def();
                 let head_y = m.position[1]
                     + def.map(|d| d.height).unwrap_or(1.8) * 0.85;
@@ -41601,7 +41601,7 @@ impl Game {
                     m.position[0].floor() as i32,
                     head_y.floor() as i32,
                     m.position[2].floor() as i32, m.dimension);
-                snaps.push(helix::MobSnapshot {
+                snaps.push(bedrock::MobSnapshot {
                     id: m.runtime_id,
                     kind: m.kind.clone(),
                     dimension: m.dimension,
@@ -41708,7 +41708,7 @@ impl Game {
                 true, std::sync::atomic::Ordering::SeqCst)
             {
                 log_line(format!(
-                    "[mobai] {} near mobs over the 64-mob Helix \
+                    "[mobai] {} near mobs over the 64-mob Bedrock \
                      decision cap; the rest idle this tick",
                     snaps.len()));
             }
@@ -41732,12 +41732,12 @@ impl Game {
             dims.sort_unstable();
             dims.dedup();
             dims.iter().map(|dim| {
-                Self::helix_block_grid(&*world, *dim, &snaps)
+                Self::bedrock_block_grid(&*world, *dim, &snaps)
             }).collect()
         } else {
             Vec::new()
         };
-        let params = helix::TickParams {
+        let params = bedrock::TickParams {
             day: (0..12000).contains(&ctx.time_of_day),
             time_of_day: ctx.time_of_day,
             difficulty: ctx.difficulty,
@@ -41751,7 +41751,7 @@ impl Game {
         // Ground items near the batch (pickup goals),
         // capped for perf; raid dimensions for villager
         // hide/celebrate goals.
-        let mut items: Vec<helix::ItemSnapshot> = Vec::new();
+        let mut items: Vec<bedrock::ItemSnapshot> = Vec::new();
         let mut raid_dims: Vec<i32> = Vec::new();
         for dim in self.dims.iter() {
             if dim.raid.is_some() {
@@ -41771,7 +41771,7 @@ impl Game {
                             <= 24.0
                 });
                 if near {
-                    items.push(helix::ItemSnapshot {
+                    items.push(bedrock::ItemSnapshot {
                         id: it.runtime_id,
                         name: it.stack.name.clone(),
                         count: it.stack.count,
@@ -41782,7 +41782,7 @@ impl Game {
                 }
             }
         }
-        match helix::tick_decisions(
+        match bedrock::tick_decisions(
             ctx.tick, &params, &snaps, &players, &grids,
             &items, &raid_dims,
         ) {
@@ -41802,7 +41802,7 @@ impl Game {
                         if let Some(m) = dim.mobs.iter_mut()
                             .find(|m| m.runtime_id == d.id)
                         {
-                            m.helix_decision = Some(d);
+                            m.bedrock_decision = Some(d);
                             break;
                         }
                     }
@@ -41827,22 +41827,22 @@ impl Game {
         let entities_on = cfg.entities_enabled;
         let sim_blocks = cfg.simulation_distance as f64 * 16.0;
         let despawn_ticks = cfg.item_despawn_seconds * 20;
-        // mobai=bedrock (default): Helix owns mob AI --
+        // mobai=bedrock (default): Bedrock owns mob AI --
         // targeting, movement, combat. The pre-pass stamps
-        // near mobs bedrock-owned and attaches Helix
+        // near mobs bedrock-owned and attaches Bedrock
         // decisions; the entity tick applies them and the
         // local goals/pathing/combat never run for those
-        // mobs. mobai=java: Horizon-copy AI decides
+        // mobs. mobai=java: Velors-copy AI decides
         // everything, sidecar never spawns. Exact
         // selection: a sidecar failure leaves bedrock mobs
         // idle -- java never silently decides instead.
         if mob_ai && cfg.mobai() == GenerationEngine::Bedrock {
-            self.helix_entity_prepass(&ctx, &views, sim_blocks);
+            self.bedrock_entity_prepass(&ctx, &views, sim_blocks);
         } else if mob_ai {
             for dim in self.dims.iter_mut() {
                 for m in dim.mobs.iter_mut() {
                     m.ai_owner = entities::AiOwner::Java;
-                    m.helix_decision = None;
+                    m.bedrock_decision = None;
                 }
             }
         }
@@ -42035,8 +42035,8 @@ impl Game {
                 self.broadcast(remove_actor_packet(id), None, Some(dim));
             }
             self.dims[idx].xp_orbs.retain(|o| !o.dead);
-            // Item entity movement sync, gated by the Horizon
-            // LAN idle pass (horizon_gameplay::lan::
+            // Item entity movement sync, gated by the Velors
+            // LAN idle pass (velors_gameplay::lan::
             // BedrockIdleStates): an item unchanged since last
             // tick, with every in-range viewer already tracking
             // it, is described bare — no MoveActorAbsolute this
@@ -42049,12 +42049,12 @@ impl Game {
             // the unconditional per-tick movement broadcast for
             // every item entity.
             let viewers: Vec<
-                horizon_gameplay::lan::BedrockIdleViewer,
+                velors_gameplay::lan::BedrockIdleViewer,
             > = self
                 .players
                 .values()
                 .filter(|p| p.spawned && p.dimension == dim)
-                .map(|p| horizon_gameplay::lan::BedrockIdleViewer {
+                .map(|p| velors_gameplay::lan::BedrockIdleViewer {
                     addr: p.addr,
                     position: [
                         p.state.position.0 as f64,
@@ -42071,7 +42071,7 @@ impl Game {
             );
             let mut move_packets: Vec<Vec<u8>> = Vec::new();
             for e in &self.dims[idx].items {
-                let at = horizon_gameplay::lan::IdlePlace {
+                let at = velors_gameplay::lan::IdlePlace {
                     position: e.position,
                     rotation: (0.0, 0.0, 0.0),
                     on_ground: e.on_ground,
@@ -42099,9 +42099,9 @@ impl Game {
         }
     }
 
-    /// Raid wiring (HORIZON_MOB_AI.md hooks 1-2): Bad Omen near a
+    /// Raid wiring (VELORS_MOB_AI.md hooks 1-2): Bad Omen near a
     /// villager starts a raid at the villager; each tick advances
-    /// the Horizon wave machine and realises its actions as
+    /// the Velors wave machine and realises its actions as
     /// packets (boss bar, horn, Hero of the Village, loss text).
     /// Lingering clouds: shrink over 30s, re-apply effect every
     /// 5 ticks to players inside radius (instant effects damage).
@@ -43108,7 +43108,7 @@ impl Game {
             }
             EntityEvent::BreedComplete { .. } | EntityEvent::PiglinAggro { .. } => {}
             EntityEvent::SetDoorOpen { x, y, z, open, dimension } => {
-                // Helix door goal: flip only open_bit,
+                // Bedrock door goal: flip only open_bit,
                 // preserving direction/hinge state.
                 self.set_block_state_int(
                     (x, y, z), dimension, "open_bit",
@@ -43394,7 +43394,7 @@ impl Game {
                     {
                         // 072-mob-items: milk/stew/filled bucket.
                         // Suspicious stew (brown mooshroom) rides
-                        // `#<aux>:<flower>`: aux is Horizon's
+                        // `#<aux>:<flower>`: aux is Velors's
                         // `flowers::stew_flower_aux` stack meta,
                         // flower registers in the stew carrier
                         // map (aux 0 = poppy is unread at eat
@@ -43485,7 +43485,7 @@ impl Game {
 
     /// `visible` is the instance's `show_particles` (Bedrock
     /// `/effect ... hideParticles` clears it). The MobEffect
-    /// packet's particles bool is Horizon's effect-particle
+    /// packet's particles bool is Velors's effect-particle
     /// factory decision harmonized to Bedrock
     /// (`effect_particles::bedrock_show_particles`), not a
     /// local constant: hidden instances send particles=false.
@@ -43497,9 +43497,9 @@ impl Game {
         ticks: i64,
         visible: bool,
     ) {
-        // Horizon's `LivingEntity.addEffect` lifecycle (via
+        // Velors's `LivingEntity.addEffect` lifecycle (via
         // `Player::apply_effect` ->
-        // `horizon_world::active_effects::bedrock_add_effect`) is
+        // `velors_world::active_effects::bedrock_add_effect`) is
         // the sole owner of the merge: the former direct map
         // insert here let a weaker grant overwrite a stronger
         // active effect, skipped the hidden slot and amplifier
@@ -43529,7 +43529,7 @@ impl Game {
                     if let Some((amp, remaining)) = promoted {
                         if let Some(pkt) = mob_effect_packet(
                             &player.state, 1, name,
-                            amp as i64, crate::horizon_world::effect_particles::bedrock_show_particles(&name, true, false), remaining)
+                            amp as i64, crate::velors_world::effect_particles::bedrock_show_particles(&name, true, false), remaining)
                         {
                             packets.push(pkt);
                         }
@@ -43546,7 +43546,7 @@ impl Game {
                                 1,
                                 name,
                                 amp as i64,
-                                crate::horizon_world::effect_particles::bedrock_show_particles(
+                                crate::velors_world::effect_particles::bedrock_show_particles(
                                     name, visible, false),
                                 remaining,
                             ) {
@@ -43658,7 +43658,7 @@ impl Game {
         if leftover == stack.count {
             return; // inventory full
         }
-        // Horizon `ItemEntity.playerTouch`: PICKED_UP awards
+        // Velors `ItemEntity.playerTouch`: PICKED_UP awards
         // orgCount, the stack count before Inventory.add, not
         // the amount that fit -- a partial pickup still counts
         // the whole stack. Sole owner: Player::stats.
@@ -44022,7 +44022,7 @@ impl Game {
         if let Some((short, position, displayed)) = special {
             self.swing_arm(addr);
             let creative = view.gamemode == 1;
-            // Horizon boats::BoatHurt (single owner): a
+            // Velors boats::BoatHurt (single owner): a
             // survival hit accumulates vanilla boat damage
             // and only breaks the hull past the threshold
             // (was: instant pop on any hit); creative breaks.
@@ -44048,7 +44048,7 @@ impl Game {
                     return;
                 }
             }
-            // Horizon minecarts::CartHurt (single owner): a
+            // Velors minecarts::CartHurt (single owner): a
             // survival hit accumulates vanilla vehicle
             // damage and only breaks the cart past the
             // threshold (was: instant pop on any hit);
@@ -44125,9 +44125,9 @@ impl Game {
                     "boat" | "raft" => boat_item.clone()
                         .unwrap_or_else(||
                             "minecraft:boat".to_string()),
-                    // Minecart drop item: Horizon
+                    // Minecart drop item: Velors
                     // CartKind::item single owner.
-                    other => horizon_gameplay::minecarts::CartKind::from_id(
+                    other => velors_gameplay::minecarts::CartKind::from_id(
                         &format!("minecraft:{}", other))
                         .map(|k| k.item().to_string())
                         .unwrap_or_else(|| format!("minecraft:{}", other)),
@@ -44196,12 +44196,12 @@ impl Game {
             .map(|m| (m.short.clone(), m.displayed_item.clone()));
         if let Some((short, displayed)) = special {
             if entities::is_vehicle(&short) {
-                // Horizon minecarts::CartKind::interact_passes
+                // Velors minecarts::CartKind::interact_passes
                 // (single owner): only a rideable cart mounts
                 // (not sneaking, not already ridden); chest/
                 // hopper carts open their container, TNT/
                 // command carts pass instead of mounting.
-                use horizon_gameplay::minecarts::CartKind;
+                use velors_gameplay::minecarts::CartKind;
                 match CartKind::from_id(
                     &format!("minecraft:{short}"))
                 {
@@ -44225,7 +44225,7 @@ impl Game {
                         }
                     }
                     None => {
-                        // Horizon boats::interact (single
+                        // Velors boats::interact (single
                         // owner): lead first, then a chest
                         // boat opens its container on sneak
                         // or a full seat, then boarding
@@ -44234,7 +44234,7 @@ impl Game {
                         // unconditionally past the lead, so
                         // the ChestBoat container never
                         // opened).
-                        use horizon_gameplay::boats::BoatInteract;
+                        use velors_gameplay::boats::BoatInteract;
                         let held_lead = view.held_item.as_deref()
                             == Some("minecraft:lead");
                         let sneaking = self.players.get(&addr)
@@ -44251,18 +44251,18 @@ impl Game {
                                           m.boat_submersion))
                                 .unwrap_or((None, [0.0; 3],
                                             Default::default()));
-                        // Horizon boat_has_room: a free seat
+                        // Velors boat_has_room: a free seat
                         // and the hull not under water (the
                         // submersion counter is last tick's
                         // hull-under-surface result).
                         let has_room = riders
-                            < horizon_gameplay::boats::
+                            < velors_gameplay::boats::
                                 max_passengers(chest)
                             && submersion.out_of_control == 0.0;
-                        match horizon_gameplay::boats::interact(
+                        match velors_gameplay::boats::interact(
                             chest, sneaking, has_room,
                             submersion.out_of_control,
-                            horizon_gameplay::boats::leash_interact(
+                            velors_gameplay::boats::leash_interact(
                                 held_lead,
                                 leashed_by == Some(view.runtime_id),
                                 leashed_by.is_some()))
@@ -45279,7 +45279,7 @@ impl Game {
             }
             Effect::ClearEffects { target, effect } => {
                 if let Some(addr) = self.addr_by_runtime(target as i64) {
-                    // Horizon's removeEffect/removeAllEffects via
+                    // Velors's removeEffect/removeAllEffects via
                     // `Player::remove_effect`/`clear_effects`
                     // (`active_effects` adapter): the former direct
                     // drain left hidden effects to promote later
@@ -45301,7 +45301,7 @@ impl Game {
                                 if let Some((amp, remaining)) = promoted {
                                     if let Some(pkt) = mob_effect_packet(
                                         &player.state, 1, name,
-                                        amp as i64, crate::horizon_world::effect_particles::bedrock_show_particles(&name, true, false), remaining)
+                                        amp as i64, crate::velors_world::effect_particles::bedrock_show_particles(&name, true, false), remaining)
                                     {
                                         packets.push(pkt);
                                     }
@@ -45359,7 +45359,7 @@ impl Game {
                     let player = self.players.get_mut(&addr).unwrap();
                     player.state.attr_overrides
                         .insert(name.clone(), value);
-                    // Horizon onAttributeUpdated consequences
+                    // Velors onAttributeUpdated consequences
                     // (health/absorption clamp, scale dimension
                     // refresh, waypoint tracking) before sync.
                     player.on_attribute_updated(&name);
@@ -46998,7 +46998,7 @@ mod worker_d_tests {
     fn bh_stack_nbt_enchant_count_matches_written() {
         // Mixed known + unknown (Java-only sweeping_edge has
         // no Bedrock id): header counts only written rows.
-        let nbt = horizon_items::item_data::bedrock_stack_nbt_bytes(
+        let nbt = velors_items::item_data::bedrock_stack_nbt_bytes(
             &[("sharpness".to_string(), 5),
               ("sweeping_edge".to_string(), 3),
               ("bogus_enchant".to_string(), 1)],
@@ -47018,11 +47018,11 @@ mod worker_d_tests {
               0x02, 3, 0, b'l', b'v', b'l', 5, 0,
               0x00, 0x00]);
         // All-unknown with no other side data = plain stack.
-        assert!(horizon_items::item_data::bedrock_stack_nbt_bytes(
+        assert!(velors_items::item_data::bedrock_stack_nbt_bytes(
             &[("sweeping_edge".to_string(), 3)],
             None, &[], 0, inventory::gameplay::enchant_id).is_none());
         // Unknown + damage: Damage tag only, no ench list.
-        let nbt = horizon_items::item_data::bedrock_stack_nbt_bytes(
+        let nbt = velors_items::item_data::bedrock_stack_nbt_bytes(
             &[("sweeping_edge".to_string(), 3)],
             None, &[], 7, inventory::gameplay::enchant_id)
             .expect("damage writes NBT");
@@ -47177,7 +47177,7 @@ mod worker_d_tests {
             pos, (0, 0, -1), [10.5, 64.0, 9.5]));
         assert!(!dispenser_front_contains(
             pos, (0, 0, -1), [10.5, 64.0, 11.5]));
-        // Horizontal Y tolerance kept (feet below / head
+        // Velorstal Y tolerance kept (feet below / head
         // above the front cell still counts).
         assert!(dispenser_front_contains(
             pos, (1, 0, 0), [11.5, 63.0, 10.5]));
@@ -47205,7 +47205,7 @@ mod worker_d_tests {
         // the bytes actually written (capped at u16::MAX),
         // and the compound still ends display-end + root-end.
         let long = "a".repeat(70_000);
-        let nbt = horizon_items::item_data::bedrock_stack_nbt_bytes(
+        let nbt = velors_items::item_data::bedrock_stack_nbt_bytes(
             &[], Some(&long), &[], 0,
             inventory::gameplay::enchant_id)
             .expect("name writes NBT");
@@ -47220,7 +47220,7 @@ mod worker_d_tests {
         // stop on a char boundary, count still exact.
         let mut name = "a".repeat(u16::MAX as usize - 1);
         name.push('\u{00e9}'); // 2 bytes, straddles the cap
-        let nbt = horizon_items::item_data::bedrock_stack_nbt_bytes(
+        let nbt = velors_items::item_data::bedrock_stack_nbt_bytes(
             &[], Some(&name), &[], 0,
             inventory::gameplay::enchant_id)
             .expect("name writes NBT");
@@ -47676,7 +47676,7 @@ mod worker_d_tests {
     #[test]
     fn bh_jukebox_track_ticks_and_break_clear() {
         // Wave28 owed 7 pulse lengths: seconds x 20,
-        // cat is the Horizon jukebox-song fixture (185).
+        // cat is the Velors jukebox-song fixture (185).
         assert_eq!(jukebox_track_ticks(
             "minecraft:music_disc_cat"), 185 * 20);
         assert_eq!(jukebox_track_ticks(
@@ -51547,7 +51547,7 @@ mod g1_bamboo_bonemeal_spend_tests {
             BonemealAction, BonemealOutcome,
         };
         let stamp_cell = crate::features::
-            HorizonPlacedCell {
+            VelorsPlacedCell {
                 pos: (0, 1, 0),
                 name: "minecraft:bamboo",
                 properties: vec![("age_bit", "0")],
@@ -51825,9 +51825,9 @@ mod block_drop_selection_tests {
     }
 
     #[test]
-    fn horizon_fallback_no_bundle_parity() {
+    fn velors_fallback_no_bundle_parity() {
         // No loot bundle in unit tests, so these answers
-        // are horizon-items' no-data fallback alone through
+        // are velors-items' no-data fallback alone through
         // the shared selection. They pin parity with the
         // former local duplicate (deleted 2026-12-19):
         // silk rows give the block itself, plain rows give

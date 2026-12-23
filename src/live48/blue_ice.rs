@@ -26,7 +26,7 @@
 //! column must be frozen / deep-frozen ocean and at
 //! least half of the 5x5 footprint centred on it
 //! must be too (proposal threshold, not BDS-proven);
-//! a rejected attempt skips with zero Horizon draws.
+//! a rejected attempt skips with zero Velors draws.
 //! Snapshot is +-3 x/z,
 //! origin y-6..=y+5: in-chunk cells read the assembled
 //! chunk (unknown registry hash = `"stone"`/`Other`,
@@ -40,7 +40,7 @@
 //! `minecraft:blue_ice` (`set_block` maintains
 //! `top_y`; one output owner). Snow caps (the origin
 //! included) and already-blue in-chunk cells are
-//! protected: Horizon's unconditional origin write
+//! protected: Velors's unconditional origin write
 //! is withheld as `protected` over a snow cap /
 //! `Other` origin and as `already_blue` over an
 //! already-blue origin, never stamped. Clipped
@@ -56,8 +56,8 @@
 //!
 //! The copied feature itself (sea-level / water /
 //! packed-ice seeding gates, origin write, 200 ordered
-//! growth attempts) is Horizon's
-//! `crates/horizon-world/src/worldgen/blue_ice.rs`;
+//! growth attempts) is Velors's
+//! `crates/velors-world/src/worldgen/blue_ice.rs`;
 //! this file is the Bedrock boundary: a minimal
 //! synthetic Java registry, a `FeatureWorld` +
 //! `PlacementContext` adapter over the caller's
@@ -141,7 +141,7 @@ fn blue_ice_frozen_fraction_gate(
 
 /// Mixed-biome origin gate for one blue-ice
 /// attempt, called by `Gen::place_blue_ice` in
-/// `src/worldgen.rs` before any Horizon draw.
+/// `src/worldgen.rs` before any Velors draw.
 /// Samples the 5x5 column footprint centred on
 /// `origin` (dx, dz in -2..=2; `origin[1]` is not
 /// read) through the caller's canonical
@@ -1726,7 +1726,7 @@ fn mixed_biome_gate_footprint_exact_fit_and_chunk_borders(
     }
 }
 
-/// What the caller's terrain looks like to Horizon's
+/// What the caller's terrain looks like to Velors's
 /// gates. Only these answers matter: water (origin gate
 /// and replaceable), packed ice (seeding neighbour and
 /// replaceable), ice and air (replaceable), blue ice
@@ -1770,7 +1770,7 @@ const BLUE_ICE_UNKNOWN_REGISTRY_NAME_CLASS: BlueIceBlock =
 
 /// Pin: the six classifications are pairwise
 /// distinct values (a merged/aliased variant would
-/// silently move a Horizon gate), the unknown class
+/// silently move a Velors gate), the unknown class
 /// is none of the gate/replaceable answers, and the
 /// unknown-registry default name is a bare short
 /// name — no namespace, state suffix, case or
@@ -2593,7 +2593,7 @@ fn unknown_neighbour_other_in_every_seeding_direction() {
 
 /// Pin: every classification reads back as its own
 /// synthetic-registry id (a swapped water/ice id
-/// would silently move Horizon's gates), a write
+/// would silently move Velors's gates), a write
 /// of any state but blue ice is refused and records
 /// nothing (never stamped, never read back), and a
 /// blue write reads back over the caller's terrain
@@ -2648,7 +2648,7 @@ fn adapter_read_ids_and_non_blue_write_refusal() {
 /// exactly when it must — never outside the build
 /// height (the snapshot there is ignored wholesale,
 /// so a stateful/expensive classifier must not even
-/// run), never for a cell Horizon already wrote
+/// run), never for a cell Velors already wrote
 /// (the written overlay answers), and once per
 /// other read with no stale caching (terrain the
 /// caller changed between reads is seen). Refused
@@ -2703,13 +2703,13 @@ fn adapter_classify_consulted_only_for_unwritten_in_bounds() {
     assert_eq!(calls.get(), 3);
 }
 
-/// Pin: the placement-context surface Horizon could
+/// Pin: the placement-context surface Velors could
 /// query beyond `sea_level` stays coherent and
 /// honest — `generation()` derives min/height from
 /// the same bounds `min_y`/`max_y` declare and
 /// carries the caller's sea level (a literal height
 /// or a swapped sea level would silently move any
-/// anchor Horizon resolves through it), `height`
+/// anchor Velors resolves through it), `height`
 /// is `Unavailable` for every heightmap kind at any
 /// column (no fabricated heightmap), and the
 /// section-write path records an in-bounds blue
@@ -2718,8 +2718,8 @@ fn adapter_classify_consulted_only_for_unwritten_in_bounds() {
 #[cfg(all(test, feature = "g1-tests"))]
 #[test]
 fn placement_context_generation_height_and_section_write() {
-    use horizon_world::worldgen::feature::FeatureWorld as _;
-    use horizon_world::worldgen::placement::{
+    use velors_world::worldgen::feature::FeatureWorld as _;
+    use velors_world::worldgen::placement::{
         PlacementContext as _, PlacementQueryError,
     };
     let (lo, hi) = (crate::worldgen::MIN_Y,
@@ -2742,7 +2742,7 @@ fn placement_context_generation_height_and_section_write() {
         generation.min_y + generation.height - 1);
     assert_eq!(world.sea_level().unwrap(),
                generation.sea_level);
-    for kind in horizon_world::heightmap::HeightmapType::ALL {
+    for kind in velors_world::heightmap::HeightmapType::ALL {
         for (x, z) in [(0, 0), (-16, 15),
                        (i32::MAX, i32::MIN)] {
             assert!(matches!(
@@ -2755,7 +2755,7 @@ fn placement_context_generation_height_and_section_write() {
     // and reads back through both read wrappers.
     world.set_section_block(
         [3, 62, -2],
-        horizon_world::registry::BlockStateId(ID_BLUE_ICE))
+        velors_world::registry::BlockStateId(ID_BLUE_ICE))
         .unwrap();
     assert_eq!(world.writes, vec![[3, 62, -2]]);
     assert_eq!(world.block([3, 62, -2]).unwrap().0,
@@ -2772,15 +2772,15 @@ fn placement_context_generation_height_and_section_write() {
 /// exactly like near-origin writes (a far-chunk
 /// border replay must not lose its blob to a
 /// chunk-range guard creeping into `write`), the
-/// `flags` Horizon passes (`2` on every vendored
+/// `flags` Velors passes (`2` on every vendored
 /// `set_block`) carry no adapter semantics, and a
 /// non-blue write at an extreme is still refused
 /// and records nothing.
 #[cfg(all(test, feature = "g1-tests"))]
 #[test]
 fn adapter_writes_at_coordinate_extremes_record() {
-    use horizon_world::worldgen::feature::FeatureWorld as _;
-    use horizon_world::worldgen::placement::PlacementContext as _;
+    use velors_world::worldgen::feature::FeatureWorld as _;
+    use velors_world::worldgen::placement::PlacementContext as _;
     let (lo, hi) = (crate::worldgen::MIN_Y,
                     crate::worldgen::MAX_Y);
     let calls = std::cell::Cell::new(0);
@@ -2795,15 +2795,15 @@ fn adapter_writes_at_coordinate_extremes_record() {
     };
     let east = [i32::MAX, hi, i32::MIN];
     let west = [i32::MIN, lo, i32::MAX];
-    // Horizon's own flags value, then an extreme
+    // Velors's own flags value, then an extreme
     // one: recording must not depend on either.
     assert!(world.set_block(
         east,
-        horizon_world::registry::BlockStateId(ID_BLUE_ICE),
+        velors_world::registry::BlockStateId(ID_BLUE_ICE),
         2).unwrap());
     assert!(world.set_block(
         west,
-        horizon_world::registry::BlockStateId(ID_BLUE_ICE),
+        velors_world::registry::BlockStateId(ID_BLUE_ICE),
         i32::MIN).unwrap());
     assert_eq!(world.writes, vec![east, west]);
     // Written extremes read back through both
@@ -2816,7 +2816,7 @@ fn adapter_writes_at_coordinate_extremes_record() {
     // and the cell still classifies as terrain.
     assert!(!world.set_block(
         [i32::MAX - 1, hi, i32::MIN],
-        horizon_world::registry::BlockStateId(ID_WATER),
+        velors_world::registry::BlockStateId(ID_WATER),
         2).unwrap());
     assert_eq!(world.writes, vec![east, west]);
     assert_eq!(
@@ -2826,7 +2826,7 @@ fn adapter_writes_at_coordinate_extremes_record() {
     assert_eq!(calls.get(), 1);
 }
 
-/// Result of one Horizon blue-ice attempt: Horizon's own
+/// Result of one Velors blue-ice attempt: Velors's own
 /// success flag plus every write it made, in write order
 /// (a position can appear twice; stamping in order, last
 /// write wins, matches a real world). Every cell is
@@ -2915,7 +2915,7 @@ fn final_cells_snapshot_is_owned_and_repeatable() {
 }
 
 // Synthetic-registry state ids, in construction order
-// below. The registry exists only so Horizon's bindings
+// below. The registry exists only so Velors's bindings
 // resolve its predicate sets (water / packed_ice /
 // blue_ice / ice) and default blue-ice state; no Bedrock
 // name ever resolves through it. Same pattern as the
@@ -2923,7 +2923,7 @@ fn final_cells_snapshot_is_owned_and_repeatable() {
 // registry in features.rs.
 const ID_AIR: u32 = 0;
 // 1 = cave_air (bindings require all three airs;
-// all three are in Horizon's replaceable set).
+// all three are in Velors's replaceable set).
 // Void air is also what a real world reads outside
 // its build height, so `read_id` answers it there.
 const ID_VOID_AIR: u32 = 2;
@@ -2933,22 +2933,22 @@ const ID_PACKED_ICE: u32 = 5;
 const ID_BLUE_ICE: u32 = 6;
 const ID_OTHER: u32 = 7; // stone proxy, never touched.
 
-/// Decode (and cache per generation thread) Horizon's
+/// Decode (and cache per generation thread) Velors's
 /// blue-ice feature. No configured fields exist, so
 /// there is exactly one feature; panics only on a bug in
 /// the registry literal below, never on caller input.
-fn horizon_blue_ice_feature(
-) -> horizon_world::worldgen::blue_ice::BlueIceFeature {
+fn velors_blue_ice_feature(
+) -> velors_world::worldgen::blue_ice::BlueIceFeature {
     thread_local! {
         static FEATURE: std::cell::RefCell<Option<
-            horizon_world::worldgen::blue_ice::BlueIceFeature>>
+            velors_world::worldgen::blue_ice::BlueIceFeature>>
             = const { std::cell::RefCell::new(None) };
     }
     FEATURE.with(|cache| {
         if let Some(feature) = cache.borrow().as_ref() {
             return feature.clone();
         }
-        use horizon_core::nbt::Tag;
+        use velors_core::nbt::Tag;
         let names = [
             "minecraft:air",
             "minecraft:cave_air",
@@ -2959,10 +2959,10 @@ fn horizon_blue_ice_feature(
             "minecraft:blue_ice",
             "minecraft:stone",
         ];
-        let registry = horizon_world::registry::BlockRegistry::
+        let registry = velors_world::registry::BlockRegistry::
             from_nbt(&Tag::compound([
                 ("DataVersion",
-                 Tag::Int(horizon_world::DATA_VERSION)),
+                 Tag::Int(velors_world::DATA_VERSION)),
                 ("states", Tag::List(
                     names.iter().map(|n| {
                         // Bindings build a fluid table over
@@ -2993,11 +2993,11 @@ fn horizon_blue_ice_feature(
                         (*n, Tag::Int(i as i32))
                     }).collect::<Vec<_>>())),
             ])).expect("blue ice registry is valid");
-        let bindings = horizon_world::worldgen::block_feature::
+        let bindings = velors_world::worldgen::block_feature::
             FeatureBlockBindings::new(
                 &registry, std::collections::BTreeSet::new())
             .expect("blue ice bindings are valid");
-        let feature = horizon_world::worldgen::blue_ice::
+        let feature = velors_world::worldgen::blue_ice::
             BlueIceFeature::new(&bindings)
             .expect("blue ice feature binds");
         *cache.borrow_mut() = Some(feature.clone());
@@ -3006,7 +3006,7 @@ fn horizon_blue_ice_feature(
 }
 
 /// `FeatureWorld` + `PlacementContext` over the caller's
-/// classification: reads classify terrain (Horizon's own
+/// classification: reads classify terrain (Velors's own
 /// writes read back first, so growth adjacency sees
 /// earlier attempts exactly as in a real world), writes
 /// are recorded in order. Blue ice queries only
@@ -3057,7 +3057,7 @@ impl<F: FnMut(i32, i32, i32) -> BlueIceBlock> BlueIceWorld<F> {
     }
 
     fn write(&mut self, position: [i32; 3], state: u32) -> bool {
-        // Horizon writes only the default blue-ice state
+        // Velors writes only the default blue-ice state
         // here; any other state is a vendored-code change
         // this adapter must be updated for, not stamped.
         if state != ID_BLUE_ICE {
@@ -3081,7 +3081,7 @@ impl<F: FnMut(i32, i32, i32) -> BlueIceBlock> BlueIceWorld<F> {
 }
 
 impl<F: FnMut(i32, i32, i32) -> BlueIceBlock>
-    horizon_world::worldgen::feature::FeatureWorld
+    velors_world::worldgen::feature::FeatureWorld
     for BlueIceWorld<F>
 {
     type Error = std::convert::Infallible;
@@ -3090,17 +3090,17 @@ impl<F: FnMut(i32, i32, i32) -> BlueIceBlock>
         &mut self,
         position: [i32; 3],
     ) -> Result<
-        horizon_world::registry::BlockStateId,
+        velors_world::registry::BlockStateId,
         Self::Error,
     > {
-        Ok(horizon_world::registry::BlockStateId(
+        Ok(velors_world::registry::BlockStateId(
             self.read_id(position)))
     }
 
     fn set_block(
         &mut self,
         position: [i32; 3],
-        state: horizon_world::registry::BlockStateId,
+        state: velors_world::registry::BlockStateId,
         _flags: i32,
     ) -> Result<bool, Self::Error> {
         Ok(self.write(position, state.0))
@@ -3108,17 +3108,17 @@ impl<F: FnMut(i32, i32, i32) -> BlueIceBlock>
 }
 
 impl<F: FnMut(i32, i32, i32) -> BlueIceBlock>
-    horizon_world::worldgen::placement::PlacementContext
+    velors_world::worldgen::placement::PlacementContext
     for BlueIceWorld<F>
 {
     fn generation(
         &self,
-    ) -> horizon_world::worldgen::anchor::WorldGenerationContext
+    ) -> velors_world::worldgen::anchor::WorldGenerationContext
     {
         // Height derived from the same bounds
         // `min_y`/`max_y` declare, never a literal
         // that can drift from them.
-        horizon_world::worldgen::anchor::
+        velors_world::worldgen::anchor::
             WorldGenerationContext::from_inclusive_bounds(
                 crate::worldgen::MIN_Y,
                 crate::worldgen::MAX_Y,
@@ -3128,7 +3128,7 @@ impl<F: FnMut(i32, i32, i32) -> BlueIceBlock>
     fn min_y(
         &mut self,
     ) -> Result<i32,
-        horizon_world::worldgen::placement::PlacementQueryError>
+        velors_world::worldgen::placement::PlacementQueryError>
     {
         Ok(crate::worldgen::MIN_Y)
     }
@@ -3136,29 +3136,29 @@ impl<F: FnMut(i32, i32, i32) -> BlueIceBlock>
     fn max_y(
         &mut self,
     ) -> Result<i32,
-        horizon_world::worldgen::placement::PlacementQueryError>
+        velors_world::worldgen::placement::PlacementQueryError>
     {
         Ok(crate::worldgen::MAX_Y)
     }
 
     fn height(
         &mut self,
-        _kind: horizon_world::heightmap::HeightmapType,
+        _kind: velors_world::heightmap::HeightmapType,
         _x: i32,
         _z: i32,
     ) -> Result<i32,
-        horizon_world::worldgen::placement::PlacementQueryError>
+        velors_world::worldgen::placement::PlacementQueryError>
     {
         // Blue ice never asks; no heightmap is modelled
         // here, so say so instead of guessing one.
-        Err(horizon_world::worldgen::placement::
+        Err(velors_world::worldgen::placement::
             PlacementQueryError::Unavailable)
     }
 
     fn sea_level(
         &mut self,
     ) -> Result<i32,
-        horizon_world::worldgen::placement::PlacementQueryError>
+        velors_world::worldgen::placement::PlacementQueryError>
     {
         Ok(self.sea_level)
     }
@@ -3167,19 +3167,19 @@ impl<F: FnMut(i32, i32, i32) -> BlueIceBlock>
         &mut self,
         position: [i32; 3],
     ) -> Result<
-        horizon_world::registry::BlockStateId,
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::registry::BlockStateId,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
-        Ok(horizon_world::registry::BlockStateId(
+        Ok(velors_world::registry::BlockStateId(
             self.read_id(position)))
     }
 
     fn set_section_block(
         &mut self,
         position: [i32; 3],
-        state: horizon_world::registry::BlockStateId,
+        state: velors_world::registry::BlockStateId,
     ) -> Result<(),
-        horizon_world::worldgen::placement::PlacementQueryError>
+        velors_world::worldgen::placement::PlacementQueryError>
     {
         self.write(position, state.0);
         Ok(())
@@ -3194,8 +3194,8 @@ impl<F: FnMut(i32, i32, i32) -> BlueIceBlock>
 /// argument, never an absolute 62 — pinned by
 /// `origin_cap_is_relative_to_sea_level` at sea
 /// levels above and below production. This mirrors
-/// vendored Horizon's first gate
-/// (`crates/horizon-world/src/worldgen/blue_ice.rs`:
+/// vendored Velors's first gate
+/// (`crates/velors-world/src/worldgen/blue_ice.rs`:
 /// `origin[1] > sea_level - 1` returns unplaced
 /// before any RNG draw); `blue_ice_cells` applies
 /// the same check up front so the parameter is
@@ -3209,9 +3209,9 @@ impl<F: FnMut(i32, i32, i32) -> BlueIceBlock>
 const BLUE_ICE_ORIGIN_Y_CAP_BELOW_SEA_LEVEL: i32 = 1;
 
 /// Growth attempts per placed blob: the density
-/// parameter of one attempt. The vendored Horizon
+/// parameter of one attempt. The vendored Velors
 /// feature hardcodes it (`for _ in 0..200` in
-/// `crates/horizon-world/src/worldgen/blue_ice.rs`)
+/// `crates/velors-world/src/worldgen/blue_ice.rs`)
 /// and exposes no configured field, so this
 /// constant cannot be passed in and changing it
 /// alone changes NO production behaviour — it
@@ -3222,7 +3222,7 @@ const BLUE_ICE_ORIGIN_Y_CAP_BELOW_SEA_LEVEL: i32 = 1;
 /// which counts the RNG draws a placed attempt
 /// consumes: if the vendored 200 ever drifts from
 /// this value, that test fails instead of the
-/// density silently changing. 200 is Horizon's
+/// density silently changing. 200 is Velors's
 /// number, UNPROVEN vs BDS: neither the per-blob
 /// growth density nor the caller's attempts-per-
 /// chunk density (0 or 1) has been calibrated
@@ -3238,13 +3238,13 @@ const BLUE_ICE_GROWTH_ATTEMPTS: usize = 200;
 /// UNCALIBRATED: no source in this tree states a
 /// blue-ice placed-feature count or rarity — there
 /// is no placed-feature JSON in the tree, the
-/// vendored Horizon feature exposes no density
+/// vendored Velors feature exposes no density
 /// field, and the BDS packs under
 /// `tools/bds-compare/` carry no blue-ice feature
 /// density — so 1 preserves current production
 /// behaviour exactly and must not be retuned
 /// without a BDS density diff as the source.
-/// Horizon/BDS-known placement semantics, for when
+/// Velors/BDS-known placement semantics, for when
 /// that source lands: the count/rarity modifier
 /// runs BEFORE the in-square origin draw
 /// (placement chain order in `src/features.rs`),
@@ -3276,7 +3276,7 @@ const BLUE_ICE_RARITY_CHANCE: Option<i32> = None;
 /// needing the BDS density diff, not a retune.
 /// The `seed_mix` stream the caller draws the
 /// in-square origin from is likewise UNVERIFIED:
-/// a caller choice, not BDS/Horizon-proven --
+/// a caller choice, not BDS/Velors-proven --
 /// its values, stream position and mixing are
 /// unmeasured, so origin placement must not be
 /// claimed vanilla/BDS-matching on its basis.
@@ -3294,7 +3294,7 @@ const _: () = assert!(
 /// Density draw for one origin chunk: how many
 /// blue-ice attempts that chunk contributes, drawn
 /// from the origin chunk's own stream BEFORE any
-/// in-square origin draw, matching Horizon
+/// in-square origin draw, matching Velors
 /// placement-modifier order. With the current
 /// uncalibrated parameters this consumes zero RNG
 /// and always returns
@@ -3315,7 +3315,7 @@ pub(crate) fn blue_ice_attempt_density_draw<R>(
     rng: &mut R,
 ) -> usize
 where
-    R: horizon_core::random::RandomSource,
+    R: velors_core::random::RandomSource,
 {
     if let Some(chance) = BLUE_ICE_RARITY_CHANCE {
         if chance < 1
@@ -3344,7 +3344,7 @@ where
 #[cfg(all(test, feature = "g1-tests"))]
 #[test]
 fn density_is_zero_or_one_attempt_per_eligible_chunk() {
-    use horizon_core::random::RandomSource as _;
+    use velors_core::random::RandomSource as _;
     assert_eq!(BLUE_ICE_ATTEMPTS_PER_ORIGIN_CHUNK, 1);
     assert_eq!(
         BLUE_ICE_DENSITY_CALLER_CHOICE_MAX_ATTEMPTS_PER_ORIGIN_CHUNK,
@@ -3352,7 +3352,7 @@ fn density_is_zero_or_one_attempt_per_eligible_chunk() {
     assert_eq!(BLUE_ICE_RARITY_CHANCE, None);
     for seed in -128..128i64 {
         let mut rng =
-            horizon_core::random::LegacyRandom::new(seed);
+            velors_core::random::LegacyRandom::new(seed);
         let attempts = blue_ice_attempt_density_draw(&mut rng);
         assert!(attempts <= 1, "seed {seed}: {attempts}");
         assert_eq!(attempts, 1, "seed {seed}");
@@ -3360,7 +3360,7 @@ fn density_is_zero_or_one_attempt_per_eligible_chunk() {
         // fresh same-seed RNG (seed_mix position
         // untouched by the density decision).
         let mut fresh =
-            horizon_core::random::LegacyRandom::new(seed);
+            velors_core::random::LegacyRandom::new(seed);
         assert_eq!(rng.next_long(), fresh.next_long(),
             "seed {seed}: density draw consumed RNG");
     }
@@ -3495,8 +3495,8 @@ fn blue_ice_candidate_origin_iter(
         })
 }
 
-/// Horizon's blue-ice seeding gates for one scan
-/// candidate, plus the snow-cap guard. Horizon
+/// Velors's blue-ice seeding gates for one scan
+/// candidate, plus the snow-cap guard. Velors
 /// seeds when water sits at the origin or directly
 /// below it and packed ice neighbours it up /
 /// north / south / west / east (down is skipped,
@@ -3505,7 +3505,7 @@ fn blue_ice_candidate_origin_iter(
 /// layer, stone, any protected block — rejects the
 /// candidate even when water below and a packed
 /// neighbour would seed it, because the stamp
-/// guard withholds Horizon's origin write over a
+/// guard withholds Velors's origin write over a
 /// snow cap as `protected`: accepting it would
 /// spend the chunk's one attempt growing around a
 /// cap it can never stamp, instead of scanning on
@@ -3538,7 +3538,7 @@ where
     }
     // Overflow fail-closed, whole candidate
     // (doc above): any unreadable neighbour
-    // cell -- below, up or horizontal --
+    // cell -- below, up or velorstal --
     // rejects it, like the mixed gate's
     // footprint. Skipping only the overflow
     // direction would let an extreme origin
@@ -3736,7 +3736,7 @@ fn origin_scan_levels_are_the_named_limit() {
 /// Pin: the snow-cap guard rejects a candidate
 /// whose origin cell is `Other` (snow cap / snow
 /// layer) even when water below and a packed-ice
-/// neighbour satisfy Horizon's seeding gates, so
+/// neighbour satisfy Velors's seeding gates, so
 /// the scan moves on instead of spending the one
 /// attempt on a protected origin. Controls: the
 /// same site with a water or air origin seeds, a
@@ -5325,19 +5325,19 @@ fn origin_scan_edge_chunks_overflow_footprint_never_wins() {
 }
 
 /// Vanilla blue-ice blob for one placement attempt,
-/// computed by Horizon's `BlueIceFeature::place` on the
-/// caller's stream (either `horizon_core`'s
+/// computed by Velors's `BlueIceFeature::place` on the
+/// caller's stream (either `velors_core`'s
 /// `LegacyRandom` or the Bedrock wrapper in
 /// `crate::features`, both `RandomSource`). `origin` is
-/// the seed cell; Horizon itself applies the sea-level,
+/// the seed cell; Velors itself applies the sea-level,
 /// water and packed-neighbour gates, and a rejected
 /// attempt consumes no RNG. A placed attempt consumes
 /// exactly `BLUE_ICE_GROWTH_ATTEMPTS` growth
 /// attempts' draws: `dy` in -5..=4 sets the
 /// radius (1 at dy -5/-4, 2 at dy -3/-2, 3 at
-/// dy -1..=4 -- Horizon's `3 + dy/2`, truncating
+/// dy -1..=4 -- Velors's `3 + dy/2`, truncating
 /// toward zero, applies only below dy 2), so
-/// Horizon's `radius < 1` skip is unreachable
+/// Velors's `radius < 1` skip is unreachable
 /// and every attempt draws `dx`/`dz` too. The
 /// written caps are therefore dy-dependent:
 /// dx/dz = 0 at the bottom two rows, within
@@ -5353,14 +5353,14 @@ fn blue_ice_cells<F, R>(
 ) -> BlueIceOutcome
 where
     F: FnMut(i32, i32, i32) -> BlueIceBlock,
-    R: horizon_core::random::RandomSource,
+    R: velors_core::random::RandomSource,
 {
-    // Origin cap (see the constant): Horizon's
+    // Origin cap (see the constant): Velors's
     // first gate, applied before any RNG draw so
     // the parameter is explicit here. An origin
     // above the cap is unplaced with zero writes
-    // and zero draws, exactly as Horizon returns.
-    // Saturating, not Horizon's wrapping,
+    // and zero draws, exactly as Velors returns.
+    // Saturating, not Velors's wrapping,
     // subtraction: at `sea_level == i32::MIN` the
     // mathematical cap is below every origin, but
     // wrapping would flip it to `i32::MAX` and
@@ -5373,7 +5373,7 @@ where
     {
         return BlueIceOutcome::default();
     }
-    // Horizontal reach guard: Horizon's offsets
+    // Velorstal reach guard: Velors's offsets
     // wrap (`offset` uses `wrapping_add`), so an
     // origin within the read reach (growth
     // candidate +-2 plus one neighbour ring = +-3)
@@ -5391,7 +5391,7 @@ where
     }) {
         return BlueIceOutcome::default();
     }
-    let feature = horizon_blue_ice_feature();
+    let feature = velors_blue_ice_feature();
     let mut world = BlueIceWorld {
         classify,
         sea_level,
@@ -5402,7 +5402,7 @@ where
         written: HashMap::new(),
     };
     // Infallible world, available sea level, and every
-    // bound Horizon draws with is a positive literal
+    // bound Velors draws with is a positive literal
     // (5, 6, radius >= 1), so no error arm is reachable;
     // a vendored change that made one reachable would
     // surface here as placed=false with the writes made
@@ -5410,7 +5410,7 @@ where
     let placed = feature
         .place(&mut world, rng, origin)
         .unwrap_or(false);
-    // Horizon writes the origin before any growth, so
+    // Velors writes the origin before any growth, so
     // placed-with-no-writes can only mean the adapter
     // rejected a non-blue-ice output state (vendored
     // change): report not-placed, never a placed blob
@@ -5419,7 +5419,7 @@ where
     // Dedup the outcome, first-write order kept
     // (origin stays `cells[0]`): the adapter
     // records repeat writes in order, and today
-    // Horizon cannot produce one (blue ice is
+    // Velors cannot produce one (blue ice is
     // outside its replaceable set, and the
     // written overlay reads back blue), but the
     // outcome is the stamp/count boundary — a
@@ -5434,7 +5434,7 @@ where
     let mut cells = world.writes;
     cells.retain(|cell| seen.insert(*cell));
     // Written-caps boundary, same stamp/count
-    // reasoning as the dedup above: Horizon's
+    // reasoning as the dedup above: Velors's
     // radius law (see the fn doc) confines every
     // growth write to the dy-dependent box below
     // and the origin sits at its centre, so this
@@ -5465,7 +5465,7 @@ where
     BlueIceOutcome { placed, cells }
 }
 
-/// Regression: the origin cap used Horizon's
+/// Regression: the origin cap used Velors's
 /// wrapping subtraction, so at
 /// `sea_level == i32::MIN` the cap flipped to
 /// `i32::MAX` and the gate vanished — a seeded
@@ -5477,7 +5477,7 @@ where
 #[cfg(all(test, feature = "g1-tests"))]
 #[test]
 fn origin_cap_at_min_sea_level_rejects_without_draws() {
-    use horizon_core::random::RandomSource as _;
+    use velors_core::random::RandomSource as _;
     let seeded = |x: i32, y: i32, z: i32| {
         if (x, y, z) == (1, 62, 0) {
             BlueIceBlock::PackedIce
@@ -5486,18 +5486,18 @@ fn origin_cap_at_min_sea_level_rejects_without_draws() {
         }
     };
     let mut rng =
-        horizon_core::random::LegacyRandom::new(7);
+        velors_core::random::LegacyRandom::new(7);
     let out = blue_ice_cells(
         [0, 62, 0], i32::MIN, &mut rng, seeded);
     assert!(!out.placed && out.cells.is_empty(),
             "{out:?}");
     let mut expect =
-        horizon_core::random::LegacyRandom::new(7);
+        velors_core::random::LegacyRandom::new(7);
     assert_eq!(rng.next_long(), expect.next_long());
     // Positive control: identical terrain and
     // origin at sea level 63 (cap 62) places.
     let mut rng =
-        horizon_core::random::LegacyRandom::new(7);
+        velors_core::random::LegacyRandom::new(7);
     let placed = blue_ice_cells(
         [0, 62, 0], 63, &mut rng, seeded);
     assert!(placed.placed
@@ -5511,7 +5511,7 @@ fn origin_cap_at_min_sea_level_rejects_without_draws() {
 /// a terrain snapshot, so a refactor that checked
 /// the water/packed gates before the cap would pay
 /// snapshot reads (and could observe overlay state)
-/// for an attempt Horizon rejects sight-unseen.
+/// for an attempt Velors rejects sight-unseen.
 /// Pinned at a production sea level and at the
 /// saturating `i32::MIN` edge; the at-cap control
 /// proves classify really is consulted when the
@@ -5519,13 +5519,13 @@ fn origin_cap_at_min_sea_level_rejects_without_draws() {
 #[cfg(all(test, feature = "g1-tests"))]
 #[test]
 fn origin_cap_rejection_never_consults_classify() {
-    use horizon_core::random::RandomSource as _;
+    use velors_core::random::RandomSource as _;
     for (origin_y, sea_level) in
         [(63, 63), (100, 63), (62, i32::MIN)]
     {
         let calls = std::cell::Cell::new(0);
         let mut rng =
-            horizon_core::random::LegacyRandom::new(7);
+            velors_core::random::LegacyRandom::new(7);
         let out = blue_ice_cells(
             [0, origin_y, 0], sea_level, &mut rng,
             |_: i32, _: i32, _: i32| {
@@ -5537,14 +5537,14 @@ fn origin_cap_rejection_never_consults_classify() {
         assert_eq!(calls.get(), 0,
                    "origin {origin_y} sea {sea_level}");
         let mut expect =
-            horizon_core::random::LegacyRandom::new(7);
+            velors_core::random::LegacyRandom::new(7);
         assert_eq!(rng.next_long(), expect.next_long());
     }
     // Control: origin exactly at the cap proceeds
     // and does consult classify.
     let calls = std::cell::Cell::new(0);
     let mut rng =
-        horizon_core::random::LegacyRandom::new(7);
+        velors_core::random::LegacyRandom::new(7);
     let out = blue_ice_cells(
         [0, 62, 0], 63, &mut rng,
         |x: i32, y: i32, z: i32| {
@@ -5567,7 +5567,7 @@ fn origin_cap_rejection_never_consults_classify() {
 /// the cap gate in both cases (the mathematical
 /// cap at the former is one row lower still).
 /// It must nevertheless fail closed at the build
-/// floor: the origin and Horizon's wrapped
+/// floor: the origin and Velors's wrapped
 /// below-origin read (`i32::MAX`) are both void
 /// air, so phantom water/packed ice claimed by
 /// `classify` there seeds nothing — unplaced, no
@@ -5576,11 +5576,11 @@ fn origin_cap_rejection_never_consults_classify() {
 #[cfg(all(test, feature = "g1-tests"))]
 #[test]
 fn origin_at_i32_min_passes_cap_but_fails_closed() {
-    use horizon_core::random::RandomSource as _;
+    use velors_core::random::RandomSource as _;
     for sea_level in [i32::MIN, i32::MIN + 1] {
         let calls = std::cell::Cell::new(0);
         let mut rng =
-            horizon_core::random::LegacyRandom::new(7);
+            velors_core::random::LegacyRandom::new(7);
         let out = blue_ice_cells(
             [0, i32::MIN, 0], sea_level, &mut rng,
             |x: i32, y: i32, z: i32| {
@@ -5595,12 +5595,12 @@ fn origin_at_i32_min_passes_cap_but_fails_closed() {
                 "sea {sea_level}: {out:?}");
         assert_eq!(calls.get(), 0, "sea {sea_level}");
         let mut expect =
-            horizon_core::random::LegacyRandom::new(7);
+            velors_core::random::LegacyRandom::new(7);
         assert_eq!(rng.next_long(), expect.next_long());
     }
 }
 
-/// Regression: Horizon's offsets wrap, so an
+/// Regression: Velors's offsets wrap, so an
 /// origin at an i32 x/z extreme read its packed-
 /// neighbour gate (and growth adjacency) at the
 /// opposite end of the world — phantom packed ice
@@ -5612,7 +5612,7 @@ fn origin_at_i32_min_passes_cap_but_fails_closed() {
 #[cfg(all(test, feature = "g1-tests"))]
 #[test]
 fn extreme_origin_never_seeds_from_wrapped_neighbour() {
-    use horizon_core::random::RandomSource as _;
+    use velors_core::random::RandomSource as _;
     // Packed ice only at the wrapped neighbour
     // position; water everywhere else.
     for (origin, phantom) in [
@@ -5623,7 +5623,7 @@ fn extreme_origin_never_seeds_from_wrapped_neighbour() {
     ] {
         let calls = std::cell::Cell::new(0);
         let mut rng =
-            horizon_core::random::LegacyRandom::new(7);
+            velors_core::random::LegacyRandom::new(7);
         let out = blue_ice_cells(
             origin, 63, &mut rng,
             |x: i32, y: i32, z: i32| {
@@ -5638,7 +5638,7 @@ fn extreme_origin_never_seeds_from_wrapped_neighbour() {
                 "{origin:?} {out:?}");
         assert_eq!(calls.get(), 0, "{origin:?}");
         let mut expect =
-            horizon_core::random::LegacyRandom::new(7);
+            velors_core::random::LegacyRandom::new(7);
         assert_eq!(rng.next_long(), expect.next_long());
     }
     // Controls: exactly 3 inside each extreme the
@@ -5651,7 +5651,7 @@ fn extreme_origin_never_seeds_from_wrapped_neighbour() {
         [0, 62, i32::MIN + 3],
     ] {
         let mut rng =
-            horizon_core::random::LegacyRandom::new(7);
+            velors_core::random::LegacyRandom::new(7);
         let out = blue_ice_cells(
             origin, 63, &mut rng,
             |x: i32, y: i32, z: i32| {
@@ -5697,7 +5697,7 @@ fn extreme_origin_never_seeds_from_wrapped_neighbour() {
 #[cfg(all(test, feature = "g1-tests"))]
 #[test]
 fn origin_overflow_band_fails_closed_every_axis_and_diagonal() {
-    use horizon_core::random::RandomSource as _;
+    use velors_core::random::RandomSource as _;
     let band = [
         i32::MIN,
         i32::MIN + 1,
@@ -5722,7 +5722,7 @@ fn origin_overflow_band_fails_closed_every_axis_and_diagonal() {
     for origin in origins {
         let calls = std::cell::Cell::new(0);
         let mut rng =
-            horizon_core::random::LegacyRandom::new(7);
+            velors_core::random::LegacyRandom::new(7);
         let out = blue_ice_cells(
             origin, 63, &mut rng,
             |x: i32, y: i32, z: i32| {
@@ -5739,7 +5739,7 @@ fn origin_overflow_band_fails_closed_every_axis_and_diagonal() {
                 "{origin:?} {out:?}");
         assert_eq!(calls.get(), 0, "{origin:?}");
         let mut expect =
-            horizon_core::random::LegacyRandom::new(7);
+            velors_core::random::LegacyRandom::new(7);
         assert_eq!(rng.next_long(), expect.next_long(),
                    "{origin:?}");
     }
@@ -5760,7 +5760,7 @@ fn origin_overflow_band_fails_closed_every_axis_and_diagonal() {
 #[cfg(all(test, feature = "g1-tests"))]
 #[test]
 fn floor_origin_places_but_below_floor_rejects() {
-    use horizon_core::random::RandomSource as _;
+    use velors_core::random::RandomSource as _;
     let (lo, hi) = (crate::worldgen::MIN_Y,
                     crate::worldgen::MAX_Y);
     let seeded = |x: i32, y: i32, z: i32| {
@@ -5771,7 +5771,7 @@ fn floor_origin_places_but_below_floor_rejects() {
         }
     };
     let mut rng =
-        horizon_core::random::LegacyRandom::new(42);
+        velors_core::random::LegacyRandom::new(42);
     let placed = blue_ice_cells(
         [0, lo, 0], lo + 1, &mut rng, seeded);
     assert!(placed.placed
@@ -5790,13 +5790,13 @@ fn floor_origin_places_but_below_floor_rejects() {
         }
     };
     let mut rng =
-        horizon_core::random::LegacyRandom::new(42);
+        velors_core::random::LegacyRandom::new(42);
     let out = blue_ice_cells(
         [0, lo - 1, 0], lo, &mut rng, phantom);
     assert!(!out.placed && out.cells.is_empty(),
             "{out:?}");
     let mut expect =
-        horizon_core::random::LegacyRandom::new(42);
+        velors_core::random::LegacyRandom::new(42);
     assert_eq!(rng.next_long(), expect.next_long());
 }
 
@@ -5810,7 +5810,7 @@ fn floor_origin_places_but_below_floor_rejects() {
 #[cfg(all(test, feature = "g1-tests"))]
 #[test]
 fn adapter_reads_void_air_and_refuses_writes_outside_build_height() {
-    use horizon_core::random::RandomSource as _;
+    use velors_core::random::RandomSource as _;
     let (lo, hi) = (crate::worldgen::MIN_Y,
                     crate::worldgen::MAX_Y);
     // Direct adapter contract, both bounds: reads
@@ -5839,13 +5839,13 @@ fn adapter_reads_void_air_and_refuses_writes_outside_build_height() {
     assert_eq!(world.read_id([0, lo, 0]), ID_PACKED_ICE);
     assert!(world.write([0, lo, 0], ID_BLUE_ICE));
     assert_eq!(world.read_id([0, lo, 0]), ID_BLUE_ICE);
-    // Trait surface Horizon actually calls: bounds
+    // Trait surface Velors actually calls: bounds
     // and sea level must agree with the adapter's
     // own contract above, and both read/write
     // wrappers must refuse/record exactly as
     // `read_id`/`write` do outside the height.
-    use horizon_world::worldgen::feature::FeatureWorld as _;
-    use horizon_world::worldgen::placement::PlacementContext as _;
+    use velors_world::worldgen::feature::FeatureWorld as _;
+    use velors_world::worldgen::placement::PlacementContext as _;
     assert_eq!(world.min_y().unwrap(), lo);
     assert_eq!(world.max_y().unwrap(), hi);
     assert_eq!(world.sea_level().unwrap(), hi + 1);
@@ -5858,19 +5858,19 @@ fn adapter_reads_void_air_and_refuses_writes_outside_build_height() {
     let recorded = world.writes.len();
     assert!(!world.set_block(
             [0, hi + 1, 0],
-            horizon_world::registry::BlockStateId(
+            velors_world::registry::BlockStateId(
                 ID_BLUE_ICE),
             0)
         .unwrap());
     world.set_section_block(
         [0, lo - 1, 0],
-        horizon_world::registry::BlockStateId(
+        velors_world::registry::BlockStateId(
             ID_BLUE_ICE))
         .unwrap();
     assert_eq!(world.writes.len(), recorded);
     // End to end: origin at the ceiling in water,
     // its only packed-ice neighbour phantom above
-    // the ceiling. Horizon must gate-reject with
+    // the ceiling. Velors must gate-reject with
     // no writes and no RNG draws, exactly as in a
     // real world; a genuinely seeded origin one
     // row below the ceiling still places, and
@@ -5886,13 +5886,13 @@ fn adapter_reads_void_air_and_refuses_writes_outside_build_height() {
         }
     };
     let mut rng =
-        horizon_core::random::LegacyRandom::new(7);
+        velors_core::random::LegacyRandom::new(7);
     let out = blue_ice_cells(
         [0, hi, 0], hi + 1, &mut rng, phantom);
     assert!(!out.placed && out.cells.is_empty(),
             "{out:?}");
     let mut expect =
-        horizon_core::random::LegacyRandom::new(7);
+        velors_core::random::LegacyRandom::new(7);
     assert_eq!(rng.next_long(), expect.next_long());
     let seeded = |x: i32, y: i32, z: i32| {
         if (x, y, z) == (1, hi - 1, 0) {
@@ -5904,7 +5904,7 @@ fn adapter_reads_void_air_and_refuses_writes_outside_build_height() {
         }
     };
     let mut rng =
-        horizon_core::random::LegacyRandom::new(42);
+        velors_core::random::LegacyRandom::new(42);
     let placed = blue_ice_cells(
         [0, hi - 1, 0], hi, &mut rng, seeded);
     assert!(placed.placed, "{placed:?}");
@@ -5930,10 +5930,10 @@ fn adapter_reads_void_air_and_refuses_writes_outside_build_height() {
 /// returns — filtering the same outcome twice
 /// yields an empty second stamp.
 /// Why a guarded stamp contains what it contains
-/// (pass5): Horizon's own `placed` flag, the fresh
+/// (pass5): Velors's own `placed` flag, the fresh
 /// cells to stamp once, and the two suppression
 /// buckets. An empty `cells` with `placed == false` is
-/// a Horizon gate rejection; empty with `placed ==
+/// a Velors gate rejection; empty with `placed ==
 /// true` means everything written was suppressed —
 /// callers must not conflate the two when auditing a
 /// decoration pass.
@@ -5949,7 +5949,7 @@ pub(crate) struct BlueIceStampReport {
     /// Written cells withheld because a claimed
     /// iceberg / base cell there is not
     /// blue-ice-replaceable (`Other`: snow cap / snow
-    /// layer), the origin included: Horizon's
+    /// layer), the origin included: Velors's
     /// unconditional origin write never overwrites a
     /// snow cap through the guard.
     protected: Vec<[i32; 3]>,
@@ -5986,7 +5986,7 @@ pub(crate) struct BlueIceStampReport {
 }
 
 /// Audit-logging view of one `BlueIceStampReport`:
-/// Horizon's `placed` flag plus the size of every
+/// Velors's `placed` flag plus the size of every
 /// bucket, without exposing the bucket cells
 /// themselves. The production caller logs these per
 /// attempt so a decoration pass can be audited
@@ -5994,7 +5994,7 @@ pub(crate) struct BlueIceStampReport {
 /// clip) without reading report internals.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct BlueIceStampReportCounts {
-    /// Horizon's own success flag: `false` is a
+    /// Velors's own success flag: `false` is a
     /// gate rejection, distinct from a placed
     /// attempt whose cells were all suppressed.
     pub(crate) placed: bool,
@@ -6023,7 +6023,7 @@ impl BlueIceStampReportCounts {
     /// adding it would double-count every
     /// cross-border cell. For a constructor-built
     /// placed report this equals the number of
-    /// distinct cells Horizon wrote; a
+    /// distinct cells Velors wrote; a
     /// gate-rejected report partitions nothing and
     /// reports 0 (its `placed == false` carries
     /// the rejection, not a phantom cell count).
@@ -6263,7 +6263,7 @@ impl BlueIceStampReport {
 /// Pin (audit slice): `counts()` exposes every
 /// bucket size faithfully and the four partition
 /// buckets sum to the attempted cells — the
-/// distinct cells Horizon wrote, measured
+/// distinct cells Velors wrote, measured
 /// independently via the raw `blue_ice_cells`
 /// outcome for the same seed/base — while
 /// `deferred`, a subset of `clipped`, is never
@@ -6288,7 +6288,7 @@ fn report_counts_bucket_sum_is_attempted_cells() {
     let mut saw_deferred = false;
     for seed in 0..50 {
         let mut rng =
-            horizon_core::random::LegacyRandom::new(seed);
+            velors_core::random::LegacyRandom::new(seed);
         let raw = blue_ice_cells(
             origin,
             crate::features::SEA_LEVEL,
@@ -6300,7 +6300,7 @@ fn report_counts_bucket_sum_is_attempted_cells() {
 
         let mut guard = BlueIceStampGuard::new();
         let mut rng =
-            horizon_core::random::LegacyRandom::new(seed);
+            velors_core::random::LegacyRandom::new(seed);
         let report =
             blue_ice_stamp_report_in_chunk_overworld(
                 origin, 0, 0, &mut rng, &mut guard,
@@ -6327,7 +6327,7 @@ fn report_counts_bucket_sum_is_attempted_cells() {
         // Replay on the same guard: same blob, new
         // partition, deferred already handed off.
         let mut rng =
-            horizon_core::random::LegacyRandom::new(seed);
+            velors_core::random::LegacyRandom::new(seed);
         let replay =
             blue_ice_stamp_report_in_chunk_overworld(
                 origin, 0, 0, &mut rng, &mut guard,
@@ -6403,7 +6403,7 @@ fn report_counts_deferred_excluded_and_unplaced_zero() {
     // seeding neighbour, so nothing is attempted.
     let mut guard = BlueIceStampGuard::new();
     let mut rng =
-        horizon_core::random::LegacyRandom::new(42);
+        velors_core::random::LegacyRandom::new(42);
     let rejected =
         blue_ice_stamp_report_in_chunk_overworld(
             [0, 62, 0], 0, 0, &mut rng, &mut guard,
@@ -6453,7 +6453,7 @@ fn report_counts_snapshot_wired_into_return_paths() {
     for seed in 0..50 {
         let mut guard = BlueIceStampGuard::new();
         let mut rng =
-            horizon_core::random::LegacyRandom::new(seed);
+            velors_core::random::LegacyRandom::new(seed);
         let mut report =
             blue_ice_stamp_report_in_chunk_overworld(
                 origin, 0, 0, &mut rng, &mut guard,
@@ -6469,7 +6469,7 @@ fn report_counts_snapshot_wired_into_return_paths() {
         // Replay: deferred retained away, snapshot
         // must already carry the shrunk count.
         let mut rng =
-            horizon_core::random::LegacyRandom::new(seed);
+            velors_core::random::LegacyRandom::new(seed);
         let replay =
             blue_ice_stamp_report_in_chunk_overworld(
                 origin, 0, 0, &mut rng, &mut guard,
@@ -6484,7 +6484,7 @@ fn report_counts_snapshot_wired_into_return_paths() {
         // Unbounded path: no clip/defer buckets.
         let mut guard = BlueIceStampGuard::new();
         let mut rng =
-            horizon_core::random::LegacyRandom::new(seed);
+            velors_core::random::LegacyRandom::new(seed);
         let unbounded = blue_ice_stamp_report_overworld(
             origin, &mut rng, &mut guard, base);
         assert_snapshot(&unbounded);
@@ -6500,7 +6500,7 @@ fn report_counts_snapshot_wired_into_return_paths() {
     // Gate rejection returns the default snapshot.
     let mut guard = BlueIceStampGuard::new();
     let mut rng =
-        horizon_core::random::LegacyRandom::new(42);
+        velors_core::random::LegacyRandom::new(42);
     let rejected =
         blue_ice_stamp_report_in_chunk_overworld(
             [0, 62, 0], 0, 0, &mut rng, &mut guard,
@@ -6612,7 +6612,7 @@ fn report_counts_snapshot_dedupe_and_partial_deferred_retain() {
     // wrapper): snapshot after the repartition.
     let mut guard = BlueIceStampGuard::new();
     let mut rng =
-        horizon_core::random::LegacyRandom::new(0);
+        velors_core::random::LegacyRandom::new(0);
     let direct = blue_ice_stamp_report(
         origin, crate::features::SEA_LEVEL,
         &mut rng, &mut guard, base);
@@ -6630,7 +6630,7 @@ fn report_counts_snapshot_dedupe_and_partial_deferred_retain() {
     for seed in 0..50 {
         let mut guard = BlueIceStampGuard::new();
         let mut rng =
-            horizon_core::random::LegacyRandom::new(seed);
+            velors_core::random::LegacyRandom::new(seed);
         let first =
             blue_ice_stamp_report_in_chunk_overworld(
                 origin, 0, 0, &mut rng, &mut guard,
@@ -6642,7 +6642,7 @@ fn report_counts_snapshot_dedupe_and_partial_deferred_retain() {
         let mut guard = BlueIceStampGuard::new();
         guard.prior.insert(marked, None);
         let mut rng =
-            horizon_core::random::LegacyRandom::new(seed);
+            velors_core::random::LegacyRandom::new(seed);
         let partial =
             blue_ice_stamp_report_in_chunk_overworld(
                 origin, 0, 0, &mut rng, &mut guard,
@@ -6709,7 +6709,7 @@ fn report_counts_snapshot_deferred_retain_exact_positions() {
     for seed in 0..50 {
         let mut guard = BlueIceStampGuard::new();
         let mut rng =
-            horizon_core::random::LegacyRandom::new(seed);
+            velors_core::random::LegacyRandom::new(seed);
         let first =
             blue_ice_stamp_report_in_chunk_overworld(
                 origin, 0, 0, &mut rng, &mut guard,
@@ -6726,7 +6726,7 @@ fn report_counts_snapshot_deferred_retain_exact_positions() {
         let mut guard = BlueIceStampGuard::new();
         guard.prior.insert([1000, 62, 1000], None);
         let mut rng =
-            horizon_core::random::LegacyRandom::new(seed);
+            velors_core::random::LegacyRandom::new(seed);
         let unmarked =
             blue_ice_stamp_report_in_chunk_overworld(
                 origin, 0, 0, &mut rng, &mut guard,
@@ -6742,7 +6742,7 @@ fn report_counts_snapshot_deferred_retain_exact_positions() {
             guard.prior.insert(pos, None);
         }
         let mut rng =
-            horizon_core::random::LegacyRandom::new(seed);
+            velors_core::random::LegacyRandom::new(seed);
         let one_left =
             blue_ice_stamp_report_in_chunk_overworld(
                 origin, 0, 0, &mut rng, &mut guard,
@@ -6772,7 +6772,7 @@ fn report_counts_snapshot_deferred_retain_exact_positions() {
             guard.prior.insert(pos, None);
         }
         let mut rng =
-            horizon_core::random::LegacyRandom::new(seed);
+            velors_core::random::LegacyRandom::new(seed);
         let mut full =
             blue_ice_stamp_report_in_chunk_overworld(
                 origin, 0, 0, &mut rng, &mut guard,
@@ -7298,7 +7298,7 @@ fn report_counts_distinct_buckets_partial_deferred_retain() {
         assert_eq!(guard.claim_stamped_cells(
             [(origin, "minecraft:snow")]), 1);
         let mut rng =
-            horizon_core::random::LegacyRandom::new(seed);
+            velors_core::random::LegacyRandom::new(seed);
         let home =
             blue_ice_stamp_report_in_chunk_overworld(
                 origin, 0, 0, &mut rng, &mut guard,
@@ -7307,7 +7307,7 @@ fn report_counts_distinct_buckets_partial_deferred_retain() {
             guard.prior.remove(pos);
         }
         let mut rng =
-            horizon_core::random::LegacyRandom::new(seed);
+            velors_core::random::LegacyRandom::new(seed);
         let replay =
             blue_ice_stamp_report_in_chunk_overworld(
                 origin, 1, 0, &mut rng, &mut guard,
@@ -7561,7 +7561,7 @@ fn report_counts_snapshot_every_return_distinct_buckets() {
     let mut rejected_reports = [
         {
             let mut guard = BlueIceStampGuard::new();
-            let mut rng = horizon_core::random::
+            let mut rng = velors_core::random::
                 LegacyRandom::new(42);
             blue_ice_stamp_report(
                 [0, 62, 0], crate::features::SEA_LEVEL,
@@ -7570,7 +7570,7 @@ fn report_counts_snapshot_every_return_distinct_buckets() {
         },
         {
             let mut guard = BlueIceStampGuard::new();
-            let mut rng = horizon_core::random::
+            let mut rng = velors_core::random::
                 LegacyRandom::new(42);
             blue_ice_stamp_report_overworld(
                 [0, 62, 0], &mut rng, &mut guard,
@@ -7578,7 +7578,7 @@ fn report_counts_snapshot_every_return_distinct_buckets() {
         },
         {
             let mut guard = BlueIceStampGuard::new();
-            let mut rng = horizon_core::random::
+            let mut rng = velors_core::random::
                 LegacyRandom::new(42);
             blue_ice_stamp_report_in_chunk_overworld(
                 [0, 62, 0], 0, 0, &mut rng, &mut guard,
@@ -7612,7 +7612,7 @@ fn report_counts_snapshot_every_return_distinct_buckets() {
         assert_eq!(guard.claim_stamped_cells(
             [(origin, "minecraft:snow")]), 1);
         let mut rng =
-            horizon_core::random::LegacyRandom::new(seed);
+            velors_core::random::LegacyRandom::new(seed);
         let mut home = blue_ice_stamp_report(
             origin, crate::features::SEA_LEVEL,
             &mut rng, &mut guard, base);
@@ -7627,7 +7627,7 @@ fn report_counts_snapshot_every_return_distinct_buckets() {
                 clipped: 0, deferred: 0,
             }, "seed {seed}");
         let mut rng =
-            horizon_core::random::LegacyRandom::new(seed);
+            velors_core::random::LegacyRandom::new(seed);
         let mut replay = blue_ice_stamp_report_overworld(
             origin, &mut rng, &mut guard, base);
         assert_eq!(assert_snapshot_frozen(&mut replay),
@@ -7657,7 +7657,7 @@ fn report_counts_snapshot_every_return_distinct_buckets() {
 /// [origin]` (never fresh, protected, clipped
 /// or deferred), the cap must stay protected
 /// in the ledger and appear in NO bucket --
-/// Horizon never writes a non-origin `Other`
+/// Velors never writes a non-origin `Other`
 /// cell, so `protected` is exactly empty,
 /// unlike the origin-snow pins where the
 /// unconditional origin write lands in
@@ -7696,7 +7696,7 @@ fn report_counts_home_already_blue_origin_protected_cap_deferred_exact_buckets()
     for seed in 0..200 {
         let mut guard = claimed_guard();
         let mut rng =
-            horizon_core::random::LegacyRandom::new(seed);
+            velors_core::random::LegacyRandom::new(seed);
         let home =
             blue_ice_stamp_report_in_chunk_overworld(
                 origin, 0, 0, &mut rng, &mut guard,
@@ -7712,7 +7712,7 @@ fn report_counts_home_already_blue_origin_protected_cap_deferred_exact_buckets()
         // home splits by footprint.
         let mut control_guard = claimed_guard();
         let mut rng =
-            horizon_core::random::LegacyRandom::new(seed);
+            velors_core::random::LegacyRandom::new(seed);
         let control = blue_ice_stamp_report_overworld(
             origin, &mut rng, &mut control_guard, base);
         assert!(control.placed, "seed {seed}: {control:?}");
@@ -7841,7 +7841,7 @@ fn report_counts_home_already_blue_origin_protected_cap_deferred_exact_buckets()
 /// in the ledger (`protected` empty), and the
 /// direct snow-origin pin is unbounded. Here
 /// the corner origin itself is the claimed
-/// snow cap, so Horizon's unconditional origin
+/// snow cap, so Velors's unconditional origin
 /// write withholds as exactly `protected ==
 /// [origin]` on the first home delivery while
 /// the fresh blob splits home `cells` vs
@@ -7879,7 +7879,7 @@ fn report_counts_home_replay_protected_cap_already_blue_exact_buckets() {
             ([14, 62, 15], "minecraft:packed_ice"),
         ]), 2);
         let mut rng =
-            horizon_core::random::LegacyRandom::new(seed);
+            velors_core::random::LegacyRandom::new(seed);
         let home =
             blue_ice_stamp_report_in_chunk_overworld(
                 origin, 0, 0, &mut rng, &mut guard,
@@ -7917,7 +7917,7 @@ fn report_counts_home_replay_protected_cap_already_blue_exact_buckets() {
         // Same-guard home replay, identical stream:
         // both suppression buckets non-empty now.
         let mut rng =
-            horizon_core::random::LegacyRandom::new(seed);
+            velors_core::random::LegacyRandom::new(seed);
         let replay =
             blue_ice_stamp_report_in_chunk_overworld(
                 origin, 0, 0, &mut rng, &mut guard,
@@ -8365,7 +8365,7 @@ fn claim_iceberg_claims_final_write_not_first() {
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct BlueIceStampGuard {
-    /// Claimed iceberg overlay, classified for Horizon's
+    /// Claimed iceberg overlay, classified for Velors's
     /// gates. A later separate claim overwrites an
     /// earlier one at a position, matching stamp order;
     /// duplicates inside one claim batch dedupe
@@ -8396,12 +8396,12 @@ pub(crate) struct BlueIceStampGuard {
     /// landing `deferred` cells) must recompute the
     /// original blob: presented as-is, the home
     /// stamp's blue origin / below-origin / packed
-    /// neighbour fail Horizon's water and packed
+    /// neighbour fail Velors's water and packed
     /// gates, so the replay placed nothing and no
     /// deferred cell ever landed. On a same-origin
     /// replay exactly these cells therefore read as
     /// their pre-stamp classification (`prior`, or
-    /// base terrain when unclaimed) to Horizon,
+    /// base terrain when unclaimed) to Velors,
     /// while the partition still withholds them as
     /// `already_blue` and only not-yet-landed cells
     /// come back fresh. Cells stamped by any other
@@ -10148,7 +10148,7 @@ fn extreme_chunk_clip_restores_claimed_origin_prior() {
     assert_eq!(guard.claim_stamped_cells(
         [(origin, "minecraft:snow")]), 1);
     let mut rng =
-        horizon_core::random::LegacyRandom::new(42);
+        velors_core::random::LegacyRandom::new(42);
     let report =
         blue_ice_stamp_report_in_chunk_overworld(
             origin, i32::MAX, i32::MIN, &mut rng,
@@ -10173,7 +10173,7 @@ fn extreme_chunk_clip_restores_claimed_origin_prior() {
     // Retry in the real chunk, same seed: identical
     // fresh blob, origin snow cap protected again.
     let mut rng =
-        horizon_core::random::LegacyRandom::new(42);
+        velors_core::random::LegacyRandom::new(42);
     let retry =
         blue_ice_stamp_report_in_chunk_overworld(
             origin, 0, 0, &mut rng, &mut guard, base);
@@ -10202,12 +10202,12 @@ fn extreme_chunk_clip_restores_claimed_origin_prior() {
 /// on an empty guard, so a partition that deferred
 /// the rejected origin, or a release that ate a
 /// pre-existing claim, would pass them while making
-/// the neighbour chunk stamp a blob Horizon never
+/// the neighbour chunk stamp a blob Velors never
 /// placed.
 #[cfg(all(test, feature = "g1-tests"))]
 #[test]
 fn in_chunk_gate_rejection_defers_and_claims_nothing() {
-    use horizon_core::random::RandomSource as _;
+    use velors_core::random::RandomSource as _;
     // No packed-ice seeding neighbour: origin in the
     // +x neighbour chunk, replayed against chunk
     // (0, 0), guard already holding a stamped blue
@@ -10218,7 +10218,7 @@ fn in_chunk_gate_rejection_defers_and_claims_nothing() {
         ([20, 62, 8], "minecraft:snow"),
     ]), 2);
     let mut rng =
-        horizon_core::random::LegacyRandom::new(7);
+        velors_core::random::LegacyRandom::new(7);
     let report =
         blue_ice_stamp_report_in_chunk_overworld(
             [16, 62, 8], 0, 0, &mut rng, &mut guard,
@@ -10240,7 +10240,7 @@ fn in_chunk_gate_rejection_defers_and_claims_nothing() {
                Some(BlueIceBlock::Other));
     assert_eq!(guard.block_at(16, 62, 8), None);
     let mut expect =
-        horizon_core::random::LegacyRandom::new(7);
+        velors_core::random::LegacyRandom::new(7);
     assert_eq!(rng.next_long(), expect.next_long());
     // Origin above the sea-level cap, in-chunk this
     // time, with a claimed packed neighbour that
@@ -10251,7 +10251,7 @@ fn in_chunk_gate_rejection_defers_and_claims_nothing() {
     assert_eq!(guard.claim_stamped_cells(
         [([1, 63, 0], "minecraft:packed_ice")]), 1);
     let mut rng =
-        horizon_core::random::LegacyRandom::new(7);
+        velors_core::random::LegacyRandom::new(7);
     let report =
         blue_ice_stamp_report_in_chunk_overworld(
             [0, 63, 0], 0, 0, &mut rng, &mut guard,
@@ -10268,7 +10268,7 @@ fn in_chunk_gate_rejection_defers_and_claims_nothing() {
     assert_eq!(guard.block_at(1, 63, 0),
                Some(BlueIceBlock::PackedIce));
     let mut expect =
-        horizon_core::random::LegacyRandom::new(7);
+        velors_core::random::LegacyRandom::new(7);
     assert_eq!(rng.next_long(), expect.next_long());
 }
 
@@ -10408,7 +10408,7 @@ fn double_release_idempotent_across_rotating_priors() {
 
 /// One guarded blue-ice attempt, caller-ready, with
 /// the suppression audit attached
-/// (`BlueIceStampReport`): Horizon's blob computed
+/// (`BlueIceStampReport`): Velors's blob computed
 /// against guard-first classification (iceberg
 /// overlay visible); `report.cells` are the exact
 /// cells to stamp once — already-blue and protected
@@ -10418,13 +10418,13 @@ fn double_release_idempotent_across_rotating_priors() {
 /// them as `minecraft:blue_ice`; do not also stamp
 /// the raw outcome of a parallel `blue_ice_cells`
 /// call. A caller logging a decoration pass can
-/// tell a Horizon gate rejection (`placed == false`) from a blob that
+/// tell a Velors gate rejection (`placed == false`) from a blob that
 /// was entirely already-blue / protected. Unclaimed
 /// base-terrain `Other` (snow cap) and `BlueIce` are
 /// withheld too (pass11), not only claimed iceberg
 /// cells; a guard claim at a position overrides the
 /// base classification there. The origin gets no
-/// exemption: Horizon writes it unconditionally, so
+/// exemption: Velors writes it unconditionally, so
 /// over `Other` (snow cap, claimed or unclaimed) the
 /// guard withholds that write as `protected` — a
 /// snow cap at the origin cannot be overwritten by
@@ -10439,12 +10439,12 @@ fn blue_ice_stamp_report<F, R>(
 ) -> BlueIceStampReport
 where
     F: FnMut(i32, i32, i32) -> BlueIceBlock,
-    R: horizon_core::random::RandomSource,
+    R: velors_core::random::RandomSource,
 {
     // Pass11: the guard alone only protects CLAIMED
     // cells; an unclaimed `Other` (or existing blue
     // ice) in the base terrain was still emitted.
-    // The origin is no exception: Horizon's origin
+    // The origin is no exception: Velors's origin
     // write is unconditional, so without the partition
     // below it would overwrite an origin snow cap.
     // Cache the
@@ -10455,7 +10455,7 @@ where
     // merged base terrain is `Other` / `BlueIce`
     // into `protected` / `already_blue` before
     // claiming. Crucially the MERGED value is also
-    // returned to Horizon, not just recorded in
+    // returned to Velors, not just recorded in
     // `seen` for the partition: returning the raw
     // answer would let a stateful base that first
     // answers `Other` for a cell (seeding-gate /
@@ -10465,7 +10465,7 @@ where
     // growth beyond it would stamp while the cell
     // itself is withheld as protected. With the
     // merge returned, once a cell is seen `Other`
-    // Horizon only ever reads `Other` there (never
+    // Velors only ever reads `Other` there (never
     // adjacency, never a candidate), and once seen
     // `BlueIce` it can never flip into a replaceable
     // candidate (a later `Other` still upgrades it
@@ -10474,7 +10474,7 @@ where
     // read, so this changes nothing there; only a
     // stateful base flipping between reads is
     // affected, and it now presents one conservative
-    // terrain to Horizon and the partition alike. A
+    // terrain to Velors and the partition alike. A
     // guard claim at the position overrides the base
     // (the claimed overlay is what is really stamped
     // there: claimed packed ice over base snow stays
@@ -10486,7 +10486,7 @@ where
         HashMap<[i32; 3], BlueIceBlock>,
     > = std::cell::RefCell::new(HashMap::new());
     let mut base = base;
-    // Classification snapshot Horizon reads: guard
+    // Classification snapshot Velors reads: guard
     // claims first (as `guard.classify`), except a
     // same-origin replay presents this attempt's own
     // already-stamped cells as their pre-stamp
@@ -10500,7 +10500,7 @@ where
     for &pos in &guard.stamped_blue {
         claimed.insert(pos, BlueIceBlock::BlueIce);
     }
-    // Landed blue reads blue to Horizon too, not only
+    // Landed blue reads blue to Velors too, not only
     // to the partition: otherwise a diverged iceberg
     // entry (freeze snow over landed blue) would strip
     // its growth adjacency / make it a candidate while
@@ -10531,7 +10531,7 @@ where
             }
             let block = base(x, y, z);
             // Conservative merge, returned to
-            // Horizon (see above): `Other` is
+            // Velors (see above): `Other` is
             // sticky over everything, `BlueIce`
             // sticky over replaceable answers.
             let mut seen = seen.borrow_mut();
@@ -10624,7 +10624,7 @@ fn blue_ice_stamp_report_overworld<F, R>(
 ) -> BlueIceStampReport
 where
     F: FnMut(i32, i32, i32) -> BlueIceBlock,
-    R: horizon_core::random::RandomSource,
+    R: velors_core::random::RandomSource,
 {
     blue_ice_stamp_report(
         origin,
@@ -10682,7 +10682,7 @@ where
 /// consumption as
 /// `blue_ice_stamp_report_overworld` (the partition
 /// draws no RNG), so adopting this changes only
-/// what is withheld/reported, never Horizon's blob.
+/// what is withheld/reported, never Velors's blob.
 pub(crate) fn blue_ice_stamp_report_in_chunk_overworld<F, R>(
     origin: [i32; 3],
     cx: i32,
@@ -10693,7 +10693,7 @@ pub(crate) fn blue_ice_stamp_report_in_chunk_overworld<F, R>(
 ) -> BlueIceStampReport
 where
     F: FnMut(i32, i32, i32) -> BlueIceBlock,
-    R: horizon_core::random::RandomSource,
+    R: velors_core::random::RandomSource,
 {
     // Already-deferred marker: a `prior` entry with
     // no stamped-blue claim (written after the
@@ -10860,7 +10860,7 @@ pub(crate) fn blue_ice_spill_surface_snow_cap(
 }
 
 /// Spill keep verdict: the origin is exempt, and
-/// only the origin -- Horizon overwrites it
+/// only the origin -- Velors overwrites it
 /// unconditionally, so a protected origin still
 /// spills, including an origin on the iceberg-
 /// extension snow cap above the profile height.
@@ -11569,7 +11569,7 @@ fn deferred_cells_not_duplicated_on_replay() {
     for seed in 0..50 {
         let mut guard = BlueIceStampGuard::new();
         let mut rng =
-            horizon_core::random::LegacyRandom::new(seed);
+            velors_core::random::LegacyRandom::new(seed);
         let home =
             blue_ice_stamp_report_in_chunk_overworld(
                 origin, 0, 0, &mut rng, &mut guard,
@@ -11591,7 +11591,7 @@ fn deferred_cells_not_duplicated_on_replay() {
         // Home replay, same seed and guard: cells
         // may re-clip for audit, never re-defer.
         let mut rng =
-            horizon_core::random::LegacyRandom::new(seed);
+            velors_core::random::LegacyRandom::new(seed);
         let replay =
             blue_ice_stamp_report_in_chunk_overworld(
                 origin, 0, 0, &mut rng, &mut guard,
@@ -11606,7 +11606,7 @@ fn deferred_cells_not_duplicated_on_replay() {
         // and the still-cross-border remainder
         // must not re-defer either.
         let mut rng =
-            horizon_core::random::LegacyRandom::new(seed);
+            velors_core::random::LegacyRandom::new(seed);
         let east =
             blue_ice_stamp_report_in_chunk_overworld(
                 origin, 1, 0, &mut rng, &mut guard,
@@ -11629,7 +11629,7 @@ fn deferred_cells_not_duplicated_on_replay() {
         // twice however often the blob is replayed.
         for (cx, cz) in [(0, 1), (1, 1), (0, 0), (1, 0)] {
             let mut rng =
-                horizon_core::random::LegacyRandom::new(seed);
+                velors_core::random::LegacyRandom::new(seed);
             let again =
                 blue_ice_stamp_report_in_chunk_overworld(
                     origin, cx, cz, &mut rng, &mut guard,
@@ -11644,7 +11644,7 @@ fn deferred_cells_not_duplicated_on_replay() {
         // defers exactly the original set again.
         guard.reset();
         let mut rng =
-            horizon_core::random::LegacyRandom::new(seed);
+            velors_core::random::LegacyRandom::new(seed);
         let rearmed =
             blue_ice_stamp_report_in_chunk_overworld(
                 origin, 0, 0, &mut rng, &mut guard,
@@ -11696,7 +11696,7 @@ fn deferred_replay_dedupe_position_keyed_across_seeds_pin() {
     for seed in 0..50 {
         let mut guard = BlueIceStampGuard::new();
         let mut rng =
-            horizon_core::random::LegacyRandom::new(seed);
+            velors_core::random::LegacyRandom::new(seed);
         let home =
             blue_ice_stamp_report_in_chunk_overworld(
                 origin, 0, 0, &mut rng, &mut guard,
@@ -11713,7 +11713,7 @@ fn deferred_replay_dedupe_position_keyed_across_seeds_pin() {
         // Different seed, same origin/chunk/guard:
         // a different blob whose spill partly
         // overlaps the first hand-off.
-        let mut rng = horizon_core::random::
+        let mut rng = velors_core::random::
             LegacyRandom::new(seed + 1000);
         let second =
             blue_ice_stamp_report_in_chunk_overworld(
@@ -11752,7 +11752,7 @@ fn deferred_replay_dedupe_position_keyed_across_seeds_pin() {
         // consumed by the second attempt, and
         // the second hand-off is marked too.
         for replay_seed in [seed, seed + 1000, seed] {
-            let mut rng = horizon_core::random::
+            let mut rng = velors_core::random::
                 LegacyRandom::new(replay_seed);
             let replay =
                 blue_ice_stamp_report_in_chunk_overworld(
@@ -11808,7 +11808,7 @@ fn deferred_replay_remark_clipped_cells_pin() {
     for seed in 0..50 {
         let mut guard = BlueIceStampGuard::new();
         let mut rng =
-            horizon_core::random::LegacyRandom::new(seed);
+            velors_core::random::LegacyRandom::new(seed);
         let home =
             blue_ice_stamp_report_in_chunk_overworld(
                 origin, 0, 0, &mut rng, &mut guard,
@@ -11840,7 +11840,7 @@ fn deferred_replay_remark_clipped_cells_pin() {
                  but claimed");
         }
         for replay_no in 0..2 {
-            let mut rng = horizon_core::random::
+            let mut rng = velors_core::random::
                 LegacyRandom::new(seed);
             let replay =
                 blue_ice_stamp_report_in_chunk_overworld(
@@ -11883,7 +11883,7 @@ fn deferred_replay_remark_clipped_cells_pin() {
         // the re-marked clipped set still does not
         // re-defer its cross-border remainder.
         let mut rng =
-            horizon_core::random::LegacyRandom::new(seed);
+            velors_core::random::LegacyRandom::new(seed);
         let east =
             blue_ice_stamp_report_in_chunk_overworld(
                 origin, 1, 0, &mut rng, &mut guard,
@@ -11913,7 +11913,7 @@ fn deferred_replay_remark_clipped_cells_pin() {
                 })
                 .collect();
         for (cx, cz) in [(0, 1), (1, 1), (0, 0)] {
-            let mut rng = horizon_core::random::
+            let mut rng = velors_core::random::
                 LegacyRandom::new(seed);
             let again =
                 blue_ice_stamp_report_in_chunk_overworld(
@@ -12000,7 +12000,7 @@ fn deferred_replay_clipped_exact_empty_subset_pin() {
     for seed in 0..50 {
         let mut guard = BlueIceStampGuard::new();
         let mut rng =
-            horizon_core::random::LegacyRandom::new(seed);
+            velors_core::random::LegacyRandom::new(seed);
         let home =
             blue_ice_stamp_report_in_chunk_overworld(
                 origin, 0, 0, &mut rng, &mut guard,
@@ -12032,7 +12032,7 @@ fn deferred_replay_clipped_exact_empty_subset_pin() {
                             *pos, cx, cz)
                     })
                     .collect();
-            let mut rng = horizon_core::random::
+            let mut rng = velors_core::random::
                 LegacyRandom::new(seed);
             let replay =
                 blue_ice_stamp_report_in_chunk_overworld(
@@ -12129,7 +12129,7 @@ fn spill_buckets_dedupe_sorted_disjoint_across_replays_pin() {
             (1, 0), (0, 1), (1, 1), (0, 0)]
             .into_iter().enumerate()
         {
-            let mut rng = horizon_core::random::
+            let mut rng = velors_core::random::
                 LegacyRandom::new(seed);
             let report =
                 blue_ice_stamp_report_in_chunk_overworld(
@@ -12256,7 +12256,7 @@ fn negative_chunk_spill_dedupe_across_replays_pin() {
             (0, -1), (-1, 0), (0, 0), (-1, -1)]
             .into_iter().enumerate()
         {
-            let mut rng = horizon_core::random::
+            let mut rng = velors_core::random::
                 LegacyRandom::new(seed);
             let report =
                 blue_ice_stamp_report_in_chunk_overworld(
@@ -12418,7 +12418,7 @@ fn border_spill_delivery_order_checkerboard_skip_vacant_cache_pin() {
         // Reference blob: one unbounded report.
         let mut guard = BlueIceStampGuard::new();
         let mut rng =
-            horizon_core::random::LegacyRandom::new(seed);
+            velors_core::random::LegacyRandom::new(seed);
         let blob_report = blue_ice_stamp_report_overworld(
             origin, &mut rng, &mut guard, base);
         assert!(blob_report.placed, "seed {seed}");
@@ -12431,7 +12431,7 @@ fn border_spill_delivery_order_checkerboard_skip_vacant_cache_pin() {
             Vec::new();
         for &(cx, cz) in &chunks {
             let mut guard = BlueIceStampGuard::new();
-            let mut rng = horizon_core::random::
+            let mut rng = velors_core::random::
                 LegacyRandom::new(seed);
             let report =
                 blue_ice_stamp_report_in_chunk_overworld(
@@ -12506,7 +12506,7 @@ fn border_spill_delivery_order_checkerboard_skip_vacant_cache_pin() {
                         {
                             let (cx, cz) = chunks[idx];
                             let mut rng =
-                                horizon_core::random::
+                                velors_core::random::
                                     LegacyRandom::new(seed);
                             let report =
                                 blue_ice_stamp_report_in_chunk_overworld(
@@ -12578,7 +12578,7 @@ fn border_spill_delivery_order_checkerboard_skip_vacant_cache_pin() {
                     }
                 }
                 let (cx, cz) = chunks[idx];
-                let mut rng = horizon_core::random::
+                let mut rng = velors_core::random::
                     LegacyRandom::new(seed);
                 let report =
                     blue_ice_stamp_report_in_chunk_overworld(
@@ -12682,7 +12682,7 @@ fn spill_other_and_blue_protection_survive_landing_pin() {
             ([14, 62, 15], "minecraft:packed_ice"),
         ]);
         let mut rng =
-            horizon_core::random::LegacyRandom::new(seed);
+            velors_core::random::LegacyRandom::new(seed);
         let home =
             blue_ice_stamp_report_in_chunk_overworld(
                 origin, 0, 0, &mut rng, &mut guard,
@@ -12708,7 +12708,7 @@ fn spill_other_and_blue_protection_survive_landing_pin() {
         // the snow cap stays protected only and no
         // spill is handed off a second time.
         let mut rng =
-            horizon_core::random::LegacyRandom::new(seed);
+            velors_core::random::LegacyRandom::new(seed);
         let east =
             blue_ice_stamp_report_in_chunk_overworld(
                 origin, 1, 0, &mut rng, &mut guard,
@@ -12733,7 +12733,7 @@ fn spill_other_and_blue_protection_survive_landing_pin() {
         // once, and nothing fresh, re-clipped or
         // re-deferred leaks out of either bucket.
         let mut rng =
-            horizon_core::random::LegacyRandom::new(seed);
+            velors_core::random::LegacyRandom::new(seed);
         let again =
             blue_ice_stamp_report_in_chunk_overworld(
                 origin, 0, 0, &mut rng, &mut guard,
@@ -12868,19 +12868,19 @@ fn all_buckets_dedupe_protection_landing_replay_exact_pin() {
             ([14, 62, 15], "minecraft:packed_ice"),
         ]);
         let mut rng =
-            horizon_core::random::LegacyRandom::new(seed);
+            velors_core::random::LegacyRandom::new(seed);
         let home =
             blue_ice_stamp_report_in_chunk_overworld(
                 origin, 0, 0, &mut rng, &mut guard,
                 base);
         let mut rng =
-            horizon_core::random::LegacyRandom::new(seed);
+            velors_core::random::LegacyRandom::new(seed);
         let east =
             blue_ice_stamp_report_in_chunk_overworld(
                 origin, 1, 0, &mut rng, &mut guard,
                 base);
         let mut rng =
-            horizon_core::random::LegacyRandom::new(seed);
+            velors_core::random::LegacyRandom::new(seed);
         let again =
             blue_ice_stamp_report_in_chunk_overworld(
                 origin, 0, 0, &mut rng, &mut guard,
@@ -12995,7 +12995,7 @@ fn all_buckets_dedupe_protection_landing_replay_exact_pin() {
         // swapped buckets, whatever new growth
         // the landed blue adjacency admits.
         let mut rng =
-            horizon_core::random::LegacyRandom::new(seed);
+            velors_core::random::LegacyRandom::new(seed);
         let replay =
             blue_ice_stamp_report_in_chunk_overworld(
                 origin, 0, 0, &mut rng, &mut guard,
@@ -13072,7 +13072,7 @@ fn deferred_dedupe_replay_border_spill_protection_pin() {
     for seed in 0..50 {
         let mut guard = BlueIceStampGuard::new();
         let mut rng =
-            horizon_core::random::LegacyRandom::new(seed);
+            velors_core::random::LegacyRandom::new(seed);
         let home =
             blue_ice_stamp_report_in_chunk_overworld(
                 origin, 0, 0, &mut rng, &mut guard,
@@ -13103,7 +13103,7 @@ fn deferred_dedupe_replay_border_spill_protection_pin() {
         // merged hand-off below carries duplicates
         // only from the merge itself.
         let mut rng =
-            horizon_core::random::LegacyRandom::new(seed);
+            velors_core::random::LegacyRandom::new(seed);
         let replay =
             blue_ice_stamp_report_in_chunk_overworld(
                 origin, 0, 0, &mut rng, &mut guard,
@@ -13259,7 +13259,7 @@ fn deferred_dedupe_spill_protection_composition_seeds_pin() {
     for seed in -25..50 {
         let mut guard = BlueIceStampGuard::new();
         let mut rng =
-            horizon_core::random::LegacyRandom::new(seed);
+            velors_core::random::LegacyRandom::new(seed);
         let home =
             blue_ice_stamp_report_in_chunk_overworld(
                 origin, 0, 0, &mut rng, &mut guard,
@@ -13274,7 +13274,7 @@ fn deferred_dedupe_spill_protection_composition_seeds_pin() {
         // Home replay defers nothing new, so all
         // duplicates below come from the merge.
         let mut rng =
-            horizon_core::random::LegacyRandom::new(seed);
+            velors_core::random::LegacyRandom::new(seed);
         let replay =
             blue_ice_stamp_report_in_chunk_overworld(
                 origin, 0, 0, &mut rng, &mut guard,
@@ -13461,7 +13461,7 @@ fn spill_protection_shared_height_flip_composition_pin() {
     for seed in -25..50 {
         let mut guard = BlueIceStampGuard::new();
         let mut rng =
-            horizon_core::random::LegacyRandom::new(seed);
+            velors_core::random::LegacyRandom::new(seed);
         let home =
             blue_ice_stamp_report_in_chunk_overworld(
                 origin, 0, 0, &mut rng, &mut guard,
@@ -13750,7 +13750,7 @@ fn spill_merge_dedupe_cached_other_blue_protection_pin() {
     for seed in 0..50 {
         let mut guard = BlueIceStampGuard::new();
         let mut rng =
-            horizon_core::random::LegacyRandom::new(seed);
+            velors_core::random::LegacyRandom::new(seed);
         let home =
             blue_ice_stamp_report_in_chunk_overworld(
                 origin, 0, 0, &mut rng, &mut guard,
@@ -13773,7 +13773,7 @@ fn spill_merge_dedupe_cached_other_blue_protection_pin() {
         // merged duplicates below come only from
         // the merge itself.
         let mut rng =
-            horizon_core::random::LegacyRandom::new(seed);
+            velors_core::random::LegacyRandom::new(seed);
         let replay =
             blue_ice_stamp_report_in_chunk_overworld(
                 origin, 0, 0, &mut rng, &mut guard,
@@ -14009,7 +14009,7 @@ fn partition_dedupe_protected_origin_all_delivery_orders_exact_pin() {
         let mut guard = BlueIceStampGuard::new();
         claim_cap(&mut guard);
         let mut rng =
-            horizon_core::random::LegacyRandom::new(seed);
+            velors_core::random::LegacyRandom::new(seed);
         let reference =
             blue_ice_stamp_report_overworld(
                 origin, &mut rng, &mut guard, base);
@@ -14027,7 +14027,7 @@ fn partition_dedupe_protected_origin_all_delivery_orders_exact_pin() {
         for &(cx, cz) in &chunks {
             let mut guard = BlueIceStampGuard::new();
             claim_cap(&mut guard);
-            let mut rng = horizon_core::random::
+            let mut rng = velors_core::random::
                 LegacyRandom::new(seed);
             let report =
                 blue_ice_stamp_report_in_chunk_overworld(
@@ -14091,7 +14091,7 @@ fn partition_dedupe_protected_origin_all_delivery_orders_exact_pin() {
                         {
                             let (cx, cz) = chunks[idx];
                             let mut rng =
-                                horizon_core::random::
+                                velors_core::random::
                                     LegacyRandom::new(
                                         seed);
                             let report =
@@ -14186,7 +14186,7 @@ fn partition_dedupe_protected_origin_all_delivery_orders_exact_pin() {
                         {
                             let (cx, cz) = chunks[idx];
                             let mut rng =
-                                horizon_core::random::
+                                velors_core::random::
                                     LegacyRandom::new(
                                         seed);
                             let report =
@@ -14247,9 +14247,9 @@ fn partition_dedupe_protected_origin_all_delivery_orders_exact_pin() {
 #[cfg(all(test, feature = "g1-tests"))]
 mod tests {
     use super::*;
-    use horizon_core::random::RandomSource;
+    use velors_core::random::RandomSource;
 
-    /// Total distinct positions Horizon wrote.
+    /// Total distinct positions Velors wrote.
     fn written_len(report: &BlueIceStampReport) -> usize {
         report.counts().attempted_cells()
     }
@@ -14289,7 +14289,7 @@ mod tests {
         for seed in 0..50 {
             let mut guard = BlueIceStampGuard::new();
             let mut rng =
-                horizon_core::random::LegacyRandom::new(seed);
+                velors_core::random::LegacyRandom::new(seed);
             let report =
                 blue_ice_stamp_report_in_chunk_overworld(
                     origin, 0, 0, &mut rng, &mut guard,
@@ -14349,7 +14349,7 @@ mod tests {
         for seed in 0..50 {
             let mut guard = BlueIceStampGuard::new();
             let mut rng =
-                horizon_core::random::LegacyRandom::new(seed);
+                velors_core::random::LegacyRandom::new(seed);
             let report =
                 blue_ice_stamp_report_in_chunk_overworld(
                     origin, 0, 0, &mut rng, &mut guard,
@@ -14396,7 +14396,7 @@ mod tests {
         for seed in 0..20 {
             let mut guard = BlueIceStampGuard::new();
             let mut rng =
-                horizon_core::random::LegacyRandom::new(seed);
+                velors_core::random::LegacyRandom::new(seed);
             let report =
                 blue_ice_stamp_report_in_chunk_overworld(
                     origin, 0, 0, &mut rng, &mut guard, base);
@@ -14415,7 +14415,7 @@ mod tests {
             // attempt, and the partition drew no RNG.
             let mut raw_guard = BlueIceStampGuard::new();
             let mut raw_rng =
-                horizon_core::random::LegacyRandom::new(seed);
+                velors_core::random::LegacyRandom::new(seed);
             let raw = blue_ice_stamp_report_overworld(
                 origin, &mut raw_rng, &mut raw_guard, base);
             let mut raw_cells = raw.cells.clone();
@@ -14442,7 +14442,7 @@ mod tests {
         for seed in 0..50 {
             let mut guard = BlueIceStampGuard::new();
             let mut rng =
-                horizon_core::random::LegacyRandom::new(seed);
+                velors_core::random::LegacyRandom::new(seed);
             let report =
                 blue_ice_stamp_report_in_chunk_overworld(
                     origin, -1, -1, &mut rng, &mut guard,
@@ -14489,12 +14489,12 @@ mod tests {
     #[test]
     fn seeded_origin_grows_blue_ice_blob() {
         let mut rng =
-            horizon_core::random::LegacyRandom::new(42);
+            velors_core::random::LegacyRandom::new(42);
         let out = blue_ice_cells(
             [0, 62, 0], crate::features::SEA_LEVEL,
             &mut rng, seeded_ocean);
         assert!(out.placed, "{out:?}");
-        // Origin is Horizon's first write; growth adds
+        // Origin is Velors's first write; growth adds
         // more, all inside the vendored reach (dx/dz
         // within +-2, dy within -5..=4 of the origin).
         assert_eq!(out.cells[0], [0, 62, 0]);
@@ -14506,7 +14506,7 @@ mod tests {
         }
         // Deterministic on the caller's stream.
         let mut rng =
-            horizon_core::random::LegacyRandom::new(42);
+            velors_core::random::LegacyRandom::new(42);
         let again = blue_ice_cells(
             [0, 62, 0], crate::features::SEA_LEVEL,
             &mut rng, seeded_ocean);
@@ -14525,7 +14525,7 @@ mod tests {
         // in a neighbour probe) would pass them while
         // corrupting blobs in distant chunks.
         let mut base_rng =
-            horizon_core::random::LegacyRandom::new(42);
+            velors_core::random::LegacyRandom::new(42);
         let base = blue_ice_cells(
             [0, 62, 0], crate::features::SEA_LEVEL,
             &mut base_rng, seeded_ocean);
@@ -14535,7 +14535,7 @@ mod tests {
         for origin in [[1000, 62, -1000],
                        [-100_000, 62, 100_000]] {
             let mut rng =
-                horizon_core::random::LegacyRandom::new(42);
+                velors_core::random::LegacyRandom::new(42);
             let out = blue_ice_cells(
                 origin, crate::features::SEA_LEVEL,
                 &mut rng,
@@ -14559,13 +14559,13 @@ mod tests {
         // Gate is origin y <= sea_level - 1 (62), checked
         // before any draw.
         let mut rng =
-            horizon_core::random::LegacyRandom::new(7);
+            velors_core::random::LegacyRandom::new(7);
         let out = blue_ice_cells(
             [0, 63, 0], crate::features::SEA_LEVEL,
             &mut rng, seeded_ocean);
         assert!(!out.placed && out.cells.is_empty());
         let mut expect =
-            horizon_core::random::LegacyRandom::new(7);
+            velors_core::random::LegacyRandom::new(7);
         assert_eq!(rng.next_long(), expect.next_long());
     }
 
@@ -14599,7 +14599,7 @@ mod tests {
                 }
             };
             let mut rng =
-                horizon_core::random::LegacyRandom::new(42);
+                velors_core::random::LegacyRandom::new(42);
             let at_cap = blue_ice_cells(
                 [0, cap, 0], sea_level, &mut rng, ocean);
             assert!(at_cap.placed,
@@ -14607,7 +14607,7 @@ mod tests {
             assert_eq!(at_cap.cells[0], [0, cap, 0]);
             for above in [cap + 1, cap + 5] {
                 let mut rng =
-                    horizon_core::random::LegacyRandom::new(7);
+                    velors_core::random::LegacyRandom::new(7);
                 let out = blue_ice_cells(
                     [0, above, 0], sea_level,
                     &mut rng, ocean);
@@ -14615,7 +14615,7 @@ mod tests {
                     "sea_level {sea_level} origin {above}: \
                      {out:?}");
                 let mut expect =
-                    horizon_core::random::LegacyRandom::new(7);
+                    velors_core::random::LegacyRandom::new(7);
                 assert_eq!(rng.next_long(),
                            expect.next_long());
             }
@@ -14628,18 +14628,18 @@ mod tests {
     /// `LegacyRandom` so the stream — and therefore
     /// the blob — is unchanged.
     struct CountingRandom {
-        inner: horizon_core::random::LegacyRandom,
+        inner: velors_core::random::LegacyRandom,
         bounds: Vec<i32>,
         values: Vec<i32>,
     }
 
     struct CountingPositional(
-        horizon_core::random::LegacyPositionalRandom,
+        velors_core::random::LegacyPositionalRandom,
     );
 
     impl CountingRandom {
         fn wrap(
-            inner: horizon_core::random::LegacyRandom,
+            inner: velors_core::random::LegacyRandom,
         ) -> Self {
             Self {
                 inner,
@@ -14649,13 +14649,13 @@ mod tests {
         }
     }
 
-    impl horizon_core::random::PositionalRandom
+    impl velors_core::random::PositionalRandom
         for CountingPositional
     {
         type Source = CountingRandom;
         fn at(
             &self,
-            position: horizon_core::position::BlockPos,
+            position: velors_core::position::BlockPos,
         ) -> CountingRandom {
             CountingRandom::wrap(self.0.at(position))
         }
@@ -14685,7 +14685,7 @@ mod tests {
         fn next_int_bound(
             &mut self,
             bound: i32,
-        ) -> Result<i32, horizon_core::random::InvalidBound>
+        ) -> Result<i32, velors_core::random::InvalidBound>
         {
             self.bounds.push(bound);
             let value = self.inner.next_int_bound(bound);
@@ -14720,7 +14720,7 @@ mod tests {
     #[test]
     fn growth_attempts_are_exactly_the_named_constant() {
         // Pin the density parameter to the vendored
-        // loop: the constant is Horizon's hardcoded
+        // loop: the constant is Velors's hardcoded
         // 200 (unproven vs BDS, see its doc), and a
         // placed attempt consumes exactly that many
         // growth attempts. Every attempt draws six
@@ -14731,7 +14731,7 @@ mod tests {
         // If the vendored 200 drifts, this fails.
         assert_eq!(BLUE_ICE_GROWTH_ATTEMPTS, 200);
         let mut rng = CountingRandom::wrap(
-            horizon_core::random::LegacyRandom::new(42));
+            velors_core::random::LegacyRandom::new(42));
         let out = blue_ice_cells(
             [0, 62, 0], crate::features::SEA_LEVEL,
             &mut rng, seeded_ocean);
@@ -14747,7 +14747,7 @@ mod tests {
             assert_eq!(attempt[4], attempt[5]);
         }
         // Exact stream, not just bound shapes: replay
-        // Horizon's draw formula on a fresh stream
+        // Velors's draw formula on a fresh stream
         // with the same seed. Radius is a function of
         // the dy VALUES (`3 + dy / 2` truncating
         // toward zero when dy < 2, else 3; dy in
@@ -14762,7 +14762,7 @@ mod tests {
         // extra consumption desyncs the streams even
         // if the recorded bounds still match.
         let mut expect_rng =
-            horizon_core::random::LegacyRandom::new(42);
+            velors_core::random::LegacyRandom::new(42);
         let mut expect_bounds = Vec::new();
         for _ in 0..BLUE_ICE_GROWTH_ATTEMPTS {
             expect_bounds.push(5);
@@ -14806,7 +14806,7 @@ mod tests {
         let mut radius_counts = [0usize; 3];
         for seed in 0..SEEDS {
             let mut rng = CountingRandom::wrap(
-                horizon_core::random::LegacyRandom::new(seed));
+                velors_core::random::LegacyRandom::new(seed));
             let out = blue_ice_cells(
                 [0, 62, 0], crate::features::SEA_LEVEL,
                 &mut rng, seeded_ocean);
@@ -14843,11 +14843,11 @@ mod tests {
     }
 
     #[test]
-    fn growth_candidate_distribution_is_horizontally_symmetric() {
+    fn growth_candidate_distribution_is_velorstally_symmetric() {
         // Symmetry of the growth LAW, candidate level:
         // dx and dz are each the difference of two
         // independent uniforms on 0..radius, so the
-        // horizontal candidate distribution is
+        // velorstal candidate distribution is
         // invariant under dx -> -dx, dz -> -dz and
         // dx <-> dz, with dx/dz independent given the
         // radius. (dy is deliberately NOT symmetric:
@@ -14891,7 +14891,7 @@ mod tests {
         let mut radius_totals = [0usize; 3];
         for seed in 0..SEEDS {
             let mut rng = CountingRandom::wrap(
-                horizon_core::random::LegacyRandom::new(seed));
+                velors_core::random::LegacyRandom::new(seed));
             let out = blue_ice_cells(
                 [0, 62, 0], crate::features::SEA_LEVEL,
                 &mut rng, seeded_ocean);
@@ -15131,7 +15131,7 @@ mod tests {
         let mut dy_joint = [[[0usize; 5]; 5]; 10];
         for seed in 0..SEEDS {
             let mut rng = CountingRandom::wrap(
-                horizon_core::random::LegacyRandom::new(seed));
+                velors_core::random::LegacyRandom::new(seed));
             let out = blue_ice_cells(
                 [0, 62, 0], crate::features::SEA_LEVEL,
                 &mut rng, seeded_ocean);
@@ -15342,7 +15342,7 @@ mod tests {
         let mut dy_sum: i64 = 0;
         for seed in 0..SEEDS {
             let mut rng =
-                horizon_core::random::LegacyRandom::new(seed);
+                velors_core::random::LegacyRandom::new(seed);
             let out = blue_ice_cells(
                 [0, 62, 0], crate::features::SEA_LEVEL,
                 &mut rng, seeded_ocean);
@@ -15458,7 +15458,7 @@ mod tests {
                 (BlueIceBlock::Other, false),
             ] {
                 let mut rng = CountingRandom::wrap(
-                    horizon_core::random::LegacyRandom::new(
+                    velors_core::random::LegacyRandom::new(
                         seed));
                 let out = blue_ice_cells(
                     [0, 62, 0], crate::features::SEA_LEVEL,
@@ -15537,14 +15537,14 @@ mod tests {
 
     #[test]
     fn growth_distribution_invariant_under_symmetric_already_blue_terrain() {
-        // Already-blue terrain x horizontal symmetry,
+        // Already-blue terrain x velorstal symmetry,
         // written-cell level. The candidate symmetry
         // pin measures draws under `seeded_ocean` (no
         // blue terrain, east-biased seeding neighbour)
         // and the already-blue invariance pin swaps a
         // single west cell; neither pins what lands
         // when already-blue terrain itself is
-        // horizontally symmetric and feeds growth
+        // velorstally symmetric and feeds growth
         // adjacency on every side. Here the ring at
         // y=62 -- cardinal (+-2, 0)/(0, +-2) plus
         // corners (+-2, +-2) -- and the packed seeding
@@ -15575,7 +15575,7 @@ mod tests {
         // ring that silently stopped feeding adjacency
         // fails too. Fixed seeds; the mirror tolerance
         // is a share of total written growth (a dropped
-        // horizontal probe moves a mirror share past
+        // velorstal probe moves a mirror share past
         // 0.017 in simulation, the symmetric law stays
         // under 0.0023).
         const SEEDS: i64 = 256;
@@ -15609,7 +15609,7 @@ mod tests {
                 (BlueIceBlock::Air, false, true),
             ] {
                 let mut rng = CountingRandom::wrap(
-                    horizon_core::random::LegacyRandom::new(
+                    velors_core::random::LegacyRandom::new(
                         seed));
                 let out = blue_ice_cells(
                     [0, 62, 0], crate::features::SEA_LEVEL,
@@ -15748,7 +15748,7 @@ mod tests {
                 "extra cells {extra_cells}");
         assert!(growth_total > SEEDS as usize * 32,
                 "growth total {growth_total}");
-        // Horizontal symmetry of what landed: flip-x,
+        // Velorstal symmetry of what landed: flip-x,
         // flip-z and axis swap leave every (dx, dz)
         // share unchanged within tolerance.
         let share = |count: usize| {
@@ -15777,12 +15777,12 @@ mod tests {
         // Written symmetry stratified by dy row. The
         // symmetric already-blue pin above sums dy
         // away, and the per-dy candidate pin measures
-        // draws, not what lands: a horizontal
+        // draws, not what lands: a velorstal
         // adjacency asymmetry confined to some dy
         // rows (a west probe dropped only below the
         // origin, say) could cancel against other
         // rows in the pooled joint while no single
-        // row is symmetric. Same horizontally
+        // row is symmetric. Same velorstally
         // symmetric blue-ring terrain as that pin
         // (ring invariant under dx -> -dx, dz -> -dz
         // and dx <-> dz; packed seeding neighbours
@@ -15811,7 +15811,7 @@ mod tests {
         let mut row_totals = [0usize; 10];
         for seed in 0..SEEDS {
             let mut rng =
-                horizon_core::random::LegacyRandom::new(
+                velors_core::random::LegacyRandom::new(
                     seed);
             let out = blue_ice_cells(
                 [0, 62, 0], crate::features::SEA_LEVEL,
@@ -15911,7 +15911,7 @@ mod tests {
         // Packed neighbour present, but neither the
         // origin nor the cell below it is water.
         let mut rng =
-            horizon_core::random::LegacyRandom::new(7);
+            velors_core::random::LegacyRandom::new(7);
         let out = blue_ice_cells(
             [0, 62, 0], crate::features::SEA_LEVEL,
             &mut rng,
@@ -15924,7 +15924,7 @@ mod tests {
             });
         assert!(!out.placed && out.cells.is_empty());
         let mut expect =
-            horizon_core::random::LegacyRandom::new(7);
+            velors_core::random::LegacyRandom::new(7);
         assert_eq!(rng.next_long(), expect.next_long());
     }
 
@@ -15932,9 +15932,9 @@ mod tests {
     fn packed_below_origin_does_not_seed() {
         // Water at the origin passes the water gate, but
         // the only packed ice is directly below, and
-        // Horizon skips Direction::Down when seeding.
+        // Velors skips Direction::Down when seeding.
         let mut rng =
-            horizon_core::random::LegacyRandom::new(7);
+            velors_core::random::LegacyRandom::new(7);
         let out = blue_ice_cells(
             [0, 62, 0], crate::features::SEA_LEVEL,
             &mut rng,
@@ -15949,7 +15949,7 @@ mod tests {
             });
         assert!(!out.placed && out.cells.is_empty());
         let mut expect =
-            horizon_core::random::LegacyRandom::new(7);
+            velors_core::random::LegacyRandom::new(7);
         assert_eq!(rng.next_long(), expect.next_long());
     }
 
@@ -15993,7 +15993,7 @@ mod tests {
                     *checked && mask & (1 << i) != 0
                 });
             let mut rng =
-                horizon_core::random::LegacyRandom::new(7);
+                velors_core::random::LegacyRandom::new(7);
             let out = blue_ice_cells(
                 [0, 62, 0], crate::features::SEA_LEVEL,
                 &mut rng,
@@ -16009,7 +16009,7 @@ mod tests {
             assert_eq!(out.placed, expect_placed,
                        "packed at {names:?}: {out:?}");
             if expect_placed {
-                // Origin is Horizon's first write.
+                // Origin is Velors's first write.
                 assert_eq!(out.cells.first(),
                            Some(&[0, 62, 0]),
                            "packed at {names:?}: {out:?}");
@@ -16018,7 +16018,7 @@ mod tests {
                         "packed at {names:?}: {out:?}");
                 // A gate rejection draws no RNG.
                 let mut expect =
-                    horizon_core::random::LegacyRandom::new(7);
+                    velors_core::random::LegacyRandom::new(7);
                 assert_eq!(rng.next_long(),
                            expect.next_long(),
                            "packed at {names:?} drew RNG");
@@ -16038,7 +16038,7 @@ mod tests {
             [0, 62, 1], [-1, 62, 0], [1, 62, 0],
         ];
         let mut rng =
-            horizon_core::random::LegacyRandom::new(7);
+            velors_core::random::LegacyRandom::new(7);
         let out = blue_ice_cells(
             [0, 62, 0], crate::features::SEA_LEVEL,
             &mut rng,
@@ -16061,7 +16061,7 @@ mod tests {
         assert!(!out.placed && out.cells.is_empty(),
                 "{out:?}");
         let mut expect =
-            horizon_core::random::LegacyRandom::new(7);
+            velors_core::random::LegacyRandom::new(7);
         assert_eq!(rng.next_long(), expect.next_long());
         // And only packed ice counts: every other
         // classification in ALL five checked directions
@@ -16079,7 +16079,7 @@ mod tests {
             BlueIceBlock::Other,
         ] {
             let mut rng =
-                horizon_core::random::LegacyRandom::new(7);
+                velors_core::random::LegacyRandom::new(7);
             let out = blue_ice_cells(
                 [0, 62, 0], crate::features::SEA_LEVEL,
                 &mut rng,
@@ -16097,7 +16097,7 @@ mod tests {
             assert!(!out.placed && out.cells.is_empty(),
                     "{block:?} seeded: {out:?}");
             let mut expect =
-                horizon_core::random::LegacyRandom::new(7);
+                velors_core::random::LegacyRandom::new(7);
             assert_eq!(rng.next_long(),
                        expect.next_long(),
                        "{block:?} rejection drew RNG");
@@ -16116,7 +16116,7 @@ mod tests {
         // from any checked neighbour (singly or all
         // together, down included), through either
         // gate (`blue_ice_origin_seeded` scan gate or
-        // Horizon's own gate in `blue_ice_cells`), and
+        // Velors's own gate in `blue_ice_cells`), and
         // the rejection draws no RNG. Only a real
         // packed-ice neighbour seeds, from each
         // checked direction singly (control); packed
@@ -16165,14 +16165,14 @@ mod tests {
                 assert!(!blue_ice_origin_seeded(
                             [0, 62, 0], site),
                         "{name:?} at {solo:?} seeded scan");
-                let mut rng = horizon_core::random::
+                let mut rng = velors_core::random::
                     LegacyRandom::new(7);
                 let out = blue_ice_cells(
                     [0, 62, 0], crate::features::SEA_LEVEL,
                     &mut rng, site);
                 assert!(!out.placed && out.cells.is_empty(),
                         "{name:?} at {solo:?}: {out:?}");
-                let mut expect = horizon_core::random::
+                let mut expect = velors_core::random::
                     LegacyRandom::new(7);
                 assert_eq!(rng.next_long(),
                            expect.next_long(),
@@ -16207,7 +16207,7 @@ mod tests {
             assert_eq!(
                 blue_ice_origin_seeded([0, 62, 0], site),
                 expect, "packed at {solo:?} scan gate");
-            let mut rng = horizon_core::random::
+            let mut rng = velors_core::random::
                 LegacyRandom::new(7);
             let out = blue_ice_cells(
                 [0, 62, 0], crate::features::SEA_LEVEL,
@@ -16221,7 +16221,7 @@ mod tests {
             } else {
                 assert!(out.cells.is_empty(),
                         "packed at {solo:?}: {out:?}");
-                let mut expect_rng = horizon_core::
+                let mut expect_rng = velors_core::
                     random::LegacyRandom::new(7);
                 assert_eq!(rng.next_long(),
                            expect_rng.next_long(),
@@ -16234,10 +16234,10 @@ mod tests {
     fn water_below_overwrites_non_water_origin() {
         // Vendored gate is water at origin OR below; the
         // origin write is then unconditional, so a stone
-        // origin over water becomes blue ice. Horizon
+        // origin over water becomes blue ice. Velors
         // fidelity, pinned deliberately.
         let mut rng =
-            horizon_core::random::LegacyRandom::new(42);
+            velors_core::random::LegacyRandom::new(42);
         let out = blue_ice_cells(
             [0, 62, 0], crate::features::SEA_LEVEL,
             &mut rng,
@@ -16285,7 +16285,7 @@ mod tests {
         for (label, seed_packed, blue, target) in rows {
             let mut wrote = false;
             for seed in 0..50 {
-                let mut rng = horizon_core::random::
+                let mut rng = velors_core::random::
                     LegacyRandom::new(seed);
                 let out = blue_ice_cells(
                     [0, 62, 0], crate::features::SEA_LEVEL,
@@ -16302,9 +16302,9 @@ mod tests {
                     });
                 assert!(out.placed, "{label}: {out:?}");
                 // The packed seeding neighbour itself
-                // may also convert: vendored Horizon's
+                // may also convert: vendored Velors's
                 // replaceable set includes packed_ice
-                // (`crates/horizon-world/src/worldgen/
+                // (`crates/velors-world/src/worldgen/
                 // blue_ice.rs`, `BlueIceFeature::new`)
                 // and it touches the origin's blue
                 // ice. The pre-existing blue cell is
@@ -16327,7 +16327,7 @@ mod tests {
         // so it must never be written.
         for seed in 0..50 {
             let mut rng =
-                horizon_core::random::LegacyRandom::new(seed);
+                velors_core::random::LegacyRandom::new(seed);
             let out = blue_ice_cells(
                 [0, 62, 0], crate::features::SEA_LEVEL,
                 &mut rng,
@@ -16390,14 +16390,14 @@ mod tests {
         // Stone everywhere except the water origin and
         // its packed neighbour: no Other cell is ever
         // replaced. The packed neighbour itself DOES
-        // convert — vendored Horizon's replaceable set
-        // includes packed_ice (`crates/horizon-world/
+        // convert — vendored Velors's replaceable set
+        // includes packed_ice (`crates/velors-world/
         // src/worldgen/blue_ice.rs`,
         // `BlueIceFeature::new`) and it touches the
         // origin's blue ice; seed 42 draws it exactly
         // once as the second write.
         let mut rng =
-            horizon_core::random::LegacyRandom::new(42);
+            velors_core::random::LegacyRandom::new(42);
         let out = blue_ice_cells(
             [0, 62, 0], crate::features::SEA_LEVEL,
             &mut rng,
@@ -16412,7 +16412,7 @@ mod tests {
 
     #[test]
     fn growth_replaceable_set_is_exactly_air_water_ice_packed() {
-        // Horizon's replaceable set is air + water +
+        // Velors's replaceable set is air + water +
         // packed_ice + ice (vendored `BlueIceFeature::
         // new`); blue ice itself and Other are not.
         // `growth_never_replaces_other_blocks` pins
@@ -16432,7 +16432,7 @@ mod tests {
         ] {
             let mut wrote = false;
             for seed in 0..100 {
-                let mut rng = horizon_core::random::
+                let mut rng = velors_core::random::
                     LegacyRandom::new(seed);
                 let out = blue_ice_cells(
                     [0, 62, 0], crate::features::SEA_LEVEL,
@@ -16493,7 +16493,7 @@ mod tests {
         // and water-adjacent Java blocks that are not
         // the `minecraft:water` block itself (bubble
         // column, kelp, seagrass) are neither the
-        // water gate nor replaceable in Horizon's
+        // water gate nor replaceable in Velors's
         // predicate sets — `Other`, never `Water`.
         for name in ["snow", "minecraft:snow_layer",
                      "bubble_column", "kelp", "seagrass",
@@ -16599,7 +16599,7 @@ mod tests {
             Some(BlueIceBlock::PackedIce));
         assert_eq!(guard.block_at(9, 62, 9), None);
         let mut rng =
-            horizon_core::random::LegacyRandom::new(42);
+            velors_core::random::LegacyRandom::new(42);
         let report = blue_ice_stamp_report_overworld(
             [0, 62, 0], &mut rng, &mut guard, open_water);
         let report_next = rng.next_long();
@@ -16612,7 +16612,7 @@ mod tests {
         // Nothing was pre-blue, claimed-Other or out
         // of bounds, so every suppression bucket is
         // empty and the stamp bucket is exactly
-        // Horizon's raw final cells on the same seed
+        // Velors's raw final cells on the same seed
         // with the overlay replicated by hand — the
         // guard neither drops nor invents a cell,
         // consumes no extra RNG, and claims every
@@ -16623,7 +16623,7 @@ mod tests {
         assert!(report.clipped.is_empty(), "{report:?}");
         assert!(report.deferred.is_empty(), "{report:?}");
         let mut rng =
-            horizon_core::random::LegacyRandom::new(42);
+            velors_core::random::LegacyRandom::new(42);
         let raw = blue_ice_cells(
             [0, 62, 0], crate::features::SEA_LEVEL,
             &mut rng, |x, y, z| {
@@ -16641,16 +16641,16 @@ mod tests {
         assert_eq!(guard.stamped_blue_len(),
                    report.cells.len());
         // Without the claim the same attempt is
-        // rejected by Horizon's seeding gate and
+        // rejected by Velors's seeding gate and
         // draws no RNG.
         let mut rng =
-            horizon_core::random::LegacyRandom::new(42);
+            velors_core::random::LegacyRandom::new(42);
         let out = blue_ice_cells(
             [0, 62, 0], crate::features::SEA_LEVEL,
             &mut rng, open_water);
         assert!(!out.placed && out.cells.is_empty());
         let mut expect =
-            horizon_core::random::LegacyRandom::new(42);
+            velors_core::random::LegacyRandom::new(42);
         assert_eq!(rng.next_long(), expect.next_long());
     }
 
@@ -16664,13 +16664,13 @@ mod tests {
             &[([1, 62, 0], "minecraft:packed_ice")],
         ));
         let mut rng =
-            horizon_core::random::LegacyRandom::new(42);
+            velors_core::random::LegacyRandom::new(42);
         let first = blue_ice_stamp_report_overworld(
             [0, 62, 0], &mut rng, &mut guard, open_water).cells;
         assert!(!first.is_empty());
         let claimed_after_first = guard.stamped_blue_len();
         let mut rng =
-            horizon_core::random::LegacyRandom::new(42);
+            velors_core::random::LegacyRandom::new(42);
         let second = blue_ice_stamp_report_overworld(
             [0, 62, 0], &mut rng, &mut guard, open_water).cells;
         assert!(second.is_empty(), "{second:?}");
@@ -16703,11 +16703,11 @@ mod tests {
         ]));
         assert!(guard.is_stamped_blue([0, 62, 0]));
         let mut rng =
-            horizon_core::random::LegacyRandom::new(42);
+            velors_core::random::LegacyRandom::new(42);
         let report = blue_ice_stamp_report_overworld(
             [0, 62, 0], &mut rng, &mut guard, open_water);
         // Non-vacuous: the packed neighbour seeds a
-        // placed blob, and Horizon's unconditional
+        // placed blob, and Velors's unconditional
         // origin write lands in `already_blue` exactly
         // once — not silently dropped, not in any
         // other bucket, and never re-emitted as fresh.
@@ -16763,7 +16763,7 @@ mod tests {
                 ([17, 62, 8], "minecraft:packed_ice"),
             ]), 2);
             let mut rng =
-                horizon_core::random::LegacyRandom::new(seed);
+                velors_core::random::LegacyRandom::new(seed);
             let report =
                 blue_ice_stamp_report_in_chunk_overworld(
                     origin, 0, 0, &mut rng, &mut guard,
@@ -16807,7 +16807,7 @@ mod tests {
         // it never stamped.
         let mut guard = BlueIceStampGuard::new();
         let mut rng =
-            horizon_core::random::LegacyRandom::new(42);
+            velors_core::random::LegacyRandom::new(42);
         let report =
             blue_ice_stamp_report_in_chunk_overworld(
                 origin, 0, 0, &mut rng, &mut guard,
@@ -16858,7 +16858,7 @@ mod tests {
             ([1, 62, 0], "minecraft:packed_ice"),
         ]);
         let mut rng =
-            horizon_core::random::LegacyRandom::new(42);
+            velors_core::random::LegacyRandom::new(42);
         let report = blue_ice_stamp_report_overworld(
             [0, 62, 0], &mut rng, &mut guard, base_snow);
         assert!(report.placed, "{report:?}");
@@ -16883,7 +16883,7 @@ mod tests {
             ([1, 62, 0], "minecraft:packed_ice"),
         ]);
         let mut rng =
-            horizon_core::random::LegacyRandom::new(42);
+            velors_core::random::LegacyRandom::new(42);
         let report = blue_ice_stamp_report_overworld(
             [0, 62, 0], &mut rng, &mut guard, base_blue);
         assert!(report.placed, "{report:?}");
@@ -16901,7 +16901,7 @@ mod tests {
     #[test]
     fn iceberg_snow_cap_at_origin_is_protected() {
         // Origin sits on the claimed iceberg snow cap
-        // with water below: Horizon writes the origin
+        // with water below: Velors writes the origin
         // unconditionally over `Other` when placed,
         // but the guard withholds that write as
         // `protected` -- growth cannot overwrite the
@@ -16920,7 +16920,7 @@ mod tests {
             guard.block_at(2, 62, 0),
             Some(BlueIceBlock::Other));
         let mut rng =
-            horizon_core::random::LegacyRandom::new(42);
+            velors_core::random::LegacyRandom::new(42);
         let report = blue_ice_stamp_report_overworld(
             [0, 62, 0], &mut rng, &mut guard, open_water);
         assert!(report.placed, "{report:?}");
@@ -16936,7 +16936,7 @@ mod tests {
         // exactly once, as `protected` only; with no
         // pre-existing blue, `already_blue`/`clipped`
         // stay empty, and the non-origin snow layer
-        // Horizon never writes (`Other` is not
+        // Velors never writes (`Other` is not
         // replaceable) is in NO bucket and survives
         // in the ledger, not silently stamped/claimed.
         assert_eq!(
@@ -16953,7 +16953,7 @@ mod tests {
                    Some(BlueIceBlock::Other));
         // Every stamped cell is claimed, buckets are
         // sorted/deduped, and stamp + protected
-        // reassemble to exactly Horizon's raw final
+        // reassemble to exactly Velors's raw final
         // cells on the same seed with guard-first
         // terrain replicated — nothing dropped or
         // invented, only the origin write withheld.
@@ -16964,7 +16964,7 @@ mod tests {
         sorted.dedup();
         assert_eq!(report.cells, sorted);
         let mut rng =
-            horizon_core::random::LegacyRandom::new(42);
+            velors_core::random::LegacyRandom::new(42);
         let raw = blue_ice_cells(
             [0, 62, 0], crate::features::SEA_LEVEL,
             &mut rng, |x, y, z| match (x, y, z) {
@@ -16989,7 +16989,7 @@ mod tests {
         // (`claim_stamped_cells` by name): snow at the
         // origin AND snow at a non-origin neighbour in
         // the same guarded attempt. The guard prevents
-        // Horizon's unconditional origin write eating
+        // Velors's unconditional origin write eating
         // the origin snow cap — no `pos == origin`
         // exemption, so the origin partitions into
         // `protected`, never stamped or claimed blue.
@@ -17004,7 +17004,7 @@ mod tests {
             ([2, 62, 0], "minecraft:snow"),
         ]);
         let mut rng =
-            horizon_core::random::LegacyRandom::new(42);
+            velors_core::random::LegacyRandom::new(42);
         let report = blue_ice_stamp_report_overworld(
             [0, 62, 0], &mut rng, &mut guard, open_water);
         assert!(report.placed, "{report:?}");
@@ -17141,7 +17141,7 @@ mod tests {
                     ([ox + 1, 62, oz],
                      "minecraft:packed_ice"),
                 ]);
-                let mut rng = horizon_core::random::
+                let mut rng = velors_core::random::
                     LegacyRandom::new(42);
                 let report =
                     blue_ice_stamp_report_overworld(
@@ -17187,7 +17187,7 @@ mod tests {
             ([1, 62, 0], "minecraft:packed_ice"),
         ]);
         let mut rng =
-            horizon_core::random::LegacyRandom::new(42);
+            velors_core::random::LegacyRandom::new(42);
         let report = blue_ice_stamp_report_overworld(
             [0, 62, 0], &mut rng, &mut guard, open_water);
         assert!(report.placed, "{report:?}");
@@ -17203,7 +17203,7 @@ mod tests {
         assert_eq!(guard.block_at(0, 62, 0),
             Some(BlueIceBlock::Other));
         let mut rng =
-            horizon_core::random::LegacyRandom::new(42);
+            velors_core::random::LegacyRandom::new(42);
         let repeat = blue_ice_stamp_report_overworld(
             [0, 62, 0], &mut rng, &mut guard, open_water);
         assert_eq!(repeat.protected, vec![[0, 62, 0]],
@@ -17216,7 +17216,7 @@ mod tests {
         // protection, and no guard claim invented.
         let mut guard = BlueIceStampGuard::new();
         let mut rng =
-            horizon_core::random::LegacyRandom::new(42);
+            velors_core::random::LegacyRandom::new(42);
         let report = blue_ice_stamp_report_overworld(
             [0, 62, 0], &mut rng, &mut guard,
             |x, y, z| match (x, y, z) {
@@ -17241,7 +17241,7 @@ mod tests {
             ([17, 62, 8], "minecraft:packed_ice"),
         ]);
         let mut rng =
-            horizon_core::random::LegacyRandom::new(42);
+            velors_core::random::LegacyRandom::new(42);
         let report =
             blue_ice_stamp_report_in_chunk_overworld(
                 origin, 0, 0, &mut rng, &mut guard,
@@ -17270,7 +17270,7 @@ mod tests {
                 ]);
             }
             let mut rng =
-                horizon_core::random::LegacyRandom::new(42);
+                velors_core::random::LegacyRandom::new(42);
             let report = blue_ice_stamp_report_overworld(
                 [0, 62, 0], &mut rng, &mut guard,
                 |x, y, z| match (x, y, z) {
@@ -17317,7 +17317,7 @@ mod tests {
                 (origin, "minecraft:snow"),
                 ([14, 62, 15], "minecraft:packed_ice"),
             ]);
-            let mut rng = horizon_core::random::
+            let mut rng = velors_core::random::
                 LegacyRandom::new(seed);
             let home =
                 blue_ice_stamp_report_in_chunk_overworld(
@@ -17356,7 +17356,7 @@ mod tests {
             // Home replay: cap protected again (not
             // already-blue, not exempt), spill
             // re-clips for audit but defers nothing.
-            let mut rng = horizon_core::random::
+            let mut rng = velors_core::random::
                 LegacyRandom::new(seed);
             let replay =
                 blue_ice_stamp_report_in_chunk_overworld(
@@ -17376,7 +17376,7 @@ mod tests {
             // cross-border there, yet still protected
             // only -- never clipped/deferred/fresh --
             // and no home spill is handed off twice.
-            let mut rng = horizon_core::random::
+            let mut rng = velors_core::random::
                 LegacyRandom::new(seed);
             let east =
                 blue_ice_stamp_report_in_chunk_overworld(
@@ -17407,7 +17407,7 @@ mod tests {
             let mut handed_off = home.deferred.clone();
             handed_off.extend(east.deferred.iter().copied());
             for (cx, cz) in [(0, 1), (1, 1)] {
-                let mut rng = horizon_core::random::
+                let mut rng = velors_core::random::
                     LegacyRandom::new(seed);
                 let report =
                     blue_ice_stamp_report_in_chunk_overworld(
@@ -17453,7 +17453,7 @@ mod tests {
             ([14, 63, 15], "minecraft:packed_ice"),
         ]);
         let mut rng =
-            horizon_core::random::LegacyRandom::new(42);
+            velors_core::random::LegacyRandom::new(42);
         let report =
             blue_ice_stamp_report_in_chunk_overworld(
                 above, 0, 0, &mut rng, &mut guard,
@@ -17499,7 +17499,7 @@ mod tests {
             ]);
             let mut handed_off: Vec<[i32; 3]> = Vec::new();
             for (cx, cz) in [(0, 1), (1, 1), (1, 0), (0, 0)] {
-                let mut rng = horizon_core::random::
+                let mut rng = velors_core::random::
                     LegacyRandom::new(seed);
                 let report =
                     blue_ice_stamp_report_in_chunk_overworld(
@@ -17549,7 +17549,7 @@ mod tests {
             // Every chunk has now replayed: a further
             // home replay withholds the cap again and
             // stamps / defers nothing new.
-            let mut rng = horizon_core::random::
+            let mut rng = velors_core::random::
                 LegacyRandom::new(seed);
             let replay =
                 blue_ice_stamp_report_in_chunk_overworld(
@@ -17585,7 +17585,7 @@ mod tests {
         for seed in 0..50 {
             let mut guard = BlueIceStampGuard::new();
             for (cx, cz) in [(0, 1), (1, 1), (0, 0)] {
-                let mut rng = horizon_core::random::
+                let mut rng = velors_core::random::
                     LegacyRandom::new(seed);
                 let report =
                     blue_ice_stamp_report_in_chunk_overworld(
@@ -17655,7 +17655,7 @@ mod tests {
             for (cx, cz) in
                 [(-1, 0), (0, 0), (0, -1), (-1, -1)]
             {
-                let mut rng = horizon_core::random::
+                let mut rng = velors_core::random::
                     LegacyRandom::new(seed);
                 let report =
                     blue_ice_stamp_report_in_chunk_overworld(
@@ -17712,7 +17712,7 @@ mod tests {
             // All four chunks replayed: a further
             // home replay withholds the cap again and
             // stamps / defers nothing new.
-            let mut rng = horizon_core::random::
+            let mut rng = velors_core::random::
                 LegacyRandom::new(seed);
             let replay =
                 blue_ice_stamp_report_in_chunk_overworld(
@@ -17742,7 +17742,7 @@ mod tests {
         // all, the snow cap (`Other`) at the origin
         // lives only in the base terrain, packed-ice
         // seeding neighbour beside it, water below.
-        // The guard withholds Horizon's unconditional
+        // The guard withholds Velors's unconditional
         // origin write as `protected`: the cap is not
         // stamped and no claim is invented for it.
         // Non-origin `Other` protection is pinned by
@@ -17758,7 +17758,7 @@ mod tests {
         };
         let mut guard = BlueIceStampGuard::new();
         let mut rng =
-            horizon_core::random::LegacyRandom::new(42);
+            velors_core::random::LegacyRandom::new(42);
         let report = blue_ice_stamp_report_overworld(
             [0, 62, 0], &mut rng, &mut guard, base);
         assert!(report.placed, "{report:?}");
@@ -17774,7 +17774,7 @@ mod tests {
         // claimed test above): origin withheld
         // exactly once as `protected`, the other
         // suppression buckets empty — the non-origin
-        // base `Other` is never written by Horizon
+        // base `Other` is never written by Velors
         // (not replaceable), so it is in NO bucket
         // and stays unclaimed; no `Other` cell stamps.
         assert_eq!(
@@ -17793,11 +17793,11 @@ mod tests {
         sorted.dedup();
         assert_eq!(report.cells, sorted);
         // Same seed, same base terrain: stamp +
-        // protected reassemble to exactly Horizon's
+        // protected reassemble to exactly Velors's
         // raw final cells — the partition dropped/
         // invented nothing, only withheld the origin.
         let mut rng =
-            horizon_core::random::LegacyRandom::new(42);
+            velors_core::random::LegacyRandom::new(42);
         let raw = blue_ice_cells(
             [0, 62, 0], crate::features::SEA_LEVEL,
             &mut rng, |x, y, z| match (x, y, z) {
@@ -17823,7 +17823,7 @@ mod tests {
     fn gate_rejected_attempt_leaves_origin_snow_cap_intact() {
         // Snow-cap protection, rejection side: the
         // protected partition applies only when
-        // Horizon PLACES. A claimed snow cap at the
+        // Velors PLACES. A claimed snow cap at the
         // origin whose attempt is gate-rejected -- no
         // packed-ice seeding neighbour (snow beside
         // it does not seed), or no water at/below
@@ -17859,7 +17859,7 @@ mod tests {
             assert_eq!(
                 guard.claim_stamped_cells(claims), 3);
             let mut rng =
-                horizon_core::random::LegacyRandom::new(42);
+                velors_core::random::LegacyRandom::new(42);
             let report = blue_ice_stamp_report_overworld(
                 [0, 62, 0], &mut rng, &mut guard,
                 |x, y, z| if base_is_water {
@@ -17872,7 +17872,7 @@ mod tests {
                 "water={base_is_water}: {report:?}");
             assert_eq!(written_len(&report), 0);
             let mut expect =
-                horizon_core::random::LegacyRandom::new(42);
+                velors_core::random::LegacyRandom::new(42);
             assert_eq!(rng.next_long(), expect.next_long(),
                 "water={base_is_water}: rejection drew RNG");
             // Cap and snow layer intact in the
@@ -17892,7 +17892,7 @@ mod tests {
         // for a cap it never stamped.
         let mut guard = BlueIceStampGuard::new();
         let mut rng =
-            horizon_core::random::LegacyRandom::new(42);
+            velors_core::random::LegacyRandom::new(42);
         let report = blue_ice_stamp_report_overworld(
             [0, 62, 0], &mut rng, &mut guard,
             |x, y, z| match (x, y, z) {
@@ -17916,7 +17916,7 @@ mod tests {
             ([2, 62, 0], "minecraft:snow_layer"),
         ]);
         let mut rng =
-            horizon_core::random::LegacyRandom::new(42);
+            velors_core::random::LegacyRandom::new(42);
         let rejected = blue_ice_stamp_report_overworld(
             [0, 62, 0], &mut rng, &mut guard, open_water);
         assert_eq!(rejected,
@@ -17924,7 +17924,7 @@ mod tests {
         assert_eq!(guard.claim_stamped_cells(
             [([1, 62, 0], "minecraft:packed_ice")]), 1);
         let mut rng =
-            horizon_core::random::LegacyRandom::new(42);
+            velors_core::random::LegacyRandom::new(42);
         let report = blue_ice_stamp_report_overworld(
             [0, 62, 0], &mut rng, &mut guard, open_water);
         assert!(report.placed, "{report:?}");
@@ -18030,7 +18030,7 @@ mod tests {
         // And a gate-rejected guarded attempt reports
         // placed=false, distinct from full suppression.
         let mut rng =
-            horizon_core::random::LegacyRandom::new(42);
+            velors_core::random::LegacyRandom::new(42);
         let report = blue_ice_stamp_report_overworld(
             [0, 62, 0], &mut rng, &mut guard, open_water);
         assert!(!report.placed && report.cells.is_empty());
@@ -18231,7 +18231,7 @@ mod tests {
         // the attempt seeds from it, and the snow cap
         // above the origin is never emitted.
         let mut rng =
-            horizon_core::random::LegacyRandom::new(42);
+            velors_core::random::LegacyRandom::new(42);
         let report = blue_ice_stamp_report_overworld(
             [0, 62, 0], &mut rng, &mut guard, open_water);
         assert!(report.placed, "{report:?}");
@@ -18390,9 +18390,9 @@ mod tests {
     }
     #[test]
     fn in_chunk_report_protects_snow_cap_origin() {
-        // End to end on Horizon's blob: origin on an
+        // End to end on Velors's blob: origin on an
         // unclaimed snow cap (Other) over water, packed
-        // neighbour beside it. Horizon writes the
+        // neighbour beside it. Velors writes the
         // origin unconditionally, but the in-chunk
         // report withholds it as `protected` (no origin
         // exemption): growth stamps around the cap,
@@ -18408,7 +18408,7 @@ mod tests {
         };
         let mut guard = BlueIceStampGuard::new();
         let mut rng =
-            horizon_core::random::LegacyRandom::new(42);
+            velors_core::random::LegacyRandom::new(42);
         let report =
             blue_ice_stamp_report_in_chunk_overworld(
                 [0, 62, 0], 0, 0, &mut rng, &mut guard,
@@ -18431,7 +18431,7 @@ mod tests {
         // Same stream, same blob: buckets reassemble
         // into the raw outcome's final cells.
         let mut rng =
-            horizon_core::random::LegacyRandom::new(42);
+            velors_core::random::LegacyRandom::new(42);
         let raw = blue_ice_cells(
             [0, 62, 0], crate::features::SEA_LEVEL,
             &mut rng, classify);
@@ -18454,7 +18454,7 @@ mod tests {
         for seed in 0..50 {
             let mut guard = BlueIceStampGuard::new();
             let mut rng =
-                horizon_core::random::LegacyRandom::new(seed);
+                velors_core::random::LegacyRandom::new(seed);
             let report =
                 blue_ice_stamp_report_in_chunk_overworld(
                     [15, 62, 15], 0, 0, &mut rng,
@@ -18582,7 +18582,7 @@ mod tests {
         // all in 0..16 and reassemble to report.cells.
         let mut guard = BlueIceStampGuard::new();
         let mut rng =
-            horizon_core::random::LegacyRandom::new(42);
+            velors_core::random::LegacyRandom::new(42);
         let report =
             blue_ice_stamp_report_in_chunk_overworld(
                 [0, 62, 0], 0, 0, &mut rng, &mut guard,
@@ -18600,7 +18600,7 @@ mod tests {
     fn in_chunk_report_partition_uses_attempt_snapshot() {
         // Pass9 snapshot, origin-protection update:
         // classify answers snow-cap Other for the
-        // origin while Horizon runs, then flips to
+        // origin while Velors runs, then flips to
         // Water on any later read. The merged Other
         // is sticky, so the origin is withheld as
         // `protected` either way: no flip can talk
@@ -18627,7 +18627,7 @@ mod tests {
         };
         let mut guard = BlueIceStampGuard::new();
         let mut rng =
-            horizon_core::random::LegacyRandom::new(42);
+            velors_core::random::LegacyRandom::new(42);
         let report =
             blue_ice_stamp_report_in_chunk_overworld(
                 [0, 62, 0], 0, 0, &mut rng, &mut guard,
@@ -18640,7 +18640,7 @@ mod tests {
         // Same blob as the pure snow-cap snapshot:
         // buckets reassemble to its final cells.
         let mut rng =
-            horizon_core::random::LegacyRandom::new(42);
+            velors_core::random::LegacyRandom::new(42);
         let raw = blue_ice_cells(
             [0, 62, 0], crate::features::SEA_LEVEL,
             &mut rng,
@@ -18675,11 +18675,11 @@ mod tests {
         // classify answering Other (snow cap) or
         // BlueIce on that neighbour read and Water on
         // every later read must present the merged
-        // first answer to Horizon for the whole
+        // first answer to Velors for the whole
         // attempt: the cell is never a replaceable
         // growth candidate, never stamps, and lands in
         // neither protected nor already_blue (those
-        // buckets only partition cells Horizon wrote).
+        // buckets only partition cells Velors wrote).
         // The whole report must be IDENTICAL to the
         // pure-terrain report where the cell answers
         // `first` on every read (same gate outcome --
@@ -18713,7 +18713,7 @@ mod tests {
                         }
                     };
                 let mut guard = BlueIceStampGuard::new();
-                let mut rng = horizon_core::random::
+                let mut rng = velors_core::random::
                     LegacyRandom::new(seed);
                 let report =
                     blue_ice_stamp_report_in_chunk_overworld(
@@ -18747,7 +18747,7 @@ mod tests {
                 };
                 let mut pure_guard =
                     BlueIceStampGuard::new();
-                let mut pure_rng = horizon_core::random::
+                let mut pure_rng = velors_core::random::
                     LegacyRandom::new(seed);
                 let pure_report =
                     blue_ice_stamp_report_in_chunk_overworld(
@@ -18773,7 +18773,7 @@ mod tests {
         // phantom blue adjacency, straight through a
         // protected cell the partition withholds.
         // Returning the conservative merge (Other) to
-        // Horizon must make the report identical to
+        // Velors must make the report identical to
         // pure-Other terrain -- target never stamps.
         // Sensitivity: the raw attempt (no merge)
         // over the same flipping classify DOES write
@@ -18785,10 +18785,10 @@ mod tests {
         // keep lending the gate read's blue adjacency
         // and stamp the target; only returning the
         // conservative maximum (Other > BlueIce) to
-        // Horizon on the later reads kills it. The
+        // Velors on the later reads kills it. The
         // Other-first ordering symmetrically catches
         // recording the merge for the partition while
-        // returning the raw BlueIce to Horizon. Bucket
+        // returning the raw BlueIce to Velors. Bucket
         // absence, guard absence, identical RNG stream
         // and a witnessed later read pin that the
         // merged value acted during growth, not merely
@@ -18821,7 +18821,7 @@ mod tests {
         // post-attempt RNG streams of all four
         // variants (merged, pure, raw, stuck) are
         // compared over four draws per seed: equal
-        // streams pin Horizon's terrain-independent
+        // streams pin Velors's terrain-independent
         // draw/attempt sequence here, so the
         // same-seed witness compares like with
         // like and no variant reached or avoided
@@ -18919,7 +18919,7 @@ mod tests {
             };
             let mut guard = BlueIceStampGuard::new();
             let mut rng =
-                horizon_core::random::LegacyRandom::new(seed);
+                velors_core::random::LegacyRandom::new(seed);
             let report =
                 blue_ice_stamp_report_in_chunk_overworld(
                     [8, 62, 8], 0, 0, &mut rng,
@@ -18952,7 +18952,7 @@ mod tests {
             }
             let mut pure_guard = BlueIceStampGuard::new();
             let mut pure_rng =
-                horizon_core::random::LegacyRandom::new(seed);
+                velors_core::random::LegacyRandom::new(seed);
             let pure_report =
                 blue_ice_stamp_report_in_chunk_overworld(
                     [8, 62, 8], 0, 0, &mut pure_rng,
@@ -18960,7 +18960,7 @@ mod tests {
             assert_eq!(report, pure_report,
                 "seed {seed} {first:?}->{later:?}");
             // Same stream as pure-Other terrain: the
-            // merged Other governed Horizon's growth
+            // merged Other governed Velors's growth
             // draws, not just the final partition.
             // Four draws, not one, so a coincidental
             // single-output match cannot mask a
@@ -18988,7 +18988,7 @@ mod tests {
                     }
                 };
             let mut raw_rng =
-                horizon_core::random::LegacyRandom::new(seed);
+                velors_core::random::LegacyRandom::new(seed);
             let raw = blue_ice_cells(
                 [8, 62, 8], crate::features::SEA_LEVEL,
                 &mut raw_rng, raw_flipping);
@@ -19030,7 +19030,7 @@ mod tests {
                 }
             };
             let mut stuck_rng =
-                horizon_core::random::LegacyRandom::new(seed);
+                velors_core::random::LegacyRandom::new(seed);
             let stuck_out = blue_ice_cells(
                 [8, 62, 8], crate::features::SEA_LEVEL,
                 &mut stuck_rng, stuck);
@@ -19089,7 +19089,7 @@ mod tests {
                  raw={raw_stream:?} \
                  stuck={stuck_stream:?}");
             let mut fresh_rng =
-                horizon_core::random::LegacyRandom::new(seed);
+                velors_core::random::LegacyRandom::new(seed);
             let fresh_stream: Vec<i64> = (0..4)
                 .map(|_| fresh_rng.next_long()).collect();
             let phantom_stream_live =
@@ -19279,13 +19279,13 @@ mod tests {
         for origin in [[0, 62, 0], [0, 63, 0]] {
             let mut guard = BlueIceStampGuard::new();
             let mut rng =
-                horizon_core::random::LegacyRandom::new(42);
+                velors_core::random::LegacyRandom::new(42);
             let report =
                 blue_ice_stamp_report_in_chunk_overworld(
                     origin, 0, 0, &mut rng, &mut guard,
                     seeded_ocean);
             let mut raw_rng =
-                horizon_core::random::LegacyRandom::new(42);
+                velors_core::random::LegacyRandom::new(42);
             let raw = blue_ice_cells(
                 origin, crate::features::SEA_LEVEL,
                 &mut raw_rng, seeded_ocean);
@@ -19316,7 +19316,7 @@ mod tests {
         };
         let mut guard = BlueIceStampGuard::new();
         let mut rng =
-            horizon_core::random::LegacyRandom::new(42);
+            velors_core::random::LegacyRandom::new(42);
         let report = blue_ice_stamp_report_overworld(
             [0, 62, 0], &mut rng, &mut guard, base);
         assert!(report.placed, "{report:?}");
@@ -19338,7 +19338,7 @@ mod tests {
         };
         let mut guard = BlueIceStampGuard::new();
         let mut rng =
-            horizon_core::random::LegacyRandom::new(42);
+            velors_core::random::LegacyRandom::new(42);
         let report = blue_ice_stamp_report_overworld(
             [0, 62, 0], &mut rng, &mut guard, base_blue);
         assert!(report.placed, "{report:?}");
@@ -19352,7 +19352,7 @@ mod tests {
         guard.claim_stamped_cells(
             [([0, 62, 0], "minecraft:packed_ice")]);
         let mut rng =
-            horizon_core::random::LegacyRandom::new(42);
+            velors_core::random::LegacyRandom::new(42);
         let report = blue_ice_stamp_report_overworld(
             [0, 62, 0], &mut rng, &mut guard, base);
         assert!(report.placed, "{report:?}");
@@ -19381,7 +19381,7 @@ mod tests {
         };
         let mut guard = BlueIceStampGuard::new();
         let mut rng =
-            horizon_core::random::LegacyRandom::new(42);
+            velors_core::random::LegacyRandom::new(42);
         let report = blue_ice_stamp_report_overworld(
             [0, 62, 0], &mut rng, &mut guard, flip);
         assert_eq!(report.protected, vec![[0, 62, 0]],
@@ -19520,7 +19520,7 @@ mod tests {
         for seed in 0..50 {
             let mut guard = BlueIceStampGuard::new();
             let mut rng =
-                horizon_core::random::LegacyRandom::new(seed);
+                velors_core::random::LegacyRandom::new(seed);
             let report =
                 blue_ice_stamp_report_in_chunk_overworld(
                     [15, 62, 15], 0, 0, &mut rng,
@@ -19552,7 +19552,7 @@ mod tests {
             // union must match exactly.
             let mut guard2 = BlueIceStampGuard::new();
             let mut rng2 =
-                horizon_core::random::LegacyRandom::new(seed);
+                velors_core::random::LegacyRandom::new(seed);
             let unbounded = blue_ice_stamp_report_overworld(
                 [15, 62, 15], &mut rng2, &mut guard2,
                 seeded_ocean_at_corner).cells;
@@ -19571,7 +19571,7 @@ mod tests {
         // Replay-design precondition, pinned only (no
         // production replay exists): the stamp
         // partition is a function of the SET of cells
-        // Horizon wrote and the SET of prior claims,
+        // Velors wrote and the SET of prior claims,
         // never of write order, duplicate writes, or
         // claim order. A future cross-chunk replay
         // that re-emits a blob's cells in a different
@@ -19710,7 +19710,7 @@ mod tests {
         for seed in 0..50 {
             let mut guard = BlueIceStampGuard::new();
             let mut rng =
-                horizon_core::random::LegacyRandom::new(seed);
+                velors_core::random::LegacyRandom::new(seed);
             let report =
                 blue_ice_stamp_report_in_chunk_overworld(
                     [15, 62, 15], 0, 0, &mut rng,
@@ -19947,7 +19947,7 @@ mod tests {
         guard.claim_stamped_cells(
             [([9, 62, 8], "minecraft:packed_ice")]);
         let mut rng =
-            horizon_core::random::LegacyRandom::new(42);
+            velors_core::random::LegacyRandom::new(42);
         let report =
             blue_ice_stamp_report_in_chunk_overworld(
                 [8, 62, 8], 0, 0, &mut rng, &mut guard,
@@ -20082,12 +20082,12 @@ mod tests {
         // Guarded attempt at (8, 62, 8) over water:
         // placed and fresh at the origin, but the
         // snow / already-blue cells are in NO bucket
-        // — Horizon never writes non-origin `Other`
+        // — Velors never writes non-origin `Other`
         // or blue ice, so protection here is
         // absence from the stamp, not a suppression
         // entry — and never reach the stamp loop.
         let mut rng =
-            horizon_core::random::LegacyRandom::new(42);
+            velors_core::random::LegacyRandom::new(42);
         let report =
             blue_ice_stamp_report_in_chunk_overworld(
                 [8, 62, 8], 0, 0, &mut rng, &mut guard,
@@ -20187,7 +20187,7 @@ mod tests {
         // by short name, exactly as production
         // claims the assembled neighbourhood, the
         // guarded attempt at that origin must with-
-        // hold Horizon's unconditional origin write
+        // hold Velors's unconditional origin write
         // as `already_blue` exactly once -- never
         // fresh, never protected/clipped/deferred,
         // never in the stamp locals -- and the snow
@@ -20251,7 +20251,7 @@ mod tests {
                    Some(BlueIceBlock::Other));
         assert!(!guard.is_stamped_blue([8, 63, 8]));
         let mut rng =
-            horizon_core::random::LegacyRandom::new(42);
+            velors_core::random::LegacyRandom::new(42);
         let report =
             blue_ice_stamp_report_in_chunk_overworld(
                 [8, 62, 8], 0, 0, &mut rng, &mut guard,
@@ -20412,7 +20412,7 @@ mod tests {
                 // origin withheld exactly once, cap
                 // bucketed nowhere, either time.
                 for replay in [false, true] {
-                    let mut rng = horizon_core::
+                    let mut rng = velors_core::
                         random::LegacyRandom::new(seed);
                     let report =
                         blue_ice_stamp_report_in_chunk_overworld(
@@ -20527,7 +20527,7 @@ mod tests {
         // output claimed by name is protected only
         // where it is snow (`Other`) or already
         // blue. Plain `ice` — what freeze makes of
-        // surface water — is in Horizon's replaceable
+        // surface water — is in Velors's replaceable
         // set, so a freeze-first surface can still
         // convert to blue ice; that is exactly why
         // production order (blue before freeze)
@@ -20550,7 +20550,7 @@ mod tests {
                     ([-1, 62, 0], name),
                     ([1, 62, 0], "minecraft:packed_ice"),
                 ]), 2, "{name}");
-                let mut rng = horizon_core::random::
+                let mut rng = velors_core::random::
                     LegacyRandom::new(seed);
                 let report =
                     blue_ice_stamp_report_overworld(
@@ -20659,7 +20659,7 @@ mod tests {
                     ([1, 62, 0], "minecraft:packed_ice"),
                 ]), 2, "{name}");
                 let mut rng = CountingRandom::wrap(
-                    horizon_core::random::LegacyRandom::new(
+                    velors_core::random::LegacyRandom::new(
                         seed));
                 let report =
                     blue_ice_stamp_report_overworld(
@@ -20851,7 +20851,7 @@ mod tests {
                         BlueIceBlock::BlueIce
                     }), "kind {kind} seed {seed}");
                 let mut rng = CountingRandom::wrap(
-                    horizon_core::random::LegacyRandom::new(
+                    velors_core::random::LegacyRandom::new(
                         seed));
                 let report =
                     blue_ice_stamp_report_overworld(
@@ -20962,7 +20962,7 @@ mod tests {
         for seed in 0..50 {
             let mut guard = BlueIceStampGuard::new();
             let mut rng =
-                horizon_core::random::LegacyRandom::new(seed);
+                velors_core::random::LegacyRandom::new(seed);
             let report =
                 blue_ice_stamp_report_in_chunk_overworld(
                     [15, 62, 15], 0, 0, &mut rng,
@@ -21003,7 +21003,7 @@ mod tests {
     }
 
     // --- Attempt-density characterization ---
-    // These pin what ONE Horizon attempt yields in
+    // These pin what ONE Velors attempt yields in
     // this file (origin write + its 200 growth
     // attempts). They deliberately do NOT calibrate
     // attempts-per-chunk / placed-feature density
@@ -21029,7 +21029,7 @@ mod tests {
         let mut yields = std::collections::HashSet::new();
         for seed in 0..ATTEMPTS {
             let mut rng =
-                horizon_core::random::LegacyRandom::new(seed);
+                velors_core::random::LegacyRandom::new(seed);
             let out = blue_ice_cells(
                 [0, 62, 0], crate::features::SEA_LEVEL,
                 &mut rng, seeded_ocean);
@@ -21072,19 +21072,19 @@ mod tests {
         for seed in 0..64 {
             // Above sea_level - 1.
             let mut rng =
-                horizon_core::random::LegacyRandom::new(seed);
+                velors_core::random::LegacyRandom::new(seed);
             let out = blue_ice_cells(
                 [0, 63, 0], crate::features::SEA_LEVEL,
                 &mut rng, seeded_ocean);
             assert!(!out.placed && out.cells.is_empty(),
                     "seed {seed}: {out:?}");
             let mut expect =
-                horizon_core::random::LegacyRandom::new(seed);
+                velors_core::random::LegacyRandom::new(seed);
             assert_eq!(rng.next_long(), expect.next_long(),
                        "seed {seed}");
             // No water at/below origin.
             let mut rng =
-                horizon_core::random::LegacyRandom::new(seed);
+                velors_core::random::LegacyRandom::new(seed);
             let out = blue_ice_cells(
                 [0, 62, 0], crate::features::SEA_LEVEL,
                 &mut rng,
@@ -21098,12 +21098,12 @@ mod tests {
             assert!(!out.placed && out.cells.is_empty(),
                     "seed {seed}: {out:?}");
             let mut expect =
-                horizon_core::random::LegacyRandom::new(seed);
+                velors_core::random::LegacyRandom::new(seed);
             assert_eq!(rng.next_long(), expect.next_long(),
                        "seed {seed}");
             // Water but no packed-ice neighbour.
             let mut rng =
-                horizon_core::random::LegacyRandom::new(seed);
+                velors_core::random::LegacyRandom::new(seed);
             let out = blue_ice_cells(
                 [0, 62, 0], crate::features::SEA_LEVEL,
                 &mut rng,
@@ -21117,7 +21117,7 @@ mod tests {
             assert!(!out.placed && out.cells.is_empty(),
                     "seed {seed}: {out:?}");
             let mut expect =
-                horizon_core::random::LegacyRandom::new(seed);
+                velors_core::random::LegacyRandom::new(seed);
             assert_eq!(rng.next_long(), expect.next_long(),
                        "seed {seed}");
         }
@@ -21145,13 +21145,13 @@ mod tests {
         for seed in 0..64 {
             let mut guard = BlueIceStampGuard::new();
             let mut rng =
-                horizon_core::random::LegacyRandom::new(seed);
+                velors_core::random::LegacyRandom::new(seed);
             let report =
                 blue_ice_stamp_report_in_chunk_overworld(
                     [8, 62, 8], 0, 0, &mut rng,
                     &mut guard, interior);
             let mut raw_rng =
-                horizon_core::random::LegacyRandom::new(seed);
+                velors_core::random::LegacyRandom::new(seed);
             let raw = blue_ice_cells(
                 [8, 62, 8], crate::features::SEA_LEVEL,
                 &mut raw_rng, interior);
@@ -21187,7 +21187,7 @@ mod tests {
         // breaks on the first packed cell, so only
         // then is the south cell's first read really
         // the gate read. The merged Other is returned
-        // to Horizon, so the border cell is never a
+        // to Velors, so the border cell is never a
         // growth candidate: it must land in no bucket
         // at all -- never `deferred`/`clipped` (it was
         // never written), never `protected` (that
@@ -21227,7 +21227,7 @@ mod tests {
                 };
             let mut guard = BlueIceStampGuard::new();
             let mut rng =
-                horizon_core::random::LegacyRandom::new(seed);
+                velors_core::random::LegacyRandom::new(seed);
             let report =
                 blue_ice_stamp_report_in_chunk_overworld(
                     [15, 62, 15], 0, 0, &mut rng,
@@ -21250,7 +21250,7 @@ mod tests {
                 "seed {seed}: border flip claimed");
             let mut pure_guard = BlueIceStampGuard::new();
             let mut pure_rng =
-                horizon_core::random::LegacyRandom::new(seed);
+                velors_core::random::LegacyRandom::new(seed);
             let pure_report =
                 blue_ice_stamp_report_in_chunk_overworld(
                     [15, 62, 15], 0, 0, &mut pure_rng,
@@ -21282,7 +21282,7 @@ mod tests {
         for seed in 0..50 {
             let mut guard = BlueIceStampGuard::new();
             let mut rng =
-                horizon_core::random::LegacyRandom::new(seed);
+                velors_core::random::LegacyRandom::new(seed);
             let report =
                 blue_ice_stamp_report_in_chunk_overworld(
                     [15, 62, 15], 0, 0, &mut rng,
@@ -21391,7 +21391,7 @@ mod tests {
         for seed in 0..50 {
             let mut guard = BlueIceStampGuard::new();
             let mut rng =
-                horizon_core::random::LegacyRandom::new(seed);
+                velors_core::random::LegacyRandom::new(seed);
             let report =
                 blue_ice_stamp_report_in_chunk_overworld(
                     [15, 62, 15], 0, 0, &mut rng,
@@ -21485,7 +21485,7 @@ mod tests {
         for seed in 0..50 {
             let mut guard = BlueIceStampGuard::new();
             let mut rng =
-                horizon_core::random::LegacyRandom::new(seed);
+                velors_core::random::LegacyRandom::new(seed);
             let report =
                 blue_ice_stamp_report_in_chunk_overworld(
                     [15, 62, 15], 0, 0, &mut rng,
@@ -21577,7 +21577,7 @@ mod tests {
         for seed in 0..50 {
             let mut guard = BlueIceStampGuard::new();
             let mut rng =
-                horizon_core::random::LegacyRandom::new(seed);
+                velors_core::random::LegacyRandom::new(seed);
             let report =
                 blue_ice_stamp_report_in_chunk_overworld(
                     [15, 62, 15], 0, 0, &mut rng,

@@ -1,20 +1,20 @@
 //! Live-48 lane: `minecraft:spike` (the ice-spikes
-//! biome's packed-ice spikes), wrapping Horizon's real
-//! `horizon_world::worldgen::spike::SpikeFeature`
+//! biome's packed-ice spikes), wrapping Velors's real
+//! `velors_world::worldgen::spike::SpikeFeature`
 //! (`from_json` + `place`) directly — no local tapered-
 //! cone geometry, no adapted layer/root walk. Bedrock
-//! adaptation is only the boundary Horizon needs: a
+//! adaptation is only the boundary Velors needs: a
 //! synthetic Java registry so the configured feature
 //! decodes, and a virtual `FeatureWorld`/
 //! `PlacementContext` that classifies the caller's
 //! cells (air / place-on ground / replaceable /
 //! blocked) into synthetic states and records
-//! Horizon's writes as Bedrock cells. The air descent
+//! Velors's writes as Bedrock cells. The air descent
 //! to support, the `+rand(4)` origin lift, height
 //! 7..=10, base radius, the rare 1-in-60 tall spike
 //! (`+10..=39`), tapered layers with 25% edge skips,
 //! mirrored lower layers and the discontinuous roots
-//! down to y=51 are Horizon's own `place` body,
+//! down to y=51 are Velors's own `place` body,
 //! draw-for-draw on the caller's stream.
 //!
 //! WIRED, NOT PHONE-VERIFIED (G6 pass, 2026-12-16,
@@ -81,7 +81,7 @@
 //! Points 1-5 are ALREADY WIRED as written
 //! (verified by grep this pass):
 //! 1. DONE. `decoration_feature_table` pushes
-//!    `"bedrock_horizon:ice_spike"` into `step9`
+//!    `"velors:ice_spike"` into `step9`
 //!    only when `options.decoration && biome ==
 //!    BIOME_ICE_SPIKES` (vegetation/sugar_cane are the
 //!    unconditional decoration entries; spike is not),
@@ -107,7 +107,7 @@
 //!    by pre-checking the centre biome; the column
 //!    filter in point 3 is the single gate.
 //! 2. DONE. `decorate_chunk` dispatch has the matching
-//!    `Some("bedrock_horizon:ice_spike")` arm calling a
+//!    `Some("velors:ice_spike")` arm calling a
 //!    new `decorate_ice_spike(overlay, bounds, cx, cz,
 //!    &cols, &mut rng)`. Table entry without the arm
 //!    does NOT panic: dispatch falls into its `other`
@@ -119,7 +119,7 @@
 //!    pin the step-9 set exactly, or they fail on the
 //!    new name: `decoration_plan_schedules_generate_
 //!    chunks` (default options: `ordered_names(9)`
-//!    gains `"bedrock_horizon:ice_spike"` last) and
+//!    gains `"velors:ice_spike"` last) and
 //!    `bh_wave5_decoration_table_and_plan_invariants`
 //!    (`known` gains the name; `want` gains it exactly
 //!    when `decoration` is true).
@@ -135,7 +135,7 @@
 //!    `frng` before the next attempt (interleaving is
 //!    the contract above; never pre-draw origins).
 //!    Origin y is `col.height + 1`, the air cell above
-//!    the surface (Horizon descends to the support
+//!    the surface (Velors descends to the support
 //!    itself — do not pre-descend, do not centre on
 //!    the ground cell). Whether BDS's
 //!    `query.heightmap` returns the surface block or
@@ -156,7 +156,7 @@
 //! 4. Snapshot classification per attempt, REBUILT
 //!    after stamping each attempt (the next spike
 //!    must see this one's `packed_ice` in the overlay;
-//!    within one placement Horizon sees its own body
+//!    within one placement Velors sees its own body
 //!    through `SpikeWorld::written`). Predicate is
 //!    `&dyn Fn`; `terrain_block_name` needs
 //!    `&mut self`. Extents are
@@ -164,7 +164,7 @@
 //!    radius `ICE_SPIKE_SNAPSHOT_RADIUS` (3): base
 //!    radius <= 3 (height 7..=10, base =
 //!    height/4 + rand(2) <= 3) and roots reach only
-//!    +-1, so +-3 covers every horizontal query.
+//!    +-1, so +-3 covers every velorstal query.
 //!    Vertically the old `51..=height + 1` box was
 //!    WRONG at both ends (pass 5): mirrored layers
 //!    write down to support - 9, below 51 on a low
@@ -208,7 +208,7 @@
 //!    the decoration bounds carry a 12-block margin
 //!    (`cached_decoration`), so a border spike's +-3
 //!    reach is stamped whole, not truncated at the
-//!    chunk edge. No post-filtering: Horizon's
+//!    chunk edge. No post-filtering: Velors's
 //!    `place_part`/root tests already decided
 //!    replaceability.
 //! 6. Delete-local: NOTHING. There is no local
@@ -230,7 +230,7 @@
 //!    replace: air / water / ice / packed_ice) as a
 //!    caller mapping, NOT as verified Bedrock truth —
 //!    BDS-diff spike density/shape in an ice_spikes
-//!    biome and adjust the mapping, not Horizon's
+//!    biome and adjust the mapping, not Velors's
 //!    geometry. `snow_layer` deliberately maps
 //!    `Blocked` until that diff says otherwise.
 //!    Bedrock name harmonisation: snow_block is
@@ -245,7 +245,7 @@ use crate::worldgen::MIN_Y;
 
 /// Block the vanilla `ice_spike` configured feature
 /// stamps. The caller writes this Bedrock name;
-/// Horizon only computes the cells.
+/// Velors only computes the cells.
 pub const ICE_SPIKE_BLOCK: &str = "minecraft:packed_ice";
 
 /// Attempts per chunk from the Bedrock feature rule
@@ -301,14 +301,14 @@ const ICE_SPIKE_DRAW_BOUND: i32 = 16;
 pub(crate) const ICE_SPIKE_Y_QUERY: &str =
     "query.heightmap(variable.worldx, variable.worldz)";
 
-/// Horizontal snapshot radius around the origin:
+/// Velorstal snapshot radius around the origin:
 /// base radius <= 3 (spike height 7..=10, base =
 /// height/4 + rand(2)), roots only +-1, descent on
-/// the centre column. No Horizon query leaves this
-/// box horizontally.
+/// the centre column. No Velors query leaves this
+/// box velorstally.
 pub const ICE_SPIKE_SNAPSHOT_RADIUS: i32 = 3;
 
-/// Lowest y Horizon's root walk writes
+/// Lowest y Velors's root walk writes
 /// (`while p[1] > 50`).
 const ICE_SPIKE_ROOT_MIN_Y: i32 = 51;
 
@@ -324,7 +324,7 @@ const ICE_SPIKE_MAX_RISE: i32 = 3 + 39 + 9;
 
 /// Snapshot y range for a support at `height` (the
 /// column top, origin is `height + 1`): every cell
-/// Horizon can query or write for this spike lies
+/// Velors can query or write for this spike lies
 /// in `y_lo..=y_hi`, except the centre-column air
 /// descent, which stops at the support inside the
 /// range. `y_lo` is the lower of the root floor and
@@ -347,7 +347,7 @@ pub fn ice_spike_snapshot_y_range(height: i32)
 /// (plus overlay cells over the full range), so an
 /// absent cell above its column's `top` is open air —
 /// terrain there is air by construction — and MUST
-/// read `Air`, or every Horizon layer above `top`
+/// read `Air`, or every Velors layer above `top`
 /// (most of the spike) is silently dropped. Absent
 /// at/below `top` but inside `y_lo..=y_hi` cannot
 /// happen for a correctly built snapshot and fails
@@ -355,7 +355,7 @@ pub fn ice_spike_snapshot_y_range(height: i32)
 /// columns outside the snapshot radius
 /// (`column_top: None`): no write into the unknown,
 /// and a descent landing there places nothing. Above
-/// `y_hi` is `Air` (Horizon writes nothing there;
+/// `y_hi` is `Air` (Velors writes nothing there;
 /// only the draw-free descent can query it).
 fn ice_spike_snapshot_default(
     py: i32,
@@ -431,7 +431,7 @@ pub fn ice_spike_attempt_origin(
     })
 }
 
-/// How one caller cell reads to Horizon's spike.
+/// How one caller cell reads to Velors's spike.
 /// The two ground variants exist because vanilla's
 /// sets overlap: ice/packed_ice are both place-on
 /// support and replaceable (roots bore through
@@ -441,7 +441,7 @@ pub fn ice_spike_attempt_origin(
 /// let layers eat the snow.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SpikeCell {
-    /// Air (also cave/void air): Horizon descends
+    /// Air (also cave/void air): Velors descends
     /// through it and layers may write into it.
     Air,
     /// `can_place_on` support that is NOT
@@ -492,36 +492,36 @@ pub fn ice_spike_cell_for_name(name: &str) -> SpikeCell {
 /// [stone, ice] and `can_replace` matches
 /// [water, ice, packed_ice], which is exactly the
 /// `SpikeCell` overlap above.
-const SYNTHETIC_AIR: horizon_world::registry::BlockStateId =
-    horizon_world::registry::BlockStateId(0);
+const SYNTHETIC_AIR: velors_world::registry::BlockStateId =
+    velors_world::registry::BlockStateId(0);
 const SYNTHETIC_PACKED_ICE:
-    horizon_world::registry::BlockStateId =
-    horizon_world::registry::BlockStateId(3);
-const SYNTHETIC_STONE: horizon_world::registry::BlockStateId =
-    horizon_world::registry::BlockStateId(4);
-const SYNTHETIC_WATER: horizon_world::registry::BlockStateId =
-    horizon_world::registry::BlockStateId(5);
+    velors_world::registry::BlockStateId =
+    velors_world::registry::BlockStateId(3);
+const SYNTHETIC_STONE: velors_world::registry::BlockStateId =
+    velors_world::registry::BlockStateId(4);
+const SYNTHETIC_WATER: velors_world::registry::BlockStateId =
+    velors_world::registry::BlockStateId(5);
 const SYNTHETIC_BEDROCK:
-    horizon_world::registry::BlockStateId =
-    horizon_world::registry::BlockStateId(6);
-const SYNTHETIC_ICE: horizon_world::registry::BlockStateId =
-    horizon_world::registry::BlockStateId(7);
+    velors_world::registry::BlockStateId =
+    velors_world::registry::BlockStateId(6);
+const SYNTHETIC_ICE: velors_world::registry::BlockStateId =
+    velors_world::registry::BlockStateId(7);
 
-/// The synthetic Java registry Horizon's feature
+/// The synthetic Java registry Velors's feature
 /// bindings require (air/cave_air/void_air for the
 /// bindings themselves, then the spike markers).
 /// No Bedrock name resolves through it for gameplay;
 /// it only lets `SpikeFeature::from_json` decode
 /// `state`/`can_place_on`/`can_replace`.
-fn synthetic_registry() -> horizon_world::registry::BlockRegistry {
-    use horizon_core::nbt::Tag;
+fn synthetic_registry() -> velors_world::registry::BlockRegistry {
+    use velors_core::nbt::Tag;
     let state = |id: &str| {
         Tag::compound([("id", Tag::String(id.into()))])
     };
     // Water MUST carry `level`: FeatureBlockBindings::new
     // builds FluidStateTable over every registry state and
     // FluidState::from_block rejects a liquid without a
-    // valid level (crates/horizon-world/src/fluid.rs) —
+    // valid level (crates/velors-world/src/fluid.rs) —
     // plain water here made bindings construction fail
     // with "invalid liquid block level", panicking every
     // placement test. Ids unchanged, level 0 = source
@@ -536,10 +536,10 @@ fn synthetic_registry() -> horizon_world::registry::BlockRegistry {
             ),
         ])
     };
-    horizon_world::registry::BlockRegistry::from_nbt(
+    velors_world::registry::BlockRegistry::from_nbt(
         &Tag::compound([
             ("DataVersion",
-             Tag::Int(horizon_world::DATA_VERSION)),
+             Tag::Int(velors_world::DATA_VERSION)),
             ("states", Tag::List(vec![
                 state("minecraft:air"),
                 state("minecraft:cave_air"),
@@ -565,17 +565,17 @@ fn synthetic_registry() -> horizon_world::registry::BlockRegistry {
 }
 
 thread_local! {
-    /// Decoded Horizon feature, cached per generation
+    /// Decoded Velors feature, cached per generation
     /// thread; bindings/registry rebuilt only on a
     /// miss. The feature owns its ids/predicates, no
     /// registry reference escapes.
     static SPIKE_FEATURE: RefCell<
-        Option<horizon_world::worldgen::spike::SpikeFeature>> =
+        Option<velors_world::worldgen::spike::SpikeFeature>> =
         RefCell::new(None);
 }
 
 fn spike_feature()
-    -> horizon_world::worldgen::spike::SpikeFeature
+    -> velors_world::worldgen::spike::SpikeFeature
 {
     SPIKE_FEATURE.with(|cache| {
         if let Some(feature) = cache.borrow().as_ref() {
@@ -583,13 +583,13 @@ fn spike_feature()
         }
         let registry = synthetic_registry();
         let bindings =
-            horizon_world::worldgen::block_feature::
+            velors_world::worldgen::block_feature::
                 FeatureBlockBindings::new(
                     &registry,
                     std::collections::BTreeSet::new())
                 .expect("synthetic feature bindings are valid");
         let feature =
-            horizon_world::worldgen::spike::SpikeFeature::
+            velors_world::worldgen::spike::SpikeFeature::
                 from_json(
                     "{\"state\":{\"id\":\
                       \"minecraft:packed_ice\"},\
@@ -609,12 +609,12 @@ fn spike_feature()
     })
 }
 
-/// Virtual world recording Horizon's writes. A cell
+/// Virtual world recording Velors's writes. A cell
 /// reads as the synthetic state for the caller's
-/// `SpikeCell` class, except cells Horizon already
+/// `SpikeCell` class, except cells Velors already
 /// wrote read back as packed ice — roots and
 /// mirrored layers must see the spike's own body
-/// (Horizon's root walk continues through its own
+/// (Velors's root walk continues through its own
 /// state and stops at anything else solid).
 struct SpikeWorld<'a> {
     placed: Vec<(i32, i32, i32)>,
@@ -624,7 +624,7 @@ struct SpikeWorld<'a> {
 
 impl SpikeWorld<'_> {
     fn state_at(&self, position: [i32; 3])
-        -> horizon_world::registry::BlockStateId
+        -> velors_world::registry::BlockStateId
     {
         if self.written.contains(
             &(position[0], position[1], position[2]))
@@ -649,17 +649,17 @@ impl SpikeWorld<'_> {
     }
 }
 
-impl horizon_world::worldgen::feature::FeatureWorld
+impl velors_world::worldgen::feature::FeatureWorld
     for SpikeWorld<'_>
 {
     type Error = std::convert::Infallible;
     fn block(&mut self, position: [i32; 3]) -> Result<
-        horizon_world::registry::BlockStateId, Self::Error>
+        velors_world::registry::BlockStateId, Self::Error>
     {
         Ok(self.state_at(position))
     }
     fn set_block(&mut self, position: [i32; 3],
-                 _state: horizon_world::registry::BlockStateId,
+                 _state: velors_world::registry::BlockStateId,
                  _flags: i32)
         -> Result<bool, Self::Error>
     {
@@ -668,54 +668,54 @@ impl horizon_world::worldgen::feature::FeatureWorld
     }
 }
 
-impl horizon_world::worldgen::placement::PlacementContext
+impl velors_world::worldgen::placement::PlacementContext
     for SpikeWorld<'_>
 {
     fn generation(&self)
-        -> horizon_world::worldgen::anchor::
+        -> velors_world::worldgen::anchor::
             WorldGenerationContext
     {
         bedrock_carver_context()
     }
     fn min_y(&mut self) -> Result<i32,
-        horizon_world::worldgen::placement::PlacementQueryError>
+        velors_world::worldgen::placement::PlacementQueryError>
     {
         Ok(MIN_Y)
     }
     fn max_y(&mut self) -> Result<i32,
-        horizon_world::worldgen::placement::PlacementQueryError>
+        velors_world::worldgen::placement::PlacementQueryError>
     {
         Ok(MIN_Y + 383)
     }
     fn height(
         &mut self,
-        _kind: horizon_world::heightmap::HeightmapType,
+        _kind: velors_world::heightmap::HeightmapType,
         _x: i32, _z: i32,
     ) -> Result<i32,
-        horizon_world::worldgen::placement::PlacementQueryError>
+        velors_world::worldgen::placement::PlacementQueryError>
     {
         Ok(MIN_Y + 383)
     }
     fn any_height_at_least(
         &mut self,
-        _kind: horizon_world::heightmap::HeightmapType,
+        _kind: velors_world::heightmap::HeightmapType,
         _corner: [i32; 2], _size: i32, _y: i32,
     ) -> Result<Option<bool>,
-        horizon_world::worldgen::placement::PlacementQueryError>
+        velors_world::worldgen::placement::PlacementQueryError>
     {
         Ok(Some(true))
     }
     fn block_state(&mut self, position: [i32; 3]) -> Result<
-        horizon_world::registry::BlockStateId,
-        horizon_world::worldgen::placement::PlacementQueryError>
+        velors_world::registry::BlockStateId,
+        velors_world::worldgen::placement::PlacementQueryError>
     {
         Ok(self.state_at(position))
     }
     fn set_section_block(
         &mut self, position: [i32; 3],
-        _state: horizon_world::registry::BlockStateId,
+        _state: velors_world::registry::BlockStateId,
     ) -> Result<(),
-        horizon_world::worldgen::placement::PlacementQueryError>
+        velors_world::worldgen::placement::PlacementQueryError>
     {
         self.record(position);
         Ok(())
@@ -723,8 +723,8 @@ impl horizon_world::worldgen::placement::PlacementContext
 }
 
 /// Vanilla `minecraft:spike` cells, computed by
-/// Horizon's own `SpikeFeature::place` against real
-/// terrain classes: Horizon descends from `origin`
+/// Velors's own `SpikeFeature::place` against real
+/// terrain classes: Velors descends from `origin`
 /// through air to the support cell, tests
 /// `can_place_on` there, then builds the tapered
 /// spike (mirrored lower layers, discontinuous
@@ -734,11 +734,11 @@ impl horizon_world::worldgen::placement::PlacementContext
 /// chunk/overlay bounds and writes `ICE_SPIKE_BLOCK`.
 /// No support (descent lands on `Replaceable`/
 /// `Blocked`, or air all the way to `MIN_Y + 2`)
-/// places nothing and consumes no RNG: Horizon
+/// places nothing and consumes no RNG: Velors
 /// returns before its first draw. Precondition:
 /// `origin` is a real world cell (y in
 /// `MIN_Y..=MAX_Y`, as `ice_spike_attempt_origin`
-/// produces); the ignored Horizon error is its
+/// produces); the ignored Velors error is its
 /// internal work limit, unreachable for bounded
 /// origins (descent <= 384 steps, roots/layers
 /// bounded by the snapshot constants), so returned
@@ -754,7 +754,7 @@ pub fn ice_spike_cells_on(
         written: HashSet::new(),
         classify,
     };
-    // The virtual world is infallible; a Horizon
+    // The virtual world is infallible; a Velors
     // error here could only be its internal work
     // limit, which the bounded spike sizes prevent.
     let _ = feature.place(
@@ -769,7 +769,7 @@ pub fn ice_spike_cells_on(
 /// non-replaceable ground, so this preset grows the
 /// above-surface cone only — no roots, no mirrored
 /// burial. Prefer `ice_spike_cells_on` when the
-/// caller has terrain access; it lets Horizon do
+/// caller has terrain access; it lets Velors do
 /// the descent and the root walk against real
 /// ice/water/snow.
 #[cfg(all(test, feature = "g6-tests"))]
@@ -835,7 +835,7 @@ mod tests {
     }
 
     #[test]
-    fn horizon_descends_to_real_support() {
+    fn velors_descends_to_real_support() {
         // Origin floating above ground at y=69: the
         // spike roots at the support, not at the
         // origin, and descent draws no RNG, so the
@@ -857,7 +857,7 @@ mod tests {
     #[test]
     fn no_support_places_nothing_and_draws_no_rng() {
         // Blocked support, replaceable support and
-        // bottomless air all fail Horizon's
+        // bottomless air all fail Velors's
         // can_place_on test before any draw.
         for class in [SpikeCell::Blocked,
                       SpikeCell::Replaceable,
@@ -877,7 +877,7 @@ mod tests {
     #[test]
     fn roots_bore_through_replaceable_ground() {
         // Ice surface over replaceable subsurface:
-        // Horizon's centre root column runs from the
+        // Velors's centre root column runs from the
         // raised origin down to y=51 (its
         // `while p[1] > 50` bound), through its own
         // packed ice and the ice surface.
@@ -941,7 +941,7 @@ mod tests {
         // Centre column: every layer writes (x, layer,
         // z) = centre unconditionally into air, but the
         // visible run can be height - 1 = 6, not 7.
-        // Vendored proof (`crates/horizon-world/src/
+        // Vendored proof (`crates/velors-world/src/
         // worldgen/spike.rs::place`): the descent stops
         // ON the support cell (y=69 here), the origin
         // lift is `next_int_bound(4)` (0 possible) and
@@ -1154,10 +1154,10 @@ mod tests {
             let (y_lo, y_hi) =
                 ice_spike_snapshot_y_range(support);
             for seed in 0..2000i64 {
-                // Decorrelate the seeds: Horizon's
+                // Decorrelate the seeds: Velors's
                 // `LegacyRandom::new` is
                 // `(seed ^ MULTIPLIER) & MASK` (48-bit
-                // Java LCG, `crates/horizon-core/src/
+                // Java LCG, `crates/velors-core/src/
                 // random.rs`), so raw seeds 0..2000
                 // differ only in low state bits and
                 // their first draws (lift/height/base,
@@ -1206,7 +1206,7 @@ mod tests {
     fn origin_on_support_equals_origin_above_it() {
         // Header point 3's invariance, pinned: BDS
         // heightmap may hand back the support cell or
-        // the air above it; Horizon's draw-free
+        // the air above it; Velors's draw-free
         // descent lands on the same support either
         // way, so cells and stream are identical.
         let ground = |_: i32, y: i32, _: i32| {
@@ -1301,7 +1301,7 @@ mod tests {
         // to top = 70 (air at 70), nothing above in the
         // map. With ice_spike_snapshot_default the spike
         // equals the resolved-support preset (full
-        // Horizon shape, same stream); with the as-wired
+        // Velors shape, same stream); with the as-wired
         // Blocked-for-missing default it truncates at
         // the snapshot top — the bug the integrator
         // patch in the module header removes.
@@ -1396,7 +1396,7 @@ mod tests {
                    SpikeCell::Blocked);
         assert_eq!(classify(4, 75, 0), SpikeCell::Blocked);
         assert_eq!(classify(4, y_hi + 1, 0), SpikeCell::Air);
-        // Full Horizon shape through the helper on a
+        // Full Velors shape through the helper on a
         // plain snow-support snapshot equals the
         // resolved-support preset, stream included —
         // no truncation at the snapshot top.
@@ -1435,7 +1435,7 @@ mod tests {
         // pile_snow runs before ice_spike in biome
         // 140's row and snow_layer maps Blocked
         // (header points 1/7): a layer on the origin
-        // cell stops Horizon's descent there, the
+        // cell stops Velors's descent there, the
         // can_place_on test fails, and the attempt
         // places nothing and draws no RNG. Pinned so
         // a mapping change is a deliberate diff, not

@@ -8,9 +8,9 @@
 //! packet headers, BlockPos/UBlockPos components. The 32-bit
 //! helpers below are used for those so a 6-to-10-byte encoding of
 //! a 32-bit field is rejected, not silently accepted.
-//! NOTE: Horizon (Java edition) varints are a different encoding
+//! NOTE: Velors (Java edition) varints are a different encoding
 //! (non-zigzag two's-complement LEB128, big-endian fixed width —
-//! see crates/horizon-protocol/src/buf.rs); do not copy those
+//! see crates/velors-protocol/src/buf.rs); do not copy those
 //! semantics here. Bedrock is zigzag + little-endian.
 //!
 //! Caller migration (wave2 prep): most 766 fields are the 32-bit
@@ -135,7 +135,7 @@
 //! in `handle_game_packet` (nonzero sub-clients dropped).
 //! The 9 unclassified packets.rs delta from wave7 is still
 //! unclassified; bare 543 must not be quoted as classified.
-//! `crates/horizon-*` `.varint(` sites are Java-edition
+//! `crates/velors-*` `.varint(` sites are Java-edition
 //! encoding (see top), never this codec — excluded above.
 //! Wave8 prep adds the bounded/peek/sizing counterparts the
 //! first migrated lanes need (`try_*_bounded` writers,

@@ -35,7 +35,7 @@ later added to pmpanel, keep this attribution either way.
 
 Selectors write the native keys in `server.properties`
 (`src/config.rs`): `worldgenerator` and `mobai`, each
-`bedrock` (= Helix) or `java` (= Horizon), preserving all other
+`bedrock` (= Bedrock) or `java` (= Velors), preserving all other
 lines/comments. Both are restart-only natively, so the panel says
 so plainly; it never claims a running server switched live, and it
 never substitutes the other engine silently.

@@ -3,18 +3,18 @@
 //! `blockstate_match` / `tag_match` /
 //! `random_block_match` / `random_blockstate_match` /
 //! `height_match` / `not` / `all_of` / `any_of`, plus
-//! Horizon's `horizon:matter_phase`), wrapping Horizon's
-//! real `horizon_world::worldgen::rule_test::RuleTest`
+//! Velors's `velors:matter_phase`), wrapping Velors's
+//! real `velors_world::worldgen::rule_test::RuleTest`
 //! (`from_json` + `test(state, position, random)`)
 //! directly — no local predicate evaluator, no adapted
 //! node tree. Bedrock adaptation is only the boundary
-//! Horizon needs: an expanded synthetic Java registry
+//! Velors needs: an expanded synthetic Java registry
 //! (the ore/blob target + output blocks below, plus the
 //! air trio `FeatureBlockBindings` requires) with the
 //! vanilla ore tags bound over it, so a Bedrock block
-//! name resolves to the `BlockStateId` Horizon's own
+//! name resolves to the `BlockStateId` Velors's own
 //! decode bound the rule against. Node semantics are
-//! Horizon's: ordered short-circuit `all_of`/`any_of`,
+//! Velors's: ordered short-circuit `all_of`/`any_of`,
 //! `not` complement, height test on `position[1]` only,
 //! and a random rule draws `next_float` only when its
 //! block/state already matched (`&&` short-circuit) —
@@ -23,15 +23,15 @@
 //! those draws.
 //!
 //! Why this lane exists: the live ore path used to
-//! decode its Horizon features with a placeholder
+//! decode its Velors features with a placeholder
 //! target (`minecraft:always_true` into stone, and the
 //! `scattered_ore` twin) against a four-state registry
-//! in an all-stone virtual world, so Horizon computed
+//! in an all-stone virtual world, so Velors computed
 //! pure geometry and the caller re-implemented the real
 //! target test afterwards. Phase A (below) has since
 //! swapped that placeholder for `block_match stone`
 //! through this module's geometry builders, but the
-//! split itself is unchanged: Horizon still computes
+//! split itself is unchanged: Velors still computes
 //! geometry in the all-stone world and the caller still
 //! re-implements the real target test
 //! (`worldgen::Gen::place_blob`'s
@@ -42,16 +42,16 @@
 //! ordered target lists (stone-ore-replaceables ->
 //! plain ore, deepslate-ore-replaceables -> deepslate
 //! ore, and the blob/nether equivalents), decodable by
-//! Horizon's own `OreFeature` / `ScatteredOreFeature` /
+//! Velors's own `OreFeature` / `ScatteredOreFeature` /
 //! `ReplaceBlockFeature::from_json`, and evaluable
 //! caller-side through `TargetSet::first_match` with
-//! exactly Horizon's first-matching-target-wins order.
+//! exactly Velors's first-matching-target-wins order.
 //!
 //! PHASE A + B + C WIRED (group E + G5,
 //! 2026-12-16; no cargo run in this lane; phase B/C
 //! contract pinned by the tests below).
-//! - Phase A landed: `features::horizon_ore_feature`
-//!   and `horizon_scattered_ore_feature` now build
+//! - Phase A landed: `features::velors_ore_feature`
+//!   and `velors_scattered_ore_feature` now build
 //!   their JSON through `geometry_ore_feature_json` /
 //!   `geometry_scattered_ore_feature_json` below
 //!   (production callers in src/features.rs), and
@@ -72,7 +72,7 @@
 //!   the local target-code match and `ore_name` are
 //!   deleted. `BedrockRuleTest` still has no production
 //!   caller outside the target sets. Phase C (full
-//!   Horizon `place` over a name world) now has its
+//!   Velors `place` over a name world) now has its
 //!   in-file production entry (`place_ore_phase_c` /
 //!   `place_scattered_ore_phase_c` over
 //!   `PhaseCNameWorld`, cached decoded features, real
@@ -82,9 +82,9 @@
 //!   geometry + phase-B loop + caller discard roll for
 //!   ore veins. `place_blob` stays phase B.
 //! - There is no constructor to inject a decoded rule
-//!   into a Horizon feature: `grep -n "targets:"
-//!   crates/horizon-world/src/worldgen/ore_feature.rs
-//!   crates/horizon-world/src/worldgen/block_feature.rs`
+//!   into a Velors feature: `grep -n "targets:"
+//!   crates/velors-world/src/worldgen/ore_feature.rs
+//!   crates/velors-world/src/worldgen/block_feature.rs`
 //!   shows private `targets: BlockReplacements` fields,
 //!   `BlockReplacements` itself is `pub(crate)`
 //!   (block_feature.rs), and structure-processor
@@ -92,8 +92,8 @@
 //!   too (structure/processor.rs). Wiring therefore
 //!   goes through JSON (`*_feature_json` /
 //!   `targets_json` below into `from_json`), never
-//!   through building Horizon's target vec directly.
-//! - `horizon:matter_phase` with `SOLID` cannot decode
+//!   through building Velors's target vec directly.
+//! - `velors:matter_phase` with `SOLID` cannot decode
 //!   against the ore path's bindings:
 //!   `FeatureBlockBindings::new` leaves `can_occlude`
 //!   unset and rule_test.rs then errors
@@ -122,12 +122,12 @@
 //! 1. DONE (integrator mount): `pub mod live48;` in
 //!    `src/lib.rs` + `pub mod rule_test;` in
 //!    `src/live48/mod.rs`. No Cargo.toml change was
-//!    needed: `horizon_world` and `horizon_core` are
+//!    needed: `velors_world` and `velors_core` are
 //!    already root dependencies. This step alone
 //!    counts for nothing live (see above).
 //! 2. DONE Phase A (geometry-preserving):
-//!    `features::horizon_ore_feature` /
-//!    `horizon_scattered_ore_feature` build JSON via
+//!    `features::velors_ore_feature` /
+//!    `velors_scattered_ore_feature` build JSON via
 //!    `geometry_ore_feature_json(size)` /
 //!    `geometry_scattered_ore_feature_json(size)`
 //!    with `.expect("ore size bound checked by
@@ -136,7 +136,7 @@
 //!    exactly: vendored `always_true` is `Node::True`
 //!    — matches every state (air and the unknown
 //!    sentinel included), draws no RNG, and is
-//!    height-free in Horizon's pure-height memo.
+//!    height-free in Velors's pure-height memo.
 //!    `block_match stone` shares the no-draw /
 //!    height-free properties but matches stone only,
 //!    so the two are equivalent ONLY where every
@@ -199,8 +199,8 @@
 //!    is target match, then discard roll, then
 //!    exposure. The ore/blob tag pairs are disjoint,
 //!    so first-match + caller discard is equivalent to
-//!    Horizon's in-`place` loop; for overlapping
-//!    custom targets it is not (Horizon retries the
+//!    Velors's in-`place` loop; for overlapping
+//!    custom targets it is not (Velors retries the
 //!    next target when exposure discards) — those must
 //!    go through phase C, not `first_match`.
 //!    `place_blob` is the same current-name shape with
@@ -233,16 +233,16 @@
 //!    than smuggled into phase B. Emerald stays
 //!    `scattered_ore_cells` geometry in phase B; only
 //!    its filter changes.
-//! 4. Phase C (full Horizon `place`): the in-file
+//! 4. Phase C (full Velors `place`): the in-file
 //!    entry now exists — `place_ore_phase_c` /
 //!    `place_scattered_ore_phase_c` decode
 //!    `ore_feature_json` / `scattered_ore_feature_json`
 //!    against `TargetPalette::with_bindings` (cached
-//!    per thread) and run Horizon's `place` over
+//!    per thread) and run Velors's `place` over
 //!    `PhaseCNameWorld`: reads answer
 //!    `palette.id_or_unknown(name_at(pos))`
 //!    (`None` name = air), writes record
-//!    `(position, palette.name(state))` in Horizon
+//!    `(position, palette.name(state))` in Velors
 //!    order AND answer later reads with the written
 //!    name (scattered attempts can revisit a cell; a
 //!    placed ore name must not re-match). Outside
@@ -251,7 +251,7 @@
 //!    `None` neighbour counts as air (exposed), and
 //!    writes outside build height are refused, never
 //!    recorded. The height gate is real:
-//!    `any_height_at_least` is left at Horizon's
+//!    `any_height_at_least` is left at Velors's
 //!    default `None`, so `OreFeature::place` falls
 //!    back to per-column `height(OceanFloorWg, x, z)`
 //!    = the caller's `ocean_floor_at(x, z)` closure —
@@ -284,7 +284,7 @@
 //!    writes can fall outside chunk bounds, as vein
 //!    cells do today). Delete the caller-side
 //!    `ore_air_exposure_keep` roll for those veins:
-//!    Horizon rolls discard inside `place`, keeping
+//!    Velors rolls discard inside `place`, keeping
 //!    both double-rolls and shifts the stream. Note
 //!    the RNG stream WILL shift vs phase B (geometry
 //!    draws now interleave with discard draws inside
@@ -299,9 +299,9 @@
 //! water/lava `level=0`, so `blockstate_match` on any
 //! other property (e.g. `deepslate[axis=x]`) decodes
 //! to the default state or errors exactly as
-//! Horizon's codec does over this registry — it does
+//! Velors's codec does over this registry — it does
 //! not see Bedrock state properties. Unknown Bedrock
-//! names test as the `bedrock_horizon:unknown`
+//! names test as the `velors:unknown`
 //! sentinel: `always_true` / `not(block_match ..)`
 //! match it, every block/tag/state match misses it,
 //! which is the correct answer for "some other block"
@@ -317,16 +317,16 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
-use horizon_core::random::RandomSource;
-use horizon_world::registry::{BlockRegistry, BlockStateId};
-use horizon_world::worldgen::block_feature::FeatureBlockBindings;
-use horizon_world::worldgen::rule_test::RuleTest as HorizonRuleTest;
-use horizon_world::worldgen::DecodeError;
+use velors_core::random::RandomSource;
+use velors_world::registry::{BlockRegistry, BlockStateId};
+use velors_world::worldgen::block_feature::FeatureBlockBindings;
+use velors_world::worldgen::rule_test::RuleTest as VelorsRuleTest;
+use velors_world::worldgen::DecodeError;
 
 /// Sentinel registry name for "a Bedrock block this
 /// palette does not model". Never a real Bedrock name,
 /// so no block/tag/state rule can match it by accident.
-pub const UNKNOWN_BLOCK: &str = "bedrock_horizon:unknown";
+pub const UNKNOWN_BLOCK: &str = "velors:unknown";
 
 /// Palette states: (name, optional single property).
 /// Order is the synthetic `BlockStateId` order; ids are
@@ -334,7 +334,7 @@ pub const UNKNOWN_BLOCK: &str = "bedrock_horizon:unknown";
 /// comes first because `FeatureBlockBindings::new`
 /// requires `minecraft:air` / `cave_air` / `void_air`
 /// defaults. Water/lava carry `level=0` because
-/// Horizon's fluid table rejects a liquid state
+/// Velors's fluid table rejects a liquid state
 /// without a level; deepslate/basalt carry their
 /// vanilla default `axis=y`.
 const PALETTE: &[(&str, Option<(&str, &str)>)] = &[
@@ -440,7 +440,7 @@ const TAGS: &[(&str, &[&str])] = &[
     ),
 ];
 
-/// Errors this boundary adds on top of Horizon's
+/// Errors this boundary adds on top of Velors's
 /// `DecodeError`: names/tags outside the palette are
 /// refused up front instead of decoding to a rule that
 /// silently never matches.
@@ -454,12 +454,12 @@ pub enum RuleTestError {
     InvalidDiscard(f32),
     /// Phase-C origin within 4096 of an i32 extreme
     /// (mirrors features.rs `validate_feature_origin`):
-    /// Horizon's sphere chain would wrap.
+    /// Velors's sphere chain would wrap.
     InvalidOrigin([i32; 3]),
     /// Phase-C build height with `max_y < min_y` or a
-    /// span that does not fit Horizon's `height: i32`.
+    /// span that does not fit Velors's `height: i32`.
     InvalidBuildHeight { min_y: i32, max_y: i32 },
-    /// Horizon's `place` itself failed (work limit /
+    /// Velors's `place` itself failed (work limit /
     /// query / random bound), stringified at the
     /// boundary. Unreachable for the bounded ore
     /// sizes and infallible name world here; surfaced
@@ -491,7 +491,7 @@ impl std::fmt::Display for RuleTestError {
             Self::InvalidBuildHeight { min_y, max_y } => {
                 write!(f, "phase-C build height min {min_y} max {max_y}")
             }
-            Self::Place(e) => write!(f, "horizon place failed: {e}"),
+            Self::Place(e) => write!(f, "velors place failed: {e}"),
         }
     }
 }
@@ -502,7 +502,7 @@ impl From<DecodeError> for RuleTestError {
     }
 }
 
-/// Normalise a Bedrock name the way Horizon's
+/// Normalise a Bedrock name the way Velors's
 /// identifier decode does: bare path means
 /// `minecraft:` namespace.
 fn normalise(name: &str) -> String {
@@ -524,7 +524,7 @@ pub struct TargetPalette {
 
 impl TargetPalette {
     pub fn new() -> Self {
-        use horizon_core::nbt::Tag;
+        use velors_core::nbt::Tag;
         let states: Vec<Tag> = PALETTE
             .iter()
             .map(|(name, prop)| {
@@ -539,13 +539,13 @@ impl TargetPalette {
                 Tag::compound(entries)
             })
             .collect();
-        let defaults: horizon_core::nbt::Compound = PALETTE
+        let defaults: velors_core::nbt::Compound = PALETTE
             .iter()
             .enumerate()
             .map(|(i, (name, _))| ((*name).into(), Tag::Int(i as i32)))
             .collect();
         let registry = BlockRegistry::from_nbt(&Tag::compound([
-            ("DataVersion", Tag::Int(horizon_world::DATA_VERSION)),
+            ("DataVersion", Tag::Int(velors_world::DATA_VERSION)),
             ("states", Tag::List(states)),
             ("defaults", Tag::Compound(defaults)),
         ]))
@@ -571,7 +571,7 @@ impl TargetPalette {
     }
 
     /// Run `f` with bindings over this palette. Mirrors
-    /// features.rs `horizon_feature_bindings`, plus the
+    /// features.rs `velors_feature_bindings`, plus the
     /// ore tags; block properties are deliberately not
     /// bound (see module header, matter_phase SOLID).
     pub fn with_bindings<R>(
@@ -659,7 +659,7 @@ pub fn static_palette_name(name: &str) -> &'static str {
     })
 }
 
-/// `horizon:matter_phase` phases, exactly the five
+/// `velors:matter_phase` phases, exactly the five
 /// case-sensitive names vendored decode accepts
 /// (`phase_to_test_for`). Typed so constructed rules
 /// cannot smuggle an unknown/lowercase phase or JSON
@@ -670,7 +670,7 @@ pub fn static_palette_name(name: &str) -> &'static str {
 pub(crate) enum MatterPhaseKind {
     /// Not air, not liquid, and `can_occlude`. Cannot
     /// decode against this palette (see header): the
-    /// constructor returns Horizon's decode error.
+    /// constructor returns Velors's decode error.
     Solid,
     Liquid,
     Air,
@@ -690,21 +690,21 @@ impl MatterPhaseKind {
     }
 }
 
-/// A decoded Horizon `RuleTest` bound to the palette.
+/// A decoded Velors `RuleTest` bound to the palette.
 /// Clone is cheap (bound state sets are `Arc`s inside
-/// Horizon); cache decoded sets, do not re-decode per
+/// Velors); cache decoded sets, do not re-decode per
 /// cell.
 #[derive(Clone, Debug)]
 pub(crate) struct BedrockRuleTest {
-    inner: HorizonRuleTest,
+    inner: VelorsRuleTest,
 }
 
 impl BedrockRuleTest {
     /// Decode datapack rule JSON against the palette,
-    /// through Horizon's own `RuleTest::from_json`.
+    /// through Velors's own `RuleTest::from_json`.
     /// Unknown predicate types, unknown blocks and
     /// malformed JSON error; an unbound `tag_match`
-    /// tag decodes to Horizon's empty set (see header)
+    /// tag decodes to Velors's empty set (see header)
     /// — prefer `tag_match` below for constructed
     /// rules, which refuses unbound tags.
     pub fn from_json(
@@ -713,18 +713,18 @@ impl BedrockRuleTest {
     ) -> Result<Self, RuleTestError> {
         Ok(Self {
             inner: palette
-                .with_bindings(|b| HorizonRuleTest::from_json(json, b))?,
+                .with_bindings(|b| VelorsRuleTest::from_json(json, b))?,
         })
     }
 
     /// The vendored rule, for callers that already hold
     /// palette `BlockStateId`s (phase-C world adapter).
-    pub fn inner(&self) -> &HorizonRuleTest {
+    pub fn inner(&self) -> &VelorsRuleTest {
         &self.inner
     }
 
     /// Test a palette state directly. RNG draws are
-    /// Horizon's: random rules draw only on a block /
+    /// Velors's: random rules draw only on a block /
     /// state match, in node order, short-circuited.
     pub fn test_state(
         &self,
@@ -789,7 +789,7 @@ impl BedrockRuleTest {
 
     /// `minecraft:tag_match` on a palette-bound tag.
     /// Unbound tags error here instead of decoding to
-    /// Horizon's silent empty set.
+    /// Velors's silent empty set.
     pub fn tag_match(
         palette: &TargetPalette,
         tag: &str,
@@ -934,7 +934,7 @@ impl BedrockRuleTest {
         )
     }
 
-    /// `horizon:matter_phase` (Repurposed Structures'
+    /// `velors:matter_phase` (Repurposed Structures'
     /// MatterPhaseRuleTest, as vendored). `invert`
     /// maps to `invert_condition`: vendored test is
     /// `matched != invert`, draws no RNG, and reads
@@ -955,7 +955,7 @@ impl BedrockRuleTest {
     ) -> Result<Self, RuleTestError> {
         Self::decode(
             format!(
-                "{{\"predicate_type\":\"horizon:matter_phase\",\
+                "{{\"predicate_type\":\"velors:matter_phase\",\
                  \"phase_to_test_for\":\"{}\",\
                  \"invert_condition\":{invert}}}",
                 phase.as_str()
@@ -1009,7 +1009,7 @@ pub mod rule_json {
 
 /// One ordered replacement target: rule JSON plus the
 /// Bedrock output block name a match stamps. Order is
-/// semantic — first matching target wins, in Horizon
+/// semantic — first matching target wins, in Velors
 /// `place` and in `TargetSet::first_match` alike.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ReplacementTarget {
@@ -1173,7 +1173,7 @@ pub fn blob_targets_for(
     })
 }
 
-/// `targets` array JSON for a Horizon configured
+/// `targets` array JSON for a Velors configured
 /// feature, in the exact shape `decode_targets`
 /// reads: `[{"target":{...},"state":{"id":"..."}}]`.
 pub fn targets_json(targets: &[ReplacementTarget]) -> String {
@@ -1258,7 +1258,7 @@ pub fn replace_single_block_json(
 
 /// Phase-A geometry JSON: `block_match stone` into
 /// stone, discard 0. Now the production builder for
-/// `features::horizon_ore_feature` (replacing its old
+/// `features::velors_ore_feature` (replacing its old
 /// `always_true` format string); decodes against the
 /// existing four-state registry and produces
 /// identical cells/RNG in the all-stone virtual world
@@ -1276,7 +1276,7 @@ pub fn geometry_ore_feature_json(size: i32) -> Option<String> {
 }
 
 /// Phase-A scattered twin for
-/// `features::horizon_scattered_ore_feature`.
+/// `features::velors_scattered_ore_feature`.
 pub fn geometry_scattered_ore_feature_json(size: i32) -> Option<String> {
     (0..=64).contains(&size).then(|| {
         format!(
@@ -1289,7 +1289,7 @@ pub fn geometry_scattered_ore_feature_json(size: i32) -> Option<String> {
 }
 
 /// A decoded ordered target list, evaluated
-/// caller-side with Horizon's first-match order.
+/// caller-side with Velors's first-match order.
 /// This is the phase-B replacement for worldgen's
 /// hand-rolled base-stone filter + variant pick; the
 /// caller still owns geometry, carved/placed guards
@@ -1351,7 +1351,7 @@ impl TargetSet {
     /// (above terrain / carved / surface filler in
     /// worldgen's model) and matches nothing without
     /// consuming RNG. Random rules draw in target
-    /// order exactly as Horizon's `place` loop does.
+    /// order exactly as Velors's `place` loop does.
     pub fn first_match(
         &self,
         palette: &TargetPalette,
@@ -1489,8 +1489,8 @@ pub fn blob_first_match(
 }
 
 /// Phase-C placement frame: feature origin plus the
-/// dimension build height Horizon clips/gates against.
-/// `sea_level` only fills Horizon's generation context;
+/// dimension build height Velors clips/gates against.
+/// `sea_level` only fills Velors's generation context;
 /// ore placement itself does not read it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PhaseCPlacement {
@@ -1504,7 +1504,7 @@ impl PhaseCPlacement {
     fn validate(&self) -> Result<(), RuleTestError> {
         // Mirror features.rs validate_feature_origin:
         // the direct entry bypasses the dispatcher, so
-        // an edge origin must not reach Horizon's
+        // an edge origin must not reach Velors's
         // wrapping sphere chain. No RNG is drawn
         // before this check in the entries below.
         let lo = i32::MIN + 4096;
@@ -1523,7 +1523,7 @@ impl PhaseCPlacement {
     }
 }
 
-/// Phase-C name world (header step 4): Horizon's
+/// Phase-C name world (header step 4): Velors's
 /// `OreFeature::place` / `ScatteredOreFeature::place`
 /// run over real Bedrock block names instead of the
 /// all-stone geometry world. Reads answer
@@ -1531,13 +1531,13 @@ impl PhaseCPlacement {
 /// name reads as air (carved / above terrain / no
 /// host), an unmodelled name as the unknown sentinel
 /// (never a target, never air for exposure). Writes
-/// are recorded in Horizon order and read back, so a
+/// are recorded in Velors order and read back, so a
 /// revisited cell sees its placed ore name and does
 /// not re-match. Outside `[min_y, max_y]` reads are
-/// air, section reads are `None` (Horizon default via
+/// air, section reads are `None` (Velors default via
 /// `outside_build_height`), and writes are refused
 /// and never recorded. `ocean_floor_at(x, z)` is the
-/// real per-column ocean-floor height: Horizon's
+/// real per-column ocean-floor height: Velors's
 /// height gate falls back to it column by column
 /// (`any_height_at_least` deliberately left at the
 /// default `None`, never always-true). Both closures
@@ -1578,7 +1578,7 @@ where
         })
     }
 
-    /// Writes so far, in Horizon order.
+    /// Writes so far, in Velors order.
     pub fn placed(&self) -> &[([i32; 3], &'static str)] {
         &self.placed
     }
@@ -1608,7 +1608,7 @@ where
         {
             return false;
         }
-        // Horizon only writes decoded target states,
+        // Velors only writes decoded target states,
         // which are palette ids; anything else is
         // refused rather than recorded nameless.
         let Some(name) = self.palette.name(state) else {
@@ -1620,7 +1620,7 @@ where
     }
 }
 
-impl<F, H> horizon_world::worldgen::feature::FeatureWorld
+impl<F, H> velors_world::worldgen::feature::FeatureWorld
     for PhaseCNameWorld<'_, F, H>
 where
     F: FnMut([i32; 3]) -> Option<&'static str>,
@@ -1643,7 +1643,7 @@ where
     }
 }
 
-impl<F, H> horizon_world::worldgen::placement::PlacementContext
+impl<F, H> velors_world::worldgen::placement::PlacementContext
     for PhaseCNameWorld<'_, F, H>
 where
     F: FnMut([i32; 3]) -> Option<&'static str>,
@@ -1651,11 +1651,11 @@ where
 {
     fn generation(
         &self,
-    ) -> horizon_world::worldgen::anchor::WorldGenerationContext {
+    ) -> velors_world::worldgen::anchor::WorldGenerationContext {
         let height = (i64::from(self.placement.max_y)
             - i64::from(self.placement.min_y)
             + 1) as i32;
-        horizon_world::worldgen::anchor::WorldGenerationContext::new(
+        velors_world::worldgen::anchor::WorldGenerationContext::new(
             self.placement.min_y,
             height,
             self.placement.sea_level,
@@ -1663,29 +1663,29 @@ where
     }
     fn min_y(
         &mut self,
-    ) -> Result<i32, horizon_world::worldgen::placement::PlacementQueryError>
+    ) -> Result<i32, velors_world::worldgen::placement::PlacementQueryError>
     {
         Ok(self.placement.min_y)
     }
     fn max_y(
         &mut self,
-    ) -> Result<i32, horizon_world::worldgen::placement::PlacementQueryError>
+    ) -> Result<i32, velors_world::worldgen::placement::PlacementQueryError>
     {
         Ok(self.placement.max_y)
     }
     fn height(
         &mut self,
-        _kind: horizon_world::heightmap::HeightmapType,
+        _kind: velors_world::heightmap::HeightmapType,
         x: i32,
         z: i32,
-    ) -> Result<i32, horizon_world::worldgen::placement::PlacementQueryError>
+    ) -> Result<i32, velors_world::worldgen::placement::PlacementQueryError>
     {
         // OreFeature only asks OceanFloorWg; the
         // closure is that height by contract.
         Ok((self.ocean_floor_at)(x, z))
     }
     // any_height_at_least: default None on purpose —
-    // Horizon then asks height() per column, which is
+    // Velors then asks height() per column, which is
     // the real gate. Answering Some(true) here would
     // place high veins vanilla skips.
     fn block_state(
@@ -1693,7 +1693,7 @@ where
         position: [i32; 3],
     ) -> Result<
         BlockStateId,
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         Ok(self.read(position))
     }
@@ -1703,12 +1703,12 @@ where
         state: BlockStateId,
     ) -> Result<
         (),
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         if self.write(position, state) {
             Ok(())
         } else {
-            Err(horizon_world::worldgen::placement::
+            Err(velors_world::worldgen::placement::
                 PlacementQueryError::Unavailable)
         }
     }
@@ -1716,9 +1716,9 @@ where
 
 #[derive(Clone)]
 enum PhaseCFeature {
-    Ore(horizon_world::worldgen::ore_feature::OreFeature),
+    Ore(velors_world::worldgen::ore_feature::OreFeature),
     Scattered(
-        horizon_world::worldgen::ore_feature::ScatteredOreFeature,
+        velors_world::worldgen::ore_feature::ScatteredOreFeature,
     ),
 }
 
@@ -1751,11 +1751,11 @@ fn phase_c_feature(
         let feature = with_palette(|palette| {
             palette.with_bindings(|bindings| {
                 if scattered {
-                    horizon_world::worldgen::ore_feature::
+                    velors_world::worldgen::ore_feature::
                         ScatteredOreFeature::from_json(&json, bindings)
                         .map(PhaseCFeature::Scattered)
                 } else {
-                    horizon_world::worldgen::ore_feature::OreFeature::
+                    velors_world::worldgen::ore_feature::OreFeature::
                         from_json(&json, bindings)
                         .map(PhaseCFeature::Ore)
                 }
@@ -1766,12 +1766,12 @@ fn phase_c_feature(
     })
 }
 
-/// Phase-C entry: full Horizon `OreFeature::place`
+/// Phase-C entry: full Velors `OreFeature::place`
 /// with the real vanilla targets for `ore` over the
-/// caller's name world. Returns writes in Horizon
+/// caller's name world. Returns writes in Velors
 /// order for the caller to stamp (they can fall
 /// outside chunk bounds). Discard/exposure/height
-/// gate all run inside Horizon — the caller must NOT
+/// gate all run inside Velors — the caller must NOT
 /// also roll `ore_air_exposure_keep` (header step 4).
 /// Live: worldgen `place_ore_vein` is the caller.
 pub fn place_ore_phase_c<F, H>(
@@ -1807,7 +1807,7 @@ where
     })
 }
 
-/// Scattered twin (emerald): Horizon's
+/// Scattered twin (emerald): Velors's
 /// `ScatteredOreFeature::place`, real targets,
 /// read-your-writes so a revisited attempt does not
 /// re-place. No height gate exists in scattered
@@ -1848,7 +1848,7 @@ where
 #[cfg(all(test, feature = "g5-tests"))]
 mod tests {
     use super::*;
-    use horizon_core::random::LegacyRandom;
+    use velors_core::random::LegacyRandom;
 
     fn palette() -> TargetPalette {
         TargetPalette::new()
@@ -1957,7 +1957,7 @@ mod tests {
         let state = BedrockRuleTest::blockstate_match(&p, "deepslate").unwrap();
         assert!(state.test_name(&p, "minecraft:deepslate", [0, 0, 0], &mut rng));
         assert!(!state.test_name(&p, "minecraft:stone", [0, 0, 0], &mut rng));
-        // Datapack JSON decodes through Horizon; junk
+        // Datapack JSON decodes through Velors; junk
         // and unknown predicate types error.
         assert!(BedrockRuleTest::from_json(
             "{\"predicate_type\":\"block_match\",\"block\":\"stone\"}", &p
@@ -2189,13 +2189,13 @@ mod tests {
         let p = palette();
         let mut rng = LegacyRandom::new(3);
         let liquid = BedrockRuleTest::from_json(
-            "{\"predicate_type\":\"horizon:matter_phase\",\
+            "{\"predicate_type\":\"velors:matter_phase\",\
              \"phase_to_test_for\":\"LIQUID\"}", &p).unwrap();
         assert!(liquid.test_name(&p, "minecraft:water", [0, 0, 0], &mut rng));
         assert!(liquid.test_name(&p, "minecraft:lava", [0, 0, 0], &mut rng));
         assert!(!liquid.test_name(&p, "minecraft:stone", [0, 0, 0], &mut rng));
         let air = BedrockRuleTest::from_json(
-            "{\"predicate_type\":\"horizon:matter_phase\",\
+            "{\"predicate_type\":\"velors:matter_phase\",\
              \"phase_to_test_for\":\"AIR\"}", &p).unwrap();
         assert!(air.test_name(&p, "minecraft:cave_air", [0, 0, 0], &mut rng));
         assert!(!air.test_name(&p, "minecraft:stone", [0, 0, 0], &mut rng));
@@ -2205,7 +2205,7 @@ mod tests {
         // typed constructor and raw JSON, inverted or
         // not (the error precedes inversion).
         assert!(BedrockRuleTest::from_json(
-            "{\"predicate_type\":\"horizon:matter_phase\",\
+            "{\"predicate_type\":\"velors:matter_phase\",\
              \"phase_to_test_for\":\"SOLID\"}", &p).is_err());
         for invert in [false, true] {
             assert!(BedrockRuleTest::matter_phase(
@@ -2259,12 +2259,12 @@ mod tests {
         // non-boolean invert all error; omitted invert
         // defaults to false (liquid above).
         for json in [
-            "{\"predicate_type\":\"horizon:matter_phase\",\
+            "{\"predicate_type\":\"velors:matter_phase\",\
              \"phase_to_test_for\":\"GAS\"}",
-            "{\"predicate_type\":\"horizon:matter_phase\",\
+            "{\"predicate_type\":\"velors:matter_phase\",\
              \"phase_to_test_for\":\"liquid\"}",
-            "{\"predicate_type\":\"horizon:matter_phase\"}",
-            "{\"predicate_type\":\"horizon:matter_phase\",\
+            "{\"predicate_type\":\"velors:matter_phase\"}",
+            "{\"predicate_type\":\"velors:matter_phase\",\
              \"phase_to_test_for\":\"LIQUID\",\
              \"invert_condition\":\"yes\"}",
         ] {
@@ -2424,26 +2424,26 @@ mod tests {
     }
 
     #[test]
-    fn feature_json_decodes_in_horizon() {
+    fn feature_json_decodes_in_velors() {
         let p = palette();
         // Real-target ore / scattered / replace-single
-        // JSON decodes through Horizon's own feature
+        // JSON decodes through Velors's own feature
         // decoders against palette bindings.
         let json = ore_feature_json("coal_ore", 17, 0.5).unwrap();
         assert!(!json.contains("always_true"), "{json}");
         p.with_bindings(|b| {
-            horizon_world::worldgen::ore_feature::OreFeature::
+            velors_world::worldgen::ore_feature::OreFeature::
                 from_json(&json, b).unwrap();
         });
         let json = scattered_ore_feature_json("emerald_ore", 3, 0.0).unwrap();
         p.with_bindings(|b| {
-            horizon_world::worldgen::ore_feature::ScatteredOreFeature::
+            velors_world::worldgen::ore_feature::ScatteredOreFeature::
                 from_json(&json, b).unwrap();
         });
         let json = replace_single_block_json(
             &ore_targets("ancient_debris").unwrap());
         p.with_bindings(|b| {
-            horizon_world::worldgen::block_feature::ReplaceBlockFeature::
+            velors_world::worldgen::block_feature::ReplaceBlockFeature::
                 from_json(&json, b).unwrap();
         });
         // Bounds mirror vendored decode.
@@ -2454,18 +2454,18 @@ mod tests {
         assert!(matches!(ore_feature_json("grass_block", 17, 0.0),
                          Err(RuleTestError::UnknownOre(_))));
         // Phase-A geometry JSON: no placeholder, stone
-        // target, same bounds, decodes in Horizon.
+        // target, same bounds, decodes in Velors.
         for size in [0, 4, 17, 64] {
             let json = geometry_ore_feature_json(size).unwrap();
             assert!(!json.contains("always_true"), "{json}");
             assert!(json.contains("block_match"), "{json}");
             p.with_bindings(|b| {
-                horizon_world::worldgen::ore_feature::OreFeature::
+                velors_world::worldgen::ore_feature::OreFeature::
                     from_json(&json, b).unwrap();
             });
             let json = geometry_scattered_ore_feature_json(size).unwrap();
             p.with_bindings(|b| {
-                horizon_world::worldgen::ore_feature::ScatteredOreFeature::
+                velors_world::worldgen::ore_feature::ScatteredOreFeature::
                     from_json(&json, b).unwrap();
             });
         }
@@ -2483,12 +2483,12 @@ mod tests {
     /// Uniform-state recording world for the phase-A
     /// contract: every cell reads `state`, writes are
     /// recorded in order, height gate always passes —
-    /// the shape of features.rs `HorizonCellWorld`.
+    /// the shape of features.rs `VelorsCellWorld`.
     struct UniformWorld {
         state: BlockStateId,
         placed: Vec<[i32; 3]>,
     }
-    impl horizon_world::worldgen::feature::FeatureWorld
+    impl velors_world::worldgen::feature::FeatureWorld
         for UniformWorld
     {
         type Error = std::convert::Infallible;
@@ -2505,49 +2505,49 @@ mod tests {
             Ok(true)
         }
     }
-    impl horizon_world::worldgen::placement::PlacementContext
+    impl velors_world::worldgen::placement::PlacementContext
         for UniformWorld
     {
         fn generation(&self)
-            -> horizon_world::worldgen::anchor::
+            -> velors_world::worldgen::anchor::
                 WorldGenerationContext
         {
-            horizon_world::worldgen::anchor::
+            velors_world::worldgen::anchor::
                 WorldGenerationContext::new(-64, 384, 63)
         }
         fn min_y(&mut self) -> Result<i32,
-            horizon_world::worldgen::placement::
+            velors_world::worldgen::placement::
                 PlacementQueryError>
         {
             Ok(-64)
         }
         fn max_y(&mut self) -> Result<i32,
-            horizon_world::worldgen::placement::
+            velors_world::worldgen::placement::
                 PlacementQueryError>
         {
             Ok(319)
         }
         fn height(&mut self,
-                  _kind: horizon_world::heightmap::HeightmapType,
+                  _kind: velors_world::heightmap::HeightmapType,
                   _x: i32, _z: i32)
             -> Result<i32,
-                horizon_world::worldgen::placement::
+                velors_world::worldgen::placement::
                     PlacementQueryError>
         {
             Ok(319)
         }
         fn any_height_at_least(&mut self,
-            _kind: horizon_world::heightmap::HeightmapType,
+            _kind: velors_world::heightmap::HeightmapType,
             _corner: [i32; 2], _size: i32, _y: i32)
             -> Result<Option<bool>,
-                horizon_world::worldgen::placement::
+                velors_world::worldgen::placement::
                     PlacementQueryError>
         {
             Ok(Some(true))
         }
         fn block_state(&mut self, _position: [i32; 3])
             -> Result<BlockStateId,
-                horizon_world::worldgen::placement::
+                velors_world::worldgen::placement::
                     PlacementQueryError>
         {
             Ok(self.state)
@@ -2555,7 +2555,7 @@ mod tests {
         fn set_section_block(&mut self, position: [i32; 3],
                              _state: BlockStateId)
             -> Result<(),
-                horizon_world::worldgen::placement::
+                velors_world::worldgen::placement::
                     PlacementQueryError>
         {
             self.placed.push(position);
@@ -2613,7 +2613,7 @@ mod tests {
                      \"discard_chance_on_air_exposure\":0.0}}");
                 let run = |json: &str| {
                     let feature = p.with_bindings(|b| {
-                        horizon_world::worldgen::ore_feature::
+                        velors_world::worldgen::ore_feature::
                             OreFeature::from_json(json, b).unwrap()
                     });
                     let mut world =
@@ -2640,7 +2640,7 @@ mod tests {
                      \"discard_chance_on_air_exposure\":0.0}}");
                 let run = |json: &str| {
                     let feature = p.with_bindings(|b| {
-                        horizon_world::worldgen::ore_feature::
+                        velors_world::worldgen::ore_feature::
                             ScatteredOreFeature::from_json(json, b)
                             .unwrap()
                     });
@@ -2672,7 +2672,7 @@ mod tests {
                    \"discard_chance_on_air_exposure\":0.0}";
         let run_granite = |json: &str| {
             let feature = p.with_bindings(|b| {
-                horizon_world::worldgen::ore_feature::OreFeature::
+                velors_world::worldgen::ore_feature::OreFeature::
                     from_json(json, b).unwrap()
             });
             let mut world =
@@ -2978,7 +2978,7 @@ mod tests {
             self.placed.push((position, name));
         }
     }
-    impl horizon_world::worldgen::feature::FeatureWorld for NameWorld<'_> {
+    impl velors_world::worldgen::feature::FeatureWorld for NameWorld<'_> {
         type Error = std::convert::Infallible;
         fn block(
             &mut self,
@@ -2996,53 +2996,53 @@ mod tests {
             Ok(true)
         }
     }
-    impl horizon_world::worldgen::placement::PlacementContext
+    impl velors_world::worldgen::placement::PlacementContext
         for NameWorld<'_>
     {
         fn generation(
             &self,
-        ) -> horizon_world::worldgen::anchor::WorldGenerationContext {
-            horizon_world::worldgen::anchor::WorldGenerationContext::new(
+        ) -> velors_world::worldgen::anchor::WorldGenerationContext {
+            velors_world::worldgen::anchor::WorldGenerationContext::new(
                 -64, 384, 63,
             )
         }
         fn min_y(
             &mut self,
-        ) -> Result<i32, horizon_world::worldgen::placement::PlacementQueryError>
+        ) -> Result<i32, velors_world::worldgen::placement::PlacementQueryError>
         {
             Ok(-64)
         }
         fn max_y(
             &mut self,
-        ) -> Result<i32, horizon_world::worldgen::placement::PlacementQueryError>
+        ) -> Result<i32, velors_world::worldgen::placement::PlacementQueryError>
         {
             Ok(319)
         }
         fn height(
             &mut self,
-            _kind: horizon_world::heightmap::HeightmapType,
+            _kind: velors_world::heightmap::HeightmapType,
             _x: i32,
             _z: i32,
-        ) -> Result<i32, horizon_world::worldgen::placement::PlacementQueryError>
+        ) -> Result<i32, velors_world::worldgen::placement::PlacementQueryError>
         {
             Ok(self.floor)
         }
         fn any_height_at_least(
             &mut self,
-            _kind: horizon_world::heightmap::HeightmapType,
+            _kind: velors_world::heightmap::HeightmapType,
             _corner: [i32; 2],
             _size: i32,
             _y: i32,
         ) -> Result<
             Option<bool>,
-            horizon_world::worldgen::placement::PlacementQueryError,
+            velors_world::worldgen::placement::PlacementQueryError,
         > {
             Ok(self.gate)
         }
         fn block_state(
             &mut self,
             position: [i32; 3],
-        ) -> Result<BlockStateId, horizon_world::worldgen::placement::PlacementQueryError>
+        ) -> Result<BlockStateId, velors_world::worldgen::placement::PlacementQueryError>
         {
             Ok(self.read(position))
         }
@@ -3050,7 +3050,7 @@ mod tests {
             &mut self,
             position: [i32; 3],
             state: BlockStateId,
-        ) -> Result<(), horizon_world::worldgen::placement::PlacementQueryError>
+        ) -> Result<(), velors_world::worldgen::placement::PlacementQueryError>
         {
             self.write(position, state);
             Ok(())
@@ -3070,7 +3070,7 @@ mod tests {
             seed: i64,
         ) -> (bool, Placed, i64) {
             let feature = p.with_bindings(|b| {
-                horizon_world::worldgen::ore_feature::OreFeature::from_json(
+                velors_world::worldgen::ore_feature::OreFeature::from_json(
                     json, b,
                 )
                 .unwrap()
@@ -3200,7 +3200,7 @@ mod tests {
         // reads re-place duplicates.
         let run_scattered = |json: &str| {
             let feature = p.with_bindings(|b| {
-                horizon_world::worldgen::ore_feature::ScatteredOreFeature::from_json(
+                velors_world::worldgen::ore_feature::ScatteredOreFeature::from_json(
                     json, b,
                 )
                 .unwrap()
@@ -3290,7 +3290,7 @@ mod tests {
         .unwrap()
         .is_empty());
         // Real height gate: ocean floor below the vein
-        // skips it after exactly Horizon's header draws
+        // skips it after exactly Velors's header draws
         // (direction + two Y offsets), no always-true.
         let (placed, next) = run("minecraft:stone", 0.0, -64, 42);
         assert!(placed.is_empty());

@@ -1,4 +1,4 @@
-//! Bedrock boundary for vendored Horizon `material_extensions`
+//! Bedrock boundary for vendored Velors `material_extensions`
 //! (eroded-badlands hoodoo pillars + frozen-ocean icebergs).
 //!
 //! LIVE (G4 wave, 2026-12-16; no cargo this lane, NOT
@@ -25,7 +25,7 @@
 //! ids differ from material_stage's table. Kept as tested
 //! reference seam, not production surface.
 //!
-//! Vendored real API (crates/horizon-world/src/worldgen/
+//! Vendored real API (crates/velors-world/src/worldgen/
 //! material_extensions.rs, 229 lines): `MaterialExtensions::
 //! new(random: P: PositionalRandom, blocks: ExtensionBlocks
 //! {default,water,packed_ice,snow}, noises: ExtensionNoises
@@ -65,7 +65,7 @@
 //! pass3/pass4 against vendored generator.rs noise binding +
 //! its noise_def table (same names/octaves). All pillar/
 //! iceberg shape, height, snow-cap and melt math is
-//! Horizon's; the only local code is this binding plus the
+//! Velors's; the only local code is this binding plus the
 //! unused name<->sentinel classification below.
 //!
 //! Remaining honest gaps: amplitudes/datapack values not
@@ -83,22 +83,22 @@ use std::collections::BTreeMap;
 use std::convert::Infallible;
 use std::sync::Arc;
 
-use horizon_core::noise::Noise;
-use horizon_core::position::BlockPos;
-use horizon_core::random::XoroshiroPositionalRandom;
+use velors_core::noise::Noise;
+use velors_core::position::BlockPos;
+use velors_core::random::XoroshiroPositionalRandom;
 #[cfg(all(test, feature = "g4-tests"))]
-use horizon_world::registry::BlockStateId;
-use horizon_world::worldgen::biome_temperature::{
+use velors_world::registry::BlockStateId;
+use velors_world::worldgen::biome_temperature::{
     BiomeTemperature, BiomeTemperatureSettings, TemperatureModifier,
 };
-use horizon_world::worldgen::material_extensions::ExtensionNoises;
+use velors_world::worldgen::material_extensions::ExtensionNoises;
 #[cfg(all(test, feature = "g4-tests"))]
-use horizon_world::worldgen::material_extensions::{
+use velors_world::worldgen::material_extensions::{
     ExtensionBlocks, MaterialColumn, MaterialExtensions,
 };
 
 #[cfg(all(test, feature = "g4-tests"))]
-pub use horizon_world::worldgen::material_extensions::ExtensionError;
+pub use velors_world::worldgen::material_extensions::ExtensionError;
 
 /// Writes one hook made, in vendored provider order:
 /// `(y, bedrock block name)`. Already applied to the column
@@ -274,7 +274,7 @@ pub fn vanilla_noises(seed: i64) -> ExtensionNoises {
                 first_octave,
                 &[1.0, 1.0, 1.0, 1.0],
             )
-            .horizon()
+            .velors()
             .clone(),
         )
     };
@@ -294,7 +294,7 @@ pub fn vanilla_noises(seed: i64) -> ExtensionNoises {
 pub fn root_positional(seed: i64) -> XoroshiroPositionalRandom {
     *crate::vanilla_noise::Xoroshiro::from_seed(seed)
         .splitter()
-        .horizon()
+        .velors()
 }
 
 /// Frozen-ocean climate settings (base 0.0, Frozen modifier,
@@ -496,7 +496,7 @@ impl BedrockMaterialExtensions {
 #[cfg(all(test, feature = "g4-tests"))]
 mod tests {
     use super::*;
-    use horizon_core::noise::NanRange;
+    use velors_core::noise::NanRange;
     use std::cell::Cell;
 
     #[derive(Debug)]
@@ -669,7 +669,7 @@ mod tests {
         }
         assert!(seed_differs, "extension noises must depend on the seed");
 
-        use horizon_core::random::{PositionalRandom, RandomSource};
+        use velors_core::random::{PositionalRandom, RandomSource};
         let draws = |seed: i64| {
             let mut r = root_positional(seed).at(BlockPos::new(10, 0, -20));
             [r.next_long(), r.next_long(), r.next_long()]
@@ -902,7 +902,7 @@ mod tests {
 
     #[test]
     fn root_positional_extreme_seeds() {
-        use horizon_core::random::{PositionalRandom, RandomSource};
+        use velors_core::random::{PositionalRandom, RandomSource};
         for seed in [i64::MIN, -1, 0, i64::MAX] {
             let draws = |seed: i64| {
                 let mut r = root_positional(seed).at(BlockPos::new(-3, 0, 5));

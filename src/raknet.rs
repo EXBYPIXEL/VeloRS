@@ -634,12 +634,12 @@ impl RakNetServer {
     }
 
     /// The `MCPE;...` server-list string (only the MOTD field
-    /// escapes `;`; gamemode display from horizon-core).
+    /// escapes `;`; gamemode display from velors-core).
     pub fn motd_string(&self, config: &Config, online: u32) -> String {
         let motd = config.motd.replace(';', "\\;");
-        // Display spelling owned by horizon-core game_mode
+        // Display spelling owned by velors-core game_mode
         // (adventure/spectator no longer collapse to survival).
-        let gamemode = horizon_core::game_mode::GameMode::from_id_clamped(
+        let gamemode = velors_core::game_mode::GameMode::from_id_clamped(
             config.gamemode,
         )
         .bedrock_display_name();

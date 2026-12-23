@@ -1,9 +1,9 @@
 //! live48 lane: nether delta patches (`minecraft:delta_feature`).
 //!
 //! Vendored source (read, not copied):
-//! `crates/horizon-world/src/worldgen/delta.rs` (202 lines:
+//! `crates/velors-world/src/worldgen/delta.rs` (202 lines:
 //! `DeltaFeature::from_json` / `DeltaFeature::place`,
-//! `DeltaError`). Horizon's own code computes every cell:
+//! `DeltaError`). Velors's own code computes every cell:
 //! the 90% rim draw, rim/size uniform sampling, the
 //! diamond (Manhattan) walk in depth order, the cavity
 //! check (cell not in the blocked set — bedrock, nether
@@ -14,7 +14,7 @@
 //! This file is only the Bedrock boundary: a synthetic
 //! Java registry so the configured feature decodes, a
 //! `FeatureWorld` that classifies caller terrain as
-//! air / solid / blocked and records Horizon's writes
+//! air / solid / blocked and records Velors's writes
 //! (read back by later cavity checks, as in a real world),
 //! and Bedrock names for the two written kinds (Java
 //! `magma_block` is Bedrock `minecraft:magma`; contents
@@ -30,7 +30,7 @@
 //! `nether_decorate` (4798) at 4861, reached
 //! via `dim_decor` (6613) / `dim_chunk_overlay`
 //! (6644).
-//! Horizon's shape / cavity rule / rim-contents
+//! Velors's shape / cavity rule / rim-contents
 //! shift / draw order are live, the attempt model
 //! is the BDS feature rule (below), attempts draw
 //! from a dedicated per-feature stream, and
@@ -50,7 +50,7 @@
 //!   (`nether_biome_at == BIOME_BASALT_DELTAS`).
 //!   No heightmap, no floor snap, no origin
 //!   pre-check: a buried/floating origin is fine,
-//!   Horizon's per-walked-cell cavity check decides
+//!   Velors's per-walked-cell cavity check decides
 //!   (pinned by test). Walked/shifted cells are
 //!   never biome-checked, so a delta can cross into
 //!   a neighbouring biome. Chunk guard: the 50
@@ -72,7 +72,7 @@
 //!   fungus/scatter decor stream. Only a
 //!   biome-passing origin draws two `next_u32`s
 //!   seeding a fresh `LegacyRandom`
-//!   `((hi << 32) | lo) as i64`; Horizon's draws on
+//!   `((hi << 32) | lo) as i64`; Velors's draws on
 //!   it are, in order: rim `next_double < 0.9`,
 //!   rim_x and rim_z uniform samples iff that draw
 //!   fired, then size rx and rz uniform samples
@@ -110,7 +110,7 @@
 //!   classified (delta passes do not read each
 //!   other); rim-over-contents conflicts resolve at
 //!   merge, where source lava beats a magma rim
-//!   regardless of chunk order, matching Horizon's
+//!   regardless of chunk order, matching Velors's
 //!   blocked-contents rule at the final world.
 //!
 //! Honest remainders (not vanilla yet):
@@ -138,7 +138,7 @@
 //! Pass4 caller-partial hardening (this file only):
 //! origin rejected (no RNG, no classify calls) when the
 //! walk + rim shift + cavity neighbours could reach
-//! past `i32` bounds — Horizon's `offset` is
+//! past `i32` bounds — Velors's `offset` is
 //! `wrapping_add`, so an extreme origin would wrap
 //! queries/writes to the opposite world edge instead
 //! of failing; classify answers are memoised per call
@@ -174,7 +174,7 @@
 //! so catching here would not save the process anyway).
 //! Calling `delta_cells` re-entrantly from inside
 //! `classify` is safe: the feature-cache borrow is not
-//! held while Horizon places.
+//! held while Velors places.
 //!
 //! Pass6 (this file only, no caller change, no cargo
 //! in lane): header corrected to the exact contract
@@ -187,7 +187,7 @@
 //!
 //! Test fix (log2): `contents_shift_without_rim`
 //! wrongly read `rim_size (0, 2)` as an (x, z) pair
-//! forcing `rim_x = 0`; vendored Horizon samples
+//! forcing `rim_x = 0`; vendored Velors samples
 //! that one range for both offsets. The test now
 //! replays the draws and asserts exact cells for
 //! every case (shifted-no-rim and rim+shifted);
@@ -221,7 +221,7 @@
 //!
 //! Pass9 (this file only, no caller change, no
 //! cargo in lane): write-readback order pinned --
-//! an earlier contents (lava, in Horizon's blocked
+//! an earlier contents (lava, in Velors's blocked
 //! set) cell is never overwritten by a later rim
 //! or contents write, while an earlier rim
 //! (magma, not blocked) cell can be overwritten
@@ -256,10 +256,10 @@
 //! shifted attempt). No other behaviour change.
 use std::collections::HashMap;
 
-/// What the caller's terrain looks like to Horizon's
+/// What the caller's terrain looks like to Velors's
 /// cavity check. Only three answers matter: air (the cell
 /// above a delta cell must be air, the other five sides
-/// must not be), blocked (Horizon's blocked set plus the
+/// must not be), blocked (Velors's blocked set plus the
 /// contents block; never written over), and solid
 /// (everything else; a delta cell may replace it).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -269,7 +269,7 @@ pub enum DeltaBlock {
     Blocked,
 }
 
-/// Which of the two configured blocks Horizon wrote.
+/// Which of the two configured blocks Velors wrote.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeltaKind {
     /// Rim block at the walked cell (vanilla magma block).
@@ -279,7 +279,7 @@ pub enum DeltaKind {
     Contents,
 }
 
-/// One cell Horizon wrote, in Horizon's write order.
+/// One cell Velors wrote, in Velors's write order.
 /// A position can appear twice (rim, then contents over
 /// it, or a later walk step); stamping in order, last
 /// write wins, matches a real world.
@@ -325,7 +325,7 @@ pub const VANILLA_MAX_CELLS: usize =
         as usize;
 
 // Synthetic-registry state ids, in construction order
-// below. The registry exists only so Horizon's bindings
+// below. The registry exists only so Velors's bindings
 // decode the configured feature (contents, rim, and every
 // name in its blocked set must resolve); no Bedrock name
 // ever resolves through it. Same pattern as the chorus
@@ -341,19 +341,19 @@ const ID_BEDROCK: u32 = 5;
 // (blocked set; never written, only classified into).
 const ID_BASALT: u32 = 12; // solid proxy, not blocked.
 
-/// Decode (and cache per generation thread) the Horizon
+/// Decode (and cache per generation thread) the Velors
 /// delta feature for one configured size/rim range pair.
 /// Panics only on a bug in the JSON literal below, never
 /// on caller input: ranges are validated by the caller
 /// function before they reach the format string.
-fn horizon_delta_feature(
+fn velors_delta_feature(
     size: (i32, i32),
     rim_size: (i32, i32),
-) -> horizon_world::worldgen::delta::DeltaFeature {
+) -> velors_world::worldgen::delta::DeltaFeature {
     thread_local! {
         static FEATURES: std::cell::RefCell<HashMap<
             (i32, i32, i32, i32),
-            horizon_world::worldgen::delta::DeltaFeature>>
+            velors_world::worldgen::delta::DeltaFeature>>
             = std::cell::RefCell::new(HashMap::new());
     }
     // Cap: valid ranges alone allow 153*153 keys; the
@@ -365,7 +365,7 @@ fn horizon_delta_feature(
         if let Some(feature) = cache.borrow().get(&key) {
             return feature.clone();
         }
-        use horizon_core::nbt::Tag;
+        use velors_core::nbt::Tag;
         let plain = |id: &str| {
             Tag::compound([("id", Tag::String(id.into()))])
         };
@@ -373,7 +373,7 @@ fn horizon_delta_feature(
         // source, the contents vanilla writes):
         // `FeatureBlockBindings::new` builds a
         // `FluidStateTable` over EVERY registry state,
-        // and Horizon's `FluidState::from_block`
+        // and Velors's `FluidState::from_block`
         // rejects a level-less liquid state with
         // "invalid liquid block level" -- the panic
         // behind all 15 delta test failures (and, via
@@ -412,10 +412,10 @@ fn horizon_delta_feature(
             "minecraft:spawner",
             "minecraft:basalt",
         ];
-        let registry = horizon_world::registry::BlockRegistry::
+        let registry = velors_world::registry::BlockRegistry::
             from_nbt(&Tag::compound([
                 ("DataVersion",
-                 Tag::Int(horizon_world::DATA_VERSION)),
+                 Tag::Int(velors_world::DATA_VERSION)),
                 ("states", Tag::List(
                     names.iter().map(|n| state(n)).collect())),
                 ("defaults", Tag::compound(
@@ -423,7 +423,7 @@ fn horizon_delta_feature(
                         (*n, Tag::Int(i as i32))
                     }).collect::<Vec<_>>())),
             ])).expect("delta registry is valid");
-        let bindings = horizon_world::worldgen::block_feature::
+        let bindings = velors_world::worldgen::block_feature::
             FeatureBlockBindings::new(
                 &registry, std::collections::BTreeSet::new())
             .expect("delta bindings are valid");
@@ -435,7 +435,7 @@ fn horizon_delta_feature(
              \"rim_size\":{{\"type\":\"minecraft:uniform\",\
              \"min_inclusive\":{},\"max_inclusive\":{}}}}}",
             size.0, size.1, rim_size.0, rim_size.1);
-        let feature = horizon_world::worldgen::delta::
+        let feature = velors_world::worldgen::delta::
             DeltaFeature::from_json(&json, &bindings)
             .expect("delta feature JSON is valid");
         let mut cache = cache.borrow_mut();
@@ -447,7 +447,7 @@ fn horizon_delta_feature(
 }
 
 /// `FeatureWorld` over the caller's classification:
-/// reads classify terrain (Horizon's own writes read
+/// reads classify terrain (Velors's own writes read
 /// back first, so a contents cell blocks later steps
 /// exactly as lava does in a real world), writes are
 /// recorded in order.
@@ -456,7 +456,7 @@ struct DeltaWorld<F> {
     writes: Vec<DeltaCell>,
     written: HashMap<[i32; 3], u32>,
     /// First classify answer per cell (snapshot; see
-    /// header). Horizon's own writes still read back
+    /// header). Velors's own writes still read back
     /// first via `written`, exactly as in a real world.
     seen: HashMap<[i32; 3], DeltaBlock>,
     /// Enforced boundary (pass5, see header): queries
@@ -498,7 +498,7 @@ fn in_box(
 }
 
 impl<F: FnMut(i32, i32, i32) -> DeltaBlock>
-    horizon_world::worldgen::feature::FeatureWorld
+    velors_world::worldgen::feature::FeatureWorld
     for DeltaWorld<F>
 {
     type Error = std::convert::Infallible;
@@ -507,10 +507,10 @@ impl<F: FnMut(i32, i32, i32) -> DeltaBlock>
         &mut self,
         position: [i32; 3],
     ) -> Result<
-        horizon_world::registry::BlockStateId,
+        velors_world::registry::BlockStateId,
         Self::Error,
     > {
-        use horizon_world::registry::BlockStateId;
+        use velors_world::registry::BlockStateId;
         if !in_box(position, self.origin, self.query_reach, 1) {
             // Out-of-contract query: never hand the
             // caller's closure coordinates it did not
@@ -540,13 +540,13 @@ impl<F: FnMut(i32, i32, i32) -> DeltaBlock>
     fn set_block(
         &mut self,
         position: [i32; 3],
-        state: horizon_world::registry::BlockStateId,
+        state: velors_world::registry::BlockStateId,
         _flags: i32,
     ) -> Result<bool, Self::Error> {
         let kind = match state.0 {
             ID_MAGMA_BLOCK => DeltaKind::Rim,
             ID_LAVA => DeltaKind::Contents,
-            // Horizon writes only rim/contents here; any
+            // Velors writes only rim/contents here; any
             // other state is a vendored-code change this
             // adapter must be updated for, not stamped.
             _ => return Ok(false),
@@ -566,19 +566,19 @@ impl<F: FnMut(i32, i32, i32) -> DeltaBlock>
 }
 
 /// Vanilla delta cells for one placement attempt,
-/// computed by Horizon's `DeltaFeature::place` on the
+/// computed by Velors's `DeltaFeature::place` on the
 /// caller's stream. `origin` need not be a surface
 /// cell (the BDS caller draws y uniform [0, 124]):
-/// Horizon's cavity check runs per walked cell on
+/// Velors's cavity check runs per walked cell on
 /// the origin plane, so a buried or floating origin
 /// neither fails nor forces the walk. `size` /
 /// `rim_size` are
 /// inclusive uniform ranges; vanilla basalt deltas use
-/// `(0, 4)` / `(0, 2)`. Ranges outside Horizon's decode
+/// `(0, 4)` / `(0, 2)`. Ranges outside Velors's decode
 /// bound (0..=16, min <= max) return no cells and consume
 /// no RNG; so does an origin too close to the `i32`
 /// bounds for the walk/shift/neighbours to stay in range
-/// (Horizon offsets wrap — see header). `classify` is
+/// (Velors offsets wrap — see header). `classify` is
 /// asked at most once per distinct cell, only inside
 /// `origin ± (size.1 + rim_size.1 + 1)` in x/z and
 /// `origin_y ± 1`, and must be total (a panic in it
@@ -587,14 +587,14 @@ impl<F: FnMut(i32, i32, i32) -> DeltaBlock>
 /// `origin ± (size.1 + rim_size.1)` in x/z, and at most
 /// `2 * (1 + 2 * size.1 * (size.1 + 1))` cells are
 /// returned (82 for the vanilla ranges). An empty result
-/// is also Horizon's answer when
+/// is also Velors's answer when
 /// no walked cell passes the cavity check; the RNG draws
 /// (rim roll, sizes) still happened, as in vanilla.
 pub fn delta_cells<F: FnMut(i32, i32, i32) -> DeltaBlock>(
     origin: [i32; 3],
     size: (i32, i32),
     rim_size: (i32, i32),
-    rng: &mut horizon_core::random::LegacyRandom,
+    rng: &mut velors_core::random::LegacyRandom,
     classify: F,
 ) -> Vec<DeltaCell> {
     let valid = |r: (i32, i32)| {
@@ -606,7 +606,7 @@ pub fn delta_cells<F: FnMut(i32, i32, i32) -> DeltaBlock>(
     // Farthest reach from origin: walk (size.1) + rim
     // shift (rim_size.1, +x/+z only) + one cavity
     // neighbour. Require that whole box inside i32 so
-    // no Horizon wrapping_add can wrap a query/write.
+    // no Velors wrapping_add can wrap a query/write.
     let reach = size.1 + rim_size.1 + 1;
     let in_range = |v: i32, r: i32| {
         v.checked_sub(r).is_some()
@@ -618,7 +618,7 @@ pub fn delta_cells<F: FnMut(i32, i32, i32) -> DeltaBlock>(
     {
         return Vec::new();
     }
-    let feature = horizon_delta_feature(size, rim_size);
+    let feature = velors_delta_feature(size, rim_size);
     let max_writes = max_delta_writes(size.1);
     let mut world = DeltaWorld {
         classify,
@@ -645,13 +645,13 @@ pub fn delta_cells<F: FnMut(i32, i32, i32) -> DeltaBlock>(
 /// `VANILLA_QUERY_REACH` of the origin in x/z and
 /// `origin_y ± 1`; every returned cell is on the
 /// origin plane within `VANILLA_WRITE_REACH`, at
-/// most `VANILLA_MAX_CELLS` cells, in Horizon's
+/// most `VANILLA_MAX_CELLS` cells, in Velors's
 /// write order for stamping via `bedrock_name()`.
 /// An origin too close to the `i32` bounds returns
 /// no cells and consumes no RNG.
 pub fn vanilla_delta_cells<F: FnMut(i32, i32, i32) -> DeltaBlock>(
     origin: [i32; 3],
-    rng: &mut horizon_core::random::LegacyRandom,
+    rng: &mut velors_core::random::LegacyRandom,
     classify: F,
 ) -> Vec<DeltaCell> {
     delta_cells(origin, VANILLA_SIZE, VANILLA_RIM_SIZE, rng, classify)
@@ -676,10 +676,10 @@ mod tests {
 
     #[test]
     fn zero_size_writes_contents_at_origin_only() {
-        // rim_size 0 forces rim=false in Horizon, so the
+        // rim_size 0 forces rim=false in Velors, so the
         // single walked cell gets contents, unshifted.
         let mut rng =
-            horizon_core::random::LegacyRandom::new(42);
+            velors_core::random::LegacyRandom::new(42);
         let cells = delta_cells(
             [10, 31, -5], (0, 0), (0, 0), &mut rng, flat_floor);
         assert_eq!(
@@ -694,9 +694,9 @@ mod tests {
     #[test]
     fn floating_origin_fails_cavity_check() {
         // All air: the five non-up neighbours must be
-        // non-air, so Horizon writes nothing.
+        // non-air, so Velors writes nothing.
         let mut rng =
-            horizon_core::random::LegacyRandom::new(7);
+            velors_core::random::LegacyRandom::new(7);
         let cells = delta_cells(
             [0, 31, 0], (0, 4), (0, 2), &mut rng,
             |_, _, _| DeltaBlock::Air);
@@ -706,7 +706,7 @@ mod tests {
     #[test]
     fn blocked_floor_is_never_written_over() {
         let mut rng =
-            horizon_core::random::LegacyRandom::new(7);
+            velors_core::random::LegacyRandom::new(7);
         let cells = delta_cells(
             [0, 31, 0], (0, 4), (0, 2), &mut rng,
             |_, y, _| {
@@ -723,11 +723,11 @@ mod tests {
     fn vanilla_ranges_stay_on_surface_plane() {
         // Across seeds: cells exist, all on the origin
         // plane, within size+rim reach, and both kinds
-        // appear (rim draw is 90% in Horizon).
+        // appear (rim draw is 90% in Velors).
         let (mut rim, mut contents) = (0, 0);
         for seed in 0..64i64 {
             let mut rng =
-                horizon_core::random::LegacyRandom::new(seed);
+                velors_core::random::LegacyRandom::new(seed);
             let cells = delta_cells(
                 [100, 31, 100], (0, 4), (0, 2), &mut rng,
                 flat_floor);
@@ -757,7 +757,7 @@ mod tests {
              ((4, 0), (0, 2)), ((0, 4), (0, 99))]
         {
             let mut rng =
-                horizon_core::random::LegacyRandom::new(1);
+                velors_core::random::LegacyRandom::new(1);
             assert!(delta_cells(
                 [0, 31, 0], size, rim, &mut rng, flat_floor)
                 .is_empty());
@@ -769,7 +769,7 @@ mod tests {
         // The cell above must be air; blocked is non-air,
         // so even a solid floor writes nothing.
         let mut rng =
-            horizon_core::random::LegacyRandom::new(7);
+            velors_core::random::LegacyRandom::new(7);
         let cells = delta_cells(
             [0, 31, 0], (0, 4), (0, 2), &mut rng,
             |_, y, _| {
@@ -793,7 +793,7 @@ mod tests {
         let mut found = false;
         for seed in 0..64i64 {
             let mut rng =
-                horizon_core::random::LegacyRandom::new(seed);
+                velors_core::random::LegacyRandom::new(seed);
             let cells = delta_cells(
                 [10, 31, -5], (0, 0), (2, 2), &mut rng,
                 flat_floor);
@@ -817,20 +817,20 @@ mod tests {
 
     #[test]
     fn invalid_ranges_consume_no_rng() {
-        use horizon_core::random::RandomSource;
+        use velors_core::random::RandomSource;
         let mut rng =
-            horizon_core::random::LegacyRandom::new(99);
+            velors_core::random::LegacyRandom::new(99);
         assert!(delta_cells(
             [0, 31, 0], (0, 99), (0, 2), &mut rng, flat_floor)
             .is_empty());
         let mut fresh =
-            horizon_core::random::LegacyRandom::new(99);
+            velors_core::random::LegacyRandom::new(99);
         assert_eq!(rng.next_double(), fresh.next_double());
     }
 
     #[test]
     fn extreme_origin_rejected_no_rng_no_classify() {
-        use horizon_core::random::RandomSource;
+        use velors_core::random::RandomSource;
         // reach = 4 + 2 + 1 = 7 for the vanilla ranges.
         for origin in [
             [i32::MAX - 6, 31, 0],
@@ -840,13 +840,13 @@ mod tests {
             [0, i32::MIN, 0],
         ] {
             let mut rng =
-                horizon_core::random::LegacyRandom::new(5);
+                velors_core::random::LegacyRandom::new(5);
             let cells = delta_cells(
                 origin, (0, 4), (0, 2), &mut rng,
                 |_, _, _| panic!("classify must not run"));
             assert!(cells.is_empty(), "origin {origin:?}");
             let mut fresh =
-                horizon_core::random::LegacyRandom::new(5);
+                velors_core::random::LegacyRandom::new(5);
             assert_eq!(rng.next_double(), fresh.next_double());
         }
     }
@@ -856,7 +856,7 @@ mod tests {
         // One cell further in than the rejected case:
         // queries may touch i32::MAX but never wrap.
         let mut rng =
-            horizon_core::random::LegacyRandom::new(42);
+            velors_core::random::LegacyRandom::new(42);
         let cells = delta_cells(
             [i32::MAX - 7, 31, 0], (0, 4), (0, 2),
             &mut rng, flat_floor);
@@ -873,7 +873,7 @@ mod tests {
         let mut asked =
             std::collections::HashSet::new();
         let mut rng =
-            horizon_core::random::LegacyRandom::new(42);
+            velors_core::random::LegacyRandom::new(42);
         let cells = delta_cells(
             [10, 31, -5], (0, 4), (0, 2), &mut rng,
             |x, y, z| {
@@ -884,7 +884,7 @@ mod tests {
                 }
             });
         let mut rng =
-            horizon_core::random::LegacyRandom::new(42);
+            velors_core::random::LegacyRandom::new(42);
         let expected = delta_cells(
             [10, 31, -5], (0, 4), (0, 2), &mut rng,
             flat_floor);
@@ -899,7 +899,7 @@ mod tests {
         // correct (flat floor always writes >= 1 cell).
         for i in 0..80i32 {
             let mut rng =
-                horizon_core::random::LegacyRandom::new(3);
+                velors_core::random::LegacyRandom::new(3);
             let cells = delta_cells(
                 [0, 31, 0], (0, i % 17), (0, i / 17),
                 &mut rng, flat_floor);
@@ -924,7 +924,7 @@ mod tests {
         let mut classify_calls = 0usize;
         for seed in 0..16i64 {
             let mut rng =
-                horizon_core::random::LegacyRandom::new(seed);
+                velors_core::random::LegacyRandom::new(seed);
             let cells = delta_cells(
                 [100, 31, -100], (16, 16), (16, 16),
                 &mut rng,
@@ -966,8 +966,8 @@ mod tests {
 
     #[test]
     fn world_refuses_out_of_box_query_and_write() {
-        use horizon_world::registry::BlockStateId;
-        use horizon_world::worldgen::feature::FeatureWorld;
+        use velors_world::registry::BlockStateId;
+        use velors_world::worldgen::feature::FeatureWorld;
         // classify must not run for out-of-box queries,
         // including wrapped/extreme coordinates.
         let mut world = test_world(
@@ -996,8 +996,8 @@ mod tests {
 
     #[test]
     fn world_write_cap_refuses_and_does_not_record() {
-        use horizon_world::registry::BlockStateId;
-        use horizon_world::worldgen::feature::FeatureWorld;
+        use velors_world::registry::BlockStateId;
+        use velors_world::worldgen::feature::FeatureWorld;
         let mut world =
             test_world(|_, _, _| DeltaBlock::Solid, 2);
         for x in [10, 11] {
@@ -1029,14 +1029,14 @@ mod tests {
         // result.
         let mut reentered = false;
         let mut rng =
-            horizon_core::random::LegacyRandom::new(42);
+            velors_core::random::LegacyRandom::new(42);
         let cells = delta_cells(
             [10, 31, -5], (0, 4), (0, 2), &mut rng,
             |x, y, z| {
                 if !reentered {
                     reentered = true;
                     let mut inner_rng =
-                        horizon_core::random::LegacyRandom::new(1);
+                        velors_core::random::LegacyRandom::new(1);
                     let inner = delta_cells(
                         [0, 31, 0], (0, 0), (0, 0),
                         &mut inner_rng, flat_floor);
@@ -1046,7 +1046,7 @@ mod tests {
             });
         assert!(reentered);
         let mut rng =
-            horizon_core::random::LegacyRandom::new(42);
+            velors_core::random::LegacyRandom::new(42);
         let expected = delta_cells(
             [10, 31, -5], (0, 4), (0, 2), &mut rng,
             flat_floor);
@@ -1059,11 +1059,11 @@ mod tests {
         // Pass6 contract: rim double, rim_x/rim_z
         // samples iff it fired, then rx/rz samples --
         // and nothing else, whatever classify answers.
-        use horizon_core::random::RandomSource;
+        use velors_core::random::RandomSource;
         for seed in 0..32i64 {
             for classify_air in [false, true] {
                 let mut rng =
-                    horizon_core::random::LegacyRandom::new(seed);
+                    velors_core::random::LegacyRandom::new(seed);
                 let _ = delta_cells(
                     [10, 31, -5], (0, 4), (0, 2), &mut rng,
                     |x, y, z| {
@@ -1074,7 +1074,7 @@ mod tests {
                         }
                     });
                 let mut expect =
-                    horizon_core::random::LegacyRandom::new(seed);
+                    velors_core::random::LegacyRandom::new(seed);
                 if expect.next_double() < 0.9 {
                     let _ = expect
                         .next_int_between_inclusive(0, 2)
@@ -1102,7 +1102,7 @@ mod tests {
         // |x| + |z| <= 4 (41 points), not the 9x9
         // rectangle (81) a naive reading suggests.
         let mut rng =
-            horizon_core::random::LegacyRandom::new(42);
+            velors_core::random::LegacyRandom::new(42);
         let cells = delta_cells(
             [10, 31, -5], (4, 4), (0, 0), &mut rng,
             flat_floor);
@@ -1126,7 +1126,7 @@ mod tests {
 
     #[test]
     fn contents_shift_without_rim() {
-        // Vendored proof (crates/horizon-world/src/
+        // Vendored proof (crates/velors-world/src/
         // worldgen/delta.rs place/place_at): rim_size
         // is ONE uniform range sampled for BOTH rim_x
         // and rim_z (not an (x, z) pair), the rim
@@ -1136,15 +1136,15 @@ mod tests {
         // rim_size (0, 2) a fired draw with exactly
         // one zero offset shifts contents with no rim
         // write, and both-nonzero writes rim then
-        // shifted contents. Replay Horizon's draws
+        // shifted contents. Replay Velors's draws
         // (order pinned by rng_draw_order_and_count_
         // pinned) and assert the exact cells per seed.
-        use horizon_core::random::RandomSource;
+        use velors_core::random::RandomSource;
         let (mut shifted_no_rim, mut rim_seen) =
             (false, false);
         for seed in 0..256i64 {
             let mut replay =
-                horizon_core::random::LegacyRandom::new(seed);
+                velors_core::random::LegacyRandom::new(seed);
             let (rim_x, rim_z) =
                 if replay.next_double() < 0.9 {
                     (replay
@@ -1171,7 +1171,7 @@ mod tests {
                 vec![contents]
             };
             let mut rng =
-                horizon_core::random::LegacyRandom::new(seed);
+                velors_core::random::LegacyRandom::new(seed);
             let cells = delta_cells(
                 [10, 31, -5], (0, 0), (0, 2), &mut rng,
                 flat_floor);
@@ -1184,13 +1184,13 @@ mod tests {
 
     #[test]
     fn air_cell_itself_can_be_written() {
-        // Horizon's cavity check never requires the
+        // Velors's cavity check never requires the
         // walked cell itself to be solid -- only not
         // blocked, air above, non-air on five sides.
         // The caller passes a solid floor cell, but
         // the boundary must not invent a stricter rule.
         let mut rng =
-            horizon_core::random::LegacyRandom::new(42);
+            velors_core::random::LegacyRandom::new(42);
         let cells = delta_cells(
             [10, 31, -5], (0, 0), (0, 0), &mut rng,
             |x, y, z| {
@@ -1220,11 +1220,11 @@ mod tests {
         assert_eq!(VANILLA_MAX_CELLS, max_delta_writes(4));
         for seed in 0..64i64 {
             let mut rng =
-                horizon_core::random::LegacyRandom::new(seed);
+                velors_core::random::LegacyRandom::new(seed);
             let cells = vanilla_delta_cells(
                 [100, 31, 100], &mut rng, flat_floor);
             let mut expect_rng =
-                horizon_core::random::LegacyRandom::new(seed);
+                velors_core::random::LegacyRandom::new(seed);
             let expected = delta_cells(
                 [100, 31, 100], VANILLA_SIZE,
                 VANILLA_RIM_SIZE, &mut expect_rng,
@@ -1253,7 +1253,7 @@ mod tests {
         // (4, 4) / rim (0, 0): the 41-point diamond
         // minus the origin cell, contents only.
         let mut rng =
-            horizon_core::random::LegacyRandom::new(42);
+            velors_core::random::LegacyRandom::new(42);
         let cells = delta_cells(
             [10, 31, -5], (4, 4), (0, 0), &mut rng,
             |x, y, z| {
@@ -1279,7 +1279,7 @@ mod tests {
         for oy in [0, 124] {
             let mut asked_y = Vec::new();
             let mut rng =
-                horizon_core::random::LegacyRandom::new(42);
+                velors_core::random::LegacyRandom::new(42);
             let cells = delta_cells(
                 [10, oy, -5], (0, 0), (0, 0), &mut rng,
                 |_, y, _| {
@@ -1306,15 +1306,15 @@ mod tests {
         // rx != rz: the walk is |x| <= rx, |z| <= rz,
         // |x| + |z| <= max(rx, rz) -- neither the
         // rectangle nor the symmetric diamond. Replay
-        // Horizon's draws (rim double, rim samples
+        // Velors's draws (rim double, rim samples
         // iff fired, then rx/rz) and assert the exact
         // cell set per seed until an anisotropic
         // case is covered.
-        use horizon_core::random::RandomSource;
+        use velors_core::random::RandomSource;
         let mut anisotropic = false;
         for seed in 0..256i64 {
             let mut replay =
-                horizon_core::random::LegacyRandom::new(seed);
+                velors_core::random::LegacyRandom::new(seed);
             if replay.next_double() < 0.9 {
                 let _ = replay
                     .next_int_between_inclusive(0, 0)
@@ -1331,7 +1331,7 @@ mod tests {
                 .unwrap();
             anisotropic |= rx != rz;
             let mut rng =
-                horizon_core::random::LegacyRandom::new(seed);
+                velors_core::random::LegacyRandom::new(seed);
             let cells = delta_cells(
                 [10, 31, -5], (0, 4), (0, 0), &mut rng,
                 flat_floor);
@@ -1356,7 +1356,7 @@ mod tests {
 
     #[test]
     fn contents_blocks_later_writes_rim_does_not() {
-        // Pass9: Horizon's blocked set contains the
+        // Pass9: Velors's blocked set contains the
         // contents block (lava) but not the rim
         // (magma), and this boundary reads its own
         // writes back, so in returned order a
@@ -1369,7 +1369,7 @@ mod tests {
         let mut contents_over_rim = false;
         for seed in 0..512i64 {
             let mut rng =
-                horizon_core::random::LegacyRandom::new(seed);
+                velors_core::random::LegacyRandom::new(seed);
             let cells = vanilla_delta_cells(
                 [10, 31, -5], &mut rng, flat_floor);
             let mut seen: HashMap<[i32; 3], DeltaKind> =
@@ -1399,15 +1399,15 @@ mod tests {
     #[test]
     fn world_classify_mapping_and_unknown_write() {
         // Pass9: the three caller answers map to
-        // exactly the synthetic states Horizon's
+        // exactly the synthetic states Velors's
         // cavity/blocked checks distinguish (air in
         // its air set, bedrock in its blocked set,
         // basalt in neither), and a write of any
         // state other than rim/contents is refused
         // and unrecorded, so readback still sees
         // caller terrain.
-        use horizon_world::registry::BlockStateId;
-        use horizon_world::worldgen::feature::FeatureWorld;
+        use velors_world::registry::BlockStateId;
+        use velors_world::worldgen::feature::FeatureWorld;
         let mut world = test_world(
             |x, _, _| match x {
                 10 => DeltaBlock::Air,
@@ -1445,7 +1445,7 @@ mod tests {
         for seed in 0..64i64 {
             asked.clear();
             let mut rng =
-                horizon_core::random::LegacyRandom::new(seed);
+                velors_core::random::LegacyRandom::new(seed);
             let cells = vanilla_delta_cells(
                 [100, 31, 100], &mut rng,
                 |x, y, z| {
@@ -1478,7 +1478,7 @@ mod tests {
         let mut found = false;
         for seed in 0..64i64 {
             let mut rng =
-                horizon_core::random::LegacyRandom::new(seed);
+                velors_core::random::LegacyRandom::new(seed);
             let cells = delta_cells(
                 [10, 31, -5], (0, 0), (2, 2), &mut rng,
                 |x, y, z| {
@@ -1516,7 +1516,7 @@ mod tests {
         // (size 0) => exactly one classify call.
         let mut calls = 0usize;
         let mut rng =
-            horizon_core::random::LegacyRandom::new(42);
+            velors_core::random::LegacyRandom::new(42);
         let cells = delta_cells(
             [10, 31, -5], (0, 0), (0, 0), &mut rng,
             |_, _, _| {

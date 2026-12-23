@@ -8,51 +8,51 @@
 //! `inventory::gameplay`, so lib.rs needs no edit.
 //!
 //! Attribution: table *shape* (food nutrition/saturation, potion
-//! durations, tool tiers) follows the component model in Horizon
-//! (horizon-rust/horizon @ 9fdce81, crates/horizon-items), used under
+//! durations, tool tiers) follows the component model in Velors
+//! (velors-rust/velors @ 9fdce81, crates/velors-items), used under
 //! LGPL-3.0-or-later; values are the Bedrock 1.21.50 wiki values,
-//! which differ from Java/Horizon in places (noted inline).
+//! which differ from Java/Velors in places (noted inline).
 //!
-//! BH Horizon wiring, honestly split (Supervisor C tautology audit):
-//! DIRECT vendored calls where Horizon owns the arithmetic -- mining
-//! (`horizon_items::mining::{destroy_speed,destroy_progress}` in
+//! BH Velors wiring, honestly split (Supervisor C tautology audit):
+//! DIRECT vendored calls where Velors owns the arithmetic -- mining
+//! (`velors_items::mining::{destroy_speed,destroy_progress}` in
 //! `dig_speed`/`break_time_seconds`/`break_ticks`), bundle
-//! weight/room/shown/bar (`horizon_items::bundle::
-//! CustomBundleContents`), food (`horizon_world::food::FoodData::
+//! weight/room/shown/bar (`velors_items::bundle::
+//! CustomBundleContents`), food (`velors_world::food::FoodData::
 //! eat_properties`, `player_food::can_eat`) and shield blocking
-//! (`horizon_world::blocking_rules`, preset owned HERE as the pub
-//! canonical `shield_rules`; `horizon_adapter::shield_rules` must
+//! (`velors_world::blocking_rules`, preset owned HERE as the pub
+//! canonical `shield_rules`; `velors_adapter::shield_rules` must
 //! delegate to it, not restate the preset; the same preset is
 //! projected as the catalog shield's `minecraft:blocks_attacks`
 //! via `shield_blocks_attacks`, so piglin admire-finish in the
 //! entities shadow level keeps an off-hand shield).
-//! Bedrock-boundary component values (no Horizon `items.json`
+//! Bedrock-boundary component values (no Velors `items.json`
 //! catalog ships in this repo, so item *definitions* cannot be
-//! read from the vendored crate; `horizon_item_definition` projects
-//! the Bedrock tables into Horizon's `ItemInfo` shape) resolved by
-//! Horizon logic: `use_cooldown_ticks`/`use_cooldown_group`
-//! (`horizon_items::cooldowns::{component,group}`, Bedrock seconds
+//! read from the vendored crate; `velors_item_definition` projects
+//! the Bedrock tables into Velors's `ItemInfo` shape) resolved by
+//! Velors logic: `use_cooldown_ticks`/`use_cooldown_group`
+//! (`velors_items::cooldowns::{component,group}`, Bedrock seconds
 //! as the prototype component; cooldown *state* has one owner,
 //! `player::Player::item_cooldowns` via
-//! `horizon_adapter::BedrockCooldowns`), mining/weapon wear
+//! `velors_adapter::BedrockCooldowns`), mining/weapon wear
 //! (`Items::{mining_damage,weapon_damage,weapon_disable_blocking}`
 //! over Bedrock tool/weapon components), use animation
-//! (`horizon_items::use_animation::animation_name`), food
+//! (`velors_items::use_animation::animation_name`), food
 //! `eat_ticks`
-//! (32 normal / 16 dried kelp) and bundle insert/remove (Horizon
+//! (32 normal / 16 dried kelp) and bundle insert/remove (Velors
 //! `try_insert_with_limit`/`remove_one` deciding the surgery,
 //! identity mapped back to `packets::ItemStack`s so
 //! meta/NBT/stack_id/nested bundle survive). Max stack has one source,
 //! `registry::Registry::max_stack_size`, delegated to by
-//! `vanilla_max_stack` and fed to Horizon as the stack's
+//! `vanilla_max_stack` and fed to Velors as the stack's
 //! `minecraft:max_stack_size` component. Root Cargo.toml carries
-//! the `horizon-items` path dependency.
+//! the `velors-items` path dependency.
 //!
 //! Consumable/death-protection projection: definitions
-//! (`horizon_consumable[_meta]`, `horizon_death_protection`)
-//! decode local Bedrock seconds/effects through Horizon
+//! (`velors_consumable[_meta]`, `velors_death_protection`)
+//! decode local Bedrock seconds/effects through Velors
 //! `items::parse_consumable` / `parse_death_effects`;
-//! values still come from Bedrock tables, not a Horizon
+//! values still come from Bedrock tables, not a Velors
 //! catalog -- candidate only, NOT phone-verified.
 //! Adoption contract (wave 5, grep-verified in server.rs):
 //! `consumable_plan` is the ONE production entry for
@@ -62,7 +62,7 @@
 //! `near_trial_spawner` is evaluated only at ominous
 //! completion, and an unknown potion aux yields `None`
 //! at start so the drink is refused, never water).
-//! `horizon_consumable[_meta|_for_use]` are the projection
+//! `velors_consumable[_meta|_for_use]` are the projection
 //! layer under the plan, with zero callers outside this
 //! file; do not call them "the live path".
 //! `consumable_plan_with_flower` is called at eat
@@ -73,16 +73,16 @@
 //! and the server passes the held stack's real meta, so
 //! a carrier-less stew (loot/give) eats with its aux
 //! effect, aux 0 = poppy included. Totem rescue calls
-//! `horizon_death_protection` directly (no plan: it is not
+//! `velors_death_protection` directly (no plan: it is not
 //! a held use).
 //! Likewise the Route B item catalog (`item_catalog`) is
-//! built from Bedrock tables in Horizon's `ItemInfo` shape
-//! -- it is not `Items::load`, no Horizon `items.json`
+//! built from Bedrock tables in Velors's `ItemInfo` shape
+//! -- it is not `Items::load`, no Velors `items.json`
 //! ships. Route B consumers today, exhaustively (re-grep
-//! `item_catalog`/`horizon_item_catalog` outside this file):
+//! `item_catalog`/`velors_item_catalog` outside this file):
 //! (a) entities shadow level, via
-//! `horizon_adapter::horizon_item_catalog()` in
-//! `BedrockHorizonLevel::new` (entities.rs, stored
+//! `velors_adapter::velors_item_catalog()` in
+//! `VelorsLevel::new` (entities.rs, stored
 //! `&'static` read-only `items` table; the old per-pass
 //! `build_items` synthesis is deleted); (b) startup warmup
 //! only in lib.rs `warm_startup_catalogs` and main.rs
@@ -91,7 +91,7 @@
 //! live readers (this lane): `shield_disable_ticks`,
 //! `mining_tool_wear`, `weapon_hit_wear` and
 //! `item_max_durability` read the catalog prototype through
-//! Horizon `Items::{weapon_disable_blocking,mining_damage,
+//! Velors `Items::{weapon_disable_blocking,mining_damage,
 //! weapon_damage}` / `durability::stack_max_damage` on a bare
 //! stack, but only through the non-blocking
 //! `item_catalog_if_built` (`OnceLock::get`): they never
@@ -99,15 +99,15 @@
 //! to the injected-component-over-empty read on a catalog
 //! miss (renamed/unknown id) or while it is still unbuilt,
 //! so no value changes either way (deadlock fix, see
-//! `item_catalog_if_built`). `horizon_item_definition` uses the
+//! `item_catalog_if_built`). `velors_item_definition` uses the
 //! `*_catalog_free` forms (it runs inside the catalog OnceLock
 //! build; the public forms would re-enter it). Remaining
 //! `Items::empty()` sites, audited: bundle weight/room/contents
-//! (clean_stack hazard, see `horizon_bundle_stack` -- a loaded
+//! (clean_stack hazard, see `velors_bundle_stack` -- a loaded
 //! catalog would strip prototype-equal max-stack overrides and
 //! re-weigh Bedrock stacks), the catalog-free fallbacks above,
 //! and the catalog builder's own empty seed. Eat/drink read
-//! `consumable_plan`, totem reads `horizon_death_protection`
+//! `consumable_plan`, totem reads `velors_death_protection`
 //! -- none of them read catalog entries, whose potion/
 //! ominous consumable is the meta-0 prototype only, never
 //! a held stack's plan. Not phone-verified
@@ -134,7 +134,7 @@
 //! all fixed in place with tests_bh_items_audit_20261216b.
 //! Audit 2026-12-16 (cont. 2): dye_color_index missed the
 //! lapis/cocoa dye items, and several tables keyed only the
-//! Java/Horizon spelling while the world/inventory send the
+//! Java/Velors spelling while the world/inventory send the
 //! Bedrock id (melon_block, grass_path, quartz_ore,
 //! waterlily, deadbush, web, dirt_with_roots, magma,
 //! noteblock, trip_wire, portal, reeds, frog_spawn,
@@ -241,7 +241,7 @@
 //! Audit 2026-12-16 (cont. 10): placement support missed
 //! whole registry families, so they read as support-free
 //! (placeable in mid-air): coral plants/fans and the
-//! aquatic seagrass/kelp (sturdy below, Horizon
+//! aquatic seagrass/kelp (sturdy below, Velors
 //! BaseCoralPlantType / Seagrass / GrowingPlant in
 //! survive.rs), amethyst buds/cluster, cocoa, end rod,
 //! lightning rod, pointed dripstone, resin clump and
@@ -256,7 +256,7 @@
 //! water surface, which this enum cannot express.
 //! Tests: tests_bh_items_audit_20261216j.
 //! Audit 2026-12-16 (cont. 11): `bone_meal_works` missed
-//! Horizon bonemeal Kinds -- sea pickle, big/small dripleaf,
+//! Velors bonemeal Kinds -- sea pickle, big/small dripleaf,
 //! pale moss block/carpet/hanging moss (+ moss carpet),
 //! rooted dirt, mangrove leaves, twisting/weeping vines --
 //! plus torchflower; all in now under their Bedrock registry
@@ -268,7 +268,7 @@
 //! tests_bh_items_audit_20261216k.
 //! Audit 2026-12-16 (cont. 12): placement support still
 //! missed the bell (the enum comment said "bell on wall"
-//! but no list held it, so it read support-free; Horizon
+//! but no list held it, so it read support-free; Velors
 //! Bell canSurvive needs a sturdy face for floor, ceiling
 //! and wall attachments alike, so it is AttachedFace on
 //! any face like lever/button) and twisting vines (the
@@ -276,10 +276,10 @@
 //! weeping vines' SolidAbove). soil_supports also keyed
 //! only `bamboo`, so the bamboo_sapling block fell to the
 //! default dirt row and refused sand/gravel/bamboo while
-//! accepting soul soil/nylium; Horizon checks one
+//! accepting soul soil/nylium; Velors checks one
 //! supports_bamboo tag for BambooSapling|BambooStalk, so
 //! both names share the row now. Grindstone deliberately
-//! stays support-free (Horizon Class::Grindstone canSurvive
+//! stays support-free (Velors Class::Grindstone canSurvive
 //! is unconditionally true). Still no production caller
 //! for placement_support/placement_allowed/soil_supports
 //! outside this file (grep: tests + internal use only),
@@ -322,13 +322,13 @@
 //! vines and kelp on themselves (GrowingPlant; the
 //! cont. 12 comment already promised "or itself" for
 //! twisting), chorus plant/flower on chorus plant and
-//! big dripleaf on itself (Horizon survive.rs
+//! big dripleaf on itself (Velors survive.rs
 //! ChorusPlant/ChorusFlower/BigDripleaf). Fence gates
-//! were SolidBelow with no Horizon canSurvive behind
+//! were SolidBelow with no Velors canSurvive behind
 //! it (Class::FenceGate has no survive arm) and are
 //! support-free now, like the grindstone; leaf litter
 //! (Java name only, no 1.21.50 registry row) is
-//! Horizon LeafLitter sturdy-below, not SoilBelow.
+//! Velors LeafLitter sturdy-below, not SoilBelow.
 //! Weeping/cave vines on themselves stay unexpressible
 //! (no above-block name in the gate signature). Still
 //! no production caller for placement_support/
@@ -344,12 +344,12 @@
 //! lines are history, not current state; this table
 //! is live output now, still NOT phone-verified.
 //! Scaffolding read support-free, so it placed floating
-//! in mid-air in production: Horizon Scaffolding
+//! in mid-air in production: Velors Scaffolding
 //! canSurvive is distance < 7, i.e. a sturdy block
 //! below (distance 0) or scaffolding below / beside
 //! within reach. The gate sees only the below name,
 //! so it is SolidBelow + self-stack here; the
-//! horizontal bridge form (neighbour scaffolding,
+//! velorstal bridge form (neighbour scaffolding,
 //! air below) needs a neighbour fact the signature
 //! does not carry and is refused until the server
 //! supplies one (owed, not invented). A floor-clicked
@@ -358,7 +358,7 @@
 //! block below for that standing form; the gate now
 //! matches. Server-side divergence left owed to that
 //! lane: its fence-gate fold requires below/attached
-//! where this table (no Horizon canSurvive arm) is
+//! where this table (no Velors canSurvive arm) is
 //! support-free. Tests:
 //! tests_bh_items_audit_20261216o.
 //! Audit 2026-12-16 (cont. 16): dispenser table vs the
@@ -395,7 +395,7 @@
 //! already classifies. Tests:
 //! tests_bh_items_audit_20261216p.
 //! Audit 2026-12-16 (cont. 17): soil_supports rows had
-//! drifted from the Horizon may_place_on support tags
+//! drifted from the Velors may_place_on support tags
 //! (level/survive.rs) in both directions, and this table
 //! is live output via server::placement_support_ok ->
 //! placement_allowed. Default vegetation admitted soul
@@ -420,17 +420,17 @@
 //! missed muddy mangrove roots/pale moss. Rows now
 //! spell the tags (substrate/vegetation/nylium helpers).
 //! Still owed, not invented here: mushroom solid-render
-//! ground + light, chorus-flower horizontal neighbour,
+//! ground + light, chorus-flower velorstal neighbour,
 //! small-dripleaf water form -- none is expressible in
 //! the (block, below) signature. NOT phone-verified.
 //! Tests: tests_bh_items_audit_20261216q (cont. 10/12
 //! assertions that encoded the old rows updated).
 //! Audit 2026-12-16 (cont. 18): placement support, the
-//! non-soil rows, vs Horizon survive.rs + Bedrock wiki;
+//! non-soil rows, vs Velors survive.rs + Bedrock wiki;
 //! live via server::placement_support_ok. Carpets (wool,
 //! moss, pale moss, bare Bedrock `carpet`) read
 //! SolidBelow, so the gate refused carpet over water /
-//! snow layer / another carpet: Horizon Carpet is
+//! snow layer / another carpet: Velors Carpet is
 //! !is_empty_block(below) and MossyCarpet bottom is
 //! !is_air(below) -- any non-air below (wiki: any block
 //! incl. non-solid except air and, Bedrock, item
@@ -438,18 +438,18 @@
 //! Snow layer admitted ice and farmland (both solid in
 //! the registry): wiki snow sits only on a solid block
 //! that is not ice and never on farmland (packed/blue
-//! ice are Bedrock-legal), Horizon cannot_support_
+//! ice are Bedrock-legal), Velors cannot_support_
 //! snow_layer. Kelp/seagrass admitted a magma block
-//! below (Horizon cannot_support_kelp/seagrass; wiki:
+//! below (Velors cannot_support_kelp/seagrass; wiki:
 //! never on magma; Bedrock `magma` canonicalises).
 //! Fire and soul fire read support-free, so a held
-//! fire item placed floating: Horizon Fire is sturdy
+//! fire item placed floating: Velors Fire is sturdy
 //! below or a flammable neighbour (gate facts only
 //! carry below/attached solid, so that coarse pair is
 //! the row), SoulFire is soul_fire_base_blocks below
 //! (soul sand/soil, SoilBelow + soil arm). Daylight
 //! detector, tripwire (`trip_wire`), decorated pot and
-//! sniffer egg stay support-free (no Horizon survive
+//! sniffer egg stay support-free (no Velors survive
 //! arm; tripwire has an air form), flower pot keeps
 //! Bedrock SolidBelow (Java floats). Still owed to
 //! server, not expressible here: pale hanging moss on
@@ -487,10 +487,10 @@
 //! Audit 2026-12-18 (wave 4): the foreign-namespace
 //! hole `tool_def` closed for tools was still open on
 //! the eat/drink/totem path -- `food_def`,
-//! `horizon_consumable_meta` (potion/ominous arms),
-//! `horizon_consumable_for_use`,
+//! `velors_consumable_meta` (potion/ominous arms),
+//! `velors_consumable_for_use`,
 //! `consumable_plan_with_flower` (stew arms) and
-//! `horizon_death_protection` all keyed on
+//! `velors_death_protection` all keyed on
 //! `short_name` alone, so `example:milk_bucket`
 //! cleared effects, `example:potion` drank,
 //! `example:suspicious_stew` ate with its flower
@@ -544,7 +544,7 @@
 //! a foreign template upgraded into a real
 //! `minecraft:netherite_*` stack via the live
 //! `smithing_output_stack` server caller (the trim arm
-//! was already gated inside horizon `bedrock_armor_trim`).
+//! was already gated inside velors `bedrock_armor_trim`).
 //! All three slots gate on foreign_namespace first; bare /
 //! `:path` / `minecraft:path` unchanged. NOT
 //! phone-verified. Tests:
@@ -556,22 +556,22 @@
 //! PRESSURE_PLATE_TICKS, wind_charge_push,
 //! wind_burst_velocity and build_bedrock_item_catalog are
 //! deleted, as are this file's duplicate TNT_POWER
-//! (horizon_gameplay::tnt::PrimedTnt owns it) and goat_horn_sound
+//! (velors_gameplay::tnt::PrimedTnt owns it) and goat_horn_sound
 //! (animations.rs owns it) -- no caller, test or otherwise,
 //! referenced any of them. bone_meal_growth_jump /
 //! bone_meal_sapling_chance stay only as test-pinned
 //! classification; block_tick::bonemeal_use remains the
 //! live owner and they are NOT live output. Likewise the
-//! horizon-items-shaped surface retained here
+//! velors-items-shaped surface retained here
 //! (bundle/enchant-adjacent tables, equipment slot names,
 //! item_data projections, the Route B catalog,
 //! properties-backed durability/repair, recipe_sources
 //! name qualification, use_animation decoding) remains
 //! the live Bedrock-boundary owner in this file where a
-//! horizon-items replacement is unproven or unwired:
-//! no Horizon items.json catalog ships, packets::ItemStack
+//! velors-items replacement is unproven or unwired:
+//! no Velors items.json catalog ships, packets::ItemStack
 //! identity (meta/NBT/stack_id/nested bundle) cannot ride
-//! Horizon's stack type, and several wrappers
+//! Velors's stack type, and several wrappers
 //! (craft_remainder, equipment_slot_*,
 //! bundle_weight_per_piece/bundle_fits) are test-pinned
 //! delegations with no production caller today -- do not
@@ -579,7 +579,7 @@
 //! is deleted (2026-12-18 integrator lane; zero external
 //! callers, tests read `DYE_FIREWORK_COLORS` direct via
 //! the live `dye_color_index`). Not phone-proven.
-//! horizon-items modules with
+//! velors-items modules with
 //! no src/ caller at all -- blocks,
 //! content_namespaces, item_nbt,
 //! native_enchantment_hooks, primary_items, random_sequences,
@@ -593,7 +593,7 @@
 
 use crate::inventory::gameplay::short_name;
 
-/// Bedrock id -> the Java/Horizon spelling the tables below
+/// Bedrock id -> the Java/Velors spelling the tables below
 /// are keyed by. The world and inventory carry Bedrock ids
 /// (`melon_block`, `grass_path`, `quartz_ore`, `waterlily`,
 /// ...; see registry BLOCK_RENAMES), so a table keyed only
@@ -601,10 +601,10 @@ use crate::inventory::gameplay::short_name;
 /// Classification-only lookups route through this; where a
 /// function *returns* an item id, the Bedrock arm is spelled
 /// out so the drop keeps its Bedrock id. The rename values
-/// themselves are Horizon's, owned by
-/// `horizon_items::blocks::bedrock_java_name` (the local
+/// themselves are Velors's, owned by
+/// `velors_items::blocks::bedrock_java_name` (the local
 /// value table is deleted); only the allowlist stays local,
-/// because the Horizon table also folds state variants
+/// because the Velors table also folds state variants
 /// (`snow` -> `snow_block`, `lit_furnace` -> `furnace`, ...)
 /// that tables below key by their Bedrock spelling.
 fn canonical_short(short: &str) -> &str {
@@ -615,7 +615,7 @@ fn canonical_short(short: &str) -> &str {
         | "frog_spawn" | "azalea_leaves_flowered" | "tallgrass"
         | "small_dripleaf_block" | "brick_block"
         | "hardened_clay" => {
-            horizon_items::blocks::bedrock_java_name(short)
+            velors_items::blocks::bedrock_java_name(short)
         }
         other => other,
     }
@@ -767,7 +767,7 @@ pub fn food_def(item_name: &str) -> Option<FoodDef> {
         // Effect depends on the flower used (item NBT); base values here.
         "suspicious_stew" => { let mut f = food(6.0, 7.2);
             f.always_edible = true; f }
-        // Bedrock saturation 1.2 (Java/Horizon component: 0.4).
+        // Bedrock saturation 1.2 (Java/Velors component: 0.4).
         "sweet_berries" => food(2.0, 1.2),
         "tropical_fish" => food(1.0, 0.2),
         // Not hunger food, but drunk the same way (32 ticks).
@@ -786,7 +786,7 @@ pub fn food_def(item_name: &str) -> Option<FoodDef> {
 }
 
 /// Can this be eaten now? (Survival, not full unless always-edible.)
-/// Horizon direct call (`player_food::can_eat` over stored state);
+/// Velors direct call (`player_food::can_eat` over stored state);
 /// spectator gate and creative handling stay Bedrock-side exactly as
 /// before (creative is not treated as invulnerable here, matching
 /// the previous behaviour of this function).
@@ -796,7 +796,7 @@ pub fn can_eat(item_name: &str, hunger: f32, gamemode: i32) -> bool {
             if gamemode == 3 {
                 return false;
             }
-            horizon_world::player_food::bedrock_can_eat(
+            velors_world::player_food::bedrock_can_eat(
                 hunger, d.always_edible, false)
         }
         None => false,
@@ -804,12 +804,12 @@ pub fn can_eat(item_name: &str, hunger: f32, gamemode: i32) -> bool {
 }
 
 /// Apply food to (hunger, saturation): vanilla caps saturation at the
-/// new hunger level. Horizon direct call
+/// new hunger level. Velors direct call
 /// (`food::FoodData::eat_properties`); Bedrock hunger is integer
 /// points, so the f32 hunger is truncated to points exactly as the
 /// saturation cap already assumed.
 pub fn apply_food(hunger: f32, saturation: f32, d: &FoodDef) -> (f32, f32) {
-    let mut food = horizon_world::food::FoodData {
+    let mut food = velors_world::food::FoodData {
         food: hunger as i32,
         saturation,
         ..Default::default()
@@ -935,8 +935,8 @@ pub fn potion_kind_from_aux(aux: u32) -> Option<&'static str> {
 /// refuse the use/throw/arrow outright -- never fall back
 /// to water (aux 0 is a real, distinct water bottle), never
 /// clamp, never apply nothing after a timed drink. Every
-/// aux-taking API in this file (`horizon_consumable_meta`,
-/// `horizon_consumable_for_use`, `consumable_plan[_with_
+/// aux-taking API in this file (`velors_consumable_meta`,
+/// `velors_consumable_for_use`, `consumable_plan[_with_
 /// flower]`, `tipped_arrow_effect`, `creative_variant_
 /// name`) routes through this table and inherits the
 /// refusal; the exhaustive test
@@ -1073,11 +1073,11 @@ pub fn bucket_fill(target_block_or_mob: &str) -> Option<&'static str> {
     if foreign_namespace(target_block_or_mob) {
         return None;
     }
-    // Block sources are Horizon's `BucketPickup.pickupBlock`
+    // Block sources are Velors's `BucketPickup.pickupBlock`
     // decision (`level::bedrock_bucket_pickup`, buckets.rs);
     // only the mob rows (milk / bucket-catch) are local.
     if let Some(filled) =
-        horizon_world::level::bedrock_bucket_pickup(target_block_or_mob, 0)
+        velors_world::level::bedrock_bucket_pickup(target_block_or_mob, 0)
     {
         return Some(filled);
     }
@@ -1095,13 +1095,13 @@ pub fn bucket_fill(target_block_or_mob: &str) -> Option<&'static str> {
 
 /// Filled bucket emptied: (block placed, mob spawned). Fish buckets
 /// place water + the fish; milk bucket is drunk, not placed. The
-/// contents table is Horizon's (`level::bedrock_bucket_contents`,
+/// contents table is Velors's (`level::bedrock_bucket_contents`,
 /// buckets.rs); this only projects it to the Bedrock name pair.
 pub fn bucket_empty(item_name: &str) -> Option<(Option<&'static str>, Option<&'static str>)> {
     if foreign_namespace(item_name) {
         return None;
     }
-    let contents = horizon_world::level::bedrock_bucket_contents(item_name)?;
+    let contents = velors_world::level::bedrock_bucket_contents(item_name)?;
     Some((contents.placed_block, contents.mob))
 }
 
@@ -1232,27 +1232,27 @@ pub fn crossbow_charge_ticks(quick_charge: i32) -> i64 {
     (25 - 5 * quick_charge.max(0) as i64).max(10)
 }
 
-/// Riptide needs water/rain (throw damage: horizon trident::BedrockTrident::THROW_DAMAGE).
+/// Riptide needs water/rain (throw damage: velors trident::BedrockTrident::THROW_DAMAGE).
 pub fn riptide_allowed(riptide_level: i32, in_water_or_rain: bool) -> bool {
     riptide_level > 0 && in_water_or_rain
 }
 
 /// THE canonical vanilla shield preset (single owner):
-/// Horizon's `blocking_rules` arithmetic with 0.25 s raise delay,
+/// Velors's `blocking_rules` arithmetic with 0.25 s raise delay,
 /// 90-degree frontal reduction, item damage floor(1+blocked) from
 /// 3 blocked damage, axe disable scaled 1:1. Shield blocks frontal
 /// damage fully except axe disable (5 s) / piercing arrows; 336
-/// durability (`inventory::max_durability`, Horizon
+/// durability (`inventory::max_durability`, Velors
 /// `durability::stack_max_damage` over the Bedrock component).
-/// `horizon_adapter::shield_rules` delegates here -- do not
+/// `velors_adapter::shield_rules` delegates here -- do not
 /// restate this preset anywhere else.
-pub fn shield_rules() -> horizon_world::blocking_rules::BlockingRules<()> {
-    use horizon_world::blocking_rules::{BlockingRules, DamageReduction, ItemDamageFunction};
+pub fn shield_rules() -> velors_world::blocking_rules::BlockingRules<()> {
+    use velors_world::blocking_rules::{BlockingRules, DamageReduction, ItemDamageFunction};
     BlockingRules {
         delay_seconds: 0.25,
         disable_scale: 1.0,
         reductions: vec![DamageReduction {
-            horizontal_angle: 90.0,
+            velorstal_angle: 90.0,
             types: None,
             base: 0.0,
             factor: 1.0,
@@ -1262,31 +1262,31 @@ pub fn shield_rules() -> horizon_world::blocking_rules::BlockingRules<()> {
 }
 
 /// The shield's `minecraft:blocks_attacks` component in
-/// Horizon's shape (`horizon_items::items::BlocksAttacks`),
+/// Velors's shape (`velors_items::items::BlocksAttacks`),
 /// derived field-for-field from the canonical `shield_rules`
 /// preset above -- no value is restated here. This is what
-/// `horizon_item_definition` projects into the Route B
+/// `velors_item_definition` projects into the Route B
 /// catalog, so catalog readers of the component
-/// (`horizon_gameplay::piglins::item_blocks_attacks`, reached
-/// from entities' `BedrockHorizonLevel::item_blocks_attacks`
+/// (`velors_gameplay::piglins::item_blocks_attacks`, reached
+/// from entities' `VelorsLevel::item_blocks_attacks`
 /// in `finish_admiring`: a piglin keeps an off-hand shield
 /// instead of stashing/throwing it after admiring) see the
 /// shield as blocking. Before this projection the catalog
 /// shield carried no `blocks_attacks`, so that check always
 /// read false. `bypassed_by`/sounds stay `None`: the Bedrock
 /// preset owns neither (piercing is gated in `shield_blocks`,
-/// block/disable sounds are server-side), and no Horizon
+/// block/disable sounds are server-side), and no Velors
 /// `items.json` ships to read them from.
 pub fn shield_blocks_attacks()
-    -> horizon_items::items::BlocksAttacks
+    -> velors_items::items::BlocksAttacks
 {
     let rules = shield_rules();
-    horizon_items::items::BlocksAttacks {
+    velors_items::items::BlocksAttacks {
         delay_seconds: rules.delay_seconds,
         disable_scale: rules.disable_scale,
         reductions: rules.reductions.iter().map(|r| {
-            horizon_items::items::BlockReduction {
-                horizontal_angle: r.horizontal_angle,
+            velors_items::items::BlockReduction {
+                velorstal_angle: r.velorstal_angle,
                 // Preset reductions carry no type set (all
                 // frontal types); `()` has no ids to project.
                 types: None,
@@ -1309,7 +1309,7 @@ pub fn shield_blocks(attacker_in_front: bool, piercing: bool) -> bool {
         return false;
     }
     struct NoTypeMatch;
-    impl horizon_world::blocking_rules::TypeMatchWorld for NoTypeMatch {
+    impl velors_world::blocking_rules::TypeMatchWorld for NoTypeMatch {
         type Error = std::convert::Infallible;
         type Set = ();
         fn source_in_set(&mut self, _set: ()) -> Result<bool, Self::Error> {
@@ -1347,7 +1347,7 @@ pub enum BlockInteract {
 pub fn block_interact(block_name: &str) -> BlockInteract {
     let s = canonical_short(short_name(block_name));
     // Bedrock block id is bare `bed` (colour is state); the
-    // Horizon/Java spelling is `<colour>_bed`. flower_bed is a
+    // Velors/Java spelling is `<colour>_bed`. flower_bed is a
     // flower, not a bed (same suffix trap as placement).
     if s == "bed" || (s.ends_with("_bed") && s != "flower_bed") {
         return BlockInteract::Bed;
@@ -1536,8 +1536,8 @@ pub fn item_on_block(item_name: &str, block_name: &str) -> ItemOnBlock {
             return ItemOnBlock::Scrape;
         }
     }
-    // Horizon item-abilities gate (adoption step 4): the
-    // shears / firestarter / brush classification is Horizon's
+    // Velors item-abilities gate (adoption step 4): the
+    // shears / firestarter / brush classification is Velors's
     // `item_abilities::vanilla_can_perform` table via
     // `item_can_perform`, not a second local item list. The
     // server arms consuming these variants are the output
@@ -1548,14 +1548,14 @@ pub fn item_on_block(item_name: &str, block_name: &str) -> ItemOnBlock {
     // abilities Bedrock 1.21.50 has gate here -- `sword_sweep`
     // (Java-only) deliberately does not.
     // All `shears_*` abilities resolve to the same item in
-    // Horizon's table; `shears_carve` names the live arm.
+    // Velors's table; `shears_carve` names the live arm.
     if item_can_perform(item_name, "shears_carve") {
         return ItemOnBlock::ShearsUse;
     }
     if item_can_perform(item_name, "firestarter_light") {
-        // Horizon groups both firestarters; the consumed-vs-
+        // Velors groups both firestarters; the consumed-vs-
         // damaged split is the table's `firestarter_consumed`.
-        return if horizon_items::item_abilities::firestarter_consumed(item_name) {
+        return if velors_items::item_abilities::firestarter_consumed(item_name) {
             ItemOnBlock::FireCharge
         } else {
             ItemOnBlock::FlintSteel
@@ -1599,7 +1599,7 @@ pub fn item_air_use(item_name: &str) -> ItemOnBlock {
     if foreign_namespace(item_name) {
         return ItemOnBlock::None;
     }
-    // Horizon item_abilities gate (spyglass_scope); the live
+    // Velors item_abilities gate (spyglass_scope); the live
     // server air-use arm gates on the same table.
     if item_can_perform(item_name, "spyglass_scope") {
         return ItemOnBlock::Spyglass;
@@ -1640,8 +1640,8 @@ pub fn stripped_variant(block_name: &str) -> Option<String> {
 /// not a fertilizable flower and mushroom *blocks* do not grow
 /// huge mushrooms (only the small brown/red mushroom does).
 ///
-/// Kind coverage audited 2026-12-16 (cont. 11) against Horizon
-/// `horizon-world/src/level/bonemeal.rs` `Kind`/`kind_of` and
+/// Kind coverage audited 2026-12-16 (cont. 11) against Velors
+/// `velors-world/src/level/bonemeal.rs` `Kind`/`kind_of` and
 /// the Bedrock registry (`data/block_registry.txt`): sea pickle,
 /// big/small dripleaf, pale moss block/carpet/hanging moss (and
 /// plain moss carpet), rooted dirt, mangrove leaves and the
@@ -1651,10 +1651,10 @@ pub fn stripped_variant(block_name: &str) -> Option<String> {
 /// (`dirt_with_roots`, `small_dripleaf_block`). Exact-match traps
 /// kept out: only mangrove leaves take meal (other `*_leaves`
 /// do not), Bedrock's `cave_vines_*_with_berries` already carry
-/// berries so Horizon `CaveVines`/`CaveVinesPlant` validity
+/// berries so Velors `CaveVines`/`CaveVinesPlant` validity
 /// (`!berries`) and the executor both pass on them -- plain
 /// `cave_vines` is the target -- and hanging roots / spore
-/// blossom / netherrack (Horizon's nylium-spread netherrack is
+/// blossom / netherrack (Velors's nylium-spread netherrack is
 /// post-1.21.50 Java) are not 1.21.50 targets.
 ///
 /// Name-only classifier: context gates (sea pickle waterlogged
@@ -1664,63 +1664,63 @@ pub fn stripped_variant(block_name: &str) -> Option<String> {
 /// not execute big/small dripleaf, pale moss block/carpet or
 /// mangrove leaves yet (it passes on them; that lane owes those
 /// arms). The classification table itself is owned by
-/// `horizon_world::level::bonemeal::bedrock_bone_meal_works`,
+/// `velors_world::level::bonemeal::bedrock_bone_meal_works`,
 /// whose decision (`bedrock_bonemeal_use`) is live through
 /// `block_tick::bonemeal_use`; this wrapper has no production
 /// caller today (grep: only tests here).
 pub fn bone_meal_works(block_name: &str) -> bool {
-    horizon_world::level::bedrock_bone_meal_works(
+    velors_world::level::bedrock_bone_meal_works(
         canonical_short(short_name(block_name)))
 }
 
 /// Bedrock prototype `minecraft:use_cooldown` component (the
-/// `ItemInfo::use_cooldown` a loaded Horizon catalog would carry;
+/// `ItemInfo::use_cooldown` a loaded Velors catalog would carry;
 /// no `items.json` ships here, so the Bedrock seconds are the
-/// boundary data and Horizon owns resolution): ender pearl /
+/// boundary data and Velors owns resolution): ender pearl /
 /// chorus fruit 1 s, wind charge 0.5 s (BH69); the goat horn's
-/// seconds are its instrument `use_duration`, owned by Horizon
+/// seconds are its instrument `use_duration`, owned by Velors
 /// `condition_files` (hand-listed 7 s deleted).
 /// Shield is deliberately absent: its 0.25 s is a raise delay
 /// (`shield_rules().delay_seconds`), not a use cooldown; only an
 /// axe hit disables it (`shield_disable_ticks`, 5 s).
 pub fn use_cooldown_component(item_name: &str)
-    -> Option<horizon_items::cooldowns::UseCooldown>
+    -> Option<velors_items::cooldowns::UseCooldown>
 {
     if foreign_namespace(item_name) {
         return None;
     }
     let seconds = match short_name(item_name) {
         "ender_pearl" | "chorus_fruit" => 1.0,
-        "goat_horn" => horizon_items::items::goat_horn_use_duration_ticks(0)
+        "goat_horn" => velors_items::items::goat_horn_use_duration_ticks(0)
             .expect("variant 0 has an instrument") as f32
             / 20.0,
         "wind_charge" => 0.5,
         _ => return None,
     };
-    Some(horizon_items::cooldowns::UseCooldown { seconds, group: None })
+    Some(velors_items::cooldowns::UseCooldown { seconds, group: None })
 }
 
-/// Cooldown group a use files under, resolved by Horizon
+/// Cooldown group a use files under, resolved by Velors
 /// `cooldowns::group` (component group, else the item id);
 /// None when the item has no use cooldown. Cooldown *state* has
 /// one owner, `player::Player::item_cooldowns`
-/// (`horizon_adapter::BedrockCooldowns`).
+/// (`velors_adapter::BedrockCooldowns`).
 pub fn use_cooldown_group(item_name: &str) -> Option<String> {
     let default = use_cooldown_component(item_name)?;
-    let stack = horizon_items::items::ItemStack::new(
+    let stack = velors_items::items::ItemStack::new(
         &format!("minecraft:{}", short_name(item_name)), 1);
-    Some(horizon_items::cooldowns::group(&stack, Some(&default))
+    Some(velors_items::cooldowns::group(&stack, Some(&default))
         .to_string())
 }
 
-/// Cooldown duration (ticks) for spammable use items: Horizon
+/// Cooldown duration (ticks) for spammable use items: Velors
 /// `cooldowns::component` resolution + `UseCooldown::ticks`
 /// (seconds x 20, truncated) over the Bedrock prototype above.
 pub fn use_cooldown_ticks(item_name: &str) -> i64 {
     let default = use_cooldown_component(item_name);
-    let stack = horizon_items::items::ItemStack::new(
+    let stack = velors_items::items::ItemStack::new(
         &format!("minecraft:{}", short_name(item_name)), 1);
-    horizon_items::cooldowns::component(&stack, default.as_ref())
+    velors_items::cooldowns::component(&stack, default.as_ref())
         .map_or(0, |c| i64::from(c.ticks()))
 }
 
@@ -1733,10 +1733,10 @@ pub fn totem_effects() -> &'static [FoodEffect] {
 /// Axe-scrape result for copper: waxed -> unwaxed, else one
 /// oxidation stage down (oxidized -> weathered -> exposed -> plain).
 pub fn scraped_variant(block_name: &str) -> Option<String> {
-    horizon_world::level::BlockMaps::bedrock_scraped_variant(block_name)
+    velors_world::level::BlockMaps::bedrock_scraped_variant(block_name)
 }
 
-/// Composter fill chance: delegated whole to Horizon
+/// Composter fill chance: delegated whole to Velors
 /// `ingredient_components::bedrock_compost_chance`, the single
 /// owner of the Bedrock 1.21.50 tiers (30/50/65/85/100%) and the
 /// Bedrock-spelling aliases; the former local table here is
@@ -1746,20 +1746,20 @@ pub fn compost_chance(item_name: &str) -> Option<f64> {
     if foreign_namespace(item_name) {
         return None;
     }
-    horizon_items::item_data::ingredient_components::bedrock_compost_chance(item_name)
+    velors_items::item_data::ingredient_components::bedrock_compost_chance(item_name)
 }
 
 /// Bedrock dye colour index (sheep/collar/shulker): white 0 .. black 15
 /// in the wool order used by entities::SHEEP_COLORS. The colour
-/// table itself is Horizon's, owned by
-/// `horizon_items::firework::horizon_dye_id_for_name_or_item`
+/// table itself is Velors's, owned by
+/// `velors_items::firework::velors_dye_id_for_name_or_item`
 /// (bare colour, `{colour}_dye`, and the bone-meal/lapis/cocoa/
 /// ink-sac dye sources); the local 16-colour match is deleted.
 pub fn dye_color_index(item_name: &str) -> Option<i32> {
     if foreign_namespace(item_name) {
         return None;
     }
-    horizon_items::firework::horizon_dye_id_for_name_or_item(
+    velors_items::firework::velors_dye_id_for_name_or_item(
         short_name(item_name),
     )
     .map(|id| id as i32)
@@ -1779,7 +1779,7 @@ pub fn armor_set_points(pieces: &[&str]) -> (i32, f64) {
 }
 
 
-// Hard vanilla item rules (Horizon reference, Bedrock values).
+// Hard vanilla item rules (Velors reference, Bedrock values).
 
 /// The one `weapon`-component gate: sword/axe/trident/mace
 /// with a real tool definition (bogus `*_axe` names excluded).
@@ -1796,12 +1796,12 @@ fn is_weapon_item(short: &str) -> bool {
 /// The one Bedrock `minecraft:weapon` component projection
 /// (1 damage per attack; axes disable blocking for 5 s),
 /// injected where no catalog prototype carries it. The tag
-/// shape is Horizon `properties::Weapon::to_tag` (the single
+/// shape is Velors `properties::Weapon::to_tag` (the single
 /// owner); only the Bedrock values are local.
 fn weapon_component(disable_blocking_seconds: f32)
-    -> horizon_core::nbt::Tag
+    -> velors_core::nbt::Tag
 {
-    horizon_items::properties::Weapon {
+    velors_items::properties::Weapon {
         item_damage_per_attack: 1,
         disable_blocking_for_seconds: disable_blocking_seconds,
     }
@@ -1810,7 +1810,7 @@ fn weapon_component(disable_blocking_seconds: f32)
 
 pub fn shield_disable_ticks(attacker_item: &str) -> i64 {
     // Axe `weapon.disable_blocking_for_seconds` (5 s Bedrock
-    // boundary value) read through Horizon
+    // boundary value) read through Velors
     // `Items::weapon_disable_blocking` over the already-built
     // Route B catalog prototype (bare stack, no injected
     // component), then scaled by `BlockingRules::disable_ticks`.
@@ -1836,13 +1836,13 @@ pub fn shield_disable_ticks(attacker_item: &str) -> i64 {
     let seconds = if let Some(catalog) =
         item_catalog_if_built().filter(|c| c.get(&full).is_some())
     {
-        let stack = horizon_items::items::ItemStack::new(&full, 1);
+        let stack = velors_items::items::ItemStack::new(&full, 1);
         catalog.weapon_disable_blocking(&stack)
     } else {
-        let mut stack = horizon_items::items::ItemStack::new(&full, 1);
+        let mut stack = velors_items::items::ItemStack::new(&full, 1);
         stack.data_mut().set_other(
             "minecraft:weapon", Some(weapon_component(5.0)));
-        horizon_items::items::Items::empty()
+        velors_items::items::Items::empty()
             .weapon_disable_blocking(&stack)
     };
     i64::from(shield_rules().disable_ticks(seconds))
@@ -1858,7 +1858,7 @@ pub fn sweeping_damage(main_damage: f64, level: i32) -> f64 {
 // ---------------------------------------------------------------------------
 // Worker-3 additions (2026-12-15): mechanics that were GAP in
 // VANILLA_GAPS.md after 0.6.1 wiring. Pure logic, Bedrock 1.21.50
-// values; server.rs hooks are listed in PARALLEL_NOTES.md. No Horizon
+// values; server.rs hooks are listed in PARALLEL_NOTES.md. No Velors
 // code copied in this pass (clone unavailable/blocked); table shape
 // attribution in the file header still applies.
 // ---------------------------------------------------------------------------
@@ -1871,10 +1871,10 @@ pub fn grant_absorption(current: f64, amplifier: i32) -> f64 {
     current.max(absorption_pool(amplifier))
 }
 /// Suspicious stew effect by flower used: direct
-/// `horizon_items::flowers::bedrock_stew_effect` values
+/// `velors_items::flowers::bedrock_stew_effect` values
 /// (effect id and duration ticks, no local duplicate table
 /// and no Bedrock-duration override -- saturation is
-/// Horizon's 7t, azure_bluet/open_eyeblossom blindness
+/// Velors's 7t, azure_bluet/open_eyeblossom blindness
 /// 220t). The Bedrock-boundary mapping is owned by
 /// `flowers` (bare or `minecraft:`-prefixed input, generic
 /// `tulip` folds to red, post-1.21.50 `golden_dandelion`
@@ -1885,7 +1885,7 @@ pub fn grant_absorption(current: f64, amplifier: i32) -> f64 {
 /// `FoodEffect` callers expect is derived here.
 pub fn suspicious_stew_effect(flower: &str) -> Option<FoodEffect> {
     let (effect, ticks) =
-        horizon_items::flowers::bedrock_stew_effect(flower)?;
+        velors_items::flowers::bedrock_stew_effect(flower)?;
     Some(FoodEffect {
         effect: short_name(effect),
         amplifier: 0,
@@ -1898,13 +1898,13 @@ pub fn suspicious_stew_effect(flower: &str) -> Option<FoodEffect> {
 /// poppy/cornflower/tulip/azure_bluet/lily_of_the_valley/
 /// dandelion/blue_orchid/allium/oxeye_daisy/wither_rose/
 /// torchflower/open_eyeblossom/closed_eyeblossom):
-/// single owner is `horizon_items::flowers`
+/// single owner is `velors_items::flowers`
 /// (`STEW_AUX_FLOWERS`, `stew_aux_flower`,
 /// `stew_flower_aux`, `stew_aux_effect`). The hand-listed
 /// local copy (`SUSPICIOUS_STEW_AUX_FLOWERS` + the three
 /// `suspicious_stew_*_aux*` functions) is deleted; stew
 /// eating and creative-variant naming below read the
-/// Horizon derivations directly.
+/// Velors derivations directly.
 
 /// Item used on a mob (right-click entity) classification.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2023,10 +2023,10 @@ pub fn block_contact_damage(block_name: &str, moving: bool)
     }
 }
 
-/// One Horizon stack carrying its Bedrock max-stack as the
-/// `minecraft:max_stack_size` component, so `horizon_items::bundle`
-/// weighs it by Horizon's own `1/max_stack` rule without a loaded
-/// Horizon item catalog (`Items::empty()` + component override).
+/// One Velors stack carrying its Bedrock max-stack as the
+/// `minecraft:max_stack_size` component, so `velors_items::bundle`
+/// weighs it by Velors's own `1/max_stack` rule without a loaded
+/// Velors item catalog (`Items::empty()` + component override).
 /// Verified against vendored `bundle.rs`/`item_data.rs`:
 /// `CustomBundleContents::of` runs `clean_stacks` over the inside
 /// stacks, but `clean_stack` only strips a component equal to the
@@ -2037,18 +2037,18 @@ pub fn block_contact_damage(block_name: &str, moving: bool)
 /// and `bundle::max_stack` would fall back to the Java
 /// `ItemInfo::max_stack` (or 1 when the item is absent), silently
 /// re-weighing Bedrock stacks.
-pub(crate) fn horizon_bundle_stack(name: &str, count: i32, max_stack: i32)
-    -> horizon_items::items::ItemStack
+pub(crate) fn velors_bundle_stack(name: &str, count: i32, max_stack: i32)
+    -> velors_items::items::ItemStack
 {
-    let mut stack = horizon_items::items::ItemStack::new(
+    let mut stack = velors_items::items::ItemStack::new(
         name, count.max(0) as u32);
     stack.data_mut().set_other(
         "minecraft:max_stack_size",
-        Some(horizon_core::nbt::Tag::Int(max_stack.max(1))));
+        Some(velors_core::nbt::Tag::Int(max_stack.max(1))));
     stack
 }
 
-/// Bundle weight in 64ths for one piece, from Horizon's bundle
+/// Bundle weight in 64ths for one piece, from Velors's bundle
 /// contents weight (`CustomBundleContents::weight`, exact
 /// `Fraction`): one piece weighs 1/max_stack of a bundle; the
 /// 64-unit integer view is test-pinned only today (no
@@ -2057,14 +2057,14 @@ pub(crate) fn horizon_bundle_stack(name: &str, count: i32, max_stack: i32)
 /// sizes (1/16/64); a shulker box (max_stack 1) weighs the whole
 /// bundle.
 pub fn bundle_weight_per_piece(max_stack: i32) -> i32 {
-    use horizon_items::bundle::{BundleSpec, CustomBundleContents};
+    use velors_items::bundle::{BundleSpec, CustomBundleContents};
     if max_stack <= 0 {
         return 64;
     }
-    let catalog = horizon_items::items::Items::empty();
+    let catalog = velors_items::items::Items::empty();
     let contents = CustomBundleContents::from_items(
         &catalog,
-        vec![horizon_bundle_stack("minecraft:stone", 1, max_stack)],
+        vec![velors_bundle_stack("minecraft:stone", 1, max_stack)],
         BundleSpec::VANILLA);
     match contents {
         Ok(c) => {
@@ -2076,14 +2076,14 @@ pub fn bundle_weight_per_piece(max_stack: i32) -> i32 {
     }
     .max(1)
 }
-/// Pieces of this item that still fit, by Horizon's bundle room
+/// Pieces of this item that still fit, by Velors's bundle room
 /// (`CustomBundleContents::room_for`): current weight is modelled
 /// as `current_weight` pieces at max-stack 64 (weight/64), the
 /// offered item at its own max_stack. Exact for every max_stack,
 /// including ones that do not divide 64.
 pub fn bundle_fits(current_weight: i32, item_name: &str,
                    max_stack: i32, count: i32) -> i32 {
-    use horizon_items::bundle::{BundleSpec, CustomBundleContents};
+    use velors_items::bundle::{BundleSpec, CustomBundleContents};
     if count <= 0 {
         return 0;
     }
@@ -2096,9 +2096,9 @@ pub fn bundle_fits(current_weight: i32, item_name: &str,
     } else {
         max_stack.max(1)
     };
-    let catalog = horizon_items::items::Items::empty();
+    let catalog = velors_items::items::Items::empty();
     let inside = if current_weight > 0 {
-        vec![horizon_bundle_stack(
+        vec![velors_bundle_stack(
             "minecraft:stone", current_weight, 64)]
     } else {
         Vec::new()
@@ -2107,7 +2107,7 @@ pub fn bundle_fits(current_weight: i32, item_name: &str,
         &catalog, inside, BundleSpec::VANILLA) else {
         return 0;
     };
-    let offered = horizon_bundle_stack(
+    let offered = velors_bundle_stack(
         &format!("minecraft:{}", short_name(item_name)), 1, max_stack);
     contents.room_for(&catalog, &offered)
         .map_or(0, |room| (room as i32).clamp(0, count))
@@ -2123,7 +2123,7 @@ pub fn elytra_glide_step(vel: (f64, f64, f64), look: (f64, f64, f64))
     let speed_h = (vel.0 * vel.0 + vel.2 * vel.2).sqrt();
     let mut vx = vel.0 * 0.99;
     let mut vz = vel.2 * 0.99;
-    // Diving converts height to horizontal speed, climbing bleeds it.
+    // Diving converts height to velorstal speed, climbing bleeds it.
     let lift = -look.1 * 0.04;
     if horiz > 0.0 && speed_h > 0.0 {
         vx += look.0 / horiz * lift * speed_h.max(0.1);
@@ -2133,7 +2133,7 @@ pub fn elytra_glide_step(vel: (f64, f64, f64), look: (f64, f64, f64))
     (vx, vy, vz)
 }
 // The elytra firework boost is not local arithmetic: it is the
-// attached rocket in `horizon_gameplay::fireworks`
+// attached rocket in `velors_gameplay::fireworks`
 // (`BedrockRocket::launched_attached` / `tick_attached`), ticked
 // by the server for the rocket's flight-derived lifetime.
 pub const ELYTRA_DURABILITY: i64 = 432;
@@ -2185,7 +2185,7 @@ pub fn tipped_arrow_effect(aux: u32) -> Option<(PotionDef, i64)> {
 
 // --- Redstone basics: propagation, piston, dispenser ------------------
 
-use horizon_core::position::BlockPos;
+use velors_core::position::BlockPos;
 const DIRS6: [BlockPos; 6] = [
     BlockPos::new(1, 0, 0), BlockPos::new(-1, 0, 0),
     BlockPos::new(0, 1, 0), BlockPos::new(0, -1, 0),
@@ -2285,7 +2285,7 @@ pub fn piston_push(
 }
 pub fn piston_pullable(block_name: &str) -> bool {
     // One owner: the redstone engine's pullable check over
-    // Horizon's Bedrock reaction table (glazed = Push).
+    // Velors's Bedrock reaction table (glazed = Push).
     crate::redstone::piston_pullable(short_name(block_name))
 }
 
@@ -2322,13 +2322,13 @@ pub fn dispenser_action(item_name: &str) -> DispenserAction {
         return DispenserAction::DropItem;
     }
     let s = short_name(item_name);
-    // Horizon item_abilities gates (local shears/trident/brush/
+    // Velors item_abilities gates (local shears/trident/brush/
     // flint_and_steel/fire_charge arms deleted below): the
     // firestarter split is the table's `firestarter_consumed`
     // because a dispensed fire charge launches a small
     // fireball while flint and steel ignites the front cell.
     if item_can_perform(item_name, "firestarter_light") {
-        return if horizon_items::item_abilities::firestarter_consumed(item_name) {
+        return if velors_items::item_abilities::firestarter_consumed(item_name) {
             DispenserAction::ShootFireball
         } else {
             DispenserAction::Ignite
@@ -2412,23 +2412,23 @@ pub fn dispenser_action(item_name: &str) -> DispenserAction {
 /// Target block signal scales with hit accuracy 0..1
 /// (centre = 15); observer/plate pulse state is redstone.rs's.
 pub fn target_signal(accuracy: f64) -> i32 {
-    // Vanilla/Horizon ceil (redstone::target_signal, the live
+    // Vanilla/Velors ceil (redstone::target_signal, the live
     // owner, is ceil(15*(0.5-d)/0.5) min 1): any hit signals
     // at least 1. Round read a graze (accuracy < 1/30) as 0,
     // i.e. no signal at all. Accuracy 0 stays 0 (no hit).
     let a = accuracy.clamp(0.0, 1.0);
     if a <= 0.0 { 0 } else { ((a * 15.0).ceil() as i32).clamp(1, 15) }
 }
-/// Adapted from Horizon (horizon-rust/horizon HEAD, LGPL-3.0-or-later)
-/// `crates/horizon-client/src/game/items/glide_wear.rs`
+/// Adapted from Velors (velors-rust/velors HEAD, LGPL-3.0-or-later)
+/// `crates/velors-client/src/game/items/glide_wear.rs`
 /// (`gliding_slots`/`canGlideUsing`): elytra glides from chest slot
 /// (Bedrock also accepts it held only for equip, so hands return
-/// false here; Horizon's Java check includes both hands).
+/// false here; Velors's Java check includes both hands).
 pub fn can_glide_using(item_name: &str, slot: &str) -> bool {
     !foreign_namespace(item_name)
         && short_name(item_name) == "elytra" && slot == "chest"
 }
-/// Adapted from Horizon `.../game/items/bundles.rs`
+/// Adapted from Velors `.../game/items/bundles.rs`
 /// (`ScrollWheelHandler::next_selection`, LGPL-3.0-or-later):
 /// wheel over a bundle cycles the selected shown item, wrapping;
 /// -1 = no selection when nothing is shown.
@@ -2438,7 +2438,7 @@ pub fn bundle_next_selection(selected: i32, shown: i32, wheel: f64) -> i32 {
     (selected + step).rem_euclid(shown)
 }
 
-// TNT fuse single owner: `horizon_gameplay::tnt::PrimedTnt`
+// TNT fuse single owner: `velors_gameplay::tnt::PrimedTnt`
 // (DEFAULT_FUSE / chain_fuse_from_roll / prime_velocity); the
 // local TNT_FUSE_TICKS duplicate is deleted.
 
@@ -2446,9 +2446,9 @@ pub fn bundle_next_selection(selected: i32, shown: i32, wheel: f64) -> i32 {
 // ---------------------------------------------------------------------------
 // 0.7.0 additions: mining enchants, weapon details, armor stand, rails
 // (docs/gaps-070/items-redstone.md §1-§4). Pure logic for server.rs to
-// wire; Horizon (LGPL-3.0-or-later) table shape adapted from
-// crates/horizon-items/src/{mining,durability}.rs and
-// crates/horizon-world/src/level/rails.rs, Bedrock values throughout.
+// wire; Velors (LGPL-3.0-or-later) table shape adapted from
+// crates/velors-items/src/{mining,durability}.rs and
+// crates/velors-world/src/level/rails.rs, Bedrock values throughout.
 // Pumpkin (GPL-3.0) behaviour reference only, no code copied.
 // ---------------------------------------------------------------------------
 
@@ -2466,11 +2466,11 @@ pub struct MiningContext {
 }
 
 /// Vanilla dig-speed multiplier over the tool's base mining speed,
-/// computed by Horizon's `mining::destroy_speed` directly
+/// computed by Velors's `mining::destroy_speed` directly
 /// (Efficiency bonus only with the correct tool, Haste +20%/level,
 /// Mining Fatigue x0.3^level, underwater factor 0.2 unless Aqua
 /// Affinity, airborne /5). `tool_speed` is the correct-tool speed
-/// or 1.0 for hand/wrong tool. Horizon works in f32, so results
+/// or 1.0 for hand/wrong tool. Velors works in f32, so results
 /// carry f32 rounding (vanilla Java does the same).
 pub fn dig_speed(tool_speed: f64, correct_tool: bool,
                  ctx: &MiningContext) -> f64 {
@@ -2479,7 +2479,7 @@ pub fn dig_speed(tool_speed: f64, correct_tool: bool,
     } else {
         0.0
     };
-    // Horizon adds mining_efficiency only above tool speed 1; a
+    // Velors adds mining_efficiency only above tool speed 1; a
     // correct tool at speed 1 still gains the bonus in Bedrock, so
     // fold it into the tool speed in that corner instead.
     let (tool, efficiency_level) = if tool_speed > 1.0 {
@@ -2488,28 +2488,28 @@ pub fn dig_speed(tool_speed: f64, correct_tool: bool,
     } else {
         ((tool_speed + bonus) as f32, 0)
     };
-    // The one modifier builder (horizon_adapter): MiningContext
+    // The one modifier builder (velors_adapter): MiningContext
     // stores haste/fatigue as amplifier+1 (0 = none), the builder
     // takes amplifiers. Underwater without Aqua Affinity is the
     // submerged factor; airborne is off-ground.
-    let modifiers = crate::horizon_adapter::destroy_speed_modifiers(
+    let modifiers = crate::velors_adapter::destroy_speed_modifiers(
         efficiency_level,
         (ctx.haste > 0).then_some(ctx.haste - 1),
         (ctx.mining_fatigue > 0).then_some(ctx.mining_fatigue - 1),
         !ctx.airborne,
         ctx.underwater && !ctx.aqua_affinity,
     );
-    f64::from(horizon_items::mining::destroy_speed(tool, &modifiers))
+    f64::from(velors_items::mining::destroy_speed(tool, &modifiers))
 }
 
-/// Seconds to break, from Horizon's `mining::destroy_progress`
+/// Seconds to break, from Velors's `mining::destroy_progress`
 /// (share removed per tick): seconds = 1 / (progress * 20), i.e.
 /// hardness*1.5/speed harvestable, hardness*5/speed without.
 /// 0 hardness = instant.
 pub fn break_time_seconds(hardness: f64, speed: f64,
                           can_harvest: bool) -> f64 {
     if hardness <= 0.0 { return 0.0; }
-    let progress = horizon_items::mining::destroy_progress(
+    let progress = velors_items::mining::destroy_progress(
         hardness as f32, can_harvest, speed.max(0.01) as f32);
     if progress <= 0.0 { return f64::INFINITY; }
     1.0 / (f64::from(progress) * 20.0)
@@ -2668,7 +2668,7 @@ fn uniform_bonus_count(roll: f64, lo: i32, hi: i32,
 /// the registry/normal drop table. `growth` = crop growth state,
 /// `roll` = 0..1 random for fortune/chance drops.
 /// Integrator state (2026-12-18, rechecked row by row
-/// before deleting): horizon-items' no-data fallback
+/// before deleting): velors-items' no-data fallback
 /// (`bedrock_block_drops_fallback` + `fallback_silk_drop`)
 /// now covers this duplicate's full selection -- every
 /// silk row beyond glass/ice, ore/uniform-bonus fortune
@@ -2695,7 +2695,7 @@ fn uniform_bonus_count(roll: f64, lo: i32, hi: i32,
 /// this body first whenever `enchanted_allowed` (player
 /// break and end-podium destroy loot), so deleting it
 /// from this file alone would break that caller, and the
-/// stale `horizon_fallback_no_bundle_parity_gap` test
+/// stale `velors_fallback_no_bundle_parity_gap` test
 /// there pins the old gap. Deletion must land in the
 /// same change as removing that server arm (and that
 /// test); until then this body is live output, and the
@@ -3026,10 +3026,10 @@ pub fn block_drops_enchanted(block_name: &str, growth: i32,
 }
 
 /// XP orbs from mining (silk touch = none). `roll` picks in range.
-/// Horizon `spawnAfterBreak` ranges live in level::removal
+/// Velors `spawnAfterBreak` ranges live in level::removal
 /// (`bedrock_ore_xp`); this is only the Bedrock name boundary.
 pub fn ore_xp(block_name: &str, silk_touch: bool, roll: f64) -> i32 {
-    horizon_world::level::removal::bedrock_ore_xp(
+    velors_world::level::removal::bedrock_ore_xp(
         block_name, silk_touch, roll)
 }
 
@@ -3037,9 +3037,9 @@ pub fn ore_xp(block_name: &str, silk_touch: bool, roll: f64) -> i32 {
 /// water/lava cannot be scooped (infinite-water/dupe fix, §2).
 pub fn bucket_fill_source(block_name: &str, liquid_depth: i64)
     -> Option<&'static str> {
-    // Horizon `BucketPickup.pickupBlock` at the Bedrock name
+    // Velors `BucketPickup.pickupBlock` at the Bedrock name
     // boundary (`level::bedrock_bucket_pickup`, buckets.rs).
-    horizon_world::level::bedrock_bucket_pickup(block_name, liquid_depth)
+    velors_world::level::bedrock_bucket_pickup(block_name, liquid_depth)
 }
 
 /// Bone-meal growth jump by crop (vanilla: wheat/carrot/potato
@@ -3088,7 +3088,7 @@ pub fn path_result(block_name: &str) -> Option<&'static str> {
 }
 /// Honeycomb waxing result for copper.
 pub fn waxed_variant(block_name: &str) -> Option<String> {
-    horizon_world::level::BlockMaps::bedrock_waxed_variant(block_name)
+    velors_world::level::BlockMaps::bedrock_waxed_variant(block_name)
 }
 
 // --- Weapon details (§3) ---------------------------------------------------
@@ -3157,7 +3157,7 @@ pub fn breach_armor_factor(level: i32) -> f64 {
 /// dmg >= 3, else 0 (vanilla; wave-2 unified with
 /// inventory::shield_durability_loss, which already had 0).
 pub fn shield_durability_damage(blocked_damage: f64) -> i32 {
-    // Horizon ItemDamageFunction direct: floor(1 + blocked) at >= 3,
+    // Velors ItemDamageFunction direct: floor(1 + blocked) at >= 3,
     // which is floor(blocked) + 1 for every blocked value.
     shield_rules().item_damage.apply(blocked_damage as f32)
 }
@@ -3176,7 +3176,7 @@ pub fn fishing_loot(roll: f64, item_roll: f64, luck_of_the_sea: i32,
     let junk_w = (10.0 - 2.0 * luck).max(0.0);
     let fish_w = (85.0 - luck).max(0.0);
     let r = roll.clamp(0.0, 0.999) * (fish_w + treasure_w + junk_w);
-    // Item choice via live48::weighted (vendored Horizon
+    // Item choice via live48::weighted (vendored Velors
     // WeightedList integer draw; tables are integral).
     // A non-finite item_roll fell through to the last
     // entry in the old fraction walk, preserved. One
@@ -3349,61 +3349,61 @@ pub fn armor_stand_slot_for(item_name: &str) -> ArmorStandSlot {
 
 /// Bedrock `rail_direction` from neighbour connections [N,S,W,E]
 /// and raised flags. The decision is owned by
-/// `horizon_world::level::bedrock_rail_direction` (rails.rs); this
+/// `velors_world::level::bedrock_rail_direction` (rails.rs); this
 /// placement-time boundary name is retained for existing callers.
 pub fn rail_direction_from_neighbors(block_name: &str,
                                      conn: [bool; 4],
                                      raised: [bool; 4],
                                      current: i32) -> i32 {
-    horizon_world::level::bedrock_rail_direction(
+    velors_world::level::bedrock_rail_direction(
         block_name, conn, raised, current)
 }
 // Powered-rail / detector-rail / activator-rail pure decisions:
-// horizon_gameplay::minecarts single owner (rail core live via
+// velors_gameplay::minecarts single owner (rail core live via
 // server tick_one_vehicle; activator/detector demoted there
 // until a production path exists). Local duplicates deleted.
 
 
 
 // ---------------------------------------------------------------------------
-// BH lane3: Horizon mining / bundle, DIRECT calls
-// (LGPL-3.0-or-later) into the vendored crates/horizon-items:
+// BH lane3: Velors mining / bundle, DIRECT calls
+// (LGPL-3.0-or-later) into the vendored crates/velors-items:
 //   mining.rs    destroy_speed / destroy_progress
 //   bundle.rs    CustomBundleContents weight/room/shown/bar and
 //                try_insert_with_limit/remove_one/selected
 //                (identity mapped back, see BundleContents)
-// Item cooldowns live in horizon_adapter::BedrockCooldowns, owned
-// by player::Player::item_cooldowns (one owner, Horizon group
+// Item cooldowns live in velors_adapter::BedrockCooldowns, owned
+// by player::Player::item_cooldowns (one owner, Velors group
 // keys); the duplicate items::ItemCooldowns wrapper is deleted.
 // The local rewrites are gone; Bedrock harmonisation is only the
-// name/max-stack edges (see horizon_bundle_stack) and submerged
+// name/max-stack edges (see velors_bundle_stack) and submerged
 // factor 0.2 without Aqua Affinity, airborne /5 (same as Java).
 // ---------------------------------------------------------------------------
 
 // No local `DestroySpeedModifiers`/`destroy_speed`/
-// `destroy_progress` wrappers: they only restated Horizon's type
+// `destroy_progress` wrappers: they only restated Velors's type
 // and forwarded to it (tautology audit). Callers use
-// `horizon_items::mining::{DestroySpeedModifiers,destroy_speed,
+// `velors_items::mining::{DestroySpeedModifiers,destroy_speed,
 // destroy_progress}` directly, built by the one modifier builder
-// `horizon_adapter::destroy_speed_modifiers`; `dig_speed` above is
+// `velors_adapter::destroy_speed_modifiers`; `dig_speed` above is
 // the Bedrock-context entry point over the same direct calls.
 
 /// Whole ticks to break (ceil of 1/progress); None = never.
-/// Progress is Horizon's `mining::destroy_progress` direct;
-/// hardness 0 = instant (1 tick), guarded here because Horizon's
+/// Progress is Velors's `mining::destroy_progress` direct;
+/// hardness 0 = instant (1 tick), guarded here because Velors's
 /// raw formula divides by the hardness.
 pub fn break_ticks(hardness: f32, harvest: bool, speed: f32)
     -> Option<i64>
 {
     if hardness == 0.0 { return Some(1); }
-    let p = horizon_items::mining::destroy_progress(
+    let p = velors_items::mining::destroy_progress(
         hardness, harvest, speed);
     if p <= 0.0 { None } else { Some((1.0 / p).ceil() as i64) }
 }
 
 // Item cooldowns: one owner only --
 // `player::Player::item_cooldowns`
-// (`horizon_adapter::BedrockCooldowns`, keyed by Horizon group
+// (`velors_adapter::BedrockCooldowns`, keyed by Velors group
 // id, ticked in `Player::tick_survival`). The former duplicate
 // `ItemCooldowns` here (short-name groups, no callers) is deleted;
 // `use_cooldown_ticks` above remains the vanilla duration table.
@@ -3424,27 +3424,27 @@ pub fn vanilla_max_stack(item_name: &str) -> i32 {
 /// `ItemStack::bundle: Option<Box<BundleData>>`): meta, NBT,
 /// block_runtime_id, stack_id and nested bundle data survive
 /// insert/remove untouched -- there is no name/count rebuild
-/// (the old `sync_from` round-trip through Horizon stacks, which
+/// (the old `sync_from` round-trip through Velors stacks, which
 /// dropped all of that, is deleted).
 ///
-/// Weight/room/shown/bar are Horizon's exact fraction arithmetic
-/// (`horizon_items::bundle::CustomBundleContents`, vanilla spec):
-/// every weight query rebuilds a throwaway Horizon view from the
+/// Weight/room/shown/bar are Velors's exact fraction arithmetic
+/// (`velors_items::bundle::CustomBundleContents`, vanilla spec):
+/// every weight query rebuilds a throwaway Velors view from the
 /// stacks -- each carrying its Bedrock max-stack component, a
 /// nested bundle carrying its contents recursively, so a nested
 /// bundle weighs contents + 1/16 and an empty one 1/16;
 /// shulker box weighs the whole bundle (max-stack 1); an
 /// empty beehive/bee nest weighs by its max stack (only a
 /// non-empty `bees` component weighs whole, and no Bedrock
-/// caller sets one). Insert/remove ARE Horizon calls
+/// caller sets one). Insert/remove ARE Velors calls
 /// (`try_insert_with_limit`/`remove_one`/`selected`/`items`):
-/// Horizon decides room, merge-to-front, split and
+/// Velors decides room, merge-to-front, split and
 /// selected-else-first removal; this view only encodes Bedrock
-/// identity into the throwaway Horizon stacks (provenance
+/// identity into the throwaway Velors stacks (provenance
 /// `stack_id` = index+1, a merge-class component grouping
 /// same name+meta+NBT+block_runtime_id plain stacks, so
-/// Horizon's same-components merge matches Bedrock identity)
-/// and maps the resulting Horizon stacks back to the original
+/// Velors's same-components merge matches Bedrock identity)
+/// and maps the resulting Velors stacks back to the original
 /// Bedrock stacks, so meta/NBT/stack_id/nested bundle survive.
 /// A non-empty bundle offered for insert is rejected (0):
 /// bundles only nest empty in Bedrock survival UI.
@@ -3488,28 +3488,28 @@ impl BundleContents {
     }
 
     fn piece_max_stack(name: &str) -> i32 {
-        // Horizon owns the divisor classification (exact shulker
+        // Velors owns the divisor classification (exact shulker
         // = whole bundle, bundle = 1/16, empty beehive/bee nest
         // and suffix lookalikes by vanilla max stack); the local
         // suffix/beehive duplicate is deleted.
-        horizon_items::bundle::bedrock_weight_divisor(
+        velors_items::bundle::bedrock_weight_divisor(
             name, vanilla_max_stack(name))
     }
-    /// Throwaway Horizon view of one stack, for weight only:
+    /// Throwaway Velors view of one stack, for weight only:
     /// identity fields (meta/NBT/stack_id) do not weigh anything
     /// and are not carried; nested bundle contents are, recursively
     /// (depth-capped: crafted data nesting past the cap weighs as
     /// a full bundle instead of recursing without bound).
-    fn horizon_stack(stack: &crate::packets::ItemStack)
-        -> horizon_items::items::ItemStack
+    fn velors_stack(stack: &crate::packets::ItemStack)
+        -> velors_items::items::ItemStack
     {
-        Self::horizon_stack_at(stack, 0)
+        Self::velors_stack_at(stack, 0)
     }
-    fn horizon_stack_at(stack: &crate::packets::ItemStack, depth: u32)
-        -> horizon_items::items::ItemStack
+    fn velors_stack_at(stack: &crate::packets::ItemStack, depth: u32)
+        -> velors_items::items::ItemStack
     {
         const MAX_NEST_DEPTH: u32 = 32;
-        let full = horizon_items::recipe_sources::qualified(&stack.name);
+        let full = velors_items::recipe_sources::qualified(&stack.name);
         let nested = stack.bundle.as_ref()
             .filter(|data| !data.items.is_empty());
         let max_stack = if nested.is_some() && depth >= MAX_NEST_DEPTH {
@@ -3517,72 +3517,72 @@ impl BundleContents {
         } else {
             Self::piece_max_stack(&stack.name)
         };
-        let mut horizon = horizon_bundle_stack(&full, stack.count, max_stack);
+        let mut velors = velors_bundle_stack(&full, stack.count, max_stack);
         if let Some(data) = nested.filter(|_| depth < MAX_NEST_DEPTH) {
             let inside: Vec<_> = data.items.iter()
                 .filter(|s| s.count > 0)
-                .map(|s| Self::horizon_stack_at(s, depth + 1))
+                .map(|s| Self::velors_stack_at(s, depth + 1))
                 .collect();
             if !inside.is_empty() {
-                let horizon_data = horizon.data_mut();
-                horizon_data.bundle_contents = inside;
-                horizon_data.bundle_selected =
-                    horizon_items::item_data::BundleSelected(data.selected);
+                let velors_data = velors.data_mut();
+                velors_data.bundle_contents = inside;
+                velors_data.bundle_selected =
+                    velors_items::item_data::BundleSelected(data.selected);
             }
         }
-        horizon
+        velors
     }
-    /// The Horizon contents + the (empty) catalog they were built
+    /// The Velors contents + the (empty) catalog they were built
     /// against; selected index rides in via a bundle stack's
-    /// `bundle_selected`, exactly as Horizon stores it.
+    /// `bundle_selected`, exactly as Velors stores it.
     /// `CustomBundleContents::of` (not `from_items`, which resets
     /// selected to -1) preserves that index; its `clean_stacks`
     /// pass is a no-op against the empty catalog, so each inside
     /// stack keeps its `minecraft:max_stack_size` override (see
-    /// `horizon_bundle_stack`). Empty contents must go through
+    /// `velors_bundle_stack`). Empty contents must go through
     /// `from_items`: `of` returns `Missing` when the bundle stack
-    /// carries no `bundle_contents` component, and Horizon's
+    /// carries no `bundle_contents` component, and Velors's
     /// `sets_component` reads an empty list as not carrying it.
-    fn horizon_contents(&self) -> (
-        horizon_items::items::Items,
-        horizon_items::bundle::CustomBundleContents,
+    fn velors_contents(&self) -> (
+        velors_items::items::Items,
+        velors_items::bundle::CustomBundleContents,
     ) {
-        use horizon_items::bundle::{BundleSpec, CustomBundleContents};
-        let catalog = horizon_items::items::Items::empty();
+        use velors_items::bundle::{BundleSpec, CustomBundleContents};
+        let catalog = velors_items::items::Items::empty();
         let inside: Vec<_> = self.items.iter().enumerate()
             .filter(|(_, s)| s.count > 0)
             .map(|(i, s)| {
-                let mut horizon = Self::horizon_stack(s);
+                let mut velors = Self::velors_stack(s);
                 // Identity tags for insert/remove mapping (see
                 // struct doc): provenance id carries the Bedrock
-                // index, merge class makes Horizon's
+                // index, merge class makes Velors's
                 // same-components merge respect meta/NBT/block
                 // identity. Neither weighs anything.
-                horizon.stack_id =
-                    horizon_core::provenance::StackId::from_raw(
+                velors.stack_id =
+                    velors_core::provenance::StackId::from_raw(
                         i as u64 + 1);
                 let class = if s.bundle.is_some() {
                     i as i32
                 } else {
                     self.merge_class(s)
                 };
-                horizon.data_mut().set_other(
+                velors.data_mut().set_other(
                     "velors:bundle_merge_class",
-                    Some(horizon_core::nbt::Tag::Int(class)));
-                horizon
+                    Some(velors_core::nbt::Tag::Int(class)));
+                velors
             })
             .collect();
         let contents = if inside.is_empty() {
             CustomBundleContents::from_items(
                 &catalog, inside, BundleSpec::VANILLA)
         } else {
-            let mut bundle = horizon_items::items::ItemStack::new(
+            let mut bundle = velors_items::items::ItemStack::new(
                 "minecraft:bundle", 1);
             {
                 let data = bundle.data_mut();
                 data.bundle_contents = inside;
                 data.bundle_selected =
-                    horizon_items::item_data::BundleSelected(
+                    velors_items::item_data::BundleSelected(
                         self.selected);
             }
             CustomBundleContents::of(
@@ -3595,30 +3595,30 @@ impl BundleContents {
         });
         (catalog, contents)
     }
-    /// Total weight as Horizon's exact (numerator, denominator).
+    /// Total weight as Velors's exact (numerator, denominator).
     pub fn weight(&self) -> (i128, i128) {
-        let w = self.horizon_contents().1.weight();
+        let w = self.velors_contents().1.weight();
         (i128::from(w.numerator()), i128::from(w.denominator()))
     }
     pub fn weight_fraction(&self) -> f64 {
-        f64::from(self.horizon_contents().1.weight_fraction())
+        f64::from(self.velors_contents().1.weight_fraction())
     }
     pub fn is_full(&self) -> bool {
-        self.horizon_contents().1.is_full()
+        self.velors_contents().1.is_full()
     }
-    /// How many of `item_name` still fit (Horizon `room_for`).
+    /// How many of `item_name` still fit (Velors `room_for`).
     /// Name-only: a bundle name reads as an empty bundle (1/16);
     /// `try_insert` is the gate that rejects a non-empty one.
     pub fn room_for(&self, item_name: &str) -> i32 {
-        let (catalog, contents) = self.horizon_contents();
+        let (catalog, contents) = self.velors_contents();
         let probe = crate::packets::ItemStack::new(item_name, 1, 0);
-        contents.room_for(&catalog, &Self::horizon_stack(&probe))
+        contents.room_for(&catalog, &Self::velors_stack(&probe))
             .map_or(0, |room| room as i32)
     }
     /// Merge class of a plain stack: index of the first plain
     /// stack of the same kind (name+meta+NBT+block_runtime_id),
     /// or `items.len()` (a fresh class) when none / offered is a
-    /// bundle. Encoding only -- Horizon decides the merge.
+    /// bundle. Encoding only -- Velors decides the merge.
     fn merge_class(&self, stack: &crate::packets::ItemStack) -> i32 {
         if stack.bundle.is_some() {
             return self.items.len() as i32;
@@ -3631,14 +3631,14 @@ impl BundleContents {
                 && s.block_runtime_id == stack.block_runtime_id
         }).map_or(self.items.len() as i32, |i| i as i32)
     }
-    /// Adopt Horizon's resulting stack list: each Horizon stack
+    /// Adopt Velors's resulting stack list: each Velors stack
     /// maps back to its Bedrock original by provenance tag
     /// (`u64::MAX` = inserted chunks, taking `fresh` identity --
     /// the merged stack's, else the offered stack's), counts
-    /// from Horizon, selection from Horizon `selected()`.
-    fn adopt_horizon(
+    /// from Velors, selection from Velors `selected()`.
+    fn adopt_velors(
         &mut self,
-        contents: &horizon_items::bundle::CustomBundleContents,
+        contents: &velors_items::bundle::CustomBundleContents,
         old: &[crate::packets::ItemStack],
         fresh: Option<&crate::packets::ItemStack>,
     ) {
@@ -3657,7 +3657,7 @@ impl BundleContents {
     }
     /// Insert up to `offered.count` of the offered stack; returns
     /// how many went in. The offered stack itself is not mutated
-    /// (caller subtracts the return from its slot). Horizon
+    /// (caller subtracts the return from its slot). Velors
     /// `try_insert_with_limit` decides room/merge/split (chunk
     /// limit is the Bedrock vanilla max-stack, not the 1/16
     /// weight divisor of an empty nested bundle); merging keeps
@@ -3675,19 +3675,19 @@ impl BundleContents {
         {
             return 0;
         }
-        let (catalog, mut contents) = self.horizon_contents();
+        let (catalog, mut contents) = self.velors_contents();
         let pre_ids: Vec<u64> = contents.items().iter()
             .map(|h| h.stack_id.raw()).collect();
-        let mut horizon_offered = Self::horizon_stack(offered);
-        horizon_offered.stack_id =
-            horizon_core::provenance::StackId::from_raw(u64::MAX);
-        horizon_offered.data_mut().set_other(
+        let mut velors_offered = Self::velors_stack(offered);
+        velors_offered.stack_id =
+            velors_core::provenance::StackId::from_raw(u64::MAX);
+        velors_offered.data_mut().set_other(
             "velors:bundle_merge_class",
-            Some(horizon_core::nbt::Tag::Int(
+            Some(velors_core::nbt::Tag::Int(
                 self.merge_class(offered))));
         let limit = vanilla_max_stack(&offered.name).max(1) as u32;
         let Ok((amount, merged)) = contents.try_insert_with_limit(
-            &catalog, &mut horizon_offered, true, limit) else {
+            &catalog, &mut velors_offered, true, limit) else {
             return 0;
         };
         if amount == 0 {
@@ -3698,31 +3698,31 @@ impl BundleContents {
             .map(|at| &old[(pre_ids[at] - 1) as usize])
             .unwrap_or(offered);
         let fresh = fresh.clone();
-        self.adopt_horizon(&contents, &old, Some(&fresh));
+        self.adopt_velors(&contents, &old, Some(&fresh));
         amount as i32
     }
     /// Take the selected stack, else the first, exactly as stored
-    /// (identity intact); selection clears either way. Horizon
+    /// (identity intact); selection clears either way. Velors
     /// `remove_one` decides which stack and clears `selected`.
     pub fn remove_one(&mut self)
         -> Option<crate::packets::ItemStack>
     {
-        let (catalog, mut contents) = self.horizon_contents();
+        let (catalog, mut contents) = self.velors_contents();
         let removed = contents.remove_one(&catalog).ok().flatten()?;
         let old = self.items.clone();
         let mut taken = old[(removed.stack_id.raw() - 1) as usize]
             .clone();
         taken.count = removed.count as i32;
-        self.adopt_horizon(&contents, &old, None);
+        self.adopt_velors(&contents, &old, None);
         Some(taken)
     }
-    /// Horizon `shown_count`: full grid shows 11 + "+N".
+    /// Velors `shown_count`: full grid shows 11 + "+N".
     pub fn shown_count(&self) -> usize {
-        self.horizon_contents().1.shown_count()
+        self.velors_contents().1.shown_count()
     }
-    /// Fullness bar (width 1..=13, RGB), Horizon `Contents::bar`.
+    /// Fullness bar (width 1..=13, RGB), Velors `Contents::bar`.
     pub fn bar(&self) -> Option<(i32, u32)> {
-        self.horizon_contents().1.bar()
+        self.velors_contents().1.bar()
     }
 }
 
@@ -3745,19 +3745,19 @@ pub fn ominous_bottle_effect(meta: u32, in_trial_chamber: bool)
 
 // ---------------------------------------------------------------------------
 // BH-lane10: block place / break / interact (door, trapdoor, lever, TNT)
-// Adapted from Horizon (horizon-rust, LGPL-3.0-or-later), read as text:
-//   crates/horizon-world/src/level/interact.rs  (useWithoutItem results:
+// Adapted from Velors (velors-rust, LGPL-3.0-or-later), read as text:
+//   crates/velors-world/src/level/interact.rs  (useWithoutItem results:
 //     iron door/trapdoor Pass, button powered=Consume, repeater/comparator/
 //     daylight/wire need mayBuild, fence-gate facing flip on open)
-//   crates/horizon-world/src/level/place.rs     (canBeReplaced slab/snow/
+//   crates/velors-world/src/level/place.rs     (canBeReplaced slab/snow/
 //     candle/pickle/egg/scaffolding/vine, DoorBlock.getHinge balance,
 //     companion cells for door/bed/tall plant, half_from_click)
-//   crates/horizon-world/src/level/redstone.rs  (lever_pull pitch 0.6 on /
+//   crates/velors-world/src/level/redstone.rs  (lever_pull pitch 0.6 on /
 //     0.5 off, vol 0.3; button_press; door neighbour = power EDGE only)
-//   crates/horizon-client/src/game/entities/tnt.rs (fuse 80, chain fuse
+//   crates/velors-client/src/game/entities/tnt.rs (fuse 80, chain fuse
 //     10+rand(20), velocity (-sin*0.02, 0.2, -cos*0.02), power 4,
 //     tnt_explodes rule, adventure can_break gate, flint/fire-charge only)
-//   crates/horizon-client/src/game/blocks/{block_breaking,player_destroy}.rs
+//   crates/velors-client/src/game/blocks/{block_breaking,player_destroy}.rs
 //     (tool wear: shears wear except on fire, others hardness!=0; crack
 //     event 2020 every 4th tick else 2019; playerWillDestroy side effects:
 //     piglin anger on guarded gold, tripwire+shears disarm, pot crack,
@@ -3770,7 +3770,7 @@ pub fn ominous_bottle_effect(meta: u32, in_trial_chamber: bool)
 // is how fire-charge priming reaches prime_tnt today).
 // ---------------------------------------------------------------------------
 
-/// Horizon `InteractionResult`: Pass lets placement / item use proceed,
+/// Velors `InteractionResult`: Pass lets placement / item use proceed,
 /// Consume eats the click without swinging, Success swings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InteractionResult { Success, Consume, Pass }
@@ -3783,7 +3783,7 @@ impl InteractionResult {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct BlockUseContext {
     /// Abilities.mayBuild: false in adventure (repeater/comparator/
-    /// daylight/wire refuse, Horizon interact.rs).
+    /// daylight/wire refuse, Velors interact.rs).
     pub may_build: bool,
     /// Button already pressed / composter full is separate below.
     pub powered: bool,
@@ -3856,7 +3856,7 @@ pub fn click_bypasses_block_use(sneaking: bool, holding_item: bool) -> bool {
 }
 
 /// Redstone drives door/trapdoor/fence-gate on a power EDGE only
-/// (Horizon door_neighbor_changed): rising opens, falling closes, no
+/// (Velors door_neighbor_changed): rising opens, falling closes, no
 /// edge = None so a hand toggle persists. Level-driving every notify
 /// was the 0.7.1 "trapdoor opens, won't close" bug; keep this shape.
 pub fn powered_open_transition(was_powered: bool, is_powered: bool,
@@ -3869,7 +3869,7 @@ pub fn powered_open_transition(was_powered: bool, is_powered: bool,
 }
 
 /// Fence gate opening toward the player: if the gate faces away from
-/// the player's look direction it flips to face them (Horizon
+/// the player's look direction it flips to face them (Velors
 /// interact.rs FenceGate). Directions are Bedrock face ids 2..5.
 /// Returns the gate's new facing; closing never flips.
 pub fn fence_gate_facing_on_toggle(gate_facing: i32, player_facing: i32,
@@ -3882,7 +3882,7 @@ pub fn fence_gate_facing_on_toggle(gate_facing: i32, player_facing: i32,
     }
 }
 
-/// Lever toggle: (new open_bit, signal, sound pitch). Horizon
+/// Lever toggle: (new open_bit, signal, sound pitch). Velors
 /// lever_pull: vol 0.3, pitch 0.6 when it turns ON, 0.5 when OFF
 /// (server.rs today plays 0.8/0.6 — coordinator hook).
 pub fn lever_toggle(open_bit: i32) -> (i32, i32, f32) {
@@ -3891,7 +3891,7 @@ pub fn lever_toggle(open_bit: i32) -> (i32, i32, f32) {
      if on { 0.6 } else { 0.5 })
 }
 
-/// Comparator click pitch (Horizon: subtract 0.55, compare 0.5, vol 0.3).
+/// Comparator click pitch (Velors: subtract 0.55, compare 0.5, vol 0.3).
 pub fn comparator_click_pitch(subtract_mode: bool) -> f32 {
     if subtract_mode { 0.55 } else { 0.5 }
 }
@@ -3899,7 +3899,7 @@ pub fn comparator_click_pitch(subtract_mode: bool) -> f32 {
 /// Trapdoor placement half: Bedrock `upside_down_bit` (true = top half).
 /// Clicking a top face puts it in the bottom half, clicking a ceiling
 /// (down face) the top half; on a side face the click height decides
-/// (Horizon half_from_click, inverted for Bedrock's bit).
+/// (Velors half_from_click, inverted for Bedrock's bit).
 pub fn trapdoor_upside_down(face: i64, click_y: f64) -> bool {
     match face {
         1 => false,
@@ -3908,10 +3908,10 @@ pub fn trapdoor_upside_down(face: i64, click_y: f64) -> bool {
     }
 }
 
-/// Door hinge from Horizon `DoorBlock.getHinge`: full-collision balance
+/// Door hinge from Velors `DoorBlock.getHinge`: full-collision balance
 /// of the two side columns, an existing lower door on one side forces
 /// the hinge away from it (double door), else click position decides.
-/// `place_step` = horizontal direction the door faces (dx,dz);
+/// `place_step` = velorstal direction the door faces (dx,dz);
 /// click fractions are within the placed cell. True = right hinge.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DoorHingeContext {
@@ -3933,14 +3933,14 @@ pub fn door_hinge_is_right(ctx: &DoorHingeContext) -> bool {
     let (sx, sz) = ctx.place_step;
     let cx = ctx.click_x_milli >= 500;
     let cz = ctx.click_z_milli >= 500;
-    // Horizon: left iff (step_x>=0||click_z>=.5)&&(step_x<=0||click_z<=.5)
+    // Velors: left iff (step_x>=0||click_z>=.5)&&(step_x<=0||click_z<=.5)
     //             && (step_z>=0||click_x<=.5)&&(step_z<=0||click_x>=.5)
     let left = (sx >= 0 || cz) && (sx <= 0 || !cz)
         && (sz >= 0 || !cx) && (sz <= 0 || cx);
     !left
 }
 
-/// Companion cell a placed block also fills (Horizon placed_companion):
+/// Companion cell a placed block also fills (Velors placed_companion):
 /// door/tall-plant upper half above, bed head toward facing (face id).
 /// Offset from the placed cell; None = single cell.
 pub fn placement_companion_offset(block_name: &str, facing: i32)
@@ -3968,7 +3968,7 @@ pub fn placement_companion_offset(block_name: &str, facing: i32)
     None
 }
 
-// --- TNT (Horizon tnt.rs) ---------------------------------------------------
+// --- TNT (Velors tnt.rs) ---------------------------------------------------
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TntPrimeSource {
@@ -3978,13 +3978,13 @@ pub enum TntPrimeSource {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TntPrimeResult {
     /// Prime it: fuse ticks (80, or 10..30 chain), play primed sound
-    /// unless chain (explosion primes are silent in Horizon).
+    /// unless chain (explosion primes are silent in Velors).
     Prime { fuse_ticks: i64, play_sound: bool },
     /// tnt_explodes gamerule off: flint click passes through (fire can
     /// still be lit), other sources do nothing.
     Disabled,
     /// Adventure player whose stack cannot break TNT: click consumed,
-    /// nothing changes (Horizon ignite_tnt).
+    /// nothing changes (Velors ignite_tnt).
     RefusedAdventure,
 }
 
@@ -4001,19 +4001,19 @@ pub fn tnt_prime(source: TntPrimeSource, tnt_explodes: bool,
     }
     if source == TntPrimeSource::Explosion {
         TntPrimeResult::Prime {
-            fuse_ticks: i64::from(horizon_gameplay::tnt::PrimedTnt::chain_fuse_from_roll(
+            fuse_ticks: i64::from(velors_gameplay::tnt::PrimedTnt::chain_fuse_from_roll(
                 chain_roll.rem_euclid(
-                    i64::from(horizon_gameplay::tnt::PrimedTnt::DEFAULT_FUSE / 4)) as u32)),
+                    i64::from(velors_gameplay::tnt::PrimedTnt::DEFAULT_FUSE / 4)) as u32)),
             play_sound: false,
         }
     } else {
-        TntPrimeResult::Prime { fuse_ticks: i64::from(horizon_gameplay::tnt::PrimedTnt::DEFAULT_FUSE), play_sound: true }
+        TntPrimeResult::Prime { fuse_ticks: i64::from(velors_gameplay::tnt::PrimedTnt::DEFAULT_FUSE), play_sound: true }
     }
 }
 
-// --- Placement: replaceable + support (Horizon place.rs / survive.rs) ------
+// --- Placement: replaceable + support (Velors place.rs / survive.rs) ------
 
-/// Default replaceable set (Horizon is_replaceable + Bedrock fluids):
+/// Default replaceable set (Velors is_replaceable + Bedrock fluids):
 /// placing into one of these replaces it in its own cell instead of
 /// offsetting by the clicked face. Same-item stacking exceptions are
 /// in can_be_replaced_by below.
@@ -4028,7 +4028,7 @@ pub fn block_is_replaceable(block_name: &str) -> bool {
         | "structure_void" | "sculk_vein" | "resin_clump")
 }
 
-/// Horizon `canBeReplaced(context)`: the clicked cell itself can be
+/// Velors `canBeReplaced(context)`: the clicked cell itself can be
 /// taken over by the held block. `count_state` = candles/pickles/eggs/
 /// flower_amount/layers of the existing block; `slab_top` = existing
 /// slab is top half (or double when count_state>=2); `replace_clicked`
@@ -4110,15 +4110,15 @@ pub fn placement_support(block_name: &str) -> PlacementSupport {
         || s.ends_with("_sign") && !s.contains("hanging")
             && !s.contains("wall")
         || s == "banner" || s.ends_with("_banner") && !s.contains("wall")
-        // Fence gates are deliberately absent: Horizon
+        // Fence gates are deliberately absent: Velors
         // Class::FenceGate has no canSurvive arm, so a
         // gate floats like a grindstone, not SolidBelow.
         // Leaf litter (Java name; no 1.21.50 registry
-        // row) is Horizon LeafLitter: sturdy below.
+        // row) is Velors LeafLitter: sturdy below.
         || s == "leaf_litter"
         // Coral plants/fans (live and dead; wall fans are
         // AttachedFace below) and aquatic plants need a
-        // sturdy block below (Horizon survive.rs
+        // sturdy block below (Velors survive.rs
         // BaseCoralPlantType / Seagrass / GrowingPlant).
         // Coral blocks are full blocks, support-free:
         // they end in `_coral_block`, not `_coral`.
@@ -4130,21 +4130,21 @@ pub fn placement_support(block_name: &str) -> PlacementSupport {
         // vines' SolidAbove below.
         || matches!(s, "seagrass" | "tall_seagrass" | "kelp"
                     | "twisting_vines"
-                    // Scaffolding: sturdy below (Horizon
+                    // Scaffolding: sturdy below (Velors
                     // distance 0) or itself below; the
-                    // horizontal-neighbour form is not
+                    // velorstal-neighbour form is not
                     // expressible in this gate (see
                     // placement_allowed).
                     | "scaffolding")
         // Bare Bedrock carpet item form (coloured blocks
         // already match `_carpet` above). Carpet's real
-        // row is any non-air below (Horizon Carpet /
+        // row is any non-air below (Velors Carpet /
         // MossyCarpet), keyed by below name in
         // placement_allowed; SolidBelow is the coarse
         // label here, like torch/lantern state forms.
         || s == "carpet"
         // Fire: sturdy below or a flammable neighbour
-        // (Horizon Fire); placement_allowed folds the
+        // (Velors Fire); placement_allowed folds the
         // below/attached solid facts it carries.
         || s == "fire" {
         return PlacementSupport::SolidBelow;
@@ -4155,7 +4155,7 @@ pub fn placement_support(block_name: &str) -> PlacementSupport {
         || s.contains("wall_fan") || s == "vine" || s == "glow_lichen"
         || s == "sculk_vein"
         // Attached-face registry families that read as
-        // support-free: amethyst growth stages (Horizon
+        // support-free: amethyst growth stages (Velors
         // AmethystCluster), cocoa (side of a jungle log),
         // face-attached rods, pointed dripstone (floor or
         // ceiling), multiface resin clump, heads/skulls.
@@ -4165,7 +4165,7 @@ pub fn placement_support(block_name: &str) -> PlacementSupport {
                     | "pointed_dripstone" | "resin_clump"
                     // Bell: floor, ceiling and wall
                     // attachments all need the sturdy face
-                    // they mount on (Horizon Bell canSurvive).
+                    // they mount on (Velors Bell canSurvive).
                     | "bell"
                     // Bedrock item frames are blocks
                     // (frame/glow_frame, facing 0..=5):
@@ -4216,7 +4216,7 @@ pub fn placement_support(block_name: &str) -> PlacementSupport {
             | "nether_sprouts" | "crimson_roots"
             | "warped_roots"
             // Soul fire sits only on its base blocks
-            // (Horizon soul_fire_base_blocks); the soil
+            // (Velors soul_fire_base_blocks); the soil
             // arm below spells soul sand/soil.
             | "soul_fire") {
         return PlacementSupport::SoilBelow;
@@ -4228,7 +4228,7 @@ pub fn placement_support(block_name: &str) -> PlacementSupport {
 pub fn soil_supports(block_name: &str, below: &str) -> bool {
     let s = canonical_short(short_name(block_name));
     let b = canonical_short(short_name(below));
-    // Horizon may_place_on support tags (level/survive.rs),
+    // Velors may_place_on support tags (level/survive.rs),
     // Bedrock names: substrate_overworld is #dirt (coarse/
     // dirt/rooted) + #grass_blocks (grass/podzol/mycelium)
     // + #moss_blocks (moss/pale moss) + #mud (mud/muddy
@@ -4261,23 +4261,23 @@ pub fn soil_supports(block_name: &str, below: &str) -> bool {
         "nether_sprouts" | "crimson_roots" | "warped_roots" => {
             nylium || vegetation || b == "soul_soil"
         }
-        // Horizon ChorusPlant/ChorusFlower: end stone
+        // Velors ChorusPlant/ChorusFlower: end stone
         // (supports_chorus_*) or a chorus plant below --
         // keying end_stone only refused stacking a
         // flower (or plant) on the plant itself. The
-        // flower's horizontal-neighbour form needs a
+        // flower's velorstal-neighbour form needs a
         // neighbour fact this signature does not carry.
         "chorus_plant" | "chorus_flower" => {
             b == "end_stone" || b == "chorus_plant"
         }
         // supports_small_dripleaf is clay + moss block
         // only; the default row let it root dry on any
-        // dirt/farmland/soul soil. Horizon's second form
+        // dirt/farmland/soul soil. Velors's second form
         // (water in the plant cell over vegetation soil)
         // needs a fluid fact the gate does not carry and
         // stays refused until the server supplies one.
         "small_dripleaf" => matches!(b, "clay" | "moss_block"),
-        // Horizon BigDripleaf: itself/stem below, or
+        // Velors BigDripleaf: itself/stem below, or
         // supports_big_dripleaf (supports_small_dripleaf
         // plus the listed soils -- no pale moss, soul
         // soil or nylium, which the old row admitted;
@@ -4404,7 +4404,7 @@ pub fn placement_allowed(block_name: &str, below: &str, face: i64,
     }
     // Non-soil rows the enum cannot split, keyed on
     // the below name the gate already receives
-    // (cont. 18; Horizon survive.rs).
+    // (cont. 18; Velors survive.rs).
     let below_s = canonical_short(short_name(below));
     if s == "carpet" || s.ends_with("_carpet") {
         // Carpet / MossyCarpet: any non-air below,
@@ -4437,8 +4437,8 @@ pub fn placement_allowed(block_name: &str, below: &str, face: i64,
         // sturdy block below (the below name is the
         // one fact the gate already receives).
         // Scaffolding stacks on itself the same way
-        // (Horizon distance from the block below);
-        // its horizontal bridge form needs a neighbour
+        // (Velors distance from the block below);
+        // its velorstal bridge form needs a neighbour
         // fact this signature does not carry.
         // Kelp/seagrass never root on magma
         // (cannot_support_kelp/seagrass), however
@@ -4487,7 +4487,7 @@ pub fn placement_allowed(block_name: &str, below: &str, face: i64,
 
 /// Sugar cane / cactus extra rules: cane needs water (or frosted ice)
 /// beside the soil unless stacked on cane; cactus breaks with a solid
-/// block (or lava) horizontally adjacent.
+/// block (or lava) velorstally adjacent.
 pub fn sugar_cane_survives(below: &str, water_adjacent_to_soil: bool) -> bool {
     canonical_short(short_name(below)) == "sugar_cane"
         || (soil_supports("sugar_cane", below) && water_adjacent_to_soil)
@@ -4497,9 +4497,9 @@ pub fn cactus_survives(below: &str, solid_adjacent: bool) -> bool {
 }
 
 
-// --- Breaking (Horizon block_breaking.rs / player_destroy.rs) --------------
+// --- Breaking (Velors block_breaking.rs / player_destroy.rs) --------------
 
-/// Tool durability lost mining one block (Horizon mine_block_with_held):
+/// Tool durability lost mining one block (Velors mine_block_with_held):
 /// tool-component items wear damage_per_block (1, swords 2) on any
 /// non-instant block; shears wear on everything except fire. Creative
 /// and hand/wrong-item mining wear nothing. (server.rs today damages
@@ -4511,7 +4511,7 @@ pub fn mining_tool_wear(held: Option<&str>, block_name: &str,
     // wear at all, so trident/mace (weapon component only, wear
     // on hit via `weapon_hit_wear`) and bogus `*_pickaxe` names
     // mine for free, as in vanilla. The wear amount itself is
-    // Horizon's `Items::mining_damage` over the Bedrock tool
+    // Velors's `Items::mining_damage` over the Bedrock tool
     // component (`damage_per_block`: swords 2, other tools 1).
     if creative || hardness <= 0.0 { return 0; }
     let Some(held) = held else { return 0; };
@@ -4524,9 +4524,9 @@ pub fn mining_tool_wear(held: Option<&str>, block_name: &str,
         }
         _ => {}
     }
-    // Live catalog first: bare stack, Horizon reads the
+    // Live catalog first: bare stack, Velors reads the
     // prototype `tool_damage_per_block` (sword 2, other tools
-    // and shears 1, projected in `horizon_item_definition`).
+    // and shears 1, projected in `velors_item_definition`).
     // Catalog miss falls back to the injected Bedrock tool
     // component over an empty catalog (unchanged behaviour).
     let full = format!("minecraft:{}", short_name(held));
@@ -4536,7 +4536,7 @@ pub fn mining_tool_wear(held: Option<&str>, block_name: &str,
     if let Some(catalog) =
         item_catalog_if_built().filter(|c| c.get(&full).is_some())
     {
-        let stack = horizon_items::items::ItemStack::new(&full, 1);
+        let stack = velors_items::items::ItemStack::new(&full, 1);
         return catalog.mining_damage(&stack)
             .map_or(0, |wear| wear as i32);
     }
@@ -4544,22 +4544,22 @@ pub fn mining_tool_wear(held: Option<&str>, block_name: &str,
         ToolKind::Sword => 2,
         _ => 1,
     };
-    let mut stack = horizon_items::items::ItemStack::new(&full, 1);
+    let mut stack = velors_items::items::ItemStack::new(&full, 1);
     stack.data_mut().set_other(
         "minecraft:tool",
-        Some(horizon_core::nbt::Tag::compound([
+        Some(velors_core::nbt::Tag::compound([
             ("damage_per_block",
-             horizon_core::nbt::Tag::Int(damage_per_block)),
+             velors_core::nbt::Tag::Int(damage_per_block)),
             ("default_mining_speed",
-             horizon_core::nbt::Tag::Float(
+             velors_core::nbt::Tag::Float(
                  (def.mining_speed as f32).to_bits())),
-            ("rules", horizon_core::nbt::Tag::List(Vec::new())),
+            ("rules", velors_core::nbt::Tag::List(Vec::new())),
         ])));
-    horizon_items::items::Items::empty()
+    velors_items::items::Items::empty()
         .mining_damage(&stack).map_or(0, |wear| wear as i32)
 }
 
-/// Outcome of a player break (Horizon player_destroy_block_removal):
+/// Outcome of a player break (Velors player_destroy_block_removal):
 /// harvest (loot) only in survival with the correct tool when the
 /// block requires one; creative breaks everything except unbreakable
 /// in survival/adventure/spectator. Gamemodes: 0 survival, 1 creative,
@@ -4595,20 +4595,20 @@ pub fn break_outcome(gamemode: i32, hardness: f32, requires_tool: bool,
 }
 
 /// Crack overlay stage 0..9 from destroy progress; None clears it
-/// (Horizon destroy_block_progress: outside 0..10 clears the breaker).
+/// (Velors destroy_block_progress: outside 0..10 clears the breaker).
 pub fn destroy_crack_stage(progress: f32) -> Option<i32> {
     if progress <= 0.0 { return None; }
     Some(((progress * 10.0).floor() as i32).clamp(0, 9))
 }
 
-/// Dig feedback level-event id (Horizon destroy_progress_event):
+/// Dig feedback level-event id (Velors destroy_progress_event):
 /// 2020 (hit sound + crack) every 4th tick since dig start, else
 /// 2019 (crack only).
 pub fn destroy_progress_event_id(ticks_since_start: u32) -> i32 {
     if ticks_since_start % 4 == 0 { 2020 } else { 2019 }
 }
 
-/// playerWillDestroy side effects to run BEFORE removal (Horizon
+/// playerWillDestroy side effects to run BEFORE removal (Velors
 /// player_destroy.rs). Flags the coordinator executes in server.rs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct WillDestroyEffects {
@@ -4662,13 +4662,13 @@ pub fn block_unbreakable(block_name: &str) -> bool {
 }
 
 #[cfg(all(test, feature = "core-tests"))]
-mod tests_071_horizon {
+mod tests_071_velors {
     use super::*;
     #[test]
-    fn mining_matches_horizon_vectors() {
-        // Direct Horizon mining calls (no local wrapper type):
+    fn mining_matches_velors_vectors() {
+        // Direct Velors mining calls (no local wrapper type):
         // stone 1.5, fist 150t, pickaxe tiers below.
-        use horizon_items::mining::{destroy_speed, DestroySpeedModifiers};
+        use velors_items::mining::{destroy_speed, DestroySpeedModifiers};
         let ground = DestroySpeedModifiers::default();
         assert_eq!(break_ticks(1.5, false, destroy_speed(1.0, &ground)),
                    Some(150));
@@ -4981,7 +4981,7 @@ mod tests {
         assert_eq!(item_on_block("minecraft:iron_axe", "minecraft:oak_log"), ItemOnBlock::StripLog);
         assert_eq!(stripped_variant("minecraft:oak_log").as_deref(), Some("minecraft:stripped_oak_log"));
         assert_eq!(item_on_block("minecraft:bone_meal", "minecraft:wheat"), ItemOnBlock::BoneMeal);
-        // Horizon item-abilities gate in item_on_block: shears /
+        // Velors item-abilities gate in item_on_block: shears /
         // firestarter / brush classify via vanilla_can_perform,
         // and non-ability items never reach those variants.
         assert_eq!(item_on_block("minecraft:shears", "minecraft:pumpkin"), ItemOnBlock::ShearsUse);
@@ -5027,7 +5027,7 @@ mod tests {
         assert_eq!(grant_absorption(0.0, 0), 4.0);
         assert_eq!(grant_absorption(10.0, 0), 10.0);
         assert_eq!(grant_absorption(0.0, 3), 16.0);
-        // Absorption eating is horizon_world::living_damage
+        // Absorption eating is velors_world::living_damage
         // (bedrock_damage_through_absorption, tested there).
         // Suspicious stew + entity use + bundle.
         assert_eq!(suspicious_stew_effect("minecraft:oxeye_daisy")
@@ -5132,7 +5132,7 @@ mod tests_070 {
         assert_eq!(dig_speed(1.0, false, &ctx), 1.0);
         let ctx = MiningContext { haste: 2, underwater: true,
                                   ..Default::default() };
-        // Horizon mining is f32 (Java float), hence 1e-6 not 1e-9.
+        // Velors mining is f32 (Java float), hence 1e-6 not 1e-9.
         assert!((dig_speed(8.0, true, &ctx) - 8.0 * 1.4 / 5.0).abs()
             < 1e-6);
         let ctx = MiningContext { underwater: true,
@@ -5270,7 +5270,7 @@ mod tests_070 {
 // a real, texture-bearing form.
 // ---------------------------------------------------------------------------
 
-// Colour aux tables are single-owned by horizon-items
+// Colour aux tables are single-owned by velors-items
 // (`BEDROCK_COLOR_AUX_NAMES` white 0..black 15,
 // `BEDROCK_BANNER_COLOR_AUX_NAMES` reversed); the local copies
 // here and in `src/registry.rs` are deleted.
@@ -5303,13 +5303,13 @@ fn creative_variant_name(item_name: &str, meta: u32) -> Option<&'static str> {
             }
         }
         // Banner meta is the reversed sourced order
-        // (black 0 .. white 15); bed keeps horizon_items::items::BEDROCK_COLOR_AUX_NAMES
+        // (black 0 .. white 15); bed keeps velors_items::items::BEDROCK_COLOR_AUX_NAMES
         // unchanged (its order is unproven, see above).
         "minecraft:banner" => {
-            horizon_items::items::BEDROCK_BANNER_COLOR_AUX_NAMES.get(meta as usize).copied()
+            velors_items::items::BEDROCK_BANNER_COLOR_AUX_NAMES.get(meta as usize).copied()
         }
         "minecraft:bed" => {
-            horizon_items::items::BEDROCK_COLOR_AUX_NAMES.get(meta as usize).copied()
+            velors_items::items::BEDROCK_COLOR_AUX_NAMES.get(meta as usize).copied()
         }
         // Firework-star meta is the Bedrock legacy dye id
         // (black 0 .. white 15, catalog `FireworkColor` /
@@ -5317,21 +5317,21 @@ fn creative_variant_name(item_name: &str, meta: u32) -> Option<&'static str> {
         // `BEDROCK_COLOR_AUX_NAMES` table, so index it reversed
         // (naming it white-first swapped every colour). This
         // test-only naming deliberately does not call the
-        // horizon-items firework star-colour lookup (pinned
+        // velors-items firework star-colour lookup (pinned
         // by that crate's own tests), so that surface is no
         // longer kept `pub` by this file in any cfg.
         "minecraft:firework_star" => match meta {
             0..=15 => Some(
-                horizon_items::items::BEDROCK_COLOR_AUX_NAMES
+                velors_items::items::BEDROCK_COLOR_AUX_NAMES
                     [15 - meta as usize],
             ),
             _ => None,
         },
         // Goat-horn variant by aux (0 = ponder .. 7 = dream), owned
-        // by horizon-items `condition_files`' vanilla `instrument`
+        // by velors-items `condition_files`' vanilla `instrument`
         // definitions; the local table here is deleted.
         "minecraft:goat_horn" => {
-            horizon_items::items::goat_horn_variant_name(meta)
+            velors_items::items::goat_horn_variant_name(meta)
         }
         // Ominous bottle amplifier I..V is aux 0..=4.
         "minecraft:ominous_bottle" => match meta {
@@ -5346,7 +5346,7 @@ fn creative_variant_name(item_name: &str, meta: u32) -> Option<&'static str> {
         // themselves live in inventory.rs (not this file);
         // this surface validates/names them.
         "minecraft:suspicious_stew" => {
-            horizon_items::flowers::stew_aux_flower(meta)
+            velors_items::flowers::stew_aux_flower(meta)
         }
         // Empty map aux 2 is the locator (player-tracking) map.
         "minecraft:empty_map" => match meta {
@@ -5384,7 +5384,7 @@ mod tests_072_creative_variants {
         assert_eq!(creative_variant_name("minecraft:arrow", 6), Some("night_vision"));
         assert_eq!(creative_variant_name("minecraft:arrow", 47), Some("infested"));
         assert_eq!(creative_variant_name("minecraft:arrow", 1), None);
-        // Bed unchanged: horizon_items::items::BEDROCK_COLOR_AUX_NAMES order (white 0 ..
+        // Bed unchanged: velors_items::items::BEDROCK_COLOR_AUX_NAMES order (white 0 ..
         // black 15). Unproven per docs/AUX_ORDER_EVIDENCE.md
         // (existence only), pinned here so it is not silently
         // flipped with banner.
@@ -5394,12 +5394,12 @@ mod tests_072_creative_variants {
         assert_eq!(creative_variant_name("minecraft:bed", 16), None);
         // Banner: reversed sourced order, black 0 .. white 15
         // (BDS *_banner.json recipe results).
-        for (meta, name) in horizon_items::items::BEDROCK_BANNER_COLOR_AUX_NAMES.iter().enumerate() {
+        for (meta, name) in velors_items::items::BEDROCK_BANNER_COLOR_AUX_NAMES.iter().enumerate() {
             assert_eq!(
                 creative_variant_name("minecraft:banner", meta as u32),
                 Some(*name), "banner meta {meta}");
             // Exact reverse of the normal colour order.
-            assert_eq!(*name, horizon_items::items::BEDROCK_COLOR_AUX_NAMES[15 - meta]);
+            assert_eq!(*name, velors_items::items::BEDROCK_COLOR_AUX_NAMES[15 - meta]);
         }
         assert_eq!(creative_variant_name("minecraft:banner", 0), Some("black"));
         assert_eq!(creative_variant_name("minecraft:banner", 1), Some("red"));
@@ -5409,13 +5409,13 @@ mod tests_072_creative_variants {
         // Firework star: Bedrock legacy dye order (black 0 ..
         // white 15), matching the catalog star NBT (meta 0 /
         // FireworkColor [0] / customColor 0xFF1D1D21 black;
-        // meta 15 white). horizon-items `firework` pins its
+        // meta 15 white). velors-items `firework` pins its
         // own star-colour lookup in-crate; this test pins
         // the same names here without calling it.
         for meta in 0..16u32 {
             assert_eq!(
                 creative_variant_name("minecraft:firework_star", meta),
-                Some(horizon_items::items::BEDROCK_COLOR_AUX_NAMES[15 - meta as usize]));
+                Some(velors_items::items::BEDROCK_COLOR_AUX_NAMES[15 - meta as usize]));
         }
         assert_eq!(creative_variant_name("minecraft:firework_star", 0), Some("black"));
         assert_eq!(creative_variant_name("minecraft:firework_star", 1), Some("red"));
@@ -5430,7 +5430,7 @@ mod tests_072_creative_variants {
         // Suspicious stew aux 0..=12 = flower carrier forms.
         for meta in 0..=12u32 {
             let flower =
-                horizon_items::flowers::stew_aux_flower(meta);
+                velors_items::flowers::stew_aux_flower(meta);
             assert!(flower.is_some(), "stew aux {meta}");
             assert_eq!(creative_variant_name(
                 "minecraft:suspicious_stew", meta),
@@ -5646,7 +5646,7 @@ mod tests_072_wave2_items {
         );
         let open = suspicious_stew_effect("minecraft:open_eyeblossom")
             .unwrap();
-        // Horizon stew_effect value (220t), not the deleted
+        // Velors stew_effect value (220t), not the deleted
         // local Bedrock table's 140t.
         assert_eq!(
             (open.effect, open.duration_ticks),
@@ -5765,7 +5765,7 @@ mod tests_bh_lane10 {
                    RefusedAdventure);
         assert_eq!(tnt_prime(TntPrimeSource::FireCharge, true, false, true, 0),
                    Prime { fuse_ticks: 80, play_sound: true });
-        let v = horizon_gameplay::tnt::PrimedTnt::prime_velocity(0.0);
+        let v = velors_gameplay::tnt::PrimedTnt::prime_velocity(0.0);
         assert!(v.x.abs() < 1e-9 && v.y == 0.2 && (v.z + 0.02).abs() < 1e-9);
     }
 
@@ -5874,7 +5874,7 @@ mod tests_bh_lane10 {
 mod tests_bh_lane_b {
     use super::*;
     #[test]
-    fn horizon_bundle_and_shield_and_food() {
+    fn velors_bundle_and_shield_and_food() {
         // Fraction-exact bundle fill, incl. non-divisor max stack.
         assert_eq!(bundle_fits(0, "minecraft:stone", 64, 100), 64);
         assert_eq!(bundle_fits(32, "minecraft:egg", 16, 100), 8);
@@ -5883,11 +5883,11 @@ mod tests_bh_lane_b {
         assert_eq!(bundle_weight_per_piece(64), 1);
         assert_eq!(bundle_weight_per_piece(16), 4);
         assert_eq!(bundle_weight_per_piece(1), 64);
-        // Shield via Horizon blocking_rules.
+        // Shield via Velors blocking_rules.
         assert!(shield_blocks(true, false));
         assert!(!shield_blocks(false, false));
         assert!(!shield_blocks(true, true));
-        // Local Bedrock cooldown table (no Horizon round-trip);
+        // Local Bedrock cooldown table (no Velors round-trip);
         // shield raise delay (0.25 s) is separate: no cooldown row.
         assert_eq!(use_cooldown_ticks("minecraft:ender_pearl"), 20);
         assert_eq!(use_cooldown_ticks("minecraft:chorus_fruit"), 20);
@@ -5902,7 +5902,7 @@ mod tests_bh_lane_b {
         assert_eq!(rules.delay_seconds, 0.25);
         assert_eq!(rules.disable_scale, 1.0);
         assert_eq!(rules.reductions.len(), 1);
-        assert_eq!(rules.reductions[0].horizontal_angle, 90.0);
+        assert_eq!(rules.reductions[0].velorstal_angle, 90.0);
         assert_eq!(rules.reductions[0].factor, 1.0);
         assert_eq!(i64::from(rules.disable_ticks(5.0)),
                    SHIELD_DISABLE_TICKS);
@@ -5910,7 +5910,7 @@ mod tests_bh_lane_b {
         assert_eq!(shield_disable_ticks("minecraft:iron_sword"), 0);
         assert_eq!(shield_durability_damage(9.7), 10);
         assert_eq!(shield_durability_damage(2.9), 0);
-        // Food via Horizon FoodData.
+        // Food via Velors FoodData.
         let steak = food_def("minecraft:cooked_beef").unwrap();
         assert_eq!(steak.eat_ticks, 32);
         assert_eq!(apply_food(10.0, 0.0, &steak), (18.0, 12.8));
@@ -5948,23 +5948,23 @@ mod tests_bh_lane_b {
 }
 
 // ---------------------------------------------------------------------------
-// BH managed lane (items): horizon-items DIRECT tables audit.
+// BH managed lane (items): velors-items DIRECT tables audit.
 // Gaps found vs the vendored tables and closed here by delegation
 // (no restated values): CRAFT_REMAINDERS, OMINOUS_LAYERS,
 // equipment slot ordinals, and
 // item_abilities::vanilla_can_perform. Already-agreeing tables are
-// pinned by the tests below: horizon_items::items::BEDROCK_COLOR_AUX_NAMES / dye_color_index
+// pinned by the tests below: velors_items::items::BEDROCK_COLOR_AUX_NAMES / dye_color_index
 // order == DYE_FIREWORK_COLORS order, and every
 // flowers::FLOWER_STEW_EFFECTS entry resolves in
 // suspicious_stew_effect with the same effect and the exact
-// Horizon duration (saturation 7t, azure_bluet/
+// Velors duration (saturation 7t, azure_bluet/
 // open_eyeblossom blindness 220t -- the local duplicate
 // table and its Bedrock overrides are deleted).
 // ---------------------------------------------------------------------------
 
 /// Crafting remainder left in the grid (water/lava/milk bucket ->
 /// bucket, dragon breath/honey bottle -> glass bottle): direct
-/// `horizon_items::items::bedrock_craft_remainder`, the single
+/// `velors_items::items::bedrock_craft_remainder`, the single
 /// owner of the `CRAFT_REMAINDERS` lookup and its Bedrock name
 /// gate (bare/`minecraft:` spellings and `[state]` suffixes
 /// resolve, a foreign namespace leaves nothing -- the local
@@ -5972,22 +5972,22 @@ mod tests_bh_lane_b {
 /// wrongly left a bucket). Distinct from `food_def().returns`
 /// (eating) -- honey bottle is in both.
 pub fn craft_remainder(item_name: &str) -> Option<&'static str> {
-    horizon_items::items::bedrock_craft_remainder(item_name)
+    velors_items::items::bedrock_craft_remainder(item_name)
 }
 
 // No `firework_dye_color` wrapper: it was a test-only
-// delegation over `horizon_items::firework::
+// delegation over `velors_items::firework::
 // DYE_FIREWORK_COLORS` indexed by `dye_color_index`, with
 // zero production/external callers; deleted 2026-12-18.
-// The tests below read the Horizon table direct.
+// The tests below read the Velors table direct.
 
 /// Vanilla default item ability (`sword_sweep`, `shovel_douse`,
 /// `shears_*`, `fishing_rod_cast`, `trident_throw`,
 /// `brush_brush`, `firestarter_light`, `spyglass_scope`):
-/// direct `horizon_items::item_abilities::vanilla_can_perform`
+/// direct `velors_items::item_abilities::vanilla_can_perform`
 /// over the Bedrock catalog's tags, read through
-/// `horizon_items`' `LootTags` impl for `Items`
-/// (`crates/horizon-items/src/loot_tags.rs`, which answers
+/// `velors_items`' `LootTags` impl for `Items`
+/// (`crates/velors-items/src/loot_tags.rs`, which answers
 /// the absent `swords`/`douses_campfires` tags with their
 /// vanilla Bedrock members; the local `BedrockItemTags`
 /// duplicate is deleted). Live production callers, all
@@ -6017,13 +6017,13 @@ pub fn item_can_perform(item_name: &str, ability: &str) -> bool {
     //
     // Catalog laziness (full-test deadlock root): only the two
     // tag rows (`shovel_douse`, `sword_sweep`) consult tags in
-    // Horizon's table; every other row (`shears_*`,
+    // Velors's table; every other row (`shears_*`,
     // `firestarter_light`, `brush_brush`, `trident_throw`,
     // `fishing_rod_cast`, `spyglass_scope`, and unknown names)
     // is name-only and never reads the tag source. Passing
     // `item_catalog()` eagerly triggered the `ITEM_CATALOG`
     // OnceLock build on every gate, and that build re-enters
-    // here (`catalog_definition` -> `horizon_item_definition`
+    // here (`catalog_definition` -> `velors_item_definition`
     // -> `tool_def` -> `item_can_perform(.., "shears_dig")`),
     // deadlocking `get_or_init`. So the name-only rows get
     // an empty tag source the table never consults, and the
@@ -6045,7 +6045,7 @@ pub fn item_can_perform(item_name: &str, ability: &str) -> bool {
     // `douses_campfires`), so verdicts are unchanged either
     // way and a future loaded tag still wins once built.
     struct NoTags;
-    impl horizon_world::loot::LootTags for NoTags {
+    impl velors_world::loot::LootTags for NoTags {
         fn members(
             &self, _registry: &str, _tag: &str,
         ) -> Vec<String> {
@@ -6054,19 +6054,19 @@ pub fn item_can_perform(item_name: &str, ability: &str) -> bool {
     }
     match ability {
         "shovel_douse" | "sword_sweep" => {
-            let empty = horizon_items::items::Items::empty();
-            let tags: &dyn horizon_world::loot::LootTags =
+            let empty = velors_items::items::Items::empty();
+            let tags: &dyn velors_world::loot::LootTags =
                 match item_catalog_if_built() {
                     Some(catalog) => catalog,
                     None => &empty,
                 };
-            horizon_items::item_abilities::vanilla_can_perform(
+            velors_items::item_abilities::vanilla_can_perform(
                 item_name,
                 ability,
                 tags,
             )
         }
-        _ => horizon_items::item_abilities::vanilla_can_perform(
+        _ => velors_items::item_abilities::vanilla_can_perform(
             item_name,
             ability,
             &NoTags,
@@ -6079,8 +6079,8 @@ mod tests_bh_items_direct_tables {
     use super::*;
 
     #[test]
-    fn craft_remainders_delegate_to_horizon_table() {
-        for (item, remainder) in horizon_items::items::CRAFT_REMAINDERS {
+    fn craft_remainders_delegate_to_velors_table() {
+        for (item, remainder) in velors_items::items::CRAFT_REMAINDERS {
             assert_eq!(craft_remainder(item), Some(remainder), "{item}");
         }
         assert_eq!(craft_remainder("minecraft:water_bucket"),
@@ -6090,7 +6090,7 @@ mod tests_bh_items_direct_tables {
         assert_eq!(craft_remainder("minecraft:bucket"), None);
         assert_eq!(craft_remainder("minecraft:powder_snow_bucket"), None);
         assert_eq!(craft_remainder("minecraft:stone"), None);
-        // Horizon name gate: foreign namespace leaves nothing,
+        // Velors name gate: foreign namespace leaves nothing,
         // a `[state]` suffix still resolves.
         assert_eq!(craft_remainder("example:milk_bucket"), None);
         assert_eq!(craft_remainder("minecraft:milk_bucket[foo=bar]"),
@@ -6098,21 +6098,21 @@ mod tests_bh_items_direct_tables {
     }
 
     #[test]
-    fn dye_order_and_firework_colors_match_horizon() {
-        // Direct Horizon table read (the wrapper is deleted):
+    fn dye_order_and_firework_colors_match_velors() {
+        // Direct Velors table read (the wrapper is deleted):
         // firework colour by Bedrock dye index.
         let firework_dye_color = |item: &str| {
             let idx = dye_color_index(item)? as usize;
-            horizon_items::firework::DYE_FIREWORK_COLORS
+            velors_items::firework::DYE_FIREWORK_COLORS
                 .get(idx)
                 .map(|(_, color)| *color)
         };
-        // Bedrock colour aux order == Horizon dye order, and the
+        // Bedrock colour aux order == Velors dye order, and the
         // local index agrees for every dye.
         for (i, (name, color)) in
-            horizon_items::firework::DYE_FIREWORK_COLORS.iter().enumerate()
+            velors_items::firework::DYE_FIREWORK_COLORS.iter().enumerate()
         {
-            assert_eq!(horizon_items::items::BEDROCK_COLOR_AUX_NAMES[i], *name);
+            assert_eq!(velors_items::items::BEDROCK_COLOR_AUX_NAMES[i], *name);
             let dye = format!("minecraft:{name}_dye");
             assert_eq!(dye_color_index(&dye), Some(i as i32), "{dye}");
             assert_eq!(firework_dye_color(&dye), Some(*color), "{dye}");
@@ -6128,22 +6128,22 @@ mod tests_bh_items_direct_tables {
                    firework_dye_color("minecraft:black_dye"));
         assert_eq!(firework_dye_color("minecraft:stone"), None);
         // No firework-shape-from-aux wrapper here: it was
-        // test-only and kept the horizon-items shape
+        // test-only and kept the velors-items shape
         // byte/name lookup `pub` cross-crate; shape byte
         // round-trip and refusal past burst are pinned by
-        // horizon-items' own tests.
+        // velors-items' own tests.
     }
 
     #[test]
-    fn every_horizon_flower_resolves_in_bedrock_stew_table() {
+    fn every_velors_flower_resolves_in_bedrock_stew_table() {
         for (flower, effect, ticks) in
-            horizon_items::flowers::FLOWER_STEW_EFFECTS
+            velors_items::flowers::FLOWER_STEW_EFFECTS
         {
-            // Post-1.21.50 golden_dandelion is a Horizon
+            // Post-1.21.50 golden_dandelion is a Velors
             // holder but no Bedrock 1.21.50 item: eating
             // refuses it exactly as crafting/feeding do.
             if flower
-                == horizon_items::flowers::STEW_POST_12150_FLOWER
+                == velors_items::flowers::STEW_POST_12150_FLOWER
             {
                 assert_eq!(suspicious_stew_effect(flower), None);
                 assert_eq!(
@@ -6154,7 +6154,7 @@ mod tests_bh_items_direct_tables {
             let local = suspicious_stew_effect(flower)
                 .unwrap_or_else(|| panic!("missing flower {flower}"));
             assert_eq!(local.effect, short_name(effect), "{flower}");
-            // Exact Horizon stew_effect values, no local
+            // Exact Velors stew_effect values, no local
             // override (saturation 7t, blindness 220t).
             assert_eq!(local.duration_ticks, i64::from(ticks),
                 "{flower}");
@@ -6198,10 +6198,10 @@ mod tests_bh_items_direct_tables {
             expected.iter().enumerate() {
             let aux = aux as u32;
             assert_eq!(
-                horizon_items::flowers::stew_aux_flower(aux),
+                velors_items::flowers::stew_aux_flower(aux),
                 Some(*flower), "aux {aux}");
             let (effect_id, ticks) =
-                horizon_items::flowers::stew_aux_effect(aux)
+                velors_items::flowers::stew_aux_effect(aux)
                     .unwrap();
             assert_eq!(short_name(effect_id), *effect,
                        "aux {aux}");
@@ -6209,10 +6209,10 @@ mod tests_bh_items_direct_tables {
                 suspicious_stew_effect(flower)
                     .unwrap().duration_ticks, "aux {aux}");
             assert_eq!(
-                horizon_items::flowers::stew_flower_aux(flower),
+                velors_items::flowers::stew_flower_aux(flower),
                 Some(aux), "{flower}");
             assert_eq!(
-                horizon_items::flowers::stew_flower_aux(
+                velors_items::flowers::stew_flower_aux(
                     &format!("minecraft:{flower}")),
                 Some(aux));
         }
@@ -6220,51 +6220,51 @@ mod tests_bh_items_direct_tables {
         for tulip in ["red_tulip", "orange_tulip",
                       "pink_tulip", "white_tulip"] {
             assert_eq!(
-                horizon_items::flowers::stew_flower_aux(tulip),
+                velors_items::flowers::stew_flower_aux(tulip),
                 Some(2), "{tulip}");
         }
         // Past aux 12: no form, no guessed effect.
         assert_eq!(
-            horizon_items::flowers::stew_aux_flower(13), None);
+            velors_items::flowers::stew_aux_flower(13), None);
         assert_eq!(
-            horizon_items::flowers::stew_aux_effect(13), None);
+            velors_items::flowers::stew_aux_effect(13), None);
         assert_eq!(
-            horizon_items::flowers::stew_aux_effect(u32::MAX),
+            velors_items::flowers::stew_aux_effect(u32::MAX),
             None);
         // Post-1.21.50 / non-flowers have no Bedrock aux.
         for flower in ["golden_dandelion", "stone"] {
             assert_eq!(
-                horizon_items::flowers::stew_flower_aux(flower),
+                velors_items::flowers::stew_flower_aux(flower),
                 None, "{flower}");
         }
     }
 
     #[test]
     fn ominous_layers_and_equipment_slots_delegate() {
-        let layers = &horizon_items::item_data::OMINOUS_LAYERS;
+        let layers = &velors_items::item_data::OMINOUS_LAYERS;
         assert_eq!(layers.len(), 8);
         assert_eq!(layers[0], ("rhombus", "cyan"));
         assert_eq!(layers[7], ("border", "black"));
-        // Slot names are the horizon-core owner's table; the
+        // Slot names are the velors-core owner's table; the
         // equipment module's name projection is private to its
         // Bedrock-index path, so judge `slot_ordinal`/`ARMOR`
         // against the owner directly.
         let slot_names =
-            horizon_core::equipment_slot::EquipmentSlot::NAMES;
+            velors_core::equipment_slot::EquipmentSlot::NAMES;
         for (ordinal, name) in slot_names.iter().enumerate() {
-            assert_eq!(horizon_items::equipment::slot_ordinal(name), Some(ordinal));
+            assert_eq!(velors_items::equipment::slot_ordinal(name), Some(ordinal));
         }
-        assert_eq!(horizon_items::equipment::slot_ordinal("minecraft:saddle"), Some(7));
-        assert_eq!(horizon_items::equipment::slot_ordinal("minecraft:hotbar"), None);
-        // Horizon armour ordinals are head..feet in slot order.
+        assert_eq!(velors_items::equipment::slot_ordinal("minecraft:saddle"), Some(7));
+        assert_eq!(velors_items::equipment::slot_ordinal("minecraft:hotbar"), None);
+        // Velors armour ordinals are head..feet in slot order.
         assert_eq!(
-            horizon_items::equipment::ARMOR.map(|o| slot_names[o]),
+            velors_items::equipment::ARMOR.map(|o| slot_names[o]),
             ["head", "chest", "legs", "feet"]
         );
     }
 
     #[test]
-    fn item_abilities_delegate_to_horizon() {
+    fn item_abilities_delegate_to_velors() {
         assert!(item_can_perform("minecraft:diamond_sword", "sword_sweep"));
         assert!(item_can_perform("minecraft:wooden_sword", "sword_sweep"));
         assert!(!item_can_perform("minecraft:diamond_axe", "sword_sweep"));
@@ -6320,7 +6320,7 @@ mod tests_bh_items_direct_tables {
 // helmet named the Java id `minecraft:scute` instead of Bedrock
 // `minecraft:turtle_scute`, and elytra/wolf-armor/shield/stone-
 // blackstone were missing -- integrator should delegate to
-// `is_repair_material` below). Horizon owns the component rules:
+// `is_repair_material` below). Velors owns the component rules:
 // `durability::stack_max_damage`, `properties::{damageable,
 // damage_bar,repairable}` are called directly; the local part is
 // only the Bedrock component values fed to them, as with bundles.
@@ -6341,15 +6341,15 @@ fn is_damageable_shape(short: &str) -> bool {
             "bow" | "crossbow" | "shield" | "elytra" | "fishing_rod"
             | "flint_and_steel" | "brush" | "carrot_on_a_stick"
             | "warped_fungus_on_a_stick" | "wolf_armor"
-            // Bedrock-only damageables (no Java/Horizon item):
+            // Bedrock-only damageables (no Java/Velors item):
             | "sparkler" | "glow_stick")
 }
 
 /// Bedrock max-durability values that differ from the
-/// Java/Horizon-shaped `inventory::max_durability` table, so
+/// Java/Velors-shaped `inventory::max_durability` table, so
 /// harmonization overrides them here (the catalog prototype
-/// built by `horizon_item_definition` carries these, and
-/// `item_max_durability` reads them back through Horizon).
+/// built by `velors_item_definition` carries these, and
+/// `item_max_durability` reads them back through Velors).
 /// Fishing rod: 384 BE vs 64 JE (wiki Durability, BE-only
 /// value). Sparkler/glow stick: Bedrock-only, 100 each, and
 /// absent from the inventory table entirely (read 0 before).
@@ -6368,7 +6368,7 @@ fn bedrock_max_durability_override(short: &str) -> Option<i64> {
     }
 }
 
-/// Max durability (0 = not damageable), read through Horizon
+/// Max durability (0 = not damageable), read through Velors
 /// `durability::stack_max_damage` over the already-built Route B
 /// catalog prototype (bare stack, non-blocking read). Catalog
 /// miss or unbuilt catalog falls
@@ -6385,8 +6385,8 @@ pub fn item_max_durability(item_name: &str) -> i32 {
     if let Some(catalog) =
         item_catalog_if_built().filter(|c| c.get(&full).is_some())
     {
-        let stack = horizon_items::items::ItemStack::new(&full, 1);
-        return horizon_items::durability::stack_max_damage(
+        let stack = velors_items::items::ItemStack::new(&full, 1);
+        return velors_items::durability::stack_max_damage(
             catalog, &stack) as i32;
     }
     item_max_durability_catalog_free(item_name)
@@ -6394,9 +6394,9 @@ pub fn item_max_durability(item_name: &str) -> i32 {
 
 /// Catalog-free form: the Bedrock table value carried as the
 /// stack's `minecraft:max_damage` + explicit-zero
-/// `minecraft:damage` components, read back through Horizon
+/// `minecraft:damage` components, read back through Velors
 /// `durability::stack_max_damage` over an empty catalog.
-/// `horizon_item_definition` MUST use this form: it runs inside
+/// `velors_item_definition` MUST use this form: it runs inside
 /// the `item_catalog` OnceLock build, so calling the public
 /// catalog-reading form there would re-enter the lock.
 fn item_max_durability_catalog_free(item_name: &str) -> i32 {
@@ -6411,19 +6411,19 @@ fn item_max_durability_catalog_free(item_name: &str) -> i32 {
         0
     };
     let full = format!("minecraft:{short}");
-    let mut stack = horizon_items::items::ItemStack::new(&full, 1);
+    let mut stack = velors_items::items::ItemStack::new(&full, 1);
     if max > 0 {
         stack.data_mut().explicit_zero_damage = true;
         stack.data_mut().set_other(
             "minecraft:max_damage",
-            Some(horizon_core::nbt::Tag::Int(max as i32)));
+            Some(velors_core::nbt::Tag::Int(max as i32)));
     }
-    let catalog = horizon_items::items::Items::empty();
-    horizon_items::durability::stack_max_damage(&catalog, &stack) as i32
+    let catalog = velors_items::items::Items::empty();
+    velors_items::durability::stack_max_damage(&catalog, &stack) as i32
 }
 
 /// Bedrock `#minecraft:planks` membership (1.21.50, incl. bamboo
-/// and pale oak): the tag Horizon's repairable check resolves
+/// and pale oak): the tag Velors's repairable check resolves
 /// wooden gear and shields against.
 pub const PLANKS_TAG_MEMBERS: &[&str] = &[
     "minecraft:oak_planks", "minecraft:spruce_planks",
@@ -6480,13 +6480,13 @@ pub fn repair_materials(item_name: &str) -> &'static [&'static str] {
 }
 
 /// Is `material` a valid anvil repair unit for `item_name`?
-/// Direct Horizon `properties::repairable` over the Bedrock
+/// Direct Velors `properties::repairable` over the Bedrock
 /// repairable component above; the `#minecraft:planks` tag
 /// resolves through `PLANKS_TAG_MEMBERS`. A lone spec is fed in
-/// the component's string form (the only form Horizon resolves
+/// the component's string form (the only form Velors resolves
 /// tags in); several specs use the list form.
 pub fn is_repair_material(item_name: &str, material: &str) -> bool {
-    use horizon_core::nbt::Tag;
+    use velors_core::nbt::Tag;
     if foreign_namespace(material) {
         return false;
     }
@@ -6502,7 +6502,7 @@ pub fn is_repair_material(item_name: &str, material: &str) -> bool {
     };
     let component = Tag::compound([("items", items)]);
     let material = format!("minecraft:{}", short_name(material));
-    horizon_items::properties::repairable(
+    velors_items::properties::repairable(
         &component, &material, |tag| {
             tag == "minecraft:planks"
                 && PLANKS_TAG_MEMBERS.contains(&material.as_str())
@@ -6573,7 +6573,7 @@ pub fn smithing_netherite_upgrade(
     addition: &str,
 ) -> Option<crate::packets::ItemStack> {
     // Namespace gate on all three slots (the trim arm is
-    // gated inside horizon `bedrock_armor_trim`): keying on
+    // gated inside velors `bedrock_armor_trim`): keying on
     // `short_name` alone let `example:diamond_sword` /
     // `example:netherite_ingot` / a foreign template upgrade
     // into a real `minecraft:netherite_*` stack.
@@ -6602,12 +6602,12 @@ pub fn smithing_netherite_upgrade(
 /// None = untrimmed (or NBT we cannot read -- callers that
 /// must not flatten refuse on malformed NBT themselves,
 /// as `smithing_armor_trim` does). The `Trim` component's
-/// Bedrock read side is owned by horizon_items::item_data;
+/// Bedrock read side is owned by velors_items::item_data;
 /// this adapter only supplies the wire stack's NBT bytes.
 pub fn armor_trim_of(stack: &crate::packets::ItemStack)
     -> Option<(String, String)>
 {
-    horizon_items::item_data::bedrock_armor_trim_of(
+    velors_items::item_data::bedrock_armor_trim_of(
         stack.nbt.as_deref())
 }
 
@@ -6627,11 +6627,11 @@ pub fn smithing_armor_trim(
     }
     // Trim pattern/material/trimmable validation, the `Trim`
     // entry wire bytes, its read-back and its splice are owned
-    // by horizon_items::item_data (the `minecraft:trim`
+    // by velors_items::item_data (the `minecraft:trim`
     // component module); this adapter only supplies the held
     // base stack and keeps its identity.
     let (pattern, material) =
-        horizon_items::item_data::bedrock_armor_trim(
+        velors_items::item_data::bedrock_armor_trim(
             template, &base.name, addition)?;
     if armor_trim_of(base)
         == Some((pattern.to_string(), material.to_string()))
@@ -6640,7 +6640,7 @@ pub fn smithing_armor_trim(
     }
     // Wire shape and splice owned by item_data (malformed
     // base NBT refuses there, never flattens).
-    let nbt = horizon_items::item_data::bedrock_splice_armor_trim(
+    let nbt = velors_items::item_data::bedrock_splice_armor_trim(
         base.nbt.as_deref(), pattern, material)?;
     let mut out = base.clone();
     out.count = 1;
@@ -6849,7 +6849,7 @@ mod tests_bh_items_smithing_identity {
             "sentry_armor_trim_smithing_template",
             &broken, "gold_ingot").is_none());
         // Every pattern x a material resolves.
-        for pattern in horizon_items::item_data::BEDROCK_ARMOR_TRIM_PATTERNS {
+        for pattern in velors_items::item_data::BEDROCK_ARMOR_TRIM_PATTERNS {
             assert!(smithing_armor_trim(
                 &format!(
                     "minecraft:{pattern}_armor_trim_smithing_template"),
@@ -6863,7 +6863,7 @@ mod tests_bh_items_smithing_identity {
 // BH lane (items): unified item definition / use projection.
 // Server eat/drink call `consumable_plan` (6 sites, see
 // file header for the adoption contract), totem calls
-// `horizon_death_protection`, and the Route B catalog
+// `velors_death_protection`, and the Route B catalog
 // below is borrowed live by entities (see its header).
 // Candidate only, not phone-verified.
 // Honest boundary: the vendored crate carries no item *definitions*
@@ -6871,18 +6871,18 @@ mod tests_bh_items_smithing_identity {
 // loaded `Items` catalog reads; none ships in this repo and
 // `Items::empty()` has no prototypes). So definitions stay
 // Bedrock-boundary data in the tables above, projected here into
-// Horizon's own `ItemInfo` shape; every *rule* over them --
+// Velors's own `ItemInfo` shape; every *rule* over them --
 // cooldown component/group/ticks, mining/weapon wear, shield
 // disable, durability capacity/bar/repair, bundle weight, mining
 // speed/progress, use-animation decoding -- runs in
-// horizon-items/horizon-world, not in a local restatement.
-// Checklist: BH04 (horizon-items called for use/durability),
+// velors-items/velors-world, not in a local restatement.
+// Checklist: BH04 (velors-items called for use/durability),
 // BH69 (cooldowns), BH71 (tools/shield), BH77 (bundle), BH82
 // (food), BH79 (horn/spyglass/brush use). None phone-verified.
 // ---------------------------------------------------------------------------
 
-/// One `apply_effects` entry in Horizon's consumable codec
-/// shape, grouped by probability (Horizon applies one roll per
+/// One `apply_effects` entry in Velors's consumable codec
+/// shape, grouped by probability (Velors applies one roll per
 /// entry, so effects sharing a chance must share an entry --
 /// pufferfish's three effects are one 100% entry, rotten
 /// flesh's hunger a single 80% entry).
@@ -6911,9 +6911,9 @@ fn consumable_effect_entries(effects: &[FoodEffect])
     entries
 }
 
-/// Decode a Bedrock-boundary consumable through Horizon
+/// Decode a Bedrock-boundary consumable through Velors
 /// `items::parse_consumable` (the vendored `Consumable.CODEC`
-/// boundary): Horizon owns animation decoding, the eat-sound
+/// boundary): Velors owns animation decoding, the eat-sound
 /// default, particle flag and ordered `on_consume_effects`
 /// decoding; only seconds/animation-name/sound/effects are
 /// Bedrock values supplied here. A decode failure is a bug in
@@ -6921,7 +6921,7 @@ fn consumable_effect_entries(effects: &[FoodEffect])
 /// instead of silently dropping the component.
 fn decode_consumable(seconds: f64, animation: &str,
                      effects: Vec<serde_json::Value>)
-    -> horizon_items::items::ItemConsumable
+    -> velors_items::items::ItemConsumable
 {
     let drink = animation == "drink";
     let mut component = serde_json::json!({
@@ -6935,12 +6935,12 @@ fn decode_consumable(seconds: f64, animation: &str,
         component["sound"] =
             serde_json::json!("minecraft:entity.generic.drink");
     }
-    horizon_items::items::parse_consumable(&component)
-        .expect("Bedrock consumable table decodes in Horizon")
+    velors_items::items::parse_consumable(&component)
+        .expect("Bedrock consumable table decodes in Velors")
 }
 
 /// The item's `minecraft:consumable` definition, projected
-/// through Horizon `items::parse_consumable` from the local
+/// through Velors `items::parse_consumable` from the local
 /// Bedrock tables. This is the projection layer under
 /// `consumable_plan` (the production entry, see file
 /// header); zero callers outside this file. Nutrition/
@@ -6951,21 +6951,21 @@ fn decode_consumable(seconds: f64, animation: &str,
 /// chorus teleport diameter 16 = +-8 blocks), drinkable
 /// `potion` and `ominous_bottle` at their meta-0 prototype.
 /// Splash/lingering potions are thrown, not consumed: None.
-/// Meta-carrying variants: `horizon_consumable_meta`;
+/// Meta-carrying variants: `velors_consumable_meta`;
 /// suspicious stew's flower effect: `suspicious_stew_consumable`.
-pub fn horizon_consumable(item_name: &str)
-    -> Option<horizon_items::items::ItemConsumable>
+pub fn velors_consumable(item_name: &str)
+    -> Option<velors_items::items::ItemConsumable>
 {
-    horizon_consumable_meta(item_name, 0)
+    velors_consumable_meta(item_name, 0)
 }
 
-/// `horizon_consumable` for the stack's meta/aux: potion aux
+/// `velors_consumable` for the stack's meta/aux: potion aux
 /// selects the kind (primary + turtle-master secondary effect,
 /// drink duration), ominous-bottle meta 0..4 the Bad Omen
 /// amplifier. Other items ignore meta (their consumable, if
 /// any, is meta-independent).
-pub fn horizon_consumable_meta(item_name: &str, meta: u32)
-    -> Option<horizon_items::items::ItemConsumable>
+pub fn velors_consumable_meta(item_name: &str, meta: u32)
+    -> Option<velors_items::items::ItemConsumable>
 {
     // Namespace gate before the short-keyed potion /
     // ominous arms below (the food arm is gated inside
@@ -7022,20 +7022,20 @@ pub fn horizon_consumable_meta(item_name: &str, meta: u32)
         // Meta-only form is the Bad Omen prototype; the Trial
         // Omen variant needs the near-trial-spawner fact, which
         // only the server knows at drink completion -- use
-        // `horizon_consumable_for_use` there, never guess it here.
+        // `velors_consumable_for_use` there, never guess it here.
         "ominous_bottle" => Some(
-            horizon_consumable_ominous_bottle(meta, false)),
+            velors_consumable_ominous_bottle(meta, false)),
         _ => None,
     }
 }
 
 /// Suspicious stew as actually eaten: the base stew consumable
 /// plus the flower's effect (`suspicious_stew_effect`), decoded
-/// through Horizon like every other consumable. Unknown flower
+/// through Velors like every other consumable. Unknown flower
 /// still eats as plain stew (vanilla: no effect), so this
 /// always returns the stew component.
 pub fn suspicious_stew_consumable(flower: &str)
-    -> horizon_items::items::ItemConsumable
+    -> velors_items::items::ItemConsumable
 {
     suspicious_stew_consumable_effect(
         suspicious_stew_effect(flower))
@@ -7044,10 +7044,10 @@ pub fn suspicious_stew_consumable(flower: &str)
 /// Stew consumable from an already-resolved effect (the
 /// aux-carrier path resolves through
 /// `flowers::stew_aux_effect`, the flower path through
-/// `suspicious_stew_effect`; both are the same Horizon
+/// `suspicious_stew_effect`; both are the same Velors
 /// `flowers::stew_effect` values).
 fn suspicious_stew_consumable_effect(fx: Option<FoodEffect>)
-    -> horizon_items::items::ItemConsumable
+    -> velors_items::items::ItemConsumable
 {
     let def = food_def("suspicious_stew").expect("stew is food");
     let effects = fx.map_or_else(Vec::new, |fx| {
@@ -7057,16 +7057,16 @@ fn suspicious_stew_consumable_effect(fx: Option<FoodEffect>)
 }
 
 /// Totem `minecraft:death_protection` effects, projected
-/// through Horizon `items::parse_death_effects`. Server
+/// through Velors `items::parse_death_effects`. Server
 /// totem rescue calls this projection (candidate, not
 /// phone-verified); its clear-all-first order is a behaviour
 /// change vs the old local `totem_effects()` rescue, which
 /// cleared nothing -- surface it, do not hide it.
-/// Clear-all first (Horizon's totem order), then the Bedrock
-/// totem effects (Regen II 40s; Java/Horizon's 45s does not
+/// Clear-all first (Velors's totem order), then the Bedrock
+/// totem effects (Regen II 40s; Java/Velors's 45s does not
 /// apply here). None for non-totems.
-pub fn horizon_death_protection(item_name: &str)
-    -> Option<Vec<horizon_items::items::ConsumeEffect>>
+pub fn velors_death_protection(item_name: &str)
+    -> Option<Vec<velors_items::items::ConsumeEffect>>
 {
     if foreign_namespace(item_name)
         || short_name(item_name) != "totem_of_undying" {
@@ -7075,9 +7075,9 @@ pub fn horizon_death_protection(item_name: &str)
     let mut death_effects = vec![serde_json::json!(
         {"type": "minecraft:clear_all_effects"})];
     death_effects.extend(consumable_effect_entries(FX_TOTEM));
-    Some(horizon_items::items::parse_death_effects(
+    Some(velors_items::items::parse_death_effects(
         &serde_json::json!({"death_effects": death_effects}))
-        .expect("Bedrock totem table decodes in Horizon"))
+        .expect("Bedrock totem table decodes in Velors"))
 }
 
 
@@ -7087,9 +7087,9 @@ pub fn horizon_death_protection(item_name: &str)
 /// Omen 100 min (`ominous_bottle_effect`). The server must
 /// evaluate `near_trial_spawner` at drink completion, as live
 /// code does today; this projection only encodes the result.
-pub fn horizon_consumable_ominous_bottle(
+pub fn velors_consumable_ominous_bottle(
     meta: u32, near_trial_spawner: bool,
-) -> horizon_items::items::ItemConsumable {
+) -> velors_items::items::ItemConsumable {
     let (effect, amplifier, duration_ticks) =
         ominous_bottle_effect(meta, near_trial_spawner);
     decode_consumable(1.6, "drink",
@@ -7099,21 +7099,21 @@ pub fn horizon_consumable_ominous_bottle(
 }
 
 /// Consumable for one held stack: like
-/// `horizon_consumable_meta`, plus the ominous bottle's Trial
+/// `velors_consumable_meta`, plus the ominous bottle's Trial
 /// Omen variant. Unknown potion aux is `None` -- the caller
 /// must refuse to start drinking, not drink water
 /// (`potion_def_from_aux`). Internal layer only:
 /// production goes through `consumable_plan` below, which
 /// is what server.rs calls (6 sites, see file header).
-pub fn horizon_consumable_for_use(
+pub fn velors_consumable_for_use(
     item_name: &str, meta: u32, near_trial_spawner: bool,
-) -> Option<horizon_items::items::ItemConsumable> {
+) -> Option<velors_items::items::ItemConsumable> {
     if !foreign_namespace(item_name)
         && short_name(item_name) == "ominous_bottle" {
-        return Some(horizon_consumable_ominous_bottle(
+        return Some(velors_consumable_ominous_bottle(
             meta, near_trial_spawner));
     }
-    horizon_consumable_meta(item_name, meta)
+    velors_consumable_meta(item_name, meta)
 }
 
 /// Instant potion effect ids: projected as duration-0
@@ -7126,7 +7126,7 @@ pub fn is_instant_consume_effect(effect_id: &str) -> bool {
              "instant_health" | "instant_damage")
 }
 
-/// One-call consume bundle: the Horizon-decoded consumable
+/// One-call consume bundle: the Velors-decoded consumable
 /// plus everything the component does not carry --
 /// nutrition/always-edible gate (`food`), use remainder
 /// (bowl/bottle/bucket), use cooldown (chorus 20t, else 0
@@ -7162,12 +7162,12 @@ pub fn is_instant_consume_effect(effect_id: &str) -> bool {
 ///    present, still wins over the aux.
 #[derive(Clone, Debug)]
 pub struct ConsumablePlan {
-    pub consumable: horizon_items::items::ItemConsumable,
-    /// Held-use duration from Horizon `item_use_catalog`
+    pub consumable: velors_items::items::ItemConsumable,
+    /// Held-use duration from Velors `item_use_catalog`
     /// (`bedrock_use_duration` over the consumable seconds),
     /// widened for server tick arithmetic.
     pub ticks: i64,
-    pub animation: horizon_core::use_animation::UseAnimation,
+    pub animation: velors_core::use_animation::UseAnimation,
     /// Local food row (nutrition, gate, returns); `None` for
     /// potion/ominous drinks, which feed nothing.
     pub food: Option<FoodDef>,
@@ -7213,12 +7213,12 @@ pub fn consumable_plan_with_flower(
     if foreign_namespace(item_name) {
         return None;
     }
-    // Aux carrier resolves through Horizon's
+    // Aux carrier resolves through Velors's
     // `flowers::stew_aux_effect` directly (effect id +
     // ticks), not via a local flower table.
     let aux_effect = if flower.is_none()
         && short_name(item_name) == "suspicious_stew" {
-        horizon_items::flowers::stew_aux_effect(meta)
+        velors_items::flowers::stew_aux_effect(meta)
             .map(|(effect, ticks)| FoodEffect {
                 effect: short_name(effect),
                 amplifier: 0,
@@ -7234,7 +7234,7 @@ pub fn consumable_plan_with_flower(
             suspicious_stew_consumable(flower),
         ("suspicious_stew", None, Some(fx)) =>
             suspicious_stew_consumable_effect(Some(fx)),
-        _ => horizon_consumable_for_use(
+        _ => velors_consumable_for_use(
             item_name, meta, near_trial_spawner)?,
     };
     let short = short_name(item_name);
@@ -7246,7 +7246,7 @@ pub fn consumable_plan_with_flower(
             .then(|| "minecraft:glass_bottle".to_string()));
     let mut instant_effects = Vec::new();
     for effect in &consumable.effects {
-        if let horizon_items::items::ConsumeEffect::ApplyEffects {
+        if let velors_items::items::ConsumeEffect::ApplyEffects {
             effects, ..
         } = effect {
             for spec in effects {
@@ -7261,9 +7261,9 @@ pub fn consumable_plan_with_flower(
     }
     Some(ConsumablePlan {
         ticks: i64::from(
-            horizon_world::item_use_catalog::bedrock_use_duration(
+            velors_world::item_use_catalog::bedrock_use_duration(
                 short,
-                horizon_world::item_use_catalog::UseComponents {
+                velors_world::item_use_catalog::UseComponents {
                     consume_seconds: Some(consumable.seconds),
                     ..Default::default()
                 },
@@ -7278,14 +7278,14 @@ pub fn consumable_plan_with_flower(
     })
 }
 
-/// Kinetic-weapon pose timing for an item, selected by Horizon
+/// Kinetic-weapon pose timing for an item, selected by Velors
 /// `kinetic_weapon::UseTiming::of_stack` over the catalog
 /// prototype timing (`ItemInfo::kinetic_timing`) and any stack
 /// patch. None for every vanilla Bedrock 766 item (the spear
 /// carrying `minecraft:kinetic_weapon` is post-1.21.50); live
 /// for a spear-family prototype/stack carrying the component.
 pub fn kinetic_use_timing(item_name: &str)
-    -> Option<horizon_items::kinetic_weapon::UseTiming>
+    -> Option<velors_items::kinetic_weapon::UseTiming>
 {
     // Foreign namespace (`example:iron_spear`) is not the
     // vanilla spear: the catalog lookup below keys
@@ -7311,17 +7311,17 @@ pub fn kinetic_use_timing(item_name: &str)
     let full = format!("minecraft:{short}");
     let prototype =
         item_catalog_if_built()?.get(&full)?.kinetic_timing;
-    let stack = horizon_items::items::ItemStack::new(&full, 1);
-    horizon_items::kinetic_weapon::UseTiming::of_stack(
+    let stack = velors_items::items::ItemStack::new(&full, 1);
+    velors_items::kinetic_weapon::UseTiming::of_stack(
         &stack, prototype)
 }
 
-/// Kinetic-weapon component presence for an item, Horizon's
+/// Kinetic-weapon component presence for an item, Velors's
 /// `carries_component` read through
 /// `kinetic_weapon::UseTiming::present_on_stack`: the catalog
 /// prototype carries it when its component list names it (even
 /// if the timing did not decode) or a timing was projected.
-/// This presence, not a decodable timing, is what Horizon's
+/// This presence, not a decodable timing, is what Velors's
 /// `getUseDuration` gives the 72000 hold; the spear pose in
 /// `item_use_animation` still needs the timing itself.
 pub fn kinetic_present(item_name: &str) -> bool {
@@ -7348,39 +7348,39 @@ pub fn kinetic_present(item_name: &str) -> bool {
     let prototype_present = info.kinetic_timing.is_some()
         || info.components.iter()
             .any(|c| c == "minecraft:kinetic_weapon");
-    let stack = horizon_items::items::ItemStack::new(&full, 1);
-    horizon_items::kinetic_weapon::UseTiming::present_on_stack(
+    let stack = velors_items::items::ItemStack::new(&full, 1);
+    velors_items::kinetic_weapon::UseTiming::present_on_stack(
         &stack, prototype_present)
 }
 
 /// Held-use animation for an item. Consumables answer from
-/// their Horizon component (`horizon_consumable.animation`,
-/// itself decoded by Horizon `use_animation`); the remaining
+/// their Velors component (`velors_consumable.animation`,
+/// itself decoded by Velors `use_animation`); the remaining
 /// held uses (bow / crossbow / trident / shield-block /
 /// spyglass / goat horn / brush / bundle) classify by vanilla
-/// identity through Horizon
+/// identity through Velors
 /// `use_animation::bedrock_held_use_animation`.
 /// `UseAnimation::None` for instant-use items.
 pub fn item_use_animation(item_name: &str)
-    -> horizon_core::use_animation::UseAnimation
+    -> velors_core::use_animation::UseAnimation
 {
-    if let Some(consumable) = horizon_consumable(item_name) {
+    if let Some(consumable) = velors_consumable(item_name) {
         return consumable.animation;
     }
     // A kinetic weapon holds its spear pose while used
-    // (Horizon `UseAnimation::Spear`); without this arm such
+    // (Velors `UseAnimation::Spear`); without this arm such
     // an item classified as no held use at all.
     if kinetic_use_timing(item_name).is_some() {
-        return horizon_core::use_animation::UseAnimation::Spear;
+        return velors_core::use_animation::UseAnimation::Spear;
     }
-    // Vanilla-identity slice owned by horizon-items; only the
+    // Vanilla-identity slice owned by velors-items; only the
     // vanilla namespace classifies, so `custom:bow` and friends
     // do not acquire the vanilla pose by short name.
-    horizon_items::use_animation::bedrock_held_use_animation(item_name)
+    velors_items::use_animation::bedrock_held_use_animation(item_name)
 }
 
 /// Full held-use duration in ticks (`ItemStack.getUseDuration`),
-/// owned by Horizon `item_use_catalog::bedrock_use_duration` over
+/// owned by Velors `item_use_catalog::bedrock_use_duration` over
 /// the Bedrock component facts resolved here: consumable seconds,
 /// the shield preset's `blocks_attacks` delay, kinetic-weapon
 /// presence, and the goat horn's catalog instrument seconds.
@@ -7389,7 +7389,7 @@ pub fn item_use_animation(item_name: &str)
 /// everything else 0. No local duration table remains here.
 pub fn item_use_duration(item_name: &str) -> i64 {
     // Foreign namespace (`example:bow`) is a plain item,
-    // never the vanilla held use: Horizon gates the
+    // never the vanilla held use: Velors gates the
     // namespace itself, but only over the full name --
     // this wrapper resolved the shield/horn/kinetic
     // components by `short_name` and passed the short
@@ -7400,8 +7400,8 @@ pub fn item_use_duration(item_name: &str) -> i64 {
         return 0;
     }
     let short = short_name(item_name);
-    let defaults = horizon_world::item_use_catalog::UseComponents {
-        consume_seconds: horizon_consumable(item_name)
+    let defaults = velors_world::item_use_catalog::UseComponents {
+        consume_seconds: velors_consumable(item_name)
             .map(|c| c.seconds),
         block_delay_seconds: (short == "shield")
             .then(|| shield_rules().delay_seconds),
@@ -7409,33 +7409,33 @@ pub fn item_use_duration(item_name: &str) -> i64 {
         instrument_seconds: (short == "goat_horn").then(|| {
             // Non-blocking (see `item_catalog_if_built`): a
             // held-use check must not trigger/queue behind the
-            // catalog build. Unbuilt, Horizon's own instrument
+            // catalog build. Unbuilt, Velors's own instrument
             // definition (variant 0, the bare-stack default)
             // gives the same seconds the catalog would.
-            let stack = horizon_items::items::ItemStack::new(
+            let stack = velors_items::items::ItemStack::new(
                 "minecraft:goat_horn", 1);
             item_catalog_if_built()
                 .and_then(|catalog| catalog.instrument(&stack))
                 .map(|instrument| instrument.use_duration)
                 .or_else(|| {
-                    horizon_items::items::goat_horn_use_duration_ticks(0)
+                    velors_items::items::goat_horn_use_duration_ticks(0)
                         .map(|ticks| ticks as f32 / 20.0)
                 })
         }).flatten(),
         ..Default::default()
     };
-    i64::from(horizon_world::item_use_catalog::bedrock_use_duration(
+    i64::from(velors_world::item_use_catalog::bedrock_use_duration(
         short, defaults))
 }
 
-/// `ItemStack.useOnRelease`: only the crossbow, owned by Horizon
+/// `ItemStack.useOnRelease`: only the crossbow, owned by Velors
 /// `item_use_catalog::bedrock_use_on_release`.
 pub fn item_use_on_release(item_name: &str) -> bool {
     // Pass the name through raw (same boundary as
-    // `item_can_perform`): Horizon gates the namespace
+    // `item_can_perform`): Velors gates the namespace
     // itself, but rebuilding the short name here erased
     // it, so `example:crossbow` released like vanilla.
-    horizon_world::item_use_catalog::bedrock_use_on_release(
+    velors_world::item_use_catalog::bedrock_use_on_release(
         item_name)
 }
 
@@ -7447,13 +7447,13 @@ pub fn item_use_on_release(item_name: &str) -> bool {
 /// splash/lingering throw, horn -- the horn's 140t is its
 /// use *cooldown*, BH69).
 pub fn item_use_ticks(item_name: &str) -> Option<i64> {
-    let fixed = horizon_consumable(item_name).is_some()
+    let fixed = velors_consumable(item_name).is_some()
         || kinetic_present(item_name);
     fixed.then(|| item_use_duration(item_name))
 }
 
 /// Durability lost hitting an entity with a `weapon`-component
-/// item (sword/axe/trident/mace: 1), read through Horizon
+/// item (sword/axe/trident/mace: 1), read through Velors
 /// `Items::weapon_damage` over the Bedrock weapon component.
 /// None = no weapon component (digging tools still cost 2 on
 /// hit -- that rule is `gameplay::durability_cost`'s, kept).
@@ -7478,7 +7478,7 @@ pub fn weapon_hit_wear(item_name: &str) -> Option<i32> {
     if let Some(catalog) =
         item_catalog_if_built().filter(|c| c.get(&full).is_some())
     {
-        let stack = horizon_items::items::ItemStack::new(&full, 1);
+        let stack = velors_items::items::ItemStack::new(&full, 1);
         return catalog.weapon_damage(&stack)
             .map(|wear| wear as i32);
     }
@@ -7487,7 +7487,7 @@ pub fn weapon_hit_wear(item_name: &str) -> Option<i32> {
 
 /// Catalog-free form of `weapon_hit_wear` (injected Bedrock
 /// weapon component over an empty catalog).
-/// `horizon_item_definition` MUST use this form: it runs inside
+/// `velors_item_definition` MUST use this form: it runs inside
 /// the `item_catalog` OnceLock build.
 fn weapon_hit_wear_catalog_free(item_name: &str) -> Option<i32> {
     if foreign_namespace(item_name) {
@@ -7497,18 +7497,18 @@ fn weapon_hit_wear_catalog_free(item_name: &str) -> Option<i32> {
     if !is_weapon_item(short) {
         return None;
     }
-    let mut stack = horizon_items::items::ItemStack::new(
+    let mut stack = velors_items::items::ItemStack::new(
         &format!("minecraft:{short}"), 1);
     stack.data_mut().set_other(
         "minecraft:weapon",
         Some(weapon_component(
             if short.ends_with("_axe") { 5.0 } else { 0.0 })));
-    let catalog = horizon_items::items::Items::empty();
+    let catalog = velors_items::items::Items::empty();
     catalog.weapon_damage(&stack).map(|wear| wear as i32)
 }
 
 /// Fire-starter use sound (`flint_and_steel` / `fire_charge`),
-/// direct Horizon `items::fire_starter_sound`; None otherwise.
+/// direct Velors `items::fire_starter_sound`; None otherwise.
 pub fn fire_starter_use_sound(item_name: &str) -> Option<&'static str> {
     // Foreign namespace (`example:flint_and_steel`) is
     // not the vanilla fire starter and plays no vanilla
@@ -7518,46 +7518,46 @@ pub fn fire_starter_use_sound(item_name: &str) -> Option<&'static str> {
     }
     match short_name(item_name) {
         "fire_charge" => {
-            Some(horizon_items::items::fire_starter_sound(true))
+            Some(velors_items::items::fire_starter_sound(true))
         }
         "flint_and_steel" => {
-            Some(horizon_items::items::fire_starter_sound(false))
+            Some(velors_items::items::fire_starter_sound(false))
         }
         _ => None,
     }
 }
 
-/// The item's definition projected into Horizon's `ItemInfo`
+/// The item's definition projected into Velors's `ItemInfo`
 /// (the prototype a loaded catalog would hold): max stack
 /// (registry), max damage (Bedrock durability table, shape-
 /// gated), food + always-edible + use remainder, use cooldown,
-/// crafting remainder (Horizon table), tool default speed /
+/// crafting remainder (Velors table), tool default speed /
 /// damage-per-block, weapon damage + axe shield-disable,
 /// attack damage, equip slot, glider/bundle/dye, the
 /// shield's `minecraft:blocks_attacks` (derived from the
 /// canonical `shield_rules` preset; catalog readers such as
 /// piglin admire-finish gate on its presence), the
 /// projected `minecraft:consumable` component
-/// (`horizon_consumable`, meta-0 prototype for
+/// (`velors_consumable`, meta-0 prototype for
 /// potion/ominous bottle; stack meta resolves through
-/// `horizon_consumable_meta`) and the totem's projected
-/// `death_protection` (`horizon_death_protection`). No
-/// Horizon item catalog is loaded from `items.json`; the
+/// `velors_consumable_meta`) and the totem's projected
+/// `death_protection` (`velors_death_protection`). No
+/// Velors item catalog is loaded from `items.json`; the
 /// Route B catalog below is built from this projection, so
 /// these components reach the entities shadow level via
-/// `horizon_adapter::horizon_item_catalog()`
-/// (`BedrockHorizonLevel::new`) -- but server eat/drink
+/// `velors_adapter::velors_item_catalog()`
+/// (`VelorsLevel::new`) -- but server eat/drink
 /// call `consumable_plan` and totem calls
-/// `horizon_death_protection`, never a catalog entry
+/// `velors_death_protection`, never a catalog entry
 /// (its potion/ominous consumable is meta-0 prototype
 /// only), and nothing here is phone-verified.
 /// Deliberately
 /// NOT projected: harvest tier / correct-for-drops block rules
-/// (no Horizon block-tag catalog is loaded; `tool_def` keeps
+/// (no Velors block-tag catalog is loaded; `tool_def` keeps
 /// the tier) and rarity/model (Bedrock wire has no
 /// Java rarity; creative menu is registry-owned, BH70).
-pub fn horizon_item_definition(item_name: &str)
-    -> horizon_items::items::ItemInfo
+pub fn velors_item_definition(item_name: &str)
+    -> velors_items::items::ItemInfo
 {
     let short = short_name(item_name);
     let full = format!("minecraft:{short}");
@@ -7575,11 +7575,11 @@ pub fn horizon_item_definition(item_name: &str)
     if food.is_some() {
         components.push("minecraft:food".to_string());
     }
-    let consumable = horizon_consumable(short);
+    let consumable = velors_consumable(short);
     if consumable.is_some() {
         components.push("minecraft:consumable".to_string());
     }
-    let death_protection = horizon_death_protection(short);
+    let death_protection = velors_death_protection(short);
     if death_protection.is_some() {
         components.push("minecraft:death_protection".to_string());
     }
@@ -7595,7 +7595,7 @@ pub fn horizon_item_definition(item_name: &str)
     if short == "shield" {
         components.push("minecraft:blocks_attacks".to_string());
     }
-    horizon_items::items::ItemInfo {
+    velors_items::items::ItemInfo {
         id: std::sync::Arc::from(full.as_str()),
         max_stack: vanilla_max_stack(short).max(1) as u32,
         max_damage,
@@ -7613,10 +7613,10 @@ pub fn horizon_item_definition(item_name: &str)
         use_cooldown: use_cooldown_component(short),
         attack_damage: tool.map_or(0.0, |t| t.melee_damage as f32),
         remainder: craft_remainder(short).map(str::to_string),
-        // Bedrock equip index -> Horizon slot name is owned by
-        // horizon_items::equipment (no local mapping table).
+        // Bedrock equip index -> Velors slot name is owned by
+        // velors_items::equipment (no local mapping table).
         equip_slot: crate::inventory::equip_slot(&full)
-            .and_then(horizon_items::equipment::bedrock_equip_slot_name)
+            .and_then(velors_items::equipment::bedrock_equip_slot_name)
             .map(str::to_string),
         tool_default_speed: tool
             .filter(|t| t.kind != ToolKind::Other)
@@ -7631,7 +7631,7 @@ pub fn horizon_item_definition(item_name: &str)
         can_destroy_blocks_in_creative:
             !tool.is_some_and(|t| t.kind == ToolKind::Sword),
         disable_blocking_seconds: if is_axe { 5.0 } else { 0.0 },
-        // Shield only: the canonical preset in Horizon shape
+        // Shield only: the canonical preset in Velors shape
         // (see `shield_blocks_attacks`); every other item has
         // no blocks_attacks component in Bedrock 1.21.50.
         blocks_attacks: (short == "shield")
@@ -7642,7 +7642,7 @@ pub fn horizon_item_definition(item_name: &str)
         glider: short == "elytra",
         bundle: short == "bundle" || short.ends_with("_bundle"),
         dye: dye_color_index(short).and_then(|idx| {
-            horizon_items::firework::DYE_FIREWORK_COLORS
+            velors_items::firework::DYE_FIREWORK_COLORS
                 .get(idx as usize)
                 .map(|(name, _)| (*name).to_string())
         }),
@@ -7655,26 +7655,26 @@ pub fn horizon_item_definition(item_name: &str)
 
 // ---------------------------------------------------------------------------
 // Route B item catalog (docs/CATALOG_ROUTE_B_PLAN.md phase 1):
-// one real, populated `horizon_items::items::Items` built once
+// one real, populated `velors_items::items::Items` built once
 // from Bedrock 1.21.50 data already in this repo (item table +
-// registry name/aux mapping + `horizon_item_definition`), cached
+// registry name/aux mapping + `velors_item_definition`), cached
 // in a `OnceLock` for consumers to borrow. This is a loaded
-// Bedrock catalog in Horizon's `ItemInfo` shape -- NOT
-// `Items::load`, NOT Horizon `items.json` (none ships), NOT
+// Bedrock catalog in Velors's `ItemInfo` shape -- NOT
+// `Items::load`, NOT Velors `items.json` (none ships), NOT
 // Java prototypes or vanilla Java order (`order` is Bedrock
 // item-table order). Consumers (exhaustive; see file
 // header): entities shadow level borrows it via
-// `horizon_adapter::horizon_item_catalog()`
-// (`BedrockHorizonLevel::new`, stored `&'static`,
+// `velors_adapter::velors_item_catalog()`
+// (`VelorsLevel::new`, stored `&'static`,
 // read-only), lib.rs/main.rs `warm_startup_catalogs` only
 // warm + count it, and the adapter lend/test. No server
 // eat/drink (`consumable_plan`), totem
-// (`horizon_death_protection`) or bundle consumer. The old per-pass
+// (`velors_death_protection`) or bundle consumer. The old per-pass
 // `build_items`/`item_info_for` synthesis is deleted (phase 3
 // done, docs/SUPERVISOR_ENTITIES_CATALOG.md). Bundle sites
 // still keep `Items::empty()` (clean_stack hazard), and
 // nothing here is phone-verified. Residual miss, honest:
-// catalog keys are Horizon-spelled, so a Bedrock stack name
+// catalog keys are Velors-spelled, so a Bedrock stack name
 // that renames/aux-expands (`tallgrass`, `item.frame`, bare
 // `dye`/`bed`) or is unknown misses `get` where the deleted
 // synthesis invented an entry; entities consumers then
@@ -7683,14 +7683,14 @@ pub fn horizon_item_definition(item_name: &str)
 // sync-out writes them back as Bedrock ids -- defaulted
 // metadata for those stacks, no inventory corruption.
 // `component_defaults`/`component_registry` are bound below
-// from the projected table itself (Horizon
+// from the projected table itself (Velors
 // `bind_catalog_component_defaults`/`bind_catalog_component_registry`
 // in ingredient_defaults; projected components only, not full
 // Java prototypes, and only the registries the table holds).
 // Left empty/default, no vendored
 // source: loot, predicates,
 // enchantments, songs, block/fluid/biome/structure/entity
-// tags. Instruments are seeded below from Horizon's
+// tags. Instruments are seeded below from Velors's
 // `insert_goat_horn_instruments`. `ItemInfo.block`
 // stays `None` always (a Bedrock runtime hash in a Java
 // state-id field would corrupt placement logic).
@@ -7731,7 +7731,7 @@ pub const PIGLIN_LOVED: &[&str] = &[
 /// collision_rows == rows`. `collisions` also lists aux
 /// variants that duplicated an existing entry (their row is
 /// still counted once, as aux). `bedrock_keyed` is the
-/// explicit list of rows with no Horizon id (Bedrock-only
+/// explicit list of rows with no Velors id (Bedrock-only
 /// ids plus documented aux refusals such as legacy
 /// `spawn_egg`), keyed by their Bedrock id so a Bedrock
 /// server does not treat its own items as unknown; catalog
@@ -7781,14 +7781,14 @@ impl ItemCatalogAudit {
 /// of the entities sword/axe/pickaxe/trident list.
 fn catalog_definition(
     key: &str, source_short: &str,
-) -> horizon_items::items::ItemInfo {
-    let mut def = horizon_item_definition(source_short);
+) -> velors_items::items::ItemInfo {
+    let mut def = velors_item_definition(source_short);
     def.id = std::sync::Arc::from(key);
     def.block = None;
     if let Some((_, points)) = crate::inventory::armor_info(key) {
         if points > 0 {
             def.modifiers.push(
-                horizon_items::item_data::ModifierRow {
+                velors_items::item_data::ModifierRow {
                     attribute: "minecraft:armor".into(),
                     id: format!("bedrock:{key}"),
                     amount: f64::from(points),
@@ -7799,7 +7799,7 @@ fn catalog_definition(
     }
     if def.attack_damage > 0.0 {
         def.modifiers.push(
-            horizon_items::item_data::ModifierRow {
+            velors_items::item_data::ModifierRow {
                 attribute: "minecraft:attack_damage".into(),
                 id: format!("bedrock:{key}"),
                 amount: f64::from(def.attack_damage),
@@ -7881,7 +7881,7 @@ fn catalog_item_tags(
     ])
 }
 
-/// Build the Route B catalog and its audit. Keys are Horizon
+/// Build the Route B catalog and its audit. Keys are Velors
 /// (Java-spelled) ids, because vendored consumers query those
 /// (`fox_food(catalog, "minecraft:sweet_berries")`);
 /// aux-dependent legacy ids expand per variant and the bare
@@ -7895,22 +7895,22 @@ fn catalog_item_tags(
 /// needs no pin -- Bedrock `snow` maps to `snow_block` and
 /// `snow_layer` to the layer entry `minecraft:snow`.
 pub fn build_bedrock_item_catalog_with_audit(
-) -> (horizon_items::items::Items, ItemCatalogAudit) {
+) -> (velors_items::items::Items, ItemCatalogAudit) {
     let reg = crate::registry::registry();
     let mut audit = ItemCatalogAudit {
         rows: reg.items.len(),
         ..Default::default()
     };
     let mut map: std::collections::HashMap<
-        std::sync::Arc<str>, horizon_items::items::ItemInfo,
+        std::sync::Arc<str>, velors_items::items::ItemInfo,
     > = std::collections::HashMap::new();
     let mut order: Vec<std::sync::Arc<str>> = Vec::new();
     fn insert(
         map: &mut std::collections::HashMap<
-            std::sync::Arc<str>, horizon_items::items::ItemInfo>,
+            std::sync::Arc<str>, velors_items::items::ItemInfo>,
         order: &mut Vec<std::sync::Arc<str>>,
         key: String,
-        def: horizon_items::items::ItemInfo,
+        def: velors_items::items::ItemInfo,
     ) -> bool {
         if map.contains_key(key.as_str()) {
             return false;
@@ -7927,7 +7927,7 @@ pub fn build_bedrock_item_catalog_with_audit(
         let mapped = if short == "beetroot" {
             Some("minecraft:beetroot".to_string())
         } else {
-            reg.bedrock_item_to_horizon(name)
+            reg.bedrock_item_to_velors(name)
         };
         if let Some(key) = mapped {
             let def = catalog_definition(&key, short);
@@ -7944,7 +7944,7 @@ pub fn build_bedrock_item_catalog_with_audit(
         let mut variants: Vec<String> = Vec::new();
         for aux in 0..64 {
             if let Some(key) =
-                reg.bedrock_item_aux_to_horizon(name, aux)
+                reg.bedrock_item_aux_to_velors(name, aux)
             {
                 if !variants.contains(&key) {
                     variants.push(key);
@@ -7971,7 +7971,7 @@ pub fn build_bedrock_item_catalog_with_audit(
             }
             continue;
         }
-        // No Horizon id: Bedrock-keyed entry (see audit doc).
+        // No Velors id: Bedrock-keyed entry (see audit doc).
         let key = name.clone();
         let def = catalog_definition(&key, short);
         if insert(&mut map, &mut order, key.clone(), def) {
@@ -7985,21 +7985,21 @@ pub fn build_bedrock_item_catalog_with_audit(
 
     // Block -> item names only; never state ids
     // (`ItemInfo.block` is None). The known-item filter and
-    // first-pair-wins map are Horizon's
+    // first-pair-wins map are Velors's
     // `Items::bind_block_items` (ingredient_defaults), not a
     // local duplicate.
     let block_item_pairs: Vec<(String, String)> = reg
         .block_order
         .iter()
         .filter_map(|block| {
-            let horizon_block =
-                reg.bedrock_block_to_horizon(block)?;
+            let velors_block =
+                reg.bedrock_block_to_velors(block)?;
             let item_key = if short_name(block) == "beetroot" {
                 Some("minecraft:beetroot".to_string())
             } else {
-                reg.bedrock_item_to_horizon(block)
+                reg.bedrock_item_to_velors(block)
             }?;
-            Some((horizon_block, item_key))
+            Some((velors_block, item_key))
         })
         .collect();
 
@@ -8007,32 +8007,32 @@ pub fn build_bedrock_item_catalog_with_audit(
     audit.tags = tags.len();
     audit.entries = map.len();
 
-    let mut items = horizon_items::items::Items::empty();
+    let mut items = velors_items::items::Items::empty();
     items.items = std::sync::Arc::new(map);
     items.bind_block_items(block_item_pairs);
     audit.block_items = items.block_items.len();
     items.registry_order = order.clone();
     items.order = order;
     items.set_tags(
-        horizon_items::items::TagRegistry::Item, tags);
+        velors_items::items::TagRegistry::Item, tags);
     // Vanilla `#minecraft:enchantment_power_provider` block tag:
     // bookshelf only (chiseled bookshelf does not power a table).
-    // Server `bookshelf_power` reads it through Horizon's
+    // Server `bookshelf_power` reads it through Velors's
     // `Items::default_enchant_power` (enchant.rs owner).
     items.set_tags(
-        horizon_items::items::TagRegistry::Block,
+        velors_items::items::TagRegistry::Block,
         std::collections::HashMap::from([(
             "minecraft:enchantment_power_provider".to_string(),
             vec!["minecraft:bookshelf".to_string()],
         )]),
     );
     // Built-in goat-horn instruments + regular/screaming tag
-    // order (Horizon registry slice); `Items::instrument`
+    // order (Velors registry slice); `Items::instrument`
     // resolves a horn stack against this catalog.
     items.insert_goat_horn_instruments();
     // Vanilla `minecraft:mob_visibility` prototypes (visibility
     // 0.5, head slot): wearing the matching mob head halves that
-    // species' detection range. Recorded through Horizon's own
+    // species' detection range. Recorded through Velors's own
     // component parser; `entities::nearest_player_beyond` reads
     // it via `Items::worn_visibility` (no local head table).
     for (head, species) in [
@@ -8052,9 +8052,9 @@ pub fn build_bedrock_item_catalog_with_audit(
             },
         }));
     }
-    // Ingredient default prototypes + registry, bound by Horizon
+    // Ingredient default prototypes + registry, bound by Velors
     // (ingredient_defaults) from the projected table above: no
-    // Horizon export ships for the file loaders to read, and the
+    // Velors export ships for the file loaders to read, and the
     // empty defaults/registry placeholder is deleted. Ingredient
     // component predicates / `clean_stack` read the prototypes;
     // the registry carries the item/component ids this table holds.
@@ -8068,7 +8068,7 @@ pub fn build_bedrock_item_catalog_with_audit(
 }
 
 static ITEM_CATALOG: std::sync::OnceLock<(
-    horizon_items::items::Items, ItemCatalogAudit,
+    velors_items::items::Items, ItemCatalogAudit,
 )> = std::sync::OnceLock::new();
 
 /// The shared catalog ONLY if another caller already built
@@ -8086,7 +8086,7 @@ static ITEM_CATALOG: std::sync::OnceLock<(
 /// blocking `item_catalog()` stays for startup warmup and
 /// the entities shadow level, which want the built table.
 fn item_catalog_if_built(
-) -> Option<&'static horizon_items::items::Items> {
+) -> Option<&'static velors_items::items::Items> {
     ITEM_CATALOG.get().map(|(catalog, _audit)| catalog)
 }
 
@@ -8126,7 +8126,7 @@ fn assert_not_building_item_catalog(accessor: &str) {
 /// building for the tripwire above, cleared on drop even
 /// if the build panics.
 fn build_item_catalog_once(
-) -> (horizon_items::items::Items, ItemCatalogAudit) {
+) -> (velors_items::items::Items, ItemCatalogAudit) {
     struct BuildingGuard;
     impl Drop for BuildingGuard {
         fn drop(&mut self) {
@@ -8147,7 +8147,7 @@ fn build_item_catalog_once(
 /// from inside another `OnceLock` initializer or a hot path
 /// (see `item_catalog_if_built`); re-entry from inside this
 /// catalog's own build panics instead of deadlocking.
-pub fn item_catalog() -> &'static horizon_items::items::Items {
+pub fn item_catalog() -> &'static velors_items::items::Items {
     assert_not_building_item_catalog("item_catalog()");
     &ITEM_CATALOG.get_or_init(build_item_catalog_once).0
 }
@@ -8162,10 +8162,10 @@ pub fn item_catalog_audit() -> &'static ItemCatalogAudit {
 #[cfg(all(test, feature = "core-tests"))]
 mod tests_bh_items_definition_use {
     use super::*;
-    use horizon_core::use_animation::UseAnimation;
+    use velors_core::use_animation::UseAnimation;
 
     #[test]
-    fn cooldowns_resolve_through_horizon_component() {
+    fn cooldowns_resolve_through_velors_component() {
         for (item, ticks) in [
             ("minecraft:ender_pearl", 20),
             ("chorus_fruit", 20),
@@ -8225,7 +8225,7 @@ mod tests_bh_items_definition_use {
     }
 
     #[test]
-    fn weapon_wear_and_shield_disable_through_horizon() {
+    fn weapon_wear_and_shield_disable_through_velors() {
         for item in ["minecraft:diamond_sword", "minecraft:iron_axe",
                      "minecraft:trident", "minecraft:mace"] {
             assert_eq!(weapon_hit_wear(item), Some(1), "{item}");
@@ -8249,33 +8249,33 @@ mod tests_bh_items_definition_use {
 
     #[test]
     fn consumable_definitions_projected() {
-        use horizon_items::items::ConsumeEffect;
-        // Plain food: Horizon defaults (eat sound, particles).
-        let apple = horizon_consumable("minecraft:apple").unwrap();
+        use velors_items::items::ConsumeEffect;
+        // Plain food: Velors defaults (eat sound, particles).
+        let apple = velors_consumable("minecraft:apple").unwrap();
         assert_eq!(apple.ticks(), 32);
         assert_eq!(apple.animation, UseAnimation::Eat);
         assert_eq!(apple.sound, "minecraft:entity.generic.eat");
         assert!(apple.particles && apple.effects.is_empty());
-        // Fast/slow foods keep Bedrock seconds through Horizon.
-        assert_eq!(horizon_consumable("dried_kelp").unwrap()
+        // Fast/slow foods keep Bedrock seconds through Velors.
+        assert_eq!(velors_consumable("dried_kelp").unwrap()
                        .ticks(), 16);
-        let honey = horizon_consumable("honey_bottle").unwrap();
+        let honey = velors_consumable("honey_bottle").unwrap();
         assert_eq!(honey.ticks(), 40);
         assert_eq!(honey.animation, UseAnimation::Drink);
         assert!(!honey.particles);
         assert_eq!(honey.effects, [ConsumeEffect::RemoveEffects(
             vec!["minecraft:poison".to_string()])]);
         // Milk clears all; chorus teleports +-8 (diameter 16).
-        assert_eq!(horizon_consumable("milk_bucket").unwrap()
+        assert_eq!(velors_consumable("milk_bucket").unwrap()
                        .effects,
                    [ConsumeEffect::ClearAllEffects]);
-        let chorus = horizon_consumable("chorus_fruit").unwrap();
+        let chorus = velors_consumable("chorus_fruit").unwrap();
         assert!(matches!(chorus.effects.as_slice(),
             [ConsumeEffect::TeleportRandomly(t)]
                 if t.diameter == 16.0));
         // Chance grouping: one entry per probability, specs in
         // table order (pufferfish 3-in-1, rotten flesh 80%).
-        let puffer = horizon_consumable("pufferfish").unwrap();
+        let puffer = velors_consumable("pufferfish").unwrap();
         assert_eq!(puffer.effects.len(), 1);
         let ConsumeEffect::ApplyEffects { effects, probability } =
             &puffer.effects[0] else { panic!("apply_effects") };
@@ -8286,22 +8286,22 @@ mod tests_bh_items_definition_use {
                     "minecraft:nausea"]);
         assert_eq!(effects[0].duration, 60 * 20);
         assert_eq!(effects[0].amplifier, 1);
-        let rotten = horizon_consumable("rotten_flesh").unwrap();
+        let rotten = velors_consumable("rotten_flesh").unwrap();
         let ConsumeEffect::ApplyEffects { probability, .. } =
             &rotten.effects[0] else { panic!("apply_effects") };
         assert_eq!(*probability, 0.8);
-        // Golden apple Bedrock durations survive Horizon decode.
-        let golden = horizon_consumable("golden_apple").unwrap();
+        // Golden apple Bedrock durations survive Velors decode.
+        let golden = velors_consumable("golden_apple").unwrap();
         let ConsumeEffect::ApplyEffects { effects, .. } =
             &golden.effects[0] else { panic!("apply_effects") };
         assert_eq!((effects[1].id.as_str(), effects[1].duration,
                     effects[1].amplifier),
                    ("minecraft:regeneration", 5 * 20, 1));
         // Drinkables by meta; thrown forms are not consumable.
-        let water = horizon_consumable("potion").unwrap();
+        let water = velors_consumable("potion").unwrap();
         assert_eq!(water.animation, UseAnimation::Drink);
         assert!(water.effects.is_empty());
-        let swift = horizon_consumable_meta("potion",
+        let swift = velors_consumable_meta("potion",
             potion_aux_from_kind("strong_swiftness").unwrap())
             .unwrap();
         let ConsumeEffect::ApplyEffects { effects, .. } =
@@ -8309,15 +8309,15 @@ mod tests_bh_items_definition_use {
         assert_eq!((effects[0].id.as_str(), effects[0].duration,
                     effects[0].amplifier),
                    ("minecraft:speed", 90 * 20, 1));
-        let turtle = horizon_consumable_meta("potion",
+        let turtle = velors_consumable_meta("potion",
             potion_aux_from_kind("turtle_master").unwrap())
             .unwrap();
         let ConsumeEffect::ApplyEffects { effects, .. } =
             &turtle.effects[0] else { panic!("apply_effects") };
         assert_eq!(effects.len(), 2);
         assert_eq!(effects[1].id, "minecraft:slowness");
-        assert!(horizon_consumable_meta("potion", 999).is_none());
-        let ominous = horizon_consumable_meta("ominous_bottle", 4)
+        assert!(velors_consumable_meta("potion", 999).is_none());
+        let ominous = velors_consumable_meta("ominous_bottle", 4)
             .unwrap();
         let ConsumeEffect::ApplyEffects { effects, .. } =
             &ominous.effects[0] else { panic!("apply_effects") };
@@ -8326,7 +8326,7 @@ mod tests_bh_items_definition_use {
                    ("minecraft:bad_omen", 4, 100 * 60 * 20));
         for thrown in ["splash_potion", "lingering_potion",
                        "stone", "bow", "totem_of_undying"] {
-            assert!(horizon_consumable(thrown).is_none(), "{thrown}");
+            assert!(velors_consumable(thrown).is_none(), "{thrown}");
         }
         // Suspicious stew flower effect rides the base stew.
         let stew = suspicious_stew_consumable("wither_rose");
@@ -8337,25 +8337,25 @@ mod tests_bh_items_definition_use {
         assert!(suspicious_stew_consumable("stone")
                     .effects.is_empty());
         // Totem death protection: clear, then Bedrock effects.
-        let totem = horizon_death_protection("totem_of_undying")
+        let totem = velors_death_protection("totem_of_undying")
             .unwrap();
         assert_eq!(totem[0], ConsumeEffect::ClearAllEffects);
         let ConsumeEffect::ApplyEffects { effects, .. } =
             &totem[1] else { panic!("apply_effects") };
         assert_eq!((effects[0].id.as_str(), effects[0].duration),
                    ("minecraft:regeneration", 40 * 20));
-        assert!(horizon_death_protection("apple").is_none());
+        assert!(velors_death_protection("apple").is_none());
         // Definition projection carries the projected components.
-        let def = horizon_item_definition("minecraft:potion");
+        let def = velors_item_definition("minecraft:potion");
         assert!(def.consumable.is_some() && def.food.is_none());
         assert_eq!(def.use_remainder.as_deref(),
                    Some("minecraft:glass_bottle"));
         assert!(def.components.iter()
                     .any(|c| c == "minecraft:consumable"));
-        let def = horizon_item_definition("minecraft:apple");
+        let def = velors_item_definition("minecraft:apple");
         assert_eq!(def.consumable.as_ref().map(|c| c.ticks()),
                    Some(32));
-        let def = horizon_item_definition(
+        let def = velors_item_definition(
             "minecraft:totem_of_undying");
         assert!(def.consumable.is_none());
         assert!(def.death_protection.is_some());
@@ -8371,7 +8371,7 @@ mod tests_bh_items_definition_use {
 
     #[test]
     fn definition_projection_agrees_with_tables() {
-        let pick = horizon_item_definition("minecraft:diamond_pickaxe");
+        let pick = velors_item_definition("minecraft:diamond_pickaxe");
         assert_eq!(&*pick.id, "minecraft:diamond_pickaxe");
         assert_eq!(pick.max_stack, 1);
         assert_eq!(pick.max_damage, 1561);
@@ -8381,7 +8381,7 @@ mod tests_bh_items_definition_use {
         assert!(pick.components.iter()
             .any(|c| c == "minecraft:tool"));
 
-        let sword = horizon_item_definition("minecraft:iron_sword");
+        let sword = velors_item_definition("minecraft:iron_sword");
         assert_eq!(sword.max_damage, 250);
         assert_eq!(sword.tool_damage_per_block, Some(2));
         assert_eq!(sword.weapon_damage, Some(1));
@@ -8389,32 +8389,32 @@ mod tests_bh_items_definition_use {
         assert!(!sword.can_destroy_blocks_in_creative);
         assert!(pick.can_destroy_blocks_in_creative);
 
-        let axe = horizon_item_definition("minecraft:iron_axe");
+        let axe = velors_item_definition("minecraft:iron_axe");
         assert_eq!(axe.disable_blocking_seconds, 5.0);
         assert_eq!(axe.weapon_damage, Some(1));
 
-        let pearl = horizon_item_definition("minecraft:ender_pearl");
+        let pearl = velors_item_definition("minecraft:ender_pearl");
         assert_eq!(pearl.max_stack, 16);
         assert_eq!(pearl.max_damage, 0);
         assert_eq!(pearl.use_cooldown.as_ref().map(|c| c.ticks()),
                    Some(20));
 
-        let apple = horizon_item_definition("minecraft:golden_apple");
+        let apple = velors_item_definition("minecraft:golden_apple");
         assert_eq!(apple.food, Some((4, 9.6)));
         assert!(apple.can_always_eat);
 
-        let honey = horizon_item_definition("minecraft:honey_bottle");
+        let honey = velors_item_definition("minecraft:honey_bottle");
         assert_eq!(honey.use_remainder.as_deref(),
                    Some("minecraft:glass_bottle"));
         assert_eq!(honey.crafting_remainder.as_deref(),
                    Some("minecraft:glass_bottle"));
 
-        let elytra = horizon_item_definition("minecraft:elytra");
+        let elytra = velors_item_definition("minecraft:elytra");
         assert!(elytra.glider);
         assert_eq!(elytra.max_damage, 432);
         assert_eq!(elytra.equip_slot.as_deref(), Some("chest"));
 
-        let shield = horizon_item_definition("minecraft:shield");
+        let shield = velors_item_definition("minecraft:shield");
         assert_eq!(shield.max_damage, 336);
         assert_eq!(shield.equip_slot.as_deref(), Some("offhand"));
         assert!(shield.use_cooldown.is_none());
@@ -8427,8 +8427,8 @@ mod tests_bh_items_definition_use {
         assert_eq!(blocks.disable_scale, rules.disable_scale);
         assert_eq!(blocks.reductions.len(),
                    rules.reductions.len());
-        assert_eq!(blocks.reductions[0].horizontal_angle,
-                   rules.reductions[0].horizontal_angle);
+        assert_eq!(blocks.reductions[0].velorstal_angle,
+                   rules.reductions[0].velorstal_angle);
         assert_eq!(blocks.reductions[0].types, None);
         assert_eq!((blocks.reductions[0].base,
                     blocks.reductions[0].factor),
@@ -8445,16 +8445,16 @@ mod tests_bh_items_definition_use {
         assert!(!sword.components.iter()
             .any(|c| c == "minecraft:blocks_attacks"));
 
-        let dye = horizon_item_definition("minecraft:red_dye");
+        let dye = velors_item_definition("minecraft:red_dye");
         assert_eq!(dye.dye.as_deref(), Some("red"));
-        assert!(horizon_item_definition("minecraft:bundle").bundle);
+        assert!(velors_item_definition("minecraft:bundle").bundle);
         // Material-prefix lookalikes stay undamageable.
-        assert_eq!(horizon_item_definition("minecraft:iron_ingot")
+        assert_eq!(velors_item_definition("minecraft:iron_ingot")
                        .max_damage, 0);
     }
     #[test]
     fn trial_omen_duration_and_consumable_plan() {
-        use horizon_items::items::ConsumeEffect;
+        use velors_items::items::ConsumeEffect;
         // Trial Omen: 15 min per level; Bad Omen: 100 min.
         for meta in 0..=4u32 {
             assert_eq!(ominous_bottle_effect(meta, true),
@@ -8466,14 +8466,14 @@ mod tests_bh_items_definition_use {
         // Meta clamps to level V, never past it.
         assert_eq!(ominous_bottle_effect(99, true),
                    ominous_bottle_effect(4, true));
-        let trial = horizon_consumable_for_use(
+        let trial = velors_consumable_for_use(
             "ominous_bottle", 2, true).unwrap();
         let ConsumeEffect::ApplyEffects { effects, .. } =
             &trial.effects[0] else { panic!("apply_effects") };
         assert_eq!((effects[0].id.as_str(), effects[0].amplifier,
                     effects[0].duration),
                    ("minecraft:trial_omen", 2, 45 * 60 * 20));
-        let bad = horizon_consumable_for_use(
+        let bad = velors_consumable_for_use(
             "ominous_bottle", 2, false).unwrap();
         let ConsumeEffect::ApplyEffects { effects, .. } =
             &bad.effects[0] else { panic!("apply_effects") };
@@ -8593,7 +8593,7 @@ mod tests_bh_items_definition_use {
             "milk_bucket",
         ] {
             let def = food_def(name).unwrap();
-            let consumable = horizon_consumable(name).unwrap();
+            let consumable = velors_consumable(name).unwrap();
             assert_eq!(i64::from(consumable.ticks()),
                        def.eat_ticks, "{name}");
         }
@@ -8607,7 +8607,7 @@ mod tests_bh_items_definition_use {
         // catalog directly must complete without touching
         // the `ITEM_CATALOG` OnceLock. The build reaches
         // `item_can_perform(.., "shears_dig")` via
-        // `catalog_definition` -> `horizon_item_definition`
+        // `catalog_definition` -> `velors_item_definition`
         // -> `tool_def`; when that gate eagerly passed
         // `item_catalog()`, the first catalog toucher
         // re-entered `get_or_init` from inside its own
@@ -8708,11 +8708,11 @@ mod tests_bh_items_definition_use {
             .get("minecraft:sweet_berries").unwrap();
         assert_eq!(berries.food, Some((2, 1.2)));
         // The exact call mob_passive says is blocked today.
-        assert!(horizon_gameplay::foxes::fox_food(
+        assert!(velors_gameplay::foxes::fox_food(
             catalog, "minecraft:sweet_berries"));
-        assert!(!horizon_gameplay::foxes::fox_food(
+        assert!(!velors_gameplay::foxes::fox_food(
             catalog, "minecraft:stone"));
-        assert!(!horizon_gameplay::foxes::fox_food(
+        assert!(!velors_gameplay::foxes::fox_food(
             catalog, "minecraft:does_not_exist"));
         let pearl = catalog.get("minecraft:ender_pearl").unwrap();
         assert_eq!(pearl.max_stack, 16);
@@ -8729,7 +8729,7 @@ mod tests_bh_items_definition_use {
         let totem = catalog
             .get("minecraft:totem_of_undying").unwrap();
         let death = totem.death_protection.as_ref().unwrap();
-        let horizon_items::items::ConsumeEffect::ApplyEffects {
+        let velors_items::items::ConsumeEffect::ApplyEffects {
             effects, ..
         } = &death[1] else { panic!("apply_effects") };
         assert_eq!((effects[0].id.as_str(), effects[0].duration),
@@ -8755,20 +8755,20 @@ mod tests_bh_items_definition_use {
         assert!(catalog.get("minecraft:spear").is_none());
         // Shield blocks_attacks reaches catalog readers
         // (piglin admire-finish keeps an off-hand shield):
-        // present on the entry and via Horizon's own
+        // present on the entry and via Velors's own
         // `BlocksAttacks::of_stack` over a bare stack, absent
         // for a sword.
         let shield = catalog.get("minecraft:shield").unwrap();
         assert!(shield.blocks_attacks.is_some());
-        let bare_shield = horizon_items::items::ItemStack::new(
+        let bare_shield = velors_items::items::ItemStack::new(
             "minecraft:shield", 1);
-        assert!(horizon_items::items::BlocksAttacks::of_stack(
+        assert!(velors_items::items::BlocksAttacks::of_stack(
             &bare_shield, Some(shield)).is_some());
         let sword = catalog.get("minecraft:iron_sword").unwrap();
         assert!(sword.blocks_attacks.is_none());
-        let bare_sword = horizon_items::items::ItemStack::new(
+        let bare_sword = velors_items::items::ItemStack::new(
             "minecraft:iron_sword", 1);
-        assert!(horizon_items::items::BlocksAttacks::of_stack(
+        assert!(velors_items::items::BlocksAttacks::of_stack(
             &bare_sword, Some(sword)).is_none());
         // Merged extras: villager food + armor modifier.
         assert_eq!(catalog.villager_food("minecraft:bread"),
@@ -8784,7 +8784,7 @@ mod tests_bh_items_definition_use {
         assert!(catalog.item_in_tag(
             "minecraft:villager_picks_up", "minecraft:bread"));
         assert_eq!(catalog.tag_members(
-                       horizon_items::items::TagRegistry::Item,
+                       velors_items::items::TagRegistry::Item,
                        "minecraft:planks")
                        .map(|m| m.len()),
                    Some(PLANKS_TAG_MEMBERS.len()));
@@ -8824,9 +8824,9 @@ mod tests_bh_items_definition_use {
             assert!(!is_known_potion_aux(aux), "{aux}");
             assert_eq!(potion_kind_from_aux(aux), None, "{aux}");
             assert_eq!(potion_def_from_aux(aux), None, "{aux}");
-            assert!(horizon_consumable_meta("potion", aux)
+            assert!(velors_consumable_meta("potion", aux)
                         .is_none(), "{aux}");
-            assert!(horizon_consumable_for_use("potion", aux,
+            assert!(velors_consumable_for_use("potion", aux,
                                                false).is_none(),
                     "{aux}");
             assert!(consumable_plan("minecraft:potion", aux,
@@ -8922,12 +8922,12 @@ mod tests_bh_items_definition_use {
                 "{}", audit.audit_line());
         assert!(audit.audit_line().contains("not items.json"));
         assert_eq!(catalog.tag_members(
-                       horizon_items::items::TagRegistry::Item,
+                       velors_items::items::TagRegistry::Item,
                        "minecraft:villager_picks_up")
                        .map(|m| m.len()),
                    Some(VILLAGER_PICKS_UP.len()));
         assert_eq!(catalog.tag_members(
-                       horizon_items::items::TagRegistry::Item,
+                       velors_items::items::TagRegistry::Item,
                        "minecraft:piglin_loved")
                        .map(|m| m.len()),
                    Some(PIGLIN_LOVED.len()));
@@ -9567,7 +9567,7 @@ mod tests_bh_items_audit_20261216c {
         assert_eq!(item_on_entity("minecraft:lapis_lazuli",
                                   "minecraft:sheep"),
                    ItemOnEntity::Dye);
-        assert!(horizon_items::firework::DYE_FIREWORK_COLORS
+        assert!(velors_items::firework::DYE_FIREWORK_COLORS
             .get(dye_color_index("minecraft:cocoa_beans").unwrap()
                  as usize)
             .is_some());
@@ -10414,7 +10414,7 @@ mod tests_bh_items_audit_20261216j {
                               "minecraft:dirt"));
         assert!(soil_supports("minecraft:small_dripleaf_block",
                               "minecraft:moss_block"));
-        // Sprouts/roots follow their Horizon support
+        // Sprouts/roots follow their Velors support
         // tags (cont. 17): either nylium, vegetation
         // soil or soul soil -- not soul-soil-only /
         // own-nylium-only as asserted here before.
@@ -10438,8 +10438,8 @@ mod tests_bh_items_audit_20261216k {
     use super::*;
 
     #[test]
-    fn bone_meal_horizon_kinds() {
-        // Horizon bonemeal.rs Kinds that were missing, in their
+    fn bone_meal_velors_kinds() {
+        // Velors bonemeal.rs Kinds that were missing, in their
         // Bedrock registry spellings (dirt_with_roots and
         // small_dripleaf_block resolve via canonical_short).
         for b in ["minecraft:sea_pickle", "minecraft:big_dripleaf",
@@ -10498,7 +10498,7 @@ mod tests_bh_items_audit_20261216l {
 
     #[test]
     fn bell_needs_its_mounting_face() {
-        // Horizon Bell canSurvive: floor, ceiling and wall
+        // Velors Bell canSurvive: floor, ceiling and wall
         // attachments each need the sturdy face they mount
         // on, so the bell is AttachedFace on any face --
         // not support-free as it read before, and not
@@ -10521,7 +10521,7 @@ mod tests_bh_items_audit_20261216l {
                                        face, &no_face),
                     "bell face {face}");
         }
-        // Grindstone stays support-free: Horizon
+        // Grindstone stays support-free: Velors
         // Class::Grindstone canSurvive is unconditionally
         // true, unlike the face-attached lever/button.
         assert_eq!(placement_support("minecraft:grindstone"),
@@ -10806,7 +10806,7 @@ mod tests_bh_items_audit_20261216n {
 
     #[test]
     fn fence_gate_support_free_leaf_litter_solid_below() {
-        // No Horizon canSurvive arm for fence gates:
+        // No Velors canSurvive arm for fence gates:
         // they float, bare and wood forms alike.
         for b in ["minecraft:fence_gate",
                   "minecraft:oak_fence_gate",
@@ -10851,7 +10851,7 @@ mod tests_bh_items_audit_20261216o {
 
     #[test]
     fn scaffolding_needs_sturdy_below_or_itself() {
-        // Horizon Scaffolding canSurvive: distance < 7
+        // Velors Scaffolding canSurvive: distance < 7
         // (sturdy below = 0, scaffolding below/nearby
         // within reach). It read support-free, so the
         // live server gate placed it floating.
@@ -10864,7 +10864,7 @@ mod tests_bh_items_audit_20261216o {
         air.below_solid = false;
         // Mid-air refused even with solid attached /
         // above facts: a side wall alone is not a
-        // scaffolding support in Horizon either.
+        // scaffolding support in Velors either.
         assert!(!placement_allowed(b, "minecraft:air",
                                    1, &air));
         assert!(!placement_allowed(b, "minecraft:air",
@@ -10970,7 +10970,7 @@ mod tests_bh_items_audit_20261216q {
     use super::*;
 
     #[test]
-    fn soil_rows_match_horizon_support_tags() {
+    fn soil_rows_match_velors_support_tags() {
         // Default vegetation: substrate + farmland only.
         for below in ["minecraft:dirt", "minecraft:grass_block",
                       "minecraft:podzol", "minecraft:mycelium",
@@ -11127,7 +11127,7 @@ mod tests_bh_items_audit_20261216r {
 
     #[test]
     fn carpet_needs_non_air_below_not_solid() {
-        // Horizon Carpet !is_empty_block(below),
+        // Velors Carpet !is_empty_block(below),
         // MossyCarpet bottom !is_air(below): carpet
         // over water / snow / carpet is legal, the
         // SolidBelow row refused it in production.
@@ -11169,7 +11169,7 @@ mod tests_bh_items_audit_20261216r {
                     "{below}");
         }
         // Both are solid in the registry, so the old
-        // row admitted them; wiki/Horizon refuse both.
+        // row admitted them; wiki/Velors refuse both.
         for below in ["minecraft:ice", "minecraft:farmland"] {
             assert!(!placement_allowed(b, below, 1, &facts()),
                     "{below}");
@@ -11244,7 +11244,7 @@ mod tests_bh_items_audit_20261216r {
 
     #[test]
     fn support_free_rows_stay_support_free() {
-        // No Horizon survive arm: daylight detector,
+        // No Velors survive arm: daylight detector,
         // tripwire (air form), decorated pot, sniffer
         // egg float; flower pot keeps Bedrock below.
         let mut no_solid = facts();
@@ -11445,16 +11445,16 @@ mod tests_bh_items_audit_20261218a {
                      "example:suspicious_stew"] {
             assert_eq!(food_def(item), None, "{item}");
             assert!(!can_eat(item, 0.0, 0), "{item}");
-            assert!(horizon_consumable(item).is_none(),
+            assert!(velors_consumable(item).is_none(),
                     "{item}");
             assert_eq!(consumable_plan(item, 0, false)
                            .map(|_| ()),
                        None, "{item}");
         }
         // Potion / ominous arms (aux 21 = healing).
-        assert!(horizon_consumable_meta(
+        assert!(velors_consumable_meta(
                     "example:potion", 21).is_none());
-        assert!(horizon_consumable_for_use(
+        assert!(velors_consumable_for_use(
                     "example:ominous_bottle", 0, true)
                 .is_none());
         assert_eq!(consumable_plan(
@@ -11467,7 +11467,7 @@ mod tests_bh_items_audit_20261218a {
                        Some("poppy")).map(|_| ()),
                    None);
         // Totem rescue.
-        assert!(horizon_death_protection(
+        assert!(velors_death_protection(
                     "example:totem_of_undying").is_none());
         // Canonical spellings still resolve.
         for item in ["apple", ":apple",
@@ -11477,12 +11477,12 @@ mod tests_bh_items_audit_20261218a {
         }
         assert!(can_eat("minecraft:golden_apple",
                         20.0, 0));
-        assert!(horizon_consumable_meta(
+        assert!(velors_consumable_meta(
                     "minecraft:potion", 21).is_some());
         assert!(consumable_plan_with_flower(
                     "minecraft:suspicious_stew", 0, false,
                     Some("poppy")).is_some());
-        assert!(horizon_death_protection(
+        assert!(velors_death_protection(
                     "minecraft:totem_of_undying")
                     .is_some());
     }
@@ -11637,7 +11637,7 @@ mod tests_bh_items_audit_20261218c {
 #[cfg(all(test, feature = "core-tests"))]
 mod tests_bh_items_audit_20261218d {
     use super::*;
-    use horizon_core::use_animation::UseAnimation;
+    use velors_core::use_animation::UseAnimation;
 
     #[test]
     fn foreign_namespace_grants_no_held_use_or_fire_starter_sound() {

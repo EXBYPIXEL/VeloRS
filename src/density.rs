@@ -19,10 +19,10 @@
 //!   1.21 and still need a BDS diff to confirm.
 //! - Architecture (density graph evaluated at 4x8x4 cell corners,
 //!   flat-cached per-column spline values, router-style roots) follows
-//!   the Horizon study in `HORIZON_RESEARCH.md`. The spline/cave-tree/
+//!   the Velors study in `VELORS_RESEARCH.md`. The spline/cave-tree/
 //!   cell-interpolation composition is an independent implementation
 //!   of the vanilla algorithm; the noise and aquifer primitives are
-//!   direct calls into the vendored Horizon crates (below). Horizon
+//!   direct calls into the vendored Velors crates (below). Velors
 //!   is LGPL-3.0-or-later, as is velors; see `NOTICE.md` and
 //!   `LICENSE`.
 //!
@@ -36,31 +36,31 @@
 //! and production binds it (see the latest lane notes below).
 //!
 //! BH per-file lane (density.rs): the noise-based aquifer is now a
-//! direct Horizon call, not the BH-lane6 adapted copy (deleted).
-//! `horizon_world::worldgen::aquifer::NoiseBasedAquifer` runs per
+//! direct Velors call, not the BH-lane6 adapted copy (deleted).
+//! `velors_world::worldgen::aquifer::NoiseBasedAquifer` runs per
 //! chunk column inside [`AquiferCache`], fed by
-//! `horizon_world::worldgen::aquifer::AquiferSamplers` compiled
-//! through `horizon_world::worldgen::density::DensityRegistry` +
+//! `velors_world::worldgen::aquifer::AquiferSamplers` compiled
+//! through `velors_world::worldgen::density::DensityRegistry` +
 //! `AquiferConfig` (see `build_aquifer_samplers`): the four aquifer
 //! noises keep their 1.21.50 registry parameters, encoded in the
-//! newer schema with `normalize: "legacy"` so Horizon's parity
+//! newer schema with `normalize: "legacy"` so Velors's parity
 //! amplitudes match the old local stack (test-verified), scales are
 //! the vanilla datapack values, and `exclusion` is constant 0
-//! (1.21 has no exclusion field; Horizon's is a 26.x addition).
+//! (1.21 has no exclusion field; Velors's is a 26.x addition).
 //! Bedrock adaptations, all at the boundary: sentinel
 //! `BlockStateId`s (0 = water, 1 = lava, 2 = air) instead of Java
 //! registry ids, since Bedrock fluids are runtime hashes; the
 //! `surface_level` sampler is this engine's preliminary surface
 //! level (capped at 320 instead of vanilla's `i32::MAX`, whose
-//! wrapping arithmetic would poison Horizon's skip-above-y for the
-//! whole chunk); out-of-volume queries go through Horizon's
+//! wrapping arithmetic would poison Velors's skip-above-y for the
+//! whole chunk); out-of-volume queries go through Velors's
 //! `DisabledAquifer` global-fluid path. The density engine itself
 //! (splines, blended noise, cave trees, cell interpolation) remains
 //! the independent 1.21 implementation described above; only the
-//! aquifer density roots are Horizon-compiled. Not byte-exact vs
+//! aquifer density roots are Velors-compiled. Not byte-exact vs
 //! BDS until a fresh black-box harvest diffs underground fluids.
 //!
-//! BH density lane: `base_3d_noise` is also a direct Horizon call
+//! BH density lane: `base_3d_noise` is also a direct Velors call
 //! (now `BlendedNoise::compile`, see the blended-noise section),
 //! and `ChunkDensity` evaluates noodle corners next to core corners
 //! above -0.5 instead of only positive ones, so chunk density
@@ -68,53 +68,53 @@
 //! (the aquifer barrier-pressure test consumes the magnitude).
 //!
 //! BH density lane (earlier pass): the cave noises and the jagged
-//! noise became direct Horizon `NoiseStack`s too (they have since
-//! moved into the Horizon-compiled roots below, jagged included),
+//! noise became direct Velors `NoiseStack`s too (they have since
+//! moved into the Velors-compiled roots below, jagged included),
 //! so no noise primitive in this file goes through a local
-//! wrapper any more. `AquiferCache` now also resets its Horizon
+//! wrapper any more. `AquiferCache` now also resets its Velors
 //! `SamplerContext` whenever the queried (seed, chunk) changes,
-//! per Horizon's contract that cached sampler results must not
+//! per Velors's contract that cached sampler results must not
 //! cross chunks or graphs (previously it reset only when a new
 //! chunk aquifer was inserted, so alternating between two cached
 //! chunks of different seeds could read the other graph's cached
 //! values). (Superseded below: the cave trees, splines and cell
-//! interpolation are Horizon-compiled graph nodes now.)
+//! interpolation are Velors-compiled graph nodes now.)
 //!
 //! BH density lane (earlier pass): the cave trees and the
-//! blended noise composition became Horizon-compiled. The
+//! blended noise composition became Velors-compiled. The
 //! vanilla cave trees already encoded in this file (entrances,
 //! spaghetti roughness/2d, pillars, the cheese base term and
 //! the four noodle components) are encoded as density-function
-//! JSON at the boundary and evaluated live by vendored Horizon
-//! code (`horizon_world::worldgen::density::DensityRegistry` +
-//! `horizon_core::density::graph::DensityCompiler`, the same
+//! JSON at the boundary and evaluated live by vendored Velors
+//! code (`velors_world::worldgen::density::DensityRegistry` +
+//! `velors_core::density::graph::DensityCompiler`, the same
 //! path as the aquifer roots; see `build_cave_samplers`), and
-//! `base_3d_noise` samples Horizon's own
+//! `base_3d_noise` samples Velors's own
 //! `BlendedNoise::compile` lerp sampler instead of a local
 //! alpha/lerp composition over the FbmSet stacks.
 //!
 //! BH wave2 density lane (this pass): the final composition is
-//! Horizon-compiled too, so the whole overworld stack is one
-//! Horizon density graph. The climate coordinates
+//! Velors-compiled too, so the whole overworld stack is one
+//! Velors density graph. The climate coordinates
 //! (continents/erosion/ridges with `shift_a`/`shift_b` offset,
 //! `ridges_folded`), the terrain-shaper splines (offset/factor/
 //! jaggedness, generated as spline JSON from the
 //! `terrain_splines` tables), `depth`, `sloped_cheese` (with
-//! the graph's `old_blended_noise`, seeded by Horizon from
+//! the graph's `old_blended_noise`, seeded by Velors from
 //! `fromHashOf("minecraft:terrain")` exactly as the local
 //! `BlendedNoise` is), the core-density range-choice/min/max
 //! composition over the cave roots, both slides, the
 //! `squeeze(0.64 * interpolated(core))` head, the noodle
 //! component recombination after per-component interpolation,
 //! and `initial_density_without_jaggedness` are all named
-//! Horizon roots (`velors:density/*`, plus the vanilla cave
+//! Velors roots (`velors:density/*`, plus the vanilla cave
 //! names). [`ChunkDensity`] volume-samples the final root over
-//! the chunk (Horizon's interpolated nodes evaluate the
+//! the chunk (Velors's interpolated nodes evaluate the
 //! 4x8x4 cell corners; its compiler slices the y-invariant
 //! climate/spline subtrees), and the point sampler samples the
 //! same root scalar-ly, so squeeze/slide/noodle recombination
-//! and cell interpolation are vendored Horizon code, not local
-//! composition. Horizon evaluates the graph in f32 where the
+//! and cell interpolation are vendored Velors code, not local
+//! composition. Velors evaluates the graph in f32 where the
 //! deleted local composition used f64 over f32 noise samples;
 //! the equivalence test bounds the difference at `< 2e-4`
 //! (`bh_density_final_roots_match_local_composition`, against a
@@ -124,13 +124,13 @@
 //! BH density lane (this pass): the beardifier is a graph node,
 //! not a local `+ 0.0`. `final_density` (and its direct form) is
 //! `add(minecraft:beardifier, min(squeeze(..), noodle))` as in
-//! the vanilla tree; Horizon's `WorldField::Beardifier` binding
-//! supplies the vendored `horizon_core::density::Beardifier`
+//! the vanilla tree; Velors's `WorldField::Beardifier` binding
+//! supplies the vendored `velors_core::density::Beardifier`
 //! sampler (rigid pieces + jigsaw junctions) through
 //! [`DensityEngine::chunk_with_beardifier`] /
 //! [`DensityEngine::sampler_with_beardifier`] /
 //! [`DensitySampler::set_beardifier`], and an unbound field
-//! falls back to 0.0 exactly as Horizon's world-field fallback
+//! falls back to 0.0 exactly as Velors's world-field fallback
 //! does. The per-column [`Column`] values are likewise sampled
 //! from the graph's climate/spline/jagged roots instead of a
 //! parallel local climate+spline composition, and the reference
@@ -167,7 +167,7 @@
 //! spline/`initial_density` roots compile through the returned
 //! shared compiler. The three spline call sites use
 //! `terrain_splines::spline_json` (root wrapper only,
-//! bare child splines -- the shape Horizon's decoder
+//! bare child splines -- the shape Velors's decoder
 //! requires; the former local `d_spline` duplicate was
 //! deleted, see the spline lane note below).
 //! Remaining
@@ -222,7 +222,7 @@
 //! `live48::biome::climate_sampler_for_seed` composes its
 //! own sampler with a caller depth): step 1, offline
 //! equivalence -- router `climate_sampler()` (quart
-//! positions `<< 2`, six fields in Horizon order
+//! positions `<< 2`, six fields in Velors order
 //! temperature/humidity/continentalness/erosion/depth/
 //! weirdness, quantized x10000) vs `Climate::sample` at the
 //! quart origin plus this engine's `depth` root at the
@@ -261,8 +261,8 @@
 //! the un-bearded density positive) and at `MAX_Y` when
 //! one is. (2) `AquiferCache` was keyed by seed, so two
 //! distinct same-seed engines alternating through one
-//! cache shared Horizon aquifers and a sampler context
-//! across compiled graphs, against Horizon's contract;
+//! cache shared Velors aquifers and a sampler context
+//! across compiled graphs, against Velors's contract;
 //! engines now carry a unique graph id and the cache keys
 //! on it. (3) `density_for_seed` get-then-insert could
 //! publish two engines for one seed under a race; it now
@@ -296,7 +296,7 @@
 //! graph, so the chunk fill evaluates them live -- no
 //! local spline composition remains in production
 //! (`eval_spline_f32` is a test reference); the aquifer
-//! runs Horizon's `NoiseBasedAquifer` through
+//! runs Velors's `NoiseBasedAquifer` through
 //! [`DensityEngine::aquifer_substance`], called from
 //! worldgen's terrain fill with the grid's real density
 //! (and `live48::terrain`'s aquifer adapter). Wiring
@@ -320,7 +320,7 @@
 //! BH density lane (2026-12-16, this file only, no cargo
 //! by lane rule -- candidate, not live/phone-verified):
 //! remaining-local-logic audit after `climate()` landed.
-//! Deleted toward the Horizon router/graph: (1) the second,
+//! Deleted toward the Velors router/graph: (1) the second,
 //! separately-constructed `BlendedNoise` instance (its own
 //! 40-octave stacks, seeded in parallel with the graph's
 //! `old_blended_noise` node inside `sloped_cheese`) --
@@ -328,7 +328,7 @@
 //! `velors:density/base_3d_noise`, `sloped_cheese`
 //! references that same root instead of an inline copy of
 //! the node, and [`DensityEngine::base_3d_noise`] samples
-//! it, so one Horizon blended-noise node exists per graph
+//! it, so one Velors blended-noise node exists per graph
 //! and the equivalence test now pins the production node
 //! itself against the reconstructed local stacks (same
 //! assertions/tolerance, not weakened); (2) the duplicated
@@ -357,7 +357,7 @@
 //! the router final root (the router has no final-density
 //! surface scan; its scan is the preliminary one);
 //! aquifer sentinel states/`PreliminarySurfaceSampler`/
-//! factory are the Bedrock boundary around Horizon's
+//! factory are the Bedrock boundary around Velors's
 //! aquifer (the sampler's quart-snap/none mapping mirrors
 //! the router's but caps at 320 for the aquifer contract,
 //! so it cannot delegate to the `i32::MAX` form);
@@ -367,7 +367,7 @@
 //! `AQUIFER_SEA_LEVEL` stays local until full
 //! `NoiseGeneratorSettings` is wrappable (blocker above).
 //! No production density composition remains local: every
-//! value above is a Horizon graph/router sample or an
+//! value above is a Velors graph/router sample or an
 //! adapter over one. Biome selection still does NOT use
 //! `climate()` (BDS gate below).
 //!
@@ -385,7 +385,7 @@
 //! stay) are superseded. Output on the valid vanilla
 //! tables is byte-identical to the deleted encoder (same
 //! format strings, coordinate refs and number formatting;
-//! the regression test's exact-JSON pin and Horizon
+//! the regression test's exact-JSON pin and Velors
 //! registry decode are unchanged, not weakened);
 //! `spline_json` additionally panics on an empty-points
 //! node or a child index below -1, where the local copy
@@ -432,7 +432,7 @@
 //! height path (`worldgen::Gen::final_density_at` ->
 //! [`DensitySampler::final_density`], and
 //! [`DensitySampler::surface_height`] over it) evaluated the
-//! same Horizon graph through three contexts per column:
+//! same Velors graph through three contexts per column:
 //! `column()` built a fresh cached context, the sampler's
 //! preliminary level delegated to the engine's fresh-context
 //! form, and only `final_density` used the sampler context,
@@ -465,7 +465,7 @@
 //! anyway -- each scalar probe re-evaluating the graph's
 //! five interpolated nodes' corners -- so the window only
 //! reordered the probes, it never bounded them. The volume
-//! form is the same Horizon evaluation the production
+//! form is the same Velors evaluation the production
 //! chunk grid already uses, and sampler-vs-grid height
 //! equality is pinned column for column (beardifier bound
 //! and not); the brute-force scalar equality tests are kept
@@ -488,7 +488,7 @@
 //! by lane rule -- candidate, not live/phone-verified):
 //! cache/scratch harmonization, values unchanged.
 //! (1) `AquiferCache` eviction was clear-all: inserting the
-//! 65th chunk column dropped all 64 cached Horizon
+//! 65th chunk column dropped all 64 cached Velors
 //! aquifers, so a `Gen` alternating between two regions
 //! more than 64 chunks apart (or simply generating past
 //! 64) recomputed every aquifer's surface sweep and cell
@@ -507,7 +507,7 @@
 //! [`DensityEngine::final_density`] samples the router
 //! root in a fresh cached context directly instead of
 //! building a throwaway [`DensitySampler`] (whose column
-//! cache it never used); both are the same Horizon
+//! cache it never used); both are the same Velors
 //! evaluation as before, pinned exact in tests. The
 //! remaining router gap is unchanged and not papered
 //! over: the 1.21 `vein_toggle`/`vein_ridged`/`vein_gap`
@@ -524,7 +524,7 @@
 //! "no vein tree values" gap above without changing any
 //! terrain byte: nothing consumes them yet. The 1.21
 //! `vein_toggle`/`vein_ridged`/`vein_gap` trees are now
-//! named Horizon roots (`velors:density/vein_*`) in the
+//! named Velors roots (`velors:density/vein_*`) in the
 //! same graph/compiler as the cave/final roots, transcribed
 //! from the vanilla overworld noise-router trees
 //! (cross-checked 2026-12-16 against a generated vanilla
@@ -536,7 +536,7 @@
 //! |... ore_vein_b @4 ...|)`, gap = `ore_gap @1`; noises
 //! `ore_veininess` -8/[1], `ore_vein_a`/`ore_vein_b`
 //! -7/[1], `ore_gap` -5/[1], legacy-normalized like every
-//! other registry entry here. Horizon's decoder has no
+//! other registry entry here. Velors's decoder has no
 //! `minecraft:y` coordinate node, so the y input is the
 //! gradient identity on [-61, 51] (clamped outside): at
 //! integer y -- every scalar probe and every 4x8x4
@@ -560,7 +560,7 @@
 //! by lane rule -- candidate, not live/phone-verified):
 //! check10/check11 density mentions closed: both logs'
 //! only `src/density.rs` findings were five unused
-//! `horizon_core::density::DensitySampler as _` imports
+//! `velors_core::density::DensitySampler as _` imports
 //! (the `end_density`/`end_column` E0425s in check10 are
 //! `src/dimensions.rs`, not this file). Those five are
 //! deleted -- every receiver there is `Arc<dyn
@@ -628,9 +628,9 @@
 //! context every consuming spline (offset, factor,
 //! jaggedness, via ridges_folded) re-evaluated the same
 //! shifted climate noises at the same position. They now
-//! carry Horizon's `cache` node, shared between the
+//! carry Velors's `cache` node, shared between the
 //! router fields and the spline-coordinate references to
-//! the same roots. Stated plainly: Horizon's cache keys
+//! the same roots. Stated plainly: Velors's cache keys
 //! the full position/volume, not (x, z) alone as
 //! vanilla's flat cache does, so this is the harmonized
 //! position, not a verbatim flat cache -- scalar probes
@@ -657,8 +657,8 @@
 //! splines, plus the column root), and `jagged_term`
 //! (the 16-octave y-invariant jagged noise, sampled by
 //! both `sloped_cheese` and the column root). They now
-//! carry Horizon's `cache` node like the climate/
-//! spline/noodle roots already did; Horizon's cache keys
+//! carry Velors's `cache` node like the climate/
+//! spline/noodle roots already did; Velors's cache keys
 //! the full position/volume, so this shares exact
 //! positions only and changes no value. The engine point
 //! paths also stop defeating those nodes:
@@ -688,7 +688,7 @@
 //! `climate_ctx` path) evaluated the offset noise ten
 //! times; the shifts are now the named cached roots
 //! `velors:density/shift_a` / `velors:density/shift_b`
-//! (the exact former inline trees under Horizon's
+//! (the exact former inline trees under Velors's
 //! `cache` node) and `d_climate` references them, so one
 //! cached context evaluates each shift once per
 //! position. (2) `caves/entrances` inlined the
@@ -725,7 +725,7 @@
 //! y input was rebuilt inside each of the three banded
 //! vein trees. Both are now the named cached roots
 //! `velors:density/noodle_y` / `velors:density/vein_y`
-//! (the exact former inline trees under Horizon's
+//! (the exact former inline trees under Velors's
 //! `cache` node) and every consumer references them, so
 //! one cached context evaluates each gate once per
 //! position instead of once per component. No tree
@@ -753,7 +753,7 @@
 //! `initial_density` (inside the router
 //! `chunk_surface_level` root, plus
 //! [`DensityEngine::initial_density_without_jaggedness`]).
-//! They now carry Horizon's `cache` node like the other
+//! They now carry Velors's `cache` node like the other
 //! multi-reference roots, so one cached context evaluates
 //! each once per position/volume instead of once per
 //! consumer; all four are pure (no beardifier node --
@@ -785,7 +785,7 @@
 //! consumer probes the same position repeatedly in one
 //! context (toggle for sign and richness, ridged/gap
 //! gates), and the engine point forms sample them
-//! standalone. They now carry Horizon's `cache` node
+//! standalone. They now carry Velors's `cache` node
 //! like the other pure roots, so one cached context
 //! evaluates each once per position/volume instead of
 //! once per probe; all three are pure (no beardifier
@@ -808,11 +808,11 @@
 //! BH density lane (2026-12-16, this file only, no cargo
 //! by lane rule -- candidate, not live/phone-verified):
 //! aquifer-root cache harmonization, values unchanged.
-//! The four Horizon-compiled aquifer noise roots
+//! The four Velors-compiled aquifer noise roots
 //! (barrier / fluid_level_floodedness /
 //! fluid_level_spread / lava) were the last pure roots
-//! in this file without Horizon's `cache` node, although
-//! Horizon's aquifer samples them through
+//! in this file without Velors's `cache` node, although
+//! Velors's aquifer samples them through
 //! `AquiferCache`'s shared cached context (reset on
 //! every chunk/graph switch, so no cell crosses chunks
 //! or graphs). They now carry `cache` like every other
@@ -847,7 +847,7 @@
 //! now the named cached roots
 //! `velors:density/slide_bottom` /
 //! `velors:density/slide_top` (the exact former inline
-//! trees under Horizon's `cache` node) and `d_slide`
+//! trees under Velors's `cache` node) and `d_slide`
 //! references them, so one cached context evaluates
 //! each once per position. No slide endpoint, band
 //! edge or threshold changed -- only node sharing --
@@ -874,7 +874,7 @@
 //! They are now the named cached roots
 //! `velors:density/noodle_{gate,thickness,ridge_a,
 //! ridge_b}_gated` (the exact former inline trees under
-//! Horizon's `cache` node) and both recombinations
+//! Velors's `cache` node) and both recombinations
 //! reference them, the interpolated form still
 //! interpolating the same gated tree at cell corners.
 //! All four are pure (no beardifier node), so no
@@ -907,7 +907,7 @@
 //! direct form. Those exact former inline heads are
 //! now the named cached roots
 //! `velors:density/final_head` /
-//! `velors:density/final_head_direct` (under Horizon's
+//! `velors:density/final_head_direct` (under Velors's
 //! `cache` node) and each final root is just
 //! `add(beardifier, final_head[_direct])`, so the
 //! beardifier add stays outside and uncached while a
@@ -946,7 +946,7 @@
 //! probed. They are now the named cached roots
 //! `velors:density/cheese` / `velors:density/carved` /
 //! `velors:density/pillars_gated` (the exact former
-//! inline trees under Horizon's `cache` node) and
+//! inline trees under Velors's `cache` node) and
 //! `core` references them. `noodle_direct`, the last
 //! uncached pure root (single reference inside the
 //! cached `final_head_direct`), now also carries
@@ -977,7 +977,7 @@
 //! by lane rule -- candidate, not live/phone-verified):
 //! core-choice cache harmonization, values unchanged.
 //! Audit of what remains uncached in this graph: every
-//! named root now carries Horizon's `cache` node except
+//! named root now carries Velors's `cache` node except
 //! the two beardifier-carrying final roots, and in the
 //! aquifer graph the constant `exclusion` and the
 //! surface adapter (a bound sampler, sampled in a fresh
@@ -1002,7 +1002,7 @@
 //! a `core` cache miss even at a position already
 //! probed. It is now the named cached root
 //! `velors:density/core_choice` (the exact former
-//! inline tree under Horizon's `cache` node) and `core`
+//! inline tree under Velors's `cache` node) and `core`
 //! is just the slide over a reference to it; stated
 //! plainly, its inputs were already cached roots, so
 //! this is consistency of the same kind as
@@ -1058,7 +1058,7 @@
 //! `velors:density/entrances_spaghetti_3d_1` /
 //! `velors:density/entrances_spaghetti_3d_2` (the exact
 //! former inline `abs(interval(..))` trees under
-//! Horizon's `cache` node) and `entrances` takes the
+//! Velors's `cache` node) and `entrances` takes the
 //! `max` of references to them; stated plainly, their
 //! rarity input was already a cached root, so this is
 //! consistency of the same kind as `core_choice` above,
@@ -1099,7 +1099,7 @@
 //! position already probed. They are now the named
 //! cached roots `velors:density/spaghetti_2d_ridge` /
 //! `velors:density/spaghetti_2d_band` (the exact former
-//! inline trees under Horizon's `cache` node) and
+//! inline trees under Velors's `cache` node) and
 //! `spaghetti_2d` is the clamp of the `max` of
 //! references to them; stated plainly, their thickness
 //! input was already a cached root, so this is
@@ -1142,7 +1142,7 @@
 //! are now the named cached roots
 //! `velors:density/entrances_gradient` /
 //! `velors:density/entrances_spaghetti` (the exact
-//! former inline trees under Horizon's `cache` node)
+//! former inline trees under Velors's `cache` node)
 //! and `entrances` is the `min` of references to them;
 //! stated plainly, their rarity/roughness inputs were
 //! already cached roots, so this is consistency of the
@@ -1186,7 +1186,7 @@
 //! `velors:density/pillars_factor` /
 //! `pillars_thickness_factor` / `cheese_base_layer` /
 //! `cheese_base_cheese` (the exact former inline trees
-//! under Horizon's `cache` node) and `pillars` is the
+//! under Velors's `cache` node) and `pillars` is the
 //! `mul` of references to its pair, `cheese_base` the
 //! `add` of references to its pair; stated plainly,
 //! these are consistency of the same kind as the
@@ -1231,7 +1231,7 @@
 //! cached roots `velors:density/roughness_modulator_factor`
 //! / `roughness_abs_factor` / `cheese_sloped_term` /
 //! `carved_cheese_entrances` / `carved_spaghetti`
-//! (the exact former inline trees under Horizon's
+//! (the exact former inline trees under Velors's
 //! `cache` node) and each parent is the `mul`/`add`/
 //! `min` of references to its pair; stated plainly,
 //! these are consistency of the same kind as the
@@ -1277,7 +1277,7 @@
 //! `velors:density/sloped_cheese_term` /
 //! `initial_density_term` / `core_choice_surface` /
 //! `core_choice_underground` (the exact former inline
-//! trees under Horizon's `cache` node) and each parent
+//! trees under Velors's `cache` node) and each parent
 //! is the `add`/slide/range-choice of references to
 //! them; stated plainly, these are consistency of the
 //! same kind as the roughness/cheese/carved branches
@@ -1326,7 +1326,7 @@
 //! biome selection still samples
 //! `vanilla_noise::Climate` (BDS-gated, plan above --
 //! not switched here), and the ore-vein splice
-//! (`features::horizon_large_ore_vein_rules` over
+//! (`features::velors_large_ore_vein_rules` over
 //! [`DensityEngine::vein_samplers`] into the
 //! material_stage walk rule) is a worldgen-lane
 //! caller outside this file; vein roots stay dark
@@ -1364,7 +1364,7 @@
 //! verified): aquifer/global duplicate audit, values
 //! unchanged. (1) The `DisabledAquifer` global-fluid
 //! decision was spelled twice in `aquifer_substance`
-//! (out-of-volume and Horizon-error fallback); both now
+//! (out-of-volume and Velors-error fallback); both now
 //! call the one `disabled_aquifer_result` owner (same
 //! picker, sentinel states, density gate and
 //! `should_schedule_fluid_update`), pinned by full
@@ -1541,13 +1541,13 @@ use crate::terrain_splines::*;
 #[cfg(all(test, feature = "core-tests"))]
 use crate::vanilla_noise::{Splitter, Xoroshiro};
 
-/// Horizon's beardifier sampler and its piece/junction inputs,
+/// Velors's beardifier sampler and its piece/junction inputs,
 /// re-exported so the worldgen/structures lanes can build one
 /// for [`DensityEngine::chunk_with_beardifier`] without naming
 /// the vendored crate. `affected` must cover the pieces grown
-/// by the beard radius (12), as in Horizon's
+/// by the beard radius (12), as in Velors's
 /// `Beardifier::forStructuresInChunk`.
-pub use horizon_core::density::{
+pub use velors_core::density::{
     Beardifier, JigsawJunction, RigidPiece, StructureBounds, TerrainAdjustment,
 };
 #[cfg(all(test, feature = "core-tests"))]
@@ -1555,7 +1555,7 @@ use crate::vanilla_noise::NormalNoise;
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
-/// Column geometry from Horizon's validated noise settings via
+/// Column geometry from Velors's validated noise settings via
 /// `live48::settings` (min_y -64, height 384, top block 319);
 /// names kept for existing callers.
 pub const MIN_Y: i32 = OVERWORLD.min_y();
@@ -1567,7 +1567,7 @@ pub const CELL_Y: i32 = 8;
 // ------------------------------------------------------------ helpers
 
 // Reference formulas for the equivalence tests only; the live
-// composition is the Horizon graph (see header). No production
+// composition is the Velors graph (see header). No production
 // caller used the former `pub squeeze`/`pub slide`.
 #[cfg(all(test, feature = "core-tests"))]
 #[inline]
@@ -1589,7 +1589,7 @@ fn half_negative(v: f64) -> f64 {
 }
 
 /// Vanilla `squeeze`, reference formula for tests; the live
-/// final-density head is the Horizon graph's `squeeze` node.
+/// final-density head is the Velors graph's `squeeze` node.
 #[cfg(all(test, feature = "core-tests"))]
 #[inline]
 fn squeeze(v: f64) -> f64 {
@@ -1612,7 +1612,7 @@ fn gradient_y(y: i32, from_y: i32, to_y: i32, from_value: f64, to_value: f64) ->
 /// Bottom/top density slides: toward 0.1171875 over y -64..-40,
 /// toward -0.078125 over y 240..256. Reference formula for
 /// tests; the live slides are `lerp`/`gradient` nodes in the
-/// Horizon graph (see `d_slide`).
+/// Velors graph (see `d_slide`).
 #[cfg(all(test, feature = "core-tests"))]
 #[inline]
 fn slide(y: i32, core: f64) -> f64 {
@@ -1642,9 +1642,9 @@ use crate::terrain_splines::eval_spline_f32;
 // ------------------------------------------- old blended noise
 //
 // No local instance: `base_3d_noise` is the named graph root
-// `velors:density/base_3d_noise` (Horizon `old_blended_noise`
+// `velors:density/base_3d_noise` (Velors `old_blended_noise`
 // node, overworld parameters xz 0.25 / y 0.125 / factors
-// 80/160 / smear 8, seeded by Horizon from
+// 80/160 / smear 8, seeded by Velors from
 // `fromHashOf("minecraft:terrain")`), and `sloped_cheese`
 // references that same root. The separately-constructed
 // `BlendedNoise` wrapper that duplicated those 40 octaves
@@ -1692,77 +1692,77 @@ pub struct Column {
 
 // ---------------------------------------------------- cave noises
 
-/// Horizon-compiled overworld density roots (see header and
-/// `build_cave_samplers`): each field is a vendored Horizon
+/// Velors-compiled overworld density roots (see header and
+/// `build_cave_samplers`): each field is a vendored Velors
 /// sampler evaluating one vanilla density tree live, from the
 /// cave subtrees up to the composed `final_density`.
 struct CaveSamplers {
     /// live48 router over this graph: temperature/vegetation/
     /// continents/erosion/depth/ridges/chunk_surface_level/
-    /// final_density compiled by Horizon's `NoiseRouter`.
+    /// final_density compiled by Velors's `NoiseRouter`.
     /// Those eight are read through `router.sampler(..)` only;
     /// no parallel cloned fields (wave5 duplicate deletion).
     router: BedrockRouter,
-    spaghetti_roughness: Arc<dyn horizon_core::density::DensitySampler>,
-    cave_entrances: Arc<dyn horizon_core::density::DensitySampler>,
-    spaghetti_2d: Arc<dyn horizon_core::density::DensitySampler>,
-    cave_pillars: Arc<dyn horizon_core::density::DensitySampler>,
+    spaghetti_roughness: Arc<dyn velors_core::density::DensitySampler>,
+    cave_entrances: Arc<dyn velors_core::density::DensitySampler>,
+    spaghetti_2d: Arc<dyn velors_core::density::DensitySampler>,
+    cave_pillars: Arc<dyn velors_core::density::DensitySampler>,
     /// `4 * cave_layer^2 + clamp(cave_cheese + 0.27)`; the
     /// sloped-dependent third cheese term stays in
     /// `core_density`, since it is not a function of position
     /// alone.
     #[allow(dead_code)]
-    cheese_base: Arc<dyn horizon_core::density::DensitySampler>,
+    cheese_base: Arc<dyn velors_core::density::DensitySampler>,
     #[allow(dead_code)]
-    noodle_gate: Arc<dyn horizon_core::density::DensitySampler>,
+    noodle_gate: Arc<dyn velors_core::density::DensitySampler>,
     #[allow(dead_code)]
-    noodle_thickness: Arc<dyn horizon_core::density::DensitySampler>,
+    noodle_thickness: Arc<dyn velors_core::density::DensitySampler>,
     #[allow(dead_code)]
-    noodle_ridge_a: Arc<dyn horizon_core::density::DensitySampler>,
+    noodle_ridge_a: Arc<dyn velors_core::density::DensitySampler>,
     #[allow(dead_code)]
-    noodle_ridge_b: Arc<dyn horizon_core::density::DensitySampler>,
+    noodle_ridge_b: Arc<dyn velors_core::density::DensitySampler>,
     /// `base_3d_noise`: the graph `old_blended_noise` root,
     /// shared with `sloped_cheese` by reference (one node).
-    base_3d_noise: Arc<dyn horizon_core::density::DensitySampler>,
+    base_3d_noise: Arc<dyn velors_core::density::DensitySampler>,
     /// `sloped_cheese`: quarter-negative depth/factor term plus
     /// the graph `old_blended_noise`.
-    sloped_cheese: Arc<dyn horizon_core::density::DensitySampler>,
+    sloped_cheese: Arc<dyn velors_core::density::DensitySampler>,
     /// Slid core inside `final_density` (range-choice over
     /// sloped cheese and the cave roots, then the slide).
-    core: Arc<dyn horizon_core::density::DensitySampler>,
+    core: Arc<dyn velors_core::density::DensitySampler>,
     /// `caves/noodle` with each component interpolated
     /// separately, then recombined, in the graph.
-    noodle: Arc<dyn horizon_core::density::DensitySampler>,
+    noodle: Arc<dyn velors_core::density::DensitySampler>,
     // `final_density` is the router field of the same name:
     // `add(beardifier, min(squeeze(0.64 * interpolated(core)),
     // noodle))`, beardifier bound per chunk/sampler context.
     /// `final_density` without any interpolation (diagnostic).
-    final_density_direct: Arc<dyn horizon_core::density::DensitySampler>,
+    final_density_direct: Arc<dyn velors_core::density::DensitySampler>,
     /// Caves-off final root: slid `sloped_cheese` alone
     /// (no entrances cap, carved/pillars choice or noodle),
     /// squeeze/beardifier head as `final_density`. The
     /// `options.caves = false` terrain authority; deleting
     /// it would resurrect the local heightfield seed.
-    final_density_caves_off: Arc<dyn horizon_core::density::DensitySampler>,
+    final_density_caves_off: Arc<dyn velors_core::density::DensitySampler>,
     /// Router slot `initial_density_without_jaggedness`
     /// (slide included), for the preliminary-surface scan.
-    initial_density: Arc<dyn horizon_core::density::DensitySampler>,
+    initial_density: Arc<dyn velors_core::density::DensitySampler>,
     /// Per-column spline/jagged roots backing [`Column`]
     /// (continents/erosion/ridges are router fields), so
     /// column values cannot drift from the graph the terrain
     /// fill samples.
-    ridges_folded: Arc<dyn horizon_core::density::DensitySampler>,
+    ridges_folded: Arc<dyn velors_core::density::DensitySampler>,
     /// 1.21 ore-vein router roots, dark (see header):
     /// compiled in this graph, consumed by nobody yet; the
     /// material-rule lane takes them via
     /// [`DensityEngine::vein_samplers`].
-    vein_toggle: Arc<dyn horizon_core::density::DensitySampler>,
-    vein_ridged: Arc<dyn horizon_core::density::DensitySampler>,
-    vein_gap: Arc<dyn horizon_core::density::DensitySampler>,
-    offset: Arc<dyn horizon_core::density::DensitySampler>,
-    factor: Arc<dyn horizon_core::density::DensitySampler>,
-    jaggedness: Arc<dyn horizon_core::density::DensitySampler>,
-    jagged_term: Arc<dyn horizon_core::density::DensitySampler>,
+    vein_toggle: Arc<dyn velors_core::density::DensitySampler>,
+    vein_ridged: Arc<dyn velors_core::density::DensitySampler>,
+    vein_gap: Arc<dyn velors_core::density::DensitySampler>,
+    offset: Arc<dyn velors_core::density::DensitySampler>,
+    factor: Arc<dyn velors_core::density::DensitySampler>,
+    jaggedness: Arc<dyn velors_core::density::DensitySampler>,
+    jagged_term: Arc<dyn velors_core::density::DensitySampler>,
 }
 
 /// Compiled 1.21 ore-vein roots handed to the material
@@ -1770,18 +1770,18 @@ struct CaveSamplers {
 /// them only in a context belonging to the engine graph
 /// they came from, like every root in this file.
 pub struct OreVeinSamplers {
-    pub toggle: Arc<dyn horizon_core::density::DensitySampler>,
-    pub ridged: Arc<dyn horizon_core::density::DensitySampler>,
-    pub gap: Arc<dyn horizon_core::density::DensitySampler>,
+    pub toggle: Arc<dyn velors_core::density::DensitySampler>,
+    pub ridged: Arc<dyn velors_core::density::DensitySampler>,
+    pub gap: Arc<dyn velors_core::density::DensitySampler>,
 }
 
-/// Sampler context for the overworld graph with Horizon's
+/// Sampler context for the overworld graph with Velors's
 /// world fields bound (cached, so the graph's `cache` nodes
 /// engage): the blending fields always come from
-/// `horizon_world::worldgen::blending::bedrock_world_fields`
+/// `velors_world::worldgen::blending::bedrock_world_fields`
 /// (the empty blender -- Bedrock storage holds no old chunks
 /// to blend with; see that module), and the beardifier field
-/// when `beardifier` is given (`None` leaves Horizon's 0.0
+/// when `beardifier` is given (`None` leaves Velors's 0.0
 /// fallback for that field alone). Binding at context
 /// creation is what keeps the graph's cached depth/core/head
 /// cells honest: they contain the blend fields, and
@@ -1789,23 +1789,23 @@ pub struct OreVeinSamplers {
 /// attached, so no cell can leak across blenders.
 fn beardifier_context(
     beardifier: Option<&Arc<Beardifier>>,
-) -> horizon_core::density::SamplerContext {
-    let fields = horizon_world::worldgen::blending::bedrock_world_fields();
+) -> velors_core::density::SamplerContext {
+    let fields = velors_world::worldgen::blending::bedrock_world_fields();
     let fields = match beardifier {
         Some(beardifier) => {
-            let sampler: Arc<dyn horizon_core::density::DensitySampler> =
+            let sampler: Arc<dyn velors_core::density::DensitySampler> =
                 beardifier.clone();
             fields.with_field(
-                horizon_core::density::WorldField::Beardifier,
+                velors_core::density::WorldField::Beardifier,
                 sampler,
             )
         }
         None => fields,
     };
-    horizon_core::density::SamplerContext::cached().with_world_fields(fields)
+    velors_core::density::SamplerContext::cached().with_world_fields(fields)
 }
 
-/// Sample one Horizon-compiled density root, widened to f64.
+/// Sample one Velors-compiled density root, widened to f64.
 /// A fresh cached context per sample: the graph's `cache`
 /// nodes engage within this one evaluation (shared
 /// subtrees -- climate/spline coordinates and their
@@ -1816,14 +1816,14 @@ fn beardifier_context(
 /// or chunks (the aquifer context, whose cache ids belong
 /// to another compiler, must never sample these roots).
 fn sample_root(
-    root: &Arc<dyn horizon_core::density::DensitySampler>,
+    root: &Arc<dyn velors_core::density::DensitySampler>,
     x: i32,
     y: i32,
     z: i32,
 ) -> f64 {
     sample_root_ctx(
         root,
-        &mut horizon_core::density::SamplerContext::cached(),
+        &mut velors_core::density::SamplerContext::cached(),
         x,
         y,
         z,
@@ -1833,8 +1833,8 @@ fn sample_root(
 /// [`sample_root`] in a caller-owned context. The context must
 /// belong to this graph alone (see [`DensitySampler`]).
 fn sample_root_ctx(
-    root: &Arc<dyn horizon_core::density::DensitySampler>,
-    context: &mut horizon_core::density::SamplerContext,
+    root: &Arc<dyn velors_core::density::DensitySampler>,
+    context: &mut velors_core::density::SamplerContext,
     x: i32,
     y: i32,
     z: i32,
@@ -1845,34 +1845,34 @@ fn sample_root_ctx(
     )
 }
 
-/// Direct Horizon call (tests): vanilla `NormalNoise` for registry noise
-/// `minecraft:{name}` -- Horizon's parity construction seeded from
+/// Direct Velors call (tests): vanilla `NormalNoise` for registry noise
+/// `minecraft:{name}` -- Velors's parity construction seeded from
 /// `fromHashOf("minecraft:{name}")`, exactly the stream the
 /// `vanilla_noise::NormalNoise` wrapper consumed (bit-identical
 /// samples, test-verified in
 /// `bh_density_cave_roots_match_local_trees`).
 #[cfg(all(test, feature = "core-tests"))]
-fn horizon_normal_noise(
+fn velors_normal_noise(
     splitter: &Splitter,
     name: &str,
     first_octave: i32,
     amps: &[f64],
-) -> horizon_core::noise::NoiseStack {
-    use horizon_core::random::PositionalRandom as _;
-    horizon_core::noise::NormalNoise::create_parity(first_octave, amps)
+) -> velors_core::noise::NoiseStack {
+    use velors_core::random::PositionalRandom as _;
+    velors_core::noise::NormalNoise::create_parity(first_octave, amps)
         .and_then(|params| {
-            params.create(&mut splitter.horizon().from_hash_of(&format!("minecraft:{name}")))
+            params.create(&mut splitter.velors().from_hash_of(&format!("minecraft:{name}")))
         })
         .expect("valid NormalNoise amplitudes")
 }
 
-/// Sample a direct Horizon noise stack, widened to f64 as the
+/// Sample a direct Velors noise stack, widened to f64 as the
 /// wrapper's `get` did. Test-only since the jagged term moved
 /// into the graph.
 #[cfg(all(test, feature = "core-tests"))]
 #[inline]
-fn nz(noise: &horizon_core::noise::NoiseStack, x: f64, y: f64, z: f64) -> f64 {
-    use horizon_core::noise::Noise as _;
+fn nz(noise: &velors_core::noise::NoiseStack, x: f64, y: f64, z: f64) -> f64 {
+    use velors_core::noise::Noise as _;
     f64::from(noise.get3(x, y, z))
 }
 
@@ -1887,7 +1887,7 @@ fn normal_noise(splitter: &Splitter, name: &str, first_octave: i32, amps: &[f64]
 }
 
 /// Legacy-normalized noise-registry JSON for one vanilla noise
-/// (firstOctave/amplitudes), in Horizon's newer schema; shared
+/// (firstOctave/amplitudes), in Velors's newer schema; shared
 /// by the cave and aquifer registries below.
 fn legacy_noise_json(base_octave: i32, modifiers: &str) -> String {
     format!(
@@ -1899,7 +1899,7 @@ fn legacy_noise_json(base_octave: i32, modifiers: &str) -> String {
 
 // Density-function JSON encoders: boundary data only. Every
 // tree built with these is decoded and evaluated by vendored
-// Horizon code (`DensityRegistry` + `DensityCompiler`).
+// Velors code (`DensityRegistry` + `DensityCompiler`).
 fn d_noise(name: &str, xz_scale: f64, y_scale: f64) -> String {
     format!(
         "{{\"type\":\"noise\",\"noise\":\"minecraft:{name}\",\
@@ -2018,18 +2018,18 @@ fn d_climate(name: &str) -> String {
     )
 }
 /// Compile the vanilla overworld density trees through direct
-/// `horizon_world`/`horizon_core` calls, exactly like the
+/// `velors_world`/`velors_core` calls, exactly like the
 /// aquifer roots in `build_aquifer_samplers`: the noise
 /// registry keeps the 1.21.50 parameters with
 /// `normalize: "legacy"`, and the trees are the datapack
 /// values this file previously evaluated locally (see header
 /// for provenance and the f32 caveat). Named entries let
-/// Horizon's graph share subtrees between roots (roughness,
+/// Velors's graph share subtrees between roots (roughness,
 /// the spaghetti-2d thickness modulator, climate coordinates,
 /// offset/factor, sloped cheese, entrances); `cache` nodes on
 /// the shared entries sit at vanilla's flat-cache positions
 /// (the five climate coordinates and offset/factor/
-/// jaggedness included; Horizon's cache keys the full
+/// jaggedness included; Velors's cache keys the full
 /// position/volume, not (x, z) alone -- see the registry
 /// comment and header) and on the other multi-reference
 /// roots (spaghetti-2d thickness modulator, pillars,
@@ -2420,7 +2420,7 @@ fn build_cave_samplers(seed: i64) -> CaveSamplers {
         ),
     ));
     // base_3d_noise: the graph old_blended_noise node, seeded
-    // by Horizon from fromHashOf("minecraft:terrain"). Named
+    // by Velors from fromHashOf("minecraft:terrain"). Named
     // root so sloped_cheese and DensityEngine::base_3d_noise
     // share the one node (no parallel local instance).
     let base_3d_noise = "{\"type\":\"old_blended_noise\",\"xz_scale\":0.25,\
@@ -2660,7 +2660,7 @@ fn build_cave_samplers(seed: i64) -> CaveSamplers {
     // final_density head, vanilla tree: add(beardifier,
     // blend_density(min(squeeze(0.64 * interpolated(core)),
     // noodle))); the direct form drops interpolation. The
-    // beardifier and blend_density nodes are Horizon's world
+    // beardifier and blend_density nodes are Velors's world
     // fields (see `beardifier_context`; the empty Bedrock
     // blender makes blend_density the identity). The
     // pure head under each `add` is registered below as the
@@ -2726,7 +2726,7 @@ fn build_cave_samplers(seed: i64) -> CaveSamplers {
         blend_density("velors:density/final_head_caves_off"),
     );
     // Ore-vein router trees (1.21 vanilla, dark -- see
-    // header). Horizon's decoder has no `minecraft:y`
+    // header). Velors's decoder has no `minecraft:y`
     // coordinate node; the gradient identity on [-61, 51]
     // (clamped outside) has exactly `y in [-60, 51)`
     // range-choice membership at integer y, which covers
@@ -2960,12 +2960,12 @@ fn build_cave_samplers(seed: i64) -> CaveSamplers {
         // The five climate coordinates carry vanilla's
         // `flat_cache` positions (temperature/vegetation/
         // continents/erosion/ridges in the 1.21 router), like
-        // offset/factor/jaggedness below: Horizon's single
+        // offset/factor/jaggedness below: Velors's single
         // `cache` node is the harmonized form, shared between
         // the router fields and the spline coordinates that
         // reference the same roots, so one cached context
         // evaluates each shifted noise once per position
-        // instead of once per consuming spline. Horizon's
+        // instead of once per consuming spline. Velors's
         // cache keys the full position/volume, not just
         // (x, z) as vanilla's flat cache does, so scalar
         // probes at a new y still miss -- values are exact
@@ -3188,7 +3188,7 @@ fn build_cave_samplers(seed: i64) -> CaveSamplers {
         ),
         ("velors:density/vein_gap".to_string(), d_cache(vein_gap)),
     ]);
-    let registry = horizon_world::worldgen::density::DensityRegistry::from_json(
+    let registry = velors_world::worldgen::density::DensityRegistry::from_json(
         &noises,
         &densities,
     )
@@ -3282,23 +3282,23 @@ fn build_cave_samplers(seed: i64) -> CaveSamplers {
 // --------------------------------------------------------- engine
 
 /// Counts from one BDS climate harvest: canonical type in
-/// `horizon_core::density` (single owner; the former local
+/// `velors_core::density` (single owner; the former local
 /// duplicate here was deleted 2026-12-19). Only counts from
 /// a real BDS harvest can satisfy `ready`; the default is
 /// the honest current state (nothing harvested).
-pub use horizon_core::density::ClimateFlipEvidence;
+pub use velors_core::density::ClimateFlipEvidence;
 
 pub struct DensityEngine {
     seed: i64,
     /// Unique per constructed engine (not per seed): two
     /// same-seed engines hold distinct compiled graphs, and
-    /// Horizon's cached sampler results must not cross
+    /// Velors's cached sampler results must not cross
     /// graphs, so `AquiferCache` keys on this, not the seed.
     graph_id: u64,
     caves: CaveSamplers,
-    /// Horizon-compiled aquifer density roots (direct
-    /// `horizon_world` density/aquifer calls; see header).
-    aquifer_samplers: horizon_world::worldgen::aquifer::AquiferSamplers,
+    /// Velors-compiled aquifer density roots (direct
+    /// `velors_world` density/aquifer calls; see header).
+    aquifer_samplers: velors_world::worldgen::aquifer::AquiferSamplers,
 }
 
 impl DensityEngine {
@@ -3329,7 +3329,7 @@ impl DensityEngine {
     }
 
     /// The live48 router compiled over this engine's graph
-    /// (all eight Horizon router fields; see header for the
+    /// (all eight Velors router fields; see header for the
     /// BDS-gated climate switch not taken yet).
     pub fn router(&self) -> &BedrockRouter {
         &self.caves.router
@@ -3351,7 +3351,7 @@ impl DensityEngine {
     /// alone never makes biome selection vanilla-exact.
     pub fn climate(&self, x: i32, z: i32) -> [f64; 5] {
         self.climate_ctx(
-            &mut horizon_core::density::SamplerContext::cached(),
+            &mut velors_core::density::SamplerContext::cached(),
             x,
             z,
         )
@@ -3385,7 +3385,7 @@ impl DensityEngine {
         // (a truncating snap would pick the wrong cell).
         let (qx, qy, qz) = (x & !3, y & !3, z & !3);
         let mut context =
-            horizon_core::density::SamplerContext::cached();
+            velors_core::density::SamplerContext::cached();
         let climate = self.climate_ctx(&mut context, qx, qz);
         let depth = self
             .caves
@@ -3402,7 +3402,7 @@ impl DensityEngine {
     /// spline/jagged roots), so the field list cannot drift.
     fn climate_ctx(
         &self,
-        context: &mut horizon_core::density::SamplerContext,
+        context: &mut velors_core::density::SamplerContext,
         x: i32,
         z: i32,
     ) -> [f64; 5] {
@@ -3432,12 +3432,12 @@ impl DensityEngine {
     }
 
     /// Flat-cached column values at a block column, sampled
-    /// from the Horizon graph's climate/spline/jagged roots
+    /// from the Velors graph's climate/spline/jagged roots
     /// (the same roots the terrain fill evaluates), so they
     /// cannot drift from `final_density`.
     pub fn column(&self, x: i32, z: i32) -> Column {
         self.column_ctx(
-            &mut horizon_core::density::SamplerContext::cached(),
+            &mut velors_core::density::SamplerContext::cached(),
             x,
             z,
         )
@@ -3446,7 +3446,7 @@ impl DensityEngine {
     /// [`Self::column`] in a caller-owned context belonging to
     /// this graph alone. [`DensitySampler`] passes its own
     /// context, so the land-height scan's column, preliminary
-    /// level and `final_density` probes share one Horizon
+    /// level and `final_density` probes share one Velors
     /// cached context (and its climate/spline `cache` nodes)
     /// instead of rebuilding three contexts over the same
     /// graph per column. None of the ten roots contains the
@@ -3454,7 +3454,7 @@ impl DensityEngine {
     /// cannot leak into column values.
     fn column_ctx(
         &self,
-        context: &mut horizon_core::density::SamplerContext,
+        context: &mut velors_core::density::SamplerContext,
         x: i32,
         z: i32,
     ) -> Column {
@@ -3463,7 +3463,7 @@ impl DensityEngine {
         // sample at y = 0.
         let [temperature, vegetation, continents, erosion, ridges] =
             self.climate_ctx(context, x, z);
-        let mut at = |root: &Arc<dyn horizon_core::density::DensitySampler>| {
+        let mut at = |root: &Arc<dyn velors_core::density::DensitySampler>| {
             sample_root_ctx(root, context, x, 0, z)
         };
         Column {
@@ -3483,7 +3483,7 @@ impl DensityEngine {
     }
 
     /// Terrain-shaper `offset` root alone at a block column:
-    /// exactly [`Column::offset`] (same Horizon-compiled root,
+    /// exactly [`Column::offset`] (same Velors-compiled root,
     /// sampled at y = 0 in a fresh cached context, as
     /// [`Self::column`] does), without sampling the other nine
     /// column roots. This is the closable climate slice for the
@@ -3505,7 +3505,7 @@ impl DensityEngine {
     }
 
     /// `depth` density function: y gradient plus the offset
-    /// spline, evaluated by the Horizon-compiled root at the
+    /// spline, evaluated by the Velors-compiled root at the
     /// column's position. Sign/range (pinned against the
     /// biome cave winner by
     /// `bh_density_g1_depth_axis_sign_range_vs_cave_winner`):
@@ -3520,7 +3520,7 @@ impl DensityEngine {
             .router
             .sample(
                 RouterField::Depth,
-                &mut horizon_core::density::SamplerContext::cached(),
+                &mut velors_core::density::SamplerContext::cached(),
                 [column.x, y, column.z],
             )
             .expect("router depth root is infallible")
@@ -3534,13 +3534,13 @@ impl DensityEngine {
 
     /// `sloped_cheese`: `4 * quarter_negative((depth +
     /// jagged_term) * factor) + base_3d_noise`, evaluated by
-    /// the Horizon-compiled root at the column's position.
+    /// the Velors-compiled root at the column's position.
     pub fn sloped_cheese(&self, column: &Column, y: i32) -> f64 {
         sample_root(&self.caves.sloped_cheese, column.x, y, column.z)
     }
 
     /// Router slot `initial_density_without_jaggedness`,
-    /// evaluated by the Horizon-compiled root (slide included)
+    /// evaluated by the Velors-compiled root (slide included)
     /// at the column's position.
     pub fn initial_density_without_jaggedness(&self, column: &Column, y: i32) -> f64 {
         sample_root(&self.caves.initial_density, column.x, y, column.z)
@@ -3562,7 +3562,7 @@ impl DensityEngine {
         self.caves
             .router
             .preliminary_surface_level(
-                &mut horizon_core::density::SamplerContext::cached(),
+                &mut velors_core::density::SamplerContext::cached(),
                 x,
                 z,
             )
@@ -3572,23 +3572,23 @@ impl DensityEngine {
     // ---- cave sub-functions (datapack trees, see header) ----
 
     /// `caves/spaghetti_roughness_function`, evaluated by the
-    /// Horizon-compiled root (see `build_cave_samplers`).
+    /// Velors-compiled root (see `build_cave_samplers`).
     pub fn spaghetti_roughness(&self, x: i32, y: i32, z: i32) -> f64 {
         sample_root(&self.caves.spaghetti_roughness, x, y, z)
     }
 
     /// `caves/entrances` (cheese-cave entrances + spaghetti 3D),
-    /// Horizon-compiled root.
+    /// Velors-compiled root.
     pub fn cave_entrances(&self, x: i32, y: i32, z: i32) -> f64 {
         sample_root(&self.caves.cave_entrances, x, y, z)
     }
 
-    /// `caves/spaghetti_2d`, Horizon-compiled root.
+    /// `caves/spaghetti_2d`, Velors-compiled root.
     pub fn spaghetti_2d(&self, x: i32, y: i32, z: i32) -> f64 {
         sample_root(&self.caves.spaghetti_2d, x, y, z)
     }
 
-    /// `caves/pillars`, Horizon-compiled root.
+    /// `caves/pillars`, Velors-compiled root.
     pub fn cave_pillars(&self, x: i32, y: i32, z: i32) -> f64 {
         sample_root(&self.caves.cave_pillars, x, y, z)
     }
@@ -3632,7 +3632,7 @@ impl DensityEngine {
 
     /// Inner (pre-interpolation) noodle components at a cell corner:
     /// `[gate, thickness, ridge_a, ridge_b]`, each a
-    /// Horizon-compiled root, with the y-band outside values
+    /// Velors-compiled root, with the y-band outside values
     /// the graph's gated components produce. Kept for tests;
     /// the live noodle root interpolates and recombines the
     /// components inside the graph.
@@ -3651,7 +3651,7 @@ impl DensityEngine {
 
     /// The slid core inside `final_density`, evaluated directly
     /// at a block (before the 0.64 factor, interpolation and
-    /// squeeze) by the Horizon-compiled core root: the
+    /// squeeze) by the Velors-compiled core root: the
     /// range-choice/min/max composition over sloped cheese and
     /// the cave roots, then the slide, all in the graph.
     /// Vanilla only ever samples this at cell corners.
@@ -3661,7 +3661,7 @@ impl DensityEngine {
 
     /// `final_density` with no interpolation anywhere (core and
     /// noodle sampled at the block itself), evaluated by the
-    /// Horizon-compiled direct root. Diagnostic only: vanilla
+    /// Velors-compiled direct root. Diagnostic only: vanilla
     /// terrain comes from the interpolated form, and the two
     /// differ by design (NOISE_RESEARCH.md section 9).
     pub fn final_density_direct(&self, x: i32, y: i32, z: i32) -> f64 {
@@ -3669,7 +3669,7 @@ impl DensityEngine {
     }
 
     /// Vanilla `final_density` at one block, with 4x8x4 cell
-    /// interpolation inside the Horizon graph. Solid iff
+    /// interpolation inside the Velors graph. Solid iff
     /// `> 0.0`. For bulk work use [`Self::sampler`] (shared
     /// sampler context) or [`Self::chunk`] (one volume sample
     /// per chunk) instead of recomputing per block.
@@ -3680,7 +3680,7 @@ impl DensityEngine {
         self.caves
             .router
             .final_density(
-                &mut horizon_core::density::SamplerContext::cached(),
+                &mut velors_core::density::SamplerContext::cached(),
                 [x, y, z],
             )
             .expect("router final_density root is infallible")
@@ -3697,7 +3697,7 @@ impl DensityEngine {
         self.sampler_with_beardifier(None)
     }
 
-    /// Sampler with Horizon's beardifier bound into the graph
+    /// Sampler with Velors's beardifier bound into the graph
     /// (see header). The binding is per-sampler: create one per
     /// chunk/region whose structures it covers.
     pub fn sampler_with_beardifier(
@@ -3728,13 +3728,13 @@ impl DensityEngine {
     }
 
     /// Precomputed final-density grid for one chunk, volume-
-    /// sampled from the Horizon root; the intended worldgen
+    /// sampled from the Velors root; the intended worldgen
     /// fill path.
     pub fn chunk(&self, cx: i32, cz: i32) -> ChunkDensity {
         ChunkDensity::new(self, cx, cz)
     }
 
-    /// Chunk grid with Horizon's beardifier bound into the
+    /// Chunk grid with Velors's beardifier bound into the
     /// graph: rigid structure pieces/junctions shape the
     /// terrain density itself, as vanilla. This is the entry
     /// point the worldgen fill must switch to (with pieces
@@ -3767,7 +3767,7 @@ impl DensityEngine {
 
 // -------------------------------------------------------- sampler
 
-/// Stateful sampler sharing flat-cached columns and one Horizon
+/// Stateful sampler sharing flat-cached columns and one Velors
 /// sampler context across queries. The cached context lets the
 /// graph's `cache` nodes reuse cell-corner volumes between
 /// neighbouring blocks; it belongs to this engine's graph
@@ -3786,7 +3786,7 @@ pub struct DensitySampler<'a> {
     /// rebind cannot stale it: none of the ten column
     /// roots contains the beardifier node.
     last_column: Option<Column>,
-    context: horizon_core::density::SamplerContext,
+    context: velors_core::density::SamplerContext,
     beardifier: Option<Arc<Beardifier>>,
     /// Sample the caves-off root instead of router
     /// `final_density` (see
@@ -3812,9 +3812,9 @@ impl<'a> DensitySampler<'a> {
         self.context = beardifier_context(self.beardifier.as_ref());
     }
 
-    /// Bind (or clear) Horizon's beardifier for subsequent
+    /// Bind (or clear) Velors's beardifier for subsequent
     /// samples. Cached graph values are invalidated, as
-    /// Horizon's contract requires when bindings change.
+    /// Velors's contract requires when bindings change.
     pub fn set_beardifier(&mut self, beardifier: Option<Arc<Beardifier>>) {
         self.context = beardifier_context(beardifier.as_ref());
         self.beardifier = beardifier;
@@ -3850,14 +3850,14 @@ impl<'a> DensitySampler<'a> {
     }
 
     /// Interpolated `caves/noodle` at a block, evaluated by
-    /// the Horizon-compiled noodle root (per-component
+    /// the Velors-compiled noodle root (per-component
     /// interpolation and recombination in the graph).
     pub fn noodle(&mut self, x: i32, y: i32, z: i32) -> f64 {
         sample_root_ctx(&self.engine.caves.noodle, &mut self.context, x, y, z)
     }
 
     /// Vanilla `final_density` at a block, evaluated by the
-    /// Horizon-compiled final root, beardifier node included
+    /// Velors-compiled final root, beardifier node included
     /// (bound via [`Self::set_beardifier`], 0.0 fallback when
     /// unbound -- no local addition).
     pub fn final_density(&mut self, x: i32, y: i32, z: i32) -> f64 {
@@ -3886,13 +3886,13 @@ impl<'a> DensitySampler<'a> {
         // surface anyway, each scalar probe re-evaluating
         // the graph's interpolated-node corners. The volume
         // form is the evaluation the production chunk grid
-        // already uses (Horizon evaluates the 4x8x4 cell
+        // already uses (Velors evaluates the 4x8x4 cell
         // corners once), so a jagged peak or beardifier
         // shelf above an air gap is found by construction,
         // with no preliminary level, jaggedness margin or
         // ceiling argument to keep exact. Buffer layout is
-        // Horizon's Y-innermost: index `y - MIN_Y`.
-        let volume = horizon_core::noise::DensityVolume::new(
+        // Velors's Y-innermost: index `y - MIN_Y`.
+        let volume = velors_core::noise::DensityVolume::new(
             [1, OVERWORLD.volume_size()[1], 1],
             [x, MIN_Y, z],
             [1, 1, 1],
@@ -3938,8 +3938,8 @@ impl<'a> DensitySampler<'a> {
 // ---------------------------------------------------- chunk grids
 
 /// Final-density grid for one chunk, y `MIN_Y..=MAX_Y`,
-/// volume-sampled in one call from the Horizon-compiled
-/// `final_density` root. Horizon's interpolated nodes
+/// volume-sampled in one call from the Velors-compiled
+/// `final_density` root. Velors's interpolated nodes
 /// evaluate the 4x8x4 cell corners once (vanilla `NoiseChunk`
 /// behaviour) and its compiler slices the y-invariant
 /// climate/spline subtrees, so this is the intended
@@ -3949,7 +3949,7 @@ pub struct ChunkDensity {
     pub cx: i32,
     pub cz: i32,
     /// Final density per block, index
-    /// `(y - MIN_Y) + (lx + lz * 16) * grid_height` (Horizon
+    /// `(y - MIN_Y) + (lx + lz * 16) * grid_height` (Velors
     /// `DensityVolume` layout).
     grid: Vec<f32>,
 }
@@ -3959,7 +3959,7 @@ impl ChunkDensity {
         Self::with_beardifier(engine, cx, cz, None)
     }
 
-    /// Volume-sample the final root with Horizon's beardifier
+    /// Volume-sample the final root with Velors's beardifier
     /// bound into the graph context (0.0 fallback when `None`).
     pub fn with_beardifier(
         engine: &DensityEngine,
@@ -3979,7 +3979,7 @@ impl ChunkDensity {
         beardifier: Option<Arc<Beardifier>>,
         caves: bool,
     ) -> Self {
-        let volume = horizon_core::noise::DensityVolume::new(
+        let volume = velors_core::noise::DensityVolume::new(
             OVERWORLD.volume_size(),
             OVERWORLD.volume_origin(cx, cz),
             [1, 1, 1],
@@ -4026,7 +4026,7 @@ impl ChunkDensity {
     }
 
     /// The grid column slice for `(lx, lz)`: layout
-    /// `(lx + lz * 16) * grid_height + (y - MIN_Y)` (Horizon
+    /// `(lx + lz * 16) * grid_height + (y - MIN_Y)` (Velors
     /// `DensityVolume` Y-innermost, see `grid`), so a column
     /// is one contiguous slice and its surface is the
     /// topmost positive cell. Panics on out-of-chunk
@@ -4080,25 +4080,25 @@ impl ChunkDensity {
 
 // ---------------------------------------------------------- aquifer
 //
-// Direct Horizon calls (see header): NoiseBasedAquifer per chunk
+// Direct Velors calls (see header): NoiseBasedAquifer per chunk
 // column, AquiferSamplers compiled via DensityRegistry +
 // AquiferConfig, GlobalFluidPicker / DisabledAquifer for the
 // global-fluid paths. Cell size 16x12x16, jittered cell points,
-// fluid status per cell and barrier pressure are all Horizon's
+// fluid status per cell and barrier pressure are all Velors's
 // `worldgen/aquifer/noise_based.rs`, unchanged.
 
 /// Sea-level datum: global water fills below this y (top block 62).
 pub const AQUIFER_SEA_LEVEL: i32 = 63;
 
-// Sentinel block states handed to Horizon in place of Java
+// Sentinel block states handed to Velors in place of Java
 // registry ids (Bedrock fluids are runtime hashes, resolved by
 // the caller from AquiferFluid).
-const WATER_STATE: horizon_world::registry::BlockStateId =
-    horizon_world::registry::BlockStateId(0);
-const LAVA_STATE: horizon_world::registry::BlockStateId =
-    horizon_world::registry::BlockStateId(1);
-const AIR_STATE: horizon_world::registry::BlockStateId =
-    horizon_world::registry::BlockStateId(2);
+const WATER_STATE: velors_world::registry::BlockStateId =
+    velors_world::registry::BlockStateId(0);
+const LAVA_STATE: velors_world::registry::BlockStateId =
+    velors_world::registry::BlockStateId(1);
+const AIR_STATE: velors_world::registry::BlockStateId =
+    velors_world::registry::BlockStateId(2);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AquiferFluid {
@@ -4116,7 +4116,7 @@ pub struct AquiferResult {
     pub schedule_update: bool,
 }
 
-fn fluid_of(state: horizon_world::registry::BlockStateId) -> AquiferFluid {
+fn fluid_of(state: velors_world::registry::BlockStateId) -> AquiferFluid {
     if state == WATER_STATE {
         AquiferFluid::Water
     } else if state == LAVA_STATE {
@@ -4126,10 +4126,10 @@ fn fluid_of(state: horizon_world::registry::BlockStateId) -> AquiferFluid {
     }
 }
 
-/// Direct Horizon call: the vanilla global fluid picker (lava
+/// Direct Velors call: the vanilla global fluid picker (lava
 /// below y=-54 at level -54, else water up to sea level).
-fn global_picker() -> horizon_world::worldgen::aquifer::GlobalFluidPicker {
-    horizon_world::worldgen::aquifer::GlobalFluidPicker::new(
+fn global_picker() -> velors_world::worldgen::aquifer::GlobalFluidPicker {
+    velors_world::worldgen::aquifer::GlobalFluidPicker::new(
         AQUIFER_SEA_LEVEL,
         WATER_STATE,
         LAVA_STATE,
@@ -4137,15 +4137,15 @@ fn global_picker() -> horizon_world::worldgen::aquifer::GlobalFluidPicker {
     )
 }
 
-/// The one global-fluid decision in this file: Horizon's
+/// The one global-fluid decision in this file: Velors's
 /// `DisabledAquifer` over [`global_picker`] (solid iff
 /// density > 0, else the global fluid at this height;
 /// zero/NaN density call the picker, as vanilla does).
 /// Both `aquifer_substance` fallbacks -- out-of-volume
-/// queries and a Horizon aquifer error -- go through
+/// queries and a Velors aquifer error -- go through
 /// here, so the two paths cannot drift apart.
 fn disabled_aquifer_result(x: i32, y: i32, z: i32, density: f64) -> AquiferResult {
-    let disabled = horizon_world::worldgen::aquifer::DisabledAquifer::new(
+    let disabled = velors_world::worldgen::aquifer::DisabledAquifer::new(
         global_picker(),
         AIR_STATE,
     );
@@ -4161,51 +4161,51 @@ fn disabled_aquifer_result(x: i32, y: i32, z: i32, density: f64) -> AquiferResul
 /// Aquifer block-state classification over the sentinel ids.
 struct SentinelBlockStates;
 
-impl horizon_world::worldgen::aquifer::AquiferBlockStates for SentinelBlockStates {
-    fn air(&self) -> horizon_world::registry::BlockStateId {
+impl velors_world::worldgen::aquifer::AquiferBlockStates for SentinelBlockStates {
+    fn air(&self) -> velors_world::registry::BlockStateId {
         AIR_STATE
     }
-    fn lava(&self) -> horizon_world::registry::BlockStateId {
+    fn lava(&self) -> velors_world::registry::BlockStateId {
         LAVA_STATE
     }
-    fn is_air(&self, state: horizon_world::registry::BlockStateId) -> bool {
+    fn is_air(&self, state: velors_world::registry::BlockStateId) -> bool {
         state == AIR_STATE
     }
-    fn is_lava(&self, state: horizon_world::registry::BlockStateId) -> bool {
+    fn is_lava(&self, state: velors_world::registry::BlockStateId) -> bool {
         state == LAVA_STATE
     }
-    fn is_water(&self, state: horizon_world::registry::BlockStateId) -> bool {
+    fn is_water(&self, state: velors_world::registry::BlockStateId) -> bool {
         state == WATER_STATE
     }
 }
 
-/// The aquifer positional factory, derived through Horizon's own
+/// The aquifer positional factory, derived through Velors's own
 /// xoroshiro chain exactly as the old local stack derived it:
 /// seed -> fork_positional -> from_hash_of("minecraft:aquifer")
 /// -> fork_positional. Cell jitter draws are therefore identical
 /// to the deleted adapted copy (test-verified).
 fn aquifer_factory(
     seed: i64,
-) -> horizon_core::random::XoroshiroPositionalRandom {
-    use horizon_core::random::{PositionalRandom as _, RandomSource as _};
-    let mut root = horizon_core::random::XoroshiroRandom::new(seed);
+) -> velors_core::random::XoroshiroPositionalRandom {
+    use velors_core::random::{PositionalRandom as _, RandomSource as _};
+    let mut root = velors_core::random::XoroshiroRandom::new(seed);
     let mut source = root
         .fork_positional()
         .from_hash_of("minecraft:aquifer");
     source.fork_positional()
 }
 
-/// `surface_level` density root for the Horizon aquifer: the
+/// `surface_level` density root for the Velors aquifer: the
 /// router `chunk_surface_level` root (the engine's preliminary
 /// surface level, wave5 header). The root's `-64` no-surface
 /// result maps to 320 (the scan top), capping vanilla's
-/// `i32::MAX` sentinel as before: Horizon's surface sampler
+/// `i32::MAX` sentinel as before: Velors's surface sampler
 /// contract is a finite level, and MAX would wrap its
 /// skip-above-y arithmetic negative and turn the whole chunk
 /// into global fluid. A real hit at -64 is impossible (slide
 /// endpoint, test-pinned), so the mapping loses nothing.
 struct PreliminarySurfaceSampler {
-    chunk_surface_level: Arc<dyn horizon_core::density::DensitySampler>,
+    chunk_surface_level: Arc<dyn velors_core::density::DensitySampler>,
 }
 
 impl std::fmt::Debug for PreliminarySurfaceSampler {
@@ -4219,7 +4219,7 @@ impl PreliminarySurfaceSampler {
     /// belonging to this graph alone.
     fn level_at(
         &self,
-        context: &mut horizon_core::density::SamplerContext,
+        context: &mut velors_core::density::SamplerContext,
         x: i32,
         z: i32,
     ) -> f32 {
@@ -4239,17 +4239,17 @@ impl PreliminarySurfaceSampler {
     }
 }
 
-impl horizon_core::density::DensitySampler for PreliminarySurfaceSampler {
+impl velors_core::density::DensitySampler for PreliminarySurfaceSampler {
     fn sample_value(
         &self,
-        _context: &mut horizon_core::density::SamplerContext,
+        _context: &mut velors_core::density::SamplerContext,
         position: [i32; 3],
-    ) -> Result<f32, horizon_core::density::SampleError> {
+    ) -> Result<f32, velors_core::density::SampleError> {
         // The passed context belongs to the aquifer graph; its
         // cache ids must not sample this graph's roots, so the
         // root is sampled in a fresh cached context.
         Ok(self.level_at(
-            &mut horizon_core::density::SamplerContext::cached(),
+            &mut velors_core::density::SamplerContext::cached(),
             position[0],
             position[2],
         ))
@@ -4257,19 +4257,19 @@ impl horizon_core::density::DensitySampler for PreliminarySurfaceSampler {
 
     fn sample_volume(
         &self,
-        _context: &mut horizon_core::density::SamplerContext,
+        _context: &mut velors_core::density::SamplerContext,
         buffer: &mut [f32],
-        volume: horizon_core::noise::DensityVolume,
-    ) -> Result<(), horizon_core::density::SampleError> {
+        volume: velors_core::noise::DensityVolume,
+    ) -> Result<(), velors_core::density::SampleError> {
         // The aquifer constructor's max-surface sweep samples a
         // whole quart lattice through here; one fresh cached
         // context for the volume (never the aquifer graph's)
         // lets the root's cache nodes and scratch buffers be
         // reused across columns instead of rebuilt per column.
-        // Layout is Horizon's Z, X, Y (Y innermost), with the
+        // Layout is Velors's Z, X, Y (Y innermost), with the
         // same wrapping coordinate arithmetic.
         if buffer.len() < volume.size() {
-            return Err(horizon_core::noise::DensityError::BufferTooShort.into());
+            return Err(velors_core::noise::DensityError::BufferTooShort.into());
         }
         let [sx, sy, sz] = volume.sizes();
         let minimum = volume.minimum();
@@ -4277,7 +4277,7 @@ impl horizon_core::density::DensitySampler for PreliminarySurfaceSampler {
         let coord = |axis: usize, index: usize| {
             minimum[axis].wrapping_add((index as i32).wrapping_mul(steps[axis]))
         };
-        let mut context = horizon_core::density::SamplerContext::cached();
+        let mut context = velors_core::density::SamplerContext::cached();
         let mut index = 0;
         for iz in 0..sz {
             let z = coord(2, iz);
@@ -4296,7 +4296,7 @@ impl horizon_core::density::DensitySampler for PreliminarySurfaceSampler {
 }
 
 /// Compile the six aquifer density roots through direct
-/// `horizon_world` calls: `DensityRegistry::from_json` for the
+/// `velors_world` calls: `DensityRegistry::from_json` for the
 /// noise registry, `AquiferConfig::from_json` + `compile` for the
 /// roots. Noise parameters are the 1.21.50 registry values
 /// (firstOctave/amplitudes) encoded in the newer schema with
@@ -4305,15 +4305,15 @@ impl horizon_core::density::DensitySampler for PreliminarySurfaceSampler {
 /// `exclusion` is constant 0 (no such field in 1.21) and the
 /// compiled `surface_level` placeholder is replaced by
 /// [`PreliminarySurfaceSampler`]. The four noise roots carry
-/// Horizon's `cache` node (header): pure roots sampled
+/// Velors's `cache` node (header): pure roots sampled
 /// through `AquiferCache`'s shared cached context, reset on
 /// chunk/graph switch; the constant and the surface adapter
 /// stay uncached.
 fn build_aquifer_samplers(
     seed: i64,
-    chunk_surface_level: Arc<dyn horizon_core::density::DensitySampler>,
-) -> horizon_world::worldgen::aquifer::AquiferSamplers {
-    use horizon_world::worldgen::aquifer::{AquiferConfig, AquiferField};
+    chunk_surface_level: Arc<dyn velors_core::density::DensitySampler>,
+) -> velors_world::worldgen::aquifer::AquiferSamplers {
+    use velors_world::worldgen::aquifer::{AquiferConfig, AquiferField};
     use std::collections::BTreeMap;
     let noise = legacy_noise_json;
     let noises = BTreeMap::from([
@@ -4329,12 +4329,12 @@ fn build_aquifer_samplers(
         ("minecraft:aquifer_lava".to_string(), noise(-1, "[1.0,1.0]")),
     ]);
     let mut registry =
-        horizon_world::worldgen::density::DensityRegistry::from_json(
+        velors_world::worldgen::density::DensityRegistry::from_json(
             &noises,
             &BTreeMap::new(),
         )
         .expect("aquifer noise registry decodes");
-    // The four noise roots are wrapped in Horizon's
+    // The four noise roots are wrapped in Velors's
     // `cache` node exactly as spelled for the registry
     // roots above (`d_cache`); every inner token (noise
     // id, scales) is the former bare tree, unchanged.
@@ -4360,7 +4360,7 @@ fn build_aquifer_samplers(
         &mut registry,
     )
     .expect("aquifer config decodes");
-    let mut compiler = horizon_core::density::graph::DensityCompiler::new_seeded(
+    let mut compiler = velors_core::density::graph::DensityCompiler::new_seeded(
         registry.into_graph(),
         seed,
         false,
@@ -4368,14 +4368,14 @@ fn build_aquifer_samplers(
     let compiled = config
         .compile(&mut compiler)
         .expect("aquifer roots compile");
-    let surface: Arc<dyn horizon_core::density::DensitySampler> =
+    let surface: Arc<dyn velors_core::density::DensitySampler> =
         Arc::new(PreliminarySurfaceSampler { chunk_surface_level });
     compiled.with_replaced(AquiferField::SurfaceLevel, surface)
 }
 
-type HorizonAquifer = horizon_world::worldgen::aquifer::NoiseBasedAquifer<
-    horizon_world::worldgen::aquifer::GlobalFluidPicker,
-    horizon_core::random::XoroshiroPositionalRandom,
+type VelorsAquifer = velors_world::worldgen::aquifer::NoiseBasedAquifer<
+    velors_world::worldgen::aquifer::GlobalFluidPicker,
+    velors_core::random::XoroshiroPositionalRandom,
     SentinelBlockStates,
 >;
 
@@ -4433,8 +4433,8 @@ impl std::hash::Hasher for AquiferKeyHasher {
     }
 }
 
-/// Per-chunk Horizon aquifers plus their shared sampler context.
-/// Horizon's aquifer is volume-bound, so one instance is kept per
+/// Per-chunk Velors aquifers plus their shared sampler context.
+/// Velors's aquifer is volume-bound, so one instance is kept per
 /// (engine graph, chunk column) over the full world height;
 /// deterministic per seed, so chunk borders agree and a fresh
 /// cache recomputes identical points/statuses. Keyed by the
@@ -4449,7 +4449,7 @@ impl std::hash::Hasher for AquiferKeyHasher {
 pub struct AquiferCache {
     chunks: HashMap<
         (u64, i32, i32),
-        HorizonAquifer,
+        VelorsAquifer,
         std::hash::BuildHasherDefault<AquiferKeyHasher>,
     >,
     /// Chunk keys in query-recency order (front = least
@@ -4458,9 +4458,9 @@ pub struct AquiferCache {
     /// same switch that resets the shared context -- so
     /// per-block queries within one chunk pay nothing.
     order: VecDeque<(u64, i32, i32)>,
-    context: horizon_core::density::SamplerContext,
+    context: velors_core::density::SamplerContext,
     /// (graph id, cx, cz) the shared context's cached sampler
-    /// results belong to. Horizon's contract is that cached
+    /// results belong to. Velors's contract is that cached
     /// results must not cross chunks or graphs (cache ids can
     /// refer to different functions in another compiled graph),
     /// so the context is reset whenever the queried key changes
@@ -4477,7 +4477,7 @@ impl Default for AquiferCache {
         Self {
             chunks: HashMap::default(),
             order: VecDeque::new(),
-            context: horizon_core::density::SamplerContext::cached(),
+            context: velors_core::density::SamplerContext::cached(),
             context_key: None,
         }
     }
@@ -4547,14 +4547,14 @@ impl AquiferCache {
     }
 }
 
-/// One Horizon aquifer query plus the global-fluid fallback
+/// One Velors aquifer query plus the global-fluid fallback
 /// (see [`disabled_aquifer_result`]): samplers here are
 /// infallible and the query is inside the volume by
-/// construction; if Horizon ever errors, fall back to the
+/// construction; if Velors ever errors, fall back to the
 /// global fluid rather than panic mid-chunk-generation.
 fn compute_aquifer(
-    aquifer: &mut HorizonAquifer,
-    context: &mut horizon_core::density::SamplerContext,
+    aquifer: &mut VelorsAquifer,
+    context: &mut velors_core::density::SamplerContext,
     x: i32,
     y: i32,
     z: i32,
@@ -4575,7 +4575,7 @@ fn compute_aquifer(
 
 impl DensityEngine {
     /// Vanilla `NoiseBasedAquifer.computeSubstance`, via the
-    /// direct Horizon aquifer for the block's chunk column: what
+    /// direct Velors aquifer for the block's chunk column: what
     /// fills a block whose `final_density` is `density` (solid iff
     /// the result is [`AquiferFluid::Solid`]).
     pub fn aquifer_substance(
@@ -4586,7 +4586,7 @@ impl DensityEngine {
         z: i32,
         density: f64,
     ) -> AquiferResult {
-        // Outside the volume Horizon's aquifer is bound to, the
+        // Outside the volume Velors's aquifer is bound to, the
         // global picker decides (direct DisabledAquifer call):
         // solid for positive density, else lava/air by height.
         if !(MIN_Y..=MAX_Y).contains(&y) {
@@ -4615,14 +4615,14 @@ impl DensityEngine {
             return compute_aquifer(aquifer, &mut cache.context, x, y, z, density);
         }
         cache.evict_to_fit();
-        let volume = horizon_core::noise::DensityVolume::new(
+        let volume = velors_core::noise::DensityVolume::new(
             OVERWORLD.volume_size(),
             OVERWORLD.volume_origin(key.1, key.2),
             [1, 1, 1],
         )
         .expect("chunk aquifer volume is valid");
-        let aquifer: HorizonAquifer =
-            horizon_world::worldgen::aquifer::NoiseBasedAquifer::new(
+        let aquifer: VelorsAquifer =
+            velors_world::worldgen::aquifer::NoiseBasedAquifer::new(
                 self.aquifer_samplers.clone(),
                 global_picker(),
                 aquifer_factory(self.seed),
@@ -4708,7 +4708,7 @@ mod tests {
              {\"location\":1,\"derivative\":0.007000001,\
              \"value\":0.060000002}]}}]}}"
         );
-        // All three vanilla tables decode through Horizon's
+        // All three vanilla tables decode through Velors's
         // registry exactly as `build_cave_samplers` feeds
         // them (coordinate roots as constants here).
         use std::collections::BTreeMap;
@@ -4728,11 +4728,11 @@ mod tests {
             "velors:density/jaggedness".to_string(),
             spline_json(JAGGEDNESS_NODES, JAGGEDNESS_ROOT),
         );
-        horizon_world::worldgen::density::DensityRegistry::from_json(
+        velors_world::worldgen::density::DensityRegistry::from_json(
             &BTreeMap::new(),
             &densities,
         )
-        .expect("terrain spline JSON decodes in Horizon registry");
+        .expect("terrain spline JSON decodes in Velors registry");
     }
 
     #[test]
@@ -4763,7 +4763,7 @@ mod tests {
     fn depth_gradient_and_slides() {
         let engine = DensityEngine::new(42);
         let col = engine.column(0, 0);
-        // Depth is the Horizon root now: f32 graph vs the
+        // Depth is the Velors root now: f32 graph vs the
         // f64 column offset.
         assert!((engine.depth(&col, -64) - (1.5 + col.offset)).abs() < 2e-5);
         assert!((engine.depth(&col, 320) - (-1.5 + col.offset)).abs() < 2e-5);
@@ -4848,7 +4848,7 @@ mod tests {
     #[test]
     fn final_density_corner_matches_direct() {
         // At a cell corner interpolation is the identity, so the
-        // interpolated and direct Horizon roots must agree up
+        // interpolated and direct Velors roots must agree up
         // to f32 graph evaluation.
         let engine = DensityEngine::new(42);
         for (x, y, z) in [(0, 64, 0), (8, 0, -12), (-16, 128, 20), (4, -64, 4)] {
@@ -5013,10 +5013,10 @@ mod tests {
 
     #[test]
     fn bh_density_aquifer_samplers_match_local_noises() {
-        // The Horizon-compiled aquifer roots (DensityRegistry +
+        // The Velors-compiled aquifer roots (DensityRegistry +
         // AquiferConfig, legacy normalization) must reproduce the
         // old local NormalNoise stack at the vanilla scales.
-        use horizon_world::worldgen::aquifer::AquiferField;
+        use velors_world::worldgen::aquifer::AquiferField;
         let engine = DensityEngine::new(42);
         let splitter = Xoroshiro::from_seed(42).splitter();
         let cases = [
@@ -5031,7 +5031,7 @@ mod tests {
             (AquiferField::Lava,
              normal_noise(&splitter, "aquifer_lava", -1, &[1.0, 1.0]), 1.0),
         ];
-        let mut context = horizon_core::density::SamplerContext::cached();
+        let mut context = velors_core::density::SamplerContext::cached();
         for (field, noise, y_scale) in &cases {
             for pos in [[0, 0, 0], [13, -40, -7], [-100, 55, 33], [1000, -60, -1000]] {
                 let sampled = engine
@@ -5046,7 +5046,7 @@ mod tests {
                 );
                 assert!(
                     (sampled - expected).abs() < 1e-6,
-                    "{field:?} at {pos:?}: horizon {sampled} local {expected}"
+                    "{field:?} at {pos:?}: velors {sampled} local {expected}"
                 );
             }
         }
@@ -5076,18 +5076,18 @@ mod tests {
 
     #[test]
     fn bh_density_aquifer_factory_matches_local_splitter() {
-        // Cell jitter draws from Horizon's xoroshiro factory chain
+        // Cell jitter draws from Velors's xoroshiro factory chain
         // must equal the old local Splitter chain, cell for cell.
-        use horizon_core::random::{PositionalRandom as _, RandomSource as _};
+        use velors_core::random::{PositionalRandom as _, RandomSource as _};
         for seed in [42i64, 20261214, -7179544617146600325] {
             let local = Xoroshiro::from_seed(seed)
                 .splitter()
                 .split_string("minecraft:aquifer")
                 .splitter();
-            let horizon = aquifer_factory(seed);
+            let velors = aquifer_factory(seed);
             for cell in [(0, 0, 0), (3, -5, -2), (-17, 26, 9), (1000, -7, -1000)] {
                 let mut a = local.at(cell.0, cell.1, cell.2);
-                let mut b = horizon.at(horizon_core::position::BlockPos::new(
+                let mut b = velors.at(velors_core::position::BlockPos::new(
                     cell.0, cell.1, cell.2,
                 ));
                 assert_eq!(a.next_bounded(10), b.next_int_bound(10).unwrap());
@@ -5103,7 +5103,7 @@ mod tests {
         let mut cache = AquiferCache::new();
         // Out-of-volume queries take the one
         // `disabled_aquifer_result` global path (the same
-        // owner the Horizon-error fallback calls): full
+        // owner the Velors-error fallback calls): full
         // result pinned, fluid and schedule flag alike.
         // Zero and NaN density call the picker, as vanilla
         // does; only positive density keeps the solid.
@@ -5134,7 +5134,7 @@ mod tests {
             );
         }
         assert_eq!(cache.cached_chunks(), 0);
-        // In-volume queries build one Horizon aquifer per chunk
+        // In-volume queries build one Velors aquifer per chunk
         // column and reuse it.
         let _ = engine.aquifer_substance(&mut cache, 1, 0, 1, -1.0);
         let _ = engine.aquifer_substance(&mut cache, 15, -30, 15, -1.0);
@@ -5149,10 +5149,10 @@ mod tests {
 
     #[test]
     fn bh_density_blended_noise_matches_local_stacks() {
-        // The Horizon FbmSet must reproduce the deleted local
+        // The Velors FbmSet must reproduce the deleted local
         // stack_sum form (same stream order, same amplitudes:
         // limit 2^i/65536, main alpha (m/10+1)/2), up to f32
-        // accumulation inside Horizon's NoiseStack.
+        // accumulation inside Velors's NoiseStack.
         use crate::vanilla_noise::ImprovedNoise;
         fn wrap(x: f64) -> f64 {
             if (-16777216.0..16777216.0).contains(&x) {
@@ -5212,7 +5212,7 @@ mod tests {
                         let actual = engine.base_3d_noise(x, y, z);
                         assert!(
                             (actual - expected).abs() < 2e-5,
-                            "seed {seed} at {x},{y},{z}: horizon {actual} local {expected}"
+                            "seed {seed} at {x},{y},{z}: velors {actual} local {expected}"
                         );
                     }
                 }
@@ -5222,13 +5222,13 @@ mod tests {
 
     #[test]
     fn bh_density_chunk_matches_sampler_in_negative_band() {
-        // ChunkDensity (volume-sampled Horizon final root) must
+        // ChunkDensity (volume-sampled Velors final root) must
         // match the point sampler (scalar-sampled same root) as
         // a value, not just in sign: slightly-negative main
         // density is where the noodle term can be the min, and
         // the aquifer barrier-pressure test consumes that
         // magnitude. Volume and scalar interpolation are
-        // distinct f32 paths in Horizon, hence the tolerance.
+        // distinct f32 paths in Velors, hence the tolerance.
         for seed in [42i64, 20261214] {
             let engine = DensityEngine::new(seed);
             let mut sampler = engine.sampler();
@@ -5257,10 +5257,10 @@ mod tests {
 
     #[test]
     fn bh_density_cave_roots_match_local_trees() {
-        // The Horizon-compiled cave roots must reproduce the
+        // The Velors-compiled cave roots must reproduce the
         // deleted local f64 trees (reconstructed here from the
-        // vanilla_noise wrapper, itself Horizon underneath) up
-        // to Horizon's f32 graph evaluation.
+        // vanilla_noise wrapper, itself Velors underneath) up
+        // to Velors's f32 graph evaluation.
         for seed in [42i64, 20261214, -7179544617146600325] {
             let engine = DensityEngine::new(seed);
             let splitter = Xoroshiro::from_seed(seed).splitter();
@@ -5288,18 +5288,18 @@ mod tests {
             let noodle_thickness = n("noodle_thickness", -8, &[1.0]);
             let noodle_a = n("noodle_ridge_a", -7, &[1.0]);
             let noodle_b = n("noodle_ridge_b", -7, &[1.0]);
-            // Jagged noise: Horizon's direct NoiseStack (the
+            // Jagged noise: Velors's direct NoiseStack (the
             // graph's jagged root uses the same construction)
             // is bit-identical to the wrapper.
             let jagged = n("jagged", -16, &[1.0; 16]);
-            let jagged_horizon =
-                horizon_normal_noise(&splitter, "jagged", -16, &[1.0; 16]);
+            let jagged_velors =
+                velors_normal_noise(&splitter, "jagged", -16, &[1.0; 16]);
             for (x, y, z) in [
                 (0, 0, 0), (13, -40, -7), (-100, 55, 33),
                 (1000, -60, -1000), (-37, 120, 91), (64, -59, -64),
             ] {
                 let (xf, yf, zf) = (x as f64, y as f64, z as f64);
-                assert_eq!(nz(&jagged_horizon, xf, yf, zf), jagged.get(xf, yf, zf));
+                assert_eq!(nz(&jagged_velors, xf, yf, zf), jagged.get(xf, yf, zf));
                 let roughness = (rough_mod.get(xf, yf, zf) * -0.05 + -0.05)
                     * (rough.get(xf, yf, zf).abs() + -0.4);
                 let entrance = cave_entrance.get(xf * 0.75, yf * 0.5, zf * 0.75)
@@ -5389,7 +5389,7 @@ mod tests {
                     assert!(
                         (actual - expected).abs() < 2e-5,
                         "seed {seed} {name} at {x},{y},{z}: \
-                         horizon {actual} local {expected}"
+                         velors {actual} local {expected}"
                     );
                 }
                 for (actual, expected) in
@@ -5398,7 +5398,7 @@ mod tests {
                     assert!(
                         (actual - expected).abs() < 2e-5,
                         "seed {seed} noodle at {x},{y},{z}: \
-                         horizon {actual} local {expected}"
+                         velors {actual} local {expected}"
                     );
                 }
             }
@@ -5407,12 +5407,12 @@ mod tests {
 
     #[test]
     fn bh_density_final_roots_match_local_composition() {
-        // The Horizon-compiled final composition (climate and
+        // The Velors-compiled final composition (climate and
         // spline roots, depth/sloped-cheese, core range-choice,
         // slides, squeeze head, noodle recombination) must
         // reproduce the deleted local f64 composition,
         // reconstructed here from the per-column values and
-        // the cave roots, up to Horizon's f32 graph evaluation.
+        // the cave roots, up to Velors's f32 graph evaluation.
         // Positions span the slide bands, the noodle y gate
         // edges and underground cheese.
         for seed in [42i64, 20261214, -7179544617146600325] {
@@ -5489,7 +5489,7 @@ mod tests {
                     assert!(
                         (actual - expected).abs() < 2e-4,
                         "seed {seed} {name} at {x},{y},{z}: \
-                         horizon {actual} local {expected}"
+                         velors {actual} local {expected}"
                     );
                 }
             }
@@ -5497,13 +5497,13 @@ mod tests {
     }
 
     #[test]
-    fn bh_density_beardifier_is_horizon_graph_node() {
-        // A bound Horizon Beardifier (one rigid beard-box piece)
+    fn bh_density_beardifier_is_velors_graph_node() {
+        // A bound Velors Beardifier (one rigid beard-box piece)
         // must move final_density through the graph's
         // `minecraft:beardifier` node -- point sampler and chunk
         // volume alike -- by exactly the vendored sampler's own
         // value, and unbound sampling keeps the 0.0 fallback.
-        use horizon_core::density::DensitySampler as _;
+        use velors_core::density::DensitySampler as _;
         let engine = DensityEngine::new(42);
         let piece = RigidPiece {
             bounds: StructureBounds::new([0, 60, 0], [4, 64, 4]).unwrap(),
@@ -5519,7 +5519,7 @@ mod tests {
         let expected = f64::from(
             beardifier
                 .sample_value(
-                    &mut horizon_core::density::SamplerContext::default(),
+                    &mut velors_core::density::SamplerContext::default(),
                     [x, y, z],
                 )
                 .unwrap(),
@@ -5552,7 +5552,7 @@ mod tests {
     fn bh_density_aquifer_cache_context_isolation() {
         // Alternating between cached chunks of two seeds through
         // one AquiferCache must give the same results as isolated
-        // caches: the shared Horizon SamplerContext is reset on
+        // caches: the shared Velors SamplerContext is reset on
         // every (graph, chunk) switch, so no cached sampler value
         // crosses graphs. Positions span several chunk columns
         // and the aquifer band; density -0.5 forces the
@@ -5701,11 +5701,11 @@ mod tests {
         // climate_sampler at quart positions vs the live
         // vanilla_noise::Climate at the quart origin plus this
         // engine's depth root at the quart y, quantized x10000
-        // as Horizon's TargetPoint does.
+        // as Velors's TargetPoint does.
         let engine = DensityEngine::new(42);
         let climate = crate::vanilla_noise::Climate::new(42);
         let sampler = engine.router().climate_sampler();
-        let mut context = horizon_core::density::SamplerContext::cached();
+        let mut context = velors_core::density::SamplerContext::cached();
         for quart in [[0, 16, 0], [9, -8, -23], [-128, 4, 256], [250, 64, -250]] {
             let target = sampler.sample(&mut context, quart).unwrap();
             let [temp, humid, cont, erosion, ridges] =
@@ -5859,7 +5859,7 @@ mod tests {
     #[test]
     fn bh_density_volume_height_matches_chunk_grid() {
         // The sampler's one-column volume scan and the chunk
-        // grid are the same Horizon evaluation, so their
+        // grid are the same Velors evaluation, so their
         // heights must agree column for column -- plain and
         // with a beardifier bound (the shelf case) -- and
         // `surface_heights`' output index (`lx * 16 + lz`)
@@ -5972,8 +5972,8 @@ mod tests {
         let engine = DensityEngine::new(42);
         let surface = engine
             .aquifer_samplers
-            .get(horizon_world::worldgen::aquifer::AquiferField::SurfaceLevel);
-        let volume = horizon_core::noise::DensityVolume::new(
+            .get(velors_world::worldgen::aquifer::AquiferField::SurfaceLevel);
+        let volume = velors_core::noise::DensityVolume::new(
             [5, 3, 4],
             [-16, 0, 8],
             [4, 1, 4],
@@ -5982,7 +5982,7 @@ mod tests {
         let mut buffer = vec![0.0f32; volume.size()];
         surface
             .sample_volume(
-                &mut horizon_core::density::SamplerContext::cached(),
+                &mut velors_core::density::SamplerContext::cached(),
                 &mut buffer,
                 volume,
             )
@@ -5992,7 +5992,7 @@ mod tests {
             for ix in 0..5 {
                 let expected = surface
                     .sample_value(
-                        &mut horizon_core::density::SamplerContext::cached(),
+                        &mut velors_core::density::SamplerContext::cached(),
                         [-16 + ix * 4, 0, 8 + iz * 4],
                     )
                     .unwrap();
@@ -6005,7 +6005,7 @@ mod tests {
         let mut short = vec![0.0f32; volume.size() - 1];
         assert!(surface
             .sample_volume(
-                &mut horizon_core::density::SamplerContext::cached(),
+                &mut velors_core::density::SamplerContext::cached(),
                 &mut short,
                 volume,
             )
@@ -6480,7 +6480,7 @@ mod tests {
 
     #[test]
     fn bh_density_g1_climate_sampler_axes_match_biome_searcher() {
-        // Axes-order pin, sampler side: Horizon's
+        // Axes-order pin, sampler side: Velors's
         // quantized six-field `climate_sampler()` target
         // (temperature, humidity, continentalness,
         // erosion, depth, weirdness at quart positions)
@@ -6504,7 +6504,7 @@ mod tests {
             let engine = DensityEngine::new(seed);
             let sampler = engine.router().climate_sampler();
             let mut context =
-                horizon_core::density::SamplerContext::cached();
+                velors_core::density::SamplerContext::cached();
             for quart in
                 [[0, 16, 0], [9, -8, -23], [-128, 4, 256], [-13, -15, 7]]
             {
@@ -6533,7 +6533,7 @@ mod tests {
                     &expected.0[..6],
                     "seed {seed} quart {quart:?}"
                 );
-                // Horizon's seventh lane is the constant
+                // Velors's seventh lane is the constant
                 // zero offset lane the searcher expects.
                 assert_eq!(sampled.parameters(), expected.0);
                 assert_eq!(expected.0[6], 0);
@@ -6642,7 +6642,7 @@ mod tests {
 
     #[test]
     fn bh_density_climate_roots_carry_flat_cache_positions() {
-        // The five climate roots now carry Horizon's `cache`
+        // The five climate roots now carry Velors's `cache`
         // node at vanilla's flat-cache positions (header):
         // shared between the router fields and the spline
         // coordinates referencing the same roots. A cache
@@ -6726,7 +6726,7 @@ mod tests {
 
     #[test]
     fn bh_density_vein_roots_match_vanilla_trees_dark() {
-        // Ore-vein roots (dark, header): the Horizon graph
+        // Ore-vein roots (dark, header): the Velors graph
         // must reproduce the 1.21 trees -- banded
         // interpolated toggle/ridged, raw gap noise -- and
         // the gradient-identity y input must give exactly
@@ -6818,7 +6818,7 @@ mod tests {
     fn bh_density_shared_subtree_caches_and_point_contexts_exact() {
         // Shared-subtree caches (header): thickness
         // modulator, pillars, ridges_folded and jagged_term
-        // now carry Horizon's `cache` node, and the engine
+        // now carry Velors's `cache` node, and the engine
         // point paths (`sample_root`, temperature,
         // vegetation, depth) sample in a fresh cached
         // context instead of a default one that made every
@@ -7123,7 +7123,7 @@ mod tests {
     #[test]
     fn bh_density_pure_root_caches_exact() {
         // Pure-root caches (header): base_3d_noise, core,
-        // noodle and initial_density carry Horizon's
+        // noodle and initial_density carry Velors's
         // `cache` node; the beardifier-carrying final
         // roots do not. Node sharing must never change a
         // value or let a beardifier binding leak through
@@ -7224,7 +7224,7 @@ mod tests {
     #[test]
     fn bh_density_vein_root_caches_exact() {
         // Vein-root caches (header): toggle/ridged/gap
-        // carry Horizon's `cache` node for the
+        // carry Velors's `cache` node for the
         // `vein_samplers` consumer seam. Node sharing
         // must never change a value, least of all at the
         // y-band edges: the handed-out samplers probed
@@ -7236,7 +7236,7 @@ mod tests {
         let engine = DensityEngine::new(42);
         let again = DensityEngine::new(42);
         let samplers = engine.vein_samplers();
-        let mut context = horizon_core::density::SamplerContext::cached();
+        let mut context = velors_core::density::SamplerContext::cached();
         for (x, z) in [(0, 0), (37, -91), (-512, 1024)] {
             for y in [-64, -61, -60, -59, 0, 50, 51, 52, 319] {
                 for _ in 0..2 {
@@ -7295,7 +7295,7 @@ mod tests {
     #[test]
     fn bh_density_aquifer_root_caches_exact() {
         // Aquifer-root caches (header): barrier /
-        // floodedness / spread / lava carry Horizon's
+        // floodedness / spread / lava carry Velors's
         // `cache` node, sampled through `AquiferCache`'s
         // shared cached context in production. Node
         // sharing must never change a value: repeated
@@ -7303,7 +7303,7 @@ mod tests {
         // shared context stay exactly the fresh-context
         // values and a second same-seed engine's, and
         // `aquifer_substance` answers are unchanged.
-        use horizon_world::worldgen::aquifer::AquiferField;
+        use velors_world::worldgen::aquifer::AquiferField;
         let engine = DensityEngine::new(42);
         let again = DensityEngine::new(42);
         let fields = [
@@ -7312,7 +7312,7 @@ mod tests {
             AquiferField::Spread,
             AquiferField::Lava,
         ];
-        let mut context = horizon_core::density::SamplerContext::cached();
+        let mut context = velors_core::density::SamplerContext::cached();
         for pos in [[0, 0, 0], [13, -40, -7], [-100, 55, 33], [1000, -60, -1000]] {
             for _ in 0..2 {
                 for field in fields {
@@ -7325,7 +7325,7 @@ mod tests {
                         .aquifer_samplers
                         .get(field)
                         .sample_value(
-                            &mut horizon_core::density::SamplerContext::cached(),
+                            &mut velors_core::density::SamplerContext::cached(),
                             pos,
                         )
                         .unwrap();
@@ -7334,7 +7334,7 @@ mod tests {
                         .aquifer_samplers
                         .get(field)
                         .sample_value(
-                            &mut horizon_core::density::SamplerContext::cached(),
+                            &mut velors_core::density::SamplerContext::cached(),
                             pos,
                         )
                         .unwrap();
@@ -7533,7 +7533,7 @@ mod tests {
         // beardifier still moves final density by exactly
         // its own value, with unbinding restoring the
         // plain value.
-        use horizon_core::density::DensitySampler as _;
+        use velors_core::density::DensitySampler as _;
         let engine = DensityEngine::new(42);
         let again = DensityEngine::new(42);
         let mut sampler = engine.sampler();
@@ -7579,7 +7579,7 @@ mod tests {
         let expected = f64::from(
             beardifier
                 .sample_value(
-                    &mut horizon_core::density::SamplerContext::default(),
+                    &mut velors_core::density::SamplerContext::default(),
                     [x, y, z],
                 )
                 .unwrap(),
@@ -7717,7 +7717,7 @@ mod tests {
         // noodle bands, and a bound beardifier still
         // moves final density by exactly its own value,
         // with unbinding restoring the plain value.
-        use horizon_core::density::DensitySampler as _;
+        use velors_core::density::DensitySampler as _;
         let engine = DensityEngine::new(42);
         let again = DensityEngine::new(42);
         let mut sampler = engine.sampler();
@@ -7788,7 +7788,7 @@ mod tests {
         let expected = f64::from(
             beardifier
                 .sample_value(
-                    &mut horizon_core::density::SamplerContext::default(),
+                    &mut velors_core::density::SamplerContext::default(),
                     [x, y, z],
                 )
                 .unwrap(),
@@ -7841,7 +7841,7 @@ mod tests {
         // bands, and a bound beardifier still moves
         // final density by exactly its own value, with
         // unbinding restoring the plain value.
-        use horizon_core::density::DensitySampler as _;
+        use velors_core::density::DensitySampler as _;
         let engine = DensityEngine::new(42);
         let again = DensityEngine::new(42);
         let mut sampler = engine.sampler();
@@ -7905,7 +7905,7 @@ mod tests {
         let expected = f64::from(
             beardifier
                 .sample_value(
-                    &mut horizon_core::density::SamplerContext::default(),
+                    &mut velors_core::density::SamplerContext::default(),
                     [x, y, z],
                 )
                 .unwrap(),
@@ -7958,7 +7958,7 @@ mod tests {
         // bands, and a bound beardifier still moves
         // final density by exactly its own value, with
         // unbinding restoring the plain value.
-        use horizon_core::density::DensitySampler as _;
+        use velors_core::density::DensitySampler as _;
         let engine = DensityEngine::new(42);
         let again = DensityEngine::new(42);
         let mut sampler = engine.sampler();
@@ -8022,7 +8022,7 @@ mod tests {
         let expected = f64::from(
             beardifier
                 .sample_value(
-                    &mut horizon_core::density::SamplerContext::default(),
+                    &mut velors_core::density::SamplerContext::default(),
                     [x, y, z],
                 )
                 .unwrap(),
@@ -8077,7 +8077,7 @@ mod tests {
         // beardifier still moves final density by
         // exactly its own value, with unbinding
         // restoring the plain value.
-        use horizon_core::density::DensitySampler as _;
+        use velors_core::density::DensitySampler as _;
         let engine = DensityEngine::new(42);
         let again = DensityEngine::new(42);
         let mut sampler = engine.sampler();
@@ -8144,7 +8144,7 @@ mod tests {
         let expected = f64::from(
             beardifier
                 .sample_value(
-                    &mut horizon_core::density::SamplerContext::default(),
+                    &mut velors_core::density::SamplerContext::default(),
                     [x, y, z],
                 )
                 .unwrap(),
@@ -8199,7 +8199,7 @@ mod tests {
         // a bound beardifier still moves final density
         // by exactly its own value, with unbinding
         // restoring the plain value.
-        use horizon_core::density::DensitySampler as _;
+        use velors_core::density::DensitySampler as _;
         let engine = DensityEngine::new(42);
         let again = DensityEngine::new(42);
         let mut sampler = engine.sampler();
@@ -8271,7 +8271,7 @@ mod tests {
         let expected = f64::from(
             beardifier
                 .sample_value(
-                    &mut horizon_core::density::SamplerContext::default(),
+                    &mut velors_core::density::SamplerContext::default(),
                     [x, y, z],
                 )
                 .unwrap(),
@@ -8329,7 +8329,7 @@ mod tests {
         // beardifier still moves final density by
         // exactly its own value, with unbinding
         // restoring the plain value.
-        use horizon_core::density::DensitySampler as _;
+        use velors_core::density::DensitySampler as _;
         let engine = DensityEngine::new(42);
         let again = DensityEngine::new(42);
         let mut sampler = engine.sampler();
@@ -8396,7 +8396,7 @@ mod tests {
         let expected = f64::from(
             beardifier
                 .sample_value(
-                    &mut horizon_core::density::SamplerContext::default(),
+                    &mut velors_core::density::SamplerContext::default(),
                     [x, y, z],
                 )
                 .unwrap(),
@@ -8454,7 +8454,7 @@ mod tests {
         // still moves final density by exactly its own
         // value, with unbinding restoring the plain
         // value.
-        use horizon_core::density::DensitySampler as _;
+        use velors_core::density::DensitySampler as _;
         let engine = DensityEngine::new(42);
         let again = DensityEngine::new(42);
         let mut sampler = engine.sampler();
@@ -8537,7 +8537,7 @@ mod tests {
         let expected = f64::from(
             beardifier
                 .sample_value(
-                    &mut horizon_core::density::SamplerContext::default(),
+                    &mut velors_core::density::SamplerContext::default(),
                     [x, y, z],
                 )
                 .unwrap(),

@@ -6,13 +6,13 @@
 //!
 //! Three modes, exactly as decided:
 //! 1. Bundle beside the server (`<data_dir>/worldgen-bundle`
-//!    complete + `<data_dir>/horizon-resources/facts.json`):
+//!    complete + `<data_dir>/velors-resources/facts.json`):
 //!    used as-is, no network touched.
 //! 2. Missing + network: one-time download of the pinned
 //!    official Java server jar from Mojang's piston hosts,
 //!    sha1/size verified against the pins below, datapack
 //!    extracted and converted into the bundle maps the
-//!    Horizon generator reads, loot tables included
+//!    Velors generator reads, loot tables included
 //!    (`loot_tables.json`, identifier -> table JSON text)
 //!    together with what a loot loader needs to resolve
 //!    them: the datapack predicates (`predicates.json`,
@@ -34,7 +34,7 @@
 //!    the local cache against the downloaded jar) produce
 //!    the runtime-only legs: `blocks/structure-blocks.json`
 //!    (structure template state transforms) and the
-//!    Horizon resources `block-behaviours.json`,
+//!    Velors resources `block-behaviours.json`,
 //!    `gameplay-facts.json`, `cached-collision.nbt`
 //!    (`block-tags.json` needs no JVM: it is the converted
 //!    `block_tags.json` map under the resources name).
@@ -46,11 +46,11 @@
 //!    bundle stays partial and the missing legs are named
 //!    in the log. What happens next is the caller's engine
 //!    contract (EXBY 2026-12-23): `worldgenerator=java`
-//!    means Horizon generation only, so an incomplete
+//!    means Velors generation only, so an incomplete
 //!    bundle is a clear startup error, never a silent
 //!    fallback to local generation. Never fabricated data.
 //!
-//! Stock loot wiring: the horizon-items production loader
+//! Stock loot wiring: the velors-items production loader
 //! (`production_loot_items`) reads a datapack tree
 //! (`<root>/data/minecraft/loot_table/` + `predicate/` +
 //! `tags/item|block/`), never the bundle's flat maps, and
@@ -82,7 +82,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// Pinned vanilla version the vendored Horizon generator
+/// Pinned vanilla version the vendored Velors generator
 /// reads (see `live48::generator` VENDORED_JAVA_VERSION).
 pub const BUNDLE_VERSION: &str = "26.3";
 /// Official server jar pins (Mojang piston-meta manifest,
@@ -191,7 +191,7 @@ const BUNDLE_MAPS: [(&str, &str); 27] = [
 /// Structure-template state transforms
 /// (`rotate`/`mirror`/`full_block` per Java block state,
 /// plus loot-container and block-entity tables), read by
-/// the Horizon generator's `GeneratorData::load`
+/// the Velors generator's `GeneratorData::load`
 /// (`blocks/structure-blocks.json`); without it the
 /// structure gate refuses the bundle instead of silently
 /// generating structureless terrain. Runtime-only data:
@@ -200,10 +200,10 @@ const BUNDLE_MAPS: [(&str, &str); 27] = [
 pub const STRUCTURE_BLOCKS_FILE: &str =
     "blocks/structure-blocks.json";
 
-/// Horizon prepared-resource legs fetch-at-install is
+/// Velors prepared-resource legs fetch-at-install is
 /// responsible for, beyond `facts.json`: exactly the
-/// files `HorizonBridge::load` requires
-/// (`horizon_world::level::data::REQUIRED_RESOURCE_FILES`)
+/// files `VelorsBridge::load` requires
+/// (`velors_world::level::data::REQUIRED_RESOURCE_FILES`)
 /// for the production attach in `Game::new`
 /// (block tick/redstone/sculk). Without any one of them
 /// the bridge does not attach and the native engine runs,
@@ -214,7 +214,7 @@ pub const STRUCTURE_BLOCKS_FILE: &str =
 /// catalog plus the datapack tree), so it is produced
 /// opportunistically by the datagen leg but never blocks
 /// completeness.
-pub const HORIZON_RESOURCE_LEGS: [&str; 4] = [
+pub const VELORS_RESOURCE_LEGS: [&str; 4] = [
     "block-behaviours.json",
     "gameplay-facts.json",
     "block-tags.json",
@@ -239,7 +239,7 @@ pub enum BundleMode {
     LocalFallback(String),
     /// Another thread is already installing the bundle for
     /// this data dir (the bedrock-engine boot path installs
-    /// it in the background so Helix generation/mob AI never
+    /// it in the background so Bedrock generation/mob AI never
     /// wait on a 62 MiB download they do not use). Callers
     /// that need the bundle synchronously (java engine)
     /// never see this: they are the installing thread.
@@ -333,10 +333,10 @@ fn missing_legs(
     if !structure_blocks_ready(bundle_dir, resources_dir) {
         missing.push(STRUCTURE_BLOCKS_FILE.to_string());
     }
-    // Horizon resources the production bridge attach
-    // requires (see HORIZON_RESOURCE_LEGS).
-    for file in HORIZON_RESOURCE_LEGS {
-        if !horizon_resource_ready(resources_dir, file) {
+    // Velors resources the production bridge attach
+    // requires (see VELORS_RESOURCE_LEGS).
+    for file in VELORS_RESOURCE_LEGS {
+        if !velors_resource_ready(resources_dir, file) {
             missing.push(file.to_string());
         }
     }
@@ -449,7 +449,7 @@ fn structure_blocks_ready(
     })
 }
 
-/// One Horizon resource leg's readiness. `block-tags.json`
+/// One Velors resource leg's readiness. `block-tags.json`
 /// parses in full (same identifier -> tag-text shape as
 /// the bundle tag maps, ~120 KB). The exporter outputs
 /// are validated in full at production time before they
@@ -461,7 +461,7 @@ fn structure_blocks_ready(
 /// truncated copy still fails the closing-bracket check,
 /// and a malformed-but-bracketed file fails the bridge
 /// load loudly at attach, never silently.
-fn horizon_resource_ready(resources_dir: &Path, file: &str) -> bool {
+fn velors_resource_ready(resources_dir: &Path, file: &str) -> bool {
     match file {
         "block-tags.json" => load_bundle_map(
             resources_dir,
@@ -858,8 +858,8 @@ fn file_starts_with(path: &Path, want: u8) -> bool {
 
 /// Ensure the vanilla bundle beside the server, per the
 /// three decided modes. `data_dir` holds `worldgen-bundle/`
-/// and `horizon-resources/`; env overrides
-/// (`BH_WORLGEN_BUNDLE` / `BH_HORIZON_RESOURCES`) name the
+/// and `velors-resources/`; env overrides
+/// (`BH_WORLGEN_BUNDLE` / `BH_VELORS_RESOURCES`) name the
 /// exact dirs when set, matching the existing probe.
 /// `VELORS_BUNDLE_FETCH=off` disables the download leg
 /// (mode 3 by operator choice). Never fatal itself: the
@@ -925,20 +925,20 @@ pub fn ensure_bundle(data_dir: &Path) -> BundleMode {
     mode
 }
 
-/// Pinned Helix worldgen commit the sidecar is built from
-/// (tools/helix-sidecar/install.sh; the hello handshake
+/// Pinned Bedrock worldgen commit the sidecar is built from
+/// (tools/bedrock-sidecar/install.sh; the hello handshake
 /// refuses any other commit).
-pub const HELIX_WORLDGEN_COMMIT: &str =
+pub const BEDROCK_WORLDGEN_COMMIT: &str =
     "995e1f2cec685921d338e57bfd71684ae37ca4b1";
 
-/// Registry data files the Helix sidecar reads at runtime
+/// Registry data files the Bedrock sidecar reads at runtime
 /// (`overworld/testdata/` in the pinned checkout), with
 /// sha256 pins taken from that checkout. The shipped zip
-/// carries them under `.helix/` beside the binaries; a lone
+/// carries them under `.bedrock/` beside the binaries; a lone
 /// binary in an empty folder does not, and the sidecar then
 /// crashed at boot with "block_palette.nbt not found" -- the
 /// server did not create its own necessary contents.
-const HELIX_REGISTRY_FILES: &[(&str, &str)] = &[
+const BEDROCK_REGISTRY_FILES: &[(&str, &str)] = &[
     ("bds_villages.txt",
      "95057eb61f20b287e3bf6ef7842e03fad692d894bebef025afc8c6c0eed5ca4c"),
     ("biomes.json",
@@ -953,10 +953,10 @@ const HELIX_REGISTRY_FILES: &[(&str, &str)] = &[
      "c575c9c9ff2c15c6e6c6d7fe9e47ffbf4c5b8fce9c68e1033753175cce03e829"),
 ];
 
-/// Helix license/notice files kept beside the downloaded
+/// Bedrock license/notice files kept beside the downloaded
 /// data, exactly as the zip ships them (PolyForm
 /// Noncommercial: the notices travel with the data).
-const HELIX_LICENSE_FILES: &[(&str, &str)] = &[
+const BEDROCK_LICENSE_FILES: &[(&str, &str)] = &[
     ("LICENSE",
      "3094bde02dbe9b1ce4e5e02abdf77c7a991eea3043968f9d8690089da26ead38"),
     ("NOTICE.md",
@@ -965,26 +965,26 @@ const HELIX_LICENSE_FILES: &[(&str, &str)] = &[
      "82137a554d05cf2e572e7ea69971f6a5b33c9b1df24e3f11dac823034f158037"),
 ];
 
-fn helix_registry_complete(dir: &Path) -> bool {
-    HELIX_REGISTRY_FILES.iter().all(|(name, pin)| {
+fn bedrock_registry_complete(dir: &Path) -> bool {
+    BEDROCK_REGISTRY_FILES.iter().all(|(name, pin)| {
         std::fs::read(dir.join(name))
             .is_ok_and(|b| sha256_hex(&b) == *pin)
     })
 }
 
-/// Make sure the Helix sidecar's registry data exists before
+/// Make sure the Bedrock sidecar's registry data exists before
 /// it is spawned. Returns `Some(testdata_dir)` when the data
 /// lives under `data_dir` (already there, or just downloaded
-/// from the pinned Helix commit) and the caller must point
-/// the sidecar at it (`HELIX_DATA_DIR`); `None` when the
-/// sidecar's own search (env vars, `./.helix`, beside its
+/// from the pinned Bedrock commit) and the caller must point
+/// the sidecar at it (`BEDROCK_DATA_DIR`); `None` when the
+/// sidecar's own search (env vars, `./.bedrock`, beside its
 /// binary -- the shipped zip layout) already finds it, or on
 /// Android where the APK ships the data. Downloading is the
 /// same fetch-at-install contract as the vanilla bundle:
 /// pinned commit, sha256 per file, kept locally, never
 /// vendored into this repo or binary. `VELORS_BUNDLE_FETCH=off`
 /// disables it and the error names the manual remedy.
-pub fn ensure_helix_registry_data(
+pub fn ensure_bedrock_registry_data(
     data_dir: &Path,
 ) -> Result<Option<PathBuf>, String> {
     if cfg!(target_os = "android") {
@@ -992,13 +992,13 @@ pub fn ensure_helix_registry_data(
     }
     // Operator-pinned locations are authoritative: never
     // second-guess or overwrite them.
-    if std::env::var_os("HELIX_DATA_DIR").is_some()
-        || std::env::var_os("HELIX_WORLDGEN_DIR").is_some()
+    if std::env::var_os("BEDROCK_DATA_DIR").is_some()
+        || std::env::var_os("BEDROCK_WORLDGEN_DIR").is_some()
     {
         return Ok(None);
     }
-    // The sidecar's own search order (helixreg.DataDirCandidates):
-    // ./.helix, beside the sidecar binary, its parent. The
+    // The sidecar's own search order (bedrockreg.DataDirCandidates):
+    // ./.bedrock, beside the sidecar binary, its parent. The
     // velors exe dir is where the sidecar ships, so checking
     // it here mirrors that search closely enough to stay
     // silent on a stock zip install.
@@ -1028,7 +1028,7 @@ pub fn ensure_helix_registry_data(
     }
     let worldgen_dir = data_dir.join(".velors/bedrock").join("worldgen");
     let testdata = worldgen_dir.join("overworld").join("testdata");
-    if helix_registry_complete(&testdata) {
+    if bedrock_registry_complete(&testdata) {
         return Ok(Some(testdata));
     }
     if std::env::var("VELORS_BUNDLE_FETCH")
@@ -1043,8 +1043,8 @@ pub fn ensure_helix_registry_data(
     }
     eprintln!(
         "[velors] engine data missing; downloading it once \
-         from the pinned Helix commit {} into {}",
-        &HELIX_WORLDGEN_COMMIT[..12],
+         from the pinned Bedrock commit {} into {}",
+        &BEDROCK_WORLDGEN_COMMIT[..12],
         testdata.display()
     );
     let fetch = |rel: &str, pin: &str, dest: &Path| {
@@ -1055,7 +1055,7 @@ pub fn ensure_helix_registry_data(
         }
         let url = format!(
             "https://raw.githubusercontent.com/\
-             helix-bedrock/worldgen/{HELIX_WORLDGEN_COMMIT}/{rel}"
+             bedrock-bedrock/worldgen/{BEDROCK_WORLDGEN_COMMIT}/{rel}"
         );
         let resp = http_agent()
             .get(&url)
@@ -1073,7 +1073,7 @@ pub fn ensure_helix_registry_data(
         }
         write_atomic(dest, &buf)
     };
-    for (name, pin) in HELIX_REGISTRY_FILES {
+    for (name, pin) in BEDROCK_REGISTRY_FILES {
         fetch(
             &format!("overworld/testdata/{name}"),
             pin,
@@ -1081,15 +1081,15 @@ pub fn ensure_helix_registry_data(
         )
         .map_err(|e| {
             format!(
-                "cannot install Helix registry data: {e}; \
-                 copy the .helix folder from the velors zip \
+                "cannot install Bedrock registry data: {e}; \
+                 copy the .bedrock folder from the velors zip \
                  beside the server, or set \
-                 HELIX_WORLDGEN_DIR to a Helix worldgen \
+                 BEDROCK_WORLDGEN_DIR to a Bedrock worldgen \
                  checkout"
             )
         })?;
     }
-    for (name, pin) in HELIX_LICENSE_FILES {
+    for (name, pin) in BEDROCK_LICENSE_FILES {
         // License files are best-effort beside the data: a
         // failed notice download must not brick generation,
         // but it is named in the log, never silent.
@@ -1111,7 +1111,7 @@ fn ensure_bundle_inner(data_dir: &Path) -> BundleMode {
     let bundle_dir = std::env::var_os("BH_WORLGEN_BUNDLE")
         .map(PathBuf::from)
         .unwrap_or_else(|| data_dir.join(".velors/java-bundle"));
-    let resources_dir = std::env::var_os("BH_HORIZON_RESOURCES")
+    let resources_dir = std::env::var_os("BH_VELORS_RESOURCES")
         .map(PathBuf::from)
         .unwrap_or_else(|| data_dir.join(".velors/java-resources"));
     let missing = missing_legs(&bundle_dir, &resources_dir);
@@ -1172,7 +1172,7 @@ fn ensure_bundle_inner(data_dir: &Path) -> BundleMode {
     // Stock loot wiring on every path, not only a complete
     // bundle: loot maps already beside the server (mode 1,
     // just downloaded, or a partial bundle whose generator
-    // legs are missing) must reach the horizon-items loot
+    // legs are missing) must reach the velors-items loot
     // loader, which reads a datapack tree and does not know
     // `data_dir` (see module header). Best-effort and never
     // fatal like the bundle itself; a failure names itself
@@ -1213,7 +1213,7 @@ fn local_fallback(
 /// `data/minecraft/`. Exactly the legs a loot loader
 /// resolves: tables, the predicates their conditions name,
 /// and the tag registries their `#minecraft:...`
-/// references name (item/block are what the horizon-items
+/// references name (item/block are what the velors-items
 /// production loader installs today; the rest are the
 /// already-fetched loot-support legs, materialized in
 /// their datapack places so no fetched leg dangles).
@@ -1241,7 +1241,7 @@ const STOCK_LOOT_MARKER: &str = ".velors-stock-loot-root";
 static STOCK_LOOT_LOCK: std::sync::Mutex<()> =
     std::sync::Mutex::new(());
 
-/// Point the horizon-items loot loader at the stock
+/// Point the velors-items loot loader at the stock
 /// bundle's loot tables. That loader
 /// (`production_loot_items`, lazy on first block break --
 /// after `Game::new` runs `ensure_bundle`) searches
@@ -1286,7 +1286,7 @@ fn install_stock_loot_root(
     Ok(Some(root))
 }
 
-/// An operator datapack where the horizon-items loader
+/// An operator datapack where the velors-items loader
 /// would find one without us: mirrors its candidate bases
 /// (working dir, exe dir, bundle env dirs and their
 /// parents) and its `data/<ns>/loot_table/` gate, minus
@@ -1306,7 +1306,7 @@ fn operator_datapack_present(bundle_dir: &Path) -> bool {
             bases.push(dir.to_owned());
         }
     }
-    for var in ["BH_WORLGEN_BUNDLE", "BH_HORIZON_RESOURCES"] {
+    for var in ["BH_WORLGEN_BUNDLE", "BH_VELORS_RESOURCES"] {
         if let Some(dir) =
             std::env::var_os(var).map(PathBuf::from)
         {
@@ -1654,23 +1654,23 @@ fn fetch_and_convert(
             )
             || !biome_parameters_ready(bundle_dir);
     // Exporter legs (runtime-only tables; see
-    // STRUCTURE_BLOCKS_FILE / HORIZON_RESOURCE_LEGS):
-    // structure transforms plus the three Horizon
+    // STRUCTURE_BLOCKS_FILE / VELORS_RESOURCE_LEGS):
+    // structure transforms plus the three Velors
     // resources no datapack/report carries.
     let exporter_needs = ExporterNeeds {
         structure_blocks: !structure_blocks_ready(
             bundle_dir,
             resources_dir,
         ),
-        block_behaviours: !horizon_resource_ready(
+        block_behaviours: !velors_resource_ready(
             resources_dir,
             "block-behaviours.json",
         ),
-        gameplay_facts: !horizon_resource_ready(
+        gameplay_facts: !velors_resource_ready(
             resources_dir,
             "gameplay-facts.json",
         ),
-        cached_collision: !horizon_resource_ready(
+        cached_collision: !velors_resource_ready(
             resources_dir,
             "cached-collision.nbt",
         ),
@@ -1681,7 +1681,7 @@ fn fetch_and_convert(
     // bridge reads): no JVM, and no jar either when the
     // map is already beside the server.
     let need_block_tags =
-        !horizon_resource_ready(resources_dir, "block-tags.json");
+        !velors_resource_ready(resources_dir, "block-tags.json");
     // Legs are independent: no JVM (datagen/exporter legs)
     // must not starve the Geyser tables or the datapack
     // convert, and a failed jar download must not either.
@@ -1742,7 +1742,7 @@ fn fetch_and_convert(
     if need_block_tags {
         match install_block_tags(bundle_dir, resources_dir) {
             Ok(()) => eprintln!(
-                "[bundle] horizon-resources/block-tags.json \
+                "[bundle] velors-resources/block-tags.json \
                  installed from converted block_tags.json"
             ),
             Err(e) => errors.push(e),
@@ -2228,19 +2228,19 @@ fn fetch_geyser_mappings(
     flate2::read::GzDecoder::new(&gz[..])
         .read_to_end(&mut raw)
         .map_err(|e| format!("blocks.nbt gunzip: {e}"))?;
-    let (named, _) = horizon_core::nbt::read_named(
+    let (named, _) = velors_core::nbt::read_named(
         &raw,
-        horizon_core::nbt::Limits::default(),
+        velors_core::nbt::Limits::default(),
     )
     .map_err(|e| format!("blocks.nbt parse: {e:?}"))?;
     let entries = match named.tag.get("bedrock_mappings") {
-        Some(horizon_core::nbt::Tag::List(list)) => list,
+        Some(velors_core::nbt::Tag::List(list)) => list,
         _ => return Err("blocks.nbt has no bedrock_mappings".into()),
     };
     let mut out = Vec::with_capacity(entries.len());
     for entry in entries {
         let mut obj = serde_json::Map::new();
-        if let Some(horizon_core::nbt::Tag::String(name)) =
+        if let Some(velors_core::nbt::Tag::String(name)) =
             entry.get("bedrock_identifier")
         {
             obj.insert(
@@ -2265,15 +2265,15 @@ fn fetch_geyser_mappings(
     Ok(())
 }
 
-fn tag_to_json(tag: &horizon_core::nbt::Tag) -> serde_json::Value {
-    use horizon_core::nbt::Tag;
+fn tag_to_json(tag: &velors_core::nbt::Tag) -> serde_json::Value {
+    use velors_core::nbt::Tag;
     match tag {
         Tag::Byte(v) => serde_json::json!(*v),
         Tag::Short(v) => serde_json::json!(*v),
         Tag::Int(v) => serde_json::json!(*v),
         Tag::Long(v) => serde_json::json!(*v),
         // Float/Double hold IEEE bit patterns in
-        // horizon-core's Tag, not the values themselves.
+        // velors-core's Tag, not the values themselves.
         Tag::Float(bits) => {
             serde_json::json!(f32::from_bits(*bits))
         }
@@ -2445,14 +2445,14 @@ fn run_datagen(
     }
     // `items.json`: merge the per-item component reports
     // (`reports/minecraft/components/item/<item>.json`)
-    // into the identifier -> components map the Horizon
+    // into the identifier -> components map the Velors
     // item-defaults codec reads. Opportunistic leg (no
     // production consumer today; see
-    // HORIZON_RESOURCE_LEGS): a missing report tree is
+    // VELORS_RESOURCE_LEGS): a missing report tree is
     // logged, never fatal to the datagen leg.
     match merge_item_components(&out, resources_dir) {
         Ok(count) => eprintln!(
-            "[bundle] horizon-resources/items.json merged \
+            "[bundle] velors-resources/items.json merged \
              from data-generator reports ({count} items)"
         ),
         Err(e) => eprintln!(
@@ -2471,7 +2471,7 @@ fn run_datagen(
 /// Merge `reports/minecraft/components/item/*.json` into
 /// `<resources>/items.json` (`minecraft:<stem>` ->
 /// component object), the shape
-/// `horizon_world::item_defaults::read` decodes.
+/// `velors_world::item_defaults::read` decodes.
 fn merge_item_components(
     datagen_out: &Path,
     resources_dir: &Path,
@@ -2512,7 +2512,7 @@ fn merge_item_components(
     Ok(count)
 }
 
-/// Install `horizon-resources/block-tags.json` from the
+/// Install `velors-resources/block-tags.json` from the
 /// converted bundle `block_tags.json` map: identical
 /// identifier -> tag-JSON-text shape, so this is a local
 /// copy of already-fetched data, no JVM and (when the map
@@ -2582,22 +2582,22 @@ const EXPORTER_SOURCES: [(&str, &str, &str); 4] = [
         include_str!("bundle_exporters/StructureBlocksExporter.java"),
     ),
     (
-        "dev/horizonlab/parity/VanillaBlockBehaviourExporter.java",
-        "dev.horizonlab.parity.VanillaBlockBehaviourExporter",
+        "dev/velorslab/parity/VanillaBlockBehaviourExporter.java",
+        "dev.velorslab.parity.VanillaBlockBehaviourExporter",
         include_str!(
             "bundle_exporters/VanillaBlockBehaviourExporter.java"
         ),
     ),
     (
-        "dev/horizonlab/parity/VanillaGameplayFactsExporter.java",
-        "dev.horizonlab.parity.VanillaGameplayFactsExporter",
+        "dev/velorslab/parity/VanillaGameplayFactsExporter.java",
+        "dev.velorslab.parity.VanillaGameplayFactsExporter",
         include_str!(
             "bundle_exporters/VanillaGameplayFactsExporter.java"
         ),
     ),
     (
-        "dev/horizonlab/parity/VanillaCollisionOracle.java",
-        "dev.horizonlab.parity.VanillaCollisionOracle",
+        "dev/velorslab/parity/VanillaCollisionOracle.java",
+        "dev.velorslab.parity.VanillaCollisionOracle",
         include_str!("bundle_exporters/VanillaCollisionOracle.java"),
     ),
 ];
@@ -2676,7 +2676,7 @@ fn run_exporter(
     eprintln!("[bundle] exporter leg {leg}: running {main_class}");
     let output = std::process::Command::new(java)
         .arg("-Xmx1g")
-        .arg("-Dhorizon.prepare.reuse=true")
+        .arg("-Dvelors.prepare.reuse=true")
         .arg("-cp")
         .arg(classpath)
         .arg(main_class)
@@ -2832,7 +2832,7 @@ fn run_exporters(
         let done = run_exporter(
             &java,
             &run_classpath,
-            "dev.horizonlab.parity.VanillaBlockBehaviourExporter",
+            "dev.velorslab.parity.VanillaBlockBehaviourExporter",
             &[&staging],
             leg,
         )
@@ -2854,7 +2854,7 @@ fn run_exporters(
         let done = run_exporter(
             &java,
             &run_classpath,
-            "dev.horizonlab.parity.VanillaGameplayFactsExporter",
+            "dev.velorslab.parity.VanillaGameplayFactsExporter",
             &[&staging],
             leg,
         )
@@ -2882,7 +2882,7 @@ fn run_exporters(
                 run_exporter(
                     &java,
                     &run_classpath,
-                    "dev.horizonlab.parity.VanillaCollisionOracle",
+                    "dev.velorslab.parity.VanillaCollisionOracle",
                     &[Path::new("generate"), &staging_dir],
                     leg,
                 )
@@ -2997,13 +2997,13 @@ fn validate_cached_collision(
     bytes: &[u8],
     registry_states: Option<usize>,
 ) -> Result<String, String> {
-    let (named, _) = horizon_core::nbt::read_named(
+    let (named, _) = velors_core::nbt::read_named(
         bytes,
-        horizon_core::nbt::Limits::tables(),
+        velors_core::nbt::Limits::tables(),
     )
     .map_err(|e| format!("cached-collision.nbt: {e:?}"))?;
     let states = match named.tag.get("states") {
-        Some(horizon_core::nbt::Tag::List(list)) => list.len(),
+        Some(velors_core::nbt::Tag::List(list)) => list.len(),
         _ => {
             return Err(
                 "cached-collision.nbt: missing states table"
@@ -3012,7 +3012,7 @@ fn validate_cached_collision(
         }
     };
     let cached = match named.tag.get("cached_shapes") {
-        Some(horizon_core::nbt::Tag::IntArray(rows)) => rows.len(),
+        Some(velors_core::nbt::Tag::IntArray(rows)) => rows.len(),
         _ => {
             return Err(
                 "cached-collision.nbt: missing cached_shapes \
@@ -3130,7 +3130,7 @@ mod tests {
 
     #[test]
     fn tag_to_json_decodes_float_bits_and_arrays() {
-        use horizon_core::nbt::Tag;
+        use velors_core::nbt::Tag;
         assert_eq!(
             tag_to_json(&Tag::Float(1.5f32.to_bits())),
             serde_json::json!(1.5)
@@ -3226,13 +3226,13 @@ mod tests {
         std::fs::write(resources.join("facts.json"), "").unwrap();
         assert!(!bundle_complete(&bundle, &resources));
         std::fs::write(resources.join("facts.json"), "{}").unwrap();
-        // Exporter/Horizon-resource legs are completeness
+        // Exporter/Velors-resource legs are completeness
         // too: without them the bundle is partial by name
         // (structure gate refuses, bridge never attaches),
         // so mode 1 must not keep it. Synthetic fixtures.
         for leg in [STRUCTURE_BLOCKS_FILE]
             .into_iter()
-            .chain(HORIZON_RESOURCE_LEGS)
+            .chain(VELORS_RESOURCE_LEGS)
         {
             assert!(
                 missing_legs(&bundle, &resources)
@@ -4026,7 +4026,7 @@ mod tests {
     #[test]
     fn stock_loot_root_materializes_datapack_tree() {
         // Regression: a stock install fetched
-        // loot_tables.json but the horizon-items loader
+        // loot_tables.json but the velors-items loader
         // only reads a datapack tree it can find, so the
         // fetched tables were never read. The materialized
         // root must carry tables, predicates and item/block
@@ -4232,9 +4232,9 @@ mod tests {
         assert!(line.contains("predicates.json"), "{line}");
         assert!(line.contains("item_tags.json"), "{line}");
         assert!(line.contains("facts.json"), "{line}");
-        // Exporter/Horizon-resource legs are named too.
+        // Exporter/Velors-resource legs are named too.
         assert!(line.contains(STRUCTURE_BLOCKS_FILE), "{line}");
-        for leg in HORIZON_RESOURCE_LEGS {
+        for leg in VELORS_RESOURCE_LEGS {
             assert!(line.contains(leg), "{leg}: {line}");
         }
         // `items.json` has no production consumer, so it
@@ -4298,7 +4298,7 @@ mod tests {
         )
         .unwrap();
         install_block_tags(&bundle, &resources).unwrap();
-        assert!(horizon_resource_ready(
+        assert!(velors_resource_ready(
             &resources,
             "block-tags.json"
         ));

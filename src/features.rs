@@ -1,4 +1,4 @@
-//! Feature placement: Horizon bodies behind a Bedrock-shaped
+//! Feature placement: Velors bodies behind a Bedrock-shaped
 //! pure-cell API, plus the local audit/fix pass. Nothing here
 //! stamps a chunk; attempt counts, biome gates and density stay
 //! the caller's (several local/BDS-unverified, per-entry docs).
@@ -6,7 +6,7 @@
 //! BDS parity; compile + supervisor + EXBY phone test gate any
 //! complete/vanilla claim. Bedrock generation is closed-source:
 //! tables follow documented Java/Bedrock-shared data and observed
-//! Bedrock behaviour, not byte-for-byte Mojang code. Horizon is
+//! Bedrock behaviour, not byte-for-byte Mojang code. Velors is
 //! Java-shaped (FeatureWorld/BlockStateId vs Bedrock runtime
 //! hashes), so bodies are harmonised, not verbatim transplants.
 //!
@@ -15,30 +15,30 @@
 //! `ore_air_exposure_keep`, `valid_tree_pos`,
 //! `fallen_tree_cells_sampled` (adapted, live), `fix_chunk`,
 //! `LegacyRandom`, placed-feature placement
-//! (`horizon_placement_positions` + modifier builders, worldgen
+//! (`velors_placement_positions` + modifier builders, worldgen
 //! `placed_positions`), and the configured dispatcher
-//! `horizon_configured_feature_cells{,_in}` (dimensions nether
+//! `velors_configured_feature_cells{,_in}` (dimensions nether
 //! fungus uses `_in`; live48 tree/vegetation/disk/block-pile/
 //! vines/dripstone/root-system/block-column/projected delegate
 //! to it; `_with`/`_with_effects`/`_in_with_effects` live only
 //! as internal delegates). Carving mask is live but worldgen
-//! names `live48::cave::horizon_carving_mask` directly; this
+//! names `live48::cave::velors_carving_mask` directly; this
 //! file's re-export is not the production path.
 //! LIVE presets (direct worldgen/dimensions caller):
-//! `horizon_bamboo_cells` (caller supplies `surface_y`),
-//! `bedrock_melon_pile_cells`, `horizon_huge_mushroom_cells`,
-//! `horizon_coral_cells`, `horizon_tree_stamp_cells` (preset
-//! JSON via `horizon_tree_feature_json`, also live48 root-system
+//! `velors_bamboo_cells` (caller supplies `surface_y`),
+//! `bedrock_melon_pile_cells`, `velors_huge_mushroom_cells`,
+//! `velors_coral_cells`, `velors_tree_stamp_cells` (preset
+//! JSON via `velors_tree_feature_json`, also live48 root-system
 //! azalea), gated disk bundles
-//! `horizon_underwater_disk_placement_on` /
-//! `horizon_mangrove_disk_placement_on` (worldgen stamps
+//! `velors_underwater_disk_placement_on` /
+//! `velors_mangrove_disk_placement_on` (worldgen stamps
 //! outcome + queues postprocessing marks bounds-filtered
-//! via `stamp_disk_placement`), cave trio `horizon_lake_cells` /
-//! `horizon_monster_room_cells` / `horizon_amethyst_geode_cells`,
-//! `horizon_sculk_patch_cells_with_effects`,
-//! `horizon_glowstone_cluster_cells_in`,
-//! `horizon_chorus_cells_in` (End bounds), and
-//! `horizon_replace_blob_cells_in` (nether, via live48).
+//! via `stamp_disk_placement`), cave trio `velors_lake_cells` /
+//! `velors_monster_room_cells` / `velors_amethyst_geode_cells`,
+//! `velors_sculk_patch_cells_with_effects`,
+//! `velors_glowstone_cluster_cells_in`,
+//! `velors_chorus_cells_in` (End bounds), and
+//! `velors_replace_blob_cells_in` (nether, via live48).
 //! LIVE via decoration attempts worldgen calls:
 //! `decoration_moss_patch_attempts`,
 //! `decoration_multiface_attempts`,
@@ -47,41 +47,41 @@
 //! stampable-gated), `decoration_vines_attempts` (lush-cave row
 //! only; jungle row omitted, conflicting y/fixup semantics).
 //! Snow has no entry here: structures' village route calls
-//! live48 `horizon_snow_pile_cells_gated`.
+//! live48 `velors_snow_pile_cells_gated`.
 //!
-//! CALLER-READY, not live however complete the Horizon body:
+//! CALLER-READY, not live however complete the Velors body:
 //! plain disk bundle/effects entries
-//! (`horizon_disk_placement_on`,
-//! `horizon_disk_cells_on_with_effects`, test-only;
+//! (`velors_disk_placement_on`,
+//! `velors_disk_cells_on_with_effects`, test-only;
 //! generation runs the gated bundles above, marks queued)
 //! + gate/overlay re-exports (worldgen names live48 disk's
 //! gates/overlays directly, not these re-exports),
-//! `horizon_large_ore_vein_rules` (needs worldgen surface splice
+//! `velors_large_ore_vein_rules` (needs worldgen surface splice
 //! + live48 material_stage vein names),
 //! `decoration_spring_attempts` /
 //! `decoration_spring_boundary_attempts` (spring is live via
 //! worldgen calling live48 `place_spring_boundary` directly,
 //! water only, lava unwired; `SPRING_LEGACY_RULE_*` deliberately
 //! unmapped, engine-internal attempt data not in-repo),
-//! `horizon_placed_feature_cells{,_with_effects,_in,
-//! _in_with_effects}`, `horizon_tree_cells`,
-//! `horizon_fallen_tree_cells`, and plain convenience forms
+//! `velors_placed_feature_cells{,_with_effects,_in,
+//! _in_with_effects}`, `velors_tree_cells`,
+//! `velors_fallen_tree_cells`, and plain convenience forms
 //! whose `_on`/`_faces`/`_in`/`_with_effects` sibling is live:
-//! `horizon_moss_patch_cells`, `horizon_multiface_cells`,
-//! `horizon_disk_cells`, `horizon_sculk_patch_cells`,
-//! `horizon_glowstone_cluster_cells`, `horizon_chorus_cells`,
-//! `horizon_replace_blob_cells`.
+//! `velors_moss_patch_cells`, `velors_multiface_cells`,
+//! `velors_disk_cells`, `velors_sculk_patch_cells`,
+//! `velors_glowstone_cluster_cells`, `velors_chorus_cells`,
+//! `velors_replace_blob_cells`.
 //!
 //! Guards (all before any RNG draw / block read, in-bounds
 //! cells/RNG unchanged): configured/placed cores and direct
 //! presets (ore/scattered/replace-blob/bamboo/fallen) reject
 //! inverted, i32-extreme or overspan (>4096) dimension bounds
-//! and origins within 4096 of an i32 extreme (Horizon walks do
+//! and origins within 4096 of an i32 extreme (Velors walks do
 //! unchecked `origin +- reach`); `Vec`-returning entries answer
 //! empty, placement entries return `PlacementPositionsError`
-//! (`InvalidOrigin`/`InvalidModifier`, never Horizon's
+//! (`InvalidOrigin`/`InvalidModifier`, never Velors's
 //! `WorkLimit`). Modifier trees are validated whole against
-//! Horizon's decode bounds plus decode gaps (`Fixed` positions,
+//! Velors's decode bounds plus decode gaps (`Fixed` positions,
 //! `i32::MIN` predicate offset, negative plateau/inner,
 //! non-finite clamped-normal, inverted absolute anchors);
 //! relative anchors and context-returned heights stay the
@@ -92,7 +92,7 @@
 //! length outside 0..=16 is rejected (direction+length draws
 //! already spent, gap draw not).
 //!
-//! Adapter notes: ore/scattered/replace-blob run Horizon's own
+//! Adapter notes: ore/scattered/replace-blob run Velors's own
 //! `place` against a four-state synthetic registry (air/stone/
 //! cave_air/void_air); caller filters by real target block and
 //! rolls `ore_air_exposure_keep` per cell. The vegetation
@@ -102,16 +102,16 @@
 //! the palette did not wire them. Dispatcher records
 //! `schedule_block_tick`/`schedule_fluid_tick`/
 //! `mark_postprocessing` and cave spawner/loot assignments
-//! (`HorizonFeatureSideEffects`, last-wins merge, never
+//! (`VelorsFeatureSideEffects`, last-wins merge, never
 //! overwrite); plain entries discard ticks/marks explicitly and
 //! error on recorded spawner/loot. `glowstone_blob` rewrites to
-//! Horizon's `random_neighbor_spread` with the empty-above-origin
+//! Velors's `random_neighbor_spread` with the empty-above-origin
 //! guard restored; nested forms error. Glowstone y draw is
 //! mirrored vs old Java `-nextInt(12)` (same range/distribution/
 //! draw count, not per-draw identical). Audit rules are generous
 //! where name-only checks cannot read facing/state, so legit
 //! generated instances should pass; Bedrock spellings sit beside
-//! Java ones. Local duplicates Horizon replaces are deleted
+//! Java ones. Local duplicates Velors replaces are deleted
 //! (leaf-distance, tree decorators, block-blob, bamboo/moss/
 //! mushroom/multiface/coral JSON, snow/bamboo-column attempts);
 //! `live48::block_blob` is the sole block-blob body.
@@ -172,30 +172,30 @@ pub fn expected_ore_blocks(batch: &OreBatch) -> f64 {
 
 // Stone blobs (granite/diorite/andesite/tuff/dirt/gravel)
 // have no table here: worldgen's live `BLOBS` table drives
-// Horizon's `ore_blob_cells` at vanilla sizes 64/33. The
+// Velors's `ore_blob_cells` at vanilla sizes 64/33. The
 // calibrated ellipsoid radii table that duplicated that
 // (zero callers) was deleted 2026-12-16.
 
 // ---------------------------------------------------------------------------
 // Legacy RNG + vanilla carver configs. The carve itself is
-// Horizon's mask API below (live via worldgen); the adapted
+// Velors's mask API below (live via worldgen); the adapted
 // ellipsoid step walks that duplicated it had zero callers
 // and were deleted 2026-12-16.
 // ---------------------------------------------------------------------------
 
 /// Java `java.util.Random` 48-bit LCG — vanilla carver/feature
-/// streams. Single owner: Horizon's own
-/// `horizon_core::random::LegacyRandom`, re-exported here so
+/// streams. Single owner: Velors's own
+/// `velors_core::random::LegacyRandom`, re-exported here so
 /// existing `crate::features::LegacyRandom` paths name the
-/// Horizon type directly (the local wrapper duplicate was
+/// Velors type directly (the local wrapper duplicate was
 /// deleted 2026-12-16; stream is draw-for-draw identical).
 /// Bedrock adaptation lives in `LegacyRandomExt` below:
-/// panic-on-non-positive-bound (Java `nextInt` throws, Horizon
+/// panic-on-non-positive-bound (Java `nextInt` throws, Velors
 /// returns `InvalidBound`) plus provider helpers that panic
 /// before any draw on out-of-decode-bounds inputs.
-pub use horizon_core::random::{LegacyPositionalRandom, LegacyRandom};
+pub use velors_core::random::{LegacyPositionalRandom, LegacyRandom};
 
-/// Bedrock provider/bound helpers over Horizon's stream.
+/// Bedrock provider/bound helpers over Velors's stream.
 pub trait LegacyRandomExt {
     fn next_int_bound_panic(&mut self, bound: i32) -> i32;
     fn uniform_f32(&mut self, min: f32, max: f32) -> f32;
@@ -219,7 +219,7 @@ pub trait LegacyRandomExt {
 /// Panic before any draw unless `min..=max` is a
 /// non-inverted span expressible as a positive
 /// bounded-draw bound (`max - min + 1` within
-/// `1..=i32::MAX`); Horizon alone would wrap an
+/// `1..=i32::MAX`); Velors alone would wrap an
 /// inverted/over-wide span into a bogus bound.
 fn assert_provider_span(name: &str, min: i32, max: i32) {
     let span = i64::from(max) - i64::from(min) + 1;
@@ -245,14 +245,14 @@ fn assert_clamped_normal(
 impl LegacyRandomExt for LegacyRandom {
     /// Java `nextInt(bound)`, bound > 0.
     fn next_int_bound_panic(&mut self, bound: i32) -> i32 {
-        horizon_core::random::RandomSource::next_int_bound(
+        velors_core::random::RandomSource::next_int_bound(
             self, bound)
             .expect("bound must be positive")
     }
     /// Vanilla uniform float provider (direct
-    /// Horizon sample). Panics before any draw
+    /// Velors sample). Panics before any draw
     /// unless both bounds are finite, `min <
-    /// max` (Horizon's decode bound) and the
+    /// max` (Velors's decode bound) and the
     /// range itself is finite.
     fn uniform_f32(&mut self, min: f32, max: f32) -> f32 {
         assert!(
@@ -262,17 +262,17 @@ impl LegacyRandomExt for LegacyRandom {
             "uniform float provider bounds \
              {min}..{max} not \
              finite/increasing");
-        horizon_world::worldgen::value_provider::FloatProvider::Uniform {
+        velors_world::worldgen::value_provider::FloatProvider::Uniform {
             min, max,
         }
         .sample(self)
     }
-    /// Vanilla trapezoid float provider (direct Horizon
+    /// Vanilla trapezoid float provider (direct Velors
     /// `value_provider::FloatProvider::Trapezoid` sample).
     /// Panics before any draw unless bounds and
     /// plateau are finite, `min <= max` and the
     /// plateau lies inside the finite range
-    /// (a negative plateau is Horizon's decode
+    /// (a negative plateau is Velors's decode
     /// gap and samples outside the range).
     fn trapezoid_f32(&mut self, min: f32, max: f32, plateau: f32) -> f32 {
         assert!(
@@ -285,12 +285,12 @@ impl LegacyRandomExt for LegacyRandom {
              {min}..={max} plateau \
              {plateau} outside the \
              finite range");
-        horizon_world::worldgen::value_provider::FloatProvider::Trapezoid {
+        velors_world::worldgen::value_provider::FloatProvider::Trapezoid {
             min, max, plateau,
         }
         .sample(self)
     }
-    /// Vanilla very_biased_to_bottom int provider (direct Horizon
+    /// Vanilla very_biased_to_bottom int provider (direct Velors
     /// `value_provider::IntProvider::VeryBiasedToBottom` sample):
     /// three nested bounded draws, strongly favouring `min`
     /// (carver count). Panics before any draw on
@@ -299,13 +299,13 @@ impl LegacyRandomExt for LegacyRandom {
     fn very_biased_to_bottom(&mut self, min: i32, max: i32) -> i32 {
         assert_provider_span(
             "very_biased_to_bottom", min, max);
-        horizon_world::worldgen::value_provider::IntProvider::VeryBiasedToBottom {
+        velors_world::worldgen::value_provider::IntProvider::VeryBiasedToBottom {
             min, max,
         }
         .sample(self)
         .expect("bound must be positive")
     }
-    /// Vanilla clamped_normal float provider (direct Horizon
+    /// Vanilla clamped_normal float provider (direct Velors
     /// `FloatProvider::ClampedNormal` sample, Gaussian draw).
     /// Panics before any draw unless mean,
     /// deviation and bounds are finite,
@@ -320,42 +320,42 @@ impl LegacyRandomExt for LegacyRandom {
             "clamped_normal float provider \
              bounds {min}..={max} not \
              finite/increasing");
-        horizon_world::worldgen::value_provider::FloatProvider::ClampedNormal {
+        velors_world::worldgen::value_provider::FloatProvider::ClampedNormal {
             mean, deviation, min, max,
         }
         .sample(self)
     }
-    /// Vanilla uniform int provider, inclusive (direct Horizon
+    /// Vanilla uniform int provider, inclusive (direct Velors
     /// `IntProvider::Uniform` sample). Panics
     /// before any draw on inverted or
     /// span-overflowing bounds.
     fn uniform_i32(&mut self, min: i32, max: i32) -> i32 {
         assert_provider_span("uniform int", min, max);
-        horizon_world::worldgen::value_provider::IntProvider::Uniform {
+        velors_world::worldgen::value_provider::IntProvider::Uniform {
             min, max,
         }
         .sample(self)
         .expect("bound must be positive")
     }
-    /// Vanilla biased_to_bottom int provider (direct Horizon
+    /// Vanilla biased_to_bottom int provider (direct Velors
     /// `IntProvider::BiasedToBottom` sample).
     /// Panics before any draw on inverted or
     /// span-overflowing bounds.
     fn biased_to_bottom(&mut self, min: i32, max: i32) -> i32 {
         assert_provider_span(
             "biased_to_bottom", min, max);
-        horizon_world::worldgen::value_provider::IntProvider::BiasedToBottom {
+        velors_world::worldgen::value_provider::IntProvider::BiasedToBottom {
             min, max,
         }
         .sample(self)
         .expect("bound must be positive")
     }
-    /// Vanilla trapezoid int provider (direct Horizon
+    /// Vanilla trapezoid int provider (direct Velors
     /// `IntProvider::Trapezoid` sample; ore y placement).
     /// Panics before any draw on inverted or
     /// span-overflowing bounds, or a plateau
     /// outside `0..=span` (negative plateau is
-    /// Horizon's decode gap).
+    /// Velors's decode gap).
     fn trapezoid_i32(&mut self, min: i32, max: i32,
                          plateau: i32) -> i32 {
         assert_provider_span("trapezoid int", min, max);
@@ -366,13 +366,13 @@ impl LegacyRandomExt for LegacyRandom {
             "trapezoid int provider plateau \
              {plateau} outside 0..=span \
              of {min}..={max}");
-        horizon_world::worldgen::value_provider::IntProvider::Trapezoid {
+        velors_world::worldgen::value_provider::IntProvider::Trapezoid {
             min, max, plateau,
         }
         .sample(self)
         .expect("bound must be positive")
     }
-    /// Vanilla clamped_normal int provider (direct Horizon
+    /// Vanilla clamped_normal int provider (direct Velors
     /// `IntProvider::ClampedNormal` sample).
     /// Panics before any draw unless mean and
     /// deviation are finite, deviation >= 0
@@ -385,23 +385,23 @@ impl LegacyRandomExt for LegacyRandom {
             min <= max,
             "clamped_normal int provider \
              bounds {min}..={max} inverted");
-        horizon_world::worldgen::value_provider::IntProvider::ClampedNormal {
+        velors_world::worldgen::value_provider::IntProvider::ClampedNormal {
             mean, deviation, min, max,
         }
         .sample(self)
         .expect("bound must be positive")
     }
     /// Vanilla uniform height provider over absolute anchors
-    /// (direct Horizon `HeightProvider::Uniform` sample in the
+    /// (direct Velors `HeightProvider::Uniform` sample in the
     /// Bedrock overworld context; carver/ore y placement).
     /// Panics before any draw on inverted or
-    /// span-overflowing bounds (Horizon alone
+    /// span-overflowing bounds (Velors alone
     /// silently returns `min` when inverted).
     fn height_uniform(&mut self, min: i32, max: i32) -> i32 {
         assert_provider_span(
             "uniform height", min, max);
-        use horizon_world::worldgen::anchor::VerticalAnchor;
-        horizon_world::worldgen::height_provider::HeightProvider::Uniform {
+        use velors_world::worldgen::anchor::VerticalAnchor;
+        velors_world::worldgen::height_provider::HeightProvider::Uniform {
             min: VerticalAnchor::Absolute(min),
             max: VerticalAnchor::Absolute(max),
         }
@@ -409,11 +409,11 @@ impl LegacyRandomExt for LegacyRandom {
         .expect("bound must be positive")
     }
     /// Vanilla trapezoid height provider over absolute anchors
-    /// (direct Horizon `HeightProvider::Trapezoid` sample).
+    /// (direct Velors `HeightProvider::Trapezoid` sample).
     /// Panics before any draw on inverted or
     /// span-overflowing bounds or a negative
     /// plateau; a plateau at or above the span
-    /// stays allowed (Horizon's uniform
+    /// stays allowed (Velors's uniform
     /// branch, as in the modifier validator).
     fn height_trapezoid(&mut self, min: i32, max: i32,
                             plateau: i32) -> i32 {
@@ -423,8 +423,8 @@ impl LegacyRandomExt for LegacyRandom {
             plateau >= 0,
             "trapezoid height provider \
              plateau {plateau} below 0");
-        use horizon_world::worldgen::anchor::VerticalAnchor;
-        horizon_world::worldgen::height_provider::HeightProvider::Trapezoid {
+        use velors_world::worldgen::anchor::VerticalAnchor;
+        velors_world::worldgen::height_provider::HeightProvider::Trapezoid {
             min: VerticalAnchor::Absolute(min),
             max: VerticalAnchor::Absolute(max),
             plateau,
@@ -433,11 +433,11 @@ impl LegacyRandomExt for LegacyRandom {
         .expect("bound must be positive")
     }
     /// Vanilla very_biased_to_bottom height provider over
-    /// absolute anchors (direct Horizon
+    /// absolute anchors (direct Velors
     /// `HeightProvider::VeryBiasedToBottom` sample).
     /// Panics before any draw on inverted or
     /// span-overflowing bounds or `inner < 1`
-    /// (Horizon's decode bound); a large
+    /// (Velors's decode bound); a large
     /// positive inner stays allowed and
     /// returns `min` with no draw.
     fn height_very_biased_to_bottom(&mut self, min: i32,
@@ -450,8 +450,8 @@ impl LegacyRandomExt for LegacyRandom {
             "very_biased_to_bottom height \
              provider inner {inner} \
              below 1");
-        use horizon_world::worldgen::anchor::VerticalAnchor;
-        horizon_world::worldgen::height_provider::HeightProvider::VeryBiasedToBottom {
+        use velors_world::worldgen::anchor::VerticalAnchor;
+        velors_world::worldgen::height_provider::HeightProvider::VeryBiasedToBottom {
             min: VerticalAnchor::Absolute(min),
             max: VerticalAnchor::Absolute(max),
             inner,
@@ -469,36 +469,36 @@ impl LegacyRandomExt for LegacyRandom {
 // height helpers, placement) and live48 sibling users of
 // `crate::features::bedrock_carver_context` compiling
 // unchanged. Note `large_feature_random` now returns
-// Horizon's own LegacyRandom stream, the same type
+// Velors's own LegacyRandom stream, the same type
 // re-exported above; every consumer is RandomSource-generic.
 pub use crate::live48::cave::{
     bedrock_carver_context, carving_mask_cell_count,
-    carving_mask_cells, horizon_canyon_carver,
-    horizon_carve_origin, horizon_carving_mask,
-    horizon_cave_carver, horizon_world_carvers,
+    carving_mask_cells, velors_canyon_carver,
+    velors_carve_origin, velors_carving_mask,
+    velors_cave_carver, velors_world_carvers,
     large_feature_random, CanyonCarverConfig, CarverConfig,
     CaveCarverConfig, CANYON_CARVER, CARVERS, CAVE_CARVER,
     CAVE_EXTRA_CARVER,
 };
 
 // ---------------------------------------------------------------------------
-// Ore / blob feature placement: direct Horizon `place` calls
+// Ore / blob feature placement: direct Velors `place` calls
 // (ore_feature.rs / replace_blobs.rs; block-blob's body is
 // live48::block_blob, not here) + large
 // veins. The adapted sphere-chain and scattered walks that
-// lived here are deleted; Horizon's own code computes the
+// lived here are deleted; Velors's own code computes the
 // cells, draw-for-draw on the caller's stream. Ore and
 // scattered-ore are live via worldgen, replace-blobs
 // `_in` live via dimensions/live48; block-blob's
 // duplicate here is deleted — `live48::block_blob` is
 // the sole production body (worldgen forest rock).
 //
-// Boundary adaptation only: Horizon features decode against a
+// Boundary adaptation only: Velors features decode against a
 // Java block registry and write Java `BlockStateId`s into a
 // `FeatureWorld`. Bedrock has neither, so the registry below
 // is synthetic (air/stone/cave_air/void_air — every name the
 // bindings themselves require) and the world is virtual
-// stone/predicate recording Horizon's writes as Bedrock
+// stone/predicate recording Velors's writes as Bedrock
 // cells. Ore's configured target is phase-A
 // `block_match minecraft:stone` into stone (live48
 // rule_test geometry JSON; output/RNG-identical in the
@@ -515,15 +515,15 @@ pub use crate::live48::cave::{
 /// Stone in the synthetic registry below (states are built in
 /// air/stone/cave_air/void_air order; a test pins this id to
 /// the registry's own default-state lookup).
-const HORIZON_FEATURE_STONE:
-    horizon_world::registry::BlockStateId =
-    horizon_world::registry::BlockStateId(1);
+const VELORS_FEATURE_STONE:
+    velors_world::registry::BlockStateId =
+    velors_world::registry::BlockStateId(1);
 /// Air in the synthetic registry (first state built).
-const HORIZON_FEATURE_AIR:
-    horizon_world::registry::BlockStateId =
-    horizon_world::registry::BlockStateId(0);
+const VELORS_FEATURE_AIR:
+    velors_world::registry::BlockStateId =
+    velors_world::registry::BlockStateId(0);
 
-/// The four-state Java registry Horizon's feature bindings
+/// The four-state Java registry Velors's feature bindings
 /// need, built once per generation thread and shared by
 /// every cell-feature run on it. Not a block table: no
 /// Bedrock name ever resolves through it, it only lets
@@ -535,13 +535,13 @@ const HORIZON_FEATURE_AIR:
 /// deterministic lookup caches, so sharing one instance
 /// across runs changes no cells and no RNG draws (pinned
 /// by `bh_feature_registry_cached_per_thread`).
-fn horizon_feature_registry() -> std::rc::Rc<
-    horizon_world::registry::BlockRegistry>
+fn velors_feature_registry() -> std::rc::Rc<
+    velors_world::registry::BlockRegistry>
 {
     thread_local! {
         static REGISTRY: std::cell::RefCell<Option<
             std::rc::Rc<
-                horizon_world::registry::BlockRegistry>>> =
+                velors_world::registry::BlockRegistry>>> =
             const { std::cell::RefCell::new(None) };
     }
     REGISTRY.with(|cell| {
@@ -549,23 +549,23 @@ fn horizon_feature_registry() -> std::rc::Rc<
             return registry.clone();
         }
         let registry = std::rc::Rc::new(
-            build_horizon_feature_registry());
+            build_velors_feature_registry());
         *cell.borrow_mut() = Some(registry.clone());
         registry
     })
 }
 
-fn build_horizon_feature_registry()
-    -> horizon_world::registry::BlockRegistry
+fn build_velors_feature_registry()
+    -> velors_world::registry::BlockRegistry
 {
-    use horizon_core::nbt::Tag;
+    use velors_core::nbt::Tag;
     let state = |id: &str| {
         Tag::compound([("id", Tag::String(id.into()))])
     };
-    horizon_world::registry::BlockRegistry::from_nbt(
+    velors_world::registry::BlockRegistry::from_nbt(
         &Tag::compound([
             ("DataVersion",
-             Tag::Int(horizon_world::DATA_VERSION)),
+             Tag::Int(velors_world::DATA_VERSION)),
             ("states", Tag::List(vec![
                 state("minecraft:air"),
                 state("minecraft:stone"),
@@ -582,20 +582,20 @@ fn build_horizon_feature_registry()
         .expect("synthetic feature registry is valid")
 }
 
-/// Decode one configured Horizon feature against the
+/// Decode one configured Velors feature against the
 /// synthetic registry. Panics only on a bug in the JSON
 /// literals below (fixed shapes, validated by tests), never
 /// on caller input: sizes/radii are range-checked before
 /// they reach the format string.
-fn horizon_feature_bindings<R>(
+fn velors_feature_bindings<R>(
     f: impl FnOnce(
-        &horizon_world::worldgen::block_feature::
+        &velors_world::worldgen::block_feature::
             FeatureBlockBindings<'_>,
     ) -> R,
 ) -> R {
-    let registry = horizon_feature_registry();
+    let registry = velors_feature_registry();
     let bindings =
-        horizon_world::worldgen::block_feature::
+        velors_world::worldgen::block_feature::
             FeatureBlockBindings::new(
                 &registry, std::collections::BTreeSet::new())
             .expect("synthetic feature bindings are valid");
@@ -603,44 +603,44 @@ fn horizon_feature_bindings<R>(
 }
 
 /// Resident-region cell world (integrator wiring,
-/// 2026-12-16): Horizon's ore/scattered/replace-blob bodies
+/// 2026-12-16): Velors's ore/scattered/replace-blob bodies
 /// run over `live48::feature_region::run_bounded_cell_region`
 /// — resident `TerrainChunk`s in the synthetic registry,
 /// filled stone exactly where the caller's predicate holds
 /// (all-stone for ore, so the ocean-floor gate passes
 /// without consuming RNG, as the deleted local
-/// `HorizonCellWorld` duplicate answered). Bodies receive
+/// `VelorsCellWorld` duplicate answered). Bodies receive
 /// the recorded world, so section/chunk writes (the ore
 /// path) are recorded too, not just closure writes;
-/// recorded writes are the cells, in Horizon's order.
+/// recorded writes are the cells, in Velors's order.
 #[derive(Clone, Copy)]
 struct CellStates;
-impl horizon_world::heightmap::HeightmapState for CellState {
-    fn is_air(self) -> bool { self.0 != HORIZON_FEATURE_STONE }
-    fn is_air_block(self) -> bool { self.0 == HORIZON_FEATURE_AIR }
+impl velors_world::heightmap::HeightmapState for CellState {
+    fn is_air(self) -> bool { self.0 != VELORS_FEATURE_STONE }
+    fn is_air_block(self) -> bool { self.0 == VELORS_FEATURE_AIR }
     fn has_fluid(self) -> bool { false }
     fn blocks_motion_in_heightmap(self) -> bool {
-        self.0 == HORIZON_FEATURE_STONE
+        self.0 == VELORS_FEATURE_STONE
     }
     fn blocks_motion_in_heightmap_no_leaves(self) -> bool {
-        self.0 == HORIZON_FEATURE_STONE
+        self.0 == VELORS_FEATURE_STONE
     }
 }
 #[derive(Clone, Copy)]
-struct CellState(horizon_world::registry::BlockStateId);
-impl horizon_world::worldgen::terrain::TerrainBlockStates
+struct CellState(velors_world::registry::BlockStateId);
+impl velors_world::worldgen::terrain::TerrainBlockStates
     for CellStates
 {
     type State = CellState;
     fn heightmap_state(
         &self,
-        id: horizon_world::registry::BlockStateId,
+        id: velors_world::registry::BlockStateId,
     ) -> CellState {
         CellState(id)
     }
 }
 
-/// Run one Horizon feature body over a bounded resident
+/// Run one Velors feature body over a bounded resident
 /// region; `is_stone` fills the bbox, recorded writes are
 /// returned as cells. A region/body error yields no cells
 /// (the bounded bbox covers every read/write of the three
@@ -662,10 +662,10 @@ where
         >,
     ) -> Result<
         bool,
-        horizon_world::worldgen::feature_region::RegionError,
+        velors_world::worldgen::feature_region::RegionError,
     >,
 {
-    let registry = horizon_feature_registry();
+    let registry = velors_feature_registry();
     match crate::live48::feature_region::run_bounded_cell_region(
         &registry,
         &CellStates,
@@ -674,7 +674,7 @@ where
         max_y,
         bbox,
         |x, y, z| {
-            is_stone(x, y, z).then_some(HORIZON_FEATURE_STONE)
+            is_stone(x, y, z).then_some(VELORS_FEATURE_STONE)
         },
         body,
     ) {
@@ -704,28 +704,28 @@ where
 }
 
 thread_local! {
-    /// Decoded Horizon features, cached per generation
+    /// Decoded Velors features, cached per generation
     /// thread (bindings/registry are rebuilt only on a cache
     /// miss; at most 65 sizes per ore kind). No locking, no
     /// sharing, no state that outlives the thread.
-    static HORIZON_ORE_FEATURES: std::cell::RefCell<
+    static VELORS_ORE_FEATURES: std::cell::RefCell<
         HashMap<i32,
-            horizon_world::worldgen::ore_feature::OreFeature>>
+            velors_world::worldgen::ore_feature::OreFeature>>
         = std::cell::RefCell::new(HashMap::new());
-    static HORIZON_SCATTERED_FEATURES: std::cell::RefCell<
-        HashMap<i32, horizon_world::worldgen::ore_feature::
+    static VELORS_SCATTERED_FEATURES: std::cell::RefCell<
+        HashMap<i32, velors_world::worldgen::ore_feature::
             ScatteredOreFeature>>
         = std::cell::RefCell::new(HashMap::new());
-    static HORIZON_REPLACE_BLOB_FEATURES: std::cell::RefCell<
-        HashMap<(i32, i32), horizon_world::worldgen::
+    static VELORS_REPLACE_BLOB_FEATURES: std::cell::RefCell<
+        HashMap<(i32, i32), velors_world::worldgen::
             replace_blobs::ReplaceBlobsFeature>>
         = std::cell::RefCell::new(HashMap::new());
 }
 
-fn horizon_ore_feature(size: i32)
-    -> horizon_world::worldgen::ore_feature::OreFeature
+fn velors_ore_feature(size: i32)
+    -> velors_world::worldgen::ore_feature::OreFeature
 {
-    HORIZON_ORE_FEATURES.with(|cache| {
+    VELORS_ORE_FEATURES.with(|cache| {
         if let Some(feature) = cache.borrow().get(&size) {
             return feature.clone();
         }
@@ -735,8 +735,8 @@ fn horizon_ore_feature(size: i32)
         let json = crate::live48::rule_test::
             geometry_ore_feature_json(size)
             .expect("ore size bound checked by caller");
-        let feature = horizon_feature_bindings(|bindings| {
-            horizon_world::worldgen::ore_feature::OreFeature::
+        let feature = velors_feature_bindings(|bindings| {
+            velors_world::worldgen::ore_feature::OreFeature::
                 from_json(&json, bindings)
                 .expect("ore feature JSON is valid")
         });
@@ -745,18 +745,18 @@ fn horizon_ore_feature(size: i32)
     })
 }
 
-fn horizon_scattered_ore_feature(size: i32)
-    -> horizon_world::worldgen::ore_feature::ScatteredOreFeature
+fn velors_scattered_ore_feature(size: i32)
+    -> velors_world::worldgen::ore_feature::ScatteredOreFeature
 {
-    HORIZON_SCATTERED_FEATURES.with(|cache| {
+    VELORS_SCATTERED_FEATURES.with(|cache| {
         if let Some(feature) = cache.borrow().get(&size) {
             return feature.clone();
         }
         let json = crate::live48::rule_test::
             geometry_scattered_ore_feature_json(size)
             .expect("ore size bound checked by caller");
-        let feature = horizon_feature_bindings(|bindings| {
-            horizon_world::worldgen::ore_feature::
+        let feature = velors_feature_bindings(|bindings| {
+            velors_world::worldgen::ore_feature::
                 ScatteredOreFeature::from_json(&json, bindings)
                 .expect("scattered ore feature JSON is valid")
         });
@@ -766,17 +766,17 @@ fn horizon_scattered_ore_feature(size: i32)
 }
 
 /// Vanilla `minecraft:ore` blob cells, computed by
-/// Horizon's own `OreFeature::place` (sphere chain along a
-/// random horizontal segment, first-hit dedup, Horizon's
+/// Velors's own `OreFeature::place` (sphere chain along a
+/// random velorstal segment, first-hit dedup, Velors's
 /// cell order) on the caller's stream. `size` is the
 /// configured vein size (coal 17, diamond small 4, ...).
 /// The caller filters cells by target block (base stone /
 /// blob) and applies `ore_air_exposure_keep` per cell.
-/// Sizes outside Horizon's decode bound 1..=64 return no
+/// Sizes outside Velors's decode bound 1..=64 return no
 /// cells and consume no RNG, as before. An origin
 /// within 4096 of an i32 extreme does the same
 /// (direct-preset audit 2026-12-16: this entry
-/// bypasses the dispatcher, so Horizon's sphere
+/// bypasses the dispatcher, so Velors's sphere
 /// chain got the edge origin unchecked).
 pub fn ore_blob_cells(size: i32, origin: (i32, i32, i32),
                       rng: &mut LegacyRandom) -> Vec<(i32, i32, i32)> {
@@ -785,7 +785,7 @@ pub fn ore_blob_cells(size: i32, origin: (i32, i32, i32),
     {
         return Vec::new();
     }
-    let feature = horizon_ore_feature(size);
+    let feature = velors_ore_feature(size);
     // Bounded resident region, all-stone: vein spans at
     // most 26x14x26 around the origin (vendored bound).
     run_cell_feature(
@@ -799,19 +799,19 @@ pub fn ore_blob_cells(size: i32, origin: (i32, i32, i32),
         |world| {
             feature
                 .place(world, rng, [origin.0, origin.1, origin.2])
-                .map_err(|_| horizon_world::worldgen::feature_region::RegionError::InvalidChunks)
+                .map_err(|_| velors_world::worldgen::feature_region::RegionError::InvalidChunks)
         },
     )
 }
 
 /// Vanilla `minecraft:scattered_ore` cells (emerald),
-/// computed by Horizon's own `ScatteredOreFeature::place`:
+/// computed by Velors's own `ScatteredOreFeature::place`:
 /// a random count up to `size`, each attempt spread wider
 /// than the last (spread = min(attempt, 7), triangular
 /// offset per axis). Duplicate cells are preserved, as
-/// Horizon writes each attempt; the caller filters by
+/// Velors writes each attempt; the caller filters by
 /// target block and rolls discard per cell. Sizes outside
-/// Horizon's decode bound 0..=64 return no cells and
+/// Velors's decode bound 0..=64 return no cells and
 /// consume no RNG, as before; so does an origin
 /// within 4096 of an i32 extreme (direct-preset
 /// audit 2026-12-16, as `ore_blob_cells`).
@@ -824,7 +824,7 @@ pub fn scattered_ore_cells(size: i32, origin: (i32, i32, i32),
     {
         return Vec::new();
     }
-    let feature = horizon_scattered_ore_feature(size);
+    let feature = velors_scattered_ore_feature(size);
     run_cell_feature(
         MIN_Y,
         MIN_Y + 383,
@@ -836,18 +836,18 @@ pub fn scattered_ore_cells(size: i32, origin: (i32, i32, i32),
         |world| {
             feature
                 .place(world, rng, [origin.0, origin.1, origin.2])
-                .map_err(|_| horizon_world::worldgen::feature_region::RegionError::InvalidChunks)
+                .map_err(|_| velors_world::worldgen::feature_region::RegionError::InvalidChunks)
         },
     )
 }
 
-// G1 integrator: `horizon_block_blob_cells{,_on}` duplicate
+// G1 integrator: `velors_block_blob_cells{,_on}` duplicate
 // deleted — live48::block_blob is the sole production body
 // (forest_rock_chunk_attempt via worldgen decorate_forest_rock).
 /// Vanilla `minecraft:replace_blobs` cells (basalt /
 /// blackstone-style Manhattan-shell replacement),
-/// computed by Horizon's own `ReplaceBlobsFeature::place`
-/// against real terrain: Horizon clamps `origin` to
+/// computed by Velors's own `ReplaceBlobsFeature::place`
+/// against real terrain: Velors clamps `origin` to
 /// `min_y + 1..=max_y`, descends to the first
 /// `is_target` cell (so a heightmap/air origin above
 /// netherrack is correct input), samples a uniform
@@ -871,7 +871,7 @@ pub fn scattered_ore_cells(size: i32, origin: (i32, i32, i32),
 /// radius` -> this entry (module ledger); try
 /// counts/radius there are Java placed-feature data,
 /// not Bedrock-verified.
-pub fn horizon_replace_blob_cells_in<F>(
+pub fn velors_replace_blob_cells_in<F>(
     origin: (i32, i32, i32),
     radius_min: i32, radius_max: i32,
     rng: &mut LegacyRandom,
@@ -886,13 +886,13 @@ where
         || validate_dimension_bounds(min_y, max_y)
             .is_err()
         || validate_feature_origin(origin).is_err()
-        // Degenerate span: Horizon's clamp range
+        // Degenerate span: Velors's clamp range
         // min_y + 1..=max_y is empty, so it places
         // nothing and probes/draws nothing. Guarded
         // here because the descent scan below clamps
         // into that range (clamp panics when empty).
         || max_y <= min_y
-        // At/below the floor: Horizon's clamped
+        // At/below the floor: Velors's clamped
         // origin lands on min_y + 1 and its floor
         // rule places nothing, probing/drawing
         // nothing (also keeps the bbox below from
@@ -901,22 +901,22 @@ where
     {
         return Vec::new();
     }
-    let feature = HORIZON_REPLACE_BLOB_FEATURES.with(|cache| {
+    let feature = VELORS_REPLACE_BLOB_FEATURES.with(|cache| {
         let key = (radius_min, radius_max);
         if let Some(feature) = cache.borrow().get(&key) {
             return feature.clone();
         }
         let json = format!(
             "{{\"target\":{{\"id\":\"minecraft:stone\"}},\"state\":{{\"id\":\"minecraft:stone\"}},\"radius\":{{\"type\":\"minecraft:uniform\",\"min_inclusive\":{radius_min},\"max_inclusive\":{radius_max}}}}}");
-        let feature = horizon_feature_bindings(|bindings| {
-            horizon_world::worldgen::replace_blobs::
+        let feature = velors_feature_bindings(|bindings| {
+            velors_world::worldgen::replace_blobs::
                 ReplaceBlobsFeature::from_json(&json, bindings)
                 .expect("replace blobs feature JSON is valid")
         });
         cache.borrow_mut().insert(key, feature.clone());
         feature
     });
-    // Bbox bottom: Horizon's descent stops at the first
+    // Bbox bottom: Velors's descent stops at the first
     // target cell at/below the origin (clamped to
     // min_y + 1..=max_y); scan the same column so the
     // resident window covers descent + shell (radius <= 12).
@@ -934,7 +934,7 @@ where
     // descent column are non-target by construction
     // (the scan above found the first target), and the
     // resident chunk reads outside its window as
-    // void_air -- also non-target -- so Horizon's own
+    // void_air -- also non-target -- so Velors's own
     // descent replays identically.
     run_cell_feature(
         min_y,
@@ -955,7 +955,7 @@ where
         |world| {
             feature
                 .place(world, rng, [origin.0, origin.1, origin.2])
-                .map_err(|_| horizon_world::worldgen::feature_region::RegionError::InvalidChunks)
+                .map_err(|_| velors_world::worldgen::feature_region::RegionError::InvalidChunks)
         },
     )
 }
@@ -964,14 +964,14 @@ where
 /// `origin` must be a target cell itself and every
 /// shell cell is returned (caller filters by target).
 /// Overworld bounds. Prefer
-/// `horizon_replace_blob_cells_in` for real terrain,
+/// `velors_replace_blob_cells_in` for real terrain,
 /// especially in the nether.
-pub fn horizon_replace_blob_cells(
+pub fn velors_replace_blob_cells(
     origin: (i32, i32, i32),
     radius_min: i32, radius_max: i32,
     rng: &mut LegacyRandom,
 ) -> Vec<(i32, i32, i32)> {
-    horizon_replace_blob_cells_in(
+    velors_replace_blob_cells_in(
         origin, radius_min, radius_max, rng,
         MIN_Y, MIN_Y + 383, |_, _, _| true)
 }
@@ -986,7 +986,7 @@ pub fn ore_air_exposure_keep(discard: f64, exposed: bool,
     if discard <= 0.0 {
         return true;
     }
-    // Horizon compares in f32 (discard is an f32 config value);
+    // Velors compares in f32 (discard is an f32 config value);
     // comparing the f32 roll widened to f64 against an f64
     // 0.7 flips borderline rolls vs vanilla's 0.7f32.
     if discard < 1.0 && rng.next_float() >= discard as f32 {
@@ -1002,20 +1002,20 @@ pub const DRIPSTONE_COPPER_SIZE: i32 = 20;
 /// rarity 1/9 chunks, size 12, discard 0.7, triangle -144..16.
 pub const DIAMOND_LARGE: (i32, i32, f64) = (9, 12, 0.7);
 
-/// Large copper/iron ore veins: caller-ready Horizon
+/// Large copper/iron ore veins: caller-ready Velors
 /// surface (2026-12-16, features.rs only; no cargo in
 /// this lane). These are not placed features: vanilla
 /// runs them in the surface material rule, driven by
 /// the noise-router `vein_toggle` / `vein_ridged` /
 /// `vein_gap` roots that `density::DensityEngine::
-/// vein_samplers` now compiles dark. Horizon's own
+/// vein_samplers` now compiles dark. Velors's own
 /// `MaterialRule::OreVein` does the placement rolls
 /// (positional `minecraft:ore` stream: density roll,
 /// richness roll, 2% raw-ore roll, in that order);
 /// what was missing was the vanilla transform from
 /// the three router roots to that node's
 /// density/richness/filler_gap inputs, which is what
-/// `horizon_large_ore_vein_rules` builds:
+/// `velors_large_ore_vein_rules` builds:
 /// - density: 0.3 (70% of vein-body blocks unchanged)
 ///   where `vein_ridged < 0` and the signed toggle
 ///   passes the y threshold, else 0. Copper needs
@@ -1026,7 +1026,7 @@ pub const DIAMOND_LARGE: (i32, i32, f64) = (9, 12, 0.7);
 ///   bands y 20..=30 / -40..=-28).
 /// - richness: |toggle| clamped-mapped 0.4..0.6 ->
 ///   0.1..0.3 (ore share of the replaced blocks).
-/// - filler_gap: `-(vein_gap + 0.3)`, because Horizon
+/// - filler_gap: `-(vein_gap + 0.3)`, because Velors
 ///   places ore only where filler_gap < 0 and vanilla
 ///   places filler where vein_gap <= -0.3.
 /// The adapted local model that sat here
@@ -1047,7 +1047,7 @@ pub const DIAMOND_LARGE: (i32, i32, f64) = (9, 12, 0.7);
 /// be inserted. Insert both rules in the surface
 /// sequence after the above-preliminary-surface
 /// branch and before the deepslate gradient (vanilla
-/// order; Horizon's synthetic rule mirrors it), so
+/// order; Velors's synthetic rule mirrors it), so
 /// vein filler/ore override stone/deepslate but not
 /// the surface top/filler. Compile + census/BDS diff
 /// + EXBY phone test owed; no vein claim until then.
@@ -1097,7 +1097,7 @@ fn large_vein_threshold(kind: LargeVeinKind, y: i32)
     Some((60 - edge) as f32 / 100.0)
 }
 
-/// Horizon `OreVein` density input: 0.3 inside the
+/// Velors `OreVein` density input: 0.3 inside the
 /// vein body, 0 outside it (density <= 0 places
 /// nothing and draws no random, as in vanilla).
 fn large_vein_density(kind: LargeVeinKind, y: i32,
@@ -1118,13 +1118,13 @@ fn large_vein_density(kind: LargeVeinKind, y: i32,
     }
 }
 
-/// Horizon `OreVein` richness input: |toggle|
+/// Velors `OreVein` richness input: |toggle|
 /// clamped-mapped 0.4..0.6 -> 0.1..0.3 (unit slope).
 fn large_vein_richness(toggle: f32) -> f32 {
     0.1 + (toggle.abs().clamp(0.4, 0.6) - 0.4)
 }
 
-/// Horizon `OreVein` filler_gap input: negative
+/// Velors `OreVein` filler_gap input: negative
 /// exactly where vanilla allows ore (vein_gap >
 /// -0.3); zero at vein_gap = -0.3 keeps filler,
 /// matching vanilla's `<= -0.3` filler rule.
@@ -1148,20 +1148,20 @@ enum LargeVeinPart {
 struct LargeVeinSampler {
     part: LargeVeinPart,
     toggle: std::sync::Arc<
-        dyn horizon_core::density::DensitySampler>,
+        dyn velors_core::density::DensitySampler>,
     ridged: std::sync::Arc<
-        dyn horizon_core::density::DensitySampler>,
+        dyn velors_core::density::DensitySampler>,
     gap: std::sync::Arc<
-        dyn horizon_core::density::DensitySampler>,
+        dyn velors_core::density::DensitySampler>,
 }
-impl horizon_core::density::DensitySampler
+impl velors_core::density::DensitySampler
     for LargeVeinSampler
 {
     fn sample_value(
         &self,
-        context: &mut horizon_core::density::SamplerContext,
+        context: &mut velors_core::density::SamplerContext,
         position: [i32; 3],
-    ) -> Result<f32, horizon_core::density::SampleError> {
+    ) -> Result<f32, velors_core::density::SampleError> {
         Ok(match self.part {
             LargeVeinPart::Density(kind) => {
                 // Outside the y range the density is 0
@@ -1190,7 +1190,7 @@ impl horizon_core::density::DensitySampler
     fn pointwise_inputs(
         &self,
     ) -> Option<Vec<&std::sync::Arc<
-        dyn horizon_core::density::DensitySampler>>>
+        dyn velors_core::density::DensitySampler>>>
     {
         // Each value depends only on its own position
         // (y threshold) and the named roots there.
@@ -1211,14 +1211,14 @@ impl horizon_core::density::DensitySampler
 /// BLOCKS`. Richness and filler_gap samplers are
 /// shared between the two rules (both transforms
 /// are sign-free); only density differs.
-pub fn horizon_large_ore_vein_rules(
+pub fn velors_large_ore_vein_rules(
     samplers: &crate::density::OreVeinSamplers,
-    copper: [horizon_world::registry::BlockStateId; 3],
-    iron: [horizon_world::registry::BlockStateId; 3],
-) -> [horizon_world::worldgen::material_condition::
+    copper: [velors_world::registry::BlockStateId; 3],
+    iron: [velors_world::registry::BlockStateId; 3],
+) -> [velors_world::worldgen::material_condition::
       MaterialRule; 2]
 {
-    use horizon_world::worldgen::material_condition::
+    use velors_world::worldgen::material_condition::
         MaterialRule;
     let part = |part: LargeVeinPart| {
         std::sync::Arc::new(LargeVeinSampler {
@@ -1227,7 +1227,7 @@ pub fn horizon_large_ore_vein_rules(
             ridged: samplers.ridged.clone(),
             gap: samplers.gap.clone(),
         }) as std::sync::Arc<
-            dyn horizon_core::density::DensitySampler>
+            dyn velors_core::density::DensitySampler>
     };
     let richness = part(LargeVeinPart::Richness);
     let filler_gap = part(LargeVeinPart::FillerGap);
@@ -1266,11 +1266,11 @@ pub use crate::live48::generator_structures::DECORATION_STEPS;
 
 
 // ---------------------------------------------------------------------------
-// Placed-feature modifier chains: direct Horizon calls.
+// Placed-feature modifier chains: direct Velors calls.
 // Live via worldgen's `placed_positions` (module ledger);
 // world-query chains additionally need its context via
-// `horizon_placement_positions_in` (zero external callers).
-// Horizon exposes placement publicly (`worldgen::placement::
+// `velors_placement_positions_in` (zero external callers).
+// Velors exposes placement publicly (`worldgen::placement::
 // PlacementModifier` + `FeaturePlacer`), unlike tree/ore
 // `place`, so there is no reason to hand-roll count /
 // in_square / rarity / height_range rolls (and their RNG
@@ -1280,23 +1280,23 @@ pub use crate::live48::generator_structures::DECORATION_STEPS;
 // world-query modifiers (heightmap, biome, block_predicate,
 // surface_*, environment_scan, count_on_every_layer) need a
 // real `PlacementContext` from the worldgen lane via
-// `horizon_placement_positions_in` — with the pure context
-// they return Horizon's `PlacementQueryError::Unavailable`
+// `velors_placement_positions_in` — with the pure context
+// they return Velors's `PlacementQueryError::Unavailable`
 // (or MissingTopFeature for biome), never a guessed position.
 // ---------------------------------------------------------------------------
 
-pub use horizon_world::worldgen::placement::{
+pub use velors_world::worldgen::placement::{
     FeaturePlacementError, PlacementModifier,
 };
 
-/// Failure of `horizon_placement_positions{,_in}`.
-/// Horizon's `FeaturePlacementError` has no
+/// Failure of `velors_placement_positions{,_in}`.
+/// Velors's `FeaturePlacementError` has no
 /// invalid-origin or invalid-modifier
 /// variant, and returning its `WorkLimit`
 /// for a garbage origin or modifier would
 /// lie about what failed (preset audit
 /// 2026-12-16), so those rejections are
-/// this file's own variants and Horizon's
+/// this file's own variants and Velors's
 /// error is wrapped unchanged — callers
 /// can still tell a world query failure
 /// from a rejected origin/modifier.
@@ -1304,14 +1304,14 @@ pub use horizon_world::worldgen::placement::{
 pub enum PlacementPositionsError {
     /// Origin within 4096 of an i32 extreme
     /// (the dispatcher presets' margin,
-    /// `validate_feature_origin`): Horizon's
+    /// `validate_feature_origin`): Velors's
     /// modifier arithmetic (`origin + 15` in
     /// in_square, offset/scan steps) is
     /// unchecked, so the chain is refused
     /// before any RNG draw or context query.
     InvalidOrigin((i32, i32, i32)),
     /// Modifier tree carrying a value
-    /// outside the bounds Horizon decode
+    /// outside the bounds Velors decode
     /// enforces (or a `Fixed` position
     /// within the origin margin of an i32
     /// extreme, which decode leaves
@@ -1322,10 +1322,10 @@ pub enum PlacementPositionsError {
     /// overflowing/wrapping mid-chain. The
     /// payload names the bound that failed.
     InvalidModifier(&'static str),
-    /// Horizon's own placement failure
+    /// Velors's own placement failure
     /// (random bound, world query, work
     /// limit), passed through as-is.
-    Horizon(
+    Velors(
         FeaturePlacementError<std::convert::Infallible>),
 }
 impl std::fmt::Display for PlacementPositionsError {
@@ -1340,7 +1340,7 @@ impl std::fmt::Display for PlacementPositionsError {
             Self::InvalidModifier(reason) => write!(
                 f, "placement modifier rejected: \
                     {reason}"),
-            Self::Horizon(e) => write!(f, "{e}"),
+            Self::Velors(e) => write!(f, "{e}"),
         }
     }
 }
@@ -1351,7 +1351,7 @@ impl std::error::Error for PlacementPositionsError {
         match self {
             Self::InvalidOrigin(_)
             | Self::InvalidModifier(_) => None,
-            Self::Horizon(e) => Some(e),
+            Self::Velors(e) => Some(e),
         }
     }
 }
@@ -1361,7 +1361,7 @@ impl From<FeaturePlacementError<std::convert::Infallible>>
     fn from(
         e: FeaturePlacementError<std::convert::Infallible>,
     ) -> Self {
-        Self::Horizon(e)
+        Self::Velors(e)
     }
 }
 
@@ -1382,15 +1382,15 @@ fn validate_placement_origin(
 /// entries (preset audit 2026-12-16): a
 /// caller constructing `PlacementModifier`
 /// values directly bypasses every bound
-/// Horizon's decoder enforces, and a decoded
+/// Velors's decoder enforces, and a decoded
 /// `Fixed` position is unbounded, so an
 /// `Offset`/`Fixed`/`HeightRange` value at
-/// an i32 extreme reached Horizon's
+/// an i32 extreme reached Velors's
 /// wrapping modifier arithmetic mid-chain
 /// and emitted/queried a wrapped position
 /// instead of erroring. The whole tree is
 /// therefore validated before any RNG draw
-/// or context query, against Horizon's own
+/// or context query, against Velors's own
 /// decode bounds — offset and predicate
 /// offsets -16..=16, count 0..=4096, layer
 /// count 0..=256, cuboid sizes 1..=16, scan
@@ -1426,14 +1426,14 @@ fn validate_placement_origin(
 /// must stay inside that margin, so with a
 /// margin-valid origin no position computed
 /// mid-chain wraps or touches an extreme.
-/// Payloads Horizon's arithmetic handles
+/// Payloads Velors's arithmetic handles
 /// without wrapping and decode leaves
 /// unbounded stay allowed: `SurfaceRelative`
 /// bounds (i64 compare; `i32::MIN`/`MAX`
 /// are its decoded defaults),
 /// `SurfaceWaterDepth` (wrapping compare),
 /// noise-count payloads (saturating cast,
-/// then Horizon's own work limit), rarity
+/// then Velors's own work limit), rarity
 /// up to `i32::MAX`, and large positive
 /// plateau/inner (uniform / return-min
 /// branches). Heights returned by a caller
@@ -1645,14 +1645,14 @@ fn validate_placement_modifier(
 }
 
 /// Int provider whose sampled value must
-/// stay in `lo..=hi` (Horizon decode's
+/// stay in `lo..=hi` (Velors decode's
 /// provider-bounds check), with the
 /// provider tree itself structurally sound
 /// so sampling it cannot wrap first (a
 /// clamped source may legitimately be wider
 /// than the clamp, but not span-wrapping).
 fn validate_int_provider_in(
-    provider: &horizon_world::worldgen::
+    provider: &velors_world::worldgen::
         value_provider::IntProvider,
     lo: i32,
     hi: i32,
@@ -1668,11 +1668,11 @@ fn validate_int_provider_in(
 }
 
 fn validate_int_provider(
-    provider: &horizon_world::worldgen::
+    provider: &velors_world::worldgen::
         value_provider::IntProvider,
     depth: usize,
 ) -> Result<(), PlacementPositionsError> {
-    use horizon_world::worldgen::value_provider::
+    use velors_world::worldgen::value_provider::
         IntProvider;
     if depth > 256 {
         return Err(invalid_modifier(
@@ -1770,11 +1770,11 @@ fn validate_int_provider_span(
 }
 
 fn validate_height_provider(
-    height: &horizon_world::worldgen::
+    height: &velors_world::worldgen::
         height_provider::HeightProvider,
     depth: usize,
 ) -> Result<(), PlacementPositionsError> {
-    use horizon_world::worldgen::height_provider::
+    use velors_world::worldgen::height_provider::
         HeightProvider;
     if depth > 256 {
         return Err(invalid_modifier(
@@ -1828,7 +1828,7 @@ fn validate_height_provider(
 /// never makes. When both anchors are
 /// absolute the resolved order is known
 /// here, and inverted bounds are silent
-/// garbage in Horizon (height sampling
+/// garbage in Velors (height sampling
 /// returns `min` with no draw; the
 /// predicate is always false), so they
 /// reject like the direct height helpers
@@ -1837,12 +1837,12 @@ fn validate_height_provider(
 /// pair involving one keeps that
 /// contract and is not judged here.
 fn validate_anchor_pair(
-    min: horizon_world::worldgen::anchor::
+    min: velors_world::worldgen::anchor::
         VerticalAnchor,
-    max: horizon_world::worldgen::anchor::
+    max: velors_world::worldgen::anchor::
         VerticalAnchor,
 ) -> Result<(), PlacementPositionsError> {
-    use horizon_world::worldgen::anchor::
+    use velors_world::worldgen::anchor::
         VerticalAnchor;
     validate_vertical_anchor(min)?;
     validate_vertical_anchor(max)?;
@@ -1865,10 +1865,10 @@ fn validate_anchor_pair(
 /// relative anchor's offset cannot push a
 /// sane context bound to an extreme.
 fn validate_vertical_anchor(
-    anchor: horizon_world::worldgen::anchor::
+    anchor: velors_world::worldgen::anchor::
         VerticalAnchor,
 ) -> Result<(), PlacementPositionsError> {
-    // The codec range has one owner: the Horizon anchor module.
+    // The codec range has one owner: the Velors anchor module.
     anchor.validate_codec().map_err(|_| {
         invalid_modifier(
             "height anchor outside the codec \
@@ -1877,12 +1877,12 @@ fn validate_vertical_anchor(
 }
 
 fn validate_block_predicate(
-    predicate: &horizon_world::worldgen::
+    predicate: &velors_world::worldgen::
         block_predicate::BlockPredicate,
     depth: usize,
     reach: &mut [[i64; 2]; 3],
 ) -> Result<(), PlacementPositionsError> {
-    use horizon_world::worldgen::block_predicate::
+    use velors_world::worldgen::block_predicate::
         BlockPredicate;
     if depth > 256 {
         return Err(invalid_modifier(
@@ -1970,7 +1970,7 @@ fn validate_predicate_offset(
     ])
 }
 
-/// Run a placed-feature modifier chain through Horizon's own
+/// Run a placed-feature modifier chain through Velors's own
 /// `FeaturePlacer` (ordered, one modifier fully before its
 /// descendants, vanilla RNG order) and collect the emitted
 /// positions. `origin` is the chunk origin (x/z multiples of
@@ -1984,7 +1984,7 @@ fn validate_predicate_offset(
 /// before any RNG draw. LIVE via worldgen
 /// `placed_positions`, which only
 /// `unwrap_or_default`s the result.
-pub fn horizon_placement_positions(
+pub fn velors_placement_positions(
     modifiers: &[PlacementModifier],
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
@@ -1994,7 +1994,7 @@ pub fn horizon_placement_positions(
     validate_placement_origin(origin)?;
     validate_placement_modifiers(modifiers)?;
     let mut placer =
-        horizon_world::worldgen::placement::FeaturePlacer::new();
+        velors_world::worldgen::placement::FeaturePlacer::new();
     let mut out = Vec::new();
     placer.place(modifiers, bedrock_carver_context(), rng,
                  [origin.0, origin.1, origin.2],
@@ -2007,12 +2007,12 @@ pub fn horizon_placement_positions(
 
 /// Same chain against a caller-supplied world context (the
 /// worldgen lane's heightmap/biome/block queries), direct
-/// Horizon `FeaturePlacer::place_in`. Same origin
+/// Velors `FeaturePlacer::place_in`. Same origin
 /// and modifier-tree gates as
-/// `horizon_placement_positions`, before any
+/// `velors_placement_positions`, before any
 /// RNG draw or context query. Caller-ready:
 /// zero external callers, not live.
-pub fn horizon_placement_positions_in<C>(
+pub fn velors_placement_positions_in<C>(
     modifiers: &[PlacementModifier],
     context: &mut C,
     origin: (i32, i32, i32),
@@ -2020,12 +2020,12 @@ pub fn horizon_placement_positions_in<C>(
 ) -> Result<Vec<(i32, i32, i32)>,
             PlacementPositionsError>
 where
-    C: horizon_world::worldgen::placement::PlacementContext,
+    C: velors_world::worldgen::placement::PlacementContext,
 {
     validate_placement_origin(origin)?;
     validate_placement_modifiers(modifiers)?;
     let mut placer =
-        horizon_world::worldgen::placement::FeaturePlacer::new();
+        velors_world::worldgen::placement::FeaturePlacer::new();
     let mut out = Vec::new();
     placer.place_in(modifiers, context, rng,
                     [origin.0, origin.1, origin.2],
@@ -2037,11 +2037,11 @@ where
 }
 
 /// Decode one vanilla placement modifier JSON object with
-/// Horizon's own decoder (datapack placed features).
-pub fn horizon_placement_modifier(
+/// Velors's own decoder (datapack placed features).
+pub fn velors_placement_modifier(
     json: &str,
 ) -> Result<PlacementModifier,
-            horizon_world::worldgen::DecodeError>
+            velors_world::worldgen::DecodeError>
 {
     PlacementModifier::from_json(json)
 }
@@ -2049,7 +2049,7 @@ pub fn horizon_placement_modifier(
 /// `minecraft:count` with a constant count provider.
 pub fn placement_count(n: i32) -> PlacementModifier {
     PlacementModifier::Count(
-        horizon_world::worldgen::value_provider::IntProvider::Constant(n))
+        velors_world::worldgen::value_provider::IntProvider::Constant(n))
 }
 /// `minecraft:rarity_filter` (1-in-`chance` chunks).
 pub fn placement_rarity(chance: i32) -> PlacementModifier {
@@ -2063,9 +2063,9 @@ pub fn placement_random_chance(chance: f32) -> PlacementModifier {
 pub fn placement_height_uniform(min: i32, max: i32)
     -> PlacementModifier
 {
-    use horizon_world::worldgen::anchor::VerticalAnchor;
+    use velors_world::worldgen::anchor::VerticalAnchor;
     PlacementModifier::HeightRange(
-        horizon_world::worldgen::height_provider::HeightProvider::Uniform {
+        velors_world::worldgen::height_provider::HeightProvider::Uniform {
             min: VerticalAnchor::Absolute(min),
             max: VerticalAnchor::Absolute(max),
         })
@@ -2076,9 +2076,9 @@ pub fn placement_height_uniform(min: i32, max: i32)
 pub fn placement_height_trapezoid(min: i32, max: i32, plateau: i32)
     -> PlacementModifier
 {
-    use horizon_world::worldgen::anchor::VerticalAnchor;
+    use velors_world::worldgen::anchor::VerticalAnchor;
     PlacementModifier::HeightRange(
-        horizon_world::worldgen::height_provider::HeightProvider::Trapezoid {
+        velors_world::worldgen::height_provider::HeightProvider::Trapezoid {
             min: VerticalAnchor::Absolute(min),
             max: VerticalAnchor::Absolute(max),
             plateau,
@@ -2090,7 +2090,7 @@ pub fn placement_height_trapezoid(min: i32, max: i32, plateau: i32)
 /// the caller's (it needs the top-feature/biome context;
 /// `batch.biome_gate` is the Bedrock gate today). Returns
 /// `None` for peak-triangle batches: their Bedrock
-/// distribution is an off-centre peak form that Horizon's
+/// distribution is an off-centre peak form that Velors's
 /// symmetric trapezoid height provider cannot express, so
 /// claiming this chain for them would silently change both
 /// the distribution and the RNG stream — those batches keep
@@ -2112,11 +2112,11 @@ pub fn ore_placement_modifiers(batch: &OreBatch)
 /// in_square. The vanilla suffix (surface_water_depth_filter,
 /// heightmap OCEAN_FLOOR, biome) needs world queries: append
 /// those modifiers and run the full chain through
-/// `horizon_placement_positions_in` with the worldgen lane's
+/// `velors_placement_positions_in` with the worldgen lane's
 /// context. Exactly one of `count`/`rarity` is vanilla; both
 /// given applies count first, then rarity per position.
 pub fn tree_placement_modifiers(
-    count: Option<horizon_world::worldgen::value_provider::IntProvider>,
+    count: Option<velors_world::worldgen::value_provider::IntProvider>,
     rarity: Option<i32>,
 ) -> Vec<PlacementModifier> {
     let mut out = Vec::new();
@@ -2134,7 +2134,7 @@ pub fn tree_placement_modifiers(
 // ---------------------------------------------------------------------------
 // Trees: fallen trees (adapted sampled body, live via
 // worldgen) + valid_tree_pos. Leaf-distance and decorator
-// chances are Horizon's own inside the configured-tree
+// chances are Velors's own inside the configured-tree
 // wrappers below; the local leaf_distances* bodies and
 // TREE_DECORATORS table that duplicated them (zero
 // external callers) were deleted 2026-12-16.
@@ -2154,7 +2154,7 @@ pub fn tree_placement_modifiers(
 /// `valid_tree_pos` and test-pinned, so the remaining
 /// divergence is visible instead of silent drift.
 /// Whether those nine belong in the predicate (the
-/// Horizon body reads the tag as bound here) is a
+/// Velors body reads the tag as bound here) is a
 /// BDS/datapack question this dedup does not settle.
 const REPLACEABLE_BY_TREES_EXTRA: &[&str] = &[
     "short_grass", "tall_grass", "fern", "large_fern",
@@ -2202,7 +2202,7 @@ fn is_flower(s: &str) -> bool {
 }
 
 /// Vanilla `replaceable_by_trees` + air: a tree trunk/foliage
-/// cell may overwrite these, nothing else. Horizon
+/// cell may overwrite these, nothing else. Velors
 /// (`tree_blocks::valid_tree_pos`) is exactly
 /// `AIR | REPLACEABLE_BY_TREES`; the names below are that tag's
 /// Bedrock members (leaves via the `#leaves` sub-tag). Audit
@@ -2214,7 +2214,7 @@ fn is_flower(s: &str) -> bool {
 /// Preset audit 2026-12-16: `azalea` / `flowering_azalea`
 /// are tag members too (the palette tag below lists them)
 /// and were missing here, so a fallen-tree log could not
-/// overwrite an azalea bush the Horizon body would.
+/// overwrite an azalea bush the Velors body would.
 pub fn valid_tree_pos(name: &str) -> bool {
     is_air(name)
         || (is_leaves(name) && name != "mangrove_roots")
@@ -2236,7 +2236,7 @@ pub fn valid_tree_pos(name: &str) -> bool {
         || name.ends_with("_sapling")
 }
 
-/// Horizon-order fallen tree: stump decorators are the caller's
+/// Velors-order fallen tree: stump decorators are the caller's
 /// (run them before this call), then direction is drawn, then
 /// `sample_length` (the configured `log_length` provider), then
 /// the gap — exactly `tree/fallen.rs::place`. Log decorators run
@@ -2244,7 +2244,7 @@ pub fn valid_tree_pos(name: &str) -> bool {
 /// within 4096 of an i32 extreme returns no logs
 /// before any draw or predicate call, and a
 /// sampled length outside 0..=16 (the bound
-/// `horizon_fallen_tree_feature_json` enforces)
+/// `velors_fallen_tree_feature_json` enforces)
 /// returns no logs after the direction/length
 /// draws but before the gap draw (direct-preset
 /// audit 2026-12-16: `origin + gap`, `origin.y + 1`
@@ -2315,16 +2315,16 @@ fn fallen_tree_rest<V: Fn(i32, i32, i32) -> bool,
 }
 
 // ---------------------------------------------------------------------------
-// Tree / vegetation placement: direct Horizon calls (wave 2).
+// Tree / vegetation placement: direct Velors calls (wave 2).
 //
 // Correction to the lanes above: `TreeFeature::place` /
 // `FallenTreeFeature::place` / vegetation `place` are
-// `pub(crate)` in horizon-world, but the configured-feature
+// `pub(crate)` in velors-world, but the configured-feature
 // dispatcher is public —
-// `horizon_world::worldgen::feature_graph::FeatureDefinition::
+// `velors_world::worldgen::feature_graph::FeatureDefinition::
 // from_json_with_blocks` + `place`, and the placed-feature
 // twin `PlacedFeatureDefinition` (placement modifiers
-// included). That dispatcher reaches Horizon's own tree,
+// included). That dispatcher reaches Velors's own tree,
 // fallen-tree, vegetation-patch (plain + waterlogged), coral,
 // huge-mushroom, multiface-growth, huge-fungus, root-system,
 // bamboo, vines, chorus, simple-block, block-pile, disk and
@@ -2332,20 +2332,20 @@ fn fallen_tree_rest<V: Fn(i32, i32, i32) -> bool,
 // tree/vegetation placement no longer needs the adapted
 // walks. The adapted `fallen_tree_cells_sampled` above
 // stays for its live worldgen caller; new callers should
-// prefer the Horizon entries here
+// prefer the Velors entries here
 // (preset liveness is per-entry in the module ledger:
 // most are now wired; plain convenience forms and
 // tree/fallen wrappers remain caller-ready; the
 // bamboo-column pair is deleted, ledger).
 //
-// Bedrock boundary (same shape as the ore lane): Horizon
+// Bedrock boundary (same shape as the ore lane): Velors
 // decodes against a Java block registry and writes Java
 // `BlockStateId`s into a `FeatureWorld`. The registry below
 // is a synthetic vegetation palette (every log/leaf species
 // with axis/distance/persistent/waterlogged states, soils,
 // plants, corals, the mandatory 162 pale-moss-carpet states
 // `BlockPlacementBindings` binds, ...), with the tags
-// Horizon's `TreeBlocks` classification reads (leaves, logs,
+// Velors's `TreeBlocks` classification reads (leaves, logs,
 // replaceable_by_trees, prevents_nearby_leaf_decay, ...),
 // block-property flags (solid/replaceable/liquid/
 // solid-render via a full-cube occlusion shape) and the
@@ -2353,12 +2353,12 @@ fn fallen_tree_rest<V: Fn(i32, i32, i32) -> bool,
 // requires. The world adapter reads the caller's block
 // names (short or `minecraft:`-prefixed; absent = air;
 // unknown = stone, a conservative obstacle — pre-map names
-// outside the palette), records every Horizon write in
+// outside the palette), records every Velors write in
 // order, and answers heightmap / sturdy-face / survival /
 // attachment queries from those names. Writes are returned
 // as Bedrock cells (short name + Java property pairs, e.g.
 // leaf `distance`, log `axis`); the caller stamps them in
-// order (later writes win, as in Horizon) and maps
+// order (later writes win, as in Velors) and maps
 // properties to Bedrock states. Nothing here stamps a
 // chunk; worldgen owns that, as with the carving mask.
 //
@@ -2367,38 +2367,38 @@ fn fallen_tree_rest<V: Fn(i32, i32, i32) -> bool,
 // dry), survival/sturdy answers are name-based
 // approximations of vanilla shapes, and a configured
 // feature naming a block outside the palette fails decode
-// with Horizon's error instead of placing. Tree presets
+// with Velors's error instead of placing. Tree presets
 // carry the trunk/foliage/size/below-trunk values of
 // worldgen's vanilla tree table; cherry/mangrove/pale-oak
 // decorator probabilities and the moss-patch numbers are
 // best-known vanilla values, not datapack-verified.
 // ---------------------------------------------------------------------------
 
-/// One Horizon write, as a Bedrock cell: short block name
-/// plus the Java state properties Horizon set (empty for
+/// One Velors write, as a Bedrock cell: short block name
+/// plus the Java state properties Velors set (empty for
 /// property-less blocks). Stamp in order; later wins.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct HorizonPlacedCell {
+pub struct VelorsPlacedCell {
     pub pos: (i32, i32, i32),
     pub name: &'static str,
     pub properties: Vec<(&'static str, &'static str)>,
 }
 
-/// Result of one Horizon feature placement: Horizon's
+/// Result of one Velors feature placement: Velors's
 /// own success flag plus every write it made, in order
 /// (a failed tree can still have written roots/decorators
-/// before rejecting, exactly as in Horizon).
+/// before rejecting, exactly as in Velors).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct HorizonFeatureOutcome {
+pub struct VelorsFeatureOutcome {
     pub placed: bool,
-    pub cells: Vec<HorizonPlacedCell>,
+    pub cells: Vec<VelorsPlacedCell>,
 }
 
-impl HorizonFeatureOutcome {
+impl VelorsFeatureOutcome {
     /// Final cell per position (last write wins), sorted
     /// by position — for callers that stamp a set, not a
     /// sequence.
-    pub fn final_cells(&self) -> Vec<HorizonPlacedCell> {
+    pub fn final_cells(&self) -> Vec<VelorsPlacedCell> {
         // Borrow through the map and clone only the
         // surviving cell per position: overwritten
         // writes (leaf-distance updates, decorator
@@ -2406,7 +2406,7 @@ impl HorizonFeatureOutcome {
         // Vecs too, only to be dropped by the next
         // insert at the same position.
         let mut by_pos: std::collections::BTreeMap<
-            (i32, i32, i32), &HorizonPlacedCell> =
+            (i32, i32, i32), &VelorsPlacedCell> =
             std::collections::BTreeMap::new();
         for cell in &self.cells {
             by_pos.insert(cell.pos, cell);
@@ -2428,7 +2428,7 @@ impl HorizonFeatureOutcome {
     }
 }
 
-/// One `schedule_block_tick` Horizon made during a
+/// One `schedule_block_tick` Velors made during a
 /// feature placement: position, short block name of
 /// the scheduled state, and delay in ticks from the
 /// stamping tick. The caller that stamps the cells
@@ -2442,11 +2442,11 @@ pub struct ScheduledBlockTick {
     pub delay: i32,
 }
 
-/// One `schedule_fluid_tick` Horizon made during a
+/// One `schedule_fluid_tick` Velors made during a
 /// feature placement. `fluid` is the Bedrock short
 /// name (`"water"` / `"lava"`, flowing variants keep
 /// their `flowing_` prefix). The palette has no mod
-/// fluids, so Horizon's mod-fluid kinds cannot arise
+/// fluids, so Velors's mod-fluid kinds cannot arise
 /// through this dispatcher; they are still recorded
 /// (as `"water"`) rather than dropped.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -2458,7 +2458,7 @@ pub struct ScheduledFluidTick {
 
 /// One spawner assignment in a drain-ready effects
 /// set: `pos` + namespaced `entity` id verbatim from
-/// Horizon (e.g. `minecraft:zombie`). Re-exported so
+/// Velors (e.g. `minecraft:zombie`). Re-exported so
 /// the worldgen/server drain names the type from
 /// `features` (the queue's owner) instead of reaching
 /// into `live48::cave`; identical type, no conversion
@@ -2467,12 +2467,12 @@ pub use crate::live48::cave::SpawnerAssignment
     as FeatureSpawnerAssignment;
 /// One loot assignment in a drain-ready effects set:
 /// `pos` + namespaced `table` id + the exact `seed`
-/// (`next_long`) Horizon drew. Same re-export
+/// (`next_long`) Velors drew. Same re-export
 /// contract as [`FeatureSpawnerAssignment`].
 pub use crate::live48::cave::LootAssignment
     as FeatureLootAssignment;
 
-/// Side effects Horizon requested while placing a
+/// Side effects Velors requested while placing a
 /// feature, in call order: scheduled block/fluid
 /// ticks, postprocessing marks and block-entity
 /// spawner/loot assignments (vanilla runs
@@ -2484,27 +2484,27 @@ pub use crate::live48::cave::LootAssignment
 /// `take_feature_side_effects`; drain it whole or
 /// via `take_spawners` / `take_loot`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct HorizonFeatureSideEffects {
+pub struct VelorsFeatureSideEffects {
     pub block_ticks: Vec<ScheduledBlockTick>,
     pub fluid_ticks: Vec<ScheduledFluidTick>,
     pub postprocessing: Vec<(i32, i32, i32)>,
-    /// Spawner mob assignments Horizon requested
+    /// Spawner mob assignments Velors requested
     /// (monster room), recorded by
     /// `live48::cave::CaveSideEffectWorld`; stamp as
     /// the spawner block entity's mob at `pos`.
     /// At most one per position (last-wins, see
     /// `absorb_cave_side_effects`).
     pub spawners: Vec<FeatureSpawnerAssignment>,
-    /// Loot-table assignments Horizon requested
+    /// Loot-table assignments Velors requested
     /// (monster-room chest:
     /// `minecraft:chests/simple_dungeon` + the one
-    /// `next_long` seed Horizon drew); stamp table+seed
+    /// `next_long` seed Velors drew); stamp table+seed
     /// on the chest block entity at `pos`.
     /// At most one per position (last-wins).
     pub loot: Vec<FeatureLootAssignment>,
 }
 
-impl HorizonFeatureSideEffects {
+impl VelorsFeatureSideEffects {
     /// Nothing recorded in any lane.
     pub fn is_empty(&self) -> bool {
         self.block_ticks.is_empty()
@@ -2582,7 +2582,7 @@ impl HorizonFeatureSideEffects {
             return Ok(());
         }
         Err(format!(
-            "{entry} would discard {} spawner and {} loot assignment(s); use the _with_effects entry (or horizon_monster_room_cells) and stamp/drain the effects",
+            "{entry} would discard {} spawner and {} loot assignment(s); use the _with_effects entry (or velors_monster_room_cells) and stamp/drain the effects",
             self.spawners.len(), self.loot.len()))
     }
 }
@@ -2612,7 +2612,7 @@ const VEG_FACING_WL: VegProps = &[
     ("waterlogged", &["false", "true"]),
 ];
 /// Six-direction facing (amethyst buds/cluster: vanilla
-/// default `facing=up`; Horizon's geode only reorients
+/// default `facing=up`; Velors's geode only reorients
 /// a bud when `facing` has all 6 values).
 const VEG_FACING6_WL: VegProps = &[
     ("facing", &["up", "down", "north", "south",
@@ -2623,7 +2623,7 @@ const VEG_AGE16: VegProps = &[("age", &[
     "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10",
     "11", "12", "13", "14", "15",
 ])];
-/// Weeping/twisting vines: vanilla age 0..=25 (Horizon
+/// Weeping/twisting vines: vanilla age 0..=25 (Velors
 /// writes the hanging tip at 23..=25); AGE16 here made
 /// `with(age=23..25)` InvalidState and deleted the whole
 /// crimson huge_fungus stamp.
@@ -2791,7 +2791,7 @@ const VEG_BLOCKS: &[(&str, VegProps, u8)] = &[
     // rows were missing, so worldgen's clay-pool /
     // dripleaf / cave-vine / spore-blossom puts stayed
     // local and any configured feature naming them
-    // failed Horizon decode, while a reader answering
+    // failed Velors decode, while a reader answering
     // their Bedrock names read as stone). Java property
     // sets; defaults are the first value of each.
     ("small_dripleaf", &[
@@ -2807,11 +2807,11 @@ const VEG_BLOCKS: &[(&str, VegProps, u8)] = &[
     ("big_dripleaf_stem", VEG_FACING_WL, VEG_REPLACEABLE),
     // Age carries "26" past the Java max 25: BDS
     // `cave_vine_feature.json` draws head age
-    // Uniform(17, 26), and Horizon's randomized_int
+    // Uniform(17, 26), and Velors's randomized_int
     // provider rejects a drawn value with no palette
     // state (InvalidPropertyValue, whole feature
     // lost). The extra state accepts the draw;
-    // `HorizonVegWorld::outcome` clamps it back to
+    // `VelorsVegWorld::outcome` clamps it back to
     // "25" so no cell leaving this path carries an
     // age past the Java/Bedrock max.
     ("cave_vines", &[
@@ -2971,7 +2971,7 @@ const VEG_SPECIES: &[&str] = &[
 
 struct VegPalette {
     /// (short name, properties) per state id, in registry
-    /// order — the ids decoded Horizon features carry.
+    /// order — the ids decoded Velors features carry.
     states: Vec<(&'static str,
                  Vec<(&'static str, &'static str)>)>,
     flags: Vec<u8>,
@@ -3159,12 +3159,12 @@ thread_local! {
     // bump. Thread-local, like the palette, so no
     // atomic refcount is paid either.
     static VEG_FEATURES: std::cell::RefCell<HashMap<String,
-        std::rc::Rc<horizon_world::worldgen::
+        std::rc::Rc<velors_world::worldgen::
             feature_graph::FeatureDefinition>>> =
         std::cell::RefCell::new(HashMap::new());
     static VEG_PLACED_FEATURES: std::cell::RefCell<
         HashMap<String,
-            std::rc::Rc<horizon_world::worldgen::
+            std::rc::Rc<velors_world::worldgen::
                 feature_graph::PlacedFeatureDefinition>>> =
         std::cell::RefCell::new(HashMap::new());
 }
@@ -3246,7 +3246,7 @@ fn palette_state_sturdy_uncached(
 /// id: `palette_state_sturdy` (solid / heightmap /
 /// collision) except dirt path, whose 15/16-high
 /// shape has no full sturdy face in vanilla.
-/// Horizon's block_pile walk is
+/// Velors's block_pile walk is
 /// `isFaceSturdy(below, UP) || (is(DIRT_PATH) &&
 /// nextBoolean())`, so answering path as
 /// face-sturdy short-circuited the coin flip and
@@ -3367,7 +3367,7 @@ fn veg_state_id(palette: &VegPalette, name: &str) -> u32 {
         .unwrap_or(palette.stone_id)
 }
 
-/// Tags Horizon's tree/vegetation classification and
+/// Tags Velors's tree/vegetation classification and
 /// datapack predicates read, over palette blocks only.
 /// Built once per process: `block_matches_tag` asks per
 /// placement-predicate cell, and rebuilding the whole
@@ -3431,7 +3431,7 @@ fn build_veg_tags() -> std::collections::BTreeMap<
         names(&["bedrock", "spawner", "chest"]));
     // Geode invalid blocks (palette subset of the
     // vanilla tag; air is checked separately by
-    // Horizon's GeodeFeature).
+    // Velors's GeodeFeature).
     tags.insert("minecraft:geode_invalid_blocks".into(),
         names(&["bedrock", "water", "lava", "ice",
                 "packed_ice", "blue_ice"]));
@@ -3456,7 +3456,7 @@ fn build_veg_tags() -> std::collections::BTreeMap<
     let saplings: Vec<String> = VEG_SPECIES.iter()
         .map(|s| format!("minecraft:{s}_sapling")).collect();
     tags.insert("minecraft:saplings".into(), saplings);
-    // Chorus: Horizon's ChorusPlantFeature reads its
+    // Chorus: Velors's ChorusPlantFeature reads its
     // support set from this tag and places nothing when
     // it is unbound (vanilla members: end_stone; the
     // flower's support is chorus_plant itself).
@@ -3464,7 +3464,7 @@ fn build_veg_tags() -> std::collections::BTreeMap<
                 names(&["end_stone"]));
     tags.insert("minecraft:supports_chorus_flower".into(),
                 names(&["chorus_plant"]));
-    // Sculk: Horizon's SculkPatchFeature::decode reads
+    // Sculk: Velors's SculkPatchFeature::decode reads
     // these three tags and defaults each to the empty
     // set when unbound — unbound, place_sculk could
     // never convert a support block and growth had no
@@ -3502,11 +3502,11 @@ fn build_veg_tags() -> std::collections::BTreeMap<
 /// features are cached per thread by JSON.
 fn veg_bindings<R>(
     f: impl FnOnce(
-        &horizon_world::worldgen::block_feature::
+        &velors_world::worldgen::block_feature::
             FeatureBlockBindings<'_>,
     ) -> R,
 ) -> R {
-    use horizon_core::nbt::Tag;
+    use velors_core::nbt::Tag;
     let palette = veg_palette();
     let states: Vec<Tag> = palette.states.iter()
         .map(|(name, props)| {
@@ -3523,16 +3523,16 @@ fn veg_bindings<R>(
             }
             Tag::compound(entries)
         }).collect();
-    let defaults: horizon_core::nbt::Compound =
+    let defaults: velors_core::nbt::Compound =
         palette.defaults.iter().map(|(name, id)| {
             (format!("minecraft:{name}").as_str().into(),
              Tag::Int(*id as i32))
         }).collect();
     let registry =
-        horizon_world::registry::BlockRegistry::from_nbt(
+        velors_world::registry::BlockRegistry::from_nbt(
             &Tag::compound([
                 ("DataVersion",
-                 Tag::Int(horizon_world::DATA_VERSION)),
+                 Tag::Int(velors_world::DATA_VERSION)),
                 ("states", Tag::List(states.clone())),
                 ("defaults", Tag::Compound(defaults)),
             ]))
@@ -3564,16 +3564,16 @@ fn veg_bindings<R>(
         .collect();
     let collision_tag = Tag::compound([
         ("DataVersion",
-         Tag::Int(horizon_world::DATA_VERSION)),
+         Tag::Int(velors_world::DATA_VERSION)),
         ("states", Tag::List(states.clone())),
         ("shapes", Tag::List(vec![shape(false), shape(true)])),
         ("cached_shapes", Tag::IntArray(cached)),
     ]);
     let collisions =
-        horizon_world::collision::CachedCollisionRegistry::
+        velors_world::collision::CachedCollisionRegistry::
             from_nbt(&collision_tag, &registry)
             .expect("vegetation palette collisions are valid");
-    let mut block_flags: horizon_core::nbt::Compound =
+    let mut block_flags: velors_core::nbt::Compound =
         std::collections::BTreeMap::new();
     for (name, ids) in &palette.by_name {
         let class = palette.flags[ids[0] as usize];
@@ -3604,11 +3604,11 @@ fn veg_bindings<R>(
             Tag::Byte(bits));
     }
     let properties =
-        horizon_world::block_properties::
+        velors_world::block_properties::
             BlockPropertiesRegistry::from_nbt(
                 &Tag::compound([
                     ("DataVersion",
-                     Tag::Int(horizon_world::DATA_VERSION)),
+                     Tag::Int(velors_world::DATA_VERSION)),
                     ("states", Tag::List(states)),
                     ("blocks", Tag::Compound(block_flags)),
                     ("occlusion", collision_tag),
@@ -3616,17 +3616,17 @@ fn veg_bindings<R>(
                 &collisions)
             .expect("vegetation palette properties are valid");
     let tags = veg_tags();
-    // Horizon's own integer-property classification (block_feature.rs, the
+    // Velors's own integer-property classification (block_feature.rs, the
     // one owner): it must not be empty, or `randomized_int` providers stamp
     // palette defaults and consume no RNG.
-    let integers = horizon_world::worldgen::block_feature::integer_properties(&registry);
-    let providers = horizon_world::worldgen::state_provider::
+    let integers = velors_world::worldgen::block_feature::integer_properties(&registry);
+    let providers = velors_world::worldgen::state_provider::
         StateProviderBindings::new(
             &registry, integers.clone(), tags)
         .expect("vegetation state providers are valid")
         .with_block_properties(&properties)
         .expect("vegetation provider properties are valid");
-    let catalog = horizon_world::worldgen::state_provider::
+    let catalog = velors_world::worldgen::state_provider::
         StateProviderCatalog::from_resources(
             &std::collections::BTreeMap::new())
         .expect("empty provider catalog is valid");
@@ -3638,12 +3638,12 @@ fn veg_bindings<R>(
     let mossy_carpets: std::collections::BTreeSet<String> =
         ["minecraft:pale_moss_carpet".to_string()]
             .into_iter().collect();
-    let placement = horizon_world::block_placement::
+    let placement = velors_world::block_placement::
         BlockPlacementBindings::new(
             &registry, &properties, &double_plants,
             &mossy_carpets)
         .expect("vegetation placement bindings are valid");
-    let bindings = horizon_world::worldgen::block_feature::
+    let bindings = velors_world::worldgen::block_feature::
         FeatureBlockBindings::with_tags(
             &registry, integers, tags)
         .expect("vegetation feature bindings are valid")
@@ -3678,7 +3678,7 @@ fn veg_cache_insert<K: std::hash::Hash + Eq, V>(
 }
 
 fn veg_feature(json: &str) -> Result<
-    std::rc::Rc<horizon_world::worldgen::feature_graph::
+    std::rc::Rc<velors_world::worldgen::feature_graph::
         FeatureDefinition>,
     String,
 > {
@@ -3688,7 +3688,7 @@ fn veg_feature(json: &str) -> Result<
         }
         let feature = std::rc::Rc::new(
             veg_bindings(|bindings| {
-                horizon_world::worldgen::feature_graph::
+                velors_world::worldgen::feature_graph::
                     FeatureDefinition::from_json_with_blocks(
                         json, bindings)
             }).map_err(|e| e.to_string())?);
@@ -3699,7 +3699,7 @@ fn veg_feature(json: &str) -> Result<
 }
 
 fn veg_placed_feature(json: &str) -> Result<
-    std::rc::Rc<horizon_world::worldgen::feature_graph::
+    std::rc::Rc<velors_world::worldgen::feature_graph::
         PlacedFeatureDefinition>,
     String,
 > {
@@ -3709,7 +3709,7 @@ fn veg_placed_feature(json: &str) -> Result<
         }
         let feature = std::rc::Rc::new(
             veg_bindings(|bindings| {
-                horizon_world::worldgen::feature_graph::
+                velors_world::worldgen::feature_graph::
                     PlacedFeatureDefinition::
                         from_json_with_blocks(
                             json, bindings)
@@ -3721,15 +3721,15 @@ fn veg_placed_feature(json: &str) -> Result<
 }
 
 /// Caller world adapter: reads block names, records
-/// Horizon writes over an overlay (so later reads in the
-/// same feature see earlier writes, as in Horizon).
-struct HorizonVegWorld<'a> {
+/// Velors writes over an overlay (so later reads in the
+/// same feature see earlier writes, as in Velors).
+struct VelorsVegWorld<'a> {
     palette: std::rc::Rc<VegPalette>,
     block: &'a dyn Fn(i32, i32, i32) -> Option<&'static str>,
     height: Option<&'a dyn Fn(i32, i32) -> i32>,
     overlay: HashMap<(i32, i32, i32), u32>,
     writes: Vec<((i32, i32, i32), u32)>,
-    effects: HorizonFeatureSideEffects,
+    effects: VelorsFeatureSideEffects,
     min_y: i32,
     max_y: i32,
     sea_level: i32,
@@ -3742,7 +3742,7 @@ struct HorizonVegWorld<'a> {
     should_freeze: bool,
 }
 
-impl HorizonVegWorld<'_> {
+impl VelorsVegWorld<'_> {
     /// PlacementContext world-random stream (vanilla
     /// `next_world_*`): a seeded LCG, not the constant
     /// true/0/0 this adapter used to return (which biased
@@ -3756,7 +3756,7 @@ impl HorizonVegWorld<'_> {
     }
 }
 
-impl HorizonVegWorld<'_> {
+impl VelorsVegWorld<'_> {
     fn read_id(&self, x: i32, y: i32, z: i32) -> u32 {
         // Before the first write (placement
         // predicates, the height scan) the overlay
@@ -3786,8 +3786,8 @@ impl HorizonVegWorld<'_> {
         self.overlay.insert(key, state);
         self.writes.push((key, state));
     }
-    fn outcome(&self, placed: bool) -> HorizonFeatureOutcome {
-        HorizonFeatureOutcome {
+    fn outcome(&self, placed: bool) -> VelorsFeatureOutcome {
+        VelorsFeatureOutcome {
             placed,
             cells: self.writes.iter().map(|(pos, id)| {
                 let (name, props) =
@@ -3811,7 +3811,7 @@ impl HorizonVegWorld<'_> {
                 } else {
                     props.clone()
                 };
-                HorizonPlacedCell {
+                VelorsPlacedCell {
                     pos: *pos,
                     name,
                     properties,
@@ -3821,7 +3821,7 @@ impl HorizonVegWorld<'_> {
     }
     fn outcome_with_effects(
         &self, placed: bool,
-    ) -> (HorizonFeatureOutcome, HorizonFeatureSideEffects) {
+    ) -> (VelorsFeatureOutcome, VelorsFeatureSideEffects) {
         (self.outcome(placed), self.effects.clone())
     }
     /// Survival approximation (see section doc);
@@ -3912,7 +3912,7 @@ impl HorizonVegWorld<'_> {
             // Native can_survive (`reeds` arm): stacked
             // cane always survives; a base cell needs a
             // native soil below AND water / frosted ice
-            // horizontally adjacent to that GROUND block
+            // velorstally adjacent to that GROUND block
             // (same y as the soil, not beside the cane).
             // The old arm checked soil only (and the
             // wider shared SOIL), so dry-shore cane the
@@ -3963,20 +3963,20 @@ impl HorizonVegWorld<'_> {
     }
 }
 
-impl horizon_world::worldgen::feature::FeatureWorld
-    for HorizonVegWorld<'_>
+impl velors_world::worldgen::feature::FeatureWorld
+    for VelorsVegWorld<'_>
 {
     type Error = std::convert::Infallible;
     fn block(&mut self, position: [i32; 3]) -> Result<
-        horizon_world::registry::BlockStateId, Self::Error>
+        velors_world::registry::BlockStateId, Self::Error>
     {
-        Ok(horizon_world::registry::BlockStateId(
+        Ok(velors_world::registry::BlockStateId(
             self.read_id(position[0], position[1],
                          position[2])))
     }
     fn set_block(
         &mut self, position: [i32; 3],
-        state: horizon_world::registry::BlockStateId,
+        state: velors_world::registry::BlockStateId,
         _flags: i32,
     ) -> Result<bool, Self::Error> {
         self.write(position, state.0);
@@ -3984,36 +3984,36 @@ impl horizon_world::worldgen::feature::FeatureWorld
     }
 }
 
-impl horizon_world::worldgen::placement::PlacementContext
-    for HorizonVegWorld<'_>
+impl velors_world::worldgen::placement::PlacementContext
+    for VelorsVegWorld<'_>
 {
     fn generation(&self)
-        -> horizon_world::worldgen::anchor::
+        -> velors_world::worldgen::anchor::
             WorldGenerationContext
     {
         bedrock_carver_context()
     }
     fn min_y(&mut self) -> Result<i32,
-        horizon_world::worldgen::placement::
+        velors_world::worldgen::placement::
             PlacementQueryError>
     {
         Ok(self.min_y)
     }
     fn max_y(&mut self) -> Result<i32,
-        horizon_world::worldgen::placement::
+        velors_world::worldgen::placement::
             PlacementQueryError>
     {
         Ok(self.max_y)
     }
     fn height(
         &mut self,
-        kind: horizon_world::heightmap::HeightmapType,
+        kind: velors_world::heightmap::HeightmapType,
         x: i32, z: i32,
     ) -> Result<i32,
-        horizon_world::worldgen::placement::
+        velors_world::worldgen::placement::
             PlacementQueryError>
     {
-        use horizon_world::heightmap::HeightmapType as H;
+        use velors_world::heightmap::HeightmapType as H;
         if let Some(height) = self.height {
             return Ok(height(x, z));
         }
@@ -4054,19 +4054,19 @@ impl horizon_world::worldgen::placement::PlacementContext
         Ok(self.min_y)
     }
     fn block_state(&mut self, position: [i32; 3]) -> Result<
-        horizon_world::registry::BlockStateId,
-        horizon_world::worldgen::placement::
+        velors_world::registry::BlockStateId,
+        velors_world::worldgen::placement::
             PlacementQueryError>
     {
-        Ok(horizon_world::registry::BlockStateId(
+        Ok(velors_world::registry::BlockStateId(
             self.read_id(position[0], position[1],
                          position[2])))
     }
     fn set_section_block(
         &mut self, position: [i32; 3],
-        state: horizon_world::registry::BlockStateId,
+        state: velors_world::registry::BlockStateId,
     ) -> Result<(),
-        horizon_world::worldgen::placement::
+        velors_world::worldgen::placement::
             PlacementQueryError>
     {
         self.write(position, state.0);
@@ -4074,11 +4074,11 @@ impl horizon_world::worldgen::placement::PlacementContext
     }
     fn state_face_sturdy(
         &mut self,
-        state: horizon_world::registry::BlockStateId,
+        state: velors_world::registry::BlockStateId,
         _position: [i32; 3],
-        _direction: horizon_core::geometry::Direction,
+        _direction: velors_core::geometry::Direction,
     ) -> Result<bool,
-        horizon_world::worldgen::placement::
+        velors_world::worldgen::placement::
             PlacementQueryError>
     {
         Ok(palette_state_face_sturdy(
@@ -4086,41 +4086,41 @@ impl horizon_world::worldgen::placement::PlacementContext
     }
     fn face_sturdy(
         &mut self, position: [i32; 3],
-        direction: horizon_core::geometry::Direction,
+        direction: velors_core::geometry::Direction,
     ) -> Result<bool,
-        horizon_world::worldgen::placement::
+        velors_world::worldgen::placement::
             PlacementQueryError>
     {
         let id = self.read_id(position[0], position[1],
                               position[2]);
         self.state_face_sturdy(
-            horizon_world::registry::BlockStateId(id),
+            velors_world::registry::BlockStateId(id),
             position, direction)
     }
     fn center_sturdy(
         &mut self, position: [i32; 3],
-        direction: horizon_core::geometry::Direction,
+        direction: velors_core::geometry::Direction,
     ) -> Result<bool,
-        horizon_world::worldgen::placement::
+        velors_world::worldgen::placement::
             PlacementQueryError>
     {
         self.face_sturdy(position, direction)
     }
     fn block_survives(
         &mut self,
-        state: horizon_world::registry::BlockStateId,
+        state: velors_world::registry::BlockStateId,
         position: [i32; 3],
     ) -> Result<bool,
-        horizon_world::worldgen::placement::
+        velors_world::worldgen::placement::
             PlacementQueryError>
     {
         Ok(self.survives(state.0, position))
     }
     fn attachment_at(
         &mut self, position: [i32; 3],
-        direction: horizon_core::geometry::Direction,
+        direction: velors_core::geometry::Direction,
     ) -> Result<bool,
-        horizon_world::worldgen::placement::
+        velors_world::worldgen::placement::
             PlacementQueryError>
     {
         let n = direction.normal();
@@ -4133,7 +4133,7 @@ impl horizon_world::worldgen::placement::PlacementContext
     fn block_matches_tag(
         &mut self, position: [i32; 3], tag: &str,
     ) -> Result<bool,
-        horizon_world::worldgen::placement::
+        velors_world::worldgen::placement::
             PlacementQueryError>
     {
         let name = self.read_name(
@@ -4145,7 +4145,7 @@ impl horizon_world::worldgen::placement::PlacementContext
         // spelling pays its allocating normalization.
         let members = veg_tags().get(tag).or_else(|| {
             veg_tags().get(
-                &horizon_items::recipe_sources::
+                &velors_items::recipe_sources::
                     qualified(tag))
         });
         Ok(members.is_some_and(|members| {
@@ -4156,7 +4156,7 @@ impl horizon_world::worldgen::placement::PlacementContext
     }
     fn water_at(&mut self, position: [i32; 3])
         -> Result<bool,
-            horizon_world::worldgen::placement::
+            velors_world::worldgen::placement::
                 PlacementQueryError>
     {
         // live48 fluid_predicate (audited SAFE site): fluid-state
@@ -4165,29 +4165,29 @@ impl horizon_world::worldgen::placement::PlacementContext
             self.read_name(position[0], position[1], position[2])))
     }
     fn sea_level(&mut self) -> Result<i32,
-        horizon_world::worldgen::placement::
+        velors_world::worldgen::placement::
             PlacementQueryError>
     {
         Ok(self.sea_level)
     }
     fn world_seed(&mut self) -> Result<i64,
-        horizon_world::worldgen::placement::
+        velors_world::worldgen::placement::
             PlacementQueryError>
     {
         Ok(self.world_seed)
     }
     fn block_brightness(&mut self, _position: [i32; 3])
         -> Result<i32,
-            horizon_world::worldgen::placement::
+            velors_world::worldgen::placement::
                 PlacementQueryError>
     {
         Ok(15)
     }
     fn can_occlude(
         &mut self,
-        state: horizon_world::registry::BlockStateId,
+        state: velors_world::registry::BlockStateId,
     ) -> Result<bool,
-        horizon_world::worldgen::placement::
+        velors_world::worldgen::placement::
             PlacementQueryError>
     {
         Ok(self.palette.flags.get(state.0 as usize)
@@ -4195,20 +4195,20 @@ impl horizon_world::worldgen::placement::PlacementContext
     }
     fn collision_full_block(
         &mut self,
-        state: horizon_world::registry::BlockStateId,
+        state: velors_world::registry::BlockStateId,
         _position: [i32; 3],
     ) -> Result<bool,
-        horizon_world::worldgen::placement::
+        velors_world::worldgen::placement::
             PlacementQueryError>
     {
         self.can_occlude(state)
     }
     fn state_collision_empty(
         &mut self,
-        state: horizon_world::registry::BlockStateId,
+        state: velors_world::registry::BlockStateId,
         _position: [i32; 3],
     ) -> Result<bool,
-        horizon_world::worldgen::placement::
+        velors_world::worldgen::placement::
             PlacementQueryError>
     {
         Ok(!palette_state_sturdy(
@@ -4216,7 +4216,7 @@ impl horizon_world::worldgen::placement::PlacementContext
     }
     fn unobstructed_block(&mut self, position: [i32; 3])
         -> Result<bool,
-            horizon_world::worldgen::placement::
+            velors_world::worldgen::placement::
                 PlacementQueryError>
     {
         let id = self.read_id(
@@ -4224,11 +4224,11 @@ impl horizon_world::worldgen::placement::PlacementContext
         Ok(!palette_state_sturdy(&self.palette, id))
     }
     fn layer_block(&mut self, position: [i32; 3]) -> Result<
-        horizon_world::worldgen::placement::LayerBlock,
-        horizon_world::worldgen::placement::
+        velors_world::worldgen::placement::LayerBlock,
+        velors_world::worldgen::placement::
             PlacementQueryError>
     {
-        use horizon_world::worldgen::placement::LayerBlock;
+        use velors_world::worldgen::placement::LayerBlock;
         let name = self.read_name(
             position[0], position[1], position[2]);
         Ok(if is_air(name) || crate::live48::fluid_predicate::bedrock_is_water_or_flowing_water(name)
@@ -4242,7 +4242,7 @@ impl horizon_world::worldgen::placement::PlacementContext
     }
     fn mark_postprocessing(&mut self, position: [i32; 3])
         -> Result<(),
-            horizon_world::worldgen::placement::
+            velors_world::worldgen::placement::
                 PlacementQueryError>
     {
         self.effects.postprocessing.push(
@@ -4251,13 +4251,13 @@ impl horizon_world::worldgen::placement::PlacementContext
     }
     fn schedule_fluid_tick(
         &mut self, position: [i32; 3],
-        fluid: horizon_world::fluid::FluidKind,
+        fluid: velors_world::fluid::FluidKind,
         delay: i32,
     ) -> Result<(),
-        horizon_world::worldgen::placement::
+        velors_world::worldgen::placement::
             PlacementQueryError>
     {
-        use horizon_world::fluid::FluidKind;
+        use velors_world::fluid::FluidKind;
         // Mod fluids cannot arise from this palette;
         // map by source-ness to water so the tick is
         // recorded, never silently dropped.
@@ -4278,14 +4278,14 @@ impl horizon_world::worldgen::placement::PlacementContext
     }
     fn schedule_block_tick(
         &mut self, position: [i32; 3],
-        block: horizon_world::registry::BlockStateId,
+        block: velors_world::registry::BlockStateId,
         delay: i32,
     ) -> Result<(),
-        horizon_world::worldgen::placement::
+        velors_world::worldgen::placement::
             PlacementQueryError>
     {
         // Unknown state id (cannot happen for palette
-        // states; Horizon schedules the placed block's
+        // states; Velors schedules the placed block's
         // default) reads as stone, the adapter's
         // unknown-name convention — never dropped.
         let name = self.palette.states
@@ -4299,8 +4299,8 @@ impl horizon_world::worldgen::placement::PlacementContext
         Ok(())
     }
     fn biome_identity(&mut self, _position: [i32; 3])
-        -> Result<horizon_world::worldgen::biome::BiomeId,
-            horizon_world::worldgen::placement::
+        -> Result<velors_world::worldgen::biome::BiomeId,
+            velors_world::worldgen::placement::
                 PlacementQueryError>
     {
         // No biome source in this adapter (biome choice
@@ -4308,28 +4308,28 @@ impl horizon_world::worldgen::placement::PlacementContext
         // id so lake freeze checks reach
         // `biome_should_freeze` instead of erroring the
         // whole placement `Unavailable`.
-        Ok(horizon_world::worldgen::biome::BiomeId(0))
+        Ok(velors_world::worldgen::biome::BiomeId(0))
     }
     fn biome_should_freeze(
         &mut self,
-        _biome: horizon_world::worldgen::biome::BiomeId,
+        _biome: velors_world::worldgen::biome::BiomeId,
         _position: [i32; 3],
         _require_edge: bool,
     ) -> Result<bool,
-        horizon_world::worldgen::placement::
+        velors_world::worldgen::placement::
             PlacementQueryError>
     {
         Ok(self.should_freeze)
     }
     fn next_world_boolean(&mut self) -> Result<bool,
-        horizon_world::worldgen::placement::
+        velors_world::worldgen::placement::
             PlacementQueryError>
     {
         Ok(self.next_world_u64() & 1 == 0)
     }
     fn fluid_state(&mut self, position: [i32; 3])
-        -> Result<horizon_world::fluid::FluidState,
-            horizon_world::worldgen::placement::
+        -> Result<velors_world::fluid::FluidState,
+            velors_world::worldgen::placement::
                 PlacementQueryError>
     {
         // live48 fluid_predicate: the vendored FluidState itself
@@ -4340,14 +4340,14 @@ impl horizon_world::worldgen::placement::PlacementContext
             0, false))
     }
     fn next_world_float(&mut self) -> Result<f32,
-        horizon_world::worldgen::placement::
+        velors_world::worldgen::placement::
             PlacementQueryError>
     {
         Ok((self.next_world_u64() >> 29) as f32
             / (1u64 << 24) as f32)
     }
     fn next_world_int(&mut self, bound: i32) -> Result<i32,
-        horizon_world::worldgen::placement::
+        velors_world::worldgen::placement::
             PlacementQueryError>
     {
         if bound <= 1 {
@@ -4359,7 +4359,7 @@ impl horizon_world::worldgen::placement::PlacementContext
         &mut self, position: [i32; 3],
         _drop_resources: bool,
     ) -> Result<bool,
-        horizon_world::worldgen::placement::
+        velors_world::worldgen::placement::
             PlacementQueryError>
     {
         let air = self.palette.air_id;
@@ -4369,13 +4369,13 @@ impl horizon_world::worldgen::placement::PlacementContext
 }
 
 fn veg_feature_blocks(palette: &VegPalette)
-    -> horizon_world::worldgen::feature::FeatureBlocks
+    -> velors_world::worldgen::feature::FeatureBlocks
 {
     let id = |name: &str| {
-        horizon_world::registry::BlockStateId(
+        velors_world::registry::BlockStateId(
             palette.defaults[name])
     };
-    horizon_world::worldgen::feature::FeatureBlocks {
+    velors_world::worldgen::feature::FeatureBlocks {
         air: id("air"),
         stone: id("stone"),
         cobblestone: id("cobblestone"),
@@ -4384,21 +4384,21 @@ fn veg_feature_blocks(palette: &VegPalette)
     }
 }
 
-/// Horizon feature JSON the glowstone-cluster arm
-/// rewrites `minecraft:glowstone_blob` to: Horizon's
+/// Velors feature JSON the glowstone-cluster arm
+/// rewrites `minecraft:glowstone_blob` to: Velors's
 /// own `random_neighbor_spread` with the vanilla
 /// glowstone numbers (1500 attempts, xz trapezoid
 /// -7..=7 plateau 0 = `nextInt(8) - nextInt(8)`, y
 /// uniform -11..=0, air-only, exactly one glowstone
-/// neighbour — Horizon's spread rule). The
+/// neighbour — Velors's spread rule). The
 /// empty-above-origin guard is NOT in this JSON (the
 /// spread feature has none); it lives in the
 /// dispatcher arm / preset below, so passing this JSON
-/// straight to `horizon_configured_feature_cells`
+/// straight to `velors_configured_feature_cells`
 /// places guardless — use
-/// `horizon_glowstone_cluster_cells{,_in}` or a
+/// `velors_glowstone_cluster_cells{,_in}` or a
 /// `glowstone_blob` configured/placed JSON instead.
-pub fn horizon_glowstone_cluster_feature_json()
+pub fn velors_glowstone_cluster_feature_json()
     -> &'static str
 {
     "{\"type\":\"minecraft:random_neighbor_spread\",\
@@ -4460,7 +4460,7 @@ fn json_contains_glowstone_blob(
 /// Configured-feature arm: `Some(Ok(()))` = top-level
 /// `glowstone_blob`, rewrite + guard; `Some(Err)` =
 /// glowstone with config keys; `None` = not glowstone
-/// (including unparseable JSON, which Horizon's own
+/// (including unparseable JSON, which Velors's own
 /// decode then errors on, unchanged).
 fn glowstone_blob_configured_arm(
     json: &str,
@@ -4475,8 +4475,8 @@ fn glowstone_blob_configured_arm(
 
 /// Placed-feature arm: a top-level placed feature
 /// whose `feature` is `glowstone_blob` is rewritten to
-/// the Horizon spread feature with vanilla's
-/// empty-above guard appended as Horizon's own
+/// the Velors spread feature with vanilla's
+/// empty-above guard appended as Velors's own
 /// `block_predicate_filter` (air/cave_air/void_air at
 /// offset [0,1,0]) last in the placement chain, so it
 /// runs per attempt origin after every caller modifier
@@ -4498,7 +4498,7 @@ fn glowstone_blob_placed_arm(
                 "minecraft:glowstone_blob nested inside \
                  another feature has no empty-above \
                  guard; use it as the top-level placed \
-                 feature or horizon_glowstone_cluster_\
+                 feature or velors_glowstone_cluster_\
                  cells".to_string()));
         }
         return None;
@@ -4511,7 +4511,7 @@ fn glowstone_blob_placed_arm(
         return Some(Err(error));
     }
     let spread: serde_json::Value = serde_json::from_str(
-        horizon_glowstone_cluster_feature_json())
+        velors_glowstone_cluster_feature_json())
         .expect("glowstone spread JSON is valid");
     let guard = serde_json::json!({
         "type": "minecraft:block_predicate_filter",
@@ -4557,7 +4557,7 @@ fn glowstone_above_empty(
 
 /// Largest dimension span (`max_y - min_y`) the
 /// `*_in` dispatcher entries accept: the same cap
-/// live48 projected's `check_bounds` uses (Horizon
+/// live48 projected's `check_bounds` uses (Velors
 /// dimension height is at most 4064, so no real
 /// dimension — overworld span 383, nether 127, end
 /// 255 — is rejected). Without it a garbage bounds
@@ -4597,7 +4597,7 @@ fn validate_dimension_bounds(
 }
 
 /// Margin from the i32 extremes a feature origin
-/// must keep: Horizon's feature walks (lake
+/// must keep: Velors's feature walks (lake
 /// +-8, geode gen offset +-16 plus wall/radius,
 /// mangrove roots, sculk cursors) and this
 /// adapter's neighbour reads (`survives` /
@@ -4617,7 +4617,7 @@ const FEATURE_ORIGIN_EDGE_MARGIN: i32 = 4096;
 /// routing through them inherits it), the bamboo
 /// preset, which bypasses the dispatcher, and
 /// worldgen's direct `decorate_bamboo` path
-/// (which bypasses the `horizon_bamboo_cells`
+/// (which bypasses the `velors_bamboo_cells`
 /// wrapper for the `BambooOutcome` stamp report).
 /// Single owner of the origin-edge margin:
 /// `pub(crate)` so worldgen calls this instead
@@ -4655,7 +4655,7 @@ const BLOCK_PILE_REJECTED: &str =
 
 /// Fail-closed pile/blob pin over the source JSON
 /// (G1, 2026-12-16): the decoded guard below cannot
-/// see inside Horizon's private-field containers
+/// see inside Velors's private-field containers
 /// (root-system tree, vegetation-patch vegetation,
 /// coral feature, tree-decorator patch — the
 /// accessor seam returns `None` there), so a
@@ -4667,11 +4667,11 @@ const BLOCK_PILE_REJECTED: &str =
 /// naming block_pile/block_blob, at any depth,
 /// errors with the same single-owner message as
 /// the decoded arms. Type spellings mirror
-/// Horizon's identifier normalization (bare and
+/// Velors's identifier normalization (bare and
 /// empty-namespace forms decode as `minecraft:`),
 /// and unicode escapes in the key, value or colon
 /// decode before comparison, as in serde_json and
-/// Horizon. The scan is duplicate-preserving
+/// Velors. The scan is duplicate-preserving
 /// (iterative, no recursion depth cap): EVERY
 /// `type` entry in an object counts, either order,
 /// so a pile/blob first entry hidden behind a
@@ -4686,7 +4686,7 @@ const BLOCK_PILE_REJECTED: &str =
 /// nested at any depth below the root, and
 /// block_blob anywhere (blob takes precedence
 /// over pile when both appear) still reject.
-/// Unparseable JSON passes through: Horizon's own
+/// Unparseable JSON passes through: Velors's own
 /// decode then errors unchanged, as with the
 /// glowstone arm; pile/blob text inside a string
 /// value is not a member and does not reject.
@@ -4713,7 +4713,7 @@ fn reject_pile_blob_json(
         if root_done {
             if pos != bytes.len() {
                 // Trailing garbage: unparseable,
-                // Horizon decode errors unchanged.
+                // Velors decode errors unchanged.
                 return Ok(());
             }
             if any_blob {
@@ -5044,7 +5044,7 @@ fn pile_blob_scan_hex4(
 /// Scan one JSON string, decoding escapes
 /// (including `\uXXXX` surrogate pairs) exactly
 /// as serde_json does; `None` is unparseable and
-/// the pin passes through to Horizon's decode.
+/// the pin passes through to Velors's decode.
 fn pile_blob_scan_string(
     bytes: &[u8],
     pos: &mut usize,
@@ -5141,24 +5141,24 @@ fn pile_blob_scan_string(
 /// (G1 second-owner check, 2026-12-16): datapack JSON
 /// reaches G1 types (`minecraft:bamboo` / `blue_ice` /
 /// `block_blob` / `block_pile` / `block_column`) through
-/// Horizon's `feature_graph` dispatcher, and a placed
+/// Velors's `feature_graph` dispatcher, and a placed
 /// chain's modifiers move the origin after
 /// `validate_feature_origin` checked it — a decoded
 /// `fixed_placement` position is unbounded, and a long
 /// offset chain's cumulative reach exceeds the 4096
 /// margin — so the graph's every reachable placement
 /// chain runs the same `validate_placement_modifiers`
-/// guard `horizon_placement_positions` runs, before
+/// guard `velors_placement_positions` runs, before
 /// any RNG draw or block read. Reachable = the placed
 /// entry's own chain plus the public nested forms
 /// (pillar cap, weighted/sequence/overlay/boolean/
 /// random/chance choices), walked through
-/// horizon-world's accessor seam
+/// velors-world's accessor seam
 /// (`nested_placed_features` /
 /// `nested_configured_features`, exhaustive upstream
 /// so a new public nested form cannot slip past a
 /// local hand-match). The seam returns `None` for
-/// Horizon's private-field containers (root-system
+/// Velors's private-field containers (root-system
 /// tree, vegetation-patch vegetation, coral
 /// feature, tree-decorator patch): their nested
 /// placement chains still cannot be inspected here
@@ -5174,7 +5174,7 @@ fn pile_blob_scan_string(
 /// guard can reach (configured top-level, placed
 /// top-level, public nested choices, pillar cap)
 /// is rejected before any RNG draw or block read,
-/// so Horizon's generic `feature_graph` BlockBlob
+/// so Velors's generic `feature_graph` BlockBlob
 /// arm is unreachable through this dispatcher and
 /// no second stamp logic lives here.
 /// `live48::block_blob` is the sole owner:
@@ -5196,7 +5196,7 @@ fn pile_blob_scan_string(
 /// rejection for a decoded `minecraft:block_pile`
 /// (vanilla `pile_snow` / `pile_melon` / `pile_hay`)
 /// anywhere this guard can reach, before any RNG
-/// draw or block read, so Horizon's generic
+/// draw or block read, so Velors's generic
 /// `feature_graph` BlockPile arm cannot stamp a
 /// second snow/melon/hay pile beside
 /// `live48::block_pile` (production: structures'
@@ -5207,15 +5207,15 @@ fn pile_blob_scan_string(
 /// `decoration_hay_pile_attempt`; rarity/biome/
 /// reader-remap/ceiling-clip composition included
 /// there, absent here). The pile state provider is
-/// private in horizon-world (no accessor), so the
+/// private in velors-world (no accessor), so the
 /// rejection is state-blind like block_blob's: a
 /// pile of any other block is rejected too, and
 /// must route through live48's generic pile body
-/// (`horizon_block_pile_cells(state)`), never this
+/// (`velors_block_pile_cells(state)`), never this
 /// dispatcher. Unlike block_blob, live48's pile
-/// body itself runs Horizon's BlockPile arm
+/// body itself runs Velors's BlockPile arm
 /// through this dispatcher, so the owner enters
-/// via `horizon_configured_feature_cells_in_pile_owner`
+/// via `velors_configured_feature_cells_in_pile_owner`
 /// (`block_pile_owner = true` below), which lifts
 /// ONLY this arm at the top level; every other
 /// guard (placement, origin, block_blob) still
@@ -5227,7 +5227,7 @@ fn pile_blob_scan_string(
 /// private-field form still rejects there, and
 /// block_blob is never lifted.
 fn validate_placed_feature_graph(
-    placed: &horizon_world::worldgen::feature_graph::
+    placed: &velors_world::worldgen::feature_graph::
         PlacedFeatureDefinition,
 ) -> Result<(), String> {
     validate_placement_modifiers(&placed.placement)
@@ -5245,11 +5245,11 @@ fn validate_placed_feature_graph(
 }
 
 fn validate_feature_graph(
-    feature: &horizon_world::worldgen::feature_graph::
+    feature: &velors_world::worldgen::feature_graph::
         FeatureDefinition,
     block_pile_owner: bool,
 ) -> Result<(), String> {
-    use horizon_world::worldgen::feature_graph::
+    use velors_world::worldgen::feature_graph::
         FeatureDefinition as F;
     match feature {
         // Forest-rock single owner (see
@@ -5265,7 +5265,7 @@ fn validate_feature_graph(
         // snow/melon/hay pile beside
         // live48::block_pile. Only the owner's own
         // entry (`block_pile_owner`) reaches
-        // Horizon's BlockPile arm.
+        // Velors's BlockPile arm.
         F::BlockPile(_) if !block_pile_owner => {
             Err(BLOCK_PILE_REJECTED.to_string())
         }
@@ -5315,7 +5315,7 @@ mod nested_pile_blob_pin_tests {
 
     #[test]
     fn bh_pile_blob_private_nested_rejected() {
-        // Pile/blob hidden in Horizon's private-field
+        // Pile/blob hidden in Velors's private-field
         // containers (vegetation-patch
         // vegetation_feature, root-system tree,
         // coral feature, tree-decorator patch) must
@@ -5341,7 +5341,7 @@ mod nested_pile_blob_pin_tests {
              "live48::block_pile"),
             // Tree-decorator patch shape (configured,
             // unplaced) and bare type spelling, which
-            // Horizon's identifier normalization
+            // Velors's identifier normalization
             // decodes as minecraft:block_blob.
             (format!(
                 r#"{{"type":"minecraft:tree","decorators":[{{"type":"minecraft:pale_moss_patch","patch":{{"type":"block_blob"}}}}]}}"#),
@@ -5375,7 +5375,7 @@ mod nested_pile_blob_pin_tests {
             (y == 63).then_some("minecraft:grass_block")
         };
         let mut rng = LegacyRandom::new(5);
-        let err = horizon_configured_feature_cells(
+        let err = velors_configured_feature_cells(
             &veg_patch(placed(pile)),
             (8, 64, 8), &mut rng, ground)
             .expect_err("hidden pile dispatch");
@@ -5388,7 +5388,7 @@ mod nested_pile_blob_pin_tests {
         // before decode, RNG intact.
         let mut rng = LegacyRandom::new(5);
         let err =
-            horizon_configured_feature_cells_in_pile_owner(
+            velors_configured_feature_cells_in_pile_owner(
                 &veg_patch(placed(pile)), (8, 64, 8),
                 &mut rng, &ground, None,
                 MIN_Y, MIN_Y + 383, SEA_LEVEL, 0)
@@ -5441,7 +5441,7 @@ mod nested_pile_blob_pin_tests {
         let placed_hidden_blob = format!(
             r#"{{"feature":{{"type":"minecraft:vegetation_patch","vegetation_feature":{{"feature":{blob},"placement":[]}}}},"placement":[]}}"#);
         let mut rng = LegacyRandom::new(5);
-        let err = horizon_placed_feature_cells(
+        let err = velors_placed_feature_cells(
             &placed_hidden_blob, (8, 64, 8), &mut rng, ground)
             .expect_err("placed hidden blob dispatch");
         assert!(err.contains("live48::block_blob"), "{err}");
@@ -5452,7 +5452,7 @@ mod nested_pile_blob_pin_tests {
         for json in [blob.to_string(), root_pile_with(blob)] {
             let mut rng = LegacyRandom::new(5);
             let err =
-                horizon_configured_feature_cells_in_pile_owner(
+                velors_configured_feature_cells_in_pile_owner(
                     &json, (8, 64, 8), &mut rng, &ground, None,
                     MIN_Y, MIN_Y + 383, SEA_LEVEL, 0)
                 .expect_err("owner blob dispatch");
@@ -5529,7 +5529,7 @@ mod nested_pile_blob_pin_tests {
             }
         }
         // Bare root pile = the owner's own feature
-        // under Horizon's identifier normalization:
+        // under Velors's identifier normalization:
         // lifted on the owner pin, rejected generic.
         reject_pile_blob_json(r#"{"type":":block_pile"}"#, true)
             .expect("owner bare root pile");
@@ -5568,7 +5568,7 @@ mod nested_pile_blob_pin_tests {
         ] {
             let mut rng = LegacyRandom::new(5);
             let err =
-                horizon_configured_feature_cells_in_pile_owner(
+                velors_configured_feature_cells_in_pile_owner(
                     &json, (8, 64, 8), &mut rng, &ground, None,
                     MIN_Y, MIN_Y + 383, SEA_LEVEL, 0)
                 .expect_err("owner non-root pile dispatch");
@@ -5581,7 +5581,7 @@ mod nested_pile_blob_pin_tests {
 
     #[test]
     fn bh_pile_blob_bare_spelling_generic_dispatch_rejected() {
-        // Horizon's identifier normalization decodes
+        // Velors's identifier normalization decodes
         // bare and empty-namespace type spellings as
         // `minecraft:` (density::identifier), so the
         // generic configured/placed dispatchers must
@@ -5607,7 +5607,7 @@ mod nested_pile_blob_pin_tests {
         ] {
             // Configured top-level.
             let mut rng = LegacyRandom::new(5);
-            let err = horizon_configured_feature_cells(
+            let err = velors_configured_feature_cells(
                 &json, (8, 64, 8), &mut rng, ground)
                 .expect_err("bare-spelling configured");
             assert!(err.contains(needle), "{err}");
@@ -5617,7 +5617,7 @@ mod nested_pile_blob_pin_tests {
             let placed = format!(
                 r#"{{"feature":{json},"placement":[]}}"#);
             let mut rng = LegacyRandom::new(5);
-            let err = horizon_placed_feature_cells(
+            let err = velors_placed_feature_cells(
                 &placed, (8, 64, 8), &mut rng, ground)
                 .expect_err("bare-spelling placed");
             assert!(err.contains(needle), "{err}");
@@ -5632,11 +5632,11 @@ mod nested_pile_blob_pin_tests {
         // and empty-namespace pile/blob nested in a
         // private-field container, unicode-escaped
         // type key/value/colon (serde_json and
-        // Horizon both decode the escapes before
+        // Velors both decode the escapes before
         // identifier normalization), and a duplicate
         // `type` key whose last value is pile/blob
         // (last-wins in both the pin's Value and
-        // Horizon's BTreeMap Object) all reject on
+        // Velors's BTreeMap Object) all reject on
         // the generic pin AND the owner pin: the
         // owner lift is the root pile object only,
         // never a nested/normalized second pile and
@@ -5694,7 +5694,7 @@ mod nested_pile_blob_pin_tests {
         };
         // Generic entry: private-nested bare pile.
         let mut rng = LegacyRandom::new(5);
-        let err = horizon_configured_feature_cells(
+        let err = velors_configured_feature_cells(
             &veg_patch(placed(&pile("block_pile"))),
             (8, 64, 8), &mut rng, ground)
             .expect_err("nested bare pile dispatch");
@@ -5707,7 +5707,7 @@ mod nested_pile_blob_pin_tests {
         for kind in ["block_pile", ":block_pile"] {
             let json = pile(kind);
             let mut rng = LegacyRandom::new(5);
-            let err = horizon_configured_feature_cells(
+            let err = velors_configured_feature_cells(
                 &json, (8, 64, 8), &mut rng, ground)
                 .expect_err("generic root pile spelling");
             assert!(err.contains("live48::block_pile"),
@@ -5717,7 +5717,7 @@ mod nested_pile_blob_pin_tests {
             let mut any_cells = false;
             for seed in 0..32i64 {
                 let out =
-                    horizon_configured_feature_cells_in_pile_owner(
+                    velors_configured_feature_cells_in_pile_owner(
                         &json, (8, 64, 8),
                         &mut LegacyRandom::new(seed),
                         &ground, None,
@@ -5739,7 +5739,7 @@ mod nested_pile_blob_pin_tests {
         ] {
             let mut rng = LegacyRandom::new(5);
             let err =
-                horizon_configured_feature_cells_in_pile_owner(
+                velors_configured_feature_cells_in_pile_owner(
                     &json, (8, 64, 8), &mut rng, &ground,
                     None, MIN_Y, MIN_Y + 383, SEA_LEVEL, 0)
                 .expect_err("owner non-root pile/blob");
@@ -5767,7 +5767,7 @@ mod nested_pile_blob_pin_tests {
         // pile/blob text inside a string value
         // pass the pin (members only), and
         // unparseable JSON passes through to
-        // Horizon's decode. Entry wiring: generic
+        // Velors's decode. Entry wiring: generic
         // configured, owner and placed dispatch
         // reject pre-decode, RNG intact.
         let placed = |f: &str| format!(
@@ -5827,7 +5827,7 @@ mod nested_pile_blob_pin_tests {
         // Generic configured: nested duplicate
         // pile first rejects pre-decode.
         let mut rng = LegacyRandom::new(5);
-        let err = horizon_configured_feature_cells(
+        let err = velors_configured_feature_cells(
             &veg_patch(placed(dup_pile_first)),
             (8, 64, 8), &mut rng, ground)
             .expect_err("nested dup pile dispatch");
@@ -5845,7 +5845,7 @@ mod nested_pile_blob_pin_tests {
         ] {
             let mut rng = LegacyRandom::new(5);
             let err =
-                horizon_configured_feature_cells_in_pile_owner(
+                velors_configured_feature_cells_in_pile_owner(
                     &json, (8, 64, 8), &mut rng,
                     &ground, None,
                     MIN_Y, MIN_Y + 383, SEA_LEVEL, 0)
@@ -5857,7 +5857,7 @@ mod nested_pile_blob_pin_tests {
         // Placed entry: duplicate blob nested in
         // the private container rejects pre-decode.
         let mut rng = LegacyRandom::new(5);
-        let err = horizon_placed_feature_cells(
+        let err = velors_placed_feature_cells(
             &placed(&veg_patch(placed(dup_blob_last))),
             (8, 64, 8), &mut rng, ground)
             .expect_err("placed nested dup blob dispatch");
@@ -5875,7 +5875,7 @@ mod nested_pile_blob_pin_tests {
         // private-field container, a decorator
         // patch, an array, or the owner's own root
         // pile: serde_json decodes the escapes
-        // before Horizon's identifier
+        // before Velors's identifier
         // normalization, so the pin rejects exactly
         // like the plain spelling, generic AND
         // owner (lift is the sole root pile only,
@@ -5983,7 +5983,7 @@ mod nested_pile_blob_pin_tests {
             root_pile.to_string(),
         ] {
             let mut rng = LegacyRandom::new(5);
-            let err = horizon_configured_feature_cells(
+            let err = velors_configured_feature_cells(
                 &json, (8, 64, 8), &mut rng, ground)
                 .expect_err(
                     "generic unicode pile dispatch");
@@ -5996,7 +5996,7 @@ mod nested_pile_blob_pin_tests {
         // root pile rejects pre-decode, RNG intact.
         let mut rng = LegacyRandom::new(5);
         let err =
-            horizon_configured_feature_cells_in_pile_owner(
+            velors_configured_feature_cells_in_pile_owner(
                 &root_pile_with(
                     r#"{"type":":block\u005fblob"}"#),
                 (8, 64, 8), &mut rng, &ground, None,
@@ -6009,7 +6009,7 @@ mod nested_pile_blob_pin_tests {
         // Placed entry: unicode blob nested in the
         // private container rejects pre-decode.
         let mut rng = LegacyRandom::new(5);
-        let err = horizon_placed_feature_cells(
+        let err = velors_placed_feature_cells(
             &placed(&veg_patch(placed(
                 r#"{"\u0074ype":"\u0062lock_blob"}"#))),
             (8, 64, 8), &mut rng, ground)
@@ -6023,7 +6023,7 @@ mod nested_pile_blob_pin_tests {
         let mut any_cells = false;
         for seed in 0..32i64 {
             let out =
-                horizon_configured_feature_cells_in_pile_owner(
+                velors_configured_feature_cells_in_pile_owner(
                     root_pile, (8, 64, 8),
                     &mut LegacyRandom::new(seed),
                     &ground, None,
@@ -6110,7 +6110,7 @@ mod nested_pile_blob_pin_tests {
         ] {
             let mut rng = LegacyRandom::new(5);
             let err =
-                horizon_configured_feature_cells_in_pile_owner(
+                velors_configured_feature_cells_in_pile_owner(
                     &json, (8, 64, 8), &mut rng,
                     &ground, None,
                     MIN_Y, MIN_Y + 383, SEA_LEVEL, 0)
@@ -6123,7 +6123,7 @@ mod nested_pile_blob_pin_tests {
         // Generic entry: decorator-patch pile
         // rejects pre-decode, RNG intact.
         let mut rng = LegacyRandom::new(5);
-        let err = horizon_configured_feature_cells(
+        let err = velors_configured_feature_cells(
             &tree_decorators(&moss_patch(pile)),
             (8, 64, 8), &mut rng, ground)
             .expect_err("generic nested-decorator dispatch");
@@ -6139,40 +6139,40 @@ mod nested_pile_blob_pin_tests {
 /// `minecraft:vegetation_patch`, `minecraft:huge_red_mushroom`,
 /// `minecraft:multiface_growth`, `minecraft:bamboo`,
 /// `minecraft:simple_block`, `minecraft:glowstone_blob`
-/// via the glowstone-cluster arm, ...) through Horizon's
+/// via the glowstone-cluster arm, ...) through Velors's
 /// own dispatcher at `origin`, reading existing blocks from
 /// `block` (short or `minecraft:`-prefixed name, `None` =
 /// air; the closure must answer terrain, not just an
 /// overlay, for ground/support checks). Decoded features
-/// are cached per thread by JSON. Errors are Horizon's
+/// are cached per thread by JSON. Errors are Velors's
 /// decode/execution errors as text (unknown block outside
 /// the palette, malformed JSON, ...); on execution error
 /// no cells are returned.
-pub fn horizon_configured_feature_cells(
+pub fn velors_configured_feature_cells(
     json: &str,
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
-) -> Result<HorizonFeatureOutcome, String> {
-    horizon_configured_feature_cells_with(
+) -> Result<VelorsFeatureOutcome, String> {
+    velors_configured_feature_cells_with(
         json, origin, rng, &block, None)
 }
 
-/// `horizon_configured_feature_cells` with a caller
+/// `velors_configured_feature_cells` with a caller
 /// surface-height function (first air y per column) for
 /// heightmap queries, instead of scanning `block`.
 /// Overworld bounds/sea level, seed 0 — see
-/// `horizon_configured_feature_cells_in` for other
+/// `velors_configured_feature_cells_in` for other
 /// dimensions. Zero external callers; live only as
 /// the internal delegate of the plain entry (ledger).
-pub fn horizon_configured_feature_cells_with(
+pub fn velors_configured_feature_cells_with(
     json: &str,
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: &dyn Fn(i32, i32, i32) -> Option<&'static str>,
     height: Option<&dyn Fn(i32, i32) -> i32>,
-) -> Result<HorizonFeatureOutcome, String> {
-    horizon_configured_feature_cells_in(
+) -> Result<VelorsFeatureOutcome, String> {
+    velors_configured_feature_cells_in(
         json, origin, rng, block, height,
         MIN_Y, MIN_Y + 383, SEA_LEVEL, 0)
 }
@@ -6189,14 +6189,14 @@ pub fn horizon_configured_feature_cells_with(
 /// live48 vegetation/disk/block-pile/vines/projected/
 /// block-column call this entry (module ledger).
 #[allow(clippy::too_many_arguments)]
-pub fn horizon_configured_feature_cells_in(
+pub fn velors_configured_feature_cells_in(
     json: &str,
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: &dyn Fn(i32, i32, i32) -> Option<&'static str>,
     height: Option<&dyn Fn(i32, i32) -> i32>,
     min_y: i32, max_y: i32, sea_level: i32, world_seed: i64,
-) -> Result<HorizonFeatureOutcome, String> {
+) -> Result<VelorsFeatureOutcome, String> {
     // Plain entry: ticks/marks are recorded by the
     // adapter and explicitly discarded here — callers
     // whose feature schedules ticks (simple_block
@@ -6206,33 +6206,33 @@ pub fn horizon_configured_feature_cells_in(
     // room through here errors instead of silently
     // stamping a mob-less spawner / loot-less chest.
     let (outcome, effects) =
-        horizon_configured_feature_cells_in_with_effects(
+        velors_configured_feature_cells_in_with_effects(
             json, origin, rng, block, height,
             min_y, max_y, sea_level, world_seed)?;
     effects.reject_discarded_spawner_loot(
-        "horizon_configured_feature_cells_in")?;
+        "velors_configured_feature_cells_in")?;
     Ok(outcome)
 }
 
-/// `horizon_configured_feature_cells_in` plus the
-/// side effects Horizon requested (scheduled ticks,
+/// `velors_configured_feature_cells_in` plus the
+/// side effects Velors requested (scheduled ticks,
 /// postprocessing marks, spawner/loot assignments)
 /// in call order. On execution error nothing is
 /// returned, effects included. Lake surface ice
 /// never forms through this entry (no biome source;
-/// `horizon_lake_cells` takes the caller's freeze
+/// `velors_lake_cells` takes the caller's freeze
 /// answer).
 #[allow(clippy::too_many_arguments)]
-pub fn horizon_configured_feature_cells_in_with_effects(
+pub fn velors_configured_feature_cells_in_with_effects(
     json: &str,
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: &dyn Fn(i32, i32, i32) -> Option<&'static str>,
     height: Option<&dyn Fn(i32, i32) -> i32>,
     min_y: i32, max_y: i32, sea_level: i32, world_seed: i64,
-) -> Result<(HorizonFeatureOutcome,
-             HorizonFeatureSideEffects), String> {
-    horizon_configured_feature_cells_in_effects_freeze(
+) -> Result<(VelorsFeatureOutcome,
+             VelorsFeatureSideEffects), String> {
+    velors_configured_feature_cells_in_effects_freeze(
         json, origin, rng, block, height,
         min_y, max_y, sea_level, world_seed, false,
         false)
@@ -6240,12 +6240,12 @@ pub fn horizon_configured_feature_cells_in_with_effects(
 
 /// Owner-only configured dispatch for
 /// `live48::block_pile`: identical to
-/// `horizon_configured_feature_cells_in` except the
+/// `velors_configured_feature_cells_in` except the
 /// block-pile single-owner rejection is lifted
 /// for the root/top-level pile of this call only
 /// (a nested pile still rejects), because
 /// live48's pile body is
-/// Horizon's BlockPile arm run through this
+/// Velors's BlockPile arm run through this
 /// dispatcher (reader remap, ceiling clip and hay
 /// axis restamp live in live48 around this entry).
 /// `pub(crate)`: no generic/datapack caller may use
@@ -6254,26 +6254,26 @@ pub fn horizon_configured_feature_cells_in_with_effects(
 /// still applies (bounds, origin, placement graph,
 /// block_blob rejection, spawner/loot discard).
 /// Wired: live48/block_pile.rs
-/// `horizon_block_pile_cells_in` calls this entry
+/// `velors_block_pile_cells_in` calls this entry
 /// (import + call on disk); the generic `_in`
 /// entry rejects its pile JSON, naming
 /// `live48::block_pile` as sole owner.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn horizon_configured_feature_cells_in_pile_owner(
+pub(crate) fn velors_configured_feature_cells_in_pile_owner(
     json: &str,
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: &dyn Fn(i32, i32, i32) -> Option<&'static str>,
     height: Option<&dyn Fn(i32, i32) -> i32>,
     min_y: i32, max_y: i32, sea_level: i32, world_seed: i64,
-) -> Result<HorizonFeatureOutcome, String> {
+) -> Result<VelorsFeatureOutcome, String> {
     let (outcome, effects) =
-        horizon_configured_feature_cells_in_effects_freeze(
+        velors_configured_feature_cells_in_effects_freeze(
             json, origin, rng, block, height,
             min_y, max_y, sea_level, world_seed, false,
             true)?;
     effects.reject_discarded_spawner_loot(
-        "horizon_configured_feature_cells_in_pile_owner")?;
+        "velors_configured_feature_cells_in_pile_owner")?;
     Ok(outcome)
 }
 
@@ -6286,7 +6286,7 @@ pub(crate) fn horizon_configured_feature_cells_in_pile_owner(
 /// `Err` placement rolls its cave effects back with
 /// the discarded overlay.
 #[allow(clippy::too_many_arguments)]
-fn horizon_configured_feature_cells_in_effects_freeze(
+fn velors_configured_feature_cells_in_effects_freeze(
     json: &str,
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
@@ -6295,11 +6295,11 @@ fn horizon_configured_feature_cells_in_effects_freeze(
     min_y: i32, max_y: i32, sea_level: i32, world_seed: i64,
     should_freeze: bool,
     block_pile_owner: bool,
-) -> Result<(HorizonFeatureOutcome,
-             HorizonFeatureSideEffects), String> {
+) -> Result<(VelorsFeatureOutcome,
+             VelorsFeatureSideEffects), String> {
     validate_dimension_bounds(min_y, max_y)?;
     validate_feature_origin(origin)?;
-    // Glowstone-cluster arm (nether lane 2): Horizon
+    // Glowstone-cluster arm (nether lane 2): Velors
     // has no `glowstone_blob` dispatcher arm, so a
     // top-level one rewrites to its
     // `random_neighbor_spread` body here, with
@@ -6310,10 +6310,10 @@ fn horizon_configured_feature_cells_in_effects_freeze(
         Some(Ok(())) => {
             if !glowstone_above_empty(block, origin) {
                 return Ok((
-                    HorizonFeatureOutcome::default(),
-                    HorizonFeatureSideEffects::default()));
+                    VelorsFeatureOutcome::default(),
+                    VelorsFeatureSideEffects::default()));
             }
-            horizon_glowstone_cluster_feature_json()
+            velors_glowstone_cluster_feature_json()
         }
         Some(Err(error)) => return Err(error),
         None => json,
@@ -6325,10 +6325,10 @@ fn horizon_configured_feature_cells_in_effects_freeze(
     let palette = veg_palette();
     let blocks = veg_feature_blocks(&palette);
     let mut world = crate::live48::cave::
-        CaveSideEffectWorld::new(HorizonVegWorld {
+        CaveSideEffectWorld::new(VelorsVegWorld {
             palette, block, height,
             overlay: HashMap::new(), writes: Vec::new(),
-            effects: HorizonFeatureSideEffects::default(),
+            effects: VelorsFeatureSideEffects::default(),
             min_y, max_y, sea_level, world_seed,
             world_rng: (world_seed as u64)
                 ^ 0x9E37_79B9_7F4A_7C15,
@@ -6351,62 +6351,62 @@ fn horizon_configured_feature_cells_in_effects_freeze(
 /// (live48 simple_block step 5): a placed chain's
 /// per-attempt origins are not recoverable from the
 /// outcome alone, these recorded ticks are.
-pub fn horizon_configured_feature_cells_with_effects(
+pub fn velors_configured_feature_cells_with_effects(
     json: &str,
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
-) -> Result<(HorizonFeatureOutcome,
-             HorizonFeatureSideEffects), String> {
-    horizon_configured_feature_cells_in_with_effects(
+) -> Result<(VelorsFeatureOutcome,
+             VelorsFeatureSideEffects), String> {
+    velors_configured_feature_cells_in_with_effects(
         json, origin, rng, &block, None,
         MIN_Y, MIN_Y + 383, SEA_LEVEL, 0)
 }
 
 /// Run one placed feature (datapack JSON:
 /// `{"feature": {...}, "placement": [...]}`) through
-/// Horizon's dispatcher + `FeaturePlacer` modifier chain.
+/// Velors's dispatcher + `FeaturePlacer` modifier chain.
 /// Heightmap/biome modifiers resolve against `block`
-/// (biome modifiers fail with Horizon's error — biome
+/// (biome modifiers fail with Velors's error — biome
 /// selection stays the caller's, as with carvers).
 /// A top-level `minecraft:glowstone_blob` feature is
 /// the glowstone-cluster arm (rewrite + empty-above
 /// guard filter, see `glowstone_blob_placed_arm`);
 /// nested `glowstone_blob` errors instead of placing
 /// guardless.
-pub fn horizon_placed_feature_cells(
+pub fn velors_placed_feature_cells(
     json: &str,
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
-) -> Result<HorizonFeatureOutcome, String> {
+) -> Result<VelorsFeatureOutcome, String> {
     // Plain entry discards recorded ticks/marks;
     // spawner/loot error instead of dropping (see
     // `reject_discarded_spawner_loot`).
     let (outcome, effects) =
-        horizon_placed_feature_cells_with_effects(
+        velors_placed_feature_cells_with_effects(
             json, origin, rng, block)?;
     effects.reject_discarded_spawner_loot(
-        "horizon_placed_feature_cells")?;
+        "velors_placed_feature_cells")?;
     Ok(outcome)
 }
 
 /// Placed feature plus recorded side effects. This
 /// is the entry a `schedule_tick` simple_block
 /// placed chain must use: each successful attempt's
-/// tick (origin + delay 1) is recorded by Horizon
+/// tick (origin + delay 1) is recorded by Velors
 /// itself, so no tick is reconstructed from cells.
 /// Overworld bounds/sea level, seed 0 — nether/end
 /// placed chains use the `_in` entry below, exactly
 /// as configured chains do.
-pub fn horizon_placed_feature_cells_with_effects(
+pub fn velors_placed_feature_cells_with_effects(
     json: &str,
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
-) -> Result<(HorizonFeatureOutcome,
-             HorizonFeatureSideEffects), String> {
-    horizon_placed_feature_cells_in_with_effects(
+) -> Result<(VelorsFeatureOutcome,
+             VelorsFeatureSideEffects), String> {
+    velors_placed_feature_cells_in_with_effects(
         json, origin, rng, &block, None,
         MIN_Y, MIN_Y + 383, SEA_LEVEL, 0)
 }
@@ -6423,25 +6423,25 @@ pub fn horizon_placed_feature_cells_with_effects(
 /// bounds and an origin within 4096 of an i32
 /// extreme error before any RNG draw.
 #[allow(clippy::too_many_arguments)]
-pub fn horizon_placed_feature_cells_in(
+pub fn velors_placed_feature_cells_in(
     json: &str,
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: &dyn Fn(i32, i32, i32) -> Option<&'static str>,
     height: Option<&dyn Fn(i32, i32) -> i32>,
     min_y: i32, max_y: i32, sea_level: i32, world_seed: i64,
-) -> Result<HorizonFeatureOutcome, String> {
+) -> Result<VelorsFeatureOutcome, String> {
     let (outcome, effects) =
-        horizon_placed_feature_cells_in_with_effects(
+        velors_placed_feature_cells_in_with_effects(
             json, origin, rng, block, height,
             min_y, max_y, sea_level, world_seed)?;
     effects.reject_discarded_spawner_loot(
-        "horizon_placed_feature_cells_in")?;
+        "velors_placed_feature_cells_in")?;
     Ok(outcome)
 }
 
-/// [`horizon_placed_feature_cells_in`] plus the
-/// side effects Horizon requested, in call order.
+/// [`velors_placed_feature_cells_in`] plus the
+/// side effects Velors requested, in call order.
 /// The glowstone-cluster arm and the cave
 /// spawner/loot recording apply exactly as in the
 /// overworld entry; only the adapter's dimension
@@ -6451,15 +6451,15 @@ pub fn horizon_placed_feature_cells_in(
 /// dimension. On execution error nothing is
 /// returned, effects included.
 #[allow(clippy::too_many_arguments)]
-pub fn horizon_placed_feature_cells_in_with_effects(
+pub fn velors_placed_feature_cells_in_with_effects(
     json: &str,
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: &dyn Fn(i32, i32, i32) -> Option<&'static str>,
     height: Option<&dyn Fn(i32, i32) -> i32>,
     min_y: i32, max_y: i32, sea_level: i32, world_seed: i64,
-) -> Result<(HorizonFeatureOutcome,
-             HorizonFeatureSideEffects), String> {
+) -> Result<(VelorsFeatureOutcome,
+             VelorsFeatureSideEffects), String> {
     validate_dimension_bounds(min_y, max_y)?;
     validate_feature_origin(origin)?;
     // Glowstone-cluster arm, placed form (see
@@ -6484,10 +6484,10 @@ pub fn horizon_placed_feature_cells_in_with_effects(
     // Fresh world per call, so an `Err` placement's
     // effects are discarded with it, never returned.
     let mut world = crate::live48::cave::
-        CaveSideEffectWorld::new(HorizonVegWorld {
+        CaveSideEffectWorld::new(VelorsVegWorld {
             palette, block, height,
             overlay: HashMap::new(), writes: Vec::new(),
-            effects: HorizonFeatureSideEffects::default(),
+            effects: VelorsFeatureSideEffects::default(),
             min_y, max_y, sea_level, world_seed,
             world_rng: (world_seed as u64)
                 ^ 0x9E37_79B9_7F4A_7C15,
@@ -6506,7 +6506,7 @@ pub fn horizon_placed_feature_cells_in_with_effects(
 
 // ---------------------------------------------------------------------------
 // Cave trio presets: lake / monster room / amethyst
-// geode through Horizon's dispatcher (the vendored
+// geode through Velors's dispatcher (the vendored
 // `worldgen::cave` features are `pub(crate)`; the
 // configured-feature dispatcher is the only route in).
 // Every preset returns cells AND side effects: stamp
@@ -6522,11 +6522,11 @@ pub fn horizon_placed_feature_cells_in_with_effects(
 /// predicates keep the feature off
 /// `features_cannot_replace` (bedrock/spawner/chest)
 /// for placement, air/fluid replacement and barrier
-/// replacement alike — Horizon's edge/solid/liquid
+/// replacement alike — Velors's edge/solid/liquid
 /// checks do the rest. `None` for a fluid other than
 /// `"water"` / `"lava"` (validated before any RNG
 /// draw; never interpolated unchecked).
-pub fn horizon_lake_feature_json(fluid: &str)
+pub fn velors_lake_feature_json(fluid: &str)
     -> Option<String>
 {
     if !matches!(fluid, "water" | "lava") {
@@ -6546,34 +6546,34 @@ pub fn horizon_lake_feature_json(fluid: &str)
           \"can_replace_with_barrier\":{keep}}}"))
 }
 
-/// Place a vanilla lake at `origin` (Horizon offsets
+/// Place a vanilla lake at `origin` (Velors offsets
 /// the 16x8x16 volume by (-8,-4,-8); fluid surface is
 /// `origin.1`). `should_freeze` is the caller's biome
 /// answer for water-surface ice (ignored for lava,
-/// as in Horizon). Recorded block ticks (cave-air
+/// as in Velors). Recorded block ticks (cave-air
 /// above the fluid) and postprocessing marks come
 /// back in the effects; spawners/loot are always
 /// empty for a lake. Invalid fluid errors before any
 /// RNG draw. LIVE via worldgen cave trio (ledger).
-pub fn horizon_lake_cells(
+pub fn velors_lake_cells(
     fluid: &str,
     origin: (i32, i32, i32),
     should_freeze: bool,
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
-) -> Result<(HorizonFeatureOutcome,
-             HorizonFeatureSideEffects), String> {
-    let json = horizon_lake_feature_json(fluid)
+) -> Result<(VelorsFeatureOutcome,
+             VelorsFeatureSideEffects), String> {
+    let json = velors_lake_feature_json(fluid)
         .ok_or_else(|| format!(
             "lake fluid must be water or lava, got {fluid:?}"))?;
-    horizon_configured_feature_cells_in_effects_freeze(
+    velors_configured_feature_cells_in_effects_freeze(
         &json, origin, rng, &block, None,
         MIN_Y, MIN_Y + 383, SEA_LEVEL, 0, should_freeze,
         false)
 }
 
 /// Place a vanilla monster room (dungeon) at
-/// `origin` (spawner cell) through Horizon's
+/// `origin` (spawner cell) through Velors's
 /// `MonsterRoomFeature`: cobble/mossy shell, cave-air
 /// interior, up to two loot chests, spawner mob draw
 /// (skeleton/zombie/zombie/spider). The effects carry
@@ -6585,13 +6585,13 @@ pub fn horizon_lake_cells(
 /// ceiling/hole checks fail returns `placed: false`
 /// with no cells and no effects. LIVE via worldgen
 /// cave trio (module ledger).
-pub fn horizon_monster_room_cells(
+pub fn velors_monster_room_cells(
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
-) -> Result<(HorizonFeatureOutcome,
-             HorizonFeatureSideEffects), String> {
-    horizon_configured_feature_cells_with_effects(
+) -> Result<(VelorsFeatureOutcome,
+             VelorsFeatureSideEffects), String> {
+    velors_configured_feature_cells_with_effects(
         "{\"type\":\"minecraft:monster_room\"}",
         origin, rng, block)
 }
@@ -6608,10 +6608,10 @@ pub fn horizon_monster_room_cells(
 /// 1, `features_cannot_replace` cannot-replace and
 /// `geode_invalid_blocks` invalid sets. (Bedrock's
 /// geode feature file carries the same blocks/chances
-/// with wider Bedrock ranges; Horizon's dispatcher
+/// with wider Bedrock ranges; Velors's dispatcher
 /// is Java-shaped, so the Java values drive it —
 /// BDS-diff owed before claiming Bedrock parity.)
-pub fn horizon_amethyst_geode_feature_json() -> String {
+pub fn velors_amethyst_geode_feature_json() -> String {
     let provider = |name: &str| format!(
         "{{\"type\":\"minecraft:simple\",\"state\":\
           {{\"id\":\"minecraft:{name}\"}}}}");
@@ -6655,22 +6655,22 @@ pub fn horizon_amethyst_geode_feature_json() -> String {
 }
 
 /// Place a vanilla amethyst geode at `origin`
-/// through Horizon's `GeodeFeature`. `world_seed`
-/// feeds Horizon's geode noise (it reads the world
+/// through Velors's `GeodeFeature`. `world_seed`
+/// feeds Velors's geode noise (it reads the world
 /// seed, not the feature stream), so callers must
 /// pass the real seed — seed 0 geodes would repeat
 /// one noise field everywhere. Fluid ticks beside a
 /// crack come back in the effects; spawners/loot are
 /// always empty. LIVE via worldgen cave trio (ledger).
-pub fn horizon_amethyst_geode_cells(
+pub fn velors_amethyst_geode_cells(
     origin: (i32, i32, i32),
     world_seed: i64,
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
-) -> Result<(HorizonFeatureOutcome,
-             HorizonFeatureSideEffects), String> {
-    horizon_configured_feature_cells_in_with_effects(
-        &horizon_amethyst_geode_feature_json(),
+) -> Result<(VelorsFeatureOutcome,
+             VelorsFeatureSideEffects), String> {
+    velors_configured_feature_cells_in_with_effects(
+        &velors_amethyst_geode_feature_json(),
         origin, rng, &block, None,
         MIN_Y, MIN_Y + 383, SEA_LEVEL, world_seed)
 }
@@ -6686,7 +6686,7 @@ pub fn horizon_amethyst_geode_cells(
 /// One vanilla glowstone cluster attempt at `origin`
 /// in a dimension with build bounds `min_y..=max_y`
 /// (nether callers pass nether bounds, not the
-/// overworld's), placed by Horizon's
+/// overworld's), placed by Velors's
 /// `random_neighbor_spread` via the
 /// `glowstone_blob` dispatcher arm: guard
 /// empty-above-origin (rejection = `placed: false`,
@@ -6694,8 +6694,8 @@ pub fn horizon_amethyst_geode_cells(
 /// `origin`, then 1500 spread attempts over
 /// origin ±7 x/z and origin.y-11..=origin.y, into air
 /// only, each accepted cell touching exactly one
-/// glowstone (Horizon's rule; pre-existing glowstone
-/// from `block` counts as a neighbour). Horizon sets
+/// glowstone (Velors's rule; pre-existing glowstone
+/// from `block` counts as a neighbour). Velors sets
 /// the origin unconditionally once the guard passes,
 /// as vanilla does — `origin` must be the air seed
 /// cell the caller wants, with air above it, not the
@@ -6715,30 +6715,30 @@ pub fn horizon_amethyst_geode_cells(
 /// is owed at the swap. Inverted/extreme/overspan
 /// bounds and an origin within 4096 of an i32
 /// extreme error before any RNG draw.
-pub fn horizon_glowstone_cluster_cells_in(
+pub fn velors_glowstone_cluster_cells_in(
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
     min_y: i32, max_y: i32,
-) -> Result<HorizonFeatureOutcome, String> {
+) -> Result<VelorsFeatureOutcome, String> {
     // Sea level / world seed are unused by this
     // feature; `min_y` keeps a nether caller off the
     // overworld sea datum.
-    horizon_configured_feature_cells_in(
+    velors_configured_feature_cells_in(
         "{\"type\":\"minecraft:glowstone_blob\"}",
         origin, rng, &block, None,
         min_y, max_y, min_y, 0)
 }
 
-/// [`horizon_glowstone_cluster_cells_in`] with
+/// [`velors_glowstone_cluster_cells_in`] with
 /// overworld bounds. Nether callers must use the
 /// `_in` entry with nether bounds.
-pub fn horizon_glowstone_cluster_cells(
+pub fn velors_glowstone_cluster_cells(
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
-) -> Result<HorizonFeatureOutcome, String> {
-    horizon_glowstone_cluster_cells_in(
+) -> Result<VelorsFeatureOutcome, String> {
+    velors_glowstone_cluster_cells_in(
         origin, rng, block, MIN_Y, MIN_Y + 383)
 }
 
@@ -6775,7 +6775,7 @@ fn veg_simple_provider(name: &str) -> String {
 /// azalea). `None` for an unknown kind. Trunk/foliage/
 /// size/below-trunk values mirror worldgen's vanilla
 /// table; see the section doc for decorator caveats.
-pub fn horizon_tree_feature_json(kind: &str)
+pub fn velors_tree_feature_json(kind: &str)
     -> Option<String>
 {
     // (log, leaves, trunk, base, rand_a, rand_b, foliage,
@@ -6956,7 +6956,7 @@ pub fn horizon_tree_feature_json(kind: &str)
         "cherry" => ",\"branch_count\":\
             {\"type\":\"minecraft:uniform\",\
             \"min_inclusive\":1,\"max_inclusive\":3},\
-            \"branch_horizontal_length\":\
+            \"branch_velorstal_length\":\
             {\"type\":\"minecraft:uniform\",\
             \"min_inclusive\":2,\"max_inclusive\":4},\
             \"branch_start_offset_from_top\":\
@@ -7017,10 +7017,10 @@ pub fn horizon_tree_feature_json(kind: &str)
     } else {
         ""
     };
-    // Pale-oak ground patch: Horizon's pale_moss decorator
+    // Pale-oak ground patch: Velors's pale_moss decorator
     // reads the nested feature from this key.
     let ground_patch = if kind == "pale_oak" {
-        ",\"horizon:pale_moss_patch\":{\"type\":\
+        ",\"velors:pale_moss_patch\":{\"type\":\
          \"minecraft:vegetation_patch\",\"surface\":\"floor\",\
          \"depth\":{\"type\":\"minecraft:uniform\",\
          \"min_inclusive\":1,\"max_inclusive\":2},\
@@ -7096,19 +7096,19 @@ pub fn horizon_tree_feature_json(kind: &str)
     ))
 }
 
-/// Place a vanilla tree kind with Horizon's own
+/// Place a vanilla tree kind with Velors's own
 /// `TreeFeature` (trunk/foliage placers, decorators,
 /// leaf-distance update) at `origin` (trunk base).
 /// `None` for an unknown kind. NOT live: zero external
 /// callers (module ledger).
-pub fn horizon_tree_cells(
+pub fn velors_tree_cells(
     kind: &str,
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
-) -> Option<Result<HorizonFeatureOutcome, String>> {
-    let json = horizon_tree_feature_json(kind)?;
-    Some(horizon_configured_feature_cells(
+) -> Option<Result<VelorsFeatureOutcome, String>> {
+    let json = velors_tree_feature_json(kind)?;
+    Some(velors_configured_feature_cells(
         &json, origin, rng, block))
 }
 
@@ -7116,7 +7116,7 @@ pub fn horizon_tree_cells(
 /// (short name, e.g. "oak_log") with uniform log length
 /// and caller decorator JSON (datapack decorator
 /// objects, comma-joined; empty = none). `None` for
-/// an invalid log name, a length outside Horizon's
+/// an invalid log name, a length outside Velors's
 /// decode bound 0..=16 (a longer length built JSON
 /// that could only ever decode-error),
 /// or decorator text that is not exactly a
@@ -7126,7 +7126,7 @@ pub fn horizon_tree_cells(
 /// one preset JSON entry interpolating caller text
 /// raw, so a decorator string could close the array
 /// and rewrite the configured feature).
-pub fn horizon_fallen_tree_feature_json(
+pub fn velors_fallen_tree_feature_json(
     log: &str,
     length: (i32, i32),
     stump_decorators: &str,
@@ -7166,29 +7166,29 @@ pub fn horizon_fallen_tree_feature_json(
     ))
 }
 
-/// Place a fallen tree with Horizon's own
+/// Place a fallen tree with Velors's own
 /// `FallenTreeFeature` (stump, gap, ground-drop, sturdy
 /// run, axis logs) at `origin`. NOT live: zero external
 /// callers; worldgen's live fallen tree is the adapted
 /// `fallen_tree_cells_sampled` (module ledger).
-pub fn horizon_fallen_tree_cells(
+pub fn velors_fallen_tree_cells(
     log: &str,
     length: (i32, i32),
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
-) -> Result<HorizonFeatureOutcome, String> {
-    let Some(json) = horizon_fallen_tree_feature_json(
+) -> Result<VelorsFeatureOutcome, String> {
+    let Some(json) = velors_fallen_tree_feature_json(
         log, length, "", "") else {
         return Err(format!(
             "invalid fallen tree log/length {log:?} {length:?}"));
     };
-    horizon_configured_feature_cells(&json, origin, rng, block)
+    velors_configured_feature_cells(&json, origin, rng, block)
 }
 
 /// Moss / pale-moss vegetation patch, placed by
-/// `crate::live48::vegetation::horizon_moss_patch_cells`
-/// (Horizon `VegetationPatchFeature`; `waterlogged`
+/// `crate::live48::vegetation::velors_moss_patch_cells`
+/// (Velors `VegetationPatchFeature`; `waterlogged`
 /// selects the waterlogged variant). The local JSON
 /// duplicate that lived here was deleted in the same
 /// change; numbers/provenance are live48 vegetation's
@@ -7203,15 +7203,15 @@ pub fn horizon_fallen_tree_cells(
 /// feature, snapshot terrain, and stamping. This
 /// plain floor form has zero external callers; the
 /// live path is `decoration_moss_patch_attempts` ->
-/// `horizon_moss_patch_cells_on` (module ledger).
-pub fn horizon_moss_patch_cells(
+/// `velors_moss_patch_cells_on` (module ledger).
+pub fn velors_moss_patch_cells(
     pale: bool,
     waterlogged: bool,
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
-) -> Result<HorizonFeatureOutcome, String> {
-    horizon_moss_patch_cells_on(
+) -> Result<VelorsFeatureOutcome, String> {
+    velors_moss_patch_cells_on(
         pale, waterlogged, PatchSurface::Floor,
         origin, rng, block)
 }
@@ -7222,80 +7222,80 @@ pub fn horizon_moss_patch_cells(
 pub use crate::live48::vegetation::PatchSurface;
 
 /// Moss / pale-moss patch on an explicit `surface`:
-/// `Floor` is `horizon_moss_patch_cells`; `Ceiling`
+/// `Floor` is `velors_moss_patch_cells`; `Ceiling`
 /// is the lush-cave ceiling moss (ground converted
 /// above the origin air cell) through live48's
 /// `moss_patch_config` with only `surface` overridden
-/// — same Horizon `VegetationPatchFeature`, same
+/// — same Velors `VegetationPatchFeature`, same
 /// numbers, no second preset. Ceiling vegetation
 /// (carpet/grass/azalea) mostly fails survival
-/// hanging under a ceiling in Horizon's body; the
+/// hanging under a ceiling in Velors's body; the
 /// ground conversion is the effect to stamp, do not
 /// quote ceiling carpet. Production caller:
 /// `decoration_moss_patch_attempts` below.
 #[allow(clippy::too_many_arguments)]
-pub fn horizon_moss_patch_cells_on(
+pub fn velors_moss_patch_cells_on(
     pale: bool,
     waterlogged: bool,
     surface: PatchSurface,
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
-) -> Result<HorizonFeatureOutcome, String> {
+) -> Result<VelorsFeatureOutcome, String> {
     let mut config =
         crate::live48::vegetation::moss_patch_config(
             pale, waterlogged);
     config.surface = surface;
     crate::live48::vegetation::
-        horizon_vegetation_patch_cells(
+        velors_vegetation_patch_cells(
             &config, origin, rng, block)
 }
 
 /// Huge mushroom, placed by
 /// `crate::live48::vegetation::
-/// horizon_huge_mushroom_cells` (Horizon
+/// velors_huge_mushroom_cells` (Velors
 /// `HugeMushroomFeature` with the `can_place_on`
 /// predicate the deleted local preset omitted, which
 /// made every local call a decode error). Origin is
 /// the first stem cell; ground is the cell below.
 /// LIVE: worldgen decorate_giant_mushroom calls this
 /// entry (module ledger).
-pub fn horizon_huge_mushroom_cells(
+pub fn velors_huge_mushroom_cells(
     red: bool,
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
-) -> Result<HorizonFeatureOutcome, String> {
-    crate::live48::vegetation::horizon_huge_mushroom_cells(
+) -> Result<VelorsFeatureOutcome, String> {
+    crate::live48::vegetation::velors_huge_mushroom_cells(
         red, origin, rng, block)
 }
 
 /// Coral tree (`claw` false) / coral claw, placed by
-/// `crate::live48::vegetation::horizon_coral_cells`
-/// (Horizon `CoralFeature` over weighted coral blocks,
+/// `crate::live48::vegetation::velors_coral_cells`
+/// (Velors `CoralFeature` over weighted coral blocks,
 /// water-gated). Origin must read as water; a dry
 /// origin places nothing. No local preset existed to
 /// delete. LIVE: worldgen decorate_vegetation
 /// warm-ocean arm calls this entry (module ledger);
 /// its gate/density stay local, BDS-unverified.
-pub fn horizon_coral_cells(
+pub fn velors_coral_cells(
     claw: bool,
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
-) -> Result<HorizonFeatureOutcome, String> {
-    crate::live48::vegetation::horizon_coral_cells(
+) -> Result<VelorsFeatureOutcome, String> {
+    crate::live48::vegetation::velors_coral_cells(
         claw, origin, rng, block)
 }
 
 /// Bamboo stalk + podzol patch, placed by
-/// `crate::live48::bamboo::horizon_bamboo_place`
-/// (direct vendored Horizon `BambooFeature::place`;
+/// `crate::live48::bamboo::velors_bamboo_place`
+/// (direct vendored Velors `BambooFeature::place`;
 /// `podzol_probability` is the vanilla probability
 /// field, value still owed a datapack check). The
 /// local configured-feature JSON duplicate that lived
 /// here was deleted in the same change. Origin is the
-/// first air cell above the surface. Horizon's
+/// first air cell above the surface. Velors's
 /// WorldSurface first-air y per podzol-disc column is
 /// the caller's explicit `surface_y` (option A:
 /// worldgen scans it overlay-first per disc column —
@@ -7309,7 +7309,7 @@ pub fn horizon_coral_cells(
 /// Returned cells carry live48's Bedrock name/states
 /// VERBATIM (`minecraft:bamboo` with `age_bit` /
 /// `bamboo_leaf_size` / `bamboo_stalk_thickness`,
-/// `minecraft:podzol`), in Horizon's write order
+/// `minecraft:podzol`), in Velors's write order
 /// (cap overwrites last, later wins), so worldgen's
 /// `stamp_feature_cells` -> `put_states` stamps the
 /// exact Bedrock runtime hash. The old round-trip
@@ -7327,24 +7327,24 @@ pub fn horizon_coral_cells(
 /// contract per arm (0.2 dense, 0.0 sparse);
 /// density is datapack/BDS-unverified — not
 /// claimed vanilla.
-pub fn horizon_bamboo_cells(
+pub fn velors_bamboo_cells(
     podzol_probability: f32,
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
     surface_y: impl Fn(i32, i32) -> i32,
-) -> Result<HorizonFeatureOutcome, String> {
+) -> Result<VelorsFeatureOutcome, String> {
     // This preset bypasses the dispatcher cores,
     // so it runs their origin-edge check itself
-    // (preset audit 2026-12-16): Horizon's stalk/
+    // (preset audit 2026-12-16): Velors's stalk/
     // podzol-disc walks do unchecked origin
     // arithmetic in x/z.
     validate_feature_origin(origin)?;
-    let outcome = crate::live48::bamboo::horizon_bamboo_place(
+    let outcome = crate::live48::bamboo::velors_bamboo_place(
         podzol_probability, origin, rng, &block, surface_y)?;
     // Bedrock cells verbatim (doc above): only the
     // state VALUES are re-spelled as &'static str for
-    // HorizonPlacedCell; keys/values are live48's
+    // VelorsPlacedCell; keys/values are live48's
     // Bedrock ones, never Java age/leaves/stage.
     // Unknown names/states drop rather than invent.
     let mut cells = Vec::with_capacity(outcome.cells.len());
@@ -7381,11 +7381,11 @@ pub fn horizon_bamboo_cells(
                 _ => {}
             }
         }
-        cells.push(HorizonPlacedCell {
+        cells.push(VelorsPlacedCell {
             pos: cell.pos, name: cell.name, properties,
         });
     }
-    Ok(HorizonFeatureOutcome {
+    Ok(VelorsFeatureOutcome {
         placed: outcome.placed, cells,
     })
 }
@@ -7397,7 +7397,7 @@ pub fn horizon_bamboo_cells(
 /// valid target here, so the meal must not be spent.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SaplingBonemealGrowth {
-    Bamboo(Vec<HorizonPlacedCell>),
+    Bamboo(Vec<VelorsPlacedCell>),
     Tree,
     None,
 }
@@ -7408,9 +7408,9 @@ pub enum SaplingBonemealGrowth {
 /// arm it was spent as a tree sapling and grew
 /// nothing (no tree species matches bamboo); the
 /// generic arm below therefore no longer handles
-/// bamboo at all. Horizon keeps the kinds separate
+/// bamboo at all. Velors keeps the kinds separate
 /// the same way (`Kind::BambooSapling` vs
-/// `Kind::Sapling` in horizon-world bonemeal.rs):
+/// `Kind::Sapling` in velors-world bonemeal.rs):
 /// valid iff the sapling and the cell above are
 /// inside build height and the cell above is air,
 /// and growth writes one bamboo segment
@@ -7500,7 +7500,7 @@ pub fn sapling_bonemeal_growth(
                 }
             }
             SaplingBonemealGrowth::Bamboo(vec![
-                HorizonPlacedCell {
+                VelorsPlacedCell {
                     pos: cell.pos, name: cell.name,
                     properties,
                 }])
@@ -7742,7 +7742,7 @@ mod sapling_bonemeal_tests {
     }
 }
 
-/// Chorus plant (Horizon `ChorusPlantFeature`) in a
+/// Chorus plant (Velors `ChorusPlantFeature`) in a
 /// dimension with build bounds `min_y..=max_y` (End
 /// callers pass End bounds, not the overworld's).
 /// LIVE: dimensions `end_decorate` -> `chorus_tree`
@@ -7754,43 +7754,43 @@ mod sapling_bonemeal_tests {
 /// overlay snapshot and Bedrock name collapse stay
 /// that caller's). Origin is the root
 /// cell above end stone; support and empty-
-/// neighbour tests are Horizon's. Stamp
+/// neighbour tests are Velors's. Stamp
 /// `final_cells()` collapsing `chorus_plant`
 /// connection properties and `chorus_flower` age
 /// to the single Bedrock blocks. Inverted/extreme/
 /// overspan bounds and an origin within 4096 of
 /// an i32 extreme error before any RNG draw.
-pub fn horizon_chorus_cells_in(
+pub fn velors_chorus_cells_in(
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
     min_y: i32, max_y: i32,
-) -> Result<HorizonFeatureOutcome, String> {
+) -> Result<VelorsFeatureOutcome, String> {
     // Sea level / world seed are unused by this
     // feature; `min_y` keeps an End caller off the
     // overworld sea datum (glowstone `_in` shape).
-    horizon_configured_feature_cells_in(
+    velors_configured_feature_cells_in(
         "{\"type\":\"minecraft:chorus_plant\"}",
         origin, rng, &block, None,
         min_y, max_y, min_y, 0)
 }
 
-/// [`horizon_chorus_cells_in`] with overworld
+/// [`velors_chorus_cells_in`] with overworld
 /// bounds. End callers must use the `_in` entry
 /// with End bounds.
-pub fn horizon_chorus_cells(
+pub fn velors_chorus_cells(
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
-) -> Result<HorizonFeatureOutcome, String> {
-    horizon_chorus_cells_in(
+) -> Result<VelorsFeatureOutcome, String> {
+    velors_chorus_cells_in(
         origin, rng, block, MIN_Y, MIN_Y + 383)
 }
 
 /// Multiface growth (glow lichen / sculk vein) on the
 /// given `can_be_placed_on` short block names, placed
 /// by `crate::live48::vegetation::
-/// horizon_multiface_cells` (Horizon
+/// velors_multiface_cells` (Velors
 /// `MultifaceGrowthFeature`, search range 20, the
 /// block's vanilla faces/spread: glow lichen
 /// ceiling+wall at 0.5, sculk vein all faces at 1.0 —
@@ -7807,15 +7807,15 @@ pub fn horizon_chorus_cells(
 /// local placement exists to delete. This plain
 /// default-faces form has zero external callers; the
 /// live path is `decoration_multiface_attempts` ->
-/// `horizon_multiface_cells_faces` (module ledger).
-pub fn horizon_multiface_cells(
+/// `velors_multiface_cells_faces` (module ledger).
+pub fn velors_multiface_cells(
     block_name: &str,
     can_be_placed_on: &[&str],
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
-) -> Result<HorizonFeatureOutcome, String> {
-    crate::live48::vegetation::horizon_multiface_cells(
+) -> Result<VelorsFeatureOutcome, String> {
+    crate::live48::vegetation::velors_multiface_cells(
         block_name, can_be_placed_on, origin, rng, block)
 }
 
@@ -7841,16 +7841,16 @@ pub use crate::live48::vegetation::MultifaceFaces;
 /// draw (live48 validation). Production caller:
 /// `decoration_multiface_attempts` below.
 #[allow(clippy::too_many_arguments)]
-pub fn horizon_multiface_cells_faces(
+pub fn velors_multiface_cells_faces(
     block_name: &str,
     can_be_placed_on: &[&str],
     faces: MultifaceFaces,
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
-) -> Result<HorizonFeatureOutcome, String> {
+) -> Result<VelorsFeatureOutcome, String> {
     crate::live48::vegetation::
-        horizon_multiface_cells_with_faces(
+        velors_multiface_cells_with_faces(
             block_name, can_be_placed_on, 20,
             crate::live48::vegetation::
                 multiface_default_spread(block_name),
@@ -7858,7 +7858,7 @@ pub fn horizon_multiface_cells_faces(
 }
 
 /// `minecraft:sculk_patch` parameters, named as in
-/// the configured-feature JSON Horizon's
+/// the configured-feature JSON Velors's
 /// `SculkPatchFeature::decode` reads. Ranges are the
 /// vendored decode bounds; out-of-range errors before
 /// any RNG draw. No `Default`: the vanilla deep-dark
@@ -7905,13 +7905,13 @@ impl SculkPatchParams {
     }
 }
 
-/// One sculk patch (Horizon `SculkPatchFeature`: the
+/// One sculk patch (Velors `SculkPatchFeature`: the
 /// worldgen SculkSpreader — sculk conversion, vein
 /// spread, sensor/shrieker growth with inhibitor
 /// suppression) at `origin`, with recorded side
 /// effects (vein writes mark postprocessing).
 /// Origin must read as air/water beside a full block,
-/// or as sculk/vein itself, or Horizon places
+/// or as sculk/vein itself, or Velors places
 /// nothing. `block` must answer real terrain around
 /// the origin (cursors walk up to 12 blocks away,
 /// growth checks a 9x3x9 inhibitor box) — a snapshot
@@ -7923,33 +7923,33 @@ impl SculkPatchParams {
 /// LIVE: worldgen place_sculk_patch_attempts calls
 /// this entry (module ledger); counts/density are
 /// that caller's, BDS diff owed, not vanilla-claimed.
-pub fn horizon_sculk_patch_cells_with_effects(
+pub fn velors_sculk_patch_cells_with_effects(
     params: SculkPatchParams,
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
-) -> Result<(HorizonFeatureOutcome,
-             HorizonFeatureSideEffects), String> {
+) -> Result<(VelorsFeatureOutcome,
+             VelorsFeatureSideEffects), String> {
     params.validate()?;
-    horizon_configured_feature_cells_with_effects(
+    velors_configured_feature_cells_with_effects(
         &params.json(), origin, rng, block)
 }
 
-/// [`horizon_sculk_patch_cells_with_effects`]
+/// [`velors_sculk_patch_cells_with_effects`]
 /// discarding side effects. Prefer the effects
 /// entry: vein postprocessing marks are part of
 /// vanilla placement, not decoration trivia.
-pub fn horizon_sculk_patch_cells(
+pub fn velors_sculk_patch_cells(
     params: SculkPatchParams,
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
-) -> Result<HorizonFeatureOutcome, String> {
+) -> Result<VelorsFeatureOutcome, String> {
     let (outcome, effects) =
-        horizon_sculk_patch_cells_with_effects(
+        velors_sculk_patch_cells_with_effects(
             params, origin, rng, block)?;
     effects.reject_discarded_spawner_loot(
-        "horizon_sculk_patch_cells")?;
+        "velors_sculk_patch_cells")?;
     Ok(outcome)
 }
 
@@ -7980,7 +7980,7 @@ pub(crate) use crate::live48::disk::{
 pub use crate::live48::tree::TreeStamp;
 
 /// Vanilla `pile_melon` (jungle), placed by
-/// `crate::live48::block_pile::horizon_melon_pile_cells`.
+/// `crate::live48::block_pile::velors_melon_pile_cells`.
 /// Cells are named `melon`; stamp as
 /// `minecraft:melon_block`. LIVE caller: worldgen
 /// `decorate_melon` (its own decoration-plan row,
@@ -7993,13 +7993,13 @@ pub fn bedrock_melon_pile_cells(
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
-) -> Result<HorizonFeatureOutcome, String> {
-    crate::live48::block_pile::horizon_melon_pile_cells(
+) -> Result<VelorsFeatureOutcome, String> {
+    crate::live48::block_pile::velors_melon_pile_cells(
         origin, rng, block)
 }
 
 /// Vanilla `pile_hay` (plains/village), placed by
-/// `crate::live48::block_pile::horizon_hay_pile_cells`.
+/// `crate::live48::block_pile::velors_hay_pile_cells`.
 /// Cells are named `hay_block` with `axis=y`; stamp as
 /// `minecraft:hay_block` with `pillar_axis=y`.
 /// Attempt contract: ONE pile attempt at the
@@ -8015,8 +8015,8 @@ pub fn bedrock_hay_pile_cells(
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
-) -> Result<HorizonFeatureOutcome, String> {
-    crate::live48::block_pile::horizon_hay_pile_cells(
+) -> Result<VelorsFeatureOutcome, String> {
+    crate::live48::block_pile::velors_hay_pile_cells(
         origin, rng, block)
 }
 
@@ -8026,16 +8026,16 @@ pub fn bedrock_hay_pile_cells(
 // attempt that sat beside these is DELETED
 // (2026-12-16): zero external callers, no vanilla
 // site remains (worldgen `decorate_bamboo` runs
-// Horizon's `BambooFeature` for both arms), and
+// Velors's `BambooFeature` for both arms), and
 // rewiring it would double sparse stalks; the
 // live48 block-column body itself is untouched.
 //
-// The hay preset body above is Horizon's; what was
+// The hay preset body above is Velors's; what was
 // missing for decoration was the placed-feature
 // attempt around it. This entry owns that attempt
 // in vanilla placed-feature order — rarity_filter,
-// then in_square (Horizon `FeaturePlacer` via
-// `horizon_placement_positions`, no hand-rolled
+// then in_square (Velors `FeaturePlacer` via
+// `velors_placement_positions`, no hand-rolled
 // rolls), then the caller's biome/soil gate, then
 // the preset at the surface origin — so the worldgen
 // decoration lane wires the feature with one call
@@ -8063,7 +8063,7 @@ pub fn bedrock_hay_pile_cells(
 // stamp nothing; never fall back to a local pile
 // loop — none exists in this file or worldgen for
 // hay (grep 2026-12-16; jungle bamboo is
-// `horizon_bamboo_cells`), so there is no local
+// `velors_bamboo_cells`), so there is no local
 // loop to delete, and adding one would resurrect
 // the duplicate this replaces.
 //
@@ -8079,19 +8079,19 @@ pub fn bedrock_hay_pile_cells(
 
 /// One decoration attempt that passed rarity +
 /// in_square + the caller's column gate: the surface
-/// `origin` the preset ran at and Horizon's outcome
+/// `origin` the preset ran at and Velors's outcome
 /// (which may still be unplaced, e.g. no sturdy
 /// support). `None` from the attempt entries means
 /// rarity or the column gate rejected the chunk.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DecorationAttempt {
     pub origin: (i32, i32, i32),
-    pub outcome: HorizonFeatureOutcome,
+    pub outcome: VelorsFeatureOutcome,
 }
 
 /// Checked chunk origin for the decoration
 /// attempt helpers: `cx * 16` must not overflow,
-/// the in_square span (`origin + 15`, Horizon's
+/// the in_square span (`origin + 15`, Velors's
 /// unchecked addition) must stay in range, and
 /// the origin must keep the dispatcher's
 /// i32-edge margin so the preset placed from
@@ -8143,7 +8143,7 @@ fn decoration_attempt_origin(
         placement_rarity(rarity),
         PlacementModifier::InSquare,
     ];
-    let positions = horizon_placement_positions(
+    let positions = velors_placement_positions(
         &modifiers, (ox, 0, oz), rng)
         .map_err(|e| format!("decoration placement: {e:?}"))?;
     let Some(&(x, _y, z)) = positions.first() else {
@@ -8242,7 +8242,7 @@ mod snow_preset_deleted_pin_tests {
             concat!("fn decoration_", "snow"),
             concat!("fn bedrock_", "snow"),
             concat!("fn decoration_block_", "pile_attempt"),
-            concat!("block_pile::horizon_", "snow"),
+            concat!("block_pile::velors_", "snow"),
             concat!("block_pile_feature_json(\"", "snow"),
         ] {
             assert_eq!(
@@ -8322,12 +8322,12 @@ mod snow_preset_deleted_pin_tests {
                     };
                 let mut rng = LegacyRandom::new(5);
                 let err = if placed {
-                    horizon_placed_feature_cells(
+                    velors_placed_feature_cells(
                         &entry, (8, 64, 8), &mut rng,
                         block)
                         .expect_err("placed pile/blob")
                 } else {
-                    horizon_configured_feature_cells(
+                    velors_configured_feature_cells(
                         &entry, (8, 64, 8), &mut rng,
                         block)
                         .expect_err(
@@ -8431,45 +8431,45 @@ mod snow_preset_deleted_pin_tests {
                 };
                 let mut rng = LegacyRandom::new(5);
                 let err = match entry {
-                    0 => horizon_configured_feature_cells(
+                    0 => velors_configured_feature_cells(
                         input, (8, 64, 8), &mut rng,
                         block)
                         .expect_err("configured"),
-                    1 => horizon_configured_feature_cells_with(
+                    1 => velors_configured_feature_cells_with(
                         input, (8, 64, 8), &mut rng,
                         &block, Some(&height))
                         .expect_err("configured_with"),
-                    2 => horizon_configured_feature_cells_in(
+                    2 => velors_configured_feature_cells_in(
                         input, (8, 64, 8), &mut rng,
                         &block, Some(&height), MIN_Y,
                         MIN_Y + 383, SEA_LEVEL, 0)
                         .expect_err("configured_in"),
-                    3 => horizon_configured_feature_cells_with_effects(
+                    3 => velors_configured_feature_cells_with_effects(
                         input, (8, 64, 8), &mut rng,
                         block)
                         .err().expect(
                             "configured_with_effects"),
-                    4 => horizon_configured_feature_cells_in_with_effects(
+                    4 => velors_configured_feature_cells_in_with_effects(
                         input, (8, 64, 8), &mut rng,
                         &block, Some(&height), MIN_Y,
                         MIN_Y + 383, SEA_LEVEL, 0)
                         .err().expect(
                             "configured_in_with_effects"),
-                    5 => horizon_placed_feature_cells(
+                    5 => velors_placed_feature_cells(
                         input, (8, 64, 8), &mut rng,
                         block)
                         .expect_err("placed"),
-                    6 => horizon_placed_feature_cells_with_effects(
+                    6 => velors_placed_feature_cells_with_effects(
                         input, (8, 64, 8), &mut rng,
                         block)
                         .err().expect(
                             "placed_with_effects"),
-                    7 => horizon_placed_feature_cells_in(
+                    7 => velors_placed_feature_cells_in(
                         input, (8, 64, 8), &mut rng,
                         &block, Some(&height), MIN_Y,
                         MIN_Y + 383, SEA_LEVEL, 0)
                         .expect_err("placed_in"),
-                    _ => horizon_placed_feature_cells_in_with_effects(
+                    _ => velors_placed_feature_cells_in_with_effects(
                         input, (8, 64, 8), &mut rng,
                         &block, Some(&height), MIN_Y,
                         MIN_Y + 383, SEA_LEVEL, 0)
@@ -8502,10 +8502,10 @@ mod snow_preset_deleted_pin_tests {
 // Production callers for the moss-patch / multiface
 // presets above, in vanilla placed-feature order:
 // count, then in_square, then height_range (uniform)
-// — Horizon's `FeaturePlacer` via
-// `horizon_placement_positions`, no hand-rolled
+// — Velors's `FeaturePlacer` via
+// `velors_placement_positions`, no hand-rolled
 // rolls — then the caller's environment scan / biome
-// gate per position, then Horizon's preset body at
+// gate per position, then Velors's preset body at
 // the scanned origin on the same stream. One call
 // per chunk per feature; the worldgen cave lane
 // supplies the scan, the snapshot reader and
@@ -8543,7 +8543,7 @@ mod snow_preset_deleted_pin_tests {
 // biome, no surface in range). For multiface it
 // must return an air/water cell already beside a
 // `can_be_placed_on` face on an allowed side:
-// Horizon's `search_range` only retries the same
+// Velors's `search_range` only retries the same
 // neighbour cell, it is not a scan distance, so
 // random cave air places almost nothing. `block`
 // must answer real short names over the preset's
@@ -8605,7 +8605,7 @@ fn decoration_cave_positions(
         PlacementModifier::InSquare,
         placement_height_uniform(y_range.0, y_range.1),
     ];
-    horizon_placement_positions(
+    velors_placement_positions(
         &modifiers, (ox, 0, oz), rng)
         .map_err(|e| format!("cave placement: {e:?}"))
 }
@@ -8614,9 +8614,9 @@ fn decoration_cave_positions(
 /// one chunk: `attempts` count/in_square/height
 /// positions, each environment-scanned by `scan`
 /// (lush-cave floor/ceiling, pale-garden floor),
-/// each surviving origin placed by Horizon's
+/// each surviving origin placed by Velors's
 /// `VegetationPatchFeature` via
-/// `horizon_moss_patch_cells_on`. Returns one
+/// `velors_moss_patch_cells_on`. Returns one
 /// `DecorationAttempt` per scanned origin (outcome
 /// may still be unplaced); scan-rejected positions
 /// return nothing but their placement draws already
@@ -8651,7 +8651,7 @@ pub fn decoration_moss_patch_attempts(
         let Some(origin) = scan(x, y, z) else {
             continue;
         };
-        let outcome = horizon_moss_patch_cells_on(
+        let outcome = velors_moss_patch_cells_on(
             pale, waterlogged, surface, origin, rng,
             &block)?;
         out.push(DecorationAttempt { origin, outcome });
@@ -8665,9 +8665,9 @@ pub fn decoration_moss_patch_attempts(
 /// count/in_square/height positions, each
 /// environment-scanned by `scan` to an air/water
 /// cell beside a `can_be_placed_on` face, each
-/// surviving origin placed by Horizon's
+/// surviving origin placed by Velors's
 /// `MultifaceGrowthFeature` via
-/// `horizon_multiface_cells_faces`. Invalid
+/// `velors_multiface_cells_faces`. Invalid
 /// block/faces/`can_be_placed_on` error before any
 /// RNG draw. See the section contract above.
 #[allow(clippy::too_many_arguments)]
@@ -8698,7 +8698,7 @@ pub fn decoration_multiface_attempts(
         let Some(origin) = scan(x, y, z) else {
             continue;
         };
-        let outcome = horizon_multiface_cells_faces(
+        let outcome = velors_multiface_cells_faces(
             block_name, can_be_placed_on, faces,
             origin, rng, &block)?;
         out.push(DecorationAttempt { origin, outcome });
@@ -8713,11 +8713,11 @@ pub fn decoration_multiface_attempts(
 /// zero callers outside its own file (mounted, not
 /// live). Same placed-feature order as the moss /
 /// multiface attempts above: count, in_square,
-/// height_range via Horizon's `FeaturePlacer`
+/// height_range via Velors's `FeaturePlacer`
 /// (`decoration_cave_positions`), then the caller's
 /// environment scan / lush-cave biome gate per
-/// position, then Horizon's `RootSystemFeature` body
-/// (`horizon_rooted_azalea_cells`: rooted-dirt column
+/// position, then Velors's `RootSystemFeature` body
+/// (`velors_rooted_azalea_cells`: rooted-dirt column
 /// up from the cave origin, hanging roots below it,
 /// nested azalea tree on the grass surface above) on
 /// the same stream. No local rooted-azalea body
@@ -8744,7 +8744,7 @@ pub fn decoration_multiface_attempts(
 /// Stamping, adapted at this call site (the live48
 /// file is untouched): only outcomes
 /// `rooted_azalea_stampable` accepts are returned —
-/// Horizon's `placed` flag alone is true for every
+/// Velors's `placed` flag alone is true for every
 /// air origin, including no-tree scans, and a
 /// rejected nested tree can leave partial cells, so
 /// non-stampable outcomes are discarded whole (their
@@ -8784,7 +8784,7 @@ pub fn decoration_rooted_azalea_attempts(
     // a bad config consumes no stream (live48 rule;
     // the preset re-validates at placement).
     crate::live48::root_system::
-        horizon_root_system_feature_json(
+        velors_root_system_feature_json(
             &crate::live48::root_system::ROOTED_AZALEA)?;
     let positions = decoration_cave_positions(
         cx, cz, attempts, y_range, rng)?;
@@ -8794,7 +8794,7 @@ pub fn decoration_rooted_azalea_attempts(
             continue;
         };
         let outcome = crate::live48::root_system::
-            horizon_rooted_azalea_cells(
+            velors_rooted_azalea_cells(
                 origin, rng, &block)?;
         if !crate::live48::root_system::
             rooted_azalea_stampable(&outcome)
@@ -8827,13 +8827,13 @@ pub fn decoration_rooted_azalea_attempts(
                         cell.name)),
                 }
             }
-            cells.push(HorizonPlacedCell {
+            cells.push(VelorsPlacedCell {
                 pos: cell.pos, name, properties,
             });
         }
         out.push(DecorationAttempt {
             origin,
-            outcome: HorizonFeatureOutcome {
+            outcome: VelorsFeatureOutcome {
                 placed: true, cells,
             },
         });
@@ -8879,9 +8879,9 @@ pub const SPRING_LEGACY_RULE_BIOME_TAGS: [&str; 2] =
 /// added in the preset audit fix the same day).
 /// Same placed-feature order as the moss / multiface
 /// / rooted-azalea attempts above: count, in_square,
-/// height_range via Horizon's `FeaturePlacer`
+/// height_range via Velors's `FeaturePlacer`
 /// (`decoration_cave_positions`), then the caller's
-/// biome gate per position, then Horizon's own
+/// biome gate per position, then Velors's own
 /// `SpringFeature::place` cavity check via
 /// `live48::spring::place_spring_boundary` — the
 /// exact entry worldgen's live water-spring path
@@ -8965,7 +8965,7 @@ pub fn decoration_spring_boundary_attempts(
 {
     // Validate the configured feature before
     // placement draws, so a bad config consumes no
-    // stream (live48 rule). Horizon's cavity check
+    // stream (live48 rule). Velors's cavity check
     // counts five neighbours (west/east/north/south/
     // below), so rock/hole counts outside 0..=5 can
     // never place and are config errors, not silent
@@ -9050,7 +9050,7 @@ pub fn decoration_spring_attempts(
 /// membership (`jungle` / `lush_caves`), and the
 /// engine bodies (`minecraft:vines_feature` /
 /// `minecraft:vines_single_face_feature`, no JSON
-/// in-tree) vs Horizon's Java `minecraft:vines`
+/// in-tree) vs Velors's Java `minecraft:vines`
 /// probe are unresolved, so mapping iterations
 /// onto Java count semantics silently would
 /// overclaim. Jungle: `vanilla_1.18.0/feature_
@@ -9098,10 +9098,10 @@ pub const VINES_LUSH_CAVE_Y_RANGE: (i32, i32) = (-64, 256);
 /// only this file's smoke test. Same placed-
 /// feature order as the moss / multiface /
 /// rooted-azalea / spring attempts above: count,
-/// in_square, height_range via Horizon's
+/// in_square, height_range via Velors's
 /// `FeaturePlacer` (`decoration_cave_positions`),
 /// then the caller's `scan` per position, then
-/// Horizon's own `VinesFeature::place` probe
+/// Velors's own `VinesFeature::place` probe
 /// (Up, North, South, West, East; air origin; one
 /// single-face cell; no RNG) via
 /// `live48::vines::try_place_vine`. No local vine
@@ -9183,7 +9183,7 @@ pub fn decoration_vines_attempts(
 
 /// Underwater/mangrove disk of `kind` at `origin`
 /// (floor level), placed by
-/// `crate::live48::disk::horizon_disk_cells` (Horizon
+/// `crate::live48::disk::velors_disk_cells` (Velors
 /// `DiskFeature` via this file's dispatcher; radius
 /// draws from `rng`, so the worldgen caller must pass
 /// its `feature_rng`, not the PyRandom decor stream).
@@ -9192,45 +9192,45 @@ pub fn decoration_vines_attempts(
 /// `grass_block`); the live stamp path prefixes it
 /// (`stamp_feature_outcome`), so `kind.bedrock_name()`
 /// is only the explicit mapping for a manual stamper,
-/// not what generation calls. Horizon's disk
+/// not what generation calls. Velors's disk
 /// postprocessing marks are discarded on this plain
 /// path (plain configured dispatcher). Test-only, zero
 /// production callers; the live paths are the gated
-/// bundles `horizon_underwater_disk_placement_on` /
-/// `horizon_mangrove_disk_placement_on` below
+/// bundles `velors_underwater_disk_placement_on` /
+/// `velors_mangrove_disk_placement_on` below
 /// (module ledger).
 #[cfg(all(test, feature = "core-tests"))]
-pub(crate) fn horizon_disk_cells(
+pub(crate) fn velors_disk_cells(
     kind: DiskKind,
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
-) -> Result<HorizonFeatureOutcome, String> {
-    crate::live48::disk::horizon_disk_cells(
+) -> Result<VelorsFeatureOutcome, String> {
+    crate::live48::disk::velors_disk_cells(
         kind, origin, rng, block)
 }
 
-/// [`horizon_disk_cells`] over a captured
+/// [`velors_disk_cells`] over a captured
 /// `live48::disk::DiskTerrain` snapshot (the worldgen
 /// shape, whose reader needs `&mut Gen` while the
 /// feature reader is `Fn`). Test-only cells form, zero
 /// production callers: generation runs the gated
-/// bundles below, which queue Horizon's disk
+/// bundles below, which queue Velors's disk
 /// postprocessing marks; this form discards them and
 /// stays only as the tests' cells-only oracle
 /// (module ledger).
 #[cfg(all(test, feature = "core-tests"))]
-pub(crate) fn horizon_disk_cells_on(
+pub(crate) fn velors_disk_cells_on(
     kind: DiskKind,
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     terrain: &crate::live48::disk::DiskTerrain,
-) -> Result<HorizonFeatureOutcome, String> {
-    crate::live48::disk::horizon_disk_cells_on(
+) -> Result<VelorsFeatureOutcome, String> {
+    crate::live48::disk::velors_disk_cells_on(
         kind, origin, rng, terrain)
 }
 
-/// [`horizon_disk_cells_on`] plus Horizon's checked
+/// [`velors_disk_cells_on`] plus Velors's checked
 /// postprocessing marks for the same attempt, as one
 /// [`DiskPlacement`] (live48 disk's bundle, derived
 /// and proven against the pre-placement snapshot
@@ -9242,24 +9242,24 @@ pub(crate) fn horizon_disk_cells_on(
 /// not bounds-filtered); on `Err` stamp and queue
 /// nothing and log it as a wiring bug. Snapshot
 /// mismatch errors before any RNG draw, identical
-/// validation/RNG/outcome to `horizon_disk_cells_on`
+/// validation/RNG/outcome to `velors_disk_cells_on`
 /// (test-pinned below). Test-only, zero production
 /// callers: both worldgen disk sites run the gated
 /// bundles below instead (same bundle + origin gate,
 /// marks queued), so this ungated form is only the
 /// tests' oracle (module ledger).
 #[cfg(all(test, feature = "core-tests"))]
-pub(crate) fn horizon_disk_placement_on(
+pub(crate) fn velors_disk_placement_on(
     kind: DiskKind,
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     terrain: &crate::live48::disk::DiskTerrain,
 ) -> Result<DiskPlacement, String> {
-    crate::live48::disk::horizon_disk_placement_on(
+    crate::live48::disk::velors_disk_placement_on(
         kind, origin, rng, terrain)
 }
 
-/// [`horizon_disk_cells_on`] plus Horizon's recorded
+/// [`velors_disk_cells_on`] plus Velors's recorded
 /// side effects for the same attempt (live48 disk's
 /// `_with_effects` snapshot entry, exposed through
 /// this file because worldgen already imports its
@@ -9267,24 +9267,24 @@ pub(crate) fn horizon_disk_placement_on(
 /// as the live gated bundles do, then queue/apply
 /// `effects` bounds-filtered (worldgen
 /// `apply_feature_side_effects`, as the sculk/cave
-/// callers do). `effects.postprocessing` is Horizon's
+/// callers do). `effects.postprocessing` is Velors's
 /// recorded mark order (not sorted/deduplicated);
-/// [`horizon_disk_placement_on`] is the same attempt
+/// [`velors_disk_placement_on`] is the same attempt
 /// as a sorted/deduplicated bundle. Snapshot mismatch
 /// errors before any RNG draw. Test-only, zero
 /// production callers: generation runs the gated
 /// bundles below and queues the marks (module ledger).
 #[cfg(all(test, feature = "core-tests"))]
-pub(crate) fn horizon_disk_cells_on_with_effects(
+pub(crate) fn velors_disk_cells_on_with_effects(
     kind: DiskKind,
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     terrain: &crate::live48::disk::DiskTerrain,
 ) -> Result<
-    (HorizonFeatureOutcome, HorizonFeatureSideEffects),
+    (VelorsFeatureOutcome, VelorsFeatureSideEffects),
     String,
 > {
-    crate::live48::disk::horizon_disk_cells_on_with_effects(
+    crate::live48::disk::velors_disk_cells_on_with_effects(
         kind, origin, rng, terrain)
 }
 
@@ -9298,7 +9298,7 @@ pub(crate) fn horizon_disk_cells_on_with_effects(
 /// placement WITHOUT drawing the radius, matching
 /// vanilla's biome-filter-before-configured-feature
 /// order; ungated, this is exactly
-/// [`horizon_disk_placement_on`] for `DiskKind::Grass`,
+/// [`velors_disk_placement_on`] for `DiskKind::Grass`,
 /// marks included. LIVE: worldgen's mangrove site
 /// calls this with the origin column's biome/height
 /// (no chunk-centre gate; reader keeps the per-column
@@ -9307,14 +9307,14 @@ pub(crate) fn horizon_disk_cells_on_with_effects(
 /// `Err` it stamps/queues nothing and logs (module
 /// ledger). `pub(crate)`: its types are crate-private,
 /// worldgen is the only caller.
-pub(crate) fn horizon_mangrove_disk_placement_on(
+pub(crate) fn velors_mangrove_disk_placement_on(
     origin_is_mangrove: bool,
     origin_height: i32,
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     terrain: &crate::live48::disk::DiskTerrain,
 ) -> Result<DiskPlacement, String> {
-    crate::live48::disk::horizon_mangrove_disk_placement_on(
+    crate::live48::disk::velors_mangrove_disk_placement_on(
         origin_is_mangrove, origin_height, origin, rng,
         terrain)
 }
@@ -9322,13 +9322,13 @@ pub(crate) fn horizon_mangrove_disk_placement_on(
 /// Underwater disk (Sand/Clay/Gravel) with the
 /// dry-origin gate applied structurally (live48
 /// disk's gated entry, mirroring
-/// [`horizon_mangrove_disk_placement_on`]):
+/// [`velors_mangrove_disk_placement_on`]):
 /// `origin_floor` is the origin column's floor height;
 /// at or above `SEA_LEVEL - 1` the attempt is gated
 /// out empty with no radius draw. `DiskKind::Grass`
 /// here is a wiring bug and errors before any RNG
 /// draw, as does a snapshot mismatch; ungated, this
-/// is exactly [`horizon_disk_placement_on`], marks
+/// is exactly [`velors_disk_placement_on`], marks
 /// included. LIVE: worldgen's underwater site calls
 /// this per attempt (swamp/mangrove-swamp origin skip
 /// stays in that caller for non-clay kinds) and
@@ -9337,14 +9337,14 @@ pub(crate) fn horizon_mangrove_disk_placement_on(
 /// stamps/queues nothing and logs (module ledger).
 /// `pub(crate)`: its types are crate-private, worldgen
 /// is the only caller.
-pub(crate) fn horizon_underwater_disk_placement_on(
+pub(crate) fn velors_underwater_disk_placement_on(
     kind: DiskKind,
     origin_floor: i32,
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     terrain: &crate::live48::disk::DiskTerrain,
 ) -> Result<DiskPlacement, String> {
-    crate::live48::disk::horizon_underwater_disk_placement_on(
+    crate::live48::disk::velors_underwater_disk_placement_on(
         kind, origin_floor, origin, rng, terrain)
 }
 
@@ -9357,29 +9357,29 @@ pub(crate) fn horizon_underwater_disk_placement_on(
 /// for azalea/alter-ground rooted_dirt) with Bedrock-ready
 /// properties (`axis` -> `pillar_axis`, leaf
 /// distance/persistent/waterlogged dropped) — unlike
-/// `horizon_tree_cells`, whose cells are short Java
+/// `velors_tree_cells`, whose cells are short Java
 /// names for the dispatcher boundary. `None` = unknown
-/// kind (no RNG drawn); `Err` = Horizon decode/
+/// kind (no RNG drawn); `Err` = Velors decode/
 /// execution error, nothing stamped. The caller stamps
 /// the returned cells (e.g. `put_states`, clipping to
 /// chunk bounds) and reserves spacing only on
 /// `TreeStamp::placed`. LIVE: worldgen `Gen::tree`
 /// calls this entry, keeping its guards/policy
-/// (module ledger). `horizon_tree_cells` above stays
+/// (module ledger). `velors_tree_cells` above stays
 /// caller-ready; live48 tree consumes the preset JSON
-/// (`horizon_tree_feature_json`) + dispatcher, not
+/// (`velors_tree_feature_json`) + dispatcher, not
 /// that wrapper.
-pub fn horizon_tree_stamp_cells(
+pub fn velors_tree_stamp_cells(
     kind: &str,
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
-) -> Option<Result<(TreeStamp, Vec<HorizonPlacedCell>), String>> {
+) -> Option<Result<(TreeStamp, Vec<VelorsPlacedCell>), String>> {
     let mut stamped = Vec::new();
     let result = crate::live48::tree::stamp_tree(
         kind, origin, rng, block,
         |pos, name, properties| {
-            stamped.push(HorizonPlacedCell {
+            stamped.push(VelorsPlacedCell {
                 pos, name,
                 properties: properties.to_vec(),
             });
@@ -9671,7 +9671,7 @@ fn is_audit_inert(s: &str) -> bool {
 /// Audit a name grid. `name(lx, y, lz)` returns the short block
 /// name ("grass_block", "air", ...); out-of-chunk columns should
 /// return "air" (border blocks get the benefit of the doubt for
-/// horizontal-support rules, matching worldgen's validator).
+/// velorstal-support rules, matching worldgen's validator).
 /// `top_y` is capped at the overworld column top
 /// (`MIN_Y + 383`): a larger caller value names no chunk
 /// content, and scanning to it (with `y + 1` reads at the
@@ -9689,7 +9689,7 @@ pub fn audit_names<F: Fn(i32, i32, i32) -> &'static str>(
     // Snapshot the whole queried domain once, then
     // serve every pass from the array. The passes
     // below re-read each cell many times (main scan
-    // plus below/above/horizontal neighbours, three
+    // plus below/above/velorstal neighbours, three
     // component scans with 26-neighbour walks, two
     // leaf-decay scans), and the live `fix_chunk`
     // closure pays a `block_at` index computation
@@ -10200,7 +10200,7 @@ pub fn audit_names<F: Fn(i32, i32, i32) -> &'static str>(
                     // Bastion/mineshaft chains hang from a
                     // sturdy ceiling or the chain above, stand
                     // on a sturdy floor / chain below, or run
-                    // horizontally between chain/wall cells.
+                    // velorstally between chain/wall cells.
                     let ok = is_sturdy(above) || above == "chain"
                         || is_sturdy(below) || below == "chain"
                         || horiz.iter().any(|n| *n == "chain"
@@ -10446,7 +10446,7 @@ pub fn audit_names<F: Fn(i32, i32, i32) -> &'static str>(
     // with no in-chunk log within 7 are decay, not overhang.
     // `mangrove_roots` is not a leaves block: it has no distance
     // property, never decays, and does not conduct distance
-    // (Horizon `leaf_distance` is None for it) — a root column
+    // (Velors `leaf_distance` is None for it) — a root column
     // hanging >7 below the trunk must survive this pass.
     {
         use std::collections::VecDeque;
@@ -10704,11 +10704,11 @@ mod tests {
         let block = move |x: i32, y: i32, z: i32| {
             map.get(&(x, y, z)).copied()
         };
-        let world = HorizonVegWorld {
+        let world = VelorsVegWorld {
             palette: veg_palette(), block: &block,
             height: None, overlay: HashMap::new(),
             writes: Vec::new(),
-            effects: HorizonFeatureSideEffects::default(),
+            effects: VelorsFeatureSideEffects::default(),
             min_y: MIN_Y, max_y: MIN_Y + 383,
             sea_level: SEA_LEVEL, world_seed: 0,
             world_rng: 0, should_freeze: false,
@@ -10737,11 +10737,11 @@ mod tests {
             reads.set(reads.get() + 1);
             (y == 63).then_some("soul_sand")
         };
-        let world = HorizonVegWorld {
+        let world = VelorsVegWorld {
             palette: veg_palette(), block: &block,
             height: None, overlay: HashMap::new(),
             writes: Vec::new(),
-            effects: HorizonFeatureSideEffects::default(),
+            effects: VelorsFeatureSideEffects::default(),
             min_y: MIN_Y, max_y: MIN_Y + 383,
             sea_level: SEA_LEVEL, world_seed: 0,
             world_rng: 0, should_freeze: false,
@@ -11729,11 +11729,11 @@ mod tests {
     }
 
     #[test]
-    fn bh_lanek_horizon_rng_and_providers() {
-        // Wrapper stream is Horizon's stream, draw for draw.
-        use horizon_core::random::RandomSource as _;
+    fn bh_lanek_velors_rng_and_providers() {
+        // Wrapper stream is Velors's stream, draw for draw.
+        use velors_core::random::RandomSource as _;
         let mut a = LegacyRandom::new(-7179544617146600325);
-        let mut b = horizon_core::random::LegacyRandom::new(
+        let mut b = velors_core::random::LegacyRandom::new(
             -7179544617146600325);
         for _ in 0..256 {
             assert_eq!(a.next_long(), b.next_long());
@@ -11742,33 +11742,33 @@ mod tests {
             assert_eq!(a.next_int_bound_panic(97),
                        b.next_int_bound(97).unwrap());
         }
-        // Providers sample through horizon-world value_provider.
+        // Providers sample through velors-world value_provider.
         let mut a = LegacyRandom::new(123);
         let mut b = LegacyRandom::new(123);
         for _ in 0..64 {
             assert_eq!(a.uniform_f32(0.7, 1.4),
-                horizon_world::worldgen::value_provider::FloatProvider::Uniform {
+                velors_world::worldgen::value_provider::FloatProvider::Uniform {
                     min: 0.7, max: 1.4,
                 }.sample(&mut b));
             assert_eq!(a.trapezoid_f32(0.0, 3.0, 1.0),
-                horizon_world::worldgen::value_provider::FloatProvider::Trapezoid {
+                velors_world::worldgen::value_provider::FloatProvider::Trapezoid {
                     min: 0.0, max: 3.0, plateau: 1.0,
                 }.sample(&mut b));
             assert_eq!(a.very_biased_to_bottom(0, 14),
-                horizon_world::worldgen::value_provider::IntProvider::VeryBiasedToBottom {
+                velors_world::worldgen::value_provider::IntProvider::VeryBiasedToBottom {
                     min: 0, max: 14,
                 }.sample(&mut b).unwrap());
         }
-        // Positional factory (BH-lane6 wrapper) mints Horizon's
+        // Positional factory (BH-lane6 wrapper) mints Velors's
         // streams, re-wrapped: at/from_seed/from_hash_of agree
-        // draw-for-draw with the Horizon factory.
+        // draw-for-draw with the Velors factory.
         {
-            use horizon_core::random::PositionalRandom as _;
+            use velors_core::random::PositionalRandom as _;
             let mut a = LegacyRandom::new(7);
-            let mut b = horizon_core::random::LegacyRandom::new(7);
+            let mut b = velors_core::random::LegacyRandom::new(7);
             let pa = a.fork_positional();
             let pb = b.fork_positional();
-            let pos = horizon_core::position::BlockPos::new(10, 64, -20);
+            let pos = velors_core::position::BlockPos::new(10, 64, -20);
             assert_eq!(pa.at(pos).next_long(), pb.at(pos).next_long());
             assert_eq!(pa.from_seed(42).next_long(),
                        pb.from_seed(42).next_long());
@@ -11778,10 +11778,10 @@ mod tests {
             assert_eq!(pa.from_hash_of_utf16(&utf16).next_long(),
                        pb.from_hash_of_utf16(&utf16).next_long());
         }
-        // Large-feature stream is Horizon's carver stream.
+        // Large-feature stream is Velors's carver stream.
         let mut a = large_feature_random(42, -3, 5, 2);
-        let mut b = horizon_world::worldgen::carver::large_feature_random(
-            44, horizon_world::worldgen::structure_terrain::ChunkPos::new(-3, 5));
+        let mut b = velors_world::worldgen::carver::large_feature_random(
+            44, velors_world::worldgen::structure_terrain::ChunkPos::new(-3, 5));
         for _ in 0..64 {
             assert_eq!(a.next_long(), b.next_long());
         }
@@ -11868,21 +11868,21 @@ mod tests {
         assert!(large_vein_filler_gap(-0.29) < 0.0);
         assert_eq!(large_vein_filler_gap(-0.3), 0.0);
         assert!(large_vein_filler_gap(-0.31) > 0.0);
-        // Builder: two Horizon OreVein rules, copper
+        // Builder: two Velors OreVein rules, copper
         // first, vanilla y bounds and 2% raw chance,
         // density sampling through the transform.
         #[derive(Debug)]
         struct ConstSampler(f32);
-        impl horizon_core::density::DensitySampler
+        impl velors_core::density::DensitySampler
             for ConstSampler
         {
             fn sample_value(
                 &self,
-                _context: &mut horizon_core::density::
+                _context: &mut velors_core::density::
                     SamplerContext,
                 _position: [i32; 3],
             ) -> Result<f32,
-                        horizon_core::density::SampleError>
+                        velors_core::density::SampleError>
             {
                 Ok(self.0)
             }
@@ -11890,24 +11890,24 @@ mod tests {
         let const_sampler = |value: f32| {
             std::sync::Arc::new(ConstSampler(value))
                 as std::sync::Arc<
-                    dyn horizon_core::density::DensitySampler>
+                    dyn velors_core::density::DensitySampler>
         };
         let samplers = crate::density::OreVeinSamplers {
             toggle: const_sampler(0.5),
             ridged: const_sampler(-0.1),
             gap: const_sampler(0.0),
         };
-        use horizon_world::registry::BlockStateId;
-        let rules = horizon_large_ore_vein_rules(
+        use velors_world::registry::BlockStateId;
+        let rules = velors_large_ore_vein_rules(
             &samplers,
             [BlockStateId(1), BlockStateId(2),
              BlockStateId(3)],
             [BlockStateId(4), BlockStateId(5),
              BlockStateId(6)]);
-        use horizon_world::worldgen::material_condition::
+        use velors_world::worldgen::material_condition::
             MaterialRule;
         let mut context =
-            horizon_core::density::SamplerContext::default();
+            velors_core::density::SamplerContext::default();
         for (rule, y, want_density) in [
             (&rules[0], 25, 0.3),
             (&rules[0], 0, 0.0),
@@ -11923,7 +11923,7 @@ mod tests {
             };
             assert_eq!(*raw_ore_chance, 0.02);
             assert!(positive_y[0] <= y && y <= positive_y[1]);
-            use horizon_core::density::DensitySampler
+            use velors_core::density::DensitySampler
                 as _;
             assert_eq!(density.sample_value(
                 &mut context, [0, y, 0]).unwrap(),
@@ -11975,8 +11975,8 @@ mod tests {
     }
 
     #[test]
-    fn bh_tree_feature_audit_vs_horizon() {
-        // valid_tree_pos = air | replaceable_by_trees (Horizon
+    fn bh_tree_feature_audit_vs_velors() {
+        // valid_tree_pos = air | replaceable_by_trees (Velors
         // tree_blocks): roots/log/stone never overwritten,
         // flowers + ground cover are tag members.
         assert!(!valid_tree_pos("mangrove_roots"));
@@ -12061,12 +12061,12 @@ mod tests {
     }
 
     #[test]
-    fn bh_direct_horizon_providers_and_carvers() {
-        use horizon_world::worldgen::carver::WorldCarver;
-        use horizon_world::worldgen::value_provider::{
+    fn bh_direct_velors_providers_and_carvers() {
+        use velors_world::worldgen::carver::WorldCarver;
+        use velors_world::worldgen::value_provider::{
             FloatProvider, IntProvider,
         };
-        // New provider helpers sample Horizon's providers
+        // New provider helpers sample Velors's providers
         // draw-for-draw on the same stream.
         let mut a = LegacyRandom::new(777);
         let mut b = LegacyRandom::new(777);
@@ -12101,37 +12101,37 @@ mod tests {
             assert_eq!(a.next_long(), b.next_long(),
                 "provider helpers must not drift the stream");
         }
-        // Config -> Horizon carver mapping keeps vanilla values.
-        let cave = horizon_cave_carver(&CAVE_CARVER);
+        // Config -> Velors carver mapping keeps vanilla values.
+        let cave = velors_cave_carver(&CAVE_CARVER);
         assert_eq!(cave.probability, 0.15);
         assert_eq!(cave.count.bounds(), [0, 14]);
         assert_eq!(cave.thickness.bounds(), [0.0, 3.0]);
         assert_eq!(cave.floor_level.bounds(), [-1.0, -0.4]);
         assert!(cave.weird_thickness_bias);
         assert_eq!(
-            horizon_cave_carver(&CAVE_EXTRA_CARVER).probability, 0.07);
-        let canyon = horizon_canyon_carver(&CANYON_CARVER);
+            velors_cave_carver(&CAVE_EXTRA_CARVER).probability, 0.07);
+        let canyon = velors_canyon_carver(&CANYON_CARVER);
         assert_eq!(canyon.probability, 0.01);
         assert_eq!(canyon.shape.thickness.bounds(), [0.0, 6.0]);
         assert_eq!(canyon.shape.width_smoothness, 3);
         assert_eq!(canyon.shape.y_scale.bounds(), [3.0, 3.0]);
-        assert_eq!(horizon_world_carvers().len(), 3);
+        assert_eq!(velors_world_carvers().len(), 3);
         assert_eq!(bedrock_carver_context().min_y, MIN_Y);
         assert_eq!(bedrock_carver_context().height, 384);
 
-        // Direct Horizon carve, probability forced to 1:
+        // Direct Velors carve, probability forced to 1:
         // deterministic mask, cells inside target chunk and
         // mask y bounds, expansion unique and count-consistent.
         let mut cfg = CAVE_CARVER;
         cfg.probability = 1.0;
-        let carver = WorldCarver::Cave(horizon_cave_carver(&cfg));
+        let carver = WorldCarver::Cave(velors_cave_carver(&cfg));
         let mut carved = 0usize;
         for seed in 0..40i64 {
             let mut rng = large_feature_random(seed, 2, -1, 0);
-            let mask = horizon_carve_origin(
+            let mask = velors_carve_origin(
                 &carver, &mut rng, (2, -1), (2, -1)).unwrap();
             let mut rng = large_feature_random(seed, 2, -1, 0);
-            let again = horizon_carve_origin(
+            let again = velors_carve_origin(
                 &carver, &mut rng, (2, -1), (2, -1)).unwrap();
             assert_eq!(
                 mask.columns().collect::<Vec<_>>(),
@@ -12149,14 +12149,14 @@ mod tests {
         assert!(carved > 0, "forced cave carver carved nothing");
 
         // Canyon direct carve likewise (width factors are
-        // Horizon's internal stream now, not a caller pass).
+        // Velors's internal stream now, not a caller pass).
         let mut cfg = CANYON_CARVER;
         cfg.probability = 1.0;
-        let carver = WorldCarver::Canyon(horizon_canyon_carver(&cfg));
+        let carver = WorldCarver::Canyon(velors_canyon_carver(&cfg));
         let mut carved = 0usize;
         for seed in 0..20i64 {
             let mut rng = large_feature_random(seed, 0, 0, 2);
-            let mask = horizon_carve_origin(
+            let mask = velors_carve_origin(
                 &carver, &mut rng, (0, 0), (0, 0)).unwrap();
             carved += carving_mask_cell_count(&mask);
         }
@@ -12168,20 +12168,20 @@ mod tests {
         assert!(carver.is_start_chunk(&mut rng));
         let mut cfg = CAVE_CARVER;
         cfg.probability = 0.0;
-        let never = WorldCarver::Cave(horizon_cave_carver(&cfg));
+        let never = WorldCarver::Cave(velors_cave_carver(&cfg));
         let mut empty = 0;
         for seed in 0..40i64 {
             let mut rng = large_feature_random(seed, 0, 0, 0);
-            let mask = horizon_carve_origin(
+            let mask = velors_carve_origin(
                 &never, &mut rng, (0, 0), (0, 0)).unwrap();
             if mask.is_empty() { empty += 1; }
         }
         assert!(empty >= 39, "p=0 carved in {empty}/40");
 
-        // Full 17x17 Horizon mask: deterministic, bounded,
+        // Full 17x17 Velors mask: deterministic, bounded,
         // and non-empty for ordinary seeds.
-        let mask = horizon_carving_mask(42, (0, 0)).unwrap();
-        let again = horizon_carving_mask(42, (0, 0)).unwrap();
+        let mask = velors_carving_mask(42, (0, 0)).unwrap();
+        let again = velors_carving_mask(42, (0, 0)).unwrap();
         assert_eq!(
             mask.columns().collect::<Vec<_>>(),
             again.columns().collect::<Vec<_>>());
@@ -12339,18 +12339,18 @@ mod tests {
     }
 
     #[test]
-    fn bh_placement_chain_direct_horizon() {
-        // Count + in_square + height_range through Horizon's
+    fn bh_placement_chain_direct_velors() {
+        // Count + in_square + height_range through Velors's
         // FeaturePlacer: exact count, positions inside the
         // origin chunk and y range, deterministic per seed,
-        // and draw-for-draw equal to a manual Horizon chain.
+        // and draw-for-draw equal to a manual Velors chain.
         let batch = ORE_BATCHES.iter()
             .find(|b| b.peak.is_none() && b.attempts == 10)
             .expect("uniform ore batch");
         let mods = ore_placement_modifiers(batch).unwrap();
         assert_eq!(mods.len(), 3);
         let mut rng = LegacyRandom::new(42);
-        let pos = horizon_placement_positions(
+        let pos = velors_placement_positions(
             &mods, (32, 0, -16), &mut rng).unwrap();
         assert_eq!(pos.len(), batch.attempts as usize);
         assert!(pos.iter().all(|c|
@@ -12358,43 +12358,43 @@ mod tests {
             && (batch.y_lo..=batch.y_hi).contains(&c.1)
             && (-16..0).contains(&c.2)), "{pos:?}");
         let mut rng = LegacyRandom::new(42);
-        assert_eq!(pos, horizon_placement_positions(
+        assert_eq!(pos, velors_placement_positions(
             &mods, (32, 0, -16), &mut rng).unwrap());
         // Peak-triangle batches are honestly not expressible
-        // as a Horizon trapezoid chain.
+        // as a Velors trapezoid chain.
         assert!(ORE_BATCHES.iter().filter(|b| b.peak.is_some())
             .all(|b| ore_placement_modifiers(b).is_none()));
         // Rarity 1 always emits; random_chance 0 never does;
         // tree prefix = count then in_square.
         let mods = tree_placement_modifiers(
-            Some(horizon_world::worldgen::value_provider::IntProvider::Constant(3)),
+            Some(velors_world::worldgen::value_provider::IntProvider::Constant(3)),
             None);
         let mut rng = LegacyRandom::new(7);
-        let pos = horizon_placement_positions(
+        let pos = velors_placement_positions(
             &mods, (0, 64, 0), &mut rng).unwrap();
         assert_eq!(pos.len(), 3);
         assert!(pos.iter().all(|c| c.1 == 64
             && (0..16).contains(&c.0) && (0..16).contains(&c.2)));
         let mut rng = LegacyRandom::new(7);
-        assert_eq!(horizon_placement_positions(
+        assert_eq!(velors_placement_positions(
             &[placement_rarity(1)], (0, 64, 0), &mut rng)
             .unwrap(), vec![(0, 64, 0)]);
         let mut rng = LegacyRandom::new(7);
-        assert!(horizon_placement_positions(
+        assert!(velors_placement_positions(
             &[placement_random_chance(0.0)], (0, 64, 0), &mut rng)
             .unwrap().is_empty());
         // World-query modifier with the pure context errors
-        // (Horizon Unavailable), never guesses a height.
+        // (Velors Unavailable), never guesses a height.
         let mut rng = LegacyRandom::new(7);
-        assert!(horizon_placement_positions(
+        assert!(velors_placement_positions(
             &[PlacementModifier::Heightmap(
-                horizon_world::heightmap::HeightmapType::OceanFloor)],
+                velors_world::heightmap::HeightmapType::OceanFloor)],
             (0, 0, 0), &mut rng).is_err());
-        // Datapack JSON decodes via Horizon and runs.
-        let m = horizon_placement_modifier(
+        // Datapack JSON decodes via Velors and runs.
+        let m = velors_placement_modifier(
             r#"{"type":"minecraft:in_square"}"#).unwrap();
         let mut rng = LegacyRandom::new(1);
-        let pos = horizon_placement_positions(
+        let pos = velors_placement_positions(
             &[m], (16, 70, 16), &mut rng).unwrap();
         assert_eq!(pos.len(), 1);
         assert!((16..32).contains(&pos[0].0)
@@ -12403,7 +12403,7 @@ mod tests {
 
     #[test]
     fn bh_ore_bounds() {
-        // Ore size bounds (Horizon decode 0..=64): no panic,
+        // Ore size bounds (Velors decode 0..=64): no panic,
         // no giant allocation, no RNG draw consumed.
         let mut rng = LegacyRandom::new(3);
         assert!(ore_blob_cells(0, (0, 0, 0), &mut rng).is_empty());
@@ -12421,12 +12421,12 @@ mod tests {
         // Speed regression pin: the synthetic registry is
         // built once per thread, not re-parsed from NBT on
         // every ore/scattered/replace-blob attempt.
-        let first = horizon_feature_registry();
-        let second = horizon_feature_registry();
+        let first = velors_feature_registry();
+        let second = velors_feature_registry();
         assert!(std::rc::Rc::ptr_eq(&first, &second));
         assert_eq!(
             first.default_state("minecraft:stone"),
-            Some(HORIZON_FEATURE_STONE));
+            Some(VELORS_FEATURE_STONE));
         // Sharing it across runs leaks no state between
         // them: interleaved bodies on one stream match
         // the same sequence replayed from scratch, cells
@@ -12434,7 +12434,7 @@ mod tests {
         let run = |rng: &mut LegacyRandom| {
             (ore_blob_cells(17, (8, 40, 8), rng),
              scattered_ore_cells(3, (0, 200, 0), rng),
-             horizon_replace_blob_cells(
+             velors_replace_blob_cells(
                  (4, 64, 4), 2, 2, rng))
         };
         let mut a = LegacyRandom::new(42);
@@ -12451,14 +12451,14 @@ mod tests {
     }
 
     #[test]
-    fn bh_direct_horizon_feature_placement() {
+    fn bh_direct_velors_feature_placement() {
         // Synthetic registry: the hard-coded stone id is the
         // registry's own default stone state.
         assert_eq!(
-            horizon_feature_registry()
+            velors_feature_registry()
                 .default_state("minecraft:stone"),
-            Some(HORIZON_FEATURE_STONE));
-        // Ore cells are Horizon's place output: deterministic
+            Some(VELORS_FEATURE_STONE));
+        // Ore cells are Velors's place output: deterministic
         // per stream, deduplicated, bounded around the origin,
         // and the stream advances exactly as a second run.
         for seed in 0..40i64 {
@@ -12486,18 +12486,18 @@ mod tests {
         // invalid radii consume no RNG.
         let mut rng = LegacyRandom::new(1);
         assert_eq!(
-            horizon_replace_blob_cells((4, 64, 4), 0, 0, &mut rng),
+            velors_replace_blob_cells((4, 64, 4), 0, 0, &mut rng),
             vec![(4, 64, 4)]);
         let cells =
-            horizon_replace_blob_cells((4, 64, 4), 2, 2, &mut rng);
+            velors_replace_blob_cells((4, 64, 4), 2, 2, &mut rng);
         assert_eq!(cells.len(), 25, "{cells:?}");
         assert!(cells.iter().all(|c|
             (c.0 - 4).abs() + (c.1 - 64).abs()
             + (c.2 - 4).abs() <= 2));
         let mut fresh = LegacyRandom::new(1);
-        assert!(horizon_replace_blob_cells(
+        assert!(velors_replace_blob_cells(
             (0, 64, 0), 3, 2, &mut fresh).is_empty());
-        assert!(horizon_replace_blob_cells(
+        assert!(velors_replace_blob_cells(
             (0, 64, 0), 0, 13, &mut fresh).is_empty());
         let mut expect = LegacyRandom::new(1);
         assert_eq!(fresh.next_long(), expect.next_long());
@@ -12505,11 +12505,11 @@ mod tests {
         // to the target plane, shell filtered to targets.
         let mut rng = LegacyRandom::new(1);
         assert_eq!(
-            horizon_replace_blob_cells_in(
+            velors_replace_blob_cells_in(
                 (4, 70, 4), 0, 0, &mut rng, 0, 255,
                 |_, y, _| y == 63),
             vec![(4, 63, 4)]);
-        let cells = horizon_replace_blob_cells_in(
+        let cells = velors_replace_blob_cells_in(
             (4, 70, 4), 1, 1, &mut rng, 0, 255,
             |_, y, _| y == 63);
         assert_eq!(cells.len(), 5, "{cells:?}");
@@ -12518,12 +12518,12 @@ mod tests {
         // places and no radius draw is consumed (nether
         // floor), where overworld bounds would have placed.
         let mut rng = LegacyRandom::new(1);
-        assert!(horizon_replace_blob_cells_in(
+        assert!(velors_replace_blob_cells_in(
             (4, 1, 4), 2, 2, &mut rng, 0, 255,
             |_, _, _| true).is_empty());
         let mut expect = LegacyRandom::new(1);
         assert_eq!(rng.next_long(), expect.next_long());
-        assert!(horizon_replace_blob_cells_in(
+        assert!(velors_replace_blob_cells_in(
             (4, 64, 4), 1, 1, &mut rng, 255, 0,
             |_, _, _| true).is_empty());
     }
@@ -12540,10 +12540,10 @@ mod tests {
         // overwritten away counts 0, the overwriting
         // name counts once), final cells sorted by
         // position with the winner's properties.
-        let cell = |pos, name, properties| HorizonPlacedCell {
+        let cell = |pos, name, properties| VelorsPlacedCell {
             pos, name, properties,
         };
-        let out = HorizonFeatureOutcome {
+        let out = VelorsFeatureOutcome {
             placed: true,
             cells: vec![
                 cell((2, 64, 2), "oak_leaves",
@@ -12569,13 +12569,13 @@ mod tests {
                  vec![("distance", "1")]),
             cell((3, 64, 3), "air", Vec::new()),
         ]);
-        let empty = HorizonFeatureOutcome::default();
+        let empty = VelorsFeatureOutcome::default();
         assert_eq!(empty.count("oak_log"), 0);
         assert!(empty.final_cells().is_empty());
     }
 
     #[test]
-    fn bh_horizon_tree_and_vegetation_caller_ready() {
+    fn bh_velors_tree_and_vegetation_caller_ready() {
         // Flat grass ground at y=63, air above.
         let ground = |_x: i32, y: i32, _z: i32| {
             if y < 63 {
@@ -12586,11 +12586,11 @@ mod tests {
                 None
             }
         };
-        // Oak tree via Horizon's TreeFeature: placed, trunk
+        // Oak tree via Velors's TreeFeature: placed, trunk
         // logs + leaves with distance properties, below-
         // trunk dirt, deterministic per stream.
         let mut a = LegacyRandom::new(42);
-        let out = horizon_tree_cells(
+        let out = velors_tree_cells(
             "oak", (8, 64, 8), &mut a, ground)
             .expect("oak kind").expect("oak places");
         assert!(out.placed, "{out:?}");
@@ -12603,7 +12603,7 @@ mod tests {
                 && ["1", "2", "3", "4", "5", "6", "7"]
                     .contains(v))), "{out:?}");
         let mut b = LegacyRandom::new(42);
-        let again = horizon_tree_cells(
+        let again = velors_tree_cells(
             "oak", (8, 64, 8), &mut b, ground)
             .unwrap().unwrap();
         assert_eq!(out.cells, again.cells);
@@ -12619,19 +12619,19 @@ mod tests {
                      "dark_oak", "pale_oak", "cherry",
                      "mangrove", "mangrove_tall", "azalea"] {
             let mut rng = LegacyRandom::new(7);
-            let result = horizon_tree_cells(
+            let result = velors_tree_cells(
                 kind, (8, 64, 8), &mut rng, ground)
                 .unwrap_or_else(|| panic!("kind {kind}"));
             assert!(result.is_ok(),
                     "{kind}: {:?}", result.err());
         }
-        assert!(horizon_tree_cells(
+        assert!(velors_tree_cells(
             "nope", (0, 64, 0), &mut LegacyRandom::new(1),
             ground).is_none());
-        // Fallen tree via Horizon: stump at origin plus
-        // horizontal axis logs on the ground.
+        // Fallen tree via Velors: stump at origin plus
+        // velorstal axis logs on the ground.
         let mut rng = LegacyRandom::new(3);
-        let out = horizon_fallen_tree_cells(
+        let out = velors_fallen_tree_cells(
             "oak_log", (4, 7), (8, 64, 8), &mut rng, ground)
             .expect("fallen places");
         assert!(out.placed);
@@ -12642,10 +12642,10 @@ mod tests {
             .any(|c| c.properties.iter().any(|(k, v)|
                 *k == "axis" && (*v == "x" || *v == "z"))),
             "{out:?}");
-        // Moss patch via Horizon vegetation_patch: ground
+        // Moss patch via Velors vegetation_patch: ground
         // converted to moss_block, vegetation on top.
         let mut rng = LegacyRandom::new(11);
-        let out = horizon_moss_patch_cells(
+        let out = velors_moss_patch_cells(
             false, false, (8, 64, 8), &mut rng, ground)
             .expect("moss patch places");
         assert!(out.placed, "{out:?}");
@@ -12653,14 +12653,14 @@ mod tests {
         // Huge mushroom, bamboo, vines, chorus, multiface
         // smoke: decode + place without error.
         let mut rng = LegacyRandom::new(5);
-        let out = horizon_huge_mushroom_cells(
+        let out = velors_huge_mushroom_cells(
             true, (8, 64, 8), &mut rng, ground)
             .expect("mushroom places");
         assert!(out.count("mushroom_stem") >= 3, "{out:?}");
         assert!(out.count("red_mushroom_block") >= 5,
                 "{out:?}");
         let mut rng = LegacyRandom::new(5);
-        let out = horizon_bamboo_cells(
+        let out = velors_bamboo_cells(
             0.2, (8, 64, 8), &mut rng, ground,
             |_x, _z| 64)
             .expect("bamboo places");
@@ -12677,12 +12677,12 @@ mod tests {
             }
         };
         let mut rng = LegacyRandom::new(5);
-        let out = crate::live48::vines::horizon_vines_cells(
+        let out = crate::live48::vines::velors_vines_cells(
             (8, 66, 8), &mut rng, wall).expect("vine places");
         assert!(out.placed && out.count("vine") == 1,
                 "{out:?}");
         let mut rng = LegacyRandom::new(5);
-        let out = horizon_multiface_cells(
+        let out = velors_multiface_cells(
             "glow_lichen", &["stone"], (8, 66, 8),
             &mut rng, wall).expect("lichen places");
         assert!(out.count("glow_lichen") >= 1, "{out:?}");
@@ -12690,14 +12690,14 @@ mod tests {
             if y <= 63 { Some("end_stone") } else { None }
         };
         let mut rng = LegacyRandom::new(5);
-        let out = horizon_chorus_cells(
+        let out = velors_chorus_cells(
             (8, 64, 8), &mut rng, end_ground)
             .expect("chorus places");
         assert!(out.count("chorus_plant") >= 1, "{out:?}");
         // Placed feature: count + in_square + heightmap
-        // over a simple_block, through Horizon's placer.
+        // over a simple_block, through Velors's placer.
         let mut rng = LegacyRandom::new(9);
-        let out = horizon_placed_feature_cells(
+        let out = velors_placed_feature_cells(
             "{\"feature\":{\"type\":\
              \"minecraft:simple_block\",\"to_place\":\
              {\"type\":\"minecraft:simple\",\"state\":\
@@ -12714,18 +12714,18 @@ mod tests {
         // Wrapper-audit pins (vs worldgen bodies):
         // jungle kinds ignore vines, oak does not; azalea
         // foliage is the weighted flowering provider.
-        assert!(horizon_tree_feature_json("jungle").unwrap()
+        assert!(velors_tree_feature_json("jungle").unwrap()
             .contains("\"ignore_vines\":true"));
-        assert!(horizon_tree_feature_json("jungle_big")
+        assert!(velors_tree_feature_json("jungle_big")
             .unwrap().contains("\"ignore_vines\":true"));
-        assert!(horizon_tree_feature_json("oak").unwrap()
+        assert!(velors_tree_feature_json("oak").unwrap()
             .contains("\"ignore_vines\":false"));
-        assert!(horizon_tree_feature_json("azalea").unwrap()
+        assert!(velors_tree_feature_json("azalea").unwrap()
             .contains("flowering_azalea_leaves"));
         // Pale moss patch: carpet vegetation only, never
         // the lush azalea/grass entries.
         let mut rng = LegacyRandom::new(11);
-        let out = horizon_moss_patch_cells(
+        let out = velors_moss_patch_cells(
             true, false, (8, 64, 8), &mut rng, ground)
             .expect("pale moss patch places");
         assert!(out.count("pale_moss_block") >= 1, "{out:?}");
@@ -12734,16 +12734,16 @@ mod tests {
             + out.count("short_grass"), 0, "{out:?}");
         // Invalid wrapper inputs error, consuming no RNG.
         let mut rng = LegacyRandom::new(5);
-        assert!(horizon_bamboo_cells(
+        assert!(velors_bamboo_cells(
             f32::NAN, (8, 64, 8), &mut rng, ground,
             |_x, _z| 64).is_err());
-        assert!(horizon_bamboo_cells(
+        assert!(velors_bamboo_cells(
             1.5, (8, 64, 8), &mut rng, ground,
             |_x, _z| 64).is_err());
-        assert!(horizon_multiface_cells(
+        assert!(velors_multiface_cells(
             "glow_lichen\"}", &["stone"], (8, 66, 8),
             &mut rng, ground).is_err());
-        assert!(horizon_fallen_tree_cells(
+        assert!(velors_fallen_tree_cells(
             "oak_log", (7, 4), (8, 64, 8), &mut rng,
             ground).is_err());
         let mut expect = LegacyRandom::new(5);
@@ -12751,7 +12751,7 @@ mod tests {
         // Unknown block in JSON is a decode error, not a
         // panic or silent placement.
         let mut rng = LegacyRandom::new(1);
-        assert!(horizon_configured_feature_cells(
+        assert!(velors_configured_feature_cells(
             "{\"type\":\"minecraft:simple_block\",\
              \"to_place\":{\"type\":\"minecraft:simple\",\
              \"state\":{\"id\":\"minecraft:no_such_block\"}}}",
@@ -12792,7 +12792,7 @@ mod tests {
                 None
             }
         };
-        let out = horizon_disk_cells(
+        let out = velors_disk_cells(
             DiskKind::Sand, (0, 60, 0),
             &mut LegacyRandom::new(42), dirt_floor)
             .expect("sand disk places");
@@ -12801,7 +12801,7 @@ mod tests {
                    "sand");
         // Oak via live48 tree stamp: placed, Bedrock
         // names collected, unknown kind is None.
-        let (stamp, cells) = horizon_tree_stamp_cells(
+        let (stamp, cells) = velors_tree_stamp_cells(
             "oak", (8, 64, 8), &mut LegacyRandom::new(42),
             ground)
             .expect("oak kind").expect("oak stamps");
@@ -12809,12 +12809,12 @@ mod tests {
             && stamp.skipped_unknown == 0, "{stamp:?}");
         assert!(cells.iter().any(|c|
             c.name == "minecraft:oak_log"), "{cells:?}");
-        assert!(horizon_tree_stamp_cells(
+        assert!(velors_tree_stamp_cells(
             "nope", (0, 64, 0), &mut LegacyRandom::new(1),
             ground).is_none());
         // Coral via live48 vegetation: dry origin places
         // no coral blocks.
-        let out = horizon_coral_cells(
+        let out = velors_coral_cells(
             false, (8, 64, 8), &mut LegacyRandom::new(5),
             ground)
             .expect("coral decodes");
@@ -12829,7 +12829,7 @@ mod tests {
         // entry, plus the checked postprocessing marks
         // that entry discards. Submerged dirt floor
         // (live48 disk fixture): converted run heads
-        // sit at y=60, so Horizon's mark_above marks
+        // sit at y=60, so Velors's mark_above marks
         // the two water cells above them.
         let dirt_floor = |_x: i32, y: i32, _z: i32| {
             if y <= 60 {
@@ -12845,11 +12845,11 @@ mod tests {
                 DiskKind::Sand.config(), (0, 60, 0),
                 dirt_floor);
         let mut rng = LegacyRandom::new(42);
-        let placement = horizon_disk_placement_on(
+        let placement = velors_disk_placement_on(
             DiskKind::Sand, (0, 60, 0), &mut rng, &terrain)
             .expect("disk placement bundle");
         let mut rng_on = LegacyRandom::new(42);
-        let outcome_on = horizon_disk_cells_on(
+        let outcome_on = velors_disk_cells_on(
             DiskKind::Sand, (0, 60, 0), &mut rng_on,
             &terrain)
             .expect("live cells-only disk");
@@ -12875,7 +12875,7 @@ mod tests {
                 DiskKind::Clay.config(), (0, 60, 0),
                 dirt_floor);
         let mut rng = LegacyRandom::new(7);
-        assert!(horizon_disk_placement_on(
+        assert!(velors_disk_placement_on(
             DiskKind::Sand, (0, 60, 0), &mut rng, &wrong)
             .is_err());
         let mut expect = LegacyRandom::new(7);
@@ -12907,12 +12907,12 @@ mod tests {
         // Underwater, ungated (floor 60 < SEA_LEVEL-1):
         // identical placement + stream to the bundle.
         let mut rng = LegacyRandom::new(42);
-        let gated = horizon_underwater_disk_placement_on(
+        let gated = velors_underwater_disk_placement_on(
             DiskKind::Sand, 60, (0, 60, 0), &mut rng,
             &sand)
             .expect("underwater gated entry");
         let mut rng_bundle = LegacyRandom::new(42);
-        let bundle = horizon_disk_placement_on(
+        let bundle = velors_disk_placement_on(
             DiskKind::Sand, (0, 60, 0), &mut rng_bundle,
             &sand)
             .expect("disk bundle");
@@ -12922,7 +12922,7 @@ mod tests {
         // equal the bundle's once sorted/deduplicated.
         let mut rng_fx = LegacyRandom::new(42);
         let (outcome_fx, effects) =
-            horizon_disk_cells_on_with_effects(
+            velors_disk_cells_on_with_effects(
                 DiskKind::Sand, (0, 60, 0), &mut rng_fx,
                 &sand)
                 .expect("disk with-effects entry");
@@ -12943,7 +12943,7 @@ mod tests {
              (DiskKind::Grass, 60)]
         {
             let mut rng = LegacyRandom::new(7);
-            let out = horizon_underwater_disk_placement_on(
+            let out = velors_underwater_disk_placement_on(
                 kind, floor, (0, 60, 0), &mut rng, &sand);
             if kind == DiskKind::Grass {
                 assert!(out.is_err(), "{out:?}");
@@ -12966,11 +12966,11 @@ mod tests {
                 DiskKind::Grass.config(), (0, 64, 0),
                 mud_floor);
         let mut rng = LegacyRandom::new(42);
-        let gated = horizon_mangrove_disk_placement_on(
+        let gated = velors_mangrove_disk_placement_on(
             true, 64, (0, 64, 0), &mut rng, &grass)
             .expect("mangrove gated entry");
         let mut rng_bundle = LegacyRandom::new(42);
-        let bundle = horizon_disk_placement_on(
+        let bundle = velors_disk_placement_on(
             DiskKind::Grass, (0, 64, 0), &mut rng_bundle,
             &grass)
             .expect("mangrove bundle");
@@ -12987,7 +12987,7 @@ mod tests {
             [(false, 64), (true, SEA_LEVEL - 2)]
         {
             let mut rng = LegacyRandom::new(7);
-            let out = horizon_mangrove_disk_placement_on(
+            let out = velors_mangrove_disk_placement_on(
                 is_mangrove, height, (0, 64, 0), &mut rng,
                 &grass)
                 .expect("gated-out mangrove disk");
@@ -13074,11 +13074,11 @@ mod tests {
             }
         };
         let mut a = LegacyRandom::new(11);
-        let moss = horizon_moss_patch_cells(
+        let moss = velors_moss_patch_cells(
             false, false, (8, 64, 8), &mut a, ground)
             .expect("moss attempt");
         let mut b = LegacyRandom::new(11);
-        assert_eq!(moss.cells, horizon_moss_patch_cells(
+        assert_eq!(moss.cells, velors_moss_patch_cells(
             false, false, (8, 64, 8), &mut b, ground)
             .expect("moss attempt").cells);
         assert_eq!(a.next_long(), b.next_long());
@@ -13109,20 +13109,20 @@ mod tests {
             }
         };
         let mut a = LegacyRandom::new(5);
-        let lichen = horizon_multiface_cells(
+        let lichen = velors_multiface_cells(
             "glow_lichen", &["stone"], (8, 66, 8),
             &mut a, wall).expect("multiface attempt");
         assert!(lichen.count("glow_lichen") >= 1,
                 "{lichen:?}");
         let mut b = LegacyRandom::new(5);
-        assert_eq!(lichen.cells, horizon_multiface_cells(
+        assert_eq!(lichen.cells, velors_multiface_cells(
             "glow_lichen", &["stone"], (8, 66, 8),
             &mut b, wall).expect("multiface attempt")
             .cells);
         assert_eq!(a.next_long(), b.next_long());
         // Invalid multiface input errors, draws no RNG.
         let mut rng = LegacyRandom::new(5);
-        assert!(horizon_multiface_cells(
+        assert!(velors_multiface_cells(
             "glow_lichen", &[], (8, 66, 8), &mut rng,
             wall).is_err());
         let mut expect = LegacyRandom::new(5);
@@ -13141,7 +13141,7 @@ mod tests {
             }
         };
         // Hay attempt, rarity 1: origin inside the
-        // chunk on the surface, Horizon pile cells.
+        // chunk on the surface, Velors pile cells.
         let attempt = decoration_hay_pile_attempt(
             2, -1, 1, &mut LegacyRandom::new(42),
             |_lx, _lz| Some(63), ground)
@@ -13205,13 +13205,13 @@ mod tests {
         };
         // simple_block schedule_tick: exactly one block
         // tick at the origin, delay 1, recorded by
-        // Horizon — not reconstructed from cells.
+        // Velors — not reconstructed from cells.
         let json = "{\"type\":\"minecraft:simple_block\",\
             \"schedule_tick\":true,\"to_place\":\
             {\"type\":\"minecraft:simple\",\"state\":\
             {\"id\":\"minecraft:poppy\"}}}" ;
         let (out, fx) =
-            horizon_configured_feature_cells_with_effects(
+            velors_configured_feature_cells_with_effects(
                 json, (8, 64, 8),
                 &mut LegacyRandom::new(5), ground)
             .expect("scheduled poppy places");
@@ -13228,7 +13228,7 @@ mod tests {
             \"to_place\":{\"type\":\"minecraft:simple\",\
             \"state\":{\"id\":\"minecraft:poppy\"}}}" ;
         let (_, fx) =
-            horizon_configured_feature_cells_with_effects(
+            velors_configured_feature_cells_with_effects(
                 json, (8, 64, 8),
                 &mut LegacyRandom::new(5), ground)
             .expect("unscheduled poppy places");
@@ -13246,7 +13246,7 @@ mod tests {
             {\"type\":\"minecraft:heightmap\",\
             \"heightmap\":\"MOTION_BLOCKING_NO_LEAVES\"}]}" ;
         let (out, fx) =
-            horizon_placed_feature_cells_with_effects(
+            velors_placed_feature_cells_with_effects(
                 placed_json, (0, 0, 0),
                 &mut LegacyRandom::new(9), ground)
             .expect("placed scheduled grass");
@@ -13267,7 +13267,7 @@ mod tests {
             && t.pos.1 == 64
             && (0..16).contains(&t.pos.0)
             && (0..16).contains(&t.pos.2)), "{fx:?}");
-        // Sculk patch over a deepslate floor: Horizon's
+        // Sculk patch over a deepslate floor: Velors's
         // spreader converts replaceable support to
         // sculk and/or spreads vein (impossible while
         // the sculk tags were unbound), vein writes
@@ -13284,14 +13284,14 @@ mod tests {
         };
         let mut a = LegacyRandom::new(42);
         let (out, fx) =
-            horizon_sculk_patch_cells_with_effects(
+            velors_sculk_patch_cells_with_effects(
                 params, (8, 41, 8), &mut a, deep)
             .expect("sculk patch places");
         assert!(out.placed, "{out:?}");
         assert!(out.count("sculk") + out.count("sculk_vein")
                 >= 1, "{out:?}");
         // Air/water finals are discharged vein cells
-        // (Horizon on_discharged), not foreign writes.
+        // (Velors on_discharged), not foreign writes.
         assert!(out.final_cells().iter().all(|c|
             matches!(c.name, "sculk" | "sculk_vein"
                      | "sculk_sensor" | "sculk_shrieker"
@@ -13299,14 +13299,14 @@ mod tests {
             "{out:?}");
         assert!(!fx.postprocessing.is_empty(), "{fx:?}");
         let mut b = LegacyRandom::new(42);
-        let again = horizon_sculk_patch_cells(
+        let again = velors_sculk_patch_cells(
             params, (8, 41, 8), &mut b, deep)
             .expect("sculk patch again");
         assert_eq!(out.cells, again.cells);
         assert_eq!(a.next_long(), b.next_long());
         // Solid origin with no sculk/vein: places
-        // nothing (Horizon can_spread_from), no error.
-        let out = horizon_sculk_patch_cells(
+        // nothing (Velors can_spread_from), no error.
+        let out = velors_sculk_patch_cells(
             params, (8, 40, 8),
             &mut LegacyRandom::new(42), deep)
             .expect("buried origin is a rejection");
@@ -13320,7 +13320,7 @@ mod tests {
                                ..params },
             SculkPatchParams { spread_rounds: 9, ..params },
         ] {
-            assert!(horizon_sculk_patch_cells(
+            assert!(velors_sculk_patch_cells(
                 bad, (8, 41, 8), &mut rng, deep).is_err());
         }
         let mut expect = LegacyRandom::new(5);
@@ -13333,12 +13333,12 @@ mod tests {
         let cavern = |_x: i32, y: i32, _z: i32| {
             (y >= 80).then_some("netherrack")
         };
-        // Preset: one Horizon spread cluster, origin
+        // Preset: one Velors spread cluster, origin
         // seeded, every cell glowstone inside the
         // vanilla box (xz +-7, y -11..=0), deterministic
         // per stream including the post-draw state.
         let mut a = LegacyRandom::new(42);
-        let out = horizon_glowstone_cluster_cells_in(
+        let out = velors_glowstone_cluster_cells_in(
             (8, 70, 8), &mut a, cavern, 0, 127)
             .expect("glowstone cluster places");
         assert!(out.placed, "{out:?}");
@@ -13351,15 +13351,15 @@ mod tests {
         assert!(out.final_cells().iter()
             .any(|c| c.pos == (8, 70, 8)), "{out:?}");
         let mut b = LegacyRandom::new(42);
-        let again = horizon_glowstone_cluster_cells_in(
+        let again = velors_glowstone_cluster_cells_in(
             (8, 70, 8), &mut b, cavern, 0, 127)
             .expect("glowstone cluster again");
         assert_eq!(out.cells, again.cells);
         assert_eq!(a.next_long(), b.next_long());
         // Configured dispatcher arm: the datapack type
-        // Horizon itself has no arm for places the
+        // Velors itself has no arm for places the
         // identical cluster on the identical stream.
-        let via_arm = horizon_configured_feature_cells(
+        let via_arm = velors_configured_feature_cells(
             "{\"type\":\"minecraft:glowstone_blob\"}",
             (8, 70, 8), &mut LegacyRandom::new(42),
             cavern)
@@ -13373,7 +13373,7 @@ mod tests {
             (y >= 71).then_some("minecraft:netherrack")
         };
         let mut rng = LegacyRandom::new(5);
-        let out = horizon_glowstone_cluster_cells_in(
+        let out = velors_glowstone_cluster_cells_in(
             (8, 70, 8), &mut rng, capped, 0, 127)
             .expect("capped origin is a rejection");
         assert!(!out.placed && out.cells.is_empty(),
@@ -13383,7 +13383,7 @@ mod tests {
         // Config keys beside `type` error before any
         // RNG draw instead of being silently dropped.
         let mut rng = LegacyRandom::new(5);
-        assert!(horizon_configured_feature_cells(
+        assert!(velors_configured_feature_cells(
             "{\"type\":\"minecraft:glowstone_blob\",\
              \"attempts\":10}",
             (8, 70, 8), &mut rng, cavern).is_err());
@@ -13394,19 +13394,19 @@ mod tests {
         // open one clusters.
         let placed_json = "{\"feature\":{\"type\":\
             \"minecraft:glowstone_blob\"},\"placement\":[]}";
-        let out = horizon_placed_feature_cells(
+        let out = velors_placed_feature_cells(
             placed_json, (8, 70, 8),
             &mut LegacyRandom::new(42), cavern)
             .expect("placed glowstone places");
         assert!(out.count("glowstone") >= 5, "{out:?}");
-        let out = horizon_placed_feature_cells(
+        let out = velors_placed_feature_cells(
             placed_json, (8, 70, 8),
             &mut LegacyRandom::new(42), capped)
             .expect("placed capped glowstone filters");
         assert!(out.cells.is_empty(), "{out:?}");
         // Nested glowstone_blob errors rather than
         // placing guardless.
-        assert!(horizon_placed_feature_cells(
+        assert!(velors_placed_feature_cells(
             "{\"feature\":{\"type\":\
              \"minecraft:sequence\",\"features\":[\
              {\"feature\":{\"type\":\
@@ -13416,7 +13416,7 @@ mod tests {
             cavern).is_err());
         // Inverted nether bounds error before any draw.
         let mut rng = LegacyRandom::new(5);
-        assert!(horizon_glowstone_cluster_cells_in(
+        assert!(velors_glowstone_cluster_cells_in(
             (8, 70, 8), &mut rng, cavern, 127, 0)
             .is_err());
         let mut expect = LegacyRandom::new(5);
@@ -13426,7 +13426,7 @@ mod tests {
     #[test]
     fn bh_decoration_moss_multiface_attempts() {
         // Floor moss: count/in_square/height positions
-        // scanned onto the floor air cell, Horizon
+        // scanned onto the floor air cell, Velors
         // patch converts ground to moss_block.
         let ground = |_x: i32, y: i32, _z: i32| {
             if y < 63 {
@@ -13491,7 +13491,7 @@ mod tests {
             .expect("gated moss").is_empty());
         assert_eq!(a.next_long(), b.next_long());
         // Multiface: scan lands beside the wall face,
-        // Horizon growth writes stamp-ready lichen.
+        // Velors growth writes stamp-ready lichen.
         let wall = |x: i32, y: i32, _z: i32| {
             if x == 9 && y >= 60 {
                 Some("stone")
@@ -13564,7 +13564,7 @@ mod tests {
     fn bh_palette_lush_plants_and_multiface_defaults() {
         // Palette lane (2026-12-16): lush-cave plants and
         // the polished family decode and place through
-        // Horizon's dispatcher instead of failing decode
+        // Velors's dispatcher instead of failing decode
         // / reading as stone.
         let ground = |_x: i32, y: i32, _z: i32| {
             if y < 63 {
@@ -13582,7 +13582,7 @@ mod tests {
                  \"minecraft:simple\",\"state\":{state}}}}}")
         };
         let mut rng = LegacyRandom::new(3);
-        let out = horizon_configured_feature_cells(
+        let out = velors_configured_feature_cells(
             &simple(
                 "{\"id\":\"minecraft:small_dripleaf\",\
                  \"properties\":{\"half\":\"upper\"}}"),
@@ -13599,7 +13599,7 @@ mod tests {
         for name in ["cave_vines", "cave_vines_plant",
                      "spore_blossom"] {
             let mut rng = LegacyRandom::new(3);
-            let out = horizon_configured_feature_cells(
+            let out = velors_configured_feature_cells(
                 &simple(&format!(
                     "{{\"id\":\"minecraft:{name}\"}}")),
                 (8, 64, 8), &mut rng, ceiling)
@@ -13609,7 +13609,7 @@ mod tests {
             assert_eq!(out.count(name), 1, "{name}: {out:?}");
         }
         let mut rng = LegacyRandom::new(3);
-        let out = horizon_configured_feature_cells(
+        let out = velors_configured_feature_cells(
             &simple(
                 "{\"id\":\"minecraft:big_dripleaf\"}"),
             (8, 64, 8), &mut rng, ground)
@@ -13629,7 +13629,7 @@ mod tests {
             }
         };
         let mut rng = LegacyRandom::new(5);
-        let out = horizon_multiface_cells(
+        let out = velors_multiface_cells(
             "glow_lichen", &["polished_andesite"],
             (8, 66, 8), &mut rng, wall)
             .expect("polished wall decodes");
@@ -13650,25 +13650,25 @@ mod tests {
                 None
             }
         };
-        let vein = horizon_multiface_cells_faces(
+        let vein = velors_multiface_cells_faces(
             "sculk_vein", &["deepslate"],
             MultifaceFaces::ALL, (8, 66, 8),
             &mut LegacyRandom::new(5), stone_wall)
             .expect("vein places");
         let vein_ref = crate::live48::vegetation::
-            horizon_multiface_cells_with_faces(
+            velors_multiface_cells_with_faces(
                 "sculk_vein", &["deepslate"], 20, 1.0,
                 MultifaceFaces::ALL, (8, 66, 8),
                 &mut LegacyRandom::new(5), stone_wall)
             .expect("vein reference places");
         assert_eq!(vein.cells, vein_ref.cells);
         assert!(vein.count("sculk_vein") >= 1, "{vein:?}");
-        let lichen = horizon_multiface_cells(
+        let lichen = velors_multiface_cells(
             "glow_lichen", &["deepslate"], (8, 66, 8),
             &mut LegacyRandom::new(5), stone_wall)
             .expect("lichen places");
         let lichen_ref = crate::live48::vegetation::
-            horizon_multiface_cells(
+            velors_multiface_cells(
                 "glow_lichen", &["deepslate"], (8, 66, 8),
                 &mut LegacyRandom::new(5), stone_wall)
             .expect("lichen reference places");
@@ -13691,7 +13691,7 @@ mod tests {
         // BDS cave-vine head age is Uniform(17, 26)
         // but the Java/Bedrock max is 25: a drawn 26
         // must be accepted by the palette (the old
-        // 0..=25 row made Horizon's randomized_int
+        // 0..=25 row made Velors's randomized_int
         // provider fail InvalidPropertyValue and lose
         // the whole feature) and clamped to 25 in
         // the outcome, berries untouched.
@@ -13714,7 +13714,7 @@ mod tests {
         for (drawn, stamped) in
             [("17", "17"), ("25", "25"), ("26", "25")]
         {
-            let out = horizon_configured_feature_cells(
+            let out = velors_configured_feature_cells(
                 &provider(drawn), (8, 64, 8),
                 &mut LegacyRandom::new(3), ceiling)
                 .unwrap_or_else(|e| {
@@ -13736,7 +13736,7 @@ mod tests {
             "{\"type\":\"minecraft:uniform\",\
              \"min_inclusive\":17,\"max_inclusive\":26}");
         for seed in 0..256 {
-            let out = horizon_configured_feature_cells(
+            let out = velors_configured_feature_cells(
                 &json, (8, 64, 8),
                 &mut LegacyRandom::new(seed), ceiling)
                 .unwrap_or_else(|e| {
@@ -13756,7 +13756,7 @@ mod tests {
     fn bh_decoration_rooted_azalea_attempts() {
         // Cave air below y=40, stone column 40..=62,
         // grass surface at 63, air above (live48
-        // root_system's fixture): the column Horizon
+        // root_system's fixture): the column Velors
         // scans up from the cave origin to the grass.
         let cave = |_x: i32, y: i32, _z: i32| {
             if y < 40 {
@@ -13797,7 +13797,7 @@ mod tests {
             .all(|n| n.starts_with("minecraft:")),
             "{names:?}");
         assert_eq!(attempts, run(42));
-        // Stone surface: Horizon reports placed with
+        // Stone surface: Velors reports placed with
         // zero writes (no grass tree position); the
         // stampable gate discards every attempt whole.
         let stone_surface = |_x: i32, y: i32, _z: i32| {
@@ -14000,7 +14000,7 @@ mod tests {
         assert_eq!(VINES_LUSH_CAVE_Y_RANGE, (-64, 256));
         // Stone ceiling at y=65, air elsewhere:
         // every y=64 origin attaches Up (first in
-        // Horizon's probe order), bits 0. The body
+        // Velors's probe order), bits 0. The body
         // draws no RNG, so this is deterministic.
         let ceiling = |_x: i32, y: i32, _z: i32| {
             (y == 65).then_some("stone")
@@ -14068,7 +14068,7 @@ mod tests {
         }
         // Dungeon fixture: solid stone with one air
         // shaft at x=3..=4, y=0..=1, z=0 — exactly one
-        // perimeter hole whether Horizon's xr roll is
+        // perimeter hole whether Velors's xr roll is
         // 2 (perimeter x=3) or 3 (perimeter x=4).
         fn dungeon(x: i32, y: i32, z: i32)
             -> Option<&'static str>
@@ -14087,7 +14087,7 @@ mod tests {
         // assignments land on the stamped cells.
         let mut loot_seed = None;
         for seed in 0..64 {
-            let (out, fx) = horizon_monster_room_cells(
+            let (out, fx) = velors_monster_room_cells(
                 (0, 0, 0), &mut LegacyRandom::new(seed),
                 dungeon).expect("monster room dispatches");
             assert!(out.placed, "seed {seed}: {out:?}");
@@ -14117,15 +14117,15 @@ mod tests {
         // Plain entry must ERROR, not silently drop
         // the spawner/loot (drain-ready lane).
         let mut a = LegacyRandom::new(seed);
-        let (out_a, fx_a) = horizon_monster_room_cells(
+        let (out_a, fx_a) = velors_monster_room_cells(
             (0, 0, 0), &mut a, dungeon).expect("rerun a");
         let mut b = LegacyRandom::new(seed);
-        let (out_b, fx_b) = horizon_monster_room_cells(
+        let (out_b, fx_b) = velors_monster_room_cells(
             (0, 0, 0), &mut b, dungeon).expect("rerun b");
         assert_eq!(out_a.cells, out_b.cells);
         assert_eq!(fx_a, fx_b);
         assert_eq!(a.next_long(), b.next_long());
-        let plain_err = horizon_configured_feature_cells(
+        let plain_err = velors_configured_feature_cells(
             "{\"type\":\"minecraft:monster_room\"}",
             (0, 0, 0), &mut LegacyRandom::new(seed),
             dungeon).expect_err(
@@ -14134,13 +14134,13 @@ mod tests {
             && plain_err.contains("_with_effects"),
             "{plain_err}");
         // Placed plain entry: same refusal.
-        assert!(horizon_placed_feature_cells(
+        assert!(velors_placed_feature_cells(
             "{\"feature\":{\"type\":\
              \"minecraft:monster_room\"},\"placement\":[]}",
             (0, 0, 0), &mut LegacyRandom::new(seed),
             dungeon).is_err());
         // Placed chain records the same assignments.
-        let (_, fx) = horizon_placed_feature_cells_with_effects(
+        let (_, fx) = velors_placed_feature_cells_with_effects(
             "{\"feature\":{\"type\":\
              \"minecraft:monster_room\"},\"placement\":[]}",
             (0, 0, 0), &mut LegacyRandom::new(seed),
@@ -14149,7 +14149,7 @@ mod tests {
         assert_eq!(fx.loot, fx_a.loot);
         // Sealed stone: hole check fails, no cells, no
         // effects (no phantom spawner/loot).
-        let (out, fx) = horizon_monster_room_cells(
+        let (out, fx) = velors_monster_room_cells(
             (0, 0, 0), &mut LegacyRandom::new(1), stone)
             .expect("sealed monster room");
         assert!(!out.placed && out.cells.is_empty()
@@ -14159,7 +14159,7 @@ mod tests {
         // Lava lake in solid stone: lava below the
         // surface, cave_air above, cave-air ticks
         // recorded, no spawner/loot.
-        let (out, fx) = horizon_lake_cells(
+        let (out, fx) = velors_lake_cells(
             "lava", (0, 0, 0), false,
             &mut LegacyRandom::new(42), stone)
             .expect("lava lake dispatches");
@@ -14169,13 +14169,13 @@ mod tests {
             && fx.spawners.is_empty() && fx.loot.is_empty(),
             "{fx:?}");
         // Water lake: freeze answer drives surface ice.
-        let (out, _) = horizon_lake_cells(
+        let (out, _) = velors_lake_cells(
             "water", (0, 0, 0), false,
             &mut LegacyRandom::new(42), stone)
             .expect("water lake dispatches");
         assert!(out.placed && out.count("water") > 0
             && out.count("ice") == 0, "{out:?}");
-        let (out, _) = horizon_lake_cells(
+        let (out, _) = velors_lake_cells(
             "water", (0, 0, 0), true,
             &mut LegacyRandom::new(42), stone)
             .expect("frozen water lake dispatches");
@@ -14183,7 +14183,7 @@ mod tests {
             "{out:?}");
         // Invalid fluid errors before any RNG draw.
         let mut rng = LegacyRandom::new(5);
-        assert!(horizon_lake_cells(
+        assert!(velors_lake_cells(
             "milk", (0, 0, 0), false, &mut rng, stone)
             .is_err());
         let mut expect = LegacyRandom::new(5);
@@ -14193,7 +14193,7 @@ mod tests {
         // shell layers present, deterministic per
         // stream + world seed, no spawner/loot.
         let mut a = LegacyRandom::new(42);
-        let (out_a, fx_a) = horizon_amethyst_geode_cells(
+        let (out_a, fx_a) = velors_amethyst_geode_cells(
             (0, 0, 0), 1234, &mut a, stone)
             .expect("geode dispatches");
         assert!(out_a.placed
@@ -14205,7 +14205,7 @@ mod tests {
         assert!(fx_a.spawners.is_empty()
             && fx_a.loot.is_empty(), "{fx_a:?}");
         let mut b = LegacyRandom::new(42);
-        let (out_b, fx_b) = horizon_amethyst_geode_cells(
+        let (out_b, fx_b) = velors_amethyst_geode_cells(
             (0, 0, 0), 1234, &mut b, stone)
             .expect("geode rerun");
         assert_eq!(out_a.cells, out_b.cells);
@@ -14231,14 +14231,14 @@ mod tests {
                 .to_string(),
             seed,
         };
-        let mut fx = HorizonFeatureSideEffects {
+        let mut fx = VelorsFeatureSideEffects {
             spawners: vec![spawner((1, 0, 0),
                 "minecraft:zombie")],
             loot: vec![loot((2, 0, 0), 7)],
             ..Default::default()
         };
         assert!(!fx.is_empty());
-        assert!(HorizonFeatureSideEffects::default()
+        assert!(VelorsFeatureSideEffects::default()
             .is_empty());
         // Cave merge: same-pos replaces, new pos
         // appends, pre-existing inner entries survive
@@ -14277,7 +14277,7 @@ mod tests {
 
     #[test]
     fn bh_crimson_huge_fungus_stamp_age26_with_effects() {
-        // Regression (2026-12-16): Horizon's crimson
+        // Regression (2026-12-16): Velors's crimson
         // huge_fungus hangs weeping vines under the hat
         // and writes the tip as `weeping_vines` with
         // age 23..=25 (`fungus::weeping_vines`). With
@@ -14318,7 +14318,7 @@ mod tests {
         let mut wart_cells = 0usize;
         for seed in 0..64i64 {
             let (out, fx) =
-                horizon_configured_feature_cells_in_with_effects(
+                velors_configured_feature_cells_in_with_effects(
                     json, (8, 32, 8),
                     &mut LegacyRandom::new(seed), &nylium,
                     None, 0, 127, 31, 99)
@@ -14348,7 +14348,7 @@ mod tests {
             // Plain production entry, same seed: the
             // side-effects merge path must not move a
             // single cell or RNG outcome.
-            let plain = horizon_configured_feature_cells_in(
+            let plain = velors_configured_feature_cells_in(
                 json, (8, 32, 8),
                 &mut LegacyRandom::new(seed), &nylium,
                 None, 0, 127, 31, 99)
@@ -14362,12 +14362,12 @@ mod tests {
         assert!(vine_tips > 0,
                 "sweep produced no weeping-vine tip; \
                  AGE26 regression unproven");
-        // Valid-base gate still Horizon's: crimson
+        // Valid-base gate still Velors's: crimson
         // fungus on netherrack places nothing.
         let netherrack = |_x: i32, y: i32, _z: i32| {
             (y == 31).then_some("netherrack")
         };
-        let out = horizon_configured_feature_cells_in(
+        let out = velors_configured_feature_cells_in(
             json, (8, 32, 8), &mut LegacyRandom::new(0),
             &netherrack, None, 0, 127, 31, 99)
             .expect("wrong base is a rejection, not error");
@@ -14387,7 +14387,7 @@ mod tests {
             \"minecraft:glowstone_blob\"},\"placement\":[]}";
         let mut a = LegacyRandom::new(42);
         let (out, fx) =
-            horizon_placed_feature_cells_in_with_effects(
+            velors_placed_feature_cells_in_with_effects(
                 placed_json, (8, 70, 8), &mut a, &cavern,
                 None, 0, 127, 31, 99)
                 .expect("placed glowstone in nether bounds");
@@ -14395,7 +14395,7 @@ mod tests {
                 "{out:?}");
         assert!(fx.spawners.is_empty() && fx.loot.is_empty(),
                 "{fx:?}");
-        let plain = horizon_placed_feature_cells_in(
+        let plain = velors_placed_feature_cells_in(
             placed_json, (8, 70, 8),
             &mut LegacyRandom::new(42), &cavern,
             None, 0, 127, 31, 99)
@@ -14407,7 +14407,7 @@ mod tests {
         let end_ground = |_x: i32, y: i32, _z: i32| {
             if y <= 63 { Some("end_stone") } else { None }
         };
-        let out = horizon_chorus_cells_in(
+        let out = velors_chorus_cells_in(
             (8, 64, 8), &mut LegacyRandom::new(5),
             end_ground, 0, 255)
             .expect("chorus in End bounds");
@@ -14415,7 +14415,7 @@ mod tests {
         let stone_ground = |_x: i32, y: i32, _z: i32| {
             if y <= 63 { Some("stone") } else { None }
         };
-        let out = horizon_chorus_cells_in(
+        let out = velors_chorus_cells_in(
             (8, 64, 8), &mut LegacyRandom::new(5),
             stone_ground, 0, 255)
             .expect("chorus on stone is a rejection");
@@ -14423,23 +14423,23 @@ mod tests {
         // Inverted dimension bounds error before any
         // RNG draw, placed and chorus alike.
         let mut rng = LegacyRandom::new(5);
-        assert!(horizon_placed_feature_cells_in(
+        assert!(velors_placed_feature_cells_in(
             placed_json, (8, 70, 8), &mut rng, &cavern,
             None, 127, 0, 31, 99).is_err());
-        assert!(horizon_chorus_cells_in(
+        assert!(velors_chorus_cells_in(
             (8, 64, 8), &mut rng, end_ground, 255, 0)
             .is_err());
         let mut expect = LegacyRandom::new(5);
         assert_eq!(rng.next_long(), expect.next_long());
         // Fallen-tree JSON builder validates instead
         // of splicing caller text raw.
-        assert!(horizon_fallen_tree_feature_json(
+        assert!(velors_fallen_tree_feature_json(
             "oak_log", (4, 7), "", "").is_some());
-        // Horizon decode bound for log_length is
+        // Velors decode bound for log_length is
         // 0..=16; longer built undecodable JSON.
-        assert!(horizon_fallen_tree_feature_json(
+        assert!(velors_fallen_tree_feature_json(
             "oak_log", (0, 16), "", "").is_some());
-        assert!(horizon_fallen_tree_feature_json(
+        assert!(velors_fallen_tree_feature_json(
             "oak_log", (4, 17), "", "").is_none());
         // Azalea bushes are replaceable_by_trees.
         assert!(valid_tree_pos("azalea"));
@@ -14459,7 +14459,7 @@ mod tests {
                 veg_state_id(&palette, bedrock),
                 palette.defaults[java], "{bedrock}");
         }
-        assert!(horizon_fallen_tree_feature_json(
+        assert!(velors_fallen_tree_feature_json(
             "oak_log", (4, 7),
             "{\"type\":\"minecraft:beehive\",\
              \"probability\":0.5}", "").is_some());
@@ -14472,7 +14472,7 @@ mod tests {
             ("oak_log", (4, 7), "", "42"),
             ("oak_log", (4, 7), "\"str\"", ""),
         ] {
-            assert!(horizon_fallen_tree_feature_json(
+            assert!(velors_fallen_tree_feature_json(
                 log, length, stump, log_dec).is_none(),
                 "{log} {length:?} {stump} {log_dec}");
         }
@@ -14514,26 +14514,26 @@ mod tests {
                                (0, i32::MAX),
                                (-64, 5000),
                                (-5000, 0)] {
-            assert!(horizon_configured_feature_cells_in(
+            assert!(velors_configured_feature_cells_in(
                 json, (8, 64, 8), &mut rng, &ground,
                 None, min_y, max_y, SEA_LEVEL, 0).is_err(),
                 "{min_y}..={max_y}");
-            assert!(horizon_placed_feature_cells_in(
+            assert!(velors_placed_feature_cells_in(
                 placed_json, (8, 70, 8), &mut rng,
                 &ground, None, min_y, max_y, 31, 99)
                 .is_err(), "{min_y}..={max_y}");
         }
         // The glowstone/chorus presets inherit it.
-        assert!(horizon_glowstone_cluster_cells_in(
+        assert!(velors_glowstone_cluster_cells_in(
             (8, 70, 8), &mut rng, ground, 0, 5000)
             .is_err());
-        assert!(horizon_chorus_cells_in(
+        assert!(velors_chorus_cells_in(
             (8, 64, 8), &mut rng, ground, -5000, 0)
             .is_err());
         let mut expect = LegacyRandom::new(5);
         assert_eq!(rng.next_long(), expect.next_long());
         // Sane dimension bounds still place.
-        let out = horizon_configured_feature_cells_in(
+        let out = velors_configured_feature_cells_in(
             json, (8, 64, 8), &mut LegacyRandom::new(5),
             &ground, None, 0, 127, 31, 0)
             .expect("nether bounds place");
@@ -14553,7 +14553,7 @@ mod tests {
                 None
             }
         };
-        let out = horizon_bamboo_cells(
+        let out = velors_bamboo_cells(
             1.0, (8, 10000, 8),
             &mut LegacyRandom::new(5), reader,
             |_x, _z| 64)
@@ -14578,7 +14578,7 @@ mod tests {
         // errors before any RNG draw or block read,
         // configured and placed alike (dimension
         // bounds were checked, the origin was not:
-        // Horizon's walks and the adapter's
+        // Velors's walks and the adapter's
         // neighbour reads do unchecked origin
         // arithmetic). Presets routing through the
         // dispatcher inherit it; bamboo, which
@@ -14598,22 +14598,22 @@ mod tests {
                        (8, i32::MIN, 8),
                        (8, 64, i32::MAX - 4095),
                        (i32::MIN + 4095, 64, 8)] {
-            assert!(horizon_configured_feature_cells_in(
+            assert!(velors_configured_feature_cells_in(
                 json, origin, &mut rng, &ground,
                 None, MIN_Y, MIN_Y + 383, SEA_LEVEL, 0)
                 .is_err(), "{origin:?}");
-            assert!(horizon_placed_feature_cells_in(
+            assert!(velors_placed_feature_cells_in(
                 placed_json, origin, &mut rng, &ground,
                 None, 0, 127, 31, 99).is_err(),
                 "{origin:?}");
         }
-        assert!(horizon_lake_cells(
+        assert!(velors_lake_cells(
             "water", (i32::MAX, 64, 8), false,
             &mut rng, ground).is_err());
-        assert!(horizon_chorus_cells_in(
+        assert!(velors_chorus_cells_in(
             (8, 64, i32::MIN), &mut rng, ground, 0, 255)
             .is_err());
-        assert!(horizon_bamboo_cells(
+        assert!(velors_bamboo_cells(
             0.2, (8, 64, i32::MIN), &mut rng, ground,
             |_x, _z| 64)
             .is_err());
@@ -14625,7 +14625,7 @@ mod tests {
             reads.set(reads.get() + 1);
             (y == 63).then_some("grass_block")
         };
-        assert!(horizon_glowstone_cluster_cells_in(
+        assert!(velors_glowstone_cluster_cells_in(
             (8, i32::MAX, 8), &mut rng, reader, 0, 127)
             .is_err());
         assert_eq!(reads.get(), 0);
@@ -14653,7 +14653,7 @@ mod tests {
         assert_eq!(rng.next_long(), expect.next_long());
         // The margin boundary itself still places:
         // no real coordinate is rejected.
-        let out = horizon_configured_feature_cells_in(
+        let out = velors_configured_feature_cells_in(
             json, (i32::MAX - 4096, 64, 8),
             &mut LegacyRandom::new(5), &ground,
             None, MIN_Y, MIN_Y + 383, SEA_LEVEL, 0)
@@ -14684,7 +14684,7 @@ mod tests {
                 .is_empty(), "{origin:?}");
             assert!(scattered_ore_cells(3, origin, &mut rng)
                 .is_empty(), "{origin:?}");
-            assert!(horizon_replace_blob_cells(
+            assert!(velors_replace_blob_cells(
                 origin, 2, 2, &mut rng).is_empty(),
                 "{origin:?}");
             let (stump, logs) = fallen_tree_cells_sampled(
@@ -14707,14 +14707,14 @@ mod tests {
             }
         };
         let mut rng = LegacyRandom::new(5);
-        assert!(horizon_replace_blob_cells_in(
+        assert!(velors_replace_blob_cells_in(
             (8, 64, i32::MIN), 2, 2, &mut rng, 0, 127,
             counted()).is_empty());
         for (min_y, max_y) in [(i32::MIN, 127),
                                (0, i32::MAX),
                                (-64, 5000),
                                (-5000, 0)] {
-            assert!(horizon_replace_blob_cells_in(
+            assert!(velors_replace_blob_cells_in(
                 (8, 64, 8), 2, 2, &mut rng,
                 min_y, max_y, counted()).is_empty(),
                 "{min_y}..={max_y}");
@@ -14742,7 +14742,7 @@ mod tests {
         assert!(!ore_blob_cells(
             17, (i32::MAX - 4096, 40, 8), &mut rng)
             .is_empty());
-        assert_eq!(horizon_replace_blob_cells_in(
+        assert_eq!(velors_replace_blob_cells_in(
             (i32::MAX - 4096, 64, 8), 0, 0, &mut rng,
             0, 255, |_, _, _| true),
             vec![(i32::MAX - 4096, 64, 8)]);
@@ -14757,17 +14757,17 @@ mod tests {
     fn bh_preset_audit_placement_origin_edge() {
         // The owed placement guard: both entries
         // reject an origin within 4096 of an i32
-        // extreme as InvalidOrigin (not Horizon's
+        // extreme as InvalidOrigin (not Velors's
         // WorkLimit), before any RNG draw — an
         // in_square chain at the edge overflowed
-        // Horizon's unchecked `origin + 15`.
+        // Velors's unchecked `origin + 15`.
         let mods = [PlacementModifier::InSquare];
         let mut rng = LegacyRandom::new(5);
         for origin in [(i32::MAX, 64, 8),
                        (8, i32::MIN, 8),
                        (8, 64, i32::MAX - 4095),
                        (i32::MIN + 4095, 64, 8)] {
-            match horizon_placement_positions(
+            match velors_placement_positions(
                 &mods, origin, &mut rng) {
                 Err(PlacementPositionsError::
                     InvalidOrigin(rejected)) => {
@@ -14777,7 +14777,7 @@ mod tests {
                     "{origin:?}: {other:?}"),
             }
             let mut context = bedrock_carver_context();
-            match horizon_placement_positions_in(
+            match velors_placement_positions_in(
                 &mods, &mut context, origin, &mut rng) {
                 Err(PlacementPositionsError::
                     InvalidOrigin(rejected)) => {
@@ -14791,7 +14791,7 @@ mod tests {
         let mut expect = LegacyRandom::new(5);
         assert_eq!(rng.next_long(), expect.next_long());
         // Display names the origin, not a work limit.
-        let err = horizon_placement_positions(
+        let err = velors_placement_positions(
             &mods, (i32::MAX, 64, 8),
             &mut LegacyRandom::new(5)).unwrap_err();
         let text = err.to_string();
@@ -14802,7 +14802,7 @@ mod tests {
         // both entries, inside the origin square.
         for origin in [(i32::MAX - 4096, 64, 8),
                        (i32::MIN + 4096, 64, 8)] {
-            let pos = horizon_placement_positions(
+            let pos = velors_placement_positions(
                 &mods, origin,
                 &mut LegacyRandom::new(5))
                 .expect("margin-boundary origin places");
@@ -14813,23 +14813,23 @@ mod tests {
                     && (8..24).contains(&pos[0].2),
                     "{origin:?}: {pos:?}");
             let mut context = bedrock_carver_context();
-            let pos_in = horizon_placement_positions_in(
+            let pos_in = velors_placement_positions_in(
                 &mods, &mut context, origin,
                 &mut LegacyRandom::new(5))
                 .expect("_in margin-boundary places");
             assert_eq!(pos_in, pos, "{origin:?}");
         }
-        // Horizon's own failures stay Horizon's:
+        // Velors's own failures stay Velors's:
         // a world-query modifier on the pure
-        // context is the wrapped Horizon variant,
+        // context is the wrapped Velors variant,
         // never InvalidOrigin.
         let heightmap = [PlacementModifier::Heightmap(
-            horizon_world::heightmap::HeightmapType::
+            velors_world::heightmap::HeightmapType::
                 OceanFloor)];
-        match horizon_placement_positions(
+        match velors_placement_positions(
             &heightmap, (0, 0, 0),
             &mut LegacyRandom::new(5)) {
-            Err(PlacementPositionsError::Horizon(_)) => {}
+            Err(PlacementPositionsError::Velors(_)) => {}
             other => panic!("heightmap: {other:?}"),
         }
     }
@@ -14839,7 +14839,7 @@ mod tests {
         // G1 second-owner: datapack placed JSON reaches
         // bamboo through feature_graph; a fixed_placement
         // at an i32 extreme must hit the same placement
-        // guard as horizon_placement_positions, before
+        // guard as velors_placement_positions, before
         // any RNG draw — top-level and nested alike.
         let ground = |_x: i32, y: i32, _z: i32| {
             (y == 63).then_some("minecraft:grass_block")
@@ -14856,7 +14856,7 @@ mod tests {
         // Residual, exact: nested placed features inside
         // private-field types (root-system tree,
         // vegetation-patch vegetation, coral feature)
-        // cannot be inspected here — horizon-world
+        // cannot be inspected here — velors-world
         // accessor owed, not a local scan.
         let g1 = [
             bamboo,
@@ -14883,7 +14883,7 @@ mod tests {
             r#"{{"feature":{{"type":"minecraft:random_selector","features":[{{"feature":{nested},"chance":0.5}}],"default":{plain}}},"placement":[]}}"#));
         for json in cases {
             let mut rng = LegacyRandom::new(5);
-            let err = horizon_placed_feature_cells(
+            let err = velors_placed_feature_cells(
                 &json, (8, 64, 8), &mut rng, ground)
                 .expect_err("extreme fixed placement rejected");
             assert!(err.contains("placement modifier"),
@@ -14964,57 +14964,57 @@ mod tests {
             };
             let mut rng = LegacyRandom::new(5);
             let err = match entry {
-                0 => horizon_configured_feature_cells_in(
+                0 => velors_configured_feature_cells_in(
                     &json, (8, 64, 8), &mut rng, &block,
                     Some(&height), MIN_Y, MIN_Y + 383,
                     SEA_LEVEL, 0)
                     .expect_err("configured block_blob"),
-                1 => horizon_placed_feature_cells_in(
+                1 => velors_placed_feature_cells_in(
                     &json, (8, 64, 8), &mut rng, &block,
                     Some(&height), MIN_Y, MIN_Y + 383,
                     SEA_LEVEL, 0)
                     .expect_err("placed block_blob"),
                 2 =>
-                    horizon_configured_feature_cells_in_pile_owner(
+                    velors_configured_feature_cells_in_pile_owner(
                         &json, (8, 64, 8), &mut rng,
                         &block, Some(&height), MIN_Y,
                         MIN_Y + 383, SEA_LEVEL, 0)
                         .expect_err("pile-owner block_blob"),
-                3 => horizon_configured_feature_cells_with(
+                3 => velors_configured_feature_cells_with(
                     &json, (8, 64, 8), &mut rng,
                     &block, Some(&height))
                     .expect_err(
                         "configured_with block_blob"),
                 4 =>
-                    horizon_configured_feature_cells_in_with_effects(
+                    velors_configured_feature_cells_in_with_effects(
                         &json, (8, 64, 8), &mut rng,
                         &block, Some(&height), MIN_Y,
                         MIN_Y + 383, SEA_LEVEL, 0)
                         .err().expect(
                             "configured effects blob"),
                 5 =>
-                    horizon_placed_feature_cells_in_with_effects(
+                    velors_placed_feature_cells_in_with_effects(
                         &json, (8, 64, 8), &mut rng,
                         &block, Some(&height), MIN_Y,
                         MIN_Y + 383, SEA_LEVEL, 0)
                         .err().expect(
                             "placed effects blob"),
-                6 => horizon_configured_feature_cells(
+                6 => velors_configured_feature_cells(
                     &json, (8, 64, 8), &mut rng, block)
                     .expect_err(
                         "plain configured block_blob"),
-                7 => horizon_placed_feature_cells(
+                7 => velors_placed_feature_cells(
                     &json, (8, 64, 8), &mut rng, block)
                     .expect_err(
                         "plain placed block_blob"),
                 8 =>
-                    horizon_configured_feature_cells_with_effects(
+                    velors_configured_feature_cells_with_effects(
                         &json, (8, 64, 8), &mut rng,
                         block)
                         .err().expect(
                             "plain configured effects"),
                 9 =>
-                    horizon_placed_feature_cells_with_effects(
+                    velors_placed_feature_cells_with_effects(
                         &json, (8, 64, 8), &mut rng,
                         block)
                         .err().expect(
@@ -15049,7 +15049,7 @@ mod tests {
         // block_pile (vanilla pile_snow snow_layer /
         // pile_melon melon / pile_hay hay_block, and
         // state-blind any other block, since the
-        // provider state is private in horizon-world)
+        // provider state is private in velors-world)
         // must not stamp through the generic
         // feature_graph arm beside live48::block_pile
         // -- configured, placed and nested alike,
@@ -15081,11 +15081,11 @@ mod tests {
         ] {
             let mut rng = LegacyRandom::new(5);
             let err = if configured {
-                horizon_configured_feature_cells(
+                velors_configured_feature_cells(
                     &json, (8, 64, 8), &mut rng, ground)
                     .expect_err("configured block_pile")
             } else {
-                horizon_placed_feature_cells(
+                velors_placed_feature_cells(
                     &json, (8, 64, 8), &mut rng, ground)
                     .expect_err("placed block_pile")
             };
@@ -15105,7 +15105,7 @@ mod tests {
             let mut expect = LegacyRandom::new(5);
             assert_eq!(rng.next_long(), expect.next_long());
         }
-        // Owner entry still runs Horizon's BlockPile
+        // Owner entry still runs Velors's BlockPile
         // arm for the three vanilla pile states
         // (live48's body), and only that arm is
         // lifted: a block_blob through it is still
@@ -15115,7 +15115,7 @@ mod tests {
             let mut any_cells = false;
             for seed in 0..32i64 {
                 let out =
-                    horizon_configured_feature_cells_in_pile_owner(
+                    velors_configured_feature_cells_in_pile_owner(
                         &json, (8, 64, 8),
                         &mut LegacyRandom::new(seed),
                         &ground, None,
@@ -15128,7 +15128,7 @@ mod tests {
         let blob = r#"{"type":"minecraft:block_blob","state":{"id":"minecraft:stone"},"can_place_on":{"type":"minecraft:matching_blocks","blocks":"minecraft:stone"}}"#;
         let mut rng = LegacyRandom::new(5);
         let err =
-            horizon_configured_feature_cells_in_pile_owner(
+            velors_configured_feature_cells_in_pile_owner(
                 blob, (8, 64, 8), &mut rng, &ground, None,
                 MIN_Y, MIN_Y + 383, SEA_LEVEL, 0)
             .expect_err("owner entry keeps blob rejection");
@@ -15145,7 +15145,7 @@ mod tests {
             pile("melon"));
         let mut rng = LegacyRandom::new(5);
         let err =
-            horizon_configured_feature_cells_in_pile_owner(
+            velors_configured_feature_cells_in_pile_owner(
                 &nested_owner, (8, 64, 8), &mut rng,
                 &ground, None,
                 MIN_Y, MIN_Y + 383, SEA_LEVEL, 0)
@@ -15158,7 +15158,7 @@ mod tests {
     #[test]
     fn bh_preset_audit_placement_modifier_extremes() {
         // Modifier-borne extremes: direct
-        // construction bypasses Horizon decode
+        // construction bypasses Velors decode
         // bounds and decoded Fixed positions
         // are unbounded, so both entries must
         // reject the whole tree atomically as
@@ -15166,7 +15166,7 @@ mod tests {
         // before any RNG draw or context
         // query — even when a drawing modifier
         // precedes the extreme one.
-        use horizon_world::worldgen::{
+        use velors_world::worldgen::{
             anchor::VerticalAnchor,
             block_predicate::BlockPredicate,
             height_provider::HeightProvider,
@@ -15179,7 +15179,7 @@ mod tests {
                 IntProvider::Constant(0),
             ])
         };
-        let decoded_fixed = horizon_placement_modifier(
+        let decoded_fixed = velors_placement_modifier(
             r#"{"type":"minecraft:fixed_placement","positions":[[2147483647,64,8]]}"#)
             .expect("decoded fixed position");
         let cases: Vec<Vec<PlacementModifier>> = vec![
@@ -15252,7 +15252,7 @@ mod tests {
         ];
         let mut rng = LegacyRandom::new(5);
         for (index, mods) in cases.iter().enumerate() {
-            match horizon_placement_positions(
+            match velors_placement_positions(
                 mods, (0, 64, 0), &mut rng) {
                 Err(PlacementPositionsError::
                     InvalidModifier(_)) => {}
@@ -15260,7 +15260,7 @@ mod tests {
                     "case {index}: {other:?}"),
             }
             let mut context = bedrock_carver_context();
-            match horizon_placement_positions_in(
+            match velors_placement_positions_in(
                 mods, &mut context, (0, 64, 0),
                 &mut rng) {
                 Err(PlacementPositionsError::
@@ -15274,7 +15274,7 @@ mod tests {
         assert_eq!(rng.next_long(), expect.next_long());
         // Display names the modifier bound,
         // not a work limit.
-        let err = horizon_placement_positions(
+        let err = velors_placement_positions(
             &[offset(i32::MAX)], (0, 64, 0),
             &mut LegacyRandom::new(5)).unwrap_err();
         let text = err.to_string();
@@ -15288,11 +15288,11 @@ mod tests {
         struct CountingContext {
             queries: std::cell::Cell<usize>,
         }
-        impl horizon_world::worldgen::placement::
+        impl velors_world::worldgen::placement::
             PlacementContext for CountingContext
         {
             fn generation(&self)
-                -> horizon_world::worldgen::anchor::
+                -> velors_world::worldgen::anchor::
                     WorldGenerationContext
             {
                 self.queries
@@ -15300,7 +15300,7 @@ mod tests {
                 bedrock_carver_context()
             }
             fn min_y(&mut self) -> Result<i32,
-                horizon_world::worldgen::placement::
+                velors_world::worldgen::placement::
                     PlacementQueryError>
             {
                 self.queries
@@ -15308,15 +15308,15 @@ mod tests {
                 Ok(MIN_Y)
             }
             fn height(&mut self,
-                _kind: horizon_world::heightmap::
+                _kind: velors_world::heightmap::
                     HeightmapType,
                 _x: i32, _z: i32) -> Result<i32,
-                horizon_world::worldgen::placement::
+                velors_world::worldgen::placement::
                     PlacementQueryError>
             {
                 self.queries
                     .set(self.queries.get() + 1);
-                Err(horizon_world::worldgen::
+                Err(velors_world::worldgen::
                     placement::PlacementQueryError::
                     Unavailable)
             }
@@ -15325,9 +15325,9 @@ mod tests {
             queries: std::cell::Cell::new(0),
         };
         let mut rng = LegacyRandom::new(5);
-        match horizon_placement_positions_in(
+        match velors_placement_positions_in(
             &[PlacementModifier::Heightmap(
-                horizon_world::heightmap::
+                velors_world::heightmap::
                     HeightmapType::OceanFloor),
               offset(i32::MAX)],
             &mut context, (0, 64, 0), &mut rng) {
@@ -15366,13 +15366,13 @@ mod tests {
             (vec![offset(16); 255], (0, 64, 0),
              vec![(4080, 64, 0)]),
         ] {
-            let pos = horizon_placement_positions(
+            let pos = velors_placement_positions(
                 &mods, origin,
                 &mut LegacyRandom::new(5))
                 .expect("boundary-valid places");
             assert_eq!(&pos, &want, "{mods:?}");
             let mut context = bedrock_carver_context();
-            let pos_in = horizon_placement_positions_in(
+            let pos_in = velors_placement_positions_in(
                 &mods, &mut context, origin,
                 &mut LegacyRandom::new(5))
                 .expect("_in boundary-valid places");
@@ -15382,12 +15382,12 @@ mod tests {
         // 4096, cuboid 16 (17^3 cells), scan
         // 32 steps onto a true target, rarity
         // i32::MAX and random chance 1.
-        assert_eq!(horizon_placement_positions(
+        assert_eq!(velors_placement_positions(
             &[placement_count(4096)], (0, 64, 0),
             &mut LegacyRandom::new(5))
             .expect("count bound places").len(),
             4096);
-        assert_eq!(horizon_placement_positions(
+        assert_eq!(velors_placement_positions(
             &[PlacementModifier::Cuboid {
                 xz_size: IntProvider::Constant(16),
                 y_size: IntProvider::Constant(16),
@@ -15397,7 +15397,7 @@ mod tests {
             &mut LegacyRandom::new(5))
             .expect("cuboid bound places").len(),
             4913);
-        assert_eq!(horizon_placement_positions(
+        assert_eq!(velors_placement_positions(
             &[PlacementModifier::EnvironmentScan {
                 upwards: true,
                 target: BlockPredicate::True,
@@ -15407,38 +15407,38 @@ mod tests {
             &mut LegacyRandom::new(5))
             .expect("scan bound places"),
             vec![(0, 64, 0)]);
-        assert!(horizon_placement_positions(
+        assert!(velors_placement_positions(
             &[placement_rarity(i32::MAX)],
             (0, 64, 0), &mut LegacyRandom::new(5))
             .is_ok());
-        assert_eq!(horizon_placement_positions(
+        assert_eq!(velors_placement_positions(
             &[placement_random_chance(1.0)],
             (0, 64, 0), &mut LegacyRandom::new(5))
             .expect("chance bound places"),
             vec![(0, 64, 0)]);
-        // Horizon's own failures stay wrapped
+        // Velors's own failures stay wrapped
         // unchanged: heightmap on the pure
         // context, and SurfaceRelative's
         // decoded i32::MIN/MAX sentinel bounds
         // are not rejected as modifiers (the
-        // failure is Horizon's world query).
+        // failure is Velors's world query).
         for mods in [
             vec![PlacementModifier::Heightmap(
-                horizon_world::heightmap::
+                velors_world::heightmap::
                     HeightmapType::OceanFloor)],
             vec![PlacementModifier::SurfaceRelative {
-                heightmap: horizon_world::heightmap::
+                heightmap: velors_world::heightmap::
                     HeightmapType::OceanFloor,
                 min: i32::MIN,
                 max: i32::MAX,
             }],
         ] {
-            match horizon_placement_positions(
+            match velors_placement_positions(
                 &mods, (0, 64, 0),
                 &mut LegacyRandom::new(5)) {
                 Err(PlacementPositionsError::
-                    Horizon(_)) => {}
-                other => panic!("horizon: {other:?}"),
+                    Velors(_)) => {}
+                other => panic!("velors: {other:?}"),
             }
         }
     }
@@ -15475,7 +15475,7 @@ mod tests {
             // Door lower on floor + upper on lower pass;
             // floating door, trapdoor, bell, end rod,
             // chain, scaffolding and banner fail, mounted
-            // ones pass (incl. horizontal chain, temple
+            // ones pass (incl. velorstal chain, temple
             // tripwire between hooks, wall scaffolding).
             ((2, 63, 9), "oak_planks"),
             ((2, 64, 9), "oak_door"), ((2, 65, 9), "oak_door"),
@@ -15964,7 +15964,7 @@ mod tests {
         assert!(!veg_tags().is_empty());
         for key in veg_tags().keys() {
             assert_eq!(
-                horizon_items::recipe_sources::
+                velors_items::recipe_sources::
                     qualified(key),
                 *key, "{key}");
         }
@@ -16017,19 +16017,19 @@ mod tests {
         let block = |_: i32, y: i32, _: i32| {
             (y == 63).then_some("oak_leaves")
         };
-        let mut world = HorizonVegWorld {
+        let mut world = VelorsVegWorld {
             palette: palette.clone(), block: &block,
             height: None, overlay: HashMap::new(),
             writes: Vec::new(),
-            effects: HorizonFeatureSideEffects::default(),
+            effects: VelorsFeatureSideEffects::default(),
             min_y: MIN_Y, max_y: MIN_Y + 383,
             sea_level: SEA_LEVEL, world_seed: 0,
             world_rng: 0, should_freeze: false,
         };
-        let matches_tag = |world: &mut HorizonVegWorld<'_>,
+        let matches_tag = |world: &mut VelorsVegWorld<'_>,
                            tag: &str| {
-            <HorizonVegWorld<'_> as
-                horizon_world::worldgen::placement::
+            <VelorsVegWorld<'_> as
+                velors_world::worldgen::placement::
                     PlacementContext>::block_matches_tag(
                         world, [0, 63, 0], tag).unwrap()
         };
@@ -16071,11 +16071,11 @@ mod tests {
                    palette.defaults["snow_layer"]);
         let block = |_: i32, _: i32, _: i32|
             -> Option<&'static str> { None };
-        let mut world = HorizonVegWorld {
+        let mut world = VelorsVegWorld {
             palette: palette.clone(), block: &block,
             height: None, overlay: HashMap::new(),
             writes: Vec::new(),
-            effects: HorizonFeatureSideEffects::default(),
+            effects: VelorsFeatureSideEffects::default(),
             min_y: MIN_Y, max_y: MIN_Y + 383,
             sea_level: SEA_LEVEL, world_seed: 0,
             world_rng: 0, should_freeze: false,
@@ -16093,7 +16093,7 @@ mod tests {
         // layers=8 is sturdy support / a heightmap hit;
         // layers=7 and a malformed external name fail
         // closed in both `survives` and `height`.
-        use horizon_world::heightmap::HeightmapType as H;
+        use velors_world::heightmap::HeightmapType as H;
         let palette = veg_palette();
         let snow = |layers: &str| {
             palette.states.iter().position(|(name, props)| {
@@ -16105,14 +16105,14 @@ mod tests {
             let block = |_: i32, y: i32, _: i32| {
                 (y == 62).then_some("stone")
             };
-            let mut world = HorizonVegWorld {
+            let mut world = VelorsVegWorld {
                 palette: palette.clone(), block: &block,
                 height: None,
                 overlay: HashMap::from([((0, 63, 0),
                                          snow(layers))]),
                 writes: Vec::new(),
                 effects:
-                    HorizonFeatureSideEffects::default(),
+                    VelorsFeatureSideEffects::default(),
                 min_y: MIN_Y, max_y: MIN_Y + 383,
                 sea_level: SEA_LEVEL, world_seed: 0,
                 world_rng: 0, should_freeze: false,
@@ -16124,8 +16124,8 @@ mod tests {
                 sturdy, "survives layers={layers}");
             for kind in [H::OceanFloor, H::MotionBlocking,
                          H::MotionBlockingNoLeaves] {
-                let height = <HorizonVegWorld<'_> as
-                    horizon_world::worldgen::placement::
+                let height = <VelorsVegWorld<'_> as
+                    velors_world::worldgen::placement::
                         PlacementContext>::height(
                             &mut world, kind, 0, 0).unwrap();
                 assert_eq!(height, if sturdy { 64 } else { 63 },
@@ -16159,7 +16159,7 @@ mod tests {
         // InvalidModifier before any draw,
         // nested forms included; relative
         // anchors and min == max stay valid.
-        use horizon_world::worldgen::{
+        use velors_world::worldgen::{
             anchor::VerticalAnchor,
             block_predicate::BlockPredicate,
             height_provider::HeightProvider,
@@ -16248,7 +16248,7 @@ mod tests {
         ];
         let mut rng = LegacyRandom::new(5);
         for (index, mods) in cases.iter().enumerate() {
-            match horizon_placement_positions(
+            match velors_placement_positions(
                 mods, (0, 64, 0), &mut rng) {
                 Err(PlacementPositionsError::
                     InvalidModifier(_)) => {}
@@ -16256,7 +16256,7 @@ mod tests {
                     "case {index}: {other:?}"),
             }
             let mut context = bedrock_carver_context();
-            match horizon_placement_positions_in(
+            match velors_placement_positions_in(
                 mods, &mut context, (0, 64, 0),
                 &mut rng) {
                 Err(PlacementPositionsError::
@@ -16271,12 +16271,12 @@ mod tests {
         // Boundary-valid forms still place:
         // deviation 0 pins the count, and
         // min == max pins the height.
-        assert_eq!(horizon_placement_positions(
+        assert_eq!(velors_placement_positions(
             &[normal(2.0, 0.0)], (0, 64, 0),
             &mut LegacyRandom::new(5))
             .expect("zero deviation places"),
             vec![(0, 64, 0), (0, 64, 0)]);
-        assert_eq!(horizon_placement_positions(
+        assert_eq!(velors_placement_positions(
             &[placement_height_uniform(64, 64)],
             (0, 64, 0), &mut LegacyRandom::new(5))
             .expect("equal anchors place"),
@@ -16286,7 +16286,7 @@ mod tests {
         // here: above-bottom 10 resolves
         // below absolute 0 in the Bedrock
         // context and places in range.
-        let pos = horizon_placement_positions(
+        let pos = velors_placement_positions(
             &[PlacementModifier::HeightRange(
                 HeightProvider::Uniform {
                     min: VerticalAnchor::AboveBottom(10),

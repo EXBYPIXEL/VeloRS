@@ -153,7 +153,7 @@ Honest status at this snapshot:
   live behaviour, vanilla parity, or phone verification.
   Wired into the graph is not the same as live: most
   gameplay calls in `src/entities.rs` / `src/villager.rs`
-  remain behind `#[cfg(bedrock_horizon_gameplay)]`, which no
+  remain behind `#[cfg(velors_gameplay)]`, which no
   default build sets, so the Bedrock fallback adapters still run
   there; un-gated direct calls exist for items/command/mod_api and
   the pure boat/minecart rules. The Bedrock server gameplay files
@@ -433,7 +433,7 @@ velors/
 │   ├── player.rs      # player state, movement validation
 │   ├── server.rs      # sessions, tick loop, console
 │   ├── plugins.rs     # plugin API: EventBus, scheduler, transports
-│   ├── horizon_adapter.rs # glue to the wired vendored crates (see PROVENANCE.md)
+│   ├── velors_adapter.rs # glue to the wired vendored crates (see PROVENANCE.md)
 │   ├── lib.rs         # Android JNI bridge
 │   └── main.rs        # desktop entrypoint
 ├── crates/            # vendored upstream crates + adaptation shims (PROVENANCE.md tiers)

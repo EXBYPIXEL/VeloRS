@@ -1,0 +1,1819 @@
+//! New-version blockstate -> older-client (1.21.50) registry diff
+//! and substitute/update mapping (multi-version lane R20).
+//!
+//! Decision this serves (EXBY, 2026-12-17): velors is native on the
+//! new version, but lower protocols (1.21 to latest, e.g. 1.21.50)
+//! must also join on the main port; blocks/states the old client
+//! does not know get a substitute or an updated (translated) state
+//! instead of being sent verbatim, and translation runs only for a
+//! joining old client.
+//!
+//! What this module adds, and what it deliberately does not
+//! duplicate: `velors_core::block_mapping` owns the generic
+//! downgrade table (rules, protocol ranges, provenance, resolution
+//! order) and `velors_core::mv_block_substitutes` owns the
+//! id-level view of the old registry (which block ids 1.21.50
+//! knows). Neither knows the old client's *states*: the core seed
+//! exact-state table is empty because the exact states live in
+//! `data/block_registry.txt`, whose state columns only the root
+//! crate parsed. This module is that missing state-level half: it
+//! strictly parses the same real registry file (single owner of
+//! the data; no second copy of its rows), derives every exact
+//! state a 1.21.50 client knows, diffs native states against it,
+//! audits proposed downgrade rows so a fabricated target state
+//! cannot ship, and resolves through the core table with the real
+//! exact-state set filling the core table's exact-state step
+//! (which its `&'static` row API cannot be fed from parsed data).
+//! The item twin is [`crate::mv_item_mapping`].
+//!
+//! Real data only, nothing fabricated:
+//! * [`SEED_BLOCK_RULES`] is the core seed table, still EMPTY: the
+//!   tree holds no new-version -> 1.21.50 downgrade decisions to
+//!   copy, and inventing "nearest-looking block" rows would
+//!   fabricate registry data. Rows arrive later from a generated
+//!   registry diff ([`OldBlockRegistry::diff_native_states`] is
+//!   the worklist generator) or a manual decision, each carrying
+//!   [`Provenance`]; [`audit_rules`] refuses synthetic/missing
+//!   provenance, targets that are not exact old-client states, and
+//!   rules that would rewrite states the old client already has.
+//!   Test rows use [`Origin::SyntheticTest`] or an explicitly
+//!   labelled test-fixture provenance and never ship.
+//! * Newer blocks really are absent from the 1.21.50 registry
+//!   (e.g. `copper_chest`, `dried_ghast`, `shelf`); they classify
+//!   as [`StateClassification::AbsentNeedsSubstitute`] and stay a
+//!   loud refusal until a provenanced row covers them -- no target
+//!   is guessed here. A known block in an unknown state (new
+//!   property, new value, missing property) classifies as
+//!   [`StateClassification::KnownBlockUnknownState`] with the
+//!   exact prop-level diff, which is the input a `StateUpdate`
+//!   row is authored from, not a translation this module invents.
+//! * Protocol numbers are not duplicated here; callers pass
+//!   native/client [`ClientProtocol`] values (owned by
+//!   `src/config.rs`) and rules carry their [`ProtocolRange`].
+//!
+//! Prep only, not live: nothing calls this yet, it sends nothing
+//! on the wire, and it must not be described as multi-version
+//! support until a production chunk/block-update path resolves
+//! through it (one integrator, shared-caller lock), any duplicate
+//! logic there is deleted in that change, and EXBY's phone test
+//! on the old client passes. Resolution is one-way and lossy for
+//! rule/fallback steps; a mapped state must never be written back
+//! into the native world.
+
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::fmt;
+use std::sync::OnceLock;
+
+use velors_core::block_mapping::{
+    BlockMappingTable, BlockState, ClientProtocol, FallbackPolicy, MappingError, MappingKind,
+    MatchMode, Origin, PropValue, Provenance, RawBlockState, RawRule, Resolution, ResolutionKind,
+};
+use velors_core::identifier::Identifier;
+
+/// Seed downgrade rules, owned by `velors_core::block_mapping`.
+/// EMPTY, on purpose (see module docs): fill from a generated
+/// registry diff / manual decisions, each row carrying its
+/// [`Provenance`] and passing [`audit_rules`].
+pub const SEED_BLOCK_RULES: &[RawRule] = velors_core::block_mapping::SEED_RULES;
+
+/// The real 1.21.50 block registry, shared with `src/registry.rs`
+/// (`BLOCK_REGISTRY_TXT`) and with the id-level view in
+/// `velors_core::mv_block_substitutes`; this module reads its
+/// state-key/state columns, which neither of those exposes. The
+/// hardness (`H|`) and stack-size (`S|`) header rows and the
+/// drop/tool columns stay owned by the root registry and are
+/// shape-validated here, not stored.
+const OLD_REGISTRY_TXT: &str = include_str!("../../../data/block_registry.txt");
+
+/// Provenance reference for anything derived from the table above.
+pub const OLD_BLOCK_REGISTRY_REFERENCE: &str =
+    velors_core::mv_block_substitutes::OLD_REGISTRY_REFERENCE;
+
+/// Provenance for rows generated by diffing against the registry
+/// above (see [`OldBlockRegistry::diff_native_states`]).
+pub const OLD_BLOCK_REGISTRY_PROVENANCE: Provenance =
+    Provenance::new(Origin::InTreeTable, OLD_BLOCK_REGISTRY_REFERENCE);
+
+/// One old-client block: its state keys in registry order, every
+/// exact state the old client knows (registry order), and which
+/// of them is the registry default. The two lookup indexes are
+/// derived from `states` at parse time (never a second data
+/// copy): state indices sorted by state, so an exact-state
+/// lookup is a binary search instead of a scan over up to 384
+/// states (the hanging signs), and the value domain of each
+/// state key (aligned with `state_keys`), so a prop-level diff
+/// does not rescan every state per prop.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OldBlock {
+    state_keys: Vec<Box<str>>,
+    states: Vec<BlockState>,
+    default_index: usize,
+    sorted_state_indices: Vec<usize>,
+    prop_domains: Vec<BTreeSet<PropValue>>,
+}
+
+impl OldBlock {
+    #[must_use]
+    pub fn state_keys(&self) -> &[Box<str>] {
+        &self.state_keys
+    }
+
+    #[must_use]
+    pub fn states(&self) -> &[BlockState] {
+        &self.states
+    }
+
+    #[must_use]
+    pub fn default_state(&self) -> &BlockState {
+        &self.states[self.default_index]
+    }
+
+    fn knows_exact(&self, state: &BlockState) -> bool {
+        self.sorted_state_indices
+            .binary_search_by(|&index| self.states[index].cmp(state))
+            .is_ok()
+    }
+}
+
+/// The parsed old-client (1.21.50) block registry: bare block id
+/// -> [`OldBlock`], plus the state-key count from the `K|` header.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OldBlockRegistry {
+    blocks: BTreeMap<Box<str>, OldBlock>,
+    state_key_count: usize,
+    state_count: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BlockRegistryDiffError {
+    /// A registry line that does not match the real format
+    /// (1-based line number, static reason). Strict on purpose:
+    /// silently skipping a row would shrink the known-old set and
+    /// misclassify real states as needing substitutes.
+    MalformedRegistryLine(usize, &'static str),
+    DuplicateBlock(Box<str>),
+    DuplicateStateKey(Box<str>),
+    /// Proposed rows failed [`audit_rules`] (problem count; audit
+    /// again for detail).
+    SeedAuditFailed(usize),
+    /// The core table builder refused the rows.
+    Mapping(MappingError),
+}
+
+impl fmt::Display for BlockRegistryDiffError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::MalformedRegistryLine(line, reason) => {
+                write!(f, "malformed block registry line {line}: {reason}")
+            }
+            Self::DuplicateBlock(id) => write!(f, "duplicate block in registry: {id}"),
+            Self::DuplicateStateKey(key) => {
+                write!(f, "duplicate state key in registry: {key}")
+            }
+            Self::SeedAuditFailed(count) => {
+                write!(f, "seed rows failed real-registry audit ({count} problems)")
+            }
+            Self::Mapping(error) => write!(f, "block mapping table refused rows: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for BlockRegistryDiffError {}
+
+impl From<MappingError> for BlockRegistryDiffError {
+    fn from(error: MappingError) -> Self {
+        Self::Mapping(error)
+    }
+}
+
+/// One state key from the `K|` header: name, value shape, and for
+/// string keys the value table state tuples index into.
+struct StateKey {
+    name: Box<str>,
+    kind: u8,
+    string_values: Vec<Box<str>>,
+}
+
+fn malformed(line: usize, reason: &'static str) -> BlockRegistryDiffError {
+    BlockRegistryDiffError::MalformedRegistryLine(line, reason)
+}
+
+/// Bare registry ids are lowercase path segments (`acacia_log`);
+/// anything else means the wrong file was fed.
+fn valid_bare_id(id: &str) -> bool {
+    !id.is_empty()
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
+/// Parse `data/block_registry.txt`-shaped text strictly. Format,
+/// as the root registry reads it: one `K|` header
+/// (`name~b|i|s[~value,value,...]` per key, `;`-separated), `H|`/
+/// `S|` headers (shape-checked, not stored), then one row per
+/// block: `id|hardness_idx|tool|level|solid|default_idx|drops|
+/// state_key_indices|state_tuples`, where each `;`-separated
+/// tuple holds one comma-separated value per state key (bool
+/// `0`/`1`, int, or index into the key's string table) and a
+/// keyless block has an empty tuple field meaning its one bare
+/// state. Unlike the root loader, nothing malformed is skipped:
+/// a truncated or wrong file refuses instead of quietly
+/// shrinking the known-old set.
+pub fn parse_old_block_registry(
+    text: &str,
+) -> Result<OldBlockRegistry, BlockRegistryDiffError> {
+    let mut keys: Vec<StateKey> = Vec::new();
+    let mut seen_keys: BTreeSet<Box<str>> = BTreeSet::new();
+    let mut blocks: BTreeMap<Box<str>, OldBlock> = BTreeMap::new();
+    let mut state_count = 0usize;
+    // Entry count of the `H|` hardness table, once seen. The
+    // values stay owned by the root registry, but every block
+    // row's hardness index must land inside this table: the root
+    // loader silently defaults an out-of-range index to 0.0, so
+    // accepting one here would let a wrong/truncated file pass
+    // as the real registry.
+    let mut hardness_count: Option<usize> = None;
+    // Whether the `S|` stack-size row has been seen. The real
+    // file carries exactly one (after the block rows); a second
+    // one would silently merge/overwrite in the root loader,
+    // and a missing one means the file was truncated before its
+    // last row, so absence is refused at the end too.
+    let mut stack_header_seen = false;
+    let mut last_line_no = 0usize;
+
+    for (index, line) in text.lines().enumerate() {
+        let line_no = index + 1;
+        last_line_no = line_no;
+        if line.is_empty() {
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("K|") {
+            if !keys.is_empty() || !blocks.is_empty() {
+                return Err(malformed(line_no, "state-key header after data"));
+            }
+            for entry in rest.split(';') {
+                let parts: Vec<&str> = entry.split('~').collect();
+                if parts.len() < 2 || parts.len() > 3 || !valid_prop_key_name(parts[0]) {
+                    return Err(malformed(line_no, "bad state-key entry"));
+                }
+                let kind = match parts[1] {
+                    "b" => b'b',
+                    "i" => b'i',
+                    "s" => b's',
+                    _ => return Err(malformed(line_no, "unknown state-key type")),
+                };
+                let string_values: Vec<Box<str>> = match (kind, parts.get(2)) {
+                    (b's', Some(values)) => {
+                        let values: Vec<Box<str>> =
+                            values.split(',').map(Into::into).collect();
+                        if values.iter().any(|value| value.is_empty()) {
+                            return Err(malformed(line_no, "empty string state value"));
+                        }
+                        // The value table is the key's domain, indexed
+                        // by state tuples: a duplicate entry makes two
+                        // tuple indices alias the same state, and a
+                        // corrupt table whose duplicate index no tuple
+                        // happens to use would otherwise pass as the
+                        // real registry.
+                        let mut seen_values: BTreeSet<&str> = BTreeSet::new();
+                        if values
+                            .iter()
+                            .any(|value| !seen_values.insert(value))
+                        {
+                            return Err(malformed(
+                                line_no,
+                                "duplicate string state value",
+                            ));
+                        }
+                        values
+                    }
+                    (b's', None) => {
+                        return Err(malformed(line_no, "string key without values"));
+                    }
+                    (_, Some(_)) => {
+                        return Err(malformed(line_no, "non-string key with values"));
+                    }
+                    (_, None) => Vec::new(),
+                };
+                if !seen_keys.insert(parts[0].into()) {
+                    return Err(BlockRegistryDiffError::DuplicateStateKey(
+                        parts[0].into(),
+                    ));
+                }
+                keys.push(StateKey {
+                    name: parts[0].into(),
+                    kind,
+                    string_values,
+                });
+            }
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("H|") {
+            // Owned by the root registry; the header shape is
+            // checked (exactly one, before the block rows it
+            // indexes, finite float entries) so a wrong file
+            // cannot pass as this one.
+            if hardness_count.is_some() || !blocks.is_empty() {
+                return Err(malformed(line_no, "hardness header out of place"));
+            }
+            let mut count = 0usize;
+            for entry in rest.split(',') {
+                match entry.parse::<f64>() {
+                    Ok(value) if value.is_finite() => count += 1,
+                    _ => return Err(malformed(line_no, "bad hardness value")),
+                }
+            }
+            hardness_count = Some(count);
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("S|") {
+            // Owned by the root registry; the row shape is checked
+            // (exactly one row, `name:size` entries with a bare
+            // item name and a positive size) so a wrong file
+            // cannot pass as this one. The root loader silently
+            // drops entries it cannot parse and overwrites
+            // duplicate names, so accepting them here would let a
+            // truncated/corrupt row pass as the real registry.
+            if stack_header_seen {
+                return Err(malformed(line_no, "stack-size header out of place"));
+            }
+            stack_header_seen = true;
+            let mut seen_names: BTreeSet<&str> = BTreeSet::new();
+            for entry in rest.split(';') {
+                let Some((name, size)) = entry.rsplit_once(':') else {
+                    return Err(malformed(line_no, "bad stack-size entry"));
+                };
+                if !valid_bare_id(name) || !seen_names.insert(name) {
+                    return Err(malformed(line_no, "bad stack-size entry"));
+                }
+                match size.parse::<i32>() {
+                    Ok(value) if value > 0 => {}
+                    _ => return Err(malformed(line_no, "bad stack size")),
+                }
+            }
+            continue;
+        }
+        if keys.is_empty() {
+            return Err(malformed(line_no, "block row before state-key header"));
+        }
+        if hardness_count.is_none() {
+            return Err(malformed(line_no, "block row before hardness header"));
+        }
+        let fields: Vec<&str> = line.split('|').collect();
+        if fields.len() != 9 {
+            return Err(malformed(line_no, "block row must have 9 fields"));
+        }
+        let bare_id = fields[0];
+        if !valid_bare_id(bare_id) {
+            return Err(malformed(line_no, "bad block id"));
+        }
+        // Numeric columns owned by the root registry: validated so
+        // a shifted/wrong file refuses, not stored here. The
+        // hardness column is an index into the `H|` table, so a
+        // negative or out-of-range value is malformed, not a
+        // number to wave through.
+        let hardness_index: usize = fields[1]
+            .parse()
+            .map_err(|_| malformed(line_no, "bad hardness index"))?;
+        if hardness_count.is_some_and(|count| hardness_index >= count) {
+            return Err(malformed(line_no, "hardness index out of range"));
+        }
+        for field in &fields[2..5] {
+            if field.parse::<i64>().is_err() {
+                return Err(malformed(line_no, "non-numeric block column"));
+            }
+        }
+        if !matches!(fields[4], "0" | "1") {
+            return Err(malformed(line_no, "solid flag must be 0 or 1"));
+        }
+        let default_index: usize = fields[5]
+            .parse()
+            .map_err(|_| malformed(line_no, "bad default state index"))?;
+        if !fields[6].is_empty()
+            && !fields[6].split(',').all(valid_bare_id)
+        {
+            return Err(malformed(line_no, "bad drop id"));
+        }
+        let key_indices: Vec<usize> = if fields[7].is_empty() {
+            Vec::new()
+        } else {
+            fields[7]
+                .split(',')
+                .map(|part| {
+                    part.parse::<usize>()
+                        .map_err(|_| malformed(line_no, "bad state-key index"))
+                })
+                .collect::<Result<_, _>>()?
+        };
+        let mut seen_indices: BTreeSet<usize> = BTreeSet::new();
+        for &key_index in &key_indices {
+            if key_index >= keys.len() {
+                return Err(malformed(line_no, "state-key index out of range"));
+            }
+            if !seen_indices.insert(key_index) {
+                return Err(malformed(line_no, "duplicate state key on block"));
+            }
+        }
+        let id = Identifier::parse_namespaced(&format!("minecraft:{bare_id}"))
+            .ok_or_else(|| malformed(line_no, "bad block id"))?;
+        let tuples: Vec<&str> = if fields[8].is_empty() {
+            if !key_indices.is_empty() {
+                return Err(malformed(line_no, "keyed block without states"));
+            }
+            vec![""]
+        } else {
+            fields[8].split(';').collect()
+        };
+        let mut states: Vec<BlockState> = Vec::with_capacity(tuples.len());
+        for tuple in tuples {
+            let values: Vec<&str> = if tuple.is_empty() {
+                Vec::new()
+            } else {
+                tuple.split(',').collect()
+            };
+            if values.len() != key_indices.len() {
+                return Err(malformed(line_no, "state tuple arity mismatch"));
+            }
+            let mut props: Vec<(Box<str>, PropValue)> =
+                Vec::with_capacity(values.len());
+            for (&key_index, value) in key_indices.iter().zip(values.iter()) {
+                let key = &keys[key_index];
+                let prop_value = match key.kind {
+                    b'b' => match *value {
+                        "0" => PropValue::Bool(false),
+                        "1" => PropValue::Bool(true),
+                        _ => return Err(malformed(line_no, "bool state not 0/1")),
+                    },
+                    b'i' => PropValue::Int(
+                        value
+                            .parse()
+                            .map_err(|_| malformed(line_no, "bad int state value"))?,
+                    ),
+                    _ => {
+                        let value_index: usize = value.parse().map_err(|_| {
+                            malformed(line_no, "bad string state index")
+                        })?;
+                        let text = key.string_values.get(value_index).ok_or_else(|| {
+                            malformed(line_no, "string state index out of range")
+                        })?;
+                        PropValue::Str(text.clone())
+                    }
+                };
+                props.push((key.name.clone(), prop_value));
+            }
+            let state = BlockState::new(id.clone(), props)
+                .map_err(|_| malformed(line_no, "invalid state property"))?;
+            states.push(state);
+        }
+        let mut sorted_state_indices: Vec<usize> = (0..states.len()).collect();
+        sorted_state_indices
+            .sort_unstable_by(|&a, &b| states[a].cmp(&states[b]));
+        // Duplicate-state detection on the sorted index this
+        // block already builds for `knows_exact`: equal states
+        // are adjacent there, so the check is exact (no hash
+        // collision path) and costs one adjacent scan instead
+        // of a per-block `HashSet` allocation plus a SipHash of
+        // every state (1253 sets / 15162 hashes per registry
+        // parse). Checked before the default index, as the old
+        // in-loop check was, so error precedence is unchanged.
+        if sorted_state_indices
+            .windows(2)
+            .any(|pair| states[pair[0]] == states[pair[1]])
+        {
+            return Err(malformed(line_no, "duplicate state on block"));
+        }
+        if default_index >= states.len() {
+            return Err(malformed(line_no, "default state index out of range"));
+        }
+        state_count += states.len();
+        let state_keys: Vec<Box<str>> = key_indices
+            .iter()
+            .map(|&key_index| keys[key_index].name.clone())
+            .collect();
+        // Distinct values per key, cloned once per distinct value
+        // (the borrowed set does the deduplication).
+        let prop_domains: Vec<BTreeSet<PropValue>> = state_keys
+            .iter()
+            .map(|key| {
+                states
+                    .iter()
+                    .filter_map(|state| state.prop(key))
+                    .collect::<BTreeSet<_>>()
+                    .into_iter()
+                    .cloned()
+                    .collect()
+            })
+            .collect();
+        let block = OldBlock {
+            state_keys,
+            states,
+            default_index,
+            sorted_state_indices,
+            prop_domains,
+        };
+        if blocks.insert(bare_id.into(), block).is_some() {
+            return Err(BlockRegistryDiffError::DuplicateBlock(bare_id.into()));
+        }
+    }
+    if keys.is_empty() || blocks.is_empty() {
+        return Err(malformed(1, "registry has no keys or no blocks"));
+    }
+    if !stack_header_seen {
+        return Err(malformed(
+            last_line_no.max(1),
+            "missing stack-size header",
+        ));
+    }
+    Ok(OldBlockRegistry {
+        blocks,
+        state_key_count: keys.len(),
+        state_count,
+    })
+}
+
+/// State-key names are lowercase identifiers, optionally
+/// namespaced (`minecraft:cardinal_direction`), matching the core
+/// table's property-name rule.
+fn valid_prop_key_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.bytes().all(|b| {
+            b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b':')
+        })
+        && !name.starts_with(':')
+        && !name.ends_with(':')
+        && name.matches(':').count() <= 1
+}
+
+/// The real 1.21.50 registry, parsed once on first use (lazy, so
+/// a native-only session that never asks costs nothing). The
+/// parse result is cached either way; a malformed shipped file
+/// surfaces as the same error on every call instead of a panic.
+pub fn old_client_block_registry()
+-> Result<&'static OldBlockRegistry, BlockRegistryDiffError> {
+    static REGISTRY: OnceLock<Result<OldBlockRegistry, BlockRegistryDiffError>> =
+        OnceLock::new();
+    REGISTRY
+        .get_or_init(|| parse_old_block_registry(OLD_REGISTRY_TXT))
+        .as_ref()
+        .map_err(Clone::clone)
+}
+
+/// Where one native blockstate stands for a 1.21.50 client.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StateClassification {
+    /// The exact state is in the 1.21.50 registry: send as-is.
+    ExactKnown,
+    /// The block exists on 1.21.50 but this state does not: a
+    /// `StateUpdate` row (or a substitute) is owed. See
+    /// [`StateDiff`] for which props differ.
+    KnownBlockUnknownState,
+    /// A vanilla block the 1.21.50 registry lacks: a substitute
+    /// (or hide) row is owed before it can be sent to that client.
+    AbsentNeedsSubstitute,
+    /// Non-`minecraft:` namespace: known only via a pack this
+    /// module cannot see. Never auto-substituted.
+    ForeignNamespace,
+}
+
+/// The prop-level diff of one native state against the old
+/// registry. The three prop lists are empty unless the block is
+/// known but the state is not; together they are the exact input
+/// for authoring a `StateUpdate` row (drop/clamp/translate),
+/// whose target this module does not guess.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StateDiff {
+    pub state: BlockState,
+    pub classification: StateClassification,
+    /// Props the old block does not have at all (new-version
+    /// properties), sorted.
+    pub unknown_props: Vec<Box<str>>,
+    /// Props every old state carries that this state omits,
+    /// sorted. An old state always carries its full key set, so
+    /// an omission alone already makes the state unknown.
+    pub missing_props: Vec<Box<str>>,
+    /// Props whose value (shape included: `Int(1)` is not
+    /// `Bool(true)`) never occurs for that key in any old state
+    /// of the block, sorted.
+    pub values_not_in_old_domain: Vec<Box<str>>,
+}
+
+/// A native state list diffed against the old registry: the
+/// exact substitute/update worklist, deduplicated in first-seen
+/// order. Derived from real registry data; no target guessed.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RegistryDiff {
+    pub exact: Vec<BlockState>,
+    pub known_block_unknown_state: Vec<StateDiff>,
+    pub absent_needs_substitute: Vec<BlockState>,
+    pub foreign_namespace: Vec<BlockState>,
+}
+
+impl RegistryDiff {
+    /// Every native state is already sendable to the old client.
+    #[must_use]
+    pub fn is_fully_covered(&self) -> bool {
+        self.known_block_unknown_state.is_empty()
+            && self.absent_needs_substitute.is_empty()
+            && self.foreign_namespace.is_empty()
+    }
+
+    /// States still owed a provenanced downgrade row (foreign
+    /// states excluded: they are a pack question, not a row).
+    #[must_use]
+    pub fn owed_count(&self) -> usize {
+        self.known_block_unknown_state.len() + self.absent_needs_substitute.len()
+    }
+}
+
+/// Why a proposed downgrade row is not shippable against the real
+/// 1.21.50 registry. Reported, never repaired.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RuleProblem {
+    InvalidSourceState,
+    InvalidTargetState,
+    /// Source or target outside the `minecraft:` namespace.
+    ForeignNamespace,
+    MissingProvenance,
+    /// Synthetic test data must never ship.
+    SyntheticProvenance,
+    /// `min >= max_exclusive`.
+    InvalidProtocolRange,
+    /// Target is not an exact state of the old registry: the old
+    /// client could not render the substitute/update either.
+    /// This is the check that stops a fabricated target state
+    /// (right block, invented properties) from shipping.
+    TargetNotExactOldState,
+    /// `Exact` row whose source state the old client lacks:
+    /// there is nothing exact to keep.
+    ExactSourceUnknownToOldClient,
+    /// `StateUpdate` row for a block the old client lacks:
+    /// there is no old state to update to, a substitute is owed.
+    UpdateSourceUnknownToOldClient,
+    /// The source pattern matches states the old client already
+    /// has exactly (any-state rule on a known block, exact-state
+    /// rule on a known state, or a property subset some known
+    /// state satisfies): the rule would rewrite valid states,
+    /// since rules outrank the exact-state step in resolution.
+    SourceAlreadyKnown,
+}
+
+impl fmt::Display for RuleProblem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::InvalidSourceState => "source is not a valid blockstate",
+            Self::InvalidTargetState => "target is not a valid blockstate",
+            Self::ForeignNamespace => "source/target outside the minecraft: namespace",
+            Self::MissingProvenance => "row without provenance reference",
+            Self::SyntheticProvenance => "synthetic provenance must not ship",
+            Self::InvalidProtocolRange => "empty protocol range",
+            Self::TargetNotExactOldState => {
+                "target is not an exact state of the old registry"
+            }
+            Self::ExactSourceUnknownToOldClient => {
+                "exact row for a state the old client lacks"
+            }
+            Self::UpdateSourceUnknownToOldClient => {
+                "state-update row for a block the old client lacks"
+            }
+            Self::SourceAlreadyKnown => {
+                "source pattern matches states the old client already has"
+            }
+        })
+    }
+}
+
+/// Result of [`audit_rules`]: clean-row count plus every problem
+/// as `(row_index, problem)`, in row order.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RuleAudit {
+    pub valid_rows: usize,
+    pub problems: Vec<(usize, RuleProblem)>,
+}
+
+impl RuleAudit {
+    #[must_use]
+    pub fn is_clean(&self) -> bool {
+        self.problems.is_empty()
+    }
+}
+
+fn owned_raw_state(raw: RawBlockState) -> Option<BlockState> {
+    let id = Identifier::parse_namespaced(raw.id)?;
+    BlockState::new(
+        id,
+        raw.props
+            .iter()
+            .map(|(name, value)| ((*name).into(), PropValue::from(*value))),
+    )
+    .ok()
+}
+
+/// [`StateDiff`] without the owned state: the batch diff only
+/// needs the owned clone for unknown states, so exact/absent/
+/// foreign states are not cloned into a throwaway diff first.
+struct PropDiff {
+    classification: StateClassification,
+    unknown_props: Vec<Box<str>>,
+    missing_props: Vec<Box<str>>,
+    values_not_in_old_domain: Vec<Box<str>>,
+}
+
+impl PropDiff {
+    fn into_state_diff(self, state: &BlockState) -> StateDiff {
+        StateDiff {
+            state: state.clone(),
+            classification: self.classification,
+            unknown_props: self.unknown_props,
+            missing_props: self.missing_props,
+            values_not_in_old_domain: self.values_not_in_old_domain,
+        }
+    }
+}
+
+impl OldBlockRegistry {
+    #[must_use]
+    pub fn block_count(&self) -> usize {
+        self.blocks.len()
+    }
+
+    #[must_use]
+    pub fn state_count(&self) -> usize {
+        self.state_count
+    }
+
+    #[must_use]
+    pub fn state_key_count(&self) -> usize {
+        self.state_key_count
+    }
+
+    /// One block by bare (`stone`) or namespaced
+    /// (`minecraft:stone`) id; foreign namespaces are absent.
+    #[must_use]
+    pub fn block(&self, id: &str) -> Option<&OldBlock> {
+        let bare = match id.split_once(':') {
+            None => id,
+            Some(("minecraft", path)) => path,
+            Some(_) => return None,
+        };
+        self.blocks.get(bare)
+    }
+
+    #[must_use]
+    pub fn knows_block(&self, id: &str) -> bool {
+        self.block(id).is_some()
+    }
+
+    /// Is this exact state (id + full property set) one the old
+    /// client knows?
+    #[must_use]
+    pub fn knows_exact_state(&self, state: &BlockState) -> bool {
+        state.id().namespace() == "minecraft"
+            && self
+                .blocks
+                .get(state.id().path())
+                .is_some_and(|block| block.knows_exact(state))
+    }
+
+    /// The registry default state of a known block, as stored.
+    #[must_use]
+    pub fn default_state(&self, id: &str) -> Option<&BlockState> {
+        self.block(id).map(OldBlock::default_state)
+    }
+
+    /// Every exact state the old client knows, block-id order
+    /// then registry order. This is the exact-state set the core
+    /// table's seed leaves to the integrator.
+    pub fn exact_states(&self) -> impl Iterator<Item = &BlockState> {
+        self.blocks.values().flat_map(|block| block.states.iter())
+    }
+
+    /// Classify one native state against the old registry.
+    /// Same verdict as [`Self::diff_state`] without cloning the
+    /// state into a [`StateDiff`] the caller did not ask for.
+    #[must_use]
+    pub fn classify_state(&self, state: &BlockState) -> StateClassification {
+        if state.id().namespace() != "minecraft" {
+            return StateClassification::ForeignNamespace;
+        }
+        match self.blocks.get(state.id().path()) {
+            None => StateClassification::AbsentNeedsSubstitute,
+            Some(block) if block.knows_exact(state) => {
+                StateClassification::ExactKnown
+            }
+            Some(_) => StateClassification::KnownBlockUnknownState,
+        }
+    }
+
+    /// Classify one native state with its prop-level diff.
+    #[must_use]
+    pub fn diff_state(&self, state: &BlockState) -> StateDiff {
+        self.prop_diff(state).into_state_diff(state)
+    }
+
+    fn prop_diff(&self, state: &BlockState) -> PropDiff {
+        let mut diff = PropDiff {
+            classification: StateClassification::AbsentNeedsSubstitute,
+            unknown_props: Vec::new(),
+            missing_props: Vec::new(),
+            values_not_in_old_domain: Vec::new(),
+        };
+        if state.id().namespace() != "minecraft" {
+            diff.classification = StateClassification::ForeignNamespace;
+            return diff;
+        }
+        let Some(block) = self.blocks.get(state.id().path()) else {
+            return diff;
+        };
+        if block.knows_exact(state) {
+            diff.classification = StateClassification::ExactKnown;
+            return diff;
+        }
+        diff.classification = StateClassification::KnownBlockUnknownState;
+        for (name, value) in state.props() {
+            match block.state_keys.iter().position(|key| key == name) {
+                None => diff.unknown_props.push(name.clone()),
+                Some(position)
+                    if !block.prop_domains[position].contains(value) =>
+                {
+                    diff.values_not_in_old_domain.push(name.clone());
+                }
+                Some(_) => {}
+            }
+        }
+        for key in &block.state_keys {
+            if state.prop(key).is_none() {
+                diff.missing_props.push(key.clone());
+            }
+        }
+        // BlockState props are sorted and state_keys follow the
+        // registry; sort the diff lists for a stable report.
+        diff.unknown_props.sort();
+        diff.missing_props.sort();
+        diff.values_not_in_old_domain.sort();
+        diff
+    }
+
+    /// Diff a native state list (e.g. a chunk palette or the
+    /// native registry's states) against the old registry.
+    /// Identical states collapse to their first occurrence.
+    #[must_use]
+    pub fn diff_native_states<'a>(
+        &self,
+        states: impl IntoIterator<Item = &'a BlockState>,
+    ) -> RegistryDiff {
+        // Hash dedupe, first-seen order kept by the output
+        // lists: a `Vec` scan here is quadratic over a native
+        // registry's worth of states (the worklist use). The
+        // iterator's lower bound sizes `seen` up front (a slice
+        // iterator reports its exact length), so a registry-size
+        // diff does not rehash as it grows.
+        let states = states.into_iter();
+        let mut seen: HashSet<&BlockState> =
+            HashSet::with_capacity(states.size_hint().0);
+        let mut diff = RegistryDiff::default();
+        for state in states {
+            if !seen.insert(state) {
+                continue;
+            }
+            let prop_diff = self.prop_diff(state);
+            match prop_diff.classification {
+                StateClassification::ExactKnown => diff.exact.push(state.clone()),
+                StateClassification::KnownBlockUnknownState => {
+                    diff.known_block_unknown_state
+                        .push(prop_diff.into_state_diff(state));
+                }
+                StateClassification::AbsentNeedsSubstitute => {
+                    diff.absent_needs_substitute.push(state.clone());
+                }
+                StateClassification::ForeignNamespace => {
+                    diff.foreign_namespace.push(state.clone());
+                }
+            }
+        }
+        diff
+    }
+
+    /// Could this source pattern match a state the old client
+    /// already has exactly? (See [`RuleProblem::SourceAlreadyKnown`].)
+    fn pattern_matches_known(&self, source: &BlockState, mode: MatchMode) -> bool {
+        let Some(block) = self.blocks.get(source.id().path()) else {
+            return false;
+        };
+        match mode {
+            MatchMode::AnyState => true,
+            MatchMode::ExactState => block.knows_exact(source),
+            // Domain pre-check first: a subset prop the block
+            // lacks, or a value no old state carries, cannot
+            // match any known state, so the scan is skipped.
+            MatchMode::PropertySubset
+                if source.props().iter().any(|(name, value)| {
+                    match block.state_keys.iter().position(|key| key == name) {
+                        None => true,
+                        Some(position) => {
+                            !block.prop_domains[position].contains(value)
+                        }
+                    }
+                }) =>
+            {
+                false
+            }
+            MatchMode::PropertySubset => block.states.iter().any(|known| {
+                source
+                    .props()
+                    .iter()
+                    .all(|(name, value)| known.prop(name) == Some(value))
+            }),
+        }
+    }
+
+    /// Audit proposed downgrade rows against the real registry,
+    /// so a fabricated/wrong row cannot slip in quietly. A row
+    /// can collect several problems; it counts as valid only with
+    /// none. Kind/target shape itself (substitute changing the
+    /// block, exact keeping the state, ambiguity) is still the
+    /// core builder's job.
+    #[must_use]
+    pub fn audit_rules(&self, rows: &[RawRule]) -> RuleAudit {
+        let mut audit = RuleAudit::default();
+        for (index, row) in rows.iter().enumerate() {
+            let mut problems = Vec::new();
+            if row.provenance.reference.trim().is_empty() {
+                problems.push(RuleProblem::MissingProvenance);
+            }
+            if row.provenance.origin == Origin::SyntheticTest {
+                problems.push(RuleProblem::SyntheticProvenance);
+            }
+            if row
+                .applies_to
+                .max_exclusive
+                .is_some_and(|max| row.applies_to.min >= max)
+            {
+                problems.push(RuleProblem::InvalidProtocolRange);
+            }
+            let source = owned_raw_state(row.source);
+            let target = owned_raw_state(row.target);
+            if source.is_none() {
+                problems.push(RuleProblem::InvalidSourceState);
+            }
+            if target.is_none() {
+                problems.push(RuleProblem::InvalidTargetState);
+            }
+            if let (Some(source), Some(target)) = (&source, &target) {
+                if source.id().namespace() != "minecraft"
+                    || target.id().namespace() != "minecraft"
+                {
+                    problems.push(RuleProblem::ForeignNamespace);
+                } else {
+                    if !self.knows_exact_state(target) {
+                        problems.push(RuleProblem::TargetNotExactOldState);
+                    }
+                    match row.kind {
+                        MappingKind::Exact => {
+                            if !self.knows_exact_state(source) {
+                                problems
+                                    .push(RuleProblem::ExactSourceUnknownToOldClient);
+                            }
+                        }
+                        MappingKind::StateUpdate => {
+                            if !self.knows_block(source.id().path()) {
+                                problems
+                                    .push(RuleProblem::UpdateSourceUnknownToOldClient);
+                            } else if self.pattern_matches_known(source, row.match_mode) {
+                                problems.push(RuleProblem::SourceAlreadyKnown);
+                            }
+                        }
+                        MappingKind::Substitute | MappingKind::Hidden => {
+                            if self.pattern_matches_known(source, row.match_mode) {
+                                problems.push(RuleProblem::SourceAlreadyKnown);
+                            }
+                        }
+                    }
+                }
+            }
+            if problems.is_empty() {
+                audit.valid_rows += 1;
+            }
+            audit
+                .problems
+                .extend(problems.into_iter().map(|problem| (index, problem)));
+        }
+        audit
+    }
+}
+
+/// Audit proposed rows against the real 1.21.50 registry.
+pub fn audit_rules(rows: &[RawRule]) -> Result<RuleAudit, BlockRegistryDiffError> {
+    Ok(old_client_block_registry()?.audit_rules(rows))
+}
+
+/// The shipped downgrade mapping for a 1.21.50 client: audited
+/// core rules plus the real exact-state set. Resolution order
+/// matches `velors_core::block_mapping` (native identity, best
+/// rule, exact known state, caller fallback); the exact step is
+/// answered from the parsed registry because the core builder's
+/// exact-state rows are `&'static` const data and the real states
+/// are parsed. Prep only until an integrator wires a production
+/// chunk/block-update path through this (shared-caller lock);
+/// native clients must not consult it at all (zero cost when no
+/// old client joins).
+#[derive(Clone, Debug)]
+pub struct RealOldClientBlockMapping {
+    registry: &'static OldBlockRegistry,
+    rules: BlockMappingTable,
+}
+
+impl RealOldClientBlockMapping {
+    /// Build from proposed rows: audited against the real
+    /// registry first (a synthetic/fabricated row refuses to
+    /// build), then validated by the core builder.
+    pub fn build(rows: &[RawRule]) -> Result<Self, BlockRegistryDiffError> {
+        let registry = old_client_block_registry()?;
+        let audit = registry.audit_rules(rows);
+        if !audit.is_clean() {
+            return Err(BlockRegistryDiffError::SeedAuditFailed(
+                audit.problems.len(),
+            ));
+        }
+        Ok(Self {
+            registry,
+            rules: BlockMappingTable::build(rows, &[], &[])?,
+        })
+    }
+
+    /// The shipped table: the (currently empty) seed rows against
+    /// the real registry. Exact old states resolve as identity;
+    /// absent newer blocks and unknown states refuse loudly --
+    /// never an invented substitute.
+    pub fn shipped() -> Result<Self, BlockRegistryDiffError> {
+        Self::build(SEED_BLOCK_RULES)
+    }
+
+    #[must_use]
+    pub fn rule_count(&self) -> usize {
+        self.rules.rule_count()
+    }
+
+    #[must_use]
+    pub fn registry(&self) -> &'static OldBlockRegistry {
+        self.registry
+    }
+
+    /// Resolve one native state for one client. `None` under
+    /// [`FallbackPolicy::Refuse`] with no rule/exact coverage,
+    /// and also when a caller fallback target is not itself an
+    /// exact old-client state (sending it would hand the old
+    /// client a state it cannot render).
+    #[must_use]
+    pub fn resolve(
+        &self,
+        state: &BlockState,
+        client: ClientProtocol,
+        native: ClientProtocol,
+        fallback: &FallbackPolicy,
+    ) -> Option<Resolution> {
+        if client >= native {
+            return Some(Resolution {
+                target: state.clone(),
+                kind: ResolutionKind::NativeIdentity,
+                dropped_props: Vec::new(),
+                provenance: None,
+            });
+        }
+        // Rules outrank the exact-state step (core order); the
+        // core table holds no exact rows, so a `Some` here is a
+        // rule firing and a `None` falls through to the registry.
+        if let Some(resolution) =
+            self.rules
+                .resolve(state, client, native, &FallbackPolicy::Refuse)
+        {
+            return Some(resolution);
+        }
+        if self.registry.knows_exact_state(state) {
+            return Some(Resolution {
+                target: state.clone(),
+                kind: ResolutionKind::ExactState,
+                dropped_props: Vec::new(),
+                provenance: None,
+            });
+        }
+        match fallback {
+            FallbackPolicy::Refuse => None,
+            // The fallback target bypasses rule audit, so it is
+            // held to the same exact-old-state bar here: an
+            // absent block, a known block in an unknown state,
+            // or a foreign block refuses instead of being sent
+            // verbatim to a client that does not know it.
+            FallbackPolicy::Substitute(target)
+                if !self.registry.knows_exact_state(target) =>
+            {
+                None
+            }
+            FallbackPolicy::Substitute(target) => Some(Resolution {
+                dropped_props: state
+                    .props()
+                    .iter()
+                    .filter(|(name, value)| target.prop(name) != Some(value))
+                    .map(|(name, _)| name.clone())
+                    .collect(),
+                target: target.clone(),
+                kind: ResolutionKind::Fallback,
+                provenance: None,
+            }),
+        }
+    }
+
+    /// Resolve a chunk palette: identical states resolve once,
+    /// first-seen order preserved, refusals kept visible as
+    /// `None` entries instead of being dropped.
+    #[must_use]
+    pub fn remap_palette(
+        &self,
+        states: &[BlockState],
+        client: ClientProtocol,
+        native: ClientProtocol,
+        fallback: &FallbackPolicy,
+    ) -> Vec<(BlockState, Option<Resolution>)> {
+        let mut seen: HashSet<&BlockState> =
+            HashSet::with_capacity(states.len());
+        let mut remapped: Vec<(BlockState, Option<Resolution>)> = Vec::new();
+        for state in states {
+            if seen.insert(state) {
+                let resolved = self.resolve(state, client, native, fallback);
+                remapped.push((state.clone(), resolved));
+            }
+        }
+        remapped
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use velors_core::block_mapping::{ProtocolRange, RawPropValue};
+
+    // Synthetic protocols only: no real protocol numbers (those
+    // are owned by src/config.rs).
+    const OLD: ClientProtocol = ClientProtocol::new(100);
+    const NATIVE: ClientProtocol = ClientProtocol::new(200);
+    // Fixture provenance only; rows using it never ship.
+    const FIXTURE: Provenance = Provenance::new(
+        Origin::ManualDecision,
+        "mv_block_mapping test fixture (not shipped)",
+    );
+
+    fn state(id: &str, props: &[(&str, PropValue)]) -> BlockState {
+        BlockState::new(
+            Identifier::parse_namespaced(id).unwrap(),
+            props
+                .iter()
+                .map(|(name, value)| ((*name).into(), value.clone())),
+        )
+        .unwrap()
+    }
+
+    fn bare(id: &str) -> BlockState {
+        BlockState::bare(Identifier::parse_namespaced(id).unwrap())
+    }
+
+    fn registry() -> &'static OldBlockRegistry {
+        old_client_block_registry().unwrap()
+    }
+
+    // Real-data tests: every id/state below is checked against
+    // the actual data/block_registry.txt, not invented rows.
+    #[test]
+    fn real_registry_is_the_full_1253_blocks_15162_states() {
+        let registry = registry();
+        assert_eq!(registry.block_count(), 1253);
+        assert_eq!(registry.state_count(), 15162);
+        assert_eq!(registry.state_key_count(), 109);
+        assert_eq!(registry.exact_states().count(), 15162);
+        // Id-level agreement with the core view of the same file.
+        assert_eq!(
+            velors_core::mv_block_substitutes::old_client_block_ids().len(),
+            registry.block_count()
+        );
+        for known in ["stone", "air", "grass_block", "pale_oak_log", "chest"] {
+            assert!(registry.knows_block(known), "{known}");
+            assert!(registry.knows_block(&format!("minecraft:{known}")));
+        }
+        for absent in ["copper_chest", "dried_ghast", "shelf"] {
+            assert!(!registry.knows_block(absent), "{absent}");
+        }
+        assert!(!registry.knows_block("velors:custom_block"));
+        // Keyless blocks have exactly their one bare exact state;
+        // a keyed block's bare form is not an old state.
+        assert!(registry.knows_exact_state(&bare("minecraft:stone")));
+        assert!(!registry.knows_exact_state(&bare("minecraft:chest")));
+        // Registry default: acacia_log tuples are pillar_axis
+        // y/x/z in file order, default index 0.
+        let default = registry.default_state("acacia_log").unwrap();
+        assert_eq!(
+            default.prop("pillar_axis"),
+            Some(&PropValue::Str("y".into()))
+        );
+        assert_eq!(registry.block("acacia_log").unwrap().states().len(), 3);
+    }
+
+    #[test]
+    fn classify_exact_unknown_state_absent_and_foreign() {
+        let registry = registry();
+        let log_y = state(
+            "minecraft:acacia_log",
+            &[("pillar_axis", PropValue::Str("y".into()))],
+        );
+        assert_eq!(
+            registry.classify_state(&log_y),
+            StateClassification::ExactKnown
+        );
+        // New value for a known key.
+        let diff = registry.diff_state(&state(
+            "minecraft:acacia_log",
+            &[("pillar_axis", PropValue::Str("w".into()))],
+        ));
+        assert_eq!(
+            diff.classification,
+            StateClassification::KnownBlockUnknownState
+        );
+        assert_eq!(diff.values_not_in_old_domain, vec![Box::from("pillar_axis")]);
+        assert!(diff.unknown_props.is_empty() && diff.missing_props.is_empty());
+        // Wrong value shape is also outside the old domain.
+        let diff = registry.diff_state(&state(
+            "minecraft:acacia_log",
+            &[("pillar_axis", PropValue::Int(1))],
+        ));
+        assert_eq!(diff.values_not_in_old_domain.len(), 1);
+        // Missing key + unknown new-version prop, reported apart.
+        let diff = registry.diff_state(&state(
+            "minecraft:oak_stairs",
+            &[("example_new_prop", PropValue::Bool(true))],
+        ));
+        assert_eq!(diff.unknown_props, vec![Box::from("example_new_prop")]);
+        assert_eq!(
+            diff.missing_props,
+            vec![Box::from("upside_down_bit"), Box::from("weirdo_direction")]
+        );
+        assert_eq!(
+            registry.classify_state(&bare("minecraft:copper_chest")),
+            StateClassification::AbsentNeedsSubstitute
+        );
+        assert_eq!(
+            registry.classify_state(&bare("velors:custom_block")),
+            StateClassification::ForeignNamespace
+        );
+    }
+
+    #[test]
+    fn diff_native_states_is_the_exact_owed_worklist() {
+        let registry = registry();
+        let states = [
+            bare("minecraft:stone"),
+            bare("minecraft:copper_chest"),
+            bare("minecraft:stone"),
+            state(
+                "minecraft:acacia_log",
+                &[("pillar_axis", PropValue::Str("w".into()))],
+            ),
+            bare("velors:custom_block"),
+        ];
+        let diff = registry.diff_native_states(states.iter());
+        assert_eq!(diff.exact, vec![bare("minecraft:stone")]);
+        assert_eq!(diff.known_block_unknown_state.len(), 1);
+        assert_eq!(
+            diff.absent_needs_substitute,
+            vec![bare("minecraft:copper_chest")]
+        );
+        assert_eq!(diff.foreign_namespace.len(), 1);
+        assert_eq!(diff.owed_count(), 2);
+        assert!(!diff.is_fully_covered());
+        let covered = registry.diff_native_states([&bare("minecraft:stone")]);
+        assert!(covered.is_fully_covered());
+    }
+
+    #[test]
+    fn diff_native_states_dedupes_each_classification_first_seen() {
+        // Regression for the batch-diff clone/capacity refactor:
+        // interleaved duplicates of every classification must
+        // still collapse to one entry each, routed to the same
+        // list `diff_state`/`classify_state` report, in
+        // first-seen order.
+        let registry = registry();
+        let unknown = state(
+            "minecraft:acacia_log",
+            &[("pillar_axis", PropValue::Str("w".into()))],
+        );
+        let states = [
+            bare("minecraft:copper_chest"),
+            bare("minecraft:stone"),
+            bare("velors:custom_block"),
+            unknown.clone(),
+            bare("minecraft:stone"),
+            unknown.clone(),
+            bare("velors:custom_block"),
+            bare("minecraft:copper_chest"),
+        ];
+        let diff = registry.diff_native_states(states.iter());
+        assert_eq!(diff.exact, vec![bare("minecraft:stone")]);
+        assert_eq!(
+            diff.absent_needs_substitute,
+            vec![bare("minecraft:copper_chest")]
+        );
+        assert_eq!(
+            diff.foreign_namespace,
+            vec![bare("velors:custom_block")]
+        );
+        assert_eq!(diff.known_block_unknown_state.len(), 1);
+        assert_eq!(diff.known_block_unknown_state[0].state, unknown);
+        assert_eq!(
+            diff.known_block_unknown_state[0],
+            registry.diff_state(&unknown)
+        );
+        assert_eq!(diff.owed_count(), 2);
+    }
+
+    #[test]
+    fn shipped_mapping_exact_identity_and_loud_refusal() {
+        let mapping = RealOldClientBlockMapping::shipped().unwrap();
+        assert_eq!(mapping.rule_count(), 0);
+        assert!(SEED_BLOCK_RULES.is_empty());
+        let exact = mapping
+            .resolve(&bare("minecraft:stone"), OLD, NATIVE, &FallbackPolicy::Refuse)
+            .unwrap();
+        assert_eq!(exact.kind, ResolutionKind::ExactState);
+        assert!(!exact.kind.is_lossy());
+        // Absent newer block / unknown state: no invented target.
+        for owed in [
+            bare("minecraft:copper_chest"),
+            state(
+                "minecraft:acacia_log",
+                &[("pillar_axis", PropValue::Str("w".into()))],
+            ),
+        ] {
+            assert_eq!(
+                mapping.resolve(&owed, OLD, NATIVE, &FallbackPolicy::Refuse),
+                None
+            );
+            // Native client never needs the table.
+            assert_eq!(
+                mapping
+                    .resolve(&owed, NATIVE, NATIVE, &FallbackPolicy::Refuse)
+                    .unwrap()
+                    .kind,
+                ResolutionKind::NativeIdentity
+            );
+        }
+        // Caller-supplied fallback fires lossily and says so.
+        let fallback = FallbackPolicy::Substitute(bare("minecraft:stone"));
+        let resolved = mapping
+            .resolve(&bare("minecraft:copper_chest"), OLD, NATIVE, &fallback)
+            .unwrap();
+        assert_eq!(resolved.kind, ResolutionKind::Fallback);
+        assert!(resolved.kind.is_lossy());
+        // Palette dedupes and keeps refusals visible.
+        let palette = mapping.remap_palette(
+            &[
+                bare("minecraft:stone"),
+                bare("minecraft:shelf"),
+                bare("minecraft:stone"),
+            ],
+            OLD,
+            NATIVE,
+            &FallbackPolicy::Refuse,
+        );
+        assert_eq!(palette.len(), 2);
+        assert!(palette[0].1.is_some() && palette[1].1.is_none());
+    }
+
+    #[test]
+    fn fallback_target_must_be_exact_old_state() {
+        let mapping = RealOldClientBlockMapping::shipped().unwrap();
+        // Caller fallback is not audited at build time, so an
+        // inexact target must refuse at resolve time rather
+        // than reach the old client verbatim: absent block,
+        // known block in an unknown (bare) state, and foreign
+        // namespace alike.
+        for target in [
+            bare("minecraft:copper_chest"),
+            bare("minecraft:chest"),
+            bare("velors:custom_block"),
+        ] {
+            let fallback = FallbackPolicy::Substitute(target);
+            assert_eq!(
+                mapping.resolve(
+                    &bare("minecraft:shelf"),
+                    OLD,
+                    NATIVE,
+                    &fallback
+                ),
+                None
+            );
+        }
+        // An exact old state still fires as the fallback.
+        let fallback = FallbackPolicy::Substitute(bare("minecraft:stone"));
+        let resolved = mapping
+            .resolve(&bare("minecraft:shelf"), OLD, NATIVE, &fallback)
+            .unwrap();
+        assert_eq!(resolved.kind, ResolutionKind::Fallback);
+        assert_eq!(resolved.target, bare("minecraft:stone"));
+    }
+
+    fn rule(
+        source: RawBlockState,
+        match_mode: MatchMode,
+        target: RawBlockState,
+        kind: MappingKind,
+    ) -> RawRule {
+        RawRule {
+            source,
+            match_mode,
+            target,
+            kind,
+            applies_to: ProtocolRange::below(NATIVE),
+            provenance: FIXTURE,
+        }
+    }
+
+    #[test]
+    fn audit_refuses_fabricated_or_wrong_rows() {
+        let rows = [
+            // Valid fixture shape: absent block -> exact old state.
+            rule(
+                RawBlockState::bare("minecraft:copper_chest"),
+                MatchMode::AnyState,
+                RawBlockState::bare("minecraft:stone"),
+                MappingKind::Substitute,
+            ),
+            // Fabricated target state: chest exists, bare chest
+            // is not a state the old client knows.
+            rule(
+                RawBlockState::bare("minecraft:shelf"),
+                MatchMode::AnyState,
+                RawBlockState::bare("minecraft:chest"),
+                MappingKind::Substitute,
+            ),
+            // Any-state substitute hiding a block the old client has.
+            rule(
+                RawBlockState::bare("minecraft:stone"),
+                MatchMode::AnyState,
+                RawBlockState::bare("minecraft:grass_block"),
+                MappingKind::Substitute,
+            ),
+            // StateUpdate for a block the old client lacks.
+            rule(
+                RawBlockState::bare("minecraft:dried_ghast"),
+                MatchMode::AnyState,
+                RawBlockState::bare("minecraft:stone"),
+                MappingKind::StateUpdate,
+            ),
+            // Property subset some exact old state satisfies.
+            rule(
+                RawBlockState::with_props(
+                    "minecraft:acacia_log",
+                    &[("pillar_axis", RawPropValue::Str("y"))],
+                ),
+                MatchMode::PropertySubset,
+                RawBlockState::bare("minecraft:stone"),
+                MappingKind::Substitute,
+            ),
+            // Synthetic provenance must never ship.
+            RawRule {
+                provenance: Provenance::new(Origin::SyntheticTest, "test"),
+                ..rule(
+                    RawBlockState::bare("minecraft:shelf"),
+                    MatchMode::AnyState,
+                    RawBlockState::bare("minecraft:stone"),
+                    MappingKind::Substitute,
+                )
+            },
+        ];
+        let audit = audit_rules(&rows).unwrap();
+        assert_eq!(audit.valid_rows, 1);
+        assert_eq!(
+            audit.problems,
+            vec![
+                (1, RuleProblem::TargetNotExactOldState),
+                (2, RuleProblem::SourceAlreadyKnown),
+                (3, RuleProblem::UpdateSourceUnknownToOldClient),
+                (4, RuleProblem::SourceAlreadyKnown),
+                (5, RuleProblem::SyntheticProvenance),
+            ]
+        );
+        assert!(audit_rules(SEED_BLOCK_RULES).unwrap().is_clean());
+        // The audited builder refuses the same rows wholesale.
+        assert!(matches!(
+            RealOldClientBlockMapping::build(&rows),
+            Err(BlockRegistryDiffError::SeedAuditFailed(5))
+        ));
+    }
+
+    #[test]
+    fn audited_rule_resolves_before_exact_step() {
+        // Fixture row only (not shipped): proves rule wiring and
+        // provenance reporting through the real-registry audit.
+        let mapping = RealOldClientBlockMapping::build(&[rule(
+            RawBlockState::bare("minecraft:copper_chest"),
+            MatchMode::AnyState,
+            RawBlockState::bare("minecraft:stone"),
+            MappingKind::Substitute,
+        )])
+        .unwrap();
+        assert_eq!(mapping.rule_count(), 1);
+        let resolved = mapping
+            .resolve(
+                &bare("minecraft:copper_chest"),
+                OLD,
+                NATIVE,
+                &FallbackPolicy::Refuse,
+            )
+            .unwrap();
+        assert_eq!(
+            resolved.kind,
+            ResolutionKind::Rule(MappingKind::Substitute)
+        );
+        assert_eq!(resolved.target, bare("minecraft:stone"));
+        assert_eq!(resolved.provenance, Some(FIXTURE));
+        assert!(resolved.kind.is_lossy());
+    }
+
+    #[test]
+    fn parser_is_strict_on_synthetic_registry_text() {
+        let good = "K|lit~b;axis~s~x,y\nH|0.0\nS|stone:64\n\
+                    lamp|0|0|0|1|0|lamp|0,1|0,0;1,1\n\
+                    stone|0|0|0|1|0|cobblestone||\n";
+        let parsed = parse_old_block_registry(good).unwrap();
+        assert_eq!(parsed.block_count(), 2);
+        assert_eq!(parsed.state_count(), 3);
+        assert_eq!(parsed.state_key_count(), 2);
+        assert!(parsed.knows_exact_state(&state(
+            "minecraft:lamp",
+            &[
+                ("axis", PropValue::Str("y".into())),
+                ("lit", PropValue::Bool(true)),
+            ],
+        )));
+        for (text, line) in [
+            // State tuple arity mismatch.
+            ("K|lit~b\nH|0.0\nlamp|0|0|0|1|0|lamp|0|0,1\n", 3),
+            // Bool value outside 0/1.
+            ("K|lit~b\nH|0.0\nlamp|0|0|0|1|0|lamp|0|2\n", 3),
+            // String index out of range.
+            ("K|axis~s~x,y\nH|0.0\nlog|0|0|0|1|0|log|0|7\n", 3),
+            // Wrong field count (wrong file fed).
+            ("K|lit~b\nH|0.0\nlamp,1,0\n", 3),
+            // Block row before the key header.
+            ("stone|0|0|0|1|0|cobblestone||\n", 1),
+        ] {
+            assert!(
+                matches!(
+                    parse_old_block_registry(text),
+                    Err(BlockRegistryDiffError::MalformedRegistryLine(got, _))
+                        if got == line
+                ),
+                "{text:?}"
+            );
+        }
+        assert!(matches!(
+            parse_old_block_registry(
+                "K|lit~b\nH|0.0\nstone|0|0|0|1|0|||\nstone|0|0|0|1|0|||\n"
+            ),
+            Err(BlockRegistryDiffError::DuplicateBlock(_))
+        ));
+        // Duplicate exact state on one block (sorted-adjacent
+        // path): non-adjacent in tuple order, multi-prop, and
+        // still reported ahead of a bad default index, as the
+        // old in-loop check reported it.
+        for text in [
+            "K|lit~b\nH|0.0\nlamp|0|0|0|1|0|lamp|0|0;1;0\n",
+            "K|lit~b;axis~s~x,y\nH|0.0\nlamp|0|0|0|1|0|lamp|0,1|0,0;1,1;0,0\n",
+            "K|lit~b\nH|0.0\nlamp|0|0|0|1|9|lamp|0|0;1;0\n",
+        ] {
+            assert!(
+                matches!(
+                    parse_old_block_registry(text),
+                    Err(BlockRegistryDiffError::MalformedRegistryLine(
+                        3,
+                        "duplicate state on block"
+                    ))
+                ),
+                "{text:?}"
+            );
+        }
+        // Distinct sorted neighbours are not duplicates: the
+        // full two-state set parses and keeps its default.
+        let parsed = parse_old_block_registry(
+            "K|lit~b\nH|0.0\nlamp|0|0|0|1|1|lamp|0|0;1\nS|stone:64\n",
+        )
+        .unwrap();
+        assert_eq!(parsed.state_count(), 2);
+        assert_eq!(
+            parsed.default_state("lamp").unwrap().prop("lit"),
+            Some(&PropValue::Bool(true))
+        );
+    }
+
+    #[test]
+    fn lookup_indexes_agree_with_linear_scan_on_real_registry() {
+        // The sorted-index / prop-domain lookups must give the
+        // same verdicts as scanning every state: every exact
+        // state of the real registry (including the 384-state
+        // hanging sign, the worst case the index exists for) is
+        // known and classifies exact, and classify agrees with
+        // diff on known, unknown-state, absent, and foreign
+        // samples.
+        let registry = registry();
+        let sign = registry.block("acacia_hanging_sign").unwrap();
+        assert_eq!(sign.states().len(), 384);
+        for state in registry.exact_states() {
+            assert!(registry.knows_exact_state(state), "{state:?}");
+            assert_eq!(
+                registry.classify_state(state),
+                StateClassification::ExactKnown
+            );
+        }
+        let log = registry.block("acacia_log").unwrap();
+        assert_eq!(
+            log.prop_domains,
+            vec![BTreeSet::from([
+                PropValue::Str("x".into()),
+                PropValue::Str("y".into()),
+                PropValue::Str("z".into()),
+            ])]
+        );
+        for sample in [
+            bare("minecraft:stone"),
+            bare("minecraft:chest"),
+            state(
+                "minecraft:acacia_log",
+                &[("pillar_axis", PropValue::Str("w".into()))],
+            ),
+            bare("minecraft:copper_chest"),
+            bare("velors:custom_block"),
+        ] {
+            assert_eq!(
+                registry.classify_state(&sample),
+                registry.diff_state(&sample).classification,
+                "{sample:?}"
+            );
+            assert_eq!(
+                registry.knows_exact_state(&sample),
+                registry.classify_state(&sample)
+                    == StateClassification::ExactKnown
+            );
+        }
+    }
+
+    #[test]
+    fn parser_validates_hardness_header_and_index() {
+        // Regression: the `H|` header was only length-checked and
+        // the hardness column only checked numeric, so a garbage
+        // header, a negative index, and an index past the end of
+        // the hardness table all parsed as a valid registry (the
+        // root loader would silently default that hardness).
+        for (text, line) in [
+            // Non-float hardness entry.
+            ("K|lit~b\nH|garbage\nstone|0|0|0|1|0|||\n", 2),
+            // Non-finite hardness entry (`f64` parses these).
+            ("K|lit~b\nH|0.0,inf\nstone|0|0|0|1|0|||\n", 2),
+            // Empty hardness table.
+            ("K|lit~b\nH|\nstone|0|0|0|1|0|||\n", 2),
+            // Second hardness header.
+            ("K|lit~b\nH|0.0\nH|1.0\nstone|0|0|0|1|0|||\n", 3),
+            // Hardness header after the rows it indexes.
+            ("K|lit~b\nH|0.0\nstone|0|0|0|1|0|||\nH|1.0\n", 4),
+            // Block row with no hardness header at all.
+            ("K|lit~b\nstone|0|0|0|1|0|||\n", 2),
+            // Negative hardness index.
+            ("K|lit~b\nH|0.0\nstone|-1|0|0|1|0|||\n", 3),
+            // Hardness index past the one-entry table.
+            ("K|lit~b\nH|0.0\nstone|1|0|0|1|0|||\n", 3),
+        ] {
+            assert!(
+                matches!(
+                    parse_old_block_registry(text),
+                    Err(BlockRegistryDiffError::MalformedRegistryLine(got, _))
+                        if got == line
+                ),
+                "{text:?}"
+            );
+        }
+        // The real shape still parses: negative hardness values
+        // (unbreakable) are entries, and the last index is valid.
+        let parsed = parse_old_block_registry(
+            "K|lit~b\nH|-1.0,0.0\nstone|1|0|0|1|0|||\nS|stone:64\n",
+        )
+        .unwrap();
+        assert_eq!(parsed.block_count(), 1);
+    }
+
+    #[test]
+    fn parser_validates_stack_size_row() {
+        // Regression: the `S|` row was only length-checked, so a
+        // garbage row, a non-positive/non-numeric size, duplicate
+        // entries, and a second `S|` row all parsed as a valid
+        // registry (the root loader silently drops/overwrites
+        // such entries).
+        for (text, line) in [
+            // Entry without the `name:size` shape.
+            ("K|lit~b\nH|0.0\nS|garbage\nstone|0|0|0|1|0|||\n", 3),
+            // Empty stack-size row.
+            ("K|lit~b\nH|0.0\nS|\nstone|0|0|0|1|0|||\n", 3),
+            // Empty entry (trailing separator).
+            ("K|lit~b\nH|0.0\nS|stone:16;\nstone|0|0|0|1|0|||\n", 3),
+            // Zero and negative stack sizes.
+            ("K|lit~b\nH|0.0\nS|stone:0\nstone|0|0|0|1|0|||\n", 3),
+            ("K|lit~b\nH|0.0\nS|stone:-1\nstone|0|0|0|1|0|||\n", 3),
+            // Non-numeric stack size.
+            ("K|lit~b\nH|0.0\nS|stone:abc\nstone|0|0|0|1|0|||\n", 3),
+            // Empty and non-bare item names.
+            ("K|lit~b\nH|0.0\nS|:16\nstone|0|0|0|1|0|||\n", 3),
+            ("K|lit~b\nH|0.0\nS|Stone:16\nstone|0|0|0|1|0|||\n", 3),
+            // Duplicate entry (root loader would overwrite).
+            (
+                "K|lit~b\nH|0.0\nS|stone:16;stone:1\nstone|0|0|0|1|0|||\n",
+                3,
+            ),
+            // Second stack-size row.
+            (
+                "K|lit~b\nH|0.0\nS|stone:16\nstone|0|0|0|1|0|||\nS|dirt:16\n",
+                5,
+            ),
+        ] {
+            assert!(
+                matches!(
+                    parse_old_block_registry(text),
+                    Err(BlockRegistryDiffError::MalformedRegistryLine(got, _))
+                        if got == line
+                ),
+                "{text:?}"
+            );
+        }
+        // The real shape still parses: the shipped file carries
+        // its one `S|` row after the block rows.
+        let parsed = parse_old_block_registry(
+            "K|lit~b\nH|0.0\nstone|0|0|0|1|0|||\nS|stone:64;egg:16\n",
+        )
+        .unwrap();
+        assert_eq!(parsed.block_count(), 1);
+    }
+
+    #[test]
+    fn parser_requires_the_stack_size_row() {
+        // Regression: the `S|` row was shape-checked when
+        // present but never required, so a registry truncated
+        // before its last row (the shipped file's `S|` row is
+        // its final line) parsed as the full real registry.
+        assert!(matches!(
+            parse_old_block_registry(
+                "K|lit~b\nH|0.0\nstone|0|0|0|1|0|||\n"
+            ),
+            Err(BlockRegistryDiffError::MalformedRegistryLine(
+                3,
+                "missing stack-size header"
+            ))
+        ));
+        // The same text with its one `S|` row parses.
+        let parsed = parse_old_block_registry(
+            "K|lit~b\nH|0.0\nstone|0|0|0|1|0|||\nS|stone:64\n",
+        )
+        .unwrap();
+        assert_eq!(parsed.block_count(), 1);
+        assert_eq!(parsed.state_count(), 1);
+    }
+
+    #[test]
+    fn parser_rejects_duplicate_string_state_values() {
+        // Regression: a string key's value table was only checked
+        // for empty entries, so a duplicate domain value parsed
+        // as a valid registry whenever no tuple used the second
+        // index (two tuple indices aliasing one state).
+        for text in [
+            // Duplicate index unused by any tuple.
+            "K|axis~s~x,x\nH|0.0\nlog|0|0|0|1|0|log|0|0\nS|stone:64\n",
+            // Non-adjacent duplicate.
+            "K|axis~s~x,y,x\nH|0.0\nlog|0|0|0|1|0|log|0|1\nS|stone:64\n",
+        ] {
+            assert!(
+                matches!(
+                    parse_old_block_registry(text),
+                    Err(BlockRegistryDiffError::MalformedRegistryLine(
+                        1,
+                        "duplicate string state value"
+                    ))
+                ),
+                "{text:?}"
+            );
+        }
+        // Distinct domain values still parse, both indices exact.
+        let parsed = parse_old_block_registry(
+            "K|axis~s~x,y\nH|0.0\nlog|0|0|0|1|0|log|0|0;1\nS|stone:64\n",
+        )
+        .unwrap();
+        assert_eq!(parsed.state_count(), 2);
+        for axis in ["x", "y"] {
+            assert!(parsed.knows_exact_state(&state(
+                "minecraft:log",
+                &[("axis", PropValue::Str(axis.into()))],
+            )));
+        }
+    }
+}

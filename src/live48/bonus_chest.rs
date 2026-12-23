@@ -1,16 +1,16 @@
-//! Spawn bonus chest placement, from vendored Horizon.
+//! Spawn bonus chest placement, from vendored Velors.
 //!
 //! The search/stamp is NOT reimplemented here: every cell
-//! below is written by Horizon's own
-//! `horizon_world::worldgen::bonus_chest::BonusChestFeature::
-//! place` (crates/horizon-world/src/worldgen/bonus_chest.rs,
+//! below is written by Velors's own
+//! `velors_world::worldgen::bonus_chest::BonusChestFeature::
+//! place` (crates/velors-world/src/worldgen/bonus_chest.rs,
 //! 102 lines, LGPL-3.0-or-later, see NOTICE.md), bound
 //! through its real `BonusChestFeature::new(&FeatureBlock-
 //! Bindings)` entry point -- the same constructor
 //! `feature_graph.rs` uses for `"minecraft:bonus_chest"`
 //! (feature_graph.rs:363) and the vendored growth test
 //! drives end to end (`place_feature_fills_the_bonus_chest`,
-//! crates/horizon-world/src/level/growth_tests.rs:794: one
+//! crates/velors-world/src/level/growth_tests.rs:794: one
 //! chest, `LootTable = minecraft:chests/spawn_bonus_chest`,
 //! `LootTableSeed` a long). This module is only the Bedrock
 //! boundary adapter, the same shape `features.rs` uses for
@@ -26,13 +26,13 @@
 //!   can bind its ids; no Bedrock name ever resolves
 //!   through it;
 //! * a recording `FeatureWorld + PlacementContext` world
-//!   that answers Horizon's reads from the caller's
+//!   that answers Velors's reads from the caller's
 //!   existing-block lookup, captures its `set_block`
 //!   writes (flags 2, as vendored), and records its
 //!   `set_block_entity_loot_table` call, handing all of it
 //!   back as Bedrock cells + loot assignment.
 //!
-//! What Horizon itself does (vendored `place`, not
+//! What Velors itself does (vendored `place`, not
 //! re-derived): shuffle the 16 x-coordinates and the 16
 //! z-coordinates of the origin's chunk independently
 //! (Fisher-Yates, `next_int_bound(end)` for end = 16..=2,
@@ -42,14 +42,14 @@
 //! is empty, stamp the default chest state there, assign
 //! loot table `minecraft:chests/spawn_bonus_chest` with a
 //! seed drawn from the same stream, then stamp a default
-//! torch on each of the four horizontal neighbours
+//! torch on each of the four velorstal neighbours
 //! (north, east, south, west, in that order) where the
 //! torch survives, and return true. No acceptable column
 //! in the chunk returns false (the two shuffles are still
 //! consumed). Origin y is unused by the vendored code;
 //! only the origin's chunk matters.
 //!
-//! Why not the existing `features::horizon_configured_
+//! Why not the existing `features::velors_configured_
 //! feature_cells("{\"type\":\"minecraft:bonus_chest\"}")`
 //! route -- it is blocked twice, grep-proven 2026-12-16:
 //! (1) the features vegetation palette has a `chest` row
@@ -57,12 +57,12 @@
 //! `("torch", ...)` palette entry; only `torchflower`
 //! and name-class lists), so
 //! `BonusChestFeature::new` fails decode with "unknown
-//! bonus chest block minecraft:torch"; (2) `HorizonVegWorld`
+//! bonus chest block minecraft:torch"; (2) `VelorsVegWorld`
 //! does not override `set_block_entity_loot_table`
 //! (the only mention is a header note,
 //! features.rs:672; recording lives in
 //! `live48::cave::CaveSideEffectWorld`, not on
-//! `HorizonVegWorld`), so the trait default returns
+//! `VelorsVegWorld`), so the trait default returns
 //! `PlacementQueryError::Unavailable` and `place` errors
 //! after the chest write, discarding the outcome. Hence
 //! the direct constructor + adapter here; do not "fix"
@@ -102,7 +102,7 @@
 //!
 //! Loot delegation (structures.rs is the single owner):
 //! this module never rolls loot and defines no table. It
-//! returns the assignment Horizon made -- table id +
+//! returns the assignment Velors made -- table id +
 //! seed -- for the caller to store on the chest block
 //! entity (`containers::BlockEntity::loot_table` /
 //! `loot_seed`), after which the live roll path is the
@@ -178,7 +178,7 @@
 //! blocked reasons above, it does not replace it.
 //!
 //! Tests below pin the adapter contract (flat floor
-//! with exact chest/torch cell output in Horizon
+//! with exact chest/torch cell output in Velors
 //! order, replaceable candidate, water surface with
 //! no torch support, all-solid / ceiling-column /
 //! out-of-world caller-height rejection placing
@@ -204,12 +204,12 @@
 //! follows the fact, not the key.
 
 use std::collections::HashMap;
-use horizon_core::random::RandomSource as _;
+use velors_core::random::RandomSource as _;
 
-use crate::features::{HorizonPlacedCell, LegacyRandom};
+use crate::features::{VelorsPlacedCell, LegacyRandom};
 use crate::worldgen::{MAX_Y, MIN_Y};
 
-/// Loot table Horizon assigns the bonus chest
+/// Loot table Velors assigns the bonus chest
 /// (vendored bonus_chest.rs:84). Stored verbatim; roll-
 /// time aliasing is structures.rs' alone.
 pub const BONUS_CHEST_LOOT_TABLE: &str =
@@ -219,7 +219,7 @@ pub const BONUS_CHEST_BLOCK: &str = "minecraft:chest";
 /// Bedrock block stamped for each surviving torch cell.
 pub const BONUS_CHEST_TORCH_BLOCK: &str = "minecraft:torch";
 
-/// Result of one Horizon bonus-chest placement: Horizon's
+/// Result of one Velors bonus-chest placement: Velors's
 /// own success flag, every write it made in order (chest
 /// first, then torches north/east/south/west), and the
 /// loot assignment it made. `placed == false` means no
@@ -229,15 +229,15 @@ pub const BONUS_CHEST_TORCH_BLOCK: &str = "minecraft:torch";
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct BonusChestOutcome {
     pub placed: bool,
-    pub cells: Vec<HorizonPlacedCell>,
+    pub cells: Vec<VelorsPlacedCell>,
     /// Chest position, when placed.
     pub chest: Option<(i32, i32, i32)>,
-    /// Torch positions, in Horizon's stamp order.
+    /// Torch positions, in Velors's stamp order.
     pub torches: Vec<(i32, i32, i32)>,
-    /// Table Horizon assigned (always
+    /// Table Velors assigned (always
     /// [`BONUS_CHEST_LOOT_TABLE`] when placed).
     pub loot_table: Option<String>,
-    /// Seed Horizon drew for the assignment
+    /// Seed Velors drew for the assignment
     /// (`random.next_long()`, vendored semantics: drawn
     /// only because a chest block entity is there).
     pub loot_seed: Option<i64>,
@@ -248,7 +248,7 @@ impl BonusChestOutcome {
     /// unplaced writes/assigns nothing; placed is
     /// exactly one in-world chest as the first cell,
     /// then at most four unique torch cells (in
-    /// `torches` order) on its horizontal neighbours,
+    /// `torches` order) on its velorstal neighbours,
     /// all with default (empty) properties, plus the
     /// bonus loot assignment and its seed. Public
     /// fields mean a hand-built outcome can break any
@@ -369,7 +369,7 @@ impl BonusChestCreationFact {
     /// LevelSettings BonusChest bool this fact
     /// advertises: `true` only for the one consistent
     /// created-with-chest state -- enabled at creation
-    /// AND Horizon placed AND the chest position is
+    /// AND Velors placed AND the chest position is
     /// recorded inside the world height range. Every
     /// other combination (disabled, unplaced,
     /// `placed=true` with a missing / unparseable
@@ -683,10 +683,10 @@ fn class_of(name: &str) -> u32 {
 /// binds against. Not a block table: no Bedrock name
 /// resolves through it.
 fn bonus_chest_registry(
-) -> horizon_world::registry::BlockRegistry {
-    use horizon_core::nbt::Tag;
+) -> velors_world::registry::BlockRegistry {
+    use velors_core::nbt::Tag;
     let state = |id: &str| {
-        // `FeatureBlockBindings::new` builds Horizon's
+        // `FeatureBlockBindings::new` builds Velors's
         // `FluidStateTable` over every registry state, and
         // `FluidState::from_block` rejects a liquid block
         // with no parseable `level` property ("invalid
@@ -720,11 +720,11 @@ fn bonus_chest_registry(
         "minecraft:oak_leaves",
         "minecraft:short_grass",
     ];
-    horizon_world::registry::BlockRegistry::from_nbt(
+    velors_world::registry::BlockRegistry::from_nbt(
         &Tag::compound([
             (
                 "DataVersion",
-                Tag::Int(horizon_world::DATA_VERSION),
+                Tag::Int(velors_world::DATA_VERSION),
             ),
             (
                 "states",
@@ -744,8 +744,8 @@ fn bonus_chest_registry(
 }
 
 /// Caller world adapter: reads block names, records
-/// Horizon writes over an overlay (so the loot-table
-/// hook sees the chest Horizon just stamped, as in the
+/// Velors writes over an overlay (so the loot-table
+/// hook sees the chest Velors just stamped, as in the
 /// vendored worlds).
 struct BonusChestWorld<'a> {
     block: &'a dyn Fn(i32, i32, i32) -> Option<&'static str>,
@@ -778,7 +778,7 @@ impl BonusChestWorld<'_> {
     }
 }
 
-impl horizon_world::worldgen::feature::FeatureWorld
+impl velors_world::worldgen::feature::FeatureWorld
     for BonusChestWorld<'_>
 {
     type Error = std::convert::Infallible;
@@ -786,17 +786,17 @@ impl horizon_world::worldgen::feature::FeatureWorld
         &mut self,
         position: [i32; 3],
     ) -> Result<
-        horizon_world::registry::BlockStateId,
+        velors_world::registry::BlockStateId,
         Self::Error,
     > {
-        Ok(horizon_world::registry::BlockStateId(
+        Ok(velors_world::registry::BlockStateId(
             self.read_id(position[0], position[1], position[2]),
         ))
     }
     fn set_block(
         &mut self,
         position: [i32; 3],
-        state: horizon_world::registry::BlockStateId,
+        state: velors_world::registry::BlockStateId,
         _flags: i32,
     ) -> Result<bool, Self::Error> {
         let key = (position[0], position[1], position[2]);
@@ -806,12 +806,12 @@ impl horizon_world::worldgen::feature::FeatureWorld
     }
 }
 
-impl horizon_world::worldgen::placement::PlacementContext
+impl velors_world::worldgen::placement::PlacementContext
     for BonusChestWorld<'_>
 {
     fn generation(
         &self,
-    ) -> horizon_world::worldgen::anchor::WorldGenerationContext
+    ) -> velors_world::worldgen::anchor::WorldGenerationContext
     {
         crate::features::bedrock_carver_context()
     }
@@ -819,7 +819,7 @@ impl horizon_world::worldgen::placement::PlacementContext
         &mut self,
     ) -> Result<
         i32,
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         Ok(MIN_Y)
     }
@@ -827,7 +827,7 @@ impl horizon_world::worldgen::placement::PlacementContext
         &mut self,
     ) -> Result<
         i32,
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         Ok(MAX_Y)
     }
@@ -838,12 +838,12 @@ impl horizon_world::worldgen::placement::PlacementContext
     /// instead of failing placement).
     fn height(
         &mut self,
-        _kind: horizon_world::heightmap::HeightmapType,
+        _kind: velors_world::heightmap::HeightmapType,
         x: i32,
         z: i32,
     ) -> Result<
         i32,
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         if let Some(height) = self.height {
             let height = height(x, z);
@@ -881,11 +881,11 @@ impl horizon_world::worldgen::placement::PlacementContext
     }
     fn state_collision_empty(
         &mut self,
-        state: horizon_world::registry::BlockStateId,
+        state: velors_world::registry::BlockStateId,
         _position: [i32; 3],
     ) -> Result<
         bool,
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         Ok(matches!(
             state.0,
@@ -894,7 +894,7 @@ impl horizon_world::worldgen::placement::PlacementContext
         ))
     }
     /// Floor-torch survival: sturdy block below (solid or
-    /// leaves). Horizon only ever asks this for its torch
+    /// leaves). Velors only ever asks this for its torch
     /// state; other states answer the same rule. A torch
     /// at `MIN_Y` has no block below it in the world, and
     /// one above `MAX_Y` is outside the world entirely:
@@ -906,11 +906,11 @@ impl horizon_world::worldgen::placement::PlacementContext
     /// torches.)
     fn block_survives(
         &mut self,
-        _state: horizon_world::registry::BlockStateId,
+        _state: velors_world::registry::BlockStateId,
         position: [i32; 3],
     ) -> Result<
         bool,
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         Ok(position[1] > MIN_Y
             && position[1] <= MAX_Y
@@ -932,16 +932,16 @@ impl horizon_world::worldgen::placement::PlacementContext
         &mut self,
         position: [i32; 3],
         table: &str,
-        random: &mut impl horizon_core::random::RandomSource,
+        random: &mut impl velors_core::random::RandomSource,
     ) -> Result<
         (),
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         if self.read_id(position[0], position[1], position[2])
             == ID_CHEST
         {
             let seed =
-                horizon_core::random::RandomSource::next_long(
+                velors_core::random::RandomSource::next_long(
                     random,
                 );
             self.loot = Some((table.to_string(), seed));
@@ -950,13 +950,13 @@ impl horizon_world::worldgen::placement::PlacementContext
     }
 }
 
-/// Run Horizon's bonus-chest feature at `origin` (only
+/// Run Velors's bonus-chest feature at `origin` (only
 /// its chunk matters), reading existing blocks from
 /// `block` (short or `minecraft:`-prefixed name, `None`
 /// = air; the closure must answer real terrain for the
 /// whole origin chunk plus the one-cell torch ring, not
 /// just an overlay) and scanning `block` for column
-/// heights. Errors are Horizon's decode/execution errors
+/// heights. Errors are Velors's decode/execution errors
 /// as text; on execution error no cells are returned.
 pub fn place_bonus_chest(
     origin: (i32, i32, i32),
@@ -978,13 +978,13 @@ pub fn place_bonus_chest_with(
     height: Option<&dyn Fn(i32, i32) -> i32>,
 ) -> Result<BonusChestOutcome, String> {
     let registry = bonus_chest_registry();
-    let bindings = horizon_world::worldgen::block_feature::
+    let bindings = velors_world::worldgen::block_feature::
         FeatureBlockBindings::new(
             &registry,
             std::collections::BTreeSet::new(),
         )
         .map_err(|e| e.to_string())?;
-    let feature = horizon_world::worldgen::bonus_chest::
+    let feature = velors_world::worldgen::bonus_chest::
         BonusChestFeature::new(&bindings)
             .map_err(|e| e.to_string())?;
     let mut world = BonusChestWorld {
@@ -997,10 +997,10 @@ pub fn place_bonus_chest_with(
     let placed = feature
         .place(&mut world, rng, [origin.0, origin.1, origin.2])
         .map_err(|e| e.to_string())?;
-    // Horizon writes only chest/torch here; anything
+    // Velors writes only chest/torch here; anything
     // else is a vendored change the caller must see as
     // an error, never a silent rename to some block.
-    let mut cells: Vec<HorizonPlacedCell> =
+    let mut cells: Vec<VelorsPlacedCell> =
         Vec::with_capacity(world.writes.len());
     for (pos, id) in &world.writes {
         let name = match *id {
@@ -1008,12 +1008,12 @@ pub fn place_bonus_chest_with(
             ID_TORCH => "torch",
             other => {
                 return Err(format!(
-                    "bonus chest: unexpected Horizon \
+                    "bonus chest: unexpected Velors \
                      write state {other} at {pos:?}"
                 ));
             }
         };
-        cells.push(HorizonPlacedCell {
+        cells.push(VelorsPlacedCell {
             pos: *pos,
             name,
             properties: Vec::new(),
@@ -1050,7 +1050,7 @@ pub fn place_bonus_chest_with(
     };
     if !outcome.is_consistent() {
         return Err(format!(
-            "bonus chest: inconsistent Horizon outcome \
+            "bonus chest: inconsistent Velors outcome \
              {outcome:?}"
         ));
     }
@@ -1083,14 +1083,14 @@ mod tests {
         assert!((0..16).contains(&chest.0));
         assert_eq!(chest.1, 64);
         assert!((0..16).contains(&chest.2));
-        // Chest is Horizon's first write; torches follow
+        // Chest is Velors's first write; torches follow
         // on sturdy neighbours (grass below), 2..=4 of
         // them inside the chunk edge cases included --
         // the ring reads grass below everywhere here.
         assert_eq!(out.cells[0].name, "chest");
         assert_eq!(out.cells[0].pos, chest);
         assert_eq!(out.torches.len(), 4);
-        // Exact Horizon stamp order: chest, then torches
+        // Exact Velors stamp order: chest, then torches
         // north/east/south/west (vendored [[0,-1],[1,0],
         // [0,1],[-1,0]]), cell names in the same order.
         assert_eq!(
@@ -1131,7 +1131,7 @@ mod tests {
     fn replaceable_candidate_is_replaced() {
         // Short grass on the surface: height scan stops
         // at the grass block (y=63), candidate y=64 holds
-        // short_grass, collision-empty, so Horizon stamps
+        // short_grass, collision-empty, so Velors stamps
         // the chest over it.
         let mut rng = LegacyRandom::new(1);
         let out = place_bonus_chest(
@@ -1174,7 +1174,7 @@ mod tests {
     #[test]
     fn void_column_chest_at_world_floor_gets_no_torches() {
         // All-air chunk: the height scan answers MIN_Y and
-        // Horizon stamps the chest at the world floor, but
+        // Velors stamps the chest at the world floor, but
         // there is no block below MIN_Y to support a torch.
         // Out-of-world reads answer solid (candidate
         // rejection); that must not count as torch support.
@@ -1273,7 +1273,7 @@ mod tests {
     fn empty_shape_surface_blocks_are_replaced() {
         // Snow layer / ladder / carpet / sign / tall
         // flower on the surface: collision-empty, so the
-        // height scan stops at the ground and Horizon
+        // height scan stops at the ground and Velors
         // stamps the chest over them at y=64.
         for name in [
             "minecraft:snow",
@@ -1370,7 +1370,7 @@ mod tests {
         assert!(bonus_chest_level_settings_bool(
             Some(&fact)
         ));
-        // Enabled but Horizon placed nothing: the bool
+        // Enabled but Velors placed nothing: the bool
         // must not advertise a chest that never was.
         let unplaced =
             bonus_chest_creation_fact(true, false, None);
@@ -1705,7 +1705,7 @@ mod tests {
 
     #[test]
     fn hand_built_inconsistent_outcome_records_no_loot() {
-        let cell = |pos, name| HorizonPlacedCell {
+        let cell = |pos, name| VelorsPlacedCell {
             pos,
             name,
             properties: Vec::new(),
@@ -1865,7 +1865,7 @@ mod tests {
         // chest exactly, as a fully consistent stamp:
         // same chest stamps, drifted / unplaced /
         // cell-less outcomes and a refused fact do not.
-        let cell = |pos, name| HorizonPlacedCell {
+        let cell = |pos, name| VelorsPlacedCell {
             pos,
             name,
             properties: Vec::new(),

@@ -1,0 +1,52 @@
+[package]
+name = "velors-core"
+version = "0.1.0"
+edition = "2024"
+license = "LGPL-3.0-or-later"
+description = "Velors simulation foundations for the pinned vanilla Java Edition target"
+
+[features]
+# Records the call sites of LegacyRandom draws (mob AI parity debugging).
+rng-trace = []
+# Exposes test-only surfaces (e.g. arm_pose client-render helpers) to
+# downstream crates' tests; never enabled in production builds.
+test-support = []
+
+[dependencies]
+velors-simd = { path = "../velors-simd" }
+libm = "=0.2.16"
+serde_json = { version = "1.0.151", features = ["raw_value"] }
+serde = { version = "1", features = ["derive"] }
+unicode_names2 = "=2.0.0"
+
+[dev-dependencies]
+# Own integration tests drive nbt's Bounded/read_named_bounded,
+# public only under this feature (self dev-dependency).
+velors-core = { path = ".", features = ["test-support"] }
+
+[target.'cfg(unix)'.dependencies]
+# `no_follow::open`: O_NOFOLLOW and ELOOP for the target.
+rustix = { version = "1.1.6", features = ["fs"] }
+
+# The binaries hold no tests (the library does): `cargo test` builds no empty test harness for them, each of which
+# linked the whole crate again. They still build for integration tests (CARGO_BIN_EXE_*) and clippy --all-targets.
+
+[[example]]
+name = "biome_zoom_fixture"
+required-features = ["test-support"]
+
+[[example]]
+name = "spawning_bench"
+required-features = ["test-support"]
+
+[[example]]
+name = "paletted_fixture"
+required-features = ["test-support"]
+
+[[example]]
+name = "generation_tick_fixture"
+required-features = ["test-support"]
+
+[[example]]
+name = "level_ticks_bench"
+required-features = ["test-support"]

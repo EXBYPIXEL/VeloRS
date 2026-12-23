@@ -3,15 +3,15 @@
 //! `basalt_blobs` / `blackstone_blobs`).
 //!
 //! Real API, no reimplementation of placement: every
-//! stamped cell is computed by Horizon's own
-//! `horizon_world::worldgen::replace_blobs::
+//! stamped cell is computed by Velors's own
+//! `velors_world::worldgen::replace_blobs::
 //! ReplaceBlobsFeature::place` (vendored
-//! `crates/horizon-world/src/worldgen/replace_blobs.rs`),
+//! `crates/velors-world/src/worldgen/replace_blobs.rs`),
 //! reached through the existing Bedrock-boundary wrapper
-//! `crate::features::horizon_replace_blob_cells_in`
+//! `crate::features::velors_replace_blob_cells_in`
 //! (synthetic Java registry + virtual predicate world
 //! there; origin clamp/descent, per-axis uniform radius
-//! draws and the Manhattan-shell walk are Horizon's).
+//! draws and the Manhattan-shell walk are Velors's).
 //! This file adds the nether presets (kind -> Bedrock
 //! block name, radius 3..=7, nether bounds 0..=127),
 //! stamp-ready `(pos, kind)` pairs, a
@@ -21,7 +21,7 @@
 //! wrapping-arithmetic mirror so the borrowing entry
 //! stays cell-for-cell identical to the `'static` entry
 //! even at `i32` bound extremes, hardened in pass6
-//! with Horizon's descent work limit mirrored into the
+//! with Velors's descent work limit mirrored into the
 //! snapshot scan (points 8-9 below) so huge generic
 //! bounds cannot make the borrowing entry probe
 //! billions of cells the `'static` entry never would.
@@ -103,7 +103,7 @@
 //! point 10 caller-cache audit).
 //! `features.rs` still requires
 //! `F: Fn(i32, i32, i32) -> bool + 'static`
-//! (`horizon_replace_blob_cells_in`,
+//! (`velors_replace_blob_cells_in`,
 //! features.rs line 1605), and
 //! the dimensions caller borrows `&Gen` + `&Overlay`
 //! in its predicate (`Gen` is not `Clone`, Rc caches
@@ -116,27 +116,27 @@
 //! 1. They take `F: FnMut(i32, i32, i32) -> bool`
 //!    with NO `'static` bound, so the closure may
 //!    borrow `&Gen`, `&Overlay`, and a caller cache.
-//! 2. They scan Horizon's descent column with that
+//! 2. They scan Velors's descent column with that
 //!    predicate ONLY to bound a snapshot: clamp y to
 //!    `min_y + 1..=max_y`, probe down to `min_y + 2`,
 //!    first target is the centre. No target (or an
 //!    origin at/below `min_y + 1`) returns empty with
-//!    no RNG consumed, exactly Horizon's no-place
+//!    no RNG consumed, exactly Velors's no-place
 //!    cases. This scan decides nothing about
-//!    placement; Horizon re-runs its own descent.
+//!    placement; Velors re-runs its own descent.
 //! 3. They snapshot every target cell in the
 //!    Manhattan ball of radius `radius_max` (7 for
 //!    nether) around that centre into an owned
 //!    `HashSet`, then delegate to the `'static`
 //!    entry with a closure owning the set. Every
-//!    cell Horizon can probe is answered identically:
+//!    cell Velors can probe is answered identically:
 //!    descent probes above the centre are non-target
 //!    by the scan, the centre is in the ball, and
 //!    shell probes satisfy Manhattan depth
 //!    `<= max(rx, ry, rz) <= radius_max`, i.e. lie in
 //!    the ball. For a pure predicate the result is
 //!    cell-for-cell, order-for-order, draw-for-draw
-//!    the borrowing-predicate Horizon call (pinned
+//!    the borrowing-predicate Velors call (pinned
 //!    by test against the `'static` entry). If the
 //!    predicate's answers change mid-call, the
 //!    defined semantics are the frozen snapshot.
@@ -145,7 +145,7 @@
 //!    (701) predicate calls per nether try, centre
 //!    probed twice. That is the price of not editing
 //!    `features.rs`; dropping its `'static` bound
-//!    (lifetime on `HorizonCellWorld`, see git
+//!    (lifetime on `VelorsCellWorld`, see git
 //!    history of this header) remains an optional
 //!    optimisation, no longer a prerequisite. The
 //!    `FnMut` bound lets the caller cache per-column
@@ -222,11 +222,11 @@
 //!    i32 extreme before any probe or RNG draw
 //!    (`validate_dimension_bounds` line 5021,
 //!    `validate_feature_origin` line 5063, applied
-//!    in `horizon_replace_blob_cells_in`). The
+//!    in `velors_replace_blob_cells_in`). The
 //!    borrowing entry mirrors both guards exactly,
 //!    before its scan, so equivalence includes
 //!    probe count: without the mirror it probed the
-//!    caller's predicate up to Horizon's descent
+//!    caller's predicate up to Velors's descent
 //!    work limit (`REPLACE_BLOB_DESCENT_PROBE_LIMIT`,
 //!    1,048,576, vendored replace_blobs.rs:95) for
 //!    inputs the `'static` entry rejects instantly
@@ -261,7 +261,7 @@
 //!    snapshot re-probes it: delegate finds no centre,
 //!    empty, no RNG) or shift it (false above the
 //!    centre in the scan, true there in the snapshot:
-//!    Horizon's re-descent centres on the higher
+//!    Velors's re-descent centres on the higher
 //!    snapshot cell). Both are pinned by test so the
 //!    semantics cannot drift silently. A predicate
 //!    panic during scan or snapshot propagates with
@@ -371,8 +371,8 @@
 //! in this header may have drifted with parallel
 //! edits and are not load-bearing.
 
-use crate::features::{horizon_replace_blob_cells_in, LegacyRandom};
-use horizon_core::random::RandomSource as _;
+use crate::features::{velors_replace_blob_cells_in, LegacyRandom};
+use velors_core::random::RandomSource as _;
 use std::collections::HashSet;
 
 /// Bedrock nether build bounds (dimensions facts:
@@ -430,7 +430,7 @@ impl ReplaceBlobKind {
     }
 
     /// Uniform radius range, sampled independently
-    /// per axis by Horizon (three draws, x/y/z).
+    /// per axis by Velors (three draws, x/y/z).
     const fn radius_range(self) -> (i32, i32) {
         (3, 7)
     }
@@ -447,8 +447,8 @@ impl ReplaceBlobKind {
 }
 
 /// One stamp-ready cell: position plus which blob
-/// kind wrote it, in Horizon's write order. Cells
-/// are already target-filtered by Horizon against
+/// kind wrote it, in Velors's write order. Cells
+/// are already target-filtered by Velors against
 /// the caller's predicate; the caller only clips to
 /// its chunk/overlay bounds (e.g. `dim_put`) and
 /// writes `bedrock_name()`.
@@ -521,12 +521,12 @@ impl ReplaceBlobStamp {
     }
 }
 
-/// Generic entry: Horizon's replace-blob shell for
+/// Generic entry: Velors's replace-blob shell for
 /// an explicit radius range and dimension bounds,
 /// against real terrain via `is_target`. Delegates
 /// unchanged to
-/// `features::horizon_replace_blob_cells_in`, so
-/// its contract is inherited exactly: Horizon clamps
+/// `features::velors_replace_blob_cells_in`, so
+/// its contract is inherited exactly: Velors clamps
 /// the origin to `min_y + 1..=max_y`, descends to
 /// the first target cell (a heightmap/air origin
 /// above the target is correct input), samples the
@@ -557,7 +557,7 @@ fn replace_blob_cells_with_radius<F>(
 where
     F: Fn(i32, i32, i32) -> bool + 'static,
 {
-    horizon_replace_blob_cells_in(
+    velors_replace_blob_cells_in(
         origin, radius_min, radius_max, rng, min_y, max_y, is_target,
     )
 }
@@ -570,7 +570,7 @@ where
 /// the caller's overlay). Biome gating, origin
 /// sampling and try counts are the caller's (module
 /// header, live wiring); this function places at most one
-/// shell and consumes exactly Horizon's three radius
+/// shell and consumes exactly Velors's three radius
 /// draws when it places, none when it does not.
 #[cfg(all(test, feature = "g4-tests"))]
 fn nether_replace_blob_cells<F>(
@@ -624,10 +624,10 @@ const fn manhattan_ball_cells(r: i32) -> usize {
     (2 * r + 1) * (2 * r * r + 2 * r + 3) / 3
 }
 
-/// Horizon's descent work limit, mirrored (module
+/// Velors's descent work limit, mirrored (module
 /// header, contract point 8): vendored
 /// `ReplaceBlobsFeature::place`
-/// (`crates/horizon-world/src/worldgen/
+/// (`crates/velors-world/src/worldgen/
 /// replace_blobs.rs:95`) probes at most this many
 /// descent cells before erroring, and `features.rs`
 /// discards that error. Since pass10 the guarded
@@ -668,7 +668,7 @@ const REPLACE_BLOB_MAX_PREDICATE_PROBES: usize =
 const NETHER_REPLACE_BLOB_MAX_PREDICATE_PROBES: usize =
     126 + manhattan_ball_cells(7);
 
-/// Borrowing-predicate generic entry: same Horizon
+/// Borrowing-predicate generic entry: same Velors
 /// shell as `replace_blob_cells_with_radius`, but
 /// `is_target` may borrow caller state (`&Gen`,
 /// `&Overlay`, a cache) -- no `'static` bound.
@@ -678,7 +678,7 @@ const NETHER_REPLACE_BLOB_MAX_PREDICATE_PROBES: usize =
 /// the module header to be the vanilla one.
 ///
 /// Mechanism (contract points 2-3): scan the descent
-/// column to find the centre Horizon will find,
+/// column to find the centre Velors will find,
 /// snapshot target cells in the Manhattan ball of
 /// radius `radius_max` around it, delegate to the
 /// `'static` entry owning that snapshot. Invalid
@@ -691,8 +691,8 @@ const NETHER_REPLACE_BLOB_MAX_PREDICATE_PROBES: usize =
 /// `min_y + 1` likewise; no target in the descent
 /// column probes the column only and consumes no
 /// RNG. Coordinates and the `min_y + 1` floor wrap
-/// exactly as Horizon's shell offsets and clamp do,
-/// and the scan stops at Horizon's descent work
+/// exactly as Velors's shell offsets and clamp do,
+/// and the scan stops at Velors's descent work
 /// limit (contract point 8), so equivalence with
 /// the `'static` entry -- cells, order, RNG, and
 /// probe count -- holds even at `i32` bound and
@@ -736,17 +736,17 @@ where
     {
         return Vec::new();
     }
-    // Horizon's clamp + floor rule, mirrored only to
+    // Velors's clamp + floor rule, mirrored only to
     // bound the snapshot (it re-runs both itself):
     // origin y clamps to min_y + 1..=max_y, and a
     // clamped origin at min_y + 1 places nothing
     // without probing; the lowest probed cell is
     // min_y + 2. Wrapping arithmetic mirrors
-    // Horizon's exactly (pass5); since pass10 the
+    // Velors's exactly (pass5); since pass10 the
     // guards above reject the i32 extremes where
     // wrapping would matter, in both entries, so
     // this is now belt-and-braces. The scan also
-    // mirrors Horizon's loop order -- floor check,
+    // mirrors Velors's loop order -- floor check,
     // work-limit check, probe, wrapping_sub (pass6)
     // -- with the budget kept as defence: the span
     // cap bounds descent probes to 4,095, far under
@@ -774,7 +774,7 @@ where
     let Some(centre_y) = centre_y else {
         return Vec::new();
     };
-    // Snapshot the only cells Horizon's shell can
+    // Snapshot the only cells Velors's shell can
     // probe: Manhattan depth <= max(rx, ry, rz), and
     // each radius is <= radius_max.
     let r = radius_max;
@@ -816,7 +816,7 @@ where
 /// fresh predicate (contract point 5). Biome
 /// gating, origin sampling and try counts are the
 /// caller's; this places at most one shell and
-/// consumes exactly Horizon's three radius draws
+/// consumes exactly Velors's three radius draws
 /// when it places, none when it does not.
 fn nether_replace_blob_cells_borrowing<F>(
     kind: ReplaceBlobKind,
@@ -897,7 +897,7 @@ mod tests {
     #[test]
     fn generic_entry_delegates_to_features_api() {
         // Same seed, same inputs: the wrapper must
-        // return Horizon's cells verbatim, in order —
+        // return Velors's cells verbatim, in order —
         // it adds no walk of its own.
         let mut a = LegacyRandom::new(42);
         let wrapped = replace_blob_cells_with_radius(
@@ -910,7 +910,7 @@ mod tests {
             |_, _, _| true,
         );
         let mut b = LegacyRandom::new(42);
-        let direct = crate::features::horizon_replace_blob_cells_in(
+        let direct = crate::features::velors_replace_blob_cells_in(
             (4, 64, 4),
             2,
             2,
@@ -944,8 +944,8 @@ mod tests {
     }
 
     #[test]
-    fn descent_and_target_filter_are_horizons() {
-        // Air origin above a target plane: Horizon
+    fn descent_and_target_filter_are_velorss() {
+        // Air origin above a target plane: Velors
         // descends to the plane and the radius-1 shell
         // keeps only the five in-plane cells.
         let mut rng = LegacyRandom::new(1);
@@ -1050,7 +1050,7 @@ mod tests {
                 )
             );
             assert!(!cells.is_empty());
-            // Per-axis radius is at most 7 and Horizon
+            // Per-axis radius is at most 7 and Velors
             // stops at shell depth max(rx, ry, rz), so
             // every cell is within Manhattan 7 of the
             // origin and inside nether bounds.
@@ -1399,7 +1399,7 @@ mod tests {
     fn borrowing_input_guards_and_max_descent() {
         // Contract point 8 (pass10): span 4096 is
         // the tallest accepted column; its descent
-        // probes 4,095 cells, far under Horizon's
+        // probes 4,095 cells, far under Velors's
         // mirrored work limit. Span 4097 rejects
         // before any probe, in both entries.
         use std::cell::Cell;
@@ -1504,7 +1504,7 @@ mod tests {
         // Centre shift: scan answers pure (target
         // plane y <= 64, centre 64 after 7 probes),
         // snapshot additionally claims (0, 70, 0).
-        // Horizon's re-descent centres on the higher
+        // Velors's re-descent centres on the higher
         // snapshot cell, so it is stamped -- the
         // defined snapshot semantics, pinned.
         calls.set(0);

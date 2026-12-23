@@ -1,8 +1,8 @@
-//! Iceberg placement: Horizon's own vanilla `minecraft:iceberg`
+//! Iceberg placement: Velors's own vanilla `minecraft:iceberg`
 //! feature, reached through its public configured-feature
 //! dispatcher — LIVE (header-truth re-grep 2026-12-16).
 //! Production chain in `src/worldgen.rs`:
-//! `decoration_feature_table` adds `bedrock_horizon:iceberg`
+//! `decoration_feature_table` adds `velors:iceberg`
 //! to the frozen-ocean / deep-frozen-ocean step-9 rows
 //! (under `options.decoration`), `Gen::decorate_chunk`
 //! dispatches that name to `Gen::decorate_iceberg`, and
@@ -52,7 +52,7 @@
 //! fails the biome filter) -> `decorate_iceberg`. Its RNG
 //! is one `LegacyRandom` seeded from the plan-reseeded
 //! stream, consumed in order rarity -> in-square -> blue
-//! share -> Horizon body; the snapshot/claim draw nothing.
+//! share -> Velors body; the snapshot/claim draw nothing.
 //! The stamped overlay is applied in `generate` AFTER the
 //! material_stage surface walk (feature-after-surface),
 //! then blue-ice/freeze/validation run over the result.
@@ -70,7 +70,7 @@
 //! names are merge-order, not feature-order. (2) The
 //! caller's snapshot spans radius 12 and
 //! `SEA_LEVEL-43..=SEA_LEVEL+43` (extended 2026-12-16
-//! G4 from -18), covering Horizon's cut-out carve
+//! G4 from -18), covering Velors's cut-out carve
 //! descent to `sea_level - over` (`over` up to 42), so
 //! pre-existing packed/blue/snow cells in carve reach
 //! are read and carved. Conversely the 12-block
@@ -88,20 +88,20 @@
 //!
 //! Why not call the vendored feature directly (blocked, grep
 //! proof at audit 2026-12-16):
-//! `crates/horizon-world/src/worldgen/iceberg.rs` declares
+//! `crates/velors-world/src/worldgen/iceberg.rs` declares
 //! `pub struct IcebergFeature` but both entry points are
 //! crate-private — `pub(crate) fn decode(...)` (line 35) and
 //! `pub(crate) fn place(...)` (line 71) — and its fields are
 //! private, so `src/` can name the type but cannot construct
 //! or run it. The public route is
-//! `horizon_world::worldgen::feature_graph::FeatureDefinition::
+//! `velors_world::worldgen::feature_graph::FeatureDefinition::
 //! from_json_with_blocks` + `FeatureDefinition::place`, whose
 //! `"minecraft:iceberg"` arm decodes `IcebergFeature` and whose
 //! `Self::Iceberg` arm calls its `place` — the vendored body
 //! (ellipse/round shapes, snow-on-top roll, smoothing,
 //! cut-out carve, short-circuited RNG draws) runs unchanged.
 //!
-//! Why not reuse `features::horizon_configured_feature_cells*`:
+//! Why not reuse `features::velors_configured_feature_cells*`:
 //! its synthetic vegetation palette has `snow_block` and
 //! `snow_layer` but no Java `minecraft:snow`, and
 //! `IcebergFeature::decode` requires default states for
@@ -125,20 +125,20 @@
 //! the Java alias `snow_block` both read as Java `snow_block`,
 //! Bedrock `snow_layer` reads as Java `snow`, `flowing_water`
 //! as `water`; `None` = air; unknown names read as stone, a
-//! conservative obstacle Horizon will not replace — pre-map
+//! conservative obstacle Velors will not replace — pre-map
 //! terrain names outside the palette). Writes come back as
 //! Bedrock cells (Java `snow_block` is returned as Bedrock
 //! `minecraft:snow` — `minecraft:snow_block` is NOT a Bedrock
 //! registry id and would fall back to stone; Java `snow` is
-//! returned as `minecraft:snow_layer`) in Horizon write
+//! returned as `minecraft:snow_layer`) in Velors write
 //! order; writes outside `min_y..=max_y` are dropped at this
 //! boundary and reads outside it are air, never the caller
-//! closure's terrain (Horizon's over-height can exceed a sea
+//! closure's terrain (Velors's over-height can exceed a sea
 //! level near the ceiling, and a solid read above the ceiling
-//! would change Horizon's replaceability/RNG draws for the
+//! would change Velors's replaceability/RNG draws for the
 //! clipped layers). An origin x/z or sea level within the
 //! body's reach of an i32 extreme errors before any RNG
-//! draw, since Horizon's wrapping offsets would otherwise
+//! draw, since Velors's wrapping offsets would otherwise
 //! stamp the wrapped cells in-height on the opposite side
 //! of the world instead of clipping them. A rewrite of a
 //! cell this feature already wrote with the same Bedrock
@@ -151,12 +151,12 @@
 //! `IcebergStampGuard::stamp_report(..).cells` — never the
 //! raw write sequence and never bare `final_cells()`
 //! (see Wiring as landed below).
-//! Horizon's `place` overwrites the origin y with
+//! Velors's `place` overwrites the origin y with
 //! `world.generation().sea_level`, so `origin.1` is ignored
 //! and `sea_level` is the real datum. The RNG is the caller's
-//! `horizon_core::random::RandomSource` stream
+//! `velors_core::random::RandomSource` stream
 //! (`features::LegacyRandom` implements it); draw order is
-//! Horizon's, untouched.
+//! Velors's, untouched.
 //!
 //! Wiring as landed (supersedes the old pass-1/pass4
 //! integrator instructions, which must not be followed):
@@ -216,7 +216,7 @@
 //! which 1/100 is blue. A single 0.10 gate with a 0.25 blue
 //! share therefore over-produces blue icebergs ~25-50x and
 //! must not be reintroduced. The wired edition is Bedrock
-//! (target Bedrock 1.21.50), but the Horizon body itself
+//! (target Bedrock 1.21.50), but the Velors body itself
 //! is Java-shaped: 30% ellipse / 30% snow-cap rolls vs
 //! Bedrock's 20% ellipse, so Bedrock rates do not make
 //! the stamped shape Bedrock-vanilla. The in-square
@@ -229,7 +229,7 @@
 //! this module must not invent the stream the integrator's
 //! decoration plan owns. Pass5 hardens that contract only:
 //! derived exact totals / at-least-one / both-kinds /
-//! blue-share rationals, the Horizon body's own ellipse +
+//! blue-share rationals, the Velors body's own ellipse +
 //! snow-on-top rolls stated beside the vanilla ones (so a
 //! Bedrock-rate wiring cannot silently claim a Bedrock
 //! body), and `validate()` rejecting any drift from the
@@ -240,15 +240,15 @@
 //! Not phone-verified; generation diff vs BDS still owed.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use horizon_core::random::RandomSource as _;
+use velors_core::random::RandomSource as _;
 
-use horizon_core::random::RandomSource;
-use horizon_world::registry::BlockStateId;
-use horizon_world::worldgen::feature::FeatureBlocks;
-use horizon_world::worldgen::feature_graph::FeatureDefinition;
+use velors_core::random::RandomSource;
+use velors_world::registry::BlockStateId;
+use velors_world::worldgen::feature::FeatureBlocks;
+use velors_world::worldgen::feature_graph::FeatureDefinition;
 
 /// Which vanilla configured iceberg to place: the `state`
-/// Horizon stamps (snow-on-top still rolls `snow_block`).
+/// Velors stamps (snow-on-top still rolls `snow_block`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IcebergKind {
     /// `iceberg_packed`: `minecraft:packed_ice` body.
@@ -326,26 +326,26 @@ pub struct IcebergRateContract {
     /// conditional share must never be applied on top.
     pub blue_share_of_try: Option<(u32, u32)>,
     /// Vanilla ellipse-shape chance for this edition, exact
-    /// rational. The Horizon body this module runs always
+    /// rational. The Velors body this module runs always
     /// rolls the Java value (`next_double() > 0.7`, i.e.
     /// 3/10, likewise its snow-on-top roll), so wiring the
     /// Bedrock rates still stamps a Java-shaped body until
     /// the body itself is harmonized — rates alone do not
     /// make it Bedrock-vanilla.
     pub vanilla_ellipse_chance: (u32, u32),
-    /// Ellipse chance the Horizon body actually rolls,
+    /// Ellipse chance the Velors body actually rolls,
     /// whichever edition's rates are wired: `3/10`
-    /// (`crates/horizon-world/src/worldgen/iceberg.rs`
+    /// (`crates/velors-world/src/worldgen/iceberg.rs`
     /// `is_ellipse = next_double() > 0.7`). Equal to
     /// `vanilla_ellipse_chance` for Java, NOT for Bedrock
     /// (`1/5`) — see `body_matches_vanilla_ellipse`.
-    pub horizon_body_ellipse_chance: (u32, u32),
-    /// Snow-on-top chance the Horizon body actually rolls:
+    pub velors_body_ellipse_chance: (u32, u32),
+    /// Snow-on-top chance the Velors body actually rolls:
     /// `3/10` (`snow_on_top = next_double() > 0.7`, same
     /// vendored body). No Bedrock vanilla value is asserted
     /// here (unsourced in this repo), so this field must
     /// not be read as one.
-    pub horizon_body_snow_on_top_chance: (u32, u32),
+    pub velors_body_snow_on_top_chance: (u32, u32),
 }
 
 const JAVA_TRIES: &[IcebergTry] = &[
@@ -383,16 +383,16 @@ pub fn iceberg_rate_contract(
             tries: JAVA_TRIES,
             blue_share_of_try: None,
             vanilla_ellipse_chance: (3, 10),
-            horizon_body_ellipse_chance: (3, 10),
-            horizon_body_snow_on_top_chance: (3, 10),
+            velors_body_ellipse_chance: (3, 10),
+            velors_body_snow_on_top_chance: (3, 10),
         },
         IcebergEdition::Bedrock => IcebergRateContract {
             edition,
             tries: BEDROCK_TRIES,
             blue_share_of_try: Some((1, 100)),
             vanilla_ellipse_chance: (1, 5),
-            horizon_body_ellipse_chance: (3, 10),
-            horizon_body_snow_on_top_chance: (3, 10),
+            velors_body_ellipse_chance: (3, 10),
+            velors_body_snow_on_top_chance: (3, 10),
         },
     }
 }
@@ -586,13 +586,13 @@ impl IcebergRateContract {
         )
     }
 
-    /// Whether the Horizon body's ellipse roll equals
+    /// Whether the Velors body's ellipse roll equals
     /// this edition's vanilla ellipse chance: `true` for
     /// Java (`3/10` = `3/10`), `false` for Bedrock (body
     /// `3/10` vs vanilla `1/5`). `false` means wiring
     /// these rates still stamps a Java-shaped body.
     pub fn body_matches_vanilla_ellipse(&self) -> bool {
-        self.horizon_body_ellipse_chance
+        self.velors_body_ellipse_chance
             == self.vanilla_ellipse_chance
     }
 
@@ -601,7 +601,7 @@ impl IcebergRateContract {
     /// Production gate, not test decoration: `validate`
     /// (called by `Gen::decorate_iceberg` before any
     /// stamp) and `iceberg_cells` itself (before any RNG
-    /// draw / Horizon placement) both refuse to emit
+    /// draw / Velors placement) both refuse to emit
     /// cells when this fails, so a drifted rate or a
     /// broken helper changes generation output (no
     /// iceberg) instead of silently stamping at wrong
@@ -656,7 +656,7 @@ impl IcebergRateContract {
         // Ellipse honesty is part of the same gate: the
         // body-match flag must agree with the raw fields.
         self.body_matches_vanilla_ellipse()
-            == (self.horizon_body_ellipse_chance
+            == (self.velors_body_ellipse_chance
                 == self.vanilla_ellipse_chance)
     }
 
@@ -702,8 +702,8 @@ impl IcebergRateContract {
             ))?;
         }
         proper_reduced(self.vanilla_ellipse_chance)?;
-        proper_reduced(self.horizon_body_ellipse_chance)?;
-        proper_reduced(self.horizon_body_snow_on_top_chance)?;
+        proper_reduced(self.velors_body_ellipse_chance)?;
+        proper_reduced(self.velors_body_snow_on_top_chance)?;
         match self.blue_share_of_try {
             Some(share) => {
                 proper_reduced(share)?;
@@ -746,7 +746,7 @@ impl IcebergRateContract {
     }
 }
 
-/// One Horizon write, as a Bedrock cell. Stamp in order;
+/// One Velors write, as a Bedrock cell. Stamp in order;
 /// later writes win (see `IcebergOutcome::final_cells`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct IcebergCell {
@@ -757,7 +757,7 @@ pub struct IcebergCell {
     pub name: &'static str,
 }
 
-/// Result of one iceberg placement: Horizon's success flag
+/// Result of one iceberg placement: Velors's success flag
 /// (always `true` on the iceberg arm) plus every write it
 /// made, in order — including carve/smooth writes of
 /// air/water over cells it placed earlier in the same call.
@@ -832,7 +832,7 @@ impl IcebergDuplicateDecision {
 
 /// What one guarded stamp actually emits: the cells to hand
 /// to `Gen::put` (exactly once), the final cells withheld
-/// as identical position+name duplicates, and Horizon's
+/// as identical position+name duplicates, and Velors's
 /// placed flag split out so an empty stamp is never
 /// ambiguous. Accounting is complete for a placed
 /// outcome: `cells.len() + suppressed_cells.len()` is the
@@ -1233,10 +1233,10 @@ fn build_palette() -> Palette {
 fn with_bindings<R>(
     palette: &Palette,
     f: impl FnOnce(
-        &horizon_world::worldgen::block_feature::FeatureBlockBindings<'_>,
+        &velors_world::worldgen::block_feature::FeatureBlockBindings<'_>,
     ) -> R,
 ) -> R {
-    use horizon_core::nbt::Tag;
+    use velors_core::nbt::Tag;
     let states: Vec<Tag> = palette
         .states
         .iter()
@@ -1258,7 +1258,7 @@ fn with_bindings<R>(
             Tag::compound(entries)
         })
         .collect();
-    let defaults: horizon_core::nbt::Compound = palette
+    let defaults: velors_core::nbt::Compound = palette
         .defaults
         .iter()
         .map(|(name, id)| {
@@ -1268,11 +1268,11 @@ fn with_bindings<R>(
             )
         })
         .collect();
-    let registry = horizon_world::registry::BlockRegistry::from_nbt(
+    let registry = velors_world::registry::BlockRegistry::from_nbt(
         &Tag::compound([
             (
                 "DataVersion",
-                Tag::Int(horizon_world::DATA_VERSION),
+                Tag::Int(velors_world::DATA_VERSION),
             ),
             ("states", Tag::List(states.clone())),
             ("defaults", Tag::Compound(defaults)),
@@ -1312,7 +1312,7 @@ fn with_bindings<R>(
     let collision_tag = Tag::compound([
         (
             "DataVersion",
-            Tag::Int(horizon_world::DATA_VERSION),
+            Tag::Int(velors_world::DATA_VERSION),
         ),
         ("states", Tag::List(states.clone())),
         (
@@ -1322,12 +1322,12 @@ fn with_bindings<R>(
         ("cached_shapes", Tag::IntArray(cached)),
     ]);
     let collisions =
-        horizon_world::collision::CachedCollisionRegistry::from_nbt(
+        velors_world::collision::CachedCollisionRegistry::from_nbt(
             &collision_tag,
             &registry,
         )
         .expect("iceberg palette collisions are valid");
-    let mut block_flags: horizon_core::nbt::Compound =
+    let mut block_flags: velors_core::nbt::Compound =
         BTreeMap::new();
     for (name, id) in &palette.defaults {
         let class = palette.flags[*id as usize];
@@ -1353,11 +1353,11 @@ fn with_bindings<R>(
         );
     }
     let properties =
-        horizon_world::block_properties::BlockPropertiesRegistry::from_nbt(
+        velors_world::block_properties::BlockPropertiesRegistry::from_nbt(
             &Tag::compound([
                 (
                     "DataVersion",
-                    Tag::Int(horizon_world::DATA_VERSION),
+                    Tag::Int(velors_world::DATA_VERSION),
                 ),
                 ("states", Tag::List(states)),
                 ("blocks", Tag::Compound(block_flags)),
@@ -1368,7 +1368,7 @@ fn with_bindings<R>(
         .expect("iceberg palette properties are valid");
     let tags: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let providers =
-        horizon_world::worldgen::state_provider::StateProviderBindings::new(
+        velors_world::worldgen::state_provider::StateProviderBindings::new(
             &registry,
             BTreeSet::new(),
             &tags,
@@ -1377,7 +1377,7 @@ fn with_bindings<R>(
         .with_block_properties(&properties)
         .expect("iceberg provider properties are valid");
     let catalog =
-        horizon_world::worldgen::state_provider::StateProviderCatalog::from_resources(
+        velors_world::worldgen::state_provider::StateProviderCatalog::from_resources(
             &BTreeMap::new(),
         )
         .expect("empty provider catalog is valid");
@@ -1386,7 +1386,7 @@ fn with_bindings<R>(
             .into_iter()
             .collect();
     let placement =
-        horizon_world::block_placement::BlockPlacementBindings::new(
+        velors_world::block_placement::BlockPlacementBindings::new(
             &registry,
             &properties,
             &BTreeSet::new(),
@@ -1394,7 +1394,7 @@ fn with_bindings<R>(
         )
         .expect("iceberg placement bindings are valid");
     let bindings =
-        horizon_world::worldgen::block_feature::FeatureBlockBindings::with_tags(
+        velors_world::worldgen::block_feature::FeatureBlockBindings::with_tags(
             &registry,
             BTreeSet::new(),
             &tags,
@@ -1462,9 +1462,9 @@ fn feature_blocks(palette: &Palette) -> FeatureBlocks {
     }
 }
 
-/// Caller world adapter: reads block names, records Horizon
+/// Caller world adapter: reads block names, records Velors
 /// writes over an overlay (later reads in the same feature
-/// see earlier writes, as in Horizon — smoothing and the
+/// see earlier writes, as in Velors — smoothing and the
 /// cut-out carve depend on it).
 struct IcebergWorld<'a> {
     palette: &'a Palette,
@@ -1482,7 +1482,7 @@ impl IcebergWorld<'_> {
         let short = match short {
             // Bedrock `snow` is the full snow block (Java
             // `snow_block`); only `snow_layer` is Java `snow`.
-            // Reading Bedrock snow as the layer made Horizon
+            // Reading Bedrock snow as the layer made Velors
             // refuse to replace it (it replaces snow_block).
             "snow" | "snow_block" => "snow_block",
             "snow_layer" => "snow",
@@ -1498,7 +1498,7 @@ impl IcebergWorld<'_> {
     }
     fn read_id(&self, x: i32, y: i32, z: i32) -> u32 {
         // Out-of-height reads are air in vanilla, whatever
-        // the caller closure would answer there: Horizon's
+        // the caller closure would answer there: Velors's
         // clipped over/under layers still read (and draw
         // RNG on) those cells, so a solid closure answer
         // above the ceiling / below the floor would change
@@ -1516,7 +1516,7 @@ impl IcebergWorld<'_> {
         }
     }
     fn write(&mut self, pos: [i32; 3], state: u32) {
-        // Dimension ceiling/floor: Horizon can stamp up to
+        // Dimension ceiling/floor: Velors can stamp up to
         // ~42 above sea level (and carve/smooth one higher);
         // never hand the caller cells it cannot stamp.
         if !(self.min_y..=self.max_y).contains(&pos[1]) {
@@ -1534,7 +1534,7 @@ impl IcebergWorld<'_> {
         // an id-only check would record the same
         // position+name twice. The overlay still takes
         // the new state id, so later reads in this
-        // feature see the write Horizon made. Only the
+        // feature see the write Velors made. Only the
         // feature's own overlay counts — a first write
         // matching the pre-existing snapshot name still
         // records, since the assembled chunk may differ
@@ -1591,7 +1591,7 @@ fn bedrock_name(java: &str) -> &'static str {
     }
 }
 
-impl horizon_world::worldgen::feature::FeatureWorld
+impl velors_world::worldgen::feature::FeatureWorld
     for IcebergWorld<'_>
 {
     type Error = std::convert::Infallible;
@@ -1614,17 +1614,17 @@ impl horizon_world::worldgen::feature::FeatureWorld
     }
 }
 
-impl horizon_world::worldgen::placement::PlacementContext
+impl velors_world::worldgen::placement::PlacementContext
     for IcebergWorld<'_>
 {
     fn generation(
         &self,
-    ) -> horizon_world::worldgen::anchor::WorldGenerationContext
+    ) -> velors_world::worldgen::anchor::WorldGenerationContext
     {
         // Iceberg's place() reads sea_level from here and
         // overwrites the origin y with it — this must be the
         // caller's datum, not a hardcoded overworld value.
-        horizon_world::worldgen::anchor::WorldGenerationContext::from_inclusive_bounds(
+        velors_world::worldgen::anchor::WorldGenerationContext::from_inclusive_bounds(
             self.min_y,
             self.max_y,
             self.sea_level,
@@ -1634,7 +1634,7 @@ impl horizon_world::worldgen::placement::PlacementContext
         &mut self,
     ) -> Result<
         i32,
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         Ok(self.min_y)
     }
@@ -1642,7 +1642,7 @@ impl horizon_world::worldgen::placement::PlacementContext
         &mut self,
     ) -> Result<
         i32,
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         Ok(self.max_y)
     }
@@ -1650,7 +1650,7 @@ impl horizon_world::worldgen::placement::PlacementContext
         &mut self,
     ) -> Result<
         i32,
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         Ok(self.sea_level)
     }
@@ -1659,7 +1659,7 @@ impl horizon_world::worldgen::placement::PlacementContext
         position: [i32; 3],
     ) -> Result<
         BlockStateId,
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         Ok(BlockStateId(
             self.read_id(position[0], position[1], position[2]),
@@ -1671,19 +1671,19 @@ impl horizon_world::worldgen::placement::PlacementContext
         state: BlockStateId,
     ) -> Result<
         (),
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         self.write(position, state.0);
         Ok(())
     }
     fn height(
         &mut self,
-        _kind: horizon_world::heightmap::HeightmapType,
+        _kind: velors_world::heightmap::HeightmapType,
         _x: i32,
         _z: i32,
     ) -> Result<
         i32,
-        horizon_world::worldgen::placement::PlacementQueryError,
+        velors_world::worldgen::placement::PlacementQueryError,
     > {
         // No heightmap is modelled here, so say so
         // instead of guessing one. The old scan returned
@@ -1697,24 +1697,24 @@ impl horizon_world::worldgen::placement::PlacementContext
         // `generation()`), so refusing changes no
         // stamped cell; a future arm that does query
         // gets an honest error, not a fabricated surface.
-        Err(horizon_world::worldgen::placement::
+        Err(velors_world::worldgen::placement::
             PlacementQueryError::Unavailable)
     }
 }
 
-/// Place one vanilla iceberg through Horizon's own
+/// Place one vanilla iceberg through Velors's own
 /// `IcebergFeature::place` (via the public dispatcher) at
 /// `origin` — origin y is overwritten with `sea_level` by
-/// Horizon, exactly as vanilla. Existing blocks are read
-/// from `block` (see module docs for name rules); Horizon
+/// Velors, exactly as vanilla. Existing blocks are read
+/// from `block` (see module docs for name rules); Velors
 /// replaces only air / snow_block / ice / water and carves
 /// its own body back to air (above water) or water (below).
 /// Inverted bounds, a sea level outside them, or an origin
 /// x/z / sea level within the body's reach of the i32
-/// extremes error before any RNG draw: Horizon's offsets
+/// extremes error before any RNG draw: Velors's offsets
 /// wrap (`wrapping_add`), so a body stamped at
 /// `i32::MAX` would reappear at `i32::MIN` in-height
-/// instead of clipping. Execution errors are Horizon's,
+/// instead of clipping. Execution errors are Velors's,
 /// as text.
 #[allow(clippy::too_many_arguments)]
 pub fn iceberg_cells<R: RandomSource>(
@@ -1730,7 +1730,7 @@ pub fn iceberg_cells<R: RandomSource>(
     // itself: both canonical contracts must validate
     // (which cross-checks every derived rational via
     // `derived_rates_consistent`) before any RNG draw
-    // or Horizon placement, so this entry point cannot
+    // or Velors placement, so this entry point cannot
     // stamp at drifted rates even if a caller skipped
     // its own `validate()`. Canonical contracts always
     // pass; failure means the rate table/helpers broke.
@@ -1762,7 +1762,7 @@ pub fn iceberg_cells<R: RandomSource>(
              i32 height"
         ));
     }
-    // Horizon's position offsets wrap, and its reads and
+    // Velors's position offsets wrap, and its reads and
     // writes reach |xo|,|zo| <= 11 (smooth ring) and
     // sea_level - 42 ..= sea_level + 43 (cut-out carve
     // below, over + smooth/carve above). An origin or
@@ -1772,7 +1772,7 @@ pub fn iceberg_cells<R: RandomSource>(
     // clipping at the dimension bounds. Margins are
     // rounded up (32 / 64) so a future reach change
     // inside them stays safe; origin y is not checked,
-    // Horizon overwrites it with sea_level. The
+    // Velors overwrites it with sea_level. The
     // production caller passes a chunk column and
     // SEA_LEVEL, nowhere near either margin.
     for (label, value, reach) in [
@@ -1850,7 +1850,7 @@ pub fn iceberg_cells_ocean<R: RandomSource>(
 #[cfg(all(test, feature = "g4-tests"))]
 mod tests {
     use super::*;
-    use horizon_core::random::LegacyRandom;
+    use velors_core::random::LegacyRandom;
 
     const SEA: i32 = 63;
     const MIN_Y: i32 = -64;
@@ -1921,7 +1921,7 @@ mod tests {
                 "unexpected iceberg cell {}",
                 cell.name
             );
-            // Horizon footprint: xo/zo within -11..11 of
+            // Velors footprint: xo/zo within -11..11 of
             // origin (a <= 11), carve a few wider.
             assert!((cell.pos.0 - 8).abs() <= 16);
             assert!((cell.pos.2 - 8).abs() <= 16);
@@ -1954,7 +1954,7 @@ mod tests {
 
     #[test]
     fn deterministic_for_same_seed_and_origin_y_ignored() {
-        // Horizon overwrites origin y with sea level, so a
+        // Velors overwrites origin y with sea level, so a
         // different origin y must not change the outcome.
         let run = |origin_y: i32| {
             let mut rng = LegacyRandom::new(20261214);
@@ -1975,7 +1975,7 @@ mod tests {
 
     #[test]
     fn solid_terrain_is_not_replaced() {
-        // Unknown/existing solid reads as stone; Horizon
+        // Unknown/existing solid reads as stone; Velors
         // only replaces air/snow_block/ice/water, so a
         // fully solid world yields no writes.
         let mut rng = LegacyRandom::new(1);
@@ -2027,7 +2027,7 @@ mod tests {
         assert_eq!(bedrock_name("snow_block"), "minecraft:snow");
         assert_eq!(bedrock_name("snow"), "minecraft:snow_layer");
         // Input: a world of Bedrock full snow blocks is
-        // replaceable terrain for Horizon (Java snow_block),
+        // replaceable terrain for Velors (Java snow_block),
         // so the body forms; reading it as the Java layer
         // (the old mapping) yielded zero writes.
         let mut rng = LegacyRandom::new(99);
@@ -2047,7 +2047,7 @@ mod tests {
 
     #[test]
     fn writes_are_clipped_to_dimension_bounds() {
-        // Sea level at the ceiling/floor: Horizon's
+        // Sea level at the ceiling/floor: Velors's
         // over/under structure must not leak cells outside
         // min_y..=max_y to the caller.
         for sea in [MIN_Y, MAX_Y] {
@@ -2284,7 +2284,7 @@ mod tests {
             assert_eq!(contract.validate(), Ok(()));
         }
         // The gate sits inside iceberg_cells before RNG:
-        // canonical rates pass and the Horizon body still
+        // canonical rates pass and the Velors body still
         // stamps real cells (not an empty/error outcome).
         let mut rng = LegacyRandom::new(7);
         let out = iceberg_cells_ocean(
@@ -2301,19 +2301,19 @@ mod tests {
     }
 
     #[test]
-    fn horizon_body_rolls_are_stated_not_assumed_vanilla() {
+    fn velors_body_rolls_are_stated_not_assumed_vanilla() {
         let java = iceberg_rate_contract(IcebergEdition::Java);
-        assert_eq!(java.horizon_body_ellipse_chance, (3, 10));
-        assert_eq!(java.horizon_body_snow_on_top_chance, (3, 10));
+        assert_eq!(java.velors_body_ellipse_chance, (3, 10));
+        assert_eq!(java.velors_body_snow_on_top_chance, (3, 10));
         assert!(java.body_matches_vanilla_ellipse());
         let bedrock =
             iceberg_rate_contract(IcebergEdition::Bedrock);
         // Same Java-shaped body under Bedrock rates:
         // ellipse 3/10 rolled vs 1/5 vanilla. Wiring the
         // Bedrock contract must not claim a Bedrock body.
-        assert_eq!(bedrock.horizon_body_ellipse_chance, (3, 10));
+        assert_eq!(bedrock.velors_body_ellipse_chance, (3, 10));
         assert_eq!(
-            bedrock.horizon_body_snow_on_top_chance,
+            bedrock.velors_body_snow_on_top_chance,
             (3, 10)
         );
         assert_eq!(bedrock.vanilla_ellipse_chance, (1, 5));
@@ -2740,7 +2740,7 @@ mod tests {
 
     #[test]
     fn out_of_height_terrain_does_not_change_the_body() {
-        // Sea near the ceiling/floor: Horizon's clipped
+        // Sea near the ceiling/floor: Velors's clipped
         // layers read out-of-height cells and draw RNG on
         // their replaceability, so a closure answering
         // packed_ice there must not change the outcome vs
@@ -2853,7 +2853,7 @@ mod tests {
 
     #[test]
     fn extreme_origin_or_sea_errors_before_rng_draw() {
-        // Horizon's offsets wrap: a body at an i32
+        // Velors's offsets wrap: a body at an i32
         // extreme would stamp in-height on the opposite
         // side of the world instead of clipping. Reject
         // before any draw; origin y stays ignored.
@@ -2922,8 +2922,8 @@ mod tests {
         // also underflowed past i32::MIN on an all-air
         // column at that floor). Bounds/sea-level queries
         // stay coherent with `generation()`, which is
-        // what Horizon's iceberg place actually reads.
-        use horizon_world::worldgen::placement::{
+        // what Velors's iceberg place actually reads.
+        use velors_world::worldgen::placement::{
             PlacementContext as _, PlacementQueryError,
         };
         let palette = build_palette();
@@ -2946,7 +2946,7 @@ mod tests {
         assert_eq!(world.max_y().unwrap(), MAX_Y);
         assert_eq!(world.sea_level().unwrap(), SEA);
         for kind in
-            horizon_world::heightmap::HeightmapType::ALL
+            velors_world::heightmap::HeightmapType::ALL
         {
             for (x, z) in [(0, 0), (i32::MAX, i32::MIN)] {
                 assert!(
@@ -2963,7 +2963,7 @@ mod tests {
         world.min_y = i32::MIN;
         assert!(matches!(
             world.height(
-                horizon_world::heightmap::HeightmapType::WorldSurface,
+                velors_world::heightmap::HeightmapType::WorldSurface,
                 0,
                 0,
             ),

@@ -1,4 +1,4 @@
-//! Horizon's 26.3 projection-style features
+//! Velors's 26.3 projection-style features
 //! (`minecraft:projected_random_patchy_square` +
 //! `minecraft:stepped_column_cluster`) via the vendored
 //! bodies — basalt wired production with SOURCED
@@ -34,7 +34,7 @@
 //! honestly: the veg palette has no nether_bricks /
 //! nether_brick_fence / nether_brick_stairs, so those
 //! three cannot enter the decode set (unknown names
-//! error in Horizon's holder-set decode);
+//! error in Velors's holder-set decode);
 //! `projected_read_name` proxies them to `bedrock`
 //! (predicate-equivalent for both presets here:
 //! not replaceable, not continue/project-through,
@@ -69,9 +69,9 @@
 //! VERSION CHECK FIRST (Java 26.3 vs Bedrock 1.21.50,
 //! done before writing any wrapper):
 //! - Vendored source is Java 26.3 by its own docs:
-//!   `crates/horizon-world/src/worldgen/projected.rs:1`
+//!   `crates/velors-world/src/worldgen/projected.rs:1`
 //!   ("26.3 projection-style features"),
-//!   `crates/horizon-core/src/version.rs` pins
+//!   `crates/velors-core/src/version.rs` pins
 //!   `VANILLA_VERSION = "26.3"`, `DATA_VERSION = 5023`,
 //!   Java protocol 777. This server targets Bedrock
 //!   1.21.50 / protocol 766 (Cargo.toml, src/lib.rs).
@@ -113,7 +113,7 @@
 //!   file invents no "vanilla" preset values beyond
 //!   that sourced table. Generic entries still take
 //!   caller-supplied parameters, validated only
-//!   against Horizon's own decode bounds
+//!   against Velors's own decode bounds
 //!   (projected.rs: patchy `size` 1..=16,
 //!   `max_projection_height` 0..=i32::MAX; cluster
 //!   `cluster_reach` 0..=13, `column_count` 1..=150,
@@ -142,7 +142,7 @@
 //! matches `project_through` — the counter is checked
 //! AFTER each step, so the drop is
 //! `max_projection_height` steps for values >= 1 but
-//! still ONE step for 0 (Horizon quirk, pinned by a
+//! still ONE step for 0 (Velors quirk, pinned by a
 //! test below; 0 does not mean "no drop") — then
 //! writes the
 //! sampled state unconditionally (flags 2) — it does
@@ -224,7 +224,7 @@
 //! 3. This wrapper must NOT paper over the hole by
 //!    synthesising a centre cell: its height would
 //!    be invented (no vendored walk defines it), and
-//!    the result would be neither Horizon nor proven
+//!    the result would be neither Velors nor proven
 //!    Bedrock. If the BDS harvest shows solid
 //!    Bedrock columns, the fix belongs in the
 //!    vendored search bound (with its own provenance
@@ -238,8 +238,8 @@
 //! directly — grep proof is those four lines. The
 //! public route is the same dispatcher the tree/blob
 //! lanes use: `crate::features::
-//! horizon_configured_feature_cells_in`, which decodes
-//! through `horizon_world::worldgen::feature_graph::
+//! velors_configured_feature_cells_in`, which decodes
+//! through `velors_world::worldgen::feature_graph::
 //! FeatureDefinition::from_json_with_blocks` (its
 //! `"minecraft:projected_random_patchy_square"` /
 //! `"minecraft:stepped_column_cluster"` arms,
@@ -261,7 +261,7 @@
 //! closure or predicates silently see stone. The
 //! `*_in` entries validate config, bounds and origin
 //! before any RNG draw (a palette-unknown config name
-//! likewise fails in Horizon's decode, which the
+//! likewise fails in Velors's decode, which the
 //! dispatcher runs before placement, so it too draws
 //! nothing): origin y must be in-bounds, origin x/z
 //! must keep the feature's whole radius inside i32
@@ -288,7 +288,7 @@
 //! every in-bounds landing and every RNG draw, the
 //! drop loop draws none), and clip returned cells to
 //! `[min_y, max_y]` (cluster columns can climb past
-//! the roof; Horizon's `placed` flag is reported
+//! the roof; Velors's `placed` flag is reported
 //! unchanged, so `placed` with zero cells after the
 //! clip is possible and is not an error).
 //! Returned cells carry the Java short name (`basalt`
@@ -327,8 +327,8 @@
 //!    the BDS attempt model (5/chunk, basalt_deltas
 //!    guard, y 0..=124, cavern-air gate, floor+1
 //!    snap, decor-stream legacy seeding) and stamps
-//!    Horizon's stepped cluster via
-//!    `horizon_basalt_columns_cells_in` +
+//!    Velors's stepped cluster via
+//!    `velors_basalt_columns_cells_in` +
 //!    `bedrock_stamp_outcome_in_bounds` with local
 //!    ranges (1,3)/(4,10)/(1,1)/(2,6), clipped to the
 //!    ORIGIN CHUNK (spill would double-stamp under
@@ -357,7 +357,7 @@
 //!    this is the single output owner. Row
 //!    `BIOME_ICE_SPIKES` (140 = ice_plains+mutated;
 //!    plain ice_plains 12 does NOT carry it, per
-//!    the BDS tags) gained `bedrock_horizon:ice_patch`
+//!    the BDS tags) gained `velors:ice_patch`
 //!    before `ice_spike` (both BDS first_pass);
 //!    dispatch calls `Gen::decorate_ice_patch`,
 //!    which rolls `ICE_PATCH_ATTEMPTS_PER_CHUNK`
@@ -515,7 +515,7 @@
 //! unverified.
 
 use crate::features::{
-    horizon_configured_feature_cells_in, HorizonFeatureOutcome,
+    velors_configured_feature_cells_in, VelorsFeatureOutcome,
     LegacyRandom,
 };
 use crate::features::SEA_LEVEL;
@@ -525,7 +525,7 @@ use crate::worldgen::{MAX_Y, MIN_Y};
 /// feature JSON (features.rs `veg_valid_name` charset,
 /// tightened pass 4: must start with a letter and may
 /// not end with or repeat `/`, so `/x`, `x/` and `a//b`
-/// error here instead of as an opaque Horizon decode
+/// error here instead of as an opaque Velors decode
 /// failure after the caller built the config).
 /// Validated before any RNG draw.
 fn valid_name(name: &str) -> bool {
@@ -605,13 +605,13 @@ fn check_bounds(
 }
 
 /// Clip returned cells to the dimension's y range
-/// (module doc, pass 4). `placed` is Horizon's flag,
+/// (module doc, pass 4). `placed` is Velors's flag,
 /// reported unchanged.
 fn clip_y(
-    mut outcome: HorizonFeatureOutcome,
+    mut outcome: VelorsFeatureOutcome,
     min_y: i32,
     max_y: i32,
-) -> HorizonFeatureOutcome {
+) -> VelorsFeatureOutcome {
     outcome
         .cells
         .retain(|c| (min_y..=max_y).contains(&c.pos.1));
@@ -732,7 +732,7 @@ fn within_radius(
             <= i64::from(radius)
 }
 
-/// Inclusive int-provider range inside Horizon's decode
+/// Inclusive int-provider range inside Velors's decode
 /// bounds for the field. Equal ends emit a constant.
 fn check_range(
     field: &str,
@@ -757,7 +757,7 @@ fn check_range(
 }
 
 /// `minecraft:matching_blocks` predicate over short
-/// names. Empty list is an error: Horizon would decode
+/// names. Empty list is an error: Velors would decode
 /// it as match-nothing and silently place nothing,
 /// which is a caller bug, not a configuration.
 fn matching_blocks(
@@ -798,7 +798,7 @@ fn simple_provider(field: &str, name: &str) -> Result<String, String> {
 /// baked in. `project_through` is the set of blocks a
 /// kept cell may sink through (the cell BELOW it is
 /// tested); the landing cell is overwritten
-/// unconditionally by Horizon, so keep ground blocks
+/// unconditionally by Velors, so keep ground blocks
 /// out of this set. `max_projection_height = 0`
 /// still drops one step (module doc).
 #[derive(Clone, Copy, Debug)]
@@ -814,7 +814,7 @@ struct PatchySquareConfig<'a> {
 /// requires (`block`, `project_through`, `size`,
 /// `max_projection_height`). Errors before any RNG
 /// draw; a block outside the features.rs veg palette
-/// fails later with Horizon's decode error instead.
+/// fails later with Velors's decode error instead.
 fn patchy_square_feature_json(
     config: &PatchySquareConfig<'_>,
 ) -> Result<String, String> {
@@ -850,7 +850,7 @@ fn patchy_square_feature_json(
 /// cap for inspection. Production caller: the
 /// ice-patch attempt entry below (header step 3).
 #[allow(clippy::too_many_arguments)]
-fn horizon_patchy_square_cells_in(
+fn velors_patchy_square_cells_in(
     config: &PatchySquareConfig<'_>,
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
@@ -859,7 +859,7 @@ fn horizon_patchy_square_cells_in(
     max_y: i32,
     sea_level: i32,
     world_seed: i64,
-) -> Result<HorizonFeatureOutcome, String> {
+) -> Result<VelorsFeatureOutcome, String> {
     // Validate first so `size.1` is a known radius.
     patchy_square_feature_json(config)?;
     check_bounds(origin, min_y, max_y, config.size.1)?;
@@ -870,7 +870,7 @@ fn horizon_patchy_square_cells_in(
     .min(i64::from(origin.1) - i64::from(min_y)))
         as i32;
     let json = patchy_square_feature_json(&clamped)?;
-    let outcome = horizon_configured_feature_cells_in(
+    let outcome = velors_configured_feature_cells_in(
         &json, origin, rng, block, None, min_y, max_y,
         sea_level, world_seed,
     )?;
@@ -878,16 +878,16 @@ fn horizon_patchy_square_cells_in(
 }
 
 /// Patchy square at `origin` (square centre, caller
-/// surface y) in overworld bounds. Horizon's own
+/// surface y) in overworld bounds. Velors's own
 /// keep-probability and projection drop decide every
 /// cell; see module doc.
-fn horizon_patchy_square_cells(
+fn velors_patchy_square_cells(
     config: &PatchySquareConfig<'_>,
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
-) -> Result<HorizonFeatureOutcome, String> {
-    horizon_patchy_square_cells_in(
+) -> Result<VelorsFeatureOutcome, String> {
+    velors_patchy_square_cells_in(
         config, origin, rng, &block, MIN_Y, MAX_Y,
         SEA_LEVEL, 0,
     )
@@ -940,14 +940,14 @@ fn ice_patch_config(
 /// are named `packed_ice`; stamp as
 /// `minecraft:packed_ice`.
 #[cfg(all(test, feature = "g4-tests"))]
-fn horizon_ice_patch_cells(
+fn velors_ice_patch_cells(
     size: (i32, i32),
     max_projection_height: i32,
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
-) -> Result<HorizonFeatureOutcome, String> {
-    horizon_patchy_square_cells(
+) -> Result<VelorsFeatureOutcome, String> {
+    velors_patchy_square_cells(
         &ice_patch_config(size, max_projection_height),
         origin,
         rng,
@@ -957,7 +957,7 @@ fn horizon_ice_patch_cells(
 
 /// Caller-supplied `stepped_column_cluster`
 /// configuration. Ranges are `(min, max)` inclusive
-/// inside Horizon's decode bounds; see the module doc
+/// inside Velors's decode bounds; see the module doc
 /// for why no vanilla numbers are baked in, and
 /// `hollow_centre_contract` for what the
 /// `column_reach` range means for dead/hollow
@@ -987,7 +987,7 @@ struct SteppedColumnClusterConfig<'a> {
 /// empty means "no restriction" and is allowed
 /// (unlike the matching-blocks lists above, whose
 /// empty form would silently match nothing, so this
-/// wrapper rejects those — stricter than Horizon's
+/// wrapper rejects those — stricter than Velors's
 /// decoder, deliberately). Errors before any RNG
 /// draw.
 fn stepped_column_cluster_feature_json(
@@ -1119,7 +1119,7 @@ fn hollow_centre_contract(
     not(all(test, feature = "g4-tests")),
     allow(dead_code)
 )]
-fn horizon_stepped_column_cluster_cells_in(
+fn velors_stepped_column_cluster_cells_in(
     config: &SteppedColumnClusterConfig<'_>,
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
@@ -1128,7 +1128,7 @@ fn horizon_stepped_column_cluster_cells_in(
     max_y: i32,
     sea_level: i32,
     world_seed: i64,
-) -> Result<HorizonFeatureOutcome, String> {
+) -> Result<VelorsFeatureOutcome, String> {
     let json = stepped_column_cluster_feature_json(config)?;
     // Validated ranges: reach <= 13, column_reach <= 3.
     check_bounds(
@@ -1137,7 +1137,7 @@ fn horizon_stepped_column_cluster_cells_in(
         max_y,
         config.cluster_reach.1 + config.column_reach.1,
     )?;
-    let outcome = horizon_configured_feature_cells_in(
+    let outcome = velors_configured_feature_cells_in(
         &json, origin, rng, block, None, min_y, max_y,
         sea_level, world_seed,
     )?;
@@ -1150,7 +1150,7 @@ fn horizon_stepped_column_cluster_cells_in(
 /// `minecraft:air`) OR lava with height_range
 /// [above_bottom 0, relative_to_sea_level 0] — in the
 /// nether entry sea_level is 31, so lava is
-/// replaceable only at y 0..=31. Decoded by Horizon's
+/// replaceable only at y 0..=31. Decoded by Velors's
 /// predicate decoder (any_of/all_of/height_range,
 /// block_predicate.rs), not reimplemented here.
 const BASALT_CAN_REPLACE_JSON: &str = "{\"type\":\
@@ -1214,7 +1214,7 @@ fn basalt_columns_config(
 /// `minecraft:basalt` with `pillar_axis=y`.
 #[allow(clippy::too_many_arguments)]
 #[cfg(all(test, feature = "g4-tests"))]
-fn horizon_basalt_columns_cells_in(
+fn velors_basalt_columns_cells_in(
     cluster_reach: (i32, i32),
     column_count: (i32, i32),
     column_reach: (i32, i32),
@@ -1226,8 +1226,8 @@ fn horizon_basalt_columns_cells_in(
     max_y: i32,
     sea_level: i32,
     world_seed: i64,
-) -> Result<HorizonFeatureOutcome, String> {
-    horizon_stepped_column_cluster_cells_in(
+) -> Result<VelorsFeatureOutcome, String> {
+    velors_stepped_column_cluster_cells_in(
         &basalt_columns_config(
             cluster_reach,
             column_count,
@@ -1259,9 +1259,9 @@ pub(crate) struct ProjectedStampCell {
 }
 
 /// Bedrock-ready form of a whole placement (pass 8):
-/// Horizon's `placed` flag unchanged, plus the final
+/// Velors's `placed` flag unchanged, plus the final
 /// cell per position (last write wins, sorted by
-/// position — `HorizonFeatureOutcome::final_cells`
+/// position — `VelorsFeatureOutcome::final_cells`
 /// semantics), already name/state-mapped and, for
 /// `bedrock_stamp_outcome_in_bounds`, already clipped
 /// to the caller's chunk bounds. `placed = true` with
@@ -1321,13 +1321,13 @@ fn bedrock_projected_cell(
 /// (pass 8). An unmapped cell name is an `Err` naming
 /// it, never a silently dropped cell: dropping would
 /// ship a partial feature that looks placed. Preset
-/// outcomes (`horizon_ice_patch_cells`,
-/// `horizon_basalt_columns_cells_in`) only ever carry
+/// outcomes (`velors_ice_patch_cells`,
+/// `velors_basalt_columns_cells_in`) only ever carry
 /// `packed_ice`/`basalt`, so they cannot hit that
 /// error; a generic config placing another block must
 /// map its own cells instead of calling this.
 fn bedrock_stamp_outcome(
-    outcome: &HorizonFeatureOutcome,
+    outcome: &VelorsFeatureOutcome,
 ) -> Result<ProjectedStampOutcome, String> {
     let mut cells = Vec::new();
     for cell in outcome.final_cells() {
@@ -1376,7 +1376,7 @@ fn bedrock_stamp_outcome(
 /// `clip_stamp_bounds` directly.
 #[cfg(all(test, feature = "g4-tests"))]
 fn bedrock_stamp_outcome_in_bounds(
-    outcome: &HorizonFeatureOutcome,
+    outcome: &VelorsFeatureOutcome,
     bounds: (i32, i32, i32, i32),
 ) -> Result<ProjectedStampOutcome, String> {
     check_stamp_bounds(bounds)?;
@@ -1603,7 +1603,7 @@ pub(crate) const BASALT_COLUMNS_LOCAL_CALIBRATION:
 /// `minecraft:weighted_random_selector` over the
 /// sourced variants, each entry the bundle's placed
 /// shape (`data: {feature, placement: []}`, weight).
-/// Decoded/placed by Horizon's dispatcher
+/// Decoded/placed by Velors's dispatcher
 /// (feature_graph WeightedChoice), whose sample draw
 /// is the vanilla weighted draw; errors before any
 /// RNG draw (pure string building + range checks).
@@ -1726,7 +1726,7 @@ pub(crate) fn nether_basalt_columns_attempt_stamps<'a>(
     let canonical = |x: i32, y: i32, z: i32| {
         projected_read_name(block(x, y, z))
     };
-    let outcome = horizon_configured_feature_cells_in(
+    let outcome = velors_configured_feature_cells_in(
         &json, origin, rng, &canonical, None, 0, 127,
         31, world_seed,
     )
@@ -1893,7 +1893,7 @@ pub(crate) fn ice_patch_attempt_stamps<'a>(
     let canonical = |x: i32, y: i32, z: i32| {
         projected_read_name(block(x, y, z))
     };
-    let outcome = horizon_patchy_square_cells(
+    let outcome = velors_patchy_square_cells(
         &config, origin, rng, &canonical,
     )?;
     // Allowlist the UNCLIPPED cells first (doc
@@ -1928,7 +1928,7 @@ pub(crate) fn ice_patch_attempt_stamps<'a>(
 #[cfg(all(test, feature = "g4-tests"))]
 struct BedrockParamsBlocker {
     bedrock_feature: &'static str,
-    horizon_type: &'static str,
+    velors_type: &'static str,
     known_rule: &'static str,
     unknown_params: &'static [&'static str],
     unverified_predicates: &'static [&'static str],
@@ -1942,7 +1942,7 @@ struct BedrockParamsBlocker {
 const BEDROCK_PARAMS_BLOCKERS: &[BedrockParamsBlocker] = &[
     BedrockParamsBlocker {
         bedrock_feature: "minecraft:basalt_columns_feature",
-        horizon_type: "minecraft:stepped_column_cluster",
+        velors_type: "minecraft:stepped_column_cluster",
         known_rule: "surface_pass, biome tag basalt_deltas, \
                      5 iterations/chunk, x/z uniform [0,16], \
                      y uniform [0,124]; production \
@@ -1964,7 +1964,7 @@ const BEDROCK_PARAMS_BLOCKERS: &[BedrockParamsBlocker] = &[
     },
     BedrockParamsBlocker {
         bedrock_feature: "minecraft:ice_patch_feature",
-        horizon_type: "minecraft:projected_random_patchy_square",
+        velors_type: "minecraft:projected_random_patchy_square",
         known_rule: "first_pass, biome tags ice_plains+mutated, \
                      2 iterations/chunk, x/z uniform [0,16], \
                      y = heightmap; production harmonization \
@@ -1979,7 +1979,7 @@ const BEDROCK_PARAMS_BLOCKERS: &[BedrockParamsBlocker] = &[
     // through basalt_columns_config by analogy.
     BedrockParamsBlocker {
         bedrock_feature: "minecraft:_basalt_pillar_feature",
-        horizon_type: "none (unmapped; do not assume \
+        velors_type: "none (unmapped; do not assume \
                        stepped_column_cluster)",
         known_rule: "surface_pass, biome tag soulsand_valley, \
                      iterations Math.Random(10,20), \
@@ -1998,7 +1998,7 @@ const BEDROCK_PARAMS_BLOCKERS: &[BedrockParamsBlocker] = &[
     // sized by analogy) without a BDS harvest.
     BedrockParamsBlocker {
         bedrock_feature: "minecraft:legacy:ice_feature",
-        horizon_type: "none (unmapped; not iceberg, do \
+        velors_type: "none (unmapped; not iceberg, do \
                        not assume \
                        projected_random_patchy_square)",
         known_rule: "after_surface_pass, biome tags \
@@ -2225,13 +2225,13 @@ mod tests {
     use super::*;
     // No `RandomSource` trait import: `LegacyRandom`
     // now carries an inherent `next_long` delegating
-    // to the trait method (horizon-core random.rs),
+    // to the trait method (velors-core random.rs),
     // so the no-RNG-draw assertions below resolve
     // without it; importing the trait was an unused-
     // import warning in the full-test log. (History:
     // snap-20261217-143512 test-g4 failed with 22
     // E0599 here before either existed.)
-    use crate::features::HorizonPlacedCell;
+    use crate::features::VelorsPlacedCell;
 
     /// Flat support at y<=63 (named per test via the
     /// closure), air above.
@@ -2264,7 +2264,7 @@ mod tests {
     #[test]
     fn ice_patch_centre_always_kept_within_square() {
         let mut rng = LegacyRandom::new(42);
-        let out = horizon_ice_patch_cells(
+        let out = velors_ice_patch_cells(
             (2, 2),
             8,
             (0, 64, 0),
@@ -2273,7 +2273,7 @@ mod tests {
         )
         .expect("ice patch decodes");
         assert!(out.placed);
-        // Centre keep-probability is 1 in Horizon's walk.
+        // Centre keep-probability is 1 in Velors's walk.
         assert!(
             out.cells
                 .iter()
@@ -2294,9 +2294,9 @@ mod tests {
     #[test]
     fn patchy_square_projection_drop_and_cap() {
         // Origin 6 above the surface: uncapped drop
-        // lands on y=64, cap 2 stops at y=68. Horizon
+        // lands on y=64, cap 2 stops at y=68. Velors
         // writes the landing cell unconditionally.
-        let dropped = horizon_ice_patch_cells(
+        let dropped = velors_ice_patch_cells(
             (1, 1),
             16,
             (0, 70, 0),
@@ -2312,7 +2312,7 @@ mod tests {
             "{:?}",
             dropped.cells
         );
-        let capped = horizon_ice_patch_cells(
+        let capped = velors_ice_patch_cells(
             (1, 1),
             2,
             (0, 70, 0),
@@ -2337,10 +2337,10 @@ mod tests {
 
     #[test]
     fn patchy_square_cap_zero_still_drops_one() {
-        // Horizon checks the drop counter after the
+        // Velors checks the drop counter after the
         // step (module doc): cap 0 from y=70 lands on
         // y=69, it does not stay at 70.
-        let out = horizon_ice_patch_cells(
+        let out = velors_ice_patch_cells(
             (1, 1),
             0,
             (0, 70, 0),
@@ -2369,7 +2369,7 @@ mod tests {
         // are scattered; nothing rises above 64+1.
         // (column_reach 0 would place nothing at all:
         // dead step-0 centres, module doc.)
-        let out = horizon_basalt_columns_cells_in(
+        let out = velors_basalt_columns_cells_in(
             (13, 13),
             (150, 150),
             (1, 1),
@@ -2400,7 +2400,7 @@ mod tests {
         // both searches require limit > 0, so nothing
         // places. The pre-pass-4 version of this test
         // asserted y=64..=67 here and would have failed.
-        let out = horizon_basalt_columns_cells_in(
+        let out = velors_basalt_columns_cells_in(
             (0, 0),
             (1, 1),
             (0, 0),
@@ -2434,7 +2434,7 @@ mod tests {
         // More columns therefore do not mean taller:
         // the exact top here is y=66 (an edge column,
         // blocks_y 2, ring step 1), never 67.
-        let dead = horizon_basalt_columns_cells_in(
+        let dead = velors_basalt_columns_cells_in(
             (1, 1),
             (150, 150),
             (0, 0),
@@ -2450,7 +2450,7 @@ mod tests {
         .unwrap();
         assert!(!dead.placed);
         assert!(dead.cells.is_empty(), "{:?}", dead.cells);
-        let out = horizon_basalt_columns_cells_in(
+        let out = velors_basalt_columns_cells_in(
             (1, 1),
             (150, 150),
             (1, 1),
@@ -2486,7 +2486,7 @@ mod tests {
         // unwritten: a lone centre column (reach 0 /
         // count 1 / column_reach 1 / height 3) writes
         // its step-1 ring y=64..=67 (blocks_y 3).
-        let lone = horizon_basalt_columns_cells_in(
+        let lone = velors_basalt_columns_cells_in(
             (0, 0),
             (1, 1),
             (1, 1),
@@ -2517,7 +2517,7 @@ mod tests {
 
     #[test]
     fn basalt_cluster_stays_in_reach_and_steps_down() {
-        let out = horizon_basalt_columns_cells_in(
+        let out = velors_basalt_columns_cells_in(
             (3, 3),
             (40, 40),
             (1, 1),
@@ -2549,7 +2549,7 @@ mod tests {
     fn basalt_refused_over_lava_and_in_solid() {
         // Support is lava: cannot_place_on refuses
         // before any column is scattered.
-        let over_lava = horizon_basalt_columns_cells_in(
+        let over_lava = velors_basalt_columns_cells_in(
             (2, 2),
             (10, 10),
             (1, 1),
@@ -2572,7 +2572,7 @@ mod tests {
         assert!(!over_lava.placed);
         assert!(over_lava.cells.is_empty());
         // Origin inside solid ground: not can_replace.
-        let in_solid = horizon_basalt_columns_cells_in(
+        let in_solid = velors_basalt_columns_cells_in(
             (2, 2),
             (10, 10),
             (1, 1),
@@ -2593,7 +2593,7 @@ mod tests {
     #[test]
     fn deterministic_per_seed() {
         let run = |seed: i64| {
-            horizon_basalt_columns_cells_in(
+            velors_basalt_columns_cells_in(
                 (2, 4),
                 (10, 30),
                 (0, 2),
@@ -2617,7 +2617,7 @@ mod tests {
     fn invalid_configs_error_without_rng() {
         let mut rng = LegacyRandom::new(99);
         // Out-of-decode-bounds ranges (projected.rs).
-        assert!(horizon_ice_patch_cells(
+        assert!(velors_ice_patch_cells(
             (0, 2),
             8,
             (0, 64, 0),
@@ -2625,7 +2625,7 @@ mod tests {
             flat_grass,
         )
         .is_err());
-        assert!(horizon_ice_patch_cells(
+        assert!(velors_ice_patch_cells(
             (2, 17),
             8,
             (0, 64, 0),
@@ -2633,7 +2633,7 @@ mod tests {
             flat_grass,
         )
         .is_err());
-        assert!(horizon_ice_patch_cells(
+        assert!(velors_ice_patch_cells(
             (2, 2),
             -1,
             (0, 64, 0),
@@ -2641,7 +2641,7 @@ mod tests {
             flat_grass,
         )
         .is_err());
-        assert!(horizon_basalt_columns_cells_in(
+        assert!(velors_basalt_columns_cells_in(
             (0, 14),
             (1, 1),
             (0, 0),
@@ -2655,7 +2655,7 @@ mod tests {
             0,
         )
         .is_err());
-        assert!(horizon_basalt_columns_cells_in(
+        assert!(velors_basalt_columns_cells_in(
             (0, 0),
             (0, 1),
             (0, 0),
@@ -2694,7 +2694,7 @@ mod tests {
         )
         .is_err());
         // Inverted dimension bounds error before RNG.
-        assert!(horizon_patchy_square_cells_in(
+        assert!(velors_patchy_square_cells_in(
             &ice_patch_config((1, 1), 1),
             (0, 64, 0),
             &mut rng,
@@ -2713,7 +2713,7 @@ mod tests {
 
     #[test]
     fn json_shapes_name_the_26_3_types() {
-        // The type strings are Horizon's 26.3 schema,
+        // The type strings are Velors's 26.3 schema,
         // not Bedrock identifiers (module doc); pin
         // them so a rename cannot slip in silently.
         let patchy = patchy_square_feature_json(
@@ -2765,7 +2765,7 @@ mod tests {
         // must not loop billions of times or land below
         // min_y; clamped to origin_y - min_y = 128, so
         // kept cells land exactly on the floor.
-        let out = horizon_patchy_square_cells_in(
+        let out = velors_patchy_square_cells_in(
             &ice_patch_config((1, 1), i32::MAX),
             (0, 64, 0),
             &mut LegacyRandom::new(7),
@@ -2784,9 +2784,9 @@ mod tests {
             out.cells
         );
         // Origin on the floor: clamped cap 0 still drops
-        // one step (Horizon quirk), below min_y, so the
+        // one step (Velors quirk), below min_y, so the
         // clip empties the cells but `placed` stays true.
-        let floored = horizon_patchy_square_cells_in(
+        let floored = velors_patchy_square_cells_in(
             &ice_patch_config((1, 1), 8),
             (0, MIN_Y, 0),
             &mut LegacyRandom::new(7),
@@ -2807,7 +2807,7 @@ mod tests {
         // clips the returned cells, `placed` unchanged.
         // (Reach/count/column_reach 1/150/1: a lone
         // centre column places nothing, module doc.)
-        let out = horizon_basalt_columns_cells_in(
+        let out = velors_basalt_columns_cells_in(
             (1, 1),
             (150, 150),
             (1, 1),
@@ -2838,7 +2838,7 @@ mod tests {
     #[test]
     fn origin_outside_bounds_errors_without_rng() {
         let mut rng = LegacyRandom::new(99);
-        assert!(horizon_patchy_square_cells_in(
+        assert!(velors_patchy_square_cells_in(
             &ice_patch_config((1, 1), 1),
             (0, MAX_Y + 1, 0),
             &mut rng,
@@ -2849,7 +2849,7 @@ mod tests {
             0,
         )
         .is_err());
-        assert!(horizon_basalt_columns_cells_in(
+        assert!(velors_basalt_columns_cells_in(
             (0, 0),
             (1, 1),
             (0, 0),
@@ -2970,7 +2970,7 @@ mod tests {
         // (4 step-1 x 4 high + 4 step-2 x 3), reach 2
         // = 72, reach 3 = 120 (module doc contract).
         for (reach, expected) in [(1, 28), (2, 72), (3, 120)] {
-            let out = horizon_basalt_columns_cells_in(
+            let out = velors_basalt_columns_cells_in(
                 (0, 0),
                 (1, 1),
                 (reach, reach),
@@ -3016,7 +3016,7 @@ mod tests {
         // never fills it: neighbour fill needs a
         // different column centre, count alone is not
         // a fix. Final cells are the reach-1 ring.
-        let repeated = horizon_basalt_columns_cells_in(
+        let repeated = velors_basalt_columns_cells_in(
             (0, 0),
             (150, 150),
             (1, 1),
@@ -3060,7 +3060,7 @@ mod tests {
                 None
             }
         };
-        let out = horizon_basalt_columns_cells_in(
+        let out = velors_basalt_columns_cells_in(
             (0, 0),
             (1, 1),
             (2, 2),
@@ -3109,7 +3109,7 @@ mod tests {
                 None
             }
         };
-        let out = horizon_basalt_columns_cells_in(
+        let out = velors_basalt_columns_cells_in(
             (0, 0),
             (1, 1),
             (2, 2),
@@ -3157,7 +3157,7 @@ mod tests {
         // instead of querying/writing wrapped cells
         // or looping the projection drop unbounded.
         let mut rng = LegacyRandom::new(99);
-        assert!(horizon_ice_patch_cells(
+        assert!(velors_ice_patch_cells(
             (1, 1),
             1,
             (i32::MAX, 64, 0),
@@ -3165,7 +3165,7 @@ mod tests {
             flat_grass,
         )
         .is_err());
-        assert!(horizon_basalt_columns_cells_in(
+        assert!(velors_basalt_columns_cells_in(
             (1, 1),
             (1, 1),
             (1, 1),
@@ -3185,7 +3185,7 @@ mod tests {
             (-64, 5000),
         ] {
             assert!(
-                horizon_patchy_square_cells_in(
+                velors_patchy_square_cells_in(
                     &ice_patch_config((1, 1), 1),
                     (0, 64, 0),
                     &mut rng,
@@ -3210,7 +3210,7 @@ mod tests {
         // this module's radius check: origins within
         // 4096 of an i32 extreme error there, so the
         // nearest allowed edge origin is MAX - 4096.
-        assert!(horizon_ice_patch_cells(
+        assert!(velors_ice_patch_cells(
             (1, 1),
             1,
             (i32::MAX - 1, 64, 0),
@@ -3218,7 +3218,7 @@ mod tests {
             flat_grass,
         )
         .is_err());
-        let edge = horizon_ice_patch_cells(
+        let edge = velors_ice_patch_cells(
             (1, 1),
             1,
             (i32::MAX - 4096, 64, 0),
@@ -3243,7 +3243,7 @@ mod tests {
         // attempt leaves the caller's stream untouched
         // — attempt frequency accounting stays exact.
         let mut rng = LegacyRandom::new(99);
-        let out = horizon_basalt_columns_cells_in(
+        let out = velors_basalt_columns_cells_in(
             (2, 2),
             (10, 10),
             (1, 1),
@@ -3274,11 +3274,11 @@ mod tests {
     #[test]
     fn unknown_palette_block_errors_without_rng() {
         // A syntactically valid name outside the
-        // features.rs veg palette is Horizon's decode
+        // features.rs veg palette is Velors's decode
         // error; the dispatcher decodes before placing,
         // so the RNG stream is untouched (module doc).
         let mut rng = LegacyRandom::new(99);
-        assert!(horizon_patchy_square_cells(
+        assert!(velors_patchy_square_cells(
             &PatchySquareConfig {
                 block: "no_such_block",
                 project_through: &["air"],
@@ -3290,7 +3290,7 @@ mod tests {
             flat_grass,
         )
         .is_err());
-        assert!(horizon_stepped_column_cluster_cells_in(
+        assert!(velors_stepped_column_cluster_cells_in(
             &SteppedColumnClusterConfig {
                 block: "no_such_block",
                 ..basalt_columns_config(
@@ -3397,12 +3397,12 @@ mod tests {
                     properties: Vec<(
                         &'static str,
                         &'static str,
-                    )>| HorizonPlacedCell {
+                    )>| VelorsPlacedCell {
             pos,
             name,
             properties,
         };
-        let outcome = HorizonFeatureOutcome {
+        let outcome = VelorsFeatureOutcome {
             placed: true,
             cells: vec![
                 cell((2, 64, 0), "packed_ice", vec![]),
@@ -3465,7 +3465,7 @@ mod tests {
         );
         // Unmapped generic-config block: error naming
         // it, never a silently dropped cell.
-        let generic = HorizonFeatureOutcome {
+        let generic = VelorsFeatureOutcome {
             placed: true,
             cells: vec![cell((0, 64, 0), "stone", vec![])],
         };
@@ -3485,25 +3485,25 @@ mod tests {
         // untouched; placed survives a full clip;
         // inverted bounds error, empty bounds stamp
         // nothing without erroring.
-        let outcome = HorizonFeatureOutcome {
+        let outcome = VelorsFeatureOutcome {
             placed: true,
             cells: vec![
-                HorizonPlacedCell {
+                VelorsPlacedCell {
                     pos: (0, 64, 0),
                     name: "packed_ice",
                     properties: vec![],
                 },
-                HorizonPlacedCell {
+                VelorsPlacedCell {
                     pos: (16, 64, 0),
                     name: "packed_ice",
                     properties: vec![],
                 },
-                HorizonPlacedCell {
+                VelorsPlacedCell {
                     pos: (0, 200, 15),
                     name: "packed_ice",
                     properties: vec![],
                 },
-                HorizonPlacedCell {
+                VelorsPlacedCell {
                     pos: (-1, 64, 0),
                     name: "packed_ice",
                     properties: vec![],
@@ -3543,7 +3543,7 @@ mod tests {
         // cleanly; every stamp cell is already the
         // Bedrock id/state the integrator writes.
         // (Test parameter values only, not vanilla.)
-        let ice = horizon_ice_patch_cells(
+        let ice = velors_ice_patch_cells(
             (2, 2),
             8,
             (0, 64, 0),
@@ -3563,7 +3563,7 @@ mod tests {
                 && c.states.is_empty()
         }));
 
-        let basalt = horizon_basalt_columns_cells_in(
+        let basalt = velors_basalt_columns_cells_in(
             (2, 2),
             (20, 20),
             (1, 1),

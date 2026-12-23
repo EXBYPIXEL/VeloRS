@@ -1,0 +1,9 @@
+[package]
+name = "velors-protocol"
+version = "0.1.0"
+edition = "2024"
+license = "LGPL-3.0-or-later"
+description = "Bedrock adaptation shim for Velors's Java protocol crate: only the surface velors-command and velors-gameplay use"
+
+[dependencies]
+velors-core = { path = "../velors-core" }

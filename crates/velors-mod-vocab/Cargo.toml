@@ -1,0 +1,22 @@
+[package]
+name = "velors-mod-vocab"
+version = "0.1.0"
+edition = "2024"
+license = "LGPL-3.0-or-later"
+publish = false
+description = "Bedrock adaptation shim for Velors's mod API vocabulary: only the surface vendored crates use"
+
+[lib]
+name = "mod_vocab"
+
+[dependencies]
+velors-core = { path = "../velors-core" }
+velors-mod-runtime = { path = "../velors-mod-runtime" }
+velors-world = { path = "../velors-world" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1.0.151", features = ["raw_value"] }
+log = "0.4"
+
+[features]
+testing = []
+wasm-guest = []

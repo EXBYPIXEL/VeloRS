@@ -1,23 +1,23 @@
 //! live48 lane (directory name only):
 //! `minecraft:block_blob` (forest rock /
-//! mossy boulder), wrapping Horizon's real
-//! `horizon_world::worldgen::block_blob::BlockBlobFeature`
+//! mossy boulder), wrapping Velors's real
+//! `velors_world::worldgen::block_blob::BlockBlobFeature`
 //! (`from_json` + `place`) directly — no local blob
 //! geometry, no adapted sphere walk. Bedrock adaptation is
-//! only the boundary Horizon needs: a four-state synthetic
+//! only the boundary Velors needs: a four-state synthetic
 //! Java registry (air/stone/cave_air/void_air) so the
 //! configured feature decodes, and a virtual
 //! `FeatureWorld`/`PlacementContext` that reads synthetic
 //! stone exactly on the caller's ground cells and records
-//! Horizon's writes as Bedrock cells. Support descent,
+//! Velors's writes as Bedrock cells. Support descent,
 //! the three overlapping randomized blobs, radii and RNG
-//! draw order are Horizon's own `place` body.
+//! draw order are Velors's own `place` body.
 //!
 //! PRODUCTION-CALLED (not six-rule complete;
 //! build/tests, BDS density diff and phone test are
 //! still owed): `decoration_feature_table` in
 //! `src/worldgen.rs` pushes
-//! `"bedrock_horizon:forest_rock"` into step 9 when
+//! `"velors:forest_rock"` into step 9 when
 //! `forest_rock_biome(biome)` (decoration gate; later
 //! in the old-growth rows than sugar_cane, not
 //! immediately after it), the plan dispatch
@@ -38,14 +38,14 @@
 //! overwrites it; earlier replaceable cells (air,
 //! water, snow layer, grass/fern, …) and cells with
 //! no earlier overlay stamp as before. The filtering
-//! is Horizon's own `can_replace` predicate inside
+//! is Velors's own `can_replace` predicate inside
 //! `BlockBlobFeature::place` (synthetic config below):
 //! the virtual world reads a non-replaceable earlier
 //! cell as a synthetic state outside `can_replace`,
 //! driven by the caller's `earlier` overlay lookup
 //! (`decorate_forest_rock` in `src/worldgen.rs`
 //! passes its overlay's `overlay_short` lookup);
-//! empty means stamp nothing. A Horizon
+//! empty means stamp nothing. A Velors
 //! `place` error is NOT swallowed into that list: it
 //! returns `Err(BlockBlobPlacementError)` whose
 //! `partial_cells` are the writes recorded before the
@@ -57,7 +57,7 @@
 //! in-square, landed-column biome filter, ground
 //! snapshot only after both pass, cell RNG only with
 //! support) — callers must not re-compose it by hand.
-//! Origin is the air cell above the surface; Horizon
+//! Origin is the air cell above the surface; Velors
 //! descends only the origin column to the first matching
 //! cell, so the snapshot is the one highest usable
 //! support `MIN_Y + 3 <= y <= col.height`
@@ -69,7 +69,7 @@
 //! blob can centre inside, or under a thick cap
 //! wholly below, that cap; there is deliberately no
 //! support-visibility check, because vendored
-//! Horizon descent has none (see
+//! Velors descent has none (see
 //! `forest_rock_ground_y_overlay`). The production
 //! snapshot
 //! is overlay- and carve-aware: the ground closure in
@@ -81,7 +81,7 @@
 //! `Some(Some(name))` = stamped short name; not
 //! `overlay_short`, which conflates absent with
 //! unknown-hash), carved-set membership for the
-//! landed column (Horizon carving-mask range plus
+//! landed column (Velors carving-mask range plus
 //! density-cave air at/below the column height, both
 //! caves-gated; the mask is the shared
 //! `Gen::carving_mask` cache entry, bounded
@@ -140,7 +140,7 @@
 //! and its error type `BlockBlobPlacementError`, whose
 //! `partial_cells` the caller reads to log-and-skip;
 //! its `source` field is private — callers see the
-//! Horizon error only via `Display`/`Error::source`).
+//! Velors error only via `Display`/`Error::source`).
 //! There is no terrain-only duplicate scan and no
 //! no-earlier wrapper mirror: tests exercise the
 //! same production scan/placement owners with an
@@ -151,7 +151,7 @@
 //! production-called one. This module is the sole
 //! block-blob owner, including the 4096-cell i32-edge
 //! origin margin. The shared
-//! `HorizonCellWorld`/synthetic-registry helpers in
+//! `VelorsCellWorld`/synthetic-registry helpers in
 //! `src/features.rs` stay — ore, scattered-ore and
 //! replace-blobs use them.
 //! Underground stone blobs (granite/diorite/andesite/
@@ -160,7 +160,7 @@
 //! never reroute them through this module.
 use std::cell::RefCell;
 use crate::features::LegacyRandomExt as _;
-use horizon_core::random::RandomSource as _;
+use velors_core::random::RandomSource as _;
 // Test-only: `HashSet` is used solely by the
 // g1-tests below; ungated it warns unused in
 // production builds.
@@ -174,7 +174,7 @@ use crate::worldgen::{
 };
 
 /// Block the vanilla `forest_rock` configured feature
-/// stamps. The caller writes this Bedrock name; Horizon
+/// stamps. The caller writes this Bedrock name; Velors
 /// only computes the cells (its decoded state is the
 /// synthetic stone below).
 pub(crate) const FOREST_ROCK_BLOCK: &str = "minecraft:mossy_cobblestone";
@@ -365,40 +365,40 @@ const _: () = {
 
 /// Synthetic-registry ids (states built in
 /// air/stone/cave_air/void_air order, as in features.rs).
-const SYNTHETIC_AIR: horizon_world::registry::BlockStateId =
-    horizon_world::registry::BlockStateId(0);
-const SYNTHETIC_STONE: horizon_world::registry::BlockStateId =
-    horizon_world::registry::BlockStateId(1);
+const SYNTHETIC_AIR: velors_world::registry::BlockStateId =
+    velors_world::registry::BlockStateId(0);
+const SYNTHETIC_STONE: velors_world::registry::BlockStateId =
+    velors_world::registry::BlockStateId(1);
 /// Blocked-support synthetic state, probed directly
 /// by tests: in `can_place_on` (descent stops) but
-/// outside `can_replace` (Horizon never stamps it).
+/// outside `can_replace` (Velors never stamps it).
 /// Production `state_at` no longer returns it (the
 /// blob phase refuses a blocked support cell as
 /// `SYNTHETIC_BLOCKED`), so it is test-only.
 #[cfg(all(test, feature = "g1-tests"))]
 const SYNTHETIC_BLOCKED_SUPPORT:
-    horizon_world::registry::BlockStateId =
-    horizon_world::registry::BlockStateId(2);
+    velors_world::registry::BlockStateId =
+    velors_world::registry::BlockStateId(2);
 /// Earlier non-replaceable non-support cell: outside
 /// both `can_place_on` and `can_replace`.
-const SYNTHETIC_BLOCKED: horizon_world::registry::BlockStateId =
-    horizon_world::registry::BlockStateId(3);
+const SYNTHETIC_BLOCKED: velors_world::registry::BlockStateId =
+    velors_world::registry::BlockStateId(3);
 
-/// The four-state Java registry Horizon's feature
+/// The four-state Java registry Velors's feature
 /// bindings require. No Bedrock name resolves through
 /// it; it only lets `BlockBlobFeature::from_json`
 /// decode `state`/`can_place_on` (both synthetic stone:
 /// the virtual world reads stone exactly on the
 /// caller's ground cells).
-fn synthetic_registry() -> horizon_world::registry::BlockRegistry {
-    use horizon_core::nbt::Tag;
+fn synthetic_registry() -> velors_world::registry::BlockRegistry {
+    use velors_core::nbt::Tag;
     let state = |id: &str| {
         Tag::compound([("id", Tag::String(id.into()))])
     };
-    horizon_world::registry::BlockRegistry::from_nbt(
+    velors_world::registry::BlockRegistry::from_nbt(
         &Tag::compound([
             ("DataVersion",
-             Tag::Int(horizon_world::DATA_VERSION)),
+             Tag::Int(velors_world::DATA_VERSION)),
             ("states", Tag::List(vec![
                 state("minecraft:air"),
                 state("minecraft:stone"),
@@ -419,7 +419,7 @@ fn synthetic_registry() -> horizon_world::registry::BlockRegistry {
 #[test]
 fn synthetic_registry_ids_match_the_virtual_world() {
     // The virtual world speaks raw ids (SYNTHETIC_AIR
-    // 0, SYNTHETIC_STONE 1) while Horizon decodes
+    // 0, SYNTHETIC_STONE 1) while Velors decodes
     // `state`/`can_place_on` by name through this
     // registry: if the state order or a default ever
     // drifted (stone and cave_air swapped, say), the
@@ -430,7 +430,7 @@ fn synthetic_registry_ids_match_the_virtual_world() {
     // the registry. Pin the whole four-state table:
     // length, each name's default id, and the name
     // behind each id the world and the feature use.
-    use horizon_world::registry::BlockStateId;
+    use velors_world::registry::BlockStateId;
     let registry = synthetic_registry();
     assert_eq!(registry.len(), 4);
     assert!(!registry.is_empty());
@@ -499,15 +499,15 @@ fn synthetic_registry_ids_match_the_virtual_world() {
 }
 
 thread_local! {
-    /// Decoded Horizon feature, cached per generation
+    /// Decoded Velors feature, cached per generation
     /// thread; bindings/registry rebuilt only on a miss.
     static BLOCK_BLOB_FEATURE: RefCell<
-        Option<horizon_world::worldgen::block_blob::
+        Option<velors_world::worldgen::block_blob::
             BlockBlobFeature>> = RefCell::new(None);
 }
 
 fn block_blob_feature()
-    -> horizon_world::worldgen::block_blob::BlockBlobFeature
+    -> velors_world::worldgen::block_blob::BlockBlobFeature
 {
     BLOCK_BLOB_FEATURE.with(|cache| {
         if let Some(feature) = cache.borrow().as_ref() {
@@ -515,13 +515,13 @@ fn block_blob_feature()
         }
         let registry = synthetic_registry();
         let bindings =
-            horizon_world::worldgen::block_feature::
+            velors_world::worldgen::block_feature::
                 FeatureBlockBindings::new(
                     &registry,
                     std::collections::BTreeSet::new())
                 .expect("synthetic feature bindings are valid");
         let feature =
-            horizon_world::worldgen::block_blob::
+            velors_world::worldgen::block_blob::
                 BlockBlobFeature::from_json(
                     "{\"state\":{\"id\":\"minecraft:stone\"},\
                       \"can_place_on\":{\"type\":\
@@ -546,23 +546,23 @@ fn block_blob_feature()
 /// returns (cave_air, void_air, out-of-registry).
 #[cfg(all(test, feature = "g1-tests"))]
 struct FixedStateBlobWorld {
-    state: horizon_world::registry::BlockStateId,
-    writes: Vec<horizon_world::registry::BlockStateId>,
+    state: velors_world::registry::BlockStateId,
+    writes: Vec<velors_world::registry::BlockStateId>,
 }
 
 #[cfg(all(test, feature = "g1-tests"))]
-impl horizon_world::worldgen::feature::FeatureWorld
+impl velors_world::worldgen::feature::FeatureWorld
     for FixedStateBlobWorld
 {
     type Error = std::convert::Infallible;
     fn block(&mut self, _position: [i32; 3]) -> Result<
-        horizon_world::registry::BlockStateId, Self::Error>
+        velors_world::registry::BlockStateId, Self::Error>
     {
         Ok(self.state)
     }
     fn set_block(
         &mut self, _position: [i32; 3],
-        state: horizon_world::registry::BlockStateId,
+        state: velors_world::registry::BlockStateId,
         _flags: i32,
     ) -> Result<bool, Self::Error> {
         self.writes.push(state);
@@ -571,33 +571,33 @@ impl horizon_world::worldgen::feature::FeatureWorld
 }
 
 #[cfg(all(test, feature = "g1-tests"))]
-impl horizon_world::worldgen::placement::PlacementContext
+impl velors_world::worldgen::placement::PlacementContext
     for FixedStateBlobWorld
 {
     fn generation(&self)
-        -> horizon_world::worldgen::anchor::
+        -> velors_world::worldgen::anchor::
             WorldGenerationContext
     {
         bedrock_carver_context()
     }
     fn min_y(&mut self) -> Result<i32,
-        horizon_world::worldgen::placement::PlacementQueryError>
+        velors_world::worldgen::placement::PlacementQueryError>
     {
         Ok(MIN_Y)
     }
     fn height(
         &mut self,
-        _kind: horizon_world::heightmap::HeightmapType,
+        _kind: velors_world::heightmap::HeightmapType,
         _x: i32, _z: i32,
     ) -> Result<i32,
-        horizon_world::worldgen::placement::PlacementQueryError>
+        velors_world::worldgen::placement::PlacementQueryError>
     {
-        Err(horizon_world::worldgen::placement::
+        Err(velors_world::worldgen::placement::
             PlacementQueryError::Unavailable)
     }
     fn block_state(&mut self, _position: [i32; 3]) -> Result<
-        horizon_world::registry::BlockStateId,
-        horizon_world::worldgen::placement::PlacementQueryError>
+        velors_world::registry::BlockStateId,
+        velors_world::worldgen::placement::PlacementQueryError>
     {
         Ok(self.state)
     }
@@ -606,7 +606,7 @@ impl horizon_world::worldgen::placement::PlacementContext
 #[cfg(all(test, feature = "g1-tests"))]
 #[test]
 fn decoded_feature_matches_and_stamps_only_stone() {
-    use horizon_world::registry::BlockStateId;
+    use velors_world::registry::BlockStateId;
     // The feature JSON above decodes `state` and
     // `can_place_on` as synthetic stone only, but
     // `BlobWorld` only ever reads stone/air, so a
@@ -641,7 +641,7 @@ fn decoded_feature_matches_and_stamps_only_stone() {
     // Cave air is the blocked-support synthetic
     // state: `can_place_on` matches it (descent stops,
     // placement runs and draws) but `can_replace`
-    // does not, so Horizon writes nothing.
+    // does not, so Velors writes nothing.
     let mut world = FixedStateBlobWorld {
         state: SYNTHETIC_BLOCKED_SUPPORT,
         writes: Vec::new(),
@@ -663,15 +663,15 @@ fn decoded_feature_matches_and_stamps_only_stone() {
         .all(|&state| state == SYNTHETIC_STONE));
 }
 
-/// Virtual world recording Horizon's writes. Its
+/// Virtual world recording Velors's writes. Its
 /// placement bounds are worldgen's own `MIN_Y..=MAX_Y`
 /// (single authority — no hardcoded height, so a
 /// settings change cannot drift the virtual world
 /// from the caller's `put` clip). A cell
 /// reads as synthetic stone where the caller's
-/// `can_place_on` predicate holds or Horizon has
+/// `can_place_on` predicate holds or Velors has
 /// already stamped it (read-after-write, as in a real
-/// world), and as air elsewhere, so Horizon's own
+/// world), and as air elsewhere, so Velors's own
 /// support descent runs against real terrain shape
 /// without this module reimplementing it. Only the
 /// decoded synthetic-stone state is recorded: any
@@ -689,7 +689,7 @@ struct BlobWorld<'a> {
         -> Option<&'static str>,
     blocked: RefCell<std::collections::HashMap<
         (i32, i32, i32), bool>>,
-    /// Cell Horizon's descent stopped on (`None`
+    /// Cell Velors's descent stopped on (`None`
     /// until found): in the blob phase that one
     /// cell keeps reading as stone (unless the
     /// earlier guard blocks it), without
@@ -703,7 +703,7 @@ struct BlobWorld<'a> {
 impl BlobWorld<'_> {
     /// Non-replaceable earlier stamp at this cell?
     /// The Bedrock-name classification stays at this
-    /// boundary; the filtering itself is Horizon's
+    /// boundary; the filtering itself is Velors's
     /// `can_replace` test against the synthetic
     /// state `state_at` returns for a blocked cell.
     fn blocked(&self, cell: (i32, i32, i32)) -> bool {
@@ -724,7 +724,7 @@ impl BlobWorld<'_> {
     }
 
     fn state_at(&self, position: [i32; 3])
-        -> horizon_world::registry::BlockStateId
+        -> velors_world::registry::BlockStateId
     {
         let cell = (position[0], position[1], position[2]);
         if self.placed.contains(&cell) {
@@ -747,7 +747,7 @@ impl BlobWorld<'_> {
             }
             return SYNTHETIC_AIR;
         }
-        // Blob phase: Horizon's `can_replace`
+        // Blob phase: Velors's `can_replace`
         // (air/stone) decides; blocked earlier cells
         // read outside it, everything else as air --
         // except the support cell descent stopped
@@ -771,7 +771,7 @@ impl BlobWorld<'_> {
     }
 
     /// Record a stone stamp once, first-write order:
-    /// Horizon's three overlapping blobs rewrite the
+    /// Velors's three overlapping blobs rewrite the
     /// same cell, and `placed` is the stamp list (or,
     /// on error, `partial_cells`) — a duplicate entry
     /// would inflate both. This is the sole dedupe
@@ -787,18 +787,18 @@ impl BlobWorld<'_> {
     }
 }
 
-impl horizon_world::worldgen::feature::FeatureWorld
+impl velors_world::worldgen::feature::FeatureWorld
     for BlobWorld<'_>
 {
     type Error = std::convert::Infallible;
     fn block(&mut self, position: [i32; 3]) -> Result<
-        horizon_world::registry::BlockStateId, Self::Error>
+        velors_world::registry::BlockStateId, Self::Error>
     {
         Ok(self.state_at(position))
     }
     fn set_block(
         &mut self, position: [i32; 3],
-        state: horizon_world::registry::BlockStateId,
+        state: velors_world::registry::BlockStateId,
         _flags: i32,
     ) -> Result<bool, Self::Error> {
         if state != SYNTHETIC_STONE {
@@ -809,49 +809,49 @@ impl horizon_world::worldgen::feature::FeatureWorld
     }
 }
 
-impl horizon_world::worldgen::placement::PlacementContext
+impl velors_world::worldgen::placement::PlacementContext
     for BlobWorld<'_>
 {
     fn generation(&self)
-        -> horizon_world::worldgen::anchor::
+        -> velors_world::worldgen::anchor::
             WorldGenerationContext
     {
         bedrock_carver_context()
     }
     fn min_y(&mut self) -> Result<i32,
-        horizon_world::worldgen::placement::PlacementQueryError>
+        velors_world::worldgen::placement::PlacementQueryError>
     {
         Ok(MIN_Y)
     }
     fn max_y(&mut self) -> Result<i32,
-        horizon_world::worldgen::placement::PlacementQueryError>
+        velors_world::worldgen::placement::PlacementQueryError>
     {
         Ok(MAX_Y)
     }
     fn height(
         &mut self,
-        _kind: horizon_world::heightmap::HeightmapType,
+        _kind: velors_world::heightmap::HeightmapType,
         _x: i32, _z: i32,
     ) -> Result<i32,
-        horizon_world::worldgen::placement::PlacementQueryError>
+        velors_world::worldgen::placement::PlacementQueryError>
     {
         // No heightmap is modelled: this world knows
         // only the caller's support cells and its own
         // stamps, so any height would be fabricated
         // (the old `Ok(MAX_Y)` claimed every column
         // tops out at the build limit, contradicting
-        // `state_at`). Horizon's blob `place` never
+        // `state_at`). Velors's blob `place` never
         // asks; a future caller that does must get
         // `Unavailable`, not a passing height.
-        Err(horizon_world::worldgen::placement::
+        Err(velors_world::worldgen::placement::
             PlacementQueryError::Unavailable)
     }
     fn any_height_at_least(
         &mut self,
-        _kind: horizon_world::heightmap::HeightmapType,
+        _kind: velors_world::heightmap::HeightmapType,
         _corner: [i32; 2], _size: i32, _y: i32,
     ) -> Result<Option<bool>,
-        horizon_world::worldgen::placement::PlacementQueryError>
+        velors_world::worldgen::placement::PlacementQueryError>
     {
         // Same fabrication, squared: `Some(true)`
         // passed every height gate at every `y`,
@@ -862,16 +862,16 @@ impl horizon_world::worldgen::placement::PlacementContext
         Ok(None)
     }
     fn block_state(&mut self, position: [i32; 3]) -> Result<
-        horizon_world::registry::BlockStateId,
-        horizon_world::worldgen::placement::PlacementQueryError>
+        velors_world::registry::BlockStateId,
+        velors_world::worldgen::placement::PlacementQueryError>
     {
         Ok(self.state_at(position))
     }
     fn set_section_block(
         &mut self, position: [i32; 3],
-        state: horizon_world::registry::BlockStateId,
+        state: velors_world::registry::BlockStateId,
     ) -> Result<(),
-        horizon_world::worldgen::placement::PlacementQueryError>
+        velors_world::worldgen::placement::PlacementQueryError>
     {
         if state == SYNTHETIC_STONE {
             self.record(position);
@@ -883,9 +883,9 @@ impl horizon_world::worldgen::placement::PlacementContext
 #[cfg(all(test, feature = "g1-tests"))]
 #[test]
 fn blob_world_records_out_of_bounds_stamps_for_caller_clip() {
-    use horizon_world::worldgen::feature::
+    use velors_world::worldgen::feature::
         FeatureWorld as _;
-    use horizon_world::worldgen::placement::
+    use velors_world::worldgen::placement::
         PlacementContext as _;
     // The reported `MIN_Y..=MAX_Y` bounds are not a
     // recording clip: support at `MAX_Y` centres the
@@ -895,7 +895,7 @@ fn blob_world_records_out_of_bounds_stamps_for_caller_clip() {
     // `BlobWorld` must still record and read back
     // such stamps — deduped, first-write order — or
     // the stamp list (and `partial_cells` on error)
-    // silently loses cells Horizon wrote, while a
+    // silently loses cells Velors wrote, while a
     // clip added to `record` would pass every
     // in-bounds pin. Support exactly at either bound
     // reads as stone; one past either bound reads
@@ -971,9 +971,9 @@ fn blob_world_records_out_of_bounds_stamps_for_caller_clip() {
 #[cfg(all(test, feature = "g1-tests"))]
 #[test]
 fn blob_world_reads_back_only_stone_writes() {
-    use horizon_world::worldgen::feature::
+    use velors_world::worldgen::feature::
         FeatureWorld as _;
-    use horizon_world::worldgen::placement::
+    use velors_world::worldgen::placement::
         PlacementContext as _;
     // Support predicate holds only at (1, 63, 2).
     let mut world = BlobWorld {
@@ -995,13 +995,13 @@ fn blob_world_reads_back_only_stone_writes() {
     // even above the build limit).
     assert!(matches!(
         world.height(
-            horizon_world::heightmap::HeightmapType::
+            velors_world::heightmap::HeightmapType::
                 WorldSurface, 1, 2),
-        Err(horizon_world::worldgen::placement::
+        Err(velors_world::worldgen::placement::
             PlacementQueryError::Unavailable)));
     assert_eq!(
         world.any_height_at_least(
-            horizon_world::heightmap::HeightmapType::
+            velors_world::heightmap::HeightmapType::
                 WorldSurface, [0, 0], 15, MAX_Y + 1)
             .unwrap(),
         None);
@@ -1024,7 +1024,7 @@ fn blob_world_reads_back_only_stone_writes() {
         .unwrap();
     assert_eq!(world.placed, vec![(1, 64, 2)]);
     // Placement bounds are worldgen's own, unclamped
-    // copies: a drift here would let Horizon descend
+    // copies: a drift here would let Velors descend
     // or stamp outside the caller's `put` clip.
     assert_eq!(world.min_y().unwrap(), MIN_Y);
     assert_eq!(world.max_y().unwrap(), MAX_Y);
@@ -1052,7 +1052,7 @@ fn blob_world_reads_back_only_stone_writes() {
     // all three as mossy cobblestone.
     for (i, state) in [2, 3, 99].into_iter().enumerate() {
         let state =
-            horizon_world::registry::BlockStateId(state);
+            velors_world::registry::BlockStateId(state);
         let x = 5 + i as i32;
         assert!(!world.set_block([x, 64, 2], state, 3)
             .unwrap(), "state {state:?}");
@@ -1071,7 +1071,7 @@ fn blob_world_reads_back_only_stone_writes() {
     // pins above only refuse
     // non-stone writes on fresh air cells, so an
     // erase-on-refuse refactor would pass them
-    // while dropping a boulder cell Horizon already
+    // while dropping a boulder cell Velors already
     // wrote). Conversely a stone stamp landing on
     // the support cell itself is recorded like any
     // other — vanilla stamps at/below the support
@@ -1129,10 +1129,10 @@ fn blob_world_reads_back_only_stone_writes() {
         .unwrap();
     assert_eq!(order.placed, vec![(8, 64, 8), (9, 64, 8)]);
     // A stamped cell reads back without consulting
-    // the support predicate at all: Horizon's
+    // the support predicate at all: Velors's
     // `can_place_on` test reads through `state_at`,
     // and the predicate is the caller's terrain
-    // snapshot — re-asking it for a cell Horizon
+    // snapshot — re-asking it for a cell Velors
     // already stamped would let a snapshot that
     // disagrees with the stamp report air for it.
     let consulted = std::cell::Cell::new(0);
@@ -1160,11 +1160,11 @@ fn blob_world_reads_back_only_stone_writes() {
     // consult `earlier`/`can_replace`, not the
     // support predicate again.
     assert_eq!(consulted.get(), 1);
-    // The generation context Horizon anchors against
+    // The generation context Velors anchors against
     // must be the same overworld bounds `min_y` /
     // `max_y` report above: a context swapped for
     // another dimension's (or a stale literal height)
-    // would let Horizon's descent/anchor math run
+    // would let Velors's descent/anchor math run
     // against bounds the caller's `put` clip does
     // not share, while every pin above still passed.
     let generation = world.generation();
@@ -1179,16 +1179,16 @@ fn blob_world_reads_back_only_stone_writes() {
     // before any stamp, so a height derived from
     // `placed` (or answering only some kinds) would
     // pass them while fabricating a column top
-    // Horizon could anchor against. Every kind, at
+    // Velors could anchor against. Every kind, at
     // a stamped column, stays `Unavailable`, and
     // the fast probe stays `None` even at/below the
     // stamped cells — not `Some(true)`.
-    for kind in horizon_world::heightmap::
+    for kind in velors_world::heightmap::
         HeightmapType::ALL
     {
         assert!(matches!(
             world.height(kind, 1, 2),
-            Err(horizon_world::worldgen::placement::
+            Err(velors_world::worldgen::placement::
                 PlacementQueryError::Unavailable)),
             "{kind:?}");
         for y in [MIN_Y, 63, 64] {
@@ -1200,14 +1200,14 @@ fn blob_world_reads_back_only_stone_writes() {
     }
 }
 
-/// Horizon `place` failed part-way. `partial_cells`
+/// Velors `place` failed part-way. `partial_cells`
 /// are the writes recorded before the error
 /// (deduplicated, first-write order) and are marked
 /// partial precisely so no caller stamps them as a
 /// complete boulder; they are diagnostic only.
-/// `source` is Horizon's own error, propagated
+/// `source` is Velors's own error, propagated
 /// unchanged (with this module's infallible virtual
-/// world it can only be Horizon's work limit or a
+/// world it can only be Velors's work limit or a
 /// random/query failure, never a world write error).
 #[derive(Debug)]
 pub(crate) struct BlockBlobPlacementError<
@@ -1218,7 +1218,7 @@ pub(crate) struct BlockBlobPlacementError<
     // it is exposed via `Display` and
     // `Error::source` below.
     source:
-        horizon_world::worldgen::block_blob::
+        velors_world::worldgen::block_blob::
             BlockBlobError<E>,
 }
 
@@ -1241,10 +1241,10 @@ impl<E: std::fmt::Display> std::fmt::Display
 impl<E: std::error::Error + 'static> std::error::Error
     for BlockBlobPlacementError<E>
 {
-    // Expose Horizon's error as the cause: without
+    // Expose Velors's error as the cause: without
     // this, `Error::source` defaults to `None` and
     // chain-reporting callers (`{:#}`, `anyhow`) lose
-    // the propagated Horizon failure even though the
+    // the propagated Velors failure even though the
     // struct holds it unchanged in `source`.
     fn source(
         &self,
@@ -1255,16 +1255,16 @@ impl<E: std::error::Error + 'static> std::error::Error
 
 #[cfg(all(test, feature = "g1-tests"))]
 #[test]
-fn placement_error_exposes_horizon_source() {
+fn placement_error_exposes_velors_source() {
     use std::error::Error as _;
     let err = BlockBlobPlacementError {
         partial_cells: vec![(1, 64, 1)],
-        source: horizon_world::worldgen::block_blob::
+        source: velors_world::worldgen::block_blob::
             BlockBlobError::<
                 std::convert::Infallible>::WorkLimit,
     };
     let cause = err.source()
-        .expect("Horizon error must be the cause");
+        .expect("Velors error must be the cause");
     assert_eq!(cause.to_string(),
                "block blob work limit exceeded");
     assert!(cause.source().is_none());
@@ -1272,7 +1272,7 @@ fn placement_error_exposes_horizon_source() {
     // skips the partial boulder: it must carry the
     // exact partial count (not a hardcoded or
     // deduplicated-away figure), the not-stamped
-    // warning and Horizon's own message. Pin the
+    // warning and Velors's own message. Pin the
     // whole string at several counts so a format
     // refactor cannot silently drop any of the three.
     assert_eq!(
@@ -1286,7 +1286,7 @@ fn placement_error_exposes_horizon_source() {
     ] {
         let err = BlockBlobPlacementError {
             partial_cells: cells,
-            source: horizon_world::worldgen::
+            source: velors_world::worldgen::
                 block_blob::BlockBlobError::<
                     std::convert::Infallible>::WorkLimit,
         };
@@ -1307,7 +1307,7 @@ fn placement_error_exposes_horizon_source() {
     // message at this boundary).
     let err = BlockBlobPlacementError {
         partial_cells: vec![(1, 64, 1), (2, 64, 1)],
-        source: horizon_world::worldgen::block_blob::
+        source: velors_world::worldgen::block_blob::
             BlockBlobError::World(std::io::Error::new(
                 std::io::ErrorKind::Other, "disk gone")),
     };
@@ -1319,26 +1319,26 @@ fn placement_error_exposes_horizon_source() {
         err.source().expect("cause").to_string(),
         "disk gone");
     // The variants production can actually produce
-    // (infallible world: only Horizon's random/query
+    // (infallible world: only Velors's random/query
     // failures beside the work limit above) forward
     // the same way — pinning only `WorkLimit` and
     // the impossible `World` would let a Display or
     // `source()` refactor that special-cases those
     // two drop the real failure's message. The
-    // cause must also downcast to Horizon's own
+    // cause must also downcast to Velors's own
     // error type, not a fabricated string error
     // with the same text.
     for (source, message) in [
-        (horizon_world::worldgen::block_blob::
+        (velors_world::worldgen::block_blob::
             BlockBlobError::<
                 std::convert::Infallible>::Query(
-                horizon_world::worldgen::placement::
+                velors_world::worldgen::placement::
                     PlacementQueryError::Unavailable),
          "placement world query is unavailable"),
-        (horizon_world::worldgen::block_blob::
+        (velors_world::worldgen::block_blob::
             BlockBlobError::<
                 std::convert::Infallible>::Random(
-                horizon_core::random::InvalidBound),
+                velors_core::random::InvalidBound),
          "bound must be positive"),
     ] {
         let err = BlockBlobPlacementError {
@@ -1354,16 +1354,16 @@ fn placement_error_exposes_horizon_source() {
         let cause = err.source().expect("cause");
         assert_eq!(cause.to_string(), message);
         assert!(cause.downcast_ref::<
-            horizon_world::worldgen::block_blob::
+            velors_world::worldgen::block_blob::
                 BlockBlobError<
                     std::convert::Infallible>>()
             .is_some(), "{message}");
     }
 }
 
-/// Sole error boundary for Horizon's `place`: `Ok`
+/// Sole error boundary for Velors's `place`: `Ok`
 /// yields the stamp list; `Err`
-/// propagates Horizon's error with the writes so far
+/// propagates Velors's error with the writes so far
 /// attached as `partial_cells`, never as stamp-ready
 /// output. `placed` arrives already deduplicated
 /// first-write by its sole owner, `BlobWorld::record`
@@ -1376,7 +1376,7 @@ fn finish_blob_placement<E>(
     placed: Vec<(i32, i32, i32)>,
     outcome: Result<
         bool,
-        horizon_world::worldgen::block_blob::
+        velors_world::worldgen::block_blob::
             BlockBlobError<E>>,
 ) -> Result<Vec<(i32, i32, i32)>, BlockBlobPlacementError<E>>
 {
@@ -1392,11 +1392,11 @@ fn finish_blob_placement<E>(
 #[cfg(all(test, feature = "g1-tests"))]
 #[test]
 fn error_propagation_partial_dedupes_across_refused_writes() {
-    use horizon_world::worldgen::block_blob::
+    use velors_world::worldgen::block_blob::
         BlockBlobError;
-    use horizon_world::worldgen::feature::
+    use velors_world::worldgen::feature::
         FeatureWorld as _;
-    use horizon_world::worldgen::placement::
+    use velors_world::worldgen::placement::
         PlacementContext as _;
     // Combined shape the separate pins miss:
     // cross-path stone repeats are deduped on the
@@ -1405,7 +1405,7 @@ fn error_propagation_partial_dedupes_across_refused_writes() {
     // two. A refused write that cleared the dedupe
     // memory (or entered `placed` itself) would
     // pass both while the real partial list --
-    // Horizon stamps, a refused state, then a
+    // Velors stamps, a refused state, then a
     // re-stamp of an earlier cell -- carried a
     // duplicate or a non-mossy cell, inflating the
     // logged count. Refused states here are air on
@@ -1441,7 +1441,7 @@ fn error_propagation_partial_dedupes_across_refused_writes() {
             .unwrap());
         world.set_section_block(
             [-11, 64, -10],
-            horizon_world::registry::BlockStateId(99))
+            velors_world::registry::BlockStateId(99))
             .unwrap();
         assert!(world.set_block(
             [-11, 64, -10], SYNTHETIC_STONE, 3)
@@ -1465,7 +1465,7 @@ fn error_propagation_partial_dedupes_across_refused_writes() {
             std::convert::Infallible>::WorkLimit,
          "block blob work limit exceeded"),
         (BlockBlobError::Query(
-            horizon_world::worldgen::placement::
+            velors_world::worldgen::placement::
                 PlacementQueryError::Unavailable),
          "placement world query is unavailable"),
     ] {
@@ -1495,8 +1495,8 @@ fn error_propagation_partial_dedupes_across_refused_writes() {
 }
 
 /// Vanilla `minecraft:block_blob` cells, computed by
-/// Horizon's own `BlockBlobFeature::place` against real
-/// support: Horizon descends from `origin` until the
+/// Velors's own `BlockBlobFeature::place` against real
+/// support: Velors descends from `origin` until the
 /// cell below satisfies `can_place_on`, then stamps its
 /// three overlapping blobs unconditionally, exactly as
 /// vanilla `setBlock` does. Returned cells are
@@ -1504,15 +1504,15 @@ fn error_propagation_partial_dedupes_across_refused_writes() {
 /// caller only clips to its chunk/overlay bounds and
 /// writes its block name (forest rock:
 /// `FOREST_ROCK_BLOCK`). No support above `MIN_Y + 3`
-/// places nothing and consumes no RNG (Horizon returns
+/// places nothing and consumes no RNG (Velors returns
 /// before drawing). An origin within 4096 of an i32
 /// extreme likewise places nothing, consumes no RNG
 /// and never calls `can_place_on`, preserving the
 /// former duplicate's guard so output at the edge is
-/// unchanged by its deletion (Horizon's descent/shell
+/// unchanged by its deletion (Velors's descent/shell
 /// walks are unchecked `origin +- reach`). An origin
 /// above `MAX_Y + 1` (past the edge guard) is clamped
-/// to `MAX_Y + 1` before Horizon sees it — the same
+/// to `MAX_Y + 1` before Velors sees it — the same
 /// clamp `forest_rock_cells_at_earlier` applies to
 /// `height + 1`: support at or below `MAX_Y` centres
 /// identically and descent draws no RNG, so cells and
@@ -1520,7 +1520,7 @@ fn error_propagation_partial_dedupes_across_refused_writes() {
 /// never queried above the build ceiling (support
 /// there cannot exist in worldgen) and the descent
 /// stays within the world height. Without the clamp
-/// an origin more than Horizon's 1,048,576 work
+/// an origin more than Velors's 1,048,576 work
 /// budget above its support (or above the floor with
 /// no support) made `place` fail `WorkLimit` after
 /// ~1M predicate queries instead of stamping /
@@ -1555,7 +1555,7 @@ fn block_blob_cells_on_earlier(
         can_place_on,
     };
     // The virtual world is infallible and the bounded
-    // descent/blob sizes keep Horizon's work limit out
+    // descent/blob sizes keep Velors's work limit out
     // of reach, but an error is still propagated with
     // its partial writes marked, never stamped as a
     // complete (partial) boulder.
@@ -1565,7 +1565,7 @@ fn block_blob_cells_on_earlier(
 }
 
 /// One vanilla `forest_rock` placed-feature attempt draw:
-/// rarity 1-in-3 first, with Horizon's `rarity_filter`
+/// rarity 1-in-3 first, with Velors's `rarity_filter`
 /// semantics (`next_float() < 1/3`, one float draw — not
 /// a bounded-int draw), and only on a pass the in-square
 /// `lx`/`lz` (in that order). A rarity miss consumes
@@ -1637,7 +1637,7 @@ fn forest_rock_attempt_draws_rarity_then_lx_lz_only_on_pass() {
 #[test]
 fn block_blob_origin_above_ceiling_clamps_descent() {
     // Regression: an origin far above `MAX_Y + 1`
-    // used to hand Horizon an unbounded descent —
+    // used to hand Velors an unbounded descent —
     // past its 1,048,576 work budget `place` failed
     // `WorkLimit` (after ~1M `can_place_on` queries)
     // even with real support below, and likewise
@@ -1718,7 +1718,7 @@ fn block_blob_origin_above_ceiling_clamps_descent() {
 /// Sea-level policy for the forest-rock ground
 /// gate. The placed-feature shape this mirrors
 /// (rarity, in-square, heightmap origin, biome,
-/// then Horizon's descent to `can_place_on`)
+/// then Velors's descent to `can_place_on`)
 /// carries no sea-level predicate, and no
 /// census/BDS proof in tree justifies inventing
 /// one, so the policy is explicitly
@@ -1848,11 +1848,11 @@ fn forest_rock_can_place_on_overlay(name: &str) -> bool {
 /// billions of cells; `column_with_height` already
 /// clamps `col.height` to `MIN_Y..=MAX_Y`) to
 /// `MIN_Y + 3`, returning the first support `y`.
-/// This is the only support Horizon's origin-column
+/// This is the only support Velors's origin-column
 /// descent can stop on and place from, so the
 /// snapshot is just this one; no hit is `None`: no
 /// placement, no further RNG. Support at or below
-/// `MIN_Y + 2` is unusable (Horizon places only
+/// `MIN_Y + 2` is unusable (Velors places only
 /// while its origin, `ground_y + 1`, is above
 /// `MIN_Y + 3`), so when `height < MIN_Y + 3` no
 /// closure is queried at all. Above that floor the
@@ -1862,8 +1862,8 @@ fn forest_rock_can_place_on_overlay(name: &str) -> bool {
 /// would change placement; the cost is one column
 /// walk per accepted attempt in-biome. In particular
 /// there is NO support-visibility check: vendored
-/// Horizon `BlockBlobFeature::place`
-/// (`crates/horizon-world/src/worldgen/
+/// Velors `BlockBlobFeature::place`
+/// (`crates/velors-world/src/worldgen/
 /// block_blob.rs`) tests only whether the cell
 /// *below* the descending origin satisfies
 /// `can_place_on`, otherwise moving down through
@@ -1871,7 +1871,7 @@ fn forest_rock_can_place_on_overlay(name: &str) -> bool {
 /// dirt is support, the centre (`ground_y + 1`) can
 /// sit inside the cap, and under a thick cap the
 /// whole blob stamps below the surface. An
-/// air-exposure gate would reject support Horizon
+/// air-exposure gate would reject support Velors
 /// accepts, changing stamped cells and the cell-RNG
 /// stream; that divergence is not taken (pinned by
 /// `buried_support_under_solid_cap_centres_blob`).
@@ -3244,7 +3244,7 @@ fn ground_y_below_build_floor_queries_nothing() {
     // the reported surface, so returning it would
     // centre the blob over a column whose top is
     // below the world), not at `MIN_Y..=MIN_Y + 2`
-    // (support there can never place: Horizon's
+    // (support there can never place: Velors's
     // origin would not clear `MIN_Y + 3`, so it is
     // `None`'s no-stamp/no-RNG outcome without the
     // scan), and never at an absurd `i32::MIN`
@@ -3403,7 +3403,7 @@ fn ground_y_floor_support_stops_descent_below_floor_decoys_ignored(
     // the same decoys are likewise ignored: the
     // scan ends after querying `MIN_Y + 3` and
     // returns `None`, rather than descending to
-    // support Horizon can never place from.
+    // support Velors can never place from.
     for floor_support in [true, false] {
         let mut overlay_q = Vec::new();
         let mut carved_q = Vec::new();
@@ -5671,12 +5671,12 @@ fn ground_y_overlay_air_suppression_query_interleaving() {
 
 #[cfg(all(test, feature = "g1-tests"))]
 #[test]
-fn buried_centre_at_horizon_limits_scan_bounds_mossy() {
+fn buried_centre_at_velors_limits_scan_bounds_mossy() {
     // Buried-centre limit pin, both ends of the
-    // Horizon descent range: support under a solid
+    // Velors descent range: support under a solid
     // stone cap at the lowest usable ground
     // (`MIN_Y + 3`, origin `MIN_Y + 4` clearing
-    // Horizon's `origin > MIN_Y + 3` floor) and
+    // Velors's `origin > MIN_Y + 3` floor) and
     // near the ceiling (`MAX_Y - 5` under a cap
     // reaching `MAX_Y`) centres exactly as exposed
     // support at the same ground -- same cells,
@@ -5686,7 +5686,7 @@ fn buried_centre_at_horizon_limits_scan_bounds_mossy() {
     // queries exactly `ground..=height` descending
     // and stops at the support. One cell lower at
     // the floor (`MIN_Y + 2` buried) is past the
-    // Horizon limit: the scan stops at `MIN_Y + 3`
+    // Velors limit: the scan stops at `MIN_Y + 3`
     // without querying it, returns `None`, and the
     // composed attempt stamps nothing, draws no
     // cell RNG. Every cell stamped across these
@@ -5770,7 +5770,7 @@ fn buried_centre_at_horizon_limits_scan_bounds_mossy() {
 fn buried_centre_mossy_ratio_multi_seed_all_mossy() {
     // Multi-seed buried-centre mossy ratio pin.
     // The buried-limit pin above tallies only
-    // three seeds at the two Horizon extremes,
+    // three seeds at the two Velors extremes,
     // and the stamp-ratio sweep in the chunk
     // tests is exposed support, so neither
     // covers an ordinary centre inside a solid
@@ -5873,7 +5873,7 @@ fn buried_centre_overlay_cap_no_visibility_gate_limits() {
     // support-visibility gate could hide instead
     // (require air/replaceable above the entry, or
     // treat a solid overlay cap as no support).
-    // Horizon has no such gate: descent tests only
+    // Velors has no such gate: descent tests only
     // `can_place_on` below the moving origin. So a
     // dirt-family overlay entry under solid overlay
     // entries centres exactly as exposed support --
@@ -5930,7 +5930,7 @@ fn buried_centre_overlay_cap_no_visibility_gate_limits() {
     // branch too: descent passes any non-support
     // solid (log, leaves, snow block, bedrock),
     // not only stone -- a gate keyed to one cap
-    // spelling would diverge from Horizon.
+    // spelling would diverge from Velors.
     for cap in ["minecraft:spruce_log",
                 "minecraft:spruce_leaves",
                 "minecraft:snow_block",
@@ -5963,7 +5963,7 @@ fn buried_centre_overlay_cap_no_visibility_gate_limits() {
     // Earlier-cap guard is not a visibility gate:
     // a non-replaceable earlier cap above buried
     // support only drops the stamp cells inside
-    // it (Horizon `can_replace`); support still
+    // it (Velors `can_replace`); support still
     // centres, cell RNG is still spent, and the
     // surviving cells are exactly the exposed
     // cells at/below the support, in order.
@@ -5997,7 +5997,7 @@ fn buried_centre_ceiling_terrain_cap_clamped_height() {
     // exact-ceiling terrain case is unpinned --
     // ground `MAX_Y - 1` under a stone cap at
     // `MAX_Y`, centre `MAX_Y` inside the cap
-    // itself. Horizon descent has no visibility
+    // itself. Velors descent has no visibility
     // gate there either: the scan resolves the
     // buried dirt, and an over-ceiling height
     // (direct caller) clamps the scan top to
@@ -6220,11 +6220,11 @@ fn buried_centre_maximal_depth_full_column_cap_limit() {
     // at most a few cells (floor ground reached
     // from `MIN_Y + 8`, ceiling ground a few cells
     // below `MAX_Y`, ordinary caps likewise), so a
-    // descent-depth bound -- scan or Horizon walk
+    // descent-depth bound -- scan or Velors walk
     // giving up after some fixed number of solid
     // cells -- would pass every one of them while
-    // refusing the deepest support Horizon accepts.
-    // Horizon descent has no depth limit inside the
+    // refusing the deepest support Velors accepts.
+    // Velors descent has no depth limit inside the
     // world: dirt at the lowest usable ground
     // (`MIN_Y + 3`) under a solid cap spanning the
     // whole remaining column to `MAX_Y` is support,
@@ -6335,7 +6335,7 @@ fn no_valid_ground_exits_early_without_rng() {
     // stops at `MIN_Y + 3` without querying the
     // dirt, and the composed attempt stamps nothing
     // and draws no cell RNG — the same outcome the
-    // old full scan + Horizon descent produced,
+    // old full scan + Velors descent produced,
     // minus both walks.
     let mut queried = Vec::new();
     let ground = forest_rock_ground_y_overlay(
@@ -6353,7 +6353,7 @@ fn no_valid_ground_exits_early_without_rng() {
         .is_empty());
     // A direct caller bypassing the scan with an
     // unusable snapshot gets the same early exit,
-    // not a Horizon descent to the floor.
+    // not a Velors descent to the floor.
     for low in [MIN_Y + 2, MIN_Y, MIN_Y - 1] {
         assert!(forest_rock_cells_at_earlier(
             10, 71, 10, Some(low), &mut rng, &|_, _, _| None)
@@ -6371,12 +6371,12 @@ fn no_valid_ground_exits_early_without_rng() {
 /// support). Origin is the air cell above the surface
 /// (`height + 1`, clamped to `MAX_Y + 1` so an absurd
 /// direct-caller `height` cannot overflow or make
-/// Horizon descend from outside the world; descent to
+/// Velors descend from outside the world; descent to
 /// the same `ground_y` centres identically). Missing,
 /// above-surface or above-`MAX_Y` support places
 /// nothing and draws no RNG; support at or below
 /// `MIN_Y + 2` likewise, rejected here before any
-/// Horizon descent scan (Horizon's
+/// Velors descent scan (Velors's
 /// `origin > MIN_Y + 3` floor, origin being
 /// `ground_y + 1`, would refuse it only after
 /// descending the whole column). Support at
@@ -6723,7 +6723,7 @@ fn earlier_replaceable_keeps_light_block_level_cells() {
 #[cfg(all(test, feature = "g1-tests"))]
 #[test]
 fn earlier_replaceable_preserves_order_and_duplicates() {
-    // The post-hoc guard is deleted: Horizon
+    // The post-hoc guard is deleted: Velors
     // `can_replace` filters, this classifier only
     // translates the earlier Bedrock name at the
     // boundary. Its set edges stay pinned here.
@@ -6900,11 +6900,11 @@ fn chunk_attempt_edge_margin_boundary_is_exact() {
 /// on a biome pass — `ground(lx, lz, height)`, the
 /// caller's `forest_rock_ground_y_overlay`
 /// snapshot, then
-/// Horizon's cells: `earlier(x, y, z)` is the
+/// Velors's cells: `earlier(x, y, z)` is the
 /// caller's earlier step-9 overlay lookup (short
 /// name, `None` = no earlier stamp), consulted at
 /// most once per cell by the virtual world, and
-/// Horizon's own `can_replace` predicate refuses
+/// Velors's own `can_replace` predicate refuses
 /// cells over a non-replaceable earlier stamp so
 /// the mossy stamp cannot overwrite earlier bodies.
 /// A rarity or biome miss calls neither `ground` nor
@@ -6925,7 +6925,7 @@ fn chunk_attempt_edge_margin_boundary_is_exact() {
 /// exactly the `forest_rock_cells_at_earlier` stamp
 /// list with guarded earlier cells dropped; an
 /// `Err` propagates
-/// Horizon's error with partial cells marked and
+/// Velors's error with partial cells marked and
 /// must stamp nothing.
 pub(crate) fn forest_rock_chunk_attempt(
     cx: i32,
@@ -7025,7 +7025,7 @@ mod tests {
 
     #[test]
     fn place_error_propagates_with_partial_cells_marked() {
-        use horizon_world::worldgen::block_blob::
+        use velors_world::worldgen::block_blob::
             BlockBlobError;
         // Writes recorded before the error come back
         // only inside `Err`, explicitly as
@@ -7076,7 +7076,7 @@ mod tests {
                 &mut LegacyRandom::new(5), &|_, _, _| None);
         assert!(!cells.unwrap().is_empty());
         // Propagation is not WorkLimit-only: every
-        // Horizon error variant reaches `Err` with the
+        // Velors error variant reaches `Err` with the
         // deduped partial list attached, variant
         // unchanged. A boundary that propagated only
         // `WorkLimit`, swallowed query/random/world
@@ -7108,11 +7108,11 @@ mod tests {
                    vec![(11, 64, 10), (10, 64, 10)]);
         for (source, is_query) in [
             (BlockBlobError::<std::convert::Infallible>::
-                Query(horizon_world::worldgen::
+                Query(velors_world::worldgen::
                     placement::PlacementQueryError::
                     Unavailable), true),
             (BlockBlobError::Random(
-                horizon_core::random::InvalidBound),
+                velors_core::random::InvalidBound),
              false),
         ] {
             let err = finish_blob_placement(
@@ -7147,7 +7147,7 @@ mod tests {
         // `record` directly, so a per-path dedupe (or
         // one path bypassing `record`) would pass them
         // while the real partial list — written by
-        // Horizon through `set_block` and
+        // Velors through `set_block` and
         // `set_section_block` interleaved — carried
         // duplicates or moved repeats to the back.
         // Raw writes are unsorted with non-adjacent
@@ -7156,9 +7156,9 @@ mod tests {
         // the logged count must be that deduped length
         // (3, not the 5 raw writes).
         {
-            use horizon_world::worldgen::feature::
+            use velors_world::worldgen::feature::
                 FeatureWorld as _;
-            use horizon_world::worldgen::placement::
+            use velors_world::worldgen::placement::
                 PlacementContext as _;
             let mut world = BlobWorld {
                 placed: Vec::new(),
@@ -7292,14 +7292,14 @@ mod tests {
         // sorted/last-write/adjacent-only dedupes
         // reorder or retain the non-adjacent
         // repeats, every one crossing write paths.
-        // Each Horizon variant must reach `Err`
+        // Each Velors variant must reach `Err`
         // unchanged, payload included, with the
         // same 5-cell first-write partial (not the
         // 10 raw writes).
         {
-            use horizon_world::worldgen::feature::
+            use velors_world::worldgen::feature::
                 FeatureWorld as _;
-            use horizon_world::worldgen::placement::
+            use velors_world::worldgen::placement::
                 PlacementContext as _;
             let cross_path_partial = || {
                 let mut world = BlobWorld {
@@ -7363,26 +7363,26 @@ mod tests {
                 std::convert::Infallible>(
                 cross_path_partial(),
                 Err(BlockBlobError::Query(
-                    horizon_world::worldgen::
+                    velors_world::worldgen::
                         placement::PlacementQueryError::
                         Unavailable)))
                 .expect_err("place error must propagate");
             assert_eq!(err.partial_cells, expect);
             assert!(matches!(err.source,
                 BlockBlobError::Query(
-                    horizon_world::worldgen::
+                    velors_world::worldgen::
                         placement::PlacementQueryError::
                         Unavailable)));
             let err = finish_blob_placement::<
                 std::convert::Infallible>(
                 cross_path_partial(),
                 Err(BlockBlobError::Random(
-                    horizon_core::random::InvalidBound)))
+                    velors_core::random::InvalidBound)))
                 .expect_err("place error must propagate");
             assert_eq!(err.partial_cells, expect);
             assert!(matches!(err.source,
                 BlockBlobError::Random(
-                    horizon_core::random::InvalidBound)));
+                    velors_core::random::InvalidBound)));
             let err = finish_blob_placement::<
                 std::io::Error>(
                 cross_path_partial(),
@@ -7409,14 +7409,14 @@ mod tests {
             // (identical to `expect` above, not a
             // re-deduped or axis-collapsed list).
             for (query, message) in [
-                (horizon_world::worldgen::placement::
+                (velors_world::worldgen::placement::
                     PlacementQueryError::
                     MissingTopFeature,
                  "biome filter requires a top feature"),
-                (horizon_world::worldgen::placement::
+                (velors_world::worldgen::placement::
                     PlacementQueryError::WorkLimit,
                  "predicate work limit exceeded"),
-                (horizon_world::worldgen::placement::
+                (velors_world::worldgen::placement::
                     PlacementQueryError::Failed(
                         "cross-path query failure"
                             .to_string()),
@@ -7483,30 +7483,30 @@ mod tests {
                  "work-limit",
                  "block blob work limit exceeded"),
                 (BlockBlobError::Query(
-                    horizon_world::worldgen::placement::
+                    velors_world::worldgen::placement::
                         PlacementQueryError::Unavailable),
                  "query-unavailable",
                  "placement world query is unavailable"),
                 (BlockBlobError::Query(
-                    horizon_world::worldgen::placement::
+                    velors_world::worldgen::placement::
                         PlacementQueryError::
                         MissingTopFeature),
                  "query-missing-top-feature",
                  "biome filter requires a top feature"),
                 (BlockBlobError::Query(
-                    horizon_world::worldgen::placement::
+                    velors_world::worldgen::placement::
                         PlacementQueryError::WorkLimit),
                  "query-work-limit",
                  "predicate work limit exceeded"),
                 (BlockBlobError::Query(
-                    horizon_world::worldgen::placement::
+                    velors_world::worldgen::placement::
                         PlacementQueryError::Failed(
                             "identical-cell query failure"
                                 .to_string())),
                  "query-failed",
                  "identical-cell query failure"),
                 (BlockBlobError::Random(
-                    horizon_core::random::InvalidBound),
+                    velors_core::random::InvalidBound),
                  "random", "bound must be positive"),
             ] {
                 let err = finish_blob_placement(
@@ -7520,25 +7520,25 @@ mod tests {
                     BlockBlobError::WorkLimit =>
                         "work-limit",
                     BlockBlobError::Query(
-                        horizon_world::worldgen::
+                        velors_world::worldgen::
                             placement::
                             PlacementQueryError::
                             Unavailable) =>
                         "query-unavailable",
                     BlockBlobError::Query(
-                        horizon_world::worldgen::
+                        velors_world::worldgen::
                             placement::
                             PlacementQueryError::
                             MissingTopFeature) =>
                         "query-missing-top-feature",
                     BlockBlobError::Query(
-                        horizon_world::worldgen::
+                        velors_world::worldgen::
                             placement::
                             PlacementQueryError::
                             WorkLimit) =>
                         "query-work-limit",
                     BlockBlobError::Query(
-                        horizon_world::worldgen::
+                        velors_world::worldgen::
                             placement::
                             PlacementQueryError::
                             Failed(_)) => "query-failed",
@@ -7619,7 +7619,7 @@ mod tests {
         assert!(attempt.is_ok());
         // Wrapped message through the boundary
         // itself, every variant: the struct-level
-        // pins in `placement_error_exposes_horizon_
+        // pins in `placement_error_exposes_velors_
         // source` construct the error by hand, and
         // the boundary pins above only `contains`
         // the count, so a `finish_blob_placement`
@@ -7627,9 +7627,9 @@ mod tests {
         // message (or dropped `source()`) while
         // keeping variant + partials would pass.
         // Exact Display (count = deduped partial
-        // length, not-stamped warning, Horizon's
+        // length, not-stamped warning, Velors's
         // message verbatim) and the `source()`
-        // cause, downcast to Horizon's type.
+        // cause, downcast to Velors's type.
         {
             use std::error::Error as _;
             let partial = vec![
@@ -7639,11 +7639,11 @@ mod tests {
                     std::convert::Infallible>::WorkLimit,
                  "block blob work limit exceeded"),
                 (BlockBlobError::Query(
-                    horizon_world::worldgen::placement::
+                    velors_world::worldgen::placement::
                         PlacementQueryError::Unavailable),
                  "placement world query is unavailable"),
                 (BlockBlobError::Random(
-                    horizon_core::random::InvalidBound),
+                    velors_core::random::InvalidBound),
                  "bound must be positive"),
             ] {
                 let err = finish_blob_placement(
@@ -7658,7 +7658,7 @@ mod tests {
                          after 3 partial cell(s) \
                          (not stamped): {message}"));
                 let cause = err.source()
-                    .expect("Horizon error is the cause");
+                    .expect("Velors error is the cause");
                 assert_eq!(cause.to_string(), message);
                 assert!(cause.downcast_ref::<
                     BlockBlobError<
@@ -7680,7 +7680,7 @@ mod tests {
                  partial cell(s) (not stamped): \
                  wrapped world failure");
             let cause = err.source()
-                .expect("Horizon error is the cause");
+                .expect("Velors error is the cause");
             assert_eq!(cause.to_string(),
                        "wrapped world failure");
             assert!(cause.downcast_ref::<
@@ -7833,7 +7833,7 @@ mod tests {
             let err = finish_blob_placement::<
                 std::convert::Infallible>(
                 world.placed.clone(),
-                Err(horizon_world::worldgen::block_blob::
+                Err(velors_world::worldgen::block_blob::
                     BlockBlobError::WorkLimit))
                 .expect_err("place error must propagate");
             assert_eq!(err.partial_cells, expect,
@@ -7852,7 +7852,7 @@ mod tests {
                 block_blob_cells((10, 64, 10), &mut b));
             assert_eq!(a.next_long(), b.next_long());
             assert!(!cells.is_empty(), "seed {seed}");
-            // Exact Horizon bound, not a loose cap: each
+            // Exact Velors bound, not a loose cap: each
             // blob's radii are three 0/1 draws, so a blob
             // stamps 1, 5 or 19 cells (radius 0.5/0.833/
             // 1.166/1.499 for radius-sum 0/1/2/3), and
@@ -7915,8 +7915,8 @@ mod tests {
     }
 
     #[test]
-    fn horizon_place_draw_sequence_offset_sphere_shift() {
-        // Pin Horizon's `place` draw sequence exactly,
+    fn velors_place_draw_sequence_offset_sphere_shift() {
+        // Pin Velors's `place` draw sequence exactly,
         // not just determinism/stream length: per blob
         // (three blobs) it draws the radii offsets
         // rx, ry, rz (`next_int_bound(2)` each, x/y/z
@@ -8031,7 +8031,7 @@ mod tests {
     }
 
     #[test]
-    fn horizon_descends_to_real_support() {
+    fn velors_descends_to_real_support() {
         // Heightmap origin above ground at y=63: blob
         // centres on the air cell y=64, not on the
         // origin and not buried in the ground cell.
@@ -8057,7 +8057,7 @@ mod tests {
             .is_empty());
         let mut expect = LegacyRandom::new(5);
         assert_eq!(rng.next_long(), expect.next_long());
-        // At/below MIN_Y + 3 Horizon refuses even with
+        // At/below MIN_Y + 3 Velors refuses even with
         // support everywhere, still drawing nothing.
         let mut rng = LegacyRandom::new(5);
         assert!(block_blob_cells((0, MIN_Y + 3, 0), &mut rng)
@@ -8070,7 +8070,7 @@ mod tests {
     fn descent_stops_at_first_support_in_origin_column() {
         // Non-matching cells above the support are
         // descended through; support in a neighbouring
-        // column is never consulted (Horizon descends
+        // column is never consulted (Velors descends
         // only x/z of the origin), and a second matching
         // cell below the first changes nothing.
         let mut rng = LegacyRandom::new(5);
@@ -8089,7 +8089,7 @@ mod tests {
 
     #[test]
     fn descent_queries_only_below_cells_down_to_floor() {
-        // Exact Horizon descent query contract, not
+        // Exact Velors descent query contract, not
         // just the outcome: only the cell *below* the
         // moving origin is consulted, in descending
         // order, stopping at the first support. A
@@ -8132,7 +8132,7 @@ mod tests {
                                     &mut expect));
         assert_eq!(rng.next_long(), expect.next_long());
         // No support near the floor: descent queries
-        // down to `MIN_Y + 3` and no deeper (Horizon's
+        // down to `MIN_Y + 3` and no deeper (Velors's
         // loop guard is `origin > MIN_Y + 3`, so the
         // last origin is `MIN_Y + 4` and its below
         // cell `MIN_Y + 3` is the final query), then
@@ -8326,7 +8326,7 @@ mod tests {
             // Landed stamp, not just the attempt
             // column: support was found, so every
             // pass stamps, and every stamped cell
-            // lies in the exact Horizon extent
+            // lies in the exact Velors extent
             // -3..=+1 around the landed centre
             // (x, 64, z) at every descent depth —
             // a depth-dependent drift/clamp of the
@@ -8646,7 +8646,7 @@ mod tests {
         // lowest usable origin (`MIN_Y + 4`) queries
         // its one below cell (`MIN_Y + 3`) and stamps
         // centred there; one cell lower (and below
-        // that) Horizon refuses before querying at
+        // that) Velors refuses before querying at
         // all, even with support everywhere, drawing
         // no RNG. The pins above reach `MIN_Y + 3`
         // only from far above, and refuse at
@@ -9307,7 +9307,7 @@ mod tests {
             let mut rng = LegacyRandom::new(seed);
             let attempt = forest_rock_attempt(&mut rng);
             // Manual placed-feature shape on a fresh stream:
-            // Horizon `rarity_filter` float draw, then the
+            // Velors `rarity_filter` float draw, then the
             // in-square draws only on a pass.
             let mut expect = LegacyRandom::new(seed);
             let manual = if expect.next_float() < 1.0 / 3.0 {
@@ -9320,7 +9320,7 @@ mod tests {
             assert_eq!(rng.next_long(), expect.next_long(),
                 "seed {seed}");
             // Float semantics, pinned against the old
-            // hand-rolled defect: Horizon's rarity is
+            // hand-rolled defect: Velors's rarity is
             // `next_float() < 1/3`, NOT
             // `next_int_bound(3) == 0`. The two disagree
             // on many of these seeds, and `attempt`
@@ -9430,7 +9430,7 @@ mod tests {
             }).expect("a passing seed exists");
         // (biome, ground, expected ground scans):
         // biome miss never scans ground; no support
-        // and support at/below Horizon's floor
+        // and support at/below Velors's floor
         // (origin would be <= MIN_Y + 3) scan once
         // but stamp nothing.
         for (biome, ground, scans) in [
@@ -10564,7 +10564,7 @@ mod tests {
     #[test]
     fn buried_support_under_solid_cap_centres_blob() {
         // Documented limit, decided from vendored
-        // Horizon `BlockBlobFeature::place`: its
+        // Velors `BlockBlobFeature::place`: its
         // descent tests only the cell below the
         // moving origin against `can_place_on` and
         // otherwise steps down through anything —
@@ -10576,7 +10576,7 @@ mod tests {
         // `ground_y + 1`, inside the cap. A
         // visibility gate would return `None` here
         // and spend no cell RNG — that divergence
-        // from Horizon must not be introduced
+        // from Velors must not be introduced
         // silently; if it ever is, this pin, the
         // `forest_rock_ground_y_overlay` doc and
         // the module
@@ -10613,7 +10613,7 @@ mod tests {
                 // Composed stamp: identical cells and
                 // stream to exposed support at the
                 // same ground (height == ground) and
-                // to Horizon's own descent from the
+                // to Velors's own descent from the
                 // surface origin — visibility of the
                 // support changes nothing.
                 let mut rng = LegacyRandom::new(seed);
@@ -10982,7 +10982,7 @@ mod tests {
 
     #[test]
     fn cells_at_min_y_support_boundary() {
-        // Horizon places only while origin > MIN_Y + 3;
+        // Velors places only while origin > MIN_Y + 3;
         // origin is ground_y + 1, so ground MIN_Y + 2
         // refuses (no RNG) and MIN_Y + 3 is the lowest
         // support that stamps.
@@ -11260,14 +11260,14 @@ mod tests {
     fn chunk_attempt_full_draw_order_manual_replay() {
         // Fully manual composed replay of the whole
         // production entry: rarity float, lx, lz, then
-        // Horizon's three blobs (radii rx/ry/rz, sphere
+        // Velors's three blobs (radii rx/ry/rz, sphere
         // dz/dy/dx, shift sx/sy/sz per blob). The replay
         // calls neither `forest_rock_attempt` nor
         // `cells_at`/`block_blob_cells_on_earlier`, so an extra
         // or reordered draw in any boundary layer
         // between the attempt and `place` cannot agree
         // with itself: the sweep above delegates its
-        // blob half to `cells_at`, and the Horizon pin
+        // blob half to `cells_at`, and the Velors pin
         // starts at the blob, so neither alone pins
         // this composition. Column/ground draw no RNG;
         // support 63 under height 71 centres the first
@@ -11555,7 +11555,7 @@ mod tests {
                         .all(|e| e.0 == "earlier"),
                     "seed {seed} attempt {attempt}: \
                      {seq:?}");
-                // Manual Horizon blob replay: radii
+                // Manual Velors blob replay: radii
                 // rx/ry/rz, sphere dz/dy/dx, then the
                 // centre shift sx/sy/sz, per blob.
                 let mut centre = [-32 + lx, 64, 48 + lz];
@@ -11648,7 +11648,7 @@ mod tests {
         // fully manually in one composition: rarity
         // float FIRST, then in-square lx/lz, then
         // column, then ground (the descent snapshot),
-        // then Horizon's blob draws. The sweep above
+        // then Velors's blob draws. The sweep above
         // delegates its blob half to `cells_at` at a
         // fixed height/support, and the full manual
         // replay above never records what column/ground
@@ -11857,7 +11857,7 @@ mod tests {
         // consumes: stamp FOREST_ROCK_BLOCK at every
         // returned cell, no filtering. So output must
         // be non-empty on a supported pass, deduped,
-        // within Horizon's exact extent of the landed
+        // within Velors's exact extent of the landed
         // column's air cell (centre drift -2..=0 plus
         // one cell of blob reach = -3..=+1 per axis),
         // and never above the 45-cell three-blob cap.
@@ -12326,10 +12326,10 @@ mod tests {
         // worldgen's MIN_Y/MAX_Y themselves (the same
         // range the caller's `put` clips to), not a
         // hardcoded height that could drift from
-        // settings. Horizon only reads min_y today;
-        // max_y is pinned so a future Horizon read
+        // settings. Velors only reads min_y today;
+        // max_y is pinned so a future Velors read
         // cannot silently see a stale ceiling.
-        use horizon_world::worldgen::placement::
+        use velors_world::worldgen::placement::
             PlacementContext as _;
         let mut world = BlobWorld {
             placed: Vec::new(),
@@ -12348,22 +12348,22 @@ mod tests {
         // from the support snapshot, would be just
         // as fabricated), whatever column is asked
         // about, world-edge columns included.
-        for kind in horizon_world::heightmap::
+        for kind in velors_world::heightmap::
             HeightmapType::ALL
         {
             for (x, z) in [(0, 0), (-16, 15),
                            (i32::MAX, i32::MIN)] {
                 assert!(matches!(
                     world.height(kind, x, z),
-                    Err(horizon_world::worldgen::
+                    Err(velors_world::worldgen::
                         placement::
                         PlacementQueryError::
                         Unavailable)),
                     "{kind:?} column {x},{z}");
             }
         }
-        // Trait-required stubs Horizon does not read
-        // today, pinned so a future Horizon read
+        // Trait-required stubs Velors does not read
+        // today, pinned so a future Velors read
         // cannot silently see different answers:
         // the any-height probe cannot answer fast
         // (`None`, never a fabricated pass — not at
@@ -12376,7 +12376,7 @@ mod tests {
         // predicate cells (air elsewhere), and the
         // section write path records only stone
         // stamps.
-        for kind in horizon_world::heightmap::
+        for kind in velors_world::heightmap::
             HeightmapType::ALL
         {
             for (corner, size, y) in [
@@ -12432,12 +12432,12 @@ mod tests {
                    vec![(3, 64, 5), (3, MAX_Y, 5)]);
         assert_eq!(world.min_y().unwrap(), MIN_Y);
         assert_eq!(world.max_y().unwrap(), MAX_Y);
-        for kind in horizon_world::heightmap::
+        for kind in velors_world::heightmap::
             HeightmapType::ALL
         {
             assert!(matches!(
                 world.height(kind, 3, 5),
-                Err(horizon_world::worldgen::
+                Err(velors_world::worldgen::
                     placement::PlacementQueryError::
                     Unavailable)),
                 "{kind:?} stamped column");
@@ -12453,7 +12453,7 @@ mod tests {
     #[test]
     fn below_min_y_support_is_empty_and_free() {
         // Support below the build floor can never be
-        // descended to (Horizon's origin > MIN_Y + 3
+        // descended to (Velors's origin > MIN_Y + 3
         // floor stops first): empty, no cell RNG, for
         // both a normal and a floor-level height.
         for (height, ground) in
@@ -12527,7 +12527,7 @@ mod tests {
 
     #[test]
     fn stamp_contract_first_write_unconditional_no_sea_gate() {
-        // First-write order: the stamp list is Horizon's
+        // First-write order: the stamp list is Velors's
         // raw write sequence deduplicated keeping each
         // cell's FIRST occurrence — the caller stamps
         // in exactly this order, so a last-write or
@@ -12544,7 +12544,7 @@ mod tests {
             let mut raw_rng = LegacyRandom::new(seed);
             feature.place(
                 &mut world, &mut raw_rng, [10, 64, 10])
-                .expect("raw Horizon place succeeds");
+                .expect("raw Velors place succeeds");
             let mut seen: HashSet<(i32, i32, i32)> =
                 HashSet::new();
             let mut first_write = world.placed.clone();
@@ -12781,7 +12781,7 @@ mod tests {
         // Empty/unknown spellings are stamped cells,
         // not absent ones: only `None` (no earlier
         // overlay) or a known replaceable name lets
-        // Horizon's `can_replace` stamp over the cell.
+        // Velors's `can_replace` stamp over the cell.
         for name in ["deadbush", "minecraft:grass"] {
             assert!(forest_rock_replaceable_earlier(name),
                     "{name}");
@@ -12804,7 +12804,7 @@ mod tests {
         // `can_place_on`. Only far-out chunk coords were
         // pinned before, so an off-by-one widening or
         // narrowing of the margin would have passed.
-        // (The y low side is governed by Horizon's
+        // (The y low side is governed by Velors's
         // `MIN_Y + 3` floor, pinned separately; the y
         // high bound is asserted below through the
         // ceiling clamp, not as a translation.)
@@ -13117,7 +13117,7 @@ mod tests {
         // column (height == support) was unpinned, so
         // an off-by-one in the composed floor check
         // could stamp a boulder centred at/below
-        // Horizon's `MIN_Y + 3` origin floor, or refuse
+        // Velors's `MIN_Y + 3` origin floor, or refuse
         // the lowest stampable column. Exactly at
         // `MIN_Y + 3` it stamps (earlier guard queried
         // once per cell, attempt + cell stream spent);

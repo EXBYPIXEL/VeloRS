@@ -1,23 +1,23 @@
 //! Dimensions (Nether + End) and nether portals.
 //!
 //! BH26 lane: nether/end terrain shape and nether biome climate
-//! are driven LIVE by the vendored copied Horizon code, not by
+//! are driven LIVE by the vendored copied Velors code, not by
 //! the old homemade FBM/value-noise fields (deleted below):
 //! the vanilla nether/end `final_density` trees are encoded as
 //! density-graph JSON and compiled per seed through
-//! `horizon_world::worldgen::density::DensityRegistry` +
-//! `horizon_core::density::graph::DensityCompiler::new_seeded`
+//! `velors_world::worldgen::density::DensityRegistry` +
+//! `velors_core::density::graph::DensityCompiler::new_seeded`
 //! with `legacy = true` (both dimensions are
 //! `legacy_random_source` in vanilla), then sampled as chunk
-//! volumes. Direct-live Horizon pieces: legacy-seeded
+//! volumes. Direct-live Velors pieces: legacy-seeded
 //! `old_blended_noise` (nether xz 1/y 0.5/factors 60/60, end
 //! xz 0.25/y 0.125/factors 80/160), the nether/end density
 //! slides, `squeeze(0.64 * interpolated(...))` with the vanilla
 //! cell sizes (nether 4x8, end 8x4), end sloped cheese over
-//! Horizon's `EndIslandSampler` (`minecraft:end_outer_islands`,
+//! Velors's `EndIslandSampler` (`minecraft:end_outer_islands`,
 //! seed-skipped simplex island field), and the nether
 //! temperature/vegetation climate (legacy nether biome noises
-//! recreated by Horizon from `LegacyRandom(seed)` /
+//! recreated by Velors from `LegacyRandom(seed)` /
 //! `LegacyRandom(seed + 1)`, shifted by the `minecraft:offset`
 //! noise, nearest vanilla biome parameter point, no bias).
 //! Bedrock adaptation only at the boundary: dimension heights
@@ -33,25 +33,25 @@
 //! holds even if the sampler's volume select path misbehaves
 //! (measured solid top y59 at (500, 300) with the graph gate
 //! alone), surface-
-//! material-rule boundary (which Bedrock block each Horizon
+//! material-rule boundary (which Bedrock block each Velors
 //! `MaterialSurface` depth band paints; gravel/magma shore
 //! patches stay BDS-calibrated placed-feature shapes), and
 //! chunk
 //! encoding. The End main island is the one adapted terrain
-//! term: Horizon's outer-island sampler excludes the centre
+//! term: Velors's outer-island sampler excludes the centre
 //! (the 26.3 graph supplies it separately), so a radial
-//! `distance_to_point` term in the same Horizon graph, maxed
+//! `distance_to_point` term in the same Velors graph, maxed
 //! with sloped cheese and cut off past 80 blocks, forms the
 //! central island the podium/pillars/gateway ring sit on.
 //! Not claimed: byte-exact BDS generation (Bedrock's own
 //! generator is not Java's density stack; the encoded vanilla
 //! constants still need a BDS black-box diff), and the full
-//! Horizon `OverworldGenerator::for_dimension` pipeline is NOT
+//! Velors `OverworldGenerator::for_dimension` pipeline is NOT
 //! what runs here -- it needs a prepared worldgen bundle +
 //! Java block registry (`GeneratorData::load`) that is not in
 //! this repo or the APK, so the density graph is compiled
 //! directly, the same route `src/density.rs` uses for the
-//! Horizon aquifer.
+//! Velors aquifer.
 //!
 //! Nether: height 0..127, bedrock floor/ceiling, lava sea y31, five
 //! biomes, procedural fortress, bastion templates. End: main island
@@ -63,44 +63,44 @@
 //! and LevelChunk payloads/packets reuse worldgen's
 //! paletted-storage encoding. (The old Python byte-for-byte payload
 //! claim died with the FBM terrain in BH26; encoding shape is
-//! unchanged, block content is Horizon-density now.)
+//! unchanged, block content is Velors-density now.)
 //!
 //! Portal mechanics are pure functions: the caller supplies a
 //! block-name lookup and applies the returned placements, instead of
 //! Python's global WORLD_BLOCKS / CREATED_PORTALS mutation.
 //!
-//! BH-lane9 (Bedrock Horizon): dimension facts, portal-shape
+//! BH-lane9 (velors): dimension facts, portal-shape
 //! completeness, relative portal position and the end exit podium
-//! are copied/adapted from Horizon (LGPL-3.0-or-later, see
-//! NOTICE.md) `crates/horizon-world/src/dimension_type.rs`,
+//! are copied/adapted from Velors (LGPL-3.0-or-later, see
+//! NOTICE.md) `crates/velors-world/src/dimension_type.rs`,
 //! `level/portal.rs`, `level/portal_travel.rs` and
 //! `worldgen/end_podium.rs`, harmonized to Bedrock 1.21.50 heights
-//! and block names -- Horizon is Java-shaped (nether height 256 /
+//! and block names -- Velors is Java-shaped (nether height 256 /
 //! logical 128, `nether_portal` axis state), Bedrock is not
 //! (nether 0..127, `minecraft:portal` + `portal_axis`), so this is
 //! an adaptation, not a verbatim transplant.
 //!
-//! BH-lane6 (2026-12-15): re-audited — the direct Horizon
+//! BH-lane6 (2026-12-15): re-audited — the direct Velors
 //! calls below (dimension facts, portal shape/travel,
 //! teleportation scale) are the production path; end
 //! podium/gateway/spike placement still has no Bedrock-shaped
-//! Horizon entry point (see blockers), so no behaviour change
+//! Velors entry point (see blockers), so no behaviour change
 //! this lane.
 //!
-//! BH-laneK (2026-12-15): direct Horizon calls where the public
+//! BH-laneK (2026-12-15): direct Velors calls where the public
 //! Bedrock-shaped API allows it — `dimension_facts` is built from
-//! Horizon's vanilla dimension-type table
-//! (`horizon_world::dimension_type::DimensionFacts::vanilla`)
+//! Velors's vanilla dimension-type table
+//! (`velors_world::dimension_type::DimensionFacts::vanilla`)
 //! with the Bedrock overrides documented at the site, portal
-//! shape validity/completeness is Horizon's
+//! shape validity/completeness is Velors's
 //! `level::portal::PortalShape`, relative/exit portal position is
-//! Horizon's `level::portal_travel::{relative_position,
-//! exit_position}`, and the portal coordinate ratio is Horizon's
+//! Velors's `level::portal_travel::{relative_position,
+//! exit_position}`, and the portal coordinate ratio is Velors's
 //! `DimensionFacts::teleportation_scale`. Bedrock adaptation:
 //! dimension ids/heights, `minecraft:portal` + `portal_axis`
 //! names, the 128-block destination search in both dimensions,
-//! and f64 entity sizes narrowed to Horizon's f32 at the call.
-//! Blockers: Horizon's end-podium/end-gateway/end-spike features
+//! and f64 entity sizes narrowed to Velors's f32 at the call.
+//! Blockers: Velors's end-podium/end-gateway/end-spike features
 //! place Java `BlockStateId`s through a `FeatureWorld` +
 //! `FeatureBlockBindings` over a Java registry (no cell-list
 //! API), and `spikes_for_seed` is the Java seed-shuffled pillar
@@ -108,11 +108,11 @@
 //! fixed wiki table the builders/server already share — swapping
 //! it changes generated End islands without a BDS diff, so it
 //! stays. Nether/end terrain here is Bedrock-height (0..127 /
-//! 0..255) density work with no Horizon generator entry point
+//! 0..255) density work with no Velors generator entry point
 //! that emits Bedrock chunk overlays.
 //!
 //! BH per-file lane (2026-12-15): remaining partial rows that
-//! have a pure Horizon entry point now call it directly --
+//! have a pure Velors entry point now call it directly --
 //! full dimension-type facts (skybox/cardinal light/sky light/
 //! clouds/bed rule/moon/timelines), `portal_travel::
 //! closest_portal` for destination search (called with the
@@ -121,7 +121,7 @@
 //! portal rectangle and `collision_free_position` for the exit
 //! point. (End gateway / exit-podium shapes were adapted
 //! copies at that point; the live48 lane below replaced
-//! them with direct Horizon calls -- see its paragraph.)
+//! them with direct Velors calls -- see its paragraph.)
 //!
 //! live48 wiring lane (2026-12-16, supersedes the podium /
 //! gateway / spike blocker notes above): production callers
@@ -135,7 +135,7 @@
 //! `dimensions::end_exit_podium_*` / `end_gateway_cells` /
 //! `END_EXIT_PORTAL_Y` are untouched), and the fixed
 //! `END_PILLARS` wiki table + its pillar stamp loop in
-//! `build_end_main_island_for_fight` (now Horizon's
+//! `build_end_main_island_for_fight` (now Velors's
 //! seed-shuffled `end_spike::cells_for_seed(seed, 0)`,
 //! applied in order through `dim_put`: obsidian from y0,
 //! air carve above y65 outside the disc, cage
@@ -189,7 +189,7 @@
 //! carried (no Bedrock sink in `spawn_mob`). (d) delta
 //! placed-feature attempts / heightmap / biome filtering
 //! are not vanilla-modelled; the retained `roll < 0.14`
-//! gate is caller calibration, Horizon's shape / cavity
+//! gate is caller calibration, Velors's shape / cavity
 //! rule / rim-contents shift / RNG are what is live.
 //! Pending compile + supervisor + EXBY phone test; no
 //! live/vanilla claim from this lane.
@@ -268,7 +268,7 @@
 //! delete the local branch in that same change, then
 //! cargo + histogram re-pin from printed actuals +
 //! EXBY phone test. Until then: the column stays,
-//! labelled local, no Horizon/vanilla claim for it.
+//! labelled local, no Velors/vanilla claim for it.
 //! Obsidian census test is measured-only now: it
 //! prints the actual and asserts no invented range;
 //! the exact obsidian pin is replayed from
@@ -277,29 +277,29 @@
 //!
 //! Nether generation audit (2026-12-16, this file only,
 //! no cargo in lane): the remaining homemade FBM/noise
-//! and decor-shape pieces that have a Horizon module are
+//! and decor-shape pieces that have a Velors module are
 //! replaced, attempt gates/heights/filters unchanged so
 //! nothing is weakened -- the dead `noise3` API-compat
 //! helper (zero production callers) is deleted; ore
-//! veins (quartz/gold/debris) are Horizon's
+//! veins (quartz/gold/debris) are Velors's
 //! `minecraft:ore` blob (`features::ore_blob_cells`)
 //! instead of the random-box scatter, same vein
 //! counts/sizes/y ranges/netherrack + debris air-touch
 //! filters; twisting-vine, weeping-vine and both basalt
-//! pillar/column loops are Horizon's
+//! pillar/column loops are Velors's
 //! `minecraft:block_column` via live48
 //! (`stamp_nether_column`), same roll gates and height
 //! ranges (air-only columns shift the layer +1 and cap
-//! the stamp at the old maximum, compensating Horizon's
+//! the stamp at the old maximum, compensating Velors's
 //! past-the-tip scan so no column shortens). Already
-//! Horizon before this lane: density terrain, biome
+//! Velors before this lane: density terrain, biome
 //! climate, surface depth, huge fungus, delta. Honest
-//! remainders with NO available Horizon module wired
+//! remainders with NO available Velors module wired
 //! here, still local and labelled as such at their
 //! sites: soul-valley fossil ribcage + bone/fire
-//! patches (Horizon
+//! patches (Velors
 //! `fossil` needs template/structure config not in
-//! repo), lava-fall column (Horizon `spring_feature`
+//! repo), lava-fall column (Velors `spring_feature`
 //! places one source cell, swapping it in would delete
 //! the fall), projected stepped columns (the
 //! basalt-delta band + replace-blobs remainder is
@@ -308,21 +308,21 @@
 //! gradients in `nether_terrain_name_solid` (per-block
 //! material function; no blob-stamp entry point), and
 //! fortress/bastion/ruined-portal builders below
-//! (template stamps, no Bedrock-shaped Horizon
+//! (template stamps, no Bedrock-shaped Velors
 //! structure entry). Pending compile + supervisor +
 //! EXBY phone test; no live/vanilla claim from this
 //! lane. TEST COUNT 20 -> 21 by `#[test]` grep (the
 //! wave-5 header below said 19; the file already had
 //! 20 before this lane -- one added pin,
-//! `bh_nether_horizon_ore_and_columns`; none removed).
+//! `bh_nether_velors_ore_and_columns`; none removed).
 //!
 //! Nether lane 3 (2026-12-16, this file only, no
 //! cargo in lane): the glowstone remainder above is
 //! closed -- the local 3x3x(1..=3) p=0.45 ceiling
 //! patch loop in `nether_decorate` is deleted and
-//! each cluster attempt now runs Horizon's
+//! each cluster attempt now runs Velors's
 //! `random_neighbor_spread` through features.rs
-//! `horizon_glowstone_cluster_cells_in` (the
+//! `velors_glowstone_cluster_cells_in` (the
 //! `glowstone_blob` dispatcher arm, nether bounds
 //! 0..=127) via `stamp_nether_glowstone_cluster`,
 //! reading real terrain + stamped overlay and
@@ -336,7 +336,7 @@
 //! rejects, capped by the ceiling) and the cluster
 //! top sits one cell below the ceiling underside
 //! where the local patch touched it. Density moves
-//! UP, honestly: one Horizon cluster is ~30 cells
+//! UP, honestly: one Velors cluster is ~30 cells
 //! in open air (1500 attempts, +-7 x/z, -11..=0 y,
 //! exactly-one-neighbour) vs ~8 expected for the
 //! local patch the BDS 6.4/chunk calibration was
@@ -350,7 +350,7 @@
 //! EXBY phone test. No live/vanilla claim from
 //! this lane. TEST COUNT 21 -> 22 actual tests
 //! (one added pin,
-//! `bh_nether_horizon_glowstone_ceiling_cluster`;
+//! `bh_nether_velors_glowstone_ceiling_cluster`;
 //! none removed; a raw test-attribute grep reads
 //! 24 because this header and the audit header
 //! above mention the attribute in prose).
@@ -359,10 +359,10 @@
 //! cargo in lane): the two swaps `biome_params` owed this
 //! file are done. (1) `nether_biome_at`'s local f64
 //! Euclidean nearest-point loop and its `NETHER_BIOME_POINTS`
-//! table are deleted; the sampled Horizon temperature/
+//! table are deleted; the sampled Velors temperature/
 //! vegetation pair now searches through
 //! `live48::biome::BedrockBiomeSource::nether()`
-//! (Horizon `MultiNoiseBiomeSource` over the same five vanilla
+//! (Velors `MultiNoiseBiomeSource` over the same five vanilla
 //! points, quantized fitness, previous-result ties). A
 //! FRESH searcher per cache miss, per biome_params'
 //! guidance: this path is random-access cached by quart,
@@ -378,7 +378,7 @@
 //! would only rebuild the sampler 256x for the same id)
 //! it calls `end_biome_diagnostic`, which routes through
 //! `live48::biome_source::end_biome_diagnostic_for_seed`
-//! (Horizon `EndBiomeSource` + candidate erosion sampler)
+//! (Velors `EndBiomeSource` + candidate erosion sampler)
 //! and
 //! exposes the five-way Java variant for diagnostics;
 //! the wire id written to every column is still 9, and
@@ -406,7 +406,7 @@
 //! target predicate; deleting alone leaves plain
 //! netherrack interiors). `nether_decorate`, after the
 //! ore loop and before glowstone/surface rolls, runs
-//! Horizon's `ReplaceBlobsFeature::place` (vendored,
+//! Velors's `ReplaceBlobsFeature::place` (vendored,
 //! via live48 borrowing stamps over the features.rs
 //! wrapper) per kind/try: in-chunk origin, origin
 //! column gated on basalt deltas, predicate exactly
@@ -474,9 +474,9 @@
 //! nether sprouts, soul fire, brown/red mushroom and
 //! the wastes fire-patch cells -- no longer stamps via
 //! unconditional local `dim_put`; each attempt runs
-//! Horizon's `minecraft:simple_block` through
+//! Velors's `minecraft:simple_block` through
 //! `stamp_nether_simple_block` (features dispatcher,
-//! nether bounds/sea level/seed), so Horizon's
+//! nether bounds/sea level/seed), so Velors's
 //! survival + replaceable checks decide: floating
 //! fire-patch cells over a lower neighbour floor and
 //! stamps over earlier decor are now rejected, where
@@ -485,7 +485,7 @@
 //! loop's, unchanged; the per-stamp legacy seeding
 //! shifts later decor rolls in the chunk (attempt
 //! counts do not move). Kept local, honestly: fossil
-//! ribcage + bone line (no Horizon fossil entry),
+//! ribcage + bone line (no Velors fossil entry),
 //! wastes magma shore cell (terrain replacement at
 //! the floor cell, not an air stamp -- simple_block
 //! would reject it), lava-fall column (spring places
@@ -495,7 +495,7 @@
 //! projected basalt column (own BDS gate, wave-5
 //! plan), fortress/bastion/ruined-portal/end-city
 //! template builders. (2) Chorus swaps to
-//! `features::horizon_chorus_cells_in` (End bounds
+//! `features::velors_chorus_cells_in` (End bounds
 //! 0..=255) and the local minimal synthetic registry
 //! (~74 states) + FeatureWorld adapter are deleted --
 //! `veg_tags` binds `supports_chorus_plant` /
@@ -516,7 +516,7 @@
 //! Bedrock-gradient lane (2026-12-16, this file only, no
 //! cargo in lane): the nether bedrock floor/roof hash
 //! gradients (salts 601/602 in `nether_terrain_name_solid`)
-//! are deleted; bedrock is now Horizon's
+//! are deleted; bedrock is now Velors's
 //! `minecraft:vertical_gradient` material condition
 //! evaluated live through `MaterialConditions` (the same
 //! entry `worldgen.rs` uses for overworld bedrock/deepslate),
@@ -536,13 +536,13 @@
 //! where the hash ladder had .15/.35/.65/.85 (stated, not
 //! hidden; BDS diff owed for the layer split). The other
 //! stand-ins were re-checked this lane and stay, blockers
-//! unchanged and now sourced: soul-valley fossil (Horizon
+//! unchanged and now sourced: soul-valley fossil (Velors
 //! `nether_fossil` piece needs `StructureResources`
 //! templates `minecraft:nether_fossils/fossil_1..14`, which
 //! are NOT in the embedded template blobs -- only overworld
 //! `fossil/skull_*`/`spine_*` are; the BDS rule on disk,
 //! 1 iteration scatter 2/6 y0..124, cannot stamp without
-//! them), lava fall (Horizon `spring_feature` via live48
+//! them), lava fall (Velors `spring_feature` via live48
 //! places one source cell and the nether path has no
 //! fluid-tick drain, so swapping deletes the fall),
 //! projected basalt column (BDS engine parameters still
@@ -564,7 +564,7 @@
 //! netherrack only) had NO implementation in this
 //! file -- soul sand was surface-rule only. It now
 //! runs in `nether_decorate` after the quartz/gold/
-//! debris ore loop, vein shape from Horizon's
+//! debris ore loop, vein shape from Velors's
 //! `minecraft:ore` blob (`features::ore_blob_cells`,
 //! size = BDS count 12), origin-column biome filter,
 //! stamps gated on terrain exactly netherrack (the
@@ -603,10 +603,10 @@
 //! [-4, 4], zyx eval order -- the BDS scatter shape;
 //! sigma = extent/4 is the stated interpretation,
 //! Bedrock does not document it, BDS diff owed),
-//! each cell landing through Horizon's
+//! each cell landing through Velors's
 //! `minecraft:simple_block` (BDS may_replace air +
 //! placement rules; survivability unenforced in BDS,
-//! enforced by Horizon here, stated at the site).
+//! enforced by Velors here, stated at the site).
 //! Chunk-level biome guards confine the decor-stream
 //! shift to soul/crimson chunks (lava-fall roll
 //! shifts there, gate unchanged). Nothing deleted,
@@ -653,9 +653,9 @@
 //! interpretation (extent/4, scatter lane) failing, not a
 //! bound to relax. Survivability: BDS enforces it only for
 //! sprouts (`enforce_survivability_rules: false` for roots/
-//! fungus, placement rules + may_replace air on); Horizon
+//! fungus, placement rules + may_replace air on); Velors
 //! simple_block enforces survival for all five here, stated
-//! -- a roots/fungus cell Horizon rejects for support does
+//! -- a roots/fungus cell Velors rejects for support does
 //! not stamp, same divergence the cross-biome lane already
 //! carries. Order is after the surface loop (huge fungi
 //! first, so ground cover cannot block a tree) beside the
@@ -691,12 +691,12 @@
 //! `huge_crimson_fungus_feature` /
 //! `huge_warped_fungus_feature` 8 iterations each, y
 //! uniform [0, 120], home-forest origin biome. Bodies
-//! unchanged Horizon (`live48::delta::delta_cells` via
+//! unchanged Velors (`live48::delta::delta_cells` via
 //! the extracted `stamp_nether_delta`,
 //! `nether_fungus_tree` huge_fungus). Delta takes the
 //! random-y origin as drawn: its cavity check is per
 //! walked cell and shelf surfaces at the drawn y pass
-//! it. Fungus does NOT: Horizon's valid-base-below
+//! it. Fungus does NOT: Velors's valid-base-below
 //! check would reject ~120 of 121 random-y origins and
 //! extinguish huge fungi, so the drawn y is consumed
 //! and the origin snaps to the column's cavern floor
@@ -709,12 +709,12 @@
 //! fossil templates / lava-fall spring drain /
 //! projected columns / gravel-blackstone-shore
 //! hash-speckle. Fungus attempts pre-check the exact
-//! valid-base read Horizon would make (terrain nylium
+//! valid-base read Velors would make (terrain nylium
 //! at the floor, no overlay cell there -- overlay
 //! reads stone to the body) so a rejecting origin
 //! draws no legacy seed, as the old caller only called
 //! on a valid base; the old headroom gate is gone,
-//! Horizon's own depth check + replaceable scan
+//! Velors's own depth check + replaceable scan
 //! decide. Delta origins are NOT pre-checked: a
 //! failing origin cell does not fail the walk
 //! (neighbours at the same y can pass), so
@@ -750,10 +750,10 @@
 //! fungus attempt rules. Bands kept as explicit no-ops
 //! so soul-fire (0.03..0.10) and basalt-pillar
 //! (0.10..0.16) probabilities do not absorb them.
-//! Drawn y reads as Horizon's `nether_fossil::
+//! Drawn y reads as Velors's `nether_fossil::
 //! find_floor` scan start; at/below the column's one
 //! cavern floor it rejects (stated divergence). Shape
-//! is STILL the local ribcage, honestly: Horizon's
+//! is STILL the local ribcage, honestly: Velors's
 //! piece needs `minecraft:nether_fossils/fossil_1..14`
 //! templates absent from the embedded blobs (re-grep
 //! this lane: dimension/vanilla blobs carry only
@@ -768,16 +768,16 @@
 //! Re-checked, still blocked unchanged: lava-fall
 //! (spring places one source, nether has no fluid-tick
 //! drain at generation -- swapping deletes the fall),
-//! chorus (already Horizon `horizon_chorus_cells_in`,
+//! chorus (already Velors `velors_chorus_cells_in`,
 //! simple-block lane; attempt gate 16/highlands proxy
-//! has no BDS rule on disk), soul fire (already Horizon
+//! has no BDS rule on disk), soul fire (already Velors
 //! simple_block; no BDS soul-fire rule on disk),
 //! projected basalt columns, gravel/blackstone/shore
 //! hash-speckle. Also this lane: check10's 93
 //! dimensions scope errors were already gone on disk
 //! (mid-edit snapshot; check11 shows none of them) and
 //! check11's one dimensions error -- `delta_cells`
-//! E0308, features wrapper vs horizon_core
+//! E0308, features wrapper vs velors_core
 //! LegacyRandom -- is fixed in `stamp_nether_delta`
 //! with the identical seed draw. Pending compile +
 //! supervisor + EXBY phone test; no live/vanilla claim
@@ -804,7 +804,7 @@
 //! probability; crimson/warped surface-loop branches
 //! now stamp nothing (their ground cover is the
 //! scatter rules, huge fungus and these clusters).
-//! Shapes are the existing Horizon `block_column`
+//! Shapes are the existing Velors `block_column`
 //! stamps unchanged (weeping strand goal roll,
 //! twisting layer 2..=9 cap 8, pillar layer 3..=9
 //! cap 9): the BDS bodies are engine-internal
@@ -861,7 +861,7 @@
 //! the explicit `bedrock_id()` the type requires --
 //! wire id still 9 for every variant, bytes unchanged,
 //! erosion identity still unproven, centre chunks no
-//! longer construct the erosion sampler Horizon would
+//! longer construct the erosion sampler Velors would
 //! not sample there. Pending compile + supervisor +
 //! EXBY phone test; no live/vanilla claim from this
 //! lane. TEST COUNT 32 -> 33 actual tests (one added
@@ -876,7 +876,7 @@
 //! then-2746 (`features::LegacyRandom` fed to
 //! `live48::delta::delta_cells`); current
 //! `stamp_nether_delta` builds
-//! `horizon_core::random::LegacyRandom::new` with the
+//! `velors_core::random::LegacyRandom::new` with the
 //! identical two-`next_u32` seed draw `nether_legacy`
 //! uses, matching `delta.rs:477`'s parameter type --
 //! fixed on disk, compile still owed (no cargo here).
@@ -895,7 +895,7 @@
 //! deleted; `stamp_nether_basalt_column_attempts`
 //! now drives attempts beside the delta/fungus/
 //! fossil/vine rules. Shape stays the existing
-//! Horizon `block_column` single column (layer
+//! Velors `block_column` single column (layer
 //! 2..=7 cap 7, local calibration): the BDS body is
 //! engine-internal and vanilla's projected stepped
 //! columns are NOT claimed -- only the attempt model
@@ -922,8 +922,8 @@
 //! only, no cargo in lane): `live48::projected` now
 //! has a production caller --
 //! `stamp_nether_basalt_column_attempts` runs
-//! Horizon's stepped-column cluster
-//! (`horizon_basalt_columns_cells_in` +
+//! Velors's stepped-column cluster
+//! (`velors_basalt_columns_cells_in` +
 //! `bedrock_stamp_outcome_in_bounds`, RingOnly
 //! column_reach 1) at the BDS 5-attempt model above,
 //! and the local `block_column` single-column
@@ -1015,7 +1015,7 @@
 //! (the floor's blackstone/magma bands do NOT apply
 //! to the ceiling -- that distinction is the BDS
 //! definition), soul sand/soil in the valley by the
-//! same Horizon surface-depth band the floor uses
+//! same Velors surface-depth band the floor uses
 //! (stated interpretation; BDS lists both materials
 //! for both faces, its selection noise is not on
 //! disk). Order is after the top-face and shore
@@ -1052,9 +1052,9 @@
 //! wart block at all (only huge-fungus caps in the
 //! overlay), so crimson floors were nylium/
 //! netherrack only. The exposed crimson top face
-//! now paints wart block when Horizon's
+//! now paints wart block when Velors's
 //! `surface_secondary` noise (already constructed
-//! in `horizon_material_surface`, previously read
+//! in `velors_material_surface`, previously read
 //! only through the bedrock-gradient queries) lies
 //! in that BDS range; the depth-band nylium/
 //! netherrack choice is unchanged outside it, and
@@ -1111,7 +1111,7 @@
 //! magma/netherrack hash instead of BDS
 //! sea_floor_depth 1 / sea_floor_material
 //! crimson|warped nylium under the adjustments.
-//! Both now paint from the same Horizon
+//! Both now paint from the same Velors
 //! surface_secondary field and verbatim ranges
 //! as the wart entry (stated interpretation,
 //! BDS-diff owed: BDS names neither its
@@ -1196,7 +1196,7 @@
 //! in the wastes at all. Exposed hell cells at
 //! y29..=34 (vanilla sea level 32, header top)
 //! now paint the BDS adjustment on the same
-//! Horizon surface_secondary field and verbatim
+//! Velors surface_secondary field and verbatim
 //! ranges as the forest lanes (stated
 //! interpretation, BDS-diff owed: BDS names
 //! neither its adjustment noise nor how
@@ -1397,14 +1397,14 @@
 //! exactly [basalt, blackstone] (ceiling [basalt],
 //! foundation netherrack, sea lava; no beach field),
 //! but the exposed delta floor here painted magma
-//! at Horizon surface depth >= 5 -- a local band,
-//! not a BDS material and not Horizon's material
+//! at Velors surface depth >= 5 -- a local band,
+//! not a BDS material and not Velors's material
 //! rule -- and an exposed delta cell at/under the
 //! lava (y<=31) took the shore gravel/magma hash
 //! (y24..31) or subsurface hashes (below y24).
 //! Magma in deltas is the BDS `delta_feature` rule
 //! (50 iterations, y uniform [0, 124],
-//! basalt_deltas tag) stamping through Horizon's
+//! basalt_deltas tag) stamping through Velors's
 //! delta cells in the decor overlay, which is
 //! unchanged; it is not a capped floor material.
 //! The exposed delta floor now paints only the BDS
@@ -1412,7 +1412,7 @@
 //! <= 1, basalt otherwise (depth >= 5 included).
 //! Stated adaptation, BDS-diff owed: BDS lists the
 //! two floor materials but no selection noise on
-//! disk, so the existing Horizon surface-depth band
+//! disk, so the existing Velors surface-depth band
 //! remains the selector, exactly as the capped
 //! ceiling lane stated for soul sand/soil; no new
 //! threshold is invented. Soulsand_valley's
@@ -1498,7 +1498,7 @@
 //! `gateway_cell_in_shape` allowlist stays): a failed,
 //! partial or tampered placement now stamps nothing
 //! whole, where the old centre-presence check could
-//! stamp a partial cross; valid Horizon placements
+//! stamp a partial cross; valid Velors placements
 //! stamp cell-for-cell as before. End spike/podium
 //! dimension-side gaps re-checked, nothing clear left
 //! to wire here: podium already consumes
@@ -1562,12 +1562,12 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 
 /// Bedrock dimension ids, derived from the single owner
-/// (`horizon_core::dimension::Dimension`); no local numeric table.
+/// (`velors_core::dimension::Dimension`); no local numeric table.
 pub const DIM_OVERWORLD: i32 =
-    horizon_core::dimension::Dimension::OVERWORLD_BEDROCK_ID;
+    velors_core::dimension::Dimension::OVERWORLD_BEDROCK_ID;
 pub const DIM_NETHER: i32 =
-    horizon_core::dimension::Dimension::NETHER_BEDROCK_ID;
-pub const DIM_END: i32 = horizon_core::dimension::Dimension::END_BEDROCK_ID;
+    velors_core::dimension::Dimension::NETHER_BEDROCK_ID;
+pub const DIM_END: i32 = velors_core::dimension::Dimension::END_BEDROCK_ID;
 
 pub const BIOME_HELL: i32 = 8; // nether wastes
 pub const BIOME_THE_END: i32 = 9;
@@ -1583,17 +1583,17 @@ pub const NETHER_BIOMES: [i32; 5] = [
 pub const NETHER_LAVA_LEVEL: i32 = 31;
 pub const END_SPAWN_PLATFORM: (i32, i32, i32) = (100, 49, 0);
 /// Portal-disc Y of the exit podium: single definition in
-/// the live48 Horizon wrapper, re-exported so existing
+/// the live48 Velors wrapper, re-exported so existing
 /// `dimensions::END_EXIT_PORTAL_Y` callers are untouched.
 pub use crate::live48::end_podium::END_EXIT_PORTAL_Y;
 
 // The fixed wiki `END_PILLARS` table is deleted (live48
-// lane): pillar layout is Horizon's seed-shuffled
+// lane): pillar layout is Velors's seed-shuffled
 // `crate::live48::end_spike::spikes_for_seed(seed)`; see
 // the module header for the server.rs remainder.
 
 // ---------------------------------------------------------------------------
-// Dimension facts (BH-lane9; Horizon dimension_type.rs
+// Dimension facts (BH-lane9; Velors dimension_type.rs
 // DimensionFacts / VANILLA table, LGPL, adapted to Bedrock
 // 1.21.50: nether build height is 0..127 here, not Java's
 // 0..255/logical-128; overworld -64..319, end 0..255).
@@ -1620,7 +1620,7 @@ pub struct DimensionFacts {
     /// Highest buildable block Y (inclusive).
     pub max_y: i32,
     /// Logical height: portal creation / teleport clamp ceiling
-    /// is min_y + logical_height - 1 (Horizon PortalForcer).
+    /// is min_y + logical_height - 1 (Velors PortalForcer).
     pub logical_height: i32,
     pub coordinate_scale: f64,
     pub has_skylight: bool,
@@ -1640,49 +1640,49 @@ pub struct DimensionFacts {
     pub snow_golem_melts: bool,
     pub can_start_raid: bool,
     pub infiniburn: &'static str,
-    /// Horizon Skybox: "none" / "overworld" / "end".
+    /// Velors Skybox: "none" / "overworld" / "end".
     pub skybox: &'static str,
-    /// Horizon CardinalLight: "default" / "nether".
+    /// Velors CardinalLight: "default" / "nether".
     pub cardinal_light: &'static str,
     pub sky_light_level: f32,
     pub cloud_height: f32,
     /// 0 = no clouds in this dimension, 0.8 overworld.
     pub cloud_color_alpha: f32,
-    /// Horizon BedRule tests: "always"/"when_dark"/"never";
+    /// Velors BedRule tests: "always"/"when_dark"/"never";
     /// evaluate with `bed_can_sleep` / `bed_can_set_spawn`.
     pub bed_can_sleep_rule: &'static str,
     pub bed_can_set_spawn_rule: &'static str,
     pub bed_destroy_on_leave: bool,
 }
 
-/// Horizon vanilla dimension-type facts for a Bedrock dimension
+/// Velors vanilla dimension-type facts for a Bedrock dimension
 /// id (direct call; unknown ids fall back to the overworld, as
 /// before). Bedrock adaptation lives in [`dimension_facts`].
-fn horizon_dimension_facts(dim: i32)
-    -> &'static horizon_world::dimension_type::DimensionFacts
+fn velors_dimension_facts(dim: i32)
+    -> &'static velors_world::dimension_type::DimensionFacts
 {
-    // Single owner: horizon-gameplay `dim::Dim` resolves the
+    // Single owner: velors-gameplay `dim::Dim` resolves the
     // Bedrock id to its dimension; unknown ids report overworld.
-    let name = horizon_gameplay::dim::Dim::from_bedrock_id(dim)
-        .unwrap_or(horizon_gameplay::dim::Dim::Overworld)
+    let name = velors_gameplay::dim::Dim::from_bedrock_id(dim)
+        .unwrap_or(velors_gameplay::dim::Dim::Overworld)
         .id();
-    horizon_world::dimension_type::DimensionFacts::vanilla(name)
+    velors_world::dimension_type::DimensionFacts::vanilla(name)
         .expect("vanilla dimension type")
 }
 
 pub fn dimension_facts(dim: i32) -> DimensionFacts {
-    // BH-laneK: every shared fact comes from Horizon's vanilla
+    // BH-laneK: every shared fact comes from Velors's vanilla
     // dimension-type table; only the Bedrock deltas are local:
     // nether build height 0..127 (Java type height is 256,
     // logical 128 in both), raids never start in the End
-    // (Horizon's End type inherits the overworld raid flag),
-    // bed explosion is Horizon's bed-rule `destroy_on_use`, and
+    // (Velors's End type inherits the overworld raid flag),
+    // bed explosion is Velors's bed-rule `destroy_on_use`, and
     // name/infiniburn are narrowed to the `&'static str` surface
     // this module already exposes. Unknown ids report the
     // overworld, exactly as the old table did.
-    let h = horizon_dimension_facts(dim);
-    let dimension = horizon_gameplay::dim::Dim::from_bedrock_id(dim)
-        .unwrap_or(horizon_gameplay::dim::Dim::Overworld);
+    let h = velors_dimension_facts(dim);
+    let dimension = velors_gameplay::dim::Dim::from_bedrock_id(dim)
+        .unwrap_or(velors_gameplay::dim::Dim::Overworld);
     let dim = dimension.bedrock_id().expect("vanilla dimension");
     let name = dimension.id();
     let infiniburn = match dim {
@@ -1724,17 +1724,17 @@ pub fn dimension_facts(dim: i32) -> DimensionFacts {
         can_start_raid: dim == DIM_OVERWORLD && h.can_start_raid,
         infiniburn,
         skybox: match h.skybox {
-            horizon_world::dimension_type::Skybox::None => "none",
-            horizon_world::dimension_type::Skybox::Overworld => {
+            velors_world::dimension_type::Skybox::None => "none",
+            velors_world::dimension_type::Skybox::Overworld => {
                 "overworld"
             }
-            horizon_world::dimension_type::Skybox::End => "end",
+            velors_world::dimension_type::Skybox::End => "end",
         },
         cardinal_light: match h.cardinal_light {
-            horizon_world::dimension_type::CardinalLight::Default => {
+            velors_world::dimension_type::CardinalLight::Default => {
                 "default"
             }
-            horizon_world::dimension_type::CardinalLight::Nether => {
+            velors_world::dimension_type::CardinalLight::Nether => {
                 "nether"
             }
         },
@@ -1747,27 +1747,27 @@ pub fn dimension_facts(dim: i32) -> DimensionFacts {
     }
 }
 
-/// Horizon BedRule.can_sleep.test(dark_outside), direct call.
+/// Velors BedRule.can_sleep.test(dark_outside), direct call.
 pub fn bed_can_sleep(dim: i32, dark_outside: bool) -> bool {
-    horizon_dimension_facts(dim).bed_rule.can_sleep.test(dark_outside)
+    velors_dimension_facts(dim).bed_rule.can_sleep.test(dark_outside)
 }
-/// Horizon BedRule.can_set_spawn.test(dark_outside), direct call.
+/// Velors BedRule.can_set_spawn.test(dark_outside), direct call.
 pub fn bed_can_set_spawn(dim: i32, dark_outside: bool) -> bool {
-    horizon_dimension_facts(dim)
+    velors_dimension_facts(dim)
         .bed_rule.can_set_spawn.test(dark_outside)
 }
-/// Horizon DimensionFacts::moon_phase (0/full outside the
+/// Velors DimensionFacts::moon_phase (0/full outside the
 /// overworld timeline), direct call.
 pub fn moon_phase(dim: i32, total_ticks: i64) -> usize {
-    horizon_dimension_facts(dim).moon_phase(total_ticks)
+    velors_dimension_facts(dim).moon_phase(total_ticks)
 }
-/// Horizon DimensionFacts::moon_brightness, direct call.
+/// Velors DimensionFacts::moon_brightness, direct call.
 pub fn moon_brightness(dim: i32, total_ticks: i64) -> f32 {
-    horizon_dimension_facts(dim).moon_brightness(total_ticks)
+    velors_dimension_facts(dim).moon_brightness(total_ticks)
 }
-/// Horizon DimensionFacts::has_timeline, direct call.
+/// Velors DimensionFacts::has_timeline, direct call.
 pub fn has_timeline(dim: i32, timeline: &str) -> bool {
-    horizon_dimension_facts(dim).has_timeline(timeline)
+    velors_dimension_facts(dim).has_timeline(timeline)
 }
 
 /// (min_y, max_y) build range of a dimension.
@@ -1982,12 +1982,12 @@ pub fn end_portal_deactivation_cells(centre: (i32, i32, i32))
 }
 
 pub fn end_spawn_platform_cells() -> Vec<((i32, i32, i32), &'static str)> {
-    // Geometry owned by Horizon `worldgen::feature`
+    // Geometry owned by Velors `worldgen::feature`
     // (`BasicFeature::EndPlatform`); END_SPAWN_PLATFORM is the
     // obsidian floor cell, the feature origin is the feet cell
     // one above it. This adapter only maps blocks to names.
     let (sx, sy, sz) = END_SPAWN_PLATFORM;
-    horizon_world::worldgen::feature::bedrock_end_platform_cells(
+    velors_world::worldgen::feature::bedrock_end_platform_cells(
         [sx, sy + 1, sz],
     )
     .into_iter()
@@ -2040,36 +2040,36 @@ pub fn dim_put_states(overlay: &mut Overlay, bounds: Bounds,
 }
 
 // ---------------------------------------------------------------------------
-// Horizon dimension density (BH26): vanilla nether/end
+// Velors dimension density (BH26): vanilla nether/end
 // final_density + nether climate, compiled live through the
-// vendored Horizon density graph (see module header for the
+// vendored Velors density graph (see module header for the
 // direct-live vs adapted split).
 // ---------------------------------------------------------------------------
 
-/// Compiled Horizon samplers for one world seed.
-struct HorizonDimDensity {
-    nether: Arc<dyn horizon_core::density::DensitySampler>,
-    end: Arc<dyn horizon_core::density::DensitySampler>,
-    temperature: Arc<dyn horizon_core::density::DensitySampler>,
-    vegetation: Arc<dyn horizon_core::density::DensitySampler>,
+/// Compiled Velors samplers for one world seed.
+struct VelorsDimDensity {
+    nether: Arc<dyn velors_core::density::DensitySampler>,
+    end: Arc<dyn velors_core::density::DensitySampler>,
+    temperature: Arc<dyn velors_core::density::DensitySampler>,
+    vegetation: Arc<dyn velors_core::density::DensitySampler>,
 }
 
-fn horizon_dim_density_cache()
-    -> &'static DashMap<i64, Arc<HorizonDimDensity>>
+fn velors_dim_density_cache()
+    -> &'static DashMap<i64, Arc<VelorsDimDensity>>
 {
-    static CACHE: OnceLock<DashMap<i64, Arc<HorizonDimDensity>>> =
+    static CACHE: OnceLock<DashMap<i64, Arc<VelorsDimDensity>>> =
         OnceLock::new();
     CACHE.get_or_init(DashMap::new)
 }
 
-/// Vanilla density trees in Horizon's (26.3) graph schema:
+/// Vanilla density trees in Velors's (26.3) graph schema:
 /// `input`/`left`/`right`, `gradient` for y_clamped_gradient,
 /// `interpolated` with explicit cell sizes, `end_outer_islands`
 /// for the end island field. Noise parameters are the 1.21
 /// registry values in the newer schema with
 /// `normalize: "legacy"` (same encoding as the aquifer lane in
 /// `src/density.rs`).
-fn build_horizon_dim_density(seed: i64) -> HorizonDimDensity {
+fn build_velors_dim_density(seed: i64) -> VelorsDimDensity {
     let noise = |base_octave: i32, modifiers: &str| {
         format!(
             "{{\"base_octave\":{base_octave},\"octave_count\":{},\
@@ -2082,7 +2082,7 @@ fn build_horizon_dim_density(seed: i64) -> HorizonDimDensity {
         // minecraft:offset, firstOctave -3, amplitudes [1,1,1,0].
         ("minecraft:offset".to_string(), noise(-3, "[1.0,1.0,1.0,0.0]")),
         // Legacy nether biome noises, firstOctave -7, [1,1]. The
-        // exact names matter: Horizon recreates these two from
+        // exact names matter: Velors recreates these two from
         // LegacyRandom(seed) / LegacyRandom(seed + 1), bypassing
         // the named-noise map, as vanilla does.
         ("minecraft:nether/temperature".to_string(),
@@ -2207,7 +2207,7 @@ fn build_horizon_dim_density(seed: i64) -> HorizonDimDensity {
         ("velors:nether/vegetation".to_string(),
          climate("minecraft:nether/vegetation")),
     ]);
-    let registry = horizon_world::worldgen::density::DensityRegistry::
+    let registry = velors_world::worldgen::density::DensityRegistry::
         from_json(&noises, &densities)
         .expect("dimension density registry decodes");
     let root = |name: &str| registry.value(name)
@@ -2221,15 +2221,15 @@ fn build_horizon_dim_density(seed: i64) -> HorizonDimDensity {
     // legacy = true: nether/end are legacy_random_source, so the
     // blended noises seed from LegacyRandom(seed) directly and
     // named noises from the legacy positional factory.
-    let mut compiler = horizon_core::density::graph::DensityCompiler::
+    let mut compiler = velors_core::density::graph::DensityCompiler::
         new_seeded(registry.into_graph(), seed, true);
-    let sampler = |compiler: &mut horizon_core::density::graph::
+    let sampler = |compiler: &mut velors_core::density::graph::
                        DensityCompiler,
-                   id: horizon_core::density::graph::FunctionId| {
+                   id: velors_core::density::graph::FunctionId| {
         compiler.get_sampler(id)
             .expect("dimension density sampler compiles")
     };
-    HorizonDimDensity {
+    VelorsDimDensity {
         nether: sampler(&mut compiler, nether),
         end: sampler(&mut compiler, end),
         temperature: sampler(&mut compiler, temperature),
@@ -2237,21 +2237,21 @@ fn build_horizon_dim_density(seed: i64) -> HorizonDimDensity {
     }
 }
 
-fn horizon_dim_density(seed: i64) -> Arc<HorizonDimDensity> {
-    if let Some(hit) = horizon_dim_density_cache().get(&seed) {
+fn velors_dim_density(seed: i64) -> Arc<VelorsDimDensity> {
+    if let Some(hit) = velors_dim_density_cache().get(&seed) {
         return hit.clone();
     }
-    let built = Arc::new(build_horizon_dim_density(seed));
-    if horizon_dim_density_cache().len() > 8 {
-        horizon_dim_density_cache().clear();
+    let built = Arc::new(build_velors_dim_density(seed));
+    if velors_dim_density_cache().len() > 8 {
+        velors_dim_density_cache().clear();
     }
-    horizon_dim_density_cache().insert(seed, built.clone());
+    velors_dim_density_cache().insert(seed, built.clone());
     built
 }
 
 /// Final-density grid of one dimension chunk, y 0..127,
-/// index `y + (lx + lz * 16) * 128` (Horizon DensityVolume
-/// layout), sampled as one volume through the Horizon graph.
+/// index `y + (lx + lz * 16) * 128` (Velors DensityVolume
+/// layout), sampled as one volume through the Velors graph.
 /// Cached per (dim, chunk, seed); recompute is exact, so the
 /// cache is simply cleared when it grows past 64 chunks.
 fn dim_density_grid(dim: i32, cx: i32, cz: i32, seed: i64)
@@ -2267,20 +2267,20 @@ fn dim_density_grid(dim: i32, cx: i32, cz: i32, seed: i64)
     if let Some(hit) = cache().get(&key) {
         return hit.clone();
     }
-    let engine = horizon_dim_density(seed);
+    let engine = velors_dim_density(seed);
     let sampler = if dim == DIM_NETHER {
         &engine.nether
     } else {
         &engine.end
     };
-    let volume = horizon_core::noise::DensityVolume::new(
+    let volume = velors_core::noise::DensityVolume::new(
         [16, 128, 16],
         [cx.wrapping_mul(16), 0, cz.wrapping_mul(16)],
         [1, 1, 1],
     ).expect("dimension chunk density volume is valid");
     let mut grid = vec![0.0f32; 16 * 128 * 16];
     sampler.sample_volume(
-        &mut horizon_core::density::SamplerContext::default(),
+        &mut velors_core::density::SamplerContext::default(),
         &mut grid, volume)
         .expect("dimension density volume samples");
     if dim == DIM_END {
@@ -2294,13 +2294,13 @@ fn dim_density_grid(dim: i32, cx: i32, cz: i32, seed: i64)
         // in the one grid both the point API (end_column /
         // end_density) and the chunk fill read, so they cannot
         // disagree. No vanilla terrain is lost: the main island
-        // is cut at 3D distance 80 (horizontal r < 80), outer
+        // is cut at 3D distance 80 (velorstal r < 80), outer
         // island centres sit past r1024 with terrain well inside
         // ~128 blocks of a centre (bulk r > 1000; only the
         // inward edge sliver inside 1000 is trimmed, which is
         // the vanilla void ring), and the spawn
         // platform / gateway ring are overlay stamps, not
-        // density. r is horizontal; the graph gate's 3D distance
+        // density. r is velorstal; the graph gate's 3D distance
         // to (0, 44, 0) differs by < 3 blocks at r1000.
         for lx in 0..16i64 {
             for lz in 0..16i64 {
@@ -2335,7 +2335,7 @@ fn dim_density_grid(dim: i32, cx: i32, cz: i32, seed: i64)
     grid
 }
 
-/// Horizon final density at one block (y outside 0..127 is the
+/// Velors final density at one block (y outside 0..127 is the
 /// slide limit: solid for the nether floor/roof, void for the
 /// End). Solid iff > 0, as in vanilla.
 fn dim_density_at(dim: i32, seed: i64, x: i32, y: i32, z: i32) -> f64 {
@@ -2371,7 +2371,7 @@ fn dim_column_solid(dim: i32, seed: i64, x: i32, z: i32)
 }
 
 // ---------------------------------------------------------------------------
-// Nether biomes + columns (Horizon legacy climate, BH26)
+// Nether biomes + columns (Velors legacy climate, BH26)
 // ---------------------------------------------------------------------------
 
 // The five vanilla nether parameter points (wastes (0,0),
@@ -2380,7 +2380,7 @@ fn dim_column_solid(dim: i32, seed: i64, x: i32, z: i32)
 // offset 0.175 — biome_params `NETHER_POINTS`) and their
 // search live in `biome_params` (`nether_points`) +
 // `live48::biome::BedrockBiomeSource::nether()`
-// (Horizon's MultiNoiseBiomeSource);
+// (Velors's MultiNoiseBiomeSource);
 // the local copy + Euclidean loop that duplicated them here
 // are deleted (biome caller-swap lane, module header).
 
@@ -2391,7 +2391,7 @@ fn nether_biome_cache() -> &'static DashMap<(i32, i32, i64), i32> {
 
 /// The one nether climate search in this file: a fresh
 /// `live48::biome::BedrockBiomeSource::nether()` searcher
-/// (Horizon `MultiNoiseBiomeSource` over
+/// (Velors `MultiNoiseBiomeSource` over
 /// `biome_params::nether_points()`) queried with target
 /// `[temp, humid, 0, 0, 0, 0]`. Sole-owner rule (G1): the
 /// five parameter points and their offsets -- warped/basalt
@@ -2399,7 +2399,7 @@ fn nether_biome_cache() -> &'static DashMap<(i32, i32, i64), i32> {
 /// only in `biome_params::NETHER_POINTS`; this file adds no
 /// point, offset, bias, or nearest-point loop of its own, so
 /// the squared-offset fitness penalty that shrinks warped/
-/// basalt territory is Horizon's search over that data, not
+/// basalt territory is Velors's search over that data, not
 /// a local reimplementation. Fresh searcher per call: the
 /// caller is random-access cached by quart, so no
 /// previous-result tie state is carried between unrelated
@@ -2416,7 +2416,7 @@ fn nether_biome_at_climate(temp: f64, humid: f64) -> i32 {
     best
 }
 
-/// Nether biome at a column: Horizon temperature/vegetation
+/// Nether biome at a column: Velors temperature/vegetation
 /// climate sampled at the quart origin, searched by
 /// [`nether_biome_at_climate`] -- the sole delegation to
 /// live48's nether searcher (the
@@ -2431,10 +2431,10 @@ pub fn nether_biome_at(gen: &Gen, x: i32, z: i32) -> i32 {
     if nether_biome_cache().len() > 16384 {
         nether_biome_cache().clear();
     }
-    let engine = horizon_dim_density(gen.seed);
+    let engine = velors_dim_density(gen.seed);
     let pos = [crate::biome_params::block_from_quart(key.0), 0,
                crate::biome_params::block_from_quart(key.1)];
-    let mut ctx = horizon_core::density::SamplerContext::default();
+    let mut ctx = velors_core::density::SamplerContext::default();
     let temp = engine.temperature.sample_value(&mut ctx, pos)
         .expect("nether temperature samples") as f64;
     let humid = engine.vegetation.sample_value(&mut ctx, pos)
@@ -2455,7 +2455,7 @@ fn nether_column_cache()
     CACHE.get_or_init(DashMap::new)
 }
 
-/// Horizon nether `final_density` at a block; > 0 is solid rock.
+/// Velors nether `final_density` at a block; > 0 is solid rock.
 /// Non-solid at y <= 31 is the lava sea (full volume), non-solid
 /// above it is cavern air.
 pub fn nether_density(gen: &Gen, x: i32, y: i32, z: i32) -> f64 {
@@ -2553,7 +2553,7 @@ pub fn nether_columns(gen: &Gen, cx: i32, cz: i32) -> Vec<NetherColumn> {
     cols
 }
 
-/// Direct Horizon surface system for the nether material
+/// Direct Velors surface system for the nether material
 /// rules: `material_surface::MaterialSurface` over the same
 /// root positional factory and named noises vanilla binds
 /// (clay_bands_offset -8/[1], surface -6/[1,1,1],
@@ -2561,7 +2561,7 @@ pub fn nether_columns(gen: &Gen, cx: i32, cz: i32) -> Vec<NetherColumn> {
 /// `worldgen::surface_noises_for_seed` does for the
 /// overworld. Clay-band ids are sentinels 0..=6 (unused in
 /// the nether; the constructor generates the bands).
-/// `surface_depth` below is Horizon's own query, live in
+/// `surface_depth` below is Velors's own query, live in
 /// `nether_terrain_name_solid` -- it
 /// replaced the old hash2 patch rolls for nylium / soul /
 /// basalt-delta surface materials, so patches follow the
@@ -2572,16 +2572,16 @@ pub fn nether_columns(gen: &Gen, cx: i32, cz: i32) -> Vec<NetherColumn> {
 /// extremes) and the BDS-calibrated gravel/magma lava-shore
 /// patches, which vanilla expresses as placed features,
 /// not material rules.
-type HorizonMaterialSurface =
-    horizon_world::worldgen::material_surface::MaterialSurface<
-        horizon_core::random::XoroshiroPositionalRandom>;
+type VelorsMaterialSurface =
+    velors_world::worldgen::material_surface::MaterialSurface<
+        velors_core::random::XoroshiroPositionalRandom>;
 
-fn horizon_material_surface(seed: i64)
-    -> Arc<HorizonMaterialSurface>
+fn velors_material_surface(seed: i64)
+    -> Arc<VelorsMaterialSurface>
 {
-    fn cache() -> &'static DashMap<i64, Arc<HorizonMaterialSurface>> {
+    fn cache() -> &'static DashMap<i64, Arc<VelorsMaterialSurface>> {
         static CACHE: OnceLock<
-            DashMap<i64, Arc<HorizonMaterialSurface>>> =
+            DashMap<i64, Arc<VelorsMaterialSurface>>> =
             OnceLock::new();
         CACHE.get_or_init(DashMap::new)
     }
@@ -2597,32 +2597,32 @@ fn horizon_material_surface(seed: i64)
     };
     let surface = make("surface", -6, &[1.0, 1.0, 1.0]);
     let material = Arc::new(
-        horizon_world::worldgen::material_surface::
+        velors_world::worldgen::material_surface::
             MaterialSurface::new(
-                *splitter.horizon(),
-                horizon_world::worldgen::material_surface::
+                *splitter.velors(),
+                velors_world::worldgen::material_surface::
                     ClayBandBlocks {
                         terracotta:
-                            horizon_world::registry::BlockStateId(0),
+                            velors_world::registry::BlockStateId(0),
                         orange:
-                            horizon_world::registry::BlockStateId(1),
+                            velors_world::registry::BlockStateId(1),
                         yellow:
-                            horizon_world::registry::BlockStateId(2),
+                            velors_world::registry::BlockStateId(2),
                         brown:
-                            horizon_world::registry::BlockStateId(3),
+                            velors_world::registry::BlockStateId(3),
                         red:
-                            horizon_world::registry::BlockStateId(4),
+                            velors_world::registry::BlockStateId(4),
                         white:
-                            horizon_world::registry::BlockStateId(5),
+                            velors_world::registry::BlockStateId(5),
                         light_gray:
-                            horizon_world::registry::BlockStateId(6),
+                            velors_world::registry::BlockStateId(6),
                     },
                 Arc::new(make("clay_bands_offset", -8, &[1.0])
-                    .horizon().clone()),
-                Arc::new(surface.horizon().clone()),
+                    .velors().clone()),
+                Arc::new(surface.velors().clone()),
                 Arc::new(make("surface_secondary", -6,
                               &[1.0, 1.0, 1.0])
-                    .horizon().clone()),
+                    .velors().clone()),
             ));
     if cache().len() > 8 {
         cache().clear();
@@ -2631,21 +2631,21 @@ fn horizon_material_surface(seed: i64)
     material
 }
 
-/// Horizon `MaterialSurface::surface_depth` at a column.
-fn horizon_surface_depth(gen: &Gen, x: i32, z: i32) -> i32 {
-    horizon_material_surface(gen.seed).surface_depth(x, z)
+/// Velors `MaterialSurface::surface_depth` at a column.
+fn velors_surface_depth(gen: &Gen, x: i32, z: i32) -> i32 {
+    velors_material_surface(gen.seed).surface_depth(x, z)
 }
 
-/// Horizon `MaterialSurface::surface_secondary` at a
+/// Velors `MaterialSurface::surface_secondary` at a
 /// column: the vanilla secondary surface noise, read
 /// by the crimson wart-floor adjustment below.
-fn horizon_surface_secondary(gen: &Gen, x: i32, z: i32) -> f64 {
-    horizon_material_surface(gen.seed)
+fn velors_surface_secondary(gen: &Gen, x: i32, z: i32) -> f64 {
+    velors_material_surface(gen.seed)
         .surface_secondary(x, z)
 }
 
 /// Surface queries for the bedrock-gradient worker below:
-/// depth/secondary delegate to the same Horizon
+/// depth/secondary delegate to the same Velors
 /// `MaterialSurface` the surface rules read, so
 /// `MaterialConditions::update_xz` sees real values even
 /// though the gradient conditions themselves read only
@@ -2654,27 +2654,27 @@ struct NetherBedrockQueries {
     seed: i64,
 }
 
-impl horizon_world::worldgen::material_condition::
+impl velors_world::worldgen::material_condition::
     MaterialSurfaceQueries for NetherBedrockQueries
 {
     fn surface_depth(&mut self, x: i32, z: i32) -> i32 {
-        horizon_material_surface(self.seed).surface_depth(x, z)
+        velors_material_surface(self.seed).surface_depth(x, z)
     }
     fn surface_secondary(&mut self, x: i32, z: i32) -> f64 {
-        horizon_material_surface(self.seed)
+        velors_material_surface(self.seed)
             .surface_secondary(x, z)
     }
 }
 
-/// Thread-local Horizon material-condition worker for the
+/// Thread-local Velors material-condition worker for the
 /// nether bedrock gradients, rebuilt when the seed changes
 /// (chunk fill is multi-threaded; the worker is `&mut`
 /// state, the gradient draws themselves are positional and
 /// deterministic, so thread choice cannot change output).
 struct NetherBedrockGradients {
-    conditions: horizon_world::worldgen::material_condition::
+    conditions: velors_world::worldgen::material_condition::
         MaterialConditions<
-            horizon_core::random::XoroshiroRandom,
+            velors_core::random::XoroshiroRandom,
             NetherBedrockQueries>,
     floor: usize,
     floor_shoulder: usize,
@@ -2685,10 +2685,10 @@ struct NetherBedrockGradients {
 fn nether_bedrock_gradients(seed: i64)
     -> NetherBedrockGradients
 {
-    use horizon_world::worldgen::anchor::{
+    use velors_world::worldgen::anchor::{
         VerticalAnchor, WorldGenerationContext,
     };
-    use horizon_world::worldgen::material_condition::{
+    use velors_world::worldgen::material_condition::{
         MaterialCondition, MaterialConditions,
     };
     let gradient = |name: &str, low: i32, high: i32| {
@@ -2700,15 +2700,15 @@ fn nether_bedrock_gradients(seed: i64)
     };
     // Root positional factory exactly as worldgen builds
     // it for the overworld gradients: Xoroshiro(seed)
-    // forked positional, named streams hashed by Horizon.
+    // forked positional, named streams hashed by Velors.
     let splitter =
         crate::vanilla_noise::Xoroshiro::from_seed(seed)
             .splitter();
     let mut conditions: MaterialConditions<
-        horizon_core::random::XoroshiroRandom,
+        velors_core::random::XoroshiroRandom,
         NetherBedrockQueries> = MaterialConditions::new(
         WorldGenerationContext::new(0, 128, NETHER_LAVA_LEVEL),
-        *splitter.horizon(),
+        *splitter.velors(),
         NetherBedrockQueries { seed });
     // Floor: OR of the 0..5 gradient (P .80/.60/.40/.20 at
     // y1..4) with a -3..5 shoulder (P .50/.375/.25/.125)
@@ -2739,7 +2739,7 @@ fn nether_bedrock_gradients(seed: i64)
 }
 
 /// Is the nether terrain cell bedrock by the floor/roof
-/// gradients? Horizon's `vertical_gradient` material
+/// gradients? Velors's `vertical_gradient` material
 /// condition evaluated live (see
 /// [`nether_bedrock_gradients`] for anchors/probabilities);
 /// the hash3 salt-601/602 ladder this replaces is deleted.
@@ -2813,7 +2813,7 @@ fn capped_above_runs(solid: &[bool; 128]) -> [i32; 128] {
 
 /// Terrain block at a nether position: bedrock gradients at floor
 /// and roof (BDS-measured ~3.5 and ~3.0 bedrock per column), then
-/// the Horizon density field decides solid vs lava-sea/air, then
+/// the Velors density field decides solid vs lava-sea/air, then
 /// the adapted surface-material rules by biome on every exposed
 /// cavern floor (not just one heightmap floor: shelf surfaces
 /// inside the ceiling mass get nylium/soul/basalt too, as the
@@ -2846,14 +2846,14 @@ pub fn nether_terrain_name(gen: &Gen, x: i32, y: i32, z: i32,
 }
 
 /// [`nether_terrain_name`] with the density solid/above facts
-/// supplied by the caller (the chunk fill passes its Horizon
+/// supplied by the caller (the chunk fill passes its Velors
 /// density grid, so point and chunk paths cannot disagree).
 fn nether_terrain_name_solid(gen: &Gen, x: i32, y: i32, z: i32,
                              biome: i32, solid: bool,
                              above_solid: bool,
                              below_solid: bool,
                              above_run: i32) -> &'static str {
-    // Bedrock floor/roof gradients: Horizon's
+    // Bedrock floor/roof gradients: Velors's
     // `vertical_gradient` material condition live via
     // `nether_bedrock_at` (hash ladder deleted; anchors
     // and preserved probabilities there).
@@ -2891,7 +2891,7 @@ fn nether_terrain_name_solid(gen: &Gen, x: i32, y: i32, z: i32,
         && (29..=34).contains(&y)
     {
         let secondary =
-            horizon_surface_secondary(gen, x, z);
+            velors_surface_secondary(gen, x, z);
         if (-1.0..=-0.4).contains(&secondary) {
             return "minecraft:gravel";
         }
@@ -2920,7 +2920,7 @@ fn nether_terrain_name_solid(gen: &Gen, x: i32, y: i32, z: i32,
         && (29..=30).contains(&(y + above_run))
     {
         let secondary =
-            horizon_surface_secondary(gen, x, z);
+            velors_surface_secondary(gen, x, z);
         if (-1.0..=-0.4).contains(&secondary) {
             return "minecraft:gravel";
         }
@@ -2948,7 +2948,7 @@ fn nether_terrain_name_solid(gen: &Gen, x: i32, y: i32, z: i32,
         && above_run == 1
         && (31..=34).contains(&(y + 1))
         && (0.4..=1.0).contains(
-            &horizon_surface_secondary(gen, x, z))
+            &velors_surface_secondary(gen, x, z))
     {
         return "minecraft:soul_sand";
     }
@@ -2971,8 +2971,8 @@ fn nether_terrain_name_solid(gen: &Gen, x: i32, y: i32, z: i32,
         return "minecraft:netherrack";
     }
     if surface && y >= NETHER_LAVA_LEVEL + 1 {
-        // Horizon MaterialSurface depth band for this column
-        // (see horizon_material_surface): the vanilla surface
+        // Velors MaterialSurface depth band for this column
+        // (see velors_material_surface): the vanilla surface
         // noise decides the patch, not a hash roll. Depth is
         // sampled lazily inside the arms that read it: the
         // wastes shore arm below never does, and the forest
@@ -2987,14 +2987,14 @@ fn nether_terrain_name_solid(gen: &Gen, x: i32, y: i32, z: i32,
                 // adjustment (crimson wart-floor lane,
                 // module header): top material
                 // nether_wart_block at noise_range
-                // [-0.75, -0.5], read on Horizon's
+                // [-0.75, -0.5], read on Velors's
                 // surface_secondary field (stated
                 // interpretation; BDS names neither
                 // its noise nor a frequency scale for
                 // this entry). Outside the range the
                 // depth band below is unchanged.
                 let secondary =
-                    horizon_surface_secondary(gen, x, z);
+                    velors_surface_secondary(gen, x, z);
                 if (-0.75..=-0.5).contains(&secondary) {
                     return "minecraft:nether_wart_block";
                 }
@@ -3010,7 +3010,7 @@ fn nether_terrain_name_solid(gen: &Gen, x: i32, y: i32, z: i32,
                 if (0.4..=1.0).contains(&secondary) {
                     return "minecraft:netherrack";
                 }
-                return if horizon_surface_depth(gen, x, z) >= 2 {
+                return if velors_surface_depth(gen, x, z) >= 2 {
                     "minecraft:crimson_nylium"
                 } else {
                     "minecraft:netherrack"
@@ -3027,18 +3027,18 @@ fn nether_terrain_name_solid(gen: &Gen, x: i32, y: i32, z: i32,
                 // depth >= 2 regardless of this
                 // range, so those cells change.
                 if (0.4..=1.0).contains(
-                    &horizon_surface_secondary(gen, x, z))
+                    &velors_surface_secondary(gen, x, z))
                 {
                     return "minecraft:netherrack";
                 }
-                return if horizon_surface_depth(gen, x, z) >= 2 {
+                return if velors_surface_depth(gen, x, z) >= 2 {
                     "minecraft:warped_nylium"
                 } else {
                     "minecraft:netherrack"
                 };
             }
             BIOME_SOULSAND_VALLEY => {
-                return if horizon_surface_depth(gen, x, z) >= 3 {
+                return if velors_surface_depth(gen, x, z) >= 3 {
                     "minecraft:soul_sand"
                 } else {
                     "minecraft:soul_soil"
@@ -3054,10 +3054,10 @@ fn nether_terrain_name_solid(gen: &Gen, x: i32, y: i32, z: i32,
                 // material, so the old depth >= 5
                 // magma band is deleted. Selection
                 // between the two listed materials
-                // keeps the Horizon depth band
+                // keeps the Velors depth band
                 // (stated adaptation; BDS selection
                 // noise is not on disk).
-                return if horizon_surface_depth(gen, x, z) <= 1 {
+                return if velors_surface_depth(gen, x, z) <= 1 {
                     "minecraft:blackstone"
                 } else {
                     "minecraft:basalt"
@@ -3116,7 +3116,7 @@ fn nether_terrain_name_solid(gen: &Gen, x: i32, y: i32, z: i32,
             || biome == BIOME_WARPED_FOREST
         {
             let secondary =
-                horizon_surface_secondary(gen, x, z);
+                velors_surface_secondary(gen, x, z);
             if biome == BIOME_CRIMSON_FOREST
                 && (-0.75..=-0.5).contains(&secondary)
             {
@@ -3143,7 +3143,7 @@ fn nether_terrain_name_solid(gen: &Gen, x: i32, y: i32, z: i32,
         // its beach_material semantics are the
         // declared blocker in the header.
         if biome == BIOME_BASALT_DELTAS {
-            return if horizon_surface_depth(gen, x, z)
+            return if velors_surface_depth(gen, x, z)
                 <= 1
             {
                 "minecraft:blackstone"
@@ -3175,14 +3175,14 @@ fn nether_terrain_name_solid(gen: &Gen, x: i32, y: i32, z: i32,
     // volume below it is that underside; top-face and
     // shore cells already returned above, so only
     // former subsurface fallthrough changes. Soul
-    // selection reuses the floor's Horizon depth band
+    // selection reuses the floor's Velors depth band
     // (stated interpretation, header). No other biome
     // is capped in the BDS definitions.
     if !below_solid {
         match biome {
             BIOME_BASALT_DELTAS => return "minecraft:basalt",
             BIOME_SOULSAND_VALLEY => {
-                return if horizon_surface_depth(gen, x, z) >= 3 {
+                return if velors_surface_depth(gen, x, z) >= 3 {
                     "minecraft:soul_sand"
                 } else {
                     "minecraft:soul_soil"
@@ -3195,7 +3195,7 @@ fn nether_terrain_name_solid(gen: &Gen, x: i32, y: i32, z: i32,
     // other biome (replace-blobs lane, module header):
     // the local basalt/blackstone band that painted
     // delta interiors is deleted in the same change
-    // that wires Horizon's replace-blobs in
+    // that wires Velors's replace-blobs in
     // `nether_decorate`, so delta subsurface terrain is
     // plain netherrack -- the blob target -- except the
     // capped ceiling underside painted above, the
@@ -3239,7 +3239,7 @@ fn nether_terrain_name_solid(gen: &Gen, x: i32, y: i32, z: i32,
 }
 
 // ---------------------------------------------------------------------------
-// End terrain (Horizon sloped cheese + outer islands, BH26)
+// End terrain (Velors sloped cheese + outer islands, BH26)
 // ---------------------------------------------------------------------------
 
 /// (top_y, bottom_y) of end stone; top_y = -1 is void.
@@ -3251,8 +3251,8 @@ fn end_column_cache() -> &'static DashMap<(i32, i32, i64), EndColumn> {
     CACHE.get_or_init(DashMap::new)
 }
 
-/// Horizon end `final_density` at a block; > 0 is end stone.
-/// Outer islands come from Horizon's `EndIslandSampler` through
+/// Velors end `final_density` at a block; > 0 is end stone.
+/// Outer islands come from Velors's `EndIslandSampler` through
 /// sloped cheese, the main island from the adapted radial term
 /// in the same graph (see module header), the ~1000-block void
 /// ring from the island field's exclusion zone plus the
@@ -3327,7 +3327,7 @@ pub fn end_surface_height(gen: &Gen, x: i32, z: i32) -> i32 {
 
 /// End biome diagnostic at a column: the full
 /// `live48::biome_source::EndBiomeDiagnostic` -- the
-/// five-way Java variant Horizon's `EndBiomeSource`
+/// five-way Java variant Velors's `EndBiomeSource`
 /// picks (centre / highlands / midlands / small islands
 /// / barrens) plus the exact erosion value/position it
 /// consumed, via
@@ -3340,7 +3340,7 @@ pub fn end_surface_height(gen: &Gen, x: i32, z: i32) -> i32 {
 /// `biome_params::end_biome_at_quart_for_seed`, which
 /// dropped the erosion sample at this boundary; the
 /// diagnostic form also skips constructing the sampler
-/// in the centre circle, where Horizon never samples
+/// in the centre circle, where Velors never samples
 /// it. Quart Y is 16 (block y64, the island band; the
 /// End source reads erosion at chunk centre). The
 /// Bedrock id (`diagnostic.bedrock_id()`) is
@@ -3359,7 +3359,7 @@ pub fn end_biome_diagnostic(
 }
 
 /// Terrain block at an End position: end stone where the
-/// Horizon density field is solid (y 0..127), air
+/// Velors density field is solid (y 0..127), air
 /// elsewhere -- the same answer the chunk fill writes
 /// from its density grid, so point and chunk paths
 /// cannot disagree. Overlay stamps (pillars, podium,
@@ -3378,7 +3378,7 @@ pub fn end_terrain_name(gen: &Gen, x: i32, y: i32, z: i32,
 
 /// Legacy stream seeded from the decor stream: two
 /// `next_u32` draws form the 64-bit seed, the same
-/// seeding every Horizon feature stamp in this file
+/// seeding every Velors feature stamp in this file
 /// uses, so a feature's draws depend on the decor
 /// stream position exactly as the old local loops'
 /// rolls did.
@@ -3415,7 +3415,7 @@ fn nether_column_read<'a>(
     }
 }
 
-/// Bedrock states for one Horizon column cell: every
+/// Bedrock states for one Velors column cell: every
 /// cell property is preserved (numeric values as
 /// `StateValue::Int`, so the registry's exact state
 /// match finds them; the name-only `dim_put` dropped
@@ -3450,7 +3450,7 @@ fn column_cell_states(
     }).collect()
 }
 
-/// Bedrock id for one Horizon column cell name: the
+/// Bedrock id for one Velors column cell name: the
 /// Java weeping/twisting-vine body forms collapse to
 /// the single Bedrock `weeping_vines` /
 /// `twisting_vines` ids (their age states, set by
@@ -3475,18 +3475,18 @@ fn column_bedrock_name(cell_name: &str) -> Cow<'_, str> {
     }
 }
 
-/// Stamp one Horizon `minecraft:block_column` column in
+/// Stamp one Velors `minecraft:block_column` column in
 /// the nether (live48 wrapper over
-/// `horizon_world::worldgen::block_column`): height
+/// `velors_world::worldgen::block_column`): height
 /// sampling, obstruction scan and write order are
-/// Horizon's; the caller keeps only its attempt gate,
+/// Velors's; the caller keeps only its attempt gate,
 /// its old height range, and a per-cell clip that
 /// re-checks the old loop's stop conditions in write
 /// order (first failing cell ends the stamp, exactly
 /// like the deleted local loops). `height` is the
-/// Horizon layer range; `max_cells` caps the stamp at
+/// Velors layer range; `max_cells` caps the stamp at
 /// the old loop's maximum. Air-only columns pass a
-/// height range shifted +1 (see callers): Horizon's
+/// height range shifted +1 (see callers): Velors's
 /// scan also tests the cell past the tip, so an
 /// unshifted range would lose one cell whenever the
 /// tip touches the ceiling -- the shift + cap keeps
@@ -3508,7 +3508,7 @@ fn stamp_nether_column(
     mut clip: impl FnMut(&Overlay, i32, i32, i32) -> bool,
 ) {
     use crate::live48::block_column::{
-        horizon_block_column_cells_in, AllowedPlacement,
+        velors_block_column_cells_in, AllowedPlacement,
         ColumnLayer,
     };
     let read = nether_column_read(gen, overlay);
@@ -3518,7 +3518,7 @@ fn stamp_nether_column(
         AllowedPlacement::True
     };
     let mut legacy = nether_legacy(rng);
-    let outcome = horizon_block_column_cells_in(
+    let outcome = velors_block_column_cells_in(
         &[ColumnLayer::new(height, block)],
         direction, allowed, false, origin, &mut legacy,
         &read, None, 0, 127, NETHER_LAVA_LEVEL, gen.seed);
@@ -3547,7 +3547,7 @@ fn stamp_nether_column(
                 std::sync::Once::new();
             LOGGED.call_once(|| {
                 eprintln!(
-                    "bedrock-horizon: nether block_column \
+                    "velors: nether block_column \
                      decode failed (block={block} \
                      origin={origin:?}): {err}; stamping \
                      nothing (further column decode errors \
@@ -3558,9 +3558,9 @@ fn stamp_nether_column(
 }
 
 /// One ceiling glowstone cluster, live through
-/// Horizon's `minecraft:random_neighbor_spread` via
+/// Velors's `minecraft:random_neighbor_spread` via
 /// the features.rs `glowstone_blob` dispatcher arm
-/// (`horizon_glowstone_cluster_cells_in`, nether
+/// (`velors_glowstone_cluster_cells_in`, nether
 /// bounds 0..=127): vanilla's empty-above-origin
 /// guard, seed cell at `origin`, then 1500 spread
 /// attempts over origin +-7 x/z and origin.y-11..=
@@ -3569,7 +3569,7 @@ fn stamp_nether_column(
 /// loop this replaces is deleted; the caller's
 /// cluster-count gate is unchanged (see
 /// `nether_decorate`), so no attempt is weakened --
-/// but one Horizon cluster is bigger than one local
+/// but one Velors cluster is bigger than one local
 /// patch (~30 cells in open air vs ~8 expected), so
 /// glowstone density moves up and the BDS census
 /// re-pin is owed (module header, lane 3).
@@ -3678,7 +3678,7 @@ fn stamp_nether_glowstone_cluster(
     };
     let mut legacy = nether_legacy(rng);
     let outcome = crate::features::
-        horizon_glowstone_cluster_cells_in(
+        velors_glowstone_cluster_cells_in(
             origin, &mut legacy, &block, 0, 127);
     match outcome {
         Ok(outcome) => {
@@ -3713,7 +3713,7 @@ fn stamp_nether_glowstone_cluster(
                 std::sync::Once::new();
             LOGGED.call_once(|| {
                 eprintln!(
-                    "bedrock-horizon: glowstone decode \
+                    "velors: glowstone decode \
                      failed (origin={origin:?}): {err}; \
                      stamping nothing (further glowstone \
                      decode errors suppressed this \
@@ -3724,9 +3724,9 @@ fn stamp_nether_glowstone_cluster(
 }
 
 /// One single-cell nether ground-cover stamp through
-/// Horizon's `minecraft:simple_block` (features
+/// Velors's `minecraft:simple_block` (features
 /// dispatcher, nether bounds/sea level/seed): the
-/// survival + replaceable checks are Horizon's, so a
+/// survival + replaceable checks are Velors's, so a
 /// floating cell or a stamp over earlier decor is
 /// rejected where the deleted unconditional `dim_put`
 /// placed/overwrote it (simple-block lane, module
@@ -3863,7 +3863,7 @@ fn stamp_nether_simple_block_read(
                 name => Some(name),
             }
         };
-        crate::live48::simple_block::horizon_simple_block_cells_in(
+        crate::live48::simple_block::velors_simple_block_cells_in(
             short, false, origin, &mut legacy, &read,
             0, 127, NETHER_LAVA_LEVEL, gen.seed)
     };
@@ -3891,7 +3891,7 @@ fn stamp_nether_simple_block_read(
                 std::sync::Once::new();
             LOGGED.call_once(|| {
                 eprintln!(
-                    "bedrock-horizon: simple_block decode \
+                    "velors: simple_block decode \
                      failed (block={block} \
                      origin={origin:?}): {err}; stamping \
                      nothing (further simple_block decode \
@@ -3901,11 +3901,11 @@ fn stamp_nether_simple_block_read(
     }
 }
 
-/// Huge fungus (crimson/warped): Horizon's
+/// Huge fungus (crimson/warped): Velors's
 /// `minecraft:huge_fungus` live through the features
 /// dispatcher (nether bounds 0..=127, sea level =
 /// lava level). The valid-base check, height draws,
-/// stem/hat walks and replaceable scan are Horizon's;
+/// stem/hat walks and replaceable scan are Velors's;
 /// the caller keeps only the attempt model (BDS rule
 /// in `nether_decorate`). Overlay cells read as
 /// stone/occupied. Stamp is the dispatcher's cells in
@@ -3949,7 +3949,7 @@ fn nether_fungus_tree(overlay: &mut Overlay, bounds: Bounds,
         }
     };
     let outcome =
-        crate::features::horizon_configured_feature_cells_in(
+        crate::features::velors_configured_feature_cells_in(
             &json, (x, y, z), &mut legacy, &block, None,
             0, 127, NETHER_LAVA_LEVEL, gen.seed);
     match outcome {
@@ -3973,7 +3973,7 @@ fn nether_fungus_tree(overlay: &mut Overlay, bounds: Bounds,
                 std::sync::Once::new();
             LOGGED.call_once(|| {
                 eprintln!(
-                    "bedrock-horizon: huge_fungus decode failed \
+                    "velors: huge_fungus decode failed \
                      (kind={kind} origin=({x},{y},{z})): {err}; \
                      stamping nothing (further fungus decode \
                      errors suppressed this process)");
@@ -3983,12 +3983,12 @@ fn nether_fungus_tree(overlay: &mut Overlay, bounds: Bounds,
 }
 
 /// Weeping-vine strand hanging from the crimson-forest
-/// cavern ceiling (fungus-hat vines are Horizon's own, in
+/// cavern ceiling (fungus-hat vines are Velors's own, in
 /// `nether_fungus_tree` above): goal 1..=5 (1/7 doubled),
 /// hanging into air only, never below `floor_y`. The
 /// column itself is the live48
 /// `weeping_vines_cells_under_ceiling` preset
-/// (Horizon `block_column` down, body
+/// (Velors `block_column` down, body
 /// `weeping_vines_plant` cells over one aged
 /// `weeping_vines` tip, age 23..=25): the local
 /// single-layer `goal + 2` / cap `goal + 1` shape that
@@ -4028,7 +4028,7 @@ fn weeping_vine_strand(overlay: &mut Overlay, bounds: Bounds,
     // Ceiling gate before the goal roll (doc above):
     // direction-gated (WeepingVines / Down) so the
     // material predicate cannot be reused for an
-    // inverted or horizontal column; unknown /
+    // inverted or velorstal column; unknown /
     // non-ceiling names fail closed here, drawing
     // nothing; the gated preset below re-checks
     // the same name before stamping.
@@ -4061,7 +4061,7 @@ fn weeping_vine_strand(overlay: &mut Overlay, bounds: Bounds,
                 std::sync::Once::new();
             LOGGED.call_once(|| {
                 eprintln!(
-                    "bedrock-horizon: weeping-vines preset \
+                    "velors: weeping-vines preset \
                      decode failed (origin=({x}, {}, {z})): \
                      {err}; stamping nothing (further \
                      weeping preset errors suppressed this \
@@ -4099,7 +4099,7 @@ fn weeping_vine_strand(overlay: &mut Overlay, bounds: Bounds,
             std::sync::Once::new();
         LOGGED.call_once(|| {
             eprintln!(
-                "bedrock-horizon: weeping-vines preset \
+                "velors: weeping-vines preset \
                  outcome malformed ({} cells, origin=({x}, \
                  {}, {z})); stamping nothing (further \
                  malformed outcomes suppressed this \
@@ -4130,7 +4130,7 @@ fn weeping_vine_strand(overlay: &mut Overlay, bounds: Bounds,
 }
 
 /// Twisting-vine column growing up from warped nylium:
-/// the live48 `twisting_vines_cells` preset (Horizon
+/// the live48 `twisting_vines_cells` preset (Velors
 /// `block_column` up, air-only, goal height uniform
 /// 1..=8 rolled first inside the preset). The local
 /// uniform layer (2, 9) capped at 8 stamped cells is
@@ -4159,7 +4159,7 @@ fn twisting_vine_column(overlay: &mut Overlay, bounds: Bounds,
                 std::sync::Once::new();
             LOGGED.call_once(|| {
                 eprintln!(
-                    "bedrock-horizon: twisting-vines preset \
+                    "velors: twisting-vines preset \
                      decode failed (origin=({x}, {}, {z})): \
                      {err}; stamping nothing (further \
                      twisting preset errors suppressed this \
@@ -4176,7 +4176,7 @@ fn twisting_vine_column(overlay: &mut Overlay, bounds: Bounds,
             std::sync::Once::new();
         LOGGED.call_once(|| {
             eprintln!(
-                "bedrock-horizon: twisting-vines preset \
+                "velors: twisting-vines preset \
                  outcome malformed ({} cells, origin=({x}, \
                  {}, {z})); stamping nothing (further \
                  malformed outcomes suppressed this \
@@ -4206,7 +4206,7 @@ fn twisting_vine_column(overlay: &mut Overlay, bounds: Bounds,
 /// glowstone, fungus, bone, fire, structure cells) --
 /// and any runtime id with no registry name (`None`)
 /// -- is protected: wave-5 hardening, the old caller
-/// classified all of those Solid, so Horizon's walk
+/// classified all of those Solid, so Velors's walk
 /// could eat ores/loot the ore loop had just placed.
 fn delta_may_overwrite_overlay(name: Option<&str>) -> bool {
     matches!(name, Some(
@@ -4215,8 +4215,8 @@ fn delta_may_overwrite_overlay(name: Option<&str>) -> bool {
         | "minecraft:magma" | "minecraft:gravel"))
 }
 
-/// Classification for Horizon's delta cavity check.
-/// Terrain keeps Horizon's own blocked set; overlay
+/// Classification for Velors's delta cavity check.
+/// Terrain keeps Velors's own blocked set; overlay
 /// cells are stricter (see above) -- only terrain
 /// materials read Solid, air reads Air, the rest
 /// Blocked. A previous delta's contents lava in the
@@ -4270,7 +4270,7 @@ fn delta_visible_overlay_rt(overlay: &Overlay, cx: i32, cz: i32,
     nether_pre_delta_overlay(ncx, ncz, seed).get(&pos).copied()
 }
 
-/// One Horizon `minecraft:delta_feature` stamp at a
+/// One Velors `minecraft:delta_feature` stamp at a
 /// BDS-rule origin (attempt model in `nether_decorate`;
 /// size (0,4) / rim_size (0,2) are the vanilla
 /// basalt-deltas configured values, asserted by the
@@ -4285,21 +4285,21 @@ fn delta_visible_overlay_rt(overlay: &Overlay, cx: i32, cz: i32,
 /// re-check (wave-5 defence in depth): nether y range
 /// only, and never over a protected overlay cell --
 /// except this delta's own earlier rim/contents writes,
-/// which Horizon overwrites in order (contents over
+/// which Velors overwrites in order (contents over
 /// rim).
 fn stamp_nether_delta(overlay: &mut Overlay, bounds: Bounds,
                       cx: i32, cz: i32, gen: &Gen,
                       origin: (i32, i32, i32),
                       rng: &mut PyRandom) {
-    // `live48::delta::vanilla_delta_cells` takes Horizon's own
-    // `horizon_core::random::LegacyRandom`, not the
+    // `live48::delta::vanilla_delta_cells` takes Velors's own
+    // `velors_core::random::LegacyRandom`, not the
     // features.rs wrapper `nether_legacy` returns (check11
     // E0308). Same seed draw as `nether_legacy` (two
     // next_u32), and the wrapper wraps this exact type
     // with this exact seed, so the draw stream is
     // unchanged.
     let mut legacy =
-        horizon_core::random::LegacyRandom::new(
+        velors_core::random::LegacyRandom::new(
             (((rng.next_u32() as u64) << 32)
                 | rng.next_u32() as u64) as i64);
     let cells = crate::live48::delta::vanilla_delta_cells(
@@ -4376,10 +4376,10 @@ fn nether_scatter_offset(rng: &mut PyRandom) -> (i32, i32, i32) {
 /// uniform [y_lo, y_hi]), origin column biome-gated to
 /// `biome`, each origin scattered `scatter` times by
 /// [`nether_scatter_offset`] and every scattered cell
-/// landed through Horizon's `minecraft:simple_block`
+/// landed through Velors's `minecraft:simple_block`
 /// (BDS may_replace air + placement rules;
 /// survivability unenforced in BDS for roots/fungus,
-/// enforced by Horizon here, stated in the module
+/// enforced by Velors here, stated in the module
 /// header). Attempts whose origin column is another
 /// biome draw their origin and stamp nothing, as a
 /// biome-filtered vanilla attempt does. The occupied
@@ -4435,17 +4435,17 @@ fn stamp_nether_scatter(
 /// soulsand_valley, surface_pass. Draw order is the
 /// JSON's (scatter, then x, y, z); BDS's internal draw
 /// order is not on disk and is not claimed. The drawn
-/// y is Horizon's `nether_fossil::find_floor` scan
+/// y is Velors's `nether_fossil::find_floor` scan
 /// start (first air above a sturdy block, above sea
 /// level): this file's column model has one cavern
 /// floor, so a scan start at/below that floor rejects
 /// instead of finding a lower cavity -- stated
 /// divergence, BDS diff owed. The stamped shape is
-/// still the LOCAL ribcage: Horizon's piece needs
+/// still the LOCAL ribcage: Velors's piece needs
 /// `minecraft:nether_fossils/fossil_1..14` templates,
 /// which are not in the embedded template blobs (only
 /// overworld `fossil/skull_*`/`spine_*` are), so no
-/// Horizon/vanilla shape claim -- only the attempt
+/// Velors/vanilla shape claim -- only the attempt
 /// model is sourced now. Stamp re-check (wave-5
 /// defence): a rib cell stamps only over terrain air
 /// with no overlay cell, so the fossil cannot eat
@@ -4507,7 +4507,7 @@ fn stamp_nether_fossil_attempt(
 /// the JSON's (x, y, z); BDS's internal draw order
 /// is not on disk and is not claimed. The bodies are
 /// engine-internal (`_weeping_vines_cluster_feature`
-/// etc.), so shapes stay the existing Horizon
+/// etc.), so shapes stay the existing Velors
 /// `block_column` stamps (weeping/twisting live48
 /// presets, pillar layer 3..=9 cap 9) and
 /// only the attempt model is sourced. Origin
@@ -4519,7 +4519,7 @@ fn stamp_nether_fossil_attempt(
 /// ceiling/floor as the old caller did -- a
 /// scan-from-any-y engine body would accept more
 /// origins, BDS diff owed. The pillar column is
-/// air-only (Horizon allowed-placement matching air,
+/// air-only (Velors allowed-placement matching air,
 /// plus a terrain-air clip): it stops below the
 /// first overhang/ceiling cell and never stamps
 /// through terrain, and stops at the first occupied
@@ -4643,9 +4643,9 @@ fn stamp_nether_vine_pillar_attempts(
                 }
             }
             _ => {
-                // Basalt pillar: Horizon
+                // Basalt pillar: Velors
                 // `block_column` (up), old height
-                // 3..=9 kept, air-only: Horizon's
+                // 3..=9 kept, air-only: Velors's
                 // obstruction scan truncates below
                 // the first non-air cell and the clip
                 // re-checks terrain air per cell, so
@@ -4715,7 +4715,7 @@ fn stamp_nether_vine_pillar_attempts(
 /// stamp snaps to floor + 1 (the projected origin
 /// contract: replaceable cell above support).
 ///
-/// Shape is Horizon's `minecraft:stepped_column_
+/// Shape is Velors's `minecraft:stepped_column_
 /// cluster` via `live48::projected` (integrator lane,
 /// 2026-12-16): the local `block_column` single
 /// column (layer 2..=7 cap 7) that stood in for it
@@ -4743,7 +4743,7 @@ fn stamp_nether_vine_pillar_attempts(
 /// pillar gates above): the attempt entry's read
 /// borrows the overlay registry name -- earlier
 /// basalt as basalt (continue-through), a lava
-/// floor as lava so Horizon's `cannot_place_on`
+/// floor as lava so Velors's `cannot_place_on`
 /// refuses before sampling, an unknown runtime id
 /// as `None` (air support, fail-closed) -- else
 /// the terrain name; no stone flattening and no
@@ -4757,7 +4757,7 @@ fn stamp_nether_vine_pillar_attempts(
 /// cluster column spilling onto a neighbour floor
 /// that is overlay lava / flowing lava / an unknown
 /// runtime id (or terrain lava / air) founds in
-/// Horizon's virtual walk inside that floor cell,
+/// Velors's virtual walk inside that floor cell,
 /// which occupancy then skips -- without this
 /// re-check the cells above it would stamp floating
 /// over lava/unknown. A cell stamps only on a cell
@@ -4910,7 +4910,7 @@ fn stamp_nether_basalt_column_attempts(
                     std::sync::Once::new();
                 LOGGED.call_once(|| {
                     eprintln!(
-                        "bedrock-horizon: projected basalt \
+                        "velors: projected basalt \
                          columns decode/place failed \
                          (origin=({x}, {}, {z})): {err}; \
                          stamping nothing (further \
@@ -4964,7 +4964,7 @@ fn nether_decorate(overlay: &mut Overlay, bounds: Bounds,
     if cols.iter().any(|c| c.2 == BIOME_BASALT_DELTAS) {
         // `delta_feature`: 50 iterations, y uniform
         // [0, 124], basalt_deltas. No origin pre-check:
-        // Horizon's cavity check is per walked cell, a
+        // Velors's cavity check is per walked cell, a
         // failing origin does not fail the walk. Attempts
         // draw from a dedicated per-feature stream seeded
         // by world seed + chunk (placed-feature shape), not
@@ -5009,14 +5009,14 @@ fn nether_decorate(overlay: &mut Overlay, bounds: Bounds,
         // is consumed and the origin snaps to the
         // column cavern floor + 1 (module header:
         // random-y would extinguish fungi through
-        // Horizon's valid-base check; the BDS body's
+        // Velors's valid-base check; the BDS body's
         // surface scan is the stated assumption).
         // Pre-check is the exact valid-base read
-        // Horizon would make (terrain nylium at the
+        // Velors would make (terrain nylium at the
         // floor, no overlay cell there -- overlay
         // reads stone to the body), so a rejecting
         // origin draws no legacy seed; no headroom
-        // gate, Horizon's depth check and replaceable
+        // gate, Velors's depth check and replaceable
         // scan decide the rest.
         for _ in 0..8 {
             let lx = rng.randint(0, 15);
@@ -5098,7 +5098,7 @@ fn nether_decorate(overlay: &mut Overlay, bounds: Bounds,
     // feature`: 20, y [33, 120], scatter 24). Feature
     // bodies are single_block, may_replace air,
     // placement rules on; survivability enforced by
-    // BDS only for sprouts, by Horizon simple_block
+    // BDS only for sprouts, by Velors simple_block
     // for all here (stated divergence, header).
     // Chunk-level biome guards confine the decor-
     // stream shift to soul/forest chunks (replace-
@@ -5170,14 +5170,14 @@ fn nether_decor_pre_delta(overlay: &mut Overlay, bounds: Bounds,
     // Ores: quartz + gold veins (vanilla counts/sizes: quartz 16
     // veins of up to 14, gold 10 of up to 10; the old size 7/6 gave
     // quartz 22.8/chunk vs BDS 115.8), ancient debris (buried).
-    // Vein geometry is Horizon's `minecraft:ore`
+    // Vein geometry is Velors's `minecraft:ore`
     // (`OreFeature::place` sphere chain via
     // `features::ore_blob_cells`); the homemade
     // random-box scatter is deleted. Attempt counts,
     // sizes, y ranges and the netherrack / debris
     // air-touch filters are unchanged, so no vein can
     // land where the old scatter could not stamp ore --
-    // Horizon cells are distinct blob cells instead of
+    // Velors cells are distinct blob cells instead of
     // box rolls that could repeat a cell.
     for (ore, veins, size, y_lo, y_hi) in [
         ("minecraft:quartz_ore", 16, 14, 10, 117),
@@ -5227,7 +5227,7 @@ fn nether_decor_pre_delta(overlay: &mut Overlay, bounds: Bounds,
     // places soul_sand, may_replace netherrack only).
     // This feature had NO implementation here before
     // this lane (soul sand existed only as the surface
-    // depth rule); the vein shape is Horizon's
+    // depth rule); the vein shape is Velors's
     // `minecraft:ore` blob (`features::ore_blob_cells`,
     // size = the BDS count), the same entry the quartz/
     // gold/debris loop above uses. Boundary choices,
@@ -5279,9 +5279,9 @@ fn nether_decor_pre_delta(overlay: &mut Overlay, bounds: Bounds,
             }
         }
     }
-    // Horizon replace-blobs (live48 borrowing stamps):
+    // Velors replace-blobs (live48 borrowing stamps):
     // basalt/blackstone shells replacing netherrack in
-    // basalt deltas, Horizon's
+    // basalt deltas, Velors's
     // `ReplaceBlobsFeature::place` via
     // `nether_replace_blob_stamps_borrowing`. The local
     // subsurface band that painted delta interiors is
@@ -5371,9 +5371,9 @@ fn nether_decor_pre_delta(overlay: &mut Overlay, bounds: Bounds,
     // in-chunk origin column are the old local loop's, unchanged
     // (30% none / 59.5% one / 10.5% two; BDS 6.4 cells/chunk was
     // calibrated against the old ~8-cell patch, so density moves
-    // up with the bigger Horizon cluster -- census re-pin owed,
+    // up with the bigger Velors cluster -- census re-pin owed,
     // gate NOT weakened to hide it, module header lane 3). The
-    // cluster shape is Horizon's `random_neighbor_spread` via
+    // cluster shape is Velors's `random_neighbor_spread` via
     // `stamp_nether_glowstone_cluster`; the homemade 3x3 patch
     // loop is deleted. Seed origin is ceiling-2, the highest
     // cell passing vanilla's empty-above guard (ceiling-1 is
@@ -5462,7 +5462,7 @@ fn nether_decor_pre_delta(overlay: &mut Overlay, bounds: Bounds,
                     for (dx, dz) in [(0, 0), (1, 0), (0, 1),
                                      (-1, 0), (0, -1)] {
                         if rng.random() < 0.6 {
-                            // Horizon simple_block: a
+                            // Velors simple_block: a
                             // patch cell whose neighbour
                             // column floor is lower no
                             // longer floats -- survival
@@ -5535,8 +5535,8 @@ fn nether_pre_delta_overlay(cx: i32, cz: i32, seed: i64)
     blocks
 }
 
-/// Chorus plant: Horizon's `ChorusPlantFeature` live
-/// through `features::horizon_chorus_cells_in` (End
+/// Chorus plant: Velors's `ChorusPlantFeature` live
+/// through `features::velors_chorus_cells_in` (End
 /// bounds 0..=255, the Bedrock build range; terrain
 /// itself is y 0..127). The local minimal synthetic
 /// registry (air/cave/void/end stone + 64 connection
@@ -5582,7 +5582,7 @@ fn chorus_tree(overlay: &mut Overlay, bounds: Bounds, gen: &Gen,
         }
     };
     let mut legacy = nether_legacy(rng);
-    let outcome = crate::features::horizon_chorus_cells_in(
+    let outcome = crate::features::velors_chorus_cells_in(
         (x, y, z), &mut legacy, &read, 0, 255);
     match outcome {
         Ok(outcome) => {
@@ -5613,7 +5613,7 @@ fn chorus_tree(overlay: &mut Overlay, bounds: Bounds, gen: &Gen,
                 std::sync::Once::new();
             LOGGED.call_once(|| {
                 eprintln!(
-                    "bedrock-horizon: chorus decode failed \
+                    "velors: chorus decode failed \
                      (origin=({x}, {y}, {z})): {err}; \
                      stamping nothing (further chorus \
                      decode errors suppressed this \
@@ -5625,7 +5625,7 @@ fn chorus_tree(overlay: &mut Overlay, bounds: Bounds, gen: &Gen,
 
 fn end_decorate(overlay: &mut Overlay, bounds: Bounds,
                 cx: i32, cz: i32, gen: &Gen) {
-    // Production path: the real Horizon End diagnostic,
+    // Production path: the real Velors End diagnostic,
     // quart x/z at quart Y 16, exactly as before. The
     // sampler seam below exists only so a test can
     // inject a diagnostic error -- the real diagnostic
@@ -5666,7 +5666,7 @@ fn end_decorate_with_sampler<S>(
     let cols = end_columns(gen, cx, cz);
     // Vanilla chorus placed feature: 16 attempts per chunk in
     // end highlands. The whole diagnostic is the real
-    // per-attempt column classification from Horizon's End
+    // per-attempt column classification from Velors's End
     // diagnostic (quart x/z, quart Y 16; never inferred from
     // Bedrock id 9), and live48's diagnostic gate owns the
     // highlands / finite-erosion / radius / column-top rule
@@ -5674,7 +5674,7 @@ fn end_decorate_with_sampler<S>(
     // produced the variant is not discarded. A diagnostic
     // error fails closed for that attempt.
     // Support is end stone at the column top by
-    // construction; `chorus_tree`'s Horizon feature also
+    // construction; `chorus_tree`'s Velors feature also
     // requires `supports_chorus_plant` below the root.
     for _i in 0..16 {
         let (lx, lz) = (rng.randint(0, 15), rng.randint(0, 15));
@@ -5908,7 +5908,7 @@ pub fn build_nether_ruined_portal(overlay: &mut Overlay, bounds: Bounds,
     let rot = rng.randint(0, 3);
     let mirror = rng.random() < 0.5;
     // Nether ruined portals use the blackstone-replace variant
-    // with mossiness decay (Horizon ruined_portal.rs setups).
+    // with mossiness decay (Velors ruined_portal.rs setups).
     place_template(
         overlay, bounds, &name, ox, y, oz,
         PlaceOpts { rot, mirror, skip_air: true, ..Default::default() }
@@ -6032,15 +6032,15 @@ pub fn build_end_city(overlay: &mut Overlay, bounds: Bounds,
 /// `END_EXIT_PORTAL_Y + 5` for the egg and a 3x3 portal fill:
 /// both are wrong now -- use `END_DRAGON_EGG_Y` (+4, atop the
 /// 4-high pillar) and the full 20-cell podium disc.
-/// Dragon-egg cell on the exit podium: vanilla/Horizon
+/// Dragon-egg cell on the exit podium: vanilla/Velors
 /// end_podium.rs pillar is portal_y..portal_y+3 (torches at +2,
 /// second-to-top), egg directly atop it at portal_y+4.
 pub const END_DRAGON_EGG_Y: i32 = END_EXIT_PORTAL_Y + 4;
 
 /// Exit-podium cells + wall torches, computed live by
-/// Horizon's `EndPodiumFeature::place` through the live48
+/// Velors's `EndPodiumFeature::place` through the live48
 /// wrapper (drop-in signatures/final overlay identical to
-/// the deleted local shape; write order is Horizon's).
+/// the deleted local shape; write order is Velors's).
 /// Destroy-with-drops on activation is NOT honoured by
 /// these drop-ins -- the fight path below
 /// (`end_fight_podium_stamp`) is the destroy-loot entry
@@ -6051,7 +6051,7 @@ pub use crate::live48::end_podium::{
     end_exit_podium_cells, end_exit_podium_torches,
 };
 
-/// One End-fight podium stamp: Horizon's placement cells
+/// One End-fight podium stamp: Velors's placement cells
 /// (torches included, apply in order) plus the foreign
 /// blocks activation destroys with drops. `destroyed_loot`
 /// is `EndPodiumPlacement::destroyed_loot_cells()` owned:
@@ -6061,23 +6061,23 @@ pub use crate::live48::end_podium::{
 /// end_portal/bedrock item to drop.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EndFightPodiumStamp {
-    /// Shape-allowlisted placement cells in Horizon's
+    /// Shape-allowlisted placement cells in Velors's
     /// write order (wave-5 guards, not weakened: a
     /// vendored change emitting a far/unknown cell drops
     /// that cell here instead of stamping it).
     pub cells: Vec<PodiumCell>,
     /// (pos, pre-stamp block name) destroyed with drops,
-    /// in Horizon's destroy order. Only cells a surviving
+    /// in Velors's destroy order. Only cells a surviving
     /// stamp cell actually overwrites are listed: if the
     /// shape guard ever clips the overwriting cell, its
     /// loot is clipped too -- no drop for a block that
-    /// was not destroyed. Empty when inactive (Horizon
+    /// was not destroyed. Empty when inactive (Velors
     /// destroys nothing then, exactly as vanilla).
     pub destroyed_loot: Vec<((i32, i32, i32), String)>,
 }
 
 /// End-fight podium placement with vanilla skip /
-/// destroy-with-drops semantics, live from Horizon via
+/// destroy-with-drops semantics, live from Velors via
 /// `live48::end_podium::end_podium_placement` at the
 /// origin disc. `existing(x, y, z)` names the block
 /// currently at a cell (live world:
@@ -6117,7 +6117,7 @@ where
 }
 
 /// End-gateway cells around `pos`, computed live by
-/// Horizon's `EndGatewayFeature::place` through the live48
+/// Velors's `EndGatewayFeature::place` through the live48
 /// wrapper (drop-in signature/cell set identical to the
 /// deleted local shape; no configured exit -- ring
 /// gateways carry none, module header remainder (a)).
@@ -6375,7 +6375,7 @@ pub fn end_gateway_exit(gen: &Gen, gx: i32, gz: i32)
 /// callers. `dim_put` hashes any name it is given, so
 /// a vendored change emitting a far-away or unknown
 /// cell would stamp a garbage-hash block; these guards
-/// clip every stamp to the shape Horizon documents
+/// clip every stamp to the shape Velors documents
 /// (podium 7x5x7 box around the origin disc, torches
 /// on the column ring, gateway 3x5x3 box, spike name
 /// set inside the End build range). They change
@@ -6454,7 +6454,7 @@ pub fn build_end_main_island_for_fight(
     debug_assert_eq!((ox, oz), (0, 0),
                      "end main island is origin-fixed");
     let bounds: Bounds = (-130, -130, 140, 130);
-    // Horizon end_podium placement (bedrock ring +
+    // Velors end_podium placement (bedrock ring +
     // end-stone skirt + portal disc + column torches),
     // active only between fights, through the fight
     // path's destroy-loot entry point: same-kind cells
@@ -6511,7 +6511,7 @@ pub fn build_end_main_island_for_fight(
         dim_put(overlay, bounds, 0, END_DRAGON_EGG_Y, 0,
                 "minecraft:dragon_egg");
     }
-    // Obsidian pillars: Horizon's seed-shuffled spike
+    // Obsidian pillars: Velors's seed-shuffled spike
     // layout + place_spike stamp via live48::end_spike
     // (layout is the direct `spikes_for_seed` call; the
     // stamp mirrors vendored place_spike because its
@@ -6525,7 +6525,7 @@ pub fn build_end_main_island_for_fight(
             dim_put(overlay, bounds, x, y, z, name);
         }
     }
-    // Spawn platform stamp: Horizon end_platform geometry via
+    // Spawn platform stamp: Velors end_platform geometry via
     // end_spawn_platform_cells (single owner, see there).
     for ((x, y, z), name) in end_spawn_platform_cells() {
         dim_put(overlay, bounds, x, y, z, name);
@@ -6534,7 +6534,7 @@ pub fn build_end_main_island_for_fight(
     // kills (one per kill, max 20, seed-shuffled order) -- the
     // old builder stamped all 20 before the first fight.
     for pos in fight.spawned_gateway_positions(seed) {
-        // Horizon end_gateway 3x5x3 shape via the
+        // Velors end_gateway 3x5x3 shape via the
         // live48 placement entry. Wave-5/integrator: a
         // stamp that is not the full fail-closed
         // placement at this centre is skipped whole --
@@ -6872,7 +6872,7 @@ pub fn dim_chunk_overlay(dim: i32, cx: i32, cz: i32,
     // Delta contents-vs-rim merge priority: neighbouring
     // delta passes do not classify each other's cells, so
     // one chunk's magma rim can land on another's lava
-    // contents cell. Horizon's cavity rule treats contents
+    // contents cell. Velors's cavity rule treats contents
     // as blocked (never written over), so at merge source
     // lava beats a magma rim regardless of chunk order;
     // every other cell keeps later-chunk-wins.
@@ -6896,7 +6896,7 @@ pub fn dim_chunk_overlay(dim: i32, cx: i32, cz: i32,
             }
         }
     }
-    // Horizon chunk shaper (chunk_shape lane): a dimension
+    // Velors chunk shaper (chunk_shape lane): a dimension
     // structure start the level's shaper refuses
     // (`keeps_piece` on its full stamped-cell bounds)
     // stamps in no chunk. Vanilla's hook returns None:
@@ -6906,7 +6906,7 @@ pub fn dim_chunk_overlay(dim: i32, cx: i32, cz: i32,
     // Nether/end-only entry: chunk_shaper, its single owner,
     // refuses overworld/unknown ids instead of folding them
     // onto the End's shaper.
-    let shaper = horizon_world::worldgen::chunk_shaper::
+    let shaper = velors_world::worldgen::chunk_shaper::
         bedrock_nether_end_chunk_shaper_for(dim, seed);
     for &(name, radius) in dim_structures(dim) {
         let spacing = match name {
@@ -6942,7 +6942,7 @@ pub fn dim_chunk_overlay(dim: i32, cx: i32, cz: i32,
                         },
                     );
                 if shaper.as_deref().is_none_or(|shaper| {
-                    horizon_core::chunk_shape::
+                    velors_core::chunk_shape::
                         keeps_piece_bounds(shaper, bounds)
                 }) {
                     for (pos, block) in cells {
@@ -7050,7 +7050,7 @@ fn dimension_flat_or_void_fallback(
     // overworld's: the flat/void preset is shared, the
     // shaper selection is not. An unknown id selects
     // none, as everywhere else.
-    let shaper = horizon_world::worldgen::chunk_shaper::
+    let shaper = velors_world::worldgen::chunk_shaper::
         bedrock_chunk_shaper_for(dim, seed);
     crate::worldgen::Gen::with_options(seed, opts)
         .generate_flat_or_void_with_flat_biome(
@@ -7205,14 +7205,14 @@ pub fn generate_dimension_chunk_options(
         crate::live48::settings::END
     };
     let y_max = column.max_y();
-    // BH26: one Horizon final-density volume for the whole
+    // BH26: one Velors final-density volume for the whole
     // chunk (y 0..127, index y + (lx + lz * 16) * 128); column
     // facts and terrain names derive from this grid, the same
     // grid the point APIs read, so they cannot disagree.
     let grid = dim_density_grid(dim, cx, cz, seed);
     // End biome via the diagnostic variant, once per
     // chunk at the centre column: the full diagnostic
-    // (variant + erosion sample) is what Horizon decided;
+    // (variant + erosion sample) is what Velors decided;
     // the wire write below can only carry the Bedrock id,
     // 9 for every variant, so reducing it is the explicit
     // `bedrock_id()` call the diagnostic type requires --
@@ -7385,22 +7385,22 @@ pub fn generate_dimension_chunk_options(
         cx, cz, seed, blocks, heights, biomes,
         cave_quarts: Box::new([None; 1536]), top_y,
     };
-    // Horizon chunk shaper (chunk_shape lane): the
+    // Velors chunk shaper (chunk_shape lane): the
     // dimension's shaper lays over the finished chunk
     // through worldgen's one applier, clipped to this
     // dimension's column; vanilla's hook returns None.
-    if let Some(shaper) = horizon_world::worldgen::
+    if let Some(shaper) = velors_world::worldgen::
         chunk_shaper::bedrock_nether_end_chunk_shaper_for(dim, seed)
     {
         crate::worldgen::apply_chunk_shaper(
             &mut chunk, &*shaper,
             column.min_y(), column.height(),
-            // As in worldgen's shape_chunk: Horizon/Java
+            // As in worldgen's shape_chunk: Velors/Java
             // run ids fold through the registry's one
             // Java->Bedrock map, verbatim Bedrock-only
             // ids fall back, unknown names are skipped.
             &mut |name| {
-                registry().horizon_block_to_bedrock(name)
+                registry().velors_block_to_bedrock(name)
                     .or_else(|| registry().blocks
                         .contains_key(name)
                         .then(|| name.to_string()))
@@ -7644,7 +7644,7 @@ impl PortalFrame {
     // likewise), letting `is_valid` bless a frame
     // spanning the whole i32 range backwards.
     // Saturation keeps every out-of-range frame
-    // out of Horizon's 2..=21 / 3..=21 validity
+    // out of Velors's 2..=21 / 3..=21 validity
     // window; real frames are unchanged.
     pub fn width(&self) -> i32 {
         self.u1.saturating_sub(self.u0).saturating_add(1)
@@ -7652,8 +7652,8 @@ impl PortalFrame {
     pub fn height(&self) -> i32 {
         self.y1.saturating_sub(self.y0).saturating_add(1)
     }
-    fn from_horizon_shape(
-        shape: horizon_world::level::portal::PortalShape,
+    fn from_velors_shape(
+        shape: velors_world::level::portal::PortalShape,
     ) -> Option<Self> {
         if !shape.is_valid() {
             return None;
@@ -7688,11 +7688,11 @@ impl PortalFrame {
             }
         })
     }
-    /// The same rectangle as Horizon's `PortalShape` (BH-laneK
+    /// The same rectangle as Velors's `PortalShape` (BH-laneK
     /// direct-call adapter). Bedrock adaptation: our axis char +
-    /// plane + u/y bounds become Horizon's x-axis flag, right
+    /// plane + u/y bounds become Velors's x-axis flag, right
     /// direction and bottom-left corner; `portal_blocks` is the
-    /// caller's count of filled interior cells. Horizon's own
+    /// caller's count of filled interior cells. Velors's own
     /// invariant (vendored `level::portal::find_portal_shape`):
     /// x-axis portals have `right = West` and `bottom_left` at
     /// the MAX-x end (width extends west from there), z-axis
@@ -7700,20 +7700,20 @@ impl PortalFrame {
     /// BH fix lane GEN corrected this adapter from East/min-x,
     /// which `is_valid`/`is_complete` could not see but any
     /// future field reader would have read backwards.
-    fn horizon_shape(&self, portal_blocks: i32)
-        -> horizon_world::level::portal::PortalShape
+    fn velors_shape(&self, portal_blocks: i32)
+        -> velors_world::level::portal::PortalShape
     {
-        use horizon_core::geometry::Direction;
+        use velors_core::geometry::Direction;
         let (right, bottom_left) = if self.is_x_axis() {
             (Direction::West,
-             horizon_core::position::BlockPos::new(
+             velors_core::position::BlockPos::new(
                  self.u1, self.y0, self.plane))
         } else {
             (Direction::South,
-             horizon_core::position::BlockPos::new(
+             velors_core::position::BlockPos::new(
                  self.plane, self.y0, self.u0))
         };
-        horizon_world::level::portal::PortalShape {
+        velors_world::level::portal::PortalShape {
             x_axis: self.is_x_axis(),
             right,
             bottom_left,
@@ -7722,28 +7722,28 @@ impl PortalFrame {
             portal_blocks,
         }
     }
-    /// Horizon PortalShape.isValid: interior 2..21 x 3..21
-    /// (direct Horizon call, BH-laneK).
+    /// Velors PortalShape.isValid: interior 2..21 x 3..21
+    /// (direct Velors call, BH-laneK).
     pub fn is_valid(&self) -> bool {
-        self.horizon_shape(0).is_valid()
+        self.velors_shape(0).is_valid()
     }
-    /// Horizon `FoundRectangle` for this frame (BH-laneK adapter
+    /// Velors `FoundRectangle` for this frame (BH-laneK adapter
     /// for `level::portal_travel` relative/exit position).
-    fn horizon_rectangle(&self)
-        -> horizon_world::level::portal_travel::FoundRectangle
+    fn velors_rectangle(&self)
+        -> velors_world::level::portal_travel::FoundRectangle
     {
         // FoundRectangle's corner is the true minimum corner,
         // which for an x-axis PortalShape is NOT `bottom_left`
-        // (that sits at the max-x end, see `horizon_shape`), so
+        // (that sits at the max-x end, see `velors_shape`), so
         // derive it from the frame bounds directly.
         let min_corner = if self.is_x_axis() {
-            horizon_core::position::BlockPos::new(
+            velors_core::position::BlockPos::new(
                 self.u0, self.y0, self.plane)
         } else {
-            horizon_core::position::BlockPos::new(
+            velors_core::position::BlockPos::new(
                 self.plane, self.y0, self.u0)
         };
-        horizon_world::level::portal_travel::FoundRectangle {
+        velors_world::level::portal_travel::FoundRectangle {
             min_corner,
             axis1_size: self.width(),
             axis2_size: self.height(),
@@ -7751,7 +7751,7 @@ impl PortalFrame {
     }
 }
 
-/// Portal blocks already inside the frame (Horizon
+/// Portal blocks already inside the frame (Velors
 /// PortalShape.portal_blocks).
 pub fn portal_frame_portal_count<F>(frame: &PortalFrame, name_at: &F)
     -> i32
@@ -7782,26 +7782,26 @@ where
     count
 }
 
-/// Horizon PortalShape.isComplete: valid + every interior cell
-/// is a portal block (direct Horizon call, BH-laneK; the filled
+/// Velors PortalShape.isComplete: valid + every interior cell
+/// is a portal block (direct Velors call, BH-laneK; the filled
 /// count is read through the Bedrock name lookup).
 pub fn portal_frame_is_complete<F>(frame: &PortalFrame, name_at: &F)
     -> bool
 where
     F: Fn(i32, i32, i32) -> String,
 {
-    frame.horizon_shape(portal_frame_portal_count(frame, name_at))
+    frame.velors_shape(portal_frame_portal_count(frame, name_at))
         .is_complete()
 }
 
-/// Valid frame holding NO portal block yet (Horizon
+/// Valid frame holding NO portal block yet (Velors
 /// findEmptyPortalShape). SERVER HOOK: ignition
 /// (try_ignite_portal_at) should use this, not
 /// find_portal_frame, so fire appearing next to / inside an
 /// already-lit portal does not refill it and replay the
 /// trigger sound + plugin event; preferred axis from the
 /// igniting face (north/south face -> 'x', east/west -> 'z',
-/// up/down -> either, Horizon fire_can_be_placed_at).
+/// up/down -> either, Velors fire_can_be_placed_at).
 pub fn find_empty_portal_frame<F>(
     dim: i32, cell: (i32, i32, i32), preferred_axis: char,
     name_at: F,
@@ -7819,14 +7819,14 @@ where
     if !matches!(dim, DIM_OVERWORLD | DIM_NETHER) {
         return None;
     }
-    let shape = horizon_world::level::portal::
+    let shape = velors_world::level::portal::
         bedrock_find_empty_portal_shape(
-            horizon_core::position::BlockPos::new(cell.0, cell.1, cell.2),
+            velors_core::position::BlockPos::new(cell.0, cell.1, cell.2),
             preferred_axis != 'z',
             if dim == DIM_NETHER { 0 } else { -64 },
             |pos| name_at(pos.x, pos.y, pos.z),
         )?;
-    PortalFrame::from_horizon_shape(shape)
+    PortalFrame::from_velors_shape(shape)
 }
 
 /// Connected minecraft:portal cells containing `pos`
@@ -7869,7 +7869,7 @@ where
     out
 }
 
-/// Horizon PortalShape.getRelativePosition: where in the
+/// Velors PortalShape.getRelativePosition: where in the
 /// portal rectangle an entity of `width`x`height` at `pos`
 /// stands -- (right, up) as 0..1 fractions, forward in blocks
 /// from the portal plane centre.
@@ -7877,22 +7877,22 @@ pub fn portal_relative_position(
     frame: &PortalFrame, pos: (f64, f64, f64),
     width: f64, height: f64,
 ) -> (f64, f64, f64) {
-    // BH-laneK: direct Horizon
+    // BH-laneK: direct Velors
     // `level::portal_travel::relative_position`. Bedrock
     // adaptation: entity width/height narrow f64 -> f32 (vanilla
     // entity dimensions are floats) and the Vec3 result widens
     // back to this module's tuple surface.
-    let rel = horizon_world::level::portal_travel::relative_position(
-        frame.horizon_rectangle(),
+    let rel = velors_world::level::portal_travel::relative_position(
+        frame.velors_rectangle(),
         frame.is_x_axis(),
-        horizon_core::geometry::Vec3::new(pos.0, pos.1, pos.2),
+        velors_core::geometry::Vec3::new(pos.0, pos.1, pos.2),
         width as f32,
         height as f32,
     );
     (rel.x, rel.y, rel.z)
 }
 
-/// Horizon NetherPortalBlock.createDimensionTransition exit
+/// Velors NetherPortalBlock.createDimensionTransition exit
 /// point: bottom-centre of the entity in the exit portal at
 /// the same relative spot, plus yaw delta (0 same axis, 90
 /// when the exit portal is rotated). SERVER HOOK:
@@ -7905,15 +7905,15 @@ pub fn portal_exit_position(
     exit: &PortalFrame, entry_axis: char,
     offset: (f64, f64, f64), width: f64, height: f64,
 ) -> ((f64, f64, f64), f32) {
-    // BH-laneK: direct Horizon
+    // BH-laneK: direct Velors
     // `level::portal_travel::exit_position` (same f32 narrowing
     // adaptation as `portal_relative_position`).
     let (pos, rotation) =
-        horizon_world::level::portal_travel::exit_position(
-            exit.horizon_rectangle(),
+        velors_world::level::portal_travel::exit_position(
+            exit.velors_rectangle(),
             exit.is_x_axis(),
             normalized_portal_axis(entry_axis) == 'x',
-            horizon_core::geometry::Vec3::new(
+            velors_core::geometry::Vec3::new(
                 offset.0, offset.1, offset.2),
             width as f32,
             height as f32,
@@ -7922,7 +7922,7 @@ pub fn portal_exit_position(
 }
 
 /// Largest rectangle of `minecraft:portal` cells around `cell`
-/// in the portal plane (Horizon `portal_travel::
+/// in the portal plane (Velors `portal_travel::
 /// largest_rectangle_around`, direct call; vanilla limits
 /// 21x21). This is the destination rectangle vanilla derives
 /// from the found portal block itself, so exit position works
@@ -7950,15 +7950,15 @@ where
     // same char to 'x') and with every axis comparison
     // downstream (`portal_exit_position` yaw, fill order).
     let axis = normalized_portal_axis(axis);
-    use horizon_core::geometry::Axis;
+    use velors_core::geometry::Axis;
     let (axis1, plane) = if axis == 'x' {
         (Axis::X, cell.2)
     } else {
         (Axis::Z, cell.0)
     };
-    let rect = horizon_world::level::portal_travel::
+    let rect = velors_world::level::portal_travel::
         largest_rectangle_around(
-            horizon_core::position::BlockPos::new(
+            velors_core::position::BlockPos::new(
                 cell.0, cell.1, cell.2),
             axis1, 21, Axis::Y, 21,
             |p| name_at(p.x, p.y, p.z) == "minecraft:portal",
@@ -7986,7 +7986,7 @@ where
     })
 }
 
-/// Horizon `portal_travel::collision_free_position`
+/// Velors `portal_travel::collision_free_position`
 /// (PortalShape.findCollisionFreePosition), direct call: the
 /// exit bottom-centre nudged to the nearest spot where an
 /// entity of `width`x`height` fits. Bedrock adaptation: the
@@ -8003,12 +8003,12 @@ pub fn portal_collision_free_position<F>(
 where
     F: Fn(i32, i32, i32) -> String,
 {
-    use horizon_core::geometry::{Aabb, Vec3, VoxelShape};
-    let border = horizon_world::level::portal_travel::BorderBounds {
+    use velors_core::geometry::{Aabb, Vec3, VoxelShape};
+    let border = velors_world::level::portal_travel::BorderBounds {
         min_x: -30_000_000.0, min_z: -30_000_000.0,
         max_x: 30_000_000.0, max_z: 30_000_000.0,
     };
-    let pos = horizon_world::level::portal_travel::
+    let pos = velors_world::level::portal_travel::
         collision_free_position(
             Vec3::new(bottom_center.0, bottom_center.1,
                       bottom_center.2),
@@ -8040,7 +8040,7 @@ where
     find_portal_frame_preferred(dim, cell, 'x', name_at)
 }
 
-/// As above, trying `preferred_axis` first (Horizon
+/// As above, trying `preferred_axis` first (Velors
 /// findAnyShape axis preference from the igniting face).
 pub fn find_portal_frame_preferred<F>(
     dim: i32, cell: (i32, i32, i32), preferred_axis: char,
@@ -8056,17 +8056,17 @@ where
     if !matches!(dim, DIM_OVERWORLD | DIM_NETHER) {
         return None;
     }
-    // Horizon's copied PortalShape search is the sole frame
+    // Velors's copied PortalShape search is the sole frame
     // scanner; this Bedrock boundary only supplies canonical
     // block names and converts the resulting shape.
-    let shape = horizon_world::level::portal::
+    let shape = velors_world::level::portal::
         bedrock_find_portal_shape_preferred(
-            horizon_core::position::BlockPos::new(cell.0, cell.1, cell.2),
+            velors_core::position::BlockPos::new(cell.0, cell.1, cell.2),
             preferred_axis != 'z',
             if dim == DIM_NETHER { 0 } else { -64 },
             |pos| name_at(pos.x, pos.y, pos.z),
         )?;
-    PortalFrame::from_horizon_shape(shape)
+    PortalFrame::from_velors_shape(shape)
 }
 
 /// Python `portal_block_runtime`: portal block with axis state.
@@ -8093,10 +8093,10 @@ pub fn portal_block_runtime(axis: char) -> i32 {
 /// `fill_portal_frame` minus the world mutation).
 pub fn fill_portal_frame(frame: &PortalFrame) -> Vec<(i32, i32, i32)> {
     // Generate directly in the sorted (u, y) order the
-    // old Horizon-cells + sort produced, pre-sized:
+    // old Velors-cells + sort produced, pre-sized:
     // no intermediate Vec and no O(n log n) sort for a
     // rectangle whose order is known. Invalid frames
-    // fill nothing, exactly as Horizon's `cells` did.
+    // fill nothing, exactly as Velors's `cells` did.
     if !frame.is_valid() {
         return Vec::new();
     }
@@ -8135,14 +8135,14 @@ where
     let axis = normalized_portal_axis(axis);
     let runtime = portal_block_runtime(axis);
     let obsidian = dim_rt("minecraft:obsidian");
-    // Geometry/write order owned by Horizon
+    // Geometry/write order owned by Velors
     // `level::portal_travel::bedrock_portal_placements`
     // (PortalForcer frame/interior + Bedrock platform);
     // this adapter only maps blocks to names/runtimes.
-    use horizon_world::level::portal_travel::BedrockPortalBlock;
+    use velors_world::level::portal_travel::BedrockPortalBlock;
     let (arrival, stamp) =
-        horizon_world::level::portal_travel::bedrock_portal_placements(
-            horizon_core::position::BlockPos::new(x, y, z),
+        velors_world::level::portal_travel::bedrock_portal_placements(
+            velors_core::position::BlockPos::new(x, y, z),
             axis == 'x',
             |pos| {
                 let existing = name_at(pos.x, pos.y, pos.z);
@@ -8193,7 +8193,7 @@ pub fn find_destination_portal<F>(
 where
     F: Fn(i32, i32, i32) -> String,
 {
-    // Direct Horizon `portal_travel::closest_portal`
+    // Direct Velors `portal_travel::closest_portal`
     // (PortalForcer.findClosestPortalPosition: square gate,
     // nearest by full 3D distance, ties to the lowest).
     // Bedrock adaptation: called with to_nether=false in BOTH
@@ -8201,7 +8201,7 @@ where
     // into the nether is leakage (072-wiki W104). Sections
     // span the destination's Bedrock build range; no world
     // border, so bounds are effectively open. Candidates are
-    // filtered to live portal blocks first (Horizon's POI set
+    // filtered to live portal blocks first (Velors's POI set
     // only ever holds portal blocks).
     // SERVER HOOK: travel_nether_portal passes the destination
     // dimension's edited portal-block positions as `candidates`
@@ -8222,7 +8222,7 @@ where
     // reject them on integer compares alone and probe
     // only survivors. i64 diffs: a stale candidate at an
     // i32 extreme must not overflow the subtraction.
-    let portals: Vec<horizon_core::position::BlockPos> = candidates
+    let portals: Vec<velors_core::position::BlockPos> = candidates
         .iter()
         .filter(|&&(x, y, z)| {
             (i64::from(x) - i64::from(target.0)).abs() <= 128
@@ -8231,16 +8231,16 @@ where
                 && name_at(x, y, z) == "minecraft:portal"
         })
         .map(|&(x, y, z)| {
-            horizon_core::position::BlockPos::new(x, y, z)
+            velors_core::position::BlockPos::new(x, y, z)
         })
         .collect();
-    let border = horizon_world::level::portal_travel::BorderBounds {
+    let border = velors_world::level::portal_travel::BorderBounds {
         min_x: -30_000_000.0, min_z: -30_000_000.0,
         max_x: 30_000_000.0, max_z: 30_000_000.0,
     };
-    let best = horizon_world::level::portal_travel::closest_portal(
+    let best = velors_world::level::portal_travel::closest_portal(
         &portals,
-        horizon_core::position::BlockPos::new(
+        velors_core::position::BlockPos::new(
             target.0, target.1, target.2),
         false, &border, min_y >> 4, max_y >> 4,
     )?;
@@ -8296,7 +8296,7 @@ pub fn safe_portal_y(dim: i32, x: i32, z: i32, seed: i64) -> i32 {
 
 /// 8:1 coordinate scaling between overworld and nether (portal
 /// destination target before search/creation), via the
-/// DimensionFacts coordinate scales (Horizon: ratio =
+/// DimensionFacts coordinate scales (Velors: ratio =
 /// from.coordinate_scale / to.coordinate_scale). The End has
 /// no nether-portal scaling: returns the input unchanged
 /// (previously any non-nether dim, incl. the End, mapped into
@@ -8311,10 +8311,10 @@ pub fn portal_target(dim: i32, x: f64, y: f64, z: f64)
         DIM_OVERWORLD => DIM_NETHER,
         _ => return (dim, (x, y, z)),
     };
-    // BH-laneK: Horizon's DimensionType.getTeleportationScale.
-    let ratio = horizon_world::dimension_type::DimensionFacts::teleportation_scale(
-        horizon_dimension_facts(dim),
-        horizon_dimension_facts(dest));
+    // BH-laneK: Velors's DimensionType.getTeleportationScale.
+    let ratio = velors_world::dimension_type::DimensionFacts::teleportation_scale(
+        velors_dimension_facts(dim),
+        velors_dimension_facts(dest));
     let f = dimension_facts(dest);
     let y = y.clamp(f.min_y as f64,
                     (f.min_y + f.logical_height - 1) as f64);
@@ -8399,7 +8399,7 @@ mod tests {
     #[test]
     fn end_columns_thick_main_island() {
         let gen = Gen::new(WORLD_SEED);
-        // BH26: main island from the Horizon density graph
+        // BH26: main island from the Velors density graph
         // (radial term + end base noise + slideEnd), so the top
         // is a range around the podium Y, not the old lens's
         // exact 63. Thickness stays lens-like, not a thin shell.
@@ -8424,8 +8424,8 @@ mod tests {
     }
 
     #[test]
-    fn bh26_horizon_density_live() {
-        // The Horizon graph is the production path: density is
+    fn bh26_velors_density_live() {
+        // The Velors graph is the production path: density is
         // seed-sensitive, solid at the nether floor/roof slide
         // limits, void in the End ring, and the chunk grid
         // agrees with the point API.
@@ -8528,7 +8528,7 @@ mod tests {
         // wire id 9, and erosion is never sampled there
         // (None / 0 samples, never a fabricated 0.0); far
         // outside, a real outer variant, still 9, with the
-        // exact erosion sample Horizon consumed preserved.
+        // exact erosion sample Velors consumed preserved.
         let centre = end_biome_diagnostic(WORLD_SEED, 0, 0).unwrap();
         assert_eq!(centre.biome,
                    crate::biome_params::EndBiome::Center);
@@ -8736,15 +8736,15 @@ mod tests {
         // End to end: the column entry point is the helper
         // over the quart-origin temperature/vegetation
         // sample -- no second search hides in the caller.
-        use horizon_core::density::DensitySampler as _;
+        use velors_core::density::DensitySampler as _;
         let gen = Gen::new(WORLD_SEED);
-        let engine = horizon_dim_density(gen.seed);
+        let engine = velors_dim_density(gen.seed);
         for (x, z) in [(0i32, 0i32), (100, 50), (-300, 200),
                        (1000, -1000), (-1, -1), (-5, 3)] {
             let pos = [x.div_euclid(4) * 4, 0,
                        z.div_euclid(4) * 4];
             let mut ctx =
-                horizon_core::density::SamplerContext::default();
+                velors_core::density::SamplerContext::default();
             let temp = engine.temperature
                 .sample_value(&mut ctx, pos)
                 .expect("nether temperature samples") as f64;
@@ -9071,16 +9071,16 @@ mod tests {
         assert!((33..=110).contains(&y));
     }
     #[test]
-    fn horizon_decoration_shapes() {
+    fn velors_decoration_shapes() {
         let gen = Gen::new(WORLD_SEED);
-        // Huge fungus (Horizon algorithm): find a crimson
+        // Huge fungus (Velors algorithm): find a crimson
         // nylium floor with a clear stamp volume, stamp with
         // a fixed rng, and check stem + wart hat exist,
         // nothing is stamped inside solid terrain, and the
         // stamp is deterministic. The clear volume is
         // load-bearing: full4's first-found spot (headroom
         // >= 20 at the origin column only) stamped stem >= 4
-        // but hat 0 -- Horizon's hat only writes replaceable
+        // but hat 0 -- Velors's hat only writes replaceable
         // cells, so a wall/overhang in the hat ring (or a
         // doubled height reaching the ceiling mass)
         // legitimately truncates the whole hat in vanilla
@@ -9093,10 +9093,10 @@ mod tests {
         // layers when hat_height > 8, and huge adds 1, so
         // radius <= 4 and the 9x9 covers every hat cell.
         // floor <= 99 keeps origin (= floor + 1) + max
-        // height 26 + 1 <= 127 < 384, so Horizon's unplanted
+        // height 26 + 1 <= 127 < 384, so Velors's unplanted
         // generation-depth check cannot reject the stamp.
         // The live depth is 384, not the caller's 0..=127
-        // bounds: HorizonVegWorld::generation() ignores
+        // bounds: VelorsVegWorld::generation() ignores
         // those and returns bedrock_carver_context()
         // (HEIGHT = 384; src/features.rs, src/live48/cave.rs),
         // so floor <= 99 is sufficient and conservative, not
@@ -9177,7 +9177,7 @@ mod tests {
                        "fungus stamped into solid at \
                         ({px}, {py}, {pz})");
             // Stem/hat/decor sit at dy 0..=height (<= 26);
-            // Horizon's weeping vines legitimately hang
+            // Velors's weeping vines legitimately hang
             // below their hat cell (goal 1..=5, 1/7 doubled
             // to <= 10, first cell hat-1), so a vine may
             // cross below origin y -- down to y-11 at most.
@@ -9223,7 +9223,7 @@ mod tests {
             }
         }
         // Hat-vine age preserved on ALL stamped cells:
-        // Horizon writes body cells as the plant form
+        // Velors writes body cells as the plant form
         // (no age property -> Bedrock age 0) and the
         // tip as `weeping_vines` age 23..=25. Every
         // vine cell in a seed sweep must carry exactly
@@ -9284,11 +9284,11 @@ mod tests {
         assert!(shroomlights > 0,
                 "fungus sweep produced no shroomlight; \
                  decor_state pin would be vacuous");
-        // Chorus (Horizon recursive grow): stamp on a high
+        // Chorus (Velors recursive grow): stamp on a high
         // outer-island top; plant + at least one flower, all
         // cells in air, within 8 blocks of the root. The
-        // root's 4 horizontal neighbours must not rise above
-        // it (top' <= top): Horizon's grow checks
+        // root's 4 velorstal neighbours must not rise above
+        // it (top' <= top): Velors's grow checks
         // neighbours_empty at EVERY root step 1..=height
         // and returns early with no flower if any is
         // non-empty (island-edge slope), a normal vanilla
@@ -9395,7 +9395,7 @@ mod tests {
             assert!(end_density(&gen, x, 59, z) < 0.0,
                     "void ring density at ({x}, 59, {z})");
         }
-        // BH26: biome shares come from the Horizon legacy
+        // BH26: biome shares come from the Velors legacy
         // climate, not the old bias-tuned FBM. Wastes (the
         // central parameter point) stays a major biome and no
         // biome swallows the sample.
@@ -9413,7 +9413,7 @@ mod tests {
     }
 
     /// Nether audit lane: ore veins and decor columns run
-    /// Horizon's `ore` / `block_column` features (the
+    /// Velors's `ore` / `block_column` features (the
     /// homemade box scatter and column loops are deleted).
     /// Pins the stamp contract, not a vanilla count: a
     /// twisting preset column is contiguous from its
@@ -9422,7 +9422,7 @@ mod tests {
     /// quartz veins land in
     /// decor overlays near the origin.
     #[test]
-    fn bh_nether_horizon_ore_and_columns() {
+    fn bh_nether_velors_ore_and_columns() {
         let gen = Gen::new(WORLD_SEED);
         // Find an open cavern column with headroom.
         let mut site = None;
@@ -9501,7 +9501,7 @@ mod tests {
                 "minecraft:air",
                 "basalt cell dy {dy} not terrain air");
         }
-        // Quartz veins (Horizon ore blobs) reach decor
+        // Quartz veins (Velors ore blobs) reach decor
         // overlays; search a small chunk neighbourhood.
         let quartz = dim_rt("minecraft:quartz_ore");
         let mut found = 0usize;
@@ -9516,7 +9516,7 @@ mod tests {
         assert!(found > 0, "quartz ore in nether decor");
     }
 
-    /// Nether lane 3: ceiling glowstone runs Horizon's
+    /// Nether lane 3: ceiling glowstone runs Velors's
     /// `random_neighbor_spread` (the local 3x3 patch
     /// loop is deleted). Pins the stamp contract, not
     /// a vanilla count: a seed at ceiling-1 is capped
@@ -9527,7 +9527,7 @@ mod tests {
     /// air, and glowstone reaches production decor
     /// overlays near the origin.
     #[test]
-    fn bh_nether_horizon_glowstone_ceiling_cluster() {
+    fn bh_nether_velors_glowstone_ceiling_cluster() {
         let gen = Gen::new(WORLD_SEED);
         // Find a column whose ceiling underside is
         // real: solid ceiling cell, air below it.
@@ -9760,7 +9760,7 @@ mod tests {
                       "{:.1}%", 100.0 * *n as f64 / cols)))
                       .collect::<Vec<_>>());
         // BH26 bounds are generic vanilla-shape checks for the
-        // Horizon density terrain, not the old BDS-origin fit:
+        // Velors density terrain, not the old BDS-origin fit:
         // Bedrock's generator is not Java's density stack, so
         // the origin lava-ocean census no longer pins these.
         assert!(blocks as f64 / chunks as f64 > 15_000.0);
@@ -10012,7 +10012,7 @@ mod tests {
 
     #[test]
     fn bh_lanek_dimension_facts_full_table() {
-        // Full old table, now sourced from Horizon's vanilla
+        // Full old table, now sourced from Velors's vanilla
         // dimension types + documented Bedrock overrides.
         let ow = dimension_facts(DIM_OVERWORLD);
         assert_eq!((ow.dim, ow.name, ow.min_y, ow.max_y,
@@ -10066,7 +10066,7 @@ mod tests {
 
     #[test]
     fn bh_lane9_dimension_facts_and_portals() {
-        // DimensionFacts (Horizon dimension_type, Bedrock heights).
+        // DimensionFacts (Velors dimension_type, Bedrock heights).
         assert_eq!(dimension_y_range(DIM_OVERWORLD), (-64, 319));
         assert_eq!(dimension_y_range(DIM_NETHER), (0, 127));
         assert_eq!(dimension_y_range(DIM_END), (0, 255));
@@ -10174,8 +10174,8 @@ mod tests {
     }
 
     #[test]
-    fn bh_perfile_horizon_dimension_portal_rows() {
-        // Full Horizon dimension-type facts now exposed.
+    fn bh_perfile_velors_dimension_portal_rows() {
+        // Full Velors dimension-type facts now exposed.
         let ow = dimension_facts(DIM_OVERWORLD);
         assert_eq!((ow.skybox, ow.cardinal_light),
                    ("overworld", "default"));
@@ -10192,7 +10192,7 @@ mod tests {
         let e = dimension_facts(DIM_END);
         assert_eq!(e.skybox, "end");
         assert_eq!(e.cloud_color_alpha, 0.0);
-        // Bed rule / moon / timeline direct Horizon calls.
+        // Bed rule / moon / timeline direct Velors calls.
         assert!(bed_can_sleep(DIM_OVERWORLD, true));
         assert!(!bed_can_sleep(DIM_OVERWORLD, false));
         assert!(!bed_can_sleep(DIM_NETHER, true));
@@ -10205,7 +10205,7 @@ mod tests {
         assert_eq!(moon_brightness(DIM_OVERWORLD, 96_000), 0.0);
         assert!(has_timeline(DIM_OVERWORLD, "minecraft:day"));
         assert!(!has_timeline(DIM_NETHER, "minecraft:day"));
-        // Gateway shape: Horizon 3x5x3 cell-for-cell.
+        // Gateway shape: Velors 3x5x3 cell-for-cell.
         let gw = end_gateway_cells((96, END_GATEWAY_Y, 0));
         assert_eq!(gw.len(), 45);
         assert_eq!(gw.iter().filter(|(_, n)|
@@ -10257,7 +10257,7 @@ mod tests {
                    Some("minecraft:end_gateway"));
         assert_eq!(name_of((3, oy, 0)).as_deref(),
                    Some("minecraft:bedrock"));
-        // Destination search via Horizon closest_portal: 128
+        // Destination search via Velors closest_portal: 128
         // gate in the nether too (Bedrock), tie to lowest.
         let mut w: HashMap<(i32, i32, i32), String> = HashMap::new();
         for pos in [(100, 64, 0), (0, 84, 0), (0, 44, 0),
@@ -10635,7 +10635,7 @@ mod tests {
         }));
         // Inactive (first fight running): unconditional
         // stamp, disc air, destroys/loots nothing even
-        // over foreign blocks -- vanilla/Horizon.
+        // over foreign blocks -- vanilla/Velors.
         let mut first = EndDragonFight::new();
         assert!(first.begin_first_fight());
         let inactive = first.podium_stamp(
@@ -10674,7 +10674,7 @@ mod tests {
         // through to the netherrack blob target (the
         // deleted band painted it basalt/blackstone
         // layers, so netherrack was ~absent there), then
-        // run `nether_decorate` itself and prove Horizon
+        // run `nether_decorate` itself and prove Velors
         // replace-blob stamps landed on netherrack
         // terrain. Counts are printed, not pinned to an
         // invented range: the BDS gate (module header)
@@ -10796,7 +10796,7 @@ mod tests {
         }
         assert_eq!(delta_block_class(
             Some("minecraft:air"), true), DeltaBlock::Air);
-        // Terrain classification is unchanged: Horizon's
+        // Terrain classification is unchanged: Velors's
         // blocked set blocked, other solid terrain solid.
         assert_eq!(delta_block_class(
             Some("minecraft:lava"), false), DeltaBlock::Blocked);
@@ -10891,12 +10891,12 @@ mod tests {
     }
 
     /// Simple-block + chorus-swap lane: nether ground
-    /// cover stamps through Horizon's `simple_block`
+    /// cover stamps through Velors's `simple_block`
     /// (survival + replaceable decide -- a floating or
     /// in-solid stamp the old unconditional `dim_put`
     /// placed is rejected, a supported one lands
     /// exactly at the origin), and chorus through
-    /// `features::horizon_chorus_cells_in` places
+    /// `features::velors_chorus_cells_in` places
     /// nothing without end-stone support (the deleted
     /// local registry/adapter's contract; plant/flower
     /// shape on real islands is the existing chorus
@@ -10933,7 +10933,7 @@ mod tests {
             "supported simple_block stamp");
         assert_eq!(overlay.len(), 1);
         // Floating stamp (air below) is rejected by
-        // Horizon's survival check.
+        // Velors's survival check.
         let mut overlay = Overlay::default();
         stamp_nether_simple_block(
             &mut overlay, bounds, &gen, (x, floor + 4, z),
@@ -11804,7 +11804,7 @@ mod tests {
                 "diagnostic -> attempts -> sampler \
                  -> fail-closed order");
         // Stamp-arm pins: the tree helper calls the
-        // Horizon feature once over the full build
+        // Velors feature once over the full build
         // range, its positive arm maps only plant /
         // flower (unknown names skipped) through the
         // body's single stamp, and its error arm logs
@@ -11816,7 +11816,7 @@ mod tests {
                 "chorus_tree precedes end_decorate");
         let tree = &SRC[tree_start..start];
         for needle in [
-            concat!("horizon_chorus_cells_", "in("),
+            concat!("velors_chorus_cells_", "in("),
             concat!("(x, y, z), &mut legacy, ",
                     "&read, 0, 255)"),
             concat!("Ok(outcome)", " => {"),
@@ -11900,7 +11900,7 @@ mod tests {
     }
 
     /// Bedrock-gradient lane: floor/roof bedrock is
-    /// Horizon's `vertical_gradient` live, and the
+    /// Velors's `vertical_gradient` live, and the
     /// Bedrock-calibrated anchors preserve the deleted
     /// hash ladder's distribution -- floor per-layer
     /// .90/.75/.55/.30 at y1..4 (~3.5/col with y0), roof
@@ -11975,7 +11975,7 @@ mod tests {
     /// `nether_soul_sand_underground` (12 iterations,
     /// y 0..=32, soulsand_valley only, ore count 12,
     /// may_replace netherrack) runs live in
-    /// `nether_decorate` through Horizon's ore blob --
+    /// `nether_decorate` through Velors's ore blob --
     /// it had no implementation before. Pin: a mostly
     /// soul-valley chunk gets soul_sand overlay stamps,
     /// every one over netherrack terrain (the BDS
@@ -12136,7 +12136,7 @@ mod tests {
     /// ground-cover rules stamp in production decor --
     /// crimson roots/fungus in crimson chunks, warped
     /// roots/sprouts/fungus in warped chunks -- each
-    /// over terrain air (may_replace air + Horizon
+    /// over terrain air (may_replace air + Velors
     /// survival), and a chunk with no forest column
     /// gets no sprouts/roots at all (biome filter +
     /// stream-shift guard; sprouts/roots have no other
@@ -13023,7 +13023,7 @@ mod tests {
     /// Vine/pillar attempt-model lane: the BDS
     /// weeping/twisting vine-cluster and basalt-pillar
     /// rules (10 / 5 / Math.Random(10, 20) iterations)
-    /// stamp their Horizon `block_column` shapes in a
+    /// stamp their Velors `block_column` shapes in a
     /// real chunk of each home biome, never stamp from
     /// a non-home origin column, and never overwrite
     /// an occupied overlay cell (the pillar's old
@@ -13798,7 +13798,7 @@ mod tests {
             .expect("basalt-columns definition");
         let body = &rest[..end];
         let arm_start = body
-            .find(concat!("// Basalt pillar: ", "Horizon"))
+            .find(concat!("// Basalt pillar: ", "Velors"))
             .expect("basalt pillar arm");
         let arm = &body[arm_start..];
         let binding = concat!(
@@ -13829,7 +13829,7 @@ mod tests {
         // behavioural asserts above only see cells
         // the sampled terrain let through, so pin
         // the production clip itself. Pillar: the
-        // stamp passes air_only=true (Horizon
+        // stamp passes air_only=true (Velors
         // MatchingBlocks air) AND a per-cell clip
         // requiring below-ceiling, unoccupied
         // overlay and terrain air -- dropping
@@ -13885,7 +13885,7 @@ mod tests {
     /// Basalt-columns pin: the BDS
     /// `basalt_columns_feature` rule (5 iterations,
     /// y [0, 124], basalt_deltas) drives attempts and
-    /// Horizon's projected stepped-column cluster
+    /// Velors's projected stepped-column cluster
     /// (live48::projected) stamps them -- stamped
     /// attempts never exceed 5, only basalt stamps,
     /// inside the origin chunk and nether y range, at
@@ -13999,7 +13999,7 @@ mod tests {
     /// Basalt-columns floor support gate
     /// (column-support lane): attempts whose REAL
     /// floor cell is overlay lava, plain source or
-    /// flowing alias -- read as lava, Horizon's
+    /// flowing alias -- read as lava, Velors's
     /// `cannot_place_on` -- a lava-sea floor at
     /// `NETHER_LAVA_LEVEL` with no overlay, or an
     /// unknown runtime id / overlay air (None =
@@ -14085,7 +14085,7 @@ mod tests {
         // Origins on the patch stamp (positive
         // control); no cell may stamp at y33 --
         // directly over the lava/unknown floor --
-        // outside the patch. Horizon's walk founds
+        // outside the patch. Velors's walk founds
         // spill columns inside that floor cell,
         // occupancy skips it, and only the stamp
         // support re-check stops the cell above
@@ -14402,7 +14402,7 @@ mod tests {
     /// Crimson wart-floor lane pin: BDS
     /// crimson_forest's surface-material adjustment
     /// (top material nether_wart_block, noise_range
-    /// [-0.75, -0.5] on Horizon's surface_secondary)
+    /// [-0.75, -0.5] on Velors's surface_secondary)
     /// paints real walkable crimson floors, nylium
     /// floors survive outside the range, and wart
     /// block never paints a warped floor (warped's
@@ -14437,7 +14437,7 @@ mod tests {
                             == "minecraft:nether_wart_block"
                         {
                             assert!((-0.75..=-0.5).contains(
-                                &horizon_surface_secondary(
+                                &velors_surface_secondary(
                                     &gen, x, z)),
                                 "wart floor outside BDS \
                                  range ({x},{floor},{z})");
@@ -14475,7 +14475,7 @@ mod tests {
     /// crimson/warped netherrack adjustment
     /// (top+sea_floor, noise_range [0.4, 1.0])
     /// and crimson wart sea_floor half, read on
-    /// Horizon's surface_secondary, paint exact
+    /// Velors's surface_secondary, paint exact
     /// materials at a top face (y40) and a sea
     /// floor (y28, under lava) supplied directly
     /// to the solid-facts entry; outside the
@@ -14491,7 +14491,7 @@ mod tests {
         'scan: for x in -1600..1600 {
             for z in (-1600..1600).step_by(3) {
                 let secondary =
-                    horizon_surface_secondary(&gen, x, z);
+                    velors_surface_secondary(&gen, x, z);
                 for biome in [BIOME_CRIMSON_FOREST,
                               BIOME_WARPED_FOREST]
                 {
@@ -14569,7 +14569,7 @@ mod tests {
         'scan: for x in -1600..1600 {
             for z in (-1600..1600).step_by(3) {
                 let secondary =
-                    horizon_surface_secondary(&gen, x, z);
+                    velors_surface_secondary(&gen, x, z);
                 for biome in [BIOME_CRIMSON_FOREST,
                               BIOME_WARPED_FOREST]
                 {
@@ -14637,7 +14637,7 @@ mod tests {
         'scan: for x in -1600..1600 {
             for z in (-1600..1600).step_by(3) {
                 let secondary =
-                    horizon_surface_secondary(&gen, x, z);
+                    velors_surface_secondary(&gen, x, z);
                 let want = if (-1.0..=-0.4)
                     .contains(&secondary)
                 {
@@ -14684,7 +14684,7 @@ mod tests {
     /// Hell sea-floor-depth lane pin: BDS hell
     /// sea_floor_depth 7 paints the adjustment
     /// material (gravel [-1.0, -0.4], soul_sand
-    /// [0.4, 1.0] on Horizon's surface_secondary)
+    /// [0.4, 1.0] on Velors's surface_secondary)
     /// in every layer 1..=6 below an exposed
     /// sea-floor surface at y29/y30 supplied
     /// directly to the solid-facts entry (run =
@@ -14701,7 +14701,7 @@ mod tests {
         'scan: for x in -1600..1600 {
             for z in (-1600..1600).step_by(3) {
                 let secondary =
-                    horizon_surface_secondary(&gen, x, z);
+                    velors_surface_secondary(&gen, x, z);
                 let want = if (-1.0..=-0.4)
                     .contains(&secondary)
                 {
@@ -14780,7 +14780,7 @@ mod tests {
         'scan: for x in -1600..1600 {
             for z in (-1600..1600).step_by(3) {
                 let secondary =
-                    horizon_surface_secondary(&gen, x, z);
+                    velors_surface_secondary(&gen, x, z);
                 if (0.4..=1.0).contains(&secondary) {
                     soul += 1;
                     for surface_y in [31, 32, 34] {
@@ -14838,7 +14838,7 @@ mod tests {
     /// face y40 (including the depth >= 5 columns
     /// that used to paint magma), sea floor y28
     /// and deep floor y12 (below the old y24 shore
-    /// band) -- paints blackstone at Horizon
+    /// band) -- paints blackstone at Velors
     /// surface depth <= 1 and basalt otherwise,
     /// never magma or gravel; magma stays
     /// delta_feature's overlay stamp. A hell top
@@ -14853,7 +14853,7 @@ mod tests {
         'scan: for x in -1600..1600 {
             for z in (-1600..1600).step_by(3) {
                 let depth =
-                    horizon_surface_depth(&gen, x, z);
+                    velors_surface_depth(&gen, x, z);
                 let want = if depth <= 1 {
                     "minecraft:blackstone"
                 } else {
@@ -14959,7 +14959,7 @@ mod tests {
                         }
                         let (x, z) =
                             (cx * 16 + lx, cz * 16 + lz);
-                        let want = if horizon_surface_depth(
+                        let want = if velors_surface_depth(
                             &gen, x, z) <= 1
                         {
                             "minecraft:blackstone"
@@ -15070,7 +15070,7 @@ mod tests {
                     hash_would_fire += 1;
                 }
                 if (0.4..=1.0).contains(
-                    &horizon_surface_secondary(&gen, x, z))
+                    &velors_surface_secondary(&gen, x, z))
                 {
                     soul += 1;
                     assert_eq!(
@@ -15166,8 +15166,8 @@ mod tests {
     /// F18: an invalid `PortalFrame.axis` is x everywhere,
     /// not just at the producers R45 normalized. The frame
     /// consumers (`fill_portal_frame`, completeness via
-    /// `horizon_shape`, relative/exit via
-    /// `horizon_rectangle`) used to treat non-'x' as the z
+    /// `velors_shape`, relative/exit via
+    /// `velors_rectangle`) used to treat non-'x' as the z
     /// plane, and `portal_exit_position` treated a non-'x'
     /// entry axis as z, while `portal_block_runtime` wrote
     /// `portal_axis=x` for the same char -- so a 'q' frame
@@ -15383,7 +15383,7 @@ mod tests {
     /// y1 = i32::MIN + 2) made plain
     /// `u1 - u0 + 1` / `y1 - y0 + 1` panic in debug
     /// and wrap to width 2 / height 4 in release --
-    /// inside Horizon's valid window, so a frame
+    /// inside Velors's valid window, so a frame
     /// spanning the i32 range backwards read as a
     /// real 2x4 portal. Full-range bounds panicked
     /// the same way. Saturating width/height keep
@@ -15432,7 +15432,7 @@ mod tests {
         assert_eq!(fill_portal_frame(&real).len(), 6);
     }
 
-    /// Regression: `from_horizon_shape` derived the far
+    /// Regression: `from_velors_shape` derived the far
     /// edges with plain arithmetic, so a valid-width
     /// shape whose `bottom_left` sits at an i32 extreme
     /// (frame search at the world edge) panicked in
@@ -15442,9 +15442,9 @@ mod tests {
     /// axes convert exactly (positive controls).
     #[test]
     fn bh_portal_shape_extreme_edges_fail_closed() {
-        use horizon_core::geometry::Direction;
+        use velors_core::geometry::Direction;
         let shape = |x_axis: bool, bottom: (i32, i32, i32)| {
-            horizon_world::level::portal::PortalShape {
+            velors_world::level::portal::PortalShape {
                 x_axis,
                 right: if x_axis {
                     Direction::West
@@ -15452,7 +15452,7 @@ mod tests {
                     Direction::South
                 },
                 bottom_left:
-                    horizon_core::position::BlockPos::new(
+                    velors_core::position::BlockPos::new(
                         bottom.0, bottom.1, bottom.2),
                 width: 2,
                 height: 3,
@@ -15460,22 +15460,22 @@ mod tests {
             }
         };
         // x-axis: u0 = bottom.x - 1 underflows at MIN.
-        assert_eq!(PortalFrame::from_horizon_shape(
+        assert_eq!(PortalFrame::from_velors_shape(
             shape(true, (i32::MIN, 64, 20))), None);
         // Either axis: y1 = bottom.y + 2 overflows at MAX.
-        assert_eq!(PortalFrame::from_horizon_shape(
+        assert_eq!(PortalFrame::from_velors_shape(
             shape(true, (11, i32::MAX, 20))), None);
-        assert_eq!(PortalFrame::from_horizon_shape(
+        assert_eq!(PortalFrame::from_velors_shape(
             shape(false, (5, i32::MAX, 10))), None);
         // z-axis: u1 = bottom.z + 1 overflows at MAX.
-        assert_eq!(PortalFrame::from_horizon_shape(
+        assert_eq!(PortalFrame::from_velors_shape(
             shape(false, (5, 64, i32::MAX))), None);
         // Positive controls: exact conversion, both axes.
-        assert_eq!(PortalFrame::from_horizon_shape(
+        assert_eq!(PortalFrame::from_velors_shape(
             shape(true, (11, 64, 20))),
             Some(PortalFrame { axis: 'x', plane: 20,
                 u0: 10, u1: 11, y0: 64, y1: 66 }));
-        assert_eq!(PortalFrame::from_horizon_shape(
+        assert_eq!(PortalFrame::from_velors_shape(
             shape(false, (5, 64, 10))),
             Some(PortalFrame { axis: 'z', plane: 5,
                 u0: 10, u1: 11, y0: 64, y1: 66 }));

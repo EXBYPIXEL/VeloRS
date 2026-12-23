@@ -1,5 +1,5 @@
 //! Lane `long_set` — vanilla `LongOpenHashSet` iteration order,
-//! delegated to vendored Horizon. Live in the production
+//! delegated to vendored Velors. Live in the production
 //! structure stamp path (see Caller); NOT phone-verified.
 //!
 //! # Provenance (root cause, no fork)
@@ -8,11 +8,11 @@
 //! `LongOpenHashSet` and places starts in its iteration order;
 //! placing pieces consumes one shared random stream, so the order
 //! is output-affecting. The algorithm's single owner is the
-//! vendored Horizon module
-//! `crates/horizon-world/src/worldgen/long_set.rs` (LGPL-3.0-or-
+//! vendored Velors module
+//! `crates/velors-world/src/worldgen/long_set.rs` (LGPL-3.0-or-
 //! later, see NOTICE.md). It was unreachable from `src/` because
 //! the module is private (`mod long_set;` in
-//! `crates/horizon-world/src/worldgen.rs`), so this file briefly
+//! `crates/velors-world/src/worldgen.rs`), so this file briefly
 //! carried a verbatim copy of the algorithm. That copy is deleted:
 //! the blocker was visibility, so the fix is at the visibility
 //! owner — `worldgen.rs` now carries the narrow re-export
@@ -36,7 +36,7 @@
 //! insertion order is the adapted region scan filtered by
 //! `structure_references_chunk`, not vanilla's 17x17
 //! start-chunk window scan, and the adapted starts are not
-//! vanilla starts — adapted-path order using Horizon's
+//! vanilla starts — adapted-path order using Velors's
 //! set-order algorithm, not vanilla-proven, not phone-tested.
 //! The second consumer, `generator_structures::
 //! reorder_by_long_set`, delegates to [`reorder_grouped`]
@@ -45,10 +45,10 @@
 //! # Re-export drift guard (this pass)
 //!
 //! The delegation's one fragile seam is the narrow re-export
-//! `horizon_world::worldgen::long_set_iteration_order`
-//! (`crates/horizon-world/src/worldgen.rs:53`, over the private
+//! `velors_world::worldgen::long_set_iteration_order`
+//! (`crates/velors-world/src/worldgen.rs:53`, over the private
 //! `mod long_set;` at `:52`; counterpart algorithm in
-//! `crates/horizon-world/src/worldgen/long_set.rs`). If that
+//! `crates/velors-world/src/worldgen/long_set.rs`). If that
 //! re-export is renamed, removed, retargeted or re-signed, this
 //! boundary must fail loudly — never fall back to a local copy
 //! (that fork is what was deleted above). Three in-file guards,
@@ -78,7 +78,7 @@
 /// instead of this file silently growing a local copy of the
 /// algorithm. There is deliberately no fallback implementation.
 const LONG_SET_RE_EXPORT: fn(&[i64]) -> Vec<usize> =
-    horizon_world::worldgen::long_set_iteration_order;
+    velors_world::worldgen::long_set_iteration_order;
 
 // The wrapper itself is pinned to the same signature, so the
 // boundary cannot drift away from the re-export it delegates to.
@@ -93,7 +93,7 @@ const _: fn(&[i64]) -> Vec<usize> = iteration_order;
 /// and never feed one mixed multi-structure list: vanilla holds
 /// one set per structure, so grouping is the caller's job.
 ///
-/// Delegation to the vendored Horizon implementation via its
+/// Delegation to the vendored Velors implementation via its
 /// narrow re-export; see the module docs. This wrapper adds no
 /// algorithm, only the contract guard below.
 ///
@@ -220,7 +220,7 @@ pub fn reorder_stamp_origins<T: Clone>(
 
 /// Pack a chunk position into the `i64` key vanilla's reference
 /// set holds, exactly as the vendored caller does
-/// (`crates/horizon-world/src/worldgen/generator_structures.rs`:
+/// (`crates/velors-world/src/worldgen/generator_structures.rs`:
 /// `i64::from(c.x as u32) | (i64::from(c.z as u32) << 32)`).
 pub const fn chunk_key(chunk_x: i32, chunk_z: i32) -> i64 {
     (chunk_x as u32 as i64) | ((chunk_z as u32 as i64) << 32)
@@ -258,7 +258,7 @@ mod tests {
     // compile-time half is the LONG_SET_RE_EXPORT pin above.
     #[test]
     fn re_export_drift_guard_wrapper_equals_re_export() {
-        let direct = horizon_world::worldgen::long_set_iteration_order;
+        let direct = velors_world::worldgen::long_set_iteration_order;
         let mut corpus: Vec<Vec<i64>> = vec![
             Vec::new(),
             vec![0],

@@ -5,49 +5,49 @@
 //! lectern, jukebox, sign, bed, banner, decorated pot, chiseled
 //! bookshelf, crafter and campfire cooking slots.
 //!
-//! LIVE Horizon wiring (BH lane containers): every generic
+//! LIVE Velors wiring (BH lane containers): every generic
 //! insertion except crafter grid insertion (empty-first,
-//! see face3/crafter-insert pass below; Horizon's add is
+//! see face3/crafter-insert pass below; Velors's add is
 //! merge-first) (`add_item`/`add_item_to_slots`, hence hopper
 //! push/pull, dropper insert and `can_add_item`) is decided by
-//! the vendored `horizon_world::simple_container::
+//! the vendored `velors_world::simple_container::
 //! SimpleContainer::add` (merge-then-first-empty, limitSize)
 //! over a Bedrock-boundary view: only `can_place`-eligible
 //! slot indices are exposed, stack identity (name+meta+
-//! recursive bundle contents) is interned to Horizon item
+//! recursive bundle contents) is interned to Velors item
 //! ids, and the Bedrock cap (incl. bookshelf 1/slot) is the
 //! hooks' max-stack. Repeated `add` calls preserve this
-//! file's multi-empty-slot fill (one Horizon add fills one
+//! file's multi-empty-slot fill (one Velors add fills one
 //! empty slot). Furnace/brewing/hopper TIMERS stay Bedrock
-//! boundary code, honestly: vendored horizon-gameplay has
+//! boundary code, honestly: vendored velors-gameplay has
 //! no furnace/brewing/hopper ticker (`block_entity_ticks`
 //! is only `ticker_name`/`block_ticking_at` over the shim
-//! kind enum) and horizon-world `block_entities` is proto-
+//! kind enum) and velors-world `block_entities` is proto-
 //! chunk storage that explicitly does not execute behaviour;
-//! those tickers live in the excluded horizon-client. No
-//! label-only Horizon call is faked for them.
+//! those tickers live in the excluded velors-client. No
+//! label-only Velors call is faked for them.
 //! Slot room / container fullness honesty note (supervisor C):
 //! `slot_room_by_fraction` (now only `can_add_item`'s old
 //! path is gone; see below) and `fullness_signal` call the
-//! vendored `horizon_items::bundle::CustomBundleContents::
+//! vendored `velors_items::bundle::CustomBundleContents::
 //! {weight, room_for}` (LGPL-3.0-or-later) ONLY as an exact-
 //! fraction calculator -- weight is sum(count/max_stack) and
 //! room_for reduces to cap-existing, i.e. bundle-arithmetic
-//! tautologies, NOT Horizon container logic deciding anything.
+//! tautologies, NOT Velors container logic deciding anything.
 //! The Bedrock container rules in this file (slot acceptance,
 //! merge identity, comparator formula) decide placement and
-//! signal; Horizon supplies no container decision here. Each
+//! signal; Velors supplies no container decision here. Each
 //! slot stack carries its Bedrock max-stack as the
-//! `minecraft:max_stack_size` component (no Horizon item
+//! `minecraft:max_stack_size` component (no Velors item
 //! catalog is loaded in this server). Enchanting / anvil /
 //! grindstone here are slot-shape rules only -- there is no
 //! enchant rewrite in this file to replace; enchant data/logic
 //! lives in `inventory.rs`/`gameplay.rs` and needs a loaded
-//! Horizon enchantment registry this server does not have. The
-//! hopper 8-tick transfer timer likewise stays: Horizon's
+//! Velors enchantment registry this server does not have. The
+//! hopper 8-tick transfer timer likewise stays: Velors's
 //! `cooldowns` is per-player item-use cooldowns (wired in
 //! `items.rs`), not a block-entity transfer timer. Root
-//! Cargo.toml carries the `horizon-items` path dependency.
+//! Cargo.toml carries the `velors-items` path dependency.
 //! BH-wave2 timer pass (this file only): blast furnace/smoker
 //! fuel burn duration halved on consume (coal = 8 items, not
 //! 16); brewing powder loads into the fuel counter on the
@@ -93,7 +93,7 @@
 //! silent. Fuel/brewing/hopper/bucket: empty bucket routes
 //! to the furnace fuel slot (face-less and side face, wet-
 //! sponge drying), fuel/ingredient remainders come from the
-//! LIVE Horizon `horizon_items::items::CRAFT_REMAINDERS`
+//! LIVE Velors `velors_items::items::CRAFT_REMAINDERS`
 //! table (lava bucket -> bucket in tick_furnace; dragon
 //! breath -> glass bottle via the new
 //! `tick_brewing_remainder`), and dropper insert gained the
@@ -292,7 +292,7 @@
 //! literal in server.rs (`side_tree_for`) must add
 //! `lock: None` (or capture a real lock) or it will not
 //! compile. Double-chest pairing is facing-aware
-//! in-file: `can_pair_chests_facing` (same horizontal
+//! in-file: `can_pair_chests_facing` (same velorstal
 //! facing, pair axis perpendicular to facing) now gates
 //! `valid_partner` and `try_pair_chest`; unstamped
 //! facing (fresh-entity down default) is unknown and
@@ -552,7 +552,7 @@
 //! click stamped (0,1,0) and the tick pushed items UP
 //! into the cell above (and sidedness read it as a side
 //! face). `hopper_nozzle` canonicalises: down and the
-//! four horizontals pass, up / zero / diagonal / non-unit
+//! four velorstals pass, up / zero / diagonal / non-unit
 //! heal to down. The tick heals the stored facing (dirty),
 //! serialize writes the canonical nozzle, and the TSV
 //! loader heals on load, so a wrong nozzle cannot persist
@@ -746,7 +746,7 @@
 //! `crafter_fire` to `crafter_craft_full` + eject for
 //! exact behaviour, the legacy entry now jams instead
 //! of destroying items. A furnace likewise refuses to
-//! light on a fuel whose Horizon remainder cannot land
+//! light on a fuel whose Velors remainder cannot land
 //! in the fuel slot (overstacked lava buckets: the
 //! empty bucket used to vanish), wet-sponge drying
 //! keeps the bucket's identity on the water bucket
@@ -978,7 +978,7 @@
 //! `add_item_to_slots`, hence every hopper push/pull
 //! and dropper insert) no longer deep-clones the
 //! container it inserts into. Identity interning for
-//! the Horizon `SimpleContainer::add` borrowed the
+//! the Velors `SimpleContainer::add` borrowed the
 //! eligible stacks instead of cloning + normalising
 //! every distinct one (name/bundle tree/NBT/side
 //! data), the writeback materialises an owned stack
@@ -1956,17 +1956,17 @@ fn station_slot_cap(kind: ContainerKind, eligible: &[usize],
     }
 }
 
-/// Dimension-tagged block position: coordinates are Horizon's
-/// `horizon_core::position::BlockPos` (single owner; `x`/`y`/`z`
+/// Dimension-tagged block position: coordinates are Velors's
+/// `velors_core::position::BlockPos` (single owner; `x`/`y`/`z`
 /// and its methods come through `Deref`), only the Bedrock
 /// dimension id is local boundary state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct BlockPos {
     pub dimension: i32,
-    pub pos: horizon_core::position::BlockPos,
+    pub pos: velors_core::position::BlockPos,
 }
 impl std::ops::Deref for BlockPos {
-    type Target = horizon_core::position::BlockPos;
+    type Target = velors_core::position::BlockPos;
     fn deref(&self) -> &Self::Target { &self.pos }
 }
 impl std::ops::DerefMut for BlockPos {
@@ -1974,13 +1974,13 @@ impl std::ops::DerefMut for BlockPos {
 }
 impl BlockPos {
     pub fn new(dimension: i32, x: i32, y: i32, z: i32) -> Self {
-        Self { dimension, pos: horizon_core::position::BlockPos::new(x, y, z) }
+        Self { dimension, pos: velors_core::position::BlockPos::new(x, y, z) }
     }
     pub fn offset(&self, dx: i32, dy: i32, dz: i32) -> Self {
         // Saturating: a corrupt extreme coordinate plus a
         // facing must not overflow-panic (debug) or wrap
         // to the opposite side of the world (release).
-        // (Horizon's own `offset` wraps, hence this boundary form.)
+        // (Velors's own `offset` wraps, hence this boundary form.)
         Self::new(
             self.dimension,
             self.x.saturating_add(dx),
@@ -2053,15 +2053,15 @@ impl ContainerKind {
         match self {
             Self::Chest | Self::TrappedChest | Self::Barrel | Self::EnderChest
             | Self::ShulkerBox => 27,
-            // Horizon minecarts CartKind::slots (single owner).
+            // Velors minecarts CartKind::slots (single owner).
             Self::ChestMinecart =>
-                horizon_gameplay::minecarts::CartKind::Chest.slots(),
-            // Horizon boats::CHEST_SLOTS (single owner).
-            Self::ChestBoat => horizon_gameplay::boats::CHEST_SLOTS,
+                velors_gameplay::minecarts::CartKind::Chest.slots(),
+            // Velors boats::CHEST_SLOTS (single owner).
+            Self::ChestBoat => velors_gameplay::boats::CHEST_SLOTS,
             Self::Dispenser | Self::Dropper | Self::Crafter => 9,
             Self::Hopper => 5,
             Self::HopperMinecart =>
-                horizon_gameplay::minecarts::CartKind::Hopper.slots(),
+                velors_gameplay::minecarts::CartKind::Hopper.slots(),
             Self::Furnace | Self::BlastFurnace | Self::Smoker => 3, // in, fuel, out
             Self::BrewingStand => 5, // 3 bottles, ingredient, fuel
             Self::EnchantingTable => 2,
@@ -2237,7 +2237,7 @@ impl ContainerKind {
             ChiseledBookshelf => &[(63, 0, 6)],
             Campfire => &[(63, 0, 4)],
             ChestMinecart => &[(63, 0, 27)],
-            ChestBoat => &[(63, 0, horizon_gameplay::boats::CHEST_SLOTS)],
+            ChestBoat => &[(63, 0, velors_gameplay::boats::CHEST_SLOTS)],
             HopperMinecart => &[(63, 0, 5)],
             Sign | Bed | Banner => &[],
         }
@@ -2334,7 +2334,7 @@ pub struct BlockEntity {
     /// for the Bedrock spread-based comparator signal (W95).
     pub book_pages: u32,
     /// BH-lane14 crafter: crafting animation ticks left
-    /// (Horizon CRAFTING_TICKS=6) and the redstone `triggered`
+    /// (Velors CRAFTING_TICKS=6) and the redstone `triggered`
     /// latch (fires once per rising edge, not while held).
     pub crafting_ticks: i32,
     pub crafter_triggered: bool,
@@ -2347,7 +2347,7 @@ pub struct BlockEntity {
     /// (HashMap) entity tick order, so a chain moves one item
     /// per 8 ticks, never 7. Runtime only, not persisted.
     pub cooldown_set_seq: u64,
-    /// `horizon_core::ticker_seq` join number: when this
+    /// `velors_core::ticker_seq` join number: when this
     /// entity's ticker joined the level's block-entity
     /// tickers, in the one sequence the moving pistons
     /// also take from, so furnace/brewing/hopper/campfire
@@ -2398,7 +2398,7 @@ impl BlockEntity {
         }
     }
     /// Stamp this entity's ticker join number
-    /// (`horizon_core::ticker_seq::next`) if its kind
+    /// (`velors_core::ticker_seq::next`) if its kind
     /// ticks in production -- furnace family, brewing
     /// stand, hopper, campfire -- and it has none yet.
     /// Called at every join point (creation in
@@ -2417,7 +2417,7 @@ impl BlockEntity {
                 | ContainerKind::Campfire)
         {
             self.ticker_seq =
-                horizon_core::ticker_seq::next();
+                velors_core::ticker_seq::next();
         }
     }
     pub fn is_lit(&self) -> bool {
@@ -2565,7 +2565,7 @@ impl BlockEntity {
         // Bedrock boundary: expose only eligible, in-range,
         // de-duplicated indices, in caller order (hopper
         // sidedness / crafter order / slot_accepts stay here;
-        // Horizon decides merge/empty placement + limits).
+        // Velors decides merge/empty placement + limits).
         // Stack indices, not a heap Vec per insert (the
         // `add_item`/`can_add_item` precedent): `can_place`
         // bounds eligible slots to the kind's real count
@@ -2603,7 +2603,7 @@ impl BlockEntity {
         };
         if eligible.is_empty() { return Some(stack); }
         // Single-item station slots cap at 1 (see
-        // `station_slot_cap`): cap 1 makes Horizon's merge
+        // `station_slot_cap`): cap 1 makes Velors's merge
         // pass find no room in occupied slots, so inserts
         // land in the first empty slot (vanilla) -- a
         // hopper-fed stack of empty glass bottles spreads
@@ -2615,13 +2615,13 @@ impl BlockEntity {
         // an empty enabled slot takes the item before any
         // same-item stack grows, and once every enabled
         // slot is filled the lowest-count same-identity
-        // stack grows. Horizon's SimpleContainer::add is
+        // stack grows. Velors's SimpleContainer::add is
         // merge-then-empty, so routing a crafter through
         // it put stone into slot 0 (x2) while slots 1..8
         // sat empty -- a hopper stream never spread.
         // Pick one target slot per chunk here instead
         // (`crafter_insert_target`); chests/hoppers keep
-        // the Horizon merge-first path below unchanged.
+        // the Velors merge-first path below unchanged.
         if self.kind == ContainerKind::Crafter {
             let mut leftover = stack.count;
             while leftover > 0 {
@@ -2658,7 +2658,7 @@ impl BlockEntity {
                 None
             };
         }
-        use horizon_world::{
+        use velors_world::{
             component_patch::Prototype,
             item_stack_refs::ItemStacks,
             simple_container::{ContainerHooks, SimpleContainer},
@@ -2675,7 +2675,7 @@ impl BlockEntity {
             }
             fn item_max_stack_size(
                 &self,
-                _s: &horizon_world::item_stack_refs::StackRef<
+                _s: &velors_world::item_stack_refs::StackRef<
                     u32, u8, i64>,
             ) -> i32 {
                 self.0.max(1)
@@ -2687,7 +2687,7 @@ impl BlockEntity {
                 Ok(())
             }
         }
-        // Intern Bedrock stack identity to Horizon item ids
+        // Intern Bedrock stack identity to Velors item ids
         // (0 = air); templates carry name/meta/bundle back.
         // Borrowed templates, not deep clones: this used to
         // clone + normalise every distinct eligible stack
@@ -2729,12 +2729,12 @@ impl BlockEntity {
         let mut container =
             SimpleContainer::from_items(items, stacks.clone());
         let mut hooks = Hooks(cap);
-        // One Horizon add merges everywhere then fills ONE
+        // One Velors add merges everywhere then fills ONE
         // empty slot; loop (progress-guarded) for this API's
         // established multi-slot fill. Hopper/dropper moves
         // are 1 item, so they take exactly one iteration.
         //
-        // The whole leftover is offered per add: Horizon's
+        // The whole leftover is offered per add: Velors's
         // add (harmonized in simple_container.rs) splits an
         // over-cap remainder at the slot limit and returns
         // the excess, so nothing is truncated away here.
@@ -2750,7 +2750,7 @@ impl BlockEntity {
             let placed = offer - rest;
             if placed <= 0 { break; }
             leftover -= placed;
-            // Bookshelf: exactly one Horizon add = one book
+            // Bookshelf: exactly one Velors add = one book
             // placed, rest leftover (dropper/hopper vanilla);
             // never fill several shelf slots from one stack.
             if self.kind == ContainerKind::ChiseledBookshelf {
@@ -2938,21 +2938,21 @@ pub fn stack_contains_shulker(stack: &Stack) -> bool {
 }
 /// Comparator signal of a music disc in a jukebox: the vanilla
 /// `jukebox_song` definition's `comparator_output`, owned by
-/// `horizon_items::items::jukebox_comparator_output`
+/// `velors_items::items::jukebox_comparator_output`
 /// (`condition_files`); the hand-listed table here is deleted.
 pub fn jukebox_disc_signal(item: &str) -> u8 {
-    horizon_items::items::jukebox_comparator_output(item)
+    velors_items::items::jukebox_comparator_output(item)
 }
-/// Loom banner/dye slot acceptance is the horizon-items
+/// Loom banner/dye slot acceptance is the velors-items
 /// banner_layer owner (exact banner/dye names incl. the
 /// legacy `silver_*` and dye-source forms, foreign
 /// namespaces refused); the local colour/suffix tables
 /// here admitted `other:red_banner` via a suffix split.
 pub fn is_banner_item(item: &str) -> bool {
-    horizon_items::banner_layer::bedrock_is_banner_item(item)
+    velors_items::banner_layer::bedrock_is_banner_item(item)
 }
 pub fn is_dye_item(item: &str) -> bool {
-    horizon_items::banner_layer::bedrock_is_dye_item(item)
+    velors_items::banner_layer::bedrock_is_dye_item(item)
 }
 pub fn is_potion_item(item: &str) -> bool {
     matches!(vanilla_short(item), Some(
@@ -3000,7 +3000,7 @@ pub fn slot_accepts(kind: ContainerKind, slot: usize, item: &str) -> bool {
         BrewingStand => match slot {
             0..=2 => is_potion_item(item),
             3 => is_brewing_ingredient(item),
-            _ => horizon_items::item_data::brewing_fuel::bedrock_fuel(item).is_some(), // fuel
+            _ => velors_items::item_data::brewing_fuel::bedrock_fuel(item).is_some(), // fuel
         },
         EnchantingTable => match slot {
             0 => vanilla_short(item) != Some("lapis_lazuli"),
@@ -3025,7 +3025,7 @@ pub fn slot_accepts(kind: ContainerKind, slot: usize, item: &str) -> bool {
             // Exact pattern items only (banner_layer
             // owner): any `*_banner_pattern` parked
             // `fake_banner_pattern` here with no output.
-            2 => horizon_items::banner_layer::
+            2 => velors_items::banner_layer::
                 bedrock_is_pattern_item(item),
             _ => false,
         },
@@ -3040,7 +3040,7 @@ pub fn slot_accepts(kind: ContainerKind, slot: usize, item: &str) -> bool {
             // Bedrock addition slot: paper zooms, empty
             // map clones, glass pane locks, and a compass
             // makes it a locator map (Bedrock-only; the
-            // Java/Horizon extra slot has no compass, so
+            // Java/Velors extra slot has no compass, so
             // copying that list made the server's locator
             // operation unreachable by placement).
             1 => matches!(vanilla_short(item), Some(
@@ -3130,7 +3130,7 @@ impl BlockEntity {
     /// Trapped-chest redstone output while open (viewers, max 15).
     pub fn trapped_redstone_output(&self) -> u8 {
         if self.kind == ContainerKind::TrappedChest {
-            horizon_world::level::signal_access::
+            velors_world::level::signal_access::
                 bedrock_trapped_chest_signal(self.viewers) as u8
         } else {
             0
@@ -3165,7 +3165,7 @@ impl BlockEntity {
 }
 
 /// Canonical hopper nozzle direction. Vanilla hoppers
-/// point down or horizontally, never up: placing one
+/// point down or velorstally, never up: placing one
 /// against a block's underside leaves the nozzle pointing
 /// down (it does not turn up into that block). Any other
 /// stored value -- up (0,1,0) from an opposite-of-clicked-
@@ -3261,7 +3261,7 @@ fn hopper_push_slots_buf(kind: ContainerKind, item: &str) -> SlotBuf {
             }
         }
         BrewingStand => {
-            if horizon_items::item_data::brewing_fuel::bedrock_fuel(item).is_some() {
+            if velors_items::item_data::brewing_fuel::bedrock_fuel(item).is_some() {
                 slot_buf(&[4])
             } else if is_potion_item(item) {
                 slot_buf(&[0, 1, 2])
@@ -3399,7 +3399,7 @@ fn hopper_push_slots_face3_buf(kind: ContainerKind, item: &str,
                 }
             }
             PushFace::Side => {
-                if horizon_items::item_data::brewing_fuel::bedrock_fuel(item).is_some() {
+                if velors_items::item_data::brewing_fuel::bedrock_fuel(item).is_some() {
                     slot_buf(&[4])
                 } else if is_potion_item(item) {
                     slot_buf(&[0, 1, 2])
@@ -4704,9 +4704,9 @@ impl BlockEntity {
         if self.slots.len() < self.kind.slot_count() {
             self.slots.resize(self.kind.slot_count(), None);
         }
-        // Horizon owns the scatter: LootTable.fill's
+        // Velors owns the scatter: LootTable.fill's
         // shuffle/split/place over the free slots
-        // (`horizon_world::loot::bedrock_place_container_loot`),
+        // (`velors_world::loot::bedrock_place_container_loot`),
         // splitting rolled stacks to their Bedrock max first.
         // Overflow past the real slots (chest table on a
         // pot/hopper/dispenser) comes back and is logged +
@@ -4715,10 +4715,10 @@ impl BlockEntity {
             .take(self.kind.slot_count())
             .filter(|(_, s)| s.as_ref().map_or(true, |s| s.is_empty()))
             .map(|(i, _)| i).collect();
-        let mut random = horizon_core::random::LegacyRandom::new(
+        let mut random = velors_core::random::LegacyRandom::new(
             self.loot_seed ^ 0xD1B5_4A32_D192_ED03u64 as i64);
         let overflow =
-            horizon_world::loot::bedrock_place_container_loot(
+            velors_world::loot::bedrock_place_container_loot(
                 items,
                 &mut self.slots,
                 empty,
@@ -5121,7 +5121,7 @@ impl BlockEntity {
             || slot >= self.slots.len() {
             return held;
         }
-        // BH-lane14 (Horizon chiseled_bookshelf.rs updateState):
+        // BH-lane14 (Velors chiseled_bookshelf.rs updateState):
         // last-interacted (comparator) slot moves only when a book
         // actually goes in or comes out — a refused insert (slot
         // occupied / not a book) or empty-hand on an empty slot
@@ -5166,7 +5166,7 @@ impl BlockEntity {
         }
     }
     /// Decorated pot hand insert: exactly ONE item per use
-    /// (BH-lane14, Horizon decorated_pot.rs consumeAndReturn(1);
+    /// (BH-lane14, Velors decorated_pot.rs consumeAndReturn(1);
     /// the old version swallowed the whole stack). Returns the
     /// leftover held stack. Cap is the item stack limit when the
     /// caller knows it (pot_hand_insert); this legacy entry caps
@@ -5370,14 +5370,14 @@ pub type CookLookup<'a> = &'a dyn Fn(ContainerKind, &str) -> Option<(String, u32
 pub type FuelLookup<'a> = &'a dyn Fn(&str) -> u32;
 
 /// Crafting/fuel remainder of `item`, from the LIVE
-/// vendored Horizon table
-/// (`horizon_items::items::CRAFT_REMAINDERS`:
+/// vendored Velors table
+/// (`velors_items::items::CRAFT_REMAINDERS`:
 /// water/lava/milk bucket -> bucket, dragon breath /
 /// honey bottle -> glass bottle). Accepts bare or
 /// `minecraft:`-prefixed names; returns the full id.
 pub fn item_remainder(item: &str) -> Option<&'static str> {
-    let full = horizon_items::recipe_sources::qualified(item);
-    horizon_items::items::CRAFT_REMAINDERS.iter()
+    let full = velors_items::recipe_sources::qualified(item);
+    velors_items::items::CRAFT_REMAINDERS.iter()
         .find(|(from, _)| *from == full)
         .map(|(_, to)| *to)
 }
@@ -5428,7 +5428,7 @@ impl BlockEntity {
                 .map(|f| {
                     let raw_ticks = fuel(&f.name);
                     let remainder = item_remainder(&f.name);
-                    // The Horizon remainder (lava bucket ->
+                    // The Velors remainder (lava bucket ->
                     // empty bucket) must have somewhere to
                     // land: taking 1 from an overstacked fuel
                     // stack leaves the rest of that stack in
@@ -5492,7 +5492,7 @@ impl BlockEntity {
         }
         // Swapping the input mid-cook resets progress (vanilla);
         // previously the new recipe inherited the old progress.
-        // BH-lane14 (Horizon furnace.rs set_input): swapping to a
+        // BH-lane14 (Velors furnace.rs set_input): swapping to a
         // different item OR same item with different meta restarts
         // cooking, with the new recipe's total (200 without one).
         let input_key = self.slots[0].as_ref()
@@ -5575,7 +5575,7 @@ impl BlockEntity {
         self.tick_brewing_remainder().0
     }
     /// Brewing tick returning (completed, remainder): the
-    /// Horizon remainder of the consumed ingredient
+    /// Velors remainder of the consumed ingredient
     /// (dragon breath -> glass bottle) for the caller to
     /// spawn as a dropped item at the stand, vanilla-style.
     /// `None` remainder on every non-completing tick and
@@ -5597,7 +5597,7 @@ impl BlockEntity {
         let loaded_fuel = if self.brew_fuel == 0 {
             self.slots[4].as_ref()
                 .filter(|s| s.count > 0)
-                .and_then(|s| horizon_items::item_data::brewing_fuel::bedrock_fuel(&s.name))
+                .and_then(|s| velors_items::item_data::brewing_fuel::bedrock_fuel(&s.name))
         } else {
             None
         };
@@ -5670,8 +5670,8 @@ impl BlockEntity {
             // vanilla Bedrock fuel's speed is the fallback and
             // the single owner of the 400-tick brew.
             self.brew_ticks_left = self.slots[4].as_ref()
-                .and_then(|s| horizon_items::item_data::brewing_fuel::bedrock_fuel(&s.name))
-                .or_else(|| horizon_items::item_data::brewing_fuel::bedrock_fuel("minecraft:blaze_powder"))
+                .and_then(|s| velors_items::item_data::brewing_fuel::bedrock_fuel(&s.name))
+                .or_else(|| velors_items::item_data::brewing_fuel::bedrock_fuel("minecraft:blaze_powder"))
                 .and_then(|fuel| fuel.brew_ticks())
                 .unwrap_or(400);
             self.brew_ingredient = Some(ing_name.to_string());
@@ -5891,11 +5891,11 @@ fn usable_ender_uuid(uuid: &str) -> bool {
 #[derive(Default)]
 pub struct ContainerStore {
     pub entities: HashMap<BlockPos, BlockEntity>,
-    /// Level chunk alias (`horizon_core::chunk_alias`):
+    /// Level chunk alias (`velors_core::chunk_alias`):
     /// block entities are keyed by stored position, so an
     /// entity written through any alias is one entry.
     /// Default = no alias (vanilla).
-    alias: horizon_core::chunk_alias::LevelAlias,
+    alias: velors_core::chunk_alias::LevelAlias,
     /// Ender chest contents per player name/uuid.
     pub ender_chests: HashMap<String, Vec<Option<Stack>>>,
     /// BH-wave2: tick_all round counter (runtime only), used
@@ -6026,7 +6026,7 @@ impl ContainerStore {
     /// duplicate is dropped, never merged silently.
     pub fn set_alias(
         &mut self,
-        alias: horizon_core::chunk_alias::LevelAlias,
+        alias: velors_core::chunk_alias::LevelAlias,
     ) {
         self.alias = alias;
         if !self.alias.is_some() {
@@ -6054,7 +6054,7 @@ impl ContainerStore {
     /// distinct carts onto one entry, and break
     /// `cart_id_from_key` / spill removal.
     fn stored(&self, pos: BlockPos) -> BlockPos {
-        if pos.y == horizon_gameplay::minecarts::CART_KEY_Y {
+        if pos.y == velors_gameplay::minecarts::CART_KEY_Y {
             return pos;
         }
         let (x, z) = self.alias.block(pos.x, pos.z);
@@ -6290,7 +6290,7 @@ impl ContainerStore {
     }
     /// The other half of a double chest, only when the pairing
     /// is fully valid: partner entity exists, points back,
-    /// same chest kind, horizontally adjacent, same dimension
+    /// same chest kind, velorstally adjacent, same dimension
     /// and height. A stale/asymmetric/self pointer (corrupt
     /// save, pre-fix re-pairing) reads as unpaired everywhere
     /// instead of duplicating slots or adopting a neighbour.
@@ -7228,7 +7228,7 @@ impl ContainerStore {
         self.ensure_ticker_seqs();
         let mut changed = Vec::new();
         let mut effects = Vec::new();
-        // Horizon `block_entity_ticks` owns the tick decision:
+        // Velors `block_entity_ticks` owns the tick decision:
         // `ticker_name_bedrock_id` says which block entities tick
         // and as what (no ticker -> never ticks here), and
         // `block_ticking_at_pure` gates each on its chunk not
@@ -7242,7 +7242,7 @@ impl ContainerStore {
         // hopper pass in HashMap order: a hopper that
         // joined before the furnace above it ticks
         // before it, and vice versa. Numbers come from
-        // `horizon_core::ticker_seq`, the sequence the
+        // `velors_core::ticker_seq`, the sequence the
         // moving pistons also take from.
         // Stack buffer, not a heap Vec per tick: this
         // runs every tick even when nothing ticks, and
@@ -7258,13 +7258,13 @@ impl ContainerStore {
         let mut positions_len = 0usize;
         for (pos, e) in &self.entities {
             let Some(ticker) = e.kind.block_entity_id()
-                .and_then(horizon_gameplay::
+                .and_then(velors_gameplay::
                     block_entity_ticks::
                     ticker_name_bedrock_id)
             else {
                 continue;
             };
-            if !horizon_gameplay::block_entity_ticks::
+            if !velors_gameplay::block_entity_ticks::
                 block_ticking_at_pure(
                     true,
                     |cx, cz| chunk_pending(
@@ -7294,7 +7294,7 @@ impl ContainerStore {
                 &mut positions_heap
             };
         positions.sort_by_key(|(_, _, seq)|
-            horizon_core::ticker_seq::join_order_key(*seq));
+            velors_core::ticker_seq::join_order_key(*seq));
         for (pos, ticker, _) in positions.iter() {
             match *ticker {
                 "furnace" | "blast_furnace" | "smoker" => {
@@ -9070,7 +9070,7 @@ mod tests {
     }
     #[test]
     fn pending_chunk_pauses_block_entity_tick() {
-        // Horizon block_entity_ticks gate: a hopper whose chunk
+        // Velors block_entity_ticks gate: a hopper whose chunk
         // is pending does not tick; once loaded it transfers.
         let cap = |_: &str| 64;
         let cook = |_: ContainerKind, _: &str|
@@ -9570,21 +9570,21 @@ mod tests_072_wave2_containers {
 }
 
 // ---------------------------------------------------------------------------
-// BH-lane14 (Bedrock Horizon lane 14, containers): logic copied/adapted
-// from Horizon (~/workspace/horizon-rust, LGPL-3.0-or-later; see
+// BH-lane14 (velors lane 14, containers): logic copied/adapted
+// from Velors (~/workspace/velors-rust, LGPL-3.0-or-later; see
 // NOTICE.md) and harmonised to Bedrock 1.21.50 name-based stacks.
-// Horizon is Java-shaped (26.3), so this is adaptation, not a verbatim
-// transplant; post-1.21.50 Horizon containers (shelf, vault, copper
+// Velors is Java-shaped (26.3), so this is adaptation, not a verbatim
+// transplant; post-1.21.50 Velors containers (shelf, vault, copper
 // golem chests) are deliberately excluded.
-// Sources: horizon-world/src/simple_container.rs (220 lines),
-// horizon-world/src/level/tests/barrel.rs (45),
-// horizon-client/src/game/blocks/machines/machines_chest_cat_tests.rs
+// Sources: velors-world/src/simple_container.rs (220 lines),
+// velors-world/src/level/tests/barrel.rs (45),
+// velors-client/src/game/blocks/machines/machines_chest_cat_tests.rs
 // (137), machines/machines_pot_signal_tests.rs, machines/crafter.rs
 // (862), beacon.rs (882), chiseled_bookshelf.rs (209),
 // decorated_pot.rs (302), jukebox.rs (1061), furnace.rs (909).
 // ---------------------------------------------------------------------------
 
-/// ContainerOpenersCounter edge (Horizon barrel.rs / chest+barrel
+/// ContainerOpenersCounter edge (Velors barrel.rs / chest+barrel
 /// open-close): onOpen fires only on 0->1 viewers, onClose only on
 /// 1->0; a recount with openers left on either side changes nothing
 /// (no sound, no container_open/close game event, lid stays).
@@ -9617,7 +9617,7 @@ impl BlockEntity {
     }
     /// Recount viewers from the live session list (chunk reload /
     /// player disconnect sweep): returns the edge to broadcast.
-    /// (2,1) or (1,2) recounts are silent, per Horizon barrel test.
+    /// (2,1) or (1,2) recounts are silent, per Velors barrel test.
     pub fn recount_viewers(&mut self, actual: u32) -> OpenerEdge {
         let edge = opener_edge(self.viewers, actual);
         self.viewers = actual;
@@ -9627,7 +9627,7 @@ impl BlockEntity {
     // -- SimpleContainer adaptations (simple_container.rs) --------
     /// countItem: total count of `item` (name+meta when meta given
     /// via a Stack probe; here name-only sums every meta, matching
-    /// Horizon count_item which keys on item id alone).
+    /// Velors count_item which keys on item id alone).
     pub fn count_item(&self, item: &str) -> i32 {
         self.slots.iter().flatten()
             .filter(|s| !s.is_empty() && s.name == item)
@@ -9635,7 +9635,7 @@ impl BlockEntity {
     }
     /// canAddItem: some slot is empty-and-accepting, or holds the
     /// same item below its stack limit. Slot rules (can_place)
-    /// narrow Horizon's plain container test to Bedrock stations.
+    /// narrow Velors's plain container test to Bedrock stations.
     pub fn can_add_item(&self, stack: &Stack,
                         max_stack: &dyn Fn(&str) -> i32) -> bool {
         if stack.is_empty() {
@@ -9644,7 +9644,7 @@ impl BlockEntity {
         // Borrowed exact predicate, not a probe clone:
         // this used to deep-clone the whole entity (every
         // slot stack, bundle/NBT/side data included) plus
-        // the offered stack and run a full Horizon
+        // the offered stack and run a full Velors
         // insertion just to answer yes/no. `add_item`
         // places at least one item iff some eligible slot
         // (the kind's real slots `can_place` accepts --
@@ -9711,7 +9711,7 @@ impl BlockEntity {
         })
     }
     /// removeItemType: remove up to `amount` of `item`, scanning
-    /// slots in REVERSE order (Horizon remove_type), returning the
+    /// slots in REVERSE order (Velors remove_type), returning the
     /// gathered stack. Bundle-aware: only stacks identical to
     /// the first one drained (name+meta+recursive contents) are
     /// gathered -- merging a different meta/bundle into the
@@ -9767,7 +9767,7 @@ impl BlockEntity {
         }
         out
     }
-    /// setItem with Horizon's limitSize: the stored count is
+    /// setItem with Velors's limitSize: the stored count is
     /// clamped to min(container limit, item limit). Bedrock
     /// containers use the item limit (99 is Java's menu cap, not
     /// applied), narrowed to 1 on single-item station slots
@@ -9823,7 +9823,7 @@ impl BlockEntity {
     }
     /// Comparator output when the chest may be blocked: a redstone
     /// conductor OR a sitting cat directly above silences the
-    /// comparator (Horizon machines_chest_cat_tests: combine(..,
+    /// comparator (Velors machines_chest_cat_tests: combine(..,
     /// false) yields nothing), while a hopper below still pulls
     /// (getContainer(.., true) ignores the block) and only the
     /// menu is refused. Non-chest kinds ignore `blocked`.
@@ -9947,7 +9947,7 @@ mod tests_bh_lane14_a {
         let mut barrel = BlockEntity::new(ContainerKind::Barrel, pos);
         assert_eq!(barrel.open_viewer_edge(), (1, OpenerEdge::Opened));
         assert_eq!(barrel.open_viewer_edge(), (2, OpenerEdge::None));
-        // Horizon barrel recount: (2,1) stays open, silent.
+        // Velors barrel recount: (2,1) stays open, silent.
         assert_eq!(barrel.recount_viewers(1), OpenerEdge::None);
         assert!(barrel.lid_open());
         assert_eq!(barrel.close_viewer_edge(), (0, OpenerEdge::Closed));
@@ -9998,7 +9998,7 @@ mod tests_bh_lane14_a {
         let pos = BlockPos::new(0, 0, 64, 0);
         let mut chest = BlockEntity::new(ContainerKind::Chest, pos);
         chest.slots[0] = Some(Stack::new("minecraft:stone", 64));
-        // Horizon chest-cat: full single slot in 27 reads 1, a
+        // Velors chest-cat: full single slot in 27 reads 1, a
         // sitting cat / conductor above silences it to 0.
         assert_eq!(chest.comparator_output_blocked(false, &|_| 64), 1);
         assert_eq!(chest.comparator_output_blocked(true, &|_| 64), 0);
@@ -10009,7 +10009,7 @@ mod tests_bh_lane14_a {
         let mut fire = BlockEntity::new(ContainerKind::Campfire, pos);
         fire.slots[0] = Some(Stack::new("minecraft:beef", 1));
         assert_eq!(fire.comparator_output(&|_| 64), 0);
-        // Decorated pot signal (Horizon pot tests): 64->15, 32->8,
+        // Decorated pot signal (Velors pot tests): 64->15, 32->8,
         // 63->14, 1->1, empty->0.
         for (count, want) in [(64, 15), (32, 8), (63, 14), (1, 1)] {
             let mut pot = BlockEntity::new(
@@ -10036,8 +10036,8 @@ mod tests_bh_lane14_a {
 }
 
 // -- BH-lane14 part B: decorated pot + chiseled bookshelf --------
-// Horizon decorated_pot.rs (302) / chiseled_bookshelf.rs (209) /
-// horizon-world level/interact.rs hit_slot, adapted to Bedrock.
+// Velors decorated_pot.rs (302) / chiseled_bookshelf.rs (209) /
+// velors-world level/interact.rs hit_slot, adapted to Bedrock.
 
 /// DecoratedPotBlockEntity.WobbleStyle ordinals (BlockEvent 1).
 pub const POT_WOBBLE_POSITIVE: i32 = 0;
@@ -10127,7 +10127,7 @@ impl BlockEntity {
         }
         mask
     }
-    /// After a hopper/dropper moved a book (Horizon
+    /// After a hopper/dropper moved a book (Velors
     /// chiseled_bookshelf_synced): the highest slot whose
     /// occupancy no longer matches the shown block state is the
     /// last-interacted slot. Updates it and returns it, if any.
@@ -10146,18 +10146,18 @@ impl BlockEntity {
     }
 }
 
-/// Chiseled bookshelf hit slot (Horizon hit_slot, rows=2, cols=3):
-/// only the front face counts. `facing`/`face` are horizontal
+/// Chiseled bookshelf hit slot (Velors hit_slot, rows=2, cols=3):
+/// only the front face counts. `facing`/`face` are velorstal
 /// normals (dx,dz) — north (0,-1), south (0,1), west (-1,0),
 /// east (1,0); `local` is the hit point inside the block (0..1).
 /// Slot = row*3 + column, top row first.
 pub fn bookshelf_hit_slot(facing: (i32, i32), face: (i32, i32),
                           local: (f64, f64, f64)) -> Option<usize> {
-    // Single owner: horizon_world::level::interact::hit_slot
-    // (copied Horizon getHitSlot + Bedrock refusal of non-finite /
+    // Single owner: velors_world::level::interact::hit_slot
+    // (copied Velors getHitSlot + Bedrock refusal of non-finite /
     // outside-the-cell hit points); only the Bedrock normal/local
     // spelling is translated here, the geometry is not restated.
-    use horizon_core::geometry::{Direction, Vec3};
+    use velors_core::geometry::{Direction, Vec3};
     let direction = |normal: (i32, i32)| match normal {
         (0, -1) => Some(Direction::North),
         (0, 1) => Some(Direction::South),
@@ -10165,11 +10165,11 @@ pub fn bookshelf_hit_slot(facing: (i32, i32), face: (i32, i32),
         (1, 0) => Some(Direction::East),
         _ => None,
     };
-    horizon_world::level::hit_slot(
+    velors_world::level::hit_slot(
         direction(facing)?,
         direction(face)?,
         // Origin placeholder: `BlockPos::ZERO` is test-support-only.
-        horizon_core::position::BlockPos::default(),
+        velors_core::position::BlockPos::default(),
         Vec3 { x: local.0, y: local.1, z: local.2 },
         2,
         3,
@@ -10256,7 +10256,7 @@ mod tests_bh_lane14_b {
 }
 
 // -- BH-lane14 part C: crafter + beacon + jukebox -----------------
-// Horizon machines/crafter.rs (862), beacon.rs (882),
+// Velors machines/crafter.rs (862), beacon.rs (882),
 // jukebox.rs (1061), adapted to Bedrock.
 
 /// CrafterBlock crafting animation length (ticks).
@@ -10353,7 +10353,7 @@ fn restore_crafter_side_data(stack: &mut Stack, old: &Stack) {
 }
 
 impl BlockEntity {
-    /// Full crafter fire (Horizon crafter_dispense): match grid
+    /// Full crafter fire (Velors crafter_dispense): match grid
     /// (disabled = empty), consume one per occupied cell, start
     /// the 6-tick crafting animation. None = no recipe (server
     /// fires DISPENSE_FAIL_EVENT, nothing is consumed).
@@ -10438,7 +10438,7 @@ impl BlockEntity {
     }
 }
 
-/// Crafter advancement witnesses (Horizon crafter_witnesses):
+/// Crafter advancement witnesses (Velors crafter_witnesses):
 /// non-spectator players whose bounding box intersects the
 /// 17-block box around the crafter centre (strict AABB overlap;
 /// touching a face is out). Boxes are (min, max).
@@ -10465,7 +10465,7 @@ pub fn crafter_witness(
         && player_min.2 < c.2 + 8.5 && player_max.2 > c.2 - 8.5
 }
 
-/// Beacon applyEffects box (Horizon effect_box_hits):
+/// Beacon applyEffects box (Velors effect_box_hits):
 /// AABB(pos).inflate(range).expandTowards(0, height, 0) with
 /// strict intersection against the player box. `height` is the
 /// remaining world height above the beacon (server passes
@@ -10509,7 +10509,7 @@ pub fn beacon_effect_box_hits(
 /// glass = white; the FIRST glass sets the beam to its dye
 /// colour outright (a single red pane makes a red beam, not
 /// pink), and each further glass colour averages with the
-/// current colour ((a+b)/2 per channel, Horizon beacon
+/// current colour ((a+b)/2 per channel, Velors beacon
 /// average). Input colours are 0xRRGGBB dye colours in
 /// bottom-to-top order; returns the final beam colour. A
 /// beacon with no pyramid (levels 0) has no beam — caller
@@ -10536,14 +10536,14 @@ pub fn stained_glass_color(block: &str) -> Option<u32> {
     let n = vanilla_short(block)?;
     let dye = n.strip_suffix("_stained_glass_pane")
         .or_else(|| n.strip_suffix("_stained_glass"))?;
-    // Single owner: horizon_core::color::DYE_DIFFUSE_COLORS
+    // Single owner: velors_core::color::DYE_DIFFUSE_COLORS
     // (texture-diffuse, not sign text colour; the local
     // dye-RGB table that lived here is deleted).
-    horizon_core::color::dye_diffuse_rgb_by_name(dye)
+    velors_core::color::dye_diffuse_rgb_by_name(dye)
 }
 
 impl BlockEntity {
-    /// Jukebox insert (Horizon jukebox.rs): one disc, only into
+    /// Jukebox insert (Velors jukebox.rs): one disc, only into
     /// an empty jukebox; returns the disc handed back on refusal.
     /// On success the server starts the song (level event) and
     /// updates neighbours/comparators (has_record state).
@@ -10673,7 +10673,7 @@ mod tests_bh_lane14_c {
         assert!(!c.crafter_power_edge(true));
         assert!(!c.crafter_power_edge(false));
         assert!(c.crafter_power_edge(true));
-        // Witness box strictness (Horizon crafter_witnesses).
+        // Witness box strictness (Velors crafter_witnesses).
         assert!(crafter_witness(pos, (8.9, 64.0, 0.2),
                                 (9.5, 65.8, 0.8), false));
         assert!(!crafter_witness(pos, (9.0, 64.0, 0.2),
@@ -10694,7 +10694,7 @@ mod tests_bh_lane14_c {
     #[test]
     fn beacon_box_and_beam_color() {
         let pos = BlockPos::new(0, 0, 100, 0);
-        // Horizon effect_box test vectors (range 50, height 384).
+        // Velors effect_box test vectors (range 50, height 384).
         let hit = |x: f64, y: f64| beacon_effect_box_hits(
             pos, 50.0, 384.0, (x - 0.3, y, -0.3), (x + 0.3, y + 1.8, 0.3));
         assert!(hit(-50.2, 100.0));
@@ -10753,7 +10753,7 @@ mod tests_bh_lane14_c {
 }
 
 // -- BH-lane14 part D: furnace/brewing/dispenser/vehicles --------
-// Horizon furnace.rs (909), brewing_remainder.rs, dispenser.rs
+// Velors furnace.rs (909), brewing_remainder.rs, dispenser.rs
 // decision rules, adapted to Bedrock.
 
 impl BlockEntity {
@@ -10771,7 +10771,7 @@ impl BlockEntity {
             return false;
         };
         let fuel_ok = self.brew_fuel > 0 || self.slots[4].as_ref()
-            .map_or(false, |s| horizon_items::item_data::brewing_fuel::bedrock_fuel(&s.name).is_some()
+            .map_or(false, |s| velors_items::item_data::brewing_fuel::bedrock_fuel(&s.name).is_some()
                 && s.count > 0);
         fuel_ok && self.slots[..3].iter().flatten().any(|s| {
             // Same predicate as the tick: a bundle-carrying
@@ -10836,7 +10836,7 @@ pub fn storage_open_blocked(kind: ContainerKind, blocked_above: bool)
 }
 
 /// Double-chest pairing rule: same kind, neither already paired,
-/// horizontally adjacent (same y). Facing is checked by
+/// velorstally adjacent (same y). Facing is checked by
 /// `can_pair_chests_facing` / the store paths below.
 pub fn can_pair_chests(a: ContainerKind, a_paired: bool,
                        b: ContainerKind, b_paired: bool,
@@ -10853,12 +10853,12 @@ pub fn can_pair_chests(a: ContainerKind, a_paired: bool,
         && (i64::from(a_pos.x) - i64::from(b_pos.x)).abs()
             + (i64::from(a_pos.z) - i64::from(b_pos.z)).abs() == 1
 }
-/// Horizontal unit facing of a chest entity, or None when
+/// Velorstal unit facing of a chest entity, or None when
 /// unstamped (the `(0,-1,0)` fresh-entity default / any
-/// non-horizontal value): the server does not stamp chest
+/// non-velorstal value): the server does not stamp chest
 /// facing from block state yet, so unstamped must read as
 /// unknown, never as a real direction that blocks pairing.
-pub fn chest_horizontal_facing(facing: (i32, i32, i32))
+pub fn chest_velorstal_facing(facing: (i32, i32, i32))
     -> Option<(i32, i32)>
 {
     match facing {
@@ -10870,7 +10870,7 @@ pub fn chest_horizontal_facing(facing: (i32, i32, i32))
     }
 }
 /// Facing-aware pairing (vanilla): both halves face the
-/// same horizontal direction and sit SIDE BY SIDE across
+/// same velorstal direction and sit SIDE BY SIDE across
 /// that facing (the pair axis is perpendicular to facing;
 /// front-to-back neighbours never merge). A side whose
 /// facing is unknown (unstamped) imposes no constraint, so
@@ -10885,8 +10885,8 @@ pub fn can_pair_chests_facing(
     if !can_pair_chests(a, a_paired, b, b_paired, a_pos, b_pos) {
         return false;
     }
-    let fa = chest_horizontal_facing(a_facing);
-    let fb = chest_horizontal_facing(b_facing);
+    let fa = chest_velorstal_facing(a_facing);
+    let fb = chest_velorstal_facing(b_facing);
     if let (Some(x), Some(y)) = (fa, fb) {
         if x != y {
             return false;
@@ -10907,34 +10907,34 @@ pub fn can_pair_chests_facing(
 }
 
 // Detector-rail / vehicle-container comparator signal:
-// horizon_gameplay::minecarts::container_signal single owner
+// velors_gameplay::minecarts::container_signal single owner
 // (local vehicle_container_signal duplicate deleted).
 
 /// Pieces of `name` that still fit a slot holding `existing`
 /// pieces at max-stack `cap`. HONEST LABEL (supervisor C):
 /// this is fraction arithmetic -- cap-existing, clamped to
-/// the offer -- computed through Horizon's bundle-contents
+/// the offer -- computed through Velors's bundle-contents
 /// `room_for` as an exact-fraction calculator only (slot as
 /// a bundle of weight existing/cap, each piece 1/cap). It is
-/// NOT Horizon container logic and Horizon decides nothing
+/// NOT Velors container logic and Velors decides nothing
 /// about Bedrock slot placement; the callers' Bedrock rules
 /// (can_place, same_item identity, stack_limit) do.
 fn slot_room_by_fraction(name: &str, existing: i32, cap: i32,
                          offered: i32) -> i32 {
-    // A negative existing count would weigh 0 in Horizon
-    // (horizon_bundle_stack clamps count at 0) and report a
+    // A negative existing count would weigh 0 in Velors
+    // (velors_bundle_stack clamps count at 0) and report a
     // full slot of room; refuse it instead of over-filling.
     if existing < 0 || cap <= 0 || offered <= 0 {
         return 0;
     }
-    use crate::inventory::items::horizon_bundle_stack;
-    let catalog = horizon_items::items::Items::empty();
-    let contents = horizon_items::bundle::CustomBundleContents::from_items(
+    use crate::inventory::items::velors_bundle_stack;
+    let catalog = velors_items::items::Items::empty();
+    let contents = velors_items::bundle::CustomBundleContents::from_items(
         &catalog,
-        vec![horizon_bundle_stack(name, existing, cap)],
-        horizon_items::bundle::BundleSpec::VANILLA);
+        vec![velors_bundle_stack(name, existing, cap)],
+        velors_items::bundle::BundleSpec::VANILLA);
     contents.map_or(0, |c| {
-        c.room_for(&catalog, &horizon_bundle_stack(name, 1, cap))
+        c.room_for(&catalog, &velors_bundle_stack(name, 1, cap))
             .map_or(0, |room| (room as i32).clamp(0, offered.max(0)))
     })
 }
@@ -10943,10 +10943,10 @@ fn slot_room_by_fraction(name: &str, existing: i32, cap: i32,
 /// `1 + floor(14 * average slot fullness)`, capped at 15, 0 when
 /// empty. HONEST LABEL (supervisor C): the fullness sum is
 /// plain fraction arithmetic (each slot contributes
-/// count/max_stack) evaluated through Horizon's bundle-
+/// count/max_stack) evaluated through Velors's bundle-
 /// contents `weight` exact `Fraction` to avoid f32 rounding
 /// at signal boundaries -- a bundle-arithmetic tautology, not
-/// Horizon container logic; the Bedrock comparator formula
+/// Velors container logic; the Bedrock comparator formula
 /// above is this file's. A filled bundle contributes exactly
 /// one max-stack-1 slot (stack_limit), contents add nothing.
 /// Fullness over borrowed stacks with an explicit
@@ -10961,26 +10961,26 @@ fn fullness_signal<'a>(
     stacks: impl Iterator<Item = &'a Stack>,
     slot_count: usize,
     max_stack: &dyn Fn(&str) -> i32) -> u8 {
-    use crate::inventory::items::horizon_bundle_stack;
+    use crate::inventory::items::velors_bundle_stack;
     if slot_count == 0 {
         return 0;
     }
     let inside: Vec<_> = stacks
         .filter(|s| !s.is_empty())
-        .map(|s| horizon_bundle_stack(
+        .map(|s| velors_bundle_stack(
             &s.name, s.count, s.stack_limit(max_stack)))
         .collect();
     if inside.is_empty() {
         return 0;
     }
-    let catalog = horizon_items::items::Items::empty();
-    let contents = horizon_items::bundle::CustomBundleContents::from_items(
-        &catalog, inside, horizon_items::bundle::BundleSpec::VANILLA);
+    let catalog = velors_items::items::Items::empty();
+    let contents = velors_items::bundle::CustomBundleContents::from_items(
+        &catalog, inside, velors_items::bundle::BundleSpec::VANILLA);
     // Fraction overflow only for astronomically overfull slots.
     let Ok(contents) = contents else {
         return 15;
     };
-    // floor(14 * weight / slot_count) on Horizon's exact fraction.
+    // floor(14 * weight / slot_count) on Velors's exact fraction.
     let weight = contents.weight();
     let scaled = (14 * i64::from(weight.numerator()))
         / (i64::from(weight.denominator().max(1))
@@ -11032,7 +11032,7 @@ mod tests_bh_lane14_d {
             f.tick_furnace(&cook, &fuel, &|_| 64);
         }
         assert!(f.cook_progress >= 9);
-        // Same name, different meta: restart (Horizon set_input).
+        // Same name, different meta: restart (Velors set_input).
         f.slots[0].as_mut().unwrap().meta = 1;
         f.tick_furnace(&cook, &fuel, &|_| 64);
         assert!(f.cook_progress <= 1);
@@ -11078,8 +11078,8 @@ mod tests_bh_lane14_d {
         // Vehicle signal + dispenser plan.
         let slots = vec![Some(Stack::new("minecraft:stone", 64));
                          27];
-        assert_eq!(horizon_gameplay::minecarts::container_signal(&slots.iter().map(|s| s.as_ref().map(|s| (s.count, 64))).collect::<Vec<_>>()), 15);
-        assert_eq!(horizon_gameplay::minecarts::container_signal(&[None]), 0);
+        assert_eq!(velors_gameplay::minecarts::container_signal(&slots.iter().map(|s| s.as_ref().map(|s| (s.count, 64))).collect::<Vec<_>>()), 15);
+        assert_eq!(velors_gameplay::minecarts::container_signal(&[None]), 0);
         assert_eq!(dispenser_fire_plan(
             ContainerKind::Dispenser, false, None, "minecraft:stone"),
             (None, true));
@@ -11099,19 +11099,19 @@ mod tests_bh_lane14_d {
 }
 
 #[cfg(all(test, feature = "core-tests"))]
-mod tests_lane_i_horizon {
+mod tests_lane_i_velors {
     use super::*;
     #[test]
     fn fullness_signal_fraction_arithmetic() {
         let half = vec![Some(Stack::new("minecraft:stone", 64)), None];
-        assert_eq!(horizon_gameplay::minecarts::container_signal(&half.iter().map(|s| s.as_ref().map(|s| (s.count, 64))).collect::<Vec<_>>()), 8);
+        assert_eq!(velors_gameplay::minecarts::container_signal(&half.iter().map(|s| s.as_ref().map(|s| (s.count, 64))).collect::<Vec<_>>()), 8);
         let full = vec![Some(Stack::new("minecraft:stone", 64))];
-        assert_eq!(horizon_gameplay::minecarts::container_signal(&full.iter().map(|s| s.as_ref().map(|s| (s.count, 64))).collect::<Vec<_>>()), 15);
+        assert_eq!(velors_gameplay::minecarts::container_signal(&full.iter().map(|s| s.as_ref().map(|s| (s.count, 64))).collect::<Vec<_>>()), 15);
         // One egg in a 16-stack slot of 27: 1+floor(14/(16*27)) = 1.
         let mut slots = vec![None; 27];
         slots[0] = Some(Stack::new("minecraft:egg", 1));
-        assert_eq!(horizon_gameplay::minecarts::container_signal(&slots.iter().map(|s| s.as_ref().map(|s| (s.count, 16))).collect::<Vec<_>>()), 1);
-        assert_eq!(horizon_gameplay::minecarts::container_signal(&[]), 0);
+        assert_eq!(velors_gameplay::minecarts::container_signal(&slots.iter().map(|s| s.as_ref().map(|s| (s.count, 16))).collect::<Vec<_>>()), 1);
+        assert_eq!(velors_gameplay::minecarts::container_signal(&[]), 0);
     }
     #[test]
     fn slot_room_by_fraction_arithmetic() {
@@ -11139,8 +11139,8 @@ mod tests_lane_i_horizon {
         // slot, exactly like an empty one.
         let filled = vec![Some(outer)];
         let empty = vec![Some(Stack::new("minecraft:red_bundle", 1))];
-        assert_eq!(horizon_gameplay::minecarts::container_signal(&filled.iter().map(|s| s.as_ref().map(|s| (s.count, 1))).collect::<Vec<_>>()),
-                   horizon_gameplay::minecarts::container_signal(&empty.iter().map(|s| s.as_ref().map(|s| (s.count, 1))).collect::<Vec<_>>()));
+        assert_eq!(velors_gameplay::minecarts::container_signal(&filled.iter().map(|s| s.as_ref().map(|s| (s.count, 1))).collect::<Vec<_>>()),
+                   velors_gameplay::minecarts::container_signal(&empty.iter().map(|s| s.as_ref().map(|s| (s.count, 1))).collect::<Vec<_>>()));
     }
     fn filled_bundle() -> Stack {
         Stack::with_bundle("minecraft:bundle", 1, 0, vec![
@@ -11286,7 +11286,7 @@ mod tests_lane_i_horizon {
         // Fullness: a filled bundle is a full max-stack-1 slot
         // even under a wrong 64 closure.
         let one = vec![Some(filled_bundle())];
-        assert_eq!(horizon_gameplay::minecarts::container_signal(&one.iter().map(|s| s.as_ref().map(|s| (s.count, 64))).collect::<Vec<_>>()), 15);
+        assert_eq!(velors_gameplay::minecarts::container_signal(&one.iter().map(|s| s.as_ref().map(|s| (s.count, 64))).collect::<Vec<_>>()), 15);
     }
 
 }
@@ -11306,7 +11306,7 @@ mod tests_lane_i_horizon {
 //   edge computed from that total.
 // * The open/close sound was broadcast on every open/close,
 //   including 1->2 and 2->1. `LidUpdate::play_sound` is true
-//   only on the 0->1 / 1->0 edge (Horizon opener counter).
+//   only on the 0->1 / 1->0 edge (Velors opener counter).
 // * Heartbeat eligibility/positions/dedup were re-derived in
 //   server.rs from the clicked half's counter, so opposite-half
 //   viewers deduped to whichever half came first and its count.
@@ -11400,7 +11400,7 @@ impl LidUpdate {
     /// cannot drive redstone from a plain chest/barrel.
     pub fn trapped_signal(&self) -> u8 {
         if self.kind == Some(ContainerKind::TrappedChest) {
-            horizon_world::level::signal_access::
+            velors_world::level::signal_access::
                 bedrock_trapped_chest_signal(self.viewers) as u8
         } else {
             0
@@ -11618,7 +11618,7 @@ impl ContainerStore {
     {
         match self.get(pos) {
             Some(e) if e.kind == ContainerKind::TrappedChest => {
-                horizon_world::level::signal_access::
+                velors_world::level::signal_access::
                     bedrock_trapped_chest_signal(
                         self.total_viewers(pos)) as u8
             }
@@ -11658,7 +11658,7 @@ mod tests_chunk_alias_container_boundaries {
     fn alias_clicked_seam_chest_pairs_reads_writes_and_lids() {
         let mut store = ContainerStore::new();
         store.set_alias(
-            horizon_core::chunk_alias::LevelAlias::repeating(
+            velors_core::chunk_alias::LevelAlias::repeating(
                 Some(4), None).unwrap());
         let west_alias = BlockPos::new(0, 127, 64, 0);
         let east_alias = BlockPos::new(0, 64, 64, 0);
@@ -11695,17 +11695,17 @@ mod tests_chunk_alias_container_boundaries {
     fn cart_placeholder_keys_are_not_canonicalised() {
         let mut store = ContainerStore::new();
         store.set_alias(
-            horizon_core::chunk_alias::LevelAlias::repeating(
+            velors_core::chunk_alias::LevelAlias::repeating(
                 Some(4), Some(3)).unwrap());
         for id in [65i64, 129, -1] {
             let (x, y, z) =
-                horizon_gameplay::minecarts::cart_container_key(id);
+                velors_gameplay::minecarts::cart_container_key(id);
             let pos = BlockPos::new(0, x, y, z);
             store.get_or_create(
                 ContainerKind::HopperMinecart, pos);
             assert!(store.entities.contains_key(&pos));
             assert_eq!(
-                horizon_gameplay::minecarts::cart_id_from_key(
+                velors_gameplay::minecarts::cart_id_from_key(
                     pos.x, pos.y, pos.z),
                 Some(id));
         }
@@ -12738,7 +12738,7 @@ mod tests_hopper_cooldown {
 }
 
 #[cfg(all(test, feature = "core-tests"))]
-mod tests_bh_containers_horizon_sidedness {
+mod tests_bh_containers_velors_sidedness {
     use super::*;
     fn cap(_: &str) -> i32 { 64 }
 
@@ -12786,7 +12786,7 @@ mod tests_bh_containers_horizon_sidedness {
             "minecraft:stone"), vec![0]);
         assert_eq!(hopper_pull_slots(Chest).len(), 27);
         assert!(slot_accepts(Lectern, 0, "minecraft:written_book"));
-        // One book per shelf slot via live Horizon add.
+        // One book per shelf slot via live Velors add.
         let pos = BlockPos::new(0, 0, 64, 0);
         let mut shelf = BlockEntity::new(ChiseledBookshelf, pos);
         let left = shelf.add_item(
@@ -12796,7 +12796,7 @@ mod tests_bh_containers_horizon_sidedness {
         assert!(shelf.slots[1].is_none());
         assert!(!shelf.can_add_item(
             &Stack::new("minecraft:dirt", 1), &cap));
-        // Multi-empty-slot fill preserved (Horizon loop).
+        // Multi-empty-slot fill preserved (Velors loop).
         let mut chest = BlockEntity::new(Chest, pos);
         assert!(chest.add_item(
             Stack::new("minecraft:stone", 130), &cap).is_none());
@@ -15197,7 +15197,7 @@ mod tests_corrupt_shape_overstack_pass {
         // reads a clamped signal, never an overflow.
         let slots = vec![Some(Stack::new(
             "minecraft:stone", i32::MAX))];
-        assert_eq!(horizon_gameplay::minecarts::container_signal(&slots.iter().map(|s| s.as_ref().map(|s| (s.count, 64))).collect::<Vec<_>>()), 15);
+        assert_eq!(velors_gameplay::minecarts::container_signal(&slots.iter().map(|s| s.as_ref().map(|s| (s.count, 64))).collect::<Vec<_>>()), 15);
     }
 }
 
@@ -15627,7 +15627,7 @@ mod tests_hopper_nozzle_pass {
 
     #[test]
     fn nozzle_never_points_up_or_diagonal() {
-        // Valid nozzles pass through: down + horizontals.
+        // Valid nozzles pass through: down + velorstals.
         for f in [(0, -1, 0), (1, 0, 0), (-1, 0, 0),
                   (0, 0, 1), (0, 0, -1)] {
             assert_eq!(hopper_nozzle(f), f);
@@ -15665,7 +15665,7 @@ mod tests_hopper_nozzle_pass {
             assert_eq!(store.get(&hopper).unwrap().facing,
                        (0, -1, 0));
         }
-        // A real horizontal nozzle is untouched.
+        // A real velorstal nozzle is untouched.
         let hopper = BlockPos::new(0, 0, 65, 0);
         let east = BlockPos::new(0, 1, 65, 0);
         let mut store = ContainerStore::new();
@@ -16288,7 +16288,7 @@ mod tests_invisible_slot_phantom_hand_pass {
             .map_or(false, |s| !s.is_empty()));
         assert!(malformed_identity_token_count() >= before + 2,
             "overflow stacks must be counted");
-        // A chest still lands the whole roll: Horizon's
+        // A chest still lands the whole roll: Velors's
         // shuffleAndSplit may spread a rolled stack over
         // several slots, so stack count can grow, but the
         // total item count is preserved exactly.

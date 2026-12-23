@@ -1,9 +1,9 @@
 #!/bin/bash
 # cargo-slot.sh — run ANY cargo command under the one-slot -j2 gate.
 #
-#   scripts/cargo-slot.sh check -p horizon-items
+#   scripts/cargo-slot.sh check -p velors-items
 #   scripts/cargo-slot.sh test --release
-#   scripts/cargo-slot.sh build --release --bin bedrock-horizon
+#   scripts/cargo-slot.sh build --release --bin velors
 #
 # This is the only sanctioned way to run cargo by hand / from an
 # agent on this machine: it queues behind any build already holding

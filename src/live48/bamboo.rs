@@ -2,9 +2,9 @@
 //! (`minecraft:bamboo`).
 //!
 //! Vendored source (read, not copied):
-//! `crates/horizon-world/src/worldgen/bamboo.rs` (156 lines:
+//! `crates/velors-world/src/worldgen/bamboo.rs` (156 lines:
 //! `BambooFeature::from_json` / `BambooFeature::place`,
-//! `BambooError`). Horizon's own code computes every cell:
+//! `BambooError`). Velors's own code computes every cell:
 //! the air-origin and survival gates, stalk height
 //! `next_int_bound(12) + 5`, the podzol disc (probability
 //! draw, radius `next_int_bound(4) + 1`, WorldSurface
@@ -24,7 +24,7 @@
 //! Production caller (grep-verified 2026-12-16, pass 8):
 //! `src/worldgen.rs` `Gen::decorate_bamboo`, dispatched
 //! from `decorate_chunk` on the decoration plan's
-//! `bedrock_horizon:bamboo` row, runs BOTH density
+//! `velors:bamboo` row, runs BOTH density
 //! arms below as per-chunk iteration loops — dense
 //! (bamboo jungle 48 AND hills 49) 15..=160
 //! noise-driven iterations at y = heightmap with
@@ -40,7 +40,7 @@
 //! soil_ok`, 48 only) and the plain-column site are
 //! deleted, so no biome doubles stalks and hills no
 //! longer get nothing. Each accepted attempt calls
-//! `features::horizon_bamboo_cells(podzol_probability,
+//! `features::velors_bamboo_cells(podzol_probability,
 //! origin, rng, block, surface_y)` over a heightfield
 //! reader (radius 4 dense for the podzol disc, radius
 //! 0 sparse, overlay read live so earlier stalks are
@@ -51,7 +51,7 @@
 //! top `max(height, SEA_LEVEL - 1)`) and supplies
 //! that overlay-first first-air y (`SEA_LEVEL`
 //! outside the radius); the features entry forwards
-//! it verbatim to `horizon_bamboo_place`. The old
+//! it verbatim to `velors_bamboo_place`. The old
 //! scan of `block` from the origin height is
 //! deleted, so a sparse origin far above the surface
 //! no longer scans per disc column — but overlay
@@ -60,7 +60,7 @@
 //! overlay air carved into the top lowers it,
 //! matching the overlay-first reader. That entry
 //! is the direct production caller of
-//! `horizon_bamboo_place` here and forwards the
+//! `velors_bamboo_place` here and forwards the
 //! returned cells Bedrock-verbatim: `minecraft:bamboo`
 //! with `age_bit` / `bamboo_leaf_size` /
 //! `bamboo_stalk_thickness`, `minecraft:podzol` with
@@ -111,7 +111,7 @@
 //! below): the two arms are NOT split. The caller
 //! seeds ONE `LegacyRandom` per dispatch of the
 //! single decoration-plan row
-//! `bedrock_horizon:bamboo`
+//! `velors:bamboo`
 //! (`LegacyRandom::new(rng.next_u32() as i64)` on
 //! the plan-reseeded stream) and runs the arms
 //! sequentially on it, dense (`BambooJungle`)
@@ -127,17 +127,17 @@
 //! biome-rejected sparse attempt still consumes
 //! all three geometry draws (a rejected dense
 //! attempt consumes its two). An accepted attempt
-//! then runs Horizon's body immediately on the
+//! then runs Velors's body immediately on the
 //! same stream: air/survival gate failure draws
 //! nothing; dense success (probability 0.2) draws
-//! height (`next_int_bound(12)`), then Horizon's
+//! height (`next_int_bound(12)`), then Velors's
 //! `next_float()`, then radius
 //! (`next_int_bound(4)`) only when that float is
 //! below 0.2; sparse success (probability 0.0,
 //! bare `bamboo_feature` with no podzol feature
 //! on that BDS arm) draws height only — the
 //! `SparseBambooRandom` boundary below answers
-//! Horizon's unconditional podzol comparison
+//! Velors's unconditional podzol comparison
 //! without consuming a phantom float, so no
 //! float/radius draw shifts the stream there.
 //! Consequences,
@@ -153,13 +153,13 @@
 //! count therefore re-rolls the sparse arm even
 //! where its columns are unchanged.
 //! Faithfulness, split verdict: the body-internal
-//! draw order above is Horizon's own
+//! draw order above is Velors's own
 //! (`BambooFeature::place`), but arm-level
-//! seeding is NOT established as Horizon- or
-//! BDS-faithful. Horizon's decoration reseeds
+//! seeding is NOT established as Velors- or
+//! BDS-faithful. Velors's decoration reseeds
 //! per placed feature before placing it
 //! (`set_feature_seed(decoration_seed, index,
-//! step)`, `crates/horizon-world/src/worldgen/
+//! step)`, `crates/velors-world/src/worldgen/
 //! decoration.rs`), and the BDS arms are two
 //! separate feature-rule files (above) — yet no
 //! feature index/step, salt, or seed formula for
@@ -181,7 +181,7 @@
 //! every dense attempt; and `query.noise`'s exact
 //! Bedrock Perlin-simplex function/seed is not
 //! in-repo, so the value fed to the verbatim formula
-//! at `bamboo_noise_cell` is Horizon's seeded surface
+//! at `bamboo_noise_cell` is Velors's seeded surface
 //! NormalNoise at the cell centre (same 80-block cell
 //! sharing, different noise source). A BDS diff on
 //! per-chunk iteration counts is owed; no byte-exact
@@ -216,7 +216,7 @@
 //! the production caller reconciles it as first-air
 //! (`col.height + 1`, see above).
 //! One ordering note: Bedrock's aggregate runs bamboo
-//! first and podzol second (early-out), while Horizon's
+//! first and podzol second (early-out), while Velors's
 //! body draws/writes the podzol disc before the trunk;
 //! both skip podzol when the origin/survival gate
 //! fails, but RNG order and the truncated-stalk case
@@ -239,7 +239,7 @@
 //! its radius (4 dense, 0 sparse), water between a
 //! column top and sea level, and stone below each
 //! column top.
-//! Note Horizon's cap semantics, pinned by a test below: when at least 3
+//! Note Velors's cap semantics, pinned by a test below: when at least 3
 //! trunk cells were written, the first cap overwrites
 //! the stopping cell even if it is a non-air obstacle.
 //!
@@ -264,8 +264,8 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use horizon_world::registry::BlockStateId;
-use horizon_world::worldgen::bamboo::{BambooError, BambooFeature};
+use velors_world::registry::BlockStateId;
+use velors_world::worldgen::bamboo::{BambooError, BambooFeature};
 
 use crate::registry::StateValue;
 
@@ -276,11 +276,11 @@ use crate::registry::StateValue;
 /// Gated to those tests so production and plain-test
 /// builds carry no unused import.
 #[cfg(all(test, feature = "g1-tests"))]
-use horizon_core::random::RandomSource;
+use velors_core::random::RandomSource;
 
-/// One Horizon bamboo write, translated to the Bedrock
+/// One Velors bamboo write, translated to the Bedrock
 /// boundary: stamp with `Gen::put_states` in vector order
-/// (later writes win, as Horizon's cap overwrites require).
+/// (later writes win, as Velors's cap overwrites require).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct BambooCell {
     pub(crate) pos: (i32, i32, i32),
@@ -288,9 +288,9 @@ pub(crate) struct BambooCell {
     pub(crate) bedrock_states: Vec<(String, StateValue)>,
 }
 
-/// Result of one Horizon bamboo placement: Horizon's own
+/// Result of one Velors bamboo placement: Velors's own
 /// success flag plus every write it made, in order. Note
-/// Horizon's semantics: `placed` is also true when the
+/// Velors's semantics: `placed` is also true when the
 /// origin is air but bamboo cannot survive there (the
 /// attempt is recorded, nothing is written).
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -562,7 +562,7 @@ mod stamp_report_tests {
         // the merge must keep only the LAST cell verbatim,
         // never merge state keys across writes (a merged
         // large_leaves/age_bit remnant would stamp a cap
-        // Horizon never wrote). Sorting is lexicographic
+        // Velors never wrote). Sorting is lexicographic
         // (x, then y, then z), write order untouched.
         let stated = |pos, name, states| BambooCell {
             pos, name, bedrock_states: states,
@@ -745,7 +745,7 @@ mod stamp_report_tests {
     #[test]
     fn partition_ignores_placed_flag_and_y_extremes() {
         // The partition is over final cells only: it
-        // must not consult `placed` (Horizon reports
+        // must not consult `placed` (Velors reports
         // placed=true with zero writes on a survival
         // failure, and a merge that early-returned on
         // !placed would silently drop any spill a
@@ -793,7 +793,7 @@ mod stamp_report_tests {
         // only the last write verbatim there. A spill
         // path that deduplicated first-write, or merged
         // state keys across cap writes, would stamp a
-        // cap Horizon never wrote into the neighbour
+        // cap Velors never wrote into the neighbour
         // chunk while every in-chunk pin still passed.
         let stated = |pos, states| BambooCell {
             pos,
@@ -2472,7 +2472,7 @@ const JUNGLE_BAMBOO_ITERATIONS: u32 = 16;
 /// written in the BDS definition (percent).
 pub(crate) const BAMBOO_PODZOL_SCATTER_CHANCE_PERCENT:
     f32 = 20.0;
-/// That scatter chance as the probability Horizon's
+/// That scatter chance as the probability Velors's
 /// feature takes (0.2), derived from the percent
 /// above so the two spellings cannot drift. Dense
 /// arm only; the sparse arm places bare
@@ -2534,14 +2534,14 @@ const _: () = {
 /// `noise` input. The BDS rule samples Bedrock
 /// `query.noise` at `bamboo_noise_cell`, but that
 /// Perlin-simplex function/seed is not in-repo, so
-/// production currently substitutes Horizon's
+/// production currently substitutes Velors's
 /// seeded surface NormalNoise at the cell centre
 /// (module docs; caller in `worldgen.rs`). Naming
 /// the source here keeps that substitution a
 /// deliberate, test-pinned policy rather than an
 /// implicit claim that the value IS `query.noise`.
 /// The substitute may be wrong on every axis that
-/// defines the sampled value: FUNCTION (Horizon
+/// defines the sampled value: FUNCTION (Velors
 /// surface NormalNoise, not Bedrock's Perlin-simplex
 /// `query.noise`), SEED (the surface noise's seed,
 /// not `query.noise`'s unknown seed), and GEOMETRY
@@ -2562,7 +2562,7 @@ pub(crate) enum DenseBambooNoiseSource {
     /// Bedrock `query.noise` itself (not in-repo;
     /// no production caller supplies this yet).
     BedrockQueryNoise,
-    /// Horizon's surface NormalNoise at the cell
+    /// Velors's surface NormalNoise at the cell
     /// centre, fed to the verbatim BDS formula
     /// with no rescaling or offset: none can be
     /// derived in-repo (see
@@ -2573,7 +2573,7 @@ pub(crate) enum DenseBambooNoiseSource {
     /// geometry are all possible (above), so this
     /// arm must never be read as vanilla
     /// `query.noise`.
-    HorizonSurfaceNormalNoiseSubstituteUnrescaledWrongFunctionSeedGeometryPossible,
+    VelorsSurfaceNormalNoiseSubstituteUnrescaledWrongFunctionSeedGeometryPossible,
 }
 
 /// The noise source production currently feeds the
@@ -2585,7 +2585,7 @@ pub(crate) enum DenseBambooNoiseSource {
 pub(crate) const DENSE_BAMBOO_NOISE_SOURCE_POLICY:
     DenseBambooNoiseSource =
     DenseBambooNoiseSource::
-        HorizonSurfaceNormalNoiseSubstituteUnrescaledWrongFunctionSeedGeometryPossible;
+        VelorsSurfaceNormalNoiseSubstituteUnrescaledWrongFunctionSeedGeometryPossible;
 
 /// Substitute sample point in block coords: the
 /// centre of noise cell `(cell_x, cell_z)` under
@@ -2637,7 +2637,7 @@ const _: () = {
     // numerically (function/seed still deviate).
     assert!(match DENSE_BAMBOO_NOISE_SOURCE_POLICY {
         DenseBambooNoiseSource::
-            HorizonSurfaceNormalNoiseSubstituteUnrescaledWrongFunctionSeedGeometryPossible =>
+            VelorsSurfaceNormalNoiseSubstituteUnrescaledWrongFunctionSeedGeometryPossible =>
             true,
         DenseBambooNoiseSource::BedrockQueryNoise =>
             false,
@@ -2679,7 +2679,7 @@ fn dense_bamboo_noise_for_formula(
         DenseBambooNoiseSource::BedrockQueryNoise =>
             noise,
         DenseBambooNoiseSource::
-            HorizonSurfaceNormalNoiseSubstituteUnrescaledWrongFunctionSeedGeometryPossible => {
+            VelorsSurfaceNormalNoiseSubstituteUnrescaledWrongFunctionSeedGeometryPossible => {
             // Labelled substitute: wrong function,
             // seed and geometry all possible, so
             // this value is never vanilla
@@ -2715,7 +2715,7 @@ pub(crate) fn bamboo_noise_cell(
 /// count Molang would never produce.
 ///
 /// Substitution calibration: in production the caller
-/// feeds Horizon's surface NormalNoise at the cell
+/// feeds Velors's surface NormalNoise at the cell
 /// centre instead of `query.noise` (module docs;
 /// named and pinned as
 /// `DENSE_BAMBOO_NOISE_SOURCE_POLICY`), and
@@ -3044,7 +3044,7 @@ mod dense_attempts_podzol_const_pin_tests {
             BAMBOO_PODZOL_SCATTER_CHANCE_PERCENT.to_bits(),
             20.0f32.to_bits());
         // Derived percent/100 is bit-exactly 0.2f32, the
-        // threshold Horizon's podzol draw compares to.
+        // threshold Velors's podzol draw compares to.
         assert_eq!(BAMBOO_PODZOL_PROBABILITY.to_bits(),
                    0.2f32.to_bits());
         assert_eq!(
@@ -3352,7 +3352,7 @@ mod dense_noise_source_policy_tests {
     fn dense_noise_source_is_named_substitute() {
         // Honesty pin: production does NOT feed
         // Bedrock `query.noise` (not in-repo); it
-        // feeds Horizon's surface NormalNoise,
+        // feeds Velors's surface NormalNoise,
         // unrescaled. Flipping this constant
         // without changing the caller to supply
         // real `query.noise` (or a BDS-derived
@@ -3360,7 +3360,7 @@ mod dense_noise_source_policy_tests {
         assert_eq!(
             DENSE_BAMBOO_NOISE_SOURCE_POLICY,
             DenseBambooNoiseSource::
-                HorizonSurfaceNormalNoiseSubstituteUnrescaledWrongFunctionSeedGeometryPossible);
+                VelorsSurfaceNormalNoiseSubstituteUnrescaledWrongFunctionSeedGeometryPossible);
         assert_ne!(
             DENSE_BAMBOO_NOISE_SOURCE_POLICY,
             DenseBambooNoiseSource::BedrockQueryNoise);
@@ -3787,7 +3787,7 @@ mod saturation_edge_tests {
         // and f32 equality cannot tell +0.0 from -0.0,
         // so the whole-contract pins elsewhere would
         // pass with a sign-negative sparse/no-rule
-        // probability. Horizon's decode rejects a
+        // probability. Velors's decode rejects a
         // sign-negative probability outright (see
         // `bamboo_probability_json`); that helper
         // normalises at its own boundary, but the
@@ -3884,7 +3884,7 @@ mod saturation_edge_tests {
 }
 
 /// Podzol probability as JSON number text for
-/// Horizon's `BambooFeature::from_json`, which parses
+/// Velors's `BambooFeature::from_json`, which parses
 /// the text as f64 and casts to f32 (round-to-nearest
 /// at both steps). Ten significant decimal digits
 /// (`{:.9e}`) pin the value far inside half an f32
@@ -3895,7 +3895,7 @@ mod saturation_edge_tests {
 /// surviving the double rounding. Callers validate
 /// finiteness/range before formatting. The one
 /// deliberate exception to exact bits is `-0.0`: it
-/// passes every range check, but Horizon's decode
+/// passes every range check, but Velors's decode
 /// rejects a sign-negative probability outright, so
 /// it is spelled as `+0.0` here at the boundary
 /// instead of depending on each caller to normalise
@@ -3923,7 +3923,7 @@ mod bamboo_probability_json_edge_tests {
                    "{\"probability\":0.000000000e0}");
         assert_eq!(bamboo_probability_json(1.0),
                    "{\"probability\":1.000000000e0}");
-        // `horizon_bamboo_place` accepts any validated
+        // `velors_bamboo_place` accepts any validated
         // probability in [0, 1] (non-finite and
         // out-of-range values error before this helper
         // is reached), and the decoded feature is
@@ -3983,7 +3983,7 @@ fn bamboo_iterations(
     }
 }
 
-/// Podzol probability to pass `horizon_bamboo_place`
+/// Podzol probability to pass `velors_bamboo_place`
 /// for a density arm: 0.2 on the dense arm (the
 /// aggregate's optional podzol), 0.0 elsewhere (the
 /// sparse arm has no podzol feature at all).
@@ -4134,12 +4134,12 @@ pub(crate) fn bamboo_sparse_y_extent(
 /// and neither in-repo source settles whether they
 /// should:
 ///
-/// * Podzol disc (Horizon, settled): the disc stamps
+/// * Podzol disc (Velors, settled): the disc stamps
 ///   at `height(WorldSurface, x, z) - 1`
-///   (`crates/horizon-world/src/worldgen/bamboo.rs`),
+///   (`crates/velors-world/src/worldgen/bamboo.rs`),
 ///   and WorldSurface counts every non-air cell as
 ///   opaque (`HeightmapType::is_opaque` is `!is_air`
-///   in `crates/horizon-world/src/heightmap.rs`), so
+///   in `crates/velors-world/src/heightmap.rs`), so
 ///   water raises the surface: over a column top at
 ///   50 with water to `SEA_LEVEL - 1`, the first-air
 ///   surface is `SEA_LEVEL` and the disc target is
@@ -4179,7 +4179,7 @@ pub(crate) fn bamboo_sparse_y_extent(
 /// the attempt origin would change the sparse draw
 /// bound (`[0, 2 * heightmap]`) and hence the shared
 /// stream on every submerged sparse column, while
-/// un-flooring the disc would contradict Horizon's
+/// un-flooring the disc would contradict Velors's
 /// WorldSurface predicate. The divergence is pinned
 /// by `heightmap_policy_divergence_tests`: on a
 /// submerged column the dense body writes nothing
@@ -4211,7 +4211,7 @@ pub(crate) fn bamboo_sparse_y_extent(
 pub(crate) enum BambooHeightmapPolicy {
     /// Current production split: attempt heightmap
     /// is the column top + 1 (no floor), podzol
-    /// surface is sea-floored (Horizon WorldSurface).
+    /// surface is sea-floored (Velors WorldSurface).
     AttemptTopPlusOnePodzolSeaFloored,
     /// Alternative if BDS proves `query.heightmap`
     /// counts water like WorldSurface: the attempt
@@ -4241,7 +4241,7 @@ pub(crate) struct BambooHeightmapReadings {
     /// origin y, and the value the sparse extent
     /// `[0, 2 * heightmap]` doubles.
     pub(crate) attempt_heightmap: i32,
-    /// Podzol-disc first-air surface y (Horizon
+    /// Podzol-disc first-air surface y (Velors
     /// WorldSurface); the disc stamps one below it.
     pub(crate) podzol_surface_y: i32,
 }
@@ -4258,7 +4258,7 @@ pub(crate) struct BambooHeightmapReadings {
 ///   column (`None` if none; overlay air and
 ///   unknown-id overlay cells never raise it);
 /// * podzol base additionally floors at
-///   `SEA_LEVEL - 1` (Horizon WorldSurface: water
+///   `SEA_LEVEL - 1` (Velors WorldSurface: water
 ///   is non-air), attempt base does not under the
 ///   current policy, and does under
 ///   `SeaFlooredBoth` (attempt then equals the
@@ -4363,7 +4363,7 @@ mod heightmap_policy_divergence_tests {
         // SEA_LEVEL 63). Current policy: attempt
         // heightmap 51 (top + 1, no floor, inside the
         // water), podzol-disc surface 63 (sea-floored,
-        // Horizon WorldSurface) -- a difference of
+        // Velors WorldSurface) -- a difference of
         // exactly the 12-cell water depth, caused by
         // the disc side's single SEA_LEVEL - 1 base
         // floor and nothing else. Under SeaFlooredBoth
@@ -4945,7 +4945,7 @@ mod heightmap_policy_divergence_tests {
         // Column top 50 (dirt), water 51..=62, air
         // from SEA_LEVEL: the disc surface is 63
         // under both policies. Current origin 51 is
-        // water, so Horizon's air gate rejects it
+        // water, so Velors's air gate rejects it
         // (`placed` false); sea-floored origin 63 is
         // air over water, so survival rejects it
         // (`placed` true). Either way: no cells (the
@@ -4969,7 +4969,7 @@ mod heightmap_policy_divergence_tests {
             let origin_y = bamboo_heightmap_readings(
                 50, policy).map(|r| r.attempt_heightmap).unwrap();
             let mut rng = LegacyRandom::new(5);
-            let out = horizon_bamboo_place(
+            let out = velors_bamboo_place(
                 1.0, (8, origin_y, 8), &mut rng,
                 submerged,
                 |_, _| {
@@ -5099,7 +5099,7 @@ mod footprint_none_arm_tests {
 const ID_AIR: u32 = 0;
 const ID_STONE: u32 = 3;
 /// Canonical bamboo soil set for this module: vanilla
-/// `#minecraft:bamboo_plantable_on` / Horizon
+/// `#minecraft:bamboo_plantable_on` / Velors
 /// `supports_bamboo` minus the bamboo/sapling self-stack
 /// (spelled in `bamboo_survives_on`) — substrate
 /// (#dirt + #grass_blocks + #moss_blocks + #mud, incl.
@@ -5304,7 +5304,7 @@ fn require_bamboo_soil_and_tag_sets(
         // soil defaults are appended after the fixed
         // defaults, so the compound keeps the soil id
         // for that name (e.g. `air` would resolve to a
-        // soil state and Horizon's air checks would
+        // soil state and Velors's air checks would
         // never match ID_AIR), while `name_id` resolves
         // the fixed id. Name it instead.
         if matches!(*soil, "air" | "cave_air" | "void_air"
@@ -5347,7 +5347,7 @@ fn require_bamboo_soil_and_tag_sets(
     }
     // Podzol itself must be a soil even when the tag
     // no longer lists it: the disc writes podzol and
-    // `horizon_bamboo_feature` resolves its default
+    // `velors_bamboo_feature` resolves its default
     // from the synthetic registry, which is built
     // from `soils` alone. Without this, a tag/soil
     // pair that drops podzol from both passes the
@@ -5732,7 +5732,7 @@ mod soil_set_guard_tests {
     fn reserved_soil_name_fails_loudly() {
         // `air` as a soil would overwrite the fixed air
         // default with a soil id in the defaults
-        // compound, so Horizon's air checks would never
+        // compound, so Velors's air checks would never
         // match the id the reader reports for air.
         for reserved in ["air", "cave_air", "void_air",
             "stone", "bamboo", "bamboo_sapling"]
@@ -7522,11 +7522,11 @@ fn bamboo_state_id(age: u32, leaves: usize, stage: u32) -> u32 {
         + leaves.min(2) as u32 * 2 + stage.min(1)
 }
 
-/// Decode the copied Horizon feature over the synthetic
+/// Decode the copied Velors feature over the synthetic
 /// registry. Cached per generation thread and probability
 /// (the feature owns its ids/tags; no registry reference
-/// escapes), mirroring `horizon_chorus_feature`.
-fn horizon_bamboo_feature(
+/// escapes), mirroring `velors_chorus_feature`.
+fn velors_bamboo_feature(
     podzol_probability: f32,
 ) -> Result<BambooFeature, String> {
     // Before the cache, so an emptied set errors on
@@ -7545,7 +7545,7 @@ fn horizon_bamboo_feature(
         {
             return Ok(feature.clone());
         }
-        use horizon_core::nbt::Tag;
+        use velors_core::nbt::Tag;
         let plain = |id: &str| {
             Tag::compound([("id", Tag::String(id.into()))])
         };
@@ -7594,10 +7594,10 @@ fn horizon_bamboo_feature(
                 Tag::Int(4 + i as i32),
             ));
         }
-        let registry = horizon_world::registry::BlockRegistry::
+        let registry = velors_world::registry::BlockRegistry::
             from_nbt(&Tag::compound([
                 ("DataVersion",
-                 Tag::Int(horizon_world::DATA_VERSION)),
+                 Tag::Int(velors_world::DATA_VERSION)),
                 ("states", Tag::List(states)),
                 ("defaults", Tag::compound(
                     defaults.iter()
@@ -7611,7 +7611,7 @@ fn horizon_bamboo_feature(
                 .map(|n| format!("minecraft:{n}")).collect(),
         )]);
         // Integer-typed properties, classified exactly as
-        // Horizon's `integer_properties` (and features.rs
+        // Velors's `integer_properties` (and features.rs
         // `veg_integer_properties`): a property is integer
         // when every value it takes is a decimal integer.
         // This registry's bamboo `age`/`stage` (0..=1)
@@ -7640,7 +7640,7 @@ fn horizon_bamboo_feature(
                 })
                 .collect()
         };
-        let bindings = horizon_world::worldgen::block_feature::
+        let bindings = velors_world::worldgen::block_feature::
             FeatureBlockBindings::with_tags(
                 &registry, integers, &tags)
             .map_err(|e| format!("bamboo bindings: {e}"))?;
@@ -7694,19 +7694,19 @@ mod bamboo_state_id_edge_tests {
 /// Caller-terrain adapter: reads Bedrock block names
 /// (`None` = air; unknown names read as stone, a
 /// conservative obstacle that is neither air, plantable,
-/// nor podzol-replaceable), records Horizon's writes so
+/// nor podzol-replaceable), records Velors's writes so
 /// later reads in the same placement see them, and answers
-/// Horizon's two placement queries — `block_survives`
+/// Velors's two placement queries — `block_survives`
 /// (plantable-ground rule) and WorldSurface `height`
 /// (caller's first-air y per column).
-struct HorizonBambooWorld<'a> {
+struct VelorsBambooWorld<'a> {
     block: &'a dyn Fn(i32, i32, i32) -> Option<&'static str>,
     surface_y: &'a dyn Fn(i32, i32) -> i32,
     writes: Vec<((i32, i32, i32), BlockStateId)>,
     overlay: HashMap<(i32, i32, i32), BlockStateId>,
 }
 
-impl HorizonBambooWorld<'_> {
+impl VelorsBambooWorld<'_> {
     fn read_name(&self, x: i32, y: i32, z: i32) -> &'static str {
         if let Some(&id) = self.overlay.get(&(x, y, z)) {
             return state_name(id);
@@ -7770,7 +7770,7 @@ fn state_name(id: BlockStateId) -> &'static str {
 
 /// Ground bamboo can survive on: bamboo/sapling
 /// self-stack plus the canonical `SOILS` set
-/// (`#minecraft:bamboo_plantable_on` / Horizon's
+/// (`#minecraft:bamboo_plantable_on` / Velors's
 /// `supports_bamboo`, pinned at `SOILS` — substrate
 /// incl. `muddy_mangrove_roots`, #sand incl.
 /// `suspicious_sand`, gravel incl.
@@ -7782,7 +7782,7 @@ fn state_name(id: BlockStateId) -> &'static str {
 /// not plantable-on). The production caller no longer
 /// pre-gates attempts on a local soil list (the old
 /// vegetation `soil_ok` arm is deleted), so this rule
-/// is the survival gate Horizon actually consults.
+/// is the survival gate Velors actually consults.
 ///
 /// `pub(crate)` so crate callers/integrators reuse this
 /// single survival rule instead of duplicating the soil
@@ -7811,8 +7811,8 @@ pub(crate) fn bamboo_survives_on(below: &str) -> bool {
         || SOILS.contains(&below)
 }
 
-impl horizon_world::worldgen::feature::FeatureWorld
-    for HorizonBambooWorld<'_>
+impl velors_world::worldgen::feature::FeatureWorld
+    for VelorsBambooWorld<'_>
 {
     type Error = std::convert::Infallible;
     fn block(
@@ -7836,7 +7836,7 @@ impl horizon_world::worldgen::feature::FeatureWorld
 
 /// Fixed non-soil ids (the three airs + stone) are
 /// the synthetic registry's floor: if one shifted
-/// into the soil block starting at 4, Horizon air
+/// into the soil block starting at 4, Velors air
 /// checks would miss cave/void air and bamboo could
 /// survive on air/stone. Pin their name round-trip,
 /// non-survival, unknown-id fail-closed stone, and
@@ -7844,7 +7844,7 @@ impl horizon_world::worldgen::feature::FeatureWorld
 #[cfg(all(test, feature = "g1-tests"))]
 mod bamboo_name_registry_tests {
     use super::*;
-    use horizon_world::worldgen::feature::FeatureWorld as _;
+    use velors_world::worldgen::feature::FeatureWorld as _;
 
     #[test]
     fn fixed_non_soil_ids_round_trip_and_never_support() {
@@ -7869,7 +7869,7 @@ mod bamboo_name_registry_tests {
         }
         let block = |_x: i32, _y: i32, _z: i32| None;
         let surface_y = |_x: i32, _z: i32| 64;
-        let mut world = HorizonBambooWorld {
+        let mut world = VelorsBambooWorld {
             block: &block, surface_y: &surface_y,
             writes: Vec::new(), overlay: HashMap::new(),
         };
@@ -7891,14 +7891,14 @@ mod bamboo_name_registry_tests {
         // ground bare or singly `minecraft:`-prefixed,
         // and only `read_name` stripping + the
         // `dirt_with_roots` alias turn that spelling
-        // into the synthetic soil id Horizon reads for
+        // into the synthetic soil id Velors reads for
         // podzol replacement and `block_survives`.
         // The sapling spellings are pinned separately;
         // every one of the 15 soils must convert the
         // same way, in both read paths, or that soil
         // silently reads as stone (neither plantable
         // nor replaceable) in generation.
-        use horizon_world::worldgen::placement::
+        use velors_world::worldgen::placement::
             PlacementContext as _;
         let soils: [(&str, &str); 15] = [
             ("grass_block", "minecraft:grass_block"),
@@ -7962,7 +7962,7 @@ mod bamboo_name_registry_tests {
             }
         };
         let surface_y = |_x: i32, _z: i32| 64;
-        let mut world = HorizonBambooWorld {
+        let mut world = VelorsBambooWorld {
             block: &block,
             surface_y: &surface_y,
             writes: Vec::new(),
@@ -8075,7 +8075,7 @@ mod bamboo_name_registry_tests {
                 None
             }
         };
-        let mut world = HorizonBambooWorld {
+        let mut world = VelorsBambooWorld {
             block: &block,
             surface_y: &surface_y,
             writes: Vec::new(),
@@ -8100,38 +8100,38 @@ mod bamboo_name_registry_tests {
     }
 }
 
-impl horizon_world::worldgen::placement::PlacementContext
-    for HorizonBambooWorld<'_>
+impl velors_world::worldgen::placement::PlacementContext
+    for VelorsBambooWorld<'_>
 {
     fn generation(
         &self,
-    ) -> horizon_world::worldgen::anchor::WorldGenerationContext
+    ) -> velors_world::worldgen::anchor::WorldGenerationContext
     {
         crate::features::bedrock_carver_context()
     }
     fn min_y(
         &mut self,
     ) -> Result<i32,
-        horizon_world::worldgen::placement::PlacementQueryError>
+        velors_world::worldgen::placement::PlacementQueryError>
     {
         Ok(crate::worldgen::MIN_Y)
     }
     fn max_y(
         &mut self,
     ) -> Result<i32,
-        horizon_world::worldgen::placement::PlacementQueryError>
+        velors_world::worldgen::placement::PlacementQueryError>
     {
         Ok(crate::worldgen::MAX_Y)
     }
     fn height(
         &mut self,
-        kind: horizon_world::heightmap::HeightmapType,
+        kind: velors_world::heightmap::HeightmapType,
         x: i32,
         z: i32,
     ) -> Result<i32,
-        horizon_world::worldgen::placement::PlacementQueryError>
+        velors_world::worldgen::placement::PlacementQueryError>
     {
-        // Horizon asks WorldSurface only, and the
+        // Velors asks WorldSurface only, and the
         // caller's `surface_y` models exactly that
         // (first-air y). Answering any other kind
         // (OceanFloor, MotionBlocking, the WG
@@ -8141,10 +8141,10 @@ impl horizon_world::worldgen::placement::PlacementContext
         // the other live48 adapters do for heightmaps
         // they do not model.
         if kind
-            != horizon_world::heightmap::HeightmapType::
+            != velors_world::heightmap::HeightmapType::
                 WorldSurface
         {
-            return Err(horizon_world::worldgen::
+            return Err(velors_world::worldgen::
                 placement::PlacementQueryError::Unavailable);
         }
         Ok((self.surface_y)(x, z))
@@ -8153,7 +8153,7 @@ impl horizon_world::worldgen::placement::PlacementContext
         &mut self,
         position: [i32; 3],
     ) -> Result<BlockStateId,
-        horizon_world::worldgen::placement::PlacementQueryError>
+        velors_world::worldgen::placement::PlacementQueryError>
     {
         Ok(self.read_id(position[0], position[1], position[2]))
     }
@@ -8162,7 +8162,7 @@ impl horizon_world::worldgen::placement::PlacementContext
         _state: BlockStateId,
         position: [i32; 3],
     ) -> Result<bool,
-        horizon_world::worldgen::placement::PlacementQueryError>
+        velors_world::worldgen::placement::PlacementQueryError>
     {
         // wrapping: an origin at i32::MIN must not panic
         // in debug builds; the wrapped cell reads as
@@ -8174,7 +8174,7 @@ impl horizon_world::worldgen::placement::PlacementContext
     }
 }
 
-/// Derived `PlacementContext` contracts Horizon reaches
+/// Derived `PlacementContext` contracts Velors reaches
 /// through this adapter's `min_y`/`max_y`/`block_state`:
 /// build-height membership and section reads must stop
 /// exactly at the bounds even when caller terrain (or an
@@ -8186,9 +8186,9 @@ impl horizon_world::worldgen::placement::PlacementContext
 #[cfg(all(test, feature = "g1-tests"))]
 mod placement_context_derived_tests {
     use super::*;
-    use horizon_world::heightmap::HeightmapType;
-    use horizon_world::worldgen::feature::FeatureWorld as _;
-    use horizon_world::worldgen::placement::PlacementContext as _;
+    use velors_world::heightmap::HeightmapType;
+    use velors_world::worldgen::feature::FeatureWorld as _;
+    use velors_world::worldgen::placement::PlacementContext as _;
 
     #[test]
     fn derived_queries_stop_at_build_bounds() {
@@ -8204,7 +8204,7 @@ mod placement_context_derived_tests {
             }
         };
         let surface_y = |_x: i32, _z: i32| 64;
-        let mut world = HorizonBambooWorld {
+        let mut world = VelorsBambooWorld {
             block: &block,
             surface_y: &surface_y,
             writes: Vec::new(),
@@ -8246,7 +8246,7 @@ mod placement_context_derived_tests {
     }
 }
 
-/// Translate one Horizon write to Bedrock name/states.
+/// Translate one Velors write to Bedrock name/states.
 fn bedrock_cell(
     pos: (i32, i32, i32),
     state: BlockStateId,
@@ -8283,16 +8283,16 @@ fn bedrock_cell(
             bedrock_states: Vec::new(),
         })
     } else {
-        // Horizon bamboo writes nothing else; drop rather
+        // Velors bamboo writes nothing else; drop rather
         // than invent a Bedrock name for it.
         None
     }
 }
 
 /// Sapling conversion boundary: `bamboo_sapling` is a
-/// synthetic-registry citizen (so Horizon reads it as
+/// synthetic-registry citizen (so Velors reads it as
 /// self-stack ground and a non-air obstacle) but never
-/// a Horizon write, so every conversion involving it —
+/// a Velors write, so every conversion involving it —
 /// caller name -> synthetic id, id -> name, overlay
 /// read-back, Bedrock stamp translation — is pinned
 /// here. A regression that folded the sapling into the
@@ -8303,9 +8303,9 @@ fn bedrock_cell(
 mod sapling_conversion_tests {
     use super::*;
     use crate::features::LegacyRandom;
-    use horizon_world::worldgen::feature::
+    use velors_world::worldgen::feature::
         FeatureWorld as _;
-    use horizon_world::worldgen::placement::
+    use velors_world::worldgen::placement::
         PlacementContext as _;
 
     #[test]
@@ -8390,7 +8390,7 @@ mod sapling_conversion_tests {
             _ => None,
         };
         let surface_y = |_x: i32, _z: i32| 64;
-        let mut world = HorizonBambooWorld {
+        let mut world = VelorsBambooWorld {
             block: &block,
             surface_y: &surface_y,
             writes: Vec::new(),
@@ -8446,7 +8446,7 @@ mod sapling_conversion_tests {
     #[test]
     fn sapling_overlay_reads_back_but_never_stamps() {
         // A sapling in the overlay (written by an
-        // earlier decoration pass, never by Horizon's
+        // earlier decoration pass, never by Velors's
         // bamboo body) must read back as the sapling
         // and admit survival above it, yet the Bedrock
         // stamp translation must drop it: converting
@@ -8458,7 +8458,7 @@ mod sapling_conversion_tests {
             if y == 63 { Some("dirt") } else { None }
         };
         let surface_y = |_x: i32, _z: i32| 64;
-        let mut world = HorizonBambooWorld {
+        let mut world = VelorsBambooWorld {
             block: &block,
             surface_y: &surface_y,
             writes: Vec::new(),
@@ -8476,7 +8476,7 @@ mod sapling_conversion_tests {
         assert_eq!(world.block_survives(
             stalk, [0, 65, 0]), Ok(true));
         // Stamp translation drops the sapling at any
-        // position, while the two real Horizon writes
+        // position, while the two real Velors writes
         // still convert.
         assert!(bedrock_cell((0, 64, 0), sapling).is_none());
         assert!(bedrock_cell((-8, i32::MIN, 8), sapling)
@@ -8531,7 +8531,7 @@ mod sapling_conversion_tests {
                 }
             };
             let mut rng = LegacyRandom::new(5);
-            let out = horizon_bamboo_place(
+            let out = velors_bamboo_place(
                 0.0, (8, 64, 8), &mut rng, terrain,
                 |_, _| 64)
                 .expect("bamboo places on sapling ground");
@@ -8561,7 +8561,7 @@ mod sapling_conversion_tests {
             }
         };
         let mut rng = LegacyRandom::new(5);
-        let out = horizon_bamboo_place(
+        let out = velors_bamboo_place(
             1.0, (8, 64, 8), &mut rng, at_origin,
             |_, _| 64)
             .expect("gate failure is not an error");
@@ -8584,7 +8584,7 @@ mod sapling_conversion_tests {
             }
         };
         let mut rng = LegacyRandom::new(5);
-        let out = horizon_bamboo_place(
+        let out = velors_bamboo_place(
             0.0, (8, 64, 8), &mut rng, ceiling, |_, _| 64)
             .expect("truncated stalk places");
         assert!(out.placed);
@@ -8729,7 +8729,7 @@ mod sapling_conversion_tests {
             _ => None,
         };
         let surface_y = |_x: i32, _z: i32| 64;
-        let mut world = HorizonBambooWorld {
+        let mut world = VelorsBambooWorld {
             block: &block,
             surface_y: &surface_y,
             writes: Vec::new(),
@@ -8840,7 +8840,7 @@ mod sapling_conversion_tests {
             },
             _ => None,
         };
-        let mut world = HorizonBambooWorld {
+        let mut world = VelorsBambooWorld {
             block: &block,
             surface_y: &surface_y,
             writes: Vec::new(),
@@ -8951,7 +8951,7 @@ mod sapling_conversion_tests {
             _ => None,
         };
         let surface_y = |_x: i32, _z: i32| 64;
-        let mut world = HorizonBambooWorld {
+        let mut world = VelorsBambooWorld {
             block: &block,
             surface_y: &surface_y,
             writes: Vec::new(),
@@ -9020,7 +9020,7 @@ mod sapling_conversion_tests {
             _ => None,
         };
         let surface_y = |_x: i32, _z: i32| 64;
-        let mut world = HorizonBambooWorld {
+        let mut world = VelorsBambooWorld {
             block: &block,
             surface_y: &surface_y,
             writes: Vec::new(),
@@ -9087,7 +9087,7 @@ mod sapling_conversion_tests {
             _ => None,
         };
         let surface_y = |_x: i32, _z: i32| 64;
-        let mut world = HorizonBambooWorld {
+        let mut world = VelorsBambooWorld {
             block: &block,
             surface_y: &surface_y,
             writes: Vec::new(),
@@ -9183,11 +9183,11 @@ mod sapling_conversion_tests {
         // write-only: the sapling (immediately below
         // the stalk range) and every other synthetic
         // id except podzol drop, while the two real
-        // Horizon writes keep their exact world pos --
+        // Velors writes keep their exact world pos --
         // no chunk-local normalisation that would
         // misplace spill cells across a border, and no
         // off-by-one widening that would stamp a
-        // sapling/soil Horizon never wrote.
+        // sapling/soil Velors never wrote.
         let podzol_id = name_id("podzol");
         for id in 0..ID_BAMBOO_BASE {
             if id == podzol_id {
@@ -9313,9 +9313,9 @@ mod sapling_conversion_tests {
 #[cfg(all(test, feature = "g1-tests"))]
 mod bamboo_adapter_slice_tests {
     use super::*;
-    use horizon_core::random::RandomSource as _;
-    use horizon_world::heightmap::HeightmapType;
-    use horizon_world::worldgen::placement::{
+    use velors_core::random::RandomSource as _;
+    use velors_world::heightmap::HeightmapType;
+    use velors_world::worldgen::placement::{
         PlacementContext as _, PlacementQueryError,
     };
     use std::cell::Cell;
@@ -9324,12 +9324,12 @@ mod bamboo_adapter_slice_tests {
     fn adapter_bounds_and_name_spellings_fail_closed() {
         // The adapter's bounds answers and caller-name
         // spelling gate were unpinned: min_y/max_y/
-        // generation could drift apart (Horizon's disc
+        // generation could drift apart (Velors's disc
         // walk trusts all three), and a name reader
         // that stripped prefixes repeatedly or folded
         // case would admit spellings no production
         // reader reports as plantable soil.
-        use horizon_world::worldgen::feature::
+        use velors_world::worldgen::feature::
             FeatureWorld as _;
         // y selects the spelling under test.
         let block = |_x: i32, y: i32, _z: i32| match y {
@@ -9346,14 +9346,14 @@ mod bamboo_adapter_slice_tests {
             _ => None,
         };
         let surface_y = |_x: i32, _z: i32| 64;
-        let mut world = HorizonBambooWorld {
+        let mut world = VelorsBambooWorld {
             block: &block,
             surface_y: &surface_y,
             writes: Vec::new(),
             overlay: HashMap::new(),
         };
         // Bounds agree with each other and with the
-        // generation context Horizon receives.
+        // generation context Velors receives.
         assert_eq!(world.min_y(), Ok(crate::worldgen::MIN_Y));
         assert_eq!(world.max_y(), Ok(crate::worldgen::MAX_Y));
         let generation = world.generation();
@@ -9406,7 +9406,7 @@ mod bamboo_adapter_slice_tests {
             calls.set(calls.get() + 1);
             64 + x + z
         };
-        let mut world = HorizonBambooWorld {
+        let mut world = VelorsBambooWorld {
             block: &block,
             surface_y: &surface_y,
             writes: Vec::new(),
@@ -9432,10 +9432,10 @@ mod bamboo_adapter_slice_tests {
         // contracts of the caller-terrain adapter were
         // only exercised indirectly through placement:
         // a regression that read caller terrain over
-        // Horizon's own writes, treated an unknown name
+        // Velors's own writes, treated an unknown name
         // as air/soil, or checked survival at the origin
         // cell instead of below it would pass those.
-        use horizon_world::worldgen::feature::
+        use velors_world::worldgen::feature::
             FeatureWorld as _;
         // Soil only at y=63, unknown block at y=70,
         // air elsewhere.
@@ -9445,7 +9445,7 @@ mod bamboo_adapter_slice_tests {
             _ => None,
         };
         let surface_y = |_x: i32, _z: i32| 64;
-        let mut world = HorizonBambooWorld {
+        let mut world = VelorsBambooWorld {
             block: &block,
             surface_y: &surface_y,
             writes: Vec::new(),
@@ -9473,7 +9473,7 @@ mod bamboo_adapter_slice_tests {
         assert_eq!(
             world.block_survives(stalk, [0, 65, 0]),
             Ok(false));
-        // Horizon's own write wins over caller terrain
+        // Velors's own write wins over caller terrain
         // on later reads, in both directions: podzol
         // stamped over air reads back as podzol and
         // admits survival above it, and air written
@@ -9499,7 +9499,7 @@ mod bamboo_adapter_slice_tests {
             world.block_survives(stalk, [0, 64, 0]),
             Ok(false));
         // Writes are recorded in order for the caller
-        // to translate, exactly as Horizon issued them.
+        // to translate, exactly as Velors issued them.
         assert_eq!(
             world.writes,
             vec![
@@ -9580,7 +9580,7 @@ mod bamboo_adapter_slice_tests {
         // phantom 1.0 (or ate the parent's phantom
         // while minting) would shift that stream and
         // the parent's podzol comparison silently.
-        use horizon_core::random::PositionalRandom as _;
+        use velors_core::random::PositionalRandom as _;
         let mut inner = crate::features::LegacyRandom::new(11);
         let mut sparse = SparseBambooRandom {
             inner: SparseBambooInner::Borrowed(&mut inner),
@@ -9625,7 +9625,7 @@ mod bamboo_adapter_slice_tests {
         // bamboo mirrored across the diagonal. Pin each
         // entry point at asymmetric coordinates whose
         // transpose holds a different answer.
-        use horizon_world::worldgen::feature::
+        use velors_world::worldgen::feature::
             FeatureWorld as _;
         // Soil at (3, 63, -2); its transpose is an
         // unknown obstacle, everything else air.
@@ -9635,7 +9635,7 @@ mod bamboo_adapter_slice_tests {
             _ => None,
         };
         let surface_y = |x: i32, z: i32| 100 + 10 * x + z;
-        let mut world = HorizonBambooWorld {
+        let mut world = VelorsBambooWorld {
             block: &block,
             surface_y: &surface_y,
             writes: Vec::new(),
@@ -9687,7 +9687,7 @@ mod bamboo_adapter_slice_tests {
 /// 0.0. The BDS sparse rule places bare
 /// `bamboo_feature` — no `optional_podzol_feature`
 /// exists on that arm to draw a scatter chance — but
-/// Horizon's copied body draws `next_float()`
+/// Velors's copied body draws `next_float()`
 /// unconditionally after the stalk height and compares
 /// it against the probability, so encoding the absent
 /// podzol feature as 0.0 would consume a phantom float
@@ -9695,8 +9695,8 @@ mod bamboo_adapter_slice_tests {
 /// stream. This wrapper answers that one comparison
 /// itself (1.0, never `< 0.0`, so no disc and no radius
 /// draw) without touching the underlying stream; every
-/// other draw delegates in Horizon's order. Probability
-/// above 0.0 never uses the wrapper, so Horizon's
+/// other draw delegates in Velors's order. Probability
+/// above 0.0 never uses the wrapper, so Velors's
 /// height -> float -> radius order is unchanged there.
 /// Only the first float is answered; any later float
 /// (the copied body draws none) would delegate. The
@@ -9729,17 +9729,17 @@ struct SparseBambooPositional<'a> {
     marker: std::marker::PhantomData<&'a ()>,
 }
 
-impl<'a> horizon_core::random::PositionalRandom
+impl<'a> velors_core::random::PositionalRandom
     for SparseBambooPositional<'a>
 {
     type Source = SparseBambooRandom<'a>;
     fn at(
         &self,
-        position: horizon_core::position::BlockPos,
+        position: velors_core::position::BlockPos,
     ) -> Self::Source {
         SparseBambooRandom {
             inner: SparseBambooInner::Owned(
-                horizon_core::random::PositionalRandom::at(
+                velors_core::random::PositionalRandom::at(
                     &self.inner, position)),
             podzol_float_pending: false,
         }
@@ -9747,7 +9747,7 @@ impl<'a> horizon_core::random::PositionalRandom
     fn from_seed(&self, seed: i64) -> Self::Source {
         SparseBambooRandom {
             inner: SparseBambooInner::Owned(
-                horizon_core::random::PositionalRandom::
+                velors_core::random::PositionalRandom::
                     from_seed(&self.inner, seed)),
             podzol_float_pending: false,
         }
@@ -9755,7 +9755,7 @@ impl<'a> horizon_core::random::PositionalRandom
     fn from_hash_of(&self, name: &str) -> Self::Source {
         SparseBambooRandom {
             inner: SparseBambooInner::Owned(
-                horizon_core::random::PositionalRandom::
+                velors_core::random::PositionalRandom::
                     from_hash_of(&self.inner, name)),
             podzol_float_pending: false,
         }
@@ -9766,14 +9766,14 @@ impl<'a> horizon_core::random::PositionalRandom
     ) -> Self::Source {
         SparseBambooRandom {
             inner: SparseBambooInner::Owned(
-                horizon_core::random::PositionalRandom::
+                velors_core::random::PositionalRandom::
                     from_hash_of_utf16(&self.inner, name)),
             podzol_float_pending: false,
         }
     }
 }
 
-impl<'a> horizon_core::random::RandomSource
+impl<'a> velors_core::random::RandomSource
     for SparseBambooRandom<'a>
 {
     type Positional = SparseBambooPositional<'a>;
@@ -9783,27 +9783,27 @@ impl<'a> horizon_core::random::RandomSource
         // would swallow the first float of the new
         // seed's sequence and answer a fake 1.0 instead.
         self.podzol_float_pending = false;
-        horizon_core::random::RandomSource::set_seed(
+        velors_core::random::RandomSource::set_seed(
             self.inner_mut(), seed);
     }
     fn next_int(&mut self) -> i32 {
-        horizon_core::random::RandomSource::next_int(
+        velors_core::random::RandomSource::next_int(
             self.inner_mut())
     }
     fn next_int_bound(
         &mut self,
         bound: i32,
-    ) -> Result<i32, horizon_core::random::InvalidBound>
+    ) -> Result<i32, velors_core::random::InvalidBound>
     {
-        horizon_core::random::RandomSource::
+        velors_core::random::RandomSource::
             next_int_bound(self.inner_mut(), bound)
     }
     fn next_long(&mut self) -> i64 {
-        horizon_core::random::RandomSource::next_long(
+        velors_core::random::RandomSource::next_long(
             self.inner_mut())
     }
     fn next_boolean(&mut self) -> bool {
-        horizon_core::random::RandomSource::next_boolean(
+        velors_core::random::RandomSource::next_boolean(
             self.inner_mut())
     }
     fn next_float(&mut self) -> f32 {
@@ -9813,20 +9813,20 @@ impl<'a> horizon_core::random::RandomSource
             // answered, not drawn (see struct docs).
             return 1.0;
         }
-        horizon_core::random::RandomSource::next_float(
+        velors_core::random::RandomSource::next_float(
             self.inner_mut())
     }
     fn next_double(&mut self) -> f64 {
-        horizon_core::random::RandomSource::next_double(
+        velors_core::random::RandomSource::next_double(
             self.inner_mut())
     }
     fn next_gaussian(&mut self) -> f64 {
-        horizon_core::random::RandomSource::next_gaussian(
+        velors_core::random::RandomSource::next_gaussian(
             self.inner_mut())
     }
     fn fork_positional(&mut self) -> Self::Positional {
         SparseBambooPositional {
-            inner: horizon_core::random::RandomSource::
+            inner: velors_core::random::RandomSource::
                 fork_positional(self.inner_mut()),
             marker: std::marker::PhantomData,
         }
@@ -9834,7 +9834,7 @@ impl<'a> horizon_core::random::RandomSource
     fn fork(&mut self) -> Self {
         SparseBambooRandom {
             inner: SparseBambooInner::Owned(
-                horizon_core::random::RandomSource::fork(
+                velors_core::random::RandomSource::fork(
                     self.inner_mut())),
             podzol_float_pending: false,
         }
@@ -9844,7 +9844,7 @@ impl<'a> horizon_core::random::RandomSource
 #[cfg(all(test, feature = "g1-tests"))]
 mod sparse_bamboo_random_tests {
     use super::*;
-    use horizon_core::random::RandomSource as _;
+    use velors_core::random::RandomSource as _;
 
     #[test]
     fn sequence_after_phantom_matches_plain_stream() {
@@ -9928,12 +9928,12 @@ mod sparse_bamboo_random_tests {
                     "seed {seed} step {step}");
                 assert_eq!(
                     sparse.next_boolean(),
-                    horizon_core::random::RandomSource::
+                    velors_core::random::RandomSource::
                         next_boolean(&mut mirror),
                     "seed {seed} step {step}");
                 assert_eq!(
                     sparse.next_int(),
-                    horizon_core::random::RandomSource::
+                    velors_core::random::RandomSource::
                         next_int(&mut mirror),
                     "seed {seed} step {step}");
                 assert_eq!(sparse.next_long(),
@@ -9944,7 +9944,7 @@ mod sparse_bamboo_random_tests {
     }
 }
 
-/// Origin-edge gate for the bamboo body: Horizon's
+/// Origin-edge gate for the bamboo body: Velors's
 /// stalk/podzol-disc walks do unchecked origin
 /// arithmetic, so an origin within the edge margin
 /// of an `i32` extreme is rejected here, before the
@@ -9961,7 +9961,7 @@ fn bamboo_origin_edge_ok(
     crate::features::validate_feature_origin(origin)
 }
 
-/// Place one bamboo stalk (+ podzol disc) with Horizon's
+/// Place one bamboo stalk (+ podzol disc) with Velors's
 /// copied `BambooFeature::place`. `origin` is the first
 /// air cell above the surface. `block` reads caller
 /// terrain/overlay names (`None` = air, short or
@@ -9971,9 +9971,9 @@ fn bamboo_origin_edge_ok(
 /// `bamboo_origin_edge_ok`) and an invalid
 /// probability both error before consuming any RNG. Probability 0.0 is the
 /// sparse arm's bare bamboo: no podzol float is drawn
-/// (see `SparseBambooRandom`); above 0.0 Horizon's
+/// (see `SparseBambooRandom`); above 0.0 Velors's
 /// height -> float -> radius draw order is untouched.
-pub(crate) fn horizon_bamboo_place(
+pub(crate) fn velors_bamboo_place(
     podzol_probability: f32,
     origin: (i32, i32, i32),
     rng: &mut crate::features::LegacyRandom,
@@ -9987,7 +9987,7 @@ pub(crate) fn horizon_bamboo_place(
         return Err(format!(
             "invalid bamboo probability {podzol_probability}"));
     }
-    // -0.0 passes the range check but Horizon's decode
+    // -0.0 passes the range check but Velors's decode
     // rejects a sign-negative probability; normalise it
     // to +0.0 (same cache slot, no podzol) instead of
     // surfacing a spurious decode error.
@@ -9996,18 +9996,18 @@ pub(crate) fn horizon_bamboo_place(
     } else {
         podzol_probability
     };
-    let feature = horizon_bamboo_feature(podzol_probability)?;
-    let mut world = HorizonBambooWorld {
+    let feature = velors_bamboo_feature(podzol_probability)?;
+    let mut world = VelorsBambooWorld {
         block: &block,
         surface_y: &surface_y,
         writes: Vec::new(),
         overlay: HashMap::new(),
     };
     let placed = if podzol_probability == 0.0 {
-        // Sparse arm: suppress Horizon's unconditional
+        // Sparse arm: suppress Velors's unconditional
         // podzol float (phantom here — no podzol
         // feature on this arm); the height draw and
-        // everything else stay Horizon's.
+        // everything else stay Velors's.
         let mut sparse_rng = SparseBambooRandom {
             inner: SparseBambooInner::Borrowed(rng),
             podzol_float_pending: true,
@@ -10028,13 +10028,13 @@ pub(crate) fn horizon_bamboo_place(
                     e.to_string()
                 })?
     };
-    // Horizon is the single output owner: its writes
+    // Velors is the single output owner: its writes
     // (podzol disc, then trunk, then cap overwrites,
     // in `BambooFeature::place` order) cross the
     // Bedrock boundary verbatim. No local reorder,
     // partition or drop guard re-decides placement
     // here; last-write-wins is the stamp caller's
-    // `final_cells` merge, exactly as Horizon wrote.
+    // `final_cells` merge, exactly as Velors wrote.
     Ok(BambooOutcome {
         placed,
         cells: world.writes.into_iter()
@@ -10106,7 +10106,7 @@ mod origin_edge_tests {
                 for probability in [0.0, 1.0] {
                     let mut rng = LegacyRandom::new(5);
                     let mut expect = rng.clone();
-                    let err = horizon_bamboo_place(
+                    let err = velors_bamboo_place(
                         probability,
                         origin,
                         &mut rng,
@@ -10140,14 +10140,14 @@ mod origin_edge_tests {
         // bound: x/z at LO/HI in every combination
         // (y normal, so build height is not the
         // variable) must place through the body, podzol
-        // disc included, on Horizon's height -> float
+        // disc included, on Velors's height -> float
         // -> radius stream, with no coordinate wrap.
         for origin in [
             (LO, 64, HI), (HI, 64, LO),
             (LO, 64, LO), (HI, 64, HI),
         ] {
             let mut rng = LegacyRandom::new(5);
-            let out = horizon_bamboo_place(
+            let out = velors_bamboo_place(
                 1.0, origin, &mut rng,
                 |_x, y, _z| {
                     if y == 63 {
@@ -10203,7 +10203,7 @@ mod origin_edge_tests {
             for probability in [f32::NAN, -1.0, 2.0] {
                 let mut rng = LegacyRandom::new(5);
                 let mut expect = rng.clone();
-                let err = horizon_bamboo_place(
+                let err = velors_bamboo_place(
                     probability,
                     origin,
                     &mut rng,
@@ -10273,7 +10273,7 @@ mod origin_edge_tests {
         // no RNG draw.
         let mut rng = LegacyRandom::new(5);
         let mut expect = rng.clone();
-        let err = horizon_bamboo_place(
+        let err = velors_bamboo_place(
             f32::NAN, (HI + 1, 64, 8), &mut rng,
             |_, _, _| -> Option<&'static str> {
                 panic!("body read block")
@@ -10305,7 +10305,7 @@ mod origin_edge_tests {
         };
         let wrapper = slice(
             concat!("fn bamboo_origin_", "edge_ok("),
-            concat!("pub(crate) fn horizon_bamboo_",
+            concat!("pub(crate) fn velors_bamboo_",
                     "place("),
         );
         let delegate = concat!(
@@ -10318,7 +10318,7 @@ mod origin_edge_tests {
                        "wrapper re-spells {bound}");
         }
         let body = slice(
-            concat!("pub(crate) fn horizon_bamboo_",
+            concat!("pub(crate) fn velors_bamboo_",
                     "place("),
             concat!("/// Origin-edge ", "pins"),
         );
@@ -10329,7 +10329,7 @@ mod origin_edge_tests {
         let gate_at = body.find(gate).unwrap();
         for later in [
             concat!("invalid bamboo ", "probability"),
-            concat!("horizon_bamboo_", "feature("),
+            concat!("velors_bamboo_", "feature("),
         ] {
             assert!(gate_at < body.find(later).unwrap(),
                     "gate after {later}");
@@ -10339,7 +10339,7 @@ mod origin_edge_tests {
 
 /// Empty-footprint disc: probability 1.0 over ground
 /// bamboo survives on but podzol cannot replace.
-/// Horizon's copied body draws height -> float ->
+/// Velors's copied body draws height -> float ->
 /// radius before scanning the disc, so an empty disc
 /// still consumes the radius draw, and the stalk
 /// crosses verbatim: it is cell-for-cell the sparse
@@ -10360,7 +10360,7 @@ mod podzol_empty_footprint_tests {
             }
         };
         let mut rng = LegacyRandom::new(5);
-        let out = horizon_bamboo_place(
+        let out = velors_bamboo_place(
             1.0, (8, 64, 8), &mut rng, sand, |_, _| 64)
             .expect("bamboo places on suspicious sand");
         assert!(out.placed);
@@ -10371,7 +10371,7 @@ mod podzol_empty_footprint_tests {
         // arm from the same seed (height draw only):
         // the empty disc adds and removes nothing.
         let mut sparse_rng = LegacyRandom::new(5);
-        let sparse = horizon_bamboo_place(
+        let sparse = velors_bamboo_place(
             0.0, (8, 64, 8), &mut sparse_rng, sand,
             |_, _| 64)
             .expect("sparse bamboo places");
@@ -10428,7 +10428,7 @@ mod tests {
         // The phantom podzol float belongs to the sparse
         // placement on the parent stream only: forked
         // and positional-minted streams are fresh
-        // Horizon streams, so their first float must be
+        // Velors streams, so their first float must be
         // the real draw (never the answered 1.0), and
         // forking must not consume the parent's phantom
         // either — the copied body still draws its
@@ -10436,7 +10436,7 @@ mod tests {
         // set_seed dropping the phantom was pinned
         // before; a fork inheriting or eating it would
         // shift every later draw on one of the streams.
-        use horizon_core::random::{
+        use velors_core::random::{
             PositionalRandom as _, RandomSource as _,
         };
         let mut inner = LegacyRandom::new(5);
@@ -10462,9 +10462,9 @@ mod tests {
             seeded.next_float().to_bits(),
             mirror_seeded.next_float().to_bits());
         let mut at = positional.at(
-            horizon_core::position::BlockPos::new(8, 64, 8));
+            velors_core::position::BlockPos::new(8, 64, 8));
         let mut mirror_at = mirror_positional.at(
-            horizon_core::position::BlockPos::new(8, 64, 8));
+            velors_core::position::BlockPos::new(8, 64, 8));
         assert_eq!(
             at.next_float().to_bits(),
             mirror_at.next_float().to_bits());
@@ -10488,7 +10488,7 @@ mod tests {
     #[test]
     fn stalk_caps_and_podzol_disc() {
         let mut rng = LegacyRandom::new(5);
-        let out = horizon_bamboo_place(
+        let out = velors_bamboo_place(
             1.0, (8, 64, 8), &mut rng, ground, |_, _| 64)
             .expect("bamboo places");
         assert!(out.placed);
@@ -10543,14 +10543,14 @@ mod tests {
     }
 
     #[test]
-    fn podzol_writes_precede_bamboo_horizon_order() {
-        // Horizon's order: the podzol disc is attempted
+    fn podzol_writes_precede_bamboo_velors_order() {
+        // Velors's order: the podzol disc is attempted
         // before the trunk is stamped, so every podzol
         // cell precedes every bamboo cell; the RNG
-        // stream is Horizon's unchanged height + float
+        // stream is Velors's unchanged height + float
         // + radius draws (probability 1.0 here).
         let mut rng = LegacyRandom::new(5);
-        let out = horizon_bamboo_place(
+        let out = velors_bamboo_place(
             1.0, (8, 64, 8), &mut rng, ground, |_, _| 64)
             .expect("bamboo places");
         let last_podzol = out.cells.iter().rposition(|c| {
@@ -10566,7 +10566,7 @@ mod tests {
         let _ = expect.next_int_bound(4);
         assert_eq!(rng.next_long(), expect.next_long());
         // A stalk truncated below cap height is still a
-        // placed Horizon attempt, so its podzol stays
+        // placed Velors attempt, so its podzol stays
         // (before the bamboo).
         let ceiling = |_x: i32, y: i32, _z: i32| {
             if y == 63 {
@@ -10578,7 +10578,7 @@ mod tests {
             }
         };
         let mut rng = LegacyRandom::new(5);
-        let out = horizon_bamboo_place(
+        let out = velors_bamboo_place(
             1.0, (8, 64, 8), &mut rng, ceiling, |_, _| 64)
             .expect("truncated bamboo places");
         assert!(out.placed);
@@ -10600,7 +10600,7 @@ mod tests {
     #[test]
     fn zero_probability_writes_no_podzol() {
         let mut rng = LegacyRandom::new(5);
-        let out = horizon_bamboo_place(
+        let out = velors_bamboo_place(
             0.0, (8, 64, 8), &mut rng, ground, |_, _| 64)
             .expect("bamboo places");
         assert!(out.placed);
@@ -10611,7 +10611,7 @@ mod tests {
 
     #[test]
     fn podzol_probability_boundary_is_strict_less_than() {
-        // Horizon's gate is `next_float() < probability`
+        // Velors's gate is `next_float() < probability`
         // (strict), but the neighbouring tests only pin
         // probabilities 0.0 and 1.0, where `<` and `<=`
         // agree. Probe seed 5's actual float after the
@@ -10630,7 +10630,7 @@ mod tests {
         assert!(draw > 0.0 && draw < 1.0, "draw {draw}");
 
         let mut rng = LegacyRandom::new(5);
-        let equal = horizon_bamboo_place(
+        let equal = velors_bamboo_place(
             draw, (8, 64, 8), &mut rng, ground, |_, _| 64)
             .expect("boundary bamboo places");
         assert!(equal.placed);
@@ -10649,7 +10649,7 @@ mod tests {
 
         let above = f32::from_bits(draw.to_bits() + 1);
         let mut rng = LegacyRandom::new(5);
-        let out = horizon_bamboo_place(
+        let out = velors_bamboo_place(
             above, (8, 64, 8), &mut rng, ground, |_, _| 64)
             .expect("above-boundary bamboo places");
         assert!(out.placed);
@@ -10667,7 +10667,7 @@ mod tests {
 
     #[test]
     fn podzol_disc_and_stalk_geometry_exact_across_seeds() {
-        // Exact Horizon geometry, not just bounds: the
+        // Exact Velors geometry, not just bounds: the
         // podzol set is the disc dx*dx + dz*dz <= r*r
         // (r = radius draw + 1) written x-ascending,
         // then z-ascending, at the surface cell; the
@@ -10682,7 +10682,7 @@ mod tests {
         let mut radii = Vec::new();
         for seed in -8i64..=24 {
             let mut rng = LegacyRandom::new(seed);
-            let out = horizon_bamboo_place(
+            let out = velors_bamboo_place(
                 1.0, (8, 64, 8), &mut rng, ground,
                 |_, _| 64)
                 .expect("bamboo places");
@@ -10771,7 +10771,7 @@ mod tests {
             let mut arms = Vec::new();
             for probability in [0.0, 1.0] {
                 let mut rng = LegacyRandom::new(seed);
-                let out = horizon_bamboo_place(
+                let out = velors_bamboo_place(
                     probability, (8, 64, 8), &mut rng,
                     ground, |_, _| 64)
                     .expect("bamboo places");
@@ -10889,7 +10889,7 @@ mod tests {
                         }
                     };
                 let mut rng = LegacyRandom::new(seed);
-                let out = horizon_bamboo_place(
+                let out = velors_bamboo_place(
                     probability, (8, first_air, 8),
                     &mut rng, terrain,
                     |_, _| first_air)
@@ -11032,7 +11032,7 @@ mod tests {
         {
             for probability in [0.0, 1.0] {
                 let mut rng = LegacyRandom::new(seed);
-                let out = horizon_bamboo_place(
+                let out = velors_bamboo_place(
                     probability, (8, origin_y, 8),
                     &mut rng, submerged, |_, _| 63)
                     .expect("placement answers");
@@ -11123,7 +11123,7 @@ mod tests {
                 for probability in [0.0, 1.0] {
                     let mut rng =
                         LegacyRandom::new(seed);
-                    let out = horizon_bamboo_place(
+                    let out = velors_bamboo_place(
                         probability, (8, origin_y, 8),
                         &mut rng, submerged,
                         |_, _| 63)
@@ -11197,7 +11197,7 @@ mod tests {
             seen[(radius - 1) as usize] = true;
 
             let mut rng = LegacyRandom::new(seed);
-            let out = horizon_bamboo_place(
+            let out = velors_bamboo_place(
                 1.0, (8, 64, 8), &mut rng, ground,
                 |_, _| 64)
                 .expect("bamboo places");
@@ -11314,7 +11314,7 @@ mod tests {
                        "radius {radius}");
 
             let mut rng = LegacyRandom::new(seed);
-            let base = horizon_bamboo_place(
+            let base = velors_bamboo_place(
                 1.0, (8, 64, 8), &mut rng, ground,
                 |_, _| 64)
                 .expect("bamboo places");
@@ -11345,7 +11345,7 @@ mod tests {
                     }
                 };
             let mut holed_rng = LegacyRandom::new(seed);
-            let holed = horizon_bamboo_place(
+            let holed = velors_bamboo_place(
                 1.0, (8, 64, 8), &mut holed_rng,
                 holed_ground, |_, _| 64)
                 .expect("bamboo places over holes");
@@ -11450,7 +11450,7 @@ mod tests {
             let (seed, height) = slot.expect(
                 "a seed for every radius 1..=4");
             let mut rng = LegacyRandom::new(seed);
-            let base = horizon_bamboo_place(
+            let base = velors_bamboo_place(
                 1.0, (8, 64, 8), &mut rng, ground,
                 |_, _| 64)
                 .expect("bamboo places");
@@ -11479,7 +11479,7 @@ mod tests {
                     }
                 };
             let mut holed_rng = LegacyRandom::new(seed);
-            let holed = horizon_bamboo_place(
+            let holed = velors_bamboo_place(
                 1.0, (8, 64, 8), &mut holed_rng,
                 centre_sand, |_, _| 64)
                 .expect("bamboo places on sand");
@@ -11670,7 +11670,7 @@ mod tests {
                         "radius {radius} origin \
                          ({ox}, {oz})");
                 let mut rng = LegacyRandom::new(seed);
-                let out = horizon_bamboo_place(
+                let out = velors_bamboo_place(
                     1.0, (ox, 64, oz), &mut rng, ground,
                     |_, _| 64)
                     .expect("bamboo places");
@@ -11835,7 +11835,7 @@ mod tests {
             let height = probe.next_int_bound(12).expect("positive bound") + 5;
             heights.push(height);
             let mut rng = LegacyRandom::new(seed);
-            let out = horizon_bamboo_place(
+            let out = velors_bamboo_place(
                 1.0, (8, 64, 8), &mut rng, ground,
                 |_, _| 64)
                 .expect("bamboo places");
@@ -11895,7 +11895,7 @@ mod tests {
         // Sparse arm + obstacle truncation: the stalk
         // writes only 64,65 (stone ceiling at 66, no
         // caps), yet the stream still advances by
-        // exactly Horizon's height draw — truncation
+        // exactly Velors's height draw — truncation
         // must not resurrect the phantom podzol float
         // (probability 0.0) or a radius draw.
         let ceiling = |_x: i32, y: i32, _z: i32| {
@@ -11908,7 +11908,7 @@ mod tests {
             }
         };
         let mut rng = LegacyRandom::new(5);
-        let out = horizon_bamboo_place(
+        let out = velors_bamboo_place(
             0.0, (8, 64, 8), &mut rng, ceiling, |_, _| 64)
             .expect("truncated sparse bamboo places");
         assert!(out.placed);
@@ -11936,20 +11936,20 @@ mod tests {
         // the BDS sparse rule places bare
         // `bamboo_feature`, with no podzol feature to
         // draw a scatter chance, so a successful stalk
-        // consumes exactly Horizon's height draw
+        // consumes exactly Velors's height draw
         // (`next_int_bound(12) + 5`) and nothing else.
-        // Horizon's body would also draw `next_float()`
+        // Velors's body would also draw `next_float()`
         // unconditionally against the 0.0 probability;
         // that phantom float must not shift the shared
         // decoration stream. (Probability above 0.0
-        // keeps Horizon's height -> float -> radius
+        // keeps Velors's height -> float -> radius
         // order, pinned by
-        // `podzol_writes_precede_bamboo_horizon_order`.)
+        // `podzol_writes_precede_bamboo_velors_order`.)
         let probability =
             bamboo_podzol_probability(BambooDensity::Jungle);
         assert_eq!(probability, 0.0);
         let mut rng = LegacyRandom::new(5);
-        let out = horizon_bamboo_place(
+        let out = velors_bamboo_place(
             probability, (8, 64, 8), &mut rng, ground,
             |_, _| 64)
             .expect("sparse bamboo places");
@@ -11972,14 +11972,14 @@ mod tests {
         let _ = with_float.next_int_bound(12);
         let _ = with_float.next_float();
         assert_ne!(actual_next, with_float.next_long());
-        // A sparse attempt stopped at Horizon's
+        // A sparse attempt stopped at Velors's
         // survival gate draws nothing at all — neither
         // height nor float.
         let stone = |_x: i32, y: i32, _z: i32| {
             if y <= 63 { Some("stone") } else { None }
         };
         let mut rng = LegacyRandom::new(5);
-        let out = horizon_bamboo_place(
+        let out = velors_bamboo_place(
             probability, (8, 64, 8), &mut rng, stone,
             |_, _| 64)
             .expect("sparse attempt records");
@@ -11996,7 +11996,7 @@ mod tests {
         // probability 0.0 must NOT consume the podzol
         // float draw (nor a radius draw) -- the BDS
         // sparse arm is bare `bamboo_feature` with no
-        // podzol feature, so drawing Horizon's
+        // podzol feature, so drawing Velors's
         // unconditional comparison float would diverge
         // the shared stream from Bedrock. After a
         // successful stalk the stream must sit exactly
@@ -12009,7 +12009,7 @@ mod tests {
                 [0, 1, 5, -1, 42, i64::MIN, i64::MAX]
             {
                 let mut rng = LegacyRandom::new(seed);
-                let out = horizon_bamboo_place(
+                let out = velors_bamboo_place(
                     probability, (8, 64, 8), &mut rng,
                     ground, |_, _| 64)
                     .expect("sparse bamboo places");
@@ -12140,7 +12140,7 @@ mod tests {
             // Probability 1.0: exact ordered disc,
             // then the stalk, nothing else.
             let mut rng = LegacyRandom::new(seed);
-            let out = horizon_bamboo_place(
+            let out = velors_bamboo_place(
                 1.0, (8, 64, 8), &mut rng, ground,
                 |_, _| 64)
                 .expect("bamboo places");
@@ -12184,7 +12184,7 @@ mod tests {
             // Dense 0.2: disc iff float < 0.2, radius
             // drawn only then.
             let mut rng = LegacyRandom::new(seed);
-            let out = horizon_bamboo_place(
+            let out = velors_bamboo_place(
                 dense_probability, (8, 64, 8), &mut rng,
                 ground, |_, _| 64)
                 .expect("dense bamboo places");
@@ -12248,7 +12248,7 @@ mod tests {
                 -0.0
             };
             let mut rng = LegacyRandom::new(seed);
-            let out = horizon_bamboo_place(
+            let out = velors_bamboo_place(
                 probability, (8, 64, 8), &mut rng,
                 ground, |_, _| 64)
                 .expect("sparse bamboo places");
@@ -12279,7 +12279,7 @@ mod tests {
 
             // Sparse survival-gate stop: zero draws.
             let mut rng = LegacyRandom::new(seed);
-            let out = horizon_bamboo_place(
+            let out = velors_bamboo_place(
                 probability, (8, 64, 8), &mut rng,
                 stone, |_, _| 64)
                 .expect("sparse attempt records");
@@ -12507,7 +12507,7 @@ mod tests {
                 heights.iter().enumerate()
             {
                 if attempt == 2 {
-                    let gated = horizon_bamboo_place(
+                    let gated = velors_bamboo_place(
                         production, (8, 64, 8),
                         &mut rng, stone, |_, _| 64)
                         .expect("gate records");
@@ -12520,7 +12520,7 @@ mod tests {
                 } else {
                     -0.0
                 };
-                let out = horizon_bamboo_place(
+                let out = velors_bamboo_place(
                     probability, (8, 64, 8), &mut rng,
                     ground, |_, _| 64)
                     .expect("sparse bamboo places");
@@ -12674,7 +12674,7 @@ mod tests {
                 plan.iter().enumerate()
             {
                 if attempt == 3 {
-                    let gated = horizon_bamboo_place(
+                    let gated = velors_bamboo_place(
                         probability, (8, 64, 8),
                         &mut rng, stone, |_, _| 64)
                         .expect("gate records");
@@ -12682,7 +12682,7 @@ mod tests {
                             && gated.cells.is_empty(),
                             "seed {seed} gate");
                 }
-                let out = horizon_bamboo_place(
+                let out = velors_bamboo_place(
                     probability, (8, 64, 8), &mut rng,
                     ground, |_, _| 64)
                     .expect("dense bamboo places");
@@ -12965,7 +12965,7 @@ mod tests {
                        rng.next_int_bound(17).expect("positive bound"));
         let probability = bamboo_podzol_probability(
             BambooDensity::BambooJungle);
-        let out = horizon_bamboo_place(
+        let out = velors_bamboo_place(
             probability, (8, 64, 8), rng, ground,
             |_, _| 64)
             .expect("dense bamboo places");
@@ -12980,7 +12980,7 @@ mod tests {
                         rng.next_int_bound(2 * 64 + 1).expect("positive bound"));
         let probability = bamboo_podzol_probability(
             BambooDensity::Jungle);
-        let out = horizon_bamboo_place(
+        let out = velors_bamboo_place(
             probability, (8, 64, 8), rng, ground,
             |_, _| 64)
             .expect("sparse bamboo places");
@@ -12999,7 +12999,7 @@ mod tests {
         // stream lands. Seed 2 exercises the dense
         // radius draw (float < 0.2), seed 5 the
         // no-radius path; both are synthetic probes,
-        // not BDS/Horizon seed values.
+        // not BDS/Velors seed values.
         for seed in [2i64, 5] {
             let mut shared = LegacyRandom::new(seed);
             let (dense_offsets, dense_out) =
@@ -13069,9 +13069,9 @@ mod tests {
                  shared.next_int_bound(2 * 64 + 1));
         let _ = (shared.next_int_bound(17),
                  shared.next_int_bound(17));
-        // Non-air origin: Horizon's gate returns
+        // Non-air origin: Velors's gate returns
         // before its first draw.
-        let gated = horizon_bamboo_place(
+        let gated = velors_bamboo_place(
             bamboo_podzol_probability(
                 BambooDensity::BambooJungle),
             (8, 63, 8), &mut shared, ground, |_, _| 64)
@@ -13104,11 +13104,11 @@ mod tests {
     // Geometry/filter order mirrors `decorate_bamboo`
     // (dense x,z then filter, no y; sparse x,z,y then
     // filter, the y drawn BEFORE the filter), and the
-    // body runs Horizon's copied feature directly on
+    // body runs Velors's copied feature directly on
     // the counting stream so its height/float/radius
     // draws are counted too; `counted_place`
     // cross-checks each accepted attempt against the
-    // production `horizon_bamboo_place` entry from the
+    // production `velors_bamboo_place` entry from the
     // same pre-body stream state (placed flag + exact
     // stream position), tying the counted body to the
     // shipped path, sparse phantom float included.
@@ -13116,7 +13116,7 @@ mod tests {
     enum CountingEvent {
         Bound(i32, i32),
         Float(u32),
-        // Sparse arm only: Horizon's unconditional
+        // Sparse arm only: Velors's unconditional
         // podzol comparison answered without a stream
         // draw, mirroring `SparseBambooRandom`.
         PhantomFloat,
@@ -13144,7 +13144,7 @@ mod tests {
             }
         }
         fn bound(&mut self, bound: i32) -> i32 {
-            horizon_core::random::RandomSource::
+            velors_core::random::RandomSource::
                 next_int_bound(self, bound)
                 .expect("positive bound")
         }
@@ -13154,16 +13154,16 @@ mod tests {
         inner: crate::features::LegacyPositionalRandom,
     }
 
-    impl horizon_core::random::PositionalRandom
+    impl velors_core::random::PositionalRandom
         for CountingPositional
     {
         type Source = CountingRandom;
         fn at(
             &self,
-            position: horizon_core::position::BlockPos,
+            position: velors_core::position::BlockPos,
         ) -> CountingRandom {
             CountingRandom {
-                inner: horizon_core::random::
+                inner: velors_core::random::
                     PositionalRandom::at(
                         &self.inner, position),
                 log: Vec::new(),
@@ -13172,7 +13172,7 @@ mod tests {
         }
         fn from_seed(&self, seed: i64) -> CountingRandom {
             CountingRandom {
-                inner: horizon_core::random::
+                inner: velors_core::random::
                     PositionalRandom::from_seed(
                         &self.inner, seed),
                 log: Vec::new(),
@@ -13183,7 +13183,7 @@ mod tests {
             &self, name: &str,
         ) -> CountingRandom {
             CountingRandom {
-                inner: horizon_core::random::
+                inner: velors_core::random::
                     PositionalRandom::from_hash_of(
                         &self.inner, name),
                 log: Vec::new(),
@@ -13194,7 +13194,7 @@ mod tests {
             &self, name: &[u16],
         ) -> CountingRandom {
             CountingRandom {
-                inner: horizon_core::random::
+                inner: velors_core::random::
                     PositionalRandom::from_hash_of_utf16(
                         &self.inner, name),
                 log: Vec::new(),
@@ -13203,18 +13203,18 @@ mod tests {
         }
     }
 
-    impl horizon_core::random::RandomSource
+    impl velors_core::random::RandomSource
         for CountingRandom
     {
         type Positional = CountingPositional;
         fn set_seed(&mut self, seed: i64) {
             self.log.push(CountingEvent::SetSeed(seed));
             self.phantom_pending = false;
-            horizon_core::random::RandomSource::set_seed(
+            velors_core::random::RandomSource::set_seed(
                 &mut self.inner, seed);
         }
         fn next_int(&mut self) -> i32 {
-            let value = horizon_core::random::
+            let value = velors_core::random::
                 RandomSource::next_int(&mut self.inner);
             self.log.push(CountingEvent::Int(value));
             value
@@ -13222,9 +13222,9 @@ mod tests {
         fn next_int_bound(
             &mut self, bound: i32,
         ) -> Result<
-            i32, horizon_core::random::InvalidBound>
+            i32, velors_core::random::InvalidBound>
         {
-            let value = horizon_core::random::
+            let value = velors_core::random::
                 RandomSource::next_int_bound(
                     &mut self.inner, bound)?;
             self.log.push(
@@ -13232,13 +13232,13 @@ mod tests {
             Ok(value)
         }
         fn next_long(&mut self) -> i64 {
-            let value = horizon_core::random::
+            let value = velors_core::random::
                 RandomSource::next_long(&mut self.inner);
             self.log.push(CountingEvent::Long(value));
             value
         }
         fn next_boolean(&mut self) -> bool {
-            let value = horizon_core::random::
+            let value = velors_core::random::
                 RandomSource::next_boolean(
                     &mut self.inner);
             self.log.push(CountingEvent::Boolean(value));
@@ -13251,7 +13251,7 @@ mod tests {
                     CountingEvent::PhantomFloat);
                 return 1.0;
             }
-            let value = horizon_core::random::
+            let value = velors_core::random::
                 RandomSource::next_float(
                     &mut self.inner);
             self.log.push(
@@ -13259,7 +13259,7 @@ mod tests {
             value
         }
         fn next_double(&mut self) -> f64 {
-            let value = horizon_core::random::
+            let value = velors_core::random::
                 RandomSource::next_double(
                     &mut self.inner);
             self.log.push(
@@ -13267,7 +13267,7 @@ mod tests {
             value
         }
         fn next_gaussian(&mut self) -> f64 {
-            let value = horizon_core::random::
+            let value = velors_core::random::
                 RandomSource::next_gaussian(
                     &mut self.inner);
             self.log.push(
@@ -13278,14 +13278,14 @@ mod tests {
             -> CountingPositional
         {
             CountingPositional {
-                inner: horizon_core::random::
+                inner: velors_core::random::
                     RandomSource::fork_positional(
                         &mut self.inner),
             }
         }
         fn fork(&mut self) -> Self {
             CountingRandom {
-                inner: horizon_core::random::
+                inner: velors_core::random::
                     RandomSource::fork(&mut self.inner),
                 log: Vec::new(),
                 phantom_pending: false,
@@ -13304,18 +13304,18 @@ mod tests {
         // state: the counted direct-feature body must
         // land on exactly its stream position.
         let mut production = rng.inner.clone();
-        let production_out = horizon_bamboo_place(
+        let production_out = velors_bamboo_place(
             probability, origin, &mut production,
             ground, |_, _| 64)
             .expect("production bamboo place");
         rng.phantom_pending = probability == 0.0;
-        let feature = horizon_bamboo_feature(probability)
+        let feature = velors_bamboo_feature(probability)
             .expect("bamboo feature decodes");
         let block: &dyn Fn(i32, i32, i32)
             -> Option<&'static str> = &ground;
         let surface_y: &dyn Fn(i32, i32) -> i32 =
             &surface64;
-        let mut world = HorizonBambooWorld {
+        let mut world = VelorsBambooWorld {
             block,
             surface_y,
             writes: Vec::new(),
@@ -13563,12 +13563,12 @@ mod tests {
     #[test]
     fn non_air_origin_places_nothing() {
         let mut rng = LegacyRandom::new(5);
-        let out = horizon_bamboo_place(
+        let out = velors_bamboo_place(
             1.0, (8, 63, 8), &mut rng, ground, |_, _| 64)
             .expect("no error");
         assert!(!out.placed);
         assert!(out.cells.is_empty());
-        // Gate failure precedes Horizon's first draw:
+        // Gate failure precedes Velors's first draw:
         // the caller's shared decoration stream must
         // not shift for the next attempt.
         let mut expect = LegacyRandom::new(5);
@@ -13577,13 +13577,13 @@ mod tests {
 
     #[test]
     fn unplantable_ground_records_attempt_only() {
-        // Horizon semantics: air origin + failed survival
+        // Velors semantics: air origin + failed survival
         // returns placed=true with zero writes.
         let stone = |_x: i32, y: i32, _z: i32| {
             if y <= 63 { Some("stone") } else { None }
         };
         let mut rng = LegacyRandom::new(5);
-        let out = horizon_bamboo_place(
+        let out = velors_bamboo_place(
             1.0, (8, 64, 8), &mut rng, stone, |_, _| 64)
             .expect("no error");
         assert!(out.placed);
@@ -13610,7 +13610,7 @@ mod tests {
             }
         };
         let mut rng = LegacyRandom::new(5);
-        let out = horizon_bamboo_place(
+        let out = velors_bamboo_place(
             0.0, (8, 64, 8), &mut rng, ceiling, |_, _| 64)
             .expect("bamboo places");
         assert!(out.placed);
@@ -13623,9 +13623,9 @@ mod tests {
     fn truncated_stalk_keeps_podzol_disc_first() {
         // Dense-arm pair to the probability-0.0
         // truncation above: the ceiling stops the
-        // trunk at 2 cells (no caps), but Horizon's
+        // trunk at 2 cells (no caps), but Velors's
         // already-written podzol disc is retained
-        // verbatim (Horizon owns the writes; no local
+        // verbatim (Velors owns the writes; no local
         // guard drops them for a short stalk). Every
         // podzol cell still precedes both trunk cells,
         // the ceiling cell is never written, and the
@@ -13641,7 +13641,7 @@ mod tests {
             }
         };
         let mut rng = LegacyRandom::new(5);
-        let out = horizon_bamboo_place(
+        let out = velors_bamboo_place(
             1.0, (8, 64, 8), &mut rng, ceiling, |_, _| 64)
             .expect("truncated dense bamboo places");
         assert!(out.placed);
@@ -13691,7 +13691,7 @@ mod tests {
         // trunk to the single origin cell. That one
         // plain cell is still a bamboo write, so the
         // probability-1 podzol disc is retained ahead
-        // of it (Horizon's writes cross verbatim), but
+        // of it (Velors's writes cross verbatim), but
         // written < 3 means no
         // cap overwrites the ceiling cell, and the
         // stream advances by exactly height + float
@@ -13706,7 +13706,7 @@ mod tests {
             }
         };
         let mut rng = LegacyRandom::new(5);
-        let out = horizon_bamboo_place(
+        let out = velors_bamboo_place(
             1.0, (8, 64, 8), &mut rng, ceiling, |_, _| 64)
             .expect("one-cell dense bamboo places");
         assert!(out.placed);
@@ -13764,7 +13764,7 @@ mod tests {
             }
         };
         let mut rng = LegacyRandom::new(5);
-        let out = horizon_bamboo_place(
+        let out = velors_bamboo_place(
             0.0, (8, 64, 8), &mut rng, ceiling, |_, _| 64)
             .expect("bamboo places");
         assert!(out.placed);
@@ -13844,7 +13844,7 @@ mod tests {
                 }
             };
             let mut rng = LegacyRandom::new(seed);
-            let out = horizon_bamboo_place(
+            let out = velors_bamboo_place(
                 0.0, (8, 64, 8), &mut rng, ceiling,
                 |_, _| 64)
                 .expect("truncated bamboo places");
@@ -13952,7 +13952,7 @@ mod tests {
     #[test]
     fn invalid_probability_errors_without_rng() {
         // Every invalid class, including one ulp past
-        // each endpoint: validation precedes Horizon's
+        // each endpoint: validation precedes Velors's
         // first draw, so none of them shifts the shared
         // stream (a clamped 1.0+ulp or a sign-negative
         // subnormal would silently place instead).
@@ -13966,7 +13966,7 @@ mod tests {
             -f32::from_bits(1),
             -1.0,
         ] {
-            let err = horizon_bamboo_place(
+            let err = velors_bamboo_place(
                 probability, (8, 64, 8), &mut rng, ground,
                 |_, _| 64)
                 .unwrap_err();
@@ -13982,7 +13982,7 @@ mod tests {
     fn deterministic_for_same_seed() {
         let run = || {
             let mut rng = LegacyRandom::new(42);
-            horizon_bamboo_place(
+            velors_bamboo_place(
                 0.2, (8, 64, 8), &mut rng, ground, |_, _| 64)
                 .expect("bamboo places")
         };
@@ -13991,7 +13991,7 @@ mod tests {
 
     #[test]
     fn cap_overwrites_obstacle_stopping_cell() {
-        // Horizon semantics: trunk writes 64..=67, stops
+        // Velors semantics: trunk writes 64..=67, stops
         // at the stone ceiling y=68, and because >= 3
         // cells were written the first cap (large/stage-1)
         // overwrites that obstacle cell; the other caps
@@ -14006,7 +14006,7 @@ mod tests {
             }
         };
         let mut rng = LegacyRandom::new(5);
-        let out = horizon_bamboo_place(
+        let out = velors_bamboo_place(
             0.0, (8, 64, 8), &mut rng, ceiling, |_, _| 64)
             .expect("bamboo places");
         assert!(out.placed);
@@ -14037,7 +14037,7 @@ mod tests {
             }
         };
         let mut rng = LegacyRandom::new(5);
-        let out = horizon_bamboo_place(
+        let out = velors_bamboo_place(
             1.0, (8, 64, 8), &mut rng, mixed, |_, _| 64)
             .expect("bamboo places");
         assert!(out.cells.iter()
@@ -14083,7 +14083,7 @@ mod tests {
             }
         };
         let mut rng = LegacyRandom::new(5);
-        let out = horizon_bamboo_place(
+        let out = velors_bamboo_place(
             0.0, (8, 64, 8), &mut rng, ground, |_, _| 64)
             .expect("bamboo places");
         assert!(out.placed);
@@ -14107,7 +14107,7 @@ mod tests {
             }
         };
         let mut rng = LegacyRandom::new(5);
-        let out = horizon_bamboo_place(
+        let out = velors_bamboo_place(
             0.0, (8, 64, 8), &mut rng, ground, |_, _| 64)
             .expect("bamboo places on suspicious gravel");
         assert!(out.placed);
@@ -14133,7 +14133,7 @@ mod tests {
             }
         };
         let mut rng = LegacyRandom::new(5);
-        let out = horizon_bamboo_place(
+        let out = velors_bamboo_place(
             1.0, (8, 64, 8), &mut rng, ground, |_, _| 64)
             .expect("bamboo places on suspicious sand");
         assert!(out.placed);
@@ -14146,15 +14146,15 @@ mod tests {
     #[test]
     fn negative_zero_probability_is_zero() {
         // -0.0 must behave as 0.0 (no podzol), not as a
-        // Horizon decode error -- and it must take the
+        // Velors decode error -- and it must take the
         // sparse arm's stream, not just produce the
         // same cells: normalising to +0.0 is what
-        // suppresses Horizon's phantom podzol float,
+        // suppresses Velors's phantom podzol float,
         // so a sign-sensitive zero check would still
         // write a bare stalk while silently shifting
         // the shared decoration stream by one float.
         let mut rng = LegacyRandom::new(5);
-        let out = horizon_bamboo_place(
+        let out = velors_bamboo_place(
             -0.0, (8, 64, 8), &mut rng, ground, |_, _| 64)
             .expect("-0.0 places like 0.0");
         assert!(out.placed);
@@ -14163,7 +14163,7 @@ mod tests {
         // Identical outcome to the +0.0 arm, and the
         // stream advanced by exactly the height draw.
         let mut plus_rng = LegacyRandom::new(5);
-        let plus = horizon_bamboo_place(
+        let plus = velors_bamboo_place(
             0.0, (8, 64, 8), &mut plus_rng, ground,
             |_, _| 64)
             .expect("0.0 places");
@@ -14293,7 +14293,7 @@ mod tests {
         let air = |_x: i32, _y: i32, _z: i32| None;
         let mut rng = LegacyRandom::new(5);
         let mut expect = rng.clone();
-        let err = horizon_bamboo_place(
+        let err = velors_bamboo_place(
             0.0, (8, i32::MIN, 8), &mut rng, air, |_, _| 64)
             .expect_err("edge origin rejected");
         assert!(err.contains(
@@ -14365,7 +14365,7 @@ mod tests {
         // ceil((noise + 0.3) * 160), clamped to 15..=160.
         // The probe noises here and below are synthetic
         // inputs chosen from the formula's algebra; none
-        // is a sampled `query.noise` value, a Horizon
+        // is a sampled `query.noise` value, a Velors
         // NormalNoise sample, or an observed BDS count,
         // and no range/distribution for either noise
         // source is asserted by these tests.
@@ -14457,7 +14457,7 @@ mod tests {
 
     #[test]
     fn probability_json_round_trips_exact_bits() {
-        // Horizon's decode parses the JSON number as
+        // Velors's decode parses the JSON number as
         // f64 and casts to f32; the emitted text must
         // survive that double rounding with the exact
         // bits, at the boundaries as well as at the
@@ -14492,7 +14492,7 @@ mod tests {
 
     #[test]
     fn probability_json_negative_zero_is_not_sign_negative() {
-        // -0.0 passes range validation but Horizon's
+        // -0.0 passes range validation but Velors's
         // `from_json` rejects any sign-negative
         // probability; the boundary spelling must be
         // +0.0 so the sparse arm can never decode-error.
@@ -14607,7 +14607,7 @@ mod tests {
     #[test]
     fn noise_substitution_calibration_intervals() {
         // Calibration contract for the caller's noise
-        // substitution (Horizon NormalNoise in place of
+        // substitution (Velors NormalNoise in place of
         // `query.noise`, no rescaling in this file):
         // every count 15..=160 is produced by a whole
         // width-1/160 noise interval, so a substitute
@@ -14935,7 +14935,7 @@ mod tests {
             }
         };
         let mut rng = LegacyRandom::new(5);
-        let out = horizon_bamboo_place(
+        let out = velors_bamboo_place(
             1.0, (8, 64, 8), &mut rng, ground, |_, _| 64)
             .expect("bamboo places on dirt_with_roots");
         assert!(out.placed);
@@ -14988,7 +14988,7 @@ mod tests {
                 }
             };
             let mut rng = LegacyRandom::new(5);
-            let same = horizon_bamboo_place(
+            let same = velors_bamboo_place(
                 1.0, (8, 64, 8), &mut rng, ground,
                 |_, _| 64)
                 .expect("equivalent spelling places");
@@ -15009,7 +15009,7 @@ mod tests {
             }
         };
         let mut rng = LegacyRandom::new(5);
-        let missed = horizon_bamboo_place(
+        let missed = velors_bamboo_place(
             1.0, (8, 64, 8), &mut rng, near_miss,
             |_, _| 64)
             .expect("no error");
@@ -15223,7 +15223,7 @@ mod tests {
         // chunk (32, -48) and must be reported, not
         // dropped by a centre-chunk stamp filter.
         let mut rng = LegacyRandom::new(5);
-        let corner = horizon_bamboo_place(
+        let corner = velors_bamboo_place(
             0.0, (48, 64, -32), &mut rng, ground,
             |_, _| 64)
             .expect("corner bamboo places");
@@ -15309,7 +15309,7 @@ mod tests {
         // (31, -49): whole stalk is spill for chunk
         // (32, -48), in-chunk for its own (16, -64).
         let mut rng = LegacyRandom::new(5);
-        let corner = horizon_bamboo_place(
+        let corner = velors_bamboo_place(
             0.0, (31, 64, -49), &mut rng, ground,
             |_, _| 64)
             .expect("NW corner bamboo places");
@@ -15330,7 +15330,7 @@ mod tests {
 
     #[test]
     fn cave_and_void_air_are_air_to_the_stalk() {
-        // Horizon's air set is air/cave_air/void_air:
+        // Velors's air set is air/cave_air/void_air:
         // an origin and trunk path spelled with the
         // cave/void variants (prefixed or not) must
         // place exactly as plain air does, not stop
@@ -15360,12 +15360,12 @@ mod tests {
         };
         for probability in [0.0, 1.0] {
             let mut rng = LegacyRandom::new(5);
-            let out = horizon_bamboo_place(
+            let out = velors_bamboo_place(
                 probability, (8, 64, 8), &mut rng,
                 airy, |_, _| 64)
                 .expect("bamboo places through air variants");
             let mut plain_rng = LegacyRandom::new(5);
-            let plain = horizon_bamboo_place(
+            let plain = velors_bamboo_place(
                 probability, (8, 64, 8), &mut plain_rng,
                 ground, |_, _| 64)
                 .expect("bamboo places through plain air");
@@ -15393,7 +15393,7 @@ mod tests {
     fn cave_and_void_air_below_origin_do_not_support() {
         // Air to the stalk is not soil under it:
         // cave/void air (either spelling) below an
-        // air origin fails survival, so Horizon
+        // air origin fails survival, so Velors
         // records the attempt only — placed, no
         // writes, and no height/float/radius draw
         // even on the dense 1.0 arm. Treating a
@@ -15415,7 +15415,7 @@ mod tests {
                 }
             };
             let mut rng = LegacyRandom::new(5);
-            let out = horizon_bamboo_place(
+            let out = velors_bamboo_place(
                 1.0, (8, 64, 8), &mut rng, terrain,
                 |_, _| 64)
                 .expect("survival failure is not an error");
@@ -15457,14 +15457,14 @@ mod tests {
                 }
             };
             let mut rng = LegacyRandom::new(5);
-            let out = horizon_bamboo_place(
+            let out = velors_bamboo_place(
                 probability, (8, 64, 8), &mut rng,
                 terrain, |_, _| 64)
                 .expect("placement is not an error");
             (out, rng.next_long())
         };
         let mut ref_rng = LegacyRandom::new(5);
-        let reference = horizon_bamboo_place(
+        let reference = velors_bamboo_place(
             0.0, (8, 64, 8), &mut ref_rng, ground,
             |_, _| 64)
             .expect("bamboo places on soil");
@@ -15555,7 +15555,7 @@ mod tests {
             }
         };
         let mut rng = LegacyRandom::new(5);
-        let out = horizon_bamboo_place(
+        let out = velors_bamboo_place(
             1.0, (8, 64, 8), &mut rng, stepped,
             |x, _| if x > 8 { 70 } else { 64 })
             .expect("bamboo places on stepped terrain");
@@ -15628,7 +15628,7 @@ mod tests {
             }
         };
         let mut rng = LegacyRandom::new(5);
-        let out = horizon_bamboo_place(
+        let out = velors_bamboo_place(
             1.0, (8, 64, 8), &mut rng, slope,
             |x, z| 64 + (x - 8) + 2 * (z - 8))
             .expect("bamboo places on a slope");
@@ -15690,7 +15690,7 @@ mod tests {
                 }
             };
             let mut rng = LegacyRandom::new(seed);
-            let out = horizon_bamboo_place(
+            let out = velors_bamboo_place(
                 1.0, origin, &mut rng, terrain,
                 |_, _| origin.1)
                 .expect("bamboo places");
@@ -15777,7 +15777,7 @@ mod tests {
                 }
             };
             let mut rng = LegacyRandom::new(seed);
-            let out = horizon_bamboo_place(
+            let out = velors_bamboo_place(
                 probability, origin, &mut rng, terrain,
                 |x, z| origin.1
                     + step(x - origin.0, z - origin.2))
@@ -15845,7 +15845,7 @@ mod tests {
     #[test]
     fn surface_y_is_first_air_trusted_verbatim() {
         // First-air assumption, pinned against every
-        // plausible "correction": Horizon's disc reads
+        // plausible "correction": Velors's disc reads
         // WorldSurface height and stamps at height - 1,
         // so `surface_y` must be the first AIR y (64
         // over grass at 63), not the surface-block y.
@@ -15865,7 +15865,7 @@ mod tests {
         // every case: `surface_y` moves podzol only.
         for surface in [62, 63, 64, 65, 70] {
             let mut rng = LegacyRandom::new(5);
-            let out = horizon_bamboo_place(
+            let out = velors_bamboo_place(
                 1.0, (8, 64, 8), &mut rng, ground,
                 |_, _| surface)
                 .expect("bamboo places");
@@ -15930,7 +15930,7 @@ mod tests {
             None;
         for surface in [i32::MAX, i32::MIN + 1] {
             let mut rng = LegacyRandom::new(5);
-            let out = horizon_bamboo_place(
+            let out = velors_bamboo_place(
                 1.0, (8, 64, 8), &mut rng, ground,
                 |_, _| surface)
                 .expect("bamboo places");
@@ -16015,7 +16015,7 @@ mod tests {
         // no east podzol at any y), with the stalk
         // and stream untouched.
         let mut rng = LegacyRandom::new(5);
-        let out = horizon_bamboo_place(
+        let out = velors_bamboo_place(
             1.0, (8, 64, 8), &mut rng, ground,
             |x, _| if x < 8 {
                 i32::MIN + 1
@@ -16178,7 +16178,7 @@ impl BambooStalkSegment {
         }
     }
 
-    /// True iff `stage` is a real Horizon stage
+    /// True iff `stage` is a real Velors stage
     /// (0 or 1), the only values
     /// `from_bedrock_states` admits and the only
     /// `age_bit` values a write may carry. The
@@ -16213,21 +16213,21 @@ impl BambooStalkSegment {
     }
 }
 
-/// Horizon stalk bone meal, copied then harmonized
-/// (`crates/horizon-world/src/level/bonemeal.rs`
+/// Velors stalk bone meal, copied then harmonized
+/// (`crates/velors-world/src/level/bonemeal.rs`
 /// `Kind::Bamboo` validity + perform, and
 /// `level/tick.rs` `bamboo_grow`): NOT an
 /// unconditional +1 default segment.
 ///
 /// `segments` is the whole contiguous stalk,
 /// bottom..=top, containing the clicked segment
-/// (Horizon's outcome depends only on total height,
+/// (Velors's outcome depends only on total height,
 /// the top segment and the cells above it, never on
 /// which segment was clicked); `bottom` is the
 /// lowest segment's position. `build_height` is
-/// `(min_y, max_y_exclusive)`, Horizon's
+/// `(min_y, max_y_exclusive)`, Velors's
 /// `is_inside_build_height`. `is_empty_at_y` answers
-/// Horizon's `is_empty_block` (air) for the growth
+/// Velors's `is_empty_block` (air) for the growth
 /// cell in the stalk's column; it must answer safely
 /// for any y it is handed, including one step past
 /// the build height (the perform loop checks empty
@@ -16241,7 +16241,7 @@ impl BambooStalkSegment {
 /// RNG drawn: the caller must not spend the bone
 /// meal. Returns `Some(writes)` for a valid target:
 /// spend, then apply `writes` in order. The count
-/// roll is Horizon's `1 + next_int(2)` (1-2
+/// roll is Velors's `1 + next_int(2)` (1-2
 /// `bamboo_grow` steps; `next_int_2` is only called
 /// after validity passes, values above 1 clamp).
 /// Each step re-gates (height < 16, current top
@@ -16251,7 +16251,7 @@ impl BambooStalkSegment {
 /// for a step whose stalk height is >= 11 (stage
 /// roll, drawn even at height 15 where stage 1 is
 /// forced; below 0.25 at height 11..=14 also gives
-/// stage 1 -- Horizon's exact `>= 0.25` stage-0
+/// stage 1 -- Velors's exact `>= 0.25` stage-0
 /// test, so a NaN roll also gives stage 1).
 ///
 /// Per `bamboo_grow` step the new segment's leaves
@@ -16275,7 +16275,7 @@ pub(crate) fn bamboo_stalk_bonemeal(
     let (min_y, max_y) = (build_height.0 as i64,
                           build_height.1 as i64);
     let inside = |y: i64| y >= min_y && y < max_y;
-    // Validity gate, Horizon order: height, top
+    // Validity gate, Velors order: height, top
     // stage, build height, empty. No RNG yet. The
     // stage-validity arm is the boundary fail-close
     // (see `stage_is_valid`): it runs with the
@@ -16307,7 +16307,7 @@ pub(crate) fn bamboo_stalk_bonemeal(
         let height = stalk.len() as i64;
         let top_y = bottom_y + height - 1;
         let growth_y = top_y + 1;
-        // Perform-loop gate, Horizon order: height,
+        // Perform-loop gate, Velors order: height,
         // stage, empty, build height. The first step
         // re-checks the growth cell validity saw.
         if height >= 16
@@ -16334,7 +16334,7 @@ pub(crate) fn bamboo_stalk_bonemeal(
             && below_two.is_some()
         {
             // Demote the crown, preserving each
-            // segment's thickness and stage; Horizon
+            // segment's thickness and stage; Velors
             // writes both cells even when a leaf size
             // is unchanged (small -> small).
             let i = stalk.len() - 2;
@@ -16348,7 +16348,7 @@ pub(crate) fn bamboo_stalk_bonemeal(
             writes.push(stalk[i].cell(
                 (bottom.0, (top_y - 2) as i32, bottom.2)));
         }
-        // Horizon's exact stage-0 test:
+        // Velors's exact stage-0 test:
         // `(height < 11 || roll >= 0.25) &&
         // height != 15`, short-circuiting the draw
         // below 11; a NaN roll yields stage 1.
@@ -17187,7 +17187,7 @@ mod bamboo_stalk_bonemeal_tests {
     #[test]
     fn stage_roll_boundaries_and_build_edges() {
         use BambooLeafSize::*;
-        // NaN roll: Horizon's `>= 0.25` stage-0
+        // NaN roll: Velors's `>= 0.25` stage-0
         // test fails, so stage 1 (not stage 0).
         let stalk11 = [seg(NoLeaves, true, 0); 11];
         let out = bamboo_stalk_bonemeal(
@@ -18939,22 +18939,22 @@ mod bamboo_stalk_bonemeal_tests {
     }
 }
 
-/// Horizon bamboo stalk random tick, copied then
-/// harmonized (`crates/horizon-world/src/level/tick.rs`
+/// Velors bamboo stalk random tick, copied then
+/// harmonized (`crates/velors-world/src/level/tick.rs`
 /// `Class::BambooStalk` arm + `bamboo_grow`): one
 /// growth step for the ticked segment, NOT the
 /// bone-meal helper above (no count roll, no build
 /// height; instead the 1/3 roll and light gate).
 ///
 /// `segments` is the contiguous stalk bottom..=ticked
-/// segment (so `segments.len()` is Horizon's
+/// segment (so `segments.len()` is Velors's
 /// `bamboo_height_below(pos) + 1`; a sapling below the
 /// bottom segment is not a segment), `bottom` its
-/// lowest position. `above_empty` is Horizon's
+/// lowest position. `above_empty` is Velors's
 /// `is_empty_block(above)` and `above_brightness` its
 /// `raw_brightness(above, 0)`; both are caller reads
 /// (world reads draw no RNG, so passing them as values
-/// does not move any roll). Draw order is Horizon's:
+/// does not move any roll). Draw order is Velors's:
 /// a stage-1 (or otherwise non-zero-stage) top draws
 /// nothing, and neither does a stalk carrying an
 /// out-of-range stage on any segment (boundary
@@ -18971,7 +18971,7 @@ mod bamboo_stalk_bonemeal_tests {
 /// segment BELOW the top: small when that segment is
 /// absent or leafless, otherwise large — and then,
 /// when a segment sits below that one, the crown
-/// demotes in Horizon write order (below-top to
+/// demotes in Velors write order (below-top to
 /// small, below-that to none) before the new segment
 /// is written above the top. Demotion rewrites only
 /// `bamboo_leaf_size`: each demoted segment keeps its
@@ -18980,7 +18980,7 @@ mod bamboo_stalk_bonemeal_tests {
 /// is thick iff the top was thick or the stalk is
 /// already 3+ tall (below-two is bamboo), and stage 1
 /// iff height is 15 or (height >= 11 and the float
-/// roll is below 0.25) — spelled as Horizon's exact
+/// roll is below 0.25) — spelled as Velors's exact
 /// `(height < 11 || roll >= 0.25) && height != 15`
 /// stage-0 test, so a NaN roll also yields stage 1.
 ///
@@ -18993,7 +18993,7 @@ mod bamboo_stalk_bonemeal_tests {
 /// closed on an unparsable segment rather than
 /// defaulting its states (an unparsable top therefore
 /// draws no roll — a stated limit of the boundary,
-/// where Horizon always has a real state); pass
+/// where Velors always has a real state); pass
 /// `above_empty` = above cell is air, the caller's
 /// light above as `above_brightness`, and RNG closures
 /// for `rand_int(3)` / `next_float` WITHOUT pre-rolling
@@ -19045,7 +19045,7 @@ pub(crate) fn bamboo_random_tick_growth(
         && below_two.is_some()
     {
         // Demote the crown, preserving each segment's
-        // thickness and stage; Horizon writes both
+        // thickness and stage; Velors writes both
         // cells even when a leaf size is unchanged
         // (small -> small), below-top first.
         let demoted = below.expect("leafy below")
@@ -19074,14 +19074,14 @@ pub(crate) fn bamboo_random_tick_growth(
 }
 
 /// Outcome of one neighbour update on a
-/// `minecraft:bamboo_sapling` (Horizon
-/// `crates/horizon-world/src/level/shapes.rs`
+/// `minecraft:bamboo_sapling` (Velors
+/// `crates/velors-world/src/level/shapes.rs`
 /// `Class::BambooSapling` updateShape arm).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum BambooSaplingNeighborUpdate {
-    /// Cannot survive on the block below: Horizon
+    /// Cannot survive on the block below: Velors
     /// returns air. Drop handling stays the caller's
-    /// (its generic pop branch), as in Horizon where
+    /// (its generic pop branch), as in Velors where
     /// the shape update itself drops nothing.
     PopToAir,
     /// A bamboo stalk segment sits above: the sapling
@@ -19092,7 +19092,7 @@ pub(crate) enum BambooSaplingNeighborUpdate {
     /// base segment once growth/placement puts bamboo
     /// above it.
     Convert(BambooCell),
-    /// Survives and no bamboo above: Horizon's
+    /// Survives and no bamboo above: Velors's
     /// `sup!()` fallthrough, state unchanged.
     Unchanged,
 }
@@ -19116,7 +19116,7 @@ pub(crate) enum BambooSaplingNeighborUpdate {
 /// `PopToAir` falls into the existing pop-with-drops
 /// branch, `Unchanged` does nothing. Checking the
 /// above cell on every neighbour update is outcome-
-/// equivalent to Horizon's per-direction updateShape:
+/// equivalent to Velors's per-direction updateShape:
 /// conversion removes the sapling, so it cannot
 /// re-fire.
 pub(crate) fn bamboo_sapling_neighbor_update(
@@ -19140,8 +19140,8 @@ pub(crate) fn bamboo_sapling_neighbor_update(
 }
 
 
-/// Horizon bamboo-sapling bone meal, copied then
-/// harmonized (`crates/horizon-world/src/level/
+/// Velors bamboo-sapling bone meal, copied then
+/// harmonized (`crates/velors-world/src/level/
 /// bonemeal.rs` `Kind::BambooSapling` validity +
 /// perform, and `level/tick.rs`
 /// `bamboo_sapling_grow`): valid iff the sapling
@@ -19165,7 +19165,7 @@ pub(crate) fn bamboo_sapling_neighbor_update(
 /// called, so the caller must not spend the bone
 /// meal and no out-of-build cell is ever read.
 /// Only then is the growth cell probed, exactly
-/// once. (Horizon's validity spells air before
+/// once. (Velors's validity spells air before
 /// build height; at this boundary the gate-first
 /// order is the pinned contract, outcome-identical
 /// for every in-build target.)
@@ -19235,7 +19235,7 @@ pub(crate) enum SaplingBonemealDispatch {
 ///
 /// The generic arm is the exact vanilla tree
 /// sapling set (registry sapling list), not any
-/// `_sapling` suffix: Horizon judges validity by
+/// `_sapling` suffix: Velors judges validity by
 /// block class (`Class::Sapling` vs
 /// `Class::BambooSapling`), so an invented or
 /// potted `*_sapling` name is `Invalid` here and
@@ -19415,7 +19415,7 @@ mod bamboo_random_tick_tests {
         use BambooLeafSize::*;
         // Crown-eligible stalk with distinct
         // thickness/stage on each demoted segment:
-        // below-top is already small (Horizon still
+        // below-top is already small (Velors still
         // rewrites it), below-that is large.
         let stalk = [
             seg(LargeLeaves, false, 0),
@@ -19480,7 +19480,7 @@ mod bamboo_random_tick_tests {
         assert_eq!(out.last().unwrap(),
                    &seg(SmallLeaves, true, 0).cell((0, 74, 0)));
         // Height 11: roll exactly 0.25 keeps stage 0,
-        // below it (and NaN, per Horizon's >= spelling)
+        // below it (and NaN, per Velors's >= spelling)
         // gives stage 1; float drawn once per growth.
         for (roll, stage) in
             [(0.25, 0), (0.249, 1), (f32::NAN, 1)] {
@@ -20215,14 +20215,14 @@ mod bamboo_random_tick_tests {
 }
 
 /// Player placement of the bamboo item, copied then
-/// harmonized (Horizon
-/// `crates/horizon-world/src/level/place.rs`
+/// harmonized (Velors
+/// `crates/velors-world/src/level/place.rs`
 /// `Class::BambooStalk` arm of `getStateForPlacement`):
 /// decide the exact cell a placement writes at `pos`,
-/// or `None` when Horizon refuses the placement (the
+/// or `None` when Velors refuses the placement (the
 /// caller then fails the use and consumes nothing).
 ///
-/// Horizon's order, verbatim in effect:
+/// Velors's order, verbatim in effect:
 /// 1. a fluid in the target cell refuses;
 /// 2. support below outside `supports_bamboo` (the
 ///    canonical `SOILS` set plus bamboo/sapling
@@ -20243,7 +20243,7 @@ mod bamboo_random_tick_tests {
 ///
 /// `clicked_face` is the Bedrock face the player
 /// clicked (0 = bottom, 1 = top, 2..=5 = sides).
-/// Horizon chooses the state from the resolved
+/// Velors chooses the state from the resolved
 /// placement position's below/above cells alone --
 /// the face only decided where `pos` is (top of a
 /// stalk lands in arm 4, top of soil in arm 6, a
@@ -20262,7 +20262,7 @@ mod bamboo_random_tick_tests {
 /// (`BambooStalkSegment::from_bedrock_states`)
 /// refuses the placement instead of defaulting its
 /// thickness -- including an above stalk arm 3/4
-/// would not read in Horizon, where a real state
+/// would not read in Velors, where a real state
 /// always exists; at this boundary an unparseable
 /// neighbour is corrupt input, never a thin stalk.
 ///
@@ -20293,14 +20293,14 @@ pub(crate) fn bamboo_player_placed_cell(
     above_name: &str,
     above_states: &[(String, StateValue)],
 ) -> Option<BambooCell> {
-    // Horizon order, step 1: fluid in the target
+    // Velors order, step 1: fluid in the target
     // cell refuses before support or any thickness
     // inheritance is even consulted.
     if target_in_fluid {
         return None;
     }
     // Bedrock-boundary face validation (not a
-    // Horizon arm): an unresolvable face refuses
+    // Velors arm): an unresolvable face refuses
     // before the support check below.
     if !(0..=5).contains(&clicked_face) {
         return None;
@@ -20672,7 +20672,7 @@ mod bamboo_player_placement_tests {
 
     #[test]
     fn fluid_then_support_precede_thickness() {
-        // Refusal order pinned against Horizon
+        // Refusal order pinned against Velors
         // place.rs BambooStalk: (1) target fluid,
         // (2) support below, only then thickness
         // inheritance (below stalk before above).
@@ -20821,7 +20821,7 @@ mod bamboo_player_placement_tests {
     #[test]
     fn fluid_face_support_order_exhaustive_neighbours() {
         // Full neighbour matrix, expected value derived
-        // from the documented Horizon order alone:
+        // from the documented Velors order alone:
         // fluid, then face validity, then support,
         // then fail-closed neighbour parsing, then
         // thickness (sapling-below thin default, else

@@ -1,4 +1,4 @@
-package dev.horizonlab.parity;
+package dev.velorslab.parity;
 
 import com.google.gson.*;
 import com.mojang.serialization.JsonOps;

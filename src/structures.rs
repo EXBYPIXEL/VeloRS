@@ -9,10 +9,10 @@
 //!
 //! 0.7.2 structure audit (EXBY floating torches + end portal):
 //! attachment support validation/repair, stamp-time support
-//! inheritance, buried treasure, Horizon ocean-ruin/igloo/
+//! inheritance, buried treasure, Velors ocean-ruin/igloo/
 //! shipwreck/ruined-portal logic adapted with LGPL attribution at
-//! each site (horizon-rust/horizon @ 239cc6f, LGPL-3.0-or-later;
-//! velors is LGPL-3.0-or-later too, see NOTICE.md). Horizon is
+//! each site (velors-rust/velors @ 239cc6f, LGPL-3.0-or-later;
+//! velors is LGPL-3.0-or-later too, see NOTICE.md). Velors is
 //! Java-shaped (datapack pools, block entities, heightmaps), so
 //! its tables/algorithms are harmonised to Bedrock templates,
 //! states and records here, not transplanted verbatim.
@@ -25,15 +25,15 @@
 //! ([`TrialSpawnerState`], [`VaultState`]) with Bedrock loot
 //! (vault rare pool 20%, not Java 80%), ominous conversion, and
 //! creaking-heart / eyeblossom pure helpers. State-machine shape
-//! adapted from Horizon `crates/horizon-client/src/mobs/
+//! adapted from Velors `crates/velors-client/src/mobs/
 //! trial_spawner.rs` + `game/blocks/vault.rs` and
-//! `crates/horizon-world/src/level/creaking.rs` (LGPL-3.0-or-
+//! `crates/velors-world/src/level/creaking.rs` (LGPL-3.0-or-
 //! later, read as text; harmonised to Bedrock block states /
 //! values, not a transplant). Server wiring: PARALLEL_NOTES
 //! 072-wave2-B.
 //!
 //! BH village-placement audit (2026-12-15): radial Gaussian
-//! beard apron (Horizon kernel shape) instead of the square
+//! beard apron (Velors kernel shape) instead of the square
 //! Chebyshev terrace, surface-topped uncapped earth fills (no
 //! bare-dirt foundation band, no floating path/step over deep
 //! dips), buried street columns cut clear, lamp base on the
@@ -41,15 +41,15 @@
 //! cobblestone, and direction-aware wall-sign/button/lever/
 //! ladder/tripwire-hook + hanging-sign support validation.
 //!
-//! BH-lane6 (2026-12-15): re-audited — the direct Horizon
+//! BH-lane6 (2026-12-15): re-audited — the direct Velors
 //! structure calls below (random-spread `potential_chunk`,
 //! legacy RNG substrate) are the production path; no further
-//! Bedrock-shaped Horizon structure entry point exists (see
+//! Bedrock-shaped Velors structure entry point exists (see
 //! blockers), so no behaviour change this lane.
 //!
 //! BH registry-delegation lane (2026-12-15): template state
 //! translation delegates to the shared strict translator
-//! `registry::Registry::horizon_block_state_to_bedrock` after
+//! `registry::Registry::velors_block_state_to_bedrock` after
 //! `template_props_for_registry` normalises the template dialect
 //! (connection sides Bedrock derives, `sculk_sensor_phase`,
 //! live-only `power` on target/sculk sensors, piston-head
@@ -94,38 +94,38 @@
 //! Doors/trapdoors forced closed remains the intentional
 //! template rule, not a translator disagreement.
 //!
-//! BH-laneK (2026-12-15): direct Horizon calls where the public
-//! Bedrock-shaped API allows it — `JavaRandom` is Horizon's own
-//! legacy RNG substrate (the stream Horizon's structure
+//! BH-laneK (2026-12-15): direct Velors calls where the public
+//! Bedrock-shaped API allows it — `JavaRandom` is Velors's own
+//! legacy RNG substrate (the stream Velors's structure
 //! placement draws from), and `structure_candidate_chunk` is
-//! Horizon's random-spread placement
-//! (`horizon_world::worldgen::structure::start::StructureRegistry::
+//! Velors's random-spread placement
+//! (`velors_world::worldgen::structure::start::StructureRegistry::
 //! potential_chunk`) over a synthetic one-set registry built from
 //! the Bedrock `StructureDef` table. Bedrock adaptation: our
 //! names/spacing/salt table stays (Bedrock salts are closed; the
 //! documented Java values are what this generator has always
 //! used), frequency/biome/exclusion checks stay in
-//! `structure_origin`, and invalid defs Horizon refuses
+//! `structure_origin`, and invalid defs Velors refuses
 //! (spacing <= separation, salt outside i32) keep the legacy
-//! formula as a documented fallback. Blockers: Horizon's
+//! formula as a documented fallback. Blockers: Velors's
 //! structure builders/jigsaw/template placement write Java
 //! `BlockStateId`s through `FeatureWorld` + `FeatureBlockBindings`
 //! over a Java registry and datapack pools; there is no
 //! Bedrock-overlay (runtime-hash) entry point, so template
 //! decode/conversion/stamping and the procedural builders stay
 //! adapted here. `level::creaking` is `pub(crate)` in
-//! horizon-world, so the creaking helpers cannot call it.
+//! velors-world, so the creaking helpers cannot call it.
 //!
 //! BH structures-live lane (2026-12-16): template coordinate
 //! transform + rotated size + cardinal rotation now call vendored
-//! Horizon live (`StructureTemplate::transform` /
+//! Velors live (`StructureTemplate::transform` /
 //! `zero_position_with_transform`, `Rotation::rotate_direction`;
 //! Bedrock boundary is only rot/mirror encoding: local mirror =
-//! Horizon `Mirror::FrontBack`, local rot 1/2/3 = CW90/180/CCW90),
-//! and stronghold ring placement calls Horizon
+//! Velors `Mirror::FrontBack`, local rot 1/2/3 = CW90/180/CCW90),
+//! and stronghold ring placement calls Velors
 //! `structure::stronghold::ring_searches` (distance 32, spread 3,
 //! count 128) + `RingSearch::find` with no preferred biomes, so
-//! the origin is Horizon's ring chunk centre -- the old local
+//! the origin is Velors's ring chunk centre -- the old local
 //! ring math drew `next_float` and never re-randomised the angle
 //! per ring, i.e. it was not vanilla; origins move to the vanilla
 //! ring chunks. Biome-preferred relocation stays unwired (no
@@ -136,15 +136,15 @@
 //! floating torches/bare dirt/stone square).
 //!
 //! BH wave-2 structures lane (2026-12-16): POI classification is
-//! Horizon-live -- `PoiKind` id/tickets/valid-range and job-site
-//! profession delegate to vendored `horizon_world::poi`
+//! Velors-live -- `PoiKind` id/tickets/valid-range and job-site
+//! profession delegate to vendored `velors_world::poi`
 //! (`PoiType` / `vanilla_poi` on a synthesised block state; the
 //! Bedrock boundary is only name normalisation: `lit_*` furnace
 //! forms, `portal`, generic `bed`), and template/overlay record
-//! generation now records every vanilla POI Horizon classifies
+//! generation now records every vanilla POI Velors classifies
 //! (beehive/bee-nest/lightning-rod/lodestone/nether-portal too,
 //! `PoiKind::Other`, 0 tickets), not just village home/job/
-//! meeting; a straw bed head is not a home, as in Horizon.
+//! meeting; a straw bed head is not a home, as in Velors.
 //! Loot (LOOT_TABLES_FIX_SPEC + supervisor review): the generic
 //! collapse is rejected. Records store the REAL emitted id
 //! (`LootRecord::stored_table`); the only aliasing is roll-time
@@ -153,7 +153,7 @@
 //! Bedrock 1.21.50 pool tables live below as
 //! `REAL_LOOT_TABLES` + `roll_real_loot_table`: 49 definitions
 //! = 38 identity tables (BDS JSON values transcribed in the
-//! spec; Horizon ships no loot data) + 11 generic dagger
+//! spec; Velors ships no loot data) + 11 generic dagger
 //! stopgaps (see the table doc below) -- NOT "49 real tables".
 //! Delegation contract (supervisor wave 3): this file is the
 //! SINGLE OWNER of loot definitions and roll-time aliasing;
@@ -212,7 +212,7 @@
 //! junctions, and builders capture rigid pieces + junctions
 //! into a per-start cache exposed as
 //! [`beardifier_pieces_for_chunk`] /
-//! [`beardifier_pieces_for_start`] with Horizon's inclusive-
+//! [`beardifier_pieces_for_start`] with Velors's inclusive-
 //! piece / strict-junction chunk filtering. The
 //! `OverworldStructures::beardifier_pieces` trait override is
 //! deliberately NOT flipped here: spec D5 forbids centre-
@@ -298,7 +298,7 @@
 //!   placed-feature data (live48 delta header).
 //! * disk: worldgen underwater + mangrove sites capture
 //!   `live48::disk::DiskTerrain` and stamp
-//!   `features::horizon_disk_cells_on` outcomes via
+//!   `features::velors_disk_cells_on` outcomes via
 //!   `stamp_feature_outcome`. Limit: disk postprocessing
 //!   and gate/overlay helpers in live48 have no production
 //!   caller; `DiskKind::bedrock_name` is not on the stamp
@@ -306,8 +306,8 @@
 //! * dripstone: worldgen `place_dripstone_attempts`
 //!   (large 10..=48, cluster 48..=96, in-square, height
 //!   -64..=256, dripstone-caves biome filter) stamps
-//!   `horizon_large_dripstone_cells` /
-//!   `horizon_dripstone_cluster_cells` over a cave-aware
+//!   `velors_large_dripstone_cells` /
+//!   `velors_dripstone_cluster_cells` over a cave-aware
 //!   snapshot. Limit: radius clamp and BDS attempt counts
 //!   still owed (live48 dripstone header).
 //! * end_gateway: dimensions re-exports
@@ -345,7 +345,7 @@
 //! not phone-verified.
 //!
 //! BH structures processor/village lane (2026-12-16, no cargo):
-//! the stamper now runs the whole Horizon processor surface it
+//! the stamper now runs the whole Velors processor surface it
 //! previously dropped on the floor -- `Capped` as a shuffled
 //! whole-piece post-pass (delegate name transforms plus
 //! discard/ignore/protect/block-rot/sea-cap/flood/lava outcomes,
@@ -474,16 +474,16 @@
 //! `live48::generator_structures` pure cores are now on the
 //! production stamp path in [`apply_structures`] (and the
 //! matching records reach test): placement order is
-//! Horizon's decoration-step grouping (`group_by_step` --
+//! Velors's decoration-step grouping (`group_by_step` --
 //! underground_structures mineshaft/ancient_city/
 //! trial_chambers stamp before surface_structures, stronghold
 //! last at its own step; fossil has no vanilla structure step
 //! (placed feature) and keeps surface as a local adaptation),
-//! the per-chunk reach test is Horizon's horizontal
+//! the per-chunk reach test is Velors's velorstal
 //! references predicate (`box_references_chunk` over the
 //! origin box, replacing the centre-distance test -- edge
 //! chunks whose box intersects now stamp/record instead of
-//! truncating), and stamps are clipped to Horizon's writable
+//! truncating), and stamps are clipped to Velors's writable
 //! chunk box (`writable_chunk_box`: y in MIN_Y+1..=MAX_Y, so
 //! structure blocks no longer overwrite the bedrock layer).
 //! Honest limit: the `GeneratorStructures` adapter body is
@@ -499,7 +499,7 @@
 //! and `roll_weighted` (trial consumables / ominous spawner)
 //! delete their local subtract-until-`<= 0` walks and hand
 //! their unchanged PyRandom draw to `pick_index_with_u32` /
-//! `pick_index_with` (vendored Horizon `WeightedList`
+//! `pick_index_with` (vendored Velors `WeightedList`
 //! choice); last-entry fallbacks and count-draw placement
 //! are preserved, empty `roll_weighted` table now yields
 //! the empty stack instead of panicking. The
@@ -570,7 +570,7 @@
 //! so nested capped support is kept whole (inner capped
 //! in a delegate simulated isolated, still its own
 //! post-pass even under a 0/exhausted outer cap -- the
-//! documented extension over Horizon, which post-passes
+//! documented extension over Velors, which post-passes
 //! only top-level capped). No production pool constructs
 //! `Capped`/`Condition`/`ApplyRandom` today, so no live
 //! output changes; the divergence is pinned by
@@ -595,7 +595,7 @@
 //! the container made eligibility draw a different
 //! branch than the name pipeline), and the
 //! `ApplyRandom` branch is jigsaw `apply_random_index`
-//! (vendored Horizon `WeightedList` choice), where the
+//! (vendored Velors `WeightedList` choice), where the
 //! local fallback-only walk diverged for large totals
 //! near roll 1 (weights [1_000_000, 1] at roll
 //! 0.999_999_5). No local capped traversal, path type,
@@ -627,19 +627,19 @@
 //! cargo): `docs/ADAPTER_ADOPTION_ORDER.md` step 6
 //! landed as one isolated change, after step 5
 //! (jigsaw) proved the shared rotation import. The
-//! four local copies (`horizon_rotation`,
-//! `horizon_mirror`, `template_local_pos`,
+//! four local copies (`velors_rotation`,
+//! `velors_mirror`, `template_local_pos`,
 //! `rotated_template_size`) are deleted; production
-//! now calls `crate::horizon_adapter::
+//! now calls `crate::velors_adapter::
 //! bedrock_template_local_pos` at both stamp sites
 //! (same x,z,sx,sz,rot,mirror order, no reordering),
 //! `bedrock_rotated_template_size` in `template_size`
 //! (the adapter keeps the four-corner bbox, never the
-//! far corner), and `horizon_direction_rotated` for
+//! far corner), and `velors_direction_rotated` for
 //! the `rotate_props` cardinal step (the mirror flip
-//! above it stays local -- Horizon has no
-//! mirror-direction entry point). `horizon_rotation`
-//! and `horizon_mirror_flip_x` are adopted inside
+//! above it stays local -- Velors has no
+//! mirror-direction entry point). `velors_rotation`
+//! and `velors_mirror_flip_x` are adopted inside
 //! those adapter helpers; no direct call site is
 //! invented for them here, and
 //! `bedrock_rotation_quarter_turns` /
@@ -656,7 +656,7 @@
 //! unreachable arm, it does not change placement.
 //! Pinned by `bh_adapter_step6_adoption_agreement`
 //! plus the step-6 gates
-//! `bh_horizon_template_transform_agreement` and
+//! `bh_velors_template_transform_agreement` and
 //! `place_template_rotation_and_mirror`. Tests
 //! updated, not run (no cargo); this is a candidate
 //! change, not verified, until EXBY's next phone
@@ -666,7 +666,7 @@
 //! cargo): `rotate_props` now composes mirror-then-
 //! rotate for `shape` too, the order the position
 //! transform (hand oracle in
-//! `bh_horizon_template_transform_agreement`), the
+//! `bh_velors_template_transform_agreement`), the
 //! `facing`/side `xform`, and the `rotation` prop
 //! already used. The shape arm rotated first and
 //! mirrored second, so a mirrored+rotated corner rail
@@ -771,7 +771,7 @@
 //!
 //! BH structures pale-moss support lane (2026-12-16, no
 //! cargo): `attachment_offsets` no longer classifies
-//! `pale_moss_carpet` as a floor-only `_carpet`. Horizon
+//! `pale_moss_carpet` as a floor-only `_carpet`. Velors
 //! `block_placement.rs` `Moss::has_faces` is
 //! `bottom || any side != none` and its topper state is
 //! bottom=false with wall sides only, so a wall-only
@@ -824,7 +824,7 @@
 //! piece rotation/mirror, exactly like a template
 //! block, while plain names keep the old resolve path
 //! byte for byte and malformed bracket text stamps
-//! nothing (Horizon's parse-reject drop) instead of
+//! nothing (Velors's parse-reject drop) instead of
 //! stone. Palette prop splitting is bracket-aware
 //! (`parse_palette_props`) so a multi-prop
 //! `final_state` value survives template decode
@@ -848,7 +848,7 @@
 //! rot's rottable set) saw only the template name, so a
 //! rename INTO an ignored name or into a gate's
 //! `Condition` branch stamped anyway, against
-//! Horizon's sequential processors (its `Condition`
+//! Velors's sequential processors (its `Condition`
 //! tests the evolving block). Gates now run
 //! prefix-aware (`processor_gate_any`): at each prefix
 //! the pipeline's exact intermediate name walks the
@@ -879,7 +879,7 @@
 //! `Condition` branch still killed the block. Each
 //! top-level processor is now judged only with the name
 //! evolved just before it (`processor_gate_any`, rot
-//! likewise), matching Horizon's sequential processors;
+//! likewise), matching Velors's sequential processors;
 //! rename-into still kills, rename-after still stamps.
 //! Kept, pinned: renames inside a container before a
 //! gate in the same container still use the
@@ -1119,13 +1119,13 @@
 //! BH structures lightning-rod lane (2026-12-16, no
 //! cargo): plan-2021. Bedrock 1.21.50 has only the
 //! plain `lightning_rod` (no exposed/weathered/
-//! oxidized rod, waxed or not), so those Java/Horizon
+//! oxidized rod, waxed or not), so those Java/Velors
 //! names collapse to `minecraft:lightning_rod` on
 //! every name path in this file: template conversion
 //! delegates under the plain name (facing state kept)
 //! and the snap/`put` name map agrees, instead of
 //! snapping to stone; the POI record's block name is
-//! the plain rod, matching the Horizon POI id the
+//! the plain rod, matching the Velors POI id the
 //! wave-2 test already pinned for the oxidized form
 //! (the record name contradicting it is fixed); and
 //! `support_solid` treats the variants as the plain
@@ -1139,7 +1139,7 @@
 //! resolve to the canonical
 //! `inventory::gameplay::short_name` (byte-identical
 //! body, already the shared import in crafting/items/
-//! horizon_adapter), so namespace stripping has one
+//! velors_adapter), so namespace stripping has one
 //! owner. The two private 16-colour tables
 //! (`java_name_map`'s `COLORS` and `BED_COLORS`) are
 //! deleted; both readers now use `crafting::COLORS`,
@@ -1214,7 +1214,7 @@ use crate::config::{GenOptions, SEA_LEVEL};
 use crate::inventory::gameplay::short_name;
 use crate::registry::{
     dimension_templates, huge_mushroom_pattern, registry,
-    vanilla_templates, HorizonBlockState, StateValue,
+    vanilla_templates, VelorsBlockState, StateValue,
     HUGE_MUSHROOM_FACES,
 };
 use crate::worldgen::{
@@ -1488,15 +1488,15 @@ pub fn template_names(prefix: &str) -> Vec<String> {
 
 /// Python `template_size(name, rot)` (None instead of KeyError).
 /// Adapter step 6: rotated extent is
-/// `crate::horizon_adapter::bedrock_rotated_template_size`
-/// (four-corner bbox of the Horizon-transformed corners;
+/// `crate::velors_adapter::bedrock_rotated_template_size`
+/// (four-corner bbox of the Velors-transformed corners;
 /// the far corner alone is NOT the extent -- under rot
 /// 1/2/3 it lands on a min edge, which shrank rotated
 /// pieces and stamped village foundations outside the
 /// piece bbox, the "stone square ring").
 pub fn template_size(name: &str, rot: i32) -> Option<(i32, i32, i32)> {
     let (sx, sy, sz) = templates().map.get(name)?.size;
-    Some(crate::horizon_adapter::bedrock_rotated_template_size(
+    Some(crate::velors_adapter::bedrock_rotated_template_size(
         sx, sy, sz, rot))
 }
 
@@ -1539,9 +1539,9 @@ fn weirdo_of(s: &str) -> Option<i64> {
     })
 }
 
-/// Java/Horizon short block name -> Bedrock short block name.
+/// Java/Velors short block name -> Bedrock short block name.
 /// BH fix lane GEN: rewired onto `registry::Registry::
-/// horizon_block_to_bedrock` (the shared BLOCK_RENAMES table,
+/// velors_block_to_bedrock` (the shared BLOCK_RENAMES table,
 /// inverted, plus its special cases) instead of the duplicated
 /// Python `_JAVA_NAME_MAP` table that used to live here. Every
 /// old entry maps identically through the registry: its
@@ -1621,7 +1621,7 @@ fn java_name_map(short: &str) -> Option<String> {
             return Some(cand);
         }
     }
-    registry().horizon_block_to_bedrock(short).map(|full| {
+    registry().velors_block_to_bedrock(short).map(|full| {
         match full.strip_prefix("minecraft:") {
             Some(s) => s.to_string(),
             None => full,
@@ -1658,18 +1658,18 @@ pub fn rotate_props(props: &Props, rot: i32, mirror: bool) -> Props {
             v = match v { "east" => "west", "west" => "east", _ => v };
         }
         // Cardinal rotation via the adapter (step 6:
-        // `horizon_direction_rotated`, Horizon
+        // `velors_direction_rotated`, Velors
         // `Rotation::rotate_direction` direct); the mirror
-        // flip above stays local (Horizon has no
+        // flip above stays local (Velors has no
         // mirror-direction entry point).
-        use horizon_core::geometry::Direction;
+        use velors_core::geometry::Direction;
         let dir = match v {
             "east" => Direction::East,
             "south" => Direction::South,
             "west" => Direction::West,
             _ => Direction::North,
         };
-        match crate::horizon_adapter::horizon_direction_rotated(dir, rot) {
+        match crate::velors_adapter::velors_direction_rotated(dir, rot) {
             Direction::East => "east",
             Direction::South => "south",
             Direction::West => "west",
@@ -1992,7 +1992,7 @@ fn java_to_bedrock_uncached(entry: &JavaEntry, rot: i32,
     let short = entry.name.rsplit(':').next().unwrap_or(&entry.name);
     let props = template_props_for_registry(
         short, &rotate_props(&entry.props, rot, mirror));
-    // Registry delegation: the shared strict Horizon->Bedrock
+    // Registry delegation: the shared strict Velors->Bedrock
     // state translator is the primary path (mushroom faces
     // included: the registry writes the `huge_mushroom_bits`
     // pattern enum, not a face mask). It refuses (None) only
@@ -2023,8 +2023,8 @@ fn java_to_bedrock_uncached(entry: &JavaEntry, rot: i32,
     } else {
         props.clone()
     };
-    if let Some(translated) = reg.horizon_block_state_to_bedrock(
-        &HorizonBlockState { name: registry_name, props: registry_props },
+    if let Some(translated) = reg.velors_block_state_to_bedrock(
+        &VelorsBlockState { name: registry_name, props: registry_props },
     ) {
         // Standing / facing-less wall torches stamp
         // `torch_facing_direction=top` in the registry itself
@@ -2609,7 +2609,7 @@ fn java_to_bedrock_snap(entry: &JavaEntry, short: &str,
         // Shape -> Bedrock direction is owned by rails.rs
         // (`RailShape::bedrock_direction`); no local table.
         states.int("rail_direction",
-                   horizon_world::level::RailShape::parse(shape)
+                   velors_world::level::RailShape::parse(shape)
                        .bedrock_direction() as i64);
         states.int("rail_data_bit", boolean("powered"));
     }
@@ -2682,8 +2682,8 @@ fn java_to_bedrock_snap(entry: &JavaEntry, short: &str,
 // structure at the same origin yields byte-identical records.
 //
 // POI semantics (type ids, max tickets, valid range, job-site and
-// bed-head classification) are adapted from Horizon's
-// `crates/horizon-world/src/poi.rs` (horizon-rust/horizon,
+// bed-head classification) are adapted from Velors's
+// `crates/velors-world/src/poi.rs` (velors-rust/velors,
 // LGPL-3.0-or-later; velors is LGPL-3.0-or-later too, see
 // NOTICE.md) and reduced to the village POIs Bedrock villagers
 // claim: home (bed head), job site (workstation), meeting (bell).
@@ -2692,7 +2692,7 @@ fn java_to_bedrock_snap(entry: &JavaEntry, short: &str,
 
 /// World block position used by every record type. Local tuple
 /// spelling, gated crate-private: single owner is
-/// `horizon_core::position::BlockPos`; deletion is integrator rewiring.
+/// `velors_core::position::BlockPos`; deletion is integrator rewiring.
 pub(crate) type BlockPos3 = (i32, i32, i32);
 
 /// One entity a structure generates with (villager, golem, cat, pen
@@ -2749,8 +2749,8 @@ impl StructureSpawn {
 }
 
 /// Point-of-interest kind. Ids/tickets/valid-range are
-/// Horizon-live: they delegate to vendored
-/// `horizon_world::poi::PoiType` (home and job sites hold one
+/// Velors-live: they delegate to vendored
+/// `velors_world::poi::PoiType` (home and job sites hold one
 /// ticket, the meeting point holds 32 with valid range 6, the
 /// non-village POIs hold none).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -2758,24 +2758,24 @@ pub enum PoiKind {
     /// Bed head (`minecraft:home`).
     Home,
     /// Workstation; payload is the profession id it grants
-    /// (`minecraft:<profession>` in Horizon/vanilla).
+    /// (`minecraft:<profession>` in Velors/vanilla).
     Job(&'static str),
     /// Bell (`minecraft:meeting`).
     Meeting,
-    /// Non-village vanilla POI by Horizon id (`minecraft:beehive`,
+    /// Non-village vanilla POI by Velors id (`minecraft:beehive`,
     /// `minecraft:bee_nest`, `minecraft:lightning_rod`,
     /// `minecraft:lodestone`, `minecraft:nether_portal`,
     /// `minecraft:test_instance`): recorded so bees / portal
     /// linking / lodestone tracking see generated blocks;
-    /// unclaimable (0 tickets) exactly as in Horizon.
+    /// unclaimable (0 tickets) exactly as in Velors.
     Other(&'static str),
 }
 
 impl PoiKind {
-    /// The vendored Horizon POI type this kind maps to, if the
+    /// The vendored Velors POI type this kind maps to, if the
     /// payload is a vanilla id/profession.
-    pub fn horizon(self) -> Option<horizon_world::poi::PoiType> {
-        use horizon_world::poi::PoiType as H;
+    pub fn velors(self) -> Option<velors_world::poi::PoiType> {
+        use velors_world::poi::PoiType as H;
         Some(match self {
             PoiKind::Home => H::Home,
             PoiKind::Meeting => H::Meeting,
@@ -2784,12 +2784,12 @@ impl PoiKind {
             PoiKind::Other(id) => H::from_id(id)?,
         })
     }
-    /// Bedrock kind for a Horizon POI type (inverse of
-    /// [`PoiKind::horizon`]).
-    pub fn from_horizon(poi: horizon_world::poi::PoiType)
+    /// Bedrock kind for a Velors POI type (inverse of
+    /// [`PoiKind::velors`]).
+    pub fn from_velors(poi: velors_world::poi::PoiType)
         -> PoiKind
     {
-        use horizon_world::poi::PoiType as H;
+        use velors_world::poi::PoiType as H;
         match poi {
             H::Home => PoiKind::Home,
             H::Meeting => PoiKind::Meeting,
@@ -2800,7 +2800,7 @@ impl PoiKind {
         }
     }
     pub fn id(self) -> String {
-        match self.horizon() {
+        match self.velors() {
             Some(poi) => poi.id().to_string(),
             // Unknown profession payload: keep the old shape.
             None => match self {
@@ -2813,11 +2813,11 @@ impl PoiKind {
         }
     }
     pub fn max_tickets(self) -> i32 {
-        self.horizon().map(|poi| poi.max_tickets() as i32)
+        self.velors().map(|poi| poi.max_tickets() as i32)
             .unwrap_or(1)
     }
     pub fn valid_range(self) -> i32 {
-        self.horizon().map(|poi| poi.valid_range()).unwrap_or(1)
+        self.velors().map(|poi| poi.valid_range()).unwrap_or(1)
     }
     /// Whether a villager can claim this POI (home/job/meeting).
     pub fn is_village(self) -> bool {
@@ -2825,27 +2825,27 @@ impl PoiKind {
     }
 }
 
-/// Horizon-live POI classification of a block name (Java template
+/// Velors-live POI classification of a block name (Java template
 /// name or Bedrock overlay name). The Bedrock boundary is only
-/// name normalisation before Horizon's own `vanilla_poi` runs on
+/// name normalisation before Velors's own `vanilla_poi` runs on
 /// a synthesised block state: Bedrock `lit_*` furnace forms are
 /// Java lit-state of the base block, Bedrock `portal` is Java
 /// `nether_portal`, and a generic Bedrock `bed` is synthesised
 /// as a Java bed only when the caller checked the head half
-/// (`bed_head`, Horizon's `part=head` check). Template callers
+/// (`bed_head`, Velors's `part=head` check). Template callers
 /// pass the real Java name + `part` prop instead.
-fn horizon_poi_for_block(block: &str, bed_head: bool)
-    -> Option<horizon_world::poi::PoiType>
+fn velors_poi_for_block(block: &str, bed_head: bool)
+    -> Option<velors_world::poi::PoiType>
 {
-    horizon_poi_for_state(block, bed_head.then_some("head"))
+    velors_poi_for_state(block, bed_head.then_some("head"))
 }
 
-fn horizon_poi_for_state(block: &str, bed_part: Option<&str>)
-    -> Option<horizon_world::poi::PoiType>
+fn velors_poi_for_state(block: &str, bed_part: Option<&str>)
+    -> Option<velors_world::poi::PoiType>
 {
     // Sole owner of the Bedrock-alias mapping is
-    // `horizon_world::poi::bedrock_poi_for_state`.
-    horizon_world::poi::bedrock_poi_for_state(block, bed_part)
+    // `velors_world::poi::bedrock_poi_for_state`.
+    velors_world::poi::bedrock_poi_for_state(block, bed_part)
 }
 
 /// One generated POI block (bed head / workstation / bell).
@@ -3884,13 +3884,13 @@ fn record_roll(parts: &[&str]) -> f64 {
 /// Profession granted by a job-site block (Java or Bedrock name).
 /// Ids match `entities::PROFESSIONS`; duplicated here so structure
 /// generation does not depend on the entity module. Classification
-/// is Horizon-live (`horizon_world::poi::vanilla_poi`, see
-/// [`horizon_poi_for_block`]); only job sites yield a profession,
+/// is Velors-live (`velors_world::poi::vanilla_poi`, see
+/// [`velors_poi_for_block`]); only job sites yield a profession,
 /// so a bell/bed/beehive returns `None` here.
 pub fn profession_for_workstation_block(
     block: &str,
 ) -> Option<&'static str> {
-    let poi = horizon_poi_for_block(block, false)?;
+    let poi = velors_poi_for_block(block, false)?;
     if !poi.is_job() {
         return None;
     }
@@ -3899,10 +3899,10 @@ pub fn profession_for_workstation_block(
 
 /// Bedrock job-site block for a profession (inverse of
 /// [`profession_for_workstation_block`]). This direction is the
-/// Bedrock boundary table: Horizon classifies block -> POI and
+/// Bedrock boundary table: Velors classifies block -> POI and
 /// has no POI -> canonical Bedrock block entry point; agreement
-/// with the Horizon-live direction is pinned by
-/// `bh_wave2_horizon_poi_live`.
+/// with the Velors-live direction is pinned by
+/// `bh_wave2_velors_poi_live`.
 pub fn workstation_block_for_profession(
     profession: &str,
 ) -> Option<&'static str> {
@@ -4451,7 +4451,7 @@ pub fn loot_table_fallback(table: &str) -> Option<&'static str> {
 // identity tables (37 BDS-transcribed + spawn bonus chest,
 // Bedrock behavior-pack table) carry values transcribed
 // in LOOT_TABLES_FIX_SPEC.md / the bonus-chest lane note
-// (provenance per table there; Horizon has no loot data),
+// (provenance per table there; Velors has no loot data),
 // the other 11 definitions are
 // generic dagger stopgaps -- 49 definitions total, not
 // "49 real tables" (supervisor wave 3).
@@ -5080,7 +5080,7 @@ fn roll_loot_def(def: &LootTableDef, rng: &mut PyRandom,
             continue;
         }
         for _ in 0..rolls.max(0) {
-            // live48::weighted (vendored Horizon WeightedList
+            // live48::weighted (vendored Velors WeightedList
             // choice) owns the cumulative walk; the caller
             // keeps its exact PyRandom draw (randint 1..=total,
             // handed over as the 0-based draw pick - 1), so
@@ -5193,8 +5193,8 @@ pub fn roll_real_loot_table(table: &str, seed: i64)
 // ---------------------------------------------------------------------------
 // Spawn bonus chest production caller (live48 bonus_chest).
 // Structures owns loot (above), so the caller that pairs
-// Horizon's placement with the loot record lives here; the
-// search/stamp itself is Horizon's, via live48. Gate:
+// Velors's placement with the loot record lives here; the
+// search/stamp itself is Velors's, via live48. Gate:
 // option enabled AND fresh world, checked before any
 // placement work; a placed chest without its loot
 // assignment is an error, never a silent empty chest.
@@ -5210,9 +5210,9 @@ pub use crate::live48::bonus_chest::{
     BONUS_CHEST_LOOT_TABLE, BONUS_CHEST_TORCH_BLOCK,
 };
 
-/// One gated bonus-chest placement: Horizon's outcome plus
+/// One gated bonus-chest placement: Velors's outcome plus
 /// the loot record to materialise for its chest (`None`
-/// only when Horizon placed nothing).
+/// only when Velors placed nothing).
 #[derive(Clone, Debug, PartialEq)]
 pub struct BonusChestPlacement {
     pub outcome: BonusChestOutcome,
@@ -5223,7 +5223,7 @@ pub struct BonusChestPlacement {
 /// the world-creation option and a fresh world: either gate
 /// off returns `Ok(None)` and draws no RNG. `spawn_origin`
 /// is the world spawn block (only its chunk matters to
-/// Horizon); `block` answers existing-block names for that
+/// Velors); `block` answers existing-block names for that
 /// chunk plus the torch ring (`None` = air), `height` is
 /// the optional first-air-y column function (server maps
 /// `surface_height + 1`; see live48 header). The RNG stream
@@ -5231,7 +5231,7 @@ pub struct BonusChestPlacement {
 /// header's integrator salt) so a world is deterministic;
 /// vanilla draws from the worldgen stream, which this
 /// server does not have at world creation. A placed chest
-/// without Horizon's loot assignment is an error, never a
+/// without Velors's loot assignment is an error, never a
 /// silently empty chest.
 pub fn place_bonus_chest_if_enabled(
     enabled: bool,
@@ -5303,7 +5303,7 @@ pub fn spawner_mob_for(context: &str, pos: BlockPos3) -> &'static str {
 
 // ---------------------------------------------------------------------------
 // Trial chambers: loot rolls + spawner/vault state machines
-// (wave-2 lane B; Horizon trial_spawner.rs / vault.rs shape,
+// (wave-2 lane B; Velors trial_spawner.rs / vault.rs shape,
 // LGPL-3.0-or-later, Bedrock values win)
 // ---------------------------------------------------------------------------
 
@@ -5312,7 +5312,7 @@ fn roll_weighted<'a>(
     table: &'a [(i32, &'static str, i32, i32, i32)],
 ) -> LootStack {
     // (weight, item, min, max, meta); meta -1 = roll in caller.
-    // live48::weighted (vendored Horizon WeightedList choice)
+    // live48::weighted (vendored Velors WeightedList choice)
     // owns the cumulative walk; the caller keeps its exact
     // PyRandom draw (randint 1..=total.max(1), handed over
     // 0-based), so stream and draw count are unchanged, and
@@ -5455,7 +5455,7 @@ impl TrialPhase {
 
 /// What one [`TrialSpawnerState::tick`] asks the server to do.
 /// The server owns entities/players/blocks; this state machine
-/// owns the vanilla rules (Horizon `TrialSpawner.tickServer`
+/// owns the vanilla rules (Velors `TrialSpawner.tickServer`
 /// shape, simplified to velors' event style).
 #[derive(Clone, Debug, PartialEq)]
 pub enum TrialAction {
@@ -6029,7 +6029,7 @@ pub enum CreakingHeartState {
 /// hearts in the overworld only.
 pub fn creaking_active(time_of_day: i32, thunder: bool,
                        overworld: bool) -> bool {
-    horizon_world::level::bedrock_creaking_active(
+    velors_world::level::bedrock_creaking_active(
         overworld, time_of_day as i64, thunder)
 }
 
@@ -6050,7 +6050,7 @@ pub fn creaking_heart_state(has_logs_both_ends: bool,
 /// stripped variants — same axis as the heart, server checks
 /// `pillar_axis` equality).
 pub fn is_pale_oak_log(name: &str) -> bool {
-    horizon_world::level::bedrock_is_pale_oak_log(name)
+    velors_world::level::bedrock_is_pale_oak_log(name)
 }
 
 /// Comparator output: 15 when the linked creaking is on the
@@ -6427,14 +6427,14 @@ fn record_template_block_claimed(
         }
         _ => {}
     }
-    // POI: Horizon-live classification of the Java template
+    // POI: Velors-live classification of the Java template
     // state (`vanilla_poi`, bed `part` prop included), so every
     // vanilla POI a template carries is recorded -- village
     // home/job/meeting plus beehive/bee-nest (village apiaries,
     // plains houses), lightning rod, lodestone, nether portal.
-    // A straw bed head is not a home, exactly as in Horizon.
-    if let Some(poi) = horizon_poi_for_state(short, java.prop("part")) {
-        let kind = PoiKind::from_horizon(poi);
+    // A straw bed head is not a home, exactly as in Velors.
+    if let Some(poi) = velors_poi_for_state(short, java.prop("part")) {
+        let kind = PoiKind::from_velors(poi);
         let color = if kind == PoiKind::Home {
             color_prefix(short, "_bed")
         } else {
@@ -6491,9 +6491,9 @@ fn poi_block_static(kind: PoiKind, short: &str) -> &'static str {
             "test_instance_block" => "minecraft:test_instance_block",
             // Plan-2021: Bedrock 1.21.50 has no exposed/
             // weathered/oxidized rod (waxed or not), so every
-            // rod Horizon classifies records as the plain rod
+            // rod Velors classifies records as the plain rod
             // -- the same name conversion stamps and the same
-            // id as the Horizon lightning-rod POI itself.
+            // id as the Velors lightning-rod POI itself.
             _ => "minecraft:lightning_rod",
         },
     }
@@ -6742,7 +6742,7 @@ fn attachment_offsets(name: &str, runtime: i32)
         }
         s if s == "vine" || s == "cocoa" || s == "item_frame"
             || s == "glow_item_frame" => any_side,
-        // Pale moss is not a floor carpet: Horizon
+        // Pale moss is not a floor carpet: Velors
         // `Moss::has_faces` (bottom || any side) and its
         // bottom=false topper state mean a wall-only
         // carpet (`upper_block_bit=1`) hangs on the wall
@@ -7020,7 +7020,7 @@ pub fn put_runtime(name: &str) -> i32 {
 /// `final_state`), else the Bedrock `(name, runtime)` to
 /// stamp. The missing-vs-empty prop decision is jigsaw
 /// `jigsaw_replacement_prop` (missing stamps air,
-/// present-but-empty stamps nothing; Horizon
+/// present-but-empty stamps nothing; Velors
 /// `JigsawReplacement`). A plain replacement name keeps
 /// the old resolve/default-runtime path; a bracketed
 /// one (`minecraft:oak_stairs[facing=east,half=bottom]`,
@@ -7064,7 +7064,7 @@ fn jigsaw_final_state_stamp(entry: &JavaEntry, rot: i32,
                 }
                 props.push((k.to_string(), v.to_string()));
             }
-            let full = horizon_items::recipe_sources::qualified(name);
+            let full = velors_items::recipe_sources::qualified(name);
             let java = JavaEntry {
                 name: full, props, key: replacement.to_string() };
             Some(java_to_bedrock(&java, rot, mirror))
@@ -7307,7 +7307,7 @@ pub struct PlaceOpts {
     pub air_as: Option<&'static str>,
     pub foundation: Option<&'static str>,
     /// Vanilla terrain-matching gravity processor (adapted from
-    /// Horizon's jigsaw placement, LGPL-3.0-or-later): every
+    /// Velors's jigsaw placement, LGPL-3.0-or-later): every
     /// template column is shifted so its base sits on the terrain
     /// surface at that column, instead of the whole piece sitting
     /// at one flat Y. Streets/paths use this; rigid village
@@ -7780,7 +7780,7 @@ fn place_template_rec_claimed(
     let mut gravity_stack: std::collections::HashMap<(i32, i32), i32> =
         std::collections::HashMap::new();
     for &(x, y, z, entry_idx) in &template.blocks {
-        let (lx, lz) = crate::horizon_adapter::
+        let (lx, lz) = crate::velors_adapter::
             bedrock_template_local_pos(x, z, sx, sz,
                                        opts.rot, opts.mirror);
         let entry = &all.palette[entry_idx as usize];
@@ -7790,7 +7790,7 @@ fn place_template_rec_claimed(
         let mut air_skip = false;
         // BH-lane8: vanilla structure_void keeps the world
         // block (stamp nothing); jigsaw blocks become their
-        // final_state (Horizon JigsawReplacement). Templates
+        // final_state (Velors JigsawReplacement). Templates
         // here rarely carry either, but stamping them verbatim
         // left invisible/wrong blocks in the world.
         if block_name == "minecraft:structure_void" {
@@ -7821,7 +7821,7 @@ fn place_template_rec_claimed(
         let (delta, ground) = column_delta.get(&(wx, wz))
             .copied().unwrap_or((0, base_y - 1));
         let mut wy = base_y + y + delta;
-        // Jigsaw processors, the whole Horizon surface:
+        // Jigsaw processors, the whole Velors surface:
         // name pipeline (mossify/block-age/blackstone/rule/
         // pick/swap/set/condition/apply-random/reference)
         // with real world/reference/relative context, plus
@@ -7908,7 +7908,7 @@ fn place_template_rec_claimed(
             relative: (x, y, z), capped_paths,
         });
     }
-    // Capped processors: Horizon's whole-piece post-pass.
+    // Capped processors: Velors's whole-piece post-pass.
     // Block indices are shuffled (deterministically, seeded
     // by piece origin so neighbouring-chunk re-stamps agree)
     // and the delegate runs in that order until `limit`
@@ -8384,7 +8384,7 @@ fn template_world_blocks(
         template_size(name, rot).unwrap_or((sx, 1, sz));
     let (min_x, min_z) = (cx - width / 2, cz - depth / 2);
     template.blocks.iter().map(|&(x, y, z, idx)| {
-        let (lx, lz) = crate::horizon_adapter::
+        let (lx, lz) = crate::velors_adapter::
             bedrock_template_local_pos(x, z, sx, sz, rot, mirror);
         ((min_x + lx, base_y + y, min_z + lz),
          &all.palette[idx as usize])
@@ -8484,7 +8484,7 @@ fn stamp_lamp_post(overlay: &mut Overlay, bounds: Bounds,
 }
 
 /// Vanilla farmland hydration: water within four blocks
-/// horizontally (the 9x9 square, corners included) at the
+/// velorstally (the 9x9 square, corners included) at the
 /// farmland's level or one block above it. The old
 /// Manhattan-distance check left the square's corners dry
 /// forever (no random-tick system re-moistens them) and
@@ -8722,10 +8722,10 @@ fn village_spawns(
         }
         for (pos, entry) in &blocks {
             let short = short_name(&entry.name);
-            // Horizon-live home check (straw bed is not a home),
+            // Velors-live home check (straw bed is not a home),
             // so bed count always equals recorded home POIs.
-            if horizon_poi_for_state(short, entry.prop("part"))
-                    == Some(horizon_world::poi::PoiType::Home)
+            if velors_poi_for_state(short, entry.prop("part"))
+                    == Some(velors_world::poi::PoiType::Home)
                 && !beds.iter().any(|b| b.pos == *pos)
             {
                 let prefer = (piece.cx, piece.base_y + 1, piece.cz);
@@ -8974,9 +8974,9 @@ fn village_surface(vtype: &str) -> (&'static str, &'static str) {
 
 /// Beardifier-lite target surface height outside a rigid village
 /// piece: vanilla `beard_thin` terrain adaptation expressed in
-/// overlay terms. Horizon/vanilla beard is a radial Gaussian
+/// overlay terms. Velors/vanilla beard is a radial Gaussian
 /// kernel (`exp(-(dx^2+dy^2+dz^2)/16)`, reach 12, in
-/// horizon-core `density/beardifier.rs`), not a square ring: the
+/// velors-core `density/beardifier.rs`), not a square ring: the
 /// old Chebyshev-distance 0.75/0.5/0.25 steps made the apron a
 /// three-block square terrace with corners as strong as edges --
 /// the stone-square silhouette in grass. This keeps the kernel
@@ -8989,11 +8989,11 @@ fn village_beard_target(ground: i32, base_y: i32, dist: f64) -> i32 {
         return ground;
     }
     // Java `Math.exp` / `Math.round` via the single owner
-    // (`horizon_core::jmath`): fdlibm exp on AArch64, and round
+    // (`velors_core::jmath`): fdlibm exp on AArch64, and round
     // ties toward positive infinity (a negative blend's half
     // steps up, where Rust `f64::round` stepped away from zero).
-    let weight = horizon_core::jmath::exp(-(dist * dist) / 8.0);
-    ground + horizon_core::jmath::round((base_y - ground) as f64 * weight) as i32
+    let weight = velors_core::jmath::exp(-(dist * dist) / 8.0);
+    ground + velors_core::jmath::round((base_y - ground) as f64 * weight) as i32
 }
 
 /// Terrain adaptation for one rigid village piece (house, town
@@ -9342,7 +9342,7 @@ fn village_snow_unstamped_reader(y: i32, height: i32,
 /// per snowy village at a street centre is a LOCAL,
 /// unproven density/origin choice (no BDS/datapack
 /// `pile_snow` placement data in-repo; census owed) --
-/// the pile cells themselves are Horizon's, via live48.
+/// the pile cells themselves are Velors's, via live48.
 /// Reader: stamped overlay cells in the pile box
 /// (radius <= 3, support/candidate layers) classified
 /// by `village_snow_stamped_reader`; unstamped cells
@@ -9439,7 +9439,7 @@ fn village_snow_pile(
     let mut frng = crate::features::LegacyRandom::new(
         rng.next_u32() as i64);
     let outcome = crate::live48::block_pile::
-        horizon_snow_pile_cells_gated(
+        velors_snow_pile_cells_gated(
             (ox, oy, oz),
             crate::live48::block_pile::SnowPileGate::Village {
                 in_village: true,
@@ -10135,8 +10135,8 @@ fn build_ocean_ruin_rec(overlay: &mut Overlay, bounds: Bounds,
                         ox: i32, oz: i32, rng: &mut PyRandom,
                         gen: &mut Gen,
                         mut records: Option<&mut StructureRecords>) {
-    // Adapted from Horizon `structure/ocean_ruin.rs`
-    // (horizon-rust/horizon @ 239cc6f, LGPL-3.0-or-later):
+    // Adapted from Velors `structure/ocean_ruin.rs`
+    // (velors-rust/velors @ 239cc6f, LGPL-3.0-or-later):
     // warm ruins are one template; cold ruins are THREE overlaid
     // templates with the same index (brick / cracked / mossy) at
     // block_rot integrity 0.8-0.9 / 0.7 / 0.5, air ignored (the
@@ -10202,7 +10202,7 @@ fn build_ocean_ruin_rec(overlay: &mut Overlay, bounds: Bounds,
                 None, records.as_deref_mut());
         }
     }
-    // Capped suspicious-block processor (Horizon: limit 5,
+    // Capped suspicious-block processor (Velors: limit 5,
     // sand->suspicious_sand warm / gravel->suspicious_gravel
     // cold, archaeology loot). Deterministic position-hash pick.
     {
@@ -10252,7 +10252,7 @@ fn build_shipwreck_rec(overlay: &mut Overlay, bounds: Bounds,
                        gen: &mut Gen,
                        mut records: Option<&mut StructureRecords>) {
     let y = gen.height_at(ox, oz);
-    // Beached vs ocean template lists adapted from Horizon
+    // Beached vs ocean template lists adapted from Velors
     // `structure/simple.rs` SHIPWRECK_BEACHED / SHIPWRECK_OCEAN
     // (LGPL-3.0-or-later): upsidedown wrecks never beach, and a
     // beached wreck is never upside down.
@@ -10323,7 +10323,7 @@ fn build_igloo_rec(overlay: &mut Overlay, bounds: Bounds,
                    ox: i32, oz: i32, rng: &mut PyRandom,
                    gen: &mut Gen,
                    mut records: Option<&mut StructureRecords>) {
-    // Depth adapted from Horizon `structure/simple.rs`
+    // Depth adapted from Velors `structure/simple.rs`
     // igloo_pieces (LGPL-3.0-or-later): half of igloos get a
     // basement at depth 4..=11 shaft pieces (3 blocks each),
     // not the fixed 2-piece shaft this used to stamp.
@@ -10422,7 +10422,7 @@ fn build_ruined_portal_rec(overlay: &mut Overlay, bounds: Bounds,
                            gen: &mut Gen,
                            mut records: Option<&mut StructureRecords>) {
     let y = gen.height_at(ox, oz);
-    // Giant probability 0.05 (Horizon ruined_portal.rs).
+    // Giant probability 0.05 (Velors ruined_portal.rs).
     let names = if rng.random() < 0.05 {
         template_names("ruined_portal/giant_")
     } else {
@@ -11269,8 +11269,8 @@ fn build_fossil_rec(overlay: &mut Overlay, bounds: Bounds,
 
 
 /// Buried treasure (missing entirely before 0.7.2). Algorithm
-/// adapted from Horizon `structure/simple.rs`
-/// BuriedTreasurePiece::post_process (horizon-rust/horizon
+/// adapted from Velors `structure/simple.rs`
+/// BuriedTreasurePiece::post_process (velors-rust/velors
 /// @ 239cc6f, LGPL-3.0-or-later): scan down from the ocean floor
 /// until the block below is sandstone/stone/andesite/granite/
 /// diorite, wall off air/water neighbours with the soft surface
@@ -11742,48 +11742,48 @@ pub const STRUCTURES: &[StructureDef] = &[
 /// placement: regionSeed = rx*341873128712 + rz*132897987541
 /// + worldSeed + salt, then nextInt(spacing-separation) per axis
 /// (twice, averaged, for triangular spread). BH-laneK: the
-/// substrate is Horizon's own `horizon_core::random::LegacyRandom`
-/// (the stream Horizon's structure placement draws from), not a
+/// substrate is Velors's own `velors_core::random::LegacyRandom`
+/// (the stream Velors's structure placement draws from), not a
 /// rewritten LCG. Bedrock adaptation: this wrapper keeps the
 /// existing surface — `next_int(bound)` panics on a non-positive
-/// bound as Java's `nextInt` throws, where Horizon returns
+/// bound as Java's `nextInt` throws, where Velors returns
 /// `InvalidBound` (the old rewrite silently returned 0 for
 /// bound 0; no caller passes a non-positive bound).
 pub struct JavaRandom {
-    inner: horizon_core::random::LegacyRandom,
+    inner: velors_core::random::LegacyRandom,
 }
 
 impl JavaRandom {
     pub fn new(seed: i64) -> Self {
         JavaRandom {
-            inner: horizon_core::random::LegacyRandom::new(seed),
+            inner: velors_core::random::LegacyRandom::new(seed),
         }
     }
     pub fn next_int(&mut self, bound: i32) -> i32 {
-        horizon_core::random::RandomSource::next_int_bound(
+        velors_core::random::RandomSource::next_int_bound(
             &mut self.inner, bound)
             .expect("bound must be positive")
     }
     pub fn next_float(&mut self) -> f32 {
-        horizon_core::random::RandomSource::next_float(&mut self.inner)
+        velors_core::random::RandomSource::next_float(&mut self.inner)
     }
 }
 
-/// One-set Horizon structure registry for a Bedrock
+/// One-set Velors structure registry for a Bedrock
 /// [`StructureDef`], cached per (spacing, separation, salt,
 /// triangular). The synthetic datapack JSON carries only the
 /// random-spread placement; no structure entries are needed
 /// because `potential_chunk` reads placement + salt alone.
-/// `None` for defs Horizon's codec refuses (spacing outside
+/// `None` for defs Velors's codec refuses (spacing outside
 /// 1..=4096, separation >= spacing, salt outside i32) — those
 /// keep the legacy formula in [`structure_candidate_chunk`].
-fn horizon_structure_set(def: &StructureDef)
+fn velors_structure_set(def: &StructureDef)
     -> Option<std::sync::Arc<
-        horizon_world::worldgen::structure::start::StructureRegistry>>
+        velors_world::worldgen::structure::start::StructureRegistry>>
 {
     use std::collections::{BTreeMap, HashMap};
     type Cache = HashMap<(i32, i32, i64, bool), Option<std::sync::Arc<
-        horizon_world::worldgen::structure::start::StructureRegistry>>>;
+        velors_world::worldgen::structure::start::StructureRegistry>>>;
     static CACHE: OnceLock<std::sync::Mutex<Cache>> = OnceLock::new();
     let key = (def.spacing, def.separation, def.salt, def.triangular);
     let cache = CACHE.get_or_init(|| std::sync::Mutex::new(HashMap::new()));
@@ -11806,13 +11806,13 @@ fn horizon_structure_set(def: &StructureDef)
             def.spacing, def.separation, def.salt,
             if def.triangular { "triangular" } else { "linear" });
         let sets = BTreeMap::from([(
-            "bedrock_horizon:lane_k".to_string(), set_json)]);
-        horizon_world::worldgen::structure::start::StructureRegistry::new(
+            "velors:lane_k".to_string(), set_json)]);
+        velors_world::worldgen::structure::start::StructureRegistry::new(
             &BTreeMap::new(),
             &sets,
             BTreeMap::new(),
             &|_| Ok(std::collections::BTreeSet::new()),
-            &horizon_world::worldgen::structure::mod_types::ModStructureTypes::new(),
+            &velors_world::worldgen::structure::mod_types::ModStructureTypes::new(),
         )
         .ok()
         .map(std::sync::Arc::new)
@@ -11823,18 +11823,18 @@ fn horizon_structure_set(def: &StructureDef)
 
 /// Vanilla random_spread candidate chunk for a region, before
 /// frequency/biome checks. Offset is in [0, spacing-separation).
-/// BH-laneK: direct Horizon call
+/// BH-laneK: direct Velors call
 /// (`StructureRegistry::potential_chunk`, which seeds
 /// `set_large_feature_with_salt(seed, region_x, region_z, salt)`
 /// and draws the same spread); Bedrock adaptation is feeding it
 /// the region's first chunk so its sector division lands on this
-/// region. Invalid defs Horizon refuses keep the legacy formula
+/// region. Invalid defs Velors refuses keep the legacy formula
 /// below (range clamped to >= 1, as before).
 pub fn structure_candidate_chunk(def: &StructureDef, region_x: i32,
                                  region_z: i32, seed: i64) -> (i32, i32) {
-    if let Some(registry) = horizon_structure_set(def) {
+    if let Some(registry) = velors_structure_set(def) {
         if let Some(chunk) =
-            horizon_world::worldgen::structure::start::StructureRegistry::potential_chunk(
+            velors_world::worldgen::structure::start::StructureRegistry::potential_chunk(
                 &registry.sets[0],
                 seed,
                 region_x.wrapping_mul(def.spacing),
@@ -11846,7 +11846,7 @@ pub fn structure_candidate_chunk(def: &StructureDef, region_x: i32,
     }
     // Java `long` arithmetic wraps: a plain `*`/`+` here
     // panicked in debug (and wrapped inconsistently with
-    // the Horizon path's `wrapping_mul` above in release)
+    // the Velors path's `wrapping_mul` above in release)
     // for extreme region coords, e.g. a `/locate` from
     // near the i32 edge. Same for the chunk base and the
     // triangular average, whose two draws can sum past
@@ -12714,7 +12714,7 @@ pub fn records_from_overlay(structure: &str, origin: (i32, i32),
                 });
             }
             "bed" => {
-                // Only the head half is a home POI (Horizon
+                // Only the head half is a home POI (Velors
                 // `vanilla_poi`: part=head).
                 let head = reg.blocks.get(name).map(|def| {
                     def.state_keys.iter()
@@ -12739,11 +12739,11 @@ pub fn records_from_overlay(structure: &str, origin: (i32, i32),
             }
             _ => {}
         }
-        // Job sites + non-village POIs, Horizon-live (bell and
+        // Job sites + non-village POIs, Velors-live (bell and
         // bed head were recorded above, where the Bedrock
         // head-bit state is read; do not double-record them).
-        if let Some(poi) = horizon_poi_for_block(short, false) {
-            let kind = PoiKind::from_horizon(poi);
+        if let Some(poi) = velors_poi_for_block(short, false) {
+            let kind = PoiKind::from_velors(poi);
             if kind != PoiKind::Meeting && kind != PoiKind::Home {
                 records.claim_poi(PoiRecord {
                     key: String::new(), kind, pos,
@@ -12932,18 +12932,18 @@ fn structure_origin_by_id(id: u16, name: &str, region_x: i32,
 fn structure_origin_uncached(name: &str, region_x: i32, region_z: i32,
                              seed: i64) -> Option<(i32, i32)> {
     if name == "stronghold" {
-        // Vanilla concentric rings live from Horizon
+        // Vanilla concentric rings live from Velors
         // (`ring_searches`: distance=32, spread=3, count=128,
         // next_double angle/jitter, angle re-randomised per
         // ring). region_x is the stronghold index 0..128.
         // Bedrock boundary: no preferred-biome relocation (no
         // BiomeId source in this file), so `find` returns
-        // Horizon's ring chunk; origin is its centre block.
+        // Velors's ring chunk; origin is its centre block.
         let idx = region_x;
         if !(0..128).contains(&idx) || region_z != 0 {
             return None;
         }
-        use horizon_world::worldgen::structure::stronghold::RingSearch;
+        use velors_world::worldgen::structure::stronghold::RingSearch;
         type Cache = std::collections::HashMap<i64, Arc<Vec<RingSearch>>>;
         static CACHE: OnceLock<std::sync::Mutex<Cache>> = OnceLock::new();
         let cache = CACHE.get_or_init(|| std::sync::Mutex::new(Cache::new()));
@@ -12953,7 +12953,7 @@ fn structure_origin_uncached(name: &str, region_x: i32, region_z: i32,
                 guard.clear();
             }
             guard.entry(seed).or_insert_with(|| {
-                Arc::new(horizon_world::worldgen::structure::stronghold::
+                Arc::new(velors_world::worldgen::structure::stronghold::
                     ring_searches(seed, 32, 3, 128))
             }).clone()
         };
@@ -13035,7 +13035,7 @@ fn structure_origin_uncached(name: &str, region_x: i32, region_z: i32,
         {
             return None;
         }
-        // BH-lane8: mansion start checks (Horizon
+        // BH-lane8: mansion start checks (Velors
         // start_checks): allowed biome in a 1-chunk radius,
         // no liquid top, bounded terrain spread. Sampled
         // first so the check closures do not fight over Gen.
@@ -13095,7 +13095,7 @@ type ChunkIndex = HashMap<(i32, i32), Vec<((i32, i32, i32), i32)>>;
 /// A cached start: cells indexed by chunk, plus the full
 /// stamped-cell bounds (`min..=max`, `None` when empty) the
 /// chunk shaper's `keeps_piece` is asked about
-/// (`horizon_core::chunk_shape::keeps_piece_bounds`), so a
+/// (`velors_core::chunk_shape::keeps_piece_bounds`), so a
 /// refused start is refused in every chunk it reaches.
 type CachedStart =
     (ChunkIndex, Option<([i32; 3], [i32; 3])>);
@@ -13210,7 +13210,7 @@ where
 
 /// [`cached_structure_chunk`] plus the start's full stamped-cell
 /// bounds, for the chunk shaper's `keeps_piece` gate
-/// (`horizon_core::chunk_shape::keeps_piece_bounds`): asked on
+/// (`velors_core::chunk_shape::keeps_piece_bounds`): asked on
 /// the whole start, not this chunk's slice, so every chunk
 /// agrees whether the start stamps.
 pub fn cached_structure_chunk_bounded<F>(
@@ -13253,7 +13253,7 @@ where
     (index.0.get(&(cx, cz)).cloned().unwrap_or_default(), index.1)
 }
 
-/// Vanilla decoration step for a structure name (Horizon
+/// Vanilla decoration step for a structure name (Velors
 /// `STEPS` indices, via `live48::generator_structures`):
 /// underground_structures (3) for mineshaft / ancient_city /
 /// trial_chambers, strongholds (5), surface_structures (4)
@@ -13261,7 +13261,7 @@ where
 /// structure step); surface is the local adaptation, keeping
 /// its previous relative order. Unknown names read surface.
 pub fn structure_decoration_step(name: &str) -> usize {
-    // The index itself is Horizon's, resolved through live48
+    // The index itself is Velors's, resolved through live48
     // `step_name` (vendored `STEPS`) instead of a local literal
     // that could drift from the table `group_by_step` groups
     // by: underground_structures for mineshaft / ancient_city /
@@ -13302,7 +13302,7 @@ pub fn structure_decoration_step(name: &str) -> usize {
     }
 }
 
-/// [`STRUCTURES`] indices in Horizon decoration-step placement
+/// [`STRUCTURES`] indices in Velors decoration-step placement
 /// order (`live48::generator_structures::group_by_step`, the
 /// pure core of `GeneratorStructures::by_step` /
 /// `place_references_in_chunk`): step order, registry order
@@ -13316,7 +13316,7 @@ pub fn structure_placement_order() -> Vec<usize> {
 
 /// The placement order as a process-static slice, computed
 /// once: it depends only on the compile-time [`STRUCTURES`]
-/// table and Horizon's step table, yet the per-chunk stamp
+/// table and Velors's step table, yet the per-chunk stamp
 /// and record scans rebuilt it (a `group_by_step` grouping
 /// plus a fresh `Vec`) for every chunk. Internal scans
 /// iterate this slice directly; the public form above keeps
@@ -13334,13 +13334,13 @@ fn structure_placement_order_static() -> &'static [usize] {
     })
 }
 
-/// Does a structure at (`ox`, `oz`) with horizontal `radius`
-/// reference chunk (`cx`, `cz`)? Horizon's exact horizontal
+/// Does a structure at (`ox`, `oz`) with velorstal `radius`
+/// reference chunk (`cx`, `cz`)? Velors's exact velorstal
 /// references predicate (`live48::generator_structures::
 /// box_references_chunk`, upstream `references`) over the
 /// origin box expanded by one chunk -- the expansion keeps
 /// the old centre-distance reach (`radius + 16`) as the box
-/// half-extent, while the predicate itself is Horizon's:
+/// half-extent, while the predicate itself is Velors's:
 /// the box must intersect the chunk's 16x16 column, so edge
 /// chunks the centre test truncated (box intersecting, centre
 /// up to a chunk past the old limit) now stamp and record.
@@ -13349,15 +13349,15 @@ fn structure_placement_order_static() -> &'static [usize] {
 pub fn structure_references_chunk(ox: i32, oz: i32, radius: i32,
                                   cx: i32, cz: i32) -> bool {
     let half = radius + 16;
-    let bounds = horizon_core::bounding_box::BoundingBox::new(
+    let bounds = velors_core::bounding_box::BoundingBox::new(
         [ox - half, MIN_Y, oz - half],
         [ox + half, MAX_Y, oz + half],
     );
     crate::live48::generator_structures::box_references_chunk(
-        &bounds, horizon_core::position::ChunkPos::new(cx, cz))
+        &bounds, velors_core::position::ChunkPos::new(cx, cz))
 }
 
-/// Stamp one structure's chunk slice, clipped to Horizon's
+/// Stamp one structure's chunk slice, clipped to Velors's
 /// writable chunk box (`live48::generator_structures::
 /// writable_chunk_box`, vanilla `ChunkGenerator.
 /// getWritableArea`): the chunk column, y in MIN_Y+1..=MAX_Y.
@@ -13369,7 +13369,7 @@ fn stamp_structure_cells(
 ) {
     let writable = crate::live48::generator_structures::
         writable_chunk_box(
-            horizon_core::position::ChunkPos::new(cx, cz),
+            velors_core::position::ChunkPos::new(cx, cz),
             MIN_Y, MAX_Y - MIN_Y + 1);
     for (pos, block) in cells {
         if writable.is_inside([pos.0, pos.1, pos.2])
@@ -13380,7 +13380,7 @@ fn stamp_structure_cells(
 }
 
 /// Python `_apply_structures`: stamp every structure whose origin is
-/// in reach of chunk (cx, cz) into the chunk overlay, in Horizon
+/// in reach of chunk (cx, cz) into the chunk overlay, in Velors
 /// decoration-step order (see [`structure_placement_order`];
 /// strongholds last, their own step).
 /// The honest `live48::generator_structures` bundle contract
@@ -13446,7 +13446,7 @@ fn stamp_structures(
     // gate's verdict decides whether this adapted path may
     // stamp at all. Err(blockers) is the only state in which
     // it runs as the chunk's sole structure authority; Ok
-    // means the Horizon adapter can stamp, so wiring must
+    // means the Velors adapter can stamp, so wiring must
     // replace this path with `apply_adapter_chunk` in the
     // same change that satisfies the contract — fail loudly
     // before stamping anything, never run both. Today the
@@ -13461,18 +13461,18 @@ fn stamp_structures(
                 apply_adapter_chunk as a replacement, \
                 not beside this path");
     }
-    // Horizon chunk shaper (chunk_shape lane): a start the
+    // Velors chunk shaper (chunk_shape lane): a start the
     // level's shaper refuses (`keeps_piece` on its full
     // stamped-cell bounds) stamps in no chunk, instead of
     // stamping and being covered by the shape afterwards.
     // Vanilla's hook returns None: every start stamps, as
     // before. Whole-start granularity: the adapted overlay
     // has no per-piece boxes (vendored filters per piece).
-    let shaper = horizon_world::worldgen::chunk_shaper::
+    let shaper = velors_world::worldgen::chunk_shaper::
         bedrock_overworld_chunk_shaper(seed);
     let keeps = |bounds: Option<([i32; 3], [i32; 3])>| {
         shaper.as_deref().is_none_or(|shaper| {
-            horizon_core::chunk_shape::keeps_piece_bounds(
+            velors_core::chunk_shape::keeps_piece_bounds(
                 shaper, bounds)
         })
     };
@@ -13497,7 +13497,7 @@ fn stamp_structures(
         // Collect this structure's referencing origins in scan
         // order, then stamp in vanilla LongOpenHashSet
         // iteration order over their start chunks
-        // (live48::long_set, delegated to vendored Horizon):
+        // (live48::long_set, delegated to vendored Velors):
         // on same-structure overlap the later stamp wins in
         // the overlay, so this order is output-affecting.
         // Insertion order is the region scan above, not
@@ -13631,9 +13631,9 @@ pub fn generate_chunk_with_options(cx: i32, cz: i32, seed: i64,
 
 
 // ---------------------------------------------------------------------------
-// BH-lane8 (2026-12-15): Horizon structure placement metadata
-// harmonised to Bedrock. Sources read as text: horizon-rust
-// crates/horizon-world/src/worldgen/structure/{start.rs,
+// BH-lane8 (2026-12-15): Velors structure placement metadata
+// harmonised to Bedrock. Sources read as text: velors-rust
+// crates/velors-world/src/worldgen/structure/{start.rs,
 // start_checks.rs, enhanced_terrain.rs, jigsaw.rs} +
 // generator_structures.rs (LGPL-3.0-or-later, see NOTICE.md).
 // Vanilla structure-set / terrain_adaptation / start-height
@@ -13668,7 +13668,7 @@ pub fn structure_exclusion_zone(name: &str)
     }
 }
 
-/// Vanilla `terrain_adaptation` per structure (Horizon
+/// Vanilla `terrain_adaptation` per structure (Velors
 /// enhanced-terrain kernel actions harmonised to the five
 /// vanilla modes in [`crate::jigsaw::TerrainAdaptation`]).
 pub fn terrain_adaptation_for(name: &str)
@@ -13893,7 +13893,7 @@ fn beard_rigid_piece(
 /// Ground-level delta: `PlacedPiece` does not carry it yet
 /// (jigsaw lane, spec section 3.1), so it is recovered
 /// exactly from the assembly's own junction recording --
-/// for a rigid child on a horizontal edge connector,
+/// for a rigid child on a velorstal edge connector,
 /// `junctions[i][0].source_ground_y == base_y + placed
 /// delta` (rigid child of terrain-matching parent:
 /// junction_y = base_y + target_local_y; rigid/rigid:
@@ -14098,7 +14098,7 @@ pub fn beardifier_pieces_for_start(
 }
 
 /// Rigid pieces + junctions shaping chunk (`cx`, `cz`):
-/// Horizon's `start::beardifier` filtering (spec section
+/// Velors's `start::beardifier` filtering (spec section
 /// 2) over every adaptation-bearing start in reach --
 /// pieces near-inclusive (`max >= bx-12 && min <= bx+27`),
 /// junctions strict (`bx-12 < x < bx+27`), same for z,
@@ -14173,7 +14173,7 @@ pub fn beardifier_pieces_for_chunk(
     out
 }
 
-/// Start checks per structure (Horizon `start_checks.rs`
+/// Start checks per structure (Velors `start_checks.rs`
 /// shape). Land structures must not start with a liquid top
 /// column; the mansion additionally wants a bounded terrain
 /// spread. Enforced for the mansion in [`structure_origin`];
@@ -14232,9 +14232,9 @@ pub fn structure_start_y(name: &str, surface_height: i32) -> i32 {
 pub fn overlay_bounds(overlay: &Overlay)
     -> Option<crate::jigsaw::BoundingBox3>
 {
-    let bounds = horizon_core::bounding_box::BoundingBox::
+    let bounds = velors_core::bounding_box::BoundingBox::
         encapsulating(overlay.keys().map(|pos|
-            horizon_core::bounding_box::BoundingBox::new(
+            velors_core::bounding_box::BoundingBox::new(
                 [pos.0, pos.1, pos.2],
                 [pos.0, pos.1, pos.2])))?;
     Some(crate::jigsaw::BoundingBox3::new(
@@ -14245,7 +14245,7 @@ pub fn overlay_bounds(overlay: &Overlay)
 /// Vanilla `/locate structure`: nearest generated origin of
 /// `name` to `from` (block coords), searching candidate
 /// regions out to `max_radius_chunks`. Returns
-/// ((ox, oz), horizontal distance in blocks). Strongholds
+/// ((ox, oz), velorstal distance in blocks). Strongholds
 /// search all 128 ring positions. This is the hook for the
 /// coordinator's command wiring (commands.rs not touched by
 /// this lane).
@@ -14535,16 +14535,16 @@ mod tests {
     }
 
     #[test]
-    fn bh_lanek_horizon_random_spread() {
-        // JavaRandom is Horizon's legacy stream, draw for draw.
-        use horizon_core::random::RandomSource as _;
+    fn bh_lanek_velors_random_spread() {
+        // JavaRandom is Velors's legacy stream, draw for draw.
+        use velors_core::random::RandomSource as _;
         let mut a = JavaRandom::new(42);
-        let mut b = horizon_core::random::LegacyRandom::new(42);
+        let mut b = velors_core::random::LegacyRandom::new(42);
         for _ in 0..256 {
             assert_eq!(a.next_int(97), b.next_int_bound(97).unwrap());
             assert_eq!(a.next_float(), b.next_float());
         }
-        // Candidate chunks via Horizon's potential_chunk equal the
+        // Candidate chunks via Velors's potential_chunk equal the
         // legacy random-spread formula for every shipped def.
         for def in STRUCTURES {
             for seed in [0i64, 42, -7179544617146600325] {
@@ -14639,8 +14639,8 @@ mod tests {
     }
 
     #[test]
-    fn bh_horizon_template_transform_agreement() {
-        // Horizon transform+zero == the old hand arithmetic, all
+    fn bh_velors_template_transform_agreement() {
+        // Velors transform+zero == the old hand arithmetic, all
         // sizes/rot/mirror; rotated size swaps only on odd rot.
         for (sx, sz) in [(1, 1), (5, 9), (16, 16), (7, 3)] {
             for rot in 0..4 {
@@ -14656,7 +14656,7 @@ mod tests {
                                 _ => {}
                             }
                             assert_eq!(
-                                crate::horizon_adapter::
+                                crate::velors_adapter::
                                     bedrock_template_local_pos(
                                         x, z, sx, sz, rot, mirror),
                                 (lx, lz), "{sx}x{sz} rot{rot} m{mirror} ({x},{z})");
@@ -14668,14 +14668,14 @@ mod tests {
                 // and 1x1 rot 2 pieces; village cobblestone
                 // then stamped outside the piece bbox).
                 assert_eq!(
-                    crate::horizon_adapter::
+                    crate::velors_adapter::
                         bedrock_rotated_template_size(sx, 5, sz, rot),
                            if rot % 2 == 1 { (sz, 5, sx) }
                            else { (sx, 5, sz) },
                            "{sx}x{sz} rot{rot}");
             }
         }
-        // Stronghold origins are Horizon ring chunks: 128 of
+        // Stronghold origins are Velors ring chunks: 128 of
         // them, first ring 128+-40 chunks out, centre-block
         // aligned (chunk*16+8).
         for idx in 0..128 {
@@ -14727,9 +14727,9 @@ mod tests {
         // so a transposed arg order or a far-corner
         // simplification still fails here. No arg
         // reordering: x,z,sx,sz,rot,mirror throughout.
-        use crate::horizon_adapter as adapter;
-        use horizon_core::geometry::Direction;
-        use horizon_world::worldgen::structure::{
+        use crate::velors_adapter as adapter;
+        use velors_core::geometry::Direction;
+        use velors_world::worldgen::structure::{
             Mirror, Rotation,
         };
         // Hand oracle for template-local (x, z): mirror
@@ -14757,24 +14757,24 @@ mod tests {
             _ => Rotation::None,
         };
         for rot in -9..=9 {
-            assert_eq!(adapter::horizon_rotation(rot),
+            assert_eq!(adapter::velors_rotation(rot),
                        want_rotation(rot), "rot {rot}");
         }
         for rot in [i32::MIN, i32::MIN + 1, i32::MAX - 1, i32::MAX] {
-            assert_eq!(adapter::horizon_rotation(rot),
+            assert_eq!(adapter::velors_rotation(rot),
                        want_rotation(rot), "rot {rot}");
         }
-        assert_eq!(adapter::horizon_mirror_flip_x(false),
+        assert_eq!(adapter::velors_mirror_flip_x(false),
                    Mirror::None);
-        assert_eq!(adapter::horizon_mirror_flip_x(true),
+        assert_eq!(adapter::velors_mirror_flip_x(true),
                    Mirror::FrontBack);
         // Direction step: every direction (verticals pass
-        // through), wrapped rots, against Horizon's own
+        // through), wrapped rots, against Velors's own
         // rotate_direction under the explicit rotation.
         for dir in Direction::ALL {
             for rot in -5..=8 {
                 assert_eq!(
-                    adapter::horizon_direction_rotated(dir, rot),
+                    adapter::velors_direction_rotated(dir, rot),
                     want_rotation(rot).rotate_direction(dir),
                     "{dir:?} rot {rot}");
             }
@@ -14803,7 +14803,7 @@ mod tests {
                         "west" => Direction::West,
                         _ => Direction::North,
                     };
-                    let want = match adapter::horizon_direction_rotated(
+                    let want = match adapter::velors_direction_rotated(
                         dir, rot)
                     {
                         Direction::East => "east",
@@ -14874,7 +14874,7 @@ mod tests {
         // The one documented divergence, outside the
         // footprint-bounded production domain: the adapter
         // clamps `i32::MIN` to `-i32::MAX` instead of
-        // panicking/wrapping in Horizon's negation.
+        // panicking/wrapping in Velors's negation.
         assert_eq!(
             adapter::bedrock_template_local_pos(
                 i32::MIN, 0, 7, 8, 1, false),
@@ -15212,8 +15212,8 @@ mod tests {
                         short,
                         &rotate_props(&entry.props, rot, mirror));
                     let got = java_to_bedrock(entry, rot, mirror);
-                    match reg.horizon_block_state_to_bedrock(
-                        &HorizonBlockState {
+                    match reg.velors_block_state_to_bedrock(
+                        &VelorsBlockState {
                             name: entry.name.clone(),
                             props: props.clone(),
                         },
@@ -16361,10 +16361,10 @@ mod tests {
     }
 
     #[test]
-    fn bh_wave2_horizon_poi_live() {
-        // Every profession: Horizon-live classification of the
+    fn bh_wave2_velors_poi_live() {
+        // Every profession: Velors-live classification of the
         // canonical Bedrock job-site block round-trips, and
-        // PoiKind metadata is Horizon's own.
+        // PoiKind metadata is Velors's own.
         for profession in [
             "armorer", "butcher", "cartographer", "cleric",
             "farmer", "fisherman", "fletcher", "leatherworker",
@@ -16379,7 +16379,7 @@ mod tests {
             assert_eq!(kind.id(), format!("minecraft:{profession}"));
             assert_eq!(kind.max_tickets(), 1);
             assert_eq!(kind.valid_range(), 1);
-            assert_eq!(PoiKind::from_horizon(kind.horizon().unwrap()),
+            assert_eq!(PoiKind::from_velors(kind.velors().unwrap()),
                        kind);
         }
         // Bedrock lit forms + cauldron variants classify live.
@@ -16393,7 +16393,7 @@ mod tests {
             assert_eq!(profession_for_workstation_block(block), None,
                        "{block}");
         }
-        // Non-village POIs: recorded, 0 tickets, Horizon ids.
+        // Non-village POIs: recorded, 0 tickets, Velors ids.
         for (block, id) in [
             ("beehive", "minecraft:beehive"),
             ("bee_nest", "minecraft:bee_nest"),
@@ -16408,9 +16408,9 @@ mod tests {
             ("lodestone", "minecraft:lodestone"),
             ("portal", "minecraft:nether_portal"),
         ] {
-            let poi = horizon_poi_for_block(block, false)
-                .expect("Horizon POI");
-            let kind = PoiKind::from_horizon(poi);
+            let poi = velors_poi_for_block(block, false)
+                .expect("Velors POI");
+            let kind = PoiKind::from_velors(poi);
             assert_eq!(kind, PoiKind::Other(id), "{block}");
             assert_eq!(kind.id(), id);
             assert_eq!(kind.max_tickets(), 0, "{block}");
@@ -16935,7 +16935,7 @@ mod tests {
 
 
     #[test]
-    fn horizon_processors_reach_the_stamper() {
+    fn velors_processors_reach_the_stamper() {
         use crate::jigsaw::Processor;
         const SEA: &[Processor] = &[Processor::SeaLevelCap];
         const SEA_REF: &[&[Processor]] = &[SEA];
@@ -17490,7 +17490,7 @@ mod tests {
                        SEA_LEVEL + 10, &into_condition),
                    None);
         // A rename AWAY before the `Condition` saves
-        // the block (sequential Horizon stamps the
+        // the block (sequential Velors stamps the
         // stone; the old suffix walk killed it on the
         // entry name alone).
         let away_condition = [
@@ -17661,7 +17661,7 @@ mod tests {
             jigsaw_final_state_stamp(&stairs, 1, false)
                 .map(|(_, rt)| rt),
             Some(runtime));
-        // Malformed bracket text stamps nothing (Horizon
+        // Malformed bracket text stamps nothing (Velors
         // parse-reject), not stone.
         for bad in ["minecraft:oak_stairs[facing=west",
                     "minecraft:oak_stairs[facing]",
@@ -17846,7 +17846,7 @@ mod tests {
                     "roll {roll} final {final_name}");
             }
         }
-        // Large-total ApplyRandom: the vendored Horizon
+        // Large-total ApplyRandom: the vendored Velors
         // choice clamps the roll, so weights
         // [1_000_000, 1] at roll 0.999_999_5 draw the
         // first branch in the pipeline and in capped
@@ -19968,7 +19968,7 @@ mod tests {
 
     #[test]
     fn bh_pale_moss_carpet_wall_support() {
-        // Horizon `Moss::has_faces`: bottom=false with a
+        // Velors `Moss::has_faces`: bottom=false with a
         // present side is a valid wall-only state (the
         // topper), supported by the wall behind the side
         // with no floor; the floor-only `_carpet` arm
@@ -20167,7 +20167,7 @@ mod tests {
         // the Bedrock cell. Both rejecting gates yield
         // no outcome at all.
         use crate::live48::block_pile::{
-            bedrock_pile_cell, horizon_snow_pile_cells_gated,
+            bedrock_pile_cell, velors_snow_pile_cells_gated,
             SnowPileGate};
         let flat = |_: i32, y: i32, _: i32| {
             if y < 64 { Some("stone") } else { None }
@@ -20179,7 +20179,7 @@ mod tests {
                          column_in_snow_biomes: true }] {
             let mut rng =
                 crate::features::LegacyRandom::new(42);
-            let out = horizon_snow_pile_cells_gated(
+            let out = velors_snow_pile_cells_gated(
                 (0, 64, 0), gate, &mut rng, flat)
                 .unwrap().expect("accepted gate");
             assert!(!out.final_cells().is_empty(),
@@ -20213,7 +20213,7 @@ mod tests {
                          column_in_snow_biomes: false }] {
             let mut rng =
                 crate::features::LegacyRandom::new(42);
-            assert!(horizon_snow_pile_cells_gated(
+            assert!(velors_snow_pile_cells_gated(
                 (0, 64, 0), gate, &mut rng, flat)
                 .unwrap().is_none(),
                 "{gate:?} accepted on rejection");
@@ -20607,7 +20607,7 @@ mod tests {
             let mut rng =
                 crate::features::LegacyRandom::new(42);
             let out = crate::live48::block_pile::
-                horizon_snow_pile_cells_gated(
+                velors_snow_pile_cells_gated(
                     (0, 64, 0),
                     crate::live48::block_pile::
                         SnowPileGate::Village {
@@ -20630,7 +20630,7 @@ mod tests {
             let mut rng =
                 crate::features::LegacyRandom::new(seed);
             !crate::live48::block_pile::
-                horizon_snow_pile_cells_gated(
+                velors_snow_pile_cells_gated(
                     (0, 64, 0),
                     crate::live48::block_pile::
                         SnowPileGate::Village {
@@ -21242,7 +21242,7 @@ mod tests {
     }
 
     #[test]
-    fn ocean_ruin_and_igloo_horizon_072() {
+    fn ocean_ruin_and_igloo_velors_072() {
         // Cold ocean ruin stamps brick+cracked+mossy layers: the
         // overlay contains all three families (or their decayed
         // survivors) and at most 5 suspicious blocks.
@@ -21274,7 +21274,7 @@ mod tests {
             }
         }
         assert!(checked);
-        // Igloo basement depth varies (Horizon 4..=11 pieces):
+        // Igloo basement depth varies (Velors 4..=11 pieces):
         // across seeds, basement bottoms are not all one depth.
         let mut depths = std::collections::HashSet::new();
         for seed in 0..24 {
@@ -21751,7 +21751,7 @@ mod tests {
         assert!(place_bonus_chest_if_enabled(
             true, false, (0, 64, 0), 42, &flat, None)
             .unwrap().is_none());
-        // Enabled + fresh: Horizon placement + loot record
+        // Enabled + fresh: Velors placement + loot record
         // that rolls through the real table.
         let placed = place_bonus_chest_if_enabled(
             true, true, (0, 64, 0), 42, &flat, None)
@@ -22362,7 +22362,7 @@ mod tests {
         assert_eq!(origin, nearest);
         assert_eq!(distance, i32::MAX);
 
-        // Spacing past Horizon's 4096 cap forces the
+        // Spacing past Velors's 4096 cap forces the
         // legacy fallback; extreme regions must still
         // land at base + offset, offset in [0, range).
         let invalid = StructureDef {
@@ -22516,7 +22516,7 @@ mod tests {
         sorted.sort_unstable();
         assert_eq!(sorted,
                    (0..STRUCTURES.len()).collect::<Vec<_>>());
-        // Cached decoration steps keep Horizon's indices,
+        // Cached decoration steps keep Velors's indices,
         // including the surface default for unknown names.
         use crate::live48::generator_structures::step_name;
         assert_eq!(step_name(structure_decoration_step(

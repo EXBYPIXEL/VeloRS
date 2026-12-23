@@ -1,25 +1,25 @@
-//! Passive / neutral mob species behaviours for Bedrock Horizon
+//! Passive / neutral mob species behaviours for velors
 //! (lane 3): farm animals, pets/tameables, aquatic/ambient mobs and
 //! the neutral animals (bee, wolf, panda, polar bear, goat, llama,
-//! dolphin, golems), plus the Horizon-gameplay item behaviours of
+//! dolphin, golems), plus the Velors-gameplay item behaviours of
 //! allay / fox / dolphin / panda and the cat spawner.
 //!
 //! Provenance / attribution (LGPL-3.0-or-later, see NOTICE.md): the
 //! structure, goal priorities, speed modifiers and numeric tables
-//! are copied/adapted from Horizon (horizon-rust, read as text) —
-//! `crates/horizon-gameplay/src/{allays,foxes,pandas,panda_level,
-//! cat_spawner,leads}.rs` and `crates/horizon-client/src/mobs/
+//! are copied/adapted from Velors (velors-rust, read as text) —
+//! `crates/velors-gameplay/src/{allays,foxes,pandas,panda_level,
+//! cat_spawner,leads}.rs` and `crates/velors-client/src/mobs/
 //! {farm,animal_panic,breeding,neutral_anger,aquatic,tame,bee,goat,
 //! rabbit,turtle,frog,axolotl,bat,dolphin,armadillo,camel,parrot,
 //! polar_bear,llama,caravan,sniffer,strider,equine,allay,fox,panda,
 //! golem,sheep_dye}.rs` (their `register` goal lists and constants).
-//! Horizon is Java-shaped (single-player client world view,
+//! Velors is Java-shaped (single-player client world view,
 //! `Mob`/`MobWorld` types, Java 26.x data); this module is
 //! harmonized to Bedrock 1.21.50 / protocol 766 server use: it is
 //! deliberately transport- and entity-free (plain `Vec3`/`BlockPos`,
 //! candidate snapshots instead of a world handle, events returned
 //! to the caller), species names match `entities.rs` `MOB_DEFS`
-//! short names, and post-1.21.50 Horizon species (nautilus, copper
+//! short names, and post-1.21.50 Velors species (nautilus, copper
 //! golem, happy ghast, sulfur cube …) are excluded. It is an
 //! adaptation, not a verbatim transplant; health/damage/size stay
 //! in `entities.rs` `MOB_DEFS`, this file owns behaviour only.
@@ -29,14 +29,14 @@
 //! wandering trader / POI / trade / raid (lane 5), goal selector /
 //! brain / navigation core (lane 2, `mob_ai.rs`).
 //!
-//! Lane B Horizon wiring: species behaviour stays adapted (its
-//! Horizon originals are in client/gameplay crates that are vendored
-//! but not wired, see horizon_adapter.rs); species identity now
-//! also exposes the wired `horizon-core` identifier type, so loot /
-//! POI / cooldown code keyed by Horizon ids can consume it directly.
+//! Lane B Velors wiring: species behaviour stays adapted (its
+//! Velors originals are in client/gameplay crates that are vendored
+//! but not wired, see velors_adapter.rs); species identity now
+//! also exposes the wired `velors-core` identifier type, so loot /
+//! POI / cooldown code keyed by Velors ids can consume it directly.
 //! Every passive species here is spelled identically in Bedrock and
 //! Java at 1.21.50, so no rename table is needed (the divergent
-//! hostile names live in horizon_adapter::MOB_RENAMES).
+//! hostile names live in velors_adapter::MOB_RENAMES).
 //!
 //! STATUS — bundle ADOPTED; tick + damage + spawn facade LIVE
 //! in `entities` (re-audited 2026-12-16, supervisor
@@ -99,7 +99,7 @@
 //! with their inline duplicates deleted in the same diff
 //! (Gate D); the cat path is the exception — live via
 //! `server.rs` `Game::tick_cat_spawner` driving the
-//! horizon-gameplay core directly (the facade
+//! velors-gameplay core directly (the facade
 //! `CatSpawner::tick(..)` + `CatSpawn::facade_state()`
 //! here remain the adapter/test surface over that core).
 //! BH wave5 caller contract (this file is the single owner
@@ -124,12 +124,12 @@
 //! vanish. The adoption diff must give them real effects
 //! in the INTERACT consumer, not reuse the tick match.
 //! cat — LIVE in production (2026-12-17, unrun): the server
-//! owns ONE `horizon_gameplay::cat_spawner::CatSpawner`
+//! owns ONE `velors_gameplay::cat_spawner::CatSpawner`
 //! (`Game::tick_cat_spawner` in `server.rs`), ticks it every
 //! server tick, measures facts AT the candidate (cached
 //! chunks, POI claimed beds/village centres, live cats,
 //! ground/headroom) and spawns via `Game::spawn_mob`, all
-//! decisions from the horizon-gameplay pure core. The
+//! decisions from the velors-gameplay pure core. The
 //! two-phase `propose`/`resolve_cat_candidate` here is the
 //! same core behind an adapter surface (tests), not a second
 //! decision. Hut/full-moon facts are measured live, never
@@ -159,16 +159,16 @@
 //! (`Mob.angry` / `passive.animal.anger > 0`): an angry
 //! wolf refuses the lead inside interact, no event. Persistence stays `leashed_by` +
 //! `leashed_by_uuid` + tag until load/save routes through
-//! `horizon_gameplay::leads::saved_leash` (the single saved-holder
+//! `velors_gameplay::leads::saved_leash` (the single saved-holder
 //! resolver; the lossy duplicate that lived here is
 //! deleted). No behaviour here is
 //! vanilla-proven or phone-tested; EXBY's phone test is
 //! ground truth.
-//! Delegation to vendored `horizon-gameplay` where its API
+//! Delegation to vendored `velors-gameplay` where its API
 //! is pure: the whole cat-spawn decision (countdown,
 //! candidate, chunks, sections, beds, cat counts, Bedrock
 //! quota, hut rule, branch, kitten/black rolls) delegates to
-//! `horizon_gameplay::cat_spawner` in every build; the local
+//! `velors_gameplay::cat_spawner` in every build; the local
 //! duplicates and the cfg fallback are deleted. The other gameplay entry
 //! points (`tick_allays`/`tick_pandas`/
 //! `interact_panda`/`panda_sneezed`) take a `MobLevel`
@@ -179,12 +179,12 @@
 //! not cfg-gated), and this file's facade fox/dolphin
 //! pickup arms, the fox item assignment and the local
 //! pickup cores were deleted, so
-//! `BH_NO_HORIZON_GAMEPLAY=1` no longer changes
+//! `BH_NO_VELORS_GAMEPLAY=1` no longer changes
 //! fox/dolphin pickup (single owner, like piglins).
 //! `fox_food` delegates
 //! for eating held food ([`fox_candidate_food`])
 //! ([`fox_eatable_food`]): the shared Route B catalog is
-//! lent by `horizon_adapter::horizon_item_catalog()` (the
+//! lent by `velors_adapter::velors_item_catalog()` (the
 //! same lend `entities` assignment uses), unioned (swap
 //! candidate, eat-held) or intersected (swap-blocking held
 //! fact) with the Bedrock food list, so eligibility never
@@ -211,7 +211,7 @@
 //! Dead/duplicate items deleted: `passive_saved_leash`
 //! and `saved_leash_holder`/`LeashHolder` (zero callers;
 //! the latter dropped the pending UUID, duplicating
-//! `horizon_gameplay::leads::saved_leash`/`mob_ai::LeashHolder` badly), and
+//! `velors_gameplay::leads::saved_leash`/`mob_ai::LeashHolder` badly), and
 //! the `PANDA_GENE_*` constants (duplicate of the
 //! [`panda_gene_id`]/[`PandaGene::from_id`] mapping, which
 //! is now the single source). Every remaining top-level
@@ -223,14 +223,14 @@
 //! tadpole baby age, panda child gene).
 
 // ---------------------------------------------------------------------------
-// Value types: Horizon's own (horizon-core geometry/position), single
+// Value types: Velors's own (velors-core geometry/position), single
 // owner. The local Vec3/BlockPos/Aabb structs that duplicated them
 // are deleted; only the passive-specific helper names live on as
-// extension traits delegating to the Horizon methods.
+// extension traits delegating to the Velors methods.
 // ---------------------------------------------------------------------------
 
-pub use horizon_core::geometry::{Aabb, Vec3};
-pub use horizon_core::position::BlockPos;
+pub use velors_core::geometry::{Aabb, Vec3};
+pub use velors_core::position::BlockPos;
 
 pub trait Vec3MobExt {
     fn add(self, o: Vec3) -> Vec3;
@@ -252,9 +252,9 @@ impl Vec3MobExt for Vec3 {
     fn dist(self, o: Vec3) -> f64 { self.distance(o) }
     fn block_pos(self) -> BlockPos {
         BlockPos::new(
-            horizon_core::jmath::floor_i32(self.x),
-            horizon_core::jmath::floor_i32(self.y),
-            horizon_core::jmath::floor_i32(self.z),
+            velors_core::jmath::floor_i32(self.x),
+            velors_core::jmath::floor_i32(self.y),
+            velors_core::jmath::floor_i32(self.z),
         )
     }
 }
@@ -262,7 +262,7 @@ impl Vec3MobExt for Vec3 {
 pub trait BlockPosMobExt {
     /// Saturating offset: extreme saved coords must not panic
     /// (debug) or wrap to the opposite world edge (release);
-    /// Horizon's inherent `offset` wraps, Java style.
+    /// Velors's inherent `offset` wraps, Java style.
     fn offset_saturating(self, dx: i32, dy: i32, dz: i32) -> BlockPos;
     fn manhattan(self, o: BlockPos) -> i32;
     /// Guarded squared distance via true `f64` centre differences:
@@ -292,7 +292,7 @@ impl BlockPosMobExt for BlockPos {
 }
 
 pub trait AabbMobExt {
-    /// Feet-centred box of the given width/height (Horizon
+    /// Feet-centred box of the given width/height (Velors
     /// `bounds()` shape).
     fn around(pos: Vec3, width: f64, height: f64) -> Aabb;
     fn inflate_xyz(self, dx: f64, dy: f64, dz: f64) -> Aabb;
@@ -427,10 +427,10 @@ impl Species {
         let short = name.rsplit(':').next().unwrap_or(name);
         Species::ALL.iter().copied().find(|s| s.name() == short)
     }
-    /// Horizon (Java) entity identifier for this species, direct
-    /// `horizon_core::identifier::Identifier` construction.
-    pub fn horizon_id(self) -> horizon_core::identifier::Identifier {
-        horizon_core::identifier::Identifier::from_parts("minecraft", self.name())
+    /// Velors (Java) entity identifier for this species, direct
+    /// `velors_core::identifier::Identifier` construction.
+    pub fn velors_id(self) -> velors_core::identifier::Identifier {
+        velors_core::identifier::Identifier::from_parts("minecraft", self.name())
             .expect("species names are valid identifiers")
     }
     pub fn def(self) -> &'static SpeciesDef {
@@ -459,7 +459,7 @@ pub struct SpeciesDef {
     pub tempt: &'static [&'static str],
     /// `PanicGoal` / `AnimalPanic` speed modifier; 0 = no panic goal.
     pub panic_speed: f64,
-    /// Brain-panic species (Horizon animal_panic.rs): frog, goat,
+    /// Brain-panic species (Velors animal_panic.rs): frog, goat,
     /// allay, camel, armadillo — panic lasts 100..=120 ticks and
     /// re-picks a flee spot instead of ending on arrival.
     pub brain_panic: bool,
@@ -492,7 +492,7 @@ const fn def(
 use Species as S;
 use Temperament as T;
 
-/// Behaviour table. Panic/follow/look numbers are the Horizon
+/// Behaviour table. Panic/follow/look numbers are the Velors
 /// `register` values (farm.rs, tame.rs, aquatic.rs, bee.rs …);
 /// food lists match `entities.rs` MOB_DEFS, widened to the full
 /// vanilla tag where MOB_DEFS only lists a subset (bee flowers,
@@ -644,7 +644,7 @@ pub fn is_flower(item: &str) -> bool {
 }
 
 // ---------------------------------------------------------------------------
-// Goal plans: Horizon `register` lists, as data for lane 2's selector
+// Goal plans: Velors `register` lists, as data for lane 2's selector
 // ---------------------------------------------------------------------------
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -667,10 +667,10 @@ const fn tg(priority: i32, name: &'static str) -> GoalSpec {
     GoalSpec { priority, name, speed: 0.0, param: 0.0, target_goal: true }
 }
 
-/// The exact Horizon goal/target lists per species (priorities and
+/// The exact Velors goal/target lists per species (priorities and
 /// speed modifiers copied; names are the vanilla goal names the
 /// coordinator maps onto lane-2 `Goal` impls / entities.rs AI).
-/// Species whose Horizon register lives in animal_brain.rs (goat,
+/// Species whose Velors register lives in animal_brain.rs (goat,
 /// sniffer, axolotl, bat, squid, snow golem) get the brain-behaviour
 /// names in the same priority spirit, marked in PARALLEL_NOTES.
 pub fn goal_plan(species: Species) -> &'static [GoalSpec] {
@@ -1233,18 +1233,18 @@ impl AnimalState {
     }
 }
 
-/// Breeding partner check (Horizon `BreedGoal::can_use`, goals.rs):
+/// Breeding partner check (Velors `BreedGoal::can_use`, goals.rs):
 /// same species (horse/donkey and llama/trader-llama cross), both
 /// adult, both in love, neither panicking
 /// (`getFreePartner`: `!potentialPartner.isPanicking()`), within
 /// 8 blocks, line of sight not required. Mule is sterile
-/// (def.can_breed = false). On top of that Horizon requires both
+/// (def.can_breed = false). On top of that Velors requires both
 /// parents tame for wolf/cat (`Wolf.canMate`/`Cat.canMate`) and
 /// `AbstractHorse.canParent` for horse/donkey/llama: tame, not a
 /// vehicle/passenger, at full health. The old check had none of
 /// these, so two wild wolves/cats or untamed, hurt horses in love
 /// bred through both drivers (tick + confirm); feeding still sets
-/// love on a wild animal (Horizon `ai/feeding.rs` does not gate
+/// love on a wild animal (Velors `ai/feeding.rs` does not gate
 /// love entry on tame), it just cannot find a mate.
 /// Bedrock harmonization: camel is NOT tame-gated — Java camels
 /// are always tame, Bedrock camels are not tameable at all, so
@@ -1254,7 +1254,7 @@ impl AnimalState {
 /// partner full-health/riding/panic gates cannot be checked in
 /// [`can_mate_neighbour`]; [`can_mate`] checks partner panic via
 /// `b_state`. Turtle `has_egg` and sniffer calm-state live in
-/// `PassiveSpeciesState`, not here, so those two Horizon gates
+/// `PassiveSpeciesState`, not here, so those two Velors gates
 /// stay owed to the species tick.
 fn mate_compatible(a: Species, b: Species) -> bool {
     b == a
@@ -1727,7 +1727,7 @@ pub fn interact_feed(
 }
 
 /// Small flowers a brown mooshroom accepts for suspicious
-/// stew, as the canonical stored id: Horizon's
+/// stew, as the canonical stored id: Velors's
 /// `FLOWER_STEW_EFFECTS` table (the same set crafting's
 /// `suspicious_stew_effect` resolves) minus
 /// `golden_dandelion`, which is not a Bedrock 1.21.50 item;
@@ -1736,14 +1736,14 @@ pub fn interact_feed(
 /// non-effect flowers (pink petals, flowering azalea) are
 /// refused, matching vanilla's small-flower rule.
 pub fn mooshroom_stew_flower(item: &str) -> Option<&'static str> {
-    // Single flower-set owner: Horizon's table via
+    // Single flower-set owner: Velors's table via
     // `flowers::canonical_stew_flower` (generic tulip folds
     // to red there); only the Bedrock-1.21.50 exclusion of
     // post-version `golden_dandelion` stays here. The old
     // hand-listed match duplicating the set is deleted.
-    horizon_items::flowers::canonical_stew_flower(item)
+    velors_items::flowers::canonical_stew_flower(item)
         .filter(|f| {
-            *f != horizon_items::flowers::STEW_POST_12150_FLOWER
+            *f != velors_items::flowers::STEW_POST_12150_FLOWER
         })
 }
 
@@ -1873,7 +1873,7 @@ pub fn interact_special(
 /// Iron ingot repair amount for iron golems.
 pub const IRON_GOLEM_REPAIR: f32 = 25.0;
 
-/// Lead attach eligibility (`Mob.canBeLeashed`, Horizon
+/// Lead attach eligibility (`Mob.canBeLeashed`, Velors
 /// `mobs::leash::can_be_leashed`): passive/neutral animals
 /// yes, babies yes, allay YES (sneak-lead; non-sneak lead
 /// is its filter item, see `interact_passive`), and so are
@@ -1881,7 +1881,7 @@ pub const IRON_GOLEM_REPAIR: f32 = 25.0;
 /// only facade species that refuse a lead are bat, panda,
 /// turtle, the four fish (cod/salmon/tropical fish/
 /// pufferfish) and tadpole. Already-leashed/riding = no,
-/// and an angry wolf refuses a lead (Horizon wolf leash
+/// and an angry wolf refuses a lead (Velors wolf leash
 /// rule; `snap.angry` is caller-fed, see [`Snapshot`]).
 /// Wolf-only: anger on any other facade species does not
 /// block the lead. (Villager/wandering trader also
@@ -1921,7 +1921,7 @@ pub fn leash_detach_blocked_by_mount(species: Species) -> bool {
 /// not rideable (click = mount). A pending-UUID holder
 /// (`holder = None` while `snap.leashed`) never detaches:
 /// the saved holder is not this player until
-/// `horizon_gameplay::leads::saved_leash` resolves it.
+/// `velors_gameplay::leads::saved_leash` resolves it.
 pub fn can_detach_leash(
     snap: &Snapshot, holder: Option<u64>, player: u64, held: &str,
 ) -> bool {
@@ -1933,7 +1933,7 @@ pub fn can_detach_leash(
 }
 
 // Saved-leash holder resolution lives in ONE place:
-// `horizon_gameplay::leads::saved_leash` (gameplay leads.rs; preserves the
+// `velors_gameplay::leads::saved_leash` (gameplay leads.rs; preserves the
 // pending UUID/knot across saves). The duplicate that used
 // to live here collapsed a pending UUID to a unit `Player`
 // and had zero callers — deleted. `entities`/persistence
@@ -2317,7 +2317,7 @@ pub fn turtle_can_lay(state: &TurtleState, block_below: &str, at_home: bool) -> 
 /// Turtle egg hatching: random ticks at night, crack stages 0..2;
 /// babies drop scute when growing up (coordinator).
 pub fn turtle_egg_hatch_chance(day_time: i64) -> f64 {
-    horizon_world::level::bedrock_turtle_egg_hatch_chance(day_time)
+    velors_world::level::bedrock_turtle_egg_hatch_chance(day_time)
 }
 
 // Frog / tadpole (frog.rs; unmodelled goal timings deleted
@@ -2380,7 +2380,7 @@ pub fn bat_flight_target(pos: Vec3, rng: &mut Rng) -> Vec3 {
 
 /// Taming chance per attempt: wolf bone 1/3, cat fish 1/3,
 /// parrot seed 0.33 — the Bedrock `minecraft:tameable`
-/// probability, NOT Java's 1/10 roll (Horizon is
+/// probability, NOT Java's 1/10 roll (Velors is
 /// Java-shaped; harmonizing to Bedrock 1.21.50 means the
 /// Bedrock value wins). Ocelot is trust, not tame (no
 /// owner).
@@ -2570,7 +2570,7 @@ pub fn cat_gift(rng: &mut Rng) -> Option<&'static str> {
     let total: i32 = CAT_GIFTS.iter().map(|g| g.1.max(0)).sum();
     if total <= 0 { return None; }
     // Same next_int draw; choice via live48::weighted
-    // (vendored Horizon WeightedList), last-entry fallback.
+    // (vendored Velors WeightedList), last-entry fallback.
     let roll = rng.next_int(total);
     crate::live48::weighted::pick_index_with(
         CAT_GIFTS.len(), |i| CAT_GIFTS[i].1.max(0), roll)
@@ -2785,7 +2785,7 @@ pub fn panda_sneeze_chance(gene: PandaGene, baby: bool) -> f64 {
 }
 /// Sneeze drops slime ball 1/700 for babies (coordinator roll).
 pub fn panda_sneeze_slime(rng: &mut Rng) -> bool { rng.next_int(700) == 0 }
-// After-sneeze startle is direct Horizon `pandas::panda_sneezed`
+// After-sneeze startle is direct Velors `pandas::panda_sneezed`
 // in the entities tick post-phase; no local duplicate remains.
 
 // ---------------------------------------------------------------------------
@@ -2811,7 +2811,7 @@ pub fn goat_ram_cooldown(screaming: bool, rng: &mut Rng) -> i32 {
     let (lo, hi) = if screaming { GOAT_RAM_INTERVAL_SCREAMER } else { GOAT_RAM_INTERVAL };
     rng.next_int_range(lo, hi)
 }
-/// Ram target: visible entity 4..7 blocks away (horizontal),
+/// Ram target: visible entity 4..7 blocks away (velorstal),
 /// goat on ground, cooldown ready.
 pub fn goat_can_ram(dist: f64, cooldown: i32, on_ground: bool, line_of_sight: bool) -> bool {
     cooldown <= 0 && on_ground && line_of_sight
@@ -2871,7 +2871,7 @@ pub fn fox_pounce_ready(dist: f64, prey_below_or_same: bool) -> bool {
 }
 
 // ---------------------------------------------------------------------------
-// Horizon-gameplay item behaviours (allays.rs / foxes.rs / pandas.rs)
+// Velors-gameplay item behaviours (allays.rs / foxes.rs / pandas.rs)
 // ---------------------------------------------------------------------------
 
 /// Shared looting gate: `canPickUpLoot && mobGriefing`
@@ -2901,7 +2901,7 @@ pub fn allay_can_duplicate(state: &AllayState, item: &str) -> bool {
 
 /// Bedrock fox food list for eating held food (see
 /// [`fox_candidate_food`]); ground pickup itself is
-/// direct Horizon `foxes::tick_foxes` in `entities`.
+/// direct Velors `foxes::tick_foxes` in `entities`.
 pub fn fox_is_consumable_food(item: &str) -> bool {
     // Fox.isConsumableFood: food component + consumable. Bedrock
     // harmonization: known edible items list (subset, coordinator
@@ -2923,10 +2923,10 @@ pub fn fox_is_consumable_food(item: &str) -> bool {
         | "minecraft:pufferfish" | "minecraft:tropical_fish")
 }
 /// Fox food fact, catalog-wired: the copied
-/// `horizon_gameplay::foxes::fox_food` (`Fox.
+/// `velors_gameplay::foxes::fox_food` (`Fox.
 /// isConsumableFood`: food + consumable components) over
 /// the shared Route B catalog lent by
-/// `horizon_adapter::horizon_item_catalog()`, unioned
+/// `velors_adapter::velors_item_catalog()`, unioned
 /// with the Bedrock subset list
 /// ([`fox_is_consumable_food`]), so eligibility never
 /// narrows versus the Bedrock list. This is the same
@@ -2936,14 +2936,14 @@ pub fn fox_is_consumable_food(item: &str) -> bool {
 /// so a catalog-only food (e.g. `minecraft:milk_bucket`)
 /// taken by swap is also eaten after the hold timer
 /// instead of being carried forever. Ungated: the
-/// former `BH_NO_HORIZON_GAMEPLAY` Bedrock-list-only
+/// former `BH_NO_VELORS_GAMEPLAY` Bedrock-list-only
 /// fallback and the facade swap-take twin
 /// (`fox_held_food` intersection) were deleted with
 /// the facade pickup arm. Candidate until EXBY's
 /// phone test; no cargo run in this lane.
 pub fn fox_candidate_food(item: &str) -> bool {
-    horizon_gameplay::foxes::fox_food(
-        crate::horizon_adapter::horizon_item_catalog(),
+    velors_gameplay::foxes::fox_food(
+        crate::velors_adapter::velors_item_catalog(),
         item)
         || fox_is_consumable_food(item)
 }
@@ -2991,19 +2991,19 @@ pub fn fox_eat_held(state: &mut AnimalState, _health_frac: f32) -> Option<String
     }
 }
 
-// Dolphin pickup is direct Horizon `foxes::tick_dolphins`
+// Dolphin pickup is direct Velors `foxes::tick_dolphins`
 // in the `entities` loot pass (whole stack, mouth empty
 // only, guaranteed drop); the facade candidate core and
 // arm were deleted (single owner in every build).
 
-// Panda ground pickup/food scan is direct Horizon
+// Panda ground pickup/food scan is direct Velors
 // `pandas::tick_pandas` in the entities loot pass; the facade
 // candidate core and arm were deleted (single owner).
 // ---------------------------------------------------------------------------
 // Cat spawner (cat_spawner.rs, exact numbers)
 // ---------------------------------------------------------------------------
 
-pub const CAT_SPAWN_TICK_DELAY: i32 = horizon_gameplay::cat_spawner::TICK_DELAY;
+pub const CAT_SPAWN_TICK_DELAY: i32 = velors_gameplay::cat_spawner::TICK_DELAY;
 #[derive(Clone, Debug, Default)]
 pub struct CatSpawner {
     pub next_tick: i32,
@@ -3011,10 +3011,10 @@ pub struct CatSpawner {
 impl CatSpawner {
     /// Counts down; true when a spawn attempt is due (first tick
     /// fires, then every 1200). Delegates to the vendored
-    /// `horizon_gameplay::cat_spawner::CatSpawner::due` in every build
+    /// `velors_gameplay::cat_spawner::CatSpawner::due` in every build
     /// (single owner; the local fallback countdown is deleted).
     pub fn due(&mut self) -> bool {
-        let mut inner = horizon_gameplay::cat_spawner::CatSpawner {
+        let mut inner = velors_gameplay::cat_spawner::CatSpawner {
             next_tick: self.next_tick,
         };
         let due = inner.due();
@@ -3023,7 +3023,7 @@ impl CatSpawner {
     }
 
     /// One-call adapter wrapper ([`tick_cat_spawner`]) over
-    /// the horizon-gameplay core. Production does not call
+    /// the velors-gameplay core. Production does not call
     /// this: `server.rs` `Game::tick_cat_spawner` drives the
     /// core directly with facts measured at the candidate.
     /// The scalar village/hut facts here are caller-asserted
@@ -3066,30 +3066,30 @@ pub fn cat_spawn_candidate(rng: &mut Rng, alive_players: &[Vec3]) -> Option<Bloc
     if bound == 0 { return None; }
     let p = *alive_players.get(rng.next_int(bound) as usize)?;
     let offset = |rng: &mut Rng| {
-        horizon_gameplay::cat_spawner::candidate_offset(rng.next_int(24), rng.boolean())
+        velors_gameplay::cat_spawner::candidate_offset(rng.next_int(24), rng.boolean())
     };
     let (x, z) = (offset(rng), offset(rng));
-    let pos = horizon_gameplay::cat_spawner::candidate_pos([p.x, p.y, p.z], x, z);
+    let pos = velors_gameplay::cat_spawner::candidate_pos([p.x, p.y, p.z], x, z);
     if pos.iter().any(|&v| v == i32::MAX || v == i32::MIN) {
         return None;
     }
     Some(BlockPos::new(pos[0], pos[1], pos[2]))
 }
 /// Bedrock 1.21.50 village cat quota: 1 cat per 4 owned (claimed)
-/// beds, at most 5. (The Horizon/Java rule — >4 occupied beds
+/// beds, at most 5. (The Velors/Java rule — >4 occupied beds
 /// and <5 cats within 48 — does not apply in Bedrock and its
 /// helper was removed; count beds with [`cat_occupied_beds`].)
 pub fn bedrock_village_cat_quota(owned_beds: usize) -> usize {
-    horizon_gameplay::cat_spawner::bedrock_village_quota(owned_beds)
+    velors_gameplay::cat_spawner::bedrock_village_quota(owned_beds)
 }
 pub fn bedrock_village_takes_cat(owned_beds: usize, cats: usize) -> bool {
-    horizon_gameplay::cat_spawner::bedrock_village_takes_cat(owned_beds, cats)
+    velors_gameplay::cat_spawner::bedrock_village_takes_cat(owned_beds, cats)
 }
 /// Swamp-hut cat: no cat within 16, persistent, black variant.
 pub fn hut_takes_cat(cats_within_16: usize) -> bool {
-    horizon_gameplay::cat_spawner::hut_takes_cat_count(cats_within_16)
+    velors_gameplay::cat_spawner::hut_takes_cat_count(cats_within_16)
 }
-pub const CAT_BLACK_VARIANT: u8 = horizon_gameplay::cat_spawner::BLACK_VARIANT;
+pub const CAT_BLACK_VARIANT: u8 = velors_gameplay::cat_spawner::BLACK_VARIANT;
 
 // ---------------------------------------------------------------------------
 // Camel / armadillo / sniffer / strider (camel.rs armadillo.rs
@@ -3312,7 +3312,7 @@ fn flee_away_pos(pos: Vec3, threat: Vec3) -> Vec3 {
 ///
 /// Per species (inputs beyond the shared snapshot/neighbours;
 /// outputs beyond `move_to`/`events`):
-/// - Allay: fetch/deliver/stay-close are direct Horizon
+/// - Allay: fetch/deliver/stay-close are direct Velors
 ///   `allays::tick_allays` in the entities loot pass; this
 ///   decision only counts the duplication cooldown down and
 ///   passes. Regen ([`allay_regen_tick`]), duplication,
@@ -3330,11 +3330,11 @@ fn flee_away_pos(pos: Vec3, threat: Vec3) -> Vec3 {
 /// - Panda (`state.variant` = gene id, `items`): baby sneeze
 ///   roll ([`panda_sneeze_chance`]/[`panda_sneeze_slime`]:
 ///   sound + slime `SpawnItem`; ground bamboo/cake pickup +
-///   food scan/seek is direct Horizon `pandas::tick_pandas`
+///   food scan/seek is direct Velors `pandas::tick_pandas`
 ///   in the entities loot pass).
 ///   Caller owns the eat timer: consume `held_item` when done
 ///   eating and the facade un-sits next tick. Breeding
-///   interact path is direct Horizon in `entities`;
+///   interact path is direct Velors in `entities`;
 ///   retaliation/worried-avoid
 ///   are combat-path cores.
 /// - Cat: hunt rabbits / baby turtles within 16
@@ -3433,7 +3433,7 @@ pub fn tick_passive_decision(
 
     match snap.species {
         Species::Allay => {
-            // Fetch/deliver/stay-close are direct Horizon
+            // Fetch/deliver/stay-close are direct Velors
             // `allays::tick_allays` in the entities loot pass
             // (single driver); the facade arm was deleted, not
             // fallback-kept. Only the duplication cooldown
@@ -3460,7 +3460,7 @@ pub fn tick_passive_decision(
                     return PassiveTickOutput::stay("eat_held", events);
                 }
             }
-            // Fox ground pickup is direct Horizon
+            // Fox ground pickup is direct Velors
             // `foxes::tick_foxes` in the entities loot pass
             // in every build (single driver); the facade
             // pickup arm was deleted, not fallback-kept.
@@ -3499,7 +3499,7 @@ pub fn tick_passive_decision(
                     });
                 }
             }
-            // Ground pickup + food scan/seek: direct Horizon
+            // Ground pickup + food scan/seek: direct Velors
             // `pandas::tick_pandas` in the entities loot pass
             // (held/sitting sync back; seek target consumed in
             // `mob_ai_inner` via brain `wanted_item`).
@@ -3718,7 +3718,7 @@ mod tests_adoption {
     #[test]
     fn allay_fox_panda_cat_facade() {
         let mut rng = Rng::new(5);
-        // Allay fetch/deliver is direct Horizon in the
+        // Allay fetch/deliver is direct Velors in the
         // entities loot pass (pinned there); the facade only
         // counts the duplication cooldown down and passes.
         let allay = snap(Species::Allay);
@@ -3730,7 +3730,7 @@ mod tests_adoption {
             &mut rng);
         assert!(!out.handled);
         assert_eq!(ast.duplication_cooldown, 4);
-        // Fox ground pickup is direct Horizon in the
+        // Fox ground pickup is direct Velors in the
         // entities loot pass (pinned there); the facade
         // eats held food after the hold timer.
         let fox = snap(Species::Fox);
@@ -3753,7 +3753,7 @@ mod tests_adoption {
         let out = tick_passive_decision(
             &input(&fox, &neighbours, &[]), &mut st, None, &mut rng);
         assert!(out.handled && out.goal == "tempt");
-        // Panda ground pickup is direct Horizon in the
+        // Panda ground pickup is direct Velors in the
         // entities loot pass (pinned there); the facade only
         // holds sit-and-eat while bamboo is held.
         let panda = snap(Species::Panda);
@@ -3781,7 +3781,7 @@ mod tests_adoption {
     fn fox_food_catalog_widened_no_narrowing() {
         // No narrowing: every Bedrock-list food stays a
         // fox food fact (catalog union, every build; the
-        // swap take itself is direct Horizon tick_foxes
+        // swap take itself is direct Velors tick_foxes
         // over the same union in entities).
         for food in ["minecraft:sweet_berries",
                      "minecraft:glow_berries",
@@ -3941,7 +3941,7 @@ mod tests {
     }
 
     #[test]
-    fn farm_goal_priorities_match_horizon() {
+    fn farm_goal_priorities_match_velors() {
         let pig = goal_plan(Species::Pig);
         assert_eq!((pig[1].name, pig[1].speed), ("Panic", 1.25));
         assert_eq!(goal_plan(Species::Cow)[1].speed, 2.0);
@@ -4174,7 +4174,7 @@ mod tests {
 
     #[test]
     fn gameplay_item_behaviours() {
-        // Allay/fox/dolphin/panda pickup is direct Horizon in
+        // Allay/fox/dolphin/panda pickup is direct Velors in
         // the entities loot pass; no facade cores remain here.
     }
 
@@ -4226,9 +4226,9 @@ mod tests {
 mod tests_bh_lane_b {
     use super::*;
     #[test]
-    fn species_horizon_ids() {
+    fn species_velors_ids() {
         for species in Species::ALL {
-            let id = species.horizon_id();
+            let id = species.velors_id();
             assert_eq!(id.namespace(), "minecraft");
             assert_eq!(id.path(), species.name());
         }
@@ -4236,11 +4236,11 @@ mod tests_bh_lane_b {
 }
 
 // ---------------------------------------------------------------------------
-// BH lane5: Horizon gameplay/client mob logic, direct copy
+// BH lane5: Velors gameplay/client mob logic, direct copy
 // harmonized to Bedrock 1.21.50 (LGPL-3.0-or-later, see NOTICE.md).
 // Sources read as text from the vendored crates in this repo:
-//   crates/horizon-gameplay/src/{allays,foxes,pandas,cat_spawner}.rs
-//   crates/horizon-client-lib/src/mobs/mod.rs
+//   crates/velors-gameplay/src/{allays,foxes,pandas,cat_spawner}.rs
+//   crates/velors-client-lib/src/mobs/mod.rs
 //     `allay::{State,considers_item_equal,pickup_reach,
 //     noteblock_deposit}`, `fox::{can_hold_item,took_item}`,
 //     `panda::{gene/flag constants,can_perform_action,get_up,
@@ -4249,7 +4249,7 @@ mod tests_bh_lane_b {
 // diverged (allay pocket cap 99, pickup reach (1,1,1), sensor
 // y-band, fox hold-timer gate); this section adds the decision
 // cores that were missing. Item tables arrive as caller-resolved
-// facts; branch order and constants are Horizon's.
+// facts; branch order and constants are Velors's.
 //
 // ENTITIES-LANE WIRING SPEC (exact call sites). The cores defined
 // in this section still have zero production callers (dead facade
@@ -4262,22 +4262,22 @@ mod tests_bh_lane_b {
 // slice position); caller fills pos/count/pickup_delay/alive/
 // in_water/line_of_sight per dropped item each tick.
 // Allay fetch/deliver: no facade cores remain here. Direct
-// Horizon `allays::tick_allays` runs in the `entities` loot
+// Velors `allays::tick_allays` runs in the `entities` loot
 // pass over the bridge level in every build; the local
 // search/liked-player/deliver cores and the facade arm that
 // duplicated them were deleted (single owner).
 // Fox/dolphin pickup: no facade cores remain here. Direct
-// Horizon `foxes::tick_foxes` / `tick_dolphins` run in the
+// Velors `foxes::tick_foxes` / `tick_dolphins` run in the
 // `entities` loot pass over the bridge level in every
 // build; the local candidate/pickup cores and facade arms
 // that duplicated them were deleted (single owner).
 // Panda pickup/interact/sneeze-startle: no facade cores remain
-// here. Direct Horizon `pandas::{tick_pandas, interact_panda,
+// here. Direct Velors `pandas::{tick_pandas, interact_panda,
 // panda_sneezed}` over `PandaLevel` runs in `entities` (loot
 // pass / interact / tick post-phase); the local ground-food,
 // interact-decision and startle duplicates were deleted.
 // Cat spawner: production is `server.rs`
-// `Game::tick_cat_spawner` driving the horizon-gameplay core
+// `Game::tick_cat_spawner` driving the velors-gameplay core
 // directly (see module header); the wrappers below are the
 // adapter/test surface over that same core, not a second
 // decision and not the production caller. Shape: candidate
@@ -4292,7 +4292,7 @@ mod tests_bh_lane_b {
 // village / 16 hut) and beds from `cat_occupied_beds`.
 // BEDROCK DIVERGENCE: village quota in Bedrock 1.21.50 is
 // 1 cat per 4 owned beds, max 5 — `bedrock_village_takes_cat`,
-// not the Horizon/Java rule (>4 beds, <5 cats, removed).
+// not the Velors/Java rule (>4 beds, <5 cats, removed).
 // Rolls are core-owned: 25% kittens, 50% black under a full
 // moon only; only the worldgen swamp-hut cat is forced black
 // in Bedrock, spawner cats are not (that is Java) — see
@@ -4308,7 +4308,7 @@ mod tests_bh_lane_b {
 
 
 
-/// Horizon client `panda` flag bits. Gene ids live only
+/// Velors client `panda` flag bits. Gene ids live only
 /// in [`panda_gene_id`]/[`PandaGene::from_id`] (the former
 /// `PANDA_GENE_*` constants duplicated that mapping).
 // (panda sneeze flag 2 unmodelled, deleted wave2)
@@ -4328,7 +4328,7 @@ pub fn panda_gene_id(gene: PandaGene) -> u8 {
     }
 }
 
-/// Gameplay `cat_spawner::attempt` decision, in Horizon's
+/// Gameplay `cat_spawner::attempt` decision, in Velors's
 /// attempt order (`spawnInVillage` first, `spawnInHut` only
 /// when the village branch did not take the candidate): a
 /// village column (sections to village <= 2) spawns a
@@ -4343,13 +4343,13 @@ pub fn cat_spawn_decision(
     in_hut_structure: bool,
     hut_takes: bool,
 ) -> Option<bool> {
-    horizon_gameplay::cat_spawner::spawn_decision(
+    velors_gameplay::cat_spawner::spawn_decision(
         sections_to_village, village_takes, in_hut_structure, hut_takes)
 }
 
 /// Black cat variant, Bedrock 1.21.50 semantics: only the cat
 /// generated with a swamp hut at worldgen is forced black.
-/// Horizon/Java also forces black for spawner/egg cats inside
+/// Velors/Java also forces black for spawner/egg cats inside
 /// `#minecraft:cats_spawn_as_black` (and its finalizeSpawn checks
 /// the world origin by quirk) — neither applies in Bedrock, where
 /// spawned cats roll the normal variant table (50% black under a
@@ -4364,14 +4364,14 @@ pub fn cat_black_variant(worldgen_hut_cat: bool) -> Option<u8> {
 /// <= 48^2 (no separate |dy| pre-check).
 pub fn cat_occupied_beds(beds: &[BlockPos], pos: BlockPos) -> usize {
     let beds: Vec<[i32; 3]> = beds.iter().map(|b| [b.x, b.y, b.z]).collect();
-    horizon_gameplay::cat_spawner::occupied_beds(&beds, [pos.x, pos.y, pos.z])
+    velors_gameplay::cat_spawner::occupied_beds(&beds, [pos.x, pos.y, pos.z])
 }
 
 
 /// Gameplay `cat_spawner::candidate` loaded check: chunks at
 /// pos +- 10 on both axes must all be loaded.
 pub fn cat_candidate_chunks(pos: BlockPos) -> Vec<(i32, i32)> {
-    horizon_gameplay::cat_spawner::candidate_chunks([pos.x, pos.y, pos.z])
+    velors_gameplay::cat_spawner::candidate_chunks([pos.x, pos.y, pos.z])
 }
 
 #[cfg(all(test, feature = "core-tests"))]
@@ -4392,7 +4392,7 @@ mod tests_bh_lane5 {
     }
 
     #[test]
-    fn cat_spawner_horizon_decisions() {
+    fn cat_spawner_velors_decisions() {
         // Village branch first at sections <= 2,
         // non-persistent even inside a hut structure.
         assert_eq!(cat_spawn_decision(2, true, false, false), Some(false));
@@ -4429,7 +4429,7 @@ mod tests_bh_lane5 {
         ];
         assert_eq!(cat_occupied_beds(&beds, pos), 2);
         // Cat-count box: unit cube at pos inflated (48, 8, 48).
-        assert_eq!(horizon_gameplay::cat_spawner::cats_near_count(
+        assert_eq!(velors_gameplay::cat_spawner::cats_near_count(
             &[[0.5, 73.0, 0.5], [0.5, 73.1, 0.5], [0.5, 56.0, 0.5]],
             [pos.x, pos.y, pos.z], 48.0), 2);
         assert_eq!(cat_candidate_chunks(BlockPos::new(0, 64, 0)).len(), 4);
@@ -4438,7 +4438,7 @@ mod tests_bh_lane5 {
 
 // ---------------------------------------------------------------------------
 // Bedrock 1.21.50 rules for allay / fox / panda / cat that the
-// Horizon (Java-shaped) cores above do not express. Pure decision
+// Velors (Java-shaped) cores above do not express. Pure decision
 // helpers only: caller owns entity state, timers and packets.
 // ---------------------------------------------------------------------------
 
@@ -4627,7 +4627,7 @@ pub fn panda_retaliation(gene: PandaGene, peaceful: bool) -> PandaRetaliation {
 
 /// Worried pandas avoid players and hostile mobs and cover their
 /// face in thunderstorms (they will not eat/breed then; the
-/// thunder half is in Horizon `panda::can_perform_action`).
+/// thunder half is in Velors `panda::can_perform_action`).
 pub fn panda_worried_avoids(gene: PandaGene, dist: f64) -> bool {
     gene == PandaGene::Worried && (0.0..=8.0).contains(&dist)
 }
@@ -4703,11 +4703,11 @@ pub fn cat_collar_dye(item: &str) -> Option<&'static str> {
 /// full moon 50% are black (black otherwise only from the
 /// swamp-hut worldgen cat, see `cat_black_variant`).
 pub fn cat_spawn_is_kitten(rng: &mut Rng) -> bool {
-    horizon_gameplay::cat_spawner::is_kitten_roll(rng.next_f64())
+    velors_gameplay::cat_spawner::is_kitten_roll(rng.next_f64())
 }
 pub fn cat_spawn_is_black(full_moon: bool, rng: &mut Rng) -> bool {
     // Short-circuit preserved: no draw without a full moon.
-    full_moon && horizon_gameplay::cat_spawner::is_black_roll(full_moon, rng.boolean())
+    full_moon && velors_gameplay::cat_spawner::is_black_roll(full_moon, rng.boolean())
 }
 
 #[cfg(all(test, feature = "core-tests"))]
@@ -4889,7 +4889,7 @@ mod tests_bedrock_allay_fox_panda_cat {
         let mut rng = Rng::new(99);
         let slime = (0..70_000).filter(|_| panda_sneeze_slime(&mut rng)).count();
         assert!((50..=150).contains(&slime), "slime {slime}/70000");
-        // Fox food list (pickup gate is direct Horizon).
+        // Fox food list (pickup gate is direct Velors).
         assert!(fox_is_consumable_food("minecraft:sweet_berries"));
         assert!(!fox_is_consumable_food("minecraft:cake"));
         assert!(!fox_is_consumable_food("minecraft:milk_bucket"));
@@ -4988,7 +4988,7 @@ mod tests_bh_managed_lane_audit {
         beggar.holding = Some("minecraft:bone".into());
         assert!(!wolf_begging(&wolf, &[beggar]));
         // Items: panda scan. (Allay/fox/dolphin pickup is
-        // direct Horizon in entities.)
+        // direct Velors in entities.)
         let panda = snap(Species::Panda);
         let mut bamboo = item(-1, true, 1);
         bamboo.item = "minecraft:bamboo".into();
@@ -5054,11 +5054,11 @@ mod tests_bh_managed_lane_audit {
 //   damage         -> [`passive_damage`]
 //   spawn/finalize -> [`passive_spawn_traits`]
 //   natural cats   -> server `Game::tick_cat_spawner` over the
-//                     horizon-gameplay core (`CatSpawner::tick`
+//                     velors-gameplay core (`CatSpawner::tick`
 //                     here is adapter/test surface only)
 //   breed confirm  -> [`confirm_breed_pair`] (post-phase partner)
 //   leash attach   -> [`can_be_leashed`] via [`interact_passive`]
-//   leash load     -> `horizon_gameplay::leads::saved_leash` (single resolver)
+//   leash load     -> `velors_gameplay::leads::saved_leash` (single resolver)
 //
 // `tick_passive_species` + `passive_damage` are called by
 // `entities` today through the adopted bundle; the
@@ -5907,7 +5907,7 @@ pub fn tick_passive_species(
             }
         }
         Species::Dolphin => {
-            // Dolphin ground pickup is direct Horizon
+            // Dolphin ground pickup is direct Velors
             // `foxes::tick_dolphins` in the entities loot
             // pass in every build (single driver); the
             // facade pickup arm was deleted.
@@ -6200,7 +6200,7 @@ pub fn interact_passive(
         return InteractResult::Consumed;
     }
     if snap.species == Species::Panda {
-        // Panda interact is direct Horizon
+        // Panda interact is direct Velors
         // `pandas::interact_panda` in `entities::interact_mob`;
         // this facade must not re-answer it with generic feed.
         return InteractResult::Pass;
@@ -6502,11 +6502,11 @@ pub fn passive_spawn_traits(
             t.variant = Some(
                 cat_black_variant(input.worldgen_hut_cat)
                     .unwrap_or_else(|| {
-                        horizon_gameplay::cat_spawner::spawn_variant(
+                        velors_gameplay::cat_spawner::spawn_variant(
                             input.full_moon,
                             input.full_moon && rng.boolean(),
                             rng.next_int(
-                                horizon_gameplay::cat_spawner::NORMAL_VARIANT_COUNT))
+                                velors_gameplay::cat_spawner::NORMAL_VARIANT_COUNT))
                     }));
         }
         Species::Tadpole => {
@@ -6575,10 +6575,10 @@ impl CatSpawn {
         // past the normal roll -- both fall through to it.
         let variant = match self.black_variant {
             Some(CAT_BLACK_VARIANT) => CAT_BLACK_VARIANT,
-            _ => horizon_gameplay::cat_spawner::spawn_variant(
+            _ => velors_gameplay::cat_spawner::spawn_variant(
                 false, false,
                 rng.next_int(
-                    horizon_gameplay::cat_spawner::NORMAL_VARIANT_COUNT)),
+                    velors_gameplay::cat_spawner::NORMAL_VARIANT_COUNT)),
         };
         let mut state = PassiveFacadeState::default();
         if self.kitten {
@@ -6632,7 +6632,7 @@ pub fn resolve_cat_candidate(
     let cats_in = |radius: f64| {
         let cats: Vec<[f64; 3]> = facts.cat_positions.iter()
             .map(|p| [p.x, p.y, p.z]).collect();
-        horizon_gameplay::cat_spawner::cats_near_count(&cats, [pos.x, pos.y, pos.z], radius)
+        velors_gameplay::cat_spawner::cats_near_count(&cats, [pos.x, pos.y, pos.z], radius)
     };
     let beds = cat_occupied_beds(facts.claimed_beds, pos);
     let village_takes = bedrock_village_takes_cat(beds, cats_in(48.0));
@@ -6653,7 +6653,7 @@ pub fn resolve_cat_candidate(
 /// One tick of the natural cat spawner (one-call wrapper
 /// over `propose` + [`resolve_cat_candidate`]): countdown
 /// (delegated to vendored
-/// `horizon_gameplay::cat_spawner::CatSpawner::due`),
+/// `velors_gameplay::cat_spawner::CatSpawner::due`),
 /// candidate near a random player, loaded-chunk check,
 /// then the Bedrock village quota / swamp-hut rule.
 /// The scalar village/hut facts in `input` are taken as
@@ -6735,10 +6735,10 @@ pub struct PassiveBreedOutcome {
 ///   so the swap alone is behaviour-identical.
 /// One call per remaining path: `interact` /
 /// `confirm_breed` / `spawn` / `child` (cat spawning is
-/// server state over the horizon-gameplay core directly;
+/// server state over the velors-gameplay core directly;
 /// `CatSpawner::tick` + `CatSpawn::facade_state` here are
 /// adapter/test surface; leash load is
-/// `horizon_gameplay::leads::saved_leash`).
+/// `velors_gameplay::leads::saved_leash`).
 /// Adopting any of those must delete its inline
 /// `entities` duplicate in the same diff and consume
 /// every output field (Gate D); until then they stay
@@ -7478,7 +7478,7 @@ mod tests_bh_wave5_caller_contract {
 
     #[test]
     fn can_be_leashed_species_table() {
-        // Horizon `mobs::leash::can_be_leashed` refusal set,
+        // Velors `mobs::leash::can_be_leashed` refusal set,
         // facade species only: bat, panda, turtle, fish,
         // tadpole. Golems/squid/dolphin DO take a lead —
         // the old facade table refused them while the live
@@ -7524,7 +7524,7 @@ mod tests_bh_wave5_caller_contract {
     #[test]
     fn angry_wolf_refuses_leash() {
         // Calm wolf takes a lead; angry wolf refuses it
-        // (Horizon wolf leash rule), tame or not. The
+        // (Velors wolf leash rule), tame or not. The
         // refusal is wolf-only: `angry` on another species
         // does not block its lead.
         let calm = snap(Species::Wolf);
@@ -8432,7 +8432,7 @@ mod tests_bh_breed_eligibility {
         st
     }
 
-    // Horizon BreedGoal::can_use: wolf/cat both tame,
+    // Velors BreedGoal::can_use: wolf/cat both tame,
     // AbstractHorse.canParent for horse/donkey/llama. Before
     // this, any two in-love wild wolves/cats or untamed hurt
     // horses bred through both the tick and confirm drivers.
@@ -8959,7 +8959,7 @@ mod tests_bh_mooshroom_stew_flower {
                    InteractResult::Pass);
         assert!(st.stew_flower.is_none());
         // Tall / non-effect / post-1.21.50 flowers refused;
-        // every Horizon stew-effect flower accepted.
+        // every Velors stew-effect flower accepted.
         for bad in ["minecraft:sunflower", "minecraft:lilac",
                     "minecraft:pink_petals",
                     "minecraft:flowering_azalea",

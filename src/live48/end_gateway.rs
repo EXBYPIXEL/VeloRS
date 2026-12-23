@@ -1,13 +1,13 @@
 //! End gateway placement + configured-exit store, live
-//! from vendored Horizon. Production audit re-grep
+//! from vendored Velors. Production audit re-grep
 //! 2026-12-16 (this lane, no cargo/phone run): the full
 //! path below is wired in server.rs/dimensions.rs; the
 //! remaining gaps are named at the end, not hidden.
 //!
 //! The 3x5x3 stamp is NOT reimplemented here: every cell
-//! is written by Horizon's own
-//! `horizon_world::worldgen::end_gateway::EndGatewayFeature::
-//! place` (crates/horizon-world/src/worldgen/end_gateway.rs,
+//! is written by Velors's own
+//! `velors_world::worldgen::end_gateway::EndGatewayFeature::
+//! place` (crates/velors-world/src/worldgen/end_gateway.rs,
 //! LGPL-3.0-or-later, see NOTICE.md), decoded through its
 //! real `EndGatewayFeature::from_json(json,
 //! &FeatureBlockBindings)` entry point. This module is
@@ -16,7 +16,7 @@
 //! `FeatureBlockBindings::new` requires, plus bedrock/
 //! end_gateway, the only other names `from_json`
 //! resolves) and a recording `FeatureWorld +
-//! PlacementContext` world capturing Horizon's
+//! PlacementContext` world capturing Velors's
 //! `set_block` writes and its `configure_end_gateway`
 //! call as Bedrock `((x, y, z), name)` cells + a
 //! `ConfiguredExit`. Java state ids become the identical
@@ -144,8 +144,8 @@
 //!    orbs through the shared resolver (above).
 //! 3. NBT wire shape is repo-asserted, not BDS/phone-
 //!    captured: Bedrock `ExitPortal` compound here vs
-//!    Java/Horizon `exit_portal` int-array + `Age` long
-//!    (crates/horizon-world generator_decoration). If
+//!    Java/Velors `exit_portal` int-array + `Age` long
+//!    (crates/velors-world generator_decoration). If
 //!    the client ignores it, travel still works (store-
 //!    side) but the beam/exit render may not. Verify on
 //!    phone/BDS before claiming the send path vanilla.
@@ -175,12 +175,12 @@
 
 use std::collections::HashMap;
 
-use horizon_world::registry::BlockStateId;
-use horizon_world::worldgen::end_gateway::{
+use velors_world::registry::BlockStateId;
+use velors_world::worldgen::end_gateway::{
     EndGatewayFeature, bedrock_gateway_cell, bedrock_stamp_fits,
 };
-use horizon_world::worldgen::feature::FeatureWorld;
-use horizon_world::worldgen::placement::{
+use velors_world::worldgen::feature::FeatureWorld;
+use velors_world::worldgen::placement::{
     PlacementContext, PlacementQueryError,
 };
 
@@ -194,16 +194,16 @@ const VOID_AIR: BlockStateId = BlockStateId(2);
 const BEDROCK: BlockStateId = BlockStateId(3);
 const GATEWAY: BlockStateId = BlockStateId(4);
 
-/// What one Horizon gateway placement produced: the cells
-/// to stamp, in Horizon's write order, and the exit
-/// configuration Horizon asked the world to store, if the
+/// What one Velors gateway placement produced: the cells
+/// to stamp, in Velors's write order, and the exit
+/// configuration Velors asked the world to store, if the
 /// feature was configured with one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EndGatewayPlacement {
     /// `((x, y, z), bedrock_block_name)` for all 45 cells
     /// of the 3x5x3 box around the gateway centre.
     pub cells: Vec<((i32, i32, i32), &'static str)>,
-    /// `(gateway_pos, exit_pos, exact)` from Horizon's
+    /// `(gateway_pos, exit_pos, exact)` from Velors's
     /// `configure_end_gateway` call; `None` when the
     /// feature has no configured exit (the dragon-fight
     /// ring gateways). Persist via `persist_into` (see
@@ -212,7 +212,7 @@ pub struct EndGatewayPlacement {
 }
 
 
-/// One configured gateway exit, as Horizon reported it.
+/// One configured gateway exit, as Velors reported it.
 /// Owns its Bedrock block-entity persistence codec so the
 /// server lane only stores bytes keyed by `pos` and decodes
 /// on travel -- no exit shape is re-derived there.
@@ -958,7 +958,7 @@ impl EndGatewayPlacement {
         }
     }
 
-    /// Typed view of `configured_exit`, if Horizon set one.
+    /// Typed view of `configured_exit`, if Velors set one.
     pub fn configured(&self) -> Option<ConfiguredExit> {
         self.configured_exit.map(|(pos, exit, exact)| {
             ConfiguredExit { pos, exit, exact }
@@ -1042,7 +1042,7 @@ impl EndGatewayPlacement {
 }
 
 /// End-gateway cells around `pos`, computed live by
-/// Horizon's `EndGatewayFeature::place` with no configured
+/// Velors's `EndGatewayFeature::place` with no configured
 /// exit -- drop-in replacement for the old local
 /// `dimensions::end_gateway_cells` (identical signature and
 /// cell set: gateway centre, air at gateway Y, bedrock
@@ -1056,7 +1056,7 @@ pub fn end_gateway_cells(
 
 /// End gateway at `pos` with a configured exit, as vanilla
 /// `minecraft:end_gateway_return` places it (`exit` =
-/// Some((100, 50, 0)), `exact` = true). Horizon writes the
+/// Some((100, 50, 0)), `exact` = true). Velors writes the
 /// same 45 cells and additionally calls
 /// `configure_end_gateway` at the centre; that call is
 /// recorded in `configured_exit` for the caller to persist
@@ -1067,10 +1067,10 @@ pub fn end_gateway_placement(
     exact: bool,
 ) -> EndGatewayPlacement {
     // The 3x5x3 box must fit i32 on every axis before
-    // Horizon adds its (wrapping) offsets: an extreme
+    // Velors adds its (wrapping) offsets: an extreme
     // centre fails closed (empty) here instead of
     // relying on the shape pin to reject wrapped cells.
-    // Shape/box owner is Horizon's module
+    // Shape/box owner is Velors's module
     // (`bedrock_stamp_fits`); not restated here.
     let box_fits = bedrock_stamp_fits([pos.0, pos.1, pos.2]);
     if !box_fits {
@@ -1079,9 +1079,9 @@ pub fn end_gateway_placement(
             configured_exit: None,
         };
     }
-    let feature = horizon_end_gateway_feature(exit, exact);
+    let feature = velors_end_gateway_feature(exit, exact);
     let mut world = RecordingWorld::default();
-    // The recording world is infallible and Horizon bounds
+    // The recording world is infallible and Velors bounds
     // its own work (45 cells, far under its 1,048,576 work
     // limit), so place() cannot fail here today. Fail
     // closed anyway (module header): a failed or
@@ -1118,7 +1118,7 @@ pub fn end_gateway_placement(
     EndGatewayPlacement { cells, configured_exit }
 }
 
-/// Fail-closed shape pin for one Horizon placement: the
+/// Fail-closed shape pin for one Velors placement: the
 /// exact 3x5x3 stamp the shape tests pin (45 distinct
 /// in-box cells, every cell's name pinned by its offset
 /// -- centre gateway, air at gateway Y, bedrock caps
@@ -1158,7 +1158,7 @@ fn placement_shape_ok(
             return false;
         }
         // Per-offset name pin from the single shape
-        // owner in Horizon's module
+        // owner in Velors's module
         // (`bedrock_gateway_cell`); the table is not
         // restated here.
         let (dx, dy, dz) = (*x - pos.0, *y - pos.1, *z - pos.2);
@@ -1179,7 +1179,7 @@ fn placement_shape_ok(
     (bedrock, gateway, air) == (12, 1, 32)
 }
 
-/// Java state id -> Bedrock block name. Horizon writes only
+/// Java state id -> Bedrock block name. Velors writes only
 /// air / bedrock / end_gateway here; cave_air / void_air
 /// exist in the synthetic registry solely because
 /// `FeatureBlockBindings::new` requires them, and map to
@@ -1203,19 +1203,19 @@ fn bedrock_name(state: BlockStateId) -> &'static str {
     }
 }
 
-/// The five-state Java registry Horizon's gateway decoder
+/// The five-state Java registry Velors's gateway decoder
 /// needs: air / cave_air / void_air for the bindings, plus
 /// bedrock / end_gateway for `EndGatewayFeature::from_json`.
-fn horizon_gateway_registry() -> horizon_world::registry::BlockRegistry {
-    use horizon_core::nbt::Tag;
+fn velors_gateway_registry() -> velors_world::registry::BlockRegistry {
+    use velors_core::nbt::Tag;
     let state = |id: &str| {
         Tag::compound([("id", Tag::String(id.into()))])
     };
-    horizon_world::registry::BlockRegistry::from_nbt(
+    velors_world::registry::BlockRegistry::from_nbt(
         &Tag::compound([
             (
                 "DataVersion",
-                Tag::Int(horizon_world::DATA_VERSION),
+                Tag::Int(velors_world::DATA_VERSION),
             ),
             (
                 "states",
@@ -1242,12 +1242,12 @@ fn horizon_gateway_registry() -> horizon_world::registry::BlockRegistry {
     .expect("synthetic end-gateway registry is valid")
 }
 
-/// Decode Horizon's gateway feature for one (exit, exact)
+/// Decode Velors's gateway feature for one (exit, exact)
 /// configuration, cached per thread like dimensions'
 /// chorus feature: the feature owns its bound ids, no
 /// registry reference escapes, and restamping the 20 ring
 /// gateways per End chunk does not re-decode.
-fn horizon_end_gateway_feature(
+fn velors_end_gateway_feature(
     exit: Option<(i32, i32, i32)>,
     exact: bool,
 ) -> EndGatewayFeature {
@@ -1270,8 +1270,8 @@ fn horizon_end_gateway_feature(
             ),
             None => format!("{{\"exact\":{exact}}}"),
         };
-        let registry = horizon_gateway_registry();
-        let bindings = horizon_world::worldgen::block_feature::
+        let registry = velors_gateway_registry();
+        let bindings = velors_world::worldgen::block_feature::
             FeatureBlockBindings::new(
                 &registry,
                 std::collections::BTreeSet::new(),
@@ -1292,9 +1292,9 @@ fn horizon_end_gateway_feature(
 }
 
 /// Recording `FeatureWorld + PlacementContext`: captures
-/// Horizon's writes and its `configure_end_gateway` call.
+/// Velors's writes and its `configure_end_gateway` call.
 /// Reads answer from the writes so far (air elsewhere);
-/// Horizon gateway placement itself never reads, but the
+/// Velors gateway placement itself never reads, but the
 /// trait requires it and later vendored logic may.
 #[derive(Default)]
 struct RecordingWorld {
@@ -1334,8 +1334,8 @@ impl PlacementContext for RecordingWorld {
     /// ring sits at y 75, well inside it.
     fn generation(
         &self,
-    ) -> horizon_world::worldgen::anchor::WorldGenerationContext {
-        horizon_world::worldgen::anchor::WorldGenerationContext::new(
+    ) -> velors_world::worldgen::anchor::WorldGenerationContext {
+        velors_world::worldgen::anchor::WorldGenerationContext::new(
             0, 256, 63,
         )
     }
@@ -1350,7 +1350,7 @@ impl PlacementContext for RecordingWorld {
 
     fn height(
         &mut self,
-        _kind: horizon_world::heightmap::HeightmapType,
+        _kind: velors_world::heightmap::HeightmapType,
         _x: i32,
         _z: i32,
     ) -> Result<i32, PlacementQueryError> {
@@ -1369,7 +1369,7 @@ impl PlacementContext for RecordingWorld {
 
     /// The one PlacementContext call gateway placement
     /// makes: record it for the caller instead of the trait
-    /// default's `Unavailable`, which would make Horizon
+    /// default's `Unavailable`, which would make Velors
     /// fail the whole placement for exit-carrying gateways.
     fn configure_end_gateway(
         &mut self,
@@ -1399,7 +1399,7 @@ mod tests {
 
     #[test]
     fn synthetic_registry_ids_are_pinned() {
-        let registry = horizon_gateway_registry();
+        let registry = velors_gateway_registry();
         assert_eq!(registry.default_state("minecraft:air"), Some(AIR));
         assert_eq!(
             registry.default_state("minecraft:cave_air"),
@@ -1420,7 +1420,7 @@ mod tests {
     }
 
     /// Same pins dimensions.rs puts on the local stamp
-    /// (ring gateway at (96, 75, 0)), now against Horizon's
+    /// (ring gateway at (96, 75, 0)), now against Velors's
     /// live output.
     #[test]
     fn ring_gateway_shape_matches_dimensions_pins() {
@@ -1481,7 +1481,7 @@ mod tests {
     }
 
     /// Vanilla `minecraft:end_gateway_return`: exit
-    /// [100, 50, 0], exact true. Horizon must call
+    /// [100, 50, 0], exact true. Velors must call
     /// configure_end_gateway at the centre and write the
     /// identical stamp.
     #[test]

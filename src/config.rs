@@ -290,7 +290,7 @@
 //! (aliases included) still applies last-wins but is
 //! named with both line numbers, so an appended
 //! override cannot silently shadow an earlier edit;
-//! exact-semantics Java/Horizon spellings
+//! exact-semantics Java/Velors spellings
 //! (generate-structures, allow-end,
 //! minecraft:normal/flat level types) parse, while
 //! Java keys with no velors consumer stay unknown
@@ -365,7 +365,7 @@
 //!
 //! Village siege: `village-siege` ([`VILLAGE_SIEGE_KEY`],
 //! default `false`) is velors' own opt-in for the
-//! Java/Horizon zombie village siege, which Bedrock
+//! Java/Velors zombie village siege, which Bedrock
 //! vanilla does not have -- neither BDS nor Java
 //! `server.properties` has this key, and it is not a
 //! gamerule. EXBY picked option A (2026-12-18): off by
@@ -385,10 +385,10 @@
 //! and `generation.engine`; env `VELORS_WORLDGENERATOR`,
 //! legacy `VELORS_GENERATION_ENGINE` still honoured)
 //! selects the terrain generation engine: `bedrock`
-//! (default, the Helix Go engine) or `java` (the
-//! in-process Horizon-copy Rust generation). The old
-//! value spellings still parse: `helix-go` = `bedrock`,
-//! `horizon-rust` = `java`. Velors' own key, neither
+//! (default, the Bedrock Go engine) or `java` (the
+//! in-process Velors-copy Rust generation). The old
+//! value spellings still parse: `bedrock-go` = `bedrock`,
+//! `velors-rust` = `java`. Velors' own key, neither
 //! BDS nor Java has it. Restart-only
 //! ([`RESTART_PROPERTIES`]): a `/reload` flip is pinned
 //! to the running engine and reported changed, never
@@ -402,12 +402,12 @@
 //! switches over an existing world -- only chunks
 //! generated after the restart use the new engine),
 //! and the `World` chunk seam sends normal generation
-//! to the Helix sidecar under `bedrock` (flat/void/
+//! to the Bedrock sidecar under `bedrock` (flat/void/
 //! checkerboard and disabled dimensions stay on the
 //! java path that defines them; a missing/crashed/
 //! timed-out sidecar falls back to java with a loud
 //! log and a retry cooldown, never silently) while
-//! `java` takes the in-process Horizon path. A
+//! `java` takes the in-process Velors path. A
 //! `/reload` flip is named there and the running
 //! engine stays. The PROPERTIES comment is
 //! [`WORLDGENERATOR_PROMPT`], EXBY's exact one-line
@@ -509,17 +509,17 @@ pub mod persistence;
 /// User-visible software name (binary, app label, MOTD, banner).
 pub const SOFTWARE_NAME: &str = "velors";
 /// velors release version: the `VELORS_VERSION` stamp a release
-/// build sets from its tag (horizon-core `release`, the single
+/// build sets from its tag (velors-core `release`, the single
 /// owner of release naming), or this package's Cargo version for a
 /// build from source.
 pub const SOFTWARE_VERSION: &str =
-    horizon_core::release::version_or(env!("CARGO_PKG_VERSION"));
+    velors_core::release::version_or(env!("CARGO_PKG_VERSION"));
 
 /// [`SOFTWARE_VERSION`] as operators should read it: a nightly or
 /// snapshot build names its date and commit (`Nightly 2026-12-17 ·
 /// 0c02067`) so reports say which build they come from.
 pub fn software_version_label() -> String {
-    horizon_core::release::nightly_label()
+    velors_core::release::nightly_label()
         .unwrap_or_else(|| SOFTWARE_VERSION.to_owned())
 }
 pub const PROTOCOL_VERSION: u32 = 766;
@@ -553,7 +553,7 @@ pub struct GenOptions {
     /// Superflat lakes toggle (vanilla flat generator
     /// settings `lakes`); default off. Config key
     /// `flat-lakes` (restart-only); lake roots dispatch
-    /// to the Horizon lake body in worldgen.
+    /// to the Velors lake body in worldgen.
     pub flat_lakes: bool,
 }
 impl Default for GenOptions {
@@ -579,7 +579,7 @@ pub const BONUS_CHEST_KEY: &str = "bonus-chest";
 /// Vanilla world-creation default: no bonus chest.
 pub const BONUS_CHEST_DEFAULT: bool = false;
 
-/// `server.properties` key opting into the Java/Horizon
+/// `server.properties` key opting into the Java/Velors
 /// zombie village siege (velors' own key -- Bedrock
 /// vanilla has no village siege, and neither BDS nor
 /// Java `server.properties` has this property; see the
@@ -623,7 +623,7 @@ pub const CHECKERBOARD_BIOMES_DEFAULT: &str = "";
 /// `generation-engine` and `generation.engine`).
 /// Restart-only: see module docs.
 pub const WORLDGENERATOR_KEY: &str = "worldgenerator";
-/// Resting state: `bedrock`, the Helix Go engine.
+/// Resting state: `bedrock`, the Bedrock Go engine.
 pub const WORLDGENERATOR_DEFAULT: &str = "bedrock";
 /// EXBY's exact one-line prompt/comment for
 /// [`WORLDGENERATOR_KEY`], verbatim with nothing added
@@ -638,7 +638,7 @@ pub const WORLDGENERATOR_PROMPT: &str =
 /// same pattern as [`WORLDGENERATOR_KEY`] (EXBY
 /// 2026-12-18: mob AI like generation). Restart-only.
 pub const MOBAI_KEY: &str = "mobai";
-/// Resting state: `bedrock`, the Helix entity engine.
+/// Resting state: `bedrock`, the Bedrock entity engine.
 pub const MOBAI_DEFAULT: &str = "bedrock";
 /// One-line prompt/comment for [`MOBAI_KEY`], same style
 /// as [`WORLDGENERATOR_PROMPT`] with nothing added.
@@ -657,9 +657,9 @@ pub const GENERATION_ENGINE_DEFAULT: &str =
 /// two engines, and `value_of` renders [`Self::as_str`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GenerationEngine {
-    /// Helix Go generation engine (default).
+    /// Bedrock Go generation engine (default).
     Bedrock,
-    /// In-process Horizon-copy Rust generation.
+    /// In-process Velors-copy Rust generation.
     Java,
 }
 
@@ -709,12 +709,12 @@ impl GenerationEngine {
         // accepted for these two hyphenated aliases.
         if eq_any_ascii_case(
             value,
-            &["bedrock", "helix-go", "helix_go"],
+            &["bedrock", "bedrock-go", "bedrock_go"],
         ) {
             Some(GenerationEngine::Bedrock)
         } else if eq_any_ascii_case(
             value,
-            &["java", "horizon-rust", "horizon_rust"],
+            &["java", "velors-rust", "velors_rust"],
         ) {
             Some(GenerationEngine::Java)
         } else {
@@ -1970,8 +1970,8 @@ pub struct Config {
     /// restart-only, see [`WORLDGENERATOR_KEY`] and the
     /// module docs.
     pub generation_engine: GenerationEngine,
-    /// Mob AI engine (`mobai`): bedrock = Helix entity
-    /// sidecar (default), java = in-process Horizon-copy
+    /// Mob AI engine (`mobai`): bedrock = Bedrock entity
+    /// sidecar (default), java = in-process Velors-copy
     /// mob AI. Restart-only, see [`MOBAI_KEY`].
     pub mobai_engine: GenerationEngine,
     pub structures_enabled: bool,
@@ -2032,7 +2032,7 @@ pub struct Config {
     pub spawn_npcs: bool,
     /// Zombie village siege opt-in (`village-siege`,
     /// default false; velors' own key, see
-    /// [`VILLAGE_SIEGE_KEY`]). Java/Horizon behaviour,
+    /// [`VILLAGE_SIEGE_KEY`]). Java/Velors behaviour,
     /// not Bedrock vanilla: EXBY option A, off unless
     /// explicitly opted in. Read it through
     /// [`Config::village_siege_enabled`]; server.rs
@@ -2127,7 +2127,7 @@ pub struct Config {
     pub entity_persistence: bool,
     /// Refuse to start when another instance holds the data dir.
     pub world_lock: bool,
-    /// Save representation: `both` (default, KV text + Horizon-
+    /// Save representation: `both` (default, KV text + Velors-
     /// harmonized Bedrock NBT side by side), `nbt`, or `kv`
     /// (legacy only). Loads always try NBT first, then KV, so
     /// switching never strands a player saved either way.
@@ -2404,7 +2404,7 @@ pub const PROPERTIES: &[(&str, &str, &str)] = &[
     ("Gameplay", "spawn-animals", "Natural spawning includes passive animals."),
     ("Gameplay", "spawn-monsters", "Natural spawning includes hostile monsters."),
     ("Gameplay", "spawn-npcs", "Natural spawning includes villagers/NPCs."),
-    ("Gameplay", "village-siege", "Zombie village siege at midnight (Java/Horizon behaviour; Bedrock vanilla has none, and neither BDS nor Java server.properties has this key). Default false: off unless explicitly opted in with village-siege=true. Live on /reload; while off no siege roll is consumed and a running siege is cleared."),
+    ("Gameplay", "village-siege", "Zombie village siege at midnight (Java/Velors behaviour; Bedrock vanilla has none, and neither BDS nor Java server.properties has this key). Default false: off unless explicitly opted in with village-siege=true. Live on /reload; while off no siege roll is consumed and a running siege is cleared."),
     ("Gameplay", "natural-spawn-interval-ticks", "Ticks between natural-spawn attempts (20 = once per second; minimum 1)."),
     ("Gameplay", "mob-cap-multiplier", "Scales how many mobs natural spawning may add per attempt (0.1-10). Only values below 1 reduce spawning; above 1 does not increase it yet (2-10 spawn exactly like 1)."),
     ("Gameplay", "random-tick-speed", "Random block ticks per chunk section (gamerule randomtickspeed; clamped 0-4096). Startup: on an existing world the persisted gamerule wins over this key; /reload re-seeds it from this file. Effective cap is 1000 in the tick engine, so 1001-4096 run as 1000."),
@@ -2433,7 +2433,7 @@ pub const PROPERTIES: &[(&str, &str, &str)] = &[
     ("Storage & logging", "save-on-shutdown", "Write a world snapshot and save online players on clean shutdown (stop / Ctrl-C)."),
     ("Storage & logging", "entity-persistence", "Persist villagers, tamed/named/leashed/saddled and structure mobs in world snapshots (plain natural spawns still despawn)."),
     ("Storage & logging", "world-lock", "Refuse to start if another velors instance already holds this data directory (velors.lock); prevents two servers corrupting one world. The lock is taken once at startup; changing it needs a restart."),
-    ("Storage & logging", "persistence-format", "both | nbt | kv. both (default) writes legacy KV text plus Horizon-harmonized Bedrock NBT side by side (players/<name>-<uuid8>.txt + .nbt; worlds/<level>/level-state.nbt: time/weather/gamerules/spawn). Loads try NBT first, then KV, each only when the format allows it. NOTE: the KV snapshot set (containers/entities/block-edits) always writes even in nbt mode; it has no NBT form yet."),
+    ("Storage & logging", "persistence-format", "both | nbt | kv. both (default) writes legacy KV text plus Velors-harmonized Bedrock NBT side by side (players/<name>-<uuid8>.txt + .nbt; worlds/<level>/level-state.nbt: time/weather/gamerules/spawn). Loads try NBT first, then KV, each only when the format allows it. NOTE: the KV snapshot set (containers/entities/block-edits) always writes even in nbt mode; it has no NBT form yet."),
     ("Network", "max-packet-size", "Largest accepted game packet in bytes; bigger packets are dropped (clamped 1024-67108864)."),
     ("Network", "server-port", "UDP port to listen on (BDS vanilla 19132; 0 falls back to 19132). Changing it needs a restart."),
     ("Network", "server-ip", "Bind address; empty = all interfaces (0.0.0.0). Needs a restart."),
@@ -2553,7 +2553,7 @@ impl Config {
     /// gate is option A's off state at the default
     /// `false` ([`VILLAGE_SIEGE_DEFAULT`]) and only an
     /// explicit `village-siege=true` (file/env, live on
-    /// /reload) lets the Java/Horizon siege roll.
+    /// /reload) lets the Java/Velors siege roll.
     /// Never vanilla; no gamerule shadows this key.
     pub fn village_siege_enabled(&self) -> bool {
         self.village_siege
@@ -2574,7 +2574,7 @@ impl Config {
         self.generation_engine
     }
     /// Typed mobai selection for server.rs: bedrock =
-    /// Helix entity sidecar, java = Horizon-copy mob AI.
+    /// Bedrock entity sidecar, java = Velors-copy mob AI.
     pub fn mobai(&self) -> GenerationEngine {
         self.mobai_engine
     }
@@ -2645,7 +2645,7 @@ impl Config {
     /// validation `apply` ran at parse/load time, re-run
     /// here so an invalid direct field write errors
     /// (naming the value) instead of silently sampling
-    /// a default board. A Horizon JSON definition of a
+    /// a default board. A Velors JSON definition of a
     /// non-checkerboard arm (fixed, multi-noise, ...)
     /// is a valid biome-source selection but has no
     /// checkerboard entry: it errors here, naming
@@ -2673,7 +2673,7 @@ impl Config {
                     })?;
             if !matches!(
                 definition,
-                horizon_world::worldgen::biome_source::
+                velors_world::worldgen::biome_source::
                     BiomeSourceDefinition::Checkerboard {
                         ..
                     }
@@ -2709,7 +2709,7 @@ impl Config {
         >,
         String,
     > {
-        // Horizon JSON definition form: every arm
+        // Velors JSON definition form: every arm
         // (checkerboard, multi-noise, preset,
         // registered, mapped) installs as the chunk
         // biome source through the definition path;
@@ -2743,7 +2743,7 @@ impl Config {
     /// (`BedrockBiomeSource::flat_from_config`, via
     /// [`canonical_flat_biome`]) -- no name table and
     /// no JSON codec is duplicated here.
-    /// A Horizon JSON definition document is also
+    /// A Velors JSON definition document is also
     /// accepted as the value (routed through
     /// `live48::biome_source::definition_from_config_json`,
     /// which decodes/resolves/encodes it there); the
@@ -3087,7 +3087,7 @@ impl Config {
             &self.persistence_format)
             .unwrap_or_default()
     }
-    /// Whether saves should write the Horizon-harmonized NBT
+    /// Whether saves should write the Velors-harmonized NBT
     /// state (`level-state.nbt` / player `.nbt`).
     pub fn writes_nbt_state(&self) -> bool {
         self.persistence_format_kind().writes_nbt()
@@ -3768,7 +3768,7 @@ impl Config {
         self.entity_visibility_distance =
             self.entity_visibility_distance.clamp(16.0, 512.0);
         self.gamemode =
-            horizon_core::game_mode::GameMode::from_id_clamped(self.gamemode)
+            velors_core::game_mode::GameMode::from_id_clamped(self.gamemode)
                 .id();
         self.difficulty = self.difficulty.clamp(0, 3);
         // No upper clamp on spawn-protection /
@@ -4258,7 +4258,7 @@ fn parse_checkerboard_biomes(
     if value.is_empty() {
         return Ok((String::new(), Vec::new(), 0));
     }
-    // Horizon JSON definition form:
+    // Velors JSON definition form:
     // checkerboard-biomes={"type":"minecraft:checkerboard",...}
     // routes through live48::biome_source definition path
     // (decode+resolve+encode+sampler cross-check); stored
@@ -4281,7 +4281,7 @@ fn parse_checkerboard_biomes(
             .map_err(|e| checkerboard_biomes_error(value, &e))?;
         if !matches!(
             definition,
-            horizon_world::worldgen::biome_source::
+            velors_world::worldgen::biome_source::
                 BiomeSourceDefinition::Checkerboard { .. }
         ) {
             return Ok((
@@ -4555,11 +4555,11 @@ fn parse_bool(v: &str) -> Option<bool> {
     }
 }
 pub fn parse_gamemode(v: &str) -> Option<i32> {
-    horizon_core::game_mode::GameMode::from_bedrock_command_name(v.trim())
+    velors_core::game_mode::GameMode::from_bedrock_command_name(v.trim())
         .map(|mode| mode.id())
 }
 pub fn gamemode_name(m: i32) -> &'static str {
-    horizon_core::game_mode::GameMode::by_id(m).name()
+    velors_core::game_mode::GameMode::by_id(m).name()
 }
 pub fn parse_difficulty(v: &str) -> Option<i32> {
     if eq_any_ascii_case(v, &["peaceful", "p", "0"]) {
@@ -4608,8 +4608,8 @@ fn canonical_key(key: &str) -> String {
             "texturepack-required".to_string(),
         "max-threads" => "worker-threads".to_string(),
         "allow-nether" => "nether-enabled".to_string(),
-        // Java/Horizon server.properties spellings whose
-        // semantics velors models exactly (a pasted Horizon
+        // Java/Velors server.properties spellings whose
+        // semantics velors models exactly (a pasted Velors
         // file must not error on them); Java keys with no
         // velors consumer (rate-limit, max-tick-time, ...)
         // stay unknown errors, never silently swallowed.
@@ -4783,7 +4783,7 @@ pub struct LayoutReport {
     pub scanned: Vec<(String, usize)>,
     /// Content-mod namespaces declared by the marker in the
     /// `datapacks/` resource root (empty when absent/disabled),
-    /// validated by `horizon_items::content_namespaces`.
+    /// validated by `velors_items::content_namespaces`.
     pub datapack_namespaces: Vec<String>,
 }
 
@@ -4914,14 +4914,14 @@ pub fn ensure_layout(config: &Config) -> std::io::Result<LayoutReport> {
                 entries.flatten()
                     .filter(|e| e.file_name() != "README.md"
                         && e.file_name()
-                            != horizon_items::content_namespaces::MARKER)
+                            != velors_items::content_namespaces::MARKER)
                     .count()
             })
             .unwrap_or(0);
         report.scanned.push((folder.to_string(), count));
         if folder == "datapacks" {
             report.datapack_namespaces =
-                horizon_items::content_namespaces::namespaces(
+                velors_items::content_namespaces::namespaces(
                     &config.data_dir.join(folder));
         }
     }
@@ -5872,12 +5872,12 @@ mod tests {
         std::fs::write(dir.join("server.properties"),
                        "motd=edited\n").unwrap();
         // A content marker in datapacks/ is read through
-        // horizon-items content_namespaces (invalid/vanilla entries
+        // velors-items content_namespaces (invalid/vanilla entries
         // dropped), is not counted as a datapack entry, and shows
         // in the scan log lines both callers print.
         std::fs::write(
             dir.join("datapacks")
-                .join(horizon_items::content_namespaces::MARKER),
+                .join(velors_items::content_namespaces::MARKER),
             br#"["salvage", "minecraft", "../evil", "salvage"]"#,
         ).unwrap();
         let report2 = ensure_layout(&c).unwrap();
@@ -6803,7 +6803,7 @@ mod tests {
 
     #[test]
     fn worldgenerator_key_default_parse_env_reload_pinned() {
-        // Default is bedrock (Helix Go); java (Horizon
+        // Default is bedrock (Bedrock Go); java (Velors
         // Rust) is explicit opt-in only. The settings
         // comment is EXBY's exact one line, nothing added.
         let c = Config::default();
@@ -6847,7 +6847,7 @@ mod tests {
         assert!(!rendered.contains("generation-engine="),
                 "{rendered}");
         // Parse: canonical bedrock/java, old value
-        // spellings helix-go/horizon-rust, old key
+        // spellings bedrock-go/velors-rust, old key
         // spellings, case/underscore/space tolerance;
         // invalid is an error naming the value and keeps
         // the previous engine (no fallback).
@@ -6858,12 +6858,12 @@ mod tests {
                    Some("java"));
         assert_eq!(b.value_of("generation-engine").as_deref(),
                    Some("java"));
-        b.apply("generation-engine", "helix-go").unwrap();
+        b.apply("generation-engine", "bedrock-go").unwrap();
         assert_eq!(b.worldgenerator(),
                    GenerationEngine::Bedrock);
         assert_eq!(b.value_of("generation.engine").as_deref(),
                    Some("bedrock"));
-        b.apply("generation.engine", "HORIZON_RUST").unwrap();
+        b.apply("generation.engine", "VELORS_RUST").unwrap();
         assert_eq!(b.worldgenerator(), GenerationEngine::Java);
         b.apply("worldgenerator", " JAVA ").unwrap();
         assert_eq!(b.worldgenerator(), GenerationEngine::Java);
@@ -8590,7 +8590,7 @@ mod tests {
         // live48 validator only (encode_definition is
         // pub(crate) production in live48 but has no
         // production caller -- only that file's tests
-        // call it -- and its Horizon JSON document is
+        // call it -- and its Velors JSON document is
         // not this config grammar, so it is not wired
         // into render; no JSON codec duplicated here):
         // alias/id spellings encode
@@ -9065,7 +9065,7 @@ mod tests {
         }
 
         // Encode-truth pin: the properties encode here
-        // must never emit JSON. A Horizon JSON definition
+        // must never emit JSON. A Velors JSON definition
         // document IS accepted as a value (definition
         // path in live48::biome_source) and canonicalised
         // to the properties form on apply/render.
@@ -10968,17 +10968,17 @@ worldgenerator=java\n"));
         assert_eq!(parse_difficulty("nightmare"), None);
         // GenerationEngine keeps the underscore forms the
         // old replace('_', "-") accepted, and only those.
-        for v in ["bedrock", " BEDROCK ", "helix-go",
-                  "Helix_Go"] {
+        for v in ["bedrock", " BEDROCK ", "bedrock-go",
+                  "Bedrock_Go"] {
             assert_eq!(GenerationEngine::parse(v),
                        Some(GenerationEngine::Bedrock), "{v:?}");
         }
-        for v in ["java", " JAVA ", "horizon-rust",
-                  "Horizon_Rust"] {
+        for v in ["java", " JAVA ", "velors-rust",
+                  "Velors_Rust"] {
             assert_eq!(GenerationEngine::parse(v),
                        Some(GenerationEngine::Java), "{v:?}");
         }
-        for v in ["", "bed_rock", "helix--go", "horizonrust"] {
+        for v in ["", "bed_rock", "bedrock--go", "velorsrust"] {
             assert_eq!(GenerationEngine::parse(v), None, "{v:?}");
         }
         // BDS enum parsers: same spellings/case/trim.
@@ -11172,7 +11172,7 @@ worldgenerator=java\n"));
         assert!(clean.apply_properties_text(&rendered)
             .is_empty());
 
-        // Exact-semantics Java/Horizon spellings parse;
+        // Exact-semantics Java/Velors spellings parse;
         // unmodelled Java keys/level types still error.
         let mut c = Config::default();
         c.apply("generate-structures", "false").unwrap();

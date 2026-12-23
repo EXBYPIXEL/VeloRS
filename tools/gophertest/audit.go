@@ -1,7 +1,7 @@
 package main
 
 // Semantic audit of the two heavy join packets that differ between
-// velors 0.7.2 and bedrock-horizon (AvailableCommands, CraftingData).
+// velors 0.7.2 and velors (AvailableCommands, CraftingData).
 // gophertunnel structurally decodes both cleanly, but the real
 // client also validates semantics (enum/alias offsets, recipe
 // network IDs, item runtime IDs, shaped dimensions, command-name

@@ -32,7 +32,7 @@ done
 export BH_EXPECT_CERT="${BH_EXPECT_CERT:-a3cb1337ce9ad7fd808e1e11da01eb530d103bccb90e87fcf6fa4c66f414d4e1}"
 
 VERSION=$(sed -n 's/^version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' Cargo.toml | head -n1)
-echo "== bedrock-horizon candidate $VERSION (target: $TARGET)"
+echo "== velors candidate $VERSION (target: $TARGET)"
 
 # Hold the one build slot for the entire candidate (all platforms +
 # verify) so artifacts provably come from one uninterrupted source
@@ -64,7 +64,7 @@ esac
 run bash scripts/verify-dist.sh --require "$TARGET"
 
 [ "$DRY_RUN" -eq 1 ] && echo "== existing dist/ contents (NOT a fresh candidate)" || echo "== candidate summary ($VERSION)"
-for f in dist/bedrock-horizon.apk dist/bedrock-horizon-linux-x86_64 dist/bedrock-horizon.exe; do
+for f in dist/velors.apk dist/velors-linux-x86_64 dist/velors.exe; do
   case "$TARGET:$f" in
     all:*|apk:*apk|linux:*linux*|windows:*exe) ;;
     *) continue ;;

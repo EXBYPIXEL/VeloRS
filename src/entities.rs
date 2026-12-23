@@ -14,15 +14,15 @@
 //!
 //! Villager professions/trading/gossip, raids, goal priorities
 //! and spawn-cap scaling (bottom of file) are adapted from
-//! Horizon (horizon-rust/horizon, LGPL-3.0-or-later) — see the
+//! Velors (velors-rust/velors, LGPL-3.0-or-later) — see the
 //! attribution block above that section and NOTICE.md.
 //!
 //! Mob-AI round (2026-12-15): the goal-selector flag arbitration
 //! (MOVE/LOOK/JUMP/TARGET, lower priority pre-empts, non-
 //! interruptable goals hold their flags), brain memories with
 //! expiry + sensors (nearest hostile / hurt-by / walk target),
-//! and the stroll/avoid/sensor structure follow Horizon's
-//! `crates/horizon-client/src/mobs/{goals.rs,brain.rs,
+//! and the stroll/avoid/sensor structure follow Velors's
+//! `crates/velors-client/src/mobs/{goals.rs,brain.rs,
 //! villager_brain/hostile_sensor.rs,goals/stroll.rs}` (HEAD
 //! 0e83be0, read as text only; nothing copied or executed).
 //! Rewritten for Bedrock 1.21.50 entities/values in velors'
@@ -30,7 +30,7 @@
 //!
 //! 0.7.0 mob-AI/death round: corpse state (`death_ticks`, ~20
 //! ticks of fall-over before RemoveMob + poof, following
-//! Horizon's `death_time` model in `mobs/ai.rs`), single hurt
+//! Velors's `death_time` model in `mobs/ai.rs`), single hurt
 //! trigger with health-sync data for the server's
 //! UpdateAttributes packet, concurrent Float/LookAt goals in
 //! the selector, brain memories that are actually read
@@ -40,7 +40,7 @@
 //! (piglin/hoglin zombify, zombie->drowned, husk->zombie,
 //! skeleton->stray, villager->zombie villager, curing,
 //! lightning), illager patrols + wandering trader spawners,
-//! loot pickup, and per-mob specials. Adapted from Horizon
+//! loot pickup, and per-mob specials. Adapted from Velors
 //! (LGPL-3.0-or-later) goal/brain structure and vanilla
 //! values, rewritten for Bedrock; see NOTICE.md.
 //!
@@ -52,13 +52,13 @@
 //! vanilla poison/wither/regen intervals), despawn guards, and
 //! interact completeness (sheep dye, snow-golem/bogged shear,
 //! mooshroom/goat milk + stew, armadillo brush, horse/wolf armor,
-//! llama carpet, bucket-catch). Horizon clone was not on disk this
-//! round (/tmp/horizon empty; a fresh clone failed the execution-
+//! llama carpet, bucket-catch). Velors clone was not on disk this
+//! round (/tmp/velors empty; a fresh clone failed the execution-
 //! risk check, read as text only, nothing executed/copied);
 //! Pumpkin (GPL) used as behaviour/value reference only. Values
 //! are vanilla Bedrock 1.21.50, harmonized — not a transplant.
 //!
-//! 071 mob-AI round (2026-12-15, Horizon HEAD 350c892 read as
+//! 071 mob-AI round (2026-12-15, Velors HEAD 350c892 read as
 //! text only, LGPL-3.0-or-later): visibility-scaled detection
 //! (mob heads, `mobs/visibility.rs`), nearest-villager prey
 //! selection, hazard-guarded direct steering + need-based A*
@@ -67,7 +67,7 @@
 //! cooldown, grazer + villager POI stroll (`goals/stroll.rs`
 //! interval model), persistent repellent flee memories and a
 //! cached panic flee target. Adapted/rewritten for Bedrock
-//! 1.21.50; see NOTICE.md / HORIZON_MOB_AI.md.
+//! 1.21.50; see NOTICE.md / VELORS_MOB_AI.md.
 //!
 //! 072 TNT round (2026-12-15): primed TNT is a real entity again
 //! (EXBY: no explosion animation — `server::prime_tnt` removed the
@@ -106,10 +106,10 @@
 //! [`env_damage_spec`] (shared player hook): lava no longer
 //! stacks with on-fire damage, cactus contact is a real AABB
 //! overlap, fall damage uses ceil(dist-3) with landing-block
-//! reductions. Horizon clone on disk this round is a sparse
+//! reductions. Velors clone on disk this round is a sparse
 //! top-level checkout only (README/LICENSE read as text; no
 //! crates/, nothing executed or copied) — goal/brain structure
-//! follows the Horizon model documented above, values are
+//! follows the Velors model documented above, values are
 //! vanilla Bedrock 1.21.50, harmonized, not a transplant;
 //! LGPL-3.0-or-later, see NOTICE.md.
 //!
@@ -124,7 +124,7 @@
 //! bed-link, bed POI name fix (`minecraft:bed`, not `*_bed`),
 //! iron-golem village spawn rule helper (Bedrock, no Java
 //! panic summon), wandering-trader pale-garden offers.
-//! Horizon trial/creaking shape adapted, LGPL-3.0-or-later;
+//! Velors trial/creaking shape adapted, LGPL-3.0-or-later;
 //! Bedrock values win. Wiring: PARALLEL_NOTES 072-wave2-B.
 //!
 //! BH wave2 facade adoption (2026-12-16): `Mob` now carries the
@@ -164,7 +164,7 @@
 //! leaf cores + state sync only). Remaining `mob_hostile`
 //! cores were wired at their tick/damage/kill sites in the same
 //! wave; piglin pickup/hostility cores stay fallback-only
-//! (Horizon gameplay owns the default path).
+//! (Velors gameplay owns the default path).
 //!
 //! Look/sink adoption (2026-12-16, docs/ENTITIES_ADOPTION_GATE
 //! §2-§4, Phase A + Phase B): head look in `mob_physics` ticks
@@ -181,7 +181,7 @@
 //! `wander_target` is cleared so the chain picks a new stroll
 //! instead of re-issuing the dead target. Goal arbitration,
 //! brain memories/sensors (now fed a real per-candidate
-//! line-of-sight verdict) and navigation tick their Horizon
+//! line-of-sight verdict) and navigation tick their Velors
 //! cores (BH114 ledger below); the local atan2 look arithmetic
 //! and the component-wise facade plumbing were deleted in the
 //! Phase A change. Candidate for EXBY's phone test, not
@@ -258,7 +258,7 @@
 //! vanilla/fixed/complete.
 //!
 //! Wither spawn-charge adoption (2026-12-16): the per-mob
-//! `HostileMachine::WitherCharge` (220t, Horizon wither
+//! `HostileMachine::WitherCharge` (220t, Velors wither
 //! spawn model via `mob_hostile`) is stored at spawn and
 //! ticked at the top of `mob_ai_inner` as the SINGLE
 //! driver while charging — health rides the machine's
@@ -282,7 +282,7 @@
 //!
 //! Bow machine adoption (2026-12-16): skeleton/stray/
 //! bogged now tick the per-mob `HostileMachine::Bow`
-//! (`BowGoal`, Horizon RangedBowAttackGoal) live in the
+//! (`BowGoal`, Velors RangedBowAttackGoal) live in the
 //! ranged branch — see-time strafe gate (>= 20t seen),
 //! strafe forward/side band (7.5..~13), exact 60t hidden
 //! draw cancel, and the post-shot attack interval are the
@@ -426,7 +426,7 @@
 //! same stuck-pose hole (bow-machine species keep their
 //! machine's 60t hidden-draw cancel). Wither skeletons
 //! now flee wolves in the same AvoidEntityGoal block as
-//! the bow skeletons (Horizon AbstractSkeleton goal;
+//! the bow skeletons (Velors AbstractSkeleton goal;
 //! `skeleton_weapon_decision` flee gate, single driver).
 //! Candidate for EXBY's phone test, not
 //! vanilla/fixed/complete.
@@ -434,7 +434,7 @@
 //! Silverfish wake (2026-12-16): the hurt reaction was a
 //! fabricated flat 30% chance to spawn a silverfish at the
 //! hurt mob's own position, infested blocks or not. It is
-//! now the vanilla/Horizon wake (`silverfish_wake_decision`
+//! now the vanilla/Velors wake (`silverfish_wake_decision`
 //! / `SILVERFISH_WAKE_DELAY` in `mob_hostile`): a landed
 //! hit that the silverfish survives schedules
 //! `Mob::silverfish_wake_at` 20 ticks out (re-hits
@@ -455,7 +455,7 @@
 //!
 //! Silverfish merge (2026-12-16): the burrow owed above
 //! now lands as `silverfish_merge_tick`, the SINGLE
-//! merge driver, following Horizon's
+//! merge driver, following Velors's
 //! `SilverfishMergeWithStone` goal (priority 5, below
 //! melee): a targetless silverfish whose stroll is not
 //! running (`wander_target` none + navigation done),
@@ -464,7 +464,7 @@
 //! selector's half rate `reducedTickDelay` compensates
 //! for), picks one of the six `Direction.getRandom`
 //! neighbours of its block position (y from
-//! `floor(pos.y + 0.5)`, as Horizon), and if that block
+//! `floor(pos.y + 0.5)`, as Velors), and if that block
 //! is a compatible host (`mob_hostile::is_infested_host`
 //! — the predicate's burrow-side job) converts it to
 //! the matching Bedrock `minecraft:infested_*` block
@@ -482,7 +482,7 @@
 //!
 //! Wither skull kind (2026-12-16): the wither no longer
 //! fires a generic `minecraft:fireball`. The stateless
-//! core's `dangerous_skull` verdict (Horizon
+//! core's `dangerous_skull` verdict (Velors
 //! `mobs/wither.rs`: main-head roll < 0.001, blue skull)
 //! was computed and discarded; it now selects the real
 //! Bedrock entity kind at the single ranged-branch shoot
@@ -496,7 +496,7 @@
 //! payload + power-1 blast arm the fireball kind carried
 //! (ghast fireballs unchanged, blast-only). Honest
 //! limits, still owed server-side: the dangerous
-//! blast-resistance cap (Horizon
+//! blast-resistance cap (Velors
 //! `WitherSkull.getBlockExplosionResistance`: destroyable
 //! blocks capped at 0.8) cannot cross the existing
 //! `EntityEvent::Explode` channel without a new field /
@@ -510,7 +510,7 @@
 //!
 //! Creeper lingering-effect cloud (2026-12-16): the
 //! owed `ExplosionSpec::lingering_effects` realisation
-//! (`mob_hostile`, Horizon creeper model) now lands.
+//! (`mob_hostile`, Velors creeper model) now lands.
 //! The creeper's active effects ARE stored here —
 //! `apply_mob_effect` brain memories (`effect_*`,
 //! expiry = remaining duration) plus `weakness_ticks`
@@ -536,7 +536,7 @@
 //! vanilla/fixed/complete.
 //!
 //! Projectile mob-effect channel (2026-12-16): the
-//! effect payloads the Horizon cores already compute
+//! effect payloads the Velors cores already compute
 //! were dropped on mob hits (and tipped-arrow effects
 //! on player hits too) — wither-skull wither,
 //! shulker-bullet levitation, stray slowness / bogged
@@ -640,7 +640,7 @@
 //! 0.05/0.03/0.015). A machine shot now spawns from the
 //! shot spec itself, exactly like the drowned-trident
 //! and witch-throw spec realisations: start = eye - 0.1,
-//! aim = lower-third of the target + 0.2 * horizontal
+//! aim = lower-third of the target + 0.2 * velorstal
 //! distance drop compensation, NO target lead (a
 //! strafing player dodges, vanilla), velocity =
 //! aim/|aim| * speed plus per-axis uniform spread
@@ -663,7 +663,7 @@
 //! Evoker movement lock (2026-12-16): a casting evoker
 //! no longer chases its target or wanders off during
 //! the pose. The pending spell is the single casting
-//! state (`evoker_casting`, Horizon UseSpell holds
+//! state (`evoker_casting`, Velors UseSpell holds
 //! MOVE while casting); `mob_ai` — the one Desired
 //! producer feeding `mob_physics` — overrides the
 //! chain's movement to a stop on every casting tick
@@ -704,7 +704,7 @@
 //!
 //! Despawn/collar/wolf-hp round (2026-12-18): natural
 //! mobs no longer instantly despawn when no player is
-//! spawned in the dimension (Horizon checkDespawn:
+//! spawned in the dimension (Velors checkDespawn:
 //! nearest None keeps; spectators are not a despawn
 //! reference), shulker/warden/wither/golems/allay never
 //! removeWhenFarAway, untamed cat/ocelot do after 2400
@@ -740,12 +740,12 @@ use std::collections::{HashMap, HashSet};
 pub type DVec3 = [f64; 3];
 
 /// Bedrock dimension ids, derived from the single owner
-/// (`horizon_core::dimension::Dimension`); no local numeric table.
+/// (`velors_core::dimension::Dimension`); no local numeric table.
 pub const DIM_OVERWORLD: i32 =
-    horizon_core::dimension::Dimension::OVERWORLD_BEDROCK_ID;
+    velors_core::dimension::Dimension::OVERWORLD_BEDROCK_ID;
 pub const DIM_NETHER: i32 =
-    horizon_core::dimension::Dimension::NETHER_BEDROCK_ID;
-pub const DIM_END: i32 = horizon_core::dimension::Dimension::END_BEDROCK_ID;
+    velors_core::dimension::Dimension::NETHER_BEDROCK_ID;
+pub const DIM_END: i32 = velors_core::dimension::Dimension::END_BEDROCK_ID;
 
 // Physics constants (server.py 5947-6109, PocketMine values).
 pub const EYE_HEIGHT: f64 = 1.62;
@@ -1363,7 +1363,7 @@ pub const MOB_DEFS: &[MobDef] = &[
         B::Slime, 1.02, 1.02, 16.0,
         &[drop("minecraft:magma_cream", 0, 1, 1.0, None)], &[],
         false, false, true),
-    // --- raid mobs (Horizon raid.rs RaiderType; Bedrock values) ---
+    // --- raid mobs (Velors raid.rs RaiderType; Bedrock values) ---
     mob("vindicator", 24.0, 2.8, [7.0, 13.0, 19.0], (5, 5),
         C::Hostile, B::Melee, 0.6, 1.95, 32.0,
         &[drop("minecraft:emerald", 0, 1, 1.0, None)], &[],
@@ -1622,14 +1622,14 @@ pub fn mob_def(name: &str) -> Option<&'static MobDef> {
         .map(|pos| &MOB_DEFS[MOB_DEF_ORDER[pos]])
 }
 
-/// Bedrock category onto Horizon's `MobCategory`
-/// (`horizon_gameplay::natural_spawning`, the single owner of
+/// Bedrock category onto Velors's `MobCategory`
+/// (`velors_gameplay::natural_spawning`, the single owner of
 /// caps/ticks/despawn). The Bedrock table has no
 /// Ambient/Axolotls/UndergroundWaterCreature split yet.
-fn horizon_category(category: Category)
-    -> horizon_gameplay::natural_spawning::Category
+fn velors_category(category: Category)
+    -> velors_gameplay::natural_spawning::Category
 {
-    use horizon_gameplay::natural_spawning::Category as H;
+    use velors_gameplay::natural_spawning::Category as H;
     match category {
         Category::Hostile | Category::Neutral => H::Monster,
         Category::Passive => H::Creature,
@@ -1638,20 +1638,20 @@ fn horizon_category(category: Category)
     }
 }
 
-/// Natural-spawn cap per player square: Horizon vanilla
+/// Natural-spawn cap per player square: Velors vanilla
 /// `SpawnLimits` for the mapped category.
 pub fn mob_cap(category: Category) -> usize {
-    horizon_category(category)
-        .max(&horizon_gameplay::natural_spawning::SpawnLimits::VANILLA)
+    velors_category(category)
+        .max(&velors_gameplay::natural_spawning::SpawnLimits::VANILLA)
         .max(0) as usize
 }
 
-/// Player weapon damage: Horizon's
-/// `horizon_items::items::bedrock_weapon_damage` owns the Bedrock
+/// Player weapon damage: Velors's
+/// `velors_items::items::bedrock_weapon_damage` owns the Bedrock
 /// table (the local subset table here, trident 8 and no
 /// shovel/hoe/mace, is deleted).
 pub fn weapon_damage(name: &str) -> Option<f64> {
-    horizon_items::items::bedrock_weapon_damage(name)
+    velors_items::items::bedrock_weapon_damage(name)
 }
 
 pub const SHEEP_COLORS: [&str; 16] = [
@@ -1818,12 +1818,12 @@ pub struct PlayerView {
     /// player_attack_mob. Filled by player::Player::view.
     pub held_enchants: Vec<(String, i32)>,
     /// `minecraft:attack_range` component on the held stack, if it
-    /// carries a valid one (Horizon `AttackRange`, decoded by
-    /// `horizon_items::properties::attack_range` from the stack
+    /// carries a valid one (Velors `AttackRange`, decoded by
+    /// `velors_items::properties::attack_range` from the stack
     /// NBT in `player::Player::view`). `None` keeps the Bedrock
     /// fallback reach in `player_attack_mob`.
     pub held_attack_range:
-        Option<horizon_items::properties::attack_range::AttackRange>,
+        Option<velors_items::properties::attack_range::AttackRange>,
     /// head, chest, legs, feet
     pub armor: [Option<String>; 4],
     pub yaw: f64,
@@ -1868,9 +1868,9 @@ impl PlayerView {
         }
     }
     pub fn look_vector(&self) -> DVec3 {
-        // Horizon `view_direction` owner; corrupt rotation is
+        // Velors `view_direction` owner; corrupt rotation is
         // no direction, as on the server player path.
-        match horizon_world::view_direction::bedrock_view_vector(
+        match velors_world::view_direction::bedrock_view_vector(
             self.pitch as f32, self.yaw as f32)
         {
             Some(v) => [v.x, v.y, v.z],
@@ -1897,7 +1897,7 @@ fn shield_blocks_bite(player: &PlayerView,
         // GameType.isSurvival (survival/adventure); strict
         // from_id keeps out-of-range raw ids non-survival,
         // exactly as the old `gamemode == 0 || == 2` check.
-        || !horizon_core::game_mode::GameMode::from_id(
+        || !velors_core::game_mode::GameMode::from_id(
             player.gamemode)
             .is_some_and(|mode| mode.is_survival())
         || !crate::inventory::damage_profile("ravager")
@@ -1905,17 +1905,17 @@ fn shield_blocks_bite(player: &PlayerView,
     {
         return false;
     }
-    // Same owner as shield_blocks_attack: the Horizon
+    // Same owner as shield_blocks_attack: the Velors
     // item-blocking dispatch (`BedrockShieldBlock`, 90-degree
-    // half-angle, side-on boundary and horizontally coincident
+    // half-angle, side-on boundary and velorstally coincident
     // attacker block, corrupt yaw/position fails closed).
     // Verdict only: hurt/block-using are no-ops here; the
     // server path enacts wear when it applies the damage.
-    use horizon_core::geometry::Vec3 as HVec3;
+    use velors_core::geometry::Vec3 as HVec3;
     let mut world =
-        horizon_world::item_blocking::BedrockShieldBlock {
+        velors_world::item_blocking::BedrockShieldBlock {
             item: Some(()),
-            rules: crate::horizon_adapter::shield_rules(),
+            rules: crate::velors_adapter::shield_rules(),
             bypass: false,
             piercing_arrow: false,
             direct_attacker: true,
@@ -1943,7 +1943,7 @@ pub enum TargetRef {
 #[derive(Clone, Debug)]
 pub enum EntityEvent {
     /// Apply vanilla armor/resistance reduction server-side
-    /// (Horizon `damage_reduction` via `gameplay::damage_after_armor`);
+    /// (Velors `damage_reduction` via `gameplay::damage_after_armor`);
     /// knockback away from `from`.
     PlayerDamage { player_id: i64, amount: f64, cause: String,
                    knockback_from: Option<DVec3>, knockback_strength: f64 },
@@ -1966,7 +1966,7 @@ pub enum EntityEvent {
     /// (animations `KNOCKBACK_MOTION_FLIP_HOOK` steps 1-3).
     /// Emitted exactly once per knockback impulse, after the
     /// resistance scaling, carrying the full mutated
-    /// `Mob::velocity` — never the raw impulse: horizontal
+    /// `Mob::velocity` — never the raw impulse: velorstal
     /// knockback is `+=` onto prior velocity and vertical is
     /// a `max()` floor, so only the absolute value is correct
     /// on the wire. Separate from `MobHurt` (exactly-once hurt
@@ -2044,7 +2044,7 @@ pub enum EntityEvent {
     ItemPickup { item_id: i64, player_id: i64 },
     RemoveItem { id: i64 },
     RemoveProjectile { id: i64 },
-    /// Firework rocket lifetime expiry (`horizon_gameplay::fireworks`):
+    /// Firework rocket lifetime expiry (`velors_gameplay::fireworks`):
     /// pushed BEFORE the matching `RemoveProjectile`; the server
     /// forwards it to the `FireworkBlast` cue (an ActorEvent push
     /// would reach nobody: forwarding walks `seen_mobs` only).
@@ -2057,15 +2057,15 @@ pub enum EntityEvent {
     /// (items::LingeringCloud) applying the effect periodically.
     LingeringCloud { position: DVec3, dimension: i32,
                      name: String, amplifier: i32, ticks: i64 },
-    /// Helix door goal (open_door / restrict_open_door /
+    /// Bedrock door goal (open_door / restrict_open_door /
     /// door_interact): set only the open_bit state,
     /// preserving direction/hinge (server arm).
     SetDoorOpen { x: i32, y: i32, z: i32, open: bool,
                   dimension: i32 },
-    /// Helix find_mount: rider mob mounts vehicle mob
+    /// Bedrock find_mount: rider mob mounts vehicle mob
     /// (server arm sets rider_id + link packet).
     MobRide { rider_id: i64, vehicle_id: i64 },
-    /// Helix skeleton_horse_trap trigger: lightning +
+    /// Bedrock skeleton_horse_trap trigger: lightning +
     /// trap riders at the horse (server arm).
     LightningTrap { id: i64, position: DVec3, dimension: i32 },
 }
@@ -2155,14 +2155,14 @@ impl Goal {
 
 /// Corpse duration in ticks between ActorEvent 3 (death) and
 /// RemoveMob: the client plays the fall-over death animation
-/// over ~20 ticks (Horizon `death_time` counts to 20; Bedrock
+/// over ~20 ticks (Velors `death_time` counts to 20; Bedrock
 /// vanilla corpse lifetime, verify on phone).
 pub const DEATH_TICKS: u32 = 20;
 
 // ---------------------------------------------------------------------------
 // Brain memories + goal-selector arbitration.
 //
-// Structure adapted from Horizon (LGPL-3.0-or-later, HEAD 0e83be0,
+// Structure adapted from Velors (LGPL-3.0-or-later, HEAD 0e83be0,
 // read as text): `mobs/brain.rs` (memories with expiry, forgotten
 // at tick start; walk targets; activity schedules) and
 // `mobs/goals.rs` `GoalSelector::tick` (a running goal that can no
@@ -2189,8 +2189,8 @@ pub struct Brain {
     /// Warden anger (0..150, hostile at >=80) / bee anger ticks.
     pub anger: i32,
     pub activity: &'static str,
-    /// BH114: the Horizon brain core (`mob_ai::Brain`, adapted
-    /// from Horizon `mobs/brain.rs`) is the state owner for the
+    /// BH114: the Velors brain core (`mob_ai::Brain`, adapted
+    /// from Velors `mobs/brain.rs`) is the state owner for the
     /// typed memories the tick actually reads back through it:
     /// sensor memories (nearest hostile / visible player),
     /// attack/look/walk targets. The string-keyed `memories`
@@ -2271,7 +2271,7 @@ pub struct GoalCandidate {
     pub can_continue: bool,
 }
 
-/// Vanilla/Horizon goal arbitration over MOVE/LOOK/JUMP/TARGET
+/// Vanilla/Velors goal arbitration over MOVE/LOOK/JUMP/TARGET
 /// flag locks. Lower priority number wins; a non-interruptable
 /// running goal (creeper swell) holds its flags against all
 /// lower-priority candidates.
@@ -2280,8 +2280,8 @@ pub struct GoalSelector {
     pub running: Vec<GoalCandidate>,
     pub locked: [Option<Goal>; 4],
     pub disabled: u8,
-    /// BH114: persistent Horizon goal-selector core
-    /// (`mob_ai::GoalSelector`, adapted from Horizon
+    /// BH114: persistent Velors goal-selector core
+    /// (`mob_ai::GoalSelector`, adapted from Velors
     /// `mobs/goals.rs`). Arbitration itself — flag locks,
     /// pre-emption, non-interruptable holders, disabled flags —
     /// runs in the core every tick via `tick_bedrock`;
@@ -2344,7 +2344,7 @@ impl GoalSelector {
     pub fn is_running(&self, goal: Goal) -> bool {
         self.core.is_running(goal.as_str())
     }
-    /// Arbitrate one tick in the Horizon core with the mob's
+    /// Arbitrate one tick in the Velors core with the mob's
     /// REAL context (`tick_bedrock`: server tick, position,
     /// on-ground, in-water, disabled mask — goals that read
     /// tick/pos see the mob, not placeholders). Returns
@@ -2418,9 +2418,9 @@ impl GoalSelector {
 /// Piglin state Bedrock `Mob` owns between ticks: the admired
 /// off-hand stack, the 8-slot `SimpleContainer` inventory, and
 /// the `PiglinMemories` timers as absolute tick deadlines (so
-/// they keep counting while no loot pass runs). The Horizon
-/// bridge (`BedrockHorizonLevel`) converts deadlines to/from
-/// Horizon's countdown memories per pass; `admire_until` on
+/// they keep counting while no loot pass runs). The Velors
+/// bridge (`VelorsLevel`) converts deadlines to/from
+/// Velors's countdown memories per pass; `admire_until` on
 /// `Mob` is the admire deadline. Persistence: saved/loaded via
 /// `persistence::PiglinRecord` (KV `piglin.*` keys + NBT
 /// sub-record; legacy records without them decode as no piglin
@@ -2445,7 +2445,7 @@ pub struct PiglinState {
     pub walk_off_until: u64,
     pub reach_since: Option<u64>,
     /// Hit while admiring: barter is barred, currency consumed
-    /// at finish (Horizon `hit_stop`).
+    /// at finish (Velors `hit_stop`).
     pub hit_stop: bool,
 }
 
@@ -2481,7 +2481,7 @@ pub const PIGLIN_BARTER_TABLE: &[(&str, u32, u32, u32)] = &[
 pub fn piglin_barter_roll(roll: f64, count_roll: f64)
     -> (&'static str, u32)
 {
-    // Choice via live48::weighted (vendored Horizon
+    // Choice via live48::weighted (vendored Velors
     // WeightedList); same clamp/draw mapping as the old
     // subtract walk. A non-finite roll read as pick 0
     // (first entry) in that walk, preserved via roll 0.
@@ -2502,10 +2502,10 @@ pub fn piglin_barter_roll(roll: f64, count_roll: f64)
 
 /// Which engine owns this mob's AI decisions this tick
 /// (EXBY 2026-12-23, exact engine selection). `Java` is the
-/// in-process Horizon-copy AI (`mob_ai` goals/pathing/combat).
-/// `Bedrock` means the Helix entity sidecar decided: the
+/// in-process Velors-copy AI (`mob_ai` goals/pathing/combat).
+/// `Bedrock` means the Bedrock entity sidecar decided: the
 /// local goals, targeting, pathing and combat initiation do
-/// not run at all for the mob, and with no Helix decision
+/// not run at all for the mob, and with no Bedrock decision
 /// (sidecar unavailable) the mob stands idle -- never a
 /// silent fallback to java. The server stamps this from the
 /// `mobai` config every tick; the default keeps every
@@ -2550,7 +2550,7 @@ pub struct Mob {
     pub path: Option<Vec<DVec3>>,
     pub path_index: usize,
     /// Goal the cached `path` was computed for; repathing is
-    /// skipped while the goal stays near it (Horizon navigation
+    /// skipped while the goal stays near it (Velors navigation
     /// keeps a valid path instead of recomputing every few ticks,
     /// which starved the shared A* budget and left most mobs
     /// steering straight into walls).
@@ -2592,7 +2592,7 @@ pub struct Mob {
     /// table, never pre-rolled here. Nothing writes this anymore.
     pub barter_loot: Option<String>,
     /// Piglin off-hand / 8-slot inventory / admire memories
-    /// (single state owner; the Horizon shadow level syncs
+    /// (single state owner; the Velors shadow level syncs
     /// in/out of this, it never persists its own copy).
     pub piglin: PiglinState,
     pub door_progress: i64,
@@ -2633,25 +2633,25 @@ pub struct Mob {
     /// rider, if any. Physics + seat sync live in server.rs
     /// (`tick_vehicles`); the generic gravity tick skips vehicles.
     pub rider_id: Option<i64>,
-    /// Boat bubble-column countdown (`horizon_gameplay::boats::BubbleColumn`,
+    /// Boat bubble-column countdown (`velors_gameplay::boats::BubbleColumn`,
     /// single owner): ticked in `server::tick_one_vehicle` while the
     /// hull is over a bubble column; default for every other actor.
-    pub boat_bubble: horizon_gameplay::boats::BubbleColumn,
-    /// Boat hurt wobble/damage (`horizon_gameplay::boats::BoatHurt`,
+    pub boat_bubble: velors_gameplay::boats::BubbleColumn,
+    /// Boat hurt wobble/damage (`velors_gameplay::boats::BoatHurt`,
     /// single owner): fed by the server attack path, worn off in
     /// `server::tick_one_vehicle`; default for every other actor.
-    pub boat_hurt: horizon_gameplay::boats::BoatHurt,
-    /// Boat submersion counter (`horizon_gameplay::boats::Submersion`,
+    pub boat_hurt: velors_gameplay::boats::BoatHurt,
+    /// Boat submersion counter (`velors_gameplay::boats::Submersion`,
     /// single owner): ticked in `server::tick_one_vehicle`; past
     /// 60 underwater ticks the riders are ejected. Default for
     /// every other actor.
-    pub boat_submersion: horizon_gameplay::boats::Submersion,
+    pub boat_submersion: velors_gameplay::boats::Submersion,
     /// Minecart hurt wobble/damage
-    /// (`horizon_gameplay::minecarts::CartHurt`, single
+    /// (`velors_gameplay::minecarts::CartHurt`, single
     /// owner): fed by the server attack path, worn off in
     /// `server::tick_one_vehicle`; default for every
     /// other actor.
-    pub cart_hurt: horizon_gameplay::minecarts::CartHurt,
+    pub cart_hurt: velors_gameplay::minecarts::CartHurt,
     /// Painting/item-frame attachment: block face clicked at
     /// placement (2 north, 3 south, 4 west, 5 east, 0 down,
     /// 1 up), -1 = not attached. Attached entities never fall.
@@ -2702,30 +2702,30 @@ pub struct Mob {
     pub upside_down: bool,
     /// Villager profession/trades/gossip (villagers only).
     pub villager: Option<VillagerState>,
-    /// Brain memories/sensors/anger (Horizon-style, see above).
+    /// Brain memories/sensors/anger (Velors-style, see above).
     pub brain: Brain,
     /// Last entity that pushed this mob (separation /
-    /// player contact), for Helix target_when_pushed.
+    /// player contact), for Bedrock target_when_pushed.
     /// Cleared when the sidecar consumes it via snapshot
     /// age (server prepass stamps, physics restamps).
     pub pushed_by: Option<i64>,
     /// Goal-selector flag locks for the running goal set.
     pub selector: GoalSelector,
-    /// BH114: Horizon navigation core (`mob_ai::Navigation`):
+    /// BH114: Velors navigation core (`mob_ai::Navigation`):
     /// waypoint advance, reach radius and stuck detection for
     /// the cached A* path run in the core (`move_toward`).
     pub nav: crate::mob_ai::Navigation,
-    /// BH114: Horizon target-goal memory (`mob_ai::TargetState`):
+    /// BH114: Velors target-goal memory (`mob_ai::TargetState`):
     /// must-see retention / unseen-memory expiry for `target`.
     pub target_state: crate::mob_ai::TargetState,
-    /// BH114: Horizon sensor cadence (`mob_ai::SensorClock`,
+    /// BH114: Velors sensor cadence (`mob_ai::SensorClock`,
     /// 10-tick stagger) for the brain sensors in `mob_ai_inner`.
     pub sensor_clock: crate::mob_ai::SensorClock,
-    /// Horizon look control (`mob_ai::LookControl`): head
+    /// Velors look control (`mob_ai::LookControl`): head
     /// yaw/pitch chase of `look_target` in `mob_physics`
     /// (`tick_bedrock`, Bedrock rates; body yaw stays local).
     pub look: crate::mob_ai::LookControl,
-    /// Horizon brain sink (`mob_ai::MoveToTargetSink`, vanilla
+    /// Velors brain sink (`mob_ai::MoveToTargetSink`, vanilla
     /// 150..250): walk-target repath + Phase B give-up in
     /// `move_toward` (gate §3 + MOB_ADOPTION_SPEC §4).
     pub sink: crate::mob_ai::MoveToTargetSink,
@@ -2802,7 +2802,7 @@ pub struct Mob {
     /// a loaded silverfish starts with no pending wake.
     pub silverfish_wake_at: Option<u64>,
     /// Evoker only: per-spell interval timers
-    /// (`mob_hostile::EvokerSpellCooldowns`, Horizon one
+    /// (`mob_hostile::EvokerSpellCooldowns`, Velors one
     /// `next` per UseSpell goal) — the single cooldown
     /// owner for vexes/fangs/wololo. The shared
     /// `shoot_cooldown` no longer drives evoker spells
@@ -2825,15 +2825,15 @@ pub struct Mob {
     /// AI engine owning this mob (see [`AiOwner`]); stamped
     /// by the server from `mobai` each tick, not persisted.
     pub ai_owner: AiOwner,
-    /// This tick's Helix decision (`mobai=bedrock`), applied
-    /// by `helix_apply` in place of the local `mob_ai`.
+    /// This tick's Bedrock decision (`mobai=bedrock`), applied
+    /// by `bedrock_apply` in place of the local `mob_ai`.
     /// `None` under bedrock = sidecar gave no decision =
     /// idle, never java. Not persisted.
-    pub helix_decision: Option<crate::helix_entity::Decision>,
-    /// Helix look point for `mob_physics` head turning
+    pub bedrock_decision: Option<crate::bedrock_entity::Decision>,
+    /// Bedrock look point for `mob_physics` head turning
     /// (the local selector/look-target do not run under
     /// bedrock). Not persisted.
-    pub helix_look: Option<DVec3>,
+    pub bedrock_look: Option<DVec3>,
     pub rng: Rng,
     /// Transient A* budget token, assigned each tick before the
     /// parallel phase.
@@ -2846,7 +2846,7 @@ pub struct Mob {
 /// or `minecraft:trident` in AddActor is an unknown actor type
 /// for the client; the real ids are xp_orb / thrown_trident.
 pub fn normalize_entity_kind(kind: &str) -> String {
-    let kind = horizon_items::recipe_sources::qualified(kind);
+    let kind = velors_items::recipe_sources::qualified(kind);
     let short = kind.rsplit(':').next().unwrap_or(&kind);
     let mapped = match short {
         "experience_orb" => "xp_orb",
@@ -2876,7 +2876,7 @@ impl Mob {
         let xp_value = if short == "xp_orb" { 7 } else { 0 };
         // Primed TNT counts DOWN from the vanilla 80-tick fuse
         // (creeper fuse counts up; the two never share a mob).
-        let fuse = if short == "tnt" { horizon_gameplay::tnt::PrimedTnt::DEFAULT_FUSE as i64 } else { 0 };
+        let fuse = if short == "tnt" { velors_gameplay::tnt::PrimedTnt::DEFAULT_FUSE as i64 } else { 0 };
         let mut color = 0;
         if short == "sheep" && rng.chance(0.18) {
             color = *rng.choice(&[7, 8, 12, 15, 6]);
@@ -3058,8 +3058,8 @@ impl Mob {
             evoker_pending: None,
             evoker_pending_target: None,
             ai_owner: AiOwner::Java,
-            helix_decision: None,
-            helix_look: None,
+            bedrock_decision: None,
+            bedrock_look: None,
             pushed_by: None,
             rng, path_token: false,
         }
@@ -3089,9 +3089,9 @@ impl Mob {
     /// MobMetadataDirty / MobDied. Current is clamped to
     /// [0, max] so the client death state matches the corpse.
     pub fn health_sync(&self) -> (f32, f32, f32) {
-        // Single owner: horizon_world::attribute_health (Horizon
+        // Single owner: velors_world::attribute_health (Velors
         // LivingEntity health/max-health binding, Bedrock triple).
-        horizon_world::attribute_health::bedrock_health_sync(
+        velors_world::attribute_health::bedrock_health_sync(
             self.health, self.max_health)
     }
     /// All actor attributes (name, min, current, max) for
@@ -3144,7 +3144,7 @@ impl Mob {
                 std::array::from_fn(|i| self.armor[i].as_ref()
                     .map(|n| ItemStack::new(n.clone(), 1, 0)));
             // Raid captain: the white banner helmet carries the
-            // ominous `Patterns` LE-NBT from the horizon-items
+            // ominous `Patterns` LE-NBT from the velors-items
             // item_data owner, so it renders as the ominous
             // banner, not a plain white one.
             if self.tags.contains(RAID_LEADER_TAG) {
@@ -3152,13 +3152,13 @@ impl Mob {
                     .filter(|s| s.name == "minecraft:white_banner")
                 {
                     helmet.nbt =
-                        horizon_core::nbt::write_bedrock_named(
-                            &horizon_core::nbt::NamedTag {
+                        velors_core::nbt::write_bedrock_named(
+                            &velors_core::nbt::NamedTag {
                                 name: "".into(),
-                                tag: horizon_items::item_data::
+                                tag: velors_items::item_data::
                                     bedrock_ominous_banner_nbt(),
                             },
-                            horizon_core::nbt::Limits {
+                            velors_core::nbt::Limits {
                                 max_bytes: usize::MAX,
                                 max_nodes: usize::MAX,
                                 max_depth: 512,
@@ -3276,7 +3276,7 @@ pub fn spawn_mob_difficulty(runtime_id: i64, kind: &str,
         // passes 10..=29 via EntityEvent::SpawnMob, whose server
         // handler forwards size here); None = vanilla 80.
         if let Some(f) = size {
-            e.fuse = horizon_gameplay::tnt::PrimedTnt::clamp_fuse(f) as i64;
+            e.fuse = velors_gameplay::tnt::PrimedTnt::clamp_fuse(f) as i64;
         }
         e.yaw = 0.0;
         e.head_yaw = 0.0;
@@ -3492,8 +3492,8 @@ pub fn roll_spawn_equipment(e: &mut Mob, difficulty: i32) {
         }
         "piglin_brute" => {
             e.held_item = Some("minecraft:golden_axe".into());
-            // Horizon `Mob::new` species default: brutes loot
-            // (golden axes only, Horizon `equip::wants_to_pick_up`).
+            // Velors `Mob::new` species default: brutes loot
+            // (golden axes only, Velors `equip::wants_to_pick_up`).
             e.can_pick_up_loot = true;
         }
         "bogged" | "illusioner" => {
@@ -3516,7 +3516,7 @@ pub fn roll_spawn_equipment(e: &mut Mob, difficulty: i32) {
 }
 
 /// Bedrock cart kind of a bare entity short name, parsed by
-/// Horizon's `minecarts::CartKind::from_id` (single owner of the
+/// Velors's `minecarts::CartKind::from_id` (single owner of the
 /// kind list). Furnace/spawner carts are Java-only / item-less and
 /// do not exist as Bedrock 1.21.50 entities (same boundary as
 /// `gameplay::entity_place_item`), so they stay `None` here.
@@ -3524,8 +3524,8 @@ pub fn roll_spawn_equipment(e: &mut Mob, difficulty: i32) {
 /// allocation off the per-mob hot path: only cart names pay it.
 pub fn bedrock_cart_kind(
     short: &str,
-) -> Option<horizon_gameplay::minecarts::CartKind> {
-    use horizon_gameplay::minecarts::CartKind;
+) -> Option<velors_gameplay::minecarts::CartKind> {
+    use velors_gameplay::minecarts::CartKind;
     if !short.contains("minecart") {
         return None;
     }
@@ -3540,11 +3540,11 @@ pub fn bedrock_cart_kind(
 /// Sent as bounding-box metadata (keys 53/54); the old blanket
 /// 0.6x1.8 made e.g. summoned TNT render with a player-sized box.
 pub fn generic_entity_size(short: &str) -> (f64, f64) {
-    // Minecart hitbox: Horizon `minecarts::{WIDTH,HEIGHT}`
+    // Minecart hitbox: Velors `minecarts::{WIDTH,HEIGHT}`
     // direct, kind parsed by `bedrock_cart_kind` above.
     if bedrock_cart_kind(short).is_some() {
-        return (horizon_gameplay::minecarts::WIDTH,
-                horizon_gameplay::minecarts::HEIGHT);
+        return (velors_gameplay::minecarts::WIDTH,
+                velors_gameplay::minecarts::HEIGHT);
     }
     match short {
         "arrow" | "thrown_trident" => (0.5, 0.5),
@@ -3555,26 +3555,26 @@ pub fn generic_entity_size(short: &str) -> (f64, f64) {
         | "wither_skull_dangerous" => (0.3125, 0.3125),
         "fireball" | "dragon_fireball" => (1.0, 1.0),
         "xp_orb" | "experience_orb" => (0.5, 0.5),
-        // Primed-TNT size: Horizon PrimedTnt::SIZE is the single
-        // owner (horizon-gameplay tnt); falling block keeps its
+        // Primed-TNT size: Velors PrimedTnt::SIZE is the single
+        // owner (velors-gameplay tnt); falling block keeps its
         // own Bedrock literal.
         "tnt" => {
-            let s = horizon_gameplay::tnt::PrimedTnt::SIZE;
+            let s = velors_gameplay::tnt::PrimedTnt::SIZE;
             (s, s)
         }
         "falling_block" => (0.98, 0.98),
         "item" => (0.25, 0.25),
-        // Armor-stand size: Horizon seats::armor_stand_size_wh
+        // Armor-stand size: Velors seats::armor_stand_size_wh
         // direct is the single owner (Bedrock (width, height)
         // order; no local literal, hand swap, or adapter wrapper).
         // Bedrock has no marker/small stand state or input, so
         // only the normal branch is reached from production here.
-        "armor_stand" => horizon_gameplay::seats::armor_stand_size_wh(
+        "armor_stand" => velors_gameplay::seats::armor_stand_size_wh(
             false, false),
-        // Horizon boats::WIDTH/HEIGHT (single owner; was a local
+        // Velors boats::WIDTH/HEIGHT (single owner; was a local
         // 1.375x0.5625 duplicate). Sent as bbox metadata keys 53/54.
-        "boat" | "chest_boat" => (horizon_gameplay::boats::WIDTH,
-                                  horizon_gameplay::boats::HEIGHT),
+        "boat" | "chest_boat" => (velors_gameplay::boats::WIDTH,
+                                  velors_gameplay::boats::HEIGHT),
         "ender_crystal" | "end_crystal" => (2.0, 2.0),
         "painting" => (1.0, 1.0),
         "item_frame" | "glow_item_frame" => (0.75, 0.75),
@@ -3586,7 +3586,7 @@ pub fn generic_entity_size(short: &str) -> (f64, f64) {
 /// Rideable vehicle entities (server.rs `tick_vehicles` owns their
 /// physics; the generic gravity tick must not fight it).
 pub fn is_vehicle(short: &str) -> bool {
-    // Boats stay local; cart kinds are Horizon's list via
+    // Boats stay local; cart kinds are Velors's list via
     // `bedrock_cart_kind` (furnace/spawner excluded, Bedrock).
     matches!(short, "boat" | "chest_boat")
         || bedrock_cart_kind(short).is_some()
@@ -3598,7 +3598,7 @@ pub fn is_vehicle(short: &str) -> bool {
 // ---------------------------------------------------------------------------
 
 // Fuse/power/chain-fuse/prime-velocity single owner:
-// `horizon_gameplay::tnt::PrimedTnt` (DEFAULT_FUSE /
+// `velors_gameplay::tnt::PrimedTnt` (DEFAULT_FUSE /
 // DEFAULT_POWER / CHAIN_FUSE_MIN..=MAX / clamp_fuse /
 // chain_fuse_from_roll / prime_velocity). The local
 // TNT_FUSE_TICKS / TNT_POWER / TNT_CHAIN_FUSE_* constants and
@@ -3613,7 +3613,7 @@ pub const TNT_SMOKE_PARTICLE: &str = "minecraft:basic_smoke_particle";
 pub const EXPLOSION_PARTICLE: &str = "minecraft:explosion_particle";
 
 // Render scale / white-flash single owner:
-// `horizon_gameplay::tnt::PrimedTnt::anim_scale` / `flash_on`
+// `velors_gameplay::tnt::PrimedTnt::anim_scale` / `flash_on`
 // (vanilla TntRenderer). The local tnt_anim_scale / tnt_flash_on
 // duplicates are deleted; the metadata encoder below sends
 // anim_scale as SCALE (key 38) and the IGNITED flag +
@@ -3631,10 +3631,10 @@ pub fn prime_tnt_entity(runtime_id: i64, position: DVec3,
                         source: Option<TargetRef>) -> Mob {
     let mut e = Mob::new(runtime_id, "minecraft:tnt", position,
                          dimension);
-    e.fuse = horizon_gameplay::tnt::PrimedTnt::clamp_fuse(
+    e.fuse = velors_gameplay::tnt::PrimedTnt::clamp_fuse(
         fuse.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32)
         as i64;
-    let hop = horizon_gameplay::tnt::PrimedTnt::prime_velocity(angle_rad);
+    let hop = velors_gameplay::tnt::PrimedTnt::prime_velocity(angle_rad);
     e.velocity = [hop.x, hop.y, hop.z];
     e.yaw = 0.0;
     e.head_yaw = 0.0;
@@ -3738,10 +3738,10 @@ pub fn mob_metadata_bytes(e: &Mob) -> Vec<u8> {
     if !e.no_gravity && !d.map(|d| d.flies).unwrap_or(false) {
         flags |= 1 << 49;
     }
-    // INVISIBLE=5 via Horizon effect_sync over the mob's stored
+    // INVISIBLE=5 via Velors effect_sync over the mob's stored
     // effect_* brain memories (invisibility/glowing presence sync;
     // glowing has no Bedrock wire flag).
-    if horizon_world::effect_sync::bedrock_presence(
+    if velors_world::effect_sync::bedrock_presence(
         e.brain.memories.keys().copied(), false).invisible
     {
         flags |= 1 << 5;
@@ -3767,20 +3767,20 @@ pub fn mob_metadata_bytes(e: &Mob) -> Vec<u8> {
     // Bow/crossbow draw pose: USING_ITEM flag (4) + key 25.
     // `charge` is the draw timer for ranged mobs (see mob_ai).
     // The pose value owns the wire flag
-    // (`horizon_core::arm_pose::ArmPose::bedrock_flags`, the
+    // (`velors_core::arm_pose::ArmPose::bedrock_flags`, the
     // same derivation the player paths read); no local
     // pose-to-flag table for the draw pose.
     let draw_pose = if e.charge > 0 && !e.dead {
         match e.short.as_str() {
             "skeleton" | "stray" | "bogged" | "illusioner" => {
-                Some(horizon_core::arm_pose::ArmPose::Bow)
+                Some(velors_core::arm_pose::ArmPose::Bow)
             }
             // Crossbow piglin variant charges like a pillager.
             "pillager" => {
-                Some(horizon_core::arm_pose::ArmPose::CrossbowCharge)
+                Some(velors_core::arm_pose::ArmPose::CrossbowCharge)
             }
             "piglin" if e.variant == 1 => {
-                Some(horizon_core::arm_pose::ArmPose::CrossbowCharge)
+                Some(velors_core::arm_pose::ArmPose::CrossbowCharge)
             }
             _ => None,
         }
@@ -3818,7 +3818,7 @@ pub fn mob_metadata_bytes(e: &Mob) -> Vec<u8> {
          d.map(|d| d.height).unwrap_or(def_h) * e.scale)
     };
     let meta_scale = if e.short == "tnt" {
-        horizon_gameplay::tnt::PrimedTnt::anim_scale(
+        velors_gameplay::tnt::PrimedTnt::anim_scale(
             e.fuse.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32)
     } else {
         e.scale
@@ -3983,7 +3983,7 @@ pub fn mob_metadata_bytes(e: &Mob) -> Vec<u8> {
         // counts down (MobMetadataDirty) so a client that joins
         // mid-fuse, or a chain-primed short fuse, flashes at the
         // right rate instead of restarting at 80.
-        let remaining = e.fuse.clamp(0, i64::from(horizon_gameplay::tnt::PrimedTnt::DEFAULT_FUSE));
+        let remaining = e.fuse.clamp(0, i64::from(velors_gameplay::tnt::PrimedTnt::DEFAULT_FUSE));
         enc(55, 2, &move |w| { w.varint(remaining); });
     }
     if e.short == "falling_block" {
@@ -4018,10 +4018,10 @@ pub fn mob_metadata_bytes(e: &Mob) -> Vec<u8> {
         // slightly forward, minecart rider centred; both raised
         // so the sitting pose clears the hull/cart rim.
         let seat: [f32; 3] = if e.short.contains("boat") {
-            // Horizon boats seat constants (single owner).
+            // Velors boats seat constants (single owner).
             [0.0,
-             horizon_gameplay::boats::SEAT_HEIGHT as f32,
-             horizon_gameplay::boats::DRIVER_SEAT_BACK as f32]
+             velors_gameplay::boats::SEAT_HEIGHT as f32,
+             velors_gameplay::boats::DRIVER_SEAT_BACK as f32]
         } else {
             [0.0, 0.35, 0.0]
         };
@@ -4095,16 +4095,16 @@ pub struct Projectile {
     /// Shulker-bullet homing target position snapshot (server updates
     /// from the shulker's current target each tick).
     pub homing_target: Option<DVec3>,
-    /// Carried Horizon rocket state for `firework_rocket`
-    /// (`horizon_gameplay::fireworks::BedrockRocket`, set at both
+    /// Carried Velors rocket state for `firework_rocket`
+    /// (`velors_gameplay::fireworks::BedrockRocket`, set at both
     /// launch sites from the stack's flight); `None` for every
     /// other projectile.
-    pub firework: Option<horizon_gameplay::fireworks::BedrockRocket>,
-    /// Carried Horizon trident state for `thrown_trident`
-    /// (`horizon_gameplay::trident::BedrockTrident`, set in
+    pub firework: Option<velors_gameplay::fireworks::BedrockRocket>,
+    /// Carried Velors trident state for `thrown_trident`
+    /// (`velors_gameplay::trident::BedrockTrident`, set in
     /// `Projectile::new`; loyalty raised by the player throw site);
     /// `None` for every other projectile.
-    pub trident: Option<horizon_gameplay::trident::BedrockTrident>,
+    pub trident: Option<velors_gameplay::trident::BedrockTrident>,
     pub dead: bool,
     pub rng: Rng,
 }
@@ -4114,7 +4114,7 @@ impl Projectile {
                dimension: i32) -> Self {
         let kind = normalize_entity_kind(kind);
         let trident = (kind == "minecraft:thrown_trident").then(|| {
-            horizon_gameplay::trident::BedrockTrident::thrown(
+            velors_gameplay::trident::BedrockTrident::thrown(
                 0, !matches!(thrower, Some(TargetRef::Mob(_))))
         });
         Projectile {
@@ -4254,11 +4254,11 @@ impl XpOrb {
 }
 
 /// XP orbs for a total, split into vanilla denominations by
-/// Horizon `ExperienceOrb.getExperienceValue` (level::removal).
+/// Velors `ExperienceOrb.getExperienceValue` (level::removal).
 pub fn spawn_xp_orbs(position: DVec3, total: i32, dimension: i32,
                      next_id: &mut dyn FnMut() -> i64,
                      rng: &mut Rng) -> Vec<XpOrb> {
-    horizon_world::level::removal::bedrock_orb_split(i64::from(total))
+    velors_world::level::removal::bedrock_orb_split(i64::from(total))
         .into_iter()
         .map(|size| XpOrb {
             runtime_id: next_id(),
@@ -4496,7 +4496,7 @@ pub fn mob_walkable(world: &dyn BlockAccess, dim: i32, short: &str,
 /// Width-aware walkable: every cell overlapped by the mob's
 /// footprint (centred on the cell) must be walkable, so wide
 /// mobs (spider/hoglin/ravager/iron golem) no longer path
-/// through 1-wide gaps and wedge in walls. Horizon navigation
+/// through 1-wide gaps and wedge in walls. Velors navigation
 /// node evaluators size nodes by the mob's bounding box; this
 /// is the Bedrock-grid equivalent.
 #[allow(clippy::too_many_arguments)]
@@ -4807,7 +4807,7 @@ pub fn find_path_wide(world: &dyn BlockAccess, dim: i32, short: &str,
         .collect())
 }
 
-/// Line of sight over full-cube solidity, decided by the Horizon
+/// Line of sight over full-cube solidity, decided by the Velors
 /// `world_ray` clip traversal (single ray owner; the local DDA that
 /// used to live here is deleted). Endpoint voxels are excluded
 /// (eye/target inside a block does not self-block), fluids never
@@ -4819,7 +4819,7 @@ pub fn find_path_wide(world: &dyn BlockAccess, dim: i32, short: &str,
 /// `BlockAccess` (server lane).
 pub fn line_of_sight(world: &dyn BlockAccess, dim: i32, a: DVec3,
                      b: DVec3) -> bool {
-    horizon_world::world_ray::bedrock_line_of_sight(a, b, |p| {
+    velors_world::world_ray::bedrock_line_of_sight(a, b, |p| {
         world.is_solid(p.x, p.y, p.z, dim)
     })
 }
@@ -5036,7 +5036,7 @@ fn nearest_player_beyond<'a>(e: &Mob, world: &dyn BlockAccess,
         // Visibility-scaled detection (vanilla
         // getVisibilityPercent): the worn head's
         // `minecraft:mob_visibility` component, read through
-        // Horizon `Items::worn_visibility` over the live Route B
+        // Velors `Items::worn_visibility` over the live Route B
         // catalog, scales this species' detection range (floor
         // 2 blocks), so a skeleton skull actually fools
         // skeletons instead of being pure decoration.
@@ -5063,18 +5063,18 @@ fn nearest_player_beyond<'a>(e: &Mob, world: &dyn BlockAccess,
     best
 }
 
-/// Mob fluid immersion: single owner is the copied Horizon scan
-/// (`horizon_world::entity_fluid::bedrock_immersion`); the old
+/// Mob fluid immersion: single owner is the copied Velors scan
+/// (`velors_world::entity_fluid::bedrock_immersion`); the old
 /// centre-block name matches are deleted. `velocity` receives the
 /// water/lava current push -- the once-per-tick driver in
 /// `tick_one_mob` passes the mob's real velocity, verdict-only
 /// callers pass a scratch copy so the push is never multiplied.
 fn mob_immersion(e: &Mob, world: &dyn BlockAccess,
                  velocity: &mut [f64; 3])
-    -> horizon_world::entity_fluid::BedrockImmersion
+    -> velors_world::entity_fluid::BedrockImmersion
 {
-    use horizon_core::geometry::{Aabb, Vec3};
-    use horizon_world::entity_fluid::{bedrock_fluid_state,
+    use velors_core::geometry::{Aabb, Vec3};
+    use velors_world::entity_fluid::{bedrock_fluid_state,
                                       bedrock_immersion};
     let (half, height) = (e.width() / 2.0, e.height());
     let bounds = Aabb::new(
@@ -5105,7 +5105,7 @@ fn mob_immersion(e: &Mob, world: &dyn BlockAccess,
             // collision shape is not FULL-sturdy; a solid full cube is.
             let sturdy = crate::player::block_collision_boxes(&name).is_none()
                 && is_solid_block_name(&name);
-            horizon_world::registry_fluid::BedrockFluidCell::new(
+            velors_world::registry_fluid::BedrockFluidCell::new(
                 &name, bedrock_fluid_state(&name, depth), sturdy)
         });
     *velocity = [vel.x, vel.y, vel.z];
@@ -5377,7 +5377,7 @@ pub fn damage_mob(e: &mut Mob, mut amount: f64,
     } else {
         0.0
     };
-    // Worn + natural armor, then Resistance, through Horizon's
+    // Worn + natural armor, then Resistance, through Velors's
     // copied reduction chain (the single plain-data owner the
     // player path uses; the local flat 4%/point formula and the
     // separate Resistance multiply below are deleted). Armor
@@ -5387,9 +5387,9 @@ pub fn damage_mob(e: &mut Mob, mut amount: f64,
             e, "effect_resistance", ctx.tick)
             .map(|amp| amp + 1)
             .unwrap_or(0);
-        amount = horizon_world::damage_reduction::plain_after_reduction(
+        amount = velors_world::damage_reduction::plain_after_reduction(
             amount,
-            horizon_world::damage_reduction::PlainDamageInputs {
+            velors_world::damage_reduction::PlainDamageInputs {
                 armor_points: (mob_armor_points(e)
                     + shulker_armor as i32).clamp(0, 20),
                 resistance_level,
@@ -5411,12 +5411,12 @@ pub fn damage_mob(e: &mut Mob, mut amount: f64,
     }
     e.invuln_until = now + 10;
     e.last_damage = amount;
-    // Resistance already applied in the Horizon chain above;
+    // Resistance already applied in the Velors chain above;
     // the absorption pool absorbs before health (except void,
     // vanilla).
-    // Single owner: horizon_world::living_damage absorption
-    // step (copied Horizon sequence, same as the player path).
-    let absorbed = horizon_world::living_damage::
+    // Single owner: velors_world::living_damage absorption
+    // step (copied Velors sequence, same as the player path).
+    let absorbed = velors_world::living_damage::
         bedrock_damage_through_absorption(
             e.absorption, amount, cause == "void");
     e.absorption = absorbed.pool;
@@ -5506,7 +5506,7 @@ pub fn damage_mob(e: &mut Mob, mut amount: f64,
     }
     e.health -= amount;
     e.last_hurt_by = source;
-    // Brain hurt-by memory (Horizon `sense_hurt_by` core;
+    // Brain hurt-by memory (Velors `sense_hurt_by` core;
     // HurtByTargetGoal + wolf-pack / bee group anger read the
     // attacker from `last_hurt_by`, the core holds the memory).
     if let Some(src) = source {
@@ -5532,7 +5532,7 @@ pub fn damage_mob(e: &mut Mob, mut amount: f64,
             e.knockback_resistance
         };
         e.velocity[0] += kx * (1.0 - resist);
-        // Vertical launch scales with horizontal strength
+        // Vertical launch scales with velorstal strength
         // (sprint / Knockback enchant / hoglin / golem hits
         // pop the mob higher than a plain 0.4 tap).
         let mag = (kx * kx + kz * kz).sqrt();
@@ -5550,7 +5550,7 @@ pub fn damage_mob(e: &mut Mob, mut amount: f64,
         });
     }
     // Villager gossip: hitting a villager is queued as
-    // minor-negative hurt gossip (Horizon `pending_hurt_by`);
+    // minor-negative hurt gossip (Velors `pending_hurt_by`);
     // the social/loot reputation drain applies it (see
     // `VillagerState::pending_hurt_by`), so prices move at the
     // next drain, not mid-tick. Killing is major negative for
@@ -6160,9 +6160,9 @@ pub fn mob_fall_damage(short: &str, fall_distance: f64,
                 | "ladder" | "vine" | "cave_vines"
                 | "twisting_vines" | "weeping_vines");
     // Goat safe fall +10; landing arithmetic is owned by
-    // horizon_world::living_fall::bedrock_fall_damage.
+    // velors_world::living_fall::bedrock_fall_damage.
     let safe_bonus = if short == "goat" { 10.0 } else { 0.0 };
-    horizon_world::living_fall::bedrock_fall_damage(
+    velors_world::living_fall::bedrock_fall_damage(
         fall_distance, landing, safe_bonus, immune, reset) as f64
 }
 
@@ -6291,15 +6291,15 @@ pub fn explode(entities: &mut [Mob], players: &[PlayerView],
         return events;
     }
     let radius = power * 2.0;
-    // Horizon collider memo (`Game::collider_memo`/`AirMemo`): from the
+    // Velors collider memo (`Game::collider_memo`/`AirMemo`): from the
     // third victim asked about this centre, the solid cells within
-    // reach 12 are summed once (`horizon_core::geometry::SummedVolume`);
+    // reach 12 are summed once (`velors_core::geometry::SummedVolume`);
     // a ray whose cell hull holds none is clear in eight lookups
     // instead of the per-step scan below. A hull holding a solid (or
     // reaching past the table) falls back to that exact scan, so the
     // exposure fraction is unchanged.
     let mut memo_asked = 0u32;
-    let mut memo: Option<([i32; 3], horizon_core::geometry::SummedVolume)> = None;
+    let mut memo: Option<([i32; 3], velors_core::geometry::SummedVolume)> = None;
     // Exposure: fraction of sample rays centre->victim bbox that
     // reach it without crossing a solid, blast-stopping block.
     let mut exposure = |target: DVec3, half_w: f64, height: f64| -> f64 {
@@ -6311,7 +6311,7 @@ pub fn explode(entities: &mut [Mob], players: &[PlayerView],
             let lo: [i32; 3] =
                 std::array::from_fn(|k| pos[k].floor() as i32 - REACH);
             let n = [(2 * REACH + 1) as usize; 3];
-            let mut table = horizon_core::geometry::SummedVolume::default();
+            let mut table = velors_core::geometry::SummedVolume::default();
             table.build(n, |x, y, z| {
                 world.is_solid(lo[0] + x as i32, lo[1] + y as i32,
                                lo[2] + z as i32, dimension)
@@ -6523,9 +6523,9 @@ pub fn explode(entities: &mut [Mob], players: &[PlayerView],
                 // never an item drop.
                 // Same RNG draw as the deleted local
                 // randint(10, 29): next_u64 % 20, now mapped by
-                // Horizon's chain_fuse_from_roll.
-                let fuse = i64::from(horizon_gameplay::tnt::PrimedTnt::chain_fuse_from_roll(
-                    rng.randint(0, horizon_gameplay::tnt::PrimedTnt::DEFAULT_FUSE / 4 - 1) as u32));
+                // Velors's chain_fuse_from_roll.
+                let fuse = i64::from(velors_gameplay::tnt::PrimedTnt::chain_fuse_from_roll(
+                    rng.randint(0, velors_gameplay::tnt::PrimedTnt::DEFAULT_FUSE / 4 - 1) as u32));
                 let angle = rng.uniform(0.0, std::f64::consts::TAU);
                 let at = [bx as f64 + 0.5, by as f64,
                           bz as f64 + 0.5];
@@ -6541,7 +6541,7 @@ pub fn explode(entities: &mut [Mob], players: &[PlayerView],
                     size: Some(fuse as i32), persistent: true,
                     natural: false,
                     velocity: {
-                        let hop = horizon_gameplay::tnt::PrimedTnt::prime_velocity(angle);
+                        let hop = velors_gameplay::tnt::PrimedTnt::prime_velocity(angle);
                         [hop.x, hop.y, hop.z]
                     },
                     color: None,
@@ -6570,11 +6570,11 @@ pub fn player_attack_mob(e: &mut Mob, player: &PlayerView,
     -> (bool, Vec<EntityEvent>)
 {
     if e.dead || e.dimension != player.dimension
-        // Horizon AttackRange gate (single owner in horizon-items):
+        // Velors AttackRange gate (single owner in velors-items):
         // the held stack's component when present, else the
         // historical Bedrock fallback tolerance. The former local
         // flat 7.0 duplicate is deleted.
-        || !horizon_items::properties::attack_range::allows_attack(
+        || !velors_items::properties::attack_range::allows_attack(
             player.held_attack_range,
             dist(player.position, e.position),
             player.gamemode == 1)
@@ -6738,7 +6738,7 @@ pub fn apply_mob_effect_with_amplifier(
                 let _ = damage_mob(e, amount, None, "magic",
                                    None, ctx, None);
             } else if !e.dead {
-                horizon_world::attribute_health::bedrock_living_heal(
+                velors_world::attribute_health::bedrock_living_heal(
                     &mut e.health, &mut e.absorption,
                     e.max_health, e.dead, amount);
             }
@@ -6746,7 +6746,7 @@ pub fn apply_mob_effect_with_amplifier(
         "instant_damage" | "harming" => {
             if undead {
                 if !e.dead {
-                    horizon_world::attribute_health::
+                    velors_world::attribute_health::
                         bedrock_living_heal(
                             &mut e.health, &mut e.absorption,
                             e.max_health, e.dead,
@@ -6852,7 +6852,7 @@ pub fn interact_mob(e: &mut Mob, player: &PlayerView, ctx: &TickContext)
             .unwrap_or(false);
         if is_food && e.health < e.max_health {
             // Feeding a hurt tamed mob heals it (wolf meat).
-            horizon_world::attribute_health::bedrock_living_heal(
+            velors_world::attribute_health::bedrock_living_heal(
                 &mut e.health, &mut e.absorption,
                 e.max_health, e.dead, 4.0);
             events.push(EntityEvent::ConsumeHeld {
@@ -7237,7 +7237,7 @@ pub fn interact_mob(e: &mut Mob, player: &PlayerView, ctx: &TickContext)
     // Brown mooshroom + small flower: store it for the next
     // bowl (vanilla: one flower, a second is refused
     // unconsumed; red mooshrooms/babies take none). The
-    // flower set is Horizon's alone via
+    // flower set is Velors's alone via
     // `mob_passive::mooshroom_stew_flower` ->
     // `flowers::canonical_stew_flower`; no local list.
     if e.short == "mooshroom" && e.variant == 1 && !e.baby
@@ -7261,7 +7261,7 @@ pub fn interact_mob(e: &mut Mob, player: &PlayerView, ctx: &TickContext)
     }
     // Mooshroom + bowl -> mushroom stew; a brown mooshroom
     // holding a fed flower gives suspicious stew instead:
-    // Bedrock aux from Horizon's `flowers::stew_flower_aux`
+    // Bedrock aux from Velors's `flowers::stew_flower_aux`
     // rides the marker (`#<aux>:<flower>`) so the server
     // sets the stack meta and registers the flower carrier
     // (aux 0 = poppy needs it). Taking it clears the store;
@@ -7276,7 +7276,7 @@ pub fn interact_mob(e: &mut Mob, player: &PlayerView, ctx: &TickContext)
             None
         };
         let text = match flower.as_deref().and_then(|f| {
-            horizon_items::flowers::stew_flower_aux(f)
+            velors_items::flowers::stew_flower_aux(f)
                 .map(|aux| (aux, f))
         }) {
             Some((aux, flower)) => format!(
@@ -7414,7 +7414,7 @@ pub fn interact_mob(e: &mut Mob, player: &PlayerView, ctx: &TickContext)
         // (as TNT priming): fire charge is consumed, flint
         // and steel takes durability.
         if held.is_some_and(
-            horizon_items::item_abilities::firestarter_consumed) {
+            velors_items::item_abilities::firestarter_consumed) {
             events.push(EntityEvent::ConsumeHeld {
                 player_id: player.runtime_id });
         } else {
@@ -7428,10 +7428,10 @@ pub fn interact_mob(e: &mut Mob, player: &PlayerView, ctx: &TickContext)
     // admiring/seen/disabled, currency only) and starts
     // admiring on a one-mob bridge level; the old off-hand
     // stack drops whole via apply_back events. Bedrock admire
-    // is 160t, not Horizon/Java 119t, so the deadline is
+    // is 160t, not Velors/Java 119t, so the deadline is
     // extended after sync-out (as the pickup pass does) and a
     // stale hit_stop is cleared. Not cfg-gated: the local
-    // hand gate was deleted, so BH_NO_HORIZON_GAMEPLAY=1 no
+    // hand gate was deleted, so BH_NO_VELORS_GAMEPLAY=1 no
     // longer changes hand-over (like mob looting); ground
     // pickup shares the state via the bridge.
     if e.short == "piglin" {
@@ -7441,15 +7441,15 @@ pub fn interact_mob(e: &mut Mob, player: &PlayerView, ctx: &TickContext)
                     .is_ok_and(|id| id != 0)
                 {
                     let mut level =
-                        horizon_level::BedrockHorizonLevel::new(
+                        velors_level::VelorsLevel::new(
                             std::slice::from_ref(&*e), &[],
                             std::slice::from_ref(player), ctx,
                             e.dimension,
                             std::collections::HashMap::new());
                     let stack =
-                        horizon_client_lib::items::ItemStack::new(
+                        velors_client_lib::items::ItemStack::new(
                             held_item, 1);
-                    use horizon_gameplay::piglin_level::PiglinLevel as _;
+                    use velors_gameplay::piglin_level::PiglinLevel as _;
                     if level.give_piglin(0, &stack)
                     {
                         events.extend(level.apply_back(
@@ -7523,7 +7523,7 @@ pub fn interact_mob(e: &mut Mob, player: &PlayerView, ctx: &TickContext)
     if e.short == "iron_golem" && held == Some("minecraft:iron_ingot")
         && e.health < e.max_health
     {
-        horizon_world::attribute_health::bedrock_living_heal(
+        velors_world::attribute_health::bedrock_living_heal(
             &mut e.health, &mut e.absorption,
             e.max_health, e.dead, 25.0);
         events.push(EntityEvent::ConsumeHeld {
@@ -7579,22 +7579,22 @@ pub fn interact_mob(e: &mut Mob, player: &PlayerView, ctx: &TickContext)
         }
         return (true, events);
     }
-    // Panda (`Panda.mobInteract`): direct Horizon
+    // Panda (`Panda.mobInteract`): direct Velors
     // `pandas::interact_panda` on a one-mob bridge level is the
     // sole owner for bamboo (baby age-up / love / sit-and-eat,
     // scared pass, on-back get-up); the generic food arm below
     // no longer answers pandas. Non-bamboo clicks that the
-    // Horizon body passes fall through (name tag etc. above).
+    // Velors body passes fall through (name tag etc. above).
     if e.short == "panda" {
         if u32::try_from(e.runtime_id).is_ok_and(|id| id != 0) {
             let mut level =
-                horizon_level::BedrockHorizonLevel::new(
+                velors_level::VelorsLevel::new(
                     std::slice::from_ref(&*e), &[],
                     std::slice::from_ref(player), ctx,
                     e.dimension,
                     std::collections::HashMap::new());
             level.set_panda_actor(player.gamemode == 1);
-            let taken = horizon_gameplay::pandas::interact_panda(
+            let taken = velors_gameplay::pandas::interact_panda(
                 &mut level, 0, held.unwrap_or(""));
             if taken {
                 let consumed = level.panda_consumed();
@@ -7786,7 +7786,7 @@ fn move_toward(e: &mut Mob, world: &dyn BlockAccess, mut goal: DVec3,
             e.sink_partial = None;
         }
     }
-    // Brain walk-target memory (Horizon core WalkTarget):
+    // Brain walk-target memory (Velors core WalkTarget):
     // every steering decision is recorded there.
     e.brain.core.set_walk_target(crate::mob_ai::WalkTarget::new(
         crate::mob_ai::Vec3::from_array(goal).block_pos(),
@@ -7866,7 +7866,7 @@ fn move_toward(e: &mut Mob, world: &dyn BlockAccess, mut goal: DVec3,
         }
         clear
     };
-    // Horizon brain sink (Phase A repath + Phase B give-up).
+    // Velors brain sink (Phase A repath + Phase B give-up).
     // `nav_done` is caller-resolved — false while LOS direct
     // steering substitutes for a path, else the sink would
     // read "path finished" and erase the walk target every
@@ -7895,7 +7895,7 @@ fn move_toward(e: &mut Mob, world: &dyn BlockAccess, mut goal: DVec3,
     }
     if !has_los {
         // Cached path still leads to (near) this goal and the
-        // Horizon navigation core has waypoints left: keep
+        // Velors navigation core has waypoints left: keep
         // following it, push the repath out, and leave the A*
         // budget for mobs that truly need it. A sink repath
         // signal forces the cached branch off and pulls the
@@ -7950,7 +7950,7 @@ fn move_toward(e: &mut Mob, world: &dyn BlockAccess, mut goal: DVec3,
                 e.path_index = index;
             }
             if e.nav.is_stuck() {
-                // Navigation stuck (Horizon nav core: barely
+                // Navigation stuck (Velors nav core: barely
                 // moved over its 100-tick window) on a path
                 // that was attempted for this goal, goal
                 // still unreached: that IS the give-up, not
@@ -8021,7 +8021,7 @@ fn wander(e: &mut Mob, world: &dyn BlockAccess, speed_mult: f64,
             return Desired::stop();
         }
         // Pick a destination the mob can actually stand on via
-        // the Horizon stroll core (`mob_ai::random_pos`,
+        // the Velors stroll core (`mob_ai::random_pos`,
         // DefaultRandomPos): candidates 4..12 blocks out whose
         // column is standable (lava/deep water/cliff rejected —
         // dumb suicidal wandering was a Phase D bug).
@@ -8131,7 +8131,7 @@ fn swim_wander(e: &mut Mob, world: &dyn BlockAccess, ctx: &TickContext,
     }
 }
 
-/// Horizontal knockback vector from `from` toward `to`.
+/// Velorstal knockback vector from `from` toward `to`.
 fn knockback_toward(from: DVec3, to: DVec3, strength: f64)
     -> Option<(f64, f64)>
 {
@@ -8189,7 +8189,7 @@ fn away_from(pos: DVec3, threat: DVec3) -> DVec3 {
 fn safe_away(e: &Mob, world: &dyn BlockAccess, threat: DVec3)
     -> DVec3
 {
-    // Horizon flee-position core (`mob_ai::random_pos_away`,
+    // Velors flee-position core (`mob_ai::random_pos_away`,
     // DefaultRandomPos.getPosAway): standable candidates biased
     // away from the threat, at least 2 blocks further from it
     // than the mob already is.
@@ -8656,7 +8656,7 @@ fn villager_poi_scan(e: &mut Mob, world: &dyn BlockAccess,
     // planner re-checks the true 48 sphere in 3D). Only the
     // cells the planner can claim — bed, bell, job site —
     // are collected (cheap name pre-filter; the planner's
-    // Horizon classification stays authoritative on them,
+    // Velors classification stays authoritative on them,
     // and `poi_for_block` per scanned cell would allocate).
     let radius = crate::villager::POI_SEARCH_RADIUS;
     let mut owned: Vec<([i32; 3], String)> = Vec::new();
@@ -8800,7 +8800,7 @@ fn farmer_tick(e: &mut Mob, world: &dyn BlockAccess,
             if action == "harvest_wheat" {
                 // Wheat is carried, not eaten: bread (4 food) is
                 // baked from 3 wheat at the composter by the
-                // Horizon social pass / fallback stays unconverted.
+                // Velors social pass / fallback stays unconverted.
                 state.wheat += 1;
             } else {
                 state.food_level += 4;
@@ -9440,11 +9440,11 @@ fn passive_facade_tick(
     input.threat_dist = threat_dist;
     input.at_flower = at_flower;
     input.hive_pos = e.passive.species.bee.hive;
-    // Horizon `level_name` is the authority for the namespaced
-    // level names (Bedrock dimension id -> Horizon level name).
+    // Velors `level_name` is the authority for the namespaced
+    // level names (Bedrock dimension id -> Velors level name).
     input.dimension_name =
-        horizon_core::level_name::LevelName::from_bedrock_id(e.dimension)
-            .unwrap_or(horizon_core::level_name::LevelName::OVERWORLD)
+        velors_core::level_name::LevelName::from_bedrock_id(e.dimension)
+            .unwrap_or(velors_core::level_name::LevelName::OVERWORLD)
             .as_str();
     input.target_species = target_species;
     input.target_pos = target_pos;
@@ -9936,7 +9936,7 @@ fn apply_passive_events(
             PE::Heal { amount } => {
                 if *amount > 0.0 && e.health > 0.0 {
                     let before = e.health;
-                    horizon_world::attribute_health::
+                    velors_world::attribute_health::
                         bedrock_living_heal(
                             &mut e.health, &mut e.absorption,
                             e.max_health, e.dead,
@@ -10247,13 +10247,13 @@ fn mob_specials(e: &mut Mob, world: &dyn BlockAccess,
         }
         // sniffer dig: facade-owned (BH wave2).
         // panda sneeze roll: facade; after-sneeze startle
-        // + ground food: direct Horizon pandas::* (loot pass
+        // + ground food: direct Velors pandas::* (loot pass
         // + tick_mobs_impl post-phase).
         // bat rest/flight: facade-owned (BH wave2).
         // fox eat/sleep/flee/hunt: facade-owned (BH wave2).
         "allay" => {
             // Regen facade-owned; fetch/deliver/stay-close
-            // direct Horizon `allays::tick_allays` in the loot
+            // direct Velors `allays::tick_allays` in the loot
             // pass. Dancing scan stays (world query).
             // Dancing near a jukebox (duplication gate input;
             // whether the jukebox is playing has no Bedrock
@@ -10388,7 +10388,7 @@ fn mob_specials(e: &mut Mob, world: &dyn BlockAccess,
                                 i64::from(ticks), ctx);
                         }
                         if heal > 0.0 {
-                            horizon_world::attribute_health::bedrock_living_heal(
+                            velors_world::attribute_health::bedrock_living_heal(
                                 &mut e.health, &mut e.absorption,
                                 e.max_health, e.dead, heal);
                         }
@@ -10630,7 +10630,7 @@ fn sensed_kind(short: &str) -> &'static str {
     }
 }
 
-/// Nearest-hostile sensor memory (Horizon brain core) resolved
+/// Nearest-hostile sensor memory (Velors brain core) resolved
 /// to (target, live position).
 fn sensed_hostile(e: &Mob, players: &[PlayerView],
                   snapshots: &[MobSnapshot])
@@ -10643,7 +10643,7 @@ fn sensed_hostile(e: &Mob, players: &[PlayerView],
         .map(|t| (target, t.position))
 }
 
-/// Nearest-visible-player sensor memory (Horizon brain core)
+/// Nearest-visible-player sensor memory (Velors brain core)
 /// resolved to (target, live position).
 fn sensed_player(e: &Mob, players: &[PlayerView],
                  snapshots: &[MobSnapshot])
@@ -10657,7 +10657,7 @@ fn sensed_player(e: &Mob, players: &[PlayerView],
 }
 
 /// Goal AI entry: run the priority chain, then arbitrate the
-/// chosen goal through the Horizon-style [`GoalSelector`] flag
+/// chosen goal through the Velors-style [`GoalSelector`] flag
 /// locks. A non-interruptable running goal (creeper swell) holds
 /// MOVE/LOOK against a lower-priority candidate, so e.g. a
 /// primed creeper does not wander off mid-fuse; higher-priority
@@ -10683,7 +10683,7 @@ fn mob_ai(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
     if desired.vy.is_none() {
         desired.vy = e.passive_velocity_y;
     }
-    // Evoker movement lock (Horizon UseSpell holds MOVE
+    // Evoker movement lock (Velors UseSpell holds MOVE
     // while casting): the chain above still ran its
     // sensors / target memory / spell start, but its
     // movement verdict — chase the target, wander off
@@ -10789,7 +10789,7 @@ fn mob_ai(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
     let mut goal_rng = crate::mob_ai::Rng::new(e.rng.next_u64());
     e.selector.tick(&cands, ctx.tick, e.position, e.on_ground,
                     in_water(e, world), &mut goal_rng);
-    // Brain look/attack target memories (Horizon core typed
+    // Brain look/attack target memories (Velors core typed
     // memories) mirror the live state through the mob_ai
     // mirror fns: TTLs are single-sourced there
     // (BEDROCK_LOOK/ATTACK_TARGET_TTL_TICKS = 20/40, the
@@ -11053,7 +11053,7 @@ fn silverfish_wake_tick(e: &mut Mob, world: &dyn BlockAccess,
 }
 
 /// Silverfish merge-with-stone, the SINGLE burrow driver
-/// (Horizon `SilverfishMergeWithStone`, goal priority 5):
+/// (Velors `SilverfishMergeWithStone`, goal priority 5):
 /// targetless + stroll not running + navigation done +
 /// mobGriefing, then a 1-in-5 roll (`nextInt(reduced(10))`,
 /// alternate ticks for the selector half rate) picks a
@@ -11080,7 +11080,7 @@ fn silverfish_merge_tick(e: &mut Mob, world: &dyn BlockAccess,
         return false;
     }
     // Direction.getRandom order: down, up, north, south,
-    // west, east (Horizon merge goal).
+    // west, east (Velors merge goal).
     const DIRECTIONS: [[i32; 3]; 6] = [
         [0, -1, 0], [0, 1, 0], [0, 0, -1],
         [0, 0, 1], [-1, 0, 0], [1, 0, 0],
@@ -11109,7 +11109,7 @@ fn silverfish_merge_tick(e: &mut Mob, world: &dyn BlockAccess,
 }
 
 /// True while an evoker's pending spell is in its
-/// casting pose (warmup + pose tail, Horizon UseSpell
+/// casting pose (warmup + pose tail, Velors UseSpell
 /// `casting()`). The single casting-state read: the
 /// movement lock in `mob_ai`, the wololo gate and the
 /// targeted-spell gate all read it here, so they can
@@ -11126,7 +11126,7 @@ fn evoker_casting(e: &Mob) -> bool {
 /// which creates the pending spell later in the tick):
 /// per-spell cooldowns count down, and a pending spell
 /// fires its effect at warmup expiry computed from
-/// LIVE positions (`EvokerPendingSpell`, Horizon
+/// LIVE positions (`EvokerPendingSpell`, Velors
 /// UseSpell) — a targeted spell whose target died (or
 /// left the dimension) during the warmup aborts with
 /// no effect, while its pose/casting gate still runs
@@ -11187,7 +11187,7 @@ fn tick_evoker_spell_state(e: &mut Mob, players: &[PlayerView],
         match effect {
             crate::mob_hostile::EvokerSpellEffect::Vexes(
                 spawns) => {
-                // Horizon summon_vexes: each vex at the
+                // Velors summon_vexes: each vex at the
                 // evoker's block + its rolled offset
                 // (-2..=2, +1y), not stacked on the evoker.
                 for spawn in spawns {
@@ -11257,7 +11257,7 @@ fn tick_evoker_spell_state(e: &mut Mob, players: &[PlayerView],
             }
             // Wololo expiry: recolour the sheep stored
             // at cast start red, no blue/alive recheck
-            // (Horizon Wololo handler). The evoker tick
+            // (Velors Wololo handler). The evoker tick
             // only holds snapshots, so the stamp rides
             // `MobRecolor` into `apply_cross_mob_events`
             // (both colour mirrors + metadata dirty);
@@ -11281,7 +11281,7 @@ fn tick_evoker_spell_state(e: &mut Mob, players: &[PlayerView],
     }
 }
 
-/// Targetless evoker wololo cast-start (Horizon
+/// Targetless evoker wololo cast-start (Velors
 /// `EvokerWololoSpellGoal`, goal priority 6 below
 /// vexes 4 / fangs 5): the ONLY wololo driver, called
 /// from `mob_ai_inner` right after
@@ -11298,7 +11298,7 @@ fn tick_evoker_spell_state(e: &mut Mob, players: &[PlayerView],
 /// anything the core would not. `has_target` reads
 /// the target carried into this tick: a target
 /// acquired later in the same tick does not cancel a
-/// wololo already started (Horizon `can_continue`
+/// wololo already started (Velors `can_continue`
 /// for wololo checks only the stored sheep), and the
 /// casting gate then holds the targeted spells until
 /// the pose runs out.
@@ -11384,7 +11384,7 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
         }
         e.hostile.set_charged(e.charged);
     }
-    // Wither spawn charge (Horizon wither spawn model via
+    // Wither spawn charge (Velors wither spawn model via
     // the per-mob HostileMachine): the SINGLE driver while
     // charging — health fills 1/3 -> full, damage_mob
     // refuses hits, and no sensor/target/skull/movement
@@ -11511,16 +11511,16 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
     // the emerged silverfish are this tick's events, and
     // movement/combat below still own the mob itself.
     silverfish_wake_tick(e, world, ctx, &mut events);
-    // --- brain sensors (Horizon brain.rs / villager hostile
+    // --- brain sensors (Velors brain.rs / villager hostile
     // sensor): forget outdated memories, then sense. Staggered
     // by runtime id so a village does not scan on the same tick.
     e.brain.tick(now, i64::from(ctx.time_of_day), &e.short);
-    // BH114 brain sensors: candidate snapshots feed the Horizon
+    // BH114 brain sensors: candidate snapshots feed the Velors
     // sensor cores (`sense_nearest_living` /
     // `sense_villager_hostiles` / `nearest_attackable`), which
     // write the typed memories in `brain.core` that the flee /
     // golem / look-at reads below consume. Cadence is the
-    // Horizon `SensorClock` (10-tick stagger per mob).
+    // Velors `SensorClock` (10-tick stagger per mob).
     // Spectator/creative players are never fed to the sensors,
     // so they cannot become a look/attack memory (preserves
     // spectator-no-damage). `visible` is a real line-of-sight
@@ -11658,7 +11658,7 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
         .is_some_and(|iv| now % iv == phase % iv)
         && e.health < e.max_health
     {
-        horizon_world::attribute_health::bedrock_living_heal(
+        velors_world::attribute_health::bedrock_living_heal(
             &mut e.health, &mut e.absorption,
             e.max_health, e.dead, 1.0);
         events.push(EntityEvent::MobMetadataDirty {
@@ -11866,12 +11866,12 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
     // Admire finish (barter / keep / baby equip): the single
     // state owner is `PiglinState.offhand` + `admire_until`.
     // This runs the direct copied
-    // `horizon_gameplay::piglins::finish_admiring` on a
-    // one-mob `BedrockHorizonLevel` (players supplied, so the
+    // `velors_gameplay::piglins::finish_admiring` on a
+    // one-mob `VelorsLevel` (players supplied, so the
     // throw aims at the nearest qualifying player; barter
     // loot rolls then, from the Bedrock table). Not cfg-gated:
     // the mob_hostile finish/throw fallback cores were
-    // deleted, so BH_NO_HORIZON_GAMEPLAY=1 no longer changes
+    // deleted, so BH_NO_VELORS_GAMEPLAY=1 no longer changes
     // admire finish. A hit mid-admire sets hit_stop in
     // damage_mob and ends the admire early.
     if e.short == "piglin" && e.admire_until != 0
@@ -11879,10 +11879,10 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
     {
         e.admire_until = 0;
         {
-            let mut level = horizon_level::BedrockHorizonLevel::new(
+            let mut level = velors_level::VelorsLevel::new(
                 std::slice::from_ref(&*e), &[], players, ctx,
                 e.dimension, std::collections::HashMap::new());
-            use horizon_gameplay::piglin_level::PiglinLevel as _;
+            use velors_gameplay::piglin_level::PiglinLevel as _;
             level.finish_admiring(
                 u32::try_from(e.runtime_id).unwrap_or(0));
             let ev = level.apply_back(
@@ -12043,7 +12043,7 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
             }
         }
     }
-    // Piglin GoToWantedItem: the Horizon loot pass records the
+    // Piglin GoToWantedItem: the Velors loot pass records the
     // nearest wanted ground item in brain memory; walk to it
     // when not fighting/admiring (pickup itself is the loot
     // pass's direct `piglin_pickups`).
@@ -12059,7 +12059,7 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
             }
         }
     }
-    // FoxSearchForItemsGoal: the Horizon loot pass records
+    // FoxSearchForItemsGoal: the Velors loot pass records
     // the first allowed ground item within 8 blocks in
     // brain memory; walk to it at the goal speed 1.2 while
     // the mouth is empty and not fighting/sitting (pickup
@@ -12076,7 +12076,7 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
             }
         }
     }
-    // PandaSitGoal seek: the Horizon loot pass records the
+    // PandaSitGoal seek: the Velors loot pass records the
     // food-at (8-box) target in brain memory; walk to it at
     // the facade's speed 1.0 while mouth empty, not sitting
     // and not in love (pickup itself is the loot pass direct
@@ -12198,7 +12198,7 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
     if e.short == "axolotl" && e.brain.has("play_dead", now) {
         e.goal = Goal::Idle;
         if now % 20 == 0 && e.health < e.max_health {
-            horizon_world::attribute_health::bedrock_living_heal(
+            velors_world::attribute_health::bedrock_living_heal(
                 &mut e.health, &mut e.absorption,
                 e.max_health, e.dead, 1.0);
             events.push(EntityEvent::MobMetadataDirty {
@@ -12247,7 +12247,7 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
     // AvoidEntityGoal (vanilla priority 3, below Float and
     // creeper Swell 2, above bow/melee/tempt/combat):
     // creepers and phantoms flee cats/ocelots, the skeleton
-    // family (wither skeleton included — Horizon
+    // family (wither skeleton included — Velors
     // AbstractSkeleton goal) flees wolves. The
     // nearest-threat distance is
     // supplied as `cat_dist` / `wolf_dist` to the mob_hostile
@@ -12358,7 +12358,7 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
         }
     }
     // Fox flee (players/wolves): facade-owned (BH wave2).
-    // Villager schedule (Horizon activity_at + POI brains):
+    // Villager schedule (Velors activity_at + POI brains):
     // trade partner holds it still; Rest -> claimed bed and
     // sleep, Work -> job site (farmer farms), Meet -> bell,
     // Idle/Play wander. POI claims are exclusive via snapshot
@@ -12401,7 +12401,7 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
             e.head_yaw = e.yaw;
             return Desired::stop();
         }
-        // GoToWantedItem: the Horizon loot pass senses the
+        // GoToWantedItem: the Velors loot pass senses the
         // nearest wanted ground item (`villager_item_sense`,
         // 20-tick cadence) into brain memory via apply_back;
         // walk to it (pickup itself is the loot pass direct
@@ -12581,7 +12581,7 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
                 return Desired::stop();
             }
             // At a Work/Meet anchor a villager strolls around
-            // its POI (Horizon stroll interval model) instead
+            // its POI (Velors stroll interval model) instead
             // of standing statue-still all day: pick a
             // standable spot within ~4 blocks of the anchor,
             // walk there slowly, pause, repeat. Rest without a
@@ -12703,7 +12703,7 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
             }
         }
     }
-    // Allay fetch/deliver/stay-close: the Horizon loot pass
+    // Allay fetch/deliver/stay-close: the Velors loot pass
     // records the walk target (wanted item, deposit, or liked
     // player) in brain memory via apply_back; fly to it at the
     // facade's speed 1.0 (pickup/throw itself is the loot pass
@@ -13131,7 +13131,7 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
             _ => {}
         }
     }
-    // Target memory (Horizon `mob_ai::TargetState`): track
+    // Target memory (Velors `mob_ai::TargetState`): track
     // visibility, chase last-known position, forget after the
     // unseen window (60t, 180t when hurt by that target) or
     // beyond follow range; creative/spectator targets are
@@ -13408,7 +13408,7 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
                 // per-spell cooldowns (a vex cast no
                 // longer blocks fangs for 340t), casting
                 // gate from the pending spell, vex count
-                // at Horizon's 16-block radius (was 32).
+                // at Velors's 16-block radius (was 32).
                 // This branch only STARTS a spell: prepare
                 // sound now, pending spell stored, effect
                 // realised at warmup expiry by
@@ -13585,7 +13585,7 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
                 // pillager (crossbow), snow golem (snowball),
                 // llama (spit), breeze (wind charge), wither
                 // (skull). Vanilla RangedBowAttackGoal model
-                // (Horizon goals structure, Bedrock values):
+                // (Velors goals structure, Bedrock values):
                 // draw/charge first with the using-item pose,
                 // continuous eye-to-chest sight required, then
                 // shoot; strafe inside the band, approach
@@ -13757,7 +13757,7 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
                 };
                 if let Some(decision) = &wither_decision {
                     if decision.regen_due {
-                        horizon_world::attribute_health::bedrock_living_heal(
+                        velors_world::attribute_health::bedrock_living_heal(
                             &mut e.health, &mut e.absorption,
                             e.max_health, e.dead, 1.0);
                     }
@@ -13914,7 +13914,7 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
                         // Real Bedrock skull kinds, not a
                         // generic fireball: the core's
                         // dangerous verdict (0.1% blue
-                        // skull, Horizon mobs/wither.rs)
+                        // skull, Velors mobs/wither.rs)
                         // selects the dangerous kind.
                         "wither" => (
                             if wither_decision
@@ -14113,7 +14113,7 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
             }
             if behavior == Behavior::Witch {
                 // mob_hostile witch_full_decision is the single
-                // witch driver (Horizon RangedAttack /
+                // witch driver (Velors RangedAttack /
                 // witch_attack / aiStep drink), replacing the
                 // inline witch_tick_decision branch. Real
                 // inputs: LOS eye->chest (point-blank counts
@@ -14265,7 +14265,7 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
                     events.push(EntityEvent::MobMetadataDirty {
                         id: e.runtime_id });
                     if decision.drop_target {
-                        // Raider-heal throw: Horizon clears
+                        // Raider-heal throw: Velors clears
                         // the target after healing a raider.
                         e.target = None;
                         e.angry = false;
@@ -14600,7 +14600,7 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
             // single driver (gate delegated to
             // zombie_family_tick_decision inside it). The
             // hand-assigned 60 is deleted: the decision's
-            // next_shoot_cooldown (Horizon interval 40 on
+            // next_shoot_cooldown (Velors interval 40 on
             // a throw, input echoed otherwise) is stored
             // back unconditionally, and the projectile is
             // spawned from the spec (start/aim/speed/
@@ -14661,7 +14661,7 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
                             .into(),
                         position: spec.start.components(),
                         velocity,
-                        damage: horizon_gameplay::trident::BedrockTrident::THROW_DAMAGE,
+                        damage: velors_gameplay::trident::BedrockTrident::THROW_DAMAGE,
                         thrower: Some(TargetRef::Mob(
                             e.runtime_id)),
                         dimension: e.dimension,
@@ -15002,13 +15002,13 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
                         // too, or its clock never re-arms.
                         // Dive passed below the target without
                         // contact: pass complete, climb. (The
-                        // old horizontal-only cutoff aborted
+                        // old velorstal-only cutoff aborted
                         // every swoop ~2 blocks short while
                         // still >2 above the player -- outside
                         // melee reach -- so phantoms climbed to
                         // the anchor and never landed a hit.
                         // Vanilla sweep ends on contact /
-                        // collision, not on horizontal range.)
+                        // collision, not on velorstal range.)
                         e.burst = 0;
                         e.hostile.stop();
                     }
@@ -15154,7 +15154,7 @@ fn mob_physics(e: &mut Mob, desired: Desired, world: &dyn BlockAccess,
     // Bedrock-owned: species movement decisions below
     // (breeze leap, hop cadence, float swim-up, climb,
     // door-break, local look selector, stuck give-up) are
-    // Helix goals now and must not run in parallel; only
+    // Bedrock goals now and must not run in parallel; only
     // physics integration (gravity/drag/collision/step,
     // separation, fall) stays.
     let local_ai = e.ai_owner != AiOwner::Bedrock;
@@ -15198,7 +15198,7 @@ fn mob_physics(e: &mut Mob, desired: Desired, world: &dyn BlockAccess,
     vx += (want_vx - vx) * blend;
     vz += (want_vz - vz) * blend;
     // Breeze leap: compress-and-jump movement (vanilla: up to
-    // ~15 blocks horizontal / 5 vertical, 10-tick pause
+    // ~15 blocks velorstal / 5 vertical, 10-tick pause
     // between leaps, 2 ticks right after being hurt; in lava
     // only a 1-block hop). It does not walk between leaps.
     if local_ai && e.short == "breeze" {
@@ -15217,7 +15217,7 @@ fn mob_physics(e: &mut Mob, desired: Desired, world: &dyn BlockAccess,
                 position: start, volume: 1.0, pitch: 1.0,
                 dimension: e.dimension,
             });
-        } else if decision.damp_horizontal {
+        } else if decision.damp_velorstal {
             vx *= 0.4;
             vz *= 0.4;
         }
@@ -15271,7 +15271,7 @@ fn mob_physics(e: &mut Mob, desired: Desired, world: &dyn BlockAccess,
         vz *= 1.05;
     } else if water && !local_ai {
         // Bedrock: buoyancy drag only; swimming up is the
-        // Helix float goal's jump intent, not a local goal.
+        // Bedrock float goal's jump intent, not a local goal.
         vy = (vy * 0.8).max(-0.05);
         if let Some(want_vy) = desired.vy {
             vy = vy.max(want_vy);
@@ -15317,13 +15317,13 @@ fn mob_physics(e: &mut Mob, desired: Desired, world: &dyn BlockAccess,
     e.on_ground = mv.hit_down || (vy <= 0.0 && aabb_collides(
         world, e.dimension, pos[0], pos[1] - 0.05, pos[2], height, width,
         passable_doors));
-    // Fall accumulation is owned by Horizon `fall_damage`
+    // Fall accumulation is owned by Velors `fall_damage`
     // (bedrock_fall_distance_after_move): the actual moved dy every
     // tick, landing tick included, with water/flight as reset
     // contact. The local `-vy` accumulation is deleted -- it missed
     // the landing tick and counted velocity collision truncated.
     // Pre-move stored distance + this tick's dy for the landing
-    // wrap below: Horizon reads the stored distance for its
+    // wrap below: Velors reads the stored distance for its
     // changed-block/particle gate before the base check
     // accumulates dy for fall_on, so the wrap must not be fed
     // the already-accumulated total. Reset contact zeroes both,
@@ -15334,7 +15334,7 @@ fn mob_physics(e: &mut Mob, desired: Desired, world: &dyn BlockAccess,
         (e.fall_distance, pos[1] - start[1])
     };
     e.fall_distance =
-        horizon_world::fall_damage::bedrock_fall_distance_after_move(
+        velors_world::fall_damage::bedrock_fall_distance_after_move(
             e.fall_distance, pos[1] - start[1], water || flies);
     if e.on_ground && !was_ground {
         // Vanilla ceil(dist-3) with landing-block reductions
@@ -15346,7 +15346,7 @@ fn mob_physics(e: &mut Mob, desired: Desired, world: &dyn BlockAccess,
         let feet_block = world.block_name(
             pos[0].floor() as i32, pos[1].floor() as i32,
             pos[2].floor() as i32, e.dimension).into_owned();
-        // Horizon LivingEntity landing wrap (living_landing):
+        // Velors LivingEntity landing wrap (living_landing):
         // changed-block + landing-particle burst run before the
         // fall_on damage below, and the distance it hands to
         // fall_on is the damage input. Java BLOCK particles map
@@ -15355,13 +15355,13 @@ fn mob_physics(e: &mut Mob, desired: Desired, world: &dyn BlockAccess,
         let landing_is_air = matches!(
             landing.strip_prefix("minecraft:").unwrap_or(&landing),
             "air" | "cave_air" | "void_air");
-        let plan = horizon_world::living_landing::bedrock_landing(
+        let plan = velors_world::living_landing::bedrock_landing(
             fall_before_move,
             fall_dy,
             if e.short == "goat" { 13.0 } else { 3.0 },
             landing_is_air,
-            horizon_core::geometry::Vec3::new(pos[0], pos[1], pos[2]),
-            horizon_core::position::BlockPos::new(
+            velors_core::geometry::Vec3::new(pos[0], pos[1], pos[2]),
+            velors_core::position::BlockPos::new(
                 pos[0].floor() as i32, pos[1].floor() as i32 - 1,
                 pos[2].floor() as i32));
         if plan.particles.is_some() {
@@ -15373,14 +15373,14 @@ fn mob_physics(e: &mut Mob, desired: Desired, world: &dyn BlockAccess,
                                   &landing)
             .min(mob_fall_damage(&e.short, fall_distance,
                                  &feet_block));
-        // Horizon Block.fallOn reactions (block_landing, sole
+        // Velors Block.fallOn reactions (block_landing, sole
         // owner): farmland trample and turtle-egg break write the
         // landing cell, honey broadcasts its entity event. Damage
         // arithmetic stays with mob_fall_damage above; sounds have
         // no Bedrock name mapping here yet. Eggs are stood in
         // (feet cell), farmland is stood on (cell below).
         {
-            use horizon_world::block_landing::{
+            use velors_world::block_landing::{
                 bedrock_fall_on, bedrock_landing_needs_rolls,
                 BedrockLandingEffect, BedrockLandingFacts,
                 LandingEntityKind,
@@ -15495,7 +15495,7 @@ fn mob_physics(e: &mut Mob, desired: Desired, world: &dyn BlockAccess,
             e.fall_distance = 0.0;
         }
     }
-    // blocked horizontally: jump / climb / door-break
+    // blocked velorstally: jump / climb / door-break
     if (mv.hit_x || mv.hit_z) && desired.speed > 0.0 {
         if let Some(climb_vy) = crate::mob_hostile::
             spider_climb_decision(&e.short, true)
@@ -15569,12 +15569,12 @@ fn mob_physics(e: &mut Mob, desired: Desired, world: &dyn BlockAccess,
     // (vanilla look control rotates the head/body over ticks;
     // instant yaw flips read as robotic/dumb).
     fn turn_toward(current: f64, target: f64, max_step: f64) -> f64 {
-        // Horizon look-control core turn, normalised to
+        // Velors look-control core turn, normalised to
         // Bedrock's 0..360 yaw.
         crate::mob_ai::turn_toward(current, target, max_step)
             .rem_euclid(360.0)
     }
-    // Head look ticks the Horizon `LookControl` core
+    // Head look ticks the Velors `LookControl` core
     // (`tick_bedrock`, today's Bedrock rates — not the vanilla
     // 10/10/±90 caps); body yaw (35 moving, 15 body-follows-
     // head idle) stays local, it is not LookControl's job.
@@ -15590,7 +15590,7 @@ fn mob_physics(e: &mut Mob, desired: Desired, world: &dyn BlockAccess,
         // while the body follows movement. Pitch result is
         // discarded, exactly as the deleted local math did.
         let look_at = if !local_ai {
-            e.helix_look.map(|p| TargetInfo {
+            e.bedrock_look.map(|p| TargetInfo {
                 target_ref: TargetRef::Mob(0), position: p,
                 health: None, is_player: false })
         } else if e.selector.is_running(Goal::LookAt) {
@@ -15600,7 +15600,7 @@ fn mob_physics(e: &mut Mob, desired: Desired, world: &dyn BlockAccess,
         };
         match look_at {
             Some(t) => {
-                // Helix look points are already eye-level
+                // Bedrock look points are already eye-level
                 // points; local look targets are feet.
                 let point = if local_ai {
                     [t.position[0], t.position[1] + 1.4,
@@ -15617,8 +15617,8 @@ fn mob_physics(e: &mut Mob, desired: Desired, world: &dyn BlockAccess,
                 e.head_yaw = turn_toward(e.head_yaw, want, 45.0);
             }
         }
-    } else if !local_ai && e.helix_look.is_some() {
-        let point = e.helix_look.unwrap();
+    } else if !local_ai && e.bedrock_look.is_some() {
+        let point = e.bedrock_look.unwrap();
         e.look.set_look_at_array(point);
         (e.head_yaw, e.pitch) = e.look.tick_bedrock_idle(
             eye, e.head_yaw, e.pitch);
@@ -15803,7 +15803,7 @@ fn environmental_tick(e: &mut Mob, world: &dyn BlockAccess,
         e.freeze_ticks = (e.freeze_ticks - 2).max(0);
     }
     // Suffocation: head inside a suffocating block. The
-    // classification owner is Horizon's `suffocation` module via
+    // classification owner is Velors's `suffocation` module via
     // `player::is_suffocating_block` (same gate the player path
     // uses); registry solidity alone also suffocated mobs in
     // glass, leaves, stairs and other partial/transparent blocks
@@ -15845,8 +15845,8 @@ fn environmental_tick(e: &mut Mob, world: &dyn BlockAccess,
 
 
 /// One tick of primed TNT: thin Bedrock adapter over the
-/// Horizon tick decision core
-/// (`horizon_gameplay::tnt::PrimedTnt::tick_velocity` /
+/// Velors tick decision core
+/// (`velors_gameplay::tnt::PrimedTnt::tick_velocity` /
 /// `after_move_velocity` / `next_fuse` / `metadata_due`), which
 /// owns fuse countdown, gravity/water motion, air drag, ground
 /// friction/bounce and metadata cadence. This adapter only
@@ -15854,16 +15854,16 @@ fn environmental_tick(e: &mut Mob, world: &dyn BlockAccess,
 /// move, and turns the outcome into Bedrock events: MobMoved,
 /// fuse smoke, MobMetadataDirty, and at fuse 0 RemoveMob then
 /// Explode(power 4) at the centre — in water the explosion
-/// still damages but destroys no blocks (vanilla). The Horizon
+/// still damages but destroys no blocks (vanilla). The Velors
 /// entity body (`PrimedTnt::tick`) needs the Java-shaped
-/// horizon-client world/collision/fluid surface the Bedrock
+/// velors-client world/collision/fluid surface the Bedrock
 /// server does not have, so it is demoted `#[cfg(test)]` in
-/// horizon-gameplay rather than driven here; no parallel local
+/// velors-gameplay rather than driven here; no parallel local
 /// tick logic remains.
 fn tick_primed_tnt(e: &mut Mob, world: &dyn BlockAccess)
     -> Vec<EntityEvent>
 {
-    use horizon_gameplay::tnt::PrimedTnt;
+    use velors_gameplay::tnt::PrimedTnt;
     let mut events = Vec::new();
     e.age += 1;
     let centre_block = world.block_name(
@@ -15874,7 +15874,7 @@ fn tick_primed_tnt(e: &mut Mob, world: &dyn BlockAccess)
         "minecraft:water" | "minecraft:flowing_water");
     let start = e.position;
     let v = PrimedTnt::tick_velocity(
-        horizon_core::geometry::Vec3::new(
+        velors_core::geometry::Vec3::new(
             e.velocity[0], e.velocity[1], e.velocity[2]),
         in_water, TERMINAL_VELOCITY);
     // Motion (also on the final tick, vanilla moves then explodes).
@@ -16063,7 +16063,7 @@ fn tick_dragon_machine(e: &mut Mob, players: &[PlayerView],
         e.age, crystals_connected, phase == DP::Sitting,
         ctx.difficulty, true);
     if extras.crystal_heal_due && e.health < e.max_health {
-        horizon_world::attribute_health::bedrock_living_heal(
+        velors_world::attribute_health::bedrock_living_heal(
             &mut e.health, &mut e.absorption,
             e.max_health, e.dead, extras.crystal_heal_amount);
         events.push(EntityEvent::MobMetadataDirty {
@@ -16133,7 +16133,7 @@ fn tick_dragon_machine(e: &mut Mob, players: &[PlayerView],
 }
 
 
-/// Apply one Helix decision (`mobai=bedrock`) in place of
+/// Apply one Bedrock decision (`mobai=bedrock`) in place of
 /// the local `mob_ai`: targeting, movement, combat and
 /// state intents all come from the sidecar's goal
 /// selectors; this only realises them through velors'
@@ -16142,16 +16142,16 @@ fn tick_dragon_machine(e: &mut Mob, players: &[PlayerView],
 /// below are species data (definition damage, projectile
 /// kind/speed tables), not decisions. With no decision the
 /// mob stands idle: bedrock never falls back to java.
-fn helix_apply(e: &mut Mob, players: &[PlayerView],
+fn bedrock_apply(e: &mut Mob, players: &[PlayerView],
                snapshots: &[MobSnapshot], ctx: &TickContext,
                events: &mut Vec<EntityEvent>) -> Desired {
-    let Some(d) = e.helix_decision.take() else {
+    let Some(d) = e.bedrock_decision.take() else {
         e.target = None;
         e.goal = Goal::Idle;
-        e.helix_look = None;
+        e.bedrock_look = None;
         return Desired::stop();
     };
-    // Targeting: Helix chose the target; resolve player vs
+    // Targeting: Bedrock chose the target; resolve player vs
     // mob for the mirrors other systems read (despawn guard,
     // metadata). An id that no longer exists is no target.
     e.target = if d.target == 0 {
@@ -16173,7 +16173,7 @@ fn helix_apply(e: &mut Mob, players: &[PlayerView],
         Goal::Idle
     };
     e.wander_target = d.move_to;
-    e.helix_look = d.look;
+    e.bedrock_look = d.look;
     if let Some(sitting) = d.sitting {
         e.sitting = sitting;
     }
@@ -16188,7 +16188,7 @@ fn helix_apply(e: &mut Mob, players: &[PlayerView],
             on_ground: e.on_ground,
         });
     }
-    // Creeper swell: Helix's swell goal owns the direction;
+    // Creeper swell: Bedrock's swell goal owns the direction;
     // the fuse counter + explosion are state execution.
     // Flint-ignited creepers cannot defuse (vanilla state
     // rule): the fuse grows whatever the swell goal said.
@@ -16216,7 +16216,7 @@ fn helix_apply(e: &mut Mob, players: &[PlayerView],
             return Desired::stop();
         }
     }
-    // Melee / beam / sonic / ram hit: Helix chose when and
+    // Melee / beam / sonic / ram hit: Bedrock chose when and
     // who; damage defaults to the definition table.
     if let Some(atk) = &d.attack {
         let amount = atk.damage.unwrap_or_else(|| {
@@ -16244,11 +16244,11 @@ fn helix_apply(e: &mut Mob, players: &[PlayerView],
             }
         }
     }
-    // Ranged: Helix chose when/who/power (and sometimes the
+    // Ranged: Bedrock chose when/who/power (and sometimes the
     // projectile definition + exact origin/direction);
     // velors spawns the projectile entity.
     if let Some(shoot) = &d.shoot {
-        let kind = helix_projectile_kind(&e.short, &shoot.def);
+        let kind = bedrock_projectile_kind(&e.short, &shoot.def);
         let eye = shoot.from.unwrap_or([
             e.position[0],
             e.position[1]
@@ -16258,7 +16258,7 @@ fn helix_apply(e: &mut Mob, players: &[PlayerView],
         let velocity = if let Some(dir) = shoot.dir {
             let len = (dir[0] * dir[0] + dir[1] * dir[1]
                 + dir[2] * dir[2]).sqrt().max(1e-9);
-            let speed = helix_projectile_speed(kind, shoot.power);
+            let speed = bedrock_projectile_speed(kind, shoot.power);
             [dir[0] / len * speed, dir[1] / len * speed,
              dir[2] / len * speed]
         } else {
@@ -16278,7 +16278,7 @@ fn helix_apply(e: &mut Mob, players: &[PlayerView],
                     let len = (delta[0] * delta[0]
                         + delta[1] * delta[1]
                         + delta[2] * delta[2]).sqrt().max(1e-9);
-                    let speed = helix_projectile_speed(
+                    let speed = bedrock_projectile_speed(
                         kind, shoot.power);
                     // Slight arc for gravity projectiles,
                     // matching the local shoot helper's shape.
@@ -16299,9 +16299,9 @@ fn helix_apply(e: &mut Mob, players: &[PlayerView],
                 let table = def.dmg
                     [(ctx.difficulty.clamp(1, 3) - 1) as usize];
                 if table > 0.0 { table } else {
-                    helix_projectile_damage(kind)
+                    bedrock_projectile_damage(kind)
                 }
-            }).unwrap_or_else(|| helix_projectile_damage(kind));
+            }).unwrap_or_else(|| bedrock_projectile_damage(kind));
             events.push(EntityEvent::SpawnProjectile {
                 kind: kind.to_string(), position: eye, velocity,
                 damage, thrower: Some(TargetRef::Mob(e.runtime_id)),
@@ -16309,7 +16309,7 @@ fn helix_apply(e: &mut Mob, players: &[PlayerView],
             });
         }
     }
-    // Breed: Helix's breed goal chose the partner; spawn the
+    // Breed: Bedrock's breed goal chose the partner; spawn the
     // baby and reset both parents (post-phase partner reset
     // rides BreedComplete, same as the java path).
     if d.breed_partner != 0 {
@@ -16339,8 +16339,8 @@ fn helix_apply(e: &mut Mob, players: &[PlayerView],
             name: "minecraft:air".into(), dimension: b.dimension,
         });
     }
-    // --- extended intents (full Helix goal sets) ---
-    // All are Helix decisions applied verbatim; the
+    // --- extended intents (full Bedrock goal sets) ---
+    // All are Bedrock decisions applied verbatim; the
     // velors: event sentinels are realization hooks the
     // sidecar emits where a goal's effect is a velors
     // state transition (loot table roll, gift, trap).
@@ -16575,7 +16575,7 @@ fn helix_apply(e: &mut Mob, players: &[PlayerView],
             _ => {}
         }
     }
-    // Movement: waypoint + speed from Helix's pathfinder.
+    // Movement: waypoint + speed from Bedrock's pathfinder.
     let mut desired = Desired::stop();
     if let Some(wp) = d.move_to {
         let dx = wp[0] - e.position[0];
@@ -16620,9 +16620,9 @@ fn helix_apply(e: &mut Mob, players: &[PlayerView],
     desired
 }
 
-/// Projectile kind for a Helix shoot intent: the goal's own
+/// Projectile kind for a Bedrock shoot intent: the goal's own
 /// definition when it named one, else the species table.
-fn helix_projectile_kind(short: &str, def: &str) -> &'static str {
+fn bedrock_projectile_kind(short: &str, def: &str) -> &'static str {
     let named = def.rsplit(':').next().unwrap_or(def);
     match named {
         "arrow" | "spectral_arrow" | "tipped_arrow" => "arrow",
@@ -16650,7 +16650,7 @@ fn helix_projectile_kind(short: &str, def: &str) -> &'static str {
     }
 }
 
-fn helix_projectile_speed(kind: &str, power: f64) -> f64 {
+fn bedrock_projectile_speed(kind: &str, power: f64) -> f64 {
     let full = match kind {
         "arrow" | "thrown_trident" => 3.2,
         "snowball" | "splash_potion" => 1.6,
@@ -16662,7 +16662,7 @@ fn helix_projectile_speed(kind: &str, power: f64) -> f64 {
     full * power.clamp(0.1, 1.0)
 }
 
-fn helix_projectile_damage(kind: &str) -> f64 {
+fn bedrock_projectile_damage(kind: &str) -> f64 {
     match kind {
         "arrow" => 4.0,
         "small_fireball" => 5.0,
@@ -16691,7 +16691,7 @@ fn tick_one_mob(e: &mut Mob, world: &dyn BlockAccess,
     // Ender dragon: per-mob DragonBrain phase machine is
     // the single flight driver (see tick_dragon_machine).
     // Under mobai=bedrock the local dragon brain does not
-    // run either: Helix decides and the generic apply +
+    // run either: Bedrock decides and the generic apply +
     // physics path below flies it (no_gravity steering).
     if e.short == "ender_dragon"
         && e.ai_owner != AiOwner::Bedrock
@@ -16699,12 +16699,12 @@ fn tick_one_mob(e: &mut Mob, world: &dyn BlockAccess,
         return tick_dragon_machine(e, players, snapshots, ctx);
     }
     if e.short == "ender_dragon" {
-        // Bedrock-owned dragon: Helix's dragon goals decide
+        // Bedrock-owned dragon: Bedrock's dragon goals decide
         // the waypoint; integrate flight directly (the
         // generic gravity branch below would drop it, and
         // the local DragonBrain must not run).
         e.age += 1;
-        let desired = helix_apply(e, players, snapshots, ctx,
+        let desired = bedrock_apply(e, players, snapshots, ctx,
                                   &mut events);
         if e.dead {
             return events;
@@ -16798,16 +16798,16 @@ fn tick_one_mob(e: &mut Mob, world: &dyn BlockAccess,
         if regen {
             apply_mob_effect_with_amplifier(
                 e, "regeneration",
-                horizon_gameplay::villager_level::
+                velors_gameplay::villager_level::
                     LEVEL_UP_REGEN_AMPLIFIER,
-                i64::from(horizon_gameplay::villager_level::
+                i64::from(velors_gameplay::villager_level::
                     LEVEL_UP_REGEN_TICKS),
                 ctx);
         }
     }
-    // Entity.baseTick fluid step, once per tick: Horizon
+    // Entity.baseTick fluid step, once per tick: Velors
     // immersion scan + water/lava current push into the mob's
-    // real velocity (horizon_world::entity_fluid single owner).
+    // real velocity (velors_world::entity_fluid single owner).
     {
         let mut vel = e.velocity;
         mob_immersion(e, world, &mut vel);
@@ -16838,7 +16838,7 @@ fn tick_one_mob(e: &mut Mob, world: &dyn BlockAccess,
         && !e.villager.as_ref()
             .map(|v| v.trading_with.is_some()).unwrap_or(false)
     {
-        // Horizon Mob.checkDespawn: shulker/warden/wither/
+        // Velors Mob.checkDespawn: shulker/warden/wither/
         // golems/allay never removeWhenFarAway; untamed
         // cat/ocelot do once older than 2400 ticks.
         let never_far = matches!(e.short.as_str(),
@@ -16864,7 +16864,7 @@ fn tick_one_mob(e: &mut Mob, world: &dyn BlockAccess,
             let limit = despawn_limit(d.category);
             match nearest {
                 // No player in the dimension: vanilla
-                // checkDespawn keeps the mob (Horizon:
+                // checkDespawn keeps the mob (Velors:
                 // nearest_player None -> keep). It used to
                 // instantly remove every natural hostile
                 // whenever nobody was spawned here.
@@ -16958,11 +16958,11 @@ fn tick_one_mob(e: &mut Mob, world: &dyn BlockAccess,
             events.push(s);
         }
     }
-    // Engine ownership: bedrock = Helix decided (apply
+    // Engine ownership: bedrock = Bedrock decided (apply
     // only, local goals/pathing/combat never run); java =
-    // the Horizon-copy mob_ai, untouched.
+    // the Velors-copy mob_ai, untouched.
     let desired = if e.ai_owner == AiOwner::Bedrock {
-        helix_apply(e, players, snapshots, ctx, &mut events)
+        bedrock_apply(e, players, snapshots, ctx, &mut events)
     } else {
         mob_ai(e, world, players, snapshots, grid,
                item_snaps, ctx, &mut events)
@@ -17021,14 +17021,14 @@ pub fn tick_mobs(entities: &mut [Mob], world: &dyn BlockAccess,
     // `tick_mobs_with_items` / `tick_mobs_single_with_items`
     // (near mobs + `&mut dim.items`), so ground loot / villager
     // pickups run on the live server (pinned in
-    // tests/horizon_gameplay_items_wiring.rs).
+    // tests/velors_gameplay_items_wiring.rs).
     tick_mobs_impl(entities, &mut [], world, players, ctx, dt, true)
 }
 
 /// [`tick_mobs`] plus the dimension's dropped items: every tick
 /// step ends with [`mob_loot_pickup`] over `entities` + `items`
-/// (direct Horizon looting/villager pickups under
-/// `bedrock_horizon_gameplay`, Bedrock fallback otherwise).
+/// (direct Velors looting/villager pickups under
+/// `velors_gameplay`, Bedrock fallback otherwise).
 pub fn tick_mobs_with_items(entities: &mut [Mob],
                             items: &mut [ItemEntity],
                             world: &dyn BlockAccess,
@@ -17072,7 +17072,7 @@ fn tick_mobs_impl(entities: &mut [Mob], items: &mut [ItemEntity],
     for step in 0..steps {
         let mut step_ctx = ctx.clone();
         step_ctx.tick = ctx.tick + step as u64;
-        // Peaceful clears every mob Horizon/vanilla does not allow
+        // Peaceful clears every mob Velors/vanilla does not allow
         // there (hostiles plus neutral piglin/enderman/hoglin).
         if step_ctx.difficulty == 0 {
             for e in entities.iter_mut() {
@@ -17088,7 +17088,7 @@ fn tick_mobs_impl(entities: &mut [Mob], items: &mut [ItemEntity],
             }
         }
         // Assign A* budget tokens before the parallel phase.
-        // Horizon/vanilla goal arbitration: combat, flee and panic
+        // Velors/vanilla goal arbitration: combat, flee and panic
         // goals outrank wander, so they get pathfinding first;
         // slice order used to let idle wanderers starve chasing
         // hostiles, which then steered straight into walls.
@@ -17133,23 +17133,23 @@ fn tick_mobs_impl(entities: &mut [Mob], items: &mut [ItemEntity],
                 .collect();
         let grid = SpatialGrid::build(&snapshots);
         // No ground-item assignment: panda pickup/food scan is
-        // direct Horizon `pandas::tick_pandas` in the loot pass
+        // direct Velors `pandas::tick_pandas` in the loot pass
         // below (like allay/fox/dolphin); the facade TakeItem
         // assignment/resolution duplicate is deleted.
         let item_assignments: Vec<
             Vec<crate::mob_passive::ItemSnapshot>> =
             vec![Vec::new(); entities.len()];
-        // `horizon-report` mob-cost sampling (Horizon
+        // `velors-report` mob-cost sampling (Velors
         // `tick_profile`): one tick step in SAMPLE_EVERY while a
         // report records, every mob timed by kind/dimension;
         // unsampled steps pay one atomic load in begin_mob_loop
         // and the who==0 branch per mob. Helper sums merge back
         // here and end_mob_loop flushes the batch to the report.
-        let profile = horizon_gameplay::tick_profile::begin_mob_loop(
+        let profile = velors_gameplay::tick_profile::begin_mob_loop(
             step_ctx.tick);
         let profile_who = profile.who();
         let per_mob: Vec<(Vec<EntityEvent>,
-            Option<horizon_gameplay::tick_profile::Sums>)> =
+            Option<velors_gameplay::tick_profile::Sums>)> =
         if parallel {
             entities.par_iter_mut()
                 .zip(item_assignments.par_iter())
@@ -17159,18 +17159,18 @@ fn tick_mobs_impl(entities: &mut [Mob], items: &mut [ItemEntity],
                             e, world, players, &snapshots, &grid,
                             snaps, &step_ctx), None);
                     }
-                    horizon_gameplay::tick_profile::begin_helper(
+                    velors_gameplay::tick_profile::begin_helper(
                         profile_who);
                     let (kind, dimension) =
                         (e.kind.clone(), e.dimension);
-                    let timed = horizon_gameplay::tick_profile::
+                    let timed = velors_gameplay::tick_profile::
                         start_mob_id(&kind);
                     let events = tick_one_mob(
                         e, world, players, &snapshots, &grid, snaps,
                         &step_ctx);
-                    horizon_gameplay::tick_profile::end_mob_id(
+                    velors_gameplay::tick_profile::end_mob_id(
                         dimension, &kind, timed);
-                    (events, Some(horizon_gameplay::tick_profile::
+                    (events, Some(velors_gameplay::tick_profile::
                         end_helper()))
                 })
                 .collect()
@@ -17185,12 +17185,12 @@ fn tick_mobs_impl(entities: &mut [Mob], items: &mut [ItemEntity],
                     }
                     let (kind, dimension) =
                         (e.kind.clone(), e.dimension);
-                    let timed = horizon_gameplay::tick_profile::
+                    let timed = velors_gameplay::tick_profile::
                         start_mob_id(&kind);
                     let events = tick_one_mob(
                         e, world, players, &snapshots, &grid, snaps,
                         &step_ctx);
-                    horizon_gameplay::tick_profile::end_mob_id(
+                    velors_gameplay::tick_profile::end_mob_id(
                         dimension, &kind, timed);
                     (events, None)
                 })
@@ -17200,14 +17200,14 @@ fn tick_mobs_impl(entities: &mut [Mob], items: &mut [ItemEntity],
         for (events, sums) in per_mob {
             step_events.extend(events);
             if let Some(sums) = sums {
-                horizon_gameplay::tick_profile::merge(sums);
+                velors_gameplay::tick_profile::merge(sums);
             }
         }
-        horizon_gameplay::tick_profile::end_mob_loop(profile);
+        velors_gameplay::tick_profile::end_mob_loop(profile);
         // Bedrock-owned slice: the local post-phase AI
         // passes (panda sneeze reaction, ground-loot pickup
         // decisions, villager gossip/meet) do not run in
-        // parallel with Helix goals. Item/village goals are
+        // parallel with Bedrock goals. Item/village goals are
         // not in protocol v2 yet, so those behaviours pause
         // under mobai=bedrock instead of running locally
         // (honest gap, see sidecar README).
@@ -17218,7 +17218,7 @@ fn tick_mobs_impl(entities: &mut [Mob], items: &mut [ItemEntity],
                                            &step_ctx, world);
         step_events.extend(extra);
         // Panda after-sneeze (`Panda.afterSneeze`): direct
-        // Horizon `pandas::panda_sneezed` over the dimension's
+        // Velors `pandas::panda_sneezed` over the dimension's
         // mobs for each baby-panda sneeze the facade rolled
         // this step (ActorEvent 63); grown neighbours' jump
         // velocity syncs back through `apply_back`.
@@ -17240,7 +17240,7 @@ fn tick_mobs_impl(entities: &mut [Mob], items: &mut [ItemEntity],
         for (runtime, dimension) in sneezers {
             if let Ok(id) = u32::try_from(runtime) {
                 let mut level =
-                    horizon_level::BedrockHorizonLevel::new(
+                    velors_level::VelorsLevel::new(
                         entities, &[], players, &step_ctx,
                         dimension,
                         std::collections::HashMap::new());
@@ -17251,7 +17251,7 @@ fn tick_mobs_impl(entities: &mut [Mob], items: &mut [ItemEntity],
                     level.set_mob_in_water(
                         m.runtime_id, in_water(m, world));
                 }
-                horizon_gameplay::pandas::panda_sneezed(
+                velors_gameplay::pandas::panda_sneezed(
                     &mut level, id);
                 step_events.extend(level.apply_back(
                     entities, &mut []));
@@ -17281,17 +17281,17 @@ fn tick_mobs_impl(entities: &mut [Mob], items: &mut [ItemEntity],
                 &step_ctx));
         }
         // Villager gossip/food sharing (Meet), every 10s. Under
-        // `bedrock_horizon_gameplay` this is the direct Horizon
-        // pass (reputation/meet/golem over `BedrockHorizonLevel`);
-        // otherwise the Bedrock fallback. See horizon_level header.
+        // `velors_gameplay` this is the direct Velors
+        // pass (reputation/meet/golem over `VelorsLevel`);
+        // otherwise the Bedrock fallback. See velors_level header.
         if !bedrock_owned && step_ctx.tick % 200 == 0 {
-            #[cfg(bedrock_horizon_gameplay)]
+            #[cfg(velors_gameplay)]
             {
-                let ev = horizon_level::horizon_villager_social_tick(
+                let ev = velors_level::velors_villager_social_tick(
                     entities, players, &step_ctx, world);
                 step_events.extend(ev);
             }
-            #[cfg(not(bedrock_horizon_gameplay))]
+            #[cfg(not(velors_gameplay))]
             villager_social_tick(entities);
         }
         all_events.extend(step_events);
@@ -17328,7 +17328,7 @@ pub fn apply_cross_mob_events(entities: &mut [Mob],
                     victim
                 {
                     // Group anger: wolves/bees defend their own.
-                    // Bedrock-owned mobs are skipped: Helix
+                    // Bedrock-owned mobs are skipped: Bedrock
                     // hurt-by/defend goals own targeting.
                     if matches!(short.as_str(), "wolf" | "bee")
                         && source.is_some()
@@ -17361,16 +17361,16 @@ pub fn apply_cross_mob_events(entities: &mut [Mob],
                     }
                     // Villager killed by a player: witnesses
                     // gossip major-negative about the killer
-                    // (direct Horizon `villager_murdered` under
+                    // (direct Velors `villager_murdered` under
                     // the cfg; Bedrock fallback opt-out only).
                     if short == "villager" && vdead {
                         if let Some(TargetRef::Player(pid)) = source {
-                            #[cfg(bedrock_horizon_gameplay)]
+                            #[cfg(velors_gameplay)]
                             extra.extend(
-                                horizon_level::horizon_villager_murdered(
+                                velors_level::velors_villager_murdered(
                                     entities, *target_id, vpos,
                                     vdim, *pid, ctx));
-                            #[cfg(not(bedrock_horizon_gameplay))]
+                            #[cfg(not(velors_gameplay))]
                             villager_witness_kill(
                                 entities, vpos, vdim, *pid);
                         }
@@ -17450,7 +17450,7 @@ pub fn apply_cross_mob_events(entities: &mut [Mob],
             }
             EntityEvent::MobRecolor { id, color } => {
                 // Evoker wololo stamp: no blue/alive
-                // recheck (Horizon handler recolours the
+                // recheck (Velors handler recolours the
                 // stored sheep as-is; a dyed/sheared
                 // sheep still turns red, a gone sheep is
                 // not found). Species guard only, so a
@@ -17487,7 +17487,7 @@ pub fn apply_cross_mob_events(entities: &mut [Mob],
 pub fn set_owner_target(entities: &mut [Mob], owner: i64,
                         target: TargetRef, now: u64) {
     for m in entities.iter_mut() {
-        // Bedrock-owned pets get their target from Helix
+        // Bedrock-owned pets get their target from Bedrock
         // owner-hurt goals, not this local memory stamp.
         if m.ai_owner != AiOwner::Bedrock
             && m.owner == Some(owner) && !m.dead && !m.sitting
@@ -17503,9 +17503,9 @@ pub fn set_owner_target(entities: &mut [Mob], owner: i64,
 /// Villagers near a player-killed villager gossip
 /// major-negative about the killer (vanilla witness rule).
 /// Opt-out fallback only: the default build runs direct
-/// Horizon `villagers::villager_murdered` via
-/// `horizon_level::horizon_villager_murdered` instead.
-#[cfg(not(bedrock_horizon_gameplay))]
+/// Velors `villagers::villager_murdered` via
+/// `velors_level::velors_villager_murdered` instead.
+#[cfg(not(velors_gameplay))]
 #[allow(unexpected_cfgs)]
 pub fn villager_witness_kill(entities: &mut [Mob], pos: DVec3,
                              dimension: i32, killer: i64) {
@@ -17528,7 +17528,7 @@ pub fn villager_witness_kill(entities: &mut [Mob], pos: DVec3,
 /// from tick_mobs post-phase.
 /// Fallback reputation drain: queued hurt-by hits become
 /// minor-negative gossip (the cfg path seeds `queue_hurt` and
-/// lets Horizon's `villager_reputation_tick` do this instead).
+/// lets Velors's `villager_reputation_tick` do this instead).
 /// All villagers, babies included; `take` makes double-drain
 /// impossible across the social and loot passes.
 pub fn drain_pending_hurt_gossip(entities: &mut [Mob]) {
@@ -17622,7 +17622,7 @@ fn tick_item_physics(e: &mut ItemEntity, world: &dyn BlockAccess) {
         (start[0] + vx, start[1] + vy, start[2] + vz);
     let half = 0.125;
     // (floor top, block x, block z) of the highest solid cell under the
-    // item; the block identity feeds Horizon's restitution below.
+    // item; the block identity feeds Velors's restitution below.
     let mut floor: Option<(f64, i32, i32)> = None;
     for bx in (nx - half).floor() as i32..=(nx + half).floor() as i32 {
         for bz in (nz - half).floor() as i32..=(nz + half).floor() as i32 {
@@ -17637,20 +17637,20 @@ fn tick_item_physics(e: &mut ItemEntity, world: &dyn BlockAccess) {
         if ny < fy {
             ny = fy;
             // Entity.restituteMovementAfterCollisions, owned by
-            // horizon_world::movement_restitution: a non-living item
+            // velors_world::movement_restitution: a non-living item
             // bounces off slime/bed (0.8 of the block coefficient, slow
             // landings and ordinary blocks zero Y); the local
             // `-vy * 0.4` small-bounce duplicate is deleted.
             let landed_on = world.block_name(
                 fx, fy as i32 - 1, fz, e.dimension);
-            let out = horizon_world::movement_restitution::
+            let out = velors_world::movement_restitution::
                 bedrock_restitute_movement(
-                    horizon_world::movement_restitution::
+                    velors_world::movement_restitution::
                         BedrockRestitution {
-                            velocity: horizon_core::geometry::Vec3::new(
+                            velocity: velors_core::geometry::Vec3::new(
                                 vx, vy, vz),
                             resolved_movement:
-                                horizon_core::geometry::Vec3::new(
+                                velors_core::geometry::Vec3::new(
                                     nx - start[0], fy - start[1],
                                     nz - start[2]),
                             collided_x: false,
@@ -17661,7 +17661,7 @@ fn tick_item_physics(e: &mut ItemEntity, world: &dyn BlockAccess) {
                             suppressing_bounce: false,
                             entity_bounciness: 0.0,
                             block_bounce_restitution:
-                                horizon_world::movement_restitution::
+                                velors_world::movement_restitution::
                                     bedrock_block_bounce_restitution(
                                         &landed_on),
                             block_suppresses_bounce: false,
@@ -17676,7 +17676,7 @@ fn tick_item_physics(e: &mut ItemEntity, world: &dyn BlockAccess) {
     } else {
         e.on_ground = false;
     }
-    // wall collision: cancel horizontal move into a solid block
+    // wall collision: cancel velorstal move into a solid block
     if world.is_solid(nx.floor() as i32, (ny + 0.1).floor() as i32,
                       nz.floor() as i32, e.dimension)
         && ny > ny.floor() + 0.01
@@ -17833,7 +17833,7 @@ fn tick_one_projectile(e: &mut Projectile, world: &dyn BlockAccess,
                        players: &[PlayerView], mobs: &[Mob],
                        ctx: &TickContext, events: &mut Vec<EntityEvent>) {
     e.age += 1;
-    // Horizon trident return flight (no physics): pull toward the
+    // Velors trident return flight (no physics): pull toward the
     // owner's eye; arrival drops the item at a player owner for
     // pickup, a mob owner just discards it (ReturnOwner rule).
     if e.trident.as_ref().is_some_and(|t| t.returning) {
@@ -17885,7 +17885,7 @@ fn tick_one_projectile(e: &mut Projectile, world: &dyn BlockAccess,
     }
     if e.in_ground {
         if e.trident.is_some() {
-            // Horizon stuck tick: shake/life/1200 despawn and the
+            // Velors stuck tick: shake/life/1200 despawn and the
             // Loyalty return after inGroundTime > 4; a player
             // walking over a pickup-allowed trident retrieves it.
             let owner_present = match e.thrower {
@@ -17897,7 +17897,7 @@ fn tick_one_projectile(e: &mut Projectile, world: &dyn BlockAccess,
                         && m.dimension == e.dimension),
                 None => false,
             };
-            // Horizon shouldFall: stuck block removed -> startFalling
+            // Velors shouldFall: stuck block removed -> startFalling
             // (scaled velocity, life restarted), flies next tick.
             let dim = e.dimension;
             if e.trident.as_ref().unwrap().should_fall(|c| {
@@ -17915,7 +17915,7 @@ fn tick_one_projectile(e: &mut Projectile, world: &dyn BlockAccess,
                 });
                 return;
             }
-            use horizon_gameplay::trident::StuckOutcome;
+            use velors_gameplay::trident::StuckOutcome;
             match e.trident.as_mut().unwrap().tick_stuck(owner_present) {
                 StuckOutcome::Despawn => {
                     e.dead = true;
@@ -17991,12 +17991,12 @@ fn tick_one_projectile(e: &mut Projectile, world: &dyn BlockAccess,
             vz = vz / speed * 0.5;
         }
     }
-    // Horizon trident flight: move with the current velocity, then
+    // Velors trident flight: move with the current velocity, then
     // 0.99 drag + 0.05 gravity for the next tick (remote_tick order;
     // the generic 0.03-gravity pre-drag path no longer governs it).
     let mut stored_velocity = None;
     if let Some(rocket) = &e.firework {
-        // Horizon rocket flight: no gravity, no drag; angled
+        // Velors rocket flight: no gravity, no drag; angled
         // rockets keep constant motion.
         [vx, vy, vz] = rocket.next_motion([vx, vy, vz]);
     } else if let Some(t) = &e.trident {
@@ -18032,11 +18032,11 @@ fn tick_one_projectile(e: &mut Projectile, world: &dyn BlockAccess,
             {
                 continue;
             }
-            // Horizon ServerPlayer PvP dispatch: a player-owned
+            // Velors ServerPlayer PvP dispatch: a player-owned
             // AbstractArrow (arrow or thrown trident) cannot hit a
             // player (self included) when PvP is off; it passes
             // through instead of dealing damage.
-            if !horizon_world::player_hurt::bedrock_abstract_arrow_pvp_allows(
+            if !velors_world::player_hurt::bedrock_abstract_arrow_pvp_allows(
                     &e.kind,
                     matches!(e.thrower, Some(TargetRef::Player(_))),
                     ctx.pvp)
@@ -18052,10 +18052,10 @@ fn tick_one_projectile(e: &mut Projectile, world: &dyn BlockAccess,
                 continue;
             }
             // Tridents swept-test the move segment against the
-            // player box (horizon trident::segment_box); other
+            // player box (velors trident::segment_box); other
             // projectiles keep the endpoint test.
             let hit_player = if e.trident.is_some() {
-                horizon_gameplay::trident::BedrockTrident::swept_hit(
+                velors_gameplay::trident::BedrockTrident::swept_hit(
                     pos, next,
                     [p.position[0] - 0.4, p.position[1] - 0.2,
                      p.position[2] - 0.4],
@@ -18086,7 +18086,7 @@ fn tick_one_projectile(e: &mut Projectile, world: &dyn BlockAccess,
         }
         let half = m.width() / 2.0 + 0.15;
         let hit_mob = if e.trident.is_some() {
-            horizon_gameplay::trident::BedrockTrident::swept_hit(
+            velors_gameplay::trident::BedrockTrident::swept_hit(
                 pos, next,
                 [m.position[0] - half, m.position[1] - 0.2,
                  m.position[2] - half],
@@ -18110,7 +18110,7 @@ fn tick_one_projectile(e: &mut Projectile, world: &dyn BlockAccess,
         if firework_passes {
             // Wall slide: axis-resolve the move so the rocket keeps
             // rising beside the wall; the X/Z shortfall fed to
-            // advance sets horizontal_collision, dropping next
+            // advance sets velorstal_collision, dropping next
             // tick's thrust to 1.0. Expiry still blasts once.
             let solid = |x: f64, y: f64, z: f64| world.is_solid(
                 x.floor() as i32, y.floor() as i32,
@@ -18223,7 +18223,7 @@ fn projectile_hit(e: &mut Projectile, target: Option<TargetRef>,
             }
         })
     {
-        // Horizon trident deflection: reversed at half speed, once
+        // Velors trident deflection: reversed at half speed, once
         // per breeze; other projectiles keep the full reversal.
         if let Some(t) = &mut e.trident {
             let deflector = match target {
@@ -18383,7 +18383,7 @@ fn projectile_hit(e: &mut Projectile, target: Option<TargetRef>,
             }
         }
         "minecraft:thrown_trident" => {
-            // Horizon BedrockTrident owns the outcome: entity hit
+            // Velors BedrockTrident owns the outcome: entity hit
             // deals THROW_DAMAGE and a Loyalty trident returns
             // (tick_one_projectile pull) instead of dropping; a
             // block hit sticks it in place with its hit sound,
@@ -18394,7 +18394,7 @@ fn projectile_hit(e: &mut Projectile, target: Option<TargetRef>,
             // bonuses (Java's aquatic-mob list does not apply).
             // Channeling (level likewise carried) strikes lightning
             // on the entity hit in a thunderstorm under open sky
-            // (horizon trident::channeling_strikes).
+            // (velors trident::channeling_strikes).
             let target_wet = match target {
                 Some(TargetRef::Mob(mid)) => mobs.iter()
                     .find(|m| m.runtime_id == mid)
@@ -18425,7 +18425,7 @@ fn projectile_hit(e: &mut Projectile, target: Option<TargetRef>,
             let damage = e.trident.as_ref()
                 .map(|t| t.hit_damage(target_wet))
                 .unwrap_or(
-                    horizon_gameplay::trident::BedrockTrident::THROW_DAMAGE);
+                    velors_gameplay::trident::BedrockTrident::THROW_DAMAGE);
             match target {
                 Some(TargetRef::Player(pid)) => {
                     events.push(EntityEvent::PlayerDamage {
@@ -18777,9 +18777,9 @@ fn projectile_hit(e: &mut Projectile, target: Option<TargetRef>,
     }
 }
 
-/// Vanilla firework blast damage (`horizon_gameplay::fireworks`
+/// Vanilla firework blast damage (`velors_gameplay::fireworks`
 /// `BedrockRocket::blast_damage_checked`) to living players/mobs
-/// within 5 blocks of `centre`, same dimension. Horizon
+/// within 5 blocks of `centre`, same dimension. Velors
 /// `FireworkRocketEntity.explode` clips line-of-sight to the
 /// target's feet and mid-height and either clear ray counts; a
 /// wall on both rays deals no damage. Attached elytra rockets
@@ -18788,7 +18788,7 @@ fn projectile_hit(e: &mut Projectile, target: Option<TargetRef>,
 /// takes the attached full damage here.
 fn firework_blast_damage(
     e: &Projectile,
-    rocket: &horizon_gameplay::fireworks::BedrockRocket,
+    rocket: &velors_gameplay::fireworks::BedrockRocket,
     centre: DVec3,
     world: &dyn BlockAccess,
     players: &[PlayerView],
@@ -18802,7 +18802,7 @@ fn firework_blast_damage(
         ((p[0] - centre[0]).powi(2) + (p[1] - centre[1]).powi(2)
             + (p[2] - centre[2]).powi(2)).sqrt()
     };
-    // Feet or mid-height ray clear (Horizon explode's two clips),
+    // Feet or mid-height ray clear (Velors explode's two clips),
     // over the same full-cube solidity `line_of_sight` owns.
     let clear = |p: DVec3, height: f64| {
         line_of_sight(world, e.dimension, centre, p)
@@ -19318,7 +19318,7 @@ fn try_natural_spawn(player: &PlayerView, category: Category,
     }
     let total_weight: i32 = filtered.iter().map(|(_, w)| w).sum();
     // Same randint draw/stream; choice via live48::weighted
-    // (vendored Horizon WeightedList), first-entry fallback.
+    // (vendored Velors WeightedList), first-entry fallback.
     let roll = rng.randint(0, total_weight - 1);
     let name = crate::live48::weighted::pick_index_with(
         filtered.len(), |i| filtered[i].1, roll)
@@ -19415,7 +19415,7 @@ pub fn natural_spawn_tick(entities: &[Mob], players: &[PlayerView],
             continue;
         }
         let dim = player.dimension;
-        // Horizon/vanilla cap scaling: cap * spawnable_chunks / 289.
+        // Velors/vanilla cap scaling: cap * spawnable_chunks / 289.
         // Each player contributes a 17x17-chunk square; overlapping
         // squares are not de-duplicated (documented approximation,
         // single-player cap is exactly the base cap).
@@ -19430,7 +19430,7 @@ pub fn natural_spawn_tick(entities: &[Mob], players: &[PlayerView],
                 continue;
             }
             if let Some(d) = e.def() {
-                // Counted range is the category's Horizon
+                // Counted range is the category's Velors
                 // hard despawn distance (water-ambient 64:
                 // beyond it the mob despawns, so it must not
                 // block the cap), not a fixed local 128.
@@ -19445,16 +19445,16 @@ pub fn natural_spawn_tick(entities: &[Mob], players: &[PlayerView],
                 }
             }
         }
-        // Per-category cadence is Horizon `SpawnTicks`
-        // (single owner in horizon-gameplay): monsters and
+        // Per-category cadence is Velors `SpawnTicks`
+        // (single owner in velors-gameplay): monsters and
         // water every pass, creatures every 400 ticks. The
         // former local `tick % 100` passive/water gate is
         // deleted. This walk is still called on the server's
         // configured attempt cadence (default every 20 ticks).
         let spawn_ticks =
-            horizon_gameplay::natural_spawning::SpawnTicks::default();
+            velors_gameplay::natural_spawning::SpawnTicks::default();
         let due = |category: Category| {
-            spawn_ticks.due(ctx.tick, horizon_category(category))
+            spawn_ticks.due(ctx.tick, velors_category(category))
         };
         let mut attempts: Vec<Category> = Vec::new();
         if ctx.difficulty > 0 && due(Category::Hostile) {
@@ -19466,7 +19466,7 @@ pub fn natural_spawn_tick(entities: &[Mob], players: &[PlayerView],
         if due(Category::Water) {
             attempts.extend([Category::Water; 3]);
         }
-        // Empty-world daytime boost, still on the Horizon
+        // Empty-world daytime boost, still on the Velors
         // creature cadence (every 400 ticks): it must not
         // bypass `SpawnTicks::due` on every attempt walk.
         if counts.get(&Category::Passive).copied().unwrap_or(0) == 0
@@ -19572,7 +19572,7 @@ pub fn patrol_spawn(players: &[PlayerView], world: &dyn BlockAccess,
     out
 }
 
-/// Horizon `wandering_trader::has_space` empty-collision test
+/// Velors `wandering_trader::has_space` empty-collision test
 /// for one cell of the 2x3x2 box: the Bedrock collision-shape
 /// table (`player::block_collision_boxes` over the
 /// state-carrying name, so an open gate / 1-layer snow is
@@ -19580,9 +19580,9 @@ pub fn patrol_spawn(players: &[PlayerView], world: &dyn BlockAccess,
 /// to registry solidity only for full-cube/unknown names
 /// (`None`). The old `!is_solid` approximation is deleted:
 /// it refused registry-solid empty-collision blocks (sign,
-/// rail, torch) Horizon allows and allowed partial shapes
-/// the registry calls non-solid. Horizon's own `has_space`
-/// still does not run (it needs horizon-client `&World` +
+/// rail, torch) Velors allows and allowed partial shapes
+/// the registry calls non-solid. Velors's own `has_space`
+/// still does not run (it needs velors-client `&World` +
 /// `BlockCollisionRegistry`, which Bedrock does not carry);
 /// this is its semantics over the Bedrock table, 12 cells
 /// per rare spawner attempt.
@@ -19598,32 +19598,32 @@ fn trader_empty_collision(world: &dyn BlockAccess,
 
 /// Wandering trader + trader llamas: ONE placement attempt,
 /// driven by the server-held spawner clock (villager.rs
-/// `TraderSpawnerState` / Horizon `Spawner`, ticked in
+/// `TraderSpawnerState` / Velors `Spawner`, ticked in
 /// server.rs; this fn is the placement half only).
 ///
 /// Adoption (2026-12-16, entities lane): placement order is
-/// Horizon's `wandering_trader::spawn` via the villager.rs
+/// Velors's `wandering_trader::spawn` via the villager.rs
 /// pure cores — uniform pick among spawned living overworld
 /// players, extra 1-in-10 gate, reference = nearest bell
 /// within 48 else the player, up to 10 candidate columns in
 /// radius 48 (`trader_spawn_candidate`), 2x3x2 empty-space
 /// box (`trader_has_space`), biome verdict
 /// (`trader_placement`), trader at block centre with
-/// `home` = reference (Horizon `trader::start_visit`
+/// `home` = reference (Velors `trader::start_visit`
 /// anchor), then 2 llamas each searched in radius 4 around
 /// the trader and leashed to it (a llama with no spot is
-/// skipped, as Horizon `spawn_llama` returns). The old
+/// skipped, as Velors `spawn_llama` returns). The old
 /// ring-24..48-around-first-player + fixed-offset llamas
 /// are deleted: single driver, no dual placement.
 ///
 /// Bell-reference is live: the server threads its overworld
 /// `PoiManager` in as `poi`, and the decision closure runs
-/// Horizon `wandering_trader::find_first_poi` (via
+/// Velors `wandering_trader::find_first_poi` (via
 /// `villager::find_first_poi_fallback`, meeting points) for
 /// the first bell within 48 of the picked player — that bell
 /// (else the player) is the placement reference and `home`
 /// anchor. `poi: None` (tests) falls back to the player,
-/// exactly as Horizon does when no bell is in range.
+/// exactly as Velors does when no bell is in range.
 /// Honest limits, not claimed vanilla: (1) No Bedrock
 /// biome id in `worldgen` carries
 /// `without_wandering_trader_spawns` (Java tag is
@@ -19631,8 +19631,8 @@ fn trader_empty_collision(world: &dyn BlockAccess,
 /// biome-tag table exists. (2) Empty-collision now reads
 /// the Bedrock collision-shape table
 /// (`trader_empty_collision`); fluids/fire are still
-/// refused at the spot itself, and Horizon's own
-/// `has_space` fn does not run (no horizon-client `&World`
+/// refused at the spot itself, and Velors's own
+/// `has_space` fn does not run (no velors-client `&World`
 /// / collision registry on the Bedrock side).
 /// (3) Candidate columns are not loaded-checked
 /// (`BlockAccess` has no loaded query); `find_ground` on
@@ -19641,7 +19641,7 @@ fn trader_empty_collision(world: &dyn BlockAccess,
 ///
 /// `force` is the attempt contract: the clock already
 /// rolled chance, so `force = true` runs exactly one
-/// Horizon attempt (gate included). `force = false` is
+/// Velors attempt (gate included). `force = false` is
 /// refused outright — the old built-in 2.5% cadence gate
 /// is deleted so no second clock can dual-drive spawns;
 /// callers must go through the spawner clock. Empty
@@ -19657,9 +19657,9 @@ pub fn wandering_trader_spawn(players: &[PlayerView],
     -> Vec<Mob>
 {
     use crate::villager::{find_first_poi_fallback, PoiType};
-    // Horizon placement core, single owner (villager.rs
+    // Velors placement core, single owner (villager.rs
     // duplicate decision logic deleted/delegated).
-    use horizon_gameplay::wandering_trader::{
+    use velors_gameplay::wandering_trader::{
         has_space_cells, placement, spawn_candidate,
         spawn_center, spawn_decision, Placement,
         SpawnDecision, ATTEMPTS, GATE_BOUND, LLAMA_COUNT,
@@ -19681,7 +19681,7 @@ pub fn wandering_trader_spawn(players: &[PlayerView],
     }
     let pick_roll = rng.randint(0, alive.len() as i32 - 1);
     let gate_roll = rng.randint(0, GATE_BOUND - 1);
-    // Bell: first meeting point within 48 in Horizon
+    // Bell: first meeting point within 48 in Velors
     // `find_first_poi` order over the server POI registry.
     let decision = spawn_decision(
         &alive, pick_roll, gate_roll, |player| {
@@ -19767,15 +19767,15 @@ pub fn wandering_trader_spawn(players: &[PlayerView],
 /// MobMetadataDirty — server also resends equipment packets
 /// on that). Picked-up gear always drops on death.
 ///
-/// Single owner: direct Horizon `horizon_gameplay::mob_looting`
-/// over `BedrockHorizonLevel` in every build (the bridge is no
+/// Single owner: direct Velors `velors_gameplay::mob_looting`
+/// over `VelorsLevel` in every build (the bridge is no
 /// longer cfg-gated). The Bedrock fallback that ran local
 /// decision duplicates (`mob_ai::equip_decision`,
 /// `mob_ai::can_replace_for_species` and the rest of the
 /// mob_ai looting cores) was deleted with those duplicates;
-/// `BH_NO_HORIZON_GAMEPLAY=1` no longer changes looting.
+/// `BH_NO_VELORS_GAMEPLAY=1` no longer changes looting.
 /// Allay/fox/dolphin/panda and piglin ground pickup run
-/// inside the same Horizon pass (`foxes::tick_foxes`/
+/// inside the same Velors pass (`foxes::tick_foxes`/
 /// `tick_dolphins`, `pandas::tick_pandas`,
 /// `piglins::piglin_pickups`) in every build; their facade
 /// duplicates were deleted.
@@ -19786,7 +19786,7 @@ pub fn mob_loot_pickup(mobs: &mut [Mob], items: &mut [ItemEntity],
                        players: &[PlayerView],
                        world: Option<&dyn BlockAccess>,
                        ctx: &TickContext) -> Vec<EntityEvent> {
-    horizon_level::horizon_mob_loot_tick(
+    velors_level::velors_mob_loot_tick(
         mobs, items, players, world, ctx)
 }
 
@@ -19794,10 +19794,10 @@ pub fn mob_loot_pickup(mobs: &mut [Mob], items: &mut [ItemEntity],
 // Villager professions / trading / gossip, raids, goal priorities and
 // spawn-cap scaling.
 //
-// Adapted from Horizon (horizon-rust/horizon, HEAD 9fdce81,
+// Adapted from Velors (velors-rust/velors, HEAD 9fdce81,
 // LGPL-3.0-or-later; velors is LGPL-3.0-or-later too, see NOTICE.md):
 //   * profession table + work sounds + farmer requested items:
-//     crates/horizon-client/src/mobs/villager_professions.rs
+//     crates/velors-client/src/mobs/villager_professions.rs
 //     (`ResolvedProfessions::vanilla`, `vanilla_definition`)
 //   * daily activity schedule: mobs/villager.rs `activity_at`
 //   * gossip types/weights/caps/decay: src/gossip.rs `GossipType`
@@ -19808,7 +19808,7 @@ pub fn mob_loot_pickup(mobs: &mut [Mob], items: &mut [ItemEntity],
 //     (`GoalSelector`, MOVE/LOOK/JUMP/TARGET)
 //   * spawn categories/caps/128-block range:
 //     game/mobs/natural_spawning.rs
-// Horizon targets Java 26.3 and loads its trade offers from the
+// Velors targets Java 26.3 and loads its trade offers from the
 // player's game files (they are not in its repo), so the trade
 // tables below are velors' own Bedrock 1.21.50-flavoured subset:
 // representative vanilla emerald-economy offers per profession and
@@ -19825,7 +19825,7 @@ pub struct ProfessionDef {
     pub workstation: Option<&'static str>,
 }
 
-/// The 15 vanilla professions, in Horizon's table order.
+/// The 15 vanilla professions, in Velors's table order.
 pub const PROFESSIONS: &[ProfessionDef] = &[
     ProfessionDef { id: "none", bedrock_variant: 0, workstation: None },
     ProfessionDef { id: "armorer", bedrock_variant: 8,
@@ -19869,7 +19869,7 @@ pub fn profession_for_workstation(block: &str)
     PROFESSIONS.iter().find(|p| p.workstation == Some(block))
 }
 
-/// Work sound while at the job site (Horizon `work_sound`); Bedrock
+/// Work sound while at the job site (Velors `work_sound`); Bedrock
 /// uses the same `mob.villager.*` family as `mob_sound_base`.
 pub fn profession_work_sound(id: &str) -> Option<&'static str> {
     match id {
@@ -19891,7 +19891,7 @@ pub fn profession_work_sound(id: &str) -> Option<&'static str> {
 }
 
 /// Items a villager of this profession picks up / asks neighbours
-/// for (Horizon `requestedItems`; only the farmer has any vanilla).
+/// for (Velors `requestedItems`; only the farmer has any vanilla).
 pub fn profession_requested_items(id: &str) -> &'static [&'static str] {
     if id == "farmer" {
         &["minecraft:wheat", "minecraft:wheat_seeds",
@@ -19902,7 +19902,7 @@ pub fn profession_requested_items(id: &str) -> &'static [&'static str] {
 }
 
 // Villager level/xp/trade-unlock arithmetic has one canonical
-// owner: `horizon_gameplay::villager_level` (`LEVEL_XP`,
+// owner: `velors_gameplay::villager_level` (`LEVEL_XP`,
 // `level_for_xp`, `trade_unlocked`, `apply_trade_xp`). The local
 // `villager_level_for_xp` duplicate was deleted (W28).
 
@@ -19950,7 +19950,7 @@ impl TradeOffer {
     /// to 1..=64.
     pub fn price_with_hero(&self, reputation: i32,
                            hero_level: i32) -> i32 {
-        // Single owner: horizon-core trading arithmetic via
+        // Single owner: velors-core trading arithmetic via
         // the villager lane's Bedrock bridge (demand surcharge,
         // positive-only reputation, hero discount with the
         // vanilla minimum-1 reduction, clamped 1..=64).
@@ -20151,7 +20151,7 @@ pub fn trade_table(profession: &str) -> &'static [TradeDef] {
     }
 }
 
-/// Gossip kinds (Horizon `GossipType`, vanilla values).
+/// Gossip kinds (Velors `GossipType`, vanilla values).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GossipType {
     MajorNegative,
@@ -20226,18 +20226,18 @@ pub struct VillagerState {
     /// Food points in inventory (breed/golem willingness input).
     pub food_level: i32,
     /// Wheat carried (farmer harvest / ground pickup), spent by
-    /// Horizon `villager_make_bread` at the composter. Kept apart
+    /// Velors `villager_make_bread` at the composter. Kept apart
     /// from `food_level`: wheat is not food until baked. Not yet
     /// persisted (persistence lane owns the record format).
     pub wheat: i32,
     /// Bone meal carried (composter output), preserved across the
-    /// Horizon shadow level instead of vanishing on sync-out.
+    /// Velors shadow level instead of vanishing on sync-out.
     /// Spending it (`villager_bonemeal`, live in the social
     /// pass over seeded crops) needs a crop position the
     /// social pass does not have; not yet persisted either.
     pub bone_meal: i32,
     /// Player runtime ids that hurt this villager since the last
-    /// reputation drain (`damage_mob` queues, Horizon
+    /// reputation drain (`damage_mob` queues, Velors
     /// `pending_hurt_by` shape). Drained by the social pass:
     /// `queue_hurt` + `villager_reputation_tick` under the cfg,
     /// minor-negative gossip directly in the fallback. Transient:
@@ -20289,7 +20289,7 @@ impl VillagerState {
         let old = std::mem::take(&mut self.offers);
         let seed = self.trade_seed;
         self.offers = trade_table(self.profession).iter()
-            .filter(|d| horizon_gameplay::villager_level::trade_unlocked(
+            .filter(|d| velors_gameplay::villager_level::trade_unlocked(
                 i32::from(d.0), i32::from(self.level)))
             .map(|d| {
                 let prev = old.iter()
@@ -20409,13 +20409,13 @@ impl VillagerState {
             return false;
         }
         for offer in &mut self.offers {
-            // Single owner: horizon-core `updated_demand`
+            // Single owner: velors-core `updated_demand`
             // (demand += uses - (max_uses - uses)); the
             // Bedrock clamp to -max..=2*max stays here, with
             // corrupt persisted fields bounded first so the
             // clamp bounds can never invert or overflow.
             let max_uses = offer.max_uses.clamp(0, 1_000_000);
-            offer.demand = horizon_core::trading::updated_demand(
+            offer.demand = velors_core::trading::updated_demand(
                 offer.demand.clamp(-1_000_000, 1_000_000),
                 offer.uses.clamp(-1_000_000, 1_000_000),
                 max_uses,
@@ -20534,7 +20534,7 @@ pub fn execute_trade(state: &mut VillagerState, index: usize,
     let reputation = state.reputation(player);
     let offer = state.offers.get_mut(index)?;
     if offer.is_out_of_stock()
-        || !horizon_gameplay::villager_level::trade_unlocked(
+        || !velors_gameplay::villager_level::trade_unlocked(
             i32::from(offer.level), i32::from(state.level))
     {
         return None;
@@ -20545,7 +20545,7 @@ pub fn execute_trade(state: &mut VillagerState, index: usize,
         offer.buy, offer.buy_b, offer.buy_b_count, offer.sell,
         offer.sell_count, offer.enchant, offer.villager_xp);
     state.locked = true;
-    // Horizon: REPUTATION_CHANGE_PER_TRADE = 2.
+    // Velors: REPUTATION_CHANGE_PER_TRADE = 2.
     state.add_gossip(player, GossipType::Trading, 2);
     // Player xp orb roll: uniform 3..=6, derived
     // splitmix-style from the stable trade seed +
@@ -20575,10 +20575,10 @@ pub fn execute_trade(state: &mut VillagerState, index: usize,
             // (it never breeds). A corrupt stored pair left
             // by the old villager-path accumulation
             // normalises back with one offer refresh.
-            let verdict = horizon_gameplay::wandering_trader::
+            let verdict = velors_gameplay::wandering_trader::
                 trader_trade_xp(
                     state.xp, i32::from(state.level), xp,
-                    roll_for(horizon_gameplay::wandering_trader::
+                    roll_for(velors_gameplay::wandering_trader::
                         TRADER_XP));
             state.xp = verdict.xp;
             if verdict.needs_offer_refresh {
@@ -20591,7 +20591,7 @@ pub fn execute_trade(state: &mut VillagerState, index: usize,
             // Canonical xp/level transition: negative gain
             // grants nothing, total saturates, level never
             // demotes.
-            let gain = horizon_gameplay::villager_level::
+            let gain = velors_gameplay::villager_level::
                 apply_trade_xp(
                     state.xp, i32::from(state.level), xp);
             state.xp = gain.xp;
@@ -20602,7 +20602,7 @@ pub fn execute_trade(state: &mut VillagerState, index: usize,
             // Willingness is the real `food_level` pool
             // through the owner's `villager_willing_to_breed`
             // threshold.
-            let willing = horizon_gameplay::villager_level::
+            let willing = velors_gameplay::villager_level::
                 villager_willing_to_breed(state.food_level);
             let player_xp = gain.player_xp_willing(
                 roll_for(gain.xp), true, willing);
@@ -20613,7 +20613,7 @@ pub fn execute_trade(state: &mut VillagerState, index: usize,
             // this.
             let regen_ticks = if leveled_up {
                 state.pending_level_up_regen = true;
-                horizon_gameplay::villager_level::
+                velors_gameplay::villager_level::
                     LEVEL_UP_REGEN_TICKS
             } else {
                 0
@@ -20635,7 +20635,7 @@ pub fn execute_trade(state: &mut VillagerState, index: usize,
     })
 }
 
-/// Villager daily activity (Horizon `activity_at`, vanilla
+/// Villager daily activity (Velors `activity_at`, vanilla
 /// schedule; times are time-of-day ticks 0..24000).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VillagerActivity {
@@ -20648,7 +20648,7 @@ pub enum VillagerActivity {
 pub fn villager_activity(baby: bool, time_of_day: i32)
     -> VillagerActivity
 {
-    // Horizon villager schedule core (`mob_ai::Schedule`).
+    // Velors villager schedule core (`mob_ai::Schedule`).
     match crate::mob_ai::Schedule::villager(baby)
         .activity_at(i64::from(time_of_day))
     {
@@ -20661,7 +20661,7 @@ pub fn villager_activity(baby: bool, time_of_day: i32)
 }
 
 // ---------------------------------------------------------------------------
-// Raids (adapted from Horizon src/raid.rs; Bedrock raider ids)
+// Raids (adapted from Velors src/raid.rs; Bedrock raider ids)
 // ---------------------------------------------------------------------------
 
 pub const RAID_MAX_OMEN_LEVEL: i32 = 5;
@@ -20744,7 +20744,7 @@ pub enum RaidStatus {
 }
 
 /// Side effects for the server (spawn packets, boss bar, hero
-/// effect), mirroring Horizon's transport-free `Action` design.
+/// effect), mirroring Velors's transport-free `Action` design.
 #[derive(Clone, Debug, PartialEq)]
 pub enum RaidAction {
     SpawnWave { wave: i32, spawns: Vec<RaidSpawn>, center: [i32; 3] },
@@ -20953,7 +20953,7 @@ impl Raid {
 }
 
 /// Wave spawn position: a ring around the centre that closes in
-/// as the pre-raid countdown runs down (Horizon `find_spawn_pos`,
+/// as the pre-raid countdown runs down (Velors `find_spawn_pos`,
 /// without its chunk/village checks — the caller validates ground).
 pub fn raid_spawn_pos(center: [i32; 3], cooldown_ticks: i64,
                       rng: &mut Rng) -> [i32; 3] {
@@ -20974,9 +20974,9 @@ pub const RAID_LEADER_TAG: &str = "velors:raid_leader";
 
 /// Drive one raid for one tick against the real mob slice — the
 /// entry point `server.rs::tick_entities` calls (see
-/// HORIZON_MOB_AI.md hooks). Counts living tagged raiders and
+/// VELORS_MOB_AI.md hooks). Counts living tagged raiders and
 /// villagers near the centre, registers nearby players as heroes,
-/// advances the Horizon wave state machine and materialises any
+/// advances the Velors wave state machine and materialises any
 /// SpawnWave action into real mobs (ground-snapped ring spawn,
 /// riders included as separate mobs beside their ravager — Bedrock
 /// rider seating is a server packet concern). Returns the new mobs
@@ -21059,7 +21059,7 @@ pub fn tick_raid(raid: &mut Raid, mobs: &[Mob], players: &[PlayerView],
 }
 
 // ---------------------------------------------------------------------------
-// Goal priorities (Horizon goals.rs arbitration model)
+// Goal priorities (Velors goals.rs arbitration model)
 // ---------------------------------------------------------------------------
 
 /// Goal control flags: a running goal locks its flags; a new goal
@@ -21169,14 +21169,14 @@ pub fn goal_priorities(short: &str) -> &'static [(i32, &'static str)] {
 }
 
 // ---------------------------------------------------------------------------
-// Spawn-cap scaling / peaceful rules (Horizon natural_spawning.rs)
+// Spawn-cap scaling / peaceful rules (Velors natural_spawning.rs)
 // ---------------------------------------------------------------------------
 
 /// Ticks between natural-spawn passes per category (vanilla:
 /// monsters every tick, creatures every 400).
 pub fn spawn_pass_interval(category: Category) -> u64 {
-    u64::from(horizon_gameplay::natural_spawning::SpawnTicks::default()
-        .of(horizon_category(category)))
+    u64::from(velors_gameplay::natural_spawning::SpawnTicks::default()
+        .of(velors_category(category)))
 }
 
 /// Category cap scaled by spawnable chunks around players:
@@ -21185,26 +21185,26 @@ pub fn spawn_pass_interval(category: Category) -> u64 {
 pub fn mob_cap_scaled(category: Category, spawnable_chunks: usize)
     -> usize
 {
-    horizon_gameplay::natural_spawning::cap_scaled(
-        horizon_category(category),
-        &horizon_gameplay::natural_spawning::SpawnLimits::VANILLA,
+    velors_gameplay::natural_spawning::cap_scaled(
+        velors_category(category),
+        &velors_gameplay::natural_spawning::SpawnLimits::VANILLA,
         spawnable_chunks).max(0) as usize
 }
 
 /// Instant-despawn distance from the nearest player (vanilla 128;
 /// water-ambient 64). Random despawn starts beyond 32.
 pub fn despawn_limit(category: Category) -> f64 {
-    f64::from(horizon_category(category).despawn_distance())
+    f64::from(velors_category(category).despawn_distance())
 }
 
 /// No-despawn (soft) distance from the nearest player:
 /// random despawn only starts beyond it (vanilla 32 for
-/// every category, Horizon `getNoDespawnDistance`).
+/// every category, Velors `getNoDespawnDistance`).
 pub fn despawn_soft_limit(category: Category) -> f64 {
-    f64::from(horizon_category(category).no_despawn_distance())
+    f64::from(velors_category(category).no_despawn_distance())
 }
 
-/// Mobs that may exist/spawn on peaceful (Horizon
+/// Mobs that may exist/spawn on peaceful (Velors
 /// `allowed_in_peaceful`, Bedrock subset).
 pub fn allowed_in_peaceful(short: &str) -> bool {
     // Wither/dragon stay active in peaceful (mob_hostile core).
@@ -21226,7 +21226,7 @@ pub fn allowed_in_peaceful(short: &str) -> bool {
 // ---------------------------------------------------------------------------
 
 
-/// Horizon `RangedAttackGoal` movement for a trident drowned:
+/// Velors `RangedAttackGoal` movement for a trident drowned:
 /// inside the goal radius (10) once the target has been seen
 /// for >= 5 consecutive ticks it stops advancing and throws
 /// from position instead of pressing into melee. Outside the
@@ -21245,7 +21245,7 @@ pub fn drowned_trident_holds_position(
         && see_time >= 5
 }
 
-// Horizon brain-mob machinery adapted to Bedrock: warden anger and
+// Velors brain-mob machinery adapted to Bedrock: warden anger and
 // villager/piglin activity schedules (vanilla values).
 pub fn warden_anger_after(current: i32, stimulus: &str) -> i32 {
     // Stimulus gains are the mob_hostile constants (single
@@ -21267,7 +21267,7 @@ pub fn warden_hostile(anger: i32) -> bool {
 }
 pub fn brain_activity(mob: &str, time_of_day: i64) -> &'static str {
     match mob {
-        // Horizon villager schedule core (adult).
+        // Velors villager schedule core (adult).
         "villager" => match crate::mob_ai::Schedule::villager(false)
             .activity_at(time_of_day)
         {
@@ -21289,84 +21289,84 @@ pub fn brain_activity(mob: &str, time_of_day: i64) -> &'static str {
 
 
 // ---------------------------------------------------------------------------
-// Lane J (2026-12-15) + ENTITIES-LIVE: horizon-gameplay adapter
+// Lane J (2026-12-15) + ENTITIES-LIVE: velors-gameplay adapter
 // boundary for villagers / primed TNT / boats / minecarts / mob
 // looting.
 //
 // HONEST STATUS — read before claiming anything is "wired":
-// * `build.rs` sets `--cfg bedrock_horizon_gameplay` by default
-//   (opt-out BH_NO_HORIZON_GAMEPLAY=1), so the direct paths below
+// * `build.rs` sets `--cfg velors_gameplay` by default
+//   (opt-out BH_NO_VELORS_GAMEPLAY=1), so the direct paths below
 //   compile in. Compiled-in is not live; live means a real caller
 //   reaches it on the running server.
 // * LIVE under the cfg today: the 200-tick villager social pass in
-//   `tick_mobs_impl` (`horizon_villager_social_tick`), which
+//   `tick_mobs_impl` (`velors_villager_social_tick`), which
 //   instantiates villager.rs' `DirectVillagerGameplay` over
-//   `BedrockHorizonLevel` and runs reputation drain (hurt hits
+//   `VelorsLevel` and runs reputation drain (hurt hits
 //   queued by `damage_mob`, seeded via `queue_hurt`), pairwise
 //   meet, farmer composter work (bread from carried wheat + seed
 //   composting) and golem check on live Bedrock villagers.
 // * LIVE: ground loot. `tick_mobs_impl` calls `mob_loot_pickup`
 //   every tick step, and `server.rs` swapped to
 //   `tick_mobs_with_items` / `tick_mobs_single_with_items`
-//   (near mobs + `&mut dim.items`), so Horizon `tick_mob_looting`
+//   (near mobs + `&mut dim.items`), so Velors `tick_mob_looting`
 //   + `villager_pickups` + `piglins::piglin_pickups` run on the
 //   live server (swap pinned in
-//   tests/horizon_gameplay_items_wiring.rs). Piglin admire
+//   tests/velors_gameplay_items_wiring.rs). Piglin admire
 //   finish (`piglins::finish_admiring`) runs in `mob_ai_inner`
 //   on a one-mob bridge level; piglin state single owner is
 //   `Mob::piglin` (`PiglinState`) + `admire_until`.
 // * NOT WIRED, exact blockers (detail at the social pass):
-//   Horizon villager birth (the free-bed scan is wired into
+//   Velors villager birth (the free-bed scan is wired into
 //   Bedrock breeding in `mob_ai` via `villager_birth_bed`, but
 //   `adapter.birth` itself still does not run in this pass),
 //   wandering-trader
 //   spawner via `adapter.spawner` (the live clock is the
 //   server-held `DirectVillagerState`/`TraderSpawnerState`
 //   ticking `wandering_trader_spawn`, whose placement now
-//   runs the villager.rs Horizon-order cores; still no
+//   runs the villager.rs Velors-order cores; still no
 //   `TraderLevel` impl and no bell POI at this layer),
 //   bonemeal spending (no crop position),
-//   throw/trade-pending direct forms (horizon-client types /
+//   throw/trade-pending direct forms (velors-client types /
 //   acting-connection state the bridge does not carry).
 //   Murdered IS wired: `apply_cross_mob_events` runs direct
 //   `villagers::villager_murdered` over the witness-filtered
-//   shadow level (`horizon_villager_murdered`); the local
+//   shadow level (`velors_villager_murdered`); the local
 //   `villager_witness_kill` duplicate is opt-out fallback only.
-// * `DirectHorizonGameplay` (this file's adapter) IS live: the
+// * `DirectVelorsGameplay` (this file's adapter) IS live: the
 //   loot pass runs mob-looting/villager-pickups/reputation
-//   through it over `BedrockHorizonLevel`. The social pass
+//   through it over `VelorsLevel`. The social pass
 //   uses villager.rs' `DirectVillagerGameplay` instead. Pure
-//   TNT/boat/minecart rules behind `HorizonGameplayAdapter`
+//   TNT/boat/minecart rules behind `VelorsGameplayAdapter`
 //   still have no server caller — Bedrock formulas in this
 //   file stay live there; do not claim them wired.
-// * The `horizon_*` helpers at the bottom of this section call
-//   vendored `horizon-world` / `horizon-core` via
-//   `crate::horizon_adapter` in every build; they are reference
+// * The `velors_*` helpers at the bottom of this section call
+//   vendored `velors-world` / `velors-core` via
+//   `crate::velors_adapter` in every build; they are reference
 //   call sites, deliberately NOT swapped into Bedrock formulas
 //   where Java and Bedrock values differ (see notes).
 // ---------------------------------------------------------------------------
 
 /// True in a default build (`build.rs` emits
-/// `--cfg bedrock_horizon_gameplay`; BH_NO_HORIZON_GAMEPLAY=1
+/// `--cfg velors_gameplay`; BH_NO_VELORS_GAMEPLAY=1
 /// makes it false). This flag alone does NOT mean every direct
 /// system is live — see the section header for which systems a
 /// real caller reaches (social pass and ground loot yes, via
-/// the server `tick_mobs_with_items` swap; Horizon birth /
+/// the server `tick_mobs_with_items` swap; Velors birth /
 /// trader-spawner not run here).
 #[allow(unexpected_cfgs)]
-pub const HORIZON_GAMEPLAY_WIRED: bool =
-    cfg!(bedrock_horizon_gameplay);
+pub const VELORS_GAMEPLAY_WIRED: bool =
+    cfg!(velors_gameplay);
 
-/// `horizon_gameplay::minecarts::cart_push_from`
+/// `velors_gameplay::minecarts::cart_push_from`
 /// (`AbstractMinecart.push`): push the cart loses to a non-cart
 /// entity at `feet` (the entity gets a quarter back). Single owner
-/// is Horizon; this only converts the Bedrock array vectors.
+/// is Velors; this only converts the Bedrock array vectors.
 pub fn bedrock_cart_push_from(feet: DVec3, cart: DVec3)
     -> Option<(f64, f64)>
 {
-    horizon_gameplay::minecarts::cart_push_from(
-        horizon_core::geometry::Vec3::new(feet[0], feet[1], feet[2]),
-        horizon_core::geometry::Vec3::new(cart[0], cart[1], cart[2]),
+    velors_gameplay::minecarts::cart_push_from(
+        velors_core::geometry::Vec3::new(feet[0], feet[1], feet[2]),
+        velors_core::geometry::Vec3::new(cart[0], cart[1], cart[2]),
     )
 }
 
@@ -21375,19 +21375,19 @@ pub fn bedrock_cart_push_from(feet: DVec3, cart: DVec3)
 /// behind it. Default methods are the Bedrock fallback rules;
 /// [`BedrockGameplayAdapter`] additionally routes the stateful
 /// villager/mob passes to this file's existing Bedrock functions,
-/// and `DirectHorizonGameplay` overrides everything
-/// with direct `horizon_gameplay::*` calls. Stateful methods take
+/// and `DirectVelorsGameplay` overrides everything
+/// with direct `velors_gameplay::*` calls. Stateful methods take
 /// the Bedrock entity slices so the fallback can run today; the
-/// direct implementation ignores them and runs on its Horizon level
-/// (`BedrockHorizonLevel`, Lane 2 header below; the loot tick
+/// direct implementation ignores them and runs on its Velors level
+/// (`VelorsLevel`, Lane 2 header below; the loot tick
 /// path runs through this adapter).
-pub trait HorizonGameplayAdapter {
-    /// True only for the direct `horizon_gameplay::*` implementation.
-    fn is_direct_horizon(&self) -> bool {
+pub trait VelorsGameplayAdapter {
+    /// True only for the direct `velors_gameplay::*` implementation.
+    fn is_direct_velors(&self) -> bool {
         false
     }
 
-    // --- villagers (horizon_gameplay::villagers) ---
+    // --- villagers (velors_gameplay::villagers) ---
     /// `villagers::villager_reputation_tick`: hurt-by gossip.
     /// Fallback: gossip merge/food sharing (`villager_social_tick`);
     /// hurt gossip itself is applied at damage time in this file.
@@ -21423,7 +21423,7 @@ pub trait HorizonGameplayAdapter {
             .map(|v| v.reputation(player))
     }
 
-    // --- mob looting (horizon_gameplay::mob_looting) ---
+    // --- mob looting (velors_gameplay::mob_looting) ---
     /// `mob_looting::tick_mob_looting`: canPickUpLoot mobs equip
     /// better dropped gear. Fallback: [`mob_loot_pickup`] (needs a
     /// `TickContext`, hence the parameter the direct path ignores).
@@ -21433,33 +21433,33 @@ pub trait HorizonGameplayAdapter {
         mob_loot_pickup(entities, items, &[], None, ctx)
     }
 
-    // --- primed TNT (horizon_gameplay::tnt::PrimedTnt) ---
+    // --- primed TNT (velors_gameplay::tnt::PrimedTnt) ---
     /// Fuse ticks (`PrimedTnt` default 80; Bedrock agrees).
     fn tnt_fuse_ticks(&self) -> i64 {
-        i64::from(horizon_gameplay::tnt::PrimedTnt::DEFAULT_FUSE)
+        i64::from(velors_gameplay::tnt::PrimedTnt::DEFAULT_FUSE)
     }
     /// Explosion power (`PrimedTnt.explosionPower` default 4).
     fn tnt_power(&self) -> f64 {
-        f64::from(horizon_gameplay::tnt::PrimedTnt::DEFAULT_POWER)
+        f64::from(velors_gameplay::tnt::PrimedTnt::DEFAULT_POWER)
     }
     /// Entity AABB (min, max) at feet position `pos`
     /// (`PrimedTnt::bounds`, size 0.98).
     fn tnt_bounds(&self, pos: DVec3) -> (DVec3, DVec3) {
-        // Single owner: Horizon PrimedTnt::bounds_at; the
+        // Single owner: Velors PrimedTnt::bounds_at; the
         // direct adapter inherits this instead of duplicating it.
-        let b = horizon_gameplay::tnt::PrimedTnt::bounds_at(
-            horizon_core::geometry::Vec3::new(pos[0], pos[1], pos[2]));
+        let b = velors_gameplay::tnt::PrimedTnt::bounds_at(
+            velors_core::geometry::Vec3::new(pos[0], pos[1], pos[2]));
         let (min, max) = (b.min_position(), b.max_position());
         ([min.x, min.y, min.z], [max.x, max.y, max.z])
     }
 
-    // --- boats (horizon_gameplay::boats) ---
+    // --- boats (velors_gameplay::boats) ---
     /// `boats::any_boat_wood` direct (bare Bedrock ids parse; the
     /// aux-carrying generic ids map to `None`).
     fn boat_wood<'a>(&self, item: &'a str)
         -> Option<(&'a str, bool)>
     {
-        horizon_gameplay::boats::any_boat_wood(item)
+        velors_gameplay::boats::any_boat_wood(item)
     }
     /// (width, height): `boats::WIDTH`/`HEIGHT` = Bedrock boat size.
     fn boat_size(&self) -> (f64, f64) {
@@ -21469,10 +21469,10 @@ pub trait HorizonGameplayAdapter {
     fn clamp_boat_rider_yaw(&self, yaw: &mut f32, boat_yaw: f32)
         -> f32
     {
-        horizon_gameplay::boats::clamp_rider_yaw(yaw, boat_yaw)
+        velors_gameplay::boats::clamp_rider_yaw(yaw, boat_yaw)
     }
 
-    // --- minecarts (horizon_gameplay::minecarts) ---
+    // --- minecarts (velors_gameplay::minecarts) ---
     /// (width, height): `minecarts::WIDTH`/`HEIGHT` = Bedrock size.
     fn minecart_size(&self) -> (f64, f64) {
         generic_entity_size("minecart")
@@ -21495,9 +21495,9 @@ pub trait HorizonGameplayAdapter {
     }
     /// `minecarts::tnt_ignites_by_collision` (`MinecartTNT.tick`).
     fn tnt_cart_ignites_by_collision(&self,
-                                     horizontal_collision: bool,
+                                     velorstal_collision: bool,
                                      speed_sqr: f64) -> bool {
-        horizontal_collision
+        velorstal_collision
             && speed_sqr >= 0.009_999_999_776_482_582
     }
     /// `minecarts::furnace_fuel_after` (`MinecartFurnace.addFuel`):
@@ -21508,7 +21508,7 @@ pub trait HorizonGameplayAdapter {
     }
     /// `minecarts::can_ride_cart`: boarding cooldown, and a warden
     /// or wither never rides. Takes the Bedrock short name; the
-    /// direct path maps it to Horizon's `Species`.
+    /// direct path maps it to Velors's `Species`.
     fn can_ride_cart(&self, short: &str,
                      boarding_cooldown: i32) -> bool {
         boarding_cooldown <= 0
@@ -21516,14 +21516,14 @@ pub trait HorizonGameplayAdapter {
     }
 }
 
-/// Working fallback behind [`HorizonGameplayAdapter`]: this file's
+/// Working fallback behind [`VelorsGameplayAdapter`]: this file's
 /// existing Bedrock villager/mob functions + the trait's Bedrock
 /// pure rules. Adapted/rewrite logic — explicitly NOT direct
-/// Horizon calls and NOT a verbatim copy.
+/// Velors calls and NOT a verbatim copy.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct BedrockGameplayAdapter;
 
-impl HorizonGameplayAdapter for BedrockGameplayAdapter {
+impl VelorsGameplayAdapter for BedrockGameplayAdapter {
     fn villager_reputation_tick(&mut self, entities: &mut [Mob]) {
         villager_social_tick(entities);
     }
@@ -21536,105 +21536,105 @@ impl HorizonGameplayAdapter for BedrockGameplayAdapter {
     }
 }
 
-/// Direct `horizon_gameplay::*` implementation (always
+/// Direct `velors_gameplay::*` implementation (always
 /// compiled; the loot pass runs it in every build).
-/// `L` is the Horizon level bridge ([`BedrockHorizonLevel`],
-/// below), so `DirectHorizonGameplay<BedrockHorizonLevel>` runs
+/// `L` is the Velors level bridge ([`VelorsLevel`],
+/// below), so `DirectVelorsGameplay<VelorsLevel>` runs
 /// on live Bedrock entities; call `finish` to sync the shadow
-/// level back. Live caller: `horizon_mob_loot_tick` (mob
+/// level back. Live caller: `velors_mob_loot_tick` (mob
 /// looting + villager pickups + reputation through this
 /// adapter, piglin pickups on the same level).
-pub struct DirectHorizonGameplay<L> {
+pub struct DirectVelorsGameplay<L> {
     pub level: L,
 }
 
-impl<L> HorizonGameplayAdapter for DirectHorizonGameplay<L>
+impl<L> VelorsGameplayAdapter for DirectVelorsGameplay<L>
 where
-    L: horizon_gameplay::villager_level::VillagerLevel
-        + horizon_gameplay::mob_looting::LootingLevel,
+    L: velors_gameplay::villager_level::VillagerLevel
+        + velors_gameplay::mob_looting::LootingLevel,
 {
-    fn is_direct_horizon(&self) -> bool {
+    fn is_direct_velors(&self) -> bool {
         true
     }
     fn villager_reputation_tick(&mut self, _entities: &mut [Mob]) {
-        horizon_gameplay::villagers::villager_reputation_tick(
+        velors_gameplay::villagers::villager_reputation_tick(
             &mut self.level);
     }
     fn villager_pickups(&mut self, _entities: &mut [Mob],
                         _items: &mut [ItemEntity]) {
-        horizon_gameplay::villagers::villager_pickups(
+        velors_gameplay::villagers::villager_pickups(
             &mut self.level);
     }
     fn villager_meet(&mut self, _entities: &mut [Mob],
                      a: i64, b: i64) -> usize {
-        horizon_gameplay::villagers::villager_meet(
+        velors_gameplay::villagers::villager_meet(
             &mut self.level, a as u32, b as u32)
     }
     fn villager_golem_check(&mut self, _entities: &mut [Mob],
                             id: i64, needed: usize) {
-        horizon_gameplay::villagers::villager_golem_check(
+        velors_gameplay::villagers::villager_golem_check(
             &mut self.level, id as u32, needed);
     }
     fn mob_looting_tick(&mut self, _entities: &mut [Mob],
                         _items: &mut [ItemEntity],
                         _ctx: &TickContext) -> Vec<EntityEvent> {
-        horizon_gameplay::mob_looting::tick_mob_looting(
+        velors_gameplay::mob_looting::tick_mob_looting(
             &mut self.level);
-        // Horizon mutates its own level state; Bedrock packet
+        // Velors mutates its own level state; Bedrock packet
         // events are the bridge level's job to surface.
         Vec::new()
     }
     fn boat_wood<'a>(&self, item: &'a str)
         -> Option<(&'a str, bool)>
     {
-        horizon_gameplay::boats::any_boat_wood(item)
+        velors_gameplay::boats::any_boat_wood(item)
     }
     fn boat_size(&self) -> (f64, f64) {
-        (horizon_gameplay::boats::WIDTH,
-         horizon_gameplay::boats::HEIGHT)
+        (velors_gameplay::boats::WIDTH,
+         velors_gameplay::boats::HEIGHT)
     }
     fn clamp_boat_rider_yaw(&self, yaw: &mut f32, boat_yaw: f32)
         -> f32
     {
-        horizon_gameplay::boats::clamp_rider_yaw(yaw, boat_yaw)
+        velors_gameplay::boats::clamp_rider_yaw(yaw, boat_yaw)
     }
     fn minecart_size(&self) -> (f64, f64) {
-        (horizon_gameplay::minecarts::WIDTH,
-         horizon_gameplay::minecarts::HEIGHT)
+        (velors_gameplay::minecarts::WIDTH,
+         velors_gameplay::minecarts::HEIGHT)
     }
     fn cart_push_from(&self, feet: DVec3, cart: DVec3)
         -> Option<(f64, f64)>
     {
-        horizon_gameplay::minecarts::cart_push_from(
-            horizon_core::geometry::Vec3::new(
+        velors_gameplay::minecarts::cart_push_from(
+            velors_core::geometry::Vec3::new(
                 feet[0], feet[1], feet[2]),
-            horizon_core::geometry::Vec3::new(
+            velors_core::geometry::Vec3::new(
                 cart[0], cart[1], cart[2]))
     }
     fn cart_seat(&self, cart: DVec3, seat_offset: f64) -> DVec3 {
-        let seat = horizon_gameplay::minecarts::cart_seat(
-            horizon_core::geometry::Vec3::new(
+        let seat = velors_gameplay::minecarts::cart_seat(
+            velors_core::geometry::Vec3::new(
                 cart[0], cart[1], cart[2]),
             seat_offset);
         [seat.x, seat.y, seat.z]
     }
     fn cart_is_destroyed(&self, creative: bool, damage: f32,
                          ignites_tnt: bool) -> bool {
-        horizon_gameplay::minecarts::cart_is_destroyed(
+        velors_gameplay::minecarts::cart_is_destroyed(
             creative, damage, ignites_tnt)
     }
     fn tnt_cart_ignites_by_collision(&self,
-                                     horizontal_collision: bool,
+                                     velorstal_collision: bool,
                                      speed_sqr: f64) -> bool {
-        horizon_gameplay::minecarts::tnt_ignites_by_collision(
-            horizontal_collision, speed_sqr)
+        velors_gameplay::minecarts::tnt_ignites_by_collision(
+            velorstal_collision, speed_sqr)
     }
     fn furnace_cart_fuel_after(&self, fuel: i32) -> Option<i32> {
-        horizon_gameplay::minecarts::furnace_fuel_after(fuel)
+        velors_gameplay::minecarts::furnace_fuel_after(fuel)
     }
     fn can_ride_cart(&self, short: &str,
                      boarding_cooldown: i32) -> bool {
-        use horizon_client_lib::mobs::Species;
+        use velors_client_lib::mobs::Species;
         // Only warden/wither change the answer; every other short
         // name maps to a rideable species for this predicate. A
         // full short-name -> Species table belongs with the level
@@ -21647,12 +21647,12 @@ where
             "villager" => Species::Villager,
             _ => Species::Zombie,
         };
-        horizon_gameplay::minecarts::can_ride_cart(
+        velors_gameplay::minecarts::can_ride_cart(
             species, boarding_cooldown)
     }
 }
 
-impl DirectHorizonGameplay<BedrockHorizonLevel> {
+impl DirectVelorsGameplay<VelorsLevel> {
     /// Sync the shadow level back into the Bedrock slices after
     /// adapter calls; returns spawn/removal/sound events.
     pub fn finish(self, entities: &mut [Mob],
@@ -21672,7 +21672,7 @@ impl DirectHorizonGameplay<BedrockHorizonLevel> {
 // fox_is_consumable_food (ground pickup, both loot paths),
 // fox_eat_held_ready/fox_eat_held, allay_use_decision/
 // allay_can_duplicate (interact); allay fetch/deliver is
-// direct Horizon `allays::tick_allays` in the loot pass;
+// direct Velors `allays::tick_allays` in the loot pass;
 // mob_hostile skeleton/spider/guardian/
 // shulker/wither/breeze/warden/dragon/creaking
 // *_tick_decision cores + spider_can_acquire_now/climb,
@@ -21682,7 +21682,7 @@ impl DirectHorizonGameplay<BedrockHorizonLevel> {
 // cursed player, server SelfOnly forwarding still owed),
 // witch_put_
 // potion_away, warden_investigate, breeze_leap_decision,
-// piglin hand/finish cores (fallback) and direct Horizon
+// piglin hand/finish cores (fallback) and direct Velors
 // piglins::* (cfg path). Vanilla deltas taken deliberately:
 // bogged bow cycle 70/50, guardian beam 80t (elder 60t),
 // shulker range 20 + cadence 20+(0..10)*10, wither skull
@@ -21705,7 +21705,7 @@ impl DirectHorizonGameplay<BedrockHorizonLevel> {
 // 2026-12-16 (machine tick at mob_ai_inner top, damage
 // refusal, persisted charged tag; mid-charge restore
 // restarts the 220t — remaining ticks not persisted).
-// NOT ADOPTED, exact blockers: Horizon `adapter.birth` (the
+// NOT ADOPTED, exact blockers: Velors `adapter.birth` (the
 // free-bed scan hook is wired into Bedrock breeding instead),
 // bonemeal spending (crop position + block write), composter
 // layer writes (fill level read is real now; compost stays
@@ -21713,7 +21713,7 @@ impl DirectHorizonGameplay<BedrockHorizonLevel> {
 // spawner (persistent `DirectVillagerState` must be held/
 // ticked/saved by the server — done server-side: ONE held
 // state ticks per overworld tick and placement runs
-// through `wandering_trader_spawn`'s adopted Horizon
+// through `wandering_trader_spawn`'s adopted Velors
 // order (2026-12-16); remaining: bell POI threading +
 // biome-tag table, see that fn's header. The social pass
 // still constructs its adapter fresh per pass and drops
@@ -21773,7 +21773,7 @@ impl DirectHorizonGameplay<BedrockHorizonLevel> {
 // server arm; cast pose/movement lock/invisibility
 // scaling still owed, see `tick_evoker_spell_state`).
 // Allay pocket/fetch/deliver and fox/dolphin pickup are
-// direct Horizon in the loot pass;
+// direct Velors in the loot pass;
 // fox search/walk-to-item runs via the loot pass
 // `tick_foxes` point sync-out to brain `wanted_item` plus
 // the mob_ai_inner consumer (dolphin MoveToItemGoal the
@@ -21787,23 +21787,23 @@ impl DirectHorizonGameplay<BedrockHorizonLevel> {
 // state meanings changed to core steps/timers.
 // ---------------------------------------------------------------------------
 // Lane 2 (2026-12-15): the level bridge the Lane J header called the
-// blocker — `BedrockHorizonLevel` implements Horizon's
+// blocker — `VelorsLevel` implements Velors's
 // `mob_level::MobLevel` + `villager_level::VillagerLevel` +
 // `mob_looting::LootingLevel` + `piglin_level::PiglinLevel`
 // over Bedrock state, so the direct
-// `horizon_gameplay::{villagers,mob_looting,piglins}` calls run
+// `velors_gameplay::{villagers,mob_looting,piglins}` calls run
 // on live entities from the real tick paths (`tick_mobs_impl`'s
 // 200-tick villager social pass, `mob_loot_pickup`, and piglin
 // admire finish in `mob_ai_inner`).
 //
-// Shape: Horizon gameplay owns its state (`JoinList<Mob>`,
+// Shape: Velors gameplay owns its state (`JoinList<Mob>`,
 // `JoinList<ItemEntity>`, `World`, `Items`, `StationData`,
 // `BlockFacts`), so the bridge is a per-pass shadow level:
 // sync-in from the Bedrock slices (one dimension per pass), run the
-// direct Horizon calls, sync-out (`apply_back`) into the same
+// direct Velors calls, sync-out (`apply_back`) into the same
 // Bedrock slices + `EntityEvent`s for spawns/removals/sounds the
 // server must realise. Nothing here persists between passes; every
-// field Horizon mutates that Bedrock has a home for is written back
+// field Velors mutates that Bedrock has a home for is written back
 // (held/armor, persistent, villager food/seeds/gossip/sleeping/bed/
 // workstation/bell, dropped-item counts/removals), and shadow
 // entities with no Bedrock original become `SpawnMob`/`SpawnItem`
@@ -21812,13 +21812,13 @@ impl DirectHorizonGameplay<BedrockHorizonLevel> {
 //
 // Honest limits (read before claiming vanilla):
 // * Cfg-gated, on by default: `build.rs` emits
-//   `--cfg bedrock_horizon_gameplay` unless
-//   BH_NO_HORIZON_GAMEPLAY=1. In the default build the social
+//   `--cfg velors_gameplay` unless
+//   BH_NO_VELORS_GAMEPLAY=1. In the default build the social
 //   pass below runs on live villagers and the loot pass runs on
 //   live mobs/items via the server `tick_mobs_with_items` swap
 //   (Lane J header). Phone verification is still the ground truth.
 // * `Items` is the shared Route B catalog lend
-//   (`horizon_adapter::horizon_item_catalog()` ->
+//   (`velors_adapter::velors_item_catalog()` ->
 //   `inventory::items::item_catalog()`, built once from Bedrock
 //   tables; NOT `Items::load`/items.json), borrowed as
 //   `&'static`, never cloned or mutated here. It replaces the
@@ -21835,7 +21835,7 @@ impl DirectHorizonGameplay<BedrockHorizonLevel> {
 //   totem, tags add `minecraft:planks` and
 //   `piglin_preferred_weapons` gains the golden tools/armor,
 //   and `block_items`/`order` are populated. Residual miss:
-//   catalog keys are Horizon-spelled, so a Bedrock stack name
+//   catalog keys are Velors-spelled, so a Bedrock stack name
 //   that renames/aux-expands (`tallgrass`, `item.frame`, bare
 //   `dye`/`bed`) or is unknown now misses `get` where the old
 //   synthesis invented an entry; consumers then default
@@ -21846,7 +21846,7 @@ impl DirectHorizonGameplay<BedrockHorizonLevel> {
 //   `intern_bedrock_name`, name/fluid exact, rest air defaults);
 //   enchantment components and tags
 //   beyond the catalog's 13 are absent.
-// * Bedrock villager `food_level` is one pool; Horizon splits
+// * Bedrock villager `food_level` is one pool; Velors splits
 //   `food_level` + inventory stacks. Sync-in materialises the pool
 //   as bread/carrot stacks (plus seeds/wheat/bone meal from their
 //   own fields), sync-out folds `ext.food_level + inventory food`
@@ -21868,19 +21868,19 @@ impl DirectHorizonGameplay<BedrockHorizonLevel> {
 //   (level >= 7) is left alone instead of consuming seeds. Advancement triggers
 //   (`trigger_block_for`, `on_item_pickup`) are no-ops: Bedrock has
 //   no advancement lane in this file.
-// * Golem rule divergence: Horizon's `villager_golem_check`
+// * Golem rule divergence: Velors's `villager_golem_check`
 //   (5 wanting villagers who slept recently) replaces Bedrock's
 //   `iron_golem_village_spawn` census rule in the social pass when
 //   the cfg is on. Bed-linked villagers count as slept; a golem
 //   already within 16 blocks suppresses re-summoning.
 // ---------------------------------------------------------------------------
 
-pub use horizon_level::BedrockHorizonLevel;
+pub use velors_level::VelorsLevel;
 
-pub mod horizon_level {
+pub mod velors_level {
     use super::*;
-    use horizon_client_lib as hc;
-    use horizon_gameplay::mob_level::{MobLevel, MobParts};
+    use velors_client_lib as hc;
+    use velors_gameplay::mob_level::{MobLevel, MobParts};
     use std::sync::Arc;
 
     type HMob = hc::mobs::Mob;
@@ -21888,7 +21888,7 @@ pub mod horizon_level {
     type HStack = hc::items::ItemStack;
     use hc::mobs::{equip, villager, Species, Who};
 
-    /// Bedrock player runtime id -> the UUID Horizon gossip keys on.
+    /// Bedrock player runtime id -> the UUID Velors gossip keys on.
     /// Deterministic and reversible (`runtime_from_uuid`); the marker
     /// word keeps bridge UUIDs from colliding with real player UUIDs
     /// a future lane may supply.
@@ -21901,16 +21901,16 @@ pub mod horizon_level {
         })
     }
 
-    fn horizon_id(runtime_id: i64) -> Option<u32> {
+    fn velors_id(runtime_id: i64) -> Option<u32> {
         u32::try_from(runtime_id).ok().filter(|id| *id != 0)
     }
 
-    /// Bedrock short name -> Horizon species, via the id mapping
-    /// (`zombie_pigman` -> `zombified_piglin`, ...) and Horizon's own
+    /// Bedrock short name -> Velors species, via the id mapping
+    /// (`zombie_pigman` -> `zombified_piglin`, ...) and Velors's own
     /// species table. `None` for non-mob actors (boats, TNT, frames):
     /// they stay out of the shadow level.
     pub fn species_of(short: &str) -> Option<Species> {
-        let id = horizon_mob_id(short)?;
+        let id = velors_mob_id(short)?;
         let name = id.strip_prefix("minecraft:").unwrap_or(&id);
         hc::mobs::species::ALL
             .iter()
@@ -21937,7 +21937,7 @@ pub mod horizon_level {
             Some(Category::Passive) => "creature",
             _ => "misc",
         };
-        let id = horizon_mob_id(short)
+        let id = velors_mob_id(short)
             .unwrap_or_else(|| format!("minecraft:{short}"));
         let name = id.strip_prefix("minecraft:").unwrap_or(&id).to_string();
         Arc::new(hc::mobs::MobType {
@@ -22006,15 +22006,15 @@ pub mod horizon_level {
     }
 
     fn to_hstack(name: &str, count: u32) -> HStack {
-        let name = horizon_items::recipe_sources::qualified(name);
+        let name = velors_items::recipe_sources::qualified(name);
         HStack::new(&name, count)
     }
 
     /// Shadow level over one dimension's Bedrock slices. Build with
-    /// [`BedrockHorizonLevel::new`], run direct
-    /// `horizon_gameplay::*` calls, then
-    /// [`BedrockHorizonLevel::apply_back`].
-    pub struct BedrockHorizonLevel {
+    /// [`VelorsLevel::new`], run direct
+    /// `velors_gameplay::*` calls, then
+    /// [`VelorsLevel::apply_back`].
+    pub struct VelorsLevel {
         mobs: hc::join_seq::JoinList<HMob>,
         dropped: hc::join_seq::JoinList<HItem>,
         ticked: hc::fast_hash::FxHashSet<u32>,
@@ -22023,21 +22023,21 @@ pub mod horizon_level {
         stations: hc::stations::StationData,
         facts: hc::blocks::BlockFacts,
         world: hc::world::World,
-        item_areas: horizon_gameplay::item_areas::ItemAreas,
+        item_areas: velors_gameplay::item_areas::ItemAreas,
         next_entity: u32,
         dimension: i32,
-        /// The level name as a held value (Horizon `level_name`
+        /// The level name as a held value (Velors `level_name`
         /// holder seam): resolved once from the Bedrock dimension
         /// id at construction, read by `MobLevel::dimension` and
         /// the allay noteblock `GlobalPos` instead of re-deriving
         /// the name at each site. Unknown ids fold to overworld
         /// explicitly here, once.
-        level_name: horizon_core::level_name::LevelName,
+        level_name: velors_core::level_name::LevelName,
         mob_griefing: bool,
-        /// Horizon id -> Bedrock runtime id, for sync-out/events.
+        /// Velors id -> Bedrock runtime id, for sync-out/events.
         mob_ids: HashMap<u32, i64>,
         item_ids: HashMap<u32, i64>,
-        /// Villager horizon id -> player runtime id that last hurt it
+        /// Villager velors id -> player runtime id that last hurt it
         /// (the `hurt_by_uuid` fallback for unstamped player hits).
         hurt_credit: HashMap<u32, i64>,
         tick: u64,
@@ -22065,7 +22065,7 @@ pub mod horizon_level {
         crops: HashMap<[i32; 3], String>,
     }
 
-    impl BedrockHorizonLevel {
+    impl VelorsLevel {
         pub fn new(
             entities: &[Mob],
             items: &[ItemEntity],
@@ -22075,10 +22075,10 @@ pub mod horizon_level {
             blocks: HashMap<[i32; 3], String>,
         ) -> Self {
             let level_name =
-                horizon_core::level_name::LevelName::from_bedrock_id(
+                velors_core::level_name::LevelName::from_bedrock_id(
                     dimension)
                 .unwrap_or(
-                    horizon_core::level_name::LevelName::OVERWORLD);
+                    velors_core::level_name::LevelName::OVERWORLD);
             let mut types: HashMap<String, Arc<hc::mobs::MobType>> =
                 HashMap::new();
             let mut mobs = hc::join_seq::JoinList::default();
@@ -22096,7 +22096,7 @@ pub mod horizon_level {
                 !m.dead && m.dimension == dimension
             }) {
                 let (Some(id), Some(species)) =
-                    (horizon_id(e.runtime_id), species_of(&e.short))
+                    (velors_id(e.runtime_id), species_of(&e.short))
                 else {
                     continue;
                 };
@@ -22105,12 +22105,12 @@ pub mod horizon_level {
                     .clone();
                 let mut m = HMob::new(
                     id, kind,
-                    horizon_core::geometry::Vec3::new(
+                    velors_core::geometry::Vec3::new(
                         e.position[0], e.position[1], e.position[2]),
                     e.yaw as f32,
                 );
                 m.health = e.health as f32;
-                m.velocity = horizon_core::geometry::Vec3::new(
+                m.velocity = velors_core::geometry::Vec3::new(
                     e.velocity[0], e.velocity[1], e.velocity[2]);
                 m.age = e.age.min(u64::from(u32::MAX)) as u32;
                 m.on_ground = e.on_ground;
@@ -22130,7 +22130,7 @@ pub mod horizon_level {
                 m.ai.target = e.target.map(|t| match t {
                     TargetRef::Player(_) => Who::Player,
                     TargetRef::Mob(mid) => {
-                        Who::Mob(horizon_id(mid).unwrap_or(0))
+                        Who::Mob(velors_id(mid).unwrap_or(0))
                     }
                 });
                 m.ai.last_hurt_by = e.last_hurt_by.map(|t| match t {
@@ -22139,7 +22139,7 @@ pub mod horizon_level {
                         Who::Player
                     }
                     TargetRef::Mob(mid) => {
-                        Who::Mob(horizon_id(mid).unwrap_or(0))
+                        Who::Mob(velors_id(mid).unwrap_or(0))
                     }
                 });
                 if let Some(name) = &e.held_item {
@@ -22153,17 +22153,17 @@ pub mod horizon_level {
                         1
                     };
                     m.extra.set_slot_stack(
-                        horizon_items::equipment::MAINHAND,
+                        velors_items::equipment::MAINHAND,
                         Some(to_hstack(name, held_count)));
                 }
                 // Bedrock armor container (head-first 0..3) ->
-                // Horizon equipment ordinal: `equipment::ARMOR`
+                // Velors equipment ordinal: `equipment::ARMOR`
                 // is that head..feet ordinal list, the single
                 // owner; no local slot-pair table here.
                 for bedrock_slot in 0..4 {
                     if let Some(name) = &e.armor[bedrock_slot] {
                         m.extra.set_slot_stack(
-                            horizon_items::equipment::ARMOR
+                            velors_items::equipment::ARMOR
                                 [bedrock_slot],
                             Some(to_hstack(name, 1)));
                     }
@@ -22175,7 +22175,7 @@ pub mod horizon_level {
                     // and stays false for foxes. Adult-only +
                     // no_ai preserve the facade assignment
                     // gates this replaces. `ints[1]` is the
-                    // Horizon fox item timer (`took_item`
+                    // Velors fox item timer (`took_item`
                     // zeroes it); the facade `held_ticks`
                     // (already incremented this tick) is its
                     // Bedrock home.
@@ -22245,7 +22245,7 @@ pub mod horizon_level {
                     // Allay fetch/deliver state from its Bedrock
                     // home (`passive.allay`); held filter is
                     // slot 0 above. `can_pick_up_loot` is the
-                    // Horizon allay branch (held + cooldown),
+                    // Velors allay branch (held + cooldown),
                     // so `pick_up_loot` is not seeded. The
                     // facade exempted allays from `no_ai`, so
                     // the shadow keeps `no_ai` false and
@@ -22285,7 +22285,7 @@ pub mod horizon_level {
                     m.extra.piglin.brain_tick = m.age;
                     if let Some((name, count)) = &e.piglin.offhand {
                         m.extra.set_slot_stack(
-                            horizon_items::equipment::OFFHAND,
+                            velors_items::equipment::OFFHAND,
                             Some(to_hstack(name, *count)));
                         m.extra.using_item = e.admire_until
                             .saturating_sub(ctx.tick) as i32;
@@ -22310,7 +22310,7 @@ pub mod horizon_level {
                     m.extra.piglin.hit_stop = e.piglin.hit_stop;
                 }
                 // Mob looting: gear a mob picked up drops for
-                // certain when replaced (Horizon writes chance
+                // certain when replaced (Velors writes chance
                 // 2.0 at equip); the shadow level is rebuilt
                 // per pass, so re-seed it from the Bedrock
                 // picked-up tag proxy or replaced picked-up
@@ -22391,7 +22391,7 @@ pub mod horizon_level {
                         } else {
                             0
                         };
-                    // Social pass cadence is 200 ticks; Horizon's
+                    // Social pass cadence is 200 ticks; Velors's
                     // 1200-tick gossip gate would starve it (header).
                     ext.last_gossip_time = ctx.tick as i64 - 1200;
                 }
@@ -22404,10 +22404,10 @@ pub mod horizon_level {
             for it in items.iter().filter(|i| {
                 !i.dead && i.dimension == dimension
             }) {
-                let Some(id) = horizon_id(it.runtime_id) else {
+                let Some(id) = velors_id(it.runtime_id) else {
                     continue;
                 };
-                let pos = horizon_core::geometry::Vec3::new(
+                let pos = velors_core::geometry::Vec3::new(
                     it.position[0], it.position[1], it.position[2]);
                 item_ids.insert(id, it.runtime_id);
                 dropped.push(HItem {
@@ -22425,7 +22425,7 @@ pub mod horizon_level {
                     target: None,
                     position: pos,
                     previous: pos,
-                    velocity: horizon_core::geometry::Vec3::new(
+                    velocity: velors_core::geometry::Vec3::new(
                         it.velocity[0], it.velocity[1], it.velocity[2]),
                     on_ground: it.on_ground,
                     fall_distance: 0.0,
@@ -22434,29 +22434,29 @@ pub mod horizon_level {
                     bob_offset: 0.0,
                     ticks: it.age.min(u64::from(u32::MAX)) as u32,
                     needs_sync: false,
-                    stuck: horizon_core::geometry::Vec3::ZERO,
+                    stuck: velors_core::geometry::Vec3::ZERO,
                     was_touching_water: false,
                     no_gravity: false,
                     vertical_collision: false,
-                    horizontal_collision: false,
-                    random: horizon_core::random::EntityRandom::own(
-                        horizon_core::random::LegacyRandom::new(
+                    velorstal_collision: false,
+                    random: velors_core::random::EntityRandom::own(
+                        velors_core::random::LegacyRandom::new(
                             it.runtime_id)),
                 });
             }
             let next_entity = mob_ids.keys().chain(item_ids.keys())
                 .copied().max().unwrap_or(0);
             let items_table =
-                crate::horizon_adapter::horizon_item_catalog();
+                crate::velors_adapter::velors_item_catalog();
             let seen = mobs.iter()
                 .map(|m| m.seen(None, items_table)).collect();
             let mut world = hc::world::World::new(
-                horizon_world::registry::BlockStateId(0),
+                velors_world::registry::BlockStateId(0),
                 ctx.tick as i64);
             world.game_time = ctx.tick as i64;
             world.day_time = i64::from(ctx.time_of_day);
             // BlockFacts live slice: intern the real Bedrock name
-            // snapshot into the Horizon table and store the same
+            // snapshot into the Velors table and store the same
             // cells in the shadow World, so gameplay
             // `facts.get(world.block(..))` reads (composter, fluid,
             // note block) answer instead of always air. This
@@ -22544,7 +22544,7 @@ pub mod horizon_level {
         /// lane's entry point; see header on double-counting).
         pub fn queue_hurt(&mut self, villager_runtime: i64,
                           attacker: TargetRef) {
-            let Some(id) = horizon_id(villager_runtime) else {
+            let Some(id) = velors_id(villager_runtime) else {
                 return;
             };
             let (who, stamped) = match attacker {
@@ -22553,7 +22553,7 @@ pub mod horizon_level {
                     (Who::Player, Some(uuid_from_runtime(pid)))
                 }
                 TargetRef::Mob(mid) => {
-                    (Who::Mob(horizon_id(mid).unwrap_or(0)), None)
+                    (Who::Mob(velors_id(mid).unwrap_or(0)), None)
                 }
             };
             if let Some(m) = self.mobs.iter_mut().find(|m| m.id == id) {
@@ -22593,14 +22593,14 @@ pub mod horizon_level {
             }
         }
 
-        fn bedrock_mob_id(&self, horizon: u32) -> i64 {
-            self.mob_ids.get(&horizon).copied()
-                .unwrap_or(i64::from(horizon))
+        fn bedrock_mob_id(&self, velors: u32) -> i64 {
+            self.mob_ids.get(&velors).copied()
+                .unwrap_or(i64::from(velors))
         }
 
         /// Sync-out into the Bedrock slices; returns the events the
         /// server must realise (spawns, removals, sounds, particles,
-        /// metadata dirties collected during the Horizon calls).
+        /// metadata dirties collected during the Velors calls).
         pub fn apply_back(mut self, entities: &mut [Mob],
                           items: &mut [ItemEntity])
             -> Vec<EntityEvent>
@@ -22610,7 +22610,7 @@ pub mod horizon_level {
                 .enumerate().map(|(i, m)| (m.runtime_id, i)).collect();
             for m in self.mobs.iter() {
                 let Some(&runtime) = self.mob_ids.get(&m.id) else {
-                    // Spawned inside Horizon (golem, bred child):
+                    // Spawned inside Velors (golem, bred child):
                     // the server assigns the real runtime id.
                     events.push(EntityEvent::SpawnMob {
                         kind: m.kind.id.clone(),
@@ -22633,13 +22633,13 @@ pub mod horizon_level {
                 let mut dirty = held != e.held_item;
                 e.held_item = held;
                 for bedrock_slot in 0..4 {
-                    let horizon_slot = horizon_core::equipment_slot
+                    let velors_slot = velors_core::equipment_slot
                         ::EquipmentSlot::from_bedrock_armor_index(
                             bedrock_slot,
                         )
                         .expect("0..4 are the Bedrock armor cells")
                         .ordinal();
-                    let worn = m.extra.slot_id(horizon_slot)
+                    let worn = m.extra.slot_id(velors_slot)
                         .map(str::to_string);
                     dirty |= worn != e.armor[bedrock_slot];
                     e.armor[bedrock_slot] = worn;
@@ -22767,7 +22767,7 @@ pub mod horizon_level {
                         let sitting = st.flags
                             & hc::mobs::panda::FLAG_SIT != 0
                             || e.held_item.as_deref().is_some_and(
-                                horizon_gameplay::panda_level::panda_eats_from_ground);
+                                velors_gameplay::panda_level::panda_eats_from_ground);
                         dirty |= sitting != e.sitting;
                         e.sitting = sitting;
                         e.passive.animal.sitting = sitting;
@@ -22845,7 +22845,7 @@ pub mod horizon_level {
                 }
                 if let Some(state) = &mut e.villager {
                     if let Some(ext) = villager::ext(m) {
-                        // Horizon `Items::villager_food` over the
+                        // Velors `Items::villager_food` over the
                         // shared Route B catalog (bread 4,
                         // carrot/potato/beetroot 1; cooked meats
                         // carry no `villager_food` component and
@@ -22930,7 +22930,7 @@ pub mod horizon_level {
                     && self.item_ids.values().any(|r| *r == it.runtime_id)
                     && !surviving.contains(&it.runtime_id)
                 {
-                    // Discarded inside Horizon (picked up whole).
+                    // Discarded inside Velors (picked up whole).
                     it.dead = true;
                     events.push(EntityEvent::RemoveItem {
                         id: it.runtime_id });
@@ -22940,7 +22940,7 @@ pub mod horizon_level {
         }
     }
 
-    impl MobLevel for BedrockHorizonLevel {
+    impl MobLevel for VelorsLevel {
         type Equip = ();
         fn parts(&mut self) -> MobParts<'_> {
             MobParts {
@@ -22964,12 +22964,12 @@ pub mod horizon_level {
             w
         }
         fn dimension(&self) -> &'static str {
-            // The held Horizon `level_name` value (resolved once
+            // The held Velors `level_name` value (resolved once
             // at construction; unknown-id fold lives there).
             self.level_name.as_str()
         }
         fn player_by_uuid(&self, uuid: [i32; 4])
-            -> Option<(horizon_core::geometry::Vec3, [f64; 3])>
+            -> Option<(velors_core::geometry::Vec3, [f64; 3])>
         {
             let runtime = runtime_from_uuid(uuid)?;
             // Sole caller is `allays::liked_player`: survival/
@@ -22980,7 +22980,7 @@ pub mod horizon_level {
                     *id == runtime && matches!(gamemode, 0 | 2)
                 })
                 .map(|(_, p, _)| (
-                    horizon_core::geometry::Vec3::new(p[0], p[1], p[2]),
+                    velors_core::geometry::Vec3::new(p[0], p[1], p[2]),
                     [p[0], p[1] + EYE_HEIGHT, p[2]],
                 ))
         }
@@ -23007,7 +23007,7 @@ pub mod horizon_level {
                       thrower: Option<[i32; 4]>) -> Option<u32> {
             self.next_entity += 1;
             let id = self.next_entity;
-            let pos = horizon_core::geometry::Vec3::new(
+            let pos = velors_core::geometry::Vec3::new(
                 at[0], at[1], at[2]);
             self.dropped.push(HItem {
                 attachment_lifetime: Default::default(),
@@ -23022,7 +23022,7 @@ pub mod horizon_level {
                 target: None,
                 position: pos,
                 previous: pos,
-                velocity: horizon_core::geometry::Vec3::new(
+                velocity: velors_core::geometry::Vec3::new(
                     velocity[0], velocity[1], velocity[2]),
                 on_ground: false,
                 fall_distance: 0.0,
@@ -23031,13 +23031,13 @@ pub mod horizon_level {
                 bob_offset: 0.0,
                 ticks: 0,
                 needs_sync: false,
-                stuck: horizon_core::geometry::Vec3::ZERO,
+                stuck: velors_core::geometry::Vec3::ZERO,
                 was_touching_water: false,
                 no_gravity: false,
                 vertical_collision: false,
-                horizontal_collision: false,
-                random: horizon_core::random::EntityRandom::own(
-                    horizon_core::random::LegacyRandom::new(
+                velorstal_collision: false,
+                random: velors_core::random::EntityRandom::own(
+                    velors_core::random::LegacyRandom::new(
                         i64::from(id))),
             });
             Some(id)
@@ -23047,7 +23047,7 @@ pub mod horizon_level {
         }
         fn play_sound(&mut self, event: &str, at: [f64; 3],
                       volume: f32, pitch: f32) {
-            // Java-shaped ids from Horizon calls; map the
+            // Java-shaped ids from Velors calls; map the
             // fox spit onto its Bedrock name (facade path
             // reached `mob.fox.spit` via `sound_event`).
             let name = match event {
@@ -23088,34 +23088,34 @@ pub mod horizon_level {
             -> Self::Equip {}
         fn equip_item_if_possible(&mut self, index: usize,
                                   stack: &HStack) -> Option<u32> {
-            horizon_gameplay::mob_looting::equip_item_if_possible(
+            velors_gameplay::mob_looting::equip_item_if_possible(
                 self, index, stack)
         }
         fn stack_facts(&self, m: &HMob, stack: &HStack,
                        slot: equip::Slot) -> equip::Facts {
             let stations = self.stations.clone();
-            horizon_gameplay::mob_looting::stack_facts(
+            velors_gameplay::mob_looting::stack_facts(
                 self, &stations, m, stack, slot)
         }
     }
 
-    impl horizon_gameplay::mob_looting::LootingLevel
-        for BedrockHorizonLevel
+    impl velors_gameplay::mob_looting::LootingLevel
+        for VelorsLevel
     {
         fn can_replace(&self, index: usize, stack: &HStack,
                        slot: equip::Slot) -> bool {
             let items = self.items;
-            horizon_gameplay::mob_looting::can_replace(
+            velors_gameplay::mob_looting::can_replace(
                 self, items, index, stack, slot)
         }
         fn attributes(&self, m: &HMob, stack: &HStack,
                       slot: equip::Slot) -> (f64, f64, f64) {
-            // Horizon's attribute chain over the catalog
+            // Velors's attribute chain over the catalog
             // modifiers, with Bedrock armor/weapon values as
             // the fallback for a stack name the catalog keys
             // differently (see header residual miss).
             let (armor, toughness, attack) =
-                horizon_gameplay::mob_looting::attributes(
+                velors_gameplay::mob_looting::attributes(
                     self.items, m, stack, slot);
             let name = &*stack.item;
             (
@@ -23134,18 +23134,18 @@ pub mod horizon_level {
     /// `PiglinLevel` seam cannot (catalog lends, Bedrock
     /// barter roll, Bedrock throw target); every copied
     /// method runs through the trait defaults delegating to
-    /// `horizon_gameplay::piglins::*` (verbatim overrides
+    /// `velors_gameplay::piglins::*` (verbatim overrides
     /// deleted, defaults are the single owner). Live caller:
-    /// `horizon_mob_loot_tick` runs `piglin_pickups` every
+    /// `velors_mob_loot_tick` runs `piglin_pickups` every
     /// tick step with items; admire finish runs in
     /// `mob_ai_inner` on a one-mob level.
-    impl horizon_gameplay::piglin_level::PiglinLevel
-        for BedrockHorizonLevel
+    impl velors_gameplay::piglin_level::PiglinLevel
+        for VelorsLevel
     {
         fn res_items(&self) -> &hc::items::Items { self.items }
         fn world_items(&self) -> &hc::items::Items { self.items }
         fn piglin_barter_items(&mut self) -> Vec<HStack> {
-            use horizon_core::random::RandomSource as _;
+            use velors_core::random::RandomSource as _;
             // Level random is seeded by ctx.tick in `new`, so
             // the roll varies per tick (not a fixed stack).
             let (name, count) = piglin_barter_roll(
@@ -23154,7 +23154,7 @@ pub mod horizon_level {
             vec![to_hstack(name, count)]
         }
         fn piglin_throw_target(
-            &self, at: horizon_core::geometry::Vec3,
+            &self, at: velors_core::geometry::Vec3,
         ) -> Option<[f64; 3]> {
             self.players.iter()
                 .filter(|(_, _, gamemode)| *gamemode != 3)
@@ -23169,12 +23169,12 @@ pub mod horizon_level {
     }
 
     /// Allay bridge: `AllayLevel` defaults run the direct
-    /// copied `horizon_gameplay::allays` bodies over this level.
-    /// Live caller: `horizon_mob_loot_tick` runs
+    /// copied `velors_gameplay::allays` bodies over this level.
+    /// Live caller: `velors_mob_loot_tick` runs
     /// `allays::tick_allays` first every tick step (and on
     /// allay-only ticks with no dropped items).
-    impl horizon_gameplay::allays::AllayLevel
-        for BedrockHorizonLevel
+    impl velors_gameplay::allays::AllayLevel
+        for VelorsLevel
     {
         // deliver/liked_player/liked_uuid: trait defaults.
         fn allay_is_note_block(&self, pos: [i32; 3]) -> bool {
@@ -23186,27 +23186,27 @@ pub mod horizon_level {
     }
 
     /// Fox bridge: `FoxLevel` delegates to the direct
-    /// copied `horizon_gameplay::foxes::*` over this level.
-    /// Live caller: `horizon_mob_loot_tick` runs
+    /// copied `velors_gameplay::foxes::*` over this level.
+    /// Live caller: `velors_mob_loot_tick` runs
     /// `foxes::tick_foxes` every tick step with items.
     /// `fox_food` is the harmonized `Fox.isConsumableFood`:
     /// catalog food+consumable unioned with the Bedrock
     /// subset list, so candidate eligibility never narrows
     /// versus the deleted facade swap take; the same
-    /// union is the held fact here (Horizon has one
+    /// union is the held fact here (Velors has one
     /// predicate), so a catalog-only held food (e.g. milk
     /// bucket) blocks a swap — vanilla-shaped.
-    impl horizon_gameplay::foxes::FoxLevel
-        for BedrockHorizonLevel
+    impl velors_gameplay::foxes::FoxLevel
+        for VelorsLevel
     {
         fn fox_food(&self, item: &str) -> bool {
-            horizon_gameplay::foxes::fox_food(self.items, item)
+            velors_gameplay::foxes::fox_food(self.items, item)
                 || crate::mob_passive::fox_is_consumable_food(
                     item)
         }
         fn fox_pick_up(&mut self, fox_index: usize,
                        item_index: usize) {
-            horizon_gameplay::foxes::fox_pick_up(
+            velors_gameplay::foxes::fox_pick_up(
                 self, fox_index, item_index);
         }
     }
@@ -23215,13 +23215,13 @@ pub mod horizon_level {
     /// tag / love decision / creative consume guard; the
     /// acting-player parts land in the level's panda flags
     /// for `interact_mob` to realise as events. Live
-    /// callers: `horizon_mob_loot_tick` runs
+    /// callers: `velors_mob_loot_tick` runs
     /// `pandas::tick_pandas` every tick step,
     /// `interact_mob` runs `pandas::interact_panda`, and
     /// `tick_mobs_impl`'s post-phase runs
     /// `pandas::panda_sneezed` on a baby sneeze.
-    impl horizon_gameplay::panda_level::PandaLevel
-        for BedrockHorizonLevel
+    impl velors_gameplay::panda_level::PandaLevel
+        for VelorsLevel
     {
         fn is_creative(&self) -> bool { self.panda_creative }
         fn panda_in_love(&mut self, _index: usize) {
@@ -23234,8 +23234,8 @@ pub mod horizon_level {
         }
     }
 
-    impl horizon_gameplay::villager_level::VillagerLevel
-        for BedrockHorizonLevel
+    impl velors_gameplay::villager_level::VillagerLevel
+        for VelorsLevel
     {
         fn items(&self) -> &hc::items::Items { self.items }
         fn stations(&self) -> &hc::stations::StationData {
@@ -23315,7 +23315,7 @@ pub mod horizon_level {
             // canonical mapping (12 happy -> 23, 13 angry ->
             // 22; raw 12/13 are fish-hook events on Bedrock,
             // unknown events drop).
-            let Some(event) = horizon_gameplay::villager_level::
+            let Some(event) = velors_gameplay::villager_level::
                 bedrock_actor_event(event) else { return };
             let runtime = self.bedrock_mob_id(id);
             self.events.push(EntityEvent::ActorEvent {
@@ -23325,7 +23325,7 @@ pub mod horizon_level {
             });
         }
         fn bonemeal_grow(&mut self,
-                         pos: horizon_core::position::BlockPos,
+                         pos: velors_core::position::BlockPos,
                          _stack: &mut HStack) -> (bool, Option<bool>) {
             // Real grow over the seeded crop snapshot via the
             // single bonemeal decision owner; the write is a
@@ -23333,7 +23333,7 @@ pub mod horizon_level {
             // and the snapshot follows so the repick gates on
             // the grown level. Unseeded/non-crop/mature cells
             // grow nothing and spend nothing.
-            use horizon_core::random::RandomSource as _;
+            use velors_core::random::RandomSource as _;
             let cell = [pos.x, pos.y, pos.z];
             let Some(name) = self.crops.get(&cell).cloned() else {
                 return (false, None);
@@ -23355,13 +23355,13 @@ pub mod horizon_level {
                 }).unwrap_or(0);
             let roll = 2 + self.world.random
                 .next_int_bound(4).unwrap_or(0);
-            let outcome = horizon_world::level::bedrock_bonemeal_use::<()>(
+            let outcome = velors_world::level::bedrock_bonemeal_use::<()>(
                 short, false, growth, false, false,
-                &horizon_world::level::BedrockBonemealCtx::default(),
+                &velors_world::level::BedrockBonemealCtx::default(),
                 0.0, roll,
-                || horizon_world::level::BedrockSaplingBonemeal::None);
-            let horizon_world::level::BedrockBonemealOutcome::Spend {
-                action: horizon_world::level::BedrockBonemealAction::Grow {
+                || velors_world::level::BedrockSaplingBonemeal::None);
+            let velors_world::level::BedrockBonemealOutcome::Spend {
+                action: velors_world::level::BedrockBonemealAction::Grow {
                     state_key, new_value },
                 success: true,
             } = outcome else {
@@ -23379,7 +23379,7 @@ pub mod horizon_level {
             // `UseBonemeal.pickNextTarget`: reservoir pick
             // over valid crops in the farmer's 3x3x3, draws
             // from the level random (seeded per pass).
-            use horizon_core::random::RandomSource as _;
+            use velors_core::random::RandomSource as _;
             let m = self.mobs.iter().find(|m| m.id == id)?;
             let center = [m.position.x.floor() as i32,
                           m.position.y.floor() as i32,
@@ -23398,7 +23398,7 @@ pub mod horizon_level {
                             .unwrap_or(name);
                         let short = bare.rsplit(':').next()
                             .unwrap_or(bare);
-                        let Some(max) = horizon_world::level::
+                        let Some(max) = velors_world::level::
                             bedrock_crop_max_growth(short)
                         else { continue };
                         if !matches!(short, "wheat" | "carrots"
@@ -23429,13 +23429,13 @@ pub mod horizon_level {
             picked
         }
         fn level_event(&mut self,
-                       event: horizon_world::level::LevelEvent) {
+                       event: velors_world::level::LevelEvent) {
             // Whole-event resolution is canonical in
-            // horizon_gameplay::villager_level (Sound plus
+            // velors_gameplay::villager_level (Sound plus
             // 1500/1505; corrupt sound parameters and every
             // other variant/id drop); this adapter only
             // realises the outcome.
-            use horizon_gameplay::villager_level::{
+            use velors_gameplay::villager_level::{
                 bedrock_level_outcome, BedrockLevelOutcome,
             };
             match bedrock_level_outcome(&event) {
@@ -23522,7 +23522,7 @@ pub mod horizon_level {
     /// via `queue_hurt`, clearing the Bedrock queue so the
     /// social and loot drains can never apply a hit twice.
     /// Call before `villager_reputation_tick` on the level.
-    fn seed_pending_hurt(level: &mut BedrockHorizonLevel,
+    fn seed_pending_hurt(level: &mut VelorsLevel,
                          entities: &mut [Mob], dimension: i32) {
         let mut queued: Vec<(i64, i64)> = Vec::new();
         for m in entities.iter_mut().filter(|m| {
@@ -23541,7 +23541,7 @@ pub mod horizon_level {
         }
     }
 
-    /// Direct Horizon `villagers::villager_murdered`: villagers
+    /// Direct Velors `villagers::villager_murdered`: villagers
     /// who witnessed a player kill gossip major-negative about
     /// the killer. Live caller: `apply_cross_mob_events`'
     /// player-killed-villager arm (the local
@@ -23549,15 +23549,15 @@ pub mod horizon_level {
     /// fallback now, same pattern as the social/loot passes).
     /// Witness selection stays Bedrock-side input (alive
     /// villagers in-dimension within 16 blocks, the old rule)
-    /// because Horizon's `murder_witnesses` shim has no
+    /// because Velors's `murder_witnesses` shim has no
     /// distance/visibility filter — feeding it the whole
     /// dimension would gossip world-wide. The gossip add
-    /// itself (type, amount, cap) is Horizon's, synced back
+    /// itself (type, amount, cap) is Velors's, synced back
     /// through `apply_back` into `VillagerState::gossips`,
     /// where trade prices read it. A killer runtime id that
-    /// does not fit Horizon's u32 connection id cannot be
+    /// does not fit Velors's u32 connection id cannot be
     /// keyed and records nothing.
-    pub fn horizon_villager_murdered(
+    pub fn velors_villager_murdered(
         entities: &mut [Mob], victim_runtime: i64, pos: DVec3,
         dimension: i32, killer: i64, ctx: &TickContext,
     ) -> Vec<EntityEvent> {
@@ -23572,25 +23572,25 @@ pub mod horizon_level {
         if witnesses.is_empty() {
             return Vec::new();
         }
-        let mut level = BedrockHorizonLevel::new(
+        let mut level = VelorsLevel::new(
             &witnesses, &[], &[], ctx, dimension, HashMap::new());
-        // The victim is dead, so sync-in excluded it; Horizon
+        // The victim is dead, so sync-in excluded it; Velors
         // takes it by value-shape only (species + id exclusion).
         let victim = HMob::new(
-            horizon_id(victim_runtime).unwrap_or(0),
+            velors_id(victim_runtime).unwrap_or(0),
             mob_type_for("villager", Species::Villager),
-            horizon_core::geometry::Vec3::new(pos[0], pos[1], pos[2]),
+            velors_core::geometry::Vec3::new(pos[0], pos[1], pos[2]),
             0.0);
-        horizon_gameplay::villagers::villager_murdered(
+        velors_gameplay::villagers::villager_murdered(
             &mut level, &victim, true, Some(killer));
         level.apply_back(entities, &mut [])
     }
 
-    /// Direct Horizon villager social pass, replacing
+    /// Direct Velors villager social pass, replacing
     /// `villager_social_tick` in `tick_mobs_impl` under the cfg:
     /// reputation drain, pairwise `villager_meet` both ways within
     /// the Bedrock 8-block social radius, golem check per villager.
-    pub fn horizon_villager_social_tick(
+    pub fn velors_villager_social_tick(
         entities: &mut [Mob], players: &[PlayerView],
         ctx: &TickContext, world: &dyn BlockAccess,
     ) -> Vec<EntityEvent> {
@@ -23635,7 +23635,7 @@ pub mod horizon_level {
             if villagers.is_empty() {
                 continue;
             }
-            // Farmers standing at a composter workstation: Horizon
+            // Farmers standing at a composter workstation: Velors
             // `villager_work_at_composter` (make bread from carried
             // wheat, then compost seeds to bone meal).
             let composters: Vec<(i64, [i32; 3])> = entities.iter()
@@ -23651,7 +23651,7 @@ pub mod horizon_level {
                         .then_some((m.runtime_id, ws))
                 })
                 .collect();
-            let mut level = BedrockHorizonLevel::new(
+            let mut level = VelorsLevel::new(
                 entities, &[], players, ctx, dimension, blocks);
             // Real biome per villager column for `biome_facts`
             // (birth variant / finalizeSpawn rules).
@@ -23683,9 +23683,9 @@ pub mod horizon_level {
             //   persistent spawner state) and must stay unticked
             //   here — the live clock is the server-held state
             //   ticking `wandering_trader_spawn` (adopted
-            //   Horizon placement order, 2026-12-16). Ticking
+            //   Velors placement order, 2026-12-16). Ticking
             //   this one too would dual-drive. Remaining:
-            //   `BedrockHorizonLevel` has no `TraderLevel`
+            //   `VelorsLevel` has no `TraderLevel`
             //   (bell POI / biome tag not threaded in).
             use crate::villager::{
                 DirectVillagerGameplay, VillagerGameplayAdapter,
@@ -23707,12 +23707,12 @@ pub mod horizon_level {
             for id in villagers {
                 adapter.golem_check(&mut dummy, id as u64, 5);
             }
-            // Farmer bonemeal pass (Horizon `UseBonemeal`):
+            // Farmer bonemeal pass (Velors `UseBonemeal`):
             // awake farmers carrying bone meal grow one valid
             // crop in their 3x3x3. Crop cells are seeded from
             // the real world (state-carrying names), the
             // target is the reservoir `bonemeal_pick`, and
-            // the grow/writeback/event/repick run in Horizon
+            // the grow/writeback/event/repick run in Velors
             // `villager_bonemeal` via the direct adapter.
             // Cadence is this 200-tick social pass, not the
             // per-tick brain (honest limit, header).
@@ -23748,10 +23748,10 @@ pub mod horizon_level {
                     }
                 }
                 for runtime in farmers {
-                    let Some(id) = horizon_id(runtime) else {
+                    let Some(id) = velors_id(runtime) else {
                         continue;
                     };
-                    use horizon_gameplay::villager_level::
+                    use velors_gameplay::villager_level::
                         VillagerLevel as _;
                     if let Some(cell) =
                         adapter.level.bonemeal_pick(id)
@@ -23767,23 +23767,23 @@ pub mod horizon_level {
         events
     }
 
-    /// Direct Horizon loot pass: `allays::tick_allays`
+    /// Direct Velors loot pass: `allays::tick_allays`
     /// (fetch/deliver) + `tick_mob_looting` (canPickUpLoot
     /// equip) + `villager_pickups` (food/seeds/profession
     /// wants) + `piglins::piglin_pickups` (gold admire/barter
     /// state) + reputation drain, per dimension, via
-    /// `DirectHorizonGameplay` over the bridge level.
+    /// `DirectVelorsGameplay` over the bridge level.
     /// `players`/`world` feed the allay liked-player deposit
     /// and liked-note-block check; callers without them pass
     /// empty/`None` and allays then only fetch.
-    pub fn horizon_mob_loot_tick(
+    pub fn velors_mob_loot_tick(
         mobs: &mut [Mob], items: &mut [ItemEntity],
         players: &[PlayerView],
         world: Option<&dyn BlockAccess>,
         ctx: &TickContext,
     ) -> Vec<EntityEvent> {
         // Allay, fox, dolphin and panda ground pickup run
-        // HERE as direct Horizon (single driver in every
+        // HERE as direct Velors (single driver in every
         // build; facade arms + item assignment deleted).
         let mut events = Vec::new();
         for dimension in dimensions_of(mobs, items) {
@@ -23855,32 +23855,32 @@ pub mod horizon_level {
                     }
                 }
             }
-            // DirectHorizonGameplay is the live caller here
+            // DirectVelorsGameplay is the live caller here
             // (not dead code): mob looting + villager pickups +
             // reputation run through the adapter over the
             // bridge level; allay/fox/dolphin/piglin pickups
             // run on the same level directly.
-            let level = BedrockHorizonLevel::new(
+            let level = VelorsLevel::new(
                 mobs, items, players, ctx, dimension, blocks);
-            let mut adapter = DirectHorizonGameplay { level };
+            let mut adapter = DirectVelorsGameplay { level };
             // Allay fetch/deliver (direct copied
             // `allays::tick_allays`): pocket take in reach,
             // wanted-item walk target, one-item throw to the
             // liked note block/player. First, preserving the
             // facade pre-phase priority over fox/villager/
             // piglin takes of the same stack.
-            horizon_gameplay::allays::tick_allays(
+            velors_gameplay::allays::tick_allays(
                 &mut adapter.level);
             // Fox ground pickup (direct copied
             // `foxes::tick_foxes`): split-1 take, spit held
             // ahead, food-swap gate on the item timer.
-            horizon_gameplay::foxes::tick_foxes(
+            velors_gameplay::foxes::tick_foxes(
                 &mut adapter.level);
             // Dolphin ground pickup + MoveToItemGoal search
             // (direct copied `foxes::tick_dolphins`):
             // whole-stack take into an empty mouth,
             // guaranteed drop; facade arm deleted.
-            horizon_gameplay::foxes::tick_dolphins(
+            velors_gameplay::foxes::tick_dolphins(
                 &mut adapter.level);
             // Panda ground pickup + food scan (direct copied
             // `pandas::tick_pandas`): split-1 bamboo/cake take
@@ -23895,21 +23895,21 @@ pub mod horizon_level {
                         m.runtime_id, in_water(m, world));
                 }
             }
-            horizon_gameplay::pandas::tick_pandas(
+            velors_gameplay::pandas::tick_pandas(
                 &mut adapter.level);
             adapter.mob_looting_tick(&mut [], &mut [], ctx);
             adapter.villager_pickups(&mut [], &mut []);
             // Piglin ground pickup (direct copied
             // `piglins::piglin_pickups`): loved/currency/food/
             // gear, admire start, stash/equip. Bedrock admire
-            // is 160t, Horizon/Java 119t: freshly started
+            // is 160t, Velors/Java 119t: freshly started
             // admire/seen-admire timers are extended to 160.
             let fresh: Vec<u32> = adapter.level.mobs.iter()
                 .filter(|m| m.species() == Species::Piglin
                     && m.extra.using_item <= 0
                     && m.extra.piglin.seen_admire <= 0)
                 .map(|m| m.id).collect();
-            use horizon_gameplay::piglin_level::PiglinLevel as _;
+            use velors_gameplay::piglin_level::PiglinLevel as _;
             adapter.level.piglin_pickups();
             for m in adapter.level.mobs.iter_mut() {
                 if fresh.contains(&m.id) {
@@ -23956,7 +23956,7 @@ pub mod horizon_level {
                 31, ItemStack::new("minecraft:bamboo", 3, 0),
                 [0.5, 64.0, 0.5], [0.0; 3], 0, 0)];
             let ctx = TickContext::default();
-            let events = horizon_mob_loot_tick(
+            let events = velors_mob_loot_tick(
                 &mut mobs, &mut items, &[], None, &ctx);
             assert_eq!(mobs[0].held_item.as_deref(),
                 Some("minecraft:bamboo"));
@@ -23991,7 +23991,7 @@ pub mod horizon_level {
                 [0.5, 64.5, 0.5], [0.0; 3], 0, 0)];
             let ctx = TickContext::default();
             let player = PlayerView::new(7, [1.5, 64.0, 0.5]);
-            horizon_mob_loot_tick(
+            velors_mob_loot_tick(
                 &mut mobs, &mut items, &[player.clone()], None,
                 &ctx);
             assert_eq!(mobs[0].passive.allay.pocket_count, 3);
@@ -24002,7 +24002,7 @@ pub mod horizon_level {
             // Deliver: one item thrown toward the liked player
             // even with no dropped items in the slice, pocket
             // and 60-tick pickup cooldown sync back.
-            let events = horizon_mob_loot_tick(
+            let events = velors_mob_loot_tick(
                 &mut mobs, &mut [], &[player], None, &ctx);
             assert_eq!(mobs[0].passive.allay.pocket_count, 2);
             assert_eq!(mobs[0].passive.allay.pickup_cooldown, 60);
@@ -24020,7 +24020,7 @@ pub mod horizon_level {
 
         #[test]
         fn composter_level_reads_snapshot_fill_level() {
-            use horizon_gameplay::villager_level::VillagerLevel as _;
+            use velors_gameplay::villager_level::VillagerLevel as _;
             let ctx = TickContext::default();
             let blocks = HashMap::from([
                 ([1, 64, 0],
@@ -24033,7 +24033,7 @@ pub mod horizon_level {
                 ([3, 64, 0], "minecraft:composter".to_string()),
                 ([4, 64, 0], "minecraft:stone".to_string()),
             ]);
-            let level = BedrockHorizonLevel::new(
+            let level = VelorsLevel::new(
                 &[], &[], &[], &ctx, 0, blocks);
             assert_eq!(level.composter_level([1, 64, 0]), Some(5));
             assert_eq!(level.composter_level([2, 64, 0]), Some(8));
@@ -24056,7 +24056,7 @@ pub mod horizon_level {
                  "minecraft:flowing_water[liquid_depth=3]"
                      .to_string()),
             ]);
-            let level = BedrockHorizonLevel::new(
+            let level = VelorsLevel::new(
                 &[], &[], &[], &ctx, 0, blocks);
             let plain = level.world.block(1, 64, 0);
             let depth = level.world.block(2, 64, 0);
@@ -24085,7 +24085,7 @@ pub mod horizon_level {
                     [4.5, 64.0, 0.5], [0.0; 3], 0, 0),
             ];
             let ctx = TickContext::default();
-            let events = horizon_mob_loot_tick(
+            let events = velors_mob_loot_tick(
                 &mut mobs, &mut items, &[], None, &ctx);
             assert_eq!(mobs[0].held_item.as_deref(),
                        Some("minecraft:diamond_sword"));
@@ -24109,7 +24109,7 @@ pub mod horizon_level {
             let mut items = vec![ItemEntity::new(
                 20, ItemStack::new("minecraft:shield", 1, 0),
                 [0.5, 64.0, 0.5], [0.0; 3], 0, 0)];
-            horizon_mob_loot_tick(&mut mobs, &mut items, &[], None, &ctx);
+            velors_mob_loot_tick(&mut mobs, &mut items, &[], None, &ctx);
             assert!(mobs[0].held_item.is_none());
             assert!(!items[0].dead && items[0].stack.count == 1);
             // Picked-up gear replaced by better loot drops
@@ -24125,7 +24125,7 @@ pub mod horizon_level {
                 21, ItemStack::new(
                     "minecraft:diamond_sword", 1, 0),
                 [0.5, 64.0, 0.5], [0.0; 3], 0, 0)];
-            let events = horizon_mob_loot_tick(
+            let events = velors_mob_loot_tick(
                 &mut mobs, &mut items, &[], None, &ctx);
             assert_eq!(mobs[0].held_item.as_deref(),
                        Some("minecraft:diamond_sword"));
@@ -24137,7 +24137,7 @@ pub mod horizon_level {
 
         #[test]
         fn piglin_ground_gold_admire_sync_back() {
-            // Direct Horizon piglin_pickups: adult piglin takes
+            // Direct Velors piglin_pickups: adult piglin takes
             // 1 gold ingot from a ground stack into the off
             // hand and admires for the Bedrock 160t.
             let piglin = Mob::new(10, "minecraft:piglin",
@@ -24147,7 +24147,7 @@ pub mod horizon_level {
                 20, ItemStack::new("minecraft:gold_ingot", 3, 0),
                 [0.5, 64.0, 0.5], [0.0; 3], 0, 0)];
             let ctx = TickContext { tick: 1000, ..Default::default() };
-            horizon_mob_loot_tick(&mut mobs, &mut items, &[], None, &ctx);
+            velors_mob_loot_tick(&mut mobs, &mut items, &[], None, &ctx);
             assert_eq!(mobs[0].piglin.offhand.as_ref()
                            .map(|(n, c)| (n.as_str(), *c)),
                        Some(("minecraft:gold_ingot", 1)));
@@ -24169,7 +24169,7 @@ pub mod horizon_level {
                 20, ItemStack::new("minecraft:sweet_berries", 1, 0),
                 [5.5, 64.0, 0.5], [0.0; 3], 0, 0)];
             let ctx = TickContext { tick: 100, ..Default::default() };
-            horizon_mob_loot_tick(&mut mobs, &mut items, &[], None, &ctx);
+            velors_mob_loot_tick(&mut mobs, &mut items, &[], None, &ctx);
             assert!(mobs[0].held_item.is_none());
             assert_eq!(
                 mobs[0].brain.get("wanted_item", 100)
@@ -24183,7 +24183,7 @@ pub mod horizon_level {
             let mut items = vec![ItemEntity::new(
                 21, ItemStack::new("minecraft:cod", 3, 0),
                 [0.5, 64.0, 0.5], [0.0; 3], 0, 0)];
-            horizon_mob_loot_tick(&mut mobs, &mut items, &[], None, &ctx);
+            velors_mob_loot_tick(&mut mobs, &mut items, &[], None, &ctx);
             assert_eq!(mobs[0].held_item.as_deref(),
                        Some("minecraft:cod"));
             assert!(items[0].dead);
@@ -24191,7 +24191,7 @@ pub mod horizon_level {
             // next pass's `PlayWithItemsGoal` throw spawns all
             // 3 (not 1) and empties the mouth.
             assert_eq!(mobs[0].passive.animal.held_count, 3);
-            let events = horizon_mob_loot_tick(
+            let events = velors_mob_loot_tick(
                 &mut mobs, &mut [], &[], None, &ctx);
             assert!(mobs[0].held_item.is_none());
             assert_eq!(mobs[0].passive.animal.held_count, 0);
@@ -24216,21 +24216,21 @@ pub mod horizon_level {
                 20, ItemStack::new("minecraft:bread", 1, 0),
                 [5.5, 64.0, 0.5], [0.0; 3], 0, 0)];
             let ctx = TickContext { tick: 9, ..Default::default() };
-            horizon_mob_loot_tick(&mut mobs, &mut items, &[], None, &ctx);
+            velors_mob_loot_tick(&mut mobs, &mut items, &[], None, &ctx);
             assert!(!items[0].dead, "sensed, not picked up");
             assert_eq!(
                 mobs[0].brain.get("wanted_item", 9)
                     .and_then(|m| m.pos),
                 Some([5.5, 64.0, 0.5]));
             let ctx = TickContext { tick: 10, ..Default::default() };
-            horizon_mob_loot_tick(&mut mobs, &mut [], &[], None, &ctx);
+            velors_mob_loot_tick(&mut mobs, &mut [], &[], None, &ctx);
             assert_eq!(
                 mobs[0].brain.get("wanted_item", 10)
                     .and_then(|m| m.pos),
                 Some([5.5, 64.0, 0.5]),
                 "non-scan pass must not erase the memory");
             let ctx = TickContext { tick: 29, ..Default::default() };
-            horizon_mob_loot_tick(&mut mobs, &mut [], &[], None, &ctx);
+            velors_mob_loot_tick(&mut mobs, &mut [], &[], None, &ctx);
             assert!(mobs[0].brain.get("wanted_item", 29).is_none(),
                     "due scan with no drops clears it");
         }
@@ -24244,9 +24244,9 @@ pub mod horizon_level {
             piglin.admire_until = 1000;
             let mut mobs = vec![piglin];
             let ctx = TickContext { tick: 1000, ..Default::default() };
-            let mut level = BedrockHorizonLevel::new(
+            let mut level = VelorsLevel::new(
                 &mobs, &[], &[], &ctx, 0, HashMap::new());
-            horizon_gameplay::piglins::finish_admiring(&mut level, 10);
+            velors_gameplay::piglins::finish_admiring(&mut level, 10);
             let events = level.apply_back(&mut mobs, &mut []);
             assert!(mobs[0].piglin.offhand.is_none());
             assert_eq!(mobs[0].admire_until, 0);
@@ -24306,62 +24306,62 @@ pub mod horizon_level {
     }
 }
 
-// --- horizon-world / horizon-core direct calls (live today) ---
+// --- velors-world / velors-core direct calls (live today) ---
 
-/// Horizon (Java) entity id for a Bedrock mob short name, direct
-/// via `horizon_adapter` (`zombie_pigman` -> `minecraft:
+/// Velors (Java) entity id for a Bedrock mob short name, direct
+/// via `velors_adapter` (`zombie_pigman` -> `minecraft:
 /// zombified_piglin`). Id mapping only.
-pub fn horizon_mob_id(short: &str) -> Option<String> {
-    crate::horizon_adapter::bedrock_mob_to_horizon(short)
+pub fn velors_mob_id(short: &str) -> Option<String> {
+    crate::velors_adapter::bedrock_mob_to_velors(short)
         .map(|id| id.to_string())
 }
 
 /// Java loot-table id for a Bedrock mob (`minecraft:entities/
-/// zombie`), direct via `horizon_adapter`. No table is loaded or
+/// zombie`), direct via `velors_adapter`. No table is loaded or
 /// rolled; Bedrock drop tables in this file stay the live path.
-pub fn horizon_entity_loot_table_id(short: &str) -> Option<String> {
-    crate::horizon_adapter::horizon_entity_loot_table(short)
+pub fn velors_entity_loot_table_id(short: &str) -> Option<String> {
+    crate::velors_adapter::velors_entity_loot_table(short)
 }
 
-/// Horizon POI type for a Bedrock workstation/bed block, direct
-/// `horizon_world::poi::vanilla_poi` via `horizon_adapter`
+/// Velors POI type for a Bedrock workstation/bed block, direct
+/// `velors_world::poi::vanilla_poi` via `velors_adapter`
 /// (villager job-site/bed classification).
-pub fn horizon_villager_poi(bedrock_block: &str, bed_head: bool)
-    -> Option<horizon_world::poi::PoiType>
+pub fn velors_villager_poi(bedrock_block: &str, bed_head: bool)
+    -> Option<velors_world::poi::PoiType>
 {
-    crate::horizon_adapter::horizon_poi_for_block(
+    crate::velors_adapter::velors_poi_for_block(
         bedrock_block, bed_head)
 }
 
 /// Java merchant price arithmetic, direct
-/// `horizon_core::trading::modified_cost_count`. NOT the Bedrock
+/// `velors_core::trading::modified_cost_count`. NOT the Bedrock
 /// price: Bedrock reputation only discounts, so the live price
 /// is [`TradeOffer::price_with_hero`] (which delegates to the
-/// same horizon-core trading arithmetic through the villager
-/// lane's Bedrock bridge); this is the raw Horizon reference
+/// same velors-core trading arithmetic through the villager
+/// lane's Bedrock bridge); this is the raw Velors reference
 /// value for comparison.
-pub fn horizon_trade_modified_cost(offer: &TradeOffer,
+pub fn velors_trade_modified_cost(offer: &TradeOffer,
                                    special_price_diff: i32) -> i32 {
-    crate::horizon_adapter::modified_cost_count(
+    crate::velors_adapter::modified_cost_count(
         offer.buy_count,
         offer.demand,
         offer.price_multiplier as f32,
         special_price_diff)
 }
 
-/// Java/Horizon damage-reduction chain (armor+toughness, Resistance,
-/// protection EPF), direct `horizon_world::damage_reduction` via
-/// `horizon_adapter`. The same single owner is live on the player
+/// Java/Velors damage-reduction chain (armor+toughness, Resistance,
+/// protection EPF), direct `velors_world::damage_reduction` via
+/// `velors_adapter`. The same single owner is live on the player
 /// path (`gameplay::damage_after_armor`) and the mob damage path
 /// above; this facade remains for adapter-level callers/tests.
-pub fn horizon_damage_after_reduction(amount: f64,
+pub fn velors_damage_after_reduction(amount: f64,
                                       armor_points: i32,
                                       toughness: f64,
                                       epf: f32,
                                       resistance_level: i32) -> f64 {
-    crate::horizon_adapter::damage_after_reduction(
+    crate::velors_adapter::damage_after_reduction(
         amount,
-        crate::horizon_adapter::DamageInputs {
+        crate::velors_adapter::DamageInputs {
             armor_points,
             toughness,
             epf,
@@ -24403,10 +24403,10 @@ mod lane_j_adapter_tests {
     #[test]
     fn lane_j_fallback_pure_rules() {
         let a = BedrockGameplayAdapter;
-        assert!(!a.is_direct_horizon());
+        assert!(!a.is_direct_velors());
         #[allow(unexpected_cfgs)]
-        assert_eq!(HORIZON_GAMEPLAY_WIRED,
-                   cfg!(bedrock_horizon_gameplay),
+        assert_eq!(VELORS_GAMEPLAY_WIRED,
+                   cfg!(velors_gameplay),
                    "wired flag must track the cfg; see header");
         assert_eq!(a.boat_wood("minecraft:oak_boat"),
                    Some(("oak", false)));
@@ -24447,29 +24447,29 @@ mod lane_j_adapter_tests {
     }
 
     #[test]
-    fn lane_j_horizon_world_direct_helpers() {
-        assert_eq!(horizon_mob_id("zombie_pigman").as_deref(),
+    fn lane_j_velors_world_direct_helpers() {
+        assert_eq!(velors_mob_id("zombie_pigman").as_deref(),
                    Some("minecraft:zombified_piglin"));
-        assert_eq!(horizon_mob_id("evocation_illager").as_deref(),
+        assert_eq!(velors_mob_id("evocation_illager").as_deref(),
                    Some("minecraft:evoker"));
         assert_eq!(
-            horizon_entity_loot_table_id("zombie").as_deref(),
+            velors_entity_loot_table_id("zombie").as_deref(),
             Some("minecraft:entities/zombie"));
-        assert!(horizon_villager_poi("minecraft:composter", false)
+        assert!(velors_villager_poi("minecraft:composter", false)
             .is_some());
         // Bedrock `minecraft:bed` head registers as Home POI;
         // the foot half registers nothing.
         assert_eq!(
-            horizon_villager_poi("minecraft:bed", true),
-            Some(horizon_world::poi::PoiType::Home));
+            velors_villager_poi("minecraft:bed", true),
+            Some(velors_world::poi::PoiType::Home));
         assert_eq!(
-            horizon_villager_poi("minecraft:bed", false), None);
-        assert!(horizon_villager_poi("minecraft:stone", false)
+            velors_villager_poi("minecraft:bed", false), None);
+        assert!(velors_villager_poi("minecraft:stone", false)
             .is_none());
-        // No armor/effects: Horizon chain is identity.
-        assert_eq!(horizon_damage_after_reduction(
+        // No armor/effects: Velors chain is identity.
+        assert_eq!(velors_damage_after_reduction(
             10.0, 0, 0.0, 0.0, 0), 10.0);
-        assert!(horizon_damage_after_reduction(
+        assert!(velors_damage_after_reduction(
             10.0, 20, 8.0, 0.0, 0) < 10.0);
     }
 }
@@ -24855,7 +24855,7 @@ mod tests {
         run_ticks(&mut mobs, &world, &[], 0, 1);
         assert_ne!(mobs[0].goal, Goal::Flee,
                    "ignited creeper ignores ocelot");
-        // Wither skeleton flees a wolf inside 6 too (Horizon
+        // Wither skeleton flees a wolf inside 6 too (Velors
         // AbstractSkeleton avoid goal; it was missing from
         // the avoid list, so it melee-charged wolves).
         let mut mobs = vec![
@@ -25000,7 +25000,7 @@ mod tests {
         run_ticks(&mut mobs, &world, &[], 0, 1);
         assert_eq!(mobs[2].target, Some(TargetRef::Mob(11)),
                    "zombie picked nearest villager");
-        // 2) Skeleton skull halves skeleton detection (Horizon
+        // 2) Skeleton skull halves skeleton detection (Velors
         // visibility): player at 12 blocks is unseen with the
         // skull (range 16 -> 8), seen without it.
         let mut player = PlayerView::new(1, [12.5, 64.0, 0.5]);
@@ -25187,7 +25187,7 @@ mod tests {
 
     #[test]
     fn creeper_lingering_cloud_from_active_effects() {
-        // Vanilla/Horizon: a creeper exploding with
+        // Vanilla/Velors: a creeper exploding with
         // active effects leaves a lingering cloud of
         // those effects (remaining duration copied);
         // with none it leaves nothing. Both explosion
@@ -25268,7 +25268,7 @@ mod tests {
 
     #[test]
     fn projectile_mob_effect_channel_lands() {
-        // Horizon cores compute the payloads; the hit
+        // Velors cores compute the payloads; the hit
         // sites used to drop them on mobs (tipped
         // arrows on players too). One MobEffect channel
         // + apply_cross_mob_events -> apply_mob_effect.
@@ -26606,11 +26606,11 @@ mod tests {
                 }
             }
         }
-        assert_eq!(horizon_gameplay::villager_level::level_for_xp(0), 1);
-        assert_eq!(horizon_gameplay::villager_level::level_for_xp(10), 2);
-        assert_eq!(horizon_gameplay::villager_level::level_for_xp(70), 3);
-        assert_eq!(horizon_gameplay::villager_level::level_for_xp(150), 4);
-        assert_eq!(horizon_gameplay::villager_level::level_for_xp(250), 5);
+        assert_eq!(velors_gameplay::villager_level::level_for_xp(0), 1);
+        assert_eq!(velors_gameplay::villager_level::level_for_xp(10), 2);
+        assert_eq!(velors_gameplay::villager_level::level_for_xp(70), 3);
+        assert_eq!(velors_gameplay::villager_level::level_for_xp(150), 4);
+        assert_eq!(velors_gameplay::villager_level::level_for_xp(250), 5);
     }
 
     #[test]
@@ -26865,7 +26865,7 @@ mod tests {
             [5.5, 64.5, 0.5], [0.0; 3], 0, 0)];
         let ctx = TickContext { tick: 100,
                                 ..Default::default() };
-        horizon_level::horizon_mob_loot_tick(
+        velors_level::velors_mob_loot_tick(
             &mut mobs, &mut items, &[],
             Some(&StatefulWater), &ctx);
         assert_eq!(
@@ -26995,7 +26995,7 @@ mod tests {
     }
 
     #[test]
-    fn horizon_brain_warden_and_schedule() {
+    fn velors_brain_warden_and_schedule() {
         assert_eq!(warden_anger_after(70, "melee"), 90);
         assert!(warden_hostile(90));
         assert_eq!(warden_anger_decay(90, 200), 80);
@@ -27022,7 +27022,7 @@ mod tests {
         assert_eq!(mob_cap_scaled(Category::Hostile, 289), 70);
         assert_eq!(mob_cap_scaled(Category::Hostile, 289 * 4), 280);
         assert_eq!(mob_cap_scaled(Category::Hostile, 144), 34,
-                   "Horizon limit * chunks / 289, rounded down");
+                   "Velors limit * chunks / 289, rounded down");
         assert_eq!(despawn_limit(Category::Hostile), 128.0);
         assert_eq!(despawn_limit(Category::WaterAmbient), 64.0);
         assert_eq!(despawn_soft_limit(Category::Hostile), 32.0);
@@ -27104,8 +27104,8 @@ mod tests {
     }
 
     #[test]
-    fn horizon_wiring_peaceful_and_illager_target() {
-        // Peaceful tick clears neutral piglin/enderman too (Horizon
+    fn velors_wiring_peaceful_and_illager_target() {
+        // Peaceful tick clears neutral piglin/enderman too (Velors
         // allowed_in_peaceful), not just Hostile category.
         let world = FlatWorld::new();
         let mut mobs: Vec<Mob> = ["piglin", "enderman", "zombie",
@@ -27134,7 +27134,7 @@ mod tests {
     }
 
     #[test]
-    fn horizon_wiring_villager_claims_workstation() {
+    fn velors_wiring_villager_claims_workstation() {
         struct JobWorld;
         impl BlockAccess for JobWorld {
             fn block_name(&self, x: i32, y: i32, z: i32, _dim: i32)
@@ -27174,7 +27174,7 @@ mod tests {
     }
 
     #[test]
-    fn horizon_wiring_raid_driver_end_to_end() {
+    fn velors_wiring_raid_driver_end_to_end() {
         let world = FlatWorld::new();
         let player = PlayerView::new(7, [4.5, 64.0, 0.5]);
         let mut mobs = vec![spawn_mob(50, "villager",
@@ -27224,7 +27224,7 @@ mod tests {
 
     #[test]
     fn goal_selector_flag_arbitration() {
-        // Horizon GoalSelector: lower priority pre-empts an
+        // Velors GoalSelector: lower priority pre-empts an
         // interruptable holder; a non-interruptable holder
         // (creeper fuse) blocks lower-priority candidates.
         let cand = |goal: Goal, prio: i32, inter: bool| GoalCandidate {
@@ -27599,7 +27599,7 @@ mod tests {
 
     #[test]
     fn evoker_pending_aborts_when_target_dies_in_warmup() {
-        // Horizon can_continue: a targeted spell whose
+        // Velors can_continue: a targeted spell whose
         // target is gone during the warmup never fires,
         // but the casting gate still runs out and then
         // clears (no stuck pending spell).
@@ -27755,7 +27755,7 @@ mod tests {
     #[test]
     fn evoker_casting_movement_lock_targeted_and_wololo() {
         // Movement lock: while a spell is casting the
-        // evoker stands still (Horizon UseSpell holds
+        // evoker stands still (Velors UseSpell holds
         // MOVE) — targeted cast does not chase, wololo
         // does not wander — and movement resumes on the
         // first non-casting tick. The lock is the
@@ -27864,7 +27864,7 @@ mod tests {
         assert!((mobs[0].position[0] - 0.5).abs() < 1e-9
                 && (mobs[0].position[2] - 0.5).abs()
                     < 1e-9,
-                "no horizontal drift while casting: {:?}",
+                "no velorstal drift while casting: {:?}",
                 mobs[0].position);
         assert!(ev.iter().any(|x| matches!(x,
             EntityEvent::PlayerDamage { amount, .. }
@@ -27876,7 +27876,7 @@ mod tests {
     #[test]
     fn drowned_trident_adoption_40t_spec_spawn() {
         // Adoption is the single driver end to end: throw
-        // tick assigns Horizon's 40 (never the deleted
+        // tick assigns Velors's 40 (never the deleted
         // hand 60), spawns thrown_trident from the spec
         // (eye-0.1 start, speed 1.6, damage stays 8.0),
         // rethrows exactly 40 ticks later; cooling echoes
@@ -27908,7 +27908,7 @@ mod tests {
         let shots = tridents(&ev);
         assert_eq!(shots.len(), 1, "throw on due tick");
         assert_eq!(mobs[0].shoot_cooldown, 40,
-                   "Horizon interval, not hand 60");
+                   "Velors interval, not hand 60");
         assert_eq!(mobs[0].shoot_cooldown,
                    crate::mob_hostile::
                        DROWNED_TRIDENT_INTERVAL_TICKS);
@@ -28067,7 +28067,7 @@ mod tests {
                 "shield does not block a bite from behind");
         // Unified item_blocking dispatch verdicts, identical
         // to the server shield path: side-on boundary and a
-        // horizontally coincident attacker block, corrupt
+        // velorstally coincident attacker block, corrupt
         // attacker/yaw fails closed.
         assert!(shield_blocks_bite(&blocker, [2.5, 64.0, 2.5]),
                 "side-on bite blocks at the 90-degree boundary");
@@ -28743,7 +28743,7 @@ mod tests {
         // half): exactly one MobMotion per knockback hit,
         // carrying the full post-resistance absolute velocity.
         let ctx = night_ctx(100);
-        // No resistance, prior velocity present: horizontal is
+        // No resistance, prior velocity present: velorstal is
         // += onto it and vy is a max() floor, so the event
         // must carry [0.5, 0.9, -0.2], not the raw (0.4, ..).
         let mut pig = spawn_mob(2, "pig", [0.5, 64.0, 0.5], 0,
@@ -28788,7 +28788,7 @@ mod tests {
                 "knockback=None emits no MobMotion");
         assert_eq!(pig2.velocity, [0.0; 3]);
         // Iron golem: hardcoded 0.6 resistance scales both
-        // horizontal (0.4 * 0.4) and the vy floor (0.35 * 0.4).
+        // velorstal (0.4 * 0.4) and the vy floor (0.35 * 0.4).
         let mut golem = spawn_mob(4, "iron_golem",
                                   [0.5, 64.0, 0.5], 0, false,
                                   false, None, None);
@@ -28852,7 +28852,7 @@ mod tests {
             3, "tnt", [2.5, 64.5, 0.5], 0, false, false,
             None, None)];
         let events = explode(&mut mobs, &[], &world,
-                             [0.5, 64.5, 0.5], f64::from(horizon_gameplay::tnt::PrimedTnt::DEFAULT_POWER), 0,
+                             [0.5, 64.5, 0.5], f64::from(velors_gameplay::tnt::PrimedTnt::DEFAULT_POWER), 0,
                              false, None, &ctx, &mut rng);
         let motions = mob_motions(&events);
         assert_eq!(motions.len(), 1, "one TNT-push MobMotion");
@@ -29278,7 +29278,7 @@ mod tests {
             && m.armor[0].is_some()), "captain with banner");
         assert!(patrol.iter().all(|m|
             m.tags.contains("velors:patrol")));
-        // Horizon placement: 1-in-10 gate inside the attempt,
+        // Velors placement: 1-in-10 gate inside the attempt,
         // so one call may legitimately place nothing; over
         // bounded attempts a trader + 2 leashed llamas must
         // appear, and gate failures must occur (proves the
@@ -29287,7 +29287,7 @@ mod tests {
             &[player.clone()], &world, &ctx, &mut rng,
             &mut alloc, false, None).is_empty(),
             "force=false refused: clock owns cadence");
-        // has_space empty-collision (Horizon semantics over
+        // has_space empty-collision (Velors semantics over
         // the Bedrock shape table): registry-solid but
         // empty-collision decor allows the spot; partial
         // shapes refuse it as a full block does.
@@ -29326,7 +29326,7 @@ mod tests {
             && m.leashed_by == Some(trader[0].runtime_id)));
         assert!(trade_ui_data(&trader[0], 9).is_some());
         // Bell-reference live: a meeting POI within 48 of the
-        // player becomes the reference/`home` anchor (Horizon
+        // player becomes the reference/`home` anchor (Velors
         // `find_first_poi` via the threaded server registry),
         // not the player position.
         let mut poi = crate::villager::PoiManager::new();
@@ -29374,11 +29374,11 @@ mod tests {
             .reputation(9) < 0, "gossip shared");
         assert_eq!(mobs[1].villager.as_ref().unwrap().food_level,
                    12, "food shared");
-        #[cfg(bedrock_horizon_gameplay)]
-        let _ = horizon_level::horizon_villager_murdered(
+        #[cfg(velors_gameplay)]
+        let _ = velors_level::velors_villager_murdered(
             &mut mobs, 999, [0.5, 64.0, 0.5], 0, 12,
             &night_ctx(0));
-        #[cfg(not(bedrock_horizon_gameplay))]
+        #[cfg(not(velors_gameplay))]
         villager_witness_kill(&mut mobs, [0.5, 64.0, 0.5], 0, 12);
         assert!(mobs[0].villager.as_ref().unwrap()
             .reputation(12) < 0, "witness gossip");
@@ -29544,7 +29544,7 @@ mod tests {
         assert!(ok && ev.iter().any(|e| matches!(e,
             EntityEvent::Message { text, .. }
             if text.contains("mushroom_stew"))));
-        // Brown mooshroom: fed flower (Horizon flowers set)
+        // Brown mooshroom: fed flower (Velors flowers set)
         // stores, second flower refused, bowl yields
         // suspicious stew with aux + flower carrier marker
         // (poppy aux 0), store cleared; tall flower refused.
@@ -29595,7 +29595,7 @@ mod tests {
     fn tnt_072_fuse_80_then_explodes_with_animation_events() {
         let world = FlatWorld::new();
         let mut mobs = vec![prime_tnt_entity(
-            10, [0.5, 64.0, 0.5], 0, i64::from(horizon_gameplay::tnt::PrimedTnt::DEFAULT_FUSE), 0.0, None)];
+            10, [0.5, 64.0, 0.5], 0, i64::from(velors_gameplay::tnt::PrimedTnt::DEFAULT_FUSE), 0.0, None)];
         assert_eq!(mobs[0].fuse, 80);
         assert!((mobs[0].velocity[1] - 0.2).abs() < 1e-9, "prime hop");
         // Metadata at spawn: ignited flag, fuse remaining, scale 1.
@@ -29621,10 +29621,10 @@ mod tests {
             EntityEvent::MobMetadataDirty { .. })),
             "metadata sync for flash/scale");
         // Scale pulsation is live in the last 10 ticks.
-        assert!(horizon_gameplay::tnt::PrimedTnt::anim_scale(1) > 1.19);
-        assert_eq!(horizon_gameplay::tnt::PrimedTnt::anim_scale(10), 1.0);
-        assert!(horizon_gameplay::tnt::PrimedTnt::flash_on(80)
-            && !horizon_gameplay::tnt::PrimedTnt::flash_on(75));
+        assert!(velors_gameplay::tnt::PrimedTnt::anim_scale(1) > 1.19);
+        assert_eq!(velors_gameplay::tnt::PrimedTnt::anim_scale(10), 1.0);
+        assert!(velors_gameplay::tnt::PrimedTnt::flash_on(80)
+            && !velors_gameplay::tnt::PrimedTnt::flash_on(75));
         // Tick 80: RemoveMob then Explode power 4.
         let ev = run_ticks(&mut mobs, &world, &[], 79, 1);
         assert!(mobs[0].dead && mobs[0].is_removable());
@@ -29632,7 +29632,7 @@ mod tests {
             EntityEvent::RemoveMob { id: 10 })).unwrap();
         let ex = ev.iter().position(|e| matches!(e,
             EntityEvent::Explode { power, griefing: true, .. }
-            if *power == f64::from(horizon_gameplay::tnt::PrimedTnt::DEFAULT_POWER))).unwrap();
+            if *power == f64::from(velors_gameplay::tnt::PrimedTnt::DEFAULT_POWER))).unwrap();
         assert!(rm < ex, "actor removed before explosion burst");
     }
 
@@ -29652,8 +29652,8 @@ mod tests {
         assert_eq!(chained.fuse, 17);
         let mut rng = Rng::new(42);
         for _ in 0..200 {
-            let f = i64::from(horizon_gameplay::tnt::PrimedTnt::chain_fuse_from_roll(
-                rng.randint(0, horizon_gameplay::tnt::PrimedTnt::DEFAULT_FUSE / 4 - 1) as u32));
+            let f = i64::from(velors_gameplay::tnt::PrimedTnt::chain_fuse_from_roll(
+                rng.randint(0, velors_gameplay::tnt::PrimedTnt::DEFAULT_FUSE / 4 - 1) as u32));
             assert!((10..=29).contains(&f), "chain fuse {}", f);
         }
         // Primed TNT takes no damage (only pushed).
@@ -29680,7 +29680,7 @@ mod tests {
         let mut mobs: Vec<Mob> = Vec::new();
         let player = PlayerView::new(1, [3.5, 64.0, 0.5]);
         let ev = explode(&mut mobs, &[player], &world,
-                         [0.5, 64.5, 0.5], f64::from(horizon_gameplay::tnt::PrimedTnt::DEFAULT_POWER), 0, true, None,
+                         [0.5, 64.5, 0.5], f64::from(velors_gameplay::tnt::PrimedTnt::DEFAULT_POWER), 0, true, None,
                          &ctx, &mut rng);
         assert!(ev.iter().any(|e| matches!(e,
             EntityEvent::Sound { name, .. } if name == EXPLOSION_SOUND)));
@@ -30966,33 +30966,33 @@ mod tests {
     }
 
     #[test]
-    fn bedrock_owned_mob_applies_helix_only() {
-        // No Helix decision: idle, no local goal decides.
+    fn bedrock_owned_mob_applies_bedrock_only() {
+        // No Bedrock decision: idle, no local goal decides.
         let mut zombie = Mob::new(10, "minecraft:zombie",
                                   [0.0, 64.0, 0.0], 0);
         zombie.ai_owner = AiOwner::Bedrock;
         let ctx = TickContext::default();
         let mut events = Vec::new();
-        let desired = helix_apply(&mut zombie, &[], &[], &ctx,
+        let desired = bedrock_apply(&mut zombie, &[], &[], &ctx,
                                   &mut events);
         assert_eq!(desired.speed, 0.0);
         assert!(zombie.target.is_none());
         assert!(events.is_empty());
-        // With a decision: movement + melee come from Helix.
+        // With a decision: movement + melee come from Bedrock.
         let player = PlayerView::new(99, [2.0, 64.0, 0.0]);
-        zombie.helix_decision =
-            Some(crate::helix_entity::Decision {
+        zombie.bedrock_decision =
+            Some(crate::bedrock_entity::Decision {
                 id: 10,
                 target: 99,
                 move_to: Some([2.0, 64.0, 0.0]),
                 speed: 4.7,
-                attack: Some(crate::helix_entity::AttackIntent {
+                attack: Some(crate::bedrock_entity::AttackIntent {
                     target: 99, damage: None, knockback: 0.4,
                     cause: "melee".into(),
                 }),
                 ..Default::default()
             });
-        let desired = helix_apply(&mut zombie, &[player], &[],
+        let desired = bedrock_apply(&mut zombie, &[player], &[],
                                   &ctx, &mut events);
         assert_eq!(desired.speed, 4.7);
         assert!(desired.dx > 0.9);
@@ -31004,12 +31004,12 @@ mod tests {
                                    [0.0, 64.0, 0.0], 0);
         creeper.ai_owner = AiOwner::Bedrock;
         creeper.fuse = 29;
-        creeper.helix_decision =
-            Some(crate::helix_entity::Decision {
+        creeper.bedrock_decision =
+            Some(crate::bedrock_entity::Decision {
                 id: 11, swell_dir: 1, ..Default::default()
             });
         let mut events = Vec::new();
-        helix_apply(&mut creeper, &[], &[], &ctx, &mut events);
+        bedrock_apply(&mut creeper, &[], &[], &ctx, &mut events);
         assert!(creeper.dead);
         assert!(events.iter().any(|e| matches!(e,
             EntityEvent::Explode { power, .. } if *power == 3.0)));

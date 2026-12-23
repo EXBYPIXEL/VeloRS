@@ -1,13 +1,13 @@
 //! Live lane `snow_freeze`: vanilla `minecraft:freeze_top_layer`
-//! computed by the vendored Horizon feature body, not by a local
-//! walk. The algorithm is Horizon's own
+//! computed by the vendored Velors feature body, not by a local
+//! walk. The algorithm is Velors's own
 //! `worldgen::snow_freeze::SnowAndFreezeFeature::place`
-//! (crates/horizon-world, 115 lines: per column, MotionBlocking
+//! (crates/velors-world, 115 lines: per column, MotionBlocking
 //! height, `biome_should_freeze(below, require_edge=false)` ->
 //! ice, then `biome_should_snow(top)` -> snow + snowy=true flip
 //! on grass_block/podzol/mycelium), and the two predicates are
-//! Horizon's own `worldgen::biome_weather::BiomeWeatherBindings::
-//! should_freeze` / `should_snow` over Horizon's own
+//! Velors's own `worldgen::biome_weather::BiomeWeatherBindings::
+//! should_freeze` / `should_snow` over Velors's own
 //! `BiomeTemperature` (height-adjusted temperature, frozen
 //! modifier noise, precipitation gate, block-light < 10 gate).
 //! This file is only the Bedrock boundary adapter those APIs
@@ -16,7 +16,7 @@
 //! `PlacementContext` over the assembled Bedrock `ChunkData`,
 //! and the Bedrock-biome-id -> vanilla temperature-settings
 //! table. No freeze/snow decision is reimplemented here; the
-//! only local judgements are boundary facts Horizon cannot know:
+//! only local judgements are boundary facts Velors cannot know:
 //! which Bedrock runtime id reads as which synthetic state, the
 //! MotionBlocking height of a Bedrock column, whether a snow
 //! layer survives on the Bedrock block below (full top face,
@@ -24,7 +24,7 @@
 //! vendored `block_survival` SnowLayer rule needs the full Java
 //! registry + collision shapes + cannot/support-override tags,
 //! none of which exist on the Bedrock side; see BLOCKED), and
-//! block light = 0 during generation (same answer Horizon's
+//! block light = 0 during generation (same answer Velors's
 //! own decoration region gives: "Lighting has not run during
 //! FEATURES").
 //!
@@ -41,7 +41,7 @@
 //! Caller contract is on `freeze_top_layer` below.
 //!
 //! Behaviour deltas vs the deleted local walk (intentional,
-//! vanilla/Horizon-shaped; BDS diff + golden re-pin owed, do
+//! vanilla/Velors-shaped; BDS diff + golden re-pin owed, do
 //! not weaken): snow now settles on any full-top-face block
 //! except the `cannot_support_snow_layer` set (ice and
 //! packed_ice — BDS frozen surfaces are bare ice, per the
@@ -50,7 +50,7 @@
 //! snow because MotionBlocking height stops under them and
 //! `should_snow` requires air/snow at the top cell); water
 //! freezes at any height the temperature gate passes, not
-//! only at sea level; altitude freeze uses Horizon's
+//! only at sea level; altitude freeze uses Velors's
 //! height-adjusted temperature for every biome in the table
 //! (windswept 0.2, taiga 0.25, old-growth pine 0.3, spruce
 //! 0.25), replacing the local cold-list + three-base table.
@@ -75,7 +75,7 @@
 //! Pass-6 adapter audit (2026-12-16) fixed the fluid-bearing
 //! non-liquid blocks: kelp/seagrass/tall_seagrass and living
 //! coral fans carry a water fluid state, so vanilla
-//! MotionBlocking (`blocksMotion || !fluid.isEmpty`, Horizon's
+//! MotionBlocking (`blocksMotion || !fluid.isEmpty`, Velors's
 //! `heightmap.rs:54`) stops above them, and `should_freeze`
 //! never fires on them (not LiquidBlocks) — the adapter had
 //! them non-motion-blocking, so it froze the water cell under
@@ -154,16 +154,16 @@
 
 use std::collections::HashMap;
 
-use horizon_world::registry::{BlockRegistry, BlockStateId};
-use horizon_world::worldgen::biome::BiomeId;
-use horizon_world::worldgen::biome_temperature::{
+use velors_world::registry::{BlockRegistry, BlockStateId};
+use velors_world::worldgen::biome::BiomeId;
+use velors_world::worldgen::biome_temperature::{
     BiomeTemperature, BiomeTemperatureSettings, TemperatureModifier,
 };
-use horizon_world::worldgen::biome_weather::BiomeWeatherBindings;
-use horizon_world::worldgen::block_feature::FeatureBlockBindings;
-use horizon_world::worldgen::feature::FeatureWorld;
-use horizon_world::worldgen::placement::{PlacementContext, PlacementQueryError};
-use horizon_world::worldgen::snow_freeze::SnowAndFreezeFeature;
+use velors_world::worldgen::biome_weather::BiomeWeatherBindings;
+use velors_world::worldgen::block_feature::FeatureBlockBindings;
+use velors_world::worldgen::feature::FeatureWorld;
+use velors_world::worldgen::placement::{PlacementContext, PlacementQueryError};
+use velors_world::worldgen::snow_freeze::SnowAndFreezeFeature;
 
 use crate::config::SEA_LEVEL;
 use crate::worldgen::{
@@ -184,7 +184,7 @@ use crate::worldgen::{
 };
 
 // Synthetic Java registry states, in build order. Only the
-// states Horizon's feature/weather bindings resolve by name
+// states Velors's feature/weather bindings resolve by name
 // (air trio, ice, snow, water, lava, the three snowy blocks in
 // both snowy variants) plus one solid sentinel for every other
 // Bedrock block. A test pins these ids to the registry's own
@@ -205,7 +205,7 @@ const S_MYCELIUM_SNOWY: BlockStateId = BlockStateId(12);
 const S_SOLID: BlockStateId = BlockStateId(13);
 
 fn synthetic_registry() -> BlockRegistry {
-    use horizon_core::nbt::Tag;
+    use velors_core::nbt::Tag;
     let plain = |id: &str| Tag::compound([("id", Tag::String(id.into()))]);
     let snowy = |id: &str, value: &str| {
         Tag::compound([
@@ -238,7 +238,7 @@ fn synthetic_registry() -> BlockRegistry {
         ),
     ]);
     BlockRegistry::from_nbt(&Tag::compound([
-        ("DataVersion", Tag::Int(horizon_world::DATA_VERSION)),
+        ("DataVersion", Tag::Int(velors_world::DATA_VERSION)),
         (
             "states",
             Tag::List(vec![
@@ -371,7 +371,7 @@ pub fn temperature_settings(bedrock_biome: i32) -> BiomeTemperatureSettings {
 }
 
 /// Single-owner freeze decision for a surface column top:
-/// vanilla precipitation gate plus Horizon's
+/// vanilla precipitation gate plus Velors's
 /// height-adjusted temperature below the 0.15 threshold.
 /// The terrain fill's pre-frozen ice top and the cave-trio
 /// lake freeze both answer through here, so they cannot
@@ -393,7 +393,7 @@ pub fn biome_freezes_at(biome: i32, x: i32, top_y: i32, z: i32) -> bool {
     let settings = temperature_settings(biome);
     settings.has_precipitation
         && settings.height_adjusted(
-            horizon_core::position::BlockPos::new(x, top_y, z),
+            velors_core::position::BlockPos::new(x, top_y, z),
             SEA_LEVEL,
         ) < 0.15
 }
@@ -723,8 +723,8 @@ impl FeatureWorld for ChunkFreezeWorld<'_> {
 impl PlacementContext for ChunkFreezeWorld<'_> {
     fn generation(
         &self,
-    ) -> horizon_world::worldgen::anchor::WorldGenerationContext {
-        horizon_world::worldgen::anchor::WorldGenerationContext::new(
+    ) -> velors_world::worldgen::anchor::WorldGenerationContext {
+        velors_world::worldgen::anchor::WorldGenerationContext::new(
             MIN_Y,
             MAX_Y - MIN_Y + 1,
             SEA_LEVEL,
@@ -743,7 +743,7 @@ impl PlacementContext for ChunkFreezeWorld<'_> {
         Ok(SEA_LEVEL)
     }
 
-    /// Generation has not run lighting; Horizon's own
+    /// Generation has not run lighting; Velors's own
     /// decoration region answers the same 0.
     fn block_brightness(
         &mut self,
@@ -762,7 +762,7 @@ impl PlacementContext for ChunkFreezeWorld<'_> {
     fn fluid_state(
         &mut self,
         position: [i32; 3],
-    ) -> Result<horizon_world::fluid::FluidState, PlacementQueryError> {
+    ) -> Result<velors_world::fluid::FluidState, PlacementQueryError> {
         // Fluid state, not block identity: kelp/seagrass/
         // bubble_column answer Water here while reading as
         // the solid sentinel in block_state, which is the
@@ -770,9 +770,9 @@ impl PlacementContext for ChunkFreezeWorld<'_> {
         // answers EMPTY: no LAVA const, and should_freeze
         // only tests Water.
         Ok(if self.has_water_fluid(position) {
-            horizon_world::fluid::FluidState::WATER
+            velors_world::fluid::FluidState::WATER
         } else {
-            horizon_world::fluid::FluidState::EMPTY
+            velors_world::fluid::FluidState::EMPTY
         })
     }
 
@@ -855,7 +855,7 @@ impl PlacementContext for ChunkFreezeWorld<'_> {
 
     fn height(
         &mut self,
-        _kind: horizon_world::heightmap::HeightmapType,
+        _kind: velors_world::heightmap::HeightmapType,
         x: i32,
         z: i32,
     ) -> Result<i32, PlacementQueryError> {
@@ -879,7 +879,7 @@ impl PlacementContext for ChunkFreezeWorld<'_> {
 }
 
 /// Vanilla `freeze_top_layer` on the assembled chunk, computed
-/// by Horizon's `SnowAndFreezeFeature`. Drop-in replacement
+/// by Velors's `SnowAndFreezeFeature`. Drop-in replacement
 /// for the local `Gen::freeze_top_layer` (see header wiring).
 ///
 /// Caller contract (pass 5):
@@ -1138,7 +1138,7 @@ mod tests {
     }
 
     /// Pass-4 weather-adapter contract, exercised directly
-    /// against Horizon's `BiomeWeatherBindings` predicates:
+    /// against Velors's `BiomeWeatherBindings` predicates:
     /// every query `should_freeze`/`should_snow` can issue
     /// (sea_level, inside_build_height via min/max_y,
     /// block_brightness, block_state, fluid_state, water_at
@@ -1147,8 +1147,8 @@ mod tests {
     /// sequential freeze/snow/freeze calls.
     #[test]
     fn weather_adapter_contract_direct() {
-        use horizon_world::fluid::FluidKind;
-        use horizon_world::heightmap::HeightmapType;
+        use velors_world::fluid::FluidKind;
+        use velors_world::heightmap::HeightmapType;
         let mut c = chunk(BIOME_SNOWY_PLAINS);
         c.set_block(0, 63, 0, rt("minecraft:grass_block"));
         c.set_block(0, 64, 0, rt("minecraft:short_grass"));
@@ -1256,7 +1256,7 @@ mod tests {
         assert_eq!(short(&c, 1, 63, 0), "air");
         assert_eq!(short(&c, 2, 62, 0), "lava");
         assert_eq!(short(&c, 2, 63, 0), "air");
-        // Horizon contract: flowing water is a LiquidBlock with
+        // Velors contract: flowing water is a LiquidBlock with
         // Water fluid, so it freezes like a source.
         assert_eq!(short(&c, 3, 62, 0), "ice");
     }
@@ -1441,9 +1441,9 @@ mod tests {
 
     #[test]
     fn dry_biomes_precipitation_none_and_never_snow_or_freeze() {
-        use horizon_core::position::BlockPos;
-        use horizon_world::worldgen::biome_temperature::Precipitation;
-        // Decision output, exercised through Horizon's own
+        use velors_core::position::BlockPos;
+        use velors_world::worldgen::biome_temperature::Precipitation;
+        // Decision output, exercised through Velors's own
         // BiomeTemperature: dry biomes answer Precipitation::
         // None at sea level and at MAX_Y (the warm default
         // used to answer Rain), while cold/warm precipitating

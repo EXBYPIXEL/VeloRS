@@ -85,7 +85,7 @@ var gfxMatrix = []gfxMatrixEntry{
 	{"mob.death-loot", "mobs", "Melee death, loot drop, removal", "automated", "graphical:mob,species", "Pig/cow/chicken/zombie death+loot"},
 	{"mob.skeleton-bow", "mobs", "Skeleton bow draw metadata + arrow", "partial", "graphical:mob", "Metadata only; pose manual"},
 	{"mob.creeper-swell", "mobs", "Creeper swell metadata + hiss + boom", "partial", "graphical:mob", "Grow/flash manual"},
-	{"mob.ai-goals", "mobs", "Mob AI goals per species (Horizon model)", "partial", "graphical:species", "16 species summon/move; per-goal depth manual"},
+	{"mob.ai-goals", "mobs", "Mob AI goals per species (Velors model)", "partial", "graphical:species", "16 species summon/move; per-goal depth manual"},
 	{"mob.breed-tame", "mobs", "Breeding, taming, sitting, leash", "todo", "", ""},
 	{"mob.villager", "mobs", "Villager professions, POI, restock, gossip", "partial", "phase2 trade", ""},
 	{"mob.bosses", "mobs", "Ender dragon / wither / warden fights", "todo", "", ""},

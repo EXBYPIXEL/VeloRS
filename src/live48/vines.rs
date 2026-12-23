@@ -1,13 +1,13 @@
 //! `minecraft:vines` (one vine attachment cell) via
-//! Horizon's own vendored feature — lush row and
+//! Velors's own vendored feature — lush row and
 //! jungle row both production-called (see wiring 4);
 //! plus the lush-cave `cave_vine` growing-plant row
-//! ([`cave_vine_output`], Horizon's `block_column`),
+//! ([`cave_vine_output`], Velors's `block_column`),
 //! PRODUCTION-CALLED from worldgen `place_cave_vegetation_attempts` (188
 //! attempts; wiring 5) — not a six-rule-complete
 //! claim (no cargo / supervisor / phone proof here).
 //!
-//! Vendored body: `crates/horizon-world/src/worldgen/
+//! Vendored body: `crates/velors-world/src/worldgen/
 //! vines.rs` (68 lines) `VinesFeature::place`: the origin
 //! must currently be air / cave_air / void_air (the
 //! bindings' air triple), then attachment is probed in
@@ -26,11 +26,11 @@
 //! cell to Bedrock's state encoding.
 //!
 //! Real API used (read, not guessed):
-//! `crate::features::horizon_configured_feature_cells_in`
+//! `crate::features::velors_configured_feature_cells_in`
 //! (features.rs; the plain `..._cells` entry is the
 //! same call with overworld bounds) decodes the
-//! configured-feature JSON through Horizon's public
-//! dispatcher `horizon_world::worldgen::feature_graph::
+//! configured-feature JSON through Velors's public
+//! dispatcher `velors_world::worldgen::feature_graph::
 //! FeatureDefinition::from_json_with_blocks`, whose
 //! `"minecraft:vines"` arm (feature_graph.rs:395-398)
 //! calls `VinesFeature::new(bindings)`, then
@@ -39,11 +39,11 @@
 //! palette already carries `vine` with the five face
 //! properties, features.rs `VEG_VINE`). Direct
 //! `VinesFeature::new` / `::place` is not used because
-//! it needs a `FeatureBlockBindings` over a Horizon
+//! it needs a `FeatureBlockBindings` over a Velors
 //! `BlockRegistry` plus a `FeatureWorld +
 //! PlacementContext` world, and the only Bedrock-side
 //! construction of those is private inside features.rs
-//! (`veg_palette` / `HorizonVegWorld`); going through
+//! (`veg_palette` / `VelorsVegWorld`); going through
 //! its public configured entry is the supported
 //! boundary, exactly like the existing bamboo / chorus
 //! presets in features.rs. Grep proof (header-truth
@@ -69,7 +69,7 @@
 //! configured entry is the features.rs name-based
 //! approximation `is_sturdy(name) && !name.ends_with(
 //! "_leaves")` (features.rs `attachment_at`), not
-//! Horizon's shape-based `can_attach_to` the vendored
+//! Velors's shape-based `can_attach_to` the vendored
 //! generator uses. A leaf neighbour therefore never
 //! attaches a vine through this entry, and neither
 //! does a `vine` neighbour (features.rs `is_non_sturdy`
@@ -91,9 +91,9 @@
 //!    the lush row, live (wiring 4).
 //! 2. DONE: the duplicated preset in `src/features.rs`
 //!    is deleted and its smoke test retargeted to
-//!    `crate::live48::vines::horizon_vines_cells`
+//!    `crate::live48::vines::velors_vines_cells`
 //!    (features.rs tests); `grep -rn
-//!    horizon_vines_cells src/` now shows only this
+//!    velors_vines_cells src/` now shows only this
 //!    file plus that test. Nothing delete-local owed.
 //! 3. Do NOT delete the tree-decorator vines in
 //!    `src/features.rs` (`"minecraft:trunk_vine"` /
@@ -184,8 +184,8 @@
 
 use crate::features::{
     decoration_vines_attempts,
-    horizon_configured_feature_cells_in, HorizonFeatureOutcome,
-    HorizonPlacedCell, LegacyRandom, LegacyRandomExt,
+    velors_configured_feature_cells_in, VelorsFeatureOutcome,
+    VelorsPlacedCell, LegacyRandom, LegacyRandomExt,
     SEA_LEVEL,
     VINES_JUNGLE_FIXUP_ITERATIONS, VINES_JUNGLE_FIXUP_OFFSET,
     VINES_JUNGLE_ITERATIONS,
@@ -193,11 +193,11 @@ use crate::features::{
 use crate::worldgen::MIN_Y;
 
 use super::block_column::{
-    horizon_block_column_provider_cells_in,
+    velors_block_column_provider_cells_in,
     AllowedPlacement, ColumnDirection, CAVE_VINE_LAYERS,
 };
 
-/// The configured-feature JSON Horizon's dispatcher
+/// The configured-feature JSON Velors's dispatcher
 /// decodes into `VinesFeature` (feature_graph.rs
 /// `"minecraft:vines"` arm). The feature takes no
 /// config fields; this is the whole definition.
@@ -217,7 +217,7 @@ pub enum VineFace {
     East,
 }
 
-/// Horizon's probe order (`DIRECTIONS` in vendored
+/// Velors's probe order (`DIRECTIONS` in vendored
 /// `vines.rs`): Up first, then North, South, West,
 /// East. The first attaching neighbour in this order
 /// is the face the vine gets; Down is never probed.
@@ -242,7 +242,7 @@ impl VineFace {
     }
 
     /// Offset from the vine cell to the supporting
-    /// neighbour (the direction Horizon's
+    /// neighbour (the direction Velors's
     /// `attachment_at` probes).
     #[cfg(all(test, feature = "g6-tests"))]
     const fn neighbour_offset(self) -> (i32, i32, i32) {
@@ -271,22 +271,22 @@ impl VineFace {
 }
 
 /// One vine attachment at `origin` in overworld
-/// bounds, through Horizon's `VinesFeature` (see
+/// bounds, through Velors's `VinesFeature` (see
 /// module doc for priority / air / no-RNG rules).
 /// `block` must answer terrain + overlay names;
 /// `None` = air. Live via the lush and jungle
 /// rows (module doc wiring 4).
-pub(crate) fn horizon_vines_cells(
+pub(crate) fn velors_vines_cells(
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
-) -> Result<HorizonFeatureOutcome, String> {
-    horizon_vines_cells_in(
+) -> Result<VelorsFeatureOutcome, String> {
+    velors_vines_cells_in(
         origin, rng, &block, MIN_Y, MIN_Y + 383,
         SEA_LEVEL, 0)
 }
 
-/// `horizon_vines_cells` with explicit dimension
+/// `velors_vines_cells` with explicit dimension
 /// bounds, sea level and world seed, for
 /// non-overworld callers (the plain entry runs with
 /// overworld bounds / sea level / seed 0). Inverted
@@ -299,7 +299,7 @@ pub(crate) fn horizon_vines_cells(
 /// side of the world) all error before any block
 /// query or RNG draw.
 #[allow(clippy::too_many_arguments)]
-fn horizon_vines_cells_in(
+fn velors_vines_cells_in(
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: &dyn Fn(i32, i32, i32) -> Option<&'static str>,
@@ -307,7 +307,7 @@ fn horizon_vines_cells_in(
     max_y: i32,
     sea_level: i32,
     world_seed: i64,
-) -> Result<HorizonFeatureOutcome, String> {
+) -> Result<VelorsFeatureOutcome, String> {
     if min_y > max_y {
         return Err(format!(
             "inverted dimension bounds {min_y} > {max_y}"));
@@ -324,7 +324,7 @@ fn horizon_vines_cells_in(
             "vine origin y {} outside {min_y}..={max_y}",
             origin.1));
     }
-    horizon_configured_feature_cells_in(
+    velors_configured_feature_cells_in(
         VINES_FEATURE_JSON, origin, rng, block, None,
         min_y, max_y, sea_level, world_seed)
 }
@@ -332,11 +332,11 @@ fn horizon_vines_cells_in(
 /// The single attaching face of a written vine cell,
 /// or `None` if the cell is not a (short-named) vine
 /// or does not carry exactly one `true` property in
-/// total, on a known face (Horizon's feature always
+/// total, on a known face (Velors's feature always
 /// writes exactly one; a multi-face, duplicate-key or
 /// unknown-`true`-property cell came from somewhere
 /// else and is not guessed at).
-fn vine_face(cell: &HorizonPlacedCell) -> Option<VineFace> {
+fn vine_face(cell: &VelorsPlacedCell) -> Option<VineFace> {
     if cell.name != "vine" {
         return None;
     }
@@ -360,7 +360,7 @@ fn vine_face(cell: &HorizonPlacedCell) -> Option<VineFace> {
 /// is `None`.
 #[cfg(all(test, feature = "g6-tests"))]
 fn vine_direction_bits(
-    cell: &HorizonPlacedCell,
+    cell: &VelorsPlacedCell,
 ) -> Option<i64> {
     vine_face(cell).map(VineFace::bedrock_bits)
 }
@@ -392,7 +392,7 @@ impl VinePlacement {
 }
 
 /// Convert a raw feature outcome to the typed
-/// placement, refusing anything Horizon's
+/// placement, refusing anything Velors's
 /// `VinesFeature` cannot have written: a placed
 /// outcome must be exactly one single-face `vine`
 /// cell at `origin`; a not-placed outcome must have
@@ -401,7 +401,7 @@ impl VinePlacement {
 /// would hide an adapter/dispatcher change.
 fn placement_from_outcome(
     origin: (i32, i32, i32),
-    outcome: &HorizonFeatureOutcome,
+    outcome: &VelorsFeatureOutcome,
 ) -> Result<Option<VinePlacement>, String> {
     if !outcome.placed {
         if outcome.cells.is_empty() {
@@ -441,7 +441,7 @@ fn placement_from_outcome(
 /// bounds): `Ok(Some(_))` = stamp it, `Ok(None)` =
 /// no attaching neighbour / non-air origin, nothing
 /// to stamp. Same rules, adapter limits and no-RNG
-/// guarantee as [`horizon_vines_cells`]; origin
+/// guarantee as [`velors_vines_cells`]; origin
 /// selection and attempt frequency stay the
 /// caller's (module doc wiring 4: lush and
 /// jungle rows both production-called).
@@ -450,13 +450,13 @@ pub fn try_place_vine(
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
 ) -> Result<Option<VinePlacement>, String> {
-    let outcome = horizon_vines_cells(origin, rng, block)?;
+    let outcome = velors_vines_cells(origin, rng, block)?;
     placement_from_outcome(origin, &outcome)
 }
 
 /// [`try_place_vine`] with explicit dimension
 /// bounds, sea level and world seed; same
-/// pre-validation as [`horizon_vines_cells_in`].
+/// pre-validation as [`velors_vines_cells_in`].
 #[allow(clippy::too_many_arguments)]
 #[cfg(all(test, feature = "g6-tests"))]
 fn try_place_vine_in(
@@ -468,7 +468,7 @@ fn try_place_vine_in(
     sea_level: i32,
     world_seed: i64,
 ) -> Result<Option<VinePlacement>, String> {
-    let outcome = horizon_vines_cells_in(
+    let outcome = velors_vines_cells_in(
         origin, rng, block, min_y, max_y, sea_level,
         world_seed)?;
     placement_from_outcome(origin, &outcome)
@@ -513,7 +513,7 @@ const JUNGLE_VINES_ROW: JungleVinesRow = JungleVinesRow {
 
 /// Jungle vines output for one chunk: the row's
 /// `iterations` attempts through the same
-/// count/in_square chain and Horizon `VinesFeature`
+/// count/in_square chain and Velors `VinesFeature`
 /// probe as the live lush row
 /// (`features::decoration_vines_attempts`), then the
 /// BDS fixup scatter applied per attempt: the
@@ -823,7 +823,7 @@ fn ceiling_supports_cave_vine(short: &str) -> bool {
 }
 
 /// Convert one `block_column` outcome to typed
-/// placements, refusing anything Horizon's column
+/// placements, refusing anything Velors's column
 /// cannot have written for this preset: at most 13
 /// cells (body 0..=12 + head), one contiguous
 /// segment from the snapped origin downward, body
@@ -844,7 +844,7 @@ fn ceiling_supports_cave_vine(short: &str) -> bool {
 /// stamp as a plain body cell.
 fn cave_vine_placements_from_outcome(
     origin: (i32, i32, i32),
-    outcome: &HorizonFeatureOutcome,
+    outcome: &VelorsFeatureOutcome,
 ) -> Result<Vec<CaveVinePlacement>, String> {
     if !outcome.placed && !outcome.cells.is_empty() {
         return Err(format!(
@@ -930,7 +930,7 @@ fn cave_vine_placements_from_outcome(
 /// `gate(x, y, z)` at the drawn origin (the
 /// caller's `lush_caves` tag check), snapped to
 /// the ceiling ([`snap_to_ceiling`]), then placed
-/// by Horizon's `block_column` body
+/// by Velors's `block_column` body
 /// ([`CAVE_VINE_LAYERS`]) through the
 /// block_column provider entry. Only placed cells
 /// return, top-down per column (body first, head
@@ -1004,7 +1004,7 @@ pub fn cave_vine_output(
             continue;
         }
         let outcome =
-            horizon_block_column_provider_cells_in(
+            velors_block_column_provider_cells_in(
                 &CAVE_VINE_LAYERS, ColumnDirection::Down,
                 AllowedPlacement::MatchingBlocks(&[
                     "air", "cave_air", "void_air",
@@ -1044,8 +1044,8 @@ mod tests {
 
     fn place(
         block: impl Fn(i32, i32, i32) -> Option<&'static str>,
-    ) -> HorizonFeatureOutcome {
-        horizon_vines_cells(
+    ) -> VelorsFeatureOutcome {
+        velors_vines_cells(
             ORIGIN, &mut LegacyRandom::new(5), block)
             .expect("vines feature decodes")
     }
@@ -1147,7 +1147,7 @@ mod tests {
     fn leaf_neighbour_does_not_attach_via_adapter() {
         // Pins the features.rs adapter limit in the
         // module doc: leaves are excluded from
-        // attachment there, unlike Horizon's
+        // attachment there, unlike Velors's
         // shape-based can_attach_to.
         let out = place(|x, _, _| {
             if x == 9 { Some("jungle_leaves") } else { None }
@@ -1162,7 +1162,7 @@ mod tests {
         // the configured entry must leave the caller's
         // stream untouched, placed or not.
         let mut rng = LegacyRandom::new(5);
-        let out = horizon_vines_cells(
+        let out = velors_vines_cells(
             ORIGIN, &mut rng, neighbours(&[(1, 0, 0)]))
             .unwrap();
         assert!(out.placed);
@@ -1171,7 +1171,7 @@ mod tests {
             LegacyRandom::new(5).next_long());
         // Not-placed path draws nothing either.
         let mut rng = LegacyRandom::new(5);
-        let out = horizon_vines_cells(
+        let out = velors_vines_cells(
             ORIGIN, &mut rng, |_, _, _| None).unwrap();
         assert!(!out.placed);
         assert_eq!(
@@ -1183,7 +1183,7 @@ mod tests {
     fn inverted_bounds_error_without_rng() {
         let mut rng = LegacyRandom::new(99);
         let block = neighbours(&[(1, 0, 0)]);
-        assert!(horizon_vines_cells_in(
+        assert!(velors_vines_cells_in(
             ORIGIN, &mut rng, &block,
             MIN_Y + 383, MIN_Y, SEA_LEVEL, 0)
             .is_err());
@@ -1195,7 +1195,7 @@ mod tests {
     #[test]
     fn explicit_bounds_entry_places_same_vine() {
         let block = neighbours(&[(0, 0, -1)]);
-        let out = horizon_vines_cells_in(
+        let out = velors_vines_cells_in(
             ORIGIN, &mut LegacyRandom::new(5), &block,
             MIN_Y, MIN_Y + 383, SEA_LEVEL, 42)
             .unwrap();
@@ -1207,7 +1207,7 @@ mod tests {
 
     #[test]
     fn face_and_bits_reject_non_single_face_cells() {
-        let cell = |name, properties| HorizonPlacedCell {
+        let cell = |name, properties| VelorsPlacedCell {
             pos: ORIGIN, name, properties,
         };
         assert_eq!(vine_face(&cell("stone", vec![])), None);
@@ -1219,7 +1219,7 @@ mod tests {
                 ("west", "false"),
             ])),
             None);
-        // Two true faces: not Horizon's write, no guess.
+        // Two true faces: not Velors's write, no guess.
         assert_eq!(
             vine_direction_bits(&cell("vine", vec![
                 ("east", "true"), ("north", "true"),
@@ -1362,7 +1362,7 @@ mod tests {
             (8, MIN_Y - 1, 8), (8, MIN_Y + 384, 8),
         ] {
             let mut rng = LegacyRandom::new(7);
-            assert!(horizon_vines_cells(
+            assert!(velors_vines_cells(
                 origin, &mut rng, no_query).is_err(),
                 "{origin:?}");
             assert_eq!(
@@ -1372,7 +1372,7 @@ mod tests {
         // Same through the explicit-bounds entry, with
         // bounds whose top touches the i32 extreme.
         let mut rng = LegacyRandom::new(7);
-        assert!(horizon_vines_cells_in(
+        assert!(velors_vines_cells_in(
             (8, i32::MAX, 8), &mut rng, &no_query,
             MIN_Y, i32::MAX, SEA_LEVEL, 0).is_err());
         assert_eq!(
@@ -1385,7 +1385,7 @@ mod tests {
         // Floor and ceiling of the dimension are
         // in-bounds origins (only outside errors).
         let floor = (8, MIN_Y, 8);
-        let out = horizon_vines_cells(
+        let out = velors_vines_cells(
             floor, &mut LegacyRandom::new(5),
             |x, y, z| {
                 if (x, y, z) == (9, MIN_Y, 8) {
@@ -1399,7 +1399,7 @@ mod tests {
             vine_face(&out.final_cells()[0]),
             Some(VineFace::East));
         let top = MIN_Y + 383;
-        let out = horizon_vines_cells(
+        let out = velors_vines_cells(
             (8, top, 8), &mut LegacyRandom::new(5),
             |x, y, z| {
                 if (x, y, z) == (8, top + 1, 8) {
@@ -1516,12 +1516,12 @@ mod tests {
     #[test]
     fn placement_from_outcome_refuses_malformed() {
         let cell = |pos, name, properties| {
-            HorizonPlacedCell { pos, name, properties }
+            VelorsPlacedCell { pos, name, properties }
         };
         let outcome = |placed, cells| {
-            HorizonFeatureOutcome { placed, cells }
+            VelorsFeatureOutcome { placed, cells }
         };
-        // The one shape Horizon writes.
+        // The one shape Velors writes.
         assert_eq!(
             placement_from_outcome(ORIGIN, &outcome(
                 true,
@@ -1632,8 +1632,8 @@ mod tests {
     }
 
     #[test]
-    fn jungle_output_horizontal_faces() {
-        // Horizontal faces through the production
+    fn jungle_output_velorstal_faces() {
+        // Velorstal faces through the production
         // jungle path (`jungle_vines_output` ->
         // `decoration_vines_attempts` ->
         // `try_place_vine`), which the ceiling test
@@ -1642,7 +1642,7 @@ mod tests {
         // so no Up support at an air origin), anchor
         // y = 64, chunk (0, 0) so origins land at the
         // fixup-shifted x/z in 8..24. Every placement
-        // must attach horizontally to a stripe column
+        // must attach velorstally to a stripe column
         // in priority order, with that face's Bedrock
         // bits, and all four faces must occur (seed
         // 42 draws each; a reader that does not cover
@@ -1657,7 +1657,7 @@ mod tests {
             0, 0, &mut LegacyRandom::new(42),
             |_x, _z| Some(64),
             |x, _y, z| stripe(x, z).then_some("stone"))
-            .expect("jungle horizontal output");
+            .expect("jungle velorstal output");
         assert!(!placed.is_empty(), "no jungle vines");
         for face in [VineFace::North, VineFace::South,
                      VineFace::West, VineFace::East] {
@@ -1670,7 +1670,7 @@ mod tests {
                 && (8..24).contains(&p.pos.2), "{p:?}");
             assert!(!stripe(p.pos.0, p.pos.2), "{p:?}");
             // The claimed face's neighbour is stripe
-            // stone; every higher-priority horizontal
+            // stone; every higher-priority velorstal
             // neighbour is air (Up is air by the
             // stripe shape at an air origin).
             let mut claimed = false;
@@ -1869,10 +1869,10 @@ mod tests {
     #[test]
     fn cave_vine_converter_refuses_malformed() {
         let cell = |pos, name, properties| {
-            HorizonPlacedCell { pos, name, properties }
+            VelorsPlacedCell { pos, name, properties }
         };
         let outcome = |placed, cells| {
-            HorizonFeatureOutcome { placed, cells }
+            VelorsFeatureOutcome { placed, cells }
         };
         let origin = (8, 64, 8);
         // Write order in, top-down out even though
@@ -2082,13 +2082,13 @@ mod tests {
         let convert = |cells| {
             cave_vine_placements_from_outcome(
                 origin,
-                &HorizonFeatureOutcome {
+                &VelorsFeatureOutcome {
                     placed: true,
                     cells,
                 })
             .expect("well-formed cave vine column")
         };
-        let head = |age, berries| HorizonPlacedCell {
+        let head = |age, berries| VelorsPlacedCell {
             pos: origin,
             name: "cave_vines",
             properties: vec![
@@ -2132,13 +2132,13 @@ mod tests {
         // berries per layer, every head stamped 25.
         let column = |berries| {
             convert(vec![
-                HorizonPlacedCell {
+                VelorsPlacedCell {
                     pos: origin,
                     name: "cave_vines_plant",
                     properties: vec![
                         ("berries", berries)],
                 },
-                HorizonPlacedCell {
+                VelorsPlacedCell {
                     pos: (8, 63, 8),
                     name: "cave_vines",
                     properties: vec![

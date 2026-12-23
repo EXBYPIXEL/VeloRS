@@ -52,8 +52,8 @@ are load-independent. A 20 s dial timeout fired spuriously once.
 | build | binary | exit | inbound | decodeErr | unknown | chunks |
 |---|---|---|---|---|---|---|
 | velors 0.7.2 | `minecraft-bedrock-server-rust/dist/velors-linux-x86_64` (12:00 UTC, sha256 b9ca6f48…) | 0 | 1319 / 2480 (2 runs) | 0 | 0 | 80 / 137 |
-| BH dist (pre-fix, ≈APK) | `bedrock-horizon/dist/bedrock-horizon-linux-x86_64` (14:30 UTC, sha256 e964acfc…) | 0 | 446 / 1748 (2 runs) | 0 | 0 | 59 / 98 |
-| BH current | `~/workspace/bh-f-target/release/bedrock-horizon` | **build starved, see below** | — | — | — | — | TBD |
+| BH dist (pre-fix, ≈APK) | `velors/dist/velors-linux-x86_64` (14:30 UTC, sha256 e964acfc…) | 0 | 446 / 1748 (2 runs) | 0 | 0 | 59 / 98 |
+| BH current | `~/workspace/bh-f-target/release/velors` | **build starved, see below** | — | — | — | — | TBD |
 
 All runs: chat echo ×3, `/list` ×3 naming GopherTest, move ±16
 blocks (one movement-correction each), heavy packets present and
@@ -135,15 +135,15 @@ full avg10 ~28 %. A proxy capture against lane-E's own binary
 (`bh-e-target`, 15:18 UTC) likewise starved in dial/spawn
 (exit 2, i/o timeout at 16:45 UTC). The bh-f build finally ended
 16:52 UTC **without producing a binary** (no
-`bh-f-target/release/bedrock-horizon`, no `deps/`; only warnings
+`bh-f-target/release/velors`, no `deps/`; only warnings
 in the tail — consistent with OOM/starvation kill under load
 37–46). Retry only once load drops.
 Re-run once load drops:
 
 ```bash
 export PATH=$HOME/.cargo/bin:$PATH
-cd ~/workspace/bedrock-horizon
-CARGO_TARGET_DIR=$HOME/workspace/bh-f-target cargo build --release --bin bedrock-horizon
+cd ~/workspace/velors
+CARGO_TARGET_DIR=$HOME/workspace/bh-f-target cargo build --release --bin velors
 # then the 65 s -capture run from Method above against it
 ```
 

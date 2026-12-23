@@ -1,5 +1,5 @@
-//! live48 bridge: vendored Horizon `worldgen::live`
-//! (`crates/horizon-world/src/worldgen/live.rs`, `LiveFeatures` —
+//! live48 bridge: vendored Velors `worldgen::live`
+//! (`crates/velors-world/src/worldgen/live.rs`, `LiveFeatures` —
 //! configured/placed features a live level reaches through
 //! `Feature.place`: sapling/fungus growth, bone meal, nylium,
 //! moss, huge mushrooms), opened from a worldgen bundle
@@ -12,7 +12,7 @@
 //!   else one-time official Mojang download kept locally,
 //!   else local generation, never fatal), then probes
 //!   `BH_WORLGEN_BUNDLE` (else `<data_dir>/worldgen-bundle`)
-//!   beside the existing `BH_HORIZON_RESOURCES` attach,
+//!   beside the existing `BH_VELORS_RESOURCES` attach,
 //!   stores the result on `Game`, and logs the availability
 //!   once. That is the whole output effect today: a missing
 //!   or partial bundle names its files, and even a `Ready`
@@ -35,7 +35,7 @@
 //!   `generation`/`min_y`/`height`; most defaults answer
 //!   `Err(Unavailable)`), so a stub adapter would silently
 //!   misplace. [`BEDROCK_ADAPTER_READY`] stays `false` and
-//!   [`grower_owner`] therefore never hands growth to Horizon
+//!   [`grower_owner`] therefore never hands growth to Velors
 //!   yet, even if a bundle appears. The `place_*` entry
 //!   points enforce the same state themselves
 //!   (`adapter_blocks_placement`): while the adapter is not
@@ -105,8 +105,8 @@
 //! `LiveFeatures` verbatim, including `structure_resources`
 //! (omitted by the deleted first wrapper).
 
-use horizon_core::random::RandomSource;
-use horizon_world::worldgen::{
+use velors_core::random::RandomSource;
+use velors_world::worldgen::{
     biome::BiomeId,
     biome_temperature::BiomeTemperatureSettings,
     biome_weather::BiomeWeatherBindings,
@@ -120,24 +120,24 @@ use horizon_world::worldgen::{
 };
 use std::{collections::BTreeSet, path::Path, sync::Arc};
 
-pub(crate) use horizon_world::worldgen::live::{
+pub(crate) use velors_world::worldgen::live::{
     ConfiguredFeatureOutcome, PlacedFeatureOutcome,
 };
 
 /// Whether a Bedrock server-world `FeatureWorld +
 /// PlacementContext` adapter exists for `place_*` to write
 /// through. `false` today (header): the single named blocker
-/// between a `Ready` bundle and Horizon-owned growth.
+/// between a `Ready` bundle and Velors-owned growth.
 pub(crate) const BEDROCK_ADAPTER_READY: bool = false;
 
-/// Who owns sapling/fungus/bone-meal growth. Horizon only when
+/// Who owns sapling/fungus/bone-meal growth. Velors only when
 /// the bundle opened `Ready` AND the Bedrock adapter exists;
 /// every other combination keeps the local growers, so a
 /// missing bundle can never silently disable growth.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum GrowerOwner {
     Local,
-    HorizonLive,
+    VelorsLive,
 }
 
 pub(crate) const fn grower_owner(
@@ -145,7 +145,7 @@ pub(crate) const fn grower_owner(
     adapter_ready: bool,
 ) -> GrowerOwner {
     if live_ready && adapter_ready {
-        GrowerOwner::HorizonLive
+        GrowerOwner::VelorsLive
     } else {
         GrowerOwner::Local
     }
@@ -173,9 +173,9 @@ const fn adapter_blocks_placement(adapter_ready: bool) -> bool {
 /// `keep_local_growers()` for either adapter state.
 const fn ready_description(adapter_ready: bool) -> &'static str {
     match grower_owner(true, adapter_ready) {
-        GrowerOwner::HorizonLive => {
+        GrowerOwner::VelorsLive => {
             "live features ready (Bedrock adapter ready, \
-             Horizon owns growth)"
+             Velors owns growth)"
         }
         GrowerOwner::Local => {
             "live features ready (adapter pending, \
@@ -213,7 +213,7 @@ impl LiveOpen {
         grower_owner(self.is_ready(), BEDROCK_ADAPTER_READY)
     }
 
-    /// Local growers must keep running unless Horizon actually
+    /// Local growers must keep running unless Velors actually
     /// opened AND can place through the Bedrock adapter.
     pub fn keep_local_growers(&self) -> bool {
         self.owner() == GrowerOwner::Local
@@ -251,7 +251,7 @@ impl LiveOpen {
             // flipping `BEDROCK_ADAPTER_READY` when the adapter
             // lands must not leave this log line claiming the
             // adapter is pending and local growers are kept
-            // while `owner()` hands growth to Horizon.
+            // while `owner()` hands growth to Velors.
             Self::Ready(_) => {
                 ready_description(BEDROCK_ADAPTER_READY)
                     .to_string()
@@ -328,10 +328,10 @@ fn bundle_error(
 /// so a malformed or wrongly-sized file is named pre-leak
 /// instead of surfacing as the loader's bare serde error
 /// post-leak. Sizing probe only; contents are still
-/// validated by Horizon itself.
+/// validated by Velors itself.
 fn validate_bundle_block_flags(
     bundle_dir: &Path,
-    registry: &horizon_world::registry::BlockRegistry,
+    registry: &velors_world::registry::BlockRegistry,
 ) -> Result<(), String> {
     let path = bundle_dir.join("block_flags.json");
     let text = std::fs::read_to_string(&path).map_err(|e| {
@@ -393,7 +393,7 @@ impl Live {
             return (LiveOpen::BundleMissing(missing), None);
         }
         let loaded =
-            match horizon_world::level::data::load_registry(
+            match velors_world::level::data::load_registry(
                 resources_dir,
             ) {
                 Ok(registry) => registry,
@@ -814,7 +814,7 @@ mod tests {
         assert_eq!(grower_owner(false, true), GrowerOwner::Local);
         assert_eq!(
             grower_owner(true, true),
-            GrowerOwner::HorizonLive
+            GrowerOwner::VelorsLive
         );
         // Today the adapter leg is the named blocker.
         assert!(!BEDROCK_ADAPTER_READY);
@@ -832,7 +832,7 @@ mod tests {
         let ready = ready_description(true);
         assert!(!ready.contains("adapter pending"), "{ready}");
         assert!(!ready.contains("local growers kept"), "{ready}");
-        assert!(ready.contains("Horizon owns growth"), "{ready}");
+        assert!(ready.contains("Velors owns growth"), "{ready}");
         // Today's const selects the pending text, honestly.
         assert_eq!(
             ready_description(BEDROCK_ADAPTER_READY),

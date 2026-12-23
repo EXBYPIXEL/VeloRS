@@ -4,13 +4,13 @@ use std::path::{Path, PathBuf};
 
 fn main() {
     // The C sources are inputs too: without this, a cached build folder reuses the compiled
-    // mimalloc archive after a `c_src` change (Horizon's `mi_thread_id` export) and links
+    // mimalloc archive after a `c_src` change (Velors's `mi_thread_id` export) and links
     // against a library that does not have the new symbol yet.
     println!("cargo:rerun-if-changed=c_src");
 
     let mut build = cc::Build::new();
 
-    // Horizon vendors only mimalloc v3 (THIRD_PARTY_NOTICES.md).
+    // Velors vendors only mimalloc v3 (THIRD_PARTY_NOTICES.md).
     assert!(
         env::var("CARGO_FEATURE_V2").is_err(),
         "third_party/libmimalloc-sys holds only mimalloc v3: the v2 feature is not available"

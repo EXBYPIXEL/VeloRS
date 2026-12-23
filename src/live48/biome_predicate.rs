@@ -53,9 +53,9 @@
 //! form is now only the membership core / test reference,
 //! not the production ore check — set contents and the
 //! `is_live` contract unchanged.
-//! Lane 48 `biome_predicate`: Bedrock wrapper over vendored Horizon
-//! `horizon_world::worldgen::biome_predicate::BiomePredicateBindings`
-//! (`crates/horizon-world/src/worldgen/biome_predicate.rs`, 133 lines,
+//! Lane 48 `biome_predicate`: Bedrock wrapper over vendored Velors
+//! `velors_world::worldgen::biome_predicate::BiomePredicateBindings`
+//! (`crates/velors-world/src/worldgen/biome_predicate.rs`, 133 lines,
 //! LGPL-3.0-or-later, same licence as this tree), mounted via
 //! `pub mod live48;` (`src/lib.rs`) + `pub mod biome_predicate;`
 //! (`src/live48/mod.rs:36`). This lane edits only this file and
@@ -79,12 +79,12 @@
 //! impl holder_set::HolderLookup for BiomePredicateBindings // :72
 //! ```
 //!
-//! `new` canonicalises every name/tag through Horizon's
+//! `new` canonicalises every name/tag through Velors's
 //! `identifier` (bare `plains` -> `minecraft:plains`, invalid chars
 //! rejected), rejects duplicate canonical names, duplicate
 //! `BiomeId`s and duplicate tags, and fails on any tag entry naming
 //! an unknown biome. `resolve` reads any holder-set form
-//! `horizon_world::holder_set` reads: a plain id
+//! `velors_world::holder_set` reads: a plain id
 //! (`"minecraft:plains"`), a list of ids and `#tag`s expanded in
 //! place, `#tag` (shares the bound
 //! tag's `Arc`, no copy), and NeoForge `neoforge:any` / `and` /
@@ -145,7 +145,7 @@
 //! 1. DONE (integrator): mounted via `pub mod live48;`
 //!    (`src/lib.rs:227`) + `pub mod biome_predicate;`
 //!    (`src/live48/mod.rs:36`); no Cargo.toml change was
-//!    needed (`horizon-world` is already a root dependency).
+//!    needed (`velors-world` is already a root dependency).
 //!    The explicit-id callers below are DONE, production-called
 //!    (ore gates, structure delegate, surface badlands, all
 //!    9 explicit worldgen sets; local duplicates deleted).
@@ -288,7 +288,7 @@
 //!   `bedrock_set`/`validate_bedrock_tag_bundle`/the contract.
 //!   The vendored module is
 //!   `pub mod biome_predicate;`
-//!   (crates/horizon-world/src/worldgen.rs:9), so unlike private
+//!   (crates/velors-world/src/worldgen.rs:9), so unlike private
 //!   vendored modules it IS reachable from `src/`; the block is
 //!   data, not visibility or mounting.
 //! - No biome tag data ships in this repo to bind:
@@ -303,7 +303,7 @@
 //!   `unknown biome tag`.
 //! - The vendored tag source is not reachable from `src/`:
 //!   `GeneratorData::biome_tags` is `pub(in crate::worldgen)`
-//!   (crates/horizon-world/src/worldgen/generator/data.rs:61),
+//!   (crates/velors-world/src/worldgen/generator/data.rs:61),
 //!   `biome_names()`/`biome_id()` are pub but the tag map is
 //!   not (only per-tag `registry_tag_members` lookup is), and
 //!   no production code outside `src/live48/` constructs
@@ -325,7 +325,7 @@ use std::{
     sync::Arc,
 };
 
-use horizon_world::{
+use velors_world::{
     holder_set::HolderLookup,
     worldgen::{
         biome::BiomeId, biome_predicate::BiomePredicateBindings, tags::TagDefinitions,
@@ -468,7 +468,7 @@ impl BiomePredicate {
     /// one). Extra names are bare lowercase identifiers;
     /// any name/id conflicting with the table or another extra
     /// is an error, never a silent override — this is how a
-    /// gate covering a variant id resolves through Horizon
+    /// gate covering a variant id resolves through Velors
     /// today instead of staying a local `&[i32]` duplicate
     /// until tag data ships.
     pub(crate) fn from_bedrock_names_with_extra(
@@ -8306,7 +8306,7 @@ pub fn explicit_badlands_biome_contains(biome: i32) -> bool {
 }
 
 /// Canonical Bedrock names for the badlands clay-band
-/// sentinels 0..=6, in Horizon `ClayBandBlocks` field
+/// sentinels 0..=6, in Velors `ClayBandBlocks` field
 /// order (terracotta, orange, yellow, brown, red, white,
 /// light_gray; plain terracotta is `hardened_clay` on
 /// Bedrock). This file is the single band-name owner:
@@ -9955,7 +9955,7 @@ mod explicit_savanna_biome_tests {
 /// (`sandy`, `frozen_ocean`, `jungle_tag`, `desert_pair`,
 /// `hay_pile`, `sweet_berry`, `cold_sweet_berry`,
 /// `mega_taiga_dead_bush`, `river_seagrass`), resolved
-/// through Horizon holder sets. No `swamp_pair` holder:
+/// through Velors holder sets. No `swamp_pair` holder:
 /// that duplicate of the witch-hut set is deleted and
 /// [`EXPLICIT_WITCH_HUT_STRUCTURE_BIOME_IDS`] is sole owner
 /// (waterlily reads it directly).
@@ -11693,7 +11693,7 @@ mod required_tag_inventory_consistency_tests {
 fn canonical_required_tag(tag: &str) -> Option<String> {
     // Charset/namespace rules are `Identifier`'s alone; only the
     // path-segment constraint (no empty, `.` or `..` segment) is local.
-    let id = horizon_core::identifier::Identifier::try_parse(tag)?;
+    let id = velors_core::identifier::Identifier::try_parse(tag)?;
     id.path()
         .split('/')
         .all(|segment| !segment.is_empty() && segment != "." && segment != "..")
@@ -12700,7 +12700,7 @@ impl BiomeTagBlockerContract {
 }
 
 /// Delegated for the registry snapshot only, so this wrapper
-/// can be handed to `horizon_world::holder_set::resolve`
+/// can be handed to `velors_world::holder_set::resolve`
 /// anywhere the vendored bindings can. A Bedrock snapshot
 /// errors instead: its `BiomeId`s wrap Bedrock biome ids, and
 /// handing them to a registry-index consumer through this
@@ -12899,7 +12899,7 @@ mod tests {
         // in a plain list, but `holder_set` intentionally
         // harmonised mixed id/`#tag` lists — its module doc
         // and `plain_forms_resolve_as_vanilla_reads_them`
-        // test in crates/horizon-world/src/holder_set.rs —
+        // test in crates/velors-world/src/holder_set.rs —
         // matching the enchantment/location readers, so
         // the known-tag expansion below is the actual, and
         // the unknown-tag list keeps the fail-closed pin.)
@@ -14161,7 +14161,7 @@ mod tests {
         // a dependent the fixture does not actually nest
         // (or an extra tag nesting the closure) is caught,
         // not just a missing expected pair. Transitive,
-        // because `TagDefinitions::build` (vanilla/Horizon
+        // because `TagDefinitions::build` (vanilla/Velors
         // semantics) invalidates a tag whose required
         // nested tag itself failed to build: dropping
         // `is_deep_ocean` also breaks `is_ocean`, so

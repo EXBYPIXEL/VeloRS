@@ -4,15 +4,15 @@
 //! 15162 canonical states, 1789 items, 129 actor identifiers.
 //! Hashes precomputed in parallel.
 //!
-//! Bedrock<->Horizon (Java-shaped) translation lives here, next to
+//! Bedrock<->Velors (Java-shaped) translation lives here, next to
 //! the data it is validated against (lane9): name mapping for
 //! block/item/entity, full block-STATE translation both ways
-//! (`bedrock_block_state_to_horizon` / `bedrock_runtime_to_horizon`
-//! / `horizon_block_state_to_bedrock`, e.g. Bedrock `lit_furnace`
+//! (`bedrock_block_state_to_velors` / `bedrock_runtime_to_velors`
+//! / `velors_block_state_to_bedrock`, e.g. Bedrock `lit_furnace`
 //! <-> Java `furnace[lit=true]`, `*_double_slab` <-> slab
 //! `type=double`, `weirdo_direction` <-> `facing`), aux/meta item
-//! resolution (`bedrock_item_aux_to_horizon` /
-//! `horizon_item_to_bedrock_aux`, over the `AUX_FAMILIES` table:
+//! resolution (`bedrock_item_aux_to_velors` /
+//! `velors_item_to_bedrock_aux`, over the `AUX_FAMILIES` table:
 //! every `AUX_DEPENDENT` family resolves by aux except the
 //! documented refusals -- `spawn_egg` (aux is a legacy entity
 //! numeric id), `standing_banner`/`wall_banner` (aux is rotation/
@@ -29,7 +29,7 @@
 //! Bedrock cannot represent (`waterlogged`, leaf `distance`, stair
 //! `shape`, chest `type`, ...) are dropped on the way in and not
 //! invented on the way out; Bedrock-only states (`update_bit`,
-//! `deprecated`, ...) likewise. `src/horizon_adapter.rs` delegates
+//! `deprecated`, ...) likewise. `src/velors_adapter.rs` delegates
 //! its name/aux/state/POI mapping onto these functions (no tables
 //! of its own); `src/structures.rs` likewise delegates to this
 //! strict translator first (mushroom faces included, via the
@@ -66,7 +66,7 @@
 //!   `minecraft:cardinal_direction` is the OUTPUT side (placement
 //!   stores the placer's look direction, signal flows away from
 //!   the placer; `redstone::diode_output_dir`). Java `facing` is
-//!   the INPUT side (Horizon `diode_input_signal` reads the cell
+//!   the INPUT side (Velors `diode_input_signal` reads the cell
 //!   at `rel(pos, facing)`), so diode facing crosses INVERTED.
 //!   Every other `cardinal_direction` block (chest, furnace, ...)
 //!   is a front direction in both editions and crosses direct.
@@ -100,7 +100,7 @@
 //!   weighted plates (and wire/daylight detector) carry `power`;
 //!   daylight `power` crosses both ways via `redstone_signal`;
 //!   jigsaw `facing_direction`+`rotation` is Java `orientation`
-//!   (front_top; horizontal fronts are `*_up` and their Bedrock
+//!   (front_top; velorstal fronts are `*_up` and their Bedrock
 //!   rotation is unrepresentable, vertical fronts encode the top
 //!   cardinal as `rotation` 0=south,1=west,2=north,3=east);
 //!   ceiling hanging signs carry `attached`+`rotation` and no
@@ -120,9 +120,9 @@
 //! * Strict, `None` on anything unrepresentable -- never a silent
 //!   default, coercion or dropped property beyond the documented
 //!   Java-only drops: `state_index`, `runtime_id_strict`,
-//!   `bedrock_block_state_to_horizon`, `bedrock_runtime_to_horizon`,
-//!   `horizon_block_state_to_bedrock`, the name/aux/entity maps and
-//!   `HorizonBlockState::parse`. Duplicate state keys/properties
+//!   `bedrock_block_state_to_velors`, `bedrock_runtime_to_velors`,
+//!   `velors_block_state_to_bedrock`, the name/aux/entity maps and
+//!   `VelorsBlockState::parse`. Duplicate state keys/properties
 //!   are malformed, not last-one-wins. In reverse translation a
 //!   *missing* property default-fills (partial template states
 //!   translate), but a *present* property must be representable,
@@ -236,7 +236,7 @@
 //!   `type=top`/`bottom` strict `None`;
 //!   the aux-generic
 //!   `AUX_DEPENDENT` names likewise never identity-map in
-//!   reverse -- `wool`/`bed`/`banner` are not Horizon ids,
+//!   reverse -- `wool`/`bed`/`banner` are not Velors ids,
 //!   only their aux-resolved variants are) match the
 //!   exact Java id lists, never the suffix alone, and an
 //!   empty name never resolves through an unused aux gap.
@@ -583,7 +583,7 @@ pub struct Registry {
     pub entity_by_rid: HashMap<i32, usize>,
     /// Java block short name -> canonical Bedrock short name
     /// for owner-renamed blocks, probed at load from the
-    /// single owner (`horizon_items::blocks::bedrock_java_name`)
+    /// single owner (`velors_items::blocks::bedrock_java_name`)
     /// over `block_order`; double slabs are excluded (see
     /// `java_double_slab_reverse`), so `stone_slab` lands on
     /// `normal_stone_slab`, never the double form. First
@@ -725,7 +725,7 @@ impl Registry {
         }
 
         // Reverse name maps, derived once from the single
-        // owner (`horizon_items::blocks::bedrock_java_name`)
+        // owner (`velors_items::blocks::bedrock_java_name`)
         // probed over the registered Bedrock names -- no
         // local rename table to drift from it.
         let mut java_block_reverse: HashMap<String, String> =
@@ -815,8 +815,8 @@ impl Registry {
         if self.item_by_name.contains_key(&name) { return Some(name); }
         let full = format!("minecraft:{}", name);
         if self.item_by_name.contains_key(&full) { return Some(full); }
-        // Accept Horizon/Java spellings (dirt_path, nether_portal...).
-        self.horizon_item_to_bedrock(&name)
+        // Accept Velors/Java spellings (dirt_path, nether_portal...).
+        self.velors_item_to_bedrock(&name)
     }
 
     /// Vanilla max stack size -- THE single source (module doc).
@@ -976,12 +976,12 @@ fn parse_actor_identifiers(bytes: &[u8]) -> Vec<EntityDef> {
 }
 
 // ---------------------------------------------------------------------
-// Bedrock <-> Horizon (Java) name mapping. Short names, no namespace.
+// Bedrock <-> Velors (Java) name mapping. Short names, no namespace.
 // ---------------------------------------------------------------------
 
-/// Bedrock block short name -> Horizon/Java short name,
+/// Bedrock block short name -> Velors/Java short name,
 /// `Some` only when renamed. Single owner:
-/// `horizon_items::blocks::bedrock_java_name` -- its exact
+/// `velors_items::blocks::bedrock_java_name` -- its exact
 /// list carries every former local block/double-slab row,
 /// the standing-sign forms and `light_block_<n>`
 /// (state-carrying names lose the state in the name; the
@@ -990,7 +990,7 @@ fn parse_actor_identifiers(bytes: &[u8]) -> Vec<EntityDef> {
 /// probed from it at load (`java_block_reverse` /
 /// `java_double_slab_reverse`).
 fn renamed_block_java(short: &str) -> Option<&str> {
-    let java = horizon_items::blocks::bedrock_java_name(short);
+    let java = velors_items::blocks::bedrock_java_name(short);
     (java != short).then_some(java)
 }
 /// The Java slab id a Bedrock double-slab name carries, if
@@ -1028,7 +1028,7 @@ const ITEM_RENAMES: &[(&str, &str)] = &[
     // Item `beetroot` is the food, not the crop block
     // (Java `beetroots` in the owner list): without this row
     // the block-rename fallthrough in
-    // `bedrock_item_to_horizon` sent the food item to
+    // `bedrock_item_to_velors` sent the food item to
     // the crop, and callers had to pin it back.
     ("beetroot", "beetroot"),
     ("filled_map", "filled_map"), ("light_block", "light"),
@@ -1055,13 +1055,13 @@ const ENTITY_RENAMES: &[(&str, &str)] = &[
     ("wind_charge_projectile", "wind_charge"),
     ("breeze_wind_charge_projectile", "breeze_wind_charge"),
 ];
-/// Bedrock entities with no Horizon/Java counterpart at 1.21.50.
+/// Bedrock entities with no Velors/Java counterpart at 1.21.50.
 const BEDROCK_ONLY_ENTITIES: &[&str] = &[
     "player", "tripod_camera", "npc", "balloon", "ice_bomb", "agent",
     "wither_skull_dangerous", "elder_guardian_ghost", "boat", "chest_boat",
 ];
-/// Legacy ids whose variant lives in aux/meta: no single Horizon id
-/// without aux (see `bedrock_item_aux_to_horizon`). Generic
+/// Legacy ids whose variant lives in aux/meta: no single Velors id
+/// without aux (see `bedrock_item_aux_to_velors`). Generic
 /// standing_sign/wall_sign/trapdoor/fence_gate are oak and are NOT
 /// here (owner-renamed). `bed`/`standing_banner`/`wall_banner` are
 /// colour-carrying blocks: name-only mapping is None, state
@@ -1080,7 +1080,7 @@ const AUX_DEPENDENT: &[&str] = &[
     "hard_stained_glass", "hard_stained_glass_pane", "wood", "wool",
     "red_flower",
 ];
-/// Bedrock-only ids (education/chemistry/internal): no Horizon
+/// Bedrock-only ids (education/chemistry/internal): no Velors
 /// counterpart at 1.21.50. Prefix families checked in
 /// `bedrock_only`. Identity-mapping these (old behaviour) invented
 /// Java ids that do not exist. The deprecated/placeholder/
@@ -1143,7 +1143,7 @@ fn minecraft_id(short: &str) -> String {
 /// `short_id` stripped exactly that prefix, so the
 /// formatted key is `name` itself and can be probed in
 /// place (the form every internal caller passes, and
-/// the same shortcut `bedrock_block_state_to_horizon`
+/// the same shortcut `bedrock_block_state_to_velors`
 /// already takes). Bare and foreign-namespace names
 /// keep the old route, so `foo:stone` still probes
 /// `minecraft:foo:stone` and misses.
@@ -1192,8 +1192,8 @@ fn legacy_item_rename(short: &str) -> Option<&str> {
 /// hybrid (`darkoak_wall_hanging_sign`, `creeper_wall_skull`,
 /// `skeleton_wall_head`) is neither a Java id nor a
 /// registered Bedrock alias. Shared by
-/// `horizon_block_to_bedrock` and
-/// `horizon_block_state_to_bedrock` so the two cannot drift;
+/// `velors_block_to_bedrock` and
+/// `velors_block_state_to_bedrock` so the two cannot drift;
 /// callers still existence-check the target. There is no
 /// wall-variant item form (the item is `*_hanging_sign` /
 /// `*_head`), so the item map deliberately has no arm.
@@ -1231,8 +1231,8 @@ fn wall_variant_bedrock(short: &str) -> Option<&'static str> {
 /// admitted hybrids (`potted_darkoak_sapling`,
 /// `potted_azalea` -- Java spells it `potted_azalea_bush`)
 /// and invented ids (`potted_stone`). Shared by
-/// `horizon_block_to_bedrock` and
-/// `horizon_block_state_to_bedrock` so the two cannot
+/// `velors_block_to_bedrock` and
+/// `velors_block_state_to_bedrock` so the two cannot
 /// drift; there is no potted item form (the items are
 /// `flower_pot` and the plant), so the item map
 /// deliberately has no arm.
@@ -1252,8 +1252,8 @@ fn potted_bedrock(short: &str) -> Option<&'static str> {
 /// resolved state-wise yet was `None` name-wise, while a
 /// suffix arm would have admitted hybrids/invented ids
 /// (`milk_cauldron`, `does_not_exist_cauldron`). Shared
-/// by `horizon_block_to_bedrock` and
-/// `horizon_block_state_to_bedrock` so the two cannot
+/// by `velors_block_to_bedrock` and
+/// `velors_block_state_to_bedrock` so the two cannot
 /// drift; there is no filled-cauldron item form (the item
 /// is `cauldron`), so the item map deliberately has no
 /// arm.
@@ -1274,9 +1274,9 @@ fn filled_cauldron_bedrock(short: &str) -> Option<&'static str> {
 /// body form to `cave_vines_body_with_berries`,
 /// inventing berries, while bare state translation
 /// default-fills `berries=false` onto plain
-/// `cave_vines`. Shared by `horizon_block_to_bedrock`,
-/// `horizon_item_to_bedrock` and
-/// `horizon_block_state_to_bedrock` so the three
+/// `cave_vines`. Shared by `velors_block_to_bedrock`,
+/// `velors_item_to_bedrock` and
+/// `velors_block_state_to_bedrock` so the three
 /// cannot drift; the state translator still re-derives
 /// the with-berries name from an explicit
 /// `berries=true`, and the registered Bedrock
@@ -1317,8 +1317,8 @@ fn is_cave_vines_bedrock(short: &str) -> bool {
 /// `piston_head` that reverse-translated unsticky,
 /// and `moving_piston[short=..]` was accepted though
 /// Java gives `short` to the head alone. Shared by
-/// `horizon_block_to_bedrock` and
-/// `horizon_block_state_to_bedrock` so the two cannot
+/// `velors_block_to_bedrock` and
+/// `velors_block_state_to_bedrock` so the two cannot
 /// drift.
 fn piston_arm_bedrock(short: &str, sticky: bool)
     -> Option<&'static str> {
@@ -1345,9 +1345,9 @@ fn piston_arm_bedrock(short: &str, sticky: bool)
 /// `furnace` is the unlit form, `redstone_torch` the
 /// lit one, so name-only translation canonicalises
 /// to the plain spelling either way. Shared by
-/// `horizon_block_to_bedrock`,
-/// `bedrock_block_state_to_horizon` and
-/// `horizon_block_state_to_bedrock` (name resolution,
+/// `velors_block_to_bedrock`,
+/// `bedrock_block_state_to_velors` and
+/// `velors_block_state_to_bedrock` (name resolution,
 /// representability and the alias-contradiction
 /// check) so the paths cannot drift: a consistent
 /// `lit` on a registered alias spelling
@@ -1397,8 +1397,8 @@ fn lit_carried_by_name(short: &str) -> Option<bool> {
 /// suffix guess: a hybrid (`inverted_daylight_detector`,
 /// `daylight_detector_inverted_inverted`) is neither a
 /// Java id nor a registered Bedrock alias. Shared by
-/// `bedrock_block_state_to_horizon` and
-/// `horizon_block_state_to_bedrock`
+/// `bedrock_block_state_to_velors` and
+/// `velors_block_state_to_bedrock`
 /// (representability and the alias-contradiction
 /// check) so the paths cannot drift: a consistent
 /// `inverted` on the alias spelling
@@ -1427,9 +1427,9 @@ fn inverted_carried_by_name(short: &str) -> Option<bool> {
 /// (`powered_daylight_detector`,
 /// `unpowered_redstone_torch`) is neither a Java id
 /// nor a registered Bedrock alias. Shared by
-/// `bedrock_block_state_to_horizon` (the `powered`
+/// `bedrock_block_state_to_velors` (the `powered`
 /// property and the diode facing inversion) and
-/// `horizon_block_state_to_bedrock`
+/// `velors_block_state_to_bedrock`
 /// (representability, the alias-contradiction check
 /// and the facing inversion) so the paths cannot
 /// drift: a consistent `powered` on an alias
@@ -1455,9 +1455,9 @@ fn powered_carried_by_name(short: &str) -> Option<bool> {
 /// prefix guess: a hybrid (`light_block_16`,
 /// `light_block_05`, `light_block_banana`) is neither
 /// a Java id nor a registered Bedrock alias. Shared
-/// by `bedrock_block_state_to_horizon` (the forward
+/// by `bedrock_block_state_to_velors` (the forward
 /// `level` property, which used to strip the prefix)
-/// and `horizon_block_state_to_bedrock`
+/// and `velors_block_state_to_bedrock`
 /// (representability and the alias-contradiction
 /// check) so the paths cannot drift: a consistent
 /// `level` on an alias spelling
@@ -1490,7 +1490,7 @@ fn light_level_carried_by_name(short: &str) -> Option<i64> {
 
 impl Registry {
     pub fn entity(&self, id: &str) -> Option<&EntityDef> {
-        let full = horizon_items::recipe_sources::qualified(id);
+        let full = velors_items::recipe_sources::qualified(id);
         self.entity_by_id.get(&full).map(|&i| &self.entities[i])
     }
 
@@ -1514,28 +1514,28 @@ impl Registry {
         if double_slab_java(short).is_some() {
             return None;
         }
-        let java = horizon_items::blocks::bedrock_java_name(short);
+        let java = velors_items::blocks::bedrock_java_name(short);
         self.java_double_slab_reverse.get(java).cloned()
     }
 
-    /// Horizon block id for a Bedrock block that exists in `data/`.
-    pub fn bedrock_block_to_horizon(&self, name: &str) -> Option<String> {
+    /// Velors block id for a Bedrock block that exists in `data/`.
+    pub fn bedrock_block_to_velors(&self, name: &str) -> Option<String> {
         let short = short_id(name);
         if AUX_DEPENDENT.contains(&short) || bedrock_only(short)
             || !prefixed_contains(&self.blocks, name, short) {
             return None;
         }
-        let to = horizon_items::blocks::bedrock_java_name(short);
+        let to = velors_items::blocks::bedrock_java_name(short);
         Some(minecraft_id(to))
     }
-    /// Bedrock block id for a Horizon block; `None` when the Bedrock
+    /// Bedrock block id for a Velors block; `None` when the Bedrock
     /// registry has no such block (Java-only id). Ambiguous Java ids
     /// resolve to the canonical Bedrock form (furnace, not lit_furnace;
     /// snow -> snow_layer, snow_block -> snow).
-    pub fn horizon_block_to_bedrock(&self, name: &str) -> Option<String> {
+    pub fn velors_block_to_bedrock(&self, name: &str) -> Option<String> {
         let short = short_id(name);
         // A Bedrock-only id (allow, element_*, hard_*, education)
-        // is not a Horizon block, however real it is in `data/`:
+        // is not a Velors block, however real it is in `data/`:
         // identity-mapping it here would invent the Java id the
         // forward map refuses to produce. The aux-generic forms
         // (`bed`, `standing_banner`, `wall_banner` -- the three
@@ -1543,7 +1543,7 @@ impl Registry {
         // Java block carries the bare generic name (colour is
         // aux/block-entity data), the forward map and the state
         // translator already refuse them, and identity here
-        // invented `minecraft:bed` as a Horizon block. Coloured
+        // invented `minecraft:bed` as a Velors block. Coloured
         // forms cross via the aux APIs, never name-only.
         // Registered Bedrock alias spellings (lit_furnace,
         // snow_layer) still cross identity-style, per the
@@ -1639,7 +1639,7 @@ impl Registry {
         let full = minecraft_id(cand);
         self.blocks.contains_key(&full).then_some(full)
     }
-    pub fn bedrock_item_to_horizon(&self, name: &str) -> Option<String> {
+    pub fn bedrock_item_to_velors(&self, name: &str) -> Option<String> {
         let short = short_id(name);
         if AUX_DEPENDENT.contains(&short) || bedrock_only(short)
             || !prefixed_contains(&self.item_by_name, name, short) {
@@ -1651,19 +1651,19 @@ impl Registry {
             .unwrap_or(short);
         Some(minecraft_id(to))
     }
-    pub fn horizon_item_to_bedrock(&self, name: &str) -> Option<String> {
+    pub fn velors_item_to_bedrock(&self, name: &str) -> Option<String> {
         let short = short_id(name);
-        // As in `horizon_block_to_bedrock`: Bedrock-only ids and
+        // As in `velors_block_to_bedrock`: Bedrock-only ids and
         // the aux-generic forms (all 44 `AUX_DEPENDENT` items:
         // `wool`, `planks`, `dye`, `banner`, `spawn_egg`,
-        // `boat`, ...) are not Horizon items and never
+        // `boat`, ...) are not Velors items and never
         // identity-map back -- no Java item carries the bare
         // generic name, the variant lives in aux, and the
         // forward map already refuses them name-only. The
         // specific variants (`white_wool`, `oak_planks`,
         // `red_dye`) still cross, and `resolve_item` still
         // accepts the generic spelling as a Bedrock item
-        // directly; only the Horizon->Bedrock name claim is
+        // directly; only the Velors->Bedrock name claim is
         // refused.
         if bedrock_only(short) || AUX_DEPENDENT.contains(&short) {
             return None;
@@ -1673,7 +1673,7 @@ impl Registry {
         // first reverse owner match
         // (`cave_vines_body_with_berries`).
         // Identity collisions, exact list only, mirroring
-        // `horizon_block_to_bedrock`: Bedrock `snow` item
+        // `velors_block_to_bedrock`: Bedrock `snow` item
         // is the snow BLOCK (Java `snow_block`; the Java
         // `snow` layer item is Bedrock `snow_layer`), and
         // Bedrock `stone_stairs` item is the COBBLESTONE
@@ -1709,7 +1709,7 @@ impl Registry {
         let full = minecraft_id(cand);
         self.item_by_name.contains_key(&full).then_some(full)
     }
-    pub fn bedrock_entity_to_horizon(&self, name: &str) -> Option<String> {
+    pub fn bedrock_entity_to_velors(&self, name: &str) -> Option<String> {
         // Judge and render from the canonical registered
         // id, not the caller's spelling: `entity` (via
         // `qualified`) trims/lowercases/defaults the
@@ -1725,10 +1725,10 @@ impl Registry {
         let to = renamed(ENTITY_RENAMES, short).unwrap_or(short);
         Some(minecraft_id(to))
     }
-    pub fn horizon_entity_to_bedrock(&self, name: &str) -> Option<String> {
+    pub fn velors_entity_to_bedrock(&self, name: &str) -> Option<String> {
         let short = short_id(name);
         // Bedrock-only actors (npc, agent, generic boat, ...) are
-        // not Horizon entities; the wood-boat arms below produce
+        // not Velors entities; the wood-boat arms below produce
         // the generic Bedrock actor from a real Java id, which is
         // a different, documented lossy mapping.
         if BEDROCK_ONLY_ENTITIES.contains(&short) { return None; }
@@ -1763,22 +1763,22 @@ impl Registry {
 }
 
 // ---------------------------------------------------------------------
-// Block-state translation Bedrock <-> Horizon (Java properties)
+// Block-state translation Bedrock <-> Velors (Java properties)
 // ---------------------------------------------------------------------
 
-/// Horizon (Java-shaped) block state: `minecraft:oak_stairs` +
+/// Velors (Java-shaped) block state: `minecraft:oak_stairs` +
 /// sorted `facing=north,half=bottom,...` properties.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct HorizonBlockState {
+pub struct VelorsBlockState {
     pub name: String,
     pub props: Vec<(String, String)>,
 }
-impl HorizonBlockState {
+impl VelorsBlockState {
     pub fn get(&self, key: &str) -> Option<&str> {
         self.props.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
     }
     /// `minecraft:oak_stairs[facing=north,half=bottom]` (bare name
-    /// when no properties), the form Horizon templates/commands use.
+    /// when no properties), the form Velors templates/commands use.
     pub fn to_key(&self) -> String {
         if self.props.is_empty() { return self.name.clone(); }
         // One exact-sized allocation, written in place:
@@ -1812,7 +1812,7 @@ impl HorizonBlockState {
     /// the `minecraft:` namespace). Strict: None on malformed
     /// input -- empty `[]`, a duplicated property, whitespace or
     /// uppercase inside the id/key/value, an empty namespace or
-    /// path, or stray brackets. Horizon/Java ids and property
+    /// path, or stray brackets. Velors/Java ids and property
     /// keys/values are `[a-z0-9_./-]` / `[a-z0-9_]`; anything
     /// else is not a state string this server emits or accepts
     /// (surrounding whitespace and spaces around `=`/`,` are
@@ -1861,7 +1861,7 @@ impl HorizonBlockState {
         // hand-written template state never compared equal
         // to the same state produced by translation.
         props.sort();
-        Some(HorizonBlockState { name, props })
+        Some(VelorsBlockState { name, props })
     }
 }
 
@@ -2046,14 +2046,14 @@ fn canonical_state_value<'a>(
 }
 
 impl Registry {
-    /// Full Bedrock block state -> Horizon state. `plain` may omit
+    /// Full Bedrock block state -> Velors state. `plain` may omit
     /// keys (defaults fill), but unknown keys / non-canonical
     /// combinations / aux-colour blocks (bed, banners) / Bedrock-only
     /// blocks return None. Properties Bedrock cannot represent are
     /// not invented.
-    pub fn bedrock_block_state_to_horizon(
+    pub fn bedrock_block_state_to_velors(
         &self, name: &str, plain: &[(String, StateValue)],
-    ) -> Option<HorizonBlockState> {
+    ) -> Option<VelorsBlockState> {
         // A full `minecraft:` id (the form every internal
         // caller passes) is already the map key: look it up
         // in place instead of formatting a fresh copy of it
@@ -2066,17 +2066,17 @@ impl Registry {
             self.blocks.get(&format!("minecraft:{name}"))?
         };
         let idx = def.strict_state_index(plain)?;
-        self.bedrock_state_index_to_horizon(def, idx)
+        self.bedrock_state_index_to_velors(def, idx)
     }
 
     /// Forward translation of an already-resolved canonical
-    /// state. `bedrock_runtime_to_horizon` knows the index
+    /// state. `bedrock_runtime_to_velors` knows the index
     /// from `by_hash`; routing it through the plain-overrides
     /// entry point cloned every key/value and re-ran
     /// `state_index`'s scan just to rediscover that index.
-    fn bedrock_state_index_to_horizon(
+    fn bedrock_state_index_to_velors(
         &self, def: &BlockDef, idx: usize,
-    ) -> Option<HorizonBlockState> {
+    ) -> Option<VelorsBlockState> {
         // Borrowed from `def` (no clone): every use below
         // only reads the short name.
         let short = short_id(&def.name);
@@ -2088,10 +2088,10 @@ impl Registry {
             Some(StateValue::Str(s)) => Some(s.as_str()), _ => None };
         let bit = |k: &str| int(k).map(|i| i != 0);
 
-        // Name-split branches rewrite `horizon` directly;
+        // Name-split branches rewrite `velors` directly;
         // a parallel short-name copy was allocated (and
         // re-formatted back) on every translation.
-        let mut horizon = self.bedrock_block_to_horizon(&def.name)?;
+        let mut velors = self.bedrock_block_to_velors(&def.name)?;
         let mut props: Vec<(String, String)> = Vec::new();
         let set = |props: &mut Vec<(String, String)>, k: &str, v: String| {
             if let Some(slot) = props.iter_mut().find(|(x, _)| x == k) {
@@ -2141,13 +2141,13 @@ impl Registry {
                 let fill = int("fill_level").unwrap_or(0);
                 if fill > 0 {
                     let liquid = text("cauldron_liquid").unwrap_or("water");
-                    horizon = format!("minecraft:{liquid}_cauldron");
+                    velors = format!("minecraft:{liquid}_cauldron");
                     set(&mut props, "level", ((fill + 1) / 2).clamp(1, 3).to_string());
                 }
             }
             "seagrass" => match text("sea_grass_type") {
                 Some("double_bot") | Some("double_top") => {
-                    horizon = "minecraft:tall_seagrass".into();
+                    velors = "minecraft:tall_seagrass".into();
                     set(&mut props, "half",
                         if text("sea_grass_type") == Some("double_top") {
                             "upper".into() } else { "lower".into() });
@@ -2167,7 +2167,7 @@ impl Registry {
                 if let Some(f) = int("facing_direction")
                     .and_then(face_name)
                     .filter(|f| CARDINALS.contains(f)) {
-                    horizon = format!("minecraft:attached_{short}");
+                    velors = format!("minecraft:attached_{short}");
                     set(&mut props, "facing", f.to_string());
                 }
             }
@@ -2189,7 +2189,7 @@ impl Registry {
                     // Lean = Java facing, direct (see module doc;
                     // this used to invert, disagreeing with
                     // structures/block_tick and placement).
-                    horizon = match short {
+                    velors = match short {
                         "torch" => "minecraft:wall_torch".into(),
                         "soul_torch" => "minecraft:soul_wall_torch".into(),
                         _ => "minecraft:redstone_wall_torch".into(),
@@ -2202,7 +2202,7 @@ impl Registry {
         // Hanging sign: Bedrock attachment/hanging vs Java name split.
         if short.ends_with("_hanging_sign") {
             if bit("hanging") == Some(false) {
-                horizon = horizon
+                velors = velors
                     .replace("_hanging_sign", "_wall_hanging_sign");
                 // Canonical up/down facing_direction combos are
                 // unreachable for a wall sign, but the registry
@@ -2435,7 +2435,7 @@ impl Registry {
             // Bedrock growth of an attached canonical state
             // has nowhere to go in Java).
             if short != "cave_vines_body_with_berries"
-                && !horizon.starts_with("minecraft:attached_") {
+                && !velors.starts_with("minecraft:attached_") {
                 set(&mut props, "age", v.to_string());
             }
         }
@@ -2566,7 +2566,7 @@ impl Registry {
         }
         if short == "jigsaw" {
             // facing_direction (front) + rotation -> Java
-            // orientation front_top (module doc). Horizontal
+            // orientation front_top (module doc). Velorstal
             // fronts are always *_up in Java.
             if let Some(front) = int("facing_direction")
                 .and_then(face_name) {
@@ -2633,22 +2633,22 @@ impl Registry {
         }
         props.sort();
         props.dedup_by(|a, b| a.0 == b.0);
-        Some(HorizonBlockState { name: horizon, props })
+        Some(VelorsBlockState { name: velors, props })
     }
 
-    /// Runtime hash (chunk palette id) -> Horizon state.
-    pub fn bedrock_runtime_to_horizon(&self, runtime_id: i32)
-        -> Option<HorizonBlockState> {
+    /// Runtime hash (chunk palette id) -> Velors state.
+    pub fn bedrock_runtime_to_velors(&self, runtime_id: i32)
+        -> Option<VelorsBlockState> {
         let (name, idx) = self.by_hash.get(&runtime_id)?;
         let def = self.blocks.get(name)?;
         // The index is already canonical (`by_hash` is built
         // from `states` at load): translate it directly
         // instead of cloning it into plain overrides and
         // re-scanning for the same index.
-        self.bedrock_state_index_to_horizon(def, *idx)
+        self.bedrock_state_index_to_velors(def, *idx)
     }
 
-    /// Horizon state -> canonical Bedrock state. Strict: unknown
+    /// Velors state -> canonical Bedrock state. Strict: unknown
     /// property, a known property this block cannot represent
     /// (e.g. `stone[lit=true]`, `chest[power=3]` -- the shotgun
     /// `seti`/`sets` writers below only write keys the block has,
@@ -2663,7 +2663,7 @@ impl Registry {
     /// bottom (scaffolding), has_book (lectern),
     /// creaking_heart_state, face handled, powered on
     /// doors/trapdoors/gates (Bedrock derives it), leaves
-    /// distance/persistent handled. A vanilla Horizon template
+    /// distance/persistent handled. A vanilla Velors template
     /// state carrying those must still translate, not fail strict.
     /// Not dropped, strict None instead (Bedrock has nowhere to
     /// carry them; accepting would silently lose the value):
@@ -2679,8 +2679,8 @@ impl Registry {
     /// accepting it invented a water fill from the default
     /// `cauldron_liquid`), and `age` on `kelp_plant` (only
     /// the head `kelp` carries it, like `cave_vines_plant`).
-    pub fn horizon_block_state_to_bedrock(
-        &self, state: &HorizonBlockState,
+    pub fn velors_block_state_to_bedrock(
+        &self, state: &VelorsBlockState,
     ) -> Option<BedrockBlockState> {
         let short = short_id(&state.name).to_string();
         let get = |k: &str| state.get(k);
@@ -2829,7 +2829,7 @@ impl Registry {
             // `potted_azalea`) and invented ids.
             _ if potted_bedrock(&short).is_some() =>
                 potted_bedrock(&short).unwrap().into(),
-            _ => self.horizon_block_to_bedrock(&state.name)
+            _ => self.velors_block_to_bedrock(&state.name)
                 .map(|n| short_id(&n).to_string())?,
         };
         // Coloured bed/banner: colour is aux in Bedrock, not state;
@@ -2839,7 +2839,7 @@ impl Registry {
         // reverse translation that is not a bed/banner).
         if ["_wall_banner", "_banner", "_bed"].iter().any(|suffix| {
             short.strip_suffix(suffix).is_some_and(|colour| {
-                horizon_items::items::BEDROCK_COLOR_AUX_NAMES
+                velors_items::items::BEDROCK_COLOR_AUX_NAMES
                     .contains(&colour)
             })
         }) {
@@ -2874,7 +2874,7 @@ impl Registry {
         // resolved `cand` FROM `type`, so this only
         // fires on the alias spellings.
         let arm_sticky =
-            horizon_world::level::pistons::bedrock_piston_head_sticky(&cand);
+            velors_world::level::pistons::bedrock_piston_head_sticky(&cand);
         if arm_sticky.is_some()
             && matches!(get("type"), Some("normal" | "sticky"))
             && (get("type") == Some("sticky")) != arm_sticky.unwrap() {
@@ -3718,7 +3718,7 @@ impl Registry {
         if let Some(v) = get("orientation") {
             if cand == "jigsaw" {
                 // front_top -> facing_direction + rotation
-                // (module doc); horizontal fronts rotation 0.
+                // (module doc); velorstal fronts rotation 0.
                 if let Some((front, top)) = v.split_once('_') {
                     if let Some(f) = face_of(front) {
                         seti(&mut out, "facing_direction", f);
@@ -3798,7 +3798,7 @@ impl Registry {
         if let Some(shape) = get("shape") {
             // Shape -> direction owned by rails.rs.
             seti(&mut out, "rail_direction",
-                 horizon_world::level::RailShape::parse(shape)
+                 velors_world::level::RailShape::parse(shape)
                      .bedrock_direction() as i64);
         }
         // Re-resolve def: cave-vine berry rename may have changed it.
@@ -3813,7 +3813,7 @@ impl Registry {
     }
 }
 
-/// Legacy aux/meta families: Bedrock generic id -> Horizon
+/// Legacy aux/meta families: Bedrock generic id -> Velors
 /// variant ids in aux order (asserted Bedrock data-value /
 /// metadata orders: wood oak..dark_oak, coral tube..horn,
 /// slab-type tables, banner-pattern 0 creeper..7 globe,
@@ -3846,7 +3846,7 @@ impl Registry {
 /// the head of this family (`flower` id 614 < `creeper` 615,
 /// but aux 2 > 0), so id sequence does not prove aux 8/9.
 /// Together with the colour families in
-/// `bedrock_item_aux_to_horizon` this covers every
+/// `bedrock_item_aux_to_velors` this covers every
 /// `AUX_DEPENDENT` id except the documented refusals
 /// (`spawn_egg`, `standing_banner`, `wall_banner`,
 /// `hard_stained_glass*`); the completeness test pins that
@@ -3973,7 +3973,7 @@ const AUX_FAMILIES: &[(&str, &[&str])] = &[
         "red_tulip", "orange_tulip", "white_tulip", "pink_tulip",
         "oxeye_daisy", "cornflower", "lily_of_the_valley"]),
     // Split-aux legacy ids: aux 0 is the identity variant,
-    // higher aux are distinct Horizon ids (legacy Bedrock
+    // higher aux are distinct Velors ids (legacy Bedrock
     // data values). Reverse still prefers the tidy own id.
     ("coal", &["coal", "charcoal"]),
     ("golden_apple", &["golden_apple", "enchanted_golden_apple"]),
@@ -3996,22 +3996,22 @@ const AUX_FAMILIES: &[(&str, &[&str])] = &[
 ];
 
 impl Registry {
-    /// Aux/meta item -> Horizon item. Colour families use
-    /// horizon_items::items::BEDROCK_COLOR_AUX_NAMES, except `banner`/`dye`, whose sourced order is
-    /// reversed (`horizon_items::items::BEDROCK_BANNER_COLOR_AUX_NAMES`, dye extended to 16..=19;
+    /// Aux/meta item -> Velors item. Colour families use
+    /// velors_items::items::BEDROCK_COLOR_AUX_NAMES, except `banner`/`dye`, whose sourced order is
+    /// reversed (`velors_items::items::BEDROCK_BANNER_COLOR_AUX_NAMES`, dye extended to 16..=19;
     /// see `docs/AUX_ORDER_EVIDENCE.md`); `bed`/`concrete` keep
-    /// horizon_items::items::BEDROCK_COLOR_AUX_NAMES unproven, unchanged. The rest resolve through
+    /// velors_items::items::BEDROCK_COLOR_AUX_NAMES unproven, unchanged. The rest resolve through
     /// `AUX_FAMILIES` (legacy Bedrock data-value orders). None
     /// for unknown/out-of-range aux and for the documented
     /// refusals (see `AUX_FAMILIES`).
-    pub fn bedrock_item_aux_to_horizon(&self, name: &str, aux: i32)
+    pub fn bedrock_item_aux_to_velors(&self, name: &str, aux: i32)
         -> Option<String> {
         let short = short_id(name);
         if !prefixed_contains(&self.item_by_name, name, short) {
             return None;
         }
-        let color = || horizon_items::items::BEDROCK_COLOR_AUX_NAMES.get(aux as usize).copied();
-        let reversed = || horizon_items::items::BEDROCK_BANNER_COLOR_AUX_NAMES.get(aux as usize).copied();
+        let color = || velors_items::items::BEDROCK_COLOR_AUX_NAMES.get(aux as usize).copied();
+        let reversed = || velors_items::items::BEDROCK_BANNER_COLOR_AUX_NAMES.get(aux as usize).copied();
         let dye_color = || {
             if (16..=19).contains(&aux) {
                 DYE_AUX_EXTRA.get((aux - 16) as usize).copied()
@@ -4034,7 +4034,7 @@ impl Registry {
             // legacy entity numeric id; standing/wall banner aux
             // is rotation/facing (colour is block-entity data, the
             // item form is `banner`); hard_stained_glass* is
-            // Bedrock-only education glass with no Horizon id.
+            // Bedrock-only education glass with no Velors id.
             "spawn_egg" | "standing_banner" | "wall_banner"
             | "hard_stained_glass" | "hard_stained_glass_pane" =>
                 return None,
@@ -4044,14 +4044,14 @@ impl Registry {
                     .get(aux as usize)
                     .filter(|v| !v.is_empty())?
                     .to_string(),
-                None if aux == 0 => return self.bedrock_item_to_horizon(name),
+                None if aux == 0 => return self.bedrock_item_to_velors(name),
                 None => return None,
             },
         };
         Some(format!("minecraft:{to}"))
     }
 
-    /// Horizon item -> (Bedrock item, aux). The colour families
+    /// Velors item -> (Bedrock item, aux). The colour families
     /// collapse to their legacy aux form (pinned behaviour:
     /// `red_wool` -> (`wool`, 14) even though `red_wool` also
     /// exists as an own Bedrock id; `bed`/`banner` have no own
@@ -4059,13 +4059,13 @@ impl Registry {
     /// order (`red_banner` -> (`banner`, 1), `red_dye` ->
     /// (`dye`, 1)); dye colours with a 16..=19 form prefer it
     /// (`black_dye` -> 16, not legacy ink-sac aux 0).
-    /// `bed`/`concrete` keep horizon_items::items::BEDROCK_COLOR_AUX_NAMES unproven, unchanged.
+    /// `bed`/`concrete` keep velors_items::items::BEDROCK_COLOR_AUX_NAMES unproven, unchanged.
     /// Every other variant prefers its modern own
     /// Bedrock id at aux 0 -- the tidy form the vanilla creative
     /// menu shows -- via the name map; the `AUX_FAMILIES` reverse
     /// lookup is only the fallback for a variant with no Bedrock
     /// form of its own. None when the id has no Bedrock item.
-    pub fn horizon_item_to_bedrock_aux(&self, name: &str)
+    pub fn velors_item_to_bedrock_aux(&self, name: &str)
         -> Option<(String, i32)> {
         let short = short_id(name);
         for (suffix, bedrock) in [("_dye", "dye"), ("_bed", "bed"),
@@ -4080,15 +4080,15 @@ impl Registry {
                 // with a 16..=19 form prefer it over the legacy
                 // reversed aux (see DYE_AUX_EXTRA). All other
                 // colour families (bed/concrete included,
-                // unproven) keep horizon_items::items::BEDROCK_COLOR_AUX_NAMES.
+                // unproven) keep velors_items::items::BEDROCK_COLOR_AUX_NAMES.
                 let aux = match bedrock {
                     "dye" => DYE_AUX_EXTRA.iter().position(|x| *x == c)
                         .map(|i| 16 + i as i32)
-                        .or_else(|| horizon_items::items::BEDROCK_BANNER_COLOR_AUX_NAMES.iter()
+                        .or_else(|| velors_items::items::BEDROCK_BANNER_COLOR_AUX_NAMES.iter()
                             .position(|x| *x == c).map(|i| i as i32)),
-                    "banner" => horizon_items::items::BEDROCK_BANNER_COLOR_AUX_NAMES.iter()
+                    "banner" => velors_items::items::BEDROCK_BANNER_COLOR_AUX_NAMES.iter()
                         .position(|x| *x == c).map(|i| i as i32),
-                    _ => horizon_items::items::BEDROCK_COLOR_AUX_NAMES.iter()
+                    _ => velors_items::items::BEDROCK_COLOR_AUX_NAMES.iter()
                         .position(|x| *x == c).map(|i| i as i32),
                 };
                 if let Some(aux) = aux {
@@ -4098,7 +4098,7 @@ impl Registry {
                 }
             }
         }
-        if let Some(own) = self.horizon_item_to_bedrock(name) {
+        if let Some(own) = self.velors_item_to_bedrock(name) {
             return Some((own, 0));
         }
         for (family, variants) in AUX_FAMILIES {
@@ -4118,18 +4118,18 @@ impl Registry {
     /// A Bedrock-only entity with a real egg (`npc`:
     /// `has_spawn_egg` in the actor identifiers and a registered
     /// `npc_spawn_egg` item) still resolves to that egg even
-    /// though it has no Horizon name to derive it from; the
-    /// Horizon-name form is only the preferred spelling, not a
+    /// though it has no Velors name to derive it from; the
+    /// Velors-name form is only the preferred spelling, not a
     /// gate. (The egg stays out of the creative menu:
     /// `creative_entry_is_tidy` refuses `npc_spawn_egg` as
     /// Bedrock-only before its spawn-egg cross-check.)
     pub fn entity_spawn_egg(&self, entity: &str) -> Option<String> {
-        let bedrock = self.horizon_entity_to_bedrock(entity)
+        let bedrock = self.velors_entity_to_bedrock(entity)
             .or_else(|| self.entity(entity).map(|e| e.id.clone()))?;
         let def = self.entity(&bedrock)?;
         if !def.has_spawn_egg { return None; }
-        if let Some(horizon) = self.bedrock_entity_to_horizon(&bedrock) {
-            let egg = format!("{horizon}_spawn_egg");
+        if let Some(velors) = self.bedrock_entity_to_velors(&bedrock) {
+            let egg = format!("{velors}_spawn_egg");
             // Bedrock egg ids use Java spelling except zombie_pigman.
             if self.item_by_name.contains_key(&egg) { return Some(egg); }
         }
@@ -4138,12 +4138,12 @@ impl Registry {
     }
 }
 
-/// Registry completeness vs the Horizon (Java-shaped) id space,
+/// Registry completeness vs the Velors (Java-shaped) id space,
 /// counted from the live Bedrock data, not restated by hand.
-/// `mapped` ids cross by name (`bedrock_*_to_horizon` is `Some`);
+/// `mapped` ids cross by name (`bedrock_*_to_velors` is `Some`);
 /// the rest are exactly the documented non-mappings: aux/meta
 /// families (variant only via the `*_aux` APIs) and Bedrock-only
-/// ids (education/chemistry/internal, no Horizon counterpart).
+/// ids (education/chemistry/internal, no Velors counterpart).
 /// There is no third bucket: a Bedrock id that is neither mapped,
 /// aux, nor Bedrock-only would be a completeness bug, and the
 /// counts below are pinned by tests so data/table drift shows.
@@ -4247,7 +4247,7 @@ impl Registry {
             entities_bedrock_only: 0,
         };
         for name in &self.block_order {
-            if self.bedrock_block_to_horizon(name).is_some() {
+            if self.bedrock_block_to_velors(name).is_some() {
                 c.blocks_mapped += 1;
             } else if AUX_DEPENDENT.contains(&short_id(name)) {
                 c.blocks_aux += 1;
@@ -4256,7 +4256,7 @@ impl Registry {
             }
         }
         for (name, _, _) in &self.items {
-            if self.bedrock_item_to_horizon(name).is_some() {
+            if self.bedrock_item_to_velors(name).is_some() {
                 c.items_mapped += 1;
             } else if AUX_DEPENDENT.contains(&short_id(name)) {
                 c.items_aux += 1;
@@ -4265,7 +4265,7 @@ impl Registry {
             }
         }
         for e in &self.entities {
-            if self.bedrock_entity_to_horizon(&e.id).is_some() {
+            if self.bedrock_entity_to_velors(&e.id).is_some() {
                 c.entities_mapped += 1;
             } else {
                 c.entities_bedrock_only += 1;
@@ -4457,7 +4457,7 @@ impl Registry {
     /// corrupted character cannot hide behind the lenient
     /// decoder) decoding to a well-formed, non-empty
     /// little-endian NBT compound with an empty root name
-    /// (`horizon_core::nbt::bedrock_le_root_entries`: every tag/length walked,
+    /// (`velors_core::nbt::bedrock_le_root_entries`: every tag/length walked,
     /// duplicate keys, negative lengths, truncation and
     /// trailing garbage all rejected -- a payload that is
     /// present but carries nothing, or is corrupt past its
@@ -4492,7 +4492,7 @@ impl Registry {
         let states_ok = match block_states_b64 {
             None => true,
             Some(text) => base64_is_canonical(text)
-                && horizon_core::nbt::bedrock_le_root_entries(
+                && velors_core::nbt::bedrock_le_root_entries(
                     &decode_base64(text))
                     .is_some_and(|entries| !entries.is_empty()),
         };
@@ -4510,7 +4510,7 @@ impl Registry {
         let nbt_ok = match nbt_b64 {
             None => true,
             Some(text) => base64_is_canonical(text)
-                && horizon_core::nbt::bedrock_le_root_entries(
+                && velors_core::nbt::bedrock_le_root_entries(
                     &decode_base64(text))
                     .is_some_and(|root| {
                         root.len() == want_root.len()
@@ -4562,7 +4562,7 @@ pub fn parse_block_states_nbt(bytes: &[u8]) -> Option<Vec<(String, StateValue)>>
 /// `parse_block_states_nbt` keeping each entry's NBT tag, so
 /// `Registry::block_states_runtime_id` can check the tag against
 /// the key's registered type. Decoded by the single NBT owner
-/// (`horizon_core::nbt` Bedrock little-endian): duplicate keys
+/// (`velors_core::nbt` Bedrock little-endian): duplicate keys
 /// and trailing bytes are refused there, the empty-root-name /
 /// non-empty-key / scalar-only rules here. Entries come back in
 /// the owner's key order, not stored order; both callers look
@@ -4570,7 +4570,7 @@ pub fn parse_block_states_nbt(bytes: &[u8]) -> Option<Vec<(String, StateValue)>>
 fn parse_block_states_nbt_tagged(
     bytes: &[u8],
 ) -> Option<Vec<(String, u8, StateValue)>> {
-    use horizon_core::nbt::{Limits, Tag};
+    use velors_core::nbt::{Limits, Tag};
     // Scalar compound only: a nested container value is past
     // the depth cap and refused, as the old tag match refused
     // it. Node/byte caps only bound work by the input size.
@@ -4580,7 +4580,7 @@ fn parse_block_states_nbt_tagged(
         max_depth: 1,
     };
     let (root, used) =
-        horizon_core::nbt::read_bedrock_named(bytes, limits)
+        velors_core::nbt::read_bedrock_named(bytes, limits)
             .ok()?;
     if used != bytes.len() || !root.name.0.is_empty() {
         return None;
@@ -4745,33 +4745,33 @@ mod tests {
         // qualified/bare/foreign answers.
         let r = registry();
         for name in ["stone", "minecraft:stone"] {
-            assert_eq!(r.bedrock_block_to_horizon(name).as_deref(),
+            assert_eq!(r.bedrock_block_to_velors(name).as_deref(),
                 Some("minecraft:stone"), "{name}");
-            assert_eq!(r.horizon_block_to_bedrock(name).as_deref(),
+            assert_eq!(r.velors_block_to_bedrock(name).as_deref(),
                 Some("minecraft:stone"), "{name}");
         }
         for name in ["stick", "minecraft:stick"] {
-            assert_eq!(r.bedrock_item_to_horizon(name).as_deref(),
+            assert_eq!(r.bedrock_item_to_velors(name).as_deref(),
                 Some("minecraft:stick"), "{name}");
-            assert_eq!(r.horizon_item_to_bedrock(name).as_deref(),
+            assert_eq!(r.velors_item_to_bedrock(name).as_deref(),
                 Some("minecraft:stick"), "{name}");
         }
         for name in ["dye", "minecraft:dye"] {
             assert_eq!(
-                r.bedrock_item_aux_to_horizon(name, 1).as_deref(),
+                r.bedrock_item_aux_to_velors(name, 1).as_deref(),
                 Some("minecraft:red_dye"), "{name}");
         }
         for name in ["standing_sign", "minecraft:standing_sign"] {
             assert_eq!(r.max_stack_size(name), 16, "{name}");
         }
-        assert_eq!(r.bedrock_block_to_horizon("foo:stone"), None);
-        assert_eq!(r.horizon_block_to_bedrock("foo:stone"), None);
-        assert_eq!(r.bedrock_item_to_horizon("foo:stick"), None);
-        assert_eq!(r.horizon_item_to_bedrock("foo:stick"), None);
-        assert_eq!(r.bedrock_item_aux_to_horizon("foo:dye", 1), None);
+        assert_eq!(r.bedrock_block_to_velors("foo:stone"), None);
+        assert_eq!(r.velors_block_to_bedrock("foo:stone"), None);
+        assert_eq!(r.bedrock_item_to_velors("foo:stick"), None);
+        assert_eq!(r.velors_item_to_bedrock("foo:stick"), None);
+        assert_eq!(r.bedrock_item_aux_to_velors("foo:dye", 1), None);
         assert_eq!(r.max_stack_size("foo:standing_sign"), 64);
         assert_eq!(
-            r.bedrock_block_to_horizon("minecraft:minecraft:stone"),
+            r.bedrock_block_to_velors("minecraft:minecraft:stone"),
             None);
     }
 
@@ -4845,7 +4845,7 @@ mod tests {
             ("minecraft:darkoak_standing_sign", "minecraft:dark_oak_sign"),
             ("minecraft:wooden_door", "minecraft:oak_door"),
         ] {
-            assert_eq!(r.bedrock_block_to_horizon(bed).as_deref(), Some(hor), "{bed}");
+            assert_eq!(r.bedrock_block_to_velors(bed).as_deref(), Some(hor), "{bed}");
         }
         for (hor, bed) in [
             ("minecraft:dirt_path", "minecraft:grass_path"),
@@ -4857,44 +4857,44 @@ mod tests {
             ("minecraft:acacia_sign", "minecraft:acacia_standing_sign"),
             ("minecraft:dark_oak_sign", "minecraft:darkoak_standing_sign"),
         ] {
-            assert_eq!(r.horizon_block_to_bedrock(hor).as_deref(), Some(bed), "{hor}");
+            assert_eq!(r.velors_block_to_bedrock(hor).as_deref(), Some(bed), "{hor}");
         }
-        assert_eq!(r.bedrock_item_to_horizon("minecraft:tallgrass").as_deref(),
+        assert_eq!(r.bedrock_item_to_velors("minecraft:tallgrass").as_deref(),
             Some("minecraft:short_grass"));
-        assert_eq!(r.bedrock_block_to_horizon("minecraft:tallgrass"), None);
-        assert_eq!(r.bedrock_item_to_horizon("minecraft:item.reeds").as_deref(),
+        assert_eq!(r.bedrock_block_to_velors("minecraft:tallgrass"), None);
+        assert_eq!(r.bedrock_item_to_velors("minecraft:item.reeds").as_deref(),
             Some("minecraft:sugar_cane"));
-        assert_eq!(r.bedrock_item_to_horizon("minecraft:item.frame").as_deref(),
+        assert_eq!(r.bedrock_item_to_velors("minecraft:item.frame").as_deref(),
             Some("minecraft:item_frame"));
-        assert_eq!(r.bedrock_item_to_horizon("minecraft:zombie_pigman_spawn_egg").as_deref(),
+        assert_eq!(r.bedrock_item_to_velors("minecraft:zombie_pigman_spawn_egg").as_deref(),
             Some("minecraft:zombified_piglin_spawn_egg"));
         // Aux-dependent / Bedrock-only / unknown: None, never a guess.
-        assert_eq!(r.bedrock_block_to_horizon("minecraft:standing_sign").as_deref(),
+        assert_eq!(r.bedrock_block_to_velors("minecraft:standing_sign").as_deref(),
             Some("minecraft:oak_sign"));
-        assert_eq!(r.bedrock_block_to_horizon("minecraft:brick_block").as_deref(),
+        assert_eq!(r.bedrock_block_to_velors("minecraft:brick_block").as_deref(),
             Some("minecraft:bricks"));
-        assert_eq!(r.horizon_block_to_bedrock("minecraft:bricks").as_deref(),
+        assert_eq!(r.velors_block_to_bedrock("minecraft:bricks").as_deref(),
             Some("minecraft:brick_block"));
-        assert_eq!(r.horizon_block_to_bedrock("minecraft:oak_trapdoor").as_deref(),
+        assert_eq!(r.velors_block_to_bedrock("minecraft:oak_trapdoor").as_deref(),
             Some("minecraft:trapdoor"));
         for bad in ["minecraft:bed", "minecraft:camera", "minecraft:element_1",
                     "minecraft:hard_glass", "minecraft:deny",
                     "minecraft:does_not_exist"] {
-            assert_eq!(r.bedrock_block_to_horizon(bad), None, "{bad}");
+            assert_eq!(r.bedrock_block_to_velors(bad), None, "{bad}");
         }
         for bad in ["minecraft:dye", "minecraft:skull", "minecraft:monster_egg",
                     "minecraft:item.camera", "minecraft:does_not_exist"] {
-            assert_eq!(r.bedrock_item_to_horizon(bad), None, "{bad}");
+            assert_eq!(r.bedrock_item_to_velors(bad), None, "{bad}");
         }
-        assert_eq!(r.horizon_block_to_bedrock("minecraft:does_not_exist"), None);
+        assert_eq!(r.velors_block_to_bedrock("minecraft:does_not_exist"), None);
         // Every registered block/item maps or is explicitly aux-only.
         for b in &r.block_order {
-            assert!(r.bedrock_block_to_horizon(b).is_some()
+            assert!(r.bedrock_block_to_velors(b).is_some()
                 || AUX_DEPENDENT.contains(&short_id(b))
                 || bedrock_only(short_id(b)), "{b}");
         }
         for (name, _, _) in &r.items {
-            assert!(r.bedrock_item_to_horizon(name).is_some()
+            assert!(r.bedrock_item_to_velors(name).is_some()
                 || AUX_DEPENDENT.contains(&short_id(name))
                 || bedrock_only(short_id(name)), "{name}");
         }
@@ -4913,16 +4913,16 @@ mod tests {
             ("minecraft:villager_v2", "minecraft:villager"),
             ("minecraft:zombie", "minecraft:zombie"),
         ] {
-            assert_eq!(r.bedrock_entity_to_horizon(bed).as_deref(), Some(hor), "{bed}");
-            assert_eq!(r.horizon_entity_to_bedrock(hor).as_deref(), Some(bed), "{hor}");
+            assert_eq!(r.bedrock_entity_to_velors(bed).as_deref(), Some(hor), "{bed}");
+            assert_eq!(r.velors_entity_to_bedrock(hor).as_deref(), Some(bed), "{hor}");
         }
         for only in ["minecraft:agent", "minecraft:npc", "minecraft:balloon",
                      "minecraft:ice_bomb", "minecraft:tripod_camera",
                      "minecraft:elder_guardian_ghost", "minecraft:does_not_exist"] {
-            assert_eq!(r.bedrock_entity_to_horizon(only), None, "{only}");
+            assert_eq!(r.bedrock_entity_to_velors(only), None, "{only}");
         }
         for e in &r.entities {
-            assert!(r.bedrock_entity_to_horizon(&e.id).is_some()
+            assert!(r.bedrock_entity_to_velors(&e.id).is_some()
                 || BEDROCK_ONLY_ENTITIES.contains(&short_id(&e.id)), "{}", e.id);
         }
     }
@@ -4939,12 +4939,12 @@ mod tests {
         let r = registry();
         let sv = |k: &str, v: i64| (k.to_string(), StateValue::Int(v));
         // Name-carrying state both ways.
-        let h = r.bedrock_block_state_to_horizon("minecraft:lit_furnace",
+        let h = r.bedrock_block_state_to_velors("minecraft:lit_furnace",
             &[("minecraft:cardinal_direction".into(),
                StateValue::Str("east".into()))]).unwrap();
         assert_eq!(h.to_key(), "minecraft:furnace[facing=east,lit=true]");
-        let b = r.horizon_block_state_to_bedrock(
-            &HorizonBlockState::parse("minecraft:furnace[facing=east,lit=true]").unwrap())
+        let b = r.velors_block_state_to_bedrock(
+            &VelorsBlockState::parse("minecraft:furnace[facing=east,lit=true]").unwrap())
             .unwrap();
         assert_eq!(b.name, "minecraft:lit_furnace");
         assert_eq!(b.runtime_id,
@@ -4952,18 +4952,18 @@ mod tests {
                 &[("minecraft:cardinal_direction".into(),
                    StateValue::Str("east".into()))]));
         // Double slab / slab half / stairs weirdo+upside_down.
-        let h = r.bedrock_block_state_to_horizon("minecraft:oak_double_slab", &[]).unwrap();
+        let h = r.bedrock_block_state_to_velors("minecraft:oak_double_slab", &[]).unwrap();
         assert_eq!(h.to_key(), "minecraft:oak_slab[type=double]");
-        assert_eq!(r.horizon_block_state_to_bedrock(&h).unwrap().name,
+        assert_eq!(r.velors_block_state_to_bedrock(&h).unwrap().name,
             "minecraft:oak_double_slab");
-        let h = r.bedrock_block_state_to_horizon("minecraft:exposed_double_cut_copper_slab", &[]).unwrap();
+        let h = r.bedrock_block_state_to_velors("minecraft:exposed_double_cut_copper_slab", &[]).unwrap();
         assert_eq!(h.to_key(), "minecraft:exposed_cut_copper_slab[type=double]");
-        assert_eq!(r.horizon_block_state_to_bedrock(&h).unwrap().name,
+        assert_eq!(r.velors_block_state_to_bedrock(&h).unwrap().name,
             "minecraft:exposed_double_cut_copper_slab");
-        let stairs = r.horizon_block_state_to_bedrock(&HorizonBlockState::parse(
+        let stairs = r.velors_block_state_to_bedrock(&VelorsBlockState::parse(
             "minecraft:oak_stairs[facing=north,half=top,shape=straight,waterlogged=false]")
             .unwrap()).unwrap();
-        let back = r.bedrock_runtime_to_horizon(stairs.runtime_id).unwrap();
+        let back = r.bedrock_runtime_to_velors(stairs.runtime_id).unwrap();
         assert_eq!(back.get("facing"), Some("north"));
         assert_eq!(back.get("half"), Some("top"));
         // Repeater/comparator/daylight/cauldron/light/torch splits.
@@ -4985,42 +4985,42 @@ mod tests {
             ("minecraft:lectern[facing=south,has_book=true,powered=false]",
              "minecraft:lectern"),
         ] {
-            let st = HorizonBlockState::parse(java).unwrap();
-            let b = r.horizon_block_state_to_bedrock(&st)
+            let st = VelorsBlockState::parse(java).unwrap();
+            let b = r.velors_block_state_to_bedrock(&st)
                 .unwrap_or_else(|| panic!("{java}"));
             assert_eq!(b.name, bedrock, "{java}");
-            assert!(r.bedrock_runtime_to_horizon(b.runtime_id).is_some(), "{java}");
+            assert!(r.bedrock_runtime_to_velors(b.runtime_id).is_some(), "{java}");
         }
         // Strictness: unknown prop / aux colour / bedrock-only.
-        assert!(r.horizon_block_state_to_bedrock(&HorizonBlockState::parse(
+        assert!(r.velors_block_state_to_bedrock(&VelorsBlockState::parse(
             "minecraft:stone[bogus=1]").unwrap()).is_none());
-        assert!(r.horizon_block_state_to_bedrock(&HorizonBlockState::parse(
+        assert!(r.velors_block_state_to_bedrock(&VelorsBlockState::parse(
             "minecraft:red_bed[facing=north,occupied=false,part=head]").unwrap()).is_none());
-        assert!(r.bedrock_block_state_to_horizon("minecraft:bed", &[]).is_none());
-        assert!(r.bedrock_block_state_to_horizon("minecraft:element_1", &[]).is_none());
-        assert!(r.bedrock_block_state_to_horizon("minecraft:stone",
+        assert!(r.bedrock_block_state_to_velors("minecraft:bed", &[]).is_none());
+        assert!(r.bedrock_block_state_to_velors("minecraft:element_1", &[]).is_none());
+        assert!(r.bedrock_block_state_to_velors("minecraft:stone",
             &[sv("nope", 1)]).is_none());
         // Aux items + entity eggs.
         // Sourced reversed dye/banner order (AUX_ORDER_EVIDENCE):
-        // red is aux 1, not horizon_items::items::BEDROCK_COLOR_AUX_NAMES 14; dye extends to 16..=19.
-        assert_eq!(r.bedrock_item_aux_to_horizon("minecraft:dye", 1).as_deref(),
+        // red is aux 1, not velors_items::items::BEDROCK_COLOR_AUX_NAMES 14; dye extends to 16..=19.
+        assert_eq!(r.bedrock_item_aux_to_velors("minecraft:dye", 1).as_deref(),
             Some("minecraft:red_dye"));
-        assert_eq!(r.bedrock_item_aux_to_horizon("minecraft:dye", 16).as_deref(),
+        assert_eq!(r.bedrock_item_aux_to_velors("minecraft:dye", 16).as_deref(),
             Some("minecraft:black_dye"));
-        assert_eq!(r.bedrock_item_aux_to_horizon("minecraft:banner", 0).as_deref(),
+        assert_eq!(r.bedrock_item_aux_to_velors("minecraft:banner", 0).as_deref(),
             Some("minecraft:black_banner"));
-        assert_eq!(r.bedrock_item_aux_to_horizon("minecraft:banner", 15).as_deref(),
+        assert_eq!(r.bedrock_item_aux_to_velors("minecraft:banner", 15).as_deref(),
             Some("minecraft:white_banner"));
-        assert_eq!(r.bedrock_item_aux_to_horizon("minecraft:bed", 0).as_deref(),
+        assert_eq!(r.bedrock_item_aux_to_velors("minecraft:bed", 0).as_deref(),
             Some("minecraft:white_bed"));
-        assert_eq!(r.bedrock_item_aux_to_horizon("minecraft:skull", 5).as_deref(),
+        assert_eq!(r.bedrock_item_aux_to_velors("minecraft:skull", 5).as_deref(),
             Some("minecraft:dragon_head"));
-        assert_eq!(r.bedrock_item_aux_to_horizon("minecraft:spawn_egg", 0), None);
-        assert_eq!(r.horizon_item_to_bedrock_aux("minecraft:red_dye"),
+        assert_eq!(r.bedrock_item_aux_to_velors("minecraft:spawn_egg", 0), None);
+        assert_eq!(r.velors_item_to_bedrock_aux("minecraft:red_dye"),
             Some(("minecraft:dye".into(), 1)));
-        assert_eq!(r.horizon_item_to_bedrock_aux("minecraft:black_dye"),
+        assert_eq!(r.velors_item_to_bedrock_aux("minecraft:black_dye"),
             Some(("minecraft:dye".into(), 16)));
-        assert_eq!(r.horizon_item_to_bedrock_aux("minecraft:white_banner"),
+        assert_eq!(r.velors_item_to_bedrock_aux("minecraft:white_banner"),
             Some(("minecraft:banner".into(), 15)));
         assert_eq!(r.entity_spawn_egg("minecraft:evoker").as_deref(),
             Some("minecraft:evoker_spawn_egg"));
@@ -5029,7 +5029,7 @@ mod tests {
         assert_eq!(r.entity_spawn_egg("minecraft:player"), None);
         // Bedrock-only npc has a real egg (has_spawn_egg in the
         // actor identifiers, registered npc_spawn_egg item) and
-        // resolves to it despite having no Horizon name; agent
+        // resolves to it despite having no Velors name; agent
         // has an egg-shaped item but has_spawn_egg is false, and
         // boat has no egg at all.
         assert_eq!(r.entity_spawn_egg("minecraft:npc").as_deref(),
@@ -5042,11 +5042,11 @@ mod tests {
         // forward map must judge/render the canonical id:
         // `NPC` must not bypass the Bedrock-only list and
         // `minecraft:COW` must not render non-canonical.
-        assert_eq!(r.bedrock_entity_to_horizon("NPC"), None);
-        assert_eq!(r.bedrock_entity_to_horizon(" player "), None);
-        assert_eq!(r.bedrock_entity_to_horizon("minecraft:COW")
+        assert_eq!(r.bedrock_entity_to_velors("NPC"), None);
+        assert_eq!(r.bedrock_entity_to_velors(" player "), None);
+        assert_eq!(r.bedrock_entity_to_velors("minecraft:COW")
             .as_deref(), Some("minecraft:cow"));
-        assert_eq!(r.bedrock_entity_to_horizon("EVOCATION_ILLAGER")
+        assert_eq!(r.bedrock_entity_to_velors("EVOCATION_ILLAGER")
             .as_deref(), Some("minecraft:evoker"));
         // Resolving the egg does not admit it to the creative
         // menu: it is Bedrock-only, so tidy still refuses it.
@@ -5057,8 +5057,8 @@ mod tests {
 
     #[test]
     fn bh_registry_forward_name_splits_borrowed_short() {
-        // Regression for the borrowed-short / direct-`horizon`
-        // rewrite in `bedrock_state_index_to_horizon`: every
+        // Regression for the borrowed-short / direct-`velors`
+        // rewrite in `bedrock_state_index_to_velors`: every
         // branch that used to build a parallel short-name copy
         // (filled cauldron, tall seagrass, attached stem --
         // including its age suppression -- wall torch, wall
@@ -5070,7 +5070,7 @@ mod tests {
         };
         let iv = |k: &str, v: i64| (k.to_string(), StateValue::Int(v));
         let fwd = |name: &str, plain: &[(String, StateValue)]| {
-            r.bedrock_block_state_to_horizon(name, plain).unwrap()
+            r.bedrock_block_state_to_velors(name, plain).unwrap()
         };
         let h = fwd("minecraft:cauldron",
             &[sv("cauldron_liquid", "lava"), iv("fill_level", 6)]);
@@ -5107,11 +5107,11 @@ mod tests {
         };
         let iv = |k: &str, v: i64| (k.to_string(), StateValue::Int(v));
         let fwd = |name: &str, plain: &[(String, StateValue)]| {
-            r.bedrock_block_state_to_horizon(name, plain).unwrap()
+            r.bedrock_block_state_to_velors(name, plain).unwrap()
         };
         let rev = |key: &str| {
-            r.horizon_block_state_to_bedrock(
-                &HorizonBlockState::parse(key).unwrap())
+            r.velors_block_state_to_bedrock(
+                &VelorsBlockState::parse(key).unwrap())
         };
         // Torch lean crosses direct, both ways, all three kinds.
         assert_eq!(fwd("minecraft:torch",
@@ -5255,10 +5255,10 @@ mod tests {
         // cannot go through the `rev` closure above, which
         // unwraps parse), and independently by the translator
         // when a duplicated state is built programmatically.
-        assert!(HorizonBlockState::parse(
+        assert!(VelorsBlockState::parse(
             "minecraft:chest[facing=east,facing=west,type=single]")
             .is_none());
-        let dup = HorizonBlockState {
+        let dup = VelorsBlockState {
             name: "minecraft:chest".into(),
             props: vec![
                 ("facing".into(), "east".into()),
@@ -5266,7 +5266,7 @@ mod tests {
                 ("type".into(), "single".into()),
             ],
         };
-        assert!(r.horizon_block_state_to_bedrock(&dup).is_none());
+        assert!(r.velors_block_state_to_bedrock(&dup).is_none());
         // Documented Java-only drops still translate, on the
         // blocks Java puts them on.
         for good in [
@@ -5352,11 +5352,11 @@ mod tests {
         };
         let iv = |k: &str, v: i64| (k.to_string(), StateValue::Int(v));
         let fwd = |name: &str, plain: &[(String, StateValue)]| {
-            r.bedrock_block_state_to_horizon(name, plain).unwrap()
+            r.bedrock_block_state_to_velors(name, plain).unwrap()
         };
         let rev = |key: &str| {
-            r.horizon_block_state_to_bedrock(
-                &HorizonBlockState::parse(key).unwrap())
+            r.velors_block_state_to_bedrock(
+                &VelorsBlockState::parse(key).unwrap())
         };
         // Pink petals: growth -> flower_amount, never age;
         // unreachable growth 4..=7 saturates at 4.
@@ -5440,7 +5440,7 @@ mod tests {
                 assert!(b.states.contains(&iv("rotation", rot)),
                     "{orient} -> {:?}", b.states);
             } else {
-                // Horizontal front: Bedrock rotation is
+                // Velorstal front: Bedrock rotation is
                 // unrepresentable in `*_up`; reverse writes 0.
                 assert!(b.states.contains(&iv("rotation", 0)),
                     "{orient} -> {:?}", b.states);
@@ -5552,11 +5552,11 @@ mod tests {
         let r = registry();
         let iv = |k: &str, v: i64| (k.to_string(), StateValue::Int(v));
         let fwd = |name: &str, plain: &[(String, StateValue)]| {
-            r.bedrock_block_state_to_horizon(name, plain).unwrap()
+            r.bedrock_block_state_to_velors(name, plain).unwrap()
         };
         let rev = |key: &str| {
-            r.horizon_block_state_to_bedrock(
-                &HorizonBlockState::parse(key).unwrap())
+            r.velors_block_state_to_bedrock(
+                &VelorsBlockState::parse(key).unwrap())
         };
         let pattern_of = |key: &str| {
             let b = rev(key).unwrap_or_else(|| panic!("{key}"));
@@ -5642,7 +5642,7 @@ mod tests {
         ] {
             for &pattern in patterns {
                 let h = fwd(name, &[iv("huge_mushroom_bits", pattern)]);
-                let b = r.horizon_block_state_to_bedrock(&h).unwrap();
+                let b = r.velors_block_state_to_bedrock(&h).unwrap();
                 assert_eq!(b.name, name, "{name} pattern {pattern}");
                 assert!(b.states.contains(
                     &iv("huge_mushroom_bits", pattern)),
@@ -5650,7 +5650,7 @@ mod tests {
             }
             for pattern in 0..=15 {
                 let h = fwd(name, &[iv("huge_mushroom_bits", pattern)]);
-                let b = r.horizon_block_state_to_bedrock(&h)
+                let b = r.velors_block_state_to_bedrock(&h)
                     .unwrap_or_else(|| panic!(
                         "{name} pattern {pattern} -> {}", h.to_key()));
                 assert_eq!(b.name, name, "{name} pattern {pattern}");
@@ -5710,7 +5710,7 @@ mod tests {
     #[test]
     fn bh_lane9_every_canonical_state_translates() {
         // Every canonical Bedrock state (15162) either translates to
-        // Horizon and back to a canonical Bedrock state OF THE SAME
+        // Velors and back to a canonical Bedrock state OF THE SAME
         // NAME, or is an explicitly aux-colour / Bedrock-only
         // block. Exact runtime round-trip is NOT asserted:
         // Bedrock-only bits (update_bit, covered_bit, deprecated,
@@ -5731,10 +5731,10 @@ mod tests {
             for (i, st) in def.states.iter().enumerate() {
                 let plain: Vec<(String, StateValue)> = def.state_keys.iter()
                     .cloned().zip(st.iter().cloned()).collect();
-                match r.bedrock_block_state_to_horizon(name, &plain) {
+                match r.bedrock_block_state_to_velors(name, &plain) {
                     Some(h) => {
                         translated += 1;
-                        let back = r.horizon_block_state_to_bedrock(&h)
+                        let back = r.velors_block_state_to_bedrock(&h)
                             .unwrap_or_else(|| panic!(
                                 "{name}#{i} -> {}", h.to_key()));
                         let depth = plain.iter()
@@ -5827,7 +5827,7 @@ mod tests {
         assert_eq!(r.runtime_id_strict("minecraft:torch", &bogus), None);
         assert_eq!(r.runtime_id("minecraft:torch", &bogus),
             r.runtime_id("minecraft:torch", &[]));
-        // HorizonBlockState::parse strictness.
+        // VelorsBlockState::parse strictness.
         for bad in ["", "minecraft:stone[]",
                     "minecraft:chest[facing=east,facing=west]",
                     "Minecraft:Stone", "minecraft:stone[facing=East]",
@@ -5836,46 +5836,46 @@ mod tests {
                     "minecraft:stone[facing=east,]",
                     "minecraft:stone[facing=east]]",
                     "minecraft:stone[[facing=east]"] {
-            assert!(HorizonBlockState::parse(bad).is_none(), "{bad}");
+            assert!(VelorsBlockState::parse(bad).is_none(), "{bad}");
         }
         assert_eq!(
-            HorizonBlockState::parse("oak_stairs[facing=north,half=top]")
+            VelorsBlockState::parse("oak_stairs[facing=north,half=top]")
                 .unwrap().to_key(),
             "minecraft:oak_stairs[facing=north,half=top]");
         // Property order in the text is not meaning: parse
         // canonicalises to the sorted form the translator
         // emits, so both spellings are the same state.
         assert_eq!(
-            HorizonBlockState::parse("oak_stairs[half=top,facing=north]")
+            VelorsBlockState::parse("oak_stairs[half=top,facing=north]")
                 .unwrap(),
-            HorizonBlockState::parse("oak_stairs[facing=north,half=top]")
+            VelorsBlockState::parse("oak_stairs[facing=north,half=top]")
                 .unwrap());
         assert_eq!(
-            HorizonBlockState::parse("oak_stairs[half=top,facing=north]")
+            VelorsBlockState::parse("oak_stairs[half=top,facing=north]")
                 .unwrap().to_key(),
             "minecraft:oak_stairs[facing=north,half=top]");
         // `to_key` edges the multi-property case above
         // cannot pin: bare name stays bracket-free, and
         // a single property gets no separator comma.
         assert_eq!(
-            HorizonBlockState::parse("minecraft:stone")
+            VelorsBlockState::parse("minecraft:stone")
                 .unwrap().to_key(),
             "minecraft:stone");
         assert_eq!(
-            HorizonBlockState::parse("minecraft:furnace[lit=true]")
+            VelorsBlockState::parse("minecraft:furnace[lit=true]")
                 .unwrap().to_key(),
             "minecraft:furnace[lit=true]");
         // Java smooth stone stairs are Bedrock normal_stone_stairs;
         // Bedrock stone_stairs is the cobblestone stairs.
-        assert_eq!(r.horizon_block_to_bedrock("minecraft:stone_stairs")
+        assert_eq!(r.velors_block_to_bedrock("minecraft:stone_stairs")
             .as_deref(), Some("minecraft:normal_stone_stairs"));
-        assert_eq!(r.horizon_block_to_bedrock(
+        assert_eq!(r.velors_block_to_bedrock(
             "minecraft:cobblestone_stairs").as_deref(),
             Some("minecraft:stone_stairs"));
-        assert_eq!(r.bedrock_block_to_horizon(
+        assert_eq!(r.bedrock_block_to_velors(
             "minecraft:normal_stone_stairs").as_deref(),
             Some("minecraft:stone_stairs"));
-        assert_eq!(r.bedrock_block_to_horizon("minecraft:stone_stairs")
+        assert_eq!(r.bedrock_block_to_velors("minecraft:stone_stairs")
             .as_deref(), Some("minecraft:cobblestone_stairs"));
         // Same identity collisions in the ITEM map, exact
         // list only: Bedrock `snow`/`stone_stairs` items
@@ -5895,9 +5895,9 @@ mod tests {
              "minecraft:normal_stone_stairs"),
             ("minecraft:stonecutter", "minecraft:stonecutter"),
         ] {
-            assert_eq!(r.horizon_item_to_bedrock(hor).as_deref(),
+            assert_eq!(r.velors_item_to_bedrock(hor).as_deref(),
                 Some(bed), "{hor}");
-            assert_eq!(r.horizon_item_to_bedrock_aux(hor),
+            assert_eq!(r.velors_item_to_bedrock_aux(hor),
                 Some((bed.to_string(), 0)), "{hor}");
         }
         for (bed, hor) in [
@@ -5906,33 +5906,33 @@ mod tests {
             ("minecraft:stone_stairs", "minecraft:cobblestone_stairs"),
             ("minecraft:normal_stone_stairs", "minecraft:stone_stairs"),
         ] {
-            assert_eq!(r.bedrock_item_to_horizon(bed).as_deref(),
+            assert_eq!(r.bedrock_item_to_velors(bed).as_deref(),
                 Some(hor), "{bed}");
             // Round-trip lands back on the same Bedrock item.
-            assert_eq!(r.horizon_item_to_bedrock(hor).as_deref(),
+            assert_eq!(r.velors_item_to_bedrock(hor).as_deref(),
                 Some(bed), "{hor}");
         }
         // Item `beetroot` is the food (Java `beetroot`),
         // not the crop block (Java `beetroots`): the
         // block map keeps the crop meaning.
-        assert_eq!(r.bedrock_item_to_horizon("minecraft:beetroot")
+        assert_eq!(r.bedrock_item_to_velors("minecraft:beetroot")
             .as_deref(), Some("minecraft:beetroot"));
-        assert_eq!(r.bedrock_block_to_horizon("minecraft:beetroot")
+        assert_eq!(r.bedrock_block_to_velors("minecraft:beetroot")
             .as_deref(), Some("minecraft:beetroots"));
-        assert_eq!(r.horizon_item_to_bedrock("minecraft:beetroot")
+        assert_eq!(r.velors_item_to_bedrock("minecraft:beetroot")
             .as_deref(), Some("minecraft:beetroot"));
         // Reverse maps refuse Bedrock-only ids instead of
-        // identity-inventing a Horizon id for them; the lossy
+        // identity-inventing a Velors id for them; the lossy
         // wood-boat -> generic actor mapping still works, but
-        // the generic actor itself is not a Horizon entity.
+        // the generic actor itself is not a Velors entity.
         for only in ["minecraft:allow", "minecraft:element_1",
                      "minecraft:hard_glass", "minecraft:camera"] {
-            assert_eq!(r.horizon_block_to_bedrock(only), None, "{only}");
-            assert_eq!(r.horizon_item_to_bedrock(only), None, "{only}");
+            assert_eq!(r.velors_block_to_bedrock(only), None, "{only}");
+            assert_eq!(r.velors_item_to_bedrock(only), None, "{only}");
         }
-        assert_eq!(r.horizon_entity_to_bedrock("minecraft:npc"), None);
-        assert_eq!(r.horizon_entity_to_bedrock("minecraft:boat"), None);
-        assert_eq!(r.horizon_entity_to_bedrock("minecraft:oak_boat")
+        assert_eq!(r.velors_entity_to_bedrock("minecraft:npc"), None);
+        assert_eq!(r.velors_entity_to_bedrock("minecraft:boat"), None);
+        assert_eq!(r.velors_entity_to_bedrock("minecraft:oak_boat")
             .as_deref(), Some("minecraft:boat"));
         // Boat/raft mapping is the exact Java id list, not a
         // suffix guess: invented, bare-raft and
@@ -5944,23 +5944,23 @@ mod tests {
                      "minecraft:oak_raft",
                      "minecraft:oak_chest_raft",
                      "foo:oak_boat"] {
-            assert_eq!(r.horizon_entity_to_bedrock(fake), None, "{fake}");
+            assert_eq!(r.velors_entity_to_bedrock(fake), None, "{fake}");
         }
-        assert_eq!(r.horizon_entity_to_bedrock("minecraft:bamboo_raft")
+        assert_eq!(r.velors_entity_to_bedrock("minecraft:bamboo_raft")
             .as_deref(), Some("minecraft:boat"));
-        assert_eq!(r.horizon_entity_to_bedrock(
+        assert_eq!(r.velors_entity_to_bedrock(
             "minecraft:bamboo_chest_raft").as_deref(),
             Some("minecraft:chest_boat"));
-        assert_eq!(r.horizon_entity_to_bedrock(
+        assert_eq!(r.velors_entity_to_bedrock(
             "minecraft:pale_oak_chest_boat").as_deref(),
             Some("minecraft:chest_boat"));
         // An empty item name is not the unused wood aux gap.
-        assert_eq!(r.horizon_item_to_bedrock_aux(""), None);
-        assert_eq!(r.horizon_item_to_bedrock_aux("minecraft:"), None);
+        assert_eq!(r.velors_item_to_bedrock_aux(""), None);
+        assert_eq!(r.velors_item_to_bedrock_aux("minecraft:"), None);
         // Present properties must not contradict name-carried
         // state; consistent alias spellings still translate.
-        let rev = |key: &str| r.horizon_block_state_to_bedrock(
-            &HorizonBlockState::parse(key).unwrap());
+        let rev = |key: &str| r.velors_block_state_to_bedrock(
+            &VelorsBlockState::parse(key).unwrap());
         for bad in [
             "minecraft:powered_repeater[facing=north,powered=false]",
             "minecraft:unpowered_repeater[facing=north,powered=true]",
@@ -6071,7 +6071,7 @@ mod tests {
             ("crimson_sign", "crimson_standing_sign"),
             ("warped_sign", "warped_standing_sign"),
         ] {
-            assert_eq!(r.horizon_block_to_bedrock(
+            assert_eq!(r.velors_block_to_bedrock(
                 &format!("minecraft:{java}")).as_deref(),
                 Some(format!("minecraft:{bedrock}").as_str()),
                 "{java}");
@@ -6080,7 +6080,7 @@ mod tests {
                      "minecraft:does_not_exist_sign",
                      "minecraft:_sign", "minecraft:hanging_sign",
                      "foo:oak_sign"] {
-            assert_eq!(r.horizon_block_to_bedrock(fake), None,
+            assert_eq!(r.velors_block_to_bedrock(fake), None,
                 "{fake}");
         }
         assert!(rev("minecraft:darkoak_sign[rotation=0]")
@@ -6112,11 +6112,11 @@ mod tests {
             ("crimson_wall_sign", "crimson_wall_sign"),
             ("warped_wall_sign", "warped_wall_sign"),
         ] {
-            assert_eq!(r.horizon_block_to_bedrock(
+            assert_eq!(r.velors_block_to_bedrock(
                 &format!("minecraft:{java}")).as_deref(),
                 Some(format!("minecraft:{bedrock}").as_str()),
                 "{java}");
-            assert_eq!(r.horizon_item_to_bedrock(
+            assert_eq!(r.velors_item_to_bedrock(
                 &format!("minecraft:{java}")).as_deref(),
                 Some(format!("minecraft:{bedrock}").as_str()),
                 "{java} item");
@@ -6125,13 +6125,13 @@ mod tests {
                      "minecraft:_wall_sign",
                      "minecraft:wall_hanging_sign",
                      "foo:oak_wall_sign"] {
-            assert_eq!(r.horizon_block_to_bedrock(fake), None,
+            assert_eq!(r.velors_block_to_bedrock(fake), None,
                 "{fake}");
-            assert_eq!(r.horizon_item_to_bedrock(fake), None,
+            assert_eq!(r.velors_item_to_bedrock(fake), None,
                 "{fake} item");
         }
         for alias in ["wall_sign", "darkoak_wall_sign"] {
-            assert_eq!(r.horizon_block_to_bedrock(
+            assert_eq!(r.velors_block_to_bedrock(
                 &format!("minecraft:{alias}")).as_deref(),
                 Some(format!("minecraft:{alias}").as_str()),
                 "{alias}");
@@ -6173,25 +6173,25 @@ mod tests {
             ("skeleton_wall_skull", "skeleton_skull"),
             ("wither_skeleton_wall_skull", "wither_skeleton_skull"),
         ] {
-            assert_eq!(r.horizon_block_to_bedrock(
+            assert_eq!(r.velors_block_to_bedrock(
                 &format!("minecraft:{java}")).as_deref(),
                 Some(format!("minecraft:{bedrock}").as_str()),
                 "{java}");
-            assert_eq!(r.horizon_item_to_bedrock(
+            assert_eq!(r.velors_item_to_bedrock(
                 &format!("minecraft:{java}")), None,
                 "{java} item");
             // No wall-variant item form on any item path, and
             // the wall spelling is not a Bedrock id forward:
             // aux, resolve, forward name maps and the sign
             // max-stack suffix all refuse / do not inherit.
-            assert_eq!(r.horizon_item_to_bedrock_aux(
+            assert_eq!(r.velors_item_to_bedrock_aux(
                 &format!("minecraft:{java}")), None,
                 "{java} aux");
             assert_eq!(r.resolve_item(java), None, "{java} resolve");
-            assert_eq!(r.bedrock_block_to_horizon(
+            assert_eq!(r.bedrock_block_to_velors(
                 &format!("minecraft:{java}")), None,
                 "{java} fwd block");
-            assert_eq!(r.bedrock_item_to_horizon(
+            assert_eq!(r.bedrock_item_to_velors(
                 &format!("minecraft:{java}")), None,
                 "{java} fwd item");
             assert_eq!(r.max_stack_size(
@@ -6223,11 +6223,11 @@ mod tests {
                      "minecraft:does_not_exist_wall_head",
                      "minecraft:_wall_head",
                      "foo:creeper_wall_head"] {
-            assert_eq!(r.horizon_block_to_bedrock(fake), None,
+            assert_eq!(r.velors_block_to_bedrock(fake), None,
                 "{fake}");
-            assert_eq!(r.horizon_item_to_bedrock(fake), None,
+            assert_eq!(r.velors_item_to_bedrock(fake), None,
                 "{fake} item");
-            assert_eq!(r.horizon_item_to_bedrock_aux(fake), None,
+            assert_eq!(r.velors_item_to_bedrock_aux(fake), None,
                 "{fake} aux");
         }
         assert!(rev("minecraft:darkoak_wall_hanging_sign[facing=east]")
@@ -6265,7 +6265,7 @@ mod tests {
             let plain: Vec<(String, StateValue)> = plain.iter()
                 .map(|(k, v)| (k.to_string(), StateValue::Int(*v)))
                 .collect();
-            r.bedrock_block_state_to_horizon(name, &plain).unwrap()
+            r.bedrock_block_state_to_velors(name, &plain).unwrap()
         };
         for wood in ["oak", "spruce", "birch", "jungle", "acacia",
                      "dark_oak", "mangrove", "cherry", "pale_oak",
@@ -6293,7 +6293,7 @@ mod tests {
                     "{head} face={face}");
             }
         }
-        // Aux-generic names are not Horizon ids in reverse
+        // Aux-generic names are not Velors ids in reverse
         // either: every `AUX_DEPENDENT` entry (44 items, 3 of
         // them also blocks) is None name-only both ways and
         // through the aux API (the generic name carries no
@@ -6302,22 +6302,22 @@ mod tests {
         // generic spelling as a Bedrock item directly.
         for generic in AUX_DEPENDENT {
             let full = format!("minecraft:{generic}");
-            assert_eq!(r.horizon_block_to_bedrock(&full), None,
+            assert_eq!(r.velors_block_to_bedrock(&full), None,
                 "{full} block");
-            assert_eq!(r.horizon_item_to_bedrock(&full), None,
+            assert_eq!(r.velors_item_to_bedrock(&full), None,
                 "{full} item");
-            assert_eq!(r.horizon_item_to_bedrock_aux(&full), None,
+            assert_eq!(r.velors_item_to_bedrock_aux(&full), None,
                 "{full} aux");
         }
         for generic in ["minecraft:bed", "minecraft:standing_banner",
                         "minecraft:wall_banner"] {
             assert!(rev(generic).is_none(), "{generic} state");
         }
-        assert_eq!(r.horizon_block_to_bedrock("minecraft:white_wool")
+        assert_eq!(r.velors_block_to_bedrock("minecraft:white_wool")
             .as_deref(), Some("minecraft:white_wool"));
-        assert_eq!(r.horizon_item_to_bedrock("minecraft:oak_planks")
+        assert_eq!(r.velors_item_to_bedrock("minecraft:oak_planks")
             .as_deref(), Some("minecraft:oak_planks"));
-        assert_eq!(r.horizon_item_to_bedrock("minecraft:red_dye")
+        assert_eq!(r.velors_item_to_bedrock("minecraft:red_dye")
             .as_deref(), Some("minecraft:red_dye"));
         assert_eq!(r.resolve_item("wool").as_deref(),
             Some("minecraft:wool"));
@@ -6336,15 +6336,15 @@ mod tests {
             ("dirt_with_roots", "rooted_dirt"),
             ("stonecutter_block", "stonecutter"),
         ] {
-            assert_eq!(r.bedrock_block_to_horizon(
+            assert_eq!(r.bedrock_block_to_velors(
                 &format!("minecraft:{bedrock}")).as_deref(),
                 Some(format!("minecraft:{java}").as_str()),
                 "{bedrock} block");
-            assert_eq!(r.bedrock_item_to_horizon(
+            assert_eq!(r.bedrock_item_to_velors(
                 &format!("minecraft:{bedrock}")).as_deref(),
                 Some(format!("minecraft:{java}").as_str()),
                 "{bedrock} item");
-            assert_eq!(r.horizon_block_to_bedrock(
+            assert_eq!(r.velors_block_to_bedrock(
                 &format!("minecraft:{java}")).as_deref(),
                 Some(format!("minecraft:{bedrock}").as_str()),
                 "{java} block");
@@ -6353,7 +6353,7 @@ mod tests {
         // `stonecutter_block` form both ways.
         assert_eq!(rev("minecraft:stonecutter[facing=east]")
             .unwrap().name, "minecraft:stonecutter_block");
-        assert_eq!(r.bedrock_block_state_to_horizon(
+        assert_eq!(r.bedrock_block_state_to_velors(
             "minecraft:stonecutter_block",
             &[("minecraft:cardinal_direction".to_string(),
                StateValue::Str("east".into()))])
@@ -6369,20 +6369,20 @@ mod tests {
                      "client_request_placeholder_block",
                      "moving_block"] {
             let full = format!("minecraft:{only}");
-            assert_eq!(r.bedrock_block_to_horizon(&full), None,
+            assert_eq!(r.bedrock_block_to_velors(&full), None,
                 "{full} block");
-            assert_eq!(r.bedrock_item_to_horizon(&full), None,
+            assert_eq!(r.bedrock_item_to_velors(&full), None,
                 "{full} item");
-            assert_eq!(r.horizon_block_to_bedrock(&full), None,
+            assert_eq!(r.velors_block_to_bedrock(&full), None,
                 "{full} reverse block");
-            assert_eq!(r.horizon_item_to_bedrock(&full), None,
+            assert_eq!(r.velors_item_to_bedrock(&full), None,
                 "{full} reverse item");
-            assert_eq!(r.horizon_item_to_bedrock_aux(&full), None,
+            assert_eq!(r.velors_item_to_bedrock_aux(&full), None,
                 "{full} aux");
-            assert_eq!(r.bedrock_item_aux_to_horizon(&full, 0), None,
+            assert_eq!(r.bedrock_item_aux_to_velors(&full, 0), None,
                 "{full} aux forward");
             assert!(rev(&full).is_none(), "{full} state");
-            assert!(r.bedrock_block_state_to_horizon(&full, &[])
+            assert!(r.bedrock_block_state_to_velors(&full, &[])
                 .is_none(), "{full} state forward");
         }
     }
@@ -6404,18 +6404,18 @@ mod tests {
         // a documented bucket (never an accidental None).
         for name in &r.block_order {
             let short = short_id(name);
-            assert_eq!(r.bedrock_block_to_horizon(name).is_some(),
+            assert_eq!(r.bedrock_block_to_velors(name).is_some(),
                 !AUX_DEPENDENT.contains(&short) && !bedrock_only(short),
                 "{name}");
         }
         for (name, _, _) in &r.items {
             let short = short_id(name);
-            assert_eq!(r.bedrock_item_to_horizon(name).is_some(),
+            assert_eq!(r.bedrock_item_to_velors(name).is_some(),
                 !AUX_DEPENDENT.contains(&short) && !bedrock_only(short),
                 "{name}");
         }
         for e in &r.entities {
-            assert_eq!(r.bedrock_entity_to_horizon(&e.id).is_some(),
+            assert_eq!(r.bedrock_entity_to_velors(&e.id).is_some(),
                 !BEDROCK_ONLY_ENTITIES.contains(&short_id(&e.id)),
                 "{}", e.id);
         }
@@ -6447,44 +6447,44 @@ mod tests {
         // Java-only air/kelp splits land on the single Bedrock id,
         // name and state forms alike.
         for java in ["minecraft:cave_air", "minecraft:void_air"] {
-            assert_eq!(r.horizon_block_to_bedrock(java).as_deref(),
+            assert_eq!(r.velors_block_to_bedrock(java).as_deref(),
                 Some("minecraft:air"), "{java}");
-            assert_eq!(r.horizon_block_state_to_bedrock(
-                &HorizonBlockState::parse(java).unwrap()).unwrap().name,
+            assert_eq!(r.velors_block_state_to_bedrock(
+                &VelorsBlockState::parse(java).unwrap()).unwrap().name,
                 "minecraft:air", "{java}");
         }
-        assert_eq!(r.horizon_block_to_bedrock("minecraft:kelp_plant")
+        assert_eq!(r.velors_block_to_bedrock("minecraft:kelp_plant")
             .as_deref(), Some("minecraft:kelp"));
-        assert_eq!(r.horizon_block_state_to_bedrock(
-            &HorizonBlockState::parse("minecraft:kelp_plant")
+        assert_eq!(r.velors_block_state_to_bedrock(
+            &VelorsBlockState::parse("minecraft:kelp_plant")
                 .unwrap()).unwrap().name, "minecraft:kelp");
         // Aux colour families round-trip through the aux APIs.
-        // bed keeps horizon_items::items::BEDROCK_COLOR_AUX_NAMES (unproven, unchanged); banner/dye
+        // bed keeps velors_items::items::BEDROCK_COLOR_AUX_NAMES (unproven, unchanged); banner/dye
         // use the sourced reversed order (aux 15-i), and dye
         // colours with a 16..=19 form resolve forward from both
         // aux values but reverse to 16..=19 (AUX_ORDER_EVIDENCE).
-        assert_eq!(horizon_items::items::BEDROCK_BANNER_COLOR_AUX_NAMES.len(), horizon_items::items::BEDROCK_COLOR_AUX_NAMES.len());
-        for (i, color) in horizon_items::items::BEDROCK_COLOR_AUX_NAMES.iter().enumerate() {
-            assert_eq!(horizon_items::items::BEDROCK_BANNER_COLOR_AUX_NAMES[15 - i], *color);
+        assert_eq!(velors_items::items::BEDROCK_BANNER_COLOR_AUX_NAMES.len(), velors_items::items::BEDROCK_COLOR_AUX_NAMES.len());
+        for (i, color) in velors_items::items::BEDROCK_COLOR_AUX_NAMES.iter().enumerate() {
+            assert_eq!(velors_items::items::BEDROCK_BANNER_COLOR_AUX_NAMES[15 - i], *color);
             let rev = (15 - i) as i32;
-            // bed: horizon_items::items::BEDROCK_COLOR_AUX_NAMES, unproven and unchanged.
-            assert_eq!(r.bedrock_item_aux_to_horizon(
+            // bed: velors_items::items::BEDROCK_COLOR_AUX_NAMES, unproven and unchanged.
+            assert_eq!(r.bedrock_item_aux_to_velors(
                 "minecraft:bed", i as i32).as_deref(),
                 Some(format!("minecraft:{color}_bed").as_str()), "{color}_bed");
-            assert_eq!(r.horizon_item_to_bedrock_aux(
+            assert_eq!(r.velors_item_to_bedrock_aux(
                 &format!("minecraft:{color}_bed")),
                 Some(("minecraft:bed".into(), i as i32)), "{color}_bed");
             // banner: reversed, exact round-trip.
-            assert_eq!(r.bedrock_item_aux_to_horizon(
+            assert_eq!(r.bedrock_item_aux_to_velors(
                 "minecraft:banner", rev).as_deref(),
                 Some(format!("minecraft:{color}_banner").as_str()),
                 "{color}_banner");
-            assert_eq!(r.horizon_item_to_bedrock_aux(
+            assert_eq!(r.velors_item_to_bedrock_aux(
                 &format!("minecraft:{color}_banner")),
                 Some(("minecraft:banner".into(), rev)), "{color}_banner");
             // dye: reversed forward; canonical reverse is the
             // 16..=19 form where one exists.
-            assert_eq!(r.bedrock_item_aux_to_horizon(
+            assert_eq!(r.bedrock_item_aux_to_velors(
                 "minecraft:dye", rev).as_deref(),
                 Some(format!("minecraft:{color}_dye").as_str()),
                 "{color}_dye");
@@ -6494,21 +6494,21 @@ mod tests {
                 _ => rev,
             };
             if dye_canonical >= 16 {
-                assert_eq!(r.bedrock_item_aux_to_horizon(
+                assert_eq!(r.bedrock_item_aux_to_velors(
                     "minecraft:dye", dye_canonical).as_deref(),
                     Some(format!("minecraft:{color}_dye").as_str()),
                     "{color}_dye aux {dye_canonical}");
             }
-            assert_eq!(r.horizon_item_to_bedrock_aux(
+            assert_eq!(r.velors_item_to_bedrock_aux(
                 &format!("minecraft:{color}_dye")),
                 Some(("minecraft:dye".into(), dye_canonical)),
                 "{color}_dye");
         }
         // Past the sourced ranges, no guessing.
-        assert_eq!(r.bedrock_item_aux_to_horizon("minecraft:dye", 20), None);
-        assert_eq!(r.bedrock_item_aux_to_horizon("minecraft:dye", -1), None);
-        assert_eq!(r.bedrock_item_aux_to_horizon("minecraft:banner", 16), None);
-        assert_eq!(r.bedrock_item_aux_to_horizon("minecraft:banner", -1), None);
+        assert_eq!(r.bedrock_item_aux_to_velors("minecraft:dye", 20), None);
+        assert_eq!(r.bedrock_item_aux_to_velors("minecraft:dye", -1), None);
+        assert_eq!(r.bedrock_item_aux_to_velors("minecraft:banner", 16), None);
+        assert_eq!(r.bedrock_item_aux_to_velors("minecraft:banner", -1), None);
         // Aux families: every AUX_DEPENDENT id is accounted for
         // -- colour family, AUX_FAMILIES table, or a documented
         // refusal -- and every table variant resolves forward
@@ -6529,7 +6529,7 @@ mod tests {
         }
         for refusal in AUX_REFUSALS {
             for aux in [0, 1, 15] {
-                assert_eq!(r.bedrock_item_aux_to_horizon(
+                assert_eq!(r.bedrock_item_aux_to_velors(
                     &format!("minecraft:{refusal}"), aux), None,
                     "{refusal} aux {aux}");
             }
@@ -6538,7 +6538,7 @@ mod tests {
             assert!(r.item_by_name
                 .contains_key(&format!("minecraft:{family}")), "{family}");
             for (aux, variant) in variants.iter().enumerate() {
-                let got = r.bedrock_item_aux_to_horizon(
+                let got = r.bedrock_item_aux_to_velors(
                     &format!("minecraft:{family}"), aux as i32);
                 if variant.is_empty() {
                     assert_eq!(got, None, "{family} aux {aux} is a gap");
@@ -6550,7 +6550,7 @@ mod tests {
                 // Reverse lands on the tidy own id, never back
                 // on the legacy generic (except a variant with
                 // no own form, which must land on the family).
-                let (back, back_aux) = r.horizon_item_to_bedrock_aux(
+                let (back, back_aux) = r.velors_item_to_bedrock_aux(
                     &format!("minecraft:{variant}"))
                     .unwrap_or_else(|| panic!("reverse {variant}"));
                 if *variant == "stone_slab" {
@@ -6565,10 +6565,10 @@ mod tests {
                 }
             }
             // Out-of-range and negative aux never guess.
-            assert_eq!(r.bedrock_item_aux_to_horizon(
+            assert_eq!(r.bedrock_item_aux_to_velors(
                 &format!("minecraft:{family}"),
                 variants.len() as i32), None, "{family} past end");
-            assert_eq!(r.bedrock_item_aux_to_horizon(
+            assert_eq!(r.bedrock_item_aux_to_velors(
                 &format!("minecraft:{family}"), -1), None,
                 "{family} negative");
         }
@@ -6603,7 +6603,7 @@ mod tests {
         assert_eq!(AUX_UNVERIFIED_GUESSES.len(), 2,
             "aux unverified guess count");
         for (family, aux, variant) in AUX_UNVERIFIED_GUESSES {
-            assert_eq!(r.bedrock_item_aux_to_horizon(
+            assert_eq!(r.bedrock_item_aux_to_velors(
                 &format!("minecraft:{family}"), *aux).as_deref(),
                 Some(format!("minecraft:{variant}").as_str()),
                 "declared guess {family} {aux}");
@@ -6616,14 +6616,14 @@ mod tests {
         for suffix in ["dye", "carpet", "wool", "concrete",
                        "concrete_powder", "stained_glass",
                        "stained_glass_pane", "terracotta"] {
-            for color in horizon_items::items::BEDROCK_COLOR_AUX_NAMES {
+            for color in velors_items::items::BEDROCK_COLOR_AUX_NAMES {
                 assert!(r.item_by_name.contains_key(
                     &format!("minecraft:{color}_{suffix}")),
                     "{color}_{suffix}");
             }
         }
         for suffix in ["bed", "banner"] {
-            for color in horizon_items::items::BEDROCK_COLOR_AUX_NAMES {
+            for color in velors_items::items::BEDROCK_COLOR_AUX_NAMES {
                 assert!(!r.item_by_name.contains_key(
                     &format!("minecraft:{color}_{suffix}")),
                     "{color}_{suffix} must stay aux-only");
@@ -6672,16 +6672,16 @@ mod tests {
             ("banner_pattern", 8, "flow_banner_pattern"),
             ("banner_pattern", 9, "guster_banner_pattern"),
         ] {
-            assert_eq!(r.bedrock_item_aux_to_horizon(
+            assert_eq!(r.bedrock_item_aux_to_velors(
                 &format!("minecraft:{bedrock}"), aux).as_deref(),
                 Some(format!("minecraft:{java}").as_str()),
                 "{bedrock} aux {aux}");
         }
-        assert_eq!(r.bedrock_item_aux_to_horizon("minecraft:wood", 6),
+        assert_eq!(r.bedrock_item_aux_to_velors("minecraft:wood", 6),
             None);
-        // red_flower has no identity Horizon id: name-only
+        // red_flower has no identity Velors id: name-only
         // mapping refuses, aux resolves (above).
-        assert_eq!(r.bedrock_item_to_horizon("minecraft:red_flower"),
+        assert_eq!(r.bedrock_item_to_velors("minecraft:red_flower"),
             None);
         // Creative menu: the whole vanilla catalog (inventory.rs)
         // is tidy against this registry -- registered items only,
@@ -6984,12 +6984,12 @@ mod tests {
             Some("CgAACBkAd2FsbF9jb25uZWN0aW9uX3R5cGVfZWFzdAQAbm9uZQgaAHdhbGxfY29ubmVjdGlvbl90eXBlX25vcnRoBABub25lCBoAd2FsbF9jb25uZWN0aW9uX3R5cGVfc291dGgEAG5vbmUIGQB3YWxsX2Nvbm5lY3Rpb25fdHlwZV93ZXN0BABub25lAQ0Ad2FsbF9wb3N0X2JpdAAA"),
             Some("CgAAAwQAVHlwZQAAAAAA")));
         assert_eq!(
-            horizon_core::nbt::bedrock_le_root_entries(&[10, 0, 0, 0]),
+            velors_core::nbt::bedrock_le_root_entries(&[10, 0, 0, 0]),
             Some(vec![]));
         assert_eq!(
-            horizon_core::nbt::bedrock_le_root_entries(&[]), None);
+            velors_core::nbt::bedrock_le_root_entries(&[]), None);
         assert_eq!(
-            horizon_core::nbt::bedrock_le_root_entries(
+            velors_core::nbt::bedrock_le_root_entries(
                 &[10, 0, 0, 9, 1, 0, b'x', 3, 255, 255, 255, 255, 0]),
             None); // negative list len
         // Strict production form: every shipped block-state
@@ -7094,8 +7094,8 @@ mod tests {
     #[test]
     fn bh_registry_books_bitmask_face_and_open_strictness() {
         let r = registry();
-        let rev = |key: &str| r.horizon_block_state_to_bedrock(
-            &HorizonBlockState::parse(key).unwrap());
+        let rev = |key: &str| r.velors_block_state_to_bedrock(
+            &VelorsBlockState::parse(key).unwrap());
         let state_int = |b: &BedrockBlockState, k: &str| {
             b.states.iter().find(|(x, _)| x == k)
                 .map(|(_, v)| v.clone())
@@ -7106,7 +7106,7 @@ mod tests {
         for mask in [0i64, 1, 32, 42, 63] {
             let plain = vec![("books_stored".to_string(),
                 StateValue::Int(mask))];
-            let h = r.bedrock_block_state_to_horizon(
+            let h = r.bedrock_block_state_to_velors(
                 "minecraft:chiseled_bookshelf", &plain).unwrap();
             for i in 0..6 {
                 assert_eq!(h.get(&format!("slot_{i}_occupied")),
@@ -7114,7 +7114,7 @@ mod tests {
                         "true" } else { "false" }),
                     "mask {mask} slot {i}");
             }
-            let back = r.horizon_block_state_to_bedrock(&h).unwrap();
+            let back = r.velors_block_state_to_bedrock(&h).unwrap();
             assert_eq!(state_int(&back, "books_stored"),
                 Some(StateValue::Int(mask)), "mask {mask}");
         }
@@ -7167,14 +7167,14 @@ mod tests {
         // and reverse accepted it back.
         let r = registry();
         let fwd = |name: &str, facing: i64, growth: i64| {
-            r.bedrock_block_state_to_horizon(name, &[
+            r.bedrock_block_state_to_velors(name, &[
                 ("facing_direction".to_string(),
                     StateValue::Int(facing)),
                 ("growth".to_string(), StateValue::Int(growth)),
             ]).unwrap()
         };
-        let rev = |key: &str| r.horizon_block_state_to_bedrock(
-            &HorizonBlockState::parse(key).unwrap());
+        let rev = |key: &str| r.velors_block_state_to_bedrock(
+            &VelorsBlockState::parse(key).unwrap());
         let state_int = |b: &BedrockBlockState, k: &str| {
             b.states.iter().find(|(x, _)| x == k)
                 .map(|(_, v)| v.clone())
@@ -7200,7 +7200,7 @@ mod tests {
                 assert_eq!(h.name, attached, "{bedrock} f{facing}");
                 assert_eq!(h.get("facing"), Some(want));
                 assert_eq!(h.get("age"), None);
-                let back = r.horizon_block_state_to_bedrock(&h)
+                let back = r.velors_block_state_to_bedrock(&h)
                     .unwrap();
                 assert_eq!(back.name, bedrock);
                 assert_eq!(state_int(&back, "facing_direction"),
@@ -7241,18 +7241,18 @@ mod tests {
         // admit a hybrid/invented plant, and there is no
         // potted item form on any item path.
         let r = registry();
-        let rev = |key: &str| r.horizon_block_state_to_bedrock(
-            &HorizonBlockState::parse(key).unwrap());
+        let rev = |key: &str| r.velors_block_state_to_bedrock(
+            &VelorsBlockState::parse(key).unwrap());
         assert_eq!(POTTED_JAVA_PLANTS.len(), 38);
         for plant in POTTED_JAVA_PLANTS {
             let java = format!("minecraft:potted_{plant}");
-            assert_eq!(r.horizon_block_to_bedrock(&java).as_deref(),
+            assert_eq!(r.velors_block_to_bedrock(&java).as_deref(),
                 Some("minecraft:flower_pot"), "{java} name");
             assert_eq!(rev(&java).unwrap().name,
                 "minecraft:flower_pot", "{java} state");
-            assert_eq!(r.horizon_item_to_bedrock(&java), None,
+            assert_eq!(r.velors_item_to_bedrock(&java), None,
                 "{java} item");
-            assert_eq!(r.horizon_item_to_bedrock_aux(&java), None,
+            assert_eq!(r.velors_item_to_bedrock_aux(&java), None,
                 "{java} item aux");
         }
         // Hybrids (neither Java ids nor registered Bedrock
@@ -7265,16 +7265,16 @@ mod tests {
                     "minecraft:potted_does_not_exist",
                     "minecraft:potted_",
                     "foo:potted_oak_sapling"] {
-            assert_eq!(r.horizon_block_to_bedrock(bad), None,
+            assert_eq!(r.velors_block_to_bedrock(bad), None,
                 "{bad} name");
             assert!(rev(bad).is_none(), "{bad} state");
         }
         // The Bedrock target itself still crosses both
         // ways; the plant is not invented on the way out.
-        assert_eq!(r.bedrock_block_to_horizon(
+        assert_eq!(r.bedrock_block_to_velors(
             "minecraft:flower_pot").as_deref(),
             Some("minecraft:flower_pot"));
-        assert_eq!(r.horizon_block_to_bedrock(
+        assert_eq!(r.velors_block_to_bedrock(
             "minecraft:flower_pot").as_deref(),
             Some("minecraft:flower_pot"));
     }
@@ -7291,15 +7291,15 @@ mod tests {
         // liquid, and there is no filled-cauldron item
         // form on any item path.
         let r = registry();
-        let rev = |key: &str| r.horizon_block_state_to_bedrock(
-            &HorizonBlockState::parse(key).unwrap());
+        let rev = |key: &str| r.velors_block_state_to_bedrock(
+            &VelorsBlockState::parse(key).unwrap());
         for (java, liquid) in [
             ("water_cauldron", "water"),
             ("lava_cauldron", "lava"),
             ("powder_snow_cauldron", "powder_snow"),
         ] {
             let full = format!("minecraft:{java}");
-            assert_eq!(r.horizon_block_to_bedrock(&full).as_deref(),
+            assert_eq!(r.velors_block_to_bedrock(&full).as_deref(),
                 Some("minecraft:cauldron"), "{full} name");
             // Bare filled form default-fills level 1
             // (fill_level 2), never the empty cauldron.
@@ -7313,14 +7313,14 @@ mod tests {
             let b = rev(&format!("{full}[level=3]")).unwrap();
             assert!(b.states.contains(&("fill_level".to_string(),
                 StateValue::Int(6))), "{full} level 3");
-            let back = r.bedrock_runtime_to_horizon(b.runtime_id)
+            let back = r.bedrock_runtime_to_velors(b.runtime_id)
                 .unwrap();
             assert_eq!(back.name, full, "{full} round-trip name");
             assert_eq!(back.get("level"), Some("3"),
                 "{full} round-trip level");
-            assert_eq!(r.horizon_item_to_bedrock(&full), None,
+            assert_eq!(r.velors_item_to_bedrock(&full), None,
                 "{full} item");
-            assert_eq!(r.horizon_item_to_bedrock_aux(&full), None,
+            assert_eq!(r.velors_item_to_bedrock_aux(&full), None,
                 "{full} item aux");
         }
         // Hybrids (neither Java ids nor registered Bedrock
@@ -7333,7 +7333,7 @@ mod tests {
                     "minecraft:does_not_exist_cauldron",
                     "minecraft:_cauldron",
                     "foo:water_cauldron"] {
-            assert_eq!(r.horizon_block_to_bedrock(bad), None,
+            assert_eq!(r.velors_block_to_bedrock(bad), None,
                 "{bad} name");
             assert!(rev(bad).is_none(), "{bad} state");
             assert!(rev(&format!("{bad}[level=2]")).is_none(),
@@ -7341,13 +7341,13 @@ mod tests {
         }
         // The Bedrock target itself still crosses both
         // ways; no liquid is invented on the way out.
-        assert_eq!(r.bedrock_block_to_horizon(
+        assert_eq!(r.bedrock_block_to_velors(
             "minecraft:cauldron").as_deref(),
             Some("minecraft:cauldron"));
-        assert_eq!(r.horizon_block_to_bedrock(
+        assert_eq!(r.velors_block_to_bedrock(
             "minecraft:cauldron").as_deref(),
             Some("minecraft:cauldron"));
-        assert_eq!(r.horizon_item_to_bedrock(
+        assert_eq!(r.velors_item_to_bedrock(
             "minecraft:cauldron").as_deref(),
             Some("minecraft:cauldron"));
     }
@@ -7365,20 +7365,20 @@ mod tests {
         // `cave_vines_bedrock`; only an explicit
         // `berries=true` earns a with-berries name.
         let r = registry();
-        let rev = |key: &str| r.horizon_block_state_to_bedrock(
-            &HorizonBlockState::parse(key).unwrap());
+        let rev = |key: &str| r.velors_block_state_to_bedrock(
+            &VelorsBlockState::parse(key).unwrap());
         for java in ["minecraft:cave_vines",
                      "minecraft:cave_vines_plant"] {
-            assert_eq!(r.horizon_block_to_bedrock(java).as_deref(),
+            assert_eq!(r.velors_block_to_bedrock(java).as_deref(),
                 Some("minecraft:cave_vines"), "{java} name");
             assert_eq!(rev(java).unwrap().name,
                 "minecraft:cave_vines", "{java} bare state");
             assert_eq!(rev(&format!("{java}[berries=false]"))
                 .unwrap().name, "minecraft:cave_vines",
                 "{java} berries=false");
-            assert_eq!(r.horizon_item_to_bedrock(java).as_deref(),
+            assert_eq!(r.velors_item_to_bedrock(java).as_deref(),
                 Some("minecraft:cave_vines"), "{java} item");
-            assert_eq!(r.horizon_item_to_bedrock_aux(java),
+            assert_eq!(r.velors_item_to_bedrock_aux(java),
                 Some(("minecraft:cave_vines".to_string(), 0)),
                 "{java} item aux");
         }
@@ -7392,7 +7392,7 @@ mod tests {
         ] {
             let b = rev(java).unwrap();
             assert_eq!(b.name, bedrock, "{java} berries=true");
-            let back = r.bedrock_runtime_to_horizon(b.runtime_id)
+            let back = r.bedrock_runtime_to_velors(b.runtime_id)
                 .unwrap();
             assert_eq!(back.get("berries"), Some("true"),
                 "{java} round-trip berries");
@@ -7409,9 +7409,9 @@ mod tests {
                     "minecraft:cave_vine_plant",
                     "minecraft:does_not_exist_cave_vines_plant",
                     "foo:cave_vines_plant"] {
-            assert_eq!(r.horizon_block_to_bedrock(bad), None,
+            assert_eq!(r.velors_block_to_bedrock(bad), None,
                 "{bad} name");
-            assert_eq!(r.horizon_item_to_bedrock(bad), None,
+            assert_eq!(r.velors_item_to_bedrock(bad), None,
                 "{bad} item");
             assert!(rev(bad).is_none(), "{bad} state");
             assert!(rev(&format!("{bad}[berries=true]")).is_none(),
@@ -7420,19 +7420,19 @@ mod tests {
         // Forward with-berries forms still name their Java
         // head/body form; no berries are invented or lost
         // name-wise beyond the documented name-only loss.
-        assert_eq!(r.bedrock_block_to_horizon(
+        assert_eq!(r.bedrock_block_to_velors(
             "minecraft:cave_vines_body_with_berries").as_deref(),
             Some("minecraft:cave_vines_plant"));
-        assert_eq!(r.bedrock_block_to_horizon(
+        assert_eq!(r.bedrock_block_to_velors(
             "minecraft:cave_vines_head_with_berries").as_deref(),
             Some("minecraft:cave_vines"));
-        assert_eq!(r.bedrock_block_to_horizon(
+        assert_eq!(r.bedrock_block_to_velors(
             "minecraft:cave_vines").as_deref(),
             Some("minecraft:cave_vines"));
-        assert_eq!(r.bedrock_item_to_horizon(
+        assert_eq!(r.bedrock_item_to_velors(
             "minecraft:cave_vines_body_with_berries").as_deref(),
             Some("minecraft:cave_vines_plant"));
-        assert_eq!(r.bedrock_item_to_horizon(
+        assert_eq!(r.bedrock_item_to_velors(
             "minecraft:cave_vines_head_with_berries").as_deref(),
             Some("minecraft:cave_vines"));
         // Forward state: berries come from the exact
@@ -7447,7 +7447,7 @@ mod tests {
             ("minecraft:cave_vines_body_with_berries",
              "minecraft:cave_vines_plant[berries=true]"),
         ] {
-            assert_eq!(r.bedrock_block_state_to_horizon(
+            assert_eq!(r.bedrock_block_state_to_velors(
                 bedrock, &[iv("growing_plant_age", 3)])
                 .unwrap().to_key(), java, "{bedrock} forward");
         }
@@ -7494,12 +7494,12 @@ mod tests {
         // accepted though `short` is the head's alone.
         // Both paths now share `piston_arm_bedrock`.
         let r = registry();
-        let rev = |key: &str| r.horizon_block_state_to_bedrock(
-            &HorizonBlockState::parse(key).unwrap());
+        let rev = |key: &str| r.velors_block_state_to_bedrock(
+            &VelorsBlockState::parse(key).unwrap());
         for java in ["minecraft:piston_head",
                      "minecraft:moving_piston"] {
             // Name-only has no type: canonical normal arm.
-            assert_eq!(r.horizon_block_to_bedrock(java).as_deref(),
+            assert_eq!(r.velors_block_to_bedrock(java).as_deref(),
                 Some("minecraft:piston_arm_collision"),
                 "{java} name");
             assert_eq!(rev(java).unwrap().name,
@@ -7516,7 +7516,7 @@ mod tests {
             assert_eq!(b.name,
                 "minecraft:sticky_piston_arm_collision",
                 "{java} sticky");
-            let back = r.bedrock_runtime_to_horizon(b.runtime_id)
+            let back = r.bedrock_runtime_to_velors(b.runtime_id)
                 .unwrap();
             assert_eq!(back.name, "minecraft:piston_head",
                 "{java} round-trip name");
@@ -7560,13 +7560,13 @@ mod tests {
             ("minecraft:piston_arm_collision", "normal"),
             ("minecraft:sticky_piston_arm_collision", "sticky"),
         ] {
-            let h = r.bedrock_block_state_to_horizon(bedrock, &[
+            let h = r.bedrock_block_state_to_velors(bedrock, &[
                 ("facing_direction".to_string(), StateValue::Int(5)),
             ]).unwrap();
             assert_eq!(h.name, "minecraft:piston_head", "{bedrock}");
             assert_eq!(h.get("type"), Some(want_type), "{bedrock}");
             assert_eq!(h.get("facing"), Some("east"), "{bedrock}");
-            assert_eq!(r.bedrock_block_to_horizon(bedrock).as_deref(),
+            assert_eq!(r.bedrock_block_to_velors(bedrock).as_deref(),
                 Some("minecraft:piston_head"), "{bedrock} name");
         }
         // Hybrids (neither Java ids nor registered
@@ -7579,7 +7579,7 @@ mod tests {
                     "minecraft:moving_piston_head",
                     "minecraft:does_not_exist_piston_head",
                     "foo:piston_head"] {
-            assert_eq!(r.horizon_block_to_bedrock(bad), None,
+            assert_eq!(r.velors_block_to_bedrock(bad), None,
                 "{bad} name");
             assert!(rev(bad).is_none(), "{bad} state");
             assert!(rev(&format!("{bad}[type=sticky]")).is_none(),
@@ -7588,15 +7588,15 @@ mod tests {
         // Item paths unchanged: the head crosses as the
         // Bedrock block-item alias, the moving form has
         // no item form at all.
-        assert_eq!(r.horizon_item_to_bedrock(
+        assert_eq!(r.velors_item_to_bedrock(
             "minecraft:piston_head").as_deref(),
             Some("minecraft:piston_arm_collision"));
-        assert_eq!(r.horizon_item_to_bedrock_aux(
+        assert_eq!(r.velors_item_to_bedrock_aux(
             "minecraft:piston_head"),
             Some(("minecraft:piston_arm_collision".to_string(), 0)));
-        assert_eq!(r.horizon_item_to_bedrock(
+        assert_eq!(r.velors_item_to_bedrock(
             "minecraft:moving_piston"), None);
-        assert_eq!(r.horizon_item_to_bedrock_aux(
+        assert_eq!(r.velors_item_to_bedrock_aux(
             "minecraft:moving_piston"), None);
     }
 
@@ -7614,8 +7614,8 @@ mod tests {
         // `LIT_NAME_SPLIT`; never a `lit_` prefix
         // guess (`lit_pumpkin` is the jack o'lantern).
         let r = registry();
-        let rev = |key: &str| r.horizon_block_state_to_bedrock(
-            &HorizonBlockState::parse(key).unwrap());
+        let rev = |key: &str| r.velors_block_state_to_bedrock(
+            &VelorsBlockState::parse(key).unwrap());
         assert_eq!(LIT_NAME_SPLIT.len(), 8);
         // (Java id, unlit Bedrock name, lit Bedrock
         // name, name-only canonical Bedrock name). The
@@ -7640,7 +7640,7 @@ mod tests {
                 "redstone_torch", "redstone_torch"),
         ] {
             let full = format!("minecraft:{java}");
-            assert_eq!(r.horizon_block_to_bedrock(&full).as_deref(),
+            assert_eq!(r.velors_block_to_bedrock(&full).as_deref(),
                 Some(format!("minecraft:{canonical}").as_str()),
                 "{full} name");
             assert_eq!(rev(&full).unwrap().name,
@@ -7658,7 +7658,7 @@ mod tests {
                 let b = rev(&key).unwrap();
                 assert_eq!(b.name, format!("minecraft:{bedrock}"),
                     "{key}");
-                let back = r.bedrock_runtime_to_horizon(
+                let back = r.bedrock_runtime_to_velors(
                     b.runtime_id).unwrap();
                 assert_eq!(back.name, full, "{key} round-trip name");
                 assert_eq!(back.get("lit"), Some(lit),
@@ -7684,7 +7684,7 @@ mod tests {
             let full = format!("minecraft:{alias}");
             let opposite = if carried == "true" {
                 "false" } else { "true" };
-            assert_eq!(r.horizon_block_to_bedrock(&full).as_deref(),
+            assert_eq!(r.velors_block_to_bedrock(&full).as_deref(),
                 Some(full.as_str()), "{full} name");
             assert_eq!(rev(&full).unwrap().name, full,
                 "{full} bare");
@@ -7694,25 +7694,25 @@ mod tests {
                 .is_none(), "{full} contradicting lit");
             assert!(rev(&format!("{full}[lit=banana]")).is_none(),
                 "{full} lit=banana");
-            assert_eq!(r.bedrock_block_to_horizon(&full).as_deref(),
+            assert_eq!(r.bedrock_block_to_velors(&full).as_deref(),
                 Some(format!("minecraft:{java}").as_str()),
                 "{full} forward name");
-            let h = r.bedrock_block_state_to_horizon(&full, &[])
+            let h = r.bedrock_block_state_to_velors(&full, &[])
                 .unwrap();
             assert_eq!(h.name, format!("minecraft:{java}"),
                 "{full} forward state name");
             assert_eq!(h.get("lit"), Some(carried),
                 "{full} forward lit");
-            assert_eq!(r.horizon_item_to_bedrock(&full).as_deref(),
+            assert_eq!(r.velors_item_to_bedrock(&full).as_deref(),
                 Some(full.as_str()), "{full} item");
-            assert_eq!(r.bedrock_item_to_horizon(&full).as_deref(),
+            assert_eq!(r.bedrock_item_to_velors(&full).as_deref(),
                 Some(format!("minecraft:{java}").as_str()),
                 "{full} forward item");
         }
         // `lit_pumpkin` is not in the table: it is the
         // jack o'lantern and carries no `lit` property
         // on either spelling.
-        assert_eq!(r.bedrock_block_to_horizon(
+        assert_eq!(r.bedrock_block_to_velors(
             "minecraft:lit_pumpkin").as_deref(),
             Some("minecraft:jack_o_lantern"));
         assert_eq!(rev("minecraft:jack_o_lantern").unwrap().name,
@@ -7734,7 +7734,7 @@ mod tests {
                     "minecraft:lit_does_not_exist",
                     "foo:furnace",
                     "foo:lit_furnace"] {
-            assert_eq!(r.horizon_block_to_bedrock(bad), None,
+            assert_eq!(r.velors_block_to_bedrock(bad), None,
                 "{bad} name");
             assert!(rev(bad).is_none(), "{bad} state");
             assert!(rev(&format!("{bad}[lit=true]")).is_none(),
@@ -7762,8 +7762,8 @@ mod tests {
         // never an `_inverted` suffix guess.
         let r = registry();
         let iv = |k: &str, v: i64| (k.to_string(), StateValue::Int(v));
-        let rev = |key: &str| r.horizon_block_state_to_bedrock(
-            &HorizonBlockState::parse(key).unwrap());
+        let rev = |key: &str| r.velors_block_state_to_bedrock(
+            &VelorsBlockState::parse(key).unwrap());
         assert_eq!(inverted_carried_by_name("daylight_detector"),
             Some(false));
         assert_eq!(inverted_carried_by_name(
@@ -7774,26 +7774,26 @@ mod tests {
         // plain (un-inverted) Bedrock form; the
         // registered alias crosses identity-style, and
         // both Bedrock forms forward to the Java id.
-        assert_eq!(r.horizon_block_to_bedrock(
+        assert_eq!(r.velors_block_to_bedrock(
             "minecraft:daylight_detector").as_deref(),
             Some("minecraft:daylight_detector"));
-        assert_eq!(r.horizon_block_to_bedrock(
+        assert_eq!(r.velors_block_to_bedrock(
             "minecraft:daylight_detector_inverted").as_deref(),
             Some("minecraft:daylight_detector_inverted"));
         for bedrock in ["minecraft:daylight_detector",
                         "minecraft:daylight_detector_inverted"] {
-            assert_eq!(r.bedrock_block_to_horizon(bedrock).as_deref(),
+            assert_eq!(r.bedrock_block_to_velors(bedrock).as_deref(),
                 Some("minecraft:daylight_detector"), "{bedrock} name");
-            assert_eq!(r.bedrock_item_to_horizon(bedrock).as_deref(),
+            assert_eq!(r.bedrock_item_to_velors(bedrock).as_deref(),
                 Some("minecraft:daylight_detector"), "{bedrock} item");
-            assert_eq!(r.horizon_item_to_bedrock(bedrock).as_deref(),
+            assert_eq!(r.velors_item_to_bedrock(bedrock).as_deref(),
                 Some(bedrock), "{bedrock} item back");
-            assert_eq!(r.horizon_item_to_bedrock_aux(bedrock),
+            assert_eq!(r.velors_item_to_bedrock_aux(bedrock),
                 Some((bedrock.to_string(), 0)), "{bedrock} item aux");
-            assert_eq!(r.bedrock_item_aux_to_horizon(bedrock, 0)
+            assert_eq!(r.bedrock_item_aux_to_velors(bedrock, 0)
                 .as_deref(), Some("minecraft:daylight_detector"),
                 "{bedrock} aux 0");
-            assert_eq!(r.bedrock_item_aux_to_horizon(bedrock, 1),
+            assert_eq!(r.bedrock_item_aux_to_velors(bedrock, 1),
                 None, "{bedrock} aux 1");
         }
         // Java state: bare default-fills the plain
@@ -7813,11 +7813,11 @@ mod tests {
                 assert_eq!(b.name, bedrock, "{key}");
                 assert!(b.states.contains(
                     &iv("redstone_signal", power)), "{key}");
-                let back = r.bedrock_runtime_to_horizon(
+                let back = r.bedrock_runtime_to_velors(
                     b.runtime_id).unwrap();
                 assert_eq!(back.to_key(), key, "{key} round-trip");
             }
-            let h = r.bedrock_block_state_to_horizon(bedrock,
+            let h = r.bedrock_block_state_to_velors(bedrock,
                 &[iv("redstone_signal", 9)]).unwrap();
             assert_eq!(h.to_key(), format!(
                 "minecraft:daylight_detector[inverted={inverted},power=9]"),
@@ -7826,7 +7826,7 @@ mod tests {
         assert!(rev("minecraft:daylight_detector[inverted=banana]")
             .is_none());
         assert!(rev("minecraft:daylight_detector[power=16]").is_none());
-        assert!(HorizonBlockState::parse(
+        assert!(VelorsBlockState::parse(
             "minecraft:daylight_detector[power=-1]").is_none());
         // Registered alias spelling: bare and with a
         // consistent `inverted` it crosses as itself
@@ -7840,7 +7840,7 @@ mod tests {
             .unwrap();
         assert_eq!(b.name, alias);
         assert!(b.states.contains(&iv("redstone_signal", 9)));
-        assert_eq!(r.bedrock_runtime_to_horizon(b.runtime_id)
+        assert_eq!(r.bedrock_runtime_to_velors(b.runtime_id)
             .unwrap().to_key(),
             "minecraft:daylight_detector[inverted=true,power=9]");
         for bad in [format!("{alias}[inverted=false]"),
@@ -7866,7 +7866,7 @@ mod tests {
                     "minecraft:does_not_exist_inverted",
                     "foo:daylight_detector",
                     "foo:daylight_detector_inverted"] {
-            assert_eq!(r.horizon_block_to_bedrock(bad), None,
+            assert_eq!(r.velors_block_to_bedrock(bad), None,
                 "{bad} name");
             assert!(rev(bad).is_none(), "{bad} state");
             assert!(rev(&format!("{bad}[inverted=true]")).is_none(),
@@ -7896,8 +7896,8 @@ mod tests {
         // `light_level_carried_by_name`; never a
         // prefix guess.
         let r = registry();
-        let rev = |key: &str| r.horizon_block_state_to_bedrock(
-            &HorizonBlockState::parse(key).unwrap());
+        let rev = |key: &str| r.velors_block_state_to_bedrock(
+            &VelorsBlockState::parse(key).unwrap());
         assert_eq!(light_level_carried_by_name("light_block_0"),
             Some(0));
         assert_eq!(light_level_carried_by_name("light_block_15"),
@@ -7916,51 +7916,51 @@ mod tests {
         // item paths included (the bare item form
         // `light_block` is the Java item's Bedrock
         // spelling).
-        assert_eq!(r.horizon_block_to_bedrock(
+        assert_eq!(r.velors_block_to_bedrock(
             "minecraft:light"), None);
-        assert_eq!(r.bedrock_block_to_horizon(
+        assert_eq!(r.bedrock_block_to_velors(
             "minecraft:light"), None);
-        assert_eq!(r.bedrock_block_to_horizon(
+        assert_eq!(r.bedrock_block_to_velors(
             "minecraft:light_block"), None);
-        assert_eq!(r.horizon_block_to_bedrock(
+        assert_eq!(r.velors_block_to_bedrock(
             "minecraft:light_block"), None);
-        assert_eq!(r.bedrock_item_to_horizon(
+        assert_eq!(r.bedrock_item_to_velors(
             "minecraft:light_block").as_deref(),
             Some("minecraft:light"));
-        assert_eq!(r.horizon_item_to_bedrock(
+        assert_eq!(r.velors_item_to_bedrock(
             "minecraft:light").as_deref(),
             Some("minecraft:light_block"));
-        assert_eq!(r.horizon_item_to_bedrock_aux(
+        assert_eq!(r.velors_item_to_bedrock_aux(
             "minecraft:light"),
             Some(("minecraft:light_block".to_string(), 0)));
-        assert_eq!(r.bedrock_item_aux_to_horizon(
+        assert_eq!(r.bedrock_item_aux_to_velors(
             "minecraft:light_block", 0).as_deref(),
             Some("minecraft:light"));
-        assert_eq!(r.bedrock_item_aux_to_horizon(
+        assert_eq!(r.bedrock_item_aux_to_velors(
             "minecraft:light_block", 1), None);
         for level in 0..=15 {
             let bedrock = format!("minecraft:light_block_{level}");
             assert_eq!(light_level_carried_by_name(
                 &format!("light_block_{level}")), Some(level));
-            assert_eq!(r.horizon_block_to_bedrock(&bedrock)
+            assert_eq!(r.velors_block_to_bedrock(&bedrock)
                 .as_deref(), Some(bedrock.as_str()),
                 "{bedrock} name");
-            assert_eq!(r.bedrock_block_to_horizon(&bedrock)
+            assert_eq!(r.bedrock_block_to_velors(&bedrock)
                 .as_deref(), Some("minecraft:light"),
                 "{bedrock} forward name");
-            assert_eq!(r.bedrock_item_to_horizon(&bedrock)
+            assert_eq!(r.bedrock_item_to_velors(&bedrock)
                 .as_deref(), Some("minecraft:light"),
                 "{bedrock} item");
-            assert_eq!(r.horizon_item_to_bedrock(&bedrock)
+            assert_eq!(r.velors_item_to_bedrock(&bedrock)
                 .as_deref(), Some(bedrock.as_str()),
                 "{bedrock} item back");
-            assert_eq!(r.horizon_item_to_bedrock_aux(&bedrock),
+            assert_eq!(r.velors_item_to_bedrock_aux(&bedrock),
                 Some((bedrock.clone(), 0)),
                 "{bedrock} item aux");
-            assert_eq!(r.bedrock_item_aux_to_horizon(&bedrock, 0)
+            assert_eq!(r.bedrock_item_aux_to_velors(&bedrock, 0)
                 .as_deref(), Some("minecraft:light"),
                 "{bedrock} aux 0");
-            assert_eq!(r.bedrock_item_aux_to_horizon(&bedrock, 1),
+            assert_eq!(r.bedrock_item_aux_to_velors(&bedrock, 1),
                 None, "{bedrock} aux 1");
             // Java state: an explicit `level` picks
             // the Bedrock name carrying it, and the
@@ -7969,9 +7969,9 @@ mod tests {
             let b = rev(&key).unwrap();
             assert_eq!(b.name, bedrock, "{key}");
             assert!(b.states.is_empty(), "{key} states");
-            assert_eq!(r.bedrock_runtime_to_horizon(b.runtime_id)
+            assert_eq!(r.bedrock_runtime_to_velors(b.runtime_id)
                 .unwrap().to_key(), key, "{key} round-trip");
-            let h = r.bedrock_block_state_to_horizon(
+            let h = r.bedrock_block_state_to_velors(
                 &bedrock, &[]).unwrap();
             assert_eq!(h.to_key(), key, "{bedrock} forward");
             // Registered alias spelling: bare and
@@ -7985,7 +7985,7 @@ mod tests {
                 .unwrap();
             assert_eq!(b.name, bedrock,
                 "{bedrock} consistent level");
-            assert_eq!(r.bedrock_runtime_to_horizon(b.runtime_id)
+            assert_eq!(r.bedrock_runtime_to_velors(b.runtime_id)
                 .unwrap().to_key(), key,
                 "{bedrock} alias round-trip");
             let wrong = (level + 1) % 16;
@@ -8012,7 +8012,7 @@ mod tests {
                     "minecraft:light_block_7[level=6,waterlogged=false]"] {
             assert!(rev(bad).is_none(), "{bad}");
         }
-        assert!(HorizonBlockState::parse(
+        assert!(VelorsBlockState::parse(
             "minecraft:light[level=-1]").is_none());
         // `level` on a block with no level family
         // stays strict `None`.
@@ -8032,7 +8032,7 @@ mod tests {
                     "minecraft:light_block_",
                     "foo:light",
                     "foo:light_block_5"] {
-            assert_eq!(r.horizon_block_to_bedrock(bad), None,
+            assert_eq!(r.velors_block_to_bedrock(bad), None,
                 "{bad} name");
             assert!(rev(bad).is_none(), "{bad} state");
             assert!(rev(&format!("{bad}[level=5]")).is_none(),
@@ -8057,8 +8057,8 @@ mod tests {
         // guess, so a hybrid cannot inherit slab
         // behaviour it was never audited for.
         let r = registry();
-        let rev = |key: &str| r.horizon_block_state_to_bedrock(
-            &HorizonBlockState::parse(key).unwrap());
+        let rev = |key: &str| r.velors_block_state_to_bedrock(
+            &VelorsBlockState::parse(key).unwrap());
         let double_slabs: Vec<(&str, &str)> = r.block_order.iter()
             .map(|name| short_id(name))
             .filter_map(|bedrock| double_slab_java(bedrock)
@@ -8088,19 +8088,19 @@ mod tests {
             // the Java slab name-resolves to its
             // single Bedrock form, and the double
             // alias spelling crosses identity-style.
-            assert_eq!(r.bedrock_block_to_horizon(&bfull)
+            assert_eq!(r.bedrock_block_to_velors(&bfull)
                 .as_deref(), Some(jfull.as_str()),
                 "{bedrock} forward name");
-            assert_eq!(r.bedrock_item_to_horizon(&bfull)
+            assert_eq!(r.bedrock_item_to_velors(&bfull)
                 .as_deref(), Some(jfull.as_str()),
                 "{bedrock} forward item");
-            assert_eq!(r.horizon_block_to_bedrock(&bfull)
+            assert_eq!(r.velors_block_to_bedrock(&bfull)
                 .as_deref(), Some(bfull.as_str()),
                 "{bedrock} alias name");
-            assert_eq!(r.horizon_item_to_bedrock(&bfull)
+            assert_eq!(r.velors_item_to_bedrock(&bfull)
                 .as_deref(), Some(bfull.as_str()),
                 "{bedrock} alias item");
-            let single = r.horizon_block_to_bedrock(&jfull)
+            let single = r.velors_block_to_bedrock(&jfull)
                 .unwrap();
             assert_ne!(single, bfull, "{java} single");
             // State: `type=double` on the Java id
@@ -8112,10 +8112,10 @@ mod tests {
             let key = format!("{jfull}[type=double]");
             let b = rev(&key).unwrap();
             assert_eq!(b.name, bfull, "{key}");
-            assert_eq!(r.bedrock_runtime_to_horizon(
+            assert_eq!(r.bedrock_runtime_to_velors(
                 b.runtime_id).unwrap().to_key(), key,
                 "{key} round-trip");
-            let h = r.bedrock_block_state_to_horizon(
+            let h = r.bedrock_block_state_to_velors(
                 &bfull, &[]).unwrap();
             assert_eq!(h.to_key(), key, "{bedrock} forward");
             assert_eq!(rev(&bfull).unwrap().name, bfull,
@@ -8135,7 +8135,7 @@ mod tests {
                 let b = rev(&format!("{jfull}[type={t}]"))
                     .unwrap();
                 assert_eq!(b.name, single, "{java} type={t}");
-                assert_eq!(r.bedrock_runtime_to_horizon(
+                assert_eq!(r.bedrock_runtime_to_velors(
                     b.runtime_id).unwrap().to_key(),
                     format!("{jfull}[type={t}]"),
                     "{java} type={t} round-trip");
@@ -8186,7 +8186,7 @@ mod tests {
                     "minecraft:does_not_exist_slab",
                     "minecraft:oak_double_double_slab",
                     "foo:oak_double_slab"] {
-            assert_eq!(r.horizon_block_to_bedrock(bad), None,
+            assert_eq!(r.velors_block_to_bedrock(bad), None,
                 "{bad} name");
             assert!(rev(bad).is_none(), "{bad} state");
         }
@@ -8201,8 +8201,8 @@ mod tests {
         // and thin/stage=1 must not collapse. All
         // 2 x 2 x 3 canonical states, both ways.
         let r = registry();
-        let rev = |key: &str| r.horizon_block_state_to_bedrock(
-            &HorizonBlockState::parse(key).unwrap());
+        let rev = |key: &str| r.velors_block_state_to_bedrock(
+            &VelorsBlockState::parse(key).unwrap());
         let state_val = |b: &BedrockBlockState, k: &str| {
             b.states.iter().find(|(x, _)| x == k)
                 .map(|(_, v)| v.clone())
@@ -8223,7 +8223,7 @@ mod tests {
                         ("bamboo_stalk_thickness".to_string(),
                             StateValue::Str(thickness.into())),
                     ];
-                    let h = r.bedrock_block_state_to_horizon(
+                    let h = r.bedrock_block_state_to_velors(
                         "minecraft:bamboo", &plain)
                         .unwrap_or_else(|| panic!(
                             "{thickness} age_bit={age_bit} {leaf}"));
@@ -8241,7 +8241,7 @@ mod tests {
                     let java = format!("minecraft:bamboo\
                         [age={age},leaves={leaves},\
                         stage={age_bit}]");
-                    for b in [r.horizon_block_state_to_bedrock(&h),
+                    for b in [r.velors_block_state_to_bedrock(&h),
                               rev(&java)] {
                         let b = b.unwrap_or_else(||
                             panic!("{java}"));
@@ -8314,13 +8314,13 @@ mod tests {
             assert_eq!(state_val(&b, "bamboo_leaf_size"),
                 Some(StateValue::Str(leaf.into())), "{java}");
         }
-        let h = r.bedrock_block_state_to_horizon(
+        let h = r.bedrock_block_state_to_velors(
             "minecraft:bamboo",
             &[("bamboo_stalk_thickness".to_string(),
                StateValue::Str("thick".into()))]).unwrap();
         assert_eq!((h.get("age"), h.get("stage"), h.get("leaves")),
             (Some("1"), Some("0"), Some("none")));
-        let h = r.bedrock_block_state_to_horizon(
+        let h = r.bedrock_block_state_to_velors(
             "minecraft:bamboo",
             &[("age_bit".to_string(), StateValue::Int(1))])
             .unwrap();
@@ -8350,9 +8350,9 @@ mod tests {
                     "minecraft:bamboo_sapling[age=1]",
                     "minecraft:bamboo_sapling[leaves=large]",
                     "foo:bamboo[age=1]"] {
-            assert!(HorizonBlockState::parse(bad)
+            assert!(VelorsBlockState::parse(bad)
                 .and_then(|st| r
-                    .horizon_block_state_to_bedrock(&st))
+                    .velors_block_state_to_bedrock(&st))
                 .is_none(), "{bad}");
         }
         // Sapling: `stage` alone crosses to `age_bit`
@@ -8363,7 +8363,7 @@ mod tests {
         assert_eq!(b.states.len(), 1);
         assert_eq!(state_val(&b, "age_bit"),
             Some(StateValue::Int(1)));
-        let h = r.bedrock_block_state_to_horizon(
+        let h = r.bedrock_block_state_to_velors(
             "minecraft:bamboo_sapling",
             &[("age_bit".to_string(), StateValue::Int(1))])
             .unwrap();
@@ -8385,7 +8385,7 @@ mod tests {
             vec![("age".to_string(), StateValue::Int(1))],
             vec![("age_bit".to_string(), StateValue::Int(2))],
         ] {
-            assert!(r.bedrock_block_state_to_horizon(
+            assert!(r.bedrock_block_state_to_velors(
                 "minecraft:bamboo", &plain).is_none(),
                 "{plain:?}");
         }
@@ -8405,7 +8405,7 @@ mod tests {
             Some(StateValue::Str("no_leaves".into())));
         assert_eq!(r.runtime_id_strict("minecraft:bamboo", &[]),
             Some(bare.runtime_id));
-        let h = r.bedrock_block_state_to_horizon(
+        let h = r.bedrock_block_state_to_velors(
             "minecraft:bamboo", &[]).unwrap();
         assert_eq!((h.get("age"), h.get("stage"), h.get("leaves")),
             (Some("0"), Some("0"), Some("none")));
@@ -8579,13 +8579,13 @@ mod tests {
         // forward form) crosses, all 16 side masks
         // round-trip exactly.
         let r = registry();
-        let rev = |key: &str| r.horizon_block_state_to_bedrock(
-            &HorizonBlockState::parse(key).unwrap());
+        let rev = |key: &str| r.velors_block_state_to_bedrock(
+            &VelorsBlockState::parse(key).unwrap());
         let mut indices = Vec::new();
         for bits in 0i64..=15 {
             let plain = vec![("vine_direction_bits".to_string(),
                 StateValue::Int(bits))];
-            let h = r.bedrock_block_state_to_horizon(
+            let h = r.bedrock_block_state_to_velors(
                 "minecraft:vine", &plain)
                 .unwrap_or_else(|| panic!("vine bits={bits}"));
             assert_eq!(h.get("up"), Some("false"), "bits={bits}");
@@ -8596,7 +8596,7 @@ mod tests {
                          else { "false" }),
                     "bits={bits} {side}");
             }
-            let b = r.horizon_block_state_to_bedrock(&h)
+            let b = r.velors_block_state_to_bedrock(&h)
                 .unwrap_or_else(|| panic!("{}", h.to_key()));
             assert_eq!(b.name, "minecraft:vine");
             assert_eq!(b.states, plain, "bits={bits}");
@@ -8610,7 +8610,7 @@ mod tests {
                 if slot.0 == "up" { slot.1 = "true".into(); }
             }
             assert_eq!(
-                r.horizon_block_state_to_bedrock(&up_true),
+                r.velors_block_state_to_bedrock(&up_true),
                 None, "bits={bits} up=true");
         }
         indices.sort_unstable();
@@ -8653,8 +8653,8 @@ mod tests {
         // Both are strict None now; the carrying forms
         // and the other `level` owners still cross.
         let r = registry();
-        let rev = |key: &str| r.horizon_block_state_to_bedrock(
-            &HorizonBlockState::parse(key).unwrap());
+        let rev = |key: &str| r.velors_block_state_to_bedrock(
+            &VelorsBlockState::parse(key).unwrap());
         let state_val = |b: &BedrockBlockState, k: &str| {
             b.states.iter().find(|(x, _)| x == k)
                 .map(|(_, v)| v.clone())
@@ -8678,7 +8678,7 @@ mod tests {
             Some(StateValue::Int(4)));
         assert_eq!(state_val(&b, "cauldron_liquid"),
             Some(StateValue::Str("water".into())));
-        let back = r.bedrock_runtime_to_horizon(b.runtime_id)
+        let back = r.bedrock_runtime_to_velors(b.runtime_id)
             .unwrap();
         assert_eq!(back.name, "minecraft:water_cauldron");
         assert_eq!(back.get("level"), Some("2"));
@@ -8691,7 +8691,7 @@ mod tests {
         assert_eq!(b.name, "minecraft:kelp");
         assert_eq!(state_val(&b, "kelp_age"),
             Some(StateValue::Int(7)));
-        let back = r.bedrock_runtime_to_horizon(b.runtime_id)
+        let back = r.bedrock_runtime_to_velors(b.runtime_id)
             .unwrap();
         assert_eq!(back.name, "minecraft:kelp");
         assert_eq!(back.get("age"), Some("7"));
@@ -8739,7 +8739,7 @@ mod tests {
 
     #[test]
     fn bh_registry_runtime_translation_direct_index() {
-        // Regression (speed): `bedrock_runtime_to_horizon`
+        // Regression (speed): `bedrock_runtime_to_velors`
         // translates the `by_hash` index directly instead of
         // cloning the state into plain overrides and
         // re-scanning `state_index` for the same index, and
@@ -8764,8 +8764,8 @@ mod tests {
                         .zip(def.states[idx].iter().cloned())
                         .collect();
                 assert_eq!(
-                    r.bedrock_runtime_to_horizon(def.hashes[idx]),
-                    r.bedrock_block_state_to_horizon(name, &plain),
+                    r.bedrock_runtime_to_velors(def.hashes[idx]),
+                    r.bedrock_block_state_to_velors(name, &plain),
                     "{name}#{idx}");
                 checked += 1;
             }
@@ -8773,7 +8773,7 @@ mod tests {
         assert!(checked >= 2400, "{checked}");
         let missing = (0..).find(|h| !r.by_hash.contains_key(h))
             .unwrap();
-        assert_eq!(r.bedrock_runtime_to_horizon(missing), None);
+        assert_eq!(r.bedrock_runtime_to_velors(missing), None);
 
         // The static per-side/slot key tables replaced
         // per-call `format!` construction in both
@@ -8817,7 +8817,7 @@ mod tests {
                 def.state_keys.iter().cloned()
                     .zip(def.states[idx].iter().cloned())
                     .collect();
-            let h = r.bedrock_block_state_to_horizon(block, &plain)
+            let h = r.bedrock_block_state_to_velors(block, &plain)
                 .unwrap_or_else(|| panic!("{block}#{idx}"));
             for (side, key) in CARDINALS.iter().zip(keys.iter()) {
                 let want = match value(idx, key) {
@@ -8830,7 +8830,7 @@ mod tests {
                 assert_eq!(h.get(side), Some(want.as_str()),
                     "{block} {side}");
             }
-            let back = r.horizon_block_state_to_bedrock(&h)
+            let back = r.velors_block_state_to_bedrock(&h)
                 .unwrap_or_else(|| panic!("{block} back {}", h.to_key()));
             for key in keys {
                 assert_eq!(
@@ -8845,8 +8845,8 @@ mod tests {
         // formatting every colour: multi-word colours and
         // the wall form still refuse, a coloured wool
         // block still crosses.
-        let rev = |key: &str| r.horizon_block_state_to_bedrock(
-            &HorizonBlockState::parse(key).unwrap());
+        let rev = |key: &str| r.velors_block_state_to_bedrock(
+            &VelorsBlockState::parse(key).unwrap());
         for bad in ["minecraft:red_bed", "minecraft:white_bed",
                     "minecraft:light_blue_banner",
                     "minecraft:red_wall_banner",
@@ -8880,8 +8880,8 @@ mod tests {
             assert_eq!(r.runtime_id_strict(name, &[]),
                 Some(def.default_hash()), "{name}");
             assert_eq!(
-                r.bedrock_block_state_to_horizon(name, &[]),
-                r.bedrock_block_state_to_horizon(
+                r.bedrock_block_state_to_velors(name, &[]),
+                r.bedrock_block_state_to_velors(
                     short_id(name), &[]),
                 "{name}");
             checked += 1;
@@ -8903,14 +8903,14 @@ mod tests {
             assert_eq!(
                 r.runtime_id_strict("minecraft:torch", plain),
                 None);
-            assert!(r.bedrock_block_state_to_horizon(
+            assert!(r.bedrock_block_state_to_velors(
                 "minecraft:torch", plain).is_none());
-            assert!(r.bedrock_block_state_to_horizon(
+            assert!(r.bedrock_block_state_to_velors(
                 "torch", plain).is_none());
         }
         for foreign in ["foo:stone", "minecraft:minecraft:stone",
                         "Minecraft:stone"] {
-            assert!(r.bedrock_block_state_to_horizon(
+            assert!(r.bedrock_block_state_to_velors(
                 foreign, &[]).is_none(), "{foreign}");
         }
         // A valid non-default state still crosses both
@@ -8918,13 +8918,13 @@ mod tests {
         // (the other direct-def caller) still lands on it.
         let east = vec![("torch_facing_direction".to_string(),
                          StateValue::Str("east".into()))];
-        let h = r.bedrock_block_state_to_horizon(
+        let h = r.bedrock_block_state_to_velors(
             "minecraft:torch", &east).unwrap();
         assert_eq!(h.to_key(),
             "minecraft:wall_torch[facing=east]");
-        assert_eq!(h, r.bedrock_block_state_to_horizon(
+        assert_eq!(h, r.bedrock_block_state_to_velors(
             "torch", &east).unwrap());
-        let back = r.horizon_block_state_to_bedrock(&h).unwrap();
+        let back = r.velors_block_state_to_bedrock(&h).unwrap();
         assert_eq!(back.name, "minecraft:torch");
         assert_eq!(Some(back.runtime_id),
             r.runtime_id_strict("minecraft:torch", &east));
@@ -9280,37 +9280,37 @@ mod tests {
 
         let r = registry();
         // Forward: table rename, legacy `item.*`, identity.
-        assert_eq!(r.bedrock_item_to_horizon("minecraft:tallgrass")
+        assert_eq!(r.bedrock_item_to_velors("minecraft:tallgrass")
             .as_deref(), Some("minecraft:short_grass"));
-        assert_eq!(r.bedrock_item_to_horizon("minecraft:item.reeds")
+        assert_eq!(r.bedrock_item_to_velors("minecraft:item.reeds")
             .as_deref(), Some("minecraft:sugar_cane"));
-        assert_eq!(r.bedrock_item_to_horizon("minecraft:stick")
+        assert_eq!(r.bedrock_item_to_velors("minecraft:stick")
             .as_deref(), Some("minecraft:stick"));
-        assert_eq!(r.bedrock_entity_to_horizon(
+        assert_eq!(r.bedrock_entity_to_velors(
             "minecraft:zombie_pigman").as_deref(),
             Some("minecraft:zombified_piglin"));
-        assert_eq!(r.bedrock_entity_to_horizon("minecraft:zombie")
+        assert_eq!(r.bedrock_entity_to_velors("minecraft:zombie")
             .as_deref(), Some("minecraft:zombie"));
         // Reverse: exact-list arm, identity, owner reverse,
         // table reverse, boat arm, and the refusals.
-        assert_eq!(r.horizon_block_to_bedrock("minecraft:snow")
+        assert_eq!(r.velors_block_to_bedrock("minecraft:snow")
             .as_deref(), Some("minecraft:snow_layer"));
-        assert_eq!(r.horizon_block_to_bedrock("minecraft:stone")
+        assert_eq!(r.velors_block_to_bedrock("minecraft:stone")
             .as_deref(), Some("minecraft:stone"));
-        assert_eq!(r.horizon_block_to_bedrock("minecraft:bricks")
+        assert_eq!(r.velors_block_to_bedrock("minecraft:bricks")
             .as_deref(), Some("minecraft:brick_block"));
-        assert_eq!(r.horizon_item_to_bedrock("minecraft:snow")
+        assert_eq!(r.velors_item_to_bedrock("minecraft:snow")
             .as_deref(), Some("minecraft:snow_layer"));
-        assert_eq!(r.horizon_item_to_bedrock("minecraft:stick")
+        assert_eq!(r.velors_item_to_bedrock("minecraft:stick")
             .as_deref(), Some("minecraft:stick"));
-        assert_eq!(r.horizon_entity_to_bedrock("minecraft:evoker")
+        assert_eq!(r.velors_entity_to_bedrock("minecraft:evoker")
             .as_deref(), Some("minecraft:evocation_illager"));
-        assert_eq!(r.horizon_entity_to_bedrock("minecraft:oak_boat")
+        assert_eq!(r.velors_entity_to_bedrock("minecraft:oak_boat")
             .as_deref(), Some("minecraft:boat"));
-        assert_eq!(r.horizon_block_to_bedrock(
+        assert_eq!(r.velors_block_to_bedrock(
             "minecraft:does_not_exist"), None);
-        assert_eq!(r.horizon_item_to_bedrock("foo:stick"), None);
-        assert_eq!(r.horizon_entity_to_bedrock("minecraft:npc"),
+        assert_eq!(r.velors_item_to_bedrock("foo:stick"), None);
+        assert_eq!(r.velors_entity_to_bedrock("minecraft:npc"),
             None);
     }
 }

@@ -1,10 +1,10 @@
-//! Villager POI / profession / trade / gossip / raid — Bedrock Horizon lane 5.
+//! Villager POI / profession / trade / gossip / raid — velors lane 5.
 //!
-//! Adapted (not verbatim) from Horizon (LGPL-3.0-or-later, see NOTICE.md):
-//! `horizon-world/src/poi.rs` (PoiType table, tickets, validRange, block map),
-//! `horizon-client/src/gossip.rs` (GossipType weights/max/decay, container),
-//! `horizon-client/src/merchant.rs` + `merchant/offer.rs` (LEVEL_XP, demand,
-//! restock timing, special prices), `horizon-client/src/raid.rs` (wave
+//! Adapted (not verbatim) from Velors (LGPL-3.0-or-later, see NOTICE.md):
+//! `velors-world/src/poi.rs` (PoiType table, tickets, validRange, block map),
+//! `velors-client/src/gossip.rs` (GossipType weights/max/decay, container),
+//! `velors-client/src/merchant.rs` + `merchant/offer.rs` (LEVEL_XP, demand,
+//! restock timing, special prices), `velors-client/src/raid.rs` (wave
 //! tables, omen, boss-bar health, timeouts). Java-shaped logic harmonized to
 //! Bedrock 1.21.50: item/block ids are `minecraft:*` strings, prices clamp
 //! 1..=64, reputation discount is positive-only (Bedrock), hero discount
@@ -12,25 +12,25 @@
 //! can wire it with one `pub mod villager;` — this lane touches no other src.
 //!
 //! BH lane 4 + villager lane: POI classification and merchant price
-//! arithmetic call Horizon through `crate::horizon_adapter`
-//! (`horizon_poi_for_block`, `modified_cost_count` — vendored
-//! `horizon-world`/`horizon-core`, live today); `PoiManager::is_village`
-//! and `find_first_poi_fallback` call vendored `horizon-gameplay`
+//! arithmetic call Velors through `crate::velors_adapter`
+//! (`velors_poi_for_block`, `modified_cost_count` — vendored
+//! `velors-world`/`velors-core`, live today); `PoiManager::is_village`
+//! and `find_first_poi_fallback` call vendored `velors-gameplay`
 //! (`village_siege::is_village`, `wandering_trader::find_first_poi`)
 //! directly in every build; gossip storage/tables delegate to the
-//! verbatim-copied `horizon_client_lib::gossip`; profession identity /
+//! verbatim-copied `velors_client_lib::gossip`; profession identity /
 //! requested items read the live `ResolvedProfessions::vanilla()` table
-//! `horizon-gameplay` itself uses. The bottom section is the
-//! `horizon_gameplay` adapter boundary for villagers/trade/POI
+//! `velors-gameplay` itself uses. The bottom section is the
+//! `velors_gameplay` adapter boundary for villagers/trade/POI
 //! (`villagers::*`, `wandering_trader::*`, `village_siege::*` direct
 //! call sites, cfg-gated like `entities.rs`; see that section's header
 //! for honest status). Level/xp/trade-unlock arithmetic is NOT
-//! local either: `horizon_gameplay::villager_level` is its one
+//! local either: `velors_gameplay::villager_level` is its one
 //! canonical owner, re-exported at the trade section below.
 //! Still adapted/Bedrock-boundary, NOT direct
-//! Horizon: profession workstation/variant/sound tables,
+//! Velors: profession workstation/variant/sound tables,
 //! trade demand/restock clock (no merchant module in
-//! `horizon-gameplay`), raid wave tables (Bedrock: no bonus wave /
+//! `velors-gameplay`), raid wave tables (Bedrock: no bonus wave /
 //! enchant odds, BH123), POI ticket registry, birth free-bed scan,
 //! and the fallback spawner/siege state mirrors. Wave 2: the
 //! direct adapter's spawner/siege state is a carryable
@@ -44,7 +44,7 @@
 //! LIVE vs ADOPTION-READY (grep 2026-12-16, corrected — the
 //! previous "zero production callers" label was stale):
 //! * Trader clock LIVE: server.rs holds ONE
-//!   `DirectVillagerState` (default `bedrock_horizon_gameplay`
+//!   `DirectVillagerState` (default `velors_gameplay`
 //!   build), `load_spawner_pair` once, `tick_attempt(roll)` per
 //!   overworld tick, `resolve_attempt` on placement,
 //!   `spawner_save_pair`/`spawner_saved` persisted; the fallback
@@ -63,7 +63,7 @@
 //!   (`VillageSiegeConfig::opt_in` fed by
 //!   `Config::village_siege_enabled`, default false, live
 //!   on /reload; while off no siege roll is consumed and a
-//!   running siege is cleared). This is Java/Horizon
+//!   running siege is cleared). This is Java/Velors
 //!   behaviour: Bedrock vanilla has no zombie siege at
 //!   all, so never claim it as vanilla or count it toward
 //!   vanilla %.
@@ -96,7 +96,7 @@
 //!   not claim BH122-124 from this file alone. None of this is
 //!   phone-verified.
 //! * Hero gifts (BH124) + trader drink (BH126), modelled
-//!   pure from Horizon brain/trader (`GiveGiftToHero`:
+//!   pure from Velors brain/trader (`GiveGiftToHero`:
 //!   baby/unemployed/profession loot tables, 600 initial
 //!   cooldown counting hero-visible ticks only, 100-tick
 //!   attempt, throw after >20 ticks within block-dist²<25,
@@ -155,7 +155,7 @@
 //!     the registry can still disagree. Owed: widen the
 //!     entities candidate dy range (or feed candidates from
 //!     the registry), then make one side authoritative.
-//! * Food/meet (gaps3): fallback now carries Horizon
+//! * Food/meet (gaps3): fallback now carries Velors
 //!   `Ext::food_level`/`last_gossip_time`, the registry
 //!   food table (bread 4, carrot/potato/beetroot 1, apple
 //!   0), `eat_and_digest`, excess/wants thresholds (24/12),
@@ -164,7 +164,7 @@
 //!   as drops at the giver's feet — toss motion is entity
 //!   work); birth digests the partner only on success.
 //!   Adoption-ready like the rest of the fallback: live
-//!   villagers run entities.rs/Horizon state, not this
+//!   villagers run entities.rs/Velors state, not this
 //!   actor, until the integrator wires it.
 //!   - SKINS: profession VARIANT table triplicated
 //!     (entities `PROFESSIONS`, packets
@@ -181,7 +181,7 @@
 use std::collections::BTreeMap;
 
 // Local array spelling, gated crate-private: single owner is
-// `horizon_core::position::BlockPos`; deletion is integrator rewiring.
+// `velors_core::position::BlockPos`; deletion is integrator rewiring.
 pub(crate) type BlockPos = [i32; 3];
 pub type Uuid = [i32; 4];
 
@@ -218,7 +218,7 @@ fn throw_velocity(from: [f64; 3], to: [f64; 3], speed: f64)
 
 // ============================== POI ==============================
 
-/// Vanilla point-of-interest identity (Horizon `PoiType`, registration order).
+/// Vanilla point-of-interest identity (Velors `PoiType`, registration order).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum PoiType {
     Armorer, Butcher, Cartographer, Cleric, Farmer, Fisherman, Fletcher,
@@ -235,10 +235,10 @@ impl PoiType {
         Self::BeeNest, Self::NetherPortal, Self::Lodestone, Self::TestInstance,
         Self::LightningRod,
     ];
-    /// The vendored Horizon POI type this Bedrock type maps to
-    /// (registration order is identical; see `horizon_world::poi`).
-    pub fn horizon(self) -> horizon_world::poi::PoiType {
-        use horizon_world::poi::PoiType as H;
+    /// The vendored Velors POI type this Bedrock type maps to
+    /// (registration order is identical; see `velors_world::poi`).
+    pub fn velors(self) -> velors_world::poi::PoiType {
+        use velors_world::poi::PoiType as H;
         match self {
             Self::Armorer => H::Armorer,
             Self::Butcher => H::Butcher,
@@ -263,16 +263,16 @@ impl PoiType {
             Self::LightningRod => H::LightningRod,
         }
     }
-    /// Bedrock type for a Horizon POI type (inverse of [`Self::horizon`]).
-    pub fn from_horizon(poi: horizon_world::poi::PoiType) -> Self {
-        // Direct match, not a scan of `ALL` calling `horizon()`
+    /// Bedrock type for a Velors POI type (inverse of [`Self::velors`]).
+    pub fn from_velors(poi: velors_world::poi::PoiType) -> Self {
+        // Direct match, not a scan of `ALL` calling `velors()`
         // per entry: `poi_for_block` runs this for every
         // candidate cell of a POI scan, so the old form paid up
         // to 21 match evaluations per block. Exhaustiveness is
         // the same guarantee the old `expect` asserted — a new
-        // Horizon variant now fails to compile here instead of
+        // Velors variant now fails to compile here instead of
         // panicking at runtime.
-        use horizon_world::poi::PoiType as H;
+        use velors_world::poi::PoiType as H;
         match poi {
             H::Armorer => Self::Armorer,
             H::Butcher => Self::Butcher,
@@ -298,23 +298,23 @@ impl PoiType {
         }
     }
     pub fn from_id(id: &str) -> Option<Self> {
-        horizon_world::poi::PoiType::from_id(id).map(Self::from_horizon)
+        velors_world::poi::PoiType::from_id(id).map(Self::from_velors)
     }
     pub fn id(self) -> &'static str {
-        self.horizon().id()
+        self.velors().id()
     }
-    pub fn is_job(self) -> bool { self.horizon().is_job() }
-    pub fn job_index(self) -> Option<usize> { self.horizon().job_index() }
+    pub fn is_job(self) -> bool { self.velors().is_job() }
+    pub fn job_index(self) -> Option<usize> { self.velors().job_index() }
     /// `PoiType.maxTickets`: bell gathers 32, non-village POIs unclaimable.
-    pub fn max_tickets(self) -> usize { self.horizon().max_tickets() }
+    pub fn max_tickets(self) -> usize { self.velors().max_tickets() }
     /// `PoiType.validRange`.
-    pub fn valid_range(self) -> i32 { self.horizon().valid_range() }
+    pub fn valid_range(self) -> i32 { self.velors().valid_range() }
     pub fn profession(self) -> Option<Profession> {
         // Direct match, not a scan of `Profession::ALL`
         // calling `p.poi()` per entry: `job_claim` runs
         // this for every job-site candidate of an
         // acquire/scan pass, and each `poi()` re-ran
-        // Horizon's block classification
+        // Velors's block classification
         // (`poi_for_block` on the workstation id), so one
         // candidate paid up to 13 classifications just to
         // learn its own profession. The 13 job POIs share
@@ -322,7 +322,7 @@ impl PoiType {
         // none. Drift guard: the regression test below
         // round-trips every job POI through
         // `Profession::poi()` (still classification-based),
-        // so a Horizon workstation reclassification fails
+        // so a Velors workstation reclassification fails
         // there instead of silently diverging here.
         match self {
             Self::Armorer => Some(Profession::Armorer),
@@ -347,18 +347,18 @@ impl PoiType {
 }
 
 /// POI type of a block id (`bed_head` = caller checked bed head part, as
-/// Horizon checks `part=head`; Bedrock beds are one block + direction).
-/// Classification is Horizon's `poi::vanilla_poi` direct call on a
+/// Velors checks `part=head`; Bedrock beds are one block + direction).
+/// Classification is Velors's `poi::vanilla_poi` direct call on a
 /// synthesized block state; Bedrock aliases are resolved first
 /// (`portal` -> nether portal, generic `bed` -> a Java bed id, since
 /// Bedrock carries bed colour in aux/meta, not in the block name).
 pub fn poi_for_block(block: &str, bed_head: bool) -> Option<PoiType> {
-    // BH lane 4: direct Horizon POI classification via the adapter
-    // (`horizon_world::poi::vanilla_poi` on a synthesized block state,
+    // BH lane 4: direct Velors POI classification via the adapter
+    // (`velors_world::poi::vanilla_poi` on a synthesized block state,
     // Bedrock `portal`/`bed` aliases resolved there) instead of a
     // second copy of that alias logic in this file.
-    crate::horizon_adapter::horizon_poi_for_block(block, bed_head)
-        .map(PoiType::from_horizon)
+    crate::velors_adapter::velors_poi_for_block(block, bed_head)
+        .map(PoiType::from_velors)
 }
 
 /// One registered POI with its ticket holders (villager entity ids).
@@ -605,7 +605,7 @@ impl PoiManager {
     {
         // Range-prune on x instead of scanning the whole
         // registry: `find_first_poi_fallback` calls this once
-        // per chunk Horizon probes (radius 48 = dozens of
+        // per chunk Velors probes (radius 48 = dozens of
         // chunks), so a full scan made one trader POI search
         // O(chunks * every POI in the world). The BTree key
         // starts with x, so the chunk's x-slab is one range;
@@ -686,13 +686,13 @@ impl PoiManager {
         }
     }
     /// Materialise-boundary conversion (POI spec section 2.2):
-    /// `structures::PoiKind::horizon()` in, canonical runtime
+    /// `structures::PoiKind::velors()` in, canonical runtime
     /// type registered; evicted holders as [`Self::register`].
-    pub fn register_horizon(&mut self, pos: BlockPos,
-                            kind: horizon_world::poi::PoiType)
+    pub fn register_velors(&mut self, pos: BlockPos,
+                            kind: velors_world::poi::PoiType)
         -> PoiEviction
     {
-        self.register(pos, PoiType::from_horizon(kind))
+        self.register(pos, PoiType::from_velors(kind))
     }
     /// Single block-mutation funnel (POI spec section 4.1):
     /// reclassify the live cell; a non-POI block removes the
@@ -974,7 +974,7 @@ impl PoiManager {
         seen.len()
     }
     /// Sections near `center` holding a meeting point or a
-    /// claimed bed — the village centres Horizon's
+    /// claimed bed — the village centres Velors's
     /// `is_village` tests against. Only the neighbouring
     /// sections can pass its Chebyshev-<=1 section rule
     /// (see [`Self::is_village`]), so only those are
@@ -987,10 +987,10 @@ impl PoiManager {
     /// (centre at one edge of its section, record at the
     /// far edge of the next), so the x-slab prune is
     /// exact and the section filter decides the rest;
-    /// passing Horizon the subset cannot change its
+    /// passing Velors the subset cannot change its
     /// verdict.
     fn village_centers_near(&self, center: BlockPos)
-        -> std::collections::HashSet<horizon_core::position::SectionPos>
+        -> std::collections::HashSet<velors_core::position::SectionPos>
     {
         let section = center.map(|c| c.div_euclid(16));
         self.records_within_x(center, 31)
@@ -1004,7 +1004,7 @@ impl PoiManager {
                     (i64::from(r.pos[i].div_euclid(16))
                         - i64::from(section[i])).abs() <= 1
                 }))
-            .map(|r| horizon_core::position::BlockPos::new(r.pos[0], r.pos[1], r.pos[2]).section())
+            .map(|r| velors_core::position::BlockPos::new(r.pos[0], r.pos[1], r.pos[2]).section())
             .collect()
     }
     /// Village for raid/golem purposes: `ServerLevel.isVillage` —
@@ -1012,12 +1012,12 @@ impl PoiManager {
     /// of a section holding a meeting point or a claimed bed.
     /// This is NOT a 64/96-block radius (that is the raid bounds).
     pub fn is_village(&self, center: BlockPos) -> bool {
-        // Live vendored Horizon (`ServerLevel.isVillage`, section
+        // Live vendored Velors (`ServerLevel.isVillage`, section
         // rule), same call the direct adapter makes — fallback and
         // direct cannot disagree.
-        horizon_gameplay::village_siege::is_village(
+        velors_gameplay::village_siege::is_village(
             &self.village_centers_near(center),
-            horizon_core::position::BlockPos::new(center[0], center[1], center[2]))
+            velors_core::position::BlockPos::new(center[0], center[1], center[2]))
     }
     /// Iron-golem summon gate: >=3 villagers who slept / panicked recently
     /// is caller state; here: at least 3 claimed beds + a meeting point.
@@ -1059,13 +1059,13 @@ impl PoiManager {
 //
 // Vanilla `VillagerMakeLove` may only give birth when an *extra* bed
 // POI is free for the child (the parents' own claimed beds do not
-// count); Horizon expresses that as `villager_birth(.., child:
+// count); Velors expresses that as `villager_birth(.., child:
 // Some((bed, variant)))` and spawns nothing for `child: None` (the
 // partner still eats). LIVE (wave 5 refresh): entities'
 // `villager_birth_bed` runs this scan on the Bedrock breeding
 // path (claimed + reserved beds excluded, 48-radius name-only
 // bed scan, `BirthBedScan::default()`); no free extra bed =
-// no birth and no food/cooldown spent. Horizon's
+// no birth and no food/cooldown spent. Velors's
 // `villager_birth` through the adapter still does not run.
 // The scan is pure logic over caller-supplied positions — no
 // world, entity, or RNG access — so entities hooks it
@@ -1085,7 +1085,7 @@ impl PoiManager {
 //      uses `BirthBedScan::poi_heads()` / `claim_free_birth_bed`.
 //   3. `let Some(bed) = pick_free_birth_bed(&candidates, &claimed,
 //      parent_block_pos, BirthBedScan::default()) else { skip birth
-//      this pass }` — do NOT call `adapter.birth(.., None)`: Horizon
+//      this pass }` — do NOT call `adapter.birth(.., None)`: Velors
 //      eats the partner's food and spawns nothing. No free bed also
 //      means no food/cooldown spend on the Bedrock path.
 //   4. On `Some(bed)`: push `bed` into `claimed` immediately (two
@@ -1096,7 +1096,7 @@ impl PoiManager {
 //      sees the bed as free again and double-books it. (Live
 //      entities path reserves via `reserved_birth_bed` and the
 //      baby claims it in `villager_poi_scan`; the adapter
-//      `birth` form above remains the Horizon-side variant.)
+//      `birth` form above remains the Velors-side variant.)
 
 /// How [`free_birth_beds`] treats its candidate list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1104,7 +1104,7 @@ pub struct BirthBedScan {
     /// Search radius from the parent, inclusive (vanilla AcquirePoi
     /// / make-love bed search: 48). Negative finds nothing.
     pub radius: i32,
-    /// Drop candidates horizontally adjacent to a claimed bed.
+    /// Drop candidates velorstally adjacent to a claimed bed.
     /// For name-only Bedrock scans (`minecraft:bed`, head/foot in
     /// aux data) this stops the foot half of a claimed bed being
     /// picked as the baby's "free" bed. It also drops a genuinely
@@ -1129,7 +1129,7 @@ impl BirthBedScan {
     }
 }
 
-fn horizontally_adjacent(a: BlockPos, b: BlockPos) -> bool {
+fn velorstally_adjacent(a: BlockPos, b: BlockPos) -> bool {
     a[1] == b[1]
         && (i64::from(a[0]) - i64::from(b[0])).abs()
             + (i64::from(a[2]) - i64::from(b[2])).abs() == 1
@@ -1138,7 +1138,7 @@ fn horizontally_adjacent(a: BlockPos, b: BlockPos) -> bool {
 /// Every bed a newborn could claim, nearest first: candidates
 /// within `scan.radius` of `from` (inclusive, squared distance, so
 /// a bed exactly 48 away counts and a diagonal at 48/48 does not),
-/// minus claimed beds (and, per `scan`, their horizontal
+/// minus claimed beds (and, per `scan`, their velorstal
 /// neighbours), deduplicated. Ties break by position, so the order
 /// is deterministic regardless of candidate scan order.
 fn birth_bed_candidates<'a>(candidates: &'a [BlockPos],
@@ -1158,7 +1158,7 @@ fn birth_bed_candidates<'a>(candidates: &'a [BlockPos],
         .filter(move |(d, _)| scan.radius >= 0 && *d <= r2)
         .filter(move |(_, p)| !claimed.contains(p))
         .filter(move |(_, p)| !scan.exclude_claimed_neighbours
-            || !claimed.iter().any(|c| horizontally_adjacent(*p, *c)))
+            || !claimed.iter().any(|c| velorstally_adjacent(*p, *c)))
 }
 
 pub fn free_birth_beds(candidates: &[BlockPos], claimed: &[BlockPos],
@@ -1239,7 +1239,7 @@ impl PoiManager {
 // candidates/claimed sets like the birth-bed scan above.
 // Fixes vs the live inline scan: radius is vanilla
 // AcquirePoi 48 with true 3D scoring (not a 16-ring scored
-// dx/dz only), a bed candidate horizontally adjacent to a
+// dx/dz only), a bed candidate velorstally adjacent to a
 // claimed bed is the other half of that bed, never a second
 // claim (name-only `minecraft:bed` cannot tell head from
 // foot), bells stop at the 32-ticket Meeting cap, and a
@@ -1334,7 +1334,7 @@ impl PoiScanPlan {
 /// true 3D squared distance within [`POI_SEARCH_RADIUS`]
 /// inclusive, position tie-break, so the plan is
 /// deterministic regardless of candidate scan order.
-/// Classification is Horizon's (`poi_for_block`): foreign or
+/// Classification is Velors's (`poi_for_block`): foreign or
 /// non-POI blocks claim nothing, and only Bedrock's
 /// `minecraft:bed` counts as a bed (Java `*_bed` ids never
 /// occur in a Bedrock world).
@@ -1389,7 +1389,7 @@ pub fn plan_poi_scan(
                 && best_bed.is_none_or(|b| (d, pos) < b)
                 && !claimed_beds.contains(&pos)
                 && !claimed_beds.iter()
-                    .any(|c| horizontally_adjacent(pos, *c))
+                    .any(|c| velorstally_adjacent(pos, *c))
             {
                 best_bed = Some((d, pos));
             }
@@ -1397,7 +1397,7 @@ pub fn plan_poi_scan(
         }
         // A non-bed candidate can only fill the bell or
         // workstation slot; with both settled, classifying
-        // it through Horizon is pure waste.
+        // it through Velors is pure waste.
         if needs.has_bell && !seeking_job { continue; }
         let Some(kind) = poi_for_block(name, false) else {
             continue;
@@ -1462,44 +1462,44 @@ impl Profession {
             Self::Toolsmith => "toolsmith", Self::Weaponsmith => "weaponsmith",
         }
     }
-    /// Index in Horizon's live profession table
+    /// Index in Velors's live profession table
     /// (`ResolvedProfessions::vanilla()`, the table
-    /// `horizon-gameplay` villagers read; registration order is
+    /// `velors-gameplay` villagers read; registration order is
     /// identical to `ALL`).
-    pub fn horizon_index(self) -> usize {
+    pub fn velors_index(self) -> usize {
         Self::ALL.into_iter().position(|p| p == self)
             .expect("every Profession is in ALL")
     }
-    /// This profession as Horizon mob state carries it.
-    pub fn horizon_state(self)
-        -> horizon_client_lib::mobs::villager::ProfessionState
+    /// This profession as Velors mob state carries it.
+    pub fn velors_state(self)
+        -> velors_client_lib::mobs::villager::ProfessionState
     {
-        horizon_client_lib::mobs::villager::ProfessionState::from_index(
-            self.horizon_index() as u8)
+        velors_client_lib::mobs::villager::ProfessionState::from_index(
+            self.velors_index() as u8)
     }
-    /// Bedrock profession for Horizon mob state, if vanilla.
-    pub fn from_horizon_state(
-        state: &horizon_client_lib::mobs::villager::ProfessionState,
+    /// Bedrock profession for Velors mob state, if vanilla.
+    pub fn from_velors_state(
+        state: &velors_client_lib::mobs::villager::ProfessionState,
     ) -> Option<Self> {
         state.index().and_then(|i| Self::ALL.get(usize::from(i)).copied())
     }
     pub fn from_id(id: &str) -> Option<Self> {
-        // Resolved by Horizon's live table, not a second id list.
+        // Resolved by Velors's live table, not a second id list.
         // Only the `minecraft:` namespace (or a bare id) is
         // vanilla: stripping every namespace (`rsplit(':')`)
         // silently turned a foreign `other:farmer` into the
         // vanilla farmer, skin variant and trade table included.
         let short = id.strip_prefix("minecraft:").unwrap_or(id);
         // A second namespace (`minecraft:minecraft:farmer`)
-        // is not vanilla either: Horizon's `find` strips
+        // is not vanilla either: Velors's `find` strips
         // `minecraft:` again, so without this guard the
         // double-prefixed id resolved to the vanilla farmer.
         if short.contains(':') { return None; }
         // Bedrock names the jobless profession `unemployed`
         // (packets' skin table maps it to variant 0, same as
-        // Java/Horizon `none`); it is not an unknown profession.
+        // Java/Velors `none`); it is not an unknown profession.
         if short == "unemployed" { return Some(Self::None); }
-        horizon_professions().find(short)
+        velors_professions().find(short)
             .and_then(|i| Self::ALL.get(usize::from(i)).copied())
     }
     /// Bedrock metadata variant (matches entities.rs ProfessionDef table).
@@ -1585,22 +1585,22 @@ impl Profession {
             _ => "mob.villager.work_weaponsmith",
         })
     }
-    /// Requested items (Horizon `requestedItems`): the live
+    /// Requested items (Velors `requestedItems`): the live
     /// profession table decides who requests anything (farmer
-    /// only in vanilla); the item list is Horizon's own.
+    /// only in vanilla); the item list is Velors's own.
     pub fn requested_items(self) -> &'static [&'static str] {
-        let requests = horizon_professions()
-            .entry(self.horizon_index())
+        let requests = velors_professions()
+            .entry(self.velors_index())
             .is_some_and(|p| !p.requested.is_empty());
         if requests {
-            horizon_client_lib::mobs::villager::farmer_items()
+            velors_client_lib::mobs::villager::farmer_items()
         } else { &[] }
     }
-    /// Horizon `GiveGiftToHero.getLootTableToThrow` table id
+    /// Velors `GiveGiftToHero.getLootTableToThrow` table id
     /// (BH124 profession gifts): a baby always throws the
     /// baby table, unemployed AND nitwit adults throw the
     /// unemployed table, every employed profession its own.
-    /// This is Horizon's loot-table id — the caller rolls /
+    /// This is Velors's loot-table id — the caller rolls /
     /// maps it to Bedrock loot, this file invents no items.
     pub fn hero_gift_loot_table(self, baby: bool) -> &'static str {
         if baby {
@@ -1650,29 +1650,29 @@ impl Profession {
     }
 }
 
-/// Horizon's vanilla profession table, built once (the same
-/// `ResolvedProfessions` `horizon-gameplay` reads via stations).
-fn horizon_professions()
-    -> &'static horizon_client_lib::mobs::villager::ResolvedProfessions
+/// Velors's vanilla profession table, built once (the same
+/// `ResolvedProfessions` `velors-gameplay` reads via stations).
+fn velors_professions()
+    -> &'static velors_client_lib::mobs::villager::ResolvedProfessions
 {
     static TABLE: std::sync::OnceLock<
-        horizon_client_lib::mobs::villager::ResolvedProfessions> =
+        velors_client_lib::mobs::villager::ResolvedProfessions> =
         std::sync::OnceLock::new();
     TABLE.get_or_init(
-        horizon_client_lib::mobs::villager::ResolvedProfessions::vanilla)
+        velors_client_lib::mobs::villager::ResolvedProfessions::vanilla)
 }
 
 /// Level/xp thresholds (`VillagerData.NEXT_LEVEL_XP_THRESHOLDS`,
-/// Horizon merchant.rs), trade-unlock gating, trade-xp gain
+/// Velors merchant.rs), trade-unlock gating, trade-xp gain
 /// and the player orb xp (`player_trade_xp`) have one
 /// canonical owner,
-/// `horizon_gameplay::villager_level`; re-exported here so
+/// `velors_gameplay::villager_level`; re-exported here so
 /// existing `villager::` paths keep resolving to that owner
 /// (the local duplicate table/functions were deleted, W28;
 /// R38 folds the remaining fully-qualified `trade_unlocked` /
 /// `apply_trade_xp` call sites below onto this same re-export,
 /// so no second spelling of the owner survives in this file).
-pub use horizon_gameplay::villager_level::{
+pub use velors_gameplay::villager_level::{
     apply_trade_xp, can_level_up, level_for_xp, max_xp, min_xp,
     player_trade_xp, trade_unlocked, villager_willing_to_breed,
     TradeXpGain, LEVEL_XP,
@@ -1720,14 +1720,14 @@ impl HeroDiscount {
     }
     /// The clamped 1-based level (0 = no hero effect).
     pub fn level(self) -> i32 { self.level }
-    /// Horizon amplifier form for `update_special_prices`:
+    /// Velors amplifier form for `update_special_prices`:
     /// `None` when absent, else level-1 (`0..=4`).
     pub fn amplifier(self) -> Option<i32> {
         (self.level > 0).then_some(self.level - 1)
     }
 }
 
-/// One merchant offer (Horizon `MerchantOffer`, Bedrock ids/counts).
+/// One merchant offer (Velors `MerchantOffer`, Bedrock ids/counts).
 #[derive(Clone, Debug, PartialEq)]
 pub struct TradeOffer {
     pub level: i32,
@@ -1758,12 +1758,12 @@ impl TradeOffer {
     /// `getModifiedCostCount`: base + max(0,floor(base*demand*mult))
     /// + special, clamped 1..=max_stack (64 Bedrock trade stacks).
     pub fn modified_cost(&self) -> i32 {
-        // Horizon direct call via the adapter
-        // (`horizon_core::trading::modified_cost_count`): demand
+        // Velors direct call via the adapter
+        // (`velors_core::trading::modified_cost_count`): demand
         // adjustment floored at 0, total clamped 1..=64 (Bedrock
         // trade stack limit).
         // Inputs are pub fields (persisted offers): clamp them
-        // into the ranges Horizon's i32 arithmetic cannot wrap
+        // into the ranges Velors's i32 arithmetic cannot wrap
         // in. A Bedrock buy stack is at most 64 and vanilla
         // demand stays far below the clamp, so no legitimate
         // price changes; a corrupt demand/base must saturate
@@ -1774,7 +1774,7 @@ impl TradeOffer {
         // pub field, and `update_special_prices` can drive it
         // to `i32::MIN` from a corrupt reputation (the f32
         // discount saturates to `i32::MAX`, then the hero
-        // reduction saturates the subtraction) — Horizon's
+        // reduction saturates the subtraction) — Velors's
         // `base + demand_term + special` then underflows
         // (debug panic / release wrap past the 1 floor).
         // With base <= 64 and the demand term <= 64M (64 *
@@ -1782,9 +1782,9 @@ impl TradeOffer {
         // partial sum inside i32 while no vanilla diff
         // (reputation + hero, magnitude in the hundreds)
         // ever reaches the clamp.
-        let multiplier = horizon_core::trading::sane_price_multiplier(
+        let multiplier = velors_core::trading::sane_price_multiplier(
             self.price_multiplier);
-        crate::horizon_adapter::modified_cost_count(
+        crate::velors_adapter::modified_cost_count(
             self.buy_count.clamp(0, 64),
             self.demand.clamp(-1_000_000, 1_000_000),
             multiplier,
@@ -1813,10 +1813,10 @@ impl TradeOffer {
     }
     /// `MerchantOffer.updateDemand` on restock.
     pub fn update_demand(&mut self) {
-        // Horizon arithmetic single owner; clamps keep its Java
+        // Velors arithmetic single owner; clamps keep its Java
         // wrapping inside i32 for corrupt persisted fields
         // (vanilla demand/uses stay far below the bound).
-        self.demand = horizon_core::trading::updated_demand(
+        self.demand = velors_core::trading::updated_demand(
             self.demand.clamp(-1_000_000, 1_000_000),
             self.uses.clamp(-1_000_000, 1_000_000),
             self.max_uses.clamp(-1_000_000, 1_000_000));
@@ -1851,23 +1851,23 @@ impl TradeOffer {
     }
 }
 
-/// `Villager.updateSpecialPrices` (Horizon merchant.rs), Bedrock-clamped:
+/// `Villager.updateSpecialPrices` (Velors merchant.rs), Bedrock-clamped:
 /// negative reputation does not surcharge on Bedrock.
 pub fn update_special_prices(offers: &mut [TradeOffer], reputation: i32,
                              hero_amplifier: Option<i32>) {
-    // Horizon arithmetic single owner
-    // (`horizon_core::trading::special_price_diff`); Bedrock
+    // Velors arithmetic single owner
+    // (`velors_core::trading::special_price_diff`); Bedrock
     // boundary clamps stay here: negative reputation does not
     // surcharge, hero amplifier 0..=4, buy stack 0..=64, and
     // the same multiplier sanitation as `modified_cost` so a
     // corrupt sensitivity cannot invert the discount. With
-    // those bounds Horizon's wrapping subtraction cannot wrap.
+    // those bounds Velors's wrapping subtraction cannot wrap.
     let hero_amplifier = hero_amplifier.map(|a| a.clamp(0, 4));
     for offer in offers {
         offer.special_price_diff =
-            horizon_core::trading::special_price_diff(
+            velors_core::trading::special_price_diff(
                 offer.buy_count.clamp(0, 64) as u32,
-                horizon_core::trading::sane_price_multiplier(
+                velors_core::trading::sane_price_multiplier(
                     offer.price_multiplier),
                 reputation.clamp(0, 1_000_000),
                 hero_amplifier);
@@ -1902,7 +1902,7 @@ pub fn bedrock_trade_price(buy_count: i32, demand: i32,
     offer.price_with(reputation, hero)
 }
 
-/// Trading state + restock clock (Horizon `Trader`): restock at most
+/// Trading state + restock clock (Velors `Trader`): restock at most
 /// twice a day, second >=2400 ticks after first, new-day catch-up demand.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TraderState {
@@ -1971,7 +1971,7 @@ impl TraderState {
             && self.offers.iter().any(|o| o.uses > 0)
     }
     /// Bedrock restock gate (BH121): restock also requires a
-    /// linked bed (Horizon/Java has no bed rule — Bedrock boundary
+    /// linked bed (Velors/Java has no bed rule — Bedrock boundary
     /// rule, applied before the clock so a bedless day does not
     /// consume the new-day demand catch-up). Workstation presence
     /// stays the caller's gate, as with `should_restock`.
@@ -2130,19 +2130,19 @@ pub struct PricedTradeExecution {
 
 // ============================== Gossip ==============================
 //
-// Storage, tables, decay and transfer are LIVE vendored Horizon:
-// `horizon_client_lib::gossip` is copied verbatim from Horizon
-// `horizon-client/src/gossip.rs` (its header says so) and is the
-// same container `horizon-gameplay` villagers carry. The types
+// Storage, tables, decay and transfer are LIVE vendored Velors:
+// `velors_client_lib::gossip` is copied verbatim from Velors
+// `velors-client/src/gossip.rs` (its header says so) and is the
+// same container `velors-gameplay` villagers carry. The types
 // below are only the Bedrock boundary (stable names/ids for
 // callers); every rule delegates.
 
 pub const REPUTATION_CHANGE_PER_EVENT: i32 =
-    horizon_client_lib::gossip::REPUTATION_CHANGE_PER_EVENT;
+    velors_client_lib::gossip::REPUTATION_CHANGE_PER_EVENT;
 pub const REPUTATION_CHANGE_PER_TRADE: i32 =
-    horizon_client_lib::gossip::REPUTATION_CHANGE_PER_TRADE;
+    velors_client_lib::gossip::REPUTATION_CHANGE_PER_TRADE;
 
-/// `GossipType` (Horizon gossip.rs), Bedrock boundary enum.
+/// `GossipType` (Velors gossip.rs), Bedrock boundary enum.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum GossipType {
     MajorNegative, MinorNegative, MinorPositive, MajorPositive, Trading,
@@ -2152,9 +2152,9 @@ impl GossipType {
         Self::MajorNegative, Self::MinorNegative, Self::MinorPositive,
         Self::MajorPositive, Self::Trading,
     ];
-    /// The vendored Horizon gossip type (same registration order).
-    pub fn horizon(self) -> horizon_client_lib::gossip::GossipType {
-        use horizon_client_lib::gossip::GossipType as H;
+    /// The vendored Velors gossip type (same registration order).
+    pub fn velors(self) -> velors_client_lib::gossip::GossipType {
+        use velors_client_lib::gossip::GossipType as H;
         match self {
             Self::MajorNegative => H::MajorNegative,
             Self::MinorNegative => H::MinorNegative,
@@ -2163,22 +2163,22 @@ impl GossipType {
             Self::Trading => H::Trading,
         }
     }
-    pub fn from_horizon(kind: horizon_client_lib::gossip::GossipType)
+    pub fn from_velors(kind: velors_client_lib::gossip::GossipType)
         -> Self
     {
-        Self::ALL.into_iter().find(|k| k.horizon() == kind)
-            .expect("every Horizon GossipType has a Bedrock counterpart")
+        Self::ALL.into_iter().find(|k| k.velors() == kind)
+            .expect("every Velors GossipType has a Bedrock counterpart")
     }
-    pub fn id(self) -> &'static str { self.horizon().id() }
+    pub fn id(self) -> &'static str { self.velors().id() }
     pub fn from_id(id: &str) -> Option<Self> {
-        horizon_client_lib::gossip::GossipType::from_id(id)
-            .map(Self::from_horizon)
+        velors_client_lib::gossip::GossipType::from_id(id)
+            .map(Self::from_velors)
     }
-    pub fn weight(self) -> i32 { self.horizon().weight() }
-    pub fn max(self) -> i32 { self.horizon().max() }
-    pub fn decay_per_day(self) -> i32 { self.horizon().decay_per_day() }
+    pub fn weight(self) -> i32 { self.velors().weight() }
+    pub fn max(self) -> i32 { self.velors().max() }
+    pub fn decay_per_day(self) -> i32 { self.velors().decay_per_day() }
     pub fn decay_per_transfer(self) -> i32 {
-        self.horizon().decay_per_transfer()
+        self.velors().decay_per_transfer()
     }
 }
 
@@ -2206,44 +2206,44 @@ impl ReputationEvent {
 }
 
 /// `GossipContainer`: per-player values, decay, transfer, reputation
-/// — Horizon's container itself, behind the Bedrock boundary types.
+/// — Velors's container itself, behind the Bedrock boundary types.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Gossips {
-    inner: horizon_client_lib::gossip::Gossips,
+    inner: velors_client_lib::gossip::Gossips,
 }
 impl Gossips {
     pub fn is_empty(&self) -> bool { self.inner.is_empty() }
     pub fn len(&self) -> usize { self.inner.len() }
     pub fn clear(&mut self) { self.inner.clear(); }
     pub fn get(&self, target: Uuid, kind: GossipType) -> i32 {
-        self.inner.get(target, kind.horizon())
+        self.inner.get(target, kind.velors())
     }
     pub fn reputation(&self, target: Uuid) -> i32 {
         self.inner.reputation(target)
     }
     pub fn entries(&self) -> Vec<(Uuid, GossipType, i32)> {
         self.inner.entries()
-            .map(|(t, k, v)| (t, GossipType::from_horizon(k), v))
+            .map(|(t, k, v)| (t, GossipType::from_velors(k), v))
             .collect()
     }
     pub fn add(&mut self, target: Uuid, kind: GossipType, amount: i32) {
-        self.inner.add(target, kind.horizon(), amount);
+        self.inner.add(target, kind.velors(), amount);
     }
     pub fn add_event(&mut self, target: Uuid, event: ReputationEvent) {
         let (kind, amount) = event.gossip();
         self.add(target, kind, amount);
     }
     pub fn remove(&mut self, target: Uuid, kind: GossipType) {
-        self.inner.remove(target, kind.horizon());
+        self.inner.remove(target, kind.velors());
     }
-    /// Daily decay (once per day), Horizon rules.
+    /// Daily decay (once per day), Velors rules.
     pub fn decay(&mut self) { self.inner.decay(); }
-    /// Hear gossip from another villager: Horizon's weighted-random
+    /// Hear gossip from another villager: Velors's weighted-random
     /// selection + transfer decay. This boundary carries no mob RNG
     /// (the direct path's `villager_meet` uses the mob's), so the
     /// draw is seeded deterministically from the source entries —
     /// same source, same picks; selection/decay rules are
-    /// Horizon's either way. Returns entries actually taken in
+    /// Velors's either way. Returns entries actually taken in
     /// (a picked entry decayed below the discard threshold is not
     /// a transfer), matching this API's long-standing contract.
     pub fn transfer_from(&mut self, source: &Gossips, max_count: usize) -> usize {
@@ -2265,7 +2265,7 @@ impl Gossips {
                 .wrapping_add(i64::from(value))
                 .wrapping_add(kind as i64);
         }
-        let mut random = horizon_core::random::LegacyRandom::new(seed);
+        let mut random = velors_core::random::LegacyRandom::new(seed);
         self.inner.transfer_from(&source.inner, &mut random, max_count);
         self.entries().into_iter()
             .filter(|(t, k, v)| {
@@ -2397,24 +2397,24 @@ pub fn trader_despawn_ticks(roll: f64) -> i64 {
             as f64 * roll) as i64
 }
 
-/// Wandering-trader drink use time (BH126): Horizon's
+/// Wandering-trader drink use time (BH126): Velors's
 /// `Consumables.DEFAULT_DRINK` is 1.6 s = 32 ticks for both
 /// the invisibility potion and the milk bucket; the effect
 /// lands on the tick the use completes, not at start.
 pub const TRADER_DRINK_TICKS: i32 = 32;
-/// Invisibility the night potion grants (Horizon trader
+/// Invisibility the night potion grants (Velors trader
 /// `add_effect(invisibility, 3600, 0)`: 3 minutes, amplifier
 /// 0, replacing any invisibility already present).
 pub const TRADER_INVISIBILITY_TICKS: i32 = 3600;
 
-/// Which drink a wandering trader is using (Horizon
+/// Which drink a wandering trader is using (Velors
 /// `DrinkItem` goals, priority 0, both registered).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TraderDrink {
     /// Dark outside and not invisible: drink invisibility.
     InvisibilityPotion,
     /// Bright outside and invisible: drink milk, clearing
-    /// ALL effects (Horizon `retain_effects(|_| false)`),
+    /// ALL effects (Velors `retain_effects(|_| false)`),
     /// not just the invisibility.
     Milk,
 }
@@ -2428,14 +2428,14 @@ impl TraderDrink {
         }
     }
     /// Potion contents id for the held stack (`None` for
-    /// milk): the item model tints by them in Horizon.
+    /// milk): the item model tints by them in Velors.
     pub fn potion_contents(self) -> Option<&'static str> {
         match self {
             Self::InvisibilityPotion => Some("minecraft:invisibility"),
             Self::Milk => None,
         }
     }
-    /// Horizon consume (gulp) sound id; the Bedrock caller
+    /// Velors consume (gulp) sound id; the Bedrock caller
     /// maps it, this file invents no Bedrock sound name.
     pub fn consume_sound(self) -> &'static str {
         match self {
@@ -2444,7 +2444,7 @@ impl TraderDrink {
             Self::Milk => "entity.wandering_trader.drink_milk",
         }
     }
-    /// Horizon finish sound id, played when the use stops
+    /// Velors finish sound id, played when the use stops
     /// (completed OR interrupted — `UseItemGoal.stop`).
     pub fn finish_sound(self) -> &'static str {
         match self {
@@ -2485,7 +2485,7 @@ pub enum TraderDrinkAction {
 }
 
 /// Wandering-trader night/morning drink state (BH126),
-/// pure: Horizon `DrinkItem.can_use` + `update_using_item`
+/// pure: Velors `DrinkItem.can_use` + `update_using_item`
 /// as plain data. Adoption-ready — ZERO production callers
 /// today (entities/server never make the trader drink), so
 /// do not claim BH126 invisibility live from this file.
@@ -2493,15 +2493,15 @@ pub enum TraderDrinkAction {
 ///   * `fixed_time`: dimension has fixed time (Nether/End)
 ///     — neither drink ever starts there.
 ///   * `daylight`: bright outside (`isBrightOutside`); dark
-///     is its negation, exactly Horizon's `!daylight` test.
+///     is its negation, exactly Velors's `!daylight` test.
 ///   * `invisible`: the shared invisibility FLAG
 ///     (`isInvisible`, flipped from effects at sync), not
-///     merely "has the effect" — Horizon gates on the flag.
+///     merely "has the effect" — Velors gates on the flag.
 /// A started drink runs to completion regardless of the
 /// light changing (`can_continue` is only `using_item > 0`);
 /// if the held item is removed mid-drink the caller calls
 /// [`Self::cancel`] and plays the finish sound with no
-/// effect, as Horizon's goal stop does.
+/// effect, as Velors's goal stop does.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TraderDrinkState {
     active: Option<(TraderDrink, i32)>,
@@ -2548,7 +2548,7 @@ impl TraderDrinkState {
     /// Held item removed / trader interrupted mid-drink:
     /// stops the use with NO effect and returns the drink
     /// so the caller empties the hand and plays its finish
-    /// sound (Horizon goal stop). `None` = was not drinking.
+    /// sound (Velors goal stop). `None` = was not drinking.
     #[must_use = "play the interrupted drink's finish sound"]
     pub fn cancel(&mut self) -> Option<TraderDrink> {
         self.active.take().map(|(drink, _)| drink)
@@ -2901,7 +2901,7 @@ impl TraderDrinkRegistry {
 //    if a subset is ticked, call `remove(runtime_id)`
 //    there. Trader llamas never drink — never row them.
 //
-// Named limits, do not assume: sound ids are Horizon's
+// Named limits, do not assume: sound ids are Velors's
 // Java ids (the Bedrock caller maps them; no Bedrock
 // sound name is invented here), bright-outside and the
 // invisibility-flag sync are the caller's reads, and
@@ -3029,11 +3029,11 @@ impl RaidStatus {
 /// plus the two boundary helpers below.
 pub use crate::entities::RaiderType;
 
-/// Java/Horizon entity id for a raider (inverse rename of
+/// Java/Velors entity id for a raider (inverse rename of
 /// `RaiderType::entity`): only the evoker differs. For
-/// Horizon-side tables/logs only — never send to a Bedrock
+/// Velors-side tables/logs only — never send to a Bedrock
 /// client or the Bedrock mob table.
-pub fn raider_horizon_entity(kind: RaiderType) -> &'static str {
+pub fn raider_velors_entity(kind: RaiderType) -> &'static str {
     match kind {
         RaiderType::Evoker => "minecraft:evoker",
         other => other.entity(),
@@ -3047,14 +3047,14 @@ pub fn raider_from_entity_id(id: &str) -> Option<RaiderType> {
     let bare = id.strip_prefix("minecraft:").unwrap_or(id);
     RaiderType::ALL.into_iter().find(|kind| {
         kind.entity().strip_prefix("minecraft:") == Some(bare)
-            || raider_horizon_entity(*kind)
+            || raider_velors_entity(*kind)
                 .strip_prefix("minecraft:") == Some(bare)
     })
 }
 
 /// `spawnsPerWaveBeforeBonus`, index = wave (0 unused).
 /// entities.rs keeps its copy private (`RaiderType::spawns`);
-/// this is the same Horizon raid.rs table for the fallback
+/// this is the same Velors raid.rs table for the fallback
 /// [`Raid`] below — if entities ever makes `spawns` pub,
 /// delete this and call it.
 fn raider_spawns_per_wave(kind: RaiderType) -> [i32; 8] {
@@ -3080,7 +3080,7 @@ pub struct RaidSpawn {
 }
 
 /// Deterministic xorshift for wave-count rolls (caller seeds per raid;
-/// Horizon uses LegacyRandom — counts distribution, not sequence, kept).
+/// Velors uses LegacyRandom — counts distribution, not sequence, kept).
 #[derive(Clone, Debug)]
 pub struct RaidRng(pub u64);
 impl RaidRng {
@@ -3142,7 +3142,7 @@ impl Raid {
     }
     pub fn stop(&mut self) { self.status = RaidStatus::Stopped; }
     /// Bedrock (BH123): omen level never adds a bonus wave —
-    /// waves are difficulty-only (3/5/7). Java/Horizon's bonus
+    /// waves are difficulty-only (3/5/7). Java/Velors's bonus
     /// wave is deliberately NOT taken across this boundary.
     pub fn has_bonus_wave(&self) -> bool { false }
     pub fn is_final_wave(&self) -> bool {
@@ -3250,7 +3250,7 @@ impl Raid {
         let normal = difficulty == 2;
         let extra = match kind {
             RaiderType::Vindicator | RaiderType::Pillager => {
-                // Easy is an early return in vanilla/Horizon
+                // Easy is an early return in vanilla/Velors
                 // (`base + nextInt(2)`, one roll — entities'
                 // `wave_count` too): routing it through the
                 // `extra` roll below rolled twice and skewed
@@ -3440,7 +3440,7 @@ pub struct RaidLossPlan {
     pub trigger_box_only: bool,
 }
 
-/// `GiveGiftToHero` initial cooldown (Horizon brain
+/// `GiveGiftToHero` initial cooldown (Velors brain
 /// `gift()`: `until_next: 600`): a fresh villager waits
 /// this many hero-visible ticks before its first gift.
 pub const HERO_GIFT_INITIAL_COOLDOWN: i32 = 600;
@@ -3451,7 +3451,7 @@ pub const HERO_GIFT_DURATION_TICKS: i64 = 100;
 /// `now - started > 20` and the hero is close (below).
 pub const HERO_GIFT_THROW_AFTER_TICKS: i64 = 20;
 /// Close enough to throw: BLOCK-position squared distance
-/// strictly below 25 (Horizon floors both positions first;
+/// strictly below 25 (Velors floors both positions first;
 /// exactly 5 blocks away on one axis is NOT close).
 pub const HERO_GIFT_CLOSE_DIST_SQR: i64 = 25;
 /// Cooldown after any stop (given, timed out, or hero
@@ -3483,7 +3483,7 @@ pub enum HeroGiftAction {
 }
 
 /// Per-villager `GiveGiftToHero` state (BH124), pure:
-/// Horizon brain behaviour as plain data. Adoption-ready —
+/// Velors brain behaviour as plain data. Adoption-ready —
 /// ZERO production callers today, so hero gifts are not
 /// live from this file alone. Caller contract, once per
 /// tick per villager (including babies / unemployed /
@@ -3530,7 +3530,7 @@ impl HeroGiftState {
                 cooldown_roll: i32) -> HeroGiftAction
     {
         let Some(started) = self.started else {
-            // can_start: no hero, no countdown (Horizon
+            // can_start: no hero, no countdown (Velors
             // returns before decrementing).
             if !hero_visible { return HeroGiftAction::Idle; }
             if self.until_next > 0 {
@@ -3595,7 +3595,7 @@ impl HeroGiftState {
 
 /// One weighted entry of a hero-gift loot table (the table
 /// behind [`Profession::hero_gift_loot_table`], harmonised
-/// from the Horizon/Java `gameplay/hero_of_the_village/*`
+/// from the Velors/Java `gameplay/hero_of_the_village/*`
 /// tables: one roll, uniform weight 1 unless noted).
 /// `potion` is set only for fletcher tipped arrows, whose
 /// count is uniform `0..=1` — a rolled 0 throws nothing
@@ -3713,7 +3713,7 @@ static HERO_GIFT_WEAPONSMITH: &[HeroGiftLootEntry] =
             gift_entry("minecraft:iron_axe")];
 
 /// Weighted entries for a profession's hero gift (baby
-/// always the baby table). Item ids are the Horizon table
+/// always the baby table). Item ids are the Velors table
 /// ids; Bedrock id verification (e.g. cartographer
 /// `minecraft:map`) is owed before claiming vanilla loot.
 pub fn hero_gift_loot_entries(profession: Profession,
@@ -3761,7 +3761,7 @@ pub fn roll_hero_gift(profession: Profession, baby: bool,
     let entries = hero_gift_loot_entries(profession, baby);
     let total: u32 = entries.iter().map(|e| e.weight).sum();
     // Same loot_roll % total; choice via live48::weighted
-    // (vendored Horizon WeightedList), fall-through None.
+    // (vendored Velors WeightedList), fall-through None.
     let at = crate::live48::weighted::pick_index_with_u32(
         entries.len(), |i| entries[i].weight,
         loot_roll % total.max(1))?;
@@ -3808,7 +3808,7 @@ pub struct HeroGiftVillager<'a> {
 /// Live player row for hero selection. Pass EVERY player
 /// the villager can currently see (`visible` = the sensor /
 /// line-of-sight verdict, range folded in by the caller),
-/// not only heroes: Horizon reads the NEAREST visible
+/// not only heroes: Velors reads the NEAREST visible
 /// player and gifts only if THAT player has Hero of the
 /// Village — a nearer visible non-hero blocks the gift
 /// even with a hero behind them. `hero_level` is
@@ -3833,7 +3833,7 @@ pub struct HeroGiftRolls {
     pub count: u32,
 }
 
-/// Throw speed toward the hero (Horizon `throw_item`:
+/// Throw speed toward the hero (Velors `throw_item`:
 /// normalised villager->hero direction x 0.3, spawned at
 /// eye height - 0.3).
 pub const HERO_GIFT_THROW_SPEED: f64 = 0.3;
@@ -4154,7 +4154,7 @@ impl HeroGiftRegistry {
 // 4. On mob removal/death the next tick_all prunes; if a
 //    subset is ticked, call `remove(runtime_id)` there.
 //
-// Named limits, do not assume: loot ids are the Horizon/
+// Named limits, do not assume: loot ids are the Velors/
 // Java tables (Bedrock `minecraft:map`, wool ids, tipped-
 // arrow potion aux all need BDS verification); the visible
 // sensor range/LOS rule is the caller's and decides who
@@ -4559,9 +4559,9 @@ mod tests {
 mod tests_bh_lane_b {
     use super::*;
     #[test]
-    fn horizon_poi_and_trade_price() {
+    fn velors_poi_and_trade_price() {
         for poi in PoiType::ALL {
-            assert_eq!(PoiType::from_horizon(poi.horizon()), poi);
+            assert_eq!(PoiType::from_velors(poi.velors()), poi);
             assert_eq!(PoiType::from_id(poi.id()), Some(poi));
         }
         assert_eq!(poi_for_block("minecraft:portal", false),
@@ -4580,26 +4580,26 @@ mod tests_bh_lane_b {
     }
 
     #[test]
-    fn horizon_live_gossip_profession_poi_raid_bedrock() {
-        // Profession identity/requested items from Horizon's table.
+    fn velors_live_gossip_profession_poi_raid_bedrock() {
+        // Profession identity/requested items from Velors's table.
         for prof in Profession::ALL {
             assert_eq!(Profession::from_id(prof.id()), Some(prof));
             assert_eq!(Profession::from_id(
                 &format!("minecraft:{}", prof.id())), Some(prof));
-            assert_eq!(Profession::from_horizon_state(
-                &prof.horizon_state()), Some(prof));
+            assert_eq!(Profession::from_velors_state(
+                &prof.velors_state()), Some(prof));
         }
         assert_eq!(Profession::from_id("minecraft:dragon"), None);
         assert_eq!(Profession::Farmer.requested_items(),
-            horizon_client_lib::mobs::villager::farmer_items());
+            velors_client_lib::mobs::villager::farmer_items());
         assert!(Profession::Librarian.requested_items().is_empty());
-        // Gossip container is Horizon's: same values both sides.
+        // Gossip container is Velors's: same values both sides.
         let mut g = Gossips::default();
         g.add_event([9, 9, 9, 9], ReputationEvent::ZombieVillagerCured);
         assert_eq!(g.reputation([9, 9, 9, 9]), 100);
         assert_eq!(GossipType::from_id("major_positive"),
             Some(GossipType::MajorPositive));
-        // POI village/find-first go through horizon-gameplay.
+        // POI village/find-first go through velors-gameplay.
         let mut m = PoiManager::new();
         let _ = m.register_block([0, 64, 0], "minecraft:bell", false);
         assert!(m.is_village([31, 64, 0]));
@@ -4619,22 +4619,22 @@ mod tests_bh_lane_b {
 }
 
 // ---------------------------------------------------------------------------
-// BH lane 4 + ENTITIES-LIVE: horizon-gameplay adapter boundary
+// BH lane 4 + ENTITIES-LIVE: velors-gameplay adapter boundary
 // for villagers / trade / POI.
 //
 // HONEST STATUS — read before claiming anything is "wired":
-// * `build.rs` sets `--cfg bedrock_horizon_gameplay` by default
-//   (opt-out BH_NO_HORIZON_GAMEPLAY=1), so `DirectVillagerGameplay`
+// * `build.rs` sets `--cfg velors_gameplay` by default
+//   (opt-out BH_NO_VELORS_GAMEPLAY=1), so `DirectVillagerGameplay`
 //   compiles in. It is instantiated live in exactly one place:
 //   entities.rs' 200-tick villager social pass
-//   (`horizon_villager_social_tick`), over `BedrockHorizonLevel`,
+//   (`velors_villager_social_tick`), over `VelorsLevel`,
 //   calling ONLY `reputation_tick`, `meet` in both directions
-//   per pair (Horizon meet is one-way: a hears b), farmer
-//   `work_at_composter` (bread+compost inside Horizon), and
+//   per pair (Velors meet is one-way: a hears b), farmer
+//   `work_at_composter` (bread+compost inside Velors), and
 //   `golem_check(id, 5)`. The server tick does not call this
 //   trait anywhere else. Two villager systems are ALSO live but
 //   bypass this adapter entirely: entities.rs'
-//   `horizon_mob_loot_tick` calls `villagers::villager_pickups`
+//   `velors_mob_loot_tick` calls `villagers::villager_pickups`
 //   and `villager_reputation_tick` directly on its own level —
 //   so adapter `pickups`/`reputation_tick` counts (always 0
 //   direct) are not the live pickup/reputation path's counts.
@@ -4642,7 +4642,7 @@ mod tests_bh_lane_b {
 //   free-bed gate IS live, but on the Bedrock path:
 //   entities' `villager_birth_bed` calls this file's
 //   `pick_free_birth_bed` over a name-only bed scan, so no
-//   free extra bed = no birth; Horizon's `villager_birth`
+//   free extra bed = no birth; Velors's `villager_birth`
 //   itself still does not run through the adapter),
 //   wandering-trader spawner (the trader clock is LIVE:
 //   server.rs holds one `DirectVillagerState`, loads/ticks/
@@ -4655,44 +4655,44 @@ mod tests_bh_lane_b {
 //   spawner hook at `TraderSpawnerState`. Siege:
 //   decision AND zombie spawning are wired server-side
 //   (`tick_village_siege` on the held state, 20 zombies —
-//   see file header; Java/Horizon only, Bedrock vanilla
+//   see file header; Java/Velors only, Bedrock vanilla
 //   has no zombie siege, EXBY option A: off by default
 //   behind the `village-siege` opt-in)), bonemeal
 //   (no crop position in the
 //   pass), and by signature `villager_throw`/
-//   `wandering_trader::nearest_bell` (horizon-client `&Mob` /
+//   `wandering_trader::nearest_bell` (velors-client `&Mob` /
 //   `ItemStack` / `&World` types the Bedrock side does not carry;
 //   `villager_murdered` is wired in entities.rs over a
 //   witness-filtered shadow level, bypassing this adapter);
 //   direct `nearest_bell` here is gameplay's pure `find_first_poi`
 //   over this file's POI records, itself uncalled live).
 // * Live in every build: POI classification and merchant price
-//   arithmetic above call vendored Horizon through
-//   `crate::horizon_adapter`. There is no merchant/trade module
-//   in `horizon-gameplay`; offers/prices live in
-//   `horizon-core::trading`, so the direct trade hook is
+//   arithmetic above call vendored Velors through
+//   `crate::velors_adapter`. There is no merchant/trade module
+//   in `velors-gameplay`; offers/prices live in
+//   `velors-core::trading`, so the direct trade hook is
 //   `villager_trade_pending` + reputation, not an offer table.
 // * The fallback (`BedrockVillagerAdapter` over `VillagerWorld`)
-//   is adapted logic from the sections above — NOT a Horizon
+//   is adapted logic from the sections above — NOT a Velors
 //   copy — and runs only in opt-out builds / tests; entities.rs
 //   has its own Bedrock social fallback for that mode.
 // ---------------------------------------------------------------------------
 
 /// True in a default build (`build.rs` emits the cfg;
-/// BH_NO_HORIZON_GAMEPLAY=1 makes it false). Scope is the header
+/// BH_NO_VELORS_GAMEPLAY=1 makes it false). Scope is the header
 /// above: social-pass systems + trader clock live, siege
 /// decision + zombie spawning wired server-side on the held
-/// state but off by default (Java/Horizon only, not Bedrock
+/// state but off by default (Java/Velors only, not Bedrock
 /// vanilla — EXBY option A opt-in, see header).
 #[allow(unexpected_cfgs)]
-pub const VILLAGER_GAMEPLAY_WIRED: bool = cfg!(bedrock_horizon_gameplay);
+pub const VILLAGER_GAMEPLAY_WIRED: bool = cfg!(velors_gameplay);
 
-/// Villager inventory slots (Horizon `Ext::can_add`/`add_item`:
+/// Villager inventory slots (Velors `Ext::can_add`/`add_item`:
 /// `inventory.len() < 8`, existing non-full stacks still fill).
 pub const VILLAGER_INVENTORY_SLOTS: usize = 8;
 
 /// One villager as plain Bedrock data (the fallback's entity; the
-/// direct path runs on Horizon's own mob state instead).
+/// direct path runs on Velors's own mob state instead).
 #[derive(Clone, Debug, PartialEq)]
 pub struct VillagerActor {
     pub id: u64,
@@ -4704,16 +4704,16 @@ pub struct VillagerActor {
     pub job_site: Option<BlockPos>,
     pub sleeping: bool,
     /// Attacker UUIDs queued since the last reputation tick
-    /// (`villagers::villager_reputation_tick` drains Horizon's queue).
+    /// (`villagers::villager_reputation_tick` drains Velors's queue).
     pub pending_hurt_by: Vec<Uuid>,
     pub last_traded_player: Option<Uuid>,
     pub inventory: Vec<(&'static str, i32)>,
-    /// Horizon `Ext::food_level`: digested food points (see
+    /// Velors `Ext::food_level`: digested food points (see
     /// [`VillagerActor::eat_and_digest`]); may go negative.
     pub food_level: i32,
-    /// Horizon `Ext::last_gossip_time`: gossip transfers are
+    /// Velors `Ext::last_gossip_time`: gossip transfers are
     /// gated to once per 1200 ticks (see `can_gossip`). A
-    /// fresh actor starts at -1200 (Horizon's ext defaults to
+    /// fresh actor starts at -1200 (Velors's ext defaults to
     /// 0, but its clock is already past 1200 when villagers
     /// meet; the fallback clock starts at 0, so -1200 keeps a
     /// fresh pair able to gossip at t=0 exactly once).
@@ -4735,7 +4735,7 @@ impl VillagerActor {
                 total.saturating_add((*c).max(0))
             })
     }
-    /// Horizon `Ext::can_add` harmonized (64-stack Bedrock
+    /// Velors `Ext::can_add` harmonized (64-stack Bedrock
     /// boundary): a free slot, or a same-item stack with room.
     /// A full 8-slot inventory takes nothing new, however
     /// wanted the item is.
@@ -4750,7 +4750,7 @@ impl VillagerActor {
             || self.inventory.iter()
                 .any(|(i, c)| *i == item && *c < 64)
     }
-    /// Horizon `Ext::add_item` harmonized: fill same-item
+    /// Velors `Ext::add_item` harmonized: fill same-item
     /// stacks first, then new slots up to
     /// [`VILLAGER_INVENTORY_SLOTS`]; returns the leftover that
     /// did not fit (the caller keeps it in the world — a
@@ -4803,19 +4803,19 @@ impl VillagerActor {
         self.inventory.retain(|(_, c)| *c > 0);
         removed
     }
-    /// `Villager.wantsToPickUp` (Horizon item-sense/pickup):
+    /// `Villager.wantsToPickUp` (Velors item-sense/pickup):
     /// profession-requested items plus villager food
     /// (`food_points > 0`), and only when the 8-slot
     /// inventory can take it. Wheat/bone meal reach a farmer
     /// through requested items, not the food table; apple
-    /// and emerald are NOT picked up (Horizon's registry
+    /// and emerald are NOT picked up (Velors's registry
     /// gives apple no `villager_food` component).
     pub fn wants_to_pick_up(&self, item: &str) -> bool {
         self.can_add(item)
             && (self.profession.requested_items().contains(&item)
                 || food_points(item) > 0)
     }
-    /// Horizon `Ext::food_in_inventory`: total villager-food
+    /// Velors `Ext::food_in_inventory`: total villager-food
     /// points held (corrupt non-positive slots count empty,
     /// saturating so a restored stack cannot overflow).
     pub fn food_in_inventory(&self) -> i32 {
@@ -4824,11 +4824,11 @@ impl VillagerActor {
                 food_points(item).saturating_mul((*count).max(0)))
         })
     }
-    /// Horizon `Ext::has_excess_food` (>= 24 points: shares).
+    /// Velors `Ext::has_excess_food` (>= 24 points: shares).
     pub fn has_excess_food(&self) -> bool {
         self.food_in_inventory() >= 24
     }
-    /// Horizon `Ext::wants_more_food` (< 12 points).
+    /// Velors `Ext::wants_more_food` (< 12 points).
     pub fn wants_more_food(&self) -> bool {
         self.food_in_inventory() < 12
     }
@@ -4852,12 +4852,12 @@ impl VillagerActor {
     pub fn willing_to_breed(&self) -> bool {
         villager_willing_to_breed(self.food_points_pool())
     }
-    /// Horizon `Ext::eat_and_digest`, verbatim order: eat
+    /// Velors `Ext::eat_and_digest`, verbatim order: eat
     /// food in slot order (bulk per stack, same result as
-    /// Horizon's one-at-a-time inner loop) until
+    /// Velors's one-at-a-time inner loop) until
     /// `food_level` reaches 12, then digest 12 points
     /// (the level may go negative — a hungry partner still
-    /// digests, exactly as Horizon/vanilla).
+    /// digests, exactly as Velors/vanilla).
     pub fn eat_and_digest(&mut self) {
         if self.food_level < 12 {
             let mut i = 0;
@@ -4868,7 +4868,7 @@ impl VillagerActor {
                     continue;
                 }
                 if self.inventory[i].1 <= 0 {
-                    // Horizon removes a food slot whose count
+                    // Velors removes a food slot whose count
                     // reached 0 (its inner eat loop exits on
                     // an already-empty stack, then removes
                     // it); a corrupt non-positive slot is
@@ -4878,7 +4878,7 @@ impl VillagerActor {
                     continue;
                 }
                 // Eat this stack in bulk, exactly as
-                // Horizon's inner `while count > 0 &&
+                // Velors's inner `while count > 0 &&
                 // hungry` would one item at a time: same
                 // slot until full or empty, only then
                 // advance (advancing after one item ate at
@@ -4910,7 +4910,7 @@ impl VillagerActor {
         }
         self.food_level = self.food_level.saturating_sub(12);
     }
-    /// Horizon `Ext::take_half_stack` (64-stack boundary):
+    /// Velors `Ext::take_half_stack` (64-stack boundary):
     /// first matching stack over 24 gives up half when over
     /// 32, else everything above 24. `None` = nothing to
     /// share; the taken stack is the caller's to throw.
@@ -4933,17 +4933,17 @@ impl VillagerActor {
         }
         Some((item, taken))
     }
-    /// Horizon `Ext::can_gossip`: at most one gossip
+    /// Velors `Ext::can_gossip`: at most one gossip
     /// transfer per 1200 ticks (a clock behind the stamp,
-    /// e.g. after a reload, also passes — Horizon's rule).
+    /// e.g. after a reload, also passes — Velors's rule).
     pub fn can_gossip(&self, now: i64) -> bool {
         now < self.last_gossip_time
             || now >= self.last_gossip_time.saturating_add(1200)
     }
 }
 
-/// Villager-food nutrition: Horizon
-/// `horizon_items::items::Items::villager_food_points` over
+/// Villager-food nutrition: Velors
+/// `velors_items::items::Items::villager_food_points` over
 /// the live Route B catalog (bread 4, carrot/potato/beetroot
 /// 1, everything else 0 — apple included). The local table
 /// that restated those values is deleted; this is the single
@@ -4971,19 +4971,19 @@ pub struct ThrownItem {
 }
 
 
-/// One tick's spawner decision — Horizon
+/// One tick's spawner decision — Velors
 /// `wandering_trader::SpawnAttempt` (single owner there).
 pub type TraderSpawnAttempt =
-    horizon_gameplay::wandering_trader::SpawnAttempt;
-/// Placement outcome — Horizon
+    velors_gameplay::wandering_trader::SpawnAttempt;
+/// Placement outcome — Velors
 /// `wandering_trader::SpawnResult`.
 pub type TraderSpawnResult =
-    horizon_gameplay::wandering_trader::SpawnResult;
+    velors_gameplay::wandering_trader::SpawnResult;
 
 /// Wandering-trader spawner clock holder: a thin wrapper
-/// over Horizon `wandering_trader::Spawner` in EVERY build
+/// over Velors `wandering_trader::Spawner` in EVERY build
 /// (the former local duplicate clock logic is deleted; the
-/// opt-out build runs this same Horizon clock, only
+/// opt-out build runs this same Velors clock, only
 /// `DirectVillagerState`'s siege half differs there).
 /// Server hook: hold ONE instance per session, `load` the
 /// persisted `(spawn_delay, spawn_chance)` pair once, call
@@ -4996,12 +4996,12 @@ pub type TraderSpawnResult =
 /// `saved()`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TraderSpawnerState {
-    inner: horizon_gameplay::wandering_trader::Spawner,
+    inner: velors_gameplay::wandering_trader::Spawner,
 }
 impl TraderSpawnerState {
     pub fn is_loaded(&self) -> bool { self.inner.is_loaded() }
     /// Load persisted pair (`None` = fresh); corrupt values
-    /// clamp into the vanilla ranges in Horizon `load`.
+    /// clamp into the vanilla ranges in Velors `load`.
     pub fn load(&mut self, saved: Option<(i32, i32)>) {
         self.inner.load_pair(saved);
     }
@@ -5023,73 +5023,73 @@ impl TraderSpawnerState {
     }
 }
 
-/// Placement constants: Horizon `wandering_trader` values
+/// Placement constants: Velors `wandering_trader` values
 /// (single owner there; names kept for this file's tests).
 pub const TRADER_SPAWN_GATE_BOUND: i32 =
-    horizon_gameplay::wandering_trader::GATE_BOUND;
+    velors_gameplay::wandering_trader::GATE_BOUND;
 pub const TRADER_SPAWN_REFERENCE_RADIUS: i32 =
-    horizon_gameplay::wandering_trader::REFERENCE_RADIUS;
+    velors_gameplay::wandering_trader::REFERENCE_RADIUS;
 pub const TRADER_SPAWN_SPOT_RADIUS: i32 =
-    horizon_gameplay::wandering_trader::SPOT_RADIUS;
+    velors_gameplay::wandering_trader::SPOT_RADIUS;
 pub const TRADER_SPAWN_ATTEMPTS: i32 =
-    horizon_gameplay::wandering_trader::ATTEMPTS;
+    velors_gameplay::wandering_trader::ATTEMPTS;
 pub const TRADER_LLAMA_COUNT: usize =
-    horizon_gameplay::wandering_trader::LLAMA_COUNT;
+    velors_gameplay::wandering_trader::LLAMA_COUNT;
 pub const TRADER_LLAMA_RADIUS: i32 =
-    horizon_gameplay::wandering_trader::LLAMA_RADIUS;
+    velors_gameplay::wandering_trader::LLAMA_RADIUS;
 
-/// Placement decision/verdict types: Horizon
+/// Placement decision/verdict types: Velors
 /// `wandering_trader` (single owner there).
 pub type TraderSpawnDecision =
-    horizon_gameplay::wandering_trader::SpawnDecision;
+    velors_gameplay::wandering_trader::SpawnDecision;
 pub type TraderPlacement =
-    horizon_gameplay::wandering_trader::Placement;
+    velors_gameplay::wandering_trader::Placement;
 
-/// Delegate to Horizon `wandering_trader::spawn_decision`
+/// Delegate to Velors `wandering_trader::spawn_decision`
 /// (production caller `entities::wandering_trader_spawn`
-/// calls Horizon directly; this name serves this file's
+/// calls Velors directly; this name serves this file's
 /// tests). Duplicate decision logic deleted.
 pub fn trader_spawn_decision(
     alive_players: &[BlockPos], pick_roll: i32, gate_roll: i32,
     nearest_bell: impl FnOnce(BlockPos) -> Option<BlockPos>)
     -> TraderSpawnDecision
 {
-    horizon_gameplay::wandering_trader::spawn_decision(
+    velors_gameplay::wandering_trader::spawn_decision(
         alive_players, pick_roll, gate_roll, nearest_bell)
 }
-/// Delegate to Horizon `wandering_trader::spawn_candidate`.
+/// Delegate to Velors `wandering_trader::spawn_candidate`.
 pub fn trader_spawn_candidate(reference: BlockPos, radius: i32,
                               roll_x: i32, roll_z: i32)
     -> (i32, i32)
 {
-    horizon_gameplay::wandering_trader::spawn_candidate(
+    velors_gameplay::wandering_trader::spawn_candidate(
         reference, radius, roll_x, roll_z)
 }
-/// Delegate to Horizon `wandering_trader::has_space_cells`.
+/// Delegate to Velors `wandering_trader::has_space_cells`.
 pub fn trader_has_space(pos: BlockPos,
                         empty_collision: impl FnMut(BlockPos)
                             -> bool)
     -> bool
 {
-    horizon_gameplay::wandering_trader::has_space_cells(
+    velors_gameplay::wandering_trader::has_space_cells(
         pos, empty_collision)
 }
-/// Delegate to Horizon `wandering_trader::placement`.
+/// Delegate to Velors `wandering_trader::placement`.
 pub fn trader_placement(spot: Option<BlockPos>, has_space: bool,
                         biome_blocked: bool)
     -> TraderPlacement
 {
-    horizon_gameplay::wandering_trader::placement(
+    velors_gameplay::wandering_trader::placement(
         spot, has_space, biome_blocked)
 }
-/// Delegate to Horizon `wandering_trader::spawn_center`.
+/// Delegate to Velors `wandering_trader::spawn_center`.
 pub fn trader_spawn_center(pos: BlockPos) -> [f64; 3] {
-    horizon_gameplay::wandering_trader::spawn_center(pos)
+    velors_gameplay::wandering_trader::spawn_center(pos)
 }
 
 /// Fallback village-siege flags, mirroring
-/// `horizon_gameplay::village_siege::VillageSiege` state
-/// accessors. FLAGS ONLY: Horizon's counters
+/// `velors_gameplay::village_siege::VillageSiege` state
+/// accessors. FLAGS ONLY: Velors's counters
 /// (`zombies_to_spawn`/`next_spawn_time`/`spot`) are private
 /// to the direct type and deliberately not mirrored here, so
 /// this fallback can decide/hold a siege night but can never
@@ -5100,11 +5100,11 @@ pub fn trader_spawn_center(pos: BlockPos) -> [f64; 3] {
 /// default behind the `village-siege` opt-in, EXBY
 /// option A; see file header).
 /// Bedrock vanilla has no Java-style zombie siege, so this
-/// is a Java/Horizon divergence, never a "vanilla" import.
+/// is a Java/Velors divergence, never a "vanilla" import.
 /// Contract: `set_tonight(false)` and `abandon()` clear
 /// `set_up` too; write the fields only through these
 /// methods or the flags can disagree (`set_up` without
-/// `tonight` is not a state Horizon reaches).
+/// `tonight` is not a state Velors reaches).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct VillageSiegeState {
     pub tonight: bool,
@@ -5124,7 +5124,7 @@ impl VillageSiegeState {
 }
 
 /// Everything the fallback boundary operates on. The direct
-/// implementation ignores this and runs on its Horizon level (see
+/// implementation ignores this and runs on its Velors level (see
 /// the section header), except POI records, which it searches with
 /// gameplay's pure `find_first_poi`.
 #[derive(Clone, Debug, Default)]
@@ -5159,17 +5159,17 @@ pub struct TradeOutcome {
 }
 
 /// First POI of `kind` in `PoiManager.find` order within `radius`,
-/// via live Horizon `wandering_trader::find_first_poi` (name kept
+/// via live Velors `wandering_trader::find_first_poi` (name kept
 /// for API stability; it is no longer a reimplementation).
 pub fn find_first_poi_fallback(poi: &PoiManager, center: BlockPos,
                                radius: i32, kind: PoiType)
     -> Option<BlockPos>
 {
     if radius < 0 { return None; }
-    // Live vendored Horizon search (`PoiManager.find` chunk/section/
+    // Live vendored Velors search (`PoiManager.find` chunk/section/
     // HashSet order) over this file's POI records — the same call
     // the direct adapter's `nearest_bell` makes, for any kind.
-    horizon_gameplay::wandering_trader::find_first_poi(
+    velors_gameplay::wandering_trader::find_first_poi(
         center, radius, |qx, qz| {
             let mut in_chunk: Vec<BlockPos> = poi
                 .records_in_chunk(qx, qz).into_iter()
@@ -5186,14 +5186,14 @@ pub fn find_first_poi_fallback(poi: &PoiManager, center: BlockPos,
 /// are the Bedrock fallback rules over [`VillagerWorld`];
 /// [`BedrockVillagerAdapter`] uses them as-is, and the cfg-gated
 /// `DirectVillagerGameplay` overrides them with direct
-/// `horizon_gameplay::*` calls. Counts the direct path cannot
-/// surface (Horizon mutates its own level) return 0 there — see the
+/// `velors_gameplay::*` calls. Counts the direct path cannot
+/// surface (Velors mutates its own level) return 0 there — see the
 /// per-method notes.
 pub trait VillagerGameplayAdapter {
-    /// True only for the direct `horizon_gameplay::*` implementation.
-    fn is_direct_horizon(&self) -> bool { false }
+    /// True only for the direct `velors_gameplay::*` implementation.
+    fn is_direct_velors(&self) -> bool { false }
 
-    // --- villagers (horizon_gameplay::villagers) ---
+    // --- villagers (velors_gameplay::villagers) ---
     /// `villagers::villager_reputation_tick`: queued hurt-by gossip
     /// becomes minor-negative gossip; returns angry-villager events.
     fn reputation_tick(&mut self, world: &mut VillagerWorld) -> usize {
@@ -5260,7 +5260,7 @@ pub trait VillagerGameplayAdapter {
             });
             match taker {
                 Some(v) => {
-                    // Horizon `villager_pickups`: only the part
+                    // Velors `villager_pickups`: only the part
                     // that fits leaves the ground; the rest
                     // stays as a smaller drop, never deleted.
                     let leftover = world.villagers[v]
@@ -5279,8 +5279,8 @@ pub trait VillagerGameplayAdapter {
         taken
     }
     /// `villagers::villager_item_sense` for one villager: nearest
-    /// wanted drop in Horizon's sensor box (fallback has no
-    /// line-of-sight). Horizon intersects the drop's own bounds
+    /// wanted drop in Velors's sensor box (fallback has no
+    /// line-of-sight). Velors intersects the drop's own bounds
     /// (0.25 cube at its position) with the villager's bounds
     /// (0.6 wide, 1.95 tall, feet at its position) inflated
     /// 32/16/32, then requires squared distance from the
@@ -5291,7 +5291,7 @@ pub trait VillagerGameplayAdapter {
     /// 16 below or 17.5 overhead count while 31 overhead does
     /// not. The actor carries no baby flag, so adult bounds
     /// are assumed. Ties keep the FIRST drop in scan order,
-    /// as Horizon's strict `d >= best` skip does (`min_by`
+    /// as Velors's strict `d >= best` skip does (`min_by`
     /// kept the last).
     fn item_sense(&self, world: &VillagerWorld, id: u64)
         -> Option<[f64; 3]>
@@ -5300,7 +5300,7 @@ pub trait VillagerGameplayAdapter {
         let v = world.get(id)?;
         if v.sleeping { return None; }
         // Feet position: x/z block centre, y at the block's
-        // base (Horizon `m.position`), not the block centre.
+        // base (Velors `m.position`), not the block centre.
         let feet = [f64::from(v.pos[0]) + 0.5,
                     f64::from(v.pos[1]),
                     f64::from(v.pos[2]) + 0.5];
@@ -5313,12 +5313,12 @@ pub trait VillagerGameplayAdapter {
         for d in &world.dropped {
             // Empty/corrupt stacks are not wanted items, and
             // `wants_to_pick_up` already requires inventory
-            // room (Horizon item-sense `fits` check).
+            // room (Velors item-sense `fits` check).
             if d.count <= 0 || !v.wants_to_pick_up(d.item) {
                 continue;
             }
             // Drop bounds (0.25 cube) vs sensor box, strict
-            // on every axis as Horizon's `Aabb::intersects`.
+            // on every axis as Velors's `Aabb::intersects`.
             let in_box = (0..3).all(|axis| {
                 let half = if axis == 1 { 0.0 } else { 0.125 };
                 let top = if axis == 1 { 0.25 } else { 0.125 };
@@ -5339,11 +5339,11 @@ pub trait VillagerGameplayAdapter {
         }
         best.map(|(_, pos)| pos)
     }
-    /// `villagers::villager_meet`: ONE-WAY, as in Horizon — `a`
+    /// `villagers::villager_meet`: ONE-WAY, as in Velors — `a`
     /// hears `b`'s gossip and tosses food/wares to `b`; the
     /// caller calls `meet(b, a)` for the other direction,
     /// exactly as entities.rs' social pass does. Returns
-    /// gossip entries `a` took in. Horizon order: gossip
+    /// gossip entries `a` took in. Velors order: gossip
     /// (both sides inside the 1200-tick gate, both stamped),
     /// then excess-food sharing, farmer wheat, and wares `b`
     /// requests that `a` does not — each a `take_half_stack`
@@ -5354,7 +5354,7 @@ pub trait VillagerGameplayAdapter {
         -> usize
     {
         // Id 0 is never a villager (the direct path's
-        // `horizon_villager_id` rejects it, as do `murdered`,
+        // `velors_villager_id` rejects it, as do `murdered`,
         // `pickups` and `reputation_tick` here): a phantom
         // row must not hear gossip, stamp the real villager's
         // 1200-tick gossip gate, or take half its food/wares
@@ -5374,7 +5374,7 @@ pub trait VillagerGameplayAdapter {
             world.villagers[ia].last_gossip_time = now;
             world.villagers[ib].last_gossip_time = now;
         }
-        // Sharing (Horizon `villager::meet`): a farmer shares
+        // Sharing (Velors `villager::meet`): a farmer shares
         // excess food with anyone, others only with the hungry.
         let a_farmer = world.villagers[ia].profession
             == Profession::Farmer;
@@ -5418,7 +5418,7 @@ pub trait VillagerGameplayAdapter {
         taken_in
     }
     /// `villagers::villager_golem_check`. DIVERGENCE: direct
-    /// Horizon spawns the golem itself when `needed` nearby
+    /// Velors spawns the golem itself when `needed` nearby
     /// villagers want one and this returns false (not surfaced);
     /// the fallback has no slept/panic state, so `needed` is
     /// read as claimed beds near a village and the bool is the
@@ -5447,7 +5447,7 @@ pub trait VillagerGameplayAdapter {
         world.poi.golem_summon_ready(start)
     }
     /// `villagers::villager_birth`: claim a free bed within 48 for
-    /// the child (`child` = caller-chosen bed/variant, as Horizon
+    /// the child (`child` = caller-chosen bed/variant, as Velors
     /// takes it) and add the baby; returns the child's bed.
     fn birth(&mut self, world: &mut VillagerWorld, parent: u64,
              partner: u64, child: Option<(BlockPos, Option<u8>)>)
@@ -5455,7 +5455,7 @@ pub trait VillagerGameplayAdapter {
     {
         // Id 0 is never a villager: a phantom parent/partner
         // must not claim a bed, digest, or spawn a baby (the
-        // direct path rejects 0 in `horizon_villager_id`).
+        // direct path rejects 0 in `velors_villager_id`).
         if parent == 0 || partner == 0 || parent == partner {
             return None;
         }
@@ -5474,7 +5474,7 @@ pub trait VillagerGameplayAdapter {
         if !world.poi.claims_of(child_id).is_empty() {
             return None;
         }
-        // DIVERGENCE: direct Horizon births only with a caller-
+        // DIVERGENCE: direct Velors births only with a caller-
         // supplied claimed bed (`child: None` = no baby, partner
         // still eats); the fallback owns a POI registry, so
         // `None` scans + claims the nearest free bed itself
@@ -5512,9 +5512,9 @@ pub trait VillagerGameplayAdapter {
             }
             None => world.poi.claim_free_birth_bed(from, child_id)?,
         };
-        // Horizon `villager_birth`: the partner eats and
+        // Velors `villager_birth`: the partner eats and
         // digests for the birth. Fallback order divergence:
-        // Horizon eats before the bed is known (even on a
+        // Velors eats before the bed is known (even on a
         // failed/no-bed attempt); here a refused birth must
         // not eat the partner's food, so digestion happens
         // only once the bed is claimed.
@@ -5561,7 +5561,7 @@ pub trait VillagerGameplayAdapter {
     /// `villagers::villager_make_bread`: up to three loaves from
     /// nine wheat while holding at most 36 bread; returns loaves.
     /// Loaves that do not fit the 8-slot inventory drop at the
-    /// villager's feet (Horizon: `spawnAtLocation`), never vanish.
+    /// villager's feet (Velors: `spawnAtLocation`), never vanish.
     fn make_bread(&mut self, world: &mut VillagerWorld, id: u64)
         -> i32
     {
@@ -5586,7 +5586,7 @@ pub trait VillagerGameplayAdapter {
     }
     /// `villagers::villager_throw` math (`BehaviorUtils.throwItem`):
     /// hand drop at eye-0.3, velocity 0.3 toward the target. Pure;
-    /// the direct Horizon fn needs an `ItemStack` + level, so both
+    /// the direct Velors fn needs an `ItemStack` + level, so both
     /// implementations share this arithmetic (see section header).
     fn throw_item(&self, from: [f64; 3], eye: f64, to: [f64; 3],
                   item: &'static str, count: i32) -> ThrownItem
@@ -5609,7 +5609,7 @@ pub trait VillagerGameplayAdapter {
     }
     /// `villagers::villager_murdered`: witnesses within `radius`
     /// remember the killer (major-negative). Fallback-only: the
-    /// direct fn takes a horizon-client `&Mob` victim. Caller
+    /// direct fn takes a velors-client `&Mob` victim. Caller
     /// must remove the victim from `world.villagers` first — the
     /// fallback only has a position, so a victim still listed
     /// would witness its own murder.
@@ -5691,11 +5691,11 @@ pub trait VillagerGameplayAdapter {
         false
     }
 
-    // --- trade (horizon-core trading via horizon_adapter; the
+    // --- trade (velors-core trading via velors_adapter; the
     // gameplay-side hook is villager_trade_pending above) ---
     /// Bedrock price of an offer for a player: reputation discount
-    /// (positive-only) + hero discount over Horizon's modified-cost
-    /// arithmetic, via `horizon_adapter`.
+    /// (positive-only) + hero discount over Velors's modified-cost
+    /// arithmetic, via `velors_adapter`.
     fn trade_price(&self, offer: &TradeOffer, reputation: i32,
                    hero: HeroDiscount) -> i32
     {
@@ -5707,8 +5707,8 @@ pub trait VillagerGameplayAdapter {
     /// item stacks.
     /// NOTE: even the direct impl runs this (and `trade_price`/
     /// `restock`) on the fallback `VillagerWorld`, not its
-    /// Horizon level — there is no merchant module in
-    /// horizon-gameplay; live Bedrock trading is entities.rs'.
+    /// Velors level — there is no merchant module in
+    /// velors-gameplay; live Bedrock trading is entities.rs'.
     fn execute_trade(&mut self, world: &mut VillagerWorld, id: u64,
                      idx: usize, player: Uuid, hero: HeroDiscount,
                      orb_roll: i32)
@@ -5774,9 +5774,9 @@ pub trait VillagerGameplayAdapter {
         world.spawner.spawned();
     }
 
-    // --- POI (horizon-world poi via horizon_adapter;
+    // --- POI (velors-world poi via velors_adapter;
     // wandering_trader / village_siege search rules) ---
-    /// POI type of a Bedrock block, direct Horizon via the adapter.
+    /// POI type of a Bedrock block, direct Velors via the adapter.
     fn poi_for_block(&self, block: &str, bed_head: bool)
         -> Option<PoiType>
     {
@@ -5812,37 +5812,37 @@ pub trait VillagerGameplayAdapter {
 
 /// Working fallback behind [`VillagerGameplayAdapter`]: this file's
 /// Bedrock villager/trade/POI logic. Adapted/rewrite logic —
-/// explicitly NOT direct Horizon gameplay calls and NOT a verbatim
+/// explicitly NOT direct Velors gameplay calls and NOT a verbatim
 /// copy. (POI classification + price arithmetic inside it do call
-/// vendored Horizon through `horizon_adapter`.)
+/// vendored Velors through `velors_adapter`.)
 #[derive(Clone, Copy, Debug, Default)]
 pub struct BedrockVillagerAdapter;
 
 impl VillagerGameplayAdapter for BedrockVillagerAdapter {}
 
-/// Direct `horizon_gameplay::*` implementation, compiled only
-/// under `--cfg bedrock_horizon_gameplay` (root deps have landed;
-/// see section header). `L` is a Horizon level bridge owning
-/// horizon-client mob/item/world state and implementing
-/// `VillagerLevel` (`entities.rs`' `BedrockHorizonLevel`, which
+/// Direct `velors_gameplay::*` implementation, compiled only
+/// under `--cfg velors_gameplay` (root deps have landed;
+/// see section header). `L` is a Velors level bridge owning
+/// velors-client mob/item/world state and implementing
+/// `VillagerLevel` (`entities.rs`' `VelorsLevel`, which
 /// instantiates this in its social pass). Mixed-state warning:
 /// `trade_price`/`execute_trade`/`restock`/`poi_for_block`/
 /// `nearest_poi`/`murdered`/`throw_item` keep the trait defaults
 /// even here, i.e. they operate on the fallback [`VillagerWorld`],
-/// NOT on `level` (no merchant module in horizon-gameplay;
+/// NOT on `level` (no merchant module in velors-gameplay;
 /// `&Mob`/`ItemStack` signatures — see section header). Likewise
 /// `spawner`/`siege` are this adapter's own state, separate from
 /// any `TraderLevel`/`SiegeLevel` state inside `level` — tick one
 /// or the other, not both.
-/// Bedrock u64 id -> Horizon u32 id. A truncating cast would wrap,
-/// letting id 2^32+5 act on villager 5; 0 is never a Horizon id.
-#[cfg(bedrock_horizon_gameplay)]
+/// Bedrock u64 id -> Velors u32 id. A truncating cast would wrap,
+/// letting id 2^32+5 act on villager 5; 0 is never a Velors id.
+#[cfg(velors_gameplay)]
 #[allow(unexpected_cfgs)]
-fn horizon_villager_id(id: u64) -> Option<u32> {
+fn velors_villager_id(id: u64) -> Option<u32> {
     u32::try_from(id).ok().filter(|id| *id != 0)
 }
 
-#[cfg(bedrock_horizon_gameplay)]
+#[cfg(velors_gameplay)]
 #[allow(unexpected_cfgs)]
 pub struct DirectVillagerGameplay<L> {
     pub level: L,
@@ -5852,13 +5852,13 @@ pub struct DirectVillagerGameplay<L> {
     state: DirectVillagerState,
 }
 
-/// The direct adapter's persistent state: Horizon's own
+/// The direct adapter's persistent state: Velors's own
 /// wandering-trader `Spawner` clock + `VillageSiege` flags,
 /// held by the caller across passes/ticks instead of rebuilt
 /// fresh inside every `DirectVillagerGameplay::new` (wave 2).
 /// One instance per world/session; tick/load/save contract is
 /// the same shape as the fallback [`TraderSpawnerState`] hook
-/// server.rs already runs live, over Horizon's real clock.
+/// server.rs already runs live, over Velors's real clock.
 /// SERVER-READY SINGLE OWNER: fields are private, the state
 /// is not `Clone`, load is once-only, and the adapter moves
 /// it in/out whole (`with_state`/`into_state`) — the server
@@ -5874,24 +5874,24 @@ pub struct DirectVillagerGameplay<L> {
 /// decision AND zombie spawning (20 zombies) are wired
 /// server-side in the default build but off by default
 /// behind the `village-siege` opt-in (EXBY option A).
-/// Java/Horizon feature, not Bedrock vanilla — do not
+/// Java/Velors feature, not Bedrock vanilla — do not
 /// claim it vanilla (see file header).
-#[cfg(bedrock_horizon_gameplay)]
+#[cfg(velors_gameplay)]
 #[allow(unexpected_cfgs)]
 #[derive(Default)]
 pub struct DirectVillagerState {
-    spawner: horizon_gameplay::wandering_trader::Spawner,
-    siege: horizon_gameplay::village_siege::VillageSiege,
+    spawner: velors_gameplay::wandering_trader::Spawner,
+    siege: velors_gameplay::village_siege::VillageSiege,
 }
 
-/// Opt-out build (`BH_NO_HORIZON_GAMEPLAY=1`): the same
+/// Opt-out build (`BH_NO_VELORS_GAMEPLAY=1`): the same
 /// server-held state over the fallback clocks, with the
 /// identical load/save/tick/resolve/siege API, so server code
 /// holds ONE `DirectVillagerState` field unconditionally and
 /// never cfg-branches on which clock is inside. Only the
 /// spawner/siege implementation differs (adapted fallback,
-/// not Horizon — see `TraderSpawnerState`).
-#[cfg(not(bedrock_horizon_gameplay))]
+/// not Velors — see `TraderSpawnerState`).
+#[cfg(not(velors_gameplay))]
 #[allow(unexpected_cfgs)]
 #[derive(Default)]
 pub struct DirectVillagerState {
@@ -5899,7 +5899,7 @@ pub struct DirectVillagerState {
     siege: VillageSiegeState,
     loaded: bool,
 }
-#[cfg(not(bedrock_horizon_gameplay))]
+#[cfg(not(velors_gameplay))]
 #[allow(unexpected_cfgs)]
 impl DirectVillagerState {
     pub fn new() -> Self { Self::default() }
@@ -5937,39 +5937,39 @@ impl DirectVillagerState {
     pub fn siege_abandon(&mut self) { self.siege.abandon(); }
 }
 
-#[cfg(bedrock_horizon_gameplay)]
+#[cfg(velors_gameplay)]
 #[allow(unexpected_cfgs)]
 fn direct_spawner_load(
-    spawner: &mut horizon_gameplay::wandering_trader::Spawner,
+    spawner: &mut velors_gameplay::wandering_trader::Spawner,
     saved: Option<(i32, i32)>,
 ) {
     spawner.load_pair(saved);
 }
 
-#[cfg(bedrock_horizon_gameplay)]
+#[cfg(velors_gameplay)]
 #[allow(unexpected_cfgs)]
 fn direct_spawner_save_pair(
-    spawner: &horizon_gameplay::wandering_trader::Spawner,
+    spawner: &velors_gameplay::wandering_trader::Spawner,
 ) -> Option<(i32, i32)> {
     spawner.save_pair()
 }
 
-#[cfg(bedrock_horizon_gameplay)]
+#[cfg(velors_gameplay)]
 #[allow(unexpected_cfgs)]
 fn direct_spawner_tick_attempt(
-    spawner: &mut horizon_gameplay::wandering_trader::Spawner,
+    spawner: &mut velors_gameplay::wandering_trader::Spawner,
     roll_0_to_99: i32,
 ) -> TraderSpawnAttempt {
     spawner.tick_attempt(roll_0_to_99)
 }
 
-#[cfg(bedrock_horizon_gameplay)]
+#[cfg(velors_gameplay)]
 #[allow(unexpected_cfgs)]
 impl DirectVillagerState {
     pub fn new() -> Self { Self::default() }
     /// Load the persisted `(spawn_delay, spawn_chance)` pair
     /// once, on a fresh state (`None` = fresh world). Values
-    /// are sanitized; Horizon's clock does not reset its
+    /// are sanitized; Velors's clock does not reset its
     /// 1200-tick check interval on load, so load before the
     /// first tick, never mid-session. Single-owner guard: a
     /// second load is rejected (`false`, clock untouched)
@@ -5998,7 +5998,7 @@ impl DirectVillagerState {
         direct_spawner_tick_attempt(&mut self.spawner, roll_0_to_99)
     }
     /// Placement outcome after `Attempt`; true when the chance
-    /// reset (`Spawned`/`NoPlayers`, as Horizon `spawn`).
+    /// reset (`Spawned`/`NoPlayers`, as Velors `spawn`).
     pub fn resolve_attempt(&mut self, result: TraderSpawnResult)
         -> bool
     {
@@ -6017,17 +6017,17 @@ impl DirectVillagerState {
     pub fn siege_is_over(&self) -> bool { self.siege.is_over() }
     pub fn siege_is_set_up(&self) -> bool { self.siege.is_set_up() }
     pub fn siege_abandon(&mut self) { self.siege.abandon(); }
-    /// Lend the held Horizon siege state whole to the
+    /// Lend the held Velors siege state whole to the
     /// `village_siege::tick` adapter (single owner; the tick
     /// drives night/setup/counters on this state, no copy).
     pub fn siege_mut(
         &mut self,
-    ) -> &mut horizon_gameplay::village_siege::VillageSiege {
+    ) -> &mut velors_gameplay::village_siege::VillageSiege {
         &mut self.siege
     }
 }
 
-#[cfg(bedrock_horizon_gameplay)]
+#[cfg(velors_gameplay)]
 #[allow(unexpected_cfgs)]
 impl<L> DirectVillagerGameplay<L> {
     pub fn new(level: L) -> Self {
@@ -6066,27 +6066,27 @@ impl<L> DirectVillagerGameplay<L> {
     }
 }
 
-#[cfg(bedrock_horizon_gameplay)]
+#[cfg(velors_gameplay)]
 #[allow(unexpected_cfgs)]
 impl<L> VillagerGameplayAdapter for DirectVillagerGameplay<L>
 where
-    L: horizon_gameplay::villager_level::VillagerLevel,
+    L: velors_gameplay::villager_level::VillagerLevel,
 {
-    fn is_direct_horizon(&self) -> bool { true }
+    fn is_direct_velors(&self) -> bool { true }
 
     fn reputation_tick(&mut self, _world: &mut VillagerWorld) -> usize {
-        horizon_gameplay::villagers::villager_reputation_tick(
+        velors_gameplay::villagers::villager_reputation_tick(
             &mut self.level);
-        0 // angry-event count is not surfaced by Horizon
+        0 // angry-event count is not surfaced by Velors
     }
     fn pickups(&mut self, _world: &mut VillagerWorld) -> usize {
-        horizon_gameplay::villagers::villager_pickups(&mut self.level);
-        0 // stacks taken are not surfaced by Horizon
+        velors_gameplay::villagers::villager_pickups(&mut self.level);
+        0 // stacks taken are not surfaced by Velors
     }
     fn item_sense(&self, _world: &VillagerWorld, _id: u64)
         -> Option<[f64; 3]>
     {
-        // Sense is a whole-level pass in Horizon and writes the
+        // Sense is a whole-level pass in Velors and writes the
         // wanted item into each villager's brain; nothing to return
         // across this boundary, and it needs `&mut` level access the
         // shared trait signature does not grant. The bridge level's
@@ -6097,68 +6097,68 @@ where
         -> usize
     {
         let (Some(a), Some(b)) =
-            (horizon_villager_id(a), horizon_villager_id(b))
+            (velors_villager_id(a), velors_villager_id(b))
         else { return 0 };
-        horizon_gameplay::villagers::villager_meet(
+        velors_gameplay::villagers::villager_meet(
             &mut self.level, a, b)
     }
     fn golem_check(&mut self, _world: &mut VillagerWorld, id: u64,
                    needed: usize) -> bool
     {
-        if let Some(id) = horizon_villager_id(id) {
-            horizon_gameplay::villagers::villager_golem_check(
+        if let Some(id) = velors_villager_id(id) {
+            velors_gameplay::villagers::villager_golem_check(
                 &mut self.level, id, needed);
         }
-        false // whether a golem spawned is not surfaced by Horizon
+        false // whether a golem spawned is not surfaced by Velors
     }
     fn try_spawn_iron_golem(&mut self, _world: &mut VillagerWorld,
                             start: BlockPos) -> bool
     {
-        horizon_gameplay::villagers::try_spawn_iron_golem(
+        velors_gameplay::villagers::try_spawn_iron_golem(
             &mut self.level, start)
     }
-    /// Returns "villager known", not "composter worked": Horizon
+    /// Returns "villager known", not "composter worked": Velors
     /// no-ops on a non-composter `pos` without surfacing it.
     fn work_at_composter(&mut self, _world: &mut VillagerWorld,
                          id: u64, pos: BlockPos) -> bool
     {
-        let Some(id) = horizon_villager_id(id) else { return false };
-        let known = horizon_gameplay::villagers::villager_index(
+        let Some(id) = velors_villager_id(id) else { return false };
+        let known = velors_gameplay::villagers::villager_index(
             &self.level, id).is_some();
-        horizon_gameplay::villagers::villager_work_at_composter(
+        velors_gameplay::villagers::villager_work_at_composter(
             &mut self.level, id, pos);
         known
     }
     fn make_bread(&mut self, _world: &mut VillagerWorld, id: u64)
         -> i32
     {
-        if let Some(i) = horizon_villager_id(id).and_then(|id| {
-            horizon_gameplay::villagers::villager_index(&self.level, id)
+        if let Some(i) = velors_villager_id(id).and_then(|id| {
+            velors_gameplay::villagers::villager_index(&self.level, id)
         }) {
-            horizon_gameplay::villagers::villager_make_bread(
+            velors_gameplay::villagers::villager_make_bread(
                 &mut self.level, i);
         }
-        0 // loaves made are not surfaced by Horizon
+        0 // loaves made are not surfaced by Velors
     }
-    /// Direct Horizon `UseBonemeal` tick: grow + level event
+    /// Direct Velors `UseBonemeal` tick: grow + level event
     /// 1505 + reservoir repick over the level's seeded crop
     /// snapshot. The fallback trait default (consume-only,
     /// caller grows) no longer runs on the direct path.
     /// `birth` deliberately keeps the fallback default here:
-    /// Horizon's `villager_birth` is test-only in gameplay
+    /// Velors's `villager_birth` is test-only in gameplay
     /// because Bedrock breeding (`villager_birth_bed`) is
     /// the live path; wiring both would double-breed, so
     /// finalizeSpawn-for-birth stays honest-parked, not faked.
     fn bonemeal(&mut self, _world: &mut VillagerWorld, id: u64,
                 pos: BlockPos) -> bool
     {
-        let Some(id) = horizon_villager_id(id) else { return false };
-        horizon_gameplay::villagers::villager_bonemeal(
+        let Some(id) = velors_villager_id(id) else { return false };
+        velors_gameplay::villagers::villager_bonemeal(
             &mut self.level,
             id,
-            horizon_core::position::BlockPos::new(
+            velors_core::position::BlockPos::new(
                 pos[0], pos[1], pos[2]));
-        true // grown/not is not surfaced by Horizon
+        true // grown/not is not surfaced by Velors
     }
     fn trader_spawner_due(&mut self, _world: &mut VillagerWorld)
         -> Option<i32>
@@ -6171,13 +6171,13 @@ where
     fn nearest_bell(&self, poi: &PoiManager, from: BlockPos,
                     range: i32) -> Option<BlockPos>
     {
-        // Live Horizon `find_first_poi` over this file's POI
+        // Live Velors `find_first_poi` over this file's POI
         // records (the &World/&BlockFacts form,
         // `wandering_trader::nearest_bell`, needs bridge state).
         find_first_poi_fallback(poi, from, range, PoiType::Meeting)
     }
     fn is_village(&self, poi: &PoiManager, center: BlockPos) -> bool {
-        // Same live Horizon call as `PoiManager::is_village`.
+        // Same live Velors call as `PoiManager::is_village`.
         poi.is_village(center)
     }
     fn siege_set_tonight(&mut self, _world: &mut VillagerWorld,
@@ -6222,17 +6222,17 @@ mod tests_bh_lane4 {
     #[test]
     fn lane4_fallback_villagers_trade_poi() {
         let mut a = BedrockVillagerAdapter;
-        assert!(!a.is_direct_horizon());
+        assert!(!a.is_direct_velors());
         // Must hold in BOTH builds (this test also runs under
-        // --cfg bedrock_horizon_gameplay, where the const is true).
+        // --cfg velors_gameplay, where the const is true).
         // (No #[allow(unexpected_cfgs)] here: on a statement it
         // was an unused-attribute warning in log2; the item-level
         // allow on the const is the effective one.)
         assert_eq!(VILLAGER_GAMEPLAY_WIRED,
-                   cfg!(bedrock_horizon_gameplay));
+                   cfg!(velors_gameplay));
         let mut world = world_with_village();
 
-        // POI via horizon_adapter classification + find order.
+        // POI via velors_adapter classification + find order.
         assert_eq!(a.poi_for_block("minecraft:blast_furnace", false),
                    Some(PoiType::Armorer));
         assert_eq!(a.nearest_bell(&world.poi, [40, 64, 0], 48),
@@ -6688,7 +6688,7 @@ mod tests_bh_villager_lane {
         let mut sp = TraderSpawnerState::default();
         sp.load(None);
         // 23_999 ticks: no attempt due yet (due() is the
-        // production clock; getters are test-only in Horizon).
+        // production clock; getters are test-only in Velors).
         assert!((0..23_999).all(|_| sp.due().is_none()));
         // Inclusive roll: 25 succeeds at chance 25 (26/100 rolls).
         assert_eq!(sp.tick_attempt(25),
@@ -6727,14 +6727,14 @@ mod tests_bh_villager_lane {
     }
 
     #[test]
-    fn trader_spawner_no_players_resets_like_horizon() {
+    fn trader_spawner_no_players_resets_like_velors() {
         let mut sp = TraderSpawnerState::default();
         sp.load(Some((0, 50)));
         assert!((0..1199).all(|_| sp.due().is_none()));
         assert_eq!(sp.tick_attempt(0),
                    TraderSpawnAttempt::Attempt { chance: 50 });
         assert_eq!(sp.to_save(), Some((24_000, 75)));
-        // Horizon spawn() returns true with no living players.
+        // Velors spawn() returns true with no living players.
         assert!(sp.resolve_attempt(TraderSpawnResult::NoPlayers));
         assert_eq!(sp.to_save(),
                    Some((24_000, 25)));
@@ -6956,7 +6956,7 @@ mod tests_bh_wave2 {
                    Some((2, BAD_OMEN_DURATION)));
     }
 
-    #[cfg(bedrock_horizon_gameplay)]
+    #[cfg(velors_gameplay)]
     #[allow(unexpected_cfgs)]
     #[test]
     fn direct_state_survives_passes_and_persists() {
@@ -6982,7 +6982,7 @@ mod tests_bh_wave2 {
         assert!(!state.resolve_attempt(TraderSpawnResult::Failed));
         state.spawner_saved();
         assert_eq!(state.spawner_save_pair(), None);
-        // Corrupt pair sanitizes instead of overflowing Horizon.
+        // Corrupt pair sanitizes instead of overflowing Velors.
         let mut corrupt = DirectVillagerState::new();
         assert!(corrupt.load_spawner_pair(Some((i32::MIN, i32::MAX))));
         for _ in 0..1200 { corrupt.tick_attempt(99); }
@@ -7014,9 +7014,9 @@ mod tests_bh_villager_wire {
         assert_eq!(m.register_block([0, 64, 0], "minecraft:stone", false),
                    vec![8]);
         assert_eq!(m.remove([0, 64, 0]), Vec::<u64>::new());
-        // Horizon-boundary registration + iter/chunk reads.
-        assert_eq!(m.register_horizon([20, 64, 20],
-                   PoiType::Meeting.horizon()), Vec::<u64>::new());
+        // Velors-boundary registration + iter/chunk reads.
+        assert_eq!(m.register_velors([20, 64, 20],
+                   PoiType::Meeting.velors()), Vec::<u64>::new());
         let _ = m.register([1, 64, 1], PoiType::Home);
         assert_eq!(m.iter().count(), 2);
         assert_eq!(m.records_in_chunk(1, 1).len(), 1);
@@ -7093,7 +7093,7 @@ mod tests_bh_villager_wire {
         // Evoker rename both directions, bare + namespaced.
         assert_eq!(RaiderType::Evoker.entity(),
                    "minecraft:evocation_illager");
-        assert_eq!(raider_horizon_entity(RaiderType::Evoker),
+        assert_eq!(raider_velors_entity(RaiderType::Evoker),
                    "minecraft:evoker");
         for id in ["evoker", "minecraft:evoker", "evocation_illager",
                    "minecraft:evocation_illager"] {
@@ -7104,7 +7104,7 @@ mod tests_bh_villager_wire {
         for kind in RaiderType::ALL {
             assert_eq!(raider_from_entity_id(kind.entity()), Some(kind));
             assert_eq!(raider_from_entity_id(
-                           raider_horizon_entity(kind)),
+                           raider_velors_entity(kind)),
                        Some(kind));
         }
         // BH124 plans: killers only + fireworks; loss bad omen.
@@ -7149,7 +7149,7 @@ mod tests_bh_villager_wire {
 
     #[test]
     fn direct_state_single_owner_both_builds() {
-        // Same API whichever clock is inside (direct Horizon /
+        // Same API whichever clock is inside (direct Velors /
         // opt-out fallback): load once, second load rejected,
         // attempt after the 1200-tick check, save pair dirty.
         let mut state = DirectVillagerState::new();
@@ -7244,7 +7244,7 @@ mod tests_bh_villager_wire {
 
     #[test]
     fn wave5_siege_flags_contract() {
-        // Fallback flags mirror Horizon accessors: clearing
+        // Fallback flags mirror Velors accessors: clearing
         // tonight (day / spawning off) or abandoning also
         // clears set_up; no state has set_up without tonight
         // when written through the methods.
@@ -7260,7 +7260,7 @@ mod tests_bh_villager_wire {
         s.abandon();
         assert!(s.is_over() && !s.is_set_up() && !s.tonight);
         // Same contract on the server-held state, both builds
-        // (direct Horizon flags / opt-out fallback).
+        // (direct Velors flags / opt-out fallback).
         let mut state = DirectVillagerState::new();
         assert!(state.siege_is_over());
         state.siege_set_tonight(true);
@@ -7344,7 +7344,7 @@ mod tests_bh_villager_audit {
         // it must agree with the classification path it
         // replaced for EVERY POI type — a job POI grants
         // exactly the profession whose workstation
-        // classifies (`Profession::poi`, Horizon
+        // classifies (`Profession::poi`, Velors
         // `poi_for_block`) back to that POI, and a
         // non-job POI grants none. (The old scan also
         // returned `None` for non-jobs only after paying
@@ -7374,7 +7374,7 @@ mod tests_bh_villager_audit {
             assert_eq!(o.modified_cost(), 20, "mult {mult}");
         }
         // Corrupt demand/base saturate at the 64 cap instead
-        // of wrapping Horizon's i32 product to a cheap price.
+        // of wrapping Velors's i32 product to a cheap price.
         let mut o = TradeOffer::new(
             1, "minecraft:wheat", 20, "minecraft:emerald", 1, 16, 2);
         o.demand = i32::MAX;
@@ -7505,7 +7505,7 @@ mod tests_bh_villager_caller_audit {
                 "mult {mult}");
         }
         // Huge finite multiplier caps at 1.0 (sane_multiplier)
-        // instead of overflowing Horizon's i32 demand term:
+        // instead of overflowing Velors's i32 demand term:
         // 20 + floor(20*1*1.0) = 40, never a wrapped price.
         assert_eq!(bedrock_trade_price(
             20, 1, 1e30, 0, HeroDiscount::default()), 40);
@@ -7520,7 +7520,7 @@ mod tests_bh_villager_caller_audit {
     fn trade_price_extreme_special_diff_never_wraps() {
         // `special_price_diff` is a pub/persisted field: an
         // extreme value must saturate at the 1..=64 price
-        // clamp, not overflow Horizon's i32
+        // clamp, not overflow Velors's i32
         // `base + demand_term + special` (debug panic /
         // release wrap). Demand at its own clamp too, so
         // the demand term is maximal in both directions.
@@ -7889,7 +7889,7 @@ mod tests_bh_villager_inventory {
     use super::*;
 
     #[test]
-    fn inventory_is_eight_slots_like_horizon() {
+    fn inventory_is_eight_slots_like_velors() {
         let mut v = VillagerActor::new(1, [0, 64, 0],
                                        Profession::Farmer);
         // Eight distinct full stacks fill the inventory.
@@ -8166,7 +8166,7 @@ mod tests_bh_villager_gaps3 {
     const P: Uuid = [9, 8, 7, 6];
 
     #[test]
-    fn food_table_and_pickup_match_horizon_registry() {
+    fn food_table_and_pickup_match_velors_registry() {
         assert_eq!(food_points("minecraft:bread"), 4);
         for item in ["minecraft:carrot", "minecraft:potato",
                      "minecraft:beetroot"] {
@@ -8191,7 +8191,7 @@ mod tests_bh_villager_gaps3 {
     }
 
     #[test]
-    fn eat_and_digest_horizon_order() {
+    fn eat_and_digest_velors_order() {
         let mut v = VillagerActor::new(1, [0, 64, 0],
                                        Profession::Farmer);
         assert_eq!(v.add_item("minecraft:bread", 3), 0);
@@ -8223,7 +8223,7 @@ mod tests_bh_villager_gaps3 {
 
     #[test]
     fn eat_and_digest_stays_on_one_stack_until_full() {
-        // Horizon inner loop: same slot until hungry is
+        // Velors inner loop: same slot until hungry is
         // false or the stack empties — not one per slot.
         let mut v = VillagerActor::new(3, [0, 64, 0],
                                        Profession::Farmer);
@@ -8250,7 +8250,7 @@ mod tests_bh_villager_gaps3 {
         assert_eq!(n.food_level, 3, "-5 + 5*4 - 12");
         assert_eq!(n.count_item("minecraft:bread"), 5);
         // Non-food slots are skipped, not eaten or dropped;
-        // an empty food slot is removed (Horizon), freeing
+        // an empty food slot is removed (Velors), freeing
         // one of the 8 slots.
         let mut c = VillagerActor::new(6, [0, 64, 0],
                                        Profession::Farmer);
@@ -8265,7 +8265,7 @@ mod tests_bh_villager_gaps3 {
     }
 
     #[test]
-    fn take_half_stack_horizon_amounts() {
+    fn take_half_stack_velors_amounts() {
         let mut v = VillagerActor::new(1, [0, 64, 0],
                                        Profession::Farmer);
         assert_eq!(v.add_item("minecraft:bread", 64), 0);
@@ -8379,7 +8379,7 @@ mod trader_spawn_plan_tests {
             Some([9, 64, 9])
         };
         // No living player beats even a passing gate, and
-        // the bell is never looked up (Horizon order).
+        // the bell is never looked up (Velors order).
         assert_eq!(trader_spawn_decision(&[], 0, 0, bell),
                    TraderSpawnDecision::NoPlayers);
         assert_eq!(bell_calls.get(), 0);
@@ -8446,7 +8446,7 @@ mod trader_spawn_plan_tests {
     #[test]
     fn space_box_is_2x3x2_and_short_circuits() {
         // The 2x3x2 box: 12 cells checked (offsets themselves
-        // are private in Horizon, covered by its own tests).
+        // are private in Velors, covered by its own tests).
         let mut checked = 0;
         assert!(trader_has_space([10, 64, 10], |_| {
             checked += 1;
@@ -8470,7 +8470,7 @@ mod trader_spawn_plan_tests {
     fn placement_order_and_spawner_result_mapping() {
         assert_eq!(trader_placement(None, true, false),
                    TraderPlacement::NoSpot);
-        // Space is judged before biome (Horizon order).
+        // Space is judged before biome (Velors order).
         assert_eq!(trader_placement(
                        Some([1, 64, 1]), false, true),
                    TraderPlacement::NoSpace);
@@ -8967,7 +8967,7 @@ mod tests_bh_villager_lane_wave6 {
 
     #[test]
     fn easy_wave_vindicator_pillager_rolls_once() {
-        // Vanilla/Horizon easy: `base + nextInt(2)`, ONE roll
+        // Vanilla/Velors easy: `base + nextInt(2)`, ONE roll
         // (entities' `wave_count` early-returns the same).
         // Seed 3's first `next_bound(2)` is 1 and its second
         // is 0, so the old double-roll through `extra`
@@ -8991,7 +8991,7 @@ mod tests_bh_villager_lane_wave6 {
 
     #[test]
     fn profession_from_id_rejects_double_namespace() {
-        // Horizon's `find` strips `minecraft:` itself, so a
+        // Velors's `find` strips `minecraft:` itself, so a
         // double-prefixed id used to resolve as vanilla.
         assert_eq!(Profession::from_id("minecraft:minecraft:farmer"),
                    None);
@@ -9045,7 +9045,7 @@ mod tests_bh_villager_lane_wave6 {
 
     #[test]
     fn item_sense_sensor_box_and_first_tie() {
-        // Horizon `villager_item_sense`: bounds inflated
+        // Velors `villager_item_sense`: bounds inflated
         // 32/16/32 AND squared distance < 32^2, strict
         // improvement only (first equidistant drop wins).
         // The fallback used a plain 32 sphere + `min_by`
@@ -9087,7 +9087,7 @@ mod tests_bh_villager_lane_wave6 {
         world.dropped[0] = bread([0.5, 80.5, 0.5]);
         assert_eq!(a.item_sense(&world, 1),
                    Some([0.5, 80.5, 0.5]));
-        // Horizontal boundary stays the sphere: 31 away
+        // Velorstal boundary stays the sphere: 31 away
         // sensed, exactly 32 not (strict <).
         world.dropped[0] = bread([31.5, 64.5, 0.5]);
         assert_eq!(a.item_sense(&world, 1),
@@ -9095,7 +9095,7 @@ mod tests_bh_villager_lane_wave6 {
         world.dropped[0] = bread([32.5, 64.5, 0.5]);
         assert_eq!(a.item_sense(&world, 1), None);
         // Equidistant pair: first in scan order wins, in
-        // either order (Horizon's `d >= best` skip).
+        // either order (Velors's `d >= best` skip).
         world.dropped = vec![bread([2.5, 64.5, 0.5]),
                              bread([-1.5, 64.5, 0.5])];
         assert_eq!(a.item_sense(&world, 1),
@@ -9305,7 +9305,7 @@ mod tests_bh_villager_lane_wave7 {
     #[test]
     fn fallback_phantom_id_zero_never_acts() {
         // Id 0 is never a villager (direct path rejects it in
-        // `horizon_villager_id`): a phantom farmer row must
+        // `velors_villager_id`): a phantom farmer row must
         // not birth, trade, work, sense, or read reputation
         // through the fallback adapter either.
         let mut a = BedrockVillagerAdapter;
@@ -9989,7 +9989,7 @@ mod tests_bh_villager_lane_wave13 {
         // against an i32::MAX bread stack ate one item
         // per loop turn — 536,870,915 turns in one birth.
         // Bulk eating must land exactly where the
-        // one-by-one Horizon loop lands: deficit
+        // one-by-one Velors loop lands: deficit
         // 2,147,483,660 points, ceil(/4) bread reaches
         // exactly 12, digest 12 -> 0, rest stays stacked.
         let mut v = VillagerActor::new(1, [0, 64, 0],
@@ -10154,11 +10154,11 @@ mod tests_bh_villager_lane_wave14 {
                     .into_iter().next(),
                 "pick vs sorted head {candidates:?} {claimed:?}");
         }
-        // Direct-match `from_horizon` must stay the exact
-        // inverse of `horizon()` for every variant (a swapped
+        // Direct-match `from_velors` must stay the exact
+        // inverse of `velors()` for every variant (a swapped
         // arm would silently reclassify a workstation).
         for poi in PoiType::ALL {
-            assert_eq!(PoiType::from_horizon(poi.horizon()), poi);
+            assert_eq!(PoiType::from_velors(poi.velors()), poi);
         }
     }
 }

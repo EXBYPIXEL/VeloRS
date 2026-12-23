@@ -2,7 +2,7 @@
 """Derive worldgen-bundle/block_flags.json -- and why it needs facts.json.
 
 Research result (code, not guesswork): GeneratorData::load
-(crates/horizon-world/src/worldgen/generator/data.rs) reads
+(crates/velors-world/src/worldgen/generator/data.rs) reads
 block_flags.json as Vec<(bool, bool)> -- [is_air, has_fluid] per
 registry state, in registry order -- and hard-errors unless
 flags.len() == registry.len(). The registry is the Java-shaped
@@ -21,8 +21,8 @@ Consequences:
     names, waterlogged properties) would fabricate registry facts and
     silently desync from registry.len() ordering. This tool therefore
     refuses a datapack-only derivation instead of guessing.
-  * facts.json itself is a prepared-resources export (Horizon
-    horizon-prepare's VanillaHeightmapOracle over the pinned 26.3
+  * facts.json itself is a prepared-resources export (Velors
+    velors-prepare's VanillaHeightmapOracle over the pinned 26.3
     server jar; docs/PREPARED_RESOURCES.md). Until that export exists
     locally, GeneratorData::load cannot run -- block_flags is one of
     the data-parked blockers, not a converter bug.

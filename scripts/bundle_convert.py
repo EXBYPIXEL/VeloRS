@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Convert the vanilla datapack into GeneratorData's worldgen-bundle maps.
 
-Target format (crates/horizon-world/src/worldgen/generator/data.rs,
+Target format (crates/velors-world/src/worldgen/generator/data.rs,
 GeneratorData::load): a bundle directory whose files are JSON objects
 mapping a canonical resource id ("minecraft:plains") to that
 resource's JSON *text* (a string, not a nested object). Required maps

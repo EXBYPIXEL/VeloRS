@@ -485,7 +485,7 @@ pub fn level_settings_bytes_for(
     w.string("");
     w.varint(0);
     w.varint(if world.flat { 2 } else { 1 }); // generator
-    w.varint(horizon_core::game_mode::GameMode::bedrock_id_from_raw_id(
+    w.varint(velors_core::game_mode::GameMode::bedrock_id_from_raw_id(
         world.gamemode,
     ) as i64);
     w.bool(world.hardcore);
@@ -581,7 +581,7 @@ pub fn start_game_packet_for(
     w.packet(PK_START_GAME);
     w.varint(player.runtime_id);
     w.varuint(player.runtime_id as u64);
-    w.varint(horizon_core::game_mode::GameMode::bedrock_id_from_raw_id(
+    w.varint(velors_core::game_mode::GameMode::bedrock_id_from_raw_id(
         player.gamemode,
     ) as i64);
     let (x, y, z) = player.position;

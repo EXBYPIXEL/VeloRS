@@ -1,10 +1,10 @@
-//! Bedrock-facing wrapper over Horizon's vendored `NoiseRouter`
-//! (`crates/horizon-world/src/worldgen/router.rs`, LGPL-3.0-or-later;
+//! Bedrock-facing wrapper over Velors's vendored `NoiseRouter`
+//! (`crates/velors-world/src/worldgen/router.rs`, LGPL-3.0-or-later;
 //! attribution in `NOTICE.md`).
 //!
 //! # Version check: Java 26.3 router vs Bedrock 1.21.50
 //!
-//! Horizon's router is explicitly "the eight terrain-router fields
+//! Velors's router is explicitly "the eight terrain-router fields
 //! used by Java Edition 26.3" (`router.rs:1`): `temperature`,
 //! `vegetation`, `continents`, `erosion`, `depth`, `ridges`,
 //! `chunk_surface_level`, `final_density`. It is only a root-binding
@@ -13,7 +13,7 @@
 //! caller-owned `DensityRegistry` graph, and `compile` turns them
 //! into `RouterSamplers` through one shared `DensityCompiler`. The
 //! trees themselves always come from the caller's registry JSON;
-//! Horizon ships no drop-in Bedrock 1.21.50 parameter set (already
+//! Velors ships no drop-in Bedrock 1.21.50 parameter set (already
 //! noted in `src/vanilla_noise.rs`), and Bedrock itself has no
 //! datapack `noise_router` JSON at all — its values are the fixed
 //! 1.21.50 trees/parameters `src/density.rs` encodes.
@@ -38,7 +38,7 @@
 //! | `vein_toggle` / `vein_ridged` / `vein_gap` | **no slot** — 26.3 ore veins carry their own feature densities |
 //! | preliminary surface level (a scan, not a root, in 1.21) | router `chunk_surface_level`, a `find_top_surface` density root |
 //!
-//! Two semantic traps in that last row: Horizon's
+//! Two semantic traps in that last row: Velors's
 //! `FindTopSurfaceSampler` tests `density > 0.0`, while the 1.21
 //! preliminary scan tests `initial_density > 0.390625`, so the
 //! Bedrock binding below feeds it `initial_density - 0.390625`; and
@@ -51,7 +51,7 @@
 //!
 //! # Viability verdict
 //!
-//! Replacing the local JSON trees with Horizon's router: **not
+//! Replacing the local JSON trees with Velors's router: **not
 //! viable** — the router contains no trees, and feeding it 26.3
 //! datapack trees would change terrain values, not just code.
 //! Replacing the manual root-id array + compile loop in
@@ -95,7 +95,7 @@
 //! level (worldgen.rs:2133) and the final-density grid/sampler
 //! for terrain fill and heights. Counterpart parity: every
 //! `NoiseRouter`/`RouterSamplers` method in
-//! `crates/horizon-world/src/worldgen/router.rs` is wrapped
+//! `crates/velors-world/src/worldgen/router.rs` is wrapped
 //! (`from_json`+`compile` via `compile_json`, `compile_climate`
 //! via [`BedrockRouter::compile_climate_json`], `function`,
 //! `get` via `sampler`, `climate_sampler`). Honest non-live
@@ -114,7 +114,7 @@
 //! `vanilla_noise::Climate::sample` at the quart origin
 //! (quart-cached) decides biomes, and
 //! `live48::biome::climate_sampler_for_seed` composes its own
-//! sampler from `Climate::horizon_fields` plus a caller depth;
+//! sampler from `Climate::velors_fields` plus a caller depth;
 //! `router().climate_sampler()` likewise has only its
 //! quantized-agreement test. [`BedrockRouter::climate`] now
 //! supplies the exact five-axis block-column shape
@@ -139,7 +139,7 @@
 //!   two names, never a second sample.
 //! - Biome quart (quantized `i64` x10000, six axes incl. depth):
 //!   [`BedrockRouter::climate_sampler`], whose `sample` takes
-//!   quart positions and shifts `<< 2` itself (Horizon
+//!   quart positions and shifts `<< 2` itself (Velors
 //!   `ClimateSampler`). Never pre-shift, and never feed its
 //!   quantized axes to a block-column consumer expecting `f64`.
 //!
@@ -158,17 +158,17 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use horizon_core::density::graph::{CompileError, DensityCompiler};
+use velors_core::density::graph::{CompileError, DensityCompiler};
 #[cfg(all(test, feature = "g5-tests"))]
-use horizon_core::density::graph::FunctionId;
-use horizon_core::density::{DensitySampler, SampleError, SamplerContext};
+use velors_core::density::graph::FunctionId;
+use velors_core::density::{DensitySampler, SampleError, SamplerContext};
 #[cfg(all(test, any(feature = "g5-tests", feature = "core-tests")))]
-use horizon_world::worldgen::climate::ClimateSampler;
-use horizon_world::worldgen::density::DensityRegistry;
-use horizon_world::worldgen::router::{NoiseRouter, RouterField, RouterSamplers};
-use horizon_world::worldgen::DecodeError;
+use velors_world::worldgen::climate::ClimateSampler;
+use velors_world::worldgen::density::DensityRegistry;
+use velors_world::worldgen::router::{NoiseRouter, RouterField, RouterSamplers};
+use velors_world::worldgen::DecodeError;
 
-pub(crate) use horizon_world::worldgen::router::RouterField as Field;
+pub(crate) use velors_world::worldgen::router::RouterField as Field;
 
 /// Registry roots the production trees are bound under
 /// (`src/density.rs` registers them under these names; a test
@@ -202,7 +202,7 @@ pub(crate) const INITIAL_DENSITY_ROOT: &str = "velors:density/initial_density";
 pub(crate) const FINAL_DENSITY_ROOT: &str = "velors:density/final_density";
 
 /// The router JSON binding the Bedrock 1.21.50 overworld roots that
-/// `src/density.rs` registers, in Horizon's 26.3 eight-field shape.
+/// `src/density.rs` registers, in Velors's 26.3 eight-field shape.
 /// All eight roots exist in the production registry (see header),
 /// including `temperature`/`vegetation` as `d_climate(..)`
 /// shifted-noise trees. `chunk_surface_level` reproduces the 1.21
@@ -237,9 +237,9 @@ pub(crate) const BEDROCK_OVERWORLD_ROUTER_JSON: &str = r#"{
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg(all(test, feature = "g5-tests"))]
 pub(crate) enum SlotHome {
-    /// A field of Horizon's eight-field `NoiseRouter`.
+    /// A field of Velors's eight-field `NoiseRouter`.
     Router(RouterField),
-    /// A field of Horizon's `AquiferConfig` (name as in its JSON).
+    /// A field of Velors's `AquiferConfig` (name as in its JSON).
     Aquifer(&'static str),
     /// No 26.3 slot; keep it outside the router.
     Separate(&'static str),
@@ -361,7 +361,7 @@ impl From<CompileError> for RouterError {
     }
 }
 
-/// Compiled Horizon router samplers behind Bedrock-facing accessors.
+/// Compiled Velors router samplers behind Bedrock-facing accessors.
 /// The samplers share the caller's compiler cache namespace, so a
 /// `SamplerContext` sampling them must belong to that graph alone
 /// (same contract `src/density.rs` already follows).
@@ -374,7 +374,7 @@ pub struct BedrockRouter {
 }
 
 impl BedrockRouter {
-    /// Decode `json` (Horizon's eight-field shape) into `registry`,
+    /// Decode `json` (Velors's eight-field shape) into `registry`,
     /// then compile all eight roots through a fresh seeded compiler
     /// built from that registry's graph. The compiler is returned
     /// so the caller compiles its remaining roots (caves,
@@ -407,13 +407,13 @@ impl BedrockRouter {
         Self::compile_json(BEDROCK_OVERWORLD_ROUTER_JSON, registry, seed, use_legacy_random)
     }
 
-    /// Counterpart parity for Horizon's
+    /// Counterpart parity for Velors's
     /// `NoiseRouter::compile_climate`: decode `json`, then compile
     /// only the six climate roots (temperature..ridges, vanilla
     /// sampler-binding order) — `chunk_surface_level` and
     /// `final_density` are decoded but not compiled, so a caller
     /// that only needs biome climate never pays their compile
-    /// cost. They must still be present and decode: Horizon's
+    /// cost. They must still be present and decode: Velors's
     /// `from_json` decodes all eight roots atomically, so a
     /// missing or invalid terrain root fails here too (pinned by
     /// test) — this is not a way to bind a six-field JSON. The
@@ -449,9 +449,9 @@ impl BedrockRouter {
     ) -> Result<(Self, DensityCompiler), RouterError> {
         let mut fields: BTreeMap<&'static str, String> = BTreeMap::new();
         for (field, name) in roots {
-            // Same normalization + charset as Horizon's registry
+            // Same normalization + charset as Velors's registry
             // `identifier()` (density.rs:17), delegated to
-            // horizon-core's `Identifier`: a missing or empty
+            // velors-core's `Identifier`: a missing or empty
             // namespace defaults to `minecraft`, because the
             // registry stores roots under the normalized name and
             // `reference`/`value` look up exactly. The charset
@@ -462,12 +462,12 @@ impl BedrockRouter {
             // this check never refused, unlike vanilla — still
             // proceeds to the registry lookup below (so `..:path`
             // is `UnknownRoot`, not `InvalidRootName`).
-            let normalized = match horizon_core::identifier::Identifier::try_parse(name) {
+            let normalized = match velors_core::identifier::Identifier::try_parse(name) {
                 Some(id) if !id.path().is_empty() => id.to_string(),
                 _ => match name.strip_prefix("..:") {
                     Some(path)
                         if !path.is_empty()
-                            && horizon_core::identifier::Identifier::is_valid_path(path) =>
+                            && velors_core::identifier::Identifier::is_valid_path(path) =>
                     {
                         name.to_owned()
                     }
@@ -484,7 +484,7 @@ impl BedrockRouter {
             // some field is missing. Reject it here; indexing the
             // map for the absent field below would panic. Binding
             // two fields to one root name stays allowed (shared
-            // holder, as Horizon's own router test does).
+            // holder, as Velors's own router test does).
             if fields.insert(field.name(), name).is_some() {
                 return Err(RouterError::DuplicateField(field.name()));
             }
@@ -512,7 +512,7 @@ impl BedrockRouter {
         self.samplers.get(field)
     }
 
-    /// Horizon's six-field climate sampler (temperature, vegetation,
+    /// Velors's six-field climate sampler (temperature, vegetation,
     /// continents, erosion, depth, ridges) over the same roots.
     /// Samples at quart positions (`<< 2`), unlike
     /// `vanilla_noise::Climate::sample` (block columns) — see the
@@ -863,7 +863,7 @@ mod tests {
     fn bedrock_overworld_json_compiles_against_local_root_shape() {
         // Stand-in registry with the production root names (constant
         // trees): proves the JSON shape decodes/compiles through
-        // Horizon, including the inline find_top_surface root.
+        // Velors, including the inline find_top_surface root.
         // Temperature/vegetation carry distinct constants so a
         // swapped temp/veg binding cannot pass (pass3: both roots
         // are registered in density.rs as d_climate trees).
@@ -1032,7 +1032,7 @@ mod tests {
     #[test]
     fn climate_sampler_quantizes_temperature_and_humidity() {
         // Quart contract counterpart: climate_sampler shifts
-        // quart << 2 itself and quantizes x10000 (Horizon
+        // quart << 2 itself and quantizes x10000 (Velors
         // TargetPoint); vegetation surfaces as humidity.
         // Binary-exact constants so quantization is exact.
         let roots: [(&str, &str); 8] = [
@@ -1120,7 +1120,7 @@ mod tests {
 
     #[test]
     fn compile_named_roots_normalizes_default_namespace() {
-        // Horizon identifier(): "shared" and ":shared" both mean
+        // Velors identifier(): "shared" and ":shared" both mean
         // minecraft:shared, which is how the registry stored it.
         let registry = registry_with(&[("minecraft:shared", "0.5")]);
         let mut roots = RouterField::ALL.map(|field| (field, "shared"));

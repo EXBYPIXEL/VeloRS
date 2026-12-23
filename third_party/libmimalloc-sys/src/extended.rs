@@ -234,7 +234,7 @@ extern "C" {
     pub fn mi_collect(force: bool);
 
     /// The calling thread's mimalloc identity, as written into its pages'
-    /// `xthread_id` (Horizon addition; not an OS thread id).
+    /// `xthread_id` (Velors addition; not an OS thread id).
     pub fn mi_thread_id() -> usize;
 
     /// Checked free: If `p` came from mimalloc's heap (as decided by

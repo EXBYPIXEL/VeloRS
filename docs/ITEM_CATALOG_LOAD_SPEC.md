@@ -1,7 +1,7 @@
 # ITEM_CATALOG_LOAD_SPEC — load a real item catalog (step 1 for mob/item adoptions)
 
 Snapshot: 2026-12-16 Asia/Tehran. Docs lane only: **no cargo run, no
-`src/` edit, no phone test.** Input: `docs/HORIZON_GAMEPLAY_DEAD_TRIAGE.md`
+`src/` edit, no phone test.** Input: `docs/VELORS_GAMEPLAY_DEAD_TRIAGE.md`
 §2/§6 (gameplay-dead triage, msg 1847): the † mob/item adoptions
 (`allays`, `foxes`, `pandas`+`panda_level`, `item_nbt`, `banner_layer`,
 `blocks`) are blocked on a real item catalog. This spec is that
@@ -10,27 +10,27 @@ prerequisite, step 1, and nothing else: it does not adopt any † module.
 ## 0. Verdict — two routes, only one is buildable today
 
 **Route B (this spec, recommended): build one real, populated
-`horizon_items::items::Items` catalog once, from data already vendored
+`velors_items::items::Items` catalog once, from data already vendored
 in this repo** (Bedrock 1.21.50 `data/` tables + the `src/items.rs`
 Bedrock tables + `src/registry.rs` name/aux mapping), cache it, and lend
 `&Items` to entities/mob passes. Every prototype in it is a Bedrock
-value in Horizon's `ItemInfo` shape. This is honest naming: it is a
-*loaded Bedrock catalog*, **not** a call to Horizon's `Items::load`, and
-must never be reported to EXBY as "Horizon items.json loaded".
+value in Velors's `ItemInfo` shape. This is honest naming: it is a
+*loaded Bedrock catalog*, **not** a call to Velors's `Items::load`, and
+must never be reported to EXBY as "Velors items.json loaded".
 
 **Route A (literal `Items::load`) is blocked, not merely unwired.**
 `Items::load(root, registry, facts, overlay, defaults)`
-(`crates/horizon-items/src/items.rs:1029`) reads a *prepared Horizon
+(`crates/velors-items/src/items.rs:1029`) reads a *prepared Velors
 resource root*: `items.json` (default-component report, via
-`horizon_world::item_defaults::read`, `item_defaults.rs:260`),
+`velors_world::item_defaults::read`, `item_defaults.rs:260`),
 `facts.json` + `block-behaviours.json` + `gameplay-facts.json` (via
-`BlockRegistry`/`BlockFacts::load`, `crates/horizon-items/src/blocks.rs:304`),
+`BlockRegistry`/`BlockFacts::load`, `crates/velors-items/src/blocks.rs:304`),
 plus `data/<ns>/tags/**`, loot tables, enchantment/instrument/song files
 under that root (`load_with`, `items.rs:1130`). None of that is on disk:
 no `.local/` in this repo, no `items.json` anywhere outside `target/`
 (re-grepped this pass), and `docs/PREPARED_RESOURCES.md` already proved
 the five prepared files are absent, cannot be faithfully synthesized
-from vendored crates/`data/`, and require running `horizon-prepare`
+from vendored crates/`data/`, and require running `velors-prepare`
 over a Java Edition **26.3** install with JDK 25. Even if obtained,
 Route A imports Java 26.3 prototypes into a Bedrock 1.21.50 server
 (post-1.21.50 items, Java values where Bedrock differs — e.g. totem
@@ -43,8 +43,8 @@ it inside step 1, and do not fake its inputs.
 
 - `grep -rn "Items::load" src/ tests/` → **0 callers**. The only
   `Items::load` call sites in the tree are inside the vendored crate's
-  own tests (`crates/horizon-items/src/items.rs:3614` `prepared_items()`,
-  which itself returns `None` unless `.local/horizon-client/26.3/items.json`
+  own tests (`crates/velors-items/src/items.rs:3614` `prepared_items()`,
+  which itself returns `None` unless `.local/velors-client/26.3/items.json`
   exists; `loot_query_tests.rs:331`).
 - `grep -rn "Items::empty" src/` → **15 hits: 12 production
   constructions + 3 explanatory comments**:
@@ -53,23 +53,23 @@ it inside step 1, and do not fake its inputs.
   `src/entities.rs` ×1 (15434, inside `build_items`), plus comments at
   `src/items.rs:1176,1181,4752` and `src/mob_passive.rs:65`.
   Line numbers are a dated snapshot — re-grep before quoting.
-- `Items::empty()` (`crates/horizon-items/src/items.rs:1449`) is
+- `Items::empty()` (`crates/velors-items/src/items.rs:1449`) is
   literally all-default: no items, no tags, no prototypes
   (`component_defaults`), no loot, no enchantments, no songs/instruments.
   `Items::get(id)` therefore returns `None` for every id.
 - The consequence is already documented in-tree:
   `src/mob_passive.rs` header — delegating `fox_food` to an empty
   catalog "would return false for every item", because
-  `horizon_gameplay::foxes::fox_food(items, item)`
-  (`crates/horizon-gameplay/src/foxes.rs:147`) is
+  `velors_gameplay::foxes::fox_food(items, item)`
+  (`crates/velors-gameplay/src/foxes.rs:147`) is
   `items.get(item).is_some_and(|i| i.food.is_some() && i.consumable.is_some())`.
-  Same shape for every catalog-reading Horizon rule: tag membership,
+  Same shape for every catalog-reading Velors rule: tag membership,
   villager food, equip rules, tool rules, bundle prototypes.
 - What exists instead today is per-call synthesis, not a catalog:
-  - `src/items.rs:5038` `horizon_item_definition(name) -> ItemInfo`
-    projects the Bedrock tables into one Horizon prototype at a time
+  - `src/items.rs:5038` `velors_item_definition(name) -> ItemInfo`
+    projects the Bedrock tables into one Velors prototype at a time
     (header at `src/items.rs:26-28` and `:4750-4752` states plainly:
-    "no Horizon `items.json` catalog ships in this repo, so item
+    "no Velors `items.json` catalog ships in this repo, so item
     *definitions* cannot be read from the vendored crate").
   - `src/entities.rs:15421` `build_items(names)` hand-builds a partial
     `Items` per mob pass: `Items::empty()` + a name map of synthesised
@@ -78,7 +78,7 @@ it inside step 1, and do not fake its inputs.
     (spears, eggs, villager_picks_up, piglin_* …) via `set_tags`.
     Anything not named in that pass is absent; food/consumable/tool/
     cooldown prototypes are absent for everything.
-- `src/horizon_adapter.rs` header: the adapter owns **no live state**
+- `src/velors_adapter.rs` header: the adapter owns **no live state**
   (no statics, no caches, no registries); name/aux translation is
   delegated to `crate::registry`. The catalog design in §4 respects
   that: the adapter does not become a second registry.
@@ -91,9 +91,9 @@ it inside step 1, and do not fake its inputs.
 |---|---|---|
 | `data/item_table.txt` (~1,788 lines: `name,network_id,component_based`) | The Bedrock 1.21.50 item universe + wire ids | `include_str!` in `src/registry.rs:126`, parsed into `Registry.items/item_by_name/item_by_id` |
 | `data/block_registry.txt` `S\|` table (221 non-64 stacks) | Max stack sizes — the single source, `Registry::max_stack_size` (`src/registry.rs:471`) | `include_str!` `src/registry.rs:125`; `registry()` is a `OnceLock` (`:246`) |
-| `src/items.rs` Bedrock tables | Food/saturation/always-edible/remainder, consumable (via Horizon `parse_consumable`), death protection, use cooldown, tool tier/speed/damage-per-block, weapon wear + axe shield-disable, durability, equip slot, glider/bundle/dye, crafting remainder — already projected by `horizon_item_definition` (`:5038`) | compiled in; tests at `:5299` ff. |
+| `src/items.rs` Bedrock tables | Food/saturation/always-edible/remainder, consumable (via Velors `parse_consumable`), death protection, use cooldown, tool tier/speed/damage-per-block, weapon wear + axe shield-disable, durability, equip slot, glider/bundle/dye, crafting remainder — already projected by `velors_item_definition` (`:5038`) | compiled in; tests at `:5299` ff. |
 | `src/entities.rs` `item_info_for` extras | Armor/attack `ModifierRow`s, `villager_food` — the two fields the items.rs projection does not carry | compiled in (to be merged, §5.3) |
-| `src/registry.rs` mapping tables | `ITEM_RENAMES` (`:639`), `AUX_DEPENDENT` (`:680`), Bedrock-only ids, `bedrock_item_to_horizon` (`:834`), `bedrock_item_aux_to_horizon` (`:2544`), `horizon_item_to_bedrock[_aux]` (`:846/:2592`), pinned `beetroot`/`snow` in `src/horizon_adapter.rs:129` | compiled in, test-pinned |
+| `src/registry.rs` mapping tables | `ITEM_RENAMES` (`:639`), `AUX_DEPENDENT` (`:680`), Bedrock-only ids, `bedrock_item_to_velors` (`:834`), `bedrock_item_aux_to_velors` (`:2544`), `velors_item_to_bedrock[_aux]` (`:846/:2592`), pinned `beetroot`/`snow` in `src/velors_adapter.rs:129` | compiled in, test-pinned |
 | Hand-written tag sets | The 12 tags in `entities::build_items` + `PLANKS_TAG_MEMBERS` (`src/items.rs:4653`) | compiled in (to be moved, §5.5) |
 
 No new files, no new APK payload, no network, no prepared root. The
@@ -101,7 +101,7 @@ catalog is derived at startup from data the server already parses.
 
 ### 2.2 Not vendored — stays empty/default in step 1, named honestly
 
-These `Items` fields (`crates/horizon-items/src/items.rs:555`) have no
+These `Items` fields (`crates/velors-items/src/items.rs:555`) have no
 vendored Bedrock source and must **not** be invented:
 
 - `loot` / `predicates` — no Java datapack loot tables ship here
@@ -129,12 +129,12 @@ vendored Bedrock source and must **not** be invented:
 
 ## 3. Bedrock mapping rules (catalog keys)
 
-Consumers query the catalog with Horizon (Java-spelled) ids — that is
+Consumers query the catalog with Velors (Java-spelled) ids — that is
 what `fox_food(&items, "minecraft:sweet_berries")`, tag members, and
 `ItemStack.item` in the vendored crates assume. Therefore:
 
-1. **Key = Horizon id.** Each Bedrock item maps through
-   `registry().bedrock_item_to_horizon(name)` (item table first, then
+1. **Key = Velors id.** Each Bedrock item maps through
+   `registry().bedrock_item_to_velors(name)` (item table first, then
    block fallback; adapter pins `beetroot`→food and `snow`→layer).
    Identity for most ids; renames per `ITEM_RENAMES`
    (`tallgrass`→`short_grass`, `grass_path`→`dirt_path`,
@@ -142,8 +142,8 @@ what `fox_food(&items, "minecraft:sweet_berries")`, tag members, and
    `zombified_piglin_spawn_egg`, `*_double_slab`→slab, …).
 2. **Aux-dependent legacy ids expand to variants.** `dye`, `bed`,
    `skull`, `banner`, `spawn_egg`, `wool`, `planks`, … (`AUX_DEPENDENT`)
-   have no single Horizon id; each aux variant becomes its own catalog
-   entry via `bedrock_item_aux_to_horizon(name, aux)`
+   have no single Velors id; each aux variant becomes its own catalog
+   entry via `bedrock_item_aux_to_velors(name, aux)`
    (`dye` aux 14 → `minecraft:red_dye`, `bed` aux 0 → `minecraft:white_bed`,
    …). The implementer must expose the aux-family enumeration from
    `registry.rs` (the `AUX_FAMILIES` table behind `:2544`) rather than
@@ -151,7 +151,7 @@ what `fox_food(&items, "minecraft:sweet_berries")`, tag members, and
    gets **no** entry — a lookup for `minecraft:dye` returning a guessed
    prototype is exactly the passthrough the adapter forbids.
 3. **Bedrock-only ids** (education/chemistry/internal: `allow`,
-   `agent_spawn_egg`, …) have no Horizon counterpart. Include them
+   `agent_spawn_egg`, …) have no Velors counterpart. Include them
    keyed by their Bedrock id so `get()` succeeds with correct Bedrock
    max-stack/prototype (a Bedrock server must not treat its own items
    as unknown), and record them in the audit count (§8) so the set is
@@ -169,7 +169,7 @@ what `fox_food(&items, "minecraft:sweet_berries")`, tag members, and
    5 s. A test pins each (§8) so a future Route-A merge cannot silently
    overwrite them.
 6. **Duplicates collapse, first wins, and are counted.** Several
-   Bedrock ids map to one Horizon id (`wooden_door` + `item.wooden_door`
+   Bedrock ids map to one Velors id (`wooden_door` + `item.wooden_door`
    → `oak_door`). The builder keeps the first in item-table order,
    counts collisions, and the count/list is pinned by test (§8) — a
    new collision is a mapping change someone must look at, not a
@@ -180,13 +180,13 @@ what `fox_food(&items, "minecraft:sweet_berries")`, tag members, and
 ```rust
 // src/items.rs (inventory::items) — builder + cache owner,
 // same pattern as registry::registry() / REGISTRY OnceLock.
-pub fn build_bedrock_item_catalog() -> horizon_items::items::Items;
-pub fn item_catalog() -> &'static horizon_items::items::Items; // OnceLock
+pub fn build_bedrock_item_catalog() -> velors_items::items::Items;
+pub fn item_catalog() -> &'static velors_items::items::Items; // OnceLock
 
-// src/horizon_adapter.rs — no state, thin lend + type re-export,
+// src/velors_adapter.rs — no state, thin lend + type re-export,
 // consistent with its "owns no live state" header.
-pub use horizon_items::items::Items as HorizonItems;
-pub fn horizon_item_catalog() -> &'static HorizonItems {
+pub use velors_items::items::Items as VelorsItems;
+pub fn velors_item_catalog() -> &'static VelorsItems {
     crate::inventory::items::item_catalog()
 }
 ```
@@ -220,8 +220,8 @@ every row lands in exactly one of {entry, aux-expanded, bedrock-only,
 collision} and the four counts sum to the row count (test, §8).
 
 ### 5.2 Prototype per entry
-Start from `horizon_item_definition(bedrock_name)` — do not write a
-second projection. Then set `id` to the catalog key (Horizon id), and
+Start from `velors_item_definition(bedrock_name)` — do not write a
+second projection. Then set `id` to the catalog key (Velors id), and
 merge the two `entities::item_info_for` extras (§5.3). For aux
 variants, the definition is taken from the variant's Bedrock form
 where the tables key on it (e.g. dye colours), else from the family
@@ -232,7 +232,7 @@ than letting it pass unnoticed.
 ### 5.3 Merge, then delete the duplicate
 Move armor/attack `ModifierRow` construction and `villager_food`
 lookup out of `entities::item_info_for` into the single definition
-path (extend `horizon_item_definition` or a `catalog_definition`
+path (extend `velors_item_definition` or a `catalog_definition`
 wrapper in `items.rs`). After the swap, `item_info_for` and
 `build_items` are deleted from `entities.rs` in the same change —
 leaving them would recreate the duplication the triage complains about.
@@ -242,9 +242,9 @@ leaving them would recreate the duplication the triage complains about.
 - `registry_order`: same as `order`. Java network-id order is
   prepared-root data and does not exist here; document the field as
   Bedrock item-table order, do not claim vanilla Java order.
-- `block_items`: for each registry block, Horizon block id →
-  Horizon item id, only when that item exists in the catalog
-  (block name via `bedrock_block_to_horizon`, item form via the
+- `block_items`: for each registry block, Velors block id →
+  Velors item id, only when that item exists in the catalog
+  (block name via `bedrock_block_to_velors`, item form via the
   item mapping; `stone`→`stone`, crop `beetroots`→`beetroot`).
   Name-to-name only; no state ids (§2.2).
 
@@ -257,7 +257,7 @@ plus `minecraft:planks` from `PLANKS_TAG_MEMBERS`, applied via
 `set_tags(TagRegistry::Item, …)` so both set and order views fill.
 Before landing, grep the vendored consumers
 (`item_in_tag|block_in_tag|entity_type_in_tag|tag_members` in
-`crates/horizon-gameplay`, `crates/horizon-items`) and list every tag
+`crates/velors-gameplay`, `crates/velors-items`) and list every tag
 a to-be-adopted module reads that this catalog does **not** provide —
 that list goes in the PR/report, not silently to false at runtime.
 Block/entity/fluid tags stay empty in step 1 unless that grep shows a
@@ -284,7 +284,7 @@ the missing source. `ItemInfo.block = None` always (§2.2).
 Bundle-weight sites — `src/items.rs:1210,1245,2386`,
 `src/crafting.rs:149`, `src/containers.rs:4991,5027` — deliberately
 use `Items::empty()` + a `minecraft:max_stack_size` component override
-so Horizon's `clean_stack` cannot strip the Bedrock max-stack against
+so Velors's `clean_stack` cannot strip the Bedrock max-stack against
 a prototype (`src/items.rs:1176-1181` warning). With
 `component_defaults` empty (§5.7) a swap is *probably* a no-op, but
 "probably" is not acceptable here: these sites keep the empty catalog
@@ -346,7 +346,7 @@ Unit tests beside the builder in `src/items.rs` (names indicative):
    II 40 s (Bedrock, not Java 45 s), honey_bottle use remainder +
    40 t drink.
 3. `fox_food_truthful` — direct vendored call:
-   `horizon_gameplay::foxes::fox_food(catalog, "minecraft:sweet_berries")`
+   `velors_gameplay::foxes::fox_food(catalog, "minecraft:sweet_berries")`
    is true; `"minecraft:stone"` false; unknown id false. (This is the
    exact call `mob_passive.rs` says is blocked today.)
 4. `catalog_mapping` — `short_grass` present (from `tallgrass`),
@@ -374,13 +374,13 @@ Acceptance for step 1: tests green, `build_items`/`item_info_for`
 deleted, audit line in startup log, empty-site grep shows only the
 §6.1 keepers (+ any §6.3 sites explicitly left, with reason), and the
 report to EXBY states plainly: catalog is Bedrock-table-derived, not
-Horizon `items.json`; loot/enchantments/tags beyond §5.5 still empty;
+Velors `items.json`; loot/enchantments/tags beyond §5.5 still empty;
 nothing phone-proven yet.
 
 ## 9. Order of work
 
 1. Builder + cache + audit + tests 1–7 (no consumer changes).
-2. Adapter lend (`horizon_item_catalog`) + startup warm + log line.
+2. Adapter lend (`velors_item_catalog`) + startup warm + log line.
 3. Entities swap: delete `build_items`/`item_info_for`, borrow catalog;
    mob-passive catalog parameter plumbed (adoption of † ticks is the
    following lane).
@@ -392,7 +392,7 @@ nothing phone-proven yet.
 ## 10. Route A, if EXBY ever orders literal `Items::load`
 
 Prerequisites, all currently absent: prepared root from
-`horizon-prepare` (Java 26.3 install + server jar + JDK 25,
+`velors-prepare` (Java 26.3 install + server jar + JDK 25,
 `docs/PREPARED_RESOURCES.md` §2/§4), a decision on bundling that root
 into the APK vs loading from device storage, filtering Java 26.3
 prototypes to Bedrock 1.21.50 (drop post-1.21.50 items, override
@@ -403,7 +403,7 @@ that explicitly, Route B is the catalog.
 
 ## 11. Honest one-liner for EXBY
 
-کاتالوگ آیتم Horizon هنوز لود نمی‌شه: `Items::load` هیچ صدا‌زننده‌ای
+کاتالوگ آیتم Velors هنوز لود نمی‌شه: `Items::load` هیچ صدا‌زننده‌ای
 نداره و همه‌جا `Items::empty()` خالیه، برای همین مثلاً `fox_food`
 همیشه false می‌ده و ماب‌های † (روباه/آلای/پاندا) گیر کردن. فایل‌های
 prepared جاوا (items.json و…) هم روی دیسک نیستن و توی APK هم نیستن،

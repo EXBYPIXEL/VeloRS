@@ -1,5 +1,5 @@
-//! live48 lane: vendored Horizon `worldgen::generator`
-//! (`crates/horizon-world/src/worldgen/generator.rs`
+//! live48 lane: vendored Velors `worldgen::generator`
+//! (`crates/velors-world/src/worldgen/generator.rs`
 //! + `generator/` submodules).
 //!
 //! TRIPWIRE / SINGLE OWNER OF THE DECISION, NOT A LIVE GENERATOR.
@@ -83,7 +83,7 @@
 //! - The live Bedrock pipeline is therefore the sole generator
 //!   today (`SOLE_OWNER == GeneratorOwner::LiveBedrockPipeline`).
 //!   It is already a full generator and already calls vendored
-//!   Horizon piecemeal where the boundary is expressible
+//!   Velors piecemeal where the boundary is expressible
 //!   (`src/worldgen.rs` + `src/density.rs` + `src/features.rs`
 //!   + `src/structures.rs` + `src/jigsaw.rs` +
 //!   `src/biome_params.rs` + `src/dimensions.rs`; line counts
@@ -101,8 +101,8 @@
 //!   caches and edits.
 //!
 //! Version check first (the decisive mismatch):
-//! - Vendored Horizon is Java Edition 26.3:
-//!   `crates/horizon-core/src/version.rs` — `VERSION_ID = "26.3"`,
+//! - Vendored Velors is Java Edition 26.3:
+//!   `crates/velors-core/src/version.rs` — `VERSION_ID = "26.3"`,
 //!   `PROTOCOL_VERSION = 777`, `DATA_VERSION = 5023`.
 //! - This server targets Bedrock 1.21.50, protocol 766
 //!   (`Cargo.toml` description; `src/packets.rs`).
@@ -138,10 +138,10 @@
 //!    source the server actually owns and initialises once
 //!    (the bundle's `block_flags.json` is sized against it).
 //!    Partial registries exist but none qualifies:
-//!    `block_tick::HorizonBridge` holds an
+//!    `block_tick::VelorsBridge` holds an
 //!    `Arc<BlockRegistry>` loaded from per-player prepared
 //!    Java 26.3 resources (explicitly NOT bundled in the APK),
-//!    and `features::horizon_feature_registry` builds a
+//!    and `features::velors_feature_registry` builds a
 //!    4-state (air/stone/cave_air/void_air) registry for
 //!    feature-binding decode only. Neither is `&'static` nor
 //!    sized against a shipped bundle. The promotion mechanism
@@ -246,11 +246,11 @@
 //! c. Flip `CURRENT_FACTS` field-by-field only as each fact is
 //!    proven, `SOLE_OWNER` follows automatically via `owner()`;
 //!    update the `src/lib.rs` tripwire test to assert
-//!    `WholesaleOnly` + `VendoredHorizonWholesale` instead of
+//!    `WholesaleOnly` + `VendoredVelorsWholesale` instead of
 //!    blocked. If the integrator does not want the guard kept
 //!    after the flip, delete the guard code in this file in
 //!    that same change — never before it.
-//! Until then the piecemeal Horizon calls already live in the
+//! Until then the piecemeal Velors calls already live in the
 //! pipeline above remain the correct adoption route.
 //!
 //! TRIPWIRE LIMITS (audit 2026-12-16, do not oversell):
@@ -287,14 +287,14 @@
 //!   snapshot check bound to its SNAPSHOT id. The vendored generator is NOT
 //!   live and nothing here claims fully-live or vanilla.
 
-/// Vendored Horizon version: single owner is
-/// `horizon_core::version::VANILLA_VERSION` (no local copy).
+/// Vendored Velors version: single owner is
+/// `velors_core::version::VANILLA_VERSION` (no local copy).
 #[allow(dead_code)] // recorded version pin: test-only, no production caller
-const VENDORED_JAVA_VERSION: &str = horizon_core::version::VANILLA_VERSION;
-/// Vendored Horizon Java protocol: single owner is
-/// `horizon_core::version::JAVA_PROTOCOL_VERSION` (no local copy).
+const VENDORED_JAVA_VERSION: &str = velors_core::version::VANILLA_VERSION;
+/// Vendored Velors Java protocol: single owner is
+/// `velors_core::version::JAVA_PROTOCOL_VERSION` (no local copy).
 #[allow(dead_code)] // recorded version pin: test-only, no production caller
-const VENDORED_JAVA_PROTOCOL: i32 = horizon_core::version::JAVA_PROTOCOL_VERSION;
+const VENDORED_JAVA_PROTOCOL: i32 = velors_core::version::JAVA_PROTOCOL_VERSION;
 /// This server's Bedrock version (`Cargo.toml`).
 #[allow(dead_code)] // recorded version pin: test-only, no production caller
 const TARGET_BEDROCK_VERSION: &str = "1.21.50";
@@ -339,8 +339,8 @@ pub(crate) enum Verdict {
 enum GeneratorOwner {
     /// Live Bedrock pipeline (`src/worldgen.rs` et al.).
     LiveBedrockPipeline,
-    /// Vendored Horizon generator, wholesale, after the flip.
-    VendoredHorizonWholesale,
+    /// Vendored Velors generator, wholesale, after the flip.
+    VendoredVelorsWholesale,
 }
 
 /// One unmet sole-generator requirement (header list 1-7).
@@ -510,7 +510,7 @@ pub(crate) const fn verdict(facts: AdoptionFacts) -> Verdict {
 const fn owner(facts: AdoptionFacts) -> GeneratorOwner {
     match verdict(facts) {
         Verdict::WholesaleOnly => {
-            GeneratorOwner::VendoredHorizonWholesale
+            GeneratorOwner::VendoredVelorsWholesale
         }
         Verdict::BlockedDeleteDuplicate => {
             GeneratorOwner::LiveBedrockPipeline
@@ -562,11 +562,11 @@ const _: () = assert!(matches!(
 // ---------------------------------------------------------------------
 // Wholesale-flip prerequisites, built 2026-12-17 (EXBY order: bring
 // the incomplete parts, no trace of old local generation, piece by
-// piece from Horizon). These are the sole-owner pieces the header
+// piece from Velors). These are the sole-owner pieces the header
 // list 1-5 names -- bundle probe, `&'static` registry promotion,
 // Java 26.3 -> Bedrock 1.21.50 mapping audit, the one
 // `ProtoChunk` -> `ChunkData` adapter, and the 3x3 neighbourhood
-// scheduler -- built here, in this file, from the vendored Horizon
+// scheduler -- built here, in this file, from the vendored Velors
 // generator (`OverworldGenerator` / `GeneratorData` / `ProtoChunk`)
 // and the official bundle's GeyserMC mapping tables
 // (`geyser_block_mapping.json` / `geyser_biomes.json`, fetched
@@ -597,7 +597,7 @@ const _: () = assert!(matches!(
 // out beside `ChunkData` (which has no field for them) for the
 // flip to persist; `ProtoChunk::saved_root` (unmodelled root
 // keys of a saved proto) is NOT carried yet -- it is
-// `pub(crate)` inside horizon-world, so this cross-crate
+// `pub(crate)` inside velors-world, so this cross-crate
 // adapter cannot read it, and `AdaptedChunk::saved_root` is
 // `None` (not carried), never a fabricated empty compound;
 // fresh `generate_proto` protos construct it empty today, so
@@ -634,8 +634,8 @@ pub(crate) const REQUIRED_BUNDLE_FILES: [&str; 11] = [
 
 /// Which required bundle files are absent or unusable under
 /// `dir`, without attempting a load (same probe shape as
-/// `HorizonBridge::missing_resources`). Empty = load can be
-/// attempted; contents are still validated by Horizon itself.
+/// `VelorsBridge::missing_resources`). Empty = load can be
+/// attempted; contents are still validated by Velors itself.
 /// Unusable counts as missing, named here, because the loader's
 /// serde errors do not name the file (`read_bundle` and the
 /// `block_flags.json` read propagate them bare): absent, a
@@ -704,7 +704,7 @@ fn bundle_file_starts_with(path: &std::path::Path, want: u8) -> bool {
 /// `&'static` registries sized against different bundles can
 /// never both be bound in one process.
 static PROMOTED_REGISTRY: std::sync::OnceLock<
-    &'static horizon_world::registry::BlockRegistry,
+    &'static velors_world::registry::BlockRegistry,
 > = std::sync::OnceLock::new();
 
 /// Deterministic identity of a Java registry: FNV-1a over the
@@ -728,7 +728,7 @@ static PROMOTED_REGISTRY: std::sync::OnceLock<
 /// Never 0, so `0` can mean "no registry audited" in
 /// `MappingAudit`.
 fn registry_fingerprint(
-    registry: &horizon_world::registry::BlockRegistry,
+    registry: &velors_world::registry::BlockRegistry,
 ) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     let mut mix = |bytes: &[u8]| {
@@ -741,7 +741,7 @@ fn registry_fingerprint(
     for raw in 0..registry.len() {
         mix(&(raw as u64).to_le_bytes());
         match registry
-            .state(horizon_world::registry::BlockStateId(raw as u32))
+            .state(velors_world::registry::BlockStateId(raw as u32))
         {
             Some(state) => {
                 mix(state.name.as_bytes());
@@ -782,7 +782,7 @@ fn registry_fingerprint(
 /// of poisoning the process with a registry a retry can
 /// never replace.
 fn validate_registry_for_promotion(
-    registry: &horizon_world::registry::BlockRegistry,
+    registry: &velors_world::registry::BlockRegistry,
 ) -> Result<(), String> {
     if registry.is_empty() {
         return Err("java block registry is empty".to_string());
@@ -797,7 +797,7 @@ fn validate_registry_for_promotion(
         }
     }
     for raw in 0..registry.len() {
-        let id = horizon_world::registry::BlockStateId(raw as u32);
+        let id = velors_world::registry::BlockStateId(raw as u32);
         let Some(state) = registry.state(id) else {
             return Err(format!(
                 "java block registry state id {raw} is missing"
@@ -831,7 +831,7 @@ fn validate_registry_for_promotion(
 /// promoted. Naming both lengths here lets the flip probe a
 /// bundle/registry pair without leaking either.
 fn validate_block_flags_len(
-    registry: &horizon_world::registry::BlockRegistry,
+    registry: &velors_world::registry::BlockRegistry,
     flags_len: usize,
 ) -> Result<(), String> {
     if flags_len == registry.len() {
@@ -854,10 +854,10 @@ fn validate_block_flags_len(
 /// pairs), so a malformed file is named here, pre-leak,
 /// instead of surfacing as the loader's bare serde error
 /// post-leak. This is a sizing probe, not a second loader:
-/// contents are still validated by Horizon itself.
+/// contents are still validated by Velors itself.
 fn validate_bundle_block_flags(
     bundle_dir: &std::path::Path,
-    registry: &horizon_world::registry::BlockRegistry,
+    registry: &velors_world::registry::BlockRegistry,
 ) -> Result<(), String> {
     let path = bundle_dir.join("block_flags.json");
     let text = std::fs::read_to_string(&path).map_err(|e| {
@@ -888,9 +888,9 @@ fn validate_bundle_block_flags(
 /// needs a process restart, by design. `pub(crate)` for
 /// its one production caller, `live48::live::Live::open`.
 pub(crate) fn try_leak_registry(
-    registry: horizon_world::registry::BlockRegistry,
+    registry: velors_world::registry::BlockRegistry,
 ) -> Result<
-    &'static horizon_world::registry::BlockRegistry,
+    &'static velors_world::registry::BlockRegistry,
     String,
 > {
     validate_registry_for_promotion(&registry)?;
@@ -915,8 +915,8 @@ pub(crate) fn try_leak_registry(
 /// caller uses fallible `try_leak_registry` directly.
 #[allow(dead_code)] // parked, see header
 fn leak_registry(
-    registry: horizon_world::registry::BlockRegistry,
-) -> &'static horizon_world::registry::BlockRegistry {
+    registry: velors_world::registry::BlockRegistry,
+) -> &'static velors_world::registry::BlockRegistry {
     try_leak_registry(registry)
         .unwrap_or_else(|e| panic!("leak_registry: {e}"))
 }
@@ -1099,16 +1099,16 @@ mod section_a_tests {
 
     #[test]
     fn audit_mapping_counts_every_state_and_biome() {
-        use horizon_core::nbt::Tag;
+        use velors_core::nbt::Tag;
         let state = |id: &str| {
             Tag::compound([("id", Tag::String(id.into()))])
         };
         let registry =
-            horizon_world::registry::BlockRegistry::from_nbt(
+            velors_world::registry::BlockRegistry::from_nbt(
                 &Tag::compound([
                     (
                         "DataVersion",
-                        Tag::Int(horizon_world::DATA_VERSION),
+                        Tag::Int(velors_world::DATA_VERSION),
                     ),
                     (
                         "states",
@@ -1167,13 +1167,13 @@ mod section_a_tests {
 
     fn tiny_registry(
         names: &[&str],
-    ) -> horizon_world::registry::BlockRegistry {
-        use horizon_core::nbt::Tag;
-        horizon_world::registry::BlockRegistry::from_nbt(
+    ) -> velors_world::registry::BlockRegistry {
+        use velors_core::nbt::Tag;
+        velors_world::registry::BlockRegistry::from_nbt(
             &Tag::compound([
                 (
                     "DataVersion",
-                    Tag::Int(horizon_world::DATA_VERSION),
+                    Tag::Int(velors_world::DATA_VERSION),
                 ),
                 (
                     "states",
@@ -1235,10 +1235,10 @@ mod section_a_tests {
         // registries: equal fingerprints would let a second
         // `try_leak_registry` silently return the first
         // registry and bind a mapping table to wrong defaults.
-        use horizon_core::nbt::Tag;
+        use velors_core::nbt::Tag;
         fn registry_with_stone_default(
             stone_default: i32,
-        ) -> horizon_world::registry::BlockRegistry {
+        ) -> velors_world::registry::BlockRegistry {
             let stone = |level: &str| {
                 Tag::compound([
                     ("id", Tag::String("minecraft:stone".into())),
@@ -1251,11 +1251,11 @@ mod section_a_tests {
                     ),
                 ])
             };
-            horizon_world::registry::BlockRegistry::from_nbt(
+            velors_world::registry::BlockRegistry::from_nbt(
                 &Tag::compound([
                     (
                         "DataVersion",
-                        Tag::Int(horizon_world::DATA_VERSION),
+                        Tag::Int(velors_world::DATA_VERSION),
                     ),
                     (
                         "states",
@@ -1379,7 +1379,7 @@ mod section_a_tests {
             table.registry_fingerprint,
             registry_fingerprint(&registry)
         );
-        use horizon_world::registry::BlockStateId;
+        use velors_world::registry::BlockStateId;
         assert!(table.runtime_for(BlockStateId(0)).is_some());
         assert!(table.runtime_for(BlockStateId(1)).is_some());
         assert_ne!(
@@ -1534,11 +1534,11 @@ enum ViewProvenance {
 }
 
 /// Name-level substitutes for post-1.21.50 blocks, shared with
-/// the Helix downgrade table (shape+colour preserving, picks
+/// the Bedrock downgrade table (shape+colour preserving, picks
 /// follow GeyserMC WildernessBoundConverter, MIT). One table,
 /// two consumers: creative menu (packets.rs) and this audit.
 const SUBSTITUTE_NAMES_TSV: &str = include_str!(
-    "../../tools/helix-sidecar/substitutes/block-substitutes-1.26.70-to-1.21.50-names.tsv");
+    "../../tools/bedrock-sidecar/substitutes/block-substitutes-1.26.70-to-1.21.50-names.tsv");
 
 fn substitute_name(java_name: &str) -> Option<&'static str> {
     use std::sync::OnceLock;
@@ -1597,7 +1597,7 @@ const CLIENT_RECOMPUTED_KEYS: &[&str] = &[
 /// axis/open/hinge/rotation) and any remaining key filled
 /// from the substitute's default state, counted by the audit.
 fn translate_geyser_view(
-    java_state: &horizon_world::chunk::BlockState,
+    java_state: &velors_world::chunk::BlockState,
     entry: &GeyserBlockEntry,
 ) -> Option<(crate::block_tick::BlockView, ViewProvenance, bool)> {
     use crate::block_tick::{BlockView, StateVal};
@@ -2039,7 +2039,7 @@ fn load_geyser_mapping(
 #[allow(dead_code)] // parked, see header
 fn validate_geyser_mapping_len(
     mapping: &GeyserMapping,
-    registry: &horizon_world::registry::BlockRegistry,
+    registry: &velors_world::registry::BlockRegistry,
 ) -> Result<(), String> {
     if mapping.blocks.len() != registry.len() {
         return Err(format!(
@@ -2278,7 +2278,7 @@ impl MappingAudit {
 /// Strict Bedrock runtime for a mapped view: the adapter's
 /// coercions (state-key `minecraft:` prefix either way,
 /// bool->int, direction name<->facing id via the same
-/// `horizon_world::level::states` owners `block_runtime_for`
+/// `velors_world::level::states` owners `block_runtime_for`
 /// uses) but `runtime_id_strict`, never the lenient
 /// default-state/bare-name-hash fallback -- an audit that
 /// passed states the wire would silently re-pose would be
@@ -2313,9 +2313,9 @@ fn strict_bedrock_runtime(
             match (&def.states[def.default_index][i], &value) {
                 (StateValue::Int(_), StateValue::Str(name)) => {
                     if let Some(id) =
-                        horizon_world::level::states::
+                        velors_world::level::states::
                             direction_from_name(name).map(
-                                horizon_world::level::states::
+                                velors_world::level::states::
                                     bedrock_facing_id,
                             )
                     {
@@ -2324,10 +2324,10 @@ fn strict_bedrock_runtime(
                 }
                 (StateValue::Str(_), StateValue::Int(id)) => {
                     if let Some(name) =
-                        horizon_world::level::states::
+                        velors_world::level::states::
                             bedrock_direction_from_facing_id(*id)
                             .map(
-                                horizon_world::level::states::
+                                velors_world::level::states::
                                     direction_name,
                             )
                     {
@@ -2418,7 +2418,7 @@ impl BedrockMappingTable {
     #[allow(dead_code)] // parked, see header
     fn runtime_for(
         &self,
-        id: horizon_world::registry::BlockStateId,
+        id: velors_world::registry::BlockStateId,
     ) -> Option<i32> {
         self.state_runtimes.get(id.0 as usize).copied()
     }
@@ -2451,7 +2451,7 @@ struct MappingPass {
 
 #[allow(dead_code)] // parked, see header
 fn mapping_pass(
-    registry: &horizon_world::registry::BlockRegistry,
+    registry: &velors_world::registry::BlockRegistry,
     biome_names: &[std::sync::Arc<str>],
     geyser: &GeyserMapping,
 ) -> MappingPass {
@@ -2465,7 +2465,7 @@ fn mapping_pass(
         vec![None; registry.len()];
     for raw in 0..registry.len() {
         let Some(state) = registry
-            .state(horizon_world::registry::BlockStateId(raw as u32))
+            .state(velors_world::registry::BlockStateId(raw as u32))
         else {
             audit.missing_state_ids += 1;
             continue;
@@ -2582,7 +2582,7 @@ fn mapping_pass(
 /// so the flip cannot generate from a partial mapping.
 #[allow(dead_code)] // parked flip prerequisite: no production caller yet (header)
 fn build_mapping_table(
-    registry: &horizon_world::registry::BlockRegistry,
+    registry: &velors_world::registry::BlockRegistry,
     biome_names: &[std::sync::Arc<str>],
     geyser: &GeyserMapping,
 ) -> Result<BedrockMappingTable, MappingAudit> {
@@ -2608,7 +2608,7 @@ fn build_mapping_table(
 
 #[allow(dead_code)] // parked flip prerequisite: no production caller yet (header)
 fn audit_mapping(
-    registry: &horizon_world::registry::BlockRegistry,
+    registry: &velors_world::registry::BlockRegistry,
     biome_names: &[std::sync::Arc<str>],
     geyser: &GeyserMapping,
 ) -> MappingAudit {
@@ -2624,7 +2624,7 @@ fn audit_mapping(
 /// wholesale change), builds no mapping table, and never
 /// fails the caller -- a missing/malformed Geyser table or a
 /// non-total audit is named in the line and the current
-/// bedrock/Helix generation + local growers stay exactly as
+/// bedrock/Bedrock generation + local growers stay exactly as
 /// they were. `pub(crate)` for its one production caller,
 /// `live48::live::Live::open`, which runs it only after
 /// `GeneratorData::load` succeeded on a `Ready`-shaped
@@ -2632,7 +2632,7 @@ fn audit_mapping(
 /// ones, never a fixture.
 pub(crate) fn startup_mapping_audit(
     bundle_dir: &std::path::Path,
-    registry: &horizon_world::registry::BlockRegistry,
+    registry: &velors_world::registry::BlockRegistry,
     biome_names: &[std::sync::Arc<str>],
 ) -> String {
     let geyser = match load_geyser_mapping(bundle_dir) {
@@ -2750,7 +2750,7 @@ fn mapping_refusal_error(audit: &MappingAudit) -> String {
 #[allow(dead_code)] // parked, see header
 fn validate_mapping_binding(
     table: &BedrockMappingTable,
-    registry: &horizon_world::registry::BlockRegistry,
+    registry: &velors_world::registry::BlockRegistry,
 ) -> Result<(), String> {
     let fingerprint = registry_fingerprint(registry);
     if table.registry_fingerprint != fingerprint
@@ -2772,13 +2772,13 @@ mod mapping_totality_tests {
 
     fn tiny_registry(
         names: &[&str],
-    ) -> horizon_world::registry::BlockRegistry {
-        use horizon_core::nbt::Tag;
-        horizon_world::registry::BlockRegistry::from_nbt(
+    ) -> velors_world::registry::BlockRegistry {
+        use velors_core::nbt::Tag;
+        velors_world::registry::BlockRegistry::from_nbt(
             &Tag::compound([
                 (
                     "DataVersion",
-                    Tag::Int(horizon_world::DATA_VERSION),
+                    Tag::Int(velors_world::DATA_VERSION),
                 ),
                 (
                     "states",
@@ -2818,11 +2818,11 @@ mod mapping_totality_tests {
         use crate::block_tick::StateVal;
         let java = |name: &str, props: &[(&str, &str)]| {
             let mut properties =
-                horizon_world::block_state_properties::BlockProperties::new();
+                velors_world::block_state_properties::BlockProperties::new();
             for (k, v) in props {
                 properties.insert(k.to_string(), v.to_string());
             }
-            horizon_world::chunk::BlockState {
+            velors_world::chunk::BlockState {
                 name: name.to_string(),
                 properties,
             }
@@ -3303,15 +3303,15 @@ struct AdaptedChunk {
     data: crate::worldgen::ChunkData,
     block_entities: Vec<(
         [i32; 3],
-        horizon_core::nbt::Compound,
+        velors_core::nbt::Compound,
     )>,
-    entities: Vec<horizon_core::nbt::Compound>,
+    entities: Vec<velors_core::nbt::Compound>,
     structures: Vec<(String, [i32; 3], [i32; 3])>,
     /// Unmodelled root keys of a saved proto chunk
     /// (`ProtoChunk::saved_root`), for the flip's persistence
     /// leg to write back beside `ChunkData`. `None` means NOT
     /// carried: the source field is `pub(crate)` inside
-    /// horizon-world and this adapter is cross-crate, so it
+    /// velors-world and this adapter is cross-crate, so it
     /// cannot read it today. `None` must never be read as an
     /// empty root -- `Some(empty)` is the only proof the proto
     /// had no unmodelled keys, and default-filling an empty
@@ -3323,7 +3323,7 @@ struct AdaptedChunk {
     /// unmodelled keys at adaptation until the integrator
     /// promotes the field/accessor with that caller and
     /// `saved_root_carry` returns `Some(proto.saved_root)`.
-    saved_root: Option<horizon_core::nbt::Compound>,
+    saved_root: Option<velors_core::nbt::Compound>,
     /// Original proto y-range whenever it is not exactly the
     /// full Bedrock overworld column (nether/end shapes inside
     /// it, or a taller range clipped by it); `None` only for an
@@ -3417,7 +3417,7 @@ fn quart_row_in_overlap(y: i32, lo: i32, hi: i32) -> bool {
 /// keys when this adapter cannot see them at all.
 #[allow(dead_code)] // parked, see header
 fn saved_root_carry(
-) -> Option<horizon_core::nbt::Compound> {
+) -> Option<velors_core::nbt::Compound> {
     None
 }
 
@@ -3434,7 +3434,7 @@ fn saved_root_carry(
 /// table) is an error naming it, never a substituted id.
 #[allow(dead_code)] // parked flip prerequisite: no production caller yet (header)
 fn adapt_proto_chunk(
-    proto: &horizon_world::worldgen::generator::ProtoChunk,
+    proto: &velors_world::worldgen::generator::ProtoChunk,
     mapping: &BedrockMappingTable,
     seed: i64,
 ) -> Result<AdaptedChunk, String> {
@@ -3642,7 +3642,7 @@ mod section_proto_tests {
         assert_eq!(saved_root_carry(), None);
         assert_ne!(
             saved_root_carry(),
-            Some(horizon_core::nbt::Compound::default())
+            Some(velors_core::nbt::Compound::default())
         );
     }
 }
@@ -3751,7 +3751,7 @@ fn decorate_poison_error(centre: (i32, i32)) -> String {
 #[allow(dead_code)] // parked flip prerequisite: no production caller yet (header)
 struct WholesaleScheduler {
     worker:
-        horizon_world::worldgen::generator::GeneratorWorker,
+        velors_world::worldgen::generator::GeneratorWorker,
     /// Proven Java -> Bedrock mapping, bound to the generator
     /// registry at construction (`validate_mapping_binding`);
     /// the adapter reads only this, never the raw registry.
@@ -3760,7 +3760,7 @@ struct WholesaleScheduler {
     proto_cap: usize,
     protos: std::collections::HashMap<
         (i32, i32),
-        horizon_world::worldgen::generator::ProtoChunk,
+        velors_world::worldgen::generator::ProtoChunk,
     >,
     /// Centres whose decorate failed with the centre still
     /// undecorated (partial writes in the cached region).
@@ -3770,8 +3770,8 @@ struct WholesaleScheduler {
 impl WholesaleScheduler {
     #[allow(dead_code)] // parked, see header
     fn new(
-        generator: horizon_world::worldgen::generator::OverworldGenerator,
-        registry: &'static horizon_world::registry::BlockRegistry,
+        generator: velors_world::worldgen::generator::OverworldGenerator,
+        registry: &'static velors_world::registry::BlockRegistry,
         mapping: BedrockMappingTable,
         seed: i64,
         proto_cap: usize,
@@ -3827,13 +3827,13 @@ impl WholesaleScheduler {
             (cx, cz),
         )?;
         let mut region: Vec<
-            horizon_world::worldgen::generator::ProtoChunk,
+            velors_world::worldgen::generator::ProtoChunk,
         > = Vec::with_capacity(9);
         for key in keys {
             let proto = match self.protos.remove(&key) {
                 Some(proto) => proto,
                 None => match self.worker.generate_proto(
-                    horizon_core::position::ChunkPos::new(
+                    velors_core::position::ChunkPos::new(
                         key.0, key.1,
                     ),
                 ) {
@@ -3894,7 +3894,7 @@ impl WholesaleScheduler {
 
 /// A Bedrock dimension id the flip can actually bind
 /// (0 overworld, 1 nether, 2 end), checked through the single
-/// owner (`horizon_core::dimension::Dimension::from_bedrock_id`)
+/// owner (`velors_core::dimension::Dimension::from_bedrock_id`)
 /// rather than a restated id table. `load_wholesale` runs this
 /// before touching disk or promoting the one registry: an
 /// unknown id used to fail only inside
@@ -3905,7 +3905,7 @@ impl WholesaleScheduler {
 fn validate_bedrock_dimension(
     bedrock_dimension: i32,
 ) -> Result<i32, String> {
-    horizon_core::dimension::Dimension::from_bedrock_id(
+    velors_core::dimension::Dimension::from_bedrock_id(
         bedrock_dimension,
     )
     .map(|_| bedrock_dimension)
@@ -3951,7 +3951,7 @@ fn load_wholesale(
         ));
     }
     let owned_registry =
-        horizon_world::level::data::load_registry(resources_dir)
+        velors_world::level::data::load_registry(resources_dir)
             .map_err(|e| e.to_string())?;
     // Flags sizing before the leak (see
     // `validate_bundle_block_flags`): a bundle sized against
@@ -3966,7 +3966,7 @@ fn load_wholesale(
     let geyser = load_geyser_mapping(bundle_dir)?;
     validate_geyser_mapping_len(&geyser, &owned_registry)?;
     let registry = leak_registry(owned_registry);
-    let data = horizon_world::worldgen::generator::GeneratorData::load(
+    let data = velors_world::worldgen::generator::GeneratorData::load(
         bundle_dir, registry,
     )
     .map_err(|e| e.to_string())?;
@@ -3978,7 +3978,7 @@ fn load_wholesale(
         build_mapping_table(registry, data.biome_names(), &geyser)
             .map_err(|audit| mapping_refusal_error(&audit))?;
     let generator =
-        horizon_world::worldgen::generator::OverworldGenerator::
+        velors_world::worldgen::generator::OverworldGenerator::
             for_bedrock_dimension(data, seed, bedrock_dimension, structures)
             .map_err(|e| e.to_string())?;
     WholesaleScheduler::new(
@@ -3988,18 +3988,18 @@ fn load_wholesale(
 
 /// Proto extras carried into the server's materialise path
 /// (flip carry, 2026-12-19): block-entities and entities
-/// converted to the same record shapes the Helix sidecar
+/// converted to the same record shapes the Bedrock sidecar
 /// extras use, so one drain applies loot/spawner/sign/
 /// spawn records for either engine; structure starts as
 /// (name, bbox min, bbox max) for the chunk source record.
 pub(crate) struct WholesaleExtras {
-    pub block_entities: Vec<crate::helix_sidecar::BlockEntity>,
-    pub entities: Vec<crate::helix_sidecar::EntitySpawn>,
+    pub block_entities: Vec<crate::bedrock_sidecar::BlockEntity>,
+    pub entities: Vec<crate::bedrock_sidecar::EntitySpawn>,
     pub structures: Vec<(String, [i32; 3], [i32; 3])>,
 }
 
-fn nbt_json(tag: &horizon_core::nbt::Tag) -> serde_json::Value {
-    use horizon_core::nbt::Tag;
+fn nbt_json(tag: &velors_core::nbt::Tag) -> serde_json::Value {
+    use velors_core::nbt::Tag;
     match tag {
         Tag::End => serde_json::Value::Null,
         Tag::Byte(v) => serde_json::json!(*v),
@@ -4030,7 +4030,7 @@ fn nbt_json(tag: &horizon_core::nbt::Tag) -> serde_json::Value {
 }
 
 fn compound_json(
-    map: &horizon_core::nbt::Compound,
+    map: &velors_core::nbt::Compound,
 ) -> serde_json::Value {
     serde_json::Value::Object(
         map.iter()
@@ -4042,12 +4042,12 @@ fn compound_json(
 }
 
 fn nbt_str<'a>(
-    map: &'a horizon_core::nbt::Compound,
+    map: &'a velors_core::nbt::Compound,
     key: &str,
 ) -> Option<String> {
-    use horizon_core::nbt::CompoundExt;
+    use velors_core::nbt::CompoundExt;
     match map.get_str(key) {
-        Some(horizon_core::nbt::Tag::String(v)) => {
+        Some(velors_core::nbt::Tag::String(v)) => {
             Some(String::from_utf16_lossy(&v.0))
         }
         _ => None,
@@ -4070,9 +4070,9 @@ fn plain_text(raw: &str) -> String {
 
 fn convert_block_entity(
     pos: [i32; 3],
-    map: &horizon_core::nbt::Compound,
-) -> crate::helix_sidecar::BlockEntity {
-    use horizon_core::nbt::CompoundExt;
+    map: &velors_core::nbt::Compound,
+) -> crate::bedrock_sidecar::BlockEntity {
+    use velors_core::nbt::CompoundExt;
     let loot_table = nbt_str(map, "LootTable")
         .map(|t| {
             let t = t.strip_prefix("minecraft:")
@@ -4120,7 +4120,7 @@ fn convert_block_entity(
                        serde_json::json!(line));
         }
     }
-    crate::helix_sidecar::BlockEntity {
+    crate::bedrock_sidecar::BlockEntity {
         x: pos[0], y: pos[1], z: pos[2],
         loot_table,
         loot_seed,
@@ -4129,9 +4129,9 @@ fn convert_block_entity(
 }
 
 fn convert_entity(
-    map: &horizon_core::nbt::Compound,
-) -> Option<crate::helix_sidecar::EntitySpawn> {
-    use horizon_core::nbt::CompoundExt;
+    map: &velors_core::nbt::Compound,
+) -> Option<crate::bedrock_sidecar::EntitySpawn> {
+    use velors_core::nbt::CompoundExt;
     let identifier = nbt_str(map, "id")?;
     let pos: Vec<f64> = map.get_str("Pos")
         .and_then(|t| t.as_list())
@@ -4148,14 +4148,14 @@ fn convert_entity(
         .unwrap_or_default();
     let persistent = map.get_str("PersistenceRequired")
         .and_then(|t| t.as_bool()).unwrap_or(false);
-    Some(crate::helix_sidecar::EntitySpawn {
+    Some(crate::bedrock_sidecar::EntitySpawn {
         x: pos[0], y: pos[1], z: pos[2],
         yaw: rot.first().copied().unwrap_or(0.0) as f32,
         pitch: rot.get(1).copied().unwrap_or(0.0) as f32,
         identifier,
         event: String::new(),
         persistent,
-        source: "horizon".to_string(),
+        source: "velors".to_string(),
         one_in: 1,
         loot_table: nbt_str(map, "LootTable")
             .unwrap_or_default(),
@@ -4163,7 +4163,7 @@ fn convert_entity(
     })
 }
 
-/// Production entry for the java (Horizon) generation engine
+/// Production entry for the java (Velors) generation engine
 /// (flip, 2026-12-19): lazily loads one wholesale scheduler
 /// per Bedrock dimension from the fetched bundle + prepared
 /// resources and generates centre chunks through the 3x3
@@ -4174,7 +4174,7 @@ fn convert_entity(
 /// chunk under a java selection. Block-entity/entity NBT and
 /// structure starts from the proto are carried in
 /// `WholesaleExtras` for the caller's materialise drain.
-pub(crate) struct HorizonWholesale {
+pub(crate) struct VelorsWholesale {
     bundle_dir: std::path::PathBuf,
     resources_dir: std::path::PathBuf,
     seed: i64,
@@ -4182,7 +4182,7 @@ pub(crate) struct HorizonWholesale {
     schedulers: [std::sync::Mutex<Option<WholesaleScheduler>>; 3],
 }
 
-impl HorizonWholesale {
+impl VelorsWholesale {
     pub(crate) fn new(
         bundle_dir: std::path::PathBuf,
         resources_dir: std::path::PathBuf,
@@ -4213,13 +4213,13 @@ impl HorizonWholesale {
             0 | 1 | 2 => dim as usize,
             other => {
                 return Err(format!(
-                    "dimension {other} has no Horizon generator"
+                    "dimension {other} has no Velors generator"
                 ))
             }
         };
         let mut guard = self.schedulers[slot]
             .lock()
-            .map_err(|_| "horizon scheduler lock poisoned".to_string())?;
+            .map_err(|_| "velors scheduler lock poisoned".to_string())?;
         if guard.is_none() {
             *guard = Some(load_wholesale(
                 &self.bundle_dir,
@@ -4250,11 +4250,11 @@ impl HorizonWholesale {
 #[cfg(test)]
 mod wholesale_carry_tests {
     use super::*;
-    use horizon_core::nbt::Tag;
+    use velors_core::nbt::Tag;
 
     fn compound(
         entries: Vec<(&str, Tag)>,
-    ) -> horizon_core::nbt::Compound {
+    ) -> velors_core::nbt::Compound {
         entries.into_iter()
             .map(|(k, v)| (k.into(), v)).collect()
     }
@@ -4383,7 +4383,7 @@ mod tests {
         assert_eq!(verdict(ALL_TRUE), Verdict::WholesaleOnly);
         assert_eq!(
             owner(ALL_TRUE),
-            GeneratorOwner::VendoredHorizonWholesale
+            GeneratorOwner::VendoredVelorsWholesale
         );
     }
 
@@ -4467,7 +4467,7 @@ mod tests {
                 assert_eq!(verdict(facts), Verdict::WholesaleOnly);
                 assert_eq!(
                     owner(facts),
-                    GeneratorOwner::VendoredHorizonWholesale
+                    GeneratorOwner::VendoredVelorsWholesale
                 );
             } else {
                 assert_eq!(

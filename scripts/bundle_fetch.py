@@ -23,7 +23,7 @@ Route, all official Mojang endpoints, no mirrors:
 
 Pins: Java 26.3, server jar 62,294,556 bytes,
 sha1 33680f5f2ac32864d6d7cf5e56a705fdb3e05f4c (matches
-horizon-rust/research-lock.json server_sha1 and the jar the parent
+velors-rust/research-lock.json server_sha1 and the jar the parent
 wave already downloaded and verified into .local-bundle/).
 
 The bundler jar nests the real server jar at

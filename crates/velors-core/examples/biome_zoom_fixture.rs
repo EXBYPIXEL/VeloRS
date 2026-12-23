@@ -1,0 +1,48 @@
+//! Text transport for native BiomeManager comparisons.
+use velors_core::{
+    biome::{BiomeZoom, noise_quart_axis, obfuscate_seed},
+    jmath::floor_i32,
+    position::BlockPos,
+};
+use std::{
+    fs,
+    io::{self, Write},
+    path::Path,
+};
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let arg = std::env::args().nth(1).expect("private fixture directory");
+    let dir = Path::new(&arg);
+    let mut out = io::BufWriter::new(fs::File::create(dir.join("rust.txt"))?);
+    for line in fs::read_to_string(dir.join("inputs.txt"))?.lines() {
+        let mut values = line.split_whitespace();
+        match values.next().unwrap() {
+            "s" => writeln!(out, "s {}", obfuscate_seed(values.next().unwrap().parse()?))?,
+            "b" => {
+                let seed: i64 = values.next().unwrap().parse()?;
+                let xyz: Vec<i32> = values.map(str::parse).collect::<Result<_, _>>()?;
+                let pos = BlockPos::new(xyz[0], xyz[1], xyz[2]);
+                let zoom = BiomeZoom::new(seed);
+                write!(out, "b")?;
+                for value in zoom
+                    .quart_at_block(pos)
+                    .into_iter()
+                    .chain([pos.x, pos.y, pos.z].map(noise_quart_axis))
+                    .chain(zoom.quart_at_block(pos))
+                {
+                    write!(out, " {value}")?;
+                }
+                writeln!(out)?;
+            }
+            "p" => {
+                let bits: Vec<_> = values
+                    .map(|v| u64::from_str_radix(v, 16).map(f64::from_bits))
+                    .collect::<Result<_, _>>()?;
+                let xyz: [f64; 3] = bits.try_into().unwrap();
+                let xyz = xyz.map(|v| noise_quart_axis(floor_i32(v)));
+                writeln!(out, "p {} {} {}", xyz[0], xyz[1], xyz[2])?;
+            }
+            _ => panic!("unknown fixture operation"),
+        }
+    }
+    Ok(())
+}

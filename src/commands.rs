@@ -30,7 +30,7 @@
 //! toggle has since been wired into its spawner and reports
 //! success; patrol/dragon toggles remain stored-not-applied): Bedrock syntax and
 //! targets are validated and the resulting state is stored
-//! under `bedrock-horizon:commands` (fog stack,
+//! under `velors:commands` (fog stack,
 //! hud/inputpermission/ability/mobevent state with real query
 //! answers, camera/shake/dialogue/animation/event/script
 //! records, allow-cheats/max-players settings), and every reply
@@ -83,9 +83,9 @@
 //! would break the server match, so it is integrator work,
 //! not a commands.rs-only change.
 //!
-//! Horizon wiring: `horizon-command` is called directly — Bedrock
-//! selectors parse through `horizon_command::selector::from_bedrock`
-//! into `horizon_command::args::Selector` and
+//! Velors wiring: `velors-command` is called directly — Bedrock
+//! selectors parse through `velors_command::selector::from_bedrock`
+//! into `velors_command::args::Selector` and
 //! `selector_filter` enforces that upstream record (names/tags/
 //! types/gamemodes/teams/distance/level/rotations/scores/volume/
 //! advancements, every repeated arg intersected; nbt=/predicate=
@@ -102,15 +102,15 @@
 //! `ItemInput` record. The remaining upstream Brigadier parsers
 //! need Java selector syntax, so that token conversion stays here;
 //! no mirrored record types or mirrored selector checks remain.
-//! `horizon-core` is likewise called directly for game modes;
+//! `velors-core` is likewise called directly for game modes;
 //! dimension id/name/text mapping is single-sourced in
-//! `horizon_adapter` (`parse_bedrock_dimension` /
+//! `velors_adapter` (`parse_bedrock_dimension` /
 //! `bedrock_dimension_name_or_overworld` /
 //! `bedrock_dimension_id`), no local copies here.
 //! Java-only commands stay executable (console/Paper parity) but are not advertised to the Bedrock client
 //! (`JAVA_ONLY_COMMANDS`, BH172).
 
-use crate::horizon_adapter::{
+use crate::velors_adapter::{
     bedrock_dimension_name_or_overworld, parse_bedrock_dimension,
 };
 use crate::inventory::{self, Inventory, SlotRef};
@@ -347,9 +347,9 @@ pub static COMMAND_DEFS: &[StaticCommandDef] = &[
 ];
 
 pub static COMMAND_ENUMS: &[(&str, &[&str])] = &[
-    // Advertised values owned by horizon-core game_mode (names,
+    // Advertised values owned by velors-core game_mode (names,
     // ids, s/c/a aliases, wire order) — never restated here.
-    ("GameMode", &horizon_core::game_mode::GameMode::BEDROCK_COMMAND_VALUES),
+    ("GameMode", &velors_core::game_mode::GameMode::BEDROCK_COMMAND_VALUES),
     ("TimeAction", &["set", "add"]),
     ("TimeSet", &["set"]),
     ("TimeSpec", &["day", "night", "noon", "midnight", "sunrise", "sunset"]),
@@ -372,8 +372,8 @@ pub static COMMAND_ENUMS: &[(&str, &[&str])] = &[
     // error; gameplay's own guards stay untouched.
     ("Enchantment", &["aqua_affinity", "bane_of_arthropods", "blast_protection", "breach", "channeling", "curse_of_binding", "curse_of_vanishing", "density", "depth_strider", "efficiency", "feather_falling", "fire_aspect", "fire_protection", "flame", "fortune", "frost_walker", "impaling", "infinity", "knockback", "looting", "loyalty", "luck_of_the_sea", "lure", "mending", "multishot", "piercing", "power", "projectile_protection", "protection", "punch", "quick_charge", "respiration", "riptide", "sharpness", "silk_touch", "smite", "soul_speed", "swift_sneak", "thorns", "unbreaking", "wind_burst"]),
     // Advertised names owned by the Bedrock player supplier table
-    // (horizon_world::attributes::entity) — never restated here.
-    ("Attribute", &horizon_world::attributes::entity::BEDROCK_PLAYER_ATTRIBUTE_NAMES),
+    // (velors_world::attributes::entity) — never restated here.
+    ("Attribute", &velors_world::attributes::entity::BEDROCK_PLAYER_ATTRIBUTE_NAMES),
     ("AttributeAction", &["get", "base", "modifier"]),
     ("AdvancementAction", &["grant", "revoke", "test"]),
     ("BanlistType", &["players", "ips"]),
@@ -395,7 +395,7 @@ pub static COMMAND_ENUMS: &[(&str, &[&str])] = &[
     ("ItemAction", &["replace", "modify"]),
     ("LocateType", &["structure", "biome", "poi"]),
     // Single owner: core `Dimension`'s advertised enum table.
-    ("Dimension", &horizon_core::dimension::Dimension::BEDROCK_ENUM_VALUES),
+    ("Dimension", &velors_core::dimension::Dimension::BEDROCK_ENUM_VALUES),
     ("LootAction", &["give", "spawn", "insert", "replace"]),
     ("PlaceType", &["structure", "feature", "template", "jigsaw"]),
     ("RandomAction", &["value", "roll", "reset"]),
@@ -493,13 +493,13 @@ pub static COMMAND_STATUS: &[(&str, &str)] = &[
     ("place", "partial: structure/feature placement from the generator; template/jigsaw unsupported"),
     (
         "publish",
-        horizon_gameplay::execution_role::BEDROCK_SERVER_ROLE.publish_status(),
+        velors_gameplay::execution_role::BEDROCK_SERVER_ROLE.publish_status(),
     ),
     (
         "unpublish",
-        horizon_gameplay::execution_role::BEDROCK_SERVER_ROLE.unpublish_status(),
+        velors_gameplay::execution_role::BEDROCK_SERVER_ROLE.unpublish_status(),
     ),
-    ("random", "partial: value/roll/reset on horizon-items RandomSequences (server-owned, snapshot write-back); sequences persisted in random-sequences.txt snapshot"),
+    ("random", "partial: value/roll/reset on velors-items RandomSequences (server-owned, snapshot write-back); sequences persisted in random-sequences.txt snapshot"),
     ("recipe", "partial: give/take validated against the crafting recipe table, * expands to every known recipe id and Effect::Recipe updates the server unlock set/mirror; no UnlockedRecipes (0xC7) client recipe-book sync and no recipe-unlock toast is sent for /recipe yet (the ingredient-pickup ToastRequest is a different path)"),
     ("reload", "full: re-reads server.properties + whitelist/ops/bans, rescans pack folders, flushes chunk cache"),
     ("restart", "partial: saves, then re-executes the server process; on Android the app may need a manual restart"),
@@ -559,7 +559,7 @@ pub static COMMAND_STATUS: &[(&str, &str)] = &[
     ("title", "partial: Bedrock /title <player> clear|reset, /title <player> title|subtitle|actionbar <titleText>, and /title <player> times <fadeIn> <stay> <fadeOut> (int ticks) run live and are now the advertised AvailableCommands overloads (no optional text after clear/reset/times); still partial because Bedrock plain title text that looks like JSON is flattened like /titleraw instead of shown literally, and negative times are an honest error instead of being treated as 0"),
 ];
 /// Bedrock gamerules missing from packets::default_gamerules (26);
-/// defaults are the Bedrock 1.21.50 vanilla values (W109). Horizon
+/// defaults are the Bedrock 1.21.50 vanilla values (W109). Velors
 /// (Java) gamerule.rs only queries/sets by name, so the table is the
 /// Bedrock harmonization. Integrator: packets::default_gamerules
 /// should also carry these so StartGame syncs them before any set;
@@ -699,10 +699,10 @@ pub fn command_def(name: &str) -> Option<&'static StaticCommandDef> {
 }
 
 /// Alias -> canonical name. The alias table is single-owned by
-/// `horizon_gameplay::commands::BEDROCK_COMMAND_ALIASES` (exactly
+/// `velors_gameplay::commands::BEDROCK_COMMAND_ALIASES` (exactly
 /// the aliases COMMAND_DEFS advertises); no local copy here.
 pub fn canonical_command_name(raw: &str) -> &str {
-    horizon_gameplay::commands::canonical_bedrock_command_name(raw)
+    velors_gameplay::commands::canonical_bedrock_command_name(raw)
 }
 
 /// Python COMMAND_STATUS text for a command, if it is not full.
@@ -739,14 +739,14 @@ pub fn implementation_status(name: &str) -> ImplementationStatus {
 /// AvailableCommands makes the Bedrock client offer commands
 /// vanilla Bedrock does not have, so `command_defs` omits them.
 /// The table is single-owned by
-/// `horizon_gameplay::commands::JAVA_ONLY_COMMANDS`; no local copy.
-pub use horizon_gameplay::commands::JAVA_ONLY_COMMANDS;
+/// `velors_gameplay::commands::JAVA_ONLY_COMMANDS`; no local copy.
+pub use velors_gameplay::commands::JAVA_ONLY_COMMANDS;
 
 /// True when a command is advertised to the Bedrock client
 /// (decision single-owned by
-/// `horizon_gameplay::commands::bedrock_command_advertised`).
+/// `velors_gameplay::commands::bedrock_command_advertised`).
 pub fn is_advertised(name: &str) -> bool {
-    horizon_gameplay::commands::bedrock_command_advertised(name)
+    velors_gameplay::commands::bedrock_command_advertised(name)
 }
 
 /// (full, partial, unsupported) counts over all commands.
@@ -781,7 +781,7 @@ pub fn status_counts() -> (usize, usize, usize) {
 pub struct PacketOnlyCommand {
     pub name: &'static str,
     /// Key shape under `BEDROCK_COMMAND_STORAGE`
-    /// (`bedrock-horizon:commands`); `<player>` is the
+    /// (`velors:commands`); `<player>` is the
     /// lowercased player name, `<id>` a runtime entity id.
     pub storage_key: &'static str,
     /// Packet/setter/consumer the server must emit/apply/read
@@ -865,7 +865,7 @@ pub fn command_defs() -> Vec<CommandDef> {
 /// advertised table. The merge policy (normalisation, first-wins
 /// dedup, the `/plugins` management replacement, permission
 /// clamping, alias de-collision) is owned by
-/// `horizon_command::network::merge_advertised_commands` — the
+/// `velors_command::network::merge_advertised_commands` — the
 /// AvailableCommands harmonization of Brigadier's same-named-child
 /// merge; this adapter only describes the defs to it and applies
 /// its plan, repairing an empty overload list so every kept def
@@ -874,7 +874,7 @@ fn merge_command_defs(
     base: Vec<CommandDef>,
     extra: Vec<CommandDef>,
 ) -> Vec<CommandDef> {
-    use horizon_command::network::{merge_advertised_commands, AdvertisedCommand};
+    use velors_command::network::{merge_advertised_commands, AdvertisedCommand};
     let describe = |defs: &[CommandDef]| -> Vec<AdvertisedCommand> {
         defs.iter()
             .map(|d| AdvertisedCommand {
@@ -901,10 +901,10 @@ fn merge_command_defs(
         })
         .collect();
     // Advertised order is vanilla's root registration order
-    // (horizon_command::vanilla_order), not the local COMMAND_DEFS
+    // (velors_command::vanilla_order), not the local COMMAND_DEFS
     // declaration order; Bedrock-only/plugin names keep their
     // relative order after the ranked ones.
-    horizon_command::vanilla_order::sort_by_vanilla_order(
+    velors_command::vanilla_order::sort_by_vanilla_order(
         "",
         &mut merged,
         |def| def.name.as_str(),
@@ -963,7 +963,7 @@ pub fn available_commands_def_with(
                     _ => None,
                 };
                 if let Some(path) = path {
-                    horizon_command::vanilla_order::sort_by_vanilla_order(
+                    velors_command::vanilla_order::sort_by_vanilla_order(
                         path,
                         &mut values,
                         |v| v.as_str(),
@@ -1097,8 +1097,8 @@ impl EntityRef {
 
 pub fn attribute_default(name: &str) -> f32 {
     // The Bedrock player supplier row is owned by
-    // horizon_world::attributes::entity; no local table.
-    horizon_world::attributes::entity::bedrock_attribute_default(name) as f32
+    // velors_world::attributes::entity; no local table.
+    velors_world::attributes::entity::bedrock_attribute_default(name) as f32
 }
 
 #[derive(Clone, Debug)]
@@ -1131,10 +1131,10 @@ pub struct Bossbar {
     pub players: Vec<String>,
 }
 
-/// The single world-border state: Horizon's `BorderGeometry`
+/// The single world-border state: Velors's `BorderGeometry`
 /// (geometry/border.rs) owns size/centre/damage/warning and the
 /// vanilla caps; no local duplicate border struct beside it.
-pub type WorldBorder = horizon_core::geometry::border::BorderGeometry;
+pub type WorldBorder = velors_core::geometry::border::BorderGeometry;
 
 /// Everything command logic may query. The server fills this from its
 /// live state; defaults mirror Python's `_init_command_state`.
@@ -1190,10 +1190,10 @@ pub struct ContextSnapshot {
     pub perf_report: String,
     /// Seed for command RNG (loot/random/spread/particle jitter).
     pub random_seed: u64,
-    /// Named `/random` sequences (horizon-items owner), cloned from
+    /// Named `/random` sequences (velors-items owner), cloned from
     /// the server; cmd_random writes changes back via
     /// Effect::RandomSequences.
-    pub random_sequences: horizon_items::random_sequences::RandomSequences,
+    pub random_sequences: velors_items::random_sequences::RandomSequences,
 }
 
 impl Default for ContextSnapshot {
@@ -1448,7 +1448,7 @@ pub enum Effect {
     },
     ScheduleClear { function: String },
     /// cmd_random drew/reset named sequences; replace server state.
-    RandomSequences(horizon_items::random_sequences::RandomSequences),
+    RandomSequences(velors_items::random_sequences::RandomSequences),
     Debug { action: String },
     Tick(TickEffect),
     SaveAll,
@@ -1678,33 +1678,33 @@ impl Selector {
     }
 }
 
-/// Bedrock -> `horizon-command` records (BH lane7, direct calls).
+/// Bedrock -> `velors-command` records (BH lane7, direct calls).
 ///
-/// The records are upstream's own (`horizon_command::args::*`).
+/// The records are upstream's own (`velors_command::args::*`).
 /// Selector parsing/folding itself lives in
-/// `horizon_command::selector::from_bedrock` (see `Selector::to_horizon`);
-/// Bedrock-only selector args with no Horizon field (`family=`,
+/// `velors_command::selector::from_bedrock` (see `Selector::to_velors`);
+/// Bedrock-only selector args with no Velors field (`family=`,
 /// `hasitem=`) stay on [`Selector`] and keep being enforced
 /// by `selector_filter` beside that record; `c=` folds into the
 /// record's limit/sort upstream (only its x/y/z-origin ordering
 /// stays in `selector_filter`).
-use horizon_command::args::{
+use velors_command::args::{
     AdvCondition, Coordinates, DoubleRange, IntRange,
-    ItemInput, Selector as HorizonSelector, Sort,
+    ItemInput, Selector as VelorsSelector, Sort,
 };
 
 /// Int bounds, same legacy contract as the selector distance fold
-/// in `horizon_command::selector`
+/// in `velors_command::selector`
 /// (bare = exact, junk = match-all, swapped = match-none).
 fn int_bounds_legacy(spec: &str) -> Option<IntRange> {
-    match horizon_command::args::bedrock_int_range(spec) {
+    match velors_command::args::bedrock_int_range(spec) {
         Some(range) => Some(range),
         None => match spec.trim().split_once("..") {
             Some((lo, hi))
                 if matches!(
                     (
-                        horizon_command::args::bedrock_int(lo.trim(), i32::MIN, i32::MAX),
-                        horizon_command::args::bedrock_int(hi.trim(), i32::MIN, i32::MAX),
+                        velors_command::args::bedrock_int(lo.trim(), i32::MIN, i32::MAX),
+                        velors_command::args::bedrock_int(hi.trim(), i32::MIN, i32::MAX),
                     ),
                     (Some(lo), Some(hi)) if lo > hi
                 ) =>
@@ -1736,15 +1736,15 @@ fn inverted(value: &str) -> (String, bool) {
 
 impl Selector {
     /// This Bedrock selector as the upstream
-    /// `horizon_command::args::Selector` record, parsed/folded by
-    /// its single owner `horizon_command::selector::from_bedrock`.
-    pub fn to_horizon(&self) -> HorizonSelector {
-        horizon_command::selector::from_bedrock(&self.kind, &self.args)
+    /// `velors_command::args::Selector` record, parsed/folded by
+    /// its single owner `velors_command::selector::from_bedrock`.
+    pub fn to_velors(&self) -> VelorsSelector {
+        velors_command::selector::from_bedrock(&self.kind, &self.args)
     }
 }
 
 /// Bedrock entity families (selector family=), harmonized from the
-/// Bedrock family components; Horizon (Java) has no family=, it uses
+/// Bedrock family components; Velors (Java) has no family=, it uses
 /// type=/#tags, so this table is the Bedrock adaptation.
 pub fn entity_families(kind: &str) -> &'static [&'static str] {
     let k = kind.rsplit(':').next().unwrap_or(kind);
@@ -1781,7 +1781,7 @@ pub fn entity_families(kind: &str) -> &'static [&'static str] {
 /// scores={...} values survive.
 pub fn parse_selector(token: &str) -> Selector {
     // Only @-kinds are case-insensitive; a bare token is a player
-    // name and its case must survive (Horizon player_name).
+    // name and its case must survive (Velors player_name).
     let kind_of = |raw: &str| {
         if raw.starts_with('@') {
             raw.to_lowercase()
@@ -1882,7 +1882,7 @@ fn bedrock_block_states(
         .collect()
 }
 
-/// `Registries` for upstream `horizon_command::block::parse`, built
+/// `Registries` for upstream `velors_command::block::parse`, built
 /// once from the real Bedrock registry: every block id with its
 /// state keys and the allowed values those keys actually take
 /// across the block's states. Bool states also accept
@@ -1891,12 +1891,12 @@ fn bedrock_block_states(
 /// aliases of `pillar_axis`/`vertical_half`/
 /// `minecraft:cardinal_direction` so both spellings parse;
 /// `bedrock_block_states` maps them back after parsing.
-fn bedrock_block_registries() -> &'static horizon_command::args::Registries {
-    static REG: std::sync::OnceLock<horizon_command::args::Registries> =
+fn bedrock_block_registries() -> &'static velors_command::args::Registries {
+    static REG: std::sync::OnceLock<velors_command::args::Registries> =
         std::sync::OnceLock::new();
     REG.get_or_init(|| {
         let reg = registry();
-        let mut out = horizon_command::args::Registries::default();
+        let mut out = velors_command::args::Registries::default();
         for name in &reg.block_order {
             let Some(def) = reg.blocks.get(name) else {
                 continue;
@@ -1944,7 +1944,7 @@ fn bedrock_block_registries() -> &'static horizon_command::args::Registries {
 /// 'minecraft:stone' / 'oak_log[axis=y]' -> (a trailing `{...}`
 /// NBT compound is refused below: Bedrock has no such syntax and
 /// this caller cannot apply it, so it must not be dropped)
-/// (name, states), parsed by upstream `horizon_command::block`
+/// (name, states), parsed by upstream `velors_command::block`
 /// against the Bedrock registry above: an unknown block, property
 /// or value is an error here, not a silently coerced no-op. Only
 /// the state names are remapped to Bedrock's afterwards. Bedrock
@@ -1955,8 +1955,8 @@ pub fn parse_block_arg(
     token: &str,
 ) -> Result<(String, Vec<(String, String)>), String> {
     let lowered = token.to_lowercase();
-    let mut reader = horizon_command::Reader::new(&lowered);
-    let input = horizon_command::block::parse(
+    let mut reader = velors_command::Reader::new(&lowered);
+    let input = velors_command::block::parse(
         &mut reader,
         bedrock_block_registries(),
         false,
@@ -1986,7 +1986,7 @@ pub fn parse_block_arg(
 /// ="east","open_bit"=true]` as its own command token
 /// (072-wave2-D: setblock/fill ignored it, so repeater/comparator/
 /// piston always decoded with default south/down states).
-/// Parsed by upstream `horizon_command::block::parse_property_list`
+/// Parsed by upstream `velors_command::block::parse_property_list`
 /// and validated against `name`'s registered states (upstream
 /// `validate_properties`, `existing` inline states counted for
 /// duplicates): a malformed list or an unknown/duplicate/invalid
@@ -2003,12 +2003,12 @@ pub fn parse_block_states_arg(
     } else {
         format!("[{}]", token)
     };
-    let mut reader = horizon_command::Reader::new(&shaped);
-    let properties = horizon_command::block::parse_property_list(&mut reader)
+    let mut reader = velors_command::Reader::new(&shaped);
+    let properties = velors_command::block::parse_property_list(&mut reader)
         .ok()
         .filter(|_| reader.cursor == shaped.len())
         .ok_or_else(|| format!("Invalid block states: {}", shaped))?;
-    let validated = horizon_command::block::validate_properties(
+    let validated = velors_command::block::validate_properties(
         bedrock_block_registries(),
         name,
         existing,
@@ -2045,7 +2045,7 @@ pub fn block_runtime_for(name: &str, states: &[(String, String)]) -> i32 {
             let mut value = match v.as_str() {
                 "true" => StateValue::Int(1),
                 "false" => StateValue::Int(0),
-                _ => match horizon_core::text::parse_java_long(v) {
+                _ => match velors_core::text::parse_java_long(v) {
                     Some(i) => StateValue::Int(i),
                     None => StateValue::Str(v.clone()),
                 },
@@ -2056,15 +2056,15 @@ pub fn block_runtime_for(name: &str, states: &[(String, String)]) -> i32 {
                 {
                     match (&d.states[d.default_index][i], &value) {
                         (StateValue::Int(_), StateValue::Str(sv)) => {
-                            let dir = horizon_world::level::states::direction_from_name(sv)
-                                .map(horizon_world::level::states::bedrock_facing_id);
+                            let dir = velors_world::level::states::direction_from_name(sv)
+                                .map(velors_world::level::states::bedrock_facing_id);
                             if let Some(dir) = dir {
                                 value = StateValue::Int(dir);
                             }
                         }
                         (StateValue::Str(_), StateValue::Int(iv)) => {
-                            let dir = horizon_world::level::states::bedrock_direction_from_facing_id(*iv)
-                                .map(horizon_world::level::states::direction_name);
+                            let dir = velors_world::level::states::bedrock_direction_from_facing_id(*iv)
+                                .map(velors_world::level::states::direction_name);
                             if let Some(dir) = dir {
                                 value = StateValue::Str(dir.into());
                             }
@@ -2079,11 +2079,11 @@ pub fn block_runtime_for(name: &str, states: &[(String, String)]) -> i32 {
     registry().runtime_id(name, &plain)
 }
 
-/// Direct `horizon_core::game_mode::GameMode` (the type
-/// horizon-command's `GameModeArgument` also yields); unknown ids
+/// Direct `velors_core::game_mode::GameMode` (the type
+/// velors-command's `GameModeArgument` also yields); unknown ids
 /// keep the historical Bedrock fallback to survival.
 pub fn gamemode_name(mode: i32) -> &'static str {
-    horizon_core::game_mode::GameMode::by_id(mode).name()
+    velors_core::game_mode::GameMode::by_id(mode).name()
 }
 
 // ---------------------------------------------------------------------------
@@ -2134,7 +2134,7 @@ fn dist2(a: Vec3, b: Vec3) -> f32 {
     (a.0 - b.0).powi(2) + (a.1 - b.1).powi(2) + (a.2 - b.2).powi(2)
 }
 
-/// Bedrock `hasitem=` (no Horizon field, like `family=`):
+/// Bedrock `hasitem=` (no Velors field, like `family=`):
 /// `{item=stone,quantity=2..,data=0,location=slot.hotbar,slot=0}`
 /// or a list of such groups, every group must hold. Quantity is
 /// the summed count over the stacks the location/slot/data
@@ -2145,7 +2145,7 @@ fn hasitem_matches(
     groups: &[Vec<(String, String)>],
 ) -> bool {
     // Group/pair shaping is the upstream packrat grammar
-    // (`horizon_command::packrat::parse_bedrock_hasitem`); the
+    // (`velors_command::packrat::parse_bedrock_hasitem`); the
     // local hand splitter that duplicated it is deleted. Only
     // interpreting the pairs stays here. The caller parses the
     // groups once per selector scan: parsing (and cloning the
@@ -2162,7 +2162,7 @@ fn hasitem_matches(
             if i == cand.selected_slot % 9 {
                 stacks.push((
                     stack,
-                    horizon_core::equipment_slot::EquipmentSlot::MainHand
+                    velors_core::equipment_slot::EquipmentSlot::MainHand
                         .bedrock_location_name(),
                     0,
                 ));
@@ -2176,7 +2176,7 @@ fn hasitem_matches(
             // index); the aggregate `slot.armor` fallback names no
             // single slot and stays here.
             let location =
-                horizon_core::equipment_slot::EquipmentSlot::from_bedrock_armor_index(i)
+                velors_core::equipment_slot::EquipmentSlot::from_bedrock_armor_index(i)
                     .map(|slot| slot.bedrock_location_name())
                     .unwrap_or("slot.armor");
             stacks.push((stack, location, 0));
@@ -2186,7 +2186,7 @@ fn hasitem_matches(
     for stack in cand.offhand.iter().flatten() {
         stacks.push((
             stack,
-            horizon_core::equipment_slot::EquipmentSlot::OffHand.bedrock_location_name(),
+            velors_core::equipment_slot::EquipmentSlot::OffHand.bedrock_location_name(),
             0,
         ));
     }
@@ -2196,7 +2196,7 @@ fn hasitem_matches(
     let normalized: Vec<String> = stacks
         .iter()
         .map(|(stack, _, _)| {
-            horizon_command::args::normalize(&stack.name.to_lowercase())
+            velors_command::args::normalize(&stack.name.to_lowercase())
         })
         .collect();
     groups.iter().all(|pairs| {
@@ -2211,7 +2211,7 @@ fn hasitem_matches(
                 match key.as_str() {
                     "item" => {
                         item = Some(
-                            horizon_command::args::normalize(
+                            velors_command::args::normalize(
                                 &val.to_lowercase(),
                             ),
                         )
@@ -2222,7 +2222,7 @@ fn hasitem_matches(
                                 .unwrap_or((Some(1), Some(0))),
                         )
                     }
-                    "data" => data = horizon_core::text::parse_java_long(val),
+                    "data" => data = velors_core::text::parse_java_long(val),
                     "location" => {
                         location = Some(val.to_lowercase())
                     }
@@ -2282,12 +2282,12 @@ fn selector_filter(
     sel: &Selector,
     rng: &mut Rng,
 ) -> Vec<EntityRef> {
-    // The upstream horizon-command record is authoritative:
+    // The upstream velors-command record is authoritative:
     // Bedrock aliases (m=/r=/rm=/l=/lm=/rx*/ry*) were folded
-    // into its fields by `horizon_command::selector::from_bedrock`, and every
+    // into its fields by `velors_command::selector::from_bedrock`, and every
     // repeated arg (name=/tag=/type=/gamemode=/team=/family=)
     // must hold, not just the first.
-    let horizon_sel = sel.to_horizon();
+    let velors_sel = sel.to_velors();
     // Non-finite x/y/z/dx/dy/dz fail closed: NaN volume
     // bounds compare false on both sides, so `x=NaN,dx=5`
     // matched everyone and `dx=NaN` matched half the world;
@@ -2302,20 +2302,20 @@ fn selector_filter(
     // reaches the tolerant fold's non-finite guard --
     // `dist <= inf` then matched everyone. Enforce it here,
     // where the record is consumed, for every range field.
-    if horizon_sel
+    if velors_sel
         .pos
         .iter()
         .flatten()
         .any(|v| !v.is_finite() || !(*v as f32).is_finite())
-        || horizon_sel
+        || velors_sel
             .delta
             .iter()
             .flatten()
             .any(|v| !v.is_finite())
         || [
-            horizon_sel.distance,
-            horizon_sel.x_rotation,
-            horizon_sel.y_rotation,
+            velors_sel.distance,
+            velors_sel.x_rotation,
+            velors_sel.y_rotation,
         ]
         .into_iter()
         .flatten()
@@ -2330,9 +2330,9 @@ fn selector_filter(
     // used by r=/rm=/c= (Java distance= uses the executor
     // position instead, unless r=/rm= supplied the range).
     let origin = (
-        horizon_sel.pos[0].map_or(sender_pos.0, |v| v as f32),
-        horizon_sel.pos[1].map_or(sender_pos.1, |v| v as f32),
-        horizon_sel.pos[2].map_or(sender_pos.2, |v| v as f32),
+        velors_sel.pos[0].map_or(sender_pos.0, |v| v as f32),
+        velors_sel.pos[1].map_or(sender_pos.1, |v| v as f32),
+        velors_sel.pos[2].map_or(sender_pos.2, |v| v as f32),
     );
     let radius_origin =
         if sel.arg("r").is_some() || sel.arg("rm").is_some() {
@@ -2359,7 +2359,7 @@ fn selector_filter(
         .collect();
     let hasitem_groups: Vec<Vec<Vec<(String, String)>>> = sel
         .args_all("hasitem")
-        .map(horizon_command::packrat::parse_bedrock_hasitem)
+        .map(velors_command::packrat::parse_bedrock_hasitem)
         .collect();
     // `entity_families` is a wide string match and the
     // candidate name splits the kind; each is consulted only
@@ -2370,11 +2370,11 @@ fn selector_filter(
     // `type=#tag` arm, the `family=` loop, and the `name=`
     // loop, all empty in that case.
     let need_families = !families.is_empty()
-        || horizon_sel
+        || velors_sel
             .types
             .iter()
             .any(|(want, _)| want.starts_with('#'));
-    let need_name = !horizon_sel.names.is_empty();
+    let need_name = !velors_sel.names.is_empty();
     let mut out: Vec<&EntityRef> = Vec::new();
     'cand: for cand in candidates {
         let cand_families: &[&str] = if need_families {
@@ -2391,13 +2391,13 @@ fn selector_filter(
                 cand.kind.rsplit(':').next().unwrap_or("")
             })
         };
-        for (want, neg) in &horizon_sel.names {
+        for (want, neg) in &velors_sel.names {
             if cand_name.eq_ignore_ascii_case(want) == *neg {
                 continue 'cand;
             }
         }
         // tag= with empty value = has no tags.
-        for (want, neg) in &horizon_sel.tags {
+        for (want, neg) in &velors_sel.tags {
             let has = if want.is_empty() {
                 cand.tags.is_empty()
             } else {
@@ -2409,7 +2409,7 @@ fn selector_filter(
         }
         // type= ids are upstream-normalised; type=#tag checks
         // the Bedrock family table (Java entity-type tags).
-        for (want, neg) in &horizon_sel.types {
+        for (want, neg) in &velors_sel.types {
             let is = match want.strip_prefix('#') {
                 Some(tag) => cand_families.contains(
                     &tag.rsplit(':').next().unwrap_or(tag),
@@ -2420,7 +2420,7 @@ fn selector_filter(
                 continue 'cand;
             }
         }
-        // Bedrock family= / family=!x (no Horizon field).
+        // Bedrock family= / family=!x (no Velors field).
         for (want, neg) in &families {
             if cand_families.contains(&want.as_str()) == *neg {
                 continue 'cand;
@@ -2428,21 +2428,21 @@ fn selector_filter(
         }
         // gamemode=/m= (canonical names upstream). Non-players
         // never match a positive gamemode.
-        for (want, neg) in &horizon_sel.gamemodes {
+        for (want, neg) in &velors_sel.gamemodes {
             let is = cand.is_player
                 && gamemode_name(cand.gamemode) == want.as_str();
             if is == *neg {
                 continue 'cand;
             }
         }
-        if let Some(range) = horizon_sel.distance {
+        if let Some(range) = velors_sel.distance {
             let dist =
                 f64::from(dist2(cand.position, radius_origin).sqrt());
             if !double_range_contains(range, dist) {
                 continue;
             }
         }
-        if let Some(range) = horizon_sel.level {
+        if let Some(range) = velors_sel.level {
             let (level, _) =
                 packets::xp_level_and_progress(cand.xp_total);
             if !int_range_contains(
@@ -2452,18 +2452,18 @@ fn selector_filter(
                 continue;
             }
         }
-        if let Some(range) = horizon_sel.x_rotation {
+        if let Some(range) = velors_sel.x_rotation {
             if !double_range_contains(range, f64::from(cand.pitch)) {
                 continue;
             }
         }
-        if let Some(range) = horizon_sel.y_rotation {
+        if let Some(range) = velors_sel.y_rotation {
             if !double_range_contains(range, f64::from(cand.yaw)) {
                 continue;
             }
         }
         // team= with empty name = no team.
-        for (want, neg) in &horizon_sel.teams {
+        for (want, neg) in &velors_sel.teams {
             let is = if want.is_empty() {
                 cand.team.is_none()
             } else {
@@ -2473,7 +2473,7 @@ fn selector_filter(
                 continue 'cand;
             }
         }
-        for (objective, range) in &horizon_sel.scores {
+        for (objective, range) in &velors_sel.scores {
             let value = snap.score(objective, &cand.name);
             if !int_range_contains(*range, value) {
                 continue 'cand;
@@ -2486,10 +2486,10 @@ fn selector_filter(
         // any true criterion needs the advancement, all-false
         // needs its absence. Previously converted but never
         // enforced, so advancements={x=true} matched everyone.
-        for (id, cond) in &horizon_sel.advancements {
+        for (id, cond) in &velors_sel.advancements {
             let has = cand.is_player
                 && cand.advancements.iter().any(|stored| {
-                    horizon_command::args::normalize(
+                    velors_command::args::normalize(
                         &stored.to_lowercase(),
                     ) == *id
                 });
@@ -2507,12 +2507,12 @@ fn selector_filter(
         // against. Fail closed on the positive form (matching
         // everyone made /kill @e[nbt={...}] kill everything);
         // the negated form cannot be disproven and passes.
-        if horizon_sel.nbt.iter().any(|(_, neg)| !neg)
-            || horizon_sel.predicates.iter().any(|(_, neg)| !neg)
+        if velors_sel.nbt.iter().any(|(_, neg)| !neg)
+            || velors_sel.predicates.iter().any(|(_, neg)| !neg)
         {
             continue;
         }
-        // Bedrock hasitem= (no Horizon field).
+        // Bedrock hasitem= (no Velors field).
         for groups in &hasitem_groups {
             if !hasitem_matches(cand, groups) {
                 continue 'cand;
@@ -2524,8 +2524,8 @@ fn selector_filter(
         let pos = [cand.position.0, cand.position.1, cand.position.2];
         let sender = [sender_pos.0, sender_pos.1, sender_pos.2];
         for axis in 0..3 {
-            if let Some(d) = horizon_sel.delta[axis] {
-                let o = horizon_sel.pos[axis]
+            if let Some(d) = velors_sel.delta[axis] {
+                let o = velors_sel.pos[axis]
                     .unwrap_or_else(|| f64::from(sender[axis]));
                 let (lo, hi) =
                     if d >= 0.0 { (o, o + d) } else { (o + d, o) };
@@ -2569,7 +2569,7 @@ fn selector_filter(
     // per-kind sort/limit defaults (@p[c=-1] is the furthest
     // player, not the nearest truncated to one first); an
     // explicit limit= still truncates afterwards.
-    if let Some(c) = sel.arg("c").and_then(horizon_core::text::parse_java_long) {
+    if let Some(c) = sel.arg("c").and_then(velors_core::text::parse_java_long) {
         if c == 0 {
             return Vec::new();
         }
@@ -2582,12 +2582,12 @@ fn selector_filter(
             // fold there already intersected repeated counts and
             // any explicit limit=), never re-apply the first `c=`
             // here: @e[c=5,c=2] is two, not five.
-            out.truncate(horizon_sel.limit);
+            out.truncate(velors_sel.limit);
             return out.into_iter().cloned().collect();
         }
     }
-    // Sort/limit from the upstream horizon-command record.
-    let mut out = match horizon_sel.sort {
+    // Sort/limit from the upstream velors-command record.
+    let mut out = match velors_sel.sort {
         Sort::Nearest => sort_by_dist(out, sender_pos, false),
         Sort::Furthest => sort_by_dist(out, sender_pos, true),
         Sort::Random => {
@@ -2598,7 +2598,7 @@ fn selector_filter(
     };
     // limit=0 is match-none (see `selector::from_bedrock`); every
     // kind now carries a real default limit, so always apply it.
-    out.truncate(horizon_sel.limit);
+    out.truncate(velors_sel.limit);
     out.into_iter().cloned().collect()
 }
 
@@ -2619,7 +2619,7 @@ pub fn resolve_targets(
 /// in `selector_filter` (the old first-type= string check sent
 /// @a[type=!zombie] / @a[family=mob] to an empty pool).
 fn positive_nonplayer_type(sel: &Selector) -> bool {
-    sel.to_horizon().types.iter().any(|(t, neg)| {
+    sel.to_velors().types.iter().any(|(t, neg)| {
         !neg && t != "minecraft:player" && !t.starts_with('#')
     })
 }
@@ -2649,7 +2649,7 @@ fn resolve_targets_rng(
             "@s" | "@initiator" => {
                 selector_filter(snap, origin, vec![sender], &sel, rng)
             }
-            // Horizon/Java @n: nearest entity (players included).
+            // Velors/Java @n: nearest entity (players included).
             "@n" => {
                 let mut sel = sel;
                 if sel.arg("sort").is_none() && sel.arg("c").is_none() {
@@ -2841,10 +2841,10 @@ impl Exec {
             return CommandResult::err("Unknown command. Type /help");
         }
         let parts = tokenize_command(line);
-        // Dispatch head owned by horizon_gameplay::commands
+        // Dispatch head owned by velors_gameplay::commands
         // (namespace whitelist, normalisation, alias resolution).
         let Some(dispatch_name) =
-            horizon_gameplay::commands::bedrock_dispatch_name(&parts[0])
+            velors_gameplay::commands::bedrock_dispatch_name(&parts[0])
         else {
             return CommandResult::err(format!("Unknown command: {}", parts[0]));
         };
@@ -2863,7 +2863,7 @@ impl Exec {
                     .map(|name| format!("minecraft:{name}"))
                     .collect();
                 let suggestions =
-                    horizon_command::args::bedrock_suggest_resources(
+                    velors_command::args::bedrock_suggest_resources(
                         &ids, &raw_name,
                     );
                 return CommandResult::err(match suggestions.first() {
@@ -2888,7 +2888,7 @@ impl Exec {
         }
         let perm_op = perm_op.unwrap_or(sender.op);
         if let Err(refusal) =
-            horizon_gameplay::commands::bedrock_dispatch_gate(def.2, perm_op, depth)
+            velors_gameplay::commands::bedrock_dispatch_gate(def.2, perm_op, depth)
         {
             return CommandResult::err(refusal.message());
         }
@@ -2960,7 +2960,7 @@ impl Exec {
                 offsets[i] = if rest.is_empty() {
                     0.0
                 } else {
-                    horizon_command::args::java_parse_double(rest)?
+                    velors_command::args::java_parse_double(rest)?
                 };
             }
             // Upstream LocalCoordinates.apply (Mth table trig,
@@ -2992,7 +2992,7 @@ impl Exec {
                 [sender.position.0, sender.position.1, sender.position.2];
             let mut coords = [0f64; 3];
             for i in 0..3 {
-                coords[i] = f64::from(horizon_command::args::bedrock_coord(&tokens[i], base[i])?);
+                coords[i] = f64::from(velors_command::args::bedrock_coord(&tokens[i], base[i])?);
             }
             coords
         } else {
@@ -3136,8 +3136,8 @@ struct ExecCtx {
 }
 
 // The /execute subcommand/condition word sets live in
-// horizon_command::tree_execute (derived from the registered
-// Horizon tree); no local duplicate list here.
+// velors_command::tree_execute (derived from the registered
+// Velors tree); no local duplicate list here.
 
 /// Yaw/pitch looking from `origin` at `target` (Minecraft
 /// convention: yaw 0 = south, pitch positive = down).
@@ -3199,7 +3199,7 @@ fn block_matches(
         };
         match &def.states[*idx][i] {
             StateValue::Int(actual) => {
-                let want_int = horizon_core::text::parse_java_long(want)
+                let want_int = velors_core::text::parse_java_long(want)
                     .or(match want.as_str() {
                         "true" => Some(1),
                         "false" => Some(0),
@@ -3209,7 +3209,7 @@ fn block_matches(
             }
             StateValue::Str(actual) => {
                 want == actual
-                    || horizon_core::text::parse_java_long(want).is_some_and(|dir| {
+                    || velors_core::text::parse_java_long(want).is_some_and(|dir| {
                         direction(actual) == Some(dir)
                     })
             }
@@ -3262,7 +3262,7 @@ impl Exec {
         // /seed is gated by the vanilla tree below, the rest by
         // the tree_extra gate; /save-all keeps its one Java
         // `flush` token, handled in its arm below.
-        // Syntax owner: horizon-command tree_extra (single owner;
+        // Syntax owner: velors-command tree_extra (single owner;
         // the handlers below keep only semantics). A line the tree
         // does not parse to this command's id never reaches them.
         if matches!(
@@ -3292,10 +3292,10 @@ impl Exec {
                 | "allowlist"
                 | "tps"
                 | "mspt"
-                // Horizon supervised dedicated; syntax owned by
+                // Velors supervised dedicated; syntax owned by
                 // tree_extra like /stop (no arguments).
                 | "restart"
-        ) && horizon_command::tree_extra::bedrock_command_id(
+        ) && velors_command::tree_extra::bedrock_command_id(
             if name == "allowlist" { "whitelist" } else { name },
             args,
         )
@@ -3322,7 +3322,7 @@ impl Exec {
                 _ => format!("Usage: /{} (no arguments)", name),
             });
         }
-        // Syntax owner: horizon-command vanilla (single owner;
+        // Syntax owner: velors-command vanilla (single owner;
         // the handlers below keep only semantics). A line the
         // harmonized vanilla tree does not parse to this command's
         // id never reaches them.
@@ -3359,7 +3359,7 @@ impl Exec {
                 | "titleraw"
                 | "advancement"
                 | "version"
-        ) && horizon_command::vanilla::bedrock_command_id(name, args).is_none()
+        ) && velors_command::vanilla::bedrock_command_id(name, args).is_none()
         {
             // `strict` is a Java-only fill/setblock mode: the
             // Bedrock gate rejects it, and the reply must say
@@ -3471,7 +3471,7 @@ impl Exec {
             "setblock" => self.cmd_setblock(ctx, &c),
             "fill" => self.cmd_fill(ctx, &c),
             "clone" => self.cmd_clone(ctx, &c),
-            // Syntax owner: horizon-command tree_world (single
+            // Syntax owner: velors-command tree_world (single
             // owner; cmd_fillbiome keeps only semantics).
             "fillbiome" => {
                 // Bedrock biome tokens may be typed in any case
@@ -3492,7 +3492,7 @@ impl Exec {
                 } else {
                     line.to_string()
                 };
-                match horizon_command::tree_world::command_id(&gate_line) {
+                match velors_command::tree_world::command_id(&gate_line) {
                     Some("fillbiome") => self.cmd_fillbiome(ctx, &c),
                     _ if args.len() == 7
                         && resolve_biome_name(&args[6]).is_none() =>
@@ -3503,37 +3503,37 @@ impl Exec {
                 }
             }
             "locate" => self.cmd_locate(ctx, &c),
-            // Syntax owner: horizon-command tree_world (single
+            // Syntax owner: velors-command tree_world (single
             // owner; cmd_place keeps only semantics).
-            "place" => match horizon_command::tree_world::command_id(line) {
+            "place" => match velors_command::tree_world::command_id(line) {
                 Some(id) if id.starts_with("place") => self.cmd_place(ctx, &c),
                 _ => err("Usage: /place <structure|feature|template|jigsaw> <name> [pos]"),
             },
             "summon" => self.cmd_summon(ctx, &c),
-            // Syntax owner: horizon-command tree_world (single
+            // Syntax owner: velors-command tree_world (single
             // owner; cmd_damage keeps only semantics).
-            "damage" => match horizon_command::tree_world::command_id(line) {
+            "damage" => match velors_command::tree_world::command_id(line) {
                 Some("damage") => self.cmd_damage(ctx, &c),
                 _ => err("Usage: /damage <target> <amount> [cause] or /damage <target> <amount> <cause> entity <damager>"),
             },
             "effect" => self.cmd_effect(ctx, &c),
             "enchant" => self.cmd_enchant(ctx, &c),
             "xp" => self.cmd_xp(ctx, &c),
-            // Syntax owner: horizon-command tree_world (single
+            // Syntax owner: velors-command tree_world (single
             // owner; cmd_attribute keeps only semantics).
-            "attribute" => match horizon_command::tree_world::command_id(line) {
+            "attribute" => match velors_command::tree_world::command_id(line) {
                 Some(id) if id.starts_with("attribute.") => {
                     self.cmd_attribute(ctx, &c)
                 }
                 _ => err("Usage: /attribute <target> <attribute> [get|base|modifier] ..."),
             },
-            // Syntax owner: horizon-command tree_misc (single
+            // Syntax owner: velors-command tree_misc (single
             // owner; the cmd_* handlers below keep only semantics).
-            "item" => match horizon_command::tree_misc::command_id(line) {
+            "item" => match velors_command::tree_misc::command_id(line) {
                 Some(id) if id.starts_with("item") => self.cmd_item(ctx, &c),
                 _ => err("Usage: /item <replace|modify> <target> <slot> ..."),
             },
-            // Syntax owner: horizon-command tree_world (single
+            // Syntax owner: velors-command tree_world (single
             // owner; cmd_loot keeps only semantics).
             "loot" => {
                 // As fillbiome above: `roll_loot` lower-cases
@@ -3581,7 +3581,7 @@ impl Exec {
                                 .is_none()
                         }
                 });
-                match horizon_command::tree_world::command_id(&gate_line) {
+                match velors_command::tree_world::command_id(&gate_line) {
                     Some(id) if id.starts_with("loot.") => {
                         self.cmd_loot(ctx, &c)
                     }
@@ -3590,27 +3590,27 @@ impl Exec {
                 }
             }
             "msg" => self.cmd_msg(ctx, &c),
-            "teammsg" => match horizon_command::tree_misc::command_id(line) {
+            "teammsg" => match velors_command::tree_misc::command_id(line) {
                 Some("teammsg") => self.cmd_teammsg(ctx, &c),
                 _ => err("Usage: /teammsg <message>"),
             },
             "tellraw" => self.cmd_tellraw(ctx, &c),
             "title" => self.cmd_title(ctx, &c),
-            // Syntax owner: horizon-command tree_world (single
+            // Syntax owner: velors-command tree_world (single
             // owner; cmd_playsound keeps only semantics).
-            "playsound" => match horizon_command::tree_world::command_id(line) {
+            "playsound" => match velors_command::tree_world::command_id(line) {
                 Some("playsound") => self.cmd_playsound(ctx, &c),
                 _ => err("Usage: /playsound <sound> [player] [position] [volume] [pitch] [minimumVolume]"),
             },
-            // Syntax owner: horizon-command tree_world (single
+            // Syntax owner: velors-command tree_world (single
             // owner; cmd_stopsound keeps only semantics).
-            "stopsound" => match horizon_command::tree_world::command_id(line) {
+            "stopsound" => match velors_command::tree_world::command_id(line) {
                 Some("stopsound") => self.cmd_stopsound(ctx, &c),
                 _ => err("Usage: /stopsound <player> [sound]"),
             },
-            // Syntax owner: horizon-command tree_world (single
+            // Syntax owner: velors-command tree_world (single
             // owner; cmd_particle keeps only semantics).
-            "particle" => match horizon_command::tree_world::command_id(line) {
+            "particle" => match velors_command::tree_world::command_id(line) {
                 Some("particle") => self.cmd_particle(ctx, &c),
                 // A tail after <position> is the Bedrock Molang
                 // variable form, which the gate tree does not
@@ -3624,16 +3624,16 @@ impl Exec {
                 }
                 _ => err("Usage: /particle <particle> <position> [variable...]"),
             },
-            // Syntax owner: horizon-command tree_data (single
+            // Syntax owner: velors-command tree_data (single
             // owner; cmd_tag keeps only semantics).
-            "tag" => match horizon_command::tree_data::command_id(line) {
+            "tag" => match velors_command::tree_data::command_id(line) {
                 Some(id) if id.starts_with("tag.") => self.cmd_tag(ctx, &c),
                 _ => err("Usage: /tag <target> <add|remove|list> [name]"),
             },
             // Syntax + game-master nodes owned by tree_misc:
             // bare value/roll are public, the named sequence and
             // reset need op (the definition level cannot say so).
-            "random" => match horizon_command::tree_misc::random_command_id(
+            "random" => match velors_command::tree_misc::random_command_id(
                 line, c.perm_op,
             ) {
                 Some(id) if id.starts_with("random.") => {
@@ -3642,27 +3642,27 @@ impl Exec {
                 _ => err("Usage: /random <value|roll|reset> <range> [sequence]"),
             },
             "spectate" => self.cmd_spectate(ctx, &c),
-            // Syntax owner: horizon-command tree_world (single
+            // Syntax owner: velors-command tree_world (single
             // owner; cmd_spreadplayers keeps only semantics).
-            "spreadplayers" => match horizon_command::tree_world::command_id(line) {
+            "spreadplayers" => match velors_command::tree_world::command_id(line) {
                 Some("spreadplayers") => self.cmd_spreadplayers(ctx, &c),
                 _ => err("Usage: /spreadplayers <x> <z> <spreadDistance> <maxRange> <respectTeams> <targets>"),
             },
-            // Syntax owner: horizon-command tree_world (single
+            // Syntax owner: velors-command tree_world (single
             // owner; cmd_ride keeps only semantics).
-            "ride" => match horizon_command::tree_world::command_id(line) {
+            "ride" => match velors_command::tree_world::command_id(line) {
                 Some(id) if id.starts_with("ride.") => self.cmd_ride(ctx, &c),
                 _ => err("Usage: /ride <target> <mount|dismount> [vehicle]"),
             },
-            // Syntax owner: horizon-command tree_world (single
+            // Syntax owner: velors-command tree_world (single
             // owner; cmd_rotate keeps only semantics).
-            "rotate" => match horizon_command::tree_world::command_id(line) {
+            "rotate" => match velors_command::tree_world::command_id(line) {
                 Some("rotate") => self.cmd_rotate(ctx, &c),
                 _ => err("Usage: /rotate <target> <yaw> <pitch> or /rotate <target> facing <entity <entity> [eyes|feet]|<x> <y> <z>>"),
             },
-            // Syntax owner: horizon-command tree_world (single
+            // Syntax owner: velors-command tree_world (single
             // owner; cmd_swing keeps only semantics).
-            "swing" => match horizon_command::tree_world::command_id(line) {
+            "swing" => match velors_command::tree_world::command_id(line) {
                 Some("swing") => self.cmd_swing(ctx, &c),
                 _ => err("Usage: /swing [targets] [mainhand|offhand]"),
             },
@@ -3693,78 +3693,78 @@ impl Exec {
             "ability" => self.cmd_ability(ctx, &c),
             "changesetting" => self.cmd_changesetting(ctx, &c),
             "setmaxplayers" => self.cmd_setmaxplayers(ctx, &c),
-            // Syntax owner: horizon-command tree_scoreboard
+            // Syntax owner: velors-command tree_scoreboard
             // (single owner; handlers keep only semantics).
-            "scoreboard" => match horizon_command::tree_scoreboard::command_id(line) {
+            "scoreboard" => match velors_command::tree_scoreboard::command_id(line) {
                 Some(id) if id.starts_with("scoreboard.") => self.cmd_scoreboard(ctx, &c),
                 _ => err("Usage: /scoreboard <objectives|players> ..."),
             },
-            "trigger" => match horizon_command::tree_scoreboard::command_id(line) {
+            "trigger" => match velors_command::tree_scoreboard::command_id(line) {
                 Some(id) if id.starts_with("trigger") => self.cmd_trigger(ctx, &c),
                 _ => err("Usage: /trigger <objective> [add|set] [value]"),
             },
-            "team" => match horizon_command::tree_scoreboard::command_id(line) {
+            "team" => match velors_command::tree_scoreboard::command_id(line) {
                 Some(id) if id.starts_with("team.") => self.cmd_team(ctx, &c),
                 _ => err("Usage: /team <add|remove|empty|join|leave|list|modify> ..."),
             },
-            "bossbar" => match horizon_command::tree_misc::command_id(line) {
+            "bossbar" => match velors_command::tree_misc::command_id(line) {
                 Some(id) if id.starts_with("bossbar.") => {
                     self.cmd_bossbar(ctx, &c)
                 }
                 _ => err("Usage: /bossbar <add|remove|list|get|set> ..."),
             },
-            // Syntax owner: horizon-command tree_world (single
+            // Syntax owner: velors-command tree_world (single
             // owner; cmd_worldborder keeps only semantics).
-            "worldborder" => match horizon_command::tree_world::command_id(line) {
+            "worldborder" => match velors_command::tree_world::command_id(line) {
                 Some(id) if id.starts_with("worldborder.") => {
                     self.cmd_worldborder(ctx, &c)
                 }
                 _ => err("Usage: /worldborder <add|set|center|damage|get|warning> ..."),
             },
-            // Syntax owner: horizon-command tree_world (single
+            // Syntax owner: velors-command tree_world (single
             // owner; cmd_forceload keeps only semantics).
-            "forceload" => match horizon_command::tree_world::command_id(line) {
+            "forceload" => match velors_command::tree_world::command_id(line) {
                 Some(id) if id.starts_with("forceload.") => self.cmd_forceload(ctx, &c),
                 _ => err("Usage: /forceload <add|remove|query> [x z] [x z]"),
             },
             "execute" => self.cmd_execute(ctx, &c),
-            // Syntax owner: horizon-command tree_data (single
+            // Syntax owner: velors-command tree_data (single
             // owner; cmd_data keeps only semantics).
-            "data" => match horizon_command::tree_data::command_id(line) {
+            "data" => match velors_command::tree_data::command_id(line) {
                 Some(id) if id.starts_with("data.") => self.cmd_data(ctx, &c),
                 _ => err(
                     "Usage: /data <get|merge|modify|remove> <entity|block|storage> ...",
                 ),
             },
             "advancement" => self.cmd_advancement(ctx, &c),
-            // Syntax owner: horizon-command tree_world (single
+            // Syntax owner: velors-command tree_world (single
             // owner; cmd_recipe keeps only semantics).
-            "recipe" => match horizon_command::tree_world::command_id(line) {
+            "recipe" => match velors_command::tree_world::command_id(line) {
                 Some(id) if id.starts_with("recipe.") => self.cmd_recipe(ctx, &c),
                 _ => err("Usage: /recipe <give|take> <player> <recipe|*>"),
             },
-            "datapack" => match horizon_command::tree_misc::command_id(line)
+            "datapack" => match velors_command::tree_misc::command_id(line)
             {
                 Some(id) if id.starts_with("datapack.") => {
                     self.cmd_datapack(ctx, &c)
                 }
                 _ => err("Usage: /datapack <list|enable|disable> [name]"),
             },
-            "function" => match horizon_command::tree_misc::command_id(line)
+            "function" => match velors_command::tree_misc::command_id(line)
             {
                 Some("function") => err(
                     "Functions are not supported: no datapack functions exist on this server",
                 ),
                 _ => err("Usage: /function <name>"),
             },
-            "schedule" => match horizon_command::tree_misc::command_id(line)
+            "schedule" => match velors_command::tree_misc::command_id(line)
             {
                 Some(id) if id.starts_with("schedule.") => {
                     self.cmd_schedule(ctx, &c)
                 }
                 _ => err("Usage: /schedule <function|clear> ..."),
             },
-            "return" => match horizon_command::tree_misc::command_id(line) {
+            "return" => match velors_command::tree_misc::command_id(line) {
                 Some(id) if id.starts_with("return.") => err(
                     "/return only works inside a datapack function; none exist on this server",
                 ),
@@ -3782,7 +3782,7 @@ impl Exec {
             "publish" => {
                 if c.args.len() <= 2 {
                     err(
-                        horizon_gameplay::execution_role::BEDROCK_SERVER_ROLE
+                        velors_gameplay::execution_role::BEDROCK_SERVER_ROLE
                             .publish_refusal(self.snap.port),
                     )
                 } else {
@@ -3795,7 +3795,7 @@ impl Exec {
             "unpublish" => {
                 if c.args.is_empty() {
                     err(
-                        horizon_gameplay::execution_role::BEDROCK_SERVER_ROLE
+                        velors_gameplay::execution_role::BEDROCK_SERVER_ROLE
                             .unpublish_refusal(self.snap.port),
                     )
                 } else {
@@ -3837,14 +3837,14 @@ impl Exec {
                     _ => err(format!("Usage: /{} <start|stop|report>", name)),
                 }
             }
-            // Syntax owner: horizon-command tree_misc (single
-            // owner; semantics are Horizon's copied Stopwatches
-            // state, the same owner horizon-gameplay's Java
+            // Syntax owner: velors-command tree_misc (single
+            // owner; semantics are Velors's copied Stopwatches
+            // state, the same owner velors-gameplay's Java
             // misc::stopwatch body reads).
-            "stopwatch" => match horizon_command::tree_misc::stopwatch_invocation(line) {
+            "stopwatch" => match velors_command::tree_misc::stopwatch_invocation(line) {
                 Some((id, name, scale)) => {
                     static WATCHES: std::sync::OnceLock<
-                        std::sync::Mutex<horizon_client_lib::stopwatches::Stopwatches>,
+                        std::sync::Mutex<velors_client_lib::stopwatches::Stopwatches>,
                     > = std::sync::OnceLock::new();
                     let mut watches = WATCHES
                         .get_or_init(|| std::sync::Mutex::new(Default::default()))
@@ -3883,7 +3883,7 @@ impl Exec {
                 }
                 _ => err("Usage: /stopwatch <create|query|restart|remove> <id> [scale]"),
             },
-            "tick" => match horizon_command::tree_misc::command_id(line) {
+            "tick" => match velors_command::tree_misc::command_id(line) {
                 Some(id) if id.starts_with("tick.") => self.cmd_tick(ctx, &c),
                 _ => err(
                     "Usage: /tick <query|rate|step|sprint|freeze|unfreeze> ...",
@@ -3919,7 +3919,7 @@ impl Exec {
                     Effect::Stop { restart: true },
                 ],
             ),
-            "reload" => match horizon_command::tree_misc::command_id(line) {
+            "reload" => match velors_command::tree_misc::command_id(line) {
                 Some("reload") => ok_fx(
                     "Reloading server.properties...",
                     vec![Effect::Reload],
@@ -3967,7 +3967,7 @@ impl Exec {
 
     fn cmd_gamemode(&mut self, _ctx: &mut dyn CommandContext, c: &Call) -> CommandResult {
         // Shape owned by the vanilla gate in dispatch.
-        let mode = match horizon_command::args::bedrock_gamemode(&c.args[0]).map(|mode| mode.id()) {
+        let mode = match velors_command::args::bedrock_gamemode(&c.args[0]).map(|mode| mode.id()) {
             Some(m) => m,
             None => return err(format!("Invalid game mode: {}", c.args[0])),
         };
@@ -4010,19 +4010,19 @@ impl Exec {
         let amount: i32 = c
             .args
             .get(2)
-            .and_then(|a| horizon_command::args::bedrock_int(a, i32::MIN, i32::MAX))
+            .and_then(|a| velors_command::args::bedrock_int(a, i32::MIN, i32::MAX))
             .unwrap_or(1);
         let data: u32 = match c.args.get(3) {
-            Some(a) => match horizon_command::args::bedrock_u32(a) {
+            Some(a) => match velors_command::args::bedrock_u32(a) {
                 Some(v) => v,
                 None => return err("Data must be a number"),
             },
             None => 0,
         };
         // Bedrock components JSON: validated and encoded into
-        // item NBT by horizon-command's item module, never
+        // item NBT by velors-command's item module, never
         // silently dropped.
-        let components_nbt = match horizon_command::item::bedrock_item_components_nbt(
+        let components_nbt = match velors_command::item::bedrock_item_components_nbt(
             c.args.get(4).map(String::as_str),
         ) {
             Ok(nbt) => nbt,
@@ -4101,7 +4101,7 @@ impl Exec {
                 None => return err("Usage: /tp <victim> <destination>"),
             };
             // Yaw/pitch through upstream
-            // `horizon_command::args::bedrock_angle` (ArgType::Angle):
+            // `velors_command::args::bedrock_angle` (ArgType::Angle):
             // absolute or ~relative to each victim's rotation; the
             // vanilla gate already rejected a bogus token.
             let effects = victims
@@ -4110,11 +4110,11 @@ impl Exec {
                     let yaw = c
                         .args
                         .get(4)
-                        .and_then(|a| horizon_command::args::bedrock_angle(a, v.yaw));
+                        .and_then(|a| velors_command::args::bedrock_angle(a, v.yaw));
                     let pitch = c
                         .args
                         .get(5)
-                        .and_then(|a| horizon_command::args::bedrock_angle(a, v.pitch));
+                        .and_then(|a| velors_command::args::bedrock_angle(a, v.pitch));
                     self.teleport_effect(v, pos, c.dim_override, yaw, pitch)
                 })
                 .collect();
@@ -4254,31 +4254,31 @@ impl Exec {
     fn cmd_time(&mut self, _ctx: &mut dyn CommandContext, c: &Call) -> CommandResult {
         // Shape owned by the vanilla gate in dispatch.
         let action = c.args[0].to_lowercase();
-        // Specs/wrap/query kinds owned by horizon_gameplay::commands.
+        // Specs/wrap/query kinds owned by velors_gameplay::commands.
         match action.as_str() {
             "set" if c.args.len() > 1 => {
-                let value = match horizon_gameplay::commands::bedrock_time_spec(&c.args[1]) {
+                let value = match velors_gameplay::commands::bedrock_time_spec(&c.args[1]) {
                     Some(v) => v,
-                    None => match horizon_core::text::parse_java_long(&c.args[1]) {
+                    None => match velors_core::text::parse_java_long(&c.args[1]) {
                         Some(v) => v,
                         None => return err("Time must be a number"),
                     },
                 };
                 self.snap.time_of_day =
-                    horizon_gameplay::commands::bedrock_time_set(value);
+                    velors_gameplay::commands::bedrock_time_set(value);
             }
             "add" if c.args.len() > 1 => {
-                let value: i64 = match horizon_core::text::parse_java_long(&c.args[1]) {
+                let value: i64 = match velors_core::text::parse_java_long(&c.args[1]) {
                     Some(v) => v,
                     None => return err("Time must be a number"),
                 };
-                self.snap.time_of_day = horizon_gameplay::commands::bedrock_time_add(
+                self.snap.time_of_day = velors_gameplay::commands::bedrock_time_add(
                     self.snap.time_of_day,
                     value,
                 );
             }
             "query" => {
-                let Some(query) = horizon_gameplay::commands::BedrockTimeQuery::parse(
+                let Some(query) = velors_gameplay::commands::BedrockTimeQuery::parse(
                     c.args.get(1).map(|s| s.as_str()),
                 ) else {
                     unreachable!("vanilla gate owns time query kinds")
@@ -4301,12 +4301,12 @@ impl Exec {
         // clear|rain|thunder and duration, when present, a
         // non-negative int tick count.
         // Kind decision owned by
-        // `horizon_gameplay::commands::BedrockWeather` (single
+        // `velors_gameplay::commands::BedrockWeather` (single
         // owner; no local kind names here). The gate already
         // restricts the kind, so an unknown one is a usage error,
         // never stored as the world's weather.
         let Some(kind) =
-            horizon_gameplay::commands::BedrockWeather::parse(&c.args[0])
+            velors_gameplay::commands::BedrockWeather::parse(&c.args[0])
         else {
             return err("Usage: /weather <clear|rain|thunder> [duration]");
         };
@@ -4314,7 +4314,7 @@ impl Exec {
         let duration = c
             .args
             .get(1)
-            .and_then(|a| horizon_core::text::parse_java_long(a));
+            .and_then(|a| velors_core::text::parse_java_long(a));
         self.snap.weather = weather.clone();
         // Production audit: the server's SetWeather arm drops
         // duration (`duration: ..`); disclose, never claim it.
@@ -4376,12 +4376,12 @@ impl Exec {
         let data: i64 = c
             .args
             .get(2)
-            .and_then(|a| horizon_core::text::parse_java_long(a))
+            .and_then(|a| velors_core::text::parse_java_long(a))
             .unwrap_or(-1);
         let max_count: i32 = c
             .args
             .get(3)
-            .and_then(|a| horizon_command::args::bedrock_int(a, i32::MIN, i32::MAX))
+            .and_then(|a| velors_command::args::bedrock_int(a, i32::MIN, i32::MAX))
             .unwrap_or(-1);
         if data > 0 {
             return err(format!(
@@ -4452,10 +4452,10 @@ impl Exec {
 
     fn cmd_help(&mut self, _ctx: &mut dyn CommandContext, c: &Call) -> CommandResult {
         // Lookup/visibility/label/pagination owned by
-        // horizon_gameplay::commands.
+        // velors_gameplay::commands.
         if let Some(first) = c.args.first() {
             if let Some(name) =
-                horizon_gameplay::commands::bedrock_help_lookup_name(first)
+                velors_gameplay::commands::bedrock_help_lookup_name(first)
             {
                 return match command_def(&name) {
                     Some(def) => {
@@ -4478,7 +4478,7 @@ impl Exec {
                             true,
                             format!(
                                 "Permission: {}",
-                                horizon_gameplay::commands::bedrock_permission_label(def.2)
+                                velors_gameplay::commands::bedrock_permission_label(def.2)
                             ),
                         ));
                         messages.push((
@@ -4510,17 +4510,17 @@ impl Exec {
         let mut visible: Vec<_> = COMMAND_DEFS
             .iter()
             .filter(|def| {
-                horizon_gameplay::commands::bedrock_help_visible(def.0, def.2, c.perm_op)
+                velors_gameplay::commands::bedrock_help_visible(def.0, def.2, c.perm_op)
             })
             .collect();
         // Same vanilla root order as AvailableCommands, so /help
         // pages match the client's command list.
-        horizon_command::vanilla_order::sort_by_vanilla_order(
+        velors_command::vanilla_order::sort_by_vanilla_order(
             "",
             &mut visible,
             |def| def.0,
         );
-        let help_page = match horizon_gameplay::commands::bedrock_help_page(
+        let help_page = match velors_gameplay::commands::bedrock_help_page(
             visible.len(),
             c.args.first().map(|s| s.as_str()),
         ) {
@@ -4645,7 +4645,7 @@ impl Exec {
 
     fn cmd_difficulty(&mut self, _ctx: &mut dyn CommandContext, c: &Call) -> CommandResult {
         // Level table + display names owned by
-        // `horizon_gameplay::commands::bedrock_difficulty_level`
+        // `velors_gameplay::commands::bedrock_difficulty_level`
         // / `bedrock_difficulty_name` (single owner; no local
         // copy). The bare Java form queries the current
         // difficulty. An unrecognized argument is refused with
@@ -4656,14 +4656,14 @@ impl Exec {
         if c.args.is_empty() {
             return ok(format!(
                 "The difficulty is {}",
-                horizon_gameplay::commands::bedrock_difficulty_name(
+                velors_gameplay::commands::bedrock_difficulty_name(
                     self.snap.difficulty
                 )
             ));
         }
         let Some(level) = (c.args.len() == 1)
             .then(|| {
-                horizon_gameplay::commands::bedrock_difficulty_level(
+                velors_gameplay::commands::bedrock_difficulty_level(
                     &c.args[0],
                 )
             })
@@ -4675,7 +4675,7 @@ impl Exec {
         ok_fx(
             format!(
                 "Set game difficulty to {}",
-                horizon_gameplay::commands::bedrock_difficulty_name(level)
+                velors_gameplay::commands::bedrock_difficulty_name(level)
             ),
             vec![Effect::SetDifficulty { difficulty: level }],
         )
@@ -4718,13 +4718,13 @@ impl Exec {
         // Bedrock /daylock [true|false] (alias /alwaysday): the
         // gamerule name, the lock/cycle inversion and the
         // on/off reply word are owned by
-        // `horizon_gameplay::commands::BEDROCK_DAYLOCK_GAMERULE`
+        // `velors_gameplay::commands::BEDROCK_DAYLOCK_GAMERULE`
         // / `bedrock_daylock_locked` /
         // `bedrock_daylock_gamerule_value` /
         // `bedrock_daylock_word` (single owner; no local copy).
         // No argument queries.
-        let rule = horizon_gameplay::commands::BEDROCK_DAYLOCK_GAMERULE;
-        let locked = horizon_gameplay::commands::bedrock_daylock_locked(
+        let rule = velors_gameplay::commands::BEDROCK_DAYLOCK_GAMERULE;
+        let locked = velors_gameplay::commands::bedrock_daylock_locked(
             self.snap
                 .gamerules
                 .iter()
@@ -4734,15 +4734,15 @@ impl Exec {
         match c
             .args
             .first()
-            .map(|a| horizon_command::args::bedrock_bool(a))
+            .map(|a| velors_command::args::bedrock_bool(a))
         {
             None => ok(format!(
                 "Day lock is {}",
-                horizon_gameplay::commands::bedrock_daylock_word(locked)
+                velors_gameplay::commands::bedrock_daylock_word(locked)
             )),
             Some(Some(lock)) => {
                 let value = GameRuleValue::Bool(
-                    horizon_gameplay::commands::bedrock_daylock_gamerule_value(lock),
+                    velors_gameplay::commands::bedrock_daylock_gamerule_value(lock),
                 );
                 if let Some(entry) =
                     self.snap.gamerules.iter_mut().find(|(k, _)| k == rule)
@@ -4754,7 +4754,7 @@ impl Exec {
                 ok_fx(
                     format!(
                         "Day lock has been turned {}",
-                        horizon_gameplay::commands::bedrock_daylock_word(lock)
+                        velors_gameplay::commands::bedrock_daylock_word(lock)
                     ),
                     vec![Effect::SetGameRule {
                         rule: rule.into(),
@@ -4808,7 +4808,7 @@ impl Exec {
                 // that was never tested). Data 0 is the base
                 // variant the exact block name already denotes
                 // and -1 means any data (vanilla); both stay live.
-                match horizon_core::text::parse_java_long(extra) {
+                match velors_core::text::parse_java_long(extra) {
                     Some(-1) | Some(0) => {}
                     Some(v) if v > 0 => {
                         return err(format!(
@@ -4879,24 +4879,24 @@ impl Exec {
                     return err("No player was found");
                 }
                 let slot_type = c.args[2].to_lowercase();
-                let slot_id: i64 = match horizon_core::text::parse_java_long(&c.args[3]) {
+                let slot_id: i64 = match velors_core::text::parse_java_long(&c.args[3]) {
                     Some(v) => v,
                     None => return err("Slot id must be a number"),
                 };
                 // Bedrock slot.* -> inventory slot name through
-                // upstream `horizon_command::args::bedrock_slot`
+                // upstream `velors_command::args::bedrock_slot`
                 // (ArgType::Slot over slot_ranges).
-                let slot_name = match horizon_command::args::bedrock_slot(
+                let slot_name = match velors_command::args::bedrock_slot(
                     &slot_type, slot_id,
                 ) {
-                    horizon_command::args::BedrockSlot::Name(name) => name,
-                    horizon_command::args::BedrockSlot::InvalidId => {
+                    velors_command::args::BedrockSlot::Name(name) => name,
+                    velors_command::args::BedrockSlot::InvalidId => {
                         return err(format!(
                             "Invalid slot: {} {} (only slot id 0 exists)",
                             slot_type, slot_id
                         ));
                     }
-                    horizon_command::args::BedrockSlot::Unsupported => {
+                    velors_command::args::BedrockSlot::Unsupported => {
                         return err(format!(
                             "Unsupported slot type: {} (enderchest/saddle/chest need server support)",
                             slot_type
@@ -4904,7 +4904,7 @@ impl Exec {
                     }
                 };
                 let amount: i32 = match c.args.get(5) {
-                    Some(a) => match horizon_command::args::bedrock_int(a, i32::MIN, i32::MAX) {
+                    Some(a) => match velors_command::args::bedrock_int(a, i32::MIN, i32::MAX) {
                         Some(v) if v >= 0 => v,
                         _ => return err("Amount must be a non-negative number"),
                     },
@@ -4914,14 +4914,14 @@ impl Exec {
                     return err("Usage: /replaceitem entity <target> <slotType> <slotId> <item> [amount] [data] [components]");
                 }
                 let data: u32 = match c.args.get(6) {
-                    Some(a) => match horizon_command::args::bedrock_u32(a) {
+                    Some(a) => match velors_command::args::bedrock_u32(a) {
                         Some(v) => v,
                         None => return err("Data must be a number"),
                     },
                     None => 0,
                 };
                 let components_nbt =
-                    match horizon_command::item::bedrock_item_components_nbt(
+                    match velors_command::item::bedrock_item_components_nbt(
                         c.args.get(7).map(String::as_str),
                     ) {
                         Ok(nbt) => nbt,
@@ -5032,7 +5032,7 @@ impl Exec {
                 "false" => GameRuleValue::Bool(false),
                 _ => return err(format!("Invalid value for {}: {}", rule, c.args[1])),
             },
-            GameRuleValue::Int(_) => match horizon_core::text::parse_java_long(&raw) {
+            GameRuleValue::Int(_) => match velors_core::text::parse_java_long(&raw) {
                 Some(v) => {
                     if let Some((lo, hi)) = gamerule_int_range(&rule) {
                         if v < lo || v > hi {
@@ -5341,7 +5341,7 @@ impl Exec {
         // Shares the advertised Bedrock GameMode enum with
         // /gamemode, s/c/a short forms included; the vanilla gate
         // in dispatch owns the shape.
-        let mode = match horizon_command::args::bedrock_gamemode(&c.args[0]).map(|mode| mode.id()) {
+        let mode = match velors_command::args::bedrock_gamemode(&c.args[0]).map(|mode| mode.id()) {
             Some(m) => m,
             _ => return err(format!("Unknown game mode: {}", c.args[0])),
         };
@@ -5357,7 +5357,7 @@ impl Exec {
         _ctx: &mut dyn CommandContext,
         c: &Call,
     ) -> CommandResult {
-        let minutes: i64 = match horizon_core::text::parse_java_long(&c.args[0]) {
+        let minutes: i64 = match velors_core::text::parse_java_long(&c.args[0]) {
             Some(v) => v,
             None => return err("Minutes must be a number"),
         };
@@ -5888,7 +5888,7 @@ impl Exec {
         if let Some(v) = c
             .args
             .get(rest_start)
-            .and_then(|a| horizon_command::args::bedrock_bool(a))
+            .and_then(|a| velors_command::args::bedrock_bool(a))
         {
             locate_note = format!(
                 " (useNewChunksOnly={} not applied yet: search does not distinguish generated chunks)",
@@ -6041,9 +6041,9 @@ impl Exec {
 
     fn cmd_place(&mut self, ctx: &mut dyn CommandContext, c: &Call) -> CommandResult {
         // Syntax (kind/name/pos shape) is owned by
-        // horizon_command::tree_world::command_id at dispatch.
+        // velors_command::tree_world::command_id at dispatch.
         let kind = c.args[0].to_lowercase();
-        // Inline (SNBT) feature: decoded by the horizon-command
+        // Inline (SNBT) feature: decoded by the velors-command
         // codec owner (`codec::inline_value`, registry
         // `minecraft:worldgen/feature`) before anything is placed.
         // An invalid value is rejected with the codec error; a valid
@@ -6055,10 +6055,10 @@ impl Exec {
             } else {
                 c.args[1..].join(" ")
             };
-            return match horizon_command::codec::inline_value(
+            return match velors_command::codec::inline_value(
                 &text,
                 "minecraft:worldgen/feature",
-                &horizon_command::Registries::default(),
+                &velors_command::Registries::default(),
             ) {
                 Ok(_) => err(
                     "Inline feature decoded, but inline feature placement \
@@ -6133,7 +6133,7 @@ impl Exec {
         // Shape owned by the vanilla gate in dispatch.
         let mut kind = c.args[0].to_lowercase();
         if !kind.contains(':') {
-            kind = horizon_items::recipe_sources::qualified(&kind);
+            kind = velors_items::recipe_sources::qualified(&kind);
         } else if !kind.starts_with("minecraft:") {
             // `foo:zombie` used to pass on its short name and
             // claim a summon the server cannot spawn.
@@ -6152,7 +6152,7 @@ impl Exec {
         let is_coord = |token: &str| {
             token.starts_with('~')
                 || token.starts_with('^')
-                || horizon_command::args::java_parse_double(token).is_some()
+                || velors_command::args::java_parse_double(token).is_some()
         };
         let (pos, spawn_event, name_tag) =
             if c.args.len() >= 2 && !is_coord(&c.args[1]) {
@@ -6176,7 +6176,7 @@ impl Exec {
                     c.sender.position
                 };
                 let spawn_event = match c.args.get(4) {
-                    Some(token) => match horizon_command::args::bedrock_id(token) {
+                    Some(token) => match velors_command::args::bedrock_id(token) {
                         Some(id) => Some(id),
                         None => {
                             return err(format!("Invalid spawn event: {}", token))
@@ -6235,14 +6235,14 @@ impl Exec {
         // used to reach the server verbatim), and the default
         // cause is `none`, not `generic`.
         // Syntax (arity, DamageCause enum, `entity` literal) is
-        // owned by horizon_command::tree_world::command_id at
+        // owned by velors_command::tree_world::command_id at
         // dispatch; the int amount below is the Bedrock semantic
         // the Java float argument does not enforce.
         let entities = self.entities(c.sender, &c.args[0]);
         if entities.is_empty() {
             return err("No entity was found");
         }
-        let amount: i32 = match horizon_command::args::bedrock_int(&c.args[1], i32::MIN, i32::MAX) {
+        let amount: i32 = match velors_command::args::bedrock_int(&c.args[1], i32::MIN, i32::MAX) {
             Some(v) if v >= 0 => v,
             _ => return err("Amount must be a non-negative integer"),
         };
@@ -6356,17 +6356,17 @@ impl Exec {
         let seconds: i64 = c
             .args
             .get(base + 1)
-            .and_then(|a| horizon_core::text::parse_java_long(a))
+            .and_then(|a| velors_core::text::parse_java_long(a))
             .unwrap_or(30);
         let amplifier: i32 = c
             .args
             .get(base + 2)
-            .and_then(|a| horizon_command::args::bedrock_int(a, i32::MIN, i32::MAX))
+            .and_then(|a| velors_command::args::bedrock_int(a, i32::MIN, i32::MAX))
             .unwrap_or(0);
         let hide = c
             .args
             .get(base + 3)
-            .and_then(|a| horizon_command::args::bedrock_bool(a))
+            .and_then(|a| velors_command::args::bedrock_bool(a))
             .unwrap_or(false);
         // Bedrock treats seconds above 1000000 as 1000000;
         // clamping here also keeps the server arm's
@@ -6418,7 +6418,7 @@ impl Exec {
         let level: i32 = c
             .args
             .get(2)
-            .and_then(|a| horizon_command::args::bedrock_int(a, i32::MIN, i32::MAX))
+            .and_then(|a| velors_command::args::bedrock_int(a, i32::MIN, i32::MAX))
             .unwrap_or(1);
         if level > max_level {
             return err(format!(
@@ -6484,7 +6484,7 @@ impl Exec {
                 Some(d) => (d, true),
                 None => (raw, false),
             };
-            horizon_command::args::bedrock_int(digits, i32::MIN, i32::MAX).map(|v| (v as i64, levels))
+            velors_command::args::bedrock_int(digits, i32::MIN, i32::MAX).map(|v| (v as i64, levels))
         };
         let (action, targets, amount, kind) =
             if let Some((amount, levels)) = bedrock_amount {
@@ -6546,7 +6546,7 @@ impl Exec {
                     };
                 }
                 let amount: i64 =
-                    horizon_core::text::parse_java_long(&c.args[2]).unwrap_or(0);
+                    velors_core::text::parse_java_long(&c.args[2]).unwrap_or(0);
                 let kind = c
                     .args
                     .get(3)
@@ -6639,11 +6639,11 @@ impl Exec {
         // max_health downstream while a foreign namespace
         // (custom:max_health) stays unknown instead of being
         // stripped into this supplier's attribute.
-        let name = match horizon_world::attributes::entity::bedrock_player_attribute(&c.args[1]) {
+        let name = match velors_world::attributes::entity::bedrock_player_attribute(&c.args[1]) {
             Some(row) => row.name.to_string(),
             None => {
                 let mut known: Vec<&str> =
-                    horizon_world::attributes::entity::BEDROCK_PLAYER_ATTRIBUTES
+                    velors_world::attributes::entity::BEDROCK_PLAYER_ATTRIBUTES
                         .iter()
                         .map(|row| row.name)
                         .collect();
@@ -6666,7 +6666,7 @@ impl Exec {
                     return err("Usage: /attribute <target> <attribute> get [scale]");
                 }
                 let scale: f32 = match c.args.get(3) {
-                    Some(a) => match horizon_command::args::bedrock_float(a, f32::MIN, f32::MAX) {
+                    Some(a) => match velors_command::args::bedrock_float(a, f32::MIN, f32::MAX) {
                         Some(v) => v,
                         _ => return err("Scale must be a finite number"),
                     },
@@ -6683,7 +6683,7 @@ impl Exec {
                                     "{} {} = {}",
                                     t.name,
                                     name,
-                                    horizon_core::java_number::float_to_string(t.attribute(&name) * scale)
+                                    velors_core::java_number::float_to_string(t.attribute(&name) * scale)
                                 ),
                             )
                         })
@@ -6699,7 +6699,7 @@ impl Exec {
                     .unwrap_or_else(|| "get".into());
                 if sub == "get" && c.args.len() <= 5 {
                     let scale: f32 = match c.args.get(4) {
-                        Some(a) => match horizon_command::args::bedrock_float(a, f32::MIN, f32::MAX) {
+                        Some(a) => match velors_command::args::bedrock_float(a, f32::MIN, f32::MAX) {
                             Some(v) => v,
                             _ => return err("Scale must be a finite number"),
                         },
@@ -6716,7 +6716,7 @@ impl Exec {
                                         "{} base {} = {}",
                                         t.name,
                                         name,
-                                        horizon_core::java_number::float_to_string(t.attribute(&name) * scale)
+                                        velors_core::java_number::float_to_string(t.attribute(&name) * scale)
                                     ),
                                 )
                             })
@@ -6725,7 +6725,7 @@ impl Exec {
                     };
                 }
                 if sub == "set" && c.args.len() == 5 {
-                    let value: f32 = match horizon_command::args::bedrock_float(&c.args[4], f32::MIN, f32::MAX) {
+                    let value: f32 = match velors_command::args::bedrock_float(&c.args[4], f32::MIN, f32::MAX) {
                         Some(v) => v,
                         _ => return err("Value must be a finite number"),
                     };
@@ -6741,7 +6741,7 @@ impl Exec {
                         format!(
                             "Set base {} to {} for {} player(s)",
                             name,
-                            horizon_core::java_number::float_to_string(value),
+                            velors_core::java_number::float_to_string(value),
                             targets.len()
                         ),
                         effects,
@@ -6756,7 +6756,7 @@ impl Exec {
                     .map(|s| s.to_lowercase())
                     .unwrap_or_default();
                 if sub == "add" && c.args.len() == 7 {
-                    let amount: f32 = match horizon_command::args::bedrock_float(&c.args[5], f32::MIN, f32::MAX) {
+                    let amount: f32 = match velors_command::args::bedrock_float(&c.args[5], f32::MIN, f32::MAX) {
                         Some(v) => v,
                         _ => return err("Amount must be a finite number"),
                     };
@@ -6850,7 +6850,7 @@ impl Exec {
 
     fn cmd_item(&mut self, _ctx: &mut dyn CommandContext, c: &Call) -> CommandResult {
         // Syntax (arity/action/slot/count bounds) is owned by
-        // horizon_command::tree_misc::command_id at dispatch.
+        // velors_command::tree_misc::command_id at dispatch.
         let action = c.args[0].to_lowercase();
         if c.args[1].to_lowercase() == "block" {
             return err("Block containers (chests etc.) are not implemented on this server");
@@ -6867,7 +6867,7 @@ impl Exec {
         // Slot syntax: upstream ArgType::Slots via bedrock_slots;
         // the inventory lookup below still decides which of these
         // slots this server can apply.
-        if horizon_command::args::bedrock_slots(&slot_name).is_none() {
+        if velors_command::args::bedrock_slots(&slot_name).is_none() {
             return err(format!("Unknown slot: {}", slot_name));
         }
         match action.as_str() {
@@ -6884,7 +6884,7 @@ impl Exec {
                 // non-positive one clamped to 1, while the
                 // reply claimed the typed count.
                 let count: i32 = match tail.get(1) {
-                    Some(a) => match horizon_command::args::bedrock_int(a, i32::MIN, i32::MAX) {
+                    Some(a) => match velors_command::args::bedrock_int(a, i32::MIN, i32::MAX) {
                         Some(v) if v >= 1 => v,
                         _ => return err("Count must be a positive number"),
                     },
@@ -6918,7 +6918,7 @@ impl Exec {
             "modify" => {
                 let modifier = rest[2..].join(" ");
                 // Inline (SNBT) modifiers are decoded by the
-                // horizon-command codec owner
+                // velors-command codec owner
                 // (`codec::inline_item_modifier`, registry
                 // `minecraft:item_modifier`) before any effect:
                 // an invalid inline modifier is rejected with
@@ -6932,9 +6932,9 @@ impl Exec {
                     .trim_start()
                     .starts_with(['{', '['])
                 {
-                    match horizon_command::codec::inline_item_modifier(
+                    match velors_command::codec::inline_item_modifier(
                         &modifier,
-                        &horizon_command::Registries::default(),
+                        &velors_command::Registries::default(),
                     ) {
                         Ok(m) => Some(m),
                         Err(m) => {
@@ -6979,7 +6979,7 @@ impl Exec {
                         count = m.count_from(current.count);
                     } else if modifier.contains("count") {
                         for token in modifier.split_whitespace() {
-                            if let Some(v) = horizon_command::args::bedrock_int(token, i32::MIN, i32::MAX) {
+                            if let Some(v) = velors_command::args::bedrock_int(token, i32::MIN, i32::MAX) {
                                 count = Some(v);
                                 break;
                             }
@@ -7145,7 +7145,7 @@ impl Exec {
     }
 
     fn cmd_loot(&mut self, _ctx: &mut dyn CommandContext, c: &Call) -> CommandResult {
-        // Syntax is owned by horizon_command::tree_world::command_id
+        // Syntax is owned by velors_command::tree_world::command_id
         // at dispatch; only the supported-source limit is local.
         let action = c.args[0].to_lowercase();
         if action == "insert" {
@@ -7167,32 +7167,32 @@ impl Exec {
         // is tree_world's, at dispatch); an id-form table is the
         // single token there.
         let table_text = c.args[loot_idx + 1..].join(" ");
-        // Inline tables are decoded by the horizon-command codec
+        // Inline tables are decoded by the velors-command codec
         // owner (`codec::inline_value`, registry
         // `minecraft:loot_table`) before any effect: an invalid
         // inline table is rejected with the codec error. The
-        // validated table is then rolled for real by the Horizon
-        // loot owner (`horizon_world::loot::bedrock_roll_inline`:
+        // validated table is then rolled for real by the Velors
+        // loot owner (`velors_world::loot::bedrock_roll_inline`:
         // weighted choice, conditions and functions run; entries
         // needing a loaded catalog are an honest error), seeded
         // from the command RNG like `roll_loot`. Id-form tables
         // keep rolling through structures `roll_loot`.
         let (table, items) = if table_text.trim_start().starts_with('{') {
-            let tag = match horizon_command::codec::inline_value(
+            let tag = match velors_command::codec::inline_value(
                 &table_text,
                 "minecraft:loot_table",
-                &horizon_command::Registries::default(),
+                &velors_command::Registries::default(),
             ) {
                 Ok(Some(tag)) => tag,
                 Ok(None) => return err("Invalid loot table: not an inline table"),
                 Err(m) => return err(format!("Invalid loot table: {m}")),
             };
-            let table_json = match horizon_core::json_nbt::tag_to_json(&tag) {
+            let table_json = match velors_core::json_nbt::tag_to_json(&tag) {
                 Ok(value) => value,
                 Err(e) => return err(format!("Invalid loot table: {e}")),
             };
             let seed = self.rng.next_u64() as i64;
-            let rolled = match horizon_world::loot::bedrock_roll_inline(&table_json, seed) {
+            let rolled = match velors_world::loot::bedrock_roll_inline(&table_json, seed) {
                 Ok(rolled) => rolled,
                 Err(m) => return err(format!("Invalid loot table: {m}")),
             };
@@ -7330,7 +7330,7 @@ impl Exec {
         if targets.is_empty() {
             return err("No player was found");
         }
-        let text = horizon_command::component::bedrock_plain_text(&c.args[1..].join(" "));
+        let text = velors_command::component::bedrock_plain_text(&c.args[1..].join(" "));
         ok_fx(
             format!("Sent message to {} player(s)", targets.len()),
             vec![Effect::Message {
@@ -7353,15 +7353,15 @@ impl Exec {
             "times" => {
                 let parsed = (|| {
                     Some((
-                        horizon_core::text::parse_java_long(c.args.get(2)?)?,
-                        horizon_core::text::parse_java_long(c.args.get(3)?)?,
-                        horizon_core::text::parse_java_long(c.args.get(4)?)?,
+                        velors_core::text::parse_java_long(c.args.get(2)?)?,
+                        velors_core::text::parse_java_long(c.args.get(3)?)?,
+                        velors_core::text::parse_java_long(c.args.get(4)?)?,
                     ))
                 })();
                 (String::new(), parsed)
             }
             "title" | "subtitle" | "actionbar" => {
-                (horizon_command::component::bedrock_plain_text(&c.args[2..].join(" ")), None)
+                (velors_command::component::bedrock_plain_text(&c.args[2..].join(" ")), None)
             }
             _ => unreachable!("vanilla gate owns title actions"),
         };
@@ -7400,7 +7400,7 @@ impl Exec {
         }
         let mut targets = vec![c.sender.clone()];
         if let Some(first) = rest.first() {
-            if horizon_command::args::bedrock_coord(first, 0.0).is_none() {
+            if velors_command::args::bedrock_coord(first, 0.0).is_none() {
                 let found = self.targets(c.sender, Some(first));
                 if found.is_empty() {
                     return err("No player was found");
@@ -7425,14 +7425,14 @@ impl Exec {
             rest
         };
         let volume: f32 = match tail.first() {
-            Some(a) => match horizon_command::args::bedrock_float(a, f32::MIN, f32::MAX) {
+            Some(a) => match velors_command::args::bedrock_float(a, f32::MIN, f32::MAX) {
                 Some(v) if v >= 0.0 => v,
                 _ => return err("Volume must be a non-negative number"),
             },
             None => 1.0,
         };
         let pitch: f32 = match tail.get(1) {
-            Some(a) => match horizon_command::args::bedrock_float(a, f32::MIN, f32::MAX) {
+            Some(a) => match velors_command::args::bedrock_float(a, f32::MIN, f32::MAX) {
                 Some(v) if v >= 0.0 => v,
                 _ => return err("Pitch must be a non-negative number"),
             },
@@ -7446,7 +7446,7 @@ impl Exec {
         if let Some(a) = tail.get(2) {
             // minimumVolume is disclosed as not applied below, but
             // a bogus value must still fail, not pass silently.
-            match horizon_command::args::bedrock_float(a, f32::MIN, f32::MAX) {
+            match velors_command::args::bedrock_float(a, f32::MIN, f32::MAX) {
                 Some(v) if v >= 0.0 => {}
                 _ => return err("minimumVolume must be a non-negative number"),
             }
@@ -7554,7 +7554,7 @@ impl Exec {
         }
         let mut name = c.args[0].clone();
         if !name.contains(':') {
-            name = horizon_items::recipe_sources::qualified(&name);
+            name = velors_items::recipe_sources::qualified(&name);
         } else if !name.to_lowercase().starts_with("minecraft:") {
             return err(format!("Unknown particle: {}", c.args[0]));
         }
@@ -7588,7 +7588,7 @@ impl Exec {
             return err("Coordinates must be numbers");
         }
         let count: i32 = match c.args.get(count_index) {
-            Some(a) => match horizon_command::args::bedrock_int(a, i32::MIN, i32::MAX) {
+            Some(a) => match velors_command::args::bedrock_int(a, i32::MIN, i32::MAX) {
                 // A non-positive count used to clamp to 1 and
                 // claim a particle was spawned as asked.
                 Some(v) if v >= 1 => v.min(200),
@@ -7704,10 +7704,10 @@ impl Exec {
         // Syntax owned by tree_misc::command_id at dispatch.
         let action = c.args[0].to_lowercase();
         if action == "reset" {
-            // horizon-items RandomSequences is the single owner:
+            // velors-items RandomSequences is the single owner:
             // reset (*|seq) [salt [include_world [include_id]]].
             let salt = match c.args.get(2) {
-                Some(v) => match horizon_command::args::bedrock_int(v, i32::MIN, i32::MAX) {
+                Some(v) => match velors_command::args::bedrock_int(v, i32::MIN, i32::MAX) {
                     Some(v) => Some(v),
                     None => return err(format!("Invalid seed: {}", v)),
                 },
@@ -7751,7 +7751,7 @@ impl Exec {
         // and trailing junk rejected. A bare number keeps the
         // legacy 0..v-1 reading.
         let (lo, hi) = if spec.contains("..") {
-            match horizon_command::args::bedrock_int_range(spec) {
+            match velors_command::args::bedrock_int_range(spec) {
                 Some((lo, hi)) => (
                     i64::from(lo.unwrap_or(i32::MIN)),
                     i64::from(hi.unwrap_or(i32::MAX)),
@@ -7759,7 +7759,7 @@ impl Exec {
                 None => return err(format!("Invalid range: {}", spec)),
             }
         } else {
-            match horizon_core::text::parse_java_long(spec) {
+            match velors_core::text::parse_java_long(spec) {
                 // v = i64::MIN: plain `v - 1` overflowed
                 // (panic in debug; in release it wrapped to
                 // i64::MAX and rolled 0..=i64::MAX as if the
@@ -7776,7 +7776,7 @@ impl Exec {
         }
         let mut effects = Vec::new();
         let value = if let Some(sequence) = c.args.get(2).cloned() {
-            // Named sequence: horizon-items RandomSequences stream,
+            // Named sequence: velors-items RandomSequences stream,
             // advanced in the snapshot and written back to the server.
             let (Ok(lo32), Ok(hi32)) = (i32::try_from(lo), i32::try_from(hi))
             else {
@@ -7865,19 +7865,19 @@ impl Exec {
         ctx: &mut dyn CommandContext,
         c: &Call,
     ) -> CommandResult {
-        // Syntax is owned by horizon_command::tree_world::command_id
+        // Syntax is owned by velors_command::tree_world::command_id
         // at dispatch. The tree's `under <maxHeight>` branch is a
         // semantic limit here, not a shape check: refuse it honestly
         // instead of misreading its tokens as respectTeams/targets.
         if c.args.get(4).is_some_and(|a| a.eq_ignore_ascii_case("under")) {
             return err("/spreadplayers under <maxHeight> is not implemented on this server");
         }
-        let center_x = horizon_command::args::bedrock_coord(&c.args[0], c.sender.position.0);
-        let center_z = horizon_command::args::bedrock_coord(&c.args[1], c.sender.position.2);
+        let center_x = velors_command::args::bedrock_coord(&c.args[0], c.sender.position.0);
+        let center_z = velors_command::args::bedrock_coord(&c.args[1], c.sender.position.2);
         let spread: Option<f64> =
-            horizon_command::args::bedrock_double(&c.args[2], f64::MIN, f64::MAX);
+            velors_command::args::bedrock_double(&c.args[2], f64::MIN, f64::MAX);
         let max_range: Option<f64> =
-            horizon_command::args::bedrock_double(&c.args[3], f64::MIN, f64::MAX);
+            velors_command::args::bedrock_double(&c.args[3], f64::MIN, f64::MAX);
         let (center_x, center_z, spread, max_range) =
             match (center_x, center_z, spread, max_range) {
                 (Some(a), Some(b), Some(s), Some(m)) => (a as f64, b as f64, s, m),
@@ -7886,7 +7886,7 @@ impl Exec {
         if !spread.is_finite() || !max_range.is_finite() || spread < 0.0 || max_range < 0.0 {
             return err("Spread distance and max range must be non-negative numbers");
         }
-        let respect_teams = match horizon_command::args::bedrock_bool(&c.args[4]) {
+        let respect_teams = match velors_command::args::bedrock_bool(&c.args[4]) {
             Some(b) => b,
             None => return err("respectTeams must be true or false"),
         };
@@ -7947,7 +7947,7 @@ impl Exec {
 
     fn cmd_ride(&mut self, _ctx: &mut dyn CommandContext, c: &Call) -> CommandResult {
         // Syntax (mount|dismount, arity) is owned by
-        // horizon_command::tree_world::command_id at dispatch.
+        // velors_command::tree_world::command_id at dispatch.
         let riders = self.entities(c.sender, &c.args[0]);
         if riders.is_empty() {
             return err("No entity was found");
@@ -8059,8 +8059,8 @@ impl Exec {
             };
             facing_rotation(origin, dest)
         } else {
-            let yaw = horizon_command::args::bedrock_angle(&c.args[1], target.yaw);
-            let pitch = horizon_command::args::bedrock_angle(&c.args[2], target.pitch);
+            let yaw = velors_command::args::bedrock_angle(&c.args[1], target.yaw);
+            let pitch = velors_command::args::bedrock_angle(&c.args[2], target.pitch);
             match (yaw, pitch) {
                 (Some(y), Some(p)) => (y, p),
                 _ => return err("Rotation must be numbers (absolute or ~relative)"),
@@ -8106,7 +8106,7 @@ impl Exec {
         // is the port and which is the player remains.
         let address = c.args[0].clone();
         let (port, target_token) = match c.args.get(1) {
-            Some(extra) => match horizon_command::args::bedrock_u16(extra) {
+            Some(extra) => match velors_command::args::bedrock_u16(extra) {
                 Some(port) => (port, c.args.get(2).cloned()),
                 None => (19132, Some(extra.clone())),
             },
@@ -8140,7 +8140,7 @@ impl Exec {
 
     fn cmd_scoreboard(&mut self, _ctx: &mut dyn CommandContext, c: &Call) -> CommandResult {
         // Syntax (shape/arity/literals) is owned by
-        // horizon_command::tree_scoreboard::command_id at dispatch;
+        // velors_command::tree_scoreboard::command_id at dispatch;
         // this handler keeps only semantics.
         let section = c.args[0].to_lowercase();
         let action = c.args[1].to_lowercase();
@@ -8173,7 +8173,7 @@ impl Exec {
                     }
                     // Syntax/canonical form: upstream ArgType::Criteria
                     // via bedrock_criteria; tracked-ness stays below.
-                    let criteria = match horizon_command::args::bedrock_criteria(
+                    let criteria = match velors_command::args::bedrock_criteria(
                         &c.args[3],
                     ) {
                         Some(criteria) => criteria,
@@ -8198,7 +8198,7 @@ impl Exec {
                         ));
                     }
                     let display = if c.args.len() > 4 {
-                        horizon_command::component::bedrock_plain_text(&c.args[4..].join(" "))
+                        velors_command::component::bedrock_plain_text(&c.args[4..].join(" "))
                     } else {
                         name.clone()
                     };
@@ -8236,7 +8236,7 @@ impl Exec {
                     // bedrock_scoreboard_slot; Bedrock displays only
                     // list/sidebar/belowname (sidebar.team.* is a
                     // valid Java slot this server cannot display).
-                    let slot = match horizon_command::args::bedrock_scoreboard_slot(
+                    let slot = match velors_command::args::bedrock_scoreboard_slot(
                         &c.args[2],
                     ) {
                         Some(slot) => slot,
@@ -8303,7 +8303,7 @@ impl Exec {
                     if !self.snap.objectives.iter().any(|o| o.name == name) {
                         return err(format!("Unknown objective: {}", name));
                     }
-                    let display = horizon_command::component::bedrock_plain_text(&c.args[4..].join(" "));
+                    let display = velors_command::component::bedrock_plain_text(&c.args[4..].join(" "));
                     if let Some(obj) =
                         self.snap.objectives.iter_mut().find(|o| o.name == name)
                     {
@@ -8459,7 +8459,7 @@ impl Exec {
                     );
                 }
                 "set" | "add" | "remove" => {
-                    let value: i32 = match horizon_command::args::bedrock_int(&c.args[4], i32::MIN, i32::MAX) {
+                    let value: i32 = match velors_command::args::bedrock_int(&c.args[4], i32::MIN, i32::MAX) {
                         Some(v) => v,
                         None => return err("Value must be a number"),
                     };
@@ -8495,8 +8495,8 @@ impl Exec {
                 // an omitted max defaults to i32::MAX).
                 "random" => {
                     let (Some(min), Some(max)) = (
-                        horizon_command::args::bedrock_int(&c.args[4], i32::MIN, i32::MAX),
-                        horizon_command::args::bedrock_int(&c.args[5], i32::MIN, i32::MAX),
+                        velors_command::args::bedrock_int(&c.args[4], i32::MIN, i32::MAX),
+                        velors_command::args::bedrock_int(&c.args[5], i32::MIN, i32::MAX),
                     ) else {
                         return err("Min and max must be numbers");
                     };
@@ -8532,7 +8532,7 @@ impl Exec {
                         if token == "*" {
                             Some(wildcard)
                         } else {
-                            horizon_command::args::bedrock_int(token, i32::MIN, i32::MAX)
+                            velors_command::args::bedrock_int(token, i32::MIN, i32::MAX)
                         }
                     };
                     let Some(min) = parse_bound(&c.args[4], i32::MIN)
@@ -8603,7 +8603,7 @@ impl Exec {
                     {
                         return err("Cannot divide by zero in scoreboard operation");
                     }
-                    if horizon_command::args::bedrock_operation(&operator)
+                    if velors_command::args::bedrock_operation(&operator)
                         .is_none()
                     {
                         return err(format!("Unknown operator: {}", operator));
@@ -8668,7 +8668,7 @@ impl Exec {
             .map(|s| s.to_lowercase())
             .unwrap_or_else(|| "add".into());
         let value: i32 = match c.args.get(2) {
-            Some(a) => match horizon_command::args::bedrock_int(a, i32::MIN, i32::MAX) {
+            Some(a) => match velors_command::args::bedrock_int(a, i32::MIN, i32::MAX) {
                 Some(v) => v,
                 None => return err("Value must be a number"),
             },
@@ -8738,7 +8738,7 @@ impl Exec {
                     return err(format!("Team {} already exists", name));
                 }
                 let display = if c.args.len() > 2 {
-                    horizon_command::component::bedrock_plain_text(&c.args[2..].join(" "))
+                    velors_command::component::bedrock_plain_text(&c.args[2..].join(" "))
                 } else {
                     name.clone()
                 };
@@ -8930,7 +8930,7 @@ impl Exec {
                                 value.trim_matches('"').to_lowercase()
                             }
                             "color" => {
-                                match horizon_command::args::bedrock_team_color(
+                                match velors_command::args::bedrock_team_color(
                                     &value,
                                 ) {
                                     Some(color) => color,
@@ -8944,11 +8944,11 @@ impl Exec {
                             }
                             // displayName/prefix/suffix are
                             // component-valued: flatten through
-                            // horizon-command's component owner
+                            // velors-command's component owner
                             // like team add, instead of storing
                             // the raw JSON/SNBT text.
                             "displayName" | "prefix" | "suffix" => {
-                                horizon_command::component::bedrock_plain_text(&value)
+                                velors_command::component::bedrock_plain_text(&value)
                             }
                             _ => value,
                         };
@@ -9045,7 +9045,7 @@ impl Exec {
             if self.snap.bossbars.iter().any(|b| b.id == bar_id) {
                 return err(format!("Boss bar {} already exists", bar_id));
             }
-            let name = horizon_command::component::bedrock_plain_text(&c.args[2..].join(" "));
+            let name = velors_command::component::bedrock_plain_text(&c.args[2..].join(" "));
             self.snap.bossbars.push(Bossbar {
                 id: bar_id.clone(),
                 name: name.clone(),
@@ -9119,14 +9119,14 @@ impl Exec {
                 // so space-joined names became one bogus
                 // player), name flattened like add.
                 let value = match option.as_str() {
-                    "name" => horizon_command::component::bedrock_plain_text(&raw_value),
+                    "name" => velors_command::component::bedrock_plain_text(&raw_value),
                     // Bounds (value >= 0, max >= 1) are owned by
                     // the tree_misc gate (int_min nodes).
                     "value" | "max" => raw_value,
                     "color" => {
                         let names: Vec<&str> =
                             COLORS.iter().map(|(n, _)| *n).collect();
-                        match horizon_command::args::bedrock_enum(
+                        match velors_command::args::bedrock_enum(
                             &names,
                             &raw_value,
                         )
@@ -9180,7 +9180,7 @@ impl Exec {
                     "style" => {
                         let names: Vec<&str> =
                             STYLES.iter().map(|(n, _)| *n).collect();
-                        match horizon_command::args::bedrock_enum(
+                        match velors_command::args::bedrock_enum(
                             &names,
                             &raw_value,
                         )
@@ -9209,15 +9209,15 @@ impl Exec {
                     match option.as_str() {
                         "name" => bar.name = value.clone(),
                         "value" => {
-                            bar.value = horizon_core::text::parse_java_long(&value).unwrap_or(bar.value)
+                            bar.value = velors_core::text::parse_java_long(&value).unwrap_or(bar.value)
                         }
-                        "max" => bar.max = horizon_core::text::parse_java_long(&value).unwrap_or(bar.max),
+                        "max" => bar.max = velors_core::text::parse_java_long(&value).unwrap_or(bar.max),
                         "color" => {
-                            bar.color = horizon_command::args::bedrock_u8(&value)
+                            bar.color = velors_command::args::bedrock_u8(&value)
                                 .unwrap_or(bar.color)
                         }
                         "style" => {
-                            bar.overlay = horizon_command::args::bedrock_u8(&value)
+                            bar.overlay = velors_command::args::bedrock_u8(&value)
                                 .unwrap_or(bar.overlay)
                         }
                         "visible" => bar.visible = value == "true",
@@ -9256,9 +9256,9 @@ impl Exec {
         {
             return ok(format!(
                 "World border is {} blocks wide centered at {}, {}",
-                horizon_core::java_number::format_fixed(border.size(), 0),
-                horizon_core::java_number::format_fixed2(border.center()[0]),
-                horizon_core::java_number::format_fixed2(border.center()[1])
+                velors_core::java_number::format_fixed(border.size(), 0),
+                velors_core::java_number::format_fixed2(border.center()[0]),
+                velors_core::java_number::format_fixed2(border.center()[1])
             ));
         }
         let action = c.args[0].to_lowercase();
@@ -9275,10 +9275,10 @@ impl Exec {
                 // argument to ±MAX_SIZE and fails (no silent
                 // clamp) when the resulting diameter leaves
                 // 1..=MAX_SIZE.
-                let distance: f64 = match horizon_command::args::bedrock_double(
+                let distance: f64 = match velors_command::args::bedrock_double(
                     &c.args[1],
-                    -horizon_core::geometry::border::MAX_SIZE,
-                    horizon_core::geometry::border::MAX_SIZE,
+                    -velors_core::geometry::border::MAX_SIZE,
+                    velors_core::geometry::border::MAX_SIZE,
                 ) {
                     Some(v) => {
                         v
@@ -9286,8 +9286,8 @@ impl Exec {
                     _ => {
                         return err(format!(
                             "Distance must be between {} and {}",
-                            horizon_core::java_number::double_to_string(-horizon_core::geometry::border::MAX_SIZE),
-                            horizon_core::java_number::double_to_string(horizon_core::geometry::border::MAX_SIZE)
+                            velors_core::java_number::double_to_string(-velors_core::geometry::border::MAX_SIZE),
+                            velors_core::java_number::double_to_string(velors_core::geometry::border::MAX_SIZE)
                         ))
                     }
                 };
@@ -9296,16 +9296,16 @@ impl Exec {
                 } else {
                     new_border.size() + distance
                 };
-                if !(1.0..=horizon_core::geometry::border::MAX_SIZE).contains(&size) {
+                if !(1.0..=velors_core::geometry::border::MAX_SIZE).contains(&size) {
                     return err(format!(
                         "World border size must be between 1 and {}",
-                        horizon_core::java_number::double_to_string(horizon_core::geometry::border::MAX_SIZE)
+                        velors_core::java_number::double_to_string(velors_core::geometry::border::MAX_SIZE)
                     ));
                 }
                 new_border.set_size(size).expect("validated border size");
                 format!(
                     "World border set to {} blocks wide (damage enforced; no wall rendering)",
-                    horizon_core::java_number::format_fixed(new_border.size(), 1)
+                    velors_core::java_number::format_fixed(new_border.size(), 1)
                 )
             }
             "center" => {
@@ -9330,7 +9330,7 @@ impl Exec {
                     let value = if rest.is_empty() {
                         if relative { 0.0 } else { return None }
                     } else {
-                        horizon_command::args::java_parse_double(
+                        velors_command::args::java_parse_double(
                             rest,
                         )?
                     };
@@ -9340,7 +9340,7 @@ impl Exec {
                         value
                     };
                     (resolved.is_finite()
-                        && resolved.abs() <= horizon_core::geometry::border::MAX_CENTER)
+                        && resolved.abs() <= velors_core::geometry::border::MAX_CENTER)
                         .then_some(resolved)
                 };
                 let x = coord(&c.args[1], c.sender.position.0);
@@ -9350,15 +9350,15 @@ impl Exec {
                         new_border.set_center([x, z]).expect("validated border centre");
                         format!(
                             "World border center set to {}, {}",
-                            horizon_core::java_number::format_fixed2(x),
-                            horizon_core::java_number::format_fixed2(z)
+                            velors_core::java_number::format_fixed2(x),
+                            velors_core::java_number::format_fixed2(z)
                         )
                     }
                     _ => {
                         return err(format!(
                             "Coordinates must be numbers between {} and {}",
-                            horizon_core::java_number::double_to_string(-horizon_core::geometry::border::MAX_CENTER),
-                            horizon_core::java_number::double_to_string(horizon_core::geometry::border::MAX_CENTER)
+                            velors_core::java_number::double_to_string(-velors_core::geometry::border::MAX_CENTER),
+                            velors_core::java_number::double_to_string(velors_core::geometry::border::MAX_CENTER)
                         ))
                     }
                 }
@@ -9370,7 +9370,7 @@ impl Exec {
                 // Vanilla takes a float here; an f64-only
                 // magnitude (1e308) overflowed the per-tick
                 // damage product to inf downstream.
-                let value: f64 = match horizon_command::args::bedrock_double(&c.args[2], 0.0, f64::MAX) {
+                let value: f64 = match velors_command::args::bedrock_double(&c.args[2], 0.0, f64::MAX) {
                     Some(v) if (v as f32).is_finite() => {
                         v
                     }
@@ -9384,7 +9384,7 @@ impl Exec {
                 format!(
                     "World border damage {} set to {}",
                     c.args[1],
-                    horizon_core::java_number::format_fixed2(value)
+                    velors_core::java_number::format_fixed2(value)
                 )
             }
             "warning" => {
@@ -9392,7 +9392,7 @@ impl Exec {
                     return err("Usage: /worldborder warning <distance|time> <value>");
                 }
                 // Vanilla takes an int; i64::MAX was stored.
-                let value: i64 = match horizon_core::text::parse_java_long(&c.args[2]) {
+                let value: i64 = match velors_core::text::parse_java_long(&c.args[2]) {
                     Some(v) if (0..=i64::from(i32::MAX)).contains(&v) => v,
                     _ => return err("Value must be a non-negative number"),
                 };
@@ -9410,7 +9410,7 @@ impl Exec {
     }
 
     fn cmd_forceload(&mut self, _ctx: &mut dyn CommandContext, c: &Call) -> CommandResult {
-        // Syntax is owned by horizon_command::tree_world::command_id
+        // Syntax is owned by velors_command::tree_world::command_id
         // at dispatch.
         let action = c.args[0].to_lowercase();
         if action == "remove" && c.args.len() == 2 {
@@ -9428,8 +9428,8 @@ impl Exec {
         }
         let chunk_of = |exec: &Self, x_token: &str, z_token: &str| -> Option<(i32, i32)> {
             let _ = exec;
-            let x = horizon_command::args::bedrock_coord(x_token, c.sender.position.0)?;
-            let z = horizon_command::args::bedrock_coord(z_token, c.sender.position.2)?;
+            let x = velors_command::args::bedrock_coord(x_token, c.sender.position.0)?;
+            let z = velors_command::args::bedrock_coord(z_token, c.sender.position.2)?;
             Some(((x / 16.0).floor() as i32, (z / 16.0).floor() as i32))
         };
         if action == "query" {
@@ -9535,7 +9535,7 @@ impl Exec {
 /// structures, mob-event toggles). The server stores the pairs
 /// in memory and feeds them back in the next snapshot; it does
 /// not persist them yet, which the status rows say out loud.
-pub static BEDROCK_COMMAND_STORAGE: &str = "bedrock-horizon:commands";
+pub static BEDROCK_COMMAND_STORAGE: &str = "velors:commands";
 
 impl Exec {
     /// Current Bedrock-command storage pairs (snapshot copy).
@@ -9616,7 +9616,7 @@ impl Exec {
                     preload = v == "1";
                 } else if let Some((x, z)) = part.split_once(',') {
                     if let (Some(x), Some(z)) =
-                        (horizon_command::args::bedrock_int(x, i32::MIN, i32::MAX), horizon_command::args::bedrock_int(z, i32::MIN, i32::MAX))
+                        (velors_command::args::bedrock_int(x, i32::MIN, i32::MAX), velors_command::args::bedrock_int(z, i32::MIN, i32::MAX))
                     {
                         chunks.push((x, z));
                     }
@@ -9643,7 +9643,7 @@ impl Exec {
                         let Some(radius) = c
                             .args
                             .get(5)
-                            .and_then(|a| horizon_command::args::bedrock_int(a, i32::MIN, i32::MAX))
+                            .and_then(|a| velors_command::args::bedrock_int(a, i32::MIN, i32::MAX))
                         else {
                             return err("Radius must be a number");
                         };
@@ -9708,7 +9708,7 @@ impl Exec {
                 }
                 let name = c.args.get(rest).cloned();
                 let preload = match c.args.get(rest + 1) {
-                    Some(v) => match horizon_command::args::bedrock_bool(v) {
+                    Some(v) => match velors_command::args::bedrock_bool(v) {
                         Some(b) => b,
                         None => return err("Preload must be true or false"),
                     },
@@ -9892,7 +9892,7 @@ impl Exec {
                         "Ticking area {} preload is {} (stored value; not applied yet: no preload consumer reads it)",
                         name, preload
                     )),
-                    Some(v) => match horizon_command::args::bedrock_bool(v) {
+                    Some(v) => match velors_command::args::bedrock_bool(v) {
                         Some(b) => {
                             let effect = self.bh_set(
                                 &area_key(&name),
@@ -9950,7 +9950,7 @@ impl Exec {
                     return err("Coordinates must be numbers");
                 };
                 let include_entities = match c.args.get(8) {
-                    Some(v) => match horizon_command::args::bedrock_bool(v) {
+                    Some(v) => match velors_command::args::bedrock_bool(v) {
                         Some(b) => b,
                         None => return err("includeEntities must be true or false"),
                     },
@@ -9962,7 +9962,7 @@ impl Exec {
                     }
                 }
                 let include_blocks = match c.args.get(10) {
-                    Some(v) => match horizon_command::args::bedrock_bool(v) {
+                    Some(v) => match velors_command::args::bedrock_bool(v) {
                         Some(b) => b,
                         None => return err("includeBlocks must be true or false"),
                     },
@@ -10098,14 +10098,14 @@ impl Exec {
                     }
                 }
                 if let Some(seconds) = c.args.get(8) {
-                    if horizon_command::args::java_parse_double(seconds).is_none() {
+                    if velors_command::args::java_parse_double(seconds).is_none() {
                         return err("animationSeconds must be a number");
                     }
                 }
                 let bool_arg = |index: usize, label: &str| -> Result<bool, String> {
                     match c.args.get(index) {
                         None => Ok(true),
-                        Some(v) => horizon_command::args::bedrock_bool(v)
+                        Some(v) => velors_command::args::bedrock_bool(v)
                             .ok_or_else(|| format!("{} must be true or false", label)),
                     }
                 };
@@ -10122,7 +10122,7 @@ impl Exec {
                 }
                 let integrity = match c.args.get(12) {
                     None => 100.0,
-                    Some(v) => match horizon_command::args::java_parse_double(v) {
+                    Some(v) => match velors_command::args::java_parse_double(v) {
                         Some(n) if (0.0..=100.0).contains(&n) => n,
                         _ => return err("integrity must be between 0 and 100"),
                     },
@@ -10141,7 +10141,7 @@ impl Exec {
                 for field in value.split(';') {
                     if let Some(v) = field.strip_prefix("size=") {
                         let parts: Vec<i64> =
-                            v.split(',').filter_map(horizon_core::text::parse_java_long).collect();
+                            v.split(',').filter_map(velors_core::text::parse_java_long).collect();
                         if parts.len() == 3 {
                             size = (parts[0], parts[1], parts[2]);
                         }
@@ -10154,7 +10154,7 @@ impl Exec {
                         for run in v.split(',').filter(|r| !r.is_empty()) {
                             if let Some((i, n)) = run.split_once(':') {
                                 if let (Ok(i), Some(n)) =
-                                    (i.parse::<usize>(), horizon_core::text::parse_java_long(n))
+                                    (i.parse::<usize>(), velors_core::text::parse_java_long(n))
                                 {
                                     runs.push((i, n));
                                 }
@@ -10171,7 +10171,7 @@ impl Exec {
                     return err(format!("Saved structure {} is corrupt", name));
                 }
                 // The stored encoding is not trusted input:
-                // `/data modify storage bedrock-horizon:commands
+                // `/data modify storage velors:commands
                 // structure:<name> set value "..."` writes this
                 // same key, so a crafted size/runs pair reached
                 // the placement loop unchecked -- size.0*size.2
@@ -10276,7 +10276,7 @@ impl Exec {
                             let coords: Vec<f32> = at
                                 .split(',')
                                 .filter_map(|p| {
-                                        horizon_command::args::bedrock_float(
+                                        velors_command::args::bedrock_float(
                                             p,
                                             f32::MIN,
                                             f32::MAX,
@@ -10567,7 +10567,7 @@ impl Exec {
             // success. Reject before anything is stored.
             return err("Usage: /mobevent <event> [true|false]");
         }
-        let Some(event) = horizon_command::args::bedrock_id(&c.args[0]) else {
+        let Some(event) = velors_command::args::bedrock_id(&c.args[0]) else {
             return err(format!("Invalid mob event: {}", c.args[0]));
         };
         // events_enabled has no namespace in Bedrock syntax.
@@ -10600,11 +10600,11 @@ impl Exec {
                     "stored/default value; not applied yet:                      mob spawner does not read it yet"
                 }
             )),
-            Some(v) => match horizon_command::args::bedrock_bool(v) {
+            Some(v) => match velors_command::args::bedrock_bool(v) {
                 Some(b) => {
                     // Set form: the wandering-trader toggle
                     // is applied (the server spawner tick
-                    // reads it via horizon-gameplay
+                    // reads it via velors-gameplay
                     // `wandering_trader::mob_event_enabled`),
                     // so it reports success with its storage
                     // effect. The other toggles are still
@@ -10660,7 +10660,7 @@ impl Exec {
                 }
                 let volume = match c.args.get(3) {
                     None => 1.0,
-                    Some(v) => match horizon_command::args::java_parse_double(v) {
+                    Some(v) => match velors_command::args::java_parse_double(v) {
                         Some(n) if (0.0..=1.0).contains(&n) => n as f32,
                         _ => return err("Volume must be between 0 and 1"),
                     },
@@ -10669,7 +10669,7 @@ impl Exec {
                     // Disclosed as not applied below, but a bogus
                     // value must still fail, not pass silently
                     // (same rule as playsound minimumVolume).
-                    match horizon_command::args::java_parse_double(fade) {
+                    match velors_command::args::java_parse_double(fade) {
                         Some(n) if n.is_finite() && n >= 0.0 => {}
                         _ => return err("fadeSeconds must be a non-negative number"),
                     }
@@ -10715,7 +10715,7 @@ impl Exec {
                 let Some(v) = c.args.get(1) else {
                     return err("Usage: /music volume <volume>");
                 };
-                match horizon_command::args::java_parse_double(v) {
+                match velors_command::args::java_parse_double(v) {
                     Some(n) if (0.0..=1.0).contains(&n) => err(
                         "/music volume needs a music packet effect; not faked",
                     ),
@@ -10738,11 +10738,11 @@ impl Exec {
             return err("Usage: /toggledownfall (no arguments)");
         }
         // Flip + stored-weather fallback owned by
-        // `horizon_gameplay::commands::BedrockWeather::toggled_stored`
+        // `velors_gameplay::commands::BedrockWeather::toggled_stored`
         // (single owner; no local copy): an unrecognized stored
         // weather counts as precipitation, so it toggles to clear.
         let weather =
-            horizon_gameplay::commands::BedrockWeather::toggled_stored(
+            velors_gameplay::commands::BedrockWeather::toggled_stored(
                 &self.snap.weather,
             )
             .as_str();
@@ -10900,7 +10900,7 @@ impl Exec {
                     // `n >= 0.0` and be stored verbatim as a
                     // validated fade time no packet could carry
                     // (same rule as /music fadeSeconds).
-                    match horizon_command::args::java_parse_double(token) {
+                    match velors_command::args::java_parse_double(token) {
                         Some(n) if n.is_finite() && n >= 0.0 => {}
                         _ => {
                             return err(
@@ -10910,7 +10910,7 @@ impl Exec {
                     }
                 }
                 for token in &c.args[7..10] {
-                    match horizon_command::args::bedrock_int(token, i32::MIN, i32::MAX) {
+                    match velors_command::args::bedrock_int(token, i32::MIN, i32::MAX) {
                         Some(n) if (0..=255).contains(&n) => {}
                         _ => return err("Fade color values must be 0-255"),
                     }
@@ -10922,14 +10922,14 @@ impl Exec {
                 ))
             }
             "set" => {
-                if c.args.len() < 3 || horizon_command::args::bedrock_id(&c.args[2]).is_none() {
+                if c.args.len() < 3 || velors_command::args::bedrock_id(&c.args[2]).is_none() {
                     return err("Usage: /camera <player> set <preset> ...");
                 }
                 // Preset id normalised; the sub-arg tail stays
                 // raw until its field mapping is captured.
                 Some(format!(
                     "action=set;preset={};tail={}",
-                    horizon_command::args::bedrock_id(&c.args[2]).expect("validated above"),
+                    velors_command::args::bedrock_id(&c.args[2]).expect("validated above"),
                     c.args[3..].join(" ")
                 ))
             }
@@ -11013,7 +11013,7 @@ impl Exec {
                 for token in &c.args[2..4] {
                     // Finite only, as in camera fade above:
                     // Infinity / 1e999 is not a storable shake.
-                    match horizon_command::args::java_parse_double(token) {
+                    match velors_command::args::java_parse_double(token) {
                         Some(n) if n.is_finite() && n >= 0.0 => {}
                         _ => {
                             return err(
@@ -11118,7 +11118,7 @@ impl Exec {
                     );
                 }
                 let Some(fog_id) =
-                    c.args.get(2).and_then(|t| horizon_command::args::bedrock_id(t))
+                    c.args.get(2).and_then(|t| velors_command::args::bedrock_id(t))
                 else {
                     return err(
                         "Usage: /fog <player> push <fogId> <userProvidedId>",
@@ -11482,7 +11482,7 @@ impl Exec {
             Ok(t) => t,
             Err(e) => return e,
         };
-        let Some(event) = horizon_command::args::bedrock_id(&c.args[2]) else {
+        let Some(event) = velors_command::args::bedrock_id(&c.args[2]) else {
             return err(format!("Invalid event name: {}", c.args[2]));
         };
         // Queue semantics: count how often each entity was sent
@@ -11528,7 +11528,7 @@ impl Exec {
         }
         if let Some(blend) = c.args.get(3) {
             // Finite only, as in camera fade above.
-            match horizon_command::args::java_parse_double(blend) {
+            match velors_command::args::java_parse_double(blend) {
                 Some(n) if n.is_finite() && n >= 0.0 => {}
                 _ => {
                     return err(
@@ -11582,7 +11582,7 @@ impl Exec {
             return err("Usage: /scriptevent <messageId> [message]");
         }
         // Bedrock requires a namespaced id (namespace:message).
-        if !c.args[0].contains(':') || horizon_command::args::bedrock_id(&c.args[0]).is_none() {
+        if !c.args[0].contains(':') || velors_command::args::bedrock_id(&c.args[0]).is_none() {
             return err(format!(
                 "Invalid message id: {} (expected namespace:message)",
                 c.args[0]
@@ -11625,7 +11625,7 @@ impl Exec {
         }
         match c.args.get(2) {
             Some(v) => {
-                let Some(value) = horizon_command::args::bedrock_bool(v) else {
+                let Some(value) = velors_command::args::bedrock_bool(v) else {
                     return err("Value must be true or false");
                 };
                 let entries = targets
@@ -11694,11 +11694,11 @@ impl Exec {
     ) -> CommandResult {
         if c.args.len() != 2
             || !c.args[0].eq_ignore_ascii_case("allow-cheats")
-            || horizon_command::args::bedrock_bool(&c.args[1]).is_none()
+            || velors_command::args::bedrock_bool(&c.args[1]).is_none()
         {
             return err("Usage: /changesetting allow-cheats <true|false>");
         }
-        let value = horizon_command::args::bedrock_bool(&c.args[1]).expect("validated above");
+        let value = velors_command::args::bedrock_bool(&c.args[1]).expect("validated above");
         self.stored_partial(
             format!("Setting allow-cheats set to {}", value),
             "allow-cheats enforcement has no live setter yet",
@@ -11722,16 +11722,16 @@ impl Exec {
         let Some(n) = c
             .args
             .first()
-            .and_then(|a| horizon_command::args::bedrock_int(a, i32::MIN, i32::MAX))
+            .and_then(|a| velors_command::args::bedrock_int(a, i32::MIN, i32::MAX))
         else {
             return err("Usage: /setmaxplayers <maxPlayers>");
         };
         // Floor owned by
-        // `horizon_gameplay::commands::bedrock_max_players`
+        // `velors_gameplay::commands::bedrock_max_players`
         // (single owner; no local copy, and no invented upper
         // clamp: that vanilla capture is still owed). The value
         // stays stored-not-applied below.
-        let n = match horizon_gameplay::commands::bedrock_max_players(n) {
+        let n = match velors_gameplay::commands::bedrock_max_players(n) {
             Ok(n) => n,
             Err(msg) => return err(msg),
         };
@@ -11826,7 +11826,7 @@ impl Exec {
         if c.args.is_empty() {
             return err(format!(
                 "Usage: /execute <{}> ... run <command>",
-                horizon_command::tree_execute::bedrock_subcommands()
+                velors_command::tree_execute::bedrock_subcommands()
                     .iter()
                     .filter(|w| **w != "run")
                     .copied()
@@ -11933,7 +11933,7 @@ impl Exec {
                     // Second-level form literals are tree-owned
                     // (tree_execute); no local as/over compares.
                     if tokens.get(index + 1).is_some_and(|s| {
-                        horizon_command::tree_execute::is_positioned_as(s)
+                        velors_command::tree_execute::is_positioned_as(s)
                     }) {
                         let Some(token) = tokens.get(index + 2) else {
                             return err("Usage: execute positioned as <targets> ...");
@@ -11955,13 +11955,13 @@ impl Exec {
                         contexts = next;
                         index += 3;
                     } else if tokens.get(index + 1).is_some_and(|s| {
-                        horizon_command::tree_execute::is_positioned_over(s)
+                        velors_command::tree_execute::is_positioned_over(s)
                     }) {
                         let heightmap = tokens
                             .get(index + 2)
                             .map(|s| s.to_lowercase())
                             .unwrap_or_default();
-                        if horizon_command::tree_execute::is_heightmap(&heightmap)
+                        if velors_command::tree_execute::is_heightmap(&heightmap)
                         {
                             return err(format!(
                                 "execute positioned over {} is Java-only \
@@ -11972,7 +11972,7 @@ impl Exec {
                         return err(format!(
                             "Invalid heightmap: {} (one of {})",
                             heightmap,
-                            horizon_command::tree_execute::heightmaps().join(", ")
+                            velors_command::tree_execute::heightmaps().join(", ")
                         ));
                     } else {
                         // Relative/local coordinates resolve per
@@ -12018,7 +12018,7 @@ impl Exec {
                         return err("Usage: execute align <axes> ...");
                     };
                     let Some(axes) =
-                        horizon_command::args::bedrock_swizzle(axes)
+                        velors_command::args::bedrock_swizzle(axes)
                     else {
                         return err(format!(
                             "Invalid align axes: {} (any of x, y, z, each once)",
@@ -12044,7 +12044,7 @@ impl Exec {
                 "anchored" => {
                     match tokens
                         .get(index + 1)
-                        .and_then(|s| horizon_command::args::bedrock_anchor(s))
+                        .and_then(|s| velors_command::args::bedrock_anchor(s))
                     {
                         Some(eyes) => {
                             for e in &mut contexts {
@@ -12059,7 +12059,7 @@ impl Exec {
                 }
                 "rotated" => {
                     if tokens.get(index + 1).is_some_and(|s| {
-                        horizon_command::tree_execute::is_rotated_as(s)
+                        velors_command::tree_execute::is_rotated_as(s)
                     }) {
                         let Some(token) = tokens.get(index + 2) else {
                             return err("Usage: execute rotated as <targets> ...");
@@ -12090,9 +12090,9 @@ impl Exec {
                             (yaw_token.clone(), pitch_token.clone());
                         // ~ is relative to the context rotation;
                         // parsing/resolution is upstream
-                        // `horizon_command::args::bedrock_angle`
+                        // `velors_command::args::bedrock_angle`
                         // (ArgType::Angle), no local copy.
-                        let parse_rot = horizon_command::args::bedrock_angle;
+                        let parse_rot = velors_command::args::bedrock_angle;
                         for e in &mut contexts {
                             let (Some(yaw), Some(pitch)) = (
                                 parse_rot(&yaw_token, e.yaw),
@@ -12116,7 +12116,7 @@ impl Exec {
                 }
                 "facing" => {
                     if tokens.get(index + 1).is_some_and(|s| {
-                        horizon_command::tree_execute::is_facing_entity(s)
+                        velors_command::tree_execute::is_facing_entity(s)
                     }) {
                         let (Some(token), Some(anchor)) =
                             (tokens.get(index + 2), tokens.get(index + 3))
@@ -12127,7 +12127,7 @@ impl Exec {
                         };
                         let (token, anchor) = (token.clone(), anchor.clone());
                         let Some(anchor_eyes) =
-                            horizon_command::args::bedrock_anchor(&anchor)
+                            velors_command::args::bedrock_anchor(&anchor)
                         else {
                             return err(
                                 "Usage: execute facing entity <targets> <eyes|feet> ...",
@@ -12215,7 +12215,7 @@ impl Exec {
                         return err(format!(
                             "Usage: execute {} <{}> ...",
                             word,
-                            horizon_command::tree_execute::bedrock_conditions()
+                            velors_command::tree_execute::bedrock_conditions()
                                 .join("|")
                         ));
                     };
@@ -12267,7 +12267,7 @@ impl Exec {
                                         Err(e) => return err(e),
                                     }
                                     consumed = 7;
-                                } else if let Some(data) = horizon_core::text::parse_java_long(extra) {
+                                } else if let Some(data) = velors_core::text::parse_java_long(extra) {
                                     if data != -1 {
                                         return err(
                                             "Legacy block data values are not \
@@ -12302,7 +12302,7 @@ impl Exec {
                                     "Usage: execute {} blocks <begin> <end> \
                                      <destination> <{}> ...",
                                     word,
-                                    horizon_command::tree_execute::blocks_modes()
+                                    velors_command::tree_execute::blocks_modes()
                                         .join("|")
                                 ));
                             }
@@ -12313,13 +12313,13 @@ impl Exec {
                             // list or literal compare, and the raw
                             // token is classified ASCII-case-
                             // insensitively there.
-                            if !horizon_command::tree_execute::is_blocks_mode(
+                            if !velors_command::tree_execute::is_blocks_mode(
                                 mode,
                             ) {
                                 return err(format!(
                                     "Unknown blocks scan mode: {} ({})",
                                     mode,
-                                    horizon_command::tree_execute::blocks_modes()
+                                    velors_command::tree_execute::blocks_modes()
                                         .join("|")
                                 ));
                             }
@@ -12333,7 +12333,7 @@ impl Exec {
                                         "Usage: execute {} blocks <begin> <end> \
                                          <destination> <{}> ...",
                                         word,
-                                        horizon_command::tree_execute::blocks_modes()
+                                        velors_command::tree_execute::blocks_modes()
                                             .join("|")
                                     ));
                                 };
@@ -12402,7 +12402,7 @@ impl Exec {
                                                 (i64::from(z) + offset.2)
                                                     as i32,
                                             );
-                                            if horizon_command::tree_execute::is_blocks_masked(
+                                            if velors_command::tree_execute::is_blocks_masked(
                                                 mode,
                                             )
                                                 && matches!(
@@ -12467,11 +12467,11 @@ impl Exec {
                             // (tree_execute), case-folding like
                             // the other execute words; no local
                             // `matches` literal.
-                            if horizon_command::tree_execute::is_score_matches(
+                            if velors_command::tree_execute::is_score_matches(
                                 &operator,
                             ) {
                                 let Some(range) =
-                                    horizon_command::args::bedrock_int_range(&tokens[index + 5])
+                                    velors_command::args::bedrock_int_range(&tokens[index + 5])
                                 else {
                                     return err(format!(
                                         "Invalid range: {}",
@@ -12490,14 +12490,14 @@ impl Exec {
                                         });
                                 }
                                 6
-                            } else if horizon_command::tree_execute::is_score_comparison(
+                            } else if velors_command::tree_execute::is_score_comparison(
                                 &operator,
                             ) {
                                 // A tree comparison the tree owner
                                 // has no semantics for yet is an
                                 // honest unknown-operator error,
                                 // never a guessed comparison.
-                                if horizon_command::tree_execute::score_comparison_holds(
+                                if velors_command::tree_execute::score_comparison_holds(
                                     &operator, 0, 0,
                                 )
                                 .is_none()
@@ -12505,7 +12505,7 @@ impl Exec {
                                     return err(format!(
                                         "Unknown operator: {} ({})",
                                         operator,
-                                        horizon_command::tree_execute::score_operators()
+                                        velors_command::tree_execute::score_operators()
                                             .join(", ")
                                     ));
                                 }
@@ -12515,10 +12515,10 @@ impl Exec {
                                 // it) keeps the old extension.
                                 let after = tokens.get(index + 6);
                                 let legacy_int =
-                                    horizon_command::args::bedrock_int(&tokens[index + 5], i32::MIN, i32::MAX)
+                                    velors_command::args::bedrock_int(&tokens[index + 5], i32::MIN, i32::MAX)
                                     .filter(|_| {
                                         after.is_none_or(|t| {
-                                            horizon_command::tree_execute::is_bedrock_subcommand(t)
+                                            velors_command::tree_execute::is_bedrock_subcommand(t)
                                         })
                                     });
                                 let (source_token, source_objective, consumed) =
@@ -12581,7 +12581,7 @@ impl Exec {
                                                 // Operator semantics are
                                                 // tree-owned; no local
                                                 // match/catch-all `>=`.
-                                                horizon_command::tree_execute::score_comparison_holds(
+                                                velors_command::tree_execute::score_comparison_holds(
                                                     &operator, current, *source,
                                                 )
                                                 .unwrap_or(false)
@@ -12593,7 +12593,7 @@ impl Exec {
                                 return err(format!(
                                     "Unknown operator: {} ({})",
                                     operator,
-                                    horizon_command::tree_execute::score_operators()
+                                    velors_command::tree_execute::score_operators()
                                         .join(", ")
                                 ));
                             }
@@ -12666,7 +12666,7 @@ impl Exec {
                         }
                         "predicate" => {
                             // Inline (SNBT) predicate: decoded by
-                            // the horizon-command codec owner
+                            // the velors-command codec owner
                             // (`codec::inline_value`, registry
                             // `minecraft:predicate`) before the run
                             // command can emit any effect. The
@@ -12688,10 +12688,10 @@ impl Exec {
                                 ));
                             }
                             let text = tokens[index + 2..end].join(" ");
-                            return match horizon_command::codec::inline_value(
+                            return match velors_command::codec::inline_value(
                                 &text,
                                 "minecraft:predicate",
-                                &horizon_command::Registries::default(),
+                                &velors_command::Registries::default(),
                             ) {
                                 Ok(_) => err(format!(
                                     "execute {} predicate decoded, but \
@@ -12711,11 +12711,11 @@ impl Exec {
                             // honest Java-only error; words outside
                             // the tree are unsupported.
                             let supported =
-                                horizon_command::tree_execute::bedrock_conditions()
+                                velors_command::tree_execute::bedrock_conditions()
                                     .join(", ");
-                            if horizon_command::tree_execute::classify_condition(
+                            if velors_command::tree_execute::classify_condition(
                                 &check,
-                            ) == horizon_command::tree_execute::ExecuteWord::JavaOnly
+                            ) == velors_command::tree_execute::ExecuteWord::JavaOnly
                             {
                                 return err(format!(
                                     "execute {} {} is Java-only and not \
@@ -12750,17 +12750,17 @@ impl Exec {
                             .get(index + 1)
                             .map(|s| s.to_lowercase())
                             .unwrap_or_default();
-                        if !horizon_command::tree_execute::is_relation(&relation)
+                        if !velors_command::tree_execute::is_relation(&relation)
                         {
                             return err(format!(
                                 "Invalid execute on relation: {} (one of {})",
                                 relation,
-                                horizon_command::tree_execute::relations().join(", ")
+                                velors_command::tree_execute::relations().join(", ")
                             ));
                         }
                     }
-                    if horizon_command::tree_execute::classify_subcommand(&word)
-                        == horizon_command::tree_execute::ExecuteWord::JavaOnly
+                    if velors_command::tree_execute::classify_subcommand(&word)
+                        == velors_command::tree_execute::ExecuteWord::JavaOnly
                     {
                         return err(format!(
                             "execute {} is Java-only and not supported on \
@@ -12771,7 +12771,7 @@ impl Exec {
                     return err(format!(
                         "Unsupported execute subcommand: {} (supported: {})",
                         word,
-                        horizon_command::tree_execute::bedrock_subcommands()
+                        velors_command::tree_execute::bedrock_subcommands()
                             .join(", ")
                     ));
                 }
@@ -12843,7 +12843,7 @@ impl Exec {
                     }
                     "merge" | "modify" => {
                         // SNBT is parsed by its single owner
-                        // (`horizon_command::snbt`); the former
+                        // (`velors_command::snbt`); the former
                         // local split-on-','/':' scan mangled quoted
                         // commas/colons and accepted malformed NBT,
                         // and the modify shape fell through to
@@ -12875,7 +12875,7 @@ impl Exec {
                                     );
                                 }
                                 let raw = c.args[6..].join(" ");
-                                let tag = match horizon_command::snbt::parse_fully(
+                                let tag = match velors_command::snbt::parse_fully(
                                     raw.trim(),
                                 ) {
                                     Ok(tag) => tag,
@@ -12889,13 +12889,13 @@ impl Exec {
                                 vec![(
                                     c.args[3].clone(),
                                     tag.as_string().unwrap_or_else(|| {
-                                        horizon_world::snbt_text::to_snbt(&tag)
+                                        velors_world::snbt_text::to_snbt(&tag)
                                     }),
                                 )]
                             } else {
                                 let raw = c.args[3..].join(" ");
                                 let compound =
-                                    match horizon_command::snbt::parse_compound_fully(
+                                    match velors_command::snbt::parse_compound_fully(
                                         raw.trim(),
                                     ) {
                                         Ok(compound) => compound,
@@ -12913,7 +12913,7 @@ impl Exec {
                                             key.to_string_lossy(),
                                             value.as_string().unwrap_or_else(
                                                 || {
-                                                    horizon_world::snbt_text::to_snbt(
+                                                    velors_world::snbt_text::to_snbt(
                                                         value,
                                                     )
                                                 },
@@ -12980,7 +12980,7 @@ impl Exec {
                     ),
                     (
                         "Health".into(),
-                        horizon_core::java_number::float_to_string(target.health),
+                        velors_core::java_number::float_to_string(target.health),
                     ),
                     (
                         "CustomName".into(),
@@ -13025,13 +13025,13 @@ impl Exec {
                     }
                     "merge" | "modify" => {
                         // SNBT via its single owner
-                        // (`horizon_command::snbt`); the former
+                        // (`velors_command::snbt`); the former
                         // contains/split scans matched field names
                         // inside string values and truncated quoted
                         // names at the first comma, and the modify
                         // shape was fed to the compound parser as
                         // "CustomName set value ..." text.
-                        let entries: Vec<(String, horizon_core::nbt::Tag)> =
+                        let entries: Vec<(String, velors_core::nbt::Tag)> =
                             if action == "modify" {
                                 let op = c
                                     .args
@@ -13049,7 +13049,7 @@ impl Exec {
                                     );
                                 }
                                 let raw = c.args[6..].join(" ");
-                                let tag = match horizon_command::snbt::parse_fully(
+                                let tag = match velors_command::snbt::parse_fully(
                                     raw.trim(),
                                 ) {
                                     Ok(tag) => tag,
@@ -13064,7 +13064,7 @@ impl Exec {
                             } else {
                                 let raw = c.args[3..].join(" ");
                                 let compound =
-                                    match horizon_command::snbt::parse_compound_fully(
+                                    match velors_command::snbt::parse_compound_fully(
                                         raw.trim(),
                                     ) {
                                         Ok(compound) => compound,
@@ -13350,7 +13350,7 @@ impl Exec {
         // stored verbatim), and * expands to every known recipe
         // id (it used to store a literal "*", unlocking nothing).
         // Syntax (give|take, arity) is owned by
-        // horizon_command::tree_world::command_id at dispatch.
+        // velors_command::tree_world::command_id at dispatch.
         let action = c.args[0].to_lowercase();
         let mut targets: Vec<EntityRef> = Vec::new();
         for target in self.targets(c.sender, Some(&c.args[1])) {
@@ -13378,7 +13378,7 @@ impl Exec {
         // Qualification itself is recipe_sources::qualified (single
         // owner); only the trim/lowercase is local to this command.
         let canonical = |name: &str| -> String {
-            horizon_items::recipe_sources::qualified(&name.trim().to_lowercase())
+            velors_items::recipe_sources::qualified(&name.trim().to_lowercase())
         };
         let wanted: Vec<String> = if raw == "*" {
             known.clone()
@@ -13558,7 +13558,7 @@ impl Exec {
         if c.args.is_empty() || c.args[0].to_lowercase() == "query" {
             return ok(format!(
                 "Tick rate: {} TPS ({}), total ticks {}",
-                horizon_core::java_number::double_to_string(self.snap.tick_rate),
+                velors_core::java_number::double_to_string(self.snap.tick_rate),
                 if self.snap.tick_frozen {
                     "frozen"
                 } else {
@@ -13572,7 +13572,7 @@ impl Exec {
             "rate" => {
                 // NaN/inf passed the parse and an out-of-range
                 // rate was silently clamped to a different one.
-                let rate: f64 = match horizon_command::args::bedrock_double(&c.args[1], 1.0, 1000.0) {
+                let rate: f64 = match velors_command::args::bedrock_double(&c.args[1], 1.0, 1000.0) {
                     Some(v) => v,
                     _ => return err("Rate must be a number between 1 and 1000"),
                 };
@@ -13580,7 +13580,7 @@ impl Exec {
                 ok_fx(
                     format!(
                         "Tick rate set to {} TPS",
-                        horizon_core::java_number::double_to_string(self.snap.tick_rate)
+                        velors_core::java_number::double_to_string(self.snap.tick_rate)
                     ),
                     vec![Effect::Tick(TickEffect::Rate(self.snap.tick_rate))],
                 )
@@ -13603,7 +13603,7 @@ impl Exec {
                 // A negative count claimed "Stepping -5 tick(s)"
                 // while the effect carried 0.
                 let ticks: i64 = match c.args.get(1) {
-                    Some(a) => match horizon_core::text::parse_java_long(a) {
+                    Some(a) => match velors_core::text::parse_java_long(a) {
                         Some(v) if v >= 0 => v,
                         _ => return err("Ticks must be a non-negative number"),
                     },
@@ -14236,7 +14236,7 @@ mod tests {
             tokenize_command("setblock ~ ~1 ~ oak_log[axis=y]"),
             vec!["setblock", "~", "~1", "~", "oak_log[axis=y]"]
         );
-        assert_eq!(horizon_command::component::bedrock_plain_text("{\"text\":\"hi \",\"extra\":[{\"text\":\"there\"}]}"), "hi there");
+        assert_eq!(velors_command::component::bedrock_plain_text("{\"text\":\"hi \",\"extra\":[{\"text\":\"there\"}]}"), "hi there");
     }
 
     #[test]
@@ -14430,7 +14430,7 @@ mod tests {
         // names on any page, header count matches.
         let advertised = COMMAND_DEFS.len() - JAVA_ONLY_COMMANDS.len();
         let pages = advertised.div_ceil(
-            horizon_gameplay::commands::BEDROCK_HELP_PER_PAGE,
+            velors_gameplay::commands::BEDROCK_HELP_PER_PAGE,
         );
         let mut listed: Vec<String> = Vec::new();
         for page in 1..=pages {
@@ -14950,8 +14950,8 @@ mod tests {
     }
 
     #[test]
-    fn lane7_horizon_command_direct() {
-        use horizon_command::args::{AdvCondition, Sort};
+    fn lane7_velors_command_direct() {
+        use velors_command::args::{AdvCondition, Sort};
         let sel = parse_selector(
             "@e[type=!zombie,tag=a,tag=!b,name=Bob,gamemode=!creative,\
              team=red,distance=..10,level=3..,x_rotation=-90..0,\
@@ -14959,7 +14959,7 @@ mod tests {
              sort=nearest,limit=4,predicate=foo:bar,\
              advancements={minecraft:story/root=true}]",
         )
-        .to_horizon();
+        .to_velors();
         assert_eq!(sel.kind, 'e');
         assert!(sel.include_entities && sel.world_limited());
         assert_eq!(sel.types, vec![("minecraft:zombie".into(), true)]);
@@ -14994,20 +14994,20 @@ mod tests {
             )]
         );
         // Player name / mod token / @initiator shapes.
-        let named = parse_selector("Alice").to_horizon();
+        let named = parse_selector("Alice").to_velors();
         assert_eq!(named.player_name.as_deref(), Some("Alice"));
-        let token = parse_selector("@initiator").to_horizon();
+        let token = parse_selector("@initiator").to_velors();
         assert_eq!(token.token.as_deref(), Some("initiator"));
         // Upstream per-kind defaults + type=#tag + Bedrock m=1.
-        let all = parse_selector("@a").to_horizon();
+        let all = parse_selector("@a").to_velors();
         assert_eq!(all.limit, usize::MAX);
         assert_eq!(
             all.types,
             vec![("minecraft:player".into(), false)]
         );
-        let near = parse_selector("@p").to_horizon();
+        let near = parse_selector("@p").to_velors();
         assert_eq!((near.limit, near.sort), (1, Sort::Nearest));
-        let tagged = parse_selector("@e[type=#undead,m=1]").to_horizon();
+        let tagged = parse_selector("@e[type=#undead,m=1]").to_velors();
         assert_eq!(
             tagged.types,
             vec![("#minecraft:undead".into(), false)]
@@ -15017,19 +15017,19 @@ mod tests {
             vec![("creative".into(), false)]
         );
         // Positive type= replaces the @a player default upstream.
-        let zombies = parse_selector("@a[type=zombie]").to_horizon();
+        let zombies = parse_selector("@a[type=zombie]").to_velors();
         assert_eq!(
             zombies.types,
             vec![("minecraft:zombie".into(), false)]
         );
         // Bounds go through upstream read_*_bounds directly:
         // swapped/empty/trailing junk are errors, bare = exact range.
-        assert_eq!(horizon_command::args::bedrock_int_range("5..2"), None);
-        assert_eq!(horizon_command::args::bedrock_int_range(".."), None);
-        assert_eq!(horizon_command::args::bedrock_int_range("1..5junk"), None);
-        let mut bounds_reader = horizon_command::Reader::new("2.5");
+        assert_eq!(velors_command::args::bedrock_int_range("5..2"), None);
+        assert_eq!(velors_command::args::bedrock_int_range(".."), None);
+        assert_eq!(velors_command::args::bedrock_int_range("1..5junk"), None);
+        let mut bounds_reader = velors_command::Reader::new("2.5");
         assert_eq!(
-            horizon_command::args::read_double_bounds(&mut bounds_reader),
+            velors_command::args::read_double_bounds(&mut bounds_reader),
             Ok((Some(2.5), Some(2.5)))
         );
         assert_eq!(bounds_reader.cursor, 3);
@@ -15038,16 +15038,16 @@ mod tests {
         // range record: bare = +-0.5 window, junk = match-all,
         // swapped = match-none.
         assert_eq!(
-            parse_selector("@e[distance=5]").to_horizon().distance,
+            parse_selector("@e[distance=5]").to_velors().distance,
             Some((Some(4.5), Some(5.5)))
         );
-        assert_eq!(parse_selector("@e[distance=junk]").to_horizon().distance, None);
+        assert_eq!(parse_selector("@e[distance=junk]").to_velors().distance, None);
         assert_eq!(
-            parse_selector("@e[distance=5..2]").to_horizon().distance,
+            parse_selector("@e[distance=5..2]").to_velors().distance,
             Some((Some(1.0), Some(0.0)))
         );
         assert_eq!(
-            parse_selector("@e[distance=..3]").to_horizon().distance,
+            parse_selector("@e[distance=..3]").to_velors().distance,
             Some((None, Some(3.0)))
         );
         assert_eq!(int_bounds_legacy("3"), Some((Some(3), Some(3))));
@@ -15056,7 +15056,7 @@ mod tests {
         let bedrock = parse_selector(
             "@e[rm=2,r=9,lm=1,l=5,rxm=-10,rx=10,rym=0,ry=90]",
         )
-        .to_horizon();
+        .to_velors();
         assert_eq!(bedrock.distance, Some((Some(2.0), Some(9.0))));
         assert_eq!(bedrock.level, Some((Some(1), Some(5))));
         assert_eq!(
@@ -15065,12 +15065,12 @@ mod tests {
         );
         assert_eq!(bedrock.y_rotation, Some((Some(0.0), Some(90.0))));
         // Coordinates resolve through upstream Coord.
-        assert_eq!(horizon_command::args::bedrock_coord("~2.5", 10.0), Some(12.5));
-        assert_eq!(horizon_command::args::bedrock_coord("^", 10.0), Some(10.0));
-        assert_eq!(horizon_command::args::bedrock_coord("-3", 10.0), Some(-3.0));
-        assert_eq!(horizon_command::args::bedrock_coord("junk", 10.0), None);
-        assert_eq!(horizon_command::args::bedrock_coord("", 10.0), None);
-        // Block args parse through upstream horizon_command::block.
+        assert_eq!(velors_command::args::bedrock_coord("~2.5", 10.0), Some(12.5));
+        assert_eq!(velors_command::args::bedrock_coord("^", 10.0), Some(10.0));
+        assert_eq!(velors_command::args::bedrock_coord("-3", 10.0), Some(-3.0));
+        assert_eq!(velors_command::args::bedrock_coord("junk", 10.0), None);
+        assert_eq!(velors_command::args::bedrock_coord("", 10.0), None);
+        // Block args parse through upstream velors_command::block.
         let (name, states) =
             parse_block_arg("oak_log[axis=y]").unwrap();
         assert_eq!(name, "minecraft:oak_log");
@@ -15105,22 +15105,22 @@ mod tests {
             parse_block_arg("OAK_LOG[AXIS=Y]").unwrap().0,
             "minecraft:oak_log"
         );
-        let item = horizon_command::item::bedrock_item_input("diamond");
+        let item = velors_command::item::bedrock_item_input("diamond");
         assert_eq!(item.id, "minecraft:diamond");
-        assert!(horizon_command::item::bedrock_item_input("*").any);
-        // Direct horizon-core game mode / dimension.
+        assert!(velors_command::item::bedrock_item_input("*").any);
+        // Direct velors-core game mode / dimension.
         assert_eq!(gamemode_name(1), "creative");
         assert_eq!(gamemode_name(99), "survival");
         assert_eq!(
-            horizon_command::args::bedrock_gamemode("spectator").map(|mode| mode.id()),
+            velors_command::args::bedrock_gamemode("spectator").map(|mode| mode.id()),
             Some(3)
         );
         assert_eq!(
-            horizon_command::args::bedrock_gamemode("c").map(|mode| mode.id()),
+            velors_command::args::bedrock_gamemode("c").map(|mode| mode.id()),
             Some(1)
         );
         assert_eq!(
-            horizon_command::args::bedrock_gamemode("Creative").map(|mode| mode.id()),
+            velors_command::args::bedrock_gamemode("Creative").map(|mode| mode.id()),
             Some(1)
         );
         assert_eq!(parse_bedrock_dimension("minecraft:the_nether"), Some(1));
@@ -15133,8 +15133,8 @@ mod tests {
         assert_eq!(parse_bedrock_dimension(" 2 "), Some(2));
         assert_eq!(parse_bedrock_dimension("custom:the_nether"), None);
         assert_eq!(
-            crate::horizon_adapter::bedrock_dimension_id(
-                horizon_core::dimension::Dimension::End
+            crate::velors_adapter::bedrock_dimension_id(
+                velors_core::dimension::Dimension::End
             ),
             Some(2)
         );
@@ -15246,7 +15246,7 @@ mod tests {
     }
 
     #[test]
-    fn horizon_record_selector_enforcement() {
+    fn velors_record_selector_enforcement() {
         let mut mock = Mock::new();
         // Repeated args all hold (previously only the first
         // name=/type=/family= was checked).
@@ -15325,9 +15325,9 @@ mod tests {
         let r = mock.run("/kill @a[x_rotation=0]");
         assert_eq!(r.effects.len(), 2, "{:?}", r.messages);
         // Float bounds keep upstream's swapped-range tolerance.
-        let mut bounds_reader = horizon_command::Reader::new("10..-10");
+        let mut bounds_reader = velors_command::Reader::new("10..-10");
         assert_eq!(
-            horizon_command::args::read_float_bounds(&mut bounds_reader),
+            velors_command::args::read_float_bounds(&mut bounds_reader),
             Ok((Some(10.0), Some(-10.0)))
         );
         assert_eq!(bounds_reader.cursor, 7);
@@ -15372,11 +15372,11 @@ mod tests {
         let r = mock.run("/kill @r[type=!zombie]");
         assert_eq!(r.effects.len(), 1, "{:?}", r.messages);
         // Name/UUID records match upstream parse_name_or_uuid.
-        let named = parse_selector("Alice").to_horizon();
+        let named = parse_selector("Alice").to_velors();
         assert_eq!((named.kind, named.limit), ('\0', 1));
         let uuid =
             parse_selector("123e4567-e89b-12d3-a456-426614174000")
-                .to_horizon();
+                .to_velors();
         assert!(uuid.uuid.is_some() && uuid.player_name.is_none());
         assert!(uuid.include_entities);
         // /random range through upstream read_int_bounds.
@@ -16406,7 +16406,7 @@ mod tests {
             e,
             Effect::ModifyItem { count: Some(3), .. }
         )));
-        // Inline SNBT modifier: decoded by horizon-command
+        // Inline SNBT modifier: decoded by velors-command
         // codec, its set_count is the applied count; an
         // invalid inline modifier emits no effect.
         let r = mock.run(
@@ -16422,7 +16422,7 @@ mod tests {
         );
         assert!(!r.success, "{:?}", r.messages);
         assert!(r.effects.is_empty(), "{:?}", r.effects);
-        // Inline loot table: decoded by horizon-command codec, its
+        // Inline loot table: decoded by velors-command codec, its
         // item entries are the given stacks; an invalid inline
         // table emits no effect.
         let r = mock.run(
@@ -17247,7 +17247,7 @@ mod tests {
 
     #[test]
     fn wired_prepared_command_slices() {
-        // The prepared horizon-gameplay command slices
+        // The prepared velors-gameplay command slices
         // (difficulty / daylock / setmaxplayers floor /
         // toggled_stored) dispatched live, local duplicates
         // deleted: each reply/effect below comes through them.
@@ -17485,11 +17485,11 @@ mod tests {
         // claiming success. A finite f64 past f32 range
         // (1e300) overflowed the same way. The ^local path
         // bypassed parse_coord entirely.
-        assert_eq!(horizon_command::args::bedrock_coord("Infinity", 0.0), None);
-        assert_eq!(horizon_command::args::bedrock_coord("NaN", 0.0), None);
-        assert_eq!(horizon_command::args::bedrock_coord("~1e999", 0.0), None);
-        assert_eq!(horizon_command::args::bedrock_coord("1e300", 0.0), None);
-        assert_eq!(horizon_command::args::bedrock_coord("~2.5", 10.0), Some(12.5));
+        assert_eq!(velors_command::args::bedrock_coord("Infinity", 0.0), None);
+        assert_eq!(velors_command::args::bedrock_coord("NaN", 0.0), None);
+        assert_eq!(velors_command::args::bedrock_coord("~1e999", 0.0), None);
+        assert_eq!(velors_command::args::bedrock_coord("1e300", 0.0), None);
+        assert_eq!(velors_command::args::bedrock_coord("~2.5", 10.0), Some(12.5));
         let mut mock = Mock::new();
         for line in [
             "/tp Alice Infinity 64 0",
@@ -19102,7 +19102,7 @@ mod tests {
 
     #[test]
     fn nearest_random_selectors_honour_explicit_count() {
-        // F30: selector_filter truncates by the horizon record
+        // F30: selector_filter truncates by the velors record
         // limit (1 by default for @p/@n/@r, replaced by an
         // explicit c=/limit=), but resolve_targets_rng then
         // re-truncated @p/@n to one and re-picked one random
@@ -19464,7 +19464,7 @@ mod tests {
     #[test]
     fn structure_load_rejects_corrupt_storage_and_edge_overflow() {
         // The stored encoding is reachable through
-        // `/data modify storage bedrock-horizon:commands
+        // `/data modify storage velors:commands
         // structure:<name> set value "..."`, so load must not
         // trust it: a crafted size overflowed size.0*size.2,
         // a run count of i64::MAX looped near-endlessly for a

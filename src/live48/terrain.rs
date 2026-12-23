@@ -1,5 +1,5 @@
-//! live48 lane: vendored Horizon noise terrain fill
-//! (`crates/horizon-world/src/worldgen/terrain.rs`, 1,222 lines:
+//! live48 lane: vendored Velors noise terrain fill
+//! (`crates/velors-world/src/worldgen/terrain.rs`, 1,222 lines:
 //! `fill_noise`, `TerrainChunk`, `TerrainAquifer`,
 //! `TerrainBlockStates`, `TerrainError`).
 //!
@@ -10,7 +10,7 @@
 //! `Gen::generate` (`src/worldgen.rs:11625`) calls
 //! `fill_into` (`src/worldgen.rs:11773`) on
 //! material_stage's staged chunk whenever `options.caves`
-//! is on — Horizon's `fill_noise` over the live density
+//! is on — Velors's `fill_noise` over the live density
 //! grid + aquifer, in material_stage sentinel ids, before
 //! `stage::build_surface` (`src/worldgen.rs:11805`). The
 //! local per-cell density-cave seeding loop is deleted
@@ -35,19 +35,19 @@
 //! no cargo.)
 //!
 //! What this file is: the Bedrock boundary adapter that runs
-//! Horizon's own `fill_noise` walk (Z/X/descending-Y visit,
+//! Velors's own `fill_noise` walk (Z/X/descending-Y visit,
 //! positive-density solid runs, aquifer skip rules, OceanFloorWg
 //! / WorldSurfaceWg heightmap updates, fluid postprocessing
 //! marks) over a synthetic five-state Java registry
 //! (air/void_air/stone/water/lava, the same sentinel-registry
-//! pattern `features.rs` uses), feeding it the two Horizon
+//! pattern `features.rs` uses), feeding it the two Velors
 //! outputs the live pipeline already produces:
 //! - final density: `crate::density::ChunkDensity`, the grid
 //!   `DensityEngine::chunk_with_beardifier` volume-samples from
-//!   the Horizon-compiled `final_density` root (beardifier
+//!   the Velors-compiled `final_density` root (beardifier
 //!   already bound at sampling time), re-presented through a
 //!   `DensitySampler` that only reads grid cells; and
-//! - aquifer: `DensityEngine::aquifer_substance`, Horizon's
+//! - aquifer: `DensityEngine::aquifer_substance`, Velors's
 //!   `NoiseBasedAquifer` behind `AquiferCache`, translated from
 //!   its `AquiferFluid` enum to sentinel ids (never raw ids:
 //!   `density.rs` sentinels are water=0/lava=1/air=2, this
@@ -76,7 +76,7 @@
 //! `SamplerContext::sparse()`, which forces the bulk
 //! `sample_volume` path over the pre-sampled grid and tiles no
 //! graph. The fill walk, heightmaps and postprocessing are
-//! Horizon's; density and aquifer stay Horizon-live through
+//! Velors's; density and aquifer stay Velors-live through
 //! `density.rs`; only the re-presentation is local.
 //!
 //! Wholesale `fill_noise` contract (pass5, still the terms
@@ -153,7 +153,7 @@
 //!   in-registry non-answer (void_air, or an extra state
 //!   of a fuller registry) fails as `InvalidState`
 //!   instead of reading back as air. The storage shortcut
-//!   itself is horizon-world's to fix (identity-exact
+//!   itself is velors-world's to fix (identity-exact
 //!   `non_air`); this boundary rejects what it would hide,
 //!   it does not repair reads for other `TerrainChunk`
 //!   callers.
@@ -207,10 +207,10 @@
 //!   `chunk_with_beardifier -> ChunkDensity` (grid field
 //!   private, `density(lx,y,lz)` reads) and
 //!   `aquifer_substance(&mut AquiferCache, x, y, z, density) ->
-//!   AquiferResult`; `HorizonAquifer`, `AquiferCache`'s fields
+//!   AquiferResult`; `VelorsAquifer`, `AquiferCache`'s fields
 //!   and the aquifer context are private to `density.rs`, and
 //!   its `DensitySampler` wrapper does not implement
-//!   `horizon_core::density::DensitySampler`. Hence the adapter
+//!   `velors_core::density::DensitySampler`. Hence the adapter
 //!   shape above instead of a direct root/aquifer hand-off.
 //!
 //! Wiring as landed (shared files, already done — this is
@@ -339,15 +339,15 @@
 use crate::density::{AquiferCache, AquiferFluid, ChunkDensity, DensityEngine};
 use crate::config::SEA_LEVEL;
 use crate::worldgen::{MAX_Y, MIN_Y, SUBCHUNKS};
-use horizon_core::{
+use velors_core::{
     density::{DensitySampler, SampleError, SamplerContext},
     noise::{DensityError, DensityVolume},
 };
 #[cfg(all(test, feature = "g6-tests"))]
-use horizon_core::position::ChunkPos;
+use velors_core::position::ChunkPos;
 #[cfg(all(test, feature = "g6-tests"))]
-use horizon_world::registry::BlockRegistry;
-use horizon_world::{
+use velors_world::registry::BlockRegistry;
+use velors_world::{
     heightmap::{HeightmapState, HeightmapType},
     registry::BlockStateId,
     worldgen::{
@@ -414,10 +414,10 @@ fn base_block(id: BlockStateId) -> Option<BaseBlock> {
 /// it. Build once and reuse.
 #[cfg(all(test, feature = "g6-tests"))]
 pub fn terrain_registry() -> BlockRegistry {
-    use horizon_core::nbt::Tag;
+    use velors_core::nbt::Tag;
     let state = |id: &str| Tag::compound([("id", Tag::String(id.into()))]);
     BlockRegistry::from_nbt(&Tag::compound([
-        ("DataVersion", Tag::Int(horizon_world::DATA_VERSION)),
+        ("DataVersion", Tag::Int(velors_world::DATA_VERSION)),
         (
             "states",
             Tag::List(vec![
@@ -482,7 +482,7 @@ impl TerrainBlockStates for SentinelStates {
 }
 
 /// `DensitySampler` over an already-sampled [`ChunkDensity`]
-/// grid. Reads only; the Horizon graph, beardifier binding
+/// grid. Reads only; the Velors graph, beardifier binding
 /// and cell interpolation already happened in `density.rs`.
 struct GridSampler<'a> {
     grid: &'a ChunkDensity,
@@ -646,7 +646,7 @@ impl TerrainAquifer for AquiferAdapter<'_> {
         );
         self.pending_schedule = result.schedule_update;
         Ok(match result.fluid {
-            // Horizon's `None`: density/barrier pressure keeps
+            // Velors's `None`: density/barrier pressure keeps
             // the default solid block.
             AquiferFluid::Solid => None,
             AquiferFluid::Air => Some(self.ids.air),
@@ -696,7 +696,7 @@ fn check_default<B: TerrainBlockStates>(
 /// Caller ids must be exactly the chunk registry's
 /// air/stone/water/lava defaults (via section 0's registry;
 /// `TerrainChunk::registry` itself is crate-private to
-/// horizon-world) and classify as such in the chunk's own
+/// velors-world) and classify as such in the chunk's own
 /// classification. Exactness is load-bearing: swapped
 /// water/lava both classify fluid, and an `air` that is
 /// not the registry air (cave_air) would be written into
@@ -850,7 +850,7 @@ pub struct BaseFill {
     pub world_surface_wg: [i32; 256],
 }
 
-/// Run Horizon's `fill_noise` for chunk `(cx, cz)` over the
+/// Run Velors's `fill_noise` for chunk `(cx, cz)` over the
 /// live density grid + aquifer, mapping sentinel cells to
 /// Bedrock runtime ids with `map`. Standalone extraction;
 /// production wiring calls `fill_into` instead (see header).
@@ -879,7 +879,7 @@ pub fn fill_chunk(
     fill_with(registry, cx, cz, &sampler, &mut aquifer, map)
 }
 
-/// Run Horizon's `fill_noise` directly on a caller-owned
+/// Run Velors's `fill_noise` directly on a caller-owned
 /// chunk (production shape, see header wiring): the chunk
 /// must be fresh/all-air at `(cx, cz)` over `MIN_Y..=MAX_Y`
 /// in a registry where `ids` are the air/stone/water/lava
@@ -917,7 +917,7 @@ pub fn fill_into<B: TerrainBlockStates>(
 /// pockets underground never open; above the surface it is
 /// sea water up to `SEA_LEVEL - 1` and air above -- exactly
 /// the old heightfield seed's fluid rule, now decided
-/// inside Horizon's fill over the caves-off density grid
+/// inside Velors's fill over the caves-off density grid
 /// instead of by a local seeding loop. No postprocessing
 /// marks (the seed queued none).
 struct SeaLevelAquifer<'a> {
@@ -951,7 +951,7 @@ impl TerrainAquifer for SeaLevelAquifer<'_> {
     fn note_skipped(&mut self) {}
 }
 
-/// [`fill_into`] for `options.caves = false`: same Horizon
+/// [`fill_into`] for `options.caves = false`: same Velors
 /// `fill_noise` walk and freshness/id contract, over the
 /// caves-off density grid (`DensityEngine::
 /// chunk_with_beardifier_caves(.., false)`) with
@@ -978,7 +978,7 @@ pub fn fill_into_no_caves<B: TerrainBlockStates>(
 
 /// [`fill_into`] over explicit sampler/aquifer inputs: the
 /// seam tests drive, and where a future density lane hands
-/// over raw Horizon roots if it exposes them (shared-context
+/// over raw Velors roots if it exposes them (shared-context
 /// contract then actually in force; see header seam note).
 /// `aquifer` must answer in the chunk registry's ids and
 /// `default_block` is its stone. The chunk must be fresh
@@ -1017,7 +1017,7 @@ pub(crate) fn fill_with_into<B: TerrainBlockStates>(
     // solid, waterlogged, or void_air/cave_air answer
     // fails here instead of reaching the surface walk.
     // Storage cannot be asked cell by cell here:
-    // horizon-world's `non_air` counter counts
+    // velors-world's `non_air` counter counts
     // air-*classified* cells, so a section holding only
     // void_air/cave_air reads back as plain air through
     // `block`/`section_states` (TEST4 tail §4) and the
@@ -1031,7 +1031,7 @@ pub(crate) fn fill_with_into<B: TerrainBlockStates>(
     // chunk (header contract), writes/marks not rolled back.
     // This does not fix the storage shortcut itself: other
     // `TerrainChunk` readers still collapse stored
-    // void_air/cave_air to air until horizon-world makes
+    // void_air/cave_air to air until velors-world makes
     // `non_air` identity-exact.
     for index in 0..(HEIGHT / 16) as usize {
         let Some(section) = chunk.section(index) else {
@@ -1057,7 +1057,7 @@ pub(crate) fn fill_with_into<B: TerrainBlockStates>(
 
 /// [`fill_chunk`] over explicit sampler/aquifer inputs: the
 /// seam tests drive with vendored samplers, and the place a
-/// future density lane would hand over raw Horizon roots if
+/// future density lane would hand over raw Velors roots if
 /// it exposes them (with the shared-context contract then
 /// actually in force, unlike the grid adapter above).
 #[cfg(all(test, feature = "g6-tests"))]
@@ -1174,7 +1174,7 @@ pub fn fill_with(
 #[cfg(all(test, feature = "g6-tests"))]
 mod tests {
     use super::*;
-    use horizon_core::density::ConstantSampler;
+    use velors_core::density::ConstantSampler;
 
     // Distinct fake runtime ids so a mapping slip is visible.
     fn map(block: BaseBlock) -> i32 {
@@ -1373,7 +1373,7 @@ mod tests {
     }
 
     fn offset_registry() -> BlockRegistry {
-        use horizon_core::nbt::Tag;
+        use velors_core::nbt::Tag;
         let names = [
             "minecraft:air",
             "minecraft:void_air",
@@ -1383,7 +1383,7 @@ mod tests {
             "minecraft:lava",
         ];
         BlockRegistry::from_nbt(&Tag::compound([
-            ("DataVersion", Tag::Int(horizon_world::DATA_VERSION)),
+            ("DataVersion", Tag::Int(velors_world::DATA_VERSION)),
             (
                 "states",
                 Tag::List(
@@ -1774,7 +1774,7 @@ mod tests {
 
     #[test]
     fn check_fresh_rejects_stage_heightmap_and_ticks() {
-        use horizon_core::{
+        use velors_core::{
             position::BlockPos,
             ticks::{ScheduledTick, TickPriority, TickTypeId},
         };

@@ -18,10 +18,10 @@
 //! [`VANILLA_END_EROSION_IDENTITY_PROVEN`] stay
 //! `false`; the End erosion identity is unproven.
 //!
-//! Bedrock boundary over the vendored Horizon biome
-//! sources (`horizon_world::worldgen::biome_source`,
+//! Bedrock boundary over the vendored Velors biome
+//! sources (`velors_world::worldgen::biome_source`,
 //! LGPL-3.0-or-later, same licence as this tree; this
-//! note is the attribution). Horizon decides the sample
+//! note is the attribution). Velors decides the sample
 //! (`FixedBiomeSource`, `CheckerboardBiomeSource`,
 //! `EndBiomeSource`, and definition resolution via
 //! `BiomeSourceDefinition::resolve` ->
@@ -121,7 +121,7 @@
 //!   [`resolve_definition`], [`resolve_definition_json`],
 //!   [`encode_definition`], [`ResolvedBiomeSampler`]):
 //!   LIVE via config. `flat-biome` and
-//!   `checkerboard-biomes` accept a Horizon JSON
+//!   `checkerboard-biomes` accept a Velors JSON
 //!   definition document (value starting with `{`)
 //!   beside their properties grammar; config routes it
 //!   through [`definition_from_config_json`] (decode +
@@ -145,7 +145,7 @@
 //!   single-owner `live48::biome` searcher behind
 //!   `biome_params::BiomeSearcher` (preset overworld =
 //!   that same shared searcher, no second owner), and
-//!   registered/mapped arms sample Horizon's resolved
+//!   registered/mapped arms sample Velors's resolved
 //!   source with the same climate lanes. Their stored
 //!   form stays the JSON document verbatim (no
 //!   properties grammar can restate them). On
@@ -198,15 +198,15 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use horizon_core::density::{DensitySampler, SampleError, SamplerContext};
-use horizon_world::worldgen::DecodeError;
-use horizon_world::worldgen::biome_source::{
-    classify_end_erosion, end_erosion_sample_position as horizon_end_erosion_sample_position,
+use velors_core::density::{DensitySampler, SampleError, SamplerContext};
+use velors_world::worldgen::DecodeError;
+use velors_world::worldgen::biome_source::{
+    classify_end_erosion, end_erosion_sample_position as velors_end_erosion_sample_position,
     BiomeSet, BiomeSourceCatalog, BiomeSourceDefinition, BiomeSourceError,
     BiomeSourceResolver, CheckerboardBiomeSource, CheckerboardError, EndBiomeSource,
     EndErosionBiome, FixedBiomeSource, ResolvedBiomeSource,
 };
-use horizon_world::worldgen::climate::{ClimateSampler, ClimateVolume};
+use velors_world::worldgen::climate::{ClimateSampler, ClimateVolume};
 
 use crate::biome_params::{
     bedrock_id_for_java_name, java_name_for_bedrock_id, BEDROCK_BIOME_NAMES,
@@ -225,7 +225,7 @@ use crate::dimensions::{BIOME_HELL, BIOME_SOULSAND_VALLEY, BIOME_THE_END};
 /// vanilla-exact multi-noise source.
 pub const VANILLA_OFFSETS_TRANSCRIBED: bool = false;
 
-/// The five Java End biomes Horizon's `EndBiomeSource` chooses
+/// The five Java End biomes Velors's `EndBiomeSource` chooses
 /// between. Bedrock has only `the_end`; see the module header.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum EndBiome {
@@ -245,7 +245,7 @@ impl EndBiome {
         EndBiome::Barrens,
     ];
 
-    /// Namespaced Java name, exactly as Horizon's runtime
+    /// Namespaced Java name, exactly as Velors's runtime
     /// resolves `BiomeSourceDefinition::End`.
     pub const fn java_name(self) -> &'static str {
         match self {
@@ -258,7 +258,7 @@ impl EndBiome {
     }
 
     /// Inverse of [`Self::java_name`], accepting every spelling
-    /// Horizon's identifier decoder normalises to the
+    /// Velors's identifier decoder normalises to the
     /// `minecraft:` namespace (bare `the_end`, empty-namespace
     /// `:the_end`, namespaced `minecraft:the_end` — the same
     /// grammar `is_end_erosion_function` already accepts for
@@ -325,7 +325,7 @@ pub enum BiomeSourceLaneError {
     MissingClimate,
     /// `sample_prepared` on a multi-noise/region source
     /// without the volume `prepare_volume` returned for it.
-    /// Horizon's runtime would silently fall back to a
+    /// Velors's runtime would silently fall back to a
     /// scalar climate resample; this lane refuses, so a
     /// caller that lost its volume cannot quietly lose the
     /// bulk path (or sample fields the prepared extent
@@ -333,7 +333,7 @@ pub enum BiomeSourceLaneError {
     MissingVolume,
     /// `sample_prepared` on a stateless source
     /// (fixed/checkerboard/End/registered, or a mapper over
-    /// one) handed a climate volume. Horizon's runtime
+    /// one) handed a climate volume. Velors's runtime
     /// ignores the volume for those arms — extent checks
     /// included — so a volume prepared for another source
     /// or extent would be silently discarded and the
@@ -341,7 +341,7 @@ pub enum BiomeSourceLaneError {
     UnexpectedVolume,
     /// `sample_prepared` handed a volume prepared for a
     /// different climate sampler or resolved source than
-    /// the sampling sampler's. Horizon's `ClimateVolume`
+    /// the sampling sampler's. Velors's `ClimateVolume`
     /// carries no provenance, so its runtime silently
     /// answers from the other sampler's fields; this lane
     /// stamps volumes at `prepare_volume` (see
@@ -360,7 +360,7 @@ pub enum BiomeSourceLaneError {
     /// `0..=62`: [`BedrockBiomeSource::checkerboard`] and
     /// the definition entry points ([`resolve_definition`],
     /// encode) refuse it at entry, naming the scale,
-    /// instead of passing Horizon's unrestricted runtime
+    /// instead of passing Velors's unrestricted runtime
     /// scale through (where the shift distance would
     /// silently mask modulo 32 and alias another cell
     /// size). Warn, never clamp: the scale is not clamped
@@ -381,17 +381,17 @@ pub enum BiomeSourceLaneError {
     /// variant arrived in pass20, after the pass12 unwrap,
     /// and the conversion was not updated with it).
     Resolved(BiomeSourceError),
-    /// Horizon's JSON codec refused a definition (pass20:
+    /// Velors's JSON codec refused a definition (pass20:
     /// [`decode_definition`]) —
     /// unknown biome/preset/source, malformed JSON, or a
     /// scale outside the codec's `0..=62`. Kept distinct
     /// from [`Self::UnknownJavaBiome`]: that is this lane's
-    /// Bedrock-id mapping refusing a name Horizon accepted,
-    /// this is Horizon refusing the document itself.
+    /// Bedrock-id mapping refusing a name Velors accepted,
+    /// this is Velors refusing the document itself.
     Decode(DecodeError),
     /// Checkerboard `#tag` set (JSON decode): this lane's
     /// catalog registers no biome tags, so every `#tag`
-    /// checkerboard fails — previously as Horizon's generic
+    /// checkerboard fails — previously as Velors's generic
     /// `Decode(Field("unknown biome tag"))` (or a `Registry`
     /// string inside a holder-set object), which named
     /// neither the tag nor the reason. Payload is the tag
@@ -401,7 +401,7 @@ pub enum BiomeSourceLaneError {
     /// tag registry is supplied.
     UnregisteredBiomeTag(String),
     /// Multi-noise preset with no external quantized table
-    /// supplied to [`resolve_definition`]: Horizon's
+    /// supplied to [`resolve_definition`]: Velors's
     /// `MissingPreset` carries no name, so the caller could
     /// not tell which preset's table to supply (or that a
     /// table, not a different document, is what is missing
@@ -414,7 +414,7 @@ pub enum BiomeSourceLaneError {
     /// belongs (`"biome": {...}`, a checkerboard list entry
     /// object, a multi-noise entry's `"biome": {...}`):
     /// vanilla's holder grammar admits an inline biome
-    /// definition there, Horizon's codec reads only id
+    /// definition there, Velors's codec reads only id
     /// strings, and the refusal previously surfaced as a
     /// bare serde type error naming neither field nor fix.
     /// Payload is the field path (`biome`, `biomes[]`,
@@ -430,7 +430,7 @@ pub enum BiomeSourceLaneError {
     /// via `flat-biome` / `checkerboard-biomes`, or a
     /// non-fixed arm via `flat-biome`, non-checkerboard
     /// via `checkerboard-biomes`). Payload names the arm.
-    /// The document itself is valid Horizon grammar; the
+    /// The document itself is valid Velors grammar; the
     /// refusal is this lane's routing limit, stated
     /// instead of silently substituting another source.
     UnsupportedDefinitionArm(String),
@@ -455,11 +455,11 @@ impl std::fmt::Display for BiomeSourceLaneError {
         // distinguishable from the same inner failure
         // arriving wrapped in `Resolved`.
         // The refusals a document/config author can act on
-        // get a sentence naming the fix; wrapped Horizon
+        // get a sentence naming the fix; wrapped Velors
         // failures delegate to the inner error's Display
         // (they previously fell through to this lane's
         // Debug form, e.g. `Decode(Field("scale"))`,
-        // discarding Horizon's own message). The three config-value
+        // discarding Velors's own message). The three config-value
         // refusals below previously fell through to bare
         // Debug (`InvalidCheckerboardScale(63)`), naming
         // neither the accepted range nor that the value is
@@ -558,7 +558,7 @@ impl std::fmt::Display for BiomeSourceLaneError {
             ),
             Self::Checkerboard(e) => write!(f, "Checkerboard: {e}"),
             Self::Sample(e) => write!(f, "Sample: {e}"),
-            // Horizon's `BiomeSourceError` Display is its
+            // Velors's `BiomeSourceError` Display is its
             // Debug form, so delegating the whole `Resolved`
             // arm printed `Registered("modid:chaos")`,
             // `Biome(OutsideVolume)`, `Regions(Version(3))`
@@ -605,14 +605,14 @@ impl std::fmt::Display for BiomeSourceLaneError {
     }
 }
 impl std::error::Error for BiomeSourceLaneError {
-    /// Wrapped Horizon failures stay reachable through the
+    /// Wrapped Velors failures stay reachable through the
     /// standard error chain: without this, `source()` was
     /// `None` for every variant, so a caller logging the
     /// chain (or downcasting the cause) lost the inner
     /// checkerboard/sample/decode/resolver error entirely
     /// even though each inner type is itself an `Error`.
     /// Lane-native refusals have no inner error: `None`.
-    /// `Resolved` unwraps one more level where Horizon
+    /// `Resolved` unwraps one more level where Velors
     /// wrapped a real inner error: `BiomeSourceError`'s
     /// own `Error` impl is empty (its `source()` is
     /// `None`, its Display is Debug), so returning the
@@ -685,11 +685,11 @@ impl From<BiomeSourceError> for BiomeSourceLaneError {
         // `Checkerboard(..)` / `Sample(..)` from the direct
         // sources but as `Resolved(Checkerboard(..))` /
         // `Resolved(Sample(..))` from a resolved definition —
-        // the same Horizon failure under two names, so a
+        // the same Velors failure under two names, so a
         // match on the direct variants silently missed the
         // definition-driven path. Pass20 then added the
         // `Decode` lane variant (for `decode_definition`)
-        // without extending this unwrap, so the same Horizon
+        // without extending this unwrap, so the same Velors
         // decode failure was `Decode(..)` direct but
         // `Resolved(Decode(..))` via a resolved definition.
         // Everything else (biome/region/registered
@@ -699,7 +699,7 @@ impl From<BiomeSourceError> for BiomeSourceLaneError {
         // the preset name from; `resolve_definition`, which
         // does, reports it as `MissingPresetTable(name)`.
         // Exhaustive, no `other =>` catch-all: a future
-        // Horizon variant must be classified here (lane
+        // Velors variant must be classified here (lane
         // variant of its own vs `Resolved`) instead of
         // silently landing in `Resolved`, where a caller
         // matching the typed variants would miss it.
@@ -727,7 +727,7 @@ impl From<BiomeSourceError> for BiomeSourceLaneError {
 mod decode_unwrap_tests {
     use super::*;
 
-    /// Regression: a Horizon decode failure must reach the
+    /// Regression: a Velors decode failure must reach the
     /// caller as `Decode(..)` on both routes — direct
     /// (`From<DecodeError>`, as `decode_definition` returns)
     /// and wrapped in `BiomeSourceError` by the vendored
@@ -750,7 +750,7 @@ mod decode_unwrap_tests {
     /// Regression: a gone registered source stays
     /// `Resolved(Registered(name))`, payload intact, but
     /// must Display a sentence naming the source and the
-    /// fix — Horizon's `BiomeSourceError` Display is its
+    /// fix — Velors's `BiomeSourceError` Display is its
     /// Debug form, so plain delegation printed
     /// `Registered("modid:chaos")` and nothing actionable.
     #[test]
@@ -817,10 +817,10 @@ mod decode_unwrap_tests {
         ));
     }
 
-    /// Regression: wrapped Horizon failures must Display
+    /// Regression: wrapped Velors failures must Display
     /// the inner error's message, not this lane's Debug
     /// form (`Decode(Field("scale"))`), which discarded
-    /// Horizon's own wording for every wrapped variant.
+    /// Velors's own wording for every wrapped variant.
     #[test]
     fn wrapped_failures_display_inner_message() {
         assert_eq!(
@@ -837,7 +837,7 @@ mod decode_unwrap_tests {
             .to_string(),
             format!("Sample: {}", SampleError::ZeroGradientPeriod)
         );
-        // `Resolved` must not delegate to Horizon's
+        // `Resolved` must not delegate to Velors's
         // `BiomeSourceError` Display — that is its Debug
         // form, so `Biome(..)`/`Regions(..)` printed the
         // wrapper (`Biome(OutsideVolume)`) instead of the
@@ -846,14 +846,14 @@ mod decode_unwrap_tests {
         // Display; `MissingPreset` gets the fix sentence.
         assert_eq!(
             BiomeSourceLaneError::Resolved(BiomeSourceError::Biome(
-                horizon_world::worldgen::biome::BiomeError::OutsideVolume
+                velors_world::worldgen::biome::BiomeError::OutsideVolume
             ))
             .to_string(),
             "Resolved(Biome): biome query is outside the prepared quart volume"
         );
         assert_eq!(
             BiomeSourceLaneError::Resolved(BiomeSourceError::Regions(
-                horizon_world::worldgen::biome_source::region_selector::RegionError::Version(3)
+                velors_world::worldgen::biome_source::region_selector::RegionError::Version(3)
             ))
             .to_string(),
             "Resolved(Regions): unknown region selector version 3"
@@ -910,7 +910,7 @@ mod decode_unwrap_tests {
         );
     }
 
-    /// Regression: wrapped Horizon failures must be the
+    /// Regression: wrapped Velors failures must be the
     /// `source()` of the lane error (standard error chain),
     /// and lane-native refusals must have no source. The
     /// empty `Error` impl previously reported `None` for
@@ -986,7 +986,7 @@ mod decode_unwrap_tests {
         // `From<BiomeSourceError>`.
         let resolved_biome = BiomeSourceLaneError::Resolved(
             BiomeSourceError::Biome(
-                horizon_world::worldgen::biome::BiomeError::OutsideVolume,
+                velors_world::worldgen::biome::BiomeError::OutsideVolume,
             ),
         );
         let source =
@@ -996,12 +996,12 @@ mod decode_unwrap_tests {
             "biome query is outside the prepared quart volume"
         );
         assert!(source
-            .downcast_ref::<horizon_world::worldgen::biome::BiomeError>()
+            .downcast_ref::<velors_world::worldgen::biome::BiomeError>()
             .is_some());
 
         let resolved_regions = BiomeSourceLaneError::Resolved(
             BiomeSourceError::Regions(
-                horizon_world::worldgen::biome_source::region_selector::RegionError::Version(3),
+                velors_world::worldgen::biome_source::region_selector::RegionError::Version(3),
             ),
         );
         let source =
@@ -1011,7 +1011,7 @@ mod decode_unwrap_tests {
             "unknown region selector version 3"
         );
         assert!(source
-            .downcast_ref::<horizon_world::worldgen::biome_source::region_selector::RegionError>()
+            .downcast_ref::<velors_world::worldgen::biome_source::region_selector::RegionError>()
             .is_some());
 
         // Lane-native refusals wrap nothing -- every one
@@ -1229,7 +1229,7 @@ mod decode_unwrap_tests {
             (
                 BiomeSourceLaneError::Resolved(
                     BiomeSourceError::Biome(
-                        horizon_world::worldgen::biome::BiomeError::OutsideVolume,
+                        velors_world::worldgen::biome::BiomeError::OutsideVolume,
                     ),
                 ),
                 "Resolved(Biome): ",
@@ -1238,7 +1238,7 @@ mod decode_unwrap_tests {
             (
                 BiomeSourceLaneError::Resolved(
                     BiomeSourceError::Regions(
-                        horizon_world::worldgen::biome_source::region_selector::RegionError::Version(3),
+                        velors_world::worldgen::biome_source::region_selector::RegionError::Version(3),
                     ),
                 ),
                 "Resolved(Regions): ",
@@ -1424,12 +1424,12 @@ mod decode_unwrap_tests {
 }
 
 /// Full End answer, preserved instead of discarded: the
-/// five-way variant Horizon picked, the exact erosion value
+/// five-way variant Velors picked, the exact erosion value
 /// it consumed to pick it, and where that value was sampled.
 /// `erosion`/`erosion_position` are `None` in the central
-/// circle, where Horizon bypasses erosion — never a
+/// circle, where Velors bypasses erosion — never a
 /// fabricated 0.0. The value is captured inside the same
-/// single sample Horizon makes (see `CapturingErosion`), so
+/// single sample Velors makes (see `CapturingErosion`), so
 /// it cannot disagree with the variant the way a caller's
 /// resample could with a stateful/cached sampler.
 /// `#[must_use]`: reducing this to `bedrock_id()` alone
@@ -1443,7 +1443,7 @@ pub struct EndBiomeDiagnostic {
     pub quart: [i32; 3],
     pub erosion: Option<f32>,
     pub erosion_position: Option<[i32; 3]>,
-    /// Samples Horizon actually took: 0 in the centre, 1
+    /// Samples Velors actually took: 0 in the centre, 1
     /// outside it (pinned by test). Anything else means the
     /// vendored source changed its sampling contract.
     pub erosion_samples: usize,
@@ -1452,7 +1452,7 @@ pub struct EndBiomeDiagnostic {
 /// Bit-exact equality, matching the capture contract
 /// above: the derived `PartialEq` compared `erosion` as
 /// `f32`, so two diagnostics carrying the identical NaN
-/// erosion sample (Horizon's Barrens fall-through) compared
+/// erosion sample (Velors's Barrens fall-through) compared
 /// unequal — a repeatability check on the same seeded
 /// sample could never pass — while `0.0` and `-0.0`
 /// diagnostics compared equal despite the capture
@@ -1502,7 +1502,7 @@ impl EndBiomeDiagnostic {
 /// what [`BedrockBiomeSource::sample_quart`] returns (9 for
 /// every End variant), and `end_variant` is `Some` exactly
 /// for the End source, carrying which of the five Java
-/// variants Horizon picked. Non-End sources report `None`,
+/// variants Velors picked. Non-End sources report `None`,
 /// never a fabricated `Center`. Existing `sample_quart`
 /// callers are unchanged; a caller that needs the variant
 /// (e.g. per-column instead of centre-column-only) adopts
@@ -1516,18 +1516,18 @@ pub struct BiomeSampleReport {
     pub end_variant: Option<EndBiome>,
 }
 
-/// Whether quart cell `quart` is inside Horizon's central
+/// Whether quart cell `quart` is inside Velors's central
 /// 64-chunk circle, where `EndBiomeSource` bypasses erosion.
-/// Same arithmetic Horizon uses; pinned against it by the
+/// Same arithmetic Velors uses; pinned against it by the
 /// centre-gate test.
 fn end_is_centre_quart(quart: [i32; 3]) -> bool {
-    let block = horizon_core::biome::block_from_quart(quart);
+    let block = velors_core::biome::block_from_quart(quart);
     let (cx, cz) = (i64::from(block[0] >> 4), i64::from(block[2] >> 4));
     cx * cx + cz * cz <= 4096
 }
 
 /// Erosion sampler wrapper recording the exact
-/// (position, value) Horizon consumes, so the diagnostic
+/// (position, value) Velors consumes, so the diagnostic
 /// reports the deciding sample instead of resampling.
 /// `DensitySampler: Debug + Send + Sync`, so the recording
 /// state cannot be `Cell` (not `Sync`): the first-sample
@@ -1559,9 +1559,9 @@ impl DensitySampler for CapturingErosion<'_> {
     }
 }
 
-/// Sampler for the centre-with-no-erosion path: Horizon must
+/// Sampler for the centre-with-no-erosion path: Velors must
 /// never sample it there. If the centre gate ever drifts
-/// from Horizon's, sampling this errors and the caller maps
+/// from Velors's, sampling this errors and the caller maps
 /// it to `MissingErosion` — the previous `ConstantSampler
 /// (0.0)` would instead have silently fabricated Midlands.
 #[derive(Debug)]
@@ -1602,7 +1602,7 @@ mod erosion_wrapper_tests {
     #[test]
     fn capturing_erosion_keeps_first_sample_and_counts_successes() {
         // The diagnostic must report the sample that decided
-        // the variant: if Horizon ever samples twice, the
+        // the variant: if Velors ever samples twice, the
         // first capture wins (a last-writer capture would
         // report a value/position that decided nothing),
         // while the count still exposes the second sample.
@@ -1763,11 +1763,11 @@ mod erosion_wrapper_tests {
 
     #[test]
     fn capturing_erosion_passes_non_finite_values_bit_exact() {
-        // The wrapper must report the sample Horizon actually
+        // The wrapper must report the sample Velors actually
         // consumed, bit for bit: sanitizing, clamping, or
         // defaulting a non-finite erosion value here would
         // make the diagnostic disagree with the variant
-        // Horizon's comparisons picked from that same value
+        // Velors's comparisons picked from that same value
         // (NaN falls through to Barrens, +inf to Highlands,
         // -inf to Islands). Signed zero likewise must not
         // be normalized away in the capture.
@@ -1925,7 +1925,7 @@ mod erosion_wrapper_tests {
     }
 }
 
-/// One biome source at the Bedrock boundary: Horizon decides,
+/// One biome source at the Bedrock boundary: Velors decides,
 /// this returns Bedrock numeric ids. The inner enum is
 /// private (pass23) so the raw-id validation in
 /// [`Self::fixed`] / [`Self::checkerboard`] cannot be
@@ -1938,11 +1938,11 @@ enum BedrockBiomeSourceInner {
     Fixed(FixedBiomeSource<i32>),
     Checkerboard {
         source: CheckerboardBiomeSource<i32>,
-        /// Kept for `possible_bedrock_ids`; Horizon's
+        /// Kept for `possible_bedrock_ids`; Velors's
         /// checkerboard list is private.
         biomes: Vec<i32>,
         /// Kept for `checkerboard_scale` (config JSON
-        /// route); Horizon's scale is private.
+        /// route); Velors's scale is private.
         scale: i32,
     },
     End(EndBiomeSource<EndBiome>),
@@ -1957,7 +1957,7 @@ enum BedrockBiomeSourceInner {
     /// (module header).
     Overworld { searcher: BiomeSearcher },
     /// Definition-selected multi-noise / preset arm:
-    /// Horizon's entries searched by the single-owner
+    /// Velors's entries searched by the single-owner
     /// `live48::biome` searcher behind
     /// `biome_params::BiomeSearcher`, fed the production
     /// climate sample + depth worldgen already computes
@@ -1970,12 +1970,12 @@ enum BedrockBiomeSourceInner {
         possible_names: Vec<String>,
     },
     /// Definition-selected registered / mapped arm:
-    /// Horizon's resolved source sampled directly
+    /// Velors's resolved source sampled directly
     /// (registered reads quart only; a mapper over a
     /// climate base reads the same production climate
     /// lanes, supplied as constant samplers per query).
     /// Tie state of a climate base under a mapper is
-    /// per-query fresh — Horizon exposes no retained
+    /// per-query fresh — Velors exposes no retained
     /// resolver this owned arm can hold without
     /// self-reference; named here, not hidden.
     Resolved {
@@ -2007,7 +2007,7 @@ const CHECKERBOARD_SCALE_RANGE: std::ops::RangeInclusive<i32> = 0..=62;
 /// constructor and every definition entry point: an
 /// out-of-range scale is refused naming it (warn, never
 /// clamp to the range or default to `2`), because
-/// Horizon's runtime scale is unrestricted and its shift
+/// Velors's runtime scale is unrestricted and its shift
 /// distance (`scale + 2`) masks modulo 32, so e.g. scale
 /// `63` would silently sample with shift `1`, aliasing
 /// scale `-1`/`31` cell sizes instead of erroring.
@@ -2391,7 +2391,7 @@ mod checkerboard_config_entry_tests {
         // unknown-biome field error (its re-decode checks
         // every member against the catalog), while
         // resolve itself carries the written names
-        // through (Horizon's checkerboard constructor
+        // through (Velors's checkerboard constructor
         // checks only emptiness) and the possible-ids
         // report then refuses naming the unknown member.
         // Pin both routes exactly: an untyped `is_err`
@@ -2458,7 +2458,7 @@ mod checkerboard_config_entry_tests {
                 "minecraft:plains".to_owned(),
             ])
         );
-        // Set reports dedupe (Horizon possible-biomes);
+        // Set reports dedupe (Velors possible-biomes);
         // the board does not.
         assert_eq!(
             board.possible_bedrock_ids(),
@@ -3235,7 +3235,7 @@ impl BedrockBiomeSource {
         value: &str,
     ) -> Result<Self, BiomeSourceLaneError> {
         let value = value.trim();
-        // Horizon JSON definition form: `flat-biome=
+        // Velors JSON definition form: `flat-biome=
         // {"type":"minecraft:fixed","biome":...}` routes
         // through the definition path (decode + resolve
         // + encode + sampler cross-check); only the
@@ -3357,14 +3357,14 @@ impl BedrockBiomeSource {
     /// codec range `0..=62`, validated first at entry: an
     /// out-of-range scale is
     /// [`BiomeSourceLaneError::InvalidCheckerboardScale`]
-    /// naming it, even though Horizon's runtime scale is
+    /// naming it, even though Velors's runtime scale is
     /// unrestricted (its shift distance masks modulo 32, so
     /// scale 63 / -1 / `i32::MAX` would silently sample as
     /// some other cell size instead of erroring). Every id
     /// is then validated as in [`Self::fixed`] (the first
     /// unknown id errors, naming it), and an empty list is
     /// [`CheckerboardError::EmptyBiomes`] at construction —
-    /// Horizon defers that failure to sampling, but a source
+    /// Velors defers that failure to sampling, but a source
     /// that can never answer is a config error, so this lane
     /// refuses it where it is made instead of handing the
     /// caller a source whose every sample errors.
@@ -3376,7 +3376,7 @@ impl BedrockBiomeSource {
         // validator, so direct construction and the config
         // surface refuse identically.
         validate_checkerboard_config_entry(&bedrock_ids, scale)?;
-        // Non-empty above, so Horizon's own construction
+        // Non-empty above, so Velors's own construction
         // cannot fail; propagate rather than expect anyway.
         let source = CheckerboardBiomeSource::new(bedrock_ids.clone(), scale)?;
         Ok(BedrockBiomeSource {
@@ -3397,7 +3397,7 @@ impl BedrockBiomeSource {
     /// from `[hell, plains]`. Never reconstruct a board
     /// from [`Self::possible_bedrock_ids`] /
     /// [`Self::possible_java_names`] -- those are
-    /// Horizon possible-biome *set* reports and dedupe
+    /// Velors possible-biome *set* reports and dedupe
     /// repeats by design; rebuilding from them silently
     /// re-weights the board. Canonical-name twin:
     /// [`Self::checkerboard_canonical_members`].
@@ -3572,7 +3572,7 @@ impl BedrockBiomeSource {
 
     /// The five-way End answer before the Bedrock collapse to
     /// id 9. Errors `MissingErosion` outside the central circle
-    /// when no erosion sampler was supplied; inside it Horizon
+    /// when no erosion sampler was supplied; inside it Velors
     /// never samples erosion, so no sampler is needed there.
     /// Prefer [`Self::end_biome_diagnostic_quart`] when the
     /// erosion value/position matter — this form drops them.
@@ -3585,7 +3585,7 @@ impl BedrockBiomeSource {
     }
 
     /// End answer with nothing discarded: variant, exact
-    /// erosion value/position Horizon consumed, and sample
+    /// erosion value/position Velors consumed, and sample
     /// count (see [`EndBiomeDiagnostic`]). Outside the centre
     /// a missing sampler is `MissingErosion`, never a default
     /// value; inside it erosion is not sampled even when a
@@ -3621,7 +3621,7 @@ impl BedrockBiomeSource {
                 })
             }
             None if end_is_centre_quart(quart) => {
-                // Horizon bypasses erosion in the centre; the
+                // Velors bypasses erosion in the centre; the
                 // never-sampler turns any gate drift into
                 // MissingErosion instead of a fabricated biome.
                 let never = NeverErosion {
@@ -3695,7 +3695,7 @@ impl BedrockBiomeSource {
     /// sample the way it handles a missing one. The check
     /// mirrors `biome_params`'
     /// `assert_climate_query_within_fitness_bound` lane for
-    /// lane (f32 narrowing, Horizon's `quantize` =
+    /// lane (f32 narrowing, Velors's `quantize` =
     /// `(v * 10_000.0) as i64`, same bound), so no query
     /// the searcher accepts is refused and none it panics
     /// on slips through; it runs before the search, so a
@@ -3754,7 +3754,7 @@ impl BedrockBiomeSource {
         })
     }
 
-    /// Registered / mapped arm sample: Horizon's
+    /// Registered / mapped arm sample: Velors's
     /// resolved source over the production climate
     /// lanes. A climate base under a mapper requires
     /// `inputs.climate5` (missing = `MissingClimate`,
@@ -3763,7 +3763,7 @@ impl BedrockBiomeSource {
     /// f32 narrowing, or quantizing past the fitness
     /// bound) is `MissingClimate` too, exactly as on
     /// the overworld/climate arms — previously it was
-    /// handed to Horizon as constant samplers, where
+    /// handed to Velors as constant samplers, where
     /// NaN quantizes to 0 and an out-of-bound lane
     /// saturates, silently answering for a centre-ish
     /// sample the caller never supplied. Registered
@@ -3800,10 +3800,10 @@ impl BedrockBiomeSource {
         }
         let climate = ClimateSampler::new(lanes.map(|v| {
             std::sync::Arc::new(
-                horizon_core::density::ConstantSampler(v),
+                velors_core::density::ConstantSampler(v),
             ) as std::sync::Arc<dyn DensitySampler>
         }));
-        let erosion = horizon_core::density::ConstantSampler(lanes[3]);
+        let erosion = velors_core::density::ConstantSampler(lanes[3]);
         let mut sampler =
             ResolvedBiomeSampler::new(resolved, &climate, &erosion);
         sampler.sample(&mut SamplerContext::default(), quart)
@@ -3871,7 +3871,7 @@ impl BedrockBiomeSource {
     /// Every Bedrock id this source can return, as a set in
     /// first-occurrence order (pass8: a checkerboard list
     /// repeating an id previously reported it once per entry;
-    /// Horizon's `possible_biomes` is a `BTreeSet`, and
+    /// Velors's `possible_biomes` is a `BTreeSet`, and
     /// vanilla's possible-biome reporting is likewise a set,
     /// so duplicates here would double-count downstream).
     /// The End honestly reports just `[9]`, not five ids
@@ -4059,7 +4059,7 @@ fn dedup_first_occurrence<T: PartialEq>(values: Vec<T>) -> Vec<T> {
 /// hand-rolled `(value * 10_000.0) as i64` copy: the
 /// guard must judge exactly the quantized lane the
 /// searcher's assert judges, so it routes through
-/// `quantize_coord` (Horizon's `climate::quantize`) and
+/// `quantize_coord` (Velors's `climate::quantize`) and
 /// cannot drift apart if that formula changes.
 fn climate_lanes_usable(lanes: [f32; 6]) -> bool {
     lanes.iter().all(|value| {
@@ -4927,10 +4927,10 @@ mod unusable_climate_tests {
 }
 
 /// Bare path of a `minecraft:` identifier, accepting the
-/// spellings Horizon's identifier decoder normalises to that
+/// spellings Velors's identifier decoder normalises to that
 /// namespace (bare `plains`, empty-namespace `:plains`,
 /// namespaced `minecraft:plains`; see
-/// `horizon_world::worldgen::density::identifier`, which the
+/// `velors_world::worldgen::density::identifier`, which the
 /// biome-source codec also routes names through). `None` for
 /// any other namespace — a foreign `velors:plains` is a
 /// different biome, not a spelling of this one. Pass9 audit:
@@ -4939,7 +4939,7 @@ mod unusable_climate_tests {
 /// accepted only namespaced, so the same identifier resolved
 /// or errored depending on which entry point saw it.
 /// Pass11 audit: the path must also be non-empty and carry
-/// no second `:` — Horizon's identifier decoder rejects
+/// no second `:` — Velors's identifier decoder rejects
 /// both. Without that, `minecraft:minecraft:plains` slipped
 /// through: the first split left `minecraft:plains` as the
 /// "bare" path and `bedrock_id_for_java_name` stripped its
@@ -4947,7 +4947,7 @@ mod unusable_climate_tests {
 /// match on the path) refused the same double-namespaced
 /// spelling, so one malformed identifier resolved or
 /// errored depending on which biome it named.
-/// Charset audit: the path must also use only Horizon's
+/// Charset audit: the path must also use only Velors's
 /// identifier path charset (lowercase/digit/`_.-`, plus
 /// `/`) — that decoder rejects uppercase, whitespace,
 /// `#`, and any second `:` outright rather than
@@ -4958,15 +4958,15 @@ mod unusable_climate_tests {
 /// leaving them untouched for the codec to refuse, as
 /// their own contracts state.
 fn bare_minecraft_name(name: &str) -> Option<&str> {
-    // Split/validation is horizon-core `Identifier`'s alone
+    // Split/validation is velors-core `Identifier`'s alone
     // (`borrowed_parse_parts`, the borrowed `Identifier.parse`):
     // a missing/empty namespace defaults to `minecraft`, a
     // trailing/second `:` or a charset-invalid path refuses.
     // This lane keeps only its extra constraints: the namespace
     // must be `minecraft` and the path non-empty.
     let (namespace, path) =
-        horizon_core::identifier::Identifier::borrowed_parse_parts(name)?;
-    (namespace == horizon_core::identifier::Identifier::DEFAULT_NAMESPACE
+        velors_core::identifier::Identifier::borrowed_parse_parts(name)?;
+    (namespace == velors_core::identifier::Identifier::DEFAULT_NAMESPACE
         && !path.is_empty())
     .then_some(path)
 }
@@ -4979,7 +4979,7 @@ mod bare_minecraft_name_charset_tests {
     fn malformed_paths_are_not_minecraft_spellings() {
         // Valid identifier paths keep resolving in every
         // spelling, including the `/`, `.`, `-`, and digit
-        // characters Horizon's path charset allows.
+        // characters Velors's path charset allows.
         for name in [
             "plains",
             ":plains",
@@ -4989,7 +4989,7 @@ mod bare_minecraft_name_charset_tests {
         ] {
             assert!(bare_minecraft_name(name).is_some(), "{name:?}");
         }
-        // Spellings Horizon's identifier decoder rejects
+        // Spellings Velors's identifier decoder rejects
         // are not `minecraft:` aliases: uppercase,
         // whitespace, a tag `#`, punctuation, a second
         // colon, and non-ASCII all refuse, bare or
@@ -5288,7 +5288,7 @@ mod bedrock_name_table_agreement_tests {
 pub const END_EROSION_ROUTER_FIELD: &str = "erosion";
 
 /// The density function [`end_erosion_sampler`] implements:
-/// Horizon's graph decodes this name to `GraphNode::EndIslands`
+/// Velors's graph decodes this name to `GraphNode::EndIslands`
 /// and compiles it to `EndIslandSampler::new(seed)` — the same
 /// construction, so direct and graph-compiled forms are one
 /// field (pinned bitwise by test, both legacy modes).
@@ -5296,19 +5296,19 @@ pub const END_EROSION_FUNCTION: &str = "minecraft:end_outer_islands";
 
 /// The one wrapper that may sit between the router slot and
 /// [`END_EROSION_FUNCTION`] without changing any value:
-/// Horizon's graph decodes it to `GraphNode::Cache`, compiled
+/// Velors's graph decodes it to `GraphNode::Cache`, compiled
 /// to `CachingDensitySampler`, which returns its input's value
 /// (memoised per position/context, never rescaled). Nesting
 /// it, or interleaving it with holder references, stays
 /// value-preserving for the same reason. The compiler's own
 /// Y-slice optimisation is likewise value-preserving here
 /// because the field is Y-independent. Bare `cache` decodes
-/// to the same node (Horizon's decoder defaults the
+/// to the same node (Velors's decoder defaults the
 /// namespace to `minecraft`).
 pub const END_EROSION_CACHE_WRAPPER: &str = "minecraft:cache";
 
 /// Whether `name`, as written in a density document, denotes
-/// [`END_EROSION_FUNCTION`] after Horizon's identifier
+/// [`END_EROSION_FUNCTION`] after Velors's identifier
 /// normalisation: bare and empty-namespace spellings gain
 /// the `minecraft:` namespace, any other namespace is a
 /// different function however similar the path.
@@ -5332,7 +5332,7 @@ pub const VANILLA_END_EROSION_IDENTITY_PROVEN: bool = false;
 
 /// Exact value range of the end-island field: island height
 /// clamps to -100..=80 and the sampler returns
-/// `(height - 8) / 128`, i.e. -0.84375..=0.5625 (Horizon's
+/// `(height - 8) / 128`, i.e. -0.84375..=0.5625 (Velors's
 /// graph range for `EndIslands` agrees). All three biome
 /// thresholds lie strictly inside it, so every outer biome
 /// is reachable; a candidate field escaping this range is
@@ -5347,7 +5347,7 @@ pub const END_EROSION_VALUE_RANGE: (f32, f32) = (-0.84375, 0.5625);
 /// the router slot is typically a string reference to a
 /// registered holder whose definition is itself
 /// cache-wrapped. A borrowed tree cannot cycle, matching
-/// Horizon's registry, which rejects cyclic references.
+/// Velors's registry, which rejects cyclic references.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EndErosionForm<'a> {
     /// Slot is the named function itself.
@@ -5374,7 +5374,7 @@ impl EndErosionForm<'_> {
     /// Value contract: this form returns exactly
     /// [`end_erosion_sampler`]'s values at every position.
     /// True only for `end_outer_islands` (any spelling
-    /// Horizon's decoder normalises to it) reached through
+    /// Velors's decoder normalises to it) reached through
     /// cache wrappers and holder references alone — a cache
     /// or reference around anything else, and any `Other`
     /// form, fails, however plausible its name looks.
@@ -5450,11 +5450,11 @@ mod end_biome_erosion_ulp_tests {
     };
 
     // One ULP either side of each threshold: the mirror pin
-    // against Horizon probes 0.250_001 / -0.062_501 /
+    // against Velors probes 0.250_001 / -0.062_501 /
     // -0.218_751, which would still pass if a threshold had
     // drifted by a few ULPs (or a `>`/`>=` had flipped in a
     // way only the exact value exposes). Pin the exact
-    // boundary ownership Horizon declares: highlands is
+    // boundary ownership Velors declares: highlands is
     // strict (`> 0.25`), midlands inclusive
     // (`>= -0.0625`), islands strict (`< -0.21875`), so
     // each threshold value itself belongs to the arm below
@@ -5506,9 +5506,9 @@ mod end_biome_erosion_ulp_tests {
     }
 
     // Exhaustive End-variant thresholds, through the real
-    // production source (Horizon's `EndBiomeSource` via
+    // production source (Velors's `EndBiomeSource` via
     // `end_biome_quart`), not only the mirror above: the
-    // coarse Horizon probes elsewhere (0.250_001 etc.)
+    // coarse Velors probes elsewhere (0.250_001 etc.)
     // would pass a threshold drifted by a few ULPs, and
     // the centre pins sample only named boundary chunks.
     // Two exhaustive axes:
@@ -5542,7 +5542,7 @@ mod end_biome_erosion_ulp_tests {
     fn end_variant_thresholds_exhaustive_production() {
         fn production(erosion: f32) -> EndBiome {
             let sampler =
-                horizon_core::density::ConstantSampler(erosion);
+                velors_core::density::ConstantSampler(erosion);
             let mut context = SamplerContext::default();
             let mut inputs = SampleInputs {
                 erosion: Some((&sampler, &mut context)),
@@ -5681,10 +5681,10 @@ mod end_biome_erosion_ulp_tests {
     }
 }
 
-/// The one position Horizon samples erosion at for quart cell
+/// The one position Velors samples erosion at for quart cell
 /// `quart` outside the central circle: the containing chunk's
 /// centre block, at the input block Y (`quart[1] << 2`,
-/// wrapping as Horizon wraps). Mirror of Horizon's
+/// wrapping as Velors wraps). Mirror of Velors's
 /// `EndBiomeSource::noise_biome`, pinned against it by a
 /// recording-sampler test; the integrator hoists one sample
 /// per chunk at this position instead of resampling per
@@ -5693,24 +5693,24 @@ mod end_biome_erosion_ulp_tests {
 /// only known Y-independent once it is known to be this
 /// function.
 pub fn end_erosion_sample_position(quart: [i32; 3]) -> [i32; 3] {
-    // Single owner: Horizon's `end_erosion_sample_position`; the former
+    // Single owner: Velors's `end_erosion_sample_position`; the former
     // local mirror body is deleted.
-    horizon_end_erosion_sample_position(quart)
+    velors_end_erosion_sample_position(quart)
 }
 
-/// Outer-End biome for an erosion value, mirroring Horizon's
+/// Outer-End biome for an erosion value, mirroring Velors's
 /// thresholds exactly (highlands `> 0.25`, midlands
 /// `>= -0.0625`, islands `< -0.21875`, else barrens; NaN
 /// fails every comparison and lands in barrens, as in
-/// Horizon — the real field never produces NaN, see
+/// Velors — the real field never produces NaN, see
 /// [`END_EROSION_VALUE_RANGE`]). Diagnostics/classification
-/// helper only: sampling still goes through Horizon's
+/// helper only: sampling still goes through Velors's
 /// `EndBiomeSource`, and a test pins this mirror against it
 /// so the two cannot drift silently. Never returns
 /// [`EndBiome::Center`] — the centre bypass is positional,
 /// not a value threshold.
 pub fn end_biome_for_erosion(value: f32) -> EndBiome {
-    // Single owner: Horizon's `classify_end_erosion`; the former local
+    // Single owner: Velors's `classify_end_erosion`; the former local
     // threshold mirror is deleted, this only maps to Bedrock's enum.
     match classify_end_erosion(value) {
         EndErosionBiome::Highlands => EndBiome::Highlands,
@@ -5720,7 +5720,7 @@ pub fn end_biome_for_erosion(value: f32) -> EndBiome {
     }
 }
 
-/// Minimum horizontal distance from the End origin at
+/// Minimum velorstal distance from the End origin at
 /// which a chorus attempt may pass [`end_chorus_gate`]:
 /// the outer-islands ring starts ~1000 blocks out, past
 /// the ~1000-block void gap around the central island.
@@ -5758,9 +5758,9 @@ pub(crate) const END_CHORUS_MIN_COLUMN_TOP: i32 = 62;
 /// below pins that wiring.
 ///
 /// The variant must come from the real classification,
-/// whose highlands arm is strict: vendored Horizon's
+/// whose highlands arm is strict: vendored Velors's
 /// `EndBiomeSource::noise_biome`
-/// (`crates/horizon-world/src/worldgen/biome_source.rs`)
+/// (`crates/velors-world/src/worldgen/biome_source.rs`)
 /// and its mirror [`end_biome_for_erosion`] classify
 /// highlands only for erosion `> 0.25`; erosion exactly
 /// `0.25` is midlands and fails this gate. Do not
@@ -5769,7 +5769,7 @@ pub(crate) const END_CHORUS_MIN_COLUMN_TOP: i32 = 62;
 ///
 /// Fail-closed on every input: `true` only for
 /// `Some(EndBiome::Highlands)` — vanilla's chorus
-/// biome — at horizontal radius `>=`
+/// biome — at velorstal radius `>=`
 /// [`END_CHORUS_MIN_RADIUS`] (exactly 1000 passes) with
 /// `column_top >=` [`END_CHORUS_MIN_COLUMN_TOP`].
 /// `None` (variant unknown, e.g. only the collapsed
@@ -5809,7 +5809,7 @@ pub(crate) fn end_chorus_gate(
 /// Exclusive erosion threshold for chorus: the deciding
 /// erosion sample must be finite and strictly greater
 /// than this value. Exactly `0.25` is midlands in
-/// Horizon's classification (see [`end_biome_for_erosion`]),
+/// Velors's classification (see [`end_biome_for_erosion`]),
 /// never highlands.
 pub(crate) const END_CHORUS_MIN_EROSION_EXCLUSIVE: f32 = 0.25;
 
@@ -5823,7 +5823,7 @@ pub(crate) const END_CHORUS_MIN_EROSION_EXCLUSIVE: f32 = 0.25;
 /// produced the variant. That would leave the
 /// conjunction fail-open for an inconsistent diagnostic: `Highlands` paired
 /// with erosion `None`, exactly `0.25`, `NaN`, or
-/// `+inf` (which Horizon's raw `> 0.25` arm classifies
+/// `+inf` (which Velors's raw `> 0.25` arm classifies
 /// as highlands; the real field is bounded by
 /// [`END_EROSION_VALUE_RANGE`], so a non-finite sample
 /// means a broken sampler, not a highlands column)
@@ -5833,7 +5833,7 @@ pub(crate) const END_CHORUS_MIN_EROSION_EXCLUSIVE: f32 = 0.25;
 /// conjunctively: `true` only for
 /// `biome == Highlands` AND erosion `Some(e)` with
 /// `e.is_finite() && e >`
-/// [`END_CHORUS_MIN_EROSION_EXCLUSIVE`] AND horizontal
+/// [`END_CHORUS_MIN_EROSION_EXCLUSIVE`] AND velorstal
 /// radius `>=` [`END_CHORUS_MIN_RADIUS`] AND
 /// `column_top >=` [`END_CHORUS_MIN_COLUMN_TOP`]
 /// (radius/top/variant delegated to [`end_chorus_gate`],
@@ -6055,7 +6055,7 @@ mod end_chorus_gate_tests {
 
     #[test]
     fn chorus_gate_follows_strict_variant_thresholds() {
-        // In-repo authority: vendored Horizon
+        // In-repo authority: vendored Velors
         // `EndBiomeSource::noise_biome` (mirrored by
         // `end_biome_for_erosion`) is highlands iff
         // erosion > 0.25, midlands iff >= -0.0625,
@@ -6284,7 +6284,7 @@ mod end_chorus_gate_tests {
             ),
         ] {
             let sampler =
-                horizon_core::density::ConstantSampler(erosion);
+                velors_core::density::ConstantSampler(erosion);
             let mut context = SamplerContext::default();
             let mut inputs = SampleInputs {
                 erosion: Some((&sampler, &mut context)),
@@ -6887,7 +6887,7 @@ mod end_chorus_gate_tests {
     }
 }
 
-/// Horizon's end-island field (`minecraft:end_outer_islands`)
+/// Velors's end-island field (`minecraft:end_outer_islands`)
 /// for one world seed — the erosion sampler the End source
 /// needs outside the central circle. Same construction the
 /// vendored density graph uses (`EndIslandSampler::new(seed)`,
@@ -6899,25 +6899,25 @@ mod end_chorus_gate_tests {
 /// is not ([`VANILLA_END_EROSION_IDENTITY_PROVEN`]) — this
 /// unblocks the dimensions wiring as diagnostics, it does
 /// not by itself prove vanilla End biome placement.
-pub fn end_erosion_sampler(seed: i64) -> horizon_core::density::EndIslandSampler {
-    horizon_core::density::EndIslandSampler::new(seed)
+pub fn end_erosion_sampler(seed: i64) -> velors_core::density::EndIslandSampler {
+    velors_core::density::EndIslandSampler::new(seed)
 }
 
 thread_local! {
     /// One-entry per-thread cache for
     /// [`end_biome_diagnostic_for_seed`] (pass18, below).
     static END_EROSION_SAMPLER_CACHE: std::cell::RefCell<
-        Option<(i64, horizon_core::density::EndIslandSampler)>,
+        Option<(i64, velors_core::density::EndIslandSampler)>,
     > = const { std::cell::RefCell::new(None) };
 }
 
-/// Seeded End diagnostic: Horizon's `EndBiomeSource` over
+/// Seeded End diagnostic: Velors's `EndBiomeSource` over
 /// [`end_erosion_sampler`], preserving variant + exact
 /// erosion sample (see [`EndBiomeDiagnostic`]) instead of
 /// collapsing to `(variant, 9)` for the caller to discard.
 /// Centre quart cells never construct the sampler (its
 /// construction consumes 17,292 legacy random values and
-/// Horizon would not sample it there anyway). Identity
+/// Velors would not sample it there anyway). Identity
 /// status is unchanged: candidate field, vanilla slot
 /// unproven ([`VANILLA_END_EROSION_IDENTITY_PROVEN`]).
 ///
@@ -6938,7 +6938,7 @@ thread_local! {
 /// across interleaved seeds), so this changes no output
 /// bytes, variant, or identity status — only the repeated
 /// construction cost on the live diagnostic path. The
-/// cache borrow is held only across Horizon's single
+/// cache borrow is held only across Velors's single
 /// sample, which cannot re-enter this function.
 pub fn end_biome_diagnostic_for_seed(
     seed: i64,
@@ -6966,7 +6966,7 @@ pub fn end_biome_diagnostic_for_seed(
 
 /// Preset tables keyed so every identifier spelling of a
 /// `minecraft:` preset finds the same table. Pass14 audit:
-/// Horizon's runtime looks the preset name up in this map by
+/// Velors's runtime looks the preset name up in this map by
 /// exact string, and this lane passed the caller's map
 /// through untouched — so a definition naming `overworld`
 /// (or `:overworld`) missed a table keyed
@@ -6974,13 +6974,13 @@ pub fn end_biome_diagnostic_for_seed(
 /// a table keyed bare, although pass9 made those three
 /// spellings one identifier at every other entry point here
 /// (fixed/checkerboard/End names, the erosion function) and
-/// Horizon's codec/catalog normalise preset names and keys
+/// Velors's codec/catalog normalise preset names and keys
 /// to the canonical spelling. The definition side cannot be
 /// rewritten instead: a preset nested under a mapped source
 /// is unreachable from this lane (`MappedBiomeSource`'s
 /// fields are `pub(super)`), so the map is expanded to all
 /// three spellings, which also covers the nested lookup.
-/// Only valid-identifier `minecraft:` paths alias (Horizon's
+/// Only valid-identifier `minecraft:` paths alias (Velors's
 /// identifier charset: lowercase/digit/`_.-`, plus `/` in
 /// the path); a foreign namespace is a different preset and
 /// keeps exact lookup only, and a malformed key
@@ -6989,14 +6989,14 @@ pub fn end_biome_diagnostic_for_seed(
 /// definition. If the caller supplies conflicting tables
 /// under different spellings of one preset, the canonical
 /// `minecraft:` spelling wins, then bare, then
-/// empty-namespace — the same winner Horizon's
+/// empty-namespace — the same winner Velors's
 /// normalisation would have picked.
 fn preset_tables_by_spelling(
     presets: &BTreeMap<String, String>,
 ) -> BTreeMap<String, String> {
     // No local path re-validation: `bare_minecraft_name`
     // already returns `Some` only for a non-empty path in
-    // Horizon's identifier charset, so a second copy of
+    // Velors's identifier charset, so a second copy of
     // that check here could only drift from it.
     // Canonical spelling first, so it wins a spelling
     // conflict; foreign/malformed keys last, exact only.
@@ -7068,7 +7068,7 @@ mod preset_spelling_expansion_tests {
         }
         assert_eq!(all.len(), 3);
 
-        // A path carrying Horizon's full identifier
+        // A path carrying Velors's full identifier
         // charset (`_.-` plus `/`) still aliases across
         // the three spellings.
         let slashed = expanded(&[("minecraft:my-preset/v2.1_x", "t")]);
@@ -7179,7 +7179,7 @@ mod preset_spelling_expansion_tests {
         // for path validation (no local re-check), so pin
         // the malformed canonical spellings that reliance
         // must keep exact-only: an empty path and paths
-        // carrying whitespace/`+` (outside Horizon's
+        // carrying whitespace/`+` (outside Velors's
         // identifier charset) gain no aliases and never
         // satisfy a well-formed spelling.
         let exact = expanded(&[
@@ -7297,7 +7297,7 @@ mod preset_holder_inline_round_trip_tests {
 
 /// Empty-checkerboard refusal shared by every definition
 /// entry point (decode / resolve / encode), mirroring
-/// [`BedrockBiomeSource::checkerboard`]: Horizon accepts an
+/// [`BedrockBiomeSource::checkerboard`]: Velors accepts an
 /// empty biome set at decode and resolve and only errors
 /// per sample, so without this a hand-built or decoded
 /// `{"biomes":[]}` (or a holder-set object resolving to no
@@ -7335,7 +7335,7 @@ fn reject_empty_checkerboard(
 /// mirroring [`BedrockBiomeSource::checkerboard`]: the
 /// JSON codec enforces `0..=62` (default `2` when absent),
 /// but a hand-built [`BiomeSourceDefinition::Checkerboard`]
-/// bypasses the codec entirely, and Horizon's runtime
+/// bypasses the codec entirely, and Velors's runtime
 /// scale is unrestricted — resolving scale `63`/`-1`/
 /// `i32::MAX` would sample with a modulo-32-masked shift,
 /// silently aliasing another cell size. Refuse naming the
@@ -7380,7 +7380,7 @@ mod mapped_checkerboard_scale_refusal_tests {
     /// the nested base via `map_base`. A `Mapped` cannot
     /// be constructed in this lane to pin that directly:
     /// `MappedBiomeSource`'s fields are `pub(super)` in
-    /// Horizon's codec, no mapper type is installed in
+    /// Velors's codec, no mapper type is installed in
     /// this tree, and installing the process-wide mapper
     /// registry (`OnceLock`) to decode one would pollute
     /// every other test irreversibly. So, as with
@@ -7390,7 +7390,7 @@ mod mapped_checkerboard_scale_refusal_tests {
     /// (behavioural, below), plus the structural reach
     /// that applies it to the nested base (source pin).
     /// A direct `Mapped` pin needs a codec-side test
-    /// constructor in `horizon-world` -- outside this
+    /// constructor in `velors-world` -- outside this
     /// file -- not a mapper installed from here.
     #[test]
     fn mapped_checkerboard_scale_refusal_recurses_into_base() {
@@ -7555,7 +7555,7 @@ mod mapped_checkerboard_scale_refusal_tests {
         // refusal, so the mapped recursion pinned above is
         // what resolve/decode/encode each apply to a
         // nested checkerboard -- no route bypasses it to
-        // Horizon's unrestricted runtime scale. Resolve
+        // Velors's unrestricted runtime scale. Resolve
         // and decode pass `&definition`, encode passes
         // `definition`; needles concat!-split so this test
         // cannot self-match the source it searches.
@@ -7582,10 +7582,10 @@ mod mapped_checkerboard_scale_refusal_tests {
     }
 }
 
-/// Resolve a decoded Horizon definition (fixed / checkerboard /
+/// Resolve a decoded Velors definition (fixed / checkerboard /
 /// the_end / multi-noise / preset / registered / mapped) with
-/// Horizon's own runtime. `presets` maps preset name -> the
-/// external quantized table JSON Horizon expects. The
+/// Velors's own runtime. `presets` maps preset name -> the
+/// external quantized table JSON Velors expects. The
 /// `minecraft:overworld` preset resolves from the bundled
 /// table generated from the single-owner
 /// `biome_params::overworld_points` (this tree's own
@@ -7611,14 +7611,14 @@ mod mapped_checkerboard_scale_refusal_tests {
 /// Pass25 audit: this was the one definition entry point
 /// that did not canonicalise — decode and encode both run
 /// [`canonicalise_definition`], but a hand-built definition
-/// reached Horizon's runtime exactly as written. The preset
+/// reached Velors's runtime exactly as written. The preset
 /// arm was papered over by `preset_tables_by_spelling`, and
 /// biome names are re-mapped at sample/possible time, but a
 /// hand-built `Registered("chaos")` (or `":chaos"`) looked
-/// up that bare string in Horizon's registered-source table
+/// up that bare string in Velors's registered-source table
 /// and errored `unknown biome source chaos`, although the
 /// same document decoded (`{"type":"chaos"}`) normalises to
-/// `minecraft:chaos` in Horizon's codec and resolves. The
+/// `minecraft:chaos` in Velors's codec and resolves. The
 /// definition is now canonicalised (clone) before the
 /// empty-checkerboard refusal and resolve, so hand-built and
 /// decoded twins resolve identically; foreign namespaces
@@ -7643,7 +7643,7 @@ pub fn resolve_definition(
     definition
         .resolve(&tables, seed)
         .map_err(|error| match error {
-            // Horizon's MissingPreset is nameless; the
+            // Velors's MissingPreset is nameless; the
             // definition (canonicalised above, recursing
             // through a mapper's base) knows which preset's
             // table is missing, so name it instead of
@@ -7677,19 +7677,19 @@ fn preset_name(definition: &BiomeSourceDefinition) -> Option<String> {
     }
 }
 
-/// Horizon's biome-source codec catalog bound to exactly the
+/// Velors's biome-source codec catalog bound to exactly the
 /// names this lane can map to a Bedrock id (pass20 audit:
 /// the definition-driven path had resolve/sample/possible
 /// entry points but no way in from JSON — [`resolve_definition`]
 /// takes a `BiomeSourceDefinition` no production code could
 /// construct from a document without first assembling
-/// Horizon's `BiomeSourceCatalog` itself, which needs the
+/// Velors's `BiomeSourceCatalog` itself, which needs the
 /// biome/tag/preset registry sets only this lane knows:
 /// the overworld name table, the five nether names, the
 /// two Bedrock spellings (`hell`, `soulsand_valley`) and
 /// their canonical Java names (`nether_wastes`,
 /// `soul_sand_valley`), and all five Java End names,
-/// without which Horizon's
+/// without which Velors's
 /// codec refuses `minecraft:the_end` outright as
 /// "missing End biome"). Presets `minecraft:overworld` /
 /// `minecraft:nether` are registered as known holders so a
@@ -7876,7 +7876,7 @@ mod catalog_canonical_nether_pin_tests {
     /// through the catalog and the alias form through
     /// lane `encode_definition` (which canonicalises
     /// first), so raw catalog encode of an alias
-    /// definition itself was unpinned. Horizon's
+    /// definition itself was unpinned. Velors's
     /// `encode` writes the name as carried and
     /// re-decodes its own output for validation, so
     /// each spelling must encode to the exact fixed
@@ -8159,7 +8159,7 @@ mod catalog_canonical_nether_pin_tests {
     /// encodes through the catalog itself and the
     /// encoded document re-decodes (raw catalog and
     /// lane decode alike) to exactly that canonical
-    /// definition. Horizon's `encode` re-decodes its
+    /// definition. Velors's `encode` re-decodes its
     /// own output for validation, so a canonical name
     /// missing from the catalog (the pre-pass23
     /// `nether_wastes` / `soul_sand_valley` gap) refuses
@@ -9087,7 +9087,7 @@ mod catalog_canonical_nether_pin_tests {
     fn mushroom_shore_sampling_tag_and_mapped_base_routes_15() {
         use std::sync::Arc;
 
-        use horizon_world::worldgen::climate::{
+        use velors_world::worldgen::climate::{
             Parameter, ParameterPoint,
         };
 
@@ -9161,12 +9161,12 @@ mod catalog_canonical_nether_pin_tests {
         // prepare no volume; multi-noise prepares one).
         let climate = ClimateSampler::new(
             [(); 6].map(|_| {
-                Arc::new(horizon_core::density::ConstantSampler(
+                Arc::new(velors_core::density::ConstantSampler(
                     0.0,
                 )) as Arc<dyn DensitySampler>
             }),
         );
-        let erosion = horizon_core::density::ConstantSampler(0.0);
+        let erosion = velors_core::density::ConstantSampler(0.0);
         let point = ParameterPoint {
             coordinates: [Parameter::new(-10_000, 10_000); 6],
             offset: 0,
@@ -9331,7 +9331,7 @@ fn canonical_biome_name(name: &str) -> String {
 /// Canonical spelling of a non-biome identifier a
 /// definition carries (preset name, registered source id,
 /// checkerboard tag name): bare / `:name` become
-/// `minecraft:name`, matching Horizon's codec
+/// `minecraft:name`, matching Velors's codec
 /// `identifier` normalisation on decode and this lane's
 /// preset-table spelling expansion on resolve, so a
 /// hand-built definition encodes the same document its
@@ -9356,7 +9356,7 @@ fn canonical_identifier_name(name: &str) -> String {
 /// resolve both treat it as `minecraft:overworld` — the
 /// encode path leaked the alias the sample path
 /// canonicalises). A mapped source recurses into its
-/// nested base through Horizon's structural
+/// nested base through Velors's structural
 /// `MappedBiomeSource::map_base` (its fields stay
 /// private; id/config/known-biomes pass through
 /// untouched), so Bedrock aliases nested under a mapper
@@ -9365,7 +9365,7 @@ fn canonical_identifier_name(name: &str) -> String {
 /// alike — no JSON string rewriting, and no reliance on
 /// an encode/decode round-trip, which could never flush
 /// them while this arm left the base untouched. Arms
-/// are exhaustive on purpose: a new Horizon variant
+/// are exhaustive on purpose: a new Velors variant
 /// must choose its canonicalisation here instead of
 /// silently leaking.
 fn canonicalise_definition(
@@ -9381,7 +9381,7 @@ fn canonicalise_definition(
                     names.iter().map(|n| canonical_biome_name(n)).collect(),
                 ),
                 BiomeSet::Tag { name, members } => BiomeSet::Tag {
-                    // Horizon's codec stores the tag name
+                    // Velors's codec stores the tag name
                     // without its `#` marker (encode writes
                     // `#{name}`), so a hand-built `#is_overworld`
                     // / `#minecraft:is_overworld` is the same tag
@@ -9430,12 +9430,12 @@ fn canonicalise_definition(
     }
 }
 
-/// JSON validation Horizon's codec does not do, run on the
+/// JSON validation Velors's codec does not do, run on the
 /// decoded document in [`decode_definition`] so its three
 /// silent substitutions become loud
 /// [`BiomeSourceLaneError::Decode`] errors at this lane's
 /// boundary instead:
-/// - `null` treated as absent: Horizon's `optional` filters
+/// - `null` treated as absent: Velors's `optional` filters
 ///   `null` out, so `"scale":null` silently defaulted to 2
 ///   and `"biomes":null` beside a preset silently selected
 ///   the preset. No field of a biome-source document is
@@ -9452,7 +9452,7 @@ fn canonicalise_definition(
 ///   depth was exempt, so a fixed document carrying
 ///   `"config":{"x":null}` decoded silently.
 /// - Invalid inline multi-noise falling back to preset:
-///   Horizon's codec tries the inline `biomes` list and, on
+///   Velors's codec tries the inline `biomes` list and, on
 ///   ANY failure (empty list, unknown biome, malformed
 ///   parameters), silently uses `preset` instead — a typo'd
 ///   inline list beside a valid preset decoded as the
@@ -9460,13 +9460,13 @@ fn canonicalise_definition(
 ///   wrote first. A present `biomes` is therefore decoded
 ///   on its own (same catalog, preset stripped) and its
 ///   failure propagates; only a valid inline list may win
-///   over a preset, which is Horizon's documented
+///   over a preset, which is Velors's documented
 ///   preference and stays.
 /// - A mapper's nested `base` is validated the same way,
 ///   so neither substitution hides one level down — but
 ///   only a real mapper root's `base` (`mapper_root`): a
 ///   stray `base` key on a fixed/checkerboard/multi-noise
-///   document is an unknown field Horizon's codec ignores
+///   document is an unknown field Velors's codec ignores
 ///   (like a null-free stray `config`), so an invalid
 ///   inline list inside it must not refuse a document
 ///   that decodes fine; previously any `base` key was
@@ -9514,7 +9514,7 @@ fn validate_definition_json(
         recurse_base: bool,
     ) -> Result<(), BiomeSourceLaneError> {
         let Some(object) = value.as_object() else {
-            // Not an object: Horizon's codec refuses it;
+            // Not an object: Velors's codec refuses it;
             // nothing here can silently substitute.
             return Ok(());
         };
@@ -9555,14 +9555,14 @@ fn validate_definition_json(
     validate_source(catalog, &value, mapper_root)
 }
 
-/// Name the document shapes Horizon's codec refuses
+/// Name the document shapes Velors's codec refuses
 /// with a generic error, once it has refused them:
 /// a checkerboard `#tag` set (this lane registers no tags,
 /// so it always fails), and an inline biome holder object
 /// where an id string belongs. Classification runs only on
 /// a decode failure and only re-labels it — a document the
 /// codec accepts is untouched, and a failure with neither
-/// shape keeps Horizon's original [`DecodeError`] — so
+/// shape keeps Velors's original [`DecodeError`] — so
 /// error precedence and every success path are exactly the
 /// codec's. The scan mirrors the codec's own reach: the
 /// root source, plus a nested `base` only when the root is
@@ -9685,7 +9685,7 @@ fn classify_decode_failure(
             Some("checkerboard") => object.get("biomes").and_then(holder_set),
             Some("multi_noise") => {
                 // Sequential, like the holder-set scan and
-                // Horizon's `inline`: entries decode in
+                // Velors's `inline`: entries decode in
                 // order, `parameters` before `biome`, so an
                 // earlier entry the codec refuses for any
                 // other reason (unknown/non-string biome,
@@ -9693,13 +9693,13 @@ fn classify_decode_failure(
                 // blocks re-labelling a later entry's
                 // inline holder — and malformed parameters
                 // in the holder's own entry fail first.
-                // Parameters are checked with Horizon's own
+                // Parameters are checked with Velors's own
                 // decoder, not a local copy of its grammar.
                 let entries = object.get("biomes")?.as_array()?;
                 for entry in entries {
                     let entry = entry.as_object()?;
                     let parameters = entry.get("parameters")?;
-                    horizon_world::worldgen::climate::decode_parameter_point(
+                    velors_world::worldgen::climate::decode_parameter_point(
                         &parameters.to_string(),
                     )
                     .ok()?;
@@ -9756,7 +9756,7 @@ mod classify_mapper_namespace_tests {
         // same mapper-shaped document lost its typed refusal
         // when the mapper id spelled the default namespace
         // (bare / `:mapper` / `minecraft:mapper` all
-        // normalise to one id in Horizon's codec, which
+        // normalise to one id in Velors's codec, which
         // dispatches mapper types after the vanilla kinds
         // regardless of namespace).
         for kind in ["mapper", ":mapper", "minecraft:mapper", "modid:mapper"] {
@@ -9862,7 +9862,7 @@ mod classify_holder_set_precedence_tests {
 
     #[test]
     fn multi_noise_holder_yields_to_earlier_entry_failure() {
-        // Horizon's inline decoder walks entries in order,
+        // Velors's inline decoder walks entries in order,
         // parameters before biome: an earlier entry it
         // refuses for a non-holder reason is the failure,
         // so a later entry's inline holder must not
@@ -9921,7 +9921,7 @@ mod classify_holder_set_precedence_tests {
 /// Decode a vanilla-shaped biome-source JSON document
 /// (`{"type":"minecraft:fixed","biome":"minecraft:desert"}`,
 /// checkerboard, `the_end`, multi-noise inline/preset)
-/// with Horizon's own codec over [`bedrock_biome_catalog`],
+/// with Velors's own codec over [`bedrock_biome_catalog`],
 /// canonicalising Bedrock alias spellings (pass23; see
 /// [`canonical_biome_name`]).
 /// Unknown/foreign biomes, unknown sources and
@@ -9968,7 +9968,7 @@ pub fn decode_definition(
 }
 
 /// Encode a definition to its canonical JSON document:
-/// canonicalise, then encode with Horizon's codec.
+/// canonicalise, then encode with Velors's codec.
 /// [`canonicalise_definition`] recurses into a mapped
 /// source's nested base, so no Bedrock alias spelling
 /// (`minecraft:hell`, `minecraft:soulsand_valley`)
@@ -9976,7 +9976,7 @@ pub fn decode_definition(
 /// and preset / registered / tag spellings are likewise
 /// canonical before encoding — the first (only) encode
 /// is the canonical document, with no decode/re-encode
-/// round-trip and no JSON string rewriting. Horizon's
+/// round-trip and no JSON string rewriting. Velors's
 /// `encode` re-decodes its own output for validation,
 /// so an unknown biome/source still refuses here; a
 /// checkerboard Tag set refuses before encode with
@@ -10015,7 +10015,7 @@ pub fn decode_definition(
 pub(crate) fn encode_definition(
     definition: &BiomeSourceDefinition,
 ) -> Result<String, BiomeSourceLaneError> {
-    // Horizon's encode re-decodes its output, but its codec
+    // Velors's encode re-decodes its output, but its codec
     // accepts an empty checkerboard, so that refusal is
     // this lane's (see `reject_empty_checkerboard`). An
     // out-of-range scale refuses first, naming it (see
@@ -10045,7 +10045,7 @@ pub(crate) fn encode_definition(
         }
     }
     // A bare/empty-namespace alias canonicalises to a
-    // built-in type id, which Horizon's codec encodes as
+    // built-in type id, which Velors's codec encodes as
     // that built-in's document: `the_end` re-decodes as
     // `End` (encode would succeed and change the arm),
     // the rest fail re-decode on their missing fields.
@@ -10070,7 +10070,7 @@ pub(crate) fn encode_definition(
         }
     }
     // The encode-side twin of decode's #tag refusal:
-    // Horizon's codec encodes a Tag set as only
+    // Velors's codec encodes a Tag set as only
     // `"#name"` -- its members are dropped from the
     // document entirely -- and this lane's catalog
     // registers no tags, so refuse a hand-built tag
@@ -10180,7 +10180,7 @@ mod encode_registered_alias_consistency_tests {
     use super::*;
 
     /// Encode-truth pin: `encode_definition` emits the
-    /// Horizon JSON document, never the
+    /// Velors JSON document, never the
     /// server.properties grammar. Its production caller
     /// is `definition_from_config_json` (config JSON
     /// form of `flat-biome` / `checkerboard-biomes`),
@@ -10467,7 +10467,7 @@ mod encode_registered_alias_consistency_tests {
         // `UnregisteredBiomeTag`, no member leaked,
         // never the codec's unknown-biome `Decode` a
         // Direct board gives -- while resolve carries
-        // the written members (Horizon's checkerboard
+        // the written members (Velors's checkerboard
         // constructor checks only emptiness) and the
         // possible-biomes report is where the unknown
         // member refuses, by name, never dropped.
@@ -11889,7 +11889,7 @@ pub fn resolve_definition_json(
     resolve_definition(&decode_definition(json)?, presets, seed)
 }
 
-/// Bundled `minecraft:overworld` preset table in Horizon's
+/// Bundled `minecraft:overworld` preset table in Velors's
 /// quantized import format, generated from the single-owner
 /// `biome_params::overworld_points` -- the same points the
 /// production multi-noise searcher answers from, so the
@@ -11950,9 +11950,9 @@ fn definition_arm_name(
 }
 
 /// Multi-noise definition entries -> climate arm over
-/// the single-owner searcher. Entries are Horizon's
+/// the single-owner searcher. Entries are Velors's
 /// quantized parameter points; construction is cached
-/// per exact entry list (`from_horizon_points_cached`)
+/// per exact entry list (`from_velors_points_cached`)
 /// so per-chunk config rebuilds do not leak a source
 /// per chunk. An entry naming a biome outside the
 /// overworld searcher table, or outside the datapack
@@ -11960,7 +11960,7 @@ fn definition_arm_name(
 /// refuses typed instead of panicking or dropping the
 /// entry.
 fn climate_source_from_entries(
-    entries: &[(horizon_world::worldgen::climate::ParameterPoint, String)],
+    entries: &[(velors_world::worldgen::climate::ParameterPoint, String)],
 ) -> Result<BedrockBiomeSource, BiomeSourceLaneError> {
     if entries.is_empty() {
         return Err(BiomeSourceLaneError::UnsupportedDefinitionArm(
@@ -12009,14 +12009,14 @@ fn climate_source_from_entries(
     }
     Ok(BedrockBiomeSource {
         inner: BedrockBiomeSourceInner::Climate {
-            searcher: BiomeSearcher::from_horizon_points_cached(&points),
+            searcher: BiomeSearcher::from_velors_points_cached(&points),
             possible_ids,
             possible_names,
         },
     })
 }
 
-/// Production config entry for a Horizon JSON biome-source
+/// Production config entry for a Velors JSON biome-source
 /// definition: decode + resolve (bundled overworld preset
 /// included) + encode-canonicalise, convert every arm to
 /// [`BedrockBiomeSource`] (the type chunk generation
@@ -12029,7 +12029,7 @@ fn climate_source_from_entries(
 /// cannot disagree. Multi-noise / preset arms convert to
 /// the climate arm (single-owner searcher, production
 /// climate lanes at sample time); registered / mapped
-/// arms carry Horizon's resolved source. A multi-noise
+/// arms carry Velors's resolved source. A multi-noise
 /// entry naming a biome outside the overworld searcher
 /// table (nether/End/hill ids) refuses with
 /// [`BiomeSourceLaneError::UnsupportedDefinitionArm`]
@@ -12114,11 +12114,11 @@ pub fn definition_from_config_json(
     let climate = ClimateSampler::new(
         [(); 6].map(|_| {
             std::sync::Arc::new(
-                horizon_core::density::ConstantSampler(0.0),
+                velors_core::density::ConstantSampler(0.0),
             ) as std::sync::Arc<dyn DensitySampler>
         }),
     );
-    let erosion = horizon_core::density::ConstantSampler(0.0);
+    let erosion = velors_core::density::ConstantSampler(0.0);
     let mut context = SamplerContext::default();
     // Centre-quart cross-check inputs: constant zero
     // climate lanes both sides (fixed/checkerboard/End
@@ -12135,7 +12135,7 @@ pub fn definition_from_config_json(
             );
             sampler.sample(&mut context, [0, 0, 0])?
         }
-        // Resolved arm: the routed source IS Horizon's
+        // Resolved arm: the routed source IS Velors's
         // resolved source, sampled through the same
         // lanes below; possible-list equality is the
         // cross-check that remains meaningful.
@@ -12474,7 +12474,7 @@ mod json_decode_error_tests {
         );
 
         // Negative controls: failures with none of the three
-        // shapes keep Horizon's generic Decode, and a stray
+        // shapes keep Velors's generic Decode, and a stray
         // `base` carrying a #tag does not re-label a fixed
         // document's real (unknown-biome) failure.
         for json in [
@@ -12493,9 +12493,9 @@ mod json_decode_error_tests {
     }
 }
 
-/// Java name a resolved Horizon source answered with -> Bedrock
+/// Java name a resolved Velors source answered with -> Bedrock
 /// id: End names collapse to 9 via [`EndBiome`] in every
-/// identifier spelling Horizon normalises (bare and
+/// identifier spelling Velors normalises (bare and
 /// empty-namespace included, foreign namespaces excluded); any
 /// other name goes through [`bedrock_id_for_name`] (overworld
 /// table, nether/`the_end`, Bedrock aliases), and a name with
@@ -12507,27 +12507,27 @@ fn bedrock_id_for_resolved_name(name: &str) -> Result<i32, BiomeSourceLaneError>
     bedrock_id_for_name(name)
 }
 
-/// Every Bedrock id a resolved Horizon source can return, as
+/// Every Bedrock id a resolved Velors source can return, as
 /// a set. Pass16 audit: the direct source has
 /// [`BedrockBiomeSource::possible_bedrock_ids`] (set
 /// semantics since pass8) but the definition-driven path had
 /// no equivalent — a caller checking a resolved source
-/// before wiring it could only reach Horizon's
+/// before wiring it could only reach Velors's
 /// `possible_biomes()`, a `BTreeSet` of Java names as
 /// written, so one biome under its three identifier
 /// spellings (or a Bedrock alias plus its Java name) counted
 /// two or three times, and the End's five Java names mapped
 /// naively to five copies of id 9. (Pass25 canonicalisation
 /// in [`resolve_definition`] now collapses the spellings
-/// before Horizon sees them; the dedup here still covers
+/// before Velors sees them; the dedup here still covers
 /// the End collapse and a source resolved by bypassing this
 /// lane.) This maps each possible
 /// name through the same [`bedrock_id_for_resolved_name`]
 /// sampling uses (End collapse, nether ids, aliases,
 /// spellings) and dedups, so the report cannot disagree
 /// with what sampling can return. Order is sorted by
-/// canonical Java name — Horizon's `BTreeSet` order for
-/// the canonical names Horizon itself produces
+/// canonical Java name — Velors's `BTreeSet` order for
+/// the canonical names Velors itself produces
 /// (`minecraft:desert` before `minecraft:plains`) —
 /// computed after canonicalisation, not first occurrence
 /// in the written-spelling set: whether pass25
@@ -12536,7 +12536,7 @@ fn bedrock_id_for_resolved_name(name: &str) -> Result<i32, BiomeSourceLaneError>
 /// spellings/aliases intact must not reorder the report
 /// (that spelling-dependent order is what broke this
 /// report twice when canonicalisation moved). The
-/// definition's own order is already lost in Horizon's
+/// definition's own order is already lost in Velors's
 /// set, and this does not invent one. A possible name with no
 /// Bedrock id (foreign namespace, unknown biome) is an
 /// error naming it, never silently dropped: sampling
@@ -12544,7 +12544,7 @@ fn bedrock_id_for_resolved_name(name: &str) -> Result<i32, BiomeSourceLaneError>
 /// omitting it would claim the
 /// source safe to wire. An empty checkerboard cannot be
 /// resolved at all: this lane refuses it
-/// ([`reject_empty_checkerboard`]) and Horizon's
+/// ([`reject_empty_checkerboard`]) and Velors's
 /// `CheckerboardBiomeSource::new` now refuses it at
 /// construction too, so no resolved source reports an
 /// empty list here.
@@ -12573,9 +12573,9 @@ pub fn possible_bedrock_ids_resolved(
 /// `:plains` / `hell` written into a source resolved by
 /// bypassing this lane report in the same position as
 /// their canonical twins from [`resolve_definition`],
-/// matching Horizon's sorted-set order over canonical
+/// matching Velors's sorted-set order over canonical
 /// names. Unknown/foreign names error naming the written
-/// spelling, in Horizon's sorted written order, before
+/// spelling, in Velors's sorted written order, before
 /// any sorting — never dropped.
 fn resolved_possible_pairs(
     source: &ResolvedBiomeSource,
@@ -12633,7 +12633,7 @@ mod resolved_possible_order_tests {
 
     // The pass16 test pins only membership/length of the
     // resolved possible lists; their documented order —
-    // sorted by canonical name (Horizon's sorted-set
+    // sorted by canonical name (Velors's sorted-set
     // order), definition order already lost — was
     // unpinned, so a
     // sort-by-id / keep-definition-order regression would
@@ -12642,7 +12642,7 @@ mod resolved_possible_order_tests {
     fn resolved_possible_lists_keep_sorted_written_first_occurrence_order() {
         let presets = BTreeMap::new();
         // Pass25: resolve_definition canonicalises before
-        // Horizon sees the definition, so the written
+        // Velors sees the definition, so the written
         // spellings below collapse to the canonical set
         // {"minecraft:desert", "minecraft:nether_wastes",
         // "minecraft:plains", "minecraft:soul_sand_valley"},
@@ -12652,7 +12652,7 @@ mod resolved_possible_order_tests {
         // (This test originally expected the pre-pass25
         // written-spelling sort, plains/hell/desert/
         // soulsand; that spelling set no longer reaches
-        // Horizon through this lane.)
+        // Velors through this lane.)
         let written = [
             "minecraft:plains",
             "plains",
@@ -12715,7 +12715,7 @@ mod resolved_possible_order_tests {
         }
 
         // Spelling-invariance: the same checkerboard
-        // resolved by bypassing this lane (Horizon
+        // resolved by bypassing this lane (Velors
         // directly, spellings/aliases intact in its
         // possible set — seven written names, not the
         // canonical four) must report in exactly the same
@@ -12778,7 +12778,7 @@ mod resolved_possible_order_tests {
     fn resolved_possible_order_survives_tie_sampler_reset() {
         use std::sync::Arc;
 
-        use horizon_world::worldgen::climate::{Parameter, ParameterPoint};
+        use velors_world::worldgen::climate::{Parameter, ParameterPoint};
 
         #[derive(Debug)]
         struct TemperatureByX;
@@ -12797,18 +12797,18 @@ mod resolved_possible_order_tests {
         }
         let climate = ClimateSampler::new([
             Arc::new(TemperatureByX) as Arc<dyn DensitySampler>,
-            Arc::new(horizon_core::density::ConstantSampler(0.0))
+            Arc::new(velors_core::density::ConstantSampler(0.0))
                 as Arc<dyn DensitySampler>,
-            Arc::new(horizon_core::density::ConstantSampler(0.0))
+            Arc::new(velors_core::density::ConstantSampler(0.0))
                 as Arc<dyn DensitySampler>,
-            Arc::new(horizon_core::density::ConstantSampler(0.0))
+            Arc::new(velors_core::density::ConstantSampler(0.0))
                 as Arc<dyn DensitySampler>,
-            Arc::new(horizon_core::density::ConstantSampler(0.0))
+            Arc::new(velors_core::density::ConstantSampler(0.0))
                 as Arc<dyn DensitySampler>,
-            Arc::new(horizon_core::density::ConstantSampler(0.0))
+            Arc::new(velors_core::density::ConstantSampler(0.0))
                 as Arc<dyn DensitySampler>,
         ]);
-        let erosion = horizon_core::density::ConstantSampler(0.3);
+        let erosion = velors_core::density::ConstantSampler(0.3);
         let point = |temperature: Parameter| ParameterPoint {
             coordinates: [
                 temperature,
@@ -12924,7 +12924,7 @@ mod resolved_possible_order_tests {
 }
 
 /// A climate volume stamped with the exact climate sampler
-/// and resolved source that prepared it. Horizon's
+/// and resolved source that prepared it. Velors's
 /// `ClimateVolume` is opaque values with no provenance, so
 /// a volume prepared from one sampler's fields was silently
 /// accepted by another sampler (different climate and/or
@@ -12934,7 +12934,7 @@ mod resolved_possible_order_tests {
 /// keeps both alive while the volume exists, so an identity
 /// cannot be recycled by a dropped sampler. Fields are
 /// private: only `prepare_volume` can mint one, so a raw
-/// Horizon volume cannot enter this lane unstamped. Sharing
+/// Velors volume cannot enter this lane unstamped. Sharing
 /// is still allowed where it is sound — another sampler
 /// instance over the same source and climate references
 /// (e.g. a second worker) may sample it; a cloned climate
@@ -12946,10 +12946,10 @@ pub struct PreparedClimateVolume<'a> {
     source: &'a ResolvedBiomeSource,
 }
 
-/// Per-worker sampler over a resolved Horizon source, mapping
-/// each answer to a Bedrock id. This keeps one Horizon
-/// resolver per worker, as Horizon requires: a fresh resolver
-/// per call would reset Horizon's previous-leaf tie state at
+/// Per-worker sampler over a resolved Velors source, mapping
+/// each answer to a Bedrock id. This keeps one Velors
+/// resolver per worker, as Velors requires: a fresh resolver
+/// per call would reset Velors's previous-leaf tie state at
 /// every quart cell (exact ties always answered as a fresh
 /// search, never as the walk's previous winner), and reaching
 /// for `ResolvedBiomeSource::resolver` directly would leave
@@ -12984,7 +12984,7 @@ impl<'a> ResolvedBiomeSampler<'a> {
 
     /// Bedrock biome id at quart cell `quart`. Tie state is
     /// the retained resolver's: an exact multi-noise tie
-    /// answers the previous winner, as Horizon's searcher
+    /// answers the previous winner, as Velors's searcher
     /// does, until [`Self::reset_previous`]. Errors carry the
     /// same lane variants as the direct sources (pass12: an
     /// empty checkerboard is `Checkerboard(..)`, a failing
@@ -12998,9 +12998,9 @@ impl<'a> ResolvedBiomeSampler<'a> {
         bedrock_id_for_resolved_name(name)
     }
 
-    /// Prepare Horizon's climate volume over a quart extent
+    /// Prepare Velors's climate volume over a quart extent
     /// for [`Self::sample_prepared`] — the bulk path a chunk
-    /// walk needs. Pass19 audit: Horizon's resolver exposes
+    /// walk needs. Pass19 audit: Velors's resolver exposes
     /// `prepare_volume`/`sample_prepared` (multi-noise and
     /// region sources pre-sample the six climate fields once
     /// per extent; fixed/checkerboard/End/registered return
@@ -13011,10 +13011,10 @@ impl<'a> ResolvedBiomeSampler<'a> {
     /// path or reach for `ResolvedBiomeSource::resolver`
     /// directly and lose this lane's Bedrock mapping (End
     /// collapse, nether ids, aliases, spellings). This
-    /// delegates to Horizon's own preparation unchanged:
-    /// `Some(volume)` exactly for the arms Horizon prepares,
+    /// delegates to Velors's own preparation unchanged:
+    /// `Some(volume)` exactly for the arms Velors prepares,
     /// `None` for the stateless arms, and preparation
-    /// failures keep Horizon's error (a failing climate
+    /// failures keep Velors's error (a failing climate
     /// field is `Resolved(Biome(Sample(..)))`, the same
     /// variant the scalar multi-noise sample returns for it).
     /// The volume is stamped with this sampler's climate and
@@ -13046,7 +13046,7 @@ impl<'a> ResolvedBiomeSampler<'a> {
     /// exactly for the multi-noise/region arms (a mapper
     /// over one included), `None` exactly for the stateless
     /// arms. The pairing is checked here, not delegated:
-    /// Horizon's runtime ignores a volume handed to a
+    /// Velors's runtime ignores a volume handed to a
     /// stateless arm (extent checks included, so a volume
     /// prepared for another source/extent would vanish
     /// silently) and scalar-resamples climate for a
@@ -13067,7 +13067,7 @@ impl<'a> ResolvedBiomeSampler<'a> {
     /// prepared queries in walk order, and
     /// [`Self::reset_previous`] clears both. A
     /// multi-noise/region query outside the prepared extent
-    /// is Horizon's `OutsideVolume` error, never an aliased
+    /// is Velors's `OutsideVolume` error, never an aliased
     /// neighbour cell or a scalar resample; answers map
     /// through the same Bedrock boundary as [`Self::sample`]
     /// (End collapse, unknown names error, pass12 variants).
@@ -13109,12 +13109,12 @@ impl<'a> ResolvedBiomeSampler<'a> {
     /// dropped inside [`Self::sample`], so the first caller
     /// wiring a resolved `the_end` definition got strictly
     /// less evidence than the direct path for the same
-    /// Horizon sample. This runs Horizon's resolver over a
+    /// Velors sample. This runs Velors's resolver over a
     /// capturing wrapper around the erosion sampler given
     /// to [`Self::new`] (a local resolver, so the retained
     /// resolver's tie state is untouched; End holds none
     /// anyway) and reports the captured sample. Centre
-    /// quart cells sample erosion zero times, as Horizon
+    /// quart cells sample erosion zero times, as Velors
     /// bypasses it there, so even a failing erosion sampler
     /// cannot break a centre answer; outside the centre a
     /// failing sampler is `Sample(..)` (pass12), never a
@@ -13161,7 +13161,7 @@ impl<'a> ResolvedBiomeSampler<'a> {
     }
 
     /// Clear the previous-leaf tie state between walks.
-    /// Horizon exposes no reset on its resolver/searcher, so
+    /// Velors exposes no reset on its resolver/searcher, so
     /// this rebuilds the resolver from the same source and
     /// samplers — a fresh resolver's previous result is
     /// `None`, exactly the state [`Self::new`] starts in (the
@@ -13189,7 +13189,7 @@ mod tests {
     #[test]
     fn decode_ignores_stray_base_on_non_mapper() {
         // A stray `base` on a non-mapper document is an
-        // unknown field Horizon's codec ignores, so an
+        // unknown field Velors's codec ignores, so an
         // invalid inline multi-noise list inside it must
         // not refuse a document that decodes fine (the
         // null-free stray-`config` rule). Only a real
@@ -13251,7 +13251,7 @@ mod tests {
     // production surface does not.
     fn constant_climate(values: [f32; 6]) -> ClimateSampler {
         ClimateSampler::new(values.map(|v| {
-            std::sync::Arc::new(horizon_core::density::ConstantSampler(v))
+            std::sync::Arc::new(velors_core::density::ConstantSampler(v))
                 as std::sync::Arc<dyn DensitySampler>
         }))
     }
@@ -13286,7 +13286,7 @@ mod tests {
 
     fn end_at(erosion: f32, quart: [i32; 3]) -> EndBiome {
         let mut source = BedrockBiomeSource::end();
-        let sampler = horizon_core::density::ConstantSampler(erosion);
+        let sampler = velors_core::density::ConstantSampler(erosion);
         let mut context = SamplerContext::default();
         let mut inputs = SampleInputs {
             erosion: Some((&sampler, &mut context)),
@@ -13323,7 +13323,7 @@ mod tests {
         }
         // No over-refusal: a null-free extra `config` is
         // still just an ignored unknown field on every
-        // vanilla kind, as in Horizon's codec — it neither
+        // vanilla kind, as in Velors's codec — it neither
         // refuses the document nor alters the definition
         // (equality with the plain twin). Both stray
         // fields together likewise do not make the
@@ -13358,7 +13358,7 @@ mod tests {
     }
 
     #[test]
-    fn fixed_and_checkerboard_are_horizon_answers() {
+    fn fixed_and_checkerboard_are_velors_answers() {
         let mut fixed = fixed_java_name("minecraft:plains").unwrap();
         assert_eq!(
             fixed.sample_quart([9, 9, 9], &mut SampleInputs::none()).unwrap(),
@@ -13383,7 +13383,7 @@ mod tests {
             BIOME_DESERT
         );
         // Empty checkerboard: refused at construction, not
-        // deferred to every sample as Horizon defers it.
+        // deferred to every sample as Velors defers it.
         assert!(matches!(
             BedrockBiomeSource::checkerboard(vec![], 2),
             Err(BiomeSourceLaneError::Checkerboard(
@@ -13427,7 +13427,7 @@ mod tests {
         // generation caller needs), at a scale the row test
         // above does not cover: scale 1 shifts by 3, so one
         // cell spans 8 quart cells. Expected answers come
-        // from Horizon's formula written out independently:
+        // from Velors's formula written out independently:
         // cell = (qx >> 3) + (qz >> 3), index rem_euclid len.
         let ids = vec![BIOME_PLAINS, BIOME_DESERT, BIOME_HELL];
         let mut board = BedrockBiomeSource::checkerboard(ids.clone(), 1).unwrap();
@@ -13557,13 +13557,13 @@ mod tests {
 
     #[test]
     fn checkerboard_large_scales_keep_java_masked_shift() {
-        // Horizon/Java shift distances mask modulo 32, so
+        // Velors/Java shift distances mask modulo 32, so
         // in-codec scales 30 and 62 both shift by 0 (cell =
         // qx + qz, wrapping) and scale 31 shifts by 1 — not
         // by a clamped 31, which would answer one biome
         // almost everywhere. The wrapper-agreement test
         // above cannot catch that: both entries share the
-        // same Horizon sampler, so both would drift together.
+        // same Velors sampler, so both would drift together.
         let ids = vec![BIOME_PLAINS, BIOME_DESERT];
         for scale in [30, 62] {
             let mut board =
@@ -14082,7 +14082,7 @@ mod tests {
         // neither be validated nor mask the erosion answer
         // — and when erosion is absent the error names
         // erosion, never the irrelevant climate.
-        let sampler = horizon_core::density::ConstantSampler(0.0);
+        let sampler = velors_core::density::ConstantSampler(0.0);
         let mut context = SamplerContext::default();
         let mut inputs = SampleInputs {
             erosion: Some((&sampler, &mut context)),
@@ -14312,7 +14312,7 @@ mod tests {
             Vec::<i32>::new()
         );
 
-        // Definition-driven fixed source: Horizon's
+        // Definition-driven fixed source: Velors's
         // `minecraft:plains` resolves to the same literal
         // on the possible-ids report.
         let resolved = resolve_definition(
@@ -14895,7 +14895,7 @@ mod tests {
             ), "wrapper ids {ids:?}");
         }
         // Empty list: construction itself refuses
-        // EmptyBiomes (Horizon would defer it to every
+        // EmptyBiomes (Velors would defer it to every
         // sample), at any in-range scale and through the
         // wrapper —
         // never a default biome, and no source whose
@@ -14916,7 +14916,7 @@ mod tests {
         ));
         // Scale outside the codec range 0..=62: refused at
         // entry naming the scale, through both entry
-        // points — Horizon's runtime would mask the shift
+        // points — Velors's runtime would mask the shift
         // modulo 32 and silently sample instead. The
         // boundaries 0 and 62 are accepted.
         for scale in [-1, 63, i32::MAX, i32::MIN] {
@@ -15158,7 +15158,7 @@ mod tests {
         ];
         let mut seen = Vec::new();
         for (erosion, quart, expected) in cases {
-            let sampler = horizon_core::density::ConstantSampler(erosion);
+            let sampler = velors_core::density::ConstantSampler(erosion);
             let mut context = SamplerContext::default();
             let mut inputs = SampleInputs {
                 erosion: Some((&sampler, &mut context)),
@@ -15172,7 +15172,7 @@ mod tests {
             assert_eq!(report.end_variant, Some(expected));
             seen.push(expected);
             // Legacy result unchanged for the same sample.
-            let sampler = horizon_core::density::ConstantSampler(erosion);
+            let sampler = velors_core::density::ConstantSampler(erosion);
             let mut context = SamplerContext::default();
             let mut inputs = SampleInputs {
                 erosion: Some((&sampler, &mut context)),
@@ -15265,7 +15265,7 @@ mod tests {
 
     #[test]
     fn centre_gate_and_seeded_erosion_sampler() {
-        // Pin the duplicated centre gate against Horizon: with
+        // Pin the duplicated centre gate against Velors: with
         // no erosion supplied, every chunk inside the circle
         // must answer Center (a stale gate would sample the
         // constant 0.0 and answer Midlands), and chunks just
@@ -15287,7 +15287,7 @@ mod tests {
                 Err(BiomeSourceLaneError::MissingErosion)
             ), "chunk {cx},{cz}");
         }
-        // Seeded Horizon end-island sampler answers outside the
+        // Seeded Velors end-island sampler answers outside the
         // circle (no MissingErosion) and is deterministic.
         let sampler = end_erosion_sampler(42);
         let mut context = SamplerContext::default();
@@ -15320,7 +15320,7 @@ mod tests {
         // already floors into the next chunk (-257 is chunk
         // -65, not -64 as truncation toward zero would give).
         // With no erosion supplied, inside must answer Center
-        // (proving this gate still agrees with Horizon's own,
+        // (proving this gate still agrees with Velors's own,
         // which would sample the never-sampler otherwise) and
         // outside must refuse MissingErosion, never fabricate.
         let mut end = BedrockBiomeSource::end();
@@ -15425,7 +15425,7 @@ mod tests {
         // different fields, not spellings.
         let direct = EndErosionForm::Direct(END_EROSION_FUNCTION);
         assert!(direct.satisfies_value_contract());
-        // Spellings Horizon's decoder normalises to the same
+        // Spellings Velors's decoder normalises to the same
         // function satisfy; another namespace does not.
         for name in ["end_outer_islands", ":end_outer_islands"] {
             assert!(
@@ -15536,7 +15536,7 @@ mod tests {
             cached_holder,
         ] {
             assert!(form.satisfies_value_contract(), "{form:?}");
-            // Honest flag: value identity with Horizon's field
+            // Honest flag: value identity with Velors's field
             // is not vanilla-slot identity. Every satisfying
             // form stays unproven until a pinned vanilla
             // `noise_settings/end` document lands in-repo;
@@ -15568,14 +15568,14 @@ mod tests {
     #[test]
     fn erosion_direct_graph_and_cache_forms_are_bitwise_identical() {
         // Every spelling of the contract's satisfying forms
-        // must return identical bits at the positions Horizon
+        // must return identical bits at the positions Velors
         // actually samples (chunk centres, input Y): direct
         // construction, graph-compiled end_outer_islands,
         // cache(end_outer_islands), nested cache, a holder
         // reference (the router shape, bare type names), and
         // cache around that reference. Both legacy modes: the
         // end-island seed path must not depend on the noise
-        // algorithm (Horizon pins this too), and get_sampler's
+        // algorithm (Velors pins this too), and get_sampler's
         // Y-slice optimisation is in the graph path, so its
         // value-preservation is proven here, not assumed.
         let densities = BTreeMap::from([
@@ -15616,13 +15616,13 @@ mod tests {
         ]);
         for seed in [42_i64, -7, 0] {
             let direct = end_erosion_sampler(seed);
-            let manual_cache = horizon_core::density::CachingDensitySampler::new(
+            let manual_cache = velors_core::density::CachingDensitySampler::new(
                 0,
                 Arc::new(end_erosion_sampler(seed)),
             )
             .unwrap();
             let mut registry =
-                horizon_world::worldgen::density::DensityRegistry::from_json(
+                velors_world::worldgen::density::DensityRegistry::from_json(
                     &BTreeMap::new(),
                     &densities,
                 )
@@ -15653,7 +15653,7 @@ mod tests {
             let mut graph_samplers = Vec::new();
             for legacy in [true, false] {
                 let mut compiler =
-                    horizon_core::density::graph::DensityCompiler::new_seeded(
+                    velors_core::density::graph::DensityCompiler::new_seeded(
                         graph.clone(),
                         seed,
                         legacy,
@@ -15665,7 +15665,7 @@ mod tests {
             for (cx, cz) in [(75, 0), (-100, 40), (46, 46), (200, -137)] {
                 // Y-independence is part of the identity: the
                 // same chunk centre at any input Y is one
-                // value (domain axes X|Z in Horizon's graph).
+                // value (domain axes X|Z in Velors's graph).
                 let mut column_value: Option<f32> = None;
                 for quart_y in [-16, 0, 16, 63] {
                     let position =
@@ -15759,7 +15759,7 @@ mod tests {
 
     #[test]
     fn erosion_sample_position_and_chunk_invariance() {
-        // Horizon samples erosion exactly once per outer
+        // Velors samples erosion exactly once per outer
         // quart, at end_erosion_sample_position(quart) — the
         // mirror cannot drift from the real call.
         let recording = RecordingSampler::default();
@@ -15781,7 +15781,7 @@ mod tests {
                 "quart {quart:?}"
             );
         }
-        // Centre: Horizon never samples, even when a sampler
+        // Centre: Velors never samples, even when a sampler
         // is supplied.
         let before = recording.positions.lock().unwrap().len();
         let mut context = SamplerContext::default();
@@ -15893,7 +15893,7 @@ mod tests {
     #[test]
     fn erosion_sample_position_wraps_at_i32_extremes() {
         // Regression: the position pins above use ordinary
-        // quarts, so replacing Horizon's wrapping quart->block
+        // quarts, so replacing Velors's wrapping quart->block
         // shift (and wrapping centre arithmetic) with plain
         // shifts/multiplies — or widening to i64 and clamping —
         // would pass them while panicking in debug builds or
@@ -15916,7 +15916,7 @@ mod tests {
         // X still fits keeps its true far-east centre, and
         // one quart further wraps to the far-west centre —
         // the same centre the mirrored negative quart gives,
-        // so the two alias exactly as Horizon's arithmetic
+        // so the two alias exactly as Velors's arithmetic
         // aliases them.
         assert_eq!(
             end_erosion_sample_position([(1 << 29) - 1, 16, 0]),
@@ -15972,9 +15972,9 @@ mod tests {
     }
 
     #[test]
-    fn erosion_threshold_mirror_matches_horizon() {
+    fn erosion_threshold_mirror_matches_velors() {
         // end_biome_for_erosion is a mirror; pin it against
-        // Horizon's own EndBiomeSource across boundaries,
+        // Velors's own EndBiomeSource across boundaries,
         // extremes and NaN so it cannot drift.
         let far = [300, 16, 0];
         for value in [
@@ -16005,7 +16005,7 @@ mod tests {
         // path that normalised the consumed sample (NaN to
         // 0.0, -0.0 to 0.0, infinities clamped into the
         // field range) would pass both while the diagnostic
-        // stopped reporting what Horizon actually consumed.
+        // stopped reporting what Velors actually consumed.
         // Pin the diagnostic itself, bit for bit: a NaN with
         // a payload fails every threshold comparison and
         // lands in barrens, -0.0 is midlands, and the
@@ -16018,7 +16018,7 @@ mod tests {
             (f32::INFINITY, EndBiome::Highlands),
             (f32::NEG_INFINITY, EndBiome::Islands),
         ] {
-            let sampler = horizon_core::density::ConstantSampler(value);
+            let sampler = velors_core::density::ConstantSampler(value);
             let mut context = SamplerContext::default();
             let mut inputs = SampleInputs {
                 erosion: Some((&sampler, &mut context)),
@@ -16098,7 +16098,7 @@ mod tests {
         assert!(!VANILLA_END_EROSION_IDENTITY_PROVEN);
         // Variant survives the id collapse: barrens and
         // highlands share id 9 but are different diagnostics.
-        let barrens_sampler = horizon_core::density::ConstantSampler(-0.1);
+        let barrens_sampler = velors_core::density::ConstantSampler(-0.1);
         let mut context = SamplerContext::default();
         let mut inputs = SampleInputs {
             erosion: Some((&barrens_sampler, &mut context)),
@@ -16208,7 +16208,7 @@ mod tests {
             ))
         ));
         // Centre with the same failing sampler supplied:
-        // Horizon bypasses erosion there, so the call
+        // Velors bypasses erosion there, so the call
         // succeeds as Center and the sampler is never
         // touched — a centre chunk must not error just
         // because a broken sampler was handed in.
@@ -16236,7 +16236,7 @@ mod tests {
     fn resolved_definitions_cross_the_bedrock_boundary() {
         let presets = BTreeMap::new();
         let climate = constant_climate([0.0; 6]);
-        let erosion = horizon_core::density::ConstantSampler(0.3);
+        let erosion = velors_core::density::ConstantSampler(0.3);
         let mut context = SamplerContext::default();
 
         let fixed = resolve_definition(
@@ -16251,7 +16251,7 @@ mod tests {
             BIOME_DESERT
         );
 
-        // Horizon's End definition resolves to the five Java
+        // Velors's End definition resolves to the five Java
         // names; on Bedrock every sample is id 9.
         let end = resolve_definition(&BiomeSourceDefinition::End, &presets, 42).unwrap();
         assert_eq!(end.possible_biomes().len(), 5);
@@ -16309,7 +16309,7 @@ mod tests {
         // Pass8: a checkerboard repeating entries (bare and
         // namespaced spellings of the same biome included)
         // reports each id/name once, first occurrence wins —
-        // Horizon's possible_biomes is a set, and sampling
+        // Velors's possible_biomes is a set, and sampling
         // still uses the full repeating list, so the sample
         // answers are unchanged by the reporting dedup.
         let mut board = checkerboard_java_names(
@@ -16458,7 +16458,7 @@ mod tests {
     #[test]
     fn identifier_spellings_resolve_the_same_at_every_entry() {
         // Pass9: bare, empty-namespace and namespaced spellings
-        // are one identifier in Horizon's decoder, so every
+        // are one identifier in Velors's decoder, so every
         // entry point here must agree on them; a foreign
         // namespace is a different biome and stays refused.
         for name in ["plains", ":plains", "minecraft:plains"] {
@@ -16563,7 +16563,7 @@ mod tests {
             );
             let presets = BTreeMap::new();
             let climate = constant_climate([0.0; 6]);
-            let erosion = horizon_core::density::ConstantSampler(0.3);
+            let erosion = velors_core::density::ConstantSampler(0.3);
             let mut context = SamplerContext::default();
             let fixed = resolve_definition(
                 &BiomeSourceDefinition::Fixed(name.into()),
@@ -16582,7 +16582,7 @@ mod tests {
         // error, not a collapse to 9.
         let presets = BTreeMap::new();
         let climate = constant_climate([0.0; 6]);
-        let erosion = horizon_core::density::ConstantSampler(0.3);
+        let erosion = velors_core::density::ConstantSampler(0.3);
         let mut context = SamplerContext::default();
         let foreign = resolve_definition(
             &BiomeSourceDefinition::Fixed("velors:end_highlands".into()),
@@ -16595,7 +16595,7 @@ mod tests {
             Err(BiomeSourceLaneError::UnknownJavaBiome(_))
         ));
         // Pass11: a second `:` in the path is malformed
-        // (Horizon's identifier decoder rejects it), not a
+        // (Velors's identifier decoder rejects it), not a
         // spelling to strip twice. Overworld, nether and
         // End names must all refuse it alike — previously
         // `minecraft:minecraft:plains` resolved through the
@@ -16634,7 +16634,7 @@ mod tests {
         // double-strips into a real id.
         let presets = BTreeMap::new();
         let climate = constant_climate([0.0; 6]);
-        let erosion = horizon_core::density::ConstantSampler(0.3);
+        let erosion = velors_core::density::ConstantSampler(0.3);
         let mut context = SamplerContext::default();
         let malformed = resolve_definition(
             &BiomeSourceDefinition::Fixed("minecraft:minecraft:plains".into()),
@@ -16672,7 +16672,7 @@ mod tests {
         assert_eq!(bare_minecraft_name("minecraft:minecraft:plains"), None);
         assert_eq!(bare_minecraft_name("minecraft:"), None);
         assert_eq!(bare_minecraft_name(""), None);
-        // No case-folding or trimming at any entry: Horizon's
+        // No case-folding or trimming at any entry: Velors's
         // identifier grammar is lowercase-only, so a
         // capitalised or padded spelling is a different
         // (unknown) identifier, never silently normalised
@@ -16709,13 +16709,13 @@ mod tests {
 
     #[test]
     fn resolved_errors_use_the_same_lane_variants_as_direct() {
-        // Pass12: the same Horizon failure must carry the
+        // Pass12: the same Velors failure must carry the
         // same lane variant from a resolved definition as
         // from the direct source — previously the resolved
         // path wrapped both of these in `Resolved(..)`, so a
         // caller matching `Checkerboard` / `Sample` (as the
         // biome_params entry tests do) missed it.
-        use horizon_world::worldgen::biome_source::BiomeSet;
+        use velors_world::worldgen::biome_source::BiomeSet;
 
         let presets = BTreeMap::new();
         let climate = constant_climate([0.0; 6]);
@@ -16900,10 +16900,10 @@ mod tests {
     fn preset_spellings_resolve_the_same_table() {
         // Pass14: preset lookup was the one entry point where
         // the three identifier spellings were not one
-        // identifier — Horizon's exact-string map lookup
+        // identifier — Velors's exact-string map lookup
         // missed whenever the definition and the table key
         // used different spellings. A one-entry quantized
-        // table (Horizon's import format, full-range
+        // table (Velors's import format, full-range
         // coordinates, offset 0) makes the winner observable
         // as the sampled biome; no vanilla table is claimed.
         fn table(biome: &str) -> String {
@@ -16914,7 +16914,7 @@ mod tests {
             )
         }
         let climate = constant_climate([0.0; 6]);
-        let erosion = horizon_core::density::ConstantSampler(0.3);
+        let erosion = velors_core::density::ConstantSampler(0.3);
         let mut context = SamplerContext::default();
         let sampled = |name: &str,
                        presets: &BTreeMap<String, String>,
@@ -16942,7 +16942,7 @@ mod tests {
         }
         // Conflicting tables under two spellings: the
         // canonical spelling wins for every definition
-        // spelling, as Horizon's normalisation would pick.
+        // spelling, as Velors's normalisation would pick.
         let conflicting = BTreeMap::from([
             ("overworld".to_owned(), table("minecraft:desert")),
             (
@@ -17072,8 +17072,8 @@ mod tests {
         // climate sampler reads temperature off the block X
         // sign (quart -1/0/+1 -> block -4/0/+4 -> -0.5/0/+0.5),
         // so each side primes uniquely and the middle is the
-        // exact tie Horizon's previous leaf decides.
-        use horizon_world::worldgen::climate::{Parameter, ParameterPoint};
+        // exact tie Velors's previous leaf decides.
+        use velors_world::worldgen::climate::{Parameter, ParameterPoint};
 
         #[derive(Debug)]
         struct TemperatureByX;
@@ -17092,18 +17092,18 @@ mod tests {
         }
         let climate = ClimateSampler::new([
             Arc::new(TemperatureByX) as Arc<dyn DensitySampler>,
-            Arc::new(horizon_core::density::ConstantSampler(0.0))
+            Arc::new(velors_core::density::ConstantSampler(0.0))
                 as Arc<dyn DensitySampler>,
-            Arc::new(horizon_core::density::ConstantSampler(0.0))
+            Arc::new(velors_core::density::ConstantSampler(0.0))
                 as Arc<dyn DensitySampler>,
-            Arc::new(horizon_core::density::ConstantSampler(0.0))
+            Arc::new(velors_core::density::ConstantSampler(0.0))
                 as Arc<dyn DensitySampler>,
-            Arc::new(horizon_core::density::ConstantSampler(0.0))
+            Arc::new(velors_core::density::ConstantSampler(0.0))
                 as Arc<dyn DensitySampler>,
-            Arc::new(horizon_core::density::ConstantSampler(0.0))
+            Arc::new(velors_core::density::ConstantSampler(0.0))
                 as Arc<dyn DensitySampler>,
         ]);
-        let erosion = horizon_core::density::ConstantSampler(0.3);
+        let erosion = velors_core::density::ConstantSampler(0.3);
         let point = |temperature: Parameter| ParameterPoint {
             coordinates: [
                 temperature,
@@ -17263,15 +17263,15 @@ mod tests {
         end_sampler.reset_previous();
         assert_eq!(end_sampler.sample(&mut context, [0, 16, 0]).unwrap(), 9);
 
-        use horizon_world::worldgen::biome_source::BiomeSet;
+        use velors_world::worldgen::biome_source::BiomeSet;
         // Re-pinned 2026-12-17: an empty checkerboard used
-        // to resolve by bypassing this lane (Horizon
+        // to resolve by bypassing this lane (Velors
         // directly) and only error/report empty at
         // sample/report time, but
         // `CheckerboardBiomeSource::new` now intentionally
         // refuses it at construction (fail-closed, pinned
         // by its own test in
-        // crates/horizon-world/src/worldgen/biome_source.rs),
+        // crates/velors-world/src/worldgen/biome_source.rs),
         // so no resolved empty source exists to sample or
         // report. The refusal itself is the pin: resolve
         // errors `EmptyBiomes`, never a substituted biome
@@ -17290,19 +17290,19 @@ mod tests {
 
     #[test]
     fn resolved_possible_lists_are_bedrock_sets() {
-        // Pass16: Horizon's possible_biomes() is a set of
+        // Pass16: Velors's possible_biomes() is a set of
         // Java names as written, so spellings/aliases of one
         // biome and the End's five names overcount on the
         // Bedrock side. The lane reports must collapse to
         // what sampling can actually return, and refuse —
         // not drop — a name sampling would error on.
         // Pass25 canonicalisation in resolve_definition now
-        // collapses the spellings before Horizon sees them,
+        // collapses the spellings before Velors sees them,
         // so possible_biomes() itself is already the
         // canonical 4-name set below (it was 7 written
         // names when this test was written); the lane
         // reports must still agree with it exactly.
-        use horizon_world::worldgen::biome_source::BiomeSet;
+        use velors_world::worldgen::biome_source::BiomeSet;
 
         let presets = BTreeMap::new();
 
@@ -17388,13 +17388,13 @@ mod tests {
         }
 
         // Re-pinned 2026-12-17: an empty checkerboard used
-        // to resolve by bypassing this lane (Horizon
+        // to resolve by bypassing this lane (Velors
         // directly) and only error/report empty at
         // sample/report time, but
         // `CheckerboardBiomeSource::new` now intentionally
         // refuses it at construction (fail-closed, pinned
         // by its own test in
-        // crates/horizon-world/src/worldgen/biome_source.rs),
+        // crates/velors-world/src/worldgen/biome_source.rs),
         // so no resolved empty source exists to sample or
         // report. The refusal itself is the pin: resolve
         // errors `EmptyBiomes`, never a substituted biome
@@ -17427,7 +17427,7 @@ mod tests {
         // sample at the containing chunk's centre, and the
         // diagnostic agrees with the id-only sample and the
         // direct source at the same quart.
-        let erosion = horizon_core::density::ConstantSampler(0.3);
+        let erosion = velors_core::density::ConstantSampler(0.3);
         let mut sampler = ResolvedBiomeSampler::new(&end, &climate, &erosion);
         let quart = [300, 16, 0];
         let diagnostic = sampler.end_biome_diagnostic(&mut context, quart).unwrap();
@@ -17563,7 +17563,7 @@ mod tests {
     #[test]
     fn resolved_sampler_prepares_volume_and_shares_tie_state() {
         // Pass19: the definition-driven lane had no bulk
-        // path — Horizon's prepare_volume/sample_prepared
+        // path — Velors's prepare_volume/sample_prepared
         // were unreachable behind the Bedrock mapping, so a
         // chunk walk resampled six climate fields per quart
         // cell or bypassed the mapping. Pin: preparation
@@ -17573,8 +17573,8 @@ mod tests {
         // and cleared by reset, outside-extent errors instead
         // of aliasing, and stateless arms prepare `None` yet
         // still answer (and error) through sample_prepared.
-        use horizon_world::worldgen::biome::BiomeError;
-        use horizon_world::worldgen::climate::{Parameter, ParameterPoint};
+        use velors_world::worldgen::biome::BiomeError;
+        use velors_world::worldgen::climate::{Parameter, ParameterPoint};
         use std::sync::atomic::{AtomicUsize, Ordering};
 
         #[derive(Debug)]
@@ -17596,18 +17596,18 @@ mod tests {
         let calls = Arc::new(AtomicUsize::new(0));
         let climate = ClimateSampler::new([
             Arc::new(CountingTemperatureByX(calls.clone())) as Arc<dyn DensitySampler>,
-            Arc::new(horizon_core::density::ConstantSampler(0.0))
+            Arc::new(velors_core::density::ConstantSampler(0.0))
                 as Arc<dyn DensitySampler>,
-            Arc::new(horizon_core::density::ConstantSampler(0.0))
+            Arc::new(velors_core::density::ConstantSampler(0.0))
                 as Arc<dyn DensitySampler>,
-            Arc::new(horizon_core::density::ConstantSampler(0.0))
+            Arc::new(velors_core::density::ConstantSampler(0.0))
                 as Arc<dyn DensitySampler>,
-            Arc::new(horizon_core::density::ConstantSampler(0.0))
+            Arc::new(velors_core::density::ConstantSampler(0.0))
                 as Arc<dyn DensitySampler>,
-            Arc::new(horizon_core::density::ConstantSampler(0.0))
+            Arc::new(velors_core::density::ConstantSampler(0.0))
                 as Arc<dyn DensitySampler>,
         ]);
-        let erosion = horizon_core::density::ConstantSampler(0.3);
+        let erosion = velors_core::density::ConstantSampler(0.3);
         let point = |temperature: Parameter| ParameterPoint {
             coordinates: [
                 temperature,
@@ -17707,14 +17707,14 @@ mod tests {
             "prepared queries never resample the climate fields; \
              only the scalar query sampled once"
         );
-        // Outside the extent: Horizon's error, no aliasing.
+        // Outside the extent: Velors's error, no aliasing.
         assert!(matches!(
             sampler.sample_prepared(&mut context, Some(&volume), [2, 0, 0]),
             Err(BiomeSourceLaneError::Resolved(BiomeSourceError::Biome(
                 BiomeError::OutsideVolume
             )))
         ));
-        // Missing volume: Horizon's runtime would silently
+        // Missing volume: Velors's runtime would silently
         // scalar-resample climate here. The lane refuses
         // before sampling — no field is read and the tie
         // state (fresh, after the reset above) is untouched,
@@ -17753,7 +17753,7 @@ mod tests {
                 .unwrap(),
             9
         );
-        // Unexpected volume: Horizon's runtime ignores a
+        // Unexpected volume: Velors's runtime ignores a
         // volume handed to a stateless arm — even one whose
         // extent contains the query, so this is not an
         // OutsideVolume alias. The lane refuses it instead
@@ -17763,15 +17763,15 @@ mod tests {
             end_sampler.sample_prepared(&mut context, Some(&volume), [0, 0, 0]),
             Err(BiomeSourceLaneError::UnexpectedVolume)
         ));
-        use horizon_world::worldgen::biome_source::BiomeSet;
+        use velors_world::worldgen::biome_source::BiomeSet;
         // Re-pinned 2026-12-17: an empty checkerboard used
-        // to resolve by bypassing this lane (Horizon
+        // to resolve by bypassing this lane (Velors
         // directly) and only error/report empty at
         // sample/report time, but
         // `CheckerboardBiomeSource::new` now intentionally
         // refuses it at construction (fail-closed, pinned
         // by its own test in
-        // crates/horizon-world/src/worldgen/biome_source.rs),
+        // crates/velors-world/src/worldgen/biome_source.rs),
         // so no resolved empty source exists to sample or
         // report. The refusal itself is the pin: resolve
         // errors `EmptyBiomes`, never a substituted biome
@@ -17820,7 +17820,7 @@ mod tests {
 
     #[test]
     fn prepared_volume_refuses_cross_sampler_mismatch() {
-        // Horizon's ClimateVolume carries no provenance: a
+        // Velors's ClimateVolume carries no provenance: a
         // volume prepared from a cold climate was silently
         // accepted by a hot-climate sampler (and by another
         // resolved source) and answered plains where the
@@ -17828,7 +17828,7 @@ mod tests {
         // lane stamps volumes at prepare_volume and refuses
         // both mismatches; the same source+climate through
         // a fresh sampler instance still shares soundly.
-        use horizon_world::worldgen::climate::{Parameter, ParameterPoint};
+        use velors_world::worldgen::climate::{Parameter, ParameterPoint};
         let point = |temperature: Parameter| ParameterPoint {
             coordinates: [
                 temperature,
@@ -17849,7 +17849,7 @@ mod tests {
             resolve_definition(&definition, &BTreeMap::new(), 42).unwrap();
         let cold = constant_climate([-0.5, 0.0, 0.0, 0.0, 0.0, 0.0]);
         let hot = constant_climate([0.5, 0.0, 0.0, 0.0, 0.0, 0.0]);
-        let erosion = horizon_core::density::ConstantSampler(0.0);
+        let erosion = velors_core::density::ConstantSampler(0.0);
         let mut context = SamplerContext::default();
 
         let cold_sampler = ResolvedBiomeSampler::new(&resolved, &cold, &erosion);
@@ -17903,7 +17903,7 @@ mod tests {
         // production caller cannot express today (it passes
         // only plains) decodes, resolves and samples desert.
         let climate = constant_climate([0.0; 6]);
-        let erosion = horizon_core::density::ConstantSampler(0.0);
+        let erosion = velors_core::density::ConstantSampler(0.0);
         let mut context = SamplerContext::default();
         let fixed = resolve_definition_json(
             r#"{"type":"minecraft:fixed","biome":"minecraft:desert"}"#,
@@ -17919,7 +17919,7 @@ mod tests {
         );
 
         // Checkerboard JSON (codec scale 0..=62) reaches the
-        // same Horizon sample as the direct source.
+        // same Velors sample as the direct source.
         let board = resolve_definition_json(
             r#"{"type":"minecraft:checkerboard","biomes":["minecraft:plains","minecraft:desert"],"scale":0}"#,
             &BTreeMap::new(),
@@ -18004,7 +18004,7 @@ mod tests {
         assert!(!VANILLA_OFFSETS_TRANSCRIBED);
         assert!(!VANILLA_END_EROSION_IDENTITY_PROVEN);
 
-        // Encode round-trips through Horizon's codec.
+        // Encode round-trips through Velors's codec.
         for json in [
             r#"{"type":"minecraft:fixed","biome":"minecraft:desert"}"#,
             r#"{"type":"minecraft:the_end"}"#,
@@ -18024,13 +18024,13 @@ mod tests {
 
     #[test]
     fn json_validation_refuses_empty_invalid_inline_and_null() {
-        // Supervisor pass: Horizon's codec silently
+        // Supervisor pass: Velors's codec silently
         // substituted in three places — empty checkerboard
         // accepted (deferred to sampling), invalid inline
         // multi-noise falling back to `preset`, and `null`
         // treated as absent. All three refuse loudly now,
         // while the valid forms beside them still decode.
-        use horizon_world::worldgen::biome_source::BiomeSet;
+        use velors_world::worldgen::biome_source::BiomeSet;
 
         // Empty checkerboard: plain list, holder-set object
         // resolving to no members, the one-call JSON entry,
@@ -18108,7 +18108,7 @@ mod tests {
             }
         }
         // A valid inline list still wins over the preset
-        // (Horizon's documented preference), and decodes
+        // (Velors's documented preference), and decodes
         // alone; the preset alone still decodes as preset.
         let valid_inline = format!(
             r#"[{{"parameters":{point},"biome":"minecraft:plains"}}]"#
@@ -18218,7 +18218,7 @@ mod tests {
         // The block-position pub wrappers were deleted as
         // zero-caller; the retained contract is the quart
         // forms plus `biome_params::quart_from_block`
-        // (Horizon's `block >> 2`, floor for negatives —
+        // (Velors's `block >> 2`, floor for negatives —
         // block -1 is quart -1, not the truncating `/ 4`
         // cell 0). Checkerboard scale 0: cell =
         // (qx>>2) + (qz>>2), euclid mod 2 over
@@ -18226,7 +18226,7 @@ mod tests {
         // where a truncating conversion would answer
         // plains.
         let climate = constant_climate([0.0; 6]);
-        let erosion = horizon_core::density::ConstantSampler(0.3);
+        let erosion = velors_core::density::ConstantSampler(0.3);
         let mut context = SamplerContext::default();
         let board = resolve_definition_json(
             r#"{"type":"minecraft:checkerboard","biomes":["minecraft:plains","minecraft:desert"],"scale":0}"#,
@@ -18277,15 +18277,15 @@ mod tests {
             ),
             Err(BiomeSourceLaneError::NotEndSource)
         ));
-        use horizon_world::worldgen::biome_source::BiomeSet;
+        use velors_world::worldgen::biome_source::BiomeSet;
         // Re-pinned 2026-12-17: an empty checkerboard used
-        // to resolve by bypassing this lane (Horizon
+        // to resolve by bypassing this lane (Velors
         // directly) and only error/report empty at
         // sample/report time, but
         // `CheckerboardBiomeSource::new` now intentionally
         // refuses it at construction (fail-closed, pinned
         // by its own test in
-        // crates/horizon-world/src/worldgen/biome_source.rs),
+        // crates/velors-world/src/worldgen/biome_source.rs),
         // so no resolved empty source exists to sample or
         // report. The refusal itself is the pin: resolve
         // errors `EmptyBiomes`, never a substituted biome
@@ -18303,7 +18303,7 @@ mod tests {
 
         // End diagnostic at converted block columns:
         // centre column samples no erosion; far column
-        // reports the converted quart and Horizon's
+        // reports the converted quart and Velors's
         // chunk-centre erosion sample.
         let end = resolve_definition_json(
             r#"{"type":"minecraft:the_end"}"#,
@@ -18355,7 +18355,7 @@ mod tests {
             ), "checkerboard {id}");
         }
         // Empty checkerboard refuses at construction
-        // (Horizon would defer it to every sample).
+        // (Velors would defer it to every sample).
         assert!(matches!(
             BedrockBiomeSource::checkerboard(vec![], 2),
             Err(BiomeSourceLaneError::Checkerboard(
@@ -18619,7 +18619,7 @@ mod tests {
             resolve_definition(&legacy_board_def, &BTreeMap::new(), 42)
                 .unwrap();
         // Resolved reports sort by canonical name
-        // (Horizon's `BTreeSet` order; definition order
+        // (Velors's `BTreeSet` order; definition order
         // is already lost there), unlike the direct
         // source's first-occurrence order above:
         // `frozen_ocean` (46) sorts before
@@ -18650,7 +18650,7 @@ mod tests {
             vec!["minecraft:legacy_frozen_ocean".to_owned()]
         );
         let climate = constant_climate([0.0; 6]);
-        let erosion = horizon_core::density::ConstantSampler(0.3);
+        let erosion = velors_core::density::ConstantSampler(0.3);
         let mut context = SamplerContext::default();
         assert_eq!(
             sample_resolved(
@@ -18854,7 +18854,7 @@ mod tests {
         // A commands-table-only name decodes, resolves and
         // samples its real id.
         let climate = constant_climate([0.0; 6]);
-        let erosion = horizon_core::density::ConstantSampler(0.0);
+        let erosion = velors_core::density::ConstantSampler(0.0);
         let mut context = SamplerContext::default();
         let hills = resolve_definition_json(
             r#"{"type":"minecraft:fixed","biome":"minecraft:desert_hills"}"#,
@@ -18918,7 +18918,7 @@ mod tests {
         ));
 
         // Registered: bare / empty-namespace ids
-        // canonicalise to `minecraft:` (Horizon's decode
+        // canonicalise to `minecraft:` (Velors's decode
         // normalisation), a foreign mod id is untouched.
         // No mod source is installed in this tree, so
         // encoding refuses — naming the canonical id,
@@ -19003,7 +19003,7 @@ mod tests {
         // `minecraft:hell` verbatim. The flush is now
         // structural: `canonicalise_definition` recurses
         // through `MappedBiomeSource::map_base`, applying
-        // itself to the nested base before Horizon's
+        // itself to the nested base before Velors's
         // codec encodes it. A `Mapped` still cannot be
         // constructed in this lane (private fields, no
         // mapper installed, and installing the global
@@ -19016,7 +19016,7 @@ mod tests {
         // byte-identical with no alias spelling surviving,
         // and the encoded document re-decodes to the
         // canonical definition (full round-trip).
-        use horizon_world::worldgen::climate::{Parameter, ParameterPoint};
+        use velors_world::worldgen::climate::{Parameter, ParameterPoint};
 
         let point = |temperature: Parameter| ParameterPoint {
             coordinates: [
@@ -19698,7 +19698,7 @@ mod tests {
         ));
 
         let climate = constant_climate([0.0; 6]);
-        let erosion = horizon_core::density::ConstantSampler(0.0);
+        let erosion = velors_core::density::ConstantSampler(0.0);
         let mut context = SamplerContext::default();
         let board = resolve_definition_json(
             r#"{"type":"minecraft:checkerboard","biomes":["minecraft:plains","minecraft:desert"],"scale":62}"#,
@@ -19731,7 +19731,7 @@ mod tests {
     fn checkerboard_definition_scale_warns_not_clamps() {
         // A hand-built definition bypasses the JSON codec
         // (scale 0..=62, default 2 when absent), and
-        // Horizon's runtime scale is unrestricted with a
+        // Velors's runtime scale is unrestricted with a
         // modulo-32-masked shift, so resolve/encode must
         // refuse an out-of-range scale naming it — never
         // clamp it to 0/62, never default it to 2, and
@@ -20088,7 +20088,7 @@ mod tests {
             }),
             Err(BiomeSourceLaneError::InvalidCheckerboardScale(63))
         ));
-        // Members-dropped pins: Horizon's codec encodes a
+        // Members-dropped pins: Velors's codec encodes a
         // Tag set as only `"#name"`, so no member list --
         // valid, single, repeated/reordered, alias-spelled,
         // unknown, or malformed -- may encode by dropping
@@ -20227,7 +20227,7 @@ mod tests {
     fn tag_encode_refuses_canonical_members_not_dropped() {
         // Fully canonical tag set: canonical tag name and
         // canonical members (order and repeat included),
-        // so nothing needs alias flushing and Horizon's
+        // so nothing needs alias flushing and Velors's
         // codec could write the document as only
         // `"#minecraft:is_overworld"` -- dropping every
         // member. Encode must refuse instead, with
@@ -20300,7 +20300,7 @@ mod tests {
     #[test]
     fn tag_encode_refusal_canonical_member_namespace() {
         // Member-namespace facet of the tag refusal:
-        // members written in every spelling Horizon's
+        // members written in every spelling Velors's
         // identifier decoder normalises to `minecraft:`
         // (bare, empty-namespace, namespaced) are one
         // canonical member list, and that canonicalisation
@@ -20432,7 +20432,7 @@ mod tests {
     fn tag_encode_refusal_member_blind_resolve_carries_members() {
         // Members-dropped asymmetry, stated as a
         // contrast over member lists (the pins above
-        // check each list alone): Horizon's codec
+        // check each list alone): Velors's codec
         // writes a Tag set as only `"#name"`, so the
         // encode refusal cannot tell member lists
         // apart -- three different lists under the
@@ -20827,7 +20827,7 @@ mod tests {
         // The resolved (registered/mapped) arm was the one
         // climate-reading route pass21's corrupt-sample
         // refusal missed: `sample_resolved` narrowed the
-        // lanes to f32 and handed them to Horizon as
+        // lanes to f32 and handed them to Velors as
         // constant samplers unchecked, so NaN quantized
         // to 0 and an out-of-bound lane saturated -- a
         // silently fabricated centre-ish answer through
@@ -21200,7 +21200,7 @@ mod tests {
         // Outer: erosion is the arm's only input, so NaN
         // climate/depth neither block the answer nor mask
         // the missing-erosion refusal in the plain form.
-        let sampler = horizon_core::density::ConstantSampler(0.0);
+        let sampler = velors_core::density::ConstantSampler(0.0);
         let mut context = SamplerContext::default();
         let mut inputs = SampleInputs {
             erosion: Some((&sampler, &mut context)),
@@ -22491,7 +22491,7 @@ mod tests {
             "end_barrens",
         ] {
             // Resolved collapse in every identifier
-            // spelling Horizon normalises.
+            // spelling Velors normalises.
             for spelling in [
                 name.to_owned(),
                 format!(":{name}"),
@@ -23368,7 +23368,7 @@ mod tests {
         // hand-built `BiomeSourceDefinition::End` or the
         // canonical document; the bare type spelling a
         // hand-edited config writes (`{"type":"the_end"}`,
-        // which Horizon's identifier decoder normalises
+        // which Velors's identifier decoder normalises
         // to `minecraft:the_end` exactly as it does the
         // bare checkerboard type) was unpinned on the
         // JSON entry. Every spelling must be the one End
@@ -23463,7 +23463,7 @@ mod tests {
             // collapsing to the single Bedrock id 9.
             let climate = constant_climate([0.0; 6]);
             let erosion =
-                horizon_core::density::ConstantSampler(0.3);
+                velors_core::density::ConstantSampler(0.3);
             let mut context = SamplerContext::default();
             let mut sampler = ResolvedBiomeSampler::new(
                 &resolved, &climate, &erosion,
@@ -23507,7 +23507,7 @@ mod tests {
         // Complement of the spelling pin above: only the
         // three identifier spellings of the one End type
         // (`the_end` / `:the_end` / `minecraft:the_end`,
-        // all normalised by Horizon's identifier decoder)
+        // all normalised by Velors's identifier decoder)
         // decode as End. Every near-miss or unknown type
         // spelling must fail closed as a typed `Decode`
         // refusal on both JSON entries -- never silently
@@ -23605,7 +23605,7 @@ mod tests {
                 (-0.3, EndBiome::Islands, "minecraft:small_end_islands"),
             ] {
                 let climate = constant_climate([0.0; 6]);
-                let erosion = horizon_core::density::ConstantSampler(
+                let erosion = velors_core::density::ConstantSampler(
                     erosion_value,
                 );
                 let mut context = SamplerContext::default();
@@ -23696,7 +23696,7 @@ mod tests {
         // above, which sampled the centre quart itself
         // and far-outer quarts: every accepted End JSON
         // spelling, taken through decode -> canonical
-        // encode -> JSON resolve, must keep Horizon's
+        // encode -> JSON resolve, must keep Velors's
         // centre gate at its exact edge. Quart x = 256
         // (and -256) is chunk 64 (resp. -64), on the
         // 64-chunk circle, so it answers Center with
@@ -23742,7 +23742,7 @@ mod tests {
                 (-0.3, EndBiome::Islands, "minecraft:small_end_islands"),
             ] {
                 let climate = constant_climate([0.0; 6]);
-                let erosion = horizon_core::density::ConstantSampler(
+                let erosion = velors_core::density::ConstantSampler(
                     erosion_value,
                 );
                 let mut context = SamplerContext::default();
@@ -23847,7 +23847,7 @@ mod tests {
         // highlands/midlands/islands/barrens ids --
         // at both the variant and diagnostic level,
         // while the diagnostic preserves which
-        // variant Horizon picked.
+        // variant Velors picked.
         assert_eq!(BIOME_THE_END, 9);
         assert_eq!(EndBiome::ALL.len(), 5);
         let names: BTreeSet<&str> = EndBiome::ALL

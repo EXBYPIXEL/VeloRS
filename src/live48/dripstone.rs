@@ -17,7 +17,7 @@
 //! uniform 10..=48), then cluster (48..=96), both in_square +
 //! height uniform MIN_Y..=256 + dripstone-caves biome gate at
 //! the origin — on a dedicated `LegacyRandom` stream
-//! (`dripstone_horizon` seed mix), over a cave-aware snapshot
+//! (`dripstone_velors` seed mix), over a cave-aware snapshot
 //! box (large radius 20/search 34, cluster 10/14; overlay by
 //! real name, carved/density voids air, replaceable six and
 //! common solids by real name, other solids obsidian,
@@ -45,7 +45,7 @@
 //! * Caller-side, outside this file: the cheap origin gate
 //!   skips a non-overlay, non-carved origin at
 //!   `height-2..=height` even if it is air (worldgen.rs
-//!   `origin_ok`), where Horizon itself would have tried.
+//!   `origin_ok`), where Velors itself would have tried.
 //!   The snapshot reads the replaceable six and common
 //!   solids by real name (no stone/obsidian collapse for
 //!   them); remaining limits: aquifer fluid in voids reads
@@ -70,14 +70,14 @@
 //!
 //! # Vendored source read (not copied)
 //!
-//! `crates/horizon-world/src/worldgen/dripstone.rs` (893 lines):
+//! `crates/velors-world/src/worldgen/dripstone.rs` (893 lines):
 //! `SpeleothemClusterFeature` (decode :266, place :315) and
 //! `LargeDripstoneFeature` (decode :602, place :670), both
-//! `pub(crate)`, reached from this crate only through Horizon's
+//! `pub(crate)`, reached from this crate only through Velors's
 //! configured-feature dispatcher
-//! (`crates/horizon-world/src/worldgen/feature_graph.rs:757,764`,
+//! (`crates/velors-world/src/worldgen/feature_graph.rs:757,764`,
 //! `"minecraft:speleothem_cluster"` / `"minecraft:large_dripstone"`).
-//! Horizon's own code makes every decision: the cluster's
+//! Velors's own code makes every decision: the cluster's
 //! floor/ceiling column scan, pool placement, layer-thickness
 //! base replacement, density/wetness/height-bias rolls, merged
 //! tip pairs; the large column's radius-from-cave-height clamp,
@@ -90,7 +90,7 @@
 //! Small speleothems (`minecraft:speleothem`) are the sibling
 //! `live48/speleothem.rs` lane, not this file. Level behaviour
 //! (growth, fluid transfer into cauldrons/mud, cauldron drip)
-//! lives there too as the harmonised Horizon copy
+//! lives there too as the harmonised Velors copy
 //! (`speleothem_level_random_tick` /
 //! `speleothem_level_cauldron_tick`, single owner, wired from
 //! `block_tick.rs` random tick + `TickKind::CauldronDrip`);
@@ -100,8 +100,8 @@
 //!
 //! # Real API used (read, not guessed)
 //!
-//! `crate::features::horizon_configured_feature_cells` decodes
-//! the configured-feature JSON through Horizon's dispatcher over
+//! `crate::features::velors_configured_feature_cells` decodes
+//! the configured-feature JSON through Velors's dispatcher over
 //! the features.rs veg-palette world adapter. The palette already
 //! carries `dripstone_block` (full) and `pointed_dripstone`
 //! (`thickness` tip/tip_merge/frustum/middle/base,
@@ -137,13 +137,13 @@
 //! (stone, granite, diorite, andesite, tuff, deepslate — the
 //! base-stone-overworld six), because that tag is not bound in
 //! the features.rs palette and naming it would fail decode with
-//! Horizon's unknown-tag error.
+//! Velors's unknown-tag error.
 //!
 //! # Blocked parts — grep proof (2026-12-17, this tree)
 //!
 //! ```text
 //! $ grep -n "pub(crate) fn decode\|pub(crate) fn place" \
-//!     crates/horizon-world/src/worldgen/dripstone.rs
+//!     crates/velors-world/src/worldgen/dripstone.rs
 //! 266:    pub(crate) fn decode(
 //! 315:    pub(crate) fn place<...>(
 //! 602:    pub(crate) fn decode(
@@ -151,7 +151,7 @@
 //! $ grep -rn "dripstone_replaceable_blocks" src/features.rs
 //! (no matches, exit 1 — tag unbound in the veg palette)
 //! $ grep -n "column_radius.*int_provider" \
-//!     crates/horizon-world/src/worldgen/dripstone.rs
+//!     crates/velors-world/src/worldgen/dripstone.rs
 //! 637:            column_radius: decoder.int_provider(required(&object, "column_radius")?, 1, 60)?,
 //! ```
 //!
@@ -164,7 +164,7 @@
 //! The bound is now harmonised to the vanilla codec bound
 //! 1..=60 in the vendored decode, [`large_dripstone_json`]
 //! (exact vanilla config) decodes and is what
-//! [`horizon_large_dripstone_cells`] sends;
+//! [`velors_large_dripstone_cells`] sends;
 //! [`large_dripstone_sent_json`] is the same form.
 //! [`sent_column_radius`] stays as the machine-readable
 //! configured-vs-sent contract: `clamped` can now only be
@@ -180,8 +180,8 @@
 //! `waterlogged`.
 
 use crate::features::{
-    horizon_configured_feature_cells, HorizonFeatureOutcome,
-    HorizonPlacedCell, LegacyRandom,
+    velors_configured_feature_cells, VelorsFeatureOutcome,
+    VelorsPlacedCell, LegacyRandom,
 };
 use crate::registry::StateValue;
 
@@ -312,7 +312,7 @@ impl ClusterConfig {
 }
 
 /// Configured-feature JSON for one speleothem cluster (flat
-/// form, as Horizon's dispatcher decodes it).
+/// form, as Velors's dispatcher decodes it).
 pub fn dripstone_cluster_json(
     config: &ClusterConfig,
 ) -> Result<String, String> {
@@ -350,27 +350,27 @@ pub fn dripstone_cluster_json(
     ))
 }
 
-/// Run Horizon's speleothem cluster at `origin` (must be air or
-/// water, else Horizon places nothing and draws no RNG) through
+/// Run Velors's speleothem cluster at `origin` (must be air or
+/// water, else Velors places nothing and draws no RNG) through
 /// the features wrapper, overworld bounds, vanilla config.
-pub fn horizon_dripstone_cluster_cells(
+pub fn velors_dripstone_cluster_cells(
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
-) -> Result<HorizonFeatureOutcome, String> {
-    horizon_dripstone_cluster_cells_with(
+) -> Result<VelorsFeatureOutcome, String> {
+    velors_dripstone_cluster_cells_with(
         &ClusterConfig::default(), origin, rng, block)
 }
 
-/// [`horizon_dripstone_cluster_cells`] with an explicit config.
-pub fn horizon_dripstone_cluster_cells_with(
+/// [`velors_dripstone_cluster_cells`] with an explicit config.
+pub fn velors_dripstone_cluster_cells_with(
     config: &ClusterConfig,
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
-) -> Result<HorizonFeatureOutcome, String> {
+) -> Result<VelorsFeatureOutcome, String> {
     let json = dripstone_cluster_json(config)?;
-    horizon_configured_feature_cells(&json, origin, rng, block)
+    velors_configured_feature_cells(&json, origin, rng, block)
 }
 
 /// `minecraft:large_dripstone` config, field names as the
@@ -487,7 +487,7 @@ impl LargeConfig {
 
 /// Configured-feature JSON for one large dripstone, exact
 /// vanilla values. This is the form production sends:
-/// [`horizon_large_dripstone_cells_with`] calls it whenever
+/// [`velors_large_dripstone_cells_with`] calls it whenever
 /// the radius is unclamped (always, under the harmonised
 /// 1..=60 decode bound).
 pub fn large_dripstone_json(
@@ -573,7 +573,7 @@ pub fn sent_column_radius(
     })
 }
 
-/// The JSON [`horizon_large_dripstone_cells`] actually sends:
+/// The JSON [`velors_large_dripstone_cells`] actually sends:
 /// the exact config (the harmonised 1..=60 decode bound
 /// accepts the vanilla radius whole; module doc). Kept as
 /// the sent-form builder so the cap contract has one home.
@@ -584,27 +584,27 @@ pub fn large_dripstone_sent_json(
     Ok(config.json_with_radius_max(radius.sent.1))
 }
 
-/// Run Horizon's large dripstone at `origin` (must be air or
+/// Run Velors's large dripstone at `origin` (must be air or
 /// water with a floor and ceiling inside the search range and
-/// at least 4 blocks of cave height, else Horizon places
+/// at least 4 blocks of cave height, else Velors places
 /// nothing) through the features wrapper, overworld bounds,
 /// exact vanilla config (module doc).
-pub fn horizon_large_dripstone_cells(
+pub fn velors_large_dripstone_cells(
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
-) -> Result<HorizonFeatureOutcome, String> {
-    horizon_large_dripstone_cells_with(
+) -> Result<VelorsFeatureOutcome, String> {
+    velors_large_dripstone_cells_with(
         &LargeConfig::default(), origin, rng, block)
 }
 
-/// [`horizon_large_dripstone_cells`] with an explicit config.
-pub fn horizon_large_dripstone_cells_with(
+/// [`velors_large_dripstone_cells`] with an explicit config.
+pub fn velors_large_dripstone_cells_with(
     config: &LargeConfig,
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
-) -> Result<HorizonFeatureOutcome, String> {
+) -> Result<VelorsFeatureOutcome, String> {
     let radius = sent_column_radius(config)?;
     if radius.clamped {
         static LOGGED: std::sync::Once = std::sync::Once::new();
@@ -620,7 +620,7 @@ pub fn horizon_large_dripstone_cells_with(
     } else {
         large_dripstone_json(config)?
     };
-    horizon_configured_feature_cells(&json, origin, rng, block)
+    velors_configured_feature_cells(&json, origin, rng, block)
 }
 
 /// Bedrock block name for one written cell, for
@@ -633,7 +633,7 @@ pub fn horizon_large_dripstone_cells_with(
 /// empty vec alone cannot distinguish stateless-known
 /// from unknown.
 pub fn bedrock_block_name(
-    cell: &HorizonPlacedCell,
+    cell: &VelorsPlacedCell,
 ) -> Option<&'static str> {
     match cell.name.strip_prefix("minecraft:")
         .unwrap_or(cell.name) {
@@ -659,10 +659,10 @@ pub fn bedrock_block_name(
 /// -> `merge`); a missing or unrecognised thickness falls
 /// back to `tip` rather than stamping an invalid Bedrock
 /// state the registry would reject or mis-encode. That
-/// fallback is defensive only — Horizon writes through the
+/// fallback is defensive only — Velors writes through the
 /// palette, so it should never trigger on real cells.
 pub fn bedrock_states(
-    cell: &HorizonPlacedCell,
+    cell: &VelorsPlacedCell,
 ) -> Vec<(String, StateValue)> {
     if bedrock_block_name(cell)
         != Some("minecraft:pointed_dripstone") {
@@ -774,7 +774,7 @@ mod tests {
         large.column_radius = (61, 62);
         assert!(large_dripstone_json(&large).is_err());
         let mut rng = LegacyRandom::new(7);
-        assert!(horizon_large_dripstone_cells_with(
+        assert!(velors_large_dripstone_cells_with(
             &large, (0, 45, 0), &mut rng, tall_cave).is_err());
         assert_eq!(rng.next_long(), LegacyRandom::new(7).next_long());
     }
@@ -798,7 +798,7 @@ mod tests {
     #[test]
     fn cluster_places_pointed_and_base_in_cave() {
         let mut rng = LegacyRandom::new(42);
-        let outcome = horizon_dripstone_cluster_cells(
+        let outcome = velors_dripstone_cluster_cells(
             (0, 45, 0), &mut rng, cave).unwrap();
         assert!(outcome.placed);
         assert!(outcome.count("pointed_dripstone") > 0,
@@ -819,7 +819,7 @@ mod tests {
     #[test]
     fn cluster_in_solid_places_nothing() {
         let mut rng = LegacyRandom::new(42);
-        let outcome = horizon_dripstone_cluster_cells(
+        let outcome = velors_dripstone_cluster_cells(
             (0, 45, 0), &mut rng, |_, _, _| Some("stone")).unwrap();
         assert!(!outcome.placed);
         assert!(outcome.cells.is_empty());
@@ -828,7 +828,7 @@ mod tests {
     #[test]
     fn large_places_dripstone_block_column() {
         let mut rng = LegacyRandom::new(7);
-        let outcome = horizon_large_dripstone_cells(
+        let outcome = velors_large_dripstone_cells(
             (0, 45, 0), &mut rng, tall_cave).unwrap();
         assert!(outcome.placed);
         assert!(outcome.count("dripstone_block") > 0,
@@ -840,7 +840,7 @@ mod tests {
     #[test]
     fn large_in_solid_places_nothing() {
         let mut rng = LegacyRandom::new(7);
-        let outcome = horizon_large_dripstone_cells(
+        let outcome = velors_large_dripstone_cells(
             (0, 45, 0), &mut rng, |_, _, _| Some("stone")).unwrap();
         assert!(!outcome.placed);
         assert!(outcome.cells.is_empty());
@@ -849,19 +849,19 @@ mod tests {
     #[test]
     fn solid_origin_draws_no_rng_either_feature() {
         // Documented contract the production caller relies
-        // on for stream neutrality: Horizon checks the
+        // on for stream neutrality: Velors checks the
         // origin before any sample, so a solid origin
         // places nothing AND leaves the dedicated stream
         // untouched (unlike a placed attempt).
         let mut rng = LegacyRandom::new(42);
-        let outcome = horizon_dripstone_cluster_cells(
+        let outcome = velors_dripstone_cluster_cells(
             (0, 45, 0), &mut rng, |_, _, _| Some("stone"))
             .unwrap();
         assert!(!outcome.placed);
         assert_eq!(rng.next_long(),
                    LegacyRandom::new(42).next_long());
         let mut rng = LegacyRandom::new(7);
-        let outcome = horizon_large_dripstone_cells(
+        let outcome = velors_large_dripstone_cells(
             (0, 45, 0), &mut rng, |_, _, _| Some("stone"))
             .unwrap();
         assert!(!outcome.placed);
@@ -871,7 +871,7 @@ mod tests {
 
     #[test]
     fn bedrock_states_map_merge_and_hanging() {
-        let cell = HorizonPlacedCell {
+        let cell = VelorsPlacedCell {
             pos: (1, 2, 3),
             name: "pointed_dripstone",
             properties: vec![
@@ -885,7 +885,7 @@ mod tests {
              StateValue::Str("merge".to_string())),
             ("hanging".to_string(), StateValue::Int(1)),
         ]);
-        let up = HorizonPlacedCell {
+        let up = VelorsPlacedCell {
             pos: (1, 2, 3),
             name: "pointed_dripstone",
             properties: vec![
@@ -899,7 +899,7 @@ mod tests {
              StateValue::Str("frustum".to_string())),
             ("hanging".to_string(), StateValue::Int(0)),
         ]);
-        let base = HorizonPlacedCell {
+        let base = VelorsPlacedCell {
             pos: (1, 2, 3),
             name: "dripstone_block",
             properties: Vec::new(),
@@ -949,7 +949,7 @@ mod tests {
         assert!(sent_column_radius(&large).is_err());
         assert!(large_dripstone_sent_json(&large).is_err());
         let mut rng = LegacyRandom::new(5);
-        assert!(horizon_large_dripstone_cells_with(
+        assert!(velors_large_dripstone_cells_with(
             &large, (0, 45, 0), &mut rng, tall_cave).is_err());
         assert_eq!(rng.next_long(),
                    LegacyRandom::new(5).next_long());
@@ -960,7 +960,7 @@ mod tests {
         let mut cluster = ClusterConfig::default();
         cluster.radius = (8, 2);
         let mut rng = LegacyRandom::new(11);
-        assert!(horizon_dripstone_cluster_cells_with(
+        assert!(velors_dripstone_cluster_cells_with(
             &cluster, (0, 45, 0), &mut rng, cave).is_err());
         assert_eq!(rng.next_long(),
                    LegacyRandom::new(11).next_long());
@@ -972,10 +972,10 @@ mod tests {
         // three documented names, and pointed cells always
         // map to a real Bedrock thickness + hanging bit.
         let mut rng = LegacyRandom::new(42);
-        let cluster = horizon_dripstone_cluster_cells(
+        let cluster = velors_dripstone_cluster_cells(
             (0, 45, 0), &mut rng, cave).unwrap();
         let mut rng = LegacyRandom::new(7);
-        let large = horizon_large_dripstone_cells(
+        let large = velors_large_dripstone_cells(
             (0, 45, 0), &mut rng, tall_cave).unwrap();
         for cell in cluster.final_cells().iter()
             .chain(large.final_cells().iter()) {
@@ -1004,7 +1004,7 @@ mod tests {
             if let Some(t) = thickness {
                 properties.push(("thickness", t));
             }
-            let cell = HorizonPlacedCell {
+            let cell = VelorsPlacedCell {
                 pos: (0, 0, 0),
                 name: "pointed_dripstone",
                 properties,
@@ -1033,14 +1033,14 @@ mod tests {
             ("", None),
             ("minecraft:", None),
         ] {
-            let cell = HorizonPlacedCell {
+            let cell = VelorsPlacedCell {
                 pos: (0, 0, 0), name, properties: Vec::new(),
             };
             assert_eq!(bedrock_block_name(&cell), want, "{name}");
         }
         // Prefixed pointed cells still get Bedrock states;
         // unknown cells get none AND no name (skip, not stone).
-        let cell = HorizonPlacedCell {
+        let cell = VelorsPlacedCell {
             pos: (0, 0, 0),
             name: "minecraft:pointed_dripstone",
             properties: vec![
@@ -1058,7 +1058,7 @@ mod tests {
     fn json_carries_every_vendored_decode_field() {
         // Field names exactly as vendored decode reads them
         // (dripstone.rs:266-314 cluster, :602-669 large); a
-        // renamed/dropped field would fail Horizon decode
+        // renamed/dropped field would fail Velors decode
         // opaquely at placement time instead of here.
         let cluster =
             dripstone_cluster_json(&ClusterConfig::default())
@@ -1225,13 +1225,13 @@ mod tests {
         // on: identical seed + snapshot, identical writes.
         let run = || {
             let mut rng = LegacyRandom::new(42);
-            horizon_dripstone_cluster_cells(
+            velors_dripstone_cluster_cells(
                 (0, 45, 0), &mut rng, cave).unwrap()
         };
         assert_eq!(run(), run());
         let run = || {
             let mut rng = LegacyRandom::new(7);
-            horizon_large_dripstone_cells(
+            velors_large_dripstone_cells(
                 (0, 45, 0), &mut rng, tall_cave).unwrap()
         };
         assert_eq!(run(), run());
@@ -1296,7 +1296,7 @@ mod tests {
         // Cluster pool water is the third writable cell:
         // named, but no Bedrock states (caller uses `put`).
         for name in ["water", "minecraft:water"] {
-            let cell = HorizonPlacedCell {
+            let cell = VelorsPlacedCell {
                 pos: (0, 41, 0), name, properties: Vec::new(),
             };
             assert_eq!(bedrock_block_name(&cell),

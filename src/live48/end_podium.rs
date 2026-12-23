@@ -1,9 +1,9 @@
-//! End exit podium placement, live from vendored Horizon.
+//! End exit podium placement, live from vendored Velors.
 //!
 //! The podium stamp is NOT reimplemented here: every cell
-//! below is written by Horizon's own
-//! `horizon_world::worldgen::end_podium::EndPodiumFeature::
-//! place` (crates/horizon-world/src/worldgen/end_podium.rs,
+//! below is written by Velors's own
+//! `velors_world::worldgen::end_podium::EndPodiumFeature::
+//! place` (crates/velors-world/src/worldgen/end_podium.rs,
 //! 174 lines, LGPL-3.0-or-later, see NOTICE.md), decoded
 //! through its real `EndPodiumFeature::from_json(json,
 //! &FeatureBlockBindings)` entry point (`{"active": bool}`,
@@ -20,7 +20,7 @@
 //!   the vendored decoder can bind its ids -- no Bedrock
 //!   name ever resolves through it;
 //! * a recording `FeatureWorld + PlacementContext` world
-//!   that answers Horizon's `block()` reads from the
+//!   that answers Velors's `block()` reads from the
 //!   caller's existing-block lookup, captures its
 //!   `set_block` writes (flags 3, as vendored), and records
 //!   its `destroy_block_without_entity(pos, true)` calls,
@@ -35,7 +35,7 @@
 //! `torch_facing_direction = X` -- the same mapping the
 //! old local `dimensions::end_exit_podium_torches` stamp
 //! already used, values north/east/south/west unchanged.
-//! Cell order is Horizon's own write order (x fastest, then
+//! Cell order is Velors's own write order (x fastest, then
 //! y, then z over the [-4,-1,-4]..[4,32,4] box; the
 //! r < 3.5 sphere gate means writes only land at
 //! dy -1..=3 despite the tall box), then the bedrock
@@ -48,7 +48,7 @@
 //! writes + 4 torches, final active disc = 20 end_portal
 //! cells around the bedrock column.
 //!
-//! Active vs inactive is Horizon's, not re-derived: when
+//! Active vs inactive is Velors's, not re-derived: when
 //! `active`, the end-stone skirt / air-above / portal-disc
 //! writes go through its `replace()`: a cell already
 //! holding the same block kind (end_stone / air /
@@ -56,7 +56,7 @@
 //! existing block is destroyed with drops
 //! (`destroy_block_without_entity(pos, true)`, recorded in
 //! `EndPodiumPlacement::destroyed`) before the write. When
-//! inactive, Horizon never reads or destroys: every cell
+//! inactive, Velors never reads or destroys: every cell
 //! is a plain write and the disc centre is air. The
 //! bedrock ring/column/torches are plain writes in both
 //! modes. Callers that stamp into a live world should use
@@ -80,9 +80,9 @@
 //! `EndDragonFight::podium_stamp(existing)` (shape
 //! allowlists `podium_cell_in_shape` /
 //! `podium_torch_allowed` applied there; a test
-//! below pins that every Horizon cell/torch
+//! below pins that every Velors cell/torch
 //! satisfies those bounds, so the allowlist drops
-//! nothing today -- if vendored Horizon expands
+//! nothing today -- if vendored Velors expands
 //! the stamp, that test fails before generation
 //! can silently clip it; the wrapper also clips
 //! `destroyed_loot` to cells that survive the
@@ -120,7 +120,7 @@
 //! spurious drop is suppressed -- pinned by
 //! test), and packed/blue ice stay in the loot
 //! list for the server destroy path to decide.
-//! Horizon scope, pinned by tests: only the
+//! Velors scope, pinned by tests: only the
 //! active replace-kind cells (skirt / air-above /
 //! disc) ever destroy, but the bedrock column
 //! and torch cells sit inside that box, so a
@@ -140,7 +140,7 @@
 //! Inactive placements destroy nothing: a foreign
 //! block anywhere under an inactive stamp (first
 //! fight / re-summon) is overwritten lootless,
-//! exactly as vendored Horizon (vanilla) does.
+//! exactly as vendored Velors (vanilla) does.
 //! Pass9 harmonization fixes in this file only:
 //! the no-drop filter's `_glass` suffix was eating
 //! tinted/hard glass loot (both drop themselves
@@ -173,9 +173,9 @@
 //! the 20 non-centre air disc cells paper-destroy,
 //! no loot). Report-only, NOT touched by this
 //! lane: a misplaced duplicate adapter sits at
-//! `crates/horizon-world/src/live48/end_podium.rs`
+//! `crates/velors-world/src/live48/end_podium.rs`
 //! (468 lines, unmounted -- no `live48` declaration
-//! in horizon-world, so it is not compiled; the
+//! in velors-world, so it is not compiled; the
 //! integrator should delete or relocate it, it is
 //! not this file and must not be wired as-is).
 //! No fully-live/vanilla claim from this lane:
@@ -183,10 +183,10 @@
 //! gate.
 use std::collections::HashMap;
 
-use horizon_world::registry::BlockStateId;
-use horizon_world::worldgen::end_podium::EndPodiumFeature;
-use horizon_world::worldgen::feature::FeatureWorld;
-use horizon_world::worldgen::placement::{
+use velors_world::registry::BlockStateId;
+use velors_world::worldgen::end_podium::EndPodiumFeature;
+use velors_world::worldgen::feature::FeatureWorld;
+use velors_world::worldgen::placement::{
     PlacementContext, PlacementQueryError,
 };
 
@@ -221,18 +221,18 @@ pub struct PodiumCell {
     pub torch_facing: Option<&'static str>,
 }
 
-/// What one Horizon podium placement produced, in
-/// Horizon's write order.
+/// What one Velors podium placement produced, in
+/// Velors's write order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EndPodiumPlacement {
-    /// Every `set_block` Horizon issued, torches
+    /// Every `set_block` Velors issued, torches
     /// included. Apply in order: the bedrock column
     /// overwrites the disc centre and the torches
     /// overwrite air cells. When `active` and the
     /// existing lookup already held the same block kind,
-    /// Horizon skipped the cell, so it is absent here.
+    /// Velors skipped the cell, so it is absent here.
     pub cells: Vec<PodiumCell>,
-    /// Cells Horizon asked to destroy with drops before
+    /// Cells Velors asked to destroy with drops before
     /// overwriting (`destroy_block_without_entity(pos,
     /// true)`; active placements only). The caller owns
     /// the loot; see the module header's REMAINDER note.
@@ -249,7 +249,7 @@ impl EndPodiumPlacement {
     /// Destroyed cells that can actually drop loot:
     /// `destroyed_blocks` minus the names that drop
     /// nothing under vanilla destroy-with-drops --
-    /// air / cave_air / void_air (Horizon destroys
+    /// air / cave_air / void_air (Velors destroys
     /// them on paper when the disc/skirt replaces
     /// open air, 37 cells over air), the podium's
     /// own unobtainables bedrock / end_portal, and
@@ -378,10 +378,10 @@ fn drops_nothing(name: &str) -> bool {
 }
 
 /// Exit podium at `origin` (the portal-disc centre),
-/// computed live by Horizon's `EndPodiumFeature::place`.
+/// computed live by Velors's `EndPodiumFeature::place`.
 /// `existing(x, y, z)` names the block currently at a
 /// cell (Bedrock name, e.g. from
-/// `world.block_name(x, y, z, DIM_END)`); Horizon reads
+/// `world.block_name(x, y, z, DIM_END)`); Velors reads
 /// it only when `active`, to skip same-kind cells and
 /// destroy-with-drops the rest. Unknown names count as
 /// "some other block": never same-kind, always replaced.
@@ -394,14 +394,14 @@ where
     F: Fn(i32, i32, i32) -> S,
     S: AsRef<str>,
 {
-    let feature = horizon_end_podium_feature(active);
+    let feature = velors_end_podium_feature(active);
     let mut world = RecordingWorld {
         existing,
         origin: [origin.0, origin.1, origin.2],
         writes: Vec::new(),
         destroyed: Vec::new(),
     };
-    // The recording world is infallible and Horizon
+    // The recording world is infallible and Velors
     // bounds its own work (9x34x9 = 2754 cells, far under
     // its 1,048,576 work limit), so place() cannot fail
     // here; if a future vendored change made it fallible
@@ -439,7 +439,7 @@ where
 }
 
 /// Exit-podium cells at the origin portal Y, computed
-/// live by Horizon -- drop-in replacement for the old
+/// live by Velors -- drop-in replacement for the old
 /// local `dimensions::end_exit_podium_cells` (identical
 /// signature and final overlay: bedrock ring + end-stone
 /// skirt below, portal disc when `active` else air,
@@ -465,12 +465,12 @@ pub fn end_exit_podium_cells(
     .collect()
 }
 
-/// Exit-podium wall torches, from Horizon's own torch
+/// Exit-podium wall torches, from Velors's own torch
 /// writes -- drop-in replacement for the old local
 /// `dimensions::end_exit_podium_torches` (identical
 /// signature: four `(pos, torch_facing_direction)`
 /// pairs on the bedrock column at portal_y+2, facing
-/// outward, in Horizon's north/east/south/west order).
+/// outward, in Velors's north/east/south/west order).
 #[cfg(test)]
 pub fn end_exit_podium_torches(
 ) -> [((i32, i32, i32), &'static str); 4] {
@@ -489,12 +489,12 @@ pub fn end_exit_podium_torches(
             found += 1;
         }
     }
-    debug_assert_eq!(found, 4, "Horizon podium torch count");
+    debug_assert_eq!(found, 4, "Velors podium torch count");
     torches
 }
 
 /// Java state id -> (Bedrock block name, torch facing).
-/// Horizon writes only bedrock / end_stone / end_portal
+/// Velors writes only bedrock / end_stone / end_portal
 /// / air / wall_torch here; cave_air / void_air exist in
 /// the synthetic registry solely because
 /// `FeatureBlockBindings::new` requires them, and map to
@@ -524,11 +524,11 @@ fn bedrock_name(
 }
 
 /// Bedrock existing-block name -> synthetic Java id, for
-/// Horizon's active-mode same-kind test. Only end_stone
-/// / air / end_portal can ever be "same kind" (Horizon's
+/// Velors's active-mode same-kind test. Only end_stone
+/// / air / end_portal can ever be "same kind" (Velors's
 /// `same_blocks` sets); cave_air / void_air keep their
 /// own ids so they are destroyed and replaced, exactly
-/// as Horizon's name-keyed sets dictate. Everything
+/// as Velors's name-keyed sets dictate. Everything
 /// else maps to bedrock, a state in no same-kind set,
 /// i.e. "some other block".
 fn existing_id(name: &str) -> BlockStateId {
@@ -543,11 +543,11 @@ fn existing_id(name: &str) -> BlockStateId {
 }
 
 /// The podium's OWN final blocks that sit inside
-/// Horizon's active replace box: the bedrock column
+/// Velors's active replace box: the bedrock column
 /// (origin..origin+3, whose centre cell the disc
 /// replace reads and whose upper cells the air-above
 /// replace reads) and the four torches at origin+2
-/// (air-above replace). Horizon writes those cells
+/// (air-above replace). Velors writes those cells
 /// plain AFTER the box loop, so on a re-activation
 /// its replace would otherwise see bedrock/torch,
 /// judge them not same-kind, and destroy them --
@@ -555,7 +555,7 @@ fn existing_id(name: &str) -> BlockStateId {
 /// plain column/torch writes land on top. When the
 /// existing block at exactly those cells already is
 /// the podium's own final block, report the
-/// replace-kind id Horizon is about to write
+/// replace-kind id Velors is about to write
 /// (end_portal at the disc centre, air above), so
 /// the cell is skipped like every other same-kind
 /// cell and only the unconditional bedrock/torch
@@ -595,16 +595,16 @@ fn own_podium_same_kind(
     }
 }
 
-/// The ten-state Java registry Horizon's podium decoder
+/// The ten-state Java registry Velors's podium decoder
 /// needs: air / cave_air / void_air for the bindings,
 /// plus bedrock / end_stone / end_portal and the four
 /// wall_torch facings for `EndPodiumFeature::from_json`
 /// (its torch decode is `{"id":"wall_torch","properties":
 /// {"facing":...}}`, so each facing must be a real state
 /// or the codec silently keeps the default).
-fn horizon_podium_registry(
-) -> horizon_world::registry::BlockRegistry {
-    use horizon_core::nbt::Tag;
+fn velors_podium_registry(
+) -> velors_world::registry::BlockRegistry {
+    use velors_core::nbt::Tag;
     let state = |id: &str| {
         Tag::compound([("id", Tag::String(id.into()))])
     };
@@ -620,11 +620,11 @@ fn horizon_podium_registry(
             ),
         ])
     };
-    horizon_world::registry::BlockRegistry::from_nbt(
+    velors_world::registry::BlockRegistry::from_nbt(
         &Tag::compound([
             (
                 "DataVersion",
-                Tag::Int(horizon_world::DATA_VERSION),
+                Tag::Int(velors_world::DATA_VERSION),
             ),
             (
                 "states",
@@ -658,12 +658,12 @@ fn horizon_podium_registry(
     .expect("synthetic end-podium registry is valid")
 }
 
-/// Decode Horizon's podium feature for one `active`
+/// Decode Velors's podium feature for one `active`
 /// value, cached per thread like the gateway lane: the
 /// feature owns its bound ids, no registry reference
 /// escapes, and restamping on every End entry / dragon
 /// death does not re-decode.
-fn horizon_end_podium_feature(active: bool) -> EndPodiumFeature {
+fn velors_end_podium_feature(active: bool) -> EndPodiumFeature {
     thread_local! {
         static CACHE: std::cell::RefCell<
             HashMap<bool, EndPodiumFeature>,
@@ -678,8 +678,8 @@ fn horizon_end_podium_feature(active: bool) -> EndPodiumFeature {
         // "type" key feature_graph dispatches on is not
         // read by from_json itself).
         let json = format!("{{\"active\":{active}}}");
-        let registry = horizon_podium_registry();
-        let bindings = horizon_world::worldgen::block_feature::
+        let registry = velors_podium_registry();
+        let bindings = velors_world::worldgen::block_feature::
             FeatureBlockBindings::new(
                 &registry,
                 std::collections::BTreeSet::new(),
@@ -697,7 +697,7 @@ fn horizon_end_podium_feature(active: bool) -> EndPodiumFeature {
 /// Recording `FeatureWorld + PlacementContext`: reads
 /// answer from writes so far, then the caller's
 /// existing-block lookup; writes and destroy requests
-/// are recorded in Horizon's order.
+/// are recorded in Velors's order.
 struct RecordingWorld<F> {
     existing: F,
     /// Podium origin, for `own_podium_same_kind`.
@@ -759,8 +759,8 @@ where
     /// disc sits at y 64, well inside it.
     fn generation(
         &self,
-    ) -> horizon_world::worldgen::anchor::WorldGenerationContext {
-        horizon_world::worldgen::anchor::WorldGenerationContext::new(
+    ) -> velors_world::worldgen::anchor::WorldGenerationContext {
+        velors_world::worldgen::anchor::WorldGenerationContext::new(
             0, 256, 63,
         )
     }
@@ -775,7 +775,7 @@ where
 
     fn height(
         &mut self,
-        _kind: horizon_world::heightmap::HeightmapType,
+        _kind: velors_world::heightmap::HeightmapType,
         _x: i32,
         _z: i32,
     ) -> Result<i32, PlacementQueryError> {
@@ -795,7 +795,7 @@ where
     /// The one PlacementContext call podium placement
     /// makes: record the destroy-with-drops request for
     /// the caller instead of the trait default's
-    /// `Unavailable`, which would make Horizon fail the
+    /// `Unavailable`, which would make Velors fail the
     /// whole active placement. Returning true accepts
     /// the request, as a live level would.
     fn destroy_block_without_entity(
@@ -803,7 +803,7 @@ where
         position: [i32; 3],
         drop_resources: bool,
     ) -> Result<bool, PlacementQueryError> {
-        // Honour the flag: vendored Horizon always
+        // Honour the flag: vendored Velors always
         // passes true, but a destroy WITHOUT drops
         // must never enter the loot contract -- the
         // caller would invent items vanilla never
@@ -814,7 +814,7 @@ where
         }
         // Capture what is being destroyed NOW: after the
         // stamp overwrites the cell the name is gone and
-        // no loot can be dropped for it. A cell Horizon
+        // no loot can be dropped for it. A cell Velors
         // already wrote this placement (does not happen
         // in the vendored box loop, which visits each
         // cell once) would report the written name, the
@@ -868,7 +868,7 @@ mod tests {
 
     #[test]
     fn synthetic_registry_ids_are_pinned() {
-        let registry = horizon_podium_registry();
+        let registry = velors_podium_registry();
         assert_eq!(registry.default_state("minecraft:air"), Some(AIR));
         assert_eq!(
             registry.default_state("minecraft:bedrock"),
@@ -908,7 +908,7 @@ mod tests {
     }
 
     /// Same pins dimensions.rs puts on the local stamp,
-    /// now against Horizon's live output.
+    /// now against Velors's live output.
     #[test]
     fn active_podium_shape_matches_dimensions_pins() {
         let pod = end_exit_podium_cells(true);
@@ -977,7 +977,7 @@ mod tests {
             .all(|(_, name)| *name != "minecraft:torch"));
     }
 
-    /// Inactive placement is unconditional: Horizon never
+    /// Inactive placement is unconditional: Velors never
     /// reads the existing world and never destroys.
     #[test]
     fn inactive_never_reads_or_destroys() {
@@ -1005,7 +1005,7 @@ mod tests {
 
     /// Active over air: air-above cells are same-kind and
     /// skipped; the end-stone skirt and portal disc
-    /// destroy the air they replace (Horizon replace()).
+    /// destroy the air they replace (Velors replace()).
     #[test]
     fn active_over_air_skips_same_kind_and_destroys_rest() {
         let placement = end_podium_placement(
@@ -1148,7 +1148,7 @@ mod tests {
         assert!(inactive.destroyed_loot_cells().is_empty());
     }
     /// Pass6 contract edges the server lane relies on:
-    /// destroyed positions are unique, in Horizon
+    /// destroyed positions are unique, in Velors
     /// order, and each is overwritten by a later cell;
     /// bedrock/end_portal are destroyed (recorded in
     /// destroyed_blocks) but NEVER reach the loot
@@ -1264,7 +1264,7 @@ mod tests {
             !(cell.pos.1 == oy - 1
                 && cell.name == "minecraft:end_stone")));
     }
-    /// Pass8: every Horizon cell/torch satisfies the
+    /// Pass8: every Velors cell/torch satisfies the
     /// dimensions shape allowlists (`podium_cell_in_
     /// shape` / `podium_torch_allowed`, private there,
     /// bounds mirrored here), active and inactive, so
@@ -1313,7 +1313,7 @@ mod tests {
 
     /// Pass8: the widened no-drop filter, pinned name
     /// by name. Each name fills the whole replace box:
-    /// Horizon destroys all 108 replace cells and
+    /// Velors destroys all 108 replace cells and
     /// records them, but none may reach the loot list
     /// (server destroy path has no no-drop arm for
     /// several of these -- the end_portal leak shape).
@@ -1511,7 +1511,7 @@ mod tests {
     }
 
     /// Pass9: a destroy WITHOUT drops never enters
-    /// the loot contract. Vendored Horizon always
+    /// the loot contract. Vendored Velors always
     /// passes `drop_resources=true`; the adapter
     /// honours the flag anyway so a vendored change
     /// cannot make the caller invent loot.

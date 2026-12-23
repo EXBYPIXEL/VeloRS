@@ -2,7 +2,7 @@
 //! selection, connector matching, depth-limited expansion, bounding
 //! box collision, fallback (terminator) pools and terrain projection.
 //!
-//! This is the vanilla/Horizon-style machinery (pool -> element ->
+//! This is the vanilla/Velors-style machinery (pool -> element ->
 //! connector -> target pool) adapted to Bedrock 1.21.50 and to the
 //! embedded template set. The embedded templates carry no jigsaw
 //! blocks, so connectors are declared per piece category in
@@ -14,35 +14,35 @@
 //! foundations are shared with every other structure.
 //!
 //! Provenance: `can_attach` and the container-fit check follow
-//! Horizon's `crates/horizon-world/src/worldgen/structure/
-//! jigsaw.rs` (horizon-rust/horizon, LGPL-3.0-or-later; see
+//! Velors's `crates/velors-world/src/worldgen/structure/
+//! jigsaw.rs` (velors-rust/velors, LGPL-3.0-or-later; see
 //! NOTICE.md), adapted to synthesized connectors and marked at
-//! each site; where the vendored API is public the Horizon code
+//! each site; where the vendored API is public the Velors code
 //! is called directly instead of copied (`Direction::
 //! normal/opposite`, `Projection::saved_name`, the whole
-//! `horizon_core::bounding_box::BoundingBox` surface behind
+//! `velors_core::bounding_box::BoundingBox` surface behind
 //! `BoundingBox3`, and `Connector`/`Junction` conversions to
-//! Horizon's `Jigsaw`/`Junction` records — Horizon's own
+//! Velors's `Jigsaw`/`Junction` records — Velors's own
 //! `can_attach`/`Free::fits` are `pub(super)`, so those two
-//! predicates stay local but run on the Horizon records/boxes).
+//! predicates stay local but run on the Velors records/boxes).
 //! Connector target names distinct from connector names,
 //! placement/selection priorities, empty elements ending a
 //! connector's expansion, guaranteed/limited elements,
 //! junction recording, ground-level deltas, ignore-bounds
 //! elements and pool aliases resolved once per assembly
-//! follow the same Horizon file. Deliberate adaptations for
+//! follow the same Velors file. Deliberate adaptations for
 //! synthesized pools: a missing/empty fallback pool does not
-//! kill the whole connector (Horizon skips the jigsaw when a
+//! kill the whole connector (Velors skips the jigsaw when a
 //! datapack pool is absent; our terminator pools can be
 //! legitimately empty for some village types), and
 //! processors are name-only (state/NBT processors surface as
 //! helpers for the stamper). Wave 2: candidate drawing now
-//! follows Horizon's `Candidates` state machine for both
+//! follows Velors's `Candidates` state machine for both
 //! `Draws::Vanilla` (target+fallback lists shuffled up front)
 //! and `Draws::Yung` (priority entries, then weighted picks
 //! without replacement, fallback only once the target pool is
-//! spent; `ignore_bounds` is YUNG-only, as in Horizon), free
-//! space is Horizon's nested `Free` (a connector stepping
+//! spent; `ignore_bounds` is YUNG-only, as in Velors), free
+//! space is Velors's nested `Free` (a connector stepping
 //! inside its parent piece draws children into that piece's
 //! box, siblings only), rotations and target jigsaws shuffle
 //! per candidate as in `Placer::children`, and an aligned
@@ -56,13 +56,13 @@
 //! rotations, the expansion hack growing a child's
 //! collision box upward without exempting the start piece,
 //! and processors running as a sequential pipeline) follow
-//! the same Horizon file / vanilla `JigsawPlacement`,
+//! the same Velors file / vanilla `JigsawPlacement`,
 //! rewritten for
 //! Bedrock because our templates carry no jigsaw blocks, so
 //! connectors are synthesized per category instead of read from
 //! template block entities.
 //!
-//! Direct-live Horizon calls (vendored copied code executed at
+//! Direct-live Velors calls (vendored copied code executed at
 //! runtime, Bedrock adaptation only mapping enums/tuples at the
 //! boundary): `Direction::normal/opposite`,
 //! `Rotation::rotate_direction` ([`Dir::rotated`]),
@@ -70,35 +70,35 @@
 //! `Projection::saved_name`, the `BoundingBox` surface behind
 //! [`BoundingBox3`] (`from_corners/intersects/is_inside/
 //! inflated/span/corners/center/moved/encapsulate`), and
-//! Horizon's `Jigsaw`/`Junction` records behind
-//! [`Connector::horizon_jigsaw`]/[`Junction::horizon`]
+//! Velors's `Jigsaw`/`Junction` records behind
+//! [`Connector::velors_jigsaw`]/[`Junction::velors`]
 //! (the `can_attach`/`Free::fits` predicates themselves are
-//! `pub(super)` in Horizon, so their checks run locally on
-//! those Horizon records/boxes).
+//! `pub(super)` in Velors, so their checks run locally on
+//! those Velors records/boxes).
 //! Adapted, NOT direct-live: `assemble_core` itself.
-//! Horizon's public `assemble/place_start/lay_out_children`
+//! Velors's public `assemble/place_start/lay_out_children`
 //! require datapack `Pools` (JSON), `StructureResources`
 //! (Java block registry + NBT templates carrying jigsaw
 //! blocks), `FeatureBlockBindings` and a `RandomSource`;
 //! this module's boundary instead has synthesized connectors,
 //! centre-based [`PlacedPiece`]s, `size_of`/`height_at`
-//! closures, `PyRandom`, and Bedrock-only fields Horizon
+//! closures, `PyRandom`, and Bedrock-only fields Velors
 //! `PoolPiece` does not carry (depth, processors,
 //! `max_slope`, `min_base_y`, `max_pieces`). Driving assembly
-//! through Horizon `assemble` would mean synthesizing Java
+//! through Velors `assemble` would mean synthesizing Java
 //! NBT templates/registry here and dropping those fields, so
 //! the queue/candidate/placement loop stays a local
-//! adaptation of Horizon's `Placer::children`/`Candidates`
+//! adaptation of Velors's `Placer::children`/`Candidates`
 //! semantics until templates carry real jigsaw blocks.
 //! Processors, pool aliases, terrain adaptation and start
-//! checks likewise stay adapted: Horizon's processor/start-
+//! checks likewise stay adapted: Velors's processor/start-
 //! check entry points are private or need Java registry/
 //! column queries whose semantics differ from this API.
 //! In particular `Candidates` (Vanilla + YUNG draws),
 //! `FreeSpace` (nested free) and `can_attach_rotated` are
-//! LOCAL re-implementations of Horizon's private/`pub(super)`
-//! `Candidates`/`Free`/`can_attach`, running on Horizon
-//! records/boxes -- adapted, not direct-live Horizon calls,
+//! LOCAL re-implementations of Velors's private/`pub(super)`
+//! `Candidates`/`Free`/`can_attach`, running on Velors
+//! records/boxes -- adapted, not direct-live Velors calls,
 //! and not a verbatim copy. They ARE live in the one
 //! `assemble_core` path every public entry point funnels
 //! into, and each placed piece carries its element's
@@ -109,7 +109,7 @@
 //! mounted is not live, and nothing below is phone-verified
 //! or claimed live in game):
 //! * Wired here: the three weighted-choice walks this file
-//!   owned now delegate the choice to vendored Horizon
+//!   owned now delegate the choice to vendored Velors
 //!   `WeightedList::sample` through `live48::weighted`
 //!   (`weighted_position` for the YUNG pool pick and the
 //!   random pool alias, `pick_index_roll32_with` for
@@ -128,7 +128,7 @@
 //!   total included), in `f64` so huge weights keep
 //!   their ratios. [`PlacedPiece`] now also carries its
 //!   element `projection` and effective
-//!   `ground_level_delta` (Horizon `PoolPiece` fields),
+//!   `ground_level_delta` (Velors `PoolPiece` fields),
 //!   so beardifier consumers read them off the piece
 //!   instead of recovering the delta from junctions;
 //!   the parallel delta vec and queue projection are
@@ -198,7 +198,7 @@
 //!   through [`assemble_drawing`], `assemble_core` takes
 //!   the [`can_attach`] specialization when both pieces
 //!   are unrotated (which takes the plain
-//!   [`Connector::horizon_jigsaw`] record), and
+//!   [`Connector::velors_jigsaw`] record), and
 //!   [`edge_connectors`] is built from [`edge_connector`]
 //!   with the flush size/2 east/south offsets `structures`
 //!   had to duplicate locally -- even-sized bastion
@@ -212,7 +212,7 @@
 //!   [`assemble_with_junctions`] stamp through
 //!   `structures::place_template_rec`, whose
 //!   `record_template_block` classifies every stamped
-//!   block via Horizon `vanilla_poi` into
+//!   block via Velors `vanilla_poi` into
 //!   `StructureRecords::pois`, `village_spawns` claims
 //!   beds/workstations/bell off the same pieces, and
 //!   `server`'s `PoiManager` is the single POI owner.
@@ -232,7 +232,7 @@
 //!   any-branch skipping, [`block_rot_keeps`]/
 //!   [`gravity_offset`] recurse into ApplyRandom/Capped/
 //!   Condition nests, an unsizable start element places
-//!   nothing instead of a phantom 1x1 piece (Horizon
+//!   nothing instead of a phantom 1x1 piece (Velors
 //!   `place_start` None), non-positive child sizes skip
 //!   the candidate, and the max-distance container
 //!   saturates instead of wrapping.
@@ -279,7 +279,7 @@
 //!   from the template's own final_state. Beardifier/bounds
 //!   API ([`assembly_bounds`], [`PlacedPiece::ground_y`],
 //!   [`BoundingBox3::is_close_to_chunk`],
-//!   [`BoundingBox3::horizon_center`]/`volume`/
+//!   [`BoundingBox3::velors_center`]/`volume`/
 //!   `corners`/`moved`/`inflated`,
 //!   [`TemplatePool::total_weight`]) -- consumers are
 //!   `structures::capture_jigsaw_beard` (which still
@@ -314,14 +314,14 @@
 //!   capped-recursing existence semantics unchanged.
 //! * Junction dest projection (2026-12-16, jigsaw lane,
 //!   grep-verified, no cargo, not phone-verified):
-//!   [`Junction`] now carries Horizon's `dest_projection`
+//!   [`Junction`] now carries Velors's `dest_projection`
 //!   itself, recorded in `assemble_core` exactly as
-//!   Horizon `Placer::children` records it -- the parent
+//!   Velors `Placer::children` records it -- the parent
 //!   piece's junction names the child's projection, the
 //!   child's junction names the parent's (rigid parent ->
 //!   `Rigid`, else `TerrainMatching`) -- so
-//!   [`Junction::horizon`] no longer needs a caller to
-//!   supply (or guess) it and [`Junction::from_horizon`]
+//!   [`Junction::velors`] no longer needs a caller to
+//!   supply (or guess) it and [`Junction::from_velors`]
 //!   round-trips whole. This is live data on the real
 //!   `assemble_with_junctions` path (village + ancient
 //!   city in `structures`); the beard capture there still
@@ -369,9 +369,9 @@
 //!   (identical in-range values and RNG stream;
 //!   production coordinates never reach these
 //!   edges). A connector offset of `i32::MIN` is
-//!   clamped before Horizon's `transform` negates
+//!   clamped before Velors's `transform` negates
 //!   it. [`BoundingBox3::moved`] delegates to
-//!   Horizon, saturating at the edge like
+//!   Velors, saturating at the edge like
 //!   `inflated_xz_y` (core saturates both). Chance
 //!   values must be finite
 //!   to fire: an infinite `Mossify`/`BlockAge`/
@@ -430,7 +430,7 @@
 //!   no production pool constructs `Capped` /
 //!   `Condition` / `ApplyRandom`, so that machinery
 //!   remains inert in game until pool data does).
-//!   [`Processor::BlockAge`] now follows Horizon
+//!   [`Processor::BlockAge`] now follows Velors
 //!   `block_age` arm for arm (0.5 gate for
 //!   stone/stone-bricks/chiseled and the stairs tag,
 //!   mossy-vs-plain pair by mossiness, slabs/walls
@@ -443,7 +443,7 @@
 //!   this is live on the trail-ruins pool
 //!   (`Mossify(0.2)` + `BlockAge(0.2)` in `structures`).
 //!   Assembly now caches the junction heightmap sample
-//!   once per connector (Horizon `base_height`) and
+//!   once per connector (Velors `base_height`) and
 //!   the candidate footprint once per rotation, instead
 //!   of re-calling `height_at`/`size_of` on every
 //!   candidate/rotation/mate attempt; placement, RNG
@@ -458,12 +458,12 @@
 //!   `height_at` calls on the live village house path
 //!   (`max_slope` in `structures`). The expansion
 //!   hack's `expand_to` is now computed once per
-//!   candidate rotation, as Horizon computes it before
+//!   candidate rotation, as Velors computes it before
 //!   the mate loop, in centre-relative arithmetic (no
 //!   per-mate recompute or target vec, and the inside
 //!   test stays exact at extreme centres), and its
 //!   `max_size` walk counts only elements a draw can
-//!   pick -- Horizon's weight-expanded templates --
+//!   pick -- Velors's weight-expanded templates --
 //!   so a weight-0 element reserves no room unless it
 //!   is guaranteed (vanilla draws) or YUNG-priority
 //!   (YUNG draws), the two ways such an element can
@@ -474,29 +474,29 @@
 //!   cargo, not phone-verified; `docs/
 //!   ADAPTER_ADOPTION_ORDER.md` step 5, distinct from
 //!   the slope-cache "Step 5" above): the local
-//!   `horizon_rotation` copy is deleted and the shared
-//!   `crate::horizon_adapter::horizon_rotation` is
+//!   `velors_rotation` copy is deleted and the shared
+//!   `crate::velors_adapter::velors_rotation` is
 //!   imported for `Connector::rotated_offset` (its
 //!   only remaining site; the 3-D offset transform
 //!   itself stays local, it is not covered by
 //!   `bedrock_template_local_pos`), `Dir::rotated`
-//!   delegates to `horizon_direction_rotated`, and
+//!   delegates to `velors_direction_rotated`, and
 //!   `Projection::saved_name`/`from_saved_name`
-//!   delegate to `horizon_projection_name`/
-//!   `horizon_projection_from_name` behind the
+//!   delegate to `velors_projection_name`/
+//!   `velors_projection_from_name` behind the
 //!   unchanged lane signatures. Bodies are identical
-//!   (adapter `horizon_rotation` is the same
+//!   (adapter `velors_rotation` is the same
 //!   `Rotation::ALL[rem_euclid(4)]` mapping,
-//!   `horizon_direction_rotated` the same
+//!   `velors_direction_rotated` the same
 //!   `rotate_direction`, projection names the same
-//!   Horizon `saved_name` scan), so no placement,
+//!   Velors `saved_name` scan), so no placement,
 //!   rotation or serialized name changes; pinned
 //!   exhaustively in
-//!   `horizon_rotation_and_transform_delegation` and
-//!   `horizon_direction_and_projection_round_trip`
+//!   `velors_rotation_and_transform_delegation` and
+//!   `velors_direction_and_projection_round_trip`
 //!   (tests added/extended, not run -- no cargo).
-//!   `Dir::horizon`/`from_horizon` and
-//!   `Projection::horizon`/`from_horizon` stay
+//!   `Dir::velors`/`from_velors` and
+//!   `Projection::velors`/`from_velors` stay
 //!   lane-owned. This is the proof run for the shared
 //!   rotation import; structures step 6 is now
 //!   unblocked but is its own isolated lane change,
@@ -505,7 +505,7 @@
 //!   lane, no cargo, not phone-verified): three
 //!   name-table divergences fixed against their
 //!   sources, tests extended (not run).
-//!   [`jigsaw_replacement`] now follows Horizon
+//!   [`jigsaw_replacement`] now follows Velors
 //!   `Processor::JigsawReplacement` exactly: only
 //!   `structure_void`/unparseable final_state stamps
 //!   nothing, `air` stamps as a real block (clearing,
@@ -553,7 +553,7 @@
 //!   block whose `final_state` prop is MISSING
 //!   stamps `minecraft:air`, while a prop present
 //!   but EMPTY (unparseable) stamps nothing. Both
-//!   arms are Horizon's: `Processor::
+//!   arms are Velors's: `Processor::
 //!   JigsawReplacement` (processor.rs) defaults a
 //!   missing/non-string `final_state` key to
 //!   `"minecraft:air"` and drops the block when
@@ -565,7 +565,7 @@
 //!   helper unchanged (structures lane's switch;
 //!   until then it is unit-tested only, and the
 //!   live stamper already answers identically).
-//!   One boundary the prop cannot express: Horizon
+//!   One boundary the prop cannot express: Velors
 //!   leaves a jigsaw with NO block-entity NBT at
 //!   all unchanged (`return Ok(Some(info))`); a
 //!   caller collapsing no-NBT into `None` here
@@ -620,7 +620,7 @@
 //!   fields. Clamping instead would pass a check over
 //!   a smaller area than it demands, so over-cap is a
 //!   plain `false`. Production radii are 1 (mansion;
-//!   Horizon's examples 1-2), so in-range sampling,
+//!   Velors's examples 1-2), so in-range sampling,
 //!   order and answers are unchanged; a terrain
 //!   radius with no `terrain_range` still samples
 //!   nothing and does not fail on radius alone.
@@ -640,7 +640,7 @@
 //! * Assembly config codec caps (2026-12-16, jigsaw
 //!   lane, no cargo, not phone-verified): the effective
 //!   `size` / `max_distance` clamp to vanilla's codec
-//!   maxima (20 / 128 horizontal, Horizon
+//!   maxima (20 / 128 velorstal, Velors
 //!   `jigsaw_in_range`) instead of trusting caller
 //!   `i32`s -- `size: i32::MAX` with a self-referential
 //!   pool and a huge `max_pieces` expanded until the
@@ -650,7 +650,7 @@
 //!   `max_distance: i32::MAX` made the container the
 //!   whole coordinate range. Clamping keeps the
 //!   structure (the weight clamp's precedent), unlike
-//!   Horizon's decode refusal; production passes
+//!   Velors's decode refusal; production passes
 //!   size 2-7 / distance 48-80, so in-range assembly
 //!   and RNG order are unchanged. Pinned in
 //!   `assembly_config_codec_caps` (tests added, not
@@ -789,7 +789,7 @@
 //!   public helpers, and the nesting depth cap
 //!   bounds depth, not breadth, so one huge
 //!   synthesized table multiplied per-block work
-//!   (Horizon `process_block` walks the same
+//!   (Velors `process_block` walks the same
 //!   tables whole; its lists come from datapack
 //!   files). Every walk applies the same cap --
 //!   name pipeline, ignore/protect/discard, rot
@@ -825,7 +825,7 @@
 //!   `BlackstoneReplace` passed every double
 //!   form through unreplaced (and missed
 //!   `normal_stone_slab`, the Bedrock spelling
-//!   of Horizon's `stone_slab` arm). All three
+//!   of Velors's `stone_slab` arm). All three
 //!   now answer in the double form, sourced
 //!   from `data/block_registry.txt`
 //!   (`mossy_stone_brick_double_slab`,
@@ -934,12 +934,12 @@
 //! * Inverted-box wrapper semantics (2026-12-18,
 //!   jigsaw lane, no cargo, not phone-verified):
 //!   [`BoundingBox3`]'s public fields can be written
-//!   inverted, and every Horizon-delegated method
+//!   inverted, and every Velors-delegated method
 //!   already read that box in ordered form, but the
 //!   derived equality/`Debug` compared/printed the
 //!   raw fields and `volume` alone called it empty.
 //!   Equality, `Debug`, and `volume` now use the
-//!   same ordered Horizon box as `contains`, `span`,
+//!   same ordered Velors box as `contains`, `span`,
 //!   `intersects`, and the rest, matching vanilla's
 //!   ordering constructor; ordered boxes (every
 //!   production box) are unchanged. Pinned in
@@ -987,7 +987,7 @@
 //!   mark the flush plane (end-city `Up` offset =
 //!   piece height, mate `Down` offset 0 -- the
 //!   same convention `edge_connectors` use
-//!   horizontally, where bbox adjacency already
+//!   velorstally, where bbox adjacency already
 //!   compensates), but rigid vertical placement
 //!   added the connector step on top, so every
 //!   tower floor/roof floated one empty layer
@@ -998,7 +998,7 @@
 //!   drops the step to match, so the child's
 //!   ground Y still equals the parent's; nested
 //!   (interior) and terrain-projected joints keep
-//!   Horizon offset/heightmap arithmetic. Pinned
+//!   Velors offset/heightmap arithmetic. Pinned
 //!   in `vertical_stacking_is_flush` (tests
 //!   added, not run -- no cargo).
 //! * Start-check cheap vetoes first (2026-12-18,
@@ -1205,11 +1205,11 @@
 //!   `grown_box_verdict_from_plain_scan`
 //!   (tests added, not run -- no cargo).
 
-use crate::horizon_adapter::horizon_rotation;
+use crate::velors_adapter::velors_rotation;
 use crate::worldgen::PyRandom;
 use std::collections::HashMap;
 
-/// Facing of a connector. Horizontal dirs rotate with the piece;
+/// Facing of a connector. Velorstal dirs rotate with the piece;
 /// vertical dirs are used by stacked pieces (end city towers).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Dir {
@@ -1222,12 +1222,12 @@ pub enum Dir {
 }
 
 impl Dir {
-    /// This direction as Horizon's `geometry::Direction` (the
-    /// type Horizon jigsaw connectors carry as front/top).
+    /// This direction as Velors's `geometry::Direction` (the
+    /// type Velors jigsaw connectors carry as front/top).
     /// Mapping the enum is the only Bedrock adaptation; the
-    /// arithmetic below is Horizon's own.
-    pub fn horizon(self) -> horizon_core::geometry::Direction {
-        use horizon_core::geometry::Direction;
+    /// arithmetic below is Velors's own.
+    pub fn velors(self) -> velors_core::geometry::Direction {
+        use velors_core::geometry::Direction;
         match self {
             Dir::East => Direction::East,
             Dir::South => Direction::South,
@@ -1237,10 +1237,10 @@ impl Dir {
             Dir::Down => Direction::Down,
         }
     }
-    /// Inverse of [`Dir::horizon`].
-    pub fn from_horizon(
-        dir: horizon_core::geometry::Direction) -> Dir {
-        use horizon_core::geometry::Direction;
+    /// Inverse of [`Dir::velors`].
+    pub fn from_velors(
+        dir: velors_core::geometry::Direction) -> Dir {
+        use velors_core::geometry::Direction;
         match dir {
             Direction::East => Dir::East,
             Direction::South => Dir::South,
@@ -1251,27 +1251,27 @@ impl Dir {
         }
     }
     pub fn vec(self) -> (i32, i32, i32) {
-        // Direct Horizon call: `Direction::normal`.
-        let n = self.horizon().normal();
+        // Direct Velors call: `Direction::normal`.
+        let n = self.velors().normal();
         (n[0], n[1], n[2])
     }
     pub fn opposite(self) -> Dir {
-        // Direct Horizon call: `Direction::opposite`.
-        Dir::from_horizon(self.horizon().opposite())
+        // Direct Velors call: `Direction::opposite`.
+        Dir::from_velors(self.velors().opposite())
     }
-    /// Rotate a horizontal dir by `rot` quarter turns (same sense as
+    /// Rotate a velorstal dir by `rot` quarter turns (same sense as
     /// `structures::place_template` rotation). Adapter step 5:
-    /// `crate::horizon_adapter::horizon_direction_rotated`
-    /// (Horizon `Rotation::rotate_direction` direct; vertical
+    /// `crate::velors_adapter::velors_direction_rotated`
+    /// (Velors `Rotation::rotate_direction` direct; vertical
     /// dirs pass through unchanged there, as here before).
     pub fn rotated(self, rot: i32) -> Dir {
-        Dir::from_horizon(
-            crate::horizon_adapter::horizon_direction_rotated(
-                self.horizon(), rot))
+        Dir::from_velors(
+            crate::velors_adapter::velors_direction_rotated(
+                self.velors(), rot))
     }
-    pub fn is_horizontal(self) -> bool {
-        // Direct Horizon call: `Direction::normal` Y component.
-        self.horizon().normal()[1] == 0
+    pub fn is_velorstal(self) -> bool {
+        // Direct Velors call: `Direction::normal` Y component.
+        self.velors().normal()[1] == 0
     }
     pub fn name(self) -> &'static str {
         match self {
@@ -1301,48 +1301,48 @@ pub enum Projection {
 }
 
 impl Projection {
-    /// This projection as Horizon's identical enum (the type
-    /// Horizon pool elements and junctions carry).
-    pub fn horizon(self)
-        -> horizon_world::worldgen::structure::jigsaw::Projection
+    /// This projection as Velors's identical enum (the type
+    /// Velors pool elements and junctions carry).
+    pub fn velors(self)
+        -> velors_world::worldgen::structure::jigsaw::Projection
     {
-        use horizon_world::worldgen::structure::jigsaw::Projection
-            as HorizonProjection;
+        use velors_world::worldgen::structure::jigsaw::Projection
+            as VelorsProjection;
         match self {
-            Projection::Rigid => HorizonProjection::Rigid,
+            Projection::Rigid => VelorsProjection::Rigid,
             Projection::TerrainMatching =>
-                HorizonProjection::TerrainMatching,
+                VelorsProjection::TerrainMatching,
         }
     }
-    /// Inverse of [`Projection::horizon`].
-    pub fn from_horizon(
+    /// Inverse of [`Projection::velors`].
+    pub fn from_velors(
         projection:
-            horizon_world::worldgen::structure::jigsaw::Projection,
+            velors_world::worldgen::structure::jigsaw::Projection,
     ) -> Projection {
-        use horizon_world::worldgen::structure::jigsaw::Projection
-            as HorizonProjection;
+        use velors_world::worldgen::structure::jigsaw::Projection
+            as VelorsProjection;
         match projection {
-            HorizonProjection::Rigid => Projection::Rigid,
-            HorizonProjection::TerrainMatching =>
+            VelorsProjection::Rigid => Projection::Rigid,
+            VelorsProjection::TerrainMatching =>
                 Projection::TerrainMatching,
         }
     }
     /// Vanilla serialized name: adapter step 5,
-    /// `crate::horizon_adapter::horizon_projection_name`
-    /// (Horizon `Projection::saved_name` direct); Bedrock
+    /// `crate::velors_adapter::velors_projection_name`
+    /// (Velors `Projection::saved_name` direct); Bedrock
     /// adaptation is only mapping this module's enum onto
-    /// Horizon's identical one.
+    /// Velors's identical one.
     pub fn saved_name(self) -> &'static str {
-        crate::horizon_adapter::horizon_projection_name(
-            self.horizon())
+        crate::velors_adapter::velors_projection_name(
+            self.velors())
     }
     /// Inverse of [`Projection::saved_name`]: adapter
-    /// step 5, `horizon_projection_from_name` (strict;
+    /// step 5, `velors_projection_from_name` (strict;
     /// unknown/case-mismatched names stay `None`, as the
     /// local scan answered).
     pub fn from_saved_name(name: &str) -> Option<Self> {
-        crate::horizon_adapter::horizon_projection_from_name(
-            name).map(Projection::from_horizon)
+        crate::velors_adapter::velors_projection_from_name(
+            name).map(Projection::from_velors)
     }
 }
 
@@ -1355,7 +1355,7 @@ pub enum Joint {
 }
 
 impl Joint {
-    /// Horizon's `Jigsaw::rollable` flag for this joint type.
+    /// Velors's `Jigsaw::rollable` flag for this joint type.
     pub fn rollable(self) -> bool {
         self == Joint::Rollable
     }
@@ -1377,16 +1377,16 @@ pub struct Connector {
     pub joint: Joint,
     /// Block left behind when expansion stops (vanilla final_state).
     pub final_state: &'static str,
-    /// Name a mating connector must carry (Horizon
+    /// Name a mating connector must carry (Velors
     /// `Jigsaw::target`), when it differs from this
     /// connector's own name (vanilla street -> building
     /// entrance). `None` mates name-to-name.
     pub target_name: Option<&'static str>,
-    /// Horizon `placement_priority`: children placed through
+    /// Velors `placement_priority`: children placed through
     /// this connector expand before lower-priority children
     /// (FIFO within one priority).
     pub placement_priority: i32,
-    /// Horizon `selection_priority`: this connector is tried
+    /// Velors `selection_priority`: this connector is tried
     /// before lower-priority connectors of the same piece
     /// (shuffled within one priority).
     pub selection_priority: i32,
@@ -1414,40 +1414,40 @@ impl Connector {
     pub fn mate_name(&self) -> &'static str {
         self.target_name.unwrap_or(self.name)
     }
-    /// This connector as Horizon's `Jigsaw` record at world
+    /// This connector as Velors's `Jigsaw` record at world
     /// position `pos`, facing `dir` (already rotated by the
-    /// caller, as in `can_attach`). Horizon's fields: `name` is
+    /// caller, as in `can_attach`). Velors's fields: `name` is
     /// the connector's own name, `pool` the pool it expands
     /// into, `target` the name a mating connector must carry
     /// ([`Connector::mate_name`]). `top` follows the vanilla
-    /// orientation convention (horizontal front -> up top;
+    /// orientation convention (velorstal front -> up top;
     /// vertical front -> north top, so an aligned vertical
     /// pair still shares a top and mates exactly as the
     /// pre-conversion predicate allowed). Placement and
     /// selection priorities pass through from this
     /// connector (0 unless `with_priorities` set them).
-    pub fn horizon_jigsaw(&self, pos: (i32, i32, i32), dir: Dir)
-        -> horizon_world::worldgen::structure::jigsaw::Jigsaw<'static>
+    pub fn velors_jigsaw(&self, pos: (i32, i32, i32), dir: Dir)
+        -> velors_world::worldgen::structure::jigsaw::Jigsaw<'static>
     {
-        self.horizon_jigsaw_rotated(pos, dir, 0)
+        self.velors_jigsaw_rotated(pos, dir, 0)
     }
-    /// [`Connector::horizon_jigsaw`] for a piece placed at
+    /// [`Connector::velors_jigsaw`] for a piece placed at
     /// rotation `rot`: a vertical front's top (north
     /// unrotated, the vanilla orientation convention) rotates
-    /// with the piece, as Horizon's `template_jigsaws`
+    /// with the piece, as Velors's `template_jigsaws`
     /// rotates the saved orientation. Without this an aligned
     /// vertical joint mated at every rotation instead of only
     /// where the tops agree.
-    pub fn horizon_jigsaw_rotated(&self, pos: (i32, i32, i32),
+    pub fn velors_jigsaw_rotated(&self, pos: (i32, i32, i32),
                                   dir: Dir, rot: i32)
-        -> horizon_world::worldgen::structure::jigsaw::Jigsaw<'static>
+        -> velors_world::worldgen::structure::jigsaw::Jigsaw<'static>
     {
-        let top = if dir.is_horizontal() { Dir::Up }
+        let top = if dir.is_velorstal() { Dir::Up }
                   else { Dir::North.rotated(rot) };
-        horizon_world::worldgen::structure::jigsaw::Jigsaw {
+        velors_world::worldgen::structure::jigsaw::Jigsaw {
             pos: [pos.0, pos.1, pos.2],
-            front: dir.horizon(),
-            top: top.horizon(),
+            front: dir.velors(),
+            top: top.velors(),
             rollable: self.joint.rollable(),
             name: Some(self.name.into()),
             pool: self.target.into(),
@@ -1462,16 +1462,16 @@ impl Connector {
 }
 
 /// Centre-relative offset rotated by a piece rotation:
-/// direct Horizon call, `StructureTemplate::transform`
+/// direct Velors call, `StructureTemplate::transform`
 /// about the piece centre (pivot 0, no mirror) -- the
-/// same transform Horizon applies to jigsaw positions
+/// same transform Velors applies to jigsaw positions
 /// in `template_jigsaws`, and the one loot/spawner
 /// attachment offsets ride so records land on the
 /// stamped cell. Adapter step 5: only the
-/// `horizon_rotation` argument is the shared adapter
+/// `velors_rotation` argument is the shared adapter
 /// import; this 3-D offset transform stays local (not
 /// covered by `bedrock_template_local_pos`). Clamp
-/// `i32::MIN` first: Horizon's rotation negates x/z
+/// `i32::MIN` first: Velors's rotation negates x/z
 /// with plain `-`, which panics in debug (wraps in
 /// release) at that one value; clamped, the result is
 /// the saturating negation. Every other offset is
@@ -1480,10 +1480,10 @@ fn rotate_offset(offset: (i32, i32, i32), rot: i32)
     -> (i32, i32, i32)
 {
     let clamp = |v: i32| v.max(-i32::MAX);
-    let p = horizon_world::worldgen::structure::StructureTemplate::transform(
+    let p = velors_world::worldgen::structure::StructureTemplate::transform(
         [clamp(offset.0), offset.1, clamp(offset.2)],
-        horizon_world::worldgen::structure::Mirror::None,
-        horizon_rotation(rot),
+        velors_world::worldgen::structure::Mirror::None,
+        velors_rotation(rot),
         [0; 3],
     );
     (p[0], p[1], p[2])
@@ -1491,16 +1491,16 @@ fn rotate_offset(offset: (i32, i32, i32), rot: i32)
 
 /// Whether a target connector may attach to a source connector.
 ///
-/// Horizon's predicate (`crates/horizon-world/src/worldgen/
-/// structure/jigsaw.rs`, `can_attach`, horizon-rust/horizon,
+/// Velors's predicate (`crates/velors-world/src/worldgen/
+/// structure/jigsaw.rs`, `can_attach`, velors-rust/velors,
 /// LGPL-3.0-or-later) is `pub(super)`, so it cannot be called
 /// from here; instead both connectors are converted to
-/// Horizon's `Jigsaw` records ([`Connector::horizon_jigsaw`])
-/// and Horizon's three checks run on those records verbatim:
+/// Velors's `Jigsaw` records ([`Connector::velors_jigsaw`])
+/// and Velors's three checks run on those records verbatim:
 /// fronts opposite, rollable-or-tops-equal, and the target's
 /// name absent or equal to the source's target name. (Tops are derived
-/// from the fronts, so an aligned horizontal pair always
-/// shares its top, as in Horizon.)
+/// from the fronts, so an aligned velorstal pair always
+/// shares its top, as in Velors.)
 pub fn can_attach(source: &Connector, target: &Connector,
                   source_dir: Dir, target_dir: Dir) -> bool {
     can_attach_rotated(source, target, source_dir, target_dir, 0, 0)
@@ -1508,22 +1508,22 @@ pub fn can_attach(source: &Connector, target: &Connector,
 
 /// [`can_attach`] with each piece's placement rotation, so an
 /// aligned vertical joint only mates where the rotated tops
-/// agree (Horizon `can_attach` on the rotated jigsaws).
+/// agree (Velors `can_attach` on the rotated jigsaws).
 pub fn can_attach_rotated(source: &Connector, target: &Connector,
                           source_dir: Dir, target_dir: Dir,
                           source_rot: i32, target_rot: i32) -> bool {
     // Unrotated pieces take the plain record conversion;
     // rotated ones rotate the vertical top with the piece.
     let source = if source_rot.rem_euclid(4) == 0 {
-        source.horizon_jigsaw((0, 0, 0), source_dir)
+        source.velors_jigsaw((0, 0, 0), source_dir)
     } else {
-        source.horizon_jigsaw_rotated(
+        source.velors_jigsaw_rotated(
             (0, 0, 0), source_dir, source_rot)
     };
     let target = if target_rot.rem_euclid(4) == 0 {
-        target.horizon_jigsaw((0, 0, 0), target_dir)
+        target.velors_jigsaw((0, 0, 0), target_dir)
     } else {
-        target.horizon_jigsaw_rotated(
+        target.velors_jigsaw_rotated(
             (0, 0, 0), target_dir, target_rot)
     };
     source.front == target.front.opposite()
@@ -1534,10 +1534,10 @@ pub fn can_attach_rotated(source: &Connector, target: &Connector,
 /// Structure processors applied while stamping (vanilla processor
 /// lists, reduced to the ones Bedrock structures use).
 ///
-/// Processor semantics adapted from Horizon's
-/// `crates/horizon-world/src/worldgen/structure/processor.rs`
-/// (horizon-rust/horizon @ 239cc6f, LGPL-3.0-or-later; velors is
-/// LGPL-3.0-or-later too, see NOTICE.md): `BlockRot` is Horizon's
+/// Processor semantics adapted from Velors's
+/// `crates/velors-world/src/worldgen/structure/processor.rs`
+/// (velors-rust/velors @ 239cc6f, LGPL-3.0-or-later; velors is
+/// LGPL-3.0-or-later too, see NOTICE.md): `BlockRot` is Velors's
 /// `Processor::BlockRot` (keep a block when the position roll is
 /// <= integrity), `BlackstoneReplace` its `blackstone()` table,
 /// `Gravity` its heightmap-relative placement (here: falling
@@ -1549,7 +1549,7 @@ pub enum Processor {
     Gravity,
     /// Random mossification chance (trail ruins / ancient city).
     Mossify(f32),
-    /// Vanilla `block_age` (Horizon `Processor::BlockAge`,
+    /// Vanilla `block_age` (Velors `Processor::BlockAge`,
     /// mossiness): stone/stone-bricks/chiseled and any
     /// stairs age on a 0.5 gate, then mossy with this
     /// probability, else cracked/plain; any slab/wall
@@ -1577,57 +1577,57 @@ pub enum Processor {
     /// Vanilla `nop`.
     Nop,
     /// Vanilla `block_ignore`: template blocks in this set are
-    /// not stamped (world block stays). Horizon
+    /// not stamped (world block stays). Velors
     /// `Processor::BlockIgnore`.
     BlockIgnore(&'static [&'static str]),
     /// Vanilla `protected_blocks`: never overwrite a world block
-    /// in this set. Horizon `Processor::Protected`.
+    /// in this set. Velors `Processor::Protected`.
     ProtectedBlocks(&'static [&'static str]),
     /// Vanilla `jigsaw_replacement`: a jigsaw block becomes its
     /// `final_state`, stamped as a real block (air clears;
     /// only structure_void stamps nothing -- see
-    /// [`jigsaw_replacement`]). Horizon
+    /// [`jigsaw_replacement`]). Velors
     /// `Processor::JigsawReplacement`.
     JigsawReplacement,
     /// Vanilla `lava_submerged_block`: a non-full block stamped
-    /// into world lava becomes lava. Horizon
+    /// into world lava becomes lava. Velors
     /// `Processor::LavaSubmerged`.
     LavaSubmerged,
     /// Vanilla `rule`: first matching rule wins (input block,
     /// optional world/location block, probability roll).
-    /// Horizon `Processor::Rule`, harmonised to static tables.
+    /// Velors `Processor::Rule`, harmonised to static tables.
     Rule(&'static [ProcessorRule]),
-    /// `lithostitched:block_swap` via Horizon
+    /// `lithostitched:block_swap` via Velors
     /// `Processor::BlockSwap`: name-for-name swap, states kept
     /// by the stamper.
     BlockSwap(&'static [(&'static str, &'static str)]),
-    /// `lithostitched:discard_input` via Horizon
+    /// `lithostitched:discard_input` via Velors
     /// `Processor::DiscardInput`: the world's block stays
     /// (stamper drops the template block; see
     /// [`processor_discards`]).
     DiscardInput,
-    /// `horizon:flood_air`: template air below sea level
+    /// `velors:flood_air`: template air below sea level
     /// becomes water (see [`flood_air_result`]).
     FloodAir,
     /// Vanilla `block_rot` with a `rottable_blocks` set
-    /// (Horizon `Processor::BlockRot { rottable, .. }`): only
+    /// (Velors `Processor::BlockRot { rottable, .. }`): only
     /// listed blocks can rot; everything else always keeps.
     /// Name-level check via [`block_rot_keeps`]; the stamper
     /// drops the block when it returns false.
     BlockRotSet { rottable: &'static [&'static str],
                   integrity: f32 },
-    /// Vanilla `gravity` with its `offset` (Horizon
+    /// Vanilla `gravity` with its `offset` (Velors
     /// `Processor::Gravity { heightmap, offset }`): the block
     /// lands at heightmap + offset + template-relative Y.
     /// Placement is the stamper's; see [`gravity_offset`].
     GravityOffset(i32),
-    /// Vanilla `capped` (Horizon `Processor::Capped`): a
+    /// Vanilla `capped` (Velors `Processor::Capped`): a
     /// post-pass over the whole piece, NOT a per-block step —
     /// `process_block` passes it through, then the delegate
     /// runs on shuffled block indices until `limit` blocks
     /// have changed. See [`apply_capped`].
     Capped { limit: u32, delegate: &'static [Processor] },
-    /// `horizon:pick`: a block named `block` takes the first
+    /// `velors:pick`: a block named `block` takes the first
     /// pick whose threshold is past the roll, else `default`
     /// (no default = unchanged). `redraw` draws a fresh roll
     /// per pick instead of reusing one.
@@ -1664,9 +1664,9 @@ impl Axis {
 /// A chance test fires only on a valid roll against
 /// a finite chance: a negative roll previously
 /// passed even at chance 0, and an infinite chance
-/// (invalid datapack data; Horizon refuses it at
+/// (invalid datapack data; Velors refuses it at
 /// decode) passed every roll. Roll exactly 1 at
-/// chance 1 still passes (Horizon's `draw <=
+/// chance 1 still passes (Velors's `draw <=
 /// chance`); finite chances above 1 keep their
 /// always-pass meaning for valid rolls.
 fn chance_passes(roll: f32, chance: f32) -> bool {
@@ -1674,7 +1674,7 @@ fn chance_passes(roll: f32, chance: f32) -> bool {
         && chance.is_finite() && roll <= chance
 }
 
-/// Vanilla rule `position_predicate` (Horizon `PosRule`):
+/// Vanilla rule `position_predicate` (Velors `PosRule`):
 /// tested after the input and location predicates, first
 /// matching rule wins.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1686,19 +1686,19 @@ pub enum PosPredicate {
     /// lerps min->max over distance min_dist..max_dist.
     Linear { min_chance: f32, max_chance: f32,
              min_dist: i32, max_dist: i32, axis: Option<Axis> },
-    /// `horizon:piece_origin_axis_aligned_linear_pos`: like
+    /// `velors:piece_origin_axis_aligned_linear_pos`: like
     /// Linear but the distance is the block's
     /// template-relative coordinate on `axis`.
     PieceOrigin { min_chance: f32, max_chance: f32,
                   min_dist: i32, max_dist: i32, axis: Axis },
-    /// `horizon:y_value`: world Y inside the range.
+    /// `velors:y_value`: world Y inside the range.
     YValue { min: i32, max: i32 },
 }
 
 impl PosPredicate {
-    /// Horizon's `clamped_chance`: clamped lerp of the chance
+    /// Velors's `clamped_chance`: clamped lerp of the chance
     /// over distance. A degenerate range is a step at
-    /// `min_dist` (Horizon refuses it at decode).
+    /// `min_dist` (Velors refuses it at decode).
     pub fn chance(min_chance: f32, max_chance: f32,
                   min_dist: i32, max_dist: i32, dist: i32) -> f32 {
         if max_dist <= min_dist {
@@ -1713,7 +1713,7 @@ impl PosPredicate {
     }
     /// Test against a block at `world`, template-relative
     /// `relative`, in a piece referenced at `reference`;
-    /// `roll` in [0,1) stands in for Horizon's float draw
+    /// `roll` in [0,1) stands in for Velors's float draw
     /// (theirs keeps when `draw <= chance`).
     pub fn test(&self, relative: (i32, i32, i32),
                 world: (i32, i32, i32),
@@ -1765,7 +1765,7 @@ pub struct ProcessorRule {
     pub output: &'static str,
     /// Match probability against the position roll in [0,1).
     pub probability: f32,
-    /// Position predicate, tested last (Horizon `PosRule`).
+    /// Position predicate, tested last (Velors `PosRule`).
     pub pos: PosPredicate,
 }
 
@@ -1785,7 +1785,7 @@ impl ProcessorRule {
     }
 }
 
-/// Context a processor pipeline runs in (Horizon
+/// Context a processor pipeline runs in (Velors
 /// `process_block`'s position/reference/relative plus the
 /// world block at the cell).
 #[derive(Clone, Copy, Debug, Default)]
@@ -1867,28 +1867,28 @@ pub struct PoolElement {
     /// with a foundation pad; gravity-projected streets leave it
     /// None because each column follows the terrain).
     pub max_slope: Option<i32>,
-    /// Horizon `ground_level_delta` (1 unless a Formations
+    /// Velors `ground_level_delta` (1 unless a Formations
     /// `ground_level` overrides): carried into junction
     /// ground heights for the beardifier.
     pub ground_level_delta: i32,
-    /// Lithostitched `guaranteed` element (Horizon
+    /// Lithostitched `guaranteed` element (Velors
     /// `Pool::guaranteed`): tried first in its pool, in file
     /// order, once, before the shuffled weight-expanded list.
     pub guaranteed: bool,
     /// Lithostitched `limited`/`guaranteed` count limit
-    /// (Horizon `Limit`): at most `max` pieces counted under
+    /// (Velors `Limit`): at most `max` pieces counted under
     /// `key` per assembly, only below a parent at depth
     /// >= `min_depth`. The start piece is not counted.
     pub limit: Option<ElementLimit>,
     /// YUNG `ignore_bounds`: placed without the free-space
-    /// (container + collision) test. Horizon only honours it
+    /// (container + collision) test. Velors only honours it
     /// under [`Draws::Yung`]; vanilla draws ignore it.
     pub ignore_bounds: bool,
-    /// YUNG `is_priority` (Horizon `Rules::priority`): under
+    /// YUNG `is_priority` (Velors `Rules::priority`): under
     /// [`Draws::Yung`] tried before the pool's other entries,
     /// in shuffled order, without a weighted draw.
     pub yung_priority: bool,
-    /// YUNG `name` + `max_count` (Horizon `Rules::limit`):
+    /// YUNG `name` + `max_count` (Velors `Rules::limit`):
     /// at most this many pieces counted under the name per
     /// assembly (start not counted), YUNG draws only.
     pub yung_limit: Option<(&'static str, i32)>,
@@ -1970,7 +1970,7 @@ impl PoolElement {
         self.min_required_depth = depth;
         self
     }
-    /// Horizon `PoolElement::Empty`: drawing it ends the
+    /// Velors `PoolElement::Empty`: drawing it ends the
     /// connector's expansion (no fallback either).
     pub fn is_empty(&self) -> bool {
         matches!(self.template.as_str(),
@@ -1980,7 +1980,7 @@ impl PoolElement {
 
 /// Position of the entry a bounded `draw` in `0..total`
 /// selects from non-negative `weight`s, delegating the
-/// choice to vendored Horizon `WeightedList::sample`
+/// choice to vendored Velors `WeightedList::sample`
 /// through `live48::weighted::pick_index_with` (cumulative
 /// `end <= draw` skips, so a draw exactly on a boundary
 /// selects the next entry and zero weights never win --
@@ -2061,18 +2061,18 @@ impl TemplatePool {
             acc.saturating_add(e.weight.max(0))
         })
     }
-    /// Element indices in vanilla trial order: Horizon's
+    /// Element indices in vanilla trial order: Velors's
     /// `Pool::shuffled` over the weight-expanded template list
     /// (`templates` repeats each element by its weight, then
     /// the whole list shuffles), so a heavy element that fails
     /// once is retried from its other copies before the
     /// fallback pool, exactly as vanilla. Weights are clamped
     /// to vanilla's codec range 1..=150 so a stray huge weight
-    /// cannot expand into a huge list (Horizon drops such
+    /// cannot expand into a huge list (Velors drops such
     /// entries at decode; synthesized pools keep the element).
     #[cfg(all(test, feature = "core-tests"))]
     fn trial_order(&self, rng: &mut PyRandom) -> Vec<usize> {
-        // Horizon `Candidates::new`: guaranteed entries first
+        // Velors `Candidates::new`: guaranteed entries first
         // in file order, then the shuffled weight-expanded
         // list with guaranteed entries filtered out.
         // Speed: this runs per connector, and the old
@@ -2095,7 +2095,7 @@ impl TemplatePool {
         order.extend(expanded);
         order
     }
-    /// Horizon `Pool::shuffled`: the weight-expanded entry
+    /// Velors `Pool::shuffled`: the weight-expanded entry
     /// list shuffled whole (guaranteed entries filtered out,
     /// as `Candidates::new` does).
     #[cfg(all(test, feature = "core-tests"))]
@@ -2163,9 +2163,9 @@ impl TemplatePool {
         }
         rng.shuffle(&mut out[start..]);
     }
-    /// Horizon `Pool::weighted`: one weighted pick from
+    /// Velors `Pool::weighted`: one weighted pick from
     /// `order` (entry indices), by position in `order`.
-    /// The choice itself is vendored Horizon
+    /// The choice itself is vendored Velors
     /// `WeightedList::sample` via `live48::weighted`
     /// (see [`weighted_position`]); the draw stays this
     /// caller's `PyRandom::randint`, exactly one per pick.
@@ -2187,7 +2187,7 @@ impl TemplatePool {
     }
 }
 
-/// How pool elements are drawn for a connector (Horizon
+/// How pool elements are drawn for a connector (Velors
 /// `Draws`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Draws {
@@ -2204,7 +2204,7 @@ pub enum Draws {
     Yung,
 }
 
-/// One element a connector tries (Horizon `Pick`).
+/// One element a connector tries (Velors `Pick`).
 struct Pick<'a> {
     /// The pool `entry` indexes, resolved once when the
     /// candidate list/drawing was built. The pools map
@@ -2225,7 +2225,7 @@ struct Pick<'a> {
     ignore_bounds: bool,
 }
 
-/// A YUNG pool being drawn (Horizon `Drawing`): entries not
+/// A YUNG pool being drawn (Velors `Drawing`): entries not
 /// tried yet.
 struct Drawing<'a> {
     pool_ref: &'a TemplatePool,
@@ -2244,10 +2244,10 @@ struct Drawing<'a> {
     others_total: i64,
 }
 
-/// The elements a connector tries, in order (Horizon
+/// The elements a connector tries, in order (Velors
 /// `Candidates`). Vanilla lists both pools up front (so the
 /// fallback shuffle happens before any target trial, as in
-/// Horizon); YUNG draws lazily, one weighted pick at a time,
+/// Velors); YUNG draws lazily, one weighted pick at a time,
 /// interleaved with the caller's rotation shuffles.
 enum Candidates<'a> {
     Listed(std::vec::IntoIter<(&'a TemplatePool, usize)>),
@@ -2262,7 +2262,7 @@ impl<'a> Candidates<'a> {
            fallback: Option<&'static str>,
            below_max_depth: bool,
            rng: &mut PyRandom) -> Candidates<'a> {
-        // Horizon: below the depth limit target then
+        // Velors: below the depth limit target then
         // fallback (even when both name the same pool, the
         // list repeats); at the limit, fallback only. A
         // missing fallback is vanilla's `minecraft:empty`
@@ -2314,7 +2314,7 @@ impl<'a> Candidates<'a> {
     }
     /// Next element to try below a parent at `depth`, or
     /// None when every pool is spent. Limit/max-count/depth
-    /// gates skip entries here (Horizon `Candidates::next`);
+    /// gates skip entries here (Velors `Candidates::next`);
     /// drawing the empty element is the caller's stop.
     fn next(&mut self,
             pools: &'a HashMap<&'static str, TemplatePool>,
@@ -2333,7 +2333,7 @@ impl<'a> Candidates<'a> {
                     }).then(|| Pick {
                         pool_ref: pool, entry,
                         names: [limit.map(|l| l.key), None],
-                        // Horizon: vanilla draws never ignore
+                        // Velors: vanilla draws never ignore
                         // bounds.
                         ignore_bounds: false,
                     })
@@ -2391,7 +2391,7 @@ impl<'a> Candidates<'a> {
                         }
                     };
                     let elem = &pool.elements[entry];
-                    // Horizon order: `max_count`, then depth,
+                    // Velors order: `max_count`, then depth,
                     // then the Lithostitched limit. (An empty
                     // element at its cap is skipped here; one
                     // that passes ends the connector in the
@@ -2426,14 +2426,14 @@ impl<'a> Candidates<'a> {
     }
 }
 
-/// Free space for children (Horizon `Free`): an inclusive
+/// Free space for children (Velors `Free`): an inclusive
 /// container box minus placed boxes. A connector stepping
 /// inside its parent piece draws into a nested free space
 /// whose container is the parent box, so interior children
 /// collide only with siblings placed there; every other
 /// connector draws into the inherited free space.
 struct FreeSpace {
-    // Stored already ordered, as Horizon's box: every
+    // Stored already ordered, as Velors's box: every
     // read used to reconvert (re-order every axis of)
     // the container and each removed box -- `fits`
     // runs per candidate / rotation / mate over a
@@ -2442,28 +2442,28 @@ struct FreeSpace {
     // `new`/`remove` store exactly the ordered form
     // those reads computed, so every `fits` decision
     // is unchanged, inverted field writes included.
-    container: horizon_core::bounding_box::BoundingBox,
-    removed: Vec<horizon_core::bounding_box::BoundingBox>,
+    container: velors_core::bounding_box::BoundingBox,
+    removed: Vec<velors_core::bounding_box::BoundingBox>,
 }
 
 impl FreeSpace {
     fn new(container: BoundingBox3,
            removed: Vec<BoundingBox3>) -> FreeSpace {
         FreeSpace {
-            container: container.horizon(),
+            container: container.velors(),
             removed: removed.iter()
-                .map(|b| b.horizon()).collect(),
+                .map(|b| b.velors()).collect(),
         }
     }
-    /// Horizon `Free::fits`: wholly inside the container and
+    /// Velors `Free::fits`: wholly inside the container and
     /// intersecting no placed box.
     fn fits(&self, b: &BoundingBox3) -> bool {
         // Only the candidate converts now (once);
         // container/removed are stored ordered (see
         // the struct). The predicates are the same
-        // Horizon `contains`/`intersects` as before,
+        // Velors `contains`/`intersects` as before,
         // on the same ordered boxes.
-        let b = b.horizon();
+        let b = b.velors();
         self.container.contains(&b)
             && !self.removed.iter()
                 .any(|r| r.intersects(&b))
@@ -2498,7 +2498,7 @@ impl FreeSpace {
     fn fits_with_blocker(&self, b: &BoundingBox3)
         -> Option<(Option<i32>, i32)>
     {
-        let b = b.horizon();
+        let b = b.velors();
         if !self.container.contains(&b) {
             return None;
         }
@@ -2537,15 +2537,15 @@ impl FreeSpace {
         // Order the new box once and store that form;
         // the removed boxes are already stored ordered
         // (see the struct), so no box reconverts here.
-        let b_horizon = b.horizon();
+        let b_velors = b.velors();
         let mut covered = false;
         self.removed.retain(|r| {
-            let covers = r.contains(&b_horizon);
+            let covers = r.contains(&b_velors);
             covered |= covers;
-            covers || !b_horizon.contains(r)
+            covers || !b_velors.contains(r)
         });
         if !covered {
-            self.removed.push(b_horizon);
+            self.removed.push(b_velors);
         }
     }
 }
@@ -2554,8 +2554,8 @@ type SharedFree = std::rc::Rc<std::cell::RefCell<FreeSpace>>;
 
 /// Vanilla codec maxima for [`AssemblyConfig::size`]
 /// (`Codec.intRange(0, 20)`) and
-/// [`AssemblyConfig::max_distance`] (horizontal
-/// `Codec.intRange(1, 128)`; Horizon `jigsaw_in_range`
+/// [`AssemblyConfig::max_distance`] (velorstal
+/// `Codec.intRange(1, 128)`; Velors `jigsaw_in_range`
 /// in start.rs). `assemble_core` clamps the effective
 /// values to these, so a stray huge caller value cannot
 /// expand depth/container without bound; production
@@ -2696,22 +2696,22 @@ fn capped_alias_entries<T>(entries: &[T]) -> &[T] {
 /// Assembly limits (vanilla jigsaw structure fields).
 #[derive(Clone, Copy, Debug)]
 pub struct AssemblyConfig {
-    /// Jigsaw `size` (Horizon `max_depth`): pieces at depth
+    /// Jigsaw `size` (Velors `max_depth`): pieces at depth
     /// `size` still expand, but only into their connectors'
     /// fallback pools, so terminators land at depth
     /// `size + 1`; `size <= 0` places the start piece alone
-    /// (Horizon `lay_out_children` skips children entirely).
+    /// (Velors `lay_out_children` skips children entirely).
     /// Values past the vanilla codec maximum clamp to it
     /// (see [`MAX_ASSEMBLY_SIZE`]).
     pub size: i32,
-    /// Maximum horizontal distance from the start piece centre
+    /// Maximum velorstal distance from the start piece centre
     /// (`max_distance_from_center`). Values past the vanilla
     /// codec maximum clamp to it (see
     /// [`MAX_ASSEMBLY_DISTANCE`]).
     pub max_distance: i32,
     /// Vanilla `use_expansion_hack` (villages): a child piece
     /// at most 16 tall has its collision box grown upward to
-    /// contain ITS children (Horizon `expand_to`: the tallest
+    /// contain ITS children (Velors `expand_to`: the tallest
     /// element of the pools its inward-facing connectors
     /// point at). The grown box is what later pieces collide
     /// with and what must fit the container; the stamped
@@ -2753,12 +2753,12 @@ pub struct PlacedPiece {
     pub bbox: (i32, i32, i32, i32),
     pub height: i32,
     pub processors: Vec<Processor>,
-    /// Element projection this piece placed with (Horizon
+    /// Element projection this piece placed with (Velors
     /// `PoolPiece` / junction `dest_projection`): rigid
     /// pieces are the beardifier's rigid set, so consumers
     /// no longer re-derive it from template names.
     pub projection: Projection,
-    /// Effective ground-level delta (Horizon
+    /// Effective ground-level delta (Velors
     /// `PoolPiece::ground_level_delta`): the start piece
     /// carries its element delta; a terrain-matching child
     /// its own; a rigid child inherits
@@ -2882,7 +2882,7 @@ fn inclusive_end(min: i32, exclusive_end: i32) -> i32 {
     exclusive_end.saturating_sub(1).max(min)
 }
 
-/// Expansion-hack collision-box top (Horizon `expand_to`
+/// Expansion-hack collision-box top (Velors `expand_to`
 /// growth in `Placer::children`): a piece at most 16 tall
 /// whose inward-facing connectors point at pools whose
 /// tallest element is `expand_to` grows its box to
@@ -2910,9 +2910,9 @@ fn expanded_top(base_y: i32, height: i32, expand_to: i32) -> i32 {
 /// walks connectors in vanilla queue order (the start piece
 /// first, then highest placement priority, FIFO within one
 /// priority), shuffling each piece's connectors (stable-sorted
-/// by selection priority, Horizon `shuffled_jigsaws`) and
+/// by selection priority, Velors `shuffled_jigsaws`) and
 /// trying pool elements in weight-expanded trial order. An
-/// empty start element places nothing (Horizon `place_start`
+/// empty start element places nothing (Velors `place_start`
 /// returns None); drawing an empty pool element ends that
 /// connector's expansion with no fallback.
 /// `size_of(template, rot)` returns the rotated footprint (width, height, depth); `height_at(x, z)` is the
@@ -2936,7 +2936,7 @@ pub fn assemble(
                      height_at)
 }
 
-/// [`assemble`] with the given pool draws (Horizon
+/// [`assemble`] with the given pool draws (Velors
 /// `assemble_drawing`): [`Draws::Yung`] for YUNG pools.
 #[allow(clippy::too_many_arguments)]
 pub fn assemble_drawing(
@@ -2983,9 +2983,9 @@ pub fn assemble_output(
 }
 
 /// [`assemble`] also returning each piece's jigsaw junctions
-/// (parallel to the pieces; Horizon `PoolPiece::junctions`),
+/// (parallel to the pieces; Velors `PoolPiece::junctions`),
 /// for terrain adaptation / the beardifier. Junction
-/// `delta_y` is Horizon's connector Y delta.
+/// `delta_y` is Velors's connector Y delta.
 pub fn assemble_with_junctions(
     pools: &HashMap<&'static str, TemplatePool>,
     start: &PoolElement,
@@ -3006,7 +3006,7 @@ pub fn assemble_with_junctions(
 
 /// [`assemble`] with vanilla `pool_aliases`: every alias is
 /// resolved once, before assembly (random aliases roll once
-/// per structure, as in Horizon), then connector target,
+/// per structure, as in Velors), then connector target,
 /// fallback and expansion-hack pool names resolve through it.
 /// Only the first [`MAX_ALIAS_ENTRIES`] aliases (and, inside
 /// each, the first that many targets/groups/bindings) are
@@ -3129,7 +3129,7 @@ fn assemble_core(
         aliases.get(name).copied().unwrap_or(name)
     };
     let base_y_start = base_y;
-    // Horizon `place_start` returns None when the start
+    // Velors `place_start` returns None when the start
     // template cannot be sized; the old (1, 1, 1) fallback
     // placed a phantom piece whose bbox/collision box no
     // template matched, and children expanded off it.
@@ -3154,7 +3154,7 @@ fn assemble_core(
     // height other systems read.
     let mut collision_tops: Vec<i32> =
         vec![expanded_top(base_y, sh, 0)];
-    // Junctions per placed piece (Horizon
+    // Junctions per placed piece (Velors
     // `PoolPiece::junctions`); projection and ground-level
     // delta ride on `PlacedPiece` itself.
     let mut junctions: Vec<Vec<Junction>> = vec![Vec::new()];
@@ -3164,9 +3164,9 @@ fn assemble_core(
     let mut spawners: Vec<AssemblySpawnerRecord> = Vec::new();
     push_records(&mut loot, &mut spawners, 0, start, ox,
                  base_y, oz, start_rot);
-    // Pieces placed per limited element key (Horizon counts).
+    // Pieces placed per limited element key (Velors counts).
     let mut counts: HashMap<&'static str, i32> = HashMap::new();
-    // Tallest element height per pool (Horizon `Pool::
+    // Tallest element height per pool (Velors `Pool::
     // max_size`), cached for the expansion hack.
     let mut pool_max_height: HashMap<&'static str, i32> =
         HashMap::new();
@@ -3188,20 +3188,20 @@ fn assemble_core(
         HashMap::new();
     let mut slope_verdicts: HashMap<
         (i32, i32, i32, i32, i32), bool> = HashMap::new();
-    // Expansion queue (Horizon `Placer::queue`): the start
+    // Expansion queue (Velors `Placer::queue`): the start
     // piece expands first; children then expand highest
     // placement priority first, FIFO within one priority.
     // Items are (placed index, element connectors,
-    // inherited free space) — Horizon's
+    // inherited free space) — Velors's
     // `PieceState { piece, free, depth }` (depth and
     // projection ride on the placed piece here).
     type QueueItem = (usize, Vec<Connector>, SharedFree);
     let mut queue: std::collections::BTreeMap<
         i32, std::collections::VecDeque<QueueItem>> =
         std::collections::BTreeMap::new();
-    // Horizon `lay_out_children` container: max_distance
+    // Velors `lay_out_children` container: max_distance
     // around the start centre on every axis (our single
-    // distance for Horizon's [horizontal, vertical] pair),
+    // distance for Velors's [velorstal, vertical] pair),
     // with the start box already removed — no start-piece
     // exemption.
     // Saturating: a huge/negative caller distance must not
@@ -3245,11 +3245,11 @@ fn assemble_core(
         }
         let mut connectors = connectors;
         rng.shuffle(&mut connectors);
-        // Horizon `shuffled_jigsaws`: stable sort by selection
+        // Velors `shuffled_jigsaws`: stable sort by selection
         // priority descending after the shuffle.
         connectors.sort_by_key(
             |c| std::cmp::Reverse(c.selection_priority));
-        // Horizon `source_free`: created lazily by the first
+        // Velors `source_free`: created lazily by the first
         // connector stepping inside this piece, then shared
         // by all of them.
         let mut source_free: Option<SharedFree> = None;
@@ -3259,13 +3259,13 @@ fn assemble_core(
             if placed.len() >= config.max_pieces {
                 break;
             }
-            // Horizon `Candidates::new`: below the depth
+            // Velors `Candidates::new`: below the depth
             // limit the target pool is tried first and the
             // fallback pool second (so a street that cannot
             // fit still ends in a terminator); at depth
             // `size` only the fallback may attach
             // (`depth != max_depth`). A missing target pool
-            // skips the connector, as in Horizon; a missing
+            // skips the connector, as in Velors; a missing
             // fallback is the empty pool.
             let target_pool = resolve(conn.target);
             // One lookup, not `contains_key` then
@@ -3282,7 +3282,7 @@ fn assemble_core(
                             parent.cz.saturating_add(co_z));
             let conn_dir = conn.dir.rotated(parent.rot);
             let (dvx, dvy, dvz) = conn_dir.vec();
-            // Horizon `children_free`: a connector stepping
+            // Velors `children_free`: a connector stepping
             // inside its parent piece (interior jigsaw, the
             // expansion-hack shape) draws children into the
             // parent's box, colliding only with siblings
@@ -3312,7 +3312,7 @@ fn assemble_core(
             let mut candidates = Candidates::new(
                 draws, pools, target_pool, fallback,
                 parent.depth != config.size, rng);
-            // Horizon `base_height`: the junction heightmap
+            // Velors `base_height`: the junction heightmap
             // sample is taken once per connector column
             // (lazily, on the first terrain-projected
             // candidate) and reused for every candidate/
@@ -3336,16 +3336,16 @@ fn assemble_core(
                 pools, &counts, parent.depth, rng)
             {
                 let elem = &pick.pool_ref.elements[pick.entry];
-                // Horizon: drawing the empty element ends this
+                // Velors: drawing the empty element ends this
                 // connector, fallback included.
                 if elem.is_empty() {
                     break 'connector;
                 }
-                // Horizon `Placer::children`: all four
+                // Velors `Placer::children`: all four
                 // rotations shuffled per candidate, then the
                 // target jigsaws shuffled per rotation;
                 // `can_attach` decides which mates are tried.
-                // (Horizontal fronts pin the rotation through
+                // (Velorstal fronts pin the rotation through
                 // can_attach; a rollable vertical joint rolls,
                 // an aligned one only mates where the rotated
                 // tops agree.)
@@ -3399,12 +3399,12 @@ fn assemble_core(
                                 Some(s) => s,
                                 // Unsizable element: skip it
                                 // (next candidate), as a
-                                // missing template in Horizon.
+                                // missing template in Velors.
                                 None => continue 'connector,
                             };
                         let (mo_x, mo_y, mo_z) =
                             mate.rotated_offset(rot);
-                        // Horizontal placement by bbox adjacency:
+                        // Velorstal placement by bbox adjacency:
                         // the child's footprint edge sits flush
                         // against the parent connector column.
                         // Connector-offset arithmetic is off by
@@ -3422,7 +3422,7 @@ fn assemble_core(
                         // a rotated even-sized parent's connector
                         // sits one column inside its edge.
                         // Nested (interior) connectors place by
-                        // Horizon connector-offset arithmetic,
+                        // Velors connector-offset arithmetic,
                         // not bbox adjacency: adjacency puts
                         // the child flush OUTSIDE the parent,
                         // so every interior candidate failed
@@ -3436,7 +3436,7 @@ fn assemble_core(
                                  .saturating_sub(mo_x),
                              conn_pos.2.saturating_add(dvz)
                                  .saturating_sub(mo_z))
-                        } else if conn_dir.is_horizontal() {
+                        } else if conn_dir.is_velorstal() {
                             let cx = match conn_dir {
                                 Dir::East => parent.bbox.2
                                     .saturating_add(mw / 2),
@@ -3462,7 +3462,7 @@ fn assemble_core(
                              conn_pos.2.saturating_add(dvz)
                                  .saturating_sub(mo_z))
                         };
-                        // Horizon `Placer::children`: only a
+                        // Velors `Placer::children`: only a
                         // rigid child of a rigid parent keeps the
                         // parent's Y delta; every other pairing
                         // projects onto the heightmap. Terrain
@@ -3486,16 +3486,16 @@ fn assemble_core(
                         // as in dimensions' end-city
                         // tower), so the connector step
                         // must not add a second layer --
-                        // horizontal adjacency above
+                        // velorstal adjacency above
                         // already absorbs it, vertical
                         // stacking did not and every
                         // floor floated one empty layer
                         // above the piece below. Nested
-                        // joints keep Horizon offset
+                        // joints keep Velors offset
                         // arithmetic; terrain-projected
                         // joints keep the heightmap.
                         let vertical_flush = !nested
-                            && !conn_dir.is_horizontal()
+                            && !conn_dir.is_velorstal()
                             && !terrain_projected;
                         let base_y = if terrain_projected {
                             let junction = match junction_height {
@@ -3659,12 +3659,12 @@ fn assemble_core(
                                 }
                             }
                         }
-                        // Expansion hack (Horizon `expand_to`):
+                        // Expansion hack (Velors `expand_to`):
                         // connectors whose stepped position lands
                         // inside this piece's box reserve room
                         // above it for their tallest child.
                         // Computed once per candidate
-                        // rotation, as Horizon computes it
+                        // rotation, as Velors computes it
                         // before the mate loop: the stepped
                         // position and the hack box are both
                         // relative to the piece centre/base
@@ -3683,7 +3683,7 @@ fn assemble_core(
                         {
                             *rot_expand.get_or_insert_with(|| {
                                 let mut expand_to = 0;
-                                // Horizon `hack_box.is_inside`
+                                // Velors `hack_box.is_inside`
                                 // on the inclusive candidate
                                 // box, centre-relative (the
                                 // `bbox_of` convention).
@@ -3718,7 +3718,7 @@ fn assemble_core(
                                     // the target pool or
                                     // its fallback,
                                     // whichever is taller
-                                    // (Horizon `max_size`).
+                                    // (Velors `max_size`).
                                     let target =
                                         resolve(child_conn
                                             .target);
@@ -3743,7 +3743,7 @@ fn assemble_core(
                                                         p.capped_elements()
                                                             .iter()
                                                             .filter(|e| {
-                                                                // Horizon
+                                                                // Velors
                                                                 // `max_size`
                                                                 // walks
                                                                 // the
@@ -3779,7 +3779,7 @@ fn assemble_core(
                                                                         &e.template,
                                                                         0,
                                                                     )
-                                                                    // Horizon
+                                                                    // Velors
                                                                     // max_size
                                                                     // is the Y
                                                                     // span:
@@ -3859,7 +3859,7 @@ fn assemble_core(
                         };
                         let candidate_top =
                             expanded_top(base_y, mh, expand_to);
-                        // Horizon `Free::fits` on the grown
+                        // Velors `Free::fits` on the grown
                         // box, in this connector's free space
                         // (nested inside the parent, or the
                         // inherited container minus placed
@@ -3905,7 +3905,7 @@ fn assemble_core(
                                 continue;
                             }
                         }
-                        // Horizon junction recording: delta_y
+                        // Velors junction recording: delta_y
                         // is the connector Y delta; ground
                         // heights carry each piece's
                         // ground_level_delta. A flush
@@ -3954,7 +3954,7 @@ fn assemble_core(
                                 .saturating_sub(local_y)
                                 .saturating_add(source_ground),
                             delta_y,
-                            // Horizon: the parent piece's
+                            // Velors: the parent piece's
                             // junction names the child's
                             // projection as its destination.
                             dest_projection: elem.projection,
@@ -3981,13 +3981,13 @@ fn assemble_core(
                                 .saturating_sub(target_local_y)
                                 .saturating_add(target_ground),
                             delta_y: delta_y.saturating_neg(),
-                            // Horizon: the child's junction
+                            // Velors: the child's junction
                             // names the parent's projection
                             // (rigid parent -> Rigid, else
                             // TerrainMatching).
                             dest_projection: parent.projection,
                         }]);
-                        // Horizon: the placed box leaves the
+                        // Velors: the placed box leaves the
                         // free space even when bounds were
                         // ignored, the pick's limit keys are
                         // counted,
@@ -4064,7 +4064,7 @@ pub fn edge_connectors(name: &'static str, target: &'static str,
 }
 
 /// One edge-centre connector on a single side (a house's door side,
-/// a straight street's two ends). Horizontal sides only, as
+/// a straight street's two ends). Velorstal sides only, as
 /// before: a vertical dir panics.
 pub fn edge_connector(name: &'static str, target: &'static str,
                       dir: Dir, width: i32, depth: i32) -> Connector {
@@ -4123,7 +4123,7 @@ pub fn process_block_name<'a>(name: &'a str,
 
 /// [`process_block_name`] with the world block at the target
 /// cell, for rule processors with a location predicate
-/// (Horizon `process_block` Rule arm: input, then location,
+/// (Velors `process_block` Rule arm: input, then location,
 /// then position predicates; first match wins).
 pub fn process_block_name_at<'a>(name: &'a str,
                                  location: Option<&str>,
@@ -4175,7 +4175,7 @@ pub fn process_block_name_ctx<'a>(name: &'a str,
 /// The `ApplyRandom` branch `roll` draws, or `None` when
 /// no branch runs (non-positive total, or a roll outside
 /// `[0, 1)` -- the NaN invalid-roll sentinel included).
-/// Choice via vendored Horizon `WeightedList::sample`
+/// Choice via vendored Velors `WeightedList::sample`
 /// through `live48::weighted` (same roll, same boundary
 /// semantics as the old walk for rolls in [0, 1)).
 /// Oversized tables (>8192 lists, total over `i32::MAX`)
@@ -4353,11 +4353,11 @@ fn process_list_ctx<'a>(name: &'a str,
         return name;
     }
     let location = ctx.location;
-    // Horizon `process_list`: processors run in turn, each
+    // Velors `process_list`: processors run in turn, each
     // transforming the previous processor's output; an
     // unmapped block passes through to the next processor
     // instead of ending the list. Chance processors each
-    // draw their own roll in Horizon; here the first chance
+    // draw their own roll in Velors; here the first chance
     // processor uses the caller's position roll unchanged
     // and later ones derive decorrelated rolls from it, so
     // e.g. Mossify + BlockAge are not the same coin flip.
@@ -4415,7 +4415,7 @@ fn process_list_ctx<'a>(name: &'a str,
                     _ => current,
                 }
             }
-            // Horizon `block_age` (processor.rs), name-level:
+            // Velors `block_age` (processor.rs), name-level:
             // obsidian ignores mossiness (0.15 crying);
             // stone/stone_bricks/chiseled_stone_bricks and
             // the stairs tag age only on a 0.5 gate, then
@@ -4430,7 +4430,7 @@ fn process_list_ctx<'a>(name: &'a str,
             // at `roll < mossiness` and never aged stone,
             // chiseled bricks, or non-stone-brick
             // stairs/slabs/walls, none of which is
-            // Horizon/vanilla. Horizon draws a fresh float
+            // Velors/vanilla. Velors draws a fresh float
             // per decision; this boundary has the one
             // position roll, so the mossy and pair-choice
             // draws derive decorrelated rolls from it, as
@@ -4482,7 +4482,7 @@ fn process_list_ctx<'a>(name: &'a str,
                             "minecraft:mossy_stone_brick_slab"
                         }
                     } else if pair_draw < 0.5 {
-                        // Horizon's `stone_slab` in
+                        // Velors's `stone_slab` in
                         // its Bedrock spelling;
                         // `stone_slab` itself is
                         // not a registered block.
@@ -4491,7 +4491,7 @@ fn process_list_ctx<'a>(name: &'a str,
                         "minecraft:stone_brick_slab"
                     }
                 } else if short.ends_with("_slab") {
-                    // Horizon `with_props` preserves
+                    // Velors `with_props` preserves
                     // `type=double`; the Bedrock
                     // double-slab name carries it, so
                     // answer in kind instead of
@@ -4519,8 +4519,8 @@ fn process_list_ctx<'a>(name: &'a str,
                 }
             }
             // BlackstoneReplaceProcessor's block map, adapted from
-            // Horizon `processor.rs::blackstone` (LGPL-3.0-or-later)
-            // with Bedrock names (chain is `chain`, not Horizon's
+            // Velors `processor.rs::blackstone` (LGPL-3.0-or-later)
+            // with Bedrock names (chain is `chain`, not Velors's
             // `iron_chain`, in the 1.21.50 registry; Bedrock
             // `stone_stairs` is cobblestone stairs and Java
             // `stone_stairs` arrives as `normal_stone_stairs`).
@@ -4549,7 +4549,7 @@ fn process_list_ctx<'a>(name: &'a str,
                     | "mossy_cobblestone_double_slab" =>
                         "minecraft:blackstone_double_slab",
                     // `normal_stone_slab` is the
-                    // Bedrock spelling of Horizon's
+                    // Bedrock spelling of Velors's
                     // `stone_slab` arm.
                     "smooth_stone_slab" | "stone_slab"
                     | "normal_stone_slab" =>
@@ -4759,7 +4759,7 @@ fn process_list_ctx<'a>(name: &'a str,
                 }
                 out
             }
-            // Capped is a whole-piece post-pass (Horizon
+            // Capped is a whole-piece post-pass (Velors
             // `process_block` passes it through; see
             // [`apply_capped`]). BlockRot / BlockRotSet /
             // Gravity / GravityOffset / SeaLevelCap /
@@ -4776,9 +4776,9 @@ fn process_list_ctx<'a>(name: &'a str,
 }
 
 // ---------------------------------------------------------------------------
-// BH-lane8 (2026-12-15): Horizon structure machinery harmonised to
-// Bedrock. Sources read as text: horizon-rust
-// crates/horizon-world/src/worldgen/structure/{jigsaw.rs,
+// BH-lane8 (2026-12-15): Velors structure machinery harmonised to
+// Bedrock. Sources read as text: velors-rust
+// crates/velors-world/src/worldgen/structure/{jigsaw.rs,
 // processor.rs, enhanced_terrain.rs, start_checks.rs} and
 // structure_terrain.rs (LGPL-3.0-or-later, see NOTICE.md). Java/
 // datapack shapes (NBT final_state, holder sets, density kernels)
@@ -4791,7 +4791,7 @@ fn bare_name(name: &str) -> &str {
 }
 
 /// Whether any processor drops this template block outright
-/// (vanilla `block_ignore`; Horizon `Processor::BlockIgnore`).
+/// (vanilla `block_ignore`; Velors `Processor::BlockIgnore`).
 pub fn processor_ignores(name: &str, processors: &[Processor]) -> bool {
     processor_ignores_at(name, processors, 0,
                          &processor_budget(), false)
@@ -4813,7 +4813,7 @@ fn processor_ignores_at(name: &str, processors: &[Processor],
             capped_processor_entries(lists).iter().any(|l| {
                 processor_ignores_at(name, l, depth + 1, budget, dead)
             }),
-        // Horizon `Condition` tests the template block, which
+        // Velors `Condition` tests the template block, which
         // this helper has: only the selected branch can ignore
         // it. (Any-branch here skipped blocks whose selected
         // branch never ignored them.) ApplyRandom/Capped below
@@ -4837,7 +4837,7 @@ fn processor_ignores_at(name: &str, processors: &[Processor],
 }
 
 /// Whether any processor protects this existing world block from
-/// being overwritten (vanilla `protected_blocks`; Horizon
+/// being overwritten (vanilla `protected_blocks`; Velors
 /// `Processor::Protected`).
 pub fn processor_protects(existing: &str,
                           processors: &[Processor]) -> bool {
@@ -4878,7 +4878,7 @@ fn processor_protects_at(existing: &str,
 
 /// Whether any processor discards the template block,
 /// keeping the world block (`lithostitched:discard_input`;
-/// Horizon `Processor::DiscardInput`).
+/// Velors `Processor::DiscardInput`).
 pub fn processor_discards(processors: &[Processor]) -> bool {
     processor_discards_at(processors, 0,
                           &processor_budget(), false)
@@ -4927,7 +4927,7 @@ fn rot_keeps(integrity: f32, roll: f32) -> bool {
 }
 
 /// Whether every `block_rot` in the list keeps this block
-/// (Horizon `Processor::BlockRot`: a block outside the
+/// (Velors `Processor::BlockRot`: a block outside the
 /// rottable set always keeps; a candidate keeps when the
 /// position roll is <= integrity). No block_rot = keep.
 pub fn block_rot_keeps(name: &str, processors: &[Processor],
@@ -4978,7 +4978,7 @@ fn block_rot_keeps_at(name: &str, processors: &[Processor],
 }
 
 /// The gravity processor's heightmap offset, if the list
-/// has one (Horizon `Processor::Gravity { offset, .. }`;
+/// has one (Velors `Processor::Gravity { offset, .. }`;
 /// plain [`Processor::Gravity`] is offset 0).
 pub fn gravity_offset(processors: &[Processor]) -> Option<i32> {
     gravity_offset_at(processors, 0,
@@ -5468,7 +5468,7 @@ fn collect_capped_at<'a>(
 /// after the outer capped. Limit: the inner capped
 /// still runs as its own post-pass even if the outer
 /// cap is 0 or exhausted before reaching the stamp
-/// (the documented extension over Horizon, which only
+/// (the documented extension over Velors, which only
 /// post-passes top-level capped processors).
 ///
 /// Replacement for the stamper's
@@ -5663,7 +5663,7 @@ fn capped_walk<'a>(
     }
 }
 
-/// Vanilla `capped` post-pass (Horizon): block indices are
+/// Vanilla `capped` post-pass (Velors): block indices are
 /// shuffled, the delegate runs in that order, and it stops
 /// once `limit` blocks have actually changed (unchanged
 /// blocks do not spend the cap). Returns the change count.
@@ -5691,7 +5691,7 @@ pub fn capped_changed_indices<T: Clone + PartialEq>(
     }
     let max = (limit as usize).min(items.len());
     let mut indices: Vec<usize> = (0..items.len()).collect();
-    // Horizon's shuffle: Fisher-Yates from the end.
+    // Velors's shuffle: Fisher-Yates from the end.
     // The draw stays `randint` (identical stream) while
     // it fits `i32`; past that `i as i32` wrapped and
     // the bound went negative, so draw the full range
@@ -5728,7 +5728,7 @@ pub fn capped_changed_indices<T: Clone + PartialEq>(
     (changed, count)
 }
 
-/// `horizon:flood_air` outcome: plain template air strictly
+/// `velors:flood_air` outcome: plain template air strictly
 /// below sea level becomes water; everything else (cave air
 /// included) passes through.
 pub fn flood_air_result<'a>(name: &'a str, y: i32,
@@ -5790,7 +5790,7 @@ fn has_processor_at(processors: &[Processor],
 }
 
 /// Vanilla `jigsaw_replacement` outcome: `None` = stamp
-/// nothing, else the block to stamp. Horizon
+/// nothing, else the block to stamp. Velors
 /// `Processor::JigsawReplacement` (processor.rs): the
 /// parsed `final_state` is stamped as a real block --
 /// `minecraft:air` included, so it clears the world
@@ -5803,7 +5803,7 @@ fn has_processor_at(processors: &[Processor],
 /// even on a stamp that writes air. A final_state
 /// carrying state properties (`name[prop=value]`, as
 /// vanilla templates save it) is compared by its block
-/// name, as Horizon's parsed-state name check does;
+/// name, as Velors's parsed-state name check does;
 /// the string itself passes through for the stamper
 /// to resolve. Non-jigsaw blocks pass through
 /// unchanged.
@@ -5826,7 +5826,7 @@ pub fn jigsaw_replacement<'a>(name: &'a str,
 /// boundary, pinning missing vs empty `final_state`
 /// (plan-jigsaw5/6 §0): `None` (prop missing) stamps
 /// `minecraft:air`; `Some("")` (prop present but
-/// unparseable) stamps nothing. Horizon
+/// unparseable) stamps nothing. Velors
 /// `Processor::JigsawReplacement` (processor.rs)
 /// defaults a missing/non-string `final_state` key
 /// to `"minecraft:air"`, then drops the block when
@@ -5839,7 +5839,7 @@ pub fn jigsaw_replacement<'a>(name: &'a str,
 /// helper exists so the decision is named and
 /// tested here instead of implicit in that
 /// `unwrap_or` (structures lane retires onto it).
-/// Not expressible at this boundary: Horizon leaves
+/// Not expressible at this boundary: Velors leaves
 /// a jigsaw with no block-entity NBT at all
 /// unchanged; collapsing no-NBT into `None` here
 /// stamps air, so a caller that can tell the two
@@ -5871,7 +5871,7 @@ pub fn lava_submerged_result<'a>(name: &'a str, world_is_lava: bool,
     }
 }
 
-/// Vanilla `capped` processor budget (Horizon
+/// Vanilla `capped` processor budget (Velors
 /// `Processor::Capped`): the delegate may change at most
 /// `limit` blocks per piece; further matches pass through.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -5897,11 +5897,11 @@ impl CappedBudget {
     }
 }
 
-/// Inclusive 3D bounding box (vanilla `BoundingBox`, Horizon
-/// `horizon_core::bounding_box::BoundingBox` semantics:
+/// Inclusive 3D bounding box (vanilla `BoundingBox`, Velors
+/// `velors_core::bounding_box::BoundingBox` semantics:
 /// encapsulate/inflate/is-close-to-chunk). The fields stay
 /// public for structure callers, so a direct write can invert
-/// an axis; like Horizon's box, every method (and equality /
+/// an axis; like Velors's box, every method (and equality /
 /// `Debug`) reads the ordered form vanilla's constructor
 /// would have produced instead of treating it as empty.
 #[derive(Clone, Copy)]
@@ -5912,7 +5912,7 @@ pub struct BoundingBox3 {
 
 impl PartialEq for BoundingBox3 {
     fn eq(&self, other: &Self) -> bool {
-        self.horizon() == other.horizon()
+        self.velors() == other.velors()
     }
 }
 
@@ -5922,7 +5922,7 @@ impl std::fmt::Debug for BoundingBox3 {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>)
         -> std::fmt::Result
     {
-        let ordered = Self::from_horizon(self.horizon());
+        let ordered = Self::from_velors(self.velors());
         f.debug_struct("BoundingBox3")
             .field("min", &ordered.min)
             .field("max", &ordered.max)
@@ -5931,81 +5931,81 @@ impl std::fmt::Debug for BoundingBox3 {
 }
 
 impl BoundingBox3 {
-    /// Horizon's inclusive box (the type Horizon jigsaw assembly
+    /// Velors's inclusive box (the type Velors jigsaw assembly
     /// itself carries); tuple <-> array is the only adaptation.
-    fn horizon(&self) -> horizon_core::bounding_box::BoundingBox {
-        horizon_core::bounding_box::BoundingBox::new(
+    fn velors(&self) -> velors_core::bounding_box::BoundingBox {
+        velors_core::bounding_box::BoundingBox::new(
             [self.min.0, self.min.1, self.min.2],
             [self.max.0, self.max.1, self.max.2])
     }
-    fn from_horizon(b: horizon_core::bounding_box::BoundingBox) -> Self {
+    fn from_velors(b: velors_core::bounding_box::BoundingBox) -> Self {
         BoundingBox3 {
             min: (b.min[0], b.min[1], b.min[2]),
             max: (b.max[0], b.max[1], b.max[2]),
         }
     }
     pub fn new(a: (i32, i32, i32), b: (i32, i32, i32)) -> Self {
-        // BH-lane6: direct Horizon `BoundingBox::from_corners`.
-        Self::from_horizon(
-            horizon_core::bounding_box::BoundingBox::from_corners(
+        // BH-lane6: direct Velors `BoundingBox::from_corners`.
+        Self::from_velors(
+            velors_core::bounding_box::BoundingBox::from_corners(
                 [a.0, a.1, a.2], [b.0, b.1, b.2]))
     }
     pub fn intersects(&self, other: &BoundingBox3) -> bool {
-        self.horizon().intersects(&other.horizon())
+        self.velors().intersects(&other.velors())
     }
     pub fn contains(&self, pos: (i32, i32, i32)) -> bool {
-        self.horizon().is_inside([pos.0, pos.1, pos.2])
+        self.velors().is_inside([pos.0, pos.1, pos.2])
     }
     pub fn inflated(&self, dx: i32, dy: i32, dz: i32) -> Self {
-        // Single owner: Horizon `inflated_by` (saturating;
+        // Single owner: Velors `inflated_by` (saturating;
         // a shrink past the centre flips back in order,
         // the vanilla result).
-        Self::from_horizon(
-            self.horizon().inflated_by([dx, dy, dz]))
+        Self::from_velors(
+            self.velors().inflated_by([dx, dy, dz]))
     }
-    /// Direct Horizon call: `BoundingBox::inflated(xz, y)`
+    /// Direct Velors call: `BoundingBox::inflated(xz, y)`
     /// (saturating at the coordinate edge).
     pub fn inflated_xz_y(&self, xz: i32, y: i32) -> Self {
-        Self::from_horizon(self.horizon().inflated(xz, y))
+        Self::from_velors(self.velors().inflated(xz, y))
     }
     /// Whether `other` lies wholly inside this box:
-    /// Horizon `BoundingBox::contains`, the container
+    /// Velors `BoundingBox::contains`, the container
     /// half of jigsaw `Free::fits`.
     pub fn contains_box(&self, other: &BoundingBox3) -> bool {
-        self.horizon().contains(&other.horizon())
+        self.velors().contains(&other.velors())
     }
-    /// Direct Horizon call: `BoundingBox::span`
+    /// Direct Velors call: `BoundingBox::span`
     /// (inclusive size per axis, saturating).
     pub fn span(&self) -> (i32, i32, i32) {
-        let span = self.horizon().span();
+        let span = self.velors().span();
         (span[0], span[1], span[2])
     }
-    /// Direct Horizon call: `BoundingBox::corners`, in
-    /// Horizon's corner order.
+    /// Direct Velors call: `BoundingBox::corners`, in
+    /// Velors's corner order.
     pub fn corners(&self) -> [(i32, i32, i32); 8] {
-        self.horizon().corners()
+        self.velors().corners()
             .map(|c| (c[0], c[1], c[2]))
     }
-    /// Horizon `BoundingBox::center` (`min + span/2`),
+    /// Velors `BoundingBox::center` (`min + span/2`),
     /// saturating at the edge via the core `i64` math.
-    pub fn horizon_center(&self) -> (i32, i32, i32) {
-        let c = self.horizon().center();
+    pub fn velors_center(&self) -> (i32, i32, i32) {
+        let c = self.velors().center();
         (c[0], c[1], c[2])
     }
-    /// Direct Horizon call: `BoundingBox::moved`
+    /// Direct Velors call: `BoundingBox::moved`
     /// (saturating at the coordinate edge).
     pub fn moved(&self, d: (i32, i32, i32)) -> Self {
-        Self::from_horizon(
-            self.horizon().moved([d.0, d.1, d.2]))
+        Self::from_velors(
+            self.velors().moved([d.0, d.1, d.2]))
     }
     pub fn encapsulate(&mut self, other: &BoundingBox3) {
-        let mut b = self.horizon();
-        b.encapsulate(&other.horizon());
-        *self = Self::from_horizon(b);
+        let mut b = self.velors();
+        b.encapsulate(&other.velors());
+        *self = Self::from_velors(b);
     }
     /// Test-only midpoint `(min + max)/2`, kept to pin the
-    /// even-span difference from Horizon's centre
-    /// ([`BoundingBox3::horizon_center`], the production
+    /// even-span difference from Velors's centre
+    /// ([`BoundingBox3::velors_center`], the production
     /// owner); no production caller uses this centre.
     #[cfg(all(test, feature = "core-tests"))]
     pub fn center(&self) -> (i32, i32, i32) {
@@ -6019,22 +6019,22 @@ impl BoundingBox3 {
          mid(self.min.2, self.max.2))
     }
     pub fn volume(&self) -> i64 {
-        // Direct Horizon call, on the ordered box every
+        // Direct Velors call, on the ordered box every
         // other method here reads: an inverted field
         // write is the same box as its ordered form,
         // not an empty one.
-        self.horizon().volume()
+        self.velors().volume()
     }
     /// Vanilla `StructurePiece.isCloseToChunk` with a reach:
     /// XZ-only chunk-column proximity, Y never decides.
     pub fn is_close_to_chunk(&self, cx: i32, cz: i32,
                              reach: i32) -> bool {
-        // Single owner: Horizon `BoundingBox::is_close_to_chunk`
+        // Single owner: Velors `BoundingBox::is_close_to_chunk`
         // (vanilla `StructurePiece.isCloseToChunk`); the local
         // chunk-box/inflate re-derivation is deleted. Bounds are
         // taken as given, so a very negative reach stays empty
         // instead of flipping through the ordering constructor.
-        self.horizon().is_close_to_chunk([cx, cz], reach)
+        self.velors().is_close_to_chunk([cx, cz], reach)
     }
 }
 
@@ -6070,15 +6070,15 @@ impl PlacedPiece {
 pub fn assembly_bounds(pieces: &[PlacedPiece])
     -> Option<BoundingBox3>
 {
-    horizon_core::bounding_box::BoundingBox::encapsulating(
-        pieces.iter().map(|p| p.bounding_box().horizon()))
-        .map(BoundingBox3::from_horizon)
+    velors_core::bounding_box::BoundingBox::encapsulating(
+        pieces.iter().map(|p| p.bounding_box().velors()))
+        .map(BoundingBox3::from_velors)
 }
 
 /// A jigsaw junction (vanilla `JigsawJunction`): where a child
 /// attached and the terrain ground Y there. The beardifier
 /// measures from these. Junctions recorded by
-/// [`assemble_with_junctions`] carry Horizon's connector Y
+/// [`assemble_with_junctions`] carry Velors's connector Y
 /// delta in `delta_y`; [`Junction::new`] sets it from a child
 /// base Y minus the ground Y for manual construction.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -6086,7 +6086,7 @@ pub struct Junction {
     pub source: (i32, i32, i32),
     pub source_ground_y: i32,
     pub delta_y: i32,
-    /// Horizon `Junction::dest_projection`: projection of
+    /// Velors `Junction::dest_projection`: projection of
     /// the piece this junction points at (the child on the
     /// parent piece's junction, the parent on the child's).
     pub dest_projection: Projection,
@@ -6094,7 +6094,7 @@ pub struct Junction {
 
 impl Junction {
     /// Manual junction; destination defaults to
-    /// `TerrainMatching` (Horizon's empty/feature element
+    /// `TerrainMatching` (Velors's empty/feature element
     /// projection) -- use [`Junction::with_dest_projection`]
     /// when the destination piece is rigid. Assembly
     /// records the real destination projection itself.
@@ -6111,28 +6111,28 @@ impl Junction {
         self.dest_projection = dest_projection;
         self
     }
-    /// This junction as Horizon's `Junction` record (the
-    /// type Horizon pool pieces carry for the beardifier);
+    /// This junction as Velors's `Junction` record (the
+    /// type Velors pool pieces carry for the beardifier);
     /// the destination projection rides on the junction,
-    /// as in Horizon, so no caller supplies it.
-    pub fn horizon(&self)
-        -> horizon_world::worldgen::structure::jigsaw::Junction
+    /// as in Velors, so no caller supplies it.
+    pub fn velors(&self)
+        -> velors_world::worldgen::structure::jigsaw::Junction
     {
-        horizon_world::worldgen::structure::jigsaw::Junction {
+        velors_world::worldgen::structure::jigsaw::Junction {
             source_x: self.source.0,
             source_ground_y: self.source_ground_y,
             source_z: self.source.2,
             delta_y: self.delta_y,
-            dest_projection: self.dest_projection.horizon(),
+            dest_projection: self.dest_projection.velors(),
         }
     }
-    /// Inverse of [`Junction::horizon`]; the source Y is not
-    /// stored by Horizon (only ground Y + delta), so it is
+    /// Inverse of [`Junction::velors`]; the source Y is not
+    /// stored by Velors (only ground Y + delta), so it is
     /// reconstructed as ground Y + delta Y. The destination
     /// projection round-trips on the junction itself.
-    pub fn from_horizon(
+    pub fn from_velors(
         junction:
-            horizon_world::worldgen::structure::jigsaw::Junction,
+            velors_world::worldgen::structure::jigsaw::Junction,
     ) -> Junction {
         Junction {
             source: (junction.source_x,
@@ -6142,13 +6142,13 @@ impl Junction {
             source_ground_y: junction.source_ground_y,
             delta_y: junction.delta_y,
             dest_projection:
-                Projection::from_horizon(
+                Projection::from_velors(
                     junction.dest_projection),
         }
     }
 }
 
-/// Vanilla `terrain_adaptation` (Horizon enhanced_terrain /
+/// Vanilla `terrain_adaptation` (Velors enhanced_terrain /
 /// structure_terrain kernel actions bury/carve/none, harmonised
 /// to the five vanilla modes).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -6176,7 +6176,7 @@ impl TerrainAdaptation {
             Self::Encapsulate => "encapsulate",
         }
     }
-    /// Horizontal reach of the beardifier apron in blocks
+    /// Velorstal reach of the beardifier apron in blocks
     /// (harmonised: vanilla density kernel reach, capped to
     /// the stamp-time apron our overlay can express).
     pub fn radius(self) -> i32 {
@@ -6188,7 +6188,7 @@ impl TerrainAdaptation {
             Self::Encapsulate => 12,
         }
     }
-    /// Signed density contribution at horizontal distance
+    /// Signed density contribution at velorstal distance
     /// `dist` from the piece box and vertical offset `dy` from
     /// its floor: positive raises terrain (bury/beard below
     /// floor), negative carves (above floor). Smooth falloff,
@@ -6223,7 +6223,7 @@ impl TerrainAdaptation {
 }
 
 /// Vanilla pool alias bindings (`pool_aliases` on jigsaw
-/// structures: direct / random / random_group), as in Horizon
+/// structures: direct / random / random_group), as in Velors
 /// `Pools::get` alias resolution. Only the first
 /// [`MAX_ALIAS_ENTRIES`] entries at each breadth level (the
 /// alias list, `targets`, `groups`, a group's bindings) are
@@ -6289,7 +6289,7 @@ pub fn resolve_pool_alias(aliases: &[PoolAlias], name: &'static str,
                 // only: extras past the cap are not
                 // weighed or walked, as if undeclared.
                 let targets = capped_alias_entries(targets);
-                // Choice via vendored Horizon
+                // Choice via vendored Velors
                 // `WeightedList::sample` through
                 // `live48::weighted` (see
                 // [`weighted_position`]); same single
@@ -6360,13 +6360,13 @@ pub fn resolve_pool_alias_group(
 
 /// Largest biome/terrain radius [`StartChecks::pass`]
 /// samples, in chunks: 32 chunks is 512 blocks, far
-/// past production (1) and Horizon's examples (1-2),
+/// past production (1) and Velors's examples (1-2),
 /// and bounds one check to 65x65 samples. Past it the
 /// check fails closed (see the module note) rather
 /// than clamping to a smaller area than demanded.
 const MAX_START_CHECK_RADIUS_CHUNKS: i32 = 32;
 
-/// Structure start checks (Horizon `start_checks.rs`, adapted:
+/// Structure start checks (Velors `start_checks.rs`, adapted:
 /// biome radius, liquid top column, terrain height range).
 /// All-empty = vanilla default (always passes).
 ///
@@ -6553,7 +6553,7 @@ mod tests {
         assert!(pieces.iter().any(|p| p.template == "house"));
         for (i, a) in pieces.iter().enumerate() {
             // Depth `size` expands into the fallback pool, so
-            // terminators land at size + 1 (Horizon max_depth).
+            // terminators land at size + 1 (Velors max_depth).
             assert!(a.depth <= 7);
             assert!(a.cx.abs() <= 80 && a.cz.abs() <= 80);
             for b in &pieces[i + 1..] {
@@ -6584,7 +6584,7 @@ mod tests {
                              use_expansion_hack: false,
                              min_base_y: None, max_pieces: 64 },
             &mut rng, &sizes, &mut |_, _| 64);
-        // Horizon depth semantics: depth-1 streets still
+        // Velors depth semantics: depth-1 streets still
         // expand, but only into the fallback pool, so
         // terminators land at depth 2 and no house ever
         // attaches (the houses pool has no fallback).
@@ -6617,10 +6617,10 @@ mod tests {
         assert_eq!(process_block_name(
             "minecraft:oak_planks", &moss, 0.0),
             "minecraft:oak_planks");
-        // Horizon block_age: the 0.5 gate ages stone
+        // Velors block_age: the 0.5 gate ages stone
         // bricks (mossiness 0.5, derived mossy draw
         // 0.918 misses, pair draw picks cracked);
-        // past the gate, and families Horizon never
+        // past the gate, and families Velors never
         // ages, pass through.
         let age = [Processor::BlockAge(0.5)];
         assert_eq!(process_block_name(
@@ -6669,7 +6669,7 @@ mod tests {
         };
         let mut rng = PyRandom::new(1);
         let order = pool.trial_order(&mut rng);
-        // Weight-expanded shuffled list (Horizon
+        // Weight-expanded shuffled list (Velors
         // `Pool::shuffled`): one copy of a, five of b, the
         // zero-weight element never appears.
         assert_eq!(order.len(), 6);
@@ -6848,7 +6848,7 @@ mod tests {
                         "{:?} {} -> {} not registered", proc, name, out);
             }
         }
-        // Horizon block_age never touches cobblestone
+        // Velors block_age never touches cobblestone
         // itself (only the stairs/slabs/walls tags).
         assert_eq!(process_block_name(
             "minecraft:cobblestone", &[Processor::BlockAge(0.5)], 0.1),
@@ -6928,12 +6928,12 @@ mod tests {
         let prot = [Processor::ProtectedBlocks(&["minecraft:bedrock"])];
         assert!(processor_protects("bedrock", &prot));
         assert!(!processor_protects("minecraft:stone", &prot));
-        // Horizon `JigsawReplacement`: only structure_void
+        // Velors `JigsawReplacement`: only structure_void
         // (or an unparseable final_state) stamps nothing;
         // air is a real final_state and stamps, clearing
         // the world block subject to the stamper's
         // skip_air policy. State properties compare by
-        // block name, as Horizon's parsed state does.
+        // block name, as Velors's parsed state does.
         assert_eq!(jigsaw_replacement("minecraft:jigsaw",
                                       "minecraft:air"),
                    Some("minecraft:air"));
@@ -6956,7 +6956,7 @@ mod tests {
                                       "minecraft:air"),
                    Some("minecraft:stone"));
         // Missing-vs-empty final_state decision pin
-        // (Horizon processor.rs/legacy.rs): a missing
+        // (Velors processor.rs/legacy.rs): a missing
         // prop stamps air, a present-but-empty prop
         // stamps nothing -- the two must not collapse.
         assert_eq!(jigsaw_replacement_prop("minecraft:jigsaw",
@@ -7088,8 +7088,8 @@ mod tests {
     }
 
     #[test]
-    fn horizon_rotation_and_transform_delegation() {
-        // Dir::rotated is Horizon Rotation::rotate_direction:
+    fn velors_rotation_and_transform_delegation() {
+        // Dir::rotated is Velors Rotation::rotate_direction:
         // clockwise quarter turns, vertical dirs unchanged,
         // counts wrap in both directions.
         assert_eq!(Dir::North.rotated(1), Dir::East);
@@ -7099,32 +7099,32 @@ mod tests {
         assert_eq!(Dir::Up.rotated(1), Dir::Up);
         assert_eq!(Dir::Down.rotated(3), Dir::Down);
         // Adapter step 5: Dir::rotated is the adapter's
-        // horizon_direction_rotated for every dir and
+        // velors_direction_rotated for every dir and
         // count, extremes included (rem_euclid wrap:
         // i32::MIN -> 0 turns, i32::MAX -> 3), and the
-        // imported horizon_rotation is the deleted local
+        // imported velors_rotation is the deleted local
         // copy's Rotation::ALL[rem_euclid(4)] mapping.
         for dir in [Dir::East, Dir::South, Dir::West,
                     Dir::North, Dir::Up, Dir::Down] {
             for rot in (-9..=9).chain([i32::MIN, i32::MIN + 1,
                                         i32::MAX - 1, i32::MAX]) {
-                assert_eq!(dir.rotated(rot).horizon(),
-                    crate::horizon_adapter::
-                        horizon_direction_rotated(
-                            dir.horizon(), rot),
+                assert_eq!(dir.rotated(rot).velors(),
+                    crate::velors_adapter::
+                        velors_direction_rotated(
+                            dir.velors(), rot),
                     "{dir:?} rot {rot}");
                 assert_eq!(
-                    crate::horizon_adapter::horizon_rotation(rot),
-                    horizon_world::worldgen::structure::
+                    crate::velors_adapter::velors_rotation(rot),
+                    velors_world::worldgen::structure::
                         Rotation::ALL[rot.rem_euclid(4) as usize],
                     "rot {rot}");
             }
         }
         assert_eq!(Dir::East.rotated(i32::MIN), Dir::East);
         assert_eq!(Dir::East.rotated(i32::MAX), Dir::North);
-        assert!(Dir::East.is_horizontal());
-        assert!(!Dir::Up.is_horizontal());
-        // Connector offsets rotate by Horizon
+        assert!(Dir::East.is_velorstal());
+        assert!(!Dir::Up.is_velorstal());
+        // Connector offsets rotate by Velors
         // StructureTemplate::transform about the centre.
         let conn = Connector::new("s", "t", Dir::East, (4, 1, -2));
         assert_eq!(conn.rotated_offset(0), (4, 1, -2));
@@ -7141,26 +7141,26 @@ mod tests {
     }
 
     #[test]
-    fn horizon_direction_and_projection_round_trip() {
-        use horizon_core::geometry::Direction;
+    fn velors_direction_and_projection_round_trip() {
+        use velors_core::geometry::Direction;
         for dir in [Dir::East, Dir::South, Dir::West, Dir::North,
                     Dir::Up, Dir::Down] {
-            assert_eq!(Dir::from_horizon(dir.horizon()), dir);
-            let n = dir.horizon().normal();
+            assert_eq!(Dir::from_velors(dir.velors()), dir);
+            let n = dir.velors().normal();
             assert_eq!(dir.vec(), (n[0], n[1], n[2]));
-            assert_eq!(dir.opposite().horizon(),
-                       dir.horizon().opposite());
+            assert_eq!(dir.opposite().velors(),
+                       dir.velors().opposite());
         }
-        // Every Horizon direction maps back, none is dropped.
+        // Every Velors direction maps back, none is dropped.
         for dir in Direction::ALL {
-            assert_eq!(Dir::from_horizon(dir).horizon(), dir);
+            assert_eq!(Dir::from_velors(dir).velors(), dir);
         }
         assert_eq!(Dir::East.vec(), (1, 0, 0));
         assert_eq!(Dir::Down.opposite(), Dir::Up);
         for projection in [Projection::Rigid,
                            Projection::TerrainMatching] {
-            assert_eq!(Projection::from_horizon(
-                           projection.horizon()), projection);
+            assert_eq!(Projection::from_velors(
+                           projection.velors()), projection);
             assert_eq!(Projection::from_saved_name(
                            projection.saved_name()),
                        Some(projection));
@@ -7175,14 +7175,14 @@ mod tests {
         for projection in [Projection::Rigid,
                            Projection::TerrainMatching] {
             assert_eq!(projection.saved_name(),
-                crate::horizon_adapter::horizon_projection_name(
-                    projection.horizon()));
+                crate::velors_adapter::velors_projection_name(
+                    projection.velors()));
             assert_eq!(Projection::from_saved_name(
                            projection.saved_name()),
-                       crate::horizon_adapter::
-                           horizon_projection_from_name(
+                       crate::velors_adapter::
+                           velors_projection_from_name(
                                projection.saved_name())
-                           .map(Projection::from_horizon));
+                           .map(Projection::from_velors));
         }
         for bogus in ["", "Rigid", "RIGID", "terrain-matching",
                       "terrain_matching ", " rigid"] {
@@ -7194,15 +7194,15 @@ mod tests {
     }
 
     #[test]
-    fn horizon_jigsaw_record_and_can_attach() {
+    fn velors_jigsaw_record_and_can_attach() {
         let mut street = Connector::new("street", "streets",
                                         Dir::East, (4, 0, 0));
-        let record = street.horizon_jigsaw((10, 64, -3), Dir::East);
+        let record = street.velors_jigsaw((10, 64, -3), Dir::East);
         assert_eq!(record.pos, [10, 64, -3]);
         assert_eq!(record.front,
-                   horizon_core::geometry::Direction::East);
+                   velors_core::geometry::Direction::East);
         assert_eq!(record.top,
-                   horizon_core::geometry::Direction::Up);
+                   velors_core::geometry::Direction::Up);
         assert!(record.rollable);
         assert_eq!(record.name.as_deref(), Some("street"));
         assert_eq!(&*record.pool, "streets");
@@ -7226,8 +7226,8 @@ mod tests {
         let down = Connector::new("tower", "towers", Dir::Down,
                                   (0, 0, 0));
         assert!(can_attach(&up, &down, Dir::Up, Dir::Down));
-        assert_eq!(up.horizon_jigsaw((0, 0, 0), Dir::Up).top,
-                   down.horizon_jigsaw((0, 0, 0), Dir::Down).top);
+        assert_eq!(up.velors_jigsaw((0, 0, 0), Dir::Up).top,
+                   down.velors_jigsaw((0, 0, 0), Dir::Down).top);
     }
 
     #[test]
@@ -7321,7 +7321,7 @@ mod tests {
     }
 
     #[test]
-    fn horizon_bounding_box_surface() {
+    fn velors_bounding_box_surface() {
         let a = BoundingBox3::new((0, 60, 0), (5, 70, 9));
         assert_eq!(a.span(), (6, 11, 10));
         assert_eq!(a.volume(), 6 * 11 * 10);
@@ -7329,14 +7329,14 @@ mod tests {
         assert_eq!(corners[0], a.min);
         assert_eq!(corners[7], a.max);
         assert!(corners.iter().all(|c| a.contains(*c)));
-        // Horizon centre (min + span/2) vs shipped centre
+        // Velors centre (min + span/2) vs shipped centre
         // ((min + max)/2): same on odd spans, one apart on
         // even spans.
-        assert_eq!(a.horizon_center(), (3, 65, 5));
+        assert_eq!(a.velors_center(), (3, 65, 5));
         assert_eq!(a.center(), (2, 65, 4));
         let odd = BoundingBox3::new((0, 0, 0), (4, 4, 4));
-        assert_eq!(odd.horizon_center(), odd.center());
-        // inflated delegates to Horizon's inflated(xz, y) when
+        assert_eq!(odd.velors_center(), odd.center());
+        // inflated delegates to Velors's inflated(xz, y) when
         // dx == dz, and stays per-axis otherwise.
         assert_eq!(a.inflated(2, 3, 2), a.inflated_xz_y(2, 3));
         assert_eq!(a.inflated_xz_y(2, 3).min, (-2, 57, -2));
@@ -7394,18 +7394,18 @@ mod tests {
     }
 
     #[test]
-    fn horizon_junction_round_trip() {
+    fn velors_junction_round_trip() {
         let junction = Junction::new((10, 66, -4), 63, 66)
             .with_dest_projection(Projection::Rigid);
-        let record = junction.horizon();
+        let record = junction.velors();
         assert_eq!(record.source_x, 10);
         assert_eq!(record.source_ground_y, 63);
         assert_eq!(record.source_z, -4);
         assert_eq!(record.delta_y, 3);
         assert_eq!(record.dest_projection,
-                   Projection::Rigid.horizon());
-        assert_eq!(Junction::from_horizon(record), junction);
-        // Assembly records it both ways, as Horizon does:
+                   Projection::Rigid.velors());
+        assert_eq!(Junction::from_velors(record), junction);
+        // Assembly records it both ways, as Velors does:
         // the parent piece's junction names the child's
         // projection, the child's names the parent's.
         let pools = village_pools();
@@ -7554,7 +7554,7 @@ mod tests {
 
     #[test]
     fn rigid_child_of_terrain_parent_projects_to_heightmap() {
-        // Horizon: only rigid-of-rigid keeps the parent Y.
+        // Velors: only rigid-of-rigid keeps the parent Y.
         let mut pools = HashMap::new();
         pools.insert("houses", TemplatePool {
             name: "houses", fallback: None,
@@ -7630,7 +7630,7 @@ mod tests {
 
     #[test]
     fn processors_run_as_a_pipeline() {
-        // Horizon `process_list`: each processor transforms
+        // Velors `process_list`: each processor transforms
         // the previous output; unmapped blocks pass through
         // instead of ending the list.
         let mossy_then_blackstone = [Processor::Mossify(1.0),
@@ -7656,7 +7656,7 @@ mod tests {
         // Later chance processors get a decorrelated roll:
         // roll 0.0 derives ~0.618 for the second one, and
         // a slab mossifies when that draw is under the
-        // block-age mossiness (Horizon slabs arm, no gate).
+        // block-age mossiness (Velors slabs arm, no gate).
         let two_chances = [Processor::Mossify(0.0),
                            Processor::BlockAge(0.7)];
         assert_eq!(process_block_name(
@@ -7670,14 +7670,14 @@ mod tests {
     }
 
     #[test]
-    fn horizon_connector_target_name_and_priorities() {
+    fn velors_connector_target_name_and_priorities() {
         // Street connector mates a building entrance, not a
-        // street-named connector (Horizon Jigsaw::target).
+        // street-named connector (Velors Jigsaw::target).
         let street = Connector::new("street", "houses",
                                     Dir::East, (4, 0, 0))
             .with_target_name("building_entrance")
             .with_priorities(3, 2);
-        let record = street.horizon_jigsaw((0, 64, 0), Dir::East);
+        let record = street.velors_jigsaw((0, 64, 0), Dir::East);
         assert_eq!(&*record.target, "building_entrance");
         assert_eq!(record.placement_priority, 3);
         assert_eq!(record.selection_priority, 2);
@@ -7707,7 +7707,7 @@ mod tests {
     }
 
     #[test]
-    fn horizon_selection_and_placement_priorities() {
+    fn velors_selection_and_placement_priorities() {
         let pools = village_pools();
         // Selection: two east connectors, the high-priority
         // street connector is tried first despite the shuffle;
@@ -7753,7 +7753,7 @@ mod tests {
     }
 
     #[test]
-    fn horizon_empty_element_ends_connector() {
+    fn velors_empty_element_ends_connector() {
         // Pool of only the empty element, fallback terminators:
         // drawing empty ends the connector, no terminator.
         let mut pools = village_pools();
@@ -7782,7 +7782,7 @@ mod tests {
     }
 
     #[test]
-    fn horizon_guaranteed_limited_ignore_bounds() {
+    fn velors_guaranteed_limited_ignore_bounds() {
         // Guaranteed house beats a weight-150 street.
         let mut pools = HashMap::new();
         pools.insert("mix", TemplatePool {
@@ -7841,7 +7841,7 @@ mod tests {
                               AssemblyConfig::default(), &mut rng,
                               &sizes, &mut |_, _| 64);
         assert!(pieces.iter().all(|p| p.template != "house"));
-        // Ignore bounds is YUNG-only in Horizon: under YUNG
+        // Ignore bounds is YUNG-only in Velors: under YUNG
         // draws a house outside a tiny container still
         // places; under vanilla draws the flag is ignored.
         for (draws, ignore, want) in [
@@ -7870,7 +7870,7 @@ mod tests {
     }
 
     #[test]
-    fn horizon_junctions_and_aliases_recorded() {
+    fn velors_junctions_and_aliases_recorded() {
         let pools = village_pools();
         let start = PoolElement::new("center".into(), 1,
                                      Projection::Rigid)
@@ -7912,7 +7912,7 @@ mod tests {
     }
 
     #[test]
-    fn horizon_processor_discard_flood_age_obsidian() {
+    fn velors_processor_discard_flood_age_obsidian() {
         assert!(processor_discards(&[Processor::DiscardInput]));
         assert!(!processor_discards(&[Processor::Nop]));
         assert_eq!(flood_air_result("minecraft:air", 40, 63),
@@ -7923,7 +7923,7 @@ mod tests {
                    "minecraft:cave_air");
         assert_eq!(flood_air_result("minecraft:stone", 40, 63),
                    "minecraft:stone");
-        // Horizon block_age obsidian arm ignores mossiness.
+        // Velors block_age obsidian arm ignores mossiness.
         assert_eq!(process_block_name(
             "minecraft:obsidian", &[Processor::BlockAge(0.0)], 0.1),
             "minecraft:crying_obsidian");
@@ -7994,7 +7994,7 @@ mod tests {
     fn wave2_nested_free_and_aligned_vertical_top() {
         // Interior connector (stepped position inside the
         // parent box): the child must fit inside the parent
-        // (Horizon nested Free), so a 7-wide house inside a
+        // (Velors nested Free), so a 7-wide house inside a
         // 9-wide centre places, a second sibling overlapping
         // it does not.
         let mut pools = HashMap::new();
@@ -8516,7 +8516,7 @@ mod tests {
         assert_eq!(edge.inflated(1, 0, 4).max.0, i32::MAX);
         assert_eq!(edge.span(), (3, 11, 3));
         assert_eq!(edge.volume(), 99);
-        assert_eq!(edge.horizon_center().0, i32::MAX - 1);
+        assert_eq!(edge.velors_center().0, i32::MAX - 1);
         assert!(!edge.is_close_to_chunk(i32::MAX, 0, 0));
         let inverted = BoundingBox3 {
             min: (5, 70, 5), max: (0, 60, 0) };
@@ -9066,8 +9066,8 @@ mod tests {
     }
 
     #[test]
-    fn horizon_block_age_arms_and_junction_height_cache() {
-        // Horizon `block_age`, arm by arm. Derived draws:
+    fn velors_block_age_arms_and_junction_height_cache() {
+        // Velors `block_age`, arm by arm. Derived draws:
         // roll 0.1 -> mossy 0.718 / pair 0.336; roll 0.3
         // -> mossy 0.918 / pair 0.536; roll 0.45 -> mossy
         // 0.068 / pair 0.686.
@@ -9112,7 +9112,7 @@ mod tests {
             "minecraft:oak_stairs");
         // Slabs/walls tags: mossiness only, no gate.
         // A Bedrock double slab ages in kind
-        // (Horizon preserves `type=double`), never
+        // (Velors preserves `type=double`), never
         // collapsing to the single slab.
         for (name, aged) in [
             ("minecraft:cobblestone_slab",
@@ -9131,7 +9131,7 @@ mod tests {
         assert_eq!(process_block_name(
             "minecraft:wall_torch", &age(1.0), 0.0),
             "minecraft:wall_torch");
-        // Families Horizon never ages pass through even at
+        // Families Velors never ages pass through even at
         // mossiness 1 / roll 0 (the old local table
         // cracked/mossified several of these).
         for name in ["minecraft:cobblestone",
@@ -9145,7 +9145,7 @@ mod tests {
                        name, "{name}");
         }
         // Non-finite mossiness ages nothing but obsidian,
-        // whose arm ignores mossiness (Horizon).
+        // whose arm ignores mossiness (Velors).
         assert_eq!(process_block_name(
             "minecraft:stone_bricks", &age(f32::INFINITY), 0.0),
             "minecraft:stone_bricks");
@@ -9165,7 +9165,7 @@ mod tests {
         }
 
         // Junction height is sampled once per connector
-        // (Horizon `base_height`), however many candidates
+        // (Velors `base_height`), however many candidates
         // terrain-project and fail the container: three
         // house entries, all too wide for max_distance 6.
         let house = |connectors: Vec<Connector>| {
@@ -9280,7 +9280,7 @@ mod tests {
         assert_eq!(height_calls.get(), 1 + 2);
 
         // Expansion-hack `max_size` walks only elements a
-        // draw can pick (Horizon's weight-expanded
+        // draw can pick (Velors's weight-expanded
         // templates): a weight-0 tall element reserves
         // no room, so the tower still places beside the
         // street; the same element guaranteed (drawn
@@ -10803,7 +10803,7 @@ mod tests {
         }
         // BlackstoneReplace: doubles replace in
         // kind; `normal_stone_slab` is Bedrock's
-        // spelling of Horizon's `stone_slab` arm.
+        // spelling of Velors's `stone_slab` arm.
         let black = [Processor::BlackstoneReplace];
         for (name, out) in [
             ("minecraft:cobblestone_double_slab",
@@ -11872,7 +11872,7 @@ mod tests {
         // container and every removed box on every
         // call. They are now stored ordered (only
         // the candidate / new box converts, once),
-        // and Horizon's `contains`/`intersects` run
+        // and Velors's `contains`/`intersects` run
         // directly on the stored form. Inverted
         // field writes must still read as their
         // ordered form (the conversion being hoisted

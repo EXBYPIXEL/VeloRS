@@ -1,14 +1,14 @@
 //! live48 lane: underwater / mangrove disks
 //! (`minecraft:disk`: vanilla `disk_sand`, `disk_clay`,
-//! `disk_gravel`, `disk_grass`) via Horizon's own vendored
+//! `disk_gravel`, `disk_grass`) via Velors's own vendored
 //! feature — LIVE-wired, NOT BDS/phone-verified and NOT
 //! vanilla-count-proven.
 //!
 //! Production callers (re-grep 2026-12-16 G2): worldgen
 //! underwater site calls
-//! `features::horizon_underwater_disk_placement_on` and
+//! `features::velors_underwater_disk_placement_on` and
 //! the mangrove site
-//! `features::horizon_mangrove_disk_placement_on`
+//! `features::velors_mangrove_disk_placement_on`
 //! (features wrappers delegate here); both placements go
 //! through worldgen `stamp_disk_placement`, which stamps
 //! cells via `stamp_feature_outcome` and queues the
@@ -31,8 +31,8 @@
 //! cell name; marks drain only via `into_effects`).
 //! Dead public surface demoted (2026-12-16 G2
 //! supervisor): plain cells entries
-//! (`horizon_disk_cells_in` / `horizon_disk_cells` /
-//! `horizon_disk_cells_on`) are test-only
+//! (`velors_disk_cells_in` / `velors_disk_cells` /
+//! `velors_disk_cells_on`) are test-only
 //! (`g2-tests` + features `core-tests`); internal-only
 //! helpers are private, the rest `pub(crate)` — the
 //! only production
@@ -43,7 +43,7 @@
 //! internal cross-check inside the with-effects
 //! entries, not caller-ready surface.
 //!
-//! Vendored body: `crates/horizon-world/src/worldgen/
+//! Vendored body: `crates/velors-world/src/worldgen/
 //! disk.rs` (168 lines) `DiskFeature::place`: samples the
 //! radius from the configured `IntProvider` first (one
 //! draw on the caller's stream), then visits the
@@ -59,9 +59,9 @@
 //! or target test is reimplemented here.
 //!
 //! Real API used (read, not guessed):
-//! `crate::features::horizon_configured_feature_cells_in`
-//! decodes the configured-feature JSON through Horizon's
-//! public dispatcher `horizon_world::worldgen::
+//! `crate::features::velors_configured_feature_cells_in`
+//! decodes the configured-feature JSON through Velors's
+//! public dispatcher `velors_world::worldgen::
 //! feature_graph::FeatureDefinition::
 //! from_json_with_blocks`, whose `"minecraft:disk"` arm
 //! calls `DiskFeature::decode`, then
@@ -113,7 +113,7 @@
 //!   plus [`mangrove_origin_ok`], applied by the gated
 //!   entry: a gated origin column places nothing.
 //!   The gated entry
-//!   [`horizon_mangrove_disk_placement_on`] now makes
+//!   [`velors_mangrove_disk_placement_on`] now makes
 //!   that filter structural: it takes the ORIGIN
 //!   column's biome/height (not the chunk centre's —
 //!   the old parameter names invited passing the
@@ -121,7 +121,7 @@
 //!   and returns an empty placement without drawing
 //!   the radius when gated, matching
 //!   biome-filter-before-configured-feature order.
-//!   [`horizon_underwater_disk_placement_on`] does the
+//!   [`velors_underwater_disk_placement_on`] does the
 //!   same for the dry-origin gate and rejects the
 //!   Grass kind. Both are the live worldgen entries;
 //!   the mangrove gate changed payloads/goldens (gated
@@ -151,7 +151,7 @@
 //! gravel x1 radius 2..=5 half 2; targets clay:
 //! dirt/clay, sand and gravel: dirt/grass_block; grass
 //! radius 2..=6 half 1, targets mud/dirt), so wiring
-//! changed the body/radius stream to Horizon's, not the
+//! changed the body/radius stream to Velors's, not the
 //! table. These values are inherited, not re-derived
 //! from BDS/datapack data in this lane.
 //!
@@ -168,12 +168,12 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::features::{
-    horizon_configured_feature_cells_in_with_effects,
-    HorizonFeatureOutcome, HorizonFeatureSideEffects,
+    velors_configured_feature_cells_in_with_effects,
+    VelorsFeatureOutcome, VelorsFeatureSideEffects,
     LegacyRandom, SEA_LEVEL,
 };
 use crate::worldgen::{MAX_Y, MIN_Y};
-use horizon_world::worldgen::disk::{
+use velors_world::worldgen::disk::{
     contains_column, half_height_valid, radius_bounds_valid, read_bounds, MAX_HALF_HEIGHT,
     MAX_RADIUS, POSTPROCESSING_ABOVE,
 };
@@ -273,7 +273,7 @@ fn valid_name(name: &str) -> bool {
 /// unsafe name, empty targets, or radius/half-height
 /// outside the vendored decode bounds — before any RNG
 /// draw. A name outside the features.rs veg palette
-/// decodes with Horizon's error at placement time
+/// decodes with Velors's error at placement time
 /// instead.
 fn disk_feature_json(
     config: DiskConfig,
@@ -326,7 +326,7 @@ fn disk_feature_json(
 /// Terrain snapshot over one disk's bounding box, for
 /// callers whose block reader needs `&mut` state (the
 /// worldgen `Gen`) while the feature reader is
-/// `&dyn Fn`. Captures exactly the cells Horizon's
+/// `&dyn Fn`. Captures exactly the cells Velors's
 /// disk can read for `config` at `origin`: the
 /// max-radius square, `origin.y - half_height` up to
 /// `origin.y + half_height + 2` (the scan plus
@@ -382,7 +382,7 @@ impl DiskTerrain {
     }
 
     /// Whether this snapshot was captured for exactly
-    /// `kind` at `origin`. [`horizon_disk_cells_on`]
+    /// `kind` at `origin`. [`velors_disk_cells_on`]
     /// refuses a mismatch instead of silently placing
     /// against a snapshot of somewhere else (every read
     /// outside the captured box answers air, so a stale
@@ -417,7 +417,7 @@ impl DiskTerrain {
 /// against a future vendored/adapter change, and it
 /// names the `_with_effects` route that carries them.
 fn reject_unrepresented_effects(
-    effects: &HorizonFeatureSideEffects,
+    effects: &VelorsFeatureSideEffects,
     entry: &str,
 ) -> Result<(), String> {
     if effects.block_ticks.is_empty()
@@ -435,7 +435,7 @@ fn reject_unrepresented_effects(
         effects.loot.len()))
 }
 
-/// Disk cells plus the side effects Horizon actually
+/// Disk cells plus the side effects Velors actually
 /// requested, for an explicit config with explicit
 /// dimension bounds, sea level and world seed.
 /// `effects.postprocessing` is the adapter-recorded
@@ -446,7 +446,7 @@ fn reject_unrepresented_effects(
 /// `apply_feature_side_effects`). Inverted bounds and
 /// invalid configs error before any RNG draw.
 #[allow(clippy::too_many_arguments)]
-fn horizon_disk_cells_in_with_effects(
+fn velors_disk_cells_in_with_effects(
     config: DiskConfig,
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
@@ -456,7 +456,7 @@ fn horizon_disk_cells_in_with_effects(
     sea_level: i32,
     world_seed: i64,
 ) -> Result<
-    (HorizonFeatureOutcome, HorizonFeatureSideEffects),
+    (VelorsFeatureOutcome, VelorsFeatureSideEffects),
     String,
 > {
     if min_y > max_y {
@@ -465,7 +465,7 @@ fn horizon_disk_cells_in_with_effects(
         ));
     }
     let json = disk_feature_json(config)?;
-    horizon_configured_feature_cells_in_with_effects(
+    velors_configured_feature_cells_in_with_effects(
         &json, origin, rng, block, None, min_y, max_y,
         sea_level, world_seed,
     )
@@ -473,17 +473,17 @@ fn horizon_disk_cells_in_with_effects(
 
 /// Disk cells for an explicit config with explicit
 /// dimension bounds, sea level and world seed.
-/// Cells only: Horizon's postprocessing marks are
+/// Cells only: Velors's postprocessing marks are
 /// discarded by this entry's contract — use
-/// [`horizon_disk_cells_in_with_effects`] to consume
+/// [`velors_disk_cells_in_with_effects`] to consume
 /// them. Any non-mark effect errors instead of being
 /// dropped. Inverted bounds and invalid configs
 /// error before any RNG draw. (The live caller goes
-/// through [`horizon_disk_cells_on`]; this explicit
+/// through [`velors_disk_cells_on`]; this explicit
 /// form is the test/dimension seam.)
 #[allow(clippy::too_many_arguments)]
 #[cfg(any(all(test, feature = "g2-tests"), all(test, feature = "core-tests")))]
-pub(crate) fn horizon_disk_cells_in(
+pub(crate) fn velors_disk_cells_in(
     config: DiskConfig,
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
@@ -492,30 +492,30 @@ pub(crate) fn horizon_disk_cells_in(
     max_y: i32,
     sea_level: i32,
     world_seed: i64,
-) -> Result<HorizonFeatureOutcome, String> {
+) -> Result<VelorsFeatureOutcome, String> {
     let (outcome, effects) =
-        horizon_disk_cells_in_with_effects(
+        velors_disk_cells_in_with_effects(
             config, origin, rng, block, min_y, max_y,
             sea_level, world_seed)?;
     reject_unrepresented_effects(
-        &effects, "horizon_disk_cells_in")?;
+        &effects, "velors_disk_cells_in")?;
     Ok(outcome)
 }
 
-/// [`horizon_disk_cells`] plus Horizon's recorded
+/// [`velors_disk_cells`] plus Velors's recorded
 /// side effects (postprocessing marks in call order)
 /// in overworld bounds. Stamp the outcome, then
 /// apply/queue `effects` bounds-filtered.
-fn horizon_disk_cells_with_effects(
+fn velors_disk_cells_with_effects(
     kind: DiskKind,
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
 ) -> Result<
-    (HorizonFeatureOutcome, HorizonFeatureSideEffects),
+    (VelorsFeatureOutcome, VelorsFeatureSideEffects),
     String,
 > {
-    horizon_disk_cells_in_with_effects(
+    velors_disk_cells_in_with_effects(
         kind.config(),
         origin,
         rng,
@@ -529,23 +529,23 @@ fn horizon_disk_cells_with_effects(
 
 /// Disk cells for a preset kind at `origin` (floor
 /// level, see module doc) in overworld bounds.
-/// Horizon's own radius draw, circle, column scan and
+/// Velors's own radius draw, circle, column scan and
 /// target predicate decide every cell. Cells only:
 /// postprocessing marks are discarded here; use
-/// [`horizon_disk_cells_with_effects`] to consume
+/// [`velors_disk_cells_with_effects`] to consume
 /// them.
 #[cfg(any(all(test, feature = "g2-tests"), all(test, feature = "core-tests")))]
-pub(crate) fn horizon_disk_cells(
+pub(crate) fn velors_disk_cells(
     kind: DiskKind,
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     block: impl Fn(i32, i32, i32) -> Option<&'static str>,
-) -> Result<HorizonFeatureOutcome, String> {
+) -> Result<VelorsFeatureOutcome, String> {
     let (outcome, effects) =
-        horizon_disk_cells_with_effects(
+        velors_disk_cells_with_effects(
             kind, origin, rng, block)?;
     reject_unrepresented_effects(
-        &effects, "horizon_disk_cells")?;
+        &effects, "velors_disk_cells")?;
     Ok(outcome)
 }
 
@@ -564,7 +564,7 @@ fn check_snapshot(
     }
 }
 
-/// [`horizon_disk_cells_on`] plus Horizon's recorded
+/// [`velors_disk_cells_on`] plus Velors's recorded
 /// side effects — THE entry the worldgen disk sites
 /// must switch to for marks to run (module doc).
 /// Snapshot mismatch errors before any RNG draw.
@@ -576,20 +576,20 @@ fn check_snapshot(
 /// outcome, or an adapter recording bug errors and
 /// returns nothing (stamp and queue nothing) instead
 /// of queueing wrong marks. Returned marks keep
-/// Horizon's call order and are NOT bounds-filtered;
+/// Velors's call order and are NOT bounds-filtered;
 /// `apply_feature_side_effects` filters them.
-pub(crate) fn horizon_disk_cells_on_with_effects(
+pub(crate) fn velors_disk_cells_on_with_effects(
     kind: DiskKind,
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     terrain: &DiskTerrain,
 ) -> Result<
-    (HorizonFeatureOutcome, HorizonFeatureSideEffects),
+    (VelorsFeatureOutcome, VelorsFeatureSideEffects),
     String,
 > {
     check_snapshot(kind, origin, terrain)?;
     let (outcome, effects) =
-        horizon_disk_cells_with_effects(
+        velors_disk_cells_with_effects(
             kind, origin, rng, |x, y, z| {
                 terrain.block(x, y, z)
             })?;
@@ -605,29 +605,29 @@ pub(crate) fn horizon_disk_cells_on_with_effects(
     Ok((outcome, effects))
 }
 
-/// [`horizon_disk_cells`] over a captured
+/// [`velors_disk_cells`] over a captured
 /// [`DiskTerrain`] snapshot — the current worldgen
 /// wiring shape (reader needs `&mut Gen`, feature
 /// reader is `Fn`). Cells only: this is the live
 /// entry whose marks are still discarded in
-/// generation; [`horizon_disk_cells_on_with_effects`]
+/// generation; [`velors_disk_cells_on_with_effects`]
 /// is its consuming replacement.
 #[cfg(any(all(test, feature = "g2-tests"), all(test, feature = "core-tests")))]
-pub(crate) fn horizon_disk_cells_on(
+pub(crate) fn velors_disk_cells_on(
     kind: DiskKind,
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     terrain: &DiskTerrain,
-) -> Result<HorizonFeatureOutcome, String> {
+) -> Result<VelorsFeatureOutcome, String> {
     check_snapshot(kind, origin, terrain)?;
-    horizon_disk_cells(kind, origin, rng, |x, y, z| {
+    velors_disk_cells(kind, origin, rng, |x, y, z| {
         terrain.block(x, y, z)
     })
 }
 
 /// One disk attempt's complete caller-ready output:
 /// the cells to stamp plus the postprocessing marks
-/// Horizon actually recorded, proven against the
+/// Velors actually recorded, proven against the
 /// same pre-placement snapshot before the caller
 /// stamps anything (module doc). `postprocessing`
 /// is sorted/deduplicated but NOT bounds-filtered —
@@ -636,7 +636,7 @@ pub(crate) fn horizon_disk_cells_on(
 /// into `apply_feature_side_effects`, which filters.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct DiskPlacement {
-    pub(crate) outcome: HorizonFeatureOutcome,
+    pub(crate) outcome: VelorsFeatureOutcome,
     pub(crate) postprocessing: Vec<(i32, i32, i32)>,
 }
 
@@ -649,9 +649,9 @@ impl DiskPlacement {
     /// bundle cannot queue them a second time.
     pub(crate) fn into_effects(
         self,
-    ) -> (HorizonFeatureOutcome, HorizonFeatureSideEffects)
+    ) -> (VelorsFeatureOutcome, VelorsFeatureSideEffects)
     {
-        let effects = HorizonFeatureSideEffects {
+        let effects = VelorsFeatureSideEffects {
             postprocessing: self.postprocessing,
             ..Default::default()
         };
@@ -659,8 +659,8 @@ impl DiskPlacement {
     }
 }
 
-/// [`horizon_disk_cells_on_with_effects`] as one
-/// sorted/deduplicated bundle: marks are Horizon's
+/// [`velors_disk_cells_on_with_effects`] as one
+/// sorted/deduplicated bundle: marks are Velors's
 /// recorded output, cross-checked against the exact
 /// snapshot the placement read, so they cannot come
 /// from a post-stamp overlay, a merged multi-attempt
@@ -672,17 +672,17 @@ impl DiskPlacement {
 /// `outcome` exactly as today, queue
 /// `postprocessing` bounds-filtered (or
 /// [`DiskPlacement::into_effects`]).
-pub(crate) fn horizon_disk_placement_on(
+pub(crate) fn velors_disk_placement_on(
     kind: DiskKind,
     origin: (i32, i32, i32),
     rng: &mut LegacyRandom,
     terrain: &DiskTerrain,
 ) -> Result<DiskPlacement, String> {
     let (outcome, effects) =
-        horizon_disk_cells_on_with_effects(
+        velors_disk_cells_on_with_effects(
             kind, origin, rng, terrain)?;
     reject_unrepresented_effects(
-        &effects, "horizon_disk_placement_on")?;
+        &effects, "velors_disk_placement_on")?;
     let mut postprocessing = effects.postprocessing;
     postprocessing.sort_unstable();
     postprocessing.dedup();
@@ -694,7 +694,7 @@ pub(crate) fn horizon_disk_placement_on(
 /// that merely found no targets — no radius was drawn.
 fn gated_out() -> DiskPlacement {
     DiskPlacement {
-        outcome: HorizonFeatureOutcome {
+        outcome: VelorsFeatureOutcome {
             placed: false,
             cells: Vec::new(),
         },
@@ -717,9 +717,9 @@ fn gated_out() -> DiskPlacement {
 /// that actually place. Snapshot mismatch still
 /// errors first (wiring bug, gated or not), also
 /// before any RNG draw. Ungated, this is exactly
-/// [`horizon_disk_placement_on`] for
+/// [`velors_disk_placement_on`] for
 /// [`DiskKind::Grass`], marks included.
-pub(crate) fn horizon_mangrove_disk_placement_on(
+pub(crate) fn velors_mangrove_disk_placement_on(
     origin_is_mangrove: bool,
     origin_height: i32,
     origin: (i32, i32, i32),
@@ -732,13 +732,13 @@ pub(crate) fn horizon_mangrove_disk_placement_on(
     {
         return Ok(gated_out());
     }
-    horizon_disk_placement_on(
+    velors_disk_placement_on(
         DiskKind::Grass, origin, rng, terrain)
 }
 
 /// Underwater disk (Sand/Clay/Gravel) with the
 /// dry-origin gate applied structurally, mirroring
-/// [`horizon_mangrove_disk_placement_on`]:
+/// [`velors_mangrove_disk_placement_on`]:
 /// `origin_floor` is the origin column's floor height;
 /// at or above `SEA_LEVEL - 1` the attempt is gated
 /// out empty with no radius draw, instead of relying
@@ -747,9 +747,9 @@ pub(crate) fn horizon_mangrove_disk_placement_on(
 /// dry origin if it forgets). [`DiskKind::Grass`] is
 /// a wiring bug here and errors before any RNG draw,
 /// as does a snapshot mismatch. Ungated, this is
-/// exactly [`horizon_disk_placement_on`], marks
+/// exactly [`velors_disk_placement_on`], marks
 /// included.
-pub(crate) fn horizon_underwater_disk_placement_on(
+pub(crate) fn velors_underwater_disk_placement_on(
     kind: DiskKind,
     origin_floor: i32,
     origin: (i32, i32, i32),
@@ -760,18 +760,18 @@ pub(crate) fn horizon_underwater_disk_placement_on(
         return Err(
             "underwater disk placement called with \
              DiskKind::Grass (mangrove entry is \
-             horizon_mangrove_disk_placement_on)"
+             velors_mangrove_disk_placement_on)"
                 .to_string());
     }
     check_snapshot(kind, origin, terrain)?;
     if underwater_column_gated(origin_floor) {
         return Ok(gated_out());
     }
-    horizon_disk_placement_on(kind, origin, rng, terrain)
+    velors_disk_placement_on(kind, origin, rng, terrain)
 }
 
 /// Air test exactly as the features.rs adapter resolves
-/// a reader answer before Horizon's `mark_above` checks
+/// a reader answer before Velors's `mark_above` checks
 /// it against `bindings.air` (air/cave_air/void_air):
 /// `None` is air, the three names (short or
 /// `minecraft:`-prefixed) are air, everything else —
@@ -788,7 +788,7 @@ fn is_air_name(name: Option<&str>) -> bool {
     }
 }
 
-/// Reconstruct the postprocessing marks Horizon's
+/// Reconstruct the postprocessing marks Velors's
 /// `DiskFeature::place` made during a placement whose
 /// outcome is `outcome`, given the PRE-placement block
 /// reader `block` (the same reader/snapshot the
@@ -832,12 +832,12 @@ fn is_air_name(name: Option<&str>) -> bool {
 /// instead of queueing wrapped positions.
 ///
 /// This reconstruction is the cross-check inside
-/// [`horizon_disk_cells_on_with_effects`], whose
+/// [`velors_disk_cells_on_with_effects`], whose
 /// returned marks are the adapter-recorded ones; both
 /// live worldgen sites queue those marks via
 /// `stamp_disk_placement` (module doc).
 fn disk_postprocessing_cells(
-    outcome: &HorizonFeatureOutcome,
+    outcome: &VelorsFeatureOutcome,
     block: &dyn Fn(i32, i32, i32) -> Option<&'static str>,
 ) -> Vec<(i32, i32, i32)> {
     let written: BTreeMap<(i32, i32, i32), &'static str> =
@@ -894,7 +894,7 @@ fn canonical_short(name: &str) -> &str {
 impl DiskTerrain {
     /// Checked [`disk_postprocessing_cells`] over this
     /// snapshot — the worldgen wiring shape: capture,
-    /// place with [`horizon_disk_cells_on`], then ask
+    /// place with [`velors_disk_cells_on`], then ask
     /// the SAME snapshot for the marks to queue, per
     /// attempt, before stamping/merging the next
     /// attempt (module doc). The snapshot box already
@@ -933,7 +933,7 @@ impl DiskTerrain {
     /// the snapshot cannot prove the placement).
     fn postprocessing_cells(
         &self,
-        outcome: &HorizonFeatureOutcome,
+        outcome: &VelorsFeatureOutcome,
     ) -> Result<Vec<(i32, i32, i32)>, String> {
         disk_feature_json(self.config).map_err(|e| {
             format!("disk postprocessing: {e}")
@@ -1047,7 +1047,7 @@ pub(crate) fn mangrove_column_gated(
 /// centre's — the centre is already gated by the
 /// caller, so passing it would make this a no-op.
 /// The live gated entry
-/// [`horizon_mangrove_disk_placement_on`] applies this
+/// [`velors_mangrove_disk_placement_on`] applies this
 /// filter before drawing the radius.
 pub(crate) fn mangrove_origin_ok(
     origin_is_mangrove: bool,
@@ -1099,8 +1099,8 @@ pub(crate) fn mangrove_overlay_name(short: &str) -> &'static str {
 mod tests {
     use super::*;
     // `next_long` is a RandomSource trait method on
-    // Horizon's LegacyRandom, not inherent.
-    use horizon_core::random::RandomSource as _;
+    // Velors's LegacyRandom, not inherent.
+    use velors_core::random::RandomSource as _;
 
     /// Submerged dirt floor: dirt up to y=60, water
     /// above it (origin at floor level y=60).
@@ -1120,8 +1120,8 @@ mod tests {
 
     fn sand_cell(
         pos: (i32, i32, i32),
-    ) -> crate::features::HorizonPlacedCell {
-        crate::features::HorizonPlacedCell {
+    ) -> crate::features::VelorsPlacedCell {
+        crate::features::VelorsPlacedCell {
             pos,
             name: "sand",
             properties: Vec::new(),
@@ -1159,7 +1159,7 @@ mod tests {
 
     #[test]
     fn sand_disk_converts_dirt_within_radius_and_half() {
-        let out = horizon_disk_cells(
+        let out = velors_disk_cells(
             DiskKind::Sand,
             (0, 60, 0),
             &mut LegacyRandom::new(42),
@@ -1197,14 +1197,14 @@ mod tests {
 
     #[test]
     fn deterministic_per_seed() {
-        let a = horizon_disk_cells(
+        let a = velors_disk_cells(
             DiskKind::Gravel,
             (10, 60, -5),
             &mut LegacyRandom::new(7),
             dirt_floor,
         )
         .unwrap();
-        let b = horizon_disk_cells(
+        let b = velors_disk_cells(
             DiskKind::Gravel,
             (10, 60, -5),
             &mut LegacyRandom::new(7),
@@ -1229,7 +1229,7 @@ mod tests {
                 _ => "stone",
             })
         };
-        let out = horizon_disk_cells(
+        let out = velors_disk_cells(
             DiskKind::Clay,
             (0, 60, 0),
             &mut LegacyRandom::new(42),
@@ -1257,7 +1257,7 @@ mod tests {
 
     #[test]
     fn no_target_no_cells_not_placed() {
-        let out = horizon_disk_cells(
+        let out = velors_disk_cells(
             DiskKind::Sand,
             (0, 60, 0),
             &mut LegacyRandom::new(42),
@@ -1282,7 +1282,7 @@ mod tests {
             radius: (2, 2),
             half_height: 0,
         };
-        let out = horizon_disk_cells_in(
+        let out = velors_disk_cells_in(
             config,
             (0, 60, 0),
             &mut LegacyRandom::new(1),
@@ -1319,7 +1319,7 @@ mod tests {
                 "stone"
             })
         };
-        let out = horizon_disk_cells(
+        let out = velors_disk_cells(
             DiskKind::Grass,
             (0, 63, 0),
             &mut LegacyRandom::new(42),
@@ -1356,7 +1356,7 @@ mod tests {
         assert_eq!(max_dy, kind.config().half_height + 2);
         assert_eq!(terrain.block(100, 60, -50), Some("dirt"));
         assert_eq!(terrain.block(0, 60, 0), None);
-        let out = horizon_disk_cells_on(
+        let out = velors_disk_cells_on(
             kind,
             origin,
             &mut LegacyRandom::new(42),
@@ -1408,7 +1408,7 @@ mod tests {
             },
         ] {
             assert!(disk_feature_json(config).is_err());
-            assert!(horizon_disk_cells_in(
+            assert!(velors_disk_cells_in(
                 config,
                 (0, 60, 0),
                 &mut rng,
@@ -1473,7 +1473,7 @@ mod tests {
                 _ => "clay",
             })
         };
-        let out = horizon_disk_cells(
+        let out = velors_disk_cells(
             DiskKind::Gravel,
             (0, 60, 0),
             &mut LegacyRandom::new(42),
@@ -1495,7 +1495,7 @@ mod tests {
     fn grass_disk_also_converts_dirt() {
         // The mud fixture above covers mud; dirt is the
         // other Grass target and must convert too.
-        let out = horizon_disk_cells(
+        let out = velors_disk_cells(
             DiskKind::Grass,
             (0, 63, 0),
             &mut LegacyRandom::new(42),
@@ -1526,7 +1526,7 @@ mod tests {
             radius: (0, 0),
             half_height: 0,
         };
-        let out = horizon_disk_cells_in(
+        let out = velors_disk_cells_in(
             config,
             (5, 60, -5),
             &mut LegacyRandom::new(1),
@@ -1593,7 +1593,7 @@ mod tests {
     #[test]
     fn inverted_bounds_and_bad_names_error_without_rng() {
         let mut rng = LegacyRandom::new(99);
-        assert!(horizon_disk_cells_in(
+        assert!(velors_disk_cells_in(
             DiskKind::Sand.config(),
             (0, 60, 0),
             &mut rng,
@@ -1635,11 +1635,11 @@ mod tests {
             DiskKind::Clay, (100, 60, -49)));
         let mut rng = LegacyRandom::new(99);
         // Wrong kind, same origin.
-        assert!(horizon_disk_cells_on(
+        assert!(velors_disk_cells_on(
             DiskKind::Sand, origin, &mut rng, &terrain)
             .is_err());
         // Right kind, shifted origin.
-        assert!(horizon_disk_cells_on(
+        assert!(velors_disk_cells_on(
             DiskKind::Clay, (101, 60, -50), &mut rng,
             &terrain)
             .is_err());
@@ -1648,7 +1648,7 @@ mod tests {
             LegacyRandom::new(99).next_long(),
             "mismatch consumed RNG");
         // Matching pair still places.
-        let out = horizon_disk_cells_on(
+        let out = velors_disk_cells_on(
             DiskKind::Clay, origin,
             &mut LegacyRandom::new(42), &terrain)
             .unwrap();
@@ -1669,7 +1669,7 @@ mod tests {
         let origin = (0, 60, 0);
         let terrain =
             DiskTerrain::capture(config, origin, dirt_floor);
-        let out = horizon_disk_cells_in(
+        let out = velors_disk_cells_in(
             config, origin, &mut LegacyRandom::new(1),
             &dirt_floor, MIN_Y, MIN_Y + 383, SEA_LEVEL, 0)
             .unwrap();
@@ -1710,7 +1710,7 @@ mod tests {
             let read = move |_x: i32, y: i32, _z: i32| {
                 if y <= 60 { Some("dirt") } else { above(y) }
             };
-            let out = horizon_disk_cells_in(
+            let out = velors_disk_cells_in(
                 config, (5, 60, -5),
                 &mut LegacyRandom::new(1), &read,
                 MIN_Y, MIN_Y + 383, SEA_LEVEL, 0)
@@ -1762,7 +1762,7 @@ mod tests {
             63 | 64 => Some("water"),
             _ => None,
         };
-        let out = horizon_disk_cells_in(
+        let out = velors_disk_cells_in(
             config, (0, 60, 0), &mut LegacyRandom::new(1),
             &read, MIN_Y, MIN_Y + 383, SEA_LEVEL, 0)
             .unwrap();
@@ -1779,11 +1779,11 @@ mod tests {
         // head 60 marks stone 61, not written air 62;
         // head 62 itself marks stone 63/64.
         let cell = |y: i32, name: &'static str| {
-            crate::features::HorizonPlacedCell {
+            crate::features::VelorsPlacedCell {
                 pos: (0, y, 0), name, properties: Vec::new(),
             }
         };
-        let air_above = HorizonFeatureOutcome {
+        let air_above = VelorsFeatureOutcome {
             placed: true,
             cells: vec![cell(60, "sand"), cell(62, "air")],
         };
@@ -1792,7 +1792,7 @@ mod tests {
                 &air_above, &|_, _, _| Some("stone")),
             vec![(0, 61, 0), (0, 63, 0), (0, 64, 0)]);
         // Empty outcome -> no marks.
-        let empty = HorizonFeatureOutcome {
+        let empty = VelorsFeatureOutcome {
             placed: false, cells: Vec::new() };
         assert!(disk_postprocessing_cells(&empty, &read)
             .is_empty());
@@ -1811,27 +1811,27 @@ mod tests {
         let origin = (5, 60, -5);
         let terrain =
             DiskTerrain::capture(config, origin, dirt_floor);
-        let out = horizon_disk_cells_in(
+        let out = velors_disk_cells_in(
             config, origin, &mut LegacyRandom::new(1),
             &dirt_floor, MIN_Y, MIN_Y + 383, SEA_LEVEL, 0)
             .unwrap();
         assert_eq!(
             terrain.postprocessing_cells(&out).unwrap(),
             vec![(5, 61, -5), (5, 62, -5)]);
-        let reject = |o: &HorizonFeatureOutcome, why: &str| {
+        let reject = |o: &VelorsFeatureOutcome, why: &str| {
             assert!(
                 terrain.postprocessing_cells(o).is_err(),
                 "accepted {why}: {o:?}");
         };
         // placed flag must agree with cells.
-        reject(&HorizonFeatureOutcome {
+        reject(&VelorsFeatureOutcome {
             placed: false, cells: out.cells.clone() },
             "placed=false with cells");
-        reject(&HorizonFeatureOutcome {
+        reject(&VelorsFeatureOutcome {
             placed: true, cells: Vec::new() },
             "placed=true empty");
         // Empty here is truncated: dirt target exists.
-        reject(&HorizonFeatureOutcome {
+        reject(&VelorsFeatureOutcome {
             placed: false, cells: Vec::new() },
             "truncated to empty");
         // Duplicate position (merged attempts).
@@ -1848,7 +1848,7 @@ mod tests {
         let mut wrong_name = out.clone();
         wrong_name.cells[0].name = "clay";
         reject(&wrong_name, "wrong provider");
-        reject(&HorizonFeatureOutcome {
+        reject(&VelorsFeatureOutcome {
             placed: true,
             cells: vec![sand_cell((6, 60, -5))],
         }, "shifted cell");
@@ -1879,7 +1879,7 @@ mod tests {
         };
         let terrain =
             DiskTerrain::capture(config, origin, stone);
-        let out = horizon_disk_cells_in(
+        let out = velors_disk_cells_in(
             config, origin, &mut LegacyRandom::new(1),
             &stone, MIN_Y, MIN_Y + 383, SEA_LEVEL, 0)
             .unwrap();
@@ -1908,7 +1908,7 @@ mod tests {
                     }
                 }
             }
-            HorizonFeatureOutcome { placed: true, cells }
+            VelorsFeatureOutcome { placed: true, cells }
         };
         let marks = terrain
             .postprocessing_cells(&circle(3)).unwrap();
@@ -1930,7 +1930,7 @@ mod tests {
 
     #[test]
     fn postprocessing_free_fn_edge_contracts() {
-        let outcome = |y: i32| HorizonFeatureOutcome {
+        let outcome = |y: i32| VelorsFeatureOutcome {
             placed: true,
             cells: vec![sand_cell((0, y, 0))],
         };
@@ -2030,7 +2030,7 @@ mod tests {
     #[test]
     fn with_effects_marks_are_recorded_and_consumed() {
         // The discarded-marks fix: the _with_effects
-        // entry returns Horizon's adapter-recorded
+        // entry returns Velors's adapter-recorded
         // marks for the SAME outcome/RNG stream as the
         // live cells-only entry, and a caller queue
         // (bounds-filtered, as apply_feature_side_effects
@@ -2040,11 +2040,11 @@ mod tests {
             DiskKind::Sand.config(), origin, dirt_floor);
         let mut rng = LegacyRandom::new(42);
         let (outcome, effects) =
-            horizon_disk_cells_on_with_effects(
+            velors_disk_cells_on_with_effects(
                 DiskKind::Sand, origin, &mut rng, &terrain)
                 .unwrap();
         let mut rng_plain = LegacyRandom::new(42);
-        let plain = horizon_disk_cells_on(
+        let plain = velors_disk_cells_on(
             DiskKind::Sand, origin, &mut rng_plain,
             &terrain).unwrap();
         assert_eq!(outcome, plain);
@@ -2105,7 +2105,7 @@ mod tests {
                 }
             });
         let (outcome, effects) =
-            horizon_disk_cells_on_with_effects(
+            velors_disk_cells_on_with_effects(
                 DiskKind::Sand, origin,
                 &mut LegacyRandom::new(42), &stone)
                 .unwrap();
@@ -2114,7 +2114,7 @@ mod tests {
         // Snapshot mismatch: Err before any RNG draw,
         // so no marks can be queued for a wrong snapshot.
         let mut rng = LegacyRandom::new(99);
-        assert!(horizon_disk_cells_on_with_effects(
+        assert!(velors_disk_cells_on_with_effects(
             DiskKind::Clay, origin, &mut rng, &terrain)
             .is_err());
         assert_eq!(rng.next_long(),
@@ -2125,13 +2125,13 @@ mod tests {
     fn placement_bundle_drains_marks_exactly_once() {
         // into_effects is the sole drain: it moves the
         // recorded marks into the
-        // HorizonFeatureSideEffects shape worldgen
+        // VelorsFeatureSideEffects shape worldgen
         // applies (stamp_disk_placement), consuming the
         // bundle so marks cannot queue twice.
         let origin = (0, 60, 0);
         let terrain = DiskTerrain::capture(
             DiskKind::Sand.config(), origin, dirt_floor);
-        let placement = horizon_disk_placement_on(
+        let placement = velors_disk_placement_on(
             DiskKind::Sand, origin,
             &mut LegacyRandom::new(42), &terrain).unwrap();
         let expected = placement.postprocessing.clone();
@@ -2150,7 +2150,7 @@ mod tests {
         // same recorded marks (call order) for the same
         // seed/reader as the snapshot entry.
         let (outcome2, effects2) =
-            horizon_disk_cells_with_effects(
+            velors_disk_cells_with_effects(
                 DiskKind::Sand, origin,
                 &mut LegacyRandom::new(42), dirt_floor)
                 .unwrap();
@@ -2160,7 +2160,7 @@ mod tests {
         marks2.dedup();
         assert_eq!(marks2, expected);
         let (outcome3, effects3) =
-            horizon_disk_cells_in_with_effects(
+            velors_disk_cells_in_with_effects(
                 DiskKind::Sand.config(), origin,
                 &mut LegacyRandom::new(42), &dirt_floor,
                 MIN_Y, MIN_Y + 383, SEA_LEVEL, 0).unwrap();
@@ -2174,18 +2174,18 @@ mod tests {
     #[test]
     fn placement_on_bundles_outcome_and_checked_marks() {
         // Pass 8 caller-ready bundle: one call returns
-        // exactly the outcome horizon_disk_cells_on
+        // exactly the outcome velors_disk_cells_on
         // returns for the same seed, plus the checked
         // marks for that outcome on the same snapshot —
         // no second call, no post-stamp derivation.
         let origin = (0, 60, 0);
         let terrain = DiskTerrain::capture(
             DiskKind::Sand.config(), origin, dirt_floor);
-        let placement = horizon_disk_placement_on(
+        let placement = velors_disk_placement_on(
             DiskKind::Sand, origin,
             &mut LegacyRandom::new(42), &terrain)
             .unwrap();
-        let direct = horizon_disk_cells_on(
+        let direct = velors_disk_cells_on(
             DiskKind::Sand, origin,
             &mut LegacyRandom::new(42), &terrain)
             .unwrap();
@@ -2212,7 +2212,7 @@ mod tests {
                     Some("water")
                 }
             });
-        let placement = horizon_disk_placement_on(
+        let placement = velors_disk_placement_on(
             DiskKind::Sand, origin,
             &mut LegacyRandom::new(42), &stone)
             .unwrap();
@@ -2221,7 +2221,7 @@ mod tests {
         assert!(placement.postprocessing.is_empty());
         // Snapshot mismatch: Err, no RNG consumed.
         let mut rng = LegacyRandom::new(99);
-        assert!(horizon_disk_placement_on(
+        assert!(velors_disk_placement_on(
             DiskKind::Clay, origin, &mut rng, &terrain)
             .is_err());
         assert_eq!(
@@ -2241,13 +2241,13 @@ mod tests {
             |_, y, _| {
                 if y <= 63 { Some("mud") } else { None }
             });
-        let ungated = horizon_mangrove_disk_placement_on(
+        let ungated = velors_mangrove_disk_placement_on(
             true, 63, origin,
             &mut LegacyRandom::new(42), &terrain)
             .unwrap();
         assert!(ungated.outcome.placed);
         assert!(!ungated.outcome.cells.is_empty());
-        assert_eq!(ungated, horizon_disk_placement_on(
+        assert_eq!(ungated, velors_disk_placement_on(
             DiskKind::Grass, origin,
             &mut LegacyRandom::new(42), &terrain)
             .unwrap());
@@ -2255,7 +2255,7 @@ mod tests {
             [(false, 63), (true, 61), (false, 61)]
         {
             let mut rng = LegacyRandom::new(99);
-            let out = horizon_mangrove_disk_placement_on(
+            let out = velors_mangrove_disk_placement_on(
                 is_mangrove, height, origin,
                 &mut rng, &terrain).unwrap();
             assert!(!out.outcome.placed);
@@ -2267,14 +2267,14 @@ mod tests {
                 "gated mangrove attempt drew RNG");
         }
         // Edge height 62 is ungated (not submerged).
-        assert!(horizon_mangrove_disk_placement_on(
+        assert!(velors_mangrove_disk_placement_on(
             true, 62, origin,
             &mut LegacyRandom::new(42), &terrain)
             .unwrap().outcome.placed);
         // Snapshot mismatch errors even when gated,
         // still without RNG.
         let mut rng = LegacyRandom::new(99);
-        assert!(horizon_mangrove_disk_placement_on(
+        assert!(velors_mangrove_disk_placement_on(
             false, 63, (1, 63, 0), &mut rng, &terrain)
             .is_err());
         assert_eq!(
@@ -2288,12 +2288,12 @@ mod tests {
         let terrain = DiskTerrain::capture(
             DiskKind::Sand.config(), origin, dirt_floor);
         // Submerged origin: exactly the plain bundle.
-        let out = horizon_underwater_disk_placement_on(
+        let out = velors_underwater_disk_placement_on(
             DiskKind::Sand, 60, origin,
             &mut LegacyRandom::new(42), &terrain)
             .unwrap();
         assert!(out.outcome.placed);
-        assert_eq!(out, horizon_disk_placement_on(
+        assert_eq!(out, velors_disk_placement_on(
             DiskKind::Sand, origin,
             &mut LegacyRandom::new(42), &terrain)
             .unwrap());
@@ -2302,7 +2302,7 @@ mod tests {
         for floor in [62, 63, 100] {
             let mut rng = LegacyRandom::new(99);
             let out =
-                horizon_underwater_disk_placement_on(
+                velors_underwater_disk_placement_on(
                     DiskKind::Sand, floor, origin,
                     &mut rng, &terrain).unwrap();
             assert!(!out.outcome.placed);
@@ -2318,7 +2318,7 @@ mod tests {
         let grass = DiskTerrain::capture(
             DiskKind::Grass.config(), origin, dirt_floor);
         let mut rng = LegacyRandom::new(99);
-        assert!(horizon_underwater_disk_placement_on(
+        assert!(velors_underwater_disk_placement_on(
             DiskKind::Grass, 60, origin, &mut rng, &grass)
             .is_err());
         assert_eq!(
@@ -2342,7 +2342,7 @@ mod tests {
             let terrain = DiskTerrain::capture(
                 kind.config(), origin, dirt_floor);
             let placement =
-                horizon_underwater_disk_placement_on(
+                velors_underwater_disk_placement_on(
                     kind, 60, origin,
                     &mut LegacyRandom::new(42), &terrain)
                     .unwrap();
@@ -2370,7 +2370,7 @@ mod tests {
                 dirt_floor);
             let mut rng = LegacyRandom::new(99);
             assert!(
-                horizon_underwater_disk_placement_on(
+                velors_underwater_disk_placement_on(
                     kind, 60, origin, &mut rng, &wrong)
                     .is_err(), "{kind:?}");
             assert_eq!(rng.next_long(),
@@ -2391,7 +2391,7 @@ mod tests {
                 }
             });
         let placement =
-            horizon_mangrove_disk_placement_on(
+            velors_mangrove_disk_placement_on(
                 true, 63, origin,
                 &mut LegacyRandom::new(42), &terrain)
                 .unwrap();
@@ -2410,7 +2410,7 @@ mod tests {
         assert_eq!(effects.postprocessing, expected);
         // Gated-out mangrove: into_effects is empty, so
         // the patch queues nothing and stamps nothing.
-        let gated = horizon_mangrove_disk_placement_on(
+        let gated = velors_mangrove_disk_placement_on(
             false, 63, origin,
             &mut LegacyRandom::new(42), &terrain)
             .unwrap();

@@ -22,10 +22,10 @@
 //!   [`recover_snapshot`] detect and heal a torn set.
 //!
 //! The NBT tag model and codec are single-owned by
-//! `horizon_core::nbt` (its Bedrock little-endian / network
+//! `velors_core::nbt` (its Bedrock little-endian / network
 //! encodings); the `nbt` shim below re-exports that owner surface
 //! and keeps only the saved-state boundary policy (see its doc).
-//! NBT/state harmonization (Horizon tag model on Bedrock LE/varint
+//! NBT/state harmonization (Velors tag model on Bedrock LE/varint
 //! encodings, world-state + player NBT) lives at the end of this
 //! file; the KV formats remain readable for migration. It is mounted as
 //! `crate::config::persistence` from config.rs until lib.rs grows a
@@ -585,9 +585,9 @@ pub fn safe_component(name: &str, fallback: &str) -> String {
     if out.is_empty() {
         return fallback.to_string();
     }
-    // Single owner: horizon-core `level_id`'s device-name table (the
+    // Single owner: velors-core `level_id`'s device-name table (the
     // hand-rolled copy here missed the zero-numbered COM0/LPT0 ports).
-    if horizon_core::level_id::is_windows_device_name(&out) {
+    if velors_core::level_id::is_windows_device_name(&out) {
         out = format!("_{}", out);
     }
     if out.chars().count() > 64 || out.len() > 255 {
@@ -617,7 +617,7 @@ pub fn safe_component(name: &str, fallback: &str) -> String {
         // above already sees "CON....x" as "CON".) The
         // result here is a bare device name, so the
         // prefix stays far under the 64-char cap.
-        if horizon_core::level_id::is_windows_device_name(&out) {
+        if velors_core::level_id::is_windows_device_name(&out) {
             out = format!("_{}", out);
         }
     }
@@ -680,10 +680,10 @@ fn backup_candidates(path: &Path) -> Vec<PathBuf> {
 }
 
 fn sync_dir(dir: &Path) {
-    // One output owner: horizon-world's fs_sync (directory fsync makes
+    // One output owner: velors-world's fs_sync (directory fsync makes
     // the rename itself durable on Unix; no-op where unsupported).
     // Best-effort here, as before: callers already committed the rename.
-    let _ = horizon_world::fs_sync::sync_dir(dir);
+    let _ = velors_world::fs_sync::sync_dir(dir);
 }
 
 /// Resolve a symlinked target to the file it points at, so an
@@ -1724,11 +1724,11 @@ pub fn cleanup_stale_tmp(dir: &Path, max_age_seconds: u64) -> usize {
 /// overlap this holder. The OS lock, not the file's existence,
 /// is the exclusion, and the next start reuses the stale file.
 pub struct InstanceLock {
-    _lock: horizon_world::session_lock::SessionLock,
+    _lock: velors_world::session_lock::SessionLock,
 }
 
-/// Acquire `<dir>/velors.lock` through the Horizon session-lock
-/// owner (`horizon_world::session_lock`): an OS file lock held for
+/// Acquire `<dir>/velors.lock` through the Velors session-lock
+/// owner (`velors_world::session_lock`): an OS file lock held for
 /// the server's lifetime, harmonized to the Bedrock data directory
 /// and lock name. A leftover file from a crashed holder no longer
 /// bricks startup -- only a live holder refuses us. On contention
@@ -1742,7 +1742,7 @@ pub fn acquire_instance_lock(dir: &Path) -> std::io::Result<InstanceLock> {
         now_unix(),
         token
     );
-    match horizon_world::session_lock::SessionLock::acquire_bedrock_instance(dir, &body) {
+    match velors_world::session_lock::SessionLock::acquire_bedrock_instance(dir, &body) {
         Ok(lock) => Ok(InstanceLock { _lock: lock }),
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
             // Bounded: a FIFO/huge lock file must not hang or OOM
@@ -2493,14 +2493,14 @@ impl ItemRecord {
         let stew_flower = escape(
             self.stew_flower.as_deref().unwrap_or(""),
         );
-        // Slot selection is Horizon's
+        // Slot selection is Velors's
         // (`item_nbt::encode_slot_list`), the same owner as the
         // NBT shulker list; only the first SHULKER_SLOTS entries
         // have a saved form, written `slot:escaped(child)`.
         let shulker = if depth >= MAX_BUNDLE_DEPTH {
             String::new()
         } else {
-            horizon_items::item_nbt::encode_slot_list(
+            velors_items::item_nbt::encode_slot_list(
                 &self.shulker[..self.shulker.len().min(SHULKER_SLOTS)],
                 |item| Some(escape(&item.encode_depth(depth + 1))),
                 |child, slot| format!("{slot}:{child}"),
@@ -2609,7 +2609,7 @@ impl ItemRecord {
         let mut shulker: Vec<Option<ItemRecord>> = Vec::new();
         if depth < MAX_BUNDLE_DEPTH {
             if let Some(v) = f.next() {
-                // Slot validation is Horizon's
+                // Slot validation is Velors's
                 // (`item_nbt::decode_slot_list_first`), the same
                 // owner as the NBT shulker list: explicit
                 // in-range slot only, first decodable entry
@@ -2620,7 +2620,7 @@ impl ItemRecord {
                 let entries: Vec<&str> =
                     v.split(';').filter(|e| !e.is_empty()).collect();
                 shulker =
-                    horizon_items::item_nbt::decode_slot_list_first(
+                    velors_items::item_nbt::decode_slot_list_first(
                         Some(&entries),
                         SHULKER_SLOTS,
                         false,
@@ -2723,7 +2723,7 @@ pub struct PlayerRecord {
     pub advancements: Vec<String>,
     pub recipes: Vec<String>,
     pub enchant_seed: i64,
-    /// Horizon statistics JSON (`Stats::to_json` shape), the
+    /// Velors statistics JSON (`Stats::to_json` shape), the
     /// persisted form of `Player::stats`; empty = none saved.
     /// Legacy `time-since-rest` / `timeSinceRest` saves migrate
     /// into its `minecraft:time_since_rest` counter on decode.
@@ -2815,10 +2815,10 @@ const PLAYER_KNOWN_PREFIXES: &[&str] = &[
     "saved-unix", "extra.",
 ];
 
-/// Legacy `time-since-rest`/`timeSinceRest` value as Horizon
+/// Legacy `time-since-rest`/`timeSinceRest` value as Velors
 /// statistics JSON, clamped to the i32 counter range.
 fn legacy_stats_json(rest: u64) -> String {
-    let mut stats = horizon_gameplay::stats::Stats::default();
+    let mut stats = velors_gameplay::stats::Stats::default();
     stats.set_received(
         "custom".into(),
         "time_since_rest".into(),
@@ -2937,7 +2937,7 @@ impl PlayerRecord {
             uuid_hex: map.get("uuid").cloned().unwrap_or_default(),
             ..PlayerRecord::default()
         };
-        rec.gamemode = horizon_core::game_mode::GameMode::from_id_clamped(
+        rec.gamemode = velors_core::game_mode::GameMode::from_id_clamped(
             get_i64(&map, "gamemode")
                 .unwrap_or(0)
                 .clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32,
@@ -3452,7 +3452,7 @@ pub struct PiglinRecord {
     /// Tick the current reach-for-item started, if reaching.
     pub reach_since: Option<u64>,
     /// Hit while admiring: barter barred, currency consumed
-    /// at finish (Horizon `hit_stop`).
+    /// at finish (Velors `hit_stop`).
     pub hit_stop: bool,
 }
 
@@ -4977,11 +4977,11 @@ pub fn write_snapshot_set_bytes(
         // names this writer never produced, not the
         // Windows-illegal names below.)
         let lower = name.to_ascii_lowercase();
-        // Single owner: horizon-core `level_id`'s device-name table (the
+        // Single owner: velors-core `level_id`'s device-name table (the
         // hand-rolled copy here exempted COM0/LPT0 and missed
         // CONIN$/CONOUT$, superscript ports and space-padded stems).
         let reserved =
-            horizon_core::level_id::is_windows_device_name(name);
+            velors_core::level_id::is_windows_device_name(name);
         if !is_safe_component(name)
             || lower == MANIFEST_NAME
             || lower.ends_with(".bak")
@@ -5599,9 +5599,9 @@ pub fn looks_like_install(dir: &Path) -> bool {
 
 
 // ---------------------------------------------------------------------------
-// Horizon-harmonized NBT + world state (lane12)
+// Velors-harmonized NBT + world state (lane12)
 //
-// Horizon (crates/horizon-core/src/nbt.rs) is Java NBT: big-endian,
+// Velors (crates/velors-core/src/nbt.rs) is Java NBT: big-endian,
 // modified-UTF-8/UTF-16 strings, Tag ids 0..=12, `Limits::saved()`
 // (32 MiB / 2^22 nodes / depth 512) for `.dat` state, and a
 // `DataVersion` int in saved compounds (gamerules.rs codec shape
@@ -5613,7 +5613,7 @@ pub fn looks_like_install(dir: &Path) -> bool {
 // discipline onto those Bedrock encodings so player/entity/world
 // state can move off the legacy KV text without changing tag
 // semantics. Neither model nor codec is reimplemented here:
-// records build/read `horizon_core::nbt::Tag` directly through
+// records build/read `velors_core::nbt::Tag` directly through
 // the `nbt` shim below, whose read/write wrappers delegate every
 // byte to that single owner. It is additive:
 // every existing KV format above keeps decoding unchanged, and
@@ -5622,13 +5622,13 @@ pub fn looks_like_install(dir: &Path) -> bool {
 // save_player_nbt / save_world_state on writes_kv_state() /
 // writes_nbt_state(); save_player_format / load_player_format
 // above are the one-call equivalents. Unknown compound keys are preserved
-// in `extra_nbt` on records below, mirroring Horizon's lossless
+// in `extra_nbt` on records below, mirroring Velors's lossless
 // round-trip of tags it does not interpret.
 // ---------------------------------------------------------------------------
 
 pub mod nbt {
     //! The single NBT owner surface, re-exported: records in this
-    //! file build and read `horizon_core::nbt::Tag` directly (no
+    //! file build and read `velors_core::nbt::Tag` directly (no
     //! local record tag model, no conversion tree). The wrappers
     //! below keep only the saved-state boundary policy the old
     //! conversion applied, so save bytes/output do not change:
@@ -5655,7 +5655,7 @@ pub mod nbt {
     //! themselves, and -0.0/+0.0 differ unless built via
     //! `Tag::float`/`double` or passed through these wrappers,
     //! which fold it as before.
-    pub use horizon_core::nbt::{
+    pub use velors_core::nbt::{
         Compound, CompoundExt, Error, JavaString, Limits, NamedTag,
         Tag,
     };
@@ -5728,7 +5728,7 @@ pub mod nbt {
     }
 
     /// Load normalization the saved formats rely on: -0.0 folds
-    /// to +0.0 (Horizon/vanilla). Depth is already bounded by
+    /// to +0.0 (Velors/vanilla). Depth is already bounded by
     /// the codec reader limits.
     fn fold_zero(tag: Tag) -> Tag {
         match tag {
@@ -5764,7 +5764,7 @@ pub mod nbt {
     }
 
     /// Bedrock disk NBT named root (`level.dat`-style state
-    /// files), decoded by the Horizon codec owner. Returns
+    /// files), decoded by the Velors codec owner. Returns
     /// (root name, tag, bytes consumed); callers that require
     /// an exact file use [`read_named_exact`]. Duplicate
     /// compound keys are refused by the owner, never last-wins:
@@ -5776,7 +5776,7 @@ pub mod nbt {
     ) -> Result<(String, Tag, usize), Error> {
         check_byte_limit(bytes, limits)?;
         let (root, used) =
-            horizon_core::nbt::read_bedrock_named(bytes, limits)?;
+            velors_core::nbt::read_bedrock_named(bytes, limits)?;
         // Bedrock names are validated UTF-8 by the reader, so
         // this cannot fail on disk bytes; kept explicit because
         // the record API carries the root name as `String`.
@@ -5801,14 +5801,14 @@ pub mod nbt {
     }
     /// Bedrock network NBT (named root, usually empty name;
     /// zigzag-varint ints/lengths), as the Bedrock protocol
-    /// carries NBT. Decoded by the Horizon codec owner.
+    /// carries NBT. Decoded by the Velors codec owner.
     pub fn read_network(
         bytes: &[u8],
         limits: Limits,
     ) -> Result<(Tag, usize), Error> {
         check_byte_limit(bytes, limits)?;
         let (root, used) =
-            horizon_core::nbt::read_bedrock_network(bytes, limits)?;
+            velors_core::nbt::read_bedrock_network(bytes, limits)?;
         Ok((fold_zero(root.tag), used))
     }
     pub fn write_named(
@@ -5821,7 +5821,7 @@ pub mod nbt {
             name: name.into(),
             tag: normalize(tag, true, limits, 0, &mut nodes)?,
         };
-        horizon_core::nbt::write_bedrock_named(&root, limits)
+        velors_core::nbt::write_bedrock_named(&root, limits)
     }
     pub fn write_network(
         tag: &Tag,
@@ -5832,15 +5832,15 @@ pub mod nbt {
             name: "".into(),
             tag: normalize(tag, false, limits, 0, &mut nodes)?,
         };
-        horizon_core::nbt::write_bedrock_network(&root, limits)
+        velors_core::nbt::write_bedrock_network(&root, limits)
     }
 }
 
 use nbt::CompoundExt as _;
 
-/// Saved-state schema version written as `DataVersion` (Horizon
+/// Saved-state schema version written as `DataVersion` (Velors
 /// discipline: bump on any incompatible field change, never reuse).
-/// Distinct from Horizon's Java DATA_VERSION (5023): Bedrock state
+/// Distinct from Velors's Java DATA_VERSION (5023): Bedrock state
 /// must not claim a Java data version it does not implement.
 /// 1 -> 2: loot provenance fields (`LootSource` /
 /// `LootProvenance` on container + structure-loot records).
@@ -5872,7 +5872,7 @@ pub enum GameRuleScalar {
 
 /// World/level state: the `level.dat` equivalent the KV snapshot
 /// never carried (time/weather/gamerules reset every restart).
-/// Field names follow Horizon/vanilla saved data (`Time`,
+/// Field names follow Velors/vanilla saved data (`Time`,
 /// `DayTime`, `raining`, `rainTime`, `thundering`, `thunderTime`,
 /// `GameType`, `Difficulty`, `hardcore`, `SpawnX/Y/Z`,
 /// `LastPlayed`, gamerules under `data` + `DataVersion`).
@@ -5945,7 +5945,7 @@ impl WorldStateRecord {
         put(
             "GameType",
             nbt::Tag::Int(
-                horizon_core::game_mode::GameMode::from_id_clamped(
+                velors_core::game_mode::GameMode::from_id_clamped(
                     self.gamemode,
                 )
                 .id(),
@@ -5978,7 +5978,7 @@ impl WorldStateRecord {
                 i64::try_from(self.last_played_unix).unwrap_or(i64::MAX),
             ),
         );
-        // Horizon gamerule codec shape: {data:{rule:value}}.
+        // Velors gamerule codec shape: {data:{rule:value}}.
         let rules = self
             .gamerules
             .iter()
@@ -6060,7 +6060,7 @@ impl WorldStateRecord {
                     .ok_or_else(|| bad("LevelName", tag))?,
             },
             seed: i64_of("RandomSeed")?.unwrap_or(0),
-            gamemode: horizon_core::game_mode::GameMode::from_id_clamped(
+            gamemode: velors_core::game_mode::GameMode::from_id_clamped(
                 i64_of("GameType")?
                     .unwrap_or(0)
                     .clamp(i64::from(i32::MIN), i64::from(i32::MAX))
@@ -6303,10 +6303,10 @@ fn item_to_nbt_depth(item: &ItemRecord, depth: usize) -> nbt::Tag {
                 nbt::Tag::Int(sel),
             );
         }
-        // Slot selection is Horizon's (`item_nbt::encode_slot_list`),
+        // Slot selection is Velors's (`item_nbt::encode_slot_list`),
         // same owner as `slots_to_nbt` below; only the first
         // SHULKER_SLOTS entries have a saved form.
-        let shulker: Vec<nbt::Tag> = horizon_items::item_nbt::encode_slot_list(
+        let shulker: Vec<nbt::Tag> = velors_items::item_nbt::encode_slot_list(
             &item.shulker[..item.shulker.len().min(SHULKER_SLOTS)],
             |child| match item_to_nbt_depth(child, depth + 1) {
                 nbt::Tag::Compound(map) => Some(map),
@@ -6432,16 +6432,16 @@ fn item_from_nbt_depth(tag: &nbt::Tag, depth: usize) -> Option<ItemRecord> {
         .filter(|v| !v.is_empty());
     let mut shulker: Vec<Option<ItemRecord>> = Vec::new();
     if depth < MAX_BUNDLE_DEPTH {
-        // Slot validation is Horizon's
+        // Slot validation is Velors's
         // (`item_nbt::decode_slot_list_first`): explicit in-range
         // `Slot` only, first decodable entry wins.
-        shulker = horizon_items::item_nbt::decode_slot_list_first(
+        shulker = velors_items::item_nbt::decode_slot_list_first(
             tag.get("velors:shulkerItems")
                 .and_then(nbt::Tag::as_list),
             SHULKER_SLOTS,
             false,
             |entry| {
-                horizon_items::item_nbt::explicit_slot_tag(
+                velors_items::item_nbt::explicit_slot_tag(
                     entry.get("Slot"),
                 )
             },
@@ -6481,13 +6481,13 @@ fn item_from_nbt_depth(tag: &nbt::Tag, depth: usize) -> Option<ItemRecord> {
 }
 
 fn slots_to_nbt(slots: &[Option<ItemRecord>]) -> nbt::Tag {
-    // Slot selection is Horizon's (`item_nbt::encode_slot_list`,
+    // Slot selection is Velors's (`item_nbt::encode_slot_list`,
     // `ContainerHelper.saveAllItems`): only occupied slots are written and
     // an index past the signed-byte `Slot` range is omitted instead of
     // wrapping onto another slot. The payload stays the lossless Bedrock
     // `ItemRecord` compound above; Java component NBT is not substituted
     // for fields it cannot hold (meta, patterns, raw NBT, count past 99).
-    nbt::Tag::List(horizon_items::item_nbt::encode_slot_list(
+    nbt::Tag::List(velors_items::item_nbt::encode_slot_list(
         slots,
         |item| match item_to_nbt(item) {
             nbt::Tag::Compound(map) => Some(map),
@@ -6501,17 +6501,17 @@ fn slots_to_nbt(slots: &[Option<ItemRecord>]) -> nbt::Tag {
 }
 
 fn slots_from_nbt(tag: Option<&nbt::Tag>, count: usize) -> Vec<Option<ItemRecord>> {
-    // Slot validation is Horizon's (`item_nbt::decode_slot_list`,
+    // Slot validation is Velors's (`item_nbt::decode_slot_list`,
     // `ContainerHelper.loadAllItems`): a present-but-corrupt `Slot` skips
     // the entry rather than falling back to the list index, an absent
     // `Slot` keeps the legacy index fallback, and only a decodable item
     // overwrites a slot. Payload decoding stays the Bedrock `ItemRecord`
     // reader above, preserving its field-by-field tolerance.
-    horizon_items::item_nbt::decode_slot_list(
+    velors_items::item_nbt::decode_slot_list(
         tag.and_then(nbt::Tag::as_list),
         count,
         true,
-        |entry| horizon_items::item_nbt::slot_tag(entry.get("Slot")),
+        |entry| velors_items::item_nbt::slot_tag(entry.get("Slot")),
         item_from_nbt,
     )
 }
@@ -6615,7 +6615,7 @@ const PLAYER_NBT_KEYS: &[&str] = &[
 ];
 
 impl PlayerRecord {
-    /// Horizon/vanilla-shaped player compound (`Pos`, `Rotation`,
+    /// Velors/vanilla-shaped player compound (`Pos`, `Rotation`,
     /// `Health`, `foodLevel`, `XpTotal`, `Inventory`+`Slot`,
     /// `EnderItems`-style armor/offhand lists, `SpawnX/Y/Z`...).
     /// KV `extra` rides along as `velors:extra` so a format switch
@@ -6783,12 +6783,12 @@ impl PlayerRecord {
         }
         nbt_extra_into_map(&self.extra, &mut map);
         // Hunger/saturation/exhaustion keys, defaults, ranges and
-        // sanitize-on-write are single-owned by horizon-world's
-        // food_storage (Horizon FoodData keys harmonized to Bedrock
+        // sanitize-on-write are single-owned by velors-world's
+        // food_storage (Velors FoodData keys harmonized to Bedrock
         // f64 attributes); do not open-code them here again.
-        horizon_world::food_storage::write_bedrock_food(
+        velors_world::food_storage::write_bedrock_food(
             &mut map,
-            horizon_world::food_storage::BedrockFood {
+            velors_world::food_storage::BedrockFood {
                 hunger: self.hunger,
                 saturation: self.saturation,
                 exhaustion: self.exhaustion,
@@ -6822,15 +6822,15 @@ impl PlayerRecord {
                 .filter(|v| v.is_finite())
                 .unwrap_or(0.0)
         };
-        // Field reading is owned by horizon-world's Dynamic
+        // Field reading is owned by velors-world's Dynamic
         // harmonization layer (same widen/finite/-0 policy).
         let f64_of = |k: &str, fallback: f64| {
-            horizon_world::datafix::dynamic::bedrock_field_f64(
+            velors_world::datafix::dynamic::bedrock_field_f64(
                 map, k, fallback,
             )
         };
         let i64_of = |k: &str| {
-            horizon_world::datafix::dynamic::bedrock_field_i64(map, k)
+            velors_world::datafix::dynamic::bedrock_field_i64(map, k)
         };
         let strings = |k: &str| -> Vec<String> {
             map.get_str(k)
@@ -6882,7 +6882,7 @@ impl PlayerRecord {
         }
         nbt_unknown_to_extra(map, PLAYER_NBT_KEYS, &mut extra);
         let food =
-            horizon_world::food_storage::read_bedrock_food(map);
+            velors_world::food_storage::read_bedrock_food(map);
         Ok(PlayerRecord {
             username,
             uuid_hex: map
@@ -7077,8 +7077,8 @@ pub fn load_player_nbt(
 }
 
 // ---------------------------------------------------------------------------
-// Entities + block edits NBT (BH200/BH201, Horizon-harmonized)
-// Horizon entity save shape (crates/horizon-client-lib/src/
+// Entities + block edits NBT (BH200/BH201, Velors-harmonized)
+// Velors entity save shape (crates/velors-client-lib/src/
 // entity_nbt.rs + save.rs): compound with `id`, `Pos`/`Motion`
 // double lists, `Rotation`, `Health`, `CustomName`, `Tags`,
 // `PersistenceRequired`, owner/leash identity, embedded
@@ -7211,11 +7211,11 @@ fn read_saved_nbt(bytes: &[u8]) -> Result<nbt::Tag, String> {
         .map(|(_, tag)| tag)
         .map_err(|e| {
             raw_data_version_refusal(bytes).unwrap_or_else(|| {
-                // Horizon NBT diagnostics, Bedrock-harmonized: name the
+                // Velors NBT diagnostics, Bedrock-harmonized: name the
                 // tag holding the refused byte, not just its offset.
                 format!(
                     "{e} at {}",
-                    horizon_core::nbt::path_at_bedrock_named(bytes, e.offset)
+                    velors_core::nbt::path_at_bedrock_named(bytes, e.offset)
                 )
             })
         })
@@ -7859,7 +7859,7 @@ pub fn load_block_edits_nbt(
 }
 
 // ---------------------------------------------------------------------------
-// Containers + structure records NBT (BH wave2, Horizon-harmonized)
+// Containers + structure records NBT (BH wave2, Velors-harmonized)
 // The last two KV snapshot files without an NBT form:
 // `containers.txt` (containers.rs `ContainerStore::serialize`,
 // tab-separated BE/ENDER lines, v6 appended fields) and
@@ -8071,7 +8071,7 @@ fn extra_from_nbt(tag: Option<&nbt::Tag>) -> Vec<(String, String)> {
 /// Prefix of `extra` keys carrying an unknown top-level NBT
 /// key losslessly: key is `velors:nbt-extra:<hex(key)>`,
 /// value is hex of the named-root disk encoding of the tag.
-/// This keeps Horizon-style unknown tags through a
+/// This keeps Velors-style unknown tags through a
 /// load/re-save (and across the KV form, whose `extra`
 /// round-trips) without adding an `extra_nbt` field that
 /// would break struct literals in server.rs. Known fields
@@ -12290,7 +12290,7 @@ mod tests {
         let disk = nbt::write_named("", &tag, nbt::Limits::saved()).unwrap();
         assert_eq!(disk[0], 10);
         let (_, back) = nbt::read_named_exact(&disk, nbt::Limits::saved()).unwrap();
-        // -0.0 normalizes to +0.0 on load (Horizon/vanilla).
+        // -0.0 normalizes to +0.0 on load (Velors/vanilla).
         assert_eq!(back.get("double"), Some(&nbt::Tag::double(0.0)));
         assert_eq!(back.get("text").and_then(nbt::Tag::as_string), Some("دنیا".to_string()));
         let net = nbt::write_network(&tag, nbt::Limits::network()).unwrap();

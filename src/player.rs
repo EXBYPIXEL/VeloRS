@@ -3,9 +3,9 @@
 //!
 //! BH checklist §8 (BH130-BH139) + BH196 abilities: eat/
 //! exhaustion/sprint/vitals/air run gameplay's plans (see
-//! `tick_survival`), fall/shield on vendored horizon-world,
-//! vehicle rider rules on horizon-gameplay boats/minecarts, and
-//! abilities + collision/step physics on horizon-core
+//! `tick_survival`), fall/shield on vendored velors-world,
+//! vehicle rider rules on velors-gameplay boats/minecarts, and
+//! abilities + collision/step physics on velors-core
 //! (`game_mode::GameMode`, `geometry::resolve_step_movement`).
 //! Bedrock boundary kept where values differ (regen cadence, fall
 //! ceil, partial-block collision shapes). Live server physics
@@ -43,10 +43,10 @@
 //! and head-in-water tracking run in creative/spectator too,
 //! and the strict skin pre-check rejects unnamed humanoid
 //! geometry suffixes. Survival audit (cont. 2): hidden effects
-//! tick down and expire like Horizon's `status_effect`
+//! tick down and expire like Velors's `status_effect`
 //! `tick_down` (they used to promote at full duration), -1 is
 //! an infinite duration in the merge, periodic effect cadence
-//! keys off remaining duration (Horizon `tick_server`), body
+//! keys off remaining duration (Velors `tick_server`), body
 //! contact probes sample every AABB column (not just the feet
 //! column), any leather armor piece / being on fire stops
 //! powder-snow freezing (as mob environmental tick already
@@ -267,7 +267,7 @@
 //! audit (cont. 21): the water-carrier plants join the
 //! water set as one cluster -- kelp / kelp_plant /
 //! seagrass / tall_seagrass carry source water (the
-//! vendored Horizon fluid table, see live48
+//! vendored Velors fluid table, see live48
 //! `fluid_predicate`), but `is_water_block` knew only
 //! water/flowing/bubble-column, so an eye inside kelp
 //! or seagrass refilled air instead of draining it
@@ -413,14 +413,14 @@ pub struct Player {
     pub fall_peak_y: Option<f32>,
     /// True while airborne for fall purposes (peak is live).
     pub fall_airborne: bool,
-    /// Horizon ground record (`horizon_world::ground_support`):
-    /// on-ground / horizontal-collision / onGroundNoBlocks and
+    /// Velors ground record (`velors_world::ground_support`):
+    /// on-ground / velorstal-collision / onGroundNoBlocks and
     /// the supporting block, updated by every physics step via
     /// `GroundState::set_with_movement`. `state.on_ground`
     /// mirrors it for the Bedrock wire; ground factors and the
     /// fall-landing surface read `supporting_block` back instead
     /// of re-deriving the centre column below the feet.
-    pub ground: horizon_world::ground_support::GroundState,
+    pub ground: velors_world::ground_support::GroundState,
     /// Air supply in ticks, 300 max (15 s). Drowning damage at
     /// -20 (2 HP, reset to 0), refill +4/tick while breathing.
     /// The Bedrock AIR (key 7) / MAX_AIR (key 42) metadata is
@@ -441,11 +441,11 @@ pub struct Player {
     pub env_cooldowns: HashMap<&'static str, i32>,
     /// Per-player item use cooldowns (ender pearl, chorus fruit,
     /// goat horn, wind charge, shield): the one cooldown owner,
-    /// Horizon's tracker keyed by Horizon group id via
-    /// `horizon_adapter::BedrockCooldowns`. Ticked once per
+    /// Velors's tracker keyed by Velors group id via
+    /// `velors_adapter::BedrockCooldowns`. Ticked once per
     /// `tick_survival`; durations from
     /// `inventory::items::use_cooldown_ticks`.
-    pub item_cooldowns: crate::horizon_adapter::BedrockCooldowns,
+    pub item_cooldowns: crate::velors_adapter::BedrockCooldowns,
     /// Starvation timer, separate from `regen_timer` (sharing one
     /// timer let a full-health timer carry into an instant starve).
     pub starve_timer: i32,
@@ -462,11 +462,11 @@ pub struct Player {
     /// server hook documented on that type, reset by
     /// `note_teleport`.
     pub soul_speed_durability: SoulSpeedDurabilityTracker,
-    /// Horizon movement-emission distance accumulators
-    /// (`horizon_world::movement_emission`, sole owner of
+    /// Velors movement-emission distance accumulators
+    /// (`velors_world::movement_emission`, sole owner of
     /// step/swim/flap dispatch); fed by server.rs on every
     /// accepted auth-input movement.
-    pub movement_emission: horizon_world::movement_emission::BedrockMovementTracker,
+    pub movement_emission: velors_world::movement_emission::BedrockMovementTracker,
     /// Weaker-but-longer effects hidden behind a stronger active
     /// one (vanilla merge); promoted when the active one expires.
     pub hidden_effects: HashMap<String, (i32, i64)>,
@@ -478,14 +478,14 @@ pub struct Player {
     pub sleeping: bool,
     pub sleep_ticks: i32,
     pub bed_position: Option<BlockPos>,
-    /// Horizon player statistics (`horizon_gameplay::stats::Stats`),
+    /// Velors player statistics (`velors_gameplay::stats::Stats`),
     /// the sole owner of the custom tick counters -- including
     /// `minecraft:time_since_rest` (phantom insomnia; phantoms may
     /// spawn from 72000 = 3 in-game days), which replaces the old
     /// local `time_since_rest_ticks` duplicate. Fed by
     /// `tick_survival` / death / sleep / jump / block break and
     /// persisted in the player record (server.rs).
-    pub stats: horizon_gameplay::stats::Stats,
+    pub stats: velors_gameplay::stats::Stats,
     /// Survival ticks run (effect cadence phase).
     pub vitals_tick: u64,
     pub last_auth_tick: u64,
@@ -515,9 +515,9 @@ pub struct Player {
     pub riding: Option<i64>,
     /// Boat vehicle (bounds + submerged) the player is riding,
     /// refreshed by server.rs each survival tick; `tick_survival`
-    /// trims the fluid interaction box against it via Horizon
+    /// trims the fluid interaction box against it via Velors
     /// `fluid_box`. `None` when not riding a boat.
-    pub riding_boat: Option<horizon_world::fluid_box::BoatVehicle>,
+    pub riding_boat: Option<velors_world::fluid_box::BoatVehicle>,
     /// Remaining burn ticks (Fire Aspect / lava / fire block).
     /// Vanilla: 1 damage per 20 ticks while > 0, extinguished by
     /// water, rain, or fire resistance. Ticked in server.rs
@@ -563,13 +563,13 @@ pub struct Player {
     /// Mob runtime ids this client currently sees (AddActor sent).
     pub seen_mobs: HashSet<i64>,
     /// Absorption hearts pool (golden apple / totem / effect);
-    /// damage eats this before health (horizon_world::living_damage).
+    /// damage eats this before health (velors_world::living_damage).
     pub absorption: f64,
     /// Stored entity dimensions (width, height), refreshed only by
-    /// Horizon's scale-attribute update (`on_attribute_updated`);
+    /// Velors's scale-attribute update (`on_attribute_updated`);
     /// pose heights/width derive from this, never the raw override.
     pub dimensions: (f64, f64),
-    /// Waypoint transmit tracking state (Horizon waypoint manager;
+    /// Waypoint transmit tracking state (Velors waypoint manager;
     /// Bedrock 1.21.50 has no locator-bar packet, state only).
     pub waypoint_tracked: bool,
     /// Staggered heavy join packets (black-screen fix, testE):
@@ -615,7 +615,7 @@ pub struct GamemodeTransition {
 
 /// Bedrock UpdateAbilities bool layer + speeds for this player
 /// (BH139 gamemodes / BH196 HUD abilities), derived live from
-/// Horizon's `horizon_core::game_mode::GameMode` (normalized
+/// Velors's `velors_core::game_mode::GameMode` (normalized
 /// Bedrock id) plus the Bedrock gamemode rules. This is the one
 /// derivation `physics_step` / `tick_survival` / fall tracking
 /// gate on; `packets::update_abilities_packet` derives the same
@@ -628,7 +628,7 @@ pub struct GamemodeTransition {
 /// `can_*` guards do).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PlayerAbilities {
-    pub mode: horizon_core::game_mode::GameMode,
+    pub mode: velors_core::game_mode::GameMode,
     pub build: bool,
     pub mine: bool,
     pub doors: bool,
@@ -724,7 +724,7 @@ impl EatingState {
 }
 
 /// Item-use metadata flags for `sync_state` / packets,
-/// derived by `Player::use_item_meta` through Horizon
+/// derived by `Player::use_item_meta` through Velors
 /// `ArmPose::bedrock_flags` (the single pose-to-flag
 /// owner): eating, bow-draw and shield all raise the
 /// Bedrock using-item flag; only the shield raises
@@ -778,7 +778,7 @@ impl Player {
             last_fall_damage: 0,
             fall_peak_y: None,
             fall_airborne: false,
-            ground: horizon_world::ground_support::GroundState::default(),
+            ground: velors_world::ground_support::GroundState::default(),
             air_ticks: MAX_AIR_TICKS,
             air_debt: 0.0,
             head_was_in_water: false,
@@ -786,19 +786,19 @@ impl Player {
             hurt_invuln_ticks: 0,
             last_hurt_amount: 0.0,
             env_cooldowns: HashMap::new(),
-            item_cooldowns: crate::horizon_adapter::BedrockCooldowns::new(),
+            item_cooldowns: crate::velors_adapter::BedrockCooldowns::new(),
             starve_timer: 0,
             peaceful_timer: 0,
             last_exhaustion_pos: None,
             soul_speed_durability: SoulSpeedDurabilityTracker::new(),
-            movement_emission: horizon_world::movement_emission::BedrockMovementTracker::new(),
+            movement_emission: velors_world::movement_emission::BedrockMovementTracker::new(),
             hidden_effects: HashMap::new(),
             blocking_since: None,
             blocking_hand: None,
             sleeping: false,
             sleep_ticks: 0,
             bed_position: None,
-            stats: horizon_gameplay::stats::Stats::default(),
+            stats: velors_gameplay::stats::Stats::default(),
             vitals_tick: 0,
             last_auth_tick: 0,
             last_auth_time: None,
@@ -887,20 +887,20 @@ impl Player {
     pub fn rules(&self) -> gm::GamemodeRules {
         gm::gamemode_rules(self.state.gamemode)
     }
-    /// Strict Horizon game mode: out-of-range Bedrock ids are
-    /// `None` (direct `horizon_core::game_mode::GameMode::from_id`).
-    pub fn horizon_game_mode(
+    /// Strict Velors game mode: out-of-range Bedrock ids are
+    /// `None` (direct `velors_core::game_mode::GameMode::from_id`).
+    pub fn velors_game_mode(
         &self,
-    ) -> Option<horizon_core::game_mode::GameMode> {
-        horizon_core::game_mode::GameMode::from_id(self.state.gamemode)
+    ) -> Option<velors_core::game_mode::GameMode> {
+        velors_core::game_mode::GameMode::from_id(self.state.gamemode)
     }
-    /// Normalized Horizon game mode (Bedrock clamp semantics the
+    /// Normalized Velors game mode (Bedrock clamp semantics the
     /// existing callers rely on: <0 survival, >3 spectator),
-    /// resolved through Horizon's `GameMode::from_id_clamped`.
+    /// resolved through Velors's `GameMode::from_id_clamped`.
     pub fn normalized_game_mode(
         &self,
-    ) -> horizon_core::game_mode::GameMode {
-        horizon_core::game_mode::GameMode::from_id_clamped(
+    ) -> velors_core::game_mode::GameMode {
+        velors_core::game_mode::GameMode::from_id_clamped(
             self.state.gamemode)
     }
     pub fn is_spectator(&self) -> bool {
@@ -914,7 +914,7 @@ impl Player {
     /// read flight / no-clip / invulnerability from here.
     pub fn abilities(&self) -> PlayerAbilities {
         let mode = self.normalized_game_mode();
-        // Bedrock UpdateAbilities bool layer (horizon-core
+        // Bedrock UpdateAbilities bool layer (velors-core
         // owner): GameType.updatePlayerAbilities matrix plus
         // the rules gates, not a local copy. Spectator flight
         // is forced on there, creative keeps the stored
@@ -1230,12 +1230,12 @@ impl Player {
         let action_live = pose_live && !self.sleeping;
         self.state.dimensions = self.dimensions;
         let use_meta = self.use_item_meta();
-        self.state.use_flags = horizon_world::living_use_flags::bedrock_flags(
+        self.state.use_flags = velors_world::living_use_flags::bedrock_flags(
             action_live && use_meta.using_item,
             if self.blocking_hand == Some(ShieldHand::Offhand) {
-                horizon_world::player_equipment::InteractionHand::Off
+                velors_world::player_equipment::InteractionHand::Off
             } else {
-                horizon_world::player_equipment::InteractionHand::Main
+                velors_world::player_equipment::InteractionHand::Main
             },
         );
         self.state.blocking = action_live && use_meta.blocking;
@@ -1336,7 +1336,7 @@ impl Player {
     /// while every live writer (heal, respawn, effect
     /// expiry clamp) keeps health inside that range.
     fn snapshot_health(&self) -> f32 {
-        horizon_world::player_health::bedrock_snapshot_health(
+        velors_world::player_health::bedrock_snapshot_health(
             self.state.health, self.max_health())
     }
     /// Yaw/pitch as the snapshots report them: finite
@@ -1389,11 +1389,11 @@ impl Player {
         v.spawned = self.spawned;
         v.held_item = self.held_name();
         v.held_enchants = self.inv.held_enchantments();
-        // Horizon AttackRange: the held stack's component out of
+        // Velors AttackRange: the held stack's component out of
         // its Bedrock NBT root (None = no/invalid component, the
         // melee gate then uses the Bedrock fallback reach).
         v.held_attack_range = self.inv.held_item().and_then(|stack| {
-            horizon_items::properties::attack_range::AttackRange::from_stack_nbt(
+            velors_items::properties::attack_range::AttackRange::from_stack_nbt(
                 stack.nbt.as_deref())
         });
         for i in 0..4 {
@@ -1503,11 +1503,11 @@ impl Player {
         // arc keeps its own explicit corrupt-yaw refusal
         // in `shield_blocks_attack`, since a zero look
         // would read as the side-on boundary there.
-        // Horizon `view_direction` owner (Bedrock yaw 0 = +Z,
+        // Velors `view_direction` owner (Bedrock yaw 0 = +Z,
         // pitch positive looking down -- same convention);
         // corrupt rotation is no direction, pitch clamps to
         // the vanilla +-90 inside the owner.
-        match horizon_world::view_direction::bedrock_view_vector(
+        match velors_world::view_direction::bedrock_view_vector(
             self.state.pitch, self.state.yaw)
         {
             Some(v) => (v.x, v.y, v.z),
@@ -1766,12 +1766,12 @@ fn short_block(name: &str) -> &str {
     &name[start..end]
 }
 
-/// Climbable tag cells: single owner is Horizon's
-/// `horizon_world::climbing` (Bedrock-harmonized names, both
+/// Climbable tag cells: single owner is Velors's
+/// `velors_world::climbing` (Bedrock-harmonized names, both
 /// vine spellings); this seam only delegates so fall-reset,
 /// collision and physics cannot drift apart again.
 pub fn is_climbable_block(name: &str) -> bool {
-    horizon_world::climbing::bedrock_is_climbable_block(name)
+    velors_world::climbing::bedrock_is_climbable_block(name)
 }
 
 /// Embedded `[prop=value]` state carried in a block
@@ -1840,12 +1840,12 @@ fn berry_bush_hurts(name: &str) -> bool {
 }
 
 /// Blocks that reset fall distance on contact (no fall damage):
-/// single owner is Horizon's `registry_fall_ray` (fall-damage-
+/// single owner is Velors's `registry_fall_ray` (fall-damage-
 /// resetting tag + climbable tag + fluid family + slime landing),
 /// Bedrock-harmonized to name-only cells; this seam only delegates
 /// so fall tracking and the landing amount cannot drift apart.
 pub fn is_fall_reset_block(name: &str) -> bool {
-    horizon_world::registry_fall_ray::bedrock_is_fall_reset_block(name)
+    velors_world::registry_fall_ray::bedrock_is_fall_reset_block(name)
 }
 
 /// Raw fall damage before armor/EPF: `ceil(dist - 3 - jump_boost)`,
@@ -1853,11 +1853,11 @@ pub fn is_fall_reset_block(name: &str) -> bool {
 /// fall-reset landings negate. Sneaking on slime still negates
 /// (it only cancels the bounce).
 ///
-/// BH lane10: the core arithmetic is Horizon's
+/// BH lane10: the core arithmetic is Velors's
 /// `living_fall::calculate_fall_damage` (direct call, live landing
-/// path via `observe_authoritative_position`). Horizon/Java floors
+/// path via `observe_authoritative_position`). Velors/Java floors
 /// `dist + 1e-6 - safe`; Bedrock ceils, so the distance handed to
-/// Horizon is shifted by `1/multiplier - 1e-4/multiplier`, making
+/// Velors is shifted by `1/multiplier - 1e-4/multiplier`, making
 /// its floor land exactly on Bedrock's `ceil(raw - 1e-4)` (the
 /// 1e-4 keeps an exact 4.0-block fall at 1, not 2 from float dust
 /// on the peak/landing Y values).
@@ -1869,7 +1869,7 @@ pub fn fall_damage_amount(
     _sneaking: bool,
 ) -> i32 {
     let landing = landing_block.map(short_block).unwrap_or("");
-    horizon_world::living_fall::bedrock_fall_damage(
+    velors_world::living_fall::bedrock_fall_damage(
         fall_distance as f64,
         landing,
         jump_boost_level.max(0) as f64,
@@ -1879,7 +1879,7 @@ pub fn fall_damage_amount(
 }
 
 /// Health floor starvation stops at, by difficulty
-/// (0 peaceful, 1 easy, 2 normal, 3 hard). Direct Horizon
+/// (0 peaceful, 1 easy, 2 normal, 3 hard). Direct Velors
 /// difficulty mapping via `gameplay::starvation_floor`.
 pub fn starvation_floor(difficulty: i32) -> f32 {
     gm::starvation_floor(difficulty)
@@ -1892,14 +1892,14 @@ pub fn dimension_void_y(dimension: i32) -> f32 {
 }
 
 /// Full opaque cubes suffocate (plus slime); partial/transparent
-/// blocks do not. Classification owner is Horizon's
-/// `horizon_world::suffocation` (Bedrock-harmonized names); this
+/// blocks do not. Classification owner is Velors's
+/// `velors_world::suffocation` (Bedrock-harmonized names); this
 /// seam only supplies the shape fact from this file's
 /// collision-shape table (`block_collision_boxes`): a name with
 /// partial or empty boxes there is not a full cube. The shape
 /// table stays the single owner of partial-ness.
 pub fn is_suffocating_block(name: &str) -> bool {
-    horizon_world::suffocation::bedrock_is_suffocating(
+    velors_world::suffocation::bedrock_is_suffocating(
         name,
         block_collision_boxes(name).is_some(),
     )
@@ -1924,7 +1924,7 @@ pub fn required_sleepers(eligible: usize, percentage: i32) -> usize {
         .min(eligible)
 }
 
-/// Monsters block sleep within 8 blocks horizontally and 5
+/// Monsters block sleep within 8 blocks velorstally and 5
 /// vertically of the bed.
 pub fn monster_blocks_sleep(bed: BlockPos, mob: [f64; 3]) -> bool {
     let dx = (mob[0] - (bed.0 as f64 + 0.5)).abs();
@@ -2010,27 +2010,27 @@ impl Player {
         self.effect_level(name) > 0
     }
     pub fn max_health(&self) -> f32 {
-        // Horizon player-health owner: corrupt override falls back
+        // Velors player-health owner: corrupt override falls back
         // to the vanilla base, health boost adds 4/level, and the
         // result clamps to the attribute range.
-        horizon_world::player_health::bedrock_max_health(
+        velors_world::player_health::bedrock_max_health(
             self.state.attr_overrides.get("max_health").copied(),
             self.effect_level("health_boost"))
     }
 
-    /// Horizon `LivingEntity.onAttributeUpdated` consequences for an
+    /// Velors `LivingEntity.onAttributeUpdated` consequences for an
     /// already-stored attribute change, owned by
-    /// `horizon_world::attribute_updates`: lowered max_health /
+    /// `velors_world::attribute_updates`: lowered max_health /
     /// max_absorption clamp health / the absorption pool, scale
     /// refreshes `dimensions`, waypoint_transmit_range toggles
     /// tracking. Callers: the server's SetAttribute arm and the
     /// health-boost removal paths (max_health drops there too).
     pub fn on_attribute_updated(&mut self, name: &str) {
         // Value queries and the pending-queue refresh are owned by
-        // `horizon_world::live_attribute_updates` (Horizon
+        // `velors_world::live_attribute_updates` (Velors
         // `getAttributeValue` / `refreshAttributes` over the stored
         // Bedrock override map); this caller only supplies fields.
-        use horizon_world::live_attribute_updates::bedrock_value;
+        use velors_world::live_attribute_updates::bedrock_value;
         let max_health = self.max_health() as f64;
         let max_absorption = bedrock_value(
             &self.state.attr_overrides, "max_absorption", 0.0)
@@ -2040,7 +2040,7 @@ impl Player {
         let waypoint_range = bedrock_value(
             &self.state.attr_overrides, "waypoint_transmit_range", 0.0);
         let mut world =
-            horizon_world::attribute_updates::BedrockAttributeUpdate {
+            velors_world::attribute_updates::BedrockAttributeUpdate {
                 health: &mut self.state.health,
                 absorption: &mut self.absorption,
                 max_health,
@@ -2057,17 +2057,17 @@ impl Player {
         if pending.is_empty() {
             pending.push(name.to_string());
         }
-        horizon_world::live_attribute_updates::bedrock_refresh(
+        velors_world::live_attribute_updates::bedrock_refresh(
             &mut pending, &mut world);
     }
     /// Heal up to max health; returns the amount actually healed.
     pub fn heal(&mut self, amount: f32) -> f32 {
-        // Horizon `player_health` owns the guards + heal dispatch
+        // Velors `player_health` owns the guards + heal dispatch
         // (finite positive amount, dead/unspawned refusal, corrupt
         // health from 0, cap never lowers health); see
         // `bedrock_heal`. Respawn sets health directly.
         let max = self.max_health();
-        horizon_world::player_health::bedrock_heal(
+        velors_world::player_health::bedrock_heal(
             &mut self.state.health, &mut self.absorption, max,
             self.dead, self.spawned, amount)
     }
@@ -2075,9 +2075,9 @@ impl Player {
     /// goes hidden), equal amplifier extends, weaker-but-longer is
     /// stored hidden and promoted on expiry. Instant health/damage
     /// apply immediately instead of being stored. Duration -1 is
-    /// infinite (Horizon `status_effect::infinite`); 0 (or a
+    /// infinite (Velors `status_effect::infinite`); 0 (or a
     /// corrupt < -1) removes, matching `/effect ... 0` clearing.
-    /// The single hidden slot cannot hold Horizon's hidden
+    /// The single hidden slot cannot hold Velors's hidden
     /// chain: a weaker-but-longer effect behind an existing
     /// hidden one is dropped instead of evicting the stronger
     /// hidden effect (the old duration-only replace did evict).
@@ -2127,16 +2127,16 @@ impl Player {
             }
             _ => {}
         }
-        // The merge itself is Horizon's `LivingEntity.addEffect`
+        // The merge itself is Velors's `LivingEntity.addEffect`
         // lifecycle, via the Bedrock adapter in
-        // `horizon_world::active_effects::bedrock_add_effect`
+        // `velors_world::active_effects::bedrock_add_effect`
         // (single hidden slot, i64 durations, raw stored
         // amplifiers, expired-entry cleanup). This caller only
         // grants the absorption pool when the application lands
         // active; the instant arms above stay here because they
         // need player fields.
-        use horizon_world::active_effects::BedrockEffectOutcome as M;
-        let add = horizon_world::active_effects::bedrock_add_effect(
+        use velors_world::active_effects::BedrockEffectOutcome as M;
+        let add = velors_world::active_effects::bedrock_add_effect(
             &mut self.effects,
             &mut self.hidden_effects,
             name,
@@ -2158,8 +2158,8 @@ impl Player {
 
     /// Remove an effect, promoting any hidden weaker one.
     /// Returns (removed, promoted). The removal/promotion itself
-    /// is Horizon's `LivingEntity.removeEffect` lifecycle via
-    /// `horizon_world::active_effects::bedrock_remove_effect`;
+    /// is Velors's `LivingEntity.removeEffect` lifecycle via
+    /// `velors_world::active_effects::bedrock_remove_effect`;
     /// this caller only performs the absorption / max-health
     /// side effects.
     pub fn remove_effect(
@@ -2167,7 +2167,7 @@ impl Player {
         name: &str,
     ) -> Option<((i32, i64), Option<(i32, i64)>)> {
         let (removed, promoted) =
-            horizon_world::active_effects::bedrock_remove_effect(
+            velors_world::active_effects::bedrock_remove_effect(
                 &mut self.effects,
                 &mut self.hidden_effects,
                 name,
@@ -2189,12 +2189,12 @@ impl Player {
 
     /// Clear every effect (milk). Returns the names that were
     /// active, so the server can send MobEffect-remove packets.
-    /// Horizon's `removeAllEffects` via
-    /// `horizon_world::active_effects::bedrock_clear_effects`
+    /// Velors's `removeAllEffects` via
+    /// `velors_world::active_effects::bedrock_clear_effects`
     /// owns the clearing (hidden state included); this caller
     /// only resets the absorption pool / max-health.
     pub fn clear_effects(&mut self) -> Vec<String> {
-        let names = horizon_world::active_effects::bedrock_clear_effects(
+        let names = velors_world::active_effects::bedrock_clear_effects(
             &mut self.effects,
             &mut self.hidden_effects,
         );
@@ -2206,7 +2206,7 @@ impl Player {
     /// Add an arbitrary exhaustion amount (survival/adventure
     /// only; capped at 40: uncapped exhaustion would drain many
     /// hunger points in one tick after e.g. a long sprint-swim).
-    /// Gameplay owns the Horizon call (`exhaustion_after`); the
+    /// Gameplay owns the Velors call (`exhaustion_after`); the
     /// stored value is invariant-clamped first, exactly as
     /// `exhaustion_charge_plan` does, so a corrupt restore
     /// cannot poison the drain. Named actions should prefer
@@ -2341,7 +2341,7 @@ impl Player {
     /// Item-use metadata flags (see [`UseItemMeta`]); the one
     /// derivation `sync_state` writes into `PlayerState`.
     pub fn use_item_meta(&self) -> UseItemMeta {
-        // Pose the three states as Horizon does (shield
+        // Pose the three states as Velors does (shield
         // Block, bow Bow, eating Item) and read the wire
         // flags from the pose — `ArmPose::bedrock_flags`
         // is the single owner, shared with
@@ -2349,14 +2349,14 @@ impl Player {
         // local eating|bow|blocking derivation is deleted.
         // Eating is bedrock_flags' eat/drink input (Item
         // pose alone raises no flag).
-        use horizon_core::arm_pose::ArmPose;
-        use horizon_world::inventory_use::BedrockActiveUse;
+        use velors_core::arm_pose::ArmPose;
+        use velors_world::inventory_use::BedrockActiveUse;
         let eating = self.eating.is_some();
         let drawing_bow = self.bow_draw_tick.is_some();
-        // One active use, arbitrated by Horizon inventory_use
+        // One active use, arbitrated by Velors inventory_use
         // (blocking > bow > eating, off-hand bit for shield);
         // the former local priority chain is deleted.
-        let use_flags = horizon_world::inventory_use::bedrock_use_flags(
+        let use_flags = velors_world::inventory_use::bedrock_use_flags(
             eating,
             drawing_bow,
             self.blocking,
@@ -2430,7 +2430,7 @@ impl Player {
 
     /// Apply eaten food to hunger/saturation unconditionally
     /// (hunger capped 20, saturation capped at the new hunger
-    /// level, via gameplay `food_after_eat` -- the same Horizon
+    /// level, via gameplay `food_after_eat` -- the same Velors
     /// `eat_properties` call `eat_plan` funnels through).
     /// Returns the new (hunger, saturation). For already-gated
     /// or gate-exempt callers only (server eat completion after
@@ -2639,13 +2639,13 @@ impl Player {
             // lives only in item_cooldowns (no separate timer).
             return false;
         }
-        // Raise delay from Horizon's shield BlockingRules
+        // Raise delay from Velors's shield BlockingRules
         // (0.25s = 5 ticks), not a local constant; eligibility
-        // itself is Horizon's item_use blocking query, fed the
+        // itself is Velors's item_use blocking query, fed the
         // elapsed ticks since the raise (a direct
         // `blocking = true` assignment with no raise time counts
         // as already raised, i.e. elapsed == delay).
-        let delay_ticks = crate::horizon_adapter::shield_rules()
+        let delay_ticks = crate::velors_adapter::shield_rules()
             .delay_ticks()
             .max(0);
         let elapsed_ticks = match self.blocking_since {
@@ -2656,7 +2656,7 @@ impl Player {
         let Some(slot) = self.shield_slot() else {
             return false;
         };
-        horizon_world::item_use::bedrock_blocking_item(
+        velors_world::item_use::bedrock_blocking_item(
             true,
             slot,
             Some(delay_ticks),
@@ -2715,8 +2715,8 @@ impl Player {
         .map(|_| slot)
     }
 
-    /// Apply one hit to a raised shield through Horizon's
-    /// item-blocking dispatch (`horizon_world::item_blocking`):
+    /// Apply one hit to a raised shield through Velors's
+    /// item-blocking dispatch (`velors_world::item_blocking`):
     /// bypass/piercing gates, blocking angle from head yaw,
     /// `BlockingRules` resolve, then the shield takes the blocked
     /// amount as durability wear. Returns the blocked amount, or
@@ -2738,7 +2738,7 @@ impl Player {
         Self::shield_block_dispatch(
             slot, bypass, piercing, source, position, yaw, amount,
             |item, blocked| {
-                // Horizon `hurtBlockingItem` awards ITEM_USED
+                // Velors `hurtBlockingItem` awards ITEM_USED
                 // before the wear (a too-weak or shield-breaking
                 // hit still counts); `Player::stats` is the sole
                 // owner, so the inventory adapter's no-op award
@@ -2755,7 +2755,7 @@ impl Player {
         )
     }
 
-    /// Bedrock gates the Horizon dispatch reads off the living
+    /// Bedrock gates the Velors dispatch reads off the living
     /// entity: alive, damage-taking mode, shield present and
     /// ready (raise delay, axe-disable cooldown). Also the
     /// fail-closed corrupt-input checks: a non-finite attacker
@@ -2818,11 +2818,11 @@ impl Player {
         if !amount.is_finite() || amount <= 0.0 {
             return None;
         }
-        use horizon_core::geometry::Vec3 as HVec3;
+        use velors_core::geometry::Vec3 as HVec3;
         let mut world =
-            horizon_world::item_blocking::BedrockShieldBlock {
+            velors_world::item_blocking::BedrockShieldBlock {
                 item: Some(slot),
-                rules: crate::horizon_adapter::shield_rules(),
+                rules: crate::velors_adapter::shield_rules(),
                 bypass,
                 piercing_arrow: piercing,
                 direct_attacker: source.is_some(),
@@ -2867,11 +2867,11 @@ impl Player {
         if !damage_profile(cause).hurt_frames_apply {
             return amount;
         }
-        // The cooldown decision is Horizon's hurtServer slice
+        // The cooldown decision is Velors's hurtServer slice
         // (living_hurt::bedrock_hurt_frame drives the copied
         // select_equipment_hurt); an excess hit no longer
         // refreshes the window, as in vanilla.
-        let frame = horizon_world::living_hurt::bedrock_hurt_frame(
+        let frame = velors_world::living_hurt::bedrock_hurt_frame(
             self.hurt_invuln_ticks,
             self.last_hurt_amount as f32,
             amount as f32,
@@ -2895,7 +2895,7 @@ impl Player {
         // change (reset_fall_tracking alone left it queued).
         self.last_fall_damage = 0;
         // Support belongs to the old position/dimension.
-        self.ground = horizon_world::ground_support::GroundState::default();
+        self.ground = velors_world::ground_support::GroundState::default();
         self.last_exhaustion_pos = None;
         self.soul_speed_durability.reset();
         self.clear_blocking();
@@ -3002,7 +3002,7 @@ impl Player {
             if self.fall_airborne {
                 if let Some(peak) = self.fall_peak_y {
                     let dist = peak - pos.1;
-                    // Landing surface is Horizon's supporting
+                    // Landing surface is Velors's supporting
                     // block (ground_support::GroundState, set by
                     // the physics step that landed), proximity-
                     // checked so a stale support from before a
@@ -3168,8 +3168,8 @@ impl Player {
 
     /// This player's mining modifiers for the block-break path:
     /// `efficiency` is the held tool's Efficiency level (0 = none;
-    /// vanilla bonus level^2+1, applied by Horizon only above tool
-    /// speed 1). Builds Horizon's modifier struct directly
+    /// vanilla bonus level^2+1, applied by Velors only above tool
+    /// speed 1). Builds Velors's modifier struct directly
     /// (amplifier clamped at 0). Conduit Power counts as Haste at its own
     /// amplifier; whether the two stack in vanilla is unverified,
     /// so the stronger amplifier wins (max, never sum/product).
@@ -3181,7 +3181,7 @@ impl Player {
         efficiency: u32,
         head_in_water: bool,
         on_ground: bool,
-    ) -> horizon_items::mining::DestroySpeedModifiers {
+    ) -> velors_items::mining::DestroySpeedModifiers {
         // Clamped and duration-aware like effect_level: a
         // restored i32::MAX amplifier overflowed `amp + 1`
         // in the haste arm, and an expired haste/fatigue
@@ -3197,7 +3197,7 @@ impl Player {
             (h, c) => h.or(c),
         };
         // Haste is the max of Haste/Conduit amplifiers above,
-        // never stacked; field formulas are Horizon's builder.
+        // never stacked; field formulas are Velors's builder.
         let fatigue = amplifier("mining_fatigue").map(|amp| amp.min(3));
         // Aqua Affinity magnitude single-owned by gameplay's
         // `worn_enchant_factors` (the inline `aqua == 0 ->
@@ -3212,7 +3212,7 @@ impl Player {
         // `physics_step_impl` -- applying those fields here or
         // there on top would double-count them. With Aqua the
         // factor is 1.0, so `Some(1.0)` replaces the old
-        // `None`; Horizon's `destroy_speed` only multiplies by
+        // `None`; Velors's `destroy_speed` only multiplies by
         // the `Some` value, so the speed is identical.
         let worn_factors = gm::worn_enchant_factors(
             gm::WornEnchantLevels::from_armor(
@@ -3222,10 +3222,10 @@ impl Player {
             ),
             head_in_water,
         );
-        // The one builder in horizon-items mining; this wrapper
+        // The one builder in velors-items mining; this wrapper
         // keeps only the Bedrock edge rules above (amplifier
         // clamps, haste/conduit max, fatigue cap, Aqua factor).
-        horizon_items::mining::DestroySpeedModifiers::from_effects(
+        velors_items::mining::DestroySpeedModifiers::from_effects(
             efficiency,
             haste,
             fatigue,
@@ -3237,7 +3237,7 @@ impl Player {
 
     /// Mining-speed multiplier from haste/conduit/fatigue/aqua
     /// affinity for the block-break path (base tool speed and
-    /// Efficiency are the caller's): Horizon's `destroy_speed`
+    /// Efficiency are the caller's): Velors's `destroy_speed`
     /// at tool speed 1 over [`Self::mining_modifiers`].
     pub fn mining_speed_multiplier(
         &self,
@@ -3245,7 +3245,7 @@ impl Player {
         on_ground: bool,
     ) -> f64 {
         let modifiers = self.mining_modifiers(0, head_in_water, on_ground);
-        f64::from(horizon_items::mining::destroy_speed(1.0, &modifiers))
+        f64::from(velors_items::mining::destroy_speed(1.0, &modifiers))
     }
 
     /// Critical-hit conditions beyond falling: not sprinting,
@@ -3390,8 +3390,8 @@ impl Player {
         self.force_move_sync = true;
         let cleared = self.clear_effects();
         self.state.health = self.max_health();
-        // Horizon FoodData::default (hunger 20, saturation 5).
-        let food = horizon_world::food::FoodData::default();
+        // Velors FoodData::default (hunger 20, saturation 5).
+        let food = velors_world::food::FoodData::default();
         self.state.hunger = food.food as f32;
         self.state.saturation = food.saturation;
         self.state.exhaustion = food.exhaustion;
@@ -3458,11 +3458,11 @@ impl Player {
     }
 
     fn tick_effects_survival(&mut self, tick: &mut SurvivalTick) {
-        // Horizon `active_effect_tick` (LivingEntity.tickEffects) is
+        // Velors `active_effect_tick` (LivingEntity.tickEffects) is
         // the sole owner of countdown, hidden tick-down/downgrade,
         // cadence, expiry and the 600-tick resync; the duplicate
         // local loop is deleted. This caller executes only the
-        // Bedrock output effects, on the cadence ticks Horizon picks.
+        // Bedrock output effects, on the cadence ticks Velors picks.
         // Vanilla effects tick in creative too: only the damaging
         // arms (poison / fatal poison / wither) are gamemode-gated;
         // levitation never fights spectator noclip; a corpse's
@@ -3475,7 +3475,7 @@ impl Player {
             self.effects.insert("health_boost".to_string(), boost);
         }
         let actor_tick = self.vitals_tick as i32;
-        let outcome = horizon_world::active_effect_tick::tick_bedrock_effects(
+        let outcome = velors_world::active_effect_tick::tick_bedrock_effects(
             &mut effects,
             &mut hidden,
             actor_tick,
@@ -3611,7 +3611,7 @@ impl Player {
         }
     }
 
-    /// End-of-tick vitals gate: Horizon `synced_floats` boxed
+    /// End-of-tick vitals gate: Velors `synced_floats` boxed
     /// equality over the five UpdateAttributes floats, diffed
     /// against the tick-start snapshot. Catches float changes
     /// the hand-set flags missed (distance exhaustion charges,
@@ -3620,7 +3620,7 @@ impl Player {
     fn finish_survival_tick(
         &self,
         mut tick: SurvivalTick,
-        before: &mut horizon_world::synced_floats::BedrockVitalsFloats,
+        before: &mut velors_world::synced_floats::BedrockVitalsFloats,
     ) -> SurvivalTick {
         if before.observe_all(
             self.state.health,
@@ -3647,7 +3647,7 @@ impl Player {
     ) -> SurvivalTick {
         let mut tick = SurvivalTick::default();
         let mut vitals_before =
-            horizon_world::synced_floats::BedrockVitalsFloats::new(
+            velors_world::synced_floats::BedrockVitalsFloats::new(
                 self.state.health,
                 self.absorption as f32,
                 self.state.hunger,
@@ -3717,7 +3717,7 @@ impl Player {
                 tick.events.push(SurvivalEvent::SleepReady);
             }
         }
-        // Horizon statistics tick (ServerPlayer.tick): play/total/
+        // Velors statistics tick (ServerPlayer.tick): play/total/
         // death always, sneak while sneaking, rest while awake
         // under doInsomnia (sleeping reset it above; a corpse's
         // rest timer stays reset from death). Counters saturate
@@ -3857,7 +3857,7 @@ impl Player {
         // feet/feet+1: crawling (0.6) must not take contact
         // damage from the cell above its body, and standing at
         // a fractional Y spans a third cell the old pair missed.
-        // Horizontally too: the 0.6-wide AABB straddling a cell
+        // Velorstally too: the 0.6-wide AABB straddling a cell
         // edge overlaps the neighbouring column, so lava/fire/
         // berry/wither-rose/powder-snow contact and the blocks
         // stood on (campfire/magma below) sample every overlapped
@@ -3956,14 +3956,14 @@ impl Player {
         let eye_block = block(eye_cell.0, eye_cell.1, eye_cell.2);
         let head_in_water = crate::live48::fluid_predicate::bedrock_is_water_block(&eye_block);
         let head_in_lava = crate::live48::fluid_predicate::bedrock_is_lava_block(&eye_block);
-        // Horizon fluid_box single owner: a boat passenger's fluid
+        // Velors fluid_box single owner: a boat passenger's fluid
         // interaction box is trimmed to above the floating boat's
         // top (absent when the top reaches the passenger's top), so
         // fluid under the hull is not body fluid. Non-passengers
         // keep the body-block scan above unchanged.
         let (body_in_water, body_in_lava) = match self.riding_boat {
             Some(boat) if self.riding.is_some() => {
-                use horizon_core::geometry::{Aabb, Vec3 as HVec3};
+                use velors_core::geometry::{Aabb, Vec3 as HVec3};
                 let bounds = Aabb::new(
                     HVec3::new(pos.0 as f64 - half as f64, pos.1 as f64,
                                pos.2 as f64 - half as f64),
@@ -3971,7 +3971,7 @@ impl Player {
                                pos.1 as f64 + self.collision_height(),
                                pos.2 as f64 + half as f64),
                 );
-                match horizon_world::fluid_box::passenger_interaction_box(
+                match velors_world::fluid_box::passenger_interaction_box(
                     bounds, Some(boat)) {
                     None => (false, false),
                     Some(b) => {
@@ -4028,7 +4028,7 @@ impl Player {
         // (the inline drain/refill/drown copy that lived here is
         // deleted): refill +4/tick to the 300 cap when breathing,
         // Respiration drain 1/(level+1) through `air_debt` (the
-        // plan routes the fraction through Horizon's oxygen-bonus
+        // plan routes the fraction through Velors's oxygen-bonus
         // capacity view, cap itself stays 300), drown 2.0 at
         // air -20 in water/lava, air clamped at 0 when the
         // drowning rule is off. Suffocation timing stays here:
@@ -4254,7 +4254,7 @@ impl Player {
         }
 
         // Movement statistics + distance exhaustion through
-        // Horizon's `movement_statistics::check` (single owner;
+        // Velors's `movement_statistics::check` (single owner;
         // the local sprint/swim distance copy is deleted):
         // branch order swim > eyes-in-water > in-water > climb >
         // ground (sprint/crouch/walk) > aviate > fly, centimetre
@@ -4266,7 +4266,7 @@ impl Player {
         // still records). The anchor updates regardless, so an
         // in-bed segment is not charged on waking.
         if let Some(prev) = self.last_exhaustion_pos {
-            let delta = horizon_core::geometry::Vec3::new(
+            let delta = velors_core::geometry::Vec3::new(
                 (pos.0 - prev.0) as f64,
                 (pos.1 - prev.1) as f64,
                 (pos.2 - prev.2) as f64,
@@ -4278,15 +4278,15 @@ impl Player {
                 (delta.x * delta.x + delta.z * delta.z).sqrt()
             };
             let outcome =
-                horizon_world::movement_statistics::check_bedrock(
-                    horizon_world::movement_statistics::BedrockMovement {
+                velors_world::movement_statistics::check_bedrock(
+                    velors_world::movement_statistics::BedrockMovement {
                         passenger: self.riding.is_some()
                             || self.sleeping,
                         swimming: self.swimming,
                         eyes_in_water: head_in_water,
                         in_water: body_in_water,
                         on_climbable:
-                            horizon_world::climbing::bedrock_on_climbable(
+                            velors_world::climbing::bedrock_on_climbable(
                                 &block(feet.0, feet.1, feet.2),
                                 &block(feet.0, feet.1 - 1, feet.2),
                                 false,
@@ -4317,7 +4317,7 @@ impl Player {
         // drains like survival; peaceful refills and heals
         // instead. Order preserved from the live loop: drain
         // first (`exhaustion_drain_plan`: invariants clamp,
-        // Horizon FoodData drain at exhaustion >= 4, all points
+        // Velors FoodData drain at exhaustion >= 4, all points
         // in one tick, peaceful drains nothing), then the
         // timers read the drained hunger (`vitals_timer_plan`:
         // peaceful 10-tick refill/heal, 80-tick regen at
@@ -4390,7 +4390,7 @@ pub const SPRINT_SPEED: f64 = WALK_SPEED * 1.3;
 // `worn_movement_speed_plan` (Swift Sneak on leggings),
 // adopted in `physics_step_impl` below.
 // Ability fly speed (and its sprint doubling) is owned by
-// horizon-world `player_travel::bedrock_ability_flying_speed`.
+// velors-world `player_travel::bedrock_ability_flying_speed`.
 pub const SNEAK_HEIGHT: f64 = 1.5;
 pub const MAX_MOVE_PER_PACKET: f64 = 15.0;
 
@@ -4404,10 +4404,10 @@ pub fn ground_speed_factor(
     below_short: &str,
     soul_speed_level: i32,
 ) -> f64 {
-    // Single owner: horizon-world `movement_support` (Horizon
+    // Single owner: velors-world `movement_support` (Velors
     // `getBlockSpeedFactor` + Bedrock name table). The duplicate
     // soul-sand/honey/powder-snow table that lived here is deleted.
-    horizon_world::movement_support::bedrock_ground_speed_factor(
+    velors_world::movement_support::bedrock_ground_speed_factor(
         below_short,
         soul_speed_level,
     )
@@ -4478,7 +4478,7 @@ pub const SOUL_SPEED_MAX_SEGMENT: f64 = 2.0;
 /// touches inventory, RNG, or packets.
 ///
 /// Semantics:
-/// - Horizontal (x/z) distance only; y is not sampled, so
+/// - Velorstal (x/z) distance only; y is not sampled, so
 ///   stepping up/down a soul block neither gains nor loses.
 /// - A segment is charged only while eligible for the whole
 ///   sample: `on_ground`, boots level > 0, and the block below
@@ -4531,7 +4531,7 @@ pub const SOUL_SPEED_MAX_SEGMENT: f64 = 2.0;
 pub struct SoulSpeedDurabilityTracker {
     /// Fractional block travelled on soul surface, in [0, 1).
     carry_blocks: f64,
-    /// Last sampled horizontal position (x, z), if any.
+    /// Last sampled velorstal position (x, z), if any.
     last_pos: Option<(f64, f64)>,
 }
 
@@ -4743,7 +4743,7 @@ impl Player {
             self.state.velocity = (0.0, 0.0, 0.0);
             self.state.on_ground = false;
             self.ground =
-                horizon_world::ground_support::GroundState::default();
+                velors_world::ground_support::GroundState::default();
             return self.state.position;
         }
         // Input liveness (cont. 13): auth flags / move_vec
@@ -4839,7 +4839,7 @@ impl Player {
             feet_cell.0, feet_cell.1 + 1, feet_cell.2, self.dimension);
         let below_name = world.block_name(
             feet_cell.0, feet_cell.1 - 1, feet_cell.2, self.dimension);
-        // Horizon ground support (ground_support::GroundState,
+        // Velors ground support (ground_support::GroundState,
         // updated at the end of the previous physics step): the
         // block actually supporting the player drives ground
         // factors, not the centre column below the feet -- a
@@ -4863,42 +4863,42 @@ impl Player {
         let in_water = feet_in_water || head_in_water;
         let in_lava = crate::live48::fluid_predicate::bedrock_is_lava_block(&feet_name)
             || crate::live48::fluid_predicate::bedrock_is_lava_block(&head_name);
-        // Horizon onClimbable per sampled cell (feet, head):
+        // Velors onClimbable per sampled cell (feet, head):
         // tag arm plus open trapdoor over a same-facing ladder
         // (below feet / below head=feet), spectator never.
         let spectator = self.is_spectator();
-        let climbable = horizon_world::climbing::bedrock_on_climbable(
+        let climbable = velors_world::climbing::bedrock_on_climbable(
                 &feet_name, &below_name, spectator)
-            || horizon_world::climbing::bedrock_on_climbable(
+            || velors_world::climbing::bedrock_on_climbable(
                 &head_name, &feet_name, spectator);
         let in_cobweb = short_block(&feet_name) == "cobweb"
             || short_block(&head_name) == "cobweb";
-        let medium = horizon_world::player_travel::bedrock_affected_by_fluids(flying)
+        let medium = velors_world::player_travel::bedrock_affected_by_fluids(flying)
             && (in_water || in_lava || climbable || in_cobweb);
-        // Swim pose via horizon-world `swimming` (Horizon
+        // Swim pose via velors-world `swimming` (Velors
         // `Player.updateSwimming`): sprint-swimming only, plain
         // wading keeps the standing pose, a passenger never
         // swims and the flying ability clears a stale pose.
         // Dead / sleeping / unspawned never take the pose here
         // either (`can_sprint` has no dead check, so the sprint
         // fact carries `input_live`).
-        self.swimming = horizon_world::swimming::bedrock_update_player(
-            horizon_world::swimming::BedrockSwimmingState {
+        self.swimming = velors_world::swimming::bedrock_update_player(
+            velors_world::swimming::BedrockSwimmingState {
                 swimming: self.swimming,
                 sprinting: input_live && self.effective_sprinting(),
                 feet_in_water,
                 head_in_water,
                 passenger: self.riding.is_some(),
                 flying,
-                block_position: horizon_core::position::BlockPos::new(
+                block_position: velors_core::position::BlockPos::new(
                     feet_cell.0, feet_cell.1, feet_cell.2,
                 ),
             },
         );
         if flying {
-            // Horizon `player_travel::flying_speed`: ability
+            // Velors `player_travel::flying_speed`: ability
             // speed, doubled while sprinting (Bedrock bps).
-            let speed = horizon_world::player_travel::bedrock_ability_flying_speed(
+            let speed = velors_world::player_travel::bedrock_ability_flying_speed(
                 self.state.sprinting,
             ) / 20.0;
             vx += (dir_x * speed - vx) * 0.5;
@@ -4910,7 +4910,7 @@ impl Player {
                 || auth_flag(flags, FLAG_DESCEND)
                 || auth_flag(flags, FLAG_SNEAK_DOWN);
             let vertical_speed =
-                horizon_world::player_travel::bedrock_ability_flying_speed(false)
+                velors_world::player_travel::bedrock_ability_flying_speed(false)
                     / 20.0;
             let target_vy = if want_up {
                 vertical_speed
@@ -4990,15 +4990,15 @@ impl Player {
                 );
             }
             // Friction coefficients are owned by
-            // horizon_world::movement_properties (blue ice 0.989,
+            // velors_world::movement_properties (blue ice 0.989,
             // other ice 0.98, slime/honey 0.8, default 0.6).
             let slipperiness = f64::from(
-                horizon_world::movement_properties::bedrock_coefficients(short_block(
+                velors_world::movement_properties::bedrock_coefficients(short_block(
                     &support_name,
                 ))
                 .friction,
             );
-            let friction = horizon_world::living_motion::bedrock_air_drag(
+            let friction = velors_world::living_motion::bedrock_air_drag(
                 false, 1.0,
             ) * if self.state.on_ground {
                 slipperiness
@@ -5009,12 +5009,12 @@ impl Player {
             vx += dir_x * accel;
             vz += dir_z * accel;
             if auth_flag(flags, FLAG_START_JUMPING) && self.state.on_ground {
-                // Horizon `jumpFromGround` via horizon-world
+                // Velors `jumpFromGround` via velors-world
                 // `living_motion`: jump strength (attribute
                 // override or vanilla 0.42) scaled by the block
                 // jump factor (honey halves it), Jump Boost added
                 // after, sprint impulse along yaw. `None` is
-                // Horizon's power gate: no jump at all.
+                // Velors's power gate: no jump at all.
                 let jump_strength = self
                     .state
                     .attr_overrides
@@ -5024,10 +5024,10 @@ impl Player {
                     .filter(|v| v.is_finite())
                     .unwrap_or(crate::entities::JUMP_VELOCITY);
                 if let Some(jumped) =
-                    horizon_world::living_motion::bedrock_jump_from_ground(
-                        horizon_core::geometry::Vec3::new(vx, vy, vz),
+                    velors_world::living_motion::bedrock_jump_from_ground(
+                        velors_core::geometry::Vec3::new(vx, vy, vz),
                         jump_strength,
-                        horizon_world::movement_support::bedrock_ground_jump_factor(
+                        velors_world::movement_support::bedrock_ground_jump_factor(
                             &feet_name,
                             &support_name,
                         ) as f32,
@@ -5044,17 +5044,17 @@ impl Player {
                 }
             }
             // BH-lane17 medium velocity shaping (vanilla values;
-            // swim look adjustment via horizon-world
+            // swim look adjustment via velors-world
             // `player_travel`, below).
             if in_water || in_lava {
-                // Horizon living_fluid owns the travel numbers
+                // Velors living_fluid owns the travel numbers
                 // (vertical drag, falling adjustment, lava extra
                 // gravity; head in lava = deep-lava defaults).
                 // Depth Strider is already applied to the plan's
                 // swim target (water only; lava untouched).
-                let shaped = horizon_world::living_fluid::bedrock_fluid_velocity(
-                    horizon_world::living_fluid::BedrockFluidTravel {
-                        velocity: horizon_core::geometry::Vec3::new(vx, vy, vz),
+                let shaped = velors_world::living_fluid::bedrock_fluid_velocity(
+                    velors_world::living_fluid::BedrockFluidTravel {
+                        velocity: velors_core::geometry::Vec3::new(vx, vy, vz),
                         direction_x: dir_x,
                         direction_z: dir_z,
                         swim_target: speed_plan.swim_target / 20.0,
@@ -5072,14 +5072,14 @@ impl Player {
                     || auth_flag(flags, FLAG_WANT_UP)
                     || auth_flag(flags, FLAG_ASCEND)
                 {
-                    vy = horizon_world::living_motion::bedrock_swim_vertical(
+                    vy = velors_world::living_motion::bedrock_swim_vertical(
                         vy, true,
                     )
                     .min(0.2);
                 }
                 if self.swimming {
                     // Sprint-swim look adjustment, owned by
-                    // horizon-world `player_travel` (Horizon
+                    // velors-world `player_travel` (Velors
                     // gate/scale; probe cell at y + 0.9).
                     let pitch = if self.state.pitch.is_finite() {
                         self.state.pitch as f64
@@ -5096,7 +5096,7 @@ impl Player {
                     let fluid_at_probe =
                         crate::live48::fluid_predicate::bedrock_is_water_block(&probe_name)
                             || crate::live48::fluid_predicate::bedrock_is_lava_block(&probe_name);
-                    vy = horizon_world::player_travel::bedrock_swim_velocity_y(
+                    vy = velors_world::player_travel::bedrock_swim_velocity_y(
                         vy,
                         look_y,
                         self.riding.is_some(),
@@ -5200,13 +5200,13 @@ impl Player {
                 }
                 self.reset_fall_tracking();
             } else if climbable {
-                // Horizon `handle_on_climbable` clamp slice via
-                // horizon-world `living_air` (Bedrock-shaped):
-                // horizontal clamp 0.15, fall clamp -0.15,
+                // Velors `handle_on_climbable` clamp slice via
+                // velors-world `living_air` (Bedrock-shaped):
+                // velorstal clamp 0.15, fall clamp -0.15,
                 // sneak holds, jump climbs 0.2.
                 let climbed =
-                    horizon_world::living_air::bedrock_climb_velocity(
-                        horizon_core::geometry::Vec3::new(vx, vy, vz),
+                    velors_world::living_air::bedrock_climb_velocity(
+                        velors_core::geometry::Vec3::new(vx, vy, vz),
                         input_live && self.state.sneaking,
                         auth_flag(flags, FLAG_JUMP_DOWN)
                             || auth_flag(flags, FLAG_START_JUMPING),
@@ -5239,7 +5239,7 @@ impl Player {
             self.state.position = new_pos;
             self.state.on_ground = false;
             self.ground =
-                horizon_world::ground_support::GroundState::default();
+                velors_world::ground_support::GroundState::default();
             self.state.velocity = (vx as f32, vy as f32, vz as f32);
             self.reset_fall_tracking();
             return self.state.position;
@@ -5254,10 +5254,10 @@ impl Player {
             self.state.velocity = (0.0, 0.0, 0.0);
             self.state.on_ground = false;
             self.ground =
-                horizon_world::ground_support::GroundState::default();
+                velors_world::ground_support::GroundState::default();
             return self.state.position;
         }
-        // BH133: collision + step-up is Horizon's
+        // BH133: collision + step-up is Velors's
         // `world_movement::resolve_bedrock_movement`
         // (vanilla Entity.collide collection order / step
         // decision over the block scan), fed per-cell
@@ -5265,11 +5265,11 @@ impl Player {
         // `block_collision_boxes` gives partial shapes
         // (slab/stairs/fence/carpet/bed/chest/door/...) by
         // block name, full cubes fall back to `is_solid`.
-        // Bounds come from Horizon's `entity_collision_bounds`,
+        // Bounds come from Velors's `entity_collision_bounds`,
         // inflated by one block so step candidates above the
         // swept box (and tall fences below it) are
         // collected too.
-        use horizon_core::geometry::{
+        use velors_core::geometry::{
             entity_collision_bounds, Aabb, Vec3 as HVec3,
             VoxelShape,
         };
@@ -5305,7 +5305,7 @@ impl Player {
         let mut shapes: Vec<VoxelShape> =
             Vec::with_capacity(scan_cells);
         let mut cells: Vec<
-            horizon_world::world_movement::BedrockCollisionCell,
+            velors_world::world_movement::BedrockCollisionCell,
         > = Vec::with_capacity(scan_cells);
         for bx in x0..=x1 {
             for by in y0..=y1 {
@@ -5328,7 +5328,7 @@ impl Player {
                                                    by as f64,
                                                    bz as f64)));
                                 cells.push(
-                                    horizon_world::world_movement::BedrockCollisionCell::new(
+                                    velors_world::world_movement::BedrockCollisionCell::new(
                                         [bx, by, bz],
                                         vec![VoxelShape::block()]));
                             }
@@ -5342,21 +5342,21 @@ impl Player {
                     // `physics_step_state_aware` (live).
                     // Neighbour-aware boxes: fence/wall/
                     // pane/bars arms are resolved against
-                    // the four horizontal neighbours here
+                    // the four velorstal neighbours here
                     // (Tier-B-unverified arm numbers).
                     let props = state_props(
                         bx, by, bz, self.dimension);
                     // Powder snow collision is contextual
-                    // (Horizon `PowderSnowBlock`): the name-only
+                    // (Velors `PowderSnowBlock`): the name-only
                     // table answers empty, so the live subject
-                    // decision comes from horizon-world
+                    // decision comes from velors-world
                     // `powder_snow_collision` — leather boots
                     // hold the player up unless sneaking, a
                     // fall over 2.5 lands on the 0.9 shape.
                     if short_block(&name) == "powder_snow" {
                         let mut local: Vec<VoxelShape> = Vec::new();
-                        for b in horizon_world::powder_snow_collision::bedrock_powder_snow_boxes(
-                            horizon_world::powder_snow_collision::BedrockPowderSnowSubject {
+                        for b in velors_world::powder_snow_collision::bedrock_powder_snow_boxes(
+                            velors_world::powder_snow_collision::BedrockPowderSnowSubject {
                                 fall_distance: self.fall_distance as f64,
                                 falling_block: false,
                                 walkable_type: false,
@@ -5385,7 +5385,7 @@ impl Player {
                         }
                         if !local.is_empty() {
                             cells.push(
-                                horizon_world::world_movement::BedrockCollisionCell::new(
+                                velors_world::world_movement::BedrockCollisionCell::new(
                                     [bx, by, bz], local));
                         }
                         continue;
@@ -5412,7 +5412,7 @@ impl Player {
                             }
                             if !local.is_empty() {
                                 let mut cell =
-                                    horizon_world::world_movement::BedrockCollisionCell::new(
+                                    velors_world::world_movement::BedrockCollisionCell::new(
                                         [bx, by, bz], local);
                                 cell.moving_piston = matches!(
                                     short_block(&name),
@@ -5427,7 +5427,7 @@ impl Player {
                                 HVec3::new(bx as f64, by as f64,
                                            bz as f64)));
                             cells.push(
-                                horizon_world::world_movement::BedrockCollisionCell::new(
+                                velors_world::world_movement::BedrockCollisionCell::new(
                                     [bx, by, bz],
                                     vec![VoxelShape::block()]));
                         }
@@ -5436,8 +5436,8 @@ impl Player {
                 }
             }
         }
-        // Horizon `Player.maybeBackOffFromEdge` via horizon-world
-        // `edge_backoff` (verbatim Horizon copy): a sneaking
+        // Velors `Player.maybeBackOffFromEdge` via velors-world
+        // `edge_backoff` (verbatim Velors copy): a sneaking
         // (Bedrock shift-key) player backs off in 0.05 steps
         // instead of walking off an edge. Probes run against
         // the same collected collision shapes as the resolve
@@ -5447,7 +5447,7 @@ impl Player {
             sneaking: bool,
             on_ground: bool,
         }
-        impl horizon_world::edge_backoff::EdgeBackoffWorld
+        impl velors_world::edge_backoff::EdgeBackoffWorld
             for EdgeWorld<'_>
         {
             type Error = std::convert::Infallible;
@@ -5474,13 +5474,13 @@ impl Player {
                 }))
             }
         }
-        let movement = horizon_world::edge_backoff::back_off_from_edge(
+        let movement = velors_world::edge_backoff::back_off_from_edge(
             &mut EdgeWorld {
                 shapes: &shapes,
                 sneaking: input_live && self.state.sneaking,
                 on_ground: self.state.on_ground,
             },
-            horizon_world::edge_backoff::EdgeBackoffInput {
+            velors_world::edge_backoff::EdgeBackoffInput {
                 movement,
                 bounds: aabb,
                 flying,
@@ -5490,15 +5490,15 @@ impl Player {
             },
         )
         .unwrap_or(movement);
-        // Horizon move gate (arismoko/horizon#2414): this physical
+        // Velors move gate (arismoko/velors#2414): this physical
         // Entity.move is armed once and the collision resolve below
         // runs with the gate's decision, not the raw movement. The
         // Bedrock server has no mod listener, so the decision is the
-        // requested movement unchanged (Horizon's no-listener answer);
+        // requested movement unchanged (Velors's no-listener answer);
         // a future listener cancel/replacement lands here only.
-        let mut move_gate = horizon_world::move_gate::MoveGate::new();
+        let mut move_gate = velors_world::move_gate::MoveGate::new();
         move_gate.arm(
-            horizon_world::entity_move::MoverType::SelfMovement,
+            velors_world::entity_move::MoverType::SelfMovement,
             movement,
         );
         let movement = move_gate.delta();
@@ -5510,15 +5510,15 @@ impl Player {
         // probes and ground support. No entity/border shapes are
         // selected on this path yet, as before.
         let resolved =
-            horizon_world::world_movement::resolve_bedrock_movement(
+            velors_world::world_movement::resolve_bedrock_movement(
                 &cells,
                 &[],
                 None,
-                horizon_world::collision_context::CollisionContext::position(
+                velors_world::collision_context::CollisionContext::position(
                     pos.1 as f64)
                 .with_descending(input_live && self.state.sneaking)
                 .with_entity_kind(
-                    horizon_world::collision_context::EntityContextKind::Player),
+                    velors_world::collision_context::EntityContextKind::Player),
                 aabb,
                 movement,
                 crate::entities::STEP_HEIGHT as f32,
@@ -5563,9 +5563,9 @@ impl Player {
                     height,
                     self.collision_width(),
                     state_props));
-        // Horizon Entity.setOnGroundWithMovement
-        // (horizon_world::ground_support): GroundState is the
-        // ground record -- on_ground, horizontal collision,
+        // Velors Entity.setOnGroundWithMovement
+        // (velors_world::ground_support): GroundState is the
+        // ground record -- on_ground, velorstal collision,
         // onGroundNoBlocks retry at the pre-movement footprint
         // and the supporting block -- selected from the same
         // collected shapes the resolve used, foot-box filtered
@@ -5583,22 +5583,22 @@ impl Player {
         );
         let _ = self.ground.set_with_movement(
             grounded,
-            horizon_world::entity_move::horizontal_axis_blocked(
+            velors_world::entity_move::velorstal_axis_blocked(
                 movement.x, resolved.x)
-                || horizon_world::entity_move::horizontal_axis_blocked(
+                || velors_world::entity_move::velorstal_axis_blocked(
                     movement.z, resolved.z),
             new_aabb,
             Some(resolved),
             |foot| {
                 Ok::<_, std::convert::Infallible>(
-                    horizon_world::ground_support::select_supporting_block(
+                    velors_world::ground_support::select_supporting_block(
                         HVec3::new(new_pos.0 as f64, new_pos.1 as f64,
                                    new_pos.2 as f64),
                         shapes.iter()
                             .filter(|shape| shape.boxes().iter()
                                 .any(|b| b.intersects(foot)))
                             .filter_map(|shape| {
-                                horizon_world::ground_support::supporting_candidate(shape)
+                                velors_world::ground_support::supporting_candidate(shape)
                             }),
                     ))
             },
@@ -5608,9 +5608,9 @@ impl Player {
             vy = 0.0;
         }
         if !flying && (in_water || in_lava) {
-            // Horizon jumpOutOfFluid via living_fluid, gated by
-            // Horizon Entity.isFree via free_space: a swimmer
-            // blocked horizontally whose stepped-up probe box is
+            // Velors jumpOutOfFluid via living_fluid, gated by
+            // Velors Entity.isFree via free_space: a swimmer
+            // blocked velorstally whose stepped-up probe box is
             // free gets vy = 0.3 to climb onto the bank. Free is
             // vanilla's pair -- no collision AND no liquid in the
             // moved box; the old closure answered collision only,
@@ -5622,7 +5622,7 @@ impl Player {
                 state_props:
                     &'a dyn Fn(i32, i32, i32, i32) -> BlockStateProps,
             }
-            impl horizon_world::free_space::FreeSpaceWorld
+            impl velors_world::free_space::FreeSpaceWorld
                 for FreeWorld<'_>
             {
                 type Error = std::convert::Infallible;
@@ -5641,8 +5641,8 @@ impl Player {
                 fn contains_any_liquid(
                     &mut self, bounds: Aabb,
                 ) -> Result<bool, Self::Error> {
-                    // Horizon LevelReader.containsAnyLiquid, owned by
-                    // horizon-world fluid_occupancy (Bedrock cell
+                    // Velors LevelReader.containsAnyLiquid, owned by
+                    // velors-world fluid_occupancy (Bedrock cell
                     // entry): floored inclusive box, section order,
                     // getFluidState predicate incl. waterlogged /
                     // waterlogged_bit / kelp. Errors (nonfinite
@@ -5657,14 +5657,14 @@ impl Player {
                     let world = self.world;
                     let dimension = self.dimension;
                     let state_props = self.state_props;
-                    Ok(horizon_world::fluid_occupancy::bedrock_contains_any_liquid_cells(
+                    Ok(velors_world::fluid_occupancy::bedrock_contains_any_liquid_cells(
                         bounds,
                         4096,
                         minimum_y,
                         maximum_y,
                         |pos| {
                             Ok::<_, std::convert::Infallible>(
-                                horizon_world::chunk::BlockState {
+                                velors_world::chunk::BlockState {
                                     name: world
                                         .block_name(pos.x, pos.y, pos.z, dimension)
                                         .into_owned(),
@@ -5680,18 +5680,18 @@ impl Player {
                     .unwrap_or(true))
                 }
             }
-            let horizontal_collision =
-                horizon_world::entity_move::horizontal_axis_blocked(
+            let velorstal_collision =
+                velors_world::entity_move::velorstal_axis_blocked(
                     movement.x, resolved.x)
-                    || horizon_world::entity_move::horizontal_axis_blocked(
+                    || velors_world::entity_move::velorstal_axis_blocked(
                         movement.z, resolved.z);
-            let jumped = horizon_world::living_fluid::bedrock_jump_out_of_fluid(
-                horizon_core::geometry::Vec3::new(movement.x, vy, movement.z),
-                horizontal_collision,
+            let jumped = velors_world::living_fluid::bedrock_jump_out_of_fluid(
+                velors_core::geometry::Vec3::new(movement.x, vy, movement.z),
+                velorstal_collision,
                 new_pos.1 as f64,
                 pos.1 as f64,
                 |probe| {
-                    horizon_world::free_space::offset_is_free(
+                    velors_world::free_space::offset_is_free(
                         &mut FreeWorld {
                             world,
                             dimension: self.dimension,
@@ -5707,8 +5707,8 @@ impl Player {
         }
         self.observe_authoritative_position(world, new_pos, grounded);
         if !flying && !medium {
-            // Horizon `travel_in_air` gravity/drag slice via
-            // horizon-world `living_air` (Bedrock numbers:
+            // Velors `travel_in_air` gravity/drag slice via
+            // velors-world `living_air` (Bedrock numbers:
             // 0.98 drag retention, gravity before vertical
             // drag, terminal / slow-falling caps).
             // Post-move ground friction is the supporting
@@ -5719,7 +5719,7 @@ impl Player {
             // velocity on ice/slime like plain ground, fighting
             // the slippery acceleration above.
             let ground_friction = f64::from(
-                horizon_world::movement_properties::bedrock_coefficients(
+                velors_world::movement_properties::bedrock_coefficients(
                     short_block(&match self.ground.supporting_block {
                         Some(support) => world.block_name(
                             support.x,
@@ -5733,15 +5733,15 @@ impl Player {
                 .friction,
             );
             let decayed =
-                horizon_world::living_air::bedrock_post_move_velocity(
-                    horizon_core::geometry::Vec3::new(vx, vy, vz),
+                velors_world::living_air::bedrock_post_move_velocity(
+                    velors_core::geometry::Vec3::new(vx, vy, vz),
                     self.state.on_ground,
                     ground_friction,
-                    // Horizon effective gravity via `living_motion`:
+                    // Velors effective gravity via `living_motion`:
                     // attribute override or vanilla 0.08, capped
                     // at 0.01 while falling with Slow Falling
                     // (the -0.125 terminal cap below still applies).
-                    horizon_world::living_motion::bedrock_effective_gravity(
+                    velors_world::living_motion::bedrock_effective_gravity(
                         vy,
                         self.state
                             .attr_overrides
@@ -5753,7 +5753,7 @@ impl Player {
                         self.has_effect("slow_falling"),
                         false,
                     ),
-                    horizon_world::living_motion::bedrock_air_drag(false, 1.0),
+                    velors_world::living_motion::bedrock_air_drag(false, 1.0),
                     crate::entities::TERMINAL_VELOCITY,
                     self.has_effect("slow_falling"),
                 );
@@ -5828,7 +5828,7 @@ pub mod tier_b_unverified {
 ///
 /// What the oracle dump must contain, per probe in
 /// `REQUIRED_PROBES`: block runtime id + decoded props,
-/// the four horizontal neighbours (name + props) and the
+/// the four velorstal neighbours (name + props) and the
 /// block above, and the collision boxes in block-local
 /// `[min_x, min_y, min_z, max_x, max_y, max_z]` form --
 /// the exact shape `block_collision_boxes_with_props` /
@@ -6100,7 +6100,7 @@ fn pos_in_world(pos: Vec3) -> bool {
         && pos.2.abs() <= 30_000_000.0
 }
 
-/// Is Horizon's recorded supporting block close enough to
+/// Is Velors's recorded supporting block close enough to
 /// the feet cell to name the ground/landing surface? The
 /// support record is a public field, so a direct/restored
 /// write can carry an i32-extreme coordinate the bounded
@@ -6111,7 +6111,7 @@ fn pos_in_world(pos: Vec3) -> bool {
 /// opposite world edge named the landing block). Widen
 /// to i64 before subtracting, like the physics shape scan.
 fn support_near(
-    support: horizon_core::position::BlockPos,
+    support: velors_core::position::BlockPos,
     feet: (i32, i32, i32),
 ) -> bool {
     (i64::from(support.x) - i64::from(feet.0)).abs() <= 1
@@ -6157,7 +6157,7 @@ pub trait StateAwareBlockAccess: BlockAccess {
     }
 }
 
-/// Horizontal direction from a connecting block toward its
+/// Velorstal direction from a connecting block toward its
 /// neighbour, for the Tier-A connection predicates below.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConnDir {
@@ -6174,17 +6174,17 @@ fn conn_short(name: &str) -> &str {
     short_block(name)
 }
 
-/// Copper bars family (newer than the vendored Horizon
+/// Copper bars family (newer than the vendored Velors
 /// bars/pane table, which lists only `iron_bars` + panes):
 /// exact vanilla membership, bare or `minecraft:`-namespaced
-/// like Horizon's `bedrock_short`, so an invented
+/// like Velors's `bedrock_short`, so an invented
 /// `foo_copper_bars` / foreign-namespace look-alike is not
 /// claimed. Without this the whole family fell through the
 /// shape table to `None` and collided (and suffocated) as a
 /// full cube wherever the registry flags it solid, and a
 /// wall / pane / neighbouring bars cell grew no arm toward
 /// it. Same post/arm geometry as `iron_bars` (Tier-B numbers
-/// unchanged); the Horizon predicate catching up would make
+/// unchanged); the Velors predicate catching up would make
 /// this helper redundant, not wrong.
 fn is_copper_bars(name: &str) -> bool {
     let base = name.split('[').next().unwrap_or(name);
@@ -6205,11 +6205,11 @@ fn is_copper_bars(name: &str) -> bool {
 /// `is_exception_for_connection`): these never connect via the
 /// sturdy-face route, even when their face is sturdy.
 pub fn is_connection_exception(name: &str) -> bool {
-    horizon_world::level::bedrock_is_connection_exception(name)
+    velors_world::level::bedrock_is_connection_exception(name)
 }
 
-fn conn_direction(dir: ConnDir) -> horizon_core::geometry::Direction {
-    use horizon_core::geometry::Direction;
+fn conn_direction(dir: ConnDir) -> velors_core::geometry::Direction {
+    use velors_core::geometry::Direction;
     match dir {
         ConnDir::North => Direction::North,
         ConnDir::East => Direction::East,
@@ -6305,7 +6305,7 @@ pub fn fence_connects_to_with_props(
     neighbour_props: &BlockStateProps,
     dir: ConnDir, face_sturdy: bool,
 ) -> bool {
-    horizon_world::level::bedrock_fence_connects_to(
+    velors_world::level::bedrock_fence_connects_to(
         fence, neighbour, conn_direction(dir),
         fence_gate_facing_with_props(neighbour, neighbour_props)
             .map(conn_direction),
@@ -6328,11 +6328,11 @@ pub fn wall_connects_to_with_props(
     neighbour: &str, neighbour_props: &BlockStateProps,
     dir: ConnDir, face_sturdy: bool,
 ) -> bool {
-    // Copper bars are the bars class the Horizon table
+    // Copper bars are the bars class the Velors table
     // predates (see `is_copper_bars`): a wall connects to
     // them exactly as to `iron_bars`, sturdy face or not.
     is_copper_bars(neighbour)
-        || horizon_world::level::bedrock_wall_connects_to(
+        || velors_world::level::bedrock_wall_connects_to(
             neighbour, conn_direction(dir),
             fence_gate_facing_with_props(
                 neighbour, neighbour_props)
@@ -6350,25 +6350,25 @@ pub fn bars_pane_attaches_to(neighbour: &str,
     // Same-class copper bars attach like `iron_bars`
     // (see `is_copper_bars`).
     is_copper_bars(neighbour)
-        || horizon_world::level::bedrock_bars_attach_to(
+        || velors_world::level::bedrock_bars_attach_to(
             neighbour, face_sturdy)
 }
 
-/// One wall side's derived state: Horizon's `WallBlock` side, owned by
-/// `horizon_world::level::shapes` (Bedrock stored
+/// One wall side's derived state: Velors's `WallBlock` side, owned by
+/// `velors_world::level::shapes` (Bedrock stored
 /// `wall_connection_type_*` short ~= low).
-pub type WallConn = horizon_world::level::BedrockWallSide;
+pub type WallConn = velors_world::level::BedrockWallSide;
 
 /// Derived wall state: sides in north/east/south/west order plus whether
 /// the post is raised. Consumed by `connected_collision_boxes`.
-pub type WallShapeState = horizon_world::level::BedrockWallShape;
+pub type WallShapeState = velors_world::level::BedrockWallShape;
 
-/// Tier-A wall state derivation, delegated to the single Horizon owner.
+/// Tier-A wall state derivation, delegated to the single Velors owner.
 pub fn wall_shape_state(connected: [bool; 4], cover: [bool; 4],
                         top_is_wall_with_post: bool,
                         top_wall_post_override: bool,
                         cover_centre: bool) -> WallShapeState {
-    horizon_world::level::bedrock_wall_shape(
+    velors_world::level::bedrock_wall_shape(
         connected, cover, top_is_wall_with_post,
         top_wall_post_override, cover_centre)
 }
@@ -6401,8 +6401,8 @@ pub fn fence_gate_in_wall_with_props(
         // Panel spans Z: walls north/south (indices 0/2).
         ConnDir::East | ConnDir::West => (0, 2),
     };
-    horizon_world::level::bedrock_is_wall(neighbours[a])
-        || horizon_world::level::bedrock_is_wall(neighbours[b])
+    velors_world::level::bedrock_is_wall(neighbours[a])
+        || velors_world::level::bedrock_is_wall(neighbours[b])
 }
 
 /// Partial-block collision boxes in block-local
@@ -6653,7 +6653,7 @@ pub fn block_collision_boxes_with_props(
     // a foreign namespace still reaches the predicate and is
     // rejected there exactly as before.
     if s.ends_with("fence_gate")
-        && horizon_world::level::bedrock_is_fence_gate(name) {
+        && velors_world::level::bedrock_is_fence_gate(name) {
         // Closed panel across the facing axis (default
         // north/south gate spans X; east/west facing, text or
         // Bedrock direction=1|3, spans Z); open: no collision.
@@ -6673,9 +6673,9 @@ pub fn block_collision_boxes_with_props(
         });
     }
     if (s.ends_with("_fence")
-            && horizon_world::level::bedrock_is_fence(name))
+            && velors_world::level::bedrock_is_fence(name))
         || (s.ends_with("_wall")
-            && horizon_world::level::bedrock_is_wall(name)) {
+            && velors_world::level::bedrock_is_wall(name)) {
         // Post only in this neighbour-less API; arms +
         // narrowed fence post are in
         // `connected_collision_boxes` at Tier-B-unverified
@@ -6744,7 +6744,7 @@ pub fn block_collision_boxes_with_props(
         return Some(b(0.0, 0.0, 0.0, 1.0, 0.0625, 1.0));
     }
     if ((s.ends_with("_pane") || s == "iron_bars")
-            && horizon_world::level::bedrock_is_bars_pane(name))
+            && velors_world::level::bedrock_is_bars_pane(name))
         || is_copper_bars(name) {
         // Post only in this neighbour-less API; arms in
         // `connected_collision_boxes` (Tier-B, unverified).
@@ -6930,7 +6930,7 @@ pub fn block_collision_boxes_with_props(
 /// Neighbour-aware collision boxes: the real in-file caller
 /// for the Tier-A connection predicates + wall state.
 /// Fence / wall / pane / bars get post + one arm box per
-/// connected horizontal side (n/e/s/w), resolved from the
+/// connected velorstal side (n/e/s/w), resolved from the
 /// four neighbours' names + caller-carried props; every
 /// other family delegates to `block_collision_boxes_with_props`
 /// unchanged and pays no neighbour lookups.
@@ -6990,10 +6990,10 @@ fn connected_collision_boxes(
     {
         return block_collision_boxes_with_props(name, props);
     }
-    let is_fence = horizon_world::level::bedrock_is_fence(name)
-        && !horizon_world::level::bedrock_is_fence_gate(name);
-    let is_wall = horizon_world::level::bedrock_is_wall(name);
-    let is_pane_bars = horizon_world::level::bedrock_is_bars_pane(name)
+    let is_fence = velors_world::level::bedrock_is_fence(name)
+        && !velors_world::level::bedrock_is_fence_gate(name);
+    let is_wall = velors_world::level::bedrock_is_wall(name);
+    let is_pane_bars = velors_world::level::bedrock_is_bars_pane(name)
         || is_copper_bars(name);
     if !is_fence && !is_wall && !is_pane_bars {
         return block_collision_boxes_with_props(name, props);
@@ -7069,7 +7069,7 @@ fn connected_collision_boxes(
             Some((_, rest)) => rest.trim_end_matches(']'),
             None => "",
         };
-        let top_wall_with_post = horizon_world::level::bedrock_is_wall(&above)
+        let top_wall_with_post = velors_world::level::bedrock_is_wall(&above)
             && (prop_value_true(above_props.prop_or_embedded(
                     above_embedded, "wall_post_bit"))
                 || prop_value_true(above_props.prop_or_embedded(
@@ -7111,7 +7111,7 @@ fn connected_collision_boxes(
 }
 
 /// Python `_aabb_collides` (feet at x,y,z), resolved through
-/// Horizon's `geometry::Aabb::intersects` (horizon-core): the
+/// Velors's `geometry::Aabb::intersects` (velors-core): the
 /// player box is deflated by the same 0.001 epsilon the old
 /// open-coded comparisons used, so touching faces do not count
 /// as colliding. Partial shapes come from
@@ -7179,7 +7179,7 @@ fn aabb_collides_query(
     {
         return true;
     }
-    use horizon_core::geometry::{Aabb, Vec3 as HVec3};
+    use velors_core::geometry::{Aabb, Vec3 as HVec3};
     let half = width / 2.0;
     let player = Aabb::new(
         HVec3::new(x - half, y, z - half),
@@ -7221,7 +7221,7 @@ fn aabb_collides_query(
                         // and those must not pay the world
                         // `is_solid` query at all.
                         if player.intersects(Aabb::block(
-                                horizon_core::position::BlockPos::new(
+                                velors_core::position::BlockPos::new(
                                     bx, by, bz)))
                             && world.is_solid(bx, by, bz, dim)
                         {
@@ -7248,7 +7248,7 @@ fn aabb_collides_query(
                     // Same geometry-first order as the
                     // full-cube arm above.
                     None => player.intersects(Aabb::block(
-                            horizon_core::position::BlockPos::new(
+                            velors_core::position::BlockPos::new(
                                 bx, by, bz)))
                         && world.is_solid(bx, by, bz, dim),
                 };
@@ -7264,26 +7264,26 @@ fn aabb_collides_query(
 
 // ---------------------------------------------------------------------------
 // Lane J (2026-12-15) + BH lane10: player-side vehicle rider rules
-// + horizon-world direct helpers.
+// + velors-world direct helpers.
 //
 // BH lane10 added the no-adapter rider methods below
-// (`clamp_boat_rider_yaw_horizon` etc.), which route through
+// (`clamp_boat_rider_yaw_velors` etc.), which route through
 // `gameplay::{boat_rider_yaw_clamp,cart_seat,cart_push_from,
-// vehicle_hit_destroys,...}`: direct `horizon_gameplay::{boats,
+// vehicle_hit_destroys,...}`: direct `velors_gameplay::{boats,
 // minecarts}` calls (root deps present, incl. `can_ride_cart`
-// via `horizon_client_lib::mobs::Species` in gameplay).
+// via `velors_client_lib::mobs::Species` in gameplay).
 // The adapter-generic methods remain for the entities
 // boundary. Survival/food above (tick_survival hunger branch,
 // eat, exhaustion charges, sprint gate) runs gameplay's plans
 // (eat_plan / exhaustion_charge_plan / exhaustion_drain_plan /
 // vitals_timer_plan / can_sprint_plan) -- the direct
-// horizon-world food copies that lived in this file are deleted;
+// velors-world food copies that lived in this file are deleted;
 // fall_damage_amount / shield arc still call vendored
-// horizon-world directly, with Bedrock gates kept where Bedrock
+// velors-world directly, with Bedrock gates kept where Bedrock
 // and Java values differ (documented at each site).
 // ---------------------------------------------------------------------------
 
-use crate::entities::HorizonGameplayAdapter;
+use crate::entities::VelorsGameplayAdapter;
 
 /// Vehicle family a Bedrock entity short name belongs to, for the
 /// rider rules below. `None` = not a boat/minecart (mounts and
@@ -7296,7 +7296,7 @@ pub enum VehicleKind {
 
 /// Classify a vehicle entity short name (`boat`, `chest_boat`,
 /// `minecart`, `tnt_minecart`, ...). Wood/type detail stays with
-/// `HorizonGameplayAdapter::boat_wood`.
+/// `VelorsGameplayAdapter::boat_wood`.
 pub fn vehicle_kind(short: &str) -> Option<VehicleKind> {
     let name = short.strip_prefix("minecraft:").unwrap_or(short);
     match name {
@@ -7320,7 +7320,7 @@ impl Player {
     /// Survival audit (cont. 18): the vehicle rider/push
     /// surfaces were the remaining action cluster with no
     /// ineligible-state or corrupt-input gate. Boarding
-    /// (`can_ride_cart_horizon`, the live cart arm of
+    /// (`can_ride_cart_velors`, the live cart arm of
     /// server.rs `mount_vehicle`) refused unspawned / dead /
     /// spectator but passed a sleeper, so a direct
     /// `sleeping = true` write (or a bed beside a cart)
@@ -7371,10 +7371,10 @@ impl Player {
     }
 
     /// Clamp this rider's yaw to the boat's heading
-    /// (`horizon_gameplay::boats::clamp_rider_yaw` behind the
+    /// (`velors_gameplay::boats::clamp_rider_yaw` behind the
     /// adapter; Bedrock fallback today). No-op unless riding.
     /// Returns the yaw delta vanilla applies to the previous yaw.
-    pub fn clamp_boat_rider_yaw<A: HorizonGameplayAdapter>(
+    pub fn clamp_boat_rider_yaw<A: VelorsGameplayAdapter>(
         &mut self, adapter: &A, boat_yaw: f32) -> f32
     {
         if self.riding.is_none() || !self.vehicle_live()
@@ -7387,12 +7387,12 @@ impl Player {
     }
 
     /// Rider seat position on a minecart
-    /// (`horizon_gameplay::minecarts::cart_seat` behind the
+    /// (`velors_gameplay::minecarts::cart_seat` behind the
     /// adapter). `cart` is the cart feet position (Bedrock
     /// `DVec3`); `seat_offset` is the cart's passenger attachment
     /// height. Pure position math: packet/link sending stays in
     /// server.rs.
-    pub fn minecart_seat_position<A: HorizonGameplayAdapter>(
+    pub fn minecart_seat_position<A: VelorsGameplayAdapter>(
         &self, adapter: &A, cart: [f64; 3], seat_offset: f64)
         -> [f64; 3]
     {
@@ -7403,9 +7403,9 @@ impl Player {
     }
 
     /// Push this player exerts on / takes from a minecart at
-    /// `cart` (`horizon_gameplay::minecarts::cart_push_from`
+    /// `cart` (`velors_gameplay::minecarts::cart_push_from`
     /// behind the adapter; the player gets a quarter back).
-    pub fn minecart_push<A: HorizonGameplayAdapter>(
+    pub fn minecart_push<A: VelorsGameplayAdapter>(
         &self, adapter: &A, cart: [f64; 3]) -> Option<(f64, f64)>
     {
         let pos = self.state.position;
@@ -7419,10 +7419,10 @@ impl Player {
     }
 
     /// Would this player's hit destroy a vehicle
-    /// (`horizon_gameplay::minecarts::cart_is_destroyed` behind
+    /// (`velors_gameplay::minecarts::cart_is_destroyed` behind
     /// the adapter: creative, damage past 40, or igniting a TNT
     /// cart)? Spectators never attack (existing gamemode rule).
-    pub fn vehicle_hit_destroys<A: HorizonGameplayAdapter>(
+    pub fn vehicle_hit_destroys<A: VelorsGameplayAdapter>(
         &self, adapter: &A, damage: f32, ignites_tnt: bool) -> bool
     {
         // Non-finite damage is corrupt, not past-40: an inf
@@ -7437,41 +7437,41 @@ impl Player {
     }
 
     // --- BH lane10 no-adapter vehicle path (server call sites) ---
-    // Direct horizon_gameplay calls (no gameplay-helper hop); see
+    // Direct velors_gameplay calls (no gameplay-helper hop); see
     // section header. These are the methods server.rs vehicle
     // ticking should call.
 
     /// Clamp this rider's yaw to the boat's heading
     /// (`boats::clamp_rider_yaw`). No-op unless riding.
-    pub fn clamp_boat_rider_yaw_horizon(&mut self, boat_yaw: f32) -> f32 {
+    pub fn clamp_boat_rider_yaw_velors(&mut self, boat_yaw: f32) -> f32 {
         if self.riding.is_none() || !self.vehicle_live()
             || !boat_yaw.is_finite()
             || !self.state.yaw.is_finite()
         {
             return 0.0;
         }
-        // Direct `horizon_gameplay::boats::clamp_rider_yaw`.
-        horizon_gameplay::boats::clamp_rider_yaw(
+        // Direct `velors_gameplay::boats::clamp_rider_yaw`.
+        velors_gameplay::boats::clamp_rider_yaw(
             &mut self.state.yaw, boat_yaw)
     }
 
     /// Rider seat position on a minecart (`minecarts::cart_seat`).
-    pub fn minecart_seat_position_horizon(
+    pub fn minecart_seat_position_velors(
         &self, cart: [f64; 3], seat_offset: f64,
     ) -> [f64; 3] {
         if !self.vehicle_seat_ok(cart, seat_offset) {
             return self.vehicle_seat_fallback();
         }
-        // Direct `horizon_gameplay::minecarts::cart_seat`.
-        let seat = horizon_gameplay::minecarts::cart_seat(
-            horizon_core::geometry::Vec3::new(cart[0], cart[1], cart[2]),
+        // Direct `velors_gameplay::minecarts::cart_seat`.
+        let seat = velors_gameplay::minecarts::cart_seat(
+            velors_core::geometry::Vec3::new(cart[0], cart[1], cart[2]),
             seat_offset);
         [seat.x, seat.y, seat.z]
     }
 
     /// Push this player exerts on a minecart at `cart`
     /// (`minecarts::cart_push_from`; player gets a quarter back).
-    pub fn minecart_push_horizon(
+    pub fn minecart_push_velors(
         &self, cart: [f64; 3],
     ) -> Option<(f64, f64)> {
         let pos = self.state.position;
@@ -7480,24 +7480,24 @@ impl Player {
         {
             return None;
         }
-        // Direct `horizon_gameplay::minecarts::cart_push_from`.
-        horizon_gameplay::minecarts::cart_push_from(
-            horizon_core::geometry::Vec3::new(
+        // Direct `velors_gameplay::minecarts::cart_push_from`.
+        velors_gameplay::minecarts::cart_push_from(
+            velors_core::geometry::Vec3::new(
                 pos.0 as f64, pos.1 as f64, pos.2 as f64),
-            horizon_core::geometry::Vec3::new(cart[0], cart[1], cart[2]))
+            velors_core::geometry::Vec3::new(cart[0], cart[1], cart[2]))
     }
 
     /// Would this player's hit destroy a vehicle
     /// (`minecarts::cart_is_destroyed`)? Spectators never attack.
-    pub fn vehicle_hit_destroys_horizon(
+    pub fn vehicle_hit_destroys_velors(
         &self, damage: f32, ignites_tnt: bool,
     ) -> bool {
         // Corrupt non-finite damage sanitized like the
         // adapter arm above; creative/ignite still fire.
         let damage = if damage.is_finite() { damage } else { 0.0 };
         self.can_attack_mob()
-            // Direct `horizon_gameplay::minecarts::cart_is_destroyed`.
-            && horizon_gameplay::minecarts::cart_is_destroyed(
+            // Direct `velors_gameplay::minecarts::cart_is_destroyed`.
+            && velors_gameplay::minecarts::cart_is_destroyed(
                 self.is_creative(), damage, ignites_tnt)
     }
 
@@ -7505,40 +7505,40 @@ impl Player {
     /// can_ride_cart`)? Spectator/dead/unspawned/sleeping
     /// never board (cont. 18: the sleeper was the missing
     /// arm; a negative boarding cooldown is ready, as
-    /// Horizon's `<= 0` test already read it).
-    pub fn can_ride_cart_horizon(&self, boarding_cooldown: i32) -> bool {
+    /// Velors's `<= 0` test already read it).
+    pub fn can_ride_cart_velors(&self, boarding_cooldown: i32) -> bool {
         self.vehicle_live()
-            // Direct `horizon_gameplay::minecarts::can_ride_cart`;
+            // Direct `velors_gameplay::minecarts::can_ride_cart`;
             // a player is a generic rideable species (not the
             // warden/wither exclusions).
-            && horizon_gameplay::minecarts::can_ride_cart(
-                horizon_client_lib::mobs::Species::Zombie,
+            && velors_gameplay::minecarts::can_ride_cart(
+                velors_client_lib::mobs::Species::Zombie,
                 boarding_cooldown)
     }
 }
 
-// --- horizon-world / horizon-core direct calls (live today) ---
+// --- velors-world / velors-core direct calls (live today) ---
 
-/// Horizon game mode for this player's Bedrock gamemode id, direct
-/// `horizon_core::game_mode::GameMode::from_id` (via
-/// `Player::horizon_game_mode`). Strict: out-of-range ids are
+/// Velors game mode for this player's Bedrock gamemode id, direct
+/// `velors_core::game_mode::GameMode::from_id` (via
+/// `Player::velors_game_mode`). Strict: out-of-range ids are
 /// `None`, never clamped into a privileged mode.
-pub fn horizon_game_mode_of(player: &Player)
-    -> Option<horizon_core::game_mode::GameMode>
+pub fn velors_game_mode_of(player: &Player)
+    -> Option<velors_core::game_mode::GameMode>
 {
-    player.horizon_game_mode()
+    player.velors_game_mode()
 }
 
-/// Feed one movement step into a Horizon fall-distance tracker
-/// (direct `horizon_world::fall_damage::check_fall_damage` via
-/// `horizon_adapter::FallTracker`). Returns the accumulated fall
+/// Feed one movement step into a Velors fall-distance tracker
+/// (direct `velors_world::fall_damage::check_fall_damage` via
+/// `velors_adapter::FallTracker`). Returns the accumulated fall
 /// distance on the landing tick. Landing damage itself is
-/// [`fall_damage_amount`] (Horizon `calculate_fall_damage` with the
+/// [`fall_damage_amount`] (Velors `calculate_fall_damage` with the
 /// Bedrock ceil shift); this tracker only replaces distance
 /// bookkeeping when the coordinator wires it into the movement
 /// path — the existing peak-Y tracker in `Player` is untouched.
-pub fn horizon_fall_step(
-    tracker: &mut crate::horizon_adapter::FallTracker,
+pub fn velors_fall_step(
+    tracker: &mut crate::velors_adapter::FallTracker,
     dy: f64, on_ground: bool, in_water: bool) -> Option<f64>
 {
     tracker.in_water = in_water;
@@ -7546,13 +7546,13 @@ pub fn horizon_fall_step(
 }
 
 /// Damage a raised shield blocks for a hit at `angle_degrees` from
-/// facing, direct Horizon `BlockingRules` via `horizon_adapter`
+/// facing, direct Velors `BlockingRules` via `velors_adapter`
 /// (5-tick raise delay and piercing bypass stay caller checks,
 /// matching the existing shield state in `Player`).
-pub fn horizon_shield_blocked_damage(damage: f64,
+pub fn velors_shield_blocked_damage(damage: f64,
                                      angle_degrees: f64) -> f64
 {
-    crate::horizon_adapter::shield_blocked_damage(
+    crate::velors_adapter::shield_blocked_damage(
         damage, angle_degrees)
 }
 
@@ -7578,29 +7578,29 @@ mod lane_j_player_tests {
     }
 
     #[test]
-    fn lane_j_horizon_world_direct_helpers() {
+    fn lane_j_velors_world_direct_helpers() {
         // Shield: head-on blocks (nearly) all, from behind none.
-        assert!(horizon_shield_blocked_damage(10.0, 0.0) > 9.0);
-        assert_eq!(horizon_shield_blocked_damage(10.0, 180.0), 0.0);
+        assert!(velors_shield_blocked_damage(10.0, 0.0) > 9.0);
+        assert_eq!(velors_shield_blocked_damage(10.0, 180.0), 0.0);
         // Fall tracker: accumulate while falling, report on land.
         let mut tracker =
-            crate::horizon_adapter::FallTracker::default();
-        assert_eq!(horizon_fall_step(&mut tracker, -1.0, false,
+            crate::velors_adapter::FallTracker::default();
+        assert_eq!(velors_fall_step(&mut tracker, -1.0, false,
                                      false), None);
-        assert_eq!(horizon_fall_step(&mut tracker, -2.0, false,
+        assert_eq!(velors_fall_step(&mut tracker, -2.0, false,
                                      false), None);
-        let landed = horizon_fall_step(&mut tracker, -0.5, true,
+        let landed = velors_fall_step(&mut tracker, -0.5, true,
                                        false);
         assert!(landed.is_some_and(|d| d >= 3.0),
                 "landed {landed:?}");
         // Adapter boundary is reachable from player code with the
-        // Bedrock fallback (direct Horizon is cfg-gated off).
+        // Bedrock fallback (direct Velors is cfg-gated off).
         let adapter = BedrockGameplayAdapter;
-        assert!(!adapter.is_direct_horizon());
+        assert!(!adapter.is_direct_velors());
     }
 
     #[test]
-    fn bh10_eat_plan_and_vehicle_horizon_path() {
+    fn bh10_eat_plan_and_vehicle_velors_path() {
         let (tx, _rx) = flume::bounded(4);
         let mut p = Player::new(
             "127.0.0.1:19132".parse().unwrap(), 1,
@@ -7637,16 +7637,16 @@ mod lane_j_player_tests {
         // Vehicle no-adapter path.
         p.riding = Some(7);
         p.state.yaw = 120.0;
-        assert_eq!(p.clamp_boat_rider_yaw_horizon(0.0), -15.0);
+        assert_eq!(p.clamp_boat_rider_yaw_velors(0.0), -15.0);
         assert_eq!(p.state.yaw, 105.0);
         assert_eq!(
-            p.minecart_seat_position_horizon([1.0, 64.0, 2.0], 0.5),
+            p.minecart_seat_position_velors([1.0, 64.0, 2.0], 0.5),
             [1.0, 64.5, 2.0]);
-        assert!(p.vehicle_hit_destroys_horizon(41.0, false));
-        assert!(!p.vehicle_hit_destroys_horizon(40.0, false));
-        assert!(p.can_ride_cart_horizon(0));
-        assert!(!p.can_ride_cart_horizon(5));
-        // Fall: Bedrock ceil kept through Horizon calculate.
+        assert!(p.vehicle_hit_destroys_velors(41.0, false));
+        assert!(!p.vehicle_hit_destroys_velors(40.0, false));
+        assert!(p.can_ride_cart_velors(0));
+        assert!(!p.can_ride_cart_velors(5));
+        // Fall: Bedrock ceil kept through Velors calculate.
         assert_eq!(
             fall_damage_amount(4.5, Some("minecraft:stone"), 0, false, false),
             2);
@@ -7909,7 +7909,7 @@ mod survival_tests {
                 "{state} must not steer: {pos:?}");
             assert_eq!(
                 (p.state.velocity.0, p.state.velocity.2),
-                (0.0, 0.0), "{state} horizontal velocity");
+                (0.0, 0.0), "{state} velorstal velocity");
         }
     }
 
@@ -8086,7 +8086,7 @@ mod survival_tests {
         p.state.sprinting = true;
         assert!(!p.can_sprint() && !p.effective_sprinting());
         p.state.sprinting = false;
-        assert!(!p.can_ride_cart_horizon(0));
+        assert!(!p.can_ride_cart_velors(0));
         p.state.exhaustion = 0.0;
         p.add_exhaustion(1.0);
         assert_eq!(p.state.exhaustion, 0.0);
@@ -8125,7 +8125,7 @@ mod survival_tests {
         assert!(p.can_critical_hit(false));
         p.state.sprinting = true;
         assert!(p.can_sprint() && p.effective_sprinting());
-        assert!(p.can_ride_cart_horizon(0));
+        assert!(p.can_ride_cart_velors(0));
         p.add_exhaustion(1.0);
         assert!(p.state.exhaustion > 0.0);
         assert!(p.start_eating("minecraft:bread", 999).is_some());
@@ -8215,19 +8215,19 @@ mod survival_tests {
                 "unspawned" => p.spawned = false,
                 _ => p.state.gamemode = 3,
             }
-            assert!(!p.can_ride_cart_horizon(0),
+            assert!(!p.can_ride_cart_velors(0),
                 "{state} board");
             assert_eq!(
-                p.minecart_push_horizon([0.0, 64.0, 0.5]),
+                p.minecart_push_velors([0.0, 64.0, 0.5]),
                 None, "{state} push");
             assert_eq!(
-                p.minecart_seat_position_horizon(
+                p.minecart_seat_position_velors(
                     [1.0, 64.0, 2.0], 0.5),
                 [0.5, 64.0, 0.5], "{state} seat fallback");
-            assert_eq!(p.clamp_boat_rider_yaw_horizon(0.0),
+            assert_eq!(p.clamp_boat_rider_yaw_velors(0.0),
                 0.0, "{state} yaw clamp");
             assert_eq!(p.state.yaw, 120.0, "{state} yaw kept");
-            assert!(!p.vehicle_hit_destroys_horizon(41.0, false),
+            assert!(!p.vehicle_hit_destroys_velors(41.0, false),
                 "{state} hit");
         }
         // Spawned living control: every arm passes again,
@@ -8236,24 +8236,24 @@ mod survival_tests {
         let mut p = player();
         p.riding = Some(7);
         p.state.yaw = 120.0;
-        assert!(p.can_ride_cart_horizon(0));
-        assert!(p.can_ride_cart_horizon(-5));
-        assert!(!p.can_ride_cart_horizon(5));
-        let push = p.minecart_push_horizon([0.0, 64.0, 0.5])
+        assert!(p.can_ride_cart_velors(0));
+        assert!(p.can_ride_cart_velors(-5));
+        assert!(!p.can_ride_cart_velors(5));
+        let push = p.minecart_push_velors([0.0, 64.0, 0.5])
             .expect("living push");
         assert!((push.0 - 0.05).abs() < 1e-9 && push.1 == 0.0,
             "push {push:?}");
         assert_eq!(
-            p.minecart_seat_position_horizon([1.0, 64.0, 2.0], 0.5),
+            p.minecart_seat_position_velors([1.0, 64.0, 2.0], 0.5),
             [1.0, 64.5, 2.0]);
-        assert_eq!(p.clamp_boat_rider_yaw_horizon(0.0), -15.0);
+        assert_eq!(p.clamp_boat_rider_yaw_velors(0.0), -15.0);
         assert_eq!(p.state.yaw, 105.0);
-        assert!(p.vehicle_hit_destroys_horizon(41.0, false));
-        assert!(!p.vehicle_hit_destroys_horizon(40.0, false));
+        assert!(p.vehicle_hit_destroys_velors(41.0, false));
+        assert!(!p.vehicle_hit_destroys_velors(40.0, false));
         for mode in [1, 2] {
             p.state.gamemode = mode;
-            assert!(p.can_ride_cart_horizon(0), "mode {mode} board");
-            assert!(p.minecart_push_horizon([0.0, 64.0, 0.5])
+            assert!(p.can_ride_cart_velors(0), "mode {mode} board");
+            assert!(p.minecart_push_velors([0.0, 64.0, 0.5])
                 .is_some(), "mode {mode} push");
         }
         // Corrupt inputs fail closed, never NaN out: push
@@ -8270,44 +8270,44 @@ mod survival_tests {
         for cart in [[f64::NAN, 64.0, 0.5],
                      [0.0, f64::INFINITY, 0.5],
                      [31_000_000.0, 64.0, 0.5]] {
-            assert_eq!(p.minecart_push_horizon(cart), None,
+            assert_eq!(p.minecart_push_velors(cart), None,
                 "corrupt cart push {cart:?}");
             assert_eq!(
-                p.minecart_seat_position_horizon(cart, 0.5),
+                p.minecart_seat_position_velors(cart, 0.5),
                 [0.5, 64.0, 0.5], "corrupt cart seat {cart:?}");
         }
         for offset in [f64::NAN, f64::INFINITY, -f64::INFINITY] {
             assert_eq!(
-                p.minecart_seat_position_horizon(
+                p.minecart_seat_position_velors(
                     [1.0, 64.0, 2.0], offset),
                 [0.5, 64.0, 0.5], "corrupt offset {offset}");
         }
         assert_eq!(
-            p.minecart_seat_position_horizon(
+            p.minecart_seat_position_velors(
                 [1.0, 30_000_000.0, 2.0], 1.0),
             [0.5, 64.0, 0.5], "seat past world bound");
         p.state.position = (f32::NAN, 64.0, 0.5);
-        assert_eq!(p.minecart_push_horizon([0.0, 64.0, 0.5]),
+        assert_eq!(p.minecart_push_velors([0.0, 64.0, 0.5]),
             None, "corrupt player pos push");
         p.state.position = (0.5, 64.0, 0.5);
         for boat_yaw in [f32::NAN, f32::INFINITY] {
-            assert_eq!(p.clamp_boat_rider_yaw_horizon(boat_yaw),
+            assert_eq!(p.clamp_boat_rider_yaw_velors(boat_yaw),
                 0.0, "corrupt boat yaw {boat_yaw}");
             assert_eq!(p.state.yaw, 120.0);
         }
         p.state.yaw = f32::NAN;
-        assert_eq!(p.clamp_boat_rider_yaw_horizon(0.0), 0.0);
+        assert_eq!(p.clamp_boat_rider_yaw_velors(0.0), 0.0);
         assert!(p.state.yaw.is_nan(),
             "corrupt rider yaw left, not spread");
         p.state.yaw = 120.0;
         for damage in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
-            assert!(!p.vehicle_hit_destroys_horizon(damage, false),
+            assert!(!p.vehicle_hit_destroys_velors(damage, false),
                 "corrupt damage {damage}");
         }
-        assert!(p.vehicle_hit_destroys_horizon(f32::INFINITY, true),
+        assert!(p.vehicle_hit_destroys_velors(f32::INFINITY, true),
             "TNT ignite arm is damage-independent");
         p.state.gamemode = 1;
-        assert!(p.vehicle_hit_destroys_horizon(f32::NAN, false),
+        assert!(p.vehicle_hit_destroys_velors(f32::NAN, false),
             "creative arm is damage-independent");
         p.state.gamemode = 0;
         // Adapter arms share the same gates (no ungated
@@ -8600,7 +8600,7 @@ mod survival_tests {
     #[test]
     fn survival_audit_cont21_water_carrier_plants() {
         // Kelp / seagrass family carry source water
-        // (vendored Horizon fluid table): immersion,
+        // (vendored Velors fluid table): immersion,
         // fall-reset and the landing amount all read
         // them as water, embedded state included.
         for name in [
@@ -8784,7 +8784,7 @@ mod survival_tests {
         // NOT RUN by this lane (no cargo); supervisor
         // build + EXBY phone test owed.
         // One climbable set, both spellings: Bedrock
-        // berry cave vines and Java/Horizon *_plant
+        // berry cave vines and Java/Velors *_plant
         // vines climb, reset falls, pass through and
         // never suffocate -- the three hand copies each
         // knew only one spelling family.
@@ -8991,7 +8991,7 @@ mod survival_tests {
         // (panic in debug; in release the wrap made abs()
         // negative and the far-edge hay block named the
         // landing surface, cutting a stone landing's damage).
-        use horizon_core::position::BlockPos as HBlockPos;
+        use velors_core::position::BlockPos as HBlockPos;
         assert!(!support_near(
             HBlockPos::new(i32::MAX, 63, 0), (-1, 64, 0)));
         assert!(!support_near(
@@ -9847,7 +9847,7 @@ mod survival_tests {
     }
 
     #[test]
-    fn horizon_stats_tick_death_jump_and_mined_are_live() {
+    fn velors_stats_tick_death_jump_and_mined_are_live() {
         let mut p = player();
         p.state.sneaking = true;
         p.tick_survival(
@@ -10100,7 +10100,7 @@ mod survival_tests {
         p.tick_survival(&world, 2, SurvivalRules::default());
         assert_eq!(p.air_ticks, MAX_AIR_TICKS);
         assert_eq!(p.env_cooldowns["lava"], 0);
-        // Horizon i32 counter saturates instead of wrapping.
+        // Velors i32 counter saturates instead of wrapping.
         assert_eq!(
             p.stats.get("custom", "minecraft:time_since_rest"),
             i32::MAX);
@@ -10279,7 +10279,7 @@ mod survival_tests {
         assert_eq!(p.state.bed_position, Some((0, 64, 0)));
         assert!(!p.state.swimming && !p.state.gliding);
         assert!(!p.state.crawling && !p.state.riding);
-        assert!(!horizon_world::living_use_flags::bedrock_using_item(p.state.use_flags) && !p.state.blocking);
+        assert!(!velors_world::living_use_flags::bedrock_using_item(p.state.use_flags) && !p.state.blocking);
 
         // The sleeping tick clears the underlying state, so
         // the eat cannot complete under the covers and no
@@ -10962,7 +10962,7 @@ mod tests_072_gamemode {
         p.swimming = true;
         p.state.sprinting = true;
         p.sync_state();
-        assert!(horizon_world::living_use_flags::bedrock_using_item(p.state.use_flags) && p.state.swimming);
+        assert!(velors_world::living_use_flags::bedrock_using_item(p.state.use_flags) && p.state.swimming);
         assert!(p.state.sprinting);
         // Dead (auth flags re-set after on_death): no action
         // pose, sprint or sneak reaches the metadata state.
@@ -10976,7 +10976,7 @@ mod tests_072_gamemode {
         p.fire_ticks = 100;
         p.state.sneaking = true;
         p.sync_state();
-        assert!(!horizon_world::living_use_flags::bedrock_using_item(p.state.use_flags) && !p.state.blocking);
+        assert!(!velors_world::living_use_flags::bedrock_using_item(p.state.use_flags) && !p.state.blocking);
         assert!(!p.state.sleeping && p.state.bed_position.is_none());
         assert!(!p.state.gliding && !p.state.swimming);
         assert!(!p.state.crawling && !p.state.riding);
@@ -10989,7 +10989,7 @@ mod tests_072_gamemode {
         s.state.sprinting = true;
         s.state.sneaking = true;
         s.sync_state();
-        assert!(!s.state.swimming && !horizon_world::living_use_flags::bedrock_using_item(s.state.use_flags));
+        assert!(!s.state.swimming && !velors_world::living_use_flags::bedrock_using_item(s.state.use_flags));
         assert!(s.state.sprinting && s.state.sneaking);
     }
 
@@ -11401,7 +11401,7 @@ mod tests_bh_lane17 {
         assert_eq!(p.portal_ticks, 0);
         assert_eq!(p.peaceful_timer, 0);
         assert!(!p.state.sprinting && !p.dead);
-        assert!(!p.state.swimming && !horizon_world::living_use_flags::bedrock_using_item(p.state.use_flags));
+        assert!(!p.state.swimming && !velors_world::living_use_flags::bedrock_using_item(p.state.use_flags));
         assert_eq!(p.state.health, p.max_health());
         assert_eq!(p.state.hunger, 20.0);
     }
@@ -11869,7 +11869,7 @@ mod tests_bh_soul_durability {
         assert_eq!(adv(&mut t, 0.6, 0.0, "soul_soil", 3, true), 0);
         assert_eq!(adv(&mut t, 1.2, 0.0, "soul_sand", 3, true), 1);
         assert!((t.carry_blocks() - 0.2).abs() < 1e-9);
-        // Diagonal counts horizontal distance: 0.2 + sqrt(0.8^2
+        // Diagonal counts velorstal distance: 0.2 + sqrt(0.8^2
         // + 0.6^2) = 1.2 -> one more block, carry 0.2 again.
         assert_eq!(adv(&mut t, 2.0, 0.6, "soul_soil", 1, true), 1);
         assert!((t.carry_blocks() - 0.2).abs() < 1e-9);
@@ -11979,8 +11979,8 @@ mod tests_bh_abilities_physics {
     }
 
     #[test]
-    fn bh_abilities_matrix_from_horizon_game_mode() {
-        use horizon_core::game_mode::GameMode;
+    fn bh_abilities_matrix_from_velors_game_mode() {
+        use velors_core::game_mode::GameMode;
         // Survival: build/mine/interact, no flight/invuln/noclip.
         let a = player(0).abilities();
         assert_eq!(a.mode, GameMode::Survival);
@@ -12013,14 +12013,14 @@ mod tests_bh_abilities_physics {
                    GameMode::Spectator);
         assert_eq!(player(-1).normalized_game_mode(),
                    GameMode::Survival);
-        assert_eq!(player(99).horizon_game_mode(), None);
-        assert_eq!(horizon_game_mode_of(&player(1)),
+        assert_eq!(player(99).velors_game_mode(), None);
+        assert_eq!(velors_game_mode_of(&player(1)),
                    Some(GameMode::Creative));
         assert!(player(99).is_spectator() && player(1).is_creative());
     }
 
     #[test]
-    fn bh_look_vector_horizon_direction() {
+    fn bh_look_vector_velors_direction() {
         let mut p = player(0);
         p.state.yaw = 0.0;
         p.state.pitch = 0.0;
@@ -12037,7 +12037,7 @@ mod tests_bh_abilities_physics {
     }
 
     #[test]
-    fn bh_physics_horizon_collision_wall_and_ceiling() {
+    fn bh_physics_velors_collision_wall_and_ceiling() {
         // Wall at x=1: idle step with +x velocity stops at the
         // face (feet x <= 1 - half width) and zeroes vx.
         let mut w = W::default();
@@ -12439,7 +12439,7 @@ mod tests_bh_abilities_physics {
 
     #[test]
     fn bh_collision_wall_state_and_gate_in_wall() {
-        use horizon_world::level::BedrockWallSide::*;
+        use velors_world::level::BedrockWallSide::*;
         // Isolated wall: post raised, no sides.
         let s = wall_shape_state([false; 4], [false; 4],
             false, false, false);
@@ -13145,7 +13145,7 @@ mod tests_bh_abilities_physics {
     #[test]
     fn copper_bars_collide_as_bars_not_full_cube() {
         // Regression: the copper bars family is newer than
-        // the vendored Horizon bars/pane table (iron_bars +
+        // the vendored Velors bars/pane table (iron_bars +
         // panes only), so every variant fell through the
         // shape table to `None` -- a full cube wherever the
         // registry flags it solid, suffocating like stone,

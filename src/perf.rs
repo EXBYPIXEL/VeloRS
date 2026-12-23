@@ -1,4 +1,4 @@
-//! Bedrock Horizon performance helpers (origin: velors 072-perf).
+//! velors performance helpers (origin: velors 072-perf).
 //!
 //! Std-only, no `crate::` imports, so this file unit-tests alone
 //! (`rustc --edition 2021 --test src/perf.rs`, no cargo
