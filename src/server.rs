@@ -37,7 +37,7 @@ use crate::inventory::{self, SlotRef, TransactionOutcome};
 use crate::multiprotocol::{self, JoinKind, SessionAdapter};
 use crate::packets::*;
 use crate::player::{
-    BlockStateProps, Outbound, Player, PlayerStateKind,
+    BlockStateProps, Outbound, Player, PlayerStateKind, SharedPacket,
     StateAwareBlockAccess, MAX_MOVE_PER_PACKET,
 };
 use crate::plugins::{player_json_full, HostCallbacks, PluginManager};
@@ -704,7 +704,7 @@ pub struct World {
     /// (dim, cx, cz) -> generated chunk (edits applied at generation).
     chunks: DashMap<(i32, i32, i32), Arc<ChunkData>>,
     /// (dim, cx, cz) -> encoded LevelChunk packet.
-    chunk_packets: DashMap<(i32, i32, i32), Arc<Vec<u8>>>,
+    chunk_packets: DashMap<(i32, i32, i32), SharedPacket>,
     /// Edited blocks per dimension: pos -> (runtime id, block name).
     edits: [DashMap<(i32, i32, i32), (i32, String)>; 3],
     /// (dim, cx, cz) -> edited positions in that chunk (index).
@@ -1821,7 +1821,7 @@ impl World {
     }
 
     /// Encoded LevelChunk packet for a chunk (cached).
-    pub fn chunk_packet(&self, dim: i32, cx: i32, cz: i32) -> Arc<Vec<u8>> {
+    pub fn chunk_packet(&self, dim: i32, cx: i32, cz: i32) -> SharedPacket {
         if let Some(p) = self.chunk_packets.get(&(dim, cx, cz)) {
             return p.clone();
         }
@@ -1842,7 +1842,7 @@ impl World {
             let overrides = self.chunk_biome_overrides(dim, sx, sz);
             let packet = self.encode_chunk_packet(
                 dim, cx, cz, &chunk, &overrides);
-            let packet = Arc::new(packet);
+            let packet: SharedPacket = Arc::from(packet);
             self.chunk_packets
                 .insert((dim, cx, cz), packet.clone());
             if self.chunk_version(dim, sx, sz) == version {
@@ -1856,7 +1856,7 @@ impl World {
         // uncached rather than caching a possibly stale packet.
         let chunk = self.chunk(dim, cx, cz);
         let overrides = self.chunk_biome_overrides(dim, sx, sz);
-        Arc::new(self.encode_chunk_packet(
+        Arc::from(self.encode_chunk_packet(
             dim, cx, cz, &chunk, &overrides))
     }
 
@@ -1949,7 +1949,7 @@ impl World {
     /// this and never waits for generation; misses prefetch.
     pub fn chunk_packet_cached(
         &self, dim: i32, cx: i32, cz: i32,
-    ) -> Option<Arc<Vec<u8>>> {
+    ) -> Option<SharedPacket> {
         self.chunk_packets.get(&(dim, cx, cz))
             .map(|p| p.clone())
     }
@@ -1967,7 +1967,7 @@ impl World {
     pub fn chunk_packets_parallel(
         &self,
         coords: &[(i32, i32, i32)],
-    ) -> Vec<Arc<Vec<u8>>> {
+    ) -> Vec<SharedPacket> {
         let _ = registry();
         let work = || {
             coords
@@ -5220,7 +5220,7 @@ fn packet_id_len(packet: &[u8]) -> Option<usize> {
 /// no local mirror struct — gate and packet layer cannot
 /// drift. Gate logic (spacing, exemptions, FIFO) stays here.
 fn batch_has_heavy_kind(
-    packets: &[Vec<u8>],
+    packets: &[SharedPacket],
     kind: HeavyPacket,
 ) -> bool {
     packets
@@ -5228,7 +5228,7 @@ fn batch_has_heavy_kind(
         .any(|pkt| heavy_packet_kind(pkt) == Some(kind))
 }
 
-fn is_heavy_join_batch(packets: &[Vec<u8>]) -> bool {
+fn is_heavy_join_batch(packets: &[SharedPacket]) -> bool {
     packets.iter().any(|pkt| is_heavy_packet(pkt))
 }
 
@@ -5239,7 +5239,7 @@ fn is_heavy_join_batch(packets: &[Vec<u8>]) -> bool {
 /// / Disconnect batches still sitting in a >4s backlog —
 /// the heavy then reached the phone before spawn, exactly
 /// the black-screen shape the stagger exists to prevent).
-fn is_chunk_stream_batch(packets: &[Vec<u8>]) -> bool {
+fn is_chunk_stream_batch(packets: &[SharedPacket]) -> bool {
     !packets.is_empty()
         && packets.iter().all(|pkt| {
             matches!(
@@ -5265,11 +5265,11 @@ fn is_player_spawn_packet(packet: &[u8]) -> bool {
 }
 
 /// Does this batch carry PlayStatus PLAYER_SPAWN?
-fn batch_has_player_spawn(packets: &[Vec<u8>]) -> bool {
+fn batch_has_player_spawn(packets: &[SharedPacket]) -> bool {
     packets.iter().any(|pkt| is_player_spawn_packet(pkt))
 }
 
-fn batch_has_packet_id(packets: &[Vec<u8>], id: u64) -> bool {
+fn batch_has_packet_id(packets: &[SharedPacket], id: u64) -> bool {
     packets.iter().any(|pkt| packet_id_of(pkt) == Some(id))
 }
 
@@ -5293,8 +5293,8 @@ fn batch_has_packet_id(packets: &[Vec<u8>], id: u64) -> bool {
 /// is never exempt (post-spawn refresh only). No heavy
 /// is ever exempt from StartGame/Disconnect.
 fn batch_blocks_heavy(
-    packets: &[Vec<u8>],
-    heavy_packets: &[Vec<u8>],
+    packets: &[SharedPacket],
+    heavy_packets: &[SharedPacket],
     spawn_sent_at: Option<Instant>,
 ) -> bool {
     if batch_has_packet_id(packets, PK_DISCONNECT)
@@ -5323,9 +5323,9 @@ fn batch_blocks_heavy(
 /// attached to the piece they were produced with, so
 /// [PlayerList, AddPlayer] is delayed as one unit and the
 /// actor never arrives before its list entry.
-fn split_heavy_batch(packets: Vec<Vec<u8>>) -> Vec<Vec<Vec<u8>>> {
-    let mut pieces: Vec<Vec<Vec<u8>>> = Vec::new();
-    let mut current: Vec<Vec<u8>> = Vec::new();
+fn split_heavy_batch(packets: Vec<SharedPacket>) -> Vec<Vec<SharedPacket>> {
+    let mut pieces: Vec<Vec<SharedPacket>> = Vec::new();
+    let mut current: Vec<SharedPacket> = Vec::new();
     let mut current_heavy = false;
     let mut current_spawn = false;
     for pkt in packets {
@@ -5443,7 +5443,7 @@ impl HeavyGate {
     /// once that batch has flowed past it).
     fn ready_at_for(
         &self,
-        packets: &[Vec<u8>],
+        packets: &[SharedPacket],
         now: Instant,
     ) -> Option<Instant> {
         if self.awaiting_spawn {
@@ -5487,7 +5487,7 @@ impl HeavyGate {
         Some(ready.unwrap_or(now))
     }
 
-    fn is_ready_for(&self, packets: &[Vec<u8>], now: Instant) -> bool {
+    fn is_ready_for(&self, packets: &[SharedPacket], now: Instant) -> bool {
         self.ready_at_for(packets, now)
             .map(|t| t <= now)
             .unwrap_or(false)
@@ -5594,7 +5594,7 @@ impl HeavyGate {
     /// includes trailing non-heavies and every split part.
     fn record_sent(
         &mut self,
-        packets: &[Vec<u8>],
+        packets: &[SharedPacket],
         sent_at: Instant,
         ord_before: u64,
         ord_after: u64,
@@ -5636,7 +5636,7 @@ impl HeavyGate {
 /// [AvailableCommands, UpdateBlock] whole also dropped the
 /// UpdateBlock — and [AvailableCommands, Disconnect]
 /// would lose the disconnect packet itself.
-fn strip_heavy_packets(packets: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
+fn strip_heavy_packets(packets: Vec<SharedPacket>) -> Vec<SharedPacket> {
     packets
         .into_iter()
         .filter(|pkt| !is_heavy_packet(pkt))
@@ -5723,7 +5723,7 @@ fn level_chunk_key(packet: &[u8]) -> Option<(u64, u64)> {
 /// state, so overtaking LevelChunks cannot resurrect
 /// stale terrain -- it only stops them queueing behind
 /// megabytes of chunks (chat RTT grew to 57s that way).
-fn is_latency_batch(packets: &[Vec<u8>]) -> bool {
+fn is_latency_batch(packets: &[SharedPacket]) -> bool {
     !packets.is_empty()
         && packets.iter().all(|pkt| {
             matches!(
@@ -5758,18 +5758,31 @@ fn queue_outbound(
             // same chunk (resend while the first copy never
             // left). Only the stale copy is dropped; the
             // fresh one always queues, so no hole is made.
-            let block_keys: Vec<(u64, u64, u64)> = packets
+            let block_keys: HashSet<(u64, u64, u64)> = packets
                 .iter()
                 .filter_map(|p| update_block_key(p))
                 .collect();
-            let chunk_keys: Vec<(u64, u64)> = packets
+            let chunk_keys: HashSet<(u64, u64)> = packets
                 .iter()
                 .filter_map(|p| level_chunk_key(p))
                 .collect();
             if !block_keys.is_empty() || !chunk_keys.is_empty() {
+                // Only the tail can hold a still-relevant
+                // duplicate: a stale copy deeper than the
+                // last COALESCE_TAIL entries is already
+                // effectively on its way, and keeping it is
+                // harmless (it precedes the fresh copy, so
+                // the final state is still the fresh one).
+                // Scanning/rebuilding the whole queue here
+                // made every enqueue O(queue depth) exactly
+                // when the queue was deepest.
+                const COALESCE_TAIL: usize = 256;
+                let tail_at = pending.len()
+                    .saturating_sub(COALESCE_TAIL);
+                let mut tail = pending.split_off(tail_at);
                 let mut kept: VecDeque<Outbound> =
-                    VecDeque::with_capacity(pending.len());
-                for entry in pending.drain(..) {
+                    VecDeque::with_capacity(tail.len());
+                for entry in tail.drain(..) {
                     match entry {
                         Outbound::Batch(mut ps) => {
                             ps.retain(|pkt| {
@@ -5793,7 +5806,7 @@ fn queue_outbound(
                         other => kept.push_back(other),
                     }
                 }
-                *pending = kept;
+                pending.append(&mut kept);
             }
             for piece in split_heavy_batch(packets) {
                 let piece = if drop_heavies {
@@ -5901,7 +5914,7 @@ fn take_next_outbound_windowed(
     }
     let control_queued = pending.iter().any(|o| matches!(
         o, Outbound::Close | Outbound::SetCompression(_)));
-    let chunk_blocked = |packets: &[Vec<u8>]| -> bool {
+    let chunk_blocked = |packets: &[SharedPacket]| -> bool {
         if control_queued || !is_chunk_stream_batch(packets) {
             return false;
         }
@@ -6383,7 +6396,7 @@ async fn session_task(
                 // the 0..cutoff check correctly includes).
                 let ord_before = conn.next_send_ordinal();
                 let datagrams =
-                    conn.encapsulate_batch_at(&packets, now);
+                    conn.encapsulate_shared_batch_at(&packets, now);
                 let ord_after = conn.next_send_ordinal();
                 send_paced!(datagrams);
                 // Encapsulation can signal unacked overflow
@@ -7067,6 +7080,14 @@ struct Game {
     /// Dedicated entity-tick pool (entity-threads).
     entity_pool: Option<Arc<rayon::ThreadPool>>,
     last_autosave: Instant,
+    /// In-flight autosave snapshot writer thread. The
+    /// tick thread serializes the snapshot bytes; the
+    /// file writes + fsyncs run here so an autosave does
+    /// not stall a tick. At most one at a time; a
+    /// synchronous save (shutdown/save-all/plugin) joins
+    /// it before writing its own set, so two generations
+    /// never interleave on disk.
+    snapshot_writer: Option<std::thread::JoinHandle<()>>,
     last_weather_change: u64,
     /// Plugin API runtime (Phase B); tick-thread owned.
     plugins: PluginManager,
@@ -8918,6 +8939,7 @@ impl Game {
             last_mob_move: HashMap::new(),
             entity_pool,
             last_autosave: Instant::now(),
+            snapshot_writer: None,
             last_weather_change: 0,
             plugins,
             plugins_any: false,
@@ -13068,6 +13090,58 @@ impl Game {
         for (name, bytes) in &nbt_files {
             files.push((name, bytes));
         }
+        // Reap a finished writer; join a running one only
+        // for synchronous saves (below).
+        if self.snapshot_writer.as_ref()
+            .is_some_and(|h| h.is_finished())
+        {
+            if let Some(h) = self.snapshot_writer.take() {
+                let _ = h.join();
+            }
+        }
+        if reason == "autosave" {
+            if self.snapshot_writer.is_some() {
+                log_line(
+                    "[save] autosave skipped: previous                      snapshot still writing".to_string());
+                return;
+            }
+            let owned: Vec<(String, Vec<u8>)> = files.iter()
+                .map(|(name, bytes)| {
+                    (name.to_string(), bytes.to_vec())
+                }).collect();
+            let level_name = cfg.level_name.clone();
+            let seed = cfg.world_seed;
+            let options = cfg.atomic_options();
+            let spawned = std::thread::Builder::new()
+                .name("velors-snapshot-writer".into())
+                .spawn(move || {
+                    let refs: Vec<(&str, &[u8])> = owned.iter()
+                        .map(|(name, bytes)| {
+                            (name.as_str(), bytes.as_slice())
+                        }).collect();
+                    match persistence::write_snapshot_set_bytes(
+                        &dir, "autosave", &level_name, seed,
+                        &refs, options)
+                    {
+                        Ok(manifest) => log_line(format!(
+                            "[save] snapshot generation {}                              (autosave) written to {}",
+                            manifest.generation, dir.display())),
+                        Err(e) => log_line(format!(
+                            "[!] snapshot failed: {}", e)),
+                    }
+                });
+            match spawned {
+                Ok(handle) => self.snapshot_writer = Some(handle),
+                Err(e) => log_line(format!(
+                    "[!] snapshot writer spawn failed: {}", e)),
+            }
+            return;
+        }
+        // Synchronous save: never interleave generations
+        // with an in-flight autosave write.
+        if let Some(h) = self.snapshot_writer.take() {
+            let _ = h.join();
+        }
         match persistence::write_snapshot_set_bytes(
             &dir, reason, &cfg.level_name, cfg.world_seed,
             &files, cfg.atomic_options())
@@ -13171,7 +13245,17 @@ impl Game {
                 Duration::from_secs_f64(0.05 * 20.0 / self.tick_rate.max(1.0))
             };
             if now >= next_tick {
-                next_tick = now + interval;
+                // Accumulating deadline: an overshoot (long
+                // tick, scheduler delay) shortens the next
+                // sleep instead of shifting the whole
+                // cadence, so TPS holds at the configured
+                // rate. Lag beyond a second (suspend, sprint
+                // ending, debugger) resets the deadline
+                // instead of bursting catch-up ticks.
+                next_tick += interval;
+                if next_tick + Duration::from_secs(1) < now {
+                    next_tick = now + interval;
+                }
                 if self.tick_frozen
                     && self.tick_step_remaining <= 0
                     && self.tick_sprint_remaining <= 0
@@ -13188,8 +13272,14 @@ impl Game {
                 }
                 self.tick_sessions();
             } else {
-                // Sleep until the next tick or the next message.
-                let wait = (next_tick - now).min(Duration::from_millis(5));
+                // Sleep until the next tick or the next
+                // message (recv_timeout wakes on a message,
+                // so chat latency is unchanged); the 50ms
+                // cap only bounds stopping-flag latency.
+                // The old 5ms cap woke this thread ~200x/s
+                // while idle.
+                let wait = (next_tick - now)
+                    .min(Duration::from_millis(50));
                 match game_rx.recv_timeout(wait) {
                     Ok(msg) => {
                         self.handle_msg(msg);
@@ -13433,6 +13523,7 @@ impl Game {
     /// Send to spawned sessions; `dimension` restricts to that
     /// dimension (chat/global pass None). Python `broadcast`.
     fn broadcast(&self, packet: Vec<u8>, exclude: Option<SocketAddr>, dimension: Option<i32>) {
+        let packet: SharedPacket = Arc::from(packet);
         for player in self.players.values() {
             if Some(player.addr) == exclude || !player.spawned {
                 continue;
@@ -13442,7 +13533,7 @@ impl Game {
                     continue;
                 }
             }
-            player.send_packet(packet.clone());
+            player.send_packet_shared(packet.clone());
         }
     }
 
@@ -13470,6 +13561,8 @@ impl Game {
     }
 
     fn broadcast_batch(&self, packets: Vec<Vec<u8>>, exclude: Option<SocketAddr>, dimension: Option<i32>) {
+        let packets: Vec<SharedPacket> =
+            packets.into_iter().map(Arc::from).collect();
         for player in self.players.values() {
             if Some(player.addr) == exclude || !player.spawned {
                 continue;
@@ -13479,7 +13572,7 @@ impl Game {
                     continue;
                 }
             }
-            player.send_batch(packets.clone());
+            player.send_batch_shared(packets.clone());
         }
     }
 
@@ -14506,15 +14599,16 @@ impl Game {
         // it reassembles, and the session layer can slot a
         // gate-ready heavy packet between chunk batches
         // instead of waiting for a 9-128 chunk payload.
-        let mut batches: Vec<Vec<Vec<u8>>> = Vec::new();
+        let mut batches: Vec<Vec<SharedPacket>> = Vec::new();
         for (i, &(d, cx, cz)) in keys.iter().enumerate() {
-            let mut batch = vec![(*packets[i]).clone()];
-            batch.extend(self.materialise_chunk(d, cx, cz));
+            let mut batch = vec![packets[i].clone()];
+            batch.extend(self.materialise_chunk(d, cx, cz)
+                .into_iter().map(Arc::from));
             batches.push(batch);
         }
         if let Some(player) = self.players.get(&addr) {
             for batch in batches {
-                player.send_batch(batch);
+                player.send_batch_shared(batch);
             }
         }
         sent
@@ -14737,17 +14831,17 @@ impl Game {
                     plan.send.iter().copied().collect();
                 // BH-laneH: per-chunk batches (see
                 // flush_chunk_queue).
-                let mut batches: Vec<Vec<Vec<u8>>> = Vec::new();
+                let mut batches: Vec<Vec<SharedPacket>> = Vec::new();
                 let mut deferred: Vec<(i32, i32, i32)> = Vec::new();
                 for (i, &(d, cx, cz)) in keys.iter().enumerate() {
                     if send_set.contains(&i) {
                         if let Some(packet) = self.world
                             .chunk_packet_cached(d, cx, cz)
                         {
-                            let mut batch =
-                                vec![(*packet).clone()];
+                            let mut batch = vec![packet];
                             batch.extend(
-                                self.materialise_chunk(d, cx, cz));
+                                self.materialise_chunk(d, cx, cz)
+                                    .into_iter().map(Arc::from));
                             batches.push(batch);
                         } else {
                             deferred.push((d, cx, cz));
@@ -14765,7 +14859,7 @@ impl Game {
                 keys.clear();
                 if let Some(player) = self.players.get(addr) {
                     for batch in batches {
-                        player.send_batch(batch);
+                        player.send_batch_shared(batch);
                     }
                 }
             }
@@ -14799,11 +14893,11 @@ mod chunk_stream_tests {
         PK_TEXT, PK_SET_TIME,
     };
     use std::time::{Duration, Instant};
-    use crate::player::{Outbound, PlayerStateKind};
+    use crate::player::{Outbound, PlayerStateKind, SharedPacket};
     use std::collections::{HashSet, VecDeque};
     use std::sync::Arc;
 
-    fn pkt(id: u64) -> Vec<u8> {
+    fn pkt(id: u64) -> SharedPacket {
         // LEB128 varuint id + one payload byte (0: for
         // PlayerList that is the TYPE_ADD action byte).
         let mut out = Vec::new();
@@ -14818,14 +14912,13 @@ mod chunk_stream_tests {
             out.push(b | 0x80);
         }
         out.push(0);
-        out
+        Arc::from(out)
     }
 
-    fn spawn_pkt() -> Vec<u8> {
-        let mut spawn = pkt(PK_PLAY_STATUS);
-        spawn.truncate(1);
+    fn spawn_pkt() -> SharedPacket {
+        let mut spawn = vec![pkt(PK_PLAY_STATUS)[0]];
         spawn.extend_from_slice(&3i32.to_be_bytes());
-        spawn
+        Arc::from(spawn)
     }
 
     /// Gate whose spawn was sent long enough ago that a
@@ -15081,7 +15174,7 @@ mod chunk_stream_tests {
             sub.push(b | 0x80);
         }
         sub.extend_from_slice(&3i32.to_be_bytes());
-        assert!(batch_has_player_spawn(&[sub]));
+        assert!(batch_has_player_spawn(&[Arc::from(sub)]));
     }
 
     #[test]
@@ -15119,9 +15212,9 @@ mod chunk_stream_tests {
             pkt(PK_UPDATE_BLOCK),
         ]));
         // PlayerList TYPE_REMOVE (action 1) is tiny: not heavy.
-        let mut remove = pkt(PK_PLAYER_LIST);
+        let mut remove = pkt(PK_PLAYER_LIST).to_vec();
         remove[1] = 1;
-        assert!(!is_heavy_join_batch(&[remove]));
+        assert!(!is_heavy_join_batch(&[Arc::from(remove)]));
         assert!(!is_heavy_join_batch(&[]));
     }
 
@@ -15285,10 +15378,10 @@ mod chunk_stream_tests {
             pkt(PK_LEVEL_CHUNK), pkt(PK_UPDATE_BLOCK)]));
         // PLAYER_SPAWN detection (PlayStatus BE i32 = 3).
         assert!(batch_has_player_spawn(&[spawn_pkt()]));
-        let mut login = pkt(PK_PLAY_STATUS);
+        let mut login = pkt(PK_PLAY_STATUS).to_vec();
         login.truncate(1);
         login.extend_from_slice(&0i32.to_be_bytes());
-        assert!(!batch_has_player_spawn(&[login]));
+        assert!(!batch_has_player_spawn(&[Arc::from(login)]));
     }
 
     #[test]
@@ -15487,7 +15580,8 @@ mod chunk_stream_tests {
         // Coalesce: a fresh UpdateBlock for a cell drops
         // the still-queued older update for that cell.
         // [id, x=1, y=64, z=-2, runtime, flags, layer]
-        let ub = vec![0x15u8, 2, 64, 3, 100, 3, 0];
+        let ub: SharedPacket =
+            Arc::from(vec![0x15u8, 2, 64, 3, 100, 3, 0]);
         let mut pending: VecDeque<Outbound> = VecDeque::new();
         queue_outbound(
             &mut pending,
@@ -15710,7 +15804,7 @@ mod chunk_stream_tests {
             pending: &mut VecDeque<Outbound>,
             gate: &HeavyGate,
             now: Instant,
-        ) -> Option<Vec<Vec<u8>>> {
+        ) -> Option<Vec<SharedPacket>> {
             match take_next_outbound(pending, gate, now) {
                 Some(Outbound::Batch(p)) => Some(p),
                 Some(_) => panic!("unexpected control entry"),
@@ -42298,16 +42392,32 @@ impl Game {
                             .filter(|v| v.dimension == dim_idx_ as i32)
                             .collect();
                         if !dim_views.is_empty() {
+                            // Partition only when some mob is
+                            // actually far: the common all-near
+                            // case used to move every Mob into
+                            // a fresh Vec and back each tick.
+                            let any_far = dim.mobs.iter().any(|m| {
+                                !dim_views.iter().any(|v| {
+                                    entities::dist(
+                                        m.position, v.position)
+                                        <= sim_blocks
+                                })
+                            });
                             let (mut near, far): (Vec<Mob>, Vec<Mob>) =
-                                std::mem::take(&mut dim.mobs)
-                                    .into_iter()
-                                    .partition(|m| {
-                                        dim_views.iter().any(|v| {
-                                            entities::dist(
-                                                m.position, v.position)
-                                                <= sim_blocks
+                                if any_far {
+                                    std::mem::take(&mut dim.mobs)
+                                        .into_iter()
+                                        .partition(|m| {
+                                            dim_views.iter().any(|v| {
+                                                entities::dist(
+                                                    m.position, v.position)
+                                                    <= sim_blocks
+                                            })
                                         })
-                                    });
+                                } else {
+                                    (std::mem::take(&mut dim.mobs),
+                                     Vec::new())
+                                };
                             // Parallel mob AI (rayon par_iter over
                             // mobs, snapshot+grid model) once the
                             // population justifies it; small groups
@@ -42341,10 +42451,12 @@ impl Game {
                             despawn_ticks));
                     }
                     if entities_on && !dim.projectiles.is_empty() {
-                        let mobs_snapshot: Vec<Mob> = dim.mobs.clone();
+                        // Disjoint field borrows: no full
+                        // clone of every Mob for projectile
+                        // hit tests.
                         events.extend(entities::tick_projectiles(
                             &mut dim.projectiles, &*world, &views,
-                            &mobs_snapshot, &ctx));
+                            &dim.mobs, &ctx));
                     }
                     if entities_on && !dim.xp_orbs.is_empty() {
                         events.extend(entities::tick_xp_orbs(
@@ -42535,7 +42647,7 @@ impl Game {
             }
         }
         for dim in 0..3 {
-            self.sync_mob_visibility(dim);
+            self.sync_mob_visibility_staggered(dim);
         }
     }
 
@@ -44214,10 +44326,55 @@ impl Game {
 
     /// AddActor at <=96 blocks, RemoveActor at >112 (hysteresis).
     fn sync_mob_visibility(&mut self, dim: i32) {
+        self.sync_mob_visibility_inner(dim, false);
+    }
+
+    /// Per-tick form: each player syncs every 4th tick
+    /// (offset by runtime id), immediately when they have
+    /// moved far since the last sync or have never synced.
+    /// AddActor/RemoveActor transitions land at most 3
+    /// ticks (150ms) later; movement/metadata for already
+    /// seen mobs is unaffected. Event-driven callers
+    /// (spawn, dimension change) use the unstaggered form.
+    fn sync_mob_visibility_staggered(&mut self, dim: i32) {
+        self.sync_mob_visibility_inner(dim, true);
+    }
+
+    fn sync_mob_visibility_inner(
+        &mut self, dim: i32, staggered: bool,
+    ) {
         // 072-perf: transitions only via perf::visibility_diff;
         // AddActor/equipment packets encoded lazily for mobs
         // becoming visible, not for every mob every call.
         let vis_distance = self.config().entity_visibility_distance;
+        let addrs: Vec<SocketAddr> = self.players.values()
+            .filter(|p| p.spawned && p.dimension == dim)
+            .filter(|p| {
+                if !staggered {
+                    return true;
+                }
+                let pos = [
+                    p.state.position.0 as f64,
+                    p.state.position.1 as f64,
+                    p.state.position.2 as f64];
+                let moved_far = match p.last_vis_pos {
+                    None => true,
+                    Some(last) => {
+                        let dx = pos[0] - last[0];
+                        let dy = pos[1] - last[1];
+                        let dz = pos[2] - last[2];
+                        dx * dx + dy * dy + dz * dz > 256.0
+                    }
+                };
+                moved_far
+                    || (self.total_ticks
+                        .wrapping_add(p.state.runtime_id as u64))
+                        % 4 == 0
+            })
+            .map(|p| p.addr).collect();
+        if addrs.is_empty() {
+            return;
+        }
         let vis_mobs: Vec<crate::perf::VisMob> =
             self.dims[dim_idx(dim)].mobs.iter()
             .filter(|m| !m.dead || m.is_corpse())
@@ -44228,23 +44385,20 @@ impl Game {
                 always: m.short == "ender_dragon"
                     || m.short == "ender_crystal",
             }).collect();
-        let addrs: Vec<SocketAddr> = self.players.values()
-            .filter(|p| p.spawned && p.dimension == dim)
-            .map(|p| p.addr).collect();
         for addr in addrs {
-            let (seen, ppos) = match self.players.get(&addr) {
-                Some(player) => (
-                    player.seen_mobs.clone(),
-                    [player.state.position.0 as f64,
-                     player.state.position.1 as f64,
-                     player.state.position.2 as f64]),
-                None => continue,
+            // Diff against the live seen set (no clone):
+            // dims and players are disjoint fields.
+            let (diff, ppos) = {
+                let Some(player) = self.players.get(&addr)
+                else { continue };
+                let ppos = [
+                    player.state.position.0 as f64,
+                    player.state.position.1 as f64,
+                    player.state.position.2 as f64];
+                (crate::perf::visibility_diff(
+                    &vis_mobs, &player.seen_mobs, ppos,
+                    vis_distance), ppos)
             };
-            let diff = crate::perf::visibility_diff(
-                &vis_mobs, &seen, ppos, vis_distance);
-            if diff.show.is_empty() && diff.hide.is_empty() {
-                continue;
-            }
             // Encode only show transitions.
             let mut show_packets: Vec<Vec<u8>> = Vec::new();
             for id in &diff.show {
@@ -44260,6 +44414,7 @@ impl Game {
                 }
             }
             if let Some(player) = self.players.get_mut(&addr) {
+                player.last_vis_pos = Some(ppos);
                 for id in &diff.show {
                     player.seen_mobs.insert(*id);
                 }
@@ -46364,7 +46519,7 @@ impl Game {
                     continue;
                 }
                 if player.bulk_enqueue_allowed() {
-                    player.send_batch(vec![(*packets[i]).clone()]);
+                    player.send_packet_shared(packets[i].clone());
                 } else {
                     player.sent_chunks.remove(&(cx, cz));
                     if !player.chunk_queue.contains(&(cx, cz)) {

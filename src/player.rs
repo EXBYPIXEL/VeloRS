@@ -352,6 +352,7 @@ use crate::inventory::{damage_profile, equip_slot, Inventory, SlotRef};
 use crate::packets::*;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::net::SocketAddr;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// Per-session outbound queue byte cap for *bulk* traffic
@@ -370,11 +371,16 @@ pub const OUTBOUND_BULK_CAP_BYTES: usize =
         2 * 1024 * 1024
     };
 
+/// One encoded game packet, shared by reference: a
+/// broadcast or a cached LevelChunk handed to N players
+/// is one allocation, cloned by refcount only.
+pub type SharedPacket = Arc<[u8]>;
+
 /// Messages from the tick thread to a session task.
 #[derive(Debug)]
 pub enum Outbound {
     /// One Bedrock batch (list of game packets, ids included).
-    Batch(Vec<Vec<u8>>),
+    Batch(Vec<SharedPacket>),
     /// Turn batch compression on/off (after NetworkSettings is sent).
     SetCompression(bool),
     /// Flush everything queued before this, then close the session.
@@ -601,6 +607,10 @@ pub struct Player {
     pub last_broadcast_rot: Option<(f32, f32)>,
     /// Mob runtime ids this client currently sees (AddActor sent).
     pub seen_mobs: HashSet<i64>,
+    /// Position at the last mob-visibility sync; the
+    /// per-tick sync is staggered, but a player who moved
+    /// far since then syncs immediately.
+    pub last_vis_pos: Option<[f64; 3]>,
     /// Absorption hearts pool (golden apple / totem / effect);
     /// damage eats this before health (velors_world::living_damage).
     pub absorption: f64,
@@ -893,6 +903,7 @@ impl Player {
             last_broadcast_pos: None,
             last_broadcast_rot: None,
             seen_mobs: HashSet::new(),
+            last_vis_pos: None,
             absorption: 0.0,
             dimensions: (0.6, 1.8),
             waypoint_tracked: false,
@@ -1313,6 +1324,13 @@ impl Player {
     /// client is not draining (stalled), the batch is dropped rather
     /// than blocking the tick thread (Python blocked on the socket).
     pub fn send_batch(&self, packets: Vec<Vec<u8>>) {
+        self.send_batch_shared(
+            packets.into_iter().map(Arc::from).collect());
+    }
+
+    /// `send_batch` for already-shared packets (broadcasts,
+    /// cached chunk packets): no per-player byte copy.
+    pub fn send_batch_shared(&self, packets: Vec<SharedPacket>) {
         if packets.is_empty() {
             return;
         }
@@ -1358,6 +1376,10 @@ impl Player {
     }
     pub fn send_packet(&self, packet: Vec<u8>) {
         self.send_batch(vec![packet]);
+    }
+
+    pub fn send_packet_shared(&self, packet: SharedPacket) {
+        self.send_batch_shared(vec![packet]);
     }
 
     pub fn held_name(&self) -> Option<String> {

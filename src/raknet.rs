@@ -35,7 +35,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::Read;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV6};
-use std::sync::OnceLock;
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Instant;
 
 use flate2::read::DeflateDecoder;
@@ -220,6 +220,53 @@ fn deflate_smaller(body: &[u8]) -> Option<Vec<u8>> {
     enc.write_all(body).ok()?;
     let comp = enc.finish().ok()?;
     (comp.len() < body.len()).then_some(comp)
+}
+
+/// Compressed single-packet batch payloads, keyed by the
+/// shared packet's allocation. A cached LevelChunk sent to
+/// N players (or resent) deflates once, not N times; the
+/// `Weak` validates the key so a recycled address can
+/// never serve another packet's payload. Bounded: the map
+/// clears wholesale at the cap (entries are re-derivable).
+fn compressed_batch_cache(
+) -> &'static Mutex<HashMap<usize, (Weak<[u8]>, Arc<[u8]>)>> {
+    static CACHE: OnceLock<
+        Mutex<HashMap<usize, (Weak<[u8]>, Arc<[u8]>)>>,
+    > = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn compressed_single_payload(
+    packet: &Arc<[u8]>,
+) -> Option<Arc<[u8]>> {
+    let key = Arc::as_ptr(packet) as *const u8 as usize;
+    {
+        let cache = compressed_batch_cache().lock().unwrap();
+        if let Some((weak, payload)) = cache.get(&key) {
+            if weak.upgrade().is_some_and(|live| {
+                Arc::ptr_eq(&live, packet)
+            }) {
+                return Some(payload.clone());
+            }
+        }
+    }
+    // Frame exactly as encapsulate_batch_group does for a
+    // one-packet group, then deflate the framed body.
+    let mut w = Writer::with_capacity(packet.len() + 8);
+    w.framed(packet);
+    let body = w.finish();
+    let comp = deflate_smaller(&body)?;
+    let mut payload = Vec::with_capacity(comp.len() + 2);
+    payload.push(ID_BATCH);
+    payload.push(0); // zlib/deflate
+    payload.extend_from_slice(&comp);
+    let payload: Arc<[u8]> = Arc::from(payload);
+    let mut cache = compressed_batch_cache().lock().unwrap();
+    if cache.len() >= 1024 {
+        cache.clear();
+    }
+    cache.insert(key, (Arc::downgrade(packet), payload.clone()));
+    Some(payload)
 }
 
 fn now_ms(now: f64) -> i64 {
@@ -2294,6 +2341,35 @@ impl Connection {
             );
         }
         self.deliver(datagrams)
+    }
+
+    /// [`Self::encapsulate_batch_at`] for shared packets:
+    /// a one-packet batch at/over the compression
+    /// threshold (the cached-LevelChunk shape) reuses the
+    /// process-wide compressed payload for that packet
+    /// allocation instead of deflating again per player.
+    /// Wire bytes are identical to the uncached path.
+    pub fn encapsulate_shared_batch_at(
+        &mut self,
+        packets: &[Arc<[u8]>],
+        now: f64,
+    ) -> Vec<Vec<u8>> {
+        if self.compression
+            && packets.len() == 1
+            && packets[0].len() >= COMPRESSION_THRESHOLD
+            && !self.is_terminal()
+        {
+            if let Some(payload) =
+                compressed_single_payload(&packets[0])
+            {
+                let now = self.sane_now(now);
+                self.last_now = now;
+                let datagrams = self.encapsulate_inner(
+                    &payload, RELIABLE_ORDERED, now);
+                return self.deliver(datagrams);
+            }
+        }
+        self.encapsulate_batch_at(packets, now)
     }
 
     /// BH-raknet: [`Self::encapsulate_batch_at`] plus the
