@@ -45,34 +45,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "72b3254f16251a8381aa12e40e3c4d2f0199f8c6508fbecb9d91f575e0fbb8c6"
 
 [[package]]
-name = "velors"
-version = "0.8.1"
-dependencies = [
- "dashmap",
- "flate2",
- "flume",
- "velors-client-lib",
- "velors-command",
- "velors-core",
- "velors-gameplay",
- "velors-items",
- "velors-mod-vocab",
- "velors-world",
- "libloading",
- "parking_lot",
- "rayon",
- "rustyline",
- "serde_json",
- "sha1",
- "sha2",
- "socket2",
- "tokio",
- "toml",
- "ureq",
- "zip 2.6.1",
-]
-
-[[package]]
 name = "bitflags"
 version = "2.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -502,218 +474,6 @@ name = "hashbrown"
 version = "0.17.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
-
-[[package]]
-name = "velors-assets"
-version = "0.1.0"
-dependencies = [
- "flate2",
- "velors-core",
- "log",
- "miniz_oxide 0.8.9",
- "png",
- "serde",
- "serde_json",
- "zip 9.9.0",
-]
-
-[[package]]
-name = "velors-client-core"
-version = "0.1.0"
-dependencies = [
- "velors-assets",
- "velors-core",
- "velors-world",
- "serde_json",
-]
-
-[[package]]
-name = "velors-client-lib"
-version = "0.1.0"
-dependencies = [
- "flate2",
- "velors-assets",
- "velors-client-core",
- "velors-command",
- "velors-core",
- "velors-engine-slots",
- "velors-items",
- "velors-mod-package",
- "velors-mod-runtime",
- "velors-mod-vocab",
- "velors-protocol",
- "velors-threads",
- "velors-world",
- "log",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "velors-command"
-version = "0.1.0"
-dependencies = [
- "velors-client-core",
- "velors-core",
- "velors-items",
- "velors-protocol",
- "velors-world",
-]
-
-[[package]]
-name = "velors-core"
-version = "0.1.0"
-dependencies = [
- "velors-core",
- "velors-simd",
- "libm",
- "rustix",
- "serde",
- "serde_json",
- "unicode_names2",
-]
-
-[[package]]
-name = "velors-engine-slots"
-version = "0.1.0"
-dependencies = [
- "velors-mod-vocab",
-]
-
-[[package]]
-name = "velors-gameplay"
-version = "0.1.0"
-dependencies = [
- "velors-assets",
- "velors-client-core",
- "velors-client-lib",
- "velors-command",
- "velors-core",
- "velors-engine-slots",
- "velors-items",
- "velors-mod-package",
- "velors-mod-runtime",
- "velors-mod-vocab",
- "velors-protocol",
- "velors-threads",
- "velors-world",
- "log",
- "serde_json",
-]
-
-[[package]]
-name = "velors-guest-stack"
-version = "0.1.0"
-dependencies = [
- "libc",
-]
-
-[[package]]
-name = "velors-items"
-version = "0.1.0"
-dependencies = [
- "velors-client-core",
- "velors-core",
- "velors-mod-package",
- "velors-mod-vocab",
- "velors-world",
- "log",
- "postcard",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "velors-mod-api-macros"
-version = "0.1.0"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.119",
-]
-
-[[package]]
-name = "velors-mod-package"
-version = "0.1.0"
-dependencies = [
- "velors-core",
- "velors-mod-vocab",
- "log",
- "semver",
- "serde",
- "serde_json",
- "toml",
-]
-
-[[package]]
-name = "velors-mod-runtime"
-version = "0.1.0"
-dependencies = [
- "velors-core",
-]
-
-[[package]]
-name = "velors-mod-vocab"
-version = "0.1.0"
-dependencies = [
- "velors-core",
- "velors-mod-runtime",
- "velors-world",
- "log",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "velors-protocol"
-version = "0.1.0"
-dependencies = [
- "velors-core",
-]
-
-[[package]]
-name = "velors-simd"
-version = "0.1.0"
-
-[[package]]
-name = "velors-threads"
-version = "0.1.0"
-dependencies = [
- "addr2line",
- "framehop",
- "velors-guest-stack",
- "libc",
- "libmimalloc-sys",
- "memmap2",
- "mimalloc",
- "object",
- "rustc-demangle",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "velors-world"
-version = "0.1.0"
-dependencies = [
- "cap-fs-ext",
- "cap-std",
- "flate2",
- "velors-assets",
- "velors-core",
- "velors-mod-api-macros",
- "velors-threads",
- "indexmap",
- "libm",
- "log",
- "lz4_flex",
- "nix 0.31.4",
- "postcard",
- "rustix",
- "serde",
- "serde_json",
- "sha2",
- "xxhash-rust",
-]
 
 [[package]]
 name = "icu_collections"
@@ -1738,6 +1498,246 @@ name = "utf_types"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6"
+
+[[package]]
+name = "velors"
+version = "0.8.2"
+dependencies = [
+ "dashmap",
+ "flate2",
+ "flume",
+ "libloading",
+ "parking_lot",
+ "rayon",
+ "rustyline",
+ "serde_json",
+ "sha1",
+ "sha2",
+ "socket2",
+ "tokio",
+ "toml",
+ "ureq",
+ "velors-client-lib",
+ "velors-command",
+ "velors-core",
+ "velors-gameplay",
+ "velors-items",
+ "velors-mod-vocab",
+ "velors-world",
+ "zip 2.6.1",
+]
+
+[[package]]
+name = "velors-assets"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "log",
+ "miniz_oxide 0.8.9",
+ "png",
+ "serde",
+ "serde_json",
+ "velors-core",
+ "zip 9.9.0",
+]
+
+[[package]]
+name = "velors-client-core"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "velors-assets",
+ "velors-core",
+ "velors-world",
+]
+
+[[package]]
+name = "velors-client-lib"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "log",
+ "serde",
+ "serde_json",
+ "velors-assets",
+ "velors-client-core",
+ "velors-command",
+ "velors-core",
+ "velors-engine-slots",
+ "velors-items",
+ "velors-mod-package",
+ "velors-mod-runtime",
+ "velors-mod-vocab",
+ "velors-protocol",
+ "velors-threads",
+ "velors-world",
+]
+
+[[package]]
+name = "velors-command"
+version = "0.1.0"
+dependencies = [
+ "velors-client-core",
+ "velors-core",
+ "velors-items",
+ "velors-protocol",
+ "velors-world",
+]
+
+[[package]]
+name = "velors-core"
+version = "0.1.0"
+dependencies = [
+ "libm",
+ "rustix",
+ "serde",
+ "serde_json",
+ "unicode_names2",
+ "velors-core",
+ "velors-simd",
+]
+
+[[package]]
+name = "velors-engine-slots"
+version = "0.1.0"
+dependencies = [
+ "velors-mod-vocab",
+]
+
+[[package]]
+name = "velors-gameplay"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "serde_json",
+ "velors-assets",
+ "velors-client-core",
+ "velors-client-lib",
+ "velors-command",
+ "velors-core",
+ "velors-engine-slots",
+ "velors-items",
+ "velors-mod-package",
+ "velors-mod-runtime",
+ "velors-mod-vocab",
+ "velors-protocol",
+ "velors-threads",
+ "velors-world",
+]
+
+[[package]]
+name = "velors-guest-stack"
+version = "0.1.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
+name = "velors-items"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "postcard",
+ "serde",
+ "serde_json",
+ "velors-client-core",
+ "velors-core",
+ "velors-mod-package",
+ "velors-mod-vocab",
+ "velors-world",
+]
+
+[[package]]
+name = "velors-mod-api-macros"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "velors-mod-package"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "semver",
+ "serde",
+ "serde_json",
+ "toml",
+ "velors-core",
+ "velors-mod-vocab",
+]
+
+[[package]]
+name = "velors-mod-runtime"
+version = "0.1.0"
+dependencies = [
+ "velors-core",
+]
+
+[[package]]
+name = "velors-mod-vocab"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "serde",
+ "serde_json",
+ "velors-core",
+ "velors-mod-runtime",
+ "velors-world",
+]
+
+[[package]]
+name = "velors-protocol"
+version = "0.1.0"
+dependencies = [
+ "velors-core",
+]
+
+[[package]]
+name = "velors-simd"
+version = "0.1.0"
+
+[[package]]
+name = "velors-threads"
+version = "0.1.0"
+dependencies = [
+ "addr2line",
+ "framehop",
+ "libc",
+ "libmimalloc-sys",
+ "memmap2",
+ "mimalloc",
+ "object",
+ "rustc-demangle",
+ "velors-guest-stack",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "velors-world"
+version = "0.1.0"
+dependencies = [
+ "cap-fs-ext",
+ "cap-std",
+ "flate2",
+ "indexmap",
+ "libm",
+ "log",
+ "lz4_flex",
+ "nix 0.31.4",
+ "postcard",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2",
+ "velors-assets",
+ "velors-core",
+ "velors-mod-api-macros",
+ "velors-threads",
+ "xxhash-rust",
+]
 
 [[package]]
 name = "version_check"

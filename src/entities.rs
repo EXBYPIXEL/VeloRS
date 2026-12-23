@@ -1638,8 +1638,12 @@ fn velors_category(category: Category)
     }
 }
 
-/// Natural-spawn cap per player square: Velors vanilla
-/// `SpawnLimits` for the mapped category.
+/// Java/Horizon natural-spawn cap per player square
+/// (Velors vanilla `SpawnLimits`). This is NOT Bedrock's
+/// cap system and no longer gates production spawning:
+/// Bedrock uses the global 200 cap plus population-control
+/// / density caps per 9x9-chunk square (see
+/// `bedrock_population_cap` and `natural_spawn_tick`).
 pub fn mob_cap(category: Category) -> usize {
     velors_category(category)
         .max(&velors_gameplay::natural_spawning::SpawnLimits::VANILLA)
@@ -1774,6 +1778,13 @@ pub struct TickContext {
     pub lighting: bool,
     /// Effective PvP toggle (config and the `pvp` gamerule).
     pub pvp: bool,
+    /// Bedrock simulation distance in chunks (BDS
+    /// `tick-distance`): it sets the natural-spawn shell
+    /// (24-44 blocks at 4, 24-96 horizontal at 6+) and the
+    /// instant-despawn distance (44 at 4, 128 at 6+; fish
+    /// always 40). The server fills it from config; the
+    /// default is the shipped `server.properties` value.
+    pub simulation_distance: i32,
 }
 impl Default for TickContext {
     fn default() -> Self {
@@ -1788,6 +1799,7 @@ impl Default for TickContext {
             do_tile_drops: true,
             lighting: true,
             pvp: true,
+            simulation_distance: 4,
         }
     }
 }
@@ -16861,7 +16873,16 @@ fn tick_one_mob(e: &mut Mob, world: &dyn BlockAccess,
                 .fold(None::<f64>, |acc, v| {
                     Some(acc.map_or(v, |a| a.min(v)))
                 });
-            let limit = despawn_limit(d.category);
+            // Vanilla Bedrock instant despawn: fish beyond
+            // 40 blocks at any simulation distance; other
+            // mobs beyond 44 at sim-4, 128 at sim-6+.
+            let limit = if d.category == Category::WaterAmbient {
+                40.0
+            } else if ctx.simulation_distance <= 4 {
+                44.0
+            } else {
+                despawn_limit(d.category)
+            };
             match nearest {
                 // No player in the dimension: vanilla
                 // checkDespawn keeps the mob (Velors:
@@ -18989,29 +19010,35 @@ pub fn spawn_types(dimension: i32, biome: i32, light: i32,
 {
     use crate::worldgen as wg;
     if in_water {
-        // Biome water tables (vanilla): warm oceans get tropical
-        // fish/pufferfish, cold/deep get glow squid, open ocean
-        // dolphins, lush caves axolotls, rivers salmon.
+        // Biome water tables (vanilla Bedrock): fish spawn
+        // only in ocean/river biomes (even in player-made
+        // water), tropical fish/pufferfish only in warm
+        // oceans, cod never in warm oceans or rivers, salmon
+        // in rivers and non-warm oceans, glow squid/axolotl
+        // only underground (lush caves). There is deliberately
+        // NO default table: a mountain/plains waterfall or
+        // pond spawns no fish at all.
         let mut types = match biome {
             wg::BIOME_WARM_OCEAN | wg::BIOME_DEEP_WARM_OCEAN => vec![
                 ("tropical_fish", 6), ("pufferfish", 2),
-                ("cod", 2), ("dolphin", 1)],
+                ("dolphin", 1)],
             wg::BIOME_LUKEWARM_OCEAN | wg::BIOME_DEEP_LUKEWARM_OCEAN =>
-                vec![("cod", 4), ("tropical_fish", 3),
-                     ("pufferfish", 1), ("dolphin", 1), ("squid", 2)],
+                vec![("cod", 4), ("salmon", 3),
+                     ("dolphin", 1), ("squid", 2)],
             wg::BIOME_DEEP_OCEAN | wg::BIOME_DEEP_COLD_OCEAN
             | wg::BIOME_DEEP_FROZEN_OCEAN => vec![
-                ("glow_squid", 3), ("cod", 4), ("salmon", 2),
+                ("cod", 4), ("salmon", 2), ("squid", 2),
                 ("dolphin", 1)],
             wg::BIOME_LUSH_CAVES => vec![
                 ("axolotl", 4), ("tropical_fish", 3), ("glow_squid", 2)],
             wg::BIOME_RIVER | wg::BIOME_FROZEN_RIVER => vec![
-                ("salmon", 5), ("cod", 2), ("squid", 1)],
-            wg::BIOME_OCEAN | wg::BIOME_COLD_OCEAN
-            | wg::BIOME_FROZEN_OCEAN => vec![
+                ("salmon", 5), ("squid", 1)],
+            wg::BIOME_OCEAN | wg::BIOME_COLD_OCEAN => vec![
                 ("cod", 5), ("salmon", 3), ("squid", 2),
                 ("dolphin", 1)],
-            _ => vec![("cod", 4), ("salmon", 3), ("squid", 2)],
+            wg::BIOME_FROZEN_OCEAN => vec![
+                ("cod", 5), ("salmon", 3), ("squid", 2)],
+            _ => Vec::new(),
         };
         if dimension == DIM_OVERWORLD && light == 0
             && matches!(biome, wg::BIOME_OCEAN | wg::BIOME_DEEP_OCEAN
@@ -19213,27 +19240,281 @@ pub fn find_ground(world: &dyn BlockAccess, x: i32, z: i32,
     None
 }
 
+// ---------------------------------------------------------------------------
+// Bedrock population-control caps (the production natural-spawn
+// limits; the Java/Horizon per-player caps in `mob_cap` /
+// `mob_cap_scaled` are NOT Bedrock's system and no longer gate
+// this walk). Vanilla Bedrock: a flat global cap of 200
+// environmentally spawned mobs, plus per-category caps inside
+// the 9x9-chunk square around the spawn chunk, split surface
+// vs cave, plus per-species density caps inside the same
+// square. Each pack member then spawns with probability
+// (cap - count) / cap for the binding cap.
+// ---------------------------------------------------------------------------
+
+/// Vanilla Bedrock global environmental-spawn cap.
+pub const BEDROCK_GLOBAL_MOB_CAP: usize = 200;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PopCategory {
+    Animal,
+    Monster,
+    WaterAnimal,
+    Ambient,
+}
+
+/// Bedrock population-control category of a species (wiki
+/// "Mob spawning" Bedrock tables): fish/axolotl are
+/// water_animal; squid/glow squid/dolphin count as animal;
+/// hoglin is animal while piglin is monster. `None` = no
+/// population cap (villager, golems, trader, ...: they do not
+/// environmental-spawn here anyway).
+fn pop_category(short: &str) -> Option<PopCategory> {
+    Some(match short {
+        "cod" | "salmon" | "tropical_fish" | "pufferfish"
+        | "axolotl" => PopCategory::WaterAnimal,
+        "bat" => PopCategory::Ambient,
+        // Neutral in the local table but animal in
+        // Bedrock's population table.
+        "squid" | "glow_squid" | "dolphin" | "hoglin"
+        | "wolf" | "llama" | "bee" | "panda" | "polar_bear"
+        | "goat" => PopCategory::Animal,
+        _ => match mob_def(short)?.category {
+            Category::Passive => PopCategory::Animal,
+            Category::Hostile => PopCategory::Monster,
+            // Neutral land mobs that environmental-spawn
+            // (enderman, zombified piglin, ...) are monsters
+            // in Bedrock's table; wolf/fox/polar bear/bee are
+            // Passive in the local table already.
+            Category::Neutral => PopCategory::Monster,
+            Category::Water | Category::WaterAmbient => {
+                PopCategory::WaterAnimal
+            }
+        },
+    })
+}
+
+/// Population-control cap for one category in the 9x9-chunk
+/// square (vanilla Bedrock table, surface/cave split).
+pub fn bedrock_population_cap(dimension: i32, category: Category,
+                              cave: bool) -> usize {
+    // Map the local category onto Bedrock's for the public
+    // surface; species-level mapping is `pop_category`.
+    let pop = match category {
+        Category::Passive => PopCategory::Animal,
+        Category::Hostile | Category::Neutral => PopCategory::Monster,
+        Category::Water | Category::WaterAmbient => {
+            PopCategory::WaterAnimal
+        }
+    };
+    population_cap(dimension, pop, cave)
+}
+
+fn population_cap(dimension: i32, pop: PopCategory, cave: bool)
+    -> usize
+{
+    match (dimension, pop, cave) {
+        // Overworld: animal 4/0, monster 8/16,
+        // water_animal 36/0, ambient 0/2.
+        (DIM_OVERWORLD, PopCategory::Animal, false) => 4,
+        (DIM_OVERWORLD, PopCategory::Animal, true) => 0,
+        (DIM_OVERWORLD, PopCategory::Monster, false) => 8,
+        (DIM_OVERWORLD, PopCategory::Monster, true) => 16,
+        (DIM_OVERWORLD, PopCategory::WaterAnimal, false) => 36,
+        (DIM_OVERWORLD, PopCategory::WaterAnimal, true) => 0,
+        (DIM_OVERWORLD, PopCategory::Ambient, false) => 0,
+        (DIM_OVERWORLD, PopCategory::Ambient, true) => 2,
+        // Nether: animal cave 4, monster cave 16.
+        (DIM_NETHER, PopCategory::Animal, true) => 4,
+        (DIM_NETHER, PopCategory::Monster, true) => 16,
+        // End: monster surface 10, cave 8.
+        (DIM_END, PopCategory::Monster, false) => 10,
+        (DIM_END, PopCategory::Monster, true) => 8,
+        _ => 0,
+    }
+}
+
+/// Per-species density cap in the same 9x9-chunk square
+/// (vanilla Bedrock density table); `None` = only the
+/// population cap applies. River caps are the lower values.
+fn species_density_cap(short: &str, biome: i32, cave: bool)
+    -> Option<usize>
+{
+    use crate::worldgen as wg;
+    let river = matches!(biome, wg::BIOME_RIVER
+                         | wg::BIOME_FROZEN_RIVER);
+    Some(match (short, cave) {
+        ("cod", false) => 20,
+        ("salmon", false) => if river { 4 } else { 10 },
+        ("tropical_fish", false) => 20,
+        ("pufferfish", false) => 3,
+        ("squid", false) => if river { 2 } else { 4 },
+        ("dolphin", false) => 5,
+        ("drowned", false) => if river { 2 } else { 5 },
+        ("creeper", false) => 5,
+        ("phantom", false) => 5,
+        ("ghast", true) => 2,
+        _ => return None,
+    })
+}
+
+/// Whether a spawn at `y` in this column counts as a cave
+/// spawn for population control. Vanilla decides by where
+/// the mob spawned (highest spawnable block = surface);
+/// approximated here against the column surface height.
+/// Everything in the Nether is cave (its caps are cave-only).
+fn spawn_is_cave(world: &dyn BlockAccess, x: i32, y: i32, z: i32,
+                 dimension: i32) -> bool {
+    if dimension == DIM_NETHER {
+        return true;
+    }
+    y < world.surface_height(x, z, dimension) - 2
+}
+
+/// Count, inside the 9x9-chunk square around chunk
+/// (`chunk_x`, `chunk_z`), the existing mobs that share
+/// `pop` + surface/cave class, and those of the same
+/// species. Classification of existing mobs uses their
+/// current column (vanilla remembers spawn origin; the
+/// approximation only matters for mobs that moved between
+/// surface and cave).
+#[allow(clippy::too_many_arguments)]
+fn density_counts<'a>(mobs: impl Iterator<Item = &'a Mob>,
+                      world: &dyn BlockAccess, dimension: i32,
+                      chunk_x: i32, chunk_z: i32,
+                      pop: PopCategory, cave: bool, short: &str)
+    -> (usize, usize)
+{
+    let (mut pop_count, mut species_count) = (0usize, 0usize);
+    for e in mobs {
+        if e.dead || e.dimension != dimension {
+            continue;
+        }
+        let ecx = (e.position[0].floor() as i32).div_euclid(16);
+        let ecz = (e.position[2].floor() as i32).div_euclid(16);
+        if (ecx - chunk_x).abs() > 4 || (ecz - chunk_z).abs() > 4 {
+            continue;
+        }
+        if pop_category(&e.short) != Some(pop) {
+            continue;
+        }
+        let ex = e.position[0].floor() as i32;
+        let ey = e.position[1].floor() as i32;
+        let ez = e.position[2].floor() as i32;
+        if spawn_is_cave(world, ex, ey, ez, dimension) != cave {
+            continue;
+        }
+        pop_count += 1;
+        if e.short == short {
+            species_count += 1;
+        }
+    }
+    (pop_count, species_count)
+}
+
+/// Spawn Y for a water mob in this column, or `None`.
+/// Vanilla Bedrock water spawning, as far as this walk can
+/// see it: the column must hold a contiguous SOURCE-water
+/// column (flowing water / a waterfall never counts) at
+/// least 2 blocks deep over a solid floor, with no solid
+/// block above the surface (surface spawn; ice cover is
+/// allowed). Ocean/river spawns sit in the vanilla fish
+/// height band (spawn Y 50..=64, sea level 63 here), so a
+/// high mountain stream cannot qualify even in a river
+/// biome; lush-cave water is exempt from the band. The mob
+/// spawns one block below the surface, so there is water
+/// above it and, in a 3+ deep column, water below it too.
+pub fn water_spawn_y(world: &dyn BlockAccess, x: i32, z: i32,
+                     dimension: i32, biome: i32) -> Option<i32> {
+    use crate::worldgen as wg;
+    if dimension != DIM_OVERWORLD {
+        return None;
+    }
+    let lush = biome == wg::BIOME_LUSH_CAVES;
+    let (scan_top, scan_bottom) = if lush {
+        (world.surface_height(x, z, dimension) + 2, -60)
+    } else {
+        (64, 40)
+    };
+    let mut top = None;
+    for cy in (scan_bottom..=scan_top).rev() {
+        if &*world.block_name(x, cy, z, dimension)
+            == "minecraft:water"
+        {
+            top = Some(cy);
+            break;
+        }
+        // A solid block above any water means this column's
+        // water (if any) is not a surface column (lush-cave
+        // water sits under a stone roof by definition).
+        if !lush && world.is_solid(x, cy, z, dimension)
+            && !matches!(&*world.block_name(x, cy, z, dimension),
+                         "minecraft:ice" | "minecraft:packed_ice"
+                         | "minecraft:blue_ice")
+        {
+            return None;
+        }
+    }
+    let top = top?;
+    // Contiguous source-water depth; kelp/seagrass cells are
+    // waterlogged in vanilla and do not break the column.
+    let mut depth = 0;
+    while matches!(&*world.block_name(x, top - depth, z, dimension),
+                   "minecraft:water" | "minecraft:kelp"
+                   | "minecraft:seagrass")
+    {
+        depth += 1;
+        if depth > 64 {
+            break;
+        }
+    }
+    if depth < 2 {
+        return None;
+    }
+    // Solid spawnable floor under the column (Bedrock checks
+    // the block under the water column). A column deeper
+    // than the scan cap is open ocean; its floor is below
+    // the cap and not re-checked.
+    if depth <= 64 && !world.is_solid(x, top - depth, z, dimension) {
+        return None;
+    }
+    let spawn_y = top - 1;
+    if !lush && !(50..=64).contains(&spawn_y) {
+        return None;
+    }
+    Some(spawn_y)
+}
+
 fn try_natural_spawn(player: &PlayerView, category: Category,
                      world: &dyn BlockAccess, ctx: &TickContext,
                      rng: &mut Rng,
-                     next_id: &mut dyn FnMut() -> i64) -> Vec<Mob> {
+                     next_id: &mut dyn FnMut() -> i64,
+                     existing: &[Mob],
+                     spawned_so_far: &[Mob]) -> Vec<Mob> {
     let dim = player.dimension;
     let angle = rng.uniform(0.0, std::f64::consts::TAU);
-    let dist = rng.uniform(24.0, 64.0);
+    // Vanilla Bedrock spawn shell: 24-44 blocks at simulation
+    // distance 4, 24-96 horizontal at 6+; fish spawn rules
+    // use 12-32. (The former fixed 24-64 ring put sim-4
+    // spawns well outside vanilla's shell.)
+    let dist = if category == Category::Water {
+        rng.uniform(12.0, 32.0)
+    } else if ctx.simulation_distance <= 4 {
+        rng.uniform(24.0, 44.0)
+    } else {
+        rng.uniform(24.0, 96.0)
+    };
     let x = (player.position[0] + angle.cos() * dist).floor() as i32;
     let z = (player.position[2] + angle.sin() * dist).floor() as i32;
     let mut in_water = false;
     let spawn_y = if category == Category::Water {
-        let y = world.surface_height(x, z, dim);
-        let mut found = None;
-        for cy in ((y - 12).max(-60)..=y + 2).rev() {
-            if matches!(&*world.block_name(x, cy, z, dim),
-                        "minecraft:water" | "minecraft:flowing_water") {
-                found = Some(cy);
-                break;
-            }
-        }
-        match found {
+        // Source-water column in an ocean/river (or lush
+        // cave) biome only: flowing water, waterfalls and
+        // shallow mountain streams never qualify
+        // (`water_spawn_y`), and non-ocean/river biomes have
+        // no water table at all (`spawn_types`).
+        let biome = world.biome_at(x, z, dim);
+        match water_spawn_y(world, x, z, dim, biome) {
             Some(cy) => {
                 in_water = true;
                 cy
@@ -19272,11 +19553,20 @@ fn try_natural_spawn(player: &PlayerView, category: Category,
         match category {
             Category::Hostile => matches!(cat, Some(Category::Hostile)
                                           | Some(Category::Neutral)),
-            Category::Passive => cat == Some(Category::Passive),
-            // Water attempts also roll night drowned (hostile).
-            Category::Water => matches!(cat, Some(Category::Water)
-                                        | Some(Category::WaterAmbient))
-                || *name == "drowned",
+            // Passive table also holds Neutral-category
+            // animals (wolf/llama/bee/panda/polar bear/goat),
+            // which a category-only filter silently excluded.
+            Category::Passive => cat == Some(Category::Passive)
+                || matches!(*name, "wolf" | "llama" | "bee"
+                            | "panda" | "polar_bear" | "goat"),
+            // Water attempts roll the whole water table by
+            // species (axolotl is Passive and dolphin Neutral
+            // in the local table, so a category filter silently
+            // excluded both), including night drowned.
+            Category::Water => matches!(*name,
+                "cod" | "salmon" | "tropical_fish" | "pufferfish"
+                | "squid" | "glow_squid" | "dolphin" | "axolotl"
+                | "drowned"),
             _ => false,
         }
     }).collect();
@@ -19337,6 +19627,33 @@ fn try_natural_spawn(player: &PlayerView, category: Category,
     } else {
         1
     };
+    // Bedrock population-control + species density caps in
+    // the 9x9-chunk square around the spawn chunk. Lush-cave
+    // water species count against the surface caps (their
+    // cave caps are 0 in the table, which would ban axolotl
+    // / glow squid from the only place they spawn).
+    let cave = !(in_water
+                 && biome == crate::worldgen::BIOME_LUSH_CAVES)
+        && spawn_is_cave(world, x, spawn_y, z, dim);
+    let pop = pop_category(name);
+    let (pop_cap, species_cap, mut pop_count, mut species_count) =
+        match pop {
+            Some(pop) => {
+                let (pc, sc) = density_counts(
+                    existing.iter().chain(spawned_so_far.iter()),
+                    world, dim, x.div_euclid(16), z.div_euclid(16),
+                    pop, cave, name);
+                (population_cap(dim, pop, cave),
+                 species_density_cap(name, biome, cave),
+                 pc, sc)
+            }
+            None => (usize::MAX, None, 0, 0),
+        };
+    if pop_count >= pop_cap
+        || species_cap.map_or(false, |cap| species_count >= cap)
+    {
+        return Vec::new();
+    }
     // Every pack member is validated on its own column (ground,
     // headroom, not in lava/water for land mobs) instead of being
     // scattered blindly around the pack centre.
@@ -19348,12 +19665,20 @@ fn try_natural_spawn(player: &PlayerView, category: Category,
             (x + rng.randint(-2, 2), z + rng.randint(-2, 2))
         };
         let my = if in_water {
-            if matches!(&*world.block_name(mx, spawn_y, mz, dim),
-                        "minecraft:water" | "minecraft:flowing_water")
-            {
-                spawn_y
-            } else {
+            // Each member's own column must be a valid
+            // source-water column in a biome whose water
+            // table contains this species (a pack at a river
+            // bank must not scatter fish into the waterfall
+            // or pond next door).
+            let member_biome = world.biome_at(mx, mz, dim);
+            let member_types = spawn_types(
+                dim, member_biome, light, false, false, true);
+            if !member_types.iter().any(|(n, _)| *n == name) {
                 continue;
+            }
+            match water_spawn_y(world, mx, mz, dim, member_biome) {
+                Some(cy) if (cy - spawn_y).abs() <= 4 => cy,
+                _ => continue,
             }
         } else {
             match find_ground(world, mx, mz, dim, Some(spawn_y)) {
@@ -19392,6 +19717,30 @@ fn try_natural_spawn(player: &PlayerView, category: Category,
         if !clear {
             continue;
         }
+        // Vanilla Bedrock density probability per pack
+        // member: (cap - count) / cap for the binding cap,
+        // so a nearly-full square fills slowly instead of
+        // instantly, and never past the cap.
+        let mut chance = 1.0f64;
+        if pop_cap != usize::MAX {
+            if pop_count >= pop_cap {
+                break;
+            }
+            chance = chance.min(
+                (pop_cap - pop_count) as f64 / pop_cap as f64);
+        }
+        if let Some(cap) = species_cap {
+            if species_count >= cap {
+                break;
+            }
+            chance = chance.min(
+                (cap - species_count) as f64 / cap as f64);
+        }
+        if !rng.chance(chance) {
+            continue;
+        }
+        pop_count += 1;
+        species_count += 1;
         out.push(spawn_mob_difficulty(
             next_id(), name, [mx as f64 + 0.5, my as f64,
                               mz as f64 + 0.5],
@@ -19400,8 +19749,25 @@ fn try_natural_spawn(player: &PlayerView, category: Category,
     out
 }
 
-/// One natural-spawn attempt round (Python `_natural_spawn_tick`;
-/// call every 20 ticks). Returns newly spawned mobs to add.
+/// One natural-spawn attempt round; the server calls this on
+/// its configured cadence (default every 20 ticks). Returns
+/// newly spawned mobs to add.
+///
+/// Rates/caps are vanilla Bedrock's, not Java's: Bedrock
+/// evaluates spawning per ticking chunk with a 1/2000 chance
+/// per chunk per tick (sim-4: 81 chunks, ~0.8 attempts/s
+/// total across every category, most of which fail their
+/// block/light/biome checks), a flat global cap of 200, and
+/// population-control/density caps per 9x9-chunk square
+/// (enforced in `try_natural_spawn`). This walk targets a
+/// category per attempt, so its attempts succeed far more
+/// often than vanilla's chunk rolls; the attempt counts
+/// below (hostile 2, water 1 per round, passive 2 per 400
+/// ticks) are sized for that, down from 6/3/4(+3) which
+/// filled the old Java caps (70 hostile in the spawn ring)
+/// within seconds. The former water gate also required
+/// BOTH the water-creature and water-ambient caps to be
+/// full before stopping, so fish alone never hit a cap.
 pub fn natural_spawn_tick(entities: &[Mob], players: &[PlayerView],
                           world: &dyn BlockAccess, ctx: &TickContext,
                           rng: &mut Rng,
@@ -19415,42 +19781,18 @@ pub fn natural_spawn_tick(entities: &[Mob], players: &[PlayerView],
             continue;
         }
         let dim = player.dimension;
-        // Velors/vanilla cap scaling: cap * spawnable_chunks / 289.
-        // Each player contributes a 17x17-chunk square; overlapping
-        // squares are not de-duplicated (documented approximation,
-        // single-player cap is exactly the base cap).
-        let spawnable_chunks = 289 * players.iter()
-            .filter(|q| q.spawned && !q.dead && q.dimension == dim)
+        // Vanilla Bedrock global cap: 200 environmentally
+        // spawned mobs (breeding/eggs/summon/spawners do not
+        // count; approximated here by the `natural` flag).
+        let natural_count = entities.iter()
+            .filter(|e| !e.dead && e.natural && e.dimension == dim)
             .count();
-        let mut counts: HashMap<Category, usize> = HashMap::new();
-        for e in entities.iter().chain(spawned.iter()) {
-            // Vanilla caps count every mob in the category within
-            // range, persistent/summoned included.
-            if e.dead || e.dimension != dim {
-                continue;
-            }
-            if let Some(d) = e.def() {
-                // Counted range is the category's Velors
-                // hard despawn distance (water-ambient 64:
-                // beyond it the mob despawns, so it must not
-                // block the cap), not a fixed local 128.
-                if dist(e.position, player.position)
-                    <= despawn_limit(d.category) {
-                    let cat = if d.category == Category::Neutral {
-                        Category::Hostile
-                    } else {
-                        d.category
-                    };
-                    *counts.entry(cat).or_insert(0) += 1;
-                }
-            }
+        if natural_count + spawned.len() >= BEDROCK_GLOBAL_MOB_CAP {
+            continue;
         }
-        // Per-category cadence is Velors `SpawnTicks`
-        // (single owner in velors-gameplay): monsters and
-        // water every pass, creatures every 400 ticks. The
-        // former local `tick % 100` passive/water gate is
-        // deleted. This walk is still called on the server's
-        // configured attempt cadence (default every 20 ticks).
+        // Creature cadence stays on Velors `SpawnTicks`
+        // (every 400 ticks); monsters/water are due every
+        // pass and are rate-limited by attempt count above.
         let spawn_ticks =
             velors_gameplay::natural_spawning::SpawnTicks::default();
         let due = |category: Category| {
@@ -19458,49 +19800,37 @@ pub fn natural_spawn_tick(entities: &[Mob], players: &[PlayerView],
         };
         let mut attempts: Vec<Category> = Vec::new();
         if ctx.difficulty > 0 && due(Category::Hostile) {
-            attempts.extend([Category::Hostile; 6]);
+            attempts.extend([Category::Hostile; 2]);
         }
         if due(Category::Passive) {
-            attempts.extend([Category::Passive; 4]);
+            attempts.extend([Category::Passive; 2]);
         }
         if due(Category::Water) {
-            attempts.extend([Category::Water; 3]);
+            attempts.extend([Category::Water; 1]);
         }
-        // Empty-world daytime boost, still on the Velors
-        // creature cadence (every 400 ticks): it must not
-        // bypass `SpawnTicks::due` on every attempt walk.
-        if counts.get(&Category::Passive).copied().unwrap_or(0) == 0
-            && dim == DIM_OVERWORLD && ctx.is_day()
+        // Empty-world daytime boost, still on the creature
+        // cadence: a fresh world should not stay animal-free
+        // for minutes, but the animal population cap (4 per
+        // 9x9 chunks) bounds what the boost can add.
+        let passive_near = entities.iter().chain(spawned.iter())
+            .any(|e| !e.dead && e.dimension == dim
+                 && e.def().map(|d| d.category)
+                     == Some(Category::Passive)
+                 && dist(e.position, player.position) <= 64.0);
+        if !passive_near && dim == DIM_OVERWORLD && ctx.is_day()
             && due(Category::Passive)
         {
-            attempts.extend([Category::Passive; 3]);
+            attempts.extend([Category::Passive; 2]);
         }
         for category in attempts {
-            let capped = if category == Category::Water {
-                counts.get(&Category::Water).copied().unwrap_or(0)
-                    >= mob_cap_scaled(Category::Water, spawnable_chunks)
-                    && counts.get(&Category::WaterAmbient).copied()
-                        .unwrap_or(0) >= mob_cap_scaled(
-                            Category::WaterAmbient, spawnable_chunks)
-            } else {
-                counts.get(&category).copied().unwrap_or(0)
-                    >= mob_cap_scaled(category, spawnable_chunks)
-            };
-            if capped {
-                continue;
+            if natural_count + spawned.len()
+                >= BEDROCK_GLOBAL_MOB_CAP
+            {
+                break;
             }
-            let new = try_natural_spawn(player, category, world, ctx, rng,
-                                        next_id);
-            for m in &new {
-                if let Some(d) = m.def() {
-                    let cat = if d.category == Category::Neutral {
-                        Category::Hostile
-                    } else {
-                        d.category
-                    };
-                    *counts.entry(cat).or_insert(0) += 1;
-                }
-            }
+            let new = try_natural_spawn(
+                player, category, world, ctx, rng, next_id,
+                entities, &spawned);
             spawned.extend(new.into_iter().filter(|m|
                 ctx.difficulty > 0 || allowed_in_peaceful(&m.short)));
         }
@@ -21191,10 +21521,16 @@ pub fn mob_cap_scaled(category: Category, spawnable_chunks: usize)
         spawnable_chunks).max(0) as usize
 }
 
-/// Instant-despawn distance from the nearest player (vanilla 128;
-/// water-ambient 64). Random despawn starts beyond 32.
+/// Instant-despawn distance from the nearest player at
+/// simulation distance 6+ (vanilla Bedrock 128; fish 40 at
+/// every simulation distance). At sim-4 the tick uses 44
+/// for non-fish. Random despawn starts beyond 32.
 pub fn despawn_limit(category: Category) -> f64 {
-    f64::from(velors_category(category).despawn_distance())
+    if category == Category::WaterAmbient {
+        40.0
+    } else {
+        f64::from(velors_category(category).despawn_distance())
+    }
 }
 
 /// No-despawn (soft) distance from the nearest player:
@@ -26149,6 +26485,193 @@ mod tests {
         assert!(nether.iter().any(|(n, _)| *n == "blaze"));
     }
 
+    #[test]
+    fn bedrock_population_caps_and_water_tables() {
+        use crate::worldgen as wg;
+        // Vanilla Bedrock population control (9x9 chunks,
+        // surface/cave), not Java's 70/10/20 per player.
+        assert_eq!(bedrock_population_cap(0, Category::Hostile,
+                                          false), 8);
+        assert_eq!(bedrock_population_cap(0, Category::Hostile,
+                                          true), 16);
+        assert_eq!(bedrock_population_cap(0, Category::Passive,
+                                          false), 4);
+        assert_eq!(bedrock_population_cap(0, Category::Passive,
+                                          true), 0);
+        assert_eq!(bedrock_population_cap(
+            0, Category::WaterAmbient, false), 36);
+        assert_eq!(bedrock_population_cap(1, Category::Hostile,
+                                          true), 16);
+        assert_eq!(bedrock_population_cap(2, Category::Hostile,
+                                          false), 10);
+        assert_eq!(BEDROCK_GLOBAL_MOB_CAP, 200);
+        // No fish outside ocean/river biomes: a mountain or
+        // plains waterfall/pond has no water table at all.
+        for biome in [wg::BIOME_PLAINS, wg::BIOME_MOUNTAINS,
+                      wg::BIOME_JAGGED_PEAKS, wg::BIOME_SWAMP,
+                      wg::BIOME_FOREST] {
+            assert!(spawn_types(0, biome, 15, false, false, true)
+                        .is_empty(),
+                    "biome {biome} must not spawn fish");
+        }
+        // River: salmon/squid, never cod. Warm ocean:
+        // tropical/puffer, never cod/salmon.
+        let river = spawn_types(0, wg::BIOME_RIVER, 15,
+                                false, false, true);
+        assert!(river.iter().any(|(n, _)| *n == "salmon"));
+        assert!(!river.iter().any(|(n, _)| *n == "cod"));
+        let warm = spawn_types(0, wg::BIOME_WARM_OCEAN, 15,
+                               false, false, true);
+        assert!(warm.iter().any(|(n, _)| *n == "tropical_fish"));
+        assert!(!warm.iter().any(|(n, _)|
+            matches!(*n, "cod" | "salmon")));
+    }
+
+    /// Columns keyed by x: ocean / shallow / waterfall /
+    /// mountain pond / river / flowing river.
+    struct WaterColumns;
+    impl BlockAccess for WaterColumns {
+        fn block_name(&self, x: i32, y: i32, _z: i32, _dim: i32)
+            -> Cow<'_, str>
+        {
+            let name = match x {
+                // ocean: floor 55, source water 56..=62
+                0 if y <= 55 => "minecraft:stone",
+                0 if y <= 62 => "minecraft:water",
+                // shallow pond: 1-deep source water
+                16 if y <= 61 => "minecraft:stone",
+                16 if y == 62 => "minecraft:water",
+                // waterfall: flowing water down a mountainside
+                32 if y <= 60 => "minecraft:stone",
+                32 if y <= 80 => "minecraft:flowing_water",
+                // mountain source pond at y 90..=92
+                48 if y <= 89 => "minecraft:stone",
+                48 if y <= 92 => "minecraft:water",
+                // river: floor 60, source water 61..=62
+                64 if y <= 60 => "minecraft:stone",
+                64 if y <= 62 => "minecraft:water",
+                // river-depth but flowing only
+                80 if y <= 60 => "minecraft:stone",
+                80 if y <= 62 => "minecraft:flowing_water",
+                _ => "minecraft:air",
+            };
+            Cow::Borrowed(name)
+        }
+        fn surface_height(&self, x: i32, _z: i32, _dim: i32) -> i32 {
+            match x { 48 => 89, 0 => 55, _ => 60 }
+        }
+        fn biome_at(&self, x: i32, _z: i32, _dim: i32) -> i32 {
+            use crate::worldgen as wg;
+            match x {
+                0 | 16 => wg::BIOME_OCEAN,
+                64 | 80 => wg::BIOME_RIVER,
+                _ => wg::BIOME_MOUNTAINS,
+            }
+        }
+    }
+
+    #[test]
+    fn water_spawn_y_requires_source_column() {
+        use crate::worldgen as wg;
+        let world = WaterColumns;
+        // Ocean and river source columns qualify, spawning
+        // one block below the surface.
+        assert_eq!(water_spawn_y(&world, 0, 0, 0,
+                                 wg::BIOME_OCEAN), Some(61));
+        assert_eq!(water_spawn_y(&world, 64, 0, 0,
+                                 wg::BIOME_RIVER), Some(61));
+        // 1-deep shallow water, a waterfall, a high mountain
+        // pond and flowing-only river water do not.
+        assert_eq!(water_spawn_y(&world, 16, 0, 0,
+                                 wg::BIOME_OCEAN), None);
+        assert_eq!(water_spawn_y(&world, 32, 0, 0,
+                                 wg::BIOME_MOUNTAINS), None);
+        assert_eq!(water_spawn_y(&world, 48, 0, 0,
+                                 wg::BIOME_MOUNTAINS), None);
+        assert_eq!(water_spawn_y(&world, 80, 0, 0,
+                                 wg::BIOME_RIVER), None);
+    }
+
+    #[test]
+    fn natural_spawn_respects_bedrock_density_cap() {
+        // Night on flat grass: surface monster cap is 8 per
+        // 9x9 chunks (was Java 70 around the player).
+        let world = FlatWorld::new();
+        let player = PlayerView::new(1, [0.5, 64.0, 0.5]);
+        let mut mobs: Vec<Mob> = Vec::new();
+        let mut rng = Rng::new(42);
+        let mut next_id = 1000i64;
+        for round in 0..300u64 {
+            let ctx = TickContext {
+                tick: 20 + round * 20, time_of_day: 18000,
+                ..Default::default()
+            };
+            let mut alloc = || { next_id += 1; next_id };
+            let new = natural_spawn_tick(
+                &mobs, std::slice::from_ref(&player), &world,
+                &ctx, &mut rng, &mut alloc);
+            mobs.extend(new);
+        }
+        let hostile = mobs.iter().filter(|m|
+            m.def().map(|d| d.category) == Some(Category::Hostile)
+            || m.def().map(|d| d.category)
+                == Some(Category::Neutral)).count();
+        assert!(hostile >= 1, "hostiles still spawn: {hostile}");
+        assert!(hostile <= 8,
+                "surface monster density cap 8, got {hostile}");
+    }
+
+    #[test]
+    fn natural_spawn_fish_species_cap() {
+        // Ocean everywhere; 20 cod already in the square is
+        // the Bedrock cod density cap, so no more cod spawn
+        // (the old gate needed the squid cap full too).
+        struct Ocean;
+        impl BlockAccess for Ocean {
+            fn block_name(&self, _x: i32, y: i32, _z: i32,
+                          _dim: i32) -> Cow<'_, str> {
+                Cow::Borrowed(if y <= 55 {
+                    "minecraft:stone"
+                } else if y <= 62 {
+                    "minecraft:water"
+                } else {
+                    "minecraft:air"
+                })
+            }
+            fn surface_height(&self, _x: i32, _z: i32,
+                              _dim: i32) -> i32 { 55 }
+            fn biome_at(&self, _x: i32, _z: i32, _dim: i32)
+                -> i32 { crate::worldgen::BIOME_OCEAN }
+        }
+        let world = Ocean;
+        let player = PlayerView::new(1, [0.5, 63.0, 0.5]);
+        let mut mobs: Vec<Mob> = (0..20).map(|i|
+            spawn_mob(100 + i, "cod",
+                      [20.5 + i as f64, 61.0, 0.5],
+                      0, true, false, None, None)).collect();
+        let mut rng = Rng::new(7);
+        let mut next_id = 1000i64;
+        for round in 0..100u64 {
+            let ctx = TickContext {
+                tick: 20 + round * 20, time_of_day: 6000,
+                ..Default::default()
+            };
+            let mut alloc = || { next_id += 1; next_id };
+            let new = natural_spawn_tick(
+                &mobs, std::slice::from_ref(&player), &world,
+                &ctx, &mut rng, &mut alloc);
+            mobs.extend(new);
+        }
+        let cod = mobs.iter().filter(|m| m.short == "cod").count();
+        assert_eq!(cod, 20, "cod density cap holds");
+        // Every spawned water mob is in source water in the
+        // fish height band, never above the surface.
+        for m in &mobs {
+            assert!((50.0..=62.0).contains(&m.position[1]),
+                    "{} at y {}", m.short, m.position[1]);
+        }
+    }
+
 
     #[test]
     fn spawn_equipment_vanilla_rules() {
@@ -27024,7 +27547,8 @@ mod tests {
         assert_eq!(mob_cap_scaled(Category::Hostile, 144), 34,
                    "Velors limit * chunks / 289, rounded down");
         assert_eq!(despawn_limit(Category::Hostile), 128.0);
-        assert_eq!(despawn_limit(Category::WaterAmbient), 64.0);
+        // Bedrock fish despawn beyond 40 at any sim distance.
+        assert_eq!(despawn_limit(Category::WaterAmbient), 40.0);
         assert_eq!(despawn_soft_limit(Category::Hostile), 32.0);
         assert_eq!(despawn_soft_limit(Category::WaterAmbient),
                    32.0);

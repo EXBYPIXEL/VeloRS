@@ -1,3 +1,68 @@
+# velors 0.8.2 (2026-12-24)
+
+## فارسی
+
+نسخه 0.8.2 روی رفع لگ تمرکز دارد؛ همان فیکسی که روی سرور زنده
+تست شد و سرعت را به‌وضوح بالا برد:
+
+- آپدیت‌های بلاک هر تیک برای هر بازیکن در یک بسته ادغام می‌شوند
+  و فقط برای چانک‌هایی ارسال می‌شوند که بازیکن لود کرده است؛
+  آپدیت‌های قدیمیِ در صف، جای خود را به نسخه تازه می‌دهند و
+  روی هم انباشته نمی‌شوند.
+- ارسال چانک‌ها سقف دارد: وقتی صف خروجی پر است، چانک‌ها در صف
+  می‌مانند و بی‌جهت علامت «ارسال‌شده» نمی‌خورند.
+- چت، زمان بازی، جواب دستورها و حرکت بازیکن از بسته‌های چانک
+  جلو می‌زنند؛ یک چانک گیرکرده دیگر کل صف را قفل نمی‌کند.
+- پروفایل پنجره انتقال دسکتاپ بهینه شد و رفت‌وبرگشت هوش مصنوعی
+  ماب‌ها روی نخ جداگانه با سقف زمانی انجام می‌شود تا تیک سرور
+  منتظر نماند.
+- سقف اسپاون طبیعی و فاصله دی‌اسپاون ماب‌ها با رفتار وانیلا
+  هماهنگ‌تر شد.
+
+فایل‌ها: `velors.apk` برای اندروید (versionCode 31)،
+`velors-windows-x86_64.zip` برای ویندوز و
+`velors-linux-x86_64.zip` برای لینوکس. در هر سه نسخه فقط فایل
+اصلی و `server.properties` جلوی کاربر است و داده‌های داخلی در
+پوشه مخفی `.velors/` قرار می‌گیرند.
+
+محدودیت صادقانه: بیلد ویندوز کراس‌کامپایل شده و روی ویندوز
+واقعی اجرا نشده است؛ APK هم هنوز تست گوشی واقعی می‌خواهد.
+گیم‌پلی کامل امروز بومی 1.21.50 است و ترجمه گیم‌پلی نسخه‌های
+دیگر هنوز در حال انجام است.
+
+## English
+
+velors 0.8.2 is the lag-fix release, verified on the live
+server before shipping:
+
+- Block updates coalesce per tick into one batch per player,
+  only for chunks that player has loaded; stale queued updates
+  are superseded instead of piling up.
+- Chunk streaming has backpressure: while the outbound queue
+  is full, chunks stay queued instead of being marked sent.
+- Chat, game time, command replies and movement jump ahead of
+  queued chunk batches; one blocked chunk no longer locks the
+  whole queue.
+- Desktop transport-window profile tuned; mob-AI roundtrips run
+  on a worker thread with a bounded wait so the tick never
+  stalls on them.
+- Natural-spawn caps and mob despawn distances aligned closer
+  to vanilla behaviour.
+
+Downloads: `velors.apk` for Android (versionCode 31),
+`velors-windows-x86_64.zip` for Windows and
+`velors-linux-x86_64.zip` for Linux. Each build shows only the
+main file and `server.properties`; internal data lives in the
+hidden `.velors/` folder.
+
+Honest limits: the Windows build is cross-compiled and has not
+been run on real Windows; the APK still needs a real-phone
+test. Full gameplay is native 1.21.50 today; gameplay
+translation for the other joinable versions is still in
+progress.
+
+---
+
 # velors 0.8.1 (2026-12-23)
 
 Android APK (versionCode 30, new panel), Windows x86_64 and

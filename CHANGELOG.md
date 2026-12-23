@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.8.2 — lag-fix release (2026-12-24)
+
+- Outbound-queue lag fix: per-tick coalesced block updates for
+  loaded chunks only, stale-update superseding, chunk-streaming
+  backpressure with per-session unsent-byte accounting, and
+  priority for chat/time/command/movement packets over queued
+  chunk batches.
+- Desktop transport-window profile; mob-AI roundtrip on a
+  worker thread with a bounded tick wait; block grid served
+  from cached chunks, no synchronous generation on the tick.
+- Natural-spawn caps and instant-despawn distances aligned to
+  vanilla simulation-distance behaviour.
+- Version bumped to 0.8.2 everywhere (Cargo, Android
+  versionName, versionCode 31, banner, server.properties);
+  three-platform builds (Android APK, Windows zip, Linux zip)
+  with internal data under the hidden `.velors/` folder.
+
 ## 0.8.1 — three-platform release (2026-12-23)
 
 - Merged Bedrock mob AI completion (171/178 goals), portable

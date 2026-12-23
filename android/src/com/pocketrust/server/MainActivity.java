@@ -101,7 +101,7 @@ public class MainActivity extends Activity {
 
         // ---- top bar: brand + state pill (pmpanel shape) ----
         LinearLayout top=new LinearLayout(this);
-        top.setOrientation(LinearLayout.VELORSTAL);
+        top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setPadding(dp(16),dp(14),dp(16),dp(8));
         TextView brand=PanelTheme.text(this,"⛏ "+ServerConfig.APP_NAME,18,PanelTheme.TEXT,true);
@@ -124,7 +124,7 @@ public class MainActivity extends Activity {
         LinearLayout dockWrap=new LinearLayout(this);
         dockWrap.setPadding(dp(14),dp(6),dp(14),dp(14));
         LinearLayout dock=new LinearLayout(this);
-        dock.setOrientation(LinearLayout.VELORSTAL);
+        dock.setOrientation(LinearLayout.HORIZONTAL);
         dock.setBackground(PanelTheme.dockBg(this));
         dock.setPadding(dp(6),dp(6),dp(6),dp(6));
         String[] labels={"داشبورد","کنسول","فایل‌ها","پلاگین‌ها","بازیکن‌ها"};
@@ -207,7 +207,7 @@ public class MainActivity extends Activity {
 
     private LinearLayout rowOf(View... views){
         LinearLayout row=new LinearLayout(this);
-        row.setOrientation(LinearLayout.VELORSTAL);
+        row.setOrientation(LinearLayout.HORIZONTAL);
         for(View v:views){
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);
             lp.setMarginStart(dp(4)); lp.setMarginEnd(dp(4));
@@ -426,7 +426,7 @@ public class MainActivity extends Activity {
 
     private View fileRow(File f,boolean pluginMode){
         LinearLayout row=new LinearLayout(this);
-        row.setOrientation(LinearLayout.VELORSTAL);
+        row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(6),dp(9),dp(6),dp(9));
         String icon=f.isDirectory()?"📁":(pluginMode?"🧩":"📄");

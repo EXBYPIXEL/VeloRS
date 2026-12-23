@@ -10,7 +10,7 @@ resolver = "2"
 
 [package]
 name = "velors"
-version = "0.8.1"
+version = "0.8.2"
 edition = "2021"
 description = "velors — Minecraft Bedrock 1.21.50 (protocol 766) server in Rust"
 license = "LGPL-3.0-or-later"

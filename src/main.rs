@@ -1645,7 +1645,7 @@ fn main() {
         Level::Warn,
         paint(
             NamedColor::DarkRed,
-            "velors 0.8.1",
+            &format!("velors {}", SOFTWARE_VERSION),
         ),
     );
     console::log(
