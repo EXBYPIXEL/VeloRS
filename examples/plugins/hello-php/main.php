@@ -4,7 +4,7 @@ declare(strict_types=1);
 // Velors.php is the SDK; copy it alongside main.php (docs/PLUGINS.md).
 require __DIR__ . '/Velors.php';
 
-use Velors\{PluginBase, On, Command};
+use Velors\{PluginBase, On, Command, FormResponse};
 
 final class Hello extends PluginBase {
     public function onEnable(): void {
@@ -48,10 +48,17 @@ final class Hello extends PluginBase {
             $block = "?";
         }
         if ($sender->name !== "CONSOLE") {
-            $this->hostCall("player.send_form", [
-                "player" => $sender->name, "title" => "Hello",
-                "content" => "block@0,64,0: $block",
-                "buttons" => ["OK"]]);
+            $this->simpleForm($sender->name, "Hello",
+                "block@0,64,0: $block",
+                ["OK", "Nice"],
+                function (FormResponse $r) use ($block): void {
+                    if ($r->closed) {
+                        $this->logger->info("{$r->playerName} closed the hello form");
+                        return;
+                    }
+                    $this->logger->info(
+                        "{$r->playerName} picked button {$r->button} (block=$block)");
+                });
         }
         return "salam {$sender->name}! (hello #$count, block=$block)";
     }

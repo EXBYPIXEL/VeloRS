@@ -843,6 +843,52 @@ dispatch.
   - `bossbar.show(id?, player?, title, health 0..1 or 0..100,
     color, overlay)`, `bossbar.update`, `bossbar.hide(id)`,
     `bossbar.get()`
+
+### Form answer callbacks (all SDKs)
+
+The server delivers `form.response` only to the plugin that sent the
+form and only when that plugin registered a `form.response` listener —
+every SDK does this for you, so a form sent through the helpers below
+gets its answer back as a one-shot callback without any manual
+`form_id` correlation. The callback receives the decoded answer and
+runs exactly once: button index for simple/modal forms, values array
+for custom forms, and `closed` when the player dismissed the form
+(the callback still fires on close, so you can clean up). Callbacks
+run on the plugin's protocol/tick thread with the usual event
+deadline, so keep them quick; send another form from inside a
+callback and it registers normally.
+
+- PHP (`sdk/php/Velors.php`):
+  `$player->sendSimpleForm($title, $content, ["A", "B"],
+  function (Velors\FormResponse $r): void { … $r->button, $r->values,
+  $r->closed, $r->playerName … });` — plus `sendModalForm`,
+  `sendCustomForm`, `sendForm(…)` (raw args) and
+  `$plugin->cancelFormCallback($formId)`. Same helpers exist on the
+  plugin (`$this->simpleForm($name, …)` accepts a name or Player).
+- Python (`velors.py`):
+  `player.send_simple_form("Hi", "Pick one", ["A", "B"],
+  callback=lambda r: … r.button, r.values, r.closed, r.player_name …)`
+  — plus `send_modal_form`, `send_custom_form`, `send_form(...)`
+  and `plugin.cancel_form_callback(form_id)`.
+- Go (`sdk/go/velors.go`):
+  `velors.SendSimpleForm(player, "Hi", "Pick one", []string{"A", "B"},
+  func(r *velors.FormResponse) { … r.Button, r.Values, r.Closed,
+  r.PlayerName … })` — plus `SendModalForm`, `SendCustomForm`,
+  `SendForm`, `velors.CancelFormCallback(id)` and the same as methods
+  on `*Player`.
+- Rust (`sdk/rust`):
+  `ctx.send_form_with_callback(&player, json!({…}), |ctx, r| { …
+  r.button, r.values, r.closed, r.player.name … })` — plus
+  `ctx.send_form(player, form)` (returns the form_id),
+  `ctx.cancel_form_callback(form_id)`, and a typed
+  `Plugin::on_form_response` trait hook that runs whenever no
+  one-shot callback was registered for that form id.
+
+Registering your own `form.response` listener (`#[On("form.response")]`,
+`@on("form.response", phase="after")`, `velors.OnAfter(...)`,
+`EventSpec::after("form.response")`) still works and sees the same
+event; a callback registered for the form id is consumed first.
+
 - `player.has_permission(player, node)`,
   `permissions.grant` / `permissions.revoke` (persisted to
   `plugins/permissions.json`)

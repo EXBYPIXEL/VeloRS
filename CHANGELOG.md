@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+- Plugin SDK form answer callbacks in every supported language:
+  `player.send_form` answers now come back as a one-shot typed
+  callback without manual `form_id` correlation — PHP
+  `sendSimpleForm`/`sendModalForm`/`sendCustomForm`/`sendForm` +
+  `FormResponse` (+ `cancelFormCallback`), Python
+  `send_simple_form`/`send_modal_form`/`send_custom_form`/`send_form` +
+  `FormResponse` (+ `cancel_form_callback`), Go
+  `SendSimpleForm`/`SendModalForm`/`SendCustomForm`/`SendForm` +
+  `FormResponse` (+ `CancelFormCallback`), Rust
+  `Context::send_form_with_callback`/`send_form` +
+  `FormResponseEvent` (+ `cancel_form_callback`, and the new
+  `Plugin::on_form_response` trait hook for listener-style handling).
+  The server only delivers `form.response` to plugins that
+  registered for it, so every SDK now auto-subscribes an internal
+  `form.response` listener and routes answers to the callback
+  registered with the send call; user-declared `form.response`
+  listeners keep working. hello-* examples and docs/PLUGINS.md
+  document and demo the new flow.
+
 ## 0.8.3 (2026-12-24)
 
 - Mob/dimension fixes: wider mob block grid, dimension-filtered

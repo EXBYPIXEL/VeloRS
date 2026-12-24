@@ -48,10 +48,18 @@ class Hello(Plugin):
         except Exception:
             block = "?"
         if sender.name != "CONSOLE":
-            self.host_call("player.send_form", player=sender.name,
-                           title="Hello", content=f"block@0,64,0: {block}",
-                           buttons=["OK"])
+            self.simple_form(sender, "Hello", f"block@0,64,0: {block}",
+                             ["OK", "Nice"],
+                             callback=self._hello_form_answer)
         return f"salam {sender.name}! (hello #{count}, block={block})"
+
+    def _hello_form_answer(self, r):
+        if r.closed:
+            self.logger.info(f"{r.player_name} closed the hello form")
+            return
+        self.logger.info(
+            f"{r.player_name} picked button {r.button} "
+            f"on form {r.form_id}")
 
 
 if __name__ == "__main__":

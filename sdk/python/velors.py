@@ -12,6 +12,10 @@ Minimal plugin::
 
         @command("hello", description="Say hello")
         def hello(self, sender, args):
+            sender.send_simple_form(
+                "Hi", "Pick one", ["A", "B"],
+                callback=lambda r: self.logger.info(
+                    f"{r.player_name} chose {r.button}"))
             return f"Hello, {sender.name}!"
 
     if __name__ == "__main__":
@@ -87,6 +91,25 @@ class Player:
             "player.has_permission", player=self.name,
             node=node, op=self.op).get("result"))
 
+    def send_form(self, callback=None, **args):
+        """Send a raw form (type/title/content/buttons/elements...); the
+        answer arrives exactly once on the callback as a FormResponse.
+        Returns the form_id, or None when the host refused the send."""
+        return self._plugin.send_form(self, callback=callback, **args)
+
+    def send_simple_form(self, title, content, buttons, callback=None):
+        return self._plugin.simple_form(self, title, content, buttons,
+                                        callback=callback)
+
+    def send_modal_form(self, title, content, yes_button="Yes",
+                        no_button="No", callback=None):
+        return self._plugin.modal_form(self, title, content, yes_button,
+                                       no_button, callback=callback)
+
+    def send_custom_form(self, title, elements, callback=None):
+        return self._plugin.custom_form(self, title, elements,
+                                        callback=callback)
+
 
 class Event:
     """Attribute access over the event payload; mutations to fields
@@ -109,6 +132,35 @@ class Event:
             object.__setattr__(self, key, value)
         else:
             self.data[key] = value
+
+
+class FormResponse:
+    """Decoded answer to a plugin form (form.response after-event).
+
+    button is set for simple/modal answers, values for custom answers,
+    both None when the player dismissed the form (closed=True).
+    """
+
+    __slots__ = ("player", "player_name", "form_id", "closed",
+                 "button", "values", "raw")
+
+    def __init__(self, plugin, data):
+        player = data.get("player")
+        if isinstance(player, dict):
+            self.player = Player(plugin, player)
+        else:
+            self.player = Player(plugin, {"name": str(player or "")})
+        self.player_name = self.player.name
+        self.form_id = int(data.get("form_id") or 0)
+        self.closed = bool(data.get("closed"))
+        raw = data.get("response")
+        self.raw = raw
+        self.button = raw if isinstance(raw, int) \
+            and not isinstance(raw, bool) else None
+        self.values = raw if isinstance(raw, list) else None
+
+    def has_answer(self):
+        return not self.closed
 
 
 class Logger:
@@ -167,6 +219,7 @@ class Plugin:
         self._tasks = {}
         self._task_seq = 0
         self._services = {}
+        self._form_callbacks = {}
         self.logger = Logger(self)
         self.scheduler = Scheduler(self)
         self.info = {}
@@ -251,6 +304,64 @@ class Plugin:
         name = f"task-{self._task_seq}"
         self._tasks[name] = fn
         return self.host_call(call, name=name, **kw).get("task_id")
+
+    # -- forms: send + one-shot answer callbacks --
+
+    @staticmethod
+    def _player_name(player):
+        return player.name if isinstance(player, Player) else str(player)
+
+    def send_form(self, player, callback=None, **args):
+        """Send a raw form (type/title/content/buttons/elements...). The
+        answer arrives exactly once on the optional callback as a
+        FormResponse (closed=True when the player dismissed it). Returns
+        the form_id, or None when the host refused the send."""
+        args["player"] = self._player_name(player)
+        result = self.host_call("player.send_form", **args)
+        form_id = result.get("form_id")
+        if form_id is None:
+            return None
+        form_id = int(form_id)
+        if callback is not None:
+            self._form_callbacks[form_id] = callback
+        return form_id
+
+    def simple_form(self, player, title, content, buttons, callback=None):
+        """simple form: buttons is a list of strings (or text/image maps)."""
+        return self.send_form(player, callback=callback, type="simple",
+                              title=title, content=content, buttons=buttons)
+
+    def modal_form(self, player, title, content, yes_button="Yes",
+                   no_button="No", callback=None):
+        """modal form: two buttons; the callback's button index is 0 or 1."""
+        return self.send_form(player, callback=callback, type="modal",
+                              title=title, content=content,
+                              button1=yes_button, button2=no_button)
+
+    def custom_form(self, player, title, elements, callback=None):
+        """custom form: elements is a list of label/input/toggle/slider/
+        dropdown/step_slider maps; the callback receives the values array."""
+        return self.send_form(player, callback=callback, type="custom",
+                              title=title, elements=elements)
+
+    def cancel_form_callback(self, form_id):
+        """Drop a pending callback (the form answer is then ignored)."""
+        self._form_callbacks.pop(form_id, None)
+
+    def _velors_form_response(self, e):
+        form_id = e.data.get("form_id")
+        callback = self._form_callbacks.pop(form_id, None)
+        if callback is None and form_id is not None:
+            callback = self._form_callbacks.pop(int(form_id), None)
+        if callback is None:
+            return
+        try:
+            callback(FormResponse(self, e.data))
+        except Exception as exc:
+            print(f"form callback error: {exc!r}", file=sys.stderr)
+
+    _velors_form_response._velors_event = (
+        "form.response", "after", "normal", False)
 
     # -- protocol loop --
     def _send(self, msg):
