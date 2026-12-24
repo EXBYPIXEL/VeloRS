@@ -6406,14 +6406,28 @@ pub fn damage_mob(e: &mut Mob, mut amount: f64,
         } else {
             e.knockback_resistance
         };
-        e.velocity[0] += kx * (1.0 - resist);
-        // Vertical launch scales with velorstal strength
-        // (sprint / Knockback enchant / hoglin / golem hits
-        // pop the mob higher than a plain 0.4 tap).
+        // Vanilla knockback (gameplay::apply_knockback):
+        // existing motion halved, impulse added, vertical
+        // capped at the strength. The old += onto full
+        // velocity with an invented vy formula stacked
+        // knockback on sprinting/falling mobs far past
+        // vanilla and popped falling mobs upward.
+        // Explosion keeps the blast shape: impulse added
+        // without halving (direction already in kx/kz).
         let mag = (kx * kx + kz * kz).sqrt();
-        let vy = (0.35 + (mag - 0.4).max(0.0) * 0.3).min(0.65);
-        e.velocity[1] = e.velocity[1].max(vy * (1.0 - resist));
-        e.velocity[2] += kz * (1.0 - resist);
+        if cause == "explosion" {
+            e.velocity[0] += kx * (1.0 - resist);
+            e.velocity[1] += mag * 0.5 * (1.0 - resist);
+            e.velocity[2] += kz * (1.0 - resist);
+        } else if mag > 0.0 {
+            let from = [
+                e.position[0] - kx / mag,
+                e.position[1],
+                e.position[2] - kz / mag,
+            ];
+            e.velocity = crate::inventory::gameplay::apply_knockback(
+                e.velocity, from, e.position, mag, resist);
+        }
         // KNOCKBACK_MOTION_FLIP_HOOK step 2: exactly one
         // MobMotion with the full post-resistance absolute
         // velocity (after MobHurt above, so seers get hurt

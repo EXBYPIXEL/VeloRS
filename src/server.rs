@@ -18204,10 +18204,14 @@ impl Game {
             player.last_fall_damage = 0;
             let dist_prev = dist3(client_feet, prev_pos);
             let dist_pred = dist3(client_feet, predicted);
+            // Fall peak only from an accepted client position;
+            // predicted/corrected positions must not raise it.
+            let mut accepted_client = false;
             if player.force_move_sync {
                 if dist_pred <= 1.0 {
                     player.force_move_sync = false;
                     player.state.position = client_feet;
+                    accepted_client = true;
                 } else {
                     player.state.position = predicted;
                 }
@@ -18237,6 +18241,7 @@ impl Game {
                     (client_feet.2 - prev_pos.2).clamp(-4.0, 4.0),
                 );
                 player.state.position = client_feet;
+                accepted_client = true;
                 player.state.on_ground = player.on_ground_at_state_aware(&*world, client_feet)
                     && player.state.velocity.1 <= 0.01;
                 if player.state.on_ground {
@@ -18245,9 +18250,12 @@ impl Game {
             }
             // Fall tracking from the accepted client position too
             // (0.7.0): peak-Y observe, idempotent after landing.
-            player.observe_authoritative_position(
-                &*world, player.state.position,
-                player.state.on_ground);
+            // Predicted/corrected positions may queue a landing
+            // but never raise the peak.
+            let pos = player.state.position;
+            let grounded = player.state.on_ground;
+            player.observe_position(
+                &*world, pos, grounded, accepted_client);
             if fall > 0 && player.last_fall_damage == 0 {
                 // Applied after releasing the player borrow below.
                 player.last_fall_damage = fall;
@@ -44233,10 +44241,21 @@ impl Game {
                 knockback_strength,
             } => {
                 if let Some(addr) = self.addr_by_runtime(player_id) {
-                    self.damage_player_from(
+                    let dealt = self.damage_player_from(
                         addr, amount, &cause, knockback_from);
+                    // Knockback only when the hit actually
+                    // landed (not i-frames / shield / creative),
+                    // except knockback-only events (wind burst,
+                    // amount 0) whose whole effect is the push.
                     if let Some(from) = knockback_from {
-                        self.knockback_player(addr, from, knockback_strength);
+                        if dealt > 0.0 || amount <= 0.0 {
+                            let blast = matches!(
+                                cause.as_str(),
+                                "explosion" | "wind_burst");
+                            self.knockback_player(
+                                addr, from, knockback_strength,
+                                blast);
+                        }
                     }
                 }
             }
@@ -45334,20 +45353,56 @@ impl Game {
         }
     }
 
-    fn knockback_player(&mut self, addr: SocketAddr, from: [f64; 3], strength: f64) {
+    fn knockback_player(&mut self, addr: SocketAddr, from: [f64; 3], strength: f64, blast: bool) {
+        if !(strength > 0.0) || !strength.is_finite() {
+            return;
+        }
         let (packet, dim) = {
             let player = match self.players.get_mut(&addr) {
                 Some(p) => p,
                 None => return,
             };
-            let dx = player.state.position.0 as f64 - from[0];
-            let dz = player.state.position.2 as f64 - from[2];
-            let len = (dx * dx + dz * dz).sqrt().max(0.001);
-            player.state.velocity = (
-                (dx / len * strength) as f32,
-                0.4,
-                (dz / len * strength) as f32,
-            );
+            // Vanilla: melee knockback halves existing motion
+            // and adds the impulse (vertical capped at the
+            // strength, falling targets are only slowed);
+            // blast impulse is the full 3D direction. The old
+            // absolute set with fixed vy 0.4 launched every
+            // victim identically, ignored knockback
+            // resistance (netherite/attribute), and popped
+            // even zero-strength hits into the air.
+            let current = [
+                player.state.velocity.0 as f64,
+                player.state.velocity.1 as f64,
+                player.state.velocity.2 as f64,
+            ];
+            let pos = [
+                player.state.position.0 as f64,
+                player.state.position.1 as f64,
+                player.state.position.2 as f64,
+            ];
+            let resistance = player.knockback_resistance();
+            let v = if blast {
+                crate::inventory::gameplay::apply_blast_impulse(
+                    current, from,
+                    [pos[0], pos[1] + 0.9, pos[2]],
+                    strength, resistance)
+            } else {
+                crate::inventory::gameplay::apply_knockback(
+                    current, from, pos, strength, resistance)
+            };
+            player.state.velocity =
+                (v[0] as f32, v[1] as f32, v[2] as f32);
+            // Simulated positions no longer raise the fall
+            // peak, so seed it with the launch apex
+            // (vy^2 / 2g, g=0.08) the client will reach.
+            if v[1] > 0.0 {
+                let apex = pos[1] as f32
+                    + (v[1] * v[1] / 0.16) as f32;
+                player.fall_peak_y = Some(
+                    player.fall_peak_y
+                        .map_or(apex, |p| p.max(apex)));
+                player.fall_airborne = true;
+            }
             (set_actor_motion_packet(
                 player.runtime_id(), player.state.velocity),
              player.dimension)
@@ -45931,7 +45986,8 @@ impl Game {
                             dealt,
                         );
                         self.knockback_player(
-                            target, apos3, result.knockback);
+                            target, apos3, result.knockback,
+                            false);
                         if result.fire_ticks > 0 {
                             self.ignite_player(
                                 target, result.fire_ticks);

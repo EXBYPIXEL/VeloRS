@@ -1748,7 +1748,7 @@ pub fn knockback_velocity(
     knockback_resistance: f64,
 ) -> [f64; 3] {
     if !strength.is_finite()
-        || strength < 0.0
+        || strength <= 0.0
         || knockback_resistance.is_nan()
     {
         return [0.0; 3];
@@ -1765,6 +1765,85 @@ pub fn knockback_velocity(
     let kept = 1.0 - knockback_resistance.clamp(0.0, 1.0);
     let scale = strength * kept;
     [dir.x * scale, 0.4 * kept, dir.z * scale]
+}
+
+/// Vanilla knockback applied to a living entity's current
+/// velocity (PocketMine `Living::knockBack`, same shape as
+/// Java `LivingEntity.knockback`): existing motion is halved,
+/// then the horizontal impulse `dir * strength` is added;
+/// vertical becomes `min(strength, vy / 2 + strength)` after
+/// resistance scaling, so a grounded target pops at the
+/// strength (0.4 for a plain hit) while a fast-falling target
+/// is only slowed, never launched upward. Strength 0 (or a
+/// corrupt strength/resistance/direction) leaves velocity
+/// untouched -- the old absolute-set path launched targets
+/// at vy 0.4 even for zero-strength hits.
+pub fn apply_knockback(
+    current: [f64; 3],
+    from: [f64; 3],
+    target: [f64; 3],
+    strength: f64,
+    knockback_resistance: f64,
+) -> [f64; 3] {
+    if !strength.is_finite()
+        || strength <= 0.0
+        || knockback_resistance.is_nan()
+        || current.iter().any(|v| !v.is_finite())
+    {
+        return current;
+    }
+    let dir = velors_core::geometry::Vec3::new(
+        target[0] - from[0], target[1] - from[1], target[2] - from[2],
+    ).velorstal().normalize();
+    if !dir.x.is_finite() || !dir.z.is_finite()
+        || (dir.x == 0.0 && dir.z == 0.0)
+    {
+        return current;
+    }
+    let kept = 1.0 - knockback_resistance.clamp(0.0, 1.0);
+    let scale = strength * kept;
+    [
+        current[0] / 2.0 + dir.x * scale,
+        (current[1] / 2.0 + scale).min(scale),
+        current[2] / 2.0 + dir.z * scale,
+    ]
+}
+
+/// Vanilla explosion/wind-burst impulse: velocity gains the
+/// full 3D direction from the blast centre to the victim
+/// centre times impact (no halving, no fixed vertical pop),
+/// so a blast below launches up and a blast above pushes
+/// down. Corrupt inputs leave velocity untouched.
+pub fn apply_blast_impulse(
+    current: [f64; 3],
+    centre: [f64; 3],
+    target_centre: [f64; 3],
+    impact: f64,
+    knockback_resistance: f64,
+) -> [f64; 3] {
+    if !impact.is_finite()
+        || impact <= 0.0
+        || knockback_resistance.is_nan()
+        || current.iter().any(|v| !v.is_finite())
+    {
+        return current;
+    }
+    let d = [
+        target_centre[0] - centre[0],
+        target_centre[1] - centre[1],
+        target_centre[2] - centre[2],
+    ];
+    let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+    if !len.is_finite() || len < 1e-9 {
+        return current;
+    }
+    let kept = 1.0 - knockback_resistance.clamp(0.0, 1.0);
+    let scale = impact * kept / len;
+    [
+        current[0] + d[0] * scale,
+        current[1] + d[1] * scale,
+        current[2] + d[2] * scale,
+    ]
 }
 
 /// Multiplayer attack validation the PvP branch was missing: same
@@ -4248,6 +4327,40 @@ mod tests {
         assert!(crit.critical && (crit.damage - 15.0).abs() < 1e-9);
         let v = knockback_velocity([0.0, 64.0, 0.0], [1.0, 64.0, 0.0], 0.4, 0.0);
         assert!((v[0] - 0.4).abs() < 1e-9 && (v[1] - 0.4).abs() < 1e-9);
+        // Zero strength: no impulse, no vertical pop.
+        assert_eq!(
+            knockback_velocity([0.0, 64.0, 0.0], [1.0, 64.0, 0.0], 0.0, 0.0),
+            [0.0; 3]);
+        // Vanilla apply: motion halved + impulse, vy capped
+        // at strength; a falling target is slowed, not
+        // launched; resistance scales the impulse.
+        let grounded = apply_knockback(
+            [0.2, 0.0, 0.0], [0.0, 64.0, 0.0], [1.0, 64.0, 0.0],
+            0.4, 0.0);
+        assert!((grounded[0] - 0.5).abs() < 1e-9);
+        assert!((grounded[1] - 0.4).abs() < 1e-9);
+        let falling = apply_knockback(
+            [0.0, -2.0, 0.0], [0.0, 64.0, 0.0], [1.0, 64.0, 0.0],
+            0.4, 0.0);
+        assert!((falling[1] - (-0.6)).abs() < 1e-9);
+        let resisted = apply_knockback(
+            [0.0, 0.0, 0.0], [0.0, 64.0, 0.0], [1.0, 64.0, 0.0],
+            0.4, 0.4);
+        assert!((resisted[0] - 0.24).abs() < 1e-9);
+        assert!((resisted[1] - 0.24).abs() < 1e-9);
+        assert_eq!(
+            apply_knockback(
+                [0.1, -0.5, 0.2], [0.0, 64.0, 0.0],
+                [1.0, 64.0, 0.0], 0.0, 0.0),
+            [0.1, -0.5, 0.2]);
+        // Blast: full 3D impulse, no halving, blast below
+        // launches up, blast above pushes down.
+        let up = apply_blast_impulse(
+            [0.0; 3], [0.0, 63.0, 0.0], [0.0, 64.9, 0.0], 1.0, 0.0);
+        assert!((up[1] - 1.0).abs() < 1e-9);
+        let down = apply_blast_impulse(
+            [0.0; 3], [0.0, 66.0, 0.0], [0.0, 64.9, 0.0], 1.0, 0.0);
+        assert!((down[1] + 1.0).abs() < 1e-9);
         // Cross-dimension / out-of-reach PvP rejected.
         assert!(!can_attack_player([0.0, 64.0, 0.0], 0, 0, false, [1.0, 64.0, 0.0], 1, 0, false, true));
         assert!(!can_attack_player([0.0, 64.0, 0.0], 0, 0, false, [10.0, 64.0, 0.0], 0, 0, false, true));
