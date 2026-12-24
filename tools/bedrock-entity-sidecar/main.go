@@ -1,5 +1,5 @@
 // Command bedrock-entity-sidecar is a separate process that imports
-// the Bedrock entity library (github.com/bedrock-bedrock/entity, cloned
+// the Bedrock entity library (github.com/helix-bedrock/entity, cloned
 // at install time, never vendored into velors) and owns mob AI for
 // velors over stdin/stdout JSON lines when mobai=bedrock. Same
 // pattern as the worldgen sidecar: Bedrock stays on this binary under
@@ -36,9 +36,9 @@ import (
 	"os"
 	"strings"
 
-	"github.com/bedrock-bedrock/entity/behavior"
-	"github.com/bedrock-bedrock/entity/goal"
-	"github.com/bedrock-bedrock/entity/path"
+	"github.com/helix-bedrock/entity/behavior"
+	"github.com/helix-bedrock/entity/goal"
+	"github.com/helix-bedrock/entity/path"
 )
 
 // ---- wire types ----

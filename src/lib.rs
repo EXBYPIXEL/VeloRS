@@ -1096,7 +1096,19 @@ pub mod console {
             return (Level::Warn, "velors::server");
         }
         let lower = raw.to_ascii_lowercase();
-        if raw.starts_with("[!]") || lower.contains("panic") || lower.contains("failed") {
+        // `[worldgen] [!] ...` / `[mobai] [!] ...`: the error
+        // marker after a leading [tag] is still an error, not
+        // Info (startup failures printed INFO then ERROR for
+        // the same line). Only the first tag is stripped, so
+        // a chat line containing [!] later stays Info.
+        let after_tag = match raw.strip_prefix('[').and_then(|r| r.split_once("] ")) {
+            Some((_, rest)) => rest,
+            None => raw,
+        };
+        if raw.starts_with("[!]") || after_tag.starts_with("[!]")
+            || lower.contains("panic")
+            || lower.contains("failed")
+        {
             return (Level::Error, "velors::server");
         }
         if lower.contains("warn") || lower.contains("bad ") || lower.contains("unparsed") {
@@ -1309,6 +1321,8 @@ pub mod console {
             assert_eq!(classify("[mspt] MSPT avg 1.0ms").0, Level::Debug);
             assert_eq!(classify("[net] tick 200 outbound queues []").0, Level::Debug);
             assert_eq!(classify("[packet-timings] tick 9 totals []").0, Level::Warn);
+            assert_eq!(classify("[worldgen] [!] cannot start").0, Level::Error);
+            assert_eq!(classify("[chat] <a> [!] hi").0, Level::Info);
         }
 
         #[test]

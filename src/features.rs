@@ -685,11 +685,11 @@ where
             if !effects.is_empty() {
                 let (block_ticks, fluid_ticks, postprocessing) =
                     effects.counts();
-                eprintln!(
+                crate::console::log(crate::console::Level::Warn, format!(
                     "resident cell feature requested unstamped \
                      effects: {block_ticks} block ticks, \
                      {fluid_ticks} fluid ticks, \
-                     {postprocessing} postprocessing marks");
+                     {postprocessing} postprocessing marks"));
             }
             writes
                 .into_iter()
@@ -697,7 +697,7 @@ where
                 .collect()
         }
         Err(e) => {
-            eprintln!("resident cell feature failed: {e}");
+            crate::console::log(crate::console::Level::Warn, format!("resident cell feature failed: {e}"));
             Vec::new()
         }
     }

@@ -13,8 +13,8 @@ import (
 	"math"
 	"strings"
 
-	"github.com/bedrock-bedrock/entity/behavior"
-	"github.com/bedrock-bedrock/entity/path"
+	"github.com/helix-bedrock/entity/behavior"
+	"github.com/helix-bedrock/entity/path"
 )
 
 func (m *mob) kindIs(kinds ...string) bool {

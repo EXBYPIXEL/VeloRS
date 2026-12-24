@@ -1237,9 +1237,9 @@ fn log_registry_once(key: &str, reason: String) {
         Err(poisoned) => poisoned.into_inner().insert(key.to_string()),
     };
     if first {
-        eprintln!(
+        crate::console::log(crate::console::Level::Warn, format!(
             "gameplay: enchant registry: {reason}; \
-             the affected Velors magnitude reads 0");
+             the affected Velors magnitude reads 0"));
     }
 }
 
@@ -2293,25 +2293,25 @@ fn velors_enchants() -> &'static velors_items::enchant::Enchantments {
         {
             Ok(Some(reg)) if !reg.list.is_empty() => reg,
             Ok(Some(_)) => {
-                eprintln!(
+                crate::console::log(crate::console::Level::Warn, format!(
                     "gameplay: enchant registry: with_entries \
                      accepted {entry_count} definitions but \
                      built an empty registry; all Velors \
-                     enchant magnitudes will read 0");
+                     enchant magnitudes will read 0"));
                 velors_items::enchant::Enchantments::default()
             }
             Ok(None) => {
-                eprintln!(
+                crate::console::log(crate::console::Level::Warn, format!(
                     "gameplay: enchant registry: with_entries \
                      returned None for {entry_count} definitions; \
-                     all Velors enchant magnitudes will read 0");
+                     all Velors enchant magnitudes will read 0"));
                 velors_items::enchant::Enchantments::default()
             }
             Err(error) => {
-                eprintln!(
+                crate::console::log(crate::console::Level::Warn, format!(
                     "gameplay: enchant registry: build failed \
                      for {entry_count} definitions: {error}; \
-                     all Velors enchant magnitudes will read 0");
+                     all Velors enchant magnitudes will read 0"));
                 velors_items::enchant::Enchantments::default()
             }
         };
@@ -2364,11 +2364,11 @@ fn velors_enchants() -> &'static velors_items::enchant::Enchantments {
                         }
                     });
                 if !present {
-                    eprintln!(
+                    crate::console::log(crate::console::Level::Warn, format!(
                         "gameplay: enchant registry: \
                          minecraft:{name} is missing its \
                          {component} effect definition; that \
-                         Velors magnitude will read 0");
+                         Velors magnitude will read 0"));
                 }
             }
         }

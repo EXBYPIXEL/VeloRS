@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 	"sort"
 
-	"github.com/bedrock-bedrock/worldgen/biome"
-	"github.com/bedrock-bedrock/worldgen/blocks"
+	"github.com/helix-bedrock/worldgen/biome"
+	"github.com/helix-bedrock/worldgen/blocks"
 )
 
 // PinnedCommit is the Bedrock worldgen commit this sidecar is built and

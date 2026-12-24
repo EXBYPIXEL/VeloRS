@@ -1,5 +1,5 @@
 // Command bedrock-sidecar is a separate process that imports the Bedrock
-// worldgen library (github.com/bedrock-bedrock/worldgen, cloned at
+// worldgen library (github.com/helix-bedrock/worldgen, cloned at
 // install time, never vendored into velors) and serves generated
 // chunks to velors over stdin/stdout. Keeping Bedrock in its own
 // process keeps its PolyForm Noncommercial terms on this binary only;
@@ -69,11 +69,11 @@ import (
 	"sort"
 	"sync"
 
-	"github.com/bedrock-bedrock/worldgen/blocks"
-	"github.com/bedrock-bedrock/worldgen/end"
-	"github.com/bedrock-bedrock/worldgen/nether"
-	"github.com/bedrock-bedrock/worldgen/overworld"
-	"github.com/bedrock-bedrock/worldgen/structure"
+	"github.com/helix-bedrock/worldgen/blocks"
+	"github.com/helix-bedrock/worldgen/end"
+	"github.com/helix-bedrock/worldgen/nether"
+	"github.com/helix-bedrock/worldgen/overworld"
+	"github.com/helix-bedrock/worldgen/structure"
 
 	"velors/bedrock-sidecar/internal/bedrockreg"
 )

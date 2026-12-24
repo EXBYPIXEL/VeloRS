@@ -3546,12 +3546,12 @@ fn stamp_nether_column(
             static LOGGED: std::sync::Once =
                 std::sync::Once::new();
             LOGGED.call_once(|| {
-                eprintln!(
+                crate::console::log(crate::console::Level::Warn, format!(
                     "velors: nether block_column \
                      decode failed (block={block} \
                      origin={origin:?}): {err}; stamping \
                      nothing (further column decode errors \
-                     suppressed this process)");
+                     suppressed this process)"));
             });
         }
     }
@@ -3712,12 +3712,12 @@ fn stamp_nether_glowstone_cluster(
             static LOGGED: std::sync::Once =
                 std::sync::Once::new();
             LOGGED.call_once(|| {
-                eprintln!(
+                crate::console::log(crate::console::Level::Warn, format!(
                     "velors: glowstone decode \
                      failed (origin={origin:?}): {err}; \
                      stamping nothing (further glowstone \
                      decode errors suppressed this \
-                     process)");
+                     process)"));
             });
         }
     }
@@ -3890,12 +3890,12 @@ fn stamp_nether_simple_block_read(
             static LOGGED: std::sync::Once =
                 std::sync::Once::new();
             LOGGED.call_once(|| {
-                eprintln!(
+                crate::console::log(crate::console::Level::Warn, format!(
                     "velors: simple_block decode \
                      failed (block={block} \
                      origin={origin:?}): {err}; stamping \
                      nothing (further simple_block decode \
-                     errors suppressed this process)");
+                     errors suppressed this process)"));
             });
         }
     }
@@ -3972,11 +3972,11 @@ fn nether_fungus_tree(overlay: &mut Overlay, bounds: Bounds,
             static LOGGED: std::sync::Once =
                 std::sync::Once::new();
             LOGGED.call_once(|| {
-                eprintln!(
+                crate::console::log(crate::console::Level::Warn, format!(
                     "velors: huge_fungus decode failed \
                      (kind={kind} origin=({x},{y},{z})): {err}; \
                      stamping nothing (further fungus decode \
-                     errors suppressed this process)");
+                     errors suppressed this process)"));
             });
         }
     }
@@ -4060,12 +4060,12 @@ fn weeping_vine_strand(overlay: &mut Overlay, bounds: Bounds,
             static LOGGED: std::sync::Once =
                 std::sync::Once::new();
             LOGGED.call_once(|| {
-                eprintln!(
+                crate::console::log(crate::console::Level::Warn, format!(
                     "velors: weeping-vines preset \
                      decode failed (origin=({x}, {}, {z})): \
                      {err}; stamping nothing (further \
                      weeping preset errors suppressed this \
-                     process)", hat_y - 1);
+                     process)", hat_y - 1));
             });
             return;
         }
@@ -4098,12 +4098,12 @@ fn weeping_vine_strand(overlay: &mut Overlay, bounds: Bounds,
         static LOGGED: std::sync::Once =
             std::sync::Once::new();
         LOGGED.call_once(|| {
-            eprintln!(
+            crate::console::log(crate::console::Level::Warn, format!(
                 "velors: weeping-vines preset \
                  outcome malformed ({} cells, origin=({x}, \
                  {}, {z})); stamping nothing (further \
                  malformed outcomes suppressed this \
-                 process)", cells.len(), hat_y - 1);
+                 process)", cells.len(), hat_y - 1));
         });
         return;
     }
@@ -4158,12 +4158,12 @@ fn twisting_vine_column(overlay: &mut Overlay, bounds: Bounds,
             static LOGGED: std::sync::Once =
                 std::sync::Once::new();
             LOGGED.call_once(|| {
-                eprintln!(
+                crate::console::log(crate::console::Level::Warn, format!(
                     "velors: twisting-vines preset \
                      decode failed (origin=({x}, {}, {z})): \
                      {err}; stamping nothing (further \
                      twisting preset errors suppressed this \
-                     process)", floor + 1);
+                     process)", floor + 1));
             });
             return;
         }
@@ -4175,12 +4175,12 @@ fn twisting_vine_column(overlay: &mut Overlay, bounds: Bounds,
         static LOGGED: std::sync::Once =
             std::sync::Once::new();
         LOGGED.call_once(|| {
-            eprintln!(
+            crate::console::log(crate::console::Level::Warn, format!(
                 "velors: twisting-vines preset \
                  outcome malformed ({} cells, origin=({x}, \
                  {}, {z})); stamping nothing (further \
                  malformed outcomes suppressed this \
-                 process)", cells.len(), floor + 1);
+                 process)", cells.len(), floor + 1));
         });
         return;
     }
@@ -4909,13 +4909,13 @@ fn stamp_nether_basalt_column_attempts(
                 static LOGGED: std::sync::Once =
                     std::sync::Once::new();
                 LOGGED.call_once(|| {
-                    eprintln!(
+                    crate::console::log(crate::console::Level::Warn, format!(
                         "velors: projected basalt \
                          columns decode/place failed \
                          (origin=({x}, {}, {z})): {err}; \
                          stamping nothing (further \
                          projected errors suppressed this \
-                         process)", floor + 1);
+                         process)", floor + 1));
                 });
             }
         }
@@ -5612,12 +5612,12 @@ fn chorus_tree(overlay: &mut Overlay, bounds: Bounds, gen: &Gen,
             static LOGGED: std::sync::Once =
                 std::sync::Once::new();
             LOGGED.call_once(|| {
-                eprintln!(
+                crate::console::log(crate::console::Level::Warn, format!(
                     "velors: chorus decode failed \
                      (origin=({x}, {y}, {z})): {err}; \
                      stamping nothing (further chorus \
                      decode errors suppressed this \
-                     process)");
+                     process)"));
             });
         }
     }

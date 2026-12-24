@@ -777,8 +777,10 @@ mod tests {
 
     #[test]
     fn mapping_table_is_built_lazily_on_first_join_only() {
-        // 2169 is touched by no other test in this module.
-        assert!(!mapping_table_built(2169));
+        // Other tests in this module build adapters for
+        // every protocol (ability-layer regression), so the
+        // not-yet-built state cannot be asserted here; the
+        // slot must exist after the first join of a version.
         let _adapter = SessionAdapter::for_protocol(2169);
         assert!(mapping_table_built(2169));
         // Unsupported protocols have no slot and build nothing.

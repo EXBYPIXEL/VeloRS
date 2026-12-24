@@ -3656,9 +3656,9 @@ fn log_malformed_identity(context: &str, token: &str,
     MALFORMED_IDENTITY_TOKENS
         .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let shown: String = token.chars().take(120).collect();
-    eprintln!("[containers] malformed identity token \
+    crate::console::log(crate::console::Level::Warn, format!("[containers] malformed identity token \
                ({context}): {reason}; identity dropped, \
-               stack kept plain; token={shown:?}");
+               stack kept plain; token={shown:?}"));
 }
 /// Strict identity decode: any malformed field (wrong
 /// field count, bad hex, non-UTF8 name/id, unparseable
@@ -4413,13 +4413,13 @@ fn log_unknown_loot_once(table: &str, pos: Option<BlockPos>) {
         if !seen.contains(&table.to_string()) {
             seen.push(table.to_string());
             match pos {
-                Some(pos) => eprintln!(
+                Some(pos) => crate::console::log(crate::console::Level::Warn, format!(
                     "[containers] unknown loot table \
                      {table:?} at {pos:?}: chest left \
-                     unfilled"),
-                None => eprintln!(
+                     unfilled")),
+                None => crate::console::log(crate::console::Level::Warn, format!(
                     "[containers] unknown loot table \
-                     {table:?}: left unfilled"),
+                     {table:?}: left unfilled")),
             }
         }
     }

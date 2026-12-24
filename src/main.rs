@@ -1004,7 +1004,11 @@ fn run_simple_console(handle: &ServerHandle, config: &Config) -> bool {
     // still print over this prompt (no line editor here); the
     // next prompt redraws after the command, and input itself
     // is never lost because the terminal echoes it.
-    let prompt = stdin.is_terminal();
+    // Both ends: stdin TTY + stdout redirected to a log file
+    // must not write `$ ` prompt bytes into that file (the
+    // rustyline gate above already requires both; the plain
+    // prompt leaked where the line editor did not).
+    let prompt = stdin.is_terminal() && std::io::stdout().is_terminal();
     let mut reader = stdin.lock();
     run_simple_console_lines(
         &mut reader,

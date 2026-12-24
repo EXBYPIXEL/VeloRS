@@ -9463,7 +9463,7 @@ fn village_snow_pile(
         // three-way return is never collapsed).
         Ok(None) => return 0,
         Err(e) => {
-            eprintln!("village pile_snow attempt: {e}");
+            crate::console::log(crate::console::Level::Warn, format!("village pile_snow attempt: {e}"));
             return 0;
         }
     };

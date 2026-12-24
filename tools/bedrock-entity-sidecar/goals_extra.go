@@ -11,8 +11,8 @@ package main
 import (
 	"strings"
 
-	"github.com/bedrock-bedrock/entity/behavior"
-	"github.com/bedrock-bedrock/entity/goal"
+	"github.com/helix-bedrock/entity/behavior"
+	"github.com/helix-bedrock/entity/goal"
 )
 
 func addExtraGoals(w *world, m *mob, add func(int32, goal.Goal)) {
