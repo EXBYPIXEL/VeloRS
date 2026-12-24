@@ -417,8 +417,17 @@ pub fn resource_packs_info_packet_for(protocol: u32) -> Vec<u8> {
             w.string(""); // world template version
             w.le16(0); // resource packs
         }
+        2168 | 2169 | 2193 | 2225 => {
+            w.bool(false); // force disable vibrant visuals
+            w.bytes(&[0u8; 16]); // world template uuid (nil)
+            w.string(""); // world template version
+            // >=2168 the pack list count is a varuint, not
+            // the le16 of 818..=1001: one trailing byte here
+            // leaves the packet malformed for those clients.
+            w.varuint(0); // resource packs
+        }
         _ => {
-            // 818..=2225
+            // 818..=1001
             w.bool(false); // force disable vibrant visuals
             w.bytes(&[0u8; 16]); // world template uuid (nil)
             w.string(""); // world template version
@@ -813,7 +822,10 @@ mod tests {
             (800, 1 + 3 + 16 + 1 + 2),
             (818, 1 + 4 + 16 + 1 + 2),
             (1001, 1 + 4 + 16 + 1 + 2),
-            (2225, 1 + 4 + 16 + 1 + 2),
+            // >=2168: varuint pack count, one byte shorter.
+            (2168, 1 + 4 + 16 + 1 + 1),
+            (2193, 1 + 4 + 16 + 1 + 1),
+            (2225, 1 + 4 + 16 + 1 + 1),
         ];
         for (protocol, len) in cases {
             let pkt = resource_packs_info_packet_for(*protocol);

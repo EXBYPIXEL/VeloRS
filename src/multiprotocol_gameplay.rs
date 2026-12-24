@@ -1364,6 +1364,14 @@ fn translate_level_chunk<'a>(
         w.bool(false); // optional subchunk limit: absent
     }
     w.bool(cache);
+    if protocol >= 2168 {
+        // >=2168 always carries the cache-blob list after
+        // cache_enabled (empty here: native never sends
+        // blobs); without it the client reads the chunk
+        // payload itself as blob hashes and the packet
+        // runs off the end.
+        w.varuint(0); // cache blobs
+    }
     w.varuint(out_payload.len() as u64);
     w.bytes(&out_payload);
     if protocol >= 2225 {
@@ -1634,7 +1642,6 @@ fn translate_add_item_actor(
     let unique = r.varint()?;
     let runtime = r.varuint()?;
     let stack = read_internal_stack(&mut r, StackForm::Wrapper)?;
-    let tail = packet[r.pos..].to_vec();
     let mut w = Writer::new();
     w.packet(PK_ADD_ITEM_ACTOR);
     w.varint(unique);
@@ -1645,7 +1652,15 @@ fn translate_add_item_actor(
         stack.as_ref(),
         stack_form_equipment(protocol),
     );
-    w.bytes(&tail);
+    if protocol < 2168 {
+        w.bytes(&packet[r.pos..]);
+        return Some(w.finish());
+    }
+    // Tail: position + velocity vec3s, entity metadata
+    // (>=2168 entry shape), from-fishing bool.
+    w.bytes(r.bytes(12 + 12)?);
+    copy_entity_metadata(protocol, &mut r, &mut w)?;
+    w.bytes(&packet[r.pos..]);
     Some(w.finish())
 }
 
@@ -1682,35 +1697,48 @@ fn translate_ability_data(
     Some(())
 }
 
-/// Skip one native entity-metadata map (varuint count, then
-/// key/type/value entries) in `r`, copying it verbatim to
-/// `w`. Compound-tag values are not skipped: the native
-/// player metadata never emits them, and guessing an NBT
-/// length here would risk forwarding a malformed packet.
+/// Copy one native entity-metadata map (varuint count, then
+/// key/type/value entries) from `r` to `w` in this client's
+/// shape. >=2168 entries carry the type id twice: varuint
+/// then a raw u8 of the same value; forwarding the native
+/// single-id entry desyncs every following entry and the
+/// client rejects the packet. Compound-tag values are not
+/// copied: the native metadata never emits them, and
+/// guessing an NBT length here would risk forwarding a
+/// malformed packet.
 fn copy_entity_metadata(
+    protocol: u32,
     r: &mut Reader,
     w: &mut Writer,
 ) -> Option<()> {
-    let start = r.pos;
     let count = r.varuint()?;
     if count > 256 {
         return None;
     }
+    w.varuint(count);
     for _ in 0..count {
-        let _key = r.varuint()?;
-        match r.varuint()? {
-            0 => { r.bytes(1)?; } // byte
-            1 => { r.bytes(2)?; } // int16 LE
-            2 => { r.varint()?; } // varint32
-            3 => { r.bytes(4)?; } // float32 LE
-            4 => { r.string()?; } // string
-            6 => { r.block_pos()?; } // block position
-            7 => { r.varint()?; } // varint64
-            8 => { r.bytes(12)?; } // vec3
+        let key = r.varuint()?;
+        let kind = r.varuint()?;
+        w.varuint(key);
+        w.varuint(kind);
+        if protocol >= 2168 {
+            w.u8(kind as u8);
+        }
+        match kind {
+            0 => { w.bytes(r.bytes(1)?); } // byte
+            1 => { w.bytes(r.bytes(2)?); } // int16 LE
+            2 => { w.varint(r.varint()?); } // varint32
+            3 => { w.bytes(r.bytes(4)?); } // float32 LE
+            4 => { w.string(&r.string()?); } // string
+            6 => {
+                let pos = r.block_pos()?;
+                write_block_pos_for(w, protocol, pos);
+            } // block position
+            7 => { w.varint(r.varint()?); } // varint64
+            8 => { w.bytes(r.bytes(12)?); } // vec3
             _ => return None,
         }
     }
-    w.bytes(&r.buf[start..r.pos]);
     Some(())
 }
 
@@ -1754,7 +1782,7 @@ fn translate_add_player(
     // rest is copied verbatim once located.
     let gamemode = r.varint()?;
     w.varint(gamemode);
-    copy_entity_metadata(&mut r, &mut w)?;
+    copy_entity_metadata(protocol, &mut r, &mut w)?;
     // PropertySyncData: int count + entries, float count +
     // entries. The native encoder sends both empty; parse
     // the counts anyway so a future non-empty form is
@@ -1766,6 +1794,97 @@ fn translate_add_player(
     w.varuint(0);
     translate_ability_data(&mut r, &mut w)?;
     w.bytes(&packet[r.pos..]);
+    Some(w.finish())
+}
+
+/// SetActorData: runtime id, entity metadata, then the
+/// synced-property counts and tick verbatim. Only the
+/// >=2168 metadata entry shape differs from native.
+fn translate_set_actor_data(
+    protocol: u32,
+    packet: &[u8],
+    payload_at: usize,
+) -> Option<Vec<u8>> {
+    if protocol < 2168 {
+        return Some(packet.to_vec());
+    }
+    let mut r = Reader::new(packet);
+    r.pos = payload_at;
+    let runtime = r.varuint()?;
+    let mut w = Writer::with_capacity(packet.len() + 16);
+    w.packet(PK_SET_ACTOR_DATA);
+    w.varuint(runtime);
+    copy_entity_metadata(protocol, &mut r, &mut w)?;
+    w.bytes(&packet[r.pos..]);
+    Some(w.finish())
+}
+
+/// AddActor for >=2168: native shape with the metadata map
+/// rewritten to the >=2168 entry shape; 2225 also gains the
+/// trailing optional passenger-of-block byte. Below 2168
+/// the native packet is already the client shape.
+fn translate_add_actor(
+    protocol: u32,
+    packet: &[u8],
+    payload_at: usize,
+) -> Option<Vec<u8>> {
+    if protocol < 2168 {
+        return Some(packet.to_vec());
+    }
+    let mut r = Reader::new(packet);
+    r.pos = payload_at;
+    let unique = r.varint()?;
+    let runtime = r.varuint()?;
+    let kind = r.string()?;
+    // Position, velocity, pitch/yaw/head-yaw/body-yaw.
+    let fixed = r.bytes(12 + 12 + 16)?.to_vec();
+    let attributes = r.varuint()?;
+    if attributes > 64 {
+        return None;
+    }
+    let mut w = Writer::with_capacity(packet.len() + 16);
+    w.packet(PK_ADD_ACTOR);
+    w.varint(unique);
+    w.varuint(runtime);
+    w.string(&kind);
+    w.bytes(&fixed);
+    w.varuint(attributes);
+    for _ in 0..attributes {
+        w.string(&r.string()?);
+        w.bytes(r.bytes(12)?); // min / current / max
+    }
+    copy_entity_metadata(protocol, &mut r, &mut w)?;
+    w.bytes(&packet[r.pos..]); // synced props + links
+    if protocol >= 2225 {
+        w.bool(false); // optional passenger-of-block: absent
+    }
+    Some(w.finish())
+}
+
+/// CorrectPlayerMovePrediction: >=827 inserts a rotation
+/// vec2 and an optional vehicle angular velocity between
+/// velocity and on-ground; the native packet is nine bytes
+/// short for those clients.
+fn translate_correct_player_move_prediction(
+    protocol: u32,
+    packet: &[u8],
+    payload_at: usize,
+) -> Option<Vec<u8>> {
+    if protocol < 827 {
+        return Some(packet.to_vec());
+    }
+    let mut r = Reader::new(packet);
+    r.pos = payload_at;
+    let prediction_type = r.u8()?;
+    let fixed = r.bytes(12 + 12)?.to_vec(); // position + velocity
+    let mut w = Writer::with_capacity(packet.len() + 9);
+    w.packet(PK_CORRECT_PLAYER_MOVE_PREDICTION);
+    w.u8(prediction_type);
+    w.bytes(&fixed);
+    w.lef32(0.0); // rotation pitch
+    w.lef32(0.0); // rotation yaw
+    w.bool(false); // vehicle angular velocity: absent
+    w.bytes(&packet[r.pos..]); // on-ground + tick
     Some(w.finish())
 }
 
@@ -1788,7 +1907,7 @@ fn translate_text_outbound(
     };
     let message = r.string()?;
     let mut parameters = Vec::new();
-    if matches!(text_type, 2 | 3 | 4 | 5) && r.remaining() > 0 {
+    if matches!(text_type, 2 | 3 | 4) && r.remaining() > 0 {
         let count = r.varuint32()? as usize;
         if count > 64 {
             return None;
@@ -1807,27 +1926,20 @@ fn translate_text_outbound(
     let xuid = tail(&mut r)?;
     let platform = tail(&mut r)?;
     let filtered = tail(&mut r)?;
-    let (category, names): (u8, &[&str]) = match text_type {
-        1 | 7 | 8 => (1, &["chat", "whisper", "announcement"]),
-        2 | 3 | 4 => (2, &["translate", "popup", "jukeboxPopup"]),
-        _ => (
-            0,
-            &[
-                "raw",
-                "tip",
-                "systemMessage",
-                "textObjectWhisper",
-                "textObjectAnnouncement",
-                "textObject",
-            ],
-        ),
+    // >=898 shape: localize, then the type discriminant
+    // (898 alone; >=924 a category byte before it: chat-like
+    // 1, translate-like 2, everything else 0), variant
+    // fields, xuid, platform, optional filtered message.
+    let category: u8 = match text_type {
+        1 | 7 | 8 => 1,
+        2 | 3 | 4 => 2,
+        _ => 0,
     };
     let mut w = Writer::new();
     w.packet(PK_TEXT);
     w.bool(localize);
-    w.u8(category);
-    for name in names {
-        w.string(name);
+    if protocol >= 924 {
+        w.u8(category);
     }
     w.u8(text_type);
     if category == 1 {
@@ -2016,13 +2128,18 @@ pub fn translate_outbound<'a>(
             translate_add_player(protocol, packet, payload_at).map(std::borrow::Cow::Owned)
         }
         PK_ADD_ACTOR => {
-            if protocol >= 2225 {
-                let mut out = packet.to_vec();
-                out.push(0); // optional passenger-of-block
-                Some(std::borrow::Cow::Owned(out))
-            } else {
-                Some(std::borrow::Cow::Borrowed(packet))
-            }
+            translate_add_actor(protocol, packet, payload_at)
+                .map(std::borrow::Cow::Owned)
+        }
+        PK_SET_ACTOR_DATA => {
+            translate_set_actor_data(protocol, packet, payload_at)
+                .map(std::borrow::Cow::Owned)
+        }
+        PK_CORRECT_PLAYER_MOVE_PREDICTION => {
+            translate_correct_player_move_prediction(
+                protocol, packet, payload_at,
+            )
+            .map(std::borrow::Cow::Owned)
         }
         PK_MOVE_PLAYER => {
             translate_move_player_outbound(
@@ -2304,8 +2421,8 @@ pub fn translate_outbound<'a>(
         | PK_MOVE_ACTOR_ABSOLUTE | PK_SET_ACTOR_MOTION
         | PK_SET_ACTOR_LINK | PK_UPDATE_ATTRIBUTES
         | PK_UPDATE_ADVENTURE_SETTINGS
-        | PK_SET_ACTOR_DATA | PK_AVAILABLE_ACTOR_IDENTIFIERS
-        | PK_RESPAWN | PK_CORRECT_PLAYER_MOVE_PREDICTION
+        | PK_AVAILABLE_ACTOR_IDENTIFIERS
+        | PK_RESPAWN
         | PK_ITEM_STACK_RESPONSE | PK_TRANSFER
         | PK_SPAWN_PARTICLE_EFFECT | PK_HURT_ARMOR
         | PK_SPAWN_EXPERIENCE_ORB | PK_TOAST_REQUEST
@@ -3338,16 +3455,18 @@ fn translate_text_inbound(
     let mut r = Reader::new(packet);
     r.pos = payload_at;
     let localize = r.bool()?;
-    let category = r.u8()?;
-    let name_count = match category {
-        0 => 6,
-        1 | 2 => 3,
-        _ => return None,
-    };
-    for _ in 0..name_count {
-        r.string()?;
+    // >=924 carries a category byte before the type
+    // discriminant; 898 has the discriminant alone. The
+    // category is derived from the type, never trusted.
+    if protocol >= 924 {
+        let _category = r.u8()?;
     }
     let text_type = r.u8()?;
+    let category: u8 = match text_type {
+        1 | 7 | 8 => 1,
+        2 | 3 | 4 => 2,
+        _ => 0,
+    };
     let source = if category == 1 {
         Some(r.string()?)
     } else {

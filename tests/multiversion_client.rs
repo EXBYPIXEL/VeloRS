@@ -489,9 +489,8 @@ fn chat_packet(protocol: u32, message: &str) -> Vec<u8> {
         p.push(0); // filtered present flag
     } else {
         p.push(0); // localize
-        p.push(1); // category chat
-        for _ in 0..3 {
-            string(&mut p, "");
+        if protocol >= 924 {
+            p.push(1); // category chat
         }
         p.push(1); // text type chat
         string(&mut p, &format!("MV{}", protocol));
