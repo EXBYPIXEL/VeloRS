@@ -1649,6 +1649,71 @@ fn translate_add_item_actor(
     Some(w.finish())
 }
 
+/// AbilityData (UpdateAbilities body, also embedded in
+/// AddPlayer) rewritten from the native 766 layer shape to
+/// the >=776 shape: protocol 776 added a vertical fly speed
+/// float between the horizontal fly speed and the walk speed
+/// of every layer (AbilitiesIndex 19), so a native layer is
+/// four bytes short for those clients and the whole packet
+/// is rejected as malformed. Reads the native form from `r`
+/// and writes the client form to `w`; `None` on any shape
+/// this does not recognise (drop, never forward by guess).
+fn translate_ability_data(
+    r: &mut Reader,
+    w: &mut Writer,
+) -> Option<()> {
+    // lei64 unique id, player/command permission bytes.
+    w.bytes(r.bytes(8 + 1 + 1)?);
+    let layers = r.u8()?;
+    w.u8(layers);
+    for _ in 0..layers {
+        // le16 layer type, le32 abilities set, le32 values,
+        // lef32 fly speed, lef32 walk speed (native).
+        let layer = r.bytes(2 + 4 + 4 + 4 + 4)?;
+        let set = u32::from_le_bytes([
+            layer[2], layer[3], layer[4], layer[5],
+        ]) | (1 << 19); // vertical fly speed is set
+        w.bytes(&layer[..2]);
+        w.le32(set);
+        w.bytes(&layer[6..14]); // values + fly speed
+        w.lef32(1.0); // base vertical fly speed
+        w.bytes(&layer[14..18]); // walk speed
+    }
+    Some(())
+}
+
+/// Skip one native entity-metadata map (varuint count, then
+/// key/type/value entries) in `r`, copying it verbatim to
+/// `w`. Compound-tag values are not skipped: the native
+/// player metadata never emits them, and guessing an NBT
+/// length here would risk forwarding a malformed packet.
+fn copy_entity_metadata(
+    r: &mut Reader,
+    w: &mut Writer,
+) -> Option<()> {
+    let start = r.pos;
+    let count = r.varuint()?;
+    if count > 256 {
+        return None;
+    }
+    for _ in 0..count {
+        let _key = r.varuint()?;
+        match r.varuint()? {
+            0 => { r.bytes(1)?; } // byte
+            1 => { r.bytes(2)?; } // int16 LE
+            2 => { r.varint()?; } // varint32
+            3 => { r.bytes(4)?; } // float32 LE
+            4 => { r.string()?; } // string
+            6 => { r.block_pos()?; } // block position
+            7 => { r.varint()?; } // varint64
+            8 => { r.bytes(12)?; } // vec3
+            _ => return None,
+        }
+    }
+    w.bytes(&r.buf[start..r.pos]);
+    Some(())
+}
+
 fn translate_add_player(
     protocol: u32,
     packet: &[u8],
@@ -1665,7 +1730,6 @@ fn translate_add_player(
     let platform = r.string()?;
     let fixed = r.bytes(12 + 12 + 12)?.to_vec();
     let held = read_internal_stack(&mut r, StackForm::Wrapper)?;
-    let tail = packet[r.pos..].to_vec();
     let mut w = Writer::with_capacity(packet.len() + 32);
     w.packet(PK_ADD_PLAYER);
     w.bytes(&uuid);
@@ -1679,7 +1743,29 @@ fn translate_add_player(
         held.as_ref(),
         stack_form_equipment(protocol),
     );
-    w.bytes(&tail);
+    if protocol < 776 {
+        w.bytes(&packet[r.pos..]);
+        return Some(w.finish());
+    }
+    // Tail: varint game type, entity metadata, property
+    // sync counts, embedded AbilityData, then links /
+    // platform. The AbilityData layers need the >=776
+    // vertical fly speed (see translate_ability_data); the
+    // rest is copied verbatim once located.
+    let gamemode = r.varint()?;
+    w.varint(gamemode);
+    copy_entity_metadata(&mut r, &mut w)?;
+    // PropertySyncData: int count + entries, float count +
+    // entries. The native encoder sends both empty; parse
+    // the counts anyway so a future non-empty form is
+    // dropped instead of desyncing the AbilityData offset.
+    if r.varuint()? != 0 || r.varuint()? != 0 {
+        return None;
+    }
+    w.varuint(0);
+    w.varuint(0);
+    translate_ability_data(&mut r, &mut w)?;
+    w.bytes(&packet[r.pos..]);
     Some(w.finish())
 }
 
@@ -2044,11 +2130,48 @@ pub fn translate_outbound<'a>(
                 Some(std::borrow::Cow::Borrowed(packet))
             }
         }
+        PK_UPDATE_ABILITIES => {
+            if protocol < 776 {
+                Some(std::borrow::Cow::Borrowed(packet))
+            } else {
+                // >=776 layers carry a vertical fly speed
+                // float the native shape lacks; forwarding
+                // native bytes here is a malformed packet
+                // for those clients (join-time kick).
+                let mut r = Reader::new(packet);
+                r.pos = payload_at;
+                let mut w = Writer::with_capacity(packet.len() + 8);
+                w.packet(PK_UPDATE_ABILITIES);
+                translate_ability_data(&mut r, &mut w)?;
+                if r.pos != packet.len() {
+                    return None;
+                }
+                Some(std::borrow::Cow::Owned(w.finish()))
+            }
+        }
         PK_BOSS_EVENT => {
             if protocol >= 1001 {
                 None
-            } else {
+            } else if protocol < 776 {
                 Some(std::borrow::Cow::Borrowed(packet))
+            } else {
+                // >=776 show/title events carry a filtered
+                // title string after the title; insert the
+                // empty form so the rest stays aligned.
+                let mut r = Reader::new(packet);
+                r.pos = payload_at;
+                let _boss = r.varint()?;
+                let event = r.varuint()?;
+                if event != 0 && event != 5 {
+                    return Some(std::borrow::Cow::Borrowed(packet));
+                }
+                let _title = r.string()?;
+                let mut out =
+                    Vec::with_capacity(packet.len() + 1);
+                out.extend_from_slice(&packet[..r.pos]);
+                out.push(0); // filtered title: empty
+                out.extend_from_slice(&packet[r.pos..]);
+                Some(std::borrow::Cow::Owned(out))
             }
         }
         PK_SET_SCORE => {
@@ -2180,7 +2303,7 @@ pub fn translate_outbound<'a>(
         | PK_REMOVE_ACTOR | PK_TAKE_ITEM_ACTOR
         | PK_MOVE_ACTOR_ABSOLUTE | PK_SET_ACTOR_MOTION
         | PK_SET_ACTOR_LINK | PK_UPDATE_ATTRIBUTES
-        | PK_UPDATE_ABILITIES | PK_UPDATE_ADVENTURE_SETTINGS
+        | PK_UPDATE_ADVENTURE_SETTINGS
         | PK_SET_ACTOR_DATA | PK_AVAILABLE_ACTOR_IDENTIFIERS
         | PK_RESPAWN | PK_CORRECT_PLAYER_MOVE_PREDICTION
         | PK_ITEM_STACK_RESPONSE | PK_TRANSFER
@@ -3812,6 +3935,100 @@ mod gameplay_tests {
             String::from_utf8_lossy(&native)
                 .contains("pale_oak_log")
         );
+    }
+
+    #[test]
+    fn ability_layers_gain_vertical_fly_speed_from_776() {
+        // Regression (issue 6): protocol 776 added a vertical
+        // fly speed float to every ability layer. The native
+        // UpdateAbilities / AddPlayer bytes forwarded unchanged
+        // are four bytes short per layer for >=776 clients
+        // (818 included), which reject the packet and kick
+        // during join, before spawn.
+        let player = PlayerState::default();
+        let abilities =
+            crate::packets::update_abilities_packet(&player);
+        let add_player =
+            crate::packets::add_player_packet(&player);
+        let boss = crate::packets::boss_event_packet(
+            7, 0, "Boss", 1.0, 5, 0, 0,
+        );
+        for (protocol, _) in SUPPORTED {
+            let adapter = SessionAdapter::for_protocol(*protocol);
+            let out = translate_outbound(&adapter, &abilities)
+                .unwrap_or_else(|| {
+                    panic!("abilities dropped at {protocol}")
+                });
+            if *protocol < 776 {
+                assert_eq!(&*out, &abilities[..], "{protocol}");
+            } else {
+                assert_eq!(
+                    out.len(),
+                    abilities.len() + 4,
+                    "{protocol}"
+                );
+                // Layer: after header, lei64, two permission
+                // bytes and the layer count comes le16 type,
+                // le32 set, le32 values, fly, vertical, walk.
+                let (_, at) = packet_id_and_payload(&out).unwrap();
+                let layer = at + 8 + 1 + 1 + 1;
+                let set = u32::from_le_bytes([
+                    out[layer + 2],
+                    out[layer + 3],
+                    out[layer + 4],
+                    out[layer + 5],
+                ]);
+                assert_ne!(set & (1 << 19), 0, "{protocol}");
+                let vertical = f32::from_le_bytes([
+                    out[layer + 14],
+                    out[layer + 15],
+                    out[layer + 16],
+                    out[layer + 17],
+                ]);
+                assert_eq!(vertical, 1.0, "{protocol}");
+                // Walk speed is the native packet's last float.
+                assert_eq!(
+                    &out[out.len() - 4..],
+                    &abilities[abilities.len() - 4..],
+                    "{protocol}"
+                );
+            }
+            // AddPlayer embeds the same AbilityData.
+            let out = translate_outbound(&adapter, &add_player);
+            if *protocol >= 2225 {
+                assert!(out.is_none(), "{protocol}");
+            } else if *protocol < 776 {
+                assert_eq!(
+                    &*out.unwrap(),
+                    &add_player[..],
+                    "{protocol}"
+                );
+            } else if *protocol < 2168 {
+                assert_eq!(
+                    out.unwrap().len(),
+                    add_player.len() + 4,
+                    "{protocol}"
+                );
+            } else {
+                // >=2168 also rewrites the held stack into
+                // descriptor form, so length is not +4.
+                assert!(out.is_some(), "{protocol}");
+            }
+            // BossEvent show gained a filtered-title string
+            // at the same boundary.
+            let out = translate_outbound(&adapter, &boss);
+            if *protocol >= 1001 {
+                assert!(out.is_none(), "{protocol}");
+            } else if *protocol < 776 {
+                assert_eq!(&*out.unwrap(), &boss[..], "{protocol}");
+            } else {
+                assert_eq!(
+                    out.unwrap().len(),
+                    boss.len() + 1,
+                    "{protocol}"
+                );
+            }
+        }
     }
 
     #[test]

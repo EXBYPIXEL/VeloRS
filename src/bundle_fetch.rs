@@ -1041,12 +1041,12 @@ pub fn ensure_bedrock_registry_data(
             testdata.display()
         ));
     }
-    eprintln!(
+    crate::log_line(format!(
         "[velors] engine data missing; downloading it once \
          from the pinned Bedrock commit {} into {}",
         &BEDROCK_WORLDGEN_COMMIT[..12],
         testdata.display()
-    );
+    ));
     let fetch = |rel: &str, pin: &str, dest: &Path| {
         let ok = std::fs::read(dest)
             .is_ok_and(|b| sha256_hex(&b) == pin);
@@ -1094,16 +1094,16 @@ pub fn ensure_bedrock_registry_data(
         // failed notice download must not brick generation,
         // but it is named in the log, never silent.
         if let Err(e) = fetch(name, pin, &worldgen_dir.join(name)) {
-            eprintln!(
+            crate::log_line(format!(
                 "[velors] warning: could not fetch {name} \
                  beside the registry data: {e}"
-            );
+            ));
         }
     }
-    eprintln!(
+    crate::log_line(format!(
         "[velors] registry data installed in {}",
         testdata.display()
-    );
+    ));
     Ok(Some(testdata))
 }
 
@@ -1116,17 +1116,17 @@ fn ensure_bundle_inner(data_dir: &Path) -> BundleMode {
         .unwrap_or_else(|| data_dir.join(".velors/java-resources"));
     let missing = missing_legs(&bundle_dir, &resources_dir);
     if missing.is_empty() {
-        eprintln!(
+        crate::log_line(format!(
             "[bundle] vanilla bundle {BUNDLE_VERSION} complete \
              beside server ({} + {}); no network used",
             bundle_dir.display(),
             resources_dir.display()
-        );
+        ));
     } else {
-        eprintln!(
+        crate::log_line(format!(
             "[bundle] vanilla bundle incomplete; missing: {}",
             missing.join(", ")
-        );
+        ));
     }
     let mode = if missing.is_empty() {
         BundleMode::Present
@@ -1178,11 +1178,11 @@ fn ensure_bundle_inner(data_dir: &Path) -> BundleMode {
     // fatal like the bundle itself; a failure names itself
     // here instead of silently keeping the hand fallback.
     if let Err(e) = install_stock_loot_root(&bundle_dir) {
-        eprintln!(
+        crate::log_line(format!(
             "[bundle] stock loot root not installed: {e}; \
              block drops keep the built-in fallback unless \
              an operator datapack is present"
-        );
+        ));
     }
     mode
 }
@@ -1695,17 +1695,17 @@ fn fetch_and_convert(
         match load_or_download_jar(&jar_path) {
             Ok(jar) => {
                 if need_convert {
-                    eprintln!(
+                    crate::log_line(format!(
                         "[bundle] converting datapack from \
                          official jar {BUNDLE_VERSION} into \
                          bundle maps + structure templates"
-                    );
+                    ));
                     match convert_jar(&jar, bundle_dir) {
-                        Ok(()) => eprintln!(
+                        Ok(()) => crate::log_line(format!(
                             "[bundle] datapack convert done: \
                              {} maps + structure/ templates",
                             BUNDLE_MAPS.len()
-                        ),
+                        )),
                         Err(e) => errors.push(e),
                     }
                 }
@@ -1741,24 +1741,24 @@ fn fetch_and_convert(
     }
     if need_block_tags {
         match install_block_tags(bundle_dir, resources_dir) {
-            Ok(()) => eprintln!(
+            Ok(()) => crate::log_line(format!(
                 "[bundle] velors-resources/block-tags.json \
                  installed from converted block_tags.json"
-            ),
+            )),
             Err(e) => errors.push(e),
         }
     }
     if need_geyser {
-        eprintln!(
+        crate::log_line(format!(
             "[bundle] fetching pinned GeyserMC mappings \
              (rev {GEYSER_MAPPINGS_REV})"
-        );
+        ));
         match fetch_geyser_mappings(&cache, bundle_dir) {
-            Ok(()) => eprintln!(
+            Ok(()) => crate::log_line(format!(
                 "[bundle] Geyser mappings done: \
                  geyser_block_mapping.json, \
                  geyser_biomes.json, geyser_items.json"
-            ),
+            )),
             Err(e) => errors.push(e),
         }
     }
@@ -1779,18 +1779,18 @@ fn load_or_download_jar(jar_path: &Path) -> Result<Vec<u8>, String> {
         if bytes.len() as u64 == SERVER_JAR_SIZE
             && sha1_hex(&bytes) == SERVER_JAR_SHA1
         {
-            eprintln!(
+            crate::log_line(format!(
                 "[bundle] official server jar {BUNDLE_VERSION} \
                  already cached locally; sha1 checksum ok"
-            );
+            ));
             return Ok(bytes);
         }
     }
-    eprintln!(
+    crate::log_line(format!(
         "[bundle] downloading official Mojang server jar \
          {BUNDLE_VERSION} ({SERVER_JAR_SIZE} bytes, pinned \
          sha1) from piston-meta/piston-data"
-    );
+    ));
     let url = pinned_jar_url()?;
     let resp = http_agent()
         .get(&url)
@@ -1844,11 +1844,11 @@ fn load_or_download_jar(jar_path: &Path) -> Result<Vec<u8>, String> {
     }
     std::fs::rename(&tmp, jar_path)
         .map_err(|e| format!("cache jar: {e}"))?;
-    eprintln!(
+    crate::log_line(format!(
         "[bundle] jar download done; sha1/size checksum ok, \
          cached at {}",
         jar_path.display()
-    );
+    ));
     std::fs::read(jar_path).map_err(|e| format!("read jar: {e}"))
 }
 
@@ -2328,11 +2328,11 @@ fn run_datagen(
     resources_dir: &Path,
 ) -> Result<(), String> {
     let java = java_tool("java");
-    eprintln!(
+    crate::log_line(format!(
         "[bundle] running official data generator (JVM) for \
          facts.json + block_flags.json + biome_parameters/ \
          + items.json"
-    );
+    ));
     let out = cache.join("datagen-out");
     let status = std::process::Command::new(&java)
         .arg("-DbundlerMainClass=net.minecraft.data.Main")
@@ -2451,20 +2451,20 @@ fn run_datagen(
     // VELORS_RESOURCE_LEGS): a missing report tree is
     // logged, never fatal to the datagen leg.
     match merge_item_components(&out, resources_dir) {
-        Ok(count) => eprintln!(
+        Ok(count) => crate::log_line(format!(
             "[bundle] velors-resources/items.json merged \
              from data-generator reports ({count} items)"
-        ),
-        Err(e) => eprintln!(
+        )),
+        Err(e) => crate::log_line(format!(
             "[bundle] items.json not produced ({e}); no \
              production consumer reads it today"
-        ),
+        )),
     }
-    eprintln!(
+    crate::log_line(format!(
         "[bundle] data generator done: facts.json \
          ({state_count} states) + block_flags.json + \
          biome_parameters/"
-    );
+    ));
     Ok(())
 }
 
@@ -2673,7 +2673,7 @@ fn run_exporter(
     args: &[&Path],
     leg: &str,
 ) -> Result<(), String> {
-    eprintln!("[bundle] exporter leg {leg}: running {main_class}");
+    crate::log_line(format!("[bundle] exporter leg {leg}: running {main_class}"));
     let output = std::process::Command::new(java)
         .arg("-Xmx1g")
         .arg("-Dvelors.prepare.reuse=true")
@@ -2715,7 +2715,7 @@ fn install_exporter_output(
         .map_err(|e| format!("exporter {leg} output: {e}"))?;
     let summary = validate(&bytes)?;
     write_atomic(destination, &bytes)?;
-    eprintln!("[bundle] exporter leg {leg} done: {summary}");
+    crate::log_line(format!("[bundle] exporter leg {leg} done: {summary}"));
     Ok(())
 }
 
@@ -2753,11 +2753,11 @@ fn run_exporters(
             ));
         }
     }
-    eprintln!(
+    crate::log_line(format!(
         "[bundle] exporter legs {}: compiling shipped \
          exporter sources against official jar {BUNDLE_VERSION}",
         needs.names().join(", ")
-    );
+    ));
     let classpath = bundler_classpath(cache, jar)?;
     let src_root = cache.join("exporters/src");
     let class_root = cache.join("exporters/classes");
