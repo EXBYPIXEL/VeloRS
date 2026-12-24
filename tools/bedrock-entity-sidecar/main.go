@@ -22,7 +22,7 @@
 //	      speed,look,attack,shoot,swell,jump,vel,...}]}
 //
 // Grids are palette-encoded block snapshots around the mobs
-// (49x25x49, resent every few ticks, cached here per dimension).
+// (81x25x81, resent every few ticks, cached here per dimension).
 // See README.md for the full spec and honest coverage limits.
 package main
 
@@ -334,7 +334,7 @@ func decodeGrid(in GridIn) (*grid, error) {
 }
 
 // entryAt returns the palette entry at a block position; outside
-// the grid is air (the honest grid limit, +-24 blocks).
+// the grid is air (the honest grid limit, +-40 blocks).
 func (g *grid) entryAt(x, y, z int32) paletteEntry {
 	if g == nil {
 		return paletteEntry{"minecraft:air", 0}
@@ -762,7 +762,7 @@ func (m *mob) ClearMoveWanted() {
 // Targeter
 func (m *mob) RuntimeID() uint64 { return uint64(m.id) }
 func (m *mob) CanSee(a behavior.Actor) bool {
-	if a == nil {
+	if a == nil || a.Dimension() != m.dim {
 		return false
 	}
 	return m.world.ClearLine(m.Eyes(), a.Eyes())
@@ -786,7 +786,9 @@ func (m *mob) Slot(slot int) behavior.Item {
 }
 func (m *mob) Difficulty() int                      { return m.world.difficulty }
 func (m *mob) Ignite(id behavior.ID, seconds int32) {}
-func (m *mob) Swing()                               {}
+func (m *mob) Swing() {
+	m.actorEvents = append(m.actorEvents, 4)
+}
 func (m *mob) Attack(a behavior.Actor, then behavior.AttackResult) {
 	if a == nil {
 		return
@@ -901,7 +903,7 @@ func (m *mob) RamImpact(behavior.Vec3)     {}
 func (m *mob) RamReset()                   {}
 
 // Swooper (phantom)
-func (m *mob) VelorstalCollision() bool { return false }
+func (m *mob) HorizontalCollision() bool { return false }
 func (m *mob) WasHurt() bool             { return m.hurtBy != 0 }
 
 // Slime
@@ -966,6 +968,9 @@ func (w *world) Entities(dst []behavior.Actor, self behavior.ID,
 		if behavior.ID(a.id) == self {
 			continue
 		}
+		if w.current != nil && a.dim != w.current.dim {
+			continue
+		}
 		ab := a.Box()
 		if ab.Max.X < b.Min.X || ab.Min.X > b.Max.X ||
 			ab.Max.Y < b.Min.Y || ab.Min.Y > b.Max.Y ||
@@ -978,6 +983,9 @@ func (w *world) Entities(dst []behavior.Actor, self behavior.ID,
 }
 func (w *world) Players(dst []behavior.Actor) []behavior.Actor {
 	for _, p := range w.players {
+		if w.current != nil && p.dim != w.current.dim {
+			continue
+		}
 		dst = append(dst, p)
 	}
 	return dst
@@ -1540,6 +1548,51 @@ func filterPlayer(_ behavior.Mob, o behavior.Actor) bool {
 	return o != nil && o.IsPlayer() && o.Targetable()
 }
 
+// rangedCfg fills the species values DefaultRangedAttack leaves
+// zero. With AttackRadius 0 the goal's interval divides by the
+// radius, the timer never reaches the burst, and the mob never
+// shoots (skeleton reproduced: 0 shots in 200 ticks at 10
+// blocks). Vanilla Bedrock skeleton family: attack_radius 16,
+// one shot every 2 s (1 s on hard; bogged slower). Other ranged
+// species get the same non-zero radius so none is inert.
+func rangedCfg(w *world, kind string) behavior.RangedAttackConfig {
+	cfg := behavior.DefaultRangedAttack()
+	cfg.AttackRadius = 16
+	cfg.AttackIntervalMin = 20
+	cfg.AttackIntervalMax = 40
+	switch kind {
+	case "skeleton", "stray":
+		if w.difficulty >= 3 {
+			cfg.AttackIntervalMin, cfg.AttackIntervalMax = 20, 20
+		} else {
+			cfg.AttackIntervalMin, cfg.AttackIntervalMax = 40, 40
+		}
+	case "bogged":
+		if w.difficulty >= 3 {
+			cfg.AttackIntervalMin, cfg.AttackIntervalMax = 50, 50
+		} else {
+			cfg.AttackIntervalMin, cfg.AttackIntervalMax = 70, 70
+		}
+	case "witch":
+		cfg.AttackRadius = 10
+	}
+	return cfg
+}
+
+// hostileAcquireRange is the vanilla Bedrock target-acquisition
+// distance. Zombie family declares max_dist 35 but no
+// follow_range, so the Bedrock default follow_range 16 caps
+// real pursuit; acquiring at 32 made zombies come from far
+// beyond vanilla. Skeleton family likewise acquires at 16.
+func hostileAcquireRange(kind string) float32 {
+	switch kind {
+	case "zombie", "husk", "zombie_villager",
+		"skeleton", "stray", "bogged":
+		return 16
+	}
+	return 32
+}
+
 func nearestCfg(w *world, m *mob, maxDist float32,
 	filters ...behavior.Filter) behavior.NearestAttackableConfig {
 	cfg := behavior.DefaultNearestAttackable()
@@ -1657,7 +1710,7 @@ func buildGoals(w *world, m *mob) *goal.Selector {
 				filterKinds("wolf", "iron_golem"))
 		}
 		add(1, behavior.NewNearestAttackable(w, m,
-			nearestCfg(w, m, 32, filters...)))
+			nearestCfg(w, m, hostileAcquireRange(kind), filters...)))
 		add(2, behavior.NewHurtBy(w, m, behavior.DefaultHurtBy()))
 	case cat == "neutral":
 		add(1, behavior.NewHurtBy(w, m, behavior.DefaultHurtBy()))
@@ -1745,18 +1798,15 @@ func buildGoals(w *world, m *mob) *goal.Selector {
 		kind == "wither":
 		if rangedHeld || beh == "ranged" ||
 			kind != "pillager" {
-			add(3, behavior.NewRangedAttack(w, m,
-				behavior.DefaultRangedAttack()))
+			add(3, behavior.NewRangedAttack(w, m, rangedCfg(w, kind)))
 		} else {
 			add(3, behavior.NewMelee(w, m,
 				behavior.DefaultMelee()))
 		}
 	case kind == "drowned" && rangedHeld:
-		add(3, behavior.NewRangedAttack(w, m,
-			behavior.DefaultRangedAttack()))
+		add(3, behavior.NewRangedAttack(w, m, rangedCfg(w, kind)))
 	case kind == "piglin" && rangedHeld:
-		add(3, behavior.NewRangedAttack(w, m,
-			behavior.DefaultRangedAttack()))
+		add(3, behavior.NewRangedAttack(w, m, rangedCfg(w, kind)))
 	case kind == "hoglin" || kind == "zoglin":
 		add(3, behavior.NewChargeAttack(w, m,
 			behavior.DefaultChargeAttack()))
@@ -1829,6 +1879,9 @@ func buildGoals(w *world, m *mob) *goal.Selector {
 
 	// Wander + look.
 	switch {
+	case kind == "ender_dragon":
+		// Dragon phase goals (goals_extra.go) own flight;
+		// generic fly/hover would fight them.
 	case kind == "slime" || kind == "magma_cube" ||
 		kind == "squid" || kind == "glow_squid":
 		// Species goals above own movement.
@@ -1856,9 +1909,11 @@ func buildGoals(w *world, m *mob) *goal.Selector {
 		}
 		add(7, behavior.NewStroll(w, m, stroll))
 	}
-	add(8, behavior.NewLookAtPlayer(w, m, behavior.DefaultLookAt()))
-	add(9, behavior.NewRandomLook(w, m,
-		behavior.DefaultRandomLook()))
+	if kind != "ender_dragon" {
+		add(8, behavior.NewLookAtPlayer(w, m, behavior.DefaultLookAt()))
+		add(9, behavior.NewRandomLook(w, m,
+			behavior.DefaultRandomLook()))
+	}
 	addExtraGoals(w, m, add)
 	return &sel
 }
@@ -2064,6 +2119,9 @@ func handleTick(req Request) []Decision {
 		m.actor = views[mi.ID]
 		m.snap = mi
 		m.tick = req.Tick
+		if mi.HurtBy != 0 && mi.HurtBy != m.hurtBy {
+			m.lastHurtTick = req.Tick
+		}
 		m.hurtBy = mi.HurtBy
 		if ok && prevTarget != 0 {
 			// Goal-owned target persists across ticks; the
@@ -2093,9 +2151,6 @@ func handleTick(req Request) []Decision {
 			// one tick behind admire_start) ends on its
 			// own deadline, not instantly.
 			m.admiring = false
-		}
-		if mi.HurtBy != 0 && mi.HurtBy != m.hurtBy {
-			m.lastHurtTick = req.Tick
 		}
 		if m.damagers == nil {
 			m.damagers = map[int64]float32{}

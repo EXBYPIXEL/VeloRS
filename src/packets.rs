@@ -10,10 +10,14 @@
 //! - Parsers take the payload *without* the packet id.
 //! - Positions in [`PlayerState`] are feet positions; eye offset is
 //!   applied only where the wire format is eye-based (+1.621 in
-//!   StartGame, +1.62 in MovePlayer / CorrectPlayerMovePrediction).
-//!   AddPlayer / AddActor / AddItemActor / MoveActorAbsolute are
+//!   StartGame and in the MoveActorAbsolute broadcast of a *player*
+//!   to other players, +1.62 in MovePlayer /
+//!   CorrectPlayerMovePrediction). AddPlayer / AddActor /
+//!   AddItemActor and MoveActorAbsolute for non-player actors are
 //!   feet-based (plus the per-type offset in [`entity_wire_y_offset`]);
-//!   sending feet+1.621 there made mobs float ~1.6 blocks.
+//!   sending feet+1.621 there made mobs float ~1.6 blocks, while
+//!   sending bare feet for a player made other clients render that
+//!   player sunk ~1.62 blocks into the ground.
 
 use crate::codec::{Reader, Writer, EMPTY_NBT};
 use crate::config;
@@ -3018,7 +3022,7 @@ pub fn entity_metadata_bytes(player: &PlayerState, full: bool) -> Vec<u8> {
     // AFFECTED_BY_GRAVITY=49; SNEAKING=1, SPRINTING=3, CAN_FLY=21,
     // INVISIBLE=5: Velors effect_sync dirty-sync over the player's
     // active effects (invisibility effect), or spectator below.
-    let mut flags: i64 = (1 << 14) | (1 << 35) | (1i64 << 48) | (1i64 << 49);
+    let mut flags: i64 = (1 << 14) | (1 << 15) | (1 << 35) | (1i64 << 48) | (1i64 << 49); // 15=ALWAYS_SHOW_NAME
     if velors_world::effect_sync::bedrock_presence(
         player.effects.keys().map(String::as_str), false).invisible
     {
@@ -3106,7 +3110,7 @@ pub fn entity_metadata_bytes(player: &PlayerState, full: bool) -> Vec<u8> {
     w.varuint(META_KEY_MAX_AIR); w.varuint(1);
     w.lei16(max_air);
     if full {
-        w.varuint(81); w.varuint(0); w.u8(0);
+        w.varuint(81); w.varuint(0); w.u8(1);
         // ALWAYS_SHOW_NAMETAG above; HEIGHT, WIDTH, SCALE:
         w.varuint(54); w.varuint(3);
         w.lef32(player.dimensions.1 as f32);
@@ -3602,7 +3606,7 @@ fn skin_image(w: &mut Writer, width: i32, height: i32, data: &[u8]) {
 /// material is dropped / replaced by the built-in fallback,
 /// never truncated mid-document (a cut JSON geometry is a
 /// broken skin, an absent one is a default model).
-const MAX_SKIN_DOCUMENT_BYTES: usize = 256 * 1024;
+const MAX_SKIN_DOCUMENT_BYTES: usize = 512 * 1024;
 const MAX_SKIN_ANIMATIONS: usize = 16;
 const MAX_SKIN_ANIMATION_BYTES: usize = 256 * 1024;
 const MAX_SKIN_ID_BYTES: usize = 256;
@@ -3882,10 +3886,23 @@ pub fn skin_bytes(skin: &SkinClaims) -> Vec<u8> {
         let patch = skin_document(&skin.skin_resource_patch);
         let patch_ok = patch.starts_with(b"{")
             && patch.windows(9).any(|win| win == b"\"default\"");
-        if patch_ok {
+        // A patch naming a non-built-in geometry (persona /
+        // marketplace model) is only renderable together with
+        // its geometry data. If that data is missing, invalid
+        // or over the relay cap, relaying the patch alone
+        // leaves the client with a model it cannot build --
+        // it falls back to a default/Steve look or no model
+        // at all, even though the client's own texture was
+        // fine. Repair to the built-in humanoid geometry
+        // (keeping the client's pixels) in that case.
+        let geom = skin_document(&skin.skin_geometry_data);
+        let geom_ok = geom.starts_with(b"{");
+        let patch_builtin = patch
+            .windows(b"geometry.humanoid.custom".len())
+            .any(|win| win == b"geometry.humanoid.custom");
+        if patch_ok && (patch_builtin || geom_ok) {
             resource_patch = patch;
-            let geom = skin_document(&skin.skin_geometry_data);
-            if geom.starts_with(b"{") {
+            if geom_ok {
                 geometry_data = geom;
             }
         } else {
@@ -4088,12 +4105,20 @@ pub fn skin_bytes(skin: &SkinClaims) -> Vec<u8> {
     w.bool(persona);
     w.bool(cape_on_classic);
     w.bool(true); // PrimaryUser (PocketMine relays login skins as such)
-    // OverrideAppearance: always true for a relayed login skin.
-    // With false the client rejects the PlayerList skin and keeps
-    // its locally equipped one (gophertunnel protocol.Skin), which
-    // is exactly the "skin appears after pause" symptom; some
-    // clients also send OverrideSkin=false in login claims.
-    w.bool(true);
+    // OverrideAppearance: true only for a relayed login skin
+    // (the client's own). With false the client rejects the
+    // PlayerList skin and keeps its locally equipped one
+    // (gophertunnel protocol.Skin), which is exactly the
+    // "skin appears after pause" symptom; some clients also
+    // send OverrideSkin=false in login claims. The Steve
+    // fallback is the opposite case: it is a server-made
+    // skin, and overriding with it replaces the skin the
+    // player actually equipped on their client whenever the
+    // login claim was missing/unusable. Fallback therefore
+    // does not override -- the local player keeps their own
+    // skin, and other clients still get a valid Steve entry
+    // to render for that player.
+    w.bool(usable);
     w.finish()
 }
 
@@ -4929,13 +4954,20 @@ pub fn entity_wire_y_offset(kind: &str) -> f32 {
     }
 }
 
-/// Broadcast to other players. MoveActorAbsolute is feet-based
-/// (like AddPlayer); the eye offset belongs only to MovePlayer.
+/// Broadcast a player's movement to other players. Unlike
+/// AddPlayer (feet) and MoveActorAbsolute for mobs/items (feet
+/// plus [`entity_wire_y_offset`]), the client expects a *player*
+/// actor's MoveActorAbsolute position at eye height: it renders
+/// the model 1.621 below the wire Y. Sending bare feet here sank
+/// every other player ~1.62 blocks into the ground (only the
+/// head showed). PocketMine does the same split: Human's
+/// `getOffsetPosition` adds 1.621 for movement broadcasts while
+/// its AddPlayer sends the feet location.
 pub fn move_actor_absolute_packet(player: &PlayerState) -> Vec<u8> {
     let (x, y, z) = player.position;
     move_actor_absolute_raw(
         player.runtime_id,
-        (x, y, z),
+        (x, y + 1.621, z),
         player.on_ground,
         player.pitch,
         player.yaw,
@@ -5036,7 +5068,7 @@ pub fn add_player_packet(player: &PlayerState) -> Vec<u8> {
     w.varint(velors_core::game_mode::GameMode::bedrock_id_from_raw_id(
         player.gamemode,
     ) as i64);
-    w.bytes(&entity_metadata_bytes(player, false));
+    w.bytes(&entity_metadata_bytes(player, true));
     w.varuint(0);
     w.varuint(0); // PropertySyncData
     // Embedded AbilityData: the player's real derived
@@ -9260,15 +9292,21 @@ mod tests {
 
     #[test]
     fn actor_positions_are_feet_based() {
-        // Mobs floated +1.621 because MoveActorAbsolute added the
-        // player eye offset to feet positions.
+        // Split rule: a *player* broadcast to other players is
+        // eye-based (bare feet sank the model 1.621 into the
+        // ground on every other client), while mob/item actors
+        // stay feet-based (feet+1.621 made mobs float).
         let p = sample_player(); // feet y = 64
         let pkt = move_actor_absolute_packet(&p);
         let mut r = Reader::new(&pkt);
         assert_eq!(r.varuint(), Some(PK_MOVE_ACTOR_ABSOLUTE));
         assert_eq!(r.varuint(), Some(42));
         let _flags = r.u8();
-        assert_eq!(r.vec3(), Some((8.5, 64.0, 8.5)), "feet, not eye");
+        assert_eq!(
+            r.vec3(),
+            Some((8.5, 64.0 + 1.621, 8.5)),
+            "player movement broadcast is eye-based"
+        );
         // AddActor: mobs/projectiles offset 0, tnt/falling_block 0.49.
         assert_eq!(entity_wire_y_offset("minecraft:witch"), 0.0);
         assert_eq!(entity_wire_y_offset("minecraft:splash_potion"), 0.0);
@@ -10189,18 +10227,22 @@ mod tests {
             let persona = r.bool().unwrap();
             let _cape_classic = r.bool().unwrap();
             assert!(r.bool().unwrap()); // PrimaryUser
-            assert!(r.bool().unwrap()); // OverrideAppearance
+            let override_appearance = r.bool().unwrap();
             assert_eq!(r.remaining(), 0, "no trailing SerializedSkin bytes");
             (skin_id, patch, w, h, pixels, cw, ch, cape, geom, version,
-             cape_id, full_id, arm, premium, persona)
+             cape_id, full_id, arm, premium, persona,
+             override_appearance)
         };
 
         // No skin at all (default claims): Steve.
         let empty = SkinClaims::default();
         assert!(!skin_is_usable(&empty));
         let (id, patch, w, h, pixels, cw, ch, cape, geom, version,
-             cape_id, full_id, arm, premium, persona) =
+             cape_id, full_id, arm, premium, persona,
+             override_appearance) =
             decode(&skin_bytes(&empty));
+        assert!(!override_appearance,
+            "server-made Steve must not override the client's own skin");
         assert_eq!(id, "Standard_Custom");
         assert_eq!(patch, br#"{"geometry":{"default":"geometry.humanoid.custom"}}"#);
         assert_eq!((w, h), (64, 64));
@@ -10256,11 +10298,28 @@ mod tests {
         claims.cape_image_height = 32;
         claims.cape_id = "cape-x".into();
         let out = decode(&skin_bytes(&claims));
+        assert!(out.15,
+            "relayed client skin must override (it is the client's own)");
         assert_eq!(out.0, "custom-1");
         assert_eq!((out.2, out.3), (64, 32));
         assert_eq!((out.5, out.6), (0, 0));
         assert!(out.7.is_empty());
         assert_eq!(out.10, "");
+
+        // Patch naming a non-built-in (persona) geometry with
+        // no geometry data: repaired to built-in humanoid,
+        // client pixels kept -- relaying the patch alone
+        // leaves the client modelless/default.
+        let mut claims = SkinClaims::default();
+        claims.skin_data_b64 = b64url(&vec![7u8; 64 * 64 * 4]);
+        claims.skin_image_width = 64;
+        claims.skin_image_height = 64;
+        claims.skin_resource_patch = b64url(
+            br#"{"geometry":{"default":"geometry.humanoid.persona_x"}}"#);
+        let out = decode(&skin_bytes(&claims));
+        assert_eq!(out.1,
+            br#"{"geometry":{"default":"geometry.humanoid.custom"}}"#);
+        assert_eq!(out.4, vec![7u8; 64 * 64 * 4]);
 
         // PlayerSkin update packet: uuid + skin + names + trusted.
         let mut player = sample_player();

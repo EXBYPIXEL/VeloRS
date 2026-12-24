@@ -18618,9 +18618,14 @@ pub fn item_pickup_candidate<'a>(e: &ItemEntity,
     players.iter().find(|p| {
         p.spawned && !p.dead && p.dimension == e.dimension
             && p.gamemode != 3
-            && (e.position[0] - p.position[0]).abs() <= 1.0
-            && (e.position[2] - p.position[2]).abs() <= 1.0
-            && p.position[1] - 0.5 <= e.position[1]
+            && (e.position[0] - p.position[0]).abs() <= 1.5
+            && (e.position[2] - p.position[2]).abs() <= 1.5
+            // Item resting one block below the player's feet
+            // (mined the block underfoot / drop fell into the
+            // hole) must still be picked up: its resting y is
+            // feet - 1.0, which the old feet - 0.5 floor
+            // excluded, so survival drops were never given.
+            && p.position[1] - 1.25 <= e.position[1]
             && e.position[1] <= p.position[1] + PLAYER_HEIGHT + 0.5
     })
 }
@@ -27259,6 +27264,19 @@ mod tests {
                 "item rests on ground: {}", items[0].position[1]);
         let at = pickup_at.expect("pickup eventually offered");
         assert!(at >= 39, "pickup delay honoured, offered at tick {}", at);
+    }
+
+    #[test]
+    fn item_pickup_one_block_below_feet() {
+        // Regression (0.8.3 survival report): mining the block
+        // underfoot drops the item into the hole, resting one
+        // block below the player's feet; pickup must still
+        // be offered instead of the drop never being given.
+        let player = PlayerView::new(1, [0.5, 64.0, 0.5]);
+        let item = ItemEntity::new(
+            10, ItemStack::new("minecraft:dirt", 1, 0),
+            [0.5, 63.0, 0.5], [0.0, 0.0, 0.0], 0, 0);
+        assert!(item_pickup_candidate(&item, &[player]).is_some());
     }
 
     #[test]

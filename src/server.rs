@@ -5695,6 +5695,50 @@ impl HeavyGate {
         if self.awaiting_spawn {
             return None;
         }
+        // Skin heavies (PlayerList ADD / PlayerSkin, ~19KB)
+        // are model visibility, not join burst: gating them
+        // like the big join packets (5s stagger + ACK hold +
+        // FIFO behind AvailableCommands/CreativeContent/
+        // CraftingData) left other players modelless and
+        // skinless for 17-25s after joining (two-client
+        // probe), and a respawn skin refresh could land
+        // long after the death screen. Skin therefore
+        // paces at 1s from spawn / last big heavy, ignores
+        // the big-heavy ACK hold (RakNet ordering still
+        // delivers it after anything sent before it), jumps
+        // queued big heavies in take_next_outbound, and
+        // does not stamp the gate (record_sent), so it
+        // never delays a big heavy either. Pre-spawn rules
+        // unchanged: own PlayerList immediate, PlayerSkin
+        // held until a spawn has been sent.
+        let skin_only = !batch_has_heavy_kind(
+            packets, HeavyPacket::Big)
+            && (batch_has_heavy_kind(
+                    packets, HeavyPacket::PlayerListAdd)
+                || batch_has_heavy_kind(
+                    packets, HeavyPacket::PlayerSkin));
+        if skin_only {
+            match self.spawn_sent_at {
+                None => {
+                    if batch_has_heavy_kind(
+                        packets, HeavyPacket::PlayerSkin)
+                    {
+                        return None;
+                    }
+                    return Some(now);
+                }
+                Some(spawn) => {
+                    let mut ready =
+                        spawn + Duration::from_secs(1);
+                    if let Some(last) = self.last_heavy_sent_at
+                    {
+                        ready = ready.max(
+                            last + Duration::from_secs(1));
+                    }
+                    return Some(ready);
+                }
+            }
+        }
         let mut ready = self
             .last_heavy_sent_at
             .map(|last| last + HEAVY_STAGGER);
@@ -5864,7 +5908,12 @@ impl HeavyGate {
         {
             self.awaiting_spawn = true;
         }
-        if is_heavy_join_batch(packets) {
+        // Only big heavies stamp the gate: a skin heavy
+        // must not delay AvailableCommands & co. by a full
+        // stagger, and the first big heavy after the
+        // pre-spawn own-skin PlayerList is already spaced
+        // by spawn+HEAVY_STAGGER.
+        if batch_has_heavy_kind(packets, HeavyPacket::Big) {
             self.last_heavy_sent_at = Some(sent_at);
             self.prev_heavy_cutoff = Some(ord_after);
             // Empty range (no datagram produced): nothing
@@ -6171,6 +6220,46 @@ fn take_next_outbound_windowed(
             None => false,
         }
     };
+    // Skin priority: a gate-ready skin heavy (PlayerList
+    // ADD / PlayerSkin) jumps queued big heavies -- model
+    // visibility must not wait behind the join burst
+    // (17-25s modelless in the two-client probe). It
+    // never jumps a critical batch (spawn/StartGame/
+    // ChangeDimension/Disconnect) or a control entry,
+    // and skin heavies keep FIFO among themselves.
+    for i in 0..pending.len() {
+        let Outbound::Batch(packets) = &pending[i] else {
+            continue;
+        };
+        let skin_only = !batch_has_heavy_kind(
+            packets, HeavyPacket::Big)
+            && (batch_has_heavy_kind(
+                    packets, HeavyPacket::PlayerListAdd)
+                || batch_has_heavy_kind(
+                    packets, HeavyPacket::PlayerSkin));
+        if !skin_only {
+            continue;
+        }
+        let blocked = pending.iter().enumerate().any(
+            |(j, entry)| {
+                if j == i {
+                    return false;
+                }
+                match entry {
+                    Outbound::Close
+                    | Outbound::SetCompression(_) => true,
+                    Outbound::Batch(p) => {
+                        batch_blocks_heavy(
+                            p, packets, gate.spawn_sent_at)
+                    }
+                }
+            },
+        );
+        if !blocked && gate.is_ready_for(packets, now) {
+            return pending.remove(i);
+        }
+        break; // first skin heavy not ready: FIFO among skins
+    }
     for i in 0..pending.len() {
         match &pending[i] {
             Outbound::Batch(packets)
@@ -25406,7 +25495,7 @@ impl Game {
                 return;
             };
             let mut flags: i64 =
-                (1 << 14) | (1 << 35) | (1i64 << 48) | (1i64 << 49);
+                (1 << 14) | (1 << 15) | (1 << 35) | (1i64 << 48) | (1i64 << 49);
             if player.fire_ticks > 0 {
                 flags |= 1 << 0; // ON_FIRE
             }
@@ -35441,17 +35530,60 @@ impl Game {
                 player.fall_airborne = false;
             }
             self.queue_chunks(addr, true);
-            // Same-dimension respawn PlayerSkin refresh:
-            // the death screen can drop the own-skin entry
-            // and no dimension OwnPlayerList step runs on
-            // this path (cross-dimension respawn gets its
-            // refresh from that step, so no duplicate
-            // here). PlayerSkin is heavy: the session
-            // HeavyGate paces it like any other heavy.
-            if let Some(player) = self.players.get_mut(&addr) {
+        }
+        // Respawn skin/model refresh for self AND seers.
+        // Death drops the model on clients: the death
+        // screen can drop the own-skin entry, and seers get
+        // the death ActorEvent (fall-over) with no later
+        // re-add -- probe-verified: after respawn other
+        // players received only ActorEvent 18, no
+        // PlayerList/AddPlayer/PlayerSkin, so the respawned
+        // player stayed modelless/invisible to them, and
+        // the own PlayerSkin could land while the client
+        // was still on the death screen and be discarded.
+        // Send the full entry again: PlayerList ADD +
+        // PlayerSkin to self, PlayerList ADD + AddPlayer +
+        // PlayerSkin + full SetActorData to every seer in
+        // the spawn dimension. Cross-dimension respawn
+        // also gets the dimension stagger steps; this
+        // refresh is idempotent there (same entry resent).
+        {
+            let (self_packets, seer_packets) = {
+                let Some(player) = self.players.get_mut(&addr)
+                else {
+                    return;
+                };
                 player.sync_state();
-                let pkt = player_skin_packet(&player.state);
-                player.send_packet(pkt);
+                (
+                    vec![
+                        player_list_packet(&player.state),
+                        player_skin_packet(&player.state),
+                    ],
+                    vec![
+                        player_list_packet(&player.state),
+                        add_player_packet(&player.state),
+                        player_skin_packet(&player.state),
+                        set_actor_data_packet(&player.state),
+                    ],
+                )
+            };
+            if let Some(player) = self.players.get(&addr) {
+                player.send_batch(self_packets);
+            }
+            let seers: Vec<SocketAddr> = self
+                .players
+                .values()
+                .filter(|p| {
+                    p.addr != addr
+                        && p.initialized
+                        && p.dimension == spawn_dim
+                })
+                .map(|p| p.addr)
+                .collect();
+            for seer in seers {
+                if let Some(other) = self.players.get(&seer) {
+                    other.send_batch(seer_packets.clone());
+                }
             }
         }
         // Inventory/armor/offhand as they stand after death
