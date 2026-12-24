@@ -1,0 +1,11 @@
+title = "&l&bVeloRS &fScoreHud"
+update_ticks = 10
+lines = """&7Online: &a{online}&7/&f{max}
+&7TPS: &a{tps}
+&7MSPT: &f{mspt}
+
+&7Weather: &f{weather}
+&7World time: &f{world_time}
+
+&f{date}
+&7{time}"""
