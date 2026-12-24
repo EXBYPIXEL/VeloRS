@@ -53,3 +53,5 @@ lines = """&7Online: &a{online}&7/&f{max}
 
 - The VeloRS scoreboard host API has no per-player parameter, so the sidebar is global and per-player stat tags are not provided.
 - Values come from `server.info`, `server.tps` (via the server snapshot), `players.list`, `world.get_time` and `world.get_weather`; missing reads show `?`.
+
+Maintained with the velors team.
