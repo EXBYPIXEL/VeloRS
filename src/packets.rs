@@ -7756,6 +7756,17 @@ pub struct InventoryTransaction {
     pub style: &'static str,
 }
 
+/// Legacy changed-slots are present only for request ids
+/// below -1 that are even. A real client click sends
+/// request_id = -1 with NO changed-slots block; reading one
+/// anyway consumed the transaction type/actions as slots and
+/// corrupted the packet (bow draw and flint-and-steel portal
+/// lighting died on parse). Odd ids below -1 likewise carry
+/// no block.
+fn legacy_slots_present(request_id: i64) -> bool {
+    request_id < -1 && request_id & 1 == 0
+}
+
 fn read_changed_slots(r: &mut Reader) -> ParseResult<Vec<(u8, Vec<u8>)>> {
     let count = rd_varuint32(r)?;
     if count > 64 {
@@ -8037,7 +8048,7 @@ fn parse_inventory_transaction_style(
             (tr_type, actions)
         }
         _ => {
-            if request_id != 0 {
+            if legacy_slots_present(request_id) {
                 changed_slots = read_changed_slots(&mut r)?;
             }
             let tr_type = rd_varuint32_wide(&mut r)?;
@@ -8557,7 +8568,7 @@ fn parse_auth_tail(
     };
     if auth_flag(flags, FLAG_PERFORM_ITEM_INTERACTION) {
         let request_id = rd_varint32_wide(&mut r)?;
-        let changed_slots = if request_id != 0 {
+        let changed_slots = if legacy_slots_present(request_id) {
             read_changed_slots(&mut r)?
         } else {
             Vec::new()
@@ -10062,6 +10073,51 @@ mod tests {
             }
             other => panic!("unexpected data {:?}", other),
         }
+    }
+
+    #[test]
+    fn inventory_transaction_click_request_minus_one_has_no_legacy_slots() {
+        // Regression: a real client click sends request_id
+        // -1 with NO legacy changed-slots block. The parser
+        // used to read one for any nonzero id, corrupting
+        // bow draw / flint-and-steel clicks. Only even ids
+        // below -1 carry the block.
+        let build = |request_id: i64, with_slots: bool| {
+            let held = ItemStack::with_id("minecraft:stone", 64, 0, 7);
+            let mut w = Writer::new();
+            w.varint(request_id);
+            if with_slots {
+                w.varuint(1); // one container
+                w.u8(0); // container id
+                w.varuint(1); // one slot
+                w.u8(5);
+            }
+            w.varuint(2); // use item
+            w.varuint(0); // no actions
+            w.varuint(0); // action: place
+            w.varuint(0); // trigger
+            w.block_pos(8, 64, 9);
+            w.varint(1);
+            w.varint(0);
+            w.bytes(&item_wrapper_bytes(Some(&held)));
+            w.vec3(8.5, 65.62, 8.5);
+            w.vec3(0.5, 1.0, 0.5);
+            w.varuint(12345);
+            w.varuint(0);
+            w.finish()
+        };
+        for request_id in [-1, -3, 0] {
+            let tx = parse_inventory_transaction(
+                &build(request_id, false),
+            )
+            .unwrap_or_else(|e| panic!("req {request_id}: {e}"));
+            assert_eq!(tx.request_id, request_id);
+            assert!(tx.changed_slots.is_empty());
+            assert_eq!(tx.transaction_type, 2);
+        }
+        let tx = parse_inventory_transaction(&build(-2, true))
+            .expect("even id below -1 carries legacy slots");
+        assert_eq!(tx.changed_slots, vec![(0u8, vec![5u8])]);
     }
 
     fn b64url(data: &[u8]) -> String {

@@ -6236,7 +6236,7 @@ pub fn damage_mob(e: &mut Mob, mut amount: f64,
     }
     // 072: fire resistance blocks fire/lava/campfire/magma damage
     // (vanilla); poison does not affect undead.
-    if matches!(cause, "fire" | "lava" | "campfire" | "magma")
+    if matches!(cause, "fire" | "in_fire" | "lava" | "campfire" | "magma")
         && e.brain.has("effect_fire_resistance", ctx.tick)
     {
         return (0.0, events);
@@ -17857,33 +17857,58 @@ fn tick_one_mob(e: &mut Mob, world: &dyn BlockAccess,
     // Daylight burning (zombie/skeleton/stray/drowned and
     // kin): shared environmental rule, independent of which
     // AI engine owns the mob. A worn helmet, shade, water or
-    // rain/thunder prevent ignition (vanilla).
+    // rain/thunder prevent ignition (vanilla). Ignite only
+    // when not already burning: re-setting fire_ticks=160
+    // with p=0.5 every tick kept the countdown pinned near
+    // 160, so the `fire_ticks % 20 == 0` damage tick below
+    // effectively never landed and undead burned forever at
+    // full health. Once lit, the countdown deals 1/second;
+    // when it runs out in daylight this re-ignites.
     if d.burns && ctx.is_day() && ctx.weather == Weather::Clear
         && e.armor[0].is_none() && !in_water(e, world)
         && sky_exposed(e, world)
         && !daylight_shade_above(e, world)
+        && e.fire_ticks <= 0
         && e.rng.chance(0.5)
-        && e.fire_ticks < 160
     {
         e.fire_ticks = 160;
         events.push(EntityEvent::MobMetadataDirty {
             id: e.runtime_id });
     }
     // Fire / lava (vanilla table: env_damage_spec). In lava
-    // the 4-per-0.5s lava tick supersedes the 1-per-second
-    // on-fire tick — they used to stack, and the global
-    // `now % 20` phase made every burning mob take damage on
-    // the same tick. Phase is per-mob now.
+    // (and in a fire block) the faster contact tick
+    // supersedes the 1-per-second on-fire tick — they used
+    // to stack, and the global `now % 20` phase made every
+    // burning mob take damage on the same tick. Phase is
+    // per-mob now.
     let lava_now = in_lava(e, world) && !d.fire_immune;
+    // Standing in a fire / soul-fire block: mobs used to
+    // take no contact damage and never ignite here at all
+    // (only the player path checked the fire block).
+    let fire_block_now = !d.fire_immune && {
+        let (bx, by, bz) = (e.position[0].floor() as i32,
+                            e.position[1].floor() as i32,
+                            e.position[2].floor() as i32);
+        [by, by + 1].iter().any(|&y| matches!(
+            &*world.block_name(bx, y, bz, e.dimension),
+            "minecraft:fire" | "minecraft:soul_fire"))
+    };
     if e.fire_ticks > 0 {
         if in_water(e, world) {
             e.fire_ticks = 0;
             events.push(EntityEvent::MobMetadataDirty { id: e.runtime_id });
         } else {
             e.fire_ticks -= 1;
+            if e.fire_ticks == 0 {
+                // Tell clients the flames went out; without
+                // this the on-fire metadata flag stayed set
+                // forever after a burn expired.
+                events.push(EntityEvent::MobMetadataDirty {
+                    id: e.runtime_id });
+            }
             let (amount, interval, _) =
                 env_damage_spec("fire").unwrap();
-            if !lava_now && !d.fire_immune
+            if !lava_now && !fire_block_now && !d.fire_immune
                 && e.fire_ticks % interval as i64 == 0
             {
                 let (_, ev) = damage_mob(e, amount, None, "fire",
@@ -17896,13 +17921,46 @@ fn tick_one_mob(e: &mut Mob, world: &dyn BlockAccess,
         }
     }
     if lava_now {
-        e.fire_ticks = e.fire_ticks.max(300);
+        if e.fire_ticks < 300 {
+            // Ignition must reach clients: lava-lit mobs
+            // burned invisibly (no on-fire metadata).
+            if e.fire_ticks <= 0 {
+                events.push(EntityEvent::MobMetadataDirty {
+                    id: e.runtime_id });
+            }
+            e.fire_ticks = 300;
+        }
         let (amount, interval, _) = env_damage_spec("lava").unwrap();
         if (now + e.runtime_id.rem_euclid(interval as i64) as u64)
             % interval == 0
         {
             let (_, ev) = damage_mob(e, amount, None, "lava", None,
                                      ctx, Some(world));
+            events.extend(ev);
+            if e.dead {
+                return events;
+            }
+        }
+    }
+    if fire_block_now && !lava_now {
+        // In-fire contact: 1 per 0.5s, ignites for 8s so the
+        // mob keeps burning (1/second) after leaving the
+        // block. Damage phase is per-mob like lava, never
+        // the fire_ticks countdown (refreshed every tick
+        // here, which would pin it the same way daylight
+        // re-ignition did).
+        let (amount, interval, ignite) =
+            env_damage_spec("in_fire").unwrap();
+        if e.fire_ticks < ignite {
+            e.fire_ticks = ignite;
+            events.push(EntityEvent::MobMetadataDirty {
+                id: e.runtime_id });
+        }
+        if (now + e.runtime_id.rem_euclid(interval as i64) as u64)
+            % interval == 0
+        {
+            let (_, ev) = damage_mob(e, amount, None, "in_fire",
+                                     None, ctx, Some(world));
             events.extend(ev);
             if e.dead {
                 return events;
@@ -27852,6 +27910,58 @@ mod tests {
                 mobs[0].health, mobs[0].fire_ticks);
             assert!(death_tick.unwrap() < 600,
                 "{species} death tick {death_tick:?}");
+        }
+    }
+
+    /// Feet cell is fire (or lava) everywhere: mob contact
+    /// hazard world for the in-fire / in-lava damage tests.
+    struct FeetHazardWorld(&'static str);
+    impl BlockAccess for FeetHazardWorld {
+        fn block_name(&self, _x: i32, y: i32, _z: i32, _d: i32)
+            -> Cow<'_, str>
+        {
+            if y <= 63 {
+                Cow::Borrowed("minecraft:netherrack")
+            } else if y == 64 {
+                Cow::Borrowed(self.0)
+            } else {
+                Cow::Borrowed("minecraft:air")
+            }
+        }
+        fn surface_height(&self, _x: i32, _z: i32, _d: i32) -> i32 {
+            63
+        }
+    }
+
+    #[test]
+    fn mob_in_fire_block_and_lava_takes_damage() {
+        // Regression: mobs standing in a fire block took no
+        // damage and never ignited (only the player path
+        // checked the fire block); lava is pinned too.
+        let night = TickContext { tick: 0, time_of_day: 18000,
+                                  ..Default::default() };
+        for (block, ticks, min_loss) in [
+            ("minecraft:fire", 100u64, 5.0f64),
+            ("minecraft:lava", 60, 10.0),
+        ] {
+            let world = FeetHazardWorld(block);
+            let mut mobs = vec![spawn_mob(30, "pig",
+                [0.5, 64.0, 0.5], 0, false, false, None, None)];
+            mobs[0].ai_owner = AiOwner::Bedrock;
+            let start = mobs[0].health;
+            for t in 0..ticks {
+                let c = TickContext { tick: t, ..night.clone() };
+                tick_mobs(&mut mobs, &world, &[], &c, 0.05);
+                // Pin in the hazard cell (panic AI flees).
+                mobs[0].position = [0.5, 64.0, 0.5];
+                mobs[0].velocity = [0.0, 0.0, 0.0];
+            }
+            assert!(start - mobs[0].health >= min_loss
+                    || mobs[0].dead,
+                "pig in {block}: health {start} -> {}",
+                mobs[0].health);
+            assert!(mobs[0].fire_ticks > 0 || mobs[0].dead,
+                "pig in {block} ignites");
         }
     }
 

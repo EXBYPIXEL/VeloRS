@@ -2505,10 +2505,25 @@ pub fn translate_outbound<'a>(
                 Some(std::borrow::Cow::Borrowed(packet))
             }
         }
-        PK_BLOCK_EVENT | PK_CONTAINER_OPEN
-        | PK_BLOCK_ACTOR_DATA => {
+        PK_BLOCK_EVENT | PK_BLOCK_ACTOR_DATA => {
             translate_block_positions(
                 protocol, packet, payload_at, 0, 1,
+            ).map(std::borrow::Cow::Owned)
+        }
+        PK_CONTAINER_OPEN => {
+            // ContainerOpen payload is window id + container
+            // type bytes BEFORE the block position (unlike
+            // BlockEvent/BlockActorData, whose position is
+            // first). Translating with prefix 0 read the
+            // window/type bytes as the position: for the
+            // player inventory (type 255) a >=944 client
+            // received type 254, a phantom container it
+            // silently rejects -- the first open was only
+            // the client's local prediction and the second
+            // press did nothing, while native 766 (no
+            // translation) worked. Skip the 2 prefix bytes.
+            translate_block_positions(
+                protocol, packet, payload_at, 2, 1,
             ).map(std::borrow::Cow::Owned)
         }
         PK_SET_SPAWN_POSITION => {
@@ -2875,7 +2890,12 @@ fn write_native_changed_slots(
     request_id: i32,
     changed: &[(i8, Vec<i8>)],
 ) {
-    if request_id == 0 {
+    // Native layout carries legacy changed-slots only for
+    // request ids below -1 that are even; a real click
+    // (request_id = -1) has no block, and writing the count
+    // byte anyway shifted every following field and broke
+    // the native parse (bow / portal lighting).
+    if !(request_id < -1 && request_id & 1 == 0) {
         return;
     }
     out.varuint(changed.len() as u64);
@@ -4540,6 +4560,59 @@ mod gameplay_tests {
         let out = translate_outbound(&adapter, &packet)
             .expect("chunk translates");
         assert_eq!(&*out, packet.as_slice());
+    }
+
+    #[test]
+    fn container_open_translation_keeps_window_and_type() {
+        // Regression: ContainerOpen was translated with
+        // prefix 0 like BlockEvent, so at >=944 the
+        // window/type bytes were read as the block
+        // position and the player inventory (type 255)
+        // reached the client as phantom type 254, which
+        // it silently rejects (second inventory press
+        // dead on 1.26+ clients, fine on native 766).
+        for protocol in [944, 1001, 2225] {
+            // Player inventory: window 1, type 255,
+            // pos (0,0,0), entity 419. Signed-y encoding
+            // of (0,0,0) is byte-identical, so the whole
+            // packet must pass through unchanged.
+            let mut w = Writer::new();
+            w.packet(PK_CONTAINER_OPEN);
+            w.u8(1);
+            w.u8(255);
+            w.block_pos(0, 0, 0);
+            w.varint(419);
+            let packet = w.finish();
+            let out = translate_outbound(
+                &SessionAdapter::for_protocol(protocol),
+                &packet,
+            )
+            .expect("container open translates");
+            assert_eq!(&*out, packet.as_slice(), "{protocol}");
+            // Block container: window 2, type 0 (chest),
+            // pos (10,64,-3), entity -1. Only the y
+            // encoding flips to signed at >=944.
+            let mut w = Writer::new();
+            w.packet(PK_CONTAINER_OPEN);
+            w.u8(2);
+            w.u8(0);
+            w.block_pos(10, 64, -3);
+            w.varint(-1);
+            let packet = w.finish();
+            let mut ew = Writer::new();
+            ew.packet(PK_CONTAINER_OPEN);
+            ew.u8(2);
+            ew.u8(0);
+            ew.signed_block_pos(10, 64, -3);
+            ew.varint(-1);
+            let expected = ew.finish();
+            let out = translate_outbound(
+                &SessionAdapter::for_protocol(protocol),
+                &packet,
+            )
+            .expect("chest open translates");
+            assert_eq!(&*out, expected.as_slice(), "{protocol}");
+        }
     }
 
     #[test]

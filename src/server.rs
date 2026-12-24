@@ -6119,6 +6119,24 @@ fn is_latency_batch(packets: &[SharedPacket]) -> bool {
                     | Some(PK_MOVE_ACTOR_ABSOLUTE)
                     | Some(PK_CORRECT_PLAYER_MOVE_PREDICTION)
                     | Some(PK_SET_HEALTH)
+                    // Container/inventory handshake: small,
+                    // no block state, and the client waits on
+                    // it to show/close the window. Queued
+                    // behind the join/dimension chunk flood
+                    // (window-blocked chunk batches at the
+                    // queue front) ContainerOpen/Close took
+                    // 2-4s on the live server and the press
+                    // looked dead; after the flood drained
+                    // the same sequence answered in ~60ms.
+                    // Latency batches keep FIFO among
+                    // themselves, so open/content/close
+                    // order is preserved.
+                    | Some(PK_CONTAINER_OPEN)
+                    | Some(PK_CONTAINER_CLOSE)
+                    | Some(PK_INVENTORY_CONTENT)
+                    | Some(PK_INVENTORY_SLOT)
+                    | Some(PK_ITEM_STACK_RESPONSE)
+                    | Some(PK_PLAYER_HOTBAR)
             )
         })
 }
@@ -43636,6 +43654,73 @@ impl Game {
     /// true), called from tick_world every tick. items,
     /// projectiles, XP orbs. Events are applied sequentially after.
 
+    /// Grid origin/size for a mob batch bbox `lo..hi` with
+    /// path targets around `focus` (mean player position).
+    /// Height always covers the batch (see caller); the
+    /// 420k-cell budget is met by trimming XZ first.
+    fn bedrock_grid_geometry(
+        lo: [f64; 3], hi: [f64; 3], focus: [f64; 3],
+    ) -> ([i32; 3], [usize; 3]) {
+        let odd = |v: usize| if v % 2 == 0 { v + 1 } else { v };
+        // Cells needed to contain the batch plus 4 blocks
+        // of margin on each side (path nodes just past a
+        // mob/player at the bbox edge).
+        let cover = [
+            odd((hi[0] - lo[0]).ceil().max(0.0) as usize + 9),
+            odd((hi[1] - lo[1]).ceil().max(0.0) as usize + 9),
+            odd((hi[2] - lo[2]).ceil().max(0.0) as usize + 9),
+        ];
+        let mut size = [
+            cover[0].clamp(81, 129),
+            cover[1].max(25),
+            cover[2].clamp(81, 129),
+        ];
+        while size[0] * size[1] * size[2] > 420_000 {
+            // 1) XZ margin above coverage, larger first.
+            // 2) XZ coverage, larger first, floor 33.
+            // 3) Height, only if XZ is already at floor.
+            let excess = [
+                size[0].saturating_sub(cover[0]),
+                size[2].saturating_sub(cover[2]),
+            ];
+            if excess[0] > 0 || excess[1] > 0 {
+                if excess[0] >= excess[1] {
+                    size[0] -= 2;
+                } else {
+                    size[2] -= 2;
+                }
+            } else if size[0] > 33 || size[2] > 33 {
+                if size[0] >= size[2] && size[0] > 33 {
+                    size[0] -= 2;
+                } else if size[2] > 33 {
+                    size[2] -= 2;
+                } else {
+                    size[0] -= 2;
+                }
+            } else if size[1] > 25 {
+                size[1] -= 2;
+            } else {
+                break;
+            }
+        }
+        let mut origin = [0i32; 3];
+        for a in 0..3 {
+            // Centre on the bbox when the axis covers it;
+            // when XZ was trimmed below coverage, centre on
+            // the players so the mobs that matter (near a
+            // target, inside follow range) stay in-grid and
+            // only far edge mobs fall outside.
+            let centre = if size[a] >= cover[a] {
+                (lo[a] + hi[a]) / 2.0
+            } else {
+                focus[a]
+            };
+            origin[a] =
+                centre.floor() as i32 - (size[a] / 2) as i32;
+        }
+        (origin, size)
+    }
+
     /// Build the real block grid the Bedrock sidecar paths
     /// and senses over: 81x25x81 around the snapshot mobs'
     /// centroid in `dimension`, palette-encoded with
@@ -43675,33 +43760,39 @@ impl Game {
             lo = [0.0; 3];
             hi = [0.0; 3];
         }
-        let odd = |v: usize| if v % 2 == 0 { v + 1 } else { v };
-        let mut size = [
-            odd(((hi[0] - lo[0]) as usize + 33).clamp(81, 129)),
-            odd(((hi[1] - lo[1]) as usize + 17).clamp(25, 41)),
-            odd(((hi[2] - lo[2]) as usize + 33).clamp(81, 129)),
-        ];
-        while size[0] * size[1] * size[2] > 420_000 {
-            if size[1] > 25 {
-                size[1] -= 2;
-            } else if size[0] >= size[2] && size[0] > 81 {
-                size[0] -= 2;
-            } else if size[2] > 81 {
-                size[2] -= 2;
+        // Coverage first, margins second. The old sizing
+        // clamped height to 41 and then shrank height FIRST
+        // to fit the cell budget, centred on the bbox
+        // midpoint: with deep fish (y~49) in the batch and
+        // the player + land mobs on a hill/platform
+        // (y~110-121), the grid sat at y~67-103, the mobs
+        // and their target were OUTSIDE it, every block
+        // under them read as air, the sidecar pathfinder
+        // found no ground node, MoveTo returned false and
+        // zombie/creeper/villager stood frozen (measured
+        // live 2026-12-24: moves=0 in 20s on a flat
+        // platform; skeleton still shot, ranged needs no
+        // path). Height coverage of the whole batch is
+        // therefore never traded away for XZ margin: shrink
+        // XZ margin, then XZ coverage (centred on the
+        // players, the path targets), height only as a
+        // last resort.
+        let focus = {
+            let ps: Vec<[f64; 3]> = players.iter()
+                .filter(|pl| pl.dimension == dimension)
+                .map(|pl| pl.pos).collect();
+            if ps.is_empty() {
+                [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0,
+                 (lo[2] + hi[2]) / 2.0]
             } else {
-                break;
+                let n = ps.len() as f64;
+                [ps.iter().map(|q| q[0]).sum::<f64>() / n,
+                 ps.iter().map(|q| q[1]).sum::<f64>() / n,
+                 ps.iter().map(|q| q[2]).sum::<f64>() / n]
             }
-        }
-        let centre = [
-            (lo[0] + hi[0]) / 2.0,
-            (lo[1] + hi[1]) / 2.0,
-            (lo[2] + hi[2]) / 2.0,
-        ];
-        let origin = [
-            centre[0].floor() as i32 - (size[0] / 2) as i32,
-            centre[1].floor() as i32 - (size[1] / 2) as i32,
-            centre[2].floor() as i32 - (size[2] / 2) as i32,
-        ];
+        };
+        let (origin, size) =
+            Self::bedrock_grid_geometry(lo, hi, focus);
         // Cached chunks only, fetched once per chunk column
         // (not per cell), and palette/flags computed once
         // per distinct runtime id. The old per-cell
@@ -44102,12 +44193,39 @@ impl Game {
                         + (s.pos[2] - p.pos[2]).powi(2))
                     .fold(f64::INFINITY, f64::min)
             };
+            // Water-ambient fish (90+ alive around spawn on
+            // the live server) sort last: they swim on
+            // direct steering, while a land mob rotated out
+            // of the batch gets no decision at all and
+            // stands dumb. Rotation below still cycles the
+            // tail so fish keep getting decisions.
+            let ambient = |s: &bedrock::MobSnapshot| {
+                s.category == "water_ambient"
+            };
             snaps.sort_by(|a, b| {
-                nearest(a).partial_cmp(&nearest(b))
-                    .unwrap_or(std::cmp::Ordering::Equal)
+                ambient(a).cmp(&ambient(b)).then_with(|| {
+                    nearest(a).partial_cmp(&nearest(b))
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                })
             });
-            let start = (ctx.tick as usize * 128) % snaps.len();
-            snaps.rotate_left(start);
+            // Rotate only the tail past the priority mobs:
+            // rotating the whole sorted list would still
+            // cycle land mobs out whenever the window start
+            // lands inside them. If priority mobs alone
+            // exceed the cap, rotate among them (old
+            // behaviour) so none is permanently idle.
+            let priority = snaps.iter()
+                .filter(|s| !ambient(s)).count();
+            if priority >= 128 {
+                let start =
+                    (ctx.tick as usize * 128) % priority;
+                snaps[..priority].rotate_left(start);
+            } else if snaps.len() > 128 {
+                let tail = snaps.len() - priority;
+                let start =
+                    (ctx.tick as usize * 128) % tail;
+                snaps[priority..].rotate_left(start);
+            }
             snaps.truncate(128);
         }
         // Real block grid around the snapshot mobs, resent
@@ -54488,5 +54606,73 @@ mod block_drop_selection_tests {
         assert!(src.contains(
             "states: self.block_states_at("));
         assert!(src.contains("&cell.states, roll, true"));
+    }
+}
+
+
+#[cfg(test)]
+mod mob_grid_geometry_tests {
+    use super::Game;
+
+    fn contains(
+        origin: [i32; 3], size: [usize; 3], pos: [f64; 3],
+    ) -> bool {
+        (0..3).all(|a| {
+            pos[a].floor() as i32 >= origin[a]
+                && (pos[a].floor() as i32)
+                    < origin[a] + size[a] as i32
+        })
+    }
+
+    #[test]
+    fn platform_mobs_stay_in_grid_despite_deep_fish() {
+        // Live 2026-12-24: fish y~49, player + summoned
+        // zombie/creeper/villager on a y=120 platform.
+        // Old geometry put the grid at y~67-103 and the
+        // land mobs froze (moves=0 in 20s).
+        let lo = [-27.0, 49.0, -16.0];
+        let hi = [57.0, 121.0, 48.0];
+        let focus = [15.5, 121.0, 11.5];
+        let (origin, size) =
+            Game::bedrock_grid_geometry(lo, hi, focus);
+        assert!(size[0] * size[1] * size[2] <= 420_000,
+            "cell budget: {size:?}");
+        assert!(contains(origin, size, focus),
+            "player in grid: {origin:?} {size:?}");
+        assert!(contains(origin, size, [25.5, 121.0, 11.5]),
+            "platform mob in grid: {origin:?} {size:?}");
+        assert!(contains(origin, size, [15.5, 120.0, 11.5]),
+            "platform block in grid: {origin:?} {size:?}");
+        assert!(contains(origin, size, [0.5, 49.0, 0.5]),
+            "deep fish in grid: {origin:?} {size:?}");
+    }
+
+    #[test]
+    fn surface_batch_keeps_full_xz_and_height() {
+        let lo = [-48.0, 49.0, -52.0];
+        let hi = [79.0, 65.0, 75.0];
+        let focus = [15.5, 65.0, 11.5];
+        let (origin, size) =
+            Game::bedrock_grid_geometry(lo, hi, focus);
+        assert!(size[0] * size[1] * size[2] <= 420_000);
+        assert!(contains(origin, size, focus));
+        assert!(contains(origin, size, [25.5, 63.0, 11.5]));
+        assert!(size[1] >= 25);
+    }
+
+    #[test]
+    fn mountain_player_not_sacrificed_for_xz_margin() {
+        // Player y=110, fish y=60, wide XZ spread.
+        let lo = [-40.0, 60.0, -40.0];
+        let hi = [70.0, 110.0, 70.0];
+        let focus = [15.5, 110.0, 11.5];
+        let (origin, size) =
+            Game::bedrock_grid_geometry(lo, hi, focus);
+        assert!(size[0] * size[1] * size[2] <= 420_000,
+            "cell budget: {size:?}");
+        assert!(contains(origin, size, focus),
+            "player in grid: {origin:?} {size:?}");
+        assert!(contains(origin, size, [25.5, 110.0, 11.5]),
+            "mountain mob in grid: {origin:?} {size:?}");
     }
 }
