@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.4 (2026-12-24)
+
+- Sounds, survival drop/pickup, daylight burning, skeleton arrows and zombie range fixed.
+- Multiplayer nametags, player height, client skins and respawn model fixed.
+- Vanilla fall damage, damage and knockback.
+- 1.21.90 / 1.26.52 join kicks and console experience fixed; wider Plugin API and ScoreHud.
+
 ## 0.8.3 (2026-12-24)
 
 - Mob/dimension fixes: wider mob block grid, dimension-filtered

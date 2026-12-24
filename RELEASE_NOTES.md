@@ -1,3 +1,29 @@
+# velors 0.8.4 (2026-12-24)
+
+## فارسی
+
+- صدای کندن و شکستن بلاک برگشت و دراپ و پیکاپ آیتم در سوروایوال درست شد.
+- ماب‌های hostile در روز آتش می‌گیرند، اسکلتون تیر می‌زند و زامبی از فاصله وانیلا هدف می‌گیرد.
+- مولتی‌پلیر: اسم بازیکن همیشه بالای سرش است، بازیکن‌ها دیگر توی زمین دیده نمی‌شوند و اسکین از کلاینت گرفته می‌شود و بعد از مرگ می‌ماند.
+- فال دمیج، دمیج و ناک‌بک طبق وانیلا شد.
+- کیک شدن کلاینت‌های 1.21.90 و 1.26.52 و تجربه کنسول درست شد.
+- Plugin API گسترده‌تر شد: ثبت آسان AI ماب، اسکوربورد، باس‌بار، فرم و JSON UI؛ پلاگین ScoreHud هم در ریپو هست.
+
+فایل‌ها: `velors.apk` (versionCode 33)، `velors-windows-x86_64.zip` و `velors-linux-x86_64.zip`.
+محدودیت صادقانه: تست گوشی واقعی برای بعضی فیکس‌ها هنوز لازم است و بیلد ویندوز کراس‌کامپایل است.
+
+## English
+
+- Block dig/break sounds are back; survival drops and pickup fixed.
+- Hostile mobs burn in daylight, skeletons shoot, zombies acquire at vanilla range.
+- Multiplayer: always-on nametags, players no longer sink into the ground, client skins load and survive death.
+- Fall damage, damage and knockback match vanilla.
+- 1.21.90 and 1.26.52 client kicks and console experience fixed.
+- Wider Plugin API: easy mob-AI registration, scoreboard, boss bar, forms and JSON UI; ScoreHud plugin included in the repo.
+
+Files: `velors.apk` (versionCode 33), `velors-windows-x86_64.zip`, `velors-linux-x86_64.zip`.
+Honest limits: some fixes still need a real-phone test; the Windows build is cross-compiled.
+
 # velors 0.8.3 (2026-12-24)
 
 ## فارسی
