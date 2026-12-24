@@ -53,7 +53,8 @@ class Hello(Plugin):
 
     @command("hello", description="Say hello")
     def hello(self, sender, args):
-        # World read + Bedrock form in two more lines:
+        # World read + Bedrock form in two more lines (raw
+        # host_call; typed SDK wrappers are a follow-up):
         block = self.host_call("world.get_block", x=0, y=64, z=0)
         self.host_call("player.send_form", player=sender.name,
                        title="Hello", content=str(block),
@@ -241,8 +242,7 @@ old plugins keep working. Declare only what you use:
 
 `world.read`, `world.write`, `entity.read`, `entity.write`,
 `player.read`, `player.write`, `chat.send`, `ui.forms`,
-`ui.scoreboard`, `ui.bossbar`, `ui.custom`, `entity.ai`,
-`command.dispatch`,
+`ui.scoreboard`, `ui.bossbar`, `command.dispatch`,
 `permissions.admin`, `services`, `scheduler`, `kv`, `config`,
 `network`, `filesystem.data`, `filesystem.full`
 
@@ -843,6 +843,52 @@ dispatch.
   - `bossbar.show(id?, player?, title, health 0..1 or 0..100,
     color, overlay)`, `bossbar.update`, `bossbar.hide(id)`,
     `bossbar.get()`
+
+### Form answer callbacks (all SDKs)
+
+The server delivers `form.response` only to the plugin that sent the
+form and only when that plugin registered a `form.response` listener —
+every SDK does this for you, so a form sent through the helpers below
+gets its answer back as a one-shot callback without any manual
+`form_id` correlation. The callback receives the decoded answer and
+runs exactly once: button index for simple/modal forms, values array
+for custom forms, and `closed` when the player dismissed the form
+(the callback still fires on close, so you can clean up). Callbacks
+run on the plugin's protocol/tick thread with the usual event
+deadline, so keep them quick; send another form from inside a
+callback and it registers normally.
+
+- PHP (`sdk/php/Velors.php`):
+  `$player->sendSimpleForm($title, $content, ["A", "B"],
+  function (Velors\FormResponse $r): void { … $r->button, $r->values,
+  $r->closed, $r->playerName … });` — plus `sendModalForm`,
+  `sendCustomForm`, `sendForm(…)` (raw args) and
+  `$plugin->cancelFormCallback($formId)`. Same helpers exist on the
+  plugin (`$this->simpleForm($name, …)` accepts a name or Player).
+- Python (`velors.py`):
+  `player.send_simple_form("Hi", "Pick one", ["A", "B"],
+  callback=lambda r: … r.button, r.values, r.closed, r.player_name …)`
+  — plus `send_modal_form`, `send_custom_form`, `send_form(...)`
+  and `plugin.cancel_form_callback(form_id)`.
+- Go (`sdk/go/velors.go`):
+  `velors.SendSimpleForm(player, "Hi", "Pick one", []string{"A", "B"},
+  func(r *velors.FormResponse) { … r.Button, r.Values, r.Closed,
+  r.PlayerName … })` — plus `SendModalForm`, `SendCustomForm`,
+  `SendForm`, `velors.CancelFormCallback(id)` and the same as methods
+  on `*Player`.
+- Rust (`sdk/rust`):
+  `ctx.send_form_with_callback(&player, json!({…}), |ctx, r| { …
+  r.button, r.values, r.closed, r.player.name … })` — plus
+  `ctx.send_form(player, form)` (returns the form_id),
+  `ctx.cancel_form_callback(form_id)`, and a typed
+  `Plugin::on_form_response` trait hook that runs whenever no
+  one-shot callback was registered for that form id.
+
+Registering your own `form.response` listener (`#[On("form.response")]`,
+`@on("form.response", phase="after")`, `velors.OnAfter(...)`,
+`EventSpec::after("form.response")`) still works and sees the same
+event; a callback registered for the form id is consumed first.
+
 - `player.has_permission(player, node)`,
   `permissions.grant` / `permissions.revoke` (persisted to
   `plugins/permissions.json`)
@@ -909,111 +955,6 @@ Scheduler tasks are owned by the plugin: disable cancels them all.
 > Until a hook lands, the call validates and queues (writes) or
 > answers from snapshot data / `not_available:` (reads) — it does
 > not silently pretend to have applied.
-
-## Plugin mob AI
-
-Register behaviour once as **data**; the server tick loop executes
-it directly. No per-tick callback into your plugin (a subprocess
-plugin pays zero pipe round-trips per mob), and plugin AI runs
-**even when `mob-ai-enabled=false`** — that toggle gates only the
-vanilla engines. Capability: `entity.ai` (register/set) +
-`entity.write` (spawn).
-
-```python
-# Compose from a donor mob, add/remove goals:
-self.ai.register("guard", base="zombie",
-                 add=[{"type": "guard", "priority": 1,
-                       "radius": 16}],
-                 remove=["wander"])
-# Or hand-write the goal list (priority: lower runs first):
-self.ai.register("pet", goals=[
-    {"type": "follow_player", "range": 32, "stop_distance": 2.5},
-    "look_at_player",
-    {"type": "wander", "radius": 6}])
-
-self.spawn_entity("iron_golem", (x, y, z), ai="guard")
-self.spawn_entity("pig", (x, y, z), ai="vanilla:zombie")  # donor AI
-self.spawn_entity("zombie", (x, y, z), ai="none")         # statue
-self.spawn_entity("cow", (x, y, z), ai=["wander"])        # inline
-self.spawn_entity("cow", (x, y, z),
-                  ai={"base": "zombie", "remove": ["wander"]})
-self.set_ai(entity_id, "guard")   # or "own" to hand it back
-```
-
-`ai` spec forms (spawn + `entity.set_ai`, all SDKs):
-`"own"` (default, the mob's vanilla AI) · `"none"` (no decisions,
-body physics only) · `"vanilla:<mob>"` (donor behaviour template:
-category/behaviour/follow-range/damage become goals — a pig with
-zombie AI chases and bites; species-only systems like door-breaking
-or villager conversion do **not** transplant) · a registered
-profile name · a goal array · `{goals: [...]}` ·
-`{base, add, remove, speed_mult, damage_mult}`.
-An unknown profile/goal **refuses the call** — never a silent
-vanilla fallback. `entity.get` reports `ai: {mode, profile}`.
-
-Goals (`ai.goals` lists them at runtime): `melee_attack`,
-`ranged_attack` (projectile, keeps `stop_distance`),
-`follow_player`, `flee_player`, `flee_hurt` (panic), `wander`
-(around home), `patrol` (`points: [[x,y,z],…]`), `guard` (leash
-to home, attack intruders), `look_at_player` (concurrent),
-`idle`. Common fields: `priority`, `range`, `speed_mult`,
-`damage` (0 = host mob's table), `cooldown_ticks`,
-`stop_distance`, `radius`, `target`
-(`players|hostile_mobs|passive_mobs|mobs|all`), `projectile`.
-
-Host calls: `ai.register(name, goals|base+add+remove)`,
-`ai.unregister`, `ai.list`, `ai.get`, `ai.goals`,
-`entity.set_ai(id, ai)`, `entity.spawn(..., ai, name?, health?)`.
-
-Persistence: registered/donor/`none` AI is tagged on the mob and
-re-attaches after a restart once the plugin registers the same
-name again. Inline profiles are session-only. Disabling a plugin
-drops its registrations (new spawns refuse) but live mobs keep
-their already-attached profile until `set_ai`/death.
-
-## UI: forms, sidebar, bossbar, custom JSON UI, toast
-
-Typed wrappers exist in every SDK (`player.send_form(...)` /
-`ui.*` / `ai.*` in Python, `SimpleForm`/`Sidebar`/`RegisterAI`
-in Go, `simpleForm`/`sidebar`/`registerAi` in PHP,
-`ctx.send_simple_form`/`ctx.set_sidebar`/`ctx.register_ai` in
-Rust); the host calls below are the same surface raw.
-
-- **Forms** — `player.send_form(player, type=simple|modal|custom,
-  title, content, buttons=[{text, image:{type:path|url, data}}],
-  button1, button2, elements=[label|input|toggle|slider|
-  dropdown|step_slider])` → `{form_id}`. The answer is delivered
-  to the sending plugin as `form.response` **whether or not it
-  registered a listener**, so SDK `on_response` callbacks just
-  work: button index / bool / values array, `null` when closed.
-  `player.close_form(player)` closes it.
-- **Per-player sidebar** — `ui.sidebar(player, title, lines[≤15])`
-  in one call; the server diffs against the last lines sent to
-  that player (changed entries only, no flicker, duplicate lines
-  padded invisibly). `ui.clear_sidebar(player)`,
-  `ui.get_sidebar()`. This is separate from the global
-  `scoreboard.*` objectives (sidebar/list/belowname slots, teams).
-  Capability `ui.scoreboard`.
-- **Boss bar** — `bossbar.show(id, title, health 0..1, color,
-  overlay, players?|player?)`, `bossbar.update`, `bossbar.hide`,
-  `bossbar.get`. Per-plugin namespaced; disable hides them.
-- **Custom JSON UI** — `ui.custom(player, screen, data)`,
-  `ui.clear_custom(player)`. Bedrock renders custom screens from
-  a **resource pack's** JSON UI; the server channel packs bind
-  to is the title/actionbar text, so velors sends a versioned
-  payload (`velors-ui:1:<screen>:<data-json>`) as a JSON
-  actionbar title. Without the pack nothing extra renders; with
-  it, the pack's `hud_screen.json` shows the screen when
-  `$actionbar_text` carries the prefix. Starter pack:
-  `examples/plugins/showcase-python/ui-pack/` (not phone-verified
-  yet). Capability `ui.custom`.
-- **Toast / actionbar / title** — `player.send_toast(player,
-  title, message)` (ToastRequest), `player.send_actionbar`,
-  `player.send_title`.
-
-Full working example using all of the above:
-`examples/plugins/showcase-python/` (`/showcase`, `/showcase ai`,
-`/showcase form`, `/showcase ui`).
 
 ## Performance
 
@@ -1168,12 +1109,9 @@ every surface live (in priority order):
   PocketMine-shaped) are catalogued but ❌ unwired: they need a
   `has_listeners`-gated hook in the packet dispatch/send path,
   and payloads are packet name/id only (no raw Bedrock bytes).
-  Forms/scoreboard/bossbar/sidebar/custom-UI/toast are
-  validated/queued in `plugins.rs` and applied by `server.rs`
-  packet appliers (ModalFormRequest, SetDisplayObjective/SetScore,
-  BossEvent, SetTitle JSON actionbar, ToastRequest); none is
-  phone-verified yet. Custom JSON UI additionally needs the
-  resource pack that defines the screen.
+  Forms/scoreboard/bossbar API data is
+  validated/queued in `plugins.rs`; packet application needs the
+  server hooks above.
 - `inventory.click` payload is opaque; mob-on-mob before-damage
   inside the mob tick is not fired.
 - Event catalog is complete (223 Paper/PocketMine events, every
@@ -1202,9 +1140,3 @@ every surface live (in priority order):
   are name-based (offline mode), like ops.txt.
 - Typed command values are validated server-side; typed SDK
   parameter surfacing is a follow-up (raw `args` still delivered).
-- Plugin AI goals are steering-level (shared physics/collision,
-  no per-goal pathfinding yet): a guard/follow mob can get stuck
-  on complex terrain the way a steering mob does. Donor profiles
-  transplant behaviour, not species-only systems. Inline AI
-  profiles do not persist across restarts (registered/donor/none
-  do, via mob tags).

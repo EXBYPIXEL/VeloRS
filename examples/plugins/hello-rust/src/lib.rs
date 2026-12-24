@@ -69,10 +69,18 @@ impl Plugin for Hello {
         let block = block.get("block").and_then(|b| b.as_str())
             .unwrap_or("?");
         if cmd.sender.name != "CONSOLE" {
-            ctx.host_call("player.send_form", serde_json::json!({
-                "player": cmd.sender.name, "title": "Hello",
+            ctx.send_form_with_callback(&cmd.sender, serde_json::json!({
+                "type": "simple", "title": "Hello",
                 "content": format!("block@0,64,0: {}", block),
-                "buttons": ["OK"]}));
+                "buttons": ["OK", "Nice"],
+            }), |ctx, r| {
+                if r.closed {
+                    ctx.info(&format!("{} closed the hello form", r.player.name));
+                    return;
+                }
+                ctx.info(&format!("{} picked button {} (form {})",
+                    r.player.name, r.button.unwrap_or(-1), r.form_id));
+            });
         }
         Ok(format!(
             "salam {}! (hello #{}, block={})",

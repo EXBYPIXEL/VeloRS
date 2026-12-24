@@ -12,6 +12,10 @@ Minimal plugin::
 
         @command("hello", description="Say hello")
         def hello(self, sender, args):
+            sender.send_simple_form(
+                "Hi", "Pick one", ["A", "B"],
+                callback=lambda r: self.logger.info(
+                    f"{r.player_name} chose {r.button}"))
             return f"Hello, {sender.name}!"
 
     if __name__ == "__main__":
@@ -87,195 +91,24 @@ class Player:
             "player.has_permission", player=self.name,
             node=node, op=self.op).get("result"))
 
-    def send_actionbar(self, message):
-        return self._plugin.host_call(
-            "player.send_actionbar", player=self.name,
-            message=message)
+    def send_form(self, callback=None, **args):
+        """Send a raw form (type/title/content/buttons/elements...); the
+        answer arrives exactly once on the callback as a FormResponse.
+        Returns the form_id, or None when the host refused the send."""
+        return self._plugin.send_form(self, callback=callback, **args)
 
-    def send_toast(self, title, message=""):
-        return self._plugin.host_call(
-            "player.send_toast", player=self.name,
-            title=title, message=message)
+    def send_simple_form(self, title, content, buttons, callback=None):
+        return self._plugin.simple_form(self, title, content, buttons,
+                                        callback=callback)
 
-    def send_form(self, title, content="", buttons=None,
-                  on_response=None):
-        """Simple form (button list). on_response(player,
-        button_index_or_None_if_closed)."""
-        return self._plugin.ui.simple_form(
-            self, title, content, buttons or [], on_response)
+    def send_modal_form(self, title, content, yes_button="Yes",
+                        no_button="No", callback=None):
+        return self._plugin.modal_form(self, title, content, yes_button,
+                                       no_button, callback=callback)
 
-    def send_modal(self, title, content="", button1="Yes",
-                   button2="No", on_response=None):
-        """Modal form. on_response(player, True/False/None)."""
-        return self._plugin.ui.modal_form(
-            self, title, content, button1, button2, on_response)
-
-    def send_custom_form(self, title, elements, on_response=None):
-        """Custom form. elements: list of dicts, e.g.
-        {"type": "input", "text": "Name", "placeholder": "..."},
-        {"type": "toggle", "text": "PvP", "default": True},
-        {"type": "slider", "text": "Level", "min": 0, "max": 10},
-        {"type": "dropdown", "text": "Kit", "options": ["a"]}.
-        on_response(player, values_list_or_None_if_closed)."""
-        return self._plugin.ui.custom_form(
-            self, title, elements, on_response)
-
-    def set_sidebar(self, title, lines):
-        """Per-player sidebar in one call (diffed server-side,
-        no flicker). lines: up to 15 strings."""
-        return self._plugin.ui.sidebar(self, title, lines)
-
-    def clear_sidebar(self):
-        return self._plugin.ui.clear_sidebar(self)
-
-    def show_custom_ui(self, screen, data=None):
-        """Custom JSON UI screen (needs the resource pack that
-        defines `screen`; see docs/PLUGINS.md)."""
-        return self._plugin.ui.custom(self, screen, data or {})
-
-    def clear_custom_ui(self):
-        return self._plugin.ui.clear_custom(self)
-
-
-class Ui:
-    """Forms, sidebar, boss bars, custom JSON UI, toasts."""
-
-    def __init__(self, plugin):
-        self._plugin = plugin
-
-    def _form(self, player, form, on_response):
-        name = player.name if isinstance(player, Player) else player
-        result = self._plugin.host_call(
-            "player.send_form", player=name, **form)
-        form_id = result.get("form_id")
-        if on_response is not None and form_id is not None:
-            self._plugin._form_callbacks[form_id] = on_response
-        return form_id
-
-    def simple_form(self, player, title, content="", buttons=None,
-                    on_response=None):
-        return self._form(player, {
-            "type": "simple", "title": title, "content": content,
-            "buttons": list(buttons or [])}, on_response)
-
-    def modal_form(self, player, title, content="",
-                   button1="Yes", button2="No", on_response=None):
-        return self._form(player, {
-            "type": "modal", "title": title, "content": content,
-            "button1": button1, "button2": button2}, on_response)
-
-    def custom_form(self, player, title, elements,
-                    on_response=None):
-        return self._form(player, {
-            "type": "custom", "title": title,
-            "elements": list(elements)}, on_response)
-
-    def close_form(self, player):
-        name = player.name if isinstance(player, Player) else player
-        return self._plugin.host_call(
-            "player.close_form", player=name)
-
-    def sidebar(self, player, title, lines):
-        name = player.name if isinstance(player, Player) else player
-        return self._plugin.host_call(
-            "ui.sidebar", player=name, title=title,
-            lines=list(lines))
-
-    def clear_sidebar(self, player):
-        name = player.name if isinstance(player, Player) else player
-        return self._plugin.host_call(
-            "ui.clear_sidebar", player=name)
-
-    def bossbar(self, bar_id, title, health=1.0, color="purple",
-                overlay="progress", players=None):
-        """Show/update a boss bar. players=None = everyone."""
-        args = {"id": bar_id, "title": title, "health": health,
-                "color": color, "overlay": overlay}
-        if players is not None:
-            args["players"] = [
-                p.name if isinstance(p, Player) else p
-                for p in players]
-        return self._plugin.host_call("bossbar.show", **args)
-
-    def hide_bossbar(self, bar_id):
-        return self._plugin.host_call("bossbar.hide", id=bar_id)
-
-    def scoreboard_objective(self, objective, display_name=None,
-                             slot="sidebar"):
-        return self._plugin.host_call(
-            "scoreboard.set_objective", objective=objective,
-            display_name=display_name or objective, slot=slot)
-
-    def set_score(self, objective, entry, score):
-        return self._plugin.host_call(
-            "scoreboard.set_score", objective=objective,
-            entry=entry, score=score)
-
-    def custom(self, player, screen, data=None):
-        name = player.name if isinstance(player, Player) else player
-        return self._plugin.host_call(
-            "ui.custom", player=name, screen=screen,
-            data=data or {})
-
-    def clear_custom(self, player):
-        name = player.name if isinstance(player, Player) else player
-        return self._plugin.host_call(
-            "ui.clear_custom", player=name)
-
-
-class Ai:
-    """Plugin mob AI: register a profile once, spawn many.
-
-    Goals are data executed by the server tick loop — no
-    per-tick callback into your plugin, and they run even when
-    the server-wide mob AI toggle is off.
-
-        plugin.ai.register("guard", goals=[
-            {"type": "guard", "priority": 1, "radius": 16},
-            {"type": "look_at_player", "priority": 5},
-            "wander"])
-        plugin.spawn_entity("iron_golem", pos, ai="guard")
-        plugin.spawn_entity("pig", pos, ai="vanilla:zombie")
-        plugin.spawn_entity("zombie", pos, ai="none")
-        plugin.spawn_entity("cow", pos, ai={
-            "base": "zombie", "remove": ["wander"],
-            "add": [{"type": "guard", "priority": 1}]})
-    """
-
-    def __init__(self, plugin):
-        self._plugin = plugin
-
-    def register(self, name, goals=None, base=None, add=None,
-                 remove=None, speed_mult=None, damage_mult=None):
-        args = {"name": name}
-        if goals is not None:
-            args["goals"] = list(goals)
-        if base is not None:
-            args["base"] = base
-        if add is not None:
-            args["add"] = list(add)
-        if remove is not None:
-            args["remove"] = list(remove)
-        if speed_mult is not None:
-            args["speed_mult"] = speed_mult
-        if damage_mult is not None:
-            args["damage_mult"] = damage_mult
-        return self._plugin.host_call("ai.register", **args)
-
-    def unregister(self, name):
-        return self._plugin.host_call("ai.unregister", name=name)
-
-    def list(self):
-        return self._plugin.host_call("ai.list").get("profiles", [])
-
-    def goals(self):
-        return self._plugin.host_call("ai.goals")
-
-    def set_ai(self, entity_id, ai):
-        """ai: "own" | "none" | "vanilla:<mob>" | registered
-        name | goal list | {base, add, remove} dict."""
-        return self._plugin.host_call(
-            "entity.set_ai", id=entity_id, ai=ai)
+    def send_custom_form(self, title, elements, callback=None):
+        return self._plugin.custom_form(self, title, elements,
+                                        callback=callback)
 
 
 class Event:
@@ -299,6 +132,35 @@ class Event:
             object.__setattr__(self, key, value)
         else:
             self.data[key] = value
+
+
+class FormResponse:
+    """Decoded answer to a plugin form (form.response after-event).
+
+    button is set for simple/modal answers, values for custom answers,
+    both None when the player dismissed the form (closed=True).
+    """
+
+    __slots__ = ("player", "player_name", "form_id", "closed",
+                 "button", "values", "raw")
+
+    def __init__(self, plugin, data):
+        player = data.get("player")
+        if isinstance(player, dict):
+            self.player = Player(plugin, player)
+        else:
+            self.player = Player(plugin, {"name": str(player or "")})
+        self.player_name = self.player.name
+        self.form_id = int(data.get("form_id") or 0)
+        self.closed = bool(data.get("closed"))
+        raw = data.get("response")
+        self.raw = raw
+        self.button = raw if isinstance(raw, int) \
+            and not isinstance(raw, bool) else None
+        self.values = raw if isinstance(raw, list) else None
+
+    def has_answer(self):
+        return not self.closed
 
 
 class Logger:
@@ -357,11 +219,9 @@ class Plugin:
         self._tasks = {}
         self._task_seq = 0
         self._services = {}
+        self._form_callbacks = {}
         self.logger = Logger(self)
         self.scheduler = Scheduler(self)
-        self.ui = Ui(self)
-        self.ai = Ai(self)
-        self._form_callbacks = {}
         self.info = {}
         self.config = {}
 
@@ -439,51 +299,69 @@ class Plugin:
         return self.host_call("events.fire_custom", event=event,
                               data=data or {})
 
-    def spawn_entity(self, entity_type, position=None, ai=None,
-                     name=None, dimension=0, baby=False,
-                     persistent=None, health=None):
-        """Spawn a mob. ai: "own" (default) | "none" |
-        "vanilla:<mob>" (that mob's behaviour) | registered
-        profile name | goal list | {"base": ..., "add": [...],
-        "remove": [...]}. position: (x, y, z) or {"x","y","z"}."""
-        args = {"type": entity_type, "dimension": dimension,
-                "baby": baby}
-        if position is not None:
-            if isinstance(position, (list, tuple)):
-                args["position"] = {"x": position[0],
-                                    "y": position[1],
-                                    "z": position[2]}
-            else:
-                args["position"] = position
-        if ai is not None:
-            args["ai"] = ai
-        if name is not None:
-            args["name"] = name
-        if persistent is not None:
-            args["persistent"] = persistent
-        if health is not None:
-            args["health"] = health
-        return self.host_call("entity.spawn", **args)
-
-    def set_ai(self, entity_id, ai):
-        return self.ai.set_ai(entity_id, ai)
-
-    def get_entity(self, entity_id):
-        return self.host_call("entity.get", id=entity_id)
-
-    def list_entities(self, dimension=None, entity_type=None):
-        args = {}
-        if dimension is not None:
-            args["dimension"] = dimension
-        if entity_type is not None:
-            args["type"] = entity_type
-        return self.host_call("entity.list", **args)
-
     def _schedule(self, fn, call, **kw):
         self._task_seq += 1
         name = f"task-{self._task_seq}"
         self._tasks[name] = fn
         return self.host_call(call, name=name, **kw).get("task_id")
+
+    # -- forms: send + one-shot answer callbacks --
+
+    @staticmethod
+    def _player_name(player):
+        return player.name if isinstance(player, Player) else str(player)
+
+    def send_form(self, player, callback=None, **args):
+        """Send a raw form (type/title/content/buttons/elements...). The
+        answer arrives exactly once on the optional callback as a
+        FormResponse (closed=True when the player dismissed it). Returns
+        the form_id, or None when the host refused the send."""
+        args["player"] = self._player_name(player)
+        result = self.host_call("player.send_form", **args)
+        form_id = result.get("form_id")
+        if form_id is None:
+            return None
+        form_id = int(form_id)
+        if callback is not None:
+            self._form_callbacks[form_id] = callback
+        return form_id
+
+    def simple_form(self, player, title, content, buttons, callback=None):
+        """simple form: buttons is a list of strings (or text/image maps)."""
+        return self.send_form(player, callback=callback, type="simple",
+                              title=title, content=content, buttons=buttons)
+
+    def modal_form(self, player, title, content, yes_button="Yes",
+                   no_button="No", callback=None):
+        """modal form: two buttons; the callback's button index is 0 or 1."""
+        return self.send_form(player, callback=callback, type="modal",
+                              title=title, content=content,
+                              button1=yes_button, button2=no_button)
+
+    def custom_form(self, player, title, elements, callback=None):
+        """custom form: elements is a list of label/input/toggle/slider/
+        dropdown/step_slider maps; the callback receives the values array."""
+        return self.send_form(player, callback=callback, type="custom",
+                              title=title, elements=elements)
+
+    def cancel_form_callback(self, form_id):
+        """Drop a pending callback (the form answer is then ignored)."""
+        self._form_callbacks.pop(form_id, None)
+
+    def _velors_form_response(self, e):
+        form_id = e.data.get("form_id")
+        callback = self._form_callbacks.pop(form_id, None)
+        if callback is None and form_id is not None:
+            callback = self._form_callbacks.pop(int(form_id), None)
+        if callback is None:
+            return
+        try:
+            callback(FormResponse(self, e.data))
+        except Exception as exc:
+            print(f"form callback error: {exc!r}", file=sys.stderr)
+
+    _velors_form_response._velors_event = (
+        "form.response", "after", "normal", False)
 
     # -- protocol loop --
     def _send(self, msg):
@@ -591,14 +469,6 @@ class Plugin:
             return event.data
             return data
         if method == "event.after":
-            if params.get("event") == "form.response":
-                data = params.get("data") or {}
-                cb = self._form_callbacks.pop(
-                    data.get("form_id"), None)
-                if cb is not None:
-                    player = Player(self, data.get("player") or {})
-                    cb(player, None if data.get("closed")
-                       else data.get("response"))
             for fn in self._handlers(
                     "event", (params.get("event"), "after"),
                     params.get("handler")):
