@@ -739,7 +739,7 @@ pub fn tick_decisions(
                 return Err(e);
             }
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                return Ok(worker.last.clone());
+                return Ok(standing(&worker.last));
             }
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
                 *guard = None;
@@ -770,7 +770,7 @@ pub fn tick_decisions(
         // Timeout = previous decisions stand; the late
         // reply is collected at the next tick.
         Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-            Ok(worker.last.clone())
+            Ok(standing(&worker.last))
         }
         Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
             *guard = None;
@@ -778,6 +778,32 @@ pub fn tick_decisions(
             Err("bedrock entity sidecar worker died".into())
         }
     }
+}
+
+/// Standing decisions reused on a sidecar timeout must
+/// not re-fire one-shot intents: the same attack/shoot/
+/// spawn/drop decision was re-applied every tick until
+/// the late reply landed. Movement/target/look stand.
+fn standing(decisions: &[Decision]) -> Vec<Decision> {
+    decisions.iter().map(|d| {
+        let mut d = d.clone();
+        d.attack = None;
+        d.shoot = None;
+        d.teleport = None;
+        d.breed_partner = 0;
+        d.set_blocks.clear();
+        d.break_blocks.clear();
+        d.spawns.clear();
+        d.drops.clear();
+        d.remove_self = false;
+        d.doors.clear();
+        d.effect = None;
+        d.heal = 0.0;
+        d.actor_events.clear();
+        d.take_items.clear();
+        d.events.clear();
+        d
+    }).collect()
 }
 
 fn arm_cooldown() {

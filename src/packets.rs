@@ -6774,6 +6774,15 @@ pub struct LoginInfo {
     pub uuid: [u8; 16],
     /// Xbox id claim ("xid"), if present.
     pub identity: Option<String>,
+    /// WaterdogPE login extras (use_login_extras=true):
+    /// the proxy forwards the authenticated player's
+    /// XUID and real IP in the client-data JWT as
+    /// Waterdog_XUID / Waterdog_IP, because downstream
+    /// sees only the proxy's address and an offline
+    /// chain. Parsed tolerantly (string or number);
+    /// absent on a direct connection.
+    pub waterdog_xuid: Option<String>,
+    pub waterdog_ip: Option<String>,
     pub skin: SkinClaims,
     pub build_platform: i32,
 }
@@ -7052,6 +7061,8 @@ pub fn parse_login(payload: &[u8]) -> LoginInfo {
         username: "Player".into(),
         uuid: [0; 16],
         identity: None,
+        waterdog_xuid: None,
+        waterdog_ip: None,
         skin: SkinClaims::default(),
         build_platform: 0,
     };
@@ -7143,10 +7154,35 @@ pub fn parse_login(payload: &[u8]) -> LoginInfo {
                             if let Some(claims) = decode_jwt_claims(&cd_text) {
                                 info.skin = skin_claims_from_json(&claims);
                                 info.build_platform = info.skin.device_os;
+                                // WaterdogPE login extras.
+                                let extra_str = |k: &str| {
+                                    claims.get(k)
+                                        .and_then(|v| v.as_bedrock_string_lossy())
+                                        .filter(|v| !v.is_empty())
+                                };
+                                info.waterdog_xuid =
+                                    extra_str("Waterdog_XUID");
+                                info.waterdog_ip =
+                                    extra_str("Waterdog_IP");
                             }
                         }
                     }
                 }
+            }
+        }
+    }
+    // Behind WaterdogPE the offline chain carries no
+    // xid; the forwarded XUID is the stable identity,
+    // so the same Xbox account keeps one uuid/player
+    // record across proxy transfers instead of an
+    // offline name hash. (Offline logins are already
+    // unverified; a direct client spoofing the field
+    // gains no more than spoofing its username.)
+    if info.identity.is_none() {
+        if let Some(xuid) = &info.waterdog_xuid {
+            info.identity = Some(xuid.clone());
+            if player_uuid.is_none() {
+                player_uuid = Some(uuid5_oid(xuid));
             }
         }
     }
@@ -10075,6 +10111,33 @@ mod tests {
         assert_eq!(info.uuid, uuid5_oid("offline:Player"));
         // Python: uuid.uuid5(uuid.NAMESPACE_OID, "offline:Player")
         assert_eq!(uuid_to_string(&info.uuid), "6746009b-ea8a-57ee-b197-f56c747e8a76");
+    }
+
+    #[test]
+    fn waterdog_login_extras_forward_identity_and_ip() {
+        // WaterdogPE downstream login: offline chain (no
+        // xid/leguuid), client data carries the proxy's
+        // Waterdog_XUID (number form) and Waterdog_IP.
+        let auth_claims = r#"{"extraData":{"displayName":"Proxied","identity":""}}"#;
+        let auth_jwt = format!("{}.{}.sig", b64url(b"{\"alg\":\"none\"}"), b64url(auth_claims.as_bytes()));
+        let auth_json = format!("{{\"chain\":[\"{}\"]}}", auth_jwt);
+        let client_claims = r#"{"DeviceOS":7,"Waterdog_XUID":2533274790395904,"Waterdog_IP":"203.0.113.7"}"#;
+        let client_jwt = format!("{}.{}.sig", b64url(b"{\"alg\":\"none\"}"), b64url(client_claims.as_bytes()));
+        let mut blob = Vec::new();
+        blob.extend_from_slice(&(auth_json.len() as u32).to_le_bytes());
+        blob.extend_from_slice(auth_json.as_bytes());
+        blob.extend_from_slice(&(client_jwt.len() as u32).to_le_bytes());
+        blob.extend_from_slice(client_jwt.as_bytes());
+        let mut w = Writer::new();
+        w.be32(766);
+        write_byte_string(&mut w, &blob);
+        let info = parse_login(&w.finish());
+        assert_eq!(info.username, "Proxied");
+        assert_eq!(info.waterdog_xuid.as_deref(), Some("2533274790395904"));
+        assert_eq!(info.waterdog_ip.as_deref(), Some("203.0.113.7"));
+        assert_eq!(info.identity.as_deref(), Some("2533274790395904"));
+        assert_eq!(info.uuid, uuid5_oid("2533274790395904"));
+        assert_ne!(info.uuid, uuid5_oid("offline:Proxied"));
     }
 
     #[test]

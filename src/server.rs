@@ -614,6 +614,46 @@ fn bedrock_chunk_to_chunk_data(
         cave_quarts,
         top_y,
     };
+    if dim == 1 {
+        // Nether heights must mean the cavern floor, the
+        // same contract the local dimension generator
+        // writes (`nether_column_from_solid`: highest
+        // walkable surface at or below y100, else the lava
+        // surface). `highest_non_air_y` instead returns
+        // the bedrock roof (127), so every surface_height
+        // consumer that adds 1 -- /dimension arrival above
+        // all -- spawned the player ABOVE the roof at
+        // y128, trapped over solid bedrock with movement
+        // corrections bouncing them back up. top_y above
+        // keeps the true roof for the encoder.
+        let reg = registry();
+        let walkable = |runtime: i32| {
+            runtime != air && reg.by_hash.get(&runtime)
+                .map(|(name, _)| !matches!(
+                    name.as_str(),
+                    "minecraft:lava" | "minecraft:flowing_lava"
+                    | "minecraft:water" | "minecraft:flowing_water"
+                    | "minecraft:fire" | "minecraft:soul_fire"
+                    | "minecraft:portal"))
+                .unwrap_or(false)
+        };
+        for lx in 0..16i32 {
+            for lz in 0..16i32 {
+                let mut floor = 31;
+                for y in (32..=100).rev() {
+                    if walkable(chunk.block_at(lx, y, lz))
+                        && chunk.block_at(lx, y + 1, lz) == air
+                        && chunk.block_at(lx, y + 2, lz) == air
+                        && chunk.block_at(lx, y + 3, lz) == air
+                    {
+                        floor = y;
+                        break;
+                    }
+                }
+                chunk.heights[(lx * 16 + lz) as usize] = floor;
+            }
+        }
+    }
     chunk.truncate();
     // Extras: keep only records addressed inside this
     // chunk; count the rest for the caller's log.
@@ -4428,6 +4468,55 @@ mod worldgenerator_tests {
         assert_eq!(extras.block_entities.len(), 1);
         assert_eq!(extras.entities.len(), 1);
         assert_eq!(extras.ticks.len(), 1);
+    }
+
+    #[test]
+    fn bedrock_nether_heights_are_cavern_floor_not_roof() {
+        use crate::bedrock_sidecar::{Chunk, Dimension, SubChunk};
+        let air = crate::registry::air_hash();
+        let bedrock = crate::registry::registry()
+            .block("minecraft:bedrock").unwrap().default_hash();
+        let netherrack = crate::registry::registry()
+            .block("minecraft:netherrack").unwrap().default_hash();
+        let mut subchunks = Vec::new();
+        for sub in 0..8 {
+            let mut indices = Box::new([0u16; 4096]);
+            for lx in 0..16usize {
+                for lz in 0..16usize {
+                    // Cavern floor y=40 (sub 2, ly 8) and
+                    // bedrock roof y=124..=127 (sub 7).
+                    if sub == 2 {
+                        indices[lx << 8 | lz << 4 | 8] = 2;
+                    }
+                    if sub == 7 {
+                        for ly in 12..16usize {
+                            indices[lx << 8 | lz << 4 | ly] = 1;
+                        }
+                    }
+                }
+            }
+            subchunks.push(SubChunk {
+                palette: vec![air, bedrock, netherrack],
+                indices,
+                biome_palette: vec![8],
+                biome_indices: Box::new([0u16; 4096]),
+            });
+        }
+        let (chunk, _, _) = bedrock_chunk_to_chunk_data(Chunk {
+            dimension: Dimension::Nether,
+            chunk_x: 0,
+            chunk_z: 0,
+            min_y: 0,
+            subchunks,
+            water: Vec::new(),
+            block_entities: Vec::new(),
+            entities: Vec::new(),
+            ticks: Vec::new(),
+        }, 12345).unwrap();
+        // Spawn/surface consumers add 1: must land in the
+        // cavern (41), never above the roof (128).
+        assert_eq!(chunk.heights[0], 40);
+        assert_eq!(chunk.top_y, 127);
     }
 
     #[test]
@@ -10130,11 +10219,8 @@ impl Game {
                         .and_then(|w| w.as_str()).unwrap_or("clear")
                         .to_string();
                     if self.config().weather_enabled {
-                        self.weather = weather;
+                        self.set_weather_broadcast(&weather);
                         self.last_weather_change = self.total_ticks;
-                        // Same limit as /weather: server weather
-                        // state changes (mob logic, StartGame for
-                        // joiners); no LevelEvent visual yet.
                     } else {
                         log_line("[plugins] world.set_weather refused: \
                                   weather-enabled=false");
@@ -12194,6 +12280,7 @@ impl Game {
             spawnpoint: player.spawnpoint.map(|p| (
                 [p.0 as f64, p.1 as f64, p.2 as f64],
                 player.spawnpoint_dimension)),
+            spawnpoint_kind: player.spawnpoint_kind,
             dimension_positions,
             effects,
             tags,
@@ -12489,6 +12576,7 @@ impl Game {
                 p[0] as f32, p[1] as f32, p[2] as f32));
             player.spawnpoint_dimension = record.spawnpoint
                 .map(|(_, d)| d.clamp(0, 2)).unwrap_or(0);
+            player.spawnpoint_kind = record.spawnpoint_kind;
             player.dimension_positions = record.dimension_positions
                 .iter().map(|(d, p)| ((*d).clamp(0, 2), (
                     p[0] as f32, p[1] as f32, p[2] as f32))).collect();
@@ -14944,11 +15032,24 @@ impl Game {
             PK_RESPAWN => self.handle_respawn(addr, payload),
             PK_INTERACT => {
                 if let Ok(interact) = parse_interact(payload) {
-                    let is_self = self
-                        .players
-                        .get(&addr)
-                        .map(|p| interact.target_runtime_id == p.runtime_id() as u64)
-                        .unwrap_or(false);
+                    // OpenInventory (6): the real client sends an
+                    // EMPTY target runtime id (gophertunnel
+                    // interact.go: "empty for
+                    // InteractActionOpenInventory"). Requiring
+                    // target == self meant ContainerOpen was
+                    // never sent: the first open was only the
+                    // client's local prediction and later opens
+                    // desynced and did nothing. Accept empty
+                    // (0) as well as self for older clients.
+                    let is_self = interact.target_runtime_id == 0
+                        || self
+                            .players
+                            .get(&addr)
+                            .map(|p| {
+                                interact.target_runtime_id
+                                    == p.runtime_id() as u64
+                            })
+                            .unwrap_or(false);
                     if interact.action == 6 && is_self {
                         self.open_main_inventory(addr);
                     } else if interact.action == 3 {
@@ -15173,7 +15274,16 @@ impl Game {
             self.disconnect(addr, &format!("You are banned from this server: {}", reason));
             return;
         }
-        if let Some(reason) = self.ip_bans.get(&addr.ip().to_string()).cloned() {
+        // Behind WaterdogPE every player shares the
+        // proxy's address; the forwarded Waterdog_IP is
+        // the real one. Check both so an IP ban still
+        // bites through the proxy (and a banned proxy
+        // address still refuses everyone, as before).
+        let forwarded_ip = info.waterdog_ip.clone();
+        if let Some(reason) = self.ip_bans.get(&addr.ip().to_string()).cloned()
+            .or_else(|| forwarded_ip.as_ref()
+                .and_then(|ip| self.ip_bans.get(ip).cloned()))
+        {
             self.disconnect(
                 addr,
                 &format!("Your IP address is banned from this server: {}", reason),
@@ -15231,6 +15341,8 @@ impl Game {
                                .map(|b| format!("{:02x}", b))
                                .collect::<String>()},
                 "address": addr.to_string(),
+                "waterdog_ip": info.waterdog_ip.clone(),
+                "waterdog_xuid": info.waterdog_xuid.clone(),
                 "kick_message": "Kicked by a plugin",
             }));
             if ev.get("cancelled").and_then(|c| c.as_bool()).unwrap_or(false) {
@@ -15245,6 +15357,8 @@ impl Game {
         self.fire_plugin_after("player.login", json!({
             "player": {"name": info.username.clone()},
             "address": addr.to_string(),
+            "waterdog_ip": info.waterdog_ip.clone(),
+            "waterdog_xuid": info.waterdog_xuid.clone(),
         }));
         // Only real ops: listed in ops.txt, or every player
         // when the operator explicitly opted into
@@ -15299,7 +15413,14 @@ impl Game {
         let Some(player) = self.players.get_mut(&addr) else {
             return;
         };
-        log_line(format!("[+] {} logging in (offline mode) skin: {}", player.username(), skin_summary(&player.state.skin)));
+        log_line(format!("[+] {} logging in (offline mode{}) skin: {}", player.username(),
+            match (&forwarded_ip, &info.waterdog_xuid) {
+                (Some(ip), Some(xuid)) => format!(", via WaterdogPE ip={ip} xuid={xuid}"),
+                (Some(ip), None) => format!(", via WaterdogPE ip={ip}"),
+                (None, Some(xuid)) => format!(", via WaterdogPE xuid={xuid}"),
+                (None, None) => String::new(),
+            },
+            skin_summary(&player.state.skin)));
         player.send_packet(play_status_packet(0)); // LOGIN_SUCCESS
         // ResourcePacksInfo in the client's own protocol shape
         // (native delegates to the existing encoder unchanged).
@@ -21773,6 +21894,20 @@ impl Game {
             player.pending_open_inventory = true;
             return;
         }
+        if player.current_window_id.is_some()
+            && player.current_window_type == WINDOW_TYPE_INVENTORY
+        {
+            // Client asked to open while we think the inventory
+            // is already open: its close was lost/desynced.
+            // Resend ContainerOpen immediately instead of a
+            // close+ack round-trip that can stick and make
+            // this press do nothing.
+            let window_id = player.current_window_id.unwrap();
+            let pkt = container_open_packet(
+                window_id, WINDOW_TYPE_INVENTORY, player.runtime_id());
+            player.send_packet(pkt);
+            return;
+        }
         if player.current_window_id.is_some() {
             // Close first; reopen after the close handshake acks.
             let window_id = player.current_window_id.take().unwrap();
@@ -21833,7 +21968,12 @@ impl Game {
                 container_close_packet(window_id, player.current_window_type, false);
             player.send_packet(pkt);
             let drops = player.inv.return_cursor_and_crafting();
-            let reopen = if player.pending_close_window_id == Some(window_id) {
+            // Any ContainerClose while a server-initiated close
+            // is pending is that close's ack, even if the
+            // client echoes a different window id (0/255):
+            // requiring an exact match left pending_open stuck
+            // until the 1s timeout and swallowed the press.
+            let reopen = if player.pending_close_window_id.is_some() {
                 player.pending_close_window_id = None;
                 std::mem::take(&mut player.pending_open_inventory)
             } else {
@@ -24159,6 +24299,8 @@ enum RawStackAction {
     Grindstone { recipe_id: u64, cost: i64 },
     /// 17 loom
     Loom { pattern: String },
+    /// 10 beacon_payment
+    BeaconPayment { primary: i64, secondary: i64 },
     #[allow(dead_code)]
     Other { raw_type: u8 },
 }
@@ -24178,6 +24320,7 @@ impl RawStackRequest {
                 | RawStackAction::CraftRecipeAuto { .. }
                 | RawStackAction::CraftOptional { .. }
                 | RawStackAction::Grindstone { .. }
+                | RawStackAction::BeaconPayment { .. }
                 | RawStackAction::Loom { .. }))
     }
     /// Destination the client expects the result in: last move
@@ -24270,9 +24413,9 @@ fn raw_stack_action(r: &mut Reader) -> Option<RawStackAction> {
         }
         9 | 18 => RawStackAction::Other { raw_type },
         10 => {
-            r.varint()?;
-            r.varint()?;
-            RawStackAction::Other { raw_type }
+            let primary = r.varint()?;
+            let secondary = r.varint()?;
+            RawStackAction::BeaconPayment { primary, secondary }
         }
         11 => {
             r.varint()?;
@@ -24780,6 +24923,7 @@ impl Game {
             ContainerKind::Grindstone => &[50, 51, 52],
             ContainerKind::Loom => &[41, 42, 43, 44],
             ContainerKind::CartographyTable => &[55, 56, 57],
+            ContainerKind::Beacon => &[8],
             _ => &[],
         };
         for id in input_ids {
@@ -25071,6 +25215,39 @@ impl Game {
                     self.send_output_nbt_slot(addr, dst, &stack,
                                               &output.side);
                 }
+                true
+            }
+            (RawStackAction::BeaconPayment {
+                primary, secondary },
+             ContainerKind::Beacon) => {
+                let levels = self.beacon_pyramid_levels(
+                    open.pos);
+                if !containers::validate_beacon_selection(
+                    levels, *primary as i32,
+                    *secondary as i32)
+                {
+                    return fail(self);
+                }
+                let payment = self.container_get(&open, 0);
+                if !payment.as_ref().map(|p| {
+                    containers::is_beacon_payment(&p.name)
+                }).unwrap_or(false) {
+                    return fail(self);
+                }
+                self.consume_station_inputs(&open, [1, 0, 0]);
+                if let Some(entity) =
+                    self.containers.get_mut(&open.pos)
+                {
+                    entity.beacon_primary = *primary as i32;
+                    entity.beacon_secondary =
+                        *secondary as i32;
+                    entity.beacon_levels = levels;
+                }
+                let entry = self.stack_response_entry(
+                    addr, Some(&open), request.request_id, 0,
+                    &touched);
+                self.send_stack_response(addr, vec![entry]);
+                self.sync_container(addr);
                 true
             }
             (RawStackAction::Loom { pattern },
@@ -29681,6 +29858,7 @@ impl Game {
                                 pos.1 as f32 + 1.0,
                                 pos.2 as f32 + 0.5));
                             player.spawnpoint_dimension = dim;
+                            player.spawnpoint_kind = 1;
                         }
                         if is_night
                             && crate::player::can_sleep_at_time(
@@ -30147,6 +30325,7 @@ impl Game {
                             pos.0 as f32 + 0.5, pos.1 as f32 + 1.0,
                             pos.2 as f32 + 0.5));
                         player.spawnpoint_dimension = dim;
+                        player.spawnpoint_kind = 2;
                     }
                     self.send_text(addr, "Respawn point set");
                 } else if dim != 1
@@ -33162,8 +33341,16 @@ impl Game {
                     let already = self.players.get(&addr)
                         .map(|p| p.bow_draw_tick.is_some())
                         .unwrap_or(false);
-                    self.players.get_mut(&addr).unwrap().bow_draw_tick =
-                        Some(self.total_ticks);
+                    // A real client repeats ClickAir with
+                    // TriggerType::SimulationTick every tick
+                    // while the use button is held. Only the
+                    // first press starts the draw; resetting
+                    // the start tick on every repeat made the
+                    // release see drawn<3 and never shoot.
+                    if !already {
+                        self.players.get_mut(&addr).unwrap()
+                            .bow_draw_tick = Some(self.total_ticks);
+                    }
                     if already {
                         self.broadcast_pose(addr);
                     } else {
@@ -33636,6 +33823,17 @@ impl Game {
                     let hook = self.throw_projectile(addr, "minecraft:fishing_hook", 1.2, 0.0);
                     if hook == 0 {
                         return true; // plugin-cancelled launch
+                    }
+                    let lure = self.players.get(&addr)
+                        .map(|p| inventory::gameplay::enchant_level(
+                            &p.inv.held_enchantments(), "lure"))
+                        .unwrap_or(0);
+                    for dim_state in self.dims.iter_mut() {
+                        if let Some(proj) = dim_state.projectiles
+                            .iter_mut().find(|p| p.runtime_id == hook)
+                        {
+                            proj.fishing_lure = lure;
+                        }
                     }
                     self.players.get_mut(&addr).unwrap().fishing = Some(hook);
                     // BH wave2 EVENT_WIRING fishing cast
@@ -34795,33 +34993,41 @@ impl Game {
                     dim, Some(addr));
             }
             self.broadcast(remove_actor_packet(hook_id), None, Some(dim));
-            // Catch: simple loot table (Python _reel_fishing basics).
+            // Vanilla catch: fish/junk/treasure pools with
+            // Luck of the Sea, open-water treasure gate,
+            // jungle pool, 1..=6 XP, rod damage only on a
+            // successful catch.
+            let hx = hook.position[0].floor() as i32;
+            let hy = hook.position[1].floor() as i32;
+            let hz = hook.position[2].floor() as i32;
             let in_water = matches!(
-                self.world.block_name(
-                    hook.position[0].floor() as i32,
-                    hook.position[1].floor() as i32,
-                    hook.position[2].floor() as i32,
-                    dim,
-                )
-                .as_str(),
+                self.world.block_name(hx, hy, hz, dim).as_str(),
                 "minecraft:water" | "minecraft:flowing_water"
             );
-            if in_water && hook.catch_tick.map(|t| self.total_ticks >= t).unwrap_or(false) {
-                let loot = *self.rng.choice(&[
-                    "minecraft:cod",
-                    "minecraft:salmon",
-                    "minecraft:tropical_fish",
-                    "minecraft:pufferfish",
-                    "minecraft:leather_boots",
-                    "minecraft:stick",
-                    "minecraft:string",
-                    "minecraft:bone",
-                ]);
-                // BH wave2 player.fish: gate after loot roll,
-                // before spawn; cancel = no catch (hook
-                // removal + rod damage below still happen).
-                // catch rewrite honoured when it names an item.
-                let mut loot = loot.to_string();
+            let open_water = (-2..=2).all(|dx| (-2..=2).all(|dz| {
+                (-2..=2).all(|dy| matches!(
+                    self.world.block_name(
+                        hx + dx, hy + dy, hz + dz, dim).as_str(),
+                    "minecraft:water" | "minecraft:flowing_water"
+                        | "minecraft:air" | "minecraft:lily_pad"
+                ))
+            }));
+            if in_water && hook.catch_tick
+                .map(|t| self.total_ticks >= t).unwrap_or(false)
+            {
+                let luck = self.players.get(&addr)
+                    .map(|p| inventory::gameplay::enchant_level(
+                        &p.inv.held_enchantments(),
+                        "luck_of_the_sea"))
+                    .unwrap_or(0);
+                let jungle = dim == 0 && matches!(
+                    self.world.biome_at(hx, hz, dim),
+                    21 | 22 | 23 | 48 | 49);
+                let catch = inventory::gameplay::fishing_catch(
+                    self.rng.f64(), self.rng.f64(),
+                    luck, jungle, open_water);
+                let xp = self.rng.randint(1, 6);
+                let mut loot = catch.item.to_string();
                 if self.plugins.has_listeners(
                     "player.fish", "before")
                 {
@@ -34830,40 +35036,92 @@ impl Game {
                             "player": self.plugin_player_json(addr),
                             "state": "caught",
                             "catch": loot,
-                            "xp": 0,
+                            "category": catch.category,
+                            "xp": xp,
                             "hook_position": {
                                 "x": hook.position[0],
                                 "y": hook.position[1],
                                 "z": hook.position[2]},
                         })) else {
-                        self.damage_held(addr, 1);
                         return;
                     };
                     loot = crate::plugins::event_outcome(
                         "player.fish", &ev)
                         .str_or("catch", &loot).to_string();
                 }
-                let player_pos = self.players.get(&addr).unwrap().state.position;
+                // Materialise enchant/damage intent through
+                // the same loot adapter chest loot uses, so
+                // treasure gear/book carry real enchants and
+                // junk gear is damaged, with side data
+                // registered for pickup.
+                let rewritten = loot != catch.item;
+                let rolled = crate::structures::RolledLoot {
+                    item: if rewritten {
+                        // Plugin rewrote the catch: plain item.
+                        match loot.as_str() {
+                            _ => catch.item,
+                        }
+                    } else {
+                        catch.item
+                    },
+                    count: 1,
+                    meta: 0,
+                    flags: if rewritten {
+                        0
+                    } else if catch.enchant_levels.is_some() {
+                        crate::structures::LOOT_ENCH_LEVELS
+                    } else if catch.damaged {
+                        crate::structures::LOOT_SET_DAMAGE
+                    } else {
+                        0
+                    },
+                    ench_levels: catch.enchant_levels
+                        .unwrap_or((0, 0)),
+                    damage: (catch.damaged && !rewritten).then(|| {
+                        crate::structures::LootDamage {
+                            remaining_permille:
+                                self.rng.randint(100, 1000),
+                        }
+                    }),
+                    map: None,
+                };
+                let (cstack, _unmaterialised) =
+                    containers::materialise_rolled_loot(
+                        rolled, self.rng.next_u64() as i64);
+                let (mut item, side_tree) =
+                    Self::cstack_to_item_fresh(&cstack);
+                if rewritten {
+                    item.name = loot.clone();
+                }
+                self.register_dropped_side(&item, &side_tree);
+                let player_pos = self.players.get(&addr)
+                    .unwrap().state.position;
                 self.spawn_item_entity(
-                    ItemStack::new(loot.clone(), 1, 0),
+                    item,
                     [
                         hook.position[0],
                         hook.position[1] + 0.5,
                         hook.position[2],
                     ],
                     [
-                        (player_pos.0 as f64 - hook.position[0]) * 0.1,
+                        (player_pos.0 as f64
+                            - hook.position[0]) * 0.1,
                         0.4,
-                        (player_pos.2 as f64 - hook.position[2]) * 0.1,
+                        (player_pos.2 as f64
+                            - hook.position[2]) * 0.1,
                     ],
                     0,
                     dim,
                 );
+                self.spawn_xp_orbs(
+                    hook.position, xp, dim);
+                self.damage_held(addr, 1);
                 self.fire_next_wave_after("player.fish", json!({
                     "player": self.plugin_player_json(addr),
                     "state": "caught",
                     "catch": loot,
-                    "xp": 0,
+                    "category": catch.category,
+                    "xp": xp,
                     "hook_position": {
                         "x": hook.position[0],
                         "y": hook.position[1],
@@ -34871,7 +35129,6 @@ impl Game {
                 }));
             }
         }
-        self.damage_held(addr, 1);
     }
 
     // -- item entities --------------------------------------------------------
@@ -35425,6 +35682,30 @@ impl Game {
         match player.spawnpoint {
             Some(pos) => {
                 let dim = player.spawnpoint_dimension;
+                // Vanilla validation: a bed/anchor spawnpoint
+                // whose block is gone (or anchor charge spent)
+                // falls back to world spawn instead of
+                // respawning at the stale point forever.
+                let below = (
+                    pos.0.floor() as i32,
+                    pos.1.floor() as i32 - 1,
+                    pos.2.floor() as i32,
+                );
+                let below_name = self.world.block_name(
+                    below.0, below.1, below.2, dim);
+                let valid = match player.spawnpoint_kind {
+                    1 => below_name.ends_with("_bed")
+                        || below_name == "minecraft:bed",
+                    2 => below_name
+                            == "minecraft:respawn_anchor"
+                        && self.state_int_at(
+                            below, dim,
+                            "respawn_anchor_charge") > 0,
+                    _ => true,
+                };
+                if !valid {
+                    return world();
+                }
                 match lift(pos, dim) {
                     Some(lifted) => (lifted, dim),
                     None => world(),
@@ -35480,6 +35761,29 @@ impl Game {
             }
             self.respawn_target(player)
         };
+        // Respawn anchor spends one charge per respawn.
+        {
+            let anchor = self.players.get(&addr).and_then(|p| {
+                (p.spawnpoint_kind == 2).then_some((
+                    p.spawnpoint, p.spawnpoint_dimension))
+            });
+            if let Some((Some(pos), dim)) = anchor {
+                if spawn_dim == dim {
+                    let below = (
+                        pos.0.floor() as i32,
+                        pos.1.floor() as i32 - 1,
+                        pos.2.floor() as i32,
+                    );
+                    let charge = self.state_int_at(
+                        below, dim, "respawn_anchor_charge");
+                    if charge > 0 {
+                        self.set_block_state_int(
+                            below, dim,
+                            "respawn_anchor_charge", charge - 1);
+                    }
+                }
+            }
+        }
         let (spawn, spawn_dim, current_dim) = {
             let Some(player) = self.players.get_mut(&addr) else {
                 return;
@@ -35777,6 +36081,25 @@ impl Game {
         portal_cooldown: i32,
     ) {
         let old = self.players.get(&addr).map(|p| p.dimension).unwrap_or(0);
+        // Never arrive above the nether roof: a stale
+        // spawnpoint/portal/command target at y>=127 puts
+        // the player over solid bedrock where they cannot
+        // get down and movement keeps bouncing them back.
+        // Land on the cavern floor of that column instead
+        // (surface_height is the cavern floor in the
+        // nether, both engines).
+        let position = if dimension == dimensions::DIM_NETHER
+            && position.1 > 126.0
+        {
+            let floor = self.world.surface_height(
+                position.0.floor() as i32,
+                position.2.floor() as i32,
+                dimension,
+            );
+            (position.0, floor as f32 + 1.0, position.2)
+        } else {
+            position
+        };
         if dimension == old {
             self.teleport(addr, position, yaw, pitch);
             return;
@@ -40879,6 +41202,135 @@ impl Game {
     /// 40 ticks; active conduit grants Conduit Power (260t)
     /// in radius to players in water/rain and, at a full
     /// 42-block frame, zaps hostiles in water within 8.
+    /// Pyramid level under a beacon: complete mineral
+    /// layers 3x3 / 5x5 / 7x7 / 9x9 directly below.
+    fn beacon_pyramid_levels(
+        &self,
+        pos: containers::BlockPos,
+    ) -> u8 {
+        let mut layers = Vec::new();
+        for layer in 0..4i32 {
+            let r = layer + 1;
+            let mut count = 0usize;
+            for dx in -r..=r {
+                for dz in -r..=r {
+                    let name = self.world.block_name(
+                        pos.x + dx, pos.y - 1 - layer,
+                        pos.z + dz, pos.dimension);
+                    if matches!(
+                        name.as_str(),
+                        "minecraft:iron_block"
+                            | "minecraft:gold_block"
+                            | "minecraft:diamond_block"
+                            | "minecraft:emerald_block"
+                            | "minecraft:netherite_block")
+                    {
+                        count += 1;
+                    }
+                }
+            }
+            layers.push(count);
+        }
+        containers::beacon_levels_for_pyramid(&layers)
+    }
+
+    /// Beacon effects every 80 ticks (vanilla 4s), for
+    /// (9 + 2*levels) seconds, in the inflated box, only
+    /// with a complete pyramid and sky access above.
+    fn tick_beacons(&mut self) {
+        let beacons: Vec<(
+            containers::BlockPos, i32, i32,
+        )> = self.containers.entities.iter()
+            .filter(|(_, e)| {
+                e.kind == ContainerKind::Beacon
+                    && e.beacon_primary != 0
+            })
+            .map(|(pos, e)| (
+                *pos, e.beacon_primary, e.beacon_secondary))
+            .collect();
+        for (pos, primary, secondary) in beacons {
+            if self.world.block_name(
+                pos.x, pos.y, pos.z, pos.dimension)
+                != "minecraft:beacon"
+            {
+                continue;
+            }
+            let levels = self.beacon_pyramid_levels(pos);
+            if levels == 0
+                || !containers::validate_beacon_selection(
+                    levels, primary, secondary)
+            {
+                continue;
+            }
+            let (_, max_y) = dimensions::dimension_y_range(
+                pos.dimension);
+            let sky_clear = (pos.y + 1..=max_y).all(|y| {
+                let name = self.world.block_name(
+                    pos.x, y, pos.z, pos.dimension);
+                !crate::entities::is_solid_block_name(&name)
+                    || name.contains("glass")
+                    || name == "minecraft:bedrock"
+            });
+            if !sky_clear {
+                continue;
+            }
+            if let Some(entity) =
+                self.containers.get_mut(&pos)
+            {
+                entity.beacon_levels = levels;
+            }
+            let range = containers::beacon_range(levels);
+            let duration =
+                containers::beacon_duration_ticks(levels)
+                    as i64;
+            let height = (max_y - pos.y) as f64;
+            let effect_name = |id: i32| match id {
+                1 => Some("speed"),
+                3 => Some("haste"),
+                5 => Some("strength"),
+                8 => Some("jump_boost"),
+                10 => Some("regeneration"),
+                11 => Some("resistance"),
+                _ => None,
+            };
+            let addrs: Vec<SocketAddr> = self.players
+                .values()
+                .filter(|p| {
+                    p.spawned && !p.dead
+                        && p.dimension == pos.dimension
+                        && containers::beacon_effect_box_hits(
+                            pos, range, height,
+                            (p.state.position.0 as f64 - 0.3,
+                             p.state.position.1 as f64,
+                             p.state.position.2 as f64 - 0.3),
+                            (p.state.position.0 as f64 + 0.3,
+                             p.state.position.1 as f64 + 1.8,
+                             p.state.position.2 as f64 + 0.3))
+                })
+                .map(|p| p.addr)
+                .collect();
+            for addr in addrs {
+                if let Some(name) = effect_name(primary) {
+                    let amp = if secondary == primary {
+                        1
+                    } else {
+                        0
+                    };
+                    self.apply_effect_player(
+                        addr, name, amp, duration);
+                }
+                if secondary != 0 && secondary != primary {
+                    if let Some(name) =
+                        effect_name(secondary)
+                    {
+                        self.apply_effect_player(
+                            addr, name, 0, duration);
+                    }
+                }
+            }
+        }
+    }
+
     fn tick_conduits(&mut self) {
         let mut conduits: Vec<(i32, BlockPos)> = Vec::new();
         for p in self.players.values() {
@@ -40976,6 +41428,22 @@ impl Game {
                     if m.dead || m.health <= 0.0 {
                         continue;
                     }
+                    // Vanilla: nearest hostile mob in water.
+                    let hostile = entities::mob_def(&m.short)
+                        .map(|d| matches!(
+                            d.category,
+                            entities::Category::Hostile))
+                        .unwrap_or(false);
+                    if !hostile {
+                        continue;
+                    }
+                    let feet = self.world.block_name(
+                        m.position[0].floor() as i32,
+                        m.position[1].floor() as i32,
+                        m.position[2].floor() as i32, dim);
+                    if !feet.contains("water") {
+                        continue;
+                    }
                     let d = entities::dist(centre, m.position);
                     if d <= crate::block_tick::CONDUIT_ATTACK_RANGE
                         && best.map(|(_, bd)| d < bd).unwrap_or(true)
@@ -40984,13 +41452,21 @@ impl Game {
                     }
                 }
                 if let Some((id, _)) = best {
-                    if let Some(m) = self.dims[dim_idx(dim)].find_mob_mut(id)
+                    let ctx = self.tick_context();
+                    let world = self.world.clone();
+                    let mut events = Vec::new();
+                    if let Some(m) = self.dims[dim_idx(dim)]
+                        .find_mob_mut(id)
                     {
-                        m.health -=
-                            crate::block_tick::CONDUIT_ATTACK_DAMAGE;
-                        if m.health <= 0.0 {
-                            m.dead = true;
-                        }
+                        let (_, ev) = entities::damage_mob(
+                            m,
+                            crate::block_tick::CONDUIT_ATTACK_DAMAGE,
+                            None, "magic", None, &ctx,
+                            Some(&*world));
+                        events = ev;
+                    }
+                    for ev in events {
+                        self.apply_entity_event(ev);
                     }
                     self.broadcast_mob_metadata(id, dim);
                 }
@@ -42273,6 +42749,9 @@ impl Game {
         if self.total_ticks % 40 == 0 {
             self.tick_conduits();
         }
+        if self.total_ticks % 80 == 0 {
+            self.tick_beacons();
+        }
         if !self.pending_block_resets.is_empty() {
             let now = self.total_ticks;
             let (due, pending): (Vec<_>, Vec<_>) = self
@@ -42368,16 +42847,37 @@ impl Game {
         }
     }
 
+    /// Set weather and tell online overworld players, so
+    /// rain/thunder is visible without rejoining. Bedrock
+    /// LevelEvent: 3001 start rain, 3002 stop rain,
+    /// 3003 start thunder, 3004 stop thunder.
+    fn set_weather_broadcast(&mut self, next: &str) {
+        if self.weather == next {
+            return;
+        }
+        let was_rain = matches!(self.weather.as_str(), "rain" | "thunder");
+        let was_thunder = self.weather == "thunder";
+        let is_rain = matches!(next, "rain" | "thunder");
+        let is_thunder = next == "thunder";
+        self.weather = next.into();
+        let pos = self.world_spawn;
+        if is_rain && !was_rain {
+            self.broadcast_level_event(3001, pos, 10000, None, 0);
+        } else if !is_rain && was_rain {
+            self.broadcast_level_event(3002, pos, 0, None, 0);
+        }
+        if is_thunder && !was_thunder {
+            self.broadcast_level_event(3003, pos, 10000, None, 0);
+        } else if !is_thunder && was_thunder {
+            self.broadcast_level_event(3004, pos, 0, None, 0);
+        }
+    }
+
     /// Automatic weather changes (weather-enabled + doweathercycle).
-    /// Note: like /weather, this changes server weather state (mob
-    /// logic + StartGame for joiners); a LevelEvent visual update is
-    /// not sent yet.
     fn tick_weather_cycle(&mut self) {
         let cfg = self.config();
         if !cfg.weather_enabled {
-            if self.weather != "clear" {
-                self.weather = "clear".into();
-            }
+            self.set_weather_broadcast("clear");
             return;
         }
         if !self.gamerule_bool("doweathercycle", true) {
@@ -42398,7 +42898,7 @@ impl Game {
         };
         if next != self.weather {
             let old_weather = self.weather.clone();
-            self.weather = next.into();
+            self.set_weather_broadcast(next);
             log_line(format!("[weather] changed to {}", next));
             // 072-plugin world.weather_change
             self.fire_plugin_after("world.weather_change", json!({
@@ -43055,7 +43555,7 @@ impl Game {
         self.time_of_day = 0;
         self.broadcast(set_time_packet(0), None, None);
         if self.weather == "thunder" {
-            self.weather = "clear".into();
+            self.set_weather_broadcast("clear");
         }
         for addr in eligible {
             // BH wave2: wake funnel (WakeUp cue + pose +
@@ -43149,21 +43649,58 @@ impl Game {
         world: &World,
         dimension: i32,
         snaps: &[crate::bedrock_entity::MobSnapshot],
+        players: &[crate::bedrock_entity::PlayerSnapshot],
     ) -> crate::bedrock_entity::BlockGrid {
         use crate::bedrock_entity::block_flags as bf;
-        let in_dim: Vec<_> = snaps.iter()
-            .filter(|s| s.dimension == dimension).collect();
-        let n = in_dim.len().max(1) as f64;
-        let centre = [
-            in_dim.iter().map(|s| s.pos[0]).sum::<f64>() / n,
-            in_dim.iter().map(|s| s.pos[1]).sum::<f64>() / n,
-            in_dim.iter().map(|s| s.pos[2]).sum::<f64>() / n,
+        // Bounding box of the batch mobs AND their target
+        // players: the old fixed 81x25x81 grid centred on
+        // the average mob left edge mobs (and the player
+        // they chase) outside the grid, where every path
+        // reads as air and MoveTo fails -- the mob stands
+        // dumb. Size adapts to the spread, capped by cells.
+        let mut lo = [f64::INFINITY; 3];
+        let mut hi = [f64::NEG_INFINITY; 3];
+        for p in snaps.iter().filter(|s| s.dimension == dimension)
+            .map(|s| s.pos)
+            .chain(players.iter()
+                .filter(|p| p.dimension == dimension)
+                .map(|p| p.pos))
+        {
+            for a in 0..3 {
+                lo[a] = lo[a].min(p[a]);
+                hi[a] = hi[a].max(p[a]);
+            }
+        }
+        if !lo[0].is_finite() {
+            lo = [0.0; 3];
+            hi = [0.0; 3];
+        }
+        let odd = |v: usize| if v % 2 == 0 { v + 1 } else { v };
+        let mut size = [
+            odd(((hi[0] - lo[0]) as usize + 33).clamp(81, 129)),
+            odd(((hi[1] - lo[1]) as usize + 17).clamp(25, 41)),
+            odd(((hi[2] - lo[2]) as usize + 33).clamp(81, 129)),
         ];
-        let size = [81usize, 25, 81];
+        while size[0] * size[1] * size[2] > 420_000 {
+            if size[1] > 25 {
+                size[1] -= 2;
+            } else if size[0] >= size[2] && size[0] > 81 {
+                size[0] -= 2;
+            } else if size[2] > 81 {
+                size[2] -= 2;
+            } else {
+                break;
+            }
+        }
+        let centre = [
+            (lo[0] + hi[0]) / 2.0,
+            (lo[1] + hi[1]) / 2.0,
+            (lo[2] + hi[2]) / 2.0,
+        ];
         let origin = [
-            centre[0].floor() as i32 - 40,
-            centre[1].floor() as i32 - 12,
-            centre[2].floor() as i32 - 40,
+            centre[0].floor() as i32 - (size[0] / 2) as i32,
+            centre[1].floor() as i32 - (size[1] / 2) as i32,
+            centre[2].floor() as i32 - (size[2] / 2) as i32,
         ];
         // Cached chunks only, fetched once per chunk column
         // (not per cell), and palette/flags computed once
@@ -43541,18 +44078,20 @@ impl Game {
         if players.is_empty() || snaps.is_empty() {
             return;
         }
-        // perf: cap decision batch at the 64 nearest mobs.
-        // Mobs past the cap stay bedrock-owned and idle this
-        // tick (never java); the cap is logged once.
-        if snaps.len() > 64 {
+        // perf: cap decision batch at 128 mobs. Past the
+        // cap the window rotates by tick instead of always
+        // taking the nearest: nearest-only left every mob
+        // past 64 bedrock-owned and permanently idle (never
+        // java) in any crowd, which read as dumb/frozen AI.
+        if snaps.len() > 128 {
             static MOBAI_CAP_LOGGED: std::sync::atomic::AtomicBool =
                 std::sync::atomic::AtomicBool::new(false);
             if !MOBAI_CAP_LOGGED.swap(
                 true, std::sync::atomic::Ordering::SeqCst)
             {
                 log_line(format!(
-                    "[mobai] {} near mobs over the 64-mob Bedrock \
-                     decision cap; the rest idle this tick",
+                    "[mobai] {} near mobs over the 128-mob Bedrock \
+                     decision cap; the window rotates each tick",
                     snaps.len()));
             }
             let nearest = |s: &bedrock::MobSnapshot| {
@@ -43567,7 +44106,9 @@ impl Game {
                 nearest(a).partial_cmp(&nearest(b))
                     .unwrap_or(std::cmp::Ordering::Equal)
             });
-            snaps.truncate(64);
+            let start = (ctx.tick as usize * 128) % snaps.len();
+            snaps.rotate_left(start);
+            snaps.truncate(128);
         }
         // Real block grid around the snapshot mobs, resent
         // every 6 ticks (the sidecar caches it); one grid
@@ -43578,7 +44119,7 @@ impl Game {
             dims.sort_unstable();
             dims.dedup();
             dims.iter().map(|dim| {
-                Self::bedrock_block_grid(&*world, *dim, &snaps)
+                Self::bedrock_block_grid(&*world, *dim, &snaps, &players)
             }).collect()
         } else {
             Vec::new()
@@ -45253,9 +45794,26 @@ impl Game {
                         .projectiles
                         .iter()
                         .find(|p| p.runtime_id == id)
-                        .map(|p| (d, entity_wire_y_offset(&p.kind)))
+                        .map(|p| (d, entity_wire_y_offset(&p.kind),
+                                  p.velocity))
                 });
-                if let Some((dim, kind_offset)) = found {
+                if let Some((dim, kind_offset, vel)) = found {
+                    // Rotation must track velocity (same
+                    // convention as add_actor_packet: yaw 0 =
+                    // +Z, pitch positive looking down).
+                    // Sending 0/0/0 every tick snapped the
+                    // arrow model back to facing south,
+                    // horizontal -- the visible crooked arrow.
+                    let (vx, vy, vz) =
+                        (vel[0] as f32, vel[1] as f32, vel[2] as f32);
+                    let yaw = if vx != 0.0 || vz != 0.0 {
+                        (-vx).atan2(vz).to_degrees()
+                    } else {
+                        0.0
+                    };
+                    let pitch = (-vy)
+                        .atan2((vx * vx + vz * vz).sqrt())
+                        .to_degrees();
                     let packet = move_actor_absolute_raw(
                         id,
                         (
@@ -45264,9 +45822,9 @@ impl Game {
                             position[2] as f32,
                         ),
                         on_ground,
-                        0.0,
-                        0.0,
-                        0.0,
+                        pitch,
+                        yaw,
+                        yaw,
                     );
                     self.broadcast(packet, None, Some(dim));
                 }
@@ -46530,9 +47088,15 @@ impl CommandWorld for CmdCtx<'_> {
     ) -> Option<BlockPos> {
         if dimension != 0 {
             // Dimension structures (fortress/bastion/end city...).
+            // Search regions around the PLAYER, not the world
+            // origin (the old -4..=4 window meant /locate
+            // end_city from the outer islands found nothing or
+            // a city thousands of blocks behind the player).
+            let centre_rx = (from.0 as i32).div_euclid(16 * 27);
+            let centre_rz = (from.2 as i32).div_euclid(16 * 27);
             let mut best: Option<(i64, BlockPos)> = None;
-            for rx in -4..=4 {
-                for rz in -4..=4 {
+            for rx in centre_rx - 6..=centre_rx + 6 {
+                for rz in centre_rz - 6..=centre_rz + 6 {
                     if let Some((ox, oz)) = dimensions::dimension_structure_origin(
                         structure,
                         rx,
@@ -47429,6 +47993,7 @@ impl Game {
                     if let Some(player) = self.players.get_mut(&addr) {
                         player.spawnpoint = Some(position);
                         player.spawnpoint_dimension = dimension;
+                        player.spawnpoint_kind = 0;
                     }
                 }
             }
@@ -47442,7 +48007,7 @@ impl Game {
             }
             Effect::SetWeather { weather, .. } => {
                 if self.config().weather_enabled {
-                    self.weather = weather;
+                    self.set_weather_broadcast(&weather);
                     self.last_weather_change = self.total_ticks;
                 } else {
                     log_line("[weather] /weather refused:                               weather-enabled=false");

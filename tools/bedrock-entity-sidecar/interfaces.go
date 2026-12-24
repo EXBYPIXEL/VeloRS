@@ -469,9 +469,10 @@ func (m *mob) SpeedModifier(on bool, amount float32) {}
 func (m *mob) Chargeable(it behavior.Item) bool {
 	return strings.Contains(it.Name, "crossbow")
 }
-func (m *mob) Charged(it behavior.Item) bool { return false }
+func (m *mob) Charged(it behavior.Item) bool { return m.crossbowCharged }
 func (m *mob) ChargeTick(it behavior.Item)   {}
 func (m *mob) LoadCharge(it, ammo behavior.Item) behavior.Item {
+	m.crossbowCharged = true
 	return it
 }
 

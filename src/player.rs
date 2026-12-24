@@ -547,6 +547,8 @@ pub struct Player {
     pub dead: bool,
     pub spawnpoint: Option<Vec3>,
     pub spawnpoint_dimension: i32,
+    /// 0 = command/none, 1 = bed, 2 = respawn anchor.
+    pub spawnpoint_kind: i32,
     /// effect name -> (amplifier, ticks left)
     pub effects: HashMap<String, (i32, i64)>,
     pub tags: HashSet<String>,
@@ -865,6 +867,7 @@ impl Player {
             dead: false,
             spawnpoint: None,
             spawnpoint_dimension: 0,
+            spawnpoint_kind: 0,
             effects: HashMap::new(),
             tags: HashSet::new(),
             team: None,
@@ -4298,7 +4301,10 @@ impl Player {
             // column (a doused one neither burns nor
             // ignites, cont. 22); straddling both kinds
             // takes the soul amount.
-            if let Some(amount) = campfire_contact {
+            if let Some(amount) = campfire_contact
+                .filter(|_| self.inv.armor_enchant_level(
+                    3, "frost_walker") == 0)
+            {
                 let cause = if amount > 1.0 { "soul_campfire" } else { "campfire" };
                 if self.env_ready(cause, 10) {
                     tick.events.push(SurvivalEvent::Damage {
@@ -11249,7 +11255,7 @@ mod tests_072_gamemode {
 pub fn bubble_column_vy(block_below: &str, at_surface: bool) -> Option<f64> {
     match short_block(block_below) {
         "soul_sand" => Some(if at_surface { 1.8 } else { 0.7 }),
-        "magma_block" => Some(if at_surface { -0.9 } else { -0.7 }),
+        "magma_block" => Some(if at_surface { -0.9 } else { -0.3 }),
         _ => None,
     }
 }
@@ -13477,8 +13483,8 @@ mod tests_filler_player_pure {
         close(bubble_column_drag_vy(1.75, "soul_sand", true), 1.8);
         // Magma steps down 0.03/tick toward -0.7 (surface -0.9).
         close(bubble_column_drag_vy(0.0, "minecraft:magma_block", false), -0.03);
-        close(bubble_column_drag_vy(-0.69, "magma_block", false), -0.7);
-        close(bubble_column_drag_vy(-2.0, "magma_block", false), -0.7);
+        close(bubble_column_drag_vy(-0.29, "magma_block", false), -0.3);
+        close(bubble_column_drag_vy(-2.0, "magma_block", false), -0.3);
         close(bubble_column_drag_vy(-0.88, "magma_block", true), -0.9);
         // Embedded state is not part of the block identity.
         close(bubble_column_drag_vy(0.0, "minecraft:soul_sand[x=1]", false), 0.06);

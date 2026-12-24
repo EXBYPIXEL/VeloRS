@@ -34,6 +34,8 @@ import (
 	"math"
 	"math/rand"
 	"os"
+	"reflect"
+	"unsafe"
 	"strings"
 
 	"github.com/helix-bedrock/entity/behavior"
@@ -547,6 +549,7 @@ type mob struct {
 	swellDir      int32
 	swimDir       behavior.Vec3
 	chargeAmount  int8
+	crossbowCharged bool
 	sonicUntil    uint64
 	sonicSet      bool
 	moveWanted    *behavior.Vec3
@@ -806,9 +809,13 @@ func (m *mob) Attack(a behavior.Actor, then behavior.AttackResult) {
 
 // Ranged
 func (m *mob) Crossbow() (bool, bool) {
-	return strings.Contains(m.held, "crossbow"), false
+	// Charged state is sidecar-owned: Charged()/LoadCharge
+	// used to hardcode false, so pillager/piglin crossbows
+	// charged forever and never fired (probe: 0 shots).
+	return strings.Contains(m.held, "crossbow"),
+		m.crossbowCharged
 }
-func (m *mob) UnchargeCrossbow()      {}
+func (m *mob) UnchargeCrossbow() { m.crossbowCharged = false }
 func (m *mob) ChargeAmount() int8     { return m.chargeAmount }
 func (m *mob) SetChargeAmount(v int8) { m.chargeAmount = v }
 func (m *mob) Shoot() {
@@ -1745,8 +1752,19 @@ func buildGoals(w *world, m *mob) *goal.Selector {
 		strings.Contains(held, "trident")
 	switch {
 	case kind == "creeper":
+		// Vanilla JSON distances, not BDS constructor
+		// defaults (10/2): at start_distance 10 the swell
+		// goal stopped navigation and blocked melee from
+		// 10 blocks out, so the creeper never closed in
+		// and never swelled (probe: stuck at 10 blocks).
 		cfg := behavior.DefaultSwell()
+		cfg.StartDistance = 2.5
+		cfg.StopDistance = 2.5
 		add(2, behavior.NewSwell(w, m, cfg))
+		// Vanilla creeper also carries melee_attack: without
+		// an approach goal it only strolled and never closed
+		// to swell range (probe: 40/300 move ticks, no reach).
+		add(4, behavior.NewMelee(w, m, behavior.DefaultMelee()))
 		avoid := behavior.DefaultAvoid()
 		avoid.Types = []behavior.AvoidType{
 			{Filters: filterKinds("cat", "ocelot"),
@@ -1954,7 +1972,7 @@ var wiredGoals = []string{
 	"eat_carried_item", "random_sitting", "beg",
 	"pet_sleep_with_owner", "drop_item_for", "play_dead",
 	"follow_caravan", "follow_target_captain", "find_mount",
-	"follow_mob", "make_love", "receive_love", "find_cover",
+	"follow_mob", "make_love", "receive_love",
 	"stomp_turtle_egg", "defend_village_target", "hold_ground",
 	"knockback_roar", "melee_box_attack",
 	"wither_target_highest_damage", "wither_random_attack_pos_goal",
@@ -1971,10 +1989,10 @@ var wiredGoals = []string{
 	"dig", "move_to_poi", "sleep", "hide", "mingle",
 	"move_to_village", "stroll_towards_village",
 	"move_through_village", "explore_outskirts", "move_indoors",
-	"move_outdoors", "work", "trade_with_player", "celebrate",
+	"move_outdoors", "work", "trade_with_player",
 	"work_composter", "harvest_farm_block", "fertilize_farm_block",
 	"inspect_bookshelf", "offer_flower", "take_flower",
-	"raid_garden", "celebrate_survive", "trade_interest",
+	"raid_garden", "trade_interest",
 	"dragondeath", "dragonholdingpattern", "dragonscanning",
 	"dragonchargeplayer", "dragonstrafeplayer", "dragonlanding",
 	"dragonflaming", "dragontakeoff",
@@ -1985,10 +2003,11 @@ var wiredGoals = []string{
 // ---- tick handling ----
 
 type entry struct {
-	kind string
-	sel  *goal.Selector
-	m    *mob
-	key  string
+	kind     string
+	sel      *goal.Selector
+	m        *mob
+	key      string
+	lastSeen uint64
 }
 
 var entries = map[int64]*entry{}
@@ -2000,8 +2019,12 @@ var theWorld = &world{
 
 func handleTick(req Request) []Decision {
 	w := theWorld
-	w.r = &rng{rand.New(rand.NewSource(
-		int64(req.Tick)*2654435761 + 1))}
+	if w.r == nil {
+		// One persistent stream: reseeding every tick made
+		// every mob draw the same opening random sequence
+		// each tick (synchronised stroll/look/repath rolls).
+		w.r = &rng{rand.New(rand.NewSource(0x5eed))}
+	}
 	w.tick, w.day = req.Tick, req.Day
 	w.difficulty, w.peaceful = req.Difficulty, req.Peaceful
 	w.mobGriefing, w.rain = req.MobGriefing, req.Rain
@@ -2061,7 +2084,14 @@ func handleTick(req Request) []Decision {
 		a.flags[behavior.FlagInLove] = mi.InLove
 		a.flags[behavior.FlagAngry] = mi.Angry
 		a.flags[behavior.FlagSitting] = mi.Sitting
-		a.flags[behavior.FlagIgnited] = mi.Ignited
+		// FlagIgnited is the swell component's "swelling"
+		// state: the swell goal only grows when it is set,
+		// and nothing in the snapshot sets it for a normal
+		// creeper (only flint ignition travels), so swell
+		// never grew. For creepers the goal itself gates
+		// growth on distance+line-of-sight.
+		a.flags[behavior.FlagIgnited] = mi.Ignited ||
+			shortKind(mi.Kind) == "creeper"
 		a.flags[behavior.FlagTamed] = mi.Owner != 0
 		a.flags[behavior.FlagCanFly] = mi.Flies
 		a.flags[behavior.FlagCanSwim] = mi.Behavior == "swim"
@@ -2088,6 +2118,9 @@ func handleTick(req Request) []Decision {
 	decisions := make([]Decision, 0, len(req.Mobs))
 	for _, mi := range req.Mobs {
 		seen[mi.ID] = true
+		if e, ok := entries[mi.ID]; ok {
+			e.lastSeen = req.Tick
+		}
 		e, ok := entries[mi.ID]
 		buildKey := mi.Kind
 		if mi.Owner != 0 {
@@ -2096,7 +2129,13 @@ func handleTick(req Request) []Decision {
 		if mi.Baby {
 			buildKey += "|baby"
 		}
-		if mi.Held != nil {
+		if mi.Held != nil && (shortKind(mi.Kind) == "pillager" ||
+			shortKind(mi.Kind) == "drowned" ||
+			shortKind(mi.Kind) == "piglin") {
+			// Only these species swap goal sets by held item
+			// (crossbow/trident ranged vs melee). Keying every
+			// species on held rebuilt all goals (timers reset)
+			// whenever a mob picked up or dropped an item.
 			buildKey += "|" + *mi.Held
 		}
 		if mi.Profession != "" {
@@ -2106,7 +2145,7 @@ func handleTick(req Request) []Decision {
 			m := &mob{world: w}
 			m.navigator = &nav{owner: m, finder: path.NewFinder(),
 				speed: 1}
-			e = &entry{kind: mi.Kind, m: m, key: buildKey}
+			e = &entry{kind: mi.Kind, m: m, key: buildKey, lastSeen: req.Tick}
 			entries[mi.ID] = e
 			// Goals capture the mob; snapshot fields are
 			// refreshed below before the first tick.
@@ -2161,11 +2200,37 @@ func handleTick(req Request) []Decision {
 		m.resetIntents()
 		w.current = m
 		e.sel.Tick(false)
+		if os.Getenv("MOBAI_DEBUG") != "" && req.Tick%50 == 0 {
+			// Debug only: which goals are running for this
+			// mob (selector entries are unexported).
+			entries := reflect.ValueOf(e.sel).Elem().
+				FieldByName("entries")
+			var running []string
+			for i := 0; i < entries.Len(); i++ {
+				en := entries.Index(i)
+				if en.FieldByName("running").Bool() {
+					gv := reflect.NewAt(
+						en.FieldByName("goal").Type(),
+						unsafe.Pointer(en.FieldByName(
+							"goal").UnsafeAddr())).Elem()
+					running = append(running, fmt.Sprintf(
+						"%T(p%d)", gv.Interface(),
+						en.FieldByName("priority").Int()))
+				}
+			}
+			fmt.Fprintf(os.Stderr, "[mobai-debug] tick %d %s running %v\n",
+				req.Tick, mi.Kind, running)
+		}
 		w.current = nil
 		decisions = append(decisions, decisionOf(m))
 	}
-	for id := range entries {
-		if !seen[id] {
+	for id, e := range entries {
+		// Keep goal state through brief absences (decision
+		// cap rotation, sim-distance edge): deleting on the
+		// first absent tick reset targets/timers and made
+		// mobs restart their brains whenever they flickered
+		// out of the batch. Prune only long-gone mobs.
+		if !seen[id] && req.Tick > e.lastSeen+400 {
 			delete(entries, id)
 		}
 	}

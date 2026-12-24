@@ -746,7 +746,12 @@ pub use velors_gameplay::commands::JAVA_ONLY_COMMANDS;
 /// (decision single-owned by
 /// `velors_gameplay::commands::bedrock_command_advertised`).
 pub fn is_advertised(name: &str) -> bool {
-    velors_gameplay::commands::bedrock_command_advertised(name)
+    // Every command with a handler is listed for the client
+    // (EXBY 2026-12-24: commands that work must appear in the
+    // list); permission level still gates operator commands
+    // client-side and at dispatch.
+    let _ = name;
+    true
 }
 
 /// (full, partial, unsupported) counts over all commands.
@@ -824,7 +829,6 @@ pub fn packet_only_command(name: &str) -> Option<&'static PacketOnlyCommand> {
 pub fn command_defs() -> Vec<CommandDef> {
     COMMAND_DEFS
         .iter()
-        .filter(|def| is_advertised(def.0))
         .map(|(name, desc, perm, aliases, overloads)| CommandDef {
             name: name.to_string(),
             description: desc.to_string(),
@@ -14001,15 +14005,15 @@ mod tests {
         // 113 handlers, Java-only ones not advertised to Bedrock
         // (BH172); /function and /schedule are Bedrock commands
         // and stay advertised.
-        assert_eq!(def.commands.len(), COMMAND_DEFS.len() - JAVA_ONLY_COMMANDS.len());
+        assert_eq!(def.commands.len(), COMMAND_DEFS.len());
         assert!(def.commands.iter().any(|c| c.name == "function"));
         assert!(def.commands.iter().any(|c| c.name == "tickingarea"));
         assert!(def.commands.iter().any(|c| c.name == "allowlist"));
         for name in JAVA_ONLY_COMMANDS {
             assert!(command_def(name).is_some(), "{}", name);
             assert!(
-                !def.commands.iter().any(|c| c.name == *name),
-                "Java-only /{} advertised",
+                def.commands.iter().any(|c| c.name == *name),
+                "/{} missing from AvailableCommands",
                 name
             );
         }
@@ -14450,7 +14454,7 @@ mod tests {
         let mut mock = Mock::new();
         // Alice is op: exactly the advertised set, no Java-only
         // names on any page, header count matches.
-        let advertised = COMMAND_DEFS.len() - JAVA_ONLY_COMMANDS.len();
+        let advertised = COMMAND_DEFS.len();
         let pages = advertised.div_ceil(
             velors_gameplay::commands::BEDROCK_HELP_PER_PAGE,
         );
@@ -14479,8 +14483,8 @@ mod tests {
         assert_eq!(listed.len(), advertised);
         for name in JAVA_ONLY_COMMANDS {
             assert!(
-                !listed.iter().any(|n| n == name),
-                "java-only {} listed in /help",
+                listed.iter().any(|n| n == name),
+                "{} missing from /help",
                 name
             );
         }

@@ -1746,6 +1746,8 @@ pub fn entity_health(short: &str) -> f64 {
         "iron_golem" => 100.0,
         "warden" => 500.0,
         "ender_dragon" => 200.0,
+        // Vanilla end crystal: 1 HP, any hit detonates it.
+        "ender_crystal" | "end_crystal" => 1.0,
         "wither" => 300.0,
         "ravager" => 100.0,
         _ => 20.0,
@@ -4936,6 +4938,8 @@ pub struct Projectile {
     pub in_ground: bool,
     pub on_ground: bool,
     pub catch_tick: Option<u64>,
+    /// Lure level of the rod that cast this hook (0..=3).
+    pub fishing_lure: i32,
     pub dimension: i32,
     /// (effect name, amplifier, ticks) for splash potions.
     pub effect: Option<(String, i32, i64)>,
@@ -4968,7 +4972,7 @@ impl Projectile {
             runtime_id, kind,
             position, velocity,
             age: 0, thrower, damage, in_ground: false, on_ground: false,
-            catch_tick: None, dimension, effect: None,
+            catch_tick: None, fishing_lure: 0, dimension, effect: None,
             homing_target: None, firework: None, trident, dead: false,
             rng: Rng::new((runtime_id as u64).wrapping_mul(0xA24B_AED4_963E_E407)),
         }
@@ -6130,6 +6134,15 @@ pub fn damage_mob(e: &mut Mob, mut amount: f64,
     if e.dead || amount <= 0.0 {
         return (0.0, events);
     }
+    // Vanilla end crystal: 1 HP and no armor/invulnerability
+    // window -- any landed hit (melee, arrow, explosion chain)
+    // detonates it. Without this the 20 HP default + i-frames
+    // meant crystals effectively never exploded.
+    if matches!(e.short.as_str(), "ender_crystal" | "end_crystal") {
+        amount = amount.max(e.health);
+        e.invuln_until = 0;
+        e.last_damage = 0.0;
+    }
     // Primed TNT is not damageable (vanilla: punching / shooting /
     // blasting it only pushes it — see explode()); /kill still works.
     if e.short == "tnt" && !cause.starts_with("command") {
@@ -6268,7 +6281,9 @@ pub fn damage_mob(e: &mut Mob, mut amount: f64,
                 armor_points: (mob_armor_points(e)
                     + shulker_armor as i32).clamp(0, 20),
                 resistance_level,
-                bypass_armor: matches!(cause, "fall" | "suffocation"
+                bypass_armor: matches!(cause, "fire" | "lava"
+                    | "in_fire" | "campfire" | "soul_campfire"
+                    | "magma" | "fall" | "suffocation"
                     | "drowning" | "void" | "magic" | "starve"
                     | "freeze" | "cactus" | "sweet_berry_bush"
                     | "wither")
@@ -6812,9 +6827,10 @@ pub fn kill_mob(e: &mut Mob, source: Option<TargetRef>, cause: &str,
             }
         }
     }
-    if e.short == "ender_crystal" {
+    if matches!(e.short.as_str(), "ender_crystal" | "end_crystal") {
         events.push(EntityEvent::Explode {
-            position: pos, power: 6.0, dimension: dim, griefing: false,
+            position: pos, power: 6.0, dimension: dim,
+            griefing: ctx.mob_griefing,
             source,
         });
     }
@@ -6844,7 +6860,8 @@ pub fn kill_mob(e: &mut Mob, source: Option<TargetRef>, cause: &str,
     e.dead = true;
     // Corpse state: RemoveMob is deferred DEATH_TICKS ticks
     // (see tick_corpse). Instant only for crystal/despawn.
-    let instant = e.short == "ender_crystal" || cause == "despawn"
+    let instant = matches!(e.short.as_str(),
+        "ender_crystal" | "end_crystal") || cause == "despawn"
         || e.def().is_none();
     e.death_ticks = if instant { DEATH_TICKS } else { 0 };
     events.push(EntityEvent::MobDied {
@@ -17597,6 +17614,45 @@ fn tick_one_mob(e: &mut Mob, world: &dyn BlockAccess,
         if e.dead {
             return events;
         }
+        // Crystal healing + contact damage are fight rules,
+        // not AI decisions: they must run under bedrock too
+        // (previously only the java dragon machine did them,
+        // so a bedrock dragon never healed and never hurt
+        // on contact).
+        let crystals_connected = snapshots.iter()
+            .filter(|snap| !snap.dead
+                && snap.dimension == e.dimension
+                && matches!(snap.short.as_str(),
+                    "end_crystal" | "ender_crystal")
+                && dist(snap.position, e.position) <= 32.0)
+            .count() as i32;
+        let extras = crate::mob_hostile::dragon_extras(
+            e.age, crystals_connected, false,
+            ctx.difficulty, true);
+        if extras.crystal_heal_due && e.health < e.max_health {
+            velors_world::attribute_health::bedrock_living_heal(
+                &mut e.health, &mut e.absorption,
+                e.max_health, e.dead, extras.crystal_heal_amount);
+            events.push(EntityEvent::MobMetadataDirty {
+                id: e.runtime_id });
+        }
+        if ctx.difficulty > 0 && e.age % 10 == 0 {
+            for pl in players {
+                if pl.spawned && !pl.dead
+                    && pl.dimension == e.dimension
+                    && (pl.gamemode == 0 || pl.gamemode == 2)
+                    && dist(pl.position, e.position) < 4.0
+                {
+                    events.push(EntityEvent::PlayerDamage {
+                        player_id: pl.runtime_id,
+                        amount: extras.contact_damage,
+                        cause: "ender_dragon".into(),
+                        knockback_from: Some(e.position),
+                        knockback_strength: 0.8,
+                    });
+                }
+            }
+        }
         let want = [desired.dx * desired.speed / 20.0,
                     desired.vy.unwrap_or(0.0),
                     desired.dz * desired.speed / 20.0];
@@ -18897,7 +18953,8 @@ fn tick_one_projectile(e: &mut Projectile, world: &dyn BlockAccess,
         vy *= 0.5;
         vy += 0.02; // bob on the surface
         if e.catch_tick.is_none() {
-            e.catch_tick = Some(ctx.tick + e.rng.randint(100, 600) as u64);
+            let roll = e.rng.randint(100, 600) as i64;
+            e.catch_tick = Some(ctx.tick + crate::inventory::gameplay::fishing_bite_delay_ticks(roll, e.fishing_lure));
         }
         drag = 0.92;
     }
@@ -18926,10 +18983,22 @@ fn tick_one_projectile(e: &mut Projectile, world: &dyn BlockAccess,
         [vx, vy, vz] = rocket.next_motion([vx, vy, vz]);
     } else if let Some(t) = &e.trident {
         stored_velocity = Some(t.flight_velocity([vx, vy, vz]));
-    } else {
+    } else if e.kind == "minecraft:fishing_hook" && in_water {
+        // Bobbing hook keeps its pre-adjusted velocity.
         vy = (vy - gravity) * drag;
         vx *= drag;
         vz *= drag;
+    } else {
+        // Vanilla projectile order (arrow/snowball/potion):
+        // move with the current velocity first, then apply
+        // drag and gravity to the velocity stored for the
+        // next tick. Pre-applying them made every shot
+        // start slower and drop from the first tick.
+        stored_velocity = Some([
+            vx * drag,
+            vy * drag - gravity,
+            vz * drag,
+        ]);
     }
     let next = [pos[0] + vx, pos[1] + vy, pos[2] + vz];
     e.velocity = stored_velocity.unwrap_or([vx, vy, vz]);
@@ -27756,6 +27825,34 @@ mod tests {
                    "roof shade prevents ignition");
         assert_eq!(night_zombie[0].fire_ticks, 0,
                    "no ignition at night");
+    }
+
+    #[test]
+    fn daylight_burn_kills_undead() {
+        let world = FlatWorld::new();
+        let day = TickContext { tick: 0, time_of_day: 1000,
+                                ..Default::default() };
+        for species in ["zombie", "skeleton"] {
+            let mut mobs = vec![spawn_mob(20, species,
+                [0.5, 64.0, 0.5], 0, false, false, None, None)];
+            mobs[0].ai_owner = AiOwner::Bedrock;
+            mobs[0].armor = [None, None, None, None];
+            mobs[0].held_item = None;
+            let mut death_tick = None;
+            for t in 0..1200u64 {
+                let c = TickContext { tick: t, ..day.clone() };
+                tick_mobs(&mut mobs, &world, &[], &c, 0.05);
+                if mobs[0].dead && death_tick.is_none() {
+                    death_tick = Some(t);
+                }
+            }
+            assert!(mobs[0].dead,
+                "{species} must die from daylight burning, \
+                 health={} fire_ticks={}",
+                mobs[0].health, mobs[0].fire_ticks);
+            assert!(death_tick.unwrap() < 600,
+                "{species} death tick {death_tick:?}");
+        }
     }
 
     /// World with a lava strip east of spawn and water west.

@@ -2715,6 +2715,7 @@ pub struct PlayerRecord {
     pub fire_ticks: i64,
     pub selected_slot: usize,
     pub spawnpoint: Option<([f64; 3], i32)>,
+    pub spawnpoint_kind: i32,
     pub dimension_positions: Vec<(i32, [f64; 3])>,
     /// (effect name, amplifier, ticks left)
     pub effects: Vec<(String, i32, i64)>,
@@ -2768,6 +2769,7 @@ impl Default for PlayerRecord {
             fire_ticks: 0,
             selected_slot: 0,
             spawnpoint: None,
+            spawnpoint_kind: 0,
             dimension_positions: Vec::new(),
             effects: Vec::new(),
             tags: Vec::new(),
@@ -2807,7 +2809,7 @@ const PLAYER_KNOWN_PREFIXES: &[&str] = &[
     "version", "username", "uuid", "gamemode", "dimension", "position",
     "yaw", "pitch", "head-yaw", "flying", "health", "hunger",
     "saturation", "exhaustion", "absorption", "xp-total", "air-ticks",
-    "fire-ticks", "selected-slot", "spawnpoint", "spawnpoint-dimension",
+    "fire-ticks", "selected-slot", "spawnpoint", "spawnpoint-dimension", "spawnpoint-kind",
     "dimension-position.", "effect.", "tags", "tags.count", "team",
     "advancements", "advancements.count", "recipes", "recipes.count",
     "enchant-seed", "time-since-rest", "stats", "inventory.",
@@ -2853,6 +2855,7 @@ impl PlayerRecord {
         if let Some((pos, dim)) = self.spawnpoint {
             kv("spawnpoint", fmt_pos(pos));
             kv("spawnpoint-dimension", dim.to_string());
+            kv("spawnpoint-kind", self.spawnpoint_kind.to_string());
         }
         for (dim, pos) in &self.dimension_positions {
             kv(&format!("dimension-position.{}", dim), fmt_pos(*pos));
@@ -2973,6 +2976,8 @@ impl PlayerRecord {
                 .unwrap_or(0)
                 .clamp(0, 2) as i32;
             rec.spawnpoint = Some((pos, dim));
+            rec.spawnpoint_kind = get_i64(&map, "spawnpoint-kind")
+                .unwrap_or(0).clamp(0, 2) as i32;
         }
         for dim in 0..3 {
             if let Some(pos) =
@@ -6607,7 +6612,8 @@ const PLAYER_NBT_KEYS: &[&str] = &[
     "Health", "foodLevel", "foodSaturationLevel",
     "foodExhaustionLevel", "AbsorptionAmount", "XpTotal",
     "Air", "Fire", "SelectedItemSlot", "SpawnX", "SpawnY",
-    "SpawnZ", "SpawnDimension", "dimensionPositions",
+    "SpawnZ", "SpawnDimension", "velors:spawnpointKind",
+    "dimensionPositions",
     "ActiveEffects", "Tags", "Team", "advancements",
     "recipes", "XpSeed", "timeSinceRest", "velors:stats", "Inventory",
     "ArmorItems", "OffhandItems", "cursor", "CraftingItems",
@@ -6676,6 +6682,10 @@ impl PlayerRecord {
             put("SpawnY", nbt::Tag::double(pos[1]));
             put("SpawnZ", nbt::Tag::double(pos[2]));
             put("SpawnDimension", nbt::Tag::Int(dim));
+            put(
+                "velors:spawnpointKind",
+                nbt::Tag::Int(self.spawnpoint_kind.clamp(0, 2)),
+            );
         }
         put(
             "dimensionPositions",
@@ -6923,6 +6933,9 @@ impl PlayerRecord {
                 .unwrap_or(0)
                 .clamp(0, 8) as usize,
             spawnpoint,
+            spawnpoint_kind: i64_of("velors:spawnpointKind")
+                .unwrap_or(0)
+                .clamp(0, 2) as i32,
             dimension_positions: map
                 .get_str("dimensionPositions")
                 .and_then(nbt::Tag::as_list)
