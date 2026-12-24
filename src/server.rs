@@ -7347,6 +7347,10 @@ struct Game {
     /// collide with each other or with command boss bars (which
     /// reuse the recipient's runtime id).
     plugin_boss_ids: HashMap<String, i64>,
+    /// Per-player plugin sidebars: "<plugin>:<player-lower>"
+    /// -> (title, holder lines last sent) for diffing.
+    plugin_sidebars: HashMap<String, (String, Vec<String>)>,
+    plugin_ai_registry_len: usize,
     /// Block-tick engine (0.7.0): scheduled/neighbour/random ticks,
     /// fluids, fire, gravity, growth. Wired in `tick_block_engines`.
     block_tick: BlockTickEngine,
@@ -9197,6 +9201,8 @@ impl Game {
             plugins,
             plugins_any: false,
             plugin_boss_ids: HashMap::new(),
+            plugin_sidebars: HashMap::new(),
+            plugin_ai_registry_len: 0,
             containers: loaded_containers,
             loot_provenance: loaded_loot_provenance,
             open_containers: HashMap::new(),
@@ -9520,6 +9526,13 @@ impl Game {
                     "health": m.health,
                     "max_health": m.max_health,
                     "baby": m.baby,
+                    "ai": m.ai_json(),
+                    "target": match m.target {
+                        Some(entities::TargetRef::Player(id))
+                        | Some(entities::TargetRef::Mob(id)) =>
+                            json!(id),
+                        None => Json::Null,
+                    },
                     // 072-wave2-C: entity.effects feed. Mobs
                     // carry no general effect map yet (only
                     // weakness_ticks) — feed what exists.
@@ -9662,6 +9675,213 @@ impl Game {
     /// Loops until the queue is empty (actions can queue more
     /// actions, e.g. console dispatch or entity.damage events),
     /// capped so a plugin cannot livelock the tick thread.
+    /// Apply a resolved plugin-AI spec (plugins.rs
+    /// `resolve_ai_spec`) to a live mob. The tag form persists
+    /// with the mob, so a registered/donor/none AI re-attaches
+    /// after a restart once the plugin registers again (inline
+    /// profiles have no tag and are session-only, documented).
+    fn apply_ai_resolved(mob: &mut Mob, resolved: &Json) {
+        let mode = resolved.get("mode")
+            .and_then(|m| m.as_str()).unwrap_or("own");
+        mob.tags.retain(|t| !t.starts_with("velors:plugin_ai="));
+        let tag = resolved.get("tag")
+            .and_then(|t| t.as_str()).unwrap_or("");
+        if !tag.is_empty() {
+            mob.tags.insert(tag.to_string());
+        }
+        match mode {
+            "none" => mob.set_plugin_ai(
+                entities::AiOwner::None, None),
+            "plugin" => {
+                let profile = resolved.get("profile")
+                    .and_then(|p| {
+                        let name = p.get("name")
+                            .and_then(|n| n.as_str())
+                            .unwrap_or("inline");
+                        entities::PluginAiProfile::from_json(
+                            name, p).ok()
+                    });
+                match profile {
+                    Some(p) => mob.set_plugin_ai(
+                        entities::AiOwner::Plugin,
+                        Some(std::sync::Arc::new(p))),
+                    None => log_line(
+                        "[plugins] ai profile failed to parse \
+                         at apply time (mob keeps own AI)"
+                            .to_string()),
+                }
+            }
+            _ => mob.set_plugin_ai(
+                entities::AiOwner::Java, None),
+        }
+    }
+
+    /// Re-attach plugin AI from persisted tags after load /
+    /// plugin (re)registration. Cheap gate: only mobs carrying
+    /// the tag and not already plugin/none-owned are touched.
+    fn restore_plugin_ai(&mut self) {
+        if !self.plugins_any {
+            return;
+        }
+        for dim in self.dims.iter_mut() {
+            for mob in dim.mobs.iter_mut() {
+                if matches!(mob.ai_owner,
+                            entities::AiOwner::Plugin
+                            | entities::AiOwner::None)
+                {
+                    continue;
+                }
+                let Some(tag) = mob.tags.iter()
+                    .find(|t| t.starts_with("velors:plugin_ai="))
+                    .cloned()
+                else {
+                    continue;
+                };
+                let spec = tag.trim_start_matches(
+                    "velors:plugin_ai=");
+                if spec == "none" {
+                    mob.set_plugin_ai(
+                        entities::AiOwner::None, None);
+                } else if let Some(donor) =
+                    spec.strip_prefix("vanilla:")
+                {
+                    if let Some(p) =
+                        entities::PluginAiProfile::donor(donor)
+                    {
+                        mob.set_plugin_ai(
+                            entities::AiOwner::Plugin,
+                            Some(std::sync::Arc::new(p)));
+                    }
+                } else if let Some((plugin, name)) =
+                    spec.split_once('/')
+                {
+                    if let Some(p) =
+                        self.plugins.ai_profile(plugin, name)
+                    {
+                        mob.set_plugin_ai(
+                            entities::AiOwner::Plugin, Some(p));
+                    }
+                }
+            }
+        }
+    }
+
+    /// Per-player plugin sidebar: SetDisplayObjective +
+    /// SetScore to that one player only, diffed against the
+    /// last lines sent so a 1 Hz refresh costs only changed
+    /// entries and never flickers. Objective name is
+    /// namespaced per plugin+player; the title is the display
+    /// name the client shows.
+    fn apply_plugin_sidebar(&mut self, action: &Json,
+                            clear: bool) {
+        let plugin = action.get("plugin")
+            .and_then(|p| p.as_str()).unwrap_or("plugin");
+        let Some(addr) = action.get("player")
+            .and_then(|p| self.addr_by_plugin_ref(p))
+        else {
+            return;
+        };
+        let player_name = match self.players.get(&addr) {
+            Some(p) => p.username().to_string(),
+            None => return,
+        };
+        let key = format!("{}:{}", plugin,
+                          player_name.to_lowercase());
+        // Objective names: alnum/._- only, bounded.
+        let objective: String = format!("velors_sb_{}", key)
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric()
+                     || "._-".contains(c) { c } else { '_' })
+            .take(64)
+            .collect();
+        if clear {
+            self.plugin_sidebars.remove(&key);
+            if let Some(p) = self.players.get(&addr) {
+                p.send_packet(remove_objective_packet(&objective));
+            }
+            return;
+        }
+        let title = action.get("title")
+            .and_then(|t| t.as_str()).unwrap_or("")
+            .to_string();
+        let lines: Vec<String> = action.get("lines")
+            .and_then(|l| l.as_array())
+            .map(|a| a.iter()
+                .filter_map(|v| v.as_str().map(str::to_string))
+                .collect())
+            .unwrap_or_default();
+        let prev = self.plugin_sidebars.get(&key).cloned();
+        let title_changed = prev.as_ref()
+            .map(|(t, _)| t != &title).unwrap_or(true);
+        let prev_lines: Vec<String> = prev
+            .map(|(_, l)| l).unwrap_or_default();
+        // Duplicate line text collapses in Bedrock (same
+        // holder); pad repeats with invisible colour-code
+        // suffixes so every line renders (PM scoreboard libs
+        // do the same trick).
+        let mut seen: HashMap<String, usize> = HashMap::new();
+        let holders: Vec<String> = lines.iter().map(|l| {
+            let n = seen.entry(l.clone()).or_insert(0);
+            let holder = if *n == 0 {
+                l.clone()
+            } else {
+                format!("{}{}", l, "§r".repeat(*n))
+            };
+            *n += 1;
+            holder
+        }).collect();
+        let mut packets: Vec<Vec<u8>> = Vec::new();
+        if title_changed {
+            packets.push(set_display_objective_packet(
+                "sidebar", &objective, &title, "dummy", 0));
+        }
+        let total = holders.len() as i32;
+        let mut entries: Vec<ScoreEntry> = Vec::new();
+        for (i, holder) in holders.iter().enumerate() {
+            let score = total - i as i32;
+            let unchanged = prev_lines.get(i)
+                .map(|old| old == holder).unwrap_or(false)
+                && prev_lines.len() == holders.len();
+            if !unchanged {
+                entries.push(ScoreEntry {
+                    scoreboard_id: self.scoreboard_id(
+                        &objective, holder),
+                    objective: objective.clone(),
+                    score,
+                    entry_type: 3,
+                    value: ScoreValue::Name(holder.clone()),
+                });
+            }
+        }
+        // Remove stale holders from a longer previous sidebar.
+        let mut removals: Vec<ScoreEntry> = Vec::new();
+        for old in &prev_lines {
+            if !holders.contains(old) {
+                removals.push(ScoreEntry {
+                    scoreboard_id: self.scoreboard_id(
+                        &objective, old),
+                    objective: objective.clone(),
+                    score: 0,
+                    entry_type: 3,
+                    value: ScoreValue::Name(old.clone()),
+                });
+            }
+        }
+        if !entries.is_empty() {
+            packets.push(set_score_packet(&entries, false));
+        }
+        if !removals.is_empty() {
+            packets.push(set_score_packet(&removals, true));
+        }
+        self.plugin_sidebars.insert(
+            key, (title, holders));
+        if let Some(p) = self.players.get(&addr) {
+            for pkt in packets {
+                p.send_packet(pkt);
+            }
+        }
+    }
+
     fn apply_plugin_actions(&mut self) {
         let mut rounds = 0;
         loop {
@@ -9969,9 +10189,42 @@ impl Game {
                         // spawn_mob fires entity.spawn before/after,
                         // so plugins can still cancel their own
                         // (or another plugin's) spawn.
-                        self.spawn_mob(
+                        let spawned = self.spawn_mob(
                             &short, position, dim, false, baby, size,
                             persistent);
+                        if spawned != 0 {
+                            let name = action.get("name")
+                                .and_then(|n| n.as_str())
+                                .map(str::to_string);
+                            let health = action.get("health")
+                                .and_then(|h| h.as_f64());
+                            let ai = action.get("ai_resolved")
+                                .cloned();
+                            if let Some(mob) = self.dims
+                                [dim_idx(dim)]
+                                .find_mob_mut(spawned)
+                            {
+                                if let Some(name) = name {
+                                    if !name.is_empty() {
+                                        mob.custom_name = Some(name);
+                                    }
+                                }
+                                if let Some(h) = health {
+                                    if h > 0.0 {
+                                        mob.max_health =
+                                            mob.max_health.max(h);
+                                        mob.health = h;
+                                    }
+                                }
+                                if let Some(ai) = &ai {
+                                    Self::apply_ai_resolved(
+                                        mob, ai);
+                                }
+                            }
+                            if ai.is_some() {
+                                self.sync_mob_visibility(dim);
+                            }
+                        }
                     }
                 }
                 "entity.remove" => {
@@ -10250,6 +10503,79 @@ impl Game {
                         }
                         self.send_plugin_bossbar(
                             &bar_key, if is_new { 0 } else { 1 });
+                    }
+                }
+                "entity.set_ai" => {
+                    let id = action.get("id")
+                        .or_else(|| action.get("entity"))
+                        .and_then(|v| v.as_i64()
+                            .or_else(|| v.get("id")
+                                .and_then(|i| i.as_i64())));
+                    if let (Some(id), Some(ai)) =
+                        (id, action.get("ai_resolved"))
+                    {
+                        let mut found = false;
+                        for dim in 0..3 {
+                            if let Some(mob) = self.dims
+                                [dim_idx(dim)].find_mob_mut(id)
+                            {
+                                Self::apply_ai_resolved(mob, ai);
+                                found = true;
+                                break;
+                            }
+                        }
+                        if !found {
+                            log_line(format!(
+                                "[plugins] entity.set_ai: no mob {}",
+                                id));
+                        }
+                    }
+                }
+                "ui.sidebar" => {
+                    self.apply_plugin_sidebar(action, false);
+                }
+                "ui.clear_sidebar" => {
+                    self.apply_plugin_sidebar(action, true);
+                }
+                "ui.custom" | "ui.clear_custom" => {
+                    // JSON-UI data channel: SetTitle JSON
+                    // actionbar (type 8) carrying a versioned
+                    // namespaced payload the resource pack's
+                    // hud_screen binds to. Clear = empty payload.
+                    if let Some(addr) = action.get("player")
+                        .and_then(|p| self.addr_by_plugin_ref(p))
+                    {
+                        let payload = if kind == "ui.clear_custom" {
+                            String::new()
+                        } else {
+                            let screen = action.get("screen")
+                                .and_then(|s| s.as_str())
+                                .unwrap_or("");
+                            let data = action.get("data")
+                                .cloned().unwrap_or_else(|| json!({}));
+                            json!({"rawtext": [{"text":
+                                format!("velors-ui:1:{}:{}",
+                                        screen, data)}]})
+                                .to_string()
+                        };
+                        if let Some(p) = self.players.get(&addr) {
+                            p.send_packet(set_title_packet(
+                                8, &payload, 0, 0, 0));
+                        }
+                    }
+                }
+                "player.send_toast" => {
+                    if let Some(addr) = action.get("player")
+                        .and_then(|p| self.addr_by_plugin_ref(p))
+                    {
+                        let title = action.get("title")
+                            .and_then(|t| t.as_str()).unwrap_or("");
+                        let message = action.get("message")
+                            .and_then(|m| m.as_str()).unwrap_or("");
+                        if let Some(p) = self.players.get(&addr) {
+                            p.send_packet(toast_request_packet(
+                                title, message));
+                        }
                     }
                 }
                 "command.dispatch" => {
@@ -14110,9 +14436,10 @@ impl Game {
     /// LevelEvent broadcast: the audience rule is owned by
     /// `velors_gameplay::lan::level_event_exclude` (Velors
     /// `ServerLevel.levelEvent` harmonized to Bedrock ids) — included
-    /// effects (composter fill, bonemeal sparkle, totem) reach the
-    /// acting player, locally-predicted ones (destroy/punch particles,
-    /// block cracking) leave them out. `acting: None` for hopper /
+    /// effects (composter fill, bonemeal sparkle, totem, and the
+    /// mining destroy/punch/cracking ids) reach the acting
+    /// player; they are server-initiated on Bedrock, not
+    /// client-predicted. `acting: None` for hopper /
     /// dispenser sources excludes nobody. Call sites must not
     /// hard-code an exclusion again.
     fn broadcast_level_event(
@@ -14126,6 +14453,25 @@ impl Game {
         self.broadcast(
             level_event_packet(event, pos, data),
             velors_gameplay::lan::level_event_exclude(event, acting, false),
+            Some(dimension),
+        );
+    }
+
+    /// LevelSoundEvent to everyone spawned in the dimension,
+    /// acting player included (PocketMine addSound sends to
+    /// chunk viewers, breaker/placer among them). Extra data
+    /// carries the block runtime id for HIT/PLACE.
+    fn broadcast_level_sound(
+        &self,
+        sound_type: u32,
+        pos: (f32, f32, f32),
+        extra_data: i32,
+        dimension: i32,
+    ) {
+        self.broadcast(
+            crate::animations::level_sound_event_packet(
+                sound_type, pos, extra_data, "", false),
+            None,
             Some(dimension),
         );
     }
@@ -27299,6 +27645,16 @@ impl Game {
                 data -= 1 << 32;
             }
             self.broadcast_level_event(LEVEL_EVENT_PARTICLE_PUNCH_BLOCK, (target.0 as f32, target.1 as f32, target.2 as f32), data, Some(addr), dim);
+            // Digging sound: PocketMine sends BlockPunchSound
+            // (LevelSoundEvent HIT, extra = block runtime)
+            // alongside the punch particles every 5 ticks;
+            // 2014 alone is silent on the client.
+            self.broadcast_level_sound(
+                crate::animations::sound_event::HIT,
+                centre,
+                runtime as i32,
+                dim,
+            );
             self.swing_arm(addr);
         }
     }
@@ -31583,6 +31939,13 @@ impl Game {
                 return false;
             }
             self.set_block_broadcast(target, dim, &original, runtime);
+            self.broadcast_level_sound(
+                crate::animations::sound_event::PLACE,
+                (target.0 as f32 + 0.5, target.1 as f32 + 0.5,
+                 target.2 as f32 + 0.5),
+                runtime as i32,
+                dim,
+            );
             if let Some((runtime_id, sneaking)) =
                 self.players.get(&addr)
                     .map(|p| (p.runtime_id(), p.state.sneaking))
@@ -31714,6 +32077,13 @@ impl Game {
             }
             self.set_block_broadcast(
                 cell.pos, dim, cell.name, runtime);
+            self.broadcast_level_sound(
+                crate::animations::sound_event::PLACE,
+                (cell.pos.0 as f32 + 0.5, cell.pos.1 as f32 + 0.5,
+                 cell.pos.2 as f32 + 0.5),
+                runtime as i32,
+                dim,
+            );
             if let Some((runtime_id, sneaking)) =
                 self.players.get(&addr)
                     .map(|p| (p.runtime_id(), p.state.sneaking))
@@ -32097,6 +32467,18 @@ impl Game {
         }
         let runtime = registry().runtime_id(&block_name, &states);
         self.set_block_broadcast(target, dim, &block_name, runtime);
+        if !fluid_bucket {
+            // PocketMine BlockPlaceSound (LevelSoundEvent
+            // PLACE, extra = placed block runtime); an
+            // UpdateBlock alone makes no sound.
+            self.broadcast_level_sound(
+                crate::animations::sound_event::PLACE,
+                (target.0 as f32 + 0.5, target.1 as f32 + 0.5,
+                 target.2 as f32 + 0.5),
+                runtime as i32,
+                dim,
+            );
+        }
         // Sculk: a just-placed listener/catalyst is
         // indexed immediately (not only learned on a
         // later changed-cell tick), then the placement
@@ -42884,6 +43266,9 @@ impl Game {
             for m in dim.mobs.iter_mut() {
                 if m.dead || (!m.is_mob()
                     && m.short != "ender_dragon")
+                    || matches!(m.ai_owner,
+                                entities::AiOwner::Plugin
+                                | entities::AiOwner::None)
                 {
                     continue;
                 }
@@ -43157,11 +43542,30 @@ impl Game {
         // everything, sidecar never spawns. Exact
         // selection: a sidecar failure leaves bedrock mobs
         // idle -- java never silently decides instead.
+        // Plugin AI is independent of the vanilla engine
+        // selection and of `mob-ai-enabled`: restore tagged
+        // mobs when the registry changes, never stamp over a
+        // plugin/none-owned mob, and tick plugin mobs even
+        // with vanilla mob AI off (below).
+        if self.plugins_any
+            && self.plugins.ai_registry_len()
+                != self.plugin_ai_registry_len
+        {
+            self.plugin_ai_registry_len =
+                self.plugins.ai_registry_len();
+            self.restore_plugin_ai();
+        }
         if mob_ai && cfg.mobai() == GenerationEngine::Bedrock {
             self.bedrock_entity_prepass(&ctx, &views, sim_blocks);
         } else if mob_ai {
             for dim in self.dims.iter_mut() {
                 for m in dim.mobs.iter_mut() {
+                    if matches!(m.ai_owner,
+                                entities::AiOwner::Plugin
+                                | entities::AiOwner::None)
+                    {
+                        continue;
+                    }
                     m.ai_owner = entities::AiOwner::Java;
                     m.bedrock_decision = None;
                 }
@@ -43172,7 +43576,12 @@ impl Game {
                 .enumerate()
                 .map(|(dim_idx_, dim)| {
                     let mut events = Vec::new();
-                    if mob_ai && !dim.mobs.is_empty() {
+                    let plugin_mobs = dim.mobs.iter().any(|m|
+                        matches!(m.ai_owner,
+                                 entities::AiOwner::Plugin
+                                 | entities::AiOwner::None));
+                    if (mob_ai || plugin_mobs)
+                        && !dim.mobs.is_empty() {
                         // Simulation distance: only mobs near a player
                         // in this dimension tick their AI.
                         let dim_views: Vec<&PlayerView> = views.iter()
@@ -43184,24 +43593,34 @@ impl Game {
                             // case used to move every Mob into
                             // a fresh Vec and back each tick.
                             let any_far = dim.mobs.iter().any(|m| {
-                                m.short != "ender_dragon"
+                                // Vanilla mobs stay frozen when
+                                // mob AI is off: only plugin/none
+                                // mobs enter the tick then.
+                                !(mob_ai || matches!(m.ai_owner,
+                                    entities::AiOwner::Plugin
+                                    | entities::AiOwner::None))
+                                || (m.short != "ender_dragon"
                                 && !dim_views.iter().any(|v| {
                                     entities::dist(
                                         m.position, v.position)
                                         <= sim_blocks
-                                })
+                                }))
                             });
                             let (mut near, far): (Vec<Mob>, Vec<Mob>) =
                                 if any_far {
                                     std::mem::take(&mut dim.mobs)
                                         .into_iter()
                                         .partition(|m| {
-                                            m.short == "ender_dragon"
+                                            (mob_ai || matches!(
+                                                m.ai_owner,
+                                                entities::AiOwner::Plugin
+                                                | entities::AiOwner::None))
+                                            && (m.short == "ender_dragon"
                                             || dim_views.iter().any(|v| {
                                                 entities::dist(
                                                     m.position, v.position)
                                                     <= sim_blocks
-                                            })
+                                            }))
                                         })
                                 } else {
                                     (std::mem::take(&mut dim.mobs),

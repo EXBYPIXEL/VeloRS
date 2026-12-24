@@ -2294,6 +2294,7 @@ fn translate_use_item_data(
     r: &mut Reader,
     protocol: u32,
     out: &mut Writer,
+    auth: bool,
 ) -> Option<()> {
     let action = r.varint32()?;
     let trigger = if protocol >= 1001 {
@@ -2303,7 +2304,14 @@ fn translate_use_item_data(
     } else {
         0
     };
-    let pos = read_block_pos_for(r, protocol)?;
+    // Auth-embedded item interaction carries a signed
+    // BlockPos at every protocol (766 included); the
+    // standalone transaction switched to signed at 944.
+    let pos = if auth {
+        r.signed_block_pos()?
+    } else {
+        read_block_pos_for(r, protocol)?
+    };
     let face = if protocol >= 1001 {
         r.u8()? as i64
     } else {
@@ -2333,10 +2341,16 @@ fn translate_use_item_data(
     } else {
         0
     };
-    // Native 766 UseItemData.
+    // Native 766 UseItemData: signed BlockPos inside
+    // PlayerAuthInput, UBlockPos in the standalone
+    // InventoryTransaction packet.
     out.varuint(action as u64);
     out.varuint(trigger);
-    out.block_pos(pos.0, pos.1, pos.2);
+    if auth {
+        out.signed_block_pos(pos.0, pos.1, pos.2);
+    } else {
+        out.block_pos(pos.0, pos.1, pos.2);
+    }
     out.varint(face);
     out.varint(hotbar as i64);
     out.bytes(&native_stack_bytes(held.as_ref()));
@@ -2500,7 +2514,7 @@ fn translate_inventory_transaction(
         0 | 1 => {}
         2 => {
             translate_use_item_data(
-                &mut r, protocol, &mut payload,
+                &mut r, protocol, &mut payload, false,
             )?;
         }
         3 => {
@@ -2914,19 +2928,22 @@ fn translate_block_actions(
     for _ in 0..count {
         let action = r.varint32()?;
         out.varint(action as i64);
-        if protocol >= 2168 {
-            let pos = read_block_pos_for(r, protocol)?;
+        // PlayerBlockAction pos is a signed BlockPos at
+        // every protocol (766 included), and the native
+        // auth parser now reads it signed too. Crack (18)
+        // carries pos+face like the other break actions;
+        // omitting it desynced the whole auth packet for
+        // protocols below 2168 while mining.
+        if protocol >= 2168
+            || matches!(action, 0 | 1 | 2 | 18 | 26 | 27)
+        {
+            let pos = r.signed_block_pos()?;
             let face = r.varint32()?;
-            out.block_pos(pos.0, pos.1, pos.2);
-            out.varint(face as i64);
-        } else if matches!(action, 0 | 1 | 2 | 26 | 27) {
-            let pos = read_block_pos_for(r, protocol)?;
-            let face = r.varint32()?;
-            out.block_pos(pos.0, pos.1, pos.2);
+            out.signed_block_pos(pos.0, pos.1, pos.2);
             out.varint(face as i64);
         } else {
             // Native parser expects pos+face unconditionally.
-            out.block_pos(0, 0, 0);
+            out.signed_block_pos(0, 0, 0);
             out.varint(0);
         }
     }
@@ -3057,7 +3074,7 @@ fn translate_auth_input(
         );
         out.varuint(action_count as u64);
         out.bytes(&actions.finish());
-        translate_use_item_data(&mut r, protocol, &mut out)?;
+        translate_use_item_data(&mut r, protocol, &mut out, true)?;
         item_txn = Some(out.finish());
     }
     let mut stack_request: Option<Vec<u8>> = None;

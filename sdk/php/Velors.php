@@ -186,6 +186,7 @@ abstract class PluginBase {
     private array $services = [];
     private array $listeners = [];
     private array $commands = [];
+    private array $formCallbacks = [];
 
     public function __construct() {
         $this->logger = new Logger($this);
@@ -276,6 +277,136 @@ abstract class PluginBase {
                                 mixed $payload = null): array {
         return $this->hostCall("services.call",
             ["name" => $name, "method" => $method, "payload" => $payload]);
+    }
+
+    // -- UI + plugin AI --------------------------------------
+    // Forms with PocketMine-style response callbacks: the
+    // callback receives (Player $player, $response) where
+    // $response is the button index / bool / values array, or
+    // null when the player closed the form.
+    private function sendForm(string $player, array $form,
+                              ?callable $onResponse): ?int {
+        $r = $this->hostCall("player.send_form",
+            array_merge(["player" => $player], $form));
+        $id = isset($r["form_id"]) ? (int)$r["form_id"] : null;
+        if ($onResponse !== null && $id !== null) {
+            $this->formCallbacks[$id] = $onResponse;
+        }
+        return $id;
+    }
+
+    public function simpleForm(Player|string $player, string $title,
+                               string $content = "",
+                               array $buttons = [],
+                               ?callable $onResponse = null): ?int {
+        return $this->sendForm(
+            $player instanceof Player ? $player->name : $player,
+            ["type" => "simple", "title" => $title,
+             "content" => $content, "buttons" => $buttons],
+            $onResponse);
+    }
+
+    public function modalForm(Player|string $player, string $title,
+                              string $content = "",
+                              string $button1 = "Yes",
+                              string $button2 = "No",
+                              ?callable $onResponse = null): ?int {
+        return $this->sendForm(
+            $player instanceof Player ? $player->name : $player,
+            ["type" => "modal", "title" => $title,
+             "content" => $content, "button1" => $button1,
+             "button2" => $button2], $onResponse);
+    }
+
+    public function customForm(Player|string $player, string $title,
+                               array $elements,
+                               ?callable $onResponse = null): ?int {
+        return $this->sendForm(
+            $player instanceof Player ? $player->name : $player,
+            ["type" => "custom", "title" => $title,
+             "elements" => $elements], $onResponse);
+    }
+
+    /** Per-player sidebar in one call (max 15 lines, diffed). */
+    public function sidebar(Player|string $player, string $title,
+                            array $lines): void {
+        $this->hostCall("ui.sidebar", [
+            "player" => $player instanceof Player
+                ? $player->name : $player,
+            "title" => $title, "lines" => array_values($lines)]);
+    }
+
+    public function clearSidebar(Player|string $player): void {
+        $this->hostCall("ui.clear_sidebar", [
+            "player" => $player instanceof Player
+                ? $player->name : $player]);
+    }
+
+    public function bossbar(string $id, string $title,
+                            float $health = 1.0,
+                            string $color = "purple",
+                            string $overlay = "progress",
+                            ?array $players = null): void {
+        $args = ["id" => $id, "title" => $title,
+                 "health" => $health, "color" => $color,
+                 "overlay" => $overlay];
+        if ($players !== null) {
+            $args["players"] = $players;
+        }
+        $this->hostCall("bossbar.show", $args);
+    }
+
+    public function hideBossbar(string $id): void {
+        $this->hostCall("bossbar.hide", ["id" => $id]);
+    }
+
+    public function customUi(Player|string $player, string $screen,
+                             array $data = []): void {
+        $this->hostCall("ui.custom", [
+            "player" => $player instanceof Player
+                ? $player->name : $player,
+            "screen" => $screen, "data" => $data]);
+    }
+
+    public function toast(Player|string $player, string $title,
+                          string $message = ""): void {
+        $this->hostCall("player.send_toast", [
+            "player" => $player instanceof Player
+                ? $player->name : $player,
+            "title" => $title, "message" => $message]);
+    }
+
+    /** Register a named mob-AI profile (goal names or goal
+     *  arrays). Data executed by the server tick loop; runs
+     *  even when vanilla mob AI is off. */
+    public function registerAi(string $name, array $goals): array {
+        return $this->hostCall("ai.register",
+            ["name" => $name, "goals" => $goals]);
+    }
+
+    public function registerAiBase(string $name, string $base,
+                                   array $add = [],
+                                   array $remove = []): array {
+        return $this->hostCall("ai.register",
+            ["name" => $name, "base" => $base,
+             "add" => $add, "remove" => $remove]);
+    }
+
+    /** Spawn a mob; $ai: "own"|"none"|"vanilla:<mob>"|profile
+     *  name|goal list|["base"=>..,"add"=>..,"remove"=>..]. */
+    public function spawnEntity(string $type, float $x, float $y,
+                                float $z, mixed $ai = null): void {
+        $args = ["type" => $type,
+                 "position" => ["x" => $x, "y" => $y, "z" => $z]];
+        if ($ai !== null) {
+            $args["ai"] = $ai;
+        }
+        $this->hostCall("entity.spawn", $args);
+    }
+
+    public function setAi(int $entityId, mixed $ai): void {
+        $this->hostCall("entity.set_ai",
+            ["id" => $entityId, "ai" => $ai]);
     }
 
     public function schedule(callable $fn, string $call, array $kw): ?int {
@@ -392,6 +523,19 @@ abstract class PluginBase {
             case "event.before":
             case "event.after":
                 $phase = $method === "event.before" ? "before" : "after";
+                if (($params["event"] ?? "") === "form.response"
+                    && $phase === "after") {
+                    $data = $params["data"] ?? [];
+                    $fid = $data["form_id"] ?? null;
+                    if ($fid !== null
+                        && isset($this->formCallbacks[$fid])) {
+                        $cb = $this->formCallbacks[$fid];
+                        unset($this->formCallbacks[$fid]);
+                        $cb(new Player($this, $data["player"] ?? []),
+                            ($data["closed"] ?? false)
+                                ? null : ($data["response"] ?? null));
+                    }
+                }
                 $event = new Event($this, $params["event"] ?? "",
                                    $params["data"] ?? []);
                 foreach ($listeners as $l) {

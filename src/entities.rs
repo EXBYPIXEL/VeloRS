@@ -736,6 +736,7 @@ use rayon::prelude::*;
 use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 pub type DVec3 = [f64; 3];
 
@@ -2527,7 +2528,803 @@ pub enum AiOwner {
     #[default]
     Java,
     Bedrock,
+    /// No AI at all (plugin `ai: "none"` / Paper `setAI(false)`
+    /// analogue): body physics (gravity, knockback, fire) still
+    /// ticks, no goal ever decides movement or attacks.
+    None,
+    /// A plugin-registered data-driven profile
+    /// ([`PluginAiProfile`]) decides. Runs even when the
+    /// server-wide `mob-ai-enabled` toggle is off: that toggle
+    /// gates the vanilla engines, never a plugin's own AI.
+    Plugin,
 }
+
+// ---------------------------------------------------------------------------
+// Plugin AI profiles (Plugin API expansion)
+//
+// Architecture borrowed (ideas only, own implementation) from
+// Paper's MobGoals (priority-ordered goals, add/remove) and
+// PocketMine's entity model (core ships almost no mob AI, so
+// plugins supply behaviour). Difference that matters here:
+// goals are *data*, registered once and executed by this tick
+// loop — a subprocess plugin pays zero per-tick pipe round-trips
+// per mob, so hundreds of plugin-AI mobs cost like vanilla mobs.
+// A profile can be a donor mob's behaviour template
+// (`vanilla:zombie` on a pig), a hand-composed goal list, or a
+// donor template with goals added/removed.
+// ---------------------------------------------------------------------------
+
+/// Goal types a plugin may compose. Names are the wire names in
+/// `ai.register` / `entity.spawn {ai: …}` / `entity.set_ai`.
+pub const PLUGIN_GOAL_TYPES: &[&str] = &[
+    "melee_attack", "ranged_attack", "follow_player",
+    "flee_player", "flee_hurt", "wander", "patrol", "guard",
+    "look_at_player", "idle",
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PluginGoalKind {
+    MeleeAttack,
+    RangedAttack,
+    FollowPlayer,
+    FleePlayer,
+    FleeHurt,
+    Wander,
+    Patrol,
+    Guard,
+    LookAtPlayer,
+    Idle,
+}
+
+impl PluginGoalKind {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            PluginGoalKind::MeleeAttack => "melee_attack",
+            PluginGoalKind::RangedAttack => "ranged_attack",
+            PluginGoalKind::FollowPlayer => "follow_player",
+            PluginGoalKind::FleePlayer => "flee_player",
+            PluginGoalKind::FleeHurt => "flee_hurt",
+            PluginGoalKind::Wander => "wander",
+            PluginGoalKind::Patrol => "patrol",
+            PluginGoalKind::Guard => "guard",
+            PluginGoalKind::LookAtPlayer => "look_at_player",
+            PluginGoalKind::Idle => "idle",
+        }
+    }
+    fn parse(raw: &str) -> Option<Self> {
+        Some(match raw.trim().to_lowercase().replace('-', "_").as_str() {
+            "melee_attack" | "melee" | "attack" => Self::MeleeAttack,
+            "ranged_attack" | "ranged" | "shoot" => Self::RangedAttack,
+            "follow_player" | "follow" => Self::FollowPlayer,
+            "flee_player" | "flee" | "avoid_player" => Self::FleePlayer,
+            "flee_hurt" | "panic" => Self::FleeHurt,
+            "wander" | "stroll" | "random_stroll" => Self::Wander,
+            "patrol" => Self::Patrol,
+            "guard" => Self::Guard,
+            "look_at_player" | "look" | "look_at" => Self::LookAtPlayer,
+            "idle" | "stand" => Self::Idle,
+            _ => return None,
+        })
+    }
+}
+
+/// Who a combat/follow goal may target.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PluginTarget {
+    Players,
+    HostileMobs,
+    PassiveMobs,
+    Mobs,
+    All,
+}
+
+impl PluginTarget {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            PluginTarget::Players => "players",
+            PluginTarget::HostileMobs => "hostile_mobs",
+            PluginTarget::PassiveMobs => "passive_mobs",
+            PluginTarget::Mobs => "mobs",
+            PluginTarget::All => "all",
+        }
+    }
+    fn parse(raw: &str) -> Option<Self> {
+        Some(match raw.trim().to_lowercase().replace('-', "_").as_str() {
+            "players" | "player" => Self::Players,
+            "hostile_mobs" | "hostile" | "monsters" => Self::HostileMobs,
+            "passive_mobs" | "passive" | "animals" => Self::PassiveMobs,
+            "mobs" | "entities" => Self::Mobs,
+            "all" | "any" => Self::All,
+            _ => return None,
+        })
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct PluginGoal {
+    pub kind: PluginGoalKind,
+    /// Lower runs first (Paper goal priority convention).
+    pub priority: i32,
+    /// Aggro / sensing range in blocks.
+    pub range: f64,
+    pub speed_mult: f64,
+    /// Damage per hit; 0 = use the host mob's own table value.
+    pub damage: f64,
+    pub cooldown_ticks: i64,
+    /// Follow: stop this close. Ranged: back off inside this.
+    pub stop_distance: f64,
+    /// Wander/guard leash radius around home.
+    pub radius: f64,
+    pub target: PluginTarget,
+    /// Patrol waypoints (absolute positions).
+    pub points: Vec<DVec3>,
+    /// Ranged projectile kind (`arrow`, `snowball`, …).
+    pub projectile: String,
+}
+
+impl PluginGoal {
+    fn new(kind: PluginGoalKind, priority: i32) -> Self {
+        PluginGoal {
+            kind,
+            priority,
+            range: match kind {
+                PluginGoalKind::MeleeAttack
+                | PluginGoalKind::Guard => 32.0,
+                PluginGoalKind::RangedAttack => 24.0,
+                PluginGoalKind::FollowPlayer => 24.0,
+                PluginGoalKind::FleePlayer => 12.0,
+                PluginGoalKind::FleeHurt => 16.0,
+                PluginGoalKind::LookAtPlayer => 12.0,
+                _ => 16.0,
+            },
+            speed_mult: match kind {
+                PluginGoalKind::FleePlayer
+                | PluginGoalKind::FleeHurt => 1.3,
+                PluginGoalKind::Wander => 0.7,
+                _ => 1.0,
+            },
+            damage: 0.0,
+            cooldown_ticks: match kind {
+                PluginGoalKind::RangedAttack => 40,
+                _ => 20,
+            },
+            stop_distance: match kind {
+                PluginGoalKind::FollowPlayer => 2.5,
+                PluginGoalKind::RangedAttack => 8.0,
+                _ => 0.0,
+            },
+            radius: match kind {
+                PluginGoalKind::Guard => 16.0,
+                _ => 12.0,
+            },
+            target: PluginTarget::Players,
+            points: Vec::new(),
+            projectile: "arrow".to_string(),
+        }
+    }
+
+    fn from_json(v: &serde_json::Value, default_priority: i32)
+        -> Result<Self, String>
+    {
+        let (kind_raw, obj) = match v {
+            serde_json::Value::String(s) => (s.clone(), None),
+            serde_json::Value::Object(_) => (
+                v.get("type").or_else(|| v.get("goal"))
+                    .and_then(|t| t.as_str()).unwrap_or("")
+                    .to_string(),
+                Some(v),
+            ),
+            _ => return Err(
+                "goal must be a string or an object".into()),
+        };
+        let kind = PluginGoalKind::parse(&kind_raw).ok_or_else(||
+            format!("unknown goal {:?} (want one of {})",
+                    kind_raw, PLUGIN_GOAL_TYPES.join("|")))?;
+        let mut g = PluginGoal::new(kind, default_priority);
+        if let Some(o) = obj {
+            let num = |key: &str, lo: f64, hi: f64,
+                       slot: &mut f64| -> Result<(), String> {
+                if let Some(x) = o.get(key) {
+                    match x.as_f64() {
+                        Some(n) if n.is_finite()
+                            && (lo..=hi).contains(&n) => *slot = n,
+                        _ => return Err(format!(
+                            "goal {} {} must be a number {}..{}",
+                            kind.as_str(), key, lo, hi)),
+                    }
+                }
+                Ok(())
+            };
+            if let Some(p) = o.get("priority") {
+                match p.as_i64() {
+                    Some(n) if (-100..=100).contains(&n) =>
+                        g.priority = n as i32,
+                    _ => return Err(
+                        "goal priority must be an integer -100..100"
+                            .into()),
+                }
+            }
+            num("range", 0.0, 256.0, &mut g.range)?;
+            num("speed_mult", 0.0, 8.0, &mut g.speed_mult)?;
+            num("damage", 0.0, 10_000.0, &mut g.damage)?;
+            num("stop_distance", 0.0, 64.0, &mut g.stop_distance)?;
+            num("radius", 0.0, 512.0, &mut g.radius)?;
+            if let Some(c) = o.get("cooldown_ticks")
+                .or_else(|| o.get("cooldown"))
+            {
+                match c.as_i64() {
+                    Some(n) if (1..=72_000).contains(&n) =>
+                        g.cooldown_ticks = n,
+                    _ => return Err(
+                        "goal cooldown_ticks must be an integer \
+                         1..72000".into()),
+                }
+            }
+            if let Some(t) = o.get("target") {
+                let raw = t.as_str().unwrap_or("");
+                g.target = PluginTarget::parse(raw).ok_or_else(||
+                    format!("unknown goal target {:?} (want \
+                             players|hostile_mobs|passive_mobs|\
+                             mobs|all)", raw))?;
+            }
+            if let Some(p) = o.get("projectile") {
+                let raw = p.as_str().unwrap_or("");
+                let short = raw.rsplit(':').next().unwrap_or(raw);
+                if short.is_empty() || short.len() > 64
+                    || !short.chars().all(|c|
+                        c.is_ascii_alphanumeric() || c == '_')
+                {
+                    return Err(format!(
+                        "bad projectile {:?}", raw));
+                }
+                g.projectile = short.to_string();
+            }
+            if let Some(pts) = o.get("points") {
+                let arr = pts.as_array().ok_or(
+                    "patrol points must be an array")?;
+                if arr.len() > 64 {
+                    return Err("patrol points > 64".into());
+                }
+                for p in arr {
+                    let coord = |i: usize, k: &str| -> Option<f64> {
+                        p.get(i).and_then(|x| x.as_f64())
+                            .or_else(|| p.get(k)
+                                .and_then(|x| x.as_f64()))
+                            .filter(|n| n.is_finite()
+                                && n.abs() <= 30_000_000.0)
+                    };
+                    match (coord(0, "x"), coord(1, "y"),
+                           coord(2, "z")) {
+                        (Some(x), Some(y), Some(z)) =>
+                            g.points.push([x, y, z]),
+                        _ => return Err(
+                            "patrol point must be [x,y,z] or \
+                             {x,y,z}".into()),
+                    }
+                }
+            }
+        }
+        if g.kind == PluginGoalKind::Patrol && g.points.is_empty() {
+            return Err("patrol goal needs points".into());
+        }
+        Ok(g)
+    }
+
+    pub fn to_json(&self) -> serde_json::Value {
+        let mut o = serde_json::json!({
+            "type": self.kind.as_str(),
+            "priority": self.priority,
+            "range": self.range,
+            "speed_mult": self.speed_mult,
+            "damage": self.damage,
+            "cooldown_ticks": self.cooldown_ticks,
+            "stop_distance": self.stop_distance,
+            "radius": self.radius,
+            "target": self.target.as_str(),
+        });
+        if !self.points.is_empty() {
+            o["points"] = serde_json::json!(self.points);
+        }
+        if self.kind == PluginGoalKind::RangedAttack {
+            o["projectile"] = serde_json::json!(self.projectile);
+        }
+        o
+    }
+}
+
+/// One registered plugin AI: a priority-ordered goal list plus
+/// profile-wide multipliers. Shared by `Arc` across every mob
+/// using it — registering once and spawning a thousand mobs
+/// clones only the `Arc`.
+#[derive(Clone, Debug)]
+pub struct PluginAiProfile {
+    pub name: String,
+    pub goals: Vec<PluginGoal>,
+    pub speed_mult: f64,
+    pub damage_mult: f64,
+}
+
+impl PluginAiProfile {
+    /// Parse `{goals:[…], speed_mult?, damage_mult?}` or a bare
+    /// goal array. At most 32 goals (a profile is a behaviour,
+    /// not a program).
+    pub fn from_json(name: &str, v: &serde_json::Value)
+        -> Result<Self, String>
+    {
+        let (goals_v, obj) = match v {
+            serde_json::Value::Array(_) => (v.clone(), None),
+            serde_json::Value::Object(_) => (
+                v.get("goals").cloned()
+                    .unwrap_or_else(|| serde_json::json!([])),
+                Some(v),
+            ),
+            _ => return Err(
+                "ai profile must be an object or a goal array"
+                    .into()),
+        };
+        let arr = goals_v.as_array()
+            .ok_or("ai goals must be an array")?;
+        if arr.is_empty() || arr.len() > 32 {
+            return Err("ai profile needs 1..32 goals".into());
+        }
+        let mut goals = Vec::with_capacity(arr.len());
+        for (i, gv) in arr.iter().enumerate() {
+            goals.push(PluginGoal::from_json(
+                gv, (i as i32 + 1) * 10)?);
+        }
+        goals.sort_by_key(|g| g.priority);
+        let mult = |key: &str| -> Result<f64, String> {
+            match obj.and_then(|o| o.get(key)) {
+                None => Ok(1.0),
+                Some(x) => match x.as_f64() {
+                    Some(n) if n.is_finite()
+                        && (0.0..=8.0).contains(&n) => Ok(n),
+                    _ => Err(format!(
+                        "ai {} must be a number 0..8", key)),
+                },
+            }
+        };
+        Ok(PluginAiProfile {
+            name: name.to_string(),
+            goals,
+            speed_mult: mult("speed_mult")?,
+            damage_mult: mult("damage_mult")?,
+        })
+    }
+
+    pub fn to_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "name": self.name,
+            "goals": self.goals.iter()
+                .map(|g| g.to_json()).collect::<Vec<_>>(),
+            "speed_mult": self.speed_mult,
+            "damage_mult": self.damage_mult,
+        })
+    }
+
+    /// Behaviour template of a donor mob: the donor's category /
+    /// behaviour / follow range / speed / damage table become a
+    /// composable goal list another species can wear (a pig with
+    /// zombie AI chases and bites like a zombie; it does not
+    /// gain zombie-only species systems like door-breaking or
+    /// villager conversion — those stay with the real species).
+    pub fn donor(donor_short: &str) -> Option<Self> {
+        let d = mob_def(donor_short)?;
+        let mut goals: Vec<PluginGoal> = Vec::new();
+        macro_rules! push {
+            ($kind:expr, $prio:expr) => {{
+                goals.push(PluginGoal::new($kind, $prio));
+                goals.last_mut().unwrap()
+            }};
+        }
+        match d.behavior {
+            Behavior::Melee | Behavior::Spider
+            | Behavior::Enderman | Behavior::Piglin
+            | Behavior::Slime => {
+                let g = push!(PluginGoalKind::MeleeAttack, 10);
+                g.range = d.follow.max(8.0);
+                g.damage = d.dmg[1];
+            }
+            Behavior::Ranged | Behavior::Witch
+            | Behavior::Blaze | Behavior::Ghast
+            | Behavior::Shulker => {
+                let g = push!(PluginGoalKind::RangedAttack, 10);
+                g.range = d.follow.max(12.0);
+                g.damage = if d.dmg[1] > 0.0 { d.dmg[1] } else { 3.0 };
+            }
+            Behavior::Creeper => {
+                // No fuse system transplant: chase + heavy melee
+                // on a long cooldown is the honest approximation.
+                let g = push!(PluginGoalKind::MeleeAttack, 10);
+                g.range = d.follow.max(8.0);
+                g.damage = 12.0;
+                g.cooldown_ticks = 60;
+            }
+            Behavior::Animal | Behavior::Swim
+            | Behavior::Villager => {
+                push!(PluginGoalKind::FleeHurt, 10);
+            }
+        }
+        if d.category == Category::Passive
+            || d.category == Category::WaterAmbient
+        {
+            push!(PluginGoalKind::FleeHurt, 5);
+        }
+        push!(PluginGoalKind::LookAtPlayer, 40);
+        let w = push!(PluginGoalKind::Wander, 50);
+        w.speed_mult = 0.7;
+        goals.sort_by_key(|g| g.priority);
+        // Dedupe flee_hurt when both arms added it.
+        goals.dedup_by(|a, b| a.kind == b.kind
+            && a.kind == PluginGoalKind::FleeHurt);
+        Some(PluginAiProfile {
+            name: format!("vanilla:{}", d.name),
+            goals,
+            // Donor speed relative to a typical host is applied
+            // per-mob at tick time via goal damage/range; the
+            // profile speed stays neutral so the host body keeps
+            // its own pace unless the plugin scales it.
+            speed_mult: 1.0,
+            damage_mult: 1.0,
+        })
+    }
+
+    /// Compose: donor/base goals, minus `remove` kinds, plus
+    /// `add` goals. This is the "zombie AI but it also guards
+    /// this point and never wanders" one-liner.
+    pub fn compose(mut self, add: &[serde_json::Value],
+                   remove: &[String]) -> Result<Self, String> {
+        if !remove.is_empty() {
+            let mut kinds = Vec::new();
+            for r in remove {
+                kinds.push(PluginGoalKind::parse(r).ok_or_else(||
+                    format!("unknown goal {:?} in remove", r))?);
+            }
+            self.goals.retain(|g| !kinds.contains(&g.kind));
+        }
+        for (i, gv) in add.iter().enumerate() {
+            self.goals.push(PluginGoal::from_json(
+                gv, 100 + (i as i32) * 10)?);
+        }
+        if self.goals.is_empty() || self.goals.len() > 32 {
+            return Err("ai profile needs 1..32 goals".into());
+        }
+        self.goals.sort_by_key(|g| g.priority);
+        Ok(self)
+    }
+}
+
+/// Per-mob plugin-AI runtime state (patrol cursor). Everything
+/// else reuses the mob's existing wander/cooldown fields.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PluginAiState {
+    pub patrol_index: usize,
+}
+
+fn plugin_nearest_player<'a>(e: &Mob, players: &'a [PlayerView],
+                             range: f64, hostile: bool)
+    -> Option<(&'a PlayerView, f64)>
+{
+    players.iter()
+        .filter(|p| p.spawned && !p.dead
+            && p.dimension == e.dimension
+            && (!hostile || matches!(p.gamemode, 0 | 2)))
+        .map(|p| (p, dist(e.position, p.position)))
+        .filter(|(_, d)| *d <= range)
+        .min_by(|a, b| a.1.partial_cmp(&b.1)
+            .unwrap_or(Ordering::Equal))
+}
+
+fn plugin_nearest_mob<'a>(e: &Mob, snapshots: &'a [MobSnapshot],
+                          range: f64, target: PluginTarget)
+    -> Option<(&'a MobSnapshot, f64)>
+{
+    snapshots.iter()
+        .filter(|s| s.runtime_id != e.runtime_id && !s.dead
+            && s.dimension == e.dimension
+            && match target {
+                PluginTarget::HostileMobs =>
+                    s.category == Some(Category::Hostile),
+                PluginTarget::PassiveMobs => matches!(
+                    s.category,
+                    Some(Category::Passive)
+                    | Some(Category::WaterAmbient)),
+                _ => true,
+            })
+        .map(|s| (s, dist(e.position, s.position)))
+        .filter(|(_, d)| *d <= range)
+        .min_by(|a, b| a.1.partial_cmp(&b.1)
+            .unwrap_or(Ordering::Equal))
+}
+
+/// Nearest valid target for a combat goal as
+/// `(position, distance, player_id_or_mob_id, is_player)`.
+fn plugin_target(e: &Mob, goal: &PluginGoal,
+                 players: &[PlayerView],
+                 snapshots: &[MobSnapshot])
+    -> Option<(DVec3, f64, i64, bool)>
+{
+    let player = match goal.target {
+        PluginTarget::Players | PluginTarget::All =>
+            plugin_nearest_player(e, players, goal.range, true)
+                .map(|(p, d)| (p.position, d, p.runtime_id, true)),
+        _ => None,
+    };
+    let mob = match goal.target {
+        PluginTarget::Players => None,
+        t => plugin_nearest_mob(e, snapshots, goal.range, t)
+            .map(|(s, d)| (s.position, d, s.runtime_id, false)),
+    };
+    match (player, mob) {
+        (Some(p), Some(m)) => Some(if p.1 <= m.1 { p } else { m }),
+        (Some(p), None) => Some(p),
+        (None, m) => m,
+    }
+}
+
+fn plugin_move_toward(e: &Mob, to: DVec3, speed: f64) -> Desired {
+    let dx = to[0] - e.position[0];
+    let dz = to[2] - e.position[2];
+    let len = (dx * dx + dz * dz).sqrt();
+    if len < 0.05 {
+        return Desired::stop();
+    }
+    Desired { dx: dx / len, dz: dz / len, speed, vy: None }
+}
+
+/// One tick of plugin-profile AI. First goal (priority order)
+/// that wants the body wins; `look_at_player` is concurrent.
+/// Movement is steering (the same `Desired` contract the
+/// vanilla brains return), so physics/collision/step-up/water
+/// handling is shared, not reimplemented.
+fn plugin_ai_tick(e: &mut Mob, players: &[PlayerView],
+                  snapshots: &[MobSnapshot], ctx: &TickContext,
+                  events: &mut Vec<EntityEvent>) -> Desired {
+    let Some(profile) = e.plugin_ai.clone() else {
+        return Desired::stop();
+    };
+    let base_speed = e.def().map(|d| d.speed).unwrap_or(2.0)
+        * profile.speed_mult;
+    let table_damage = e.def()
+        .map(|d| d.dmg[match ctx.difficulty {
+            1 => 0, 3 => 2, _ => 1,
+        }]).unwrap_or(0.0);
+    // Concurrent look goal.
+    for goal in &profile.goals {
+        if goal.kind == PluginGoalKind::LookAtPlayer {
+            if let Some((p, _)) = plugin_nearest_player(
+                e, players, goal.range, false)
+            {
+                e.look_target = Some(TargetRef::Player(p.runtime_id));
+            }
+        }
+    }
+    for goal in &profile.goals {
+        let speed = base_speed * goal.speed_mult;
+        match goal.kind {
+            PluginGoalKind::LookAtPlayer => continue,
+            PluginGoalKind::Idle => return Desired::stop(),
+            PluginGoalKind::FleeHurt => {
+                // Panic window: hurt within the last 2 s.
+                if ctx.tick.saturating_sub(e.last_damage_tick) <= 40
+                    && e.last_damage_tick > 0
+                {
+                    if let Some(src) = e.last_hurt_by {
+                        let from = match src {
+                            TargetRef::Player(id) => players.iter()
+                                .find(|p| p.runtime_id == id)
+                                .map(|p| p.position),
+                            TargetRef::Mob(id) => snapshots.iter()
+                                .find(|s| s.runtime_id == id)
+                                .map(|s| s.position),
+                        };
+                        if let Some(from) = from {
+                            let away = [
+                                e.position[0] * 2.0 - from[0],
+                                e.position[1],
+                                e.position[2] * 2.0 - from[2],
+                            ];
+                            return plugin_move_toward(e, away, speed);
+                        }
+                    }
+                }
+            }
+            PluginGoalKind::FleePlayer => {
+                if let Some((p, _)) = plugin_nearest_player(
+                    e, players, goal.range, false)
+                {
+                    let away = [
+                        e.position[0] * 2.0 - p.position[0],
+                        e.position[1],
+                        e.position[2] * 2.0 - p.position[2],
+                    ];
+                    return plugin_move_toward(e, away, speed);
+                }
+            }
+            PluginGoalKind::FollowPlayer => {
+                if let Some((p, d)) = plugin_nearest_player(
+                    e, players, goal.range, false)
+                {
+                    if d > goal.stop_distance {
+                        return plugin_move_toward(
+                            e, p.position, speed);
+                    }
+                    return Desired::stop();
+                }
+            }
+            PluginGoalKind::MeleeAttack
+            | PluginGoalKind::Guard => {
+                let leash = if goal.kind == PluginGoalKind::Guard {
+                    goal.radius
+                } else {
+                    f64::INFINITY
+                };
+                if let Some((pos, d, id, is_player)) =
+                    plugin_target(e, goal, players, snapshots)
+                {
+                    if dist(e.home, pos) <= leash + goal.range {
+                        e.target = Some(if is_player {
+                            TargetRef::Player(id)
+                        } else {
+                            TargetRef::Mob(id)
+                        });
+                        let reach = 1.6 + e.width() * 0.5;
+                        if d <= reach {
+                            if e.attack_cooldown <= 0
+                                && ctx.difficulty > 0
+                            {
+                                e.attack_cooldown =
+                                    goal.cooldown_ticks;
+                                let amount = (if goal.damage > 0.0 {
+                                    goal.damage
+                                } else {
+                                    table_damage
+                                }) * profile.damage_mult;
+                                if amount > 0.0 {
+                                    if is_player {
+                                        events.push(
+                                            EntityEvent::PlayerDamage {
+                                                player_id: id,
+                                                amount,
+                                                cause: "plugin_ai"
+                                                    .into(),
+                                                knockback_from:
+                                                    Some(e.position),
+                                                knockback_strength: 0.4,
+                                            });
+                                    } else {
+                                        events.push(
+                                            EntityEvent::MobDamage {
+                                                target_id: id,
+                                                amount,
+                                                source: Some(
+                                                    TargetRef::Mob(
+                                                        e.runtime_id)),
+                                                cause: "plugin_ai"
+                                                    .into(),
+                                                knockback: Some(
+                                                    (0.4, 0.4)),
+                                            });
+                                    }
+                                }
+                            }
+                            return Desired::stop();
+                        }
+                        return plugin_move_toward(e, pos, speed);
+                    }
+                }
+                if goal.kind == PluginGoalKind::Guard
+                    && dist(e.position, e.home) > 2.0
+                {
+                    return plugin_move_toward(e, e.home, speed);
+                }
+            }
+            PluginGoalKind::RangedAttack => {
+                if let Some((pos, d, id, is_player)) =
+                    plugin_target(e, goal, players, snapshots)
+                {
+                    e.target = Some(if is_player {
+                        TargetRef::Player(id)
+                    } else {
+                        TargetRef::Mob(id)
+                    });
+                    if e.shoot_cooldown <= 0 && ctx.difficulty > 0 {
+                        e.shoot_cooldown = goal.cooldown_ticks;
+                        let from = [
+                            e.position[0],
+                            e.position[1] + e.height() * 0.85,
+                            e.position[2],
+                        ];
+                        let aim = [
+                            pos[0] - from[0],
+                            pos[1] + 0.9 - from[1]
+                                + d * 0.06,
+                            pos[2] - from[2],
+                        ];
+                        let len = (aim[0] * aim[0]
+                            + aim[1] * aim[1]
+                            + aim[2] * aim[2]).sqrt().max(0.001);
+                        let v = 1.6;
+                        events.push(EntityEvent::SpawnProjectile {
+                            kind: format!(
+                                "minecraft:{}", goal.projectile),
+                            position: from,
+                            velocity: [
+                                aim[0] / len * v,
+                                aim[1] / len * v,
+                                aim[2] / len * v,
+                            ],
+                            damage: (if goal.damage > 0.0 {
+                                goal.damage
+                            } else if table_damage > 0.0 {
+                                table_damage
+                            } else {
+                                3.0
+                            }) * profile.damage_mult,
+                            thrower: Some(TargetRef::Mob(
+                                e.runtime_id)),
+                            dimension: e.dimension,
+                            effect: None,
+                        });
+                    }
+                    if d < goal.stop_distance {
+                        let away = [
+                            e.position[0] * 2.0 - pos[0],
+                            e.position[1],
+                            e.position[2] * 2.0 - pos[2],
+                        ];
+                        return plugin_move_toward(e, away, speed);
+                    }
+                    return Desired::stop();
+                }
+            }
+            PluginGoalKind::Patrol => {
+                if goal.points.is_empty() {
+                    continue;
+                }
+                let idx = e.plugin_ai_state.patrol_index
+                    % goal.points.len();
+                let point = goal.points[idx];
+                if dist(e.position, point) < 1.5 {
+                    e.plugin_ai_state.patrol_index =
+                        (idx + 1) % goal.points.len();
+                    continue;
+                }
+                return plugin_move_toward(e, point, speed);
+            }
+            PluginGoalKind::Wander => {
+                if ctx.tick < e.idle_until {
+                    return Desired::stop();
+                }
+                let need_new = match e.wander_target {
+                    None => true,
+                    Some(t) => dist(e.position, t) < 1.0,
+                };
+                if need_new {
+                    // Deterministic per-mob rng stream, same
+                    // source the vanilla stroll uses.
+                    let angle = e.rng.f64() * std::f64::consts::TAU;
+                    let r = goal.radius * (0.3 + 0.7 * e.rng.f64());
+                    e.wander_target = Some([
+                        e.home[0] + angle.cos() * r,
+                        e.position[1],
+                        e.home[2] + angle.sin() * r,
+                    ]);
+                    if e.rng.chance(0.3) {
+                        e.idle_until = ctx.tick
+                            + 20 + (e.rng.f64() * 60.0) as u64;
+                        return Desired::stop();
+                    }
+                }
+                if let Some(t) = e.wander_target {
+                    return plugin_move_toward(e, t, speed);
+                }
+            }
+        }
+    }
+    Desired::stop()
+}
+
 
 /// A mob / summoned entity (Python `SummonedEntity`). Types in
 /// [`MOB_DEFS`] get full AI; others get simple gravity (dragon circles).
@@ -2846,6 +3643,10 @@ pub struct Mob {
     /// (the local selector/look-target do not run under
     /// bedrock). Not persisted.
     pub bedrock_look: Option<DVec3>,
+    /// Plugin AI profile when `ai_owner == Plugin`
+    /// (shared `Arc`, registered once by a plugin).
+    pub plugin_ai: Option<Arc<PluginAiProfile>>,
+    pub plugin_ai_state: PluginAiState,
     pub rng: Rng,
     /// Transient A* budget token, assigned each tick before the
     /// parallel phase.
@@ -3072,6 +3873,8 @@ impl Mob {
             ai_owner: AiOwner::Java,
             bedrock_decision: None,
             bedrock_look: None,
+            plugin_ai: None,
+            plugin_ai_state: PluginAiState::default(),
             pushed_by: None,
             rng, path_token: false,
         }
@@ -3079,6 +3882,38 @@ impl Mob {
 
     pub fn def(&self) -> Option<&'static MobDef> {
         mob_def(&self.short)
+    }
+    /// Attach a plugin AI profile (or `None` profile with
+    /// `AiOwner::None` for no AI, `AiOwner::Java` to hand the
+    /// mob back to its own vanilla AI). Clears stale vanilla
+    /// navigation/target state so the new owner decides fresh.
+    pub fn set_plugin_ai(&mut self, owner: AiOwner,
+                         profile: Option<Arc<PluginAiProfile>>) {
+        self.ai_owner = owner;
+        self.plugin_ai = profile;
+        self.plugin_ai_state = PluginAiState::default();
+        self.target = None;
+        self.wander_target = None;
+        self.path = None;
+        self.path_goal = None;
+        self.bedrock_decision = None;
+        // Home is the guard/wander anchor: where the plugin
+        // placed the mob when it claimed it.
+        self.home = self.position;
+    }
+    /// `entity.get` AI description: mode + profile name/goals.
+    pub fn ai_json(&self) -> serde_json::Value {
+        match self.ai_owner {
+            AiOwner::Java => serde_json::json!({"mode": "own"}),
+            AiOwner::Bedrock =>
+                serde_json::json!({"mode": "own"}),
+            AiOwner::None => serde_json::json!({"mode": "none"}),
+            AiOwner::Plugin => serde_json::json!({
+                "mode": "plugin",
+                "profile": self.plugin_ai.as_ref()
+                    .map(|p| p.to_json()),
+            }),
+        }
     }
     pub fn is_mob(&self) -> bool {
         self.def().is_some()
@@ -5141,6 +5976,34 @@ fn sky_exposed(e: &Mob, world: &dyn BlockAccess) -> bool {
                                        e.position[2].floor() as i32,
                                        e.dimension);
     e.position[1] >= surface as f64 - 1.0
+}
+
+/// Player-built shade above the head. Chunk heights are
+/// generation-only (set_block does not maintain them), so
+/// `sky_exposed` alone thinks a zombie under a placed roof
+/// still sees sky. Kept out of `sky_exposed` itself: that
+/// runs per passive mob per tick (light input), while this
+/// column scan only runs for burning species in daylight.
+/// Glass/ice let sky light through (vanilla undead still
+/// burn under them); leaves and other solid blocks shade.
+fn daylight_shade_above(e: &Mob, world: &dyn BlockAccess) -> bool {
+    let (bx, bz) = (e.position[0].floor() as i32,
+                    e.position[2].floor() as i32);
+    let head = e.position[1].floor() as i32 + 2;
+    for y in head..=head + 48 {
+        let name = world.block_name(bx, y, bz, e.dimension);
+        if name.contains("glass") || name.ends_with(":ice")
+            || name.contains("packed_ice")
+            || name.contains("blue_ice")
+            || name.contains("frosted_ice")
+        {
+            continue;
+        }
+        if is_solid_block_name(&name) {
+            return true;
+        }
+    }
+    false
 }
 
 fn sound_event(e: &Mob, suffix: &str, volume: f64,
@@ -11939,15 +12802,9 @@ fn mob_ai_inner(e: &mut Mob, world: &dyn BlockAccess, players: &[PlayerView],
                 id: e.runtime_id });
         }
     }
-    // daylight burning (zombie/skeleton/stray/drowned); a worn
-    // helmet prevents it (vanilla, at helmet durability cost).
-    if d.burns && ctx.is_day() && sky_exposed(e, world)
-        && !in_water(e, world) && ctx.weather == Weather::Clear
-        && e.armor[0].is_none()
-        && e.rng.chance(0.5)
-    {
-        e.fire_ticks = e.fire_ticks.max(160);
-    }
+    // Daylight ignition lives in tick_one_mob (shared by both
+    // AI engines); it used to sit here, so bedrock-owned mobs
+    // (the default) never caught fire.
     // enderman wet / blaze water damage
     if (e.short == "enderman" || e.short == "blaze") && in_water(e, world) {
         if now % 10 == 0 {
@@ -15169,7 +16026,7 @@ fn mob_physics(e: &mut Mob, desired: Desired, world: &dyn BlockAccess,
     // Bedrock goals now and must not run in parallel; only
     // physics integration (gravity/drag/collision/step,
     // separation, fall) stays.
-    let local_ai = e.ai_owner != AiOwner::Bedrock;
+    let local_ai = e.ai_owner == AiOwner::Java;
     let flies = d.map(|d| d.flies).unwrap_or(false) || e.no_gravity;
     let swimmer = d.map(|d| d.behavior) == Some(Behavior::Swim);
     let mut want_vx = desired.dx * desired.speed / 20.0;
@@ -16706,7 +17563,7 @@ fn tick_one_mob(e: &mut Mob, world: &dyn BlockAccess,
     // run either: Bedrock decides and the generic apply +
     // physics path below flies it (no_gravity steering).
     if e.short == "ender_dragon"
-        && e.ai_owner != AiOwner::Bedrock
+        && e.ai_owner == AiOwner::Java
     {
         return tick_dragon_machine(e, players, snapshots, ctx);
     }
@@ -16716,8 +17573,13 @@ fn tick_one_mob(e: &mut Mob, world: &dyn BlockAccess,
         // generic gravity branch below would drop it, and
         // the local DragonBrain must not run).
         e.age += 1;
-        let desired = bedrock_apply(e, players, snapshots, ctx,
-                                  &mut events);
+        let desired = match e.ai_owner {
+            AiOwner::Plugin => plugin_ai_tick(
+                e, players, snapshots, ctx, &mut events),
+            AiOwner::None => Desired::stop(),
+            _ => bedrock_apply(e, players, snapshots, ctx,
+                               &mut events),
+        };
         if e.dead {
             return events;
         }
@@ -16837,7 +17699,9 @@ fn tick_one_mob(e: &mut Mob, world: &dyn BlockAccess,
     // despawn rules (natural mobs only; passive/villager persist;
     // name-tagged / tamed / leashed / saddled mobs never
     // despawn, vanilla)
-    if e.natural && !e.persistent && e.custom_name.is_none()
+    if e.natural && !e.persistent
+        && matches!(e.ai_owner, AiOwner::Java | AiOwner::Bedrock)
+        && e.custom_name.is_none()
         && e.owner.is_none() && e.leashed_by.is_none()
         && !e.saddled && !e.tags.contains("velors:leashed")
         && !e.tags.contains("velors:patrol")
@@ -16920,6 +17784,21 @@ fn tick_one_mob(e: &mut Mob, world: &dyn BlockAccess,
             return events;
         }
     }
+    // Daylight burning (zombie/skeleton/stray/drowned and
+    // kin): shared environmental rule, independent of which
+    // AI engine owns the mob. A worn helmet, shade, water or
+    // rain/thunder prevent ignition (vanilla).
+    if d.burns && ctx.is_day() && ctx.weather == Weather::Clear
+        && e.armor[0].is_none() && !in_water(e, world)
+        && sky_exposed(e, world)
+        && !daylight_shade_above(e, world)
+        && e.rng.chance(0.5)
+        && e.fire_ticks < 160
+    {
+        e.fire_ticks = 160;
+        events.push(EntityEvent::MobMetadataDirty {
+            id: e.runtime_id });
+    }
     // Fire / lava (vanilla table: env_damage_spec). In lava
     // the 4-per-0.5s lava tick supersedes the 1-per-second
     // on-fire tick — they used to stack, and the global
@@ -16982,11 +17861,17 @@ fn tick_one_mob(e: &mut Mob, world: &dyn BlockAccess,
     // Engine ownership: bedrock = Bedrock decided (apply
     // only, local goals/pathing/combat never run); java =
     // the Velors-copy mob_ai, untouched.
-    let desired = if e.ai_owner == AiOwner::Bedrock {
-        bedrock_apply(e, players, snapshots, ctx, &mut events)
-    } else {
-        mob_ai(e, world, players, snapshots, grid,
-               item_snaps, ctx, &mut events)
+    let desired = match e.ai_owner {
+        AiOwner::Bedrock =>
+            bedrock_apply(e, players, snapshots, ctx, &mut events),
+        // Plugin profile decides; vanilla goals never run in
+        // parallel. `None` = no decision at all, body physics
+        // below still applies gravity/knockback.
+        AiOwner::Plugin =>
+            plugin_ai_tick(e, players, snapshots, ctx, &mut events),
+        AiOwner::None => Desired::stop(),
+        AiOwner::Java => mob_ai(e, world, players, snapshots,
+                                grid, item_snaps, ctx, &mut events),
     };
     if e.dead {
         return events;
@@ -17355,7 +18240,7 @@ pub fn apply_cross_mob_events(entities: &mut [Mob],
                         && source.is_some()
                     {
                         for m in entities.iter_mut() {
-                            if m.ai_owner != AiOwner::Bedrock
+                            if m.ai_owner == AiOwner::Java
                                 && m.short == short && !m.dead
                                 && m.runtime_id != *target_id
                                 && m.dimension == vdim
@@ -17428,7 +18313,7 @@ pub fn apply_cross_mob_events(entities: &mut [Mob],
             }
             EntityEvent::PiglinAggro { position, dimension, source } => {
                 for m in entities.iter_mut() {
-                    if m.ai_owner != AiOwner::Bedrock
+                    if m.ai_owner == AiOwner::Java
                         && matches!(m.short.as_str(),
                                 "piglin" | "zombified_piglin")
                         && m.dimension == *dimension
@@ -17442,7 +18327,7 @@ pub fn apply_cross_mob_events(entities: &mut [Mob],
             EntityEvent::EndermanDodge { id } => {
                 if let Some(m) = entities.iter_mut()
                     .find(|m| m.runtime_id == *id
-                        && m.ai_owner != AiOwner::Bedrock)
+                        && m.ai_owner == AiOwner::Java)
                 {
                     enderman_teleport(m, world, ctx, &mut extra);
                 }
@@ -17510,7 +18395,7 @@ pub fn set_owner_target(entities: &mut [Mob], owner: i64,
     for m in entities.iter_mut() {
         // Bedrock-owned pets get their target from Bedrock
         // owner-hurt goals, not this local memory stamp.
-        if m.ai_owner != AiOwner::Bedrock
+        if m.ai_owner == AiOwner::Java
             && m.owner == Some(owner) && !m.dead && !m.sitting
             && matches!(m.short.as_str(), "wolf" | "cat")
             && target != TargetRef::Mob(m.runtime_id)
@@ -26787,6 +27672,60 @@ mod tests {
                 "bare zombie burns in daylight");
     }
 
+    #[test]
+    fn daylight_burning_reaches_bedrock_owned_mobs() {
+        // Regression: ignition used to live inside mob_ai,
+        // which bedrock-owned mobs (the default engine) never
+        // run, so zombie/skeleton stood in daylight unburnt.
+        let world = FlatWorld::new();
+        let day = TickContext { tick: 0, time_of_day: 1000,
+                                ..Default::default() };
+        for species in ["zombie", "skeleton", "stray", "drowned"] {
+            let mut mobs = vec![spawn_mob(10, species,
+                [0.5, 64.0, 0.5], 0, false, false, None, None)];
+            mobs[0].ai_owner = AiOwner::Bedrock;
+            mobs[0].armor = [None, None, None, None];
+            mobs[0].held_item = None;
+            for t in 0..60 {
+                let c = TickContext { tick: t, ..day.clone() };
+                tick_mobs(&mut mobs, &world, &[], &c, 0.05);
+            }
+            assert!(mobs[0].fire_ticks > 0
+                    || mobs[0].health < mobs[0].max_health,
+                    "bedrock-owned {species} burns in daylight");
+        }
+        // Husk never burns; night never ignites; a stone roof
+        // (player-built shade above generation height) shades.
+        let mut husk = vec![spawn_mob(11, "husk",
+            [0.5, 64.0, 0.5], 0, false, false, None, None)];
+        husk[0].ai_owner = AiOwner::Bedrock;
+        husk[0].armor = [None, None, None, None];
+        let mut night_zombie = vec![spawn_mob(12, "zombie",
+            [0.5, 64.0, 0.5], 0, false, false, None, None)];
+        night_zombie[0].ai_owner = AiOwner::Bedrock;
+        night_zombie[0].armor = [None, None, None, None];
+        let night = TickContext { tick: 0, time_of_day: 18000,
+                                  ..Default::default() };
+        let mut roofed_world = FlatWorld::new();
+        roofed_world.walls.insert((0, 67, 0));
+        let mut roofed = vec![spawn_mob(13, "zombie",
+            [0.5, 64.0, 0.5], 0, false, false, None, None)];
+        roofed[0].ai_owner = AiOwner::Bedrock;
+        roofed[0].armor = [None, None, None, None];
+        for t in 0..60 {
+            let c = TickContext { tick: t, ..day.clone() };
+            tick_mobs(&mut husk, &world, &[], &c, 0.05);
+            tick_mobs(&mut roofed, &roofed_world, &[], &c, 0.05);
+            let n = TickContext { tick: t, ..night.clone() };
+            tick_mobs(&mut night_zombie, &world, &[], &n, 0.05);
+        }
+        assert_eq!(husk[0].fire_ticks, 0, "husk does not burn");
+        assert_eq!(roofed[0].fire_ticks, 0,
+                   "roof shade prevents ignition");
+        assert_eq!(night_zombie[0].fire_ticks, 0,
+                   "no ignition at night");
+    }
+
     /// World with a lava strip east of spawn and water west.
     struct HazardWorld;
     impl BlockAccess for HazardWorld {
@@ -31487,6 +32426,137 @@ mod tests {
         assert!(blast_resistance("minecraft:bedrock")
             .is_infinite());
         assert_eq!(blast_resistance("minecraft:tnt"), 0.0);
+    }
+
+    #[test]
+    fn plugin_ai_donor_profile_chases_and_bites() {
+        // A pig wearing zombie AI: donor template, composed
+        // goals, real tick path (physics included).
+        let world = FlatWorld::new();
+        let mut pig = Mob::new(20, "minecraft:pig",
+                               [0.5, 64.0, 0.5], 0);
+        let profile = PluginAiProfile::donor("zombie").unwrap();
+        assert!(profile.goals.iter().any(|g|
+            g.kind == PluginGoalKind::MeleeAttack));
+        pig.set_plugin_ai(AiOwner::Plugin,
+                          Some(Arc::new(profile)));
+        let player = PlayerView::new(99, [6.5, 64.0, 0.5]);
+        let mut mobs = vec![pig];
+        let events = run_ticks(&mut mobs, &world, &[player],
+                               100, 200);
+        assert!(mobs[0].position[0] > 3.0,
+                "pig chased the player: {:?}", mobs[0].position);
+        assert!(events.iter().any(|e| matches!(e,
+            EntityEvent::PlayerDamage { player_id: 99, amount, .. }
+            if *amount > 0.0)),
+            "pig bit with donor damage");
+        assert_eq!(mobs[0].ai_json()["mode"], "plugin");
+    }
+
+    #[test]
+    fn plugin_ai_none_freezes_decisions_not_physics() {
+        let world = FlatWorld::new();
+        let mut zombie = Mob::new(21, "minecraft:zombie",
+                                  [0.5, 70.0, 0.5], 0);
+        zombie.set_plugin_ai(AiOwner::None, None);
+        let player = PlayerView::new(99, [2.5, 64.0, 0.5]);
+        let mut mobs = vec![zombie];
+        let events = run_ticks(&mut mobs, &world, &[player],
+                               100, 100);
+        assert!(mobs[0].position[1] < 65.0,
+                "gravity still applies: {:?}", mobs[0].position);
+        assert!((mobs[0].position[0] - 0.5).abs() < 0.5,
+                "no chase without AI: {:?}", mobs[0].position);
+        assert!(!events.iter().any(|e| matches!(e,
+            EntityEvent::PlayerDamage { .. })));
+    }
+
+    #[test]
+    fn plugin_ai_compose_and_validation() {
+        let base = PluginAiProfile::donor("zombie").unwrap();
+        let composed = base.compose(
+            &[serde_json::json!({"type": "guard",
+                                 "priority": 1, "radius": 8})],
+            &["wander".to_string()]).unwrap();
+        assert_eq!(composed.goals[0].kind,
+                   PluginGoalKind::Guard);
+        assert!(!composed.goals.iter().any(|g|
+            g.kind == PluginGoalKind::Wander));
+        assert!(PluginAiProfile::from_json("x",
+            &serde_json::json!(["fly_to_moon"])).is_err());
+        assert!(PluginAiProfile::from_json("x",
+            &serde_json::json!([])).is_err());
+        assert!(PluginAiProfile::donor("not_a_mob").is_none());
+        // Round-trip through JSON (queued action form).
+        let p = PluginAiProfile::from_json(
+            "guard", &composed.to_json()).unwrap();
+        assert_eq!(p.goals.len(), composed.goals.len());
+    }
+
+    #[test]
+    fn plugin_ai_follow_and_patrol_move() {
+        let world = FlatWorld::new();
+        let mut cow = Mob::new(22, "minecraft:cow",
+                               [0.5, 64.0, 0.5], 0);
+        let profile = PluginAiProfile::from_json("pet",
+            &serde_json::json!([
+                {"type": "follow_player", "range": 32,
+                 "stop_distance": 2.0},
+                "look_at_player"])).unwrap();
+        cow.set_plugin_ai(AiOwner::Plugin,
+                          Some(Arc::new(profile)));
+        let player = PlayerView::new(99, [10.5, 64.0, 0.5]);
+        let mut mobs = vec![cow];
+        run_ticks(&mut mobs, &world, &[player], 100, 200);
+        let d = dist(mobs[0].position, [10.5, 64.0, 0.5]);
+        assert!(d < 4.0, "cow followed to {d} blocks");
+    }
+
+    /// cargo test --release bench_plugin_ai -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn bench_plugin_ai() {
+        let world = FlatWorld::new();
+        let player = PlayerView::new(99, [8.5, 64.0, 0.5]);
+        let make = |plugin: bool| -> Vec<Mob> {
+            (0..100).map(|i| {
+                let mut m = Mob::new(
+                    1000 + i, "minecraft:pig",
+                    [(i % 10) as f64, 64.0, (i / 10) as f64], 0);
+                if plugin {
+                    m.set_plugin_ai(AiOwner::Plugin, Some(
+                        Arc::new(PluginAiProfile::donor(
+                            "zombie").unwrap())));
+                }
+                m
+            }).collect()
+        };
+        for (label, plugin) in [("vanilla pig", false),
+                                ("plugin-ai pig (zombie donor)",
+                                 true)] {
+            let mut mobs = make(plugin);
+            // Warm up, then time 200 ticks.
+            run_ticks(&mut mobs, &world, &[player.clone()],
+                      0, 20);
+            let t = std::time::Instant::now();
+            run_ticks(&mut mobs, &world, &[player.clone()],
+                      20, 200);
+            let ns = t.elapsed().as_nanos() as f64
+                / (200.0 * 100.0);
+            println!("BENCH {label}: {ns:.0} ns/mob/tick");
+        }
+        // No-AI mob cost.
+        let mut mobs: Vec<Mob> = (0..100).map(|i| {
+            let mut m = Mob::new(2000 + i, "minecraft:zombie",
+                                 [(i % 10) as f64, 64.0,
+                                  (i / 10) as f64], 0);
+            m.set_plugin_ai(AiOwner::None, None);
+            m
+        }).collect();
+        let t = std::time::Instant::now();
+        run_ticks(&mut mobs, &world, &[player], 0, 200);
+        println!("BENCH no-ai zombie: {:.0} ns/mob/tick",
+                 t.elapsed().as_nanos() as f64 / (200.0 * 100.0));
     }
 
     #[test]

@@ -104,6 +104,7 @@ strip = true
 # `test-support` feature for test builds; flate2 is used directly
 # by tests/join_integration.rs.
 [dev-dependencies]
+serde_json = "1"
 flate2 = "1"
 velors-core = { path = "crates/velors-core", features = ["test-support"] }
 velors-items = { path = "crates/velors-items", features = ["test-support"] }

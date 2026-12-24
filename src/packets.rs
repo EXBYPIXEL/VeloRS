@@ -7590,7 +7590,11 @@ pub struct BlockPickRequest {
 
 pub fn parse_block_pick_request(payload: &[u8]) -> ParseResult<BlockPickRequest> {
     let mut r = Reader::new(payload);
-    let block_pos = rd_block_pos(&mut r)?;
+    // Signed BlockPos (gophertunnel protocol.BlockPos): all
+    // three components zigzag. The unsigned-y form is
+    // BlockCoordinates/UBlockPos, used by the standalone
+    // PlayerAction / InventoryTransaction packets only.
+    let block_pos = rd_signed_block_pos(&mut r)?;
     let add_user_data = if r.remaining() > 0 { Some(rd_bool(&mut r)?) } else { None };
     let hotbar_slot = if r.remaining() > 0 { Some(rd_u8(&mut r)?) } else { None };
     rd_finish(&r, "BlockPickRequest")?;
@@ -7766,7 +7770,11 @@ fn read_inventory_actions(r: &mut Reader, style: TxStyle) -> ParseResult<Vec<Inv
     Ok(actions)
 }
 
-fn read_use_item_data(r: &mut Reader, style: TxStyle) -> ParseResult<UseItemData> {
+fn read_use_item_data(
+    r: &mut Reader,
+    style: TxStyle,
+    signed_pos: bool,
+) -> ParseResult<UseItemData> {
     let data = if style == TxStyle::Cereal {
         let action = rd_varint(r)?; // cereal-only: no 766 source, not narrowed
         let trigger = rd_u8(r)? as u64;
@@ -7786,7 +7794,18 @@ fn read_use_item_data(r: &mut Reader, style: TxStyle) -> ParseResult<UseItemData
     } else {
         let action = rd_varuint32_wide(r)? as i64;
         let trigger = rd_varuint32_wide(r)?;
-        let block_pos = rd_block_pos(r)?;
+        // Inside PlayerAuthInput the position is a signed
+        // BlockPos (gophertunnel PlayerInventoryAction);
+        // the standalone InventoryTransaction packet uses
+        // UBlockPos (unsigned y). Reading the auth form as
+        // unsigned doubled y (64 -> 128, 3 -> 6): mining
+        // and placing targeted air above the real block,
+        // so no break events, sounds or drops ever fired.
+        let block_pos = if signed_pos {
+            rd_signed_block_pos(r)?
+        } else {
+            rd_block_pos(r)?
+        };
         let face = rd_varint32_wide(r)?;
         let hotbar_slot = rd_varint32_wide(r)?;
         let held = if style == TxStyle::Legacy {
@@ -7962,7 +7981,8 @@ fn parse_inventory_transaction_style(
         return Err(format!("bad transaction type {}", transaction_type));
     }
     let data = match transaction_type {
-        2 => Some(TransactionData::UseItem(read_use_item_data(&mut r, style)?)),
+        2 => Some(TransactionData::UseItem(read_use_item_data(
+            &mut r, style, style == TxStyle::Cereal)?)),
         3 => Some(TransactionData::UseOnEntity(read_use_on_entity_data(&mut r, style)?)),
         4 => Some(TransactionData::Release(read_release_data(&mut r, style)?)),
         _ => None,
@@ -8475,7 +8495,7 @@ fn parse_auth_tail(
             Vec::new()
         };
         let actions = read_inventory_actions(&mut r, TxStyle::Auth)?;
-        let data = read_use_item_data(&mut r, style)?;
+        let data = read_use_item_data(&mut r, style, true)?;
         out.item_interaction = Some(ItemInteraction { request_id, changed_slots, actions, data });
     }
     if auth_flag(flags, FLAG_PERFORM_ITEM_STACK_REQUEST) {
@@ -8514,7 +8534,15 @@ fn parse_auth_tail(
             // garbage ("bad block action face 27/33/55" in
             // EXBY's phone log 2026-12-19), discarding the
             // whole tail including item interactions.
-            let block_pos = rd_block_pos(&mut r)?;
+            // BlockPos is signed on all three components
+            // (PocketMine CommonTypes::getBlockPosition
+            // reads three signed varints); the unsigned-y
+            // UBlockPos belongs to the standalone
+            // PlayerAction packet. Reading auth actions as
+            // unsigned doubled y, so attack_block always
+            // hit air: no crack/break LevelEvents, no
+            // digging sound, no drop.
+            let block_pos = rd_signed_block_pos(&mut r)?;
             let face = rd_varint32_wide(&mut r)?;
             if block_action_has_pos(action)
                 && !(0..=5).contains(&face)
@@ -9813,7 +9841,7 @@ mod tests {
         w.bytes(&sample_stack_request_bytes());
         w.varint(1); // block action count
         w.varint(ACTION_START_BREAK);
-        w.block_pos(8, 64, 9);
+        w.signed_block_pos(8, 64, 9);
         w.varint(1); // face
         for _ in 0..7 {
             w.lef32(0.0); // analog + camera + raw move (28 bytes)
@@ -9855,10 +9883,10 @@ mod tests {
         w.vec3(0.0, 0.0, 0.0);
         w.varint(2); // block action count
         w.varint(ACTION_START_BUILDING_BLOCK);
-        w.block_pos(-40, 69, -5);
+        w.signed_block_pos(-40, 69, -5);
         w.varint(1);
         w.varint(ACTION_START_BREAK);
-        w.block_pos(-41, 68, -5);
+        w.signed_block_pos(-41, 68, -5);
         w.varint(4);
         for _ in 0..7 { w.lef32(0.0); }
         let inp = parse_player_auth_input(&w.finish()).unwrap();
@@ -9868,6 +9896,58 @@ mod tests {
         assert_eq!(inp.block_actions[0].block_pos, (-40, 69, -5));
         assert_eq!(inp.block_actions[1].action, ACTION_START_BREAK);
         assert_eq!(inp.block_actions[1].face, 4);
+    }
+
+    #[test]
+    fn auth_block_pos_is_signed_standalone_is_unsigned() {
+        // Regression (no digging sound / no drop): a real
+        // 766 client sends PlayerBlockAction and the
+        // auth-embedded item interaction with a signed
+        // BlockPos (y=64 on the wire as zigzag 128, y=-64
+        // as 127). Reading y unsigned targeted y=128 (air),
+        // so mining never started server-side. The
+        // standalone PlayerAction / InventoryTransaction
+        // packets keep UBlockPos (unsigned y).
+        let flags = 1u64 << FLAG_PERFORM_BLOCK_ACTIONS;
+        let mut w = Writer::new();
+        w.lef32(0.0); w.lef32(0.0);
+        w.vec3(8.5, 65.62, 8.5);
+        w.lef32(0.0); w.lef32(0.0);
+        w.lef32(0.0);
+        w.varuint(flags);
+        w.varuint(1); w.varuint(0); w.varuint(0);
+        w.lef32(0.0); w.lef32(0.0);
+        w.varuint(7);
+        w.vec3(0.0, 0.0, 0.0);
+        w.varint(2);
+        w.varint(ACTION_START_BREAK);
+        w.signed_block_pos(8, 64, 9);
+        w.varint(1);
+        w.varint(ACTION_CRACK_BLOCK);
+        w.signed_block_pos(8, -64, 9);
+        w.varint(1);
+        for _ in 0..7 { w.lef32(0.0); }
+        let inp = parse_player_auth_input(&w.finish()).unwrap();
+        assert!(inp.tail_error.is_none(), "{:?}", inp.tail_error);
+        assert_eq!(inp.block_actions[0].block_pos, (8, 64, 9));
+        assert_eq!(inp.block_actions[1].block_pos, (8, -64, 9));
+
+        // Standalone PlayerAction: unsigned y stays.
+        let mut w = Writer::new();
+        w.varuint(42);
+        w.varint(ACTION_START_BREAK);
+        w.block_pos(8, 64, 9);
+        w.block_pos(8, 64, 9);
+        w.varint(1);
+        let action = parse_player_action(&w.finish()).unwrap();
+        assert_eq!(action.block_pos, (8, 64, 9));
+
+        // BlockPickRequest: signed.
+        let mut w = Writer::new();
+        w.signed_block_pos(5, -60, 6);
+        w.bool(true);
+        let pick = parse_block_pick_request(&w.finish()).unwrap();
+        assert_eq!(pick.block_pos, (5, -60, 6));
     }
 
     #[test]
@@ -10421,7 +10501,7 @@ mod tests {
         assert_eq!(ability.ability_id, 9);
         assert!(ability.bool_value);
         let mut w = Writer::new();
-        w.block_pos(5, 70, 6);
+        w.signed_block_pos(5, 70, 6);
         w.bool(true);
         let pick = parse_block_pick_request(&w.finish()).unwrap();
         assert_eq!(pick.block_pos, (5, 70, 6));
@@ -11152,7 +11232,7 @@ mod tests {
         w.varint(ACTION_START_ITEM_USE_ON);
         w.varint(ACTION_STOP_ITEM_USE_ON);
         w.varint(ACTION_START_BREAK);
-        w.block_pos(1, 64, 2);
+        w.signed_block_pos(1, 64, 2);
         w.varint(1);
         for _ in 0..7 { w.lef32(0.0); }
         let inp = parse_player_auth_input(&w.finish()).unwrap();
@@ -13687,7 +13767,7 @@ mod tests {
                         use_item(0, 3, 0), use_item(0, 0, 2)] {
             let mut r = Reader::new(&payload);
             assert!(read_use_item_data(
-                        &mut r, TxStyle::V766).is_err(),
+                        &mut r, TxStyle::V766, false).is_err(),
                     "payload {payload:?}");
         }
         // UseOnEntity data: varuint64 runtime 42,
