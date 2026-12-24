@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.8.3 (2026-12-24)
+
+- Mob/dimension fixes: wider mob block grid, dimension-filtered
+  sidecar views, dragon home/crystal-count/freeze fixes, end
+  crystal dedup (probe: ring zombies 33/36 reached, dragon path
+  253 blocks/40s, crystals 20 -> 11).
+- Gameplay: creative count=1 + substitute pick with real names,
+  destroy-block level event (2001) reaches the breaker,
+  kill/respawn/movement fixes.
+- Secure defaults: op-all-players=false, allow-cheats=false,
+  packet-log=false; ops only from ops.txt.
+- Multi-version gameplay translation for all 23 protocols
+  (join/chunks/movement/inventory/creative, substitute identity
+  with real names); synthetic-client test 23/23, real-client
+  per-version tests still owed (MULTIVERSION_MATRIX.md).
+- Performance: single-flight encode/generation, no redundant
+  re-encode, autosave, warmup sweep (10.8x hot-path bench).
+- Version 0.8.3 (Android versionCode 32); three-platform builds.
+
 ## 0.8.2 — lag-fix release (2026-12-24)
 
 - Outbound-queue lag fix: per-tick coalesced block updates for

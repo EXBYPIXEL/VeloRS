@@ -355,8 +355,10 @@ On first startup velors creates its data-directory layout (current directory on 
 ```
 plugins/  datapacks/  resource_packs/  behavior_packs/
 worlds/   config/     logs/            players/     crash-reports/
-server.properties   whitelist.txt   ops.txt   banned-players.txt
+server.properties   whitelist.txt   ops.txt   banned-players.txt   banned-ips.txt
 ```
+
+**Access is secure by default:** joining players are plain members — no creative, no operator commands. Only players listed in `ops.txt` are operators; grant the first one from the server console with `op <player>` (or edit `ops.txt` and run `reload`). The console also manages `deop`, `whitelist on|off|add|remove|list`, `ban`/`pardon` and `ban-ip`/`pardon-ip`, and every change is persisted to those files immediately. `op-all-players=true` exists as an explicit opt-in for a private server only. Note logins are offline (no Xbox Live authentication yet), so on a public server also consider `white-list=true` — anyone can join under any name.
 
 `server.properties` is generated with **95 commented properties**: identity/access, world (seed, level-type vanilla/flat/void, view/simulation distance, tick rate), modular toggles (generation, structures, caves, ores, trees, decoration, mob AI, spawning, lighting, weather, autosave, entities, nether/end, pack scanning), gameplay (gamemode, difficulty, PvP, hunger, fall/fire/drowning/freeze damage, gamerule-backed switches, spawn categories), network (port, bind IP, MTU, compression, session timeout, chunk budgets), per-subsystem threads (worker/network/chunk-generation/entity) and storage/logging. The toggles are wired into the real systems — e.g. `generation-enabled=false` gives a flat world, `mob-ai-enabled=false` freezes mobs, `weather-enabled=false` locks clear weather. Edit the file and run `/reload` in game or `reload` in the console to apply changes live; properties that need a restart are reported by name.
 

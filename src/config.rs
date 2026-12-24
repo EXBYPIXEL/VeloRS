@@ -112,7 +112,7 @@
 //! runtime-id encoder behind
 //! block-network-ids-are-hashes=false.
 //!
-//! Full-key census (149 PROPERTIES, re-grepped this lane
+//! Full-key census (150 PROPERTIES, re-grepped this lane
 //! src/ outside this file, field + typed-getter uses):
 //! every key reaches a consumer except the five above.
 //! `flat-biome` / `checkerboard-biomes` are routed by
@@ -992,7 +992,7 @@ pub const ALL_PARSE_ONLY_KEYS: [&str; 27] = [
 /// sums to its whole (25 BDS = 14 parse-only + 5
 /// unconsumed + 6 wired/excluded; 35 gamerules = 6
 /// parse-only + 29 live, 7 veto disjoint from the
-/// census; 148 = 27 census + 122 excluded; 22
+/// census; 150 = 27 census + 123 excluded; 22
 /// restart = 1 BDS + 21 non-BDS, disjoint from the
 /// census), and every deliberately excluded key
 /// (wired BDS six, reverse-class five, difficulty,
@@ -1126,7 +1126,7 @@ const _: () = {
         true
     }
     // Literal counts named in the module census prose.
-    assert!(PROPERTIES.len() == 149);
+    assert!(PROPERTIES.len() == 150);
     assert!(BDS_KEYS.len() == 25);
     assert!(BDS_RESTART_KEYS.len() == 1);
     assert!(BDS_KEYS.len() - BDS_RESTART_KEYS.len() == 24);
@@ -1255,7 +1255,7 @@ const _: () = {
             - CONFIG_VETO_GAMERULE_KEYS.len()
             == 28
     );
-    assert!(PROPERTIES.len() - ALL_PARSE_ONLY_KEYS.len() == 122);
+    assert!(PROPERTIES.len() - ALL_PARSE_ONLY_KEYS.len() == 123);
     assert!(RESTART_PROPERTIES.len() == 23);
     assert!(
         intersection_count(RESTART_PROPERTIES, &BDS_KEYS) == 1
@@ -1433,7 +1433,7 @@ const _: () = {
         );
         i += 1;
     }
-    // 149 PROPERTIES = 27 census + 122 excluded,
+    // 150 PROPERTIES = 27 census + 123 excluded,
     // counted elementwise over PROPERTIES itself, so
     // the census cannot trade a member for a
     // non-property or a duplicate and keep the sum.
@@ -1446,7 +1446,7 @@ const _: () = {
         i += 1;
     }
     assert!(in_census == 27);
-    assert!(PROPERTIES.len() - in_census == 122);
+    assert!(PROPERTIES.len() - in_census == 123);
     // The one BDS restart key is server-portv6 by
     // name (already pinned wired + restart above),
     // not merely some single BDS key.
@@ -2060,6 +2060,11 @@ pub struct Config {
     pub log_threads: bool,
     pub log_thread_ids: bool,
     pub log_target: bool,
+    /// Opt-in inbound game-packet log (id + length only,
+    /// never payload). Default false: a public server must
+    /// not spam packet lines (or leak traffic shape) unless
+    /// the operator explicitly turns it on for debugging.
+    pub packet_log: bool,
     pub console_tty: bool,
     pub console_enabled: bool,
     // -- Network
@@ -2160,16 +2165,20 @@ impl Default for Config {
             server_name: "velors".into(),
             motd: "velors Server".into(),
             max_players: 10, // BDS vanilla (Java's 20 was wrong here)
-            // Intentional deviations from BDS defaults
-            // (online-mode=true, permission=member,
-            // allow-cheats=false, view-distance=32):
-            // offline-only logins, private phone server
-            // where the owner needs op/cheats, phone chunk
-            // budget. Do not "fix" these to vanilla.
+            // Secure public defaults (EXBY 2026-12-24:
+            // the project is public, only real ops in
+            // ops.txt get operator access): permission=
+            // member and allow-cheats=false, matching BDS.
+            // op-all-players=true stays available as an
+            // explicit opt-in for a private phone server,
+            // never the default. Remaining intentional
+            // deviation: offline-only logins (online-mode
+            // auth is not implemented; true is rejected
+            // fail-closed) and the phone chunk budget.
             online_mode: false,
             white_list: false,
-            op_all_players: true,
-            allow_cheats: true,
+            op_all_players: false,
+            allow_cheats: false,
             level_name: "world".into(),
             world_seed: WORLD_SEED,
             seed_specified: false,
@@ -2264,6 +2273,7 @@ impl Default for Config {
             log_threads: false,
             log_thread_ids: false,
             log_target: false,
+            packet_log: false,
             console_tty: true,
             console_enabled: true,
             max_packet_size: 1048576,
@@ -2329,7 +2339,7 @@ pub const PROPERTIES: &[(&str, &str, &str)] = &[
     ("Server identity & access", "max-players", "Maximum simultaneous players; extra logins are refused (clamped 1-1000; BDS vanilla default 10)."),
     ("Server identity & access", "online-mode", "Xbox Live authentication is NOT implemented/unverified: online-mode=true is rejected fail-closed with a named config error, because logins would stay offline and identity would not be verified. false (the default) is explicit offline mode and must not be described as secure/authenticated."),
     ("Server identity & access", "white-list", "Only players in whitelist.txt (or ops) may join. BDS name allow-list is accepted as an alias."),
-    ("Server identity & access", "op-all-players", "Give every joining player operator permission (handy for a private phone server; BDS default-player-permission-level=operator|member|visitor is accepted and maps onto this)."),
+    ("Server identity & access", "op-all-players", "Give every joining player operator permission. Default false: only players listed in ops.txt (or opped by an operator/console) are operators. true is an explicit opt-in for a private server only -- on a public server it hands creative and every operator command to anyone who joins. BDS default-player-permission-level=operator|member|visitor is accepted and maps onto this."),
     ("Server identity & access", "allow-cheats", "In-game commands for non-operators (false = non-ops are refused built-in in-game commands; operators are NOT affected and can still run in-game commands, and /plugins + plugin commands are handled before this gate). Per-command permission still applies when true: this key alone does not grant operator commands."),
     ("World", "level-name", "World folder name under worlds/ (autosave snapshot lives there)."),
     ("World", "level-seed", "World generation seed. Empty = random i64 seed for a new world, persisted in worlds/<level-name>/seed.txt and reused on later starts (delete seed.txt + keep empty for a fresh random world). A value (number, or text hashed like vanilla) pins that exact world. Changing it needs a restart + fresh chunks."),
@@ -2423,6 +2433,7 @@ pub const PROPERTIES: &[(&str, &str, &str)] = &[
     ("Storage & logging", "log-threads", "Show the calling thread name in log lines (Pumpkin default: off)."),
     ("Storage & logging", "log-thread-ids", "Show ThreadId(nn) in log lines (Pumpkin default: off)."),
     ("Storage & logging", "log-target", "Show the module/target in log lines, dim (Pumpkin default: off)."),
+    ("Storage & logging", "packet-log", "Log every inbound game packet (address, packet id and length only, never payload) for debugging. Default false; leave off on a public server."),
     ("Storage & logging", "console-tty", "Interactive rustyline console ($ prompt, tab completion) when stdin is a TTY; false = plain stdin lines (panels). Built once at startup; changing it needs a restart."),
     ("Storage & logging", "console-enabled", "Accept console commands at all (false disables console input). Read once at startup; changing it needs a restart."),
     ("Storage & logging", "autosave-interval-seconds", "Seconds between autosave snapshots (when autosave-enabled; 0 = no periodic autosave; capped at 86400)."),
@@ -3287,6 +3298,7 @@ impl Config {
             "log-threads" => effective.log_threads.to_string(),
             "log-thread-ids" => effective.log_thread_ids.to_string(),
             "log-target" => effective.log_target.to_string(),
+            "packet-log" => effective.packet_log.to_string(),
             "console-tty" => effective.console_tty.to_string(),
             "console-enabled" => effective.console_enabled.to_string(),
             "max-packet-size" => effective.max_packet_size.to_string(),
@@ -3540,6 +3552,7 @@ impl Config {
             "log-threads" => { self.log_threads = parse_bool(v).ok_or_else(|| bad(key, v, "true|false"))?; }
             "log-thread-ids" => { self.log_thread_ids = parse_bool(v).ok_or_else(|| bad(key, v, "true|false"))?; }
             "log-target" => { self.log_target = parse_bool(v).ok_or_else(|| bad(key, v, "true|false"))?; }
+            "packet-log" => { self.packet_log = parse_bool(v).ok_or_else(|| bad(key, v, "true|false"))?; }
             "console-tty" => { self.console_tty = parse_bool(v).ok_or_else(|| bad(key, v, "true|false"))?; }
             "console-enabled" => { self.console_enabled = parse_bool(v).ok_or_else(|| bad(key, v, "true|false"))?; }
             "max-packet-size" => { self.max_packet_size = v.parse().map_err(|_| bad(key, v, "usize"))?; }
@@ -4117,7 +4130,7 @@ impl Config {
         out.push_str("# non-default value below is named on load/reload, not dropped.\n");
         // One clamped snapshot for the whole file:
         // value_of(key) here re-cloned and re-clamped
-        // the entire Config for each of the 149 keys.
+        // the entire Config for each of the 150 keys.
         let (effective, bds) = self.effective_snapshot();
         let mut section = "";
         for (sec, key, comment) in PROPERTIES {
@@ -4770,6 +4783,9 @@ pub const LAYOUT_FILES: &[(&str, &str)] = &[
     ("banned-players.txt",
      "# banned-players.txt -- one player name per line.\n\
       # Listed players are refused at join.\n"),
+    ("banned-ips.txt",
+     "# banned-ips.txt -- one IP address per line.\n\
+      # Listed addresses are refused at join.\n"),
 ];
 
 #[derive(Clone, Debug, Default)]
@@ -4984,6 +5000,89 @@ pub fn read_name_list_checked(
         }
     }
     Ok(out)
+}
+
+/// Set one `key=value` line in a properties file in
+/// place, preserving every other line/comment; appends
+/// the key when absent. Used by /whitelist on|off (and
+/// the console equivalent) so the toggle survives
+/// /reload and restart instead of reverting to the file.
+pub fn set_property_in_file(
+    path: &Path,
+    key: &str,
+    value: &str,
+) -> std::io::Result<()> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound =>
+            String::new(),
+        Err(e) => return Err(e),
+    };
+    let mut out: Vec<String> = Vec::new();
+    let mut done = false;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        let is_key = !trimmed.starts_with('#')
+            && trimmed.split_once('=')
+                .map(|(k, _)| k.trim().eq_ignore_ascii_case(key))
+                .unwrap_or(false);
+        if is_key && !done {
+            out.push(format!("{key}={value}"));
+            done = true;
+        } else if is_key {
+            // Drop duplicate lines for the same key: the
+            // parser is last-wins, a stale duplicate below
+            // would silently undo this write.
+            continue;
+        } else {
+            out.push(line.to_string());
+        }
+    }
+    if !done {
+        out.push(format!("{key}={value}"));
+    }
+    let mut text = out.join("\n");
+    text.push('\n');
+    persistence::atomic_write_str(
+        path,
+        &text,
+        persistence::AtomicOptions::default(),
+    )
+}
+
+/// Persist a one-entry-per-line list file (ops.txt /
+/// whitelist.txt / banned-players.txt / banned-ips.txt)
+/// atomically, sorted and de-duplicated, with the format
+/// header. Command/console mutations (/op, /ban,
+/// /whitelist add, ...) write through this so access
+/// changes survive a restart instead of living only in
+/// memory until the next boot silently un-bans/un-ops.
+pub fn write_name_list(
+    path: &Path,
+    header: &str,
+    entries: impl IntoIterator<Item = String>,
+) -> std::io::Result<()> {
+    let mut names: Vec<String> = entries
+        .into_iter()
+        .map(|n| n.trim().to_lowercase())
+        .filter(|n| !n.is_empty())
+        .collect();
+    names.sort();
+    names.dedup();
+    let mut text = String::new();
+    text.push_str(header);
+    if !header.ends_with('\n') {
+        text.push('\n');
+    }
+    for name in &names {
+        text.push_str(name);
+        text.push('\n');
+    }
+    persistence::atomic_write_str(
+        path,
+        &text,
+        persistence::AtomicOptions::default(),
+    )
 }
 
 /// Back-compat wrapper: empty list on any error. Prefer
@@ -6690,7 +6789,44 @@ mod tests {
                    vec!["zuri".to_string(), "exby".to_string()]);
         std::fs::write(dir.join("bad.txt"), [0xff, 0xfe]).unwrap();
         assert!(read_name_list_checked(&dir.join("bad.txt")).is_err());
+        // write_name_list round-trips sorted/lowercased and
+        // is what /op, /ban, /whitelist persist through.
+        write_name_list(&dir.join("ops.txt"), "# ops.txt\n",
+            ["Zuri".to_string(), "exby".to_string(),
+             "zuri".to_string()]).unwrap();
+        assert_eq!(read_name_list_checked(&dir.join("ops.txt")).unwrap(),
+                   vec!["exby".to_string(), "zuri".to_string()]);
+        // set_property_in_file: in-place, comments kept,
+        // duplicate stale lines dropped (last-wins parser).
+        let props = dir.join("server.properties");
+        std::fs::write(&props,
+            "# mine\nwhite-list=false\nmotd=hi\nwhite-list=false\n")
+            .unwrap();
+        set_property_in_file(&props, "white-list", "true").unwrap();
+        let text = std::fs::read_to_string(&props).unwrap();
+        assert!(text.contains("# mine"), "{text}");
+        assert!(text.contains("motd=hi"), "{text}");
+        assert_eq!(text.matches("white-list=").count(), 1, "{text}");
+        assert!(text.contains("white-list=true"), "{text}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn secure_public_defaults_and_packet_log_off() {
+        // Public-server defaults: member, no cheats for
+        // non-ops, packet log off. Explicit opt-in parses.
+        let c = Config::default();
+        assert!(!c.op_all_players);
+        assert!(!c.allow_cheats);
+        assert!(!c.packet_log);
+        let rendered = c.render_properties();
+        assert!(rendered.contains("op-all-players=false"), "{rendered}");
+        assert!(rendered.contains("allow-cheats=false"), "{rendered}");
+        assert!(rendered.contains("packet-log=false"), "{rendered}");
+        let mut c = Config::default();
+        c.apply("packet-log", "true").unwrap();
+        assert!(c.packet_log);
+        assert_eq!(c.value_of("packet-log").as_deref(), Some("true"));
     }
 
     #[test]
@@ -9669,7 +9805,7 @@ mod tests {
         }
         // Overlap with the parse-only census is
         // exactly the six forwarded-but-unenforced
-        // gamerules; census stays 27/149. Order here
+        // gamerules; census stays 27/150. Order here
         // is GAMERULE_PROPERTY_KEYS/PROPERTIES order
         // (function-command-limit precedes
         // spawn-radius there), not census order.
@@ -9857,7 +9993,7 @@ mod tests {
         // must still render as the effective canonical
         // value for every key, not just BDS/persistence:
         // the rendered file re-parses with no errors and
-        // to exactly the same value_of for all 149 keys.
+        // to exactly the same value_of for all 150 keys.
         let mut c = Config::default();
         c.server_ip = "localhost".into();
         c.log_level = "banana".into();
@@ -11303,7 +11439,10 @@ worldgenerator=java\n"));
         // fallback behind an empty primary, and the
         // canonical spelling wins when both are set.
         let mut c = Config::default();
-        assert!(c.op_all_players);
+        // Secure public default: member, not operator.
+        assert!(!c.op_all_players);
+        assert!(!c.allow_cheats);
+        assert!(!c.packet_log);
         let errors = c.apply_env_from(|name| {
             (name == "VELORS_DEFAULT_PLAYER_PERMISSION_LEVEL")
                 .then(|| "member".to_string())

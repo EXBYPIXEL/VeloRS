@@ -371,7 +371,7 @@ if z is not None:
             # plus sha256sum lines covering every other payload file.
             # Verify the APK bytes are exactly what was staged/pinned.
             text = z.read(manifest).decode("utf-8", "replace")
-            commit = re.search(r"^bedrock_commit=([0-9a-f]{40})$",
+            commit = re.search(r"^(?:bedrock_commit|engine_commit)=([0-9a-f]{40})$",
                                text, re.M)
             if not commit:
                 bad(f"bedrock: {manifest} has no bedrock_commit=<40-hex> "

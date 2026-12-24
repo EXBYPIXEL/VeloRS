@@ -1042,7 +1042,9 @@ impl EntityRef {
             pitch: 0.0,
             dimension: 0,
             gamemode: 0,
-            op: true,
+            // Member by default: an unknown/fallback sender
+            // must never inherit operator permission.
+            op: false,
             health: 20.0,
             hunger: 20.0,
             xp_total: 0,
@@ -13817,6 +13819,7 @@ mod tests {
         fn new() -> Self {
             let mut snap = ContextSnapshot::default();
             let mut alice = EntityRef::new_player(1, "Alice", (0.5, 64.0, 0.5));
+            alice.op = true; // Alice is the operator fixture
             alice.inventory[0] = Some(ItemStack::new("minecraft:stone", 10, 0));
             let mut bob = EntityRef::new_player(2, "Bob", (10.5, 64.0, 0.5));
             bob.op = false;
@@ -14379,12 +14382,31 @@ mod tests {
         }
         let r = mock.run("/datapack list");
         assert!(r.success);
-        // permission: Bob is not op
+        // permission: Bob is not op. Every sensitive
+        // (permission-1) command must refuse him: creative,
+        // give, op-granting, ban, whitelist, summon, time.
         mock.snap.sender_id = 2;
-        let r = mock.run("/give Alice diamond");
-        assert!(!r.success);
+        for cmd in [
+            "/give Alice diamond",
+            "/gamemode creative",
+            "/gamemode creative Bob",
+            "/op Bob",
+            "/ban Alice",
+            "/whitelist add Bob",
+            "/summon pig",
+            "/time set day",
+            "/tp Bob Alice",
+            "/kill Alice",
+        ] {
+            let r = mock.run(cmd);
+            assert!(!r.success,
+                "non-op must be refused {cmd}: {:?}", r.messages);
+        }
+        // Permission-0 commands still work for members.
         let r = mock.run("/me waves");
         assert!(r.success);
+        let r = mock.run("/list");
+        assert!(r.success, "{:?}", r.messages);
         let r = mock.run("/nosuchcommand");
         assert!(!r.success);
     }

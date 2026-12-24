@@ -482,6 +482,20 @@ fn execute(line: &str, handle: &ServerHandle, config: &Config) -> bool {
             console::reply(velors_core::no_ai::command(&config.data_dir, args));
             true
         }
+        // Trusted-console access commands: how the owner
+        // grants the first operator (nobody is op by
+        // default) and manages whitelist/bans. In-game
+        // equivalents stay operator-only.
+        "op" | "deop" | "whitelist" | "allowlist" | "ban"
+        | "pardon" | "ban-ip" | "pardon-ip" => {
+            let line = if args.is_empty() {
+                cmd.clone()
+            } else {
+                format!("{} {}", cmd, args)
+            };
+            console::reply(handle.access_command(&line));
+            true
+        }
         "plugins" | "pl" => {
             let argv: Vec<String> = args.split_whitespace().map(str::to_string).collect();
             console::reply(handle.plugins_command(argv));

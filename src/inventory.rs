@@ -4025,7 +4025,13 @@ impl Inventory {
         if block_name == "minecraft:air" {
             return false;
         }
-        let item_name = if registry().item_by_name.contains_key(block_name) {
+        // Newer-than-native original block: pick gives the
+        // real-named marked substitute stack.
+        let original_pick =
+            crate::multiprotocol::is_original(block_name);
+        let item_name = if original_pick {
+            crate::multiprotocol::substitute_for(block_name)
+        } else if registry().item_by_name.contains_key(block_name) {
             Some(block_name.to_string())
         } else {
             // reverse _ITEM_TO_BLOCK lookup
@@ -4045,7 +4051,18 @@ impl Inventory {
         let existing = (0..self.inventory.len().min(36)).find(|&i| {
             self.inventory[i]
                 .as_ref()
-                .map(|s| s.name == item_name && s.count > 0)
+                .map(|s| {
+                    s.count > 0
+                        && if original_pick {
+                            crate::multiprotocol::stack_original(s)
+                                .as_deref()
+                                == Some(block_name)
+                        } else {
+                            s.name == item_name
+                                && crate::multiprotocol::stack_original(s)
+                                    .is_none()
+                        }
+                })
                 .unwrap_or(false)
         });
         let selected = self.selected_slot % 9;
@@ -4081,10 +4098,20 @@ impl Inventory {
                 // BH-lane16: exact catalog form (meta/NBT/block pose),
                 // placed via Velors's suitable_hotbar; a displaced
                 // stack moves to a free slot instead of vanishing.
-                let mut stack = creative_catalog_index(&item_name)
-                    .map(|i| creative_catalog()[i].stack())
-                    .unwrap_or_else(|| ItemStack::new(
-                        &item_name, max_stack_size(&item_name), 0));
+                let mut stack = if original_pick {
+                    let mut marked =
+                        crate::multiprotocol::drop_stack(
+                            block_name, 64, 0);
+                    marked.count =
+                        max_stack_size(&item_name).min(64);
+                    marked
+                } else {
+                    creative_catalog_index(&item_name)
+                        .map(|i| creative_catalog()[i].stack())
+                        .unwrap_or_else(|| ItemStack::new(
+                            &item_name,
+                            max_stack_size(&item_name), 0))
+                };
                 stack.stack_id = new_stack_id();
                 let target = self.suitable_hotbar_slot();
                 if target >= self.inventory.len() {
@@ -5907,15 +5934,51 @@ impl Inventory {
                     // `entry_id - 1` to usize, so on 32-bit
                     // targets a huge wire id wrapped onto a
                     // real entry and staged the wrong item.
-                    match creative_catalog_entry(entry_id) {
-                        Some(entry) => {
-                            let template = entry.stack();
+                    // Substitute entries past the catalog
+                    // (real-named originals) stage from the
+                    // creative template list, marker intact.
+                    let substitute_template =
+                        if creative_catalog_entry(entry_id).is_none()
+                        {
+                            crate::packets::creative_item(entry_id)
+                                .cloned()
+                        } else {
+                            None
+                        };
+                    // Resolve against the list actually sent in
+                    // CreativeContent: catalog entries first,
+                    // then the appended substitute entries
+                    // (entry ids past the catalog), which used
+                    // to render in the menu but fail every pick
+                    // as "out of range".
+                    let template = creative_catalog_entry(entry_id)
+                        .map(|entry| entry.stack())
+                        .or_else(|| {
+                            // Length-checked first so a huge
+                            // wire id cannot wrap onto a real
+                            // entry on 32-bit targets.
+                            (entry_id
+                                <= packets::creative_items().len()
+                                    as u64)
+                                .then(|| {
+                                    packets::creative_item(entry_id)
+                                        .cloned()
+                                })
+                                .flatten()
+                        });
+                    match template {
+                        Some(template) => {
                             // Repetitions ignored: staged item is one
                             // full stack. BH-lane16: clone the exact
                             // catalog form (meta + block pose + NBT:
                             // enchanted books/banners/fireworks/walls
                             // previously staged as plain stacks).
                             let mut staged = template;
+                            // Substitute templates carry count 1
+                            // (menu form); stage a full stack
+                            // like catalog entries.
+                            staged.count = staged.count.max(
+                                max_stack_size(&staged.name));
                             staged.stack_id = new_stack_id();
                             // Re-staging destroys the old stage
                             // (or its post-take remainder).
@@ -5924,10 +5987,20 @@ impl Inventory {
                             created_budget = None;
                             created_taken = false;
                         }
-                        None => notes.push(format!(
-                            "creative entry {} out of range",
-                            entry_id
-                        )),
+                        None => match substitute_template {
+                            Some(template) => {
+                                let mut staged = template;
+                                staged.stack_id = new_stack_id();
+                                self.discard_created_item();
+                                self.created_item = Some(staged);
+                                created_budget = None;
+                                created_taken = false;
+                            }
+                            None => notes.push(format!(
+                                "creative entry {} out of range",
+                                entry_id
+                            )),
+                        },
                     }
                 }
                 StackAction::Move { count, src, dst, .. } => {

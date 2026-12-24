@@ -1,3 +1,82 @@
+# velors 0.8.3 (2026-12-24)
+
+## فارسی
+
+نسخه 0.8.3 پنج دسته فیکس را یکجا می‌آورد:
+
+- ماب و دایمنشن: ماب‌ها در حلقه و فاصله دور دیگر گیر نمی‌کنند
+  (در تست مصنوعی ۳۳ از ۳۶ زامبی به بازیکن رسیدند؛ قبلاً ۹ از ۳۶)،
+  دراگون اند دیگر وسط هوا فریز نمی‌شود (مسیر پرواز ۲۵۳ بلاک در
+  ۴۰ ثانیه؛ قبلاً ۲۶ بلاک و ۳۳ ثانیه فریز) و کریستال‌های اند
+  دوبرابر اسپاون نمی‌شوند (۲۰ به ۱۱؛ یک تکراری هنوز ممکن است).
+- گیم‌پلی: کریتیو با count درست و انتخاب آیتم جایگزین با اسم
+  واقعی، صدای شکستن بلاک برای خود بازیکن، و فیکس‌های
+  kill/respawn/movement.
+- امنیت و OP: دیفالت امن — بازیکن تازه‌وارد دیگر OP نیست
+  (`op-all-players=false`)، فقط اسم‌های داخل `ops.txt` اپراتورند،
+  `allow-cheats=false` و `packet-log=false`. اگر سرور خصوصی
+  می‌خواهید همه OP باشند، خودتان در `server.properties` فعالش کنید.
+- مولتی‌ورژن: هر ۲۳ پروتکل (1.21.0 تا 1.26.60) روی همان پورت
+  19132 جوین، چانک، حرکت، اینونتوری و کریتیو دارند؛ بلاک/آیتمی
+  که کلاینت نمی‌شناسد با جایگزین ولی با اسم واقعی خودش نشان
+  داده می‌شود و هویتش حفظ می‌شود. در تست کلاینت مصنوعی هر ۲۳
+  پروتکل پاس شدند، ولی تست گوشی واقعی هر نسخه هنوز لازم است —
+  بعضی نسخه‌ها هنوز crafting data، صدا، تایتل یا لیست دستورها
+  ندارند (جزئیات در ماتریس داخل ریپو).
+- پرفورمنس: انکود و جنریشن چانک single-flight، حذف ری‌انکود
+  اضافه، autosave و warmup بهتر (در بنچ داخلی تا ۱۰٫۸ برابر
+  روی مسیر داغ؛ عدد بنچ است، نه قول روی هر سرور).
+
+فایل‌ها: `velors.apk` برای اندروید (versionCode 32)،
+`velors-windows-x86_64.zip` برای ویندوز و
+`velors-linux-x86_64.zip` برای لینوکس. در هر سه نسخه فقط فایل
+اصلی و `server.properties` جلوی کاربر است و داده‌های داخلی در
+پوشه مخفی `.velors/` قرار می‌گیرند.
+
+محدودیت صادقانه: بیلد ویندوز کراس‌کامپایل شده و روی ویندوز
+واقعی اجرا نشده؛ APK تست گوشی واقعی می‌خواهد؛ مولتی‌ورژن با
+کلاینت مصنوعی تست شده، نه گوشی هر نسخه.
+
+## English
+
+velors 0.8.3 combines five fix batches:
+
+- Mobs/dimensions: mobs in a ring/at range no longer stall
+  (synthetic probe: 33/36 zombies reached the player, was 9/36),
+  the ender dragon no longer freezes mid-air (253-block flight
+  path in 40s, was 26 blocks + 33s frozen), end crystals no
+  longer double-spawn (20 -> 11; one duplicate may remain).
+- Gameplay: creative count/substitute pick with real names,
+  block-break sound reaches the breaker, kill/respawn/movement
+  fixes.
+- Security/OP: secure by default — new joiners are members
+  (`op-all-players=false`), only `ops.txt` names are operators,
+  `allow-cheats=false`, `packet-log=false`. Opt back in via
+  `server.properties` for a private server.
+- Multi-version: all 23 protocols (1.21.0 to 1.26.60) join on
+  port 19132 with chunks, movement, inventory and creative;
+  unknown blocks/items show as substitutes carrying their real
+  name and identity. All 23 passed a synthetic-client test;
+  real-client tests per version are still owed, and some
+  versions lack crafting data, sound, titles or command lists
+  (see the matrix in the repo).
+- Performance: single-flight chunk encode/generation, no
+  redundant re-encode, autosave and warmup improvements (up to
+  10.8x on the hot path in the internal bench; a bench number,
+  not a promise for every server).
+
+Downloads: `velors.apk` for Android (versionCode 32),
+`velors-windows-x86_64.zip` for Windows and
+`velors-linux-x86_64.zip` for Linux. Each build shows only the
+main file and `server.properties`; internal data lives in the
+hidden `.velors/` folder.
+
+Honest limits: the Windows build is cross-compiled and has not
+been run on real Windows; the APK still needs a real-phone
+test; multi-version was tested with a synthetic client, not a
+real client of each version.
+
+---
 # velors 0.8.2 (2026-12-24)
 
 ## فارسی

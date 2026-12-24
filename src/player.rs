@@ -1160,13 +1160,7 @@ impl Player {
         // spectator forced on, creative keeps its toggle,
         // survival/adventure lose flight.
         let abilities = self.abilities();
-        self.state.flying = if abilities.no_clip {
-            true
-        } else if abilities.allow_flight {
-            self.state.flying
-        } else {
-            false
-        };
+        self.state.flying = abilities.flying;
         if old_takes_damage != rules.takes_damage {
             // Crossing the damage boundary only: a landing
             // queued before the switch belongs to the old
@@ -1331,6 +1325,36 @@ impl Player {
     /// `send_batch` for already-shared packets (broadcasts,
     /// cached chunk packets): no per-player byte copy.
     pub fn send_batch_shared(&self, packets: Vec<SharedPacket>) {
+        // Multi-version: every outbound packet is rewritten
+        // into this session's protocol shape (or dropped when
+        // unverified) at this single choke point. Native
+        // sessions still get substitute hashing for
+        // newer-than-native blocks in chunks/updates.
+        let packets: Vec<SharedPacket> =
+            match &self.adapter {
+                Some(adapter) => packets
+                    .iter()
+                    .filter_map(|packet| {
+                        crate::multiprotocol::translate_outbound(
+                            adapter, packet,
+                        )
+                        .map(|bytes| match bytes {
+                            // Unchanged: keep the shared
+                            // allocation, no per-player copy
+                            // (native fast path / lag fix).
+                            std::borrow::Cow::Borrowed(_) => {
+                                packet.clone()
+                            }
+                            std::borrow::Cow::Owned(bytes) => {
+                                SharedPacket::from(
+                                    bytes.into_boxed_slice(),
+                                )
+                            }
+                        })
+                    })
+                    .collect(),
+                None => packets,
+            };
         if packets.is_empty() {
             return;
         }
@@ -3461,6 +3485,12 @@ impl Player {
         self.swimming = false;
         self.crawling = false;
         self.state.sprinting = false;
+        self.state.sneaking = false;
+        // Death ends flight (creative too; spectator flight
+        // is forced by abilities() regardless): keeping the
+        // toggle made the respawned player fly server-side
+        // while the client had reset to walking.
+        self.state.flying = false;
         self.state.velocity = (0.0, 0.0, 0.0);
         // A landing queued before death must not damage the
         // respawned player; death also dismounts (vanilla) and
@@ -3533,10 +3563,10 @@ impl Player {
         self.riding = None;
         self.vehicle_input = (0.0, 0.0);
         self.spectating = None;
-        // Flight re-derived from gamemode (spectator forced,
-        // creative keeps its toggle, survival/adventure off) so
-        // a stale flying flag cannot exempt the respawned
-        // player from fall tracking.
+        // Flight resets on respawn (spectator forced on by
+        // no_clip, everyone else walking) so a stale flying
+        // flag cannot exempt the respawned player from fall
+        // tracking or desync client/server movement.
         let abilities = self.abilities();
         self.state.flying = if abilities.no_clip {
             true

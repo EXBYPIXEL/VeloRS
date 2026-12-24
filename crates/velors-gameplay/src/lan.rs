@@ -10,8 +10,9 @@
 //!   which consults [`level_event_exclude`] for the audience; the
 //!   per-site hard-coded `None` exclusions that duplicated this
 //!   decision were deleted in the same change. Output effect:
-//!   included ids (1500, Bedrock 2005 bonemeal, 1052) still reach
-//!   the acting player, while locally predicted ids (2001, 2014,
+//!   included ids (1500, Bedrock 2005 bonemeal, 1052, Bedrock 2001
+//!   destroy-block) still reach the acting player, while locally
+//!   predicted ids (2014,
 //!   3600..=3602) leave the acting player out; hopper/dispenser
 //!   sources pass no acting player and exclude nobody. The separate
 //!   animation-cue path in `src/animations.rs` also emits
@@ -136,6 +137,15 @@ pub fn level_event_exclude<T: Copy>(
     collateral_break: bool,
 ) -> Option<T> {
     // Bedrock 2005 crop-growth sparkle == Java 1505 bonemeal (included).
+    // Bedrock 2001 destroy-block is included too: the Java rule
+    // excludes the breaker because the Java client predicts the
+    // break and plays its sound/particles locally, but the
+    // Bedrock client does not -- excluding the breaker left
+    // them with no break sound at all (2021 is the no-sound
+    // variant; 2001 carries the sound).
+    if event == 2001 {
+        return None;
+    }
     let event = if event == 2005 { 1505 } else { event };
     match i32::try_from(event) {
         // Reuse the single owner of the id list; `Some(0)` is just a
@@ -868,11 +878,9 @@ mod tests {
         let addr: SocketAddr = "127.0.0.1:19132".parse().unwrap();
         // Included id (composter fill): acting player stays in.
         assert_eq!(level_event_exclude(1500_i64, Some(addr), false), None);
-        // Excluded id (block-break particles): acting player left out.
-        assert_eq!(
-            level_event_exclude(2001_i64, Some(addr), false),
-            Some(addr)
-        );
+        // Block-break particles+sound reach the breaker too on
+        // Bedrock (no client-side break prediction).
+        assert_eq!(level_event_exclude(2001_i64, Some(addr), false), None);
         // Collateral break and no acting player exclude nobody.
         assert_eq!(level_event_exclude(2001_i64, Some(addr), true), None);
         assert_eq!(level_event_exclude(2001_i64, None::<SocketAddr>, false), None);
@@ -902,9 +910,10 @@ mod tests {
         // Bedrock 2005 crop-growth sparkle is Java 1505 bonemeal:
         // the bonemealing player must stay in the broadcast.
         assert_eq!(level_event_exclude(2005, Some(addr), false), None);
-        // Destroy / punch chips / block cracking: acting player
-        // already sees it locally, Java rule leaves them out.
-        for id in [2001_i64, 2014, 3600, 3601, 3602] {
+        // Destroy reaches the breaker (sound); punch chips /
+        // block cracking stay excluded (client-local crack).
+        assert_eq!(level_event_exclude(2001, Some(addr), false), None);
+        for id in [2014_i64, 3600, 3601, 3602] {
             assert_eq!(
                 level_event_exclude(id, Some(addr), false),
                 Some(addr),

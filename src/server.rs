@@ -705,12 +705,46 @@ pub struct World {
     chunks: DashMap<(i32, i32, i32), Arc<ChunkData>>,
     /// (dim, cx, cz) -> encoded LevelChunk packet.
     chunk_packets: DashMap<(i32, i32, i32), SharedPacket>,
+    /// Single-flight encode locks for `chunk_packet`, one
+    /// per (dim, cx, cz) currently being encoded: concurrent
+    /// warmup/join/prefetch callers for the same chunk wait
+    /// for the one encode and then read the cache instead of
+    /// each encoding (and generating) the same chunk. The
+    /// entry is removed after use when no other caller holds
+    /// the lock; a rare race can leave an entry behind, which
+    /// is bounded by the distinct chunks ever requested --
+    /// the same bound `chunk_edit_versions` already has.
+    chunk_packet_locks:
+        DashMap<(i32, i32, i32), Arc<Mutex<()>>>,
+    /// Single-flight generation locks for `chunk`, same
+    /// shape as `chunk_packet_locks`: the packet lock only
+    /// serialises packet callers, so a block read /
+    /// materialise racing warmup for the same uncached
+    /// chunk still generated it twice (two sidecar
+    /// requests for one chunk). Generation never re-enters
+    /// `chunk` (sidecar / wholesale / local gen take no
+    /// World reference), so the per-key lock cannot
+    /// self-deadlock; different chunks generate in
+    /// parallel. Lock order: packet lock -> gen lock
+    /// (encode calls `chunk`); nothing takes them in the
+    /// reverse order.
+    chunk_gen_locks:
+        DashMap<(i32, i32, i32), Arc<Mutex<()>>>,
     /// Edited blocks per dimension: pos -> (runtime id, block name).
     edits: [DashMap<(i32, i32, i32), (i32, String)>; 3],
     /// (dim, cx, cz) -> edited positions in that chunk (index).
     edit_index: DashMap<(i32, i32, i32), Vec<(i32, i32, i32)>>,
     /// Biome overrides per dimension (fillbiome).
     biome_overrides: [DashMap<(i32, i32, i32), i32>; 3],
+    /// (dim, cx, cz) -> overridden positions in that chunk
+    /// (index, like `edit_index`): `chunk_biome_overrides`
+    /// used to scan every override in the dimension on
+    /// every chunk encode -- 207us per encode at 100k
+    /// fillbiome cells (perf-bench-cache.rs), on the
+    /// join/prefetch path. Overrides are never removed,
+    /// so the index only grows by first write per cell.
+    biome_override_index:
+        DashMap<(i32, i32, i32), Vec<(i32, i32, i32)>>,
     /// 072-perf incremental eviction bookkeeping.
     chunk_last_used: DashMap<(i32, i32, i32), u64>,
     chunk_access_clock: AtomicU64,
@@ -860,9 +894,12 @@ impl World {
             chunk_pool,
             chunks: DashMap::new(),
             chunk_packets: DashMap::new(),
+            chunk_packet_locks: DashMap::new(),
+            chunk_gen_locks: DashMap::new(),
             edits: [DashMap::new(), DashMap::new(), DashMap::new()],
             edit_index: DashMap::new(),
             biome_overrides: [DashMap::new(), DashMap::new(), DashMap::new()],
+            biome_override_index: DashMap::new(),
             chunk_last_used: DashMap::new(),
             chunk_access_clock: AtomicU64::new(0),
             chunk_edit_versions: DashMap::new(),
@@ -1368,6 +1405,11 @@ impl World {
         self.chunk_epoch.fetch_add(1, Ordering::SeqCst);
         self.chunks.clear();
         self.chunk_packets.clear();
+        // LRU bookkeeping describes the dropped chunks;
+        // leaving it made the next eviction plan count
+        // stale keys against the cap and evict live chunks
+        // early (and the map grew across reloads).
+        self.chunk_last_used.clear();
         self.aquifer_fluid_updates.clear();
         // Bedrock carry describes the chunks just dropped;
         // regenerated chunks reinstall it (or not, on the
@@ -1375,6 +1417,10 @@ impl World {
         // sidecar immediately instead of waiting out the
         // cooldown.
         self.bedrock_chunks.clear();
+        // Same for the java carry (it was missing here):
+        // a stale VelorsChunkState would be read as the
+        // source record of a regenerated chunk.
+        self.velors_chunks.clear();
         *self.bedrock_retry_after.lock().unwrap() = None;
         self.bedrock_fallback_logged.store(false, Ordering::SeqCst);
         // worldgenerator is restart-only (switching engines
@@ -1494,11 +1540,19 @@ impl World {
         cx: i32,
         cz: i32,
     ) -> HashMap<(i32, i32, i32), i32> {
+        // Index lookup, not a full-dimension scan (see
+        // `biome_override_index`). The empty case -- no
+        // fillbiome ever -- is one DashMap get.
         let mut out = HashMap::new();
-        for entry in self.biome_overrides[dim_idx(dim)].iter() {
-            let (x, y, z) = *entry.key();
-            if x.div_euclid(16) == cx && z.div_euclid(16) == cz {
-                out.insert((x, y, z), *entry.value());
+        if let Some(positions) =
+            self.biome_override_index.get(&(dim, cx, cz))
+        {
+            for pos in positions.iter() {
+                if let Some(b) =
+                    self.biome_overrides[dim_idx(dim)].get(pos)
+                {
+                    out.insert(*pos, *b);
+                }
             }
         }
         out
@@ -1517,12 +1571,68 @@ impl World {
         // Alias: generate/cache the stored chunk once;
         // every alias returns the same ChunkData.
         let (cx, cz) = self.alias.chunk(cx, cz);
-        let clock = self.chunk_access_clock
-            .fetch_add(1, Ordering::Relaxed);
-        self.chunk_last_used.insert((dim, cx, cz), clock);
         if let Some(c) = self.chunks.get(&(dim, cx, cz)) {
+            // Throttled LRU touch: this used to fetch_add
+            // the shared clock and take a DashMap write
+            // lock on EVERY hit -- and `block()` /
+            // `block_runtime()` funnel per-cell scans
+            // through here, so parallel readers serialised
+            // on the LRU shard. Eviction only needs rough
+            // recency (oldest quarter past the cap), so a
+            // hit re-stamps only when its stamp is >4096
+            // touches behind the clock. The clock now
+            // advances on touches/misses only.
+            let clock = self.chunk_access_clock
+                .load(Ordering::Relaxed);
+            let stale = self.chunk_last_used
+                .get(&(dim, cx, cz))
+                .map(|v| clock.wrapping_sub(*v) > 4096)
+                .unwrap_or(true);
+            if stale {
+                let clock = self.chunk_access_clock
+                    .fetch_add(1, Ordering::Relaxed);
+                self.chunk_last_used
+                    .insert((dim, cx, cz), clock);
+            }
             return c.clone();
         }
+        // Single-flight generation (see `chunk_gen_locks`):
+        // one caller generates, concurrent callers for the
+        // same chunk wait and then hit the cache
+        // (double-checked in `generate_chunk_uncached`'s
+        // caller below). Same lock-map cleanup and poison
+        // recovery as `chunk_packet`.
+        let key = (dim, cx, cz);
+        let lock = self.chunk_gen_locks
+            .entry(key)
+            .or_insert_with(|| Arc::new(Mutex::new(())))
+            .clone();
+        let chunk = {
+            let _guard = lock.lock()
+                .unwrap_or_else(|e| e.into_inner());
+            if let Some(c) = self.chunks.get(&key) {
+                c.clone()
+            } else {
+                let clock = self.chunk_access_clock
+                    .fetch_add(1, Ordering::Relaxed);
+                self.chunk_last_used.insert(key, clock);
+                self.generate_chunk_uncached(dim, cx, cz)
+            }
+        };
+        self.chunk_gen_locks.remove_if(&key, |_, v| {
+            Arc::ptr_eq(v, &lock) && Arc::strong_count(v) == 2
+        });
+        drop(lock);
+        chunk
+    }
+
+    /// The cache-miss half of `chunk`, run under the
+    /// per-key single-flight gen lock after the
+    /// double-checked cache lookup missed. `(cx, cz)` are
+    /// already alias-canonicalised by the caller.
+    fn generate_chunk_uncached(
+        &self, dim: i32, cx: i32, cz: i32,
+    ) -> Arc<ChunkData> {
         // Options first, then flat biome + checkerboard
         // (apply_config writes in the opposite order):
         // options therefore always pair with biome
@@ -1781,6 +1891,7 @@ impl World {
             let entries: Vec<((i32, i32, i32), u64, i64)> = self
                 .chunk_last_used.iter()
                 .map(|e| (*e.key(), *e.value(), 1i64)).collect();
+            let mut evicted: Vec<(i32, i32, i32)> = Vec::new();
             for key in crate::perf::plan_eviction(
                 &entries, cap * 3 / 4, 0)
             {
@@ -1792,7 +1903,21 @@ impl World {
                     // regeneration reinstalls it.
                     self.bedrock_chunks.remove(&key);
                     self.velors_chunks.remove(&key);
+                    evicted.push(key);
                 }
+            }
+            // Under an alias, packets cache by REQUESTED
+            // coordinates, so removing only the stored key
+            // leaked every alias packet of an evicted chunk
+            // (unbounded packet cache). One retain pass
+            // over the packet map, only when aliased.
+            if self.alias.is_some() && !evicted.is_empty() {
+                let evicted: std::collections::HashSet<_> =
+                    evicted.into_iter().collect();
+                self.chunk_packets.retain(|k, _| {
+                    let (sx, sz) = self.alias.chunk(k.1, k.2);
+                    !evicted.contains(&(k.0, sx, sz))
+                });
             }
         }
         // BH-laneE stale-cache guard: edits are an overlay, so
@@ -1808,7 +1933,13 @@ impl World {
             if !edits.is_empty() {
                 chunk.apply_edits(&edits);
             }
-            let arc = Arc::new(chunk.clone());
+            // Move, don't clone: this used to clone the
+            // whole ChunkData (~160 KB blocks) on every
+            // generation. On a stale version, take the
+            // chunk back out of the Arc (unique unless a
+            // reader already cloned it from the cache --
+            // then clone, the rare raced path only).
+            let arc = Arc::new(chunk);
             self.chunks.insert((dim, cx, cz), arc.clone());
             if self.chunk_version(dim, cx, cz) == version {
                 return arc;
@@ -1817,6 +1948,8 @@ impl World {
             self.chunks.remove_if(&(dim, cx, cz), |_, v| {
                 Arc::ptr_eq(v, &arc)
             });
+            chunk = Arc::try_unwrap(arc)
+                .unwrap_or_else(|arc| (*arc).clone());
         }
     }
 
@@ -1825,6 +1958,54 @@ impl World {
         if let Some(p) = self.chunk_packets.get(&(dim, cx, cz)) {
             return p.clone();
         }
+        // Single-flight: one caller per chunk encodes, the
+        // rest wait on its lock and then hit the cache
+        // (double-checked below), so a warmup batch racing a
+        // join encodes each chunk once instead of once per
+        // caller. Clone the lock Arc out and drop the DashMap
+        // entry reference before blocking, so waiting never
+        // holds a shard lock. The mutex guards no data, so a
+        // poisoned lock (an encode panic) is recovered rather
+        // than wedging this chunk's packet path forever.
+        // Nothing inside the lock calls `chunk_packet` again
+        // (generation/encode never re-enter it), so the
+        // per-key lock cannot self-deadlock; different chunks
+        // still encode fully in parallel.
+        let key = (dim, cx, cz);
+        let lock = self.chunk_packet_locks
+            .entry(key)
+            .or_insert_with(|| Arc::new(Mutex::new(())))
+            .clone();
+        let packet = {
+            let _guard = lock.lock()
+                .unwrap_or_else(|e| e.into_inner());
+            if let Some(p) = self.chunk_packets.get(&key) {
+                p.clone()
+            } else {
+                self.encode_chunk_packet_uncached(dim, cx, cz)
+            }
+        };
+        // Best-effort cleanup: remove our entry only if it is
+        // still this lock and nobody else cloned it (map +
+        // this clone = 2). If a waiter holds a clone it runs
+        // the same cleanup; the only leak is a waiter
+        // finishing inside the microseconds before this clone
+        // drops, leaving one small entry per such chunk --
+        // bounded by distinct chunks requested, like
+        // `chunk_edit_versions`.
+        self.chunk_packet_locks.remove_if(&key, |_, v| {
+            Arc::ptr_eq(v, &lock) && Arc::strong_count(v) == 2
+        });
+        drop(lock);
+        packet
+    }
+
+    /// The cache-miss half of `chunk_packet`, run under the
+    /// per-key single-flight lock after the double-checked
+    /// cache lookup missed.
+    fn encode_chunk_packet_uncached(
+        &self, dim: i32, cx: i32, cz: i32,
+    ) -> SharedPacket {
         // BH-laneE stale-cache guard (see `chunk_edit_versions`):
         // a prefetch thread encoding while the tick thread edits
         // must not cache the pre-edit packet after the edit's
@@ -2047,6 +2228,12 @@ impl World {
             .by_hash
             .get(&runtime)
             .map(|(n, _)| n.clone())
+            // Newer-than-native block in the world: keep its
+            // real identity (mining/pick/drop name it), do
+            // not collapse it to air.
+            .or_else(|| {
+                multiprotocol::original_name_for_hash(runtime)
+            })
             .unwrap_or_else(|| "minecraft:air".into());
         (name, runtime)
     }
@@ -2111,6 +2298,25 @@ impl World {
         // position, and reads back through every alias.
         let (x, z) = self.alias.block(x, z);
         let key = (x, y, z);
+        // Dirty-only invalidation: rewriting the identical
+        // edit (same runtime and name) changes nothing, so
+        // skip the version bump, cached-chunk patch and
+        // packet invalidation -- repeated writes (redstone
+        // recompute, /fill over itself, fluid settling) no
+        // longer force a LevelChunk re-encode per write.
+        // End-gateway writes are excluded: old name == new
+        // name here, so `name` alone decides, and a gateway
+        // -> gateway rewrite must still queue the centre-
+        // replaced invalidation below (gap 1).
+        if name != "minecraft:end_gateway" {
+            if let Some(e) =
+                self.edits[dim_idx(dim)].get(&key)
+            {
+                if e.0 == runtime && e.1 == name {
+                    return runtime;
+                }
+            }
+        }
         // End-gateway gap 1: a generic write whose old or
         // new block is a gateway centre invalidates any
         // stored exit (break / setblock / replace, even
@@ -2195,7 +2401,25 @@ impl World {
 
     pub fn set_biome_override(&self, x: i32, y: i32, z: i32, dim: i32, biome: i32) {
         let (x, z) = self.alias.block(x, z);
+        // Dirty-only, like `set_block`: rewriting the
+        // identical override must not invalidate the
+        // cached LevelChunk (fillbiome over itself).
+        if let Some(b) =
+            self.biome_overrides[dim_idx(dim)].get(&(x, y, z))
+        {
+            if *b == biome {
+                return;
+            }
+        }
+        let is_new = !self.biome_overrides[dim_idx(dim)]
+            .contains_key(&(x, y, z));
         self.biome_overrides[dim_idx(dim)].insert((x, y, z), biome);
+        if is_new {
+            self.biome_override_index
+                .entry((dim, x.div_euclid(16), z.div_euclid(16)))
+                .or_default()
+                .push((x, y, z));
+        }
         self.bump_chunk_version(
             dim, x.div_euclid(16), z.div_euclid(16));
         self.invalidate_chunk_packets(
@@ -3454,6 +3678,15 @@ enum GameMsg {
         line: String,
         reply: flume::Sender<Option<String>>,
     },
+    /// Console access command (op/deop/whitelist/ban/
+    /// pardon/ban-ip/pardon-ip): the trusted local console
+    /// is how an owner grants the first operator now that
+    /// nobody is op by default. Runs on the tick thread,
+    /// persists to the name-list files, replies summary.
+    AccessCommand {
+        line: String,
+        reply: flume::Sender<String>,
+    },
 }
 
 struct SessionHandle {
@@ -3576,6 +3809,19 @@ impl ServerHandle {
         }
         reply_rx.recv_timeout(Duration::from_secs(15))
             .unwrap_or_else(|_| Some("console command timed out".into()))
+    }
+    /// Console access command (op/deop/whitelist/ban/...)
+    /// on the tick thread; returns the summary line.
+    pub fn access_command(&self, line: &str) -> String {
+        let (reply_tx, reply_rx) = flume::bounded::<String>(1);
+        if self.shared.game_tx
+            .send(GameMsg::AccessCommand {
+                line: line.to_string(), reply: reply_tx,
+            }).is_err() {
+            return "access command failed: server is stopping".into();
+        }
+        reply_rx.recv_timeout(Duration::from_secs(15))
+            .unwrap_or_else(|_| "access command timed out".into())
     }
     pub fn online(&self) -> u32 {
         self.shared.online.load(Ordering::Relaxed)
@@ -8580,12 +8826,17 @@ impl Game {
                         (cx - scx) * (cx - scx) + (cz - scz) * (cz - scz)
                     });
                     let n = keys.len();
-                    // Nearest-first in small batches so a player
-                    // joining mid-warmup still gets spawn chunks
-                    // from cache first.
-                    for batch in keys.chunks(if cfg!(target_os = "android") { 6 } else { 12 }) {
-                        let _ = world.chunk_packets_parallel(batch);
-                    }
+                    // One parallel sweep, nearest-first:
+                    // the old 6/12-chunk batches put a
+                    // barrier after every batch, so the
+                    // slowest chunk in each batch idled the
+                    // rest of the pool (cold join waits on
+                    // warmup throughput). Rayon work-steals
+                    // across the whole disc now; a player
+                    // joining mid-warmup waits only on its
+                    // own chunks' single-flight locks, and
+                    // nearest chunks are queued first.
+                    let _ = world.chunk_packets_parallel(&keys);
                     log_line(format!(
                         "[warmup] spawn area ready: {n} chunks in {:?}",
                         t.elapsed()));
@@ -8898,7 +9149,9 @@ impl Game {
             bans: config::read_name_list(
                 &cfg.data_dir.join("banned-players.txt"))
                 .into_iter().map(|n| (n, "banned".to_string())).collect(),
-            ip_bans: HashMap::new(),
+            ip_bans: config::read_name_list(
+                &cfg.data_dir.join("banned-ips.txt"))
+                .into_iter().map(|n| (n, "banned".to_string())).collect(),
             whitelist_enabled: cfg.white_list,
             whitelist: config::read_name_list(
                 &cfg.data_dir.join("whitelist.txt")).into_iter().collect(),
@@ -10196,18 +10449,20 @@ impl Game {
                         let op = action.get("op")
                             .or_else(|| action.get("value"))
                             .and_then(|v| v.as_bool()).unwrap_or(true);
-                        if let Some(p) = self.players.get_mut(&addr) {
-                            p.state.op = op;
-                            let name = p.username().to_string();
+                        let name = self.players.get(&addr)
+                            .map(|p| p.username().to_lowercase());
+                        if let Some(name) = name {
+                            // ops keys are lowercase (login
+                            // compares lowercased); inserting
+                            // the raw name made plugin-granted
+                            // op vanish on rejoin.
                             if op {
                                 self.ops.insert(name);
                             } else {
                                 self.ops.remove(&name);
                             }
-                            p.sync_state();
-                            let pkt =
-                                update_abilities_packet_with(p.runtime_id(), &p.abilities());
-                            p.send_packet(pkt);
+                            self.persist_access_lists();
+                            self.sync_player_op(addr, op);
                         }
                     }
                 }
@@ -11009,6 +11264,238 @@ impl Game {
         }));
     }
 
+
+    /// Persist ops/whitelist/bans/ip-bans to their
+    /// name-list files. Every mutation (in-game command
+    /// effect, plugin action, console) writes through
+    /// here: before this, /op, /ban and /whitelist add
+    /// lived only in memory and a restart silently
+    /// un-banned and un-opped everyone.
+    fn persist_access_lists(&self) {
+        let dir = self.config().data_dir.clone();
+        let files: [(&str, &str, Vec<String>); 4] = [
+            ("ops.txt",
+             "# ops.txt -- one player name per line.\n\
+              # Listed players are operators (full command \
+              permission) when they join.\n",
+             self.ops.iter().cloned().collect()),
+            ("whitelist.txt",
+             "# whitelist.txt -- one player name per line.\n\
+              # Only used when white-list=true in \
+              server.properties.\n",
+             self.whitelist.iter().cloned().collect()),
+            ("banned-players.txt",
+             "# banned-players.txt -- one player name per \
+              line.\n# Listed players are refused at join.\n",
+             self.bans.keys().cloned().collect()),
+            ("banned-ips.txt",
+             "# banned-ips.txt -- one IP address per line.\n\
+              # Listed addresses are refused at join.\n",
+             self.ip_bans.keys().cloned().collect()),
+        ];
+        for (file, header, entries) in files {
+            if let Err(e) = config::write_name_list(
+                &dir.join(file), header, entries)
+            {
+                log_line(format!(
+                    "[!] cannot persist {file}: {e}"));
+            }
+        }
+    }
+
+    /// Persist the white-list toggle itself so /whitelist
+    /// on|off survives /reload and restart.
+    fn persist_whitelist_toggle(&self) {
+        let cfg = self.config();
+        if let Err(e) = config::set_property_in_file(
+            &cfg.properties_path(),
+            "white-list",
+            if self.whitelist_enabled { "true" } else { "false" },
+        ) {
+            log_line(format!(
+                "[!] cannot persist white-list toggle: {e}"));
+        }
+    }
+
+    /// Non-operators do not keep creative/spectator: after
+    /// a deop (command, console, plugin, reload) a
+    /// privileged gamemode drops back to the server
+    /// default, unless that default is itself
+    /// creative/spectator (operator's explicit choice).
+    fn clamp_privileged_gamemode(&mut self, addr: SocketAddr) {
+        let privileged = self.players.get(&addr)
+            .map(|p| !p.state.op
+                && matches!(p.state.gamemode, 1 | 3))
+            .unwrap_or(false);
+        if privileged && !matches!(self.default_gamemode, 1 | 3) {
+            let mode = self.default_gamemode;
+            self.set_gamemode(addr, mode);
+        }
+    }
+
+    /// Apply an op change to one online player: state,
+    /// abilities resync, gamemode clamp on deop.
+    fn sync_player_op(&mut self, addr: SocketAddr, op: bool) {
+        if let Some(player) = self.players.get_mut(&addr) {
+            player.state.op = op;
+            player.sync_state();
+            let pkt = update_abilities_packet_with(
+                player.runtime_id(), &player.abilities());
+            player.send_packet(pkt);
+        }
+        if !op {
+            self.clamp_privileged_gamemode(addr);
+        }
+    }
+
+    /// Trusted-console access commands: op/deop,
+    /// whitelist/allowlist, ban/pardon, ban-ip/pardon-ip.
+    /// This is how the owner grants the first operator
+    /// now that nobody is op by default (the in-game
+    /// commands stay operator-only). All mutations
+    /// persist to the name-list files immediately.
+    fn console_access_command(&mut self, line: &str) -> String {
+        let parts: Vec<&str> = line.trim()
+            .trim_start_matches('/').split_whitespace().collect();
+        let Some(head) = parts.first() else {
+            return "Usage: op|deop|whitelist|ban|pardon|\
+                    ban-ip|pardon-ip ...".into();
+        };
+        let arg = parts.get(1).copied().unwrap_or("");
+        match head.to_ascii_lowercase().as_str() {
+            "op" | "deop" => {
+                if arg.is_empty() {
+                    return format!("Usage: {head} <player>");
+                }
+                let grant = head.eq_ignore_ascii_case("op");
+                let key = arg.to_lowercase();
+                if grant {
+                    self.ops.insert(key);
+                } else {
+                    self.ops.remove(&key);
+                }
+                self.persist_access_lists();
+                let addrs: Vec<SocketAddr> = self.players.iter()
+                    .filter(|(_, p)| p.username()
+                        .eq_ignore_ascii_case(arg))
+                    .map(|(a, _)| *a).collect();
+                for addr in addrs {
+                    self.sync_player_op(addr, grant);
+                }
+                if grant {
+                    format!("Made {arg} a server operator")
+                } else {
+                    format!("Made {arg} no longer a server operator")
+                }
+            }
+            "whitelist" | "allowlist" => {
+                let action = arg.to_ascii_lowercase();
+                let name = parts.get(2).copied().unwrap_or("");
+                match action.as_str() {
+                    "on" => {
+                        self.whitelist_enabled = true;
+                        self.persist_whitelist_toggle();
+                        "Whitelist is now turned on".into()
+                    }
+                    "off" => {
+                        self.whitelist_enabled = false;
+                        self.persist_whitelist_toggle();
+                        "Whitelist is now turned off".into()
+                    }
+                    "add" | "remove" => {
+                        if name.is_empty() {
+                            return format!(
+                                "Usage: whitelist {action} <player>");
+                        }
+                        if action == "add" {
+                            self.whitelist.insert(name.to_lowercase());
+                        } else {
+                            self.whitelist.remove(&name.to_lowercase());
+                        }
+                        self.persist_access_lists();
+                        format!("Whitelist {action}: {name}")
+                    }
+                    "list" => {
+                        let mut names: Vec<&String> =
+                            self.whitelist.iter().collect();
+                        names.sort();
+                        format!("Whitelisted players ({}): {}",
+                            names.len(),
+                            names.iter().map(|n| n.as_str())
+                                .collect::<Vec<_>>().join(", "))
+                    }
+                    _ => "Usage: whitelist \
+                          <on|off|add|remove|list> [player]".into(),
+                }
+            }
+            "ban" => {
+                if arg.is_empty() {
+                    return "Usage: ban <player> [reason]".into();
+                }
+                let reason = if parts.len() > 2 {
+                    parts[2..].join(" ")
+                } else {
+                    "Banned by an operator".into()
+                };
+                self.bans.insert(arg.to_lowercase(), reason.clone());
+                self.persist_access_lists();
+                let addrs: Vec<SocketAddr> = self.players.iter()
+                    .filter(|(_, p)| p.username()
+                        .eq_ignore_ascii_case(arg))
+                    .map(|(a, _)| *a).collect();
+                for addr in addrs {
+                    self.disconnect(addr, &format!(
+                        "You are banned from this server: {reason}"));
+                }
+                format!("Banned {arg}: {reason}")
+            }
+            "pardon" => {
+                if arg.is_empty() {
+                    return "Usage: pardon <player>".into();
+                }
+                if self.bans.remove(&arg.to_lowercase()).is_some() {
+                    self.persist_access_lists();
+                    format!("Unbanned {arg}")
+                } else {
+                    format!("{arg} is not banned")
+                }
+            }
+            "ban-ip" => {
+                if arg.is_empty() {
+                    return "Usage: ban-ip <address> [reason]".into();
+                }
+                let reason = if parts.len() > 2 {
+                    parts[2..].join(" ")
+                } else {
+                    "Banned by an operator".into()
+                };
+                self.ip_bans.insert(arg.to_string(), reason.clone());
+                self.persist_access_lists();
+                let addrs: Vec<SocketAddr> = self.players.iter()
+                    .filter(|(a, _)| a.ip().to_string() == arg)
+                    .map(|(a, _)| *a).collect();
+                for addr in addrs {
+                    self.disconnect(addr, &format!(
+                        "Your IP address is banned from this \
+                         server: {reason}"));
+                }
+                format!("Banned IP address {arg}: {reason}")
+            }
+            "pardon-ip" => {
+                if arg.is_empty() {
+                    return "Usage: pardon-ip <address>".into();
+                }
+                if self.ip_bans.remove(arg).is_some() {
+                    self.persist_access_lists();
+                    format!("Unbanned IP address {arg}")
+                } else {
+                    format!("{arg} is not banned")
+                }
+            }
+            other => format!("Unknown access command: {other}"),
+        }
+    }
+
     fn resend_available_commands(&mut self) {
         // Never break the heavy-packet stagger: players still
         // in join steps get commands from tick_join_packets,
@@ -11140,6 +11627,9 @@ impl Game {
         self.bans = config::read_name_list(
             &fresh.data_dir.join("banned-players.txt"))
             .into_iter().map(|n| (n, "banned".to_string())).collect();
+        self.ip_bans = config::read_name_list(
+            &fresh.data_dir.join("banned-ips.txt"))
+            .into_iter().map(|n| (n, "banned".to_string())).collect();
         self.idle_timeout_minutes = fresh.player_idle_timeout;
         self.tick_rate = fresh.tick_rate;
         self.save_enabled = fresh.autosave_enabled;
@@ -11161,6 +11651,54 @@ impl Game {
                 fresh.max_world_size, size));
         }
         *self.shared.config.write().unwrap() = fresh;
+        // Access resync: editing ops.txt / banned-*.txt /
+        // whitelist.txt + reload must take effect on
+        // already-online players, not only the next join.
+        // Newly banned / de-whitelisted players are kicked;
+        // op changes resync abilities (and clamp creative).
+        {
+            let op_all = self.config().op_all_players;
+            let mut kicks: Vec<(SocketAddr, String)> = Vec::new();
+            let mut op_sync: Vec<(SocketAddr, bool)> = Vec::new();
+            for (addr, player) in self.players.iter() {
+                if !player.spawned && !player.initialized {
+                    continue;
+                }
+                let uname = player.username().to_lowercase();
+                if let Some(reason) = self.bans.get(&uname) {
+                    kicks.push((*addr, format!(
+                        "You are banned from this server: {reason}")));
+                    continue;
+                }
+                if let Some(reason) =
+                    self.ip_bans.get(&addr.ip().to_string())
+                {
+                    kicks.push((*addr, format!(
+                        "Your IP address is banned from this \
+                         server: {reason}")));
+                    continue;
+                }
+                let is_op = op_all || self.ops.contains(&uname);
+                if self.whitelist_enabled
+                    && !self.whitelist.contains(&uname)
+                    && !is_op
+                {
+                    kicks.push((*addr,
+                        "You are not white-listed on this server"
+                            .into()));
+                    continue;
+                }
+                if player.state.op != is_op {
+                    op_sync.push((*addr, is_op));
+                }
+            }
+            for (addr, op) in op_sync {
+                self.sync_player_op(addr, op);
+            }
+            for (addr, reason) in kicks {
+                self.disconnect(addr, &reason);
+            }
+        }
         // Tell clients the new gamerules/difficulty.
         let pkt = game_rules_changed_packet(&self.gamerules);
         self.broadcast(pkt, None, None);
@@ -12870,6 +13408,27 @@ impl Game {
     /// records, legacy structure mobs, block edits/biomes and
     /// persisted entities. Online players are saved too.
     fn write_snapshot(&mut self, reason: &str) {
+        // Autosave while the previous snapshot is still
+        // writing: skip BEFORE building anything. This
+        // check used to sit after the whole encode
+        // (containers/entities/NBT serialised on the tick
+        // thread) and then throw the work away -- a slow
+        // disk turned every autosave tick into a full
+        // snapshot encode for nothing.
+        if reason == "autosave" {
+            if self.snapshot_writer.as_ref()
+                .is_some_and(|h| h.is_finished())
+            {
+                if let Some(h) = self.snapshot_writer.take() {
+                    let _ = h.join();
+                }
+            }
+            if self.snapshot_writer.is_some() {
+                log_line(
+                    "[save] autosave skipped: previous                      snapshot still writing".to_string());
+                return;
+            }
+        }
         // Trader-spawner pair rides every snapshot too
         // (forced: shutdown/save-all must not lose a dirty
         // pair whose per-tick persist is in retry backoff).
@@ -12996,7 +13555,7 @@ impl Game {
         if cfg.writes_nbt_state() {
             let (container_records, ender_records) =
                 self.container_records();
-            let record_keys: Vec<String> = keys.clone();
+            let record_keys: Vec<String> = keys;
             for (name, encoded) in [
                 (persistence::ENTITIES_NBT_NAME,
                  persistence::encode_entities_nbt(
@@ -13019,15 +13578,19 @@ impl Game {
                 }
             }
         }
-        let mut files: Vec<(&str, &[u8])> = vec![
-            ("level-snapshot.txt", level_text.as_bytes()),
-            ("containers.txt", containers_text.as_bytes()),
-            ("structure-records.txt", records_text.as_bytes()),
-            ("structure-mobs.txt", mobs_text.as_bytes()),
-            ("block-edits.txt", block_edits_text.as_bytes()),
-            ("entities.txt", entities_text.as_bytes()),
-            ("random-sequences.txt",
-             random_sequences_text.as_bytes()),
+        // Owned buffers from the start: the autosave
+        // writer thread takes these by move. The borrowed
+        // form forced a full second copy of every file's
+        // bytes on the tick thread before spawning it.
+        let mut files: Vec<(String, Vec<u8>)> = vec![
+            ("level-snapshot.txt".into(), level_text.into_bytes()),
+            ("containers.txt".into(), containers_text.into_bytes()),
+            ("structure-records.txt".into(), records_text.into_bytes()),
+            ("structure-mobs.txt".into(), mobs_text.into_bytes()),
+            ("block-edits.txt".into(), block_edits_text.into_bytes()),
+            ("entities.txt".into(), entities_text.into_bytes()),
+            ("random-sequences.txt".into(),
+             random_sequences_text.into_bytes()),
         ];
         // level-state.nbt bytes are built below and pushed
         // before the set commits (see level_nbt_bytes).
@@ -13074,8 +13637,9 @@ impl Game {
         } else {
             None
         };
-        if let Some(bytes) = &level_nbt_bytes {
-            files.push((persistence::LEVEL_STATE_NAME, bytes));
+        if let Some(bytes) = level_nbt_bytes {
+            files.push((
+                persistence::LEVEL_STATE_NAME.into(), bytes));
         }
         // Gateway exits commit in the SAME snapshot set as
         // block-edits.txt (a beside-the-set file could mix
@@ -13085,10 +13649,10 @@ impl Game {
             use crate::live48::end_gateway::ConfiguredExitStore as _;
             self.end_gateway_exits.snapshot_bytes()
         };
-        files.push(("end-gateway-exits.bin",
-                    &gateway_exit_bytes));
-        for (name, bytes) in &nbt_files {
-            files.push((name, bytes));
+        files.push(("end-gateway-exits.bin".into(),
+                    gateway_exit_bytes));
+        for (name, bytes) in nbt_files {
+            files.push((name.into(), bytes));
         }
         // Reap a finished writer; join a running one only
         // for synchronous saves (below).
@@ -13100,15 +13664,9 @@ impl Game {
             }
         }
         if reason == "autosave" {
-            if self.snapshot_writer.is_some() {
-                log_line(
-                    "[save] autosave skipped: previous                      snapshot still writing".to_string());
-                return;
-            }
-            let owned: Vec<(String, Vec<u8>)> = files.iter()
-                .map(|(name, bytes)| {
-                    (name.to_string(), bytes.to_vec())
-                }).collect();
+            // Writer-busy was already checked at entry,
+            // before the encode; `files` moves as-is.
+            let owned = files;
             let level_name = cfg.level_name.clone();
             let seed = cfg.world_seed;
             let options = cfg.atomic_options();
@@ -13142,9 +13700,13 @@ impl Game {
         if let Some(h) = self.snapshot_writer.take() {
             let _ = h.join();
         }
+        let refs: Vec<(&str, &[u8])> = files.iter()
+            .map(|(name, bytes)| {
+                (name.as_str(), bytes.as_slice())
+            }).collect();
         match persistence::write_snapshot_set_bytes(
             &dir, reason, &cfg.level_name, cfg.world_seed,
-            &files, cfg.atomic_options())
+            &refs, cfg.atomic_options())
         {
             Ok(manifest) => log_line(format!(
                 "[save] snapshot generation {} ({}) written to {}",
@@ -13315,12 +13877,16 @@ impl Game {
                     None => {}
                 }
                 let runtime = self.next_runtime_id();
+                // Op is decided at login from ops.txt (or the
+                // explicit op-all-players opt-in), never from
+                // the session constructor: a fresh session is
+                // a plain member until handle_login says so.
                 let mut player = Player::new(
                     addr,
                     runtime,
                     self.world_spawn,
                     self.default_gamemode,
-                    self.config().op_all_players,
+                    false,
                     self.config().view_distance,
                     outbound,
                 );
@@ -13396,6 +13962,10 @@ impl Game {
                     self.resend_available_commands();
                 }
                 let _ = reply.try_send(Some(out));
+            }
+            GameMsg::AccessCommand { line, reply } => {
+                let out = self.console_access_command(&line);
+                let _ = reply.try_send(out);
             }
         }
     }
@@ -13610,6 +14180,18 @@ impl Game {
     /// Bedrock packet kind; tick_world reports bursts. The
     /// dispatch itself is handle_game_packet_inner, unchanged.
     fn handle_game_packet(&mut self, addr: SocketAddr, pkt: &[u8]) {
+        // packet-log (default false): inbound id + length
+        // only, never payload. Off unless the operator
+        // explicitly enables it for debugging.
+        if self.config().packet_log {
+            let mut reader = Reader::new(pkt);
+            let pid = reader.packet_header()
+                .map(|(pid, _, _)| pid as u64)
+                .unwrap_or(u64::MAX);
+            log_line(format!(
+                "[packet-log] in {} id={} len={}",
+                addr, pid, pkt.len()));
+        }
         let started = Instant::now();
         let pid = {
             let mut reader = Reader::new(pkt);
@@ -13618,7 +14200,7 @@ impl Game {
                 .map(|(pid, _, _)| pid as u64)
                 .unwrap_or(u64::MAX)
         };
-        self.handle_game_packet_inner(addr, pkt);
+        self.handle_game_packet_inner(addr, pkt, false);
         self.packet_timings.record(
             pid,
             addr,
@@ -13626,7 +14208,12 @@ impl Game {
         );
     }
 
-    fn handle_game_packet_inner(&mut self, addr: SocketAddr, pkt: &[u8]) {
+    fn handle_game_packet_inner(
+        &mut self,
+        addr: SocketAddr,
+        pkt: &[u8],
+        already_translated: bool,
+    ) {
         if pkt.len() > self.config().max_packet_size {
             log_line(format!(
                 "[!] dropping oversized packet ({} bytes) from {}",
@@ -13645,22 +14232,32 @@ impl Game {
             return;
         }
         let pid = pid as u64;
-        let payload = &pkt[reader.pos..];
-        // Multi-version gate: a translated (non-native) session
-        // may only run the join-flow packets whose shape is
-        // version-stable; its gameplay packets are not
-        // translated yet and must not reach the native parsers
-        // (they could corrupt world state). Native sessions and
-        // sessions whose protocol is not known yet pass through.
-        if let Some(adapter) = self
-            .players
-            .get(&addr)
-            .and_then(|p| p.adapter.as_ref())
-        {
-            if !multiprotocol::inbound_allowed(adapter, pid) {
+        // Multi-version: a translated (non-native) session's
+        // packets are normalised to native shape first; the
+        // native handlers below only ever see native bytes.
+        // Untranslated packet ids are dropped by the
+        // translator, never fed to a native parser.
+        if !already_translated {
+            if let Some(adapter) = self
+                .players
+                .get(&addr)
+                .and_then(|p| p.adapter.as_ref())
+                .filter(|a| !a.is_native())
+                .cloned()
+            {
+                match multiprotocol::translate_inbound(&adapter, pkt)
+                {
+                    Some(native) => {
+                        self.handle_game_packet_inner(
+                            addr, &native, true,
+                        );
+                    }
+                    None => {}
+                }
                 return;
             }
         }
+        let payload = &pkt[reader.pos..];
         match pid {
             PK_REQUEST_NETWORK_SETTINGS => {
                 // Phase guard: only the first packet of a
@@ -13718,9 +14315,8 @@ impl Game {
                     log_line(format!(
                         "[join] client protocol {} (Minecraft {}) \
                          on the main port: translated session \
-                         (login + start game + spawn; gameplay \
-                         packets are not translated for this \
-                         version yet)",
+                         (full join + gameplay through \
+                         per-version translation)",
                         proto,
                         multiprotocol::game_version(proto)
                             .unwrap_or("unknown")
@@ -13849,39 +14445,6 @@ impl Game {
                 let Ok(radius) = parse_request_chunk_radius(payload) else {
                     return;
                 };
-                // Translated session: answer the radius and
-                // send PlayerSpawn once; no chunks follow (the
-                // chunk/biome/block registries for this version
-                // do not exist yet — sending native chunks
-                // would be wrong ids, not a world). The session
-                // stays unspawned in world terms, so broadcasts
-                // and tick gameplay never target it.
-                let translated = self
-                    .players
-                    .get(&addr)
-                    .and_then(|p| p.adapter.as_ref())
-                    .map(|a| !a.is_native())
-                    .unwrap_or(false);
-                if translated {
-                    let radius = radius
-                        .clamp(2, self.config().view_distance as i64);
-                    if let Some(player) = self.players.get_mut(&addr) {
-                        player.chunk_radius = radius as i32;
-                        player.send_packet(
-                            chunk_radius_updated_packet(radius));
-                        if !player.translated_spawn_sent {
-                            player.translated_spawn_sent = true;
-                            player.send_packet(play_status_packet(3));
-                            log_line(format!(
-                                "[join] {} player spawn sent \
-                                 (translated session, no chunks \
-                                 for this version yet)",
-                                player.username()
-                            ));
-                        }
-                    }
-                    return;
-                }
                 let requested = radius;
                 let radius = radius.clamp(2, self.config().view_distance as i64);
                 // server-build-radius-ratio: client keeps its
@@ -14248,7 +14811,13 @@ impl Game {
             "player": {"name": info.username.clone()},
             "address": addr.to_string(),
         }));
-        let is_op = self.ops.contains(&uname);
+        // Only real ops: listed in ops.txt, or every player
+        // when the operator explicitly opted into
+        // op-all-players=true (private server). Assign, do
+        // not just grant: the old code only set op=true, so
+        // the constructor's op-all default stuck to everyone.
+        let is_op = self.ops.contains(&uname)
+            || self.config().op_all_players;
         let default_gamemode = self.default_gamemode;
         let force_gamemode = self.config().force_gamemode;
         let Some(player) = self.players.get_mut(&addr) else {
@@ -14258,9 +14827,7 @@ impl Game {
         player.state.uuid = info.uuid;
         player.state.skin = info.skin;
         player.state.build_platform = info.build_platform;
-        if is_op {
-            player.state.op = true;
-        }
+        player.state.op = is_op;
         if !player.gamemode_set || force_gamemode {
             player.state.gamemode = default_gamemode;
             player.inv.gamemode = default_gamemode;
@@ -14276,6 +14843,23 @@ impl Game {
                 "Your saved data is from a newer server \
                  version; refusing to load or overwrite it");
             return;
+        }
+        // A saved creative/spectator record must not hand a
+        // non-operator privileged gamemode on rejoin (e.g.
+        // from the old everyone-is-op default, or after a
+        // deop while offline). Ops keep their saved mode;
+        // a creative/spectator server default is the
+        // operator's explicit choice and also stands.
+        if !is_op
+            && matches!(self.players.get(&addr)
+                .map(|p| p.state.gamemode), Some(1 | 3))
+            && !matches!(default_gamemode, 1 | 3)
+        {
+            if let Some(player) = self.players.get_mut(&addr) {
+                player.state.gamemode = default_gamemode;
+                player.inv.gamemode = default_gamemode;
+                player.state.flying = false;
+            }
         }
         let Some(player) = self.players.get_mut(&addr) else {
             return;
@@ -14301,48 +14885,19 @@ impl Game {
 
     /// Python `send_pre_spawn`: PocketMine PreSpawnPacketHandler order.
     fn send_pre_spawn(&mut self, addr: SocketAddr) {
-        // Translated session: StartGame in the client's own
-        // protocol shape from the real world/player/config
-        // state, and nothing else from the native burst — the
-        // identifiers/biome/abilities/inventory/skin packets
-        // and the heavy join packets are native-shaped and
-        // their per-version registries do not exist yet, so
-        // sending them would be a broken-packet kick, not a
-        // join. PlayerSpawn follows on RequestChunkRadius
-        // (see that arm); the session never becomes
-        // spawned/initialized in world terms.
-        let translated_protocol = self
+        // Translated session: same pre-spawn burst as native,
+        // with StartGame (and ItemRegistry >=776) encoded in
+        // the client's protocol shape; every other packet is
+        // rewritten by the outbound translator at send time.
+        // Per-player permission below: an ops.txt operator
+        // gets operator UI even with op-all-players=false,
+        // and a member never advertises operator.
+        let protocol = self
             .players
             .get(&addr)
             .and_then(|p| p.adapter.as_ref())
-            .filter(|a| !a.is_native())
-            .map(|a| a.protocol());
-        if let Some(protocol) = translated_protocol {
-            let world = self.world_state();
-            let mut start_cfg =
-                StartGameConfig::from_config(&self.config());
-            start_cfg.bonus_chest = self.bonus_chest_level_settings;
-            if let Some(player) = self.players.get_mut(&addr) {
-                player.sync_state();
-                let packet = multiprotocol::start_game_packet_for(
-                    protocol,
-                    &player.state,
-                    &world,
-                    &start_cfg,
-                );
-                player.send_packet(packet);
-                player.phase = PlayerStateKind::Spawn;
-                log_line(format!(
-                    "[join] {} start game sent for protocol {} \
-                     (Minecraft {}); waiting for chunk radius",
-                    player.username(),
-                    protocol,
-                    multiprotocol::game_version(protocol)
-                        .unwrap_or("unknown")
-                ));
-            }
-            return;
-        }
+            .map(|a| a.protocol())
+            .unwrap_or(PROTOCOL_VERSION);
         let world = self.world_state();
         // StartGame config snapshot once per join (before the
         // player borrow): a /reload mid-join cannot split
@@ -14355,6 +14910,10 @@ impl Game {
         // slots and HeavyGate timing are untouched.
         let mut start_cfg = start_cfg;
         start_cfg.bonus_chest = self.bonus_chest_level_settings;
+        // Per-player permission (see note above).
+        start_cfg.player_permissions =
+            if self.players.get(&addr).map(|p| p.state.op)
+                .unwrap_or(false) { 2 } else { 1 };
         let names: Vec<String> = self
             .players
             .values()
@@ -14388,15 +14947,30 @@ impl Game {
         // visibility, chat restriction, disable-player-
         // interaction, block-network-ids-are-hashes, movement
         // and permission fields); join order below unchanged.
-        let mut packets = vec![
-            start_game_packet_with(state, &world, &start_cfg),
+        let start_game = if protocol == PROTOCOL_VERSION {
+            start_game_packet_with(state, &world, &start_cfg)
+        } else {
+            multiprotocol::start_game_packet_for(
+                protocol, state, &world, &start_cfg,
+            )
+        };
+        // PocketMine PreSpawn order: StartGame, then
+        // ItemRegistry (>=776), then actor identifiers.
+        let mut packets: Vec<Vec<u8>> = vec![start_game];
+        if let Some(registry_packet) =
+            multiprotocol::item_registry_packet_for(protocol)
+        {
+            packets.push(registry_packet);
+        }
+        packets.extend([
+
             available_actor_identifiers_packet(),
             biome_definition_list_packet(),
             update_attributes_packet(state),
             abilities_packet,
             update_adventure_settings_packet(&AdventureSettings::default()),
             set_actor_data_packet(state),
-        ];
+        ]);
         // 072-crafting hook 4: real container ids (12/6/34).
         packets.extend(player_inventory_packets(
             &state.inventory, &state.armor, &state.offhand));
@@ -14747,10 +15321,11 @@ impl Game {
                                 }
                             }
                             let _guard = Guard;
-                            for batch in keys.chunks(if cfg!(target_os = "android") { 6 } else { 12 }) {
-                                let _ =
-                                    world.chunk_packets_parallel(batch);
-                            }
+                            // No batch barrier (see warmup):
+                            // one work-stolen sweep over the
+                            // bounded prefetch set.
+                            let _ =
+                                world.chunk_packets_parallel(&keys);
                         });
                     if spawned.is_err() {
                         PREFETCHING.store(false, Ordering::SeqCst);
@@ -16901,6 +17476,21 @@ impl Game {
         .all(|v| v.is_finite())
         {
             return; // PocketMine rejects NaN/INF movement
+        }
+        // Dead players do not move or interact: the death
+        // screen client may still stream auth input (corpse
+        // falling, joystick held), and accepting its position
+        // let the corpse steer/fall server-side, then fight
+        // the respawn teleport (force_move_sync corrections,
+        // broken movement after respawn). Keep the auth tick
+        // fresh so the respawn MovePlayer tick is current.
+        if self.players.get(&addr).is_some_and(|p| p.dead) {
+            if let Some(player) = self.players.get_mut(&addr) {
+                player.state.last_auth_tick = inp.tick;
+                player.last_auth_tick = inp.tick;
+                player.last_auth_time = Some(Instant::now());
+            }
+            return;
         }
         let flags = inp.flags;
         let mut changed_meta = false;
@@ -26885,7 +27475,9 @@ impl Game {
                     [0.0, 0.15, 0.0], 10, dim);
             }
             for stack in drops {
-                if resolve_item_name(&stack.name).is_none() {
+                if resolve_item_name(&stack.name).is_none()
+                    && !multiprotocol::is_original(&stack.name)
+                {
                     continue;
                 }
                 let velocity = [
@@ -26899,6 +27491,15 @@ impl Game {
                 // table, see register_dropped_side).
                 let (item, side_tree) =
                     Self::cstack_to_item_fresh(&stack);
+                let item = if multiprotocol::is_original(&item.name)
+                {
+                    let mut converted = multiprotocol::drop_stack(
+                        &item.name, item.count, item.meta);
+                    converted.stack_id = item.stack_id;
+                    converted
+                } else {
+                    item
+                };
                 self.register_dropped_side(&item, &side_tree);
                 self.spawn_item_entity(
                     item,
@@ -26950,6 +27551,14 @@ impl Game {
             let mut drops = block_drop_selection(
                 &name, held.as_deref(), silk, fortune, growth,
                 &broken_states, roll, &mut self.rng);
+            // Newer-than-native original block: it drops
+            // itself (as the real-named substitute stack),
+            // never the substitute's own item.
+            if drops.is_empty()
+                && multiprotocol::is_original(&name)
+            {
+                drops.push((name.clone(), 1));
+            }
             // BH wave2 block.drop_item: full list known,
             // after block.break before, before spawning.
             // drops rewrite = item names (count 1 each);
@@ -26995,7 +27604,10 @@ impl Game {
             let drop_names: Vec<String> = drops.iter()
                 .map(|(n, _)| n.clone()).collect();
             for (item_name, count) in drops {
-                if count <= 0 || resolve_item_name(&item_name).is_none() {
+                if count <= 0
+                    || (resolve_item_name(&item_name).is_none()
+                        && !multiprotocol::is_original(&item_name))
+                {
                     continue;
                 }
                 // The content-carrying shulker item already dropped.
@@ -27026,7 +27638,8 @@ impl Game {
                     0.15,
                     self.rng.uniform(-0.05, 0.05),
                 ];
-                let item = ItemStack::new(item_name, count, meta);
+                let item = multiprotocol::drop_stack(
+                    &item_name, count, meta);
                 if !patterns.is_empty() {
                     self.banner_patterns
                         .insert(item.stack_id, patterns);
@@ -30911,6 +31524,83 @@ impl Game {
         // soil duplicate, so the bamboo item never
         // reaches it; replaceable-target / may-build
         // gates stay here, support is live48's alone.
+        // Substitute identity: a marked stack (e.g. brown
+        // carpet named "Leaf Litter") places the original
+        // block, not the substitute. Representative original
+        // state; clients that do not know it see the
+        // substitute again on the wire.
+        let held_original = self
+            .players
+            .get(&addr)
+            .and_then(|p| p.inv.held_item())
+            .and_then(|stack| {
+                multiprotocol::stack_original(stack)
+            })
+            .filter(|original| {
+                multiprotocol::is_original(original)
+            });
+        if let Some(original) = held_original {
+            let Some(target) =
+                velors_world::level::bedrock_placement_target(
+                    pos,
+                    face,
+                    is_replaceable(&clicked_name)
+                        && clicked_name != "minecraft:snow_layer",
+                )
+            else {
+                self.resync_blocks(addr, pos);
+                return false;
+            };
+            let (lo_y, hi_y) = dimension_heights(dim);
+            if !(lo_y..=hi_y).contains(&target.1)
+                || !is_replaceable(&self.world.block_name(
+                    target.0, target.1, target.2, dim))
+            {
+                self.resync_blocks(addr, pos);
+                return false;
+            }
+            let Some(runtime) =
+                multiprotocol::representative_hash(&original)
+            else {
+                self.resync_blocks(addr, pos);
+                return false;
+            };
+            let place_ev = self.fire_plugin_before(
+                "block.place", json!({
+                    "player": self.plugin_player_json(addr),
+                    "block": original, "dimension": dim,
+                    "position": { "x": target.0,
+                                  "y": target.1,
+                                  "z": target.2 },
+                    "clicked": { "x": pos.0, "y": pos.1,
+                                 "z": pos.2 },
+                }));
+            if place_ev.get("cancelled")
+                .and_then(|c| c.as_bool())
+                .unwrap_or(false)
+            {
+                self.resync_blocks(addr, target);
+                return false;
+            }
+            self.set_block_broadcast(target, dim, &original, runtime);
+            if let Some((runtime_id, sneaking)) =
+                self.players.get(&addr)
+                    .map(|p| (p.runtime_id(), p.state.sneaking))
+            {
+                self.queue_sculk_vibration(
+                    dim, target, VibrationSource::BlockPlace,
+                    Some(runtime_id as u64), sneaking);
+            }
+            self.fire_plugin_after("block.place", json!({
+                "player": self.plugin_player_json(addr),
+                "block": original, "dimension": dim,
+                "position": { "x": target.0, "y": target.1,
+                              "z": target.2 },
+            }));
+            self.consume_held_for_place(addr, &held_name);
+            self.notify_block_changed(dim, target);
+            return true;
+        }
         if held_name == "minecraft:bamboo" {
             // Velors BlockPlaceContext resolution
             // (level::bedrock_placement_target): a
@@ -34517,6 +35207,25 @@ impl Game {
                 player.state.pitch = pitch.clamp(-90.0, 90.0);
             }
             player.force_move_sync = true;
+            // MovePlayer tick must be the client's CURRENT
+            // tick, not the last auth tick received: after a
+            // death screen (auth input paused, client tick
+            // still counting) the stale tick made the client
+            // replay buffered inputs over the teleport --
+            // rubber-band movement after respawn. Estimate
+            // the client tick from wall time since the last
+            // auth packet (20 ticks/s); a live auth stream
+            // makes this a no-op.
+            if let Some(t) = player.last_auth_time {
+                let elapsed_ticks =
+                    (t.elapsed().as_millis() / 50) as u64;
+                if elapsed_ticks > 0 {
+                    player.last_auth_tick += elapsed_ticks;
+                    player.state.last_auth_tick =
+                        player.last_auth_tick;
+                    player.last_auth_time = Some(Instant::now());
+                }
+            }
             player.sync_state();
             let packets = vec![
                 move_player_packet(&player.state, 2, player.last_auth_tick),
@@ -35985,14 +36694,21 @@ impl Game {
             // `velors:end_spike_guarded` tag (selector-
             // visible), synced onto a pre-existing
             // crystal on the cell as well as fresh spawns.
-            if existing.contains(&crystal.cell) {
+            let near_existing = existing.iter().any(|c| {
+                (c.0 - crystal.cell.0).abs() <= 10
+                    && (c.2 - crystal.cell.2).abs() <= 10
+                    && (c.1 - crystal.cell.1).abs() <= 20
+            });
+            if near_existing {
                 if crystal.guarded {
                     for mob in self.dims[idx].mobs.iter_mut() {
                         let cell = (
                             mob.position[0].floor() as i32,
                             mob.position[1].floor() as i32,
                             mob.position[2].floor() as i32);
-                        if cell == crystal.cell
+                        if (cell.0 - crystal.cell.0).abs() <= 10
+                            && (cell.2 - crystal.cell.2).abs() <= 10
+                            && (cell.1 - crystal.cell.1).abs() <= 20
                             && (mob.short == "ender_crystal"
                                 || mob.short == "end_crystal")
                         {
@@ -36032,6 +36748,10 @@ impl Game {
         if let Some(mob) = self.dims[idx].find_mob_mut(id)
         {
             mob.no_gravity = true;
+            // Fight centre is the exit podium, not the
+            // spawn point: the bedrock dragon goals ring
+            // around `home`.
+            mob.home = [0.5, 65.0, 0.5];
         }
     }
 
@@ -38912,6 +39632,31 @@ impl Game {
                     .unwrap_or(false);
             let short = ent.identifier.rsplit(':').next()
                 .unwrap_or(&ent.identifier);
+            // End fight entities are also spawned by the
+            // local fight machine (ensure_end_entities runs
+            // before these chunks materialise): a bedrock
+            // crystal/dragon record for a pillar/fight that
+            // already has one must not double it (20
+            // crystals seen on 10 pillars before this).
+            if matches!(short, "ender_crystal" | "end_crystal")
+                && self.dims[dim_idx(dim)].mobs.iter().any(|m| {
+                    !m.dead
+                        && matches!(m.short.as_str(),
+                            "ender_crystal" | "end_crystal")
+                        && (m.position[0] - ent.x).abs() <= 10.0
+                        && (m.position[2] - ent.z).abs() <= 10.0
+                        && (m.position[1] - ent.y).abs() <= 20.0
+                })
+            {
+                continue;
+            }
+            if short == "ender_dragon"
+                && self.dims[dim_idx(dim)].mobs.iter().any(|m| {
+                    !m.dead && m.short == "ender_dragon"
+                })
+            {
+                continue;
+            }
             let id = self.spawn_mob(
                 short, [ent.x, ent.y, ent.z], dim, false,
                 baby, None, Some(ent.persistent));
@@ -41870,14 +42615,14 @@ impl Game {
     /// projectiles, XP orbs. Events are applied sequentially after.
 
     /// Build the real block grid the Bedrock sidecar paths
-    /// and senses over: 49x25x49 around the snapshot mobs'
+    /// and senses over: 81x25x81 around the snapshot mobs'
     /// centroid in `dimension`, palette-encoded with
     /// registry flags per block name (solid/water/lava/
     /// door/fence/slab/stairs/trapdoor/leaves/hurts/
     /// climbable/gate, plus the open state for doors,
     /// gates and trapdoors). Cells outside the grid read
     /// as air in the sidecar, so follow-range targeting
-    /// beyond +-24 blocks is the honest grid limit.
+    /// beyond +-40 blocks is the honest grid limit.
     fn bedrock_block_grid(
         world: &World,
         dimension: i32,
@@ -41892,11 +42637,11 @@ impl Game {
             in_dim.iter().map(|s| s.pos[1]).sum::<f64>() / n,
             in_dim.iter().map(|s| s.pos[2]).sum::<f64>() / n,
         ];
-        let size = [49usize, 25, 49];
+        let size = [81usize, 25, 81];
         let origin = [
-            centre[0].floor() as i32 - 24,
+            centre[0].floor() as i32 - 40,
             centre[1].floor() as i32 - 12,
-            centre[2].floor() as i32 - 24,
+            centre[2].floor() as i32 - 40,
         ];
         // Cached chunks only, fetched once per chunk column
         // (not per cell), and palette/flags computed once
@@ -41918,13 +42663,19 @@ impl Game {
         let cz0 = origin[2].div_euclid(16);
         let cx1 = (origin[0] + size[0] as i32 - 1).div_euclid(16);
         let cz1 = (origin[2] + size[2] as i32 - 1).div_euclid(16);
-        let mut columns: HashMap<(i32, i32), Option<Arc<ChunkData>>> =
-            HashMap::new();
+        // Fixed array indexed arithmetically below instead
+        // of a per-cell HashMap lookup: the grid spans at
+        // most 5x5 chunk columns, laid out row-major by cz.
+        // Fetch order is unchanged (cx outer, cz inner).
+        let cols_x = (cx1 - cx0 + 1) as usize;
+        let cols_z = (cz1 - cz0 + 1) as usize;
+        let mut columns: Vec<Option<Arc<ChunkData>>> =
+            vec![None; cols_x * cols_z];
         for cx in cx0..=cx1 {
             for cz in cz0..=cz1 {
-                columns.insert(
-                    (cx, cz),
-                    world.chunk_if_cached(dimension, cx, cz));
+                columns[(cz - cz0) as usize * cols_x
+                    + (cx - cx0) as usize] =
+                    world.chunk_if_cached(dimension, cx, cz);
             }
         }
         let palette_idx = |runtime: i32,
@@ -42022,26 +42773,43 @@ impl Game {
             by_runtime.insert(runtime, idx as u16);
             idx as u16
         };
+        // Last-runtime palette cache: terrain/air runs repeat
+        // the same runtime for long stretches along x, so
+        // most cells skip the palette HashMap entirely. Cell
+        // order and palette insertion order are unchanged --
+        // a runtime still enters the palette at its first
+        // cell, exactly as before.
+        let mut last_runtime: Option<i32> = None;
+        let mut last_idx: u16 = 0;
         for y in 0..size[1] {
+            let by = origin[1] + y as i32;
             for z in 0..size[2] {
+                let bz = origin[2] + z as i32;
+                let row = (bz.div_euclid(16) - cz0) as usize
+                    * cols_x;
+                let lz = bz.rem_euclid(16);
                 for x in 0..size[0] {
-                    let (bx, by, bz) = (
-                        origin[0] + x as i32,
-                        origin[1] + y as i32,
-                        origin[2] + z as i32,
-                    );
-                    let runtime = columns
-                        .get(&(bx.div_euclid(16),
-                               bz.div_euclid(16)))
-                        .and_then(|c| c.as_ref())
+                    let bx = origin[0] + x as i32;
+                    // bx is inside the grid by construction,
+                    // so its column index is inside `columns`.
+                    let runtime = columns[row
+                        + (bx.div_euclid(16) - cx0) as usize]
+                        .as_ref()
                         .map(|chunk| chunk.block_at(
-                            bx.rem_euclid(16), by,
-                            bz.rem_euclid(16)))
+                            bx.rem_euclid(16), by, lz))
                         .unwrap_or(air_runtime);
-                    cells.push(palette_idx(
-                        runtime,
-                        &mut palette,
-                        &mut palette_by_runtime));
+                    let idx = if last_runtime == Some(runtime) {
+                        last_idx
+                    } else {
+                        let idx = palette_idx(
+                            runtime,
+                            &mut palette,
+                            &mut palette_by_runtime);
+                        last_runtime = Some(runtime);
+                        last_idx = idx;
+                        idx
+                    };
+                    cells.push(idx);
                 }
             }
         }
@@ -42100,9 +42868,10 @@ impl Game {
             let mut counts = [0i32; 3];
             for dim in self.dims.iter() {
                 for m in dim.mobs.iter() {
-                    if m.short == "ender_crystal" && !m.dead {
+                    if (m.short == "ender_crystal"
+                        || m.short == "end_crystal") && !m.dead {
                         if let Some(c) = counts
-                            .get_mut((m.dimension + 1) as usize) {
+                            .get_mut(m.dimension.clamp(0, 2) as usize) {
                             *c += 1;
                         }
                     }
@@ -42118,10 +42887,15 @@ impl Game {
                 {
                     continue;
                 }
+                // The dragon must never freeze mid-flight
+                // outside simulation distance while a player
+                // is in its dimension (vanilla keeps the
+                // fight ticking); other mobs use sim range.
                 let near = views.iter().any(|v| {
                     v.dimension == m.dimension
-                        && entities::dist(m.position, v.position)
-                            <= sim_blocks
+                        && (m.short == "ender_dragon"
+                            || entities::dist(m.position, v.position)
+                                <= sim_blocks)
                 });
                 if !near {
                     continue;
@@ -42150,12 +42924,22 @@ impl Game {
                         .unwrap_or("hostile"),
                     behavior: def.map(|d| d.behavior.as_str())
                         .unwrap_or("melee"),
-                    width: m.width(),
-                    height: m.height(),
+                    width: if m.short == "ender_dragon" {
+                        8.0
+                    } else { m.width() },
+                    height: if m.short == "ender_dragon" {
+                        4.0
+                    } else { m.height() },
                     speed: def.map(|d| d.speed
-                        * m.move_speed_mult).unwrap_or(2.5),
+                        * m.move_speed_mult).unwrap_or(
+                        if m.short == "ender_dragon" {
+                            10.0
+                        } else { 2.5 }),
                     follow_range: def.map(|d| d.follow)
-                        .unwrap_or(32.0),
+                        .unwrap_or(
+                            if m.short == "ender_dragon" {
+                                128.0
+                            } else { 32.0 }),
                     flies: def.map(|d| d.flies).unwrap_or(false)
                         || m.no_gravity,
                     on_ground: m.on_ground,
@@ -42216,7 +43000,7 @@ impl Game {
                         .map(|v| v.seeds).unwrap_or(0),
                     anger: m.brain.anger,
                     crystals: crystal_counts
-                        .get((m.dimension + 1) as usize)
+                        .get(m.dimension.clamp(0, 2) as usize)
                         .copied().unwrap_or(0),
                     offhand: m.piglin.offhand.as_ref()
                         .map(|(n, _)| n.clone()),
@@ -42246,21 +43030,24 @@ impl Game {
                      decision cap; the rest idle this tick",
                     snaps.len()));
             }
-            let pp = players[0].pos;
+            let nearest = |s: &bedrock::MobSnapshot| {
+                players.iter()
+                    .filter(|p| p.dimension == s.dimension)
+                    .map(|p| (s.pos[0] - p.pos[0]).powi(2)
+                        + (s.pos[1] - p.pos[1]).powi(2)
+                        + (s.pos[2] - p.pos[2]).powi(2))
+                    .fold(f64::INFINITY, f64::min)
+            };
             snaps.sort_by(|a, b| {
-                let da = (a.pos[0] - pp[0]).powi(2)
-                    + (a.pos[2] - pp[2]).powi(2);
-                let db = (b.pos[0] - pp[0]).powi(2)
-                    + (b.pos[2] - pp[2]).powi(2);
-                da.partial_cmp(&db)
+                nearest(a).partial_cmp(&nearest(b))
                     .unwrap_or(std::cmp::Ordering::Equal)
             });
             snaps.truncate(64);
         }
         // Real block grid around the snapshot mobs, resent
-        // every 4 ticks (the sidecar caches it); one grid
+        // every 6 ticks (the sidecar caches it); one grid
         // per dimension present in the batch.
-        let grids = if ctx.tick % 4 == 0 {
+        let grids = if ctx.tick % 6 == 0 {
             let mut dims: Vec<i32> = snaps.iter()
                 .map(|s| s.dimension).collect();
             dims.sort_unstable();
@@ -42397,7 +43184,8 @@ impl Game {
                             // case used to move every Mob into
                             // a fresh Vec and back each tick.
                             let any_far = dim.mobs.iter().any(|m| {
-                                !dim_views.iter().any(|v| {
+                                m.short != "ender_dragon"
+                                && !dim_views.iter().any(|v| {
                                     entities::dist(
                                         m.position, v.position)
                                         <= sim_blocks
@@ -42408,7 +43196,8 @@ impl Game {
                                     std::mem::take(&mut dim.mobs)
                                         .into_iter()
                                         .partition(|m| {
-                                            dim_views.iter().any(|v| {
+                                            m.short == "ender_dragon"
+                                            || dim_views.iter().any(|v| {
                                                 entities::dist(
                                                     m.position, v.position)
                                                     <= sim_blocks
@@ -45566,6 +46355,11 @@ impl Game {
             if parts.first().map(|h| h.eq_ignore_ascii_case("summon"))
                 .unwrap_or(false)
                 && parts.len() >= 2
+                // /summon is permission 1 (operator) in
+                // COMMAND_DEFS; this shortcut must not bypass
+                // the gate commands::execute_command applies.
+                && self.players.get(&addr)
+                    .map(|p| p.state.op).unwrap_or(false)
             {
                 let short = parts[1].rsplit(':').next()
                     .unwrap_or(parts[1]).to_lowercase();
@@ -46216,6 +47010,7 @@ impl Game {
             }
             Effect::Ban { name, reason } => {
                 self.bans.insert(name.to_lowercase(), reason.clone());
+                self.persist_access_lists();
                 let addrs: Vec<SocketAddr> = self
                     .players
                     .values()
@@ -46231,6 +47026,7 @@ impl Game {
             }
             Effect::BanIp { address, reason } => {
                 self.ip_bans.insert(address.clone(), reason.clone());
+                self.persist_access_lists();
                 let addrs: Vec<SocketAddr> = self
                     .players
                     .values()
@@ -46246,9 +47042,11 @@ impl Game {
             }
             Effect::Pardon { name } => {
                 self.bans.remove(&name.to_lowercase());
+                self.persist_access_lists();
             }
             Effect::PardonIp { address } => {
                 self.ip_bans.remove(&address);
+                self.persist_access_lists();
             }
             Effect::SetOp { name, op } => {
                 if op {
@@ -46256,31 +47054,44 @@ impl Game {
                 } else {
                     self.ops.remove(&name.to_lowercase());
                 }
-                for player in self.players.values_mut() {
-                    if player.username().eq_ignore_ascii_case(&name) {
-                        player.state.op = op;
-                        player.sync_state();
-                        let pkt = update_abilities_packet_with(
-                        player.runtime_id(), &player.abilities());
-                        player.send_packet(pkt);
-                    }
+                self.persist_access_lists();
+                let addrs: Vec<SocketAddr> = self.players.iter()
+                    .filter(|(_, p)| p.username()
+                        .eq_ignore_ascii_case(&name))
+                    .map(|(a, _)| *a).collect();
+                for addr in addrs {
+                    // sync_player_op also clamps creative/
+                    // spectator back to the default on deop.
+                    self.sync_player_op(addr, op);
                 }
             }
-            Effect::Whitelist { action, name } => match action.as_str() {
-                "on" => self.whitelist_enabled = true,
-                "off" => self.whitelist_enabled = false,
-                "add" => {
-                    if let Some(name) = name {
-                        self.whitelist.insert(name.to_lowercase());
+            Effect::Whitelist { action, name } => {
+                match action.as_str() {
+                    "on" => {
+                        self.whitelist_enabled = true;
+                        self.persist_whitelist_toggle();
                     }
-                }
-                "remove" => {
-                    if let Some(name) = name {
-                        self.whitelist.remove(&name.to_lowercase());
+                    "off" => {
+                        self.whitelist_enabled = false;
+                        self.persist_whitelist_toggle();
                     }
+                    "add" => {
+                        if let Some(name) = name {
+                            self.whitelist
+                                .insert(name.to_lowercase());
+                            self.persist_access_lists();
+                        }
+                    }
+                    "remove" => {
+                        if let Some(name) = name {
+                            self.whitelist
+                                .remove(&name.to_lowercase());
+                            self.persist_access_lists();
+                        }
+                    }
+                    _ => {}
                 }
-                _ => {}
-            },
+            }
             Effect::Tag {
                 targets,
                 action,

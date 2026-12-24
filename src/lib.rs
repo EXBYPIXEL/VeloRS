@@ -558,6 +558,13 @@ pub mod console {
         ("say", "Broadcast a message as [Server]", "/say <message>"),
         ("version", "Show velors / Minecraft / protocol version", "/version"),
         ("reload", "Re-read server.properties and apply live", "/reload"),
+        ("op", "Grant operator status (persisted to ops.txt)", "/op <player>"),
+        ("deop", "Revoke operator status (persisted to ops.txt)", "/deop <player>"),
+        ("whitelist", "Manage the whitelist (persisted)", "/whitelist <on|off|add|remove|list> [player]"),
+        ("ban", "Ban a player (persisted to banned-players.txt)", "/ban <player> [reason]"),
+        ("pardon", "Unban a player", "/pardon <player>"),
+        ("ban-ip", "Ban an IP address (persisted to banned-ips.txt)", "/ban-ip <address> [reason]"),
+        ("pardon-ip", "Unban an IP address", "/pardon-ip <address>"),
         ("noai", "Show/set the Velors No AI switch", "/noai [on|off|status]"),
         ("stop", "Stop the server gracefully", "/stop"),
     ];

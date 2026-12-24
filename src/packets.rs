@@ -792,7 +792,10 @@ impl Default for PlayerState {
             sneaking: false,
             flying: false,
             gamemode: 0,
-            op: true,
+            // Member by default: operator is granted only
+            // from ops.txt / an explicit op-all opt-in at
+            // login, never by a struct default.
+            op: false,
             selected_slot: 0,
             inventory: vec![None; 36],
             armor: vec![None; 4],
@@ -1435,6 +1438,25 @@ fn write_plain_stack(w: &mut Writer, stack: Option<&ItemStack>) {
     write_stack(w, stack, StackWireForm::Plain);
 }
 
+/// Plain stack bytes (creative entries / results).
+pub fn item_plain_bytes(stack: Option<&ItemStack>) -> Vec<u8> {
+    let mut w = Writer::new();
+    write_plain_stack(&mut w, stack);
+    w.finish()
+}
+
+/// Byte-string stack extra data exactly as every native stack
+/// form writes it. Multi-version translation reuses this when it
+/// must change only the network id / descriptor framing around a
+/// stack; the NBT (including a substitute stack's real-name and
+/// original-identity marker), can-place/can-destroy lists and
+/// shield tick therefore cannot drift from the native encoder.
+pub fn item_stack_extra_bytes(stack: &ItemStack) -> Vec<u8> {
+    let mut w = Writer::new();
+    write_stack_extra(&mut w, stack);
+    w.finish()
+}
+
 // ---------------------------------------------------------------------------
 // Builders: login / spawn sequence
 // ---------------------------------------------------------------------------
@@ -1628,8 +1650,8 @@ pub fn gamerules_bytes(rules: &[(String, GameRuleValue)], start_game: bool) -> V
 /// true->false, ClientSideGeneration false->true,
 /// MovementType 0 (client-auth) -> 1 (server-auth),
 /// ServerAuthoritativeBlockBreaking true->false, and
-/// PlayerPermissions 1 (member) -> 2 (operator, the intentional
-/// `op-all-players=true` deviation). The movement/permission
+/// PlayerPermissions stays 1 (member): only ops.txt /
+/// an explicit `op-all-players=true` opt-in grants operator. The movement/permission
 /// changes need EXBY's phone test before any claim.
 ///
 /// Exact server.rs swap (send_pre_spawn, currently
@@ -5224,6 +5246,78 @@ pub fn display_name_nbt(pretty: &str) -> Vec<u8> {
     v
 }
 
+/// NBT key carrying the ORIGINAL block/item id on a
+/// substitute stack (multi-version lane): the wire item is
+/// the substitute an older client knows (leaf litter shown
+/// as brown carpet), `display.Name` is the original's real
+/// name, and this key lets the server recover the original
+/// identity when the stack is placed / picked / dropped
+/// again instead of silently turning it into the substitute.
+pub const SUBSTITUTE_ORIGINAL_KEY: &str = "velors_original";
+
+/// LE-NBT for a substitute stack: display name = the
+/// original's pretty name, plus the original id marker.
+pub fn substitute_stack_nbt(original: &str) -> Vec<u8> {
+    fn named(out: &mut Vec<u8>, tag: u8, name: &str) {
+        out.push(tag);
+        out.extend_from_slice(&(name.len() as i16).to_le_bytes());
+        out.extend_from_slice(name.as_bytes());
+    }
+    fn string_entry(out: &mut Vec<u8>, name: &str, value: &str) {
+        named(out, 8, name);
+        out.extend_from_slice(&(value.len() as i16).to_le_bytes());
+        out.extend_from_slice(value.as_bytes());
+    }
+    let mut v = Vec::new();
+    v.push(10u8);
+    v.extend_from_slice(&0i16.to_le_bytes()); // root
+    named(&mut v, 10, "display");
+    string_entry(&mut v, "Name", &pretty_item_name(original));
+    v.push(0); // end display
+    string_entry(&mut v, SUBSTITUTE_ORIGINAL_KEY, original);
+    v.push(0); // end root
+    v
+}
+
+/// Original id carried by a substitute stack's NBT, if any.
+/// Scans for the exact LE-NBT string entry written by
+/// [`substitute_stack_nbt`]; a stack without the marker (a
+/// genuine substitute item, e.g. real brown carpet) is
+/// `None` and keeps its own identity everywhere.
+pub fn substitute_original_from_nbt(
+    nbt: Option<&[u8]>,
+) -> Option<String> {
+    let nbt = nbt?;
+    let key = SUBSTITUTE_ORIGINAL_KEY.as_bytes();
+    let mut needle = Vec::with_capacity(key.len() + 3);
+    needle.push(8u8);
+    needle.extend_from_slice(&(key.len() as i16).to_le_bytes());
+    needle.extend_from_slice(key);
+    let at = nbt
+        .windows(needle.len())
+        .position(|w| w == needle.as_slice())?;
+    let rest = &nbt[at + needle.len()..];
+    if rest.len() < 2 {
+        return None;
+    }
+    let len = i16::from_le_bytes([rest[0], rest[1]]);
+    if len <= 0 || rest.len() < 2 + len as usize {
+        return None;
+    }
+    let value = std::str::from_utf8(&rest[2..2 + len as usize]).ok()?;
+    // Only a namespaced id the substitute table could have
+    // written; anything else is foreign NBT, not identity.
+    if value.contains(':')
+        && value
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "_:./-".contains(c))
+    {
+        Some(value.to_string())
+    } else {
+        None
+    }
+}
+
 pub fn pretty_item_name(id: &str) -> String {
     id.trim_start_matches("minecraft:").split('_')
         .map(|w| { let mut c = w.chars();
@@ -5242,7 +5336,9 @@ fn creative_items_with_substitutes() -> Vec<ItemStack> {
         let mut it = line.split('\t');
         let (Some(orig), Some(sub)) = (it.next(), it.next()) else { continue };
         let mut stack = ItemStack::new(sub.to_string(), 1, 0);
-        stack.nbt = Some(display_name_nbt(&pretty_item_name(orig)));
+        // Real name in the menu + original identity marker,
+        // so a creative pick places the original block.
+        stack.nbt = Some(substitute_stack_nbt(orig));
         items.push(stack);
     }
     items
@@ -5280,7 +5376,19 @@ pub fn creative_content_packet() -> Vec<u8> {
         w.varuint(items.len() as u64);
         for (i, stack) in items.iter().enumerate() {
             w.varuint(i as u64 + 1);
-            write_plain_stack(&mut w, Some(stack));
+            // Menu entries are single items on the wire: the
+            // template count is the max stack size (the staged
+            // pick budget), and sending it made the client
+            // render "64" (or 16) on every creative-menu entry.
+            // Staging still clones the full template, so a pick
+            // can still take a full stack.
+            if stack.count == 1 {
+                write_plain_stack(&mut w, Some(stack));
+            } else {
+                let mut single = stack.clone();
+                single.count = 1;
+                write_plain_stack(&mut w, Some(&single));
+            }
         }
         w.finish()
     };
@@ -9255,8 +9363,8 @@ mod tests {
         assert!(cfg.client_side_chunk_generation,
             "client-side-chunk-generation-enabled default true");
         assert!(cfg.enable_lan_visibility);
-        assert_eq!(cfg.player_permissions, 2,
-            "op-all-players=true deviation -> operator");
+        assert_eq!(cfg.player_permissions, 1,
+            "secure public default: member (op only via ops.txt)");
         assert_eq!(cfg.server_chunk_tick_radius, 4,
             "simulation-distance default");
         assert_eq!(cfg.chat_restriction,
@@ -9278,7 +9386,7 @@ mod tests {
         live.texturepack_required = true;
         live.client_side_chunk_generation_enabled = false;
         live.enable_lan_visibility = false;
-        live.op_all_players = false;
+        live.op_all_players = true;
         live.simulation_distance = 7;
         live.chat_restriction = "disabled".into();
         live.disable_player_interaction = true;
@@ -9290,7 +9398,7 @@ mod tests {
         assert!(cfg.texture_packs_required);
         assert!(!cfg.client_side_chunk_generation);
         assert!(!cfg.enable_lan_visibility);
-        assert_eq!(cfg.player_permissions, 1, "member");
+        assert_eq!(cfg.player_permissions, 2, "explicit op-all opt-in -> operator");
         assert_eq!(cfg.server_chunk_tick_radius, 7);
         assert_eq!(cfg.chat_restriction,
             config::ChatRestriction::Disabled);
@@ -10381,7 +10489,9 @@ mod tests {
             assert_eq!(nid, stack.numeric_id() as i64,
                        "{}", stack.name);
             assert!(stack.count > 0, "{}", stack.name);
-            assert_eq!(r.le16(), Some(stack.count as u16),
+            // Wire count is always 1 (menu entry), whatever
+            // the template's staged stack size is.
+            assert_eq!(r.le16(), Some(1),
                        "{}", stack.name);
             assert_eq!(r.varuint(), Some(stack.meta as u64),
                        "{}", stack.name);
@@ -12496,11 +12606,8 @@ mod tests {
             0xBB, 0x01, 42, 0, 0, 0, 0, 0, 0, 0, 2, 1, 1, 1, 0,
         ]);
         assert_eq!(pkt.len(), 15 + 16);
-        // Non-operator perms are 1 / 0. PlayerState::default
-        // is an operator fixture (op: true), so clear it
-        // explicitly — otherwise this encodes operator perms
-        // 2 / 1, which is correct encoder behaviour for the
-        // default but not the member case pinned here.
+        // Non-operator perms are 1 / 0 (the member case
+        // pinned here; PlayerState::default is a member).
         let mut member = PlayerState::default();
         member.runtime_id = 7;
         member.op = false;
