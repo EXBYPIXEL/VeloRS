@@ -1,0 +1,21 @@
+cff-version: 1.2.0
+message: "If you use velors, please cite it as below."
+title: "velors — Minecraft Bedrock server software in Rust"
+abstract: "Fast, multithreaded, open-source Minecraft: Bedrock Edition server software written in Rust for Android, Windows and Linux, with selectable world-generation and mob-AI engines, multi-version clients on one port, and a plugin API (Rust, Python, Go, PHP SDKs)."
+type: software
+authors:
+  - name: "EXBYPIXEL"
+repository-code: "https://github.com/EXBYPIXEL/VeloRS"
+url: "https://velors.ir"
+license: LGPL-3.0-or-later
+keywords:
+  - minecraft
+  - minecraft-bedrock
+  - bedrock-server
+  - mcbe
+  - rust
+  - raknet
+  - game-server
+  - plugin-api
+  - world-generation
+  - mob-ai
