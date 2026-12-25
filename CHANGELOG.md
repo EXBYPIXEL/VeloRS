@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.8.5 (2026-12-25)
+
+- Performance: non-blocking mob AI IPC, movement coalescing and
+  per-recipient batching, cached binary mob grid, faster chunk
+  encoding and mob tick.
+- Java generation spawn crash fixed; nether spawn/portal, end
+  crystal/dragon and End City placement fixed.
+- Mob AI, bow, inventory, daylight burning and vanilla knockback
+  fixes; beacon, fishing and weather completed.
+- Complete command list (117), WaterdogPE proxy support, form
+  answer callbacks in all four plugin SDKs.
+- Version 0.8.5 (Android versionCode 34); three-platform builds.
+
 ## 0.8.4 (2026-12-24)
 
 - Sounds, survival drop/pickup, daylight burning, skeleton arrows and zombie range fixed.

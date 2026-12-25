@@ -1,3 +1,57 @@
+# velors 0.8.5 (2026-12-25)
+
+## فارسی
+
+### پرفورمنس
+- تیک سرور دیگر منتظر پاسخ موتور mob AI نمی‌ماند؛ انتظار تا ۵۰ میلی‌ثانیه‌ای هر تیک حذف شد.
+- حرکت بازیکن‌ها یک‌بار در هر تیک و به‌صورت بچ برای هر گیرنده ارسال می‌شود؛ صف خروجی شبکه بازطراحی شد و تأخیر چت زیر بار از چند ثانیه به حدود ۵۰ میلی‌ثانیه رسید.
+- انکود چانک ۴۰٪ سریع‌تر و تیک mob با ۲۰۰ ماب ۶۳٪ سریع‌تر شد؛ گرید بلاک mob AI کش و باینری شد.
+- در بنچمارک داخلی، سرور با ۱۰۰ بازیکن فعال روی دنیای فلت TPS ۲۰ را نگه داشت.
+
+### جنریشن و موتورها
+- کرش جنریشن java روی چانک اسپاون رفع شد؛ روستا، ماین‌شفت و سازه‌ها به‌درستی تولید می‌شوند و هر دو موتور جنریشن و mob AI (bedrock و java) از کانفیگ قابل انتخاب‌اند.
+- اسپاون ندر زیر سقف برمی‌گردد و پورتال ندر به‌درستی روشن و لینک می‌شود.
+- کریستال اند با یک ضربه منفجر می‌شود، دراگون از کریستال‌ها هیل می‌گیرد و End City با جای‌گذاری وانیلا تولید می‌شود.
+
+### گیم‌پلی
+- mob AI: کریپر به بازیکن نزدیک و منفجر می‌شود، پیلیجر و اسکلتون تیر می‌زنند، راوجر و واردن حمله می‌کنند و ویلیجر در روز فعالیت می‌کند.
+- تیرکمان با نگه‌داشتن کلیک تیر می‌زند و جهت تیر درست است؛ اینونتوری در باز کردن‌های بعدی هم باز می‌شود.
+- ماب‌های hostile در روز آتش می‌گیرند و می‌میرند؛ ناک‌بک طبق وانیلا شد.
+- بیکن، ماهیگیری با لوت وانیلا، افکت آب‌وهوا و چند مکانیک کوچک دیگر کامل شدند.
+- لیست کامندها کامل شد (۱۱۷ کامند) و اتصال از پشت پروکسی WaterdogPE پشتیبانی می‌شود.
+
+### پلاگین
+- کال‌بک پاسخ فرم برای هر چهار SDK (PHP، Python، Go و Rust) اضافه شد.
+
+فایل‌ها: `velors.apk` (versionCode 34)، `velors-windows-x86_64.zip` و `velors-linux-x86_64.zip`.
+
+## English
+
+### Performance
+- The server tick no longer blocks waiting on the mob AI engine; the up-to-50 ms per-tick wait is gone.
+- Player movement is coalesced and batched once per tick per recipient; the outbound network queue was reworked and chat latency under load dropped from seconds to around 50 ms.
+- Chunk encoding is 40% faster and the mob tick with 200 mobs is 63% faster; the mob AI block grid is cached and binary.
+- In internal benchmarks the server held 20 TPS with 100 active players on a flat world.
+
+### Generation and engines
+- Fixed the java generation crash on spawn chunks; villages, mineshafts and structures generate correctly, and both generation and mob AI engines (bedrock and java) are selectable in the config.
+- Nether spawns return below the roof and nether portals light and link correctly.
+- End crystals explode on a single hit, the dragon heals from crystals, and End Cities use vanilla placement.
+
+### Gameplay
+- Mob AI: creepers approach and detonate, pillagers and skeletons shoot, ravagers and wardens attack, and villagers stay active during the day.
+- Bows fire on held click with correct arrow orientation; the inventory opens reliably on repeated use.
+- Hostile mobs burn and die in daylight; knockback now matches vanilla.
+- Beacons, vanilla fishing loot, weather effects and several smaller mechanics are complete.
+- The command list is complete (117 commands) and connecting through a WaterdogPE proxy is supported.
+
+### Plugins
+- Form answer callbacks added to all four SDKs (PHP, Python, Go and Rust).
+
+Files: `velors.apk` (versionCode 34), `velors-windows-x86_64.zip`, `velors-linux-x86_64.zip`.
+
+---
+
 # velors 0.8.4 (2026-12-24)
 
 ## فارسی
