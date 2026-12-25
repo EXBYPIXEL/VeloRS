@@ -1,0 +1,7 @@
+# xeconomy configuration (velors plugin)
+#
+# Available keys (optional — defaults are used when omitted):
+#
+# max_money        = 9000000000000000   # maximum balance a player can hold
+# max_transactions = 100                # rolling transaction history size
+# default_money    = 0                  # starting balance for new players

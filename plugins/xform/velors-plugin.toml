@@ -1,0 +1,23 @@
+id = "xform"
+name = "XFormAPI"
+version = "0.1.0"
+api = "0.1"
+authors = ["haedarXD"]
+description = "Form & UI service for VeloRS"
+load = "postworld"
+provides = ["xform"]
+
+[runtime]
+kind = "native"
+entry = "libx_form_api.so"
+
+[capabilities]
+kv = true
+services = true
+player_read = true
+ui_forms = true
+ui_custom = true
+
+[permissions."xform.admin"]
+description = "Manage forms"
+default = "op"
