@@ -857,3 +857,34 @@ header.site.is-open.is-scrolled .hdr-shell{border-bottom:none}
 .home-store h2{margin:0 0 6px}
 .home-store p{color:var(--mut);margin:0;max-width:640px}
 @media(max-width:640px){.store-hero{padding:20px 16px}.hub-tools{top:76px}.hub-tools select{flex:1}.home-store{padding:20px 16px}.home-store .btn{width:100%;text-align:center}}
+
+/* ===== velors-store21: compact responsive plugin cards ===== */
+#plugin-grid{grid-template-columns:repeat(auto-fill,minmax(min(228px,100%),1fr));gap:14px;margin:14px 0}
+.plugin-card{max-width:300px;width:100%}
+.plugin-card-img img{aspect-ratio:16/8}
+.plugin-card-body{padding:12px 14px 14px;gap:7px}
+.plugin-card-body h3{font-size:17px;line-height:1.25}
+.plugin-card-body p{font-size:13.5px;line-height:1.5;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.plugin-card .tags{gap:5px}
+.plugin-card .tag{font-size:11px;padding:1px 8px}
+.plugin-card .plugin-meta{font-size:12.5px;-webkit-line-clamp:1}
+.plugin-card .btn{padding:7px 13px;font-size:13.5px}
+.store-hero{padding:20px 22px}
+.store-hero .lead{font-size:16px}
+.hub-tools{padding:10px}
+@media(max-width:640px){
+ #plugin-grid{grid-template-columns:repeat(auto-fill,minmax(min(160px,100%),1fr));gap:10px}
+ .plugin-card{max-width:none}
+ .plugin-card-img img{aspect-ratio:16/9}
+ .plugin-card-body{padding:10px 11px 12px;gap:6px}
+ .plugin-card-body h3{font-size:15px}
+ .plugin-card-body p{font-size:12.5px}
+ .plugin-card .plugin-meta{display:none}
+ .plugin-card .btn{padding:6px 10px;font-size:12.5px}
+ .store-hero{padding:16px 14px}
+ .store-hero .btns .btn{flex:1 1 100%;justify-content:center}
+ .hub-tools{top:70px;gap:8px}
+ .hub-tools input{flex:1 1 100%;min-width:0}
+ .hub-tools select{flex:1 1 100%}
+}
+@media(max-width:380px){#plugin-grid{grid-template-columns:1fr 1fr}.plugin-card .tag:nth-child(n+3){display:none}}
