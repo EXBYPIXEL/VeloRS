@@ -365,6 +365,43 @@ abstract class PluginBase {
         $this->hostCall("kv.set", ["key" => $key, "value" => $value]);
     }
 
+    public function kvHas(string $key): bool {
+        return (bool)($this->hostCall("kv.has", ["key" => $key])["has"] ?? false);
+    }
+
+    public function kvClear(): void {
+        $this->hostCall("kv.clear", []);
+    }
+
+    /** Read a text file from this plugin's data folder. */
+    public function fileRead(string $path): ?string {
+        return $this->hostCall("files.read", ["path" => $path])["content"] ?? null;
+    }
+
+    public function fileWrite(string $path, string $content): void {
+        $this->hostCall("files.write", ["path" => $path, "content" => $content]);
+    }
+
+    public function fileList(string $path = ""): array {
+        return $this->hostCall("files.list", ["path" => $path])["entries"] ?? [];
+    }
+
+    public function fileExists(string $path): bool {
+        return (bool)($this->hostCall("files.exists", ["path" => $path])["exists"] ?? false);
+    }
+
+    public function fileDelete(string $path): void {
+        $this->hostCall("files.delete", ["path" => $path]);
+    }
+
+    public function serviceExists(string $name): bool {
+        return (bool)($this->hostCall("services.exists", ["name" => $name])["exists"] ?? false);
+    }
+
+    public function unregisterService(string $name): void {
+        $this->hostCall("services.unregister", ["name" => $name]);
+    }
+
     public function registerService(string $name, callable $fn,
                                     string $version = "1.0",
                                     int $priority = 0): void {

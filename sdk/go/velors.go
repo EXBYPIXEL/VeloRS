@@ -325,6 +325,62 @@ func KVSet(key string, value any) {
 	HostCall("kv.set", map[string]any{"key": key, "value": value})
 }
 
+// KVHas reports whether a key exists in the KV store.
+func KVHas(key string) bool {
+	r := HostCall("kv.has", map[string]any{"key": key})
+	return r != nil && r["has"] == true
+}
+
+// KVClear empties the KV store.
+func KVClear() { HostCall("kv.clear", map[string]any{}) }
+
+// FileRead reads a text file from this plugin's data folder.
+func FileRead(path string) string {
+	r := HostCall("files.read", map[string]any{"path": path})
+	if r == nil {
+		return ""
+	}
+	s, _ := r["content"].(string)
+	return s
+}
+
+// FileWrite writes a text file in this plugin's data folder.
+func FileWrite(path, content string) {
+	HostCall("files.write", map[string]any{"path": path, "content": content})
+}
+
+// FileList lists entries in this plugin's data folder.
+func FileList(path string) []any {
+	r := HostCall("files.list", map[string]any{"path": path})
+	if r == nil {
+		return nil
+	}
+	entries, _ := r["entries"].([]any)
+	return entries
+}
+
+// FileExists reports whether a data file exists.
+func FileExists(path string) bool {
+	r := HostCall("files.exists", map[string]any{"path": path})
+	return r != nil && r["exists"] == true
+}
+
+// FileDelete deletes a data file.
+func FileDelete(path string) {
+	HostCall("files.delete", map[string]any{"path": path})
+}
+
+// ServiceExists reports whether a service is registered.
+func ServiceExists(name string) bool {
+	r := HostCall("services.exists", map[string]any{"name": name})
+	return r != nil && r["exists"] == true
+}
+
+// UnregisterService removes this plugin's service.
+func UnregisterService(name string) {
+	HostCall("services.unregister", map[string]any{"name": name})
+}
+
 // RegisterService exposes a service to other plugins.
 func RegisterService(name, version string, priority int,
 	fn func(method string, payload any) any) {

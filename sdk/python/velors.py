@@ -524,6 +524,43 @@ class Plugin:
     def kv_set(self, key, value):
         return self.host_call("kv.set", key=key, value=value)
 
+    def kv_has(self, key):
+        return bool(self.host_call("kv.has", key=key).get("has"))
+
+    def kv_clear(self):
+        return self.host_call("kv.clear")
+
+    def file_read(self, path):
+        """Read a text file from this plugin's data folder."""
+        return self.host_call("files.read", path=path).get("content")
+
+    def file_write(self, path, content):
+        return self.host_call("files.write", path=path, content=content)
+
+    def file_list(self, path=""):
+        return self.host_call("files.list", path=path).get("entries", [])
+
+    def file_exists(self, path):
+        return bool(self.host_call("files.exists", path=path).get("exists"))
+
+    def file_delete(self, path):
+        return self.host_call("files.delete", path=path)
+
+    def service_exists(self, name):
+        return bool(self.host_call("services.exists", name=name).get("exists"))
+
+    def get_service(self, name):
+        return self.host_call("services.get", name=name)
+
+    def unregister_service(self, name):
+        return self.host_call("services.unregister", name=name)
+
+    def get_task(self, task_id):
+        return self.host_call("scheduler.get", task_id=task_id)
+
+    def get_plugin(self, plugin_id):
+        return self.host_call("plugin.get", id=plugin_id)
+
     def register_service(self, name, fn, version="1.0", priority=0):
         self._services[name] = fn
         return self.host_call("services.register", name=name,

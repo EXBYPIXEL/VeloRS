@@ -349,6 +349,50 @@ impl Context {
         self.host_call("kv.set", json!({"key": key, "value": value}));
     }
 
+    pub fn kv_has(&self, key: &str) -> bool {
+        self.host_call("kv.has", json!({"key": key}))
+            .get("has").and_then(|v| v.as_bool()).unwrap_or(false)
+    }
+
+    pub fn kv_clear(&self) {
+        self.host_call("kv.clear", json!({}));
+    }
+
+    /// Read a text file from this plugin's data folder.
+    pub fn file_read(&self, path: &str) -> Option<String> {
+        self.host_call("files.read", json!({"path": path}))
+            .get("content").and_then(|v| v.as_str())
+            .map(|s| s.to_string())
+    }
+
+    pub fn file_write(&self, path: &str, content: &str) {
+        self.host_call("files.write",
+            json!({"path": path, "content": content}));
+    }
+
+    pub fn file_list(&self, path: &str) -> Json {
+        self.host_call("files.list", json!({"path": path}))
+            .get("entries").cloned().unwrap_or(json!([]))
+    }
+
+    pub fn file_exists(&self, path: &str) -> bool {
+        self.host_call("files.exists", json!({"path": path}))
+            .get("exists").and_then(|v| v.as_bool()).unwrap_or(false)
+    }
+
+    pub fn file_delete(&self, path: &str) {
+        self.host_call("files.delete", json!({"path": path}));
+    }
+
+    pub fn service_exists(&self, name: &str) -> bool {
+        self.host_call("services.exists", json!({"name": name}))
+            .get("exists").and_then(|v| v.as_bool()).unwrap_or(false)
+    }
+
+    pub fn unregister_service(&self, name: &str) {
+        self.host_call("services.unregister", json!({"name": name}));
+    }
+
     /// Schedule a named task; delivered to `Plugin::on_task`.
     pub fn run_later(&self, name: &str, delay_ticks: u64) -> u64 {
         self.host_call("scheduler.run_later",

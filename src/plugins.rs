@@ -8972,6 +8972,34 @@ impl PluginManager {
     /// to an empty-string default that then mutated state
     /// (empty kv key, empty permission node, log-line
     /// forging through an embedded newline in a name).
+
+    /// Resolve `rel` inside the plugin's own data folder.
+    /// Absolute paths, `..`, and empty components are refused,
+    /// so a plugin can never escape its data dir (issue #18
+    /// file loading, sandboxed).
+    fn plugin_data_path(&self, plugin_id: &str, rel: &str)
+        -> Result<std::path::PathBuf, String>
+    {
+        let idx = self.plugin_index(plugin_id)
+            .ok_or("unknown plugin")?;
+        let base = self.plugins[idx].dir.join("data");
+        let mut out = base.clone();
+        for part in rel.split('/') {
+            if part.is_empty() || part == "." || part == ".."
+                || part.contains('\\') || part.contains('\0')
+            {
+                return Err(format!(
+                    "invalid_argument: bad plugin data path {:?}",
+                    rel));
+            }
+            out.push(part);
+        }
+        if !out.starts_with(&base) {
+            return Err("permission_denied: path escapes                         plugin data dir".into());
+        }
+        Ok(out)
+    }
+
     fn host_text(call: &str, args: &Json, key: &str,
                  max: usize, required: bool)
         -> Result<String, String>
@@ -10390,6 +10418,109 @@ impl PluginManager {
                 self.plugins[idx].kv.remove(&key);
                 self.save_kv(idx);
                 Ok(json!({"ok": true}))
+            }
+            "kv.has" => {
+                let key = Self::host_text(
+                    call, args, "key", 256, true)?;
+                let idx = self.plugin_index(plugin_id)
+                    .ok_or("unknown plugin")?;
+                Ok(json!({"has":
+                    self.plugins[idx].kv.contains_key(&key)}))
+            }
+            "kv.clear" => {
+                let idx = self.plugin_index(plugin_id)
+                    .ok_or("unknown plugin")?;
+                let n = self.plugins[idx].kv.len();
+                self.plugins[idx].kv.clear();
+                self.save_kv(idx);
+                Ok(json!({"ok": true, "cleared": n}))
+            }
+            // Sandboxed plugin data files (issue #18): text
+            // files inside the plugin's own data/ folder only,
+            // capped so a handler cannot stall the tick thread.
+            "files.read" => {
+                let rel = Self::host_text(
+                    call, args, "path", 512, true)?;
+                let path = self.plugin_data_path(plugin_id, &rel)?;
+                let meta = std::fs::metadata(&path).map_err(|e|
+                    format!("not_found: files.read {}: {}", rel, e))?;
+                if !meta.is_file() || meta.len() > 262_144 {
+                    return Err("invalid_argument: files.read                                 needs a file of at most 262144                                 bytes".into());
+                }
+                let content = std::fs::read_to_string(&path)
+                    .map_err(|e| format!(
+                        "invalid_argument: files.read {} is                          not UTF-8 text: {}", rel, e))?;
+                Ok(json!({"path": rel, "content": content}))
+            }
+            "files.write" => {
+                let rel = Self::host_text(
+                    call, args, "path", 512, true)?;
+                let content = args.get("content")
+                    .and_then(|v| v.as_str()).ok_or(
+                        "invalid_argument: files.write needs                          content string")?;
+                if content.len() > 262_144 {
+                    return Err("invalid_argument: files.write                                 content over 262144 bytes".into());
+                }
+                let path = self.plugin_data_path(plugin_id, &rel)?;
+                if let Some(parent) = path.parent() {
+                    std::fs::create_dir_all(parent).map_err(|e|
+                        format!("io_error: files.write {}: {}",
+                                rel, e))?;
+                }
+                std::fs::write(&path, content).map_err(|e|
+                    format!("io_error: files.write {}: {}", rel, e))?;
+                Ok(json!({"ok": true, "path": rel,
+                          "bytes": content.len()}))
+            }
+            "files.list" => {
+                let rel = Self::host_text(
+                    call, args, "path", 512, false)?;
+                let path = if rel.is_empty() {
+                    let idx = self.plugin_index(plugin_id)
+                        .ok_or("unknown plugin")?;
+                    self.plugins[idx].dir.join("data")
+                } else {
+                    self.plugin_data_path(plugin_id, &rel)?
+                };
+                let mut entries = Vec::new();
+                if let Ok(rd) = std::fs::read_dir(&path) {
+                    for e in rd.flatten().take(1024) {
+                        let is_dir = e.file_type()
+                            .map(|t| t.is_dir()).unwrap_or(false);
+                        entries.push(json!({
+                            "name": e.file_name()
+                                .to_string_lossy(),
+                            "dir": is_dir,
+                            "bytes": e.metadata()
+                                .map(|m| m.len()).unwrap_or(0),
+                        }));
+                    }
+                }
+                entries.sort_by(|a, b| a["name"].as_str()
+                    .cmp(&b["name"].as_str()));
+                Ok(json!({"path": rel, "entries": entries}))
+            }
+            "files.exists" => {
+                let rel = Self::host_text(
+                    call, args, "path", 512, true)?;
+                let path = self.plugin_data_path(plugin_id, &rel)?;
+                Ok(json!({"exists": path.exists(),
+                          "dir": path.is_dir()}))
+            }
+            "files.delete" => {
+                let rel = Self::host_text(
+                    call, args, "path", 512, true)?;
+                let path = self.plugin_data_path(plugin_id, &rel)?;
+                if path.is_dir() {
+                    return Err("invalid_argument: files.delete                                 refuses directories".into());
+                }
+                let existed = path.exists();
+                if existed {
+                    std::fs::remove_file(&path).map_err(|e|
+                        format!("io_error: files.delete {}: {}",
+                                rel, e))?;
+                }
+                Ok(json!({"ok": true, "existed": existed}))
             }
             // Plugin data boundary (velors_core::json_nbt):
             // pure conversion, gated under `kv` like the rest
@@ -13165,6 +13296,77 @@ impl PluginManager {
                     })).collect();
                 Ok(json!(list))
             }
+            "services.get" | "services.exists" => {
+                let name = Self::host_text(
+                    call, args, "name", 128, true)?;
+                match self.services.get(&name) {
+                    Some(svc) => Ok(json!({
+                        "exists": true, "name": name,
+                        "plugin": svc.plugin_id,
+                        "version": svc.version,
+                        "priority": svc.priority})),
+                    None => Ok(json!({"exists": false,
+                                      "name": name})),
+                }
+            }
+            "services.unregister" => {
+                let name = Self::host_text(
+                    call, args, "name", 128, true)?;
+                match self.services.get(&name) {
+                    Some(svc) if svc.plugin_id != plugin_id => Err(
+                        "permission_denied: services.unregister                          only the owning plugin may unregister"
+                            .into()),
+                    Some(_) => {
+                        self.services.remove(&name);
+                        self.fire_after("service.unregister",
+                            json!({"service": name,
+                                   "plugin": plugin_id}));
+                        Ok(json!({"ok": true}))
+                    }
+                    None => Ok(json!({"ok": false,
+                                      "exists": false})),
+                }
+            }
+            "scheduler.get" => {
+                let id = Self::host_u64(call, args, "task_id")?
+                    .ok_or("invalid_argument: scheduler.get                             needs task_id")?;
+                match self.tasks.iter().find(|t|
+                    t.id == id && t.plugin_id == plugin_id)
+                {
+                    Some(t) => Ok(json!({
+                        "exists": true, "task_id": t.id,
+                        "name": t.name,
+                        "due_tick": if t.due_tick == u64::MAX {
+                            json!(null)
+                        } else { json!(t.due_tick) },
+                        "period_ticks": t.period_ticks,
+                        "period_ms": t.async_period_ms,
+                        "async": t.due_tick == u64::MAX})),
+                    None => Ok(json!({"exists": false,
+                                      "task_id": id})),
+                }
+            }
+            "plugin.get" => {
+                let id = Self::host_text(
+                    call, args, "id", 128, true)?;
+                match self.plugins.iter()
+                    .find(|p| p.manifest.id == id
+                        || p.manifest.name == id)
+                {
+                    Some(p) => Ok(json!({
+                        "exists": true, "id": p.manifest.id,
+                        "name": p.manifest.name,
+                        "version": p.manifest.version,
+                        "runtime": p.manifest.runtime_kind,
+                        "state": format!("{:?}", p.state)
+                            .to_lowercase(),
+                        "commands": p.manifest.commands.iter()
+                            .map(|c| c.name.clone())
+                            .collect::<Vec<_>>()})),
+                    None => Ok(json!({"exists": false,
+                                      "id": id})),
+                }
+            }
             other => Err(format!(
                 "unknown host call {:?} (see docs/PLUGINS.md host API)",
                 other)),
@@ -13385,16 +13587,22 @@ fn required_capability(call: &str) -> Option<&'static str> {
         | "permissions.list" | "player.set_op" =>
             "permissions.admin",
         "services.register" | "services.call"
-        | "services.list" => "services",
+        | "services.list" | "services.get"
+        | "services.exists" | "services.unregister" =>
+            "services",
         "scheduler.run_later" | "scheduler.run_timer"
         | "scheduler.run_async_later"
         | "scheduler.run_async_timer"
         | "scheduler.cancel" | "scheduler.cancel_all"
-        | "scheduler.list" => "scheduler",
+        | "scheduler.list" | "scheduler.get" =>
+            "scheduler",
         "kv.get" | "kv.set" | "kv.delete" | "kv.list"
+        | "kv.has" | "kv.clear"
         | "data.json_to_nbt" | "data.snbt_to_json" => "kv",
         "config.get" => "config",
-        "data_dir" => "filesystem.data",
+        "data_dir" | "files.read" | "files.write"
+        | "files.list" | "files.exists"
+        | "files.delete" => "filesystem.data",
         _ => return None,
     })
 }
@@ -19716,6 +19924,98 @@ entry = "main.py"
         assert!(stage.join("data").is_dir());
         assert!(!stage.join("data").join("kv.json").exists());
         assert!(!stage.join("assets").join("target").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn issue18_kv_files_services_scheduler_plugin_get() {
+        let dir = temp_dir("issue18");
+        let pdir = dir.join("plugins").join("demo");
+        std::fs::create_dir_all(pdir.join("data")).unwrap();
+        std::fs::write(pdir.join("velors-plugin.toml"), r#"
+id = "demo"
+name = "Demo"
+version = "1.0.0"
+[runtime]
+entry = "main.py"
+[capabilities]
+kv = true
+services = true
+scheduler = true
+filesystem = "data"
+"#).unwrap();
+        let manifest = parse_manifest(&pdir).unwrap();
+        let mut mgr = PluginManager::new(dir.clone(), true);
+        mgr.plugins.push(Plugin {
+            manifest, dir: pdir, state: PluginState::Enabled,
+            runtime: Runtime::None, strikes: 0, config: json!({}),
+            kv: Default::default(), last_error: String::new(),
+            stats: HandlerStats::default(), fingerprint: String::new(),
+            rollback_dir: None,
+        });
+        let call = |mgr: &mut PluginManager, c: &str, a: Json| {
+            mgr.handle_host_call("demo", c, &a)
+        };
+        // kv.has / kv.clear
+        assert_eq!(call(&mut mgr, "kv.has", json!({"key": "a"}))
+            .unwrap()["has"], false);
+        call(&mut mgr, "kv.set", json!({"key": "a", "value": 1}))
+            .unwrap();
+        assert_eq!(call(&mut mgr, "kv.has", json!({"key": "a"}))
+            .unwrap()["has"], true);
+        assert_eq!(call(&mut mgr, "kv.clear", json!({}))
+            .unwrap()["cleared"], 1);
+        assert_eq!(call(&mut mgr, "kv.has", json!({"key": "a"}))
+            .unwrap()["has"], false);
+        // Sandboxed data files: write/read/list/exists/delete,
+        // traversal refused.
+        call(&mut mgr, "files.write", json!({
+            "path": "cfg/settings.json",
+            "content": "{\"x\":1}"})).unwrap();
+        assert_eq!(call(&mut mgr, "files.read", json!({
+            "path": "cfg/settings.json"})).unwrap()["content"],
+            "{\"x\":1}");
+        assert_eq!(call(&mut mgr, "files.exists", json!({
+            "path": "cfg/settings.json"})).unwrap()["exists"], true);
+        let list = call(&mut mgr, "files.list",
+            json!({"path": "cfg"})).unwrap();
+        assert_eq!(list["entries"][0]["name"], "settings.json");
+        for bad in ["../escape.txt", "/abs.txt", "a/../../b"] {
+            assert!(call(&mut mgr, "files.read",
+                json!({"path": bad})).is_err(), "{}", bad);
+            assert!(call(&mut mgr, "files.write",
+                json!({"path": bad, "content": "x"})).is_err(),
+                "{}", bad);
+        }
+        assert_eq!(call(&mut mgr, "files.delete", json!({
+            "path": "cfg/settings.json"})).unwrap()["existed"], true);
+        // services.get/exists/unregister (owner only)
+        call(&mut mgr, "services.register", json!({
+            "name": "economy", "version": "1"})).unwrap();
+        assert_eq!(call(&mut mgr, "services.exists",
+            json!({"name": "economy"})).unwrap()["exists"], true);
+        assert_eq!(call(&mut mgr, "services.get",
+            json!({"name": "economy"})).unwrap()["plugin"], "demo");
+        call(&mut mgr, "services.unregister",
+            json!({"name": "economy"})).unwrap();
+        assert_eq!(call(&mut mgr, "services.exists",
+            json!({"name": "economy"})).unwrap()["exists"], false);
+        // scheduler.get + plugin.get
+        assert_eq!(call(&mut mgr, "scheduler.get",
+            json!({"task_id": 999})).unwrap()["exists"], false);
+        assert_eq!(call(&mut mgr, "plugin.get",
+            json!({"id": "demo"})).unwrap()["name"], "Demo");
+        assert_eq!(call(&mut mgr, "plugin.get",
+            json!({"id": "nope"})).unwrap()["exists"], false);
+        for (name, cap) in [
+            ("kv.has", "kv"), ("kv.clear", "kv"),
+            ("files.read", "filesystem.data"),
+            ("files.write", "filesystem.data"),
+            ("services.unregister", "services"),
+            ("scheduler.get", "scheduler"),
+        ] {
+            assert_eq!(required_capability(name), Some(cap), "{}", name);
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
