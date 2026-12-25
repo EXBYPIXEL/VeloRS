@@ -1381,6 +1381,23 @@ impl Player {
                 bytes,
                 std::sync::atomic::Ordering::Relaxed,
             );
+            // A full session queue drops the batch; that
+            // must never be silent (a dropped control /
+            // inventory / spawn batch corrupts gameplay
+            // invisibly). Count every drop and log
+            // throttled so overload is measurable.
+            static DROPPED_BATCHES:
+                std::sync::atomic::AtomicU64 =
+                std::sync::atomic::AtomicU64::new(0);
+            let dropped = DROPPED_BATCHES.fetch_add(
+                1, std::sync::atomic::Ordering::Relaxed) + 1;
+            if dropped == 1 || dropped % 1000 == 0 {
+                eprintln!(
+                    "[net] outbound queue full: dropped \
+                     batch #{dropped} ({bytes} bytes, \
+                     session {})",
+                    self.addr);
+            }
         }
     }
 

@@ -1,25 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.8.4 (2026-12-24)
 
-- Plugin SDK form answer callbacks in every supported language:
-  `player.send_form` answers now come back as a one-shot typed
-  callback without manual `form_id` correlation — PHP
-  `sendSimpleForm`/`sendModalForm`/`sendCustomForm`/`sendForm` +
-  `FormResponse` (+ `cancelFormCallback`), Python
-  `send_simple_form`/`send_modal_form`/`send_custom_form`/`send_form` +
-  `FormResponse` (+ `cancel_form_callback`), Go
-  `SendSimpleForm`/`SendModalForm`/`SendCustomForm`/`SendForm` +
-  `FormResponse` (+ `CancelFormCallback`), Rust
-  `Context::send_form_with_callback`/`send_form` +
-  `FormResponseEvent` (+ `cancel_form_callback`, and the new
-  `Plugin::on_form_response` trait hook for listener-style handling).
-  The server only delivers `form.response` to plugins that
-  registered for it, so every SDK now auto-subscribes an internal
-  `form.response` listener and routes answers to the callback
-  registered with the send call; user-declared `form.response`
-  listeners keep working. hello-* examples and docs/PLUGINS.md
-  document and demo the new flow.
+- Sounds, survival drop/pickup, daylight burning, skeleton arrows and zombie range fixed.
+- Multiplayer nametags, player height, client skins and respawn model fixed.
+- Vanilla fall damage, damage and knockback.
+- 1.21.90 / 1.26.52 join kicks and console experience fixed; wider Plugin API and ScoreHud.
 
 ## 0.8.3 (2026-12-24)
 

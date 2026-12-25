@@ -5587,7 +5587,7 @@ impl LootData {
                     bounds_f(&v["x"], d[0].abs())
                         && bounds_f(&v["y"], d[1].abs())
                         && bounds_f(&v["z"], d[2].abs())
-                        && bounds_f(&v["velorstal"], (d[0] * d[0] + d[2] * d[2]).sqrt())
+                        && bounds_f(&v["horizontal"], (d[0] * d[0] + d[2] * d[2]).sqrt())
                         && bounds_f(
                             &v["absolute"],
                             (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt(),

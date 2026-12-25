@@ -800,9 +800,17 @@ fn neighbor_index(
         Direction::South => (2, true),
     };
     if forward {
-        (local[axis] + 1 < size[axis]).then_some(index + strides[axis])
+        (local[axis] + 1 < size[axis]).then(|| index + strides[axis])
+    } else if local[axis] > 0 {
+        match index.checked_sub(strides[axis]) {
+            Some(v) => Some(v),
+            None => {
+                eprintln!("[tree] neighbor_index underflow local={local:?} index={index} size={size:?} strides={strides:?} direction={direction:?}");
+                None
+            }
+        }
     } else {
-        (local[axis] > 0).then_some(index - strides[axis])
+        None
     }
 }
 

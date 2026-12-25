@@ -231,12 +231,10 @@ func (s *server) handle(p []byte) {
 			s.writeError(reqID, fmt.Errorf("short generate request: %w", rd.err))
 			return
 		}
-		payload, err := s.generate(reqID, dim, seed, cx, cz)
-		if err != nil {
+		if err := s.generateAndWrite(reqID, dim, seed, cx, cz); err != nil {
 			s.writeError(reqID, err)
 			return
 		}
-		s.writeFrame(payload)
 	default:
 		s.writeError(reqID, fmt.Errorf("unknown request type 0x%02x", typ))
 	}
@@ -341,64 +339,132 @@ func (s *server) generator(dim byte, seed int64) (any, error) {
 }
 
 // rawChunk is the dimension-neutral form the encoder consumes. Blocks
-// and Biomes use Bedrock index order (y-minY)<<8 | z<<4 | x.
+// and Biomes use Bedrock index order (y-minY)<<8 | z<<4 | x. Nether/end
+// biomes are per-column: biomeCols (z<<4 | x, 256 entries) is set
+// instead of biomes and encoded without expanding it to full height.
 type rawChunk struct {
-	minY   int
-	height int
-	blocks []uint16 // registry state indices
-	biomes []uint16 // biome ids, per block
-	water  []uint64 // bitmap over blocks index, may be nil
-	bes    []structure.BlockEntity
-	ents   []structure.EntitySpawn
-	ticks  []overworld.Tick
+	minY      int
+	height    int
+	blocks    []uint16 // registry state indices
+	biomes    []uint16 // biome ids, per block (overworld)
+	biomeCols []uint16 // biome ids, per column (nether/end)
+	water     []uint64 // bitmap over blocks index, may be nil
+	bes       []structure.BlockEntity
+	ents      []structure.EntitySpawn
+	ticks     []overworld.Tick
 }
 
-func (s *server) generate(reqID uint32, dim byte, seed int64, cx, cz int32) ([]byte, error) {
+// Chunk structs are pooled: an overworld Chunk carries ~400 KiB of
+// block/biome/water arrays, and allocating one per request was pure
+// GC churn. Generate overwrites a reused Chunk (the library pools
+// its own scratch the same way); encoding finishes before the chunk
+// goes back to the pool.
+var (
+	overworldChunkPool = sync.Pool{New: func() any { return new(overworld.Chunk) }}
+	netherChunkPool    = sync.Pool{New: func() any { return new(nether.Chunk) }}
+	endChunkPool       = sync.Pool{New: func() any { return new(end.Chunk) }}
+)
+
+// encodeScratch is the per-request encoder working set, pooled so a
+// chunk encode allocates nothing in steady state. Palette building
+// used to allocate a map plus a 4096-entry index slice for every one
+// of the 48 layers of an overworld chunk; now a generation-stamped
+// slot array indexed by state/biome id replaces the maps, and the
+// output buffer is reused across requests (writeFrame copies it
+// into the buffered stdout before the scratch is released).
+type encodeScratch struct {
+	buf          []byte
+	indices      [4096]uint16
+	palette      []int32
+	biomePalette []uint16
+	stamp        []uint32 // per registry state id
+	slot         []uint16
+	biomeStamp   []uint32 // per biome id
+	biomeSlot    []uint16
+	gen          uint32
+	water        []byte
+}
+
+var encodePool = sync.Pool{New: func() any {
+	return &encodeScratch{
+		buf:          make([]byte, 0, 128<<10),
+		palette:      make([]int32, 0, 256),
+		biomePalette: make([]uint16, 0, 64),
+	}
+}}
+
+func (sc *encodeScratch) nextGen() uint32 {
+	sc.gen++
+	if sc.gen == 0 { // wrapped: every stamp is stale
+		clear(sc.stamp)
+		clear(sc.biomeStamp)
+		sc.gen = 1
+	}
+	return sc.gen
+}
+
+func growStamp(stamp []uint32, slot []uint16, id int) ([]uint32, []uint16) {
+	n := 2 * len(stamp)
+	if n < id+1 {
+		n = id + 1
+	}
+	if n < 1024 {
+		n = 1024
+	}
+	stamp = append(stamp, make([]uint32, n-len(stamp))...)
+	slot = append(slot, make([]uint16, n-len(slot))...)
+	return stamp, slot
+}
+
+func (s *server) generateAndWrite(reqID uint32, dim byte, seed int64, cx, cz int32) error {
 	g, err := s.generator(dim, seed)
 	if err != nil {
-		return nil, err
+		return err
 	}
+	sc := encodePool.Get().(*encodeScratch)
+	defer encodePool.Put(sc)
 	var raw rawChunk
 	switch dim {
 	case dimOverworld:
-		var c overworld.Chunk
-		g.(*overworld.TerrainCache).Generate(cx, cz, &c)
+		c := overworldChunkPool.Get().(*overworld.Chunk)
+		defer overworldChunkPool.Put(c)
+		g.(*overworld.TerrainCache).Generate(cx, cz, c)
 		raw = rawChunk{
 			minY: overworld.MinY, height: overworld.Height,
 			blocks: c.Blocks[:], biomes: c.Biomes[:], water: c.Water[:],
 			bes: c.BlockEntities, ents: c.Entities, ticks: c.Ticks,
 		}
 	case dimNether:
-		var c nether.Chunk
-		g.(*nether.Cache).Generate(cx, cz, &c)
+		c := netherChunkPool.Get().(*nether.Chunk)
+		defer netherChunkPool.Put(c)
+		g.(*nether.Cache).Generate(cx, cz, c)
 		raw = rawChunk{
 			minY: 0, height: nether.Height,
-			blocks: c.Blocks[:], biomes: expandColumnBiomes(c.Biomes[:], nether.Height),
+			blocks: c.Blocks[:], biomeCols: c.Biomes[:],
 			bes: c.BlockEntities, ents: c.Entities,
 		}
 	case dimEnd:
-		var c end.Chunk
-		g.(*end.Cache).Generate(cx, cz, &c)
+		c := endChunkPool.Get().(*end.Chunk)
+		defer endChunkPool.Put(c)
+		g.(*end.Cache).Generate(cx, cz, c)
 		raw = rawChunk{
 			minY: 0, height: end.Height,
-			blocks: c.Blocks[:], biomes: expandColumnBiomes(c.Biomes[:], end.Height),
+			blocks: c.Blocks[:], biomeCols: c.Biomes[:],
 			bes: c.BlockEntities, ents: c.Entities,
 		}
 	}
-	return s.encodeChunk(reqID, dim, cx, cz, &raw)
-}
-
-func expandColumnBiomes(col []uint16, height int) []uint16 {
-	out := make([]uint16, 256*height)
-	for y := 0; y < height; y++ {
-		copy(out[y<<8:(y+1)<<8], col)
+	w := &writer{buf: sc.buf[:0]}
+	if err := s.encodeChunkInto(w, reqID, dim, cx, cz, &raw, sc); err != nil {
+		sc.buf = w.buf
+		return err
 	}
-	return out
+	sc.buf = w.buf
+	s.writeFrame(w.buf)
+	return nil
 }
 
-func (s *server) encodeChunk(reqID uint32, dim byte, cx, cz int32, raw *rawChunk) ([]byte, error) {
+func (s *server) encodeChunkInto(w *writer, reqID uint32, dim byte, cx, cz int32, raw *rawChunk, sc *encodeScratch) error {
 	subs := raw.height / 16
-	w := &writer{}
 	w.u8(respChunk)
 	w.u32(reqID)
 	w.u8(dim)
@@ -407,63 +473,92 @@ func (s *server) encodeChunk(reqID uint32, dim byte, cx, cz int32, raw *rawChunk
 	w.i16(int16(raw.minY))
 	w.u8(byte(subs))
 
-	// Block layers: palette of runtime hashes.
+	// Block layers: palette of runtime hashes, first-seen order.
 	for sub := 0; sub < subs; sub++ {
-		palette := []int32{}
-		indexOf := map[uint16]uint16{}
-		indices := make([]uint16, 4096)
+		gen := sc.nextGen()
+		palette := sc.palette[:0]
 		for lx := 0; lx < 16; lx++ {
 			for lz := 0; lz < 16; lz++ {
 				for ly := 0; ly < 16; ly++ {
-					bedrockIdx := (sub*16+ly)<<8 | lz<<4 | lx
-					state := raw.blocks[bedrockIdx]
-					pi, ok := indexOf[state]
-					if !ok {
-						pi = uint16(len(palette))
-						indexOf[state] = pi
+					state := raw.blocks[(sub*16+ly)<<8|lz<<4|lx]
+					if int(state) >= len(sc.stamp) {
+						sc.stamp, sc.slot = growStamp(sc.stamp, sc.slot, int(state))
+					}
+					if sc.stamp[state] != gen {
+						sc.stamp[state] = gen
+						sc.slot[state] = uint16(len(palette))
 						palette = append(palette, s.reg.Hash[state])
 					}
-					indices[lx<<8|lz<<4|ly] = pi
+					sc.indices[lx<<8|lz<<4|ly] = sc.slot[state]
 				}
 			}
 		}
+		sc.palette = palette
 		w.u16(uint16(len(palette)))
 		for _, h := range palette {
 			w.i32(h)
 		}
-		writeIndices(w, indices, len(palette))
+		writeIndices(w, sc.indices[:], len(palette))
 	}
-	// Biome layers: palette of biome ids.
+	// Biome layers: palette of biome ids, first-seen order.
 	for sub := 0; sub < subs; sub++ {
-		palette := []uint16{}
-		indexOf := map[uint16]uint16{}
-		indices := make([]uint16, 4096)
-		for lx := 0; lx < 16; lx++ {
-			for lz := 0; lz < 16; lz++ {
-				for ly := 0; ly < 16; ly++ {
-					bedrockIdx := (sub*16+ly)<<8 | lz<<4 | lx
-					id := raw.biomes[bedrockIdx]
-					pi, ok := indexOf[id]
-					if !ok {
-						pi = uint16(len(palette))
-						indexOf[id] = pi
+		gen := sc.nextGen()
+		palette := sc.biomePalette[:0]
+		if raw.biomeCols != nil {
+			// Per-column biomes: constant down the subchunk.
+			for lx := 0; lx < 16; lx++ {
+				for lz := 0; lz < 16; lz++ {
+					id := raw.biomeCols[lz<<4|lx]
+					if int(id) >= len(sc.biomeStamp) {
+						sc.biomeStamp, sc.biomeSlot = growStamp(sc.biomeStamp, sc.biomeSlot, int(id))
+					}
+					if sc.biomeStamp[id] != gen {
+						sc.biomeStamp[id] = gen
+						sc.biomeSlot[id] = uint16(len(palette))
 						palette = append(palette, id)
 					}
-					indices[lx<<8|lz<<4|ly] = pi
+					pi := sc.biomeSlot[id]
+					base := lx<<8 | lz<<4
+					for ly := 0; ly < 16; ly++ {
+						sc.indices[base|ly] = pi
+					}
+				}
+			}
+		} else {
+			for lx := 0; lx < 16; lx++ {
+				for lz := 0; lz < 16; lz++ {
+					for ly := 0; ly < 16; ly++ {
+						id := raw.biomes[(sub*16+ly)<<8|lz<<4|lx]
+						if int(id) >= len(sc.biomeStamp) {
+							sc.biomeStamp, sc.biomeSlot = growStamp(sc.biomeStamp, sc.biomeSlot, int(id))
+						}
+						if sc.biomeStamp[id] != gen {
+							sc.biomeStamp[id] = gen
+							sc.biomeSlot[id] = uint16(len(palette))
+							palette = append(palette, id)
+						}
+						sc.indices[lx<<8|lz<<4|ly] = sc.biomeSlot[id]
+					}
 				}
 			}
 		}
+		sc.biomePalette = palette
 		w.u16(uint16(len(palette)))
 		for _, id := range palette {
 			w.u16(id)
 		}
-		writeIndices(w, indices, len(palette))
+		writeIndices(w, sc.indices[:], len(palette))
 	}
 	// Water bitmap, reordered to sub*4096 + (lx<<8|lz<<4|ly).
 	if raw.water == nil {
 		w.u32(0)
 	} else {
-		bits := make([]byte, raw.height*256/8)
+		need := raw.height * 256 / 8
+		if cap(sc.water) < need {
+			sc.water = make([]byte, need)
+		}
+		bits := sc.water[:need]
+		clear(bits)
 		for sub := 0; sub < subs; sub++ {
 			for lx := 0; lx < 16; lx++ {
 				for lz := 0; lz < 16; lz++ {
@@ -500,9 +595,9 @@ func (s *server) encodeChunk(reqID uint32, dim byte, cx, cz int32, raw *rawChunk
 		}
 		js, err := json.Marshal(data)
 		if err != nil {
-			return nil, fmt.Errorf("block entity at %d,%d,%d: marshal data: %w", be.X, be.Y, be.Z, err)
+			return fmt.Errorf("block entity at %d,%d,%d: marshal data: %w", be.X, be.Y, be.Z, err)
 		}
-		w.str32(string(js))
+		w.str32Bytes(js)
 	}
 	// Entity spawn records.
 	w.u32(uint32(len(raw.ents)))
@@ -527,9 +622,9 @@ func (s *server) encodeChunk(reqID uint32, dim byte, cx, cz int32, raw *rawChunk
 		} else {
 			js, err := json.Marshal(e.NBT)
 			if err != nil {
-				return nil, fmt.Errorf("entity %s: marshal nbt: %w", e.Identifier, err)
+				return fmt.Errorf("entity %s: marshal nbt: %w", e.Identifier, err)
 			}
-			w.str32(string(js))
+			w.str32Bytes(js)
 		}
 	}
 	// Pending block ticks (overworld; empty elsewhere).
@@ -539,12 +634,12 @@ func (s *server) encodeChunk(reqID uint32, dim byte, cx, cz int32, raw *rawChunk
 		w.i32(t.Y)
 		w.i32(t.Z)
 		if int(t.Block) >= len(s.reg.Hash) {
-			return nil, fmt.Errorf("tick at %d,%d,%d: block state %d out of registry range", t.X, t.Y, t.Z, t.Block)
+			return fmt.Errorf("tick at %d,%d,%d: block state %d out of registry range", t.X, t.Y, t.Z, t.Block)
 		}
 		w.i32(s.reg.Hash[t.Block])
 		w.i32(t.Delay)
 	}
-	return w.buf, nil
+	return nil
 }
 
 func lootSeed(data map[string]any) (int64, bool) {
@@ -568,8 +663,9 @@ func lootSeed(data map[string]any) (int64, bool) {
 	return 0, false
 }
 
-// writeIndices writes bits_per_index + LSB-first packed indices.
-// A single-entry palette is uniform: bits=0 and no index bytes.
+// writeIndices writes bits_per_index + LSB-first packed indices,
+// packing straight into the output buffer. A single-entry palette
+// is uniform: bits=0 and no index bytes.
 func writeIndices(w *writer, indices []uint16, paletteLen int) {
 	if paletteLen <= 1 {
 		w.u8(0)
@@ -580,20 +676,31 @@ func writeIndices(w *writer, indices []uint16, paletteLen int) {
 		bits++
 	}
 	w.u8(byte(bits))
-	packed := make([]byte, (len(indices)*bits+7)/8)
-	for i, v := range indices {
-		bitPos := i * bits
-		bytePos := bitPos >> 3
-		shift := uint(bitPos & 7)
-		packed[bytePos] |= byte(v << shift)
-		if shift+uint(bits) > 8 {
-			packed[bytePos+1] |= byte(v >> (8 - shift))
-		}
-		if shift+uint(bits) > 16 {
-			packed[bytePos+2] |= byte(v >> (16 - shift))
+	n := (len(indices)*bits + 7) / 8
+	start := len(w.buf)
+	if cap(w.buf)-start < n {
+		w.buf = append(w.buf, make([]byte, n)...)
+	} else {
+		w.buf = w.buf[:start+n]
+		clear(w.buf[start:])
+	}
+	out := w.buf[start:]
+	var acc uint32
+	var avail uint
+	pos := 0
+	for _, v := range indices {
+		acc |= uint32(v) << avail
+		avail += uint(bits)
+		for avail >= 8 {
+			out[pos] = byte(acc)
+			pos++
+			acc >>= 8
+			avail -= 8
 		}
 	}
-	w.bytes(packed)
+	if avail > 0 {
+		out[pos] = byte(acc)
+	}
 }
 
 // --- little-endian writer/reader ---
@@ -620,6 +727,10 @@ func (w *writer) str(s string) {
 func (w *writer) str32(s string) {
 	w.u32(uint32(len(s)))
 	w.buf = append(w.buf, s...)
+}
+func (w *writer) str32Bytes(b []byte) {
+	w.u32(uint32(len(b)))
+	w.buf = append(w.buf, b...)
 }
 
 type reader struct {

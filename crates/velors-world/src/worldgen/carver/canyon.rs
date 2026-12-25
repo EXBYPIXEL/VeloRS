@@ -74,7 +74,7 @@ impl CanyonCarver {
                     1,
                     i32::MAX,
                 )?,
-                velorstal_radius_factor: radius_provider("velorstal_radius_factor")?,
+                velorstal_radius_factor: radius_provider("horizontal_radius_factor")?,
                 vertical_radius_default_factor: factor("vertical_radius_default_factor")?,
                 vertical_radius_center_factor: factor("vertical_radius_center_factor")?,
                 y_scale: radius_provider("y_scale")?,
@@ -268,7 +268,7 @@ mod tests {
                 "vertical_rotation":{{"type":"minecraft:uniform","min_inclusive":-0.125,"max_exclusive":0.125}},
                 "shape":{{"distance_factor":{{"type":"minecraft:uniform","min_inclusive":0.75,"max_exclusive":1.0}},
                 "thickness":{thickness},"width_smoothness":3,
-                "velorstal_radius_factor":{{"type":"minecraft:uniform","min_inclusive":0.75,"max_exclusive":1.0}},
+                "horizontal_radius_factor":{{"type":"minecraft:uniform","min_inclusive":0.75,"max_exclusive":1.0}},
                 "vertical_radius_default_factor":1.0,"vertical_radius_center_factor":{center},
                 "y_scale":3.0}}}}"#
             )

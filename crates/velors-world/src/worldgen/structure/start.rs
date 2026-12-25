@@ -326,7 +326,7 @@ fn jigsaw_depth_and_reach(v: &Value) -> (Option<i64>, [i64; 2]) {
         v.get("size").and_then(Value::as_i64),
         pair(
             v.get("max_distance_from_center"),
-            "velorstal",
+            "horizontal",
             "vertical",
             80,
             // DimensionType.Y_SIZE.

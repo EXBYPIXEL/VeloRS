@@ -611,7 +611,7 @@ fn catalog_prototype(
             "disable_cooldown_scale": blocks.disable_scale,
             "damage_reductions": blocks.reductions.iter().map(|reduction| {
                 let mut row = serde_json::json!({
-                    "velorstal_blocking_angle": reduction.velorstal_angle,
+                    "horizontal_blocking_angle": reduction.velorstal_angle,
                     "base": reduction.base,
                     "factor": reduction.factor,
                 });
@@ -648,7 +648,7 @@ fn catalog_prototype(
                 "block_delay_seconds": 0.0,
                 "disable_cooldown_scale": 1.0,
                 "damage_reductions": [{
-                    "velorstal_blocking_angle": 90.0,
+                    "horizontal_blocking_angle": 90.0,
                     "base": 0.0,
                     "factor": 1.0,
                 }],
@@ -2055,7 +2055,7 @@ mod tests {
         assert_eq!(blocks["block_delay_seconds"], 0.0);
         assert_eq!(blocks["disable_cooldown_scale"], 1.0);
         assert_eq!(
-            blocks["damage_reductions"][0]["velorstal_blocking_angle"],
+            blocks["damage_reductions"][0]["horizontal_blocking_angle"],
             90.0
         );
         assert_eq!(blocks["damage_reductions"][0]["factor"], 1.0);

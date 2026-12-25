@@ -5326,6 +5326,223 @@ pub fn dist(a: DVec3, b: DVec3) -> f64 {
     ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2))
         .sqrt()
 }
+
+/// `dist(a, b) <= radius` without the sqrt on the hot
+/// near/far scans (mob-vs-players, item-vs-batch,
+/// passive-near-player). The squared comparison decides
+/// everywhere except a 1e-9 relative band around the
+/// boundary, where the exact `dist` comparison runs, so
+/// the answer is identical to `dist(a, b) <= radius`
+/// including at the boundary, for NaN positions/radius
+/// and for a negative radius.
+pub fn dist_within(a: DVec3, b: DVec3, radius: f64) -> bool {
+    if !(radius >= 0.0) {
+        return dist(a, b) <= radius;
+    }
+    let d2 = (a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)
+        + (a[2] - b[2]).powi(2);
+    let r2 = radius * radius;
+    if d2 <= r2 * (1.0 - 1e-9) {
+        return true;
+    }
+    if d2 > r2 * (1.0 + 1e-9) {
+        return false;
+    }
+    dist(a, b) <= radius
+}
+
+/// FxHash-style hasher (same shape as `mob_ai`'s) for the
+/// spatial indexes below: keys are internal integer cells,
+/// never wire data, and iteration order is unobservable
+/// (queries only test membership / take a minimum).
+#[derive(Default)]
+struct CellHasher(u64);
+impl CellHasher {
+    #[inline]
+    fn mix(&mut self, v: u64) {
+        self.0 = (self.0.rotate_left(5) ^ v)
+            .wrapping_mul(0x517c_c1b7_2722_0a95);
+    }
+}
+impl std::hash::Hasher for CellHasher {
+    #[inline]
+    fn finish(&self) -> u64 { self.0 }
+    #[inline]
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes { self.mix(u64::from(b)); }
+    }
+    #[inline]
+    fn write_i32(&mut self, n: i32) { self.mix(n as u64); }
+    #[inline]
+    fn write_u32(&mut self, n: u32) { self.mix(u64::from(n)); }
+    #[inline]
+    fn write_u64(&mut self, n: u64) { self.mix(n); }
+    #[inline]
+    fn write_usize(&mut self, n: usize) { self.mix(n as u64); }
+}
+#[derive(Clone, Copy, Default)]
+struct CellBuildHasher;
+impl std::hash::BuildHasher for CellBuildHasher {
+    type Hasher = CellHasher;
+    #[inline]
+    fn build_hasher(&self) -> CellHasher { CellHasher(0) }
+}
+type CellMap<K, V> = HashMap<K, V, CellBuildHasher>;
+
+/// Positions by dimension with exact near / nearest
+/// queries, for the per-tick mob-vs-player scans. At the
+/// target scale (thousands of players and mobs on one
+/// server) a linear player scan per mob is millions of
+/// distance checks per tick; with `use_grid` the entries
+/// are bucketed into `cell`-sized cubes and a query only
+/// touches the cells its radius overlaps. Below the
+/// caller's threshold the flat list is scanned directly
+/// (no hash build for a handful of players). Every query
+/// answer is identical to the linear scan, including
+/// NaN positions (never within, ignored by nearest) and
+/// the exact boundary (`dist_within`).
+pub struct NearIndex {
+    entries: Vec<(i32, DVec3)>,
+    dim_counts: Vec<(i32, usize)>,
+    cell: f64,
+    grid: Option<CellMap<(i32, i32, i32, i32), Vec<u32>>>,
+}
+
+impl NearIndex {
+    pub fn build(entries: Vec<(i32, DVec3)>, cell: f64,
+                 use_grid: bool) -> Self {
+        let mut dim_counts: Vec<(i32, usize)> = Vec::new();
+        for (dim, _) in &entries {
+            match dim_counts.iter_mut().find(|(d, _)| d == dim) {
+                Some((_, n)) => *n += 1,
+                None => dim_counts.push((*dim, 1)),
+            }
+        }
+        let grid = if use_grid && cell > 0.0 && cell.is_finite() {
+            let mut map: CellMap<(i32, i32, i32, i32), Vec<u32>> =
+                CellMap::default();
+            for (i, (dim, pos)) in entries.iter().enumerate() {
+                if pos.iter().all(|v| v.is_finite()) {
+                    map.entry((*dim,
+                               (pos[0] / cell).floor() as i32,
+                               (pos[1] / cell).floor() as i32,
+                               (pos[2] / cell).floor() as i32))
+                        .or_default().push(i as u32);
+                }
+            }
+            Some(map)
+        } else {
+            None
+        };
+        NearIndex { entries, dim_counts, cell, grid }
+    }
+
+    pub fn any_in_dim(&self, dim: i32) -> bool {
+        self.dim_counts.iter().any(|(d, _)| *d == dim)
+    }
+
+    /// Any entry in `dim` with `dist(pos, entry) <= radius`.
+    pub fn any_within(&self, dim: i32, pos: DVec3,
+                      radius: f64) -> bool {
+        if let Some(grid) = &self.grid {
+            if pos.iter().all(|v| v.is_finite())
+                && radius >= 0.0 && radius.is_finite()
+            {
+                let lo = [((pos[0] - radius) / self.cell).floor()
+                              as i64,
+                          ((pos[1] - radius) / self.cell).floor()
+                              as i64,
+                          ((pos[2] - radius) / self.cell).floor()
+                              as i64];
+                let hi = [((pos[0] + radius) / self.cell).floor()
+                              as i64,
+                          ((pos[1] + radius) / self.cell).floor()
+                              as i64,
+                          ((pos[2] + radius) / self.cell).floor()
+                              as i64];
+                // A radius spanning many cells is cheaper as
+                // a flat scan than as hundreds of hash probes.
+                let span = (hi[0] - lo[0] + 1)
+                    .saturating_mul(hi[1] - lo[1] + 1)
+                    .saturating_mul(hi[2] - lo[2] + 1);
+                if span <= 216
+                    && lo.iter().chain(hi.iter()).all(|v|
+                        *v > i64::from(i32::MIN)
+                            && *v < i64::from(i32::MAX))
+                {
+                    for cx in lo[0]..=hi[0] {
+                        for cy in lo[1]..=hi[1] {
+                            for cz in lo[2]..=hi[2] {
+                                let key = (dim, cx as i32,
+                                           cy as i32, cz as i32);
+                                if let Some(idxs) = grid.get(&key) {
+                                    for &i in idxs {
+                                        if dist_within(
+                                            pos,
+                                            self.entries[i as usize].1,
+                                            radius)
+                                        {
+                                            return true;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    return false;
+                }
+            }
+        }
+        self.entries.iter().any(|(d, p)|
+            *d == dim && dist_within(pos, *p, radius))
+    }
+
+    /// Exact squared distance to the nearest entry in
+    /// `dim`, `INFINITY` when the dimension has none.
+    /// With a grid, the 27 neighbouring cells hold every
+    /// entry within one cell length; if the best of those
+    /// is within a cell, nothing outside can beat it
+    /// (outside entries are more than a cell away on some
+    /// axis). Otherwise the flat list decides exactly.
+    pub fn nearest_dist2(&self, dim: i32, pos: DVec3) -> f64 {
+        if let Some(grid) = &self.grid {
+            if pos.iter().all(|v| v.is_finite()) {
+                let c = [(pos[0] / self.cell).floor() as i32,
+                         (pos[1] / self.cell).floor() as i32,
+                         (pos[2] / self.cell).floor() as i32];
+                let mut best = f64::INFINITY;
+                for dx in -1..=1 {
+                    for dy in -1..=1 {
+                        for dz in -1..=1 {
+                            let key = (dim,
+                                       c[0].saturating_add(dx),
+                                       c[1].saturating_add(dy),
+                                       c[2].saturating_add(dz));
+                            if let Some(idxs) = grid.get(&key) {
+                                for &i in idxs {
+                                    let p = self.entries[i as usize].1;
+                                    let d2 = (pos[0] - p[0]).powi(2)
+                                        + (pos[1] - p[1]).powi(2)
+                                        + (pos[2] - p[2]).powi(2);
+                                    best = best.min(d2);
+                                }
+                            }
+                        }
+                    }
+                }
+                if best <= self.cell * self.cell {
+                    return best;
+                }
+            }
+        }
+        self.entries.iter()
+            .filter(|(d, _)| *d == dim)
+            .map(|(_, p)| (pos[0] - p[0]).powi(2)
+                 + (pos[1] - p[1]).powi(2)
+                 + (pos[2] - p[2]).powi(2))
+            .fold(f64::INFINITY, f64::min)
+    }
+}
 fn dist_xz(a: DVec3, b: DVec3) -> f64 {
     ((a[0] - b[0]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
 }
@@ -20402,45 +20619,146 @@ fn spawn_is_cave(world: &dyn BlockAccess, x: i32, y: i32, z: i32,
     y < world.surface_height(x, z, dimension) - 2
 }
 
-/// Count, inside the 9x9-chunk square around chunk
-/// (`chunk_x`, `chunk_z`), the existing mobs that share
-/// `pop` + surface/cave class, and those of the same
-/// species. Classification of existing mobs uses their
-/// current column (vanilla remembers spawn origin; the
-/// approximation only matters for mobs that moved between
-/// surface and cave).
-#[allow(clippy::too_many_arguments)]
-fn density_counts<'a>(mobs: impl Iterator<Item = &'a Mob>,
-                      world: &dyn BlockAccess, dimension: i32,
-                      chunk_x: i32, chunk_z: i32,
-                      pop: PopCategory, cave: bool, short: &str)
-    -> (usize, usize)
-{
-    let (mut pop_count, mut species_count) = (0usize, 0usize);
-    for e in mobs {
-        if e.dead || e.dimension != dimension {
-            continue;
-        }
-        let ecx = (e.position[0].floor() as i32).div_euclid(16);
-        let ecz = (e.position[2].floor() as i32).div_euclid(16);
-        if (ecx - chunk_x).abs() > 4 || (ecz - chunk_z).abs() > 4 {
-            continue;
-        }
-        if pop_category(&e.short) != Some(pop) {
-            continue;
-        }
-        let ex = e.position[0].floor() as i32;
-        let ey = e.position[1].floor() as i32;
-        let ez = e.position[2].floor() as i32;
-        if spawn_is_cave(world, ex, ey, ez, dimension) != cave {
-            continue;
-        }
-        pop_count += 1;
-        if e.short == short {
-            species_count += 1;
+/// One mob pre-classified for `DensityIndex::counts`: the spawn
+/// pass builds these once for the existing population and
+/// appends one per newly spawned mob, instead of every
+/// spawn attempt re-walking the whole mob list and
+/// re-running `pop_category` (a `mob_def` binary search
+/// for most species) per mob per attempt. `species` is
+/// the canonical name only for species that have a
+/// density cap (`species_density_cap`); other species
+/// store `""`, which is exact because the species count
+/// is only read when a cap exists for the candidate.
+#[derive(Clone, Copy)]
+struct DensityEntry {
+    dimension: i32,
+    chunk_x: i32,
+    chunk_z: i32,
+    block: [i32; 3],
+    pop: Option<PopCategory>,
+    species: &'static str,
+}
+
+fn density_entry(e: &Mob) -> Option<DensityEntry> {
+    if e.dead {
+        return None;
+    }
+    let block = [e.position[0].floor() as i32,
+                 e.position[1].floor() as i32,
+                 e.position[2].floor() as i32];
+    Some(DensityEntry {
+        dimension: e.dimension,
+        chunk_x: block[0].div_euclid(16),
+        chunk_z: block[2].div_euclid(16),
+        block,
+        pop: pop_category(&e.short),
+        species: match e.short.as_str() {
+            "cod" => "cod",
+            "salmon" => "salmon",
+            "tropical_fish" => "tropical_fish",
+            "pufferfish" => "pufferfish",
+            "squid" => "squid",
+            "dolphin" => "dolphin",
+            "drowned" => "drowned",
+            "creeper" => "creeper",
+            "phantom" => "phantom",
+            "ghast" => "ghast",
+            _ => "",
+        },
+    })
+}
+
+/// The round's density entries, optionally bucketed by
+/// 4x4-chunk cells so an attempt only visits entries
+/// near its 9x9-chunk square instead of the whole
+/// population (thousands of players making attempts
+/// against thousands of mobs is otherwise millions of
+/// entry checks per spawn round). Bucketing is chosen
+/// by the caller only when attempts are numerous enough
+/// to amortise the hash build; counts are identical
+/// either way. Newly spawned mobs append (and bucket)
+/// as they land.
+struct DensityIndex {
+    entries: Vec<DensityEntry>,
+    buckets: Option<CellMap<(i32, i32, i32), Vec<u32>>>,
+}
+
+impl DensityIndex {
+    fn new(use_buckets: bool) -> Self {
+        DensityIndex {
+            entries: Vec::new(),
+            buckets: use_buckets.then(CellMap::default),
         }
     }
-    (pop_count, species_count)
+
+    fn push(&mut self, entry: DensityEntry) {
+        if let Some(buckets) = &mut self.buckets {
+            buckets.entry((entry.dimension,
+                           entry.chunk_x.div_euclid(4),
+                           entry.chunk_z.div_euclid(4)))
+                .or_default().push(self.entries.len() as u32);
+        }
+        self.entries.push(entry);
+    }
+
+    /// Count, inside the 9x9-chunk square around chunk
+    /// (`chunk_x`, `chunk_z`), the existing mobs that
+    /// share `pop` + surface/cave class, and those of the
+    /// same species. Classification of existing mobs uses
+    /// their current column (vanilla remembers spawn
+    /// origin; the approximation only matters for mobs
+    /// that moved between surface and cave).
+    #[allow(clippy::too_many_arguments)]
+    fn counts(&self, world: &dyn BlockAccess, dimension: i32,
+              chunk_x: i32, chunk_z: i32,
+              pop: PopCategory, cave: bool, short: &str)
+        -> (usize, usize)
+    {
+        let (mut pop_count, mut species_count) = (0usize, 0usize);
+        let mut visit = |e: &DensityEntry| {
+            if e.dimension != dimension
+                || (e.chunk_x - chunk_x).abs() > 4
+                || (e.chunk_z - chunk_z).abs() > 4
+                || e.pop != Some(pop)
+            {
+                return;
+            }
+            if spawn_is_cave(world, e.block[0], e.block[1],
+                             e.block[2], dimension) != cave
+            {
+                return;
+            }
+            pop_count += 1;
+            if e.species == short {
+                species_count += 1;
+            }
+        };
+        match &self.buckets {
+            Some(buckets) => {
+                let bx = (chunk_x - 4).div_euclid(4)
+                    ..=(chunk_x + 4).div_euclid(4);
+                let bz = (chunk_z - 4).div_euclid(4)
+                    ..=(chunk_z + 4).div_euclid(4);
+                for x in bx {
+                    for z in bz.clone() {
+                        if let Some(idxs) =
+                            buckets.get(&(dimension, x, z))
+                        {
+                            for &i in idxs {
+                                visit(&self.entries[i as usize]);
+                            }
+                        }
+                    }
+                }
+            }
+            None => {
+                for e in &self.entries {
+                    visit(e);
+                }
+            }
+        }
+        (pop_count, species_count)
+    }
 }
 
 /// Spawn Y for a water mob in this column, or `None`.
@@ -20520,8 +20838,7 @@ fn try_natural_spawn(player: &PlayerView, category: Category,
                      world: &dyn BlockAccess, ctx: &TickContext,
                      rng: &mut Rng,
                      next_id: &mut dyn FnMut() -> i64,
-                     existing: &[Mob],
-                     spawned_so_far: &[Mob]) -> Vec<Mob> {
+                     density: &DensityIndex) -> Vec<Mob> {
     let dim = player.dimension;
     let angle = rng.uniform(0.0, std::f64::consts::TAU);
     // Vanilla Bedrock spawn shell: 24-44 blocks at simulation
@@ -20670,8 +20987,7 @@ fn try_natural_spawn(player: &PlayerView, category: Category,
     let (pop_cap, species_cap, mut pop_count, mut species_count) =
         match pop {
             Some(pop) => {
-                let (pc, sc) = density_counts(
-                    existing.iter().chain(spawned_so_far.iter()),
+                let (pc, sc) = density.counts(
                     world, dim, x.div_euclid(16), z.div_euclid(16),
                     pop, cave, name);
                 (population_cap(dim, pop, cave),
@@ -20804,9 +21120,62 @@ pub fn natural_spawn_tick(entities: &[Mob], players: &[PlayerView],
                           rng: &mut Rng,
                           next_id: &mut dyn FnMut() -> i64) -> Vec<Mob> {
     let mut spawned = Vec::new();
-    if !ctx.do_mob_spawning {
+    if !ctx.do_mob_spawning
+        || !players.iter().any(|p| p.spawned && !p.dead)
+    {
         return spawned;
     }
+    // One classification pass over the existing population
+    // for the whole round: the per-dimension natural count
+    // (identical for every player in that dimension; it
+    // used to be a full mob-list scan per player), the
+    // density entries every attempt counts against, and
+    // the passive positions the daytime boost checks.
+    // Newly spawned mobs append to `density` /
+    // `passive_pos` as they land, so later players and
+    // attempts see exactly the population the old
+    // rescan-everything code saw. No RNG is drawn here,
+    // and attempt order is unchanged.
+    let mut natural_counts: Vec<(i32, usize)> = Vec::new();
+    let mut density = DensityIndex::new(
+        players.len() > 16 && entities.len() > 256);
+    let mut passive_pos: Vec<(i32, DVec3)> = Vec::new();
+    for e in entities {
+        if e.dead {
+            continue;
+        }
+        if e.natural {
+            match natural_counts.iter_mut()
+                .find(|(d, _)| *d == e.dimension)
+            {
+                Some((_, n)) => *n += 1,
+                None => natural_counts.push((e.dimension, 1)),
+            }
+        }
+        if let Some(entry) = density_entry(e) {
+            density.push(entry);
+        }
+        if e.def().map(|d| d.category) == Some(Category::Passive) {
+            passive_pos.push((e.dimension, e.position));
+        }
+    }
+    // At thousands of players the boost check is a spatial
+    // query, not a passive-list scan per player; passives
+    // spawned during the round append past `indexed` and
+    // are scanned directly (there are few per round).
+    let eligible_overworld = players.iter()
+        .filter(|p| p.spawned && !p.dead
+                && p.dimension == DIM_OVERWORLD)
+        .count();
+    let passive_index = if eligible_overworld > 96
+        && passive_pos.len() > 96
+    {
+        let indexed = passive_pos.len();
+        Some((NearIndex::build(passive_pos.clone(), 64.0, true),
+              indexed))
+    } else {
+        None
+    };
     for player in players {
         if !player.spawned || player.dead {
             continue;
@@ -20815,9 +21184,9 @@ pub fn natural_spawn_tick(entities: &[Mob], players: &[PlayerView],
         // Vanilla Bedrock global cap: 200 environmentally
         // spawned mobs (breeding/eggs/summon/spawners do not
         // count; approximated here by the `natural` flag).
-        let natural_count = entities.iter()
-            .filter(|e| !e.dead && e.natural && e.dimension == dim)
-            .count();
+        let natural_count = natural_counts.iter()
+            .find(|(d, _)| *d == dim)
+            .map(|(_, n)| *n).unwrap_or(0);
         if natural_count + spawned.len() >= BEDROCK_GLOBAL_MOB_CAP {
             continue;
         }
@@ -20842,15 +21211,26 @@ pub fn natural_spawn_tick(entities: &[Mob], players: &[PlayerView],
         // Empty-world daytime boost, still on the creature
         // cadence: a fresh world should not stay animal-free
         // for minutes, but the animal population cap (4 per
-        // 9x9 chunks) bounds what the boost can add.
-        let passive_near = entities.iter().chain(spawned.iter())
-            .any(|e| !e.dead && e.dimension == dim
-                 && e.def().map(|d| d.category)
-                     == Some(Category::Passive)
-                 && dist(e.position, player.position) <= 64.0);
-        if !passive_near && dim == DIM_OVERWORLD && ctx.is_day()
-            && due(Category::Passive)
-        {
+        // 9x9 chunks) bounds what the boost can add. The
+        // passive scan only runs when the boost can fire
+        // at all (it used to scan the whole mob list, with
+        // a `def()` lookup per mob, for every player on
+        // every round, including nights and rounds where
+        // the creature cadence was not due).
+        let boost_eligible = dim == DIM_OVERWORLD && ctx.is_day()
+            && due(Category::Passive);
+        let passive_near = boost_eligible
+            && match &passive_index {
+                Some((index, indexed)) =>
+                    index.any_within(dim, player.position, 64.0)
+                    || passive_pos[*indexed..].iter().any(|(d, pos)|
+                        *d == dim
+                        && dist_within(*pos, player.position, 64.0)),
+                None => passive_pos.iter().any(|(d, pos)|
+                    *d == dim
+                    && dist_within(*pos, player.position, 64.0)),
+            };
+        if boost_eligible && !passive_near {
             attempts.extend([Category::Passive; 2]);
         }
         for category in attempts {
@@ -20861,9 +21241,21 @@ pub fn natural_spawn_tick(entities: &[Mob], players: &[PlayerView],
             }
             let new = try_natural_spawn(
                 player, category, world, ctx, rng, next_id,
-                entities, &spawned);
-            spawned.extend(new.into_iter().filter(|m|
-                ctx.difficulty > 0 || allowed_in_peaceful(&m.short)));
+                &density);
+            for m in new.into_iter().filter(|m|
+                ctx.difficulty > 0 || allowed_in_peaceful(&m.short))
+            {
+                if let Some(entry) = density_entry(&m) {
+                    density.push(entry);
+                }
+                if !m.dead
+                    && m.def().map(|d| d.category)
+                        == Some(Category::Passive)
+                {
+                    passive_pos.push((m.dimension, m.position));
+                }
+                spawned.push(m);
+            }
         }
     }
     spawned
@@ -27634,6 +28026,106 @@ mod tests {
                                  wg::BIOME_MOUNTAINS), None);
         assert_eq!(water_spawn_y(&world, 80, 0, 0,
                                  wg::BIOME_RIVER), None);
+    }
+
+    #[test]
+    fn dist_within_matches_dist_comparison() {
+        let cases: [(DVec3, DVec3, f64); 8] = [
+            ([0.0, 0.0, 0.0], [24.0, 0.0, 0.0], 24.0),
+            ([0.0, 0.0, 0.0], [24.000001, 0.0, 0.0], 24.0),
+            ([0.0, 0.0, 0.0], [3.0, 4.0, 0.0], 5.0),
+            ([-100.5, 64.0, 200.25], [30.0, -10.0, -40.0], 64.0),
+            ([0.0, 0.0, 0.0], [f64::NAN, 0.0, 0.0], 24.0),
+            ([0.0, 0.0, 0.0], [1.0, 0.0, 0.0], f64::NAN),
+            ([0.0, 0.0, 0.0], [0.0, 0.0, 0.0], -1.0),
+            ([0.0, 0.0, 0.0], [0.0, 0.0, 0.0], 0.0),
+        ];
+        for (a, b, r) in cases {
+            assert_eq!(dist_within(a, b, r), dist(a, b) <= r,
+                       "{a:?} {b:?} r={r}");
+        }
+    }
+
+    #[test]
+    fn near_index_grid_matches_linear_scan() {
+        // Deterministic scatter across dimensions, plus a
+        // NaN entry and an exact-boundary entry.
+        let mut entries: Vec<(i32, DVec3)> = Vec::new();
+        let mut seed = 0x1234_5678u64;
+        let mut next = move || {
+            seed = seed.wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            ((seed >> 33) % 2000) as f64 - 1000.0
+        };
+        for i in 0..600 {
+            entries.push((i % 3, [next(), next() / 10.0, next()]));
+        }
+        entries.push((0, [f64::NAN, 0.0, 0.0]));
+        entries.push((0, [64.0, 0.0, 0.0]));
+        let grid = NearIndex::build(entries.clone(), 64.0, true);
+        let flat = NearIndex::build(entries.clone(), 64.0, false);
+        for dim in 0..3 {
+            assert!(grid.any_in_dim(dim));
+            for q in [[0.0, 0.0, 0.0], [500.0, 10.0, -500.0],
+                      [-999.0, 0.0, 999.0], [64.0, 0.0, 0.0]] {
+                for r in [0.0, 24.0, 64.0, 96.0, 500.0] {
+                    assert_eq!(grid.any_within(dim, q, r),
+                               flat.any_within(dim, q, r),
+                               "dim={dim} q={q:?} r={r}");
+                }
+                assert_eq!(grid.nearest_dist2(dim, q),
+                           flat.nearest_dist2(dim, q),
+                           "nearest dim={dim} q={q:?}");
+            }
+        }
+        assert!(!grid.any_in_dim(7));
+        assert_eq!(grid.nearest_dist2(7, [0.0, 0.0, 0.0]),
+                   f64::INFINITY);
+        // Exact boundary counts as within.
+        assert!(grid.any_within(0, [0.0, 0.0, 0.0], 64.0));
+    }
+
+    #[test]
+    fn density_index_buckets_match_flat_counts() {
+        let world = FlatWorld::new();
+        let mut mobs: Vec<Mob> = Vec::new();
+        for i in 0..80i64 {
+            let kind = ["zombie", "cod", "pig", "creeper",
+                        "skeleton"][i as usize % 5];
+            mobs.push(spawn_mob(
+                100 + i, kind,
+                [(i * 37 % 400) as f64 - 200.0, 64.0,
+                 (i * 91 % 400) as f64 - 200.0],
+                (i % 2) as i32, true, false, None, None));
+        }
+        mobs[0].dead = true;
+        let mut bucketed = DensityIndex::new(true);
+        let mut flat = DensityIndex::new(false);
+        for m in &mobs {
+            if let Some(e) = density_entry(m) {
+                bucketed.push(e);
+                flat.push(e);
+            }
+        }
+        for dim in 0..2 {
+            for (cx, cz) in [(0, 0), (-5, 3), (10, -10), (2, 2)] {
+                for pop in [PopCategory::Animal,
+                            PopCategory::Monster,
+                            PopCategory::WaterAnimal] {
+                    for cave in [false, true] {
+                        for short in ["cod", "creeper", "zombie"] {
+                            assert_eq!(
+                                bucketed.counts(&world, dim, cx, cz,
+                                                pop, cave, short),
+                                flat.counts(&world, dim, cx, cz,
+                                            pop, cave, short),
+                                "dim={dim} c=({cx},{cz}) {pop:?} \
+                                 cave={cave} {short}");
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]

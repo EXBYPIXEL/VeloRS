@@ -533,4 +533,3 @@ independent, unofficial project and is not affiliated with, endorsed
 by, or sponsored by Mojang or Microsoft. Use of the downloaded data
 is subject to the [Minecraft End User License
 Agreement](https://www.minecraft.net/en-us/eula).
-.

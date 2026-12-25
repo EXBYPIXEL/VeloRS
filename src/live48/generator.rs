@@ -3966,9 +3966,12 @@ fn load_wholesale(
     let geyser = load_geyser_mapping(bundle_dir)?;
     validate_geyser_mapping_len(&geyser, &owned_registry)?;
     let registry = leak_registry(owned_registry);
-    let data = velors_world::worldgen::generator::GeneratorData::load(
-        bundle_dir, registry,
-    )
+    let data =
+        velors_world::worldgen::generator::GeneratorData::load_with_resources(
+            bundle_dir,
+            resources_dir,
+            registry,
+        )
     .map_err(|e| e.to_string())?;
     // Fact 3 gate at load, not per chunk: every state in the
     // promoted registry and every biome the bundle can emit

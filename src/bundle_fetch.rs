@@ -463,6 +463,17 @@ fn structure_blocks_ready(
 /// load loudly at attach, never silently.
 fn velors_resource_ready(resources_dir: &Path, file: &str) -> bool {
     match file {
+        // ~2 MB: parse and validate in full, like structure-blocks.
+        // A bracketed-but-invalid copy (the falling-fluid-default
+        // export) must be repaired, not reported complete.
+        "block-behaviours.json" => {
+            let path = resources_dir.join(file);
+            path.metadata()
+                .is_ok_and(|m| m.is_file() && m.len() > 0)
+                && std::fs::read(&path).is_ok_and(|bytes| {
+                    validate_block_behaviours(&bytes, None).is_ok()
+                })
+        }
         "block-tags.json" => load_bundle_map(
             resources_dir,
             file,
@@ -2947,6 +2958,34 @@ fn validate_block_behaviours(
             "block-behaviours.json: missing fluid registry"
                 .to_string(),
         );
+    }
+    // The bridge loader refuses a preparation whose fluid defaults
+    // are not the registered defaults (not falling; flowing forms
+    // at level 1). An exporter once wrote falling=true for every
+    // fluid and the completeness probe still called the bundle
+    // complete, so the java engine reported live and died on the
+    // first chunk. Validate it here so such a bundle is a missing
+    // leg to repair, never Present.
+    let definitions = value["fluid_state_definitions"]
+        .as_object()
+        .ok_or_else(|| {
+            "block-behaviours.json: missing fluid_state_definitions"
+                .to_string()
+        })?;
+    for (id, definition) in definitions {
+        let props = &definition["default"]["properties"];
+        if props["falling"].as_str() == Some("true") {
+            return Err(format!(
+                "block-behaviours.json: fluid {id} default is falling"
+            ));
+        }
+        if id.contains("flowing")
+            && props["level"].as_str() != Some("1")
+        {
+            return Err(format!(
+                "block-behaviours.json: fluid {id} default level is not 1"
+            ));
+        }
     }
     Ok(format!(
         "{} blocks, {} state rows",

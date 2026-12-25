@@ -571,6 +571,76 @@ impl<'r> BlockPropertiesRegistry<'r> {
             },
         })
     }
+    /// Derive the property table from the prepared behaviour facts when
+    /// the bundle carries no exported `blocks/` tables. Per-state bits are
+    /// the exported vanilla answers (solid / replaceable / liquid /
+    /// solid-render / can-occlude); definition flags come from each
+    /// block's default state. Occlusion face-fullness uses the cached
+    /// collision shape's full faces (the prepared resources export no
+    /// separate occlusion shape), with the known empty-getter masks for
+    /// the dynamic families. This is the java-engine route when only the
+    /// prepared resources are installed; an exported table, when present,
+    /// still wins in the loader.
+    pub fn from_behaviours(
+        registry: &'r BlockRegistry,
+        behaviours: &crate::level::Behaviours,
+    ) -> io::Result<Self> {
+        use crate::level::data::state_flags as flags;
+        if behaviours.table.state_count() != registry.len() {
+            return Err(invalid(
+                "block behaviours and registry state counts differ",
+            ));
+        }
+        let mut definitions = BTreeMap::new();
+        for id in 0..registry.len() {
+            let state = registry.state(BlockStateId(id as u32)).unwrap();
+            if definitions.contains_key(&state.name) {
+                continue;
+            }
+            let default = registry
+                .default_state(&state.name)
+                .ok_or_else(|| invalid("missing block default state"))?;
+            let f = behaviours.facts(default).flags;
+            definitions.insert(
+                state.name.clone(),
+                BlockDefinitionProperties {
+                    force_solid_on: false,
+                    force_solid_off: false,
+                    replaceable: f & flags::REPLACEABLE != 0,
+                    liquid: f & flags::LIQUID != 0,
+                    can_occlude: f & flags::CAN_OCCLUDE != 0,
+                },
+            );
+        }
+        let mut states = Vec::with_capacity(registry.len());
+        let mut faces = Vec::with_capacity(registry.len());
+        for id in 0..registry.len() {
+            let id = BlockStateId(id as u32);
+            let f = behaviours.facts(id).flags;
+            let bit = |mask: u8, flag: u32| if f & flag != 0 { mask } else { 0 };
+            states.push(
+                bit(BlockProperty::Solid.mask(), flags::SOLID)
+                    | bit(BlockProperty::Replaceable.mask(), flags::REPLACEABLE)
+                    | bit(BlockProperty::Liquid.mask(), flags::LIQUID)
+                    | bit(BlockProperty::SolidRender.mask(), flags::SOLID_RENDER)
+                    | bit(CAN_OCCLUDE, flags::CAN_OCCLUDE),
+            );
+            let state = registry.state(id).unwrap();
+            let mask = match derived_empty_getter_occlusion(state)? {
+                Some((mask, _)) if behaviours.collision_shape(id).is_none() => mask,
+                _ => behaviours.shape_info(id).full_faces,
+            };
+            faces.push(mask);
+        }
+        Ok(Self {
+            registry,
+            definitions,
+            states: states.into(),
+            occlusion_faces: BoundOcclusionFaces {
+                states: faces.into(),
+            },
+        })
+    }
     pub fn bind_occlusion_faces(&self) -> BoundOcclusionFaces {
         self.occlusion_faces.clone()
     }

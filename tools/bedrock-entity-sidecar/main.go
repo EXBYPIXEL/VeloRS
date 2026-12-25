@@ -13,7 +13,13 @@
 // its local goals/pathing/combat do not run for bedrock mobs, and
 // there is no fallback to them when this process is unavailable.
 //
-// IPC protocol v2, one JSON object per line each way:
+// IPC protocol v3: tick requests arrive framed ("V3" +
+// u32 LE header length + u32 LE blob length + JSON header
+// + binary grid-cell blob, no base64); hello/shutdown and
+// legacy v2 tick requests stay one JSON object per line.
+// Replies are always one JSON line. A grid whose content
+// is unchanged is omitted by the sender; the cached copy
+// here stays authoritative until a fresh grid arrives.
 //
 //	{"type":"hello"} -> {"type":"hello","engine":"bedrock-entity",...}
 //	{"type":"tick","v":2,"tick":N,"day":true,"difficulty":2,
@@ -29,14 +35,16 @@ package main
 import (
 	"bufio"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"io"
 	"math"
 	"math/rand"
 	"os"
 	"reflect"
-	"unsafe"
 	"strings"
+	"unsafe"
 
 	"github.com/helix-bedrock/entity/behavior"
 	"github.com/helix-bedrock/entity/goal"
@@ -157,6 +165,10 @@ type GridIn struct {
 	Palette   [][2]json.RawMessage `json:"palette"`
 	CellBytes int                  `json:"cell_bytes"`
 	Cells     string               `json:"cells"`
+	// Protocol v3: cells travel in the frame blob, in
+	// grid order; CellsLen is this grid's slice length.
+	CellsLen int    `json:"cells_len,omitempty"`
+	raw      []byte `json:"-"`
 }
 
 type Request struct {
@@ -304,12 +316,32 @@ type grid struct {
 	cells   []uint16
 }
 
-func decodeGrid(in GridIn) (*grid, error) {
-	raw, err := base64.StdEncoding.DecodeString(in.Cells)
-	if err != nil {
-		return nil, err
+// decodeGridInto decodes a grid snapshot, reusing the cached
+// grid's cell buffer and the world's base64 scratch (a grid is
+// 81x25x81 cells, resent every few ticks). Cells arrive either
+// binary in the v3 frame blob (in.raw) or base64 in the legacy
+// JSON line. On error the cached grid is left untouched.
+func (w *world) decodeGridInto(old *grid, in GridIn) (*grid, error) {
+	// Bounds first: a malformed frame must not allocate
+	// an unbounded grid.
+	if in.Size[0] <= 0 || in.Size[1] <= 0 || in.Size[2] <= 0 ||
+		in.Size[0] > 512 || in.Size[1] > 512 || in.Size[2] > 512 ||
+		len(in.Palette) == 0 || len(in.Palette) > 65536 {
+		return nil, fmt.Errorf("grid size/palette out of bounds")
 	}
-	g := &grid{dim: in.Dim, origin: in.Origin, size: in.Size}
+	raw := in.raw
+	if raw == nil {
+		need := base64.StdEncoding.DecodedLen(len(in.Cells))
+		if cap(w.gridRaw) < need {
+			w.gridRaw = make([]byte, need)
+		}
+		n, err := base64.StdEncoding.Decode(w.gridRaw[:need], []byte(in.Cells))
+		if err != nil {
+			return nil, err
+		}
+		raw = w.gridRaw[:n]
+	}
+	palette := make([]paletteEntry, 0, len(in.Palette))
 	for _, p := range in.Palette {
 		var name string
 		var flags uint32
@@ -319,16 +351,25 @@ func decodeGrid(in GridIn) (*grid, error) {
 		if err := json.Unmarshal(p[1], &flags); err != nil {
 			return nil, err
 		}
-		g.palette = append(g.palette, paletteEntry{name, flags})
+		palette = append(palette, paletteEntry{name, flags})
 	}
-	n := in.Size[0] * in.Size[1] * in.Size[2]
-	g.cells = make([]uint16, n)
+	cells := in.Size[0] * in.Size[1] * in.Size[2]
+	g := old
+	if g == nil {
+		g = &grid{}
+	}
+	g.dim, g.origin, g.size, g.palette = in.Dim, in.Origin, in.Size, palette
+	if cap(g.cells) < cells {
+		g.cells = make([]uint16, cells)
+	} else {
+		g.cells = g.cells[:cells]
+	}
 	if in.CellBytes == 2 {
-		for i := 0; i < n && 2*i+1 < len(raw); i++ {
+		for i := 0; i < cells && 2*i+1 < len(raw); i++ {
 			g.cells[i] = uint16(raw[2*i]) | uint16(raw[2*i+1])<<8
 		}
 	} else {
-		for i := 0; i < n && i < len(raw); i++ {
+		for i := 0; i < cells && i < len(raw); i++ {
 			g.cells[i] = uint16(raw[i])
 		}
 	}
@@ -420,12 +461,17 @@ type actor struct {
 	inLove      bool
 	angry       bool
 	sitting     bool
-	flags       map[int]bool
 	armor       [4]string
 	itemName    string // ground item entities
 	itemCount   int
 	pickupDelay int
 	rider       int64
+	// Actor flags by BDS flag number (all wired goals use
+	// ids < 128): a bitmask instead of a map allocated per
+	// actor per tick. flagExtra only exists if a goal ever
+	// touches an id outside the mask.
+	flagBits  [2]uint64
+	flagExtra map[int]bool
 }
 
 func (a *actor) ID() behavior.ID    { return behavior.ID(a.id) }
@@ -446,8 +492,28 @@ func (a *actor) Pickable() bool  { return true }
 func (a *actor) Interacts() bool { return a.gamemode != behavior.GameModeSpectator }
 func (a *actor) IsMob() bool     { return true }
 func (a *actor) IsPlayer() bool  { return a.player }
-func (a *actor) Flag(n int) bool { return a.flags[n] }
-func (a *actor) Type() string    { return a.kind }
+func (a *actor) Flag(n int) bool {
+	if n >= 0 && n < 128 {
+		return a.flagBits[n>>6]&(1<<(uint(n)&63)) != 0
+	}
+	return a.flagExtra[n]
+}
+
+func (a *actor) setFlag(n int, on bool) {
+	if n >= 0 && n < 128 {
+		if on {
+			a.flagBits[n>>6] |= 1 << (uint(n) & 63)
+		} else {
+			a.flagBits[n>>6] &^= 1 << (uint(n) & 63)
+		}
+		return
+	}
+	if a.flagExtra == nil {
+		a.flagExtra = map[int]bool{}
+	}
+	a.flagExtra[n] = on
+}
+func (a *actor) Type() string { return a.kind }
 func (a *actor) GameMode() int {
 	if a.player {
 		return a.gamemode
@@ -546,14 +612,14 @@ type mob struct {
 	eventsOut   []EventOut
 
 	// persistent goal-facing state
-	swellDir      int32
-	swimDir       behavior.Vec3
-	chargeAmount  int8
+	swellDir        int32
+	swimDir         behavior.Vec3
+	chargeAmount    int8
 	crossbowCharged bool
-	sonicUntil    uint64
-	sonicSet      bool
-	moveWanted    *behavior.Vec3
-	moveWantedSpd float32
+	sonicUntil      uint64
+	sonicSet        bool
+	moveWanted      *behavior.Vec3
+	moveWantedSpd   float32
 
 	// persistent extended goal state (sidecar-owned; the
 	// snapshot re-seeds what velors persists)
@@ -595,6 +661,11 @@ type mob struct {
 	sneaking        bool
 	sprinting       bool
 	pendingHome     *[3]float64
+
+	// decisionOf output storage: Decision points here
+	// instead of allocating a [3]float64 per mob per tick.
+	// The reply is encoded before the next tick overwrites.
+	moveOut, lookOut, velOut, teleportOut [3]float64
 }
 
 func (m *mob) resetIntents() {
@@ -613,7 +684,7 @@ func (m *mob) resetIntents() {
 
 func (m *mob) Nav() behavior.Navigator { return m.navigator }
 func (m *mob) SetFlag(n int, on bool) {
-	m.flags[n] = on
+	m.setFlag(n, on)
 	if n == behavior.FlagSitting {
 		v := on
 		m.sittingSet = &v
@@ -815,7 +886,7 @@ func (m *mob) Crossbow() (bool, bool) {
 	return strings.Contains(m.held, "crossbow"),
 		m.crossbowCharged
 }
-func (m *mob) UnchargeCrossbow() { m.crossbowCharged = false }
+func (m *mob) UnchargeCrossbow()      { m.crossbowCharged = false }
 func (m *mob) ChargeAmount() int8     { return m.chargeAmount }
 func (m *mob) SetChargeAmount(v int8) { m.chargeAmount = v }
 func (m *mob) Shoot() {
@@ -954,7 +1025,12 @@ type world struct {
 	players     []*actor
 	grids       map[int]*grid
 	raidDims    map[int]bool
-	current     *mob // mob whose selector is ticking (intent routing)
+	// Per-tick scratch, cleared and reused instead of
+	// reallocated every tick.
+	views   map[int64]*actor
+	seen    map[int64]bool
+	gridRaw []byte
+	current *mob // mob whose selector is ticking (intent routing)
 }
 
 func (w *world) gridFor(dim int) *grid { return w.grids[dim] }
@@ -2003,11 +2079,17 @@ var wiredGoals = []string{
 // ---- tick handling ----
 
 type entry struct {
-	kind     string
-	sel      *goal.Selector
-	m        *mob
-	key      string
-	lastSeen uint64
+	kind string
+	sel  *goal.Selector
+	m    *mob
+	// Goal-set identity: a rebuild happens when any of these
+	// change. Compared field-wise; the old concatenated key
+	// string allocated per mob per tick.
+	owned      bool
+	baby       bool
+	heldKey    string
+	profession string
+	lastSeen   uint64
 }
 
 var entries = map[int64]*entry{}
@@ -2017,7 +2099,7 @@ var theWorld = &world{
 	grids:  map[int]*grid{},
 }
 
-func handleTick(req Request) []Decision {
+func handleTick(req Request, buf []Decision) []Decision {
 	w := theWorld
 	if w.r == nil {
 		// One persistent stream: reseeding every tick made
@@ -2028,19 +2110,23 @@ func handleTick(req Request) []Decision {
 	w.tick, w.day = req.Tick, req.Day
 	w.difficulty, w.peaceful = req.Difficulty, req.Peaceful
 	w.mobGriefing, w.rain = req.MobGriefing, req.Rain
-	w.raidDims = map[int]bool{}
+	if w.raidDims == nil {
+		w.raidDims = map[int]bool{}
+	} else {
+		clear(w.raidDims)
+	}
 	for _, d := range req.RaidDims {
 		w.raidDims[d] = true
 	}
 	for _, gin := range req.Grids {
-		if g, err := decodeGrid(gin); err == nil {
+		if g, err := w.decodeGridInto(w.grids[gin.Dim], gin); err == nil {
 			w.grids[gin.Dim] = g
 		} else {
 			fmt.Fprintln(os.Stderr, "bad grid:", err)
 		}
 	}
-	w.actors = map[int64]*actor{}
-	w.players = nil
+	clear(w.actors)
+	w.players = w.players[:0]
 	for _, p := range req.Players {
 		held := ""
 		if p.Held != nil {
@@ -2053,7 +2139,7 @@ func handleTick(req Request) []Decision {
 			pos:    vec(p.X, p.Y, p.Z),
 			vel:    vec(p.VX, p.VY, p.VZ),
 			yaw:    float32(p.Yaw), pitch: float32(p.Pitch),
-			width: 0.6, height: 1.8, flags: map[int]bool{}}
+			width: 0.6, height: 1.8}
 		for i, piece := range p.Armor {
 			if i < 4 && piece != nil {
 				a.armor[i] = *piece
@@ -2064,7 +2150,12 @@ func handleTick(req Request) []Decision {
 	}
 	// Actor views for every snapshot mob first, so goals see
 	// each other (nearest/breed/avoid) this tick.
-	views := map[int64]*actor{}
+	if w.views == nil {
+		w.views = map[int64]*actor{}
+	} else {
+		clear(w.views)
+	}
+	views := w.views
 	for _, mi := range req.Mobs {
 		held := ""
 		if mi.Held != nil {
@@ -2078,24 +2169,23 @@ func handleTick(req Request) []Decision {
 			pos:    vec(mi.X, mi.Y, mi.Z),
 			vel:    vec(mi.VX, mi.VY, mi.VZ),
 			yaw:    float32(mi.Yaw), pitch: float32(mi.Pitch),
-			width: float32(mi.Width), height: float32(mi.Height),
-			flags: map[int]bool{}}
-		a.flags[behavior.FlagBaby] = mi.Baby
-		a.flags[behavior.FlagInLove] = mi.InLove
-		a.flags[behavior.FlagAngry] = mi.Angry
-		a.flags[behavior.FlagSitting] = mi.Sitting
+			width: float32(mi.Width), height: float32(mi.Height)}
+		a.setFlag(behavior.FlagBaby, mi.Baby)
+		a.setFlag(behavior.FlagInLove, mi.InLove)
+		a.setFlag(behavior.FlagAngry, mi.Angry)
+		a.setFlag(behavior.FlagSitting, mi.Sitting)
 		// FlagIgnited is the swell component's "swelling"
 		// state: the swell goal only grows when it is set,
 		// and nothing in the snapshot sets it for a normal
 		// creeper (only flint ignition travels), so swell
 		// never grew. For creepers the goal itself gates
 		// growth on distance+line-of-sight.
-		a.flags[behavior.FlagIgnited] = mi.Ignited ||
-			shortKind(mi.Kind) == "creeper"
-		a.flags[behavior.FlagTamed] = mi.Owner != 0
-		a.flags[behavior.FlagCanFly] = mi.Flies
-		a.flags[behavior.FlagCanSwim] = mi.Behavior == "swim"
-		a.flags[behavior.FlagSleeping] = mi.Sleeping
+		a.setFlag(behavior.FlagIgnited, mi.Ignited ||
+			shortKind(mi.Kind) == "creeper")
+		a.setFlag(behavior.FlagTamed, mi.Owner != 0)
+		a.setFlag(behavior.FlagCanFly, mi.Flies)
+		a.setFlag(behavior.FlagCanSwim, mi.Behavior == "swim")
+		a.setFlag(behavior.FlagSleeping, mi.Sleeping)
 		for i, piece := range mi.Armor {
 			if i < 4 && piece != nil {
 				a.armor[i] = *piece
@@ -2109,43 +2199,45 @@ func handleTick(req Request) []Decision {
 		a := &actor{id: it.ID, kind: "minecraft:item",
 			alive: true, dim: it.Dim,
 			pos:   vec(it.X, it.Y, it.Z),
-			width: 0.25, height: 0.25, flags: map[int]bool{},
+			width: 0.25, height: 0.25,
 			itemName: it.Name, itemCount: it.Count,
 			pickupDelay: it.PickupDelay}
 		w.actors[it.ID] = a
 	}
-	seen := map[int64]bool{}
-	decisions := make([]Decision, 0, len(req.Mobs))
+	if w.seen == nil {
+		w.seen = map[int64]bool{}
+	} else {
+		clear(w.seen)
+	}
+	seen := w.seen
+	decisions := buf[:0]
 	for _, mi := range req.Mobs {
 		seen[mi.ID] = true
 		if e, ok := entries[mi.ID]; ok {
 			e.lastSeen = req.Tick
 		}
 		e, ok := entries[mi.ID]
-		buildKey := mi.Kind
-		if mi.Owner != 0 {
-			buildKey += "|owned"
+		// Only these species swap goal sets by held item
+		// (crossbow/trident ranged vs melee). Keying every
+		// species on held rebuilt all goals (timers reset)
+		// whenever a mob picked up or dropped an item.
+		heldKey := ""
+		if mi.Held != nil {
+			switch shortKind(mi.Kind) {
+			case "pillager", "drowned", "piglin":
+				heldKey = *mi.Held
+			}
 		}
-		if mi.Baby {
-			buildKey += "|baby"
-		}
-		if mi.Held != nil && (shortKind(mi.Kind) == "pillager" ||
-			shortKind(mi.Kind) == "drowned" ||
-			shortKind(mi.Kind) == "piglin") {
-			// Only these species swap goal sets by held item
-			// (crossbow/trident ranged vs melee). Keying every
-			// species on held rebuilt all goals (timers reset)
-			// whenever a mob picked up or dropped an item.
-			buildKey += "|" + *mi.Held
-		}
-		if mi.Profession != "" {
-			buildKey += "|" + mi.Profession
-		}
-		if !ok || e.kind != mi.Kind || e.key != buildKey {
+		owned := mi.Owner != 0
+		if !ok || e.kind != mi.Kind || e.owned != owned ||
+			e.baby != mi.Baby || e.heldKey != heldKey ||
+			e.profession != mi.Profession {
 			m := &mob{world: w}
 			m.navigator = &nav{owner: m, finder: path.NewFinder(),
 				speed: 1}
-			e = &entry{kind: mi.Kind, m: m, key: buildKey, lastSeen: req.Tick}
+			e = &entry{kind: mi.Kind, m: m, owned: owned,
+				baby: mi.Baby, heldKey: heldKey,
+				profession: mi.Profession, lastSeen: req.Tick}
 			entries[mi.ID] = e
 			// Goals capture the mob; snapshot fields are
 			// refreshed below before the first tick.
@@ -2258,9 +2350,9 @@ func decisionOf(m *mob) Decision {
 		}
 	}
 	if wp := m.navigator.waypoint(); wp != nil {
-		move := [3]float64{float64(wp.X), float64(wp.Y),
+		m.moveOut = [3]float64{float64(wp.X), float64(wp.Y),
 			float64(wp.Z)}
-		d.Move = &move
+		d.Move = &m.moveOut
 		mult := float64(m.navigator.speed)
 		if mult <= 0 {
 			mult = 1
@@ -2268,19 +2360,19 @@ func decisionOf(m *mob) Decision {
 		d.Speed = m.snap.Speed * mult
 	}
 	if m.look != nil {
-		look := [3]float64{float64(m.look.X), float64(m.look.Y),
+		m.lookOut = [3]float64{float64(m.look.X), float64(m.look.Y),
 			float64(m.look.Z)}
-		d.Look = &look
+		d.Look = &m.lookOut
 	} else if m.yawSet {
 		// Goal set body yaw directly (slime/squid): express
 		// as a look point ahead of the mob.
 		rad := float64(m.yaw) * math.Pi / 180
-		look := [3]float64{
+		m.lookOut = [3]float64{
 			float64(m.pos.X) - math.Sin(rad)*4,
 			float64(m.pos.Y) + float64(m.height)*0.85,
 			float64(m.pos.Z) + math.Cos(rad)*4,
 		}
-		d.Look = &look
+		d.Look = &m.lookOut
 	}
 	vel := m.velSet
 	if vel == nil && (m.swimDir.X != 0 || m.swimDir.Y != 0 ||
@@ -2289,26 +2381,98 @@ func decisionOf(m *mob) Decision {
 		vel = &sd
 	}
 	if vel != nil {
-		v := [3]float64{float64(vel.X), float64(vel.Y),
+		m.velOut = [3]float64{float64(vel.X), float64(vel.Y),
 			float64(vel.Z)}
-		d.Vel = &v
+		d.Vel = &m.velOut
 	}
 	if m.teleport != nil {
-		t := [3]float64{float64(m.teleport.X),
+		m.teleportOut = [3]float64{float64(m.teleport.X),
 			float64(m.teleport.Y), float64(m.teleport.Z)}
-		d.Teleport = &t
+		d.Teleport = &m.teleportOut
 	}
 	return d
 }
 
+// readRequest reads one request: a v3 frame ("V3" +
+// lengths + header + blob) or a legacy JSON line. Grid
+// cell slices are attached from the blob in grid order,
+// with bounds checked before any allocation sized by
+// the frame.
+func readRequest(in *bufio.Reader) (Request, error) {
+	var req Request
+	first, err := in.ReadByte()
+	if err != nil {
+		return req, err
+	}
+	if first == '{' {
+		line, err := in.ReadBytes('\n')
+		if err != nil && len(line) == 0 {
+			return req, err
+		}
+		full := append([]byte{'{'}, line...)
+		err = json.Unmarshal(full, &req)
+		return req, err
+	}
+	if first != 'V' {
+		return req, fmt.Errorf("bad frame magic %q", first)
+	}
+	var hdr [9]byte
+	if _, err := io.ReadFull(in, hdr[:]); err != nil {
+		return req, err
+	}
+	if hdr[0] != '3' {
+		return req, fmt.Errorf("bad frame version %q", hdr[0])
+	}
+	headerLen := binary.LittleEndian.Uint32(hdr[1:5])
+	blobLen := binary.LittleEndian.Uint32(hdr[5:9])
+	if headerLen > 16<<20 || blobLen > 8<<20 {
+		return req, fmt.Errorf(
+			"frame too large: header %d blob %d",
+			headerLen, blobLen)
+	}
+	header := make([]byte, headerLen)
+	if _, err := io.ReadFull(in, header); err != nil {
+		return req, err
+	}
+	blob := make([]byte, blobLen)
+	if _, err := io.ReadFull(in, blob); err != nil {
+		return req, err
+	}
+	if err := json.Unmarshal(header, &req); err != nil {
+		return req, err
+	}
+	off := 0
+	for i := range req.Grids {
+		n := req.Grids[i].CellsLen
+		if n < 0 || off+n > len(blob) {
+			return req, fmt.Errorf(
+				"grid cells_len %d overruns blob", n)
+		}
+		req.Grids[i].raw = blob[off : off+n]
+		off += n
+	}
+	return req, nil
+}
+
+// tickReply marshals in the same key order the old
+// map[string]any reply did (encoding/json sorts map keys).
+type tickReply struct {
+	Decisions []Decision `json:"decisions"`
+	Type      string     `json:"type"`
+	V         int        `json:"v"`
+}
+
 func main() {
-	in := bufio.NewScanner(os.Stdin)
-	in.Buffer(make([]byte, 1<<20), 1<<24)
+	in := bufio.NewReaderSize(os.Stdin, 1<<20)
 	out := bufio.NewWriter(os.Stdout)
 	enc := json.NewEncoder(out)
-	for in.Scan() {
-		var req Request
-		if err := json.Unmarshal(in.Bytes(), &req); err != nil {
+	var decisionBuf []Decision
+	for {
+		req, err := readRequest(in)
+		if err != nil {
+			if err == io.EOF {
+				return
+			}
 			fmt.Fprintln(os.Stderr, "bad request:", err)
 			enc.Encode(map[string]any{"type": "error",
 				"error": err.Error()})
@@ -2319,11 +2483,12 @@ func main() {
 		case "hello":
 			enc.Encode(map[string]any{
 				"type": "hello", "engine": "bedrock-entity",
-				"protocol": 2, "goals_wired": len(wiredGoals),
+				"protocol": 3, "goals_wired": len(wiredGoals),
 				"goals_total": 178})
 		case "tick":
-			enc.Encode(map[string]any{"type": "decisions",
-				"v": 2, "decisions": handleTick(req)})
+			decisionBuf = handleTick(req, decisionBuf)
+			enc.Encode(tickReply{Decisions: decisionBuf,
+				Type: "decisions", V: 3})
 		case "shutdown":
 			out.Flush()
 			return

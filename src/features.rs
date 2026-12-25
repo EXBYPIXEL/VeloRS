@@ -6956,7 +6956,7 @@ pub fn velors_tree_feature_json(kind: &str)
         "cherry" => ",\"branch_count\":\
             {\"type\":\"minecraft:uniform\",\
             \"min_inclusive\":1,\"max_inclusive\":3},\
-            \"branch_velorstal_length\":\
+            \"branch_horizontal_length\":\
             {\"type\":\"minecraft:uniform\",\
             \"min_inclusive\":2,\"max_inclusive\":4},\
             \"branch_start_offset_from_top\":\

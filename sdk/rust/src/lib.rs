@@ -37,8 +37,6 @@
 //! ```
 
 use serde_json::{json, Value as Json};
-use std::cell::RefCell;
-use std::collections::HashMap;
 use std::ffi::{c_char, c_void, CStr, CString};
 
 pub use serde_json;
@@ -132,36 +130,6 @@ pub struct CommandContext {
     pub args: Vec<String>,
 }
 
-/// Decoded answer to a plugin form (form.response after-event).
-/// `button` is set for simple/modal answers, `values` for custom
-/// answers, both None when the player dismissed the form (closed).
-#[derive(Clone, Debug)]
-pub struct FormResponseEvent {
-    pub player: PlayerRef,
-    pub form_id: u64,
-    pub closed: bool,
-    pub button: Option<i64>,
-    pub values: Option<Vec<Json>>,
-    pub raw: Json,
-}
-
-impl FormResponseEvent {
-    pub fn has_answer(&self) -> bool {
-        !self.closed
-    }
-}
-
-// One-shot form answer callbacks keyed by form_id. Native plugins run
-// in-process on the tick thread, so a thread-local registry is safe; the
-// callback is taken out of the map before it runs, so it can send a new
-// form (or otherwise re-enter the SDK) without reentrant borrows.
-thread_local! {
-    static FORM_CALLBACKS: RefCell<HashMap<
-        u64,
-        Box<dyn FnMut(&mut Context, &mut FormResponseEvent) + Send>,
-    >> = RefCell::new(HashMap::new());
-}
-
 #[derive(Clone, Copy, Debug)]
 pub struct EventSpec {
     pub event: &'static str,
@@ -233,14 +201,6 @@ pub trait Plugin: Default + Send {
     fn on_block_place(&mut self, _ctx: &mut Context, _e: &mut BlockEvent) {}
     /// All other events (see EVENTS) land here.
     fn on_event(&mut self, _ctx: &mut Context, _e: &mut GenericEvent) {}
-    /// Form answer (form.response). Called when no one-shot callback was
-    /// registered via Context::send_form_with_callback for the form id.
-    fn on_form_response(
-        &mut self,
-        _ctx: &mut Context,
-        _e: &mut FormResponseEvent,
-    ) {
-    }
     fn on_command(
         &mut self,
         _ctx: &mut Context,
@@ -346,49 +306,6 @@ impl Context {
             .get("result").and_then(|r| r.as_bool()).unwrap_or(false)
     }
 
-    /// Send a form to a player (type/title/content/buttons/elements...).
-    /// Returns the form_id, or 0 when the host refused the send.
-    pub fn send_form(&self, player: &PlayerRef, form: Json) -> u64 {
-        let mut args = form;
-        if !args.is_object() {
-            args = json!({});
-        }
-        args["player"] = json!(player.name);
-        self.host_call("player.send_form", args)
-            .get("form_id").and_then(|f| f.as_u64()).unwrap_or(0)
-    }
-
-    /// send_form plus a one-shot answer callback: the answer arrives
-    /// exactly once on `cb` as a FormResponseEvent (closed=true when the
-    /// player dismissed it). The server only delivers form answers to
-    /// plugins that registered a form.response listener, so the SDK
-    /// always registers one for you (see the events registration).
-    pub fn send_form_with_callback<F>(
-        &self,
-        player: &PlayerRef,
-        form: Json,
-        cb: F,
-    ) -> u64
-    where
-        F: FnMut(&mut Context, &mut FormResponseEvent) + Send + 'static,
-    {
-        let form_id = self.send_form(player, form);
-        if form_id != 0 {
-            FORM_CALLBACKS.with(|m| {
-                m.borrow_mut().insert(form_id, Box::new(cb));
-            });
-        }
-        form_id
-    }
-
-    /// Drop a pending form callback (the answer then goes to
-    /// Plugin::on_form_response instead).
-    pub fn cancel_form_callback(&self, form_id: u64) {
-        FORM_CALLBACKS.with(|m| {
-            m.borrow_mut().remove(&form_id);
-        });
-    }
-
     pub fn config(&self) -> Json {
         self.host_call("config.get", json!({}))
     }
@@ -425,6 +342,127 @@ impl Context {
 
     pub fn cancel_task(&self, task_id: u64) {
         self.host_call("scheduler.cancel", json!({"task_id": task_id}));
+    }
+
+    // -- UI + plugin AI --------------------------------------
+    // Form answers arrive as the `form.response` after-event
+    // (declare it in EVENTS, read it in on_event): payload
+    // {player, form_id, response, closed}.
+
+    /// Simple (button list) form; returns the form id.
+    pub fn send_simple_form(&self, player: &PlayerRef,
+                            title: &str, content: &str,
+                            buttons: &[&str]) -> u64 {
+        self.host_call("player.send_form", json!({
+            "player": player.name, "type": "simple",
+            "title": title, "content": content,
+            "buttons": buttons}))
+            .get("form_id").and_then(|f| f.as_u64()).unwrap_or(0)
+    }
+
+    /// Modal (two-button) form; returns the form id.
+    pub fn send_modal_form(&self, player: &PlayerRef,
+                           title: &str, content: &str,
+                           button1: &str, button2: &str) -> u64 {
+        self.host_call("player.send_form", json!({
+            "player": player.name, "type": "modal",
+            "title": title, "content": content,
+            "button1": button1, "button2": button2}))
+            .get("form_id").and_then(|f| f.as_u64()).unwrap_or(0)
+    }
+
+    /// Custom form; `elements` is a JSON array of element
+    /// objects (label/input/toggle/slider/dropdown/step_slider).
+    pub fn send_custom_form(&self, player: &PlayerRef,
+                            title: &str, elements: Json) -> u64 {
+        self.host_call("player.send_form", json!({
+            "player": player.name, "type": "custom",
+            "title": title, "elements": elements}))
+            .get("form_id").and_then(|f| f.as_u64()).unwrap_or(0)
+    }
+
+    /// Per-player sidebar in one call (max 15 lines, diffed
+    /// server-side so refreshes never flicker).
+    pub fn set_sidebar(&self, player: &PlayerRef, title: &str,
+                       lines: &[&str]) {
+        self.host_call("ui.sidebar", json!({
+            "player": player.name, "title": title,
+            "lines": lines}));
+    }
+
+    pub fn clear_sidebar(&self, player: &PlayerRef) {
+        self.host_call("ui.clear_sidebar",
+                       json!({"player": player.name}));
+    }
+
+    /// Show/update a boss bar (health 0..1).
+    pub fn bossbar(&self, id: &str, title: &str, health: f64,
+                   color: &str, overlay: &str) {
+        self.host_call("bossbar.show", json!({
+            "id": id, "title": title, "health": health,
+            "color": color, "overlay": overlay}));
+    }
+
+    pub fn hide_bossbar(&self, id: &str) {
+        self.host_call("bossbar.hide", json!({"id": id}));
+    }
+
+    /// Custom JSON UI screen (resource pack defines it).
+    pub fn custom_ui(&self, player: &PlayerRef, screen: &str,
+                     data: Json) {
+        self.host_call("ui.custom", json!({
+            "player": player.name, "screen": screen,
+            "data": data}));
+    }
+
+    pub fn send_toast(&self, player: &PlayerRef, title: &str,
+                      message: &str) {
+        self.host_call("player.send_toast", json!({
+            "player": player.name, "title": title,
+            "message": message}));
+    }
+
+    pub fn send_actionbar(&self, player: &PlayerRef,
+                          message: &str) {
+        self.host_call("player.send_actionbar", json!({
+            "player": player.name, "message": message}));
+    }
+
+    /// Register a named mob-AI profile from a goal list (goal
+    /// names or goal objects; see docs/PLUGINS.md). Data
+    /// executed by the server tick loop — no per-tick callback
+    /// into the plugin — and it runs even when vanilla mob AI
+    /// is disabled server-wide.
+    pub fn register_ai(&self, name: &str, goals: Json) -> Json {
+        self.host_call("ai.register",
+                       json!({"name": name, "goals": goals}))
+    }
+
+    /// Register a profile composed from a donor mob
+    /// ("zombie") or another profile, adding/removing goals.
+    pub fn register_ai_base(&self, name: &str, base: &str,
+                            add: Json, remove: Json) -> Json {
+        self.host_call("ai.register", json!({
+            "name": name, "base": base,
+            "add": add, "remove": remove}))
+    }
+
+    /// Spawn a mob. `ai`: json!("own") | json!("none") |
+    /// json!("vanilla:zombie") | json!("my-profile") | goal
+    /// array | json!({"base": "zombie", "add": [...]}).
+    pub fn spawn_entity(&self, entity_type: &str,
+                        position: (f64, f64, f64), ai: Json) {
+        self.host_call("entity.spawn", json!({
+            "type": entity_type,
+            "position": {"x": position.0, "y": position.1,
+                         "z": position.2},
+            "ai": ai}));
+    }
+
+    /// Change a live mob's AI (same `ai` forms as spawn).
+    pub fn set_ai(&self, entity_id: i64, ai: Json) {
+        self.host_call("entity.set_ai",
+                       json!({"id": entity_id, "ai": ai}));
     }
 
     pub fn register_service(&self, name: &str, version: &str,
@@ -478,28 +516,6 @@ fn cstr(ptr: *const c_char) -> String {
     unsafe { CStr::from_ptr(ptr) }.to_str().unwrap_or("").to_string()
 }
 
-/// Pop the one-shot callback for a form_id and run it; returns false
-/// when none was registered (Plugin::on_form_response should run instead).
-fn take_form_callback(
-    form_id: u64,
-    ctx: &mut Context,
-    e: &mut FormResponseEvent,
-) -> bool {
-    let cb = FORM_CALLBACKS.with(|m| m.borrow_mut().remove(&form_id));
-    match cb {
-        Some(mut cb) => {
-            let result = std::panic::catch_unwind(
-                std::panic::AssertUnwindSafe(|| cb(ctx, e)));
-            if result.is_err() {
-                ctx.log("error",
-                    "form callback panicked (caught at ABI boundary)");
-            }
-            true
-        }
-        None => false,
-    }
-}
-
 fn into_cstring(text: String) -> *const c_char {
     CString::new(text).map(|c| c.into_raw() as *const c_char)
         .unwrap_or(std::ptr::null())
@@ -512,25 +528,10 @@ pub unsafe extern "C" fn abi_on_load<P: Plugin>(self_ptr: *mut c_void)
     let mut ctx = Context::new(boxed.host);
     let _ = std::panic::catch_unwind(
         std::panic::AssertUnwindSafe(|| boxed.plugin.on_load(&mut ctx)));
-    let listeners: Vec<Json> = {
-        let mut listeners: Vec<Json> = P::EVENTS.iter().map(|e| json!({
-            "event": e.event, "phase": e.phase, "priority": e.priority,
-            "ignore_cancelled": e.ignore_cancelled,
-        })).collect();
-        // The server only delivers a form answer to plugins that
-        // registered a form.response listener, so the one-shot callback
-        // registry always needs this subscription (deduped when the
-        // plugin declared it itself).
-        if !P::EVENTS.iter()
-            .any(|e| e.event == "form.response" && e.phase == "after")
-        {
-            listeners.push(json!({
-                "event": "form.response", "phase": "after",
-                "priority": "normal", "ignore_cancelled": false,
-            }));
-        }
-        listeners
-    };
+    let listeners: Vec<Json> = P::EVENTS.iter().map(|e| json!({
+        "event": e.event, "phase": e.phase, "priority": e.priority,
+        "ignore_cancelled": e.ignore_cancelled,
+    })).collect();
     let commands: Vec<Json> = P::COMMANDS.iter().map(|c| json!({
         "name": c.name, "description": c.description, "usage": c.usage,
         "permission": c.permission, "params": c.params,
@@ -628,25 +629,6 @@ pub unsafe extern "C" fn abi_handle_event<P: Plugin>(
                     }
                     data["cancelled"] = json!(e.cancelled);
                     data["drop_items"] = json!(e.drop_items);
-                }
-                _ if event == "form.response" => {
-                    let raw = data.get("response")
-                        .cloned().unwrap_or(json!(null));
-                    let mut e = FormResponseEvent {
-                        player: player_from(
-                            data.get("player").unwrap_or(&json!({}))),
-                        form_id: data.get("form_id")
-                            .and_then(|f| f.as_u64()).unwrap_or(0),
-                        closed: data.get("closed")
-                            .and_then(|c| c.as_bool()).unwrap_or(false),
-                        button: raw.as_i64(),
-                        values: raw.as_array().cloned(),
-                        raw: raw.clone(),
-                    };
-                    if take_form_callback(e.form_id, &mut ctx, &mut e) {
-                        return; // answered through the one-shot callback
-                    }
-                    plugin.on_form_response(&mut ctx, &mut e);
                 }
                 _ => {
                     let mut e = GenericEvent {

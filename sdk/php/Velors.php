@@ -15,10 +15,6 @@ declare(strict_types=1);
  *       }
  *       #[Command("hello", description: "Say hello")]
  *       public function hello($sender, array $args): string {
- *           $sender->sendSimpleForm("Hi", "Pick one", ["A", "B"],
- *               function (FormResponse $r): void {
- *                   if (!$r->closed) $this->logger->info("{$r->playerName} chose {$r->button}");
- *               });
  *           return "Hello, {$sender->name}!";
  *       }
  *   }
@@ -101,70 +97,6 @@ final class Player {
         $r = $this->plugin->hostCall("player.has_permission",
             ["player" => $this->name, "node" => $node, "op" => $this->op]);
         return (bool)($r["result"] ?? false);
-    }
-
-    /** Send a raw form (type/title/content/buttons/elements); the answer
-     * arrives on the optional callback as a FormResponse. Returns form_id. */
-    public function sendForm(array $args, ?callable $callback = null): ?int {
-        return $this->plugin->sendForm($this, $args, $callback);
-    }
-
-    public function sendSimpleForm(string $title, string $content,
-                                   array $buttons,
-                                   ?callable $callback = null): ?int {
-        return $this->plugin->simpleForm($this, $title, $content,
-            $buttons, $callback);
-    }
-
-    public function sendModalForm(string $title, string $content,
-                                  string $yesButton = "Yes",
-                                  string $noButton = "No",
-                                  ?callable $callback = null): ?int {
-        return $this->plugin->modalForm($this, $title, $content,
-            $yesButton, $noButton, $callback);
-    }
-
-    public function sendCustomForm(string $title, array $elements,
-                                   ?callable $callback = null): ?int {
-        return $this->plugin->customForm($this, $title, $elements,
-            $callback);
-    }
-}
-
-final class FormResponse {
-    /** Player that answered (a name-only stub when the payload had no record). */
-    public Player $player;
-    /** Responder name, always available. */
-    public string $playerName;
-    /** The form_id returned by player.send_form. */
-    public int $formId;
-    /** True when the player dismissed the form without answering. */
-    public bool $closed;
-    /** simple/modal: chosen button index, else null. */
-    public ?int $button;
-    /** custom: submitted element values, else null. */
-    public ?array $values;
-    /** The raw response payload (int, array or null). */
-    public mixed $raw;
-
-    public function __construct(PluginBase $plugin, array $data) {
-        $p = $data["player"] ?? null;
-        if (is_array($p)) {
-            $this->player = new Player($plugin, $p);
-        } else {
-            $this->player = new Player($plugin, ["name" => (string)($p ?? "")]);
-        }
-        $this->playerName = $this->player->name;
-        $this->formId = (int)($data["form_id"] ?? 0);
-        $this->closed = (bool)($data["closed"] ?? false);
-        $raw = $data["response"] ?? null;
-        $this->raw = $raw;
-        $this->button = is_int($raw) ? $raw : null;
-        $this->values = is_array($raw) ? $raw : null;
-    }
-
-    public function hasAnswer(): bool {
-        return !$this->closed;
     }
 }
 
@@ -254,7 +186,6 @@ abstract class PluginBase {
     private array $services = [];
     private array $listeners = [];
     private array $commands = [];
-    /** Pending form answers: form_id -> callback. */
     private array $formCallbacks = [];
 
     public function __construct() {
@@ -348,91 +279,141 @@ abstract class PluginBase {
             ["name" => $name, "method" => $method, "payload" => $payload]);
     }
 
+    // -- UI + plugin AI --------------------------------------
+    // Forms with PocketMine-style response callbacks: the
+    // callback receives (Player $player, $response) where
+    // $response is the button index / bool / values array, or
+    // null when the player closed the form.
+    private function sendForm(string $player, array $form,
+                              ?callable $onResponse): ?int {
+        $r = $this->hostCall("player.send_form",
+            array_merge(["player" => $player], $form));
+        $id = isset($r["form_id"]) ? (int)$r["form_id"] : null;
+        if ($onResponse !== null && $id !== null) {
+            $this->formCallbacks[$id] = $onResponse;
+        }
+        return $id;
+    }
+
+    public function simpleForm(Player|string $player, string $title,
+                               string $content = "",
+                               array $buttons = [],
+                               ?callable $onResponse = null): ?int {
+        return $this->sendForm(
+            $player instanceof Player ? $player->name : $player,
+            ["type" => "simple", "title" => $title,
+             "content" => $content, "buttons" => $buttons],
+            $onResponse);
+    }
+
+    public function modalForm(Player|string $player, string $title,
+                              string $content = "",
+                              string $button1 = "Yes",
+                              string $button2 = "No",
+                              ?callable $onResponse = null): ?int {
+        return $this->sendForm(
+            $player instanceof Player ? $player->name : $player,
+            ["type" => "modal", "title" => $title,
+             "content" => $content, "button1" => $button1,
+             "button2" => $button2], $onResponse);
+    }
+
+    public function customForm(Player|string $player, string $title,
+                               array $elements,
+                               ?callable $onResponse = null): ?int {
+        return $this->sendForm(
+            $player instanceof Player ? $player->name : $player,
+            ["type" => "custom", "title" => $title,
+             "elements" => $elements], $onResponse);
+    }
+
+    /** Per-player sidebar in one call (max 15 lines, diffed). */
+    public function sidebar(Player|string $player, string $title,
+                            array $lines): void {
+        $this->hostCall("ui.sidebar", [
+            "player" => $player instanceof Player
+                ? $player->name : $player,
+            "title" => $title, "lines" => array_values($lines)]);
+    }
+
+    public function clearSidebar(Player|string $player): void {
+        $this->hostCall("ui.clear_sidebar", [
+            "player" => $player instanceof Player
+                ? $player->name : $player]);
+    }
+
+    public function bossbar(string $id, string $title,
+                            float $health = 1.0,
+                            string $color = "purple",
+                            string $overlay = "progress",
+                            ?array $players = null): void {
+        $args = ["id" => $id, "title" => $title,
+                 "health" => $health, "color" => $color,
+                 "overlay" => $overlay];
+        if ($players !== null) {
+            $args["players"] = $players;
+        }
+        $this->hostCall("bossbar.show", $args);
+    }
+
+    public function hideBossbar(string $id): void {
+        $this->hostCall("bossbar.hide", ["id" => $id]);
+    }
+
+    public function customUi(Player|string $player, string $screen,
+                             array $data = []): void {
+        $this->hostCall("ui.custom", [
+            "player" => $player instanceof Player
+                ? $player->name : $player,
+            "screen" => $screen, "data" => $data]);
+    }
+
+    public function toast(Player|string $player, string $title,
+                          string $message = ""): void {
+        $this->hostCall("player.send_toast", [
+            "player" => $player instanceof Player
+                ? $player->name : $player,
+            "title" => $title, "message" => $message]);
+    }
+
+    /** Register a named mob-AI profile (goal names or goal
+     *  arrays). Data executed by the server tick loop; runs
+     *  even when vanilla mob AI is off. */
+    public function registerAi(string $name, array $goals): array {
+        return $this->hostCall("ai.register",
+            ["name" => $name, "goals" => $goals]);
+    }
+
+    public function registerAiBase(string $name, string $base,
+                                   array $add = [],
+                                   array $remove = []): array {
+        return $this->hostCall("ai.register",
+            ["name" => $name, "base" => $base,
+             "add" => $add, "remove" => $remove]);
+    }
+
+    /** Spawn a mob; $ai: "own"|"none"|"vanilla:<mob>"|profile
+     *  name|goal list|["base"=>..,"add"=>..,"remove"=>..]. */
+    public function spawnEntity(string $type, float $x, float $y,
+                                float $z, mixed $ai = null): void {
+        $args = ["type" => $type,
+                 "position" => ["x" => $x, "y" => $y, "z" => $z]];
+        if ($ai !== null) {
+            $args["ai"] = $ai;
+        }
+        $this->hostCall("entity.spawn", $args);
+    }
+
+    public function setAi(int $entityId, mixed $ai): void {
+        $this->hostCall("entity.set_ai",
+            ["id" => $entityId, "ai" => $ai]);
+    }
+
     public function schedule(callable $fn, string $call, array $kw): ?int {
         $name = "task-" . (++$this->taskSeq);
         $this->tasks[$name] = $fn;
         $r = $this->hostCall($call, array_merge(["name" => $name], $kw));
         return isset($r["task_id"]) ? (int)$r["task_id"] : null;
-    }
-
-    // -- forms: send + one-shot answer callbacks --
-
-    /** Normalize a player argument (Player or name) to the responder name. */
-    public function playerName(mixed $player): string {
-        if ($player instanceof Player) {
-            return $player->name;
-        }
-        return (string)$player;
-    }
-
-    /** Send a raw form (type/title/content/buttons/elements...). The answer
-     * arrives exactly once on the optional callback as a FormResponse
-     * (closed=true when the player dismissed it). Returns the form_id,
-     * or null when the host refused the send. */
-    public function sendForm(mixed $player, array $args,
-                             ?callable $callback = null): ?int {
-        $args["player"] = $this->playerName($player);
-        $r = $this->hostCall("player.send_form", $args);
-        $formId = $r["form_id"] ?? null;
-        if ($formId === null || $formId === false) {
-            return null;
-        }
-        $id = (int)$formId;
-        if ($callback !== null) {
-            $this->formCallbacks[$id] = $callback;
-        }
-        return $id;
-    }
-
-    /** simple form: buttons is a list of strings (or text/image maps). */
-    public function simpleForm(mixed $player, string $title, string $content,
-                               array $buttons, ?callable $callback = null): ?int {
-        return $this->sendForm($player, [
-            "type" => "simple", "title" => $title,
-            "content" => $content, "buttons" => $buttons,
-        ], $callback);
-    }
-
-    /** modal form: two buttons; the callback's button index is 0 or 1. */
-    public function modalForm(mixed $player, string $title, string $content,
-                              string $yesButton = "Yes", string $noButton = "No",
-                              ?callable $callback = null): ?int {
-        return $this->sendForm($player, [
-            "type" => "modal", "title" => $title,
-            "content" => $content, "button1" => $yesButton,
-            "button2" => $noButton,
-        ], $callback);
-    }
-
-    /** custom form: elements is a list of label/input/toggle/slider/
-     * dropdown/step_slider maps; the callback receives the values array. */
-    public function customForm(mixed $player, string $title, array $elements,
-                               ?callable $callback = null): ?int {
-        return $this->sendForm($player, [
-            "type" => "custom", "title" => $title,
-            "elements" => $elements,
-        ], $callback);
-    }
-
-    /** Drop a pending callback (the form answer is then ignored). */
-    public function cancelFormCallback(int $formId): void {
-        unset($this->formCallbacks[$formId]);
-    }
-
-    /** Implicit form.response listener (registered by scan()): routes the
-     * answer to the one-shot callback registered with the send call. */
-    private function velorsFormResponseRouter(Event $e): void {
-        $formId = (int)($e->data["form_id"] ?? 0);
-        $callback = $this->formCallbacks[$formId] ?? null;
-        if ($callback === null) {
-            return;
-        }
-        unset($this->formCallbacks[$formId]);
-        try {
-            $callback(new FormResponse($this, $e->data));
-        } catch (\Throwable $ex) {
-            fwrite(STDERR, "form callback error: {$ex->getMessage()}\n");
-        }
     }
 
     // -- protocol loop --
@@ -477,14 +458,6 @@ abstract class PluginBase {
                 ];
             }
         }
-        // Implicit form.response listener: the server only delivers the
-        // answer to plugins that registered for it, so the one-shot
-        // callback registry needs this always-on subscription.
-        $listeners[] = [
-            "event" => "form.response", "phase" => "after",
-            "priority" => "normal", "ignore_cancelled" => false,
-            "_method" => "velorsFormResponseRouter",
-        ];
         return [$listeners, $commands];
     }
 
@@ -550,6 +523,19 @@ abstract class PluginBase {
             case "event.before":
             case "event.after":
                 $phase = $method === "event.before" ? "before" : "after";
+                if (($params["event"] ?? "") === "form.response"
+                    && $phase === "after") {
+                    $data = $params["data"] ?? [];
+                    $fid = $data["form_id"] ?? null;
+                    if ($fid !== null
+                        && isset($this->formCallbacks[$fid])) {
+                        $cb = $this->formCallbacks[$fid];
+                        unset($this->formCallbacks[$fid]);
+                        $cb(new Player($this, $data["player"] ?? []),
+                            ($data["closed"] ?? false)
+                                ? null : ($data["response"] ?? null));
+                    }
+                }
                 $event = new Event($this, $params["event"] ?? "",
                                    $params["data"] ?? []);
                 foreach ($listeners as $l) {

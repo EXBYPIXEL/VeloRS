@@ -2,11 +2,7 @@
 // binary (go build -o hello-go .) and enable. See docs/PLUGINS.md.
 package main
 
-import (
-	"fmt"
-
-	velors "velors/sdk"
-)
+import velors "velors/sdk"
 
 func main() {
 	velors.OnEnable(func() {
@@ -50,18 +46,9 @@ func main() {
 		block := velors.HostCall("world.get_block",
 			map[string]any{"x": 0, "y": 64, "z": 0})
 		if sender.Name != "CONSOLE" {
-			velors.SendSimpleForm(sender, "Hello",
-				"salam!", []string{"OK", "Nice"},
-				func(r *velors.FormResponse) {
-					if r.Closed {
-						velors.Log("info",
-							r.PlayerName+" closed the hello form")
-						return
-					}
-					velors.Log("info", fmt.Sprintf(
-						"%s picked button %d (form %d)",
-						r.PlayerName, *r.Button, r.FormID))
-				})
+			velors.HostCall("player.send_form", map[string]any{
+				"player": sender.Name, "title": "Hello",
+				"content": "salam!", "buttons": []string{"OK"}})
 		}
 		_ = block
 		return "salam " + sender.Name + "!"

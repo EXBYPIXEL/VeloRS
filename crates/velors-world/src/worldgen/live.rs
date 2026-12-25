@@ -287,24 +287,46 @@ impl LiveFeatures {
         if let Some(structures) = &data.structures {
             bindings = bindings.with_structures(structures.clone());
         }
-        if let Some(blocks) = &resources.blocks {
+        // Exported block tables when present; otherwise the tables
+        // derived from the prepared behaviours at load. Either way
+        // state providers bind — never silently unbound.
+        let bound = resources
+            .blocks
+            .as_ref()
+            .map(|blocks| {
+                (
+                    &blocks.properties,
+                    &blocks.double_plants,
+                    &blocks.mossy_carpets,
+                )
+            })
+            .or_else(|| {
+                resources.derived.as_ref().map(|derived| {
+                    (
+                        &derived.properties,
+                        &derived.double_plants,
+                        &derived.mossy_carpets,
+                    )
+                })
+            });
+        if let Some((properties, double_plants, mossy_carpets)) = bound {
             bindings = bindings
-                .with_block_properties(&blocks.properties)?
+                .with_block_properties(properties)?
                 .with_state_providers(
                     StateProviderBindings::new(
                         registry,
                         data.integers().clone(),
                         &data.block_tags,
                     )?
-                    .with_block_properties(&blocks.properties)?
+                    .with_block_properties(properties)?
                     .with_fluid_tags(&resources.fluid_tags)?
                     .with_biomes(biomes),
                     StateProviderCatalog::from_resources(&resources.state_providers)?,
                     BlockPlacementBindings::new(
                         registry,
-                        &blocks.properties,
-                        &blocks.double_plants,
-                        &blocks.mossy_carpets,
+                        properties,
+                        double_plants,
+                        mossy_carpets,
                     )?,
                 )?;
         }

@@ -479,13 +479,65 @@ impl GeneratorData {
         &self,
     ) -> Result<FeatureBlockBindings<'static>, super::DecodeError> {
         let mut bindings = self.feature_block_bindings()?;
-        // Processors that test what a block is made of read canOcclude.
-        if let Some(blocks) = self
-            .feature_resources
-            .as_ref()
-            .and_then(|r| r.blocks.as_ref())
-        {
-            bindings = bindings.with_block_properties(&blocks.properties)?;
+        // Same binding as decoration/live features: exported
+        // block tables when present, otherwise the tables
+        // derived from the prepared behaviours. Binding only
+        // `blocks` left structure feature decode (tree and
+        // other state-provider features reached through
+        // jigsaw pools) with no state providers at all on
+        // bundles without exported `blocks/` tables, which
+        // failed chunk generation with "tree state provider
+        // bindings" on the spawn chunk. Processors that test
+        // what a block is made of also read canOcclude from
+        // the block properties bound here.
+        if let Some(resources) = &self.feature_resources {
+            bindings = bindings.with_fluid_tags(&resources.fluid_tags)?;
+            let bound = resources
+                .blocks
+                .as_ref()
+                .map(|blocks| {
+                    (
+                        &blocks.properties,
+                        &blocks.double_plants,
+                        &blocks.mossy_carpets,
+                    )
+                })
+                .or_else(|| {
+                    resources.derived.as_ref().map(|derived| {
+                        (
+                            &derived.properties,
+                            &derived.double_plants,
+                            &derived.mossy_carpets,
+                        )
+                    })
+                });
+            if let Some((properties, double_plants, mossy_carpets)) = bound {
+                bindings = bindings
+                    .with_block_properties(properties)?
+                    .with_state_providers(
+                        super::state_provider::StateProviderBindings::new(
+                            self.registry(),
+                            self.integers().clone(),
+                            &self.block_tags,
+                        )?
+                        .with_block_properties(properties)?
+                        .with_fluid_tags(&resources.fluid_tags)?,
+                        super::state_provider::StateProviderCatalog::from_resources(
+                            &resources.state_providers,
+                        )?,
+                        crate::block_placement::BlockPlacementBindings::new(
+                            self.registry(),
+                            properties,
+                            double_plants,
+                            mossy_carpets,
+                        )
+                        .map_err(|e| {
+                            super::DecodeError::Registry(format!(
+                                "structure block placement bindings: {e}"
+                            ))
+                        })?,
+                    )?;
+            }
         }
         Ok(bindings)
     }

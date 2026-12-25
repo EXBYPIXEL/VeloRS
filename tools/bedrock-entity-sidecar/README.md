@@ -52,8 +52,8 @@ group-anger targeting).
   swell/fuse/ignited, home), `players` (position/velocity,
   yaw/pitch, gamemode, health, held item, armour coverage),
   and `grids`: palette-encoded real block grids
-  (49×25×49 around the snapshot mobs per dimension, palette
-  of `[name, flags]`, base64 cells, resent every 4 ticks and
+  (81×25×81 around the snapshot mobs per dimension, palette
+  of `[name, flags]`, base64 cells, resent every 6 ticks and
   cached here between sends). Grid flags: solid, water,
   lava, door, fence/wall, slab, stairs, trapdoor, leaves,
   hurts, climbable, open, fence gate.
@@ -67,7 +67,7 @@ group-anger targeting).
 
 Decision batch is capped at the 64 nearest mobs per tick
 (perf); mobs past the cap stay bedrock-owned and idle that
-tick, logged once. Blocks outside the ±24-block grid read as
+tick, logged once. Blocks outside the ±40-block grid read as
 air, so pathing/targeting beyond the grid is the honest
 limit (follow range 32 > grid radius).
 
@@ -151,6 +151,6 @@ Known limits of the wired set (candidate, not phone-proven):
   crops read as grown); trade_interest has no offer list
   in the snapshot, so it only looks.
 - Pet sleep-with-owner has no owner bed/sleeping input.
-- Grid radius ±24 < follow range 32; decision batch cap
+- Grid radius ±40 covers follow range 32-35 around the batch centroid; decision batch cap
   64 mobs/tick; goal state resets when a mob leaves the
   batch. Blocks outside the grid read as air.

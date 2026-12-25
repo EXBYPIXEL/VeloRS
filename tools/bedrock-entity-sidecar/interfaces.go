@@ -1325,7 +1325,7 @@ func (m *mob) SetFlameCount(n int32) { m.flameCount = n }
 func (m *mob) SetSitting(on bool) {
 	v := on
 	m.sittingSet = &v
-	m.flags[behavior.FlagSitting] = on
+	m.setFlag(behavior.FlagSitting, on)
 }
 func (m *mob) dragonCentre() behavior.Pos {
 	if m.snap.Home != nil {

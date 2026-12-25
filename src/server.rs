@@ -6141,6 +6141,77 @@ fn is_latency_batch(packets: &[SharedPacket]) -> bool {
         })
 }
 
+/// Non-forced player movement waiting for the per-tick
+/// flush, in first-dirtied order, one entry per actor no
+/// matter how many auth inputs landed this tick. The
+/// packet itself is built at flush time from the actor's
+/// then-current state, so coalescing drops only
+/// superseded snapshots, never the latest position.
+/// Forced movement (teleport / correction / knockback
+/// follow-up / dismount / piston / rotation sync) does
+/// not pass through here: `broadcast_movement(force)`
+/// sends immediately and removes any dirty entry, so a
+/// stale snapshot can never overtake it.
+#[derive(Default)]
+struct MovementCoalescer {
+    dirty: Vec<SocketAddr>,
+}
+
+impl MovementCoalescer {
+    fn mark(&mut self, addr: SocketAddr) {
+        if !self.dirty.contains(&addr) {
+            self.dirty.push(addr);
+        }
+    }
+
+    fn remove(&mut self, addr: SocketAddr) {
+        self.dirty.retain(|a| *a != addr);
+    }
+
+    fn take(&mut self) -> Vec<SocketAddr> {
+        std::mem::take(&mut self.dirty)
+    }
+
+    fn is_empty(&self) -> bool {
+        self.dirty.is_empty()
+    }
+}
+
+/// Group one tick's movement snapshots into ONE batch
+/// per recipient: every spawned recipient in the actor's
+/// dimension gets every other actor's packet, in actor
+/// order, sharing the one `Arc` allocation per actor.
+/// This replaces one single-packet batch (one channel
+/// send, one RakNet reliable-ordered frame-set, one
+/// datagram) per actor/recipient/input with one batch
+/// per recipient per tick; the packets inside keep
+/// their relative order and the batch joins the
+/// session's existing FIFO, so reliable ordering
+/// against chat/combat/control queued before or after
+/// the flush is unchanged.
+fn movement_batches(
+    actors: &[(SocketAddr, i32, SharedPacket)],
+    recipients: &[(SocketAddr, i32, bool)],
+) -> Vec<(SocketAddr, Vec<SharedPacket>)> {
+    let mut out = Vec::new();
+    for &(addr, dim, spawned) in recipients {
+        if !spawned {
+            continue;
+        }
+        let packets: Vec<SharedPacket> = actors
+            .iter()
+            .filter(|(actor, actor_dim, _)| {
+                *actor != addr && *actor_dim == dim
+            })
+            .map(|(_, _, packet)| packet.clone())
+            .collect();
+        if !packets.is_empty() {
+            out.push((addr, packets));
+        }
+    }
+    out
+}
+
 fn queue_outbound(
     pending: &mut VecDeque<Outbound>,
     outbound: Outbound,
@@ -7390,6 +7461,50 @@ fn slots_from_records(
         .collect()
 }
 
+/// Identity of one mob-AI block grid: dimension, geometry
+/// (origin/size) and a revision per chunk column covering
+/// it. A column revision is (cached-chunk identity, world
+/// epoch, per-chunk edit version): chunk load/evict changes
+/// the identity (uncached columns read as air in the grid,
+/// exactly as before), `apply_config` bumps the epoch, and
+/// every `set_block`/`set_biome_override` bumps the edit
+/// version. Equal keys therefore mean the sidecar's cached
+/// grid is byte-identical to a rebuild -- including the
+/// unknown-runtime and uncached-chunk cells, which keep
+/// reading as air exactly as the builder emits them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct BedrockGridKey {
+    dimension: i32,
+    origin: [i32; 3],
+    size: [usize; 3],
+    columns: Vec<(Option<usize>, u64, u64)>,
+}
+
+/// The last grid handed to the mob-AI sidecar for a
+/// dimension, and the tick it was handed over (rebuild
+/// throttle: at most one rebuild per 6 ticks per
+/// dimension, the old fixed cadence as a ceiling -- edits
+/// in a bedwars bridge fight coalesce instead of forcing
+/// a full grid rebuild + resend every tick).
+struct BedrockGridSent {
+    key: BedrockGridKey,
+    tick: u64,
+}
+
+/// Reusable build buffers for one dimension's grid, kept
+/// across rebuilds so a rebuild does not reallocate the
+/// ~164k-cell vector, palette, palette index or column
+/// table. `columns` is cleared before it is stored back:
+/// holding the chunk Arcs would keep evicted chunks alive
+/// and force `Arc::make_mut` clones on block edits.
+#[derive(Default)]
+struct BedrockGridScratch {
+    cells: Vec<u16>,
+    palette: Vec<(String, u32)>,
+    palette_by_runtime: HashMap<i32, u16>,
+    columns: Vec<Option<Arc<ChunkData>>>,
+}
+
 struct Game {
     shared: Arc<Shared>,
     world: Arc<World>,
@@ -7491,6 +7606,12 @@ struct Game {
     /// Block-update production counter for the periodic
     /// [net] queue log (coalesced entries flushed).
     block_updates_flushed: std::cell::Cell<u64>,
+    /// Players whose non-forced movement is dirty this
+    /// tick, flushed once per tick as one batch per
+    /// recipient (see `flush_movement`). Forced movement
+    /// (teleport / correction / dismount / piston /
+    /// rotation sync) never waits here.
+    movement_coalescer: MovementCoalescer,
     /// Primed TNT: (explode tick, pos, dim). Fuse 80t, power 4.
     storage_data: Vec<(String, Vec<(String, String)>)>,
     /// Named `/random` sequences (velors-items owner).
@@ -7519,6 +7640,14 @@ struct Game {
     #[allow(dead_code)]
     started: Instant,
     last_mob_move: HashMap<i64, (u64, [f64; 3])>,
+    /// Mob-AI block grids the sidecar is believed to cache,
+    /// per dimension (see `BedrockGridKey`). Cleared on any
+    /// sidecar error: a restarted sidecar starts with an
+    /// empty grid cache, so the next tick must resend.
+    bedrock_grid_sent: HashMap<i32, BedrockGridSent>,
+    /// Per-dimension grid build buffers, reused across
+    /// rebuilds (see `BedrockGridScratch`).
+    bedrock_grid_scratch: HashMap<i32, BedrockGridScratch>,
     /// Dedicated entity-tick pool (entity-threads).
     entity_pool: Option<Arc<rayon::ThreadPool>>,
     last_autosave: Instant,
@@ -9372,6 +9501,7 @@ impl Game {
             pending_block_updates:
                 std::cell::RefCell::new(HashMap::new()),
             block_updates_flushed: std::cell::Cell::new(0),
+            movement_coalescer: MovementCoalescer::default(),
             storage_data: Vec::new(),
             random_sequences: Default::default(),
             tick_rate: cfg.tick_rate,
@@ -9390,6 +9520,8 @@ impl Game {
             rng: entities::Rng::new(0x5eed_2026_1214),
             started: Instant::now(),
             last_mob_move: HashMap::new(),
+            bedrock_grid_sent: HashMap::new(),
+            bedrock_grid_scratch: HashMap::new(),
             entity_pool,
             last_autosave: Instant::now(),
             snapshot_writer: None,
@@ -14687,31 +14819,113 @@ impl Game {
         }
     }
 
+    /// Is this player's movement since the last broadcast
+    /// below the send threshold (<=1cm and <=1 degree)?
+    fn movement_below_threshold(player: &Player) -> bool {
+        let pos = player.state.position;
+        let rot = (player.state.yaw, player.state.pitch);
+        if let (Some(last_pos), Some(last_rot)) =
+            (player.last_broadcast_pos, player.last_broadcast_rot)
+        {
+            let delta = dist3(pos, last_pos);
+            let angle =
+                (rot.0 - last_rot.0).abs() + (rot.1 - last_rot.1).abs();
+            if delta * delta <= 0.0001 && angle <= 1.0 {
+                return true;
+            }
+        }
+        false
+    }
+
     fn broadcast_movement(&mut self, addr: SocketAddr, force: bool) {
+        if !force {
+            // Coalesce: mark dirty and let flush_movement
+            // send the latest snapshot once this tick, in
+            // one batch per recipient. Auth input arrives
+            // per player at 20Hz between ticks; sending
+            // each one immediately was one single-packet
+            // reliable batch per actor/recipient/input
+            // (25 players = 480 batches/s/recipient),
+            // which outran the session tasks' drain rate
+            // and queued chat seconds behind stale
+            // movement at low CPU (flat active-25 bench:
+            // chat 4.8s at 21% CPU). The threshold check
+            // runs again at flush, so an actor who moved
+            // out and back within the tick sends nothing.
+            let Some(player) = self.players.get(&addr) else {
+                return;
+            };
+            if Self::movement_below_threshold(player) {
+                return;
+            }
+            self.movement_coalescer.mark(addr);
+            return;
+        }
+        // Forced movement (teleport / correction /
+        // dismount / piston / rotation sync) is never
+        // coalesced or delayed, and it supersedes any
+        // dirty snapshot queued earlier this tick.
+        self.movement_coalescer.remove(addr);
         let (packet, dim) = {
             let Some(player) = self.players.get_mut(&addr) else {
                 return;
             };
-            let pos = player.state.position;
-            let rot = (player.state.yaw, player.state.pitch);
-            if !force {
-                if let (Some(last_pos), Some(last_rot)) =
-                    (player.last_broadcast_pos, player.last_broadcast_rot)
-                {
-                    let delta = dist3(pos, last_pos);
-                    let angle =
-                        (rot.0 - last_rot.0).abs() + (rot.1 - last_rot.1).abs();
-                    if delta * delta <= 0.0001 && angle <= 1.0 {
-                        return;
-                    }
-                }
-            }
-            player.last_broadcast_pos = Some(pos);
-            player.last_broadcast_rot = Some(rot);
+            player.last_broadcast_pos = Some(player.state.position);
+            player.last_broadcast_rot =
+                Some((player.state.yaw, player.state.pitch));
             player.sync_state();
             (move_actor_absolute_packet(&player.state), player.dimension)
         };
         self.broadcast(packet, Some(addr), Some(dim));
+    }
+
+    /// Flush this tick's coalesced movement: build each
+    /// dirty actor's snapshot from its current state
+    /// (latest wins, threshold rechecked) and send ONE
+    /// batch per recipient containing every actor that
+    /// recipient can see. Called once per tick from
+    /// tick_sessions, after tick_world and the idle
+    /// physics step, so it also runs while the world
+    /// tick is frozen. Batches enter each session's
+    /// existing outbound FIFO at flush time; nothing
+    /// already queued is reordered.
+    fn flush_movement(&mut self) {
+        if self.movement_coalescer.is_empty() {
+            return;
+        }
+        let dirty = self.movement_coalescer.take();
+        let mut actors: Vec<(SocketAddr, i32, SharedPacket)> =
+            Vec::with_capacity(dirty.len());
+        for addr in dirty {
+            let Some(player) = self.players.get_mut(&addr) else {
+                continue;
+            };
+            if Self::movement_below_threshold(player) {
+                continue;
+            }
+            player.last_broadcast_pos = Some(player.state.position);
+            player.last_broadcast_rot =
+                Some((player.state.yaw, player.state.pitch));
+            player.sync_state();
+            actors.push((
+                addr,
+                player.dimension,
+                Arc::from(move_actor_absolute_packet(&player.state)),
+            ));
+        }
+        if actors.is_empty() {
+            return;
+        }
+        let recipients: Vec<(SocketAddr, i32, bool)> = self
+            .players
+            .values()
+            .map(|p| (p.addr, p.dimension, p.spawned))
+            .collect();
+        for (addr, packets) in movement_batches(&actors, &recipients) {
+            if let Some(player) = self.players.get(&addr) {
+                player.send_batch_shared(packets);
+            }
+        }
     }
 
     // -- game packet dispatch (Python handle_game_packet) -------------------
@@ -42478,6 +42692,10 @@ impl Game {
                 self.broadcast_movement(addr, false);
             }
         }
+        // Once per tick, after tick_world and the idle
+        // physics above: one movement batch per recipient
+        // instead of one batch per actor/recipient/input.
+        self.flush_movement();
         self.update_online();
     }
 
@@ -43721,22 +43939,15 @@ impl Game {
         (origin, size)
     }
 
-    /// Build the real block grid the Bedrock sidecar paths
-    /// and senses over: 81x25x81 around the snapshot mobs'
-    /// centroid in `dimension`, palette-encoded with
-    /// registry flags per block name (solid/water/lava/
-    /// door/fence/slab/stairs/trapdoor/leaves/hurts/
-    /// climbable/gate, plus the open state for doors,
-    /// gates and trapdoors). Cells outside the grid read
-    /// as air in the sidecar, so follow-range targeting
-    /// beyond +-40 blocks is the honest grid limit.
-    fn bedrock_block_grid(
-        world: &World,
+    /// Desired grid geometry for this tick's batch in
+    /// `dimension`: (origin, size, batch lo, batch hi).
+    /// Cheap (batch scan only, no cell reads), so the
+    /// caller can decide cache reuse before building.
+    fn bedrock_grid_bounds(
         dimension: i32,
         snaps: &[crate::bedrock_entity::MobSnapshot],
         players: &[crate::bedrock_entity::PlayerSnapshot],
-    ) -> crate::bedrock_entity::BlockGrid {
-        use crate::bedrock_entity::block_flags as bf;
+    ) -> ([i32; 3], [usize; 3], [f64; 3], [f64; 3]) {
         // Bounding box of the batch mobs AND their target
         // players: the old fixed 81x25x81 grid centred on
         // the average mob left edge mobs (and the player
@@ -43793,6 +44004,136 @@ impl Game {
         };
         let (origin, size) =
             Self::bedrock_grid_geometry(lo, hi, focus);
+        (origin, size, lo, hi)
+    }
+
+    /// Revision key for a grid geometry (see
+    /// `BedrockGridKey`): one entry per chunk column the
+    /// geometry covers, in row-major (cz, cx) order.
+    /// Column coordinates are alias-canonicalised the same
+    /// way `chunk_if_cached` and `set_block` canonicalise
+    /// them, so an edit through any alias bumps the entry
+    /// this key reads.
+    fn bedrock_grid_key(
+        world: &World,
+        dimension: i32,
+        origin: [i32; 3],
+        size: [usize; 3],
+    ) -> BedrockGridKey {
+        let cx0 = origin[0].div_euclid(16);
+        let cz0 = origin[2].div_euclid(16);
+        let cx1 = (origin[0] + size[0] as i32 - 1).div_euclid(16);
+        let cz1 = (origin[2] + size[2] as i32 - 1).div_euclid(16);
+        let mut columns = Vec::with_capacity(
+            (cx1 - cx0 + 1) as usize * (cz1 - cz0 + 1) as usize);
+        for cz in cz0..=cz1 {
+            for cx in cx0..=cx1 {
+                let (sx, sz) = world.alias.chunk(cx, cz);
+                let (epoch, edit_version) =
+                    world.chunk_version(dimension, sx, sz);
+                let chunk = world
+                    .chunk_if_cached(dimension, cx, cz)
+                    .map(|c| Arc::as_ptr(&c) as usize);
+                columns.push((chunk, epoch, edit_version));
+            }
+        }
+        BedrockGridKey { dimension, origin, size, columns }
+    }
+
+    fn bedrock_grid_bbox_inside(
+        origin: [i32; 3], size: [usize; 3],
+        lo: [f64; 3], hi: [f64; 3],
+    ) -> bool {
+        (0..3).all(|a| {
+            lo[a].floor() as i32 >= origin[a]
+                && (hi[a].floor() as i32)
+                    < origin[a] + size[a] as i32
+        })
+    }
+
+    /// Shape-only reuse test: the sent grid covers at
+    /// least the desired geometry (superset -- navigation
+    /// coverage no worse than a fresh grid), or it is the
+    /// same grid drifted by at most 8 blocks XZ / 4 Y
+    /// with the whole batch still inside it (coverage
+    /// shifted by that much at most; a steady walk then
+    /// rebuilds every ~8 blocks of drift instead of every
+    /// 6 ticks, and a static batch never rebuilds).
+    fn bedrock_grid_shape_reusable(
+        sent: &BedrockGridKey,
+        origin: [i32; 3], size: [usize; 3],
+        lo: [f64; 3], hi: [f64; 3],
+    ) -> bool {
+        let superset = (0..3).all(|a| {
+            sent.origin[a] <= origin[a]
+                && sent.origin[a] + sent.size[a] as i32
+                    >= origin[a] + size[a] as i32
+        });
+        if superset {
+            return true;
+        }
+        let drift = [8i32, 4, 8];
+        let near = (0..3).all(|a| {
+            (sent.origin[a] - origin[a]).abs() <= drift[a]
+                && (sent.size[a] as i32 - size[a] as i32).abs()
+                    <= drift[a]
+        });
+        near && Self::bedrock_grid_bbox_inside(
+            sent.origin, sent.size, lo, hi)
+    }
+
+    /// Rebuild decision for one dimension this tick.
+    /// `revision_current` is only consulted when the shape
+    /// is reusable (the caller computes it then). Rebuilds
+    /// are throttled to the old 6-tick cadence per
+    /// dimension -- the ceiling that keeps constant block
+    /// edits from forcing a rebuild every tick -- except
+    /// the first send and a coverage emergency (batch
+    /// outside the sent grid but inside the desired one:
+    /// waiting would path mobs over air). An emergency
+    /// cannot repeat every tick: after the rebuild the
+    /// batch is inside the sent grid by construction.
+    fn bedrock_grid_should_send(
+        sent: Option<&BedrockGridSent>,
+        origin: [i32; 3], size: [usize; 3],
+        lo: [f64; 3], hi: [f64; 3],
+        revision_current: bool,
+        tick: u64,
+    ) -> bool {
+        let Some(sent) = sent else { return true };
+        if revision_current
+            && Self::bedrock_grid_shape_reusable(
+                &sent.key, origin, size, lo, hi)
+        {
+            return false;
+        }
+        if tick.saturating_sub(sent.tick) >= 6 {
+            return true;
+        }
+        !Self::bedrock_grid_bbox_inside(
+            sent.key.origin, sent.key.size, lo, hi)
+            && Self::bedrock_grid_bbox_inside(
+                origin, size, lo, hi)
+    }
+
+    /// Build the real block grid the Bedrock sidecar paths
+    /// and senses over, palette-encoded with registry
+    /// flags per block name (solid/water/lava/door/fence/
+    /// slab/stairs/trapdoor/leaves/hurts/climbable/gate,
+    /// plus the open state for doors, gates and
+    /// trapdoors). Cells outside the grid read as air in
+    /// the sidecar, so follow-range targeting beyond the
+    /// grid edge is the honest grid limit. Build buffers
+    /// come from `scratch` and the caller returns the
+    /// grid's cells/palette to it after sending.
+    fn bedrock_block_grid(
+        world: &World,
+        dimension: i32,
+        origin: [i32; 3],
+        size: [usize; 3],
+        scratch: &mut BedrockGridScratch,
+    ) -> crate::bedrock_entity::BlockGrid {
+        use crate::bedrock_entity::block_flags as bf;
         // Cached chunks only, fetched once per chunk column
         // (not per cell), and palette/flags computed once
         // per distinct runtime id. The old per-cell
@@ -43802,12 +44143,15 @@ impl Game {
         // read as air, matching the sidecar's outside-grid
         // rule; edits are already patched into cached
         // chunks by set_block.
-        let mut palette: Vec<(String, u32)> = Vec::new();
-        let mut palette_by_runtime: HashMap<i32, u16> =
-            HashMap::new();
+        let mut palette = std::mem::take(&mut scratch.palette);
+        palette.clear();
+        let mut palette_by_runtime =
+            std::mem::take(&mut scratch.palette_by_runtime);
+        palette_by_runtime.clear();
         let air_runtime = air_hash();
-        let mut cells: Vec<u16> =
-            Vec::with_capacity(size[0] * size[1] * size[2]);
+        let mut cells = std::mem::take(&mut scratch.cells);
+        cells.clear();
+        cells.reserve(size[0] * size[1] * size[2]);
         // Chunk columns covering the grid, fetched once.
         let cx0 = origin[0].div_euclid(16);
         let cz0 = origin[2].div_euclid(16);
@@ -43819,8 +44163,9 @@ impl Game {
         // Fetch order is unchanged (cx outer, cz inner).
         let cols_x = (cx1 - cx0 + 1) as usize;
         let cols_z = (cz1 - cz0 + 1) as usize;
-        let mut columns: Vec<Option<Arc<ChunkData>>> =
-            vec![None; cols_x * cols_z];
+        let mut columns = std::mem::take(&mut scratch.columns);
+        columns.clear();
+        columns.resize(cols_x * cols_z, None);
         for cx in cx0..=cx1 {
             for cz in cz0..=cz1 {
                 columns[(cz - cz0) as usize * cols_x
@@ -43963,6 +44308,12 @@ impl Game {
                 }
             }
         }
+        // Hand the index/column buffers back for the next
+        // rebuild; columns are cleared so no chunk Arc is
+        // retained between builds (see BedrockGridScratch).
+        columns.clear();
+        scratch.columns = columns;
+        scratch.palette_by_runtime = palette_by_runtime;
         crate::bedrock_entity::BlockGrid {
             dimension, origin, size, palette, cells,
         }
@@ -43970,7 +44321,8 @@ impl Game {
 
     /// Bedrock entity pre-pass for `mobai=bedrock`: stamp
     /// every near mob bedrock-owned, snapshot mobs/players
-    /// (plus a real block grid every few ticks), ask the
+    /// (plus a real block grid when the cached one's
+    /// geometry/revision no longer covers the batch), ask the
     /// sidecar for decisions and attach them to the mobs.
     /// The entity tick then applies Bedrock decisions only --
     /// local goals/pathing/combat never run for these mobs
@@ -43983,8 +44335,79 @@ impl Game {
         ctx: &entities::TickContext,
         views: &[entities::PlayerView],
         sim_blocks: f64,
+        view_index: &entities::NearIndex,
     ) {
         use crate::bedrock_entity as bedrock;
+        // Stamp ownership + clear last tick's decision for
+        // every mob in simulation range, decision or not.
+        let world = self.world.clone();
+        let crystal_counts: [i32; 3] = {
+            let mut counts = [0i32; 3];
+            for dim in self.dims.iter() {
+                for m in dim.mobs.iter() {
+                    if (m.short == "ender_crystal"
+                        || m.short == "end_crystal") && !m.dead {
+                        if let Some(c) = counts
+                            .get_mut(m.dimension.clamp(0, 2) as usize) {
+                            *c += 1;
+                        }
+                    }
+                }
+            }
+            counts
+        };
+        // Candidate-first: stamp every near mob and record
+        // where it lives, but build the (cloning) snapshot
+        // only for the batch selected below. At thousands
+        // of near mobs the old shape cloned a snapshot --
+        // kind/held-item/armour/inventory strings plus
+        // head-block and water/lava world queries -- for
+        // every one of them, then truncated to 128.
+        struct Candidate {
+            dim_idx: usize,
+            mob_idx: usize,
+            dimension: i32,
+            pos: [f64; 3],
+        }
+        let mut candidates: Vec<Candidate> = Vec::new();
+        for (dim_idx, dim) in self.dims.iter_mut().enumerate() {
+            for (mob_idx, m) in dim.mobs.iter_mut().enumerate() {
+                if m.dead || (!m.is_mob()
+                    && m.short != "ender_dragon")
+                    || matches!(m.ai_owner,
+                                entities::AiOwner::Plugin
+                                | entities::AiOwner::None)
+                {
+                    continue;
+                }
+                // The dragon must never freeze mid-flight
+                // outside simulation distance while a player
+                // is in its dimension (vanilla keeps the
+                // fight ticking); other mobs use sim range.
+                // `view_index` answers the same question as
+                // the old `views.iter().any(...)` scan (all
+                // views, dead/unspawned included) without
+                // an O(mobs x players) walk at scale.
+                let near = (m.short == "ender_dragon"
+                        && view_index.any_in_dim(m.dimension))
+                    || view_index.any_within(
+                        m.dimension, m.position, sim_blocks);
+                if !near {
+                    continue;
+                }
+                m.ai_owner = entities::AiOwner::Bedrock;
+                m.bedrock_decision = None;
+                candidates.push(Candidate {
+                    dim_idx,
+                    mob_idx,
+                    dimension: m.dimension,
+                    pos: m.position,
+                });
+            }
+        }
+        if candidates.is_empty() {
+            return;
+        }
         // All spawned players, creative included: filtering
         // to survival (gamemode 0) meant mobai never ran at
         // all for a creative tester and logged nothing
@@ -44011,162 +44434,7 @@ impl Game {
                 sprinting: v.sprinting,
             })
             .collect();
-        // Stamp ownership + clear last tick's decision for
-        // every mob in simulation range, decision or not.
-        let world = self.world.clone();
-        let crystal_counts: [i32; 3] = {
-            let mut counts = [0i32; 3];
-            for dim in self.dims.iter() {
-                for m in dim.mobs.iter() {
-                    if (m.short == "ender_crystal"
-                        || m.short == "end_crystal") && !m.dead {
-                        if let Some(c) = counts
-                            .get_mut(m.dimension.clamp(0, 2) as usize) {
-                            *c += 1;
-                        }
-                    }
-                }
-            }
-            counts
-        };
-        let mut snaps: Vec<bedrock::MobSnapshot> = Vec::new();
-        for dim in self.dims.iter_mut() {
-            for m in dim.mobs.iter_mut() {
-                if m.dead || (!m.is_mob()
-                    && m.short != "ender_dragon")
-                    || matches!(m.ai_owner,
-                                entities::AiOwner::Plugin
-                                | entities::AiOwner::None)
-                {
-                    continue;
-                }
-                // The dragon must never freeze mid-flight
-                // outside simulation distance while a player
-                // is in its dimension (vanilla keeps the
-                // fight ticking); other mobs use sim range.
-                let near = views.iter().any(|v| {
-                    v.dimension == m.dimension
-                        && (m.short == "ender_dragon"
-                            || entities::dist(m.position, v.position)
-                                <= sim_blocks)
-                });
-                if !near {
-                    continue;
-                }
-                m.ai_owner = entities::AiOwner::Bedrock;
-                m.bedrock_decision = None;
-                let def = m.def();
-                let head_y = m.position[1]
-                    + def.map(|d| d.height).unwrap_or(1.8) * 0.85;
-                let head_block = world.block_name(
-                    m.position[0].floor() as i32,
-                    head_y.floor() as i32,
-                    m.position[2].floor() as i32, m.dimension);
-                snaps.push(bedrock::MobSnapshot {
-                    id: m.runtime_id,
-                    kind: m.kind.clone(),
-                    dimension: m.dimension,
-                    pos: m.position,
-                    velocity: m.velocity,
-                    yaw: m.yaw,
-                    pitch: m.pitch,
-                    head_yaw: m.head_yaw,
-                    health: m.health,
-                    max_health: m.max_health,
-                    category: def.map(|d| d.category.as_str())
-                        .unwrap_or("hostile"),
-                    behavior: def.map(|d| d.behavior.as_str())
-                        .unwrap_or("melee"),
-                    width: if m.short == "ender_dragon" {
-                        8.0
-                    } else { m.width() },
-                    height: if m.short == "ender_dragon" {
-                        4.0
-                    } else { m.height() },
-                    speed: def.map(|d| d.speed
-                        * m.move_speed_mult).unwrap_or(
-                        if m.short == "ender_dragon" {
-                            10.0
-                        } else { 2.5 }),
-                    follow_range: def.map(|d| d.follow)
-                        .unwrap_or(
-                            if m.short == "ender_dragon" {
-                                128.0
-                            } else { 32.0 }),
-                    flies: def.map(|d| d.flies).unwrap_or(false)
-                        || m.no_gravity,
-                    on_ground: m.on_ground,
-                    in_water: entities::in_water(m, &*world),
-                    under_water: matches!(&*head_block,
-                        "minecraft:water"
-                        | "minecraft:flowing_water"),
-                    in_lava: entities::in_lava(m, &*world),
-                    on_fire: m.fire_ticks > 0,
-                    baby: m.baby,
-                    sitting: m.sitting,
-                    angry: m.angry,
-                    in_love: m.in_love,
-                    owner: m.owner.unwrap_or(0),
-                    target: match m.target {
-                        Some(entities::TargetRef::Player(id))
-                        | Some(entities::TargetRef::Mob(id)) => id,
-                        None => 0,
-                    },
-                    hurt_by: match m.last_hurt_by {
-                        Some(entities::TargetRef::Player(id))
-                        | Some(entities::TargetRef::Mob(id)) => id,
-                        None => 0,
-                    },
-                    held_item: m.held_item.clone(),
-                    swell_dir: if m.short == "creeper"
-                        && m.fuse > 0 { 1 } else { 0 },
-                    fuse: m.fuse,
-                    ignited: m.tags.contains("velors:ignited"),
-                    home: Some(m.home),
-                    armor: m.armor.clone(),
-                    held_block: m.held_block.clone(),
-                    can_pick_up: m.can_pick_up_loot,
-                    saddled: m.saddled,
-                    rider: m.rider_id.unwrap_or(0),
-                    leashed_by: m.leashed_by.unwrap_or(0),
-                    sheared: m.sheared,
-                    size: m.size,
-                    charged: m.charged,
-                    nectar: m.has_nectar,
-                    air: m.air_ticks as i32,
-                    trading_with: m.villager.as_ref()
-                        .and_then(|v| v.trading_with)
-                        .unwrap_or(0),
-                    profession: m.villager.as_ref()
-                        .map(|v| v.profession.to_string())
-                        .unwrap_or_default(),
-                    bed: m.villager.as_ref().and_then(|v| v.bed),
-                    bell: m.villager.as_ref()
-                        .and_then(|v| v.bell),
-                    workstation: m.villager.as_ref()
-                        .and_then(|v| v.workstation),
-                    sleeping: m.villager.as_ref()
-                        .map(|v| v.sleeping).unwrap_or(false),
-                    food: m.villager.as_ref()
-                        .map(|v| v.food_level).unwrap_or(0),
-                    seeds: m.villager.as_ref()
-                        .map(|v| v.seeds).unwrap_or(0),
-                    anger: m.brain.anger,
-                    crystals: crystal_counts
-                        .get(m.dimension.clamp(0, 2) as usize)
-                        .copied().unwrap_or(0),
-                    offhand: m.piglin.offhand.as_ref()
-                        .map(|(n, _)| n.clone()),
-                    inventory: m.piglin.inventory.iter()
-                        .map(|(n, c)| (n.clone(), *c as i32))
-                        .collect(),
-                    admire_until: m.admire_until,
-                    named: m.custom_name.is_some(),
-                    pushed_by: m.pushed_by.unwrap_or(0),
-                });
-            }
-        }
-        if players.is_empty() || snaps.is_empty() {
+        if players.is_empty() {
             return;
         }
         // perf: cap decision batch at 128 mobs. Past the
@@ -44174,7 +44442,7 @@ impl Game {
         // taking the nearest: nearest-only left every mob
         // past 64 bedrock-owned and permanently idle (never
         // java) in any crowd, which read as dumb/frozen AI.
-        if snaps.len() > 128 {
+        if candidates.len() > 128 {
             static MOBAI_CAP_LOGGED: std::sync::atomic::AtomicBool =
                 std::sync::atomic::AtomicBool::new(false);
             if !MOBAI_CAP_LOGGED.swap(
@@ -44183,65 +44451,234 @@ impl Game {
                 log_line(format!(
                     "[mobai] {} near mobs over the 128-mob Bedrock \
                      decision cap; the window rotates each tick",
-                    snaps.len()));
+                    candidates.len()));
             }
-            let nearest = |s: &bedrock::MobSnapshot| {
-                players.iter()
-                    .filter(|p| p.dimension == s.dimension)
-                    .map(|p| (s.pos[0] - p.pos[0]).powi(2)
-                        + (s.pos[1] - p.pos[1]).powi(2)
-                        + (s.pos[2] - p.pos[2]).powi(2))
-                    .fold(f64::INFINITY, f64::min)
-            };
+            // Sort keys are computed once per candidate:
+            // the old comparator recomputed the nearest
+            // player distance -- a scan over every player
+            // -- for both sides of every comparison,
+            // O(M log M x P). `nearest_dist2` is exact
+            // (grid-accelerated at scale, flat-scan
+            // fallback), and its value is never NaN or
+            // negative, so `to_bits` orders like the f64.
             // Water-ambient fish (90+ alive around spawn on
             // the live server) sort last: they swim on
             // direct steering, while a land mob rotated out
             // of the batch gets no decision at all and
             // stands dumb. Rotation below still cycles the
-            // tail so fish keep getting decisions.
-            let ambient = |s: &bedrock::MobSnapshot| {
-                s.category == "water_ambient"
-            };
-            snaps.sort_by(|a, b| {
-                ambient(a).cmp(&ambient(b)).then_with(|| {
-                    nearest(a).partial_cmp(&nearest(b))
-                        .unwrap_or(std::cmp::Ordering::Equal)
-                })
-            });
+            // tail so fish keep getting decisions. The
+            // full sorted list is kept for that rotation:
+            // a top-128 heap would change which mobs the
+            // fairness window reaches, so it is not used.
+            let player_index = entities::NearIndex::build(
+                players.iter()
+                    .map(|p| (p.dimension, p.pos)).collect(),
+                sim_blocks,
+                players.len() > 96);
+            let mut keyed: Vec<((bool, u64), Candidate)> =
+                candidates.into_iter().map(|c| {
+                    let ambient = self.dims[c.dim_idx]
+                        .mobs[c.mob_idx].def()
+                        .map(|d| d.category)
+                        == Some(entities::Category::WaterAmbient);
+                    let nearest = player_index
+                        .nearest_dist2(c.dimension, c.pos);
+                    ((ambient, nearest.to_bits()), c)
+                }).collect();
+            // Stable sort: ties keep candidate order,
+            // exactly as the old stable `sort_by` did.
+            keyed.sort_by_key(|(key, _)| *key);
             // Rotate only the tail past the priority mobs:
             // rotating the whole sorted list would still
             // cycle land mobs out whenever the window start
             // lands inside them. If priority mobs alone
             // exceed the cap, rotate among them (old
             // behaviour) so none is permanently idle.
-            let priority = snaps.iter()
-                .filter(|s| !ambient(s)).count();
+            let priority = keyed.iter()
+                .filter(|((ambient, _), _)| !ambient).count();
             if priority >= 128 {
                 let start =
                     (ctx.tick as usize * 128) % priority;
-                snaps[..priority].rotate_left(start);
-            } else if snaps.len() > 128 {
-                let tail = snaps.len() - priority;
+                keyed[..priority].rotate_left(start);
+            } else if keyed.len() > 128 {
+                let tail = keyed.len() - priority;
                 let start =
                     (ctx.tick as usize * 128) % tail;
-                snaps[priority..].rotate_left(start);
+                keyed[priority..].rotate_left(start);
             }
-            snaps.truncate(128);
+            keyed.truncate(128);
+            candidates = keyed.into_iter()
+                .map(|(_, c)| c).collect();
         }
-        // Real block grid around the snapshot mobs, resent
-        // every 6 ticks (the sidecar caches it); one grid
-        // per dimension present in the batch.
-        let grids = if ctx.tick % 6 == 0 {
-            let mut dims: Vec<i32> = snaps.iter()
-                .map(|s| s.dimension).collect();
-            dims.sort_unstable();
-            dims.dedup();
-            dims.iter().map(|dim| {
-                Self::bedrock_block_grid(&*world, *dim, &snaps, &players)
-            }).collect()
-        } else {
-            Vec::new()
-        };
+        // Snapshots for the selected batch only, in the
+        // same order the old build-then-sort produced.
+        let mut snaps: Vec<bedrock::MobSnapshot> =
+            Vec::with_capacity(candidates.len());
+        for c in &candidates {
+            let m = &self.dims[c.dim_idx].mobs[c.mob_idx];
+            let def = m.def();
+            let head_y = m.position[1]
+                + def.map(|d| d.height).unwrap_or(1.8) * 0.85;
+            let head_block = world.block_name(
+                m.position[0].floor() as i32,
+                head_y.floor() as i32,
+                m.position[2].floor() as i32, m.dimension);
+            snaps.push(bedrock::MobSnapshot {
+                id: m.runtime_id,
+                kind: m.kind.clone(),
+                dimension: m.dimension,
+                pos: m.position,
+                velocity: m.velocity,
+                yaw: m.yaw,
+                pitch: m.pitch,
+                head_yaw: m.head_yaw,
+                health: m.health,
+                max_health: m.max_health,
+                category: def.map(|d| d.category.as_str())
+                    .unwrap_or("hostile"),
+                behavior: def.map(|d| d.behavior.as_str())
+                    .unwrap_or("melee"),
+                width: if m.short == "ender_dragon" {
+                    8.0
+                } else { m.width() },
+                height: if m.short == "ender_dragon" {
+                    4.0
+                } else { m.height() },
+                speed: def.map(|d| d.speed
+                    * m.move_speed_mult).unwrap_or(
+                    if m.short == "ender_dragon" {
+                        10.0
+                    } else { 2.5 }),
+                follow_range: def.map(|d| d.follow)
+                    .unwrap_or(
+                        if m.short == "ender_dragon" {
+                            128.0
+                        } else { 32.0 }),
+                flies: def.map(|d| d.flies).unwrap_or(false)
+                    || m.no_gravity,
+                on_ground: m.on_ground,
+                in_water: entities::in_water(m, &*world),
+                under_water: matches!(&*head_block,
+                    "minecraft:water"
+                    | "minecraft:flowing_water"),
+                in_lava: entities::in_lava(m, &*world),
+                on_fire: m.fire_ticks > 0,
+                baby: m.baby,
+                sitting: m.sitting,
+                angry: m.angry,
+                in_love: m.in_love,
+                owner: m.owner.unwrap_or(0),
+                target: match m.target {
+                    Some(entities::TargetRef::Player(id))
+                    | Some(entities::TargetRef::Mob(id)) => id,
+                    None => 0,
+                },
+                hurt_by: match m.last_hurt_by {
+                    Some(entities::TargetRef::Player(id))
+                    | Some(entities::TargetRef::Mob(id)) => id,
+                    None => 0,
+                },
+                held_item: m.held_item.clone(),
+                swell_dir: if m.short == "creeper"
+                    && m.fuse > 0 { 1 } else { 0 },
+                fuse: m.fuse,
+                ignited: m.tags.contains("velors:ignited"),
+                home: Some(m.home),
+                armor: m.armor.clone(),
+                held_block: m.held_block.clone(),
+                can_pick_up: m.can_pick_up_loot,
+                saddled: m.saddled,
+                rider: m.rider_id.unwrap_or(0),
+                leashed_by: m.leashed_by.unwrap_or(0),
+                sheared: m.sheared,
+                size: m.size,
+                charged: m.charged,
+                nectar: m.has_nectar,
+                air: m.air_ticks as i32,
+                trading_with: m.villager.as_ref()
+                    .and_then(|v| v.trading_with)
+                    .unwrap_or(0),
+                profession: m.villager.as_ref()
+                    .map(|v| v.profession.to_string())
+                    .unwrap_or_default(),
+                bed: m.villager.as_ref().and_then(|v| v.bed),
+                bell: m.villager.as_ref()
+                    .and_then(|v| v.bell),
+                workstation: m.villager.as_ref()
+                    .and_then(|v| v.workstation),
+                sleeping: m.villager.as_ref()
+                    .map(|v| v.sleeping).unwrap_or(false),
+                food: m.villager.as_ref()
+                    .map(|v| v.food_level).unwrap_or(0),
+                seeds: m.villager.as_ref()
+                    .map(|v| v.seeds).unwrap_or(0),
+                anger: m.brain.anger,
+                crystals: crystal_counts
+                    .get(m.dimension.clamp(0, 2) as usize)
+                    .copied().unwrap_or(0),
+                offhand: m.piglin.offhand.as_ref()
+                    .map(|(n, _)| n.clone()),
+                inventory: m.piglin.inventory.iter()
+                    .map(|(n, c)| (n.clone(), *c as i32))
+                    .collect(),
+                admire_until: m.admire_until,
+                named: m.custom_name.is_some(),
+                pushed_by: m.pushed_by.unwrap_or(0),
+            });
+        }
+        // Real block grid around the snapshot mobs, one
+        // per dimension present in the batch -- but only
+        // rebuilt/resent when the sidecar's cached grid no
+        // longer covers this batch at the current revision
+        // (geometry+revision cache; see
+        // `bedrock_grid_should_send`). The old code rebuilt
+        // and resent the full grid every 6 ticks whether
+        // anything had changed or not.
+        let mut dims: Vec<i32> = snaps.iter()
+            .map(|s| s.dimension).collect();
+        dims.sort_unstable();
+        dims.dedup();
+        let mut grids: Vec<bedrock::BlockGrid> = Vec::new();
+        let mut sent_keys: Vec<(i32, BedrockGridKey)> =
+            Vec::new();
+        for dim in dims {
+            let (origin, size, lo, hi) =
+                Self::bedrock_grid_bounds(dim, &snaps, &players);
+            // Revision is only worth reading when the sent
+            // shape could be reused at all.
+            let revision_current = match self
+                .bedrock_grid_sent.get(&dim)
+            {
+                Some(sent) if Self::bedrock_grid_shape_reusable(
+                    &sent.key, origin, size, lo, hi) =>
+                {
+                    Self::bedrock_grid_key(
+                        &world, dim,
+                        sent.key.origin, sent.key.size)
+                        == sent.key
+                }
+                _ => false,
+            };
+            if !Self::bedrock_grid_should_send(
+                self.bedrock_grid_sent.get(&dim),
+                origin, size, lo, hi,
+                revision_current, ctx.tick)
+            {
+                continue;
+            }
+            // Key snapshot taken before the build: a chunk
+            // load/edit racing the build makes the next
+            // tick's key differ from the recorded one, so
+            // the grid is resent then -- never the reverse
+            // (a stale grid recorded as current).
+            let key = Self::bedrock_grid_key(
+                &world, dim, origin, size);
+            let scratch = self.bedrock_grid_scratch
+                .entry(dim).or_default();
+            grids.push(Self::bedrock_block_grid(
+                &world, dim, origin, size, scratch));
+            sent_keys.push((dim, key));
+        }
         let params = bedrock::TickParams {
             day: (0..12000).contains(&ctx.time_of_day),
             time_of_day: ctx.time_of_day,
@@ -44258,6 +44695,21 @@ impl Game {
         // hide/celebrate goals.
         let mut items: Vec<bedrock::ItemSnapshot> = Vec::new();
         let mut raid_dims: Vec<i32> = Vec::new();
+        // Batch positions indexed once: the old shape
+        // scanned all (up to 128) snapshots with a sqrt
+        // per ground item, which is the wrong product at
+        // thousands of dropped items. Cell 48 = 2x the
+        // 24-block radius, so a grid query probes at most
+        // 8 cells; the grid only builds when there are
+        // enough items to amortise it. Item order in the
+        // output is unchanged.
+        let total_items: usize = self.dims.iter()
+            .map(|d| d.items.len()).sum();
+        let snap_index = entities::NearIndex::build(
+            snaps.iter().map(|sn| (sn.dimension, sn.pos))
+                .collect(),
+            48.0,
+            total_items > 256 && snaps.len() > 32);
         for dim in self.dims.iter() {
             if dim.raid.is_some() {
                 if let Some(first) = dim.mobs.first() {
@@ -44266,15 +44718,15 @@ impl Game {
                     raid_dims.push(first.dimension);
                 }
             }
+            if items.len() >= 128 {
+                continue;
+            }
             for it in dim.items.iter() {
                 if it.dead || items.len() >= 128 {
                     continue;
                 }
-                let near = snaps.iter().any(|sn| {
-                    sn.dimension == it.dimension
-                        && entities::dist(sn.pos, it.position)
-                            <= 24.0
-                });
+                let near = snap_index.any_within(
+                    it.dimension, it.position, 24.0);
                 if near {
                     items.push(bedrock::ItemSnapshot {
                         id: it.runtime_id,
@@ -44287,11 +44739,33 @@ impl Game {
                 }
             }
         }
-        match bedrock::tick_decisions(
+        let outcome = bedrock::tick_decisions(
             ctx.tick, &params, &snaps, &players, &grids,
             &items, &raid_dims,
-        ) {
-            Ok(decisions) => {
+        );
+        // Return the grids' buffers to the per-dimension
+        // scratch for the next rebuild, whatever happened.
+        for grid in grids {
+            let scratch = self.bedrock_grid_scratch
+                .entry(grid.dimension).or_default();
+            scratch.cells = grid.cells;
+            scratch.palette = grid.palette;
+        }
+        match outcome {
+            Ok((decisions, request_sent)) => {
+                // Record the grids as sidecar-cached only
+                // when this request was actually handed to
+                // the worker (not standing decisions while
+                // a previous request is still pending).
+                if request_sent {
+                    for (dim, key) in sent_keys {
+                        self.bedrock_grid_sent.insert(
+                            dim,
+                            BedrockGridSent {
+                                key, tick: ctx.tick,
+                            });
+                    }
+                }
                 static MOBAI_LIVE_LOGGED: std::sync::atomic::AtomicBool =
                     std::sync::atomic::AtomicBool::new(false);
                 if !MOBAI_LIVE_LOGGED.swap(
@@ -44302,11 +44776,15 @@ impl Game {
                          (movement/combat/targeting)",
                         snaps.len()));
                 }
+                // Through the DimState id index, not a
+                // linear mob scan per decision per
+                // dimension (128 decisions x thousands of
+                // mobs). Ids are unique per dimension by
+                // the allocator invariant `mob_index`
+                // documents, so the mob found is the same.
                 for d in decisions {
                     for dim in self.dims.iter_mut() {
-                        if let Some(m) = dim.mobs.iter_mut()
-                            .find(|m| m.runtime_id == d.id)
-                        {
+                        if let Some(m) = dim.find_mob_mut(d.id) {
                             m.bedrock_decision = Some(d);
                             break;
                         }
@@ -44314,6 +44792,12 @@ impl Game {
                 }
             }
             Err(e) => {
+                // The sidecar may have restarted with an
+                // empty grid cache (or never received the
+                // grids above): forget what it was believed
+                // to cache so the next tick resends a full
+                // grid instead of pathing over air forever.
+                self.bedrock_grid_sent.clear();
                 if !e.contains("cooldown") {
                     log_line(format!(
                         "[mobai] [!] mobai=bedrock                          unavailable: {e}; mob AI idle this \
@@ -44354,8 +44838,24 @@ impl Game {
                 self.plugins.ai_registry_len();
             self.restore_plugin_ai();
         }
+        // One player-position index for the prepass and
+        // the per-dimension near partition below, instead
+        // of each mob scanning every player (twice, in
+        // the partition's case). Grid only at scale.
+        let any_mobs = self.dims.iter()
+            .any(|d| !d.mobs.is_empty());
+        let view_index = entities::NearIndex::build(
+            if any_mobs {
+                views.iter()
+                    .map(|v| (v.dimension, v.position)).collect()
+            } else {
+                Vec::new()
+            },
+            sim_blocks,
+            views.len() > 96);
         if mob_ai && cfg.mobai() == GenerationEngine::Bedrock {
-            self.bedrock_entity_prepass(&ctx, &views, sim_blocks);
+            self.bedrock_entity_prepass(
+                &ctx, &views, sim_blocks, &view_index);
         } else if mob_ai {
             for dim in self.dims.iter_mut() {
                 for m in dim.mobs.iter_mut() {
@@ -44383,44 +44883,46 @@ impl Game {
                         && !dim.mobs.is_empty() {
                         // Simulation distance: only mobs near a player
                         // in this dimension tick their AI.
-                        let dim_views: Vec<&PlayerView> = views.iter()
-                            .filter(|v| v.dimension == dim_idx_ as i32)
-                            .collect();
-                        if !dim_views.is_empty() {
+                        if view_index.any_in_dim(dim_idx_ as i32) {
+                            // One near/far verdict per mob,
+                            // reused by the partition: the old
+                            // shape scanned every player in
+                            // the dimension twice per mob
+                            // (once for `any_far`, once to
+                            // partition), each check a sqrt.
                             // Partition only when some mob is
                             // actually far: the common all-near
                             // case used to move every Mob into
                             // a fresh Vec and back each tick.
-                            let any_far = dim.mobs.iter().any(|m| {
-                                // Vanilla mobs stay frozen when
-                                // mob AI is off: only plugin/none
-                                // mobs enter the tick then.
-                                !(mob_ai || matches!(m.ai_owner,
-                                    entities::AiOwner::Plugin
-                                    | entities::AiOwner::None))
-                                || (m.short != "ender_dragon"
-                                && !dim_views.iter().any(|v| {
-                                    entities::dist(
-                                        m.position, v.position)
-                                        <= sim_blocks
-                                }))
-                            });
+                            // Vanilla mobs stay frozen when
+                            // mob AI is off: only plugin/none
+                            // mobs enter the tick then.
+                            let near_flags: Vec<bool> = dim.mobs
+                                .iter().map(|m| {
+                                    (mob_ai || matches!(m.ai_owner,
+                                        entities::AiOwner::Plugin
+                                        | entities::AiOwner::None))
+                                    && (m.short == "ender_dragon"
+                                        || view_index.any_within(
+                                            dim_idx_ as i32,
+                                            m.position, sim_blocks))
+                                }).collect();
+                            let any_far = near_flags.iter()
+                                .any(|near| !near);
                             let (mut near, far): (Vec<Mob>, Vec<Mob>) =
                                 if any_far {
-                                    std::mem::take(&mut dim.mobs)
-                                        .into_iter()
-                                        .partition(|m| {
-                                            (mob_ai || matches!(
-                                                m.ai_owner,
-                                                entities::AiOwner::Plugin
-                                                | entities::AiOwner::None))
-                                            && (m.short == "ender_dragon"
-                                            || dim_views.iter().any(|v| {
-                                                entities::dist(
-                                                    m.position, v.position)
-                                                    <= sim_blocks
-                                            }))
-                                        })
+                                    let (near_i, far_i):
+                                        (Vec<(usize, Mob)>,
+                                         Vec<(usize, Mob)>) =
+                                        std::mem::take(&mut dim.mobs)
+                                            .into_iter().enumerate()
+                                            .partition(|(i, _)| {
+                                                near_flags[*i]
+                                            });
+                                    (near_i.into_iter()
+                                         .map(|(_, m)| m).collect(),
+                                     far_i.into_iter()
+                                         .map(|(_, m)| m).collect())
                                 } else {
                                     (std::mem::take(&mut dim.mobs),
                                      Vec::new())
@@ -54612,7 +55114,7 @@ mod block_drop_selection_tests {
 
 #[cfg(test)]
 mod mob_grid_geometry_tests {
-    use super::Game;
+    use super::{BedrockGridKey, BedrockGridSent, Game, World};
 
     fn contains(
         origin: [i32; 3], size: [usize; 3], pos: [f64; 3],
@@ -54674,5 +55176,193 @@ mod mob_grid_geometry_tests {
             "player in grid: {origin:?} {size:?}");
         assert!(contains(origin, size, [25.5, 110.0, 11.5]),
             "mountain mob in grid: {origin:?} {size:?}");
+    }
+
+    fn sent_key(
+        origin: [i32; 3], size: [usize; 3],
+    ) -> BedrockGridSent {
+        BedrockGridSent {
+            key: BedrockGridKey {
+                dimension: 0, origin, size,
+                columns: Vec::new(),
+            },
+            tick: 100,
+        }
+    }
+
+    #[test]
+    fn grid_cache_reuses_unchanged_and_near_geometry() {
+        // Sent grid [-40,60,-40] 81x25x81 at tick 100.
+        let sent = sent_key([-40, 60, -40], [81, 25, 81]);
+        let lo = [-2.0, 64.0, -2.0];
+        let hi = [2.0, 65.0, 2.0];
+        // Identical geometry + current revision: never
+        // resend, however long ago it was sent (the old
+        // code rebuilt/resent every 6 ticks).
+        assert!(!Game::bedrock_grid_should_send(
+            Some(&sent), [-40, 60, -40], [81, 25, 81],
+            lo, hi, true, 100_000));
+        // Desired geometry drifted 8 XZ / 4 Y, batch still
+        // inside the sent grid: reuse.
+        assert!(!Game::bedrock_grid_should_send(
+            Some(&sent), [-32, 64, -48], [81, 25, 81],
+            lo, hi, true, 100_000));
+        // Sent grid is a superset of the desired one
+        // (batch shrank): reuse regardless of drift.
+        assert!(!Game::bedrock_grid_should_send(
+            Some(&sent), [-20, 64, -20], [41, 17, 41],
+            lo, hi, true, 100_000));
+        // Drifted past the reuse window: rebuild once the
+        // 6-tick throttle has elapsed, not before (batch
+        // is still inside the sent grid, so no emergency).
+        assert!(!Game::bedrock_grid_should_send(
+            Some(&sent), [-20, 60, -40], [81, 25, 81],
+            lo, hi, true, 103));
+        assert!(Game::bedrock_grid_should_send(
+            Some(&sent), [-20, 60, -40], [81, 25, 81],
+            lo, hi, true, 106));
+        // No sent grid (first tick / after a sidecar
+        // error cleared the cache): send immediately.
+        assert!(Game::bedrock_grid_should_send(
+            None, [-40, 60, -40], [81, 25, 81],
+            lo, hi, false, 101));
+    }
+
+    #[test]
+    fn grid_cache_revision_and_coverage_rules() {
+        let sent = sent_key([-40, 60, -40], [81, 25, 81]);
+        let lo = [-2.0, 64.0, -2.0];
+        let hi = [2.0, 65.0, 2.0];
+        // Stale revision (block edit / chunk load / epoch)
+        // with identical geometry: coalesced by the
+        // throttle, resent at 6 ticks -- constant edits
+        // cannot force a rebuild every tick.
+        assert!(!Game::bedrock_grid_should_send(
+            Some(&sent), [-40, 60, -40], [81, 25, 81],
+            lo, hi, false, 105));
+        assert!(Game::bedrock_grid_should_send(
+            Some(&sent), [-40, 60, -40], [81, 25, 81],
+            lo, hi, false, 106));
+        // Coverage emergency: batch teleported outside the
+        // sent grid but inside the desired one -- resend
+        // immediately, throttle or not, so mobs do not
+        // path over outside-grid air.
+        let far_lo = [200.0, 64.0, 200.0];
+        let far_hi = [204.0, 65.0, 204.0];
+        assert!(Game::bedrock_grid_should_send(
+            Some(&sent), [160, 60, 160], [81, 25, 81],
+            far_lo, far_hi, false, 101));
+        // Batch outside both grids (trimmed geometry):
+        // no emergency, throttle still applies, so this
+        // cannot rebuild every tick.
+        assert!(!Game::bedrock_grid_should_send(
+            Some(&sent), [-40, 60, -40], [81, 25, 81],
+            far_lo, far_hi, false, 101));
+    }
+
+    #[test]
+    fn grid_key_tracks_block_edits() {
+        // Revision key over a small geometry: stable while
+        // nothing changes, different after a block edit in
+        // a covered column (edit-version bump), and an
+        // edit outside the geometry does not invalidate it.
+        let world = World::new(12345);
+        let origin = [-16, 60, -16];
+        let size = [33, 25, 33];
+        let before = Game::bedrock_grid_key(
+            &world, 0, origin, size);
+        assert_eq!(before, Game::bedrock_grid_key(
+            &world, 0, origin, size));
+        let stone = super::registry()
+            .runtime_id("minecraft:stone", &[]);
+        world.set_block(500, 64, 500, 0,
+                        "minecraft:stone", stone);
+        assert_eq!(before, Game::bedrock_grid_key(
+            &world, 0, origin, size),
+            "far edit must not invalidate the grid");
+        world.set_block(0, 64, 0, 0,
+                        "minecraft:stone", stone);
+        assert_ne!(before, Game::bedrock_grid_key(
+            &world, 0, origin, size),
+            "edit inside the grid must invalidate it");
+    }
+}
+
+#[cfg(test)]
+mod movement_coalescer_tests {
+    use super::{movement_batches, MovementCoalescer, SharedPacket};
+    use std::net::SocketAddr;
+    use std::sync::Arc;
+
+    fn addr(port: u16) -> SocketAddr {
+        SocketAddr::from(([127, 0, 0, 1], port))
+    }
+
+    fn pkt(byte: u8) -> SharedPacket {
+        Arc::from(vec![byte].into_boxed_slice())
+    }
+
+    #[test]
+    fn repeated_inputs_coalesce_to_one_entry_per_actor() {
+        let mut c = MovementCoalescer::default();
+        for _ in 0..20 {
+            c.mark(addr(1));
+        }
+        c.mark(addr(2));
+        c.mark(addr(1));
+        assert_eq!(c.take(), vec![addr(1), addr(2)]);
+        assert!(c.is_empty());
+        assert!(c.take().is_empty());
+    }
+
+    #[test]
+    fn forced_movement_removes_dirty_entry() {
+        // broadcast_movement(force) removes before sending
+        // immediately, so the tick flush cannot resend a
+        // snapshot queued before a teleport/correction.
+        let mut c = MovementCoalescer::default();
+        c.mark(addr(1));
+        c.mark(addr(2));
+        c.remove(addr(1));
+        assert_eq!(c.take(), vec![addr(2)]);
+    }
+
+    #[test]
+    fn one_batch_per_recipient_excluding_self_dimension_unspawned() {
+        let actors = vec![
+            (addr(1), 0, pkt(1)),
+            (addr(2), 0, pkt(2)),
+            (addr(3), -1, pkt(3)),
+        ];
+        let recipients = vec![
+            (addr(1), 0, true),
+            (addr(2), 0, true),
+            (addr(3), -1, true),
+            (addr(4), 0, false),
+            (addr(5), 0, true),
+        ];
+        let batches = movement_batches(&actors, &recipients);
+        // addr(4) unspawned: no batch. addr(3) alone in
+        // its dimension: no batch (only itself moved).
+        assert_eq!(batches.len(), 3);
+        let bytes = |b: &Vec<SharedPacket>| {
+            b.iter().map(|p| p[0]).collect::<Vec<_>>()
+        };
+        assert_eq!(batches[0].0, addr(1));
+        assert_eq!(bytes(&batches[0].1), vec![2]);
+        assert_eq!(batches[1].0, addr(2));
+        assert_eq!(bytes(&batches[1].1), vec![1]);
+        assert_eq!(batches[2].0, addr(5));
+        assert_eq!(bytes(&batches[2].1), vec![1, 2]);
+    }
+
+    #[test]
+    fn batch_shares_actor_packet_allocations() {
+        let actors = vec![(addr(1), 0, pkt(7))];
+        let recipients = vec![(addr(2), 0, true), (addr(3), 0, true)];
+        let batches = movement_batches(&actors, &recipients);
+        assert_eq!(batches.len(), 2);
+        assert!(Arc::ptr_eq(&batches[0].1[0], &batches[1].1[0]));
+        assert!(Arc::ptr_eq(&batches[0].1[0], &actors[0].2));
     }
 }

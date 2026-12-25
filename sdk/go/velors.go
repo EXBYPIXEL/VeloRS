@@ -65,30 +65,18 @@ var (
 	commands  []commandDef
 	tasks     = map[string]func(){}
 	services  = map[string]func(string, any) any{}
-	// formCallbacks holds one-shot form answer callbacks keyed by form_id.
-	formCallbacks = map[uint64]func(*FormResponse){}
-	taskSeq       int
-	nextID        = 1
-	pending       []map[string]any
-	in            = bufio.NewReader(os.Stdin)
-	onEnable      func()
-	onDisable     func()
-	onLoad        func()
+	taskSeq   int
+	nextID    = 1
+	pending   []map[string]any
+	in        = bufio.NewReader(os.Stdin)
+	onEnable  func()
+	onDisable func()
+	onLoad    func()
 	// Info is the hello payload (plugin id/name/version/config...).
 	Info map[string]any
 	// Config is the plugin config.toml as a map (refreshed by GetConfig).
 	Config map[string]any
 )
-
-// The server only delivers a form answer to plugins that registered a
-// form.response listener, so the SDK always subscribes one that routes
-// answers to the callbacks registered with the send calls.
-func init() {
-	listeners = append(listeners, listener{
-		event: "form.response", phase: "after", priority: "normal",
-		fn: routeFormResponse,
-	})
-}
 
 // On registers a before-event handler.
 func On(event string, fn func(*Event)) {
@@ -192,29 +180,6 @@ func (p *Player) HasPermission(node string) bool {
 	return ok
 }
 
-// SendForm sends a raw form (type/title/content/buttons/elements...); the
-// answer arrives exactly once on the optional callback as a FormResponse.
-// Returns the form_id, or 0 when the host refused the send.
-func (p *Player) SendForm(args map[string]any,
-	cb func(*FormResponse)) uint64 {
-	return SendForm(p, args, cb)
-}
-
-func (p *Player) SendSimpleForm(title, content string, buttons []string,
-	cb func(*FormResponse)) uint64 {
-	return SendSimpleForm(p, title, content, buttons, cb)
-}
-
-func (p *Player) SendModalForm(title, content, yesButton,
-	noButton string, cb func(*FormResponse)) uint64 {
-	return SendModalForm(p, title, content, yesButton, noButton, cb)
-}
-
-func (p *Player) SendCustomForm(title string, elements []map[string]any,
-	cb func(*FormResponse)) uint64 {
-	return SendCustomForm(p, title, elements, cb)
-}
-
 // Event is a mutable before-event / observe-only after-event.
 type Event struct {
 	Name string
@@ -245,135 +210,6 @@ func (e *Event) Player() *Player {
 // Log writes to the server log with the plugin tag.
 func Log(level, message string) {
 	HostCall("log", map[string]any{"level": level, "message": message})
-}
-
-// FormResponse is a decoded answer to a plugin form (form.response
-// after-event). Button is set for simple/modal answers, Values for
-// custom answers, both nil when the player dismissed the form.
-type FormResponse struct {
-	Player     *Player
-	PlayerName string
-	FormID     uint64
-	Closed     bool
-	Button     *int
-	Values     []any
-	Raw        any
-}
-
-// HasAnswer reports whether the player actually answered (not closed).
-func (r *FormResponse) HasAnswer() bool { return !r.Closed }
-
-func formPlayerArg(player any) string {
-	switch v := player.(type) {
-	case *Player:
-		return v.Name
-	case string:
-		return v
-	default:
-		return ""
-	}
-}
-
-// SendForm sends a raw form (type/title/content/buttons/elements...).
-// The answer arrives exactly once on the optional callback as a
-// FormResponse (Closed=true when the player dismissed it). Returns the
-// form_id, or 0 when the host refused the send.
-func SendForm(player any, args map[string]any,
-	cb func(*FormResponse)) uint64 {
-	args["player"] = formPlayerArg(player)
-	r := HostCall("player.send_form", args)
-	if r == nil {
-		return 0
-	}
-	fid, _ := r["form_id"].(float64)
-	id := uint64(fid)
-	if cb != nil && id != 0 {
-		mu.Lock()
-		formCallbacks[id] = cb
-		mu.Unlock()
-	}
-	return id
-}
-
-// SendSimpleForm sends a simple form with a list of button texts.
-func SendSimpleForm(player any, title, content string, buttons []string,
-	cb func(*FormResponse)) uint64 {
-	list := make([]any, len(buttons))
-	for i, b := range buttons {
-		list[i] = b
-	}
-	return SendForm(player, map[string]any{
-		"type": "simple", "title": title, "content": content,
-		"buttons": list}, cb)
-}
-
-// SendModalForm sends a two-button modal form; the callback's button
-// index is 0 or 1.
-func SendModalForm(player any, title, content, yesButton,
-	noButton string, cb func(*FormResponse)) uint64 {
-	return SendForm(player, map[string]any{
-		"type": "modal", "title": title, "content": content,
-		"button1": yesButton, "button2": noButton}, cb)
-}
-
-// SendCustomForm sends a custom form (label/input/toggle/slider/dropdown/
-// step_slider elements); the callback receives the values array.
-func SendCustomForm(player any, title string, elements []map[string]any,
-	cb func(*FormResponse)) uint64 {
-	list := make([]any, len(elements))
-	for i, el := range elements {
-		list[i] = el
-	}
-	return SendForm(player, map[string]any{
-		"type": "custom", "title": title, "elements": list}, cb)
-}
-
-// CancelFormCallback drops a pending callback (the form answer is then ignored).
-func CancelFormCallback(formID uint64) {
-	mu.Lock()
-	delete(formCallbacks, formID)
-	mu.Unlock()
-}
-
-func routeFormResponse(e *Event) {
-	fid, _ := e.Data["form_id"].(float64)
-	id := uint64(fid)
-	mu.Lock()
-	cb, ok := formCallbacks[id]
-	if ok {
-		delete(formCallbacks, id)
-	}
-	mu.Unlock()
-	if !ok || cb == nil {
-		return
-	}
-	cb(buildFormResponse(e.Data))
-}
-
-func buildFormResponse(data map[string]any) *FormResponse {
-	r := &FormResponse{FormID: 0}
-	if fid, ok := data["form_id"].(float64); ok {
-		r.FormID = uint64(fid)
-	}
-	r.Closed, _ = data["closed"].(bool)
-	switch p := data["player"].(type) {
-	case map[string]any:
-		r.Player = playerFrom(p)
-	case string:
-		r.Player = playerFrom(map[string]any{"name": p})
-	default:
-		r.Player = playerFrom(nil)
-	}
-	r.PlayerName = r.Player.Name
-	r.Raw = data["response"]
-	if idx, ok := r.Raw.(float64); ok {
-		b := int(idx)
-		r.Button = &b
-	}
-	if vals, ok := r.Raw.([]any); ok {
-		r.Values = vals
-	}
-	return r
 }
 
 // Broadcast sends a chat message to every player.
@@ -582,9 +418,9 @@ func dispatch(method string, params map[string]any) (any, bool) {
 		for i, l := range listeners {
 			ls = append(ls, map[string]any{
 				"event": l.event, "phase": l.phase,
-				"priority":         l.priority,
+				"priority": l.priority,
 				"ignore_cancelled": l.ignoreCancelled,
-				"handler":          fmt.Sprint(i)})
+				"handler": fmt.Sprint(i)})
 		}
 		var cs []map[string]any
 		for _, c := range commands {
@@ -618,6 +454,19 @@ func dispatch(method string, params map[string]any) (any, bool) {
 			data = map[string]any{}
 		}
 		eventName, _ := params["event"].(string)
+		if eventName == "form.response" && phase == "after" {
+			if fid, ok := data["form_id"].(float64); ok {
+				if cb, ok := formCallbacks[int64(fid)]; ok {
+					delete(formCallbacks, int64(fid))
+					pdata, _ := data["player"].(map[string]any)
+					var resp any
+					if closed, _ := data["closed"].(bool); !closed {
+						resp = data["response"]
+					}
+					cb(playerFrom(pdata), resp)
+				}
+			}
+		}
 		e := &Event{Name: eventName, Data: data}
 		handler, _ := params["handler"].(string)
 		for i, l := range listeners {
@@ -654,4 +503,126 @@ func dispatch(method string, params map[string]any) (any, bool) {
 		return map[string]any{"error": "no service"}, false
 	}
 	return map[string]any{}, false
+}
+
+// -- UI + plugin AI (forms, sidebar, bossbar, custom UI, mob AI) --
+
+var formCallbacks = map[int64]func(*Player, any){}
+
+func sendForm(playerName string, form map[string]any,
+	onResponse func(*Player, any)) int64 {
+	form["player"] = playerName
+	r := HostCall("player.send_form", form)
+	if r == nil {
+		return 0
+	}
+	id, _ := r["form_id"].(float64)
+	if onResponse != nil && id != 0 {
+		formCallbacks[int64(id)] = onResponse
+	}
+	return int64(id)
+}
+
+// SimpleForm sends a button-list form; onResponse gets the
+// button index (float64) or nil when closed.
+func SimpleForm(p *Player, title, content string, buttons []string,
+	onResponse func(*Player, any)) int64 {
+	return sendForm(p.Name, map[string]any{
+		"type": "simple", "title": title, "content": content,
+		"buttons": buttons}, onResponse)
+}
+
+// ModalForm sends a two-button form; onResponse gets bool or nil.
+func ModalForm(p *Player, title, content, button1, button2 string,
+	onResponse func(*Player, any)) int64 {
+	return sendForm(p.Name, map[string]any{
+		"type": "modal", "title": title, "content": content,
+		"button1": button1, "button2": button2}, onResponse)
+}
+
+// CustomForm sends a custom form; elements are maps like
+// {"type":"input","text":"Name"} / {"type":"toggle",...} /
+// {"type":"slider","min":0,"max":10} / {"type":"dropdown",
+// "options":[...]}. onResponse gets []any values or nil.
+func CustomForm(p *Player, title string, elements []map[string]any,
+	onResponse func(*Player, any)) int64 {
+	return sendForm(p.Name, map[string]any{
+		"type": "custom", "title": title,
+		"elements": elements}, onResponse)
+}
+
+// Sidebar sets the player's per-player sidebar in one call
+// (diffed server-side, no flicker; max 15 lines).
+func Sidebar(p *Player, title string, lines []string) {
+	HostCall("ui.sidebar", map[string]any{
+		"player": p.Name, "title": title, "lines": lines})
+}
+
+// ClearSidebar removes the player's plugin sidebar.
+func ClearSidebar(p *Player) {
+	HostCall("ui.clear_sidebar", map[string]any{"player": p.Name})
+}
+
+// Bossbar shows/updates a boss bar (players nil = everyone).
+func Bossbar(id, title string, health float64, color, overlay string,
+	players []string) {
+	args := map[string]any{"id": id, "title": title,
+		"health": health, "color": color, "overlay": overlay}
+	if players != nil {
+		args["players"] = players
+	}
+	HostCall("bossbar.show", args)
+}
+
+// HideBossbar removes a boss bar.
+func HideBossbar(id string) {
+	HostCall("bossbar.hide", map[string]any{"id": id})
+}
+
+// CustomUI shows a custom JSON UI screen (resource pack defines
+// the screen; see docs/PLUGINS.md).
+func CustomUI(p *Player, screen string, data map[string]any) {
+	HostCall("ui.custom", map[string]any{
+		"player": p.Name, "screen": screen, "data": data})
+}
+
+// Toast sends a toast notification.
+func Toast(p *Player, title, message string) {
+	HostCall("player.send_toast", map[string]any{
+		"player": p.Name, "title": title, "message": message})
+}
+
+// RegisterAI registers a named mob-AI profile: goals is a list
+// of goal names or goal maps (see docs/PLUGINS.md). The profile
+// is data executed by the server tick loop — no per-tick
+// callback — and runs even when vanilla mob AI is off.
+func RegisterAI(name string, goals []any) map[string]any {
+	return HostCall("ai.register", map[string]any{
+		"name": name, "goals": goals})
+}
+
+// RegisterAIBase registers a profile composed from a donor mob
+// ("zombie") or another profile, adding/removing goals.
+func RegisterAIBase(name, base string, add []any,
+	remove []string) map[string]any {
+	return HostCall("ai.register", map[string]any{
+		"name": name, "base": base, "add": add, "remove": remove})
+}
+
+// SpawnEntity spawns a mob. ai: "own" | "none" |
+// "vanilla:<mob>" | registered profile name | goal list |
+// map{"base":..., "add":[...], "remove":[...]} (nil = own).
+func SpawnEntity(entityType string, x, y, z float64, ai any) {
+	args := map[string]any{"type": entityType,
+		"position": map[string]any{"x": x, "y": y, "z": z}}
+	if ai != nil {
+		args["ai"] = ai
+	}
+	HostCall("entity.spawn", args)
+}
+
+// SetAI changes a live mob's AI (same ai forms as SpawnEntity).
+func SetAI(entityID int64, ai any) {
+	HostCall("entity.set_ai", map[string]any{
+		"id": entityID, "ai": ai})
 }
