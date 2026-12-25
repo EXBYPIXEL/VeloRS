@@ -17,6 +17,18 @@ REQUIRED = ["slug","name","author","description","category","language","version"
 
 def esc(s): return html.escape(str(s), quote=True)
 
+def download_btn(p, cls, label):
+    """Direct ready-to-install .zip download on the page (no GitHub trip).
+    Falls back to the repository link when no package file list is registered."""
+    pkg = p.get("package") or {}
+    if pkg.get("files") and pkg.get("base"):
+        d = {"name": p["name"], "version": p["version"],
+             "folder": pkg.get("folder") or p["slug"],
+             "base": pkg["base"], "files": pkg["files"]}
+        return (f'<button type="button" class="{cls}" '
+                f'data-plugin-download="{esc(json.dumps(d))}">{label}</button>')
+    return f'<a class="{cls}" href="{esc(p.get("download_url") or p["repository"])}" rel="noopener">{label}</a>'
+
 def raw_url(u):
     u = str(u).strip()
     m = re.match(r"https://github\.com/([^/]+)/([^/]+)/blob/(.+)", u)
@@ -180,7 +192,7 @@ def main():
 <link rel="icon" type="image/png" href="../../assets/favicon.png">
 <link rel="manifest" href="../../site.webmanifest">
 <link rel="preload" href="../../assets/fonts/minecraft-five-bold.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="../../assets/style.css?v=store19-20251225">
+<link rel="stylesheet" href="../../assets/style.css?v=dl25-20251226">
 <script type="application/ld+json">{json.dumps(ld, ensure_ascii=False)}</script>
 </head>
 <body>{header}<main class="page"><div class="wrap">
@@ -193,7 +205,7 @@ def main():
 <p class="lead">{esc(p['description'])}</p>
 <div class="tags"><span class="tag">{esc(p['category'])}</span><span class="tag purple">{esc(p['language'])}</span><span class="tag">v{esc(p['version'])}</span><span class="tag">{esc(p['status'].title())}</span>{tags}</div>
 <div class="btns" style="justify-content:flex-start">
-<a class="btn primary" href="{esc(p.get('download_url') or p['repository'])}" rel="noopener">Get {esc(p['name'])}</a>
+{download_btn(p, "btn primary", "Download " + esc(p['name']) + " (.zip)")}
 <a class="btn" href="{esc(p['repository'])}" rel="noopener">Source</a>
 <a class="btn" href="../../docs/">Plugin API docs</a>
 </div>
@@ -221,18 +233,19 @@ def main():
 <p class="mut small">Description loads live from the plugin owner's README; the text above is also indexed for search.</p>
 </aside>
 </div>
-</div>{footer}<script src="../../assets/header.js?v=store19-20251225" defer></script>
-<script src="../../assets/plugin-page.js?v=store19-20251225" defer></script></body>
+</div>{footer}<script src="../../assets/header.js?v=dl25-20251226" defer></script>
+<script src="../../assets/plugin-page.js?v=dl25-20251226" defer></script>
+<script src="../../assets/plugin-download.js?v=dl25-20251226" defer></script></body>
 </html>
 """
         out = SITE / "plugins" / slug / "index.html"
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(page)
         cards.append(f'''<article class="card plugin-card" data-name="{esc(p['name'].lower())}" data-category="{esc(p['category'])}">
-<a class="plugin-card-img" href="{slug}/"><img src="{esc(cover)}" alt="{esc(p['name'])} cover image" loading="lazy" width="1024" height="1024"></a>
+<a class="plugin-card-img" href="{slug}/"><img src="{esc(cover)}" alt="{esc(p['name'])} cover image" loading="lazy" width="1024" height="1024"></a><div class="plugin-card-body">
 <h3><a href="{slug}/">{esc(p['name'])}</a></h3><p>{esc(p['description'])}</p>
 <div class="tags"><span class="tag">{esc(p['category'])}</span><span class="tag purple">{esc(p['language'])}</span><span class="tag">v{esc(p['version'])}</span><span class="tag">{esc(p['status'].title())}</span></div>
-<p class="plugin-meta">by {esc(p['author'])} · <a href="{slug}/">Plugin page</a> · <a href="{esc(p['repository'])}" rel="noopener">Source</a></p></article>''')
+<p class="plugin-meta">by {esc(p['author'])} · <a href="{slug}/">Plugin page</a> · <a href="{esc(p['repository'])}" rel="noopener">Source</a></p><div class="plugin-card-actions">{download_btn(p, "btn store", "Download .zip")}<a class="btn" href="{slug}/">View plugin</a></div></div></article>''')
         items.append({"@type": "ListItem", "position": len(items) + 1, "url": url,
                       "item": {"@type": "SoftwareApplication", "name": p["name"],
                                "description": p["description"], "url": url, "image": cover,

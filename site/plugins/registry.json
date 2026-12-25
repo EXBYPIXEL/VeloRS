@@ -5,11 +5,22 @@
             "category": "UI",
             "cover_url": "https://velors-mc.github.io/VeloRS/plugins/scorehud/cover.svg",
             "description": "Live scoreboard sidebar with tags for online players, TPS, weather and more.",
-            "download_url": "https://github.com/velors-mc/VeloRS/tree/main/plugins/scorehud",
+            "download_url": "https://velors-mc.github.io/VeloRS/plugins/scorehud/",
             "icon_url": "https://velors-mc.github.io/VeloRS/plugins/scorehud/icon.svg",
             "language": "PHP",
             "license": "See repository",
             "name": "ScoreHud",
+            "package": {
+                "base": "https://raw.githubusercontent.com/velors-mc/VeloRS/main/plugins/scorehud/",
+                "files": [
+                    "velors-plugin.toml",
+                    "main.php",
+                    "Velors.php",
+                    "config.default.toml",
+                    "README.md"
+                ],
+                "folder": "scorehud"
+            },
             "readme_url": "https://raw.githubusercontent.com/velors-mc/VeloRS/main/plugins/scorehud/README.md",
             "repository": "https://github.com/velors-mc/VeloRS/tree/main/plugins/scorehud",
             "screenshots": [
@@ -31,11 +42,24 @@
             "category": "Example",
             "cover_url": "https://velors-mc.github.io/VeloRS/plugins/showcase/cover.svg",
             "description": "Official example: scoreboard, boss bar, forms, custom JSON UI and custom mob AI in one plugin.",
-            "download_url": "https://github.com/velors-mc/VeloRS/tree/main/examples/plugins/showcase-python",
+            "download_url": "https://velors-mc.github.io/VeloRS/plugins/showcase/",
             "icon_url": "https://velors-mc.github.io/VeloRS/plugins/showcase/icon.svg",
             "language": "Python",
             "license": "LGPL-3.0-or-later",
             "name": "Showcase",
+            "package": {
+                "base": "https://raw.githubusercontent.com/velors-mc/VeloRS/main/examples/plugins/showcase-python/",
+                "files": [
+                    "velors-plugin.toml",
+                    "main.py",
+                    "velors.py",
+                    "README.md",
+                    "ui-pack/manifest.json",
+                    "ui-pack/ui/_ui_defs.json",
+                    "ui-pack/ui/hud_screen.json"
+                ],
+                "folder": "showcase-python"
+            },
             "readme_url": "https://raw.githubusercontent.com/velors-mc/VeloRS/main/examples/plugins/showcase-python/README.md",
             "repository": "https://github.com/velors-mc/VeloRS/tree/main/examples/plugins/showcase-python",
             "screenshots": [
