@@ -170,6 +170,80 @@ func (p *Player) Kick(reason string) {
 		map[string]any{"player": p.Name, "reason": reason})
 }
 
+// World and Inventory are handles over the existing capability-gated host API.
+func (p *Player) World() World         { return World{Dimension: p.Dimension} }
+func (p *Player) Inventory() Inventory { return Inventory{Player: p.Name} }
+func (p *Player) Health() map[string]any {
+	return HostCall("player.health", map[string]any{"player": p.Name})
+}
+func (p *Player) SetHealth(health float64) map[string]any {
+	return HostCall("player.set_health", map[string]any{"player": p.Name, "health": health})
+}
+func (p *Player) SetGamemode(mode int) map[string]any {
+	return HostCall("player.set_gamemode", map[string]any{"player": p.Name, "gamemode": mode})
+}
+func (p *Player) Food() map[string]any {
+	return HostCall("player.food", map[string]any{"player": p.Name})
+}
+func (p *Player) SetFood(food int) map[string]any {
+	return HostCall("player.set_food", map[string]any{"player": p.Name, "food": food})
+}
+func (p *Player) AddXP(amount int) map[string]any {
+	return HostCall("player.add_xp", map[string]any{"player": p.Name, "amount": amount})
+}
+func (p *Player) SendActionBar(message string) {
+	HostCall("player.send_actionbar", map[string]any{"player": p.Name, "message": message})
+}
+
+// World exposes dimension-aware reads and writes. Spawn calls require dimension 0.
+type World struct{ Dimension int }
+
+func GetWorld(dimension int) World { return World{Dimension: dimension} }
+func (w World) GetBlock(x, y, z int) map[string]any {
+	return HostCall("world.get_block", map[string]any{"x": x, "y": y, "z": z, "dimension": w.Dimension})
+}
+func (w World) SetBlock(x, y, z int, block string) map[string]any {
+	return HostCall("world.set_block", map[string]any{"position": map[string]any{"x": x, "y": y, "z": z}, "block": block, "dimension": w.Dimension})
+}
+func (w World) GetSpawn() map[string]any {
+	return HostCall("world.get_spawn", map[string]any{"dimension": w.Dimension})
+}
+func (w World) SetSpawn(x, y, z float64) map[string]any {
+	return HostCall("world.set_spawn", map[string]any{"position": map[string]any{"x": x, "y": y, "z": z}, "dimension": w.Dimension})
+}
+func (w World) GetBiome(x, z int) map[string]any {
+	return HostCall("world.get_biome", map[string]any{"x": x, "z": z, "dimension": w.Dimension})
+}
+
+type Inventory struct{ Player string }
+
+func (i Inventory) Contents() map[string]any {
+	return HostCall("player.inventory", map[string]any{"player": i.Player})
+}
+func (i Inventory) SetItem(slot int, item string, count int) map[string]any {
+	return HostCall("inventory.set_item", map[string]any{"player": i.Player, "slot": slot, "item": item, "count": count})
+}
+func (i Inventory) AddItem(item string, count int) map[string]any {
+	return HostCall("player.give", map[string]any{"player": i.Player, "item": item, "count": count})
+}
+func (i Inventory) RemoveItem(item string, count int) map[string]any {
+	return HostCall("inventory.remove_item", map[string]any{"player": i.Player, "item": item, "count": count})
+}
+func (i Inventory) Clear() map[string]any {
+	return HostCall("inventory.clear", map[string]any{"player": i.Player})
+}
+func GetPlayer(name string) *Player {
+	data := HostCall("player.get", map[string]any{"player": name})
+	if data == nil {
+		return nil
+	}
+	return playerFrom(data)
+}
+func EventInfo(event string) map[string]any {
+	return HostCall("events.info", map[string]any{"event": event})
+}
+func EventCounts() map[string]any { return HostCall("events.counts", map[string]any{}) }
+
 func (p *Player) HasPermission(node string) bool {
 	r := HostCall("player.has_permission", map[string]any{
 		"player": p.Name, "node": node, "op": p.Op})
@@ -329,7 +403,19 @@ func HostCallRaw(call string, args map[string]any) any {
 		"params": map[string]any{"call": call, "args": args},
 	})
 	for {
-		msg := readMessage()
+		// A nested inline handler may read our response before its own.
+		// Only consume the queued response matching this request ID.
+		var msg map[string]any
+		for i, queued := range pending {
+			if queuedID, ok := queued["id"].(float64); ok && int(queuedID) == id && queued["method"] == nil {
+				msg = queued
+				pending = append(pending[:i], pending[i+1:]...)
+				break
+			}
+		}
+		if msg == nil {
+			msg = readMessage()
+		}
 		if msg == nil {
 			return nil
 		}
@@ -418,9 +504,9 @@ func dispatch(method string, params map[string]any) (any, bool) {
 		for i, l := range listeners {
 			ls = append(ls, map[string]any{
 				"event": l.event, "phase": l.phase,
-				"priority": l.priority,
+				"priority":         l.priority,
 				"ignore_cancelled": l.ignoreCancelled,
-				"handler": fmt.Sprint(i)})
+				"handler":          fmt.Sprint(i)})
 		}
 		var cs []map[string]any
 		for _, c := range commands {
