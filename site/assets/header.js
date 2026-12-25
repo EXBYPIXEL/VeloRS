@@ -7,13 +7,45 @@
   var icons = header.querySelectorAll(".hdr-cycle .ic");
   var reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
 
-  /* Floating state: flush at top, detached rounded pill after scroll */
-  var ticking = false;
+  /* Liquid glass refraction (Chromium enhancement, frosted fallback) */
+  if (window.CSS && CSS.supports && CSS.supports("backdrop-filter", "url(#velors-liquid)")) {
+    var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("width", "0"); svg.setAttribute("height", "0");
+    svg.setAttribute("aria-hidden", "true");
+    svg.style.position = "absolute";
+    svg.innerHTML = '<filter id="velors-liquid" x="-5%" y="-5%" width="110%" height="110%">' +
+      '<feTurbulence type="fractalNoise" baseFrequency="0.008 0.014" numOctaves="2" seed="7" result="noise"/>' +
+      '<feGaussianBlur in="noise" stdDeviation="2" result="soft"/>' +
+      '<feDisplacementMap in="SourceGraphic" in2="soft" scale="26" xChannelSelector="R" yChannelSelector="G"/>' +
+      "</filter>";
+    document.body.appendChild(svg);
+    document.documentElement.classList.add("has-refraction");
+  }
+
+  /* Soft scrim behind the open panel */
+  var scrim = document.createElement("div");
+  scrim.className = "hdr-scrim";
+  scrim.setAttribute("aria-hidden", "true");
+  header.appendChild(scrim);
+  scrim.addEventListener("click", function () { setOpen(false); });
+
+  /* Floating state: flush at top, peels off into a rounded pill */
+  var ticking = false, wasScrolled = false;
   function onScroll() {
     if (ticking) return;
     ticking = true;
     requestAnimationFrame(function () {
-      header.classList.toggle("is-scrolled", window.scrollY > 24);
+      var scrolled = window.scrollY > 24;
+      if (scrolled !== wasScrolled && !reduced.matches) {
+        header.classList.remove("is-detaching", "is-attaching");
+        void header.offsetWidth;
+        header.classList.add(scrolled ? "is-detaching" : "is-attaching");
+        setTimeout(function () {
+          header.classList.remove("is-detaching", "is-attaching");
+        }, 760);
+      }
+      wasScrolled = scrolled;
+      header.classList.toggle("is-scrolled", scrolled);
       ticking = false;
     });
   }
