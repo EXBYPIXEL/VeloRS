@@ -317,3 +317,68 @@ header.site.is-open .hdr-tile{transition-delay:0s}
  .hdr-panel{inset-inline-end:10px;width:calc(100vw - 20px)}}
 @media(prefers-reduced-motion:reduce){.hdr-shell,.hdr-panel{transition:none}}
 @media(prefers-reduced-transparency:reduce){.hdr-shell,.hdr-panel{background:#0d121a;-webkit-backdrop-filter:none;backdrop-filter:none}}
+
+/* ===== velors-header-peel-v5: no blue tap, scroll-linked peel, light panel, perf ===== */
+*{-webkit-tap-highlight-color:transparent}
+a,button,input,select,textarea,summary{-webkit-tap-highlight-color:transparent}
+button{font:inherit;color:inherit;background:none;border:0}
+button:focus,a:focus{outline:none}
+:focus-visible{outline:2px solid var(--acc);outline-offset:3px}
+a:active{color:var(--acc)}
+.btn:active,.hdr-download:active,.gh-star-btn:active{transform:scale(.97)}
+.btn.primary:active,.hdr-download:active,.gh-star-btn:active{background:var(--acc);color:var(--accd)}
+.hdr-menu-btn:active{background:#1c2a10;color:var(--txt);transform:scale(.93)}
+.hdr-tile:active{background:rgba(168,225,12,.13);color:var(--txt)}
+/* scroll-linked peel: --p 0 (flush full-width) -> 1 (floating pill) */
+header.site{--p:0;--sx:1;--sy:1}
+.hdr-shell,header.site.is-scrolled .hdr-shell,header.site.is-open .hdr-shell,header.site.is-open.is-scrolled .hdr-shell{
+ width:min(calc(100% - var(--p)*32px),calc(1080px + (1 - var(--p))*4000px));
+ margin:calc(var(--p)*12px) auto 0;
+ border:1px solid rgba(255,255,255,calc(var(--p)*.16));
+ border-bottom-color:rgba(255,255,255,calc(.08 + var(--p)*.08));
+ border-radius:calc(var(--p)*40px);
+ transform:translateY(calc(var(--p)*2px)) scale(var(--sx),var(--sy));
+ transform-origin:50% 0;
+ background:linear-gradient(180deg,rgba(255,255,255,.07),rgba(255,255,255,.015) 45%,rgba(10,13,18,.32)),rgba(11,15,21,.62);
+ -webkit-backdrop-filter:blur(8px) saturate(160%) brightness(1.05);
+ backdrop-filter:blur(8px) saturate(160%) brightness(1.05);
+ box-shadow:inset 0 1px 0 rgba(255,255,255,calc(.14 + var(--p)*.24)),0 16px 38px rgba(0,0,0,calc(var(--p)*.42));
+ transition:none}
+header.site.is-peeling .hdr-shell{will-change:transform}
+header.site.is-detaching .hdr-shell,header.site.is-attaching .hdr-shell{animation:none}
+.hdr-shell::after{opacity:.4}
+.hdr-scrim{display:none!important}
+/* compact, solid, cheap dropdown */
+.hdr-panel{top:calc(100% + 10px);inset-inline-end:calc((1 - var(--p))*14px);
+ width:min(430px,calc(100vw - 20px));padding:6px;border-radius:22px;
+ background:rgba(13,18,26,.96);border:1px solid rgba(255,255,255,.13);
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 20px 44px rgba(0,0,0,.5);
+ -webkit-backdrop-filter:none;backdrop-filter:none;
+ opacity:0;visibility:hidden;pointer-events:none;
+ transform:translateY(-8px) scale(.97);transform-origin:top right;
+ transition:opacity .2s ease,transform .26s cubic-bezier(.22,1,.36,1),visibility 0s linear .26s}
+[dir="rtl"] .hdr-panel{transform-origin:top left}
+header.site.is-open .hdr-panel{opacity:1;visibility:visible;pointer-events:auto;transform:none;
+ transition:opacity .2s ease,transform .26s cubic-bezier(.22,1,.36,1)}
+.hdr-grid{grid-template-columns:1fr 1fr;gap:2px}
+.hdr-tile{padding:9px 10px;gap:10px;border-radius:15px}
+.hdr-tile-ic{width:34px;height:34px;border-radius:10px}
+.hdr-tile-txt b{font-size:13.5px;line-height:1.25}
+.hdr-tile-txt span{font-size:11px}
+@media(max-width:560px){
+ .hdr-shell,header.site.is-scrolled .hdr-shell,header.site.is-open .hdr-shell,header.site.is-open.is-scrolled .hdr-shell{
+  width:min(calc(100% - var(--p)*20px),calc(1080px + (1 - var(--p))*4000px));margin-top:calc(var(--p)*10px)}
+ .hdr-panel{inset-inline-end:calc((1 - var(--p))*10px);width:calc(100vw - 20px)}
+ .hdr-tile-txt span{display:none}
+ .hdr-tile{padding:11px 10px}}
+/* perf: kill expensive paint effects */
+.hero img.logo,.brand img{filter:none}
+.card{transition:border-color .18s ease,transform .18s ease}
+.card:hover{box-shadow:none}
+.gh-stat{transition:border-color .18s ease,transform .18s ease}
+.gh-live,.gh-stat{background:rgba(19,26,36,.72)}
+.hdr-download,.gh-star-btn{transition:transform .18s ease,filter .18s ease}
+.hdr-menu-btn{transition:transform .2s ease,background .18s ease,border-color .18s ease}
+header.site.is-open .hdr-menu-btn{transform:scale(1.05)}
+.hdr-cycle .ic{transition:opacity .28s ease,transform .4s cubic-bezier(.22,1,.36,1)}
+@media(prefers-reduced-motion:reduce){.hdr-panel{transition:none}}
