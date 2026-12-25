@@ -421,3 +421,53 @@ input,select,textarea,button{font-family:inherit}
 .hdr-menu-btn{background:rgba(19,26,36,.55)}
 .hdr-tile-ic{background:#18212f;box-shadow:none}
 .hdr-panel{box-shadow:0 18px 40px rgba(0,0,0,.48)}
+
+/* ===== velors-responsive-v7: font-safe layout, mobile + desktop ===== */
+html,body{overflow-x:clip}
+img,svg,video{max-width:100%}
+.wrap{min-width:0}
+h1,h2,h3,p,li,.card,.badge,.btn{overflow-wrap:break-word}
+.hero h1{font-size:clamp(27px,7.6vw,50px)}
+main.page h1{font-size:clamp(25px,6.4vw,40px)}
+h2{font-size:clamp(22px,5.6vw,31px)}
+.btn{max-width:100%;white-space:normal;text-align:center;line-height:1.25}
+.badge{max-width:100%;text-align:center}
+.grid{grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr))}
+.steps-flow{grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr))}
+.submit-form{grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr))}
+.hub-tools input{min-width:min(220px,100%)}
+.hdr-bar{min-width:0}
+.hdr-bar .brand{min-width:0;flex:none}
+.hdr-actions{min-width:0;flex:none}
+.hdr-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.hdr-tile{min-width:0}
+.hdr-tile-txt{overflow:hidden}
+.hdr-tile-txt b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+footer.site .cols>*{min-width:0}
+@media(max-width:640px){
+ .wrap{padding-inline:16px}
+ .hero{padding:40px 0 32px}
+ .btn{font-size:15px;padding:12px 18px}
+ .btns{gap:10px}
+ h3{font-size:18px}
+ .card{padding:17px}
+ .gh-num{font-size:21px}
+}
+@media(max-width:560px){
+ .hdr-bar{padding-inline:12px;gap:8px;min-height:58px}
+ .hdr-bar .brand{font-size:19px;gap:7px}
+ .hdr-bar .brand img{height:28px}
+ .hdr-actions{gap:7px}
+ .hdr-download{font-size:14px;padding:8px 12px;gap:5px}
+ .hdr-download .ic{width:15px;height:15px}
+ .hdr-menu-btn{width:40px;height:40px}
+ .hdr-cycle,.hdr-cycle .ic{width:18px;height:18px}
+ body{padding-top:58px}
+}
+@media(max-width:380px){
+ .hdr-bar .brand{font-size:17px}
+ .hdr-bar .brand img{height:24px}
+ .hdr-download{font-size:13px;padding:7px 10px}
+ .hdr-tile-txt b{font-size:13.5px}
+ .hero h1{font-size:25px}
+}
