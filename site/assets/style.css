@@ -266,3 +266,54 @@ header.site.is-scrolled .hdr-shell{width:calc(100% - 32px);max-width:1080px;marg
 header.site.is-open .hdr-shell{width:calc(100% - 32px);max-width:1080px;margin:12px auto 0;border-radius:48px}
 .hdr-bar{max-width:none;padding-inline:22px}
 @media(max-width:560px){body{padding-top:90px}.hdr-shell,header.site.is-scrolled .hdr-shell,header.site.is-open .hdr-shell{width:calc(100% - 20px);margin-top:10px}header.site.is-open .hdr-shell{border-radius:36px}.hdr-bar{padding-inline:16px}}
+
+/* ===== velors-header-glass4: flush top bar -> detached pill, compact panel, perf ===== */
+body{padding-top:64px}
+.hdr-shell{width:100%;max-width:none;margin:0;border:none;border-bottom:1px solid rgba(255,255,255,.08);border-radius:0;overflow:visible;
+ background:linear-gradient(180deg,rgba(255,255,255,.06),rgba(255,255,255,.01) 45%,rgba(10,13,18,.35)),rgba(11,15,21,.58);
+ -webkit-backdrop-filter:blur(10px) saturate(165%) brightness(1.06);backdrop-filter:blur(10px) saturate(165%) brightness(1.06);
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.16);
+ transition:width .55s var(--tg),margin .55s var(--tg),border-radius .55s var(--tg),background-color .4s ease,box-shadow .55s var(--tg)}
+.hdr-shell::after{mix-blend-mode:normal;opacity:.55}
+header.site.is-scrolled .hdr-shell{width:min(1080px,calc(100% - 32px));margin:12px auto 0;border:1px solid rgba(255,255,255,.16);border-radius:999px;
+ background:linear-gradient(180deg,rgba(255,255,255,.09),rgba(255,255,255,.015) 45%,rgba(10,13,18,.30)),rgba(13,18,26,.42);
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.38),inset 1px 0 0 rgba(255,255,255,.14),inset -1px 0 0 rgba(255,255,255,.07),inset 0 -1px 0 rgba(0,0,0,.35),0 16px 38px rgba(0,0,0,.42)}
+header.site.is-open .hdr-shell{width:100%;max-width:none;margin:0;border-radius:0}
+header.site.is-open.is-scrolled .hdr-shell{width:min(1080px,calc(100% - 32px));margin:12px auto 0;border-radius:999px}
+.hdr-menu-btn{-webkit-backdrop-filter:none;backdrop-filter:none}
+@keyframes hdr-peel{0%{transform:translateY(-10px)}55%{transform:translateY(4px)}100%{transform:none}}
+@keyframes hdr-attach{0%{transform:translateY(6px)}100%{transform:none}}
+header.site.is-detaching .hdr-shell{animation:hdr-peel .55s var(--tg)}
+header.site.is-attaching .hdr-shell{animation:hdr-attach .45s var(--tg)}
+/* compact dropdown panel (no layout animation, no blur filters) */
+.hdr-panel{position:absolute;top:calc(100% + 10px);inset-inline-end:16px;width:min(480px,calc(100vw - 32px));
+ display:block;border-radius:24px;padding:8px;opacity:0;visibility:hidden;transform:translateY(-6px) scale(.985);transform-origin:top right;
+ background:linear-gradient(180deg,rgba(255,255,255,.08),rgba(255,255,255,.015) 45%,rgba(10,13,18,.4)),rgba(13,18,26,.72);
+ border:1px solid rgba(255,255,255,.14);
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 22px 48px rgba(0,0,0,.5);
+ -webkit-backdrop-filter:blur(14px) saturate(170%) brightness(1.08);backdrop-filter:blur(14px) saturate(170%) brightness(1.08);
+ transition:opacity .22s ease,transform .28s var(--tg),visibility 0s linear .28s}
+[dir="rtl"] .hdr-panel{transform-origin:top left}
+header.site.is-open .hdr-panel{opacity:1;visibility:visible;transform:none;transition:opacity .22s ease,transform .28s var(--tg)}
+.hdr-panel-inner{opacity:1;transform:none;filter:none;overflow:visible}
+.hdr-grid{grid-template-columns:1fr 1fr;gap:4px;padding:0;max-width:none}
+.hdr-tile{padding:10px 12px;gap:10px;border-radius:16px;opacity:1;transform:none;filter:none;
+ transition:background .15s ease,border-color .15s ease}
+header.site.is-open .hdr-tile{transition-delay:0s}
+.hdr-tile:hover{transform:none;box-shadow:none;background:rgba(255,255,255,.07)}
+.hdr-tile:active{transform:none}
+.hdr-tile-ic{width:36px;height:36px;border-radius:11px;box-shadow:inset 0 1px 0 rgba(255,255,255,.22);transition:background .15s ease,color .15s ease}
+.hdr-tile:hover .hdr-tile-ic{transform:none}
+.hdr-tile-txt b{font-size:14px}
+.hdr-tile-txt span{font-size:11.5px}
+.hdr-scrim{background:rgba(4,6,9,.35);-webkit-backdrop-filter:none;backdrop-filter:none;transition:opacity .25s ease}
+/* perf: no backdrop blur on in-flow panel, cheap pulse */
+.gh-live{-webkit-backdrop-filter:none;backdrop-filter:none}
+.gh-live::after{mix-blend-mode:normal}
+.gh-pulse{animation:gh-pulse 2.2s ease-in-out infinite}
+@keyframes gh-pulse{50%{opacity:.35}}
+@media(max-width:560px){body{padding-top:64px}
+ header.site.is-scrolled .hdr-shell,header.site.is-open.is-scrolled .hdr-shell{width:calc(100% - 20px);margin-top:10px}
+ .hdr-panel{inset-inline-end:10px;width:calc(100vw - 20px)}}
+@media(prefers-reduced-motion:reduce){.hdr-shell,.hdr-panel{transition:none}}
+@media(prefers-reduced-transparency:reduce){.hdr-shell,.hdr-panel{background:#0d121a;-webkit-backdrop-filter:none;backdrop-filter:none}}
