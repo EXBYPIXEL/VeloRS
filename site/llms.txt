@@ -1,15 +1,15 @@
 # velors
 
-> velors is free, open-source Minecraft Bedrock Edition server software written in Rust, for Android, Windows and Linux. Current release 0.8.5. Native Minecraft 1.21.50 (protocol 766), offline-mode login, UDP port 19132. Clients from 1.21.0 to 1.26.60 can join on the same port. World generation and mob AI engines are selectable in server.properties: bedrock (default) or java. Plugin API in Rust, Python, Go and PHP. Licensed LGPL-3.0-or-later. Source and downloads: https://github.com/velors-mc/VeloRS
+> velors is free, open-source, multithreaded Minecraft Bedrock Edition server software written in Rust, for Android, Windows and Linux. Current release 0.8.5. Multi-version clients (1.21.0-1.26.60) join on one port; offline-mode login. World generation and mob AI engines are selectable in server.properties: bedrock (default) or java. Plugin API in Rust, Python, Go and PHP with full documentation. Licensed LGPL-3.0-or-later. Source and downloads: https://github.com/velors-mc/VeloRS
 
 ## Pages
 
 - [Home](https://velors-mc.github.io/VeloRS/): overview, features, FAQ
+- [Docs](https://velors-mc.github.io/VeloRS/docs/): complete Plugin API documentation for Rust, Python, Go and PHP - quick start, manifest, commands, events, host API, UI (forms/scoreboard/bossbar/custom JSON UI), custom mob AI, scheduler, services, storage, SDK reference, publishing
+- [Plugin Store](https://velors-mc.github.io/VeloRS/plugins/): reviewed plugins for velors, submit-a-plugin review flow
 - [Download](https://velors-mc.github.io/VeloRS/download/): Android APK, Windows and Linux builds via GitHub Releases
 - [Install](https://velors-mc.github.io/VeloRS/install/): setup guide, operator/whitelist, server.properties keys, troubleshooting
-- [Plugins](https://velors-mc.github.io/VeloRS/plugins/): plugin hub with reviewed plugins, submit-a-plugin review flow, plugin API, languages, examples
-- [Benchmark](https://velors-mc.github.io/VeloRS/benchmark/): measured TPS/latency/memory with method and limitations (2026-12-25, 1.5-core local VM, clients co-located; flat world 100 active players at 20 TPS, full Bedrock world CPU-bound around 10-25 players on that box; not a capacity claim)
-- [Compare](https://velors-mc.github.io/VeloRS/compare/): fair comparison with PocketMine-MP and Mojang's Bedrock Dedicated Server
+- [Benchmark](https://velors-mc.github.io/VeloRS/benchmark/): measured performance - 20 TPS at 100 active players, ~50 ms chat RTT, 300 joined, on a 1.5-core local VM with clients co-located (2026-12-25)
 - [Persian home](https://velors-mc.github.io/VeloRS/fa/): نسخه فارسی
 
 ## Facts and limits

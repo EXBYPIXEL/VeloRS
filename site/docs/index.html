@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>velors Plugin API Documentation — Rust, Python, Go &amp; PHP (Minecraft Bedrock Server Plugins)</title>
+<meta name="description" content="Complete velors Plugin API documentation: write Minecraft Bedrock server plugins in Rust, Python, Go or PHP. Quick start, manifest, typed commands, 223-event catalog, host API, forms, scoreboards, boss bars, custom JSON UI, custom mob AI, scheduler, services, storage and publishing to the Plugin Store.">
+<meta name="keywords" content="Minecraft Bedrock plugin API, Bedrock server plugins, velors plugins, PocketMine alternative plugins, Rust Minecraft plugin, Python Bedrock plugin">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="author" content="velors contributors">
+<meta name="theme-color" content="#0a0d12">
+<link rel="canonical" href="https://velors-mc.github.io/VeloRS/docs/">
+<link rel="alternate" hreflang="en" href="https://velors-mc.github.io/VeloRS/docs/">
+<link rel="alternate" hreflang="x-default" href="https://velors-mc.github.io/VeloRS/docs/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="velors">
+<meta property="og:title" content="velors Plugin API Documentation — Rust, Python, Go &amp; PHP">
+<meta property="og:description" content="Complete velors Plugin API documentation: write Minecraft Bedrock server plugins in Rust, Python, Go or PHP. Quick start, manifest, typed commands, 223-event catalog, host API, forms, scoreboards, boss bars, custom JSON UI, custom mob AI, scheduler, services, storage and publishing to the Plugin Store.">
+<meta property="og:url" content="https://velors-mc.github.io/VeloRS/docs/">
+<meta property="og:image" content="https://velors-mc.github.io/VeloRS/assets/logo.png">
+<meta property="og:image:width" content="2048"><meta property="og:image:height" content="784">
+<meta property="og:image:alt" content="velors — Minecraft Bedrock server software in Rust">
+<meta property="og:locale" content="en_US"><meta property="og:locale:alternate" content="fa_IR">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="velors Plugin API Documentation — Rust, Python, Go &amp; PHP">
+<meta name="twitter:description" content="Complete velors Plugin API documentation: write Minecraft Bedrock server plugins in Rust, Python, Go or PHP. Quick start, manifest, typed commands, 223-event catalog, host API, forms, scoreboards, boss bars, custom JSON UI, custom mob AI, scheduler, services, storage and publishing to the Plugin Store.">
+<meta name="twitter:image" content="https://velors-mc.github.io/VeloRS/assets/logo.png">
+<link rel="icon" type="image/png" href="../assets/favicon.png">
+<link rel="apple-touch-icon" href="../assets/favicon.png">
+<link rel="manifest" href="../site.webmanifest">
+<link rel="preload" href="../assets/fonts/minecraft-five-bold.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="../assets/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="../assets/style.css?v=docs17-20251225">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@graph":[
+{"@type":"TechArticle","headline":"velors Plugin API Documentation","description":"Complete velors Plugin API documentation: write Minecraft Bedrock server plugins in Rust, Python, Go or PHP. Quick start, manifest, typed commands, 223-event catalog, host API, forms, scoreboards, boss bars, custom JSON UI, custom mob AI, scheduler, services, storage and publishing to the Plugin Store.","url":"https://velors-mc.github.io/VeloRS/docs/","inLanguage":"en","author":{"@type":"Organization","name":"velors contributors","url":"https://github.com/velors-mc/VeloRS"},"about":{"@type":"SoftwareApplication","name":"velors","applicationCategory":"GameApplication","operatingSystem":"Android, Windows, Linux"}},
+{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"velors","item":"https://velors-mc.github.io/VeloRS/"},{"@type":"ListItem","position":2,"name":"Docs","item":"https://velors-mc.github.io/VeloRS/docs/"}]},
+{"@type":"FAQPage","mainEntity":[
+{"@type":"Question","name":"Which languages can velors plugins be written in?","acceptedAnswer":{"@type":"Answer","text":"Rust (native, type-safe, fastest), Python, Go and PHP (subprocess JSON-RPC, crash-isolated, transactional hot reload). All four share the same small API surface."}},
+{"@type":"Question","name":"Do PocketMine plugins run on velors?","acceptedAnswer":{"@type":"Answer","text":"PocketMine .phar plugins do not run directly. The PHP SDK is PocketMine-shaped (PluginBase with #[On] and #[Command] attributes), so porting is usually a small rewrite."}},
+{"@type":"Question","name":"Can plugins register custom mob AI?","acceptedAnswer":{"@type":"Answer","text":"Yes. Register AI profiles as data (goal lists or composed from a donor mob), spawn mobs with your AI, another mob's AI, or no AI. Plugin AI runs even when vanilla mob AI is switched off."}},
+{"@type":"Question","name":"Do plugins work on Android?","acceptedAnswer":{"@type":"Answer","text":"Plugins are desktop-only today: the Android APK has no Python/PHP interpreter and subprocess execution is restricted. The server logs this and keeps running."}}]}
+]}
+</script>
+</head>
+<body>
+<!-- Pixelarticons by Gerrit Halfmann, MIT License. See assets/ICONS-LICENSE.txt -->
+<svg class="px-sprite" aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden"><defs><symbol id="px-android" viewBox="0 0 24 24"><path fill="currentColor" d="M2 12h2v6H2zm18 0h2v6h-2zM4 10h2v2H4zm4 2h2v4H8zm6 0h2v4h-2zm6-2h-2v2h2zM6 8h2v2H6zM4 6h2v2H4zM2 4h2v2H2zm16 4h-2v2h2zm2-2h-2v2h2zm2-2h-2v2h2zM8 6h8v2H8zM2 18h20v2H2z"/></symbol><symbol id="px-app-windows" viewBox="0 0 24 24"><path fill="currentColor" d="M4 3h16v2H4zm0 16h16v2H4zM2 5h2v14H2zm18 0h2v14h-2zM4 7h16v2H4zm8-2h2v2h-2zm4 0h2v2h-2z"/></symbol><symbol id="px-arrow-right" viewBox="0 0 24 24"><g fill="currentColor"><path d="M4 11v2h16v-2zm12 2v2h2v-2zm-2 2v2h2v-2zm-2 2v2h2v-2zm4-6V9h2v2z"/><path d="M14 15V7h2v8zm-2 2V5h2v12z"/></g></symbol><symbol id="px-book" viewBox="0 0 24 24"><path fill="currentColor" d="M8 2h12v20H4V2zm4 8h-2v2H8V4H6v16h12V4h-4v8h-2z"/></symbol><symbol id="px-book-open" viewBox="0 0 24 24"><path fill="currentColor" d="M2 3h9v2H2zM0 19h11v2H0zM13 3h9v2h-9zm0 16h11v2H13zM11 5h2v18h-2zM0 5h2v14H0zm22 0h2v14h-2zm-7 2h5v2h-5zm0 4h5v2h-5zm0 4h2v2h-2z"/></symbol><symbol id="px-box" viewBox="0 0 24 24"><g fill="currentColor"><path d="M14 4h4v2h-4zm-4-2h4v2h-4zM6 8h4v2H6zm0 10h4v2H6zm4-8h4v2h-4zm0 10h4v2h-4zm4-12h4v2h-4zm0 10h4v2h-4zM6 4h4v2H6zM2 6h4v2H2zm0 10h4v2H2zM18 6h4v2h-4zm0 10h4v2h-4z"/><path d="M2 6h2v12H2zm18 0h2v12h-2zm-8 6h2v8h-2z"/></g></symbol><symbol id="px-chart-bar-big" viewBox="0 0 24 24"><path fill="currentColor" d="M4 20h18v2H4zM2 2h2v18H2zm16 11v3h-2v-3zM8 13v3H6v-3zm8-2v2H8v-2zm0 5v2H8v-2zm4-12v3h-2V4zM8 4v3H6V4zm10-2v2H8V2zm0 5v2H8V7z"/></symbol><symbol id="px-chart-line" viewBox="0 0 24 24"><path fill="currentColor" d="M22 22H4v-2h18zM4 20H2V2h2zm4-6H6v-2h2zm8 0h-2v-2h2zm-6-2H8v-2h2zm4 0h-2v-2h2zm4 0h-2v-2h2zm-6-2h-2V8h2zm8 0h-2V8h2zm2-2h-2V6h2z"/></symbol><symbol id="px-check" viewBox="0 0 24 24"><path fill="currentColor" d="M10 18H8v-2h2zm-2-2H6v-2h2zm4-2v2h-2v-2zm-6 0H4v-2h2zm8 0h-2v-2h2zm2-2h-2v-2h2zm2-2h-2V8h2zm2-2h-2V6h2z"/></symbol><symbol id="px-clock" viewBox="0 0 24 24"><path fill="currentColor" d="M6 2h12v2H6zM2 6h2v12H2zm18 0h2v12h-2zm-2-2h2v2h-2zM4 4h2v2H4zm2 18h12v-2H6zm12-2h2v-2h-2zM4 20h2v-2H4zm7-14h2v7h-2zm2 7h2v2h-2zm2 2h2v2h-2z"/></symbol><symbol id="px-cloud-server" viewBox="0 0 24 24"><path fill="currentColor" d="M20 6h-2v2h2zm2 2h-2v4h2zm-2 4H4v2h16zM4 8H2v4h2zm4-2H4v2h4zm8-4h-6v2h6zm-6 2H8v2h2zm0 4H8v2h2zm8-4h-2v2h2zm0 4h-2v2h2zm-7 8h2v2h-2zm0 4h2v2h-2zm-7-2h7v2H4zm9 0h7v2h-7zm-2-4h2v2h-2z"/></symbol><symbol id="px-code" viewBox="0 0 24 24"><path fill="currentColor" d="M11 18H9v-4h2zm-4-1H5v-2h2zm12-2v2h-2v-2zM5 15H3v-2h2zm16 0h-2v-2h2zm-8-1h-2v-4h2zM3 13H1v-2h2zm20 0h-2v-2h2zM5 11H3V9h2zm16 0h-2V9h2zm-6-1h-2V6h2zM7 9H5V7h2zm12 0h-2V7h2z"/></symbol><symbol id="px-cpu" viewBox="0 0 24 24"><path fill="currentColor" d="M5 3h14v2H5zm0 16h14v2H5zM3 5h2v14H3zm16 0h2v14h-2zM9 7h6v2H9zm0 8h6v2H9zM7 9h2v6H7zm8 0h2v6h-2zm-4-8h2v2h-2zm0 20h2v2h-2zM1 11h2v2H1zm20 0h2v2h-2zm0-4h2v2h-2zm0 8h2v2h-2zM1 15h2v2H1zm0-8h2v2H1zm6-6h2v2H7zm8 0h2v2h-2zm0 20h2v2h-2zm-8 0h2v2H7z"/></symbol><symbol id="px-download" viewBox="0 0 24 24"><g fill="currentColor"><path d="M21 15v4h-2v-4zm-2 4v2H5v-2zM5 15v4H3v-4zm8-12v14h-2V3z"/><path d="M7 11v2h10v-2zm2 2v2h2v-2zm4 0v2h2v-2z"/><path d="M15 11v2h2v-2z"/></g></symbol><symbol id="px-gamepad" viewBox="0 0 24 24"><g fill="currentColor"><path d="M4 4h16v2H4zm0 14h16v2H4zM2 6h2v12H2zm18 0h2v12h-2zM8 9h2v6H8z"/><path d="M6 11h6v2H6zm8-2h2v2h-2zm2 4h2v2h-2z"/></g></symbol><symbol id="px-github" viewBox="0 0 24 24"><path fill="currentColor" d="M5 2h4v2H7v2H5zm0 10H3V6h2zm2 2H5v-2h2zm2 2v-2H7v2H3v-2H1v2h2v2h4v4h2v-4h2v-2zm0 0v2H7v-2zm6-12v2H9V4zm4 2h-2V4h-2V2h4zm0 6V6h2v6zm-2 2v-2h2v2zm-2 2v-2h2v2zm0 2h-2v-2h2zm0 0h2v4h-2z"/></symbol><symbol id="px-globe" viewBox="0 0 24 24"><g fill="currentColor"><path d="M6 2h12v2H6zm0 18h12v2H6zM4 4h2v2H4zm5 0h2v2H9zm0 14h2v2H9zm4 0h2v2h-2zM7 6h2v12H7zm8 0h2v12h-2zm-2-2h2v2h-2zm7 0h-2v2h2zM2 6h2v12H2zm20 0h-2v12h2zM4 18h2v2H4zm16 0h-2v2h2z"/><path d="M3 11h18v2H3z"/></g></symbol><symbol id="px-heart" viewBox="0 0 24 24"><path fill="currentColor" d="M13 22h-2v-2h2zm-2-2H9v-2h2zm4 0h-2v-2h2zm-6-2H7v-2h2zm8 0h-2v-2h2zM7 16H5v-2h2zm12 0h-2v-2h2zM5 14H3v-2h2zm16 0h-2v-2h2zM3 12H1V6h2zm20 0h-2V6h2zM13 8h-2V6h2zM5 6H3V4h2zm6 0H9V4h2zm4 0h-2V4h2zm6 0h-2V4h2zM9 4H5V2h4zm10 0h-4V2h4z"/></symbol><symbol id="px-home" viewBox="0 0 24 24"><path fill="currentColor" d="M4 20h16v2H4zm16-10h2v10h-2zM2 10h2v10H2zm2-2h2v2H4zm2-2h2v2H6zm2-2h2v2H8zm2-2h4v2h-4zm4 2h2v2h-2zm2 2h2v2h-2zm2 2h2v2h-2zM8 14h2v6H8zm2-2h4v2h-4zm4 2h2v6h-2z"/></symbol><symbol id="px-languages" viewBox="0 0 24 24"><path fill="currentColor" d="M7 2h4v2H7zM2 5h14v2H2zm9 2h2v2h-2zM9 9h2v2H9zm-2 2h2v2H7zM5 9h2v2H5zm4 4h2v2H9zm-4 0h2v2H5zm8 2h2v7h-2zm2-2h5v2h-5zm5 2h2v7h-2zm-5 2h5v2h-5z"/></symbol><symbol id="px-linux" viewBox="0 0 24 24"><path fill="currentColor" d="M15 22H9v-2h6zm-6-2H7v-2h2zm8 0h-2v-2h2zM3 14h4v4H5v-2H1v-4h2zm20 2h-4v2h-2v-4h4v-2h2zm-10-3h-2v-2H9V9h6v2h-2zm-8-1H3v-2h2zm16 0h-2v-2h2zM7 10H5V8h2zm12 0h-2V8h2zM9 8H7V4h2zm8 0h-2V4h2zm-2-4H9V2h6z"/></symbol><symbol id="px-list" viewBox="0 0 24 24"><path fill="currentColor" d="M6 6H4v2h2zm14 0H8v2h12zM4 11h2v2H4zm16 0H8v2h12zM4 16h2v2H4zm16 0H8v2h12z"/></symbol><symbol id="px-package" viewBox="0 0 24 24"><g fill="currentColor"><path d="M10 20h4v2h-4zm0-16h4V2h-4zm0 6h4v2h-4zm4 8h4v2h-4zm0-12h4V4h-4zm0 2h4v2h-4zm4 8h4v2h-4zm0-8h4V6h-4zM6 18h4v2H6zM6 6h4V4H6zm0 2h4v2H6zm-4 8h4v2H2zm0-8h4V6H2z"/><path d="M2 6h2v12H2zm18 0h2v12h-2zm-8 6h2v8h-2zm-2-6h4v2h-4z"/></g></symbol><symbol id="px-play" viewBox="0 0 24 24"><path fill="currentColor" d="M15 11h-2V9h2zm0 4h-2v-2h2zm-2 2h-2v-2h2zm0-8h-2V7h2zm-2-2H9V5h2zM9 21H7V3h2zm6-8h2v-2h-2zm-6 4h2v2H9z"/></symbol><symbol id="px-scale" viewBox="0 0 24 24"><g fill="currentColor"><path d="M13 9h2v2h-2zm2-2h2v2h-2zm2-2h2v2h-2zm2-2h2v8h-2z"/><path d="M13 3h8v2h-8zm-2 12H9v-2h2zm-2 2H7v-2h2zm-2 2H5v-2h2zm-2 2H3v-8h2z"/><path d="M11 21H3v-2h8z"/></g></symbol><symbol id="px-search" viewBox="0 0 24 24"><path fill="currentColor" d="M22 22h-2v-2h2zm-2-2h-2v-2h2zm-6-2H6v-2h8zm4 0h-2v-2h2zM6 16H4v-2h2zm10 0h-2v-2h2zM4 14H2V6h2zm14 0h-2V6h2zM6 6H4V4h2zm10 0h-2V4h2zm-2-2H6V2h8z"/></symbol><symbol id="px-server" viewBox="0 0 24 24"><path fill="currentColor" d="M6 7h4v2H6zm0 8h4v2H6zM2 5h2v14H2zm18 0h2v14h-2zM4 19h16v2H4zM4 3h16v2H4zm0 8h16v2H4z"/></symbol><symbol id="px-settings-cog" viewBox="0 0 24 24"><path fill="currentColor" d="M4 20h3v-2h4v4h2v-4h4v2h-2v4H9v-4H7v2H2v-5h2zm18 2h-5v-2h3v-3h2zM6 11H2v2h4v4H4v-2H0V9h4V7h2zm14-2h4v6h-4v2h-2v-4h4v-2h-4V7h2zm-6 7h-4v-2h4zm-4-2H8v-4h2zm6 0h-2v-4h2zm-2-4h-4V8h4zM7 4H4v3H2V2h5zm8 0h2V2h5v5h-2V4h-3v2h-4V2h-2v4H7V4h2V0h6z"/></symbol><symbol id="px-shield" viewBox="0 0 24 24"><path fill="currentColor" d="M4 2h16v2H4zM2 4h2v10H2zm18 0h2v10h-2zM4 14h2v2H4zm2 2h2v2H6zm4 4h4v2h-4zm10-6h-2v2h2zm-2 2h-2v2h2zm-2 2h-2v2h2zm-6 0H8v2h2z"/></symbol><symbol id="px-shield-off" viewBox="0 0 24 24"><path fill="currentColor" d="M8 2h14v12h-2V4H8zM2 8h2v6H2zm2 6h2v2H4zm4 2H6v2h2v2h2v2h4v-2h-4v-2H8zm10 0h-2v2h2v2h2v2h2v-2h-2v-2h-2zM4 2H2v2h2v2h2v2h2v2h2v2h2v2h2v2h2v-2h-2v-2h-2v-2h-2V8H8V6H6V4H4z"/></symbol><symbol id="px-smartphone" viewBox="0 0 24 24"><path fill="currentColor" d="M6 2h12v2H6zm0 18h12v2H6zM4 4h2v16H4zm14 0h2v16h-2zm-7 13h2v2h-2z"/></symbol><symbol id="px-speed-fast" viewBox="0 0 24 24"><path fill="currentColor" d="M5 19H3v-2h2zm16 0h-2v-2h2zM3 17H1v-6h2zm11 0h-4v-4h4zm9 0h-2v-6h2zm-7-4h-2v-2h2zM5 11H3V9h2zm13 0h-2V9h2zM9 9H5V7h4zm11 0h-2V7h2zm-5-2H9V5h6z"/></symbol><symbol id="px-star" viewBox="0 0 24 24"><path fill="currentColor" d="M5 20h3v2H3v-6h2zm16 2h-5v-2h3v-4h2zm-11-2H8v-2h2zm6 0h-2v-2h2zm-2-2h-4v-2h4zm-7-2H5v-3h2zm12 0h-2v-3h2zM5 13H3v-2h2zm16 0h-2v-2h2zM9 9H3v2H1V7h8zm14 2h-2V9h-6V7h8zM11 7H9V3h2zm4 0h-2V3h2zm-2-4h-2V1h2z"/></symbol><symbol id="px-terminal" viewBox="0 0 24 24"><path fill="currentColor" d="M4 2h16v2H4zm0 18h16v2H4zM2 4h2v16H2zm18 0h2v16h-2zM6 16h2v2H6zm2-2h2v2H8zm-2-2h2v2H6z"/></symbol><symbol id="px-tools" viewBox="0 0 24 24"><path fill="currentColor" d="M9 22H7v-2h2zm12-6h2v6h-6v-6h2v-6h2zm-2 2v2h2v-2zM7 20H5v-8h2zm4 0H9v-8h2zm-6-8H3v-2h2zm8 0h-2v-2h2zM3 10H1V4h2zm12 0h-2V4h2zm4 0h-2V4h2zm4 0h-2V4h2zM7 6h2V2h4v2h-2v4H5V4H3V2h4zm14-2h-2V2h2z"/></symbol><symbol id="px-trophy" viewBox="0 0 24 24"><path fill="currentColor" d="M16 17h-3v2h2v2H9v-2h2v-2H8v-2h8zm2-12h4v6h-2V7h-2v4h2v2h-2v2h-2V5H8v10H6v-2H4v-2h2V7H4v4H2V5h4V3h12z"/></symbol><symbol id="px-upload" viewBox="0 0 24 24"><path fill="currentColor" d="M19 21H5v-2h14zM5 19H3v-4h2zm16 0h-2v-4h2zM13 5h2v2h2v2h-4v8h-2V9H7V7h2V5h2V3h2z"/></symbol><symbol id="px-users" viewBox="0 0 24 24"><path fill="currentColor" d="M5 2h6v2H5zm10 0h4v2h-4zM5 10h6v2H5zm10 0h4v2h-4zm4-6h2v6h-2zm-8 0h2v6h-2zM3 4h2v6H3zM0 18h2v4H0zm14 0h2v4h-2zm8 0h2v4h-2zM4 14h8v2H4zm12 0h4v2h-4zM2 16h2v2H2zm10 0h2v2h-2zm8 0h2v2h-2z"/></symbol><symbol id="px-wifi" viewBox="0 0 24 24"><path fill="currentColor" d="M11 19h2v2h-2zm-4-3h2v2H7zm8 0h2v2h-2zm-6-2h6v2H9zm-5-1h2v2H4zm2-2h2v2H6zm2-2h8v2H8zm-7 1h2v2H1zm20 0h2v2h-2zM3 8h2v2H3zm2-2h2v2H5zm2-2h10v2H7zm12 4h2v2h-2zm-2-2h2v2h-2zm1 7h2v2h-2zm-2-2h2v2h-2z"/></symbol><symbol id="px-zap" viewBox="0 0 24 24"><path fill="currentColor" d="M4 13h8v6h2v2h-2v2h-2v-8H2v-4h2zm12 6h-2v-2h2zm2-2h-2v-2h2zm2-2h-2v-2h2zm-6-6h8v4h-2v-2h-8V5h-2V3h2V1h2zm-8 2H4V9h2zm2-2H6V7h2zm2-2H8V5h2z"/></symbol></defs></svg>
+
+<header class="site" id="siteHeader"><div class="hdr-shell"><div class="hdr-bar"><a class="brand" href="../"><img src="../assets/logo-512.png" alt="velors logo" width="512" height="196">velors</a><div class="hdr-actions"><a class="hdr-download" href="../download/"><svg class="ic" aria-hidden="true" focusable="false"><use href="#px-download"></use></svg>Download<span class="ver">0.8.5</span></a><button class="hdr-menu-btn" type="button" aria-expanded="false" aria-controls="hdrPanel" aria-label="Site sections"><span class="hdr-cycle"><svg class="ic" aria-hidden="true" focusable="false"><use href="#px-home"></use></svg><svg class="ic" aria-hidden="true" focusable="false"><use href="#px-download"></use></svg><svg class="ic" aria-hidden="true" focusable="false"><use href="#px-terminal"></use></svg><svg class="ic" aria-hidden="true" focusable="false"><use href="#px-package"></use></svg><svg class="ic" aria-hidden="true" focusable="false"><use href="#px-chart-bar-big"></use></svg><svg class="ic" aria-hidden="true" focusable="false"><use href="#px-book-open"></use></svg></span></button></div></div><nav class="hdr-panel" id="hdrPanel" aria-label="Site sections" aria-hidden="true"><div class="hdr-panel-inner"><div class="hdr-grid"><a class="hdr-tile" href="../"><span class="hdr-tile-ic"><svg class="ic" aria-hidden="true" focusable="false"><use href="#px-home"></use></svg></span><span class="hdr-tile-txt"><b>Home</b><span>Overview &amp; features</span></span></a><a class="hdr-tile hot" href="../docs/" aria-current="page"><span class="hdr-tile-ic"><svg class="ic" aria-hidden="true" focusable="false"><use href="#px-book-open"></use></svg></span><span class="hdr-tile-txt"><b>Docs</b><span>Plugin API · all languages</span></span></a><a class="hdr-tile hot" href="../plugins/"><span class="hdr-tile-ic"><svg class="ic" aria-hidden="true" focusable="false"><use href="#px-package"></use></svg></span><span class="hdr-tile-txt"><b>Plugin Store</b><span>Reviewed plugins &amp; submit</span></span></a><a class="hdr-tile" href="../download/"><span class="hdr-tile-ic"><svg class="ic" aria-hidden="true" focusable="false"><use href="#px-download"></use></svg></span><span class="hdr-tile-txt"><b>Download</b><span>APK, Windows, Linux</span></span></a><a class="hdr-tile" href="../install/"><span class="hdr-tile-ic"><svg class="ic" aria-hidden="true" focusable="false"><use href="#px-terminal"></use></svg></span><span class="hdr-tile-txt"><b>Install</b><span>Run it in minutes</span></span></a><a class="hdr-tile" href="../benchmark/"><span class="hdr-tile-ic"><svg class="ic" aria-hidden="true" focusable="false"><use href="#px-chart-bar-big"></use></svg></span><span class="hdr-tile-txt"><b>Benchmark</b><span>Real measured numbers</span></span></a><a class="hdr-tile" href="https://github.com/velors-mc/VeloRS" rel="noopener"><span class="hdr-tile-ic"><svg class="ic" aria-hidden="true" focusable="false"><use href="#px-github"></use></svg></span><span class="hdr-tile-txt"><b>GitHub</b><span>Source &amp; releases</span></span></a><a class="hdr-tile" href="../fa/" hreflang="fa" lang="fa"><span class="hdr-tile-ic"><svg class="ic" aria-hidden="true" focusable="false"><use href="#px-languages"></use></svg></span><span class="hdr-tile-txt"><b>Persian</b><span>Persian version</span></span></a></div></div></nav></div></header><noscript><style>.hdr-panel{grid-template-rows:1fr}.hdr-tile{opacity:1;transform:none}.hdr-menu-btn{display:none}</style></noscript>
+
+<main><div class="wrap docs-wrap">
+<p class="eyebrow"><svg class="ic ic-nav" aria-hidden="true" focusable="false"><use href="#px-book-open"></use></svg> Plugin API 0.1 · Rust · Python · Go · PHP</p>
+<h1>velors Plugin API documentation</h1>
+<p class="lead">Write Minecraft Bedrock server plugins in <strong>Rust, Python, Go or PHP</strong> against one small API surface: register an event handler or a command in a few lines, no boilerplate. Cancellable events, typed commands, forms, scoreboards, boss bars, custom JSON UI and custom mob AI — the same calls in every language.</p>
+<div class="btns"><a class="btn primary" href="#quickstart"><svg class="ic ic-btn" aria-hidden="true" focusable="false"><use href="#px-play"></use></svg>Quick start</a><a class="btn" href="../plugins/"><svg class="ic ic-btn" aria-hidden="true" focusable="false"><use href="#px-package"></use></svg>Plugin Store</a><a class="btn" href="https://github.com/velors-mc/VeloRS/tree/main/examples/plugins" rel="noopener"><svg class="ic ic-btn" aria-hidden="true" focusable="false"><use href="#px-code"></use></svg>Examples on GitHub</a></div>
+<div class="docs-layout"><aside class="docs-toc" aria-label="Documentation contents"><b>On this page</b><nav>
+<a href="#overview">Overview</a>
+<a href="#languages">Choose a language</a>
+<a href="#quickstart">Quick start</a>
+<a href="#manifest">Plugin folder &amp; manifest</a>
+<a href="#commands">Commands</a>
+<a href="#permissions">Permissions &amp; capabilities</a>
+<a href="#lifecycle">Lifecycle &amp; hot reload</a>
+<a href="#events">Events</a>
+<a href="#host-api">Host API reference</a>
+<a href="#ui">UI: forms, sidebar, bossbar</a>
+<a href="#mob-ai">Custom mob AI</a>
+<a href="#scheduler">Scheduler, services &amp; storage</a>
+<a href="#sdk">SDK reference by language</a>
+<a href="#performance">Performance rules</a>
+<a href="#security">Security model</a>
+<a href="#publishing">Publish to the Plugin Store</a>
+<a href="#faq">FAQ</a>
+</nav></aside><div class="docs-body">
+<h2 id="overview"><svg class="ic ic-head" aria-hidden="true" focusable="false"><use href="#px-zap"></use></svg>Overview</h2>
+<p>A velors plugin is a folder in <code>plugins/</code> with a <code>velors-plugin.toml</code> manifest and an entry file. Subprocess plugins (Python, Go, PHP) talk to the server over JSON-RPC pipes: they are crash-isolated and hot-reloadable. Rust plugins are native libraries with typed events and direct function calls — the fastest option.</p>
+<div class="grid">
+<div class="card"><h3>Events</h3><p>223-event catalog (Paper + PocketMine-MP audit), before/after phases, priorities, cancellation and mutation — introspectable at runtime with <code>/plugins events</code>.</p></div>
+<div class="card"><h3>Commands</h3><p>Typed, server-validated arguments, aliases, permission nodes, console support and client autocomplete out of the box.</p></div>
+<div class="card"><h3>Bedrock UI</h3><p>Simple/modal/custom forms with answer callbacks, per-player sidebar, boss bars, toasts and custom JSON UI via resource pack.</p></div>
+<div class="card"><h3>Custom mob AI</h3><p>Register AI profiles as data, spawn mobs with your AI, a donor mob's AI, or no AI — even with vanilla mob AI switched off.</p></div>
+</div>
+<div class="note"><svg class="ic ic-note" aria-hidden="true" focusable="false"><use href="#px-smartphone"></use></svg><strong>Platform note:</strong> plugins are desktop-only today. The Android APK has no Python/PHP interpreter and subprocess execution is restricted; the server logs this and keeps running. <code>server.capabilities</code> reports the platform to plugins.</div>
+<h2 id="languages"><svg class="ic ic-head" aria-hidden="true" focusable="false"><use href="#px-code"></use></svg>Choose a language</h2>
+<div class="tblwrap"><table>
+<tr><th>Language</th><th>Transport</th><th>Runs on</th><th>Crash isolation</th><th>Hot reload</th><th>Good for</th></tr>
+<tr><td><b>Rust</b> (recommended)</td><td>native cdylib, C ABI v1 (<code>sdk/rust</code>)</td><td>Linux / Windows</td><td>trusted code</td><td>restart</td><td>performance-critical plugins, typed events</td></tr>
+<tr><td><b>Python</b></td><td>subprocess JSON-RPC (<code>sdk/python/velors.py</code>)</td><td>desktop (python3)</td><td>process</td><td>transactional</td><td>fast iteration, game logic</td></tr>
+<tr><td><b>Go</b></td><td>subprocess JSON-RPC (<code>sdk/go</code>)</td><td>desktop (binary or <code>go run</code>)</td><td>process</td><td>transactional</td><td>typed code with quick reloads</td></tr>
+<tr><td><b>PHP</b></td><td>subprocess JSON-RPC (<code>sdk/php/Velors.php</code>)</td><td>desktop (php 8+)</td><td>process</td><td>transactional</td><td>operators coming from PocketMine-MP</td></tr>
+</table></div>
+<p>Every SDK exposes the same host calls; typed wrappers where shown below, raw <code>host_call</code> / <code>HostCall</code> / <code>hostCall</code> everywhere. Errors are strings with stable prefixes: <code>not_found:</code>, <code>not_available:</code>, <code>invalid_argument:</code>, <code>permission_denied:</code>.</p>
+<h2 id="quickstart"><svg class="ic ic-head" aria-hidden="true" focusable="false"><use href="#px-play"></use></svg>Quick start</h2>
+<p>Copy one example into <code>plugins/</code> and restart (or run <code>/plugins reload</code>), join the server, type <code>ping</code> in chat and run <code>/hello</code>. Enable only <strong>one</strong> hello example at a time — they all register <code>/hello</code>.</p>
+<div class="codeblock"><span class="code-lang">sh</span><pre><code>cp -r examples/plugins/hello-python plugins/
+# restart velors, join, type &quot;ping&quot; in chat, run /hello</code></pre></div>
+<h3>Python (~15 lines)</h3>
+<div class="codeblock"><span class="code-lang">Python</span><pre><code>from velors import Plugin, on, command
+
+class Hello(Plugin):
+    @on(&quot;player.chat&quot;)
+    def chat(self, e):
+        if e.message == &quot;ping&quot;:
+            e.player.send_message(&quot;pong!&quot;)
+
+    @command(&quot;hello&quot;, description=&quot;Say hello&quot;)
+    def hello(self, sender, args):
+        block = self.host_call(&quot;world.get_block&quot;, x=0, y=64, z=0)
+        self.host_call(&quot;player.send_form&quot;, player=sender.name,
+                       title=&quot;Hello&quot;, content=str(block),
+                       buttons=[&quot;OK&quot;])
+        return f&quot;Hello, {sender.name}!&quot;
+
+if __name__ == &quot;__main__&quot;:
+    Hello().run()</code></pre></div>
+<h3>Go</h3>
+<div class="codeblock"><span class="code-lang">Go</span><pre><code>velors.On(&quot;player.chat&quot;, func(e *velors.Event) {
+    if e.String(&quot;message&quot;) == &quot;ping&quot; {
+        e.Player().SendMessage(&quot;pong!&quot;)
+    }
+})
+velors.Command(&quot;hello&quot;, velors.CommandOpts{Description: &quot;Say hello&quot;},
+    func(sender *velors.Player, args []string) string {
+        velors.HostCall(&quot;player.send_form&quot;, map[string]any{
+            &quot;player&quot;: sender.Name, &quot;title&quot;: &quot;Hello&quot;,
+            &quot;content&quot;: &quot;salam!&quot;, &quot;buttons&quot;: []string{&quot;OK&quot;}})
+        return &quot;Hello, &quot; + sender.Name + &quot;!&quot;
+    })
+velors.Run()</code></pre></div>
+<h3>PHP (PocketMine-shaped)</h3>
+<div class="codeblock"><span class="code-lang">PHP</span><pre><code>final class Hello extends PluginBase {
+    #[On(&quot;player.chat&quot;)]
+    public function chat($e): void {
+        if ($e-&gt;message === &quot;ping&quot;) $e-&gt;player-&gt;sendMessage(&quot;pong!&quot;);
+    }
+    #[Command(&quot;hello&quot;, description: &quot;Say hello&quot;)]
+    public function hello($sender, array $args): string {
+        $this-&gt;hostCall(&quot;player.send_form&quot;, [
+            &quot;player&quot; =&gt; $sender-&gt;name, &quot;title&quot; =&gt; &quot;Hello&quot;,
+            &quot;content&quot; =&gt; &quot;salam!&quot;, &quot;buttons&quot; =&gt; [&quot;OK&quot;]]);
+        return &quot;Hello, {$sender-&gt;name}!&quot;;
+    }
+}
+(new Hello())-&gt;run();</code></pre></div>
+<h3>Rust (type-safe, fastest)</h3>
+<div class="codeblock"><span class="code-lang">Rust</span><pre><code>use velors_plugin_sdk::*;
+
+#[derive(Default)]
+struct Hello;
+
+impl Plugin for Hello {
+    const EVENTS: &amp;&#x27;static [EventSpec] =
+        &amp;[EventSpec::before(&quot;player.chat&quot;)];
+    const COMMANDS: &amp;&#x27;static [CommandSpec] =
+        &amp;[CommandSpec::new(&quot;hello&quot;, &quot;Say hello&quot;)];
+
+    fn on_chat(&amp;mut self, ctx: &amp;mut Context, e: &amp;mut ChatEvent) {
+        if e.message == &quot;ping&quot; {
+            ctx.send_message(&amp;e.player, &quot;pong!&quot;);
+        }
+    }
+    fn on_command(&amp;mut self, ctx: &amp;mut Context, cmd: &amp;CommandContext)
+        -&gt; Result&lt;String, String&gt;
+    {
+        ctx.host_call(&quot;player.send_form&quot;, serde_json::json!({
+            &quot;player&quot;: cmd.sender.name, &quot;title&quot;: &quot;Hello&quot;,
+            &quot;content&quot;: &quot;salam!&quot;, &quot;buttons&quot;: [&quot;OK&quot;]}));
+        Ok(format!(&quot;Hello, {}!&quot;, cmd.sender.name))
+    }
+}
+export_plugin!(Hello);</code></pre></div>
+<p>Build Rust plugins with <code>cargo build --release</code> (crate-type <code>cdylib</code>, <code>panic = "unwind"</code> — the SDK catches panics at the ABI boundary) and copy the <code>.so</code>/<code>.dll</code> into <code>plugins/&lt;id&gt;/</code>.</p>
+<h2 id="manifest"><svg class="ic ic-head" aria-hidden="true" focusable="false"><use href="#px-package"></use></svg>Plugin folder &amp; manifest</h2>
+<div class="codeblock"><span class="code-lang">text</span><pre><code>plugins/
+  hello-python/
+    velors-plugin.toml   # manifest (required)
+    main.py              # entry (per runtime)
+    velors.py            # SDK copy (Python/PHP examples bundle it)
+    config.default.toml  # copied to config.toml on first load
+    config.toml          # user-edited config (created automatically)
+    data/                # plugin-owned files + kv.json (created)
+  permissions.json       # persisted permission grants (server-managed)</code></pre></div>
+<div class="codeblock"><span class="code-lang">toml</span><pre><code>id = &quot;hello-python&quot;          # unique, [a-z0-9-_]
+name = &quot;Hello (Python)&quot;
+version = &quot;1.0.0&quot;
+api = &quot;^0.1&quot;                 # exact, ^, ~, 0.1.x, or &quot;&gt;=0.1, &lt;0.3&quot;
+authors = [&quot;you&quot;]
+description = &quot;Says hello&quot;
+load = &quot;postworld&quot;           # startup | postworld
+provides = [&quot;economy&quot;]       # optional: satisfy others&#x27; dependencies
+
+[runtime]
+kind = &quot;subprocess&quot;          # subprocess | native
+entry = &quot;main.py&quot;            # .py / .php / .go / binary, .so / .dll
+# event_deadline_ms = 250    # per-handler deadline, hard cap 1000
+
+[capabilities]               # declare only what you use
+chat_send = true
+world_read = true
+ui_forms = true
+kv = true
+config = true
+scheduler = true
+
+[dependencies]
+economy = { required = false }
+
+[[commands]]
+name = &quot;hello&quot;
+description = &quot;Say hello&quot;
+usage = &quot;/hello [message]&quot;
+aliases = [&quot;hi&quot;]
+permission = &quot;hello.use&quot;
+console = true
+params = [&quot;count:int&quot;, &quot;mode:enum(easy|hard):optional&quot;,
+          &quot;message:message:optional&quot;]
+
+[permissions.&quot;hello.use&quot;]
+description = &quot;Use /hello&quot;
+default = &quot;everyone&quot;         # everyone | op | nobody
+[permissions.&quot;hello.admin&quot;]
+default = &quot;op&quot;
+children = [&quot;hello.use&quot;]     # admin implies use</code></pre></div>
+<p>Commands may also be registered in code (SDK decorators/attributes); manifest and code registrations merge, manifest wins on conflicts. Plugin commands never shadow vanilla commands; <code>/&lt;pluginid&gt;:&lt;command&gt;</code> always works. Manage plugins in game or console with <code>/plugins [list|info &lt;id&gt;|enable &lt;id&gt;|disable &lt;id&gt;|reload [id]]</code> (op or the <code>velors.plugins</code> node). <code>/plugins info &lt;id&gt;</code> shows handler timing stats, strikes and declared capabilities.</p>
+<h2 id="commands"><svg class="ic ic-head" aria-hidden="true" focusable="false"><use href="#px-terminal"></use></svg>Commands</h2>
+<p>Arguments are parsed and validated by the server against the declared <code>params</code> <strong>before</strong> your handler runs. Bad input (<code>/kit banana</code> for <code>count:int</code>, a missing required arg, an enum value outside the list, extra tokens) returns a usage error and the handler never runs.</p>
+<ul>
+<li>Types: <code>string int float bool player entity target position blockpos message block item enum(a|b|c)</code>, each optionally <code>:optional</code>.</li>
+<li><code>message</code> consumes the rest of the line; <code>position</code>/<code>blockpos</code> take 3 coordinates with <code>~</code> relative to the sender.</li>
+<li><code>block</code>/<code>item</code> ids are normalised (<code>diamond</code> → <code>minecraft:diamond</code>); <code>player</code>/<code>entity</code>/<code>target</code> must resolve to an online player.</li>
+<li>Missing optional params are <code>null</code> in the typed values; handlers still receive the raw string <code>args</code> list for SDK compatibility.</li>
+<li>Plugin commands appear in the client's command list with autocomplete, and run from the server console too (sender <code>{name: "CONSOLE", op: true, console: true}</code>) unless the command sets <code>console = false</code>.</li>
+</ul>
+<h2 id="permissions"><svg class="ic ic-head" aria-hidden="true" focusable="false"><use href="#px-shield"></use></svg>Permissions &amp; capabilities</h2>
+<p>Permission nodes are declared in the manifest with defaults (<code>everyone</code>, <code>op</code>, <code>nobody</code>) and optional <code>children</code> (admin implies use). Grants persist to <code>plugins/permissions.json</code> and are managed with <code>player.has_permission</code>, <code>permissions.grant</code> / <code>permissions.revoke</code> and <code>permissions.list</code>.</p>
+<p>When <code>[capabilities]</code> is present, sensitive host calls you did not declare are denied with a <code>permission_denied:</code> error; absent means legacy-unrestricted (the load log says so). Declare only what you use:</p>
+<p><code>world.read</code> <code>world.write</code> <code>entity.read</code> <code>entity.write</code> <code>player.read</code> <code>player.write</code> <code>chat.send</code> <code>ui.forms</code> <code>ui.scoreboard</code> <code>ui.bossbar</code> <code>ui.custom</code> <code>entity.ai</code> <code>command.dispatch</code> <code>permissions.admin</code> <code>services</code> <code>scheduler</code> <code>kv</code> <code>config</code> <code>network</code> <code>filesystem.data</code> <code>filesystem.full</code></p>
+<p>Table form (<code>world_read = true</code>) and list form (<code>capabilities = ["world.read", "ui.forms"]</code>) both work. Unknown capability names are a manifest error — a typo must not become a silent denial later.</p>
+<h2 id="lifecycle"><svg class="ic ic-head" aria-hidden="true" focusable="false"><use href="#px-clock"></use></svg>Lifecycle &amp; transactional hot reload</h2>
+<p><code>load</code> (manifest + registration) → <code>enable</code> → <code>disable</code>. Dependencies load first; a missing required dependency skips the plugin with a log line and the server continues. Disabling cancels the plugin's tasks and unregisters its commands/services. Hooks: <code>on_load</code> / <code>on_enable</code> / <code>on_disable</code> (Python/PHP methods, Go <code>velors.OnEnable(...)</code>, Rust trait methods).</p>
+<p><strong>Hot reload is transactional</strong> for subprocess plugins: <code>/plugins reload &lt;id&gt;</code> validates the new manifest before touching the running plugin (a typo aborts, the old version keeps running), then swaps. If the new code fails to load or enable, the old version is reloaded from its staged copy and the broken files stay on disk for fixing. The reply says <code>reloaded</code>, <code>aborted … old version still running</code>, or <code>rolled back to previous version</code>. Native Rust plugins cannot reload without a restart — reported honestly. State handoff is via KV/config; <code>plugin.reload</code> / <code>plugin.disable</code> / <code>plugin.enable</code> after-events fire so dependents can react.</p>
+<h2 id="events"><svg class="ic ic-head" aria-hidden="true" focusable="false"><use href="#px-zap"></use></svg>Events</h2>
+<p><strong>Before</strong> events are cancellable and mutable, dispatched in priority order <code>lowest → low → normal → high → highest → monitor</code> (later wins; monitor is observe-only), with per-handler <code>ignore_cancelled</code>. <strong>After</strong> events are observe-only. Priorities also accept numeric <code>0</code>–<code>5</code>.</p>
+<p>The canonical catalog has <strong>223 builtin events</strong> (player 63, block 36, entity 55, inventory 20, world 18, server 12, vehicle 8, hanging 2, plugin 4, form 1, permission 2, service 2), introspectable at runtime: <code>events.list</code> / <code>events.info</code> host calls, or <code>/plugins events [category]</code> in game/console. Every event also resolves from its Paper/PocketMine class name (<code>PlayerSwapHandItemsEvent</code>, <code>VehicleEnterEvent</code>, …; 243 aliases), from <code>player_move</code>, and via wildcards (<code>player.*</code> or <code>*</code>; the real name is in <code>data._event</code>, every payload also carries <code>_phase</code> and <code>_cancellable</code>).</p>
+<p>Names outside the catalog are custom events — fire them with <code>events.fire_custom</code>, namespaced like <code>myplugin.thing</code>; builtin names are refused so a plugin cannot spoof <code>player.join</code>. Only documented mutable fields (plus <code>cancelled</code> when cancellable) may change; identity fields are restored after each handler.</p>
+<div class="codeblock"><span class="code-lang">Python</span><pre><code>@on(&quot;player.move&quot;, priority=&quot;high&quot;)
+def region_guard(self, e):
+    if e.to_position[&quot;x&quot;] &gt; 1000:
+        e.cancelled = True
+        e.player.send_message(&quot;border!&quot;)
+
+@on(&quot;inventory.craft&quot;)
+def no_diamonds(self, e):
+    if e.result == &quot;minecraft:diamond&quot;:
+        e.cancelled = True</code></pre></div>
+<p>The same handlers in Go (<code>velors.OnOpts</code>), PHP (<code>#[On("player.move", priority: "high")]</code>) and Rust (<code>EventSpec::before</code> + <code>on_event</code>) are in the repository examples. Rust typed helpers exist for chat/join/block; every other event arrives via <code>GenericEvent</code> with the same JSON payload the other SDKs see.</p>
+<div class="note"><svg class="ic ic-note" aria-hidden="true" focusable="false"><use href="#px-shield"></use></svg><strong>Wiring status, honestly:</strong> 101 of the 223 catalog events are wired today per phase (55 before+after, 9 before-only, 37 after-only); the rest dispatch through the plugin bus and fire as soon as their server hook lands. Registering a handler for an unwired phase logs a warning naming the wired phases — never a silent dead handler. Check any event with <code>events.info</code> or <code>/plugins events</code>.</div>
+<h3>Deadlines, watchdog, strikes</h3>
+<p>Every handler is timed against the manifest deadline (default 250&nbsp;ms, hard server cap 1000&nbsp;ms). A whole before-event dispatch is capped at 250&nbsp;ms across <strong>all</strong> listeners, so slow plugins cannot stack deadlines into one tick stall. Handler errors and overruns are strikes; 3 strikes auto-disable the plugin and the event proceeds uncancelled. Per-plugin calls/avg/max/overruns: <code>/plugins info &lt;id&gt;</code> or the <code>plugin.stats</code> host call. Inside a handler you may call the host API; world-mutating calls are queued and applied right after dispatch.</p>
+<h2 id="host-api"><svg class="ic ic-head" aria-hidden="true" focusable="false"><use href="#px-server"></use></svg>Host API reference</h2>
+<p>Reads answer from live host callbacks or refreshed snapshot data; a read with neither source fails <code>not_available:</code> — it never invents an air block, full health, or clear weather. Writes are validated, then queued as actions the server applies after dispatch.</p>
+<div class="api-group"><h3>Server &amp; plugins</h3><p><code>log(level, message)</code> · <code>server.info</code> · <code>server.capabilities</code> · <code>server.tps</code> → <code>{tps, mspt, tick}</code> · <code>server.save</code> · <code>server.shutdown</code> · <code>server.set_motd</code> · <code>plugin.list</code> · <code>plugin.stats</code> · <code>command.dispatch</code></p></div>
+<div class="api-group"><h3>Players</h3><p><code>players.list</code> · <code>player.get</code> · <code>player.health</code> · <code>player.food</code> · <code>player.xp</code> · <code>player.inventory</code> · <code>player.effects</code> · <code>player.pose</code> · <code>broadcast</code> · <code>player.send_message</code> · <code>player.send_title</code> · <code>player.send_actionbar</code> · <code>player.send_toast</code> · <code>player.kick</code> · <code>player.teleport</code> · <code>player.give</code> · <code>player.set_gamemode</code> · <code>player.set_health</code> · <code>player.set_food</code> · <code>player.set_saturation</code> · <code>player.set_xp</code> · <code>player.add_xp</code> · <code>player.set_velocity</code> · <code>player.add_effect</code>/<code>remove_effect</code>/<code>clear_effects</code> · <code>player.clear_inventory</code> · <code>player.set_op</code> · <code>player.play_animation</code> · <code>player.stop_sound</code></p></div>
+<div class="api-group"><h3>Inventory</h3><p><code>inventory.set_item(player, slot, item, count)</code> · <code>inventory.clear</code> · <code>inventory.remove_item</code></p></div>
+<div class="api-group"><h3>World</h3><p><code>world.get_block(x, y, z, dimension?)</code> · <code>world.set_block</code> · <code>world.get_time</code> · <code>world.set_time(0..24000)</code> · <code>world.get_weather</code> · <code>world.set_weather(clear|rain|thunder)</code> · <code>world.get_biome</code> · <code>world.list_chunks</code> · <code>world.drop_item</code> · <code>world.create_explosion</code> · <code>world.strike_lightning</code> · <code>world.play_sound</code> · <code>world.stop_sound</code> · <code>world.spawn_particle</code></p></div>
+<div class="api-group"><h3>Entities</h3><p><code>entity.get(id)</code> · <code>entity.list(dimension?, type?)</code> · <code>entity.spawn(type, …, ai, name?, health?)</code> · <code>entity.remove</code> · <code>entity.damage</code> · <code>entity.heal</code> · <code>entity.teleport</code> · <code>entity.set_health</code> · <code>entity.set_velocity</code> · <code>entity.add_effect</code>/<code>remove_effect</code> · <code>entity.set_name</code> · <code>entity.play_animation</code> · <code>entity.effects</code> · <code>entity.set_ai</code></p></div>
+<div class="api-group"><h3>UI</h3><p><code>player.send_form</code> · <code>player.close_form</code> · <code>ui.sidebar</code> / <code>ui.clear_sidebar</code> / <code>ui.get_sidebar</code> · <code>scoreboard.set_objective</code> / <code>set_score</code> / <code>remove_score</code> / <code>remove_objective</code> / <code>clear_display</code> / <code>get</code> · <code>scoreboard.team_create</code>/<code>team_remove</code>/<code>team_add_member</code>/<code>team_remove_member</code> · <code>bossbar.show</code> / <code>update</code> / <code>hide</code> / <code>get</code> · <code>ui.custom</code> / <code>ui.clear_custom</code></p></div>
+<div class="api-group"><h3>Mob AI</h3><p><code>ai.register(name, goals | base+add+remove)</code> · <code>ai.unregister</code> · <code>ai.list</code> · <code>ai.get</code> · <code>ai.goals</code> · <code>entity.set_ai(id, ai)</code></p></div>
+<div class="api-group"><h3>Permissions, config, storage</h3><p><code>player.has_permission</code> · <code>permissions.grant</code> / <code>revoke</code> / <code>list</code> · <code>config.get</code> (re-reads <code>config.toml</code>) · <code>kv.get</code> / <code>kv.set</code> / <code>kv.delete</code> / <code>kv.list</code> (persisted <code>data/kv.json</code>) · <code>data_dir</code></p></div>
+<div class="api-group"><h3>Scheduler &amp; services</h3><p><code>scheduler.run_later</code> / <code>run_timer</code> (ticks, 20/s) · <code>scheduler.run_async_later</code> / <code>run_async_timer</code> (real-time ms, callback on the tick thread) · <code>scheduler.cancel</code> / <code>cancel_all</code> / <code>list</code> · <code>services.register(name, version, priority)</code> · <code>services.call(name, method, payload)</code> · <code>services.list</code></p></div>
+<div class="api-group"><h3>Events</h3><p><code>events.fire_custom(event, data)</code> · <code>events.list(category?)</code> · <code>events.info(event)</code></p></div>
+<h2 id="ui"><svg class="ic ic-head" aria-hidden="true" focusable="false"><use href="#px-gamepad"></use></svg>UI: forms, sidebar, bossbar, custom JSON UI, toast</h2>
+<ul>
+<li><strong>Forms</strong> — <code>player.send_form(player, type=simple|modal|custom, title, content, buttons=[{text, image}], button1, button2, elements=[label|input|toggle|slider|dropdown|step_slider])</code> → <code>{form_id}</code>. The answer is delivered to the sending plugin as <code>form.response</code> whether or not it registered a listener, so SDK <code>on_response</code> callbacks just work: button index / bool / values array, <code>null</code> when closed.</li>
+<li><strong>Per-player sidebar</strong> — <code>ui.sidebar(player, title, lines[≤15])</code> in one call; the server diffs against the last lines sent to that player (changed entries only, no flicker, duplicate lines padded invisibly). Separate from global <code>scoreboard.*</code> objectives (sidebar/list/belowname slots, teams).</li>
+<li><strong>Boss bar</strong> — <code>bossbar.show(id, title, health 0..1, color, overlay, players?)</code>, <code>bossbar.update</code>, <code>bossbar.hide</code>. Per-plugin namespaced; disable hides them.</li>
+<li><strong>Custom JSON UI</strong> — <code>ui.custom(player, screen, data)</code> sends a versioned payload (<code>velors-ui:1:&lt;screen&gt;:&lt;data-json&gt;</code>) a resource pack's <code>hud_screen.json</code> can render. Without the pack nothing extra renders. Starter pack: <code>examples/plugins/showcase-python/ui-pack/</code>.</li>
+<li><strong>Toast / actionbar / title</strong> — <code>player.send_toast(player, title, message)</code>, <code>player.send_actionbar</code>, <code>player.send_title</code>.</li>
+</ul>
+<div class="codeblock"><span class="code-lang">Python</span><pre><code># Simple form with an answer callback
+sender.send_form(&quot;Shop&quot;, &quot;Pick one&quot;, buttons=[&quot;Sword&quot;, &quot;Shield&quot;],
+                 on_response=lambda i: sender.give(
+                     &quot;minecraft:diamond_sword&quot; if i == 0
+                     else &quot;minecraft:shield&quot;))
+
+# Per-player sidebar (diffed, no flicker)
+sender.set_sidebar(&quot;velors&quot;, [&quot;TPS: 20.0&quot;, f&quot;Coins: {coins}&quot;])
+
+# Boss bar + toast + custom JSON UI (resource pack)
+self.ui.bossbar(&quot;event&quot;, &quot;Dragon fight&quot;, health=0.8, color=&quot;purple&quot;)
+sender.send_toast(&quot;Quest&quot;, &quot;Dragon defeated!&quot;)
+sender.show_custom_ui(&quot;shop&quot;, {&quot;coins&quot;: coins})</code></pre></div>
+<p>Full working example: <code>examples/plugins/showcase-python/</code> (<code>/showcase</code>, <code>/showcase ai</code>, <code>/showcase form</code>, <code>/showcase ui</code>).</p>
+<h2 id="mob-ai"><svg class="ic ic-head" aria-hidden="true" focusable="false"><use href="#px-users"></use></svg>Custom mob AI</h2>
+<p>Register behaviour once as <strong>data</strong>; the server tick loop executes it directly. No per-tick callback into your plugin (a subprocess plugin pays zero pipe round-trips per mob), and plugin AI runs <strong>even when <code>mob-ai-enabled=false</code></strong> — that toggle gates only the vanilla engines. Capabilities: <code>entity.ai</code> (register/set) + <code>entity.write</code> (spawn).</p>
+<div class="codeblock"><span class="code-lang">Python</span><pre><code># Compose from a donor mob, add/remove goals:
+self.ai.register(&quot;guard&quot;, base=&quot;zombie&quot;,
+                 add=[{&quot;type&quot;: &quot;guard&quot;, &quot;priority&quot;: 1, &quot;radius&quot;: 16}],
+                 remove=[&quot;wander&quot;])
+# Or hand-write the goal list (priority: lower runs first):
+self.ai.register(&quot;pet&quot;, goals=[
+    {&quot;type&quot;: &quot;follow_player&quot;, &quot;range&quot;: 32, &quot;stop_distance&quot;: 2.5},
+    &quot;look_at_player&quot;,
+    {&quot;type&quot;: &quot;wander&quot;, &quot;radius&quot;: 6}])
+
+self.spawn_entity(&quot;iron_golem&quot;, (x, y, z), ai=&quot;guard&quot;)
+self.spawn_entity(&quot;pig&quot;, (x, y, z), ai=&quot;vanilla:zombie&quot;)  # donor AI
+self.spawn_entity(&quot;zombie&quot;, (x, y, z), ai=&quot;none&quot;)         # statue
+self.spawn_entity(&quot;cow&quot;, (x, y, z), ai=[&quot;wander&quot;])        # inline
+self.set_ai(entity_id, &quot;guard&quot;)   # or &quot;own&quot; to hand it back</code></pre></div>
+<p><code>ai</code> spec forms (spawn + <code>entity.set_ai</code>, all SDKs): <code>"own"</code> (the mob's vanilla AI) · <code>"none"</code> (no decisions, body physics only) · <code>"vanilla:&lt;mob&gt;"</code> (donor behaviour — a pig with zombie AI chases and bites) · a registered profile name · a goal array · <code>{goals: [...]}</code> · <code>{base, add, remove, speed_mult, damage_mult}</code>. An unknown profile/goal <strong>refuses the call</strong> — never a silent vanilla fallback. <code>entity.get</code> reports <code>ai: {mode, profile}</code>.</p>
+<p>Goals (<code>ai.goals</code> lists them at runtime): <code>melee_attack</code>, <code>ranged_attack</code>, <code>follow_player</code>, <code>flee_player</code>, <code>flee_hurt</code> (panic), <code>wander</code>, <code>patrol</code>, <code>guard</code>, <code>look_at_player</code> (concurrent), <code>idle</code>. Common fields: <code>priority</code>, <code>range</code>, <code>speed_mult</code>, <code>damage</code>, <code>cooldown_ticks</code>, <code>stop_distance</code>, <code>radius</code>, <code>target</code> (<code>players|hostile_mobs|passive_mobs|mobs|all</code>), <code>projectile</code>.</p>
+<p>Registered/donor/<code>none</code> AI is tagged on the mob and re-attaches after a restart once the plugin registers the same name again. Inline profiles are session-only. Disabling a plugin drops its registrations but live mobs keep their attached profile until <code>set_ai</code>/death.</p>
+<h2 id="scheduler"><svg class="ic ic-head" aria-hidden="true" focusable="false"><use href="#px-clock"></use></svg>Scheduler, services &amp; storage</h2>
+<ul>
+<li><strong>Scheduler</strong> — tick tasks (<code>run_later</code>/<code>run_timer</code>, 20 ticks/s) and real-time async tasks (<code>run_async_later</code>/<code>run_async_timer</code>, callback still delivered on the tick thread). Tasks are owned by the plugin: disable cancels them all.</li>
+<li><strong>Services</strong> — cross-plugin APIs: <code>services.register(name, version, priority)</code>, <code>services.call(name, method, payload)</code>, <code>services.list</code>. JSON payloads, priority-ordered providers; manifest <code>provides</code>/<code>[dependencies]</code> wire load order.</li>
+<li><strong>Config</strong> — ship <code>config.default.toml</code>; it is copied to <code>config.toml</code> on first load and re-read by <code>config.get</code>.</li>
+<li><strong>Key-value storage</strong> — <code>kv.get/set/delete/list</code>, persisted to <code>data/kv.json</code> in the plugin folder; <code>data_dir</code> for your own files.</li>
+</ul>
+<h2 id="sdk"><svg class="ic ic-head" aria-hidden="true" focusable="false"><use href="#px-code"></use></svg>SDK reference by language</h2>
+<div class="api-group"><h3>Python — <code>sdk/python/velors.py</code></h3><p><code>Plugin</code> base class with <code>on_load/on_enable/on_disable</code>, <code>@on(event, phase, priority, ignore_cancelled)</code>, <code>@command(name, description, usage, aliases, permission)</code>. Helpers: <code>self.host_call</code>, <code>broadcast</code>, <code>server_info</code>, <code>players</code>, <code>get_config</code>, <code>kv_get/kv_set</code>, <code>register_service/call_service</code>, <code>fire_custom</code>, <code>spawn_entity(type, position, ai)</code>, <code>set_ai</code>, <code>get_entity/list_entities</code>. <code>Player</code>: <code>send_message</code>, <code>send_title</code>, <code>give</code>, <code>teleport</code>, <code>kick</code>, <code>has_permission</code>, <code>send_actionbar</code>, <code>send_toast</code>, <code>send_form/send_modal/send_custom_form</code> (with <code>on_response</code>), <code>set_sidebar/clear_sidebar</code>, <code>show_custom_ui/clear_custom_ui</code>. <code>self.ui</code>: <code>simple_form/modal_form/custom_form/close_form</code>, <code>sidebar/clear_sidebar</code>, <code>bossbar/hide_bossbar</code>, <code>scoreboard_objective/set_score</code>, <code>custom/clear_custom</code>. <code>self.ai</code>: <code>register/unregister/list/goals/set_ai</code>. <code>self.scheduler</code>: <code>run_later/run_timer/run_async_later/run_async_timer/cancel</code>. <code>self.log.info/warn/error</code>.</p></div>
+<div class="api-group"><h3>Go — <code>sdk/go</code></h3><p><code>velors.On/OnAfter/OnOpts(event, EventOpts{Priority, IgnoreCancelled}, fn)</code>, <code>velors.Command(name, CommandOpts, fn)</code>, <code>OnLoad/OnEnable/OnDisable</code>, <code>velors.Run()</code>. <code>Event</code>: <code>String(key)</code>, <code>Set</code>, <code>Cancel/Cancelled</code>, <code>Player()</code>. <code>Player</code>: <code>SendMessage</code>, <code>SendTitle</code>, <code>Give</code>, <code>Teleport</code>, <code>Kick</code>, <code>HasPermission</code>. Package helpers: <code>Log</code>, <code>Broadcast</code>, <code>Players</code>, <code>GetConfig</code>, <code>KVGet/KVSet</code>, <code>RegisterService/CallService</code>, <code>RunLater/RunTimer/RunAsyncLater/RunAsyncTimer/CancelTask</code>, <code>HostCall/HostCallRaw</code>, <code>SimpleForm/ModalForm/CustomForm</code>, <code>Sidebar/ClearSidebar</code>, <code>Bossbar/HideBossbar</code>, <code>CustomUI</code>, <code>Toast</code>, <code>RegisterAI/RegisterAIBase</code>, <code>SpawnEntity</code>, <code>SetAI</code>.</p></div>
+<div class="api-group"><h3>PHP — <code>sdk/php/Velors.php</code></h3><p>PocketMine-shaped: extend <code>PluginBase</code>, mark handlers with <code>#[On("player.chat")]</code> and <code>#[Command("hello", description: "…")]</code>, call <code>(new Hello())-&gt;run()</code>. <code>onLoad/onEnable/onDisable</code>, <code>hostCall</code>, <code>broadcast</code>, <code>serverInfo</code>, <code>players</code>, <code>getConfig</code>, <code>kvGet/kvSet</code>, <code>registerService/callService</code>, <code>simpleForm/modalForm/customForm</code>, <code>sidebar/clearSidebar</code>, <code>bossbar/hideBossbar</code>, <code>customUi</code>, <code>toast</code>, <code>registerAi/registerAiBase</code>, <code>spawnEntity</code>, <code>setAi</code>. <code>Player</code>: <code>sendMessage</code>, <code>sendTitle</code>, <code>give</code>, <code>teleport</code>, <code>kick</code>, <code>hasPermission</code>. <code>Event</code>: property access + <code>cancel()</code>. <code>$this-&gt;scheduler</code> and <code>$this-&gt;log</code> mirror the other SDKs.</p></div>
+<div class="api-group"><h3>Rust — <code>sdk/rust</code></h3><p>Implement <code>Plugin</code> with <code>EVENTS: &amp;[EventSpec]</code> and <code>COMMANDS: &amp;[CommandSpec]</code>, typed <code>on_chat/on_join/on_block</code> helpers plus generic <code>on_event(GenericEvent)</code>, finish with <code>export_plugin!(YourPlugin)</code>. <code>Context</code>: <code>log/info</code>, <code>host_call</code>, <code>broadcast</code>, <code>send_message</code>, <code>send_title</code>, <code>give</code>, <code>teleport</code>, <code>kick</code>, <code>has_permission</code>, <code>config</code>, <code>kv_get/kv_set</code>, <code>run_later/run_timer/run_async_later/cancel_task</code>, <code>send_simple_form/send_modal_form/send_custom_form</code>, <code>set_sidebar/clear_sidebar</code>, <code>bossbar/hide_bossbar</code>, <code>custom_ui</code>, <code>send_toast</code>, <code>send_actionbar</code>, <code>register_ai/register_ai_base</code>, <code>spawn_entity</code>, <code>set_ai</code>, <code>register_service/call_service</code>. Panics are caught at the ABI boundary.</p></div>
+<p>Tutorials per language and runnable examples (<code>hello-python</code>, <code>hello-go</code>, <code>hello-php</code>, <code>hello-rust</code>, <code>showcase-python</code>) live in the <a href="https://github.com/velors-mc/VeloRS/tree/main/examples/plugins" rel="noopener">repository</a>.</p>
+<h2 id="performance"><svg class="ic ic-head" aria-hidden="true" focusable="false"><use href="#px-cpu"></use></svg>Performance rules</h2>
+<p>Dispatch is on the tick thread. Hooks check <code>has_listeners</code> before building payloads on hot paths (spawn/damage/inventory), so with no plugin subscribed the cost is a scan of the (usually empty) listener list. Native Rust handlers are direct function calls; subprocess handlers are one JSON line each way over a pipe. Keep before-handlers fast: they run inside the 50&nbsp;ms tick, under the deadline/budget rules above. Plugin mob AI is data executed by the tick loop — no per-mob plugin round-trips. Prefer after-events for heavy work, the scheduler for delays, and services over polling.</p>
+<h2 id="security"><svg class="ic ic-head" aria-hidden="true" focusable="false"><use href="#px-shield"></use></svg>Security model</h2>
+<p>Subprocess and native plugins are <strong>trusted code</strong> (like Bukkit jars): they run with the server user's filesystem/network access. Only install plugins you trust. A native plugin shares the server address space — a segfault in it kills velors. Declaring capabilities gates the host API surface; it is not an OS sandbox. That is exactly why every <a href="../plugins/">Plugin Store</a> submission is checked automatically and reviewed before listing.</p>
+<h2 id="publishing"><svg class="ic ic-head" aria-hidden="true" focusable="false"><use href="#px-upload"></use></svg>Publish to the Plugin Store</h2>
+<ol class="steps">
+<li>Build your plugin against this API and test it on a desktop velors server.</li>
+<li>Open the <a href="../plugins/#hub">Plugin Store</a> and submit the form — it opens a pre-filled GitHub issue with your plugin manifest.</li>
+<li>Automated checks validate the manifest, links and required fields and post the result on the issue (submitted code is never executed by the checker).</li>
+<li>Maintainers and review agents check safety, license and that it really runs on velors.</li>
+<li>Approved plugins are added to the store registry and appear on the store page.</li>
+</ol>
+<h2 id="faq"><svg class="ic ic-head" aria-hidden="true" focusable="false"><use href="#px-book-open"></use></svg>FAQ</h2>
+<details><summary><svg class="ic ic-faq" aria-hidden="true" focusable="false"><use href="#px-book-open"></use></svg>Which languages can I write plugins in?</summary><p>Rust (native, type-safe, fastest), Python, Go and PHP (subprocess JSON-RPC, crash-isolated, transactional hot reload) — same API surface in all four.</p></details>
+<details><summary><svg class="ic ic-faq" aria-hidden="true" focusable="false"><use href="#px-book-open"></use></svg>Do PocketMine plugins run on velors?</summary><p>PocketMine <code>.phar</code> plugins do not run directly. The PHP SDK is PocketMine-shaped (<code>PluginBase</code>, <code>#[On]</code>/<code>#[Command]</code>), so porting is usually a small rewrite.</p></details>
+<details><summary><svg class="ic ic-faq" aria-hidden="true" focusable="false"><use href="#px-book-open"></use></svg>Can I register custom mob AI?</summary><p>Yes — profiles as data, donor-mob composition, spawn with your AI / another mob's AI / no AI, and it runs even when vanilla mob AI is off. See <a href="#mob-ai">Custom mob AI</a>.</p></details>
+<details><summary><svg class="ic ic-faq" aria-hidden="true" focusable="false"><use href="#px-book-open"></use></svg>Do plugins work on Android?</summary><p>Desktop-only today: no interpreter in the APK and subprocess execution is restricted. The server logs it and keeps running.</p></details>
+<details><summary><svg class="ic ic-faq" aria-hidden="true" focusable="false"><use href="#px-book-open"></use></svg>How do I reload a plugin without restarting?</summary><p><code>/plugins reload &lt;id&gt;</code> — transactional for subprocess plugins, with automatic rollback if the new code fails. Native Rust plugins need a restart.</p></details>
+<details><summary><svg class="ic ic-faq" aria-hidden="true" focusable="false"><use href="#px-book-open"></use></svg>Where do I get plugins?</summary><p>The <a href="../plugins/">Plugin Store</a> — reviewed plugins only, with a submit flow for your own.</p></details>
+<div class="btns"><a class="btn primary" href="../plugins/"><svg class="ic ic-btn" aria-hidden="true" focusable="false"><use href="#px-package"></use></svg>Browse the Plugin Store</a><a class="btn" href="../download/"><svg class="ic ic-btn" aria-hidden="true" focusable="false"><use href="#px-download"></use></svg>Download velors</a><a class="btn" href="../install/"><svg class="ic ic-btn" aria-hidden="true" focusable="false"><use href="#px-terminal"></use></svg>Install guide</a></div>
+</div></div></div></main>
+<footer class="site"><div class="wrap"><div class="cols"><div><p>velors is an independent, unofficial project and is not affiliated with, endorsed by, or sponsored by Mojang or Microsoft. Minecraft is a trademark of Mojang AB / Microsoft.</p>
+<p>Licensed under LGPL-3.0-or-later · <a href="https://github.com/velors-mc/VeloRS">Source on GitHub</a></p></div><nav aria-label="Footer"><a href="../"><svg class="ic ic-nav" aria-hidden="true" focusable="false"><use href="#px-home"></use></svg>Home</a><a href="../docs/"><svg class="ic ic-nav" aria-hidden="true" focusable="false"><use href="#px-book-open"></use></svg>Docs</a><a href="../plugins/"><svg class="ic ic-nav" aria-hidden="true" focusable="false"><use href="#px-package"></use></svg>Plugin Store</a><a href="../download/"><svg class="ic ic-nav" aria-hidden="true" focusable="false"><use href="#px-download"></use></svg>Download</a><a href="../install/"><svg class="ic ic-nav" aria-hidden="true" focusable="false"><use href="#px-terminal"></use></svg>Install</a><a href="../benchmark/"><svg class="ic ic-nav" aria-hidden="true" focusable="false"><use href="#px-chart-bar-big"></use></svg>Benchmark</a><a href="../fa/" hreflang="fa"><svg class="ic ic-nav" aria-hidden="true" focusable="false"><use href="#px-languages"></use></svg>فارسی</a></nav></div></div><p class="icon-credit">Pixel icons: <a href="https://icons.d2studio.dev" rel="noopener">icons-d2</a> · Pixelarticons by Gerrit Halfmann (<a href="../assets/ICONS-LICENSE.txt">MIT</a>)</p></footer>
+<script src="../assets/header.js?v=docs17-20251225" defer></script></body>
+</html>

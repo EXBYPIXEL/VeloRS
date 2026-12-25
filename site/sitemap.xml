@@ -40,12 +40,6 @@
   <priority>0.8</priority>
  </url>
  <url>
-  <loc>https://velors-mc.github.io/VeloRS/compare/</loc>
-  <lastmod>2026-12-25</lastmod>
-  <changefreq>monthly</changefreq>
-  <priority>0.8</priority>
- </url>
- <url>
   <loc>https://velors-mc.github.io/VeloRS/fa/</loc>
   <lastmod>2026-12-25</lastmod>
   <xhtml:link rel="alternate" hreflang="en" href="https://velors-mc.github.io/VeloRS/"/>
@@ -71,5 +65,11 @@
   <xhtml:link rel="alternate" hreflang="x-default" href="https://velors-mc.github.io/VeloRS/install/"/>
   <changefreq>monthly</changefreq>
   <priority>0.8</priority>
+ </url>
+ <url>
+  <loc>https://velors-mc.github.io/VeloRS/docs/</loc>
+  <lastmod>2026-12-25</lastmod>
+  <changefreq>weekly</changefreq>
+  <priority>0.95</priority>
  </url>
 </urlset>
