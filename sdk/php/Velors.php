@@ -93,10 +93,89 @@ final class Player {
             ["player" => $this->name, "reason" => $reason]);
     }
 
+    public function getName(): string { return $this->name; }
+    public function getPosition(): array { return $this->position; }
+    public function getWorld(): World { return new World($this->plugin, $this->dimension); }
+    public function getInventory(): Inventory { return new Inventory($this->plugin, $this->name); }
+    public function getHealth(): float {
+        return (float)$this->plugin->hostCall("player.health", ["player" => $this->name])["health"];
+    }
+    public function setHealth(float $health): array {
+        return $this->plugin->hostCall("player.set_health", ["player" => $this->name, "health" => $health]);
+    }
+    public function setGamemode(int $gamemode): array {
+        return $this->plugin->hostCall("player.set_gamemode", ["player" => $this->name, "gamemode" => $gamemode]);
+    }
+    public function getFood(): int {
+        return (int)$this->plugin->hostCall("player.food", ["player" => $this->name])["food"];
+    }
+    public function setFood(int $food): array {
+        return $this->plugin->hostCall("player.set_food", ["player" => $this->name, "food" => $food]);
+    }
+    public function addXp(int $amount): array {
+        return $this->plugin->hostCall("player.add_xp", ["player" => $this->name, "amount" => $amount]);
+    }
+    public function sendActionBar(string $message): void {
+        $this->plugin->hostCall("player.send_actionbar", ["player" => $this->name, "message" => $message]);
+    }
+    public function sendToast(string $title, string $message = ""): void {
+        $this->plugin->toast($this, $title, $message);
+    }
+    public function sendForm(string $title, string $content = "", array $buttons = [], ?callable $onResponse = null): ?int {
+        return $this->plugin->simpleForm($this, $title, $content, $buttons, $onResponse);
+    }
+    public function sendModal(string $title, string $content = "", string $yes = "Yes", string $no = "No", ?callable $onResponse = null): ?int {
+        return $this->plugin->modalForm($this, $title, $content, $yes, $no, $onResponse);
+    }
+    public function sendCustomForm(string $title, array $elements, ?callable $onResponse = null): ?int {
+        return $this->plugin->customForm($this, $title, $elements, $onResponse);
+    }
+    public function setSidebar(string $title, array $lines): void { $this->plugin->sidebar($this, $title, $lines); }
+    public function clearSidebar(): void { $this->plugin->clearSidebar($this); }
+
     public function hasPermission(string $node): bool {
         $r = $this->plugin->hostCall("player.has_permission",
             ["player" => $this->name, "node" => $node, "op" => $this->op]);
         return (bool)($r["result"] ?? false);
+    }
+}
+
+/** Dimension-aware block access. World spawn is Overworld-only. */
+final class World {
+    public function __construct(private PluginBase $plugin, public int $dimension = 0) {}
+    public function getBlock(int $x, int $y, int $z): array {
+        return $this->plugin->hostCall("world.get_block", ["x" => $x, "y" => $y, "z" => $z, "dimension" => $this->dimension]);
+    }
+    public function setBlock(int $x, int $y, int $z, string $block): array {
+        return $this->plugin->hostCall("world.set_block", ["position" => compact("x", "y", "z"), "block" => $block, "dimension" => $this->dimension]);
+    }
+    public function getSpawn(): array {
+        return $this->plugin->hostCall("world.get_spawn", ["dimension" => $this->dimension])["position"];
+    }
+    public function setSpawn(float $x, float $y, float $z): array {
+        return $this->plugin->hostCall("world.set_spawn", ["position" => compact("x", "y", "z"), "dimension" => $this->dimension]);
+    }
+    public function getBiome(int $x, int $z): array {
+        return $this->plugin->hostCall("world.get_biome", ["x" => $x, "z" => $z, "dimension" => $this->dimension]);
+    }
+}
+
+final class Inventory {
+    public function __construct(private PluginBase $plugin, private string $player) {}
+    public function getContents(): array {
+        return $this->plugin->hostCall("player.inventory", ["player" => $this->player])["inventory"];
+    }
+    public function setItem(int $slot, string $item, int $count = 1): array {
+        return $this->plugin->hostCall("inventory.set_item", ["player" => $this->player, "slot" => $slot, "item" => $item, "count" => $count]);
+    }
+    public function addItem(string $item, int $count = 1): array {
+        return $this->plugin->hostCall("player.give", ["player" => $this->player, "item" => $item, "count" => $count]);
+    }
+    public function removeItem(string $item, int $count = 1): array {
+        return $this->plugin->hostCall("inventory.remove_item", ["player" => $this->player, "item" => $item, "count" => $count]);
+    }
+    public function clear(): array {
+        return $this->plugin->hostCall("inventory.clear", ["player" => $this->player]);
     }
 }
 
@@ -126,6 +205,9 @@ final class Event {
     public function cancel(): void {
         $this->data["cancelled"] = true;
     }
+    public function isCancelled(): bool { return (bool)($this->data["cancelled"] ?? false); }
+    public function getPlayer(): ?Player { return $this->player; }
+    public function setCancelled(bool $cancelled = true): void { $this->data["cancelled"] = $cancelled; }
 }
 
 final class Logger {
@@ -204,7 +286,17 @@ abstract class PluginBase {
                      "method" => "host.call",
                      "params" => ["call" => $call, "args" => $args]]);
         while (true) {
-            $msg = $this->readMessage();
+            // A reentrant host call inside an inline event may have queued
+            // our response while it waited for its own request ID.
+            $msg = null;
+            foreach ($this->pending as $i => $queued) {
+                if (($queued["id"] ?? null) === $id && !isset($queued["method"])) {
+                    $msg = $queued;
+                    array_splice($this->pending, $i, 1);
+                    break;
+                }
+            }
+            $msg ??= $this->readMessage();
             if ($msg === null) {
                 throw new \RuntimeException("server closed the plugin pipe");
             }
@@ -249,6 +341,15 @@ abstract class PluginBase {
         $list = $this->hostCall("players.list");
         return array_map(fn($p) => new Player($this, $p), $list);
     }
+
+    public function getPlayer(string $name): Player {
+        return new Player($this, $this->hostCall("player.get", ["player" => $name]));
+    }
+    /** @return Player[] */
+    public function getOnlinePlayers(): array { return $this->players(); }
+    public function getWorld(int $dimension = 0): World { return new World($this, $dimension); }
+    public function eventInfo(string $event): array { return $this->hostCall("events.info", ["event" => $event]); }
+    public function eventCounts(): array { return $this->hostCall("events.counts"); }
 
     public function getConfig(): array {
         $this->config = $this->hostCall("config.get");

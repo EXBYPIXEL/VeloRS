@@ -203,7 +203,16 @@ abstract class PluginBase {
                      "method" => "host.call",
                      "params" => ["call" => $call, "args" => $args]]);
         while (true) {
-            $msg = $this->readMessage();
+            // Nested inline callbacks can queue the outer response.
+            $msg = null;
+            foreach ($this->pending as $i => $queued) {
+                if (($queued["id"] ?? null) === $id && !isset($queued["method"])) {
+                    $msg = $queued;
+                    array_splice($this->pending, $i, 1);
+                    break;
+                }
+            }
+            $msg ??= $this->readMessage();
             if ($msg === null) {
                 throw new \RuntimeException("server closed the plugin pipe");
             }

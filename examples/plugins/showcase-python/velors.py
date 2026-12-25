@@ -384,7 +384,13 @@ class Plugin:
                         "method": "host.call",
                         "params": {"call": call, "args": args}})
             while True:
-                msg = self._read_message()
+                # Nested inline callbacks can queue the outer response.
+                msg = next((p for p in self._pending
+                            if p.get("id") == req_id and "method" not in p), None)
+                if msg is not None:
+                    self._pending.remove(msg)
+                else:
+                    msg = self._read_message()
                 if msg is None:
                     raise RuntimeError("server closed the plugin pipe")
                 if msg.get("id") == req_id and "method" not in msg:

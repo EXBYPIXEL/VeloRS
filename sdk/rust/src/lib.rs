@@ -234,6 +234,24 @@ pub struct HostApi {
     pub host_call: HostCallFn,
 }
 
+/// Dimension-aware world handle. Writes return queued/cancelled host results.
+pub struct World<'a> { ctx: &'a Context, pub dimension: i32 }
+impl World<'_> {
+    pub fn get_block(&self, x: i32, y: i32, z: i32) -> Json { self.ctx.host_call("world.get_block", json!({"x":x,"y":y,"z":z,"dimension":self.dimension})) }
+    pub fn set_block(&self, x: i32, y: i32, z: i32, block: &str) -> Json { self.ctx.host_call("world.set_block", json!({"position":{"x":x,"y":y,"z":z},"block":block,"dimension":self.dimension})) }
+    pub fn get_spawn(&self) -> Json { self.ctx.host_call("world.get_spawn", json!({"dimension":self.dimension})) }
+    pub fn set_spawn(&self, x: f64, y: f64, z: f64) -> Json { self.ctx.host_call("world.set_spawn", json!({"position":{"x":x,"y":y,"z":z},"dimension":self.dimension})) }
+    pub fn get_biome(&self, x: i32, z: i32) -> Json { self.ctx.host_call("world.get_biome", json!({"x":x,"z":z,"dimension":self.dimension})) }
+}
+pub struct Inventory<'a> { ctx: &'a Context, player: &'a PlayerRef }
+impl Inventory<'_> {
+    pub fn contents(&self) -> Json { self.ctx.host_call("player.inventory", json!({"player":self.player.name})) }
+    pub fn set_item(&self, slot: i32, item: &str, count: i32) -> Json { self.ctx.host_call("inventory.set_item", json!({"player":self.player.name,"slot":slot,"item":item,"count":count})) }
+    pub fn add_item(&self, item: &str, count: i32) -> Json { self.ctx.host_call("player.give", json!({"player":self.player.name,"item":item,"count":count})) }
+    pub fn remove_item(&self, item: &str, count: i32) -> Json { self.ctx.host_call("inventory.remove_item", json!({"player":self.player.name,"item":item,"count":count})) }
+    pub fn clear(&self) -> Json { self.ctx.host_call("inventory.clear", json!({"player":self.player.name})) }
+}
+
 pub struct Context {
     host: *const HostApi,
 }
@@ -299,6 +317,18 @@ impl Context {
         self.host_call("player.kick",
                        json!({"player": player.name, "reason": reason}));
     }
+
+    pub fn world(&self, dimension: i32) -> World<'_> { World { ctx: self, dimension } }
+    pub fn inventory<'a>(&'a self, player: &'a PlayerRef) -> Inventory<'a> { Inventory { ctx: self, player } }
+    pub fn get_player(&self, name: &str) -> Json { self.host_call("player.get", json!({"player": name})) }
+    pub fn player_health(&self, player: &PlayerRef) -> Json { self.host_call("player.health", json!({"player": player.name})) }
+    pub fn set_health(&self, player: &PlayerRef, health: f64) -> Json { self.host_call("player.set_health", json!({"player": player.name, "health": health})) }
+    pub fn set_gamemode(&self, player: &PlayerRef, gamemode: i32) -> Json { self.host_call("player.set_gamemode", json!({"player": player.name, "gamemode": gamemode})) }
+    pub fn player_food(&self, player: &PlayerRef) -> Json { self.host_call("player.food", json!({"player": player.name})) }
+    pub fn set_food(&self, player: &PlayerRef, food: i32) -> Json { self.host_call("player.set_food", json!({"player": player.name, "food": food})) }
+    pub fn add_xp(&self, player: &PlayerRef, amount: i32) -> Json { self.host_call("player.add_xp", json!({"player": player.name, "amount": amount})) }
+    pub fn event_info(&self, event: &str) -> Json { self.host_call("events.info", json!({"event": event})) }
+    pub fn event_counts(&self) -> Json { self.host_call("events.counts", json!({})) }
 
     pub fn has_permission(&self, player: &PlayerRef, node: &str) -> bool {
         self.host_call("player.has_permission", json!({
@@ -766,4 +796,33 @@ macro_rules! export_plugin {
             $crate::abi_init::<$plugin>(host, out_vtable, out_self)
         }
     };
+}
+
+#[cfg(test)]
+mod easy_api_tests {
+    use super::*;
+    use std::sync::Mutex;
+    static CALLS: Mutex<Vec<(String, Json)>> = Mutex::new(Vec::new());
+    unsafe extern "C" fn log(_: *const c_char, _: *const c_char) {}
+    unsafe extern "C" fn call(name: *const c_char, args: *const c_char) -> *const c_char {
+        let name = CStr::from_ptr(name).to_str().unwrap().to_string();
+        let args = serde_json::from_str(CStr::from_ptr(args).to_str().unwrap()).unwrap();
+        CALLS.lock().unwrap().push((name,args));
+        b"{\"queued\":false,\"cancelled\":true}\0".as_ptr().cast()
+    }
+    #[test]
+    fn easy_api_preserves_host_result_and_arguments() {
+        let host=HostApi{abi_version:ABI_VERSION,log,host_call:call};
+        let ctx=Context::new(&host);
+        let p=PlayerRef{name:"Steve".into(),dimension:2,..Default::default()};
+        ctx.world(p.dimension).get_block(1,64,3);
+        assert_eq!(ctx.world(0).set_spawn(1.0,64.0,2.0)["cancelled"],true);
+        ctx.inventory(&p).set_item(4,"minecraft:bread",3);
+        ctx.set_health(&p,18.0);
+        let calls=CALLS.lock().unwrap();
+        assert_eq!(calls[0],("world.get_block".into(),json!({"x":1,"y":64,"z":3,"dimension":2})));
+        assert_eq!(calls[1].0,"world.set_spawn");
+        assert_eq!(calls[2],("inventory.set_item".into(),json!({"player":"Steve","slot":4,"item":"minecraft:bread","count":3})));
+        assert_eq!(calls[3].0,"player.set_health");
+    }
 }
