@@ -1,7 +1,7 @@
 # velors.ir static site
 
 Plain static HTML/CSS, no build step, no JavaScript. Serve this folder as the
-web root of https://velors.ir/ (directory indexes: `/download/` -> `download/index.html`).
+web root of https://exbypixel.github.io/VeloRS/ (directory indexes: `/download/` -> `download/index.html`).
 Configure the host to return `404.html` for missing paths.
 
 - English: `/`, `/download/`, `/install/`, `/plugins/`, `/benchmark/`, `/compare/`

@@ -3,32 +3,33 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>velors Plugin API — Write Bedrock Server Plugins in Rust, Python, Go, PHP</title>
+<title>velors Plugins — Bedrock Server Plugin Hub &amp; Plugin API</title>
 <meta name="description" content="The velors plugin API for Minecraft Bedrock servers: events, commands, scoreboards, boss bars, forms and custom mob AI in Rust, Python, Go or PHP, with tutorials and examples.">
 <meta name="keywords" content="Minecraft Bedrock plugin API, Bedrock server plugins, velors plugins, PocketMine alternative plugins, Rust Minecraft plugin, Python Bedrock plugin">
 <meta name="robots" content="index, follow, max-image-preview:large">
 <meta name="author" content="velors contributors">
 <meta name="theme-color" content="#0a0d12">
-<link rel="canonical" href="https://velors.ir/plugins/">
-<link rel="alternate" hreflang="en" href="https://velors.ir/plugins/">
-<link rel="alternate" hreflang="x-default" href="https://velors.ir/plugins/">
+<link rel="canonical" href="https://exbypixel.github.io/VeloRS/plugins/">
+<link rel="alternate" hreflang="en" href="https://exbypixel.github.io/VeloRS/plugins/">
+<link rel="alternate" hreflang="x-default" href="https://exbypixel.github.io/VeloRS/plugins/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="velors">
 <meta property="og:title" content="velors Plugin API — Write Bedrock Server Plugins in Rust, Python, Go, PHP">
 <meta property="og:description" content="The velors plugin API for Minecraft Bedrock servers: events, commands, scoreboards, boss bars, forms and custom mob AI in Rust, Python, Go or PHP, with tutorials and examples.">
-<meta property="og:url" content="https://velors.ir/plugins/">
-<meta property="og:image" content="https://velors.ir/assets/logo.png">
+<meta property="og:url" content="https://exbypixel.github.io/VeloRS/plugins/">
+<meta property="og:image" content="https://exbypixel.github.io/VeloRS/assets/logo.png">
 <meta property="og:image:width" content="2048"><meta property="og:image:height" content="784">
 <meta property="og:image:alt" content="velors — Minecraft Bedrock server software in Rust">
 <meta property="og:locale" content="en_US"><meta property="og:locale:alternate" content="fa_IR">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="velors Plugin API — Write Bedrock Server Plugins in Rust, Python, Go, PHP">
 <meta name="twitter:description" content="The velors plugin API for Minecraft Bedrock servers: events, commands, scoreboards, boss bars, forms and custom mob AI in Rust, Python, Go or PHP, with tutorials and examples.">
-<meta name="twitter:image" content="https://velors.ir/assets/logo.png">
+<meta name="twitter:image" content="https://exbypixel.github.io/VeloRS/assets/logo.png">
 <link rel="icon" type="image/png" href="../assets/favicon.png">
 <link rel="apple-touch-icon" href="../assets/favicon.png">
 <link rel="manifest" href="../site.webmanifest">
 <link rel="stylesheet" href="../assets/style.css">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"ItemList","name":"velors plugins","description":"Reviewed Minecraft Bedrock server plugins for velors","url":"https://exbypixel.github.io/VeloRS/plugins/","itemListElement":[{"@type":"SoftwareApplication","name":"ScoreHud","applicationCategory":"GameApplication","operatingSystem":"Android, Windows, Linux","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}]}</script>
 </head>
 <body>
 <header class="site"><div class="wrap">
@@ -39,6 +40,48 @@
 <main class="page"><div class="wrap">
 <h1>velors plugin API</h1>
 <p class="lead">Write Minecraft Bedrock server plugins in <strong>Rust, Python, Go or PHP</strong> — same few-lines surface in every language: register an event handler or a command, no boilerplate.</p>
+
+
+<h2 id="hub">Plugin hub</h2>
+<p>Discover reviewed plugins for velors, or submit your own. Every submission is checked automatically, reviewed before listing, and only approved plugins appear here — like Poggit, but for velors.</p>
+<div class="hub-tools" role="search">
+<input id="plugin-search" type="search" placeholder="Search plugins…" aria-label="Search plugins">
+<select id="plugin-category" aria-label="Filter by category"><option value="">All categories</option><option>UI</option><option>Gameplay</option><option>Admin</option><option>Example</option></select>
+</div>
+<div class="grid" id="plugin-grid">
+<article class="card plugin-card" data-name="scorehud" data-category="UI"><h3>ScoreHud</h3><p>Live scoreboard sidebar with tags for online players, TPS, weather and more.</p><div class="tags"><span class="tag">UI</span><span class="tag purple">PHP</span><span class="tag">Reviewed</span></div><p class="plugin-meta">by RealityRoham · <a href="https://github.com/EXBYPIXEL/VeloRS/tree/main/plugins/scorehud" rel="noopener">Source</a></p></article>
+<article class="card plugin-card" data-name="showcase" data-category="Example"><h3>Showcase</h3><p>Official example: scoreboard, boss bar, forms, custom JSON UI and custom mob AI in one plugin.</p><div class="tags"><span class="tag">Example</span><span class="tag purple">Python</span><span class="tag">Official</span></div><p class="plugin-meta">by velors · <a href="https://github.com/EXBYPIXEL/VeloRS/tree/main/examples/plugins" rel="noopener">Examples</a></p></article>
+</div>
+<p class="mut small" id="plugin-empty" hidden>No plugins match your search yet.</p>
+
+<h2 id="submit">Submit a plugin</h2>
+<div class="steps-flow">
+<div class="step"><b>1. Submit</b><p>Fill the form — it opens a pre-filled GitHub issue with your plugin manifest.</p></div>
+<div class="step"><b>2. Automated checks</b><p>A workflow validates the manifest, links and required fields and posts the result on the issue.</p></div>
+<div class="step"><b>3. Review</b><p>Maintainers and review agents check safety, license and that it really runs on velors.</p></div>
+<div class="step"><b>4. Listed</b><p>Approved plugins are added to the hub registry and appear on this page.</p></div>
+</div>
+<form class="submit-form" id="submit-form">
+<label>Plugin name<input required name="name" maxlength="60" placeholder="MyPlugin"></label>
+<label>Author<input required name="author" maxlength="60" placeholder="your-name"></label>
+<label>Repository URL<input required name="repository" type="url" placeholder="https://github.com/you/my-plugin"></label>
+<label>Version<input required name="version" maxlength="30" placeholder="1.0.0"></label>
+<label>Language<select name="language"><option>Python</option><option>PHP</option><option>Go</option><option>Rust</option></select></label>
+<label>Category<select name="category"><option>Gameplay</option><option>UI</option><option>Admin</option><option>Example</option></select></label>
+<label>License<input required name="license" maxlength="60" placeholder="MIT"></label>
+<label class="wide">Description<textarea required name="description" rows="3" maxlength="300" placeholder="What does your plugin do?"></textarea></label>
+<div class="wide btns" style="justify-content:flex-start"><button class="btn primary" type="submit">Submit for review on GitHub</button></div>
+</form>
+<p class="mut small">Submitting opens GitHub with everything pre-filled — just press “Submit new issue”. Nothing is listed until review passes.</p>
+<script>
+const q=document.getElementById('plugin-search'),cat=document.getElementById('plugin-category'),cards=[...document.querySelectorAll('.plugin-card')],empty=document.getElementById('plugin-empty');
+function filter(){let n=0;for(const c of cards){const ok=(!q.value||c.textContent.toLowerCase().includes(q.value.toLowerCase()))&&(!cat.value||c.dataset.category===cat.value);c.hidden=!ok;if(ok)n++}empty.hidden=n>0}
+q.addEventListener('input',filter);cat.addEventListener('change',filter);
+document.getElementById('submit-form').addEventListener('submit',e=>{e.preventDefault();const f=new FormData(e.target),m=Object.fromEntries(f.entries());
+const body='## Plugin submission\n\n```json\n'+JSON.stringify(m,null,2)+'\n```\n\n- [ ] Tested on velors\n- [ ] Source is public\n- [ ] License allows redistribution\n';
+const url='https://github.com/EXBYPIXEL/VeloRS/issues/new?labels=plugin-submission&title='+encodeURIComponent('[Plugin] '+m.name)+'&body='+encodeURIComponent(body);
+window.open(url,'_blank','noopener')});
+</script>
 
 <h2>What plugins can do</h2>
 <div class="grid">

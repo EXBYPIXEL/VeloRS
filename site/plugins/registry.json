@@ -1,0 +1,24 @@
+{
+  "plugins": [
+    {
+      "name": "ScoreHud",
+      "author": "RealityRoham",
+      "description": "Live scoreboard sidebar with tags for online players, TPS, weather and more.",
+      "category": "UI",
+      "language": "PHP",
+      "license": "See repository",
+      "repository": "https://github.com/EXBYPIXEL/VeloRS/tree/main/plugins/scorehud",
+      "status": "reviewed"
+    },
+    {
+      "name": "Showcase",
+      "author": "velors",
+      "description": "Official example: scoreboard, boss bar, forms, custom JSON UI and custom mob AI.",
+      "category": "Example",
+      "language": "Python",
+      "license": "LGPL-3.0-or-later",
+      "repository": "https://github.com/EXBYPIXEL/VeloRS/tree/main/examples/plugins",
+      "status": "official"
+    }
+  ]
+}

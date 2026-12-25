@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://velors.ir/sitemap.xml
+Sitemap: https://exbypixel.github.io/VeloRS/sitemap.xml
