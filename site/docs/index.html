@@ -28,7 +28,7 @@
 <link rel="icon" type="image/png" href="../assets/favicon.png">
 <link rel="apple-touch-icon" href="../assets/favicon.png">
 <link rel="manifest" href="../site.webmanifest">
-<link rel="preload" href="../assets/fonts/minecraft-five-bold.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="../assets/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="../assets/style.css?v=docs17-20251225">
+<link rel="preload" href="../assets/fonts/minecraft-five-bold.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="../assets/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="../assets/style.css?v=docs18-20251225">
 <script type="application/ld+json">
 {"@context":"https://schema.org","@graph":[
 {"@type":"TechArticle","headline":"velors Plugin API Documentation","description":"Complete velors Plugin API documentation: write Minecraft Bedrock server plugins in Rust, Python, Go or PHP. Quick start, manifest, typed commands, 223-event catalog, host API, forms, scoreboards, boss bars, custom JSON UI, custom mob AI, scheduler, services, storage and publishing to the Plugin Store.","url":"https://velors-mc.github.io/VeloRS/docs/","inLanguage":"en","author":{"@type":"Organization","name":"velors contributors","url":"https://github.com/velors-mc/VeloRS"},"about":{"@type":"SoftwareApplication","name":"velors","applicationCategory":"GameApplication","operatingSystem":"Android, Windows, Linux"}},
@@ -69,6 +69,14 @@
 <a href="#performance">Performance rules</a>
 <a href="#security">Security model</a>
 <a href="#publishing">Publish to the Plugin Store</a>
+<a href="#guides">Language guides</a>
+<a href="#how-it-runs">How a plugin runs</a>
+<a href="#examples">Examples</a>
+<a href="#debugging">Testing &amp; debugging</a>
+<a href="#troubleshooting">Troubleshooting</a>
+<a href="#migrating">Migrating</a>
+<a href="#versioning">API versioning</a>
+<a href="#contributing">Contributing</a>
 <a href="#faq">FAQ</a>
 </nav></aside><div class="docs-body">
 <h2 id="overview"><svg class="ic ic-head" aria-hidden="true" focusable="false"><use href="#px-zap"></use></svg>Overview</h2>
@@ -335,6 +343,135 @@ self.set_ai(entity_id, &quot;guard&quot;)   # or &quot;own&quot; to hand it back
 <li>Maintainers and review agents check safety, license and that it really runs on velors.</li>
 <li>Approved plugins are added to the store registry and appear on the store page.</li>
 </ol>
+
+<h2 id="guides"><svg class="ic ic-head" aria-hidden="true" focusable="false"><use href="#px-book-open"></use></svg>Language guides</h2>
+<p>Each guide goes from an empty folder to a plugin velors can load: prerequisites, project layout, the manifest, building (where a build exists) and running. The four guides produce the same plugin — a <code>ping</code> chat reply and a <code>/hello</code> command — so you can compare languages line by line. Full working copies live in <a href="https://github.com/velors-mc/VeloRS/tree/main/examples/plugins" rel="noopener"><code>examples/plugins/</code></a>.</p>
+
+<h3>Python guide</h3>
+<p><strong>Prerequisites:</strong> Python 3 on the server machine (desktop only). No build step, no package manager: the SDK is one file, <code>velors.py</code>, copied next to your entry file.</p>
+<div class="codeblock"><span class="code-lang">layout</span><pre><code>plugins/
+  my-plugin/
+    velors-plugin.toml   # manifest (required)
+    main.py              # your entry file
+    velors.py            # SDK copy (from sdk/python/)</code></pre></div>
+<ol>
+<li><strong>Create the folder</strong> <code>plugins/my-plugin/</code> and copy <code>sdk/python/velors.py</code> into it.</li>
+<li><strong>Write the manifest</strong> with <code>kind = "subprocess"</code> and <code>entry = "main.py"</code>, and declare only the capabilities you use.</li>
+<li><strong>Write <code>main.py</code></strong> (the Quick start example above is the complete file) and end it with <code>Hello().run()</code> — that call owns the JSON-RPC loop; do not print to stdout yourself, use <code>self.logger</code>.</li>
+<li><strong>Run it:</strong> restart velors or run <code>/plugins reload</code> in game. Edit the file and reload again — hot reload is transactional, a broken edit keeps the old version running.</li>
+</ol>
+
+<h3>Go guide</h3>
+<p><strong>Prerequisites:</strong> Go toolchain to build, or run from source during development. The SDK is the <code>sdk/go</code> module; the shipped plugin is a single binary.</p>
+<div class="codeblock"><span class="code-lang">layout</span><pre><code>plugins/
+  my-plugin/
+    velors-plugin.toml   # entry = "my-plugin" (the binary)
+    my-plugin            # built binary (my-plugin.exe on Windows)
+    main.go              # source (optional at runtime)
+    go.mod</code></pre></div>
+<ol>
+<li><strong>Create the project</strong> from <code>examples/plugins/hello-go</code> — it already wires the SDK module.</li>
+<li><strong>Register handlers</strong> with <code>velors.On(...)</code> / <code>velors.Command(...)</code>, then call <code>velors.Run()</code> last.</li>
+<li><strong>Build:</strong> <code>go build -o my-plugin .</code> in the plugin folder (add <code>.exe</code> on Windows and match the manifest <code>entry</code>).</li>
+<li><strong>Run it:</strong> restart or <code>/plugins reload</code>. Rebuild + reload swaps the binary transactionally; a failed build never touches the running plugin.</li>
+</ol>
+
+<h3>PHP guide</h3>
+<p><strong>Prerequisites:</strong> PHP 8+ CLI on the server machine. The SDK is one file, <code>Velors.php</code>, and the shape is PocketMine-like: a <code>PluginBase</code> subclass with <code>#[On]</code> and <code>#[Command]</code> attributes.</p>
+<div class="codeblock"><span class="code-lang">layout</span><pre><code>plugins/
+  my-plugin/
+    velors-plugin.toml   # entry = "main.php"
+    main.php             # your PluginBase subclass
+    Velors.php           # SDK copy (from sdk/php/)</code></pre></div>
+<ol>
+<li><strong>Create the folder</strong> and copy <code>sdk/php/Velors.php</code> next to <code>main.php</code>.</li>
+<li><strong>Extend <code>PluginBase</code></strong> and annotate handler methods; host calls go through <code>$this-&gt;hostCall(...)</code> or the typed helpers.</li>
+<li><strong>Run it:</strong> restart or <code>/plugins reload</code>. Like Python there is no build step, and reload is transactional.</li>
+</ol>
+<div class="note"><strong>Coming from PocketMine-MP?</strong> <code>.phar</code> plugins do not run directly, but the class/attribute shape is deliberately familiar — see <a href="#migrating">Migrating</a>.</div>
+
+<h3>Rust guide</h3>
+<p><strong>Prerequisites:</strong> a Rust toolchain. Rust plugins are native <code>cdylib</code> libraries with typed events and direct function calls — the fastest transport, and trusted code: a hung native handler freezes the tick (the watchdog names it; it cannot be killed), and native plugins reload only on restart.</p>
+<div class="codeblock"><span class="code-lang">layout</span><pre><code>plugins/
+  my-plugin/
+    velors-plugin.toml   # kind = "native", entry = "libmy_plugin.so"
+    libmy_plugin.so      # built library (.dll / .dylib per platform)
+    Cargo.toml
+    src/lib.rs</code></pre></div>
+<div class="codeblock"><span class="code-lang">Cargo.toml</span><pre><code>[package]
+name = "my-plugin"
+version = "1.0.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+velors-plugin-sdk = { path = "../../../sdk/rust" }
+
+[profile.release]
+panic = "unwind"</code></pre></div>
+<ol>
+<li><strong>Start from</strong> <code>examples/plugins/hello-rust</code> — manifest, crate type and SDK dependency are already correct.</li>
+<li><strong>Implement the plugin trait</strong> from <code>sdk/rust</code>; events arrive typed instead of as JSON.</li>
+<li><strong>Build:</strong> <code>cargo build --release</code>, then copy the library next to the manifest with the exact <code>entry</code> filename for your platform.</li>
+<li><strong>Run it:</strong> restart velors. Ship one build per platform (Linux <code>.so</code>, Windows <code>.dll</code>) and say so in your Plugin Store listing.</li>
+</ol>
+
+<h2 id="how-it-runs"><svg class="ic ic-head" aria-hidden="true" focusable="false"><use href="#px-cpu"></use></svg>How a plugin runs</h2>
+<p>One API surface, two transports. <strong>Subprocess plugins</strong> (Python, Go, PHP) are separate processes speaking JSON-RPC over pipes: a crash is isolated, a hung handler hits its deadline (<code>event_deadline_ms</code>, hard cap 1000) and collects strikes, and reload is transactional. <strong>Native plugins</strong> (Rust) are loaded libraries called directly on the tick — fastest, fully trusted, restart to reload.</p>
+<div class="tblwrap"><table>
+<tr><th>Stage</th><th>What happens</th></tr>
+<tr><td>Discover</td><td>Every folder in <code>plugins/</code> with a <code>velors-plugin.toml</code> is parsed and validated; a bad manifest logs one clear error and the server continues.</td></tr>
+<tr><td>Load</td><td>Dependencies load first; a missing required dependency skips the plugin. <code>on_load</code> runs synchronously — host calls inside it are serviced inline.</td></tr>
+<tr><td>Enable</td><td><code>on_enable</code> registers commands, events, AI profiles and services. An error or timeout fails the enable honestly instead of leaving a half-enabled plugin.</td></tr>
+<tr><td>Run</td><td>Before-events dispatch in priority order and can cancel/mutate; host calls are checked against your declared capabilities.</td></tr>
+<tr><td>Disable / reload</td><td>Tasks are cancelled, commands and services unregistered. Subprocess plugins get <code>lifecycle.shutdown</code>, then are killed.</td></tr>
+</table></div>
+<p>State that must survive a reload or restart goes in KV storage or your config file — there is no <code>on_reload</code> hook, and dependent plugins are not auto-reloaded (they can react to the <code>plugin.reload</code> / <code>plugin.disable</code> / <code>plugin.enable</code> after-events).</p>
+
+<h2 id="examples"><svg class="ic ic-head" aria-hidden="true" focusable="false"><use href="#px-code"></use></svg>Examples</h2>
+<div class="tblwrap"><table>
+<tr><th>Example</th><th>Language</th><th>Shows</th></tr>
+<tr><td><code>hello-python</code></td><td>Python</td><td>Join/chat/block-break handlers, <code>/hello</code> command, scheduler, form, capabilities</td></tr>
+<tr><td><code>hello-go</code></td><td>Go</td><td>The same plugin as a compiled binary</td></tr>
+<tr><td><code>hello-php</code></td><td>PHP</td><td>The same plugin, PocketMine-shaped attributes</td></tr>
+<tr><td><code>hello-rust</code></td><td>Rust</td><td>The same plugin as a native library with typed events</td></tr>
+<tr><td><code>showcase-python</code></td><td>Python</td><td>Every surface in one file: menu + custom forms with callbacks, sidebar, boss bar, toasts, custom JSON UI, guard/pet/no-AI mobs</td></tr>
+</table></div>
+<p>Enable only one <code>hello-*</code> example at a time — they all register <code>/hello</code>. Copy a folder into <code>plugins/</code>, restart or <code>/plugins reload</code>, then try it in game.</p>
+
+<h2 id="debugging"><svg class="ic ic-head" aria-hidden="true" focusable="false"><use href="#px-tools"></use></svg>Testing &amp; debugging</h2>
+<ul>
+<li><code>/plugins</code> lists loaded plugins; <code>/plugins info &lt;id&gt;</code> shows handler timing stats, strikes and declared capabilities; <code>/plugins events</code> introspects the event catalog and what is actually wired.</li>
+<li><code>/plugins reload [id]</code>, <code>enable</code> and <code>disable</code> manage plugins in game (op or the <code>velors.plugins</code> node) and from the desktop console (<code>plugins ...</code>).</li>
+<li>Log through your SDK logger, never stdout — stdout is the JSON-RPC pipe for subprocess plugins.</li>
+<li>Watch handler timing in <code>/plugins info</code>: a handler near its deadline is a handler that will start collecting strikes under load. Move heavy work to the scheduler or another process.</li>
+<li>Test the console sender: plugin commands run from the console too (<code>CONSOLE</code>, op) unless <code>console = false</code>. Guard player-only actions like sending a form.</li>
+<li>Test with capabilities declared. A missing capability is a <code>permission_denied:</code> error at the exact call site — much easier to find in your own test than in a user's report.</li>
+</ul>
+
+<h2 id="troubleshooting"><svg class="ic ic-head" aria-hidden="true" focusable="false"><use href="#px-search"></use></svg>Troubleshooting</h2>
+<div class="tblwrap"><table>
+<tr><th>Symptom</th><th>Cause &amp; fix</th></tr>
+<tr><td>Plugin not listed in <code>/plugins</code></td><td>Manifest missing/invalid, or a required dependency is absent. The load log names the folder and the reason; unknown capability names are manifest errors on purpose.</td></tr>
+<tr><td><code>permission_denied:</code> on a host call</td><td>The capability is not declared in <code>[capabilities]</code>. Declare only what you use — absent section means legacy-unrestricted and the load log says so.</td></tr>
+<tr><td><code>not_available:</code> on a read</td><td>That snapshot/callback is not fed on this build or platform yet. Check <code>server.capabilities</code> and degrade gracefully.</td></tr>
+<tr><td>Reload says <code>aborted</code> / <code>rolled back</code></td><td>Working as designed: the new manifest or code failed validation/load and the old version kept running. Fix the file on disk and reload again.</td></tr>
+<tr><td>Handler strikes / timeouts</td><td>The handler exceeded <code>event_deadline_ms</code>. Split the work, cache reads, or raise the deadline (hard cap 1000&nbsp;ms) only if the work is truly bounded.</td></tr>
+<tr><td>Command not in autocomplete</td><td>Declare it in the manifest <code>[[commands]]</code> (advertised) as well as in code; manifest wins on conflicts. <code>/&lt;pluginid&gt;:&lt;command&gt;</code> always works.</td></tr>
+<tr><td>Nothing loads on Android</td><td>Plugins are desktop-only today — no interpreter and subprocess execution is restricted in the APK. The server logs this and keeps running.</td></tr>
+</table></div>
+
+<h2 id="migrating"><svg class="ic ic-head" aria-hidden="true" focusable="false"><use href="#px-arrow-right"></use></svg>Migrating from PocketMine-MP or Paper</h2>
+<p>There is no Bukkit/PocketMine binary compatibility — <code>.phar</code> and <code>.jar</code> plugins do not run. What carries over is the mental model: the event catalog is audited against Paper + PocketMine-MP (223 events, each with a class-name alias), priorities and cancellation work the way you expect, and the PHP SDK mirrors PocketMine's class/attribute shape. A typical port is: keep your logic, rename the event hooks, replace direct world calls with host calls, declare capabilities, and move persistent state to KV/config. Bedrock-native surfaces (forms with callbacks, sidebar, boss bar, custom JSON UI) replace the Java-dialog/Geyser-form split — one branch, every client.</p>
+
+<h2 id="versioning"><svg class="ic ic-head" aria-hidden="true" focusable="false"><use href="#px-clock"></use></svg>API versioning &amp; compatibility</h2>
+<p>The manifest <code>api</code> field pins what you built against: exact (<code>"0.1"</code>), caret (<code>"^0.1"</code>), tilde, wildcard (<code>0.1.x</code>) or a range (<code>"&gt;=0.1, &lt;0.3"</code>). The server refuses a plugin whose range excludes its API instead of half-loading it. Errors carry stable prefixes (<code>not_found:</code>, <code>not_available:</code>, <code>invalid_argument:</code>, <code>permission_denied:</code>) so your error handling survives releases. Event wiring is honest and introspectable: the catalog is complete, <code>/plugins events</code> shows which events actually fire today, and registering for an unwired event logs a per-phase warning instead of silently doing nothing.</p>
+
+<h2 id="contributing"><svg class="ic ic-head" aria-hidden="true" focusable="false"><use href="#px-users"></use></svg>Contributing: extending the API</h2>
+<p>The plugin host is one self-contained module (<code>src/plugins.rs</code>) with server glue in <code>src/server.rs</code>. Adding surface follows the same pattern every time: a validated host call or event payload in the host, a packet applier or hook in the server, capability gating, the wired-claim table updated in the same change (a unit test pins it), then SDK wrappers in all four languages and an example. New events name their exact hook; hot paths (move, input, redstone, fluid, physics, tick, chunk load) must gate on <code>has_listeners</code> first. Start from the examples and the host API reference above, and open a pull request — plugin API contributions are reviewed for capability safety and deadline behaviour, not just for working once.</p>
+
 <h2 id="faq"><svg class="ic ic-head" aria-hidden="true" focusable="false"><use href="#px-book-open"></use></svg>FAQ</h2>
 <details><summary><svg class="ic ic-faq" aria-hidden="true" focusable="false"><use href="#px-book-open"></use></svg>Which languages can I write plugins in?</summary><p>Rust (native, type-safe, fastest), Python, Go and PHP (subprocess JSON-RPC, crash-isolated, transactional hot reload) — same API surface in all four.</p></details>
 <details><summary><svg class="ic ic-faq" aria-hidden="true" focusable="false"><use href="#px-book-open"></use></svg>Do PocketMine plugins run on velors?</summary><p>PocketMine <code>.phar</code> plugins do not run directly. The PHP SDK is PocketMine-shaped (<code>PluginBase</code>, <code>#[On]</code>/<code>#[Command]</code>), so porting is usually a small rewrite.</p></details>
@@ -346,5 +483,5 @@ self.set_ai(entity_id, &quot;guard&quot;)   # or &quot;own&quot; to hand it back
 </div></div></div></main>
 <footer class="site"><div class="wrap"><div class="cols"><div><p>velors is an independent, unofficial project and is not affiliated with, endorsed by, or sponsored by Mojang or Microsoft. Minecraft is a trademark of Mojang AB / Microsoft.</p>
 <p>Licensed under LGPL-3.0-or-later · <a href="https://github.com/velors-mc/VeloRS">Source on GitHub</a></p></div><nav aria-label="Footer"><a href="../"><svg class="ic ic-nav" aria-hidden="true" focusable="false"><use href="#px-home"></use></svg>Home</a><a href="../docs/"><svg class="ic ic-nav" aria-hidden="true" focusable="false"><use href="#px-book-open"></use></svg>Docs</a><a href="../plugins/"><svg class="ic ic-nav" aria-hidden="true" focusable="false"><use href="#px-package"></use></svg>Plugin Store</a><a href="../download/"><svg class="ic ic-nav" aria-hidden="true" focusable="false"><use href="#px-download"></use></svg>Download</a><a href="../install/"><svg class="ic ic-nav" aria-hidden="true" focusable="false"><use href="#px-terminal"></use></svg>Install</a><a href="../benchmark/"><svg class="ic ic-nav" aria-hidden="true" focusable="false"><use href="#px-chart-bar-big"></use></svg>Benchmark</a><a href="../fa/" hreflang="fa"><svg class="ic ic-nav" aria-hidden="true" focusable="false"><use href="#px-languages"></use></svg>فارسی</a></nav></div></div><p class="icon-credit">Pixel icons: <a href="https://icons.d2studio.dev" rel="noopener">icons-d2</a> · Pixelarticons by Gerrit Halfmann (<a href="../assets/ICONS-LICENSE.txt">MIT</a>)</p></footer>
-<script src="../assets/header.js?v=docs17-20251225" defer></script></body>
+<script src="../assets/header.js?v=docs18-20251225" defer></script></body>
 </html>
