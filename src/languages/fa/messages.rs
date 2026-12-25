@@ -1,0 +1,9 @@
+pub const WELCOME: &str = "به سرور خوش آمدید!";
+pub const PLAYER_JOINED: &str = "{player} به بازی ملحق شد";
+pub const PLAYER_LEFT: &str = "{player} بازی را ترک کرد";
+pub const RESTARTING: &str = "سرور در حال ری‌استارت است";
+pub const MAINTENANCE: &str = "سرور در حال تعمیر و نگهداری است";
+pub const KICKED_BY_OPERATOR: &str = "توسط اپراتور اخراج شدید";
+pub const BANNED: &str = "شما از این سرور محروم شدید";
+pub const TIMEOUT: &str = "زمان اتصال به پایان رسید";
+pub const SERVER_FULL: &str = "ظرفیت سرور تکمیل است";
