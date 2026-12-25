@@ -671,67 +671,41 @@ header.site.is-open .hdr-tile:nth-child(8){transition-delay:.25s,.25s,0s}
 @media(prefers-reduced-transparency:reduce){
  header.site.is-open .hdr-shell,header.site.is-open.is-scrolled .hdr-shell{background:#0d121a}}
 
-/* ===== velors-grassblock-v11: GitHub card is a grass block.
-   Original pixel textures drawn for velors (not Mojang assets):
-   grass fringe on top, dirt body, block bevel shading. ===== */
+/* ===== velors-grassblock-v13: GitHub card is a grass block, using the
+   exact grass-block texture supplied by the site owner (16x16 side =
+   dirt + grass overlay from his atlas, dirt body, grass top edge). ===== */
 .gh-live{
- border-radius:6px;border:2px solid #2c1d12;
- padding:74px 20px 16px;
+ border-radius:6px;border:3px solid #241407;
+ padding:74px 20px 18px;
  background:
-  linear-gradient(180deg,rgba(20,12,6,.18),rgba(20,12,6,.55) 55%,rgba(12,7,3,.72)),
-  url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAACpUlEQVR42u2az0pbURDGoxSNSRTTWo1pb5UUqljbZZGuirhy6dpH8Hl8jK67KC6luoxtQahSmzYYa0mI+aNZhK567u/ADPeWmyjCzGpyOPfcO/B9M9/MycjuzmbqnzVaN6kom86Ni+uZXMb51fO686/aXed/Obt0/sOpcP98PvQnsxOR763UGs4fTd1zswDu2h4Q98TZ0em584PZvLj+qlRw/vFJVcRx5XfT+S8XZiKxXrmoi+dr7zUIWQBJOcA8/fV7LcT94ykxl2vWaF+Hz85NO//t6rP/qjPkG/f/umw5v9urGoQsgIFxgHjVjDmbPvUPc7PHDaXOcJ0cY90gf1hD+M0GIQsgKQeoMbR8TCNeq/KjqWJB1k5X7bSIY565sbYcqa/IH4OQBZCUA8zfWs5mvj8+kXURdRQxrXGJ7yIfDsqn4Tdk05E8NAhZAAltZPvdqvvR7PScz7nNxNioiGltRsS5DfN3HC3knQNdNJkZE7/BIGQBJO4H0PsSr9QzzM1xzJsLXdRFLcQemvmezwY4k3PVbq9vELIABsYBYpG+pmeI6WKhhN5AvhPw5zl9sbYQ91pNWFsJxG8wCFkASTmg5WBi0dc8IR/e75VF7fRmuRj5Yi2v875Mu1N78fSRQcgCGBgHNL1OY0/MOQ9zcxxdRNtaf+38Tqsj9hJPZnIGIQtg6BzQelkvB//8E5nj9z//cP7K4lyktjko10WtpXHGIGQB3AYHlp7L+GafoM18PC6xD8asibN/rc8mZ+L0CQYhCyApB4itj59qYi4nBzS8euvAPedO1DzavYF3T6zco1lPbAEMqx8g5j4cfhP70WA23M97MXKGpvUYmrFWcNbEe7TAIGQBDKkOEK/8fw41EnGp/R9OO1PbE6fOkG8GIQtggPYXybMx70S/AqsAAAAASUVORK5CYII=") repeat;
- background-size:auto,64px 64px;
+  linear-gradient(180deg,rgba(0,0,0,0) 56px,rgba(0,0,0,.14) 140px,rgba(0,0,0,.42)),
+  url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAB/ElEQVR42l2Sv2vbQBiGHzsuOMQ/pHaQ2iLqqHQsEfZWMIhOXjx2KRn8b3TLkr8oU4aCi7sVguWhUMjZAkFOoq2kunZsCkYdzB2ybzp9353ee5/vrdxeXxZCpgBESQ6A77kc18I4o2Obuj+ezvE9lxPnWeOq3agzCRYYjVMAdkXBn5d9vn39gtE4xfdcmmd1luut/vlMSKb3ksrt9WUxns61ymjQQ32X1dQK4wxAn6sKmfLX6uJ7Lh3bRMhUH1JqjmUA4FgGHdtkNOhpi1WAZnKHkCm+5zIJFvQvzgG08iRYAPAdFwAhU12rRUlOGGc4loGQqQalXlGG9zv4TNM2iZKcjm3ie+4hA4BWd8jy7kZbUC8p7x3LIEpyHMvYT0Ed7tgmjw8/aDf2xMM4Y1cUzISkeVYnW21Yrrcs11vNpao24+kcIVM9d/X8KMk1k3JvEiyIknzPwLEMDaUMTXkvXzy2UlUNBUVZGQ16OJZBGGe6HsYZQqYImdLqDomSnJOP799eKYVdUZCtNnTfvGA8ndNu1FnbPWqrB7LVhmqlwkxIXtkmP+9nhHFG5dOHd0UYZ/QvzjVZgNfPnx4k8HgpK1VAXwaY//pHlOQHCVQ2jhMqZLqfggqT77k82T1q+pNgge+5OvfHCQWoqY3Kt1JtdYd07m505tU0VF+J/geMLz8uuJAzzAAAAABJRU5ErkJggg==") repeat;
+ background-size:auto,112px 112px;
  image-rendering:pixelated;
  -webkit-backdrop-filter:none;backdrop-filter:none;
- box-shadow:
-  inset 0 3px 0 rgba(255,255,255,.20),
-  inset 3px 0 0 rgba(255,255,255,.10),
-  inset -14px 0 0 rgba(0,0,0,.28),
-  inset 0 -10px 0 rgba(0,0,0,.38),
-  0 18px 0 -6px rgba(0,0,0,.35),
-  0 30px 44px rgba(0,0,0,.5)}
-/* grass side fringe across the top face edge */
-.gh-live::before{content:"";position:absolute;inset:0 0 auto 0;height:58px;z-index:0;
- background:url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAADFUlEQVR42u2Zy2sTURTGp0VrHtO8mkebdpJUaY2p9QE+SrBQ1JVLwXU3gv+BoLjwrxAEQbeCuBYUXfhqRSlWGyWR2ta0pOkrmkdfIK685wucYSKZKMI5qy/DzJ174Pedc26m7cLNlPY7Eqmw0r3xQaUX57Ps9annk0qHY37NKqrVqtLR/gGlc29nlHZ3dZB2uy3306795yEJ/OvYc3TsGMuipmVZdpG/WmX3j1j3wj3fi0vsOgMnhth78L24viAkCTTrgaWvObYGm8VcpmjLi5HjUJzqve7UlX4P73Lpe5U+PnpaEJIEbPMAzhsYxYUNfs6Ja5azCs5IS1qO7QnVtR12faz32KPQqzILSQI2Rtv43ZOWTGczUyy7WI+RS284yrLbiN/MepHZ+UEQkgSa7QP4o3x7Xem84x1xOd5JHrhTVvpl5QXN9A8qSge9BXr2cqcl66FntI25Au3hzK1zSn++PkF940pAEJIEbOsDY4dj6ofH5VA64HEp3XOD/jvqvLes9LeVktLD/RG6vkzX8+vkDd1BM31li87BfQGd3dzrT3mlD8WCSvuuJgUhScA2D1y7lCa+3U6aPbppRr//mGah0eEEsajvYxctVbbJD0Wq/T43eaxU3WKv4x7K1U2lZ+ZXqRdt7wpCkoBtsxCyiBr5Q+6R6Wj3fpr7Cxvss4ur1Ac2d34q7exot+QeYyRlsHsQhCSBZj3QSA2ur/fUHx4+nWZnp1PJqOWLsa6jN3r8LvYeXH+wr0sQkgRs8wBybzbbuHTi78Nsga3NZoHrY1w8e4TO05Uae5boDeqCkCTQcg/gD+Svrgbn1yxr/KuPC0qnEhHL2WZymuYZI+y39IwgJAn8DQ8cPMDzjecE9IkZrzivl2v0PeH8SBI8MMs+i55p5JwgCEkCzXoA2XoysczWcvSAGa9114F7I+RhZx6s/XX+WfmhdDriY98lZ2JJoFXnAWTu0Zsv7HnUCNP9mTneMxhmZwyzwF6B/zUZsDdDEJIEWtQHkNeheJCdkZDLNHxfw28CZmua3dNIn0G/CUKSgI3xC/TEPdMcT9yzAAAAAElFTkSuQmCC") repeat-x;background-size:58px 58px;
- image-rendering:pixelated;
- box-shadow:inset 0 3px 0 rgba(255,255,255,.28),inset -14px 0 0 rgba(0,0,0,.22),0 3px 0 rgba(0,0,0,.35)}
-.gh-live::after{background:linear-gradient(180deg,transparent 58px,rgba(255,255,255,.05) 58px,transparent 62%)}
+ box-shadow:inset 0 0 0 2px rgba(255,255,255,.12),inset 0 -16px 0 rgba(0,0,0,.25),0 22px 40px rgba(0,0,0,.45)}
+/* grass-block side across the top of the card */
+.gh-live::before{content:"";position:absolute;inset:0 0 auto 0;height:56px;z-index:0;
+ background:url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAACa0lEQVR42l2Sz2vTcBjGP03artpua6fQOCl2HQHn0JUWRByV4mmoAxnoQTzsbxgoetvFq4JD/wVvuwxBQaEQ9CSj3aXITFsILgmbSSjNVrpl8TAS2r2X78P7+3neb2TsU9Y/afY5PfAQ5TiiFGOguMQrSQaKiyjH8XYHxCtJgNAX5AkDxSU6lwDA2x3gGcd8EO4RmCjFEOU4A8XFM46JV5L4thdiQZTjrG3OIspxhMsiohRDMx0845hX+7c4afbDJr7tsfJxitMDD9/2WNucRXiv3uHtisrnwwe8bM5z0uzTMWxe/LxOtVggOpfg3Y8y3u6ADWuRvJThy9XHbFiLZxs+vC2vz/+6iOf7lORpjr/1qCzM0HXPGj21CiiNNo+EPH9TNxhzdTzfR2m0SacuENVMh45hk8umUXWLvJQBoGPY4Rv4/jW+My5l0EyHvJShWiwQ+frmuV+rt0LRJkrLdLe3AKgWCwDU6q0RnMum0UyHXDaNmLuUWg+S81KGw73fTKYSIQXP99lRdcaTCezeEV23T9ftk8umARACUKu3UHULzXTCbTqGjWY6VBZmAEZiSqONZjpnGuSyaZRGeyQIhNyHC89TEYJAIEpAZXWpTC6bpmPYob9j2Ki6hapbTJSW0UwH8dn9m+vBBM/3sXtHlORpavUWk6kErlQm2tvD7h0hRCLsqDrXpAz7f3boGDaR10/u+h3DprIwEyoLMHtliuHrnLeAigCExQCtgwGa6aDqVtgsoBH8jWqxEFIRgpsGSTHvMFRfabSpFgusLpWp1VvhNYY3iwZgdak8MnWitEx+ewtVt8LkYYrB0P/X31G97N2+kgAAAABJRU5ErkJggg==") repeat-x;
+ background-size:112px 112px;image-rendering:pixelated;
+ box-shadow:inset 0 -4px 0 rgba(0,0,0,.30)}
+/* grass top face as the bright top edge of the block */
+.gh-live::after{content:"";position:absolute;inset:0 0 auto 0;height:6px;z-index:0;border-radius:3px 3px 0 0;
+ background:url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAABqElEQVR42mWTQc7TMBCFP3uStGqQUKQgukWoi67/dS7EIRC34SA9RJBygS4sZVUU3IzNIh0TwBtLk/F7b968uMP3jzneHgD4XrDjOkGniFwa8qykoOWb74UUFN8LXu9PmqH96zGAThHfbyApaOmRS1Meu06Q/Fm+cXBUnw6sP35Rv53wHyo4OFgy9duJ/DORwkoKivPgTn5jWTK+GVoAbAyAdVyQc00Kit6fVNdjYU1BcZ2Ukbzen8i5BqAZ2gK0jgvN0KJTLMAGYuO5TvA6xdIcbw+aoSUFpboeWcdl8+P+LB5V1yOmWqeIk6/vM/8ckyeXBjnXRVUztKzjQgpatuMN1W6TCZBnLapMiesE30tZrXNf3mVjy/NmkN37de6V+V6orkfi7UFlMtdxKUUAXs0m23WC340Zbw/k0mw1k7ZfpbEasAXKRvW9IOcaL+eaPCt53owxVhsrBWUdly22rxzE2+MPmLkK4F/MVmte5u692Ud+HRd8dT1us7zQbSP7UO3Xu+9JQfEWFivan2g+2OzGbgpdJ9sPZg8tjeu4oFP8j90YLSuWkd+iBB3KowN1fwAAAABJRU5ErkJggg==") repeat-x;background-size:112px 112px;image-rendering:pixelated;
+ box-shadow:inset 0 2px 0 rgba(255,255,255,.35),0 2px 0 rgba(0,0,0,.35)}
 .gh-title,.gh-updated,.gh-foot,.gh-foot b{color:#fff;text-shadow:2px 2px 0 rgba(0,0,0,.55)}
 .gh-updated{color:#f3e2c7}
 .gh-head .ic{color:#fff;filter:drop-shadow(2px 2px 0 rgba(0,0,0,.5))}
-.gh-stat{
- background:rgba(24,14,7,.62);border:2px solid rgba(0,0,0,.55);border-radius:4px;
- box-shadow:inset 0 2px 0 rgba(255,255,255,.16),inset 0 -3px 0 rgba(0,0,0,.4)}
-a.gh-stat:hover{border-color:#a8e10c;background:rgba(24,14,7,.78)}
+.gh-stat{background:rgba(20,16,8,.72);border:2px solid rgba(0,0,0,.65);border-radius:3px;
+ box-shadow:inset 0 2px 0 rgba(255,255,255,.18),inset 0 -3px 0 rgba(0,0,0,.45)}
+a.gh-stat:hover{border-color:#b6f34a;background:rgba(28,34,12,.85)}
 .gh-num{color:#fff;text-shadow:2px 2px 0 rgba(0,0,0,.6)}
 .gh-label{color:#f0d9b5;text-shadow:1px 1px 0 rgba(0,0,0,.6)}
 .gh-stat .ic{color:#bdf02e;filter:drop-shadow(1px 1px 0 rgba(0,0,0,.6))}
 .gh-star-btn{border-radius:4px;border:2px solid rgba(0,0,0,.5);
  box-shadow:inset 0 2px 0 rgba(255,255,255,.5),inset 0 -3px 0 rgba(0,0,0,.28),3px 3px 0 rgba(0,0,0,.45)}
-.gh-avatars img{border-color:#2c1d12;background:#2c1d12}
+.gh-avatars img{border-color:#241407;background:#241407}
 @media(max-width:560px){
- .gh-live{padding:66px 13px 13px;background-size:auto,52px 52px}
- .gh-live::before{height:50px;background-size:50px 50px}}
-
-/* ===== velors-grassblock-v12: real 16x16 voxel grass-block texture.
-   Derived from Luanti/Minetest Game default_grass/default_dirt textures
-   (CC BY-SA 3.0, see assets/TEXTURES-LICENSE.txt), recolored and
-   recomposed into a Minecraft-style grass side. Not a Mojang asset. ===== */
-.gh-live{
- border-radius:4px;border:3px solid #241407;
- padding:112px 20px 18px;
- background:url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQBAMAAADt3eJSAAAAMFBMVEVGKApUNBZWNxtYNxpZOiBaPiZdPyZfQipkRSpmSTBqSzFsTjVwUjhoVEZ8XEGDalgE/1C/AAAAm0lEQVQI1wGQAG//AMpWvFyBa9arAFOItVV7w3dsAE6XO3O+Y3AnAEQVRnZ6p5xiAGFpB7l2w5t3AIX3jKk3V2cMAH2YN3bHOxVqAFEmNwJ1lDx3AJUyecb1Io63AGoeObd9JZJnAIVXeHV3e0UXAGUi+oZ3V4Z+AGB112cwZntrAHd2N8kxl8ehAJGTjsHJR7uRAOi4M3i1GP1medU7vGNW+SwAAAAASUVORK5CYII=") repeat;
- background-size:96px 96px;
- image-rendering:pixelated;
- box-shadow:inset 0 0 0 2px rgba(255,255,255,.14),inset 0 -18px 0 rgba(0,0,0,.28),0 22px 40px rgba(0,0,0,.45)}
-.gh-live::before{content:"";position:absolute;inset:0 0 auto 0;height:96px;z-index:0;
- background:url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAACsUlEQVR4nEWRTW7bVgCEv/dDMuKjKFpyLUdOAgNNg8QIvOgdeopuCxRd9i69RYHueo8i6MJIDdita9m1HJmSRVIk308XgpPZDDDALOYb8f3vhyFSksVFiwLSmaZ/8PQ20DUeqWAwUUggxAJX7rK2AalA2zagMkF+FBE9U0gf2OIRQpBNFMJIpA/4LiC6gEoEdenwDuKBRLrKs7rqCCEQ8Gw7i44hziAdRUgfaG4dwQGANpL0uUZpQZwKtM4log80S0e9tcQjiZCC4ALLixYbAmas0QOJbRwOUJEgnWnYevT2waN/EeRmzCBN6X7+D4+kayxh5Zn+eoh3lslkzO31P/Q/9Ux/O+ZxU1H/uED88N1JqFvLu/ffcn72gUhBNszp2hbrA+vlHYkp6K0l0hrvLFJpbuaXnJycInsH+cExVxdnRAo265KHck3VtDR1zeHRKwB8u2GYGZqqpLeW6fQFXdsie2u5v/yDcrmg7SxPuplf0m4rHso1vbXk4wM+3S/QSnOwP0YqTdW0yMykxGmBJNBuKxJTkCQxJyenJM8Mr9+eAlAuFzjXk+UFWTpgmBkAZFPXFEODdZY337yhrUoArHVIpTk/+0B+cLy7MDFIHfPxr4+sViuALxABIq13rqB3fAb3pGFm+HS/QOiYri4x+T7yabdtK5pqxeu3p8RxQqRAic9demt53FQYk6IEmHyfl7MpEuD+7l8GZoRODNd3S6qmpe12d7VVyc38EiXAO0vvYDQa4Z2lXG+QUmmez3YblYDy6k8AJpMxSRIDkGcZgzRFKs1ekfO4qRhmhtv538gkianW9yRJTL/dkOUFL2dTAJaLOYdHrxh/NeNx9QXuMDNYH3ZgDyZ7eNsRRxFZXrBZl5yvSxJTUOztY61jU9X0XY0xKdMXX3N9t6RZXTIwBf8DJexTFS7mqoQAAAAASUVORK5CYII=") repeat-x;
- background-size:96px 96px;image-rendering:pixelated;
- box-shadow:inset 0 4px 0 rgba(255,255,255,.35),0 4px 0 rgba(0,0,0,.35)}
-.gh-live::after{background:none}
-.gh-stat{background:rgba(18,26,10,.78);border:2px solid rgba(0,0,0,.65);border-radius:3px;
- box-shadow:inset 0 2px 0 rgba(255,255,255,.18),inset 0 -3px 0 rgba(0,0,0,.45)}
-a.gh-stat:hover{border-color:#b6f34a;background:rgba(24,38,12,.88)}
-@media(max-width:560px){
- .gh-live{padding:92px 13px 14px;background-size:76px 76px}
- .gh-live::before{height:76px;background-size:76px 76px}}
+ .gh-live{padding:60px 13px 14px;background-size:auto,88px 88px}
+ .gh-live::before{height:44px;background-size:88px 88px}
+ .gh-live::after{height:5px;background-size:88px 88px}}
