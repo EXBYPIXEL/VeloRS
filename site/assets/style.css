@@ -382,3 +382,42 @@ header.site.is-open .hdr-panel{opacity:1;visibility:visible;pointer-events:auto;
 header.site.is-open .hdr-menu-btn{transform:scale(1.05)}
 .hdr-cycle .ic{transition:opacity .28s ease,transform .4s cubic-bezier(.22,1,.36,1)}
 @media(prefers-reduced-motion:reduce){.hdr-panel{transition:none}}
+
+/* ===== velors-fonts-v6: Minecraft Five Bold (OFL) + Pixelify Sans (OFL)
+   + Space Grotesk (OFL) body + Vazirmatn (OFL) Persian. No default fonts.
+   Header glow removed. ===== */
+@font-face{font-family:"Minecraft Five";src:url("fonts/minecraft-five-bold.woff2") format("woff2");font-weight:400;font-style:normal;font-display:swap}
+@font-face{font-family:"Pixelify Sans";src:url("fonts/pixelify-sans.woff2") format("woff2");font-weight:400 700;font-style:normal;font-display:swap}
+@font-face{font-family:"Space Grotesk";src:url("fonts/space-grotesk.woff2") format("woff2");font-weight:300 700;font-style:normal;font-display:swap}
+@font-face{font-family:"Vazirmatn";src:url("fonts/vazirmatn-arabic.woff2") format("woff2");font-weight:100 900;font-style:normal;font-display:swap;unicode-range:U+0600-06FF,U+0750-077F,U+08A0-08FF,U+FB50-FDFF,U+FE70-FEFF}
+@font-face{font-family:"Vazirmatn";src:url("fonts/vazirmatn-latin.woff2") format("woff2");font-weight:100 900;font-style:normal;font-display:swap;unicode-range:U+0000-00FF,U+2000-206F}
+body{font-family:"Space Grotesk","Vazirmatn",sans-serif}
+[lang="fa"] body,[dir="rtl"] body{font-family:"Vazirmatn","Space Grotesk",sans-serif}
+h1,h2,.hero h1,main.page h1{font-family:"Minecraft Five","Vazirmatn",sans-serif;font-weight:400;letter-spacing:.015em;line-height:1.18}
+.hero h1{font-size:clamp(32px,5.4vw,50px)}
+h2{font-size:clamp(24px,3.4vw,31px)}
+.brand,.hdr-download,.btn,.gh-star-btn{font-family:"Minecraft Five","Vazirmatn",sans-serif;font-weight:400;letter-spacing:.03em}
+.brand{font-size:23px}
+.hdr-download{font-size:16px}
+.btn{font-size:17px;padding:13px 24px}
+h3,summary,.hdr-tile-txt b,.badge,.tag,th,.gh-label,.plugin-meta,.hdr-tile-txt span,.hdr-download .ver,footer.site nav a,.icon-credit{font-family:"Pixelify Sans","Vazirmatn",sans-serif}
+h3{font-weight:600;font-size:20px;letter-spacing:.01em}
+summary{font-weight:600;font-size:17px}
+.hdr-tile-txt b{font-weight:600;font-size:15px}
+.hdr-tile-txt span{font-size:12px}
+.badge,.tag{font-weight:500}
+.gh-num{font-family:"Minecraft Five","Vazirmatn",sans-serif;font-weight:400;font-size:25px}
+code{font-family:"Pixelify Sans","Vazirmatn",sans-serif;font-size:.98em}
+pre,pre code{font-family:"Space Grotesk","Vazirmatn",sans-serif}
+input,select,textarea,button{font-family:inherit}
+[lang="fa"] h1,[lang="fa"] h2,[dir="rtl"] h1,[dir="rtl"] h2{letter-spacing:0;font-weight:800}
+[lang="fa"] h3,[dir="rtl"] h3{letter-spacing:0}
+/* header: no glow */
+.hdr-shell,header.site.is-scrolled .hdr-shell,header.site.is-open .hdr-shell,header.site.is-open.is-scrolled .hdr-shell{
+ box-shadow:0 14px 34px rgba(0,0,0,calc(var(--p)*.38))}
+.hdr-shell::after{display:none}
+.hdr-download,.hdr-download:hover{box-shadow:none;background:var(--acc)}
+.gh-star-btn,.gh-star-btn:hover{box-shadow:none}
+.hdr-menu-btn{background:rgba(19,26,36,.55)}
+.hdr-tile-ic{background:#18212f;box-shadow:none}
+.hdr-panel{box-shadow:0 18px 40px rgba(0,0,0,.48)}
