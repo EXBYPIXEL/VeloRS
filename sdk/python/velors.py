@@ -87,6 +87,32 @@ class Player:
             "player.has_permission", player=self.name,
             node=node, op=self.op).get("result"))
 
+    @property
+    def world(self):
+        return World(self._plugin, self.dimension)
+
+    @property
+    def inventory(self):
+        return Inventory(self._plugin, self.name)
+
+    def get_health(self):
+        return self._plugin.host_call("player.health", player=self.name)["health"]
+
+    def set_health(self, health):
+        return self._plugin.host_call("player.set_health", player=self.name, health=health)
+
+    def set_gamemode(self, gamemode):
+        return self._plugin.host_call("player.set_gamemode", player=self.name, gamemode=gamemode)
+
+    def get_food(self):
+        return self._plugin.host_call("player.food", player=self.name)["food"]
+
+    def set_food(self, food):
+        return self._plugin.host_call("player.set_food", player=self.name, food=food)
+
+    def add_xp(self, amount):
+        return self._plugin.host_call("player.add_xp", player=self.name, amount=amount)
+
     def send_actionbar(self, message):
         return self._plugin.host_call(
             "player.send_actionbar", player=self.name,
@@ -135,6 +161,48 @@ class Player:
 
     def clear_custom_ui(self):
         return self._plugin.ui.clear_custom(self)
+
+
+class World:
+    """Block access is dimension aware; world spawn is Overworld only."""
+
+    def __init__(self, plugin, dimension=0):
+        self._plugin, self.dimension = plugin, dimension
+
+    def get_block(self, x, y, z):
+        return self._plugin.host_call("world.get_block", x=x, y=y, z=z, dimension=self.dimension)
+
+    def set_block(self, x, y, z, block):
+        return self._plugin.host_call("world.set_block", position={"x": x, "y": y, "z": z}, block=block, dimension=self.dimension)
+
+    def get_spawn(self):
+        return self._plugin.host_call("world.get_spawn", dimension=self.dimension)["position"]
+
+    def set_spawn(self, x, y, z):
+        return self._plugin.host_call("world.set_spawn", position={"x": x, "y": y, "z": z}, dimension=self.dimension)
+
+    def get_biome(self, x, z):
+        return self._plugin.host_call("world.get_biome", x=x, z=z, dimension=self.dimension)
+
+
+class Inventory:
+    def __init__(self, plugin, player):
+        self._plugin, self.player = plugin, player
+
+    def get_contents(self):
+        return self._plugin.host_call("player.inventory", player=self.player)["inventory"]
+
+    def set_item(self, slot, item, count=1):
+        return self._plugin.host_call("inventory.set_item", player=self.player, slot=slot, item=item, count=count)
+
+    def add_item(self, item, count=1):
+        return self._plugin.host_call("player.give", player=self.player, item=item, count=count)
+
+    def remove_item(self, item, count=1):
+        return self._plugin.host_call("inventory.remove_item", player=self.player, item=item, count=count)
+
+    def clear(self):
+        return self._plugin.host_call("inventory.clear", player=self.player)
 
 
 class Ui:
@@ -294,6 +362,12 @@ class Event:
             return Player(self._plugin, value)
         return value
 
+    def cancel(self):
+        self.data["cancelled"] = True
+
+    def is_cancelled(self):
+        return bool(self.data.get("cancelled", False))
+
     def __setattr__(self, key, value):
         if key in ("data", "name", "_plugin"):
             object.__setattr__(self, key, value)
@@ -384,7 +458,16 @@ class Plugin:
                         "method": "host.call",
                         "params": {"call": call, "args": args}})
             while True:
-                msg = self._read_message()
+                # An inline event handler may make another host call. That
+                # nested call can read this outer call's response first.
+                # Recover only our matching queued response, leaving others
+                # in order for their respective waiters (or the main loop).
+                msg = next((p for p in self._pending
+                            if p.get("id") == req_id and "method" not in p), None)
+                if msg is not None:
+                    self._pending.remove(msg)
+                else:
+                    msg = self._read_message()
                 if msg is None:
                     raise RuntimeError("server closed the plugin pipe")
                 if msg.get("id") == req_id and "method" not in msg:
@@ -414,6 +497,21 @@ class Plugin:
 
     def players(self):
         return [Player(self, p) for p in self.host_call("players.list")]
+
+    def get_player(self, name):
+        return Player(self, self.host_call("player.get", player=name))
+
+    def get_online_players(self):
+        return self.players()
+
+    def get_world(self, dimension=0):
+        return World(self, dimension)
+
+    def event_info(self, event):
+        return self.host_call("events.info", event=event)
+
+    def event_counts(self):
+        return self.host_call("events.counts")
 
     def get_config(self):
         self.config = self.host_call("config.get")
