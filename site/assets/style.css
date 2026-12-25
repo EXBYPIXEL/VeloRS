@@ -888,3 +888,9 @@ header.site.is-open.is-scrolled .hdr-shell{border-bottom:none}
  .hub-tools select{flex:1 1 100%}
 }
 @media(max-width:380px){#plugin-grid{grid-template-columns:1fr 1fr}.plugin-card .tag:nth-child(n+3){display:none}}
+/* ===== velors-store22: every plugin image is square 1:1 ===== */
+.plugin-card-img img{aspect-ratio:1/1;object-fit:cover;object-position:center}
+.plugin-cover{aspect-ratio:1/1;object-fit:cover;object-position:center}
+.plugin-shots img{aspect-ratio:1/1;object-fit:cover;object-position:center}
+.plugin-icon{aspect-ratio:1/1;object-fit:cover;object-position:center}
+@media(max-width:640px){.plugin-card-img img{aspect-ratio:1/1}}
