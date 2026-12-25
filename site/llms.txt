@@ -7,6 +7,7 @@
 - [Home](https://velors-mc.github.io/VeloRS/): overview, features, FAQ
 - [Docs](https://velors-mc.github.io/VeloRS/docs/): complete Plugin API documentation for Rust, Python, Go and PHP - quick start, manifest, commands, events, host API, UI (forms/scoreboard/bossbar/custom JSON UI), custom mob AI, scheduler, services, storage, SDK reference, publishing
 - [Plugin Store](https://velors-mc.github.io/VeloRS/plugins/): reviewed plugins for velors, submit-a-plugin review flow
+- [Tools](https://velors-mc.github.io/VeloRS/tools/): plugin scaffold generator with compile commands (Rust/Python/Go/PHP), manifest validator, square 1:1 cover cropper, form builder
 - [Download](https://velors-mc.github.io/VeloRS/download/): Android APK, Windows and Linux builds via GitHub Releases
 - [Install](https://velors-mc.github.io/VeloRS/install/): setup guide, operator/whitelist, server.properties keys, troubleshooting
 - [Benchmark](https://velors-mc.github.io/VeloRS/benchmark/): measured performance - 20 TPS at 100 active players, ~50 ms chat RTT, 300 joined, on a 1.5-core local VM with clients co-located (2026-12-25)

@@ -85,4 +85,10 @@
   <changefreq>weekly</changefreq>
   <priority>0.85</priority>
  </url>
+  <url>
+    <loc>https://velors-mc.github.io/VeloRS/tools/</loc>
+    <lastmod>2026-12-26</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.9</priority>
+  </url>
 </urlset>
