@@ -74,7 +74,7 @@
 //! Event-catalog honesty (re-audited 2026-12-16 against every
 //! `fire_plugin_before/after` + `fire_next_wave_before/after`
 //! call site in `server.rs` plus the internal fires in this
-//! file): 223 catalog events, 101 wired (55 before|after,
+//! file): 223 catalog events, 102 wired (56 before|after,
 //! 9 before-only, 37 after-only — see [`WIRED_PHASES`]).
 //! The 25 promotions are the server.rs wave-2 hooks verified
 //! at their trigger sites (18 before|after, 7 after-only);
@@ -2491,8 +2491,8 @@ pub const EVENT_CATALOG: &[EventDef] = &[
        "world, dimension, seed","WorldInitEvent",false,
        "server.rs Game::new before world.load (generator ready)"),
     ev("world.spawn_change","world","before|after",true,&["spawn_position"],
-       "dimension, spawn_position","SpawnChangeEvent",false,
-       "server.rs setworldspawn + world.set_spawn action; cancelled=keep spawn"),
+       "dimension, spawn_position","SpawnChangeEvent",true,
+       "WIRED server.rs /setworldspawn command + plugins.rs world.set_spawn host call; cancelled=keep spawn, rewrite uses validated coordinates; plugin after=queued; command after=applied"),
     ev("world.chunk_populate","world","after",false,&[],
        "chunk, dimension","ChunkPopulateEvent (PocketMine)",false,
        "server.rs chunk decoration/populate finish; after only, gate has_listeners"),
@@ -3119,7 +3119,7 @@ pub fn event_catalog_json(category: Option<&str>) -> Json {
 /// server.rs hook, add/extend the row here in the same
 /// change — that is the wired claim.
 pub const WIRED_PHASES: &[(&str, &str)] = &[
-    // before|after (55)
+    // before|after (56)
     ("block.break", "before|after"), ("block.place", "before|after"),
     ("entity.damage", "before|after"), ("entity.spawn", "before|after"),
     ("player.chat", "before|after"), ("player.command", "before|after"),
@@ -3140,6 +3140,7 @@ pub const WIRED_PHASES: &[(&str, &str)] = &[
     ("server.command", "before|after"),
     ("server.shutdown", "before|after"),
     ("world.save", "before|after"),
+    ("world.spawn_change", "before|after"),
     ("world.thunder_change", "before|after"),
     ("world.time_skip", "before|after"),
     // before|after completed 2026-12-16 in this file:
@@ -3334,7 +3335,7 @@ pub const SNAPSHOT_AFTER_EVENTS: &[&str] = &[
 
 /// Honest event counts, derived from the tables (never
 /// hand-typed): `(catalog, wired, next_wave, unqueued)`.
-/// Today `(223, 101, 5, 117)`; wired only moves when the
+/// Today `(223, 102, 5, 116)`; wired only moves when the
 /// integrator lands a verified hook + [`WIRED_PHASES`] row
 /// in the same merge (plan §2/§6 was 69 -> 80 -> 91 -> 99;
 /// waves 1+2 landed together in server.rs, so the count
@@ -3342,7 +3343,8 @@ pub const SNAPSHOT_AFTER_EVENTS: &[&str] = &[
 /// +1 host-call gate (world.time_change; weather_change/
 /// explosion only completed their before phase) -> 98,
 /// +1 snapshot gliding edge -> 99, +1 snapshot swimming
-/// edge -> 100, +1 snapshot hand-swap diff -> 101, and
+/// edge -> 100, +1 snapshot hand-swap diff -> 101,
+/// +1 world.spawn_change -> 102, and
 /// only the 5 X events remain queued).
 pub fn event_counts() -> (usize, usize, usize, usize) {
     let catalog = EVENT_CATALOG.len();
@@ -4680,6 +4682,17 @@ pub fn world_event_payload(dimension: i32, extra: Json) -> Json {
 
 pub fn server_event_payload(extra: Json) -> Json {
     merge_payload(json!({}), extra)
+}
+
+/// Overworld spawn position accepted by both the plugin host and command gate.
+/// Unlike a generic teleport, a world spawn needs a valid build-height Y.
+pub(crate) fn world_spawn_position(pos: &Json) -> Option<(f64, f64, f64)> {
+    let axis = |key: &str, lo: f64, hi: f64| pos.get(key)
+        .and_then(|v| v.as_f64())
+        .filter(|n| n.is_finite() && (lo..=hi).contains(n));
+    Some((axis("x", -30_000_000.0, 30_000_000.0)?,
+          axis("y", -64.0, 319.0)?,
+          axis("z", -30_000_000.0, 30_000_000.0)?))
 }
 
 /// Validated view of a before-event result. Only fields the
@@ -8933,7 +8946,7 @@ impl PluginManager {
     fn world_info(&self) -> Json {
         let mut info = json!({});
         for src in [&self.snapshot_server, &self.snapshot_world] {
-            for key in ["time_of_day", "weather", "tick"] {
+            for key in ["time_of_day", "weather", "tick", "spawn_position"] {
                 if let Some(v) = src.get(key) {
                     info[key] = v.clone();
                 }
@@ -10701,6 +10714,38 @@ impl PluginManager {
                 Err("not_available: world.get_block needs a host \
                      callback (set_host_callbacks) or world snapshot \
                      block data from server.rs".into())
+            }
+            "world.get_spawn" => {
+                if Self::read_dimension(call, args)?.unwrap_or(0) != 0 {
+                    return Err("invalid_argument: world spawn is Overworld only".into());
+                }
+                let info = self.world_info();
+                let pos = info.get("spawn_position")
+                    .filter(|p| world_spawn_position(p).is_some())
+                    .ok_or("not_available: no spawn_position in world/server snapshot")?;
+                Ok(json!({"dimension": 0, "position": pos}))
+            }
+            "world.set_spawn" => {
+                if Self::read_dimension(call, args)?.unwrap_or(0) != 0 {
+                    return Err("invalid_argument: world spawn is Overworld only".into());
+                }
+                let pos = args.get("position")
+                    .and_then(world_spawn_position)
+                    .ok_or("invalid_argument: world.set_spawn needs finite position {x,y,z} with x/z ±30000000 and y -64..319")?;
+                let payload = world_event_payload(0, json!({
+                    "spawn_position": {"x": pos.0, "y": pos.1, "z": pos.2},
+                    "source": plugin_id}));
+                let Some(mut ev) = self.gate_host_event("world.spawn_change", payload) else {
+                    return Ok(Self::cancelled_json());
+                };
+                // Reject an invalid rewrite as a whole; never apply partial coordinates.
+                let pos = ev.get("spawn_position").and_then(world_spawn_position)
+                    .unwrap_or(pos);
+                let position = json!({"x": pos.0, "y": pos.1, "z": pos.2});
+                ev["spawn_position"] = position.clone();
+                let a = json!({"dimension": 0, "position": position});
+                Ok(self.queue_and_fire_after(plugin_id, call, &a,
+                    "world.spawn_change", ev))
             }
             "world.get_time" | "world.time" => {
                 let info = self.world_info();
@@ -13281,9 +13326,9 @@ fn known_animation(name: &str) -> bool {
 fn required_capability(call: &str) -> Option<&'static str> {
     Some(match call {
         "world.get_block" | "world.get_time" | "world.time"
-        | "world.get_weather" | "world.weather"
+        | "world.get_spawn" | "world.get_weather" | "world.weather"
         | "world.get_biome" | "world.list_chunks" => "world.read",
-        "world.set_block" | "world.set_time"
+        "world.set_block" | "world.set_spawn" | "world.set_time"
         | "world.set_weather" | "world.drop_item"
         | "world.create_explosion" | "world.strike_lightning"
         | "world.play_sound" | "world.spawn_particle"
@@ -14450,7 +14495,7 @@ children = ["demo.kit"]
         // command reaches dispatch and reports "plugin not
         // running" — proof the gate passed, no handler ran.
         // No event wiring changes: wired stays 101/223.
-        assert_eq!(event_counts(), (223, 101, 5, 117));
+        assert_eq!(event_counts(), (223, 102, 5, 116));
         let dir = temp_dir("command-execution-gate");
         let mut mgr = PluginManager::new(dir.clone(), true);
         mgr.perm_defaults.insert(
@@ -15051,6 +15096,39 @@ entry = "demo.wasm"
             .unwrap_err().contains("out of range"));
         assert!(parse_typed_args(&cmd, &[], &sender).is_err());
         assert!(is_console_sender(&console_sender()));
+    }
+
+    #[test]
+    fn world_spawn_api_validates_and_queues() {
+        let dir = temp_dir("world-spawn-api");
+        let mut mgr = PluginManager::new(dir.clone(), true);
+        assert!(mgr.handle_host_call("demo", "world.get_spawn", &json!({}))
+            .unwrap_err().starts_with("not_available:"));
+        mgr.set_snapshot(json!([]), json!({"spawn_position": {
+            "x": 1.5, "y": 64.0, "z": -2.5}}));
+        assert_eq!(mgr.handle_host_call("demo", "world.get_spawn", &json!({}))
+            .unwrap()["position"], json!({"x": 1.5, "y": 64.0, "z": -2.5}));
+        for args in [json!({}), json!({"position": {"x": 0, "y": 64}}),
+            json!({"position": {"x": 30_000_001, "y": 64, "z": 0}}),
+            json!({"position": {"x": 0, "y": 320, "z": 0}}),
+            json!({"dimension": 1, "position": {"x": 0, "y": 64, "z": 0}})] {
+            assert!(mgr.handle_host_call("demo", "world.set_spawn", &args)
+                .unwrap_err().starts_with("invalid_argument:"));
+        }
+        assert!(mgr.drain_actions().is_empty());
+        assert_eq!(mgr.handle_host_call("demo", "world.set_spawn", &json!({
+            "position": {"x": 5.5, "y": 70.0, "z": -4.5}})).unwrap()["queued"], true);
+        let actions = mgr.drain_actions();
+        assert_eq!(actions.len(), 1);
+        assert_eq!(actions[0]["action"], "world.set_spawn");
+        assert_eq!(actions[0]["position"], json!({"x": 5.5, "y": 70.0, "z": -4.5}));
+        // A queued write must not fabricate a new live snapshot.
+        assert_eq!(mgr.handle_host_call("demo", "world.get_spawn", &json!({}))
+            .unwrap()["position"]["x"], 1.5);
+        assert_eq!(wired_phases("world.spawn_change"), "before|after");
+        assert_eq!(required_capability("world.get_spawn"), Some("world.read"));
+        assert_eq!(required_capability("world.set_spawn"), Some("world.write"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -15917,23 +15995,23 @@ entry = "main.py"
         // Derived honesty breakdown (2026-12-16 re-audit):
         // exact pins, so a promotion must move them in the
         // same change; identities must hold regardless.
-        assert_eq!(counts["unwired"], 122);
-        assert_eq!(counts["before_wired"], 64);
-        assert_eq!(counts["after_wired"], 92);
+        assert_eq!(counts["unwired"], 121);
+        assert_eq!(counts["before_wired"], 65);
+        assert_eq!(counts["after_wired"], 93);
         assert_eq!(counts["cancellable_catalog"], 189);
-        assert_eq!(counts["cancellable_today"], 63);
-        assert_eq!(counts["cancellable_not_honoured"], 126);
+        assert_eq!(counts["cancellable_today"], 64);
+        assert_eq!(counts["cancellable_not_honoured"], 125);
         // Mutable honesty (2026-12-16): catalog contract
         // vs before-wired vs rewritable today; the
         // not-honoured table is the only subtraction, and
         // identities must hold regardless of the pins.
         assert_eq!(counts["mutable_catalog"], 144);
         assert_eq!(counts["mutable_catalog_fields"], 194);
-        assert_eq!(counts["mutable_before_wired"], 58);
-        assert_eq!(counts["mutable_before_wired_fields"], 87);
-        assert_eq!(counts["mutable_today"], 52);
-        assert_eq!(counts["mutable_today_fields"], 71);
-        assert_eq!(counts["mutable_not_before_wired"], 86);
+        assert_eq!(counts["mutable_before_wired"], 59);
+        assert_eq!(counts["mutable_before_wired_fields"], 88);
+        assert_eq!(counts["mutable_today"], 53);
+        assert_eq!(counts["mutable_today_fields"], 72);
+        assert_eq!(counts["mutable_not_before_wired"], 85);
         assert_eq!(counts["mutable_rewrite_not_honoured"], 14);
         assert_eq!(
             counts["mutable_rewrite_not_honoured_fields"], 16);
@@ -16003,9 +16081,9 @@ entry = "main.py"
             + counts["cancellable_not_honoured"]
                 .as_u64().unwrap(),
             counts["cancellable_catalog"].as_u64().unwrap());
-        // before_wired = both + before-only (55 + 9);
+        // before_wired = both + before-only (56 + 9);
         // the one before-wired non-cancellable event is
-        // server.shutdown, hence 64 vs 63 cancellable.
+        // server.shutdown, hence 65 vs 64 cancellable.
         assert_eq!(counts["before_wired"].as_u64().unwrap(),
             counts["wired_before_after"].as_u64().unwrap()
             + counts["wired_before_only"].as_u64().unwrap());
@@ -16018,11 +16096,11 @@ entry = "main.py"
             .map(|c| c[key].as_u64().unwrap()).sum::<u64>();
         assert_eq!(sum("catalog"), catalog as u64);
         assert_eq!(sum("wired"), wired as u64);
-        assert_eq!(sum("unwired"), 122);
+        assert_eq!(sum("unwired"), 121);
         for (cat, total, wired_in) in [
             ("player", 63, 38), ("entity", 55, 19),
             ("block", 36, 8), ("inventory", 20, 11),
-            ("world", 18, 10), ("server", 12, 5),
+            ("world", 18, 11), ("server", 12, 5),
             ("vehicle", 8, 0), ("hanging", 2, 0),
         ] {
             let row = cats.iter()
@@ -16527,11 +16605,11 @@ entry = "main.py"
                 other => panic!("{} bad wired_phases {:?}", e.name, other),
             }
         }
-        // 55/9/37 = 101 wired: dimension_change completed
+        // 56/9/37 = 102 wired: world.spawn_change is now wired; previously dimension_change completed
         // before|after via the snapshot dimension diff
         // (2026-12-16); total unchanged, split re-pinned,
         // not loosened.
-        assert_eq!((both, before, after), (55, 9, 37),
+        assert_eq!((both, before, after), (56, 9, 37),
             "wired-phase audit drifted; update WIRED_PHASES + docs");
         assert_eq!(both + before + after, WIRED_PHASES.len());
         assert!(phase_wired("player.move", "before"));
@@ -16918,9 +16996,9 @@ entry = "main.py"
         // re-auditing server.rs fire sites and updating
         // WIRED_PHASES in the same change.
         assert_eq!(EVENT_CATALOG.len(), 223);
-        assert_eq!(WIRED_PHASES.len(), 101);
+        assert_eq!(WIRED_PHASES.len(), 102);
         assert_eq!(EVENT_CATALOG.iter().filter(|e| e.wired).count(),
-                   101);
+                   102);
         for e in EVENT_CATALOG {
             // cancellable_today is exactly the before-wired
             // subset of the catalog contract.
@@ -17386,7 +17464,7 @@ entry = "main.py"
             "player.bed_enter", json!({})).is_some());
         assert!(mgr.fire_next_wave_before(
             "player.sneak_toggle", json!({})).is_some());
-        assert_eq!(event_counts(), (223, 101, 5, 117));
+        assert_eq!(event_counts(), (223, 102, 5, 116));
         assert!(!mgr.fire_next_wave_after("no.such_event",
                                           json!({})));
         // Load announcement is consumed once, even with no
@@ -17408,7 +17486,7 @@ entry = "main.py"
         // Contracts mirror the queue exactly, in order, and
         // agree with the catalog (mutable, phases) + hooks.
         assert_eq!(X_CHANNEL_CONTRACTS.len(), 5);
-        assert_eq!(event_counts(), (223, 101, 5, 117));
+        assert_eq!(event_counts(), (223, 102, 5, 116));
         for (contract, name) in X_CHANNEL_CONTRACTS.iter()
             .zip(NEXT_WAVE_EVENTS.iter())
         {
@@ -17556,7 +17634,7 @@ entry = "main.py"
         assert_eq!(mgr.gate_x_intent(
             "inventory.craft", json!({})), XGate::Invalid,
             "non-X event has no X gate");
-        assert_eq!(event_counts(), (223, 101, 5, 117),
+        assert_eq!(event_counts(), (223, 102, 5, 116),
             "X dispatch must not move the wired count");
         assert_eq!(wave_wired_target(3), 106,
             "106 stays a target, not a claim");
@@ -17580,7 +17658,7 @@ entry = "main.py"
             assert!(event_def(name).unwrap().wiring
                 .contains("NOT fired yet"), "{}", name);
         }
-        assert_eq!(event_counts(), (223, 101, 5, 117));
+        assert_eq!(event_counts(), (223, 102, 5, 116));
         let dir = temp_dir("hostgates2");
         let mut mgr = PluginManager::new(dir.clone(), true);
         mgr.set_snapshot(
@@ -17645,7 +17723,7 @@ entry = "main.py"
             assert!(event_def(name).unwrap().wiring
                 .contains("NOT fired yet"), "{}", name);
         }
-        assert_eq!(event_counts(), (223, 101, 5, 117));
+        assert_eq!(event_counts(), (223, 102, 5, 116));
         assert_eq!(wave_wired_target(3), 106);
         // Phase split: 55 before|after / 9 before / 37 after
         // (gliding/swim/swap_hand after-only snapshot edges
@@ -17713,7 +17791,7 @@ entry = "main.py"
         }
         assert!(event_def("entity.despawn").unwrap().wiring
             .contains("does NOT honour it yet"));
-        assert_eq!(event_counts(), (223, 101, 5, 117));
+        assert_eq!(event_counts(), (223, 102, 5, 116));
         let dir = temp_dir("hostgates4");
         let mut mgr = PluginManager::new(dir.clone(), true);
         mgr.set_snapshot(
@@ -17754,7 +17832,7 @@ entry = "main.py"
     fn wave_plan_counts_and_duplicate_after_guard() {
         // Waves 1 (S) + 2 (M) landed in server.rs, +1 host-call
         // gate in this file + snapshot gliding/swimming
-        // edges: 101 wired today; only wave 3 (5 X
+        // edges: 102 wired today; only wave 3 (5 X
         // events) -> 106.
         for (wave, n, target) in
             [(1u8, 0usize, 101usize), (2, 0, 101), (3, 5, 106)]
@@ -17763,7 +17841,7 @@ entry = "main.py"
                 .filter(|h| h.wave == wave).count(), n);
             assert_eq!(wave_wired_target(wave), target);
         }
-        assert_eq!(event_counts(), (223, 101, 5, 117));
+        assert_eq!(event_counts(), (223, 102, 5, 116));
         // Honest cancellable-before: 0/5 — every remaining
         // row is X-class with no channel yet.
         assert_eq!(NEXT_WAVE_HOOKS.iter()
@@ -17997,6 +18075,18 @@ class Demo(Plugin):
     @on("world.save")
     def save(self, e):
         e.cancelled = True
+    @on("world.spawn_change")
+    def spawn(self, e):
+        if e.spawn_position["x"] < 0:
+            e.cancelled = True
+        elif e.spawn_position["x"] == 5:
+            e.spawn_position = {"x": 9, "y": 70, "z": 9}
+        else:
+            e.spawn_position = {"x": 0, "y": 500, "z": 0}
+    @on("world.spawn_change", phase="after")
+    def spawn_after(self, e):
+        self.host_call("kv.set", key="last_spawn", value=e.spawn_position)
+
 if __name__ == "__main__":
     Demo().run()
 "#).unwrap();
@@ -18019,7 +18109,7 @@ entry = "main.py"
                      "entity.regain_health", "player.velocity",
                      "entity.potion_effect", "player.food_change",
                      "player.exp_change", "entity.teleport",
-                     "world.save", "server.shutdown"] {
+                     "world.save", "world.spawn_change", "server.shutdown"] {
             assert!(event_def(name).unwrap().wired, "{}", name);
             assert_eq!(wired_phases(name), "before|after", "{}", name);
             assert!(!NEXT_WAVE_EVENTS.contains(&name), "{}", name);
@@ -18060,12 +18150,18 @@ entry = "main.py"
         // world.save cancelled by handler: nothing queued.
         assert_eq!(call(&mut mgr, "server.save",
             json!({}))["cancelled"], true);
+        assert_eq!(call(&mut mgr, "world.set_spawn", json!({
+            "position": {"x": -1, "y": 64, "z": 0}}))["cancelled"], true);
+        assert_eq!(call(&mut mgr, "world.set_spawn", json!({
+            "position": {"x": 5, "y": 64, "z": 1}}))["queued"], true);
+        assert_eq!(call(&mut mgr, "world.set_spawn", json!({
+            "position": {"x": 6, "y": 65, "z": 2}}))["queued"], true);
         let actions = mgr.drain_actions();
         let by = |kind: &str| actions.iter()
             .find(|a| a["action"] == kind)
             .unwrap_or_else(|| panic!("no {} in {:?}", kind, actions))
             .clone();
-        assert_eq!(actions.len(), 10, "{:?}", actions);
+        assert_eq!(actions.len(), 12, "{:?}", actions);
         assert_eq!(by("broadcast")["message"], "hello");
         assert_eq!(by("command.dispatch")["command"], "say x");
         assert_eq!(by("world.set_time")["time_of_day"], 1100);
@@ -18076,6 +18172,10 @@ entry = "main.py"
         assert_eq!(by("player.set_food")["food"], 10.0);
         assert_eq!(by("player.add_xp")["amount"], 7);
         assert_eq!(by("entity.teleport")["position"]["x"], 9.0);
+        let spawn: Vec<_> = actions.iter().filter(|a| a["action"] == "world.set_spawn").collect();
+        assert_eq!(spawn.len(), 2);
+        assert_eq!(spawn[0]["position"], json!({"x": 9.0, "y": 70.0, "z": 9.0}));
+        assert_eq!(spawn[1]["position"], json!({"x": 6.0, "y": 65.0, "z": 2.0}));
         // After phase observed the queued broadcast (kv poll).
         for _ in 0..50 {
             mgr.poll();
@@ -18102,7 +18202,7 @@ entry = "main.py"
         // with invalid_argument and queue nothing; SDK-shaped
         // calls still queue. No event fires here, so the
         // honest wired count stays 101/223.
-        assert_eq!(event_counts(), (223, 101, 5, 117));
+        assert_eq!(event_counts(), (223, 102, 5, 116));
         let dir = temp_dir("legacy-write-validation");
         let mut mgr = PluginManager::new(dir.clone(), true);
         let bad: &[(&str, Json)] = &[
@@ -18195,7 +18295,7 @@ entry = "main.py"
         // and clear-slot/clear-name idioms still queue.
         // No event wiring changes: honest count stays,
         // the 5 X events remain unwired.
-        assert_eq!(event_counts(), (223, 101, 5, 117));
+        assert_eq!(event_counts(), (223, 102, 5, 116));
         for name in NEXT_WAVE_EVENTS {
             assert!(!event_def(name).unwrap().wired, "{}", name);
             assert!(!cancellable_today(name), "{}", name);
@@ -18342,7 +18442,7 @@ entry = "main.py"
         // spawning threads. Bad shapes now refuse and
         // mutate nothing; SDK-shaped calls still work.
         // No event wiring changes: honest count stays.
-        assert_eq!(event_counts(), (223, 101, 5, 117));
+        assert_eq!(event_counts(), (223, 102, 5, 116));
         let dir = temp_dir("stateful-host-validation");
         std::fs::create_dir_all(dir.join("data")).unwrap();
         let mut mgr = PluginManager::new(dir.clone(), true);
@@ -18565,7 +18665,7 @@ entry = "main.py"
         // 2026-12-16 vitals/entity hardening wave, this
         // file only: refused calls queue/fire nothing,
         // wired stays 101/223.
-        assert_eq!(event_counts(), (223, 101, 5, 117));
+        assert_eq!(event_counts(), (223, 102, 5, 116));
         let dir = temp_dir("vitals");
         let mut mgr = PluginManager::new(dir.clone(), true);
         mgr.set_snapshot(
@@ -18650,7 +18750,7 @@ entry = "main.py"
         // 2026-12-16 animation/sound hardening wave, this
         // file only: refused calls queue/fire nothing,
         // wired stays 101/223.
-        assert_eq!(event_counts(), (223, 101, 5, 117));
+        assert_eq!(event_counts(), (223, 102, 5, 116));
         let dir = temp_dir("animsound");
         let mut mgr = PluginManager::new(dir.clone(), true);
         mgr.set_snapshot(
@@ -18726,7 +18826,7 @@ entry = "main.py"
         // 2026-12-16 gated-write hardening wave, this
         // file only: refused calls queue/fire nothing,
         // wired stays 101/223.
-        assert_eq!(event_counts(), (223, 101, 5, 117));
+        assert_eq!(event_counts(), (223, 102, 5, 116));
         let dir = temp_dir("gatedwrites");
         let mut mgr = PluginManager::new(dir.clone(), true);
         mgr.set_snapshot(
@@ -18818,7 +18918,7 @@ entry = "main.py"
         // it from the mutable event record) used to answer
         // true for every node. Refused calls queue/fire
         // nothing, wired stays 101/223.
-        assert_eq!(event_counts(), (223, 101, 5, 117));
+        assert_eq!(event_counts(), (223, 102, 5, 116));
         let dir = temp_dir("hasperm");
         let mut mgr = PluginManager::new(dir.clone(), true);
         mgr.set_snapshot(
@@ -18903,7 +19003,7 @@ entry = "main.py"
         // fall through to console in server.rs, and forged
         // op/console fields rode queued actions. Refused
         // calls queue/fire nothing, wired stays 101/223.
-        assert_eq!(event_counts(), (223, 101, 5, 117));
+        assert_eq!(event_counts(), (223, 102, 5, 116));
         let dir = temp_dir("player-identity");
         let mut mgr = PluginManager::new(dir.clone(), true);
         mgr.set_snapshot(
@@ -19019,7 +19119,7 @@ entry = "main.py"
         // retarget to dimension 0 / the caller's own
         // stats, or echo unbounded. Refused reads mutate/
         // queue/fire nothing, wired stays 101/223.
-        assert_eq!(event_counts(), (223, 101, 5, 117));
+        assert_eq!(event_counts(), (223, 102, 5, 116));
         let dir = temp_dir("read-query");
         let mut mgr = PluginManager::new(dir.clone(), true);
         mgr.set_snapshot(json!([
@@ -19168,7 +19268,7 @@ entry = "main.py"
         // so mirror/pending and applier cannot disagree
         // on defaults or identity. Refused calls mutate/
         // queue/fire nothing, wired stays 101/223.
-        assert_eq!(event_counts(), (223, 101, 5, 117));
+        assert_eq!(event_counts(), (223, 102, 5, 116));
         let dir = temp_dir("ui-canonical");
         let mut mgr = PluginManager::new(dir.clone(), true);
         mgr.set_snapshot(json!([
@@ -19301,7 +19401,7 @@ entry = "main.py"
         // instead of silently defaulting (some fail-open:
         // dropped permission node, console allowed,
         // capability granted). Wired stays 101/223.
-        assert_eq!(event_counts(), (223, 101, 5, 117));
+        assert_eq!(event_counts(), (223, 102, 5, 116));
         let dir = temp_dir("registration");
         let mut mgr = PluginManager::new(dir.clone(), true);
         mgr.plugins.push(Plugin {

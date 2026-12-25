@@ -9822,6 +9822,8 @@ impl Game {
             "tick": self.total_ticks,
             "time_of_day": self.time_of_day,
             "weather": self.weather,
+            "spawn_position": {"x": self.world_spawn.0,
+                               "y": self.world_spawn.1, "z": self.world_spawn.2},
             // 072-wave2-C: server.tps read feed.
             "tps": self.tps_mspt().0,
             "mspt": self.tps_mspt().1,
@@ -10356,6 +10358,14 @@ impl Game {
                         (get("x"), get("y"), get("z")), dim, block);
                     self.set_block_broadcast(
                         (get("x"), get("y"), get("z")), dim, block, runtime);
+                }
+                "world.set_spawn" => {
+                    if let Some((x, y, z)) = action.get("position")
+                        .and_then(crate::plugins::world_spawn_position)
+                    {
+                        self.world_spawn = (x as f32, y as f32, z as f32);
+                        self.broadcast(set_spawn_position_packet(self.world_spawn), None, None);
+                    }
                 }
                 "world.set_time" => {
                     let time = action.get("time_of_day")
@@ -48223,15 +48233,45 @@ impl Game {
                 }
             }
         }
-        let result = {
+        let mut result = {
             let mut ctx = CmdCtx {
                 game: self,
                 sender: addr,
             };
             commands::execute_command(&mut ctx, command_line)
         };
-        for effect in &result.effects {
-            self.apply_command_effect(addr, effect.clone());
+        for effect in &mut result.effects {
+            if let Effect::SetWorldSpawn { position } = effect {
+                let requested = *position;
+                let pos = json!({"x": requested.0, "y": requested.1, "z": requested.2});
+                if crate::plugins::world_spawn_position(&pos).is_none() {
+                    return commands::CommandResult { success: false,
+                        messages: vec![(false, "World spawn position is out of range".into())],
+                        effects: Vec::new() };
+                }
+                let payload = crate::plugins::world_event_payload(0, json!({
+                    "spawn_position": pos, "source": "command"}));
+                let Some(mut event) = self.fire_next_wave_before("world.spawn_change", payload) else {
+                    return commands::CommandResult { success: false,
+                        messages: vec![(false, "World spawn change cancelled by a plugin".into())],
+                        effects: Vec::new() };
+                };
+                if let Some((x, y, z)) = event.get("spawn_position")
+                    .and_then(crate::plugins::world_spawn_position) {
+                    *position = (x as f32, y as f32, z as f32);
+                }
+                if *position != requested {
+                    let angle_ignored = result.messages.iter().any(|(_, m)| m.contains("angle not applied"));
+                    result.messages = vec![(true, format!("Set the world spawn point to {}, {}, {} (adjusted by plugin){}",
+                        position.0 as i32, position.1 as i32, position.2 as i32,
+                        if angle_ignored { " (angle not applied yet)" } else { "" }))];
+                }
+                event["spawn_position"] = json!({"x": position.0, "y": position.1, "z": position.2});
+                self.apply_command_effect(addr, effect.clone());
+                self.fire_next_wave_after("world.spawn_change", event);
+            } else {
+                self.apply_command_effect(addr, effect.clone());
+            }
         }
         result
     }
