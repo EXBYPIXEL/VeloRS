@@ -1,0 +1,9 @@
+pub const WELCOME: &str = "Welcome to the server!";
+pub const PLAYER_JOINED: &str = "{player} joined the game";
+pub const PLAYER_LEFT: &str = "{player} left the game";
+pub const RESTARTING: &str = "The server is restarting";
+pub const MAINTENANCE: &str = "The server is under maintenance";
+pub const KICKED_BY_OPERATOR: &str = "Kicked by operator";
+pub const BANNED: &str = "You are banned from this server";
+pub const TIMEOUT: &str = "Connection timed out";
+pub const SERVER_FULL: &str = "The server is full";
