@@ -28,8 +28,8 @@
 <link rel="icon" type="image/png" href="../assets/favicon.png">
 <link rel="apple-touch-icon" href="../assets/favicon.png">
 <link rel="manifest" href="../site.webmanifest">
-<link rel="preload" href="../assets/fonts/minecraft-five-bold.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="../assets/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="../assets/style.css?v=docs18-20251225">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"ItemList","name":"velors plugins","description":"Reviewed Minecraft Bedrock server plugins for velors","url":"https://velors-mc.github.io/VeloRS/plugins/","itemListElement":[{"@type":"SoftwareApplication","name":"ScoreHud","applicationCategory":"GameApplication","operatingSystem":"Android, Windows, Linux","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}]}</script>
+<link rel="preload" href="../assets/fonts/minecraft-five-bold.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="../assets/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="../assets/style.css?v=store19-20251225">
+<script type="application/ld+json" id="plugin-itemlist">{"@context": "https://schema.org", "@type": "ItemList", "name": "velors Plugin Store", "description": "Reviewed Minecraft Bedrock server plugins for velors, each with its own page", "url": "https://velors-mc.github.io/VeloRS/plugins/", "numberOfItems": 2, "itemListElement": [{"@type": "ListItem", "position": 1, "url": "https://velors-mc.github.io/VeloRS/plugins/scorehud/", "item": {"@type": "SoftwareApplication", "name": "ScoreHud", "description": "Live scoreboard sidebar with tags for online players, TPS, weather and more.", "url": "https://velors-mc.github.io/VeloRS/plugins/scorehud/", "image": "https://velors-mc.github.io/VeloRS/plugins/scorehud/cover.svg", "applicationCategory": "GameApplication", "operatingSystem": "Android, Windows, Linux", "softwareVersion": "1.0.0", "author": {"@type": "Person", "name": "RealityRoham"}, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}}, {"@type": "ListItem", "position": 2, "url": "https://velors-mc.github.io/VeloRS/plugins/showcase/", "item": {"@type": "SoftwareApplication", "name": "Showcase", "description": "Official example: scoreboard, boss bar, forms, custom JSON UI and custom mob AI in one plugin.", "url": "https://velors-mc.github.io/VeloRS/plugins/showcase/", "image": "https://velors-mc.github.io/VeloRS/plugins/showcase/cover.svg", "applicationCategory": "GameApplication", "operatingSystem": "Android, Windows, Linux", "softwareVersion": "1.0.0", "author": {"@type": "Person", "name": "velors"}, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}}]}</script>
 </head>
 <body>
 <!-- Pixelarticons by Gerrit Halfmann, MIT License. See assets/ICONS-LICENSE.txt -->
@@ -44,23 +44,33 @@
 
 
 <h2 id="hub"><svg class="ic ic-head" aria-hidden="true" focusable="false"><use href="#px-package"></use></svg>Plugin hub</h2>
-<p>Discover reviewed plugins for velors, or submit your own. Every submission is checked automatically, reviewed before listing, and only approved plugins appear here — like Poggit, but for velors.</p>
+<p>Discover reviewed plugins for velors, or submit your own. Every plugin gets its own page: your uploaded image, your README as the description, and search-ready metadata. Submissions are checked automatically and reviewed before listing — like Poggit, but for velors.</p>
 <div class="hub-tools" role="search">
 <input id="plugin-search" type="search" placeholder="Search plugins…" aria-label="Search plugins">
 <select id="plugin-category" aria-label="Filter by category"><option value="">All categories</option><option>UI</option><option>Gameplay</option><option>Admin</option><option>Example</option></select>
 </div>
 <div class="grid" id="plugin-grid">
-<article class="card plugin-card" data-name="scorehud" data-category="UI"><h3><svg class="ic ic-head" aria-hidden="true" focusable="false"><use href="#px-list"></use></svg>ScoreHud</h3><p>Live scoreboard sidebar with tags for online players, TPS, weather and more.</p><div class="tags"><span class="tag">UI</span><span class="tag purple">PHP</span><span class="tag">Reviewed</span></div><p class="plugin-meta">by RealityRoham · <a href="https://github.com/velors-mc/VeloRS/tree/main/plugins/scorehud" rel="noopener">Source</a></p></article>
-<article class="card plugin-card" data-name="showcase" data-category="Example"><h3><svg class="ic ic-head" aria-hidden="true" focusable="false"><use href="#px-star"></use></svg>Showcase</h3><p>Official example: scoreboard, boss bar, forms, custom JSON UI and custom mob AI in one plugin.</p><div class="tags"><span class="tag">Example</span><span class="tag purple">Python</span><span class="tag">Official</span></div><p class="plugin-meta">by velors · <a href="https://github.com/velors-mc/VeloRS/tree/main/examples/plugins" rel="noopener">Examples</a></p></article>
+<!-- plugin-cards:start -->
+<article class="card plugin-card" data-name="scorehud" data-category="UI">
+<a class="plugin-card-img" href="scorehud/"><img src="https://velors-mc.github.io/VeloRS/plugins/scorehud/cover.svg" alt="ScoreHud cover image" loading="lazy" width="1200" height="630"></a>
+<h3><a href="scorehud/">ScoreHud</a></h3><p>Live scoreboard sidebar with tags for online players, TPS, weather and more.</p>
+<div class="tags"><span class="tag">UI</span><span class="tag purple">PHP</span><span class="tag">v1.0.0</span><span class="tag">Reviewed</span></div>
+<p class="plugin-meta">by RealityRoham · <a href="scorehud/">Plugin page</a> · <a href="https://github.com/velors-mc/VeloRS/tree/main/plugins/scorehud" rel="noopener">Source</a></p></article>
+<article class="card plugin-card" data-name="showcase" data-category="Example">
+<a class="plugin-card-img" href="showcase/"><img src="https://velors-mc.github.io/VeloRS/plugins/showcase/cover.svg" alt="Showcase cover image" loading="lazy" width="1200" height="630"></a>
+<h3><a href="showcase/">Showcase</a></h3><p>Official example: scoreboard, boss bar, forms, custom JSON UI and custom mob AI in one plugin.</p>
+<div class="tags"><span class="tag">Example</span><span class="tag purple">Python</span><span class="tag">v1.0.0</span><span class="tag">Official</span></div>
+<p class="plugin-meta">by velors · <a href="showcase/">Plugin page</a> · <a href="https://github.com/velors-mc/VeloRS/tree/main/examples/plugins/showcase-python" rel="noopener">Source</a></p></article>
+<!-- plugin-cards:end -->
 </div>
 <p class="mut small" id="plugin-empty" hidden>No plugins match your search yet.</p>
 
 <h2 id="submit"><svg class="ic ic-head" aria-hidden="true" focusable="false"><use href="#px-upload"></use></svg>Submit a plugin</h2>
 <div class="steps-flow">
-<div class="step"><b>1. Submit</b><p>Fill the form — it opens a pre-filled GitHub issue with your plugin manifest.</p></div>
+<div class="step"><b>1. Submit</b><p>Fill the form, choose your plugin image and README — it opens a pre-filled GitHub issue. Drag the same image into the issue to upload it.</p></div>
 <div class="step"><b>2. Automated checks</b><p>A workflow validates the manifest, links and required fields and posts the result on the issue.</p></div>
 <div class="step"><b>3. Review</b><p>Maintainers and review agents check safety, license and that it really runs on velors.</p></div>
-<div class="step"><b>4. Listed</b><p>Approved plugins are added to the hub registry and appear on this page.</p></div>
+<div class="step"><b>4. Listed</b><p>Approved plugins get their own SEO page in the store, generated from your image and README.</p></div>
 </div>
 <form class="submit-form" id="submit-form">
 <label>Plugin name<input required name="name" maxlength="60" placeholder="MyPlugin"></label>
@@ -70,16 +80,32 @@
 <label>Language<select name="language"><option>Python</option><option>PHP</option><option>Go</option><option>Rust</option></select></label>
 <label>Category<select name="category"><option>Gameplay</option><option>UI</option><option>Admin</option><option>Example</option></select></label>
 <label>License<input required name="license" maxlength="60" placeholder="MIT"></label>
-<label class="wide">Description<textarea required name="description" rows="3" maxlength="300" placeholder="What does your plugin do?"></textarea></label>
+<label>Plugin page slug<input required name="slug" maxlength="49" pattern="[a-z0-9][a-z0-9-]{1,48}" placeholder="my-plugin"></label>
+<label>README URL (your description)<input required name="readme_url" type="url" placeholder="https://raw.githubusercontent.com/you/my-plugin/main/README.md"></label>
+<label>Plugin image upload<input name="image_file" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml"></label>
+<label>…or image URL in your repo<input name="image_url" type="url" placeholder="https://raw.githubusercontent.com/you/my-plugin/main/icon.png"></label>
+<label>Cover image URL (optional)<input name="cover_url" type="url" placeholder="1200×630 cover for your plugin page"></label>
+<label>Download URL (optional)<input name="download_url" type="url" placeholder="https://github.com/you/my-plugin/releases"></label>
+<label>Tags (comma separated)<input name="tags" maxlength="120" placeholder="economy, shop, gui"></label>
+<label class="wide">Short description (full description = your README)<textarea required name="description" rows="3" maxlength="300" placeholder="One line for search results and the store card"></textarea></label>
 <div class="wide btns" style="justify-content:flex-start"><button class="btn primary" type="submit">Submit for review on GitHub</button></div>
 </form>
-<p class="mut small">Submitting opens GitHub with everything pre-filled — just press “Submit new issue”. Nothing is listed until review passes.</p>
+<p class="mut small">Submitting opens GitHub with everything pre-filled. If you chose an image file, drag that same file into the issue to upload it, then press “Submit new issue”. Your README becomes the plugin page description and updates live when you edit it. Nothing is listed until review passes.</p>
 <script>
 const q=document.getElementById('plugin-search'),cat=document.getElementById('plugin-category'),cards=[...document.querySelectorAll('.plugin-card')],empty=document.getElementById('plugin-empty');
 function filter(){let n=0;for(const c of cards){const ok=(!q.value||c.textContent.toLowerCase().includes(q.value.toLowerCase()))&&(!cat.value||c.dataset.category===cat.value);c.hidden=!ok;if(ok)n++}empty.hidden=n>0}
 q.addEventListener('input',filter);cat.addEventListener('change',filter);
+const nameInput=document.querySelector('[name=name]'),slugInput=document.querySelector('[name=slug]');
+nameInput.addEventListener('input',()=>{if(!slugInput.dataset.touched)slugInput.value=nameInput.value.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')});
+slugInput.addEventListener('input',()=>slugInput.dataset.touched=1);
+const imgFile=document.querySelector('[name=image_file]');
 document.getElementById('submit-form').addEventListener('submit',e=>{e.preventDefault();const f=new FormData(e.target),m=Object.fromEntries(f.entries());
-const body='## Plugin submission\n\n```json\n'+JSON.stringify(m,null,2)+'\n```\n\n- [ ] Tested on velors\n- [ ] Source is public\n- [ ] License allows redistribution\n';
+const file=imgFile.files[0];delete m.image_file;
+if(!file&&!m.image_url){alert('Upload a plugin image or paste its URL in your repository.');imgFile.focus();return}
+if(file&&!m.image_url)m.image_url='ATTACHED_IN_ISSUE';
+m.tags=m.tags?m.tags.split(',').map(t=>t.trim()).filter(Boolean):[];
+for(const k of ['cover_url','download_url'])if(!m[k])delete m[k];
+const body='## Plugin submission\n\n```json\n'+JSON.stringify(m,null,2)+'\n```\n\n### Plugin image\n\n'+(file?'Drag your plugin image file ('+file.name+') here to upload it — it becomes your store page image.':'Image URL is in the manifest above.')+'\n\n- [ ] Tested on velors\n- [ ] Source is public\n- [ ] License allows redistribution\n- [ ] README is the full plugin description\n';
 const url='https://github.com/velors-mc/VeloRS/issues/new?labels=plugin-submission&title='+encodeURIComponent('[Plugin] '+m.name)+'&body='+encodeURIComponent(body);
 window.open(url,'_blank','noopener')});
 </script>
@@ -129,5 +155,5 @@ if __name__ == "__main__":
 </div></main>
 <footer class="site"><div class="wrap"><div class="cols"><div><p>velors is an independent, unofficial project and is not affiliated with, endorsed by, or sponsored by Mojang or Microsoft. Minecraft is a trademark of Mojang AB / Microsoft.</p>
 <p>Licensed under LGPL-3.0-or-later · <a href="https://github.com/velors-mc/VeloRS">Source on GitHub</a></p></div><nav aria-label="Footer"><a href="../"><svg class="ic ic-nav" aria-hidden="true" focusable="false"><use href="#px-home"></use></svg>Home</a><a href="../docs/"><svg class="ic ic-nav" aria-hidden="true" focusable="false"><use href="#px-book-open"></use></svg>Docs</a><a href="../plugins/"><svg class="ic ic-nav" aria-hidden="true" focusable="false"><use href="#px-package"></use></svg>Plugin Store</a><a href="../download/"><svg class="ic ic-nav" aria-hidden="true" focusable="false"><use href="#px-download"></use></svg>Download</a><a href="../install/"><svg class="ic ic-nav" aria-hidden="true" focusable="false"><use href="#px-terminal"></use></svg>Install</a><a href="../benchmark/"><svg class="ic ic-nav" aria-hidden="true" focusable="false"><use href="#px-chart-bar-big"></use></svg>Benchmark</a><a href="../fa/" hreflang="fa"><svg class="ic ic-nav" aria-hidden="true" focusable="false"><use href="#px-languages"></use></svg>فارسی</a></nav></div></div><p class="icon-credit">Pixel icons: <a href="https://icons.d2studio.dev" rel="noopener">icons-d2</a> · Pixelarticons by Gerrit Halfmann (<a href="../assets/ICONS-LICENSE.txt">MIT</a>)</p></footer>
-<script src="../assets/header.js?v=docs18-20251225" defer></script></body>
+<script src="../assets/header.js?v=store19-20251225" defer></script></body>
 </html>

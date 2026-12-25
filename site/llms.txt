@@ -20,3 +20,10 @@
 - PocketMine .phar plugins do not run directly; plugins use the velors SDK.
 - Subprocess plugins (Python/Go/PHP) are desktop-only; the Android APK has no interpreter.
 - velors is unofficial and not affiliated with Mojang or Microsoft.
+
+<!-- plugin-pages:start -->
+## Plugin Store pages
+
+- [ScoreHud](https://velors-mc.github.io/VeloRS/plugins/scorehud/): Live scoreboard sidebar with tags for online players, TPS, weather and more. (PHP, UI, by RealityRoham, v1.0.0)
+- [Showcase](https://velors-mc.github.io/VeloRS/plugins/showcase/): Official example: scoreboard, boss bar, forms, custom JSON UI and custom mob AI in one plugin. (Python, Example, by velors, v1.0.0)
+<!-- plugin-pages:end -->

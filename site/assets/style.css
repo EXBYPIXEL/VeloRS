@@ -809,3 +809,26 @@ header.site.is-open.is-scrolled .hdr-shell{border-bottom:none}
  .server-table td[data-label="velors 0.8.5"]{color:var(--mut)}
 }
 @media(prefers-reduced-motion:reduce){.bench-fill{animation:none}.term-caret{animation:none}}
+
+/* ===== velors-store19: per-plugin pages, README + uploaded image ===== */
+.plugin-card-img{display:block;margin:-20px -20px 4px;border-radius:14px 14px 0 0;overflow:hidden}
+.plugin-card-img img{width:100%;aspect-ratio:1200/630;object-fit:cover;display:block}
+.plugin-card h3 a{color:inherit;text-decoration:none}
+.plugin-card h3 a:hover{color:var(--acc)}
+.crumbs{color:var(--mut);font-size:14px;margin:18px 0}
+.crumbs a{color:var(--mut)}
+.plugin-hero{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:26px;align-items:center;margin:10px 0 30px}
+.plugin-cover{width:100%;aspect-ratio:1200/630;object-fit:cover;border-radius:18px;border:1px solid var(--line);display:block}
+.plugin-icon{width:72px;height:72px;border-radius:16px;border:1px solid var(--line);display:block;margin-bottom:12px;object-fit:cover;background:var(--card)}
+.plugin-hero h1{margin:0 0 8px}
+.plugin-layout{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:26px;align-items:start}
+.readme{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:8px 26px 22px;min-width:0;overflow-wrap:break-word}
+.readme img{max-width:100%;height:auto;border-radius:10px}
+.readme pre{overflow:auto}
+.plugin-side{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:6px 20px 18px;position:sticky;top:96px}
+.plugin-side h2{font-size:20px}
+.plugin-side dl{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:0}
+.plugin-side dt{color:var(--mut)}
+.plugin-side dd{margin:0;text-align:right;overflow-wrap:anywhere}
+.plugin-shots img{width:100%;border-radius:10px;border:1px solid var(--line);display:block;margin:8px 0}
+@media(max-width:860px){.plugin-hero,.plugin-layout{grid-template-columns:1fr}.plugin-side{position:static}.readme{padding:4px 17px 18px}}

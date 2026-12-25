@@ -8,14 +8,14 @@ body:
       value: |
         Fill this in, or use the form on the plugin hub page. Automated checks run first,
         then maintainers/review agents check safety, license and that it runs on velors.
-        Approved plugins are listed on the hub.
+        Approved plugins get their own SEO page in the Plugin Store, generated from your uploaded image and README.\n\n        **Plugin image is required:** drag your image file into this issue to upload it (or set image_url in the manifest).
   - type: textarea
     id: manifest
     attributes:
       label: Plugin manifest (JSON)
-      description: Paste a JSON object with name, author, repository, version, language, category, license, description.
+      description: Paste a JSON object with slug, name, author, repository, version, language, category, license, description, readme_url, image_url (or ATTACHED_IN_ISSUE after dragging the image in), plus optional cover_url, download_url, tags.
       placeholder: |
-        {"name":"MyPlugin","author":"you","repository":"https://github.com/you/my-plugin","version":"1.0.0","language":"Python","category":"Gameplay","license":"MIT","description":"What it does"}
+        {"slug":"my-plugin","name":"MyPlugin","author":"you","repository":"https://github.com/you/my-plugin","version":"1.0.0","language":"Python","category":"Gameplay","license":"MIT","description":"What it does","readme_url":"https://raw.githubusercontent.com/you/my-plugin/main/README.md","image_url":"ATTACHED_IN_ISSUE","tags":["gameplay"]}
     validations:
       required: true
   - type: checkboxes
