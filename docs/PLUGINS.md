@@ -1,5 +1,7 @@
 # velors Plugin API (0.1)
 
+Start with [the four-language plugin quickstart and generator](tutorials/plugin-quickstart.md) for a self-contained starter and the high-level Player, World and Inventory helpers.
+
 Write plugins in **Rust (recommended), Python, Go or PHP** with the
 same small API surface: register an event handler or a command in a
 few lines, no boilerplate.
@@ -302,18 +304,18 @@ events [category]` in game/console. Every event also resolves
 from its Paper/PocketMine class name (`PlayerSwapHandItemsEvent`,
 `DataPacketReceiveEvent`, `VehicleEnterEvent`, …; 243 aliases).
 
-**101 of the 223 are wired today, per phase** (✅ below,
+**102 of the 223 are wired today, per phase** (✅ below,
 `WIRED_PHASES` in `src/plugins.rs`; counts re-derived
 2026-12-16 from `EVENT_CATALOG` / `WIRED_PHASES` /
 `NEXT_WAVE_EVENTS` — `event_counts()` derives
-`(223, 101, 5, 117)`): 55 fire before+after, 9 before-only
+`(223, 102, 5, 116)`): 56 fire before+after, 9 before-only
 (their after-handlers do not fire yet — e.g. `player.move`),
 and 37 after-only (their before-handlers cannot cancel yet —
-e.g. `entity.death`). That is **not** 101 fully wired events:
-25 of the 101 are partial-phase (8 of the 9 before-only and
+e.g. `entity.death`). That is **not** 102 fully wired events:
+25 of the 102 are partial-phase (8 of the 9 before-only and
 17 of the 37 after-only have a second catalog phase that does
 not fire yet; the other 1 + 20 are catalog-single-phase), and
-16 of the 55 before+after events (`entity.potion_effect`,
+16 of the 56 before+after events (`entity.potion_effect`,
 `entity.regain_health`, `entity.teleport`, `player.exp_change`,
 `player.food_change`, `player.velocity`, `server.broadcast`,
 `server.command`, `server.shutdown`, `world.save`,
@@ -325,18 +327,18 @@ fire them yet, so do not describe those 16 as fully wired
 (`world.weather_change` / `world.explosion` / `entity.despawn`
 likewise gate their before phase at the host call; only their
 after phase fires on the natural `server.rs` path). Of the
-101, 70 fire from `server.rs` trigger sites and 31 never do:
+102, 71 fire from `server.rs` trigger sites and 31 never do:
 those 16 at the host-call gate, 9 internally in `plugins.rs`
 (plugin/form/permission/service), and 6 snapshot/load-only
 (`player.level_change`, `entity.gliding_toggle`,
 `entity.swim_toggle`, `player.swap_hand_items`, `world.load`,
-`server.load`). Only 63
+`server.load`). Only 64
 of the 189 catalog-cancellable events are cancellable today
-(a before phase is wired; the 64th before-wired event,
-`server.shutdown`, is not cancellable). The other 122 are
-unwired: 5 queued in `NEXT_WAVE_EVENTS` plus 117 not yet
+(a before phase is wired; the 65th before-wired event,
+`server.shutdown`, is not cancellable). The other 121 are
+unwired: 5 queued in `NEXT_WAVE_EVENTS` plus 116 not yet
 queued (vehicle 0/8 and hanging 0/2 are untouched). None of
-the 101 is phone-proven yet — the count is a phase-table /
+the 102 is phone-proven yet — the count is a phase-table /
 fire-site audit, not an in-game guarantee. `events.info`
 exposes this as `wired_phases`,
 `/plugins events` prints `wired:before|after`, and registering a
@@ -430,7 +432,7 @@ that tick code, and claiming one from a `server.rs`-only hook
 would be false; none of the 5 occurs in `server.rs`,
 `entities.rs` or `containers.rs` yet (audit:
 `docs/SUPERVISOR_C2_PLUGINS_AUDIT2.md` §3). They count toward
-the 122 unwired, not the 101 wired, until a verified hook and
+the 121 unwired, not the 102 wired, until a verified hook and
 a `WIRED_PHASES` row land in the same change. (Three former
 X events — `entity.tame`, `entity.leash`, `entity.unleash` —
 were promoted after-only; their before phase is still owed,
@@ -696,7 +698,7 @@ class Guard(Plugin):
 | `world.structure_grow` | before+after | yes | — | position, dimension, species, player | StructureGrowEvent | ✅ before\|after | WIRED server.rs grow_tree_at entry (bonemeal + sapling callers, player null on sapling path); cancelled=return without growing |
 | `world.explosion` | before+after | yes | `blocks`, `radius` | position, dimension, blocks, radius, cause | ExplosionPrimeEvent/EntityExplodeEvent | ✅ before\|after | WIRED plugins.rs world.create_explosion host call before (cancel=no queue, radius rewrite; blocks rewrite NOT honoured, the block set is unknown before detonation) + server.rs explode() after (any cause, incl. plugin-created); TNT/creeper/natural before NOT fired yet |
 | `world.init` | after | no | — | world, dimension, seed | WorldInitEvent | ❌ | server.rs Game::new before world.load (generator ready) |
-| `world.spawn_change` | before+after | yes | `spawn_position` | dimension, spawn_position | SpawnChangeEvent | ❌ | server.rs setworldspawn + world.set_spawn action; cancelled=keep spawn |
+| `world.spawn_change` | before+after | yes | `spawn_position` | dimension, spawn_position | SpawnChangeEvent | ✅ before\|after | WIRED `/setworldspawn` command and `world.set_spawn` host call; cancelled=keep spawn; validated coordinate rewrite honoured; plugin after=queued; command after=applied |
 | `world.chunk_populate` | after | no | — | chunk, dimension | ChunkPopulateEvent (PocketMine) | ❌ | server.rs chunk decoration/populate finish; after only, gate has_listeners |
 | `world.entities_load` | after | no | — | chunk, dimension, entities | EntitiesLoadEvent | ❌ | server.rs chunk entity load from storage; after only |
 | `world.entities_unload` | after | no | — | chunk, dimension, entities | EntitiesUnloadEvent | ❌ | server.rs chunk entity unload to storage; after only |
@@ -825,7 +827,7 @@ dispatch.
   `player.send_title`, `player.kick`, `player.teleport`,
   `player.give`, `player.set_gamemode`, `player.set_health`,
   `player.set_food`, `player.set_xp`, `player.add_xp`,
-  `world.set_block`, `world.set_time(time_of_day 0..24000)`,
+  `world.set_block`, `world.set_spawn(position {x,y,z})`, `world.set_time(time_of_day 0..24000)`,
   `world.set_weather(clear|rain|thunder)`, `entity.spawn(type, …)`,
   `entity.remove(id)`, `entity.damage(id, amount)`,
   `entity.heal(id, amount)`, `command.dispatch`
@@ -879,6 +881,7 @@ dispatch.
   `world.spawn_particle`, `server.save`, `server.shutdown`,
   `server.set_motd`, `scoreboard.team_create`/`team_remove`/
   `team_add_member`/`team_remove_member`
+- `world.get_spawn()` returns the Overworld spawn `{dimension: 0, position: {x,y,z}}`; `world.set_spawn(position)` requires `world.write`, returns `{queued: true}` or `{cancelled: true, queued: false}` when a spawn-change listener prevents it. Both calls reject non-Overworld dimensions. Coordinates must be finite, x/z within ±30,000,000 and y within -64..319. Read requires `world.read` and reflects the live-fed snapshot, not pending queued writes.
 - More reads: `world.get_biome(x, z, dimension?)` (world-snapshot
   `biomes` map, keyed by chunk coords — pass block coords, the
   host converts; wave2-C fixed the feed/reader key mismatch),
@@ -1097,8 +1100,8 @@ every surface live (in priority order):
    `fire_plugin_after` with the final values. Priority order,
    `ignore_cancelled`, monitor, mutation whitelist, deadlines
    and strikes are already enforced by the bus — the hook only
-   supplies payload + honours the result. 101 events already
-   have their hook (✅ rows); for the 122 ❌ rows and the
+   supplies payload + honours the result. 102 events already
+   have their hook (✅ rows); for the 121 ❌ rows and the
    missing phases of the 25 partial-phase ✅ rows, suggested
    order: entity target/projectile_hit, the natural in-game
    paths for the 16 host-call-gate-only events (potion_effect,
@@ -1178,16 +1181,16 @@ every surface live (in priority order):
   inside the mob tick is not fired.
 - Event catalog is complete (223 Paper/PocketMine events, every
   one with a class-name alias) but only the ✅ rows are wired
-  (101 today: 55 before+after, 9 before-only, 37 after-only —
+  (102 today: 56 before+after, 9 before-only, 37 after-only —
   see `wired_phases`), and even those are partial: 25 lack
   their second catalog phase, 16 of the before+after set
   fire only at the `plugins.rs` host-call gate, not on their
-  natural in-game path, and 31 of the 101 never fire from
+  natural in-game path, and 31 of the 102 never fire from
   `server.rs` at all (16 host-call gate + 9 internal
-  lifecycle/registry + 6 snapshot/load-only); only 63 of 189
+  lifecycle/registry + 6 snapshot/load-only); only 64 of 189
   catalog-cancellable events can actually be cancelled today,
-  and none of the 101 is phone-proven yet. 122 events are
-  unwired (5 in `NEXT_WAVE_EVENTS`, 117 not yet queued;
+  and none of the 102 is phone-proven yet. 121 events are
+  unwired (5 in `NEXT_WAVE_EVENTS`, 116 not yet queued;
   vehicle 0/8, hanging 0/2); ❌ events and unwired phases
   dispatch
   through the bus and log a per-phase warning at registration
