@@ -2,7 +2,7 @@
 (function () {
   var panels = document.querySelectorAll("[data-gh-live]");
   if (!panels.length) return;
-  var REPO = "EXBYPIXEL/VeloRS";
+  var REPO = "velors-mc/VeloRS";
   var API = "https://api.github.com/repos/" + REPO;
   var KEY = "velors-gh-live-v1";
 

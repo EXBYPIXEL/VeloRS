@@ -670,3 +670,45 @@ header.site.is-open .hdr-tile:nth-child(8){transition-delay:.25s,.25s,0s}
  .hdr-tile{opacity:1;transform:none}}
 @media(prefers-reduced-transparency:reduce){
  header.site.is-open .hdr-shell,header.site.is-open.is-scrolled .hdr-shell{background:#0d121a}}
+
+/* ===== velors-grassblock-v11: GitHub card is a grass block.
+   Original pixel textures drawn for velors (not Mojang assets):
+   grass fringe on top, dirt body, block bevel shading. ===== */
+.gh-live{
+ border-radius:6px;border:2px solid #2c1d12;
+ padding:74px 20px 16px;
+ background:
+  linear-gradient(180deg,rgba(20,12,6,.18),rgba(20,12,6,.55) 55%,rgba(12,7,3,.72)),
+  url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAACpUlEQVR42u2az0pbURDGoxSNSRTTWo1pb5UUqljbZZGuirhy6dpH8Hl8jK67KC6luoxtQahSmzYYa0mI+aNZhK567u/ADPeWmyjCzGpyOPfcO/B9M9/MycjuzmbqnzVaN6kom86Ni+uZXMb51fO686/aXed/Obt0/sOpcP98PvQnsxOR763UGs4fTd1zswDu2h4Q98TZ0em584PZvLj+qlRw/vFJVcRx5XfT+S8XZiKxXrmoi+dr7zUIWQBJOcA8/fV7LcT94ykxl2vWaF+Hz85NO//t6rP/qjPkG/f/umw5v9urGoQsgIFxgHjVjDmbPvUPc7PHDaXOcJ0cY90gf1hD+M0GIQsgKQeoMbR8TCNeq/KjqWJB1k5X7bSIY565sbYcqa/IH4OQBZCUA8zfWs5mvj8+kXURdRQxrXGJ7yIfDsqn4Tdk05E8NAhZAAltZPvdqvvR7PScz7nNxNioiGltRsS5DfN3HC3knQNdNJkZE7/BIGQBJO4H0PsSr9QzzM1xzJsLXdRFLcQemvmezwY4k3PVbq9vELIABsYBYpG+pmeI6WKhhN5AvhPw5zl9sbYQ91pNWFsJxG8wCFkASTmg5WBi0dc8IR/e75VF7fRmuRj5Yi2v875Mu1N78fSRQcgCGBgHNL1OY0/MOQ9zcxxdRNtaf+38Tqsj9hJPZnIGIQtg6BzQelkvB//8E5nj9z//cP7K4lyktjko10WtpXHGIGQB3AYHlp7L+GafoM18PC6xD8asibN/rc8mZ+L0CQYhCyApB4itj59qYi4nBzS8euvAPedO1DzavYF3T6zco1lPbAEMqx8g5j4cfhP70WA23M97MXKGpvUYmrFWcNbEe7TAIGQBDKkOEK/8fw41EnGp/R9OO1PbE6fOkG8GIQtggPYXybMx70S/AqsAAAAASUVORK5CYII=") repeat;
+ background-size:auto,64px 64px;
+ image-rendering:pixelated;
+ -webkit-backdrop-filter:none;backdrop-filter:none;
+ box-shadow:
+  inset 0 3px 0 rgba(255,255,255,.20),
+  inset 3px 0 0 rgba(255,255,255,.10),
+  inset -14px 0 0 rgba(0,0,0,.28),
+  inset 0 -10px 0 rgba(0,0,0,.38),
+  0 18px 0 -6px rgba(0,0,0,.35),
+  0 30px 44px rgba(0,0,0,.5)}
+/* grass side fringe across the top face edge */
+.gh-live::before{content:"";position:absolute;inset:0 0 auto 0;height:58px;z-index:0;
+ background:url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAADFUlEQVR42u2Zy2sTURTGp0VrHtO8mkebdpJUaY2p9QE+SrBQ1JVLwXU3gv+BoLjwrxAEQbeCuBYUXfhqRSlWGyWR2ta0pOkrmkdfIK685wucYSKZKMI5qy/DzJ174Pedc26m7cLNlPY7Eqmw0r3xQaUX57Ps9annk0qHY37NKqrVqtLR/gGlc29nlHZ3dZB2uy3306795yEJ/OvYc3TsGMuipmVZdpG/WmX3j1j3wj3fi0vsOgMnhth78L24viAkCTTrgaWvObYGm8VcpmjLi5HjUJzqve7UlX4P73Lpe5U+PnpaEJIEbPMAzhsYxYUNfs6Ja5azCs5IS1qO7QnVtR12faz32KPQqzILSQI2Rtv43ZOWTGczUyy7WI+RS284yrLbiN/MepHZ+UEQkgSa7QP4o3x7Xem84x1xOd5JHrhTVvpl5QXN9A8qSge9BXr2cqcl66FntI25Au3hzK1zSn++PkF940pAEJIEbOsDY4dj6ofH5VA64HEp3XOD/jvqvLes9LeVktLD/RG6vkzX8+vkDd1BM31li87BfQGd3dzrT3mlD8WCSvuuJgUhScA2D1y7lCa+3U6aPbppRr//mGah0eEEsajvYxctVbbJD0Wq/T43eaxU3WKv4x7K1U2lZ+ZXqRdt7wpCkoBtsxCyiBr5Q+6R6Wj3fpr7Cxvss4ur1Ac2d34q7exot+QeYyRlsHsQhCSBZj3QSA2ur/fUHx4+nWZnp1PJqOWLsa6jN3r8LvYeXH+wr0sQkgRs8wBybzbbuHTi78Nsga3NZoHrY1w8e4TO05Uae5boDeqCkCTQcg/gD+Svrgbn1yxr/KuPC0qnEhHL2WZymuYZI+y39IwgJAn8DQ8cPMDzjecE9IkZrzivl2v0PeH8SBI8MMs+i55p5JwgCEkCzXoA2XoysczWcvSAGa9114F7I+RhZx6s/XX+WfmhdDriY98lZ2JJoFXnAWTu0Zsv7HnUCNP9mTneMxhmZwyzwF6B/zUZsDdDEJIEWtQHkNeheJCdkZDLNHxfw28CZmua3dNIn0G/CUKSgI3xC/TEPdMcT9yzAAAAAElFTkSuQmCC") repeat-x;background-size:58px 58px;
+ image-rendering:pixelated;
+ box-shadow:inset 0 3px 0 rgba(255,255,255,.28),inset -14px 0 0 rgba(0,0,0,.22),0 3px 0 rgba(0,0,0,.35)}
+.gh-live::after{background:linear-gradient(180deg,transparent 58px,rgba(255,255,255,.05) 58px,transparent 62%)}
+.gh-title,.gh-updated,.gh-foot,.gh-foot b{color:#fff;text-shadow:2px 2px 0 rgba(0,0,0,.55)}
+.gh-updated{color:#f3e2c7}
+.gh-head .ic{color:#fff;filter:drop-shadow(2px 2px 0 rgba(0,0,0,.5))}
+.gh-stat{
+ background:rgba(24,14,7,.62);border:2px solid rgba(0,0,0,.55);border-radius:4px;
+ box-shadow:inset 0 2px 0 rgba(255,255,255,.16),inset 0 -3px 0 rgba(0,0,0,.4)}
+a.gh-stat:hover{border-color:#a8e10c;background:rgba(24,14,7,.78)}
+.gh-num{color:#fff;text-shadow:2px 2px 0 rgba(0,0,0,.6)}
+.gh-label{color:#f0d9b5;text-shadow:1px 1px 0 rgba(0,0,0,.6)}
+.gh-stat .ic{color:#bdf02e;filter:drop-shadow(1px 1px 0 rgba(0,0,0,.6))}
+.gh-star-btn{border-radius:4px;border:2px solid rgba(0,0,0,.5);
+ box-shadow:inset 0 2px 0 rgba(255,255,255,.5),inset 0 -3px 0 rgba(0,0,0,.28),3px 3px 0 rgba(0,0,0,.45)}
+.gh-avatars img{border-color:#2c1d12;background:#2c1d12}
+@media(max-width:560px){
+ .gh-live{padding:66px 13px 13px;background-size:auto,52px 52px}
+ .gh-live::before{height:50px;background-size:50px 50px}}

@@ -7,7 +7,7 @@
       "category": "UI",
       "language": "PHP",
       "license": "See repository",
-      "repository": "https://github.com/EXBYPIXEL/VeloRS/tree/main/plugins/scorehud",
+      "repository": "https://github.com/velors-mc/VeloRS/tree/main/plugins/scorehud",
       "status": "reviewed"
     },
     {
@@ -17,7 +17,7 @@
       "category": "Example",
       "language": "Python",
       "license": "LGPL-3.0-or-later",
-      "repository": "https://github.com/EXBYPIXEL/VeloRS/tree/main/examples/plugins",
+      "repository": "https://github.com/velors-mc/VeloRS/tree/main/examples/plugins",
       "status": "official"
     }
   ]
